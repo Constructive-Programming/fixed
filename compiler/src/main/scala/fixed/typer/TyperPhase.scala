@@ -28,7 +28,8 @@ object TyperPhase extends Phase:
       val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }.foldLeft(s)(typeFnBody)
       Declarations.check(fns, preludeSatisfactions)
     }
-    Declarations.check(withPrelude, items).finish
+    val (s1, others) = Declarations.restated(withPrelude, items, preludeSatisfactions)
+    Declarations.check(s1, others).finish
 
   /** The prelude's `satisfies` declarations; the backend lowers their bodies too. */
   lazy val preludeSatisfactions: List[Trees.SatisfiesDecl] =

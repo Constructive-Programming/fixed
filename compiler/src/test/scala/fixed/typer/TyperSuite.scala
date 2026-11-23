@@ -454,7 +454,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       List("u64 does not satisfy Tw: missing twice")
     )
     assertEquals(typedUnit("cap Tw:\n    fn twice -> u64\nu64 satisfies Tw:\n    fn twice = self * 2\n").diags, Nil)
-    assertEquals(typedUnit("u64 satisfies Show\nString satisfies Show\nString satisfies Ord\n").diags, Nil)
+    assertEquals(typedUnit("cap Sh extends Show:\n    fn sh -> u64 = 1\nu64 satisfies Sh\n").diags, Nil)
     assertEquals(
       typedUnit("cap Cc:\n    fn concat(other: Self) -> Self\nu64 satisfies Concat\n").diags.map(_.message),
       List("u64 does not satisfy Concat: missing concat")

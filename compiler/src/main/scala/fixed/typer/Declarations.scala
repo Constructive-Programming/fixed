@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Denotation, SymKind, SymbolId, Type, render}
-import fixed.util.{DiagCode, Span}
+import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Declaration-level capability checks (`docs/plans/phase-3.1-capability-closure.md` §3.2, §3.5),
   * run after body typing: `satisfies` blocks against their capability, and inherited-member
@@ -17,6 +17,28 @@ object Declarations:
         si.symbols.scope.get(d.name).fold(si)(cap => capBodies(diamond(si, cap, d.span), cap, d))
       case (si, _) => si
     }
+
+  /** `E066` (Rule 8.4.c) for each of the program's satisfactions of a pair that already has one, built in
+    * ([[provided]]) or declared by the prelude: it must be named, and named satisfactions are not built.
+    * Returns the other items, which [[check]] then checks.
+    */
+  def restated(s: TyperState, items: List[Tree], prelude: List[Trees.SatisfiesDecl]): (TyperState, List[Tree]) =
+    def capName(d: Trees.SatisfiesDecl) = d.capRef match
+      case r: Trees.CapRef => r.name
+      case _               => ""
+    def preludes(n: String) = s.symbols.prelude.get(n).exists(s.symbols.scope.get(n).contains)
+    val (again, others) = items.partition {
+      case d: Trees.SatisfiesDecl =>
+        val (t, c) = (d.typeName, capName(d))
+        val primitive = Satisfaction.primitives(t)
+        preludes(c) && (primitive || preludes(t)) &&
+        ((primitive || t == "String") && provided(t, c) || prelude.exists(p => p.typeName == t && capName(p) == c))
+      case _ => false
+    }
+    val reported = again.collect { case d: Trees.SatisfiesDecl =>
+      Diagnostic(Severity.Error, DiagCode.E066, d.span, s"${d.typeName} already satisfies ${capName(d)}; add `as X`")
+    }
+    (s.report(reported), others)
 
   /** `T satisfies C`: every mapping names a constructor requirement `C` itself declares (Rule
     * 8.1.a) at most once, a constructor mapping's variant fields fit the requirement's

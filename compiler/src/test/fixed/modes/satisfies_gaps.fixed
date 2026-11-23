@@ -2,8 +2,7 @@
 // parameters of its own, a program's Ord read by `<` and through a table (it orders in reverse, so
 // `max` returns the smaller value), and the prelude's Folding.fold on Maybe, also through an
 // Optional bound, whose table's `fold` slot is Optional's, so the call goes to an instance; each
-// directly and through a bound. A program's `i64 satisfies Eq` body does not replace the
-// compiler's `eq` on a scalar, in either mode.
+// directly and through a bound. `==` on a scalar is the compiler's, directly and through a bound.
 use std.io.Console
 
 cap Named:
@@ -48,9 +47,6 @@ fn val(r: Rev) -> u64 = match r:
 fn total(xs: is Folding of u64) -> u64 = xs.fold(10, (acc, x) -> acc + x)
 
 fn optTotal(xs: is Optional of u64) -> u64 = xs.fold(20, (acc, x) -> acc + x)
-
-i64 satisfies Eq:
-    fn eq(other: i64) = true
 
 fn same(a: T is Eq, b: T) -> bool = a == b
 

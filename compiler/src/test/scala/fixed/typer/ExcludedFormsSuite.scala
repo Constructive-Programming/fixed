@@ -149,3 +149,21 @@ class ExcludedFormsSuite extends munit.FunSuite:
       "    let f = (y) -> if c: need(unreachable + y) else: need(y)\n    let g = (y) -> y\n" +
       "    let _a = takes(g)\n    f(\"s\") + need(g(\"t\"))\n"
     assertEquals(diags(free).map(_._1), List(DiagCode.T002, DiagCode.T002))
+
+  test("Rule 8.4.c: an unnamed satisfaction of a pair that is built in or declared by the prelude is E066"):
+    val code = "u64 satisfies Clone:\n    fn clone = self + 1\nString satisfies Show:\n    fn show = \"s\"\n" +
+      "bool satisfies Boolean\ndata Maybe: Nn\nMaybe satisfies Clone\ni64 satisfies Eq:\n    fn eq(other: i64) = true\n" +
+      "String satisfies Ord\nList satisfies Folding\n"
+    def e066(t: String, c: String) = s"$t already satisfies $c; add `as X`"
+    assertEquals(
+      diags(code),
+      List(
+        (DiagCode.E066, code.indexOf("u64 satisfies"), e066("u64", "Clone")),
+        (DiagCode.E066, code.indexOf("String satisfies"), e066("String", "Show")),
+        (DiagCode.E066, code.indexOf("bool satisfies"), e066("bool", "Boolean")),
+        (DiagCode.E066, code.indexOf("i64 satisfies"), e066("i64", "Eq")),
+        (DiagCode.E066, code.indexOf("String satisfies Ord"), e066("String", "Ord")),
+        (DiagCode.E066, code.indexOf("List satisfies"), e066("List", "Folding"))
+      )
+    )
+    assertEquals(diags("cap Show:\n    fn show -> String\ni64 satisfies Show:\n    fn show = \"mine\"\n"), Nil)
