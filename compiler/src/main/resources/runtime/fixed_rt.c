@@ -21,6 +21,7 @@
  * which is never counted or freed.
  */
 #define _POSIX_C_SOURCE 200809L
+#include <errno.h>
 #include <inttypes.h>
 #include <math.h>
 #include <stdarg.h>
@@ -635,15 +636,19 @@ fx_string *fx_read_line(void) {
 
 /* ---- parsing (builtin.parseU64) ---- */
 
+/* Whether the last fx_parse_u64 succeeded, read by fx_parse_ok right after it. */
 static bool parse_ok;
 
+/* Decimal digits only, the whole string, and a value that fits: strtoull saturates at the maximum
+   and sets ERANGE where the digits do not fit. */
 uint64_t fx_parse_u64(fx_string *s) {
     char *end = NULL;
     uint64_t v = 0;
     parse_ok = s->len > 0 && s->bytes[0] >= '0' && s->bytes[0] <= '9';
     if (parse_ok) {
+        errno = 0;
         v = strtoull(s->bytes, &end, 10);
-        parse_ok = end == s->bytes + s->len;
+        parse_ok = end == s->bytes + s->len && errno != ERANGE;
     }
     fx_drop(&s->h);
     return parse_ok ? v : 0;

@@ -1,0 +1,31 @@
+// `builtin.parseU64` (examples/03): decimal digits only, the whole string, and a value that fits in a u64. Each
+// input prints its value or the error.
+use std.io.Console
+
+cap Result of (E, A):
+    Self.fn ok(value: A) -> Self
+    Self.fn err(error: E) -> Self
+    fn fold(onOk: A -> R, onErr: E -> R) -> R
+
+data Outcome of (E, A):
+    Success(value: A)
+    Failure(error: E)
+
+Outcome satisfies Result:
+    Success as ok
+    Failure as err
+
+fn parseU64(s: String) -> is Result of (String, u64) = builtin.parseU64(s)
+
+fn shown(s: String) -> String = parseU64(s).fold((v) -> v.show(), (e) -> e)
+
+fn main() -> () with Console =
+    Console.printLine(shown("18446744073709551615"))
+    Console.printLine(shown("18446744073709551616"))
+    Console.printLine(shown("99999999999999999999999"))
+    Console.printLine(shown("007"))
+    Console.printLine(shown(""))
+    Console.printLine(shown("-1"))
+    Console.printLine(shown(" 1"))
+    Console.printLine(shown("+1"))
+    Console.printLine(shown("12a"))
