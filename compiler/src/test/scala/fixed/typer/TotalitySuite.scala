@@ -39,6 +39,21 @@ class TotalitySuite extends munit.FunSuite:
     accepted("data T:\n    Leaf\n    N(l: T, v: u64)\n\nT satisfies Show:\n    fn show() = match self:\n" +
       "        T.N(l, v) => l.show().concat(v.show())\n        T.Leaf => \"\"\n")
 
+  test("a cycle with more assignments of positions than the check tries is T005, a limit, not T027"):
+    def cycle(extra: Int) =
+      val ps = (1 to extra).map(i => s"p$i: u64").mkString(", ", ", ", "")
+      val as = (1 to extra).map(i => s"p$i").mkString(", ", ", ", "")
+      List("fa" -> "fb", "fb" -> "fc", "fc" -> "fd", "fd" -> "fa").map((me, other) =>
+        s"fn $me(xs: L$ps) -> u64 =\n    match xs:\n        L.C(h, t) => h + $other(t$as)\n        L.E => 0\n"
+      ).mkString(list, "\n", "")
+    accepted(cycle(15))
+    val big = cycle(16)
+    val ds = compile(big).diagnostics
+    assertEquals(
+      ds.map(d => (d.code, d.code.errorClass, d.span.start, d.message.split(": the check").head)),
+      List((DiagCode.T005, 99, big.indexOf("fn fa("), "`fa`, `fb`, `fc` and `fd` call each other"))
+    )
+
   test("a count down a u64 is T027 with `with Diverge` first; the Diverge and Nat twins pass"):
     val src = "fn sum(n: u64, acc: u64) -> u64 = if n == 0: acc else: sum(n - 1, acc + n)\n"
     val List(d) = rejected(src): @unchecked

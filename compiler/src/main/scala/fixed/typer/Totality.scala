@@ -357,20 +357,25 @@ object Totality:
         case _                         => false
 
     /** Whether a position of each function of `cycle` decreases along every edge between them: each
-      * call passes, in the callee's position, a strict sub-value of the caller's position.
-      * ponytail: tries every assignment of positions, at most 4096; a larger cycle counts as not
-      * structural.
+      * call passes, in the callee's position, a strict sub-value of the caller's position; `None` where
+      * the assignments of positions are more than [[assignments]], a limit of the compiler.
+      * ponytail: tries every assignment of positions; a search that prunes would lift the limit.
       */
-    private def structural(cycle: List[Code]): Boolean =
+    private def structural(cycle: List[Code]): Option[Boolean] =
       val inCycle = cycle.map(_.node).toSet
       def ok(pos: Map[Node, Int]): Boolean =
         cycle.forall(c =>
           edges(c.node).filter(e => inCycle(e.to)).forall(e => e.descent.get(pos(e.to)).contains(pos(c.node)))
         )
-      val choices = cycle.foldLeft(List(Map.empty[Node, Int])) { (acc, c) =>
-        if acc.sizeIs > 4096 then Nil else acc.flatMap(m => c.params.indices.map(i => m + (c.node -> i)))
+      Option.when(cycle.map(c => BigInt(c.params.size)).product <= assignments) {
+        cycle.foldLeft(List(Map.empty[Node, Int]))((acc, c) =>
+          acc.flatMap(m => c.params.indices.map(i => m + (c.node -> i)))
+        )
+          .exists(ok)
       }
-      choices.exists(ok)
+
+    /** The most assignments of positions [[structural]] tries. */
+    private val assignments = 65536
 
     def report: List[Diagnostic] =
       val reaches = codes.map(c => c.node -> reach(c.node)).toMap
@@ -382,8 +387,20 @@ object Totality:
           done ++= cycle.map(_.node)
           val inCycle = cycle.map(_.node).toSet
           val throughSelf = cycle.exists(o => edges(o.node).exists(e => e.table && inCycle(e.to)))
+          lazy val decreases = structural(cycle)
           if throughSelf then Some(selfCycle(cycle, inCycle))
-          else if cycle.forall(diverges) || structural(cycle) then None
+          else if cycle.forall(diverges) || decreases.contains(true) then None
+          else if decreases.isEmpty then
+            val msg =
+              s"${naming(cycle, "")}: the check of structural recursion tries at most $assignments assignments" +
+                " of their parameters, and they have more (a limit of the compiler)"
+            Some(Diagnostic(
+              Severity.Error,
+              DiagCode.T005,
+              c.fn.span,
+              msg,
+              Some("or declare `with Diverge` (Rule 7.4.h)")
+            ))
           else
             val calls = edges(c.node).filter(e => inCycle(e.to))
             val at = calls.find(_.call).getOrElse(calls.head).span
