@@ -12,9 +12,14 @@ import fixed.backend.Atom.Var
   * it returns and before it jumps back to `loop`; the constructors in `bumped` of each function are
   * allocated on the data stack ([[Frames]]). A variable in `bare` holds a frame cell without a count
   * word: its descriptor is at offset 0 and its payload at 8, where a cell with a header has them at
-  * 8 and 16.
+  * 8 and 16. With `internal` off, every function keeps external linkage ([[EmitLLVM.linkage]]).
   */
-final class EmitLLVM(bumped: Map[String, Set[String]], scoped: Set[String], bare: Map[String, Set[String]]):
+final class EmitLLVM(
+    bumped: Map[String, Set[String]],
+    scoped: Set[String],
+    bare: Map[String, Set[String]],
+    internal: Boolean
+):
   private val out = new StringBuilder
   private val ids = Iterator.from(1)
   private val aliases = mutable.Map.empty[String, String]
@@ -72,7 +77,8 @@ final class EmitLLVM(bumped: Map[String, Set[String]], scoped: Set[String], bare
       s"  %${p.name} = phi ${EmitLLVM.llType(p.ctype)} [ %${p.name}.in, %entry ], $from\n"
     }
     if jumps.nonEmpty then out.insert(loopAt, phis.mkString)
-    s"define $retType ${EmitLLVM.user(fn.name)}(${params.mkString(", ")}) {\n$out}\n"
+    val linkage = EmitLLVM.linkage(interface = !internal || fn.name == "main")
+    s"define $linkage$retType ${EmitLLVM.user(fn.name)}(${params.mkString(", ")}) {\n$out}\n"
 
   /** Emit `e`, starting in block `label`; its result operand and the block it ends in, or an empty
     * block where it ends in a jump back to `loop`. `tail`: the function, if `e`'s result is its
@@ -555,6 +561,16 @@ object EmitLLVM:
     "declare void @fx_frame_reset(ptr)",
     "@fx_frame_top = external global ptr"
   )
+
+  /** The linkage of a program function: external if it is part of the package's interface, else
+    * `internal`, so that the optimiser may inline, specialise and delete it (its symbol stays in the
+    * executable's symbol table while it has code). Today a program is one unit linked into an
+    * executable, and its interface is the entry `main`, the one function the runtime calls; when
+    * packages are built, the exported versions of `pub` functions will be too
+    * (`spec/compilation_model.md` §6–§8). Not `private`, which would drop the symbol that `perf`
+    * and `objdump` name.
+    */
+  def linkage(interface: Boolean): String = if interface then "" else "internal "
 
   /** A user function's LLVM name, quoted: instance names carry type arguments. */
   def user(name: String): String = s"@\"fx_u_$name\""

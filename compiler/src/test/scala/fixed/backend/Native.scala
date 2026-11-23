@@ -5,7 +5,7 @@ import java.nio.file.Path
 
 import scala.sys.process.{Process, ProcessLogger}
 
-/** Running a shipped executable with the runtime's counters on. */
+/** Running a shipped executable with the runtime's counters on, and reading the IR it was built from. */
 object Native:
 
   /** Exit code, standard output, standard error of `exe` run with `stdin`. */
@@ -21,3 +21,14 @@ object Native:
   /** The runtime's counters, from the standard error of a run. */
   def counters(err: String): Map[String, Long] =
     "\"(\\w+)\":(\\d+)".r.findAllMatchIn(err).map(m => m.group(1) -> m.group(2).toLong).toMap
+
+  private val definition = "(?s)(?:internal )?(\\S+) (@\"[^\"]*\")(.*)".r
+
+  /** The functions `ir` defines, whatever their linkage: by quoted name (`@"fx_u_main"`), the
+    * result type and the text from the parameters' `(` to the next definition. A name defined twice
+    * fails.
+    */
+  def definitions(ir: String): Map[String, (String, String)] =
+    val defs = ir.split("\ndefine ").toList.tail.map { case definition(ret, name, rest) => name -> (ret, rest) }
+    assert(defs.map(_._1).distinct.size == defs.size, s"a function defined twice:\n$ir")
+    defs.toMap

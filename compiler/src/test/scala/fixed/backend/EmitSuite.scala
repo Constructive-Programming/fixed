@@ -32,18 +32,19 @@ class EmitSuite extends munit.FunSuite:
   private def ir(name: String, source: String, mode: Mode): String =
     lowered(name, source, mode).fold(ds => fail(s"lowering failed: $ds"), identity)
 
-  /** Exit code, standard output, standard error of a test build (checks and counters), or with
-    * `plain` of the build `fixed ship` makes.
+  /** Exit code, standard output, standard error of a test build (checks, counters and external
+    * functions, as `fixed ship --stats` builds them), or with `plain` of the build `fixed ship` makes.
     */
   private def run(name: String, source: String, stdin: String, mode: Mode, plain: Boolean = false) =
+    val built = ir(name, source, mode.copy(internal = plain))
     val exe =
-      Backend.ship(ir(name, source, mode), dir.resolve(s"$name-$mode${if plain then "-plain" else ""}"), !plain, !plain)
+      Backend.ship(built, dir.resolve(s"$name-$mode${if plain then "-plain" else ""}"), !plain, !plain)
         .fold(d => fail(d.message), identity)
     Native.run(exe, stdin)
 
   /** Run `source` in every build mode (Rule CM5.7), expect exit 0, `expected` on stdout and no leak;
-    * the runtime's counters per mode. The plain build (no checks, no counters, the runtime inlined
-    * differently) must print the same.
+    * the runtime's counters per mode. The plain build (no checks, no counters, internal functions,
+    * the runtime inlined differently) must print the same.
     */
   private def check(
       name: String,
@@ -182,8 +183,9 @@ class EmitSuite extends munit.FunSuite:
     modes.foreach(m => assertEquals(counts(m)("allocs"), 2 * 2001L + 3, m))
     assertEquals(counts(unfused)("allocs"), 3 * 2001L + 3)
     modes.foreach { m =>
-      val loops =
-        ir("fusion_counts", src, m).split("\ndefine ").filter(_.takeWhile(_ != '\n').contains("@\"fx_u_fused."))
+      val loops = Native.definitions(ir("fusion_counts", src, m)).collect {
+        case (n, (_, f)) if n.startsWith("@\"fx_u_fused.") => f
+      }
       assert(loops.nonEmpty && loops.forall(_.contains(".in, %entry ]")), s"$m: a fused loop that does not jump back")
     }
 
@@ -191,8 +193,8 @@ class EmitSuite extends munit.FunSuite:
     val src =
       java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "fusion_shapes.fixed"))
     modes.foreach { m =>
-      val fns = ir("fusion_shapes", src, m).split("\ndefine ").map(f => f.takeWhile(_ != '(') -> f).toMap
-      val fusing = (f: String) => fns.find(_._1.endsWith(s"@\"fx_u_$f\"")).exists(_._2.contains("@\"fx_u_fused."))
+      val fns = Native.definitions(ir("fusion_shapes", src, m))
+      val fusing = (f: String) => fns.get(s"@\"fx_u_$f\"").exists(_._2.contains("@\"fx_u_fused."))
       List("main", "twiceOf", "shape", "labelled", "total", "piped", "nested").foreach(f =>
         assert(fusing(f), s"$m: $f")
       )
@@ -208,6 +210,21 @@ class EmitSuite extends munit.FunSuite:
       header + "fn main() -> () with Console =\n    Console.printLine(\"Hello, world!\")\n",
       "Hello, world!\n"
     )
+
+  /** A program's functions but its entry are `internal` (`EmitLLVM.linkage`), so the optimiser
+    * deletes one whose every call it inlined, and its name is not in the plain executable; the test
+    * build, like `fixed ship --stats`, keeps them external, and an out-of-line copy of each.
+    */
+  test("a function called once is internal, and absent from the plain executable once inlined"):
+    val src = header + "fn once(n: u64) -> u64 =\n    n * 3 + 1\n\n" +
+      "fn main() -> () with Console =\n    Console.printLine(once(4).show())\n"
+    val _ = check("once", src, "13\n", in = List(Mode.Default))
+    val text = ir("once", src, Mode.Default)
+    assert(text.contains("\ndefine internal i64 @\"fx_u_once\"(") && text.contains("\ndefine i8 @\"fx_u_main\"("), text)
+    val named = (exe: String) =>
+      String(java.nio.file.Files.readAllBytes(dir.resolve(exe)), "ISO-8859-1").contains("fx_u_once")
+    assert(!named(s"once-${Mode.Default}-plain"), "the plain build keeps the inlined function")
+    assert(named(s"once-${Mode.Default}"), "the test build drops the inlined function")
 
   test("scalar arithmetic, comparisons and show"):
     val src = header +
@@ -403,7 +420,9 @@ class EmitSuite extends munit.FunSuite:
   test("a `-> !` self call in tail position is a jump"):
     val src = java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "never_branch.fixed"))
     modes.foreach { mode =>
-      val count = ir("never_branch", src, mode).split("\ndefine ").find(_.startsWith("i8 @\"fx_u_count\"("))
+      val count = Native.definitions(ir("never_branch", src, mode)).get("@\"fx_u_count\"").collect { case ("i8", f) =>
+        f
+      }
         .getOrElse(fail(s"$mode: no fx_u_count in the IR"))
       assert(count.contains(".in, %entry ]") && !count.contains("call i8 @\"fx_u_count\""), s"$mode: $count")
     }
@@ -427,9 +446,7 @@ class EmitSuite extends munit.FunSuite:
   test("unfold, map, fold, para and length of a list run as loops"):
     val src = java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "long_lists.fixed"))
     (Mode.Default.copy(ownership = false) :: modes).foreach { mode =>
-      val fns = ir("long_lists", src, mode).split("\ndefine ").toList.tail.map(f =>
-        f.dropWhile(_ != '@').takeWhile(_ != '(') -> f
-      )
+      val fns = Native.definitions(ir("long_lists", src, mode)).toList.map { case (n, (_, f)) => n -> f }
       val loops =
         fns.filter((n, _) =>
           List("unfoldLoop", "mapLoop", "reverseOnto", "length", "foldDown", "foldUp", "paraDown", "paraUp")
@@ -536,7 +553,8 @@ class EmitSuite extends munit.FunSuite:
     val _ = check("numeric", src, "44\n300\n>>=!=\n<<=!=\n<=>===\n-2\n254\n0\n3.5\n")
     val plain = ir("numeric", src, Mode.NoSpecialise)
     List("grow", "compare", "arith", "shown").foreach { f =>
-      assertEquals(s"define \\S+ @\"fx_u_$f[\"\\[]".r.findAllIn(plain).size, 1, s"$f:\n$plain")
+      val versions = Native.definitions(plain).keys.filter(n => n == s"@\"fx_u_$f\"" || n.startsWith(s"@\"fx_u_$f["))
+      assertEquals(versions.size, 1, s"$f:\n$plain")
     }
     assert(plain.contains("call i64 @\"fx_u_grow\"(ptr @fx_w_imm, ptr @\"fx_t_u8:Numeric\","), plain)
     assert(plain.contains("call i64 @\"fx_u_grow\"(ptr @fx_w_imm, ptr @\"fx_t_i64:Numeric\","), plain)
@@ -677,12 +695,15 @@ class EmitSuite extends munit.FunSuite:
   test("a closure's code takes and returns 64-bit slots; the caller widens, the callee narrows (Rule CM3.3(3))"):
     val ir = lowered("closure_slots", closures).fold(ds => fail(s"$ds"), identity)
     val types = (args: String) => args.split(", ").map(_.takeWhile(_ != ' ')).toSet
-    val calls = "call (\\S+) %code\\.\\d+\\(([^)]*)\\)".r.findAllMatchIn(ir).toList
-    val defs = "define (\\S+) @\"fx_u_lambda[^\"]*\"\\(([^)]*)\\)".r.findAllMatchIn(ir).toList
-    assert(calls.nonEmpty && defs.nonEmpty, ir)
-    (calls ++ defs).foreach { m =>
-      assert((types(m.group(2)) + m.group(1)).subsetOf(Set("i64", "ptr")), s"not a slot convention: ${m.matched}")
+    val calls =
+      "call (\\S+) %code\\.\\d+\\(([^)]*)\\)".r.findAllMatchIn(ir).map(m => (m.group(1), m.group(2), m.matched))
+    val defs = Native.definitions(ir).collect {
+      case (n, (ret, f)) if n.startsWith("@\"fx_u_lambda") => (ret, f.drop(1).takeWhile(_ != ')'), n)
     }
+    assert(calls.nonEmpty && defs.nonEmpty, ir)
+    (calls.toList ++ defs).foreach((ret, args, what) =>
+      assert((types(args) + ret).subsetOf(Set("i64", "ptr")), s"not a slot convention: $what")
+    )
     val (caller, callee) = ("%(\\S+)\\.s = call i64 %code\\.\\d+\\([^)]*\\)\n", "i64 %(\\S+)\\.s\\) \\{\nentry:\n")
     List(
       "%wd\\.\\d+\\.\\d+ = sext i8 " -> "no i8 argument is sign-extended",

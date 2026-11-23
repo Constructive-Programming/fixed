@@ -12,7 +12,8 @@ import fixed.util.{Diagnostic, Reporter, SourceFile}
   *   - `fixed <file.fixed>...` checks each file, prints its diagnostics and a one-line summary.
   *   - `fixed compile <file.fixed> -o <out.ll>` writes LLVM IR.
   *   - `fixed ship <file.fixed> -o <exe>` builds a native executable with `clang`; `--stats`, in
-  *     any position, builds the runtime's counters into it (`FIXED_RT_STATS=1` prints them).
+  *     any position, builds the runtime's counters into it (`FIXED_RT_STATS=1` prints them) and
+  *     keeps every function external, so that `perf` and `objdump` see each one.
   *   - `fixed compile <file.fixed> --explain-memory [--format json]` prints the memory report
   *     (`spec/memory_management.md` §19).
   *   - `--no-specialise`, in any position, builds only mandatory versions
@@ -33,8 +34,9 @@ import fixed.util.{Diagnostic, Reporter, SourceFile}
 object Main:
   def main(args: Array[String]): Unit =
     val (steps, others) = proverSteps(args.toList.filterNot(_ == "--"))
-    val (mode, flagged) = modeOf(others)
+    val (built, flagged) = modeOf(others)
     val (stats, rest) = (flagged.contains("--stats"), flagged.filterNot(_ == "--stats"))
+    val mode = built.copy(internal = !stats)
     def load(src: SourceFile) = PropsLock.record(Compiler.compile(CompilationUnit(src, proverSteps = steps)))
     def compiled(file: String) = load(read(file))
     rest match

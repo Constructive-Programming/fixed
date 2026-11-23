@@ -412,7 +412,7 @@ class WitnessSuite extends munit.FunSuite:
     val (out, counts, ir) = runWith("lists", lower, closures, lets*)
     assertEquals(out, ">123\n2\n6\n3\n12\n")
     leakFree(counts)
-    assertEquals("define i64 @\"fx_u_List of A\\.foldLeft\\[R\\]\"".r.findAllIn(ir).size, 1, ir)
+    assertEquals(Native.definitions(ir).get("@\"fx_u_List of A.foldLeft[R]\"").map(_._1), Some("i64"), ir)
     assert(ir.contains("call i64 @\"fx_u_List of A.foldLeft[R]\"(ptr @fx_w_imm, ptr %"), ir)
 
   test("a List of String folds through the same polymorphic member, with the reference witness for its elements"):

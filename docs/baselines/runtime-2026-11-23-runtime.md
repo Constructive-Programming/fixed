@@ -152,7 +152,7 @@ Default mode:
 
 Inlining removes 27% to 39% of instructions and 18% to 55% of cycles. In absolute instructions that is about what the `-flto` experiment of the debts report removed from a runtime with `malloc` and counters (`list_pipeline` 500 M here, about 496 M there; `bintrees` 132 M against 186 M), so the percentages are larger mostly because the base is smaller. Text grows by 0.95 to 3.6 KB per program (6% to 17%): a copy of the fast paths at every site, and an out-of-line copy of every runtime function, which keeps its external linkage. Peak RSS does not change.
 
-**What `-flto` would add.** The same IR (`bin/t2-n`), linked with `clang -O2 -flto … fixed_rt.c` (GNU `ld` with the plugin), one run each, default mode: 4% to 39% fewer instructions again (`bintrees` 330.0 M to 208.4 M, `scratch_tree` 380.9 M to 233.4 M, `shared_map` 326.6 M to 252.4 M, `list_pipeline` 770.4 M to 738.4 M), and a third of the text (`list_pipeline` 22.2 KB to 6.7 KB). Most of it is not the runtime: link-time optimisation makes every function internal, and with the program's functions internal the inliner and the dead-argument passes do more. Marking the emitted functions other than `fx_u_main` `internal` and keeping this branch's link gives about the same (`bintrees` 201.6 M, `scratch_tree` 225.0 M, `shared_map` 290.6 M, `list_pipeline` 766.4 M instructions; text 13 to 15 KB). That is a change to `EmitLLVM` (and to tests that match `define <type> @…`) outside this work, and the other agent is changing `EmitLLVM`; it is left as the next step, measured but not built.
+**What `-flto` would add.** The same IR (`bin/t2-n`), linked with `clang -O2 -flto … fixed_rt.c` (GNU `ld` with the plugin), one run each, default mode: 4% to 39% fewer instructions again (`bintrees` 330.0 M to 208.4 M, `scratch_tree` 380.9 M to 233.4 M, `shared_map` 326.6 M to 252.4 M, `list_pipeline` 770.4 M to 738.4 M), and a third of the text (`list_pipeline` 22.2 KB to 6.7 KB). Most of it is not the runtime: link-time optimisation makes every function internal, and with the program's functions internal the inliner and the dead-argument passes do more. Marking the emitted functions other than `fx_u_main` `internal` and keeping this branch's link gives as much for `bintrees` and `scratch_tree` (201.6 M, 225.0 M), about half of it for `shared_map` (290.6 M) and an eighth for `list_pipeline` (766.4 M instructions); text 13 to 15 KB. (Measured before fusion was built: today's `--no-fusion` builds are the comparable ones, §5.) That is a change to `EmitLLVM` (and to tests that match `define <type> @…`) outside this work, and the other agent is changing `EmitLLVM`; it was left as the next step, measured but not built here; it is built in §5.
 
 ## 4. All three together
 
@@ -208,11 +208,91 @@ Default mode:
 
 **What the coordinator's scripts must change.** `/var/tmp/fixed-bench/compare.sh` reads `allocs`, `frees`, `dups`, `drops` and `peak_rss_kb` and `wall_ns` from `FIXED_RT_STATS=1`. Built as the README says (`compiler/run ship bench/runtime/$p.fixed -o D/$p`), a binary now has no counters: `wall_ns` and `peak_rss_kb` still come out, the count columns are empty. To keep the count columns, add `--stats` to the build line (`compiler/run ship --stats …`), and say in each comparison which build it is; a wall-time comparison of release builds should use builds without it. The README should also say that a build directory holds `<p>.rt.bc` beside `<p>.ll`. (`compare.sh` reads `reuses`, a field the runtime no longer prints; it prints `reuse_excl`, `reuse_test_pass` and `reuse_test_fail`.) `bench/runtime/run.sh` builds with `--stats` (§1).
 
+## 5. The program's functions internal (2026-11-23, later)
+
+Base commit `bdbe596` (branch `kryptt/v-link`); its numbers agree with `/var/tmp/fixed-bench/z.txt` to within 150 instructions. This builds what §3, "What `-flto` would add", measured.
+
+**Linkage, symbol by symbol.** `EmitLLVM.linkage(interface)` decides for every program function: external if it is part of the package's interface, else `internal`. Today the interface is the entry `fx_u_main`, the only program symbol the runtime names (`fixed_rt.c`'s `main` calls it; nothing else in the runtime refers to the program by name: closures' code and table entries reach it as pointers, and `fx_table` copies those). When packages are built (`spec/compilation_model.md` §6–§8), the exported versions of `pub` functions become interface too, and that is the one call site to change. `internal`, not `private`: an internal function keeps its name in the executable's symbol table (`nm` shows `t`), so `perf` and `objdump` still name every function that has code; a private one has no symbol. No `unnamed_addr` on functions: no pass at `-O2` merges functions, and the optimiser infers `local_unnamed_addr` for an internal function whose address is not compared. A function whose address is stored in a closure or a table is still `internal`: the optimiser keeps it while its address is taken. The data the program emits was already right and is unchanged: strings, static cells and capability tables are `private unnamed_addr constant` (nothing compares their addresses, and none needs a symbol). The witness records `fx_w_imm` and `fx_w_ref` and `fx_frame_top` are the runtime's, declared `external`.
+
+**The runtime's functions stay external.** `-mlink-bitcode-file` links the runtime's module as it is (`Linker::linkModules`, no internalisation), so each runtime function keeps an out-of-line copy. Its sibling `-mlink-builtin-bitcode` links only the symbols the program needs and internalises them, with `clang` alone; but the program does not name `main`, so the runtime's `main` is dropped and the link fails (`undefined reference to 'main'`; `__attribute__((used))` on it does not change that). Naming `main` from the program in `@llvm.used` makes it work: for `bintrees`, `records` and `list_pipeline --no-fusion` text falls from 13.0, 14.8 and 14.8 KB to 5.0, 7.6 and 6.8 KB, and instructions do not move (201,550,979, 497,605,943 and 766,437,817 against 201,557,380, 495,609,793 and 766,444,230: the fast paths are inlined already). It changes only text, puts a reference to the runtime's `main` into every emitted module, and is left out.
+
+**Builds.** A plain `fixed ship` and `fixed compile -o` emit internal functions; the module stays valid on its own. `fixed ship --stats` keeps every function external (`Mode.internal` off), so the build that is already the one to inspect (counters, `bench/runtime/run.sh`) keeps an out-of-line copy of every function for `perf` and `objdump`; its counters do not depend on linkage. No new flag. `EmitSuite.check`'s checked build is that build, and every program in `bench/runtime` and `compiler/src/test/fixed/modes` also runs as a plain build, so both linkages run in the suite (`EmitSuite.check`). Compare instructions between builds of one kind only, as before: a `--stats` build is not a plain build with counters.
+
+**Measurement.** Before: the base commit's IR; after: this branch's IR, identical to it but for `internal`. Both plain `fixed ship` builds (the same runtime bitcode), measured interleaved in one session, 5 rounds: instructions (user space, `/var/tmp/fixed-hdr/tools/pc`; they vary by a few hundred between rounds, and the last round is recorded), the minimum cycles of the 5, `size`'s text in bytes. Scripts and binaries: `/var/tmp/fixed-v-link/` (`build.sh`, `meas2.sh`, `base/`, `int/`, raw `m2.txt`). `nat_loop`, `list_pipeline` and `acc_loop` are folded to constants in the default mode already and show nothing there; `--no-fusion` builds the structure between `unfold` and `fold`, so it shows the effect on work that is really done.
+
+default:
+
+| program | instructions before | after | change | cycles before | after | change | text before | after |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `bintrees` | 330,008,009 | 201,557,380 | -38.9% | 178,917,608 | 103,827,241 | -42.0% | 14,736 | 13,036 |
+| `nat_loop` | 187,281 | 187,282 | +0.0% | 254,172 | 257,288 | +1.2% | 12,716 | 12,620 |
+| `list_pipeline` | 187,354 | 187,356 | +0.0% | 253,388 | 255,226 | +0.7% | 12,812 | 12,636 |
+| `records` | 533,616,026 | 495,609,793 | -7.1% | 93,141,402 | 83,011,825 | -10.9% | 23,417 | 14,769 |
+| `fail_chain` | 416,302,644 | 368,326,694 | -11.5% | 92,320,272 | 67,335,760 | -27.1% | 19,488 | 13,984 |
+| `shared_map` | 326,594,353 | 290,539,901 | -11.0% | 77,975,319 | 66,089,542 | -15.2% | 22,396 | 14,404 |
+| `fresh_map` | 586,394,848 | 508,383,163 | -13.3% | 143,988,861 | 89,266,220 | -38.0% | 22,300 | 13,952 |
+| `acc_loop` | 187,444 | 187,444 | +0.0% | 261,400 | 257,351 | -1.5% | 13,596 | 12,716 |
+| `points` | 5,690,335 | 5,065,339 | -11.0% | 1,632,471 | 1,375,443 | -15.7% | 14,348 | 13,100 |
+| `temps` | 62,187,401 | 62,187,402 | +0.0% | 9,121,136 | 8,344,380 | -8.5% | 13,500 | 12,860 |
+| `scratch_tree` | 377,808,460 | 221,128,371 | -41.5% | 73,387,523 | 41,757,441 | -43.1% | 14,980 | 13,068 |
+
+`--no-specialise`:
+
+| program | instructions before | after | change | cycles before | after | change | text before | after |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `bintrees` | 355,173,786 | 201,557,379 | -43.3% | 179,046,466 | 120,151,941 | -32.9% | 14,072 | 13,036 |
+| `nat_loop` | 187,281 | 187,283 | +0.0% | 250,379 | 241,721 | -3.5% | 12,716 | 12,620 |
+| `list_pipeline` | 187,356 | 187,355 | -0.0% | 254,932 | 253,795 | -0.4% | 12,812 | 12,636 |
+| `records` | 576,620,820 | 503,606,695 | -12.7% | 108,475,484 | 84,376,993 | -22.2% | 16,229 | 14,977 |
+| `fail_chain` | 466,303,466 | 376,326,617 | -19.3% | 125,026,043 | 68,851,457 | -44.9% | 15,468 | 14,064 |
+| `shared_map` | 366,858,374 | 298,576,869 | -18.6% | 105,315,408 | 68,015,762 | -35.4% | 16,196 | 14,836 |
+| `fresh_map` | 672,402,124 | 524,376,757 | -22.0% | 219,539,697 | 92,687,496 | -57.8% | 15,864 | 14,384 |
+| `acc_loop` | 76,187,473 | 1,487,450 | -98.0% | 40,230,650 | 1,041,770 | -97.4% | 13,068 | 12,876 |
+| `points` | 5,690,338 | 5,065,342 | -11.0% | 1,626,256 | 1,382,503 | -15.0% | 14,348 | 13,100 |
+| `temps` | 62,187,402 | 62,187,403 | +0.0% | 9,119,430 | 8,339,181 | -8.6% | 13,500 | 12,860 |
+| `scratch_tree` | 406,928,472 | 221,128,366 | -45.7% | 80,061,584 | 42,341,570 | -47.1% | 14,352 | 13,068 |
+
+`--no-fusion`:
+
+| program | instructions before | after | change | cycles before | after | change | text before | after |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `bintrees` | 330,007,965 | 201,557,387 | -38.9% | 167,022,267 | 110,733,295 | -33.7% | 14,736 | 13,036 |
+| `nat_loop` | 442,425,027 | 346,412,683 | -21.7% | 95,855,265 | 54,195,670 | -43.5% | 22,412 | 14,408 |
+| `list_pipeline` | 770,448,891 | 766,444,230 | -0.5% | 196,419,836 | 196,420,807 | +0.0% | 22,204 | 14,804 |
+| `records` | 533,638,068 | 495,631,584 | -7.1% | 93,597,452 | 83,193,274 | -11.1% | 25,697 | 15,677 |
+| `fail_chain` | 416,347,000 | 412,341,786 | -1.0% | 92,601,496 | 92,927,624 | +0.4% | 19,556 | 14,540 |
+| `shared_map` | 326,639,294 | 290,585,056 | -11.0% | 77,753,112 | 65,981,424 | -15.1% | 22,340 | 14,644 |
+| `fresh_map` | 588,439,583 | 548,414,282 | -6.8% | 149,281,287 | 115,286,730 | -22.8% | 22,356 | 14,596 |
+| `acc_loop` | 512,270,915 | 478,270,822 | -6.6% | 111,853,450 | 102,090,420 | -8.7% | 18,380 | 14,168 |
+| `points` | 314,354,005 | 277,341,693 | -11.8% | 72,372,081 | 46,535,987 | -35.7% | 24,768 | 14,956 |
+| `temps` | 508,270,813 | 448,270,725 | -11.8% | 109,075,450 | 86,562,049 | -20.6% | 18,188 | 13,672 |
+| `scratch_tree` | 380,869,334 | 224,969,160 | -40.9% | 74,253,662 | 45,078,498 | -39.3% | 19,676 | 13,928 |
+
+`--no-fusion --no-specialise`:
+
+| program | instructions before | after | change | cycles before | after | change | text before | after |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `bintrees` | 355,173,791 | 201,557,382 | -43.3% | 177,879,106 | 108,655,612 | -38.9% | 14,072 | 13,036 |
+| `nat_loop` | 460,431,866 | 356,413,491 | -22.6% | 108,317,452 | 56,420,299 | -47.9% | 16,432 | 14,616 |
+| `list_pipeline` | 892,464,482 | 790,437,202 | -11.4% | 303,676,068 | 197,718,848 | -34.9% | 16,012 | 15,192 |
+| `records` | 576,644,998 | 544,636,457 | -5.6% | 111,913,515 | 103,348,848 | -7.7% | 16,633 | 15,641 |
+| `fail_chain` | 466,352,846 | 420,342,780 | -9.9% | 133,010,514 | 93,618,458 | -29.6% | 15,552 | 14,652 |
+| `shared_map` | 366,908,358 | 298,622,831 | -18.6% | 107,492,770 | 66,571,593 | -38.1% | 16,124 | 15,000 |
+| `fresh_map` | 674,702,078 | 564,449,493 | -16.3% | 222,321,564 | 116,427,145 | -47.6% | 16,160 | 14,936 |
+| `acc_loop` | 562,270,924 | 486,270,822 | -13.5% | 146,430,244 | 102,414,476 | -30.1% | 14,756 | 14,072 |
+| `points` | 357,367,239 | 306,344,967 | -14.3% | 108,991,422 | 59,506,609 | -45.4% | 16,304 | 15,192 |
+| `temps` | 558,270,853 | 456,270,734 | -18.3% | 149,379,872 | 87,521,274 | -41.4% | 14,932 | 13,768 |
+| `scratch_tree` | 411,849,360 | 225,049,161 | -45.4% | 81,562,806 | 45,719,236 | -43.9% | 15,828 | 14,024 |
+
+Instructions fall by up to 45% where the program has work left after fusion (`bintrees`, `scratch_tree` about 40%; `shared_map` and `fresh_map` 7% to 22%, `fail_chain` 10% to 19%; `records` 6% to 13%), never rise beyond that noise, and cycles follow (up to 58% fewer, `fresh_map --no-specialise`). `acc_loop --no-specialise` now prints a constant but still runs its loop, vectorised, without the calls of each step (76.2 M to 1.5 M; the default build, 0.19 M, has no loop). With fusion off and specialisation on, `list_pipeline` and `fail_chain` change by 1% or less (not analysed). `temps` runs 8.5% fewer cycles at the same instructions in the default and `--no-specialise` modes (reproduced; not explained). `--no-specialise` and the default mode now cost the same in instructions for `bintrees` and `scratch_tree`: the optimiser now removes the difference between the shared and the specialised versions (presumably by propagating the constant witness arguments into the internal shared versions; not checked in the assembly). Text shrinks by 0.1 to 10 KB (to 12.6 to 15.7 KB); what remains is mostly the runtime (above). These are the numbers of §3's internal-linkage experiment, made before fusion (`--no-fusion`: `bintrees` 201.6 M, `scratch_tree` 225.0 M, `shared_map` 290.6 M, `list_pipeline` 766.4 M there). Against `-flto` (§3) that is all of its gain for `bintrees` and `scratch_tree`, about half for `shared_map` and an eighth for `list_pipeline`; the runtime's linkage does not explain the rest (above), and it is not explained.
+
+**Not verified.** Peak RSS and wall time were not measured (nothing here allocates differently: the allocation calls are the runtime's and stay); `perf` was not run on the new builds (`nm` shows the internal symbols); the `--stats` build was checked to keep every function external (`nm` shows `T`) but not measured.
+
 ## What is not built, and what was not verified
 
 - `fixed release` (`spec/compilation_model.md` §8): a plain `fixed ship` is the build without counters and with the runtime inlined.
 - Free lists per lane for parallel lanes (§17): one set for the one thread; noted in the runtime.
 - Returning memory to the system before exit; moving blocks between size lists.
-- Internal linkage for the program's functions (§3, "What `-flto` would add"): measured, not built.
+- Internal linkage for the runtime's functions after the link (§5): measured, not built. The program's functions are internal (§5).
 - The 8-byte header (`spec/memory_management.md` §21): not this work; the free lists need the block size, which now lives in the tag word.
 - Not verified: why `bintrees` takes as many cycles with the free lists as without (§2); whether the counters cost more inlined because they block the folding of count operations (above); the sanitizer build instruments the program's IR with AddressSanitizer only (UndefinedBehaviorSanitizer has no checks to insert into IR that the C front end did not produce); whether `-mlink-bitcode-file` behaves the same with other `clang` versions than 22.1.8 (it is a front-end option, `-Xclang`, not a driver option).

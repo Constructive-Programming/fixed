@@ -32,9 +32,16 @@ final case class Analysed(
   * `--no-ownership-clones` keeps the clones of the type axis and chooses none of the ownership
   * axis, so that the two can be compared; `--no-frames` keeps every cell on the heap ([[Frames]]);
   * `--no-fusion` builds the structure between an `unfold` and its `fold` ([[Fusion]]), against the
-  * rule, to measure what fusion removes.
+  * rule, to measure what fusion removes. With `internal` off (the `--stats` build) every function
+  * keeps external linkage ([[EmitLLVM.linkage]]), so that `perf` and `objdump` see each one.
   */
-final case class Mode(budget: Int, ownership: Boolean = true, frames: Boolean = true, fusion: Boolean = true)
+final case class Mode(
+    budget: Int,
+    ownership: Boolean = true,
+    frames: Boolean = true,
+    fusion: Boolean = true,
+    internal: Boolean = true
+)
 
 object Mode:
   val Default: Mode = Mode(Versions.budget)
@@ -47,19 +54,20 @@ object Backend:
 
   /** LLVM IR for `unit`, which must have passed the typer without errors. */
   def compile(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], String] =
-    analyse(unit, mode.budget, mode.ownership, mode.fusion).flatMap(emit(_, mode.frames))
+    analyse(unit, mode.budget, mode.ownership, mode.fusion).flatMap(emit(_, mode.frames, mode.internal))
 
   /** LLVM IR for analysed Core: the `fip` check, erasure and borrowing, frame placement unless
-    * `frames` is off, abort tests, reference counting.
+    * `frames` is off, abort tests, reference counting; the functions but the entry `internal`
+    * unless `internal` is off.
     */
-  def emit(a: Analysed, frames: Boolean = true): Either[List[Diagnostic], String] =
+  def emit(a: Analysed, frames: Boolean = true, internal: Boolean = true): Either[List[Diagnostic], String] =
     FipCheck(a) match
       case Nil =>
         val (fns, borrowed) = Consume(a)
         val placed = if frames then Frames(fns, a.memory) else Frames.none(fns)
         val lent = (f: String) => borrowed.getOrElse(placed.clones.getOrElse(f, f), Set.empty)
         val counted = Aborts(placed.fns).map(f => Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty)))
-        Right(EmitLLVM(placed.bumped, placed.scoped, placed.bare).program(counted))
+        Right(EmitLLVM(placed.bumped, placed.scoped, placed.bare, internal).program(counted))
       case problems => Left(problems)
 
   /** Core for `unit`: lowered, then split into the versions demand inference calls for (3.4.M3). */
