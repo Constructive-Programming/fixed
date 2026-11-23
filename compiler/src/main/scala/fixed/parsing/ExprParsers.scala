@@ -548,9 +548,11 @@ private[parsing] object ExprParsers:
           else
             (s2, Trees.DataVariantPat(None, nameTok.lexeme, None, nameTok.span))
     case TokenKind.LParen =>
-      /** Tuple pattern. */
+      /** `()` the unit, `(p)` grouping, `(p,)` and `(p, q)` tuples, as for expressions. */
       val (s1, (elements, sp)) = bracketed(s, Bracket.Paren)(parsePattern)
-      (s1, Trees.TuplePat(elements, sp))
+      elements match
+        case p :: Nil if s1.peek(-2).kind != TokenKind.Comma => (s1, p)
+        case _                                               => (s1, Trees.TuplePat(elements, sp))
     case LiteralStart() =>
       val sp = s.current.span
       val (s1, lit) = parseAtomExpr(s)

@@ -21,7 +21,7 @@ object Patterns:
       case Trees.LiteralPat(value, _)  => (Typer.typedExpr(s, value, Proto.ExpectedType(t))._1.record(pat, t), ctx)
       case Trees.TuplePat(elems, span) =>
         val (s1, vars) = s.freshVars(elems.size)
-        val tuple = Type.TupleType(vars)
+        val tuple = if vars.isEmpty then Type.UnitType else Type.TupleType(vars)
         val s2 =
           if elems.sizeIs > 2 then s1.error(DiagCode.T031, span, Namer.tupleSize)
           else Typer.unify(s1, span, tuple, t).record(pat, tuple)

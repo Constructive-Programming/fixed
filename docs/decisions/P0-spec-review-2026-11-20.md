@@ -209,6 +209,8 @@ Found and fixed while the faults above were being fixed (none was specific to Ph
   - **Fixed** (`Unifier.argument`, `Typer.typedIf`, `Patterns.typedMatch`; §5.6): a `!` written as an argument of a type fixes a free variable in the same place; a literal's variable or a bounded one keeps its constraints. Elsewhere `!` still fixes nothing, since there it may be the type of a value that diverges, which fits every type, or the type the typer gives an expression in error. A branch of type `!` takes the type of the others.
 - The `T010` hint for `clone` (`Typer.notCloned`) said "declare it: `List satisfies Clone`" also when the type declared it and only an argument lacked `Clone` (`[P.P(1)].clone()`).
   - **Fixed** (`Typer.notCloned`, `requireBound`): the hint names the type to declare it for, the type itself or the first argument, going inward through types that declare it, that lacks it ("P inside it does not; declare `P satisfies Clone`"); a function type gets no hint. `clone` on a type that holds a type parameter (`List of T`) is `T022` with the bound `T is Clone` (Rule 5.1.3), as `show` and `==` are; it was `T010`.
+- A pattern in parentheses was always a tuple: `(n) => n` was `T002` ("expected (?0), got u64"), and `()` as a pattern did not match the unit ("expected (), got ()").
+  - **Fixed** (`ExprParsers.parsePattern`, `Patterns.bind`, Rule 5.12): parentheses around a pattern are read as around an expression: `(p)` is `p`, `()` is the unit pattern, `(p,)` and `(p, q)` are tuples, and three or more elements are `T031`.
 
 Found and not fixed:
 
@@ -244,6 +246,7 @@ Found and not fixed:
 - The derived `show` of a type that holds itself at a growing argument (`Nest of (List of A)`) overflows the compiler's stack.
 - A `fold` whose result type would be `!` leaves the result type unsolved (`B005`).
 - `spec/quantities.md` §10.1 shows `fibIter`, which is now `T027`; Rule 7.4.b.3 does not list `para`.
+- A one-element tuple: the grammar (`TupleExpr`, `TuplePattern`) and `spec/pattern_matching.md` (§3.5, Rule M3.5) admit `(e,)` and `(p,)`, while Rule 5.12 says a tuple has exactly two elements and gives `T031` only to three or more. The compiler types `(e,)` as a tuple of one element, which no type written in a program matches (`T002`). For the owner.
 
 Limits and gaps of the first implementation, against the spec:
 

@@ -1,6 +1,6 @@
 // Tuple patterns in `match`: of binders, nested, and on a parameter written `Tuple of (A, B)`. Each
 // `match` but the first ends in an arm that prints something else, taken only if the tuple pattern
-// fails to match.
+// fails to match. Parentheses around one pattern group it, and `()` matches the unit.
 use std.io.Console
 
 fn sum(p: (u64, u64)) -> u64 = match p:
@@ -14,7 +14,13 @@ fn named(p: Tuple of (u64, String)) -> String = match p:
     (a, s) => s.concat(a.show())
     _ => "fell through"
 
+fn grouped(p: (u64, u64), u: ()) -> u64 = match u:
+    () => match p:
+        ((a), (7)) => a
+        _ => 0
+
 fn main() -> () with Console =
     Console.printLine(sum((3, 4)).show())
     Console.printLine(swap(((1, true), 2)))
     Console.printLine(named(Tuple.Tuple(5, "n")))
+    Console.printLine(grouped((8, 7), ()).show())

@@ -68,6 +68,11 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(s.diags, Nil)
     assertEquals(t, "u64")
 
+  test("parentheses around one pattern group it; `()` is the unit pattern"):
+    val code =
+      "fn f(x: u64, u: ()) -> u64 =\n    let (y) = x\n    match u:\n        () => match y:\n            (n) => n\n"
+    assertEquals(typedUnit(code).diags, Nil)
+
   test("let type mismatches surface at the use site"):
     val (s, _) = typedBody("fn f(y: u64) -> u64 =\n    let (a, b) = (1, \"s\")\n    b * y\n")
     assertEquals(codes(s), List(DiagCode.T002))
