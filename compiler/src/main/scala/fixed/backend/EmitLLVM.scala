@@ -434,9 +434,13 @@ final class EmitLLVM(
     val argList = args.zip(params).zipWithIndex.map { case ((a, p), i) =>
       if p.slot then slotted(operand(a), a.tpe, s"$n.$i")
       else if a.tpe == CType.Unit then argument(a, p)
-      else s"${EmitLLVM.llType(a.tpe)} ${operand(a)}"
+      else
+        /** LLVM accepts a call whose argument types differ from the callee's, and its behaviour is undefined. */
+        require(EmitLLVM.llType(a.tpe) == EmitLLVM.llType(p), s"$f's parameter $i is $p, given $a")
+        s"${EmitLLVM.llType(a.tpe)} ${operand(a)}"
     }
     val ret = signatures.get(f).fold(x.ctype)(_.ret)
+    require(ret.slot || EmitLLVM.llType(ret) == EmitLLVM.llType(x.ctype), s"$f returns $ret into $x")
     if ret.slot then
       line(s"  %${x.name}.s = call i64 ${EmitLLVM.user(f)}(${argList.mkString(", ")})")
       narrow(x, s"%${x.name}.s")

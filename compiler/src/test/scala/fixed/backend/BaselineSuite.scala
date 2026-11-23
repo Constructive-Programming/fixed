@@ -247,6 +247,23 @@ class BaselineSuite extends munit.FunSuite:
     val fns = specialised("generic", BaselineSuite.generic)
     assertEquals(fns.map(_.name).filter(_.startsWith("last")).sorted, List("last", "last[String]", "last[i8]"))
 
+  /** LLVM accepts a call whose argument or result types differ from the callee's, with undefined
+    * behaviour, so `EmitLLVM.direct` refuses one: a slot passed to an `f32` parameter (what a
+    * missing move in `Steps.call` would emit), and an `f32` result taken as a slot.
+    */
+  test("a direct call whose argument or result type differs from the callee's is refused"):
+    val (f32, slot) = (CType.Float(32), CType.Slot("w"))
+    val x: Atom.Var = Atom.Var("x", f32)
+    val half = Fn("half", List(x), f32, Expr.Ret(x))
+    def caller(arg: CType, res: CType) =
+      val a: Atom.Var = Atom.Var("a", arg)
+      val r: Atom.Var = Atom.Var("r", res)
+      Fn("main", List(a), res, Expr.Let(r, Rhs.Call("half", List(a), runtime = false), Expr.Ret(r)))
+    def emit(f: Fn) = EmitLLVM(Map.empty, Set.empty, Map.empty, internal = true).program(List(half, f))
+    assert(emit(caller(f32, f32)).contains("call float"))
+    assert(intercept[IllegalArgumentException](emit(caller(slot, f32))).getMessage.contains("half's parameter 0"))
+    assert(intercept[IllegalArgumentException](emit(caller(f32, slot))).getMessage.contains("half returns"))
+
   test("a derived unfold is named by its seed's type, not by the seed's representation"):
     val source = Files.readString(Path.of("compiler/src/test/fixed/modes/unfold_seeds.fixed"))
     val names =
