@@ -239,6 +239,11 @@ class BaselineSuite extends munit.FunSuite:
     val fns = specialised("generic", BaselineSuite.generic)
     assertEquals(fns.map(_.name).filter(_.startsWith("last")).sorted, List("last", "last[String]", "last[i8]"))
 
+  test("a derived unfold is named by its seed's type, not by the seed's representation"):
+    val source = Files.readString(Path.of("compiler/src/test/fixed/modes/unfold_seeds.fixed"))
+    val names = specialised("seeds", source).map(_.name).filter(_.startsWith("List of u64.unfold["))
+    assertEquals(names.sorted, List("List of u64.unfold[Box of i64]", "List of u64.unfold[String]"))
+
 object BaselineSuite:
 
   /** A generic function at a reference type and at a narrow signed scalar. */

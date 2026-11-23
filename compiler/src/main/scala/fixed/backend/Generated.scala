@@ -150,7 +150,9 @@ private[backend] trait Generated:
     */
   protected def derivedUnfold(data: SymbolId, args: List[Type], seed: Type, span: Span): String =
     val seedType = ctype(seed, span)
-    val at = if seed == Generated.R then "R" else seedType.toString
+
+    /** By type, as `map` is by its new element: its witnesses (`hidden`) follow from the type, not the representation. */
+    val at = shown(seed)
     val name = generatedName(data, args, "unfold", at)
     val ws = hidden(args :+ seed)
     derivedKinds(name) = (Fusion.Kind.Unfold, data)
