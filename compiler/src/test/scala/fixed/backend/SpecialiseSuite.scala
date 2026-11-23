@@ -112,8 +112,9 @@ class SpecialiseSuite extends munit.FunSuite:
     assert(FipCheck(a).exists(_.message.contains("`grow`")), FipCheck(a))
 
   /** For each program and budget: the clones of the type axis the report lists as built are those
-    * in the Core, each called; and every function's clones in the Core, on both axes, are charged
-    * no more than the budget, counted from the Core (none of these programs has a `fip fn`).
+    * in the Core, each called, itself or through its copies for known closures (`@`, [[Steps]]);
+    * and every function's clones in the Core, on both axes, are charged no more than the budget,
+    * counted from the Core (none of these programs has a `fip fn`).
     */
   test("report and Core agree on the clones, and the clones in the Core fit B, on every example and benchmark"):
     val programs = List(
@@ -125,11 +126,12 @@ class SpecialiseSuite extends munit.FunSuite:
     for path <- programs; budget <- List(0, 8, Versions.budget) do
       val a = analyse(Files.readString(Path.of(s"$path.fixed")), budget)
       val byName = a.fns.map(f => f.name -> f).toMap
-      val called = a.fns.flatMap(f => Core.callees(f.body)).toSet
+      val base = Steps.origin
+      val called = a.fns.flatMap(f => Core.callees(f.body)).map(base).toSet
       val listed = a.candidates.toList.flatMap((f, cs) =>
         cs.filter(c => c.reason.isEmpty && !c.key.contains(":")).map(c => f -> c.key)
       )
-      val present = a.fns.flatMap(f => a.typeClones.get(f.name).map(f.name -> _))
+      val present = a.fns.map(f => base(f.name)).distinct.flatMap(f => a.typeClones.get(f).map(f -> _))
       assert(present.forall((c, _) => called(c)), s"$path at $budget: a clone nobody calls: $present")
       assertEquals(listed.sorted, present.map(_._2).sorted, s"$path at $budget")
       val family = (f: String) => a.typeClones.get(f).fold(f)(_._1)

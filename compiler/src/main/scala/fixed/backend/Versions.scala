@@ -73,7 +73,8 @@ final case class Candidate(key: String, removed: Int, weight: Long, reason: Stri
   *
   * @param copy the copy function of a type key for a set of parts, if the type is data
   * @param budget the clone budget `B` of each function, in Core `let`s
-  * @param typeClones each clone of the type axis, with the function it is a clone of and its key
+  * @param typeClones each clone of the type axis, with the function it is a clone of and its key;
+  *   a copy for known closures ([[Steps]]) belongs to the family of what it copies
   * @param spent per function, what its clones of the type axis are charged
   * @param known whether a type key names a type without type parameters ([[construct]])
   * @param ownership whether clones of the ownership axis are chosen (`--no-ownership-clones`); the
@@ -161,12 +162,12 @@ final class Versions(
   }.view.mapValues(_.sortBy(_.key)).toMap
 
   /** The function whose budget the clones of instance `f` are charged to. */
-  private def family(f: String): String = typeClones.get(f).fold(f)(_._1)
+  private def family(f: String): String = typeClones.get(Steps.origin(f)).fold(Steps.origin(f))(_._1)
 
   /** A candidate's canonical key: the type key of its instance, if a clone of the type axis, then
     * its ownership mask (Rule CM6.5).
     */
-  private def keyText(k: Key): String = typeClones.get(k._1).fold("")(_._2 + " ") + text(k._2)
+  private def keyText(k: Key): String = typeClones.get(Steps.origin(k._1)).fold("")(_._2 + " ") + text(k._2)
 
   /** Rule CM5.4's rounds: rank and choose per function, then build what was chosen. */
   private def rounds(): Unit =
@@ -234,13 +235,14 @@ final class Versions(
 
   /** Build `f` for `mask` as `name`. Its requests queue the versions they need and weigh their
     * candidates; a `fip` body, or a clone it forced, forces the clones it requests instead, so
-    * that it never calls a version that tests counts (Rule CM5.5).
+    * that it never calls a version that tests counts (Rule CM5.5). A closure's code with a direct
+    * copy ([[Steps]]) weighs nothing: the copy makes the same requests where the code runs.
     */
   private def build(f: String, mask: Mask, name: String): Unit =
     val (body, result, made) = log.withValue(Log())(walkAt(f, mask))
     built(name) = byName(f).copy(name = name, body = body, version = Some(Version(f, mask != full(f))))
     results(name) = results.get(name).fold(result)(_ meet result)
-    val weight = Versions.weight(depths.getOrElse(f, 0))
+    val weight = if byName.contains(Steps.direct(f)) then 0L else Versions.weight(depths.getOrElse(f, 0))
     made.requests.foreach { (g, m) =>
       ensure(g, if fip(g) then m else shared(g))
       val k = (g, m)
@@ -455,7 +457,8 @@ object Versions:
   /** Per function of `fns`, the number of loop steps that lexically enclose its body (Rule CM5.4's
     * `d`): a closure passed to a derived loop is one step deeper than the function that builds it,
     * any other closure is as deep, and a fused loop ([[Fusion]]) is one step deeper than its caller
-    * (the second loop of a fused `fold`, `<loop>.up`, as deep as the first). Other functions are at depth 0.
+    * (the second loop of a fused `fold`, `<loop>.up`, as deep as the first), and the direct copy of
+    * a closure's code ([[Steps]]) as deep as the code. Other functions are at depth 0.
     */
   def depths(fns: List[Fn]): Map[String, Int] =
     val loops = Seq(".fold[", ".unfold[", ".foldLeft[", ".map[")
@@ -475,4 +478,7 @@ object Versions:
       case (_, (_, Rhs.Closure(code, _, _)))                    => code
       case (f, (_, Rhs.Call(g, _, false))) if Fusion.loop(g, f) => g
     }.toSet
-    fns.map(_.name).filterNot(closures).foldLeft(Map.empty[String, Int])((m, f) => m ++ from(f, 0, Set(f)))
+    val copies = closures.map(c => Steps.direct(c) -> c).toMap
+    val code = fns.map(_.name).filterNot(f => closures(f) || copies.contains(f))
+      .foldLeft(Map.empty[String, Int])((m, f) => m ++ from(f, 0, Set(f)))
+    code ++ copies.flatMap((d, c) => code.get(c).map(d -> _))

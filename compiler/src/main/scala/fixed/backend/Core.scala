@@ -198,6 +198,12 @@ final case class Version(of: String, conditional: Boolean)
 
 object Core:
 
+  /** `f` applied to `a` until nothing changes. */
+  @annotation.tailrec
+  def fix[A](a: A)(f: A => A): A =
+    val next = f(a)
+    if next == a then a else fix(next)(f)
+
   /** Every `let` of `e`, branches included, in order. */
   def lets(e: Expr): List[(Atom.Var, Rhs)] =
     e match

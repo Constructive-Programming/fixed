@@ -78,10 +78,11 @@ object Backend:
   def core(unit: CompilationUnit): Either[List[Diagnostic], List[Fn]] = analyse(unit).map(_.fns)
 
   /** Versioned Core with its demands and memory facts (3.4.M2–M4): baseline versions, clones of the
-    * type axis ([[Specialise]]), then shared versions and clones of the ownership axis
+    * type axis ([[Specialise]]), copies of loops for the closures they call ([[Steps]]), then shared
+    * versions and clones of the ownership axis
     * ([[Versions]]), within one clone budget `budget` per function (`spec/compilation_model.md`
     * Rule CM5.3). A clone of the type axis that no call reaches once the ownership axis is chosen is
-    * reported as `unused`.
+    * reported as `unused`; one reached through its copies for known closures ([[Steps]]) is used.
     */
   def analyse(
       unit: CompilationUnit,
@@ -90,7 +91,7 @@ object Backend:
       fusion: Boolean = true
   ): Either[List[Diagnostic], Analysed] =
     Specialise(unit, budget, fusion).map { s =>
-      val (lower, fns) = (s.lower, s.fns)
+      val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains))
       val render = (t: fixed.core.Type) => unit.symbols.render(t)
       val (demands, table) = Demands.analyse(lower, fns, render)
       val byKey = Demands.typesByKey(lower, render)
@@ -100,7 +101,7 @@ object Backend:
       val versions =
         Versions(demands, table, fns, copy, lower.fips.contains, budget, typeClones, s.spent, known, ownership)
       val all = versions.run() ++ lower.functions.filter(_.name.contains(".copy["))
-      val present = all.map(_.name).toSet
+      val present = all.map(f => Steps.origin(f.name)).toSet
       val cloneNamed = typeClones.map((c, k) => k -> c)
       val typeAxis = s.candidates.map((f, cs) =>
         f -> cs.map(c =>

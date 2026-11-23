@@ -1,0 +1,96 @@
+// Direct calls of known closures (Steps): a loop that only calls a closure it is given, or passes
+// it on, is copied for the closure's code, and calls a copy of the code directly. Adversarial: a
+// step that rebuilds in place, through its capture, a list its caller keeps (the copy's closure is
+// borrowed, its capture a part of it, so it is counted before it is consumed); a loop that also
+// keeps the closure (stored, so not copied); a chain of loops that hand the closure on; one loop
+// called with two different closures; a generic loop whose slots meet a step of known types; a
+// step that aborts; narrow accumulators (`i8`, `f32`) in the generic loop's slots; a step that
+// runs a loop with a known closure of its own; two closures swapped at each step; a function that
+// calls its closure once (not copied). Each kept list is printed after the calls that would overwrite it.
+use std.io.Console
+
+data L:
+    E
+    C(h: u64, t: L)
+
+fn build(n: u64) -> L with Overflow = L.C(n, L.C(n + 1, L.C(n + 2, L.E)))
+
+fn incl(xs: L) -> L with Overflow =
+    match xs:
+        L.C(h, t) => L.C(h + 1, incl(t))
+        L.E => L.E
+
+fn sumTo(xs: L, acc: u64) -> u64 with Overflow =
+    match xs:
+        L.E => acc
+        L.C(h, t) => sumTo(t, acc + h)
+
+// Calls `f` per element; copied per closure.
+fn each(xs: L, acc: u64, f: (u64, u64) -> u64) -> u64 =
+    match xs:
+        L.E => acc
+        L.C(h, t) => each(t, f(acc, h), f)
+
+// Hands `f` on to `each` through a second loop.
+fn twice(xs: L, rounds: L, acc: u64, f: (u64, u64) -> u64) -> u64 =
+    match rounds:
+        L.E => acc
+        L.C(_, r) => twice(xs, r, each(xs, acc, f), f)
+
+// Keeps `f` in a list of functions as well as calling it: not copied.
+fn kept(xs: L, acc: u64, f: u64 -> u64, fs: List of (u64 -> u64)) -> u64 with Overflow =
+    match xs:
+        L.E => fs.fold(acc, (a, g) -> g(a))
+        L.C(h, t) => kept(t, f(acc + h), f, List.Cons(f, fs))
+
+// A generic loop: its accumulator and elements are slots.
+fn gfold(xs: List of A, acc: B, f: (B, A) -> B) -> B =
+    match xs:
+        List.Nil => acc
+        List.Cons(h, t) => gfold(t, f(acc, h), f)
+
+// Swaps its two closures at each step: copied for each order.
+fn swap(xs: L, acc: u64, f: (u64, u64) -> u64, g: (u64, u64) -> u64) -> u64 =
+    match xs:
+        L.E => acc
+        L.C(h, t) => swap(t, f(acc, h), g, f)
+
+fn once(f: (u64, u64) -> u64) -> u64 = f(1, 2)
+
+fn m3() -> i8 = -3
+
+fn half() -> f32 = 0.5
+
+// A parameter named like the variables the copy adds where a slot meets a known type.
+fn stepped(step: u64, xs: List of A, acc: B, f: (B, A, A) -> B) -> u64 with Overflow =
+    match xs:
+        List.Nil => 0
+        List.Cons(h, t) =>
+            let r = f(acc, h, h)
+            step + stepped(step, t, r, f)
+
+fn check(n: u64) -> u64 with Fail of String = if n > 2: Fail.fail("big") else: n
+
+fn guarded(xs: List of u64) -> String with Overflow =
+    handle gfold(xs, 0, (a, x) -> a + check(x)):
+        Fail.fail(e) => e
+        return(v) => v.show()
+
+fn main() -> () with Console + Overflow =
+    let xs = build(1)
+    Console.printLine(each(xs, 0, (a, x) -> a + x * sumTo(incl(xs), 0)).show())
+    Console.printLine(sumTo(xs, 0).show())
+    Console.printLine(each(xs, 1, (a, x) -> a * x).show())
+    Console.printLine(twice(xs, xs, 0, (a, x) -> a + x).show())
+    Console.printLine(kept(xs, 0, (v) -> v * 2, List.Nil).show())
+    Console.printLine(gfold([1, 2, 3], 0.5, (a, x) -> a + 0.25).show())
+    Console.printLine(gfold([xs, incl(xs)], 0, (a, l) -> a + sumTo(l, 0)).show())
+    Console.printLine(gfold([1, 2, 3], m3(), (a, x) -> a - 1).show())
+    Console.printLine(gfold([1, 2, 3], half(), (a, x) -> a * half()).show())
+    Console.printLine(each(xs, 0, (a, x) -> a + each(xs, x, (b, y) -> b * y)).show())
+    Console.printLine(swap(xs, 0, (a, x) -> a + x, (a, x) -> a * x).show())
+    Console.printLine(once((a, b) -> a * 10 + b).show())
+    Console.printLine(stepped(100, [1, 2, 3], 5, (a, x, y) -> a + x * y).show())
+    Console.printLine(guarded([1, 2]))
+    Console.printLine(guarded([1, 5]))
+    Console.printLine(sumTo(xs, 0).show())

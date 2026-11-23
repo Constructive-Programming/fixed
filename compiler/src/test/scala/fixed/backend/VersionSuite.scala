@@ -114,9 +114,9 @@ class VersionSuite extends munit.FunSuite:
     assertEquals(a.candidates("bump").map(c => c.key -> c.reason), List("0:cell" -> "unused"))
     assert(!a.fns.exists(_.name.startsWith("bump#")), a.fns.map(_.name))
 
-  /** Each `Cons(order, tail)` that `unfold` builds keeps its tail part exclusive though `order`, a
-    * closure's result, is shared (`Versions.construct`), so `map`'s clone for it is requested. It
-    * is unused: `map` of a list is a loop (`Generated.loop`) that builds the cell reusing `x` before
+  /** Each `Cons(order, tail)` that `unfold` builds keeps its tail part exclusive, and its element
+    * too: `map` calls its function directly ([[Steps]]), and that function rebuilds each `Order`,
+    * so `map`'s clone for both parts is requested. It is unused: `map` of a list is a loop (`Generated.loop`) that builds the cell reusing `x` before
     * the call that takes `x`'s tail, and `Demands` takes that tail as overlapping the reused cell,
     * so no clone of the loop takes `x` exclusive; each cell is reused after an `rc == 1` test.
     */
@@ -133,7 +133,7 @@ class VersionSuite extends munit.FunSuite:
     val a = Backend.analyse(unit, 2 * size, fusion = false).fold(ds => fail(s"$ds"), identity)
     assertEquals(
       a.candidates(map).map(c => c.key -> c.reason),
-      List("Order,Order" -> "", "Order,Order 0:List of Order#1,cell" -> "unused")
+      List("Order,Order" -> "", "Order,Order 0:List of Order#0,List of Order#1,cell" -> "unused")
     )
     val names = a.fns.map(_.name).toSet
     assert(a.fns.forall(f => Core.callees(f.body).forall(g => names(g) || !g.contains("#"))), names)

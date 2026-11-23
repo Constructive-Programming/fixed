@@ -183,7 +183,8 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     * handles the effect itself (`arithmeticOrNone`) or uses a member without it (`wrappingMul`).
     * Fused, no list exists: the printed string, and for the handler per element the closure of its
     * body and, with `--no-specialise`, the `Just` it returns (by default in a frame). Unfused, the
-    * list costs per element its `Cons` layer and cell, and `upto`'s closure once (`map` reuses).
+    * list costs per element its `Cons` layer and cell, and `upto`'s closure once (`map` reuses);
+    * by default the layer is a frame cell ([[Steps]]), so only the cell is on the heap.
     * `run`'s `n` has no bound, so `x * 3` is not proved, though each `x` is below `n`.
     */
   test("a map function or step with arithmetic fuses where it is proved, handled or wrapping, else not"):
@@ -193,7 +194,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       "arithmeticOrNone(() -> x * 3).fold((v) -> v, () -> 0)" ->
         Map(Mode.Default -> (n + 1), Mode.NoSpecialise -> (2 * n + 1)),
       "x.wrappingMul(3)" -> Map(Mode.Default -> 1L, Mode.NoSpecialise -> 1L),
-      "x * 3" -> Map(Mode.Default -> (2 * n + 2), Mode.NoSpecialise -> (2 * n + 2))
+      "x * 3" -> Map(Mode.Default -> (n + 2), Mode.NoSpecialise -> (2 * n + 2))
     )
     variants.zipWithIndex.foreach { case ((f, allocs), i) =>
       val src = header + "fn upto(n: u64) -> List of u64 =\n" +
@@ -201,7 +202,11 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
         s"fn run(n: u64) -> u64 with Overflow = upto(n).map((x) -> $f).fold(0, (a, x) -> a + x)\n\n" +
         s"fn main() -> () with Console + Overflow =\n    Console.printLine(run($n).show())\n"
       val counts = check(s"map_row_$i", src, "1498500\n")
-      modes.foreach(m => assertEquals(counts(m)("allocs"), allocs(m), s"$m: $f"))
+      val layers =
+        (m: Mode) => if (f == "x * 3" || f.startsWith("arithmeticOrNone")) && m == Mode.Default then n else 0L
+      modes.foreach(m =>
+        assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (allocs(m), layers(m)), s"$m: $f")
+      )
 
       /** The same function as an `unfold`'s step, which fuses or not alike, at the same cost. */
       val step = f.replace("x", "i")
@@ -209,7 +214,13 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
         s"if i >= n: List.Nil else: List.Cons($step, i + 1)).fold(0, (a, x) -> a + x)\n\n" +
         s"fn main() -> () with Console + Overflow =\n    Console.printLine(count($n).show())\n"
       val stepCounts = check(s"step_row_$i", stepped, "1498500\n")
-      modes.foreach(m => assertEquals(stepCounts(m)("allocs"), allocs(m), s"$m: step $step"))
+      modes.foreach(m =>
+        assertEquals(
+          (stepCounts(m)("allocs"), stepCounts(m)("frame_allocs")),
+          (allocs(m), layers(m)),
+          s"$m: step $step"
+        )
+      )
     }
 
   /** The element range as premise (`spec/effects.md` Rule E3.6.d): an element of `upto(n)` is below

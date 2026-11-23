@@ -71,10 +71,11 @@ class BaselineSuite extends munit.FunSuite:
 
   test("records folds a List of Order through the baseline foldLeft, its accumulator a slot"):
     val src = file("bench/runtime/records")
-    val folds = (fns: List[Fn]) => fns.map(_.name).filter(_.contains(".foldLeft["))
+    val folds = (fns: List[Fn]) => fns.map(f => Steps.origin(f.name)).filter(_.contains(".foldLeft[")).distinct
 
     /** Unfused, since [[Fusion]] inlines `total` and fuses it: the baseline and the clones at
-      * `List of Order` (`total`) and at `List of u64` (`main`'s fold of `upto(100)`).
+      * `List of Order` (`total`) and at `List of u64` (`main`'s fold of `upto(100)`), each called
+      * through its copy for its step (`@`, [[Steps]]).
       */
     assertEquals(
       folds(specialised("records", src, fusion = false)).sorted,
@@ -248,7 +249,8 @@ class BaselineSuite extends munit.FunSuite:
 
   test("a derived unfold is named by its seed's type, not by the seed's representation"):
     val source = Files.readString(Path.of("compiler/src/test/fixed/modes/unfold_seeds.fixed"))
-    val names = specialised("seeds", source).map(_.name).filter(_.startsWith("List of u64.unfold["))
+    val names =
+      specialised("seeds", source).map(f => Steps.origin(f.name)).filter(_.startsWith("List of u64.unfold[")).distinct
     assertEquals(names.sorted, List("List of u64.unfold[Box of i64]", "List of u64.unfold[String]"))
 
 object BaselineSuite:

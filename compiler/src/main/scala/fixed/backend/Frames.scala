@@ -129,11 +129,6 @@ object Frames:
       bare ++ bareOf.map { case (c, (_, vs)) => c -> vs }
     )
 
-  /** `f` applied to `a` until nothing changes. */
-  private def fix[A](a: A)(f: A => A): A =
-    val next = f(a)
-    if next == a then a else fix(next)(f)
-
   /** `roots` and every variable `edges` reaches from them. */
   private def closure(roots: Set[String], edges: Map[String, List[String]]): Set[String] =
     val next = roots ++ roots.flatMap(edges.getOrElse(_, Nil))
@@ -169,7 +164,7 @@ object Frames:
     * the call graph, so a parameter only passed round a recursion is not kept.
     */
   private def kept(facts: Map[String, Facts]): Set[(String, Int)] =
-    fix(Set.empty[(String, Int)]) { keeps =>
+    Core.fix(Set.empty[(String, Int)]) { keeps =>
       keeps ++ facts.values.flatMap { fs =>
         fs.fn.params.zipWithIndex.collect {
           case (p, i)
@@ -189,7 +184,7 @@ object Frames:
     val all = facts.values.toList.filterNot(fs => excluded(fs.fn.name)).flatMap(fs =>
       fs.fn.params.indices.map(fs.fn.name -> _)
     )
-    fix(all.toSet)(takes =>
+    Core.fix(all.toSet)(takes =>
       takes.filter { (f, i) =>
         val fs = facts(f)
         val group = fs.group(Set(fs.fn.params(i).name))
@@ -209,7 +204,7 @@ object Frames:
       dests: Map[String, Set[String]],
       takes: Set[(String, Int)]
   ): (Map[String, Set[String]], Set[String]) =
-    fix((placed.map((f, p) => f -> p._1), dests.keySet)) { (roots, ds) =>
+    Core.fix((placed.map((f, p) => f -> p._1), dests.keySet)) { (roots, ds) =>
       val next = roots.map { (f, rs) =>
         val (fs, held, calls) = (facts(f), facts(f).group(rs), placed(f)._2.toMap)
         f -> rs.filter { r =>
@@ -276,7 +271,7 @@ object Frames:
         case Use.In(x) => roots(x)
         case _         => false
       }
-    val roots = fix(cons.toSet ++ calls.keySet)(roots => roots.filter(ok(_, roots, fs.group(roots))))
+    val roots = Core.fix(cons.toSet ++ calls.keySet)(roots => roots.filter(ok(_, roots, fs.group(roots))))
     (roots, calls.filter((x, _) => roots(x)).toSet)
 
   /** `e` with the call bound to each variable of `to` going to the `#frame` clone of its function,
@@ -307,7 +302,7 @@ object Frames:
       facts: Map[String, Facts],
       bare: Map[String, Set[String]]
   ): Map[String, (String, Set[String])] =
-    fix(Map.empty[String, (String, Set[String])]) { done =>
+    Core.fix(Map.empty[String, (String, Set[String])]) { done =>
       (for
         (f, vs) <- fns ++ done.values
         case (_, Rhs.Call(g, as, false)) <- Core.lets(facts(f).fn.body)

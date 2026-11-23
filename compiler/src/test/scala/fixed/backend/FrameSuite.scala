@@ -182,13 +182,18 @@ class FrameSuite extends munit.FunSuite:
   List(Mode.Default, Mode.NoSpecialise).foreach { mode =>
     test(s"frame cells that only code compiled for them reaches have no count word ($mode)"):
       /** Every cell of `frame_bare` is bare: 8 bytes of descriptor and 8 per field, 8 bytes less
-        * than with the count word: 6,015 cells, 128,400 bytes.
+        * than with the count word: 6,015 cells, 128,400 bytes. By default the 1,000 layers of
+        * `steps`'s `unfold`, bumped by the direct copy of its step ([[Steps]]), are frame cells
+        * too, with the count word: 32 bytes each.
         */
+      val layers = if mode == Mode.Default then 1000L else 0L
       List(false, true).foreach { checks =>
         val (out, counts, ir) = ran("frame_bare", mode, checks)
         assertEquals(out, Files.readString(Path.of("compiler/src/test/fixed/modes/frame_bare.expected")))
-        assertEquals((counts("frame_allocs"), counts("frame_bytes")), (6015L, 128400L), checks)
-        assert(!ir.contains("call ptr @fx_frame_alloc("), ir)
+        assertEquals((counts("frame_allocs"), counts("frame_bytes")), (6015L + layers, 128400L + 32 * layers), checks)
+        val counted =
+          Native.definitions(ir).collect { case (n, (_, f)) if f.contains("call ptr @fx_frame_alloc(") => n }
+        assert(counted.forall(_.contains("@direct#frame")), counted)
       }
 
       /** `temps`'s 2,000,000 boxes: 32 bytes each instead of 40. */
