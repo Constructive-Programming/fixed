@@ -224,17 +224,30 @@ private[parsing] object DeclParsers:
   /** The body after a `:` that is an indented block or exactly one `member` on the same line:
     * of a `data`, `cap`, `effect` or `satisfies` declaration (Rule 7.1.b), of a `match`
     * (`MatchCaseList`) and of a `handle` (`HandlerClauseList`). The one member ends with its
-    * line, or before `else` or a `,` or bracket an enclosing production waits for
+    * line, or before `else`, a `:` (`if match x: _ => c: …`) or a `,` or bracket an enclosing production waits for
     * ([[expectLineEnd]]); anything else after it, on its line or on lines indented deeper than
     * the `:` line, is one `P001` and is skipped.
     */
-  private[parsing] def parseMemberList[A](s0: ParserState, acc0: A, member: String = "member")(
+  private[parsing] def parseMemberList[A](
+      s0: ParserState,
+      acc0: A,
+      member: String = "member",
+      needsOne: Boolean = false
+  )(
       step: (ParserState, A) => Parsed[A]
   )(using Reporter): Parsed[A] =
     if s0.current.kind == TokenKind.Indent then parseIndentedBody(s0, acc0)(step)
+    else if needsOne && ends(s0) then
+      /** A `match` or `handle` with no case or clause: one error, not one per missing token of a case. */
+      summon[Reporter].error(
+        DiagCode.P001,
+        s0.peek(-1).span,
+        s"expected a $member after `:`, on its line or indented below"
+      )
+      (s0, acc0)
     else
       val (s1, acc) = withAnchors(s0, Anchors.blockBody)(step(_, acc0))
-      if s1.current.kind == TokenKind.KwElse then (s1, acc)
+      if s1.current.kind == TokenKind.KwElse || s1.current.kind == TokenKind.Colon then (s1, acc)
       else
         val end = expectLineEnd(
           s1,
@@ -244,6 +257,12 @@ private[parsing] object DeclParsers:
           s"a body on the `:` line holds one $member; end the line at `:` and indent each $member on its own line"
         )
         (end, acc)
+
+  /** Whether `s` is where a body on the `:` line ends, with no member: its line, `else`, `:`, `,` or a closing bracket. */
+  private def ends(s: ParserState): Boolean =
+    val k = s.current.kind
+    Anchors.blockBody.contains(k) || k == TokenKind.Eof || k == TokenKind.KwElse || k == TokenKind.Colon ||
+    k == TokenKind.Comma || k == TokenKind.RParen || k == TokenKind.RBracket || k == TokenKind.RBrace
 
   /** INDENT item (NEWLINE item)* DEDENT, in source order. Each item must end
     * its line; trailing junk is reported as `code` ("unexpected … after

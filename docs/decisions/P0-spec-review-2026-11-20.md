@@ -241,6 +241,8 @@ Found and fixed while the faults above were being fixed (none was specific to Ph
   - **Fixed** (`SourceFile.fromPath`, `Scanner`, `Stdlib.load`): the file is read whole (`Files.readAllBytes`) and decoded as UTF-8; each sequence that is not UTF-8 becomes U+FFFD and is `E004` ("bytes that are not UTF-8", class 3) where it stands, in a literal, a comment or elsewhere, once. The specification says that the scanner checks string literals (`spec/stdlib.md` Rule S3.7) and nothing else about the encoding of source; the check is on the whole file. These `E004`s are reported before the scanner's other diagnostics, not in source order.
 - `SpecialiseSuite`'s "--budget 0 builds the same code as --no-specialise" compared the code of two equal modes (`Mode(0)`), so it could not fail.
   - **Fixed** (`SpecialiseSuite`): the code is a function of the mode, so the test checks what can fail: that `--budget 0` parses to the mode of `--no-specialise`, `--budget 8` to a budget of 8, a malformed `--budget x` stays in the arguments, and the budget changes the code.
+- An empty `match x:` gave several errors (`P010`, `P001`, `P007`, …), and `if match x: _ => true: 1 else: 2` was rejected, since a one-line case had to end with its line or before `else`.
+  - **Fixed** (`DeclParsers.parseMemberList`): a `match` or `handle` with no case or clause after its `:` (at the end of the line, before `else`, `:`, `,` or a closing bracket) is one `P001` at the `:`; a one-line body ends also before a `:`, which the enclosing `if` takes (a stray `:` after a one-line body is then the declaration's `P001`). An output that cannot be written (`fixed compile -o <directory>`) already exited with 18 (Rule RP5.5); `CompilerSuite` pins it, running the driver.
 
 Found and not fixed:
 

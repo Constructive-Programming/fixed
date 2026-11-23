@@ -249,7 +249,7 @@ private[parsing] object ExprParsers:
     }
 
   private[parsing] def parseMatchCases(s0: ParserState)(using Reporter): Parsed[List[Trees.MatchCase]] =
-    val (s1, cases) = parseMemberList(s0, List.empty[Trees.MatchCase], "case") { (st, acc) =>
+    val (s1, cases) = parseMemberList(s0, List.empty[Trees.MatchCase], "case", needsOne = true) { (st, acc) =>
       val (st1, matchCase) = parseMatchCase(st)
       (st1, matchCase :: acc)
     }
@@ -400,7 +400,7 @@ private[parsing] object ExprParsers:
   private[parsing] def parseHandlerClauses(
       s0: ParserState
   )(using Reporter): (ParserState, List[Trees.OperationClause], Option[Trees.ReturnClause]) =
-    val (s1, acc) = parseMemberList(s0, HandlerAcc(Nil, None), "clause") { (st, acc) =>
+    val (s1, acc) = parseMemberList(s0, HandlerAcc(Nil, None), "clause", needsOne = true) { (st, acc) =>
       val (st1, parsed) = parseHandlerClause(st)
       val acc1 = parsed match
         case ra: Trees.ReturnClause    => acc.copy(returnClause = Some(ra))

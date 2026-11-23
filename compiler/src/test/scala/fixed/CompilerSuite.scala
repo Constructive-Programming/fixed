@@ -92,6 +92,17 @@ class CompilerSuite extends munit.FunSuite:
     DiagCode.values.foreach(c => assert(classes.contains(c.errorClass), s"$c has class ${c.errorClass}"))
     assertEquals(DiagCode.values.filter(_.errorClass == 0).toList, List(DiagCode.E081, DiagCode.T021))
 
+  test("Rule RP5.5: an output that cannot be written is class 18, from `fixed compile -o` (pins Main.backend)"):
+    val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "driver-tests"))
+    val src = java.nio.file.Files.writeString(dir.resolve("ok.fixed"), "fn main() -> () = ()\n")
+    val jvm = java.nio.file.Path.of(sys.props("java.home"), "bin", "java").toString
+    val cmd =
+      Seq(jvm, "-cp", sys.props("java.class.path"), "fixed.Main", "compile", src.toString, "-o", dir.toString)
+    val run = new ProcessBuilder(cmd*).redirectErrorStream(true).start()
+    val out = String(run.getInputStream.readAllBytes())
+    assert(run.waitFor(60, java.util.concurrent.TimeUnit.SECONDS), out)
+    assertEquals(run.exitValue(), 18, out)
+
   test("Rule RP5.5: the exit code is the smallest class among the errors of the run"):
     def exit(sources: String*) =
       Main.exitCode(sources.toList.flatMap(s =>

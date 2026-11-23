@@ -566,3 +566,20 @@ class ParserSuite extends FunSuite with ParserTestSupport:
     val all = Trees.subtrees(t)
     assert(all.exists { case Trees.Apply(Trees.Ident("g", _), _, _) => true; case _ => false }, all)
     assert(all.exists { case Trees.CapRef("Show", _, _) => true; case _ => false }, all)
+
+  test("a `match` or `handle` with no case is one P001 at its `:`; a one-line case may end before the `if`'s `:`"):
+    val empty = List(
+      "fn f(x: u64) -> u64 = match x:\nfn g() -> u64 = 0\n",
+      "fn f() -> u64 =\n    handle 3:\n    0\n",
+      "fn f(x: bool) -> u64 = if x: match x: else: 2\n",
+      "fn f(x: u64) -> u64 = g(match x:, 1)\n"
+    )
+    for src <- empty do
+      val (_, rep) = parse(src)
+      val codes: List[DiagCode] = rep.diagnostics.toList.map(_.code)
+      val starts: List[Int] = rep.diagnostics.toList.map(_.span.start)
+      assertEquals(codes, List(DiagCode.P001), src)
+      val keyword = src.indexOf(if src.contains("match") then "match" else "handle")
+      assertEquals(starts, List(src.indexOf(":", keyword)), src)
+    val (_, rep) = parse("fn f(x: bool) -> u64 = if match x: _ => true: 1 else: 2\n")
+    assert(!rep.hasErrors, rep.formatAll)
