@@ -30,16 +30,16 @@ fn make(d: u64) -> Tree =
     )
 
 // Consumers: each folds its first parameter once and uses it nowhere else.
-fn sum(xs: List of u64) -> u64 =
+fn sum(xs: List of u64) -> u64 with Overflow =
     xs.fold(1, (acc, x) -> acc * 3 + x)
 
-fn shape(t: Tree) -> u64 =
+fn shape(t: Tree) -> u64 with Overflow =
     t.fold(() -> 1, (l, r) -> l * 3 + r)
 
-fn weighted(xs: List of u64, k: u64, w: B) -> u64 =
+fn weighted(xs: List of u64, k: u64, w: B) -> u64 with Overflow =
     xs.fold(0, (acc, x) -> acc * k + x + w.a)
 
-fn described(xs: List of u64) -> String =
+fn described(xs: List of u64) -> String with Overflow =
     let s = xs.fold(0, (acc, x) -> acc * 2 + x)
     if s > 10:
         "big ".concat(s.show())
@@ -47,19 +47,19 @@ fn described(xs: List of u64) -> String =
         "small ".concat(s.show())
 
 // Two parameters given one value, both captured by the fold's function (`alias_args.fixed`).
-fn both(xs: List of u64, p: B, q: B) -> u64 =
+fn both(xs: List of u64, p: B, q: B) -> u64 with Overflow =
     let r = xs.fold(B.B(p.a, 0), (acc, x) -> B.B(acc.a * 2 + x + q.b, acc.b + p.b))
     r.a * 1000 + r.b
 
-fn pair(xs: List of u64) -> u64 =
+fn pair(xs: List of u64) -> u64 with Overflow =
     let p = xs.fold(B.B(0, 1), (acc, x) -> B.B(acc.a * 2 + x, acc.b + acc.a))
     p.a * 1000 + p.b
 
 // Not consumers: the parameter is used twice; the function reaches itself.
-fn twice(xs: List of u64) -> u64 =
+fn twice(xs: List of u64) -> u64 with Overflow =
     xs.fold(0, (acc, x) -> acc + x) * 100 + xs.fold(0, (acc, _) -> acc + 1)
 
-fn again(xs: List of u64, n: u64) -> u64 with Diverge =
+fn again(xs: List of u64, n: u64) -> u64 with Diverge + Overflow =
     xs.fold(0, (acc, x) -> acc * 2 + x) + (if n == 0: 0 else: again(upto(n), 0))
 
 // A consumer whose fold aborts part way.
@@ -69,51 +69,53 @@ fn check(x: u64) -> u64 with Fail of String =
     else:
         x
 
-fn guarded(xs: List of u64) -> B with Fail of String =
+fn guarded(xs: List of u64) -> B with Fail of String + Overflow =
     xs.fold(B.B(0, 0), (acc, x) -> B.B(acc.a * 2 + check(x), acc.b + 1))
 
-fn deep(t: Tree) -> u64 with Fail of String =
+fn deep(t: Tree) -> u64 with Fail of String + Overflow =
     t.fold(() -> 1, (l, r) -> check(l) * 3 + r)
 
-fn attemptTree(d: u64) -> String =
+fn attemptTree(d: u64) -> String with Overflow =
     handle deep(make(d)):
         Fail.fail(m) => m
         return(v) => v.show()
 
-fn attempt(n: u64) -> String =
+fn attempt(n: u64) -> String with Overflow =
     handle guarded(upto(n)):
         Fail.fail(m) => m
         return(v) => (v.a * 100 + v.b).show()
 
 // A function between: one derived `map` of its parameter.
+// The `map` functions bound their operands (`% 1000`), so the prover sees their arithmetic in range
+// and they may be fused (Rule 7.4.b.1, condition 4).
 fn doubled(xs: List of u64) -> List of u64 =
-    xs.map((x) -> x * 2 + 1)
+    xs.map((x) -> x % 1000 * 2 + 1)
 
-fn ofList(n: u64) -> u64 = sum(upto(n))
+fn ofList(n: u64) -> u64 with Overflow = sum(upto(n))
 
-fn ofTree(d: u64) -> u64 = shape(make(d))
+fn ofTree(d: u64) -> u64 with Overflow = shape(make(d))
 
-fn captured(n: u64) -> u64 = weighted(upto(n), 3, B.B(5, 6))
+fn captured(n: u64) -> u64 with Overflow = weighted(upto(n), 3, B.B(5, 6))
 
-fn mapped(n: u64) -> u64 = sum(upto(n).map((x) -> x + 7))
+fn mapped(n: u64) -> u64 with Overflow = sum(upto(n).map((x) -> x % 1000 + 7))
 
-fn chained(n: u64) -> u64 = sum(doubled(upto(n)))
+fn chained(n: u64) -> u64 with Overflow = sum(doubled(upto(n)))
 
-fn record(n: u64) -> u64 = pair(upto(n))
+fn record(n: u64) -> u64 with Overflow = pair(upto(n))
 
-fn aliased(n: u64) -> u64 =
+fn aliased(n: u64) -> u64 with Overflow =
     let k = B.B(3, 4)
     both(upto(n), k, k) + k.a
 
-fn kept(n: u64) -> u64 =
+fn kept(n: u64) -> u64 with Overflow =
     let ks = upto(n)
     sum(ks) * 1000 + ks.fold(0, (acc, _) -> acc + 1)
 
-fn twiceOf(n: u64) -> u64 = twice(upto(n))
+fn twiceOf(n: u64) -> u64 with Overflow = twice(upto(n))
 
-fn selfish(n: u64) -> u64 with Diverge = again(upto(n), 3)
+fn selfish(n: u64) -> u64 with Diverge + Overflow = again(upto(n), 3)
 
-fn main() -> () with Console + Diverge =
+fn main() -> () with Console + Diverge + Overflow =
     Console.printLine(ofList(5).show())
     Console.printLine(ofTree(3).show())
     Console.printLine(captured(4).show())

@@ -27,11 +27,11 @@ fn points(n: u32) -> List of P =
             List.Cons(P.P(i, i % 7), i + 1)
     )
 
-fn shift(p: P) -> P = P.P(p.x + 1, p.y + 2)
+fn shift(p: P) -> P with Overflow = P.P(p.x + 1, p.y + 2)
 
-fn weight(p: P) -> u32 = p.x + p.y
+fn weight(p: P) -> u32 with Overflow = p.x + p.y
 
-fn round(ps: List of P) -> u32 =
+fn round(ps: List of P) -> u32 with Overflow =
     ps.map((p) -> shift(p)).fold(0, (acc, p) -> acc + weight(p))
 
 fn upto(n: u64) -> List of u64 =
@@ -43,7 +43,7 @@ fn upto(n: u64) -> List of u64 =
     )
 
 // `n` as a `u32`, counted: the language has no integer conversion yet.
-fn narrow(n: u64) -> u32 =
+fn narrow(n: u64) -> u32 with Overflow =
     Nat.unfold(n, (k) ->
         if k == 0:
             Nat.Zero
@@ -51,6 +51,6 @@ fn narrow(n: u64) -> u32 =
             Nat.Succ(k - 1)
     ).fold(() -> 0, (a) -> a + 1)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let ps = points(narrow(readSize()))
     Console.printLine(upto(readSize()).fold(0, (acc, _) -> (acc + round(ps)) % 1000003).show())

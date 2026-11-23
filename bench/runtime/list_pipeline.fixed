@@ -24,9 +24,9 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
-fn pipeline(n: u64, start: u64) -> u64 =
+fn pipeline(n: u64, start: u64) -> u64 with Overflow =
     upto(n).map((x) -> x * 3).map((x) -> x + 1).fold(start, (acc, x) -> (acc * 31 + x) % 1000003)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let n = readSize()
     Console.printLine(upto(readSize()).fold(0, (acc, i) -> acc + pipeline(n, i)).show())

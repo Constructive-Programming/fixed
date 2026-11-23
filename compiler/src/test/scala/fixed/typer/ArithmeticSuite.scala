@@ -118,6 +118,12 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags("fn f(n: u64) -> u64 = match n:\n    m if m > 9 => m - 10\n    _ => 0\n"), Nil)
     val field = "data P:\n    P(x: u32)\nfn f(p: P) -> u32 = if p.x < 100: p.x * 2 else: p.x\n"
     assertEquals(diags(field), Nil)
+    val bounded = "fn f(x: u64, m: u64) -> u64 with DivideByZero = if m <= 1000: x % m * 3 else: 0\n"
+    assertEquals(checks(bounded, "x % m * 3"), (false, false), "a remainder is below its divisor")
+    val ran = "fn f(x: u64, m: u64) -> u64 with DivideByZero = if x % m == 5: m - 1 else: 0\n"
+    assertEquals(checks(ran, "m - 1"), (false, false), "a remainder that ran had a divisor")
+    val skipped = "fn f(a: bool, x: u64, m: u64) -> u64 with Arithmetic = if a || x % m == 5: m - 1 else: 0\n"
+    assertEquals(checks(skipped, "m - 1"), (true, false), "a remainder that may not have run")
     val mid = "fn mid(lo: u64, hi: u64) -> u64 = if lo <= hi: lo + (hi - lo) / 2 else: lo\n"
     assertEquals(diags(mid), Nil)
 

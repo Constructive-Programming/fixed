@@ -18,17 +18,17 @@ fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_)
 
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
 
-fn total(xs: is Folding of (T is Numeric)) -> T = xs.fold(T.fromI64(0), (a, x) -> a.add(x))
+fn total(xs: is Folding of (T is Numeric)) -> T with Overflow = xs.fold(T.fromI64(0), (a, x) -> a.add(x))
 
-fn above(xs: is Folding of (T is Ord), lim: T) -> u64 = xs.fold(0, (c, x) -> if x > lim: c + 1 else: c)
+fn above(xs: is Folding of (T is Ord), lim: T) -> u64 with Overflow = xs.fold(0, (c, x) -> if x > lim: c + 1 else: c)
 
 fn small(n: u32) -> List of u32 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i % 1000, i + 1))
 
 // `n` as a `u32`, counted: the language has no integer conversion yet.
-fn narrow(n: u64) -> u32 =
+fn narrow(n: u64) -> u32 with Overflow =
     Nat.unfold(n, (k) -> if k == 0: Nat.Zero else: Nat.Succ(k - 1)).fold(() -> 0, (a) -> a + 1)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let n = readSize()
     let wide = upto(n)
     let narrowed = small(narrow(n))

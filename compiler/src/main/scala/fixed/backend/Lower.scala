@@ -563,11 +563,26 @@ final class Lower(
     */
   private def lambda(l: Trees.LambdaExpr, sc: Scope)(k: K): Expr =
     val (paramTypes, ret, pure) = typeOf(l, sc) match
-      case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, fx.effects.isEmpty)
+      case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, fx.effects.forall(emptyRowVariable))
       case _                          => (Nil, Type.UnitType, false)
     val (params, inner) = withParams(l.params.map(_.name).zip(paramTypes.map(ctype(_, l.span))), sc)
     params.zip(paramTypes).foreach((p, t) => typed(p, t, l.span))
     closure(params, tail(l.body, inner), ctype(ret, l.span), pure)(k)
+
+  /** A row variable of a call (`E` in `arithmeticOrNone`'s `with E`) that a callback met and left
+    * empty, and that nothing else could extend: no effect.
+    */
+  private def emptyRowVariable(e: fixed.core.EffectBound): Boolean =
+    val empty = (t: Type) =>
+      (t, unit.typing) match
+        case (Type.TypeVar(id), Some(s)) =>
+          !s.unjoined.exists(u => s.unifier.resolve(Type.TypeVar(u)) == t) &&
+          s.metRows.exists(m => s.unifier.resolve(Type.TypeVar(m)) == t)
+        case _ => false
+    symbols(e.sym).kind == SymKind.TypeParam && e.args.nonEmpty && e.args.forall {
+      case Type.TupleType(items) => items.forall(empty)
+      case other                 => empty(other)
+    }
 
   /** Fresh variables for parameters `named`, and `sc` with them bound. */
   private def withParams(named: List[(String, CType)], sc: Scope): (List[Var], Scope) =

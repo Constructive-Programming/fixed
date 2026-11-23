@@ -1,0 +1,234 @@
+package fixed.backend
+
+/** The arithmetic effects at run time (`spec/effects.md` §3.6): the abort with its position and
+  * status at `main`, handlers, members without effects, and fusion of steps proved in range.
+  */
+class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
+
+  /** `line:column` of the first `op` in `src`. */
+  private def at(src: String, op: String): String =
+    val before = src.take(src.indexOf(op))
+    s"${before.count(_ == '\n') + 1}:${before.length - before.lastIndexOf('\n')}"
+
+  /** `src` aborts in every mode and in the plain build: status 101, `printed` on standard output and
+    * the panic of `spec/effects.md` Rule E3.6.j for `what` at `op`.
+    */
+  private def aborts(name: String, src: String, printed: String, what: String, op: String): Unit =
+    modes.foreach { mode =>
+      List(false, true).foreach { plain =>
+        val (code, out, err) = run(name, src, "", mode, plain)
+        assertEquals((code, out), (101, printed), s"$mode $plain: $err")
+        assert(err.contains(s"fixed: panic: $what at $name.fixed:${at(src, op)}\n"), s"$mode $plain: $err")
+      }
+    }
+
+  test("Rule E3.6.j: an unhandled arithmetic effect ends the program with the operation's position, status 101"):
+    val ov = "arithmetic overflow"
+    val call = (fn: String, sig: String, body: String, args: String) =>
+      header + s"fn $fn$sig = $body\n\nfn main() -> () with Console + ${sig.split(" with ").last} =\n" +
+        s"    Console.printLine($fn($args).show())\n"
+    aborts("u8_edge", call("add", "(a: u8, b: u8) -> u8 with Overflow", "a + b", "200, 56"), "", ov, "a + b")
+    aborts("i8_edge", call("dec", "(a: i8) -> i8 with Overflow", "a - 1", "-128"), "", ov, "a - 1")
+    aborts("u32_neg", call("neg", "(a: u32) -> u32 with Overflow", "-a", "1"), "", ov, "-a")
+    val min = "-9223372036854775808, -1"
+    aborts("min_div", call("q", "(a: i64, b: i64) -> i64 with Arithmetic", "a / b", min), "", ov, "a / b")
+    aborts("min_rem", call("r", "(a: i64, b: i64) -> i64 with Arithmetic", "a % b", min), "", ov, "a % b")
+    aborts(
+      "rem_zero",
+      call("r", "(a: u64, b: u64) -> u64 with DivideByZero", "a % b", "7, 0"),
+      "",
+      "integer division by zero",
+      "a % b"
+    )
+    val folded = header + "fn sum(xs: List of u8) -> u8 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(sum([100, 100]).show())\n" +
+      "    Console.printLine(sum([200, 100]).show())\n"
+    aborts("in_fold", folded, "200\n", ov, "a + x")
+
+  test("in generic code the position is the generic operation's, through its table or in a clone"):
+    val src = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(twice(byte(100)).show())\n    Console.printLine(twice(byte(200)).show())\n"
+    aborts("generic_add", src, "200\n", "arithmetic overflow", "x + x")
+    val lit = header + "fn more(x: N is Numeric) -> N with Overflow = x + 300\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(more(1).show())\n    Console.printLine(more(byte(1)).show())\n"
+    aborts("generic_literal", lit, "301\n", "arithmetic overflow", "300")
+    val conv = header + "fn conv(n: i64, x: N is Numeric) -> N with Overflow = N.fromI64(n)\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn word(x: u64) -> u64 = x\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(conv(255, byte(1)).show())\n    Console.printLine(conv(300, byte(1)).show())\n"
+    aborts("narrowing", conv, "255\n", "arithmetic overflow", "N.fromI64(n)")
+    val unsigned = conv.replace("conv(300, byte(1))", "conv(-1, word(1))")
+    aborts("to_unsigned", unsigned, "255\n", "arithmetic overflow", "N.fromI64(n)")
+    val handled = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
+      "fn halves(x: N is Numeric, y: N) -> N with Arithmetic = x / y + x % y\n\n" +
+      "fn safeTwice(x: u8) -> u8 =\n    handle twice(x):\n        Overflow.overflow() => 0\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
+      "    Console.printLine(halves(byte(255), byte(16)).show())\n" +
+      "    Console.printLine(safeTwice(byte(100)).show())\n    Console.printLine(safeTwice(byte(200)).show())\n"
+    val _ = check("generic_handled", handled, "30\n200\n0\n")
+
+  test("a fused loop's fold function aborts with its position; the loop is fused"):
+    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
+      "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
+      "fn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(upto(4).fold(1, (a, x) -> a * 4294967296 + x).show())\n"
+    aborts("fused_fold", src, "", "arithmetic overflow", "a * 4294967296")
+    modes.foreach(m => assert(ir("fused_fold", src, m).contains("@\"fx_u_fused."), m))
+
+  test("a handler turns an arithmetic effect into a value, also inside a fold; no check where proved"):
+    val src = header +
+      """|fn safe(a: i64, b: i64) -> i64 =
+         |    handle a / b:
+         |        Overflow.overflow() => -1
+         |        DivideByZero.divideByZero() => 0
+         |
+         |fn total(xs: List of u8) -> u8 =
+         |    handle xs.fold(0, (acc, x) -> acc + x):
+         |        Overflow.overflow() => 255
+         |
+         |fn main() -> () with Console =
+         |    Console.printLine(safe(7, 2).show())
+         |    Console.printLine(safe(1, 0).show())
+         |    Console.printLine(safe(-9223372036854775808, -1).show())
+         |    Console.printLine(total([1, 2]).show())
+         |    Console.printLine(total([200, 100]).show())
+         |""".stripMargin
+    val _ = check("arith_handled", src, "3\n0\n-1\n3\n255\n")
+    val escaped = src.replace("fn main() -> () with Console =", "fn main() -> () with Console + Overflow =") +
+      "    Console.printLine((total([1]) + 255).show())\n"
+    aborts("arith_escaped", escaped, "3\n0\n-1\n3\n255\n", "arithmetic overflow", "total([1]) + 255")
+    val proved = header + "fn dec(n: u64) -> u64 = if n == 0: 0 else: n - 1\n\n" +
+      "fn main() -> () with Console = Console.printLine(dec(5).show())\n"
+    modes.foreach(m => assert(!ir("arith_proved", proved, m).contains("with.overflow"), m))
+
+  test("Rule 7.4.b.1, condition 4: a step proved in range is fused, one that may overflow is not"):
+    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
+      "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
+      "fn doubling(n: u64) -> List of u64 with Overflow =\n    List.unfold(1, (i) ->\n        if i >= n:\n" +
+      "            List.Nil\n        else:\n            List.Cons(i, i * 2)\n    )\n\n" +
+      "fn proved(n: u64) -> u64 with Overflow = upto(n).fold(0, (a, x) -> a + x)\n\n" +
+      "fn unproved(n: u64) -> u64 with Overflow = doubling(n).fold(0, (a, x) -> a + x)\n\n" +
+      "fn halves(n: u64, k: u64) -> List of u64 with DivideByZero =\n    let m = n / k\n" +
+      "    List.unfold(0, (i) -> if i >= m: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "fn quarters(n: u64) -> List of u64 =\n    let m = n / 4\n" +
+      "    List.unfold(0, (i) -> if i >= m: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "fn checkedLet(n: u64) -> u64 with Arithmetic = halves(n, 4).fold(0, (a, x) -> a + x)\n\n" +
+      "fn provedLet(n: u64) -> u64 with Overflow = quarters(n).fold(0, (a, x) -> a + x)\n\n" +
+      "fn main() -> () with Console + Arithmetic =\n    Console.printLine(proved(10).show())\n" +
+      "    Console.printLine(unproved(100).show())\n" +
+      "    Console.printLine(checkedLet(12).show())\n    Console.printLine(provedLet(12).show())\n"
+
+    /** A builder's `let` that may abort (a checked division) would move past the caller's effects,
+      * so its site is not fused; a division whose divisor is proved may (`Fusion.plain`).
+      */
+    val _ = check("fusion_proof", src, "45\n127\n3\n3\n")
+    modes.foreach { m =>
+      val fns = ir("fusion_proof", src, m).split("\ndefine ").map(f => f.takeWhile(_ != '(') -> f).toMap
+      val fusing = (f: String) => fns.find(_._1.endsWith(s"@\"fx_u_$f\"")).exists(_._2.contains("@\"fx_u_fused."))
+      assert(List("unproved", "checkedLet").forall(f => fns.exists(_._1.endsWith(s"@\"fx_u_$f\""))), m)
+      assert(fusing("proved") && !fusing("unproved") && fusing("provedLet") && !fusing("checkedLet"), m)
+    }
+
+  test("wrapping and saturating members at every integer width's edges, through a table (Rule E3.6.i); handlers"):
+    val members = List("Add" -> "hi one", "Sub" -> "lo one", "Mul" -> "hi two")
+      .flatMap((m, a) => List(s"wrapping$m" -> a, s"saturating$m" -> a)) ++
+      List(
+        "saturatingMul" -> "lo minus",
+        "wrappingNegate" -> "lo",
+        "wrappingNegate" -> "hi",
+        "saturatingNegate" -> "lo"
+      ) ++
+      List("wrappingDiv", "saturatingDiv", "wrappingRem").map(_ -> "lo minus")
+    val calls = members.map((m, a) =>
+      a.split(" ") match
+        case Array(r, o) => s"$r.$m($o)"
+        case _           => s"$a.$m"
+    )
+    val widths =
+      for s <- List(true, false); b <- List(8, 16, 32, 64) yield
+        val lo = if s then -(BigInt(1) << (b - 1)) else BigInt(0)
+        (s"${if s then "i" else "u"}$b", lo, if s then -lo - 1 else (BigInt(1) << b) - 1, BigInt(if s then -1 else 1))
+    val src = header +
+      "fn edges(lo: N is Numeric + Show, hi: N, one: N, two: N, minus: N) -> String with DivideByZero =\n" +
+      calls.map(c => s"$c.show()").mkString("    ", ".concat(\" \").concat(", ")" * (calls.size - 1) + "\n\n") +
+      widths.map((t, _, _, _) => s"fn as_$t(x: $t) -> $t = x\n\n").mkString +
+      "data Res of (E, A):\n    Ok(value: A)\n    Err(error: E)\n\nRes satisfies Result:\n    Ok as ok\n    Err as err\n\n" +
+      "fn add8(a: u8, b: u8) -> u8 with Overflow = a + b\n\nfn quot(a: i64, b: i64) -> i64 with Console + DivideByZero =\n" +
+      "    let r = a.saturatingDiv(b).wrappingRem(b)\n    Console.printLine(\"after\")\n    r\n\n" +
+      "fn main() -> () with Console + DivideByZero =\n" +
+      widths.map((t, lo, hi, m) => s"    Console.printLine(edges(as_$t($lo), $hi, 1, 2, $m))\n").mkString +
+      "    Console.printLine(arithmeticOrNone(() -> add8(200, 56)).fold((v) -> v.show(), () -> \"none\"))\n" +
+      "    Console.printLine(arithmeticOrError(() -> quot(7, 0)).fold((v) -> v.show(), (e) -> e.show()))\n" +
+      "    Console.printLine(arithmeticOrError(() -> quot(7, 2)).fold((v) -> v.show(), (e) -> e.show()))\n" +
+      "    Console.printLine(2.5.wrappingMul(4.0).saturatingAdd(0.5).show())\n"
+    val expected = widths.map { (_, lo, hi, m) =>
+      val value = Map("lo" -> lo, "hi" -> hi, "one" -> BigInt(1), "two" -> BigInt(2), "minus" -> m)
+      members.map { (name, a) =>
+        val vs = a.split(" ").toList.map(value)
+        val exact = name.dropWhile(_.isLower) match
+          case "Add" => vs(0) + vs(1)
+          case "Sub" => vs(0) - vs(1)
+          case "Mul" => vs(0) * vs(1)
+          case "Div" => vs(0) / vs(1)
+          case "Rem" => vs(0) % vs(1)
+          case _     => -vs(0)
+        if name.startsWith("wrapping") then (exact - lo).mod(hi - lo + 1) + lo else exact.max(lo).min(hi)
+      }.mkString("", " ", "\n")
+    }.mkString + "none\nDividedByZero\nafter\n1\n10.5\n"
+    val _ = check("unchecked_members", src, expected)
+
+  /** The two ways a `map` function with arithmetic gets an empty row and fuses (Rule 7.4.b.1,
+    * condition 4; owner's decision of 2026-11-23): the prover proves its range, or the function
+    * handles the effect itself (`arithmeticOrNone`) or uses a member without it (`wrappingMul`).
+    * Fused, no list exists: the printed string, and for the handler per element the closure of its
+    * body and, with `--no-specialise`, the `Just` it returns (by default in a frame). Unfused, the
+    * list costs per element its `Cons` layer and cell, and `upto`'s closure once (`map` reuses).
+    */
+  test("a map function or step with arithmetic fuses where it is proved, handled or wrapping, else not"):
+    val n = 1000L
+    val variants = List(
+      "x % 1000 * 3" -> Map(Mode.Default -> 1L, Mode.NoSpecialise -> 1L),
+      "arithmeticOrNone(() -> x * 3).fold((v) -> v, () -> 0)" ->
+        Map(Mode.Default -> (n + 1), Mode.NoSpecialise -> (2 * n + 1)),
+      "x.wrappingMul(3)" -> Map(Mode.Default -> 1L, Mode.NoSpecialise -> 1L),
+      "x * 3" -> Map(Mode.Default -> (2 * n + 2), Mode.NoSpecialise -> (2 * n + 2))
+    )
+    variants.zipWithIndex.foreach { case ((f, allocs), i) =>
+      val src = header + "fn upto(n: u64) -> List of u64 =\n" +
+        "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+        s"fn main() -> () with Console + Overflow =\n    Console.printLine(upto($n).map((x) -> $f).fold(0, (a, x) -> a + x).show())\n"
+      val counts = check(s"map_row_$i", src, "1498500\n")
+      modes.foreach(m => assertEquals(counts(m)("allocs"), allocs(m), s"$m: $f"))
+
+      /** The same function as an `unfold`'s step, which fuses or not alike, at the same cost. */
+      val step = f.replace("x", "i")
+      val stepped = header + "fn count(n: u64) -> u64 with Overflow =\n    List.unfold(0, (i) -> " +
+        s"if i >= n: List.Nil else: List.Cons($step, i + 1)).fold(0, (a, x) -> a + x)\n\n" +
+        s"fn main() -> () with Console + Overflow =\n    Console.printLine(count($n).show())\n"
+      val stepCounts = check(s"step_row_$i", stepped, "1498500\n")
+      modes.foreach(m => assertEquals(stepCounts(m)("allocs"), allocs(m), s"$m: step $step"))
+    }
+
+  /** A row variable inside a data type (`Box of (() -> u64 with E)`) is not joined to the effects of
+    * the function stored there, so its emptiness proves nothing: the `map` function that calls
+    * `callBox` is not fused, and its prints all come before the fold's; likewise where a callback
+    * of function type also met that row variable and left it empty (`callBoth`).
+    */
+  test("a row variable no callback can extend does not make a map function pure"):
+    val src = header + "data Box of F:\n    Box(f: F)\n\nfn upto(n: u64) -> List of u64 =\n" +
+      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "fn callBox(b: Box of (() -> u64 with E)) -> u64 with E =\n    match b:\n        Box.Box(f) => f()\n\n" +
+      "fn say(i: u64) -> u64 with Console =\n    Console.printLine(\"map \".concat(i.show()))\n    i\n\n" +
+      "fn tell(acc: u64, x: u64) -> u64 with Console + Overflow =\n    Console.printLine(\"fold \".concat(x.show()))\n" +
+      "    acc + x\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(upto(2).map((i) -> callBox(Box.Box(() -> say(i)))).fold(0, (a, x) -> tell(a, x)).show())\n"
+    val _ = check("row_in_box", src, "map 0\nmap 1\nfold 0\nfold 1\n1\n")
+
+    /** The same row variable also met, and left empty, by a callback of function type whose
+      * effect the function handles (as `arithmeticOrNone` does).
+      */
+    val both = src.replace("callBox(Box.Box(() -> say(i)))", "guarded(() -> i * 3, Box.Box(() -> say(i)))") +
+      "\nfn guarded(f: () -> u64 with Overflow + E, b: Box of (() -> u64 with E)) -> u64 with E =\n" +
+      "    handle f():\n        Overflow.overflow() => 0\n        return(_v) => callBox(b)\n"
+    val _ = check("row_in_box_met", both, "map 0\nmap 1\nfold 0\nfold 1\n1\n")

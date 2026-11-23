@@ -23,9 +23,9 @@ fn upto(n: u64) -> List of u64 =
     )
 
 // A checksum, not a sum: clang replaces a fused loop that only adds by its closed form.
-fn bump_sum(xs: List of u64, start: u64) -> u64 = xs.map((x) -> x + 1).fold(start, (a, x) -> (a * 31 + x) % 1000003)
+fn bump_sum(xs: List of u64, start: u64) -> u64 with Overflow = xs.map((x) -> x + 1).fold(start, (a, x) -> (a * 31 + x) % 1000003)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let base = upto(readSize())
     let t = upto(readSize()).fold(0, (acc, i) -> acc + bump_sum(base, i))
     Console.printLine((t + base.fold(0, (a, x) -> a + x)).show())

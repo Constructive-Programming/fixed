@@ -75,6 +75,22 @@ object Effects:
       case Type.TypeRef(sym, _)                                             => EffectBound(sym, List(t))
       case other                                                            => EffectBound(rowVar, List(other))
 
+  /** The variables of the row variables in `params` that a callback cannot extend (Rule E8.2 joins
+    * only the row of a parameter of function type, not one inside another type): an empty row there
+    * is not known to stay empty.
+    */
+  def unjoined(s: TyperState, params: List[Type]): Set[Int] =
+    def vars(t: Type): Set[Int] = s.unifier.resolve(t) match
+      case Type.ArrowType(l, r, fx) =>
+        vars(l) ++ vars(r) ++ fx.effects.filter(isRowVar(s, _)).flatMap(e => e.args.map(s.unifier.resolve)).collect {
+          case Type.TypeVar(id) => id
+        }
+      case other => other.children.toSet.flatMap(vars)
+    params.toSet.flatMap {
+      case Type.ArrowType(l, r, _) => vars(l) ++ vars(r)
+      case other                   => vars(other)
+    }
+
   /** The unsolved unification variable ending `row`, if it is open. */
   private def openTail(s: TyperState, row: List[EffectBound]): Option[Type.TypeVar] =
     row.collectFirst { case e if isRowVar(s, e) => s.unifier.resolve(e.args.head) }.collect { case v: Type.TypeVar =>
@@ -88,7 +104,7 @@ object Effects:
     val open = expand(s, bound.effects)
     openTail(s, open).fold(s) { tail =>
       val extra = expand(s, fx.effects).filterNot(e => open.exists(_.sym == e.sym) || openTail(s, List(e)).isDefined)
-      if extra.isEmpty then s
+      if extra.isEmpty then s.copy(metRows = s.metRows + tail.id)
       else
         val (s1, rest) = s.fresh
         val items = extra.map(asType(s, _)) :+ rest

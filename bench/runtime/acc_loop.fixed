@@ -25,8 +25,8 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
-fn step(a: Acc, i: u64) -> Acc = Acc.Acc(a.n + 1, (a.s * 31 + i) % 1000003)
+fn step(a: Acc, i: u64) -> Acc with Overflow = Acc.Acc(a.n + 1, (a.s * 31 + i) % 1000003)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let r = upto(readSize()).fold(Acc.Acc(0, 0), (a, i) -> step(a, i))
     Console.printLine((r.n + r.s).show())

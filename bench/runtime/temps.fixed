@@ -16,9 +16,9 @@ fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_)
 data Box3:
     Box3(a: u64, b: u64, c: u64)
 
-fn make(i: u64) -> Box3 = Box3.Box3(i, i + 1, i % 5)
+fn make(i: u64) -> Box3 with Overflow = Box3.Box3(i, i + 1, i % 5)
 
-fn volume(b: Box3) -> u64 = b.a + b.b * 2 + b.c
+fn volume(b: Box3) -> u64 with Overflow = b.a + b.b * 2 + b.c
 
 fn upto(n: u64) -> List of u64 =
     List.unfold(0, (i) ->
@@ -28,5 +28,5 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(upto(readSize()).fold(0, (acc, i) -> acc + volume(make(i))).show())

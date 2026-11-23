@@ -285,15 +285,16 @@ private[backend] trait Fusion:
       chain(body, Nil)
     }
 
-  /** A `Move`, `Prim` but a division, `Con` or `Field`, or with `closures` a closure: a let without
-    * effects that cannot panic, so it may run later than written.
+  /** A `Move`, `Prim` but a checked one, `Con` or `Field`, or with `closures` a closure: a let
+    * without effects that cannot abort, so it may run later than written. An integer `Div` or `Rem`
+    * that is not `Checked` had its divisor proved (`spec/effects.md` Rule E3.6.d), so it stays.
     */
   private def plain(rhs: Rhs, closures: Boolean): Boolean =
     rhs match
-      case Rhs.Prim(PrimOp.Div | PrimOp.Rem, _)                  => false
-      case _: Rhs.Move | _: Rhs.Prim | _: Rhs.Con | _: Rhs.Field => true
-      case _: Rhs.Closure                                        => closures
-      case _                                                     => false
+      case Rhs.Prim(_: PrimOp.Checked | PrimOp.Saturating(PrimOp.Div, _), _) => false
+      case _: Rhs.Move | _: Rhs.Prim | _: Rhs.Con | _: Rhs.Field             => true
+      case _: Rhs.Closure                                                    => closures
+      case _                                                                 => false
 
   private def reads(rhs: Rhs, n: String): Boolean = Core.atoms(rhs).flatMap(Core.vars).exists(_.name == n)
 

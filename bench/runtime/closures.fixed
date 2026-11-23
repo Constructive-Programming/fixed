@@ -28,7 +28,7 @@ fn ops(k: u64) -> List of (u64 -> u64) =
 
 fn apply(fs: List of (u64 -> u64), x: u64) -> u64 = fs.fold(x, (v, f) -> f(v))
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let n = readSize()
     let fs = ops(readSize())
     Console.printLine(upto(n).fold(0, (acc, x) -> (acc + apply(fs, x)) % 1000003).show())

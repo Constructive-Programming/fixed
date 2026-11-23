@@ -266,11 +266,20 @@ object Ranges:
             }
             q
           }
-        case Trees.BinOp(Mod, a, Trees.IntLit(k, _), _) if k != 0 =>
+
+        /** `x % y` that ran had `y != 0` (else it aborted), and its result is nearer zero than `y`
+          * (truncating); a nonzero literal `y` gives that even where it did not run.
+          */
+        case Trees.BinOp(Mod, a, b, _) if sure || nonzeroLiteral(b) =>
           intType(t).map { vt =>
             val r = fresh(vt)
-            hyps += Formula.Cmp(CmpOp.Le, r, Term.Const(k.abs - 1))
-            hyps += Formula.Cmp(CmpOp.Ge, r, Term.Const(1 - k.abs))
+            term(b, scope, sure).foreach { y =>
+              val (lt, gt) = (Formula.Cmp(CmpOp.Lt, _, _), Formula.Cmp(CmpOp.Gt, _, _))
+              val neg = Term.Sub(zeroC, y)
+              hyps += Formula.Implies(gt(y, zeroC), Formula.And(lt(r, y), gt(r, neg)))
+              hyps += Formula.Implies(lt(y, zeroC), Formula.And(gt(r, y), lt(r, neg)))
+              hyps += Formula.Cmp(CmpOp.Neq, y, zeroC)
+            }
             term(a, scope, sure).foreach(x =>
               hyps += Formula.Implies(Formula.Cmp(CmpOp.Ge, x, zeroC), Formula.Cmp(CmpOp.Ge, r, zeroC))
             )
@@ -283,6 +292,10 @@ object Ranges:
               Term.Var(name)
             }
           )
+
+    private def nonzeroLiteral(t: Tree): Boolean = t match
+      case Trees.IntLit(k, _) => k != 0
+      case _                  => false
 
     /** A field read on a binding, `p.x` or `p.a.b`: the same value wherever it is written. */
     private def path(t: Tree, scope: Map[String, SymbolId]): Option[String] = t match

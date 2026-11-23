@@ -67,7 +67,7 @@ fn has(t: Set, x: u64) -> bool =
 
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
 
-fn main() -> () with Console =
+fn main() -> () with Console + Arithmetic =
     let n = readSize()
     let t = upto(n).fold(Set.E, (s, i) -> black(ins(s, i * 7919 % n * 3)))
     Console.printLine(upto(3 * n).fold(0, (c, q) -> if has(t, q): c + 1 else: c).show())

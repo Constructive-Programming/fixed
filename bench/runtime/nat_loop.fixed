@@ -23,7 +23,7 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
-fn steps(n: u64, start: u64) -> u64 =
+fn steps(n: u64, start: u64) -> u64 with Overflow =
     Nat.unfold(n, (k) ->
         if k == 0:
             Nat.Zero
@@ -31,6 +31,6 @@ fn steps(n: u64, start: u64) -> u64 =
             Nat.Succ(k - 1)
     ).fold(() -> start, (acc) -> (acc * 31 + 7) % 1000003)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let n = readSize()
     Console.printLine(upto(readSize()).fold(0, (acc, i) -> acc + steps(n, i)).show())

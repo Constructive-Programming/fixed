@@ -21,14 +21,14 @@ data Tree of A:
     Node(left: Tree of A, v: A, right: Tree of A)
 
 // Nodes 0 … n − 1 in heap order: node i has children 2i + 1 and 2i + 2.
-fn build(n: u64) -> Tree of u64 =
+fn build(n: u64) -> Tree of u64 with Overflow =
     Tree.unfold(0, (i) -> if i >= n: Tree.Leaf else: Tree.Node(2 * i + 1, i, 2 * i + 2))
 
-fn sum(t: Tree of u64) -> u64 = t.fold(() -> 0, (l, v, r) -> l + v + r)
+fn sum(t: Tree of u64) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)
 
-fn count(t: Tree of u64) -> u64 = t.fold(() -> 0, (l, _, r) -> l + 1 + r)
+fn count(t: Tree of u64) -> u64 with Overflow = t.fold(() -> 0, (l, _, r) -> l + 1 + r)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let t = build(readSize())
     let s = sum(t.map((v) -> v * 2 + 1))
     Console.printLine(s.show().concat(" ").concat(count(t).show()))

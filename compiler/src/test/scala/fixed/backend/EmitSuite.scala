@@ -10,62 +10,7 @@ import fixed.{CompilationUnit, Compiler}
   * (slice §4.8), and every frame cell released by a reset of its scope. These tests need `clang`
   * and fail, not skip, without it.
   */
-class EmitSuite extends munit.FunSuite:
-
-  private val dir = Path.of("target", "emit-tests")
-
-  /** The build modes every program runs in (Rule CM5.7). */
-  private val modes = List(Mode.Default, Mode.NoSpecialise)
-
-  /** The default mode without fusion ([[Fusion]]): the programs of `bench/runtime` and of `modes`
-    * also run in it, and must print the same.
-    */
-  private val unfused = Mode.Default.copy(fusion = false)
-
-  /** The LLVM IR of `source` in build mode `mode`, or the backend's diagnostics. */
-  private def lowered(name: String, source: String, mode: Mode = Mode.Default) =
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromString(s"$name.fixed", source)))
-    assert(!unit.hasErrors, unit.diagnostics)
-    Backend.compile(unit, mode)
-
-  /** LLVM IR for `source` in build mode `mode`. */
-  private def ir(name: String, source: String, mode: Mode): String =
-    lowered(name, source, mode).fold(ds => fail(s"lowering failed: $ds"), identity)
-
-  /** Exit code, standard output, standard error of a test build (checks, counters and external
-    * functions, as `fixed ship --stats` builds them), or with `plain` of the build `fixed ship` makes.
-    */
-  private def run(name: String, source: String, stdin: String, mode: Mode, plain: Boolean = false) =
-    val built = ir(name, source, mode.copy(internal = plain))
-    val exe =
-      Backend.ship(built, dir.resolve(s"$name-$mode${if plain then "-plain" else ""}"), !plain, !plain)
-        .fold(d => fail(d.message), identity)
-    Native.run(exe, stdin)
-
-  /** Run `source` in every build mode (Rule CM5.7), expect exit 0, `expected` on stdout and no leak;
-    * the runtime's counters per mode. The plain build (no checks, no counters, internal functions,
-    * the runtime inlined differently) must print the same.
-    */
-  private def check(
-      name: String,
-      source: String,
-      expected: String,
-      stdin: String = "",
-      in: List[Mode] = modes
-  ): Map[Mode, Map[String, Long]] =
-    in.map { mode =>
-      val (code, out, err) = run(name, source, stdin, mode)
-      assertEquals(code, 0, s"$mode: $err")
-      assertEquals(out, expected, mode)
-      val counts = Native.counters(err)
-      assert(counts.contains("allocs") && counts.contains("frees"), s"$mode: no runtime counters: $err")
-      assertEquals(counts.get("allocs"), counts.get("frees"), s"$mode: leak: $err")
-      assertEquals(counts.get("frame_allocs"), counts.get("frame_frees"), s"$mode: a frame cell never reset: $err")
-      assertEquals(run(name, source, stdin, mode, plain = true).take(2), (0, expected), s"$mode, plain build")
-      mode -> counts
-    }.toMap
-
-  private val header = "use std.io.Console\n\n"
+class EmitSuite extends munit.FunSuite, EmitHarness:
 
   /** Examples with golden files (`examples/golden/<name>.in`, `.out`): the slice's required set. */
   private val goldens = List("01_basics", "03_option_result", "04_json", "05_phantom_types")
@@ -103,9 +48,15 @@ class EmitSuite extends munit.FunSuite:
     * Fused sites ([[Fusion]], Rule 7.4.b.1) build no list, so they reverse nothing, and their loops
     * are built at the site's types in every mode, so they call no witness. A consumer (a function
     * folding its parameter once) called with a fresh `unfold` is inlined and its fold fused:
-    * `records`' and `fail_chain`'s `total`, `fresh_map`'s `bump_sum`. So `nat_loop`,
-    * `list_pipeline`, `temps`, `fail_chain` (its abort's payload, a `Stop` of one `u64`, is an
-    * immediate) and `fresh_map` are fused throughout and reuse nothing. `records`: each `Order` the
+    * `records`' and `fail_chain`'s `total`. So `nat_loop`, `temps` and `fail_chain` (its abort's
+    * payload, a `Stop` of one `u64`, is an immediate) are fused throughout and reuse nothing.
+    * `list_pipeline`'s `map` functions (`x * 3`, `x + 1`) and `fresh_map`'s (`x + 1` in
+    * `bump_sum`) perform `Overflow`, so those sites are not fused (Rule 7.4.b.1, condition 4): per
+    * round `upto(n)` builds its list, reversed in place (n reuses without a test), and each `map`
+    * reverses its fresh list (n without a test) after reusing its cells (n after a passing test):
+    * `list_pipeline` 200 × 3n and 200 × 2n, `fresh_map` 200 × 2n and 200 × n, n = 10,000. With
+    * `--no-specialise` every reuse is after a test, and the witness calls are per element 3 for the
+    * `unfold`, 2 per `map`, 1 for the fold: 200 × 8n and 200 × 6n, and 2 reading the sizes. `records`: each `Order` the
     * step builds is passed, owned alone, to `discount`, which rebuilds it in place, 100 × 10,000
     * times: by default without a test (its exclusive version), after one with `--no-specialise`.
     * `acc_loop`: only `step`'s `Acc` is reused, 2,000,000 times, the same way.
@@ -140,14 +91,15 @@ class EmitSuite extends munit.FunSuite:
   private val reuseSites = Map(
     "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1 + 2 * ((1L << 20) - 1))),
     "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "list_pipeline" ->
+      (List(200L * 3 * 10000, 200L * 2 * 10000, 0L, 0L), List(0L, 200L * 5 * 10000, 0L, 2 + 200L * 8 * 10000)),
     "records" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 2L)),
     "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "shared_map" -> (
       List(10000L + 200 * 10000, 0L, 200L * 10000, 0L),
       List(0L, 10000L + 200 * 10000, 200L * 10000, 2 + 3 * 10000L + 200L * 3 * 10000 + 10000)
     ),
-    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "fresh_map" -> (List(200L * 2 * 10000, 200L * 10000, 0L, 0L), List(0L, 200L * 3 * 10000, 0L, 2 + 200L * 6 * 10000)),
     "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 1L)),
     "points" -> (List(1005000L, 0L, 1000000L, 0L), List(0L, 1005000L, 1000000L, 2 + 3 * 5000L + 200L * 3 * 5000)),
     "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
@@ -163,8 +115,10 @@ class EmitSuite extends munit.FunSuite:
 
   /** Allocations of each benchmark in every mode, a fact the design fixes; each ends with its
     * printed string, 1, and reading its sizes costs 2 per line of input (the line and the `Parsed`
-    * cell). Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline`, `fail_chain` and `fresh_map`
-    * allocate nothing else, `acc_loop` its initial `Acc`, reused by every step. `records`: 100
+    * cell). Fully fused ([[Fusion]]): `nat_loop` and `fail_chain` allocate nothing else;
+    * `list_pipeline` and `fresh_map`, not fused (their `map` functions perform `Overflow`), build
+    * per round `upto(n)`'s list, its `Cons` layers and cells and `upto`'s closure, 2n + 1, and their
+    * `map`s reuse it: 200 × 20,001; `acc_loop` its initial `Acc`, reused by every step. `records`: 100
     * rounds of 10,000 `Order`s, one per step, which `discount` rebuilds in place; no list, no
     * layer, no closure. A tree that is kept costs per `Node` the layer its step returns and the
     * cell (a `Leaf` is static): `bintrees` 2 × (2^20 − 1), and its line of two numbers, 2 `show`s
@@ -188,7 +142,7 @@ class EmitSuite extends munit.FunSuite:
     */
   private val allocations = Map(
     "nat_loop" -> 5L,
-    "list_pipeline" -> 5L,
+    "list_pipeline" -> (200L * (2 * 10000 + 1) + 5),
     "points" -> (2L * 5000 + 1 + 200L * 5000 + 5),
     "acc_loop" -> 4L,
     "bintrees" -> (2L * ((1L << 20) - 1) + 4 + 2),
@@ -196,7 +150,7 @@ class EmitSuite extends munit.FunSuite:
     "records" -> (100L * 10000 + 5),
     "fail_chain" -> 5L,
     "shared_map" -> (2L * 10000 + 1 + 200L * 10000 + 5),
-    "fresh_map" -> 5L,
+    "fresh_map" -> (200L * (2 * 10000 + 1) + 5),
     "closures" -> (3L * 16 + 1 + 5),
     "generic_sum" -> (2L * 20001 + 400 + 7 + 4),
     "inversions" -> (10001L + 2 * 5000 + 3),
@@ -261,8 +215,8 @@ class EmitSuite extends munit.FunSuite:
   test("a record accumulator of an inlined consumer is rebuilt in place (Rule 7.4.b.1)"):
     val src = header + "data B:\n    B(a: u64, b: u64)\n\nfn upto(n: u64) -> List of u64 =\n" +
       "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
-      "fn pair(xs: List of u64) -> u64 =\n    let p = xs.fold(B.B(0, 1), (acc, x) -> B.B(acc.a + x, acc.b + 1))\n" +
-      "    p.a + p.b\n\nfn main() -> () with Console =\n    Console.printLine(pair(upto(1000)).show())\n"
+      "fn pair(xs: List of u64) -> u64 with Overflow =\n    let p = xs.fold(B.B(0, 1), (acc, x) -> B.B(acc.a + x, acc.b + 1))\n" +
+      "    p.a + p.b\n\nfn main() -> () with Console + Overflow =\n    Console.printLine(pair(upto(1000)).show())\n"
 
     /** `pair` is inlined into `main` and fused: the initial `B` and the string are allocated, and
       * each of the 1,000 steps rebuilds the `B` in its cell: by default without a test (the loop
@@ -322,8 +276,8 @@ class EmitSuite extends munit.FunSuite:
     * build, like `fixed ship --stats`, keeps them external, and an out-of-line copy of each.
     */
   test("a function called once is internal, and absent from the plain executable once inlined"):
-    val src = header + "fn once(n: u64) -> u64 =\n    n * 3 + 1\n\n" +
-      "fn main() -> () with Console =\n    Console.printLine(once(4).show())\n"
+    val src = header + "fn once(n: u64) -> u64 with Overflow =\n    n * 3 + 1\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(once(4).show())\n"
     val _ = check("once", src, "13\n", in = List(Mode.Default))
     val text = ir("once", src, Mode.Default)
     assert(text.contains("\ndefine internal i64 @\"fx_u_once\"(") && text.contains("\ndefine i8 @\"fx_u_main\"("), text)
@@ -577,7 +531,7 @@ class EmitSuite extends munit.FunSuite:
       "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
       "fn main() -> () with Console + Overflow =\n" +
-      "    Console.printLine(sum(upto(4).map((x) -> x * 2)).show())\n"
+      "    Console.printLine(sum(upto(4).map((x) -> x % 8 * 2)).show())\n"
 
     /** Fused ([[Fusion]]), `sum` is inlined and no list exists; these builds keep the lists. */
     assert(!ir("map_reuse", src, Mode.Default).contains("mapLoop"))
@@ -924,164 +878,3 @@ class EmitSuite extends munit.FunSuite:
       "fn other() -> u64 with Overflow =\n    fn twice(x: u64) -> u64 with Overflow = x * 2\n    twice(21)\n\n" +
       "fn main() -> () with Console + Overflow = Console.printLine(outer().show().concat(other().show()))\n"
     val _ = check("nested_fns", src, "3142\n")
-
-  /** `line:column` of the first `op` in `src`. */
-  private def at(src: String, op: String): String =
-    val before = src.take(src.indexOf(op))
-    s"${before.count(_ == '\n') + 1}:${before.length - before.lastIndexOf('\n')}"
-
-  /** `src` aborts in every mode and in the plain build: status 101, `printed` on standard output and
-    * the panic of `spec/effects.md` Rule E3.6.j for `what` at `op`.
-    */
-  private def aborts(name: String, src: String, printed: String, what: String, op: String): Unit =
-    modes.foreach { mode =>
-      List(false, true).foreach { plain =>
-        val (code, out, err) = run(name, src, "", mode, plain)
-        assertEquals((code, out), (101, printed), s"$mode $plain: $err")
-        assert(err.contains(s"fixed: panic: $what at $name.fixed:${at(src, op)}\n"), s"$mode $plain: $err")
-      }
-    }
-
-  test("Rule E3.6.j: an unhandled arithmetic effect ends the program with the operation's position, status 101"):
-    val ov = "arithmetic overflow"
-    val call = (fn: String, sig: String, body: String, args: String) =>
-      header + s"fn $fn$sig = $body\n\nfn main() -> () with Console + ${sig.split(" with ").last} =\n" +
-        s"    Console.printLine($fn($args).show())\n"
-    aborts("u8_edge", call("add", "(a: u8, b: u8) -> u8 with Overflow", "a + b", "200, 56"), "", ov, "a + b")
-    aborts("i8_edge", call("dec", "(a: i8) -> i8 with Overflow", "a - 1", "-128"), "", ov, "a - 1")
-    aborts("u32_neg", call("neg", "(a: u32) -> u32 with Overflow", "-a", "1"), "", ov, "-a")
-    val min = "-9223372036854775808, -1"
-    aborts("min_div", call("q", "(a: i64, b: i64) -> i64 with Arithmetic", "a / b", min), "", ov, "a / b")
-    aborts("min_rem", call("r", "(a: i64, b: i64) -> i64 with Arithmetic", "a % b", min), "", ov, "a % b")
-    aborts(
-      "rem_zero",
-      call("r", "(a: u64, b: u64) -> u64 with DivideByZero", "a % b", "7, 0"),
-      "",
-      "integer division by zero",
-      "a % b"
-    )
-    val folded = header + "fn sum(xs: List of u8) -> u8 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
-      "fn main() -> () with Console + Overflow =\n    Console.printLine(sum([100, 100]).show())\n" +
-      "    Console.printLine(sum([200, 100]).show())\n"
-    aborts("in_fold", folded, "200\n", ov, "a + x")
-
-  test("in generic code the position is the generic operation's, through its table or in a clone"):
-    val src = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
-      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
-      "    Console.printLine(twice(byte(100)).show())\n    Console.printLine(twice(byte(200)).show())\n"
-    aborts("generic_add", src, "200\n", "arithmetic overflow", "x + x")
-    val lit = header + "fn more(x: N is Numeric) -> N with Overflow = x + 300\n\n" +
-      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
-      "    Console.printLine(more(1).show())\n    Console.printLine(more(byte(1)).show())\n"
-    aborts("generic_literal", lit, "301\n", "arithmetic overflow", "300")
-    val conv = header + "fn conv(n: i64, x: N is Numeric) -> N with Overflow = N.fromI64(n)\n\n" +
-      "fn byte(x: u8) -> u8 = x\n\nfn word(x: u64) -> u64 = x\n\nfn main() -> () with Console + Overflow =\n" +
-      "    Console.printLine(conv(255, byte(1)).show())\n    Console.printLine(conv(300, byte(1)).show())\n"
-    aborts("narrowing", conv, "255\n", "arithmetic overflow", "N.fromI64(n)")
-    val unsigned = conv.replace("conv(300, byte(1))", "conv(-1, word(1))")
-    aborts("to_unsigned", unsigned, "255\n", "arithmetic overflow", "N.fromI64(n)")
-    val handled = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
-      "fn halves(x: N is Numeric, y: N) -> N with Arithmetic = x / y + x % y\n\n" +
-      "fn safeTwice(x: u8) -> u8 =\n    handle twice(x):\n        Overflow.overflow() => 0\n\n" +
-      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
-      "    Console.printLine(halves(byte(255), byte(16)).show())\n" +
-      "    Console.printLine(safeTwice(byte(100)).show())\n    Console.printLine(safeTwice(byte(200)).show())\n"
-    val _ = check("generic_handled", handled, "30\n200\n0\n")
-
-  test("a fused loop's fold function aborts with its position; the loop is fused"):
-    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
-      "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
-      "fn main() -> () with Console + Overflow =\n" +
-      "    Console.printLine(upto(4).fold(1, (a, x) -> a * 4294967296 + x).show())\n"
-    aborts("fused_fold", src, "", "arithmetic overflow", "a * 4294967296")
-    modes.foreach(m => assert(ir("fused_fold", src, m).contains("@\"fx_u_fused."), m))
-
-  test("a handler turns an arithmetic effect into a value, also inside a fold; no check where proved"):
-    val src = header +
-      """|fn safe(a: i64, b: i64) -> i64 =
-         |    handle a / b:
-         |        Overflow.overflow() => -1
-         |        DivideByZero.divideByZero() => 0
-         |
-         |fn total(xs: List of u8) -> u8 =
-         |    handle xs.fold(0, (acc, x) -> acc + x):
-         |        Overflow.overflow() => 255
-         |
-         |fn main() -> () with Console =
-         |    Console.printLine(safe(7, 2).show())
-         |    Console.printLine(safe(1, 0).show())
-         |    Console.printLine(safe(-9223372036854775808, -1).show())
-         |    Console.printLine(total([1, 2]).show())
-         |    Console.printLine(total([200, 100]).show())
-         |""".stripMargin
-    val _ = check("arith_handled", src, "3\n0\n-1\n3\n255\n")
-    val escaped = src.replace("fn main() -> () with Console =", "fn main() -> () with Console + Overflow =") +
-      "    Console.printLine((total([1]) + 255).show())\n"
-    aborts("arith_escaped", escaped, "3\n0\n-1\n3\n255\n", "arithmetic overflow", "total([1]) + 255")
-    val proved = header + "fn dec(n: u64) -> u64 = if n == 0: 0 else: n - 1\n\n" +
-      "fn main() -> () with Console = Console.printLine(dec(5).show())\n"
-    modes.foreach(m => assert(!ir("arith_proved", proved, m).contains("with.overflow"), m))
-
-  test("Rule 7.4.b.1, condition 4: a step proved in range is fused, one that may overflow is not"):
-    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
-      "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
-      "fn doubling(n: u64) -> List of u64 with Overflow =\n    List.unfold(1, (i) ->\n        if i >= n:\n" +
-      "            List.Nil\n        else:\n            List.Cons(i, i * 2)\n    )\n\n" +
-      "fn proved(n: u64) -> u64 with Overflow = upto(n).fold(0, (a, x) -> a + x)\n\n" +
-      "fn unproved(n: u64) -> u64 with Overflow = doubling(n).fold(0, (a, x) -> a + x)\n\n" +
-      "fn main() -> () with Console + Overflow =\n    Console.printLine(proved(10).show())\n" +
-      "    Console.printLine(unproved(100).show())\n"
-    val _ = check("fusion_proof", src, "45\n127\n")
-    modes.foreach { m =>
-      val fns = ir("fusion_proof", src, m).split("\ndefine ").map(f => f.takeWhile(_ != '(') -> f).toMap
-      val fusing = (f: String) => fns.find(_._1.endsWith(s"@\"fx_u_$f\"")).exists(_._2.contains("@\"fx_u_fused."))
-      assert(fusing("proved") && !fusing("unproved"), m)
-    }
-
-  test("wrapping and saturating members at every integer width's edges, through a table (Rule E3.6.i); handlers"):
-    val members = List("Add" -> "hi one", "Sub" -> "lo one", "Mul" -> "hi two")
-      .flatMap((m, a) => List(s"wrapping$m" -> a, s"saturating$m" -> a)) ++
-      List(
-        "saturatingMul" -> "lo minus",
-        "wrappingNegate" -> "lo",
-        "wrappingNegate" -> "hi",
-        "saturatingNegate" -> "lo"
-      ) ++
-      List("wrappingDiv", "saturatingDiv", "wrappingRem").map(_ -> "lo minus")
-    val calls = members.map((m, a) =>
-      a.split(" ") match
-        case Array(r, o) => s"$r.$m($o)"
-        case _           => s"$a.$m"
-    )
-    val widths =
-      for s <- List(true, false); b <- List(8, 16, 32, 64) yield
-        val lo = if s then -(BigInt(1) << (b - 1)) else BigInt(0)
-        (s"${if s then "i" else "u"}$b", lo, if s then -lo - 1 else (BigInt(1) << b) - 1, BigInt(if s then -1 else 1))
-    val src = header +
-      "fn edges(lo: N is Numeric + Show, hi: N, one: N, two: N, minus: N) -> String with DivideByZero =\n" +
-      calls.map(c => s"$c.show()").mkString("    ", ".concat(\" \").concat(", ")" * (calls.size - 1) + "\n\n") +
-      widths.map((t, _, _, _) => s"fn as_$t(x: $t) -> $t = x\n\n").mkString +
-      "data Res of (E, A):\n    Ok(value: A)\n    Err(error: E)\n\nRes satisfies Result:\n    Ok as ok\n    Err as err\n\n" +
-      "fn add8(a: u8, b: u8) -> u8 with Overflow = a + b\n\nfn quot(a: i64, b: i64) -> i64 with Console + DivideByZero =\n" +
-      "    let r = a.saturatingDiv(b).wrappingRem(b)\n    Console.printLine(\"after\")\n    r\n\n" +
-      "fn main() -> () with Console + DivideByZero =\n" +
-      widths.map((t, lo, hi, m) => s"    Console.printLine(edges(as_$t($lo), $hi, 1, 2, $m))\n").mkString +
-      "    Console.printLine(arithmeticOrNone(() -> add8(200, 56)).fold((v) -> v.show(), () -> \"none\"))\n" +
-      "    Console.printLine(arithmeticOrError(() -> quot(7, 0)).fold((v) -> v.show(), (e) -> e.show()))\n" +
-      "    Console.printLine(arithmeticOrError(() -> quot(7, 2)).fold((v) -> v.show(), (e) -> e.show()))\n" +
-      "    Console.printLine(2.5.wrappingMul(4.0).saturatingAdd(0.5).show())\n"
-    val expected = widths.map { (_, lo, hi, m) =>
-      val value = Map("lo" -> lo, "hi" -> hi, "one" -> BigInt(1), "two" -> BigInt(2), "minus" -> m)
-      members.map { (name, a) =>
-        val vs = a.split(" ").toList.map(value)
-        val exact = name.dropWhile(_.isLower) match
-          case "Add" => vs(0) + vs(1)
-          case "Sub" => vs(0) - vs(1)
-          case "Mul" => vs(0) * vs(1)
-          case "Div" => vs(0) / vs(1)
-          case "Rem" => vs(0) % vs(1)
-          case _     => -vs(0)
-        if name.startsWith("wrapping") then (exact - lo).mod(hi - lo + 1) + lo else exact.max(lo).min(hi)
-      }.mkString("", " ", "\n")
-    }.mkString + "none\nDividedByZero\nafter\n1\n10.5\n"
-    val _ = check("unchecked_members", src, expected)

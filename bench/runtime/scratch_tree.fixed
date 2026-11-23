@@ -26,14 +26,14 @@ fn make(depth: u64) -> Tree =
             Tree.Node(d - 1, d - 1)
     )
 
-fn count(t: Tree) -> u64 =
+fn count(t: Tree) -> u64 with Overflow =
     t.fold(() -> 1, (l, r) -> l + r + 1)
 
-fn height(t: Tree) -> u64 =
+fn height(t: Tree) -> u64 with Overflow =
     t.fold(() -> 0, (l, r) -> (if l > r: l else: r) + 1)
 
 // Two folds of `t`, so the tree is built: one fold of a fresh tree would be fused.
-fn weigh(t: Tree) -> u64 = count(t) + height(t)
+fn weigh(t: Tree) -> u64 with Overflow = count(t) + height(t)
 
 fn upto(n: u64) -> List of u64 =
     List.unfold(0, (i) ->
@@ -43,6 +43,6 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let d = readSize()
     Console.printLine(upto(readSize()).fold(0, (acc, _) -> acc + weigh(make(d))).show())

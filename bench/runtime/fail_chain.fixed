@@ -32,20 +32,20 @@ data Stop:
 // The step: a checksum of the elements so far, or an abort carrying it near the end of the list.
 // The handler returns the payload, so the loop's work up to the abort is needed: with a constant
 // payload, clang computes where the loop aborts and runs none of it.
-fn check(acc: u64, x: u64, n: u64) -> u64 with Fail of Stop =
+fn check(acc: u64, x: u64, n: u64) -> u64 with Fail of Stop + Overflow =
     if x + 9 >= n:
         Fail.fail(Stop.Stop(acc))
     else:
         (acc * 31 + x) % 1000003
 
-fn total(xs: List of u64, n: u64, start: u64) -> u64 with Fail of Stop =
+fn total(xs: List of u64, n: u64, start: u64) -> u64 with Fail of Stop + Overflow =
     xs.fold(start, (acc, x) -> check(acc, x, n))
 
-fn attempt(n: u64, start: u64) -> u64 =
+fn attempt(n: u64, start: u64) -> u64 with Overflow =
     handle total(upto(n), n, start):
         Fail.fail(s) => s.at
         return(v) => v
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let n = readSize()
     Console.printLine(upto(readSize()).fold(0, (acc, i) -> acc + attempt(n, i)).show())

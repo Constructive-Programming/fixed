@@ -17,7 +17,12 @@ class MemorySuite extends munit.FunSuite:
     assert(!u.hasErrors, u.diagnostics)
     u
 
-  private def analysed(code: String, body: String, effects: String = "Console + Overflow", fusion: Boolean = true): Analysed =
+  private def analysed(
+      code: String,
+      body: String,
+      effects: String = "Console + Overflow",
+      fusion: Boolean = true
+  ): Analysed =
     val u = unit(code + s"fn main() -> () with $effects =\n    Console.printLine(($body).show())\n")
     Backend.analyse(u, fusion = fusion).fold(ds => fail(s"lowering failed: $ds"), identity)
 

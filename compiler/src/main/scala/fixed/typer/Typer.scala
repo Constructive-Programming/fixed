@@ -53,6 +53,8 @@ final case class BoundCheck(value: Type, cap: SymbolId, op: String, span: Span, 
   * before its type was known, and whether it divides ([[Ranges]]). `unused`: each effect a `fn` at
   * a span declares and its body cannot perform; `removed`: those the compiler removed from the
   * rows of the `fn`s at those spans (`spec/effects.md` Rule E3.6.e.3, [[TyperPhase.typeBodies]]).
+  * `metRows`: the row variables a callback met and left empty; `unjoined`: those no callback can
+  * extend (`Effects.unjoined`).
   */
 final case class TyperState(
     types: TypeTable,
@@ -72,7 +74,9 @@ final case class TyperState(
     folded: List[(Tree, Either[String, BigInt])] = Nil,
     assumed: List[(Tree, Boolean)] = Nil,
     unused: List[(Span, EffectBound)] = Nil,
-    removed: Map[Span, List[EffectBound]] = Map.empty
+    removed: Map[Span, List[EffectBound]] = Map.empty,
+    metRows: Set[Int] = Set.empty,
+    unjoined: Set[Int] = Set.empty
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 
@@ -375,7 +379,7 @@ object Typer:
       case (other, None)                                        => (s, other)
       case (Type.ArrowType(lhs, rhs, fx), Some(as))             =>
         val params = Members.params(lhs)
-        val s1 = Effects.perform(s, fx, span)
+        val s1 = Effects.perform(s, fx, span).copy(unjoined = s.unjoined ++ Effects.unjoined(s, params))
         if params.size != as.size then
           (s1.error(DiagCode.T006, span, s"expected ${params.size} argument(s), got ${as.size}"), rhs)
         else (params.zip(as).foldLeft(s1) { case (si, (p, a)) => typedExpr(si, a, Proto.ExpectedType(p))._1 }, rhs)
