@@ -24,8 +24,14 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
+// The `map` functions are proved in range, so they have no effect and the pipeline fuses: each
+// element is below `n` (`upto`'s step), and the guard bounds `n`. Without it, `x * 3` could
+// overflow; with it, the program performs `Overflow` where it would, only before the first element.
 fn pipeline(n: u64, start: u64) -> u64 with Overflow =
-    upto(n).map((x) -> x * 3).map((x) -> x + 1).fold(start, (acc, x) -> (acc * 31 + x) % 1000003)
+    if n > 18446744073709551615 / 3:
+        Overflow.overflow()
+    else:
+        upto(n).map((x) -> x * 3).map((x) -> x + 1).fold(start, (acc, x) -> (acc * 31 + x) % 1000003)
 
 fn main() -> () with Console + Overflow =
     let n = readSize()

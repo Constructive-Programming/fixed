@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, EffectBound, EffectRow, SymKind, SymbolId, Type}
+import fixed.core.{Context, EffectBound, EffectRow, Elem, SymKind, SymbolId, Type}
 import fixed.prover.{CmpOp, Formula, Obligation, Prover, Result, Term, VarType}
 import fixed.util.DiagCode
 
@@ -87,14 +87,17 @@ object Ranges:
     val dropped = (s.symbols.preludeName(cap), recv) match
       case ("Numeric", Type.PrimType("f32" | "f64")) => List("Overflow", "DivideByZero")
       case ("Numeric", Type.PrimType(u)) if u.startsWith("u") && Set("div", "rem")(name) => List("Overflow")
-      case ("Sequencing", Type.TypeRef(d, _)) if s.symbols.prelude.get("List").contains(d) && name == "length" =>
+      case ("Sequencing", _) if isList(s, recv) && name == "length"                      =>
         List("Overflow")
       case _ => Nil
     val gone = dropped.flatMap(s.symbols.prelude.get)
     if gone.isEmpty then s else s.copy(row = s.row.filterNot((e, at) => at == span && gone.contains(e.sym)))
 
-  /** `let name = init`: a constant binding is an operand of constant arithmetic (Rule 6.3.3, v0). */
+  /** `let name = init`: a constant binding is an operand of constant arithmetic (Rule 6.3.3, v0);
+    * a binding of a list whose elements are known has them.
+    */
   def let(s: TyperState, init: Tree, bound: Option[SymbolId])(using Context): TyperState =
+    bound.foreach(id => s.types.elementsOf(init).foreach(s.types.withBound(id, _)))
     bound.filter(_ => constant(s, init)).flatMap(id => value(s, init).toOption.map(id -> _)).fold(s) { (id, v) =>
       s.copy(constants = s.constants.updated(id.toInt, v))
     }
@@ -109,6 +112,104 @@ object Ranges:
         case (Some(_), Left(why)) => si.error(DiagCode.T025, t.span, s"constant arithmetic: $why")
         case _                    => si
     }
+
+  /** Element ranges (Rule E3.6.d, item 4): the typer knows the elements of a list ([[Elem]]) built
+    * by `List.unfold` whose step returns `List.Cons(h, …)` in one place (else `List.Nil`, or
+    * diverges): each element is a value of `h` where the step's conditions hold; by a `map` with a
+    * lambda: a value of its body; by a binding of such a list, or a call of a `fn` whose result is
+    * one (a builder, whose parameters equal the call's arguments). A `map` function or `fold` step
+    * of such a list takes its element parameter as one of them: a premise of its range goals.
+    * Here: whether `t` is a `List`.
+    */
+  private def isList(s: TyperState, t: Type): Boolean = t match
+    case Type.TypeRef(d, _) => s.symbols.prelude.get("List").contains(d)
+    case _                  => false
+
+  /** Whether `origin` is prelude capability `cap`'s member `name`, on a `List`. */
+  private def listMember(s: TyperState, recv: Type, origin: Resolution, cap: String, name: String): Boolean =
+    origin match
+      case Resolution.CapMember(c, m) =>
+        isList(s, recv) && s.symbols.preludeName(c) == cap && s.symbols(m).name == name
+      case _ => false
+
+  /** The lambda of `recv.map(f)` or `recv.fold(init, f)` on a `List`, whose last parameter is an element. */
+  private def elementLambda(s: TyperState, recv: Type, origin: Resolution, t: Trees.MethodCall) =
+    t.args match
+      case Some(List(l @ Trees.LambdaExpr(List(_), _, _))) if listMember(s, recv, origin, "Functor", "map") => Some(l)
+      case Some(List(_, l @ Trees.LambdaExpr(List(_, _), _, _))) if listMember(s, recv, origin, "Folding", "fold") =>
+        Some(l)
+      case _ => None
+
+  /** The context of the arguments of call `t` on `receiver`: its lambda takes the receiver's elements. */
+  def elementArg(s: TyperState, recv: Type, origin: Resolution, t: Trees.MethodCall, receiver: Tree)(using
+      ctx: Context
+  ): Context =
+    elementLambda(s, recv, origin, t).zip(s.types.elementsOf(receiver)).fold(ctx)(e =>
+      ctx.copy(elementLambda = Some(e))
+    )
+
+  /** The context of lambda `t`'s body: its last parameter is an element if [[elementArg]] says so. */
+  def lambda(t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Context =
+    val known =
+      ctx.elementLambda.filter(_._1 eq t).map(_._2).zip(t.params.lastOption.flatMap(p => inner.local.get(p.name)))
+    known.fold(inner)((e, p) => inner.copy(elements = (p, e, ctx.local) :: inner.elements))
+
+  /** `recv.map(f)` on a `List` with a lambda: its elements are values of the lambda's body. */
+  def mapped(s: TyperState, recv: Type, origin: Resolution, t: Trees.MethodCall): TyperState =
+    t.args match
+      case Some(List(l: Trees.LambdaExpr)) if listMember(s, recv, origin, "Functor", "map") =>
+        has(s, t, s.types.elementsOf(l))
+      case _ => s
+
+  /** `s` where `t`'s elements are `e`, if known. */
+  private def has(s: TyperState, t: Tree, e: Option[Elem]): TyperState =
+    e.foreach(s.types.withElements(t, _))
+    s
+
+  /** The expressions whose value is `b`'s. */
+  private def tails(b: Tree): List[Tree] = b match
+    case Trees.IfExpr(_, a, c, _)                => tails(a) ++ tails(c)
+    case Trees.Block(stmts, _) if stmts.nonEmpty => tails(stmts.last)
+    case Trees.MatchExpr(_, cases, _)            => cases.flatMap(c => tails(c.body))
+    case other                                   => List(other)
+
+  /** `List.Cons(h, _)`, as a layer an `unfold` step returns, gives the element `h`;
+    * `List.unfold(seed, step)` has the elements of the one layer its step's results build.
+    */
+  def built(s: TyperState, owner: SymbolId, t: Trees.StaticCall)(using ctx: Context): TyperState =
+    (t.method, t.args) match
+      case _ if !s.symbols.prelude.get("List").contains(owner) => s
+      case ("Cons", Some(List(h, _)))                          => s.copy(types = s.types.withLayer(t, Elem(h, ctx)))
+      case ("unfold", Some(List(_, step: Trees.LambdaExpr)))   =>
+        val made = tails(step.body).filterNot {
+          case Trees.StaticCall(_, "Nil", None | Some(Nil), _) => true
+          case r                                               => s.typeOf(r).contains(Type.NeverType)
+        }
+        has(s, t, made match { case List(r) => s.types.layerOf(r); case _ => None })
+      case _ => s
+
+  /** A `fn` whose body's value has known elements is a builder: a call gives its parameters. */
+  def builder(s: TyperState, id: SymbolId, body: Tree): Unit =
+    tails(body) match
+      case List(r) => s.types.elementsOf(r).filter(_.args.isEmpty).foreach(s.types.withBound(id, _))
+      case _       => ()
+
+  /** A local binding of a list with known elements. */
+  def ident(s: TyperState, t: Trees.Ident)(using ctx: Context): TyperState =
+    has(s, t, ctx.local.get(t.name).filter(s.symbols(_).kind == SymKind.Local).flatMap(s.types.boundOf))
+
+  /** A call of a builder: its parameters equal the arguments, read in the caller's scope. */
+  def builderCall(s: TyperState, t: Trees.Apply)(using ctx: Context): TyperState =
+    val found = t.fn match
+      case Trees.Ident(n, _) =>
+        ctx.lookup(n).filter(s.symbols(_).kind == SymKind.Fn).flatMap { id =>
+          val params = s.symbols.membersOf(id).filter(_.kind == SymKind.ValueParam).toList
+          s.types.boundOf(id).filter(_ => params.size == t.args.size).map(e =>
+            e.copy(args = params.zip(t.args).map((p, a) => (p.id, a, ctx.local)))
+          )
+        }
+      case _ => None
+    has(s, t, found)
 
   private def bounded(n: String): Option[VarType] = VarType.named(n).filter(_ != VarType.Bool)
 
@@ -211,6 +312,13 @@ object Ranges:
     private val vars = scala.collection.mutable.LinkedHashMap.empty[String, VarType]
     private val hyps = scala.collection.mutable.ListBuffer.empty[Formula]
     private val opaque = Iterator.from(1)
+    private val instances = Iterator.from(1)
+
+    /** A binding's variable. Inside the premise of an element ([[element]]), the bindings of the
+      * code that produced it are that element's own: renamed apart, once per premise.
+      */
+    private val naming = scala.collection.mutable.Stack[SymbolId => String](id => s"${s.symbols(id).name}#${id.toInt}")
+    private def name(id: SymbolId): String = naming.top(id)
 
     def inRange(v: Term, vt: VarType): Formula =
       Formula.And(Formula.Cmp(CmpOp.Ge, v, Term.Const(vt.lo)), Formula.Cmp(CmpOp.Le, v, Term.Const(vt.hi)))
@@ -223,6 +331,13 @@ object Ranges:
 
     private def intType(t: Tree): Option[VarType] = s.types.get(t).flatMap(typed).filter(_ != VarType.Bool)
 
+    /** Binding `id`'s variable, if it is an integer. */
+    private def variable(id: SymbolId): Option[Term] =
+      typed(s.symbols(id).info).filter(_ != VarType.Bool).map { vt =>
+        vars(name(id)) = vt
+        Term.Var(name(id))
+      }
+
     private def fresh(vt: VarType): Term =
       val name = s"#${opaque.next()}"
       vars(name) = vt
@@ -232,7 +347,7 @@ object Ranges:
       scope.get(n).orElse(ctx.global.get(n)).filter { id =>
         val k = s.symbols(id).kind
         k == SymKind.ValueParam || k == SymKind.Local
-      }.flatMap(id => typed(s.symbols(id).info).map(vt => s"${s.symbols(id).name}#${id.toInt}" -> vt))
+      }.flatMap(id => typed(s.symbols(id).info).map(vt => name(id) -> vt))
 
     /** `t` as an integer term. Where `sure` that `t` was evaluated, its operations' results are in
       * their types' ranges, or the program would have aborted.
@@ -299,7 +414,7 @@ object Ranges:
 
     /** A field read on a binding, `p.x` or `p.a.b`: the same value wherever it is written. */
     private def path(t: Tree, scope: Map[String, SymbolId]): Option[String] = t match
-      case Trees.Ident(n, _) => scope.get(n).orElse(ctx.global.get(n)).map(id => s"$n#${id.toInt}")
+      case Trees.Ident(n, _)                          => scope.get(n).orElse(ctx.global.get(n)).map(name(_))
       case m @ Trees.MethodCall(recv, field, None, _) =>
         s.types.resolution(m).collect { case _: Resolution.Field => field }.flatMap(f =>
           path(recv, scope).map(_ + "." + f)
@@ -331,11 +446,31 @@ object Ranges:
         case _ => None
 
     /** Each conjunct of each condition known to hold that lies in the fragment is a premise. */
-    def assumeFacts(): Unit =
+    def assumeFacts(): Unit = facts(ctx)
+
+    private def facts(at: Context): Unit =
       def conjuncts(t: Tree): List[Tree] = t match
         case Trees.BinOp(Trees.BinOperator.And, a, b, _) => conjuncts(a) ++ conjuncts(b)
         case _                                           => List(t)
-      ctx.facts.foreach((c, scope) => conjuncts(c).foreach(formula(_, scope, true, true).foreach(hyps += _)))
+      at.facts.foreach((c, scope) => conjuncts(c).foreach(formula(_, scope, true, true).foreach(hyps += _)))
+      at.elements.foreach(element)
+
+    /** Parameter `p`, bound in a lambda whose surrounding scope is `around`, is an element `e`: it
+      * equals `e.head` where `e.at`'s facts and elements held, and a builder's parameters equal
+      * the call's arguments. Bindings in `around` are the same values in the head's code (it was
+      * evaluated within their scope); every other binding there is renamed apart, since another
+      * element, or another call of the builder, has its own.
+      */
+    private def element(p: SymbolId, e: Elem, around: Map[String, SymbolId]): Unit =
+      val outer = naming.top
+      val x = variable(p)
+      val args = e.args.flatMap((q, a, scope) => term(a, scope).map(q -> _))
+      val (shared, inst) = (around.values.toSet, instances.next())
+      naming.push(id => if shared(id) then outer(id) else s"${outer(id)}~$inst")
+      args.foreach((q, v) => variable(q).foreach(hyps += Formula.Cmp(CmpOp.Eq, _, v)))
+      x.zip(term(e.head, e.at.local)).foreach((v, h) => hyps += Formula.Cmp(CmpOp.Eq, v, h))
+      facts(e.at)
+      val _ = naming.pop()
 
     /** Whether `goal` is proved: evaluated if it has no variable, else by the prover over the premises
       * that share a variable with it, transitively.

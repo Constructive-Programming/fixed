@@ -3,7 +3,7 @@ package fixed.typer
 import scala.collection.immutable.IntMap
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, EffectBound, EffectRow, Proto, SymKind, SymbolId, SymbolTable, Type, render}
+import fixed.core.{Context, EffectBound, EffectRow, Elem, Proto, SymKind, SymbolId, SymbolTable, Type, render}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
 
 /** The type side table, keyed by tree identity.
@@ -15,7 +15,10 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
   */
 final class TypeTable private (
     entries: java.util.IdentityHashMap[Tree, Type],
-    resolutions: java.util.IdentityHashMap[Tree, Resolution]
+    resolutions: java.util.IdentityHashMap[Tree, Resolution],
+    elements: java.util.IdentityHashMap[Tree, Elem],
+    layers: java.util.IdentityHashMap[Tree, Elem],
+    boundElements: java.util.HashMap[Int, Elem]
 ):
   def updated(tree: Tree, t: Type): TypeTable =
     val _ = entries.put(tree, t)
@@ -30,12 +33,41 @@ final class TypeTable private (
 
   def resolution(tree: Tree): Option[Resolution] = Option(resolutions.get(tree))
 
+  /** The elements of the list `tree` evaluates to, where the typer knows them ([[Ranges]]); a
+    * lambda's are its body's, as a `map` function.
+    */
+  def withElements(tree: Tree, e: Elem): TypeTable =
+    val _ = elements.put(tree, e)
+    this
+
+  def elementsOf(tree: Tree): Option[Elem] = Option(elements.get(tree))
+
+  /** The element a `List.Cons(h, _)` call gives, for the `unfold` whose step returns it. */
+  def withLayer(tree: Tree, e: Elem): TypeTable =
+    val _ = layers.put(tree, e)
+    this
+
+  def layerOf(tree: Tree): Option[Elem] = Option(layers.get(tree))
+
+  /** The elements of the list a `let` binds, or a builder `fn` returns (its parameters free). */
+  def withBound(id: SymbolId, e: Elem): TypeTable =
+    val _ = boundElements.put(id.toInt, e)
+    this
+
+  def boundOf(id: SymbolId): Option[Elem] = Option(boundElements.get(id.toInt))
+
   /** Every typed tree, in no particular order. */
   def trees: List[Tree] = entries.keySet.toArray(Array.empty[Tree]).toList
 
 object TypeTable:
   def empty: TypeTable =
-    TypeTable(java.util.IdentityHashMap[Tree, Type](1024), java.util.IdentityHashMap[Tree, Resolution](256))
+    TypeTable(
+      java.util.IdentityHashMap[Tree, Type](1024),
+      java.util.IdentityHashMap[Tree, Resolution](256),
+      java.util.IdentityHashMap[Tree, Elem](),
+      java.util.IdentityHashMap[Tree, Elem](),
+      java.util.HashMap[Int, Elem]()
+    )
 
 /** `op` on a value of type `value`, typed in `owner`, needs capability `cap` if `value` is abstract
   * (P6 D10).
@@ -174,13 +206,15 @@ object Typer:
   /** Type an expression against prototype `pt`. */
   def typedExpr(s: TyperState, tree: Tree, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val (s1, t) = tree match
-      case _: Trees.IntLit           => literal(s, i64)
-      case _: Trees.FloatLit         => literal(s, f64)
-      case _: Trees.StringLit        => (s, Type.TypeRef(s.symbols.prelude("String"), Nil))
-      case _: Trees.CharLit          => (s, Type.PrimType("char"))
-      case _: Trees.BoolLit          => (s, bool)
-      case _: Trees.UnitLit          => (s, Type.UnitType)
-      case Trees.Ident(name, span)   => typedIdent(s, name, span)
+      case _: Trees.IntLit             => literal(s, i64)
+      case _: Trees.FloatLit           => literal(s, f64)
+      case _: Trees.StringLit          => (s, Type.TypeRef(s.symbols.prelude("String"), Nil))
+      case _: Trees.CharLit            => (s, Type.PrimType("char"))
+      case _: Trees.BoolLit            => (s, bool)
+      case _: Trees.UnitLit            => (s, Type.UnitType)
+      case t @ Trees.Ident(name, span) =>
+        val (s1, ty) = typedIdent(s, name, span)
+        (Ranges.ident(s1, t), ty)
       case Trees.TupleExpr(elems, _) =>
         val (s2, ts) = typedAll(s, elems)
         if ts.sizeIs > 2 then (s2.error(DiagCode.T031, tree.span, Namer.tupleSize), Type.NeverType)
@@ -366,7 +400,8 @@ object Typer:
 
   private def typedApply(s: TyperState, t: Trees.Apply)(using Context): (TyperState, Type) =
     val (s1, fnType) = typedExpr(s, t.fn, Proto.Wildcard)
-    applyArgs(s1, fnType, Some(t.args), t.span)
+    val (s2, ty) = applyArgs(s1, fnType, Some(t.args), t.span)
+    (Ranges.builderCall(s2, t), ty)
 
   /** Apply a function type to `args`; `None` is a member selected without `(...)`, which reads a
     * zero-parameter member.
@@ -432,7 +467,9 @@ object Typer:
         )
     }
     val bodyProto = expectedResult.fold(Proto.Wildcard)(Proto.ExpectedType(_))
-    val (s2, bodyType, row) = Effects.isolated(s1)(typedExpr(_, t.body, bodyProto)(using inner))
+    val known = Ranges.lambda(t, inner)
+    val (s2, bodyType, row) = Effects.isolated(s1)(typedExpr(_, t.body, bodyProto)(using known))
+    val _ = s2.types.withElements(t, Elem(t.body, known))
 
     /** The body was already checked against an expected result; report its mismatch once. */
     val result = expectedResult.getOrElse(bodyType)
@@ -478,7 +515,7 @@ object Typer:
                 val errors = s1.errors
                 def attempt(c: Members.Candidate) =
                   val (si, member) = c()
-                  applyArgs(si, member, t.args, t.span)
+                  applyArgs(si, member, t.args, t.span)(using Ranges.elementArg(si, resolved, c.origin, t, receiver))
                 val firstAttempt = attempt(first)
                 val (winner, (s2, result)) =
                   if rest.isEmpty || firstAttempt._1.errors == errors then (first, firstAttempt)
@@ -490,7 +527,10 @@ object Typer:
                     requireBound(s2, needs(cap))
                   case Resolution.CapMember(cap, _) => Ranges.member(s2, cap, t.method, resolved, t.span)
                   case _                            => s2
-                (s3.copy(types = s3.types.resolved(t, winner.origin)), result)
+                (
+                  Ranges.mapped(s3.copy(types = s3.types.resolved(t, winner.origin)), resolved, winner.origin, t),
+                  result
+                )
 
   /** A receiver's type in a message: a numeric literal not solved yet is not `?3`. */
   private def shown(s: TyperState, t: Type): String =
@@ -610,7 +650,9 @@ object Typer:
         val kind = s.symbols(owner).kind
         val resolved = if kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
         resolved.orElse(Members.static(s, owner, t.method, layer)) match
-          case Some((s1, member))                              => applyArgs(s1, member, t.args, t.span)
+          case Some((s1, member)) =>
+            val (s2, ty) = applyArgs(s1, member, t.args, t.span)
+            (Ranges.built(s2, owner, t), ty)
           case None if s.symbols(owner).info == Type.NeverType => (s, Type.NeverType)
           case None if kind != SymKind.Import                  =>
             (s.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}.${t.method}"), Type.NeverType)
@@ -662,6 +704,7 @@ object Typer:
         case _                          => (None, EffectRow.empty)
       val diverges = fn.returnType.exists { case _: Trees.NeverType => true; case _ => false }
       val (s1, row) = typedResult(s, body, ret, diverges)(using inner)
+      Ranges.builder(s1, id, body)
       val main = d.name == "main" && d.owner == SymbolId.Root
       s1.checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, runtime = main))
     }

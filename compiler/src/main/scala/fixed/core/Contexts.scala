@@ -3,13 +3,17 @@ package fixed.core
 /** Lexical typing context: body bindings (`local`) over the top-level scope (`global`), so a
   * binding copies only the small local map. `resume` is set inside a handler clause. `facts`: the
   * conditions that hold here, each with the scope its names resolve in (`spec/effects.md` E3.6.d).
+  * `elements`: enclosing lambda parameters that are elements ([[Elem]]), each with the scope
+  * around its lambda; `elementLambda`: the next such lambda.
   */
 final case class Context(
     local: Map[String, SymbolId],
     global: Map[String, SymbolId],
     owner: SymbolId,
     resume: Option[(Type, Type)] = None,
-    facts: List[(fixed.ast.Tree, Map[String, SymbolId])] = Nil
+    facts: List[(fixed.ast.Tree, Map[String, SymbolId])] = Nil,
+    elements: List[(SymbolId, Elem, Map[String, SymbolId])] = Nil,
+    elementLambda: Option[(fixed.ast.Tree, Elem)] = None
 ):
   def bind(name: String, id: SymbolId): Context = copy(local = local.updated(name, id))
 
@@ -21,3 +25,10 @@ final case class Context(
 
   /** The scope innermost first, for signatures typed inside a body. */
   def frames: List[Map[String, SymbolId]] = List(local, global)
+
+/** A list's elements: values of `head` in `at`; a builder's parameters, a call's `args` (`Ranges`). */
+final case class Elem(
+    head: fixed.ast.Tree,
+    at: Context,
+    args: List[(SymbolId, fixed.ast.Tree, Map[String, SymbolId])] = Nil
+)

@@ -184,6 +184,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     * Fused, no list exists: the printed string, and for the handler per element the closure of its
     * body and, with `--no-specialise`, the `Just` it returns (by default in a frame). Unfused, the
     * list costs per element its `Cons` layer and cell, and `upto`'s closure once (`map` reuses).
+    * `run`'s `n` has no bound, so `x * 3` is not proved, though each `x` is below `n`.
     */
   test("a map function or step with arithmetic fuses where it is proved, handled or wrapping, else not"):
     val n = 1000L
@@ -197,7 +198,8 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     variants.zipWithIndex.foreach { case ((f, allocs), i) =>
       val src = header + "fn upto(n: u64) -> List of u64 =\n" +
         "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
-        s"fn main() -> () with Console + Overflow =\n    Console.printLine(upto($n).map((x) -> $f).fold(0, (a, x) -> a + x).show())\n"
+        s"fn run(n: u64) -> u64 with Overflow = upto(n).map((x) -> $f).fold(0, (a, x) -> a + x)\n\n" +
+        s"fn main() -> () with Console + Overflow =\n    Console.printLine(run($n).show())\n"
       val counts = check(s"map_row_$i", src, "1498500\n")
       modes.foreach(m => assertEquals(counts(m)("allocs"), allocs(m), s"$m: $f"))
 
@@ -209,6 +211,33 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       val stepCounts = check(s"step_row_$i", stepped, "1498500\n")
       modes.foreach(m => assertEquals(stepCounts(m)("allocs"), allocs(m), s"$m: step $step"))
     }
+
+  /** The element range as premise (`spec/effects.md` Rule E3.6.d): an element of `upto(n)` is below
+    * `n`, so with `n` bounded by a guard `x * 3` is proved and the site fuses (1 allocation, the
+    * printed string); without the guard (`run` above) it is not. `x + 1` needs no guard (`x < n`),
+    * also where the list is passed to a consumer that folds it. The guard's other branch performs
+    * `Overflow` itself (an operation called by name has no position in the panic).
+    */
+  test("an element's range from its builder proves a map function in range, which then fuses"):
+    val upto = header + "fn upto(n: u64) -> List of u64 =\n" +
+      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n"
+    val guarded = upto + "fn run(n: u64) -> u64 with Overflow =\n" +
+      "    if n > 18446744073709551615 / 3:\n        Overflow.overflow()\n    else:\n" +
+      "        upto(n).map((x) -> x * 3).map((x) -> x + 1).fold(0, (a, x) -> a + x)\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(run(1000).show())\n"
+    val counts = check("element_guarded", guarded, "1499500\n")
+    modes.foreach(m => assertEquals(counts(m)("allocs"), 1L, m))
+    val huge = guarded.replace("run(1000)", "run(18446744073709551615)")
+    modes.foreach { m =>
+      val (code, out, err) = run("element_guard_aborts", huge, "", m)
+      assertEquals((code, out), (101, ""), err)
+      assert(err.contains("fixed: panic: arithmetic overflow at an unknown position"), err)
+    }
+    val consumed = upto + "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
+      "fn run(n: u64) -> u64 with Overflow = sum(upto(n).map((x) -> x + 1))\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(run(1000).show())\n"
+    val consumedCounts = check("element_consumed", consumed, "500500\n")
+    modes.foreach(m => assertEquals(consumedCounts(m)("allocs"), 1L, m))
 
   /** A row variable inside a data type (`Box of (() -> u64 with E)`) is not joined to the effects of
     * the function stored there, so its emptiness proves nothing: the `map` function that calls

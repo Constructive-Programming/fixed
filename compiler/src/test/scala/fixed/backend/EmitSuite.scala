@@ -48,15 +48,11 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * Fused sites ([[Fusion]], Rule 7.4.b.1) build no list, so they reverse nothing, and their loops
     * are built at the site's types in every mode, so they call no witness. A consumer (a function
     * folding its parameter once) called with a fresh `unfold` is inlined and its fold fused:
-    * `records`' and `fail_chain`'s `total`. So `nat_loop`, `temps` and `fail_chain` (its abort's
-    * payload, a `Stop` of one `u64`, is an immediate) are fused throughout and reuse nothing.
-    * `list_pipeline`'s `map` functions (`x * 3`, `x + 1`) and `fresh_map`'s (`x + 1` in
-    * `bump_sum`) perform `Overflow`, so those sites are not fused (Rule 7.4.b.1, condition 4): per
-    * round `upto(n)` builds its list, reversed in place (n reuses without a test), and each `map`
-    * reverses its fresh list (n without a test) after reusing its cells (n after a passing test):
-    * `list_pipeline` 200 × 3n and 200 × 2n, `fresh_map` 200 × 2n and 200 × n, n = 10,000. With
-    * `--no-specialise` every reuse is after a test, and the witness calls are per element 3 for the
-    * `unfold`, 2 per `map`, 1 for the fold: 200 × 8n and 200 × 6n, and 2 reading the sizes. `records`: each `Order` the
+    * `records`' and `fail_chain`'s `total`, `fresh_map`'s `checksum`. So `nat_loop`,
+    * `list_pipeline`, `temps`, `fail_chain` (its abort's payload, a `Stop` of one `u64`, is an
+    * immediate) and `fresh_map` are fused throughout and reuse nothing (the `map` functions of
+    * `list_pipeline` and `fresh_map` are proved in range from their elements' range, Rule E3.6.d,
+    * so Rule 7.4.b.1's condition 4 holds). `records`: each `Order` the
     * step builds is passed, owned alone, to `discount`, which rebuilds it in place, 100 × 10,000
     * times: by default without a test (its exclusive version), after one with `--no-specialise`.
     * `acc_loop`: only `step`'s `Acc` is reused, 2,000,000 times, the same way.
@@ -91,15 +87,14 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   private val reuseSites = Map(
     "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1 + 2 * ((1L << 20) - 1))),
     "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "list_pipeline" ->
-      (List(200L * 3 * 10000, 200L * 2 * 10000, 0L, 0L), List(0L, 200L * 5 * 10000, 0L, 2 + 200L * 8 * 10000)),
+    "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "records" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 2L)),
     "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "shared_map" -> (
       List(10000L + 200 * 10000, 0L, 200L * 10000, 0L),
       List(0L, 10000L + 200 * 10000, 200L * 10000, 2 + 3 * 10000L + 200L * 3 * 10000 + 10000)
     ),
-    "fresh_map" -> (List(200L * 2 * 10000, 200L * 10000, 0L, 0L), List(0L, 200L * 3 * 10000, 0L, 2 + 200L * 6 * 10000)),
+    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 1L)),
     "points" -> (List(1005000L, 0L, 1000000L, 0L), List(0L, 1005000L, 1000000L, 2 + 3 * 5000L + 200L * 3 * 5000)),
     "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
@@ -115,10 +110,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
 
   /** Allocations of each benchmark in every mode, a fact the design fixes; each ends with its
     * printed string, 1, and reading its sizes costs 2 per line of input (the line and the `Parsed`
-    * cell). Fully fused ([[Fusion]]): `nat_loop` and `fail_chain` allocate nothing else;
-    * `list_pipeline` and `fresh_map`, not fused (their `map` functions perform `Overflow`), build
-    * per round `upto(n)`'s list, its `Cons` layers and cells and `upto`'s closure, 2n + 1, and their
-    * `map`s reuse it: 200 × 20,001; `acc_loop` its initial `Acc`, reused by every step. `records`: 100
+    * cell). Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline`, `fail_chain` and `fresh_map`
+    * allocate nothing else, `acc_loop` its initial `Acc`, reused by every step. `records`: 100
     * rounds of 10,000 `Order`s, one per step, which `discount` rebuilds in place; no list, no
     * layer, no closure. A tree that is kept costs per `Node` the layer its step returns and the
     * cell (a `Leaf` is static): `bintrees` 2 × (2^20 − 1), and its line of two numbers, 2 `show`s
@@ -142,7 +135,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     */
   private val allocations = Map(
     "nat_loop" -> 5L,
-    "list_pipeline" -> (200L * (2 * 10000 + 1) + 5),
+    "list_pipeline" -> 5L,
     "points" -> (2L * 5000 + 1 + 200L * 5000 + 5),
     "acc_loop" -> 4L,
     "bintrees" -> (2L * ((1L << 20) - 1) + 4 + 2),
@@ -150,7 +143,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "records" -> (100L * 10000 + 5),
     "fail_chain" -> 5L,
     "shared_map" -> (2L * 10000 + 1 + 200L * 10000 + 5),
-    "fresh_map" -> (200L * (2 * 10000 + 1) + 5),
+    "fresh_map" -> 5L,
     "closures" -> (3L * 16 + 1 + 5),
     "generic_sum" -> (2L * 20001 + 400 + 7 + 4),
     "inversions" -> (10001L + 2 * 5000 + 3),

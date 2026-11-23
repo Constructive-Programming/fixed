@@ -41,9 +41,8 @@ class BaselineSuite extends munit.FunSuite:
     * measured. A fused site ([[Fusion]]) calls none of its `unfold`, `map` and `fold`: `01_basics`
     * reaches `fibIter` and its `Nat` pair, not fused because its step's `k - 1` on `N` performs
     * `Overflow` (`spec/effects.md` Rule E3.6.c; Rule 7.4.b.1, condition 4); `printFibs`' pair is
-    * fused. `04_json` does not reach the `Nat` pair of the prelude's `repeatStr`, `nat_loop` nothing;
-    * `list_pipeline` its list's `unfold`, `map` and left fold, whose `map` functions perform
-    * `Overflow` (condition 4). In `records`
+    * fused. `04_json` does not reach the `Nat` pair of the prelude's `repeatStr`, `nat_loop` and
+    * `list_pipeline` nothing. In `records`
     * and `fail_chain` the function folding its parameter is inlined at its call, whose argument is
     * a fresh `unfold`, and fused too, so they reach none of theirs; `bintrees` keeps its tree (two
     * folds read it) and reaches `Tree`'s `unfold` and `fold`. Every benchmark reaches `Parsed`'s
@@ -57,7 +56,7 @@ class BaselineSuite extends munit.FunSuite:
     "examples/05_phantom_types" -> 14,
     "bench/runtime/bintrees" -> 3,
     "bench/runtime/nat_loop" -> 1,
-    "bench/runtime/list_pipeline" -> 4,
+    "bench/runtime/list_pipeline" -> 1,
     "bench/runtime/records" -> 1,
     "bench/runtime/fail_chain" -> 1
   )

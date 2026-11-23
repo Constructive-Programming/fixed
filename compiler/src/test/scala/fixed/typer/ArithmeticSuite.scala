@@ -168,3 +168,66 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
       List(DiagCode.E081, DiagCode.E081, DiagCode.T016),
       "main keeps its row"
     )
+
+  private val upto = "fn upto(n: u64) -> List of u64 =\n" +
+    "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n"
+
+  test("Rule E3.6.d: a map function or fold step takes its element's range from the list's builder"):
+    val guarded = upto + "fn g(n: u64) -> u64 with Overflow =\n    if n < 1000:\n" +
+      "        let xs = upto(n).map((x) -> x * 3)\n        xs.map((y) -> y + 1).fold(0, (a, z) -> a + z * 2)\n" +
+      "    else:\n        0\n"
+    assertEquals(checks(guarded, "x * 3"), (false, false), "x < n < 1000, through a builder's call")
+    assertEquals(checks(guarded, "y + 1"), (false, false), "y = x * 3, through a let and a map")
+    assertEquals(checks(guarded, "z * 2"), (false, false), "a fold step's element")
+    assertEquals(checks(guarded, "a + z * 2"), (true, false), "the accumulator has no range")
+    val unbounded = guarded.replace("if n < 1000:", "if n > 0:")
+    assertEquals(checks(unbounded, "x * 3"), (true, false), "x < n, with n unbounded")
+    assertEquals(checks(unbounded.replace("x * 3", "x + 1"), "x + 1"), (false, false), "x < n gives x + 1 <= n")
+    val direct = "fn h(n: u8) -> u8 with Overflow =\n" +
+      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1)).map((x) -> x + 1).fold(0, (a, x) -> a)\n"
+    assertEquals(checks(direct, "x + 1"), (false, false), "an unfold in view")
+    val shared = direct.replace("(x) -> x + 1", "(x) -> n - x")
+    assertEquals(checks(shared, "n - x"), (false, false), "the n around the map is the step's n")
+    val diverging = guarded.replace("List.Cons(i, i + 1)", "if i > 5000: Overflow.overflow() else: List.Cons(i, i + 1)")
+    assertEquals(checks(diverging, "x * 3"), (false, false), "a step's result of type ! builds nothing")
+    val blocked = guarded.replace("(i) -> if i >= n", "(i) ->\n        let j = i\n        if j >= n")
+      .replace("List.Cons(i, i + 1)", "List.Cons(j, j + 1)")
+    assertEquals(checks(blocked, "x * 3"), (false, false), "a step whose body is a block")
+    val matched = guarded.replace(
+      "(i) -> if i >= n: List.Nil else: List.Cons(i, i + 1)",
+      "(i) ->\n        match i:\n            m if m < n => List.Cons(m, m + 1)\n            _ => List.Nil"
+    )
+    assertEquals(checks(matched, "x * 3"), (false, false), "a step that is a match: its arm's guard holds")
+    val evens = upto + "fn evens(n: u64) -> List of u64 with Overflow = upto(n).map((x) -> x * 2)\n" +
+      "fn e(m: u64) -> u64 with Overflow = if m < 1000: evens(m).map((y) -> y * 3).fold(0, (a, z) -> a) else: 0\n"
+    assertEquals(checks(evens, "y * 3"), (false, false), "a builder that maps another builder")
+
+  test("an element premise is the element's own: none for a parameter, a second element, or a step's other results"):
+    val param = "fn s(xs: List of u64) -> u64 with Overflow = xs.map((x) -> x + 1).fold(0, (a, x) -> a)\n"
+    assertEquals(checks(param, "x + 1"), (true, false), "a parameter's elements are not known")
+    val two = upto + "fn d(n: u64) -> u64 with Overflow =\n" +
+      "    upto(n).fold(0, (a, x) -> upto(n).fold(a, (b, y) -> b + (x - y)))\n"
+    assertEquals(checks(two, "x - y"), (true, false), "two elements of one builder are not one value")
+    val branches =
+      upto.replace(
+        "List.Cons(i, i + 1)",
+        "if i < 5: List.Cons(i, i + 1) else: List.Cons(18446744073709551615, i + 1)"
+      ) +
+        "fn b(n: u64) -> u64 with Overflow = if n < 1000: upto(n).map((x) -> x * 3).fold(0, (a, x) -> a) else: 0\n"
+    assertEquals(checks(branches, "x * 3"), (true, false), "a step that builds in two places gives nothing")
+    val consed = "fn bump(xs: List of u8) -> List of u8 with Overflow = List.Cons(0, xs).map((x) -> x + 255)\n"
+    assertEquals(checks(consed, "x + 255"), (true, false), "a Cons outside a step: its tail's elements are not h")
+    val prepended = "fn pre(v: u8, xs: List of u8) -> List of u8 = List.Cons(v, xs)\n" +
+      "fn q(ys: List of u8) -> u8 with Overflow =\n    let zs = pre(0, ys)\n    zs.fold(0, (a, x) -> x * 200)\n"
+    assertEquals(checks(prepended, "x * 200"), (true, false), "nor through a fn and a let")
+    val guardedFolds = upto + "fn r(n: u64) -> u64 with Overflow =\n    if n < 1000:\n" +
+      "        upto(n).foldRight(0, (x, acc) -> acc * 3) + upto(n).fold((h, acc) -> acc * 5, () -> 0)\n    else:\n        0\n"
+    assertEquals(checks(guardedFolds, "acc * 3"), (true, false), "foldRight's last parameter is its accumulator")
+    assertEquals(checks(guardedFolds, "acc * 5"), (true, false), "nor does the derived fold take a premise")
+    val later =
+      "fn g(n: u64) -> u64 with Overflow = if n < 1000: upto(n).map((x) -> x * 3).fold(0, (a, x) -> a) else: 0\n" + upto
+    assertEquals(
+      checks(later, "x * 3"),
+      (true, false),
+      "a builder declared after its caller is not seen (bodies typed in order)"
+    )
