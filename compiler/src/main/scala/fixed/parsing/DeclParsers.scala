@@ -452,7 +452,7 @@ private[parsing] object DeclParsers:
     s0.afterKeyword(TokenKind.KwProp, "`prop`") { (s1, startTok) =>
       val (s2, nameTok) = expect(s1, TokenKind.LowerIdent, "prop name")
       val (s3, _) = expect(s2, TokenKind.Colon, "`:` after prop name")
-      val (s4, body) = parseExpr(s3)
+      val (s4, body) = parsePropExpr(s3)
       (s4, Trees.PropDecl(nameTok.lexeme, body, span(startTok.span, body.span)))
     }
 

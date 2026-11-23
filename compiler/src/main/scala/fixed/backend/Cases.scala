@@ -38,10 +38,10 @@ private[backend] trait Cases extends Tables:
     */
   private def covers(p: Tree, variant: String): Boolean =
     p match
-      case Trees.DataVariantPat(_, v, _, _)                              => v == variant
-      case _: Trees.TuplePat | _: Trees.WildcardPat | _: Trees.BinderPat => true
-      case Trees.OrPat(l, r, _)                                          => covers(l, variant) || covers(r, variant)
-      case _                                                             => false
+      case Trees.DataVariantPat(_, v, _, _)                                                              => v == variant
+      case _: Trees.TuplePat | _: Trees.StructDestructurePat | _: Trees.WildcardPat | _: Trees.BinderPat => true
+      case Trees.OrPat(l, r, _) => covers(l, variant) || covers(r, variant)
+      case _                    => false
 
   /** Take the first of `cases` whose pattern matches `s`, of type `t`; `variant` holds the field
     * types of the variant a variant pattern meets. The `Nil` arm follows the last case, which the
@@ -58,7 +58,7 @@ private[backend] trait Cases extends Tables:
     cases match
       case Nil       => Expr.Ret(Atom.UnitC)
       case c :: rest =>
-        val (test, body) = c.pattern match
+        val (test, body) = positional(c.pattern, t) match
           case Trees.DataVariantPat(_, _, pats, _) =>
             val parts =
               pats.getOrElse(Nil).zip(variant).zip(Layout.fieldsOf(ctype(t, c.span), variant.map(ctype(_, c.span))))
@@ -74,6 +74,17 @@ private[backend] trait Cases extends Tables:
             val out = fresh("case", rt)
             Expr.Let(out, Rhs.If(flag, body(), tryCases(rest, s, t, variant, rt, sc)), Expr.Ret(out))
         }
+
+  /** A struct pattern as the variant pattern of the one variant of its type (Rule M3.6.b, which the typer checks),
+    * its fields in declared order and `_` for those it leaves out; any other pattern as it is.
+    */
+  private[backend] def positional(p: Tree, t: Type): Tree =
+    (p, dataOf(t)) match
+      case (Trees.StructDestructurePat(_, fs, _, span), Some((data, _))) =>
+        val v = symbols.variantsOf(data).next()
+        val pats = symbols.fieldsOf(v.id).toList.map(f => fs.find(_._1 == f.name).fold(Trees.WildcardPat(span))(_._2))
+        Trees.DataVariantPat(None, v.name, Some(pats), span)
+      case _ => p
 
   /** `p` with its literals, which [[matches]] has tested, replaced by `_` for [[bindPattern]]. */
   private def tested(p: Tree): Tree =

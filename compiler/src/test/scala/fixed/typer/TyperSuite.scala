@@ -73,6 +73,27 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       "fn f(x: u64, u: ()) -> u64 =\n    let (y) = x\n    match u:\n        () => match y:\n            (n) => n\n"
     assertEquals(typedUnit(code).diags, Nil)
 
+  test("Rule M3.6: a struct pattern names every field or ends with `..`, on a data type with one variant"):
+    val data = "data S(r: u64, k: bool)\ndata Two:\n    A(x: u64)\n    B(x: u64)\n"
+    val ok = data + "fn f(s: S) -> u64 =\n    let S { r, .. } = s\n    match s:\n        S { k: true, r: n } => n\n" +
+      "        S { k, r } => r\n"
+    assertEquals(typedUnit(ok).diags, Nil)
+    val partial = data + "data O:\n    Sm(s: S)\n    Nn\nfn f(s: S, o: O) -> u64 =\n    let a = match s:\n" +
+      "        S { k: true, .. } => 1\n    match o:\n        Sm(S { k: true, .. }) => a\n        Nn => 0\n"
+    assertEquals(codes(typedUnit(partial)), List(DiagCode.T020, DiagCode.T020))
+    val bad = data + "data V:\n    W(x: u64)\nfn f(s: S, t: Two, v: V) -> u64 =\n    let S { r } = s\n" +
+      "    let S { q, .. } = s\n    let Two { x } = t\n    let V { x, .. } = v\n    x\n"
+    def variant(t: String) = s"not found: $t.$t as the one variant of $t, which a struct pattern needs"
+    assertEquals(
+      typedUnit(bad).diags.map(d => (d.code, d.span.start, d.message)),
+      List(
+        (DiagCode.T006, bad.indexOf("S { r }"), "missing field(s) k; name them or end with `..`"),
+        (DiagCode.T001, bad.indexOf("q,"), "not found: field q of S"),
+        (DiagCode.T001, bad.indexOf("Two { x }"), variant("Two")),
+        (DiagCode.T001, bad.indexOf("V { x"), variant("V"))
+      )
+    )
+
   test("let type mismatches surface at the use site"):
     val (s, _) = typedBody("fn f(y: u64) -> u64 =\n    let (a, b) = (1, \"s\")\n    b * y\n")
     assertEquals(codes(s), List(DiagCode.T002))

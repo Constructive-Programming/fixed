@@ -38,10 +38,16 @@ private[parsing] object ExprParsers:
     loop(s1, lhs)
 
   private[parsing] def parsePipeExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
-    parseLeftAssoc(s0)(parseOrExpr) {
-      case TokenKind.PipeForward => Some(())
-      case _                     => None
-    }((_, lhs, rhs, sp) => Trees.Pipe(lhs, rhs, sp))
+    val (s1, lhs) = parseOrExpr(s0)
+    pipeFrom(s1, lhs)
+
+  /** The `|>` chain whose first operand, `lhs`, ends at `s1`. */
+  @tailrec
+  private def pipeFrom(s1: ParserState, lhs: Tree)(using Reporter): Parsed[Tree] =
+    if s1.current.kind != TokenKind.PipeForward then (s1, lhs)
+    else
+      val (s2, rhs) = parseOrExpr(s1.advance)
+      pipeFrom(s2, Trees.Pipe(lhs, rhs, span(lhs.span, rhs.span)))
 
   private[parsing] def parseOrExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
     parseLeftAssoc(s0)(parseAndExpr) {
@@ -335,9 +341,36 @@ private[parsing] object ExprParsers:
       val (s2, binders) = parseFnParamList(s1)
       val (s3, suchThat) = s2.optionally(TokenKind.KwSuchThat)(parseExpr)
       val (s4, _) = expect(s3, TokenKind.Arrow, "`->` after forall binders")
-      val (s5, body) = parseInlineOrBlockExpr(s4)
+      val (s5, body) =
+        if s4.current.kind != TokenKind.Indent then parsePropExpr(s4)
+        else
+          parseStatementList(s4, DiagCode.P011, "statement")(parsePropExpr) match
+            case (s, List(one)) => (s, one)
+            case (s, stmts)     => (s, Trees.Block(stmts, span(s4.current.span, s.current.span)))
       (s5, Trees.ForallExpr(binders, suchThat, body, span(startTok.span, body.span)))
     }
+
+  /** PropExpr ::= ImpliesExpr | ForallExpr | Expr, where ImpliesExpr ::= OrExpr "implies" PropExpr: `implies`
+    * is right-associative and binds looser than every operator. A `forall` is an atom, whose body is a PropExpr.
+    */
+  private[parsing] def parsePropExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
+    /** `beyondOr`: the left side is a `let` or a `|>` chain, longer than an OrExpr. */
+    val (s1, lhs, beyondOr) =
+      if s0.current.kind == TokenKind.KwLet then parseLetExpr(s0) ++ Tuple1(true)
+      else
+        val (st, or) = parseOrExpr(s0)
+        if st.current.kind == TokenKind.KwImplies then (st, or, false) else pipeFrom(st, or) ++ Tuple1(true)
+    if s1.current.kind != TokenKind.KwImplies then (s1, lhs)
+    else
+      if beyondOr then
+        reportExpected(
+          s1,
+          DiagCode.P001,
+          "the end of the prop (put the left operand of `implies` in parentheses)",
+          None
+        )
+      val (s2, rhs) = parsePropExpr(s1.advance)
+      (s2, Trees.Implies(lhs, rhs, span(lhs.span, rhs.span)))
 
   /** HandleExpr ::= "handle" Expr ":" (HandlerClause | INDENT HandlerClause+ DEDENT)
     * HandlerClause ::= OperationClause | ReturnClause
@@ -545,6 +578,7 @@ private[parsing] object ExprParsers:
               s3,
               Trees.DataVariantPat(None, nameTok.lexeme, Some(fields), span(nameTok.span, s3.current.span))
             )
+          else if s2.current.kind == TokenKind.LBrace then parseStructPat(s2, nameTok)
           else
             (s2, Trees.DataVariantPat(None, nameTok.lexeme, None, nameTok.span))
     case TokenKind.LParen =>
@@ -560,6 +594,29 @@ private[parsing] object ExprParsers:
     case _ =>
       val (s1, sp) = s.errorSkip(DiagCode.P010, "a pattern")
       (s1, Trees.WildcardPat(sp))
+
+  /** StructDestructurePattern ::= UPPER_IDENT "{" StructFieldList? "}", after the name: `field: Pattern`, or `field`
+    * alone, which binds the field's name; `..` (two `.`) may end the list, the fields it leaves out ignored.
+    */
+  private[parsing] def parseStructPat(s0: ParserState, nameTok: Token)(using Reporter): Parsed[Tree] =
+    /** A field, or `Left(true)` for `..` and `Left(false)` for an error, reported and skipped to the next `,` or `}`. */
+    def field(st: ParserState): Parsed[Either[Boolean, (String, Tree)]] =
+      if st.current.kind == TokenKind.Dot && st.peek(1).kind == TokenKind.Dot then
+        val st1 = st.advance.advance
+        val last = st1.current.kind == TokenKind.RBrace ||
+          st1.current.kind == TokenKind.Comma && st1.peek(1).kind == TokenKind.RBrace
+        if !last then reportExpected(st1, DiagCode.P001, "`}`: `..` ends the field list", None)
+        (if last then st1 else syncToAnchors(st1), Left(true))
+      else if st.current.kind != TokenKind.LowerIdent then
+        reportExpected(st, DiagCode.P001, "field name or `..`", None)
+        (syncToAnchors(st), Left(false))
+      else
+        val (st1, tok) = consume(st)
+        val (st2, pat) = st1.optionally(TokenKind.Colon)(parsePattern)
+        (st2, Right(tok.lexeme -> pat.getOrElse(Trees.BinderPat(tok.lexeme, tok.span))))
+    val (s1, (fields, sp)) = bracketedTyped(s0, Bracket.Brace)(field)
+    val named = fields.collect { case Right(f) => f }
+    (s1, Trees.StructDestructurePat(nameTok.lexeme, named, fields.contains(Left(true)), span(nameTok.span, sp)))
 
   private[parsing] def parseInnerPatternList(s0: ParserState)(using Reporter): Parsed[List[Tree]] =
     val (s1, (pats, _)) = bracketed(s0, Bracket.Paren)(parsePattern)

@@ -1,7 +1,7 @@
 package fixed.parsing
 
-import fixed.ast.Trees
-import fixed.util.SourceFile
+import fixed.ast.{Tree, Trees}
+import fixed.util.{DiagCode, SourceFile}
 import munit.FunSuite
 
 /** Parser: expressions, statements and corpus-triage regressions. */
@@ -88,6 +88,43 @@ class ParserSuite extends FunSuite with ParserTestSupport:
             assertEquals(els.length, 2)
           case other => fail(s"expected let with tuple pattern, got $other")
       case _ => fail(s"expected FnDecl with block body, got $t")
+
+  test("struct-destructure patterns: shorthand, `field: Pattern`, a closing `..`; `..` elsewhere is P001"):
+    def let(pat: String) = parse(s"fn f(s: S) -> u64 =\n    let $pat = s\n    0\n")
+    def pattern(t: Tree) = t match
+      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(Trees.Block(stmts, _)), _)), _) =>
+        stmts.head match
+          case Trees.LetExpr(p, _, _) => p
+          case other                  => fail(s"expected let, got $other")
+      case _ => fail(s"expected FnDecl with block body, got $t")
+    List("S { r }", "S { k: 3, r: (a, _), }", "S { .. }", "S { r, .., }").foreach { src =>
+      val (t, rep) = let(src)
+      assert(!rep.hasErrors, rep.formatAll)
+      pattern(t) match
+        case Trees.StructDestructurePat("S", fs, rest, _) =>
+          assertEquals(fs.map(_._1), List("k", "r").filter(src.contains(_)), src)
+          assertEquals(rest, src.contains(".."), src)
+          fs.find(_._1 == "r").foreach(f =>
+            assertEquals(f._2 == Trees.BinderPat("r", f._2.span), src.contains("{ r"), src)
+          )
+        case other => fail(s"$src: expected a struct pattern, got $other")
+    }
+    assertEquals(let("S { .., r }")._2.diagnostics.map(_.code), List(DiagCode.P001))
+
+  test("`implies` in a prop is right-associative, inside `forall`; its left operand is no `|>`"):
+    def prop(body: String) = parse(s"cap C:\n    prop p: $body\n")
+    val (t, rep) = prop("forall (a: bool, b: bool) -> a implies b implies a")
+    assert(!rep.hasErrors, rep.formatAll)
+    t match
+      case Trees.CompilationUnit(
+            List(Trees.CapDecl(_, _, _, _, List(Trees.PropDecl(_, f: Trees.ForallExpr, _)), _)),
+            _
+          ) =>
+        f.body match
+          case Trees.Implies(Trees.Ident("a", _), Trees.Implies(Trees.Ident("b", _), Trees.Ident("a", _), _), _) => ()
+          case other => fail(s"expected a implies (b implies a), got $other")
+      case other => fail(s"expected a cap with one prop, got $other")
+    assertEquals(prop("true |> id implies true")._2.diagnostics.map(_.code), List(DiagCode.P001))
 
   test("method call chain"):
     val src = """fn f(x: String) -> String = x.concat("a").concat("b")

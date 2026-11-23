@@ -1,0 +1,18 @@
+// Struct-destructure patterns (`spec/pattern_matching.md` §3.6): in `let`, and in `match`, where a literal field
+// makes the case refutable and a later case of binders covers the rest.
+use std.io.Console
+
+data Shape(r: u64, k: u64)
+
+fn area(s: Shape) -> u64 =
+    let Shape { r, .. } = s
+    r * r
+
+fn pick(s: Shape) -> u64 = match s:
+    Shape { k: 3, .. } => 0
+    Shape { k: kv, r: rv } => kv + rv
+
+fn main() -> () with Console =
+    Console.printLine(area(Shape.Shape(3, 4)).show())
+    Console.printLine(pick(Shape.Shape(3, 4)).show())
+    Console.printLine(pick(Shape.Shape(5, 3)).show())

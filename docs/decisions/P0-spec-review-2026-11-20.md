@@ -211,6 +211,8 @@ Found and fixed while the faults above were being fixed (none was specific to Ph
   - **Fixed** (`Typer.notCloned`, `requireBound`): the hint names the type to declare it for, the type itself or the first argument, going inward through types that declare it, that lacks it ("P inside it does not; declare `P satisfies Clone`"); a function type gets no hint. `clone` on a type that holds a type parameter (`List of T`) is `T022` with the bound `T is Clone` (Rule 5.1.3), as `show` and `==` are; it was `T010`.
 - A pattern in parentheses was always a tuple: `(n) => n` was `T002` ("expected (?0), got u64"), and `()` as a pattern did not match the unit ("expected (), got ()").
   - **Fixed** (`ExprParsers.parsePattern`, `Patterns.bind`, Rule 5.12): parentheses around a pattern are read as around an expression: `(p)` is `p`, `()` is the unit pattern, `(p,)` and `(p, q)` are tuples, and three or more elements are `T031`.
+- Struct-destructure patterns did not parse (`let Shape { r } = s` was `P001`), so the typer's, the quantity phase's and the totality check's arms for them were unreachable; `implies` did not parse in a prop, though the scanner lexes it and the static prover handles it.
+  - **Fixed** (`ExprParsers.parseStructPat`, `parsePropExpr`, `DeclParsers.parsePropDecl`): `T { f, g: p, .. }` (Rule M3.6), where `f` alone binds the field's name and `..` may end the list (two `.` tokens; elsewhere `P001`); `A implies B` in a prop body and in the body of a `forall`, also an indented one, right-associative, its left operand an `OrExpr` (a `|>` or a `let` there is `P001`). The typer now checks Rule M3.6.a (a field left out without `..` is `T006`, as for a variant pattern with too few fields) and Rule M3.6.b (a type whose one variant does not have the type's name is `T001`, as a field access on a type of several variants is), and a struct pattern of irrefutable fields is a catch-all (Rule M4.2). The backend lowers it as the variant pattern of the type's one variant, in `match` and in `let` (`Cases.positional`, `Lower.bindPattern`). The prover's handling of `implies` (Rule P6.2) is tested through source text (`PropsSuite`).
 
 Found and not fixed:
 
@@ -246,6 +248,7 @@ Found and not fixed:
 - The derived `show` of a type that holds itself at a growing argument (`Nest of (List of A)`) overflows the compiler's stack.
 - A `fold` whose result type would be `!` leaves the result type unsolved (`B005`).
 - `spec/quantities.md` §10.1 shows `fibIter`, which is now `T027`; Rule 7.4.b.3 does not list `para`.
+- A name bound twice in one pattern (Rule M3.2) is not reported: `(r, r)`, and `S { r, r: y, .. }`, where the second `r` names the field again and `y` is then `B005` in the backend.
 - A one-element tuple: the grammar (`TupleExpr`, `TuplePattern`) and `spec/pattern_matching.md` (§3.5, Rule M3.5) admit `(e,)` and `(p,)`, while Rule 5.12 says a tuple has exactly two elements and gives `T031` only to three or more. The compiler types `(e,)` as a tuple of one element, which no type written in a program matches (`T002`). For the owner.
 
 Limits and gaps of the first implementation, against the spec:

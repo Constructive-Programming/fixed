@@ -278,6 +278,7 @@ final class Lower(
 
   /** Bind `pat` to the value `a` of type `t`: binders, `_` and tuple patterns of those. */
   private[backend] def bindPattern(pat: Tree, a: Atom, t: Type, sc: Scope)(k: Scope => Expr): Expr =
+    def layout(types: List[Type]) = Layout.fieldsOf(ctype(t, pat.span), types.map(ctype(_, pat.span)))
     pat match
       case Trees.BinderPat(name, _) =>
         a match
@@ -289,7 +290,13 @@ final class Lower(
       case Trees.TuplePat(elems, _) =>
         /** `(A, B)` or `Tuple of (A, B)`; the typer has checked the arity. */
         val types = dataOf(t).fold(Nil)(_._2)
-        fields(a, elems.zip(types), Layout.fieldsOf(ctype(t, pat.span), types.map(ctype(_, pat.span))), sc)(k)
+        fields(a, elems.zip(types), layout(types), sc)(k)
+      case p: Trees.StructDestructurePat =>
+        (positional(p, t), dataOf(t)) match
+          case (Trees.DataVariantPat(_, _, Some(pats), _), Some((data, dargs))) =>
+            val types = fieldTypes(data, dargs, symbols.variantsOf(data).next().id)
+            fields(a, pats.zip(types), layout(types), sc)(k)
+          case _ => unsupportedThen(p.span, "this struct pattern", k(sc))
       case other => unsupportedThen(other.span, s"pattern ${other.getClass.getSimpleName}", k(sc))
 
   /** Load the fields `pats` bind from `obj`, at `slots`. */

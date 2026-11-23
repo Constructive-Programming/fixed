@@ -26,23 +26,38 @@ object Patterns:
           if elems.sizeIs > 2 then s1.error(DiagCode.T031, span, Namer.tupleSize)
           else Typer.unify(s1, span, tuple, t).record(pat, tuple)
         bindAll(s2, elems.zip(vars))
-      case p: Trees.DataVariantPat                               => variant(s, p, t)
-      case Trees.StructDestructurePat(typeName, fields, _, span) =>
+      case p: Trees.DataVariantPat                                     => variant(s, p, t)
+      case Trees.StructDestructurePat(typeName, fields, hasRest, span) =>
         ctx.lookup(typeName).filter(s.symbols(_).kind == SymKind.Data) match
           case None       => (s.error(DiagCode.T001, span, s"not found: data $typeName"), ctx)
           case Some(data) =>
             val (s1, args) = Members.freshArgs(s, data)
             val s2 = Typer.unify(s1, span, t, Type.TypeRef(data, args))
-            val variants = s2.symbols.variantsOf(data).take(1).toList
-            val known = variants.headOption.toList.flatMap(v => s2.symbols.fieldsOf(v.id))
-            val (s3, types) =
-              variants.headOption.fold((s2, List.empty[Type]))(v => Members.fieldTypes(s2, data, args, v.id))
-            val byName = known.map(_.name).zip(types).toMap
-            fields.foldLeft((s3.record(pat, t), ctx)) { case ((si, ci), (name, p)) =>
-              byName.get(name) match
-                case Some(ft) => bind(si, p, ft)(using ci)
-                case None     => (si.error(DiagCode.T001, p.span, s"not found: field $name of $typeName"), ci)
-            }
+            s2.symbols.variantsOf(data).toList match
+              case v :: Nil if v.name == typeName =>
+                val known = s2.symbols.fieldsOf(v.id).toList
+                val (s3, types) = Members.fieldTypes(s2, data, args, v.id)
+                val byName = known.map(_.name).zip(types).toMap
+                val missing = known.map(_.name).filterNot(n => fields.exists(_._1 == n))
+                val s4 =
+                  if hasRest || missing.isEmpty then s3
+                  else
+                    s3.error(
+                      DiagCode.T006,
+                      span,
+                      missing.mkString("missing field(s) ", ", ", "; name them or end with `..`")
+                    )
+                fields.foldLeft((s4.record(pat, t), ctx)) { case ((si, ci), (name, p)) =>
+                  byName.get(name) match
+                    case Some(ft) => bind(si, p, ft)(using ci)
+                    case None     => (si.error(DiagCode.T001, p.span, s"not found: field $name of $typeName"), ci)
+                }
+              case _ =>
+                /** Rule M3.6.b; the fields bind to fresh types so their names resolve. */
+                val msg =
+                  s"not found: $typeName.$typeName as the one variant of $typeName, which a struct pattern needs"
+                val (s3, vars) = s2.error(DiagCode.T001, span, msg).freshVars(fields.size)
+                bindAll(s3.record(pat, t), fields.map(_._2).zip(vars))
       case Trees.OrPat(left, right, _) =>
         /** ponytail: both alternatives must bind the same names (Rule M5.5.a, `E095`); not checked yet. */
         val (s1, c1) = bind(s, left, t)
@@ -121,13 +136,14 @@ object Patterns:
       case _: Type.TypeVar | _: Type.IsBound | _: Type.CapRef | Type.NeverType => s
       case _ => s.error(DiagCode.T020, m.span, "missing case _: this scrutinee type needs a catch-all case")
 
-  /** The part of Rule M4.2 the exhaustiveness check uses: `_`, a binder, and a tuple pattern whose
-    * elements are all irrefutable match every value.
+  /** The part of Rule M4.2 the exhaustiveness check uses: `_`, a binder, and a tuple or struct pattern
+    * whose elements are all irrefutable match every value.
     */
   private def irrefutable(p: fixed.ast.Tree): Boolean =
     p match
       case _: Trees.WildcardPat | _: Trees.BinderPat => true
       case Trees.TuplePat(elems, _)                  => elems.forall(irrefutable)
+      case Trees.StructDestructurePat(_, fs, _, _)   => fs.forall(f => irrefutable(f._2))
       case _                                         => false
 
   /** Whether `p` names variant `v`. */
@@ -139,10 +155,11 @@ object Patterns:
   /** Whether `p` holds a literal: a variant pattern with one does not cover its variant. */
   def hasLiteral(p: fixed.ast.Tree): Boolean =
     p match
-      case _: Trees.LiteralPat               => true
-      case Trees.TuplePat(ps, _)             => ps.exists(hasLiteral)
-      case Trees.DataVariantPat(_, _, ps, _) => ps.exists(_.exists(hasLiteral))
-      case _                                 => false
+      case _: Trees.LiteralPat                     => true
+      case Trees.TuplePat(ps, _)                   => ps.exists(hasLiteral)
+      case Trees.StructDestructurePat(_, fs, _, _) => fs.exists(f => hasLiteral(f._2))
+      case Trees.DataVariantPat(_, _, ps, _)       => ps.exists(_.exists(hasLiteral))
+      case _                                       => false
 
   private def flatten(p: fixed.ast.Tree): List[fixed.ast.Tree] =
     p match

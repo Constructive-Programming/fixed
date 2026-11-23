@@ -50,6 +50,25 @@ class PropsSuite extends munit.FunSuite:
       List("prop failed: Checked.wraps; counterexample: x = 255 (an integer operation leaves the range of its type)")
     )
 
+  test(
+    "Rule P6.2: `implies` is proved, refuted with a counterexample, and evaluates its right operand only when the left holds"
+  ):
+    val r = results(
+      "prop weaker: forall (x: u8) -> x > 3 implies x > 2",
+      "prop stronger: forall (x: u8) -> x > 2 implies x > 3",
+      "prop guarded: forall (x: u8) -> x < 255 implies x + 1 > x",
+      "prop chain: forall (a: bool, b: bool) -> a implies b implies a"
+    )
+    List("weaker", "guarded", "chain").foreach(n => assert(isProved(r(n)), n -> r(n)))
+    assertEquals(r("stronger"), Result.Refuted(Map("x" -> BigInt(3)), r("stronger").steps))
+    val unguarded = compile(List("prop unguarded: forall (x: u8) -> x <= 255 implies x + 1 > x")).diagnostics
+    assertEquals(
+      unguarded.map(_.message),
+      List(
+        "prop failed: Checked.unguarded; counterexample: x = 255 (an integer operation leaves the range of its type)"
+      )
+    )
+
   test("bool binders, bool equality, constants, and u64 at its top"):
     val r = results(
       "prop excluded: forall (a: bool, b: bool) -> (a == b) == (b == a) && (a || !a)",
