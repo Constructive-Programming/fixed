@@ -1,0 +1,77 @@
+// More trees built by a derived `unfold` that no fold consumes, whose step is inlined (`lone_unfold`):
+// generic code whose step uses a witness, a heap-owned seed and element, a step that overflows
+// under a handler, a tree built inside a fused fold's step, one whose step builds another tree, a
+// step chosen by a branch (not a closure in view: its layers stay cells), and a list-like tree
+// (one `Self` field), which is not inlined. Each line printed has one right value.
+use std.io.Console
+
+data Tree:
+    Leaf
+    Node(left: Tree, right: Tree)
+
+data T of A:
+    Tip
+    Bin(left: T of A, value: A, right: T of A)
+
+data Snoc:
+    Empty
+    Snoc(init: Snoc, last: u64)
+
+data Box of A:
+    Box(n: u64, v: A)
+
+fn size(t: Tree) -> u64 with Overflow = t.fold(() -> 0, (l, r) -> l + r + 1)
+
+fn height(t: Tree) -> u64 with Overflow = t.fold(() -> 0, (l, r) -> (if l > r: l else: r) + 1)
+
+fn count(t: T of A) -> u64 with Overflow = t.fold(() -> 0, (l, _, r) -> l + 1 + r)
+
+fn joined(t: T of String) -> String = t.fold(() -> "", (l, v, r) -> l.concat(v).concat(r))
+
+fn grow(d: u64, x: (A is Numeric)) -> T of A with Overflow =
+    T.unfold(d, (k) -> if k == 0: T.Tip else: T.Bin(k - 1, x.add(x), k - 1))
+
+fn total(t: T of (A is Numeric)) -> A with Overflow = t.fold(() -> A.fromI64(0), (l, v, r) -> l.add(v).add(r))
+
+fn strs(d: u64, s: String) -> T of String =
+    T.unfold(Box.Box(d, s), (b) -> match b:
+        Box.Box(k, y) => if k == 0: T.Tip else: T.Bin(Box.Box(k - 1, y), y.concat("!"), Box.Box(k - 1, y))
+    )
+
+fn doubled(n: u64, base: u8) -> u64 with Overflow =
+    let t = T.unfold(0, (i) -> if i >= n: T.Tip else: T.Bin(2 * i + 1, base + base, 2 * i + 2))
+    count(t) + count(t)
+
+fn safe(n: u64, base: u8) -> u64 =
+    handle doubled(n, base):
+        Overflow.overflow() => 999
+
+fn twice(d: u64, wide: bool) -> u64 with Overflow =
+    let a = Tree.unfold(d, if wide: (k) -> (if k == 0: Tree.Leaf else: Tree.Node(k - 1, k - 1)) else: (k) -> (if k == 0: Tree.Leaf else: Tree.Node(0, k - 1)))
+    size(a) + height(a) + size(a)
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn inloop(n: u64) -> u64 with Overflow =
+    upto(n).fold(0, (acc, i) ->
+        let t = Tree.unfold(i, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k - 1))
+        acc + size(t) + height(t))
+
+fn nested(d: u64) -> u64 with Overflow =
+    let t = T.unfold(d, (k) -> if k == 0: T.Tip else: T.Bin(k - 1, Tree.unfold(k, (j) -> if j == 0: Tree.Leaf else: Tree.Node(j - 1, j - 1)), k - 1))
+    t.fold(() -> 0, (l, v, r) -> l + size(v) + r) + count(t)
+
+fn snocs(n: u64) -> u64 with Overflow =
+    let s = Snoc.unfold(n, (k) -> if k == 0: Snoc.Empty else: Snoc.Snoc(k - 1, k))
+    s.fold(() -> 0, (i, x) -> i + x) + s.fold(() -> 0, (i, _) -> i + 1)
+
+fn main() -> () with Console + Overflow =
+    let g = grow(3, 5)
+    Console.printLine(total(g).show().concat(" ").concat(count(g).show()))
+    let s = strs(3, "ab")
+    Console.printLine(joined(s).concat(" ").concat(count(s).show()))
+    Console.printLine(safe(10, 100).show().concat(" ").concat(safe(10, 200).show()))
+    Console.printLine(twice(3, true).show().concat(" ").concat(twice(3, false).show()))
+    Console.printLine(inloop(6).show())
+    Console.printLine(nested(3).show())
+    Console.printLine(snocs(100).show())

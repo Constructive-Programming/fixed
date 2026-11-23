@@ -60,8 +60,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * A structure that is kept is built by a derived `unfold`. A list is reversed in place (one
     * reuse per element) and, with `--no-specialise`, its `unfold` makes 3 witness calls per element,
     * a `map` 2 per element, a left fold 1. A tree (`bintrees`, `scratch_tree`: two folds read it, so
-    * it is built) is not reversed; its `unfold` makes 2 witness calls per `Node`, its folds none
-    * (the tree holds no value): `bintrees` 2 × (2^20 − 1), `scratch_tree` 20,000 × 2 × 63.
+    * it is built) is not reversed; its `unfold`, whose step is inlined ([[Fusion]]), is built at the
+    * tree's types in every mode and makes no witness call, nor do its folds (the tree holds no value).
     * `shared_map`'s `bump_sum(base, i)` is not inlined (`base` is kept, not a fresh producer):
     * `base` reversed, 10,000, and each of the 200 maps reverses its fresh list, 200 × 10,000, and
     * fails a test on each cell of the shared `base`, 200 × 10,000; calls 3 × 10,000 to build `base`, 200 × 3 × 10,000 for the maps
@@ -78,14 +78,15 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * cell (`xs` is shared); calls 3 × 5,000, and per round 4 per element (`map` 2, two folds 1 each)
     * and 1 per `Just` folded, 4,285 of the 5,000 (`i % 7 != 0`): 200 × (20,000 + 4,285).
     * `tree_twice`: `map` copies the shared tree, a failed test per node, 1,000,000; with
-    * `--no-specialise` per node 3 calls to build it, 1 for `map` and 1 for each of the two folds.
+    * `--no-specialise` per node 1 call for `map` and 1 for each of the two folds (its `unfold`'s
+    * step is inlined, as in `bintrees`).
     * `strings`: the accumulator tuple rebuilt by each of the 1,000,000 steps, without a test by
     * default. `rbset`: the cells rebuilt on each insertion path (a red node in `ins`, the cells
     * `balL` and `balR` rebuild from the ones they match, the root in `black`), 6,283,039 in all,
     * of which n − 1 are taken without a test by default.
     */
   private val reuseSites = Map(
-    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1 + 2 * ((1L << 20) - 1))),
+    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
     "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "records" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 2L)),
@@ -98,14 +99,14 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 1L)),
     "points" -> (List(1005000L, 0L, 1000000L, 0L), List(0L, 1005000L, 1000000L, 2 + 3 * 5000L + 200L * 3 * 5000)),
     "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
-    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2 + 20000L * 2 * 63)),
+    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "closures" -> (List(16L, 0L, 0L, 0L), List(0L, 16L, 0L, 2 + 16L * 3 + 200000L * 16)),
     "generic_sum" -> (List(20000L, 0L, 0L, 0L), List(0L, 20000L, 0L, 2 + 6 * 10000L + 200L * 6 * 10000)),
     "inversions" -> (List(5000L, 0L, 0L, 0L), List(0L, 5000L, 0L, 1 + 6 * 5000L + 5000L * 4999 / 2)),
     "pairs" -> (List(1005000L, 0L, 1000000L, 0L), List(0L, 1005000L, 1000000L, 2 + 3 * 5000L + 200L * 24285)),
     "rbset" -> (List(199999L, 6083040L, 0L, 0L), List(0L, 6283039L, 0L, 1L)),
     "strings" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 1L)),
-    "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 1 + 6 * 1000000L))
+    "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 1 + 3 * 1000000L))
   )
 
   /** Allocations of each benchmark in every mode, a fact the design fixes; each ends with its
@@ -113,9 +114,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * cell). Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline`, `fail_chain` and `fresh_map`
     * allocate nothing else, `acc_loop` its initial `Acc`, reused by every step. `records`: 100
     * rounds of 10,000 `Order`s, one per step, which `discount` rebuilds in place; no list, no
-    * layer, no closure. A tree that is kept costs per `Node` the layer its step returns and the
-    * cell (a `Leaf` is static): `bintrees` 2 × (2^20 − 1), and its line of two numbers, 2 `show`s
-    * and 2 `concat`s; `scratch_tree` 20,000 × 2 × 63. A list built by `upto(n)` and kept costs per
+    * layer, no closure. A tree that is kept costs one cell per `Node` (a `Leaf` is static): its
+    * `unfold`'s step is inlined and builds no layer ([[Fusion]]): `bintrees` 2^20 − 1, and its line
+    * of two numbers, 2 `show`s and 2 `concat`s; `scratch_tree` 20,000 × 63. A list built by `upto(n)` and kept costs per
     * element the `Cons` layer and the cell, and once `upto`'s closure, 2n + 1: `shared_map`'s
     * `base`, 20,001, and its 200 maps, shared so never reused, 200 × 10,000. `points`: its list,
     * 2 × 5,000 + 1, and per round the fresh list of `map`, 200 × 5,000 (a `P` of two `u32` is an
@@ -131,15 +132,15 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `ins` released the node), 2,497,983: counted, by instrumenting `ins` in `c/rbset.c`, which
     * builds the same tree (a count of its calls on a black node whose key differs). `strings`:
     * per key the number's string and the concatenation, and the initial tuple. `tree_twice`: per
-    * node a layer and a cell, `build`'s closure, and per node the copy `map` makes; 4 strings.
+    * node a cell (its step is inlined: no layer, no closure), and per node the copy `map` makes; 4 strings.
     */
   private val allocations = Map(
     "nat_loop" -> 5L,
     "list_pipeline" -> 5L,
     "points" -> (2L * 5000 + 1 + 200L * 5000 + 5),
     "acc_loop" -> 4L,
-    "bintrees" -> (2L * ((1L << 20) - 1) + 4 + 2),
-    "scratch_tree" -> (20000L * 2 * 63 + 5),
+    "bintrees" -> (((1L << 20) - 1) + 4 + 2),
+    "scratch_tree" -> (20000L * 63 + 5),
     "records" -> (100L * 10000 + 5),
     "fail_chain" -> 5L,
     "shared_map" -> (2L * 10000 + 1 + 200L * 10000 + 5),
@@ -150,7 +151,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "pairs" -> (3L * 5000 + 1 + 200L * 9285 + 5),
     "rbset" -> (200000L + 2497983 + 3),
     "strings" -> (2L * 1000000 + 1 + 3),
-    "tree_twice" -> (2L * 1000000 + 1 + 1000000 + 4 + 2)
+    "tree_twice" -> (1000000L + 1000000 + 4 + 2)
   )
 
   /** Allocations a benchmark adds with `--no-specialise`: closures that capture a witness. */
@@ -204,6 +205,21 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       }
       assert(loops.nonEmpty && loops.forall(_.contains(".in, %entry ]")), s"$m: a fused loop that does not jump back")
     }
+
+  /** `modes/lone_unfold`: its trees are kept, so built, each node one cell: 1,023 + 3 + 100 + 20,
+    * and 15 before the step of node 13 fails (the subtrees of nodes 1 and 5; a node's cell is built
+    * after its subtrees); 28 strings. Unfused, each step that returns a node also allocates its
+    * layer: one per node built and one for each of nodes 0, 2 and 6, whose step ran but whose cell
+    * was never built; and the closures of `heap` and of `checked`'s two calls are built.
+    */
+  test("a tree's unfold that no fold consumes builds no layer cells"):
+    val src = java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "lone_unfold.fixed"))
+    val expected =
+      java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "lone_unfold.expected"))
+    val counts = check("lone_unfold", src, expected, in = modes :+ unfused)
+    val nodes = 1023L + 3 + 100 + 20 + 15
+    modes.foreach(m => assertEquals(counts(m)("allocs"), nodes + 28, m))
+    assertEquals(counts(unfused)("allocs"), 2 * nodes + 3 + 28 + 3)
 
   test("a record accumulator of an inlined consumer is rebuilt in place (Rule 7.4.b.1)"):
     val src = header + "data B:\n    B(a: u64, b: u64)\n\nfn upto(n: u64) -> List of u64 =\n" +

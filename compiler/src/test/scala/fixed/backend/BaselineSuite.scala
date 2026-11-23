@@ -45,7 +45,8 @@ class BaselineSuite extends munit.FunSuite:
     * `list_pipeline` nothing. In `records`
     * and `fail_chain` the function folding its parameter is inlined at its call, whose argument is
     * a fresh `unfold`, and fused too, so they reach none of theirs; `bintrees` keeps its tree (two
-    * folds read it) and reaches `Tree`'s `unfold` and `fold`. Every benchmark reaches `Parsed`'s
+    * folds read it) and reaches `Tree`'s `fold`; its `unfold`'s step is inlined into a function of
+    * its own ([[Fusion]]), so `Tree`'s `unfold` is not reached. Every benchmark reaches `Parsed`'s
     * `fold`, through which `readSize` reads its sizes.
     */
   private val programs = List(
@@ -54,7 +55,7 @@ class BaselineSuite extends munit.FunSuite:
     /** `04_json` declares its own `Json`; the prelude's `satisfies` bodies fill its list tables. */
     "examples/04_json" -> 10,
     "examples/05_phantom_types" -> 14,
-    "bench/runtime/bintrees" -> 3,
+    "bench/runtime/bintrees" -> 2,
     "bench/runtime/nat_loop" -> 1,
     "bench/runtime/list_pipeline" -> 1,
     "bench/runtime/records" -> 1,

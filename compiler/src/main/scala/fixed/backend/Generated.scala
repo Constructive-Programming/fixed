@@ -146,7 +146,8 @@ private[backend] trait Generated:
 
   /** Rule 7.4.b: `D.unfold(seed, step)`. The step returns one layer whose recursive fields hold
     * seeds, also inside the last argument of a data type (`List of S` for `List of Self`); each is unfolded in turn.
-    * The layer is a separate allocation; at a site [[Fusion]] fuses, neither the layers nor the result are built.
+    * The layer is a separate allocation; at a site [[Fusion]] fuses, neither the layers nor the result are built,
+    * and at a tree's `unfold` whose step it inlines, no layer is ([[Fusion.alone]]).
     */
   protected def derivedUnfold(data: SymbolId, args: List[Type], seed: Type, span: Span): String =
     val seedType = ctype(seed, span)

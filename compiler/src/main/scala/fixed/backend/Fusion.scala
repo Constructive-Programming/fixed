@@ -35,6 +35,9 @@ import fixed.util.Span
   * (Rule 7.4.b.2): its captures become parameters of the loop, and a step that returns a
   * constructor hands its fields on with no layer cell. Another function value is called through
   * its closure, and its layer is a cell read and dropped each step.
+  *
+  * Once no fold is left to fuse, a tree's `unfold` left unfused gets the same inlined step when the
+  * step is a closure built in view ([[alone]]): its nodes are built with no layer cell.
   */
 private[backend] trait Fusion:
   this: Lower =>
@@ -94,7 +97,7 @@ private[backend] trait Fusion:
     * and of a call no longer made.
     */
   private[backend] def fuse(): Unit =
-    if fuseAll(found = false) then
+    if fuseAll(found = fuseAll(found = false, lone = false), lone = true) then
       val live = Core.reach(Set("main"), fns)
       def into(o: String): Set[String] = inlinedInto(o).flatMap(t => into(t) + t)
       val moved = requests.toList.flatMap(r => (into(r.owner) + r.owner).toList.map(o => r.copy(owner = o)))
@@ -105,21 +108,45 @@ private[backend] trait Fusion:
         )
       )
 
-  /** Fuse sites until none is left, in the loops built too (a fold inside a fold's function); whether any was. */
+  /** Fuse sites until none is left, in the loops built too (a fold inside a fold's function); whether any was.
+    * With `lone`, the sites are lone unfolds ([[alone]]), fused once no fold is left to fuse.
+    */
   @annotation.tailrec
-  final private def fuseAll(found: Boolean): Boolean =
-    fns.values.toList.iterator.map(f => f.name -> fused(f)).collectFirst { case (n, Some(g)) => n -> g } match
+  final private def fuseAll(found: Boolean, lone: Boolean): Boolean =
+    fns.values.toList.iterator.map(f => f.name -> fused(f, lone)).collectFirst { case (n, Some(g)) => n -> g } match
       case Some((n, g)) =>
         fns(n) = g
-        fuseAll(found = true)
+        fuseAll(found = true, lone)
       case None => found
 
   /** `f` with its first fusible site fused, if it has one. */
-  private def fused(f: Fn): Option[Fn] =
+  private def fused(f: Fn, lone: Boolean): Option[Fn] =
     val lets = Core.lets(f.body)
     val view = View(lets.map((x, r) => x.name -> r).toMap, counts(f.body))
-    lets.iterator.flatMap((r, rhs) => site(r, rhs, view).flatMap(rewrite(f, _)).orElse(consumed(f, r, rhs, view)))
-      .nextOption()
+    lets.iterator.flatMap((r, rhs) =>
+      if lone then alone(r, rhs, view).flatMap(rewrite(f, _))
+      else site(r, rhs, view).flatMap(rewrite(f, _)).orElse(consumed(f, r, rhs, view))
+    ).nextOption()
+
+  /** A derived `unfold` that fold fusion left, of a branching tree (condition 4's third shape, with
+    * a variant of two `Self` fields or more), whose step is a closure built in view: the step is
+    * inlined (Rule 7.4.b.2) into a recursive function that builds each node from the constructor the
+    * step returns, so no layer cell is allocated. Nothing moves: the steps run in the order the
+    * derived `unfold` runs them, so the step need not be pure. Only a branching tree: the inlined
+    * step makes each native frame larger, and a list-like shape (`Snoc(init: Self, last: A)`) would
+    * recurse as deep as it is long.
+    */
+  private def alone(r: Var, rhs: Rhs, view: View): Option[Site] =
+    val tree = rhs match
+      case Rhs.Call(g, as, false) =>
+        derivedKinds.get(g).collect {
+          case (Kind.Unfold, d) if declaredFields(d).exists(_.count(_ == declaredSelf(d)) >= 2) => (d, as)
+        }
+      case _ => None
+    tree.flatMap { (data, as) =>
+      val p = Producer(as(as.size - 2), as.last, r, Nil, Set.empty, Nil)
+      assemble(r, Kind.Unfold, data, p, Nil, view).filter(_.step.code.isDefined)
+    }
 
   /** `f` with the call `r = c(args)` of a consumer `c` inlined, if a fold in it then fuses. `c` is
     * known, monomorphic, binds no witness or table, does not reach itself, and returns at the end of
@@ -212,7 +239,10 @@ private[backend] trait Fusion:
     val inlined = (step :: stages.map(_._1) ++ consumer).filter(_.code.isDefined).map(_.arg).collect {
       case v: Var => v.name
     }
-    val ok = pure(step) && stages.forall((g, out) => pure(g) && out.isDefined) && shaped(kind, data, stages.nonEmpty) &&
+
+    /** An unfold alone ([[alone]]) reorders nothing, so its step need not be pure. */
+    val ok = (kind == Kind.Unfold || pure(step)) && stages.forall((g, out) => pure(g) && out.isDefined) &&
+      shaped(kind, data, stages.nonEmpty) &&
       p.seed.tpe == seedC && (kind != Kind.FoldLeft || init.tpe == r.ctype)
     types.get(p.unfolded.name).flatMap(dataOf).filter(_ => ok).collect { case (`data`, args) =>
       Site(
@@ -400,6 +430,9 @@ private[backend] trait Fusion:
           val declared = declaredFields(s.data)(tag)
           def go(rest: List[(Atom, Type)], done: List[Atom]): Expr =
             rest match
+              case Nil if s.kind == Kind.Unfold =>
+                val node = typed(fresh("r", s.rt), Type.TypeRef(s.data, s.args), Span.NoSpan)
+                Expr.Let(node, Rhs.Con(tag, done.reverse), Expr.Ret(node))
               case Nil                 => apply(s.consumer(tag), done.reverse, s.rt, s.rt)(value(_)(Expr.Ret(_)))
               case (a, `self`) :: more =>
                 bound(Rhs.Call(name, ps.map((p, _) => if p == seed then a else p), runtime = false), s.rt)(r =>

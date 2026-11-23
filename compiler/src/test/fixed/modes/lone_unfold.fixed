@@ -1,0 +1,64 @@
+// Trees built by a derived `unfold` that no fold consumes (each is folded twice): the step, a
+// closure built in view, is inlined into a recursive function that builds each node from the
+// constructor the step returns, with no layer cell. A step that prints (the order must be the
+// derived `unfold`'s: a node's step, then its left subtree, then its right), one that captures and
+// may overflow, at a type argument, and one that aborts to a handler part way, after some
+// subtrees are built (they must be freed). Each line printed has one right value.
+use std.io.Console
+
+data Tree:
+    Leaf
+    Node(left: Tree, right: Tree)
+
+data T of A:
+    Tip
+    Bin(left: T of A, value: A, right: T of A)
+
+fn size(t: Tree) -> u64 with Overflow = t.fold(() -> 0, (l, r) -> l + r + 1)
+
+fn height(t: Tree) -> u64 with Overflow = t.fold(() -> 0, (l, r) -> (if l > r: l else: r) + 1)
+
+fn make(d: u64) -> Tree = Tree.unfold(d, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k - 1))
+
+fn loud(d: u64) -> Tree with Console =
+    Tree.unfold(d, (k) ->
+        Console.printLine("step ".concat(k.show()))
+        if k == 0:
+            Tree.Leaf
+        else:
+            Tree.Node(k - 1, k - 1)
+    )
+
+fn sum(t: T of u64) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)
+
+fn count(t: T of u64) -> u64 with Overflow = t.fold(() -> 0, (l, _, r) -> l + 1 + r)
+
+// Nodes 0 … n − 1 in heap order, each holding its index plus `base`.
+fn heap(n: u64, base: u64) -> T of u64 with Overflow =
+    T.unfold(0, (i) -> if i >= n: T.Tip else: T.Bin(2 * i + 1, i + base, 2 * i + 2))
+
+fn check(i: u64, bad: u64) -> u64 with Fail of String =
+    if i == bad:
+        Fail.fail("bad")
+    else:
+        i
+
+// The step fails at node `bad`, if there is one: the result is the handler's, and nothing leaks.
+fn guarded(n: u64, bad: u64) -> u64 with Overflow =
+    handle checked(n, bad):
+        Fail.fail(_) => 999
+        return(v) => v
+
+fn checked(n: u64, bad: u64) -> u64 with Fail of String + Overflow =
+    let t = T.unfold(0, (i) -> if i >= n: T.Tip else: T.Bin(2 * i + 1, check(i, bad), 2 * i + 2))
+    sum(t) * 1000 + count(t)
+
+fn main() -> () with Console + Overflow =
+    let t = make(10)
+    Console.printLine(size(t).show().concat(" ").concat(height(t).show()))
+    let u = loud(2)
+    Console.printLine(size(u).show().concat(" ").concat(height(u).show()))
+    let h = heap(100, 7)
+    Console.printLine(sum(h).show().concat(" ").concat(count(h).show()))
+    Console.printLine(guarded(20, 30).show())
+    Console.printLine(guarded(20, 13).show())
