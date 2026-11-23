@@ -22,12 +22,14 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * built is lowered per instance. Constructs beyond the current milestone are `B005`, and so is a
   * cell with a reference beyond its header's reference map (`refMapLimit`). Calls with a receiver
   * or a qualifier are in [[Methods]], abortive operations and `handle` in [[Handlers]], `match` in
-  * [[Cases]].
+  * [[Cases]]. With `paramImmediates`, an instance of a parameterised type at known arguments may be
+  * an immediate ([[Immediates]]).
   */
 final class Lower(
     private[backend] val unit: CompilationUnit,
     chosen: Set[(String, String)] = Set.empty,
-    fusion: Boolean = true
+    fusion: Boolean = true,
+    private[backend] val paramImmediates: Boolean = false
 ) extends Cases, Immediates, Methods, Handlers, Fusion, Arith:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]

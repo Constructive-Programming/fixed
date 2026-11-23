@@ -1,0 +1,81 @@
+// Instances of parameterised types at known arguments that fit 8 bytes are immediates when no
+// function `main` reaches takes a witness (`Immediates`, Rule CM3.5): every function here is a
+// clone or monomorphic. At the edges: a tuple of exactly 8 bytes and one of 16 (a cell), a `Maybe`
+// of 8 bytes and one of 9 (a cell), negative signed fields, an `f32` and a `bool`, a `Maybe` of a
+// tuple, a tuple of a `Maybe`, in a list, mapped, captured by a closure, matched with patterns,
+// compared, printed, passed to and returned by generic functions, through `is Show` and `is Eq`,
+// and the payload of an abort. `param_imm_generic` builds the same values where a baseline version
+// is reached, so every instance is a cell. Each line printed has one right value.
+use std.io.Console
+
+effect Fail of E:
+    fn fail(error: E) -> !
+
+fn swap(p: Tuple of (A, B)) -> Tuple of (B, A) = (p.second, p.first)
+
+fn orZero(m: Maybe of u8) -> u8 = match m:
+    Maybe.Just(v) => v
+    Maybe.Nothing => 0
+
+fn shown(x: T is Show) -> String = x.show()
+
+fn same(a: T is Eq, b: T) -> bool = a == b
+
+fn pick(p: Tuple of (u32, u32)) -> Maybe of u32 with Overflow =
+    if p.second == 0: Maybe.Nothing else: Maybe.Just(p.first % 1000 + p.second)
+
+fn pairs(n: u32) -> List of Tuple of (u32, u32) =
+    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons((i, i % 7), i + 1))
+
+fn refuse(n: u8) -> u8 with Fail of Maybe of u8 =
+    if n > 100: Fail.fail(Maybe.Just(n)) else: n
+
+fn caught(n: u8) -> u8 =
+    handle refuse(n):
+        Fail.fail(m) => orZero(m) / 2
+        return(v) => v
+
+fn u32s(a: u32, b: u32) -> Tuple of (u32, u32) = (a, b)
+
+fn u64s(a: u64, b: u64) -> Tuple of (u64, u64) = (a, b)
+
+fn ft(a: f32, b: bool) -> Tuple of (f32, bool) = (a, b)
+
+fn mt(a: u8, b: u16) -> Maybe of Tuple of (u8, u16) = Maybe.Just((a, b))
+
+fn tm(a: u8, b: u8) -> Tuple of (Maybe of u8, u8) = (Maybe.Just(a), b)
+
+// One instance spelled two ways inside another: `(a, b)` is inferred `(u8, u8)`, the result type
+// says `Tuple of (u8, u8)`; both must get one layout.
+fn nested(a: u8, b: u8) -> Tuple of (Maybe of Tuple of (u8, u8), u8) = (Maybe.Just((a, b)), b)
+
+fn signed(p: (i8, i32)) -> String = match p:
+    (a, b) => a.show().concat(" ").concat(b.show())
+
+fn main() -> () with Console + Overflow =
+    let p = u32s(4294967295, 7)
+    let q = swap(p)
+    Console.printLine(q.first.show().concat(" ").concat(q.second.show()))
+    let wide = u64s(18446744073709551615, 1)
+    Console.printLine(swap(wide).first.show())
+    Console.printLine(orZero(Maybe.Just(255)).show().concat(" ").concat(orZero(Maybe.Nothing).show()))
+    let big = Maybe.Just(u64s(18446744073709551615, 0).first)
+    Console.printLine(big.fold(0, (a, v) -> v - a).show())
+    Console.printLine(signed((-128, -2147483648)).concat(" ").concat(signed(swap((-1, -2)))))
+    let t = ft(1.5, true)
+    Console.printLine(t.show().concat(" ").concat(ft(-2.5, false).show()))
+    let mt = mt(200, 65535)
+    Console.printLine(mt.fold(0, (a, v) -> a + v.second).show().concat(" ").concat(mt.fold(0, (a, v) -> a + v.first).show()))
+    let tm = tm(3, 9)
+    Console.printLine(orZero(tm.first).show().concat(" ").concat(tm.second.show()))
+    Console.printLine(nested(1, 2).second.show().concat(" ").concat(orZero(nested(3, 4).first.fold(Maybe.Nothing, (_, v) -> Maybe.Just(v.first))).show()))
+    let xs = pairs(20)
+    let s = xs.map((x) -> pick(x)).fold(0, (a, m) -> m.fold(a, (b, v) -> b + v))
+    Console.printLine(s.show().concat(" ").concat(xs.fold(0, (a, x) -> a + x.second).show()))
+    let k = (5, 6)
+    let f = (n) -> n + k.first * k.second
+    Console.printLine(f(1).show())
+    Console.printLine(shown((3, 4)).concat(" ").concat(shown(Maybe.Just(9))))
+    Console.printLine(same((1, 2), (1, 2)).show().concat(" ").concat(same(Maybe.Just(1), Maybe.Nothing).show()))
+    Console.printLine(((7, 8) == (7, 8)).show().concat(" ").concat((Maybe.Just(1) == Maybe.Just(2)).show()))
+    Console.printLine(caught(7).show().concat(" ").concat(caught(200).show()))

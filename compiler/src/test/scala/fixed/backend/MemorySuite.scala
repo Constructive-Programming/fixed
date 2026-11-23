@@ -253,7 +253,7 @@ class MemorySuite extends munit.FunSuite:
       "Mixed" -> ("imm8", "7 bytes: tag 0, fields 7"),
       "Inner" -> ("imm8", "8 bytes: tag 0, fields 8"),
       "Choice" -> ("imm4", "3 bytes: tag 1, fields 2"),
-      "Cell" -> ("cell", "field `v` takes its layout from a type argument (not built)"),
+      "Cell" -> ("cell", "field `v` takes its layout from a type argument"),
       "List" -> ("cell", "recursive"),
       "Temp" -> ("imm8", "5 bytes: tag 0, fields 5"),
       "Digit" -> ("imm4", "3 bytes: tag 1, fields 2"),
@@ -275,7 +275,8 @@ class MemorySuite extends munit.FunSuite:
     val edgeLayouts = List(
       "Named" -> ("cell", "field `s` holds a reference"),
       "Holder" -> ("cell", "field `w` holds a reference"),
-      "A" -> ("cell", "recursive"),
+      /** Mutually recursive: each meets the other again while being classified, so holds a cell. */
+      "A" -> ("cell", "field `b` holds a reference"),
       "B" -> ("cell", "field `a` holds a reference"),
       "Full" -> ("imm8", "8 bytes: tag 1, fields 7"),
       "Over" -> ("cell", "9 bytes, more than 8")
@@ -288,3 +289,35 @@ class MemorySuite extends munit.FunSuite:
       val entry = s"""{"type":"$t","layout":"$layout","why":"$why"}"""
       assert(report.contains(entry), s"$entry: ${report.drop(report.indexOf("\"data\""))}")
     }
+
+  /** `modes/param_imm` reaches no baseline version, so an instance of a parameterised type is laid
+    * out at its arguments, one instance spelled `(u8, u8)` or `Tuple of (u8, u8)` alike;
+    * `modes/param_imm_generic` reaches baseline versions of `wrap`, `isJust` and `second`, so in the
+    * default mode too every instance is a cell, as with `--no-specialise`.
+    */
+  test("an instance of a parameterised type is an immediate at its arguments only in a monomorphic program"):
+    val data = (name: String, budget: Int) =>
+      val src = java.nio.file.Files.readString(java.nio.file.Path.of(s"compiler/src/test/fixed/modes/$name.fixed"))
+      val u = unit(src)
+      val json = MemoryReport.json(u, Backend.analyse(u, budget).fold(ds => fail(s"lowering failed: $ds"), identity))
+      json.drop(json.indexOf("\"data\""))
+    val mono = data("param_imm", Versions.budget)
+    List(
+      "Tuple of (u32, u32)" -> ("imm8", "8 bytes: tag 0, fields 8"),
+      "Tuple of (i8, i32)" -> ("imm8", "5 bytes: tag 0, fields 5"),
+      "Tuple of (f32, bool)" -> ("imm8", "5 bytes: tag 0, fields 5"),
+      "Tuple of (Maybe of u8, u8)" -> ("imm4", "3 bytes: tag 0, fields 3"),
+      "Maybe of u8" -> ("imm2", "2 bytes: tag 1, fields 1"),
+      "Maybe of u32" -> ("imm8", "5 bytes: tag 1, fields 4"),
+      "Maybe of Tuple of (u8, u16)" -> ("imm8", "5 bytes: tag 1, fields 4"),
+      "Maybe of Tuple of (u8, u8)" -> ("imm4", "3 bytes: tag 1, fields 2"),
+      "Maybe of u64" -> ("cell", "9 bytes, more than 8"),
+      "Tuple of (u64, u64)" -> ("cell", "16 bytes, more than 8"),
+      "Maybe" -> ("cell", "field `value` takes its layout from a type argument")
+    ).foreach { case (t, (layout, why)) =>
+      val entry = s"""{"type":"$t","layout":"$layout","why":"$why"}"""
+      assert(mono.contains(entry), s"$entry: $mono")
+    }
+    List("param_imm_generic" -> Versions.budget, "param_imm_generic" -> 0, "param_imm" -> 0).foreach((n, b) =>
+      assert(!data(n, b).contains(" of "), s"$n, budget $b")
+    )

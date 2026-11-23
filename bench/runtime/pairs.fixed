@@ -1,9 +1,9 @@
 // Small values in parameterised containers: a list of n `(u32, u32)` tuples, each mapped to a
 // `Maybe of u32` and summed, r times, with the tuples' second fields summed too. `points` keeps a
 // list of `data P(x: u32, y: u32)`, which is an immediate (Rule CM3.5), and maps it in the same
-// way; a tuple and a `Maybe` of a scalar are not immediates yet, so each is a heap cell: this is
-// the target for that work. The list of tuples is kept (each round reads it twice), so it is
-// built once and never fused.
+// way. A tuple and a `Maybe` of a scalar are immediates by default (the program reaches no generic
+// code, so their layout at known arguments is used); with `--no-specialise` each is a heap cell.
+// The list of tuples is kept (each round reads it twice), so it is built once and never fused.
 // Size: n tuples, r rounds; input: n (5,000), r (200). A round's u32 sum, at most 1,011 a tuple,
 // fits up to n = 4,000,000.
 use std.io.Console

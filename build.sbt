@@ -110,6 +110,11 @@ lazy val compiler = (project in file("compiler"))
     // example files resolve.
     Test / fork := true,
     Test / javaOptions += "-Xmx2g",
+    // Lowering recurses as deep as a function body is long (continuation-passing style).
+    // `modes/small_values`, lowered twice (`Specialise`: parameterised immediates, then without),
+    // needed 950k of stack against 850k when lowered once (measured with `-Xss`; the second
+    // lowering runs JIT-compiled code, whose frames are larger); the default 1m left too little.
+    Test / javaOptions += "-Xss4m",
     Test / baseDirectory := (ThisBuild / baseDirectory).value,
     // `Main` calls sys.exit, so run it in a forked JVM rooted at the repo (example paths resolve).
     run / fork := true,

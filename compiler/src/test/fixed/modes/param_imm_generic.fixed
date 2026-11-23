@@ -1,0 +1,32 @@
+// Values of `param_imm` where `main` reaches baseline versions: `wrap`, `isJust` and `second` are
+// not cloned (their clones would remove nothing, Rule CM5.4), so their baseline versions build and
+// read `Maybe of A` and `Tuple of (A, B)` as cells, and every instance of a parameterised type is a
+// cell in the whole program (`Immediates`): what known code builds, the baseline versions read
+// (`isJust` and `second` take no witness at all), and the reverse. Each line printed has one right value.
+use std.io.Console
+
+fn wrap(x: A) -> Maybe of A = Maybe.Just(x)
+
+fn first(p: Tuple of (A, B)) -> A = p.first
+
+fn isJust(m: Maybe of A) -> bool = match m:
+    Maybe.Just(_) => true
+    Maybe.Nothing => false
+
+fn second(p: Tuple of (A, u32)) -> u32 = p.second
+
+fn orZero(m: Maybe of u8) -> u8 = match m:
+    Maybe.Just(v) => v
+    Maybe.Nothing => 0
+
+fn pair(a: u32, b: u32) -> Tuple of (u32, u32) = (a, b)
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(orZero(wrap(200)).show().concat(" ").concat(orZero(Maybe.Just(7)).show()))
+    let p = pair(4294967295, 3)
+    Console.printLine(first(p).show().concat(" ").concat(p.second.show()))
+    let m = wrap(pair(1, 2))
+    Console.printLine(m.fold(0, (a, v) -> a + first(v) + v.second).show())
+    let xs = List.Cons(wrap(5), List.Cons(Maybe.Nothing, List.Cons(wrap(6), List.Nil)))
+    Console.printLine(xs.fold(0, (a, x) -> a + orZero(x)).show())
+    Console.printLine(isJust(Maybe.Just(7)).show().concat(" ").concat(second(pair(3, 41)).show()))

@@ -73,8 +73,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * 5,000 reuses) after a failed test per cell (the points are shared); calls 3 × 5,000, and per
     * round 3 per element (`map` 2, the fold 1).
     * `inversions`: 5,000 keys reversed, 3 × 5,000 to build them, 3 × 5,000 for the `para`, and 1
-    * per element of every rest its step folds, 5,000 × 4,999 / 2. `pairs`: 5,000 tuples reversed
-    * once, and per round `map` reverses its fresh list (200 × 5,000 reuses) after a failed test per
+    * per element of every rest its step folds, 5,000 × 4,999 / 2. `pairs`: its list of 5,000
+    * reversed once, and per round `map` reverses its fresh list (200 × 5,000 reuses) after a failed test per
     * cell (`xs` is shared); calls 3 × 5,000, and per round 4 per element (`map` 2, two folds 1 each)
     * and 1 per `Just` folded, 4,285 of the 5,000 (`i % 7 != 0`): 200 × (20,000 + 4,285).
     * `tree_twice`: `map` copies the shared tree, a failed test per node, 1,000,000; with
@@ -124,10 +124,11 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `closures`: per function a layer, a cell and the closure, and `ops`' closure, 3 × 16 + 1.
     * `generic_sum`: two lists, 2 × 20,001, the closure of `above`, which captures `lim`, in each of
     * its 400 calls, and the printed line, 7 strings; with `--no-specialise` also `total`'s closure,
-    * which captures its witness, in each of its 400 calls ([[tableClosures]]). `inversions`: the
+    * which captures its witness, in each of its 400 calls ([[noSpecialiseExtra]]). `inversions`: the
     * keys, 10,001, and per key a frame of `para`'s stack and the closure of the fold, which captures
-    * the key, 2 × 5,000. `pairs`: the tuples, 3 × 5,000 + 1, and per round the fresh list of `map`
-    * and a `Just` for 4,285 of the 5,000 (`Nothing` is static), 200 × 9,285. `rbset`: per key its new
+    * the key, 2 × 5,000. `pairs`: its list, 2 × 5,000 + 1, and per round the fresh list of `map`,
+    * 200 × 5,000: by default a `Tuple of (u32, u32)` and a `Maybe of u32` are immediates
+    * ([[Immediates]]: no function `main` reaches takes a witness), as `points`' `P` is. `rbset`: per key its new
     * cell, and a cell for each black node an insertion passes (`balL` and `balR` build theirs after
     * `ins` released the node), 2,497,983: counted, by instrumenting `ins` in `c/rbset.c`, which
     * builds the same tree (a count of its calls on a black node whose key differs). `strings`:
@@ -148,14 +149,18 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "closures" -> (3L * 16 + 1 + 5),
     "generic_sum" -> (2L * 20001 + 400 + 7 + 4),
     "inversions" -> (10001L + 2 * 5000 + 3),
-    "pairs" -> (3L * 5000 + 1 + 200L * 9285 + 5),
+    "pairs" -> (2L * 5000 + 1 + 200L * 5000 + 5),
     "rbset" -> (200000L + 2497983 + 3),
     "strings" -> (2L * 1000000 + 1 + 3),
     "tree_twice" -> (1000000L + 1000000 + 4 + 2)
   )
 
-  /** Allocations a benchmark adds with `--no-specialise`: closures that capture a witness. */
-  private val tableClosures = Map("generic_sum" -> 400L)
+  /** Allocations a benchmark adds with `--no-specialise`: closures that capture a witness
+    * (`generic_sum`, `total`'s in each of its 400 calls), and cells for the instances of a
+    * parameterised type that the default mode makes immediates (`pairs`: a cell per tuple, 5,000,
+    * and a `Just` for 4,285 of the 5,000 elements a round, `Nothing` being static, 200 × 4,285).
+    */
+  private val noSpecialiseExtra = Map("generic_sum" -> 400L, "pairs" -> (5000L + 200 * 4285))
 
   /** Heap and frame allocations of the benchmarks that place frame cells ([[Frames]]), the same in
     * both modes; every other benchmark places none. `temps` bumps the `Box3` of each of its 2,000,000
@@ -180,7 +185,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       }
       allocations.get(name).foreach { n =>
         assertEquals(counts(Mode.Default)("allocs"), n, Mode.Default)
-        assertEquals(counts(Mode.NoSpecialise)("allocs"), n + tableClosures.getOrElse(name, 0L), Mode.NoSpecialise)
+        assertEquals(counts(Mode.NoSpecialise)("allocs"), n + noSpecialiseExtra.getOrElse(name, 0L), Mode.NoSpecialise)
       }
   }
 

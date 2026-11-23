@@ -30,17 +30,34 @@ object Specialise:
   )
 
   def apply(unit: CompilationUnit, budget: Int, fusion: Boolean = true): Either[List[Diagnostic], Result] =
-    round(unit, budget, Set.empty, Set.empty, fusion)
+    val narrow = () => round(unit, budget, Set.empty, Set.empty, fusion, wide = false)
+    if budget == 0 then narrow()
+    else
+      round(unit, budget, Set.empty, Set.empty, fusion, wide = true) match
+        case Right(r) if !r.lower.widened || monomorphic(r) => Right(r)
+        case _                                              => narrow()
 
-  /** One round, with the keys `chosen` so far, among them the mandatory ones `forced`. */
+  /** Whether `main` reaches no baseline version (which may take no witness) and no function that
+    * takes or loads one: then an instance of a parameterised type can be an immediate at its
+    * arguments ([[Immediates]]) with no code to see it as a cell. Else, if one was made one, the
+    * program is lowered again without.
+    */
+  private def monomorphic(r: Result): Boolean =
+    val byName = r.fns.map(f => f.name -> f).toMap
+    Core.reach(Set("main"), byName).flatMap(byName.get).forall(f =>
+      !r.lower.baselines(f.name) && !(f.params ++ Core.lets(f.body).map(_._1)).exists(_.ctype == CType.Witness)
+    )
+
+  /** One round, with the keys `chosen` so far, among them the mandatory ones `forced`; `wide` as [[monomorphic]]. */
   private def round(
       unit: CompilationUnit,
       budget: Int,
       chosen: Set[(String, String)],
       forced: Set[(String, String)],
-      fusion: Boolean
+      fusion: Boolean,
+      wide: Boolean
   ): Either[List[Diagnostic], Result] =
-    val lower = Lower(unit, chosen, fusion)
+    val lower = Lower(unit, chosen, fusion, wide)
     lower.program.flatMap { fns =>
       val byName = fns.map(f => f.name -> f).toMap
       val depth = Versions.depths(fns)
@@ -72,7 +89,7 @@ object Specialise:
         f -> Versions.rank(open, _ => removals(f), weights, _._2, size(f), spent(f), budget)
       }
       val next = decided.flatMap(_._2._1).toSet ++ (force -- chosen)
-      if next.nonEmpty then round(unit, budget, chosen ++ next, force, fusion)
+      if next.nonEmpty then round(unit, budget, chosen ++ next, force, fusion, wide)
       else
         val candidates = decided.map { (f, choice) =>
           val keys = weights.keys.filter(_._1 == f).toList.sortBy(_._2)
