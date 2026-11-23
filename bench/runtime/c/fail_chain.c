@@ -1,9 +1,8 @@
-/* fail_chain.fixed: r times, a checksum of 0 .. n - 1 (starting at the round's index) by a check that
- * aborts at the first x with x + 9 >= n (element 0 when n <= 9) with the checksum so far, which the
- * handler returns. The list is
- * a counted loop (Fixed inlines `total` and fuses it with its argument's `unfold`, Rule 7.4.b.1).
- * The abort is an early return of the checksum so far: C has no effect handlers, and setjmp/longjmp is not
- * what a C programmer writes for this. */
+/* fail_chain.fixed: r times, a checksum of 0 .. n - 1 (starting at the round's index) by a check
+ * that aborts at the first x with x + 9 >= n (element 0 when n <= 9) with the checksum so far,
+ * which the handler returns. The list is a counted loop (Fixed inlines `total` and fuses it with
+ * its argument's `unfold`, Rule 7.4.b.1). The abort is an early return of the checksum so far: C
+ * has no effect handlers, and setjmp/longjmp is not what a C programmer writes for this. */
 #include "bench.h"
 
 /* The checksum of 0 .. n - 1 from `start`, or, where the check fails, the checksum so far (the

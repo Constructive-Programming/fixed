@@ -1,5 +1,5 @@
 // Abort-heavy loop: fold a short list of n with a check that aborts near its end (at the first
-// element x with x + 9 >= n), caught by a handler that returns the checksum the abort carries; r
+// element x with x + 9 >= n, element 0 when n <= 9), caught by a handler that returns the checksum the abort carries; r
 // times, each round's checksum starting at its index: an abort every n − 8 steps. `total` folds a
 // fresh list once, so it is inlined and fused (Rule 7.4.b.1): no list is built, and what remains
 // is the loop, the check, the abort and the handler.
