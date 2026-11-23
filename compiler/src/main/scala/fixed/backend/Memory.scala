@@ -314,15 +314,18 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
   private def selfCalls(e: Expr, loop: String): Int =
     Core.lets(e).count { case (_, Rhs.Call(g, _, false)) => g == loop; case _ => false }
 
-  /** A function that performs no effect, calls no closure it cannot see, and calls only pure functions. */
+  /** A function that performs no effect (a checked integer operation performs `Overflow` or
+    * `DivideByZero`), calls no closure it cannot see, and calls only pure functions.
+    */
   private def pure(fn: String, seen: Set[String]): Boolean =
     seen(fn) || byName.get(fn).exists { f =>
       Core.lets(f.body).forall {
-        case (_, Rhs.Call(g, _, true))  => pureRuntime(g)
-        case (_, Rhs.Call(g, _, false)) => pure(g, seen + fn)
-        case (_, Rhs.Catch(g, _))       => pure(g, seen + fn)
-        case (_, _: Rhs.CallClosure)    => false
-        case (_, _: Rhs.CallTable)      => false
-        case _                          => true
+        case (_, Rhs.Call(g, _, true))                                              => pureRuntime(g)
+        case (_, Rhs.Call(g, _, false))                                             => pure(g, seen + fn)
+        case (_, Rhs.Catch(g, _))                                                   => pure(g, seen + fn)
+        case (_, _: Rhs.CallClosure)                                                => false
+        case (_, _: Rhs.CallTable)                                                  => false
+        case (_, Rhs.Prim(_: PrimOp.Checked | PrimOp.Saturating(PrimOp.Div, _), _)) => false
+        case _                                                                      => true
       }
     }

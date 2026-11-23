@@ -4,15 +4,15 @@ use std.io.Console
 
 data Shape(r: u64, k: u64)
 
-fn area(s: Shape) -> u64 =
+fn area(s: Shape) -> u64 with Overflow =
     let Shape { r, .. } = s
     r * r
 
-fn pick(s: Shape) -> u64 = match s:
+fn pick(s: Shape) -> u64 with Overflow = match s:
     Shape { k: 3, .. } => 0
     Shape { k: kv, r: rv } => kv + rv
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(area(Shape.Shape(3, 4)).show())
     Console.printLine(pick(Shape.Shape(3, 4)).show())
     Console.printLine(pick(Shape.Shape(5, 3)).show())

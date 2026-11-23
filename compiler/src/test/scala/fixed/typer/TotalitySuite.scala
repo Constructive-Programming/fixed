@@ -46,7 +46,7 @@ class TotalitySuite extends munit.FunSuite:
       val ps = (1 to extra).map(i => s"p$i: u64").mkString(", ", ", ", "")
       val as = (1 to extra).map(i => s"p$i").mkString(", ", ", ", "")
       List("fa" -> "fb", "fb" -> "fc", "fc" -> "fd", "fd" -> "fa").map((me, other) =>
-        s"fn $me(xs: L$ps) -> u64 =\n    match xs:\n        L.C(h, t) => h + $other(t$as)\n        L.E => 0\n"
+        s"fn $me(xs: L$ps) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + $other(t$as)\n        L.E => 0\n"
       ).mkString(list, "\n", "")
     accepted(cycle(15))
     val big = cycle(16)

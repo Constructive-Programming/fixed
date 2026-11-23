@@ -230,7 +230,7 @@ without it (Rule E3.6.e.3); one program of the 91 (`excl_escape`) takes a second
 
 Each behaviour's tests were checked to fail with the corresponding piece of the implementation
 disabled (one mutant at a time; `ArithmeticSuite` for the typer, `ArithmeticRunSuite` for the
-backend). All 24 mutants were killed, in runs made after the last change to the implementation:
+backend, `MemorySuite` for fork sites). All 25 mutants were killed, in runs made after the last change to the implementation:
 
 | mutant | killed by |
 |---|---|
@@ -258,6 +258,7 @@ backend). All 24 mutants were killed, in runs made after the last change to the 
 | a remainder that may not have run gives premises | E3.6.d premises |
 | a row variable no callback can extend counts as empty | row variable in a data type |
 | a remainder not bounded by its divisor | E3.6.d premises |
+| a checked operation counts as pure in a fork step (Rule Q5.13) | `MemorySuite`: both fork-site tests |
 
 ## Questions for the owner
 
