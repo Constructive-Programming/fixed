@@ -239,6 +239,8 @@ Found and fixed while the faults above were being fixed (none was specific to Ph
   - **Fixed** (`Lower.attempt`): it is rolled back with the rest. No program changes output: a failed attempt is followed by another lowering of the same code (the per-instance version, or the second way of building), which reaches the same recursive call and records it again; and a version that keeps an unused witness parameter is called with it. The emitted IR of the examples and benchmarks is unchanged.
 - `SourceFile.fromPath` decoded with the platform's charset through `scala.io.Source`, which it never closed, so a source with bytes that are not UTF-8 was "cannot read" (exit 2, no position); `Stdlib.load` also decoded the prelude with the platform's charset.
   - **Fixed** (`SourceFile.fromPath`, `Scanner`, `Stdlib.load`): the file is read whole (`Files.readAllBytes`) and decoded as UTF-8; each sequence that is not UTF-8 becomes U+FFFD and is `E004` ("bytes that are not UTF-8", class 3) where it stands, in a literal, a comment or elsewhere, once. The specification says that the scanner checks string literals (`spec/stdlib.md` Rule S3.7) and nothing else about the encoding of source; the check is on the whole file. These `E004`s are reported before the scanner's other diagnostics, not in source order.
+- `SpecialiseSuite`'s "--budget 0 builds the same code as --no-specialise" compared the code of two equal modes (`Mode(0)`), so it could not fail.
+  - **Fixed** (`SpecialiseSuite`): the code is a function of the mode, so the test checks what can fail: that `--budget 0` parses to the mode of `--no-specialise`, `--budget 8` to a budget of 8, a malformed `--budget x` stays in the arguments, and the budget changes the code.
 
 Found and not fixed:
 

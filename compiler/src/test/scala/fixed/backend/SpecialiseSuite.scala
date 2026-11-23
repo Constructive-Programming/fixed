@@ -140,11 +140,16 @@ class SpecialiseSuite extends munit.FunSuite:
       }
       if budget == 0 then assertEquals(present, Nil, s"$path: a clone with no budget")
 
-  /** `Mode` is a budget, so this holds by construction; it guards the parsing of `--budget`. */
+  /** The code a `Mode` builds is a function of the mode, so `--budget 0` builds the code of `--no-specialise`
+    * exactly when it parses to the same mode; that, and that the budget changes the code, is what can fail.
+    */
   test("--budget 0 builds the same code as --no-specialise"):
     val src = Files.readString(Path.of("bench/runtime/records.fixed"))
     val (mode, rest) = Main.modeOf(List("ship", "--budget", "0", "f.fixed"))
     assertEquals(rest, List("ship", "f.fixed"))
+    assertEquals(mode, Main.modeOf(List("--no-specialise"))._1)
+    assertEquals(Main.modeOf(List("--budget", "8"))._1, Mode(8))
+    val (bad, kept) = Main.modeOf(List("--budget", "x"))
+    assertEquals((bad.budget, kept), (Mode.Default.budget, List("--budget", "x")))
     val ir = (m: Mode) => Backend.compile(unit(src), m).fold(ds => fail(s"$ds"), identity)
-    assertEquals(ir(mode), ir(Main.modeOf(List("--no-specialise"))._1))
     assertNotEquals(ir(mode), ir(Mode.Default))
