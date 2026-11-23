@@ -1,7 +1,7 @@
 // A tree used twice: a tree of n labelled nodes is mapped, the copy folded to a sum, and the
 // original folded to its node count afterwards. Because the original is still used after the
-// `map`, it must exist and the `map` cannot reuse its cells; a `map` before a tree's `fold` is not
-// fused either. Unlike `bintrees`, nothing here goes away when a fold over a parameter is fused.
+// `map`, it must exist and the `map` cannot reuse its cells, and the `map` of a kept tree is not
+// fused. Unlike `bintrees` (two folds of one tree), it measures a `map` of a tree that stays.
 // Measures the derived `map` and `fold` of a tree (one native frame per level) and building a
 // tree that stays.
 // Size: n nodes; input: n (1,000,000)

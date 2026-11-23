@@ -97,28 +97,34 @@ class EmitSuite extends munit.FunSuite:
     *
     * Every benchmark reads its sizes from its `.input`, one `readSize` per line; with
     * `--no-specialise` each calls `Result.fold` on the parsed line through its table, one witness
-    * call: 2 in `nat_loop`, `list_pipeline`, `points`, `records`, `fail_chain`, `shared_map`,
-    * `fresh_map`, `scratch_tree`, `closures`, `generic_sum` and `pairs`, 1 in the others.
+    * call: 2 in the benchmarks whose input has two lines, 1 in `acc_loop`, `bintrees`, `inversions`,
+    * `rbset`, `strings`, `temps` and `tree_twice`.
     *
     * Fused sites ([[Fusion]], Rule 7.4.b.1) build no list, so they reverse nothing, and their loops
-    * are built at the site's types in every mode, so they call no witness. Against the unfused
-    * counts, a fused `upto(n).fold` in `main` removes n reuses (its reversal: without a test by
-    * default, after one with `--no-specialise`) and 4n witness calls with `--no-specialise`:
-    * `records` 100 and 400, `fail_chain`, `shared_map` 200 and 800, `scratch_tree` 20,000 and
-    * 80,000, `fresh_map` (both of `main`'s, 200 + 10,000) 10,200 and 40,800. `nat_loop`,
-    * `list_pipeline` and `temps` are fused throughout and reuse nothing. In `acc_loop`
-    * only `step`'s `Acc` is reused, 2,000,000 times: by default without a test, the loop owning its
-    * accumulator alone, and after one with `--no-specialise`. `bintrees`' fold and `records`',
-    * `fail_chain`'s, `shared_map`'s and `fresh_map`'s inner ones consume a parameter, and are not fused.
+    * are built at the site's types in every mode, so they call no witness. A consumer (a function
+    * folding its parameter once) called with a fresh `unfold` is inlined and its fold fused:
+    * `records`' and `fail_chain`'s `total`, `fresh_map`'s `bump_sum`. So `nat_loop`,
+    * `list_pipeline`, `temps`, `fail_chain` (its abort's payload, a `Stop` of one `u64`, is an
+    * immediate) and `fresh_map` are fused throughout and reuse nothing. `records`: each `Order` the
+    * step builds is passed, owned alone, to `discount`, which rebuilds it in place, 100 × 10,000
+    * times: by default without a test (its exclusive version), after one with `--no-specialise`.
+    * `acc_loop`: only `step`'s `Acc` is reused, 2,000,000 times, the same way.
     *
-    * A list that is kept is built by a derived `unfold`, reversed in place (one reuse per element)
-    * and, with `--no-specialise`, makes 3 witness calls per element; a `map` 2 per element, a left
-    * fold 1. `closures`: its 16 functions reversed, and 16 × 3 + 200,000 × 16 calls (each value
+    * A structure that is kept is built by a derived `unfold`. A list is reversed in place (one
+    * reuse per element) and, with `--no-specialise`, its `unfold` makes 3 witness calls per element,
+    * a `map` 2 per element, a left fold 1. A tree (`bintrees`, `scratch_tree`: two folds read it, so
+    * it is built) is not reversed; its `unfold` makes 2 witness calls per `Node`, its folds none
+    * (the tree holds no value): `bintrees` 2 × (2^20 − 1), `scratch_tree` 20,000 × 2 × 63.
+    * `shared_map`'s `bump_sum(base, i)` is not inlined (`base` is kept, not a fresh producer):
+    * `base` reversed, 10,000, and each of the 200 maps reverses its fresh list, 200 × 10,000, and
+    * fails a test on each cell of the shared `base`, 200 × 10,000; calls 3 × 10,000 to build `base`, 200 × 3 × 10,000 for the maps
+    * and their folds, and 10,000 for the last fold of `base`.
+    * `closures`: its 16 functions reversed, and 16 × 3 + 200,000 × 16 calls (each value
     * folds the list). `generic_sum`: both lists of 10,000 reversed, 2 × 3 × 10,000 calls to build
     * them, and per round 3 per element of each list (`total` 1, `above` 2), 200 × 6 × 10,000.
     * `points`: its 5,000 points reversed once, and per round `map` reverses its fresh list (200 ×
-    * 5,000 reuses) after a failed test per cell (the points are shared); calls 3 × 5,000, and per round 3 per element
-    * (`map` 2, the fold 1).
+    * 5,000 reuses) after a failed test per cell (the points are shared); calls 3 × 5,000, and per
+    * round 3 per element (`map` 2, the fold 1).
     * `inversions`: 5,000 keys reversed, 3 × 5,000 to build them, 3 × 5,000 for the `para`, and 1
     * per element of every rest its step folds, 5,000 × 4,999 / 2. `pairs`: 5,000 tuples reversed
     * once, and per round `map` reverses its fresh list (200 × 5,000 reuses) after a failed test per
@@ -132,17 +138,20 @@ class EmitSuite extends munit.FunSuite:
     * of which n − 1 are taken without a test by default.
     */
   private val reuseSites = Map(
-    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2097151L)),
+    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1 + 2 * ((1L << 20) - 1))),
     "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "records" -> (List(2000000L, 2000000L, 0L, 0L), List(0L, 4000000L, 0L, 6000002L)),
-    "fail_chain" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 7998602L)),
-    "shared_map" -> (List(2010000L, 0L, 2000000L, 0L), List(0L, 2010000L, 2000000L, 6040002L)),
-    "fresh_map" -> (List(4000000L, 2000000L, 0L, 0L), List(0L, 6000000L, 0L, 12000002L)),
+    "records" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 2L)),
+    "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "shared_map" -> (
+      List(10000L + 200 * 10000, 0L, 200L * 10000, 0L),
+      List(0L, 10000L + 200 * 10000, 200L * 10000, 2 + 3 * 10000L + 200L * 3 * 10000 + 10000)
+    ),
+    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 1L)),
     "points" -> (List(1005000L, 0L, 1000000L, 0L), List(0L, 1005000L, 1000000L, 2 + 3 * 5000L + 200L * 3 * 5000)),
     "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
-    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2520002L)),
+    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2 + 20000L * 2 * 63)),
     "closures" -> (List(16L, 0L, 0L, 0L), List(0L, 16L, 0L, 2 + 16L * 3 + 200000L * 16)),
     "generic_sum" -> (List(20000L, 0L, 0L, 0L), List(0L, 20000L, 0L, 2 + 6 * 10000L + 200L * 6 * 10000)),
     "inversions" -> (List(5000L, 0L, 0L, 0L), List(0L, 5000L, 0L, 1 + 6 * 5000L + 5000L * 4999 / 2)),
@@ -154,18 +163,16 @@ class EmitSuite extends munit.FunSuite:
 
   /** Allocations of each benchmark in every mode, a fact the design fixes; each ends with its
     * printed string, 1, and reading its sizes costs 2 per line of input (the line and the `Parsed`
-    * cell). Fully fused ([[Fusion]]): `nat_loop` and `list_pipeline` allocate nothing else,
-    * `acc_loop` its initial `Acc`, reused by every step. `points`: its list, 2 × 5,000 + 1, and per
-    * round the fresh list of `map`, 200 × 5,000 (a `P` of two `u32` is an immediate, Rule CM3.5:
-    * no cell of its own). A list built by `upto(n)` costs per element the `Cons` layer its step
-    * returns and the cell, and once `upto`'s closure, 2n + 1. `bintrees`: `count` folds a parameter, so
-    * the tree is built, per `Node` a layer and a cell (a `Leaf` is static), 2 × (2^20 − 1).
-    * `scratch_tree`: the same, 20,000 times at depth 6, 20,000 × 2 × 63. `records`: 100 rounds of
-    * `orders(10000)`, per element a layer, a cell and an `Order`, and the closure, 3 × 10,000 + 1
-    * (`map` reuses). `fail_chain`: 200 × (2 × 10,000 + 2), the list and `total`'s closure, which
-    * captures `n`. `shared_map`: `base`, 20,001, and 200 maps
-    * of it, shared so never reused, 200 × 10,000. `fresh_map`: 200 × (2 × 10,000 + 1). Unfused, each
-    * fused `upto(n)` in `main` added 2n + 1, and `shared_map` also the closure of its fold function.
+    * cell). Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline`, `fail_chain` and `fresh_map`
+    * allocate nothing else, `acc_loop` its initial `Acc`, reused by every step. `records`: 100
+    * rounds of 10,000 `Order`s, one per step, which `discount` rebuilds in place; no list, no
+    * layer, no closure. A tree that is kept costs per `Node` the layer its step returns and the
+    * cell (a `Leaf` is static): `bintrees` 2 × (2^20 − 1), and its line of two numbers, 2 `show`s
+    * and 2 `concat`s; `scratch_tree` 20,000 × 2 × 63. A list built by `upto(n)` and kept costs per
+    * element the `Cons` layer and the cell, and once `upto`'s closure, 2n + 1: `shared_map`'s
+    * `base`, 20,001, and its 200 maps, shared so never reused, 200 × 10,000. `points`: its list,
+    * 2 × 5,000 + 1, and per round the fresh list of `map`, 200 × 5,000 (a `P` of two `u32` is an
+    * immediate, Rule CM3.5: no cell of its own).
     * `closures`: per function a layer, a cell and the closure, and `ops`' closure, 3 × 16 + 1.
     * `generic_sum`: two lists, 2 × 20,001, the closure of `above`, which captures `lim`, in each of
     * its 400 calls, and the printed line, 7 strings; with `--no-specialise` also `total`'s closure,
@@ -184,12 +191,12 @@ class EmitSuite extends munit.FunSuite:
     "list_pipeline" -> 5L,
     "points" -> (2L * 5000 + 1 + 200L * 5000 + 5),
     "acc_loop" -> 4L,
-    "bintrees" -> (2L * ((1L << 20) - 1) + 3),
+    "bintrees" -> (2L * ((1L << 20) - 1) + 4 + 2),
     "scratch_tree" -> (20000L * 2 * 63 + 5),
-    "records" -> (100L * (3 * 10000 + 1) + 5),
-    "fail_chain" -> (200L * (2 * 10000 + 2) + 5),
+    "records" -> (100L * 10000 + 5),
+    "fail_chain" -> 5L,
     "shared_map" -> (2L * 10000 + 1 + 200L * 10000 + 5),
-    "fresh_map" -> (200L * (2 * 10000 + 1) + 5),
+    "fresh_map" -> 5L,
     "closures" -> (3L * 16 + 1 + 5),
     "generic_sum" -> (2L * 20001 + 400 + 7 + 4),
     "inversions" -> (10001L + 2 * 5000 + 3),

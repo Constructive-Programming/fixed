@@ -1,6 +1,10 @@
-// Abort-heavy loop: fold a list of n with a check that aborts near the end (at element n − 9),
-// caught by a handler; r times. Measures the checked-abort cost (later: evidence passing).
-// Size: list of n, r times; input: n (10,000), r (200)
+// Abort-heavy loop: fold a short list of n with a check that aborts near its end (at the first
+// element x with x + 9 >= n), caught by a handler that returns the checksum the abort carries; r
+// times, each round's checksum starting at its index: an abort every n − 8 steps. `total` folds a
+// fresh list once, so it is inlined and fused (Rule 7.4.b.1): no list is built, and what remains
+// is the loop, the check, the abort and the handler.
+// Measures the checked-abort cost (later: evidence passing).
+// Size: list of n, r times; input: n (20), r (100,000)
 use std.io.Console
 
 // The sizes: each line of standard input is a number (0 if it is not one).
@@ -21,20 +25,27 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
-fn check(x: u64, n: u64) -> u64 with Fail of String =
+// What an abort carries: the checksum so far (a scalar payload is not built yet).
+data Stop:
+    Stop(at: u64)
+
+// The step: a checksum of the elements so far, or an abort carrying it near the end of the list.
+// The handler returns the payload, so the loop's work up to the abort is needed: with a constant
+// payload, clang computes where the loop aborts and runs none of it.
+fn check(acc: u64, x: u64, n: u64) -> u64 with Fail of Stop =
     if x + 9 >= n:
-        Fail.fail("too big")
+        Fail.fail(Stop.Stop(acc))
     else:
-        x
+        (acc * 31 + x) % 1000003
 
-fn total(xs: List of u64, n: u64) -> u64 with Fail of String =
-    xs.fold(0, (acc, x) -> acc + check(x, n))
+fn total(xs: List of u64, n: u64, start: u64) -> u64 with Fail of Stop =
+    xs.fold(start, (acc, x) -> check(acc, x, n))
 
-fn attempt(n: u64) -> u64 =
-    handle total(upto(n), n):
-        Fail.fail(_) => 1
+fn attempt(n: u64, start: u64) -> u64 =
+    handle total(upto(n), n, start):
+        Fail.fail(s) => s.at
         return(v) => v
 
 fn main() -> () with Console =
     let n = readSize()
-    Console.printLine(upto(readSize()).fold(0, (acc, _) -> acc + attempt(n)).show())
+    Console.printLine(upto(readSize()).fold(0, (acc, i) -> acc + attempt(n, i)).show())

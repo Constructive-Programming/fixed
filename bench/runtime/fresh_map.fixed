@@ -1,4 +1,8 @@
-// Control for shared_map: the same work on a fresh list each round (every test passes).
+// The fused counterpart of shared_map: the same map and checksum, on a fresh list each round.
+// `bump_sum` folds its fresh argument once, so it is inlined and fused with the `unfold` and the
+// `map` (Rule 7.4.b.1): no list is built. Against shared_map, which must copy its kept list, it
+// measures what fusion saves; it is no longer a control for reuse. Each round's checksum starts at
+// the round's index, so no round computes what another did.
 // Size: fresh list of n mapped, r times; input: n (10,000), r (200)
 use std.io.Console
 
@@ -20,9 +24,10 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
-fn bump_sum(xs: List of u64) -> u64 = xs.map((x) -> x + 1).fold(0, (a, x) -> a + x)
+// A checksum, not a sum: clang replaces a fused loop that only adds by its closed form.
+fn bump_sum(xs: List of u64, start: u64) -> u64 = xs.map((x) -> x + 1).fold(start, (a, x) -> (a * 31 + x) % 1000003)
 
 fn main() -> () with Console =
     let n = readSize()
-    let t = upto(readSize()).fold(0, (acc, _) -> acc + bump_sum(upto(n)))
+    let t = upto(readSize()).fold(0, (acc, i) -> acc + bump_sum(upto(n), i))
     Console.printLine((t + upto(n).fold(0, (a, x) -> a + x)).show())

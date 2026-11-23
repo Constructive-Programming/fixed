@@ -1,32 +1,20 @@
-/* records.fixed: r times, a list of n orders built, each discounted, and the prices totalled. An
- * order is inline in its list node (Fixed's `Order` is a cell of its own, which inline layout would
- * remove); the discount is in place, as Fixed reuses both cells. The note is a static string. */
+/* records.fixed: r times, n orders built, those of more than 3 items discounted, and the prices
+ * totalled. The list is a counted loop (Fixed inlines `total` and fuses it with the `unfold` and
+ * the `map`, Rule 7.4.b.1) and an order a struct value; Fixed allocates each `Order` as a cell
+ * and rebuilds it in place, which inline layout would remove. The note is a static string. */
 #include "bench.h"
 
 struct order { uint64_t id; double price; uint64_t qty; const char *note; };
 
-struct list { struct order head; struct list *tail; };
-
-static struct list *orders(uint64_t n) {
-    struct list *head = NULL, **tail = &head;
-    for (uint64_t i = 0; i < n; i++) {
-        struct list *c = malloc(sizeof *c);
-        *c = (struct list){{i, 1.5, i % 7, "standard"}, NULL};
-        *tail = c;
-        tail = &c->tail;
-    }
-    return head;
+static struct order discount(struct order o) {
+    return (struct order){o.id, o.qty > 3 ? o.price * 0.9 : o.price, o.qty, o.note};
 }
 
 static double round_(uint64_t n) {
-    struct list *os = orders(n);
-    for (struct list *c = os; c; c = c->tail) c->head.price = c->head.price * 0.9;
     double acc = 0.0;
-    while (os) {
-        struct list *next = os->tail;
-        acc = acc + os->head.price * 2.0;
-        free(os);
-        os = next;
+    for (uint64_t i = 0; i < n; i++) {
+        struct order o = discount((struct order){i, 1.5, i % 7, "standard"});
+        acc = acc + o.price * 2.0;
     }
     return acc;
 }

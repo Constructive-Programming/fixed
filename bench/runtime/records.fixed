@@ -1,5 +1,8 @@
-// Records: a list of n orders, each rebuilt with one field changed, then totalled; r times.
-// Measures record allocation (reuse, inline layout).
+// Records: n orders, those of more than 3 items rebuilt with a discounted price, then totalled; r
+// times. `total` folds its fresh argument once and is fused with the `unfold` and the `map` (Rule
+// 7.4.b.1): no list is built, and each step allocates its `Order`, which `discount` rebuilds in
+// place. The discount depends on the order, so the total is not a constant clang can fold.
+// Measures record allocation (reuse, inline layout: the `Order` cell is what it would remove).
 // Size: n orders, r times; input: n (10,000), r (100)
 use std.io.Console
 
@@ -25,7 +28,7 @@ fn orders(n: u64) -> List of Order =
     )
 
 fn discount(o: Order) -> Order =
-    Order.Order(o.id, o.price * 0.9, o.qty, o.note)
+    Order.Order(o.id, if o.qty > 3: o.price * 0.9 else: o.price, o.qty, o.note)
 
 fn total(os: List of Order) -> f64 =
     os.fold(0.0, (acc, o) -> acc + o.price * 2.0)

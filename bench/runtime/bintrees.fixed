@@ -1,7 +1,10 @@
-// Binary trees: unfold a complete tree of depth d, fold it to its node count.
-// Size: complete tree of depth d (2^(d+1) − 1 nodes and leaves); input: d (20)
+// Binary trees: unfold a complete tree of depth d, fold it to its node count and to its height.
+// Two folds read the tree, so it must exist: a single fold of a fresh tree is fused (Rule
+// 7.4.b.1, through the inlined consumer) and builds nothing.
 // Measures allocation and freeing of many small nodes (regions, packed layout and
-// tree-fold parallelism later).
+// tree-fold parallelism later). Each `Node` is two cells today: the layer the `unfold` step
+// returns and the node itself (C allocates one).
+// Size: complete tree of depth d (2^(d+1) − 1 nodes and leaves); input: d (20)
 use std.io.Console
 
 // The sizes: each line of standard input is a number (0 if it is not one).
@@ -29,5 +32,9 @@ fn make(depth: u64) -> Tree =
 fn count(t: Tree) -> u64 =
     t.fold(() -> 1, (l, r) -> l + r + 1)
 
+fn height(t: Tree) -> u64 =
+    t.fold(() -> 0, (l, r) -> (if l > r: l else: r) + 1)
+
 fn main() -> () with Console =
-    Console.printLine(count(make(readSize())).show())
+    let t = make(readSize())
+    Console.printLine(count(t).show().concat(" ").concat(height(t).show()))
