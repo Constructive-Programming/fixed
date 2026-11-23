@@ -122,10 +122,13 @@ class VersionSuite extends munit.FunSuite:
     val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "runtime", "records.fixed"))
     val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("records.fixed", src)))
     val map = "List of A.map[R]"
-    val size = Core.lets(Backend.core(unit).fold(ds => fail(s"$ds"), identity).find(_.name == map).get.body).size
+    val size =
+      Core.lets(Backend.analyse(unit, fusion = false).fold(ds => fail(s"$ds"), _.fns).find(_.name == map).get.body).size
 
-    /** Room for the clone of the type axis at `Order` and one clone of the ownership axis. */
-    val a = Backend.analyse(unit, 2 * size).fold(ds => fail(s"$ds"), identity)
+    /** Room for the clone of the type axis at `Order` and one clone of the ownership axis; unfused,
+      * since [[Fusion]] inlines `total` and builds no list.
+      */
+    val a = Backend.analyse(unit, 2 * size, fusion = false).fold(ds => fail(s"$ds"), identity)
     assertEquals(
       a.candidates(map).map(c => c.key -> c.reason),
       List("Order,Order" -> "", "Order,Order 0:List of Order#1,cell" -> "unused")

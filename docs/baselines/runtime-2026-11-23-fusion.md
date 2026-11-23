@@ -71,7 +71,7 @@ one loop step deeper.
 |---|---|
 | A step or `map` function with an effect in its row | The steps would run between the fold's callbacks instead of before them, and output would change order. The rule says nothing about effects: question 1 below. |
 | A right `fold` (Rule 7.4.a) of a list whose cells hold an element | The callbacks run from the last element; without the list the elements must be kept somewhere: native stack (against Rule 7.4.b.3) or a heap stack (an allocation per element). |
-| A `fold` of a parameter: `count(make(20))` in `bintrees`, `total(orders(…))` in `records` | Condition 1 asks for the result of an `unfold` consumed by a `fold`; a call in between is neither. It would need the consumer inlined too, which is not built. |
+| A `fold` of a parameter: `count(make(20))` in `bintrees`, `total(orders(…))` in `records` | Condition 1 asks for the result of an `unfold` consumed by a `fold`; a call in between is neither. It would need the consumer inlined too, which is not built. Built later the same day: "Consumers" below. |
 | A right `fold` of linear data whose recursive variant holds more than `Self` (a list's, above); a `fold` of data that mentions itself other than as `Self` (a rose tree); `map`s before a derived `fold` | No fused form is built for these shapes. |
 | A list used twice, returned, captured or passed on | Condition 2 of the rule. |
 | `para` (Rule 7.4.g, outside Rule 7.4.b.1) | Its callbacks receive the original sub-structure. |
@@ -179,6 +179,7 @@ work), where the estimate kept it on the heap. No gap remains to explain.
 ## Not built
 
 - Fusion of a fold of a parameter (`bintrees`: `count(make(20))`); the consumer would need inlining.
+  Built later the same day: "Consumers" below.
 - A right fold of a list (no fused form within Rule 7.4.b.3 without an allocation per element).
 - `para`; `unfoldN` (not built); no derived conversion such as `toNat` exists yet.
 - A nested `fn` as step or `map` function (its row is not recorded).
@@ -187,3 +188,137 @@ work), where the estimate kept it on the heap. No gap remains to explain.
   per step, and a step's layer a cell per step.
 - `Memory`'s fork facts and carried-accumulator facts recognise derived loops by name; a fused tree
   loop is not reported as a fork site, and an allocation kept by a fused loop is reported "at 0".
+
+## Consumers: a fold of a parameter (2026-11-23, later)
+
+The case above that was not built: the `fold` is in another function, which receives the structure
+as a parameter (`count(make(20))` in `bintrees` and `scratch_tree`, `total(orders(…).map(…))` in
+`records`, `total(upto(…))` under a `handle` in `fail_chain`, `bump_sum(upto(…))` in `fresh_map`).
+The pass now inlines that function, a **consumer**, at the call, and then fuses the site as above.
+Commit: the one that adds this section, on `kryptt/v-param`.
+
+**Condition.** At `let r = c(args)` in a function `f`, `c` is inlined when all of these hold
+(`Fusion.consumed`):
+
+1. `c` is a known function (a call of a lowered function, not a derived member), monomorphic (no
+   witness or table among its parameters or lets), and does not reach itself through calls or its
+   closures;
+2. an argument `xs` is a variable bound by a call (a producer: an `unfold`, a builder, derived
+   `map`s of either, or a transformer, below) and occurs once in `f`;
+3. `c`'s body, its parameters replaced by the arguments, has on its spine (not inside a branch) a
+   let that is a fusible site (conditions 1 to 5 above) whose producer chain is `xs`'s; since the
+   inlined body is counted again, the parameter occurs once in `c` and nowhere else;
+4. every let of `c` before that site is a `Move`, a scalar operation other than a division, a
+   constructor, a field read or a closure, or a `map` the fusion removes: lets without effects
+   that cannot panic, so moving the producer's steps after them changes nothing observable;
+5. `c`'s body ends in a value of the call's type (not the unit of dead code after an abort).
+
+What follows the fold in `c` is any code, effects included, and stays where it was. Nothing is
+inlined unless the fold then fuses: where the argument is not a fresh producer (a list kept for
+later, a parameter, a list used twice) nothing would be gained.
+
+**Transformer.** A function whose body is `let`s without effects then one derived `map` of a
+parameter (`fn doubled(xs) = xs.map((x) -> x * 2 + 1)`) is inlined like a builder when that
+parameter occurs once in it and its argument, used once in the caller, is itself a producer:
+`sum(doubled(upto(n)))` is one loop. It is the builder rule with a `map` where the `unfold` was,
+about ten lines (`Fusion.builder`). `records` does not need it (its `map` is at the call site);
+it is built because it was as small as the other two.
+
+**Effects.** The fold's functions may have any effect, as before. A consumer with `Fail` in its row,
+called in a `handle` (`fail_chain`), is inlined into the handle's subject, which is a function of
+its own (`Rhs.Catch`): an abort inside the fused loop returns from the loop and from the subject,
+as it returned from the consumer before, and the handler reads the same payload.
+`fusion_params.fixed` aborts part way through a list fold and through a tree fold, with a record
+accumulator, and compares the payload with the unfused build; every build checks that nothing leaks.
+
+**Clone requests and reuse.** Clone requests made in a consumer's body follow it into its caller,
+and from there into any loop the caller is inlined into (the moved requests are now followed
+transitively). A record accumulator in an inlined consumer is the loop's accumulator, so it is
+rebuilt in place as before: `fusion_record` (EmitSuite) pins 1,000 reuses without a test by
+default and after one with `--no-specialise`, and 2 allocations. A fused loop called from several
+functions (a consumer's own loop, copied into a caller) counts as mandatory where any caller is
+(`Specialise`).
+
+**Division in a builder's lets.** Review found that a builder's or transformer's lets are moved to
+the fold, after effects the caller performs in between: a division by zero there panicked before
+those effects and now after them. A `let` with a division or remainder now stops a builder, a
+transformer and the lets before a consumer's fold (`Fusion.plain`); a step that divides is still
+fused (condition 3 above, and open question 2).
+
+**Not inlined, and why.**
+
+| Case | Why |
+|---|---|
+| The argument is not a fresh producer: a variable used again (`shared_map`'s `bump_sum(base)`), a parameter, a list kept | No structure disappears; inlining would only copy code. |
+| The parameter is used twice in the consumer, or captured | Condition 2 of the rule: the structure is observed twice. |
+| A consumer that reaches itself, or a generic one | Bounded like the builder: inlining stays a substitution, and a generic consumer would have to be inlined after specialisation. |
+| The fold inside a branch of the consumer, or after a call or a division in it | The steps would run after effects that ran before them unfused (condition 4). |
+| `map`s before a derived `fold` of a tree; a right `fold` of a list | Unchanged: no fused form (above). Neither falls out of consumer inlining. |
+
+**Rule 7.4.b.1, condition 1.** A fold in a called function is still exactly one `fold`, but the
+structure is "consumed" by the call, not by the fold, so as written the rule does not obviously
+cover it; the builder got a clause for the same reason. *Proposal* (not applied to the rule):
+
+> 1. The result of an `unfold`, of a conversion the compiler derives from one, such as `toNat`, or
+> of a builder, is consumed by exactly one `fold`, either directly or as the argument of a call of
+> a **consumer**: a function declared in the same package that does not reach itself and whose
+> body, after `let`s without effects, consumes that parameter by such a `fold` and uses it nowhere
+> else. Derived `map`s of a list may stand between the two, at the call, in the consumer, or as
+> the body of a function between them (a **transformer**, `fn doubled(xs) = xs.map(…)`).
+
+Built: only for a monomorphic consumer and transformer, without a check of the package.
+
+### Benchmarks
+
+Base: `bdbe596` (`/var/tmp/fixed-bench/z` and `zn`, numbers in `z.txt`), measured again
+in the same session, interleaved with the new builds. Instructions (M, deterministic), minimum
+cycles of 5 (M), heap allocations (from a `--stats` build; the same in both modes), peak RSS (KiB,
+`/usr/bin/time`). Cycles under 2 M are given to two decimals.
+
+| Program | Mode | Instructions base → new | Cycles base → new | Allocations base → new | Peak RSS base → new |
+|---|---|---:|---:|---:|---:|
+| `bintrees` | default | 330.01 → 0.19 | 176.4 → 0.25 | 2,097,151 → 1 | 34,412 → 1,916 |
+| | `--no-specialise` | 355.17 → 0.19 | 178.8 → 0.26 | same | 33,628 → 1,948 |
+| `nat_loop` | default | 0.19 → 0.19 | 0.27 → 0.26 | 1 → 1 | 1,948 → 1,876 |
+| | `--no-specialise` | 0.19 → 0.19 | 0.27 → 0.27 | same | 1,912 → 1,992 |
+| `list_pipeline` | default | 0.19 → 0.19 | 0.26 → 0.27 | 1 → 1 | 1,936 → 1,848 |
+| | `--no-specialise` | 0.19 → 0.19 | 0.27 → 0.27 | same | 1,904 → 1,892 |
+| `records` | default | 533.62 → 63.25 | 102.0 → 13.0 | 3,000,101 → 1,000,001 | 2,680 → 1,952 |
+| | `--no-specialise` | 576.62 → 130.25 | 120.6 → 21.6 | same | 2,668 → 1,908 |
+| `fail_chain` | default | 416.31 → 0.19 | 99.7 → 0.26 | 4,000,201 → 1 | 2,208 → 1,916 |
+| | `--no-specialise` | 466.31 → 0.19 | 136.6 → 0.27 | same | 2,156 → 1,884 |
+| `shared_map` | default | 326.60 → 326.60 | 83.2 → 82.7 | 2,020,002 → 2,020,002 | 2,468 → 2,508 |
+| | `--no-specialise` | 366.86 → 366.86 | 117.0 → 116.3 | same | 2,412 → 2,412 |
+| `fresh_map` | default | 586.40 → 0.19 | 153.9 → 0.27 | 4,000,201 → 1 | 2,212 → 1,920 |
+| | `--no-specialise` | 672.41 → 0.19 | 231.8 → 0.26 | same | 2,152 → 1,916 |
+| `acc_loop` | default | 0.19 → 0.19 | 0.27 → 0.26 | 2 → 2 | 1,912 → 1,916 |
+| | `--no-specialise` | 76.19 → 76.19 | 40.7 → 39.2 | same | 1,940 → 1,900 |
+| `points` | default | 5.69 → 5.69 | 1.70 → 1.63 | 1 → 1 | 1,900 → 1,952 |
+| | `--no-specialise` | 5.69 → 5.69 | 1.63 → 1.67 | same | 1,880 → 1,896 |
+| `temps` | default | 62.19 → 62.19 | 9.79 → 9.53 | 1 → 1 | 1,920 → 1,896 |
+| | `--no-specialise` | 62.19 → 62.19 | 9.47 → 9.45 | same | 1,928 → 1,996 |
+| `scratch_tree` | default | 377.81 → 0.19 | 83.8 → 0.26 | 2,520,001 → 1 | 1,896 → 1,916 |
+| | `--no-specialise` | 406.93 → 0.19 | 82.0 → 0.25 | same | 1,884 → 1,920 |
+
+Programs whose sites are unchanged (`nat_loop`, `list_pipeline`, `shared_map`, `acc_loop`, `points`,
+`temps`) match base to within 0.001 M instructions; their cycle and RSS differences are noise.
+
+**What moved.** `bintrees`, `scratch_tree`, `fail_chain` and `fresh_map` are now fused throughout
+and, like `nat_loop` and `list_pipeline` before them, no longer measure what they were written
+for: 0.19 M instructions is the process alone. In `bintrees` the fused tree loop is a recursive
+function over the seed whose two calls take the same seed (`Node(d - 1, d - 1)`), so `clang`
+merges them and `count(make(20))` is 20 calls. `fail_chain`'s loop, with the runtime inlined into
+the plain build, is folded by `clang` to the abort it always reaches. `records` keeps its
+1,000,000 `Order`s, one per step, each rebuilt in place by `discount`; its lists, layers and
+closures are gone: 2,000,100 fewer allocations, 8.4× fewer instructions. `shared_map` is unchanged:
+`base` is kept, so `bump_sum(base)` is not inlined. A benchmark that should keep measuring cells,
+trees or aborts needs input the compiler cannot see; the benchmark rewrite in progress elsewhere
+(sizes read from input) gives that.
+
+**A fused tree, per node.** To measure the cost of the fused tree form where `clang` cannot merge
+the calls, `bintrees` with the seed's low bit marking the side (`Node((d - 1) * 2, (d - 1) * 2 + 1)`,
+the same 2,097,151 nodes): fused, 23.78 M instructions and 6.2 M cycles, 11.2 instructions and 2.9
+cycles a node, no allocation (the printed string only) and peak RSS of the process; unfused
+(`--no-fusion`), 340.5 M instructions and 181.5 M cycles, 162 instructions and 87 cycles a node, and
+two allocations a `Node`. What remains per node is one native call (the tree form takes one frame
+per level, Rule 7.4.b.3), the step's comparison and arithmetic, and the callback's addition.

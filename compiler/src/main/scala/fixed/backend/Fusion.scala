@@ -16,7 +16,8 @@ import fixed.util.Span
   *   1. `let xs = D.unfold(seed, step)`, or `let xs = b(args)` for a builder `b` ([[builder]]),
   *      optionally followed by derived `map`s of linear data, each `let ys = xs.map(g)`, and the
   *      last of them consumed as the receiver of a derived `fold` (Rule 7.4.a) or a left fold of
-  *      the same data type `D`;
+  *      the same data type `D`; the fold may be in a function `xs` is passed to, inlined first
+  *      ([[consumed]]), and a `map` in one between ([[builder]]);
   *   2. each of `xs`, `ys`, … occurs exactly once in the function (its receiver position);
   *   3. the step and every `map` function have an empty effect row: they are lambdas typed pure,
   *      or function values whose arrow type has no effect. The steps then run at the fold, between
@@ -44,7 +45,7 @@ private[backend] trait Fusion:
   /** The code of each lambda whose effect row is empty. */
   private[backend] val pureCode = mutable.Set.empty[String]
 
-  /** The fused loops each closure's code is inlined into. */
+  /** The fused loops each closure's code is inlined into, and the callers each consumer is. */
   private val inlinedInto = mutable.Map.empty[String, Set[String]].withDefaultValue(Set.empty)
 
   /** A function argument of a site: `arg` at the caller; with `code`, the closure's code, its
@@ -95,7 +96,8 @@ private[backend] trait Fusion:
   private[backend] def fuse(): Unit =
     if fuseAll(found = false) then
       val live = Core.reach(Set("main"), fns)
-      val moved = requests.toList.flatMap(r => (r.owner :: inlinedInto(r.owner).toList).map(o => r.copy(owner = o)))
+      def into(o: String): Set[String] = inlinedInto(o).flatMap(t => into(t) + t)
+      val moved = requests.toList.flatMap(r => (into(r.owner) + r.owner).toList.map(o => r.copy(owner = o)))
       requests.clear()
       requests ++= moved.filter(r =>
         live(r.owner) && fns.get(r.owner).exists(f =>
@@ -116,7 +118,67 @@ private[backend] trait Fusion:
   private def fused(f: Fn): Option[Fn] =
     val lets = Core.lets(f.body)
     val view = View(lets.map((x, r) => x.name -> r).toMap, counts(f.body))
-    lets.iterator.flatMap((r, rhs) => site(r, rhs, view)).flatMap(rewrite(f, _)).nextOption()
+    lets.iterator.flatMap((r, rhs) => site(r, rhs, view).flatMap(rewrite(f, _)).orElse(consumed(f, r, rhs, view)))
+      .nextOption()
+
+  /** `f` with the call `r = c(args)` of a consumer `c` inlined, if a fold in it then fuses. `c` is
+    * known, monomorphic, binds no witness or table, does not reach itself, and returns at the end of
+    * its body a value of the call's type. An argument `xs` is bound by a call (a producer, see
+    * [[producer]]) and occurs once in `f`; in `c`'s body, its parameters replaced by the arguments,
+    * a let on its spine (not in a branch) is a site ([[site]]) whose producer chain removes `xs`,
+    * so the parameter occurs once in `c` too; every let before that one is a `Move`, `Prim`, `Con`,
+    * `Field` or closure, or one the fusion removes. What follows the fold is any code. Inlined
+    * only where the fold fuses: elsewhere nothing would be gained.
+    */
+  private def consumed(f: Fn, r: Var, rhs: Rhs, view: View): Option[Fn] =
+    rhs match
+      case Rhs.Call(g, as, false) if !derivedKinds.contains(g) =>
+        val produced = as.collect { case v: Var if view.once(v) => v.name }.filter(n =>
+          view.defs.get(n).exists {
+            case _: Rhs.Call => true
+            case _           => false
+          }
+        ).toSet
+        def spine(e: Expr): List[(Var, Rhs)] =
+          e match
+            case Expr.Let(x, q, b) => (x, q) :: spine(b)
+            case _                 => Nil
+        def bound(e: Expr, b: Expr): Option[Expr] =
+          e match
+            case Expr.Let(x, q, rest)            => bound(rest, b).map(Expr.Let(x, q, _))
+            case Expr.Ret(a) if a.tpe == r.ctype => Some(Expr.Let(r, Rhs.Move(a), b))
+            case _                               => None
+        val folds = (e: Expr) =>
+          spine(e).exists {
+            case (_, Rhs.Call(u, _, false)) =>
+              derivedKinds.get(u).exists((k, _) => k == Kind.Fold || k == Kind.FoldLeft)
+            case _ => false
+          }
+        fns.get(g).filter(c =>
+          produced.nonEmpty && c.params.size == as.size && folds(c.body) && bound(c.body, c.body).isDefined &&
+            !(c.params ++ Core.lets(c.body).map(_._1)).exists(hidden) &&
+            !Core.reach(Core.callees(c.body), fns).contains(g)
+        ).flatMap { c =>
+          val body = rename(c.body, c.params.zip(as).toMap)
+          def place(e: Expr): Expr =
+            e match
+              case Expr.Let(`r`, _, b) => bound(body, b).getOrElse(e)
+              case Expr.Let(x, q, b)   => Expr.Let(x, q.mapBranches(place), place(b))
+              case _                   => e
+          val inlined = f.copy(body = place(f.body))
+          val lets = Core.lets(inlined.body)
+          val within = View(lets.map((x, q) => x.name -> q).toMap, counts(inlined.body))
+          val ls = spine(body)
+          ls.indices.iterator.flatMap { i =>
+            site(ls(i)._1, ls(i)._2, within).filter(s =>
+              s.dropped.exists(produced) && ls.take(i).forall((y, q) => s.dropped(y.name) || plain(q, closures = true))
+            )
+          }.nextOption().flatMap(rewrite(inlined, _)).map { g =>
+            inlinedInto(c.name) = inlinedInto(c.name) + f.name
+            g
+          }
+        }
+      case _ => None
 
   private def counts(e: Expr): Map[String, Int] =
     Core.operands(e).flatMap(Core.vars).groupMapReduce(_.name)(_ => 1)(_ + _)
@@ -164,7 +226,7 @@ private[backend] trait Fusion:
         stages.map((g, out) => (g, out.getOrElse(CType.Unit))),
         consumer,
         init,
-        p.dropped ++ inlined.filter(n => view.uses.get(n).contains(1)),
+        p.dropped ++ inlined.filter(n => view.uses.get(n).contains(1) && !p.prefix.exists((_, q) => reads(q, n))),
         p.prefix.filterNot((x, _) => inlined.contains(x.name))
       )
     }
@@ -189,7 +251,7 @@ private[backend] trait Fusion:
         case (Some((Kind.Map, `data`)), List(ys: Var, f)) if view.once(ys) =>
           producer(ys, data, view).map(p => p.copy(maps = p.maps :+ (f, xs), dropped = p.dropped + xs.name))
         case (Some(_), _) => None
-        case (None, _)    => builder(g, as, data).map(_.copy(dropped = Set(xs.name)))
+        case (None, _)    => builder(g, as, data, view).map(p => p.copy(dropped = p.dropped + xs.name))
     }
 
   /** A builder: a known, monomorphic, non-recursive function `g` whose body is lets of `Move`,
@@ -197,8 +259,10 @@ private[backend] trait Fusion:
     * result it returns. Its body, with `args` for its parameters, is inlined at the fold: the lets
     * before the fold (so they too run there), the `unfold` fused. Rule 7.4.b.1 speaks of the result
     * of an `unfold`; this inlining, which changes no meaning, is what brings `upto(n).fold(…)` under it.
+    * A transformer is the same with one derived `map` of a parameter in place of the `unfold`; the
+    * parameter occurs once in it, and its argument, once in the caller, is itself a producer.
     */
-  private def builder(g: String, args: List[Atom], data: SymbolId): Option[Producer] =
+  private def builder(g: String, args: List[Atom], data: SymbolId, view: View): Option[Producer] =
     fns.get(g).filter(b =>
       b.params.size == args.size && !b.params.exists(hidden) && !Core.reach(Core.callees(b.body), fns).contains(g)
     ).flatMap { b =>
@@ -206,15 +270,32 @@ private[backend] trait Fusion:
       val uses = counts(body)
       def chain(e: Expr, lets: List[(Var, Rhs)]): Option[Producer] =
         e match
-          case Expr.Let(t, Rhs.Call(u, as, false), Expr.Ret(y))
-              if y == t && derivedKinds.get(u).contains((Kind.Unfold, data)) && as.sizeIs >= 2 =>
-            Some(Producer(as(as.size - 2), as.last, t, Nil, Set.empty, lets.reverse))
-          case Expr.Let(x, rhs @ (_: Rhs.Move | _: Rhs.Prim | _: Rhs.Con | _: Rhs.Field), next) =>
-            chain(next, (x, rhs) :: lets)
+          case Expr.Let(t, call @ Rhs.Call(u, as, false), Expr.Ret(y)) if y == t && as.sizeIs >= 2 =>
+            derivedKinds.get(u) match
+              case Some((Kind.Unfold, `data`)) =>
+                Some(Producer(as(as.size - 2), as.last, t, Nil, Set.empty, lets.reverse))
+              case Some((Kind.Map, _)) if Core.vars(as(as.size - 2)).forall(v => uses.get(v.name).contains(1)) =>
+                producer(t, data, view.copy(defs = view.defs + (t.name -> call))).map(p =>
+                  p.copy(prefix = p.prefix ++ lets.reverse)
+                )
+              case _ => None
+          case Expr.Let(x, rhs, next) if plain(rhs, closures = false)              => chain(next, (x, rhs) :: lets)
           case Expr.Let(x, rhs: Rhs.Closure, next) if uses.get(x.name).contains(1) => chain(next, (x, rhs) :: lets)
           case _                                                                   => None
       chain(body, Nil)
     }
+
+  /** A `Move`, `Prim` but a division, `Con` or `Field`, or with `closures` a closure: a let without
+    * effects that cannot panic, so it may run later than written.
+    */
+  private def plain(rhs: Rhs, closures: Boolean): Boolean =
+    rhs match
+      case Rhs.Prim(PrimOp.Div | PrimOp.Rem, _)                  => false
+      case _: Rhs.Move | _: Rhs.Prim | _: Rhs.Con | _: Rhs.Field => true
+      case _: Rhs.Closure                                        => closures
+      case _                                                     => false
+
+  private def reads(rhs: Rhs, n: String): Boolean = Core.atoms(rhs).flatMap(Core.vars).exists(_.name == n)
 
   private def hidden(v: Var): Boolean = v.ctype == CType.Witness || v.ctype == CType.Table
 

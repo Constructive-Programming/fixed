@@ -93,56 +93,57 @@ class EmitSuite extends munit.FunSuite:
     List("reuse_excl", "reuse_test_pass", "reuse_test_fail", "wops").map(counts(_))
 
   /** [[sites]] of each benchmark in the default mode and with `--no-specialise`: that a clone runs,
-    * not only that it is in the IR. `records` reuses its list cells without a test; its `Order` cells, results of a closure, after one.
+    * not only that it is in the IR.
     *
     * Fused sites ([[Fusion]], Rule 7.4.b.1) build no list, so they reverse nothing, and their loops
-    * are built at the site's types in every mode, so they call no witness. Against the unfused
-    * counts, a fused `upto(n).fold` in `main` removes n reuses (its reversal: without a test by
-    * default, after one with `--no-specialise`) and 4n witness calls with `--no-specialise`:
-    * `records` 100 and 400, `fail_chain`, `shared_map` 200 and 800, `scratch_tree` 20,000 and
-    * 80,000, `fresh_map` (both of `main`'s, 200 + 10,000) 10,200 and 40,800. `nat_loop`,
-    * `list_pipeline`, `points` and `temps` are fused throughout and reuse nothing. In `acc_loop`
-    * only `step`'s `Acc` is reused, 2,000,000 times: by default without a test, the loop owning its
-    * accumulator alone, and after one with `--no-specialise`. `bintrees`' fold and `records`',
-    * `fail_chain`'s, `shared_map`'s and `fresh_map`'s inner ones consume a parameter, and are not fused.
+    * are built at the site's types in every mode, so they call no witness. A consumer (a function
+    * folding its parameter) called with a fresh `unfold` is inlined and its fold fused: `bintrees`'
+    * and `scratch_tree`'s `count`, `records`' and `fail_chain`'s `total`, `fresh_map`'s `bump_sum`.
+    * So `nat_loop`, `list_pipeline`, `points`, `temps`, `bintrees`, `scratch_tree`, `fail_chain`
+    * and `fresh_map` are fused throughout and reuse nothing. `records`: each `Order` the step
+    * builds is passed, owned alone, to `discount`, which rebuilds it in place, 100 × 10,000 times:
+    * by default without a test (its exclusive version), after one with `--no-specialise`.
+    * `acc_loop`: only `step`'s `Acc` is reused, 2,000,000 times, the same way. `shared_map`'s
+    * `bump_sum(base)` is not inlined (`base` is a list kept for later, not a fresh producer); it
+    * keeps its unfused counts but those of `main`'s fused `upto(200).fold`: n = 200 fewer reuses
+    * and 4n = 800 fewer witness calls.
     */
   private val reuseSites = Map(
-    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2097150L)),
+    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "records" -> (List(2000000L, 2000000L, 0L, 0L), List(0L, 4000000L, 0L, 6000000L)),
-    "fail_chain" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 7998600L)),
+    "records" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 0L)),
+    "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "shared_map" -> (List(2010000L, 0L, 2000000L, 0L), List(0L, 2010000L, 2000000L, 6040000L)),
-    "fresh_map" -> (List(4000000L, 2000000L, 0L, 0L), List(0L, 6000000L, 0L, 12000000L)),
+    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 0L)),
     "points" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2520000L))
+    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L))
   )
 
   /** Allocations of each benchmark in every mode, a fact the design fixes; each ends with its
     * printed string, 1. Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline` and `points` (a `P` of
     * two `u32` is an immediate, Rule CM3.5) allocate nothing else, `acc_loop` its initial `Acc`,
-    * reused by every step. A list built by `upto(n)` costs per element the `Cons` layer its step
-    * returns and the cell, and once `upto`'s closure, 2n + 1. `bintrees`: `count` folds a parameter, so
-    * the tree is built, per `Node` a layer and a cell (a `Leaf` is static), 2 × (2^20 − 1).
-    * `scratch_tree`: the same, 20,000 times at depth 6, 20,000 × 2 × 63. `records`: 100 rounds of
-    * `orders(10000)`, per element a layer, a cell and an `Order`, and the closure, 3 × 10,000 + 1
-    * (`map` reuses). `fail_chain`: 200 × (2 × 10,000 + 1). `shared_map`: `base`, 20,001, and 200 maps
-    * of it, shared so never reused, 200 × 10,000. `fresh_map`: 200 × (2 × 10,000 + 1). Unfused, each
-    * fused `upto(n)` in `main` added 2n + 1, and `shared_map` also the closure of its fold function.
+    * reused by every step. Fused through an inlined consumer: `bintrees` and `scratch_tree` build
+    * no tree (a `Leaf` is static, a `Node` the step returns is never a cell), `fail_chain` and
+    * `fresh_map` no list (the abort's payload is a static string), so each allocates its string
+    * alone. `records`: 100 rounds of 10,000 `Order`s, one per step, which `discount` rebuilds in
+    * place; no list, no layer, no closure, 100 × 10,000. `shared_map`: `base`, per element the
+    * `Cons` layer its step returns and the cell and once `upto`'s closure, 2 × 10,000 + 1, and 200
+    * maps of it, shared so never reused, 200 × 10,000.
     */
   private val allocations = Map(
     "nat_loop" -> 1L,
     "list_pipeline" -> 1L,
     "points" -> 1L,
     "acc_loop" -> 2L,
-    "bintrees" -> (2L * ((1L << 20) - 1) + 1),
-    "scratch_tree" -> (20000L * 2 * 63 + 1),
-    "records" -> (100L * (3 * 10000 + 1) + 1),
-    "fail_chain" -> (200L * (2 * 10000 + 1) + 1),
+    "bintrees" -> 1L,
+    "scratch_tree" -> 1L,
+    "records" -> (100L * 10000 + 1),
+    "fail_chain" -> 1L,
     "shared_map" -> (2L * 10000 + 1 + 200L * 10000 + 1),
-    "fresh_map" -> (200L * (2 * 10000 + 1) + 1)
+    "fresh_map" -> 1L
   )
 
   /** Heap and frame allocations of the benchmarks that place frame cells ([[Frames]]), the same in
@@ -189,17 +190,52 @@ class EmitSuite extends munit.FunSuite:
       assert(loops.nonEmpty && loops.forall(_.contains(".in, %entry ]")), s"$m: a fused loop that does not jump back")
     }
 
-  test("fusion_shapes: which functions call a fused loop"):
-    val src =
-      java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "fusion_shapes.fixed"))
-    modes.foreach { m =>
-      val fns = Native.definitions(ir("fusion_shapes", src, m))
-      val fusing = (f: String) => fns.get(s"@\"fx_u_$f\"").exists(_._2.contains("@\"fx_u_fused."))
-      List("main", "twiceOf", "shape", "labelled", "total", "piped", "nested").foreach(f =>
-        assert(fusing(f), s"$m: $f")
-      )
-      List("noisy", "both", "selfish").foreach(f => assert(!fusing(f), s"$m: $f"))
-    }
+  test("a record accumulator of an inlined consumer is rebuilt in place (Rule 7.4.b.1)"):
+    val src = header + "data B:\n    B(a: u64, b: u64)\n\nfn upto(n: u64) -> List of u64 =\n" +
+      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "fn pair(xs: List of u64) -> u64 =\n    let p = xs.fold(B.B(0, 1), (acc, x) -> B.B(acc.a + x, acc.b + 1))\n" +
+      "    p.a + p.b\n\nfn main() -> () with Console =\n    Console.printLine(pair(upto(1000)).show())\n"
+
+    /** `pair` is inlined into `main` and fused: the initial `B` and the string are allocated, and
+      * each of the 1,000 steps rebuilds the `B` in its cell: by default without a test (the loop
+      * owns it alone), after one with `--no-specialise`; no list, so no witness call.
+      */
+    val counts = check("fusion_record", src, "500501\n", in = modes :+ unfused)
+    modes.foreach(m => assertEquals(counts(m)("allocs"), 2L, m))
+    assertEquals(sites(counts(Mode.Default)), List(1000L, 0L, 0L, 0L))
+    assertEquals(sites(counts(Mode.NoSpecialise)), List(0L, 1000L, 0L, 0L))
+
+  /** Per program of `modes`: the functions that call a fused loop, those that do not, and those
+    * inlined wherever they are called, so no longer emitted (consumers, [[Fusion]]). A `handle`
+    * subject is a function of its own, so `guarded` and `deep` gone is what shows them fused.
+    */
+  private val fusing = List(
+    (
+      "fusion_shapes",
+      List("main", "twiceOf", "shape", "labelled", "total", "piped", "nested"),
+      List("noisy", "both", "selfish"),
+      Nil
+    ),
+    (
+      "fusion_params",
+      List("main", "ofList", "ofTree", "captured", "mapped", "chained", "record", "aliased"),
+      List("kept", "twiceOf", "selfish", "twice", "again"),
+      List("shape", "weighted", "described", "pair", "guarded", "doubled", "both", "deep")
+    )
+  )
+
+  fusing.foreach { (name, yes, no, gone) =>
+    test(s"$name: which functions call a fused loop"):
+      val src = java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", s"$name.fixed"))
+      modes.foreach { m =>
+        val code = ir(name, src, m)
+        val fns = Native.definitions(code)
+        val fusing = (f: String) => fns.get(s"@\"fx_u_$f\"").exists(_._2.contains("@\"fx_u_fused."))
+        yes.foreach(f => assert(fusing(f), s"$m: $f"))
+        no.foreach(f => assert(!fusing(f), s"$m: $f"))
+        gone.foreach(f => assert(!code.contains(s"@\"fx_u_$f\""), s"$m: $f"))
+      }
+  }
 
   test("every benchmark has its reuse sites pinned"):
     assertEquals(programs.collect { case (d, n) if d.endsWith("runtime") => n }.toSet, reuseSites.keySet)
@@ -472,22 +508,25 @@ class EmitSuite extends munit.FunSuite:
       "fn sum(xs: List of u64) -> u64 = xs.fold(0, (a, x) -> a + x)\n\n" +
       "fn main() -> () with Console =\n" +
       "    Console.printLine(sum(upto(4).map((x) -> x * 2)).show())\n"
-    val (default, plain) = (ir("map_reuse", src, Mode.Default), ir("map_reuse", src, Mode.NoSpecialise))
+
+    /** Fused ([[Fusion]]), `sum` is inlined and no list exists; these builds keep the lists. */
+    assert(!ir("map_reuse", src, Mode.Default).contains("mapLoop"))
+    val (kept, keptPlain) = (unfused, Mode.NoSpecialise.copy(fusion = false))
+    val (default, plain) = (ir("map_reuse", src, kept), ir("map_reuse", src, keptPlain))
     assert(default.contains("@\"fx_u_List of u64.mapLoop[u64]#x[") && default.contains("call ptr @fx_reuse_excl("))
     assert(!plain.contains("#x[") && !plain.contains("call ptr @fx_reuse_excl("), plain)
     assert(plain.contains("call ptr @fx_reuse("), plain)
 
-    /** The mapped list goes to `sum`, not to a `fold`, so nothing is fused ([[Fusion]]). Three
-      * loops of four cells each: `unfold`, `map` and the reversal of each. The default mode
+    /** Three loops of four cells each: `unfold`, `map` and the reversal of each. The default mode
       * reuses the cells of both reversals without a test, and those of `map` after a passing one
       * (see VersionSuite, records); the baseline tests every reuse.
       */
-    val counts = check("map_reuse", src, "12\n")
-    assertEquals(sites(counts(Mode.Default)).init, List(8L, 4L, 0L))
-    assertEquals(sites(counts(Mode.NoSpecialise)).init, List(0L, 12L, 0L))
+    val counts = check("map_reuse", src, "12\n", in = List(kept, keptPlain))
+    assertEquals(sites(counts(kept)).init, List(8L, 4L, 0L))
+    assertEquals(sites(counts(keptPlain)).init, List(0L, 12L, 0L))
 
-    /** Ownership clones off: the clone of the type axis stays, so no witness call; every reuse tests. */
-    val typeOnly = Mode.Default.copy(ownership = false)
+    /** Ownership clones off (and fusion): the clone of the type axis stays, so no witness call; every reuse tests. */
+    val typeOnly = kept.copy(ownership = false)
     val off = ir("map_reuse", src, typeOnly)
     assert(
       off.contains("@\"fx_u_List of u64.map[u64]\"") && !off.contains("#x[") && !off.contains("fx_reuse_excl("),

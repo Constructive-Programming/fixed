@@ -44,9 +44,10 @@ object Specialise:
     lower.program.flatMap { fns =>
       val byName = fns.map(f => f.name -> f).toMap
       val depth = Versions.depths(fns)
-      val creator = fns.flatMap(f => built(f).map(_ -> f.name)).toMap
+      val creators = fns.flatMap(f => built(f).map(_ -> f.name)).groupMap(_._1)(_._2)
+      val creator = creators.view.mapValues(_.head).toMap
       def mandatory(f: String): Boolean =
-        lower.fips.contains(f) || lower.typeClones.get(f).exists(forced) || creator.get(f).exists(mandatory)
+        lower.fips.contains(f) || lower.typeClones.get(f).exists(forced) || creators.getOrElse(f, Nil).exists(mandatory)
 
       /** The function whose clone `f`'s code is part of, if any. */
       def cloneOf(f: String): Option[String] =

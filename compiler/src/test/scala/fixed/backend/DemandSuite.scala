@@ -65,8 +65,8 @@ class DemandSuite extends munit.FunSuite:
       "fn main() -> () with Console =\n    Console.printLine(sum(upto(3).map((x) -> x + 1)).show())\n"
     val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", src)))
 
-    /** The mapped list goes to `sum`, not to a `fold`, so it is built ([[Fusion]]). */
-    val t = Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), _.demands)
+    /** Unfused: [[Fusion]] would inline `sum` and build no list. */
+    val t = Backend.analyse(unit, fusion = false).fold(ds => fail(s"lowering failed: $ds"), _.demands)
     val map = t.params.get("List of u64.map[u64]").map(_.head).getOrElse(fail(s"${t.params.keys}"))
     assertEquals(map.root, Demand.Excl)
     assertEquals(map.parts, Map(("List of u64", 0) -> Demand.Own, ("List of u64", 1) -> Demand.Excl))

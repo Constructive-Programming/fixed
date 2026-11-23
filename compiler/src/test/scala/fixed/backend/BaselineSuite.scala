@@ -19,13 +19,13 @@ class BaselineSuite extends munit.FunSuite:
     u
 
   /** `source` lowered with no clone (`--no-specialise`), with the lowering's bookkeeping. */
-  private def lowered(name: String, source: String): (Lower, List[Fn]) =
-    val lower = Lower(unit(name, source))
+  private def lowered(name: String, source: String, fusion: Boolean = true): (Lower, List[Fn]) =
+    val lower = Lower(unit(name, source), fusion = fusion)
     (lower, lower.program.fold(ds => fail(s"$name: ${ds.map(_.message)}"), identity))
 
   /** The functions the default mode builds for `source`. */
-  private def specialised(name: String, source: String): List[Fn] =
-    Backend.analyse(unit(name, source)).fold(ds => fail(s"$name: ${ds.map(_.message)}"), _.fns)
+  private def specialised(name: String, source: String, fusion: Boolean = true): List[Fn] =
+    Backend.analyse(unit(name, source), fusion = fusion).fold(ds => fail(s"$name: ${ds.map(_.message)}"), _.fns)
 
   private def file(path: String): String = Files.readString(Path.of(s"$path.fixed"))
 
@@ -41,8 +41,8 @@ class BaselineSuite extends munit.FunSuite:
     * measured. A fused site ([[Fusion]]) calls none of its `unfold`, `map` and `fold`: `01_basics`
     * reaches only `fibIter` (its `Nat` pair and `printFibs`' list pair are fused), `04_json` not the
     * `Nat` pair of the prelude's `repeatStr`, `nat_loop` and `list_pipeline` nothing. In `bintrees`,
-    * `records` and `fail_chain` a function folds its parameter, which is not fused, and reaches the
-    * same baselines that `main`'s fused site no longer calls.
+    * `records` and `fail_chain` the function folding its parameter is inlined at its call, whose
+    * argument is a fresh `unfold`, and fused too, so they reach none.
     */
   private val programs = List(
     "examples/01_basics" -> 1,
@@ -50,11 +50,11 @@ class BaselineSuite extends munit.FunSuite:
     /** `04_json` declares its own `Json`; the prelude's `satisfies` bodies fill its list tables. */
     "examples/04_json" -> 10,
     "examples/05_phantom_types" -> 14,
-    "bench/runtime/bintrees" -> 2,
+    "bench/runtime/bintrees" -> 0,
     "bench/runtime/nat_loop" -> 0,
     "bench/runtime/list_pipeline" -> 0,
-    "bench/runtime/records" -> 3,
-    "bench/runtime/fail_chain" -> 2
+    "bench/runtime/records" -> 0,
+    "bench/runtime/fail_chain" -> 0
   )
 
   test("every example and benchmark: the baseline versions reached, and no function lowered per instance"):
@@ -68,9 +68,14 @@ class BaselineSuite extends munit.FunSuite:
     val src = file("bench/runtime/records")
     val folds = (fns: List[Fn]) => fns.map(_.name).filter(_.contains(".foldLeft["))
 
-    /** The baseline and the clone at `Order`; `main`'s fold of `upto(100)` is fused ([[Fusion]]). */
-    assertEquals(folds(specialised("records", src)).size, 2)
-    val (_, fns) = lowered("records", src)
+    /** Unfused, since [[Fusion]] inlines `total` and fuses it: the baseline and the clones at
+      * `List of Order` (`total`) and at `List of u64` (`main`'s fold of `upto(100)`).
+      */
+    assertEquals(
+      folds(specialised("records", src, fusion = false)).sorted,
+      List("List of A.foldLeft[R]", "List of Order.foldLeft[f64]", "List of u64.foldLeft[f64]")
+    )
+    val (_, fns) = lowered("records", src, fusion = false)
     assertEquals(folds(fns), List("List of A.foldLeft[R]"))
     val f = named(fns, "List of A.foldLeft[R]")
     assertEquals(f.params.map(_.ctype).take(2), List(CType.Witness, CType.Witness))

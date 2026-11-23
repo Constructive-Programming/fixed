@@ -17,9 +17,9 @@ class MemorySuite extends munit.FunSuite:
     assert(!u.hasErrors, u.diagnostics)
     u
 
-  private def analysed(code: String, body: String, effects: String = "Console"): Analysed =
+  private def analysed(code: String, body: String, effects: String = "Console", fusion: Boolean = true): Analysed =
     val u = unit(code + s"fn main() -> () with $effects =\n    Console.printLine(($body).show())\n")
-    Backend.analyse(u).fold(ds => fail(s"lowering failed: $ds"), identity)
+    Backend.analyse(u, fusion = fusion).fold(ds => fail(s"lowering failed: $ds"), identity)
 
   /** The classes of `fn`'s allocations, in order. */
   private def classes(a: Analysed, fn: String): List[String] =
@@ -59,8 +59,8 @@ class MemorySuite extends munit.FunSuite:
       "fn grow(xs: List of u64) -> u64 = xs.fold(List.Nil, (acc, x) -> List.Cons(x, acc)).length()\n\n" +
       "fn churn(xs: List of u64) -> u64 = xs.fold(List.Cons(0, List.Nil), (acc, x) -> List.Cons(x, List.Nil)).length()\n\n"
 
-    /** Each folds a parameter, so its `foldLeft` carries the accumulator ([[Fusion]] fuses only a list built at the site). */
-    val a = analysed(code, "grow(upto(3)) + churn(upto(3))")
+    /** Each folds a parameter, so its `foldLeft` carries the accumulator (unfused: [[Fusion]] would inline each). */
+    val a = analysed(code, "grow(upto(3)) + churn(upto(3))", fusion = false)
     val carried = (fn: String) =>
       a.memory.allocations(fn).filter(_.escapes.exists { case _: Escape.Carried => true; case _ => false })
     assert(carried("churn").forall(_.cls == LifetimeClass.Heap), carried("churn"))
@@ -73,7 +73,7 @@ class MemorySuite extends munit.FunSuite:
       "        else:\n            Tree.Node(k - 1, k - 1)\n    )\n\n" +
       "fn count(t: Tree) -> u64 = t.fold(() -> 1, (l, r) -> l + r + 1)\n\n" +
       "fn sum(xs: List of u64) -> u64 = xs.fold(0, (a, x) -> a + x)\n\n"
-    val a = analysed(code, "count(make(3)) + sum([1, 2])")
+    val a = analysed(code, "count(make(3)) + sum([1, 2])", fusion = false)
     val fact = (fn: String) => a.memory.forks.find(_._1.startsWith(fn)).flatMap(_._2.headOption).getOrElse(fail(fn))
     assert(fact("count").admissible, fact("count"))
     assert(fact("make").admissible, fact("make"))
