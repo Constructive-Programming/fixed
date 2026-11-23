@@ -13,12 +13,18 @@ import fixed.backend.Atom.Var
   * allocated on the data stack ([[Frames]]). A variable in `bare` holds a frame cell without a count
   * word: its descriptor is at offset 0 and its payload at 8, where a cell with a header has them at
   * 8 and 16. With `internal` off, every function keeps external linkage ([[EmitLLVM.linkage]]).
+  *
+  * A checked integer operation ([[PrimOp.Checked]]) branches to `fx_panic_arith` where a check
+  * fails, or, where `arithmetic` gives the ids of `Overflow` and `DivideByZero` (a `handle` names
+  * one), to `fx_abort_arith`, after which the operation's result is a wrapped value that the test
+  * [[Aborts]] put after it discards.
   */
 final class EmitLLVM(
     bumped: Map[String, Set[String]],
     scoped: Set[String],
     bare: Map[String, Set[String]],
-    internal: Boolean
+    internal: Boolean,
+    arithmetic: Option[(Long, Long)] = None
 ):
   private val out = new StringBuilder
   private val ids = Iterator.from(1)
@@ -444,28 +450,102 @@ final class EmitLLVM(
       line(s"  %${x.name} = $instr")
       label
     (op, t) match
+      case (PrimOp.Checked(inner, at, overflow, zero), CType.Int(bits, signed)) =>
+        checkedOp(x, inner, at, overflow, zero, args, bits, signed, label)
+      case (PrimOp.Checked(inner, _, _, _), _)             => prim(x, inner, args, label)
       case (PrimOp.Div | PrimOp.Rem, CType.Int(_, signed)) =>
-        val n = ids.next()
-        line(s"  %zero.$n = icmp eq $ty ${operand(args(1))}, 0")
-        line(s"  br i1 %zero.$n, label %divzero.$n, label %div.$n")
-        line(s"divzero.$n:")
-        line("  call void @fx_panic_div()")
-        line("  unreachable")
-        line(s"div.$n:")
         val name = if op == PrimOp.Div then "div" else "rem"
-        line(s"  %${x.name} = ${if signed then "s" else "u"}$name $ty $ops")
-        s"div.$n"
+        emit(s"${if signed then "s" else "u"}$name $ty $ops")
       case (PrimOp.Neg, CType.Float(_))   => emit(s"fneg $ty $ops")
       case (PrimOp.Neg, _)                => emit(s"sub $ty 0, $ops")
       case (PrimOp.Not, _)                => emit(s"xor i1 $ops, true")
       case (PrimOp.Widen, CType.Float(_)) => emit(s"fpext $ty $ops to ${EmitLLVM.llType(x.ctype)}")
       case (PrimOp.Convert, _)            =>
         val to = EmitLLVM.llType(x.ctype)
-        emit(x.ctype match { case CType.Int(_, _) => s"trunc i64 $ops to $to"; case _ => s"sitofp i64 $ops to $to" })
+        x.ctype match
+          case CType.Int(64, _) => aliases(x.name) = ops; label
+          case CType.Int(_, _)  => emit(s"trunc i64 $ops to $to")
+          case _                => emit(s"sitofp i64 $ops to $to")
       case (PrimOp.Widen, CType.Int(_, s)) =>
         emit(s"${if s then "sext" else "zext"} $ty $ops to ${EmitLLVM.llType(x.ctype)}")
       case (PrimOp.Eq | PrimOp.Ne, CType.Unit) => emit(s"icmp ${if op == PrimOp.Eq then "eq" else "ne"} i8 0, 0")
       case _                                   => emit(s"${EmitLLVM.instruction(op, t)} $ty $ops")
+
+  /** `x = op(args)` on `bits`-bit integers with the checks `overflow` (Rule E3.6.b: the result is
+    * out of range, `MIN / -1`, a narrowing `fromI64`) and `zero` (a zero divisor); each failure
+    * branches to the abort with kind 0 or 1 and position `at` (none: the one `fx_arith_at` set).
+    */
+  private def checkedOp(
+      x: Var,
+      op: PrimOp,
+      at: String,
+      overflow: Boolean,
+      zero: Boolean,
+      args: List[Atom],
+      bits: Int,
+      signed: Boolean,
+      label: String
+  ): String =
+    val n = ids.next()
+    val ty = s"i$bits"
+    val List(a, b) = (args.map(operand) :+ "").take(2): @unchecked
+    val where = if at.isEmpty then "null" else operand(Atom.StrC(at))
+    val min = if signed then -(BigInt(1) << (bits - 1)) else BigInt(0)
+    val blocks = mutable.ListBuffer(label)
+    def guard(cond: String, kind: Int): Unit =
+      val k = ids.next()
+      line(s"  br i1 $cond, label %fail.$k, label %ok.$k")
+      line(s"fail.$k:")
+      arithmetic match
+        case None =>
+          line(s"  call void @fx_panic_arith(i32 $kind, ptr $where)")
+          line("  unreachable")
+        case Some((o, z)) =>
+          line(s"  call void @fx_abort_arith(i64 ${if kind == 0 then o else z}, i32 $kind, ptr $where)")
+          line(s"  br label %ok.$k")
+      line(s"ok.$k:")
+      blocks += s"ok.$k"
+    op match
+      case PrimOp.Add | PrimOp.Sub | PrimOp.Mul if overflow =>
+        val name = s"${if signed then "s" else "u"}${op.toString.toLowerCase}.with.overflow.$ty"
+        declared(name) = s"declare { $ty, i1 } @llvm.$name($ty, $ty)"
+        line(s"  %ov.$n = call { $ty, i1 } @llvm.$name($ty $a, $ty $b)")
+        line(s"  %${x.name} = extractvalue { $ty, i1 } %ov.$n, 0")
+        line(s"  %ovf.$n = extractvalue { $ty, i1 } %ov.$n, 1")
+        guard(s"%ovf.$n", 0)
+      case PrimOp.Neg if overflow =>
+        line(s"  %ovf.$n = icmp ${if signed then "eq" else "ne"} $ty $a, $min")
+        guard(s"%ovf.$n", 0)
+        line(s"  %${x.name} = sub $ty 0, $a")
+      case PrimOp.Div | PrimOp.Rem =>
+        line(s"  %zero.$n = icmp eq $ty $b, 0")
+        if zero then guard(s"%zero.$n", 1)
+        line(s"  %min.$n = icmp eq $ty $a, $min")
+        line(s"  %m1.$n = icmp eq $ty $b, -1")
+        line(s"  %ovf.$n = and i1 %min.$n, %m1.$n")
+        if overflow && signed then guard(s"%ovf.$n", 0)
+
+        /** After an abort that returns (`fx_abort_arith`), divide by 1: the result is discarded. */
+        val divisor = if arithmetic.isEmpty then b else s"%d.$n"
+        if arithmetic.isDefined then
+          line(s"  %bad.$n = or i1 %zero.$n, %ovf.$n")
+          line(s"  %d.$n = select i1 %bad.$n, $ty 1, $ty $b")
+        val name = if op == PrimOp.Div then "div" else "rem"
+        line(s"  %${x.name} = ${if signed then "s" else "u"}$name $ty $a, $divisor")
+      case PrimOp.Convert if overflow =>
+        x.ctype match
+          case CType.Int(64, _) =>
+            line(s"  %ovf.$n = icmp slt i64 $a, 0")
+            guard(s"%ovf.$n", 0)
+            aliases(x.name) = a
+          case CType.Int(to, toSigned) =>
+            line(s"  %${x.name} = trunc i64 $a to i$to")
+            line(s"  %back.$n = ${if toSigned then "sext" else "zext"} i$to %${x.name} to i64")
+            line(s"  %ovf.$n = icmp ne i64 %back.$n, $a")
+            guard(s"%ovf.$n", 0)
+          case _ => blocks += prim(x, op, args, label)
+      case _ => blocks += prim(x, op, args, label)
+    blocks.last
 
   /** A unit operand used at another type is dead code after an abort or a call of a `-> !`
     * function (`value` returns every unit result as `0`): a zero of that type.
@@ -553,7 +633,8 @@ object EmitLLVM:
   private val always = List(
     "declare void @fx_dup(ptr)",
     "declare void @fx_drop(ptr)",
-    "declare void @fx_panic_div() noreturn",
+    "declare void @fx_panic_arith(i32, ptr) cold noreturn",
+    "declare void @fx_abort_arith(i64, i32, ptr) cold",
     "declare ptr @fx_alloc(i32, i32, i64)",
     "declare ptr @fx_alloc_at(ptr, i32, i32, i64)",
     "declare ptr @fx_frame_alloc(i32, i32, i64)",

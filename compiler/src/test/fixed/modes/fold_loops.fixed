@@ -13,15 +13,15 @@ Chain satisfies Functor
 
 fn upto(n: u64) -> Chain of u64 = Chain.unfold(0, (i) -> if i >= n: Chain.End else: Chain.Link(i, i + 1))
 
-fn sum(xs: Chain of u64) -> u64 = xs.fold(() -> 0, (x, acc) -> x + acc)
+fn sum(xs: Chain of u64) -> u64 with Overflow = xs.fold(() -> 0, (x, acc) -> x + acc)
 
-fn digits(xs: Chain of u64) -> u64 = xs.fold(() -> 0, (x, acc) -> (acc * 10 + x) % 1000000007)
+fn digits(xs: Chain of u64) -> u64 with Overflow = xs.fold(() -> 0, (x, acc) -> (acc * 10 + x) % 1000000007)
 
 fn depth(n: u64) -> Nat = Nat.unfold(n, (k) -> if k == 0: Nat.Zero else: Nat.Succ(k - 1))
 
-fn count(n: Nat) -> u64 = n.fold(() -> 0, (m) -> m + 1)
+fn count(n: Nat) -> u64 with Overflow = n.fold(() -> 0, (m) -> m + 1)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(sum(upto(2000000)).show())
     Console.printLine(count(depth(2000000)).show())
     let xs = upto(5)

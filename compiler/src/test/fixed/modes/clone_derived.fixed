@@ -20,7 +20,7 @@ data Own:
     Own(n: u64)
 
 Own satisfies Clone:
-    fn clone = Own.Own(self.n + 1)
+    fn clone = Own.Own(if self.n < 1000: self.n + 1 else: self.n)
 
 data Wrap:
     Wrap(o: Own, s: String)

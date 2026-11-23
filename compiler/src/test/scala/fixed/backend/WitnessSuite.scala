@@ -266,10 +266,11 @@ class WitnessSuite extends munit.FunSuite:
   private def runWith(name: String, lower: Lower, extra: List[Fn], lets: (Var, Rhs)*) =
     run(name, main(witnesses ++ lets*) :: extra ++ lower.functions)
 
-  test("Numeric.add and Show.show through tables at u8, i64 and f64; a u8 add wraps as the direct one does"):
+  /** The sums fit `u8`: a table entry's overflow check is EmitSuite's `generic_add`. */
+  test("Numeric.add and Show.show through tables at u8, i64 and f64, as the direct one does"):
     val lower = Lower(unit)
     val cases = List(
-      ("u8", Atom.IntC(200, u8), Atom.IntC(100, u8)),
+      ("u8", Atom.IntC(200, u8), Atom.IntC(50, u8)),
       ("i64", Atom.IntC(-7, i64), Atom.IntC(3, i64)),
       ("f64", Atom.FloatC(BigDecimal("1.5"), CType.Float(64)), Atom.FloatC(BigDecimal("0.25"), CType.Float(64)))
     )
@@ -287,7 +288,7 @@ class WitnessSuite extends munit.FunSuite:
       )
     }
     val (out, counts, ir) = runWith("numeric", lower, Nil, lets*)
-    assertEquals(out, "44\n44\n-4\n-4\n1.75\n1.75\n")
+    assertEquals(out, "250\n250\n-4\n-4\n1.75\n1.75\n")
     leakFree(counts)
     assert("call \\S+ @\"fx_u_u8\\.add\"".r.findFirstIn(ir).isEmpty, ir)
     assert(ir.contains("@\"fx_t_u8:Numeric\" = private unnamed_addr constant [11 x { ptr, ptr }]"), ir)
@@ -311,7 +312,7 @@ class WitnessSuite extends munit.FunSuite:
         "le",
         List(Atom.FloatC(BigDecimal("2.5"), CType.Float(64)), Atom.FloatC(BigDecimal("2.5"), CType.Float(64)))
       ),
-      ("u8", u8, "fromI64", List(Atom.IntC(300, i64))),
+      ("u8", u8, "fromI64", List(Atom.IntC(255, i64))),
       ("i64", i64, "negate", List(Atom.IntC(7, i64)))
     )
     val lets = checks.zipWithIndex.flatMap { case ((t, rt, member, args), i) =>
@@ -344,7 +345,7 @@ class WitnessSuite extends munit.FunSuite:
       print(cds)
     )
     val (out, counts, _) = runWith("compare", lower, Nil, lets ++ text*)
-    assertEquals(out, "true\nfalse\ntrue\ntrue\n44\n-7\ntrue\nabcd\n")
+    assertEquals(out, "true\nfalse\ntrue\ntrue\n255\n-7\ntrue\nabcd\n")
     leakFree(counts)
 
   /** `[1, 2, 3]` of `u64` in `xs`: `Cons` (tag 0) cells from the last back to the static `Nil` (tag 1). */

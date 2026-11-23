@@ -38,6 +38,8 @@ private[backend] trait Handlers:
     * function (a `Catch` call); each clause tests whether its effect aborted it.
     */
   private[backend] def handle(h: Trees.HandleExpr, sc: Scope)(k: K): Expr =
+    val arithmetic = Set("Overflow", "DivideByZero")
+    arithHandled ++= h.operationClauses.flatMap(c => globals.get(c.effect).map(symbols.preludeName)).filter(arithmetic)
     val subjectType = typeOf(h.subject, sc)
     val code = s"handle.${ids.next()}"
     val body = owner.withValue(code)(tail(h.subject, sc))

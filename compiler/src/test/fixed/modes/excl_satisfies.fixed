@@ -12,16 +12,16 @@ Stack satisfies Filtering:
         Stack.Push(h, t) => if pred(h): Stack.Push(h, t.filter(pred)) else: t.filter(pred)
         Stack.Empty => Stack.Empty
 
-fn sum(s: Stack of u64) -> u64 =
+fn sum(s: Stack of u64) -> u64 with Overflow =
     match s:
         Stack.Push(h, t) => h + sum(t)
         Stack.Empty => 0
 
-fn build(n: u64) -> Stack of u64 = Stack.Push(n, Stack.Push(n + 1, Stack.Push(n + 2, Stack.Empty)))
+fn build(n: u64) -> Stack of u64 with Overflow = Stack.Push(n, Stack.Push(n + 1, Stack.Push(n + 2, Stack.Empty)))
 
 fn keepOdd(s: Stack of u64) -> Stack of u64 = s.filter((x) -> x % 2 == 1)
 
-fn incs(s: Stack of u64) -> Stack of u64 =
+fn incs(s: Stack of u64) -> Stack of u64 with Overflow =
     match s:
         Stack.Push(h, t) => Stack.Push(h + 1, incs(t))
         Stack.Empty => Stack.Empty
@@ -31,7 +31,7 @@ fn inner(m: Maybe of Stack of u64) -> Stack of u64 =
         Maybe.Just(s) => s
         Maybe.Nothing => Stack.Empty
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(sum(keepOdd(build(1))).show())
     let s = build(1)
     Console.printLine(sum(keepOdd(s)).show())

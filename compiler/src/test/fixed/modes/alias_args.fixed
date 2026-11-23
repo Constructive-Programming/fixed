@@ -11,21 +11,21 @@ data T:
     Leaf
     Node(l: T, r: T)
 
-fn h(n: u64, a: B, b: B) -> u64 with Diverge =
+fn h(n: u64, a: B, b: B) -> u64 with Diverge + Overflow =
     if n == 0:
         let c = B.B(a.a, 5)
         c.a + c.b + 100
     else:
         h(n - 1, a, b) + b.b
 
-fn tree(d: u64, k: B) -> u64 =
+fn tree(d: u64, k: B) -> u64 with Overflow =
     T.unfold(d, (x) -> if x == 0: T.Leaf else: T.Node(x - 1, x - 1)).fold(() -> B.B(k.a, 100).b, (l, r) -> l + r + k.b)
 
-fn nat(d: u64, k: B) -> u64 =
+fn nat(d: u64, k: B) -> u64 with Overflow =
     let r = Nat.unfold(d, (x) -> if x == 0: Nat.Zero else: Nat.Succ(x - 1)).fold(() -> B.B(k.a, 100), (r) -> B.B(r.a + k.b, r.b))
     r.a
 
-fn main() -> () with Console + Diverge =
+fn main() -> () with Console + Diverge + Overflow =
     let k = B.B(1, 2)
     Console.printLine(h(3, k, k).show())
     Console.printLine(tree(2, B.B(1, 2)).show())

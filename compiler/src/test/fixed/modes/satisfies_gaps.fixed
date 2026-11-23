@@ -44,9 +44,9 @@ fn atMost(a: T is Ord, b: T) -> bool = a <= b
 fn val(r: Rev) -> u64 = match r:
     Rev.Rev(v) => v
 
-fn total(xs: is Folding of u64) -> u64 = xs.fold(10, (acc, x) -> acc + x)
+fn total(xs: is Folding of u64) -> u64 with Overflow = xs.fold(10, (acc, x) -> acc + x)
 
-fn optTotal(xs: is Optional of u64) -> u64 = xs.fold(20, (acc, x) -> acc + x)
+fn optTotal(xs: is Optional of u64) -> u64 with Overflow = xs.fold(20, (acc, x) -> acc + x)
 
 fn same(a: T is Eq, b: T) -> bool = a == b
 
@@ -56,7 +56,7 @@ fn two() -> i64 = 2
 
 fn five() -> u64 = 5
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(five().name())
     Console.printLine(named(five()))
     Console.printLine(Cell.Cell(1).second(2, "s".concat("v")))

@@ -1,20 +1,20 @@
 // Generated members (foldLeft, length, map, unfold) over a list whose element is a list.
 use std.io.Console
 
-fn lens(xss: List of A) -> u64 = xss.fold(0, (n, x) -> n + 1)
+fn lens(xss: List of A) -> u64 with Overflow = xss.fold(0, (n, x) -> n + 1)
 
-fn total(xss: List of List of u64) -> u64 = xss.fold(0, (n, xs) -> n + xs.fold(0, (m, x) -> m + x))
+fn total(xss: List of List of u64) -> u64 with Overflow = xss.fold(0, (n, xs) -> n + xs.fold(0, (m, x) -> m + x))
 
 fn len2(xss: List of List of u64) -> u64 = xss.length()
 
-fn inner(xss: List of List of u64) -> List of u64 = xss.map((xs) -> xs.fold(0, (m, x) -> m + x))
+fn inner(xss: List of List of u64) -> List of u64 with Overflow = xss.map((xs) -> xs.fold(0, (m, x) -> m + x))
 
 fn nested(n: u64) -> List of List of u64 =
     List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons([i, i], i + 1))
 
-fn good(xs: List of String) -> u64 = lens([xs, xs])
+fn good(xs: List of String) -> u64 with Overflow = lens([xs, xs])
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let a = [1, 2]
     Console.printLine(lens([a, a, a]).show())
     Console.printLine(total([a, [3]]).show())

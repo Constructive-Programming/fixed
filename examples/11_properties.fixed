@@ -129,14 +129,14 @@ fn insertSorted(
 // runtime fields; the bounds are fixed at the type-application site.
 //
 // `clampDefault` uses the data type's default bounds [16, 24].
-fn clampDefault(value: N is Numeric + Ord) -> Bounded of N =
+fn clampDefault(value: N is Numeric + Ord) -> Bounded of N with Overflow =
     if value < 16: Bounded.Bounded(16)
     else if value > 24: Bounded.Bounded(24)
     else: Bounded.Bounded(value)
 
 // `clampUnit` uses non-default compile-time bounds [0, 10] — a different
 // `Bounded` type.
-fn clampUnit(value: N is Numeric + Ord) -> Bounded of (N, 0, 10) =
+fn clampUnit(value: N is Numeric + Ord) -> Bounded of (N, 0, 10) with Overflow =
     if value < 0: Bounded.Bounded(0)
     else if value > 10: Bounded.Bounded(10)
     else: Bounded.Bounded(value)
@@ -217,15 +217,15 @@ fn clamp(value: N is Numeric + Ord, lo: N, hi: N) -> N is between(lo, hi) =
 fn safeDivide(
     numerator: N is Numeric,
     denominator: N is nonZero(),
-) -> N =
+) -> N with Arithmetic =
     numerator / denominator
 
 fn sumBounded(
     numbers: C is Folding of (N is Numeric + between(0, 100)),
-) -> N =
+) -> N with Overflow =
     numbers.fold(0, (acc, x) -> acc + x)
 
-fn abs(n: N is Numeric + Ord) -> N is positive() =
+fn abs(n: N is Numeric + Ord) -> N is positive() with Overflow =
     if n < 0: -n else: n
 
 fn parsePort(s: String) -> N is PortRange(1024, 49151) with Fail of String =
@@ -270,7 +270,7 @@ fn sample() -> C is Sequencing + Sized of i64 =
 // Main
 // =========================================================================
 
-fn main() -> () with Console =
+fn main() -> () with Console + Arithmetic =
     // --- Properties ---
     let numbers = sample()
     let sorted = sort(numbers)

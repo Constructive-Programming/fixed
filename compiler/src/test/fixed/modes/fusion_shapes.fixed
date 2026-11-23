@@ -30,29 +30,31 @@ fn loud(n: u64) -> List of u64 with Console =
             List.Cons(i, i + 1)
     )
 
-fn noisy() -> u64 with Console =
+fn noisy() -> u64 with Console + Overflow =
     loud(2).fold(0, (acc, x) ->
         Console.printLine("fold ".concat(x.show()))
         acc + x
     )
 
-// A builder with more parameters and a let before its unfold.
+// A builder with more parameters and a let before its unfold. Its step stops at `hi` rather than
+// add past it, so the prover sees `i + stride` in range and the step is fused (Rule 7.4.b.1,
+// condition 4).
 fn range(lo: u64, hi: u64, by: u64) -> List of u64 =
     let stride = by * 1
     List.unfold(lo, (i) ->
         if i >= hi:
             List.Nil
         else:
-            List.Cons(i, i + stride)
+            List.Cons(i, if hi - i <= stride: hi else: i + stride)
     )
 
 // The same builder where its list is folded twice: it must be built.
-fn both(n: u64) -> u64 =
+fn both(n: u64) -> u64 with Overflow =
     let xs = range(0, n, 3)
     xs.fold(0, (acc, x) -> acc + x) * 100 + xs.fold(0, (acc, _) -> acc + 1)
 
 // A builder whose step calls the builder itself: not inlined, and not fused (its row has `Diverge`).
-fn selfish(n: u64) -> List of u64 with Diverge =
+fn selfish(n: u64) -> List of u64 with Diverge + Overflow =
     List.unfold(0, (i) ->
         if i >= n:
             List.Nil
@@ -61,7 +63,7 @@ fn selfish(n: u64) -> List of u64 with Diverge =
     )
 
 // `Nat`: a derived `fold` with one callback per variant, applied from the last layer.
-fn twiceOf(n: u64) -> u64 =
+fn twiceOf(n: u64) -> u64 with Overflow =
     Nat.unfold(n, (k) ->
         if k == 0:
             Nat.Zero
@@ -70,7 +72,7 @@ fn twiceOf(n: u64) -> u64 =
     ).fold(() -> 7, (r) -> r * 2 + 1)
 
 // A tree: a recursive function over the seed; the callback's order shows in the result.
-fn shape(d: u64) -> u64 =
+fn shape(d: u64) -> u64 with Overflow =
     Tree.unfold(d, (k) ->
         if k == 0:
             Tree.Leaf
@@ -78,7 +80,7 @@ fn shape(d: u64) -> u64 =
             Tree.Node(k - 1, k - 1)
     ).fold(() -> 1, (l, r) -> l * 3 + r)
 
-fn labelled(d: u64) -> u64 =
+fn labelled(d: u64) -> u64 with Overflow =
     T.unfold(d, (k) ->
         if k == 0:
             T.Tip
@@ -90,15 +92,15 @@ fn labelled(d: u64) -> u64 =
 fn total(n: u64, f: (u64, u64) -> u64) -> u64 =
     upto(n).fold(0, f)
 
-// Two maps between the unfold and the fold.
-fn piped(n: u64) -> u64 =
-    range(1, n, 2).map((x) -> x * 3).map((x) -> x + 1).fold(0, (acc, x) -> acc * 2 + x)
+// Two maps between the unfold and the fold, whose arithmetic the prover sees in range.
+fn piped(n: u64) -> u64 with Overflow =
+    range(1, n, 2).map((x) -> x % 1000 * 3).map((x) -> x % 3000 + 1).fold(0, (acc, x) -> acc * 2 + x)
 
 // A fold inside a fold's function: nested loops.
-fn nested(n: u64) -> u64 =
+fn nested(n: u64) -> u64 with Overflow =
     upto(n).fold(0, (acc, k) -> acc + upto(k).fold(0, (a, x) -> a + x))
 
-fn main() -> () with Console + Diverge =
+fn main() -> () with Console + Diverge + Overflow =
     Console.printLine(noisy().show())
     Console.printLine(range(2, 20, 5).fold(0, (acc, x) -> acc * 10 + x).show())
     Console.printLine(both(10).show())

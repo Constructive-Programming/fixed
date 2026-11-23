@@ -10,29 +10,29 @@ data L:
 data P:
     P(a: L, b: L)
 
-fn total(xs: L) -> u64 =
+fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => h + total(t)
         L.E => 0
 
-fn incl(xs: L) -> L =
+fn incl(xs: L) -> L with Overflow =
     match xs:
         L.C(h, t) => L.C(h + 1, incl(t))
         L.E => L.E
 
-fn incb(p: P) -> P =
+fn incb(p: P) -> P with Overflow =
     match p:
         P.P(a, b) => P.P(incl(a), incl(b))
 
-fn sum(p: P) -> u64 =
+fn sum(p: P) -> u64 with Overflow =
     match p:
         P.P(a, b) => total(a) * 1000 + total(b)
 
-fn build(n: u64) -> L = L.C(n, L.C(n + 1, L.C(n + 2, L.E)))
+fn build(n: u64) -> L with Overflow = L.C(n, L.C(n + 1, L.C(n + 2, L.E)))
 
 fn one() -> u64 = 1
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(total(incl(if one() > 0: build(1) else: build(9))).show())
     let xs = build(1)
     let y = if one() > 0: xs else: build(9)

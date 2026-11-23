@@ -20,12 +20,12 @@ fn first(xs: List of u64) -> u64 =
         List.Cons(h, _) => h
         List.Nil => 0
 
-fn firsts(xss: List of List of u64) -> u64 =
+fn firsts(xss: List of List of u64) -> u64 with Overflow =
     match xss:
         List.Cons(h, t) => first(h) + 10 * firsts(t)
         List.Nil => 0
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let s = [1, 2, 3]
     let yss = [7, 8].map((x) -> s)
     Console.printLine(firsts(swaps(yss)).show())

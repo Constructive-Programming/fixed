@@ -302,7 +302,25 @@ void fx_drop(fx_header *h) {
     free_cell(h);
 }
 
-void fx_panic_div(void) { fx_die("panic: integer division by zero", 101); }
+/* ---- arithmetic effects at `main` (spec/effects.md Rule E3.6.j) ----
+
+   A failed check of an integer operation calls `fx_panic_arith` with its kind (0 `Overflow`, 1
+   `DivideByZero`) and its position, a string constant `file:line:column`; a table entry, which has
+   no position of its own, passes NULL and the position its caller set last with `fx_arith_at`. Where
+   the program handles an arithmetic effect, the check calls `fx_abort_arith` instead, which aborts
+   like `fx_abort`; an abort that reaches the end of `main` ends the program the same way. */
+
+static fx_string *arith_at;
+
+void fx_arith_at(fx_string *at) { arith_at = at; }
+
+__attribute__((noreturn, cold)) void fx_panic_arith(int32_t kind, fx_string *at) {
+    const fx_string *where = at ? at : arith_at;
+    fflush(stdout);
+    fprintf(stderr, "fixed: panic: %s at %s\n", kind ? "integer division by zero" : "arithmetic overflow",
+            where ? where->bytes : "an unknown position");
+    exit(101);
+}
 
 /* ---- the data stack (spec/memory_management.md Rules MM6.1, MM6.2) ----
 
@@ -559,6 +577,15 @@ void fx_abort(int64_t effect, void *payload) {
 
 bool fx_aborting(void) { return aborting; }
 
+static int32_t abort_kind;
+static fx_string *abort_at;
+
+void fx_abort_arith(int64_t effect, int32_t kind, fx_string *at) {
+    fx_abort(effect, NULL);
+    abort_kind = kind;
+    abort_at = at ? at : arith_at; /* the position now: unwinding may run other checks */
+}
+
 /* True, and the abort cleared, if the program is aborting with `effect`. */
 bool fx_abort_catch(int64_t effect) {
     if (!aborting || abort_effect != effect) return false;
@@ -713,6 +740,7 @@ int main(void) {
     char *bottom = fx_frame_top;
 #endif
     fx_u_main();
+    if (aborting) fx_panic_arith(abort_kind, abort_at);
     fflush(stdout);
 #if defined(FX_STATS) && !defined(FX_CHECK_FRAME)
     /* Unchecked, a reset does not count cells: every one was released if the stack is back at its bottom. */

@@ -7,15 +7,15 @@ use std.io.Console
 data Rose:
     R(v: u64, kids: List of Rose)
 
-fn bump(r: Rose) -> Rose with Diverge =
+fn bump(r: Rose) -> Rose with Diverge + Overflow =
     match r:
         Rose.R(v, ks) => Rose.R(v + 1, ks.map((k) -> bump(k)))
 
-fn sum(r: Rose) -> u64 with Diverge =
+fn sum(r: Rose) -> u64 with Diverge + Overflow =
     match r:
         Rose.R(v, ks) => ks.fold(v, (n, k) -> n + sum(k))
 
-fn main() -> () with Console + Diverge =
+fn main() -> () with Console + Diverge + Overflow =
     let s = Rose.R(10, [Rose.R(20, [])])
     let t = Rose.R(1, [s, Rose.R(5, [s]), Rose.R(7, [])])
     Console.printLine(sum(bump(Rose.R(0, [Rose.R(1, []), Rose.R(2, [])]))).show())

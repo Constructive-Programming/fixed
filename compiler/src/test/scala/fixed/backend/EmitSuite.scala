@@ -239,7 +239,7 @@ class EmitSuite extends munit.FunSuite:
   test("a fused unfold allocates no list; a list used twice or kept is built (Rule 7.4.b.1)"):
     val upto = "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
       "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n"
-    val src = header + upto + "fn main() -> () with Console =\n    let xs = upto(1000)\n" +
+    val src = header + upto + "fn main() -> () with Console + Overflow =\n    let xs = upto(1000)\n" +
       "    Console.printLine((xs.fold(0, (a, x) -> a + x) + xs.fold(0, (a, _) -> a + 1)).show())\n" +
       "    let ys = upto(1000)\n    let s = ys.fold(0, (a, x) -> a + x)\n" +
       "    Console.printLine((if s > 3: ys.length() else: 0).show())\n" +
@@ -334,7 +334,7 @@ class EmitSuite extends munit.FunSuite:
 
   test("scalar arithmetic, comparisons and show"):
     val src = header +
-      """|fn report(a: i64, b: u64) -> () with Console =
+      """|fn report(a: i64, b: u64) -> () with Console + Overflow =
          |    Console.printLine((a * 6 - 50).show())
          |    Console.printLine((b / 2).show().concat(" ").concat((b % 2).show()))
          |    Console.printLine((2.5 * 4.0).show())
@@ -342,7 +342,7 @@ class EmitSuite extends munit.FunSuite:
          |    Console.printLine((a > 3 && b <= 3).show())
          |    Console.printLine((-a).show())
          |
-         |fn main() -> () with Console =
+         |fn main() -> () with Console + Overflow =
          |    report(7, 3)
          |""".stripMargin
     check("arith", src, "-8\n1 1\n10.0\n0.3333333333333333\ntrue\n-7\n")
@@ -383,10 +383,10 @@ class EmitSuite extends munit.FunSuite:
 
   test("&& short-circuits; integer division by zero panics"):
     val src = header +
-      """|fn div(a: i64, b: i64) -> i64 =
+      """|fn div(a: i64, b: i64) -> i64 with Arithmetic =
          |    a / b
          |
-         |fn main() -> () with Console =
+         |fn main() -> () with Console + Arithmetic =
          |    Console.printLine((false && div(1, 0) == 0).show())
          |    Console.printLine(div(1, 0).show())
          |""".stripMargin
@@ -437,15 +437,15 @@ class EmitSuite extends munit.FunSuite:
          |    else:
          |        n
          |
-         |fn total(xs: List of u64) -> u64 with Fail of String =
+         |fn total(xs: List of u64) -> u64 with Fail of String + Overflow =
          |    xs.fold(0, (acc, x) -> acc + check(x))
          |
-         |fn run(xs: List of u64) -> String =
+         |fn run(xs: List of u64) -> String with Overflow =
          |    handle total(xs):
          |        Fail.fail(e) => e
          |        return(v) => v.show()
          |
-         |fn main() -> () with Console =
+         |fn main() -> () with Console + Overflow =
          |    Console.printLine(run([1, 2]))
          |    Console.printLine(run([1, 5, 2]))
          |""".stripMargin
@@ -455,46 +455,46 @@ class EmitSuite extends munit.FunSuite:
     val src = header +
       "fn a() -> u64 with Console =\n    Console.printLine(\"a\")\n    1\n" +
       "fn b() -> u64 with Console =\n    Console.printLine(\"b\")\n    2\n" +
-      "fn add(x: u64, y: u64) -> u64 with Console =\n    Console.printLine(\"call\")\n    x + y\n" +
-      "fn main() -> () with Console =\n    Console.printLine(add(a(), b()).show())\n"
+      "fn add(x: u64, y: u64) -> u64 with Console + Overflow =\n    Console.printLine(\"call\")\n    x + y\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(add(a(), b()).show())\n"
     check("order", src, "a\nb\ncall\n3\n")
 
   test("a shared list passed to a reusing function is left intact (shared version, 3.4.M3)"):
     val src = header + "data L:\n    E\n    C(h: u64, t: L)\n\n" +
-      "fn bump(xs: L) -> L =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
+      "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
       "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n" +
-      "fn main() -> () with Console =\n    let a = L.C(1, L.C(2, L.E))\n    let b = bump(a)\n" +
+      "fn main() -> () with Console + Overflow =\n    let a = L.C(1, L.C(2, L.E))\n    let b = bump(a)\n" +
       "    Console.printLine(first(a).show())\n    Console.printLine(first(b).show())\n"
     val counts = check("shared_bump", src, "1\n2\n")
     modes.foreach(m => assertEquals(sites(counts(m)).init, List(0L, 0L, 1L), m))
 
   test("past the clone budget the caller calls the shared version (Rule CM5.6)"):
     val src = header + "data L:\n    E\n    C(h: u64, t: L)\n\n" +
-      "fn bump(xs: L) -> L =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
+      "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
       "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n" +
-      "fn three(a: L, b: L, c: L) -> u64 = first(bump(a)) + first(bump(b)) + first(bump(c))\n\n" +
-      "fn drive(a: L, b: L, c: L) -> u64 =\n" +
+      "fn three(a: L, b: L, c: L) -> u64 with Overflow = first(bump(a)) + first(bump(b)) + first(bump(c))\n\n" +
+      "fn drive(a: L, b: L, c: L) -> u64 with Overflow =\n" +
       "    three(a, b, c) + three(a, b, L.E) + three(a, L.E, c) + three(L.E, b, c) + three(L.E, L.E, L.E)\n" +
       "        + first(a) + first(b) + first(c)\n\n" +
-      "fn main() -> () with Console =\n    Console.printLine(drive(L.C(1, L.E), L.C(2, L.E), L.C(3, L.E)).show())\n"
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(drive(L.C(1, L.E), L.C(2, L.E), L.C(3, L.E)).show())\n"
     check("cap_copy", src, "33\n")
 
   test("a shared value passed to a fip function is copied by its shared entry, and the copy freed (Rule CM5.5)"):
     val src = header + "data L:\n    E\n    C(h: u64, t: L)\n\n" +
-      "fip fn bump(xs: L) -> L =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
+      "fip fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
       "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n" +
-      "fn main() -> () with Console =\n    let a = L.C(1, L.C(2, L.E))\n" +
+      "fn main() -> () with Console + Overflow =\n    let a = L.C(1, L.C(2, L.E))\n" +
       "    Console.printLine(first(bump(a)).show())\n    Console.printLine(first(a).show())\n"
     check("fip_copy", src, "2\n1\n")
 
   private val cells = header + "data L:\n    E\n    C(h: u64, t: L)\n\n" +
-    "fn bump(xs: L) -> L =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
+    "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
     "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n" +
     "fn rest(xs: L) -> L =\n    match xs:\n        L.C(_, t) => t\n        L.E => L.E\n\n"
 
   test("a value and a part of it passed to one call stay intact (3.4.M6, Rule Q9.4)"):
-    val src = cells + "fn both(xs: L, ys: L) -> u64 = first(bump(xs)) + first(ys)\n\n" +
-      "fn main() -> () with Console =\n    let a = L.C(1, L.C(5, L.E))\n    Console.printLine(both(a, rest(a)).show())\n"
+    val src = cells + "fn both(xs: L, ys: L) -> u64 with Overflow = first(bump(xs)) + first(ys)\n\n" +
+      "fn main() -> () with Console + Overflow =\n    let a = L.C(1, L.C(5, L.E))\n    Console.printLine(both(a, rest(a)).show())\n"
     check("alias_part", src, "7\n")
 
   /** `q` dies inside a `match` and `r` inside an `if`, each dropped there: the cells built after
@@ -514,8 +514,8 @@ class EmitSuite extends munit.FunSuite:
     )
 
   test("an exclusive value captured by a closure called twice is not overwritten (3.4.M6)"):
-    val src = cells + "fn twice(f: () -> u64) -> u64 = f() + f()\n\n" +
-      "fn main() -> () with Console =\n    let a = L.C(1, L.E)\n" +
+    val src = cells + "fn twice(f: () -> u64) -> u64 with Overflow = f() + f()\n\n" +
+      "fn main() -> () with Console + Overflow =\n    let a = L.C(1, L.E)\n" +
       "    Console.printLine(twice(() -> first(bump(a))).show())\n"
     check("closure_twice", src, "4\n")
 
@@ -575,8 +575,8 @@ class EmitSuite extends munit.FunSuite:
   test("map over a fresh list reuses its cells; with --no-specialise only after an `rc == 1` test (Rule CM5.7)"):
     val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
       "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
-      "fn sum(xs: List of u64) -> u64 = xs.fold(0, (a, x) -> a + x)\n\n" +
-      "fn main() -> () with Console =\n" +
+      "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
+      "fn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(sum(upto(4).map((x) -> x * 2)).show())\n"
 
     /** Fused ([[Fusion]]), `sum` is inlined and no list exists; these builds keep the lists. */
@@ -643,23 +643,23 @@ class EmitSuite extends munit.FunSuite:
     assertEquals(counts.get("allocs"), counts.get("frees"), err)
     assert(counts("wops") > 0, "the String call runs the baseline version")
 
-  test("one baseline version of a Numeric function wraps at u8 and not at i64; comparisons follow the sign (4.1.M7b)"):
-    val src = header + "fn grow(x: N is Numeric) -> N = x * 2 + 100\n\n" +
+  test("one baseline version of a Numeric function runs at u8 and at i64; comparisons follow the sign (4.1.M7b)"):
+    val src = header + "fn grow(x: N is Numeric) -> N with Overflow = x * 2 + 100\n\n" +
       "fn compare(a: N is Numeric, b: N) -> String =\n" +
       "    let lt = if a < b: \"<\" else: \"\"\n    let le = if a <= b: \"<=\" else: \"\"\n" +
       "    let gt = if a > b: \">\" else: \"\"\n    let ge = if a >= b: \">=\" else: \"\"\n" +
       "    let eq = if a == b: \"==\" else: \"\"\n    let ne = if a != b: \"!=\" else: \"\"\n" +
       "    lt.concat(le).concat(gt).concat(ge).concat(eq).concat(ne)\n\n" +
-      "fn arith(a: N is Numeric, b: N) -> N = -(a / b) + a % b - 1\n\n" +
-      "fn shown(x: N is Numeric + Show) -> String = (x + 1).show()\n\n" +
+      "fn arith(a: N is Numeric, b: N) -> N with Arithmetic = -(a / b) + a % b - 1\n\n" +
+      "fn shown(x: N is Numeric + Show) -> String with Overflow = (x + 1).show()\n\n" +
       "fn byte(x: u8) -> u8 = x\n\nfn sbyte(x: i8) -> i8 = x\n\n" +
-      "fn main() -> () with Console =\n" +
-      "    Console.printLine(grow(byte(100)).show())\n    Console.printLine(grow(100).show())\n" +
+      "fn main() -> () with Console + Arithmetic =\n" +
+      "    Console.printLine(grow(byte(70)).show())\n    Console.printLine(grow(100).show())\n" +
       "    Console.printLine(compare(byte(255), byte(1)))\n    Console.printLine(compare(sbyte(-1), sbyte(1)))\n" +
       "    Console.printLine(compare(7, 7))\n" +
-      "    Console.printLine(arith(17, 5).show())\n    Console.printLine(arith(byte(17), byte(5)).show())\n" +
-      "    Console.printLine(shown(byte(255)))\n    Console.printLine(shown(2.5))\n"
-    val _ = check("numeric", src, "44\n300\n>>=!=\n<<=!=\n<=>===\n-2\n254\n0\n3.5\n")
+      "    Console.printLine(arith(17, 5).show())\n    Console.printLine(arith(byte(3), byte(5)).show())\n" +
+      "    Console.printLine(shown(byte(254)))\n    Console.printLine(shown(2.5))\n"
+    val _ = check("numeric", src, "240\n300\n>>=!=\n<<=!=\n<=>===\n-2\n2\n255\n3.5\n")
     val plain = ir("numeric", src, Mode.NoSpecialise)
     List("grow", "compare", "arith", "shown").foreach { f =>
       val versions = Native.definitions(plain).keys.filter(n => n == s"@\"fx_u_$f\"" || n.startsWith(s"@\"fx_u_$f["))
@@ -671,7 +671,7 @@ class EmitSuite extends munit.FunSuite:
 
   test("one baseline version over an anonymous Folding bound runs at List of String, of u8 and of i64 (4.1.M7c)"):
     val src = BaselineSuite.anonymous
-    val _ = check("anonymous", src, "2\n3\n44\n300\nxy, z\n")
+    val _ = check("anonymous", src, "2\n3\n250\n300\nxy, z\n")
     val plain = ir("anonymous", src, Mode.NoSpecialise)
     assert(plain.contains("@\"fx_t_List of u8:Folding\""), plain)
     assert(plain.contains("@\"fx_t_List of String:Folding\""), plain)
@@ -782,7 +782,7 @@ class EmitSuite extends munit.FunSuite:
   private val closures = header +
     "data Fns:\n    Fns(neg: i8 -> i8, big: u8 -> u8, half: f32 -> f32, flip: bool -> bool, " +
     "same: char -> char, unit: () -> (), wide: f64 -> f64, mix: (i8, u8, f32, bool, char, ()) -> String)\n\n" +
-    "fn make(k: i8) -> Fns =\n    let c = 'q'\n" +
+    "fn make(k: i8) -> Fns with Overflow =\n    let c = 'q'\n" +
     "    Fns.Fns((x) -> x - k, (x) -> x + 100, (x) -> x * 0.5, (b) -> !b, (x) -> c, () -> (), (x) -> x * 2.0,\n" +
     "        (a, b, f, t, ch, u) -> a.show().concat(\" \").concat(b.show()).concat(\" \").concat(f.show())\n" +
     "            .concat(\" \").concat(t.show()).concat(\" \").concat(ch.show()))\n\n" +
@@ -792,7 +792,7 @@ class EmitSuite extends munit.FunSuite:
     "fn check(n: u64) -> f32 with Fail of String =\n    if n > 2:\n        Fail.fail(\"big\")\n    else:\n        1.5\n\n" +
     "fn scaled(xs: List of u64) -> String =\n    handle xs.fold(0.25, (acc, x) -> acc + check(x)):\n" +
     "        Fail.fail(e) => e\n        return(v) => v.show()\n\n" +
-    "fn main() -> () with Console =\n    Console.printLine(callAll(make(5)))\n" +
+    "fn main() -> () with Console + Overflow =\n    Console.printLine(callAll(make(5)))\n" +
     "    Console.printLine(scaled([1, 2]))\n    Console.printLine(scaled([1, 5]))\n"
 
   test("closures take and return narrow scalars in slots, across functions and through an abort (4.1.M3)"):
@@ -901,7 +901,7 @@ class EmitSuite extends munit.FunSuite:
     }
 
   test("a float literal in an integer instance of a generic function is B005 at the literal, not invalid IR"):
-    val src = "fn h(x: N is Numeric) -> N = x + 2.5\nfn main() -> u64 = h(1)\n"
+    val src = "fn h(x: N is Numeric) -> N with Overflow = x + 2.5\nfn main() -> u64 with Overflow = h(1)\n"
     modes.foreach { mode =>
       val ds = lowered("float_instance", src, mode).fold(identity, _ => fail("lowered"))
       assertEquals(ds.map(d => (d.code, d.span.start)), List((DiagCode.B005, src.indexOf("2.5"))), mode)
@@ -919,8 +919,121 @@ class EmitSuite extends munit.FunSuite:
     }
 
   test("nested fns lower as the symbols the typer declared, also where one shadows another (a guard)"):
-    val src = "use std.io.Console\n\nfn outer() -> u64 =\n    fn twice(x: u64) -> u64 =\n" +
-      "        fn twice(y: u64) -> u64 = y * 3\n        twice(x) + 1\n    twice(10)\n\n" +
-      "fn other() -> u64 =\n    fn twice(x: u64) -> u64 = x * 2\n    twice(21)\n\n" +
-      "fn main() -> () with Console = Console.printLine(outer().show().concat(other().show()))\n"
+    val src = "use std.io.Console\n\nfn outer() -> u64 with Overflow =\n    fn twice(x: u64) -> u64 with Overflow =\n" +
+      "        fn twice(y: u64) -> u64 with Overflow = y * 3\n        twice(x) + 1\n    twice(10)\n\n" +
+      "fn other() -> u64 with Overflow =\n    fn twice(x: u64) -> u64 with Overflow = x * 2\n    twice(21)\n\n" +
+      "fn main() -> () with Console + Overflow = Console.printLine(outer().show().concat(other().show()))\n"
     val _ = check("nested_fns", src, "3142\n")
+
+  /** `line:column` of the first `op` in `src`. */
+  private def at(src: String, op: String): String =
+    val before = src.take(src.indexOf(op))
+    s"${before.count(_ == '\n') + 1}:${before.length - before.lastIndexOf('\n')}"
+
+  /** `src` aborts in every mode and in the plain build: status 101, `printed` on standard output and
+    * the panic of `spec/effects.md` Rule E3.6.j for `what` at `op`.
+    */
+  private def aborts(name: String, src: String, printed: String, what: String, op: String): Unit =
+    modes.foreach { mode =>
+      List(false, true).foreach { plain =>
+        val (code, out, err) = run(name, src, "", mode, plain)
+        assertEquals((code, out), (101, printed), s"$mode $plain: $err")
+        assert(err.contains(s"fixed: panic: $what at $name.fixed:${at(src, op)}\n"), s"$mode $plain: $err")
+      }
+    }
+
+  test("Rule E3.6.j: an unhandled arithmetic effect ends the program with the operation's position, status 101"):
+    val ov = "arithmetic overflow"
+    val call = (fn: String, sig: String, body: String, args: String) =>
+      header + s"fn $fn$sig = $body\n\nfn main() -> () with Console + ${sig.split(" with ").last} =\n" +
+        s"    Console.printLine($fn($args).show())\n"
+    aborts("u8_edge", call("add", "(a: u8, b: u8) -> u8 with Overflow", "a + b", "200, 56"), "", ov, "a + b")
+    aborts("i8_edge", call("dec", "(a: i8) -> i8 with Overflow", "a - 1", "-128"), "", ov, "a - 1")
+    aborts("u32_neg", call("neg", "(a: u32) -> u32 with Overflow", "-a", "1"), "", ov, "-a")
+    val min = "-9223372036854775808, -1"
+    aborts("min_div", call("q", "(a: i64, b: i64) -> i64 with Arithmetic", "a / b", min), "", ov, "a / b")
+    aborts("min_rem", call("r", "(a: i64, b: i64) -> i64 with Arithmetic", "a % b", min), "", ov, "a % b")
+    aborts(
+      "rem_zero",
+      call("r", "(a: u64, b: u64) -> u64 with DivideByZero", "a % b", "7, 0"),
+      "",
+      "integer division by zero",
+      "a % b"
+    )
+    val folded = header + "fn sum(xs: List of u8) -> u8 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(sum([100, 100]).show())\n" +
+      "    Console.printLine(sum([200, 100]).show())\n"
+    aborts("in_fold", folded, "200\n", ov, "a + x")
+
+  test("in generic code the position is the generic operation's, through its table or in a clone"):
+    val src = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(twice(byte(100)).show())\n    Console.printLine(twice(byte(200)).show())\n"
+    aborts("generic_add", src, "200\n", "arithmetic overflow", "x + x")
+    val lit = header + "fn more(x: N is Numeric) -> N with Overflow = x + 300\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(more(1).show())\n    Console.printLine(more(byte(1)).show())\n"
+    aborts("generic_literal", lit, "301\n", "arithmetic overflow", "300")
+    val conv = header + "fn conv(n: i64, x: N is Numeric) -> N with Overflow = N.fromI64(n)\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn word(x: u64) -> u64 = x\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(conv(255, byte(1)).show())\n    Console.printLine(conv(300, byte(1)).show())\n"
+    aborts("narrowing", conv, "255\n", "arithmetic overflow", "N.fromI64(n)")
+    val unsigned = conv.replace("conv(300, byte(1))", "conv(-1, word(1))")
+    aborts("to_unsigned", unsigned, "255\n", "arithmetic overflow", "N.fromI64(n)")
+    val handled = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
+      "fn halves(x: N is Numeric, y: N) -> N with Arithmetic = x / y + x % y\n\n" +
+      "fn safeTwice(x: u8) -> u8 =\n    handle twice(x):\n        Overflow.overflow() => 0\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
+      "    Console.printLine(halves(byte(255), byte(16)).show())\n" +
+      "    Console.printLine(safeTwice(byte(100)).show())\n    Console.printLine(safeTwice(byte(200)).show())\n"
+    val _ = check("generic_handled", handled, "30\n200\n0\n")
+
+  test("a fused loop's fold function aborts with its position; the loop is fused"):
+    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
+      "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
+      "fn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(upto(4).fold(1, (a, x) -> a * 4294967296 + x).show())\n"
+    aborts("fused_fold", src, "", "arithmetic overflow", "a * 4294967296")
+    modes.foreach(m => assert(ir("fused_fold", src, m).contains("@\"fx_u_fused."), m))
+
+  test("a handler turns an arithmetic effect into a value, also inside a fold; no check where proved"):
+    val src = header +
+      """|fn safe(a: i64, b: i64) -> i64 =
+         |    handle a / b:
+         |        Overflow.overflow() => -1
+         |        DivideByZero.divideByZero() => 0
+         |
+         |fn total(xs: List of u8) -> u8 =
+         |    handle xs.fold(0, (acc, x) -> acc + x):
+         |        Overflow.overflow() => 255
+         |
+         |fn main() -> () with Console =
+         |    Console.printLine(safe(7, 2).show())
+         |    Console.printLine(safe(1, 0).show())
+         |    Console.printLine(safe(-9223372036854775808, -1).show())
+         |    Console.printLine(total([1, 2]).show())
+         |    Console.printLine(total([200, 100]).show())
+         |""".stripMargin
+    val _ = check("arith_handled", src, "3\n0\n-1\n3\n255\n")
+    val escaped = src.replace("fn main() -> () with Console =", "fn main() -> () with Console + Overflow =") +
+      "    Console.printLine((total([1]) + 255).show())\n"
+    aborts("arith_escaped", escaped, "3\n0\n-1\n3\n255\n", "arithmetic overflow", "total([1]) + 255")
+    val proved = header + "fn dec(n: u64) -> u64 = if n == 0: 0 else: n - 1\n\n" +
+      "fn main() -> () with Console = Console.printLine(dec(5).show())\n"
+    modes.foreach(m => assert(!ir("arith_proved", proved, m).contains("with.overflow"), m))
+
+  test("Rule 7.4.b.1, condition 4: a step proved in range is fused, one that may overflow is not"):
+    val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
+      "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
+      "fn doubling(n: u64) -> List of u64 with Overflow =\n    List.unfold(1, (i) ->\n        if i >= n:\n" +
+      "            List.Nil\n        else:\n            List.Cons(i, i * 2)\n    )\n\n" +
+      "fn proved(n: u64) -> u64 with Overflow = upto(n).fold(0, (a, x) -> a + x)\n\n" +
+      "fn unproved(n: u64) -> u64 with Overflow = doubling(n).fold(0, (a, x) -> a + x)\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(proved(10).show())\n" +
+      "    Console.printLine(unproved(100).show())\n"
+    val _ = check("fusion_proof", src, "45\n127\n")
+    modes.foreach { m =>
+      val fns = ir("fusion_proof", src, m).split("\ndefine ").map(f => f.takeWhile(_ != '(') -> f).toMap
+      val fusing = (f: String) => fns.find(_._1.endsWith(s"@\"fx_u_$f\"")).exists(_._2.contains("@\"fx_u_fused."))
+      assert(fusing("proved") && !fusing("unproved"), m)
+    }

@@ -50,36 +50,42 @@ class QuantityPhaseSuite extends munit.FunSuite:
 
   /** §10.1's `go` counts down, which Rule 7.4.h admits only `with Diverge`. */
   test("Rule Q5.2: a parameter's quantity is its use count; §10.1 fibIter's go (with Diverge) is (ω, 1, ω)"):
-    assertEquals(params("fn double(x: i64) -> i64 = x + x\n", "double"), List("ω"))
+    assertEquals(params("fn double(x: i64) -> i64 with Overflow = x + x\n", "double"), List("ω"))
     assertEquals(params("fn identity(x: i64) -> i64 = x\n", "identity"), List("1"))
-    val fib = "fn fibIter(n: N is Numeric) -> N with Diverge =\n    fn go(i: N, a: N, b: N) -> N with Diverge =\n" +
-      "        if i == 0:\n            a\n        else:\n            go(i - 1, b, a + b)\n    go(n, 0, 1)\n"
+    val fib =
+      "fn fibIter(n: N is Numeric) -> N with Diverge + Overflow =\n    fn go(i: N, a: N, b: N) -> N with Diverge + Overflow =\n" +
+        "        if i == 0:\n            a\n        else:\n            go(i - 1, b, a + b)\n    go(n, 0, 1)\n"
     assertEquals(params(fib, "go"), List("ω", "1", "ω"))
     assertEquals(params(fib, "fibIter"), List("ω"))
 
   test("Rule Q5.1 and Q5.10: a let binder sums its uses in the rest of the block"):
-    assertEquals(binder("fn f(x: i64) -> i64 =\n    let y = x + 1\n    y * 2\n", "y"), "1")
-    assertEquals(binder("fn f(x: i64) -> i64 =\n    let y = x + 1\n    y * y\n", "y"), "ω")
-    assertEquals(params("fn g(x: i64) -> i64 =\n    let a = x + 1\n    let b = x + 2\n    a + b\n", "g"), List("ω"))
+    assertEquals(binder("fn f(x: i64) -> i64 with Overflow =\n    let y = x + 1\n    y * 2\n", "y"), "1")
+    assertEquals(binder("fn f(x: i64) -> i64 with Overflow =\n    let y = x + 1\n    y * y\n", "y"), "ω")
+    assertEquals(
+      params("fn g(x: i64) -> i64 with Overflow =\n    let a = x + 1\n    let b = x + 2\n    a + b\n", "g"),
+      List("ω")
+    )
 
   test("Rule Q5.9: exclusive branches join"):
-    val code = "fn f(x: i64, c: bool) -> i64 =\n    if c:\n        x\n    else:\n        x + 1\n"
+    val code = "fn f(x: i64, c: bool) -> i64 with Overflow =\n    if c:\n        x\n    else:\n        x + 1\n"
     assertEquals(params(code, "f"), List("1", "1"))
     assertEquals(params(code.replace("x + 1", "x + x"), "f"), List("ω", "1"))
 
   test("§9: a call scales each argument by the callee's parameter quantity"):
-    val code = "fn pairDouble(x: i64) -> i64 = x + x\nfn caller(y: i64) -> i64 = pairDouble(y)\n"
+    val code =
+      "fn pairDouble(x: i64) -> i64 with Overflow = x + x\nfn caller(y: i64) -> i64 with Overflow = pairDouble(y)\n"
     assertEquals(params(code, "caller"), List("ω"))
     assertEquals(params("fn k(x: i64, _y: i64) -> i64 = x\nfn c(z: i64) -> i64 = k(1, z)\n", "c"), List("0"))
 
   test("Rule Q5.7: a let-bound lambda's captures scale by the closure's own quantity"):
-    val once = "fn f(y: i64) -> i64 =\n    let g = (x: i64) -> x + y\n    g(1)\n"
+    val once = "fn f(y: i64) -> i64 with Overflow =\n    let g = (x: i64) -> x + y\n    g(1)\n"
     assertEquals(params(once, "f"), List("1"))
     assertEquals(params(once.replace("g(1)", "g(1) + g(2)"), "f"), List("ω"))
     assertEquals(binder(once, "x"), "1")
 
   test("Rule Q5.8: match binders are counted within their case"):
-    val code = "data P:\n    P(a: i64, b: i64)\nfn f(p: P) -> i64 =\n    match p:\n        P.P(a, b) => a + a\n"
+    val code =
+      "data P:\n    P(a: i64, b: i64)\nfn f(p: P) -> i64 with Overflow =\n    match p:\n        P.P(a, b) => a + a\n"
     assertEquals(binder(code, "a"), "ω")
     assertEquals(params(code, "f"), List("1"))
 
@@ -89,9 +95,10 @@ class QuantityPhaseSuite extends munit.FunSuite:
 
   test("Rule Q5.11: two resumes on one path are E072; one per branch is fine"):
     val ask = "effect Ask:\n    fn ask -> u64\n"
-    val twice = ask + "fn f() -> u64 =\n    handle Ask.ask + 1:\n        Ask.ask => resume(1) + resume(2)\n"
+    val twice = ask +
+      "fn f() -> u64 with Overflow =\n    handle Ask.ask + 1:\n        Ask.ask => resume(1) + resume(2)\n"
     assert(codes(twice).contains(DiagCode.E072))
-    val branches = ask + "fn f(c: bool) -> u64 =\n    handle Ask.ask + 1:\n" +
+    val branches = ask + "fn f(c: bool) -> u64 with Overflow =\n    handle Ask.ask + 1:\n" +
       "        Ask.ask => if c: resume(1) else: resume(2)\n"
     assert(!codes(branches).contains(DiagCode.E072))
 

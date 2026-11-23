@@ -9,25 +9,25 @@ data A:
 data B:
     B1(y: u64, a: A)
 
-fn inca(a: A) -> A =
+fn inca(a: A) -> A with Overflow =
     match a:
         A.A1(x, b) => A.A1(x + 1, incb(b))
         A.End => A.End
 
-fn incb(b: B) -> B =
+fn incb(b: B) -> B with Overflow =
     match b:
         B.B1(y, a) => B.B1(y + 10, inca(a))
 
-fn suma(a: A) -> u64 =
+fn suma(a: A) -> u64 with Overflow =
     match a:
         A.A1(x, b) => x + sumb(b)
         A.End => 0
 
-fn sumb(b: B) -> u64 =
+fn sumb(b: B) -> u64 with Overflow =
     match b:
         B.B1(y, a) => y + suma(a)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let shared = B.B1(2, A.A1(3, B.B1(4, A.End)))
     let a = A.A1(1, B.B1(5, A.A1(6, shared)))
     Console.printLine(suma(inca(a)).show())

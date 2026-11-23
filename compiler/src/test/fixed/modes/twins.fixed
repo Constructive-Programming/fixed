@@ -11,12 +11,12 @@ data T:
     Leaf
     N(l: T, v: u64, r: T)
 
-fn total(xs: L) -> u64 =
+fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => h + total(t)
         L.E => 0
 
-fn totalFold(xs: L) -> u64 = xs.fold(() -> 0, (h, t) -> h + t)
+fn totalFold(xs: L) -> u64 with Overflow = xs.fold(() -> 0, (h, t) -> h + t)
 
 fn insert(x: u64, xs: L) -> L =
     match xs:
@@ -34,14 +34,14 @@ fn place(x: u64, t: T) -> T =
 fn placePara(x: u64, t: T) -> T =
     t.para(() -> T.N(T.Leaf, x, T.Leaf), (l, lr, v, r, rr) -> if x < v: T.N(lr, v, r) else: T.N(l, v, rr))
 
-fn sum(t: T) -> u64 =
+fn sum(t: T) -> u64 with Overflow =
     match t:
         T.N(l, v, r) => sum(l) + v + sum(r)
         T.Leaf => 0
 
-fn sumFold(t: T) -> u64 = t.fold(() -> 0, (l, v, r) -> l + v + r)
+fn sumFold(t: T) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let xs = L.C(1, L.C(3, L.C(5, L.E)))
     Console.printLine(total(xs).show().concat(" ").concat(totalFold(xs).show()))
     Console.printLine(insert(4, xs).show().concat(" ").concat(insertPara(4, xs).show()))

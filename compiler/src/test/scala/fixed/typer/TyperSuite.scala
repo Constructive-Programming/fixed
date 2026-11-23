@@ -116,7 +116,8 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(codes(s2), List(DiagCode.T007))
 
   test("M4: lambdas take parameter types from the expected function type"):
-    val s = typedUnit("fn apply(f: u64 -> u64, x: u64) -> u64 = f(x)\nfn g() -> u64 = apply((n) -> n * 2, 3)\n")
+    val s =
+      typedUnit("fn apply(f: u64 -> u64, x: u64) -> u64 = f(x)\nfn g() -> u64 with Overflow = apply((n) -> n * 2, 3)\n")
     assertEquals(s.diags, Nil)
     assertEquals(
       codes(typedUnit("fn apply(f: u64 -> u64, x: u64) -> u64 = f(x)\nfn g() -> u64 = apply((n) -> \"s\", 3)\n")),
@@ -127,7 +128,8 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val tree = "data Tree of A:\n    Leaf\n    Node(left: Tree of A, value: A, right: Tree of A)\n\n" +
       "data M of (A, B):\n    Nil\n    X(a: A, r: M of (B, A))\n\n"
     val elem =
-      (body: String) => typedUnit(tree + s"fn f(t: Tree of Tree of u64) -> u64 = t.fold(() -> 0, (l, v, r) -> $body)\n")
+      (body: String) =>
+        typedUnit(tree + s"fn f(t: Tree of Tree of u64) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> $body)\n")
     assertEquals(elem("l + r").diags, Nil)
     assertEquals(codes(elem("l + v + r")), List(DiagCode.T002))
     val other =
@@ -148,11 +150,13 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
 
   test("M4: derived unfold steps build layers; derived fold takes one function per variant"):
     val s = typedUnit(
-      "fn depth(n: u64) -> u64 =\n    Nat.unfold(n, (k) ->\n        if k == 0: Nat.Zero\n        else: Nat.Succ(k - 1)\n    ).fold(() -> 0, (d) -> d + 1)\n"
+      "fn depth(n: u64) -> u64 with Overflow =\n    Nat.unfold(n, (k) ->\n        if k == 0: Nat.Zero\n        else: Nat.Succ(k - 1)\n    ).fold(() -> 0, (d) -> d + 1)\n"
     )
     assertEquals(s.diags, Nil)
     val bad =
-      typedUnit("fn bad(n: u64) -> u64 =\n    Nat.unfold(n, (k) -> Nat.Succ(\"x\")).fold(() -> 0, (d) -> d + 1)\n")
+      typedUnit(
+        "fn bad(n: u64) -> u64 with Overflow =\n    Nat.unfold(n, (k) -> Nat.Succ(\"x\")).fold(() -> 0, (d) -> d + 1)\n"
+      )
     assertEquals(codes(bad), List(DiagCode.T002))
 
   test("M4: a wrong argument inside 01_basics-style code is caught"):
@@ -166,13 +170,15 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(
       typedUnit(
         decls +
-          "fn area(s: Shape) -> u64 =\n    match s:\n        Shape.Circle(r) => r * r\n        Shape.Square(x) => x * x\n        Shape.Dot => 0\n"
+          "fn area(s: Shape) -> u64 with Overflow =\n    match s:\n        Shape.Circle(r) => r * r\n        Shape.Square(x) => x * x\n        Shape.Dot => 0\n"
       ).diags,
       Nil
     )
     assertEquals(
-      codes(typedUnit(decls +
-        "fn area(s: Shape) -> u64 =\n    match s:\n        Shape.Circle(r) => r * r\n        Shape.Dot => 0\n")),
+      codes(typedUnit(
+        decls +
+          "fn area(s: Shape) -> u64 with Overflow =\n    match s:\n        Shape.Circle(r) => r * r\n        Shape.Dot => 0\n"
+      )),
       List(DiagCode.T020)
     )
     assertEquals(
@@ -227,9 +233,12 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     )
 
   test("Rule M4.2: a tuple pattern of irrefutable patterns is a catch-all; one with a literal is not"):
-    val f = "fn f(p: ((u64, bool), u64)) -> u64 =\n    match p:\n"
+    val f = "fn f(p: ((u64, bool), u64)) -> u64 with Overflow =\n    match p:\n"
     assertEquals(typedUnit(f + "        ((a, _), z) => a + z\n").diags, Nil)
-    assertEquals(typedUnit(f + "        ((0, true), z) => z\n        (q, z) => z\n").diags, Nil)
+    assertEquals(
+      typedUnit(f.replace(" with Overflow", "") + "        ((0, true), z) => z\n        (q, z) => z\n").diags,
+      Nil
+    )
     val partial = f + "        ((a, true), z) => a + z\n"
     assertEquals(
       typedUnit(partial).diags.map(d => (d.code, d.span.start)),
@@ -240,7 +249,8 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typed("3.add(4).mul(2)")._3, "i64")
     assertEquals(typed("2.5.add(1.0)")._3, "f64")
     assertEquals(List("3 + 2.5", "3.add(2.5)", "2.5 * 3").map(typed(_)._3), List("f64", "f64", "f64"))
-    val floats = "fn a(x: u64) -> u64 = x + 2.5\nfn b(x: N is Numeric) -> N = x + 2.5\nfn c() -> u8 = 3.add(2.5)\n"
+    val floats = "fn a(x: u64) -> u64 with Overflow = x + 2.5\nfn b(x: N is Numeric) -> N with Overflow = x + 2.5\n" +
+      "fn c() -> u8 with Overflow = 3.add(2.5)\n"
     val at = List(floats.indexOf("2.5"), floats.indexOf("3.add"))
     val ds = typedUnit(floats).diags
     assertEquals(
@@ -248,7 +258,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       (at.map((DiagCode.T002, _)), "expected u64, got f64")
     )
     assertEquals(typedUnit("fn d(x: f32) -> f32 = x + 2.5 + 3\n").diags, Nil)
-    val (s, t) = typedBody("fn f(x: N is Numeric) -> N = N.fromI64(300).add(x)\n")
+    val (s, t) = typedBody("fn f(x: N is Numeric) -> N with Overflow = N.fromI64(300).add(x)\n")
     assertEquals((s.diags, t), (Nil, "N"))
     val code = "fn f() -> u64 = 3.concat(4)\n"
     assertEquals(
@@ -260,7 +270,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val eff = "effect Ask:\n    fn ask(prompt: String) -> u64\nfn ignoreLen(s: String) -> u64 = 0\n"
     val ok = typedUnit(
       eff +
-        "fn run(f: () -> u64 with Ask) -> u64 =\n    handle f():\n        Ask.ask(p) => resume(p.show().concat(\"!\") |> ignoreLen)\n        return(v) => v + 1\n"
+        "fn run(f: () -> u64 with Ask) -> u64 with Overflow =\n    handle f():\n        Ask.ask(p) => resume(p.show().concat(\"!\") |> ignoreLen)\n        return(v) => v + 1\n"
     )
     assertEquals(ok.diags.filter(_.isError), Nil)
     val bad =
@@ -269,7 +279,12 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(codes(typedUnit("fn f() -> u64 = resume(1)\n")), List(DiagCode.T009))
 
   test("M5: nested fns are typed and scoped to their block"):
-    assertEquals(typedUnit("fn outer(x: u64) -> u64 =\n    fn inner(y: u64) -> u64 = y * 2\n    inner(x)\n").diags, Nil)
+    assertEquals(
+      typedUnit(
+        "fn outer(x: u64) -> u64 with Overflow =\n    fn inner(y: u64) -> u64 with Overflow = y * 2\n    inner(x)\n"
+      ).diags,
+      Nil
+    )
     assertEquals(
       codes(typedUnit("fn outer(x: u64) -> u64 =\n    fn inner(y: u64) -> u64 = \"s\"\n    inner(x)\n")),
       List(DiagCode.T002)
@@ -278,21 +293,23 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
   test("M5: cap statics, do-notation and higher-kinded type variables"):
     val s = typedUnit(
       "cap Box of A:\n    Self.fn wrap(value: A) -> Self\n    fn flatMap(f: A -> Self of B) -> Self of B\n" +
-        "fn twice(b: M is Box of u64) -> M of u64 =\n    do:\n        x <- b\n        M.wrap(x * 2)\n"
+        "fn twice(b: M is Box of u64) -> M of u64 with Overflow =\n    do:\n        x <- b\n        M.wrap(x * 2)\n"
     )
     assertEquals(s.diags.filter(_.isError), Nil)
 
   test("M5: overloaded fold picks the candidate whose arguments fit"):
     val s = typedUnit(
-      "fn sum(xs: List of u64) -> u64 = xs.fold(0, (acc, x) -> acc + x)\nfn len(xs: List of u64) -> u64 = xs.fold((h, t) -> t + 1, () -> 0)\n"
+      "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (acc, x) -> acc + x)\n" +
+        "fn len(xs: List of u64) -> u64 with Overflow = xs.fold((h, t) -> t + 1, () -> 0)\n"
     )
     assertEquals(s.diags, Nil)
     assertEquals(codes(typedUnit("fn bad(xs: List of u64) -> u64 = xs.fold(\"x\")\n")).headOption, Some(DiagCode.T006))
 
   test("M5: pipes insert the left side as the first argument"):
-    assertEquals(typedUnit("fn add(a: u64, b: u64) -> u64 = a + b\nfn f(x: u64) -> u64 = x |> add(1)\n").diags, Nil)
+    val add = "fn add(a: u64, b: u64) -> u64 with Overflow = a + b\n"
+    assertEquals(typedUnit(add + "fn f(x: u64) -> u64 with Overflow = x |> add(1)\n").diags, Nil)
     assertEquals(
-      codes(typedUnit("fn add(a: u64, b: u64) -> u64 = a + b\nfn f(x: String) -> u64 = x |> add(1)\n")),
+      codes(typedUnit(add + "fn f(x: String) -> u64 with Overflow = x |> add(1)\n")),
       List(DiagCode.T002)
     )
 
@@ -459,7 +476,10 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       typedUnit("cap Tw:\n    fn twice -> u64\nu64 satisfies Tw\n").diags.map(_.message),
       List("u64 does not satisfy Tw: missing twice")
     )
-    assertEquals(typedUnit("cap Tw:\n    fn twice -> u64\nu64 satisfies Tw:\n    fn twice = self * 2\n").diags, Nil)
+    assertEquals(
+      typedUnit("cap Tw:\n    fn twice -> u64 with Overflow\nu64 satisfies Tw:\n    fn twice = self * 2\n").diags,
+      Nil
+    )
     assertEquals(typedUnit("cap Sh extends Show:\n    fn sh -> u64 = 1\nu64 satisfies Sh\n").diags, Nil)
     assertEquals(
       typedUnit("cap Cc:\n    fn concat(other: Self) -> Self\nu64 satisfies Concat\n").diags.map(_.message),
@@ -643,8 +663,8 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     ).foreach(code => assertEquals(typedUnit(decls + code).diags, Nil, code))
 
   test("the integer literals of a list literal take the element type a bound asks for"):
-    val code = "fn total(xs: is Folding of u64) -> u64 = xs.fold(0, (acc, x) -> acc + x)\n" +
-      "fn g() -> u64 = total([1, 2, 3])\n"
+    val code = "fn total(xs: is Folding of u64) -> u64 with Overflow = xs.fold(0, (acc, x) -> acc + x)\n" +
+      "fn g() -> u64 with Overflow = total([1, 2, 3])\n"
     assertEquals(typedUnit(code).diags, Nil)
 
   test("Rule 8.1.a: trailing fields with defaults may be absent from the requirement"):

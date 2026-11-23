@@ -10,12 +10,12 @@ import fixed.{CompilationUnit, Compiler}
 class VersionSuite extends munit.FunSuite:
 
   private val list = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
-    "fn bump(xs: L) -> L =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
+    "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
     "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n"
 
   /** The analysed Core of `code` whose `main` prints `body`, with clone budget `budget`. */
   private def analyse(code: String, body: String, budget: Int = Versions.budget, ownership: Boolean = true): Analysed =
-    val src = code + s"fn main() -> () with Console =\n    Console.printLine(($body).show())\n"
+    val src = code + s"fn main() -> () with Console + Overflow =\n    Console.printLine(($body).show())\n"
     val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", src)))
     assert(!unit.hasErrors, unit.diagnostics)
     Backend.analyse(unit, budget, ownership).fold(ds => fail(s"lowering failed: $ds"), identity)
@@ -31,7 +31,7 @@ class VersionSuite extends munit.FunSuite:
 
   test("the shared version keeps the name; a last use of a fresh value calls an exclusive clone"):
     val code = list +
-      "fn pass(xs: L) -> L = bump(xs)\n\nfn later(xs: L) -> u64 = first(bump(xs)) + first(xs)\n\n"
+      "fn pass(xs: L) -> L with Overflow = bump(xs)\n\nfn later(xs: L) -> u64 with Overflow = first(bump(xs)) + first(xs)\n\n"
     val fns = core(code, "first(pass(L.C(1, L.E))) + later(L.C(2, L.E))")
     assert(calls(fns, "main").contains(clone(fns, "pass")), calls(fns, "main"))
     assert(calls(fns, clone(fns, "pass")).contains(clone(fns, "bump")), calls(fns, clone(fns, "pass")))
@@ -40,14 +40,15 @@ class VersionSuite extends munit.FunSuite:
     assert(fns.find(_.name == "bump").exists(f => f.version.exists(_.conditional)))
 
   test("a parameter received shared is passed on shared"):
-    val code = list + "fn pass(xs: L) -> L = bump(xs)\n\nfn twice(xs: L) -> u64 = first(pass(xs)) + first(xs)\n\n"
+    val code = list +
+      "fn pass(xs: L) -> L with Overflow = bump(xs)\n\nfn twice(xs: L) -> u64 with Overflow = first(pass(xs)) + first(xs)\n\n"
     val fns = core(code, "twice(L.C(1, L.E))")
     assert(calls(fns, "twice").contains("pass"), calls(fns, "twice"))
     assert(calls(fns, "pass").contains("bump"), calls(fns, "pass"))
 
   private val three = list +
-    "fn three(a: L, b: L, c: L) -> u64 = first(bump(a)) + first(bump(b)) + first(bump(c))\n\n" +
-    "fn drive(a: L, b: L, c: L) -> u64 =\n" +
+    "fn three(a: L, b: L, c: L) -> u64 with Overflow = first(bump(a)) + first(bump(b)) + first(bump(c))\n\n" +
+    "fn drive(a: L, b: L, c: L) -> u64 with Overflow =\n" +
     "    three(a, b, c) + three(a, b, L.E) + three(a, L.E, c) + three(L.E, b, c) + three(L.E, L.E, L.E)\n" +
     "        + first(a) + first(b) + first(c)\n\n"
   private val drive = "drive(L.C(1, L.E), L.C(2, L.E), L.C(3, L.E))"
@@ -76,8 +77,8 @@ class VersionSuite extends munit.FunSuite:
     }
 
   test("a request inside a fold step weighs 8 times one outside it"):
-    val code = list + "fn two(a: L, b: L) -> u64 = first(bump(a)) + first(bump(b))\n\n" +
-      "fn go(x: L) -> u64 = two(L.C(1, L.E), x) + [1, 2].fold(0, (s, i) -> s + two(x, L.C(i, L.E))) + first(x)\n\n"
+    val code = list + "fn two(a: L, b: L) -> u64 with Overflow = first(bump(a)) + first(bump(b))\n\n" +
+      "fn go(x: L) -> u64 with Overflow = two(L.C(1, L.E), x) + [1, 2].fold(0, (s, i) -> s + two(x, L.C(i, L.E))) + first(x)\n\n"
     val body = "go(L.C(5, L.E))"
     val size = Core.lets(core(code, body).find(_.name == "two").get.body).size
     val a = analyse(code, body, budget = size)
@@ -96,7 +97,8 @@ class VersionSuite extends munit.FunSuite:
 
   test("a candidate that removes nothing is not built"):
     /** The clone of `tail` for an exclusive tail part alone cannot use it: the cell above is shared. */
-    val code = list + "fn tail(xs: L) -> L =\n    match xs:\n        L.C(_, t) => bump(t)\n        L.E => L.E\n\n"
+    val code = list +
+      "fn tail(xs: L) -> L with Overflow =\n    match xs:\n        L.C(_, t) => bump(t)\n        L.E => L.E\n\n"
     val a = analyse(code, "first(tail(L.C(1, L.C(2, L.E))))")
     assertEquals(a.candidates("tail").map(_.reason), List("removed = 0"))
     assert(!a.fns.exists(_.name.startsWith("tail#")), a.fns.map(_.name))
@@ -107,7 +109,7 @@ class VersionSuite extends munit.FunSuite:
   test("a clone chosen early that no call reaches in the end is dropped and holds no budget"):
     val code = list + "fn grab(xs: L, n: Nat) -> L =\n    match n:\n        Nat.Zero =>\n            match xs:\n" +
       "                L.C(_, t) => t\n                L.E => L.E\n        Nat.Succ(k) => grab(xs, k)\n\n" +
-      "fn user(n: Nat) -> u64 =\n    let xs = L.C(1, L.C(2, L.E))\n    first(bump(grab(xs, n))) + first(xs)\n\n"
+      "fn user(n: Nat) -> u64 with Overflow =\n    let xs = L.C(1, L.C(2, L.E))\n    first(bump(grab(xs, n))) + first(xs)\n\n"
     val a = analyse(code, "user(Nat.Succ(Nat.Zero))")
     assertEquals(a.candidates("bump").map(c => c.key -> c.reason), List("0:cell" -> "unused"))
     assert(!a.fns.exists(_.name.startsWith("bump#")), a.fns.map(_.name))
@@ -137,8 +139,9 @@ class VersionSuite extends munit.FunSuite:
     assert(a.fns.forall(f => Core.callees(f.body).forall(g => names(g) || !g.contains("#"))), names)
 
   test("with ownership clones off, a fip body still forces its clones; other candidates say why not"):
-    val code = list + "fn pass(xs: L) -> L = bump(xs)\n\nfip fn outer(xs: L) -> L = pass(xs)\n\n" +
-      "fn inc(xs: L) -> L =\n    match xs:\n        L.C(h, t) => L.C(h + 2, t)\n        L.E => L.E\n\n"
+    val code = list +
+      "fn pass(xs: L) -> L with Overflow = bump(xs)\n\nfip fn outer(xs: L) -> L with Overflow = pass(xs)\n\n" +
+      "fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 2, t)\n        L.E => L.E\n\n"
     val a = analyse(code, "first(outer(L.C(1, L.E))) + first(inc(L.C(2, L.E)))", ownership = false)
     assertEquals(FipCheck(a), Nil)
     assert(calls(a.fns, "outer").contains(clone(a.fns, "pass")), calls(a.fns, "outer"))
@@ -146,7 +149,8 @@ class VersionSuite extends munit.FunSuite:
     assertEquals(a.candidates("inc").map(_.reason), List("no ownership clones"))
 
   test("a fip body forces the clones it requests, uncharged, so it passes its check with no budget"):
-    val code = list + "fn pass(xs: L) -> L = bump(xs)\n\nfip fn outer(xs: L) -> L = pass(xs)\n\n"
+    val code = list +
+      "fn pass(xs: L) -> L with Overflow = bump(xs)\n\nfip fn outer(xs: L) -> L with Overflow = pass(xs)\n\n"
     val a = analyse(code, "first(outer(L.C(1, L.E)))", budget = 0)
     assertEquals(FipCheck(a), Nil)
     assert(calls(a.fns, "outer").contains(clone(a.fns, "pass")), calls(a.fns, "outer"))

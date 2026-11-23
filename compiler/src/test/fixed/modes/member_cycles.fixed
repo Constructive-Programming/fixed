@@ -14,16 +14,16 @@ data Tb of A:
 Ta satisfies Functor
 Tb satisfies Functor
 
-fn sa(t: Ta of u64) -> u64 =
+fn sa(t: Ta of u64) -> u64 with Overflow =
     match t:
         Ta.Na => 0
         Ta.Ca(v, r) => v + sb(r)
 
-fn sb(t: Tb of u64) -> u64 =
+fn sb(t: Tb of u64) -> u64 with Overflow =
     match t:
         Tb.Cb(v, r) => v + sa(r)
 
-fn gm(t: Ta of (List of T), f: T -> u64) -> Ta of u64 = t.map((xs) -> xs.fold(0, (n, x) -> n + f(x)))
+fn gm(t: Ta of (List of T), f: T -> u64) -> Ta of u64 with Overflow = t.map((xs) -> xs.fold(0, (n, x) -> n + f(x)))
 
 data Nest of A:
     Flat(v: A)
@@ -31,7 +31,7 @@ data Nest of A:
 
 Nest satisfies Functor
 
-fn size(n: Nest of A) -> u64 =
+fn size(n: Nest of A) -> u64 with Overflow =
     match n:
         Nest.Flat(v) => 1
         Nest.Deep(i) => 1 + size(i)
@@ -41,7 +41,7 @@ fn total(n: Nest of u64) -> u64 =
         Nest.Flat(v) => v
         Nest.Deep(i) => 0
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let t = Ta.Ca(1, Tb.Cb(2, Ta.Ca(3, Tb.Cb(4, Ta.Na))))
     Console.printLine(sa(t.map((x) -> x * 10)).show())
     Console.printLine(sa(gm(Ta.Ca([1, 2], Tb.Cb([3], Ta.Na)), (x) -> x)).show())

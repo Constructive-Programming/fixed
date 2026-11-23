@@ -13,23 +13,23 @@ data P:
 data Q:
     Q(p: P, n: u64)
 
-fn total(xs: L) -> u64 =
+fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => h + total(t)
         L.E => 0
 
-fn incl(xs: L) -> L =
+fn incl(xs: L) -> L with Overflow =
     match xs:
         L.C(h, t) => L.C(h + 1, incl(t))
         L.E => L.E
 
-fn build(n: u64) -> L = L.C(n, L.C(n + 1, L.C(n + 2, L.E)))
+fn build(n: u64) -> L with Overflow = L.C(n, L.C(n + 1, L.C(n + 2, L.E)))
 
-fn sum(p: P) -> u64 =
+fn sum(p: P) -> u64 with Overflow =
     match p:
         P.P(a, b) => total(a) * 1000 + total(b)
 
-fn incb(p: P) -> P =
+fn incb(p: P) -> P with Overflow =
     match p:
         P.P(a, b) => P.P(incl(a), incl(b))
 
@@ -43,12 +43,12 @@ fn thrower(xs: L) -> u64 with Fail of L = Fail.fail(xs)
 
 fn keep(xs: L) -> L with Fail of L = xs
 
-fn viaReturn(xs: L) -> u64 =
+fn viaReturn(xs: L) -> u64 with Overflow =
     handle keep(xs):
         Fail.fail(p) => total(p)
         return(v) => total(incl(v))
 
-fn viaPayload(xs: L) -> u64 =
+fn viaPayload(xs: L) -> u64 with Overflow =
     handle thrower(xs):
         Fail.fail(p) => total(incl(p))
         return(v) => v
@@ -57,7 +57,7 @@ fn partThrower(p: P) -> u64 with Fail of L =
     match p:
         P.P(a, _) => Fail.fail(a)
 
-fn viaPart(p: P) -> u64 =
+fn viaPart(p: P) -> u64 with Overflow =
     handle partThrower(p):
         Fail.fail(q) => total(incl(q))
         return(v) => v
@@ -68,15 +68,15 @@ fn inner(q: Q) -> L =
             match p:
                 P.P(a, _) => a
 
-fn bumpInner(q: Q) -> Q =
+fn bumpInner(q: Q) -> Q with Overflow =
     match q:
         Q.Q(p, n) => Q.Q(incb(p), n + 1)
 
-fn sumq(q: Q) -> u64 =
+fn sumq(q: Q) -> u64 with Overflow =
     match q:
         Q.Q(p, n) => sum(p) + n
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(total(incl(build(1))).show())
     let xs = build(1)
     let f = () -> xs

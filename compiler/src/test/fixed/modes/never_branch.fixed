@@ -10,14 +10,14 @@
 // and so does every function that calls them.
 use std.io.Console
 
-fn spin(n: u64) -> ! with Diverge = spin(n + 1)
+fn spin(n: u64) -> ! with Diverge + Overflow = spin(n + 1)
 
-fn name(m: Maybe of String) -> String with Diverge =
+fn name(m: Maybe of String) -> String with Diverge + Overflow =
     match m:
         Maybe.Just(s) => s
         Maybe.Nothing => spin(0)
 
-fn pick(n: u64) -> u64 with Diverge =
+fn pick(n: u64) -> u64 with Diverge + Overflow =
     if n > 5: n
     else: spin(n)
 
@@ -38,11 +38,11 @@ fn caught(n: u64) -> String with Diverge =
     handle count(n):
         Fail.fail(e) => e.concat("!")
 
-fn code(n: u64) -> u64 with Diverge =
+fn code(n: u64) -> u64 with Diverge + Overflow =
     handle count(n):
         Fail.fail(_e) => n + 1
 
-fn stuck(n: u64) -> u64 with Diverge =
+fn stuck(n: u64) -> u64 with Diverge + Overflow =
     if n > 5: n
     else:
         handle count(n):
@@ -51,7 +51,7 @@ fn stuck(n: u64) -> u64 with Diverge =
             Fail.fail(_e) => if n > 2: spin(n) else: spin(n + 1)
         1
 
-fn five(n: u64) -> u64 with Diverge =
+fn five(n: u64) -> u64 with Diverge + Overflow =
     let x = handle count(n):
         Fail.fail(_e) => 5
     x + n
@@ -71,15 +71,15 @@ fn literal() -> String with Diverge =
 
 fn quoted(s: String) -> String = "'".concat(s).concat("'")
 
-fn label(n: u64) -> String with Diverge =
+fn label(n: u64) -> String with Diverge + Overflow =
     if n > 5: "label"
     else: quoted(spin(n))
 
-fn say(n: u64) -> () with Console + Diverge =
+fn say(n: u64) -> () with Console + Diverge + Overflow =
     if n > 5: Console.printLine("say")
     else: Console.printLine(spin(n))
 
-fn main() -> () with Console + Diverge =
+fn main() -> () with Console + Diverge + Overflow =
     Console.printLine(pick(7).show())
     Console.printLine(name(Maybe.Just("just")))
     Console.printLine(run(10000000))

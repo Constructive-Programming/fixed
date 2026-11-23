@@ -17,7 +17,7 @@ class MemorySuite extends munit.FunSuite:
     assert(!u.hasErrors, u.diagnostics)
     u
 
-  private def analysed(code: String, body: String, effects: String = "Console", fusion: Boolean = true): Analysed =
+  private def analysed(code: String, body: String, effects: String = "Console + Overflow", fusion: Boolean = true): Analysed =
     val u = unit(code + s"fn main() -> () with $effects =\n    Console.printLine(($body).show())\n")
     Backend.analyse(u, fusion = fusion).fold(ds => fail(s"lowering failed: $ds"), identity)
 
@@ -26,7 +26,7 @@ class MemorySuite extends munit.FunSuite:
     a.memory.allocations.find(_._1.startsWith(fn)).fold(fail(s"no $fn"))(_._2.map(_.cls.show))
 
   test("a value used only here is Frame; a returned one is Dest; one stored into a returned one too"):
-    val code = header + "fn local(x: u64) -> u64 =\n    let p = P.P(x, 1)\n    p.a + p.b\n\n" +
+    val code = header + "fn local(x: u64) -> u64 with Overflow =\n    let p = P.P(x, 1)\n    p.a + p.b\n\n" +
       "fn make(x: u64) -> P = P.P(x, x)\n\n" +
       "data Q:\n    Q(p: P)\n\nfn wrap(x: u64) -> Q = Q.Q(P.P(x, x))\n\n" +
       "fn get(q: Q) -> u64 =\n    match q:\n        Q.Q(p) => p.a\n\n"
@@ -39,7 +39,7 @@ class MemorySuite extends munit.FunSuite:
 
   test("a value passed to a closure the compiler cannot see is Heap, with the reason"):
     val code = header + "fn apply(f: P -> u64, x: u64) -> u64 = f(P.P(x, x))\n\n"
-    val a = analysed(code, "apply((p) -> p.a, 1)")
+    val a = analysed(code, "apply((p) -> p.a, 1)", "Console")
     val alloc = a.memory.allocations("apply").head
     assertEquals(alloc.cls, LifetimeClass.Heap)
     assert(alloc.reasons.exists(_.contains("closure")), alloc.reasons)
@@ -47,7 +47,7 @@ class MemorySuite extends munit.FunSuite:
 
   test("a list literal kept beyond the call is one cohesive group: Region of its root"):
     val code = "use std.io.Console\n\nfn keep(f: (List of u64) -> u64) -> u64 = f([1, 2, 3])\n\n"
-    val a = analysed(code, "keep((xs) -> xs.length())")
+    val a = analysed(code, "keep((xs) -> xs.length())", "Console")
     val cls = a.memory.allocations("keep").map(_.cls)
     assert(cls.nonEmpty && cls.forall { case _: LifetimeClass.Region => true; case _ => false }, cls)
     assertEquals(cls.distinct.size, 1)
@@ -71,8 +71,8 @@ class MemorySuite extends munit.FunSuite:
     val code = "use std.io.Console\n\ndata Tree:\n    Leaf\n    Node(left: Tree, right: Tree)\n\n" +
       "fn make(d: u64) -> Tree =\n    Tree.unfold(d, (k) ->\n        if k == 0:\n            Tree.Leaf\n" +
       "        else:\n            Tree.Node(k - 1, k - 1)\n    )\n\n" +
-      "fn count(t: Tree) -> u64 = t.fold(() -> 1, (l, r) -> l + r + 1)\n\n" +
-      "fn sum(xs: List of u64) -> u64 = xs.fold(0, (a, x) -> a + x)\n\n"
+      "fn count(t: Tree) -> u64 with Overflow = t.fold(() -> 1, (l, r) -> l + r + 1)\n\n" +
+      "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n"
     val a = analysed(code, "count(make(3)) + sum([1, 2])", fusion = false)
     val fact = (fn: String) => a.memory.forks.find(_._1.startsWith(fn)).flatMap(_._2.headOption).getOrElse(fail(fn))
     assert(fact("count").admissible, fact("count"))
@@ -96,7 +96,7 @@ class MemorySuite extends munit.FunSuite:
   test("handler kinds from clause shapes (Rule MM14.1)"):
     val ask = "use std.io.Console\n\neffect Ask:\n    fn ask -> u64\n\neffect Stop:\n    fn stop -> !\n\n"
     val kinds = (body: String) =>
-      val u = unit(ask + s"fn f(c: bool) -> u64 =\n    handle Ask.ask + 1:\n        $body\n")
+      val u = unit(ask + s"fn f(c: bool) -> u64 with Overflow =\n    handle Ask.ask + 1:\n        $body\n")
       Trees.subtrees(u.tree.get).collect { case h: Trees.HandleExpr => u.quantities.get.handler(h) }.flatten
     assertEquals(kinds("Ask.ask => resume(1)"), List(HandlerKind.TailResumptive))
     assertEquals(kinds("Ask.ask => resume(1) + 1"), List(HandlerKind.CapturingLocal))
@@ -116,7 +116,7 @@ class MemorySuite extends munit.FunSuite:
     a.memory.escapes.collect { case (f, es) if f == fn || f.startsWith(fn + "#") => es }.toSet
 
   private val boxes = "data Box3:\n    Box3(a: u64, b: u64, c: u64)\n\n" +
-    "data Holder:\n    Holder(first: Box3, second: Box3)\n\nfn sum(b: Box3) -> u64 = b.a + b.b + b.c\n\n"
+    "data Holder:\n    Holder(first: Box3, second: Box3)\n\nfn sum(b: Box3) -> u64 with Overflow = b.a + b.b + b.c\n\n"
 
   /** Soundness for frames: a class `Frame(f)` must be safe to act on, that is to free the value
     * when `f`'s activation ends. Each program below has a value that outlives that activation. */
@@ -151,7 +151,7 @@ class MemorySuite extends munit.FunSuite:
   test("a reused cell takes the escapes of the value built in it (Rule MM11.4)"):
     val code = "use std.io.Console\n\n" + boxes +
       "fn swap(b: Box3) -> Box3 =\n    match b:\n        Box3.Box3(x, y, z) => Box3.Box3(y, x, z)\n\n" +
-      "fn viaReuse(i: u64) -> Box3 =\n    let t = Box3.Box3(i, i + 1, i)\n    swap(t)\n\n"
+      "fn viaReuse(i: u64) -> Box3 with Overflow =\n    let t = Box3.Box3(i, i + 1, i)\n    swap(t)\n\n"
     val a = analysed(code, "sum(viaReuse(1))")
 
     /** `swap` builds its result in its parameter's cell, and `viaReuse` returns that result: the
@@ -161,9 +161,9 @@ class MemorySuite extends munit.FunSuite:
 
   test("a call in tail position closes the caller's scope (Rule MM5.1)"):
     val code = "use std.io.Console\n\n" + boxes +
-      "fn spin(n: u64, b: Box3) -> u64 with Diverge =\n    if n == 0:\n        sum(b)\n    else:\n" +
+      "fn spin(n: u64, b: Box3) -> u64 with Diverge + Overflow =\n    if n == 0:\n        sum(b)\n    else:\n" +
       "        spin(n - 1, Box3.Box3(n, n, n))\n\n"
-    val a = analysed(code, "spin(3, Box3.Box3(1, 1, 1))", "Console + Diverge")
+    val a = analysed(code, "spin(3, Box3.Box3(1, 1, 1))", "Console + Diverge + Overflow")
 
     /** The self call in tail position is a jump that resets the frame before the next step reads
       * the box: the box is carried by the loop past the scope that built it, so it is not Frame of
@@ -181,7 +181,7 @@ class MemorySuite extends munit.FunSuite:
   test("a fold's initial value reaches its result: the fold returns it on an empty input"):
     val code = "use std.io.Console\n\ndata Acc:\n    Acc(n: u64, m: u64)\n\n" +
       "fn bump(a: Acc) -> u64 =\n    let t = Acc.Acc(a.m, a.n)\n    t.n\n\n" +
-      "fn viaFold(xs: List of u64) -> Acc = xs.fold(Acc.Acc(0, 0), (acc, x) -> Acc.Acc(bump(acc) + x, 0))\n\n"
+      "fn viaFold(xs: List of u64) -> Acc with Overflow = xs.fold(Acc.Acc(0, 0), (acc, x) -> Acc.Acc(bump(acc) + x, 0))\n\n"
     val a = analysed(code, "viaFold([]).n + viaFold([1, 2]).n")
 
     /** The step consumes its accumulator exclusively (garbage-free) and returns a new one, but on an
@@ -222,7 +222,8 @@ class MemorySuite extends munit.FunSuite:
     }
 
   test("an allocation in the prelude's code is shown at its position in the prelude's file"):
-    val u = unit("use std.io.Console\nfn main() -> () with Console = Console.printLine(repeatStr(\"ab\", 3))\n")
+    val u =
+      unit("use std.io.Console\nfn main() -> () with Console = Console.printLine(repeatStr(\"ab\", 3))\n")
 
     /** Unfused: fused ([[Fusion]]), `repeatStr` builds no `Nat` and allocates nothing of its own. */
     val analysed = Backend.analyse(u, fusion = false)

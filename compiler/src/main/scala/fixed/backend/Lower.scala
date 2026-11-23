@@ -28,7 +28,7 @@ final class Lower(
     private[backend] val unit: CompilationUnit,
     chosen: Set[(String, String)] = Set.empty,
     fusion: Boolean = true
-) extends Cases, Immediates, Methods, Handlers, Fusion:
+) extends Cases, Immediates, Methods, Handlers, Fusion, Arith:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
 
@@ -339,7 +339,7 @@ final class Lower(
                 ordered(typeOf(b.lhs, sc), op, l, r)
                   .fold(unsupported(b.span, s"`${op.symbol}` on boxed values", k))(bind(_, b, sc)(k))
               case (_, CType.Boxed | _: CType.Imm) => unsupported(b.span, s"`${op.symbol}` on data values", k)
-              case _                               => bind(Rhs.Prim(PrimOp.of(op), List(l, r)), b, sc)(k)
+              case _ => bind(Rhs.Prim(checked(PrimOp.of(op), b, List(l, r)), List(l, r)), b, sc)(k)
           )
         )
 
@@ -386,7 +386,8 @@ final class Lower(
     found match
       case Some((table, i)) if i >= 0 =>
         calledEntries(t) += member
-        bind(Rhs.CallTable(table, i, args), tree, sc)(k)
+        val call = bind(Rhs.CallTable(table, i, args), tree, sc)(k)
+        if symbols.preludeName(cap) == "Numeric" && Tables.checkedMembers(member) then site(tree)(call) else call
       case _ =>
         val what = s"`${symbols(cap).name}.$member` on a value of type ${symbols.render(t)}"
         unsupported(tree.span, s"$what without a bound whose table holds it", k)
@@ -401,6 +402,11 @@ final class Lower(
       case f: CType.Float => k(Atom.FloatC(BigDecimal(v), f))
       case _: CType.Slot  =>
         tableCall(t, symbols.prelude("Numeric"), "fromI64", List(Atom.IntC(v, CType.Int(64, signed = true))), l, sc)(k)
+
+      /** In a clone, a literal of a type parameter that does not fit the instance's type: `fromI64` overflows. */
+      case CType.Int(bits, signed) if !Arith.fits(v, bits, signed) =>
+        val n = Atom.IntC(v, CType.Int(64, signed = true))
+        bind(Rhs.Prim(PrimOp.Checked(PrimOp.Convert, position(l.span), true, false), List(n)), l, sc)(k)
       case c => k(Atom.IntC(v, c))
 
   private def unaryOp(u: Trees.UnaryOp, sc: Scope)(k: K): Expr =
@@ -410,7 +416,7 @@ final class Lower(
     expr(u.operand, sc)(a =>
       if a.tpe.slot && op == PrimOp.Neg then
         tableCall(typeOf(u.operand, sc), symbols.prelude("Numeric"), "negate", List(a), u, sc)(k)
-      else bind(Rhs.Prim(op, List(a)), u, sc)(k)
+      else bind(Rhs.Prim(checked(op, u, List(a)), List(a)), u, sc)(k)
     )
 
   /** A call of function `ref` at its type, or of the baseline under polymorphic recursion ([[TypeOps.derived]]). */

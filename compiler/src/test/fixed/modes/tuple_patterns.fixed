@@ -3,7 +3,7 @@
 // fails to match. Parentheses around one pattern group it, and `()` matches the unit.
 use std.io.Console
 
-fn sum(p: (u64, u64)) -> u64 = match p:
+fn sum(p: (u64, u64)) -> u64 with Overflow = match p:
     (a, b) => a + b
 
 fn swap(p: ((u64, bool), u64)) -> String = match p:
@@ -19,7 +19,7 @@ fn grouped(p: (u64, u64), u: ()) -> u64 = match u:
         ((a), (7)) => a
         _ => 0
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(sum((3, 4)).show())
     Console.printLine(swap(((1, true), 2)))
     Console.printLine(named(Tuple.Tuple(5, "n")))

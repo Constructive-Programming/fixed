@@ -333,9 +333,9 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(codes(typedUnit(q + mixed)), List(DiagCode.T010))
 
   test("3.1.M2: values flowing into `is` bounds must satisfy them (T010)"):
-    val sum = "fn total(xs: is Folding of (N is Numeric)) -> N = xs.fold(0, (a, x) -> a + x)\n"
-    assertEquals(typedUnit(sum + "fn ok(xs: List of u64) -> u64 = total(xs)\n").diags, Nil)
-    assertEquals(codes(typedUnit(sum + "fn bad(s: String) -> u64 = total(s)\n")), List(DiagCode.T010))
+    val sum = "fn total(xs: is Folding of (N is Numeric)) -> N with Overflow = xs.fold(0, (a, x) -> a + x)\n"
+    assertEquals(typedUnit(sum + "fn ok(xs: List of u64) -> u64 with Overflow = total(xs)\n").diags, Nil)
+    assertEquals(codes(typedUnit(sum + "fn bad(s: String) -> u64 with Overflow = total(s)\n")), List(DiagCode.T010))
     val show = "fn render(x: is Show) -> String = x.show()\ndata Fn1:\n    Fn1(f: u64 -> u64)\n"
     assertEquals(typedUnit(show + "fn ok(n: u64) -> String = render(n)\n").diags, Nil)
     assertEquals(codes(typedUnit(show + "fn bad(f: Fn1) -> String = render(f)\n")), List(DiagCode.T010))

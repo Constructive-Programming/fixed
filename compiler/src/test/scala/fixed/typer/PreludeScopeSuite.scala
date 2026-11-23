@@ -21,7 +21,7 @@ class PreludeScopeSuite extends munit.FunSuite, TyperTestSupport:
     }
     val functions = Stdlib.prelude.collect { case f: Trees.FnDecl => s"fn ${f.name}() -> u64 = 1\n" }
     val program = names.map(n => s"data $n:\n    Own$n(n: u64)\n").mkString + functions.mkString +
-      "fn main() -> u64 = [1, 2].fold(0, (a, x) -> a + x)\n"
+      "fn main() -> u64 = [1, 2].fold(0, (a, x) -> x)\n"
     val (_, table, s) = typed(program)
     assertEquals(s.diags, Nil)
     assert(table.denotations.exists(_.name == "prelude.repeatStr"), "the prelude's repeatStr is renamed")

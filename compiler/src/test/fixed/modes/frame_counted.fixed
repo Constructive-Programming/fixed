@@ -34,44 +34,44 @@ data L:
     E
     C(h: Box3, t: L)
 
-fn sum(b: Box3) -> u64 = b.a + b.b + b.c
+fn sum(b: Box3) -> u64 with Overflow = b.a + b.b + b.c
 
-fn make(i: u64) -> Box3 = Box3.Box3(i, i + 1, i + 2)
+fn make(i: u64) -> Box3 with Overflow = Box3.Box3(i, i + 1, i + 2)
 
-fn pick(b: Box3, flag: bool) -> u64 =
+fn pick(b: Box3, flag: bool) -> u64 with Overflow =
     let m = if flag: b else: Box3.Box3(1, 2, 3)
     sum(m) * 10 + b.a
 
-fn viaPick(i: u64, flag: bool) -> u64 =
+fn viaPick(i: u64, flag: bool) -> u64 with Overflow =
     let x = Box3.Box3(i, i, i)
     pick(x, flag)
 
-fn firstOr(h: Holder, flag: bool) -> u64 =
+fn firstOr(h: Holder, flag: bool) -> u64 with Overflow =
     let x = if flag: h.first else: Box3.Box3(5, 5, 5)
     sum(x)
 
-fn viaFirst(i: u64, flag: bool) -> u64 =
+fn viaFirst(i: u64, flag: bool) -> u64 with Overflow =
     let h = Holder.Holder(Box3.Box3(i, 1, 1), Box3.Box3(2, 2, 2))
     firstOr(h, flag)
 
-fn viaMade(i: u64, flag: bool) -> u64 = pick(make(i), flag) * 100 + sum(make(i + 1))
+fn viaMade(i: u64, flag: bool) -> u64 with Overflow = pick(make(i), flag) * 100 + sum(make(i + 1))
 
-fn total(xs: L) -> u64 =
+fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => sum(h) + total(t)
         L.E => 0
 
-fn viaList(i: u64) -> u64 =
+fn viaList(i: u64) -> u64 with Overflow =
     let l = L.C(Box3.Box3(i, i, i), L.E)
     total(l)
 
-fn grow(t: Two) -> Box3 = Box3.Box3(t.a + 1, t.b, 7)
+fn grow(t: Two) -> Box3 with Overflow = Box3.Box3(t.a + 1, t.b, 7)
 
-fn viaGrow(i: u64) -> u64 = sum(grow(Two.Two(i, i)))
+fn viaGrow(i: u64) -> u64 with Overflow = sum(grow(Two.Two(i, i)))
 
 fn peek(t: Two) -> u64 with Fail of Box3 = if t.a > 100: Fail.fail(Box3.Box3(t.a, 0, 0)) else: t.b
 
-fn viaPeek(i: u64) -> u64 =
+fn viaPeek(i: u64) -> u64 with Overflow =
     let t = Two.Two(i, i + 1)
     handle peek(t):
         Fail.fail(e) => e.a
@@ -86,21 +86,21 @@ fn viaStatic(i: u64, flag: bool) -> u64 =
 
 fn single(i: u64) -> N = N.S(i, N.Z)
 
-fn depth(t: N) -> u64 =
+fn depth(t: N) -> u64 with Overflow =
     match t:
         N.Z => 0
         N.S(_, r) => 1 + depth(r)
 
-fn viaSingle(i: u64) -> u64 = depth(single(i))
+fn viaSingle(i: u64) -> u64 with Overflow = depth(single(i))
 
-fn mk(i: u64) -> Box3 with Console =
+fn mk(i: u64) -> Box3 with Console + Overflow =
     let b = Box3.Box3(i, i + 1, i + 2)
     Console.printLine(sum(b).show())
     b
 
-fn viaMk(i: u64) -> u64 with Console = sum(mk(i))
+fn viaMk(i: u64) -> u64 with Console + Overflow = sum(mk(i))
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine((viaPick(4, true) * 100 + viaPick(4, false)).show())
     Console.printLine((viaFirst(3, true) * 100 + viaFirst(3, false)).show())
     Console.printLine(viaList(6).show())

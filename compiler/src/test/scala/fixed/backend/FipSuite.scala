@@ -14,7 +14,8 @@ class FipSuite extends munit.FunSuite:
   private val list = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\ndata P:\n    P(a: u64, b: u64)\n\n" +
     "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n"
 
-  private val bump = "fn bump(xs: L) -> L =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n"
+  private val bump =
+    "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n"
 
   private def unit(src: String): CompilationUnit =
     val u = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", src)))
@@ -22,8 +23,8 @@ class FipSuite extends munit.FunSuite:
     u
 
   /** The `fip` violations of `code` whose `main` prints `body`, as their rule items. */
-  private def violations(code: String, body: String): List[String] =
-    val u = unit(code + s"fn main() -> () with Console =\n    Console.printLine(($body).show())\n")
+  private def violations(code: String, body: String, effects: String = "Console + Overflow"): List[String] =
+    val u = unit(code + s"fn main() -> () with $effects =\n    Console.printLine(($body).show())\n")
     Backend.compile(u) match
       case Right(_) => Nil
       case Left(ds) =>
@@ -44,15 +45,15 @@ class FipSuite extends munit.FunSuite:
 
   test("an allocation kept by an unknown closure breaks fip (heap, RC)"):
     val code = list + "fip fn bad(f: (P) -> u64, x: u64) -> u64 = f(P.P(x, x))\n\n"
-    assertEquals(violations(code, "bad((p) -> p.a, 1)").toSet, Set("Rule MM18.1(1)", "Rule MM18.1(2)"))
+    assertEquals(violations(code, "bad((p) -> p.a, 1)", "Console").toSet, Set("Rule MM18.1(1)", "Rule MM18.1(2)"))
 
   test("fip(strict) rejects an allocation that reuses nothing"):
     val code = list + "fip(strict) fn mk(x: u64) -> P = P.P(x, x)\n\nfn get(p: P) -> u64 = p.a\n\n"
-    assertEquals(violations(code, "get(mk(1))"), List("Rule MM18.2(1)"))
+    assertEquals(violations(code, "get(mk(1))", "Console"), List("Rule MM18.2(1)"))
 
   test("a caller holding a shared value calls the fip function's copying shared entry; a fip caller may not"):
-    val twice = "fn twice(xs: L) -> u64 = first(bump(xs)) + first(xs)\n\n"
-    val fns = Backend.core(unit(list + "fip " + bump + twice + "fn main() -> () with Console =\n" +
+    val twice = "fn twice(xs: L) -> u64 with Overflow = first(bump(xs)) + first(xs)\n\n"
+    val fns = Backend.core(unit(list + "fip " + bump + twice + "fn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(twice(L.C(1, L.E)).show())\n")).fold(ds => fail(s"$ds"), identity)
     val callees = (f: String) => fns.find(_.name == f).fold(Set.empty[String])(g => Core.callees(g.body))
     assertEquals(callees("twice").filter(_.startsWith("bump")), Set("bump#shared"))

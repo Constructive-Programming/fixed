@@ -36,7 +36,7 @@ data Json:
 // The indent depth is threaded by producing a *function* `(u64) -> String`
 // at each fold step rather than a flat String — so the array/object
 // callbacks can pass `indent + 2` to their already-folded children.
-fn pretty(json: Json, indent: u64) -> String =
+fn pretty(json: Json, indent: u64) -> String with Overflow =
     json.fold(
         () -> (_) -> "null",                                                // Null
         (b) -> (_) -> b.show(),                                              // Bool
@@ -95,7 +95,7 @@ fn navigate(json: Json, path: List of String) -> is Optional of Json =
         )
     )
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     // Build a JSON value
     let user = Json.Object([
         ("name", Json.String("Alice")),

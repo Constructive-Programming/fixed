@@ -19,12 +19,12 @@ import fixed.util.Span
   *      the same data type `D`; the fold may be in a function `xs` is passed to, inlined first
   *      ([[consumed]]), and a `map` in one between ([[builder]]);
   *   2. each of `xs`, `ys`, … occurs exactly once in the function (its receiver position);
-  *   3. the step and every `map` function have an empty effect row: they are lambdas typed pure,
-  *      or function values whose arrow type has no effect. The steps then run at the fold, between
-  *      its callbacks, and stop where it stops; the fold's functions may have effects, which run in
-  *      the unfused order. What a row does not show still moves: a step that panics (division by
-  *      zero, not an effect today) or never ends now does so after the fold's earlier effects, or
-  *      not at all if the fold aborts first;
+  *   3. the step and every `map` function have an empty effect row (Rule 7.4.b.1, condition 4):
+  *      they are lambdas typed pure, or function values whose arrow type has no effect, so their
+  *      integer arithmetic is proved in range. The steps then run at the fold, between its
+  *      callbacks, and stop where it stops; the fold's functions may have effects, which run in the
+  *      unfused order. What a row does not show still moves: a step that never ends now does so
+  *      after the fold's earlier effects, or not at all if the fold aborts first;
   *   4. the shape is one of: a left fold of list-shaped data (a loop with the accumulator); a
   *      `fold` of linear data whose one recursive variant has no field but `Self` (`Nat`: a loop
   *      that counts, then a loop that applies the callback); a `fold` of other data whose

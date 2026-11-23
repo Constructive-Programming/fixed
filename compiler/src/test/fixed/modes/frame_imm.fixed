@@ -15,22 +15,22 @@ data L:
     E
     C(h: Big, t: L)
 
-fn mkBig(i: u32, n: u64) -> Big = Big.Big(Small.Small(i, i + 1), n, n * 2)
+fn mkBig(i: u32, n: u64) -> Big with Overflow = Big.Big(Small.Small(i, i + 1), n, n * 2)
 
-fn weigh(b: Big) -> u64 = b.x + b.y
+fn weigh(b: Big) -> u64 with Overflow = b.x + b.y
 
-fn extract(i: u32, n: u64) -> Small =
+fn extract(i: u32, n: u64) -> Small with Overflow =
     let big = mkBig(i, n)
     if weigh(big) > 0: Small.Small(big.s.b, big.s.a) else: big.s
 
-fn total(xs: L) -> u64 =
+fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => weigh(h) + total(t)
         L.E => 0
 
-fn noise(n: u64) -> u64 = total(L.unfold(n, (k) -> if k == 0: L.E else: L.C(mkBig(7, k), k - 1)))
+fn noise(n: u64) -> u64 with Overflow = total(L.unfold(n, (k) -> if k == 0: L.E else: L.C(mkBig(7, k), k - 1)))
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let s = extract(10, 5)
     let t = extract(20, 0)
     let n = noise(30)

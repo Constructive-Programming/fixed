@@ -130,17 +130,17 @@ data Tagged of (Tag, Value):
 // =========================================================================
 
 // --- Only needs Folding: works on ANY collection ---
-fn sum(numbers: is Folding of (N is Numeric)) -> N =
+fn sum(numbers: is Folding of (N is Numeric)) -> N with Overflow =
     numbers.fold(0, (acc, x) -> acc + x)
 
-fn product(numbers: is Folding of i64) -> i64 =
+fn product(numbers: is Folding of i64) -> i64 with Overflow =
     numbers.fold(1, (acc, x) -> acc * x)
 
-fn count(collection: is Folding) -> u64 =
+fn count(collection: is Folding) -> u64 with Overflow =
     collection.fold(0, (acc, _) -> acc + 1)
 
 // --- Needs Functor: transform elements ---
-fn double(numbers: is Functor of (N is Numeric) + Show) -> is Functor + Show =
+fn double(numbers: is Functor of (N is Numeric) + Show) -> is Functor + Show with Overflow =
     numbers.map((x) -> x * 2)
 
 // --- Needs Functor: transform elements ---
@@ -151,7 +151,7 @@ fn double(numbers: is Functor of (N is Numeric) + Show) -> is Functor + Show =
 
 // --- Needs Filtering + Functor: transform and select ---
 // notice N is reused in the Functor part specification and is known to be Numeric for the map call
-fn evenDoubled(numbers: C is Filtering of (N is Numeric) + Functor of N) -> C =
+fn evenDoubled(numbers: C is Filtering of (N is Numeric) + Functor of N) -> C with Arithmetic =
     numbers.filter((x) -> x % 2 == 0).map((x) -> x * 2)
 
 // --- Needs Sequencing + Folding: build and reduce ---
@@ -175,7 +175,7 @@ data Search of R:
 fn binarySearch(
     sorted: C is ArrayLike of (A is Ord),
     target: A,
-) -> R is Optional of u64 + Empty =
+) -> R is Optional of u64 + Empty with Overflow =
     Nat.unfold(sorted.size, (k) ->
         if k == 0: Nat.Zero
         else: Nat.Succ(k - 1)
@@ -235,7 +235,7 @@ fn colorToRgb(c: Color) -> Color =
         Color.Blue  => Color.RGB(0, 0, 255)
         Color.RGB(r, g, b) => Color.RGB(r, g, b)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Arithmetic =
     // `numbers` satisfies Sequencing + Functor + Folding + Filtering + Sized
     // The compiler chooses a representation based on how `numbers` is used
     // below. Since we call binarySearch (which needs RandomAccess), the

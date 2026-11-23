@@ -18,7 +18,7 @@ data K:
     Later(f: u64 -> K)
     Wrapped(q: Q of K)
 
-fn total(k: K) -> u64 with Diverge =
+fn total(k: K) -> u64 with Diverge + Overflow =
     k.fold(
         () -> 1,
         (p) -> match p:
@@ -33,7 +33,7 @@ fn total(k: K) -> u64 with Diverge =
 
 fn build(n: u64) -> K = K.unfold(n, (i) -> if i == 0: K.Leaf else: K.Last(Pair.P(i, i - 1)))
 
-fn main() -> () with Console + Diverge =
+fn main() -> () with Console + Diverge + Overflow =
     Console.printLine(total(K.Last(Pair.P(3, K.First(Pair.P(K.Last(Pair.P(4, K.Leaf)), 10))))).show())
     Console.printLine(total(K.Later((x) -> K.Last(Pair.P(x, K.Leaf)))).show())
     Console.printLine(total(build(4)).show())

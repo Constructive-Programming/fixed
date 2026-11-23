@@ -2,8 +2,8 @@
 // `satisfies` bodies: `foldRight` on a list is the prelude's body for `List`.
 use std.io.Console
 
-fn join(a: u64) -> u64 = a + 1
+fn join(a: u64) -> u64 with Overflow = a + 1
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine([3, 1, 2].foldRight(0, (x, acc) -> acc * 10 + x).show())
     Console.printLine(join(4).show())

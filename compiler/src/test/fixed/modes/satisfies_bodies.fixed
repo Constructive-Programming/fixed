@@ -26,17 +26,17 @@ data Store:
     Store(k: String, v: u64)
 
 Store satisfies Map of (String, u64):
-    fn get(key: String) = if key == self.k: Optional.some(self.v + 100) else: Optional.none
+    fn get(key: String) = if key == self.k && self.v < 1000: Optional.some(self.v + 100) else: Optional.none
 
 fn describe(x: T is Show) -> String = x.show()
 
 fn same(a: T is Eq, b: T) -> bool = a == b
 
-fn total(xs: is Folding of i64) -> i64 = xs.fold(0, (a, x) -> a + x)
+fn total(xs: is Folding of i64) -> i64 with Overflow = xs.fold(0, (a, x) -> a + x)
 
 fn look(m: is Map of (String, u64), k: String) -> u64 = m.get(k).fold((v) -> v, () -> 0)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(Money.Money(5).show())
     Console.printLine(describe(Money.Money(5)))
     Console.printLine((Money.Money(1) == Money.Money(2)).show())

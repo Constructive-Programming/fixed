@@ -6,19 +6,19 @@ data T:
     Leaf
     N(l: T, v: u64, r: T)
 
-fn inc(t: T) -> T =
+fn inc(t: T) -> T with Overflow =
     match t:
         T.N(l, v, r) => T.N(inc(l), v + 1, inc(r))
         T.Leaf => T.Leaf
 
-fn sum(t: T) -> u64 =
+fn sum(t: T) -> u64 with Overflow =
     match t:
         T.N(l, v, r) => sum(l) + v + sum(r)
         T.Leaf => 0
 
 fn one(v: u64) -> T = T.N(T.Leaf, v, T.Leaf)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let s = T.N(one(1), 2, one(3))
     let c = T.N(T.N(s, 4, T.Leaf), 5, T.N(T.Leaf, 6, s))
     Console.printLine(sum(inc(c)).show())

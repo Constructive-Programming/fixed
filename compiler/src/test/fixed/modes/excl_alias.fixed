@@ -10,12 +10,12 @@ data L:
 data P:
     P(a: L, b: L)
 
-fn total(xs: L) -> u64 =
+fn total(xs: L) -> u64 with Overflow =
     match xs:
         L.C(h, t) => h + total(t)
         L.E => 0
 
-fn incl(xs: L) -> L =
+fn incl(xs: L) -> L with Overflow =
     match xs:
         L.C(h, t) => L.C(h + 1, incl(t))
         L.E => L.E
@@ -25,26 +25,26 @@ fn tl(xs: L) -> L =
         L.C(_, t) => t
         L.E => L.E
 
-fn incb(p: P) -> P =
+fn incb(p: P) -> P with Overflow =
     match p:
         P.P(a, b) => P.P(a, incl(b))
 
-fn sum(p: P) -> u64 =
+fn sum(p: P) -> u64 with Overflow =
     match p:
         P.P(a, b) => total(a) * 1000 + total(b)
 
-fn build(n: u64) -> L = L.C(n, L.C(n + 1, L.C(n + 2, L.E)))
+fn build(n: u64) -> L with Overflow = L.C(n, L.C(n + 1, L.C(n + 2, L.E)))
 
-fn g(a: L, b: L) -> u64 =
+fn g(a: L, b: L) -> u64 with Overflow =
     let n = total(incl(b))
     n * 1000 + total(a)
 
-fn mk(n: u64) -> P =
+fn mk(n: u64) -> P with Overflow =
     let b = build(n)
     let a = tl(b)
     P.P(a, b)
 
-fn pick(n: u64) -> u64 =
+fn pick(n: u64) -> u64 with Overflow =
     let xs = build(1)
     let y = if n > 0: tl(xs) else: L.E
     total(incl(xs)) * 1000 + total(y)
@@ -52,12 +52,12 @@ fn pick(n: u64) -> u64 =
 fn thrower(xs: L) -> u64 with Fail of L =
     Fail.fail(xs)
 
-fn attempt(xs: L) -> u64 =
+fn attempt(xs: L) -> u64 with Overflow =
     handle thrower(xs):
         Fail.fail(p) => total(incl(p))
         return(v) => v
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let b = build(1)
     let a = tl(b)
     Console.printLine(sum(incb(P.P(a, b))).show())

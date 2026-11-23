@@ -10,12 +10,12 @@ import fixed.{CompilationUnit, Compiler}
 class DemandSuite extends munit.FunSuite:
 
   private val list = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
-    "fn bump(xs: L) -> L =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
+    "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
     "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n"
 
   /** The demands of every function instance of `code` whose `main` prints `body`. */
-  private def demands(code: String, body: String): DemandTable =
-    val src = code + s"fn main() -> () with Console =\n    Console.printLine(($body).show())\n"
+  private def demands(code: String, body: String, effects: String = "Console + Overflow"): DemandTable =
+    val src = code + s"fn main() -> () with $effects =\n    Console.printLine(($body).show())\n"
     val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", src)))
     assert(!unit.hasErrors, unit.diagnostics)
     val lower = Lower(unit)
@@ -35,17 +35,17 @@ class DemandSuite extends munit.FunSuite:
 
   test("a value only stored is own; an unused parameter is 0; a used scalar is not 0"):
     val code = list + "fn push(xs: L, x: u64, _y: u64) -> L = L.C(x, xs)\n\n"
-    val t = demands(code, "first(push(L.E, 1, 2))")
+    val t = demands(code, "first(push(L.E, 1, 2))", "Console")
     assertEquals(roots(t, "push"), List("own", "own", "0"))
 
   test("exclusive passes through a last use, not through a later use, a keep or an alias"):
     val code = list +
-      "fn pass(xs: L) -> L = bump(xs)\n\n" +
-      "fn later(xs: L) -> u64 = first(bump(xs)) + first(xs)\n\n" +
-      "fn two(a: L, _b: L) -> L = bump(a)\n\n" +
-      "fn alias(xs: L) -> L = two(xs, xs)\n\n" +
-      "fn apart(xs: L) -> L = two(xs, L.E)\n\n" +
-      "fn keep(xs: L) -> L =\n    let c = L.C(1, xs)\n    two(bump(xs), c)\n\n"
+      "fn pass(xs: L) -> L with Overflow = bump(xs)\n\n" +
+      "fn later(xs: L) -> u64 with Overflow = first(bump(xs)) + first(xs)\n\n" +
+      "fn two(a: L, _b: L) -> L with Overflow = bump(a)\n\n" +
+      "fn alias(xs: L) -> L with Overflow = two(xs, xs)\n\n" +
+      "fn apart(xs: L) -> L with Overflow = two(xs, L.E)\n\n" +
+      "fn keep(xs: L) -> L with Overflow =\n    let c = L.C(1, xs)\n    two(bump(xs), c)\n\n"
     val t = demands(
       code,
       "first(pass(L.E)) + later(L.E) + first(alias(L.E)) + first(apart(L.E)) + first(keep(L.E))"
@@ -61,8 +61,8 @@ class DemandSuite extends munit.FunSuite:
       "    List.unfold(0, (i) ->\n        if i >= n:\n            List.Nil\n        else:\n" +
       "            List.Cons(i, i + 1)\n    )\n\n"
     val src = code +
-      "fn sum(xs: List of u64) -> u64 = xs.fold(0, (a, x) -> a + x)\n\n" +
-      "fn main() -> () with Console =\n    Console.printLine(sum(upto(3).map((x) -> x + 1)).show())\n"
+      "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(sum(upto(3).map((x) -> x + 1)).show())\n"
     val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", src)))
 
     /** Unfused: [[Fusion]] would inline `sum` and build no list. */
@@ -73,7 +73,7 @@ class DemandSuite extends munit.FunSuite:
 
   test("a single-variant value rebuilt after its fields are read is reused without a match"):
     val code = "use std.io.Console\n\ndata P:\n    P(a: u64, b: String)\n\n" +
-      "fn swap(p: P) -> P = P.P(p.a + 1, p.b)\n\nfn get(p: P) -> u64 = p.a\n\n"
+      "fn swap(p: P) -> P with Overflow = P.P(p.a + 1, p.b)\n\nfn get(p: P) -> u64 = p.a\n\n"
     val t = demands(code, "get(swap(P.P(1, \"x\")))")
     assertEquals(roots(t, "swap"), List("exclusive"))
     assertEquals(roots(t, "get"), List("read"))

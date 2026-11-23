@@ -20,7 +20,7 @@ class FrameSuite extends munit.FunSuite:
         |declare void @fx_frame_reset(ptr)
         |declare void @fx_drop(ptr)
         |declare void @fx_dup(ptr)
-        |declare void @fx_panic_div()
+        |declare void @abort()
         |
         |define i8 @"fx_u_main"() {
         |entry:
@@ -120,7 +120,7 @@ class FrameSuite extends munit.FunSuite:
          |  %bad = icmp ne i64 %v, -6510615555426900571
          |  br i1 %bad, label %fail, label %ok
          |fail:
-         |  call void @fx_panic_div()
+         |  call void @abort()
          |  unreachable
          |ok:""".stripMargin
     val (code, _, err) = run("poison", program(3, read), true)
@@ -136,7 +136,7 @@ class FrameSuite extends munit.FunSuite:
         |declare ptr @fx_frame_alloc_bare(i32, i32, i64)
         |declare void @fx_frame_reset(ptr)
         |declare void @fx_drop(ptr)
-        |declare void @fx_panic_div()
+        |declare void @abort()
         |
         |define i8 @"fx_u_main"() {
         |entry:
@@ -152,7 +152,7 @@ class FrameSuite extends munit.FunSuite:
         |  %bad = or i1 %tag, %val
         |  br i1 %bad, label %fail, label %ok
         |fail:
-        |  call void @fx_panic_div()
+        |  call void @abort()
         |  unreachable
         |ok:
         |$between

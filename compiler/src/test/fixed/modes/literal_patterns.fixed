@@ -75,12 +75,12 @@ fn nested(m: Maybe of Tuple of (u64, bool)) -> String =
         Maybe.Just(_) => "just"
         Maybe.Nothing => "nothing"
 
-fn isZero(n: N is Numeric + Eq) -> bool =
+fn isZero(n: N is Numeric + Eq) -> bool with Overflow =
     match n:
         0 => true
         _ => false
 
-fn bump(m: Maybe of u64) -> Maybe of u64 =
+fn bump(m: Maybe of u64) -> Maybe of u64 with Overflow =
     match m:
         Maybe.Just(0) => Maybe.Just(100)
         Maybe.Just(n) => Maybe.Just(n + 1)
@@ -105,7 +105,7 @@ fn shape(s: Shape) -> String =
 data Box of N:
     B(a: N, b: N)
 
-fn boxed(b: Box of N is Numeric + Eq + Show) -> String =
+fn boxed(b: Box of N is Numeric + Eq + Show) -> String with Overflow =
     match b:
         Box.B(0, 0) => "origin"
         Box.B(n, 1) => "one ".concat(n.show())
@@ -126,7 +126,7 @@ fn widths(a: i8, b: i16, c: u16, d: u32) -> String =
         _ => "u32"
     x.concat(" ").concat(y).concat(" ").concat(z).concat(" ").concat(w)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(small(0).concat(" ").concat(small(1)).concat(" ").concat(small(18446744073709551615)).concat(" ").concat(small(2)))
     Console.printLine(byte(255).concat(" ").concat(byte(0)).concat(" ").concat(byte(254)))
     Console.printLine(signed(7).concat(" ").concat(signed(9223372036854775807)).concat(" ").concat(signed(0 - 7)))

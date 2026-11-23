@@ -2,9 +2,9 @@
 // generic function runs at a float instance.
 use std.io.Console
 
-fn half(x: N is Numeric) -> N = x * 0.5
+fn half(x: N is Numeric) -> N with Overflow = x * 0.5
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let x = 3 + 2.5
     Console.printLine(x.show())
     Console.printLine(3.add(2.5).show())

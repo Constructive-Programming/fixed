@@ -47,8 +47,8 @@ class ExcludedFormsSuite extends munit.FunSuite:
   test("stdlib §4.9: i128 and u128 are reserved, as a type and as a declared name (T032)"):
     val code =
       "fn a(_x: i128) -> u64 = 0\nfn u128() -> u64 = 0\nfn c(i128: u64) -> u64 = i128\ndata D:\n    D(u128: u64)\n" +
-        "fn d() -> u64 =\n    let u128 = 3\n    let f = (i128) -> i128 + 1\n    f(u128)\n" +
-        "fn e(x: u64) -> u64 =\n    fn i128() -> u64 = 1\n    match x:\n        u128 => u128 + i128()\n" +
+        "fn d() -> u64 with Overflow =\n    let u128 = 3\n    let f = (i128) -> i128 + 1\n    f(u128)\n" +
+        "fn e(x: u64) -> u64 with Overflow =\n    fn i128() -> u64 = 1\n    match x:\n        u128 => u128 + i128()\n" +
         "fn g(_y: is u128) -> u64 = 0\nD satisfies Eq:\n    fn eq(i128: D) = true\nu128 satisfies Show:\n    fn show = \"\"\n"
 
     /** A declared function is reported at its `fn`, a `satisfies` declaration at its type's name. */
@@ -138,14 +138,15 @@ class ExcludedFormsSuite extends munit.FunSuite:
     /** A value of type `!` fits every type and fixes nothing: `x`, `z` and the elements of `ys` are
       * `String`s, which `need` does not take.
       */
-    val never = "fn need(n: u64) -> u64 = n\nfn p(c: bool) -> u64 =\n    let x = if c: unreachable else: \"s\"\n" +
-      "    let ys = [unreachable, \"t\"]\n    let z = match c:\n        true => unreachable\n        false => \"u\"\n" +
-      "    need(x) + need(z) + ys.fold(0, (acc, y) -> acc + need(y))\n"
+    val never =
+      "fn need(n: u64) -> u64 = n\nfn p(c: bool) -> u64 with Overflow =\n    let x = if c: unreachable else: \"s\"\n" +
+        "    let ys = [unreachable, \"t\"]\n    let z = match c:\n        true => unreachable\n        false => \"u\"\n" +
+        "    need(x) + need(z) + ys.fold(0, (acc, y) -> acc + need(y))\n"
     val string = "expected u64, got String"
     assertEquals(diags(never), List("x) +", "z) +", "y))").map(at => (DiagCode.T002, never.indexOf(at), string)))
 
     /** A `!` that is not written as an argument of a type fixes no variable: `y` and `g`'s parameter stay free. */
-    val free = "fn need(n: u64) -> u64 = n\nfn takes(_f: ! -> u64) -> u64 = 0\nfn p(c: bool) -> u64 =\n" +
+    val free = "fn need(n: u64) -> u64 = n\nfn takes(_f: ! -> u64) -> u64 = 0\nfn p(c: bool) -> u64 with Overflow =\n" +
       "    let f = (y) -> if c: need(unreachable + y) else: need(y)\n    let g = (y) -> y\n" +
       "    let _a = takes(g)\n    f(\"s\") + need(g(\"t\"))\n"
     assertEquals(diags(free).map(_._1), List(DiagCode.T002, DiagCode.T002))

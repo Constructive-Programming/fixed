@@ -96,13 +96,16 @@ object Patterns:
     */
   def typedMatch(s: TyperState, m: Trees.MatchExpr, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val (s1, scrutinee) = Typer.typedExpr(s, m.scrutinee, Proto.Wildcard)
-    val (s2, result, wrong) = m.cases.foldLeft((s1, Option.empty[Type], false)) { case ((si, first, wrong), c) =>
-      val (si1, ci) = bind(si, c.pattern, scrutinee)
-      val si2 = c.guard.fold(si1)(g => Typer.typedExpr(si1, g, Proto.ExpectedType(Typer.bool))(using ci)._1)
-      val expect = pt.orExpect(first)
-      val (si3, bodyType) = Typer.typedExpr(si2, c.body, expect)(using ci)
-      val decided = first.orElse(Some(bodyType).filter(si3.unifier.resolve(_) != Type.NeverType))
-      (si3.record(c, bodyType), decided, wrong || si1.errors > si.errors)
+    val (s2, result, wrong, _) = m.cases.foldLeft((s1, Option.empty[Type], false, List.empty[Trees.BinOp])) {
+      case ((si, first, wrong, excluded), c) =>
+        val (si1, ci0) = bind(si, c.pattern, scrutinee)
+        val (ci, literal) = premises(c.pattern, m.scrutinee, excluded, ci0)
+        val si2 = c.guard.fold(si1)(g => Typer.typedExpr(si1, g, Proto.ExpectedType(Typer.bool))(using ci)._1)
+        val expect = pt.orExpect(first)
+        val (si3, bodyType) = Typer.typedExpr(si2, c.body, expect)(using c.guard.fold(ci)(ci.knowing))
+        val decided = first.orElse(Some(bodyType).filter(si3.unifier.resolve(_) != Type.NeverType))
+        val next = if c.guard.isEmpty then literal.toList ++ excluded else excluded
+        (si3.record(c, bodyType), decided, wrong || si1.errors > si.errors, next)
     }
 
     /** Bodies were checked against an expected type already; report each mismatch once. A pattern in
@@ -110,6 +113,28 @@ object Patterns:
       */
     val typed = pt.orElse(result.getOrElse(Type.NeverType))
     (if wrong then s2 else exhaustive(s2, m, scrutinee), typed)
+
+  /** The premises of a case's body for its range goals (`spec/effects.md` Rule E3.6.d): the
+    * scrutinee differs from the literal of every earlier unguarded case, equals this case's
+    * literal, or equals the name this case binds; read in the scope of the `match` (`outer`). The
+    * equality with this case's literal, to exclude from later cases.
+    */
+  private def premises(pat: fixed.ast.Tree, scrutinee: fixed.ast.Tree, excluded: List[Trees.BinOp], ci: Context)(
+      using outer: Context
+  ): (Context, Option[Trees.BinOp]) =
+    val at = scrutinee.span
+    val known = excluded.map(e => Trees.UnaryOp(Trees.UnaryOperator.Not, e, at) -> outer.local)
+    val withKnown = ci.copy(facts = known ++ ci.facts)
+    pat match
+      case Trees.LiteralPat(lit, _) =>
+        val eq = Trees.BinOp(Trees.BinOperator.Eq, scrutinee, lit, at)
+        (withKnown.copy(facts = (eq -> outer.local) :: withKnown.facts), Some(eq))
+      case Trees.BinderPat(name, _) =>
+        /** `#bound`, no name a program can write, is the binder; the scrutinee's names stay `outer`'s. */
+        val named = ci.lookup(name).map(id => outer.local.updated("#bound", id))
+        val eq = Trees.BinOp(Trees.BinOperator.Eq, Trees.Ident("#bound", at), scrutinee, at)
+        (named.fold(withKnown)(scope => withKnown.copy(facts = (eq -> scope) :: withKnown.facts)), None)
+      case _ => (withKnown, None)
 
   /** Rule M6.1 by the pattern matrix (Maranget 2008) over §6.1's table: `bool`, `()`, tuples and data
     * types have finitely many constructors; any other type is covered only by `_` or a binder; a type

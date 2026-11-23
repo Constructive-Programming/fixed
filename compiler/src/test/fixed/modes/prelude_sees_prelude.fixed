@@ -20,7 +20,7 @@ Opt2 satisfies Optional:
     fn foldRight(init: R, f: (Part, R) -> R) = init
     fn find(pred: Part -> bool) = self
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(repeatStr("ab", 3))
     Console.printLine(join(["x", "y"], "-"))
     Console.printLine([5, 6].foldRight(0, (x, acc) -> acc * 10 + x).show())

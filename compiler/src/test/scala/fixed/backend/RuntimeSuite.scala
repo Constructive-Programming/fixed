@@ -16,7 +16,7 @@ class RuntimeSuite extends munit.FunSuite:
         |declare void @fx_dup(ptr)
         |declare void @fx_drop(ptr)
         |declare ptr @fx_reuse(ptr)
-        |declare void @fx_panic_div()
+        |declare void @abort()
         |
         |define i8 @"fx_u_main"() {
         |entry:
@@ -61,7 +61,7 @@ class RuntimeSuite extends munit.FunSuite:
          |  %ok = and i1 %same, %other
          |  br i1 %ok, label %fine, label %bad
          |bad:
-         |  call void @fx_panic_div()
+         |  call void @abort()
          |  unreachable
          |fine:
          |  call void @fx_drop(ptr %b)

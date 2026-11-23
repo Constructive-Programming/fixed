@@ -2,6 +2,16 @@
 // declarations, and bodies for the members the compiler does not generate.
 // `String` itself is built into the Namer: it has no variants to declare.
 
+// The arithmetic effects (spec/effects.md §3.6), declared first: the alias must be typed before a
+// row names it.
+effect Overflow:
+    fn overflow -> !
+
+effect DivideByZero:
+    fn divideByZero -> !
+
+type Arithmetic = Overflow + DivideByZero
+
 data List of A:
     Cons(head: A, tail: List of A)
     Nil
@@ -40,7 +50,7 @@ cap Folding:
     fn find(pred: Part -> bool) -> is Optional of Part
 
 cap Sequencing:
-    fn length -> u64
+    fn length -> u64 with Overflow
     fn head -> is Optional of Part
     fn tail -> Self
     Self.fn cons(h: Part, t: is Sequencing of Part) -> Self
@@ -91,13 +101,13 @@ cap Ord extends Eq:
     fn compare(other: Self) -> is Ordering
 
 cap Numeric extends Eq + Ord:
-    Self.fn fromI64(n: i64) -> Self
-    fn add(other: Self) -> Self
-    fn sub(other: Self) -> Self
-    fn mul(other: Self) -> Self
-    fn div(other: Self) -> Self
-    fn rem(other: Self) -> Self
-    fn negate -> Self
+    Self.fn fromI64(n: i64) -> Self with Overflow
+    fn add(other: Self) -> Self with Overflow
+    fn sub(other: Self) -> Self with Overflow
+    fn mul(other: Self) -> Self with Overflow
+    fn div(other: Self) -> Self with Arithmetic
+    fn rem(other: Self) -> Self with Arithmetic
+    fn negate -> Self with Overflow
 
 cap Show:
     fn show -> String

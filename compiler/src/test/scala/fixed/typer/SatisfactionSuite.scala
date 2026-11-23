@@ -123,7 +123,7 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
           |fn look(_m: is Map of (String, u64)) -> u64 = 0
           |fn whole(_b: is Sized of (u64, u64)) -> u64 = 0
           |fn sz(b: is Sized of (u8, S is Numeric)) -> S = b.size()
-          |fn f(x: u32, y: $t, z: i16) -> u64 =
+          |fn f(x: u32, y: $t, z: i16) -> u64 with Overflow =
           |    need(B.B(1)) + need(x) + need(z) + look(Store.Store(y)) + whole(Bag.Bag(y)) + need(D.D(y)) +
           |        need(C.C(1))
           |fn g() -> u64 = sz(B.B(1))

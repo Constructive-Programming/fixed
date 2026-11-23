@@ -361,15 +361,20 @@ private[backend] trait Tables extends Satisfied:
       (params, rt, Expr.Let(res, rhs, Expr.Ret(res)))
     val binary = (op: PrimOp, rt: CType) => of(List(self, other), Rhs.Prim(op, List(self, other)), rt)
     val runtime = (f: String, as: List[Atom.Var]) => of(as, Rhs.Call(f, as, runtime = true), CType.Boxed)
+
+    /** On an integer type, every check: the position is the caller's (`fx_arith_at`, [[Arith.site]]). */
+    def entry(op: PrimOp) = c match
+      case _: CType.Int => PrimOp.Checked(op, "", true, op == PrimOp.Div || op == PrimOp.Rem)
+      case _            => op
     (member, c) match
-      case ("fromI64", CType.Int(64, _)) =>
+      case ("fromI64", CType.Int(64, true)) =>
         val n: Atom.Var = Atom.Var("n", c)
         Some((List(n), c, Expr.Ret(n)))
       case ("fromI64", _) if numeric =>
         val n: Atom.Var = Atom.Var("n", CType.Int(64, signed = true))
-        Some(of(List(n), Rhs.Prim(PrimOp.Convert, List(n)), c))
-      case ("negate", _) if numeric => Some(of(List(self), Rhs.Prim(PrimOp.Neg, List(self)), c))
-      case (op, _) if numeric && Tables.arithmetic.contains(op) => Some(binary(Tables.arithmetic(op), c))
+        Some(of(List(n), Rhs.Prim(entry(PrimOp.Convert), List(n)), c))
+      case ("negate", _) if numeric => Some(of(List(self), Rhs.Prim(entry(PrimOp.Neg), List(self)), c))
+      case (op, _) if numeric && Tables.arithmetic.contains(op) => Some(binary(entry(Tables.arithmetic(op)), c))
       case ("eq", CType.Boxed)                                  =>
         Some(of(List(self, other), Rhs.Call("fx_str_eq", List(self, other), runtime = true), CType.Bool))
       case ("eq", _)                           => Some(binary(PrimOp.Eq, CType.Bool))
@@ -402,6 +407,9 @@ object Tables:
 
   private val arithmetic =
     Map("add" -> PrimOp.Add, "sub" -> PrimOp.Sub, "mul" -> PrimOp.Mul, "div" -> PrimOp.Div, "rem" -> PrimOp.Rem)
+
+  /** The members of `Numeric` whose table entry on an integer type checks its range. */
+  private[backend] val checkedMembers: Set[String] = arithmetic.keySet + "negate" + "fromI64"
 
   /** The (capability, member) pairs that are one binary primitive operation on a scalar. */
   private[backend] val scalarBinary: Map[(String, String), PrimOp] =

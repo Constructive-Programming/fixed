@@ -35,15 +35,15 @@ fn first(xs: Chain of u64) -> u64 =
         Chain.Link(h, _) => h
         Chain.End => 0
 
-fn nextSum(xs: Chain of u64) -> u64 = xs.para(() -> 0, (_, t, acc) -> acc + first(t))
+fn nextSum(xs: Chain of u64) -> u64 with Overflow = xs.para(() -> 0, (_, t, acc) -> acc + first(t))
 
-fn count(n: Nat) -> u64 = n.fold(() -> 0, (m) -> m + 1)
+fn count(n: Nat) -> u64 with Overflow = n.fold(() -> 0, (m) -> m + 1)
 
 fn nat(n: u64) -> Nat = Nat.unfold(n, (k) -> if k == 0: Nat.Zero else: Nat.Succ(k - 1))
 
-fn factorial(n: Nat) -> u64 = n.para(() -> 1, (p, acc) -> (count(p) + 1) * acc)
+fn factorial(n: Nat) -> u64 with Overflow = n.para(() -> 1, (p, acc) -> (count(p) + 1) * acc)
 
-fn depth(n: Nat) -> u64 = n.para(() -> 0, (_, acc) -> acc + 1)
+fn depth(n: Nat) -> u64 with Overflow = n.para(() -> 0, (_, acc) -> acc + 1)
 
 fn place(x: u64, t: Tree) -> Tree =
     t.para(
@@ -55,10 +55,10 @@ fn label(r: Rose) -> u64 =
     match r:
         Rose.Rose(l, _) => l
 
-fn kidsAndNodes(r: Rose) -> u64 =
+fn kidsAndNodes(r: Rose) -> u64 with Overflow =
     r.para((_, kids, sums) -> kids.fold(0, (a, k) -> a + label(k)) * 100 + sums.fold(1, (a, b) -> a + b))
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let xs = from([1, 2, 5, 1, 7])
     Console.printLine(insert(4, xs).show())
     Console.printLine(tails(from([1, 2])).show())

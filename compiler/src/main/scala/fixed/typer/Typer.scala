@@ -48,7 +48,9 @@ final case class BoundCheck(value: Type, cap: SymbolId, op: String, span: Span, 
   * bodies is typed, with `Self`, `Part` and the capability's arguments substituted
   * (`Declarations.memberBody`); the unifier's `paramBounds` reads them too. Member bodies do not
   * nest, so the map is empty outside one. `inPrelude` holds while the prelude's own code is typed
-  * (`TyperPhase.inPrelude`).
+  * (`TyperPhase.inPrelude`). `constants`: the values of constant `let` bindings by symbol;
+  * `folded`: each constant operation with its value; `assumed`: each operation or literal decided
+  * before its type was known, and whether it divides ([[Ranges]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -63,7 +65,10 @@ final case class TyperState(
     rowChecks: List[RowCheck],
     boundChecks: List[BoundCheck],
     rigidBounds: IntMap[List[Type]] = IntMap.empty,
-    inPrelude: Boolean = false
+    inPrelude: Boolean = false,
+    constants: IntMap[BigInt] = IntMap.empty,
+    folded: List[(Tree, Either[String, BigInt])] = Nil,
+    assumed: List[(Tree, Boolean)] = Nil
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 
@@ -118,10 +123,10 @@ final case class TyperState(
     * typed; `typeOf` substitutes on read.
     */
   def finish: TyperState =
-    val wellFormed = symbols.written.reverse.foldLeft(this) { case (si, (t, span)) =>
+    val wellFormed = symbols.written.reverse.foldLeft(Ranges.settle(this)) { case (si, (t, span)) =>
       Satisfaction.checkWritten(si, t, span)
     }
-    val rows = rowChecks.reverse.foldLeft(wellFormed)(Effects.discharge)
+    val rows = wellFormed.rowChecks.reverse.foldLeft(wellFormed)(Effects.discharge)
     val adopted = obligations.reverse.foldLeft(rows) { case (si, (value, bound, _)) =>
       Satisfaction.adopt(si, value, bound)
     }
@@ -130,7 +135,7 @@ final case class TyperState(
       Satisfaction.discharge(si, value, bound, span)
     }
     val bounded = boundChecks.reverse.foldLeft(checked.copy(boundChecks = Nil))(Typer.requireBound(_, _, last = true))
-    val ranged = Typer.emptyLists(Typer.literalRanges(bounded))
+    val ranged = Typer.emptyLists(Ranges.checkFolded(Typer.literalRanges(bounded)))
     ranged.copy(diags = ranged.diags.reverse)
 
 object TyperState:
@@ -190,7 +195,10 @@ object Typer:
       case t: Trees.MethodCall        => typedMethodCall(s, t)
       case t: Trees.StaticCall        => typedStaticCall(s, t, pt)
       case other                      => (s.unsupported(other.span, other.getClass.getSimpleName), Type.NeverType)
-    (check(s1, tree.span, t, pt).record(tree, t), t)
+    val checked = check(s1, tree.span, t, pt).record(tree, t)
+    tree match
+      case _: Trees.IntLit => (Ranges.literal(checked, tree, t), t)
+      case _               => (checked, t)
 
   /** Reconcile an inferred type with the prototype; a function value's row meets the expected one. */
   private def check(s: TyperState, span: Span, t: Type, pt: Proto): TyperState =
@@ -323,7 +331,7 @@ object Typer:
         val (s1, l) = typedExpr(s, t.lhs, pt)
         val s2 = numeric(s1, t.lhs.span, l)
         val rhsProto = if s2.errors > s1.errors then Proto.Wildcard else Proto.ExpectedType(l)
-        (typedExpr(s2, t.rhs, rhsProto)._1, l)
+        (Ranges.operation(typedExpr(s2, t.rhs, rhsProto)._1, t, l), l)
       case Lt | Le | Gt | Ge | Eq | Neq =>
         val (s1, l) = typedExpr(s, t.lhs, Proto.Wildcard)
         val (s2, _) = typedExpr(s1, t.rhs, Proto.ExpectedType(l))
@@ -340,7 +348,7 @@ object Typer:
     t.op match
       case Trees.UnaryOperator.Neg =>
         val (s1, ty) = typedExpr(s, t.operand, pt)
-        (numeric(s1, t.operand.span, ty), ty)
+        (Ranges.operation(numeric(s1, t.operand.span, ty), t, ty), ty)
       case Trees.UnaryOperator.Not =>
         val (s1, _) = typedExpr(s, t.operand, Proto.ExpectedType(bool))
         (s1, bool)
@@ -379,11 +387,12 @@ object Typer:
   /** `if c: a else: b` — `c` is `bool`; both branches meet the prototype (or the first branch's type
     * unless it is `!`, which fits any and decides none, §5.6).
     */
-  private def typedIf(s: TyperState, t: Trees.IfExpr, pt: Proto)(using Context): (TyperState, Type) =
+  private def typedIf(s: TyperState, t: Trees.IfExpr, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val (s1, _) = typedExpr(s, t.cond, Proto.ExpectedType(bool))
-    val (s2, thenType) = typedExpr(s1, t.thenBranch, pt)
+    val (s2, thenType) = typedExpr(s1, t.thenBranch, pt)(using ctx.knowing(t.cond))
     val decided = Some(thenType).filter(s2.unifier.resolve(_) != Type.NeverType)
-    val (s3, elseType) = typedExpr(s2, t.elseBranch, pt.orExpect(decided))
+    val negated = Trees.UnaryOp(Trees.UnaryOperator.Not, t.cond, t.cond.span)
+    val (s3, elseType) = typedExpr(s2, t.elseBranch, pt.orExpect(decided))(using ctx.knowing(negated))
     (s3, pt.orElse(decided.getOrElse(elseType)))
 
   /** A lambda. Against an expected function type of the same arity, parameters take its parameter
@@ -471,7 +480,8 @@ object Typer:
                 val s3 = winner.origin match
                   case Resolution.CapMember(cap, _) if Members.autoDerivedCap(s2, t.method).contains(cap) =>
                     requireBound(s2, needs(cap))
-                  case _ => s2
+                  case Resolution.CapMember(cap, _) => Ranges.member(s2, cap, t.method, resolved, t.span)
+                  case _                            => s2
                 (s3.copy(types = s3.types.resolved(t, winner.origin)), result)
 
   /** A receiver's type in a message: a numeric literal not solved yet is not `?3`. */
@@ -627,7 +637,11 @@ object Typer:
   /** `let pat = init`: types `init` and binds the pattern's names. */
   private def typedLet(s: TyperState, let: Trees.LetExpr)(using ctx: Context): (TyperState, Context) =
     val (s1, t) = typedExpr(s, let.init, Proto.Wildcard)
-    Patterns.bind(s1, let.pattern, t)
+    val (s2, ctx1) = Patterns.bind(s1, let.pattern, t)
+    val bound = let.pattern match
+      case Trees.BinderPat(name, _) => ctx1.lookup(name)
+      case _                        => None
+    (Ranges.let(s2, let.init, bound), ctx1)
 
   /** A `fn` body against its declared return type, its parameters and type variables in scope. */
   def typedFnBody(s: TyperState, id: fixed.core.SymbolId, fn: Trees.FnLike)(using ctx: Context): TyperState =

@@ -26,9 +26,9 @@ class NamerSuite extends munit.FunSuite:
       triples(table),
       List(
         ("greet", SymKind.Fn, "String -> () with Console"),
-        ("fibIter", SymKind.Fn, "N -> N"),
-        ("printFibs", SymKind.Fn, "u64 -> () with Console"),
-        ("main", SymKind.Fn, "() -> () with Console"),
+        ("fibIter", SymKind.Fn, "N -> N with Overflow"),
+        ("printFibs", SymKind.Fn, "u64 -> () with Console + Overflow"),
+        ("main", SymKind.Fn, "() -> () with Console + Overflow"),
         ("name", SymKind.ValueParam, "String"),
         ("N", SymKind.TypeParam, "is Numeric"),
         ("n", SymKind.ValueParam, "N"),

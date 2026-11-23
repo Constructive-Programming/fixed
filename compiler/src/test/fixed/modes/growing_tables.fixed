@@ -62,7 +62,7 @@ fn named(p: T is Named, n: u64) -> String with Diverge =
     if n == 0: p.name()
     else: named(Pair.Pair(p, n), n - 1)
 
-fn copies(p: T is Clone, n: u64) -> u64 with Diverge =
+fn copies(p: T is Clone, n: u64) -> u64 with Diverge + Overflow =
     if n == 0: 0
     else: copies(Box.Box(p.clone()), n - 1) + 1
 
@@ -72,7 +72,7 @@ fn sorted(p: T is Show + Sz, n: u64) -> String with Diverge =
 
 fn k(x: Box of (A is Eq + Show)) -> String = x.show()
 
-fn main() -> () with Console + Diverge =
+fn main() -> () with Console + Diverge + Overflow =
     Console.printLine(deep(7, 2))
     Console.printLine(deep("s", 1))
     Console.printLine(twice(3))

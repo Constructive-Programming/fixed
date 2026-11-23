@@ -22,33 +22,33 @@ data T:
 data P2 of A:
     P2(x: A, y: A)
 
-fn make(i: u64) -> Box3 = Box3.Box3(i, i + 1, i + 2)
+fn make(i: u64) -> Box3 with Overflow = Box3.Box3(i, i + 1, i + 2)
 
-fn volume(b: Box3) -> u64 = b.a + b.b * 2 + b.c
+fn volume(b: Box3) -> u64 with Overflow = b.a + b.b * 2 + b.c
 
-fn local(i: u64) -> u64 =
+fn local(i: u64) -> u64 with Overflow =
     let b = Box3.Box3(i, i * 10, i * 100)
     b.a + b.b + b.c
 
-fn apart(i: u64) -> u64 =
+fn apart(i: u64) -> u64 with Overflow =
     let h = Holder.Holder(Box3.Box3(i, 1, 2), Box3.Box3(3, i, 4))
     match h:
         Holder.Holder(x, y) => x.a * 1000 + y.b
 
-fn weight(t: T) -> u64 =
+fn weight(t: T) -> u64 with Overflow =
     match t:
         T.Leaf(v) => v
         T.Node(l, r) => weight(l) * 2 + weight(r)
 
-fn tree(i: u64) -> u64 =
+fn tree(i: u64) -> u64 with Overflow =
     let t = T.Node(T.Node(T.Leaf(i), T.Leaf(i + 1)), T.Leaf(i + 2))
     weight(t)
 
-fn viaClone(i: u64) -> u64 = volume(make(i))
+fn viaClone(i: u64) -> u64 with Overflow = volume(make(i))
 
 fn guard(n: u64) -> u64 with Fail of Box3 = if n > 100: Fail.fail(Box3.Box3(n, 0, 0)) else: n
 
-fn guarded(i: u64) -> u64 =
+fn guarded(i: u64) -> u64 with Overflow =
     let b = make(i)
     let n = volume(b)
     handle guard(n):
@@ -63,7 +63,7 @@ fn viaSlot(i: u64) -> u64 =
     let p = P2.P2(Box3.Box3(i, i, i), Box3.Box3(1, 1, 1))
     shape(p, i)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(local(3).show())
     Console.printLine(apart(5).show())
     Console.printLine(tree(1).show())

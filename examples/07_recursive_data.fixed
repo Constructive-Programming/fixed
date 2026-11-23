@@ -66,7 +66,7 @@ fn showExpr(expr: Expr) -> String =
         (inner) -> "(-".concat(inner).concat(")"),
     )
 
-fn countNodes(expr: Expr) -> u64 =
+fn countNodes(expr: Expr) -> u64 with Overflow =
     expr.fold(
         (_) -> 1,
         (l, r) -> 1 + l + r,
@@ -74,7 +74,7 @@ fn countNodes(expr: Expr) -> u64 =
         (inner) -> 1 + inner,
     )
 
-fn exprDepth(expr: Expr) -> u64 =
+fn exprDepth(expr: Expr) -> u64 with Overflow =
     expr.fold(
         (_) -> 1,
         (l, r) -> 1 + max(l, r),
@@ -107,14 +107,14 @@ fn preOrder(tree: Tree of A) -> List of A =
         () -> List.Nil,                                          // Empty
     )
 
-fn treeDepth(tree: Tree of A) -> u64 =
+fn treeDepth(tree: Tree of A) -> u64 with Overflow =
     tree.fold(
         (_) -> 1,                                                // Leaf
         (ld, _, rd) -> 1 + (if ld > rd: ld else: rd),            // Branch
         () -> 0,                                                 // Empty
     )
 
-fn treeSize(tree: Tree of A) -> u64 =
+fn treeSize(tree: Tree of A) -> u64 with Overflow =
     tree.fold(
         (_) -> 1,                                                // Leaf
         (ls, _, rs) -> 1 + ls + rs,                              // Branch
@@ -187,7 +187,7 @@ fn toNat(n: u64) -> Nat =
                 Nat.Succ(remaining - 1)
     )
 
-fn toU64(n: Nat) -> u64 =
+fn toU64(n: Nat) -> u64 with Overflow =
     n.fold(
         () -> 0,            // Zero
         (pred) -> 1 + pred  // Succ: pred is already folded to u64
@@ -206,7 +206,7 @@ fn natMul(a: Nat, b: Nat) -> Nat =
     )
 
 // Build a balanced sum tree from a range — anamorphism on Expr
-fn balancedSum(start: u64, end: u64) -> Expr =
+fn balancedSum(start: u64, end: u64) -> Expr with Overflow =
     Expr.unfold(
         (start, end),
         (pair) ->
@@ -225,7 +225,7 @@ fn balancedSum(start: u64, end: u64) -> Expr =
 // The intermediate structure can be fused away by the compiler —
 // it never needs to exist in memory.
 
-fn factorial(n: u64) -> u64 =
+fn factorial(n: u64) -> u64 with Overflow =
     let sequence = ListF.unfold(
         n,
         (remaining) ->
@@ -240,7 +240,7 @@ fn factorial(n: u64) -> u64 =
     )
 
 // Fibonacci as fold over a Nat with a pair accumulator
-fn fibonacci(n: u64) -> u64 =
+fn fibonacci(n: u64) -> u64 with Overflow =
     let chain = toNat(n)
     let result = chain.fold(
         () -> (0, 1),
@@ -313,7 +313,7 @@ fn showTree(tree: Tree of (A is Show)) -> String =
 // Main
 // =========================================================================
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine("=== Catamorphism (fold) ===")
     let expr = Expr.Add(
         Expr.Mul(Expr.Lit(3.0), Expr.Lit(4.0)),

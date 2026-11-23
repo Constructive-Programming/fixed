@@ -99,8 +99,8 @@ fn divide(a: u64, b: u64) -> is Result of (String, u64) =
         Result.ok(a / b)
 
 // Chain multiple fallible operations using fold + Fail
-fn compute(input: String) -> is Result of (String, u64) =
-    fn inner(input: String) -> u64 with Fail of String =
+fn compute(input: String) -> is Result of (String, u64) with Overflow =
+    fn inner(input: String) -> u64 with Fail of String + Overflow =
         let n = parseU64(input).fold((v) -> v, (e) -> Fail.fail(e))
         let doubled = n * 2
         let result = divide(doubled, 3).fold((v) -> v, (e) -> Fail.fail(e))
@@ -130,7 +130,7 @@ fn requireUserAge(users: is Map of (String, u64), name: String)
         () -> Fail.fail("user not found: ".concat(name)),
     )
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let result = compute("42")
     result.fold(
         (v) -> Console.printLine("Result: ".concat(v.show())),

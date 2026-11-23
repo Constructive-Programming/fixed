@@ -66,10 +66,12 @@ private[backend] trait Methods:
               )
             )
           case ("Numeric", "negate", Nil) if Scalars.scalar(recvType).isDefined =>
-            expr(m.receiver, sc)(r => bind(Rhs.Prim(PrimOp.Neg, List(r)), m, sc)(k))
+            expr(m.receiver, sc)(r => bind(Rhs.Prim(checked(PrimOp.Neg, m, List(r)), List(r)), m, sc)(k))
           case (c, name, List(arg)) if Scalars.scalar(recvType).isDefined && Tables.scalarBinary.contains((c, name)) =>
             val op = Tables.scalarBinary((c, name))
-            expr(m.receiver, sc)(r => expr(arg, sc)(a => bind(Rhs.Prim(op, List(r, a)), m, sc)(k)))
+            expr(m.receiver, sc)(r =>
+              expr(arg, sc)(a => bind(Rhs.Prim(checked(op, m, List(r, a)), List(r, a)), m, sc)(k))
+            )
           case ("Folding", "fold", List(_, _)) if listLike =>
             generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(foldLeft(_, _, _, m.span))(k)
           case (_, "fold", _) if mappedFold(cap, recvType, args.size).isDefined =>
@@ -93,7 +95,7 @@ private[backend] trait Methods:
           case _ if hasBody(recvType, member, fromPrelude = true)       => bodyCall(m, member, recvType, sc)(k)
           case (c, name, _)                                             =>
             unsupported(m.span, s"member $c.$name on ${symbols.render(recvType)}", k)
-      case None | Some(_: Resolution.NestedFn) => unsupported(m.span, s"member `${m.method}`", k)
+      case None | Some(_: Resolution.NestedFn | _: Resolution.Arith) => unsupported(m.span, s"member `${m.method}`", k)
 
   /** `m`, resolved to capability member `member`, on a receiver of type parameter `t`, through the
     * table of its bound set that holds the member: the witness of each of the member's own type
@@ -229,8 +231,9 @@ private[backend] trait Methods:
               case None if s.method == "fromI64" && unit.typeOf(s).exists(numericParam) =>
                 expr(args.head, sc)(n =>
                   ctype(result, s.span) match
-                    case CType.Int(64, _)              => bind(Rhs.Move(n), s, sc)(k)
-                    case _: CType.Int | _: CType.Float => bind(Rhs.Prim(PrimOp.Convert, List(n)), s, sc)(k)
+                    case CType.Int(64, true) => bind(Rhs.Move(n), s, sc)(k)
+                    case _: CType.Int        => bind(Rhs.Prim(checked(PrimOp.Convert, s, List(n)), List(n)), s, sc)(k)
+                    case _: CType.Float      => bind(Rhs.Prim(PrimOp.Convert, List(n)), s, sc)(k)
                     case _ => tableCall(result, symbols.prelude("Numeric"), "fromI64", List(n), s, sc)(k)
                 )
               case _ => unsupported(s.span, s"`${s.qualifier}.${s.method}`", k)

@@ -20,17 +20,17 @@ Stack satisfies Folding:
     fn foldRight(init: R, f: (Part, R) -> R) = self.fold((h, acc) -> f(h, acc), () -> init)
     fn find(pred: Part -> bool) = self.fold((x, found) -> if pred(x): Optional.some(x) else: found, () -> Optional.none)
 
-fn total(s: Stack of u64) -> u64 = s.fold(0, (a, x) -> a + x)
+fn total(s: Stack of u64) -> u64 with Overflow = s.fold(0, (a, x) -> a + x)
 
-fn tt(s: Stack of Stack of u64) -> u64 = s.fold(0, (a, x) -> a + total(x))
+fn tt(s: Stack of Stack of u64) -> u64 with Overflow = s.fold(0, (a, x) -> a + total(x))
 
-fn len(s: Stack of Stack of u64) -> u64 = s.length()
+fn len(s: Stack of Stack of u64) -> u64 with Overflow = s.length()
 
-fn glen(s: Stack of A) -> u64 = s.length()
+fn glen(s: Stack of A) -> u64 with Overflow = s.length()
 
-fn pick(s: Stack of Stack of u64) -> u64 = s.find((x) -> x.length() == 2).fold((x) -> total(x), () -> 99)
+fn pick(s: Stack of Stack of u64) -> u64 with Overflow = s.find((x) -> x.length() == 2).fold((x) -> total(x), () -> 99)
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let a = Stack.Push(1, Stack.Push(2, Stack.Empty))
     let b = Stack.Push(5, Stack.Empty)
     let s = Stack.Push(b, Stack.Push(a, Stack.Push(b, Stack.Empty)))

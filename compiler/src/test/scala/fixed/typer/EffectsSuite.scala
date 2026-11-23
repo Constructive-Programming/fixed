@@ -26,8 +26,8 @@ class EffectsSuite extends munit.FunSuite:
 
   test("a call performs the callee's declared row"):
     val decls = ask + "fn f() -> u64 with Ask = Ask.ask(\"q\")\n"
-    assertEquals(codes(decls + "fn g() -> u64 with Ask = f() + 1\n"), Nil)
-    assertEquals(codes(decls + "fn g() -> u64 = f() + 1\n"), List(DiagCode.T015))
+    assertEquals(codes(decls + "fn g() -> u64 with Ask = f()\n"), Nil)
+    assertEquals(codes(decls + "fn g() -> u64 = f()\n"), List(DiagCode.T015))
 
   test("a callback for a parameter without `with` passes its row to the caller (Rule E5.5.a)"):
     val decls = ask + "fn apply(f: () -> u64) -> u64 = f()\n"
@@ -80,8 +80,9 @@ class EffectsSuite extends munit.FunSuite:
   test("a row variable carries a callback's other effects to the receiver's row (Rule E8.2)"):
     val decls = ask + "effect Other:\n    fn other -> u64\n" +
       "fn run(f: () -> u64 with Ask + E) -> u64 with E =\n    handle f():\n        Ask.ask(p) => resume(1)\n"
-    assertEquals(codes(decls + "fn g() -> u64 with Other = run(() -> Ask.ask(\"q\") + Other.other)\n"), Nil)
-    assertEquals(codes(decls + "fn g() -> u64 = run(() -> Ask.ask(\"q\") + Other.other)\n"), List(DiagCode.T015))
+    val both = "run(() -> Ask.ask(\"q\") + Other.other)\n"
+    assertEquals(codes(decls + "fn g() -> u64 with Other + Overflow = " + both), Nil)
+    assertEquals(codes(decls + "fn g() -> u64 with Overflow = " + both), List(DiagCode.T015))
     assertEquals(codes(decls + "fn g() -> u64 = run(() -> Ask.ask(\"q\"))\n"), Nil)
 
   test("inside its own body, a row variable is rigid"):

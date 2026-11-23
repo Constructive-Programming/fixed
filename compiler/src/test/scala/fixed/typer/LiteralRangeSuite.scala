@@ -22,7 +22,7 @@ class LiteralRangeSuite extends munit.FunSuite, TyperTestSupport:
       "fn a() -> i64 = 9223372036854775808\n" -> "9223372036854775808",
       "fn a() -> i64 = -9223372036854775809\n" -> "-9223372036854775809",
       "fn a() -> u8 =\n    let y = 300\n    byte(y)\n" -> "300",
-      "fn a(x: N is Numeric) -> N = x + 9223372036854775808\n" -> "9223372036854775808",
+      "fn a(x: N is Numeric) -> N with Overflow = x + 9223372036854775808\n" -> "9223372036854775808",
       "fn a(x: u8) -> u8 = match x:\n    300 => 1\n    _ => 2\n" -> "300",
       /** The sign is part of the literal: `-1` is checked at `u8`, whatever is applied to it. */
       "fn a() -> u8 = byte(-(-1))\n" -> "-1)"

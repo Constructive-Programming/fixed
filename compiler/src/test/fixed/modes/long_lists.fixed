@@ -21,26 +21,26 @@ data L of A:
 
 L satisfies Functor
 
-fn nsum(n: N of u64) -> u64 = n.fold((a) -> a * 1000, () -> 0, (a, r) -> a + r * 10)
+fn nsum(n: N of u64) -> u64 with Overflow = n.fold((a) -> a * 1000, () -> 0, (a, r) -> a + r * 10)
 
-fn lsum(l: L of u64) -> u64 = l.fold(() -> 0, (a, r) -> a + r * 10, (a, b, r) -> a * 3 + b + r * 10)
+fn lsum(l: L of u64) -> u64 with Overflow = l.fold(() -> 0, (a, r) -> a + r * 10, (a, b, r) -> a * 3 + b + r * 10)
 
-fn npara(n: N of u64) -> u64 = n.para((a) -> a * 1000, () -> 0, (a, r, acc) -> a + acc * 10 + nsum(r))
+fn npara(n: N of u64) -> u64 with Overflow = n.para((a) -> a * 1000, () -> 0, (a, r, acc) -> a + acc * 10 + nsum(r))
 
-fn lpara(l: L of u64) -> u64 =
+fn lpara(l: L of u64) -> u64 with Overflow =
     l.para(() -> 0, (a, r, acc) -> a + acc * 10 + lsum(r), (a, b, r, acc) -> a * 3 + b + acc * 10 + lsum(r))
 
-fn gcount(xs: List of A) -> u64 = xs.para((_, _, acc) -> acc + 1, () -> 0)
+fn gcount(xs: List of A) -> u64 with Overflow = xs.para((_, _, acc) -> acc + 1, () -> 0)
 
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
 
 fn gmap(xs: List of A, f: A -> B) -> List of B = xs.map(f)
 
-fn size(xs: is Sequencing of A) -> u64 = xs.length()
+fn size(xs: is Sequencing of A) -> u64 with Overflow = xs.length()
 
 fn gupto(x: A, n: u64) -> List of A = List.unfold(n, (i) -> if i == 0: List.Nil else: List.Cons(x, i - 1))
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let xs = upto(2000000)
     Console.printLine(xs.length().show())
     Console.printLine(size(xs).show())

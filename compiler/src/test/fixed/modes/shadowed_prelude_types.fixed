@@ -17,7 +17,7 @@ data Nat:
 data String:
     Word(n: u64)
 
-fn total(xs: is Folding of i64) -> i64 = xs.fold(0, (a, x) -> a + x)
+fn total(xs: is Folding of i64) -> i64 with Overflow = xs.fold(0, (a, x) -> a + x)
 
 fn word(xs: List) -> String = match xs:
     List.One(n) => String.Word(n)
@@ -33,7 +33,7 @@ fn name(n: Nat) -> u64 = match n:
     Nat.Zero => 0
     Nat.Two => 2
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let (a, b) = (1, 2)
     Console.printLine((a + b).show())
     Console.printLine(total([1, 2, 3]).show())

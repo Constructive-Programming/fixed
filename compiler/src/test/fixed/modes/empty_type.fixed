@@ -16,11 +16,11 @@ fn size(l: Length of Metres) -> u64 = l.fold((v) -> v)
 fn absurd(m: Metres) -> u64 = match m:
     _ => 0
 
-fn get(r: Reading) -> u64 = match r:
+fn get(r: Reading) -> u64 with Overflow = match r:
     Reading.Ok(v) => v
     Reading.Bad(m) => absurd(m) + 1
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(size(metres(3)).show())
     Console.printLine(metres(4).show())
     Console.printLine(Reading.Ok(5).show())

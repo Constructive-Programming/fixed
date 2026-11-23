@@ -98,11 +98,15 @@ extension (rhs: Rhs)
       case Rhs.Catch(g, as)               => Rhs.Catch(g, as.map(f))
       case Rhs.Reuse(c, tag, fs, u)       => Rhs.Reuse(f(c), tag, fs.map(f), u)
 
-/** Scalar operations. `Widen` converts to the result variable's wider type of the same kind;
-  * `Convert` converts an `i64` to the result's narrower integer or float type (`Numeric.fromI64`).
+/** Scalar operations. `Widen` converts to the result's wider type of the same kind; `Convert`
+  * converts an `i64` to the result's type (`Numeric.fromI64`). On integers, the operations wrap and
+  * `Div`, `Rem` take a valid divisor: a proof established their range. `Checked` keeps the checks
+  * of `spec/effects.md` Rule E3.6.b (`overflow`, `zero`), aborting at position `at`, or, empty, at
+  * the one `fx_arith_at` set (a table entry's).
   */
 enum PrimOp:
   case Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, Neg, Not, Widen, Convert
+  case Checked(op: PrimOp, at: String, overflow: Boolean, zero: Boolean)
 
 object PrimOp:
 

@@ -47,7 +47,7 @@ class BaselineSuite extends munit.FunSuite:
     * `fold`, through which `readSize` reads its sizes.
     */
   private val programs = List(
-    "examples/01_basics" -> 1,
+    "examples/01_basics" -> 3,
     "examples/03_option_result" -> 1,
     /** `04_json` declares its own `Json`; the prelude's `satisfies` bodies fill its list tables. */
     "examples/04_json" -> 10,
@@ -116,12 +116,13 @@ class BaselineSuite extends munit.FunSuite:
     assertEquals(fib.params.map(_.ctype), List(CType.Witness, CType.Table, CType.Slot(w.name)))
     assertEquals(fib.ret, CType.Slot(w.name))
 
-    /** The `Nat` unfold and fold of `fibIter` are fused into loops ([[Fusion]]) that take its table:
-      * their arithmetic on `N` goes through it too; the loops' own counter is a `u64`.
+    /** The `Nat` step of `fibIter` performs `Overflow` on `N` (`spec/effects.md` Rule E3.6.c), so
+      * its site is not fused (Rule 7.4.b.1, condition 4): its closures' arithmetic on `N` goes
+      * through the table.
       */
     val loops = Core.reach(Set("fibIter"), fns.map(f => f.name -> f).toMap).filter(_.startsWith("fused."))
-    assert(loops.nonEmpty, fns.map(_.name))
-    val rhss = (withClosures(fns, "fibIter") ++ loops.map(named(fns, _))).flatMap(f => Core.lets(f.body).map(_._2))
+    assert(loops.isEmpty, fns.map(_.name))
+    val rhss = withClosures(fns, "fibIter").flatMap(f => Core.lets(f.body).map(_._2))
     assert(!rhss.exists { case Rhs.Prim(_, as) => as.exists(_.tpe.slot); case _ => false }, rhss)
     val entries = Tables.members(u.symbols, u.symbols.scope("Numeric"))
     val called = rhss.collect { case Rhs.CallTable(`t`, i, _, _) => entries(i) }
@@ -185,8 +186,8 @@ class BaselineSuite extends munit.FunSuite:
     assert(fns.exists(_.name == "String.compare"), fns.map(_.name))
 
   test("a table entry with no generated member runs the prelude's satisfies body: List's foldRight"):
-    val src = "fn right(xs: is Folding of u8) -> u64 = xs.foldRight(0, (x, n) -> n + 1)\n\n" +
-      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () =\n    let _n = right([byte(1), byte(2)])\n    ()\n"
+    val src = "fn right(xs: is Folding of u8) -> u64 with Overflow = xs.foldRight(0, (x, n) -> n + 1)\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Overflow =\n    let _n = right([byte(1), byte(2)])\n    ()\n"
     val (lower, fns) = lowered("right", src)
     assert(lower.baselines("right"), lower.baselines)
     assert(fns.exists(_.name == "List of A satisfies Folding: foldRight[R]"), fns.map(_.name))
@@ -199,16 +200,19 @@ class BaselineSuite extends munit.FunSuite:
 
   test("polymorphic recursion with no baseline version is B005, not an endless instance chain"):
     val src = "data N of A:\n    Leaf(a: A)\n    Deep(n: N of List of A)\n\n" +
-      "fn half(n: N of A, x: X is Numeric) -> X =\n    match n:\n        N.Leaf(_) => x * 0.5\n" +
-      "        N.Deep(m) => half(m, x)\n\nfn main() -> () =\n    let h = half(N.Leaf(1), 3.0)\n    ()\n"
+      "fn half(n: N of A, x: X is Numeric) -> X with Overflow =\n    match n:\n        N.Leaf(_) => x * 0.5\n" +
+      "        N.Deep(m) => half(m, x)\n\nfn main() -> () with Overflow =\n    let h = half(N.Leaf(1), 3.0)\n    ()\n"
     val ds = Lower(unit("half", src)).program.fold(identity, fns => fail(s"lowered: ${fns.map(_.name)}"))
     assert(ds.exists(_.message.contains("polymorphic recursion of `half`")), ds)
     val finite = List(
-      src.replace("half(m, x)", "half(N.Leaf([1]), x)").replace("-> X =", "-> X with Diverge =")
-        .replace("fn main() -> () =", "fn main() -> () with Diverge ="),
-      "fn f(a: A, x: X is Numeric, n: u64) -> X with Diverge =\n    if n == 0: x * 0.5 else: g(7, x, n - 1)\n\n" +
-        "fn g(b: B, x: X is Numeric, n: u64) -> X with Diverge =\n    if n == 0: x else: f([b], x, n - 1)\n\n" +
-        "fn main() -> () with Diverge =\n    let h = f(1, 1.5, 3)\n    ()\n"
+      src.replace(
+        "half(m, x)",
+        "half(N.Leaf([1]), x)"
+      ).replace("-> X with Overflow =", "-> X with Diverge + Overflow =")
+        .replace("fn main() -> () with Overflow =", "fn main() -> () with Diverge + Overflow ="),
+      "fn f(a: A, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x * 0.5 else: g(7, x, n - 1)\n\n" +
+        "fn g(b: B, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x else: f([b], x, n - 1)\n\n" +
+        "fn main() -> () with Diverge + Overflow =\n    let h = f(1, 1.5, 3)\n    ()\n"
     )
     finite.foreach(p => assert(Lower(unit("finite", p)).program.isRight, s"a finite chain of instances:\n$p"))
 
@@ -266,18 +270,19 @@ object BaselineSuite:
 
   /** `half`'s baseline attempt calls `ident`, then fails on the float literal: `half` is an instance. */
   val failedAttempt = "use std.io.Console\n\nfn ident(x: A) -> A = x\n\n" +
-    "fn half(x: N is Numeric) -> N =\n    let y = ident(x)\n    y * 0.5\n\n" +
-    "fn main() -> () with Console =\n    Console.printLine(half(3.0).show())\n"
+    "fn half(x: N is Numeric) -> N with Overflow =\n    let y = ident(x)\n    y * 0.5\n\n" +
+    "fn main() -> () with Console + Overflow =\n    Console.printLine(half(3.0).show())\n"
 
   /** Functions over an anonymous `Folding` bound, at `List of String`, `List of u8` and `List of i64`. */
-  val anonymous = "use std.io.Console\n\nfn count(xs: is Folding of A) -> u64 = xs.fold(0, (n, x) -> n + 1)\n\n" +
-    "fn sum(zero: N is Numeric, xs: is Folding of N) -> N = xs.fold(zero, (a, x) -> a + x)\n\n" +
-    "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console =\n" +
-    "    Console.printLine(count([\"a\".concat(\"b\"), \"c\".concat(\"d\")]).show())\n" +
-    "    Console.printLine(count([byte(1), byte(2), byte(3)]).show())\n" +
-    "    Console.printLine(sum(byte(0), [byte(200), byte(100)]).show())\n" +
-    "    Console.printLine(sum(0, [200, 100]).show())\n" +
-    "    Console.printLine(join([\"x\".concat(\"y\"), \"z\"], \", \"))\n"
+  val anonymous =
+    "use std.io.Console\n\nfn count(xs: is Folding of A) -> u64 with Overflow = xs.fold(0, (n, x) -> n + 1)\n\n" +
+      "fn sum(zero: N is Numeric, xs: is Folding of N) -> N with Overflow = xs.fold(zero, (a, x) -> a + x)\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(count([\"a\".concat(\"b\"), \"c\".concat(\"d\")]).show())\n" +
+      "    Console.printLine(count([byte(1), byte(2), byte(3)]).show())\n" +
+      "    Console.printLine(sum(byte(0), [byte(200), byte(50)]).show())\n" +
+      "    Console.printLine(sum(0, [200, 100]).show())\n" +
+      "    Console.printLine(join([\"x\".concat(\"y\"), \"z\"], \", \"))\n"
 
   /** `two` at one type for both parameters and at two: each anonymous bound is a type parameter of
     * its own (`spec/type_system.md` §5.1), so one baseline version serves both calls.

@@ -8,6 +8,6 @@ data Order:
 
 fn name(o: T is Ordering) -> String = o.fold(() -> "lt", () -> "eq", () -> "gt")
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     Console.printLine(name(Ordering.gt))
     Console.printLine(Order.Shipped(7).fold((i) -> i, (i) -> i + 100).show())

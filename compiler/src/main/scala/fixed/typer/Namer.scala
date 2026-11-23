@@ -449,7 +449,19 @@ object Namer:
             (ci2, Some(EffectBound(id, List(Type.TypeRef(id, Nil)))))
       case (ci, other) => (ci.error(DiagCode.T005, other.span, "not an effect"), None)
     }
-    (c1, EffectRow(resolved.flatten))
+    (c1, EffectRow(resolved.flatten.flatMap(aliased(c1, _))))
+
+  /** Rules E4.5.a and E4.5.d: an effect alias (`type Arithmetic = Overflow + DivideByZero`) is its
+    * effects, through aliases it names; one that names none is kept as written.
+    */
+  private def aliased(c: Ctx, e: EffectBound): List[EffectBound] =
+    def parts(t: Type): List[EffectBound] = t match
+      case Type.IsBound(bs)                                             => bs.flatMap(parts)
+      case Type.TypeRef(id, args) if c.table(id).kind == SymKind.Effect => List(EffectBound(id, args))
+      case Type.TypeRef(id, _) if c.table(id).kind == SymKind.TypeAlias => parts(c.table(id).info)
+      case _                                                            => Nil
+    if c.table(e.sym).kind != SymKind.TypeAlias then List(e)
+    else Some(parts(c.table(e.sym).info)).filter(_.nonEmpty).getOrElse(List(e))
 
   private def effectList(row: Tree): List[Tree] =
     row match

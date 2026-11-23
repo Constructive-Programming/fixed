@@ -12,20 +12,24 @@ import fixed.backend.Expr.Let
   */
 object Aborts:
 
-  def apply(fns: List[Fn]): List[Fn] =
-    if !fns.exists(f => aborts(f.body)) then fns
+  /** `arithmetic`: a checked integer operation aborts too, to a `handle` of an arithmetic effect
+    * ([[Arith]]); without one, a failed check ends the program and needs no test.
+    */
+  def apply(fns: List[Fn], arithmetic: Boolean = false): List[Fn] =
+    if !fns.exists(f => aborts(f.body, arithmetic)) then fns
     else
       val ids = Iterator.from(1)
-      fns.map(f => f.copy(body = go(f.body, f.ret, ids)))
+      fns.map(f => f.copy(body = go(f.body, f.ret, ids, arithmetic)))
 
-  private def go(e: Expr, rt: CType, ids: Iterator[Int]): Expr =
+  private def go(e: Expr, rt: CType, ids: Iterator[Int], arithmetic: Boolean): Expr =
     e match
       case Let(x, rhs, body) =>
-        val inner = rhs.mapBranches(go(_, x.ctype, ids))
-        val rest = go(body, rt, ids)
-        Let(x, inner, if mayAbort(rhs) && !passesThrough(rhs, x, body) then check(rt, rest, ids.next()) else rest)
-      case Expr.Dup(x, b)  => Expr.Dup(x, go(b, rt, ids))
-      case Expr.Drop(x, b) => Expr.Drop(x, go(b, rt, ids))
+        val inner = rhs.mapBranches(go(_, x.ctype, ids, arithmetic))
+        val rest = go(body, rt, ids, arithmetic)
+        val test = mayAbort(rhs, arithmetic) && !passesThrough(rhs, x, body)
+        Let(x, inner, if test then check(rt, rest, ids.next()) else rest)
+      case Expr.Dup(x, b)  => Expr.Dup(x, go(b, rt, ids, arithmetic))
+      case Expr.Drop(x, b) => Expr.Drop(x, go(b, rt, ids, arithmetic))
       case Expr.Ret(_)     => e
 
   private def check(rt: CType, rest: Expr, n: Int): Expr =
@@ -48,21 +52,23 @@ object Aborts:
         case Rhs.Call(_, _, runtime) => !runtime
         case _                       => true)
 
-  private def mayAbort(rhs: Rhs): Boolean =
+  private def mayAbort(rhs: Rhs, arithmetic: Boolean): Boolean =
     rhs match
       case Rhs.Call(f, _, runtime)                                           => !runtime || f == "fx_abort"
       case _: Rhs.CallClosure | _: Rhs.CallTable | _: Rhs.If | _: Rhs.Switch => true
+      case Rhs.Prim(_: PrimOp.Checked, _)                                    => arithmetic
       case _                                                                 => false
 
-  private def aborts(e: Expr): Boolean =
+  private def aborts(e: Expr, arithmetic: Boolean): Boolean =
     e match
       case Let(_, rhs, body) =>
         val here = rhs match
-          case Rhs.Call("fx_abort", _, true) => true
-          case Rhs.If(_, t, f)               => aborts(t) || aborts(f)
-          case Rhs.Switch(_, cases)          => cases.exists((_, c) => aborts(c))
-          case _                             => false
-        here || aborts(body)
-      case Expr.Dup(_, b)  => aborts(b)
-      case Expr.Drop(_, b) => aborts(b)
+          case Rhs.Call("fx_abort", _, true)  => true
+          case Rhs.Prim(_: PrimOp.Checked, _) => arithmetic
+          case Rhs.If(_, t, f)                => aborts(t, arithmetic) || aborts(f, arithmetic)
+          case Rhs.Switch(_, cases)           => cases.exists((_, c) => aborts(c, arithmetic))
+          case _                              => false
+        here || aborts(body, arithmetic)
+      case Expr.Dup(_, b)  => aborts(b, arithmetic)
+      case Expr.Drop(_, b) => aborts(b, arithmetic)
       case Expr.Ret(_)     => false

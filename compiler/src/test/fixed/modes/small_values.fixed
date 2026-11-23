@@ -88,7 +88,7 @@ fn caughtSigned(n: i8) -> Signed =
 
 fn failWith(x: T) -> u64 with Fail of T = Fail.fail(x)
 
-fn caughtChoice(c: Choice) -> u8 =
+fn caughtChoice(c: Choice) -> u8 with Overflow =
     handle failWith(c):
         Fail.fail(got) => size(got)
         return(_) => 0
@@ -103,7 +103,7 @@ fn ignored(n: i8) -> u8 =
         Fail.fail(_) => 9
         return(v) => v
 
-fn caughtByte(b: u8) -> u8 =
+fn caughtByte(b: u8) -> u8 with Overflow =
     handle failWith(b):
         Fail.fail(got) => got + 1
         return(_) => 0
@@ -113,9 +113,9 @@ fn droppedByte(b: u8) -> u8 =
         Fail.fail(_) => 2
         return(_) => 0
 
-fn adder(p: Pair32) -> (u32 -> u32) = (n) -> p.x + p.y + n
+fn adder(p: Pair32) -> (u32 -> u32) with Overflow = (n) -> p.x + p.y + n
 
-fn classify(p: Pair32) -> u32 =
+fn classify(p: Pair32) -> u32 with Overflow =
     match p:
         Pair32.Pair32(0, y) => y
         Pair32.Pair32(x, 4294967295) => x + 1
@@ -140,7 +140,7 @@ fn shown(x: T is Show) -> String = x.show()
 
 fn same(a: T is Eq, b: T) -> bool = a == b
 
-fn bump(p: Pair32) -> Pair32 = Pair32.Pair32(p.x + 1, p.y + 1)
+fn bump(p: Pair32) -> Pair32 with Overflow = Pair32.Pair32(p.x + 1, p.y + 1)
 
 fn pairs(n: u32) -> List of Pair32 =
     List.unfold(0, (i) ->
@@ -150,13 +150,13 @@ fn pairs(n: u32) -> List of Pair32 =
             List.Cons(Pair32.Pair32(i, 4294967295), i + 1)
     )
 
-fn size(c: Choice) -> u8 =
+fn size(c: Choice) -> u8 with Overflow =
     match c:
         Choice.None => 0
         Choice.One(a) => a
         Choice.Two(a, b) => a + b
 
-fn main() -> () with Console =
+fn main() -> () with Console + Overflow =
     let edge = Pair32.Pair32(4294967295, 0)
     Console.printLine(edge.show())
     Console.printLine(id(edge).show())

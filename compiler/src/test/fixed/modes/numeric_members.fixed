@@ -5,7 +5,7 @@
 // lowers to primitive operations in both builds.
 use std.io.Console
 
-fn ops(a: N is Numeric + Show, b: N) -> String =
+fn ops(a: N is Numeric + Show, b: N) -> String with Arithmetic =
     let s = a + b
     let d = a - b
     let m = a * b
@@ -20,22 +20,23 @@ fn ops(a: N is Numeric + Show, b: N) -> String =
         .concat(q.show()).concat(" ").concat(r.show()).concat(" ").concat(n.show()).concat(" ")
         .concat(l.show()).concat(" ").concat(c.show()).concat(" ").concat(lt.show()).concat(" ").concat(eq.show())
 
-fn main() -> () with Console =
+fn main() -> () with Console + Arithmetic =
     Console.printLine(ops(asI64(17), 5))
     Console.printLine(ops(asF64(7.5), 2.0))
     Console.printLine(ops(asI64(5), 17))
-    Console.printLine(ops(asU8(200), 7))
+    Console.printLine(ops(asI16(200), 7))
     Console.printLine(direct(3))
-    Console.printLine(directU8(200))
+    Console.printLine(directU8(20))
     Console.printLine(directF64(7.5))
 
 fn asI64(x: i64) -> i64 = x
 fn asF64(x: f64) -> f64 = x
 fn asU8(x: u8) -> u8 = x
+fn asI16(x: i16) -> i16 = x
 
-fn direct(x: i64) -> String =
+fn direct(x: i64) -> String with Arithmetic =
     x.add(4).mul(2).sub(1).rem(5).div(2).negate.show().concat(" ").concat(x.eq(3).show())
 
-fn directU8(x: u8) -> String = x.add(100).mul(3).sub(1).rem(50).div(3).negate.show()
+fn directU8(x: u8) -> String with Arithmetic = x.add(10).mul(2).sub(1).rem(50).div(3).show()
 
 fn directF64(x: f64) -> String = x.add(0.5).mul(2.0).sub(1.0).rem(4.0).div(2.0).negate.show()
