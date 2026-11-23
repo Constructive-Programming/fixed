@@ -278,6 +278,7 @@ Found and not fixed:
 - `spec/quantities.md` §10.1 shows `fibIter`, which is now `T027`; Rule 7.4.b.3 does not list `para`.
 - A name bound twice in one pattern (Rule M3.2) is not reported: `(r, r)`, and `S { r, r: y, .. }`, where the second `r` names the field again and `y` is then `B005` in the backend.
 - A one-element tuple: the grammar (`TupleExpr`, `TuplePattern`) and `spec/pattern_matching.md` (§3.5, Rule M3.5) admit `(e,)` and `(p,)`, while Rule 5.12 says a tuple has exactly two elements and gives `T031` only to three or more. The compiler types `(e,)` as a tuple of one element, which no type written in a program matches (`T002`). For the owner.
+- A second `return(…)` clause in a `handle` replaces the first, and a second clause of one operation is never taken (the first one wins). The specification gives no error for it: Rule M6.4 extends to handler clauses the coverage of a `match` (`E093` beside `E091`), not its reachability (`E092`, Rule M7.1), and Rule E6.1.a (not built) will let two clauses of one operation handle two instances of an effect. Which code, and whether the check belongs to the coverage pass of Rule M6.4, is for the owner.
 
 Limits and gaps of the first implementation, against the spec:
 
