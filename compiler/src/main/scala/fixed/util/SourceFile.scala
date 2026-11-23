@@ -7,7 +7,12 @@ import scala.collection.Searching
   * Spans into a SourceFile are character offsets (0-indexed). Line/column
   * conversion is on demand. A `library` file's spans name it (`Span.file`).
   */
-final class SourceFile(val path: String, val content: String, val library: Boolean = false):
+final class SourceFile(
+    val path: String,
+    val content: String,
+    val library: Boolean = false,
+    val invalid: List[Int] = Nil
+):
 
   /** Offsets of the first character of each line. Line N (1-indexed) starts
     * at offsets(N - 1). offsets(0) == 0. The table includes a synthetic
@@ -45,9 +50,27 @@ object SourceFile:
   def fromString(path: String, content: String): SourceFile =
     new SourceFile(path, content)
 
+  /** The file at `path`, read whole and decoded as UTF-8: each byte sequence that is not UTF-8 becomes U+FFFD,
+    * and its offset is in `invalid`, for the scanner to report.
+    */
   def fromPath(path: String): SourceFile =
-    val content = scala.io.Source.fromFile(path).mkString
-    new SourceFile(path, content)
+    import java.nio.charset.{CodingErrorAction, StandardCharsets}
+    val in = java.nio.ByteBuffer.wrap(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(path)))
+    val out = java.nio.CharBuffer.allocate(in.remaining + 1)
+    val decoder = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+      .onUnmappableCharacter(CodingErrorAction.REPORT)
+    @scala.annotation.tailrec
+    def decode(bad: List[Int]): List[Int] =
+      val r = decoder.decode(in, out, true)
+      if !r.isError then bad
+      else
+        val at = out.position()
+        val _ = out.put('\uFFFD')
+        val _ = in.position(in.position() + r.length())
+        decode(at :: bad)
+    val bad = decode(Nil).reverse
+    val _ = decoder.flush(out)
+    new SourceFile(path, new String(out.array(), 0, out.position()), invalid = bad)
 
 /** A half-open span [start, end) into `file` (a library file) or else the unit's. */
 final case class Span(start: Int, end: Int, file: Option[SourceFile] = None):

@@ -322,10 +322,11 @@ object Scanner:
       case '&' =>
         if peekChar(source, start + 1) == '&' then double(state, start)(Token.AndAnd(_))
         else errorChar(state, start, DiagCode.E003, "stray `&` (did you mean `&&`?)", reporter)
-      case '+'   => single(state, start)(Token.Plus(_))
-      case '*'   => single(state, start)(Token.Star(_))
-      case '/'   => single(state, start)(Token.Slash(_))
-      case '%'   => single(state, start)(Token.Percent(_))
+      case '+'                                 => single(state, start)(Token.Plus(_))
+      case '*'                                 => single(state, start)(Token.Star(_))
+      case '/'                                 => single(state, start)(Token.Slash(_))
+      case '%'                                 => single(state, start)(Token.Percent(_))
+      case _ if source.invalid.contains(start) => single(state, start)(Token.Error(_))
       case other => errorChar(state, start, DiagCode.E004, s"unexpected character ${describeChar(other)}", reporter)
 
   /** Open-bracket production: push the bracket with the current indent depth. */
@@ -563,6 +564,9 @@ final class Scanner(
     captureTrivia: Boolean = true
 ):
   import Scanner.{ScannerState, initialState, step}
+
+  /** Bytes that are not UTF-8 (`SourceFile.fromPath`), each one `E004` where it stands; `step` skips them. */
+  source.invalid.foreach(at => reporter.error(DiagCode.E004, Span(at, at + 1), "bytes that are not UTF-8"))
 
   /** Termination: once a step has emitted EOF, the resulting state
     * carries `lastKind = TokenKind.Eof`, so the next iteration short-

@@ -29,3 +29,18 @@ class SourceFileSuite extends FunSuite:
     )
     assertEquals(unit.format(Diagnostic(Severity.Error, DiagCode.B005, Span(3, 4), "m")), "t:1:4: error[B005]: m")
     assertEquals(unit.format(Diagnostic(Severity.Error, DiagCode.B005, Span(40, 41), "m")), "t: error[B005]: m")
+
+  test("a file is read as UTF-8; bytes that are not UTF-8 are one E004 each, where they stand"):
+    val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "source-tests"))
+    val path = dir.resolve("bytes.fixed")
+    val bytes = "fn f() -> String = \"é\u0000\"\nfn \u0000() -> u64 = 0\n".getBytes("UTF-8").map(b =>
+      if b == 0 then 0xff.toByte else b
+    )
+    val _ = java.nio.file.Files.write(path, bytes)
+    val sf = SourceFile.fromPath(path.toString)
+    assertEquals(sf.content, "fn f() -> String = \"é�\"\nfn �() -> u64 = 0\n")
+    val diags = fixed.parsing.Parser.parse(sf).diagnostics.filter(_.code.toString.startsWith("E"))
+    assertEquals(
+      diags.map(d => (d.code, sf.lineColumn(d.span.start))),
+      List((DiagCode.E004, (1, 22)), (DiagCode.E004, (2, 4)))
+    )

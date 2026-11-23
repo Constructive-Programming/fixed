@@ -26,7 +26,7 @@ object Stdlib:
 
   private def load(name: String): List[Tree] =
     val path = s"stdlib/$name.fixed"
-    val source = Source.fromResource(path)
+    val source = Source.fromResource(path)(using scala.io.Codec.UTF8)
     val result =
       try Parser.parse(new SourceFile(path, source.mkString, library = true))
       finally source.close()
