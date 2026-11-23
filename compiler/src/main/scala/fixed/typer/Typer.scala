@@ -322,7 +322,7 @@ object Typer:
       case Add | Sub | Mul | Div | Mod =>
         val (s1, l) = typedExpr(s, t.lhs, pt)
         val s2 = numeric(s1, t.lhs.span, l)
-        val rhsProto = if s2.diags.size > s1.diags.size then Proto.Wildcard else Proto.ExpectedType(l)
+        val rhsProto = if s2.errors > s1.errors then Proto.Wildcard else Proto.ExpectedType(l)
         (typedExpr(s2, t.rhs, rhsProto)._1, l)
       case Lt | Le | Gt | Ge | Eq | Neq =>
         val (s1, l) = typedExpr(s, t.lhs, Proto.Wildcard)

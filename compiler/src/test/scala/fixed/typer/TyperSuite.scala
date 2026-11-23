@@ -94,6 +94,12 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       )
     )
 
+  test("the count of errors, which typedBinOp and Declarations.conform compare, does not count a warning"):
+    val s = TyperState(indexed("fn f() -> u64 = 0\n")._2)
+    val warned = s.unsupported(fixed.util.Span(0, 1), "x")
+    assertEquals((warned.diags.size, warned.errors), (1, s.errors))
+    assertEquals(warned.error(DiagCode.T002, fixed.util.Span(0, 1), "x").errors, s.errors + 1)
+
   test("let type mismatches surface at the use site"):
     val (s, _) = typedBody("fn f(y: u64) -> u64 =\n    let (a, b) = (1, \"s\")\n    b * y\n")
     assertEquals(codes(s), List(DiagCode.T002))

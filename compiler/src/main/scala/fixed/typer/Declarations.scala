@@ -253,7 +253,7 @@ object Declarations:
               pairs.find((_, types) => Members.mentions(types._1, v)).fold(si) { (t, _) =>
                 si.error(DiagCode.T002, t.span, s"expected ${si.symbols.render(other)}, got ${si.symbols(id).name}")
               }
-        if s2.diags.sizeIs > s1.diags.size then s2
+        if s2.errors > s1.errors then s2
         else introduced.zip(vars).foldLeft(s2) { case (si, (id, v)) => standsFor(si, id, v) }
       case _ => s1
     applied.zip(wrote).foldLeft(s3) { case (si, ((_, span), w)) =>
