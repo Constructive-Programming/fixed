@@ -1,7 +1,17 @@
-// A small tree built, counted and dropped per step: depth 6 (127 cells), 20000 times.
-// Size: tree of depth 6, 20,000 times
+// A small tree built, counted and dropped per step: depth d (6: 127 cells), r times.
 // Measures placement of a structure that does not outlive its step (frames, regions).
+// Size: tree of depth d, r times; input: d (6), r (20,000)
 use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (String, u64) = builtin.parseU64(s)
+fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 data Tree:
     Leaf
@@ -27,4 +37,5 @@ fn upto(n: u64) -> List of u64 =
     )
 
 fn main() -> () with Console =
-    Console.printLine(upto(20000).fold(0, (acc, _) -> acc + count(make(6))).show())
+    let d = readSize()
+    Console.printLine(upto(readSize()).fold(0, (acc, _) -> acc + count(make(d))).show())

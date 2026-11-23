@@ -1,0 +1,73 @@
+// A persistent set as a red-black tree (Okasaki's insertion): n keys inserted in a scattered
+// order, then 3n lookups, n of which hit. The tree must exist (every lookup reads it); fusion
+// removes only the lists of keys. Measures pointer chasing down paths of about log2 n nodes and
+// reuse of the cells on the insertion path (the fold owns the tree).
+// Size: n keys, 3n lookups; input: n (200,000)
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (String, u64) = builtin.parseU64(s)
+fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+data Set:
+    E
+    N(red: bool, l: Set, k: u64, r: Set)
+
+fn isRed(t: Set) -> bool =
+    match t:
+        Set.E => false
+        Set.N(c, _, _, _) => c
+
+fn black(t: Set) -> Set =
+    match t:
+        Set.E => Set.E
+        Set.N(_, l, k, r) => Set.N(false, l, k, r)
+
+// A black node over `l`, which may be red with a red child: rotate the two reds apart.
+fn balL(l: Set, k: u64, r: Set) -> Set =
+    match l:
+        Set.E => Set.N(false, l, k, r)
+        Set.N(c, a, x, b) =>
+            if c && isRed(a): Set.N(true, black(a), x, Set.N(false, b, k, r))
+            else: if c && isRed(b):
+                match b:
+                    Set.E => b
+                    Set.N(_, b1, y, b2) => Set.N(true, Set.N(false, a, x, b1), y, Set.N(false, b2, k, r))
+            else: Set.N(false, Set.N(c, a, x, b), k, r)
+
+fn balR(l: Set, k: u64, r: Set) -> Set =
+    match r:
+        Set.E => Set.N(false, l, k, r)
+        Set.N(c, a, x, b) =>
+            if c && isRed(b): Set.N(true, Set.N(false, l, k, a), x, black(b))
+            else: if c && isRed(a):
+                match a:
+                    Set.E => a
+                    Set.N(_, a1, y, a2) => Set.N(true, Set.N(false, l, k, a1), y, Set.N(false, a2, x, b))
+            else: Set.N(false, l, k, Set.N(c, a, x, b))
+
+fn ins(t: Set, x: u64) -> Set =
+    match t:
+        Set.E => Set.N(true, Set.E, x, Set.E)
+        Set.N(c, l, k, r) =>
+            if x < k: (if c: Set.N(true, ins(l, x), k, r) else: balL(ins(l, x), k, r))
+            else: if x > k: (if c: Set.N(true, l, k, ins(r, x)) else: balR(l, k, ins(r, x)))
+            else: Set.N(c, l, k, r)
+
+fn has(t: Set, x: u64) -> bool =
+    match t:
+        Set.E => false
+        Set.N(_, l, k, r) => if x < k: has(l, x) else: if x > k: has(r, x) else: true
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn main() -> () with Console =
+    let n = readSize()
+    let t = upto(n).fold(Set.E, (s, i) -> black(ins(s, i * 7919 % n * 3)))
+    Console.printLine(upto(3 * n).fold(0, (c, q) -> if has(t, q): c + 1 else: c).show())

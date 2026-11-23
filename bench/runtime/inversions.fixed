@@ -1,0 +1,24 @@
+// Structural recursion with `para`: the inversions of a scattered permutation of n keys, counted
+// by a `para` whose step folds the original rest of the list (which only `para` gives a callback:
+// Rule 7.4.g). The list is kept and read about n²/2 times; `para` is outside fusion.
+// Measures a quadratic walk of a list in place: the derived `para` loops, and a fold over a
+// borrowed sub-list per element.
+// Size: n keys; input: n (5,000)
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (String, u64) = builtin.parseU64(s)
+fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+fn keys(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i * 7919 % n, i + 1))
+
+fn inversions(xs: List of u64) -> u64 =
+    xs.para((h, rest, acc) -> acc + rest.fold(0, (c, y) -> if y < h: c + 1 else: c), () -> 0)
+
+fn main() -> () with Console =
+    Console.printLine(inversions(keys(readSize())).show())

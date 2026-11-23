@@ -1,7 +1,20 @@
-// Small records without references: a list of 5000 points of two u32 (64 bits), each shifted,
-// Size: 5,000 points of two u32, 200 times
-// then weighed and summed; 200 times. Measures values that fit a slot (immediates).
+// Small records without references: a list of n points of two u32 (64 bits), kept, and r times
+// shifted (into a fresh list: the points are shared), weighed and summed. A `P` is an immediate
+// (Rule CM3.5): each list cell holds its point. Measures values that fit a slot; `pairs` is the
+// same with tuples and `Maybe`, which are not immediates yet. The list is kept, so it is not fused.
+// Size: n points of two u32, r times; input: n (5,000), r (200). A round's u32 sum, about n²/2,
+// fits up to n = 92,000.
 use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (String, u64) = builtin.parseU64(s)
+fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 data P:
     P(x: u32, y: u32)
@@ -18,8 +31,8 @@ fn shift(p: P) -> P = P.P(p.x + 1, p.y + 2)
 
 fn weight(p: P) -> u32 = p.x + p.y
 
-fn round() -> u32 =
-    points(5000).map((p) -> shift(p)).fold(0, (acc, p) -> acc + weight(p))
+fn round(ps: List of P) -> u32 =
+    ps.map((p) -> shift(p)).fold(0, (acc, p) -> acc + weight(p))
 
 fn upto(n: u64) -> List of u64 =
     List.unfold(0, (i) ->
@@ -29,5 +42,15 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
+// `n` as a `u32`, counted: the language has no integer conversion yet.
+fn narrow(n: u64) -> u32 =
+    Nat.unfold(n, (k) ->
+        if k == 0:
+            Nat.Zero
+        else:
+            Nat.Succ(k - 1)
+    ).fold(() -> 0, (a) -> a + 1)
+
 fn main() -> () with Console =
-    Console.printLine(upto(200).fold(0, (acc, _) -> acc + round()).show())
+    let ps = points(narrow(readSize()))
+    Console.printLine(upto(readSize()).fold(0, (acc, _) -> (acc + round(ps)) % 1000003).show())

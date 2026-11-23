@@ -1,6 +1,18 @@
-// A reuse site with nothing else to do: a two-scalar record rebuilt once per step.
-// Size: record rebuilt 2,000,000 times
+// A reuse site with nothing else to do: a two-scalar record rebuilt once per step. The second
+// field is a checksum (`(s * 31 + i) % 1000003`), not a sum: clang replaces a loop that only adds
+// by its closed form, and there would be no step left to measure.
+// Size: record rebuilt n times; input: n (2,000,000)
 use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (String, u64) = builtin.parseU64(s)
+fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 data Acc:
     Acc(n: u64, s: u64)
@@ -13,8 +25,8 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
-fn step(a: Acc, i: u64) -> Acc = Acc.Acc(a.n + 1, a.s + i)
+fn step(a: Acc, i: u64) -> Acc = Acc.Acc(a.n + 1, (a.s * 31 + i) % 1000003)
 
 fn main() -> () with Console =
-    let r = upto(2000000).fold(Acc.Acc(0, 0), (a, i) -> step(a, i))
+    let r = upto(readSize()).fold(Acc.Acc(0, 0), (a, i) -> step(a, i))
     Console.printLine((r.n + r.s).show())

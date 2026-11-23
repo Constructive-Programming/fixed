@@ -42,7 +42,8 @@ class BaselineSuite extends munit.FunSuite:
     * reaches only `fibIter` (its `Nat` pair and `printFibs`' list pair are fused), `04_json` not the
     * `Nat` pair of the prelude's `repeatStr`, `nat_loop` and `list_pipeline` nothing. In `bintrees`,
     * `records` and `fail_chain` the function folding its parameter is inlined at its call, whose
-    * argument is a fresh `unfold`, and fused too, so they reach none.
+    * argument is a fresh `unfold`, and fused too, so they reach none of theirs. Every benchmark
+    * reaches `Parsed`'s `fold`, through which `readSize` reads its sizes.
     */
   private val programs = List(
     "examples/01_basics" -> 1,
@@ -50,11 +51,11 @@ class BaselineSuite extends munit.FunSuite:
     /** `04_json` declares its own `Json`; the prelude's `satisfies` bodies fill its list tables. */
     "examples/04_json" -> 10,
     "examples/05_phantom_types" -> 14,
-    "bench/runtime/bintrees" -> 0,
-    "bench/runtime/nat_loop" -> 0,
-    "bench/runtime/list_pipeline" -> 0,
-    "bench/runtime/records" -> 0,
-    "bench/runtime/fail_chain" -> 0
+    "bench/runtime/bintrees" -> 1,
+    "bench/runtime/nat_loop" -> 1,
+    "bench/runtime/list_pipeline" -> 1,
+    "bench/runtime/records" -> 1,
+    "bench/runtime/fail_chain" -> 1
   )
 
   test("every example and benchmark: the baseline versions reached, and no function lowered per instance"):

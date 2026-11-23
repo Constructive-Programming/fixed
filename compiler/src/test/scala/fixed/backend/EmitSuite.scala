@@ -95,68 +95,126 @@ class EmitSuite extends munit.FunSuite:
   /** [[sites]] of each benchmark in the default mode and with `--no-specialise`: that a clone runs,
     * not only that it is in the IR.
     *
+    * Every benchmark reads its sizes from its `.input`, one `readSize` per line; with
+    * `--no-specialise` each calls `Result.fold` on the parsed line through its table, one witness
+    * call: 2 in `nat_loop`, `list_pipeline`, `points`, `records`, `fail_chain`, `shared_map`,
+    * `fresh_map`, `scratch_tree`, `closures`, `generic_sum` and `pairs`, 1 in the others.
+    *
     * Fused sites ([[Fusion]], Rule 7.4.b.1) build no list, so they reverse nothing, and their loops
-    * are built at the site's types in every mode, so they call no witness. A consumer (a function
-    * folding its parameter) called with a fresh `unfold` is inlined and its fold fused: `bintrees`'
-    * and `scratch_tree`'s `count`, `records`' and `fail_chain`'s `total`, `fresh_map`'s `bump_sum`.
-    * So `nat_loop`, `list_pipeline`, `points`, `temps`, `bintrees`, `scratch_tree`, `fail_chain`
-    * and `fresh_map` are fused throughout and reuse nothing. `records`: each `Order` the step
-    * builds is passed, owned alone, to `discount`, which rebuilds it in place, 100 × 10,000 times:
-    * by default without a test (its exclusive version), after one with `--no-specialise`.
-    * `acc_loop`: only `step`'s `Acc` is reused, 2,000,000 times, the same way. `shared_map`'s
-    * `bump_sum(base)` is not inlined (`base` is a list kept for later, not a fresh producer); it
-    * keeps its unfused counts but those of `main`'s fused `upto(200).fold`: n = 200 fewer reuses
-    * and 4n = 800 fewer witness calls.
+    * are built at the site's types in every mode, so they call no witness. Against the unfused
+    * counts, a fused `upto(n).fold` in `main` removes n reuses (its reversal: without a test by
+    * default, after one with `--no-specialise`) and 4n witness calls with `--no-specialise`:
+    * `records` 100 and 400, `fail_chain`, `shared_map` 200 and 800, `scratch_tree` 20,000 and
+    * 80,000, `fresh_map` (both of `main`'s, 200 + 10,000) 10,200 and 40,800. `nat_loop`,
+    * `list_pipeline` and `temps` are fused throughout and reuse nothing. In `acc_loop`
+    * only `step`'s `Acc` is reused, 2,000,000 times: by default without a test, the loop owning its
+    * accumulator alone, and after one with `--no-specialise`. `bintrees`' fold and `records`',
+    * `fail_chain`'s, `shared_map`'s and `fresh_map`'s inner ones consume a parameter, and are not fused.
+    *
+    * A list that is kept is built by a derived `unfold`, reversed in place (one reuse per element)
+    * and, with `--no-specialise`, makes 3 witness calls per element; a `map` 2 per element, a left
+    * fold 1. `closures`: its 16 functions reversed, and 16 × 3 + 200,000 × 16 calls (each value
+    * folds the list). `generic_sum`: both lists of 10,000 reversed, 2 × 3 × 10,000 calls to build
+    * them, and per round 3 per element of each list (`total` 1, `above` 2), 200 × 6 × 10,000.
+    * `points`: its 5,000 points reversed once, and per round `map` reverses its fresh list (200 ×
+    * 5,000 reuses) after a failed test per cell (the points are shared); calls 3 × 5,000, and per round 3 per element
+    * (`map` 2, the fold 1).
+    * `inversions`: 5,000 keys reversed, 3 × 5,000 to build them, 3 × 5,000 for the `para`, and 1
+    * per element of every rest its step folds, 5,000 × 4,999 / 2. `pairs`: 5,000 tuples reversed
+    * once, and per round `map` reverses its fresh list (200 × 5,000 reuses) after a failed test per
+    * cell (`xs` is shared); calls 3 × 5,000, and per round 4 per element (`map` 2, two folds 1 each)
+    * and 1 per `Just` folded, 4,285 of the 5,000 (`i % 7 != 0`): 200 × (20,000 + 4,285).
+    * `tree_twice`: `map` copies the shared tree, a failed test per node, 1,000,000; with
+    * `--no-specialise` per node 3 calls to build it, 1 for `map` and 1 for each of the two folds.
+    * `strings`: the accumulator tuple rebuilt by each of the 1,000,000 steps, without a test by
+    * default. `rbset`: the cells rebuilt on each insertion path (a red node in `ins`, the cells
+    * `balL` and `balR` rebuild from the ones they match, the root in `black`), 6,283,039 in all,
+    * of which n − 1 are taken without a test by default.
     */
   private val reuseSites = Map(
-    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "records" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 0L)),
-    "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "shared_map" -> (List(2010000L, 0L, 2000000L, 0L), List(0L, 2010000L, 2000000L, 6040000L)),
-    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 0L)),
-    "points" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L))
+    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2097151L)),
+    "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "records" -> (List(2000000L, 2000000L, 0L, 0L), List(0L, 4000000L, 0L, 6000002L)),
+    "fail_chain" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 7998602L)),
+    "shared_map" -> (List(2010000L, 0L, 2000000L, 0L), List(0L, 2010000L, 2000000L, 6040002L)),
+    "fresh_map" -> (List(4000000L, 2000000L, 0L, 0L), List(0L, 6000000L, 0L, 12000002L)),
+    "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 1L)),
+    "points" -> (List(1005000L, 0L, 1000000L, 0L), List(0L, 1005000L, 1000000L, 2 + 3 * 5000L + 200L * 3 * 5000)),
+    "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
+    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2520002L)),
+    "closures" -> (List(16L, 0L, 0L, 0L), List(0L, 16L, 0L, 2 + 16L * 3 + 200000L * 16)),
+    "generic_sum" -> (List(20000L, 0L, 0L, 0L), List(0L, 20000L, 0L, 2 + 6 * 10000L + 200L * 6 * 10000)),
+    "inversions" -> (List(5000L, 0L, 0L, 0L), List(0L, 5000L, 0L, 1 + 6 * 5000L + 5000L * 4999 / 2)),
+    "pairs" -> (List(1005000L, 0L, 1000000L, 0L), List(0L, 1005000L, 1000000L, 2 + 3 * 5000L + 200L * 24285)),
+    "rbset" -> (List(199999L, 6083040L, 0L, 0L), List(0L, 6283039L, 0L, 1L)),
+    "strings" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 1L)),
+    "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 1 + 6 * 1000000L))
   )
 
   /** Allocations of each benchmark in every mode, a fact the design fixes; each ends with its
-    * printed string, 1. Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline` and `points` (a `P` of
-    * two `u32` is an immediate, Rule CM3.5) allocate nothing else, `acc_loop` its initial `Acc`,
-    * reused by every step. Fused through an inlined consumer: `bintrees` and `scratch_tree` build
-    * no tree (a `Leaf` is static, a `Node` the step returns is never a cell), `fail_chain` and
-    * `fresh_map` no list (the abort's payload is a static string), so each allocates its string
-    * alone. `records`: 100 rounds of 10,000 `Order`s, one per step, which `discount` rebuilds in
-    * place; no list, no layer, no closure, 100 × 10,000. `shared_map`: `base`, per element the
-    * `Cons` layer its step returns and the cell and once `upto`'s closure, 2 × 10,000 + 1, and 200
-    * maps of it, shared so never reused, 200 × 10,000.
+    * printed string, 1, and reading its sizes costs 2 per line of input (the line and the `Parsed`
+    * cell). Fully fused ([[Fusion]]): `nat_loop` and `list_pipeline` allocate nothing else,
+    * `acc_loop` its initial `Acc`, reused by every step. `points`: its list, 2 × 5,000 + 1, and per
+    * round the fresh list of `map`, 200 × 5,000 (a `P` of two `u32` is an immediate, Rule CM3.5:
+    * no cell of its own). A list built by `upto(n)` costs per element the `Cons` layer its step
+    * returns and the cell, and once `upto`'s closure, 2n + 1. `bintrees`: `count` folds a parameter, so
+    * the tree is built, per `Node` a layer and a cell (a `Leaf` is static), 2 × (2^20 − 1).
+    * `scratch_tree`: the same, 20,000 times at depth 6, 20,000 × 2 × 63. `records`: 100 rounds of
+    * `orders(10000)`, per element a layer, a cell and an `Order`, and the closure, 3 × 10,000 + 1
+    * (`map` reuses). `fail_chain`: 200 × (2 × 10,000 + 2), the list and `total`'s closure, which
+    * captures `n`. `shared_map`: `base`, 20,001, and 200 maps
+    * of it, shared so never reused, 200 × 10,000. `fresh_map`: 200 × (2 × 10,000 + 1). Unfused, each
+    * fused `upto(n)` in `main` added 2n + 1, and `shared_map` also the closure of its fold function.
+    * `closures`: per function a layer, a cell and the closure, and `ops`' closure, 3 × 16 + 1.
+    * `generic_sum`: two lists, 2 × 20,001, the closure of `above`, which captures `lim`, in each of
+    * its 400 calls, and the printed line, 7 strings; with `--no-specialise` also `total`'s closure,
+    * which captures its witness, in each of its 400 calls ([[tableClosures]]). `inversions`: the
+    * keys, 10,001, and per key a frame of `para`'s stack and the closure of the fold, which captures
+    * the key, 2 × 5,000. `pairs`: the tuples, 3 × 5,000 + 1, and per round the fresh list of `map`
+    * and a `Just` for 4,285 of the 5,000 (`Nothing` is static), 200 × 9,285. `rbset`: per key its new
+    * cell, and a cell for each black node an insertion passes (`balL` and `balR` build theirs after
+    * `ins` released the node), 2,497,983: counted, by instrumenting `ins` in `c/rbset.c`, which
+    * builds the same tree (a count of its calls on a black node whose key differs). `strings`:
+    * per key the number's string and the concatenation, and the initial tuple. `tree_twice`: per
+    * node a layer and a cell, `build`'s closure, and per node the copy `map` makes; 4 strings.
     */
   private val allocations = Map(
-    "nat_loop" -> 1L,
-    "list_pipeline" -> 1L,
-    "points" -> 1L,
-    "acc_loop" -> 2L,
-    "bintrees" -> 1L,
-    "scratch_tree" -> 1L,
-    "records" -> (100L * 10000 + 1),
-    "fail_chain" -> 1L,
-    "shared_map" -> (2L * 10000 + 1 + 200L * 10000 + 1),
-    "fresh_map" -> 1L
+    "nat_loop" -> 5L,
+    "list_pipeline" -> 5L,
+    "points" -> (2L * 5000 + 1 + 200L * 5000 + 5),
+    "acc_loop" -> 4L,
+    "bintrees" -> (2L * ((1L << 20) - 1) + 3),
+    "scratch_tree" -> (20000L * 2 * 63 + 5),
+    "records" -> (100L * (3 * 10000 + 1) + 5),
+    "fail_chain" -> (200L * (2 * 10000 + 2) + 5),
+    "shared_map" -> (2L * 10000 + 1 + 200L * 10000 + 5),
+    "fresh_map" -> (200L * (2 * 10000 + 1) + 5),
+    "closures" -> (3L * 16 + 1 + 5),
+    "generic_sum" -> (2L * 20001 + 400 + 7 + 4),
+    "inversions" -> (10001L + 2 * 5000 + 3),
+    "pairs" -> (3L * 5000 + 1 + 200L * 9285 + 5),
+    "rbset" -> (200000L + 2497983 + 3),
+    "strings" -> (2L * 1000000 + 1 + 3),
+    "tree_twice" -> (2L * 1000000 + 1 + 1000000 + 4 + 2)
   )
+
+  /** Allocations a benchmark adds with `--no-specialise`: closures that capture a witness. */
+  private val tableClosures = Map("generic_sum" -> 400L)
 
   /** Heap and frame allocations of the benchmarks that place frame cells ([[Frames]]), the same in
     * both modes; every other benchmark places none. `temps` bumps the `Box3` of each of its 2,000,000
     * fold steps in the fused loop's frame, through `make#frame`; its heap holds only the printed
-    * string (the list, the layers its step returned and `upto`'s closure, 4,000,001 cells, are fused away).
+    * string and its input line and `Parsed` cell (the list, the layers its step returned and
+    * `upto`'s closure, 4,000,001 cells, are fused away).
     */
-  private val placed = Map("temps" -> (1L, 2000000L))
+  private val placed = Map("temps" -> (3L, 2000000L))
 
   programs.foreach { (dir, name) =>
     test(s"$dir/$name prints its expected result"):
       val read = (ext: String) => java.nio.file.Files.readString(dir.resolve(s"$name.$ext"))
-      val counts = check(name, read("fixed"), read("expected"), in = modes :+ unfused)
+      val input = if dir.endsWith("runtime") then read("input") else ""
+      val counts = check(name, read("fixed"), read("expected"), input, modes :+ unfused)
       reuseSites.get(name).foreach { (default, plain) =>
         assertEquals(sites(counts(Mode.Default)), default, "default")
         assertEquals(sites(counts(Mode.NoSpecialise)), plain, "--no-specialise")
@@ -165,7 +223,10 @@ class EmitSuite extends munit.FunSuite:
           placed.get(name).fold(assertEquals(frames, 0L, m))(p => assertEquals((counts(m)("allocs"), frames), p, m))
         }
       }
-      allocations.get(name).foreach(n => modes.foreach(m => assertEquals(counts(m)("allocs"), n, m)))
+      allocations.get(name).foreach { n =>
+        assertEquals(counts(Mode.Default)("allocs"), n, Mode.Default)
+        assertEquals(counts(Mode.NoSpecialise)("allocs"), n + tableClosures.getOrElse(name, 0L), Mode.NoSpecialise)
+      }
   }
 
   test("a fused unfold allocates no list; a list used twice or kept is built (Rule 7.4.b.1)"):
@@ -237,8 +298,10 @@ class EmitSuite extends munit.FunSuite:
       }
   }
 
-  test("every benchmark has its reuse sites pinned"):
-    assertEquals(programs.collect { case (d, n) if d.endsWith("runtime") => n }.toSet, reuseSites.keySet)
+  test("every benchmark has its reuse sites and allocations pinned"):
+    val bench = programs.collect { case (d, n) if d.endsWith("runtime") => n }.toSet
+    assertEquals(bench, reuseSites.keySet)
+    assertEquals(bench, allocations.keySet ++ placed.keySet)
 
   test("hello world"):
     check(

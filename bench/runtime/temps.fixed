@@ -1,7 +1,17 @@
 // Temporaries that never leave their step: a record of three u64 (too wide for a slot) built,
-// Size: 2,000,000 records of three u64, each used once
 // read and dropped once per step. Measures placement of values that do not escape (frames).
+// Size: n records of three u64, each used once; input: n (2,000,000)
 use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (String, u64) = builtin.parseU64(s)
+fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 data Box3:
     Box3(a: u64, b: u64, c: u64)
@@ -19,4 +29,4 @@ fn upto(n: u64) -> List of u64 =
     )
 
 fn main() -> () with Console =
-    Console.printLine(upto(2000000).fold(0, (acc, i) -> acc + volume(make(i))).show())
+    Console.printLine(upto(readSize()).fold(0, (acc, i) -> acc + volume(make(i))).show())

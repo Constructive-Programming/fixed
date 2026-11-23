@@ -121,8 +121,7 @@ class SpecialiseSuite extends munit.FunSuite:
       "examples/03_option_result",
       "examples/04_json",
       "examples/05_phantom_types"
-    ) ++ List("bintrees", "nat_loop", "list_pipeline", "records", "fail_chain")
-      .map("bench/runtime/" + _)
+    ) ++ Native.benchmarks
     for path <- programs; budget <- List(0, 8, Versions.budget) do
       val a = analyse(Files.readString(Path.of(s"$path.fixed")), budget)
       val byName = a.fns.map(f => f.name -> f).toMap

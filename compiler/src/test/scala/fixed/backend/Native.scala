@@ -18,6 +18,11 @@ object Native:
       )
     (code, out.toString, err.toString)
 
+  /** The runtime benchmarks: `bench/runtime/<name>` (without `.fixed`), sorted. */
+  def benchmarks: List[String] =
+    scala.util.Using.resource(java.nio.file.Files.list(Path.of("bench", "runtime")))(_.toArray.toList)
+      .map(_.toString).collect { case p if p.endsWith(".fixed") => p.stripSuffix(".fixed") }.sorted
+
   /** The runtime's counters, from the standard error of a run. */
   def counters(err: String): Map[String, Long] =
     "\"(\\w+)\":(\\d+)".r.findAllMatchIn(err).map(m => m.group(1) -> m.group(2).toLong).toMap

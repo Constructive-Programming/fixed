@@ -1,7 +1,20 @@
-// List pipeline: build 0..10000, map twice, sum; 200 times.
-// Size: list of 10,000, 200 times
+// List pipeline: build 0 .. n − 1, map twice, fold to a checksum; r times. All of it is one
+// fused loop (Rule 7.4.b.1); the checksum (`(acc * 31 + x) % 1000003`, not a sum) keeps clang
+// from replacing that loop by its closed form, and starts at the round's index, so no round
+// computes what another did.
 // Measures closure calls per element and intermediate lists (fold specialisation, reuse).
+// Size: list of n, r times; input: n (10,000), r (200)
 use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (String, u64) = builtin.parseU64(s)
+fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 fn upto(n: u64) -> List of u64 =
     List.unfold(0, (i) ->
@@ -11,8 +24,9 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
-fn pipeline(n: u64) -> u64 =
-    upto(n).map((x) -> x * 3).map((x) -> x + 1).fold(0, (acc, x) -> acc + x)
+fn pipeline(n: u64, start: u64) -> u64 =
+    upto(n).map((x) -> x * 3).map((x) -> x + 1).fold(start, (acc, x) -> (acc * 31 + x) % 1000003)
 
 fn main() -> () with Console =
-    Console.printLine(upto(200).fold(0, (acc, _) -> acc + pipeline(10000)).show())
+    let n = readSize()
+    Console.printLine(upto(readSize()).fold(0, (acc, i) -> acc + pipeline(n, i)).show())

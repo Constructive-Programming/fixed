@@ -80,7 +80,7 @@ class DemandSuite extends munit.FunSuite:
 
   test("every function of the run examples and the benchmarks gets demands"):
     val files = List("01_basics", "03_option_result", "04_json", "05_phantom_types").map(n => s"examples/$n.fixed") ++
-      List("bintrees", "nat_loop", "list_pipeline", "records", "fail_chain").map(n => s"bench/runtime/$n.fixed")
+      Native.benchmarks.map(_ + ".fixed")
     files.foreach { f =>
       val src = java.nio.file.Files.readString(java.nio.file.Path.of(f))
       val unit = Compiler.compile(CompilationUnit(SourceFile.fromString(f, src)))

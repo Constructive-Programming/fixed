@@ -1,0 +1,34 @@
+// Closures kept in data and called later: a list of k functions, each capturing its own constant
+// (an addition or a multiplication modulo a prime), applied in turn to each of n values. The list
+// is kept (every value folds it), so fusion removes only the list of values.
+// Measures calls through closures read from a structure: an indirect call, its captures loaded
+// from the closure cell, and a list walk per value.
+// Size: n values, k functions; input: n (200,000), k (16)
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (String, u64) = builtin.parseU64(s)
+fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn ops(k: u64) -> List of (u64 -> u64) =
+    List.unfold(0, (i) ->
+        if i >= k:
+            List.Nil
+        else:
+            List.Cons(if i % 2 == 0: (v) -> (v + i) % 1000003 else: (v) -> v * (i + 2) % 1000003, i + 1)
+    )
+
+fn apply(fs: List of (u64 -> u64), x: u64) -> u64 = fs.fold(x, (v, f) -> f(v))
+
+fn main() -> () with Console =
+    let n = readSize()
+    let fs = ops(readSize())
+    Console.printLine(upto(n).fold(0, (acc, x) -> (acc + apply(fs, x)) % 1000003).show())

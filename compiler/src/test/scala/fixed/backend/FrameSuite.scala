@@ -42,9 +42,9 @@ class FrameSuite extends munit.FunSuite:
         |}
         |""".stripMargin
 
-  private def run(name: String, ir: String, checks: Boolean): (Int, String, String) =
+  private def run(name: String, ir: String, checks: Boolean, stdin: String = ""): (Int, String, String) =
     val exe = Backend.ship(ir, dir.resolve(s"$name-$checks"), checks, stats = true).fold(d => fail(d.message), identity)
-    Native.run(exe)
+    Native.run(exe, stdin)
 
   /** A second activation after the first one's reset, as large again in bigger cells: it reuses
     * the chunks the first one grew, and allocates past them.
@@ -174,7 +174,8 @@ class FrameSuite extends munit.FunSuite:
   /** Output, runtime counters and LLVM IR of the test program `name` built in `mode`, checked or not. */
   private def ran(name: String, mode: Mode, checks: Boolean, dir: String = "compiler/src/test/fixed/modes") =
     val ir = Backend.compile(unit(Path.of(dir, s"$name.fixed")), mode).fold(ds => fail(s"$ds"), identity)
-    val (code, out, err) = run(s"$name-$mode", ir, checks)
+    val input = Path.of(dir, s"$name.input")
+    val (code, out, err) = run(s"$name-$mode", ir, checks, if Files.exists(input) then Files.readString(input) else "")
     assertEquals(code, 0, err)
     (out, Native.counters(err), ir)
 

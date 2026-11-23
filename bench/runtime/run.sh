@@ -1,66 +1,156 @@
 #!/usr/bin/env bash
-# Build the runtime benchmarks, run each one RUNS times, check each result against
-# bench/runtime/<program>.expected, and write docs/baselines/runtime-<date>-<mode>.md
-# (docs/plans/phase-4.0-backend-slice.md §4.9). NOTE, if set, replaces the description paragraph.
-# MODE is the build mode (spec/compilation_model.md Rule CM5.7): default, no-specialise, or
-# no-ownership-clones (type-axis clones only, `--no-ownership-clones`, to compare the two axes).
-# B, if set, is the clone budget of Rule CM5.3 (`--budget B`); the report name then ends in -B<n>.
-# Usage: [NOTE=...] [MODE=...] [B=...] bench/runtime/run.sh [RUNS]   (default 5). Needs sbt and clang on PATH.
+# Build the runtime benchmarks (every bench/runtime/<program>.fixed) and their C versions
+# (bench/runtime/c/<program>.c), run each with its sizes on standard input
+# (bench/runtime/<program>.input), check each result against bench/runtime/<program>.expected, and
+# write docs/baselines/runtime-<date>-<name>.md (docs/plans/phase-4.0-backend-slice.md §4.9).
+# Each Fixed program is built twice per mode: plain (`fixed ship`, what is timed and counted) and
+# with `--stats` (the runtime's counters, run once: they are deterministic).
+# MODES lists the build modes (spec/compilation_model.md Rule CM5.7), default "default no-specialise";
+# a mode is default, no-specialise or no-ownership-clones (`--no-ownership-clones`).
+# B, if set, is the clone budget of Rule CM5.3 (`--budget B`); the mode names then end in -B<n>.
+# NAME, if set, ends the report's name (default: the modes); NOTE, if set, is its description.
+# Instructions and cycles (user space, the whole process) come from `perf stat` when it works, else
+# from the counting tool at $PC (default /var/tmp/fixed-hdr/tools/pc) when it is there; without
+# either, those columns are left out.
+# Usage: [MODES=...] [B=...] [NAME=...] [NOTE=...] bench/runtime/run.sh [RUNS]   (default 5).
+# Needs sbt, clang and bc on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 runs=${1:-5}
+[[ $runs =~ ^[1-9][0-9]*$ ]] || { echo "RUNS must be a positive integer" >&2; exit 2; }
 out=target/bench-runtime
 mkdir -p "$out"
-progs=(bintrees nat_loop list_pipeline records fail_chain shared_map fresh_map acc_loop points temps scratch_tree)
-mode=${MODE:-default}
-case $mode in
-  default) flag="" ;;
-  no-specialise) flag="--no-specialise" ;;
-  no-ownership-clones) flag="--no-ownership-clones" ;;
-  *) echo "MODE must be default, no-specialise or no-ownership-clones" >&2; exit 2 ;;
-esac
+progs=()
+for f in bench/runtime/*.fixed; do progs+=("$(basename "$f" .fixed)"); done
+read -ra modes <<< "${MODES:-default no-specialise}"
+[ ${#modes[@]} -gt 0 ] || { echo "MODES is empty" >&2; exit 2; }
+suffix=""
 if [ -n "${B:-}" ]; then
   [[ $B =~ ^[0-9]+$ ]] || { echo "B must be a non-negative integer" >&2; exit 2; }
-  flag="$flag --budget $B"; mode="$mode-B$B"
+  suffix="-B$B"
 fi
+flags() {
+  case $1 in
+    default) echo "${B:+--budget $B}" ;;
+    no-specialise) echo "--no-specialise${B:+ --budget $B}" ;;
+    no-ownership-clones) echo "--no-ownership-clones${B:+ --budget $B}" ;;
+    *) echo "a mode is default, no-specialise or no-ownership-clones" >&2; exit 2 ;;
+  esac
+}
 
 cmds=()
-for p in "${progs[@]}"; do cmds+=("compiler/run ship --stats $flag bench/runtime/$p.fixed -o $out/$p-$mode"); done
+for m in "${modes[@]}"; do
+  f=$(flags "$m")
+  for p in "${progs[@]}"; do
+    cmds+=("compiler/run ship $f bench/runtime/$p.fixed -o $out/$p-$m$suffix")
+    cmds+=("compiler/run ship --stats $f bench/runtime/$p.fixed -o $out/$p-$m$suffix-stats")
+  done
+done
 sbt -warn "${cmds[@]}"
+for p in "${progs[@]}"; do clang -O2 -std=c11 -o "$out/$p-c" "bench/runtime/c/$p.c" -lm; done
+
+pc=${PC:-/var/tmp/fixed-hdr/tools/pc}
+if perf stat -x, -e instructions:u,cycles:u true >/dev/null 2>&1; then counter=perf
+elif [ -x "$pc" ]; then counter=pc
+else counter=""
+fi
 
 field() { sed -n "s/.*\"$1\":\([0-9]*\).*/\1/p"; }
 
-report=docs/baselines/runtime-$(date +%F)-$mode.md
+# Run `$1` RUNS times on the input of program `$2`; check its output each time; set wall (best, ns),
+# rss (KiB, of that run), ins and cyc (the least of the runs; empty without a counter).
+measure() {
+  local bin=$1 p=$2 w i c
+  wall=""; ins=""; cyc=""
+  for _ in $(seq "$runs"); do
+    case $counter in
+      perf) FIXED_RT_STATS=1 perf stat -x, -o "$bin.perf" -e instructions:u,cycles:u "$bin" \
+              < "bench/runtime/$p.input" > "$bin.out" 2> "$bin.err" || { echo "$bin failed" >&2; exit 1; }
+            i=$(awk -F, '$3 ~ /^instructions/ {print $1}' "$bin.perf")
+            c=$(awk -F, '$3 ~ /^cycles/ {print $1}' "$bin.perf") ;;
+      pc) FIXED_RT_STATS=1 "$pc" "$bin" < "bench/runtime/$p.input" > "$bin.out" 2> "$bin.err" \
+            || { echo "$bin failed" >&2; exit 1; }
+          i=$(awk '$1 == "instructions" {print $2}' "$bin.err")
+          c=$(awk '$1 == "cycles" {print $2}' "$bin.err") ;;
+      *) FIXED_RT_STATS=1 "$bin" < "bench/runtime/$p.input" > "$bin.out" 2> "$bin.err" \
+           || { echo "$bin failed" >&2; exit 1; }
+         i=""; c="" ;;
+    esac
+    cmp -s "$bin.out" "bench/runtime/$p.expected" || { echo "$bin: result differs from bench/runtime/$p.expected" >&2; exit 1; }
+    [[ $i =~ ^[0-9]+$ && $c =~ ^[0-9]+$ ]] || [ -z "$counter" ] || { echo "$bin: $counter counted nothing" >&2; exit 1; }
+    w=$(field wall_ns < "$bin.err")
+    [ -n "$w" ] || { echo "$bin: no wall_ns on standard error" >&2; exit 1; }
+    if [ -z "$wall" ] || [ "$w" -lt "$wall" ]; then wall=$w; rss=$(field peak_rss_kb < "$bin.err"); fi
+    if [ -n "$i" ] && { [ -z "$ins" ] || [ "$i" -lt "$ins" ]; }; then ins=$i; fi
+    if [ -n "$c" ] && { [ -z "$cyc" ] || [ "$c" -lt "$cyc" ]; }; then cyc=$c; fi
+  done
+}
+
+ms() { printf '%.1f' "$(echo "scale=3; $1 / 1000000" | bc)"; }
+ratio() { printf '%.2f' "$(echo "scale=3; $1 / $2" | bc)"; }
+
+declare -A cwall cins ccyc crss
+for p in "${progs[@]}"; do measure "$out/$p-c" "$p"; cwall[$p]=$wall; cins[$p]=$ins; ccyc[$p]=$cyc; crss[$p]=$rss; done
+
+name=${NAME:-$(IFS=+; echo "${modes[*]}")$suffix}
+report=docs/baselines/runtime-$(date +%F)-$name.md
 {
-  echo "# Runtime baseline, $(date +%F), mode $mode"
+  echo "# Runtime baseline, $(date +%F), $name"
   echo
-  echo "${NOTE:-Build mode \`$mode\`. Phase 4.0 backend slice (\`docs/plans/phase-4.0-backend-slice.md\` §4.9): everything boxed and reference-counted, no fusion, no reuse, no borrowing. Later milestones report against these numbers.}"
+  echo "${NOTE:-The runtime benchmarks of \`bench/runtime\` in each build mode, and the same algorithms in C.}"
   echo
-  echo "- Commit: \`$(git rev-parse --short HEAD)\`$(git diff --quiet HEAD -- compiler bench || echo ' (with local changes)')"
+  echo "- Commit: \`$(git rev-parse --short HEAD)\`$([ -z "$(git status --porcelain -- compiler bench)" ] || echo ' (with local changes)')"
   echo "- Machine: $(uname -srm), $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ *//')"
-  echo "- Toolchain: $(clang --version | head -1), \`clang -O2\`"
-  echo "- Wall time: best of $runs runs, measured by the runtime from \`main\` start to end (no process start-up)."
-  echo "- Counts are deterministic: every run gives the same allocations, reuses, \`dup\`s and \`drop\`s."
+  echo "- Toolchain: $(clang --version | head -1), \`clang -O2\` for the Fixed programs and for the C ones (\`bench/runtime/c\`)"
+  echo "- Input: each program reads its sizes from standard input (\`<program>.input\`, one number a line), shown in the Input column."
+  echo "- Wall time: best of $runs runs of the plain build (\`fixed ship\`, no counters), measured from \`main\` start to end (no process start-up; reading the input is included and costs microseconds). The C programs time \`run\` the same way (\`c/bench.h\`)."
+  if [ -n "$counter" ]; then
+    echo "- Instructions and cycles: user space, the whole process (start-up, about 0.19 M instructions, included), the least of $runs runs, by \`$counter\`. ×C is the Fixed number over the C one."
+  fi
+  echo "- Counts are from the \`--stats\` build, run once: every run gives the same allocations, reuses, \`dup\`s and \`drop\`s."
   echo "- Reuses: without a test (exclusive) / \`rc == 1\` test passed / test failed (the cell is dropped, a fresh one allocated)."
   echo
-  echo "| Program | Size | Result | Wall (ms) | Peak RSS (KiB) | Allocations | Reuses (excl / pass / fail) | Frees | dups | drops | Witness calls |"
-  echo "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"
+  echo "## C"
+  echo
+  if [ -n "$counter" ]; then
+    echo "| Program | Input | Result | Wall (ms) | Peak RSS (KiB) | Instructions (M) | Cycles (M) |"
+    echo "|---|---|---|---:|---:|---:|---:|"
+  else
+    echo "| Program | Input | Result | Wall (ms) | Peak RSS (KiB) |"
+    echo "|---|---|---|---:|---:|"
+  fi
   for p in "${progs[@]}"; do
-    best=""; result=""; bin="$out/$p-$mode"
-    for _ in $(seq "$runs"); do
-      stats=$( { result=$(FIXED_RT_STATS=1 "$bin" 2>"$bin.stats"); echo "$result" > "$bin.out"; } ; cat "$bin.stats")
-      wall=$(echo "$stats" | field wall_ns)
-      if [ -z "$best" ] || [ "$wall" -lt "$(echo "$best" | field wall_ns)" ]; then best=$stats; fi
-    done
-    cmp -s "$bin.out" "bench/runtime/$p.expected" || { echo "$p: result differs from bench/runtime/$p.expected" >&2; exit 1; }
-    size=$(sed -n 's|^// Size: ||p' "bench/runtime/$p.fixed")
-    printf '| `%s` | %s | %s | %.1f | %s | %s | %s | %s | %s | %s | %s |\n' "$p" "$size" "$(cat "$bin.out")" \
-      "$(echo "scale=3; $(echo "$best" | field wall_ns) / 1000000" | bc)" "$(echo "$best" | field peak_rss_kb)" \
-      "$(echo "$best" | field allocs)" \
-      "$(echo "$best" | field reuse_excl) / $(echo "$best" | field reuse_test_pass) / $(echo "$best" | field reuse_test_fail)" \
-      "$(echo "$best" | field frees)" \
-      "$(echo "$best" | field dups)" "$(echo "$best" | field drops)" "$(echo "$best" | field wops)"
+    row="| \`$p\` | $(paste -sd' ' "bench/runtime/$p.input") | $(cat "bench/runtime/$p.expected") | $(ms "${cwall[$p]}") | ${crss[$p]}"
+    [ -n "$counter" ] && row="$row | $(ms "${cins[$p]}") | $(ms "${ccyc[$p]}")"
+    echo "$row |"
   done
-} > "$report"
+  for m in "${modes[@]}"; do
+    echo
+    echo "## Mode \`$m$suffix\`"
+    echo
+    if [ -n "$counter" ]; then
+      echo "| Program | Wall (ms) | ×C | Instructions (M) | ×C | Cycles (M) | ×C | Peak RSS (KiB) | Allocations | Reuses (excl / pass / fail) | Frees | dups | drops | Witness calls |"
+      echo "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+    else
+      echo "| Program | Wall (ms) | ×C | Peak RSS (KiB) | Allocations | Reuses (excl / pass / fail) | Frees | dups | drops | Witness calls |"
+      echo "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+    fi
+    for p in "${progs[@]}"; do
+      bin="$out/$p-$m$suffix"
+      FIXED_RT_STATS=1 "$bin-stats" < "bench/runtime/$p.input" > "$bin-stats.out" 2> "$bin-stats.err" \
+        || { echo "$bin-stats failed" >&2; exit 1; }
+      cmp -s "$bin-stats.out" "bench/runtime/$p.expected" || { echo "$bin-stats: result differs from bench/runtime/$p.expected" >&2; exit 1; }
+      s=$(cat "$bin-stats.err")
+      [ -n "$(echo "$s" | field allocs)" ] || { echo "$bin-stats: no counters on standard error" >&2; exit 1; }
+      measure "$bin" "$p"
+      row="| \`$p\` | $(ms "$wall") | $(ratio "$wall" "${cwall[$p]}")"
+      [ -n "$counter" ] && row="$row | $(ms "$ins") | $(ratio "$ins" "${cins[$p]}") | $(ms "$cyc") | $(ratio "$cyc" "${ccyc[$p]}")"
+      echo "$row | $rss | $(echo "$s" | field allocs)" \
+        "| $(echo "$s" | field reuse_excl) / $(echo "$s" | field reuse_test_pass) / $(echo "$s" | field reuse_test_fail)" \
+        "| $(echo "$s" | field frees) | $(echo "$s" | field dups) | $(echo "$s" | field drops) | $(echo "$s" | field wops) |"
+    done
+  done
+} > "$out/report.md"
+mv "$out/report.md" "$report"
 echo "wrote $report"

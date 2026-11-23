@@ -1,0 +1,38 @@
+// Small values in parameterised containers: a list of n `(u32, u32)` tuples, each mapped to a
+// `Maybe of u32` and summed, r times, with the tuples' second fields summed too. `points` keeps a
+// list of `data P(x: u32, y: u32)`, which is an immediate (Rule CM3.5), and maps it in the same
+// way; a tuple and a `Maybe` of a scalar are not immediates yet, so each is a heap cell: this is
+// the target for that work. The list of tuples is kept (each round reads it twice), so it is
+// built once and never fused.
+// Size: n tuples, r rounds; input: n (5,000), r (200). A round's u32 sum, at most 1,011 a tuple,
+// fits up to n = 4,000,000.
+use std.io.Console
+
+// The sizes: each line of standard input is a number (0 if it is not one).
+data Parsed of (E, A):
+    Ok(value: A)
+    Err(error: E)
+Parsed satisfies Result:
+    Ok as ok
+    Err as err
+fn parse(s: String) -> is Result of (String, u64) = builtin.parseU64(s)
+fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn pairs(n: u32) -> List of Tuple of (u32, u32) =
+    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons((i, i % 7), i + 1))
+
+fn pick(p: Tuple of (u32, u32)) -> Maybe of u32 =
+    if p.second == 0: Maybe.Nothing else: Maybe.Just(p.first % 1000 + p.second)
+
+fn round(xs: List of Tuple of (u32, u32)) -> u32 =
+    xs.map((p) -> pick(p)).fold(0, (a, m) -> m.fold(a, (b, v) -> b + v)) + xs.fold(0, (a, p) -> a + p.second)
+
+// `n` as a `u32`, counted: the language has no integer conversion yet.
+fn narrow(n: u64) -> u32 =
+    Nat.unfold(n, (k) -> if k == 0: Nat.Zero else: Nat.Succ(k - 1)).fold(() -> 0, (a) -> a + 1)
+
+fn main() -> () with Console =
+    let xs = pairs(narrow(readSize()))
+    Console.printLine(upto(readSize()).fold(0, (acc, _) -> (acc + round(xs)) % 1000003).show())
