@@ -10,8 +10,9 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   * any consuming use of a borrowed parameter, which this function does not own; an owned variable
   * that is dead is dropped at the earliest point. A `Field` read and an argument passed to a
   * borrowed parameter borrow: the variable is dropped only after the use, and a counted `Field`
-  * result is dup'ed to own it. A `Reuse` does not use its cell: the cell dies at its last other
-  * use, and its drop there becomes the reuse token.
+  * result is dup'ed to own it, unless its object is borrowed: then the field is borrowed too
+  * ([[lentFields]]). A `Reuse` does not use its cell: the cell dies at its last other use, and its
+  * drop there becomes the reuse token.
   *
   * ponytail: free variables are recomputed per node (quadratic in function size); cache them per
   * node if large functions make this show up.
@@ -25,8 +26,19 @@ object Rc:
   def apply(fn: Fn, borrowed: String => Set[Int] = _ => Set.empty, frame: Set[String] = Set.empty): Fn =
     val lent = fn.params.zipWithIndex.collect { case (p, i) if p.ctype.counted && borrowed(fn.name)(i) => p }.toSet
     val owned = fn.params.filter(p => p.ctype.counted && !frame(p.name)).toSet -- lent
-    val counted = Walk(borrowed, lent, frame).go(fn.body, owned)
+    val counted = Walk(borrowed, lentFields(fn.body, lent), frame).go(fn.body, owned)
     fn.copy(body = tokens(counted, Iterator.from(1)))
+
+  /** `lent` and the counted fields read from them, transitively: the caller keeps the borrowed
+    * value, and so each part of it, alive for the whole call, and nothing here mutates it (a
+    * borrowed value is never dropped, so never a reuse token). A cell some `Reuse` names stays owned.
+    */
+  def lentFields(e: Expr, lent: Set[Var]): Set[Var] =
+    val cells = Core.lets(e).collect { case (_, Rhs.Reuse(c, _, _, _)) => c }.toSet[Atom]
+    Core.lets(e).foldLeft(lent) {
+      case (acc, (x, Rhs.Field(o: Var, _))) if acc(o) && x.ctype.counted && !cells(x) => acc + x
+      case (acc, _)                                                                   => acc
+    }
 
   /** Drop-guided reuse (Rule MM11.5): where a cell that a later `Reuse` names is dropped, take a
     * token from it instead (`fx_reuse_excl` if every such `Reuse` is unconditional, else Koka's
@@ -93,9 +105,10 @@ object Rc:
           val read = reads(rhs)
           val (dead, waiting) = ready(owned -- live -- uses.keySet -- read, e)
           val deadAfter = (owned & read) -- live -- (uses.keySet -- read)
-          val inner = drops(deadAfter, go(body, (owned & live) ++ waiting ++ tracked(x)))
+          val mine = tracked(x).filterNot(lent)
+          val inner = drops(deadAfter, go(body, (owned & live) ++ waiting ++ mine))
           val owning = rhs match
-            case _: Rhs.Field => tracked(x).fold(inner)(Dup(_, inner))
+            case _: Rhs.Field => mine.fold(inner)(Dup(_, inner))
             case _            => inner
 
           /** One more for a variable live after or lent by the caller, and for one this call also

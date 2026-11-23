@@ -109,6 +109,22 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 1 + 3 * 1000000L))
   )
 
+  /** `dup`s and `drop`s, in the default mode and with `--no-specialise`, of the programs whose
+    * traversals borrow ([[Consume]], [[Rc.lentFields]]): measured, pinned exactly so that a
+    * borrowing lost (more) or a count missing (fewer, which the checks may not see) fails here.
+    * `generic_sum`: a `dup` of the step's closure per element of each of the 4 folds a round, 200 ×
+    * 4 × 10,000, and 40,002 to build the lists; with `--no-specialise` the fold is called through
+    * the `Folding` table, whose entry owns the list, so each step also counts the list's cells.
+    */
+  private val traffic = Map(
+    "borrow_loops" -> ((34L, 79L), (34L, 79L)),
+    "borrow_excl" -> ((48L, 91L), (48L, 91L)),
+    "borrow_deep" -> ((3500005L, 8498519L), (3500005L, 8498519L)),
+    "generic_sum" -> ((8040002L, 8080827L), (16040803L, 16081628L)),
+    "rbset" -> ((17473116L, 20571105L), (17473116L, 20571105L)),
+    "bintrees" -> ((6291450L, 8388614L), (6291450L, 8388614L))
+  )
+
   /** Allocations of each benchmark in every mode, a fact the design fixes; each ends with its
     * printed string, 1, and reading its sizes costs 2 per line of input (the line and the `Parsed`
     * cell). Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline`, `fail_chain` and `fresh_map`
@@ -182,6 +198,11 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
           val frames = counts(m)("frame_allocs")
           placed.get(name).fold(assertEquals(frames, 0L, m))(p => assertEquals((counts(m)("allocs"), frames), p, m))
         }
+      }
+      traffic.get(name).foreach { (default, plain) =>
+        val counted = (m: Mode) => (counts(m)("dups"), counts(m)("drops"))
+        assertEquals(counted(Mode.Default), default, "default")
+        assertEquals(counted(Mode.NoSpecialise), plain, "--no-specialise")
       }
       allocations.get(name).foreach { n =>
         assertEquals(counts(Mode.Default)("allocs"), n, Mode.Default)

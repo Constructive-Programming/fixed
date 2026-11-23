@@ -1,0 +1,42 @@
+// Loops that pass an owned value back at a parameter they read (Consume.inLoop): that parameter
+// stays owned, so that each self call stays a jump. Were it borrowed, the owned argument would be
+// dropped after the call, which would recurse 500,000 deep and overflow the native stack.
+// `walk2`'s `b` gets a part of `a`, owned only once `a` is: the fixpoint of inLoop.
+use std.io.Console
+
+data Chain of A:
+    End
+    Link(v: A, rest: Chain of A)
+
+data L:
+    E
+    C(h: u64, t: L)
+
+fn upto(n: u64) -> Chain of u64 = Chain.unfold(0, (i) -> if i >= n: Chain.End else: Chain.Link(i, i + 1))
+
+fn build(n: u64) -> L = L.C(n, L.C(n, L.E))
+
+fn first(xs: L) -> u64 =
+    match xs:
+        L.E => 0
+        L.C(h, _) => h
+
+// `xs` is passed back on one step in 1000, a fresh list on the others.
+fn walk(n: Chain of u64, xs: L, acc: u64) -> u64 with Overflow =
+    match n:
+        Chain.End => acc + first(xs)
+        Chain.Link(i, m) => if i % 1000 == 0: walk(m, xs, acc + first(xs)) else: walk(m, build(i), acc + first(xs))
+
+fn walk2(n: Chain of u64, a: L, b: L, acc: u64) -> u64 with Overflow =
+    match n:
+        Chain.End => acc + first(a) + first(b)
+        Chain.Link(i, m) =>
+            match a:
+                L.E => walk2(m, build(i), b, acc + first(b))
+                L.C(_, t) => walk2(m, build(i), t, acc + first(b))
+
+fn main() -> () with Console + Overflow =
+    let xs = build(7)
+    Console.printLine(walk(upto(500000), xs, 0).show())
+    Console.printLine(walk2(upto(500000), xs, xs, 0).show())
+    Console.printLine(first(xs).show())

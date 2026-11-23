@@ -1,0 +1,70 @@
+// Borrowing and exclusive parts (Consume.readOnly): a function that rebuilds in place a part of
+// the list it reads, or reuses the cell of a part, has an exclusive part in its need and does not
+// borrow the list, since a part of a borrowed list is borrowed too and is never exclusive. Each is
+// called on a list its caller keeps (printed after) and on a fresh one. `len` is called only at a
+// last use, `count` only on a list its caller borrows, `third` reads a part of a part.
+use std.io.Console
+
+data L:
+    E
+    C(h: u64, t: L)
+
+fn build(n: u64) -> L with Overflow = L.C(n, L.C(n + 1, L.C(n + 2, L.E)))
+
+fn incl(xs: L) -> L with Overflow =
+    match xs:
+        L.C(h, t) => L.C(h + 1, incl(t))
+        L.E => L.E
+
+fn sumTo(xs: L, acc: u64) -> u64 with Overflow =
+    match xs:
+        L.E => acc
+        L.C(h, t) => sumTo(t, acc + h)
+
+fn bumpTail(xs: L) -> u64 with Overflow =
+    match xs:
+        L.E => 0
+        L.C(_, t) => sumTo(incl(t), 0)
+
+fn bumpSecond(xs: L) -> L with Overflow =
+    match xs:
+        L.E => L.E
+        L.C(_, t) =>
+            match t:
+                L.E => L.E
+                L.C(h, u) => L.C(h + 1, u)
+
+fn viaTail(xs: L) -> u64 with Overflow = bumpTail(xs) + sumTo(bumpSecond(xs), 0)
+
+fn len(xs: L, acc: u64) -> u64 with Overflow =
+    match xs:
+        L.E => acc
+        L.C(_, t) => len(t, acc + 1)
+
+fn count(xs: L, acc: u64) -> u64 with Overflow =
+    match xs:
+        L.E => acc
+        L.C(h, t) => count(t, acc + h)
+
+fn outer(xs: L) -> u64 with Overflow = count(xs, 0)
+
+fn third(xs: L) -> u64 with Overflow =
+    match xs:
+        L.E => 0
+        L.C(_, t) =>
+            match t:
+                L.E => 0
+                L.C(_, u) => count(u, 0)
+
+fn main() -> () with Console + Overflow =
+    let xs = build(1)
+    Console.printLine(bumpTail(build(1)).show())
+    Console.printLine(bumpTail(xs).show())
+    Console.printLine(sumTo(bumpSecond(build(1)), 0).show())
+    Console.printLine(sumTo(bumpSecond(xs), 0).show())
+    Console.printLine(viaTail(xs).show())
+    Console.printLine(viaTail(build(1)).show())
+    Console.printLine(len(build(1), 0).show())
+    Console.printLine(outer(xs).show())
+    Console.printLine(third(xs).show())
+    Console.printLine(sumTo(xs, 0).show())

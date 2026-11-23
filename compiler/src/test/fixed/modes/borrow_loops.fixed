@@ -1,0 +1,76 @@
+// Borrowed loops and parts of borrowed values (Consume.inLoop, Rc.lentFields): a loop reads the
+// list its caller keeps in place, with no count per step; a part of a borrowed list that is
+// rebuilt, returned, stored or captured is counted first. Each kept list is printed after the call
+// that would free or overwrite it if a part were taken as owned: a part rebuilt in place, and a
+// step that rebuilds, through a closure that captured it, the list the loop walks. The caller
+// keeps each list it lends, so a lent list is never freed during the walk; what the rules can get
+// wrong is a count missing where a lent part is consumed.
+use std.io.Console
+
+data L:
+    E
+    C(h: u64, t: L)
+
+fn build(n: u64) -> L with Overflow = L.C(n, L.C(n + 1, L.C(n + 2, L.E)))
+
+// Rebuilt in place where its argument is exclusive.
+fn incl(xs: L) -> L with Overflow =
+    match xs:
+        L.C(h, t) => L.C(h + 1, incl(t))
+        L.E => L.E
+
+// Loops: each calls itself in tail position with a part of its borrowed list.
+fn sumTo(xs: L, acc: u64) -> u64 with Overflow =
+    match xs:
+        L.E => acc
+        L.C(h, t) => sumTo(t, acc + h)
+
+fn has(xs: L, k: u64) -> bool =
+    match xs:
+        L.E => false
+        L.C(h, t) => if h == k: true else: has(t, k)
+
+// A loop that rebuilds the rest of its borrowed list at each step.
+fn bumpRests(xs: L, acc: u64) -> u64 with Overflow =
+    match xs:
+        L.E => acc
+        L.C(h, t) => bumpRests(t, acc + sumTo(incl(t), 0))
+
+// A loop whose step rebuilds, through a closure that captured it, the list the loop walks.
+fn walkWith(xs: L, acc: u64, f: u64 -> u64) -> u64 with Overflow =
+    match xs:
+        L.E => acc
+        L.C(h, t) => walkWith(t, f(acc + h), f)
+
+// A part of a borrowed list returned, stored and captured.
+fn rest(xs: L) -> L =
+    match xs:
+        L.E => L.E
+        L.C(_, t) => t
+
+fn pushRest(xs: L) -> L =
+    match xs:
+        L.E => L.E
+        L.C(_, t) => L.C(100, t)
+
+fn restLater(xs: L) -> () -> L =
+    match xs:
+        L.E => () -> L.E
+        L.C(_, t) => () -> t
+
+fn main() -> () with Console + Overflow =
+    let xs = build(1)
+    Console.printLine(sumTo(xs, 0).show())
+    Console.printLine((if has(xs, 3): 1 else: 0).show())
+    Console.printLine(bumpRests(xs, 0).show())
+    Console.printLine(sumTo(xs, 0).show())
+    Console.printLine(walkWith(xs, 0, (a) -> a + sumTo(incl(xs), 0)).show())
+    Console.printLine(sumTo(xs, 0).show())
+    let r = rest(xs)
+    let p = pushRest(xs)
+    let later = restLater(xs)
+    Console.printLine(sumTo(incl(r), 0).show())
+    Console.printLine(sumTo(incl(p), 0).show())
+    Console.printLine(sumTo(incl(later()), 0).show())
+    Console.printLine(sumTo(xs, 0).show())
+    Console.printLine((if has(xs, 4): 1 else: 0).show())
