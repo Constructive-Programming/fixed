@@ -192,6 +192,34 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       List(DiagCode.T020)
     )
 
+  test("Rule M6.1: literals of bool and variants inside variant and tuple patterns are covered jointly"):
+    val decls = "data B:\n    T\n    F\ndata O:\n    S(x: B)\n    N\ndata W(n: u64, b: bool)\n"
+    def missing(body: String) = typedUnit(decls + body).diags.map(d => (d.code, d.message))
+    assertEquals(missing("fn g(w: W) -> u64 = match w:\n    W(n, true) => n\n    W(n, false) => 0\n"), Nil)
+    assertEquals(missing("fn f(o: O) -> u64 = match o:\n    S(T) => 1\n    S(F) => 2\n    N => 0\n"), Nil)
+    assertEquals(
+      missing("fn f(o: O) -> u64 = match o:\n    S(T) => 1\n    N => 0\n"),
+      List((DiagCode.T020, "missing case O.S(B.F)"))
+    )
+    assertEquals(
+      missing("fn h(w: W) -> u64 = match w:\n    W(n, true) => n\n"),
+      List((DiagCode.T020, "missing case W.W(_, false)"))
+    )
+    assertEquals(
+      missing("fn a(b: bool, c: bool) -> u64 = match (b, c):\n    (true, _) => 1\n    (_, true) => 2\n"),
+      List((DiagCode.T020, "missing case (false, false)"))
+    )
+    assertEquals(
+      missing("fn a(x: u64) -> u64 = match (x, 2):\n    (_, 3) => 7\n") ++
+        missing("fn s(o: Maybe of String) -> u64 = match o:\n    Maybe.Just(\"a\") => 1\n    Maybe.Nothing => 0\n"),
+      List((DiagCode.T020, "missing case (_, _)"), (DiagCode.T020, "missing case Maybe.Just(_)"))
+    )
+    assertEquals(
+      missing("fn f(o: O) -> u64 = match o:\n    O.Q(x) => 1\n    N => 0\n"),
+      List((DiagCode.T001, "not found: variant O.Q")),
+      "a pattern in error is not checked for coverage"
+    )
+
   test("Rule M4.2: a tuple pattern of irrefutable patterns is a catch-all; one with a literal is not"):
     val f = "fn f(p: ((u64, bool), u64)) -> u64 =\n    match p:\n"
     assertEquals(typedUnit(f + "        ((a, _), z) => a + z\n").diags, Nil)

@@ -1,13 +1,11 @@
 package fixed.typer
 
-import fixed.ast.Trees
+import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, Proto, SymKind, Type}
-import fixed.util.DiagCode
+import fixed.util.{DiagCode, Span}
 
-/** Pattern binding and `match` typing (`spec/pattern_matching.md` §3–§6). Exhaustiveness is the v1
-  * top-level check (plan §5.5.1): every variant of a data scrutinee is named by an unguarded case
-  * without a literal (a conservative stand-in for the check of §6: `V(true)` and `V(false)` do not
-  * cover `V`), `true` and `false` both appear for `bool`, otherwise a catch-all case is required.
+/** Pattern binding and `match` typing (`spec/pattern_matching.md` §3–§6), with the exhaustiveness check of §6.1;
+  * the refinement-aided check of Rule M6.2 is not built.
   */
 object Patterns:
 
@@ -98,61 +96,92 @@ object Patterns:
     */
   def typedMatch(s: TyperState, m: Trees.MatchExpr, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val (s1, scrutinee) = Typer.typedExpr(s, m.scrutinee, Proto.Wildcard)
-    val (s2, result) = m.cases.foldLeft((s1, Option.empty[Type])) { case ((si, first), c) =>
+    val (s2, result, wrong) = m.cases.foldLeft((s1, Option.empty[Type], false)) { case ((si, first, wrong), c) =>
       val (si1, ci) = bind(si, c.pattern, scrutinee)
       val si2 = c.guard.fold(si1)(g => Typer.typedExpr(si1, g, Proto.ExpectedType(Typer.bool))(using ci)._1)
       val expect = pt.orExpect(first)
       val (si3, bodyType) = Typer.typedExpr(si2, c.body, expect)(using ci)
-      (si3.record(c, bodyType), first.orElse(Some(bodyType).filter(si3.unifier.resolve(_) != Type.NeverType)))
+      val decided = first.orElse(Some(bodyType).filter(si3.unifier.resolve(_) != Type.NeverType))
+      (si3.record(c, bodyType), decided, wrong || si1.errors > si.errors)
     }
 
-    /** Bodies were checked against an expected type already; report each mismatch once. */
+    /** Bodies were checked against an expected type already; report each mismatch once. A pattern in
+      * error is not checked for coverage.
+      */
     val typed = pt.orElse(result.getOrElse(Type.NeverType))
-    (exhaustive(s2, m, scrutinee), typed)
+    (if wrong then s2 else exhaustive(s2, m, scrutinee), typed)
 
-  private def exhaustive(s: TyperState, m: Trees.MatchExpr, scrutinee: Type): TyperState =
-    val unguarded = m.cases.filter(_.guard.isEmpty).map(_.pattern)
-    val alternatives = unguarded.flatMap(flatten)
-    val catchAll = alternatives.exists(irrefutable)
-    lazy val named = alternatives.collect { case p @ Trees.DataVariantPat(_, v, _, _) if !hasLiteral(p) => v }.toSet
-    s.unifier.resolve(scrutinee) match
-      case _ if catchAll                                           => s
-      case Type.TypeRef(d, _) if s.symbols(d).kind == SymKind.Data =>
-        val missing = s.symbols.variantsOf(d).filterNot(v => named(v.name)).toList
-        if missing.isEmpty then s
-        else
-          s.error(
-            DiagCode.T020,
-            m.span,
-            missing.map(v => s"${s.symbols(d).name}.${v.name}").mkString("missing case ", ", ", "") +
-              (if missing.exists(v => alternatives.exists(names(_, v.name))) then
-                 " (a case with a literal does not cover its variant)"
-               else "")
-          )
-      case Type.PrimType("bool") =>
-        val lits = alternatives.collect { case Trees.LiteralPat(Trees.BoolLit(b, _), _) => b }.toSet
-        if lits == Set(true, false) then s
-        else s.error(DiagCode.T020, m.span, "missing case: a bool match needs true and false")
-      case _: Type.TypeVar | _: Type.IsBound | _: Type.CapRef | Type.NeverType => s
-      case _ => s.error(DiagCode.T020, m.span, "missing case _: this scrutinee type needs a catch-all case")
-
-  /** The part of Rule M4.2 the exhaustiveness check uses: `_`, a binder, and a tuple or struct pattern
-    * whose elements are all irrefutable match every value.
+  /** Rule M6.1 by the pattern matrix (Maranget 2008) over §6.1's table: `bool`, `()`, tuples and data
+    * types have finitely many constructors; any other type is covered only by `_` or a binder; a type
+    * not known here (a variable, a bound, `!`) counts as covered. Cases with a guard do not count.
     */
-  private def irrefutable(p: fixed.ast.Tree): Boolean =
-    p match
-      case _: Trees.WildcardPat | _: Trees.BinderPat => true
-      case Trees.TuplePat(elems, _)                  => elems.forall(irrefutable)
-      case Trees.StructDestructurePat(_, fs, _, _)   => fs.forall(f => irrefutable(f._2))
-      case _                                         => false
+  private def exhaustive(s: TyperState, m: Trees.MatchExpr, scrutinee: Type): TyperState =
+    val rows = m.cases.filter(_.guard.isEmpty).map(c => List(c.pattern))
+    uncovered(s, rows, List(scrutinee)).fold(s)(w => s.error(DiagCode.T020, m.span, s"missing case ${w.head}"))
 
-  /** Whether `p` names variant `v`. */
-  private def names(p: fixed.ast.Tree, v: String): Boolean =
-    p match
-      case Trees.DataVariantPat(_, w, _, _) => w == v
-      case _                                => false
+  /** A constructor: its name as a value shows it, its field types, and a pattern's fields if the pattern is it. */
+  final private case class Ctor(name: String, fields: List[Type], of: Tree => Option[List[Tree]]):
+    def show(ws: List[String]): String =
+      if name.isEmpty then ws.mkString("(", ", ", ")")
+      else if ws.isEmpty then name else ws.mkString(s"$name(", ", ", ")")
 
-  /** Whether `p` holds a literal: a variant pattern with one does not cover its variant. */
+  /** One value per column of `ts` that no row of patterns matches, as shown, if there is one. */
+  private def uncovered(s: TyperState, matrix: List[List[Tree]], ts: List[Type]): Option[List[String]] =
+    ts match
+      case Nil       => Option.when(matrix.isEmpty)(Nil)
+      case t :: rest =>
+        val rows = matrix.flatMap(r => flatten(r.head).map(_ :: r.tail))
+        def wild(p: Tree) = p match
+          case _: Trees.WildcardPat | _: Trees.BinderPat | _: Trees.Error => true
+          case _                                                          => false
+        def default = uncovered(s, rows.filter(r => wild(r.head)).map(_.tail), rest)
+        constructors(s, t) match
+          case None           => uncovered(s, rows.map(_.tail), rest).map("_" :: _)
+          case Some((s1, cs)) =>
+            cs.filterNot(c => rows.exists(r => c.of(r.head).isDefined)) match
+              case missing :: _ => default.map(missing.show(missing.fields.map(_ => "_")) :: _)
+              case Nil          =>
+                cs.iterator.flatMap { c =>
+                  val n = c.fields.size
+                  val fill = List.fill(n)(Trees.WildcardPat(Span.NoSpan))
+                  val special = rows.flatMap(r => (if wild(r.head) then Some(fill) else c.of(r.head)).map(_ ++ r.tail))
+                  uncovered(s1, special, c.fields ++ rest).map(w => c.show(w.take(n)) :: w.drop(n))
+                }.nextOption()
+
+  /** The constructors of `t`; a type of too many values (a number, also a literal's, `String`) has one
+    * that no pattern is, which only `_` or a binder covers; `None` for a type not known here.
+    */
+  private def constructors(s: TyperState, t: Type): Option[(TyperState, List[Ctor])] =
+    def literal(v: Boolean)(p: Tree) = p match
+      case Trees.LiteralPat(l: Trees.BoolLit, _) => Option.when(l.value == v)(Nil)
+      case _                                     => None
+    def tuple(n: Int)(p: Tree) = p match
+      case Trees.TuplePat(ps, _)                 => Some(ps.padTo(n, Trees.WildcardPat(p.span)).take(n))
+      case Trees.LiteralPat(_: Trees.UnitLit, _) => Some(Nil)
+      case _                                     => None
+    s.unifier.resolve(t) match
+      case Type.PrimType("bool") => Some((s, List(true, false).map(b => Ctor(b.toString, Nil, literal(b)))))
+      case Type.UnitType         => Some((s, List(Ctor("()", Nil, tuple(0)))))
+      case Type.TupleType(ts)    => Some((s, List(Ctor("", ts, tuple(ts.size)))))
+      case Type.TypeRef(d, args) if s.symbols(d).kind == SymKind.Data && !s.symbols.prelude.get("String").contains(d) =>
+        val variants = s.symbols.variantsOf(d).toList
+        Some(variants.foldLeft((s, List.empty[Ctor])) { case ((si, cs), v) =>
+          val (si1, fields) = Members.fieldTypes(si, d, args, v.id)
+          val names = si1.symbols.fieldsOf(v.id).map(_.name).toList
+          def of(p: Tree): Option[List[Tree]] = p match
+            case Trees.DataVariantPat(_, w, ps, _) if w == v.name =>
+              tuple(fields.size)(Trees.TuplePat(ps.getOrElse(Nil), p.span))
+            case Trees.StructDestructurePat(_, fs, _, sp) if variants.sizeIs == 1 =>
+              Some(names.map(n => fs.find(_._1 == n).fold(Trees.WildcardPat(sp))(_._2)))
+            case _: Trees.TuplePat if variants.sizeIs == 1 => tuple(fields.size)(p)
+            case _                                         => None
+          (si1, cs :+ Ctor(s"${si1.symbols(d).name}.${v.name}", fields, of))
+        })
+      case Type.TypeVar(id) if !s.unifier.numericVars(id)    => None
+      case _: Type.IsBound | _: Type.CapRef | Type.NeverType => None
+      case _                                                 => Some((s, List(Ctor("_", Nil, _ => None))))
+
+  /** Whether `p` holds a literal, which the backend tests before it binds `p`. */
   def hasLiteral(p: fixed.ast.Tree): Boolean =
     p match
       case _: Trees.LiteralPat                     => true
