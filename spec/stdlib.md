@@ -316,7 +316,7 @@ Numeric-literal polymorphism (`type_system.md` §5.7) goes through `Self.fn from
 
 All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided).
 
-**Built today.** The prelude's `Numeric` declares the seven arithmetic members without rows; `+`, `-`, `*` wrap, and none of the members without effects exist (`spec/effects.md` §3.6, "Built today"). The language has no 128-bit integers (owner's decision, fourth round of P6): the widest integer has 64 bits. The names `i128` and `u128` are reserved; a program that uses one, as a type or as a name it declares, gets `error[T032]: i128 is reserved; the widest integer type is i64`. They return when the layout of values wider than one slot is built and measured (`spec/compilation_model.md` OQ-CM7), unless ranges carried by types answer the need first (`spec/type_system.md` OQ-T3).
+**Built today.** The prelude's `Numeric` declares the seven arithmetic members with the rows above, and the `wrapping…` and `saturating…` members, which the compiler provides on the primitive types, directly and through tables. The `checked…` members are not declared: the backend does not compile capability default bodies yet (`spec/effects.md` §3.6, "Built today"). The language has no 128-bit integers (owner's decision, fourth round of P6): the widest integer has 64 bits. The names `i128` and `u128` are reserved; a program that uses one, as a type or as a name it declares, gets `error[T032]: i128 is reserved; the widest integer type is i64`. They return when the layout of values wider than one slot is built and measured (`spec/compilation_model.md` OQ-CM7), unless ranges carried by types answer the need first (`spec/type_system.md` OQ-T3).
 
 ### 4.10 `cap Show`
 
@@ -419,7 +419,7 @@ pub fn widen(body: () -> A with E) -> A with Overflow + E = ...   // typed and c
 - **`widen`** is a form, not a handler: it computes the arithmetic of `body` at the next wider integer type and narrows the result once (`spec/effects.md` Rule E3.6.h). Its body is supplied by the compiler, as `inspect`'s is (§5); at `i64` and `u64` it waits for OQ-CM7 (`T026`).
 - **At `main`** both effects are handled by the runtime, which ends the program with the position of the operation (`spec/effects.md` Rule E3.6.j).
 
-Not built: the prelude declares none of these (`docs/plans/implementation-plan.md`, Phase 4.2, item 22).
+Built: the effects, `Arithmetic`, `ArithmeticError` (with `Eq`, `Show`, `Clone`), `arithmeticOrNone` and `arithmeticOrError` as written above (without `pub`, which is not built), and the runtime's handler at `main`. Not built: `widen` and `T026` (`docs/plans/implementation-plan.md`, Phase 4.2, item 22).
 
 ### 4.14 `cap Sequencing`
 
@@ -432,7 +432,7 @@ pub cap Sequencing:
     Self.fn empty -> Self
 ```
 
-An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). The requirement `length` declares `Overflow` (owner's decision of 2026-11-21), because the prelude's body counts with `n + 1` on `u64` in a `fold`; the prover removes the effect at a call where it shows the count fits (`spec/effects.md` Rule E3.6.e.1). The other requirements declare no row.
+An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). The requirement `length` declares `Overflow` (owner's decision of 2026-11-21), because the prelude's body counts with `n + 1` on `u64` in a `fold`; the prover removes the effect at a call where it shows the count fits (`spec/effects.md` Rule E3.6.e.1). The other requirements declare no row. Built today: a call of a `List`'s `length` is taken as the generated member of `spec/effects.md` Rule E3.6.g and performs nothing (owner to confirm, `spec/effects.md` §3.6, "Built today").
 
 ## 5. Prelude satisfactions
 

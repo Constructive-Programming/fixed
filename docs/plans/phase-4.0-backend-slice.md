@@ -295,7 +295,8 @@ Calibrated against Phase 3 milestones, which took one to two weeks each.
    Overflow wraps, as proposed. The spec states neither yet; both rules are written into
    `spec/stdlib.md` §4.9 at 4.0.M2, before any golden output depends on them.
    *Superseded* by the owner's decision of 2026-11-21 (P6, fourth round): overflow and division by
-   zero are the effects `Overflow` and `DivideByZero` (`spec/effects.md` §3.6); not built.
+   zero are the effects `Overflow` and `DivideByZero` (`spec/effects.md` §3.6); built in part
+   (`docs/baselines/runtime-2026-11-24-arithmetic.md`).
 7. **Derived `show` format.** Stdlib §4.10 gives one sentence. The golden files will fix the exact
    format (separators, nullary variants, strings quoted or not); it should be written into the
    spec at 4.0.M3.
