@@ -22,13 +22,16 @@ object Trees:
     t match
       case p: Product =>
         p.productIterator.toList.flatMap {
-          case c: Tree           => List(c)
-          case Some(c: Tree)     => List(c)
-          case Some(cs: List[?]) => cs.collect { case c: Tree => c }
-          case s: Selection      => s.args.toList.flatten
-          case s: FnSig          => s.params ++ s.body.toList
-          case cs: List[?]       => cs.collect { case c: Tree => c; case (_, c: Tree) => c }
-          case _                 => Nil
+          case c: Tree                         => List(c)
+          case Some(c: Tree)                   => List(c)
+          case Some(cs: List[?])               => cs.collect { case c: Tree => c }
+          case Some(CapReturnSpec.OfArg(a))    => List(a)
+          case Some(CapReturnSpec.Extends(cs)) => cs
+          case b: Binding                      => b.typeAnn :: b.default.toList
+          case s: Selection                    => s.args.toList.flatten
+          case s: FnSig                        => s.params ++ s.body.toList
+          case cs: List[?]                     => cs.collect { case c: Tree => c; case (_, c: Tree) => c }
+          case _                               => Nil
         }
 
   /** `t` and every tree below it, `t` first. */

@@ -559,3 +559,10 @@ class ParserSuite extends FunSuite with ParserTestSupport:
           ) =>
         assertEquals((args.length, a.sig.name), (2, "after"))
       case other => fail(s"expected `f` calling `g` at two arguments, then `after`, got $other")
+
+  test("Trees.subtrees reaches a parameter's type and default and a `cap` type's specification"):
+    val (t, rep) = parse("fn f(x: cap extends Show = g(1)) -> u64 = 0\n")
+    assert(!rep.hasErrors, rep.formatAll)
+    val all = Trees.subtrees(t)
+    assert(all.exists { case Trees.Apply(Trees.Ident("g", _), _, _) => true; case _ => false }, all)
+    assert(all.exists { case Trees.CapRef("Show", _, _) => true; case _ => false }, all)
