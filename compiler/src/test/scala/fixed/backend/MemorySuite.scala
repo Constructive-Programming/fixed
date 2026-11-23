@@ -79,6 +79,20 @@ class MemorySuite extends munit.FunSuite:
     assert(fact("make").admissible, fact("make"))
     assert(!fact("sum").admissible && fact("sum").reason.contains("associative"), fact("sum"))
 
+  test("a step is pure only if every runtime function it calls is listed: showing is, parsing is not"):
+    val code = "use std.io.Console\n\ndata Tree:\n    Leaf\n    Node(left: Tree, right: Tree)\n\n" +
+      "cap Result of (E, A):\n    Self.fn ok(value: A) -> Self\n    Self.fn err(error: E) -> Self\n" +
+      "    fn fold(onOk: A -> R, onErr: E -> R) -> R\n\ndata Outcome of (E, A):\n    Success(value: A)\n" +
+      "    Failure(error: E)\n\nOutcome satisfies Result:\n    Success as ok\n    Failure as err\n\n" +
+      "fn parse(s: String) -> is Result of (String, u64) = builtin.parseU64(s)\n\n" +
+      "fn one() -> u64 = match parse(\"1\"):\n    Outcome.Success(v) => v\n    Outcome.Failure(_) => 0\n\n" +
+      "fn count(t: Tree) -> u64 = t.fold(() -> one(), (l, r) -> l + r)\n\n" +
+      "fn shown(t: Tree) -> u64 = t.fold(() -> 1, (l, r) -> if l.show().concat(\"x\") == r.show(): 1 else: 2)\n\n"
+    val a = analysed(code, "count(Tree.Node(Tree.Leaf, Tree.Leaf)) + shown(Tree.Leaf)")
+    val fact = (fn: String) => a.memory.forks.find(_._1.startsWith(fn)).flatMap(_._2.headOption).getOrElse(fail(fn))
+    assert(!fact("count").admissible && fact("count").reason.contains("may perform an effect"), fact("count"))
+    assert(fact("shown").admissible, fact("shown"))
+
   test("handler kinds from clause shapes (Rule MM14.1)"):
     val ask = "use std.io.Console\n\neffect Ask:\n    fn ask -> u64\n\neffect Stop:\n    fn stop -> !\n\n"
     val kinds = (body: String) =>
