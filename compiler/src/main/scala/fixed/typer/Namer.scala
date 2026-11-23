@@ -133,12 +133,16 @@ object Namer:
       case Trees.UseDecl(path, selectors, None, span) =>
         val (modulePath, names) =
           if selectors.nonEmpty then (path, selectors) else (path.dropRight(1), path.takeRight(1))
-        val module = c.modules.getOrElse(modulePath.mkString("."), Map.empty)
+        val module = c.modules.get(modulePath.mkString("."))
         val c1 = names.foldLeft(c) { (ci, name) =>
-          module.get(name) match
-            case Some(id) => ci.bind(name, id)
-            case None     =>
-              val (ci1, id) = ci.enter(name, SymKind.Import, Type.UnitType, span)
+          module.map(_.get(name)) match
+            case Some(Some(id)) => ci.bind(name, id)
+            case known          =>
+              /** A name a known module lacks is `T001`, and its uses report nothing more (`Type.NeverType`). */
+              val ci0 =
+                if known.isEmpty then ci
+                else ci.error(DiagCode.T001, span, s"not found: $name in ${modulePath.mkString(".")}")
+              val (ci1, id) = ci0.enter(name, SymKind.Import, known.fold(Type.UnitType)(_ => Type.NeverType), span)
               ci1.bind(name, id)
         }
         (c1, Nil)
@@ -432,7 +436,8 @@ object Namer:
         ci.lookup(name).filter(ci.table(_).kind != SymKind.TypeParam) match
           case Some(_) =>
             val (ci1, args) = typeArgs(ci, ofArg)
-            val (ci2, effect) = resolve(ci1, name, span, "effect")(EffectBound(_, args))
+            val (ci2, found) = resolve(ci1, name, span, "effect")(EffectBound(_, args))
+            val effect = found.filterNot(e => ci2.table(e.sym).info == Type.NeverType)
             (effect.fold(ci2)(e => ci2.wrote(Type.TypeRef(e.sym, args), span)), effect)
           case None =>
             /** A row variable (`spec/effects.md` §8.1), introduced at first use like a type variable. */

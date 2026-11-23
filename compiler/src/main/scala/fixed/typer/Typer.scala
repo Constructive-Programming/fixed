@@ -592,8 +592,9 @@ object Typer:
         val kind = s.symbols(owner).kind
         val resolved = if kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
         resolved.orElse(Members.static(s, owner, t.method, layer)) match
-          case Some((s1, member))             => applyArgs(s1, member, t.args, t.span)
-          case None if kind != SymKind.Import =>
+          case Some((s1, member))                              => applyArgs(s1, member, t.args, t.span)
+          case None if s.symbols(owner).info == Type.NeverType => (s, Type.NeverType)
+          case None if kind != SymKind.Import                  =>
             (s.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}.${t.method}"), Type.NeverType)
           case None => (s.unsupported(t.span, s"`${t.qualifier}.${t.method}`"), Type.NeverType)
 

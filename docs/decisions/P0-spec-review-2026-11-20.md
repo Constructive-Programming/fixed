@@ -227,6 +227,8 @@ Found and fixed while the faults above were being fixed (none was specific to Ph
   - **Fixed** (both compare `TyperState.errors`). Latent: between the two points each compares, only `numeric` and `unify` run, and they report errors only; `Typer.literalRanges` and `emptyLists` still look for any diagnostic at a span, warnings included, and are latent in the same way.
 - `Trees.children` skipped a parameter's type and default (`Binding`, not a tree) and the specification of a `cap` type.
   - **Fixed** (`Trees.children`). No pass got a program wrong through it: the quantity phase and the totality check walk a function's body, not its parameters, the memory report finds only handlers that were lowered, and a parameter's default is never typed, quantified or lowered (a call that leaves the argument out is `T006`). That is the fault left: `fn f(x: u64 = nope()) -> u64 = x` is accepted, and `fn f(a: u64, b: u64 = a)` warns that `a` is never used (`T021`).
+- `use std.io.Consle`, a name the module does not declare, was taken as an opaque import: its use was a `T005` warning and `with Consle` on `main` a `T016` error (exit 8).
+  - **Fixed** (`Namer.enterTopLevel`): a name a known module lacks is `T001` at the `use` ("not found: Consle in std.io", exit 5), and its uses add nothing (the placeholder's type is `!`, which `Namer.effects` and `Typer.typedStaticCall` skip). A module the compiler does not know (only `std.io` is) still gives an opaque import, so `use std.prelude.Optinal` is not reported.
 
 Found and not fixed:
 

@@ -71,6 +71,12 @@ class EffectsSuite extends munit.FunSuite:
     assertEquals(codes("use std.io.Console\nfn main() -> () with Console = Console.printLine(\"hi\")\n"), Nil)
     assertEquals(codes("fn main() -> () with Fail of String = Fail.fail(\"x\")\n"), List(DiagCode.T016))
 
+  test("a name that std.io does not declare is one T001 at the `use`; an unknown module stays an opaque import"):
+    val main = "fn main() -> () with Consle =\n    Consle.printLine(\"x\")\n"
+    assertEquals(codes("use std.io.Consle\n" + main), List(DiagCode.T001))
+    assertEquals(codes("use std.io.{Console, Consle}\nfn f() -> u64 = 0\n"), List(DiagCode.T001))
+    assertEquals(codes("use acme.Consle\nfn f() -> () = Consle.printLine(\"x\")\n"), List(DiagCode.T005))
+
   test("a row variable carries a callback's other effects to the receiver's row (Rule E8.2)"):
     val decls = ask + "effect Other:\n    fn other -> u64\n" +
       "fn run(f: () -> u64 with Ask + E) -> u64 with E =\n    handle f():\n        Ask.ask(p) => resume(1)\n"
