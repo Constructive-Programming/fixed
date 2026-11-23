@@ -235,6 +235,8 @@ Found and fixed while the faults above were being fixed (none was specific to Ph
   - **Fixed** (`Memory.pure`): only the listed runtime functions are pure (`fx_show_*`, `fx_str_concat`, `fx_str_eq`, `fx_str_cmp`); any other, a new one included, is not. Only the report changes: no code generation reads the fork facts. The examples' and benchmarks' reports are unchanged.
 - `Generated.derivedUnfold` named its instance by the seed's representation (`List of u64.unfold[Boxed]`), so seeds of different types and one representation shared one instance, although the witnesses it takes (`hidden(args :+ seed)`) follow from the seed's type.
   - **Fixed** (`Generated.derivedUnfold`): named by the seed's type (`unfold[String]`, `unfold[Box of i64]`), as `map` is by its new element type. No miscompile was constructed: the baseline is `unfold[R]`, and concrete seeds take no witness, so the shared instance computed the same; a clone of it recorded only the last seed's key. The benchmarks' IR changes only in these names. Left as it was in `map` and `fold` too: a type parameter renders by its name alone, so two functions whose own `T` reach the per-instance path at `Box of T` would share a name.
+- `Lower.attempt` rolled back everything a failed attempt recorded except `recursed`, the baseline versions a recursive call reached.
+  - **Fixed** (`Lower.attempt`): it is rolled back with the rest. No program changes output: a failed attempt is followed by another lowering of the same code (the per-instance version, or the second way of building), which reaches the same recursive call and records it again; and a version that keeps an unused witness parameter is called with it. The emitted IR of the examples and benchmarks is unchanged.
 
 Found and not fixed:
 

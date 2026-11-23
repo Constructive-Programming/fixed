@@ -148,7 +148,7 @@ final class Lower(
   private[backend] def attempt[A](body: => A): Either[String, A] =
     val (before, count, seen) = (fns.keySet.toSet, problems.size, tried.keySet.toSet)
     val (built, instead, entries) = (baselines.toSet, instances.keySet.toSet, calledEntries.toMap)
-    val (asked, cloned) = (requests.size, typeClones.keySet.toSet)
+    val (asked, cloned, recursing) = (requests.size, typeClones.keySet.toSet, recursed.toSet)
     val result = body
     if problems.size == count then Right(result)
     else
@@ -162,6 +162,7 @@ final class Lower(
       calledEntries ++= entries
       requests.dropRightInPlace(requests.size - asked)
       typeClones.filterInPlace((c, _) => cloned(c))
+      recursed.filterInPlace(recursing)
       Left(why)
 
   /** Instance `name` of `decl`: `sigma` for its type parameters, `bounds` for its anonymously bound
