@@ -634,10 +634,11 @@ object Typer:
       val params = s.symbols.membersOf(id).filter(d => d.kind == SymKind.ValueParam || d.kind == SymKind.TypeParam)
       val inner = Context(ctx.local ++ params.map(d => d.name -> d.id), ctx.global, id)
       val d = s.symbols(id)
-      val (expected, fx) = d.info match
-        case Type.ArrowType(_, ret, fx) => (Proto.ExpectedType(ret), fx)
-        case _                          => (Proto.Wildcard, EffectRow.empty)
-      val (s1, _, row) = Effects.isolated(s)(typedExpr(_, body, expected)(using inner))
+      val (ret, fx) = d.info match
+        case Type.ArrowType(_, ret, fx) => (Some(ret), fx)
+        case _                          => (None, EffectRow.empty)
+      val diverges = fn.returnType.exists { case _: Trees.NeverType => true; case _ => false }
+      val (s1, row) = typedResult(s, body, ret, diverges)(using inner)
       val main = d.name == "main" && d.owner == SymbolId.Root
       s1.checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, runtime = main))
     }
@@ -660,8 +661,26 @@ object Typer:
       val (table, id) = si.symbols.enter(name, owner, SymKind.Local, t, body.span)
       (si.copy(symbols = table), ci.bind(name, id))
     }
-    val (s2, _, row) = Effects.isolated(s1)(typedExpr(_, body, Proto.ExpectedType(ret))(using ctx))
+    val (s2, row) = typedResult(s1, body, Some(ret), s1.unifier.resolve(ret) == Type.NeverType)(using ctx)
     s2.checkRow(RowCheck(row, fx, name, body.span, unused = false, runtime = false))
+
+  /** A function or method body against its result `ret`, and the effects it performs. Under a result `!`
+    * written in the signature (`diverges`), the body must be of type `!` (§5.6): it is typed for itself,
+    * since the unifier, which takes `!` also for an expression in error, accepts any value where `!` is
+    * expected; a `!` the namer gave an erroneous result type is not written so.
+    */
+  private def typedResult(s: TyperState, body: Tree, ret: Option[Type], diverges: Boolean)(using Context) =
+    val expected = ret.filterNot(_ => diverges).fold(Proto.Wildcard)(Proto.ExpectedType(_))
+    val (s0, got, row) = Effects.isolated(s)(typedExpr(_, body, expected))
+    val at = body match
+      case Trees.Block(stmts, _) if stmts.nonEmpty => stmts.last.span
+      case _                                       => body.span
+    val s1 = s0.unifier.resolve(got) match
+      case _ if !diverges                                      => s0
+      case Type.NeverType                                      => s0
+      case v @ Type.TypeVar(id) if !s0.unifier.numericVars(id) => unify(s0, at, Type.NeverType, v)
+      case other => s0.error(DiagCode.T002, at, s"expected !, got ${shown(s0, other)}; a `-> !` body must not return")
+    (s1, row)
 
   /** `handle subject: clauses` (`spec/effects.md` §6). Operation clauses bind the operation's
     * parameters; inside them `resume(v)` takes the operation's result type and yields the

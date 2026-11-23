@@ -167,3 +167,23 @@ class ExcludedFormsSuite extends munit.FunSuite:
       )
     )
     assertEquals(diags("cap Show:\n    fn show -> String\ni64 satisfies Show:\n    fn show = \"mine\"\n"), Nil)
+
+  test("§5.6: a body under a written `-> !` must be of type `!`; an erroneous result type or body adds no error"):
+    val bad = "fn f() -> ! = \"five\"\nfn g(c: bool) -> ! = if c: unreachable else: 3\n"
+    assertEquals(
+      diags(bad),
+      List(
+        (DiagCode.T002, bad.indexOf("\"five\""), "expected !, got String; a `-> !` body must not return"),
+        (DiagCode.T002, bad.indexOf("if c"), "expected !, got a numeric literal; a `-> !` body must not return")
+      )
+    )
+    val methods = "cap Boom:\n    fn boom -> ! = \"five\"\ncap B2:\n    fn b -> !\nu64 satisfies B2:\n    fn b = 3\n"
+    assertEquals(
+      diags(methods).map(d => (d._1, d._2)),
+      List(DiagCode.T002 -> methods.indexOf("\"five\""), DiagCode.T002 -> methods.indexOf("3"))
+    )
+    val diverging = "fn h() -> ! = unreachable\nfn k() -> ! = h()\nfn m(c: bool) -> ! = if c: h() else: k()\n" +
+      "fn r() -> T = unreachable\nfn s() -> ! = r()\nfn t() -> ! =\n    fn u() -> ! = h()\n    u()\n"
+    assertEquals(diags(diverging), Nil)
+    val erroneous = "fn n() -> ! = zz\nfn p() -> (u64, u64, u64) = (1, 2, 3)\n"
+    assertEquals(diags(erroneous).map(_._1), List(DiagCode.T031, DiagCode.T001, DiagCode.T031))
