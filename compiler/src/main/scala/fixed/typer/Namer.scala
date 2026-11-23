@@ -367,7 +367,10 @@ object Namer:
         t match
           case Type.TypeRef(id, Nil) => (c2.wrote(Type.TypeRef(id, args), span), Type.TypeRef(id, args))
           case Type.CapRef(id, Nil)  => (c2.wrote(Type.CapRef(id, args), span), Type.CapRef(id, args))
-          case _                     => (c2.error(DiagCode.T005, span, "type application to a non-name type"), t)
+          case _: Type.PrimType | Type.UnitType | Type.NeverType | _: Type.TupleType | _: Type.ArrowType |
+              _: Type.TypeRef | _: Type.CapRef =>
+            (c2.error(DiagCode.T006, span, s"${c2.table.render(t)} takes no further type arguments"), t)
+          case _ => (c2.error(DiagCode.T005, span, "type application to a non-name type"), t)
       case _: Trees.IntLit | _: Trees.FloatLit | _: Trees.StringLit | _: Trees.CharLit | _: Trees.BoolLit =>
         val (c1, term) = symbolicTerm(c, tree)
         (c1, term.fold(Type.NeverType)(Type.ValueArg(_)))
@@ -435,7 +438,9 @@ object Namer:
             /** A row variable (`spec/effects.md` §8.1), introduced at first use like a type variable. */
             val (ci1, id) = ci.lookup(name).fold(introduce(ci, name, Nil, span))((ci, _))
             val ci2 =
-              if ofArg.isDefined then ci1.error(DiagCode.T005, span, s"row variable $name takes no arguments") else ci1
+              if ofArg.isDefined then
+                ci1.error(DiagCode.T001, span, s"not found: effect $name (a row variable takes no arguments)")
+              else ci1
             (ci2, Some(EffectBound(id, List(Type.TypeRef(id, Nil)))))
       case (ci, other) => (ci.error(DiagCode.T005, other.span, "not an effect"), None)
     }

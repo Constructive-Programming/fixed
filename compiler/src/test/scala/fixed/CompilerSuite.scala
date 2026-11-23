@@ -103,7 +103,7 @@ class CompilerSuite extends munit.FunSuite:
     assertEquals(exit("fn f() -> u64 = true\n"), 6)
     assertEquals(exit("fn f() -> u64 = true\nfn g() -> u64 = nope\n"), 5)
     assertEquals(exit("fn f() -> u64 = true\n", "fn g(x: i64 -> i64 = x\n"), 4)
-    val unsupported = "fn h(_x: ((u64, u64)) of u64) -> u64 = 0\n"
+    val unsupported = "fn h(_x: (is Show) of u64) -> u64 = 0\n"
     assertEquals(exit(unsupported), 99)
     assertEquals(exit(unsupported, "fn f() -> u64 = true\n"), 6, "a limit of the compiler ranks below a type error")
     val b004 = util.Diagnostic(util.Severity.Error, DiagCode.B004, util.Span.NoSpan, "`clang` not found on PATH")

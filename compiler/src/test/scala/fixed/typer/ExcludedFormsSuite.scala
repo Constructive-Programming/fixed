@@ -187,3 +187,16 @@ class ExcludedFormsSuite extends munit.FunSuite:
     assertEquals(diags(diverging), Nil)
     val erroneous = "fn n() -> ! = zz\nfn p() -> (u64, u64, u64) = (1, 2, 3)\n"
     assertEquals(diags(erroneous).map(_._1), List(DiagCode.T031, DiagCode.T001, DiagCode.T031))
+
+  test("program mistakes the namer finds have their own codes, not T005 (a limit of the compiler)"):
+    val code = "data L of A: N\nfn f(_x: (u64) of u8) -> u64 = 0\nfn g(_x: (L of u8) of u8) -> u64 = 0\n" +
+      "fn h() -> () with E of u64 = ()\nfn k(_x: ((u64, u64)) of u64) -> u64 = 0\n"
+    assertEquals(
+      diags(code).filter(_._1 != DiagCode.E081),
+      List(
+        (DiagCode.T006, code.indexOf("(u64) of"), "u64 takes no further type arguments"),
+        (DiagCode.T006, code.indexOf("(L of"), "L of u8 takes no further type arguments"),
+        (DiagCode.T001, code.indexOf("E of"), "not found: effect E (a row variable takes no arguments)"),
+        (DiagCode.T006, code.indexOf("((u64, u64)) of"), "(u64, u64) takes no further type arguments")
+      )
+    )
