@@ -46,7 +46,7 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags("fn f(x: u8) -> u8 = x.add(1)\n"), List(undeclared("Overflow", "f")))
 
   test("Rule E3.6.f: a declared arithmetic effect the body never performs is E081; aliases expand"):
-    val unused = (effect: String) => (DiagCode.E081, s"unused declared effect $effect")
+    val unused = (effect: String) => (DiagCode.E081, s"unused declared effect $effect, removed from its row")
     assertEquals(diags("fn f(x: u64) -> u64 with Overflow = if x < 10: x + 1 else: x\n"), List(unused("Overflow")))
     val div = "fn f(x: u64, y: u64) -> u64 with DivideByZero = if y != 0: x / y else: 0\n"
     assertEquals(diags(div), List(unused("DivideByZero")))
@@ -135,3 +135,30 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(small), Nil)
     val big = small.replace("i >= 2", "i >= 255")
     assertEquals(diags(big).map(_._1), List(DiagCode.T015), "at i8, i < 255 leaves i + 1 = 128")
+
+  test("Rule E3.6.e.3: an effect a fn cannot perform is E081 and leaves its row, so callers need not declare it"):
+    val code = "fn inc(x: u8) -> u8 with Overflow = if x < 200: x + 1 else: x\n" +
+      "fn twice(x: u8) -> u8 with Overflow = inc(inc(x))\nfn user(x: u8) -> u8 = twice(x)\n" +
+      "fn outer(x: u8) -> u8 =\n    fn half(y: u8) -> u8 with Arithmetic = y / 2\n    half(x)\n"
+    val s = typedUnit(code)
+    assertEquals(
+      s.diags.map(d => (d.code, d.span.start, d.message)),
+      List(
+        (DiagCode.E081, 0, "unused declared effect Overflow, removed from its row"),
+        (DiagCode.E081, code.indexOf("fn twice"), "unused declared effect Overflow, removed from its row"),
+        (DiagCode.E081, code.indexOf("fn half"), "unused declared effect Overflow, removed from its row"),
+        (DiagCode.E081, code.indexOf("fn half"), "unused declared effect DivideByZero, removed from its row")
+      )
+    )
+    val kept = "fn run(f: () -> u64) -> u64 with E + Overflow = f()\nfn g() -> u64 = run(() -> 1)\n"
+    assertEquals(
+      typedUnit(kept).diags.map(_.message),
+      List("unused declared effect E", "unused declared effect Overflow, removed from its row"),
+      "a row variable is kept"
+    )
+    val main = "effect Ask:\n    fn ask -> u64\nfn main() -> () with Ask + Overflow = ()\n"
+    assertEquals(
+      typedUnit(main).diags.map(_.code),
+      List(DiagCode.E081, DiagCode.E081, DiagCode.T016),
+      "main keeps its row"
+    )

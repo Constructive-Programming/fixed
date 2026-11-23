@@ -12,6 +12,23 @@ effect DivideByZero:
 
 type Arithmetic = Overflow + DivideByZero
 
+data ArithmeticError:
+    Overflowed
+    DividedByZero
+
+// The handlers of spec/effects.md Rule E3.6.h: the arithmetic effects of `body` as a value.
+fn arithmeticOrNone(body: () -> A with Arithmetic + E) -> is Optional of A with E =
+    handle body():
+        Overflow.overflow() => Optional.none
+        DivideByZero.divideByZero() => Optional.none
+        return(v) => Optional.some(v)
+
+fn arithmeticOrError(body: () -> A with Arithmetic + E) -> is Result of (ArithmeticError, A) with E =
+    handle body():
+        Overflow.overflow() => Result.err(ArithmeticError.Overflowed)
+        DivideByZero.divideByZero() => Result.err(ArithmeticError.DividedByZero)
+        return(v) => Result.ok(v)
+
 data List of A:
     Cons(head: A, tail: List of A)
     Nil
@@ -108,6 +125,20 @@ cap Numeric extends Eq + Ord:
     fn div(other: Self) -> Self with Arithmetic
     fn rem(other: Self) -> Self with Arithmetic
     fn negate -> Self with Overflow
+    // Members without `Overflow` (spec/effects.md Rule E3.6.i); the compiler provides them on the
+    // primitive types. The `checked…` members wait for the backend to compile default bodies;
+    // `arithmeticOrNone` gives the same value.
+    fn wrappingAdd(other: Self) -> Self
+    fn wrappingSub(other: Self) -> Self
+    fn wrappingMul(other: Self) -> Self
+    fn wrappingNegate -> Self
+    fn wrappingDiv(other: Self) -> Self with DivideByZero
+    fn wrappingRem(other: Self) -> Self with DivideByZero
+    fn saturatingAdd(other: Self) -> Self
+    fn saturatingSub(other: Self) -> Self
+    fn saturatingMul(other: Self) -> Self
+    fn saturatingNegate -> Self
+    fn saturatingDiv(other: Self) -> Self with DivideByZero
 
 cap Show:
     fn show -> String
@@ -186,6 +217,9 @@ Maybe satisfies Clone
 Nat satisfies Clone
 Tuple satisfies Clone
 Order satisfies Clone
+ArithmeticError satisfies Eq
+ArithmeticError satisfies Show
+ArithmeticError satisfies Clone
 Order satisfies Ordering:
     Less as lt
     Equal as eq

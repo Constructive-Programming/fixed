@@ -50,7 +50,9 @@ final case class BoundCheck(value: Type, cap: SymbolId, op: String, span: Span, 
   * nest, so the map is empty outside one. `inPrelude` holds while the prelude's own code is typed
   * (`TyperPhase.inPrelude`). `constants`: the values of constant `let` bindings by symbol;
   * `folded`: each constant operation with its value; `assumed`: each operation or literal decided
-  * before its type was known, and whether it divides ([[Ranges]]).
+  * before its type was known, and whether it divides ([[Ranges]]). `unused`: each effect a `fn` at
+  * a span declares and its body cannot perform; `removed`: those the compiler removed from the
+  * rows of the `fn`s at those spans (`spec/effects.md` Rule E3.6.e.3, [[TyperPhase.typeBodies]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -68,7 +70,9 @@ final case class TyperState(
     inPrelude: Boolean = false,
     constants: IntMap[BigInt] = IntMap.empty,
     folded: List[(Tree, Either[String, BigInt])] = Nil,
-    assumed: List[(Tree, Boolean)] = Nil
+    assumed: List[(Tree, Boolean)] = Nil,
+    unused: List[(Span, EffectBound)] = Nil,
+    removed: Map[Span, List[EffectBound]] = Map.empty
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 

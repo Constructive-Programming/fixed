@@ -1037,3 +1037,51 @@ class EmitSuite extends munit.FunSuite:
       val fusing = (f: String) => fns.find(_._1.endsWith(s"@\"fx_u_$f\"")).exists(_._2.contains("@\"fx_u_fused."))
       assert(fusing("proved") && !fusing("unproved"), m)
     }
+
+  test("wrapping and saturating members at every integer width's edges, through a table (Rule E3.6.i); handlers"):
+    val members = List("Add" -> "hi one", "Sub" -> "lo one", "Mul" -> "hi two")
+      .flatMap((m, a) => List(s"wrapping$m" -> a, s"saturating$m" -> a)) ++
+      List(
+        "saturatingMul" -> "lo minus",
+        "wrappingNegate" -> "lo",
+        "wrappingNegate" -> "hi",
+        "saturatingNegate" -> "lo"
+      ) ++
+      List("wrappingDiv", "saturatingDiv", "wrappingRem").map(_ -> "lo minus")
+    val calls = members.map((m, a) =>
+      a.split(" ") match
+        case Array(r, o) => s"$r.$m($o)"
+        case _           => s"$a.$m"
+    )
+    val widths =
+      for s <- List(true, false); b <- List(8, 16, 32, 64) yield
+        val lo = if s then -(BigInt(1) << (b - 1)) else BigInt(0)
+        (s"${if s then "i" else "u"}$b", lo, if s then -lo - 1 else (BigInt(1) << b) - 1, BigInt(if s then -1 else 1))
+    val src = header +
+      "fn edges(lo: N is Numeric + Show, hi: N, one: N, two: N, minus: N) -> String with DivideByZero =\n" +
+      calls.map(c => s"$c.show()").mkString("    ", ".concat(\" \").concat(", ")" * (calls.size - 1) + "\n\n") +
+      widths.map((t, _, _, _) => s"fn as_$t(x: $t) -> $t = x\n\n").mkString +
+      "data Res of (E, A):\n    Ok(value: A)\n    Err(error: E)\n\nRes satisfies Result:\n    Ok as ok\n    Err as err\n\n" +
+      "fn add8(a: u8, b: u8) -> u8 with Overflow = a + b\n\nfn quot(a: i64, b: i64) -> i64 with Console + DivideByZero =\n" +
+      "    let r = a.saturatingDiv(b).wrappingRem(b)\n    Console.printLine(\"after\")\n    r\n\n" +
+      "fn main() -> () with Console + DivideByZero =\n" +
+      widths.map((t, lo, hi, m) => s"    Console.printLine(edges(as_$t($lo), $hi, 1, 2, $m))\n").mkString +
+      "    Console.printLine(arithmeticOrNone(() -> add8(200, 56)).fold((v) -> v.show(), () -> \"none\"))\n" +
+      "    Console.printLine(arithmeticOrError(() -> quot(7, 0)).fold((v) -> v.show(), (e) -> e.show()))\n" +
+      "    Console.printLine(arithmeticOrError(() -> quot(7, 2)).fold((v) -> v.show(), (e) -> e.show()))\n" +
+      "    Console.printLine(2.5.wrappingMul(4.0).saturatingAdd(0.5).show())\n"
+    val expected = widths.map { (_, lo, hi, m) =>
+      val value = Map("lo" -> lo, "hi" -> hi, "one" -> BigInt(1), "two" -> BigInt(2), "minus" -> m)
+      members.map { (name, a) =>
+        val vs = a.split(" ").toList.map(value)
+        val exact = name.dropWhile(_.isLower) match
+          case "Add" => vs(0) + vs(1)
+          case "Sub" => vs(0) - vs(1)
+          case "Mul" => vs(0) * vs(1)
+          case "Div" => vs(0) / vs(1)
+          case "Rem" => vs(0) % vs(1)
+          case _     => -vs(0)
+        if name.startsWith("wrapping") then (exact - lo).mod(hi - lo + 1) + lo else exact.max(lo).min(hi)
+      }.mkString("", " ", "\n")
+    }.mkString + "none\nDividedByZero\nafter\n1\n10.5\n"
+    val _ = check("unchecked_members", src, expected)

@@ -374,6 +374,9 @@ private[backend] trait Tables extends Satisfied:
         val n: Atom.Var = Atom.Var("n", CType.Int(64, signed = true))
         Some(of(List(n), Rhs.Prim(entry(PrimOp.Convert), List(n)), c))
       case ("negate", _) if numeric => Some(of(List(self), Rhs.Prim(entry(PrimOp.Neg), List(self)), c))
+      case (name, _) if numeric && Arith.unchecked(name, c, "").isDefined =>
+        val params = if name.endsWith("Negate") then List(self) else List(self, other)
+        Arith.unchecked(name, c, "").map(op => of(params, Rhs.Prim(op, params), c))
       case (op, _) if numeric && Tables.arithmetic.contains(op) => Some(binary(entry(Tables.arithmetic(op)), c))
       case ("eq", CType.Boxed)                                  =>
         Some(of(List(self, other), Rhs.Call("fx_str_eq", List(self, other), runtime = true), CType.Bool))
@@ -409,7 +412,8 @@ object Tables:
     Map("add" -> PrimOp.Add, "sub" -> PrimOp.Sub, "mul" -> PrimOp.Mul, "div" -> PrimOp.Div, "rem" -> PrimOp.Rem)
 
   /** The members of `Numeric` whose table entry on an integer type checks its range. */
-  private[backend] val checkedMembers: Set[String] = arithmetic.keySet + "negate" + "fromI64"
+  private[backend] val checkedMembers: Set[String] =
+    arithmetic.keySet ++ Set("negate", "fromI64", "wrappingDiv", "wrappingRem", "saturatingDiv")
 
   /** The (capability, member) pairs that are one binary primitive operation on a scalar. */
   private[backend] val scalarBinary: Map[(String, String), PrimOp] =

@@ -45,3 +45,21 @@ object Arith:
   /** Whether `v` is in the range of an integer of `bits` bits. */
   def fits(v: BigInt, bits: Int, signed: Boolean): Boolean =
     fixed.prover.VarType.named(s"${if signed then "i" else "u"}$bits").exists(_.contains(v))
+
+  /** The operation of `Numeric`'s member `name` without `Overflow` (Rule E3.6.i), on an integer
+    * (`int`) or a float, at position `at`: `wrapping…` wraps (`MIN / -1` is `MIN`), `saturating…`
+    * gives the nearest bound; their `/` and `%` still check the divisor.
+    */
+  def unchecked(name: String, t: CType, at: String): Option[PrimOp] =
+    val ops = Map("Add" -> PrimOp.Add, "Sub" -> PrimOp.Sub, "Mul" -> PrimOp.Mul, "Negate" -> PrimOp.Neg) ++
+      Map("Div" -> PrimOp.Div, "Rem" -> PrimOp.Rem)
+    val int = t match
+      case _: CType.Int => true
+      case _            => false
+    name match
+      case s"wrapping$o" =>
+        ops.get(o).map(p =>
+          if int && (p == PrimOp.Div || p == PrimOp.Rem) then PrimOp.Checked(p, at, false, true) else p
+        )
+      case s"saturating$o" => ops.get(o).filter(_ != PrimOp.Rem).map(p => if int then PrimOp.Saturating(p, at) else p)
+      case _               => None

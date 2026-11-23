@@ -109,7 +109,8 @@ object Effects:
     }
     val unused = if c.unused then declared.filterNot(d => performed.exists(_._1.sym == d.sym)) else Nil
     val warned = unused.foldLeft(checked) { (si, d) =>
-      si.warn(DiagCode.E081, c.span, s"unused declared effect ${show(si, d)}")
+      val recorded = if isRowVar(si, d) || c.runtime then si else si.copy(unused = (c.span, d) :: si.unused)
+      recorded.warn(DiagCode.E081, c.span, s"unused declared effect ${show(si, d)}")
     }
     val foreign = if c.runtime then declared.filterNot(d => mainMayLeave(s, d.sym)) else Nil
     foreign.foldLeft(warned) { (si, d) =>

@@ -65,6 +65,9 @@ private[backend] trait Methods:
                 ).fold(unsupported(m.span, s"`eq` on ${symbols.render(recvType)}", k))(bind(_, m, sc)(k))
               )
             )
+          case ("Numeric", name, _) if Scalars.scalar(recvType).flatMap(Arith.unchecked(name, _, "")).isDefined =>
+            val op = Scalars.scalar(recvType).flatMap(Arith.unchecked(name, _, position(m.span))).get
+            expr(m.receiver, sc)(r => all(args, sc)(as => bind(Rhs.Prim(op, r :: as), m, sc)(k)))
           case ("Numeric", "negate", Nil) if Scalars.scalar(recvType).isDefined =>
             expr(m.receiver, sc)(r => bind(Rhs.Prim(checked(PrimOp.Neg, m, List(r)), List(r)), m, sc)(k))
           case (c, name, List(arg)) if Scalars.scalar(recvType).isDefined && Tables.scalarBinary.contains((c, name)) =>

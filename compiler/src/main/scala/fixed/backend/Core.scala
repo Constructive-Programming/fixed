@@ -102,11 +102,13 @@ extension (rhs: Rhs)
   * converts an `i64` to the result's type (`Numeric.fromI64`). On integers, the operations wrap and
   * `Div`, `Rem` take a valid divisor: a proof established their range. `Checked` keeps the checks
   * of `spec/effects.md` Rule E3.6.b (`overflow`, `zero`), aborting at position `at`, or, empty, at
-  * the one `fx_arith_at` set (a table entry's).
+  * the one `fx_arith_at` set (a table entry's). `Saturating` gives the nearest bound instead of
+  * overflowing; on `Div` it checks the divisor.
   */
 enum PrimOp:
   case Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, Neg, Not, Widen, Convert
   case Checked(op: PrimOp, at: String, overflow: Boolean, zero: Boolean)
+  case Saturating(op: PrimOp, at: String)
 
 object PrimOp:
 

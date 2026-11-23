@@ -291,7 +291,7 @@ class WitnessSuite extends munit.FunSuite:
     assertEquals(out, "250\n250\n-4\n-4\n1.75\n1.75\n")
     leakFree(counts)
     assert("call \\S+ @\"fx_u_u8\\.add\"".r.findFirstIn(ir).isEmpty, ir)
-    assert(ir.contains("@\"fx_t_u8:Numeric\" = private unnamed_addr constant [11 x { ptr, ptr }]"), ir)
+    assert(ir.contains("@\"fx_t_u8:Numeric\" = private unnamed_addr constant [22 x { ptr, ptr }]"), ir)
 
   test("Eq, lt, le, fromI64 and negate at primitive types, and String's Eq, Concat and Show, through tables"):
     val lower = Lower(unit)
@@ -489,7 +489,9 @@ class WitnessSuite extends munit.FunSuite:
     val order = (cap: String) => Tables.members(symbols, symbols.scope(cap))
     assertEquals(
       order("Numeric"),
-      List("fromI64", "add", "sub", "mul", "div", "rem", "negate", "eq", "compare", "lt", "le")
+      List("fromI64", "add", "sub", "mul", "div", "rem", "negate") ++
+        List("Add", "Sub", "Mul", "Negate", "Div", "Rem").map("wrapping" + _) ++
+        List("Add", "Sub", "Mul", "Negate", "Div").map("saturating" + _) ++ List("eq", "compare", "lt", "le")
     )
     assertEquals(order("Ord"), List("compare", "eq", "lt", "le"))
     assertEquals(order("Optional"), List("some", "none", "fold", "map", "foldRight", "find"))

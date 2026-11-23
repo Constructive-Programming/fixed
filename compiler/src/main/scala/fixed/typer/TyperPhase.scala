@@ -2,7 +2,8 @@ package fixed.typer
 
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Phase, SymKind, SymbolTable}
+import fixed.core.{Context, Denotation, EffectBound, EffectRow, Phase, SymKind, SymbolTable, Type}
+import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Namer, then Typer: types the body of every top-level `fn` against its declared return type,
   * then checks `satisfies` and capability declarations (3.1.M3).
@@ -17,13 +18,45 @@ object TyperPhase extends Phase:
     }
 
   /** Type every top-level `fn` body and check the declarations, the program's in its scope and the
-    * prelude's in the prelude's; returns the finished state.
+    * prelude's in the prelude's; returns the finished state. An effect a `fn` declares and its body
+    * cannot perform is `E081` and is removed from its row (`spec/effects.md` Rule E3.6.e.3; there is
+    * no `pub` yet, whose exported row would keep it): the unit is typed again without it, until no
+    * pass finds one more, since a caller may then perform none either. `main`'s row, checked against
+    * the runtime's effects (`T016`), and a unit with errors other than undeclared effects, whose
+    * bodies may not have been typed whole, keep theirs.
     */
   def typeBodies(tree: Tree, symbols: SymbolTable): TyperState =
+    @scala.annotation.tailrec
+    def until(removed: Map[Span, List[EffectBound]]): TyperState =
+      val typed = typeOnce(tree, symbols.denotations.foldLeft(symbols)(without(removed)), removed)
+      val more = typed.unused.reverse.groupMap(_._1)(_._2)
+      val untyped = typed.diags.exists(d => d.isError && d.code != DiagCode.T015)
+      if more.isEmpty || untyped then
+        val warnings = removed.toList.sortBy(_._1.start).flatMap((at, es) => es.map(at -> _)).map { (at, e) =>
+          Diagnostic(
+            Severity.Warning,
+            DiagCode.E081,
+            at,
+            s"unused declared effect ${Effects.show(typed, e)}, removed from its row"
+          )
+        }
+        typed.copy(diags = typed.diags ++ warnings)
+      else until(more.foldLeft(removed) { case (r, (at, es)) => r.updated(at, r.getOrElse(at, Nil) ++ es) })
+    until(Map.empty)
+
+  /** `table` where the `fn` declared as `d` loses the effects `removed` lists at its span. */
+  def without(removed: Map[Span, List[EffectBound]])(table: SymbolTable, d: Denotation): SymbolTable =
+    (removed.get(d.span), d.info) match
+      case (Some(es), Type.ArrowType(l, r, fx)) if d.kind == SymKind.Fn =>
+        table.refine(d.id, Type.ArrowType(l, r, EffectRow(fx.effects.filterNot(es.contains))))
+      case _ => table
+
+  private def typeOnce(tree: Tree, symbols: SymbolTable, removed: Map[Span, List[EffectBound]]): TyperState =
     val items = tree match
       case Trees.CompilationUnit(items, _) => items
       case _                               => Nil
-    val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(TyperState(symbols))(typeFnBody)
+    val start = TyperState(symbols).copy(removed = removed)
+    val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(start)(typeFnBody)
     val withPrelude = inPrelude(bodies) { s =>
       val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }.foldLeft(s)(typeFnBody)
       Declarations.check(fns, preludeSatisfactions)

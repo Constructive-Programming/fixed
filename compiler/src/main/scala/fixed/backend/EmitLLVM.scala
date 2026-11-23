@@ -452,6 +452,9 @@ final class EmitLLVM(
     (op, t) match
       case (PrimOp.Checked(inner, at, overflow, zero), CType.Int(bits, signed)) =>
         checkedOp(x, inner, at, overflow, zero, args, bits, signed, label)
+      case (PrimOp.Saturating(inner, at), CType.Int(bits, signed)) =>
+        checkedOp(x, inner, at, false, inner == PrimOp.Div, args, bits, signed, label, saturate = true)
+      case (PrimOp.Saturating(inner, _), _)                => prim(x, inner, args, label)
       case (PrimOp.Checked(inner, _, _, _), _)             => prim(x, inner, args, label)
       case (PrimOp.Div | PrimOp.Rem, CType.Int(_, signed)) =>
         val name = if op == PrimOp.Div then "div" else "rem"
@@ -474,6 +477,7 @@ final class EmitLLVM(
   /** `x = op(args)` on `bits`-bit integers with the checks `overflow` (Rule E3.6.b: the result is
     * out of range, `MIN / -1`, a narrowing `fromI64`) and `zero` (a zero divisor); each failure
     * branches to the abort with kind 0 or 1 and position `at` (none: the one `fx_arith_at` set).
+    * With `saturate`, a result out of range is the nearest bound instead (Rule E3.6.i).
     */
   private def checkedOp(
       x: Var,
@@ -484,13 +488,15 @@ final class EmitLLVM(
       args: List[Atom],
       bits: Int,
       signed: Boolean,
-      label: String
+      label: String,
+      saturate: Boolean = false
   ): String =
     val n = ids.next()
     val ty = s"i$bits"
     val List(a, b) = (args.map(operand) :+ "").take(2): @unchecked
     val where = if at.isEmpty then "null" else operand(Atom.StrC(at))
     val min = if signed then -(BigInt(1) << (bits - 1)) else BigInt(0)
+    val max = if signed then (BigInt(1) << (bits - 1)) - 1 else EmitLLVM.twosComplement((BigInt(1) << bits) - 1, bits)
     val blocks = mutable.ListBuffer(label)
     def guard(cond: String, kind: Int): Unit =
       val k = ids.next()
@@ -505,7 +511,17 @@ final class EmitLLVM(
           line(s"  br label %ok.$k")
       line(s"ok.$k:")
       blocks += s"ok.$k"
+
     op match
+      case PrimOp.Add | PrimOp.Sub | PrimOp.Mul | PrimOp.Neg if saturate =>
+        /** LLVM's saturating intrinsics; a negation is `0 - a`, a product a fixed-point one of scale 0. */
+        val s = if signed then "s" else "u"
+        val (name, operands) = op match
+          case PrimOp.Mul => (s"${s}mul.fix.sat.$ty", (s"$ty $a, $ty $b, i32 0", s"$ty, $ty, i32"))
+          case PrimOp.Neg => (s"${s}sub.sat.$ty", (s"$ty 0, $ty $a", s"$ty, $ty"))
+          case _          => (s"$s${op.toString.toLowerCase}.sat.$ty", (s"$ty $a, $ty $b", s"$ty, $ty"))
+        declared(name) = s"declare $ty @llvm.$name(${operands._2})"
+        line(s"  %${x.name} = call $ty @llvm.$name(${operands._1})")
       case PrimOp.Add | PrimOp.Sub | PrimOp.Mul if overflow =>
         val name = s"${if signed then "s" else "u"}${op.toString.toLowerCase}.with.overflow.$ty"
         declared(name) = s"declare { $ty, i1 } @llvm.$name($ty, $ty)"
@@ -520,18 +536,26 @@ final class EmitLLVM(
       case PrimOp.Div | PrimOp.Rem =>
         line(s"  %zero.$n = icmp eq $ty $b, 0")
         if zero then guard(s"%zero.$n", 1)
-        line(s"  %min.$n = icmp eq $ty $a, $min")
-        line(s"  %m1.$n = icmp eq $ty $b, -1")
-        line(s"  %ovf.$n = and i1 %min.$n, %m1.$n")
+        if signed then
+          line(s"  %min.$n = icmp eq $ty $a, $min")
+          line(s"  %m1.$n = icmp eq $ty $b, -1")
+          line(s"  %ovf.$n = and i1 %min.$n, %m1.$n")
         if overflow && signed then guard(s"%ovf.$n", 0)
 
-        /** After an abort that returns (`fx_abort_arith`), divide by 1: the result is discarded. */
-        val divisor = if arithmetic.isEmpty then b else s"%d.$n"
-        if arithmetic.isDefined then
-          line(s"  %bad.$n = or i1 %zero.$n, %ovf.$n")
-          line(s"  %d.$n = select i1 %bad.$n, $ty 1, $ty $b")
+        /** Divide by 1 where `MIN / -1` is not checked (`wrappingDiv`: `MIN`), and after an abort
+          * that returns (`fx_abort_arith`), whose result is discarded.
+          */
+        val returns = arithmetic.isDefined
+        val bad = Option.when(signed && (!overflow || returns))(s"%ovf.$n").toList ++
+          Option.when(zero && returns)(s"%zero.$n")
+        val divisor = if bad.isEmpty then b else s"%d.$n"
+        if bad.nonEmpty then
+          if bad.sizeIs == 2 then line(s"  %bad.$n = or i1 ${bad.mkString(", ")}")
+          line(s"  %d.$n = select i1 ${if bad.sizeIs == 2 then s"%bad.$n" else bad.head}, $ty 1, $ty $b")
         val name = if op == PrimOp.Div then "div" else "rem"
-        line(s"  %${x.name} = ${if signed then "s" else "u"}$name $ty $a, $divisor")
+        val result = if saturate && signed then s"%q.$n" else s"%${x.name}"
+        line(s"  $result = ${if signed then "s" else "u"}$name $ty $a, $divisor")
+        if saturate && signed then line(s"  %${x.name} = select i1 %ovf.$n, $ty $max, $ty $result")
       case PrimOp.Convert if overflow =>
         x.ctype match
           case CType.Int(64, _) =>
