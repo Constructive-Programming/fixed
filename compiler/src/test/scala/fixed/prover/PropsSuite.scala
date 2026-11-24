@@ -1,14 +1,14 @@
 package fixed.prover
 
-import fixed.util.{DiagCode, SourceFile}
-import fixed.{CompilationUnit, Compiler}
+import fixed.compileCode
+import fixed.util.DiagCode
 
 /** Props through the static prover, right after the typer (`spec/properties.md` Rule P7.1). */
 class PropsSuite extends munit.FunSuite:
 
   private def compile(props: List[String], steps: Long = Prover.defaultBudget) =
     val code = ("cap Checked:" :: props.map("    " + _)).mkString("", "\n", "\nfn main() -> () = ()\n")
-    Compiler.compile(CompilationUnit(SourceFile.fromString("<props>", code), proverSteps = steps))
+    compileCode(code, steps)
 
   /** The results by prop name, after checking that a second compile gives the same results, steps included. */
   private def results(props: String*): Map[String, Result] =
@@ -125,7 +125,7 @@ class PropsSuite extends munit.FunSuite:
         |    prop low: forall (y: i32) -> y <= 2147483647
         |fn main() -> () = ()
         |""".stripMargin
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("<props>", code)))
+    val unit = compileCode(code)
     assertEquals(unit.props.map(_.name), List("Box.small", "Box.Sized.sized", "bounded.low"))
     assert(unit.props.map(_.result).forall(isProved), unit.props)
 
@@ -145,7 +145,7 @@ class PropsSuite extends munit.FunSuite:
     assert(failed.hasErrors && failed.quantities.isEmpty)
     assertEquals(fixed.Main.props(failed), "props: 0 proved, 1 open")
     assertEquals(fixed.Main.exitCode(failed.diagnostics), 11, "a failed prop is class 11 (Rule RP5.5)")
-    val typeError = Compiler.compile(CompilationUnit(SourceFile.fromString("<t>", "fn f() -> u64 = true\n")))
+    val typeError = compileCode("fn f() -> u64 = true\n")
     assertEquals(fixed.Main.exitCode(failed.diagnostics ++ typeError.diagnostics), 6, "a type error ranks first")
     val passed = compile(List("prop fits: forall (x: u8) -> x <= 255", "prop k: forall (x: i8) -> x * (2 - 1) == x"))
     assert(!passed.hasErrors && passed.quantities.isDefined)

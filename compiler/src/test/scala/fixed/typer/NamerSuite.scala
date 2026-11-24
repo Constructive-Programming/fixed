@@ -1,15 +1,11 @@
 package fixed.typer
 
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
-import fixed.parsing.Parser
 import fixed.util.{DiagCode, Diagnostic, SourceFile}
 
-class NamerSuite extends munit.FunSuite:
+class NamerSuite extends munit.FunSuite, TyperTestSupport:
 
-  private def index(src: SourceFile): (SymbolTable, List[Diagnostic]) =
-    val parsed = Parser.parse(src)
-    assert(!parsed.hasErrors, parsed.diagnostics)
-    Namer.index(parsed.tree)
+  private def index(src: SourceFile): (SymbolTable, List[Diagnostic]) = Namer.index(parsed(src))
 
   /** Every symbol outside the stdlib as `(name, kind, signature)`, in entry order. */
   private def triples(table: SymbolTable): List[(String, SymKind, String)] =

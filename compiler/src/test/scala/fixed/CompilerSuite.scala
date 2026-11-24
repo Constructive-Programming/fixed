@@ -41,7 +41,7 @@ class CompilerSuite extends munit.FunSuite:
     assertEquals(unit.typeOf(literal), Some(Type.PrimType("u64")))
 
   test("a unit with parse errors stops before the typer"):
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("<test>", "fn f(x: i64 -> i64 = x\n")))
+    val unit = compileCode("fn f(x: i64 -> i64 = x\n")
     assert(unit.hasErrors)
     assert(unit.diagnostics.forall(_.code.toString.startsWith("P")), unit.diagnostics)
     assertEquals(unit.typing, None)
@@ -84,9 +84,7 @@ class CompilerSuite extends munit.FunSuite:
     assertEquals(Main.modeOf(plain ++ List("--budget", "-1"))._2, plain ++ List("--budget", "-1"))
 
   test("Rule 7.1.a: no expression builds a value of a type with no body"):
-    val unit = Compiler.compile(
-      CompilationUnit(SourceFile.fromString("<test>", "data Metres\nfn mk() -> Metres = Metres.Metres\n"))
-    )
+    val unit = compileCode("data Metres\nfn mk() -> Metres = Metres.Metres\n")
     assertEquals(unit.diagnostics.map(_.code), List(DiagCode.T001))
 
   test("Rule RP5.5: every diagnostic code has a class of the table; codes that are only warnings have 0"):
@@ -108,7 +106,7 @@ class CompilerSuite extends munit.FunSuite:
   test("Rule RP5.5: the exit code is the smallest class among the errors of the run"):
     def exit(sources: String*) =
       Main.exitCode(sources.toList.flatMap(s =>
-        Compiler.compile(CompilationUnit(SourceFile.fromString("<t>", s))).diagnostics
+        compileCode(s).diagnostics
       ))
     assertEquals(exit("fn f() -> u64 = 0\n"), 0)
     assertEquals(exit("fn f(x: u64) -> u64 = 0\n"), 0, "a warning (T021) sets no exit code")

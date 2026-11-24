@@ -47,7 +47,8 @@ After M10, every binding and every function of a checked unit has the record of
 ### 3.1 Two analyses, two IRs
 
 - **Quantities on the typed tree** (3.4.M1, `fixed.qtt.QuantityPhase`). Occurrence counting needs
-  source positions and nothing else. Its table is not consumed by the backend.
+  source positions and nothing else. Binder and parameter quantities stay inside the walk; its table
+  holds only the kind of each `handle`, which `MemoryReport` reads.
 - **Demands and memory facts on Core.** Demands are data flow over values. They need every
   allocation, the generated members (derived `fold`, `unfold`, `map`, list members), and one
   instance per type, where versions are chosen. Core has all three; the typed tree has none. Lean
@@ -130,7 +131,7 @@ violations are `E110` with the reason chain.
 
 | # | Content | Done when |
 |---|---|---|
-| 3.4.M1 ✅ | Occurrence quantities on the typed tree; `E072`, `T021` | `QuantityPhaseSuite` (§10.1's `go` is `(ω, 1, ω)`); examples `01`–`06` raise no new diagnostics; walk costs 25.4% of typer time |
+| 3.4.M1 ✅ | Occurrence quantities on the typed tree; `E072`, `T021` | `QuantityPhaseSuite` (through `T021` and `E072`); examples `01`–`06` raise no new diagnostics; walk costs 25.4% of typer time |
 | 3.4.M2 ✅ | Spans and types per Core variable; demand inference per part, with exclusivity lost to later uses, keeps and aliasing; reuse pairs; evaluation-order test | `DemandSuite` (6 tests) and `EmitSuite`'s order test; every Core function of examples `01`–`05` and the benchmarks has demands |
 | 3.4.M3 ✅ | Versions and copies; two-pointer closures | `VersionSuite` (4 tests); `EmitSuite` runs a shared list through a reusing function and a program past the cap, both leak-free; goldens unchanged |
 | 3.4.M4 ✅ | Escape sets, classes, cohesive groups, garbage-free carry, handler kinds, fork facts, reason chains | `MemorySuite` (7 tests); every allocation of the run examples and benchmarks has a class |

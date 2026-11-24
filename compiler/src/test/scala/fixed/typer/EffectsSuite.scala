@@ -1,21 +1,19 @@
 package fixed.typer
 
-import fixed.parsing.Parser
 import fixed.util.{DiagCode, Diagnostic, SourceFile}
 
 /** Effect rows (`docs/plans/phase-3.2-effects.md`): declared-row checks, ambient pass-through,
   * handler subtraction, coverage and abortive `resume`.
   */
-class EffectsSuite extends munit.FunSuite:
+class EffectsSuite extends munit.FunSuite, TyperTestSupport:
 
   private val ask = "effect Ask:\n    fn ask(prompt: String) -> u64\n"
 
-  /** Diagnostics of a whole unit after `TyperPhase`, errors and warnings alike. */
+  /** Diagnostics of a whole unit after `TyperPhase`, errors and warnings alike, the namer's included. */
   private def diags(code: String): List[Diagnostic] =
-    val unit = Parser.parse(SourceFile.fromString("<unit>", code))
-    assert(!unit.hasErrors, unit.diagnostics)
-    val (table, namerDiags) = Namer.index(unit.tree)
-    TyperPhase.typeBodies(unit.tree, table).report(namerDiags).diags
+    val tree = parsed(SourceFile.fromString("<unit>", code))
+    val (table, namerDiags) = Namer.index(tree)
+    TyperPhase.typeBodies(tree, table).report(namerDiags).diags
 
   private def codes(code: String): List[DiagCode] = diags(code).map(_.code)
 

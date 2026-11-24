@@ -1,7 +1,7 @@
 package fixed.typer
 
-import fixed.util.{DiagCode, Diagnostic, SourceFile}
-import fixed.{CompilationUnit, Compiler}
+import fixed.compileCode
+import fixed.util.{DiagCode, Diagnostic}
 
 /** Rule 7.4.h: a named function that can reach itself in the static call graph of named functions
   * is accepted when its recursion is structural (every call passes, in one position, a strict
@@ -55,7 +55,7 @@ class TotalitySuite extends munit.FunSuite:
       ).mkString(list, "\n", "")
     accepted(cycle(15))
     val big = cycle(16)
-    val ds = compile(big).diagnostics
+    val ds = compileCode(big).diagnostics
     assertEquals(
       ds.map(d => (d.code, d.code.errorClass, d.span.start, d.message.split(": the check").head)),
       List((DiagCode.T005, 99, big.indexOf("fn fa("), "`fa`, `fb`, `fc` and `fd` call each other"))
@@ -73,7 +73,7 @@ class TotalitySuite extends munit.FunSuite:
 
   test("Diverge propagates: a caller without it is T015, `main` may declare it"):
     val src = "fn spin(n: u64) -> u64 with Diverge + Overflow = spin(n + 1)\n"
-    val ds = compile(src + "fn user() -> u64 with Overflow = spin(0)\n").diagnostics.filter(_.isError)
+    val ds = compileCode(src + "fn user() -> u64 with Overflow = spin(0)\n").diagnostics.filter(_.isError)
     assertEquals(ds.map(_.code), List(DiagCode.T015))
     accepted(src + "fn main() -> () with Diverge + Overflow =\n    let _x = spin(0)\n    ()\n")
 
@@ -209,7 +209,7 @@ class TotalitySuite extends munit.FunSuite:
 
   /** Rule 7.4.j: the T028 diagnostics of `source`, which has no other error. */
   private def throughSelf(source: String): List[Diagnostic] =
-    val ds = compile(source).diagnostics.filter(_.isError)
+    val ds = compileCode(source).diagnostics.filter(_.isError)
     assert(ds.nonEmpty && ds.forall(_.code == DiagCode.T028), ds)
     ds
 
@@ -296,15 +296,12 @@ class TotalitySuite extends munit.FunSuite:
 
 object TotalitySuite:
 
-  def compile(source: String): CompilationUnit =
-    Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>.fixed", source)))
-
   /** The T027 diagnostics of `source`, which has no other error. */
   def rejected(source: String): List[Diagnostic] =
-    val ds = compile(source).diagnostics.filter(_.isError)
+    val ds = compileCode(source).diagnostics.filter(_.isError)
     assert(ds.nonEmpty && ds.forall(_.code == DiagCode.T027), ds)
     ds
 
   def accepted(source: String): Unit =
-    val u = compile(source)
+    val u = compileCode(source)
     assert(!u.hasErrors, u.diagnostics)

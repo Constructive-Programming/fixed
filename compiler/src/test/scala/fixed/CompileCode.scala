@@ -1,0 +1,7 @@
+package fixed
+
+import fixed.util.SourceFile
+
+/** `code` through every phase: the suites' one way to compile a snippet. */
+def compileCode(code: String, proverSteps: Long = prover.Prover.defaultBudget): CompilationUnit =
+  Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", code), proverSteps = proverSteps))

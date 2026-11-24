@@ -8,23 +8,12 @@ import fixed.core.{Phase, SymKind, SymbolId}
 import fixed.typer.{Members, Resolution, Stdlib}
 import fixed.util.{DiagCode, Diagnostic, Severity}
 
-/** Quantities of every binder and every function parameter, keyed by tree identity
-  * (`docs/plans/phase-3.4-qtt.md` 3.4.M1), and the kind of each `handle`. The backend reads only the
-  * handle kinds (`MemoryReport`).
+/** The kind of each `handle`, keyed by tree identity (`docs/plans/phase-3.4-qtt.md` 3.4.M1), for the
+  * backend (`MemoryReport`). Binder and parameter quantities stay inside the walk.
   */
-final class QuantityTable(
-    binders: java.util.IdentityHashMap[Tree, Quantity],
-    signatures: java.util.IdentityHashMap[Trees.FnDecl, List[Quantity]],
-    handlers: java.util.IdentityHashMap[Tree, HandlerKind]
-):
+final class QuantityTable(handlers: java.util.IdentityHashMap[Tree, HandlerKind]):
   /** The kind of a `handle` install site (`spec/memory_management.md` Rule MM14.1). */
   def handler(h: Trees.HandleExpr): Option[HandlerKind] = Option(handlers.get(h))
-
-  /** The quantity of a binder: a parameter, a pattern binder or a lambda parameter. */
-  def of(binder: Tree): Option[Quantity] = Option(binders.get(binder))
-
-  /** Per-parameter quantities of a function, top-level or nested. */
-  def params(fn: Trees.FnDecl): Option[List[Quantity]] = Option(signatures.get(fn))
 
 /** How a `handle` install treats its continuation (`spec/memory_management.md` Rule MM14.1). */
 enum HandlerKind:
@@ -87,7 +76,6 @@ final private class Quantities(unit: CompilationUnit):
   private type Env = Map[String, Bound]
 
   private val symbols = unit.symbols
-  private val binders = java.util.IdentityHashMap[Tree, Quantity]()
   private val ids = java.util.IdentityHashMap[Tree, Integer]()
   private val signatures = java.util.IdentityHashMap[Trees.FnDecl, List[Quantity]]()
   private val diags = mutable.ArrayBuffer.empty[Diagnostic]
@@ -106,7 +94,7 @@ final private class Quantities(unit: CompilationUnit):
   /** The top-level scope of the function being walked: the prelude's for a prelude function. */
   private def scope: Map[String, SymbolId] = symbols.scopeFor(inPrelude.value)
 
-  def table: QuantityTable = QuantityTable(binders, signatures, handlers)
+  def table: QuantityTable = QuantityTable(handlers)
 
   private val handlers = java.util.IdentityHashMap[Tree, HandlerKind]()
 
@@ -163,13 +151,9 @@ final private class Quantities(unit: CompilationUnit):
     case p: Trees.BinderPat   => Some(p.name)
     case _                    => None
 
-  /** Store the quantity of each binder in `bs` and remove them from `u`. */
+  /** Warn of each binder in `bs` that `u` never uses, and remove them from `u`. */
   private def record(bs: List[Tree], u: Usage): Usage =
-    bs.foreach(b =>
-      val q = u(id(b))
-      val _ = binders.put(b, q)
-      if q == Zero then unused(b)
-    )
+    bs.filter(b => u(id(b)) == Zero).foreach(unused)
     u.without(bs.map(id))
 
   /** `T021` for a binder used nowhere, unless its name starts with `_` (Rule Q5.1). */

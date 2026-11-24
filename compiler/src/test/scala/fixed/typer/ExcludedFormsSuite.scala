@@ -1,7 +1,7 @@
 package fixed.typer
 
-import fixed.util.{DiagCode, SourceFile}
-import fixed.{CompilationUnit, Compiler}
+import fixed.compileCode
+import fixed.util.DiagCode
 
 /** Forms the rules exclude, each with its own error: a tuple of more than two elements (`T031`), the
   * reserved names `i128` and `u128` (`T032`), an empty list literal of unknown element type (`T029`),
@@ -12,7 +12,7 @@ import fixed.{CompilationUnit, Compiler}
 class ExcludedFormsSuite extends munit.FunSuite:
 
   private def diags(code: String): List[(DiagCode, Int, String)] =
-    Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", code))).diagnostics
+    compileCode(code).diagnostics
       .map(d => (d.code, d.span.start, d.message))
 
   test("Rule 5.12: a tuple expression, pattern or type of three elements is T031; parameter lists and `of` are not"):
@@ -84,7 +84,7 @@ class ExcludedFormsSuite extends munit.FunSuite:
     val open = "fn a() -> u64 = [].length()\nfn h() -> u64 = [[]].length()\n"
     val t029 = "cannot infer the element type of []; ascribe a type"
     assertEquals(diags(open), List(open.indexOf("[]"), open.indexOf("[[]]") + 1).map((DiagCode.T029, _, t029)))
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", open)))
+    val unit = compileCode(open)
     assertEquals(unit.diagnostics.head.suggestion, Some("for example `[] is List of u8`"))
 
     /** A literal that already has an error gets no second one. */
