@@ -279,14 +279,11 @@ object Frames:
     * those arguments.
     */
   private def rename(e: Expr, to: Set[String], bare: Set[String]): Expr =
-    e match
-      case Let(x, Rhs.Call(g, as, false), body) =>
-        val callee = if to(x.name) then g + suffix else bareName(g, bareArgs(as, bare))
-        Let(x, Rhs.Call(callee, as, false), rename(body, to, bare))
-      case Let(x, rhs, body) => Let(x, rhs.mapBranches(rename(_, to, bare)), rename(body, to, bare))
-      case Expr.Dup(x, b)    => Expr.Dup(x, rename(b, to, bare))
-      case Expr.Drop(x, b)   => Expr.Drop(x, rename(b, to, bare))
-      case Ret(_)            => e
+    Core.mapLets(e) {
+      case (x, Rhs.Call(g, as, false)) =>
+        Rhs.Call(if to(x.name) then g + suffix else bareName(g, bareArgs(as, bare)), as, false)
+      case (_, rhs) => rhs
+    }
 
   private def bareArgs(as: List[Atom], bare: Set[String]): List[Int] =
     as.zipWithIndex.collect { case (a, i) if vars(List(a)).exists(bare) => i }

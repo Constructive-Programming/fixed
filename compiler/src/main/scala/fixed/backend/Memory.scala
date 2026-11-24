@@ -302,10 +302,11 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     }
 
   /** Some branch of `loop` calls it twice or more. */
-  private def tree(loop: Fn): Boolean = branches(loop.body).exists(selfCalls(_, loop) >= 2)
-
-  private def branches(e: Expr): List[Expr] =
-    Core.lets(e).collect { case (_, Rhs.Switch(_, cases)) => cases.map(_._2) }.flatten
+  private def tree(loop: Fn): Boolean =
+    Core.lets(loop.body).exists {
+      case (_, Rhs.Switch(_, cases)) => cases.exists(c => selfCalls(c._2, loop) >= 2)
+      case _                         => false
+    }
 
   private def selfCalls(e: Expr, loop: Fn): Int =
     Core.lets(e).count { case (_, Rhs.Call(g, _, false)) => g == loop.name; case _ => false }

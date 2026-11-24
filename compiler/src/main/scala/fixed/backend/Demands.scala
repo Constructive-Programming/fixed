@@ -34,20 +34,20 @@ final case class Need(root: Demand, parts: Map[Need.Part, Demand]):
 
 object Demands:
 
-  /** The analysis over `fns` and its result. */
-  def analyse(lower: Lower, fns: List[Fn], render: fixed.core.Type => String): (Demands, DemandTable) =
-    val keyed = typesByKey(lower, render).get
+  /** The analysis over `fns`, its result, and each type lowering recorded by its part key rendering. */
+  def analyse(
+      lower: Lower,
+      fns: List[Fn],
+      render: fixed.core.Type => String
+  ): (Demands, DemandTable, Map[String, fixed.core.Type]) =
+    val byKey = lower.types.values.map(t => render(t) -> t).toMap
     val d = Demands(
       fns,
       v => lower.types.get(v).map(render),
-      (k, slot) => keyed(k).flatMap(lower.slotType(_, slot)).map(render),
-      (k, tag) => keyed(k).flatMap(lower.cellSize(_, tag))
+      (k, slot) => byKey.get(k).flatMap(lower.slotType(_, slot)).map(render),
+      (k, tag) => byKey.get(k).flatMap(lower.cellSize(_, tag))
     )
-    (d, d.run())
-
-  /** Each type lowering recorded, by its part key rendering. */
-  def typesByKey(lower: Lower, render: fixed.core.Type => String): Map[String, fixed.core.Type] =
-    lower.types.values.map(t => render(t) -> t).toMap
+    (d, d.run(), byKey)
 
 object Need:
   type Part = (String, Int)

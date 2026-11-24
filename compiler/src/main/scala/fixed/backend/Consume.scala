@@ -90,13 +90,8 @@ object Consume:
     as.zipWithIndex.flatMap((a, i) => Core.countedVar(a).filter(v => live(v.name)).map(_ => (f, i)))
 
   private def calls(e: Expr, drop: (String, List[Atom]) => List[Atom]): Expr =
-    e match
-      case Expr.Let(x, rhs, body) =>
-        val rhs2 = rhs match
-          case Rhs.Call(f, as, false) => Rhs.Call(f, drop(f, as), runtime = false)
-          case Rhs.Catch(f, as)       => Rhs.Catch(f, drop(f, as))
-          case other                  => other.mapBranches(calls(_, drop))
-        Expr.Let(x, rhs2, calls(body, drop))
-      case Expr.Dup(x, b)  => Expr.Dup(x, calls(b, drop))
-      case Expr.Drop(x, b) => Expr.Drop(x, calls(b, drop))
-      case Expr.Ret(_)     => e
+    Core.mapLets(e) {
+      case (_, Rhs.Call(f, as, false)) => Rhs.Call(f, drop(f, as), runtime = false)
+      case (_, Rhs.Catch(f, as))       => Rhs.Catch(f, drop(f, as))
+      case (_, other)                  => other
+    }

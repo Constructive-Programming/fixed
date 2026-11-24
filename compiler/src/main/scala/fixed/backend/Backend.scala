@@ -74,9 +74,6 @@ object Backend:
         Right(EmitLLVM(placed.bumped, placed.scoped, placed.bare, internal, a.arithmetic).program(counted))
       case problems => Left(problems)
 
-  /** Core for `unit`: lowered, then split into the versions demand inference calls for (3.4.M3). */
-  def core(unit: CompilationUnit): Either[List[Diagnostic], List[Fn]] = analyse(unit).map(_.fns)
-
   /** Versioned Core with its demands and memory facts (3.4.M2–M4): baseline versions, clones of the
     * type axis ([[Specialise]]), copies of loops for the closures they call ([[Steps]]), then shared
     * versions and clones of the ownership axis
@@ -93,8 +90,7 @@ object Backend:
     Specialise(unit, budget, fusion).map { s =>
       val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains))
       val render = (t: fixed.core.Type) => unit.symbols.render(t)
-      val (demands, table) = Demands.analyse(lower, fns, render)
-      val byKey = Demands.typesByKey(lower, render)
+      val (demands, table, byKey) = Demands.analyse(lower, fns, render)
       val copy = (k: String, parts: Set[Need.Part]) => byKey.get(k).flatMap(lower.copy(_, parts))
       val typeClones = lower.typeClones.toMap
       val known = (k: String) => byKey.get(k).exists(lower.known)

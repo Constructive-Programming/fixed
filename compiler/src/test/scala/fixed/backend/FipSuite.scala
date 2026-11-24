@@ -67,8 +67,8 @@ class FipSuite extends munit.FunSuite:
 
   test("a caller holding a shared value calls the fip function's copying shared entry; a fip caller may not"):
     val twice = "fn twice(xs: L) -> u64 with Overflow = first(bump(xs)) + first(xs)\n\n"
-    val fns = Backend.core(unit(list + "fip " + bump + twice + "fn main() -> () with Console + Overflow =\n" +
-      "    Console.printLine(twice(L.C(1, L.E)).show())\n")).fold(ds => fail(s"$ds"), identity)
+    val fns = Backend.analyse(unit(list + "fip " + bump + twice + "fn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(twice(L.C(1, L.E)).show())\n")).fold(ds => fail(s"$ds"), _.fns)
     val callees = (f: String) => fns.find(_.name == f).fold(Set.empty[String])(g => Core.callees(g.body))
     assertEquals(callees("twice").filter(_.startsWith("bump")), Set("bump#shared"))
     assert(callees("bump#shared").exists(_.contains(".copy[")), callees("bump#shared"))

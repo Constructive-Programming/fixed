@@ -212,6 +212,14 @@ object Core:
       case Expr.Drop(_, b)        => lets(b)
       case Expr.Ret(_)            => Nil
 
+  /** `e` with `f` applied to the right-hand side of every `let`, branches included. */
+  def mapLets(e: Expr)(f: (Atom.Var, Rhs) => Rhs): Expr =
+    e match
+      case Expr.Let(x, rhs, body) => Expr.Let(x, f(x, rhs.mapBranches(mapLets(_)(f))), mapLets(body)(f))
+      case Expr.Dup(x, b)         => Expr.Dup(x, mapLets(b)(f))
+      case Expr.Drop(x, b)        => Expr.Drop(x, mapLets(b)(f))
+      case Expr.Ret(_)            => e
+
   /** `a` and `b` merged by key, `zero` standing for an absent entry. */
   def merge[V](a: Map[String, V], b: Map[String, V], zero: V)(f: (V, V) => V): Map[String, V] =
     (a.keySet ++ b.keySet).map(k => k -> f(a.getOrElse(k, zero), b.getOrElse(k, zero))).toMap
@@ -298,17 +306,12 @@ object Core:
   def callees(e: Expr): Set[String] = calls(e) ++ tableEntries(e)
 
   private def calls(e: Expr): Set[String] =
-    e match
-      case Expr.Let(_, rhs, body) =>
-        val own = rhs match
-          case Rhs.Call(f, _, false)   => Set(f)
-          case Rhs.Closure(code, _, s) => Set(code) ++ Option(s).filter(_.nonEmpty)
-          case Rhs.Catch(f, _)         => Set(f)
-          case _                       => Set.empty[String]
-        own ++ branches(rhs).flatMap(calls) ++ calls(body)
-      case Expr.Dup(_, b)  => calls(b)
-      case Expr.Drop(_, b) => calls(b)
-      case Expr.Ret(_)     => Set.empty
+    lets(e).flatMap {
+      case (_, Rhs.Call(f, _, false))   => List(f)
+      case (_, Rhs.Closure(code, _, s)) => code :: Option(s).filter(_.nonEmpty).toList
+      case (_, Rhs.Catch(f, _))         => List(f)
+      case _                            => Nil
+    }.toSet
 
   /** Every function reachable from `from`, closures' code included. */
   def reach(from: Set[String], byName: collection.Map[String, Fn]): Set[String] =

@@ -76,12 +76,10 @@ object Rc:
       case Ret(_)                                          => e
 
   private def rename(e: Expr, v: Var, tok: Var): Expr =
-    e match
-      case Let(x, Rhs.Reuse(c, tag, fs, u), body) if c == v => Let(x, Rhs.Reuse(tok, tag, fs, u), rename(body, v, tok))
-      case Let(x, rhs, body) => Let(x, rhs.mapBranches(rename(_, v, tok)), rename(body, v, tok))
-      case Dup(x, b)         => Dup(x, rename(b, v, tok))
-      case Drop(x, b)        => Drop(x, rename(b, v, tok))
-      case Ret(_)            => e
+    Core.mapLets(e) {
+      case (_, Rhs.Reuse(c, tag, fs, u)) if c == v => Rhs.Reuse(tok, tag, fs, u)
+      case (_, rhs)                                => rhs
+    }
 
   final private class Walk(borrowed: String => Set[Int], lent: Set[Var], frame: Set[String]):
 

@@ -66,15 +66,8 @@ object Aborts:
       case _                                                    => false
 
   private def aborts(e: Expr, arithmetic: Boolean): Boolean =
-    e match
-      case Let(_, rhs, body) =>
-        val here = rhs match
-          case Rhs.Call("fx_abort", _, true) => true
-          case Rhs.Prim(op, _)               => arithmetic && checks(op)
-          case Rhs.If(_, t, f)               => aborts(t, arithmetic) || aborts(f, arithmetic)
-          case Rhs.Switch(_, cases)          => cases.exists((_, c) => aborts(c, arithmetic))
-          case _                             => false
-        here || aborts(body, arithmetic)
-      case Expr.Dup(_, b)  => aborts(b, arithmetic)
-      case Expr.Drop(_, b) => aborts(b, arithmetic)
-      case Expr.Ret(_)     => false
+    Core.lets(e).exists {
+      case (_, Rhs.Call("fx_abort", _, true)) => true
+      case (_, Rhs.Prim(op, _))               => arithmetic && checks(op)
+      case _                                  => false
+    }
