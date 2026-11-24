@@ -51,6 +51,20 @@ class FipSuite extends munit.FunSuite:
     val code = list + "fip(strict) fn mk(x: u64) -> P = P.P(x, x)\n\nfn get(p: P) -> u64 = p.a\n\n"
     assertEquals(violations(code, "get(mk(1))", "Console"), List("Rule MM18.2(1)"))
 
+  test("a recursive function that allocates scratch on every call breaks fip; one that does not recurse meets it"):
+    val walk = "fn walk(xs: L) -> u64 with Overflow =\n    match xs:\n" +
+      "        L.C(h, t) =>\n            let p = P.P(h, h)\n            p.a + walk(t)\n        L.E => 0\n\n"
+    assertEquals(violations(list + "fip " + walk, "walk(L.C(1, L.E))"), List("Rule MM18.1(5)"))
+    val once = "fn once(h: u64) -> u64 with Overflow =\n    let p = P.P(h, h)\n    p.a + p.b\n\n"
+    assertEquals(violations(list + "fip " + once, "once(1)"), Nil)
+
+  test("a tree fold meets fip but not fip(strict)"):
+    val tree = "data T:\n    Lf\n    Nd(l: T, v: u64, r: T)\n\n"
+    val total = "fn total(t: T) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)\n\n"
+    val body = "total(T.Nd(T.Lf, 1, T.Lf))"
+    assertEquals(violations(list + tree + "fip " + total, body), Nil)
+    assertEquals(violations(list + tree + "fip(strict) " + total, body), List("Rule MM18.2(2)"))
+
   test("a caller holding a shared value calls the fip function's copying shared entry; a fip caller may not"):
     val twice = "fn twice(xs: L) -> u64 with Overflow = first(bump(xs)) + first(xs)\n\n"
     val fns = Backend.core(unit(list + "fip " + bump + twice + "fn main() -> () with Console + Overflow =\n" +
