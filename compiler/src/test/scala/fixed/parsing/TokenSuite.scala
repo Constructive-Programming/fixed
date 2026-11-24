@@ -1,6 +1,6 @@
 package fixed.parsing
 
-import fixed.util.Span
+import fixed.util.{Reporter, SourceFile, Span}
 import munit.FunSuite
 
 class TokenSuite extends FunSuite:
@@ -29,3 +29,11 @@ class TokenSuite extends FunSuite:
     val ks = KindSet(members.toSeq*)
     TokenKind.values.foreach(k => assertEquals(ks.contains(k), members(k), k.toString))
     assert(TokenKind.values.length > 64, "test should cover the high word")
+
+  test("each keyword spelling scans to the kind named after it (`self` is KwSelfLower)"):
+    Tokens.keywordTokens.keys.foreach { word =>
+      val src = SourceFile.fromString("<test>", word)
+      val expected = if word == "self" then "KwSelfLower" else "Kw" + word.capitalize
+      assertEquals(Scanner.tokenize(src, new Reporter(src)).head.kind.toString, expected, word)
+    }
+    assertEquals(Tokens.keywordTokens.size, TokenKind.values.count(_.toString.startsWith("Kw")))
