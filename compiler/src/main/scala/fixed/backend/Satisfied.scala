@@ -131,7 +131,7 @@ private[backend] trait Satisfied extends Generated:
         bodyOrDerived(t, "Show", "show", derivedShow) match
           case Some((f, ws)) => Expr.Let(s, Rhs.Call(f, ws :+ v, runtime = false), k(s))
           case None          =>
-            throughTable(t, "Show", "show", List(v), CType.Boxed)(k).getOrElse {
+            boundTable(t, "Show", "show").map(callEntry(_, List(v), CType.Boxed)(k)).getOrElse {
               report(s"`show` on ${symbols.render(t)}")
               k(Atom.StrC(""))
             }
@@ -162,23 +162,21 @@ private[backend] trait Satisfied extends Generated:
       equality(t, a, b) match
         case Some(rhs) => Expr.Let(r, rhs, k(r))
         case None      =>
-          throughTable(t, "Eq", "eq", List(a, b), CType.Bool)(k).getOrElse {
+          boundTable(t, "Eq", "eq").map(callEntry(_, List(a, b), CType.Bool)(k)).getOrElse {
             report(s"`==` on ${symbols.render(t)}")
             k(Atom.BoolC(false))
           }
 
-  /** Member `member` of capability `cap` called on `args`, values of type parameter `t`, through
-    * its table of `cap`; `None` if `t` is not a type parameter or has no table of `cap` (its bound
-    * set, or the capability a table built at run time assumes for it, `Tables.assumed`).
-    */
-  private def throughTable(t: Type, cap: String, member: String, args: List[Atom], rt: CType)(k: K): Option[Expr] =
-    boundTable(t, cap, member).map { (table, i) =>
-      val r = fresh("r", rt)
-      Expr.Let(r, Rhs.CallTable(table, i, args), k(r))
-    }
+  /** A call on `args` of the entry a [[boundTable]] finds, its result of Core type `rt`. */
+  private def callEntry(entry: (Atom, Int), args: List[Atom], rt: CType)(k: K): Expr =
+    val (table, i) = entry
+    val r = fresh("r", rt)
+    Expr.Let(r, Rhs.CallTable(table, i, args), k(r))
 
   /** The table of type parameter `t`'s bound set that holds the prelude capability `cap`'s
-    * `member` (its own, or one whose capability extends `cap`), and the member's index in it.
+    * `member` (its own, or one whose capability extends `cap`), and the member's index in it; `None`
+    * if `t` is not a type parameter or has none. The bound set includes what a table built at run time
+    * assumes for its parameters (`Tables.assumed`).
     */
   private def boundTable(t: Type, cap: String, member: String): Option[(Atom, Int)] =
     for
