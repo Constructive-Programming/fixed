@@ -13,7 +13,10 @@ class FrameSuite extends munit.FunSuite:
 
   private val dir = Path.of("target", "frame-tests")
 
-  /** `fx_u_main` allocating `n` frame cells of three slots after a mark, resetting to the mark, and then `after`. */
+  /** `fx_u_main` allocating `n` frame cells of three slots after a mark, each `dup`ed, dropped twice
+    * and `dup`ed again, its count then checked to be the sentinel still; resetting to the mark, and
+    * then `after`.
+    */
   private def program(n: Int, after: String) =
     s"""|@fx_frame_top = external global ptr
         |declare ptr @fx_frame_alloc(i32, i32, i64)
@@ -27,11 +30,19 @@ class FrameSuite extends munit.FunSuite:
         |  %m = load ptr, ptr @fx_frame_top
         |  br label %loop
         |loop:
-        |  %i = phi i64 [ 0, %entry ], [ %n, %loop ]
+        |  %i = phi i64 [ 0, %entry ], [ %n, %next ]
         |  %c = call ptr @fx_frame_alloc(i32 7, i32 0, i64 24)
         |  call void @fx_dup(ptr %c)
         |  call void @fx_drop(ptr %c)
         |  call void @fx_drop(ptr %c)
+        |  call void @fx_dup(ptr %c)
+        |  %rc = load i64, ptr %c
+        |  %not.sentinel = icmp ne i64 %rc, -1
+        |  br i1 %not.sentinel, label %sentinel.lost, label %next
+        |sentinel.lost:
+        |  call void @abort()
+        |  unreachable
+        |next:
         |  %n = add i64 %i, 1
         |  %done = icmp eq i64 %n, $n
         |  br i1 %done, label %out, label %loop
