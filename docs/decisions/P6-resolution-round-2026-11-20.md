@@ -394,3 +394,96 @@ The first increment of frame allocation (`docs/baselines/runtime-2026-11-23-fram
 - Fusion against the arithmetic effects (2026-11-23, after the effects were built): owner chose "A. Rule as written: any effect in step or map function blocks fusion. Prover must be able to remove Overflow effect by proving it impossible OR user must provide handler that removes Overflow providing map again with a total function." Condition 4 of Rule 7.4.b.1 stands unchanged. A step or `map` function that performs `Overflow` or `DivideByZero` is fused only when its row is empty, which comes about in two ways: the prover removes the effect (`spec/effects.md` Rule E3.6.e), or the program handles the effect inside the function (a handler such as `arithmeticOrNone`, or a `wrapping…` or `saturating…` member), so that the function is total again. The alternatives (letting the abortive arithmetic effects through when the fold is pure) were rejected.
 - Applied (2026-11-24) within that decision, nothing new decided: the prover takes the range of a list's elements as a premise where the list's builder is in view (`spec/effects.md` Rule E3.6.d, item 4, an author's choice for the owner to confirm). Fusion is still blocked by any effect left in a step or `map` function; a fold's own step may keep its checked accumulator and still fuses, as condition 4 says. `docs/baselines/runtime-2026-11-24-ranges.md`.
 
+
+## Round of 2026-11-24: eighteen questions from the arithmetic, range, layout and traffic work
+
+The owner answered these one at a time. Each entry states the decision and whether the compiler
+has it. The spec text follows in the work that builds each one, unless the entry says "as built".
+
+**Arithmetic effects**
+
+1. **When range goals are decided.** Typing and proving repeat: a pass types the bodies and
+   collects the range goals, the prover decides them, and the bodies are typed again with the
+   results (see 7 for how often). This replaces both the text of `spec/effects.md` Rule E3.6.e
+   ("right after the typer") and the compiler's deciding of goals while a body is typed. Not built.
+2. **Budget and record.** One step budget serves props and range goals. Range goals are recorded
+   in `props.lock`, in a section of their own; a failed goal is recorded and never reused. The
+   budget belongs to the package: the package manifest may state `prover-steps`, `props.lock`
+   records the budget used, and `--prover-steps=N` overrides it and rewrites the lock. Order of
+   precedence: the flag, the manifest, the value in the lock, the default of 100 000. The same
+   source with the same manifest and lock has the same rows on every machine. Where a goal is not
+   proved within the budget and the lock records a larger one, the diagnostic says so. Not built
+   (the compiler uses the default budget for range goals and records nothing).
+3. **Exceptions of Rule E3.6.e.3.** `main` keeps its declared row and gets the warning `E081`, as a
+   `pub` function does. No effect is removed in a unit that has errors other than undeclared
+   effects. As built.
+4. **`List.length`.** The generated `length` performs nothing, as a stand-in until Rule E3.6.e.1
+   is built; the spec says so. As built.
+5. **Code for an undeclared effect.** The compiler's `T015` becomes `E080`, the code of the spec.
+   Not built.
+
+**Element ranges**
+
+6. **Element premise** (Rule E3.6.d, item 4). Confirmed as written. It does not read the body of
+   a function of another package; across packages the facts come from the exported table of 9.
+7. **Declaration order.** The passes of 1 repeat until no row changes. Each round only removes
+   effects, so the rounds are bounded by the number of checked operations. Diagnostics are those
+   of the last round. A row no longer depends on the order of declarations. Not built.
+8. **Stating a bound on input.** A guard (`if n > u64.max / 3: Overflow.overflow() else: …`) is
+   the accepted way for now. The prelude gets the constants `max` and `min` of each integer type,
+   and an operation performed by name gets its source position in the panic. Refined parameters
+   with `E107` are on the work list. Not built.
+9. **Effect summary table** (the owner's proposal; it answers `spec/effects.md` OQ-E11). The
+   compiler derives for each function a table: for each site that performs an effect, the
+   condition over the parameters under which the site cannot be reached or cannot fail (for an
+   arithmetic operation its range goal; for another site the negation of the conditions that lead
+   to it), and the facts of the result (for a builder: a bound of every element). At a call the
+   prover checks the entries against what the caller knows; where every entry of an effect is
+   proved, the effect is absent from the row of that call. An entry the compiler cannot state over
+   the parameters is "never removable". Typing reads the table only; whether the backend makes a
+   clone without the proved checks is an optimisation. Rule E3.6.e.1 and the element premise
+   become instances of it. For a `pub` function the table is inferred, recorded in the package's
+   interface, and checked by semantic versioning (a weaker table is a breaking change). The
+   compiler prints a function's table on request. The alternative of one row per clone was
+   rejected: it would not stay maintainable as the proofs grow. Not built.
+
+**Faults found in the bug round**
+
+10. **Duplicate handler clause.** A second clause of the same operation and effect instance, and a
+    second `return(…)` clause, are unreachable: warning `E092`, as for a `match` arm. The first
+    clause wins in both cases (the compiler today lets the last `return` win). Clauses that differ
+    by a typed parameter (Rule E6.1.a) stay legal. Not built.
+11. **One-element tuple.** `(e,)` and `(p,)` are `T031`, "a tuple has exactly two elements"; the
+    grammar keeps the form so that the message can be given. Not built.
+12. **Parsing numbers.** Decimal digits only, the whole string; leading zeros are accepted; a
+    sign, white space and the empty string are errors. Parsing leaves the prelude: the standard
+    library gets `cap Parseable` with a satisfaction for every numeric type, and `builtin.parseU64`
+    goes. A signed type accepts one leading `-`. `String` gets `trim`. The grammar for `f32` and
+    `f64` is a question for when it is built. Not built.
+
+**Layout**
+
+13. **Parameterised immediates.** They wait for the width witnesses and accessors of
+    `spec/compilation_model.md` Rules CM4.1 and CM3.7, so that baseline code handles the unboxed
+    layout. Until then the rule as built stays: one reachable baseline version makes every
+    parameterised instance a cell.
+14. **The compiler's stack.** `Main` runs the compiler on a thread with a large stack, the tests
+    use the same entry, and the test-only `-Xss4m` goes. Not built.
+15. **Order of allocation in a tree builder.** The node is allocated before its children, by the
+    hole mechanism of design point F6, one mechanism for lists and trees. Measure with `perf` and
+    `cachegrind`. Not built.
+
+**Traffic**
+
+16. **Step copies.** Two flags: `--max-step-inline-size=N` (a loop is copied for a known step
+    where its size is at most N; such copies are not charged to the clone budget; above N the step
+    is called through its closure) and `--no-step-copies`. The default N is set by measurement.
+    `--no-specialise` keeps the copies. Not built.
+17. **Keys of the memory report.** The key of a step copy names its step, so keys are unique. Not
+    built.
+
+**Fusion**
+
+18. **Rule 7.4.b.1, condition 1.** The wording proposed in
+    `docs/baselines/runtime-2026-11-23-fusion.md` is adopted, generic consumers and transformers
+    included. The compiler fuses only monomorphic ones today; the generic case is owed.
