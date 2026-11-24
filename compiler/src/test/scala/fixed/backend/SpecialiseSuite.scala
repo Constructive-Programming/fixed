@@ -6,9 +6,8 @@ import fixed.util.SourceFile
 import fixed.{CompilationUnit, Compiler, Main}
 
 /** Clones of the type axis chosen by score within one budget per function, shared with the
-  * ownership axis (`spec/compilation_model.md` Rules CM5.3 to CM5.6, CM5.8). Every test reads the
-  * Core of the default mode, which also holds every baseline version, so each fails on a backend
-  * that clones every instantiation, or none.
+  * ownership axis (`spec/compilation_model.md` Rules CM5.3 to CM5.6, CM5.8), read from the Core of
+  * the default mode, which also holds every baseline version, and from its report.
   */
 class SpecialiseSuite extends munit.FunSuite:
 
@@ -141,11 +140,12 @@ class SpecialiseSuite extends munit.FunSuite:
         assert(charge <= budget, s"$path at $budget: $f has $n clones, $charge lets")
       }
       if budget == 0 then assertEquals(present, Nil, s"$path: a clone with no budget")
+      if budget == Versions.budget && path.endsWith("records") then assert(present.nonEmpty, s"$path: no clone")
 
   /** The code a `Mode` builds is a function of the mode, so `--budget 0` builds the code of `--no-specialise`
     * exactly when it parses to the same mode; that, and that the budget changes the code, is what can fail.
     */
-  test("--budget 0 builds the same code as --no-specialise"):
+  test("--budget parses a budget anywhere, 0 as --no-specialise's mode, and keeps a malformed one; 0 changes the code"):
     val src = Files.readString(Path.of("bench/runtime/records.fixed"))
     val (mode, rest) = Main.modeOf(List("ship", "--budget", "0", "f.fixed"))
     assertEquals(rest, List("ship", "f.fixed"))
@@ -153,5 +153,6 @@ class SpecialiseSuite extends munit.FunSuite:
     assertEquals(Main.modeOf(List("--budget", "8"))._1, Mode(8))
     val (bad, kept) = Main.modeOf(List("--budget", "x"))
     assertEquals((bad.budget, kept), (Mode.Default.budget, List("--budget", "x")))
+    assertEquals(Main.modeOf(List("--budget", "-1")), (Mode.Default, List("--budget", "-1")))
     val ir = (m: Mode) => Backend.compile(unit(src), m).fold(ds => fail(s"$ds"), identity)
     assertNotEquals(ir(mode), ir(Mode.Default))

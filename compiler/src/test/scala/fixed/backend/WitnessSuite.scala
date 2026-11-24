@@ -7,8 +7,8 @@ import fixed.backend.Atom.{IntC, StaticTable, StaticWitness, StrC, Var}
 import fixed.util.DiagCode
 
 /** Witnesses and capability tables (`spec/compilation_model.md` §4) on hand-built Core, through
-  * every backend pass, `clang` and a run with the leak check and `FX_CHECK_EXCL`. `Lower` builds
-  * none of these constructs yet (4.1.M5).
+  * every backend pass, `clang` and a run with the leak check and `FX_CHECK_EXCL`; and the tables
+  * `Lower` builds, called from such Core.
   */
 class WitnessSuite extends munit.FunSuite:
 
@@ -18,7 +18,7 @@ class WitnessSuite extends munit.FunSuite:
   private val u64 = CType.Int(64, signed = false)
 
   private def v(name: String, t: CType): Var = Var(name, t)
-  private def slot(name: String, w: String): Var = Var(name, CType.Slot(w))
+  private def slot(name: String, witness: Var): Var = Var(name, CType.Slot(witness.name))
 
   /** `let`s in order, then `ret`. */
   private def block(lets: (Var, Rhs)*)(ret: Atom): Expr =
@@ -28,20 +28,23 @@ class WitnessSuite extends munit.FunSuite:
   private def call(f: String, as: Atom*): Rhs = Rhs.Call(f, as.toList, runtime = false)
   private def fresh(s: String): Rhs = rt("fx_str_concat", StrC(s.take(1)), StrC(s.drop(1)))
 
+  /** The witness parameter of [[generic]]. */
+  private val w = v("w", CType.Witness)
+
   /** A function generic in one parameter: its witness `w`, then a value `x` of that type. */
   private def generic(name: String, ret: CType)(body: Expr): Fn =
-    Fn(name, List(v("w", CType.Witness), slot("x", "w")), ret, body)
+    Fn(name, List(w, slot("x", w)), ret, body)
 
   /** `x` itself. */
-  private val id = generic("id", CType.Slot("w"))(Expr.Ret(slot("x", "w")))
+  private val id = generic("id", CType.Slot(w.name))(Expr.Ret(slot("x", w)))
 
   /** `x` stored in a cell beside a static string, read back, and the cell dropped. */
-  private val roundtrip = generic("roundtrip", CType.Slot("w"))(
+  private val roundtrip = generic("roundtrip", CType.Slot(w.name))(
     block(
-      v("c", CType.Boxed) -> Rhs.Con(0, List(StrC("k"), slot("x", "w"))),
-      slot("y", "w") -> Rhs.Field(v("c", CType.Boxed), 1)
+      v("c", CType.Boxed) -> Rhs.Con(0, List(StrC("k"), slot("x", w))),
+      slot("y", w) -> Rhs.Field(v("c", CType.Boxed), 1)
     )(
-      slot("y", "w")
+      slot("y", w)
     )
   )
 
@@ -49,7 +52,7 @@ class WitnessSuite extends munit.FunSuite:
     * bit per slot from the witness. With the wrong witness a reference leaks.
     */
   private val pair = generic("pair", CType.Unit)(block(v("c", CType.Boxed) ->
-    Rhs.Con(0, List(slot("x", "w"), slot("x", "w"))))(Atom.UnitC))
+    Rhs.Con(0, List(slot("x", w), slot("x", w))))(Atom.UnitC))
 
   /** `main` from `lets`, each `print` printing a string variable. */
   private def main(lets: (Var, Rhs)*): Fn = Fn("main", Nil, CType.Unit, block(lets*)(Atom.UnitC))
@@ -80,18 +83,18 @@ class WitnessSuite extends munit.FunSuite:
         roundtrip,
         main(
           witnesses ++ List(
-            slot("a", "wi") -> Rhs.Move(IntC(-5, CType.Int(8, signed = true))),
-            slot("b", "wi") -> call("id", wi, slot("a", "wi")),
-            slot("c", "wi") -> call("roundtrip", wi, slot("b", "wi")),
-            v("n", CType.Int(8, signed = true)) -> Rhs.Move(slot("c", "wi")),
+            slot("a", wi) -> Rhs.Move(IntC(-5, CType.Int(8, signed = true))),
+            slot("b", wi) -> call("id", wi, slot("a", wi)),
+            slot("c", wi) -> call("roundtrip", wi, slot("b", wi)),
+            v("n", CType.Int(8, signed = true)) -> Rhs.Move(slot("c", wi)),
             v("m", i64) -> Rhs.Prim(PrimOp.Widen, List(v("n", CType.Int(8, signed = true)))),
             v("s", CType.Boxed) -> rt("fx_show_i64", v("m", i64)),
             print(v("s", CType.Boxed)),
             v("h", CType.Boxed) -> fresh("hello"),
-            slot("r", "wr") -> Rhs.Move(v("h", CType.Boxed)),
-            slot("r2", "wr") -> call("id", wr, slot("r", "wr")),
-            slot("r3", "wr") -> call("roundtrip", wr, slot("r2", "wr")),
-            v("t", CType.Boxed) -> Rhs.Move(slot("r3", "wr")),
+            slot("r", wr) -> Rhs.Move(v("h", CType.Boxed)),
+            slot("r2", wr) -> call("id", wr, slot("r", wr)),
+            slot("r3", wr) -> call("roundtrip", wr, slot("r2", wr)),
+            v("t", CType.Boxed) -> Rhs.Move(slot("r3", wr)),
             print(v("t", CType.Boxed))
           )*
         )
@@ -101,16 +104,16 @@ class WitnessSuite extends munit.FunSuite:
     leakFree(counts)
     assertEquals(counts("dups"), 1L, "the read-back reference's one `dup`; ignoring the witness frees it early")
 
-  /** `pair` called on a fresh string with witness `w`. */
-  private def pairs(w: Var) =
+  /** `pair` called on a fresh string with `witness`. */
+  private def pairs(witness: Var) =
     List(
       pair,
       main(witnesses ++ List(
         v("h", CType.Boxed) -> fresh("hello"),
-        slot("r", w.name) -> Rhs.Move(v("h", CType.Boxed)),
-        v("u", CType.Unit) -> call("pair", w, slot("r", w.name)),
-        slot("i", "wi") -> Rhs.Move(IntC(7, i64)),
-        v("u2", CType.Unit) -> call("pair", wi, slot("i", "wi"))
+        slot("r", witness) -> Rhs.Move(v("h", CType.Boxed)),
+        v("u", CType.Unit) -> call("pair", witness, slot("r", witness)),
+        slot("i", wi) -> Rhs.Move(IntC(7, i64)),
+        v("u2", CType.Unit) -> call("pair", wi, slot("i", wi))
       )*)
     )
 
@@ -133,8 +136,8 @@ class WitnessSuite extends munit.FunSuite:
         main(
           witnesses ++ List(
             v("h", CType.Boxed) -> fresh("hello"),
-            slot("r", "wr") -> Rhs.Move(v("h", CType.Boxed)),
-            v("u", CType.Unit) -> call("discard", wr, slot("r", "wr"))
+            slot("r", wr) -> Rhs.Move(v("h", CType.Boxed)),
+            v("u", CType.Unit) -> call("discard", wr, slot("r", wr))
           )*
         )
       )
@@ -143,12 +146,12 @@ class WitnessSuite extends munit.FunSuite:
     assert(ir.contains("getelementptr inbounds i8, ptr @fx_w_ref, i64 16"), ir)
 
   test("a closure that captures a witness and a slot reads both back and frees the slot with the closure"):
-    val c = v("c", CType.Boxed)
+    val (c, cw) = (v("c", CType.Boxed), v("cw", CType.Witness))
     val code = Fn(
       "code",
       List(c),
-      CType.Slot("cw"),
-      block(v("cw", CType.Witness) -> Rhs.Field(c, 2), slot("y", "cw") -> Rhs.Field(c, 3))(slot("y", "cw"))
+      CType.Slot(cw.name),
+      block(cw -> Rhs.Field(c, 2), slot("y", cw) -> Rhs.Field(c, 3))(slot("y", cw))
     )
     val k = v("k", CType.Boxed)
     val (out, counts, _) = run(
@@ -158,10 +161,10 @@ class WitnessSuite extends munit.FunSuite:
         main(
           witnesses ++ List(
             v("h", CType.Boxed) -> fresh("hello"),
-            slot("r", "wr") -> Rhs.Move(v("h", CType.Boxed)),
-            k -> Rhs.Closure("code", List(wr, slot("r", "wr"))),
-            slot("y", "wr") -> Rhs.CallClosure(k, Nil),
-            v("t", CType.Boxed) -> Rhs.Move(slot("y", "wr")),
+            slot("r", wr) -> Rhs.Move(v("h", CType.Boxed)),
+            k -> Rhs.Closure("code", List(wr, slot("r", wr))),
+            slot("y", wr) -> Rhs.CallClosure(k, Nil),
+            v("t", CType.Boxed) -> Rhs.Move(slot("y", wr)),
             print(v("t", CType.Boxed))
           )*
         )
@@ -219,8 +222,8 @@ class WitnessSuite extends munit.FunSuite:
       entry("exclusive_entry", "x"),
       main(
         witnesses ++ List(
-          slot("i", "wi") -> Rhs.Move(IntC(1, i64)),
-          v("u", CType.Unit) -> call("discard", wi, slot("i", "wi")),
+          slot("i", wi) -> Rhs.Move(IntC(1, i64)),
+          v("u", CType.Unit) -> call("discard", wi, slot("i", wi)),
           v("h", CType.Boxed) -> fresh("ab"),
           v("k", CType.Boxed) -> call("via", v("h", CType.Boxed))
         )*
@@ -232,7 +235,7 @@ class WitnessSuite extends munit.FunSuite:
     assert(messages.exists(m => m.contains("`discard` duplicates or drops `x`")), messages)
     assert(messages.exists(m => m.contains("`via` calls a member through a capability table")), messages)
     val moves = main(witnesses ++
-      List(slot("i", "wi") -> Rhs.Move(IntC(1, i64)), slot("j", "wi") -> call("id", wi, slot("i", "wi")))*)
+      List(slot("i", wi) -> Rhs.Move(IntC(1, i64)), slot("j", wi) -> call("id", wi, slot("i", wi)))*)
     assert(FipCheck(Backend.analyseCore(List(id, moves), Map("id" -> Trees.Fip.Plain))).isEmpty)
 
   /** A unit whose prelude gives the capabilities and `List`, `Maybe`; `Res` maps its variants to
@@ -258,15 +261,15 @@ class WitnessSuite extends munit.FunSuite:
   private def tableOf(lower: Lower, t: fixed.core.Type, cap: String): StaticTable =
     lower.table(t, symbols.scope(cap)).fold(fail(_), identity)
 
-  /** Closure code `name`: the closure, then `params`; `lets`, then `result`. */
-  private def code(name: String, params: List[Var], ret: CType)(lets: (Var, Rhs)*)(result: Atom): Fn =
-    Fn(name, v("env", CType.Boxed) :: params, ret, block(lets*)(result))
+  /** Closure code `name`: the closure, then `params`; `lets`, then `result`, which gives its type. */
+  private def code(name: String, params: List[Var])(lets: (Var, Rhs)*)(result: Atom): Fn =
+    Fn(name, v("env", CType.Boxed) :: params, result.tpe, block(lets*)(result))
 
   /** Emit, ship and run `main` with the closure code `extra` and everything `lower` built. */
   private def runWith(name: String, lower: Lower, extra: List[Fn], lets: (Var, Rhs)*) =
     run(name, main(witnesses ++ lets*) :: extra ++ lower.functions)
 
-  /** The sums fit `u8`: a table entry's overflow check is EmitSuite's `generic_add`. */
+  /** The sums fit `u8`: a table entry's overflow check is ArithmeticRunSuite's `generic_add`. */
   test("Numeric.add and Show.show through tables at u8, i64 and f64, as the direct one does"):
     val lower = Lower(unit)
     val cases = List(
@@ -313,11 +316,19 @@ class WitnessSuite extends munit.FunSuite:
         List(Atom.FloatC(BigDecimal("2.5"), CType.Float(64)), Atom.FloatC(BigDecimal("2.5"), CType.Float(64)))
       ),
       ("u8", u8, "fromI64", List(Atom.IntC(255, i64))),
-      ("i64", i64, "negate", List(Atom.IntC(7, i64)))
+      ("i64", i64, "negate", List(Atom.IntC(7, i64))),
+      ("u8", CType.Bool, "eq", List(Atom.IntC(3, u8), Atom.IntC(4, u8))),
+      ("u8", CType.Bool, "lt", List(Atom.IntC(5, u8), Atom.IntC(5, u8))),
+      (
+        "f64",
+        CType.Bool,
+        "le",
+        List(Atom.FloatC(BigDecimal("3.5"), CType.Float(64)), Atom.FloatC(BigDecimal("2.5"), CType.Float(64)))
+      )
     )
-    val lets = checks.zipWithIndex.flatMap { case ((t, rt, member, args), i) =>
-      val (r, s) = (v(s"r$i", rt), v(s"s$i", CType.Boxed))
-      val shows = if rt == CType.Bool then bools else tableOf(lower, prim(t), "Show")
+    val lets = checks.zipWithIndex.flatMap { case ((t, ret, member, args), i) =>
+      val (r, s) = (v(s"r$i", ret), v(s"s$i", CType.Boxed))
+      val shows = if ret == CType.Bool then bools else tableOf(lower, prim(t), "Show")
       List(
         r -> Rhs.CallTable(tableOf(lower, prim(t), "Numeric"), at("Numeric", member), args),
         s -> Rhs.CallTable(shows, at("Show", "show"), List(r)),
@@ -339,13 +350,19 @@ class WitnessSuite extends munit.FunSuite:
       eq -> Rhs.CallTable(strings("Eq"), at("Eq", "eq"), List(a, b)),
       eqs -> Rhs.CallTable(bools, at("Show", "show"), List(eq)),
       print(eqs),
+      v("a2", CType.Boxed) -> fresh("ab"),
+      v("b2", CType.Boxed) -> fresh("ac"),
+      v("ne", CType.Bool) ->
+        Rhs.CallTable(strings("Eq"), at("Eq", "eq"), List(v("a2", CType.Boxed), v("b2", CType.Boxed))),
+      v("nes", CType.Boxed) -> Rhs.CallTable(bools, at("Show", "show"), List(v("ne", CType.Bool))),
+      print(v("nes", CType.Boxed)),
       c -> fresh("cd"),
       cd -> Rhs.CallTable(strings("Concat"), at("Concat", "concat"), List(Atom.StrC("ab"), c)),
       cds -> Rhs.CallTable(strings("Show"), at("Show", "show"), List(cd)),
       print(cds)
     )
     val (out, counts, _) = runWith("compare", lower, Nil, lets ++ text*)
-    assertEquals(out, "true\nfalse\ntrue\ntrue\n255\n-7\ntrue\nabcd\n")
+    assertEquals(out, "true\nfalse\ntrue\ntrue\n255\n-7\nfalse\nfalse\nfalse\ntrue\nfalse\nabcd\n")
     leakFree(counts)
 
   /** `[1, 2, 3]` of `u64` in `xs`: `Cons` (tag 0) cells from the last back to the static `Nil` (tag 1). */
@@ -364,22 +381,18 @@ class WitnessSuite extends munit.FunSuite:
     val showU64 = tableOf(lower, prim("u64"), "Show")
     val (acc, x, s) = (v("acc", u64), v("x", u64), v("s", CType.Boxed))
     val closures = List(
-      code("sum", List(acc, x), u64)(v("r", u64) -> Rhs.Prim(PrimOp.Add, List(acc, x)))(v("r", u64)),
-      code("digits", List(v("acc", CType.Boxed), x), CType.Boxed)(
+      code("sum", List(acc, x))(v("r", u64) -> Rhs.Prim(PrimOp.Add, List(acc, x)))(v("r", u64)),
+      code("digits", List(v("acc", CType.Boxed), x))(
         s -> Rhs.CallTable(showU64, at("Show", "show"), List(x)),
         v("r", CType.Boxed) -> rt("fx_str_concat", v("acc", CType.Boxed), s)
       )(v("r", CType.Boxed)),
-      code("double", List(x), u64)(v("r", u64) -> Rhs.Prim(PrimOp.Mul, List(x, Atom.IntC(2, u64))))(v("r", u64)),
-      code(
-        "two",
-        List(x),
-        CType.Bool
-      )(v("r", CType.Bool) -> Rhs.Prim(PrimOp.Eq, List(x, Atom.IntC(2, u64))))(v("r", CType.Bool)),
-      code("absent", List(x), CType.Bool)(v("r", CType.Bool) -> Rhs.Prim(PrimOp.Eq, List(x, Atom.IntC(9, u64))))(
+      code("double", List(x))(v("r", u64) -> Rhs.Prim(PrimOp.Mul, List(x, Atom.IntC(2, u64))))(v("r", u64)),
+      code("two", List(x))(v("r", CType.Bool) -> Rhs.Prim(PrimOp.Eq, List(x, Atom.IntC(2, u64))))(v("r", CType.Bool)),
+      code("absent", List(x))(v("r", CType.Bool) -> Rhs.Prim(PrimOp.Eq, List(x, Atom.IntC(9, u64))))(
         v("r", CType.Bool)
       ),
-      code("some", List(x), CType.Boxed)(s -> Rhs.CallTable(showU64, at("Show", "show"), List(x)))(s),
-      code("none", Nil, CType.Boxed)()(Atom.StrC("none"))
+      code("some", List(x))(s -> Rhs.CallTable(showU64, at("Show", "show"), List(x)))(s),
+      code("none", Nil)()(Atom.StrC("none"))
     )
     val closure = (n: String) => v(s"k.$n", CType.Boxed) -> Rhs.Closure(n, Nil)
     val shown = (r: Var) =>
@@ -431,7 +444,7 @@ class WitnessSuite extends munit.FunSuite:
     val folding = tableOf(lower, data("List", data("String")), "Folding")
     val (acc, x) = (v("acc", CType.Boxed), v("x", CType.Boxed))
     val join =
-      code("join", List(acc, x), CType.Boxed)(v("r", CType.Boxed) -> rt("fx_str_concat", acc, x))(v("r", CType.Boxed))
+      code("join", List(acc, x))(v("r", CType.Boxed) -> rt("fx_str_concat", acc, x))(v("r", CType.Boxed))
     val (a, b, xs, nil, text) =
       (v("a", CType.Boxed), v("b", CType.Boxed), v("xs", CType.Boxed), v("nil", CType.Boxed), v("text", CType.Boxed))
     val (out, counts, ir) = runWith(
@@ -456,9 +469,9 @@ class WitnessSuite extends munit.FunSuite:
     val res = tableOf(lower, data("Res", data("String"), prim("u64")), "Result")
     val showU64 = tableOf(lower, prim("u64"), "Show")
     val closures = List(
-      code("ok", List(v("x", u64)), CType.Boxed)(v("s", CType.Boxed) ->
+      code("ok", List(v("x", u64)))(v("s", CType.Boxed) ->
         Rhs.CallTable(showU64, at("Show", "show"), List(v("x", u64))))(v("s", CType.Boxed)),
-      code("err", List(v("e", CType.Boxed)), CType.Boxed)()(v("e", CType.Boxed))
+      code("err", List(v("e", CType.Boxed)))()(v("e", CType.Boxed))
     )
     val folded = (value: Var) =>
       List(
@@ -482,8 +495,8 @@ class WitnessSuite extends munit.FunSuite:
     val lower = Lower(unit)
     val ordering = tableOf(lower, data("Cmp"), "Ordering")
     val words = List("lt", "eq", "gt")
-    val closures = words.map(w => code(s"say_$w", Nil, CType.Boxed)()(Atom.StrC(w)))
-    val lets = words.map(w => v(s"k.$w", CType.Boxed) -> Rhs.Closure(s"say_$w", Nil)) ++ words.flatMap { w =>
+    val closures = words.map(word => code(s"say_$word", Nil)()(Atom.StrC(word)))
+    val lets = words.map(word => v(s"k.$word", CType.Boxed) -> Rhs.Closure(s"say_$word", Nil)) ++ words.flatMap { w =>
       val (value, said) = (v(s"v.$w", CType.Boxed), v(s"s.$w", CType.Boxed))
       List(
         value -> Rhs.CallTable(ordering, at("Ordering", w), Nil),

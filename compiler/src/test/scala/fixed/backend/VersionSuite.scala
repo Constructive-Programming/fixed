@@ -116,9 +116,10 @@ class VersionSuite extends munit.FunSuite:
 
   /** Each `Cons(order, tail)` that `unfold` builds keeps its tail part exclusive, and its element
     * too: `map` calls its function directly ([[Steps]]), and that function rebuilds each `Order`,
-    * so `map`'s clone for both parts is requested. It is unused: `map` of a list is a loop (`Generated.loop`) that builds the cell reusing `x` before
-    * the call that takes `x`'s tail, and `Demands` takes that tail as overlapping the reused cell,
-    * so no clone of the loop takes `x` exclusive; each cell is reused after an `rc == 1` test.
+    * so `map`'s clone for both parts is requested. It is unused: `map` of a list is a loop whose
+    * step (`Generated.loopStep`) builds the cell reusing `x` before the call that takes `x`'s tail,
+    * and `Demands` takes that tail as overlapping the reused cell, so no clone of the loop takes `x`
+    * exclusive; each cell is reused after an `rc == 1` test.
     */
   test("records: the clone of map for an exclusive tail part is requested, and unused by the loop"):
     val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "runtime", "records.fixed"))
@@ -158,7 +159,7 @@ class VersionSuite extends munit.FunSuite:
 
   test("Rule CM5.4's ranking: by removed × weight, ties by key text, a key that removes nothing refused first"):
     val removed = Map("a" -> 1, "b" -> 2, "c" -> 1, "z" -> 0)
-    val open = Map("a" -> 4L, "b" -> 1L, "c" -> 4L, "z" -> 9L)
+    val open = Map("c" -> 4L, "b" -> 1L, "a" -> 4L, "z" -> 9L)
     val rank = (charges: Versions.Charges) => Versions.rank(open, removed, identity, charges)
     assertEquals(
       rank(Versions.Charges(size = 3, spent = 0, budget = 9)),
