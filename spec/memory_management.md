@@ -6,26 +6,6 @@
 
 **Changes from v0.5.6.** Statements of what is built, checked against the compiler at `ac2907f`; no rule changes. New "Built today" paragraphs: frame placement (§5.3, with the design points F1 to F6 of 2026-11-23), destinations and the order in which lists and trees are built (§7.1), direct calls of a loop's known closure (§10.6), borrowing (§13.4) and the memory report (§19). Rule MM5.5 says that W110 is not built. Rule PR7.3 adds the size limit of the free lists and the build switch of the counters. The example of Rule MM18.4 is the compiler's output. §22.2 no longer says that functions cannot call themselves (`spec/type_system.md` Rule 7.4.h); §22.3 notes that `String.trim` is not built.
 
-**Changes from v0.5.5.** The examples of §22 whose integer arithmetic is not proved in range declare `Overflow` (`spec/effects.md` §3.6, then specified and not built; built in part since, `docs/baselines/runtime-2026-11-24-arithmetic.md`).
-
-**Changes from v0.5.4.** Settles minor 8 of the consistency review of 2026-11-20 by an author's ruling: Rule MM5.2(b) no longer decides placement in a baseline version from a cost contract, which `spec/cost.md` Rule CT6.5 forbids; a carried value of parameter type is long-lived there unless the requirement that rebuilds it is `fip`, and a clone for a known type repeats the check.
-
-**Changes from v0.5.3.** Applies the owner's decision of 2026-11-21, fourth round (P6, "No deferred sites"): the application link (§20) resolves no satisfaction site (`spec/compilation_model.md` Rule CM6.6).
-
-**Changes from v0.5.2.** Applies the owner's decisions of 2026-11-21, fourth round (P6, "Owner's decisions (fourth round)"), decision 3. OQ-PR5: derived `fold`, `unfold` and `map` of linear data run in bounded native stack (`spec/type_system.md` Rule 7.4.b.3); trees do not yet.
-
-**Changes from v0.5.1.** Applies the owner's decisions of 2026-11-20, third round (P6, "Owner's decisions after the consistency review"). Descriptors on every cell are decided; only the optimisation of omitting one stays open (OQ-MM7). Rule MM20.2: no witness travels with an anonymous result.
-
-**Changes from v0.5.** Applies the rulings of the consistency review of 2026-11-20 (amendments in P6): an `Inline` value that is not an immediate is copied out to a cell with a descriptor where it meets code that does not know its type (Rule MM3.1); a `Static` cell carries a count word holding the immortal sentinel, and a `Heap` cell holds counted references only to cells with a count (Rules PR3.1, PR7.3); the type table has a row for every kind of cell (Rules PR3.1, MM7.3); Rules PR5.5 and PR5.6 cite the table convention of Rule CM4.6 instead of restating it; §20.3 no longer gives the static prover `assumed` props, places `E071`, `E083`, `E085` and the deferred-site binding, and states where a `proved` status from enumeration reaches; "header" is the descriptor plus the count word, and stale phrases about tags and headers are corrected.
-
-**Changes from v0.4.** Applies decision P6 (`docs/decisions/P6-resolution-round-2026-11-20.md`, D6, D7, D9, D11, D15, D16). A data type instance that holds no reference and fits in 64 bits is an **immediate**: no cell, no header, no count (§3.3, `spec/compilation_model.md` Rule CM3.5). The value witness gains `width`, and its family is fixed: `imm1`, `imm2`, `imm4`, `imm8`, `ref` (Rule MM7.3); `copy` takes size and field kinds from the link-time type table. A flat container stores elements at the witness's width (Rule MM16.3). The cell tag is unique in the link unit and indexes the type table; every cell, in every class, carries its tag and reference map (provisional, OQ-MM7), and only a `Heap` cell carries a count (Rule PR3.1). Rule PR7.3 states what the runtime's drop does now and what it still owes. Ownership clones are requested only where the run-time `rc == 1` test cannot stand in (Rule PR6.3). Calls through a capability table follow the convention derived from the requirement's signature (Rule PR5.5). §20.3 follows the pipeline of package compile, application link and test build; only `proved` and `assumed` props may justify reuse. §22.2 says that its `map` is what the derived `map` does. The "Recheck-style" label on a pass over Core is withdrawn.
-
-**Changes from v0.3.** The compilation model is now `spec/compilation_model.md`: every function has a polymorphic **baseline** version that receives witnesses, and specialised **clones** are built on top of it under one size budget. In this document: the class witness of Rule MM7.3 becomes the value witness, gains `copy` and `kind`, and is the default instead of a boundary case; Rule MM7.4 defers to the clone rules; the cell header carries a reference map (Rule PR3.1); the version cap and copying beyond it are withdrawn (Rule PR5.5); a `fip fn` gains a copying shared entry and may be polymorphic (§18); `fip(n)` and `fip` on method requirements are specified (Rule MM18.5, resolving OQ-MM1); the signature facts of Rule MM20.2 are the core of the package interface. The callee, not the caller, evacuates at a floor entry (Rule MM5.5). Stale wording that still said "quantity" where ownership is meant was corrected.
-
-**Changes from v0.2.** Reference-count traffic and reuse are decided by **demands** and **exclusive ownership** (`spec/quantities.md` §4.1), not by quantity 1: a binding used once is not necessarily a value owned once. Reuse is hybrid: unconditional for exclusively owned values, after a runtime `rc == 1` test for shared `Heap` values (Rule PR6.3). A caller holding a shared value calls the callee's shared version, or copies the demanded part beyond the version cap and into `fip` functions (`spec/quantities.md` Rule Q9.3). Borrowing is the `read` demand (§13). Closures whose parameter is `exclusive` carry two code pointers (Rule PR5.6). Escape facts, classes and demands are computed on Core after lowering (§20.3).
-
-**Changes from v0.1 (`spec/perceus.md`).** The document is renamed and widened. v0.1 specified a pure Perceus model in which stack allocation was keyed on quantity 1. v0.2 separates two axes: **quantity** (0 / 1 / ω, `spec/quantities.md`) decides reference-count traffic, and **lifetime class** (§3) decides placement. Most values live in headerless, refcount-free data-stack regions in the style of Goose; the Perceus heap and counted regions hold only values that are long-lived in the sense of Rule MM5.2. Perceus rules keep their `PR` identifiers so existing citations stay valid; new rules use `MM`. Rule PR3.1.a (SCC stack allocation gated on escape) is superseded by §5 and §15. OQ-PR2 is resolved for structured parallelism (§17).
-
 ## 1. Scope
 
 This document specifies:
@@ -41,6 +21,8 @@ This document specifies:
 - Structured parallelism (§17).
 - The `fip` contract (§18) and the memory report (§19).
 - What quantity inference (M10) records, and phase placement (§20).
+
+The older rules, most of them about reference counting and heap cells, have identifiers `PR` (Perceus). They keep them so that existing citations stay valid. Newer rules have identifiers `MM`.
 
 It does **not** specify:
 

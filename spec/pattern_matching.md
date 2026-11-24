@@ -6,14 +6,6 @@
 
 **Changes from v0.3.2.** Statements of what is built, checked against the compiler at `ac2907f`. Rule M3.5 records the owner's decision of 2026-11-24 that `(p,)` is `T031`, not built; otherwise no rule changes. New "Built today" paragraphs for tuple patterns and parenthesised patterns (§3.5), struct-destructure patterns (§3.6), refutable `let` patterns (§4), or-patterns (§5.5), guards (§5.6), exhaustiveness (§6.1) and the lowering of `match` (§8.4). §3.5 drops the one-element tuple and the three-element tuple from its example: a tuple has two elements (`spec/type_system.md` Rule 5.12), and `(p,)` is `T031` by the owner's decision of 2026-11-24 (not built).
 
-**Changes from v0.3.1.** §8.1 no longer says that a function cannot call itself: structural recursion is admitted (`spec/type_system.md` Rule 7.4.h). Its example declares `Overflow` (`spec/effects.md` §3.6, then specified and not built; built in part since, `docs/baselines/runtime-2026-11-24-arithmetic.md`). §3.3 says what is built.
-
-**Changes from v0.3.** Applies the rulings of the consistency review of 2026-11-20 (amendments in P6): in generic code a `match` reads the variant through the accessor `T.variant` (§8.4); examples destructure the data type `Tuple`, not the capability `Pair`.
-
-**Changes from v0.2.** §8.1's example no longer has a function call itself (functions cannot); it folds the raw subtrees. The or-pattern binder error of Rule M5.5.a is renumbered `E095`: `E093` stays the handler-coverage error of Rule M6.4.c and `spec/effects.md` §5.3. §8.4 says how a `match` reads the variant of a cell and of an immediate under decision P6 (`spec/compilation_model.md` Rules CM3.5, CM8.8). The cross-reference to `spec/memory_management.md` notes that an immediate has no cell to reuse.
-
-**Changes from v0.1.** Resolves OQ-M1 (`..` field elision in struct-destructure patterns → §3.6), OQ-M3 (or-patterns → §5.5), OQ-M4 (guards → §5.6); strengthens Rule M6.2 from "may use refinement caps" to "must use refinement caps". Closes OQ-M2 (refutable handler clause parameters), OQ-M5 (view patterns), OQ-M6 (range patterns — subsumed by guards).
-
 ## 1. Scope
 
 This document specifies pattern matching end-to-end — what a pattern is, where patterns can appear, how the typer assigns types and binds names, and how the compiler verifies that match expressions are exhaustive and that no case is unreachable. Concretely:

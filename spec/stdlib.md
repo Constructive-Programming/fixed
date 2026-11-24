@@ -6,20 +6,6 @@
 
 **Changes from v0.3.5.** Pointers to the owner's decisions of 2026-11-24 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24); no rule changes. §4.9 records the decided, not built, constants `max` and `min` of each integer type (item 8) and the parsing of numbers in the standard library (item 12). §4.14 says that a `List`'s generated `length` performs nothing, as a stand-in until `spec/effects.md` Rule E3.6.e.1 is built (item 4, as built).
 
-**Changes from v0.3.4.** New §4.14: `cap Sequencing`, as the prelude declares it, since `spec/type_system.md` Rule 5.10 builds list literals through it. §4.9 says that `i128` and `u128` do not satisfy `Numeric` in the compiler yet. §5: the prelude gives `List satisfies Sequencing` its bodies already; `inspect` and `trace` are not built.
-
-**Changes from v0.3.3.** Applies the owner's decision of 2026-11-21, fourth round (P6, "Shadowing of prelude names"). §1: the prelude is the package `std.prelude`; a program may hide a prelude name, and reaches the prelude's entity with `use std.prelude.<Name> as …` (`spec/type_system.md` §4.3). §3.5 and §5 say what hiding `Optional`, `inspect` or `trace` does, in those terms.
-
-**Changes from v0.3.2.** Applies the owner's decision of 2026-11-21, fourth round (P6, "Integer overflow and division"). §4.9: the requirements of `Numeric` declare `Overflow` and `DivideByZero` (`spec/effects.md` Rule E3.6.c), and `Numeric` gains the members without effects (`wrapping…`, `saturating…`, `checked…`). New §4.13: the prelude's effects `Overflow` and `DivideByZero`, the alias `Arithmetic`, the data type `ArithmeticError`, the handlers `arithmeticOrNone` and `arithmeticOrError`, and the widening form `widen`. Not built.
-
-**Changes from v0.3.1.** Applies the owner's decisions of 2026-11-20, third round (P6, "Owner's decisions after the consistency review"). `Clone` is derived only on request (§4.11). Naming: value-level names are camelCase, type-level names PascalCase (§1); the members of this document are renamed accordingly.
-
-**Changes from v0.3.** Applies the rulings of the consistency review of 2026-11-20 (amendments in P6): the prelude declares the diagnostic sinks `inspect` and `trace` (§5); the reference to struct-destructure patterns names Rule M3.6.b; a cost prop binds a satisfaction, not a satisfying type (§4.12).
-
-**Changes from v0.2.** Applies decision record P6 (`docs/decisions/P6-resolution-round-2026-11-20.md`). New §3.6: `data Order` (`Less`, `Equal`, `Greater`) satisfies `Ordering` and is an immediate (D17). §4.11: `clone` returns an equal value; the satisfier chooses whether it shares or copies, and says which in a cost prop; a type that must not be duplicated does not satisfy `Clone` (D10). The unexplained "deep copy or count increment" alternative is gone. §5: "canonical satisfaction" now means only disambiguation rule 4 of `spec/type_system.md` Rule 6.5.5. `Maybe satisfies Optional` and `Order satisfies Ordering` are canonical in that sense, and the old sentence that `Optional` and `Ordering` have none is withdrawn. Every declaration of the prelude is `pub` (§1). Malformed prelude text corrected: `bool satisfies Boolean of Self` is now a built-in satisfaction with no mapping, `!=` desugars to `!a.eq(b)`, the `Optional` member is spelled `orElse` (as in §4.1; `spec/type_system.md` §6.1 now agrees), and satisfactions list the members they need. `Json`'s fields carry `Show + Eq`, without which its derived `Show` and `Eq` would have nothing to call (`spec/type_system.md` Rule 5.1.3).
-
-**Changes from v0.1.** New §4.12: provisional cost contracts for the core capabilities (`spec/cost.md`). §4.11 no longer says a caller copies the demanded part: only the shared entry of a `fip fn` does (`spec/quantities.md` Rule Q9.3). §3 states how a `data` type's layout reaches code that does not know it.
-
 ## 1. Scope
 
 This document is the normative source for which built-in stdlib types are `data` types (closed sums or product records the programmer can match on by variant) and which are `cap`s (abstract capabilities the compiler picks a representation for). It also records the prelude's `satisfies` declarations that bridge them.
@@ -362,7 +348,7 @@ In current example code, `.clone()` was used defensively in places where borrow 
 
 ### 4.12 Cost contracts (provisional)
 
-The core capabilities carry cost props (`spec/cost.md` §4). Every satisfaction must meet them (Rule CT6.3), and representation selection uses them (`spec/cost.md` §8). `n` is `size(self)` (`spec/cost.md` Rule CT5.1); `f` is the function argument, and `steps(f)` the cost of one call of it. The table is provisional until the library is written in Fixed (implementation plan, Phase 5).
+The core capabilities carry cost props (`spec/cost.md` §4). Every satisfaction must meet them (Rule CT6.3). A cost prop binds a satisfaction, not a satisfying type. Representation selection uses them (`spec/cost.md` §8). `n` is `size(self)` (`spec/cost.md` Rule CT5.1); `f` is the function argument, and `steps(f)` the cost of one call of it. The table is provisional until the library is written in Fixed (implementation plan, Phase 5).
 
 | Capability | Member | `steps` | `constructs` | In place when exclusively owned |
 |---|---|---|---|---|

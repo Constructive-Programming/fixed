@@ -6,12 +6,6 @@
 
 **Changes from v0.1.3.** Statements of what is built, checked against the compiler at `ac2907f`; no rule changes. §1 adds `W060` for a program's own `inspect` or `trace` to what is not built.
 
-**Changes from v0.1.2.** §1 says what is built: the type error for `show`, `==` and `clone` on an unbounded type parameter (`T022`), and not the sinks. Rule DG3.5 names the command that makes a release build, `fixed release`.
-
-**Changes from v0.1.1.** Applies the owner's decision of 2026-11-21, fourth round (P6, "Shadowing of prelude names"): a program's own `inspect` or `trace` hides the prelude's with `warning[W060]` (`spec/type_system.md` Rule 4.3.a).
-
-**Changes from v0.1.** Applies the rulings of the consistency review of 2026-11-20 (amendments in P6): `inspect` and `trace` are declared in the prelude, and a user declaration of the same name shadows them (Rule DG3.1); the sinks are `inspect`, `trace` and the message of `unreachable`, and interpolation exists only in a sink's message, as a name or field path (Rule DG3.2); a use in `inspect` or `trace` is an ordinary use where diagnostics are kept, and the compile error for a diagnostic use after the last use is withdrawn (Rule DG3.5); the test build keeps diagnostics (OQ-DG3 closed); an immediate of a choice point known at the site prints with the chosen type (Rule DG3.4); OQ-DG4 closed.
-
 **Why this document exists.** A programmer debugging generic code needs to see a value whose type is a parameter with no bound. Fixed cannot give that value a universal `show`: `show` on an unbounded type parameter is a type error (`docs/decisions/P6-resolution-round-2026-11-20.md` D10), because a universal `show` would let a program observe the representation the selector chose. Diagnostics resolve the conflict by being a **sink**: they print any value, and nothing they print comes back into the program. The decision is recorded in P6, D11.
 
 ## 1. Scope
