@@ -5,14 +5,13 @@ import fixed.core.{SymbolTable, Type}
 import fixed.typer.TyperState
 import fixed.util.{Diagnostic, SourceFile}
 
-/** One source file moving through the phase pipeline: its tree (absent until `ParserPhase` runs), its symbols (filled by the Namer),
-  * the typer's finished state (absent until `TyperPhase` runs; the backend reads types from it), the static prover's budget
+/** One source file moving through the phase pipeline: its tree (absent until `ParserPhase` runs),
+  * the typer's finished state (absent until `TyperPhase` runs; the backend reads types and symbols from it), the static prover's budget
   * in steps and its verdicts on the unit's props, and the diagnostics every phase so far has emitted, in emission order.
   */
 final case class CompilationUnit(
     source: SourceFile,
     tree: Option[Tree] = None,
-    symbols: SymbolTable = SymbolTable.empty,
     diagnostics: List[Diagnostic] = Nil,
     typing: Option[TyperState] = None,
     quantities: Option[fixed.qtt.QuantityTable] = None,
@@ -20,6 +19,9 @@ final case class CompilationUnit(
     props: List[fixed.prover.PropVerdict] = Nil
 ):
   def hasErrors: Boolean = diagnostics.exists(_.isError)
+
+  /** The symbols the typer finished with; empty before `TyperPhase`. */
+  def symbols: SymbolTable = typing.fold(SymbolTable.empty)(_.symbols)
 
   /** The type the typer recorded for `tree`, solved variables substituted. */
   def typeOf(tree: Tree): Option[Type] = typing.flatMap(_.typeOf(tree))

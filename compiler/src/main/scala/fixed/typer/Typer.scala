@@ -631,13 +631,11 @@ object Typer:
     * (`spec/syntax_grammar.ebnf` PipeExpr); first-argument insertion is the typer's reading.
     */
   private def typedPipe(s: TyperState, lhs: Tree, rhs: Tree, span: Span)(using Context): (TyperState, Type) =
-    rhs match
-      case Trees.Apply(fn, args, _) =>
-        val (s1, fnType) = typedExpr(s, fn, Proto.Wildcard)
-        applyArgs(s1, fnType, Some(lhs :: args), span)
-      case other =>
-        val (s1, fnType) = typedExpr(s, other, Proto.Wildcard)
-        applyArgs(s1, fnType, Some(List(lhs)), span)
+    val (fn, args) = rhs match
+      case Trees.Apply(f, as, _) => (f, as)
+      case other                 => (other, Nil)
+    val (s1, fnType) = typedExpr(s, fn, Proto.Wildcard)
+    applyArgs(s1, fnType, Some(lhs :: args), span)
 
   /** `builtin.f(args)`: a host intrinsic placeholder used by the examples; its arguments are typed,
     * its result is left to inference.

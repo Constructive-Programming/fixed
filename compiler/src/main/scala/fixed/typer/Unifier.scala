@@ -153,8 +153,7 @@ final case class Unifier(
     * applied (`M of A`) names the same type.
     */
   private def sameHead(xs: List[Type], ys: List[Type], numeric: Type => Boolean): Solved =
-    if xs.size == ys.size then
-      xs.zip(ys).foldLeft[Solved](Right(this)) { case (u, (x, y)) => u.flatMap(_.argument(x, y, numeric)) }
+    if xs.size == ys.size then pairwise(xs, ys)(_.argument(_, _, numeric))
     else if xs.isEmpty || ys.isEmpty then Right(this)
     else Left(())
 
@@ -184,14 +183,11 @@ final case class Unifier(
     }
 
   private def unifyAll(xs: List[Type], ys: List[Type], numeric: Type => Boolean): Solved =
-    @scala.annotation.tailrec
-    def loop(u: Unifier, xs: List[Type], ys: List[Type]): Solved =
-      if xs.isEmpty || ys.isEmpty then Right(u)
-      else
-        u.unify(xs.head, ys.head, numeric) match
-          case Right(next) => loop(next, xs.tail, ys.tail)
-          case failed      => failed
-    loop(this, xs, ys)
+    pairwise(xs, ys)(_.unify(_, _, numeric))
+
+  /** `step` over the pairs of `xs` and `ys`, in order, up to the shorter list's end or the first failure. */
+  private def pairwise(xs: List[Type], ys: List[Type])(step: (Unifier, Type, Type) => Solved): Solved =
+    xs.zip(ys).foldLeft[Solved](Right(this)) { case (u, (x, y)) => u.flatMap(step(_, x, y)) }
 
   private def bind(id: Int, t: Type, numeric: Type => Boolean): Solved =
     if occurs(id, t) then Left(())

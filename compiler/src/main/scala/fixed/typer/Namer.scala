@@ -96,14 +96,7 @@ object Namer:
 
     def bind(name: String, id: SymbolId): Ctx = copy(frames = frames.head.updated(name, id) :: frames.tail)
 
-    def lookup(name: String): Option[SymbolId] =
-      @scala.annotation.tailrec
-      def loop(fs: List[Map[String, SymbolId]]): Option[SymbolId] =
-        if fs.isEmpty then None
-        else
-          val found = fs.head.get(name)
-          if found.isDefined then found else loop(fs.tail)
-      loop(frames)
+    def lookup(name: String): Option[SymbolId] = frames.iterator.flatMap(_.get(name)).nextOption()
 
     /** `f` applied to the symbol `name` refers to; if none, `T001` (not found: `what name`) at `span`. */
     def resolve[A](name: String, span: Span, what: String)(f: SymbolId => A): (Ctx, Option[A]) =
