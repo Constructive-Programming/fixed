@@ -104,6 +104,12 @@ object Namer:
           if found.isDefined then found else loop(fs.tail)
       loop(frames)
 
+    /** `f` applied to the symbol `name` refers to; if none, `T001` (not found: `what name`) at `span`. */
+    def resolve[A](name: String, span: Span, what: String)(f: SymbolId => A): (Ctx, Option[A]) =
+      lookup(name) match
+        case Some(id) => (this, Some(f(id)))
+        case None     => (error(DiagCode.T001, span, s"not found: $what $name"), None)
+
     /** The outermost frame: the top-level scope. */
     def global: Map[String, SymbolId] = frames.last
 
@@ -404,11 +410,11 @@ object Namer:
     tree match
       case Trees.CapRef(name, ofArg, span) =>
         val (c1, args) = typeArgs(c, ofArg)
-        val (c2, cap) = resolve(c1, name, span, "capability")(reference(c1, _, args))
+        val (c2, cap) = c1.resolve(name, span, "capability")(reference(c1, _, args))
         (cap.fold(c2)(c2.wrote(_, span)), cap)
       case Trees.RefinementCall(name, args, span) =>
         val (c1, terms) = mapAccum(c, args)(symbolicTerm)
-        resolve(c1, name, span, "capability generator")(Type.RefinementType(_, terms.flatten))
+        c1.resolve(name, span, "capability generator")(Type.RefinementType(_, terms.flatten))
       case Trees.PrimitiveType(name, span) => (c.reservedName(name, span), Some(Type.PrimType(name)))
       case other                           =>
         (c.error(DiagCode.T005, other.span, "not a capability bound"), None)
@@ -422,7 +428,7 @@ object Namer:
       case Trees.BoolLit(v, _)                                           => (c, Some(SymbolicTerm.LitBool(v)))
       case Trees.StringLit(v, _)                                         => (c, Some(SymbolicTerm.LitString(v)))
       case Trees.CharLit(v, _)                                           => (c, Some(SymbolicTerm.LitChar(v)))
-      case Trees.Ident(name, span) => resolve(c, name, span, "value")(SymbolicTerm.BoundVar(_))
+      case Trees.Ident(name, span) => c.resolve(name, span, "value")(SymbolicTerm.BoundVar(_))
       case other                   =>
         (c.error(DiagCode.T005, other.span, "refinement argument must be a literal or a name"), None)
 
@@ -436,7 +442,7 @@ object Namer:
         ci.lookup(name).filter(ci.table(_).kind != SymKind.TypeParam) match
           case Some(_) =>
             val (ci1, args) = typeArgs(ci, ofArg)
-            val (ci2, found) = resolve(ci1, name, span, "effect")(EffectBound(_, args))
+            val (ci2, found) = ci1.resolve(name, span, "effect")(EffectBound(_, args))
             val effect = found.filterNot(e => ci2.table(e.sym).info == Type.NeverType)
             (effect.fold(ci2)(e => ci2.wrote(Type.TypeRef(e.sym, args), span)), effect)
           case None =>
@@ -467,11 +473,6 @@ object Namer:
     row match
       case Trees.EffectRow(effects, _) => effects
       case single                      => List(single)
-
-  private def resolve[A](c: Ctx, name: String, span: Span, what: String)(f: SymbolId => A): (Ctx, Option[A]) =
-    c.lookup(name) match
-      case Some(id) => (c, Some(f(id)))
-      case None     => (c.error(DiagCode.T001, span, s"not found: $what $name"), None)
 
   /** Bind type variable `name` with `bounds`. Re-stating a variable of the current signature
     * (`-> N is positive()`) adds the bounds to it; re-binding an outer or global name is an error.
