@@ -600,7 +600,7 @@ private[backend] trait Generated:
     lazy val perInstance =
       val f = gen(args, r.getOrElse(Type.UnitType))
       (f, hiddenParams(f).getOrElse(hidden(args ++ r)))
-    val own = symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil))
+    val own = ownParams(data)
     if own.sizeIs != args.size then
       report(
         s"a generated member of `${symbols(data).name}` at ${args.size} type arguments, where it declares ${own.size}"
@@ -727,6 +727,9 @@ private[backend] trait Generated:
         case Type.TypeRef(`data`, _) => t != declaredSelf(data)
         case _                       => t.children.exists(other)
     symbols.variantsOf(data).exists(v => symbols.fieldsOf(v.id).exists(f => other(f.info)))
+
+  /** The type parameters of `data`, as types. */
+  protected def ownParams(data: SymbolId): List[Type] = symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil))
 
   protected def declaredSelf(data: SymbolId): Type = fixed.typer.Members.declaredSelf(symbols, data)
 

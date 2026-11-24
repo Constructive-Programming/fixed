@@ -77,7 +77,7 @@ private[backend] trait Tables extends Satisfied:
     */
   private def dynamicTable(t: Type, cap: SymbolId): Either[String, Atom.DynTable] =
     dataOf(t).toRight(s"no table at `${symbols.render(t)}`, which has type parameters").flatMap { (data, args) =>
-      val own = symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil))
+      val own = ownParams(data)
       val derivedCap = Option.when(Set("Show", "Eq", "Ord")(symbols.preludeName(cap)))(cap)
       assumed.withValue(derivedCap.fold(Map.empty)(c => own.map(_ -> c).toMap)) {
         val layout = own.flatMap(hiddenOf)
@@ -181,30 +181,28 @@ private[backend] trait Tables extends Satisfied:
     * A scalar's other entries are the program's `satisfies` bodies ([[builtIn]]).
     */
   private def entry(t: Type, c: CType, cap: SymbolId, member: String): Option[String] =
-    val name = s"${symbols.render(t)}:${symbols(cap).name}.$member"
     val preludeMember = declared(cap, member).forall(d => symbols.preludeName(d.owner).nonEmpty)
     val built = (dataOf(t), productFields(t)) match
-      case (Some((data, args)), _)   => dataEntry(t, data, args, cap, member, name)
-      case (_, Some((ctor, fields))) => productEntry(ctor, fields, member, name)
+      case (Some(of), _)             => dataEntry(t, of, cap, member)
+      case (_, Some((ctor, fields))) => productEntry(ctor, fields, member, entryName(t, cap, member))
       case _ if preludeMember        =>
-        bodyEntry(t, Nil, Nil, cap, member, name, fromPrelude = false).orElse(primitive(symbols.render(t), c, member))
-      case _ => bodyEntry(t, Nil, Nil, cap, member, name, fromPrelude = false)
+        bodyEntry(t, cap, member, fromPrelude = false).orElse(primitive(symbols.render(t), c, member))
+      case _ => bodyEntry(t, cap, member, fromPrelude = false)
     built.orElse(Option.when(preludeMember && Tables.unbuilt(member))(""))
 
-  /** The entry `name` over the `satisfies` body of `member` for `t` (keyed by its [[satisfier]]),
-    * built at the data type's own parameters `own`, the program's or the prelude's as `fromPrelude` says. A
-    * member with one type parameter of its own is built at [[Generated.R]]; one with several is
+  /** The name of the entry of `cap`'s `member` in the table at `t`. */
+  private def entryName(t: Type, cap: SymbolId, member: String): String =
+    s"${symbols.render(t)}:${symbols(cap).name}.$member"
+
+  /** The entry over the `satisfies` body of `member` for `t` (keyed by its [[satisfier]]), the
+    * program's or the prelude's as `fromPrelude` says; for a data type, built at its own parameters.
+    * A member with one type parameter of its own is built at [[Generated.R]]; one with several is
     * built at those parameters, and the entry takes a witness for each.
     */
-  private def bodyEntry(
-      t: Type,
-      own: List[Type],
-      args: List[Type],
-      cap: SymbolId,
-      member: String,
-      name: String,
-      fromPrelude: Boolean
-  ): Option[String] =
+  private def bodyEntry(t: Type, cap: SymbolId, member: String, fromPrelude: Boolean): Option[String] =
+    val (own, args) = dataOf(t) match
+      case Some((data, args)) => (ownParams(data), args)
+      case None               => (Nil, Nil)
     for
       d <- declared(cap, member) if hasBody(t, d.id, fromPrelude)
       head <- satisfier(t)
@@ -212,22 +210,17 @@ private[backend] trait Tables extends Satisfied:
         case List(_) => List(Generated.R)
         case ps      => ps.map(Type.TypeRef(_, Nil))
       g <- satisfactionBody(head, d.id, own, types)
-    yield adapter(name, g, args, own)
+    yield adapter(entryName(t, cap, member), g, args, own)
 
   /** The declaration of `member` in `cap` or the nearest capability its `extends` chain reaches. */
   protected def declared(cap: SymbolId, member: String): Option[fixed.core.Denotation] =
     Tables.reached(symbols, cap).flatMap(symbols.membersOf).find(_.name == member)
 
-  /** A data type's entry `name`: an adapter over a generated member, or a constructor. */
-  private def dataEntry(
-      t: Type,
-      data: SymbolId,
-      args: List[Type],
-      cap: SymbolId,
-      member: String,
-      name: String
-  ): Option[String] =
-    val own = symbols.typeParamsOf(data).map(p => Type.TypeRef(p, Nil))
+  /** The entry of `member` in the table of `cap` at `t`, `of` its data type and arguments: an adapter or a constructor. */
+  private def dataEntry(t: Type, of: (SymbolId, List[Type]), cap: SymbolId, member: String): Option[String] =
+    val (data, args) = of
+    val own = ownParams(data)
+    val name = entryName(t, cap, member)
     val list = listShaped(data)
     val decl = declared(cap, member)
     val r = decl.flatMap(d =>
@@ -236,14 +229,21 @@ private[backend] trait Tables extends Satisfied:
     val arity = decl.map(_.info).collect { case Type.ArrowType(lhs, _, _) => Members.params(lhs).size }.getOrElse(0)
 
     /** The entry over a `satisfies` body: the program's before a generated member, the prelude's after. */
-    def body(fromPrelude: Boolean) = bodyEntry(t, own, args, cap, member, name, fromPrelude)
+    def body(fromPrelude: Boolean) = bodyEntry(t, cap, member, fromPrelude)
     body(fromPrelude = false).orElse((decl.map(d => symbols.preludeName(d.owner)), member, r) match
       case (_, ctor, _) if decl.exists(_.kind == SymKind.StaticMethod) =>
         capVariant(cap, ctor, t).map(tag =>
-          constructor(name, tag, fieldTypes(data, args, symbols.variantsOf(data).toList(tag).id), ctype(t, Span.NoSpan))
+          constructor(
+            name,
+            tag,
+            fieldTypes(data, args, symbols.variantsOf(data).toList(tag).id),
+            ctype(t, Span.NoSpan)
+          )
         )
       case (_, "fold", Some(r)) if mappedFold(cap, t, arity).isDefined =>
-        mappedFold(cap, t, arity).map(order => adapter(name, derivedFold(data, own, r, Span.NoSpan), args, own, order))
+        mappedFold(cap, t, arity).map(order =>
+          adapter(name, derivedFold(data, own, r, Span.NoSpan), args, own, order)
+        )
       case (Some("Folding"), "fold", Some(r)) if list =>
         Some(adapter(name, foldLeft(data, own, r, Span.NoSpan), args, own))
       case (Some("Folding"), "find", _) if list =>
