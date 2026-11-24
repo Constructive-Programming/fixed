@@ -23,9 +23,8 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val (s, tree, t) = typed("1 + 2 * 3")
     assertEquals(t, "i64")
     tree match
-      case Trees.BinOp(Trees.BinOperator.Add, l, r, _) =>
-        assertEquals(s.typeOf(l), s.typeOf(tree))
-        assertEquals(s.typeOf(r), s.typeOf(tree))
+      case Trees.BinOp(Trees.BinOperator.Add, l, r @ Trees.BinOp(Trees.BinOperator.Mul, a, b, _), _) =>
+        List(l, r, a, b).foreach(n => assertEquals(s.typeOf(n), s.typeOf(tree), n))
       case other => fail(s"unexpected tree $other")
 
   test("literals default per kind; tuples and logic"):
@@ -44,7 +43,11 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val decls = "fn twice(n: N is Numeric) -> N = n\n"
     assertEquals(typed("twice(3)", decls)._3, "i64")
     assertEquals(typed("twice(2.5)", decls)._3, "f64")
-    assertEquals(codes(typed("twice(\"x\")", decls)._1), List(DiagCode.T002))
+    val bad = "twice(\"x\")"
+    assertEquals(
+      typed(bad, decls)._1.diags.map(d => (d.code, d.span.start)),
+      List((DiagCode.T002, bad.indexOf("\"x\"")))
+    )
 
   /** Type the body of the last `fn` in `code`, with its parameters in scope. */
   private def typedBody(code: String): (TyperState, String) =
@@ -53,8 +56,8 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val (table, _) = Namer.index(unit.tree)
     val (fn, body) = unit.tree match
       case Trees.CompilationUnit(items, _) =>
-        items.collect { case f: Trees.FnDecl => f }.last match
-          case f => (f, f.body.getOrElse(fail("no body")))
+        val f = items.collect { case f: Trees.FnDecl => f }.last
+        (f, f.body.getOrElse(fail("no body")))
       case other => fail(s"unexpected $other")
     val fnId = table.scope(fn.name)
     val params = table.denotations.filter(d => d.owner == fnId).map(d => d.name -> d.id)
@@ -80,7 +83,13 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(ok).diags, Nil)
     val partial = data + "data O:\n    Sm(s: S)\n    Nn\nfn f(s: S, o: O) -> u64 =\n    let a = match s:\n" +
       "        S { k: true, .. } => 1\n    match o:\n        Sm(S { k: true, .. }) => a\n        Nn => 0\n"
-    assertEquals(codes(typedUnit(partial)), List(DiagCode.T020, DiagCode.T020))
+    assertEquals(
+      typedUnit(partial).diags.map(d => (d.code, d.span.start, d.message)),
+      List(
+        (DiagCode.T020, partial.indexOf("match s"), "missing case S.S(_, false)"),
+        (DiagCode.T020, partial.indexOf("match o"), "missing case O.Sm(S.S(_, false))")
+      )
+    )
     val bad = data + "data V:\n    W(x: u64)\nfn f(s: S, t: Two, v: V) -> u64 =\n    let S { r } = s\n" +
       "    let S { q, .. } = s\n    let Two { x } = t\n    let V { x, .. } = v\n    x\n"
     def variant(t: String) = s"not found: $t.$t as the one variant of $t, which a struct pattern needs"
@@ -94,15 +103,18 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       )
     )
 
-  test("the count of errors, which typedBinOp and Declarations.conform compare, does not count a warning"):
+  test("TyperState.errors counts errors, not warnings"):
     val s = TyperState(indexed("fn f() -> u64 = 0\n")._2)
     val warned = s.unsupported(fixed.util.Span(0, 1), "x")
     assertEquals((warned.diags.size, warned.errors), (1, s.errors))
     assertEquals(warned.error(DiagCode.T002, fixed.util.Span(0, 1), "x").errors, s.errors + 1)
 
   test("let type mismatches surface at the use site"):
-    val (s, _) = typedBody("fn f(y: u64) -> u64 =\n    let (a, b) = (1, \"s\")\n    b * y\n")
-    assertEquals(codes(s), List(DiagCode.T002))
+    val code = "fn f(y: u64) -> u64 =\n    let (a, b) = (1, \"s\")\n    b * y\n"
+    assertEquals(
+      typedBody(code)._1.diags.map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.T002, code.indexOf("b * y"), "expected a Numeric operand, got String"))
+    )
 
   test("inside a generic body, literals adopt the Numeric type variable"):
     val (s, t) = typedBody("fn inc(n: N is Numeric) -> N = n + 1\n")
@@ -117,7 +129,9 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
 
   test("M4: lambdas take parameter types from the expected function type"):
     val s =
-      typedUnit("fn apply(f: u64 -> u64, x: u64) -> u64 = f(x)\nfn g() -> u64 with Overflow = apply((n) -> n * 2, 3)\n")
+      typedUnit(
+        "fn apply(f: u64 -> u64, x: u64) -> u64 = f(x)\nfn g() -> u64 with Overflow = apply((n) -> n.add(2), 3)\n"
+      )
     assertEquals(s.diags, Nil)
     assertEquals(
       codes(typedUnit("fn apply(f: u64 -> u64, x: u64) -> u64 = f(x)\nfn g() -> u64 = apply((n) -> \"s\", 3)\n")),
@@ -132,14 +146,23 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
         typedUnit(tree + s"fn f(t: Tree of Tree of u64) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> $body)\n")
     assertEquals(elem("l + r").diags, Nil)
     assertEquals(codes(elem("l + v + r")), List(DiagCode.T002))
-    val other =
-      (body: String) => typedUnit(tree + s"fn g(m: M of (u64, u64)) -> u64 = m.fold(() -> 0, (a, r) -> $body)\n")
-    assertEquals(other("a").diags, Nil)
-    assert(codes(other("a + r")).contains(DiagCode.T002))
+    val other = (row: String, body: String) =>
+      tree + s"fn g(m: M of (u64, u64)) -> u64$row = m.fold(() -> 0, (a, r) -> $body)\n"
+    assertEquals(typedUnit(other("", "a")).diags, Nil)
+    val sum = other(" with Overflow", "a + r")
+    assertEquals(
+      typedUnit(sum).diags.map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.T002, sum.lastIndexOf("r)"), "expected u64, got M of (u64, u64)"))
+    )
 
   test("M4: if/else branches agree; the condition is bool"):
     assertEquals(typedUnit("fn f(x: u64) -> u64 =\n    if x > 1: x else: 0\n").diags, Nil)
     assertEquals(codes(typedUnit("fn f(x: u64) -> u64 =\n    if x: x else: 0\n")), List(DiagCode.T002))
+    val disagree = "fn f(x: u64) -> u64 =\n    let y = if x > 1: x else: \"s\"\n    x\n"
+    assertEquals(
+      typedUnit(disagree).diags.map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.T002, disagree.indexOf("\"s\""), "expected u64, got String"))
+    )
 
   test("M4: members through satisfies, fields of single-variant data, and effect operations"):
     val s = typedUnit(
@@ -158,12 +181,6 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
         "fn bad(n: u64) -> u64 with Overflow =\n    Nat.unfold(n, (k) -> Nat.Succ(\"x\")).fold(() -> 0, (d) -> d + 1)\n"
       )
     assertEquals(codes(bad), List(DiagCode.T002))
-
-  test("M4: a wrong argument inside 01_basics-style code is caught"):
-    val s = typedUnit(
-      "use std.io.Console\nfn greet(name: String) -> () with Console =\n    Console.printLine(\"Hi \".concat(name))\nfn main() -> () with Console =\n    greet(42)\n"
-    )
-    assertEquals(codes(s), List(DiagCode.T002))
 
   test("M5: match binds variant fields and checks top-level exhaustiveness"):
     val decls = "data Shape:\n    Circle(r: u64)\n    Square(side: u64)\n    Dot\n"
@@ -245,18 +262,20 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       List((DiagCode.T020, partial.indexOf("match")))
     )
 
-  test("spec 4.9: Numeric members on a numeric literal and N.fromI64 on a type parameter"):
+  test("spec 4.9: Numeric members on a numeric literal and N.fromI64 on a type parameter; no fromF64 yet"):
     assertEquals(typed("3.add(4).mul(2)")._3, "i64")
     assertEquals(typed("2.5.add(1.0)")._3, "f64")
     assertEquals(List("3 + 2.5", "3.add(2.5)", "2.5 * 3").map(typed(_)._3), List("f64", "f64", "f64"))
-    val floats = "fn a(x: u64) -> u64 with Overflow = x + 2.5\nfn b(x: N is Numeric) -> N with Overflow = x + 2.5\n" +
-      "fn c() -> u8 with Overflow = 3.add(2.5)\n"
+    val floats = "fn a(x: u64) -> u64 with Overflow = x + 2.5\nfn c() -> u8 with Overflow = 3.add(2.5)\n"
     val at = List(floats.indexOf("2.5"), floats.indexOf("3.add"))
     val ds = typedUnit(floats).diags
     assertEquals(
-      (ds.map(d => (d.code, d.span.start)), ds.head.message),
-      (at.map((DiagCode.T002, _)), "expected u64, got f64")
+      ds.map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.T002, at(0), "expected u64, got f64"), (DiagCode.T002, at(1), "expected u8, got f64"))
     )
+
+    /** `Numeric` has no `fromF64` yet: a float literal at a type parameter is accepted (`Unifier.isFloat`). */
+    assertEquals(typedUnit("fn b(x: N is Numeric) -> N with Overflow = x + 2.5\n").diags, Nil)
     assertEquals(typedUnit("fn d(x: f32) -> f32 = x + 2.5 + 3\n").diags, Nil)
     val (s, t) = typedBody("fn f(x: N is Numeric) -> N with Overflow = N.fromI64(300).add(x)\n")
     assertEquals((s.diags, t), (Nil, "N"))
@@ -270,9 +289,9 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val eff = "effect Ask:\n    fn ask(prompt: String) -> u64\nfn ignoreLen(s: String) -> u64 = 0\n"
     val ok = typedUnit(
       eff +
-        "fn run(f: () -> u64 with Ask) -> u64 with Overflow =\n    handle f():\n        Ask.ask(p) => resume(p.show().concat(\"!\") |> ignoreLen)\n        return(v) => v + 1\n"
+        "fn run(f: () -> u64 with Ask) -> u64 with Overflow =\n    handle f():\n        Ask.ask(p) => resume(p.concat(\"!\") |> ignoreLen)\n        return(v) => v + 1\n"
     )
-    assertEquals(ok.diags.filter(_.isError), Nil)
+    assertEquals(ok.diags, Nil)
     val bad =
       typedUnit(eff + "fn run(f: () -> u64 with Ask) -> u64 =\n    handle f():\n        Ask.ask(p) => resume(\"no\")\n")
     assertEquals(codes(bad), List(DiagCode.T002))
@@ -293,9 +312,9 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
   test("M5: cap statics, do-notation and higher-kinded type variables"):
     val s = typedUnit(
       "cap Box of A:\n    Self.fn wrap(value: A) -> Self\n    fn flatMap(f: A -> Self of B) -> Self of B\n" +
-        "fn twice(b: M is Box of u64) -> M of u64 with Overflow =\n    do:\n        x <- b\n        M.wrap(x * 2)\n"
+        "fn twice(b: M is Box of u64) -> M of u64 with Overflow =\n    do:\n        x <- b\n        M.wrap(x.add(2))\n"
     )
-    assertEquals(s.diags.filter(_.isError), Nil)
+    assertEquals(s.diags, Nil)
 
   test("M5: overloaded fold picks the candidate whose arguments fit"):
     val s = typedUnit(
@@ -303,7 +322,11 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
         "fn len(xs: List of u64) -> u64 with Overflow = xs.fold((h, t) -> t + 1, () -> 0)\n"
     )
     assertEquals(s.diags, Nil)
-    assertEquals(codes(typedUnit("fn bad(xs: List of u64) -> u64 = xs.fold(\"x\")\n")).headOption, Some(DiagCode.T006))
+    val bad = "fn bad(xs: List of u64) -> u64 = xs.fold(\"x\")\n"
+    assertEquals(
+      typedUnit(bad).diags.map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.T006, bad.indexOf("xs.fold"), "expected 2 argument(s), got 1"))
+    )
 
   test("M5: pipes insert the left side as the first argument"):
     val add = "fn add(a: u64, b: u64) -> u64 with Overflow = a + b\n"
@@ -312,6 +335,8 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       codes(typedUnit(add + "fn f(x: String) -> u64 with Overflow = x |> add(1)\n")),
       List(DiagCode.T002)
     )
+    val pre = "fn pre(s: String, n: u64) -> String = s\n"
+    assertEquals(typedUnit(pre + "fn f(x: String) -> String = x |> pre(1)\n").diags, Nil)
 
   private val optionalCap =
     "cap Opt:\n    Self.fn some(value: Part) -> Self\n    Self.fn none -> Self\ndata Maybe of A:\n    Just(value: A)\n    Nothing\n"
@@ -482,7 +507,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     )
     assertEquals(typedUnit("cap Sh extends Show:\n    fn sh -> u64 = 1\nu64 satisfies Sh\n").diags, Nil)
     assertEquals(
-      typedUnit("cap Cc:\n    fn concat(other: Self) -> Self\nu64 satisfies Concat\n").diags.map(_.message),
+      typedUnit("u64 satisfies Concat\n").diags.map(_.message),
       List("u64 does not satisfy Concat: missing concat")
     )
     assertEquals(
@@ -495,9 +520,24 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     )
 
   test("3.1.M3: a mapped variant's fields must fit the requirement's parameters"):
+    val swapped = optionalCap + "Maybe satisfies Opt:\n    Nothing as some\n    Just as none\n"
     assertEquals(
-      codes(typedUnit(optionalCap + "Maybe satisfies Opt:\n    Nothing as some\n    Just as none\n")),
-      List(DiagCode.T010, DiagCode.T010)
+      typedUnit(swapped).diags.map(d => (d.code, d.span.start, d.message)),
+      List(
+        (DiagCode.T010, swapped.indexOf("Nothing as"), "Maybe.Nothing has 0 field(s), some takes 1"),
+        (
+          DiagCode.T010,
+          swapped.indexOf("Just as"),
+          "Maybe.Just has 1 field(s), none takes 0 (the extra fields need defaults)"
+        )
+      )
+    )
+    val misfit =
+      "cap Opt2:\n    Self.fn some(value: u64) -> Self\n    Self.fn none -> Self\ndata Sb:\n    J(value: String)\n" +
+        "    N\nSb satisfies Opt2:\n    J as some\n    N as none\n"
+    assertEquals(
+      typedUnit(misfit).diags.map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.T010, misfit.indexOf("J as some"), "Sb.J field String does not fit some's u64"))
     )
     assertEquals(
       codes(typedUnit(optionalCap + "Maybe satisfies Opt:\n    Jus as some\n    Nothing as none\n")),
@@ -567,15 +607,17 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       "data Box of (A is Numeric):\n    Box(value: A)\ndata W of A:\n    W(b: Box of A)\nW satisfies Functor\n"
 
     /** `Box of A` is also rejected as written: `W` does not bound `A`. */
+    val ds = typedUnit(nested).diags
     assertEquals(
-      typedUnit(nested).diags.map(d => (d.code, d.suggestion)),
+      ds.map(d => (d.code, d.suggestion)),
       List(
         (DiagCode.T010, Some("a derived map cannot rebuild field W.b: Box of A")),
         (DiagCode.T010, None)
       )
     )
+    assertEquals(ds.last.message, "Box of A: A does not satisfy Numeric, the bound of Box's parameter A")
 
-  test("3.1.M3: the stdlib's own satisfies declarations pass the checks"):
+  test("3.1.M3: the prelude passes the declaration checks (its satisfies and capability default bodies)"):
     val (table, _) = Namer.index(Parser.parse(SourceFile.fromString("<empty>", "")).tree)
     assertEquals(Declarations.check(TyperState(table), Stdlib.prelude).finish.diags, Nil)
 

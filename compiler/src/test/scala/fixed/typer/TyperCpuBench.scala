@@ -1,4 +1,3 @@
-// scalafix:off DisableSyntax.var, DisableSyntax.while
 package fixed.typer
 import fixed.parsing.Parser
 import fixed.util.SourceFile
