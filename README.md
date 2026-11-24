@@ -298,9 +298,10 @@ sbt check   # scalafmt + scalafix (lint, unused, import order) + PMD CPD (copy-p
 sbt fix     # apply scalafix rewrites and scalafmt formatting
 ```
 
-The same gate (`sbt check test`) runs as a **pre-commit hook** (`.githooks/pre-commit`;
-loading the sbt build sets `git config core.hooksPath .githooks` automatically) and in
-**CI** (`.github/workflows/ci.yml`, on pushes to `main` and on pull requests).
+`sbt check` runs as a **pre-commit hook** (`.githooks/pre-commit`; loading the sbt build sets
+`git config core.hooksPath .githooks` automatically). **CI** (`.github/workflows/ci.yml`, on
+pushes to `main` and on pull requests) runs `sbt check test`. The tests take about five minutes,
+so the hook leaves them to CI: run `sbt test` before you push.
 
 ### Commit messages
 

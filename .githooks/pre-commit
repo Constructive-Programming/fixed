@@ -1,11 +1,12 @@
 #!/usr/bin/env sh
-# Pre-commit quality gate: formatting, scalafix lint, copy-paste detection
-# (CPD) and the test suite — the same gate CI runs.
+# Pre-commit quality gate: formatting, scalafix lint and copy-paste detection
+# (CPD). The test suite takes about five minutes and is left to CI, which runs
+# `sbt check test` on every push; run `sbt test` yourself before you push.
 #
 # Installed automatically: loading the sbt build sets
 # `git config core.hooksPath .githooks`.
 # Bypass only in an emergency: `git commit --no-verify`.
 set -e
 cd "$(git rev-parse --show-toplevel)"
-echo "pre-commit: running 'sbt check test' (bypass with --no-verify)" >&2
-sbt check test < /dev/null
+echo "pre-commit: running 'sbt check' (bypass with --no-verify)" >&2
+sbt check < /dev/null

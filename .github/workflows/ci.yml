@@ -50,5 +50,5 @@ jobs:
       - uses: coursier/cache-action@v9
       # The backend tests link with clang; fail here, not in a skipped test, if it is missing.
       - run: clang --version
-      # Same gate as .githooks/pre-commit: scalafmt, scalafix, CPD, tests.
+      # The gate of .githooks/pre-commit (scalafmt, scalafix, CPD) and the tests.
       - run: sbt check test
