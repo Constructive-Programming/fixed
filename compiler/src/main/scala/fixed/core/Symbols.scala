@@ -55,7 +55,7 @@ final case class SymbolTable(
     prelude: Map[String, SymbolId],
     private[core] val satisfies: Map[Type, List[Type]],
     constructors: Map[(Int, String), List[(SymbolId, String)]],
-    defaulted: scala.collection.immutable.BitSet,
+    defaulted: BitSet,
     written: List[(Type, Span)] = Nil,
     modules: Map[String, Map[String, SymbolId]] = Map.empty,
     arities: IntMap[(Int, Int)] = IntMap.empty
@@ -205,18 +205,14 @@ extension (table: SymbolTable)
         case SymbolicTerm.LitInt(v)     => v.toString
         case SymbolicTerm.LitFloat(v)   => v.toString
         case SymbolicTerm.LitBool(v)    => v.toString
+    def effect(e: EffectBound): String =
+      if table(e.sym).kind == SymKind.TypeParam then render(e.args.head) else table(e.sym).name + args(e.args)
     t match
       case Type.PrimType(name)      => name
       case Type.UnitType            => "()"
       case Type.NeverType           => "!"
       case Type.ArrowType(l, r, fx) =>
-        val row = if fx.effects.isEmpty then ""
-        else
-          fx.effects
-            .map(e =>
-              if table(e.sym).kind == SymKind.TypeParam then render(e.args.head) else table(e.sym).name + args(e.args)
-            )
-            .mkString(" with ", " + ", "")
+        val row = if fx.effects.isEmpty then "" else fx.effects.map(effect).mkString(" with ", " + ", "")
         val lhs = l match
           case Type.TupleType(List(p: (Type.ArrowType | Type.TupleType))) => s"(${render(p)})"
           case Type.TupleType(List(p))                                    => render(p)
