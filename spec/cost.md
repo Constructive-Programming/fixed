@@ -1,10 +1,10 @@
 # Fixed Cost Contracts
 
-**Status:** Draft v0.2.4
+**Status:** Draft v0.2.5
 **Specifies:** what a cost contract bounds (steps, constructions, releases), how one is written (cost props, `fip`), the size index, how cost is inferred and verified, when a change to a contract is an ABI change, and how representation selection uses contracts and measured costs.
 **Last revised:** 2026-11-24
 
-**Changes from v0.2.3.** Statements of what is built, checked against the compiler at `ac2907f`; no rule changes. New "Built today" paragraph in §1: the `fip` modifiers are checked; cost inference, the cost checker, the size index and selection by contracts are not built.
+**Changes from v0.2.4.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes.
 
 **Why this document exists.** In Fixed the programmer does not pick a data structure, so the source alone does not say what an operation costs: `get(i)` is constant on an array and linear on a list. Cost is therefore a **contract on capability members**. A representation that cannot meet a capability's contract cannot satisfy the capability; among those that can, the contracts, and measured costs where they exist, tell representation selection how they differ. The decisions behind this document are recorded in `docs/decisions/P3-cost-contracts.md`.
 
@@ -25,7 +25,7 @@ It does **not** specify:
 - Peak memory. `constructs` counts cells built, cumulatively; the high-water mark is a different analysis and is not specified (OQ-CT3).
 - Contracts on plain functions beyond `fip`. They wait for function-level props (`spec/properties.md` §3.3).
 
-**Built today.** The `fip` and `fip(strict)` modifiers on a function declaration, checked by the rules of `spec/memory_management.md` §18 (`E110`). Not built: cost inference, the cost checker and its codes (`E120`, `W120`), the size index, and the use of contracts and measured costs in selection. A cost prop does not skip the static prover: the compiler hands it to the prover like any other prop, which leaves it open (`spec/properties.md` Rule P7.1).
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 43 and 7.
 
 ## 2. Dependencies and prior art
 

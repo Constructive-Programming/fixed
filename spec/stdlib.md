@@ -1,10 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.6
+**Status:** Draft v0.3.7
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-11-24
 
-**Changes from v0.3.5.** Pointers to the owner's decisions of 2026-11-24 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24); no rule changes. §4.9 records the decided, not built, constants `max` and `min` of each integer type (item 8) and the parsing of numbers in the standard library (item 12). §4.14 says that a `List`'s generated `length` performs nothing, as a stand-in until `spec/effects.md` Rule E3.6.e.1 is built (item 4, as built).
+**Changes from v0.3.6.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes. §4.12 says that a cost prop binds a satisfaction, not a satisfying type.
 
 ## 1. Scope
 
@@ -142,7 +142,7 @@ String.fromUtf8(bytes: Bytes) -> String with Decode
 
 The effect is named `Decode` and has the one operation above; later decoders add operations to the same effect. `Bytes` is a named prelude type that satisfies `Sequencing of u8`, `Eq` and `Ord` (bytewise); the runtime may back it with a flat buffer, so `readBytes` builds no cell per byte. (Confirmed by the owner, fourth round of P6.)
 
-Built today: the comparison and the equality. Not built: the check on input, the effect `Decode`, `Bytes`, `readBytes` and `fromUtf8`; `Console.readLine` passes bytes through unchecked.
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 28.
 
 ## 4. Capability declarations (normative shape)
 
@@ -304,9 +304,11 @@ Numeric-literal polymorphism (`type_system.md` §5.7) goes through `Self.fn from
 
 All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided).
 
-**Built today.** The prelude's `Numeric` declares the seven arithmetic members with the rows above, and the `wrapping…` and `saturating…` members, which the compiler provides on the primitive types, directly and through tables. The `checked…` members are not declared: the backend does not compile capability default bodies yet (`spec/effects.md` §3.6, "Built today"). The language has no 128-bit integers (owner's decision, fourth round of P6): the widest integer has 64 bits. The names `i128` and `u128` are reserved; a program that uses one, as a type or as a name it declares, gets `error[T032]: i128 is reserved; the widest integer type is i64`. They return when the layout of values wider than one slot is built and measured (`spec/compilation_model.md` OQ-CM7), unless ranges carried by types answer the need first (`spec/type_system.md` OQ-T3).
+The language has no 128-bit integers (owner's decision, fourth round of P6): the widest integer has 64 bits. The names `i128` and `u128` are reserved; a program that uses one, as a type or as a name it declares, gets `error[T032]: i128 is reserved; the widest integer type is i64`. They return when the layout of values wider than one slot is built and measured (`spec/compilation_model.md` OQ-CM7), unless ranges carried by types answer the need first (`spec/type_system.md` OQ-T3).
 
-Decided 2026-11-24, not built (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24): the prelude gets the constants `max` and `min` of each integer type (item 8). Parsing numbers leaves the prelude: the standard library gets `cap Parseable` with a satisfaction for every numeric type, which accepts decimal digits only, the whole string, leading zeros included, and for a signed type one leading `-`; `builtin.parseU64` goes, and `String` gets `trim` (item 12).
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 22.
+
+Decided 2026-11-24 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24): the prelude gets the constants `max` and `min` of each integer type (item 8). Parsing numbers leaves the prelude: the standard library gets `cap Parseable` with a satisfaction for every numeric type, which accepts decimal digits only, the whole string, leading zeros included, and for a signed type one leading `-`; `builtin.parseU64` goes, and `String` gets `trim` (item 12). State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 22 (`max`, `min`) and 35 (parsing).
 
 ### 4.10 `cap Show`
 
@@ -336,7 +338,7 @@ pub cap Clone:
 
 A type that must not be duplicated does not satisfy `Clone`.
 
-**Built today.** Every cell of the compiler today is a counted heap cell, so `clone` has no class to change. The derived `clone` is therefore a plain share: the call yields the receiver, and ownership raises its count where the original stays live. A written `clone` body runs as written.
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 12.
 
 `clone` on a value of a type parameter needs `T is Clone` (`spec/type_system.md` Rule 5.1.3).
 
@@ -409,7 +411,7 @@ pub fn widen(body: () -> A with E) -> A with Overflow + E = ...   // typed and c
 - **`widen`** is a form, not a handler: it computes the arithmetic of `body` at the next wider integer type and narrows the result once (`spec/effects.md` Rule E3.6.h). Its body is supplied by the compiler, as `inspect`'s is (§5); at `i64` and `u64` it waits for OQ-CM7 (`T026`).
 - **At `main`** both effects are handled by the runtime, which ends the program with the position of the operation (`spec/effects.md` Rule E3.6.j).
 
-Built: the effects, `Arithmetic`, `ArithmeticError` (with `Eq`, `Show`, `Clone`), `arithmeticOrNone` and `arithmeticOrError` as written above (without `pub`, which is not built), and the runtime's handler at `main`. Not built: `widen` and `T026` (`docs/plans/implementation-plan.md`, Phase 4.2, item 22).
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 22.
 
 ### 4.14 `cap Sequencing`
 
@@ -422,7 +424,7 @@ pub cap Sequencing:
     Self.fn empty -> Self
 ```
 
-An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). The requirement `length` declares `Overflow` (owner's decision of 2026-11-21), because the prelude's body counts with `n + 1` on `u64` in a `fold`; the prover removes the effect at a call where it shows the count fits (`spec/effects.md` Rule E3.6.e.1). The other requirements declare no row. Built today: a call of a `List`'s `length` is taken as the generated member of `spec/effects.md` Rule E3.6.g and performs nothing, as a stand-in until Rule E3.6.e.1 is built (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 4, as built).
+An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). The requirement `length` declares `Overflow` (owner's decision of 2026-11-21), because the prelude's body counts with `n + 1` on `u64` in a `fold`; the prover removes the effect at a call where it shows the count fits (`spec/effects.md` Rule E3.6.e.1). The other requirements declare no row. A call of a `List`'s `length` is taken as the generated member of `spec/effects.md` Rule E3.6.g and performs nothing, as a stand-in until Rule E3.6.e.1 exists (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 4).
 
 ## 5. Prelude satisfactions
 
@@ -495,7 +497,7 @@ pub fn trace(message: String) -> () = ... // body supplied by the compiler
 
 Being a sink is a property of these two declarations (`spec/diagnostics.md` Rules DG3.1, DG3.2): `inspect` takes a value of any type with no bound, and the argument of `trace` must be a string literal, whose names in braces are interpolated. A program that declares its own `inspect` or `trace` hides the prelude's (`warning[W060]`, `spec/type_system.md` Rule 4.3.a) and gets an ordinary function.
 
-Not built: the prelude does not declare `inspect` and `trace` yet (`docs/plans/implementation-plan.md`, Phase 4.2, item 5).
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 5.
 
 ## 6. Migration from earlier drafts
 

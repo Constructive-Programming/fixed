@@ -1,10 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.6
+**Status:** Draft v0.6.7
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-11-24
 
-**Changes from v0.6.5.** Examples brought in line with the compiler and the example files; no rule changes. §10.1 says that the `Overflow` row is built and `Diverge` of Rule 7.4.i is not, and what the compiler reports for the signature shown. §10.2 shows `Door` and `unlock` as `examples/05_phantom_types.fixed` writes them: `unlock` reads `door.name`, so `door` has quantity 1.
+**Changes from v0.6.6.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes.
 
 ## 1. Scope
 
@@ -460,7 +460,9 @@ fn fibIter(n: N is Numeric) -> N with Overflow + Diverge =
     ).first
 ```
 
-The loop is an `unfold` followed by a `fold` (`spec/type_system.md` Rule 7.4.b.1), not a function that calls itself: the earlier form of this example, a nested `go(i - 1, b, a + b)`, is `T027` under Rule 7.4.h, since `i - 1` is not a sub-value of `i`. The row has `Overflow` because the body does arithmetic at a type parameter (`spec/effects.md` Rule E3.6.c), and `Diverge` because the step does not reach `Nat.Zero` for every `N` (at `f64`, `n = 0.5` never does), so the termination of the `unfold` is not established (`spec/type_system.md` Rule 7.4.i). The `Overflow` row is built, and `examples/01_basics.fixed` declares it (without it the compiler reports `T015`, its code today for an undeclared effect; the change to the spec's `E080` is decided, not built: `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 5). `Diverge` of Rule 7.4.i is not built: no `unfold` has it, so the example declares only `Overflow`, and the signature above gets the warning `E081` (`unused declared effect Diverge, removed from its row`).
+The loop is an `unfold` followed by a `fold` (`spec/type_system.md` Rule 7.4.b.1), not a function that calls itself: the earlier form of this example, a nested `go(i - 1, b, a + b)`, is `T027` under Rule 7.4.h, since `i - 1` is not a sub-value of `i`. The row has `Overflow` because the body does arithmetic at a type parameter (`spec/effects.md` Rule E3.6.c), and `Diverge` because the step does not reach `Nat.Zero` for every `N` (at `f64`, `n = 0.5` never does), so the termination of the `unfold` is not established (`spec/type_system.md` Rule 7.4.i).
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 22, 24 and 31.
 
 Quantity walk for the parameters of the two lambdas under Rule Q5.9 (branching uses join):
 

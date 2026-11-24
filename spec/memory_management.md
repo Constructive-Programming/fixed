@@ -1,10 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.7
+**Status:** Draft v0.5.8
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-11-24
 
-**Changes from v0.5.6.** Statements of what is built, checked against the compiler at `ac2907f`; no rule changes. New "Built today" paragraphs: frame placement (§5.3, with the design points F1 to F6 of 2026-11-23), destinations and the order in which lists and trees are built (§7.1), direct calls of a loop's known closure (§10.6), borrowing (§13.4) and the memory report (§19). Rule MM5.5 says that W110 is not built. Rule PR7.3 adds the size limit of the free lists and the build switch of the counters. The example of Rule MM18.4 is the compiler's output. §22.2 no longer says that functions cannot call themselves (`spec/type_system.md` Rule 7.4.h); §22.3 notes that `String.trim` is not built.
+**Changes from v0.5.7.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes. §1 says why rules are numbered `PR` or `MM`.
 
 ## 1. Scope
 
@@ -178,7 +178,9 @@ For each allocation, in order (an immediate is not an allocation, §3.3):
 
 Representation selection may later demote the value to `Inline`.
 
-**Built today** (`backend/Memory.scala`, `backend/Frames.scala`, `docs/baselines/runtime-2026-11-23-frames.md`). M10 gives each allocation `Frame` of its function, `Dest(result)`, `Region` (a cohesive group found within one function, OQ-MM4) or `Heap`, by steps 3 to 5; the memory report prints it (§19). `Frame(f)` promises that nothing reaches the value once the activation of `f` ends: when `f` returns, or when it jumps to its own start by a self call in tail position. A tail call to another function keeps the caller's scope open until it returns (design point F5 below). Code generation then places a cell on its function's data stack only when, besides the class, every use of it is a field read, a `match`, a field of another cell placed on the same frame, or an argument of a direct call whose parameter does not keep it; every other cell, `Region` ones included, is a `Heap` cell. A frame cell therefore points only to frame cells of its activation or to static cells, so a reset owes no `drop` and there is no drop list (Rule MM4.2). A function whose results are all cells without references that it builds has a clone `g#frame` that builds them in its caller's frame, in place of a destination parameter (Rule MM7.1). A frame cell has no count word, as the table of Rule MM3.1 says, only where every holder of it is code compiled for that layout (a call that passes one goes to a clone `g#bare<indices>`); any other frame cell keeps a count word holding the immortal sentinel (`cbbdebb`; OQ-MM7, status of 2026-11-23). Not built: counted regions (§6.4), growable stacks (§6.2), chunks aligned to their size (Rule MM6.1; chunks start at 4 KiB and double), evacuation (Rule MM5.5) and the reuse of a frame cell. `--no-frames` keeps every cell on the heap, for measurement. The owner's answers to the eight design points of the first increment are in `docs/decisions/P6-resolution-round-2026-11-20.md`, "Frame allocation: design points (2026-11-23)": the hidden destination parameter (F1), a frame cell that borrows a heap value (F2), frame cells reused in place (F3) and bounded evacuation (F4) are decided and not built; F5 is built for the self tail call only; F6 is in Rule MM7.1.
+`Frame(f)` promises that nothing reaches the value once the activation of `f` ends: when `f` returns, or when it jumps to its own start by a self call in tail position. The owner's answers to the design points of frame allocation are in `docs/decisions/P6-resolution-round-2026-11-20.md`, "Frame allocation: design points (2026-11-23)": the hidden destination parameter (F1, Rule MM7.1), a frame cell that holds a borrowed heap reference (F2, Rule MM4.2 case 1), frame cells reused in place (F3), bounded evacuation of a flat cell (F4, Rule MM5.5), the tail call and the caller's frame (F5: a tail call to a function known at the call site closes the caller's scope first, as Rule MM5.1 says; a tail call through a closure or a capability table keeps the scope open until it returns) and the order in which derived `map` and `unfold` build a list (F6, Rule MM7.1).
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase status, row 4 (Code generation), and the Phase 4 deliverable "Region lowering".
 
 ### 5.4 Cohesive groups and `Region` (Rule MM5.4)
 
@@ -201,7 +203,9 @@ Values are immutable and have no identity, so the compiler may **copy** a value 
 
 Evacuation makes analysis imprecision a performance cost, never a soundness hole. It is reported per site (§19).
 
-**Rule MM5.5.a (`clone` is evacuation asked for by the program).** A call of `clone` (`spec/stdlib.md` §4.11) yields a value of class `Heap`. Where the receiver is in another class, this is an evacuation to the heap at the place the program wrote; where the receiver is built by the expression `clone` is called on, class assignment (§5.3) gives that value the class `Heap` and nothing is copied. The program uses it for a value it knows to be long-lived where the analysis would choose a shorter class and evacuate later, perhaps more than once. The report lists these sites with the evacuations the compiler inserted (§19). (Owner's decision, fourth round of P6.) Not built: nothing is evacuated, and a cell is `Heap` unless the compiler places it on a frame (`docs/baselines/runtime-2026-11-23-frames.md`).
+**Rule MM5.5.a (`clone` is evacuation asked for by the program).** A call of `clone` (`spec/stdlib.md` §4.11) yields a value of class `Heap`. Where the receiver is in another class, this is an evacuation to the heap at the place the program wrote; where the receiver is built by the expression `clone` is called on, class assignment (§5.3) gives that value the class `Heap` and nothing is copied. The program uses it for a value it knows to be long-lived where the analysis would choose a shorter class and evacuate later, perhaps more than once. The report lists these sites with the evacuations the compiler inserted (§19). (Owner's decision, fourth round of P6.)
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 12.
 
 Copying the demanded part of a shared value in the shared entry of a `fip fn` (§18.3) is a different operation: it produces a second, exclusively owned value in the same class, through the witness operation `copy`. It is reported with the evacuations and warned by W110 in the same way.
 
@@ -217,7 +221,9 @@ warning[W110]: value copied to the heap inside a fold step
    = help: run `fixed compile --explain-memory` for the full reason chain
 ```
 
-Not built: the compiler inserts no evacuation (Rule MM5.5.a), so it never gives W110; the example shows the specified form.
+The example shows the specified form.
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 12.
 
 ## 6. Region runtime
 
@@ -275,7 +281,9 @@ Constructors in tail position fill a destination hole (tail modulo constructor),
 
 A result of parameter type in a baseline version is returned as a slot (`spec/compilation_model.md` Rule CM3.3): an immediate in the slot itself, a reference as a pointer to a value built in the destination.
 
-**Built today.** No function takes a destination parameter. A clone `g#frame` builds the results of `g` in its caller's frame where they hold no reference (§5.3); every other result is a `Heap` cell. The hidden destination parameter is decided and not built (`docs/decisions/P6-resolution-round-2026-11-20.md`, "Frame allocation: design points (2026-11-23)", F1). Without a hole to fill, the derived `map` and `unfold` of a list build the cells in reverse in a loop and then reverse them onto the result (`backend/Generated.scala`). Building in order, each cell allocated with its tail left open and filled at the next step, is decided and not built (design point F6). A tree's `unfold` builds the children of a node before the node; allocating the node first by the same hole mechanism is decided and not built (round of 2026-11-24, item 15).
+The hidden destination parameter is decided (F1, `docs/decisions/P6-resolution-round-2026-11-20.md`, "Frame allocation: design points (2026-11-23)"). The derived `map` and `unfold` of a list are to build the cells in order, each cell allocated with its tail left open and filled at the next step (F6). A tree's `unfold` is to allocate a node before its children by the same hole mechanism (round of 2026-11-24, item 15).
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 16, and the Phase 4 deliverable "Region lowering".
 
 ### 7.2 Borrowed parameters are uniform (Rule MM7.2)
 
@@ -348,7 +356,9 @@ Every cell carries a **descriptor**; a `Heap` or `Static` cell also carries a co
 
 **Counted references and the sentinel.** A `Static` cell carries a count word holding the **immortal sentinel**, a negative value. `dup` and `drop` leave it alone; the runtime's generic drop (Rule PR7.3) tests for it. A `Heap` cell holds counted references only to cells that have a count word (`Heap` and `Static` cells) and into a `Region` through the region's count (§6.4). A cell of a class without a count (`Frame`, stack `Dest`) is never the target of a counted reference from a `Heap` cell: Rule MM4.1 forbids the pointer. The reference map therefore needs no second bit to tell counted children from uncounted ones.
 
-**Built today.** The runtime's header is a 64-bit count, a 16-bit tag (the variant index; link-unique tags and the type table are not built), the 16-bit size of the cell's block in 8-byte words, which the runtime's free lists per size need at free time (0 for a block from `malloc`), and a 32-bit reference map: 16 bytes (`docs/baselines/runtime-2026-11-23-runtime.md` §2). Link-unique tags in 16 bits would allow 65,536 kinds of cell per link unit.
+A link-unique tag (Rule CM8.8) held in 16 bits allows 65,536 kinds of cell per link unit.
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 8, and Phase 4, "LLVM IR representation mapping" (data cell).
 
 **Measured cost.** The first measurement charged this header with 6–8% on list-heavy programs. A bisection showed that the cost was a call, not the map: the child walk sat in a runtime helper that `clang -O2` did not inline. The runtime was fixed (Rule PR7.3); the header, the layout and the map stayed (`docs/baselines/runtime-2026-11-20-phase-4.1.md`, addendum). An 8-byte header with a 32-bit count, as in Koka and Lean, is a hypothesis (§21), not a decision.
 
@@ -463,7 +473,9 @@ An exclusively owned capture stays exclusive only if the closure is called at mo
 
 Every entry of a capability table also carries two pointers (Rule CM4.2); what each assumes is Rule CM4.6. A closure created in a baseline version captures the witnesses its body uses, and the evidence of the effects its type does not mention (`spec/effects.md` Rule E7.8).
 
-**Built today: direct calls of a loop's known closure** (`c532b0f`, `e004325`; `backend/Steps.scala`; `docs/baselines/runtime-2026-11-24-traffic.md`). Where a function passes a closure it builds to a parameter that the callee only calls or hands on, and the callee calls it in a loop, the call goes to a copy of the callee for that code (named `g@k:code`, one `k:code` per such parameter). In the copy each call of the closure is a direct call of a typed copy of the closure's body (`code@direct`): an ordinary function, whose parameters may be borrowed (§13.4) and which `clang` may inline. The closure is still built and passed, and the copy reads the captures from it. A slot passed where the copy takes a known type is converted first (Rule CM3.3), and the code generator stops with an internal error on any direct call whose LLVM types differ from the callee's, which LLVM would accept with undefined behaviour. A `fip fn` is not copied. The copies are made in every build mode, `--no-specialise` included, have no size limit and are not charged to the clone budget (`spec/compilation_model.md` Rule CM5.3). Two flags that bound and turn off the copies are decided and not built (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 16).
+**Direct calls of a loop's known closure.** Where a function passes a closure it builds to a parameter that the callee only calls or hands on, and the callee calls it in a loop, the call goes to a copy of the callee for that code (named `g@k:code`, one `k:code` per such parameter). In the copy each call of the closure is a direct call of a typed copy of the closure's body (`code@direct`): an ordinary function, whose parameters may be borrowed (§13.4) and which `clang` may inline. The closure is still built and passed, and the copy reads the captures from it. A slot passed where the copy takes a known type is converted first (Rule CM3.3). A `fip fn` is not copied. The copies are not charged to the clone budget (`spec/compilation_model.md` Rule CM5.3). The owner decided two flags that bound and turn off the copies (round of 2026-11-24, item 16): `--max-step-inline-size=N` and `--no-step-copies`.
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 37.
 
 ## 11. Reuse analysis (FBIP)
 
@@ -573,9 +585,11 @@ fn dropList(x: List of A) -> () =
 
 The compiler must guarantee tail-call optimization for compiler-emitted drop functions.
 
-**The runtime's generic drop.** A drop through a witness, or of a cell whose type the code does not know, is done by the runtime from the reference map (Rule PR3.1). Today it is two pieces: `fx_drop` is a short fast path that leaves a count holding the immortal sentinel alone (Rule PR3.1), and otherwise decrements the count and returns; a count that reaches zero calls one out-of-line `free_cell`, which drops the marked children, frees the cell and continues on the highest marked child instead of recursing. A list, whose tail is its highest reference slot, is therefore freed in a loop. The fast path is kept short so that it is inlined at every drop site; the first implementation lost 6–8% by placing the child walk in a helper that was not inlined (Rule PR3.1, "Measured cost"). Built today: `fixed ship` links the runtime into the program's module as bitcode before optimisation, so `fx_drop`'s fast path, like `fx_dup`, the reuses and allocation, is inlined at the drop sites (test builds, with checks and counters, keep many calls), and `free_cell` stays out of line; a freed cell of up to 16 words goes to the runtime's free list of its size, and a larger one back to `free` (`docs/baselines/runtime-2026-11-23-runtime.md` §2, §3). The runtime's counters are compiled in only by `fixed ship --stats` and by test builds (`32b1a32`); a run with `FIXED_RT_STATS` set prints them, and in a build without them prints time and memory and says that the counters are missing.
+**The runtime's generic drop.** A drop through a witness, or of a cell whose type the code does not know, is done by the runtime from the reference map (Rule PR3.1). It is two pieces: `fx_drop` is a short fast path that leaves a count holding the immortal sentinel alone (Rule PR3.1), and otherwise decrements the count and returns; a count that reaches zero calls one out-of-line `free_cell`, which drops the marked children, frees the cell and continues on the highest marked child instead of recursing. A list, whose tail is its highest reference slot, is therefore freed in a loop. The fast path is kept short so that it is inlined at every drop site; the first implementation lost 6–8% by placing the child walk in a helper that was not inlined (Rule PR3.1, "Measured cost").
 
-**Built.** `free_cell` does not recurse: a marked child other than the highest whose count reaches zero waits on a work list linked through its count field, which nothing reads once the count is zero, so drop uses constant native stack for every shape (`compiler/src/test/fixed/modes/deep_drops.fixed`: trees of depth 1,000,000 leaning either way, and a list of 1,000,000 cells each holding a cell). Measured: 0.3% to 1.2% fewer instructions than the recursive version on the benchmarks, cycles unchanged within noise except `points`, about 1.7% more, cause not found (`docs/baselines/runtime-2026-11-23-debts.md` §2).
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4, deliverable "Perceus inserter".
+
+`free_cell` does not recurse: a marked child other than the highest whose count reaches zero waits on a work list linked through its count field, which nothing reads once the count is zero, so drop uses constant native stack for every shape.
 
 
 **Rule PR7.3.a (Tail calls in the program's code).** A call of a function to itself in tail position is a jump: it takes no native frame, in every version of the function (baseline and clone) and in every build. This is a guarantee of the language, so a loop written as recursion under `Diverge` (`spec/type_system.md` Rule 7.4.h) runs in bounded native stack:
@@ -588,7 +602,9 @@ fn serve(state: State) -> ! with Console + Diverge =
 
 A call is in **tail position** when its result is the result of the function body with nothing left to do after it: it is the last expression of the body, or of a branch of an `if` or a `match` that is itself in tail position, and it is not inside a handler's body, whose handler must still be removed after it. Releases of owned values do not disturb the position: the compiler performs them before the call (§4). A call whose result is an argument of something else (`1 + f(n)`, `Cons(x, f(t))`) is not in tail position.
 
-Any other tail call carries no guarantee: the compiler may turn it into a jump and need not. Where a tail call goes round a cycle of functions (`a` calls `b` in tail position, `b` calls `a`) and the compiler does not turn it into a jump, it gives `warning[W087]: tail call to <b> in the cycle <a>, <b> takes a stack frame`, at the call. (Owner's decision, fourth round of P6: self tail calls guaranteed, plus a warning; a guarantee for every tail call stays possible later and would break no program.) Built: the jump for a self tail call. Not built: the warning.
+Any other tail call carries no guarantee: the compiler may turn it into a jump and need not. Where a tail call goes round a cycle of functions (`a` calls `b` in tail position, `b` calls `a`) and the compiler does not turn it into a jump, it gives `warning[W087]: tail call to <b> in the cycle <a>, <b> takes a stack frame`, at the call. (Owner's decision, fourth round of P6: self tail calls guaranteed, plus a warning; a guarantee for every tail call stays possible later and would break no program.)
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 44.
 
 ## 13. Borrowing (inferred)
 
@@ -612,7 +628,7 @@ A borrowed reference may cross region boundaries in any direction for the durati
 
 There is no surface syntax for `borrow` (OQ-PR1). When borrowing cannot be proven, the parameter is owned.
 
-**Built today** (`backend/Consume.scala`, `backend/Rc.scala`; `0c9ae65`). A `read` parameter with no `exclusive` part is passed borrowed only where some caller keeps the argument alive after the call, or borrows it itself. Where every call is the argument's last use it stays owned and the callee frees as it reads: borrowing there moved the freeing into a second pass and measured +18% on `bintrees`. Only functions called directly borrow; a closure's code and a table entry keep the fixed conventions of Rules PR5.5 and CM4.6, except the direct copies of §10.6. A loop (a function that calls itself in tail position) borrows a parameter only where every such call passes a borrowed value back to it. A counted field read from a borrowed value is borrowed too, and is counted only where it is consumed. A parameter with an `exclusive` part stays owned.
+State of the implementation: `docs/plans/implementation-plan.md`, Phase status, row 4 (Code generation), and the Phase 4 deliverable "Perceus inserter".
 
 ## 14. Effect-handler memory
 
@@ -816,7 +832,9 @@ apply.fixed: parsed 3 top-level items
 
 `--format json` gives the same data machine-readably (implementation plan, "Agent-Friendly CLI"). An AI agent reads the reason chains directly instead of reverse-engineering placement from generated code.
 
-**Built today** (`backend/MemoryReport.scala`). `fixed compile <file> --explain-memory [--format json]` prints indented text, one field per line and a `-` before each item of a list, or the same fields as JSON. Per function: `function`; `fip` (`none`, `fip` or `fip(strict)`); `params`, each with `name`, `demand`, `parts` and `escape`; `allocations`, each with `name`, `at` (`line:column`), `class` (M10's, §5.3), `placed` (where the generated code puts it: `Frame(f)`, with `, no count word` for a cell without one, `Heap`, or the caller's frame through a `#frame` clone), `escapes` and `reasons`; `frame_calls`, the calls whose result a `#frame` clone builds in this frame; `forks`, each with `loop`, `at`, `fork` (`yes` or `no`; `true` or `false` in JSON) and `reason`; `copies`, the copies of a `fip fn`'s shared entry. Every function but a clone and a `fip fn`'s shared entry adds `baseline_size`, `clones` and `candidates` (`spec/compilation_model.md` Rule CM5.8). Then `handlers`, the kind of each `handle` (Rule MM14.1), and `data`, each data type or instance lowered with its layout (`imm1` to `imm8`, or `cell`) and why (`spec/compilation_model.md` Rule CM3.5). Not printed: quantities, whether RC operations are emitted, drop lists and counted regions (none is built), the rest of the signature facts of §20.2, and the cost figures. The key of a copy of a loop for a known step (§10.6) does not name its step; that it should, so that keys are unique, is decided and not built (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 17).
+The owner decided (round of 2026-11-24, item 17) that the key of a copy of a loop for a known step (§10.6) names its step, so that keys are unique.
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 38, and "The CLI" (flag `--explain-memory`).
 
 ## 20. What M10 records, and phase placement
 
@@ -894,7 +912,7 @@ Every performance statement in this document is a hypothesis until measured; the
 - The convention of calls through capability tables (Rule CM4.6): before it is frozen, a benchmark with capability-bounded parameters measures it against passing every argument `own`.
 - The header (Rule PR3.1): an 8-byte header with a 32-bit count, as in Koka and Lean, against the present count plus descriptor. A hypothesis, not a decision.
 - The descriptor on `Frame` and `Region` cells (OQ-MM7): memory and time against headerless placement.
-- About 4% on `list_pipeline` and `records` against the monomorphising backend remained unexplained after the runtime fix of Rule PR7.3. Measured again at `d646b53` (`docs/baselines/runtime-2026-11-23-debts.md` §2): it does not reproduce; both take 8% and 6% fewer cycles than `5a0eedd` while executing 14% and 4% more instructions. More than half of their instructions and cycles go to allocating and freeing cells, mostly in glibc `malloc` and `free`; inlining the separately compiled runtime removes 14% to 24% of instructions and 25% to 44% of cycles on the eleven benchmarks. Both are built now (`docs/baselines/runtime-2026-11-23-runtime.md`): free lists per cell size, the runtime inlined into the program and the counters out of a plain build take 58% to 72% of the instructions and 27% to 69% of the cycles off the base commit's builds with counters (both build modes).
+- About 4% on `list_pipeline` and `records` against the monomorphising backend remained unexplained after the runtime fix of Rule PR7.3. Measured again at `d646b53` (`docs/baselines/runtime-2026-11-23-debts.md` §2): it does not reproduce; both take 8% and 6% fewer cycles than `5a0eedd` while executing 14% and 4% more instructions. More than half of their instructions and cycles go to allocating and freeing cells, mostly in glibc `malloc` and `free`; inlining the separately compiled runtime removes 14% to 24% of instructions and 25% to 44% of cycles on the eleven benchmarks.
 - How often the dynamic `rc == 1` path (§11.1) reuses a cell that static exclusivity missed. If it is rare, the shared version could drop the test.
 
 ## 22. Worked examples
@@ -929,7 +947,7 @@ fn totalLen(words: List of String) -> u64 with Overflow =
     words.fold(0, (acc, w) -> acc + w.trim().length())
 ```
 
-`w.trim()` is a per-step temporary: `Frame(step)`, reset after every step. `acc` is a `u64`, an immediate (§3.3). The loop allocates nothing that survives a step. (`String.trim` is decided and not built: `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 12; the compiler rejects this example with `T001`.)
+`w.trim()` is a per-step temporary: `Frame(step)`, reset after every step. `acc` is a `u64`, an immediate (§3.3). The loop allocates nothing that survives a step. (`String.trim` is decided: `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 12. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 35.)
 
 ### 22.4 Churn sent to the heap
 
@@ -959,7 +977,7 @@ The `Lock` handler is installed once and consumed by `Lock.release`. Its continu
 - **OQ-PR2 — Atomic vs non-atomic counts.** Resolved for structured parallelism by Rule MM17.2. Reopens only if unstructured concurrency is added (§17.4).
 - **OQ-PR3 — Cyclic data.** Fixed data cannot form cycles. Deferred until mutability is in scope (it is not planned).
 - **OQ-PR4 — Borrow leakage through closures.** A borrowed parameter captured by a closure must not outlive the borrow. Rule MM5.2(a) and Rule PR5.6 cover escaping closures; the details belong to the borrow analyzer.
-- **OQ-PR5 — Tail-call guarantees.** Rule PR7.3 requires TCO for drop functions, and `fip(strict)` needs loops for list-shaped folds. Derived `fold`, `unfold` and `map` of linear data run in bounded native stack (`spec/type_system.md` Rule 7.4.b.3); derived members of trees do not yet. For the program's own code the owner decided (fourth round of P6): a self tail call is a jump, and a tail call round a cycle that takes a frame is warned (Rule PR7.3.a). Open: a guarantee for every tail call.
+- **OQ-PR5 — Tail-call guarantees.** Rule PR7.3 requires TCO for drop functions, and `fip(strict)` needs loops for list-shaped folds. Derived `fold`, `unfold` and `map` of linear data run in bounded native stack (`spec/type_system.md` Rule 7.4.b.3). State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 16. For the program's own code the owner decided (fourth round of P6): a self tail call is a jump, and a tail call round a cycle that takes a frame is warned (Rule PR7.3.a). Open: a guarantee for every tail call.
 - **OQ-PR6 — Reuse fingerprint algorithm.** Implementation-defined until a second compiler exists.
 - ~~**OQ-MM1 — Grammar for `fip`.**~~ Resolved in v0.4. `fip`, `fip(n)` and `fip(strict)` are in `spec/syntax_grammar.ebnf` v0.4.10 (`FipModifier`), on function declarations, capability method requirements and `satisfies` methods (Rule MM18.5).
 - **OQ-MM2 — Chunk sizes and pools.** First-chunk size, the growth factor and fiber/lane pool policy are implementation-defined until measured.
@@ -967,7 +985,7 @@ The `Lock` handler is installed once and consumed by `Lock.release`. Its continu
 - **OQ-MM4 — Cohesive-group detection.** Rule MM5.4 states the conditions; how far M10 searches for groups (one function, one call tree, across modules) is open.
 - **OQ-MM5 — Region and witness facts across packages.** What the interface carries is settled (`spec/compilation_model.md` Rule CM7.1). Its on-disk encoding is open there (OQ-CM2).
 - **OQ-MM6 — Descriptors of flat containers.** A flat container (Rule MM16.3) must stay self-describing for `drop`, `copy` and `inspect`, but its element count is not bounded by the 32 slots of a reference map. A length field and a flag "every element is a reference" in the descriptor would do; it is not decided.
-- **OQ-MM7 — Descriptors outside the heap (the rule is decided; an optimisation is open).** Rule PR3.1 puts a descriptor on every cell, including `Frame` and `Region` cells, because a type-independent `ref` witness must read it. That is a word per cell that the Goose-style regions of v0.2 did not pay; the owner accepted it. A clone cannot omit it, because cloning never changes a layout (`spec/compilation_model.md` Rule CM3.4). What stays open is whether a cell that provably never reaches code that does not know its type may be allocated without one. That needs an escape-like fact per allocation site and a measured cost (§21) before it is designed. **Status (2026-11-23).** The descriptor: still open; every cell has one. The count word, which Rule MM3.1 leaves out of a `Frame` cell: built for a frame cell that only code compiled for its layout reaches; any other frame cell keeps a count word holding the sentinel, because code that does not know its class tests it, so Rule MM3.1 is met as written only for the first kind (condition and measurement: `docs/baselines/runtime-2026-11-23-frames.md`, third round).
+- **OQ-MM7 — Descriptors outside the heap (the rule is decided; an optimisation is open).** Rule PR3.1 puts a descriptor on every cell, including `Frame` and `Region` cells, because a type-independent `ref` witness must read it. That is a word per cell that the Goose-style regions of v0.2 did not pay; the owner accepted it. A clone cannot omit it, because cloning never changes a layout (`spec/compilation_model.md` Rule CM3.4). What stays open is whether a cell that provably never reaches code that does not know its type may be allocated without one. That needs an escape-like fact per allocation site and a measured cost (§21) before it is designed. **Status (2026-11-23).** The descriptor: still open; every cell has one. The count word, which Rule MM3.1 leaves out of a `Frame` cell: left out only for a frame cell that only code compiled for its layout reaches; any other frame cell keeps a count word holding the sentinel, because code that does not know its class tests it, so Rule MM3.1 is met as written only for the first kind (condition and measurement: `docs/baselines/runtime-2026-11-23-frames.md`, third round).
 
 ## 24. Cross-references
 

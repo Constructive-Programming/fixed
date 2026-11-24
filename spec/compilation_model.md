@@ -1,10 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.6
+**Status:** Draft v0.3.7
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-11-24
 
-**Changes from v0.3.5.** Statements of what is built, checked against the compiler at `ac2907f`; no rule changes. Rule CM3.5 cites the owner's decision of 2026-11-24 that parameterised immediates wait for the width witnesses and accessors. Rule CM5.4 notes that its premise "functions do not recurse" no longer holds, and what is built of the weight. Rules CM5.5 and CM5.7 say what is built: fusion, the `fip` versions, the copies of a loop for a known step, the build flags, the runtime linked as bitcode, internal linkage and `--stats`. Rule CM8.2 says what of the build commands is not built.
+**Changes from v0.3.6.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes.
 
 **Why this document exists.** Until v0.3 of `spec/memory_management.md` the compilation model was implicit: lowering monomorphised every function from `main`, and code that could not be monomorphised (higher-order code, separate compilation) was a special case handled by class witnesses. This document reverses the default. Every function has one **baseline** version that is polymorphic and passes witnesses, in the style of Neut. Specialised versions are an optimisation added where the compiler can identify the types, ownership and classes that matter. A package cannot know how the rest of the program uses an abstract type it declares, so a choice of representation that depends on that use is made when the application is linked, from summaries, and bound by the linker: **decide late, compile early** (§8). The decisions behind it are recorded in `docs/decisions/P1`–`P6`.
 
@@ -129,7 +129,11 @@ A value that representation selection makes `Inline` without being an immediate 
 
 Equality of two immediates of one type is not equality of their bits unless the type's `Eq` says so; the zero high bits only make the bits canonical.
 
-**Built today** (commits `8e8bcd6`, `6c3f118`, `e732747`, and `17503b5` for parameterised types; `compiler/src/main/scala/fixed/backend/Immediates.scala`; measured in `docs/baselines/runtime-2026-11-23-immediates.md`): the bit layout above, unchanged. A signed field is stored as its low bytes and read back by truncation to its type (and sign-extended when widened into a slot, Rule CM3.3); an `f32` is stored as its bits. A value whose type is an immediate is an `i64` in code that knows its type and in baseline code alike, built by shifts and ors and read by a shift and a truncation; baseline code receives the witness `imm` for it. Not built: the witnesses `imm1` to `imm8` and `width` (Rule CM4.1), and the accessors of Rule CM3.7, so a baseline version cannot lay out a parameterised type whose field's declared type mentions one of its type parameters, and treats every instance of it as a cell. Instead, the rule is applied at known arguments (`Tuple of (u32, u32)` is an immediate of width 8, `Maybe of u8` of width 2) only in a program none of whose code reached from `main` takes a witness (every generic function reached is a clone); otherwise every instance of such a type is a cell in the whole program, so no value ever crosses between the two layouts and none is converted. The owner decided on 2026-11-24 that this stays until the width witnesses of Rule CM4.1 and the accessors of Rule CM3.7 are built, so that baseline code handles the unboxed layout (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 13). `--no-specialise` reaches baseline versions, so it never has these immediates. Flat containers (Rule CM3.6) are not built either. An immediate, or a slot in a baseline version, that is the payload of an abortive operation travels as its 64 bits in the runtime's pointer-sized payload field, which the runtime never reads. The rule does not say what a type with more than 256 variants is, whose tag does not fit the low byte; the implementation makes it a cell (OQ-CM13).
+A signed field is stored as its low bytes and read back by truncation to its type (and sign-extended when widened into a slot, Rule CM3.3); an `f32` is stored as its bits. An immediate, or a slot in a baseline version, that is the payload of an abortive operation travels as its 64 bits in the runtime's pointer-sized payload field, which the runtime never reads. The rule does not say what a type with more than 256 variants is, whose tag does not fit the low byte; the implementation makes it a cell (OQ-CM13).
+
+**Parameterised types (owner's decision of 2026-11-24).** An instance of a parameterised type whose field's declared type mentions one of its type parameters is a cell in baseline code until the width witnesses of Rule CM4.1 and the accessors of Rule CM3.7 exist, so that baseline code handles the unboxed layout (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 13). In the meantime the rule is applied at known arguments (`Tuple of (u32, u32)` is an immediate of width 8, `Maybe of u8` of width 2) only in a program none of whose code reached from `main` takes a witness (every generic function reached is a clone). Otherwise every instance of such a type is a cell in the whole program, so no value ever crosses between the two layouts and none is converted.
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 6.
 
 The rule loses two things, accepted until a program shows they hurt: narrow fields are not packed inside a value that must be a cell (the allocator's rounding absorbs most of it), and nothing wider than 64 bits is an immediate (OQ-CM7).
 
@@ -364,7 +368,9 @@ score(f, key) = removed(f, key) × weight(f, key) ÷ size(f)
 
 Candidates are built in descending score order while the budget allows. Ties are broken by the canonical key order of Rule CM6.5. A candidate with `removed = 0` is never built.
 
-The premise that functions do not recurse no longer holds: structural recursion and recursion under `Diverge` are admitted (`spec/type_system.md` Rule 7.4.h), so the call graph may have cycles, on which `heat` as defined above has no value. How heat is carried round a cycle is not decided. **Built today** (`backend/Versions.scala`): the weight of a request is `8^d` of its own site, `d` capped at 20; heat is not built. The requests of a closure's code that has a direct copy (`spec/memory_management.md` §10.6) weigh nothing; the copy makes the same requests where the code runs.
+The premise that functions do not recurse no longer holds: structural recursion and recursion under `Diverge` are admitted (`spec/type_system.md` Rule 7.4.h), so the call graph may have cycles, on which `heat` as defined above has no value. How heat is carried round a cycle is not decided.
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4, deliverable "Specialiser".
 
 **Rounds.** Requests come from call sites in baseline versions and in clones already chosen. The specialiser works in rounds:
 
@@ -387,7 +393,9 @@ These are built whenever their conditions hold. They are not charged to the budg
 2. **`fip fn`.** A `fip fn` has one body: the version in which every part it reuses is exclusively owned (`spec/memory_management.md` Rule MM18.3). That version takes the place of the baseline version of Rule CM3.1, and its entry is the function's **exclusive entry**. Its **shared entry** is an adapter that copies the demanded part of each shared argument (`spec/quantities.md` Rule Q9.3) and then calls the body. Wherever these rules say a caller "calls the baseline version" because no clone fits, a caller of a `fip fn` calls the shared entry. The adapter is not `fip`; a caller that reaches a `fip fn` through its shared entry is not `fip` either, and the copy is reported (`spec/memory_management.md` §19) and warned in hot code (W110, Rule MM5.5).
 3. **What a `fip fn` body calls.** A clone that a call site inside a `fip fn` body requests is built whatever the budget, and is not charged. Without it the body would call a baseline version, whose witness operations and count tests are reference-count operations (Rule CM4.7), and the function would fail its contract in `--no-specialise` mode or once a callee's budget is spent. This is bounded: a clone forced in this way requests further clones of its own function as an ordinary candidate, not as a forced one.
 
-**Built today.** Fusion as `spec/type_system.md` Rule 7.4.b.1 says under "Built", unless `--no-fusion` turns it off for measurement. The `fip fn` body and its shared entry `f#shared`, and the clones the body requests, uncharged (`backend/Versions.scala`). Also uncharged and made in every build mode, `--no-specialise` included: the copies of a loop for a known step and the direct copies of the step's code (`spec/memory_management.md` §10.6), with no size limit. Two flags that bound and turn off those copies, `--max-step-inline-size=N` and `--no-step-copies`, are decided and not built (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 16).
+The owner decided two flags that bound and turn off the copies of a loop for a known step (`spec/memory_management.md` §10.6): `--max-step-inline-size=N` and `--no-step-copies` (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 16).
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 37 and 39, and the Phase 4 deliverable "Fold specializer".
 
 ### 5.6 Beyond the budget (Rule CM5.6)
 
@@ -406,7 +414,7 @@ Copying the demanded part of a shared value remains only inside the shared entry
 
 `--no-specialise` builds faster and gives the reference behaviour that Rule CM5.2 compares clones against. `--no-ownership-clones` exists for measurement: it separates what the type axis buys from what the ownership axis buys (Rule CM5.1); the clone report (Rule CM5.8) gives "no ownership clones" as the reason for each request it refused. Every mode produces a correct program.
 
-**Built today** (`Main.scala`). The package compile of one program, with no link step: `fixed compile <file> -o <out.ll>` and `fixed ship <file> -o <exe>`, with `--no-specialise`, `--budget <n>` and `--no-ownership-clones` as above. Two more flags turn an optimisation off for measurement, against the rules: `--no-frames` (every cell on the heap, `spec/memory_management.md` §5.3) and `--no-fusion` (`spec/type_system.md` Rule 7.4.b.1). `fixed ship` links the runtime into the program's module as bitcode before optimisation (`07d2a7f`), and every function but the entry `main` has internal linkage, so that the optimiser may inline, specialise and delete it (`c79cfef`). `fixed ship --stats` compiles in the runtime's counters (`32b1a32`) and keeps every function external, for `perf` and `objdump`.
+State of the implementation: `docs/plans/implementation-plan.md`, Phase status, row 4 (Code generation), and "The CLI" (commands and flags).
 
 ### 5.8 Reporting (Rule CM5.8)
 
@@ -594,7 +602,9 @@ The object code of a package refers to the witness operations, the table entries
 - A choice point selected at package compile (Rule CM8.1, case 3) is bound in the package's own object code.
 - "Late" means the application link. Binding at load time (shared libraries, plug-ins) is out of scope.
 
-A development build only binds symbols. A release build also builds clones (Rule CM8.7). The build kind is chosen by the command: `fixed ship` makes a development build and `fixed release` makes a release build, so that the standard loops read `fixed verify + ship` and `fixed verify + release`. `--keep-diagnostics` and `--budget <n>` refine a release build. There is no `--release` flag. (Owner's decision, fourth round of P6.) Not built: the application link, `fixed release`, `fixed verify` and `--keep-diagnostics`; `fixed ship` builds the one program it is given, and `pub` is `P099` (Rule CM6.2).
+A development build only binds symbols. A release build also builds clones (Rule CM8.7). The build kind is chosen by the command: `fixed ship` makes a development build and `fixed release` makes a release build, so that the standard loops read `fixed verify + ship` and `fixed verify + release`. `--keep-diagnostics` and `--budget <n>` refine a release build. There is no `--release` flag. (Owner's decision, fourth round of P6.)
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 3 and 7.
 ### 8.3 Usage summaries (Rule CM8.3)
 
 The interface tier of a package (Rule CM7.1) carries summaries that the application link combines without reading any body:

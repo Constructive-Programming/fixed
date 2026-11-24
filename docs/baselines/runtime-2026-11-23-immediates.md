@@ -18,7 +18,7 @@ after the rebase `points` runs 864,654,909 instructions by default and 910,664,4
 
 ## Layout measured (provisional, OQ-CM13)
 
-The draft layout of Rule CM3.5, unchanged (details in its "Built today" paragraph). `P` of `points`
+The draft layout of Rule CM3.5, unchanged (details: the rule, and `docs/plans/implementation-plan.md`, Phase 4.2, item 6). `P` of `points`
 is `x` in bits 0–31 and `y` in bits 32–63, no tag: `shift` compiles to two `trunc`/`add` pairs (the
 second after an `lshr` by 32), two `zext`s, a `shl` and an `or`, with no memory access.
 

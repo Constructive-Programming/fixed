@@ -110,12 +110,9 @@ gives the state of each phase, and the roadmap lives in the
   the other spec pages cross-reference it.
 - [Source, tests and quality gates](https://github.com/Constructive-Programming/fixed):
   the README documents the toolchain (scalafmt, scalafix, CPD, JMH)
-  and how to run it. The test suite runs all 11 programs under
-  `examples/` through the parser and the type checker. Examples `01`
-  to `06` type-check with no diagnostics; `01`, `03`, `04` and `05`
-  also compile to native code and run against pinned output
-  (`examples/golden/`). Examples `07` to `11` still have errors and do
-  not compile.
-- [Implementation plan][plan]: phases, milestones and open questions.
+  and how to run it.
+- [Implementation plan][plan]: phases, milestones, open questions, and
+  the state of the work (phases done, examples that compile, rules
+  built).
 
 [plan]: https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md

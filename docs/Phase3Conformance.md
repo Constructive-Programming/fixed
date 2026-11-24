@@ -6,10 +6,10 @@ item are in `docs/plans/phase-3-typer.md` §3.6–§3.9.
 
 ## Status
 
-- Examples `01`–`06` compile with no diagnostics (`CompilerSuite`).
-- Examples `07`–`11` still report errors. They use features outside Part A (props, struct literals,
-  `forall` / `implies`, satisfies bodies and more) or need the gaps below closed. At M5 they show
-  57 errors and 15 `T005` warnings in total; at `ac2907f`, 43 errors and 15 `T005` warnings.
+- The state of the examples: `docs/plans/implementation-plan.md`, "Phase status", row "Examples".
+- Examples `07`–`11` use features outside Part A (props, struct literals, `forall` / `implies`,
+  satisfies bodies and more) or need the gaps below closed. At M5 they showed 57 errors and 15
+  `T005` warnings in total.
 - Performance: the typer takes ~0.85 ms per corpus pass against ~0.18 ms for the parser. That is
   about 4.8×, against the plan's 2× target. See "Performance" below.
 

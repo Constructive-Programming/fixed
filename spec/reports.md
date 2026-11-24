@@ -1,10 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.10
+**Status:** Draft v0.2.11
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-11-24
 
-**Changes from v0.2.9.** Statements of what is built, checked against the compiler at `ac2907f`; no rule changes. Rule RP5.5: class `0` names the compiler's `T021`; class `99` names the check of structural recursion; a limit found by the typer ranks with one found by the namer; the compiler's `E` codes list `E066`, `E081` and `E102`; the owner's decision that `T015` becomes `E080` (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 5) is cited, not built.
+**Changes from v0.2.10.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes.
 
 **Why this document exists.** Both analyses were proposed as optional plugins. Both turned out to be things the compiler needs for itself: counters are the input of measured selection and specialisation (`spec/properties.md` Rule P7.9), and counting inhabitants is already done three times (exhaustiveness, generators, layout). They are therefore compiler passes with reports, and tools outside the compiler read those reports and the package interface. The decisions are recorded in `docs/decisions/P5-reports-and-tools.md`.
 
@@ -66,7 +66,7 @@ Instrumentation must not disable a mandatory specialisation (Rule CM5.5): a fuse
 - per prop with a polymorphic binder: the number of iterations each combination of satisfactions received (`spec/properties.md` Rule P5.3.b says sampling thins them; this shows by how much);
 - totals: regions executed over regions reachable, and declarations by specification status.
 
-`fixed verify` is planned, not built (`docs/plans/implementation-plan.md`); the report is specified here so that the counters and the statuses have one definition.
+This report is specified here so that the counters and the statuses have one definition. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 11 (`fixed verify`).
 
 ### 3.5 Counters as a generator input (Rule RP3.5)
 
@@ -269,7 +269,9 @@ The report is the place to see why a representation was chosen; it is not needed
 
 ### 5.5 Exit codes (Rule RP5.5)
 
-**Status: class list confirmed by the owner (2026-11-21), with `not supported yet` moved to `99`; number `13` is free** (`docs/decisions/P6-resolution-round-2026-11-20.md`, fourth round, decision 1). Built for the classes the compiler can reach today (`DiagCode.errorClass`, `Main.exitCode`); not built: the sum of commands `a + b`, and the classes of phases that do not exist yet.
+**Status: class list confirmed by the owner (2026-11-21), with `not supported yet` moved to `99`; number `13` is free** (`docs/decisions/P6-resolution-round-2026-11-20.md`, fourth round, decision 1).
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 18.
 
 The exit code is the first thing a tool reads from a run, so it is specified here, with the other things tools read. No spec specifies the command line as a whole (`spec/properties.md` Rule P7.6 gives the verification flags); `docs/plans/implementation-plan.md` lists the commands and flags.
 
@@ -305,7 +307,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 
 **Range.** Classes take the numbers `1` to `64`; `21` to `64` are free for classes added later, and `65` to `125` are not used. The shell reserves `126` and above (`126` cannot execute, `127` not found, `128 + n` killed by signal `n`), so a class never collides with them. A run killed by a signal shows the shell's code, not a class. The exit code of a program that `fixed ship` built is the program's own and is not covered here: a run-time abort, such as an unhandled `Overflow` at `main` (status `101`, `spec/effects.md` Rule E3.6.j), is not a class.
 
-**Classes and diagnostic codes.** A class is not computed from a code. Codes are grouped by origin: in the compiler, `E` for the scanner and a few later checks (`E066`, `E072`, `E081`, `E102`, `E110`), `P` for the parser, `T` for the typer and `B` for the backend (`compiler/src/main/scala/fixed/util/Reporter.scala`); in the specs, `E` codes, and `W` codes for warnings, by decade per document (`E06x` and `W060` satisfactions, selection and scope, `E07x` quantities, `E08x` effects, `E09x` patterns, `E10x` props, `E11x` memory, `E12x` cost). A class gathers codes by what the user must fix, which cuts across both: the `T` family spans six classes, and the `B` family two. Where the compiler and the specs number the same error differently (`T015` and `E080` for an undeclared effect, `T020` and `E091` for a match that is not exhaustive), both are in one class. The owner decided on 2026-11-24 that `T015` becomes `E080` (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 5); not built. Every code that is an error belongs to exactly one class, and a new code is given its class in this table when it is introduced.
+**Classes and diagnostic codes.** A class is not computed from a code. Codes are grouped by origin: in the compiler, `E` for the scanner and a few later checks (`E066`, `E072`, `E081`, `E102`, `E110`), `P` for the parser, `T` for the typer and `B` for the backend (`compiler/src/main/scala/fixed/util/Reporter.scala`); in the specs, `E` codes, and `W` codes for warnings, by decade per document (`E06x` and `W060` satisfactions, selection and scope, `E07x` quantities, `E08x` effects, `E09x` patterns, `E10x` props, `E11x` memory, `E12x` cost). A class gathers codes by what the user must fix, which cuts across both: the `T` family spans six classes, and the `B` family two. Where the compiler and the specs number the same error differently (`T015` and `E080` for an undeclared effect, `T020` and `E091` for a match that is not exhaustive), both are in one class. The owner decided on 2026-11-24 that `T015` becomes `E080` (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 5; state: `docs/plans/implementation-plan.md`, Phase 4.2, item 31). Every code that is an error belongs to exactly one class, and a new code is given its class in this table when it is introduced.
 
 ## 6. Open questions
 
