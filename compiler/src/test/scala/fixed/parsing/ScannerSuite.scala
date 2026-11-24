@@ -1,6 +1,6 @@
 package fixed.parsing
 
-import fixed.util.{Reporter, SourceFile}
+import fixed.util.{DiagCode, Reporter, SourceFile, Span}
 import munit.FunSuite
 
 class ScannerSuite extends FunSuite:
@@ -13,6 +13,10 @@ class ScannerSuite extends FunSuite:
 
   private def kinds(input: String): Seq[TokenKind] =
     scan(input)._1.map(_.kind)
+
+  /** The diagnostics of scanning `input`: code, span and message. */
+  private def diagnostics(input: String): Seq[(DiagCode, Span, String)] =
+    scan(input)._2.diagnostics.map(d => (d.code, d.span, d.message))
 
   test("empty input yields just EOF"):
     assertEquals(kinds(""), Seq(TokenKind.Eof))
@@ -33,7 +37,7 @@ class ScannerSuite extends FunSuite:
     assertEquals(ks, Seq(TokenKind.KwPart, TokenKind.UpperIdent, TokenKind.Eof))
 
   test("simple punctuation"):
-    val ks = kinds("( ) [ ] , : ;")
+    val ks = kinds("( ) [ ] { } @ , : ;")
     assertEquals(
       ks,
       Seq(
@@ -41,6 +45,9 @@ class ScannerSuite extends FunSuite:
         TokenKind.RParen,
         TokenKind.LBracket,
         TokenKind.RBracket,
+        TokenKind.LBrace,
+        TokenKind.RBrace,
+        TokenKind.At,
         TokenKind.Comma,
         TokenKind.Colon,
         TokenKind.Semicolon,
@@ -64,6 +71,17 @@ class ScannerSuite extends FunSuite:
         TokenKind.OrOr,
         TokenKind.BackArrow,
         TokenKind.Eof
+      )
+    )
+
+  test("a two-char operator spans both characters"):
+    val (toks, _) = scan("a->b")
+    assertEquals(
+      toks.map(t => (t.kind, t.span)).take(3),
+      Seq(
+        (TokenKind.LowerIdent, Span(0, 1)),
+        (TokenKind.Arrow, Span(1, 3)),
+        (TokenKind.LowerIdent, Span(3, 4))
       )
     )
 
@@ -101,6 +119,19 @@ class ScannerSuite extends FunSuite:
     )
     assertEquals(toks.take(4).map(_.lexeme), Seq("foo", "Bar", "baz_42", "_under"))
 
+  test("`_` not followed by a letter or `_` is Underscore"):
+    assertEquals(
+      kinds("_ _1 __x _"),
+      Seq(
+        TokenKind.Underscore,
+        TokenKind.Underscore,
+        TokenKind.IntLit,
+        TokenKind.LowerIdent,
+        TokenKind.Underscore,
+        TokenKind.Eof
+      )
+    )
+
   test("integer literal"):
     val (toks, _) = scan("42 0 1024")
     assertEquals(toks.take(3).map(_.kind), Seq(TokenKind.IntLit, TokenKind.IntLit, TokenKind.IntLit))
@@ -116,15 +147,24 @@ class ScannerSuite extends FunSuite:
     val ks = kinds("5.foo")
     assertEquals(ks, Seq(TokenKind.IntLit, TokenKind.Dot, TokenKind.LowerIdent, TokenKind.Eof))
 
+  test("an integer before a `.` at the end of input stays an integer"):
+    assertEquals(kinds("5."), Seq(TokenKind.IntLit, TokenKind.Dot, TokenKind.Eof))
+
   test("string literal"):
     val (toks, _) = scan(""""hello"""")
     assertEquals(toks.head.kind, TokenKind.StringLit)
     assertEquals(toks.head.lexeme, "hello")
 
   test("string literal with escapes"):
-    val (toks, _) = scan(""""a\nb\tc\\d\"e"""")
+    val (toks, rep) = scan(""""a\nb\tc\\d\"e\'f\rg"""")
     assertEquals(toks.head.kind, TokenKind.StringLit)
-    assertEquals(toks.head.lexeme, "a\nb\tc\\d\"e")
+    assertEquals(toks.head.lexeme, "a\nb\tc\\d\"e'f\rg")
+    assert(!rep.hasErrors)
+
+  test("an unknown escape is E006 over the escape, and keeps the escaped character"):
+    val (toks, _) = scan(""""a\qb"""")
+    assertEquals(toks.head.lexeme, "aqb")
+    assertEquals(diagnostics(""""a\qb""""), Seq((DiagCode.E006, Span(2, 4), "unknown escape sequence `\\q`")))
 
   test("char literal"):
     val (toks, _) = scan("'x'")
@@ -146,7 +186,7 @@ class ScannerSuite extends FunSuite:
     /** Expectation: foo NEWLINE bar EOF (the comment line produces no token). */
     assertEquals(ks, Seq(TokenKind.LowerIdent, TokenKind.Newline, TokenKind.LowerIdent, TokenKind.Eof))
 
-  test("simple block: colon opens, newline closes"):
+  test("a `:` before a deeper line opens a block; the end of input closes it"):
     val input =
       """fn f:
         |  x
@@ -272,21 +312,73 @@ class ScannerSuite extends FunSuite:
       )
     )
 
-  test("unterminated string emits an error"):
-    val (_, rep) = scan("\"open")
-    assert(rep.hasErrors)
+  test("an unterminated string is E007: up to the line end, or at the end of input"):
+    val (toks, rep) = scan("\"ab\nx")
+    assertEquals(
+      toks.map(t => (t.kind, t.span)),
+      Seq(
+        (TokenKind.StringLit, Span(0, 3)),
+        (TokenKind.Newline, Span(4, 4)),
+        (TokenKind.LowerIdent, Span(4, 5)),
+        (TokenKind.Eof, Span(5, 5))
+      )
+    )
+    assertEquals(
+      rep.diagnostics.map(d => (d.code, d.span, d.message)),
+      Seq((DiagCode.E007, Span(0, 3), "unterminated string literal — closing `\"` missing on this line"))
+    )
+    assertEquals(
+      diagnostics("\"open"),
+      Seq((DiagCode.E007, Span(0, 5), "unterminated string literal at end of input"))
+    )
 
-  test("tab character emits an error"):
-    val (_, rep) = scan("\tfoo")
-    assert(rep.hasErrors)
+  test("an unterminated char literal is E008: up to the line end, or at the end of input"):
+    assertEquals(diagnostics("'a\nx"), Seq((DiagCode.E008, Span(0, 2), "unterminated char literal")))
+    assertEquals(diagnostics("'a"), Seq((DiagCode.E008, Span(0, 2), "unterminated char literal at end of input")))
 
-  test("stray `&` errors"):
-    val (_, rep) = scan("a & b")
-    assert(rep.hasErrors)
+  test("a char literal that is not one character is E009"):
+    assertEquals(
+      diagnostics("'ab' ''"),
+      Seq(
+        (DiagCode.E009, Span(0, 4), "char literal must contain exactly one character (got 2)"),
+        (DiagCode.E009, Span(5, 7), "char literal must contain exactly one character (got 0)")
+      )
+    )
+
+  test("a tab is E001 at the tab"):
+    assertEquals(
+      diagnostics("\tfoo"),
+      Seq((DiagCode.E001, Span(0, 1), "tab character in source — Fixed v0.4.5 requires spaces for indentation"))
+    )
+
+  test("a stray `&` is E003 and one Error token; scanning goes on"):
+    val (toks, _) = scan("a & b")
+    assertEquals(
+      toks.map(_.kind),
+      Seq(TokenKind.LowerIdent, TokenKind.Error, TokenKind.LowerIdent, TokenKind.Eof)
+    )
+    assertEquals(diagnostics("a & b"), Seq((DiagCode.E003, Span(2, 3), "stray `&` (did you mean `&&`?)")))
+
+  test("an unexpected character is E004, a control character shown by its code point"):
+    assertEquals(
+      diagnostics("a # \u0001"),
+      Seq(
+        (DiagCode.E004, Span(2, 3), "unexpected character `#`"),
+        (DiagCode.E004, Span(4, 5), "unexpected character \\u0001")
+      )
+    )
+
+  test("a closing bracket that matches no open one is E005 and leaves the open one open"):
+    assertEquals(
+      diagnostics("a) (] )"),
+      Seq(
+        (DiagCode.E005, Span(1, 2), "unmatched closing bracket — expected to close `(` but bracket stack is empty"),
+        (DiagCode.E005, Span(4, 5), "unmatched closing bracket — expected to close `[` but bracket stack is `(`")
+      )
+    )
 
   /** Each example file in examples/<name>.fixed should scan to a token stream
-    * with balanced INDENT/DEDENT and no scanner errors. (Parser-level
-    * validation is Phase 2.M3+; this just exercises the scanner.)
+    * with balanced INDENT/DEDENT and no scanner errors.
     */
   private val exampleNames = Seq(
     "01_basics",
