@@ -1,9 +1,8 @@
 package fixed.backend
 
+import fixed.CompilationUnit
 import fixed.ast.Trees
 import fixed.qtt.HandlerKind
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
 
 /** Escape sets, lifetime classes, cohesive groups, garbage-free carry, handler kinds and fork
   * facts (`docs/plans/phase-3.4-qtt.md` 3.4.M4, `spec/memory_management.md` §5, §14.1, §20).
@@ -12,10 +11,7 @@ class MemorySuite extends munit.FunSuite:
 
   private val header = "use std.io.Console\n\ndata P:\n    P(a: u64, b: u64)\n\n"
 
-  private def unit(code: String): CompilationUnit =
-    val u = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", code)))
-    assert(!u.hasErrors, u.diagnostics)
-    u
+  private def unit(code: String): CompilationUnit = Native.compiled("<unit>", code)
 
   private def analysed(
       code: String,

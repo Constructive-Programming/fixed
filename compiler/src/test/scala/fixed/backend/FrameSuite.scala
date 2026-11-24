@@ -2,9 +2,6 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
-
 /** Frame cells: the data stack (`spec/memory_management.md` Rules MM6.1, MM6.2) in the runtime,
   * driven by hand-written LLVM IR (bump allocation over several chunks, a mark and a reset, the
   * counters, the checked build's poison), and what [[Frames]] places on it, in both build modes.
@@ -258,8 +255,7 @@ class FrameSuite extends munit.FunSuite:
   }
 
   /** The checked unit of the program at `path`. */
-  private def unit(path: Path) =
-    Compiler.compile(CompilationUnit(SourceFile.fromString(path.getFileName.toString, Files.readString(path))))
+  private def unit(path: Path) = Native.compiled(path.getFileName.toString, Files.readString(path))
 
   test("--no-frames keeps every cell on the heap"):
     val (mode, rest) = fixed.Main.modeOf(List("ship", "--no-frames", "x.fixed"))

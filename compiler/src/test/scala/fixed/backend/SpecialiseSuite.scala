@@ -2,8 +2,7 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler, Main}
+import fixed.{CompilationUnit, Main}
 
 /** Clones of the type axis chosen by score within one budget per function, shared with the
   * ownership axis (`spec/compilation_model.md` Rules CM5.3 to CM5.6, CM5.8), read from the Core of
@@ -13,10 +12,7 @@ class SpecialiseSuite extends munit.FunSuite:
 
   /** A program under test, compiled. */
   final private case class Program(source: String):
-    lazy val unit: CompilationUnit =
-      val u = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>.fixed", source)))
-      assert(!u.hasErrors, u.diagnostics)
-      u
+    lazy val unit: CompilationUnit = Native.compiled("<unit>.fixed", source)
 
     /** The program analysed at clone budget `budget`. */
     def at(budget: Int): Analysed =
@@ -110,7 +106,7 @@ class SpecialiseSuite extends munit.FunSuite:
 
   test("a fip body forces the clones it requests, whatever the budget, uncharged"):
     val a = Program(
-      "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
+      Native.listData +
         "fn left(x: A, y: A) -> A = x\n\nfip fn outer(xs: L) -> L = left(xs, L.E)\n\n" +
         "fn main() -> () with Console =\n    Console.printLine(match outer(L.C(1, L.E)):\n" +
         "        L.C(h, _) => h.show()\n        L.E => \"\")\n"
@@ -129,7 +125,7 @@ class SpecialiseSuite extends munit.FunSuite:
 
   test("polymorphic recursion below a fip fn forces one clone, not one per depth; the check reports the rest"):
     val a = Program(
-      "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\ndata W of A:\n    W(a: A)\n\n" +
+      Native.listData + "data W of A:\n    W(a: A)\n\n" +
         "fn grow(x: A, n: L) -> L =\n    match n:\n        L.E => n\n        L.C(_, t) => grow(W.W(x), t)\n\n" +
         "fip fn outer(xs: L) -> L = grow(xs, xs)\n\n" +
         "fn main() -> () with Console =\n    Console.printLine(match outer(L.E):\n" +

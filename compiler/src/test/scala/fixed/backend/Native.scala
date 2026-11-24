@@ -5,8 +5,30 @@ import java.nio.file.Path
 
 import scala.sys.process.{Process, ProcessLogger}
 
-/** Running a shipped executable with the runtime's counters on, and reading the IR it was built from. */
+import fixed.util.SourceFile
+import fixed.{CompilationUnit, Compiler}
+
+/** Compiling a test program, running it shipped with the runtime's counters on, reading its IR. */
 object Native:
+
+  /** `source` compiled as the file `name`; any error fails the test. */
+  def compiled(name: String, source: String): CompilationUnit =
+    val u = Compiler.compile(CompilationUnit(SourceFile.fromString(name, source)))
+    assert(!u.hasErrors, u.diagnostics)
+    u
+
+  /** The header of a test program on lists: `Console` and the list type `L`. */
+  val listData = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n"
+
+  /** `bump(xs)`: `xs` with its head plus one, rebuilt. */
+  val bump =
+    "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n"
+
+  /** `first(xs)`: the head of `xs`, or 0. */
+  val first = "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n"
+
+  /** [[listData]] with [[bump]] and [[first]]. */
+  val list = listData + bump + first
 
   /** Exit code, standard output, standard error of `exe` run with `stdin`. */
   def run(exe: Path, stdin: String = ""): (Int, String, String) =

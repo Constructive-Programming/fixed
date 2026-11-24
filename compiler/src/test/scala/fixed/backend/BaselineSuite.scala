@@ -2,8 +2,8 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
-import fixed.util.{DiagCode, SourceFile}
-import fixed.{CompilationUnit, Compiler}
+import fixed.CompilationUnit
+import fixed.util.DiagCode
 
 /** Baseline versions (`spec/compilation_model.md` Rule CM3.1) in the Core lowered with no clone
   * chosen (`--no-specialise`, and round 0 of the default mode): one version per polymorphic
@@ -15,10 +15,7 @@ class BaselineSuite extends munit.FunSuite:
 
   /** A program under test: its `source`, compiled under `name`. */
   final private case class Program(name: String, source: String):
-    lazy val unit: CompilationUnit =
-      val u = Compiler.compile(CompilationUnit(SourceFile.fromString(s"$name.fixed", source)))
-      assert(!u.hasErrors, u.diagnostics)
-      u
+    lazy val unit: CompilationUnit = Native.compiled(s"$name.fixed", source)
 
     /** Lowered with no clone (`--no-specialise`), with the lowering's bookkeeping. */
     def lowered(fusion: Boolean = true): (Lower, List[Fn]) =

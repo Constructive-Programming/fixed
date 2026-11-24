@@ -247,9 +247,7 @@ class WitnessSuite extends munit.FunSuite:
       "Res satisfies Result:\n    Good as ok\n    Bad as err\n\n" +
       "data Cmp:\n    Gt\n    Lt\n    Same\n\nCmp satisfies Ordering:\n    Lt as lt\n    Same as eq\n    Gt as gt\n\n" +
       "fn main() -> () = ()\n"
-    val u = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString("tables.fixed", src)))
-    assert(!u.hasErrors, u.diagnostics)
-    u
+    Native.compiled("tables.fixed", src)
 
   private def symbols = unit.symbols
   private def data(name: String, args: fixed.core.Type*) = TypeRef(symbols.scope(name), args.toList)

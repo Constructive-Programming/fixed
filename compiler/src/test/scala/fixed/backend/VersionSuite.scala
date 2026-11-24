@@ -1,7 +1,6 @@
 package fixed.backend
 
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
+import fixed.backend.Native.list
 
 /** Shared versions, exclusive clones under the clone budget, and closure entries
   * (`spec/quantities.md` Rule Q9.3, `spec/compilation_model.md` Rules CM5.3–CM5.6,
@@ -9,15 +8,10 @@ import fixed.{CompilationUnit, Compiler}
   */
 class VersionSuite extends munit.FunSuite:
 
-  private val list = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
-    "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
-    "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n"
-
   /** The analysed Core of `code` whose `main` prints `body`, with clone budget `budget`. */
   private def analyse(code: String, body: String, budget: Int = Versions.budget, ownership: Boolean = true): Analysed =
     val src = code + s"fn main() -> () with Console + Overflow =\n    Console.printLine(($body).show())\n"
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", src)))
-    assert(!unit.hasErrors, unit.diagnostics)
+    val unit = Native.compiled("<unit>", src)
     Backend.analyse(unit, budget, ownership).fold(ds => fail(s"lowering failed: $ds"), identity)
 
   private def core(code: String, body: String): List[Fn] = analyse(code, body).fns
@@ -123,7 +117,7 @@ class VersionSuite extends munit.FunSuite:
     */
   test("records: the clone of map for an exclusive tail part is requested, and unused by the loop"):
     val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "runtime", "records.fixed"))
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("records.fixed", src)))
+    val unit = Native.compiled("records.fixed", src)
     val map = "List of A.map[R]"
     val size =
       Core.lets(Backend.analyse(unit, fusion = false).fold(ds => fail(s"$ds"), _.fns).find(_.name == map).get.body).size

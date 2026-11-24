@@ -1,23 +1,17 @@
 package fixed.backend
 
+import fixed.backend.Native.list
 import fixed.core.render
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
 
 /** Demand inference over Core (`docs/plans/phase-3.4-qtt.md` 3.4.M2, `spec/quantities.md`
   * Rule Q4.1): per parameter, per part, with exclusivity lost to later uses, keeps and aliasing.
   */
 class DemandSuite extends munit.FunSuite:
 
-  private val list = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
-    "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
-    "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n"
-
   /** The demands of every function instance of `code` whose `main` prints `body`. */
   private def demands(code: String, body: String, effects: String = "Console + Overflow"): DemandTable =
     val src = code + s"fn main() -> () with $effects =\n    Console.printLine(($body).show())\n"
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", src)))
-    assert(!unit.hasErrors, unit.diagnostics)
+    val unit = Native.compiled("<unit>", src)
     val lower = Lower(unit)
     val fns = lower.program.fold(ds => fail(s"lowering failed: $ds"), identity)
     Demands.analyse(lower, fns, unit.symbols.render(_))._2
@@ -69,7 +63,7 @@ class DemandSuite extends munit.FunSuite:
     val src = code +
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(sum(upto(3).map((x) -> x + 1)).show())\n"
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", src)))
+    val unit = Native.compiled("<unit>", src)
 
     /** Unfused: [[Fusion]] would inline `sum` and build no list. */
     val t = Backend.analyse(unit, fusion = false).fold(ds => fail(s"lowering failed: $ds"), _.demands)

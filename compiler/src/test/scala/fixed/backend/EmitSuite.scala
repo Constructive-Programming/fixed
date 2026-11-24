@@ -3,7 +3,6 @@ package fixed.backend
 import java.nio.file.Path
 
 import fixed.util.{DiagCode, SourceFile}
-import fixed.{CompilationUnit, Compiler}
 
 /** Programs (examples, benchmarks and small inline ones) through the whole slice pipeline: check, lower, emit, `clang`, run. Each run
   * compares standard output and checks the runtime's counters: every allocation is freed
@@ -503,18 +502,14 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     check("order", src, "a\nb\ncall\n3\n")
 
   test("a shared list passed to a reusing function is left intact (shared version, 3.4.M3)"):
-    val src = header + "data L:\n    E\n    C(h: u64, t: L)\n\n" +
-      "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
-      "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n" +
+    val src = Native.list +
       "fn main() -> () with Console + Overflow =\n    let a = L.C(1, L.C(2, L.E))\n    let b = bump(a)\n" +
       "    Console.printLine(first(a).show())\n    Console.printLine(first(b).show())\n"
     val counts = check("shared_bump", src, "1\n2\n")
     modes.foreach(m => assertEquals(sites(counts(m)).init, List(0L, 0L, 1L), m))
 
   test("past the clone budget the caller calls the shared version (Rule CM5.6)"):
-    val src = header + "data L:\n    E\n    C(h: u64, t: L)\n\n" +
-      "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
-      "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n" +
+    val src = Native.list +
       "fn three(a: L, b: L, c: L) -> u64 with Overflow = first(bump(a)) + first(bump(b)) + first(bump(c))\n\n" +
       "fn drive(a: L, b: L, c: L) -> u64 with Overflow =\n" +
       "    three(a, b, c) + three(a, b, L.E) + three(a, L.E, c) + three(L.E, b, c) + three(L.E, L.E, L.E)\n" +
@@ -534,16 +529,12 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     assertEquals(threes(tight), List(true, true, true, false, false))
 
   test("a shared value passed to a fip function is copied by its shared entry, and the copy freed (Rule CM5.5)"):
-    val src = header + "data L:\n    E\n    C(h: u64, t: L)\n\n" +
-      "fip fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
-      "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n" +
+    val src = Native.listData + "fip " + Native.bump + Native.first +
       "fn main() -> () with Console + Overflow =\n    let a = L.C(1, L.C(2, L.E))\n" +
       "    Console.printLine(first(bump(a)).show())\n    Console.printLine(first(a).show())\n"
     check("fip_copy", src, "2\n1\n")
 
-  private val cells = header + "data L:\n    E\n    C(h: u64, t: L)\n\n" +
-    "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n" +
-    "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n" +
+  private val cells = Native.list +
     "fn rest(xs: L) -> L =\n    match xs:\n        L.C(_, t) => t\n        L.E => L.E\n\n"
 
   test("a value and a part of it passed to one call stay intact (3.4.M6, Rule Q9.4)"):
@@ -696,7 +687,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val src = header + "fn pick(xs: List of A, d: A) -> A = xs.fold(d, (acc, x) -> x)\n\n" +
       "fn main() -> () with Console =\n    Console.printLine(pick([\"a\".concat(\"b\")], \"c\"))\n" +
       "    Console.printLine([1, 2].fold(0, (s, i) -> pick([i], s)).show())\n"
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromString("one_clone.fixed", src)))
+    val unit = Native.compiled("one_clone.fixed", src)
     val fns = Backend.analyse(unit).fold(ds => fail(s"$ds"), _.fns)
     val one = Mode(fns.find(_.name == "pick").fold(0)(f => Core.lets(f.body).size))
     val (code, out, err) = run("one_clone", src, "", one)

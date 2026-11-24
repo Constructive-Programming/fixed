@@ -2,9 +2,6 @@ package fixed.backend
 
 import java.nio.file.Path
 
-import fixed.util.SourceFile
-import fixed.{CompilationUnit, Compiler}
-
 /** Building and running programs through the whole slice pipeline, for [[EmitSuite]] and
   * [[ArithmeticRunSuite]]. The tests need `clang` and fail, not skip, without it.
   */
@@ -16,16 +13,12 @@ trait EmitHarness:
   /** The build modes every program runs in (Rule CM5.7). */
   protected val modes = List(Mode.Default, Mode.NoSpecialise)
 
-  /** The default mode without fusion ([[Fusion]]): the programs of `bench/runtime` and of `modes`
-    * also run in it, and must print the same.
-    */
+  /** The default mode without [[Fusion]]: the programs of `bench/runtime` and `modes` print the same in it. */
   protected val unfused = Mode.Default.copy(fusion = false)
 
   /** The LLVM IR of `source` in build mode `mode`, or the backend's diagnostics. */
   protected def lowered(name: String, source: String, mode: Mode = Mode.Default) =
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromString(s"$name.fixed", source)))
-    assert(!unit.hasErrors, unit.diagnostics)
-    Backend.compile(unit, mode)
+    Backend.compile(Native.compiled(s"$name.fixed", source), mode)
 
   /** LLVM IR for `source` in build mode `mode`. */
   protected def ir(name: String, source: String, mode: Mode): String =

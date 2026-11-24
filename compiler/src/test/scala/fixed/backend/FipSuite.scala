@@ -2,25 +2,19 @@ package fixed.backend
 
 import java.nio.file.{Files, Path}
 
+import fixed.CompilationUnit
 import fixed.ast.Trees
-import fixed.util.{DiagCode, SourceFile}
-import fixed.{CompilationUnit, Compiler}
+import fixed.backend.Native.bump
+import fixed.util.DiagCode
 
 /** The `fip` contract and the memory report (`docs/plans/phase-3.4-qtt.md` 3.4.M5,
   * `spec/memory_management.md` §18–§19).
   */
 class FipSuite extends munit.FunSuite:
 
-  private val list = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\ndata P:\n    P(a: u64, b: u64)\n\n" +
-    "fn first(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n"
+  private val list = Native.listData + "data P:\n    P(a: u64, b: u64)\n\n" + Native.first
 
-  private val bump =
-    "fn bump(xs: L) -> L with Overflow =\n    match xs:\n        L.C(h, t) => L.C(h + 1, t)\n        L.E => L.E\n\n"
-
-  private def unit(src: String): CompilationUnit =
-    val u = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>", src)))
-    assert(!u.hasErrors, u.diagnostics)
-    u
+  private def unit(src: String): CompilationUnit = Native.compiled("<unit>", src)
 
   /** The `fip` violations of `code` whose `main` prints `body`, as their rule items. */
   private def violations(code: String, body: String, effects: String = "Console + Overflow"): List[String] =
