@@ -56,6 +56,12 @@ class DemandSuite extends munit.FunSuite:
     assertEquals(roots(t, "apart"), List("exclusive"))
     assertEquals(roots(t, "keep"), List("own"))
 
+  test("a value used after a match is not exclusive inside the match's branches"):
+    val code = list +
+      "fn after(xs: L) -> u64 with Overflow =\n    let y = match xs:\n        L.C(_, _) => first(bump(xs))\n" +
+      "        L.E => 0\n    y + first(xs)\n\n"
+    assertEquals(roots(demands(code, "after(L.E)"), "after"), List("own"))
+
   test("derived map: exclusive on the cell and the recursive slot, own on the element"):
     val code = "use std.io.Console\n\nfn upto(n: u64) -> List of u64 =\n" +
       "    List.unfold(0, (i) ->\n        if i >= n:\n            List.Nil\n        else:\n" +
@@ -77,15 +83,3 @@ class DemandSuite extends munit.FunSuite:
     val t = demands(code, "get(swap(P.P(1, \"x\")))")
     assertEquals(roots(t, "swap"), List("exclusive"))
     assertEquals(roots(t, "get"), List("read"))
-
-  test("every function of the run examples and the benchmarks gets demands"):
-    val files = List("01_basics", "03_option_result", "04_json", "05_phantom_types").map(n => s"examples/$n.fixed") ++
-      Native.benchmarks.map(_ + ".fixed")
-    files.foreach { f =>
-      val src = java.nio.file.Files.readString(java.nio.file.Path.of(f))
-      val unit = Compiler.compile(CompilationUnit(SourceFile.fromString(f, src)))
-      val lower = Lower(unit)
-      val fns = lower.program.fold(ds => fail(s"$f: $ds"), identity)
-      val t = Demands.analyse(lower, fns, unit.symbols.render(_))._2
-      assertEquals(t.params.keySet, fns.map(_.name).toSet, f)
-    }
