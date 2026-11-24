@@ -108,7 +108,7 @@ match pair:
 
 **Rule M3.5 (Tuple arity):** the tuple pattern's arity must match the scrutinee's tuple arity. A tuple has exactly two elements (`spec/type_system.md` Rule 5.12): a tuple pattern of three or more elements is `error[T031]`. Parentheses around one pattern without a comma group it: `(p)` is `p`, and `()` is the unit pattern.
 
-The owner decided on 2026-11-24 that a one-element tuple `(p,)` is to be `T031` too, and that the grammar keeps the form so that the message can be given (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 11).
+A one-element tuple pattern `(p,)` is `T031` too, and the grammar keeps the form so that the message can be given (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 11).
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 34.
 

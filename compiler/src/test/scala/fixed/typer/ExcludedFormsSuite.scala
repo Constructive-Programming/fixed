@@ -33,6 +33,12 @@ class ExcludedFormsSuite extends munit.FunSuite:
       List("(u64, u64, u64)", "(a, b, c)", "(1, 2, 3, 4)").map(at => (DiagCode.T031, tuples.indexOf(at), t031))
     )
 
+  test("Rule 5.12: `(e,)`, `(p,)` and `(T,)` are T031, not a tuple of one; `()` and `(x)` are not"):
+    val ones = "fn f(x: u64, _y: (u64,)) -> u64 =\n    let _t = (x,)\n    match (x, x):\n        (a,) => a\n"
+    val t031 = "a tuple has exactly two elements; without the comma, `(x)` is `x`"
+    assertEquals(diags(ones), List("(u64,)", "(x,)", "(a,)").map(at => (DiagCode.T031, ones.indexOf(at), t031)))
+    assertEquals(diags("fn g(x: u64) -> u64 =\n    let _u = ()\n    (x)\n"), Nil)
+
   test("Rule 5.12: doubled parentheses keep a tuple inside an `of` argument list or a parameter list"):
     val triples = "data Box of A: B(v: A)\nfn k(_x: Box of ((u64, u64, u64))) -> u64 = 0\n" +
       "fn m(_g: ((u64, u64, u64)) -> u64) -> u64 = 0\n"

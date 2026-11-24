@@ -220,8 +220,9 @@ object Typer:
         (Ranges.ident(s1, t), ty)
       case Trees.TupleExpr(elems, _) =>
         val (s2, ts) = typedAll(s, elems)
-        if ts.sizeIs > 2 then (s2.error(DiagCode.T031, tree.span, Namer.tupleSize), Type.NeverType)
-        else (s2, Type.TupleType(ts))
+        Namer.tupleArity(ts.size) match
+          case Some(m) => (s2.error(DiagCode.T031, tree.span, m), Type.NeverType)
+          case None    => (s2, Type.TupleType(ts))
       case t: Trees.BinOp             => typedBinOp(s, t, pt)
       case t: Trees.UnaryOp           => typedUnaryOp(s, t, pt)
       case t: Trees.Apply             => typedApply(s, t)

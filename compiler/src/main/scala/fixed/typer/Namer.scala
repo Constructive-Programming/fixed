@@ -18,6 +18,11 @@ object Namer:
   /** `T031` (Rule 5.12): a tuple expression, pattern or type with more than two elements. */
   private[typer] val tupleSize = "a tuple has two elements; declare a data type with named fields"
 
+  /** `T031` for a tuple expression, pattern or type of `n` elements: one (`(e,)`) or more than two. */
+  private[typer] def tupleArity(n: Int): Option[String] =
+    if n == 1 then Some("a tuple has exactly two elements; without the comma, `(x)` is `x`")
+    else Option.when(n > 2)(tupleSize)
+
   /** `T032` (`spec/stdlib.md` §4.9): the names of the 128-bit integer types are reserved. */
   private[typer] def reserved(name: String): Option[String] =
     Option.when(name == "i128" || name == "u128")(s"$name is reserved; the widest integer type is i64")
@@ -351,8 +356,9 @@ object Namer:
         arrow(c2, Type.TupleType(params), r, withClause)
       case Trees.TupleArrowLhs(types, span) =>
         val (c1, ts) = mapAccum(c, types)(typeOf)
-        if ts.sizeIs > 2 then (c1.error(DiagCode.T031, span, tupleSize), Type.NeverType)
-        else (c1, Type.TupleType(ts))
+        tupleArity(ts.size) match
+          case Some(m) => (c1.error(DiagCode.T031, span, m), Type.NeverType)
+          case None    => (c1, Type.TupleType(ts))
       case Trees.CapType(spec, _) =>
         spec match
           case None                               => (c, Type.CapType(None))

@@ -454,7 +454,7 @@ has it. The spec text follows in the work that builds each one, unless the entry
     clause wins in both cases (the compiler today lets the last `return` win). Clauses that differ
     by a typed parameter (Rule E6.1.a) stay legal. Built.
 11. **One-element tuple.** `(e,)` and `(p,)` are `T031`, "a tuple has exactly two elements"; the
-    grammar keeps the form so that the message can be given. Not built.
+    grammar keeps the form so that the message can be given. Built.
 12. **Parsing numbers.** Decimal digits only, the whole string; leading zeros are accepted; a
     sign, white space and the empty string are errors. Parsing leaves the prelude: the standard
     library gets `cap Parseable` with a satisfaction for every numeric type, and `builtin.parseU64`
