@@ -2,7 +2,9 @@
  * The accumulator is a struct value; Fixed rebuilds it as a record, one heap cell reused each step. */
 #include "bench.h"
 
-struct acc { uint64_t n, s; };
+struct acc {
+    uint64_t n, s;
+};
 
 static struct acc step(struct acc a, uint64_t i) { return (struct acc){a.n + 1, (a.s * 31 + i) % 1000003}; }
 

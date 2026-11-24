@@ -2,7 +2,10 @@
  * original is shared), which is folded to a checksum (starting at the round's index) and freed. */
 #include "bench.h"
 
-struct list { uint64_t head; struct list *tail; };
+struct list {
+    uint64_t head;
+    struct list *tail;
+};
 
 static struct list *upto(uint64_t n) {
     struct list *head = NULL, **tail = &head;

@@ -2,7 +2,11 @@
  * summed and freed, then the original counted and freed. An empty tree is NULL. */
 #include "bench.h"
 
-struct tree { struct tree *left; uint64_t v; struct tree *right; };
+struct tree {
+    struct tree *left;
+    uint64_t v;
+    struct tree *right;
+};
 
 static struct tree *build(uint64_t i, uint64_t n) {
     if (i >= n) return NULL;

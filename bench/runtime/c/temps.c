@@ -2,7 +2,9 @@
  * value (Fixed places it on its frame); the list is a counted loop, fused in Fixed too. */
 #include "bench.h"
 
-struct box3 { uint64_t a, b, c; };
+struct box3 {
+    uint64_t a, b, c;
+};
 
 static struct box3 make(uint64_t i) { return (struct box3){i, i + 1, i % 5}; }
 

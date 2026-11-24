@@ -4,8 +4,14 @@
  * conversion in Fixed, which has none) is a cast. */
 #include "bench.h"
 
-struct wide { uint64_t head; struct wide *tail; };
-struct narrow { uint32_t head; struct narrow *tail; };
+struct wide {
+    uint64_t head;
+    struct wide *tail;
+};
+struct narrow {
+    uint32_t head;
+    struct narrow *tail;
+};
 
 static uint64_t total_wide(const struct wide *xs) {
     uint64_t a = 0;

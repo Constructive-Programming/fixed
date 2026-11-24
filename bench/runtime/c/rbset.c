@@ -4,7 +4,12 @@
  * Fixed too). An empty tree is NULL. */
 #include "bench.h"
 
-struct set { bool red; struct set *l; uint64_t k; struct set *r; };
+struct set {
+    bool red;
+    struct set *l;
+    uint64_t k;
+    struct set *r;
+};
 
 static bool is_red(const struct set *t) { return t && t->red; }
 

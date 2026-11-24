@@ -3,9 +3,14 @@
  * counted conversion in Fixed, which has none) is a cast; the rounds are a counted loop. */
 #include "bench.h"
 
-struct p { uint32_t x, y; };
+struct p {
+    uint32_t x, y;
+};
 
-struct list { struct p head; struct list *tail; };
+struct list {
+    struct p head;
+    struct list *tail;
+};
 
 static struct p shift(struct p p) { return (struct p){p.x + 1, p.y + 2}; }
 

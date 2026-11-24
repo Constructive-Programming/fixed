@@ -2,7 +2,10 @@
  * the rest of the list from each node (the `para` step folds the original rest). */
 #include "bench.h"
 
-struct list { uint64_t head; struct list *tail; };
+struct list {
+    uint64_t head;
+    struct list *tail;
+};
 
 static void run(void) {
     uint64_t n = read_size(), acc = 0;

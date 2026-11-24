@@ -2,7 +2,9 @@
  * and freed. A leaf is NULL, as Fixed's `Leaf` is a static value. */
 #include "bench.h"
 
-struct tree { struct tree *left, *right; };
+struct tree {
+    struct tree *left, *right;
+};
 
 static struct tree *make(uint64_t d) {
     if (d == 0) return NULL;

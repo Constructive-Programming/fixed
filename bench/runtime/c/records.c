@@ -4,7 +4,12 @@
  * and rebuilds it in place, which inline layout would remove. The note is a static string. */
 #include "bench.h"
 
-struct order { uint64_t id; double price; uint64_t qty; const char *note; };
+struct order {
+    uint64_t id;
+    double price;
+    uint64_t qty;
+    const char *note;
+};
 
 static struct order discount(struct order o) {
     return (struct order){o.id, o.qty > 3 ? o.price * 0.9 : o.price, o.qty, o.note};
@@ -30,8 +35,10 @@ static void print_f64(double v) {
     snprintf(buf, sizeof buf, "%.*e", prec - 1, v);
     int exp10 = (int)strtol(strchr(buf, 'e') + 1, NULL, 10);
     int decimals = prec - 1 - exp10 < 1 ? 1 : prec - 1 - exp10;
-    if (exp10 < -4 || exp10 > 15) printf("%s\n", buf);
-    else printf("%.*f\n", decimals, v);
+    if (exp10 < -4 || exp10 > 15)
+        printf("%s\n", buf);
+    else
+        printf("%.*f\n", decimals, v);
 }
 
 static void run(void) {

@@ -3,7 +3,11 @@
  * node points to a closure cell. `upto(n).fold` is a counted loop (fused in Fixed too). */
 #include "bench.h"
 
-struct op { uint64_t (*f)(uint64_t c, uint64_t v); uint64_t c; struct op *next; };
+struct op {
+    uint64_t (*f)(uint64_t c, uint64_t v);
+    uint64_t c;
+    struct op *next;
+};
 
 static uint64_t add(uint64_t c, uint64_t v) { return (v + c) % 1000003; }
 static uint64_t mul(uint64_t c, uint64_t v) { return v * c % 1000003; }
