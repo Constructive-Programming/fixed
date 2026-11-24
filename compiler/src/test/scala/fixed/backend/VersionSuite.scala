@@ -156,6 +156,25 @@ class VersionSuite extends munit.FunSuite:
     assert(calls(a.fns, "outer").contains(clone(a.fns, "pass")), calls(a.fns, "outer"))
     assertEquals(a.candidates("pass").map(c => (c.reason, c.charged)), List(("", false)))
 
+  test("Rule CM5.4's ranking: by removed × weight, ties by key text, a key that removes nothing refused first"):
+    val removed = Map("a" -> 1, "b" -> 2, "c" -> 1, "z" -> 0)
+    val open = Map("a" -> 4L, "b" -> 1L, "c" -> 4L, "z" -> 9L)
+    val rank = (charges: Versions.Charges) => Versions.rank(open, removed, identity, charges)
+    assertEquals(
+      rank(Versions.Charges(size = 3, spent = 0, budget = 9)),
+      (List("a", "c", "b"), Map("z" -> "removed = 0"))
+    )
+
+    /** One clone fits after the 3 already charged; then the budget is exhausted. */
+    assertEquals(
+      rank(Versions.Charges(size = 3, spent = 3, budget = 8)),
+      (List("a"), Map("c" -> "budget exhausted", "b" -> "budget exhausted", "z" -> "removed = 0"))
+    )
+    assertEquals(
+      rank(Versions.Charges(size = 10, spent = 0, budget = 9)),
+      (Nil, Map("a" -> "larger than B", "c" -> "larger than B", "b" -> "larger than B", "z" -> "removed = 0"))
+    )
+
   test("every closure's primary entry is its shared code; an exclusive entry is a built clone"):
     val code = "use std.io.Console\n\nfn apply(f: u64 -> u64, x: u64) -> u64 = f(x)\n\n"
     val fns = core(code, "apply((x) -> x + 1, 2)")

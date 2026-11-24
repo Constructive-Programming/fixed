@@ -30,10 +30,10 @@ object Specialise:
   )
 
   def apply(unit: CompilationUnit, budget: Int, fusion: Boolean = true): Either[List[Diagnostic], Result] =
-    val narrow = () => round(unit, budget, Set.empty, Set.empty, fusion, wide = false)
+    val narrow = () => rounds(unit, budget, fusion, wide = false)
     if budget == 0 then narrow()
     else
-      round(unit, budget, Set.empty, Set.empty, fusion, wide = true) match
+      rounds(unit, budget, fusion, wide = true) match
         case Right(r) if !r.lower.widened || monomorphic(r) => Right(r)
         case _                                              => narrow()
 
@@ -48,55 +48,64 @@ object Specialise:
       !r.lower.baselines(f.name) && !(f.params ++ Core.lets(f.body).map(_._1)).exists(_.ctype == CType.Witness)
     )
 
-  /** One round, with the keys `chosen` so far, among them the mandatory ones `forced`; `wide` as [[monomorphic]]. */
-  private def round(
+  /** The rounds, from no key chosen to the first that chooses nothing new; `wide` as [[monomorphic]]. */
+  private def rounds(
       unit: CompilationUnit,
       budget: Int,
-      chosen: Set[(String, String)],
-      forced: Set[(String, String)],
       fusion: Boolean,
       wide: Boolean
   ): Either[List[Diagnostic], Result] =
-    val lower = Lower(unit, chosen, fusion, wide)
-    lower.program.flatMap { fns =>
-      val byName = fns.map(f => f.name -> f).toMap
-      val depth = Versions.depths(fns)
-      val creators = fns.flatMap(f => built(f).map(_ -> f.name)).groupMap(_._1)(_._2)
-      val creator = creators.view.mapValues(_.head).toMap
-      def mandatory(f: String): Boolean =
-        lower.fips.contains(f) || lower.typeClones.get(f).exists(forced) || creators.getOrElse(f, Nil).exists(mandatory)
 
-      /** The function whose clone `f`'s code is part of, if any. */
-      def cloneOf(f: String): Option[String] =
-        lower.typeClones.get(f).map(_._1).orElse(creator.get(f).flatMap(cloneOf))
-      val requests = lower.requests.toList
+    /** One round, with the keys `chosen` so far, among them the mandatory ones `forced`. */
+    def round(chosen: Set[(String, String)], forced: Set[(String, String)]): Either[List[Diagnostic], Result] =
+      val lower = Lower(unit, chosen, fusion, wide)
+      lower.program.flatMap { fns =>
+        val byName = fns.map(f => f.name -> f).toMap
+        val depth = Versions.depths(fns)
+        val creators = fns.flatMap(f => built(f).map(_ -> f.name)).groupMap(_._1)(_._2)
+        val creator = creators.view.mapValues(_.head).toMap
+        def mandatory(f: String): Boolean =
+          lower.fips.contains(f) || lower.typeClones.get(f).exists(forced) ||
+            creators.getOrElse(f, Nil).exists(mandatory)
 
-      /** A mandatory clone's request for a clone of its own function is not mandatory, so that
-        * polymorphic recursion does not force clones without end. ponytail: mutual polymorphic
-        * recursion below a `fip fn` still does; bound the chain's depth if a program needs it.
-        */
-      val force = forced ++ requests.collect {
-        case r if mandatory(r.owner) && !cloneOf(r.owner).contains(r.of) => (r.of, r.key)
-      }
-      val weights =
-        requests.groupMapReduce(r => (r.of, r.key))(r => Versions.weight(depth.getOrElse(r.owner, 0)))(_ + _)
-      val families = weights.keys.map(_._1).toList.distinct.sorted
-      val size = families.map(f => f -> Core.lets(byName(f).body).size).toMap
-      val removals = families.map(f => f -> removed(byName(f), byName)).toMap
-      val spent = families.map(f => f -> chosen.count(k => k._1 == f && !force(k)) * size(f)).toMap
-      val decided = families.map { f =>
-        val open = weights.keys.filter(k => k._1 == f && !chosen(k) && !force(k)).toList
-        f -> Versions.rank(open, _ => removals(f), weights, _._2, size(f), spent(f), budget)
-      }
-      val next = decided.flatMap(_._2._1).toSet ++ (force -- chosen)
-      if next.nonEmpty then round(unit, budget, chosen ++ next, force, fusion, wide)
-      else
-        val candidates = decided.map { (f, choice) =>
-          val keys = weights.keys.filter(_._1 == f).toList.sortBy(_._2)
-          f -> keys.map(k => Candidate(k._2, removals(f), weights(k), choice._2.getOrElse(k, ""), charged = !force(k)))
+        /** The function whose clone `f`'s code is part of, if any. */
+        def cloneOf(f: String): Option[String] =
+          lower.typeClones.get(f).map(_._1).orElse(creator.get(f).flatMap(cloneOf))
+        val requests = lower.requests.toList
+
+        /** A mandatory clone's request for a clone of its own function is not mandatory, so that
+          * polymorphic recursion does not force clones without end. ponytail: mutual polymorphic
+          * recursion below a `fip fn` still does; bound the chain's depth if a program needs it.
+          */
+        val force = forced ++ requests.collect {
+          case r if mandatory(r.owner) && !cloneOf(r.owner).contains(r.of) => (r.of, r.key)
         }
-        Right(Result(lower, fns, candidates.toMap, spent))
-    }
+        val weights =
+          requests.groupMapReduce(r => (r.of, r.key))(r => Versions.weight(depth.getOrElse(r.owner, 0)))(_ + _)
+        val families = weights.keys.map(_._1).toList.distinct.sorted
+        val size = families.map(f => f -> Core.lets(byName(f).body).size).toMap
+        val removals = families.map(f => f -> removed(byName(f), byName)).toMap
+        val spent = families.map(f => f -> chosen.count(k => k._1 == f && !force(k)) * size(f)).toMap
+        val decided = families.map { f =>
+          val open = weights.filter((k, _) => k._1 == f && !chosen(k) && !force(k))
+          f -> Versions.rank(
+            open,
+            _ => removals(f),
+            _._2,
+            Versions.Charges(size = size(f), spent = spent(f), budget = budget)
+          )
+        }
+        val next = decided.flatMap(_._2._1).toSet ++ (force -- chosen)
+        if next.nonEmpty then round(chosen ++ next, force)
+        else
+          val candidates = decided.map { (f, choice) =>
+            val keys = weights.keys.filter(_._1 == f).toList.sortBy(_._2)
+            f ->
+              keys.map(k => Candidate(k._2, removals(f), weights(k), choice._2.getOrElse(k, ""), charged = !force(k)))
+          }
+          Right(Result(lower, fns, candidates.toMap, spent))
+      }
+    round(Set.empty, Set.empty)
 
   /** The closures, `handle` subjects and fused loops ([[Fusion]]) whose code is part of `f`'s. */
   private def built(f: Fn): List[String] =

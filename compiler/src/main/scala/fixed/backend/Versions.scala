@@ -178,11 +178,12 @@ final class Versions(
 
   private def choose(f: String): List[Key] =
     val size = Core.lets(byName(f).body).size
-    val open = weights.keys.filter(k => family(k._1) == f && !clones(k) && !unused(k)).toList
+    val open = weights.filter((k, _) => family(k._1) == f && !clones(k) && !unused(k))
     val already = clones.count(c => family(c._1) == f && !forced(c)) * size + spent.getOrElse(f, 0)
     val (chosen, why) =
-      if ownership then Versions.rank(open, removed, weights, keyText, size, already, budget)
-      else (Nil, open.map(_ -> "no ownership clones").toMap)
+      if ownership then
+        Versions.rank(open, removed, keyText, Versions.Charges(size = size, spent = already, budget = budget))
+      else (Nil, open.keys.map(_ -> "no ownership clones").toMap)
     reasons ++= why
     chosen
 
@@ -427,29 +428,28 @@ object Versions:
   /** The reference clone budget of Rule CM5.3, in Core `let`s. */
   val budget: Int = 512
 
-  /** Rule CM5.4's choice among one function's `candidates`, of baseline size `size`, whose clones
-    * already built are charged `spent`: in descending order of `removed × weight` (the divisor
-    * `size` is the same for all), ties by key text, each chosen while the charges stay within
-    * `budget` (Rule CM5.3). The candidates chosen, in that order, and why each other one was not.
-    */
+  /** Rule CM5.4's choice among a function's candidates `open`, with their weights: by descending `removed × weight`,
+    * ties by key text, while `charges` allow. Those chosen, in that order, and why each other one was not. */
   def rank[K](
-      candidates: List[K],
+      open: collection.Map[K, Long],
       removed: K => Int,
-      weight: K => Long,
       text: K => String,
-      size: Int,
-      spent: Int,
-      budget: Int
+      charges: Charges
   ): (List[K], Map[K, String]) =
-    candidates.sortBy(k => (-removed(k) * weight(k), text(k))).foldLeft((List.empty[K], Map.empty[K, String])) {
-      case ((chosen, why), k) =>
-        val reason =
-          if removed(k) == 0 then "removed = 0"
-          else if size > budget then "larger than B"
-          else if spent + (chosen.size + 1) * size > budget then "budget exhausted"
-          else ""
-        if reason.isEmpty then (chosen :+ k, why) else (chosen, why.updated(k, reason))
+    val ranked = open.keys.toList.sortBy(k => (-removed(k) * open(k), text(k)))
+    ranked.foldLeft((List.empty[K], Map.empty[K, String])) { case ((chosen, why), k) =>
+      val reason = if removed(k) == 0 then Some("removed = 0") else charges.refusal(chosen.size)
+      reason.fold((chosen :+ k, why))(r => (chosen, why.updated(k, r)))
     }
+
+  /** A function's charges against the clone budget (Rule CM5.3), each of its clones costing its baseline `size`. */
+  final case class Charges(size: Int, spent: Int, budget: Int):
+
+    /** Why one more clone, after `chosen` others, is not built, if it is not. */
+    def refusal(chosen: Int): Option[String] =
+      if size > budget then Some("larger than B")
+      else if spent + (chosen + 1) * size > budget then Some("budget exhausted")
+      else None
 
   /** Rule CM5.4's weight of one request made at depth `d`: `8^d`, `d` capped at 20 to fit a `Long`. */
   def weight(d: Int): Long = 1L << (3 * math.min(d, 20))
