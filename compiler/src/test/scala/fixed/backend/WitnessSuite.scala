@@ -4,6 +4,7 @@ import java.nio.file.Path
 
 import fixed.ast.Trees
 import fixed.backend.Atom.{IntC, StaticTable, StaticWitness, StrC, Var}
+import fixed.core.Type.{PrimType, TypeRef}
 import fixed.util.DiagCode
 
 /** Witnesses and capability tables (`spec/compilation_model.md` §4) on hand-built Core, through
@@ -251,15 +252,19 @@ class WitnessSuite extends munit.FunSuite:
     u
 
   private def symbols = unit.symbols
-  private def data(name: String, args: fixed.core.Type*) = fixed.core.Type.TypeRef(symbols.scope(name), args.toList)
-  private def prim(name: String) = fixed.core.Type.PrimType(name)
-  private def at(cap: String, member: String): Int =
-    val i = Tables.members(symbols, symbols.scope(cap)).indexOf(member)
-    assert(i >= 0, s"$cap has no member $member")
-    i
+  private def data(name: String, args: fixed.core.Type*) = TypeRef(symbols.scope(name), args.toList)
 
-  private def tableOf(lower: Lower, t: fixed.core.Type, cap: String): StaticTable =
-    lower.table(t, symbols.scope(cap)).fold(fail(_), identity)
+  /** The static table `atom` of capability `cap` at a type, whose entries are in `cap`'s member order. */
+  final private case class Table(atom: StaticTable, cap: fixed.core.SymbolId):
+    /** A call through the entry of `member`, on `args`. */
+    def call(member: String, args: Atom*): Rhs =
+      val i = Tables.members(symbols, cap).indexOf(member)
+      assert(i >= 0, s"${symbols(cap).name} has no member $member")
+      Rhs.CallTable(atom, i, args.toList)
+
+  /** The static table of `cap` at `t` that `lower` builds. */
+  private def tableOf(lower: Lower, t: fixed.core.Type, cap: String): Table =
+    Table(lower.table(t, symbols.scope(cap)).fold(fail(_), identity), symbols.scope(cap))
 
   /** Closure code `name`: the closure, then `params`; `lets`, then `result`, which gives its type. */
   private def code(name: String, params: List[Var])(lets: (Var, Rhs)*)(result: Atom): Fn =
@@ -278,15 +283,15 @@ class WitnessSuite extends munit.FunSuite:
       ("f64", Atom.FloatC(BigDecimal("1.5"), CType.Float(64)), Atom.FloatC(BigDecimal("0.25"), CType.Float(64)))
     )
     val lets = cases.flatMap { (t, a, b) =>
-      val (num, shows) = (tableOf(lower, prim(t), "Numeric"), tableOf(lower, prim(t), "Show"))
+      val (num, shows) = (tableOf(lower, PrimType(t), "Numeric"), tableOf(lower, PrimType(t), "Show"))
       val (viaTable, direct) = (v(s"t.$t", a.tpe), v(s"d.$t", a.tpe))
       val (s1, s2) = (v(s"s1.$t", CType.Boxed), v(s"s2.$t", CType.Boxed))
       List(
-        viaTable -> Rhs.CallTable(num, at("Numeric", "add"), List(a, b)),
+        viaTable -> num.call("add", a, b),
         direct -> Rhs.Prim(PrimOp.Add, List(a, b)),
-        s1 -> Rhs.CallTable(shows, at("Show", "show"), List(viaTable)),
+        s1 -> shows.call("show", viaTable),
         print(s1),
-        s2 -> Rhs.CallTable(shows, at("Show", "show"), List(direct)),
+        s2 -> shows.call("show", direct),
         print(s2)
       )
     }
@@ -298,7 +303,7 @@ class WitnessSuite extends munit.FunSuite:
 
   test("Eq, lt, le, fromI64 and negate at primitive types, and String's Eq, Concat and Show, through tables"):
     val lower = Lower(unit)
-    val bools = tableOf(lower, prim("bool"), "Show")
+    val bools = tableOf(lower, PrimType("bool"), "Show")
     val strings = (cap: String) => tableOf(lower, data("String"), cap)
     val checks = List[(String, CType, String, List[Atom])](
       ("u8", CType.Bool, "eq", List(Atom.IntC(3, u8), Atom.IntC(3, u8))),
@@ -328,10 +333,10 @@ class WitnessSuite extends munit.FunSuite:
     )
     val lets = checks.zipWithIndex.flatMap { case ((t, ret, member, args), i) =>
       val (r, s) = (v(s"r$i", ret), v(s"s$i", CType.Boxed))
-      val shows = if ret == CType.Bool then bools else tableOf(lower, prim(t), "Show")
+      val shows = if ret == CType.Bool then bools else tableOf(lower, PrimType(t), "Show")
       List(
-        r -> Rhs.CallTable(tableOf(lower, prim(t), "Numeric"), at("Numeric", member), args),
-        s -> Rhs.CallTable(shows, at("Show", "show"), List(r)),
+        r -> tableOf(lower, PrimType(t), "Numeric").call(member, args*),
+        s -> shows.call("show", r),
         print(s)
       )
     }
@@ -347,18 +352,18 @@ class WitnessSuite extends munit.FunSuite:
     val text = List(
       a -> fresh("ab"),
       b -> fresh("ab"),
-      eq -> Rhs.CallTable(strings("Eq"), at("Eq", "eq"), List(a, b)),
-      eqs -> Rhs.CallTable(bools, at("Show", "show"), List(eq)),
+      eq -> strings("Eq").call("eq", a, b),
+      eqs -> bools.call("show", eq),
       print(eqs),
       v("a2", CType.Boxed) -> fresh("ab"),
       v("b2", CType.Boxed) -> fresh("ac"),
       v("ne", CType.Bool) ->
-        Rhs.CallTable(strings("Eq"), at("Eq", "eq"), List(v("a2", CType.Boxed), v("b2", CType.Boxed))),
-      v("nes", CType.Boxed) -> Rhs.CallTable(bools, at("Show", "show"), List(v("ne", CType.Bool))),
+        strings("Eq").call("eq", v("a2", CType.Boxed), v("b2", CType.Boxed)),
+      v("nes", CType.Boxed) -> bools.call("show", v("ne", CType.Bool)),
       print(v("nes", CType.Boxed)),
       c -> fresh("cd"),
-      cd -> Rhs.CallTable(strings("Concat"), at("Concat", "concat"), List(Atom.StrC("ab"), c)),
-      cds -> Rhs.CallTable(strings("Show"), at("Show", "show"), List(cd)),
+      cd -> strings("Concat").call("concat", Atom.StrC("ab"), c),
+      cds -> strings("Show").call("show", cd),
       print(cds)
     )
     val (out, counts, _) = runWith("compare", lower, Nil, lets ++ text*)
@@ -374,16 +379,16 @@ class WitnessSuite extends munit.FunSuite:
 
   test("fold, length, map and find (found and not) on List of u64 through its tables, immediate and reference results"):
     val lower = Lower(unit)
-    val list = data("List", prim("u64"))
+    val list = data("List", PrimType("u64"))
     val (folding, seq, functor) =
       (tableOf(lower, list, "Folding"), tableOf(lower, list, "Sequencing"), tableOf(lower, list, "Functor"))
-    val optional = tableOf(lower, data("Maybe", prim("u64")), "Optional")
-    val showU64 = tableOf(lower, prim("u64"), "Show")
+    val optional = tableOf(lower, data("Maybe", PrimType("u64")), "Optional")
+    val showU64 = tableOf(lower, PrimType("u64"), "Show")
     val (acc, x, s) = (v("acc", u64), v("x", u64), v("s", CType.Boxed))
     val closures = List(
       code("sum", List(acc, x))(v("r", u64) -> Rhs.Prim(PrimOp.Add, List(acc, x)))(v("r", u64)),
       code("digits", List(v("acc", CType.Boxed), x))(
-        s -> Rhs.CallTable(showU64, at("Show", "show"), List(x)),
+        s -> showU64.call("show", x),
         v("r", CType.Boxed) -> rt("fx_str_concat", v("acc", CType.Boxed), s)
       )(v("r", CType.Boxed)),
       code("double", List(x))(v("r", u64) -> Rhs.Prim(PrimOp.Mul, List(x, Atom.IntC(2, u64))))(v("r", u64)),
@@ -391,13 +396,13 @@ class WitnessSuite extends munit.FunSuite:
       code("absent", List(x))(v("r", CType.Bool) -> Rhs.Prim(PrimOp.Eq, List(x, Atom.IntC(9, u64))))(
         v("r", CType.Bool)
       ),
-      code("some", List(x))(s -> Rhs.CallTable(showU64, at("Show", "show"), List(x)))(s),
+      code("some", List(x))(s -> showU64.call("show", x))(s),
       code("none", Nil)()(Atom.StrC("none"))
     )
     val closure = (n: String) => v(s"k.$n", CType.Boxed) -> Rhs.Closure(n, Nil)
     val shown = (r: Var) =>
       List(
-        v(s"s.${r.name}", CType.Boxed) -> Rhs.CallTable(showU64, at("Show", "show"), List(r)),
+        v(s"s.${r.name}", CType.Boxed) -> showU64.call("show", r),
         print(v(s"s.${r.name}", CType.Boxed))
       )
     val (xs, total, text, n, doubled, found, label) =
@@ -411,26 +416,19 @@ class WitnessSuite extends munit.FunSuite:
         v("label", CType.Boxed)
       )
     val lets = numbers(xs) ++ closures.map(f => closure(f.name)) ++ List(
-      total -> Rhs.CallTable(folding, at("Folding", "fold"), List(wi, xs, Atom.IntC(0, u64), v("k.sum", CType.Boxed))),
-      text -> Rhs.CallTable(folding, at("Folding", "fold"), List(wr, xs, Atom.StrC(">"), v("k.digits", CType.Boxed))),
+      total -> folding.call("fold", wi, xs, Atom.IntC(0, u64), v("k.sum", CType.Boxed)),
+      text -> folding.call("fold", wr, xs, Atom.StrC(">"), v("k.digits", CType.Boxed)),
       print(text),
-      n -> Rhs.CallTable(seq, at("Sequencing", "length"), List(xs)),
-      doubled -> Rhs.CallTable(functor, at("Functor", "map"), List(wi, xs, v("k.double", CType.Boxed))),
+      n -> seq.call("length", xs),
+      doubled -> functor.call("map", wi, xs, v("k.double", CType.Boxed)),
       v("total2", u64) ->
-        Rhs.CallTable(folding, at("Folding", "fold"), List(wi, doubled, Atom.IntC(0, u64), v("k.sum", CType.Boxed))),
-      found -> Rhs.CallTable(folding, at("Folding", "find"), List(xs, v("k.two", CType.Boxed))),
-      label -> Rhs.CallTable(
-        optional,
-        at("Optional", "fold"),
-        List(wr, found, v("k.some", CType.Boxed), v("k.none", CType.Boxed))
-      ),
+        folding.call("fold", wi, doubled, Atom.IntC(0, u64), v("k.sum", CType.Boxed)),
+      found -> folding.call("find", xs, v("k.two", CType.Boxed)),
+      label -> optional.call("fold", wr, found, v("k.some", CType.Boxed), v("k.none", CType.Boxed)),
       print(label),
-      v("missing", CType.Boxed) -> Rhs.CallTable(folding, at("Folding", "find"), List(xs, v("k.absent", CType.Boxed))),
-      v("missingLabel", CType.Boxed) -> Rhs.CallTable(
-        optional,
-        at("Optional", "fold"),
-        List(wr, v("missing", CType.Boxed), v("k.some", CType.Boxed), v("k.none", CType.Boxed))
-      ),
+      v("missing", CType.Boxed) -> folding.call("find", xs, v("k.absent", CType.Boxed)),
+      v("missingLabel", CType.Boxed) ->
+        optional.call("fold", wr, v("missing", CType.Boxed), v("k.some", CType.Boxed), v("k.none", CType.Boxed)),
       print(v("missingLabel", CType.Boxed))
     ) ++ shown(total) ++ shown(n) ++ shown(v("total2", u64))
     val (out, counts, ir) = runWith("lists", lower, closures, lets*)
@@ -457,7 +455,7 @@ class WitnessSuite extends munit.FunSuite:
       b -> fresh("bc"),
       xs -> Rhs.Con(0, List(b, v("c1", CType.Boxed))),
       v("k", CType.Boxed) -> Rhs.Closure("join", Nil),
-      text -> Rhs.CallTable(folding, at("Folding", "fold"), List(wr, xs, Atom.StrC("a"), v("k", CType.Boxed))),
+      text -> folding.call("fold", wr, xs, Atom.StrC("a"), v("k", CType.Boxed)),
       print(text)
     )
     assertEquals(out, "abcde\n")
@@ -466,26 +464,26 @@ class WitnessSuite extends munit.FunSuite:
 
   test("a sum capability's fold entry reorders the callbacks to the data type's variant order"):
     val lower = Lower(unit)
-    val res = tableOf(lower, data("Res", data("String"), prim("u64")), "Result")
-    val showU64 = tableOf(lower, prim("u64"), "Show")
+    val res = tableOf(lower, data("Res", data("String"), PrimType("u64")), "Result")
+    val showU64 = tableOf(lower, PrimType("u64"), "Show")
     val closures = List(
       code("ok", List(v("x", u64)))(v("s", CType.Boxed) ->
-        Rhs.CallTable(showU64, at("Show", "show"), List(v("x", u64))))(v("s", CType.Boxed)),
+        showU64.call("show", v("x", u64)))(v("s", CType.Boxed)),
       code("err", List(v("e", CType.Boxed)))()(v("e", CType.Boxed))
     )
     val folded = (value: Var) =>
       List(
         v(s"f.${value.name}", CType.Boxed) ->
-          Rhs.CallTable(res, at("Result", "fold"), List(wr, value, v("k.ok", CType.Boxed), v("k.err", CType.Boxed))),
+          res.call("fold", wr, value, v("k.ok", CType.Boxed), v("k.err", CType.Boxed)),
         print(v(s"f.${value.name}", CType.Boxed))
       )
     val (good, bad, e) = (v("good", CType.Boxed), v("bad", CType.Boxed), v("e", CType.Boxed))
     val lets = List(
       v("k.ok", CType.Boxed) -> Rhs.Closure("ok", Nil),
       v("k.err", CType.Boxed) -> Rhs.Closure("err", Nil),
-      good -> Rhs.CallTable(res, at("Result", "ok"), List(Atom.IntC(5, u64))),
+      good -> res.call("ok", Atom.IntC(5, u64)),
       e -> fresh("oops"),
-      bad -> Rhs.CallTable(res, at("Result", "err"), List(e))
+      bad -> res.call("err", e)
     ) ++ folded(good) ++ folded(bad)
     val (out, counts, _) = runWith("reorder", lower, closures, lets*)
     assertEquals(out, "5\noops\n")
@@ -499,8 +497,8 @@ class WitnessSuite extends munit.FunSuite:
     val lets = words.map(word => v(s"k.$word", CType.Boxed) -> Rhs.Closure(s"say_$word", Nil)) ++ words.flatMap { w =>
       val (value, said) = (v(s"v.$w", CType.Boxed), v(s"s.$w", CType.Boxed))
       List(
-        value -> Rhs.CallTable(ordering, at("Ordering", w), Nil),
-        said -> Rhs.CallTable(ordering, at("Ordering", "fold"), wr :: value :: words.map(x => v(s"k.$x", CType.Boxed))),
+        value -> ordering.call(w),
+        said -> ordering.call("fold", (wr :: value :: words.map(x => v(s"k.$x", CType.Boxed)))*),
         print(said)
       )
     }
@@ -521,12 +519,12 @@ class WitnessSuite extends munit.FunSuite:
     assertEquals(order("Folding"), List("fold", "foldRight", "find"))
     assertEquals(order("Show"), List("show"))
     assertEquals(
-      Lower(unit).table(prim("bool"), symbols.scope("Numeric")),
+      Lower(unit).table(PrimType("bool"), symbols.scope("Numeric")),
       Left("`bool` does not define `Numeric.fromI64`")
     )
     assertEquals(
-      Lower(unit).table(data("List", prim("u64")), symbols.scope("Numeric")),
+      Lower(unit).table(data("List", PrimType("u64")), symbols.scope("Numeric")),
       Left("`List of u64` does not define `Numeric.fromI64`")
     )
-    val a = fixed.core.Type.TypeRef(symbols.typeParamsOf(symbols.scope("List")).head, Nil)
+    val a = TypeRef(symbols.typeParamsOf(symbols.scope("List")).head, Nil)
     assert(Lower(unit).table(data("List", a), symbols.scope("Folding")).left.exists(_.contains("no static table")))

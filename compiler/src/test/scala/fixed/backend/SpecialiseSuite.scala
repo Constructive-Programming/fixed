@@ -11,102 +11,130 @@ import fixed.{CompilationUnit, Compiler, Main}
   */
 class SpecialiseSuite extends munit.FunSuite:
 
-  private def unit(source: String): CompilationUnit =
-    val u = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>.fixed", source)))
-    assert(!u.hasErrors, u.diagnostics)
-    u
+  /** A program under test, compiled. */
+  final private case class Program(source: String):
+    lazy val unit: CompilationUnit =
+      val u = Compiler.compile(CompilationUnit(SourceFile.fromString("<unit>.fixed", source)))
+      assert(!u.hasErrors, u.diagnostics)
+      u
 
-  private def analyse(source: String, budget: Int = Versions.budget): Analysed =
-    Backend.analyse(unit(source), budget).fold(ds => fail(s"lowering failed: ${ds.map(_.message)}"), identity)
+    /** The program analysed at clone budget `budget`. */
+    def at(budget: Int): Analysed =
+      Backend.analyse(unit, budget).fold(ds => fail(s"lowering failed: ${ds.map(_.message)}"), identity)
 
-  private def named(a: Analysed, f: String): Fn =
-    a.fns.find(_.name == f).getOrElse(fail(s"no $f in ${a.fns.map(_.name)}"))
+    /** The program analysed at the reference budget. */
+    lazy val analysed: Analysed = at(Versions.budget)
 
-  /** The baseline size of `f`: the number of `let`s of its baseline version (Rule CM5.3). */
-  private def size(source: String, f: String): Int = Core.lets(named(analyse(source), f).body).size
+  /** Function `name`, as built in the analysed program `in`. */
+  final private case class Built(in: Analysed, name: String):
+    def fn: Fn = in.fns.find(_.name == name).getOrElse(fail(s"no $name in ${in.fns.map(_.name)}"))
 
-  /** Every call of user function `callee` in `f`, with its arguments. */
-  private def calls(a: Analysed, f: String, callee: String): List[List[Atom]] =
-    Core.lets(named(a, f).body).collect { case (_, Rhs.Call(`callee`, as, false)) => as }
+    /** The number of its `let`s: for a baseline version, the function's size (Rule CM5.3). */
+    def size: Int = Core.lets(fn.body).size
 
-  /** The closure codes `f` builds. */
-  private def closures(a: Analysed, f: String): List[String] =
-    Core.lets(named(a, f).body).collect { case (_, Rhs.Closure(c, _, _)) => c }
+    /** Every call it makes of `callee`, a function of the same program, with its arguments. */
+    def calls(callee: Built): List[List[Atom]] =
+      assert(callee.in eq in, s"${callee.name} is not of the program $name is in")
+      Core.lets(fn.body).collect { case (_, Rhs.Call(c, as, false)) if c == callee.name => as }
 
-  private def outcome(a: Analysed, f: String): List[(String, String)] =
-    a.candidates.getOrElse(f, Nil).filterNot(_.key.contains(":")).map(c => c.key -> c.reason)
+    /** The code of the closures it builds. */
+    def closures: List[Built] = Core.lets(fn.body).collect { case (_, Rhs.Closure(c, _, _)) => Built(in, c) }
+
+    /** Its type-axis candidates: each key with the reason it was not built, empty if it was. */
+    def outcome: List[(String, String)] =
+      in.candidates.getOrElse(name, Nil).filterNot(_.key.contains(":")).map(c => c.key -> c.reason)
 
   private val header = "use std.io.Console\n\nfn pick(xs: List of A, d: A) -> A = xs.fold(d, (acc, x) -> x)\n\n"
 
   /** `pick` at `String` from `main`, and at `i64`, whose key text sorts after, inside a fold step. */
-  private val hot = header + "fn main() -> () with Console =\n" +
-    "    Console.printLine(pick([\"a\".concat(\"b\")], \"c\"))\n" +
-    "    Console.printLine([1, 2].fold(0, (s, i) -> pick([i], s)).show())\n"
+  private val hot = Program(
+    header + "fn main() -> () with Console =\n" +
+      "    Console.printLine(pick([\"a\".concat(\"b\")], \"c\"))\n" +
+      "    Console.printLine([1, 2].fold(0, (s, i) -> pick([i], s)).show())\n"
+  )
+
+  /** The reference-budget size of `pick` in `hot`. */
+  private lazy val pickSize = Built(hot.analysed, "pick").size
 
   test("with room for one clone, the request inside a fold step is the clone and the other calls the baseline"):
-    val a = analyse(hot, size(hot, "pick"))
-    assertEquals(outcome(a, "pick"), List("String" -> "budget exhausted", "i64" -> ""))
+    val a = hot.at(pickSize)
+    val (main, pick) = (Built(a, "main"), Built(a, "pick"))
+    assertEquals(pick.outcome, List("String" -> "budget exhausted", "i64" -> ""))
     assertEquals(a.candidates("pick").map(c => c.key -> c.weight).toMap, Map("String" -> 1L, "i64" -> 8L))
     assertEquals(a.fns.map(_.name).filter(_.startsWith("pick")).sorted, List("pick", "pick[i64]"))
-    val step = closures(a, "main").find(c => calls(a, c, "pick[i64]").nonEmpty)
-    assert(step.isDefined, s"no step of main calls the clone: ${closures(a, "main")}")
-    assertEquals(calls(a, "main", "pick").map(_.head), List(Atom.StaticWitness("ref")), "the baseline, with a witness")
+    val step = main.closures.find(_.calls(Built(a, "pick[i64]")).nonEmpty)
+    assert(step.isDefined, s"no step of main calls the clone: ${main.closures.map(_.name)}")
+    assertEquals(main.calls(pick).map(_.head), List(Atom.StaticWitness("ref")), "the baseline, with a witness")
 
   test("a function larger than B has no clone, reported as larger than B"):
-    val a = analyse(hot, size(hot, "pick") - 1)
-    assertEquals(outcome(a, "pick").map(_._2).distinct, List("larger than B"))
+    val a = hot.at(pickSize - 1)
+    assertEquals(Built(a, "pick").outcome.map(_._2).distinct, List("larger than B"))
     assertEquals(a.fns.map(_.name).filter(_.startsWith("pick")), List("pick"))
 
   test("equal scores are built in key order"):
-    val src = header + "fn main() -> () with Console =\n" +
-      "    Console.printLine(pick([1, 2], 0).show())\n    Console.printLine(pick([\"a\"], \"b\"))\n"
-    assertEquals(outcome(analyse(src, size(src, "pick")), "pick"), List("String" -> "", "i64" -> "budget exhausted"))
+    val src = Program(
+      header + "fn main() -> () with Console =\n" +
+        "    Console.printLine(pick([1, 2], 0).show())\n    Console.printLine(pick([\"a\"], \"b\"))\n"
+    )
+    val a = src.at(Built(src.analysed, "pick").size)
+    assertEquals(Built(a, "pick").outcome, List("String" -> "", "i64" -> "budget exhausted"))
 
   test("a function whose baseline version has nothing for a key to resolve is not cloned"):
-    val src = "use std.io.Console\n\nfn same(x: A) -> A = x\n\n" +
-      "fn main() -> () with Console =\n    Console.printLine(same(\"a\"))\n"
-    val a = analyse(src)
-    assertEquals(outcome(a, "same"), List("String" -> "removed = 0"))
+    val a = Program(
+      "use std.io.Console\n\nfn same(x: A) -> A = x\n\n" +
+        "fn main() -> () with Console =\n    Console.printLine(same(\"a\"))\n"
+    ).analysed
+    assertEquals(Built(a, "same").outcome, List("String" -> "removed = 0"))
     assertEquals(a.fns.map(_.name).filter(_.startsWith("same")), List("same"))
 
   /** `outer` calls `inner`, which is larger, at its own type parameter. */
-  private val nested = "use std.io.Console\n\n" +
-    "fn inner(xs: List of A, d: A) -> A = xs.fold(xs.fold(d, (a, x) -> x), (a, x) -> a)\n\n" +
-    "fn outer(xs: List of A, d: A) -> A = inner(xs, d)\n\n" +
-    "fn main() -> () with Console =\n    Console.printLine(outer([1, 2], 3).show())\n"
+  private val nested = Program(
+    "use std.io.Console\n\n" +
+      "fn inner(xs: List of A, d: A) -> A = xs.fold(xs.fold(d, (a, x) -> x), (a, x) -> a)\n\n" +
+      "fn outer(xs: List of A, d: A) -> A = inner(xs, d)\n\n" +
+      "fn main() -> () with Console =\n    Console.printLine(outer([1, 2], 3).show())\n"
+  )
 
   test("a clone calls a clone of its callee if one was built, else the callee's baseline version"):
-    assert(size(nested, "inner") > size(nested, "outer"))
-    val roomy = analyse(nested)
-    assertEquals(calls(roomy, "outer[i64]", "inner[i64]").size, 1, "requested from the clone, built in the next round")
-    assertEquals(calls(roomy, "outer", "inner").size, 1, "the baseline passes its witness on")
-    val tight = analyse(nested, size(nested, "outer"))
-    assertEquals(outcome(tight, "inner"), List("i64" -> "larger than B"))
-    assertEquals(calls(tight, "outer[i64]", "inner").map(_.head), List(Atom.StaticWitness("imm")))
+    val roomy = nested.analysed
+    assert(Built(roomy, "inner").size > Built(roomy, "outer").size)
+    assertEquals(
+      Built(roomy, "outer[i64]").calls(Built(roomy, "inner[i64]")).size,
+      1,
+      "requested from the clone, built in the next round"
+    )
+    assertEquals(Built(roomy, "outer").calls(Built(roomy, "inner")).size, 1, "the baseline passes its witness on")
+    val tight = nested.at(Built(roomy, "outer").size)
+    assertEquals(Built(tight, "inner").outcome, List("i64" -> "larger than B"))
+    assertEquals(Built(tight, "outer[i64]").calls(Built(tight, "inner")).map(_.head), List(Atom.StaticWitness("imm")))
 
   test("a fip body forces the clones it requests, whatever the budget, uncharged"):
-    val src = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
-      "fn left(x: A, y: A) -> A = x\n\nfip fn outer(xs: L) -> L = left(xs, L.E)\n\n" +
-      "fn main() -> () with Console =\n    Console.printLine(match outer(L.C(1, L.E)):\n" +
-      "        L.C(h, _) => h.show()\n        L.E => \"\")\n"
-    val a = analyse(src, budget = 0)
+    val a = Program(
+      "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
+        "fn left(x: A, y: A) -> A = x\n\nfip fn outer(xs: L) -> L = left(xs, L.E)\n\n" +
+        "fn main() -> () with Console =\n    Console.printLine(match outer(L.C(1, L.E)):\n" +
+        "        L.C(h, _) => h.show()\n        L.E => \"\")\n"
+    ).at(0)
     assertEquals(FipCheck(a), Nil)
-    assertEquals(calls(a, "outer", "left[L]").size, 1)
+    assertEquals(Built(a, "outer").calls(Built(a, "left[L]")).size, 1)
     assertEquals(a.candidates("left").filter(_.key == "L").map(c => (c.reason, c.charged)), List(("", false)))
 
   test("the report has a score for a function with no let, whose only site is a witness drop"):
-    val src = "use std.io.Console\n\nfn left(x: A, y: A) -> A = x\n\n" +
-      "fn main() -> () with Console =\n    Console.printLine(left(\"a\", \"b\"))\n"
-    val report = MemoryReport.json(unit(src), analyse(src))
+    val src = Program(
+      "use std.io.Console\n\nfn left(x: A, y: A) -> A = x\n\n" +
+        "fn main() -> () with Console =\n    Console.printLine(left(\"a\", \"b\"))\n"
+    )
+    val report = MemoryReport.json(src.unit, src.analysed)
     assert(report.contains("\"key\":\"String\",\"removed\":1,\"weight\":1,\"score\":1"), report)
 
   test("polymorphic recursion below a fip fn forces one clone, not one per depth; the check reports the rest"):
-    val src = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\ndata W of A:\n    W(a: A)\n\n" +
-      "fn grow(x: A, n: L) -> L =\n    match n:\n        L.E => n\n        L.C(_, t) => grow(W.W(x), t)\n\n" +
-      "fip fn outer(xs: L) -> L = grow(xs, xs)\n\n" +
-      "fn main() -> () with Console =\n    Console.printLine(match outer(L.E):\n" +
-      "        L.C(h, _) => h.show()\n        L.E => \"e\")\n"
-    val a = analyse(src, budget = 0)
+    val a = Program(
+      "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\ndata W of A:\n    W(a: A)\n\n" +
+        "fn grow(x: A, n: L) -> L =\n    match n:\n        L.E => n\n        L.C(_, t) => grow(W.W(x), t)\n\n" +
+        "fip fn outer(xs: L) -> L = grow(xs, xs)\n\n" +
+        "fn main() -> () with Console =\n    Console.printLine(match outer(L.E):\n" +
+        "        L.C(h, _) => h.show()\n        L.E => \"e\")\n"
+    ).at(0)
     assertEquals(a.fns.map(_.name).filter(_.startsWith("grow[")), List("grow[L]"))
     assert(FipCheck(a).exists(_.message.contains("`grow`")), FipCheck(a))
 
@@ -123,7 +151,7 @@ class SpecialiseSuite extends munit.FunSuite:
       "examples/05_phantom_types"
     ) ++ Native.benchmarks
     for path <- programs; budget <- List(0, 8, Versions.budget) do
-      val a = analyse(Files.readString(Path.of(s"$path.fixed")), budget)
+      val a = Program(Files.readString(Path.of(s"$path.fixed"))).at(budget)
       val byName = a.fns.map(f => f.name -> f).toMap
       val base = Steps.origin
       val called = a.fns.flatMap(f => Core.callees(f.body)).map(base).toSet
@@ -146,7 +174,7 @@ class SpecialiseSuite extends munit.FunSuite:
     * exactly when it parses to the same mode; that, and that the budget changes the code, is what can fail.
     */
   test("--budget parses a budget anywhere, 0 as --no-specialise's mode, and keeps a malformed one; 0 changes the code"):
-    val src = Files.readString(Path.of("bench/runtime/records.fixed"))
+    val src = Program(Files.readString(Path.of("bench/runtime/records.fixed")))
     val (mode, rest) = Main.modeOf(List("ship", "--budget", "0", "f.fixed"))
     assertEquals(rest, List("ship", "f.fixed"))
     assertEquals(mode, Main.modeOf(List("--no-specialise"))._1)
@@ -154,5 +182,5 @@ class SpecialiseSuite extends munit.FunSuite:
     val (bad, kept) = Main.modeOf(List("--budget", "x"))
     assertEquals((bad.budget, kept), (Mode.Default.budget, List("--budget", "x")))
     assertEquals(Main.modeOf(List("--budget", "-1")), (Mode.Default, List("--budget", "-1")))
-    val ir = (m: Mode) => Backend.compile(unit(src), m).fold(ds => fail(s"$ds"), identity)
+    val ir = (m: Mode) => Backend.compile(src.unit, m).fold(ds => fail(s"$ds"), identity)
     assertNotEquals(ir(mode), ir(Mode.Default))

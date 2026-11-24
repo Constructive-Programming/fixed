@@ -13,24 +13,31 @@ import fixed.{CompilationUnit, Compiler}
   */
 class BaselineSuite extends munit.FunSuite:
 
-  private def unit(name: String, source: String): CompilationUnit =
-    val u = Compiler.compile(CompilationUnit(SourceFile.fromString(s"$name.fixed", source)))
-    assert(!u.hasErrors, u.diagnostics)
-    u
+  /** A program under test: its `source`, compiled under `name`. */
+  final private case class Program(name: String, source: String):
+    lazy val unit: CompilationUnit =
+      val u = Compiler.compile(CompilationUnit(SourceFile.fromString(s"$name.fixed", source)))
+      assert(!u.hasErrors, u.diagnostics)
+      u
 
-  /** `source` lowered with no clone (`--no-specialise`), with the lowering's bookkeeping. */
-  private def lowered(name: String, source: String, fusion: Boolean = true): (Lower, List[Fn]) =
-    val lower = Lower(unit(name, source), fusion = fusion)
-    (lower, lower.program.fold(ds => fail(s"$name: ${ds.map(_.message)}"), identity))
+    /** Lowered with no clone (`--no-specialise`), with the lowering's bookkeeping. */
+    def lowered(fusion: Boolean = true): (Lower, List[Fn]) =
+      val lower = Lower(unit, fusion = fusion)
+      (lower, lower.program.fold(ds => fail(s"$name: ${ds.map(_.message)}"), identity))
 
-  /** The functions the default mode builds for `source`. */
-  private def specialised(name: String, source: String, fusion: Boolean = true): List[Fn] =
-    Backend.analyse(unit(name, source), fusion = fusion).fold(ds => fail(s"$name: ${ds.map(_.message)}"), _.fns)
+    /** The functions the default mode builds. */
+    def specialised(fusion: Boolean = true): List[Fn] =
+      Backend.analyse(unit, fusion = fusion).fold(ds => fail(s"$name: ${ds.map(_.message)}"), _.fns)
 
   private def file(path: String): String = Files.readString(Path.of(s"$path.fixed"))
 
-  private def named(fns: List[Fn], name: String): Fn =
-    fns.find(_.name == name).getOrElse(fail(s"no $name in ${fns.map(_.name)}"))
+  extension (fns: List[Fn])
+    private def named(name: String): Fn = fns.find(_.name == name).getOrElse(fail(s"no $name in ${fns.map(_.name)}"))
+
+    /** `f` and the code of every closure it builds, transitively. */
+    private def withClosures(f: String): List[Fn] =
+      val fn = fns.named(f)
+      fn :: Core.lets(fn.body).collect { case (_, Rhs.Closure(code, _, _)) => code }.flatMap(fns.withClosures)
 
   /** The baseline versions `main` reaches. */
   private def reached(lower: Lower, fns: List[Fn]): Set[String] =
@@ -64,13 +71,13 @@ class BaselineSuite extends munit.FunSuite:
 
   test("every example and benchmark: the baseline versions reached, and no function lowered per instance"):
     programs.foreach { (path, baselines) =>
-      val (lower, fns) = lowered(path, file(path))
+      val (lower, fns) = Program(path, file(path)).lowered()
       assertEquals(reached(lower, fns).size, baselines, s"$path: ${reached(lower, fns)}")
       assertEquals(lower.instances.toMap, Map.empty[String, String], path)
     }
 
   test("records folds a List of Order through the baseline foldLeft, its accumulator a slot"):
-    val src = file("bench/runtime/records")
+    val records = Program("records", file("bench/runtime/records"))
     val folds = (fns: List[Fn]) => fns.map(f => Steps.origin(f.name)).filter(_.contains(".foldLeft[")).distinct
 
     /** Unfused, since [[Fusion]] inlines `total` and fuses it: the baseline and the clones at
@@ -78,44 +85,39 @@ class BaselineSuite extends munit.FunSuite:
       * through its copy for its step (`@`, [[Steps]]).
       */
     assertEquals(
-      folds(specialised("records", src, fusion = false)).sorted,
+      folds(records.specialised(fusion = false)).sorted,
       List("List of A.foldLeft[R]", "List of Order.foldLeft[f64]", "List of u64.foldLeft[f64]")
     )
-    val (_, fns) = lowered("records", src, fusion = false)
+    val (_, fns) = records.lowered(fusion = false)
     assertEquals(folds(fns), List("List of A.foldLeft[R]"))
-    val f = named(fns, "List of A.foldLeft[R]")
+    val f = fns.named("List of A.foldLeft[R]")
     assertEquals(f.params.map(_.ctype).take(2), List(CType.Witness, CType.Witness))
     assertEquals(f.params.map(_.ctype).drop(2), List(CType.Boxed, CType.Slot("w.R"), CType.Boxed))
     assertEquals(f.ret, CType.Slot("w.R"))
 
   test("a generic function called at String and at i8 has one version; every value of parameter type is a slot"):
-    val (lower, fns) = lowered("generic", BaselineSuite.generic)
+    val (lower, fns) = Program("generic", BaselineSuite.generic).lowered()
     assertEquals(lower.instances.toMap, Map.empty[String, String])
     List("pair", "last", "swap").foreach { f =>
       assert(lower.baselines(f), lower.baselines)
       assertEquals(fns.count(g => g.name == f || g.name.startsWith(s"$f[")), 1, fns.map(_.name))
     }
-    val last = named(fns, "last")
+    val last = fns.named("last")
     val w = last.params.head
     assertEquals(w.ctype, CType.Witness)
     assertEquals(last.params.tail.map(_.ctype), List(CType.Boxed, CType.Slot(w.name)))
     assertEquals(last.ret, CType.Slot(w.name))
-    val variables = Core.lets(named(fns, "swap").body).map(_._1.ctype)
+    val variables = Core.lets(fns.named("swap").body).map(_._1.ctype)
     assert(variables.count(_.slot) >= 2, variables)
     assert(!variables.exists { case _: CType.Int | _: CType.Float | CType.Bool => true; case _ => false }, variables)
 
-  /** `f` and the code of every closure it builds, transitively. */
-  private def withClosures(fns: List[Fn], f: String): List[Fn] =
-    val fn = named(fns, f)
-    fn :: Core.lets(fn.body).collect { case (_, Rhs.Closure(code, _, _)) => code }.flatMap(withClosures(fns, _))
-
   test("fibIter has one version, its N a slot; its arithmetic, literals and == are table calls"):
-    val u = unit("01_basics", file("examples/01_basics"))
-    val lower = Lower(u)
-    val fns = lower.program.fold(ds => fail(s"${ds.map(_.message)}"), identity)
+    val basics = Program("01_basics", file("examples/01_basics"))
+    val u = basics.unit
+    val (lower, fns) = basics.lowered()
     assert(lower.baselines("fibIter"), lower.baselines)
     assertEquals(fns.map(_.name).filter(_.startsWith("fibIter")), List("fibIter"))
-    val fib = named(fns, "fibIter")
+    val fib = fns.named("fibIter")
     val (w, t) = (fib.params(0), fib.params(1))
     assertEquals(fib.params.map(_.ctype), List(CType.Witness, CType.Table, CType.Slot(w.name)))
     assertEquals(fib.ret, CType.Slot(w.name))
@@ -126,24 +128,24 @@ class BaselineSuite extends munit.FunSuite:
       */
     val loops = Core.reach(Set("fibIter"), fns.map(f => f.name -> f).toMap).filter(_.startsWith("fused."))
     assert(loops.isEmpty, fns.map(_.name))
-    val rhss = withClosures(fns, "fibIter").flatMap(f => Core.lets(f.body).map(_._2))
+    val rhss = fns.withClosures("fibIter").flatMap(f => Core.lets(f.body).map(_._2))
     assert(!rhss.exists { case Rhs.Prim(_, as) => as.exists(_.tpe.slot); case _ => false }, rhss)
     val entries = Tables.members(u.symbols, u.symbols.scope("Numeric"))
     val called = rhss.collect { case Rhs.CallTable(`t`, i, _, _) => entries(i) }
     assertEquals(called.toSet, Set("fromI64", "eq", "sub", "add"))
     assertEquals(
-      specialised("01_basics", file("examples/01_basics")).map(_.name).filter(_.startsWith("fibIter")).sorted,
+      basics.specialised().map(_.name).filter(_.startsWith("fibIter")).sorted,
       List("fibIter", "fibIter[u64]")
     )
 
   test("`String` has a full table of `Ord`: calls at `String` and at a number share the baseline"):
-    val (lower, fns) = lowered("same_at_two", BaselineSuite.sameAtTwo)
+    val (lower, fns) = Program("same_at_two", BaselineSuite.sameAtTwo).lowered()
     assert(lower.baselines("same"), lower.baselines)
     assertEquals(lower.instances.toMap, Map.empty[String, String])
     assertEquals(fns.map(_.name).filter(_.startsWith("same")), List("same"))
 
   test("a failed baseline attempt keeps none of what it built: the function is an instance, its callee a baseline"):
-    val (lower, fns) = lowered("failed_attempt", BaselineSuite.failedAttempt)
+    val (lower, fns) = Program("failed_attempt", BaselineSuite.failedAttempt).lowered()
     assertEquals(lower.instances.keySet.toSet, Set("half[f64]"))
     assert(lower.instances("half[f64]").contains("float literal"), lower.instances)
     assertEquals(lower.baselines.toSet, Set("ident"))
@@ -153,60 +155,59 @@ class BaselineSuite extends munit.FunSuite:
     )
 
   test("join has one version: its parts a slot of an implicit type parameter, folded through its Folding table"):
-    val (lower, fns) = lowered("04_json", file("examples/04_json"))
+    val (lower, fns) = Program("04_json", file("examples/04_json")).lowered()
     assertEquals(fns.map(_.name).filter(_.startsWith("join")), List("join"))
-    val join = named(fns, "join")
+    val join = fns.named("join")
     val (w, t) = (join.params(0), join.params(1))
     assertEquals(join.params.map(_.ctype), List(CType.Witness, CType.Table, CType.Slot(w.name), CType.Boxed))
     val body = Core.lets(join.body).map(_._2)
     assert(body.exists { case Rhs.CallTable(`t`, 0, _, _) => true; case _ => false }, body)
     assert(!Core.callees(join.body).exists(_.contains("foldLeft")), Core.callees(join.body))
     assert(lower.baselines("mapOptional"), lower.baselines)
-    assertEquals(named(fns, "mapOptional").ret, CType.Boxed, "`Optional.none` is typed apart: the callee chooses")
+    assertEquals(fns.named("mapOptional").ret, CType.Boxed, "`Optional.none` is typed apart: the callee chooses")
 
   test("count and sum over `is Folding of ...` have one version each, called at three list types"):
-    val (lower, fns) = lowered("anonymous", BaselineSuite.anonymous)
+    val (lower, fns) = Program("anonymous", BaselineSuite.anonymous).lowered()
     assertEquals(lower.instances.toMap, Map.empty[String, String])
     List("count", "sum").foreach(f => assertEquals(fns.map(_.name).filter(_.startsWith(f)), List(f)))
-    val hidden = named(fns, "sum").params.take(4)
+    val hidden = fns.named("sum").params.take(4)
     assertEquals(hidden.map(_.ctype), List(CType.Witness, CType.Table, CType.Witness, CType.Table))
     assert(hidden(0).name.startsWith("w.N.") && hidden(2).name.startsWith("w.isFolding"), hidden)
 
   test("two parameters with one anonymous bound are two type parameters: one baseline serves both calls"):
-    val (lower, fns) = lowered("unshared", BaselineSuite.unshared)
+    val (lower, fns) = Program("unshared", BaselineSuite.unshared).lowered()
     assert(lower.instances.isEmpty, lower.instances)
     assert(lower.baselines("two"), lower.baselines)
     assertEquals(
-      named(fns, "two").params.map(_.ctype).take(4),
+      fns.named("two").params.map(_.ctype).take(4),
       List(CType.Witness, CType.Table, CType.Witness, CType.Table)
     )
 
   test("`compare` on `String` has a table entry: a call through `Ord` at `String` is the baseline's"):
     val src = "fn less(a: T is Ord, b: T) -> bool = a.compare(b).fold(() -> true, () -> false, () -> false)\n\n" +
       "fn main() -> () =\n    let _n = less(\"a\".concat(\"b\"), \"c\")\n    ()\n"
-    val lower = Lower(unit("less", src))
-    val fns = lower.program.fold(ds => fail(s"$ds"), identity)
+    val (lower, fns) = Program("less", src).lowered()
     assert(lower.baselines("less") && lower.instances.isEmpty, lower.instances)
     assert(fns.exists(_.name == "String.compare"), fns.map(_.name))
 
   test("a table entry with no generated member runs the prelude's satisfies body: List's foldRight"):
     val src = "fn right(xs: is Folding of u8) -> u64 with Overflow = xs.foldRight(0, (x, n) -> n + 1)\n\n" +
       "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Overflow =\n    let _n = right([byte(1), byte(2)])\n    ()\n"
-    val (lower, fns) = lowered("right", src)
+    val (lower, fns) = Program("right", src).lowered()
     assert(lower.baselines("right"), lower.baselines)
     assert(fns.exists(_.name == "List of A satisfies Folding: foldRight[R]"), fns.map(_.name))
 
   test("polymorphic recursion: a clone calls the baseline version at a deeper key (default mode)"):
-    val fns = specialised("poly", file("compiler/src/test/fixed/modes/poly_recursion"))
+    val fns = Program("poly", file("compiler/src/test/fixed/modes/poly_recursion")).specialised()
     val leaves = fns.map(_.name).filter(_.startsWith("leaves")).sorted
     assertEquals(leaves, List("leaves", "leaves[i64]"))
-    assert(Core.callees(named(fns, "leaves[i64]").body)("leaves"), "the clone calls the baseline version")
+    assert(Core.callees(fns.named("leaves[i64]").body)("leaves"), "the clone calls the baseline version")
 
   test("polymorphic recursion with no baseline version is B005, not an endless instance chain"):
     val src = "data N of A:\n    Leaf(a: A)\n    Deep(n: N of List of A)\n\n" +
       "fn half(n: N of A, x: X is Numeric) -> X with Overflow =\n    match n:\n        N.Leaf(_) => x * 0.5\n" +
       "        N.Deep(m) => half(m, x)\n\nfn main() -> () with Overflow =\n    let h = half(N.Leaf(1), 3.0)\n    ()\n"
-    val ds = Lower(unit("half", src)).program.fold(identity, fns => fail(s"lowered: ${fns.map(_.name)}"))
+    val ds = Lower(Program("half", src).unit).program.fold(identity, fns => fail(s"lowered: ${fns.map(_.name)}"))
     assert(ds.exists(d => d.code == DiagCode.B005 && d.message.contains("polymorphic recursion of `half`")), ds)
     val finite = List(
       src.replace(
@@ -218,19 +219,20 @@ class BaselineSuite extends munit.FunSuite:
         "fn g(b: B, x: X is Numeric, n: u64) -> X with Diverge + Overflow =\n    if n == 0: x else: f([b], x, n - 1)\n\n" +
         "fn main() -> () with Diverge + Overflow =\n    let h = f(1, 1.5, 3)\n    ()\n"
     )
-    finite.foreach(p => assert(Lower(unit("finite", p)).program.isRight, s"a finite chain of instances:\n$p"))
+    finite.foreach(p => assert(Lower(Program("finite", p).unit).program.isRight, s"a finite chain of instances:\n$p"))
 
   test("05: a phantom type parameter gets no witness; a result built by a constructor requirement is the caller's"):
-    val (_, fns) = lowered("05_phantom_types", file("examples/05_phantom_types"))
+    val phantom = Program("05_phantom_types", file("examples/05_phantom_types"))
+    val (_, fns) = phantom.lowered()
     List("inspect", "showQuantity").foreach { f =>
-      val fn = named(fns, f)
+      val fn = fns.named(f)
       assertEquals(fn.params.map(_.ctype).take(3), List(CType.Witness, CType.Table, CType.Slot(fn.params.head.name)), f)
       assert(!fn.params.exists(_.name.startsWith("w.S.")) && !fn.params.exists(_.name.startsWith("w.U.")), fn.params)
     }
-    val add = named(fns, "add")
+    val add = fns.named("add")
     assertEquals(add.params.map(_.ctype).take(4), List(CType.Witness, CType.Table, CType.Witness, CType.Table))
     assert(!add.params.exists(_.name.startsWith("w.U.")), add.params)
-    val unlock = named(fns, "unlock")
+    val unlock = fns.named("unlock")
     val List(wIn, tIn, wOut, tOut, door) = unlock.params: @unchecked
     assertEquals(List(wIn, tIn, wOut, tOut).map(_.ctype), List(CType.Witness, CType.Table, CType.Witness, CType.Table))
     assertEquals((door.ctype, unlock.ret), (CType.Slot(wIn.name), CType.Slot(wOut.name)))
@@ -240,11 +242,11 @@ class BaselineSuite extends munit.FunSuite:
       Set[(Atom, Int)]((tIn, 1), (tOut, 0)),
       "`name` on the argument table, `new` on the result one"
     )
-    val plain = specialised("05_phantom_types", file("examples/05_phantom_types"))
-    assertEquals(named(plain, "inspect[Door of Locked]").params.map(_.ctype), List(CType.Boxed))
+    val plain = phantom.specialised()
+    assertEquals(plain.named("inspect[Door of Locked]").params.map(_.ctype), List(CType.Boxed))
 
   test("with the reference budget, the default mode adds a clone per requested key to the baseline version"):
-    val fns = specialised("generic", BaselineSuite.generic)
+    val fns = Program("generic", BaselineSuite.generic).specialised()
     assertEquals(fns.map(_.name).filter(_.startsWith("last")).sorted, List("last", "last[String]", "last[i8]"))
 
   /** LLVM accepts a call whose argument or result types differ from the callee's, with undefined
@@ -265,9 +267,8 @@ class BaselineSuite extends munit.FunSuite:
     assert(intercept[IllegalArgumentException](emit(caller(f32, slot))).getMessage.contains("half returns"))
 
   test("a derived unfold is named by its seed's type, not by the seed's representation"):
-    val source = Files.readString(Path.of("compiler/src/test/fixed/modes/unfold_seeds.fixed"))
-    val names =
-      specialised("seeds", source).map(f => Steps.origin(f.name)).filter(_.startsWith("List of u64.unfold[")).distinct
+    val seeds = Program("seeds", file("compiler/src/test/fixed/modes/unfold_seeds"))
+    val names = seeds.specialised().map(f => Steps.origin(f.name)).filter(_.startsWith("List of u64.unfold[")).distinct
     assertEquals(names.sorted, List("List of u64.unfold[Box of i64]", "List of u64.unfold[String]"))
 
 object BaselineSuite:
