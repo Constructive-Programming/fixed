@@ -103,9 +103,9 @@ gives the state of each phase, and the roadmap lives in the
 
 - [Cookbook](cookbook/README.md): one page per feature cluster, with
   the example program and spec section each recipe draws on.
-- [Benchmarks](benchmarks.md): the runtime baseline (wall time, peak
-  RSS, instructions, allocation and reuse counts per program, against
-  C), the front-end JMH suite, and how to reproduce both.
+- [Benchmarks](benchmarks.md): a summary of the runtime baseline
+  against C, with a link to its full tables, the front-end JMH suite,
+  and how to reproduce both.
 - [The specification](type_system.md): start with the type system;
   the other spec pages cross-reference it.
 - [Source, tests and quality gates](https://github.com/Constructive-Programming/fixed):

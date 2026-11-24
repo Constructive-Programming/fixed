@@ -10,6 +10,9 @@ Merged head after element ranges, layout, and traffic work; run by the coordinat
 - Instructions and cycles: user space, the whole process (start-up, about 0.19 M instructions, included), the least of 5 runs, by `perf`. ×C is the Fixed number over the C one.
 - Counts are from the `--stats` build, run once: every run gives the same allocations, reuses, `dup`s and `drop`s.
 - Reuses: without a test (exclusive) / `rc == 1` test passed / test failed (the cell is dropped, a fresh one allocated).
+- Witness calls: the `dup` and `drop` calls made through a value witness (the runtime's `n_wop` counter).
+- Mode `no-specialise`: built with `--no-specialise`, which builds only the mandatory versions of each function (`spec/compilation_model.md` Rule CM5.7).
+- In every row, frees equal allocations.
 
 ## C
 
