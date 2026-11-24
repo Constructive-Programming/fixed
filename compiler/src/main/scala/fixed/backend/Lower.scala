@@ -38,6 +38,22 @@ final class Lower(
   final private[backend] case class Scope(env: Env, sigma: Sigma, bounds: Map[Type, Type]):
     def bind(name: String, v: Var): Scope = copy(env = env.updated(name, v))
 
+  /** What a function instance takes and returns: the witnesses and tables `hidden`, then `params`, and
+    * the declared result type `ret`.
+    */
+  final private[backend] case class Signature(hidden: List[Var], params: List[Param], ret: Type)
+
+  /** A declared parameter: `name` at `span`, of declared type `tpe`. */
+  final private[backend] case class Param(name: String, span: Span, tpe: Type)
+
+  /** A call of capability `cap`'s member `member` with `args` (the receiver first, if any, Rule CM4.6),
+    * through the table of type parameter `on`'s bound set that holds `cap`'s members ([[tableCall]]).
+    */
+  final private[backend] case class TableCall(on: Type, cap: SymbolId, member: String, args: List[Atom])
+
+  /** A value a pattern meets: `value`, of typer type `tpe`. */
+  final private[backend] case class Scrutinee(value: Atom, tpe: Type)
+
   /** Pattern `pat` met by the field of type `tpe` at `slot` of a value ([[Layout.fieldsOf]]). */
   final private[backend] case class FieldPat(pat: Tree, tpe: Type, slot: Int)
 
@@ -113,7 +129,7 @@ final class Lower(
   def program: Either[List[Diagnostic], List[Fn]] =
     if !decls.contains("main") then Left(List(problem(DiagCode.B003, Span.NoSpan, "no `main` function")))
     else
-      val _ = instance("main")(function(decls("main"), Map.empty, Map.empty, "main"))
+      val _ = instance("main")(function(decls("main"), Scope(Map.empty, Map.empty, Map.empty), "main", Nil))
       if fusion then fuse()
       fns.values.foreach(refMapLimit)
       if problems.isEmpty then Right(fns.values.toList) else Left(problems.toList)
@@ -170,47 +186,33 @@ final class Lower(
       recursed.filterInPlace(recursing)
       Left(why)
 
-  /** Instance `name` of `decl`: `sigma` for its type parameters, `bounds` for its anonymously bound
-    * parameter types (each replaced by the argument type at the call, or in a baseline version by
-    * its implicit type parameter), and the witnesses and tables `hidden` before the declared
-    * parameters.
+  /** Instance `name` of `decl`, its body lowered in `outer`: its `sigma` for the type parameters, its
+    * `bounds` for the anonymously bound parameter types (each replaced by the argument type at the call,
+    * or in a baseline version by its implicit type parameter); the witnesses and tables `hidden` come
+    * before the declared parameters.
     */
-  private def function(
-      fn: (SymbolId, Trees.FnDecl),
-      sigma: Sigma,
-      bounds: Map[Type, Type],
-      name: String,
-      hidden: List[Var] = Nil
-  ): Fn =
+  private def function(fn: (SymbolId, Trees.FnDecl), outer: Scope, name: String, hidden: List[Var]): Fn =
     val (id, decl) = fn
     val (paramTypes, ret) = TypeOps.signature(symbols(id).info)
     decl.fip.foreach(fips(name) = _)
-    inPrelude.withValue(symbols(id).owner == SymbolId.Prelude)(
-      code(name, decl.params.map(p => (p.name, p.span)).zip(paramTypes), ret, decl, sigma, bounds, hidden)
-    )
+    val sig = Signature(hidden, decl.params.zip(paramTypes).map((p, t) => Param(p.name, p.span, t)), ret)
+    inPrelude.withValue(symbols(id).owner == SymbolId.Prelude)(code(name, sig, decl, outer))
 
-  /** Function `name` over `body`: `hidden`, then `params` at their types made concrete. Run inside
-    * `instance(name)`, it records the signature in `fns` before lowering the body, which may need a table
-    * with an entry over this very function (`Tables.adapter` reads the parameters and result).
+  /** Function `name` of signature `sig` over `body`, lowered in `outer` with its parameters bound, its
+    * types made concrete by `outer`'s substitution. Run inside `instance(name)`, it records the signature in `fns` before lowering the
+    * body, which may need a table with an entry over this very function (`Tables.adapter` reads the
+    * parameters and result).
     */
-  private[backend] def code(
-      name: String,
-      params: List[((String, Span), Type)],
-      ret: Type,
-      body: Trees.FnLike,
-      sigma: Sigma,
-      bounds: Map[Type, Type],
-      hidden: List[Var]
-  ): Fn =
-    val vars = params.map { case ((p, span), t) =>
-      val at = concrete(t, sigma, bounds)
-      typed(fresh(p, ctype(at, span)), at, span)
+  private[backend] def code(name: String, sig: Signature, body: Trees.FnLike, outer: Scope): Fn =
+    val vars = sig.params.map { p =>
+      val pt = concrete(p.tpe, outer.sigma, outer.bounds)
+      typed(fresh(p.name, ctype(pt, p.span)), pt, p.span)
     }
     spans(name) = body.span
-    val sc = Scope(params.map(_._1._1).zip(vars).toMap, sigma, bounds)
-    val rt = ctype(concrete(ret, sigma, bounds), body.span)
-    fns(name) = Fn(name, hidden ++ vars, rt, Expr.Ret(Atom.UnitC))
-    Fn(name, hidden ++ vars, rt, body.body.fold(Expr.Ret(Atom.UnitC))(tail(_, sc)))
+    val sc = sig.params.map(_.name).zip(vars).foldLeft(outer)((s, b) => s.bind(b._1, b._2))
+    val rt = ctype(concrete(sig.ret, outer.sigma, outer.bounds), body.span)
+    fns(name) = Fn(name, sig.hidden ++ vars, rt, Expr.Ret(Atom.UnitC))
+    Fn(name, sig.hidden ++ vars, rt, body.body.fold(Expr.Ret(Atom.UnitC))(tail(_, sc)))
 
   private[backend] def expr(t: Tree, sc: Scope)(k: K): Expr =
     t match
@@ -284,13 +286,14 @@ final class Lower(
     stmts match
       case Nil                        => k(Atom.UnitC)
       case (l: Trees.LetExpr) :: rest =>
-        expr(l.init, sc)(a => bindPattern(l.pattern, a, typeOf(l.init, sc), sc)(block(rest, _)(k)))
+        expr(l.init, sc)(a => bindPattern(l.pattern, Scrutinee(a, typeOf(l.init, sc)), sc)(block(rest, _)(k)))
       case (f: Trees.FnDecl) :: rest => nestedFn(f, sc)(c => block(rest, sc.bind(f.name, c))(k))
       case last :: Nil               => expr(last, sc)(k)
       case e :: rest                 => expr(e, sc)(_ => block(rest, sc)(k))
 
-  /** Bind `pat` to the value `a` of type `t`: binders, `_` and tuple patterns of those. */
-  private[backend] def bindPattern(pat: Tree, a: Atom, t: Type, sc: Scope)(k: Scope => Expr): Expr =
+  /** Bind `pat` to `s`: binders, `_` and tuple patterns of those. */
+  private[backend] def bindPattern(pat: Tree, s: Scrutinee, sc: Scope)(k: Scope => Expr): Expr =
+    val Scrutinee(a, t) = s
     pat match
       case Trees.BinderPat(name, _) =>
         a match
@@ -322,7 +325,7 @@ final class Lower(
       case f :: rest =>
         f.pat match
           case Trees.WildcardPat(_) => fields(obj, rest, sc)(k)
-          case _                    => loadField(obj, f)(bindPattern(f.pat, _, f.tpe, sc)(fields(obj, rest, _)(k)))
+          case _                    => loadField(obj, f)(bindPattern(f.pat, _, sc)(fields(obj, rest, _)(k)))
 
   private def binOp(b: Trees.BinOp, sc: Scope)(k: K): Expr =
     import Trees.BinOperator.*
@@ -359,7 +362,7 @@ final class Lower(
   private def slotOp(b: Trees.BinOp, args: List[Atom], sc: Scope)(k: K): Expr =
     import Trees.BinOperator.*
     val call = (cap: String, member: String, args: List[Atom]) =>
-      tableCall(typeOf(b.lhs, sc), symbols.prelude(cap), member, args, b, sc)
+      tableCall(TableCall(typeOf(b.lhs, sc), symbols.prelude(cap), member, args), b, sc)
     b.op match
       case Add      => call("Numeric", "add", args)(k)
       case Sub      => call("Numeric", "sub", args)(k)
@@ -374,31 +377,23 @@ final class Lower(
       case Ge       => call("Ord", "le", args.reverse)(k)
       case And | Or => unsupported(b.span, s"`${b.op.symbol}` on a value of parameter type", k)
 
-  /** Member `member` of capability `cap`, called with `args` (the receiver first, Rule CM4.6)
-    * through the table of type parameter `t`'s bound set that holds `cap`'s members; the result is
-    * bound as the value of `tree`. A table that holds another capability's member under this name
-    * (Optional's `fold` shadows Folding's) does not serve the call.
+  /** `call` through its table; the result is bound as the value of `tree`. A table that holds another
+    * capability's member under this name (Optional's `fold` shadows Folding's) does not serve the call.
     */
-  private[backend] def tableCall(
-      t: Type,
-      cap: SymbolId,
-      member: String,
-      args: List[Atom],
-      tree: Tree,
-      sc: Scope
-  )(k: K): Expr =
+  private[backend] def tableCall(call: TableCall, tree: Tree, sc: Scope)(k: K): Expr =
+    val TableCall(on, cap, member, args) = call
     val found =
-      if isTypeParam(t) then
-        boundCaps(t).find(c => Tables.reached(symbols, c).contains(cap) && declared(c, member).forall(_.owner == cap))
-          .map(c => (tableOf(t, c), Tables.members(symbols, c).indexOf(member)))
+      if isTypeParam(on) then
+        boundCaps(on).find(c => Tables.reached(symbols, c).contains(cap) && declared(c, member).forall(_.owner == cap))
+          .map(c => (tableOf(on, c), Tables.members(symbols, c).indexOf(member)))
       else None
     found match
       case Some((table, i)) if i >= 0 =>
-        calledEntries(t) += member
-        val call = bind(Rhs.CallTable(table, i, args), tree, sc)(k)
-        if symbols.preludeName(cap) == "Numeric" && Tables.checkedMembers(member) then site(tree)(call) else call
+        calledEntries(on) += member
+        val lowered = bind(Rhs.CallTable(table, i, args), tree, sc)(k)
+        if symbols.preludeName(cap) == "Numeric" && Tables.checkedMembers(member) then site(tree)(lowered) else lowered
       case _ =>
-        val what = s"`${symbols(cap).name}.$member` on a value of type ${symbols.render(t)}"
+        val what = s"`${symbols(cap).name}.$member` on a value of type ${symbols.render(on)}"
         unsupported(tree.span, s"$what without a bound whose table holds it", k)
 
   /** Integer literal `l` lowered with value `v`, which includes a leading `-` (but not on `0`, whose
@@ -410,7 +405,8 @@ final class Lower(
     ctype(t, l.span) match
       case f: CType.Float => k(Atom.FloatC(BigDecimal(v), f))
       case _: CType.Slot  =>
-        tableCall(t, symbols.prelude("Numeric"), "fromI64", List(Atom.IntC(v, CType.Int(64, signed = true))), l, sc)(k)
+        val n = Atom.IntC(v, CType.Int(64, signed = true))
+        tableCall(TableCall(t, symbols.prelude("Numeric"), "fromI64", List(n)), l, sc)(k)
 
       /** In a clone, a literal of a type parameter that does not fit the instance's type: `fromI64` overflows. */
       case CType.Int(bits, signed) if !Arith.fits(v, bits, signed) =>
@@ -424,7 +420,7 @@ final class Lower(
       case Trees.UnaryOperator.Not => PrimOp.Not
     expr(u.operand, sc)(a =>
       if a.tpe.slot && op == PrimOp.Neg then
-        tableCall(typeOf(u.operand, sc), symbols.prelude("Numeric"), "negate", List(a), u, sc)(k)
+        tableCall(TableCall(typeOf(u.operand, sc), symbols.prelude("Numeric"), "negate", List(a)), u, sc)(k)
       else bind(Rhs.Prim(checked(op, u, List(a)), List(a)), u, sc)(k)
     )
 
@@ -479,7 +475,9 @@ final class Lower(
             val inst = if shown.isEmpty then name else shown.map(symbols.render(_)).mkString(s"$name[", ",", "]")
             other.foreach(_.left.foreach(instances(inst) = _))
             (inst, Nil, Some(bounds))
-        at.foreach(b => frame.withValue(inner)(instance(callee)(function(decls(name), sigma, b, callee))))
+        at.foreach(b =>
+          frame.withValue(inner)(instance(callee)(function(decls(name), Scope(Map.empty, sigma, b), callee, Nil)))
+        )
         all(args, sc)(as => bind(Rhs.Call(callee, ws ++ as, runtime = false), t, sc)(k))
 
   /** The frame for a call of a function with type parameters `params` and signature `info`, whose type in
@@ -568,7 +566,7 @@ final class Lower(
       val before = fns.keySet.toSet
       building(name) = all
       val built = attempt {
-        val _ = instance(name)(function(decls(name), Map.empty, implicits.toMap, name, hidden))
+        val _ = instance(name)(function(decls(name), Scope(Map.empty, Map.empty, implicits.toMap), name, hidden))
         if callerChosen then
           fns.values.filterNot(f => before(f.name)).find(f => !Core.returnsAs(f.body, f.ret)).foreach { f =>
             report(s"`${f.name}` returns a value whose slot form differs from its result's")

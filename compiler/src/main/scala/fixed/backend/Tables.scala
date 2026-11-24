@@ -251,7 +251,9 @@ private[backend] trait Tables extends Satisfied:
           * lets the signature pick it.
           */
         val maybe = symbols.prelude.get("Maybe").map(Type.TypeRef(_, own.lastOption.toList))
-        maybe.map(m => adapter(name, find(data, own, symbols.prelude("Optional"), m, Span.NoSpan), args, own))
+        maybe.map(m =>
+          adapter(name, find(Type.TypeRef(data, own), symbols.prelude("Optional"), m, Span.NoSpan), args, own)
+        )
       case (Some("Sequencing"), "length", _) if list =>
         Some(adapter(name, length(data, own, Type.PrimType("u64"), Span.NoSpan), args, own))
       case (Some("Functor"), "map", Some(b)) => Some(adapter(name, derivedMap(data, own, b, Span.NoSpan), args, own))

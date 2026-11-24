@@ -23,7 +23,7 @@ private[backend] trait Cases extends Tables:
       * variant a variant pattern meets. The `Nil` arm follows the last case, which the typer's
       * exhaustiveness check makes unreachable.
       */
-    def tryCases(cases: List[Trees.MatchCase], s: Atom, variant: List[Type]): Expr =
+    def tryCases(cases: List[Trees.MatchCase], s: Scrutinee, variant: List[Type]): Expr =
       cases match
         case Nil       => Expr.Ret(Atom.UnitC)
         case c :: rest =>
@@ -31,10 +31,10 @@ private[backend] trait Cases extends Tables:
             case Trees.DataVariantPat(_, _, pats, _) =>
               val parts = fieldPats(pats.getOrElse(Nil), variant, t, c.span)
               (
-                allOf(parts.map(field(s, _, sc))),
-                () => fields(s, parts.map(f => f.copy(pat = tested(f.pat))), sc)(tail(c.body, _))
+                allOf(parts.map(field(s.value, _, sc))),
+                () => fields(s.value, parts.map(f => f.copy(pat = tested(f.pat))), sc)(tail(c.body, _))
               )
-            case p => (matches(p, s, t, sc), () => bindPattern(tested(p), s, t, sc)(tail(c.body, _)))
+            case p => (matches(p, s, sc), () => bindPattern(tested(p), s, sc)(tail(c.body, _)))
           test {
             case Atom.BoolC(true) => body()
             case flag             =>
@@ -43,14 +43,15 @@ private[backend] trait Cases extends Tables:
           }
     if m.cases.exists(_.guard.isDefined) then unsupported(m.span, "`match` with guards", k)
     else
-      expr(m.scrutinee, sc) { s =>
+      expr(m.scrutinee, sc) { a =>
+        val s = Scrutinee(a, t)
         dataOf(t) match
           case Some((data, dargs)) =>
             val branches = symbols.variantsOf(data).toList.zipWithIndex.map { (v, tag) =>
               val variant = fieldTypes(data, dargs, v.id)
               tag -> tryCases(m.cases.filter(c => covers(c.pattern, v.name)), s, variant)
             }
-            bind(Rhs.Switch(s, branches), m, sc)(k)
+            bind(Rhs.Switch(a, branches), m, sc)(k)
           case None =>
             bind(Rhs.If(Atom.BoolC(true), tryCases(m.cases, s, Nil), Expr.Ret(Atom.UnitC)), m, sc)(k)
       }
@@ -84,11 +85,12 @@ private[backend] trait Cases extends Tables:
       case Trees.TuplePat(ps, span)  => Trees.TuplePat(ps.map(tested), span)
       case other                     => other
 
-  /** `k` given whether `a`, of type `t`, equals the literals of `p` at its top or in its tuples:
+  /** `k` given whether `s` equals the literals of `p` at its top or in its tuples:
     * `true` without a test where there are none. A literal under an or-pattern or a nested variant
     * pattern is not tested here: [[bindPattern]] reports those patterns as `B005`.
     */
-  private def matches(p: Tree, a: Atom, t: Type, sc: Scope)(k: K): Expr =
+  private def matches(p: Tree, s: Scrutinee, sc: Scope)(k: K): Expr =
+    val Scrutinee(a, t) = s
     p match
       case Trees.LiteralPat(l: Trees.FloatLit, _) => unsupported(l.span, "a float literal pattern", k)
       case Trees.LiteralPat(l, _)                 => expr(l, sc)(v => equalValues(t, a, v)(k))
@@ -99,12 +101,12 @@ private[backend] trait Cases extends Tables:
   /** [[matches]] for the field of `obj` that `f` meets; loaded only if its pattern holds a literal. */
   private def field(obj: Atom, f: FieldPat, sc: Scope)(k: K): Expr =
     if !Patterns.hasLiteral(f.pat) then k(Atom.BoolC(true))
-    else loadField(obj, f)(matches(f.pat, _, f.tpe, sc)(k))
+    else loadField(obj, f)(matches(f.pat, _, sc)(k))
 
   /** `body` given the field of `obj` that `f` meets, loaded into a fresh variable. */
-  private[backend] def loadField(obj: Atom, f: FieldPat)(body: Atom.Var => Expr): Expr =
+  private[backend] def loadField(obj: Atom, f: FieldPat)(body: Scrutinee => Expr): Expr =
     val x = typed(fresh("f", ctype(f.tpe, f.pat.span)), f.tpe, f.pat.span)
-    Expr.Let(x, Rhs.Field(obj, f.slot), body(x))
+    Expr.Let(x, Rhs.Field(obj, f.slot), body(Scrutinee(x, f.tpe)))
 
   /** `k` given the conjunction of `tests`, each tried only if those before it held. */
   private def allOf(tests: List[K => Expr])(k: K): Expr =

@@ -85,7 +85,7 @@ private[backend] trait Methods:
               case Some(opt) =>
                 val dargs = dataOf(recvType).fold(Nil)(_._2)
                 generatedCall(recvType, m, sc)((d, a, _) =>
-                  find(d, a, opt, TypeOps.replaceAll(typeOf(m, sc), dargs.zip(a).toMap), m.span)
+                  find(Type.TypeRef(d, a), opt, TypeOps.replaceAll(typeOf(m, sc), dargs.zip(a).toMap), m.span)
                 )(k)
               case None =>
                 unsupported(m.span, s"`find` returning ${symbols.render(unit.typeOf(m).getOrElse(Type.NeverType))}", k)
@@ -110,7 +110,7 @@ private[backend] trait Methods:
       case None    =>
         val witnesses = own.map(solved andThen witnessAtom)
         expr(m.receiver, sc)(r =>
-          all(args, sc)(as => tableCall(recvType, d.owner, m.method, witnesses ++ (r :: as), m, sc)(k))
+          all(args, sc)(as => tableCall(TableCall(recvType, d.owner, m.method, witnesses ++ (r :: as)), m, sc)(k))
         )
 
   /** `m`, a call of capability `member`, through its receiver type's `satisfies` body. */
@@ -222,7 +222,7 @@ private[backend] trait Methods:
           case _ =>
             owner.map(symbols(_)) match
               case Some(cap) if cap.kind == SymKind.Cap && isTypeParam(result) =>
-                all(args, sc)(as => tableCall(result, cap.id, s.method, as, s, sc)(k))
+                all(args, sc)(as => tableCall(TableCall(result, cap.id, s.method, as), s, sc)(k))
               case Some(cap) if cap.kind == SymKind.Cap && capVariant(cap.id, s.method, result).isDefined =>
                 construct(capVariant(cap.id, s.method, result).getOrElse(0), s, sc)(k)
               case Some(cap) if represent.constructor(cap.id).exists(_.name == s.method) =>
@@ -236,7 +236,7 @@ private[backend] trait Methods:
                     case CType.Int(64, true) => bind(Rhs.Move(n), s, sc)(k)
                     case _: CType.Int        => bind(Rhs.Prim(checked(PrimOp.Convert, s, List(n)), List(n)), s, sc)(k)
                     case _: CType.Float      => bind(Rhs.Prim(PrimOp.Convert, List(n)), s, sc)(k)
-                    case _ => tableCall(result, symbols.prelude("Numeric"), "fromI64", List(n), s, sc)(k)
+                    case _ => tableCall(TableCall(result, symbols.prelude("Numeric"), "fromI64", List(n)), s, sc)(k)
                 )
               case _ => unsupported(s.span, s"`${s.qualifier}.${s.method}`", k)
 

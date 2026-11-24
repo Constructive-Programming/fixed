@@ -303,9 +303,8 @@ private[backend] trait Satisfied extends Generated:
         val mapping = Members.Subst.of(capParams.takeRight(b.capArgs.size), b.capArgs)
         val sub = Members.Subst(mapping, Set(m.owner), Some(self), own.lastOption)
         val (declared, ret) = TypeOps.signature(Members.instantiate(unit.typing.get, m.info, sub)._2)
-        val params = (("self", fn.span) -> self) ::
-          fn.params.map(p => (p.name, p.span)).zip(declared)
-        val sigma = ownIds.zip(args).toMap ++ rs
-        inPrelude.withValue(b.prelude)(code(name, params, ret, fn, sigma, Map.empty, bodyHidden(args ++ rs.map(_._2))))
+        val params = Param("self", fn.span, self) :: fn.params.zip(declared).map((p, t) => Param(p.name, p.span, t))
+        val sig = Signature(bodyHidden(args ++ rs.map(_._2)), params, ret)
+        inPrelude.withValue(b.prelude)(code(name, sig, fn, Scope(Map.empty, ownIds.zip(args).toMap ++ rs, Map.empty)))
       }
     }

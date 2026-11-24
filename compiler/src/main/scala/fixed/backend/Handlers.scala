@@ -48,7 +48,9 @@ private[backend] trait Handlers:
     val v = fresh("subject", ctype(subjectType, h.span))
     val resultType = ctype(typeOf(h, sc), h.span)
     val returned =
-      h.returnClause.fold(Expr.Ret(v): Expr)(rc => bindPattern(rc.param, v, subjectType, sc)(tail(rc.body, _)))
+      h.returnClause.fold(Expr.Ret(v): Expr)(rc =>
+        bindPattern(rc.param, Scrutinee(v, subjectType), sc)(tail(rc.body, _))
+      )
     val normal = guarded("fx_aborting", Expr.Ret(Atom.UnitC), returned, resultType)
     val dispatch = h.operationClauses.foldRight(normal) { (c, otherwise) =>
       globals.get(c.effect) match
@@ -63,10 +65,10 @@ private[backend] trait Handlers:
           /** The payload at its type: a cell as it is, else from its 64 bits ([[operation]]). */
           def bound(p: Tree) =
             val (pt, ct) = (typeOf(p, sc), ctype(typeOf(p, sc), p.span))
-            if ct.boxed then bindPattern(p, payload, pt, sc)(tail(c.body, _))
+            if ct.boxed then bindPattern(p, Scrutinee(payload, pt), sc)(tail(c.body, _))
             else
               val v = fresh("caught", ct)
-              Expr.Let(v, Rhs.Move(payload), bindPattern(p, v, pt, sc)(tail(c.body, _)))
+              Expr.Let(v, Rhs.Move(payload), bindPattern(p, Scrutinee(v, pt), sc)(tail(c.body, _)))
           val clause = Expr.Let(
             payload,
             Rhs.Call("fx_abort_payload", Nil, runtime = true),

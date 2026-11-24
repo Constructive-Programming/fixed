@@ -47,7 +47,7 @@ private[backend] trait Generated:
           name,
           ws ++ (x :: callbacks),
           rt,
-          enterLoop(data, foldDown(data, args, r, ws, span, para), ws ++ (x :: callbacks), rt)
+          enterLoop(data, foldDown(Type.TypeRef(data, args), r, span, para), ws ++ (x :: callbacks), rt)
         )
       else
         val recurse =
@@ -81,8 +81,9 @@ private[backend] trait Generated:
     * rest, alive until `paraUp` pops it and applies the callback to the cell's fields, its rest as
     * it is and the value folded so far. The original is never written, so sharing does not matter.
     */
-  private def foldDown(data: SymbolId, args: List[Type], r: Type, ws: List[Var], span: Span, para: Boolean): String =
-    val t = Type.TypeRef(data, args)
+  private def foldDown(t: Type.TypeRef, r: Type, span: Span, para: Boolean): String =
+    val Type.TypeRef(data, args) = t
+    val ws = hidden(args :+ r)
     val rt = ctype(r, span)
     val member = if para then "para" else "fold"
     val (down, up) =
@@ -472,16 +473,19 @@ private[backend] trait Generated:
     val name = generatedName(data, args, "foldLeft", shown(accType))
     val ws = hidden(args :+ accType)
     derivedKinds(name) = (Fusion.Kind.FoldLeft, data)
+    val t: Type.TypeRef = Type.TypeRef(data, args)
     instance(name) {
       val rt = ctype(accType, span)
-      val (xs, init, f) = (listParam(data, args, span), fresh("init", rt), fresh("f", CType.Boxed))
-      val branches = listBranches(data, args, xs, span, Expr.Ret(init)) { (elem, rest) =>
-        val acc = fresh("acc", rt)
-        Expr.Let(
-          acc,
-          Rhs.CallClosure(f, List(init, elem)),
-          result(Rhs.Call(name, ws ++ List(rest, acc, f), runtime = false), rt)
-        )
+      val (xs, init, f) = (listParam(t, span), fresh("init", rt), fresh("f", CType.Boxed))
+      val branches = listBranches(t, xs, span) {
+        case None                   => Expr.Ret(init)
+        case Some(Cell(elem, rest)) =>
+          val acc = fresh("acc", rt)
+          Expr.Let(
+            acc,
+            Rhs.CallClosure(f, List(init, elem)),
+            result(Rhs.Call(name, ws ++ List(rest, acc, f), runtime = false), rt)
+          )
       }
       Fn(name, ws ++ List(xs, init, f), rt, switch(xs, branches, rt))
     }
@@ -494,36 +498,41 @@ private[backend] trait Generated:
     val ws = hidden(args)
     val rt = ctype(resultType, span)
     val go = generatedName(data, args, "lengthLoop", symbols.render(resultType))
+    val t: Type.TypeRef = Type.TypeRef(data, args)
     instance(go) {
-      val (xs, acc) = (listParam(data, args, span), fresh("acc", rt))
-      val branches = listBranches(data, args, xs, span, Expr.Ret(acc)) { (_, rest) =>
-        val n = fresh("n", rt)
-        Expr.Let(
-          n,
-          Rhs.Prim(PrimOp.Add, List(acc, Atom.IntC(1, rt))),
-          result(Rhs.Call(go, ws ++ List(rest, n), runtime = false), rt)
-        )
+      val (xs, acc) = (listParam(t, span), fresh("acc", rt))
+      val branches = listBranches(t, xs, span) {
+        case None                => Expr.Ret(acc)
+        case Some(Cell(_, rest)) =>
+          val n = fresh("n", rt)
+          Expr.Let(
+            n,
+            Rhs.Prim(PrimOp.Add, List(acc, Atom.IntC(1, rt))),
+            result(Rhs.Call(go, ws ++ List(rest, n), runtime = false), rt)
+          )
       }
       Fn(go, ws ++ List(xs, acc), rt, switch(xs, branches, rt))
     }
     instance(name) {
-      val xs = listParam(data, args, span)
+      val xs = listParam(t, span)
       Fn(name, ws :+ xs, rt, result(Rhs.Call(go, ws ++ List(xs, Atom.IntC(0, rt)), runtime = false), rt))
     }
 
   /** `find(p)`: the first element satisfying `p`, built with the constructors that `optional`'s
     * `some` and `none` map to on the result's representing data type.
     */
-  protected def find(data: SymbolId, args: List[Type], optional: SymbolId, resultType: Type, span: Span): String =
+  protected def find(t: Type.TypeRef, optional: SymbolId, resultType: Type, span: Span): String =
+    val Type.TypeRef(data, args) = t
     val name = generatedName(data, args, "find", symbols.render(resultType))
     val ws = hidden(args)
     instance(name) {
-      val (xs, p) = (listParam(data, args, span), fresh("p", CType.Boxed))
+      val (xs, p) = (listParam(t, span), fresh("p", CType.Boxed))
       val tag = (ctor: String) => capVariant(optional, ctor, resultType).getOrElse(0)
       val rt = ctype(resultType, span)
       val none = fresh("none", rt)
-      val branches = listBranches(data, args, xs, span, Expr.Let(none, Rhs.Con(tag("none"), Nil), Expr.Ret(none))) {
-        (elem, rest) =>
+      val branches = listBranches(t, xs, span) {
+        case None                   => Expr.Let(none, Rhs.Con(tag("none"), Nil), Expr.Ret(none))
+        case Some(Cell(elem, rest)) =>
           val (ok, some) = (fresh("ok", CType.Bool), fresh("some", rt))
           val found = Expr.Let(some, Rhs.Con(tag("some"), List(elem)), Expr.Ret(some))
           Expr.Let(
@@ -607,8 +616,7 @@ private[backend] trait Generated:
           if ws.isEmpty && !nonRegular(data) then instances(name) = why else report(why)
           (name, ws)
 
-  private def listParam(data: SymbolId, args: List[Type], span: Span): Var =
-    typed(fresh("xs", CType.Boxed), Type.TypeRef(data, args), span)
+  private def listParam(t: Type.TypeRef, span: Span): Var = typed(fresh("xs", CType.Boxed), t, span)
 
   /** A copy of a value of `data` at `args` (`spec/quantities.md` Rule Q9.3): the cell is copied,
     * and so is every field at a part key in `parts` (keyed by the rendered owning type); the other
@@ -631,15 +639,19 @@ private[backend] trait Generated:
       Fn(name, List(x), CType.Boxed, switch(x, branches, CType.Boxed))
     }
 
-  /** Branches over a list-shaped value: `empty` for the variant without fields, `cell(elem, rest)` for the other. */
-  private def listBranches(data: SymbolId, args: List[Type], xs: Var, span: Span, empty: Expr)(
-      cell: (Var, Var) => Expr
-  ): List[(Int, Expr)] =
+  /** A list cell's element and rest. */
+  final private case class Cell(elem: Var, rest: Var)
+
+  /** Branches over `xs`, a list-shaped value of type `t`: `cell(Some(Cell(elem, rest)))` for the variant
+    * with fields, `cell(None)` for the one without.
+    */
+  private def listBranches(t: Type.TypeRef, xs: Var, span: Span)(cell: Option[Cell] => Expr): List[(Int, Expr)] =
+    val Type.TypeRef(data, args) = t
     val self = selfType(data, args)
     perVariant(data, args, xs, span) { (_, loaded) =>
-      (loaded.find(_._1 != self), loaded.find(_._1 == self)) match
-        case (Some((_, elem)), Some((_, rest))) => cell(elem, rest)
-        case _                                  => empty
+      val elem = loaded.collectFirst { case (ft, v) if ft != self => v }
+      val rest = loaded.collectFirst { case (ft, v) if ft == self => v }
+      cell(elem.zip(rest).map(Cell(_, _)))
     }
 
   /** The variant tag that capability constructor `ctor` maps to on the data type representing `t`. */
