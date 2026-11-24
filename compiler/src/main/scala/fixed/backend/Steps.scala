@@ -47,15 +47,16 @@ object Steps:
         rewrite(f.body, spec.map((k, c) => f.params(k) -> c).toMap)
       )
 
-    /** `x = code(c, as)` then `rest`. A slot passed where the code takes a known type, or returned
-      * where the caller expects one, is moved into that type first (Rule CM3.3); a known type
-      * passed or returned as a slot is widened or narrowed by the call itself ([[EmitLLVM]]); a
-      * slot meets a slot unchanged. Fresh names carry `$`, which no lowered variable has.
+    /** `x = cc` then `rest`, with the closure call `cc` replaced by a direct call of
+      * `directCopy(code)`. A slot passed where the code takes a known type, or returned where the
+      * caller expects one, is moved into that type first (Rule CM3.3); a known type passed or
+      * returned as a slot is widened or narrowed by the call itself ([[EmitLLVM]]); a slot meets
+      * a slot unchanged. Fresh names carry `$`, which no lowered variable has.
       */
-    def call(x: Atom.Var, code: Fn, c: Atom.Var, as: List[Atom], rest: Expr): Expr =
+    def call(x: Atom.Var, code: Fn, cc: Rhs.CallClosure, rest: Expr): Expr =
       def fresh(t: CType): Atom.Var = Atom.Var(s"step$$${ids.next()}", t)
       def narrowed(a: CType, p: CType) = a.slot && !p.slot
-      val moved: List[(Atom, Option[(Atom.Var, Atom)])] = as.zip(code.params.tail).map((a, p) =>
+      val moved: List[(Atom, Option[(Atom.Var, Atom)])] = cc.args.zip(code.params.tail).map((a, p) =>
         if !narrowed(a.tpe, p.ctype) then (a, None)
         else
           val v = fresh(p.ctype)
@@ -63,13 +64,13 @@ object Steps:
       )
       val r = if narrowed(x.ctype, code.ret) then fresh(code.ret) else x
       val after = if r == x then rest else Expr.Let(x, Rhs.Move(r), rest)
-      val called = Expr.Let(r, Rhs.Call(directCopy(code), c :: moved.map(_._1), runtime = false), after)
+      val called = Expr.Let(r, Rhs.Call(directCopy(code), cc.closure :: moved.map(_._1), runtime = false), after)
       moved.flatMap(_._2).foldRight(called)((va, e) => Expr.Let(va._1, Rhs.Move(va._2), e))
 
     def rewrite(e: Expr, known: Map[Atom.Var, String]): Expr =
       e match
-        case Expr.Let(x, Rhs.CallClosure(c: Atom.Var, as, _), body) if known.contains(c) =>
-          call(x, byName(known(c)), c, as, rewrite(body, known))
+        case Expr.Let(x, cc @ Rhs.CallClosure(c: Atom.Var, _, _), body) if known.contains(c) =>
+          call(x, byName(known(c)), cc, rewrite(body, known))
         case Expr.Let(x, rhs, body) =>
           val inner = known ++
             (rhs match
