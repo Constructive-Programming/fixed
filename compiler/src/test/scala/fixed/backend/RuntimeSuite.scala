@@ -96,7 +96,23 @@ class RuntimeSuite extends munit.FunSuite:
     assertEquals(code, 103, err)
     assert(err.contains("a count operation on a freed cell"), err)
 
-  test("a cell larger than the free lists' sizes comes from malloc and is freed"):
-    val (code, _, err) = run("large", program(allocDrop.replace("i64 16", "i64 1000")), checks = true, stats = true)
-    assertEquals(code, 0, err)
-    assertEquals((Native.counters(err).get("allocs"), Native.counters(err).get("frees")), (Some(1L), Some(1L)), err)
+  /** With glibc: `c` keeps `a`'s block (about 2 KiB) from merging into the top chunk once `a` is
+    * freed, so `b` is split from that block and its header starts out holding the bin pointers
+    * `malloc` keeps in a free block. If `fx_alloc` left `b`'s `words` at what it found there instead
+    * of marking it as `malloc`'s (0), `fx_drop` would put it on a free list, which the checked build
+    * stops on.
+    */
+  test("a cell larger than the free lists' sizes is marked as malloc's and freed, not listed"):
+    val ir = program(
+      """|  %a = call ptr @fx_alloc(i32 1, i32 0, i64 2000)
+         |  %c = call ptr @fx_alloc(i32 1, i32 0, i64 1000)
+         |  call void @fx_drop(ptr %a)
+         |  %b = call ptr @fx_alloc(i32 1, i32 0, i64 1000)
+         |  call void @fx_drop(ptr %b)
+         |  call void @fx_drop(ptr %c)""".stripMargin
+    )
+    List(false, true).foreach { checks =>
+      val (code, _, err) = run(s"large-$checks", ir, checks, stats = true)
+      assertEquals(code, 0, err)
+      assertEquals((Native.counters(err).get("allocs"), Native.counters(err).get("frees")), (Some(3L), Some(3L)), err)
+    }
