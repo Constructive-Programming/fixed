@@ -54,9 +54,20 @@ private[backend] trait Fusion:
   /** A function argument of a site: `arg` at the caller; with `code`, the closure's code, its
     * captured variables and its body after loading them, inlined; else called through the
     * parameter `params.head`. `params` are the loop's parameters it needs, with the caller's
-    * argument for each.
+    * argument for each; `own` is the Core type of what it returns.
     */
-  final private case class Bound(arg: Atom, code: Option[(Fn, List[Var], Expr)], params: List[(Var, Atom)])
+  final private case class Bound(
+      arg: Atom,
+      code: Option[(Fn, List[Var], Expr)],
+      params: List[(Var, Atom)],
+      own: CType
+  )
+
+  /** The call that consumes a producer: the variable its result is bound to, the derived member
+    * called (a fold, or an unfold alone) and of which data type, and its arguments after the
+    * structure.
+    */
+  final private case class FoldCall(result: Var, kind: Kind, data: SymbolId, args: List[Atom])
 
   /** The structure feeding a fold: seed and step of its `unfold`, the variable bound to the
     * unfold's result, the `map` functions after it with the variables their results are bound to,
@@ -79,14 +90,14 @@ private[backend] trait Fusion:
       seed: Atom,
       seedC: CType,
       step: Bound,
-      stages: List[(Bound, CType)],
+      stages: List[Bound],
       consumer: List[Bound],
       init: Atom,
       dropped: Set[String],
       prefix: List[(Var, Rhs)]
   ):
     def rt: CType = fold.ctype
-    def bounds: List[Bound] = step :: stages.map(_._1) ++ consumer
+    def bounds: List[Bound] = step :: stages ++ consumer
 
   /** A function's lets by variable, and how often each variable occurs. */
   final private case class View(defs: Map[String, Rhs], uses: Map[String, Int]):
@@ -145,7 +156,7 @@ private[backend] trait Fusion:
       case _ => None
     tree.flatMap { (data, as) =>
       val p = Producer(as(as.size - 2), as.last, r, Nil, Set.empty, Nil)
-      assemble(r, Kind.Unfold, data, p, Nil, view).filter(_.step.code.isDefined)
+      assemble(FoldCall(r, Kind.Unfold, data, Nil), p, view).filter(_.step.code.isDefined)
     }
 
   /** `f` with the call `r = c(args)` of a consumer `c` inlined, if a fold in it then fuses. `c` is
@@ -217,33 +228,28 @@ private[backend] trait Fusion:
           val arity = if kind == Kind.FoldLeft then 3 else 1 + symbols.variantsOf(data).size
           as.drop(as.size - arity) match
             case (xs: Var) :: rest if view.once(xs) =>
-              producer(xs, data, view).flatMap(p => assemble(r, kind, data, p, rest, view))
+              producer(xs, data, view).flatMap(p => assemble(FoldCall(r, kind, data, rest), p, view))
             case _ => None
         }
       case _ => None
 
-  private def assemble(
-      r: Var,
-      kind: Kind,
-      data: SymbolId,
-      p: Producer,
-      rest: List[Atom],
-      view: View
-  ): Option[Site] =
+  private def assemble(fold: FoldCall, p: Producer, view: View): Option[Site] =
+    val FoldCall(r, kind, data, rest) = fold
     val all = view.defs ++ p.prefix.map((x, rhs) => x.name -> rhs)
-    val step = bind(p.step, all)
-    val stages = p.maps.map((g, out) => (bind(g, all), types.get(out.name).flatMap(element)))
+    val step = bind(p.step, all, CType.Boxed)
+    val outs = p.maps.map((_, out) => types.get(out.name).flatMap(element))
+    val stages = p.maps.zip(outs).map { case ((g, _), out) => bind(g, all, out.getOrElse(CType.Unit)) }
     val (init, fs) = if kind == Kind.FoldLeft then (rest.head, rest.tail) else (Atom.UnitC, rest)
-    val consumer = fs.map(bind(_, all))
+    val consumer = fs.map(bind(_, all, r.ctype))
     val seedC = step.code.fold(p.seed.tpe)(_._1.params(1).ctype)
-    val inlined = (step :: stages.map(_._1) ++ consumer).filter(_.code.isDefined).map(_.arg).collect {
-      case v: Var => v.name
-    }
+    val inlined = (step :: stages ++ consumer).filter(_.code.isDefined).map(_.arg).collect { case v: Var => v.name }
 
     /** An unfold alone ([[alone]]) reorders nothing, so its step need not be pure. */
-    val ok = (kind == Kind.Unfold || pure(step)) && stages.forall((g, out) => pure(g) && out.isDefined) &&
-      shaped(kind, data, stages.nonEmpty) &&
-      p.seed.tpe == seedC && (kind != Kind.FoldLeft || init.tpe == r.ctype)
+    val ok =
+      (kind == Kind.Unfold || pure(step)) && stages.forall(pure) && outs.forall(_.isDefined) &&
+        shaped(kind, data, stages.nonEmpty) &&
+        p.seed.tpe == seedC &&
+        (kind != Kind.FoldLeft || init.tpe == r.ctype)
     types.get(p.unfolded.name).flatMap(dataOf).filter(_ => ok).collect { case (`data`, args) =>
       Site(
         r,
@@ -253,7 +259,7 @@ private[backend] trait Fusion:
         p.seed,
         seedC,
         step,
-        stages.map((g, out) => (g, out.getOrElse(CType.Unit))),
+        stages,
         consumer,
         init,
         p.dropped ++ inlined.filter(n => view.uses.get(n).contains(1) && !p.prefix.exists((_, q) => reads(q, n))),
@@ -298,22 +304,28 @@ private[backend] trait Fusion:
     ).flatMap { b =>
       val body = rename(b.body, b.params.zip(args).toMap)
       val uses = counts(body)
-      def chain(e: Expr, lets: List[(Var, Rhs)]): Option[Producer] =
-        e match
-          case Expr.Let(t, call @ Rhs.Call(u, as, false), Expr.Ret(y)) if y == t && as.sizeIs >= 2 =>
-            derivedKinds.get(u) match
-              case Some((Kind.Unfold, `data`)) =>
-                Some(Producer(as(as.size - 2), as.last, t, Nil, Set.empty, lets.reverse))
-              case Some((Kind.Map, _)) if Core.vars(as(as.size - 2)).forall(v => uses.get(v.name).contains(1)) =>
-                producer(t, data, view.copy(defs = view.defs + (t.name -> call))).map(p =>
-                  p.copy(prefix = p.prefix ++ lets.reverse)
-                )
-              case _ => None
-          case Expr.Let(x, rhs, next) if plain(rhs, closures = false)              => chain(next, (x, rhs) :: lets)
-          case Expr.Let(x, rhs: Rhs.Closure, next) if uses.get(x.name).contains(1) => chain(next, (x, rhs) :: lets)
-          case _                                                                   => None
-      chain(body, Nil)
+      val (lets, last) = movable(body, uses)
+      last match
+        case Expr.Let(t, call @ Rhs.Call(u, as, false), Expr.Ret(y)) if y == t && as.sizeIs >= 2 =>
+          derivedKinds.get(u) match
+            case Some((Kind.Unfold, `data`)) => Some(Producer(as(as.size - 2), as.last, t, Nil, Set.empty, lets))
+            case Some((Kind.Map, _)) if Core.vars(as(as.size - 2)).forall(v => uses.get(v.name).contains(1)) =>
+              producer(t, data, view.copy(defs = view.defs + (t.name -> call))).map(p =>
+                p.copy(prefix = p.prefix ++ lets)
+              )
+            case _ => None
+        case _ => None
     }
+
+  /** The lets at the start of `e` that may run later, at the fold (plain ones and closures used
+    * once, by `uses`), and what follows them.
+    */
+  private def movable(e: Expr, uses: Map[String, Int]): (List[(Var, Rhs)], Expr) =
+    e match
+      case Expr.Let(x, rhs, next) if plain(rhs, closures = uses.get(x.name).contains(1)) =>
+        val (lets, rest) = movable(next, uses)
+        ((x, rhs) :: lets, rest)
+      case _ => (Nil, e)
 
   /** A `Move`, `Prim` but a checked one, `Con` or `Field`, or with `closures` a closure: a let
     * without effects that cannot abort, so it may run later than written. An integer `Div` or `Rem`
@@ -331,17 +343,17 @@ private[backend] trait Fusion:
   private def hidden(v: Var): Boolean = v.ctype == CType.Witness || v.ctype == CType.Table
 
   /** `a` as a function argument of a site: inlined if it is a closure built in view whose code loads its captures first. */
-  private def bind(a: Atom, defs: Map[String, Rhs]): Bound =
+  private def bind(a: Atom, defs: Map[String, Rhs], own: CType): Bound =
     val closure = a match
       case v: Var => defs.get(v.name).collect { case Rhs.Closure(c, cs, _) => (c, cs) }
       case _      => None
     closure.flatMap((c, cs) =>
       fns.get(c).flatMap(code =>
         strip(code, cs.size).map((vs, body) =>
-          Bound(a, Some((code, vs, body)), vs.zip(cs).map((v, x) => (if hidden(v) then v else copyOf(v)) -> x))
+          Bound(a, Some((code, vs, body)), vs.zip(cs).map((v, x) => (if hidden(v) then v else copyOf(v)) -> x), own)
         )
       )
-    ).getOrElse(Bound(a, None, List(fresh("fn", CType.Boxed) -> a)))
+    ).getOrElse(Bound(a, None, List(fresh("fn", CType.Boxed) -> a), own))
 
   /** The variables a closure's code loads its `n` captures into, and the body after the loads. */
   private def strip(code: Fn, n: Int): Option[(List[Var], Expr)] =
@@ -398,7 +410,7 @@ private[backend] trait Fusion:
           if rec < 0 then Expr.Ret(acc)
           else
             staged(s.stages, fs(1 - rec), s.rt) { y =>
-              apply(s.consumer.head, List(acc, y), s.rt, s.rt)(value(_)(v =>
+              apply(s.consumer.head, List(acc, y), s.rt)(value(_)(v =>
                 again(name, ps, Map(seed -> fs(rec), acc -> v))
               ))
             }
@@ -412,7 +424,7 @@ private[backend] trait Fusion:
 
         /** The callback of variant `tag` on `args`, then `up` with `count` layers left. */
         def upward(tag: Int, args: List[Atom], count: Atom) =
-          apply(s.consumer(tag), args, s.rt, s.rt)(value(_)(v => again(up, ups, Map(m -> count, acc -> v))))
+          apply(s.consumer(tag), args, s.rt)(value(_)(v => again(up, ups, Map(m -> count, acc -> v))))
         val down = layer(s, seed) { (tag, fs) =>
           if tag == rec then
             bound(Rhs.Prim(PrimOp.Add, List(n, one)), u64)(k => again(name, downs, Map(seed -> fs.head, n -> k)))
@@ -433,7 +445,7 @@ private[backend] trait Fusion:
               case Nil if s.kind == Kind.Unfold =>
                 val node = typed(fresh("r", s.rt), Type.TypeRef(s.data, s.args), Span.NoSpan)
                 Expr.Let(node, Rhs.Con(tag, done.reverse), Expr.Ret(node))
-              case Nil                 => apply(s.consumer(tag), done.reverse, s.rt, s.rt)(value(_)(Expr.Ret(_)))
+              case Nil                 => apply(s.consumer(tag), done.reverse, s.rt)(value(_)(Expr.Ret(_)))
               case (a, `self`) :: more =>
                 bound(Rhs.Call(name, ps.map((p, _) => if p == seed then a else p), runtime = false), s.rt)(r =>
                   go(more, r :: done)
@@ -453,7 +465,7 @@ private[backend] trait Fusion:
     * constructor an inlined step returns, else those loaded from the layer it returns.
     */
   private def layer(s: Site, seed: Var)(on: (Int, List[Atom]) => Expr): Expr =
-    apply(s.step, List(seed), CType.Boxed, s.rt) {
+    apply(s.step, List(seed), s.rt) {
       case Expr.Let(_, Rhs.Con(tag, fs), _) => on(tag, fs)
       case t                                =>
         value(t) {
@@ -468,18 +480,18 @@ private[backend] trait Fusion:
     }
 
   /** The `map` stages applied to `x` in order, the last result handed to `k`. */
-  private def staged(stages: List[(Bound, CType)], x: Atom, rt: CType)(k: Atom => Expr): Expr =
+  private def staged(stages: List[Bound], x: Atom, rt: CType)(k: Atom => Expr): Expr =
     stages match
-      case Nil              => k(x)
-      case (g, out) :: rest => apply(g, List(x), out, rt)(value(_)(staged(rest, _, rt)(k)))
+      case Nil       => k(x)
+      case g :: rest => apply(g, List(x), rt)(value(_)(staged(rest, _, rt)(k)))
 
-  /** `b` applied to `args`, each result (of type `own`) handed to `k` as the expression that
-    * returns it, at each tail of an inlined body; `rt` is the type of what `k` builds.
+  /** `b` applied to `args`, each result handed to `k` as the expression that returns it, at each
+    * tail of an inlined body; `rt` is the type of what `k` builds.
     */
-  private def apply(b: Bound, args: List[Atom], own: CType, rt: CType)(k: Expr => Expr): Expr =
+  private def apply(b: Bound, args: List[Atom], rt: CType)(k: Expr => Expr): Expr =
     b.code match
       case None =>
-        val v = fresh("v", own)
+        val v = fresh("v", b.own)
         Expr.Let(v, Rhs.CallClosure(b.params.head._1, args), k(Expr.Ret(v)))
       case Some((code, captured, body)) =>
         val moved = code.params.tail.zip(args).map { (p, a) =>
@@ -525,7 +537,6 @@ private[backend] trait Fusion:
       case Expr.Ret(a) => Expr.Ret(at(a))
       case _           => e
 
-  /** A fresh variable like `x`, with its type and span. */
   /** A fresh variable of Core type `t` with the typer type of `from`, if it has one: what makes its
     * cell a candidate for reuse (`Demands`).
     */
@@ -534,6 +545,7 @@ private[backend] trait Fusion:
     Core.vars(from).headOption.flatMap(v => types.get(v.name)).foreach(types(y.name) = _)
     y
 
+  /** A fresh variable like `x`, with its type and span. */
   private def copyOf(x: Var): Var =
     val y = fresh(x.name.takeWhile(_ != '.'), x.ctype)
     types.get(x.name).foreach(types(y.name) = _)
