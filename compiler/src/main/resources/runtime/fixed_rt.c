@@ -140,14 +140,6 @@ static inline void check_live(const fx_header *h) {
     (void)h;
 }
 
-/* A block of `words` words beyond LIST_WORDS, from `malloc`. */
-static fx_header *block_large(size_t words) {
-    fx_header *h = malloc(8 * words);
-    if (!h) fx_die("out of memory", 102);
-    h->words = 0;
-    return h;
-}
-
 /* Bump through a new chunk from now on. */
 static void heap_chunk_new(void) {
     char *c = malloc(CHUNK_BYTES);
@@ -160,7 +152,12 @@ static void heap_chunk_new(void) {
 
 /* A new block of `words` words: from the current chunk or a new one, or from `malloc` beyond LIST_WORDS. */
 static __attribute__((noinline)) fx_header *block_new(size_t words) {
-    if (words > LIST_WORDS) return block_large(words);
+    if (words > LIST_WORDS) {
+        fx_header *h = malloc(8 * words);
+        if (!h) fx_die("out of memory", 102);
+        h->words = 0;
+        return h;
+    }
     if ((size_t)(heap_limit - heap_top) < 8 * words) heap_chunk_new();
     fx_header *h = (fx_header *)heap_top;
     heap_top += 8 * words;
@@ -366,15 +363,6 @@ char *fx_frame_top;
 static char *frame_limit;
 static fx_chunk *frame_chunk;
 
-/* Free chunk `c` and every chunk after it. */
-static void chunks_free(fx_chunk *c) {
-    while (c) {
-        fx_chunk *up = c->next;
-        free(c);
-        c = up;
-    }
-}
-
 /* A new chunk of at least `n` bytes, linked in after the current one: twice the current one's size,
    or 4 KiB for the first, doubled until `n` fits. */
 static fx_chunk *chunk_new(size_t n) {
@@ -395,7 +383,11 @@ static fx_chunk *chunk_new(size_t n) {
 static __attribute__((noinline, cold)) void frame_next(size_t n) {
     fx_chunk *c = frame_chunk ? frame_chunk->next : NULL;
     if (!c || (size_t)(c->limit - c->data) < n) {
-        chunks_free(c);
+        while (c) {
+            fx_chunk *up = c->next;
+            free(c);
+            c = up;
+        }
         c = chunk_new(n);
     }
     if (frame_chunk) frame_chunk->used = fx_frame_top;
@@ -476,22 +468,16 @@ static void frame_poison(char *from, char *end) {
     if (from < end) *(int64_t *)from = FRAME_DEAD - (end - from);
 }
 
-/* The chunk that holds `mark`; a mark not on the data stack, or above its top, stops the program. */
-static fx_chunk *mark_chunk(const char *mark) {
-    fx_chunk *c = frame_chunk;
-    while (c && !in_chunk(c, mark)) c = c->prev;
-    bool above_top = c == frame_chunk && mark > fx_frame_top;
-    if (!c || above_top) fx_die("internal error: a mark not on the data stack", 103);
-    return c;
-}
-
 /* The end of what is allocated in chunk `c`: the top in the current chunk. */
 static char *chunk_end(const fx_chunk *c) { return c == frame_chunk ? fx_frame_top : c->used; }
 #endif
 
 void fx_frame_reset(char *mark) {
 #ifdef FX_CHECK_FRAME
-    fx_chunk *c = mark_chunk(mark);
+    fx_chunk *c = frame_chunk;
+    while (c && !in_chunk(c, mark)) c = c->prev;
+    bool above_top = c == frame_chunk && mark > fx_frame_top;
+    if (!c || above_top) fx_die("internal error: a mark not on the data stack", 103);
     frame_poison(mark, chunk_end(c));
     for (c = c->next; c; c = c->next) frame_poison(c->data, chunk_end(c));
 #else
