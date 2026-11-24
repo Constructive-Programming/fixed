@@ -247,11 +247,11 @@ private[backend] trait Tables extends Satisfied:
       case (Some("Folding"), "fold", Some(r)) if list =>
         Some(adapter(name, foldLeft(data, own, r, Span.NoSpan), args, own))
       case (Some("Folding"), "find", _) if list =>
-        /** ponytail: the result is fixed to the prelude's `Maybe`; `spec/type_system.md` Rule 5.1.2
+        /** ponytail: the result is fixed to the prelude's `Maybe` and its `Optional` mapping; `spec/type_system.md` Rule 5.1.2
           * lets the signature pick it.
           */
         val maybe = symbols.prelude.get("Maybe").map(Type.TypeRef(_, own.lastOption.toList))
-        maybe.map(m => adapter(name, find(data, own, cap, m, Span.NoSpan), args, own))
+        maybe.map(m => adapter(name, find(data, own, symbols.prelude("Optional"), m, Span.NoSpan), args, own))
       case (Some("Sequencing"), "length", _) if list =>
         Some(adapter(name, length(data, own, Type.PrimType("u64"), Span.NoSpan), args, own))
       case (Some("Functor"), "map", Some(b)) => Some(adapter(name, derivedMap(data, own, b, Span.NoSpan), args, own))

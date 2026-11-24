@@ -355,7 +355,7 @@ class WitnessSuite extends munit.FunSuite:
       case ((n, cell), next) => cell -> Rhs.Con(0, List(Atom.IntC(n, u64), next))
     }
 
-  test("fold, length, map and find on List of u64 through its tables, with immediate and reference results"):
+  test("fold, length, map and find (found and not) on List of u64 through its tables, immediate and reference results"):
     val lower = Lower(unit)
     val list = data("List", prim("u64"))
     val (folding, seq, functor) =
@@ -375,6 +375,9 @@ class WitnessSuite extends munit.FunSuite:
         List(x),
         CType.Bool
       )(v("r", CType.Bool) -> Rhs.Prim(PrimOp.Eq, List(x, Atom.IntC(2, u64))))(v("r", CType.Bool)),
+      code("absent", List(x), CType.Bool)(v("r", CType.Bool) -> Rhs.Prim(PrimOp.Eq, List(x, Atom.IntC(9, u64))))(
+        v("r", CType.Bool)
+      ),
       code("some", List(x), CType.Boxed)(s -> Rhs.CallTable(showU64, at("Show", "show"), List(x)))(s),
       code("none", Nil, CType.Boxed)()(Atom.StrC("none"))
     )
@@ -408,10 +411,17 @@ class WitnessSuite extends munit.FunSuite:
         at("Optional", "fold"),
         List(wr, found, v("k.some", CType.Boxed), v("k.none", CType.Boxed))
       ),
-      print(label)
+      print(label),
+      v("missing", CType.Boxed) -> Rhs.CallTable(folding, at("Folding", "find"), List(xs, v("k.absent", CType.Boxed))),
+      v("missingLabel", CType.Boxed) -> Rhs.CallTable(
+        optional,
+        at("Optional", "fold"),
+        List(wr, v("missing", CType.Boxed), v("k.some", CType.Boxed), v("k.none", CType.Boxed))
+      ),
+      print(v("missingLabel", CType.Boxed))
     ) ++ shown(total) ++ shown(n) ++ shown(v("total2", u64))
     val (out, counts, ir) = runWith("lists", lower, closures, lets*)
-    assertEquals(out, ">123\n2\n6\n3\n12\n")
+    assertEquals(out, ">123\n2\nnone\n6\n3\n12\n")
     leakFree(counts)
     assertEquals(Native.definitions(ir).get("@\"fx_u_List of A.foldLeft[R]\"").map(_._1), Some("i64"), ir)
     assert(ir.contains("call i64 @\"fx_u_List of A.foldLeft[R]\"(ptr @fx_w_imm, ptr %"), ir)
