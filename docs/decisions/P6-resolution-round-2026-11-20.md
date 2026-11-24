@@ -487,3 +487,44 @@ has it. The spec text follows in the work that builds each one, unless the entry
 18. **Rule 7.4.b.1, condition 1.** The wording proposed in
     `docs/baselines/runtime-2026-11-23-fusion.md` is adopted, generic consumers and transformers
     included. The compiler fuses only monomorphic ones today; the generic case is owed.
+
+## Round of 2026-11-24 and 25: debt sweep, audit for over-engineering, quantities
+
+**Code health.** Every source file has a CodeScene score of 10, the C runtime and the C versions
+of the benchmarks included. The owner's rule: a finding is removed by real structure (a value
+that names a group of parameters, a typed operand, a test fixture), never left with a reason.
+Exempt: a file that cannot be scored because it holds no function. Where removing a helper would
+lower a score, the helper stays.
+
+**Audit for over-engineering: what the owner chose.**
+
+- Done: the three throwaway benches deleted; `Token` as one case class; `BitSet` for the token
+  sets; one comma-list helper; shared test helpers; one `Core.mapLets`; the parser wrapper and
+  small shrinks; the superseded baseline snapshots, the diagram copies and the old change notes
+  of the spec deleted; the site's benchmark page a summary; `docs/plans/implementation-plan.md`
+  the one record of what is built; `bench/runtime/run.sh` writes to `target/bench-runtime/`
+  unless `REPORT_DIR` is set; the pre-commit hook runs `sbt check` and CI runs the tests.
+- Declined, so these stay: the `cats-eo` dependency (the owner wants more idioms written with
+  it; scope to be set); the plans of finished phases; ownership clones outside `fip`; bare frame
+  cells; the trivia table; fork admissibility; `LifetimeClass.Region`; the exclusive half of
+  capability tables; the flags `--no-frames`, `--no-fusion`, `--no-ownership-clones`; the
+  parameter-object types.
+- scalafix `RemoveUnused` stays: scalafix turns `-Werror` off while it runs, so without the rule
+  `sbt check` would not fail on an unused private member or local.
+
+**Quantities: 1 against ω has no reader, and gets one.** The quantity phase infers 0, 1 or ω for
+every binder, but the compiler reads only "zero or not" (`T021`) and the count of `resume` calls
+(`E072`, handler kinds). Rules Q5.9 and Q5.10 are tested through the `resume` count. For binders,
+the owner chose a real consumer in the backend, with no new pass ("B1"):
+
+- The quantity phase is the one source of "runs at most once" for a parameter of function type,
+  and the fact is part of the signature, so it holds across a capability member or a package
+  border, where the backend cannot count calls.
+- `Demands` reads it: the captures of a closure that runs at most once are moved, not shared, and
+  an exclusively owned capture stays exclusive (`spec/quantities.md` §7).
+- `Steps` reads it: the copy of a callee for a known closure is made where the closure is called
+  at all, not only in a loop, within `--max-step-inline-size`; where the closure does not escape
+  the copy it is not built.
+- The counts of uses that `Fusion` and `Steps` make on Core stay as they are.
+- Order of work: first a benchmark with hot closures that are called once (folds of `Maybe` and
+  `Result`), measured; then the change; after the round of four agents. Not built.
