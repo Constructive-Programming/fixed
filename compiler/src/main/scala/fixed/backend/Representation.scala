@@ -66,7 +66,7 @@ final class Representation(unit: CompilationUnit):
     val d = symbols(t.sym)
     satisfies(d, cap) &&
     !(d.owner == SymbolId.Prelude && symbols.variantsOf(d.id).nonEmpty &&
-      unit.typing.exists(s => !Satisfaction.onRequest(s, cap) && Satisfaction.derived(s, d.id, cap, t.args, Set.empty)))
+      unit.typing.exists(s => !Satisfaction.onRequest(s, cap) && Satisfaction.derived(s, t, cap, Set.empty)))
 
   /** A product capability's one constructor requirement, when no data type satisfies the capability. */
   def constructor(cap: SymbolId): Option[Denotation] =

@@ -60,7 +60,7 @@ object Satisfaction:
               case solved          => holds(s, solved, cap, Nil, assumed).isDefined
             val elements = !onRequest(s, cap) || recvArgs.forall(element)
             if declared(s, r, cap) && elements then withDeclared(s, r, cap, args)
-            else if !onRequest(s, cap) && derived(s, id, cap, recvArgs, assumed) then withArgs(s, recvArgs, args)
+            else if !onRequest(s, cap) && derived(s, r, cap, assumed) then withArgs(s, recvArgs, args)
             else None
           case _ => Some(s)
       case p @ Type.PrimType(n) =>
@@ -275,18 +275,19 @@ object Satisfaction:
       */
     val anyInstance = s.symbols.typeParamsOf(data).map(_ => Type.NeverType)
     fold || accessor ||
-    (s.symbols.preludeName(m.owner) != "Folding" && derived(s, data, m.owner, anyInstance, Set.empty))
+    (s.symbols.preludeName(m.owner) != "Folding" && derived(s, Type.TypeRef(data, anyInstance), m.owner, Set.empty))
 
   /** Rule 7.4: `Folding` for any data with variants, `Functor` over the rightmost type parameter
     * when a derived `map` can rebuild it (`Members.functor`), and `Show` / `Eq` / `Clone` / `Ord`
     * when every field type has it (recursive fields assumed). A capability with `Self.fn`
     * requirements is never derived.
     *
-    * A field's type is read at the instance's arguments `args`, so `List of T` has `Show` only if
+    * A field's type is read at the instance `t`'s arguments, so `List of T` has `Show` only if
     * `T` has it. The shape test alone: it ignores declarations and `Clone`'s request ([[holds]]
     * applies both).
     */
-  def derived(s: TyperState, data: SymbolId, cap: SymbolId, args: List[Type], assumed: Set[SymbolId]): Boolean =
+  def derived(s: TyperState, t: Type.TypeRef, cap: SymbolId, assumed: Set[SymbolId]): Boolean =
+    val Type.TypeRef(data, args) = t
     val capName = s.symbols.preludeName(cap)
     lazy val variants = s.symbols.variantsOf(data).toList
     capName match
