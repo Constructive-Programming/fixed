@@ -19,7 +19,7 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
 
   test("an operation performs its effect; the body must declare it"):
     assertEquals(codes(ask + "fn f() -> u64 with Ask = Ask.ask(\"q\")\n"), Nil)
-    assertEquals(codes(ask + "fn f() -> u64 = Ask.ask(\"q\")\n"), List(DiagCode.T015))
+    assertEquals(codes(ask + "fn f() -> u64 = Ask.ask(\"q\")\n"), List(DiagCode.E080))
 
   test("a declared effect never performed is a warning"):
     assertEquals(
@@ -30,12 +30,12 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
   test("a call performs the callee's declared row"):
     val decls = ask + "fn f() -> u64 with Ask = Ask.ask(\"q\")\n"
     assertEquals(codes(decls + "fn g() -> u64 with Ask = f()\n"), Nil)
-    assertEquals(codes(decls + "fn g() -> u64 = f()\n"), List(DiagCode.T015))
+    assertEquals(codes(decls + "fn g() -> u64 = f()\n"), List(DiagCode.E080))
 
   test("a callback for a parameter without `with` passes its row to the caller (Rule E5.5.a)"):
     val decls = ask + "fn apply(f: () -> u64) -> u64 = f()\n"
     assertEquals(codes(decls + "fn g() -> u64 with Ask = apply(() -> Ask.ask(\"q\"))\n"), Nil)
-    assertEquals(codes(decls + "fn g() -> u64 = apply(() -> Ask.ask(\"q\"))\n"), List(DiagCode.T015))
+    assertEquals(codes(decls + "fn g() -> u64 = apply(() -> Ask.ask(\"q\"))\n"), List(DiagCode.E080))
 
   test("a callback for a parameter with `with` is bounded by it, and its row stays there"):
     val decls = ask + "effect Other:\n    fn other -> u64\n" +
@@ -44,7 +44,7 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
     val other = decls + "fn g() -> u64 = run(() -> Other.other)\n"
     assertEquals(
       diags(other).map(d => (d.code, d.span.start, d.message)),
-      List((DiagCode.T015, other.indexOf("() -> Other"), "effect Other is not declared by the expected function type"))
+      List((DiagCode.E080, other.indexOf("() -> Other"), "effect Other is not declared by the expected function type"))
     )
 
   test("handle removes the effects its clauses name, and passes the rest"):
@@ -52,7 +52,7 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
     val handled =
       "    handle (do:\n        Other.other\n        Ask.ask(\"q\")\n    ):\n        Ask.ask(p) => resume(1)\n"
     assertEquals(codes(decls + "fn g() -> u64 with Other =\n" + handled), Nil)
-    assertEquals(codes(decls + "fn g() -> u64 =\n" + handled), List(DiagCode.T015))
+    assertEquals(codes(decls + "fn g() -> u64 =\n" + handled), List(DiagCode.E080))
 
   test("a handler covers every operation of each effect it names"):
     val two = "effect Two:\n    fn one -> u64\n    fn two -> u64\n"
@@ -92,14 +92,14 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
       "fn run(f: () -> u64 with Ask + E) -> u64 with E =\n    handle f():\n        Ask.ask(p) => resume(1)\n"
     val both = "run(() -> Ask.ask(\"q\") + Other.other)\n"
     assertEquals(codes(decls + "fn g() -> u64 with Other + Overflow = " + both), Nil)
-    assertEquals(codes(decls + "fn g() -> u64 with Overflow = " + both), List(DiagCode.T015))
+    assertEquals(codes(decls + "fn g() -> u64 with Overflow = " + both), List(DiagCode.E080))
     assertEquals(codes(decls + "fn g() -> u64 = run(() -> Ask.ask(\"q\"))\n"), Nil)
 
   test("inside its own body, a row variable is rigid"):
     val decls = ask + "fn each(f: () -> u64 with E) -> u64 with E = f()\n"
     assertEquals(codes(decls), Nil)
-    assertEquals(codes(ask + "fn bad(f: () -> u64 with E) -> u64 = f()\n"), List(DiagCode.T015))
+    assertEquals(codes(ask + "fn bad(f: () -> u64 with E) -> u64 = f()\n"), List(DiagCode.E080))
     assertEquals(
       codes(ask + "fn leak(f: () -> u64 with E) -> u64 with E = Ask.ask(\"q\")\n"),
-      List(DiagCode.T015, DiagCode.E081)
+      List(DiagCode.E080, DiagCode.E081)
     )

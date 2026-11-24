@@ -112,6 +112,7 @@ class CompilerSuite extends munit.FunSuite:
     assertEquals(exit("fn f(x: u64) -> u64 = 0\n"), 0, "a warning (T021) sets no exit code")
     assertEquals(exit("fn f(x: i64 -> i64 = x\n"), 4)
     assertEquals(exit("fn f() -> u64 = true\n"), 6)
+    assertEquals(exit("effect A:\n    fn a() -> u64\nfn f() -> u64 = A.a()\n"), 8, "an undeclared effect (E080)")
     assertEquals(exit("fn f() -> u64 = true\nfn g() -> u64 = nope\n"), 5)
     assertEquals(exit("fn f() -> u64 = true\n", "fn g(x: i64 -> i64 = x\n"), 4)
     val unsupported = "fn h(_x: (is Show) of u64) -> u64 = 0\n"

@@ -58,7 +58,7 @@ Phase 3 is split into two parts: **Part A — Base typer (M1–M5, this plan)** 
 | # | Milestone | Sub-plan | Sketch |
 |---|---|---|---|
 | M6 ✅ | Capability closure (obligations discharged after typing, not a recheck walk) | `phase-3.1-capability-closure.md` | `extends` chain computed; `satisfies` scope resolved at every use site; coherence within one compilation unit per §7.4.1 (per link unit once packages exist, `spec/compilation_model.md` Rule CM6.6) |
-| M7 ✅ | Effect inference (inline rows, not a recheck; see sub-plan) | `phase-3.2-effects.md` | With-clauses inferred; `do`/`handle` rows propagate; unhandled effect at `main` is `error[T015]` |
+| M7 ✅ | Effect inference (inline rows, not a recheck; see sub-plan) | `phase-3.2-effects.md` | With-clauses inferred; `do`/`handle` rows propagate; unhandled effect at `main` is `error[T015]` (now `E080`) |
 | 4.0 ✅ | Naive backend slice. Not a typer milestone; listed here because it runs **before M10** (`implementation-plan.md` Phase 4.0) | `phase-4.0-backend-slice.md` | Examples `01` and `03` plus five benchmark programs compile to LLVM IR and run, everything boxed and reference-counted. `04` and `05` join as their blockers close; `02` and `06` are left out. Gives the baseline that M10 and M11 are measured against |
 | M9 | Property verifier recheck | `phase-3.3-properties.md` | Princess (per §5.6.1) discharges QF_LIA + propositional; rest queued as PBT obligations |
 | M10 ✅ | Quantities, demands and lifetimes | `phase-3.4-qtt.md` | Occurrence quantities on the typed tree (3.4.M1 ✅); demands (`0`/`read`/`own`/`exclusive`), shared versions, escape sets, lifetime classes, garbage-free carry, handler kinds, signature facts and `fip` check on Core after lowering, per `spec/memory_management.md` §20; runs **before** M9 to feed it |
@@ -775,7 +775,7 @@ Per `spec/effects.md`, every expression has an effect row. The inference rules:
 - A function call has effect row = callee's `with` clause + args' effect rows.
 - A `do { ... }` block has effect row = union of stmts' effect rows.
 - A `handle e: { Op.x => ...; return(p) => ... }` removes effect `Op` from `e`'s row, adding any effects raised by handler clauses.
-- An unhandled effect at `main` (or in a non-cap-of-returning fn body) is `error[T015]`.
+- An unhandled effect at `main` (or in a non-cap-of-returning fn body) is `error[T015]` (now `E080`).
 
 Recheck pass; per-node `recheckX` methods compute the row and store it in the M7-keyed `TypeMap`. The base typer (M3–M5) treats `with` clauses as opaque type slots — M7 fills them in.
 
@@ -919,7 +919,7 @@ Minimum coverage:
 - Type mismatch in arith (`error[T002]: expected i64, got String`).
 - Missing cap implementation (`error[T010]: type X does not satisfy Numeric: missing zero`).
 - Conflicting `satisfies` (`error[T011]: ambiguous satisfaction of Optional for Maybe`).
-- Unhandled effect (`error[T015]: unhandled effect Console`).
+- Unhandled effect (`error[T015]: unhandled effect Console`; now `E080`).
 - Non-exhaustive match (`error[T020]: missing case Json.Null`).
 - False prop (`error[T030]: prop in_range: counterexample n=11`).
 - Linearity violation (`error[T041]: 1-quantity binding x used twice`).

@@ -25,7 +25,7 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
       case Some(Resolution.Arith(o, z)) => (o, z)
       case other                        => fail(s"no decision for `$op`: $other")
 
-  private def undeclared(effect: String, fn: String) = (DiagCode.T015, s"effect $effect is not declared by $fn")
+  private def undeclared(effect: String, fn: String) = (DiagCode.E080, s"effect $effect is not declared by $fn")
 
   test("Rule E3.6.b: integer arithmetic on unproved operands performs Overflow; / and % also DivideByZero"):
     assertEquals(diags("fn f(x: u64, y: u64) -> u64 = x + y\n"), List(undeclared("Overflow", "f")))
@@ -77,7 +77,7 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(
       typedUnit(two).diags.map(d => (d.code, d.span.start, d.span.end, d.message)),
       List(op, rhs, lhs).map((from, to) =>
-        (DiagCode.T015, from, to, undeclared("Overflow", "two")._2)
+        (DiagCode.E080, from, to, undeclared("Overflow", "two")._2)
       ),
       "the operation and each of its literals"
     )
@@ -148,7 +148,7 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
       "        else:\n            List.Cons(i, i + 1)\n    )\n"
     assertEquals(diags(small), Nil)
     val big = small.replace("i >= 2", "i >= 255")
-    assertEquals(diags(big).map(_._1), List(DiagCode.T015), "at i8, i < 255 leaves i + 1 = 128")
+    assertEquals(diags(big).map(_._1), List(DiagCode.E080), "at i8, i < 255 leaves i + 1 = 128")
 
   test("Rule E3.6.e.3: an effect a fn cannot perform is E081 and leaves its row, so callers need not declare it"):
     val code = "fn inc(x: u8) -> u8 with Overflow = if x < 200: x + 1 else: x\n" +

@@ -420,7 +420,7 @@ has it. The spec text follows in the work that builds each one, unless the entry
 4. **`List.length`.** The generated `length` performs nothing, as a stand-in until Rule E3.6.e.1
    is built; the spec says so. As built.
 5. **Code for an undeclared effect.** The compiler's `T015` becomes `E080`, the code of the spec.
-   Not built.
+   Built.
 
 **Element ranges**
 

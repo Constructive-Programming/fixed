@@ -44,10 +44,8 @@ item are in `docs/plans/phase-3-typer.md` §3.6–§3.9.
 - **`Numeric`** for arithmetic operands and for type variables bounded by `Numeric` directly.
 - **`resume`** only inside an operation clause (`T009`), and never after an abortive operation
   (`T019`).
-- **Effect rows** (M7): every body's performed effects are declared by its `with` clause (`T015`,
-  the compiler's code for the spec's `E080`. The owner decided on 2026-11-24 that it becomes `E080`
-  (not built; `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 5). An
-  unused declared effect is an `E081` warning); `handle` removes the effects its clauses name and
+- **Effect rows** (M7): every body's performed effects are declared by its `with` clause (`E080`,
+  Rule E5.2; an unused declared effect is an `E081` warning); `handle` removes the effects its clauses name and
   covers all their operations (`T018`); `main` performs only runtime effects (`T016`). Callbacks
   follow Rule E5.5.a (ambient pass-through).
 
@@ -58,7 +56,7 @@ item are in `docs/plans/phase-3-typer.md` §3.6–§3.9.
 | ~~Capability satisfaction for values flowing into an `is ...` bound~~ — enforced since 3.1.M2 (`T010`). Still lenient: an abstract `is ...` value used where a concrete type is expected | M6 (3.1.M5 constructor resolution) |
 | ~~`Numeric` reached through `extends`~~ — done in 3.1.M1 | — |
 | ~~`satisfies` mappings and bodies, cap default bodies~~ — checked since 3.1.M3 / 3.1.M4. Still open: effect operation bodies (none in the corpus) and abstract-method coverage | M6 follow-up |
-| ~~Effect rows~~ — checked since M7 (`T015`–`T019`, `docs/plans/phase-3.2-effects.md`). Row variables since 3.2.M4. Still open: row-polymorphic data (OQ-E8), effect aliases (§4.5), linear effects (§3.5) | follow-up |
+| ~~Effect rows~~ — checked since M7 (`E080`, `T016`–`T019`, `docs/plans/phase-3.2-effects.md`). Row variables since 3.2.M4. Still open: row-polymorphic data (OQ-E8), effect aliases (§4.5), linear effects (§3.5) | follow-up |
 | `prop` bodies, `forall`, `implies` (the typer reports a `prop` as a `T005` warning; the static prover checks the props in its fragment, `docs/plans/implementation-plan.md` Phase 4.2, item 29) | M9 property verifier |
 | ~~Quantities (linearity, erasure)~~ — done in M10 (`docs/plans/phase-3.4-qtt.md`) | — |
 | ~~Representation: `Show`, `Eq` and `Clone` are assumed derivable for every type~~ — `show`, `==` and `clone` on an unbounded type parameter are `T022` (P6 D10), and `clone` needs `T satisfies Clone` | M11 representation selection, for the rest |

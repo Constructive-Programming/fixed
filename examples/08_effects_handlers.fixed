@@ -15,7 +15,7 @@
 // This example does not compile yet: the compiler reports errors on names
 // the prelude does not provide yet (T001), type mismatches (T002), a
 // `data` type used as a value (T008) and an effect a function type does
-// not declare (T015, open question OQ-E8) (README, "Status").
+// not declare (E080, open question OQ-E8) (README, "Status").
 
 use std.io.{Console, FileSystem}
 

@@ -111,7 +111,7 @@ object Effects:
         s1.tryUnify(tail, Type.TupleType(items)).getOrElse(s1)
     }
 
-  /** Rule E5.2: every performed effect is declared (`T015`); a declared one never performed is a
+  /** Rule E5.2: every performed effect is declared (`E080`); a declared one never performed is a
     * warning (`E081`, Rule E3.6.e.3); `main` declares only runtime effects (`T016`, Rule E5.4).
     */
   def discharge(s: TyperState, c: RowCheck): TyperState =
@@ -120,7 +120,7 @@ object Effects:
       c.performed.flatMap((e, span) => expand(s, List(e)).filter(e1 => openTail(s, List(e1)).isEmpty).map(_ -> span))
     val checked = performed.reverse.foldLeft(s) { case (si, (e, span)) =>
       declared.iterator.flatMap(d => if d.sym == e.sym then unifyArgs(si, d, e) else None).nextOption().getOrElse {
-        si.error(DiagCode.T015, span, s"effect ${show(si, e)} is not declared by ${c.owner}")
+        si.error(DiagCode.E080, span, s"effect ${show(si, e)} is not declared by ${c.owner}")
       }
     }
     val unused = if c.unused then declared.filterNot(d => performed.exists(_._1.sym == d.sym)) else Nil

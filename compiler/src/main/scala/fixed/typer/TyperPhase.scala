@@ -30,7 +30,7 @@ object TyperPhase extends Phase:
     def until(removed: Map[Span, List[EffectBound]]): TyperState =
       val typed = typeOnce(tree, symbols.denotations.foldLeft(symbols)(without(removed)), removed)
       val more = typed.unused.reverse.groupMap(_._1)(_._2)
-      val untyped = typed.diags.exists(d => d.isError && d.code != DiagCode.T015)
+      val untyped = typed.diags.exists(d => d.isError && d.code != DiagCode.E080)
       if more.isEmpty || untyped then
         val warnings = removed.toList.sortBy(_._1.start).flatMap((at, es) => es.map(at -> _)).map { (at, e) =>
           Diagnostic(

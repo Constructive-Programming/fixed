@@ -71,10 +71,10 @@ class TotalitySuite extends munit.FunSuite:
       "fn sum(n: Nat, acc: u64) -> u64 with Overflow =\n    match n:\n        Nat.Zero => acc\n        Nat.Succ(k) => sum(k, acc + 1)\n"
     )
 
-  test("Diverge propagates: a caller without it is T015, `main` may declare it"):
+  test("Diverge propagates: a caller without it is E080, `main` may declare it"):
     val src = "fn spin(n: u64) -> u64 with Diverge + Overflow = spin(n + 1)\n"
     val ds = compileCode(src + "fn user() -> u64 with Overflow = spin(0)\n").diagnostics.filter(_.isError)
-    assertEquals(ds.map(_.code), List(DiagCode.T015))
+    assertEquals(ds.map(_.code), List(DiagCode.E080))
     accepted(src + "fn main() -> () with Diverge + Overflow =\n    let _x = spin(0)\n    ()\n")
 
   test("a `-> !` function that calls itself needs Diverge"):
