@@ -172,14 +172,6 @@ object Totality:
           symbols.scopeFor(c.prelude).get(name).filter(symbols(_).kind == SymKind.Fn).map(Node.Fn(_))
         )
 
-    /** The edge for a call of capability member `member` on a value of type `t` in `c`: to the body
-      * it runs if `t` is known, or, on the `Self` of the capability whose default body `c` is in, to
-      * the member's default body through the table.
-      */
-    private def member(c: Code, t: Option[Type], member: SymbolId, span: Span, args: List[Tree], env: Env): Unit =
-      if onSelf(c, t) then throughTable(member).foreach(edge(c, _, span, args, env, table = true))
-      else reached(t, member).foreach(edge(c, _, span, args, env))
-
     /** Whether `t` is the `Self` of the capability whose default body `c` is in. */
     private def onSelf(c: Code, t: Option[Type]): Boolean =
       t.exists {
@@ -254,6 +246,15 @@ object Totality:
               case ds  => ds.foreach(edge(c, _, sc.span, all, env, table = true))
             sc.args.toList.flatten.foreach(go)
           case other => go(other)
+
+      /** The edge for a call at `span` of capability member `member` on `args` (the receiver first):
+        * to the body it runs if the receiver's type is known, or, on the `Self` of the capability
+        * whose default body `c` is in, to the member's default body through the table.
+        */
+      def capMember(member: SymbolId, span: Span, args: List[Tree]): Unit =
+        val t = s.typeOf(args.head)
+        if onSelf(c, t) then throughTable(member).foreach(edge(c, _, span, args, env, table = true))
+        else reached(t, member).foreach(edge(c, _, span, args, env))
       t match
         case _: Trees.Ident | _: Trees.StaticCall => applied(t, Nil)
         case Trees.Apply(f, args, _)              =>
@@ -287,7 +288,7 @@ object Totality:
         case m: Trees.MethodCall                      =>
           s.types.resolution(m).foreach {
             case Resolution.CapMember(_, m1) =>
-              member(c, s.typeOf(m.receiver), m1, m.span, m.receiver :: m.args.getOrElse(Nil), env)
+              capMember(m1, m.span, m.receiver :: m.args.getOrElse(Nil))
             case _ => ()
           }
           Trees.children(m).foreach(go)
@@ -309,7 +310,7 @@ object Totality:
                 s.members.lookup(_, SymKind.Method, m).map(_.member.id)
               )
           }.distinct
-          called.foreach(member(c, receiver, _, b.span, operands, env))
+          called.foreach(capMember(_, b.span, operands))
           go(lhs)
           go(rhs)
         case _ => Trees.children(t).foreach(go)
