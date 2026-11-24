@@ -38,6 +38,9 @@ final class Lower(
   final private[backend] case class Scope(env: Env, sigma: Sigma, bounds: Map[Type, Type]):
     def bind(name: String, v: Var): Scope = copy(env = env.updated(name, v))
 
+  /** Pattern `pat` met by the field of type `tpe` at `slot` of a value ([[Layout.fieldsOf]]). */
+  final private[backend] case class FieldPat(pat: Tree, tpe: Type, slot: Int)
+
   private[backend] val ids = Iterator.from(1)
   private[backend] val problems = mutable.ArrayBuffer.empty[Diagnostic]
   private[backend] val symbols: SymbolTable = unit.symbols
@@ -91,7 +94,7 @@ final class Lower(
   /** The function whose code is being lowered, which owns the requests its call sites make. */
   private[backend] val owner = scala.util.DynamicVariable("")
 
-  /** Each type parameter of the clones and instances being lowered, as what it derives from ([[TypeOps.derived]]). */
+  /** Each type parameter of the clones and instances being lowered, as what it derives from ([[recursionFrame]]). */
   private val frame = scala.util.DynamicVariable(Map.empty[SymbolId, Type])
 
   /** Every function instance built so far, including copies and table entries requested after [[program]]. */
@@ -228,29 +231,36 @@ final class Lower(
       case u: Trees.UnaryOp                                                           => unaryOp(u, sc)(k)
       case i: Trees.IfExpr                                                            =>
         expr(i.cond, sc)(c => bind(Rhs.If(c, tail(i.thenBranch, sc), tail(i.elseBranch, sc)), i, sc)(k))
-      case Trees.Apply(fn, args, _) => application(fn, args, t, sc)(k)
+      case a: Trees.Apply           => application(a, sc)(k)
       case Trees.ListExpr(elems, _) =>
         val listType = typeOf(t, sc)
         all(elems, sc)(as => listOf(as, listType, t)(k))
-      case Trees.Pipe(lhs, Trees.Apply(fn, args, _), _) => application(fn, lhs :: args, t, sc)(k)
-      case Trees.Pipe(lhs, fn, _)                       => application(fn, List(lhs), t, sc)(k)
-      case l: Trees.LambdaExpr                          => lambda(l, sc)(k)
-      case m: Trees.MethodCall                          => method(m, sc)(k)
-      case s: Trees.StaticCall                          => static(s, sc)(k)
-      case m: Trees.MatchExpr                           => matchExpr(m, sc)(k)
-      case h: Trees.HandleExpr                          => handle(h, sc)(k)
-      case other                                        => unsupported(other.span, other.getClass.getSimpleName, k)
+      case p: Trees.Pipe       => application(p, sc)(k)
+      case l: Trees.LambdaExpr => lambda(l, sc)(k)
+      case m: Trees.MethodCall => method(m, sc)(k)
+      case s: Trees.StaticCall => static(s, sc)(k)
+      case m: Trees.MatchExpr  => matchExpr(m, sc)(k)
+      case h: Trees.HandleExpr => handle(h, sc)(k)
+      case other               => unsupported(other.span, other.getClass.getSimpleName, k)
 
   private[backend] def tail(t: Tree, sc: Scope): Expr = expr(t, sc)(Expr.Ret(_))
 
-  /** `fn(args)`, typed as `result`: a top-level function instance, or a closure call. */
-  private def application(fn: Tree, args: List[Tree], result: Tree, sc: Scope)(k: K): Expr =
+  /** Call `t`: of a top-level function instance, or of a closure. */
+  private def application(t: Trees.Apply | Trees.Pipe, sc: Scope)(k: K): Expr =
+    val (fn, args) = callParts(t)
     fn match
-      case f @ Trees.Ident(name, span) if !sc.env.contains(name) && fnNamed(name).isDefined =>
+      case Trees.Ident(name, span) if !sc.env.contains(name) && fnNamed(name).isDefined =>
         fnNamed(name).map(symbols(_).name).filter(decls.contains) match
-          case Some(key) => call(key, f, args, result, sc)(k)
+          case Some(key) => call(key, t, sc)(k)
           case None      => unsupported(span, s"call of `$name`, which has no body", k)
-      case _ => expr(fn, sc)(c => all(args, sc)(as => bind(Rhs.CallClosure(c, as), result, sc)(k)))
+      case _ => expr(fn, sc)(c => all(args, sc)(as => bind(Rhs.CallClosure(c, as), t, sc)(k)))
+
+  /** The function and the arguments of call `t`; a pipe passes its left side first. */
+  private def callParts(t: Trees.Apply | Trees.Pipe): (Tree, List[Tree]) =
+    t match
+      case Trees.Apply(fn, args, _)                     => (fn, args)
+      case Trees.Pipe(lhs, Trees.Apply(fn, args, _), _) => (fn, lhs :: args)
+      case Trees.Pipe(lhs, fn, _)                       => (fn, List(lhs))
 
   /** A list literal: `Cons` cells built from the last element back, ending in the static `Nil`. */
   private def listOf(elems: List[Atom], listType: Type, t: Tree)(k: K): Expr =
@@ -281,7 +291,6 @@ final class Lower(
 
   /** Bind `pat` to the value `a` of type `t`: binders, `_` and tuple patterns of those. */
   private[backend] def bindPattern(pat: Tree, a: Atom, t: Type, sc: Scope)(k: Scope => Expr): Expr =
-    def layout(types: List[Type]) = Layout.fieldsOf(ctype(t, pat.span), types.map(ctype(_, pat.span)))
     pat match
       case Trees.BinderPat(name, _) =>
         a match
@@ -292,30 +301,28 @@ final class Lower(
       case Trees.WildcardPat(_)     => k(sc)
       case Trees.TuplePat(elems, _) =>
         /** `(A, B)` or `Tuple of (A, B)`; the typer has checked the arity. */
-        val types = dataOf(t).fold(Nil)(_._2)
-        fields(a, elems.zip(types), layout(types), sc)(k)
+        fields(a, fieldPats(elems, dataOf(t).fold(Nil)(_._2), t, pat.span), sc)(k)
       case p: Trees.StructDestructurePat =>
         (positional(p, t), dataOf(t)) match
           case (Trees.DataVariantPat(_, _, Some(pats), _), Some((data, dargs))) =>
             val types = fieldTypes(data, dargs, symbols.variantsOf(data).next().id)
-            fields(a, pats.zip(types), layout(types), sc)(k)
+            fields(a, fieldPats(pats, types, t, pat.span), sc)(k)
           case _ => unsupportedThen(p.span, "this struct pattern", k(sc))
       case other => unsupportedThen(other.span, s"pattern ${other.getClass.getSimpleName}", k(sc))
 
-  /** Load the fields `pats` bind from `obj`, at `slots`. */
-  private[backend] def fields(
-      obj: Atom,
-      pats: List[(Tree, Type)],
-      slots: List[Int],
-      sc: Scope
-  )(k: Scope => Expr): Expr =
-    pats.zip(slots) match
-      case Nil                     => k(sc)
-      case ((p, ft), slot) :: rest =>
-        p match
-          case Trees.WildcardPat(_) => fields(obj, rest.map(_._1), rest.map(_._2), sc)(k)
-          case _                    =>
-            loadField(obj, slot, ft, p)(bindPattern(p, _, ft, sc)(fields(obj, rest.map(_._1), rest.map(_._2), _)(k)))
+  /** Each of `pats` with the type and slot of the field of a `t` it meets, the fields of types `types`. */
+  private[backend] def fieldPats(pats: List[Tree], types: List[Type], t: Type, span: Span): List[FieldPat] =
+    val slots = Layout.fieldsOf(ctype(t, span), types.map(ctype(_, span)))
+    pats.zip(types).zip(slots).map { case ((p, ft), slot) => FieldPat(p, ft, slot) }
+
+  /** Load the fields `pats` bind from `obj`. */
+  private[backend] def fields(obj: Atom, pats: List[FieldPat], sc: Scope)(k: Scope => Expr): Expr =
+    pats match
+      case Nil       => k(sc)
+      case f :: rest =>
+        f.pat match
+          case Trees.WildcardPat(_) => fields(obj, rest, sc)(k)
+          case _                    => loadField(obj, f)(bindPattern(f.pat, _, f.tpe, sc)(fields(obj, rest, _)(k)))
 
   private def binOp(b: Trees.BinOp, sc: Scope)(k: K): Expr =
     import Trees.BinOperator.*
@@ -328,7 +335,7 @@ final class Lower(
         expr(b.lhs, sc)(l =>
           expr(b.rhs, sc)(r =>
             (op, l.tpe) match
-              case (_, _: CType.Slot)                     => slotOp(op, l, r, typeOf(b.lhs, sc), b, sc)(k)
+              case (_, _: CType.Slot)                     => slotOp(b, List(l, r), sc)(k)
               case (Eq | Neq, CType.Boxed | _: CType.Imm) =>
                 val (v, t) = (fresh("eq", CType.Bool), typeOf(b.lhs, sc))
                 def result = if op == Eq then k(v) else bind(Rhs.Prim(PrimOp.Not, List(v)), b, sc)(k)
@@ -345,27 +352,27 @@ final class Lower(
           )
         )
 
-  /** `l op r` on values of type parameter `t`, through the tables of its bound set (Rule CM4.1):
+  /** `b` on its two operands' values `args`, of a type parameter, through the tables of its bound set (Rule CM4.1):
     * `>` and `>=` are `lt` and `le` with the operands swapped
     * (`docs/plans/phase-4.1-baseline-specialiser.md` §2), `!=` is `eq` negated.
     */
-  private def slotOp(op: Trees.BinOperator, l: Atom, r: Atom, t: Type, b: Tree, sc: Scope)(k: K): Expr =
+  private def slotOp(b: Trees.BinOp, args: List[Atom], sc: Scope)(k: K): Expr =
     import Trees.BinOperator.*
-    val call =
-      (cap: String, member: String, args: List[Atom]) => tableCall(t, symbols.prelude(cap), member, args, b, sc)
-    op match
-      case Add      => call("Numeric", "add", List(l, r))(k)
-      case Sub      => call("Numeric", "sub", List(l, r))(k)
-      case Mul      => call("Numeric", "mul", List(l, r))(k)
-      case Div      => call("Numeric", "div", List(l, r))(k)
-      case Mod      => call("Numeric", "rem", List(l, r))(k)
-      case Eq       => call("Eq", "eq", List(l, r))(k)
-      case Neq      => call("Eq", "eq", List(l, r))(e => bind(Rhs.Prim(PrimOp.Not, List(e)), b, sc)(k))
-      case Lt       => call("Ord", "lt", List(l, r))(k)
-      case Le       => call("Ord", "le", List(l, r))(k)
-      case Gt       => call("Ord", "lt", List(r, l))(k)
-      case Ge       => call("Ord", "le", List(r, l))(k)
-      case And | Or => unsupported(b.span, s"`${op.symbol}` on a value of parameter type", k)
+    val call = (cap: String, member: String, args: List[Atom]) =>
+      tableCall(typeOf(b.lhs, sc), symbols.prelude(cap), member, args, b, sc)
+    b.op match
+      case Add      => call("Numeric", "add", args)(k)
+      case Sub      => call("Numeric", "sub", args)(k)
+      case Mul      => call("Numeric", "mul", args)(k)
+      case Div      => call("Numeric", "div", args)(k)
+      case Mod      => call("Numeric", "rem", args)(k)
+      case Eq       => call("Eq", "eq", args)(k)
+      case Neq      => call("Eq", "eq", args)(e => bind(Rhs.Prim(PrimOp.Not, List(e)), b, sc)(k))
+      case Lt       => call("Ord", "lt", args)(k)
+      case Le       => call("Ord", "le", args)(k)
+      case Gt       => call("Ord", "lt", args.reverse)(k)
+      case Ge       => call("Ord", "le", args.reverse)(k)
+      case And | Or => unsupported(b.span, s"`${b.op.symbol}` on a value of parameter type", k)
 
   /** Member `member` of capability `cap`, called with `args` (the receiver first, Rule CM4.6)
     * through the table of type parameter `t`'s bound set that holds `cap`'s members; the result is
@@ -421,8 +428,9 @@ final class Lower(
       else bind(Rhs.Prim(checked(op, u, List(a)), List(a)), u, sc)(k)
     )
 
-  /** A call of function `ref` at its type, or of the baseline under polymorphic recursion ([[TypeOps.derived]]). */
-  private def call(name: String, ref: Tree, args: List[Tree], t: Tree, sc: Scope)(k: K): Expr =
+  /** A call of function `ref` at its type, or of the baseline under polymorphic recursion ([[recursionFrame]]). */
+  private def call(name: String, t: Trees.Apply | Trees.Pipe, sc: Scope)(k: K): Expr =
+    val (ref, args) = callParts(t)
     val id = decls(name)._1
     val params = symbols.typeParamsOf(id)
     val solved = TypeOps.solve(params.toSet, symbols(id).info, typeOf(ref, sc), Map.empty, Members.boundsOf(symbols, _))
@@ -449,8 +457,7 @@ final class Lower(
           val pairs = actuals.map((p, as) => p -> as.head)
           checkEntries(pairs).flatMap(_ => hiddenArgs(pairs)).map(ws => (typeParams.map(_._1).zip(pairs.map(_._2)), ws))
     })
-    val (inner, deeper) =
-      TypeOps.derived(params, symbols(id).info, unit.typeOf(ref), frame.value, typeParamsIn(_).nonEmpty)
+    val (inner, deeper) = recursionFrame(params, symbols(id).info, unit.typeOf(ref))
     version match
       case Some(Left(why)) if typeArgs.exists(typeParamsIn(_).nonEmpty) =>
         unsupported(t.span, s"a call of `$name` at a type parameter, which has no baseline version ($why)", k)
@@ -474,6 +481,27 @@ final class Lower(
             (inst, Nil, Some(bounds))
         at.foreach(b => frame.withValue(inner)(instance(callee)(function(decls(name), sigma, b, callee))))
         all(args, sc)(as => bind(Rhs.Call(callee, ws ++ as, runtime = false), t, sc)(k))
+
+  /** The frame for a call of a function with type parameters `params` and signature `info`, whose type in
+    * its caller is `written`, and whether the call recurses polymorphically, which would lower an endless chain of
+    * clones or instances. [[frame]] holds each type parameter of the enclosing clones and instances as the type
+    * it derives from; the result adds each of `params` as the type it derives from, or as itself where its
+    * argument mentions no type parameter. The call recurses if one of them, as derived or as written, nests a
+    * parameter of `params` (`N of A` calling itself at `List of A`). A chain that passes known types (`f`
+    * calling `g(7)`, `g` calling `f([b])`) ends, and is not taken for one.
+    */
+  private def recursionFrame(
+      params: List[SymbolId],
+      info: Type,
+      written: Option[Type]
+  ): (Map[SymbolId, Type], Boolean) =
+    val source = written.fold(Map.empty[SymbolId, Type])(TypeOps.solve(params.toSet, info, _, Map.empty))
+    val own = params.map(Type.TypeRef(_, Nil))
+    val types = params.zip(own).map((p, self) =>
+      p -> source.get(p).map(TypeOps.subst(_, frame.value)).filter(typeParamsIn(_).nonEmpty).getOrElse(self)
+    )
+    val nests = (t: Type) => own.exists(q => t != q && TypeOps.mentions(t, q))
+    (frame.value ++ types, types.exists((_, t) => nests(t)) || source.values.exists(nests))
 
   /** That no table among the hidden arguments `pairs` has a null entry ([[Tables.unbuilt]])
     * where the callee's code calls one, or why: such a call then goes to an instance.

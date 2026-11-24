@@ -18,6 +18,29 @@ private[backend] trait Cases extends Tables:
   private[backend] def matchExpr(m: Trees.MatchExpr, sc: Scope)(k: K): Expr =
     val t = typeOf(m.scrutinee, sc)
     val rt = ctype(typeOf(m, sc), m.span)
+
+    /** Take the first of `cases` whose pattern matches `s`; `variant` holds the field types of the
+      * variant a variant pattern meets. The `Nil` arm follows the last case, which the typer's
+      * exhaustiveness check makes unreachable.
+      */
+    def tryCases(cases: List[Trees.MatchCase], s: Atom, variant: List[Type]): Expr =
+      cases match
+        case Nil       => Expr.Ret(Atom.UnitC)
+        case c :: rest =>
+          val (test, body) = positional(c.pattern, t) match
+            case Trees.DataVariantPat(_, _, pats, _) =>
+              val parts = fieldPats(pats.getOrElse(Nil), variant, t, c.span)
+              (
+                allOf(parts.map(field(s, _, sc))),
+                () => fields(s, parts.map(f => f.copy(pat = tested(f.pat))), sc)(tail(c.body, _))
+              )
+            case p => (matches(p, s, t, sc), () => bindPattern(tested(p), s, t, sc)(tail(c.body, _)))
+          test {
+            case Atom.BoolC(true) => body()
+            case flag             =>
+              val out = fresh("case", rt)
+              Expr.Let(out, Rhs.If(flag, body(), tryCases(rest, s, variant)), Expr.Ret(out))
+          }
     if m.cases.exists(_.guard.isDefined) then unsupported(m.span, "`match` with guards", k)
     else
       expr(m.scrutinee, sc) { s =>
@@ -25,11 +48,11 @@ private[backend] trait Cases extends Tables:
           case Some((data, dargs)) =>
             val branches = symbols.variantsOf(data).toList.zipWithIndex.map { (v, tag) =>
               val variant = fieldTypes(data, dargs, v.id)
-              tag -> tryCases(m.cases.filter(c => covers(c.pattern, v.name)), s, t, variant, rt, sc)
+              tag -> tryCases(m.cases.filter(c => covers(c.pattern, v.name)), s, variant)
             }
             bind(Rhs.Switch(s, branches), m, sc)(k)
           case None =>
-            bind(Rhs.If(Atom.BoolC(true), tryCases(m.cases, s, t, Nil, rt, sc), Expr.Ret(Atom.UnitC)), m, sc)(k)
+            bind(Rhs.If(Atom.BoolC(true), tryCases(m.cases, s, Nil), Expr.Ret(Atom.UnitC)), m, sc)(k)
       }
 
   /** Whether case pattern `p` covers variant `variant`. A tuple pattern meets only a tuple (the
@@ -42,38 +65,6 @@ private[backend] trait Cases extends Tables:
       case _: Trees.TuplePat | _: Trees.StructDestructurePat | _: Trees.WildcardPat | _: Trees.BinderPat => true
       case Trees.OrPat(l, r, _) => covers(l, variant) || covers(r, variant)
       case _                    => false
-
-  /** Take the first of `cases` whose pattern matches `s`, of type `t`; `variant` holds the field
-    * types of the variant a variant pattern meets. The `Nil` arm follows the last case, which the
-    * typer's exhaustiveness check makes unreachable.
-    */
-  private def tryCases(
-      cases: List[Trees.MatchCase],
-      s: Atom,
-      t: Type,
-      variant: List[Type],
-      rt: CType,
-      sc: Scope
-  ): Expr =
-    cases match
-      case Nil       => Expr.Ret(Atom.UnitC)
-      case c :: rest =>
-        val (test, body) = positional(c.pattern, t) match
-          case Trees.DataVariantPat(_, _, pats, _) =>
-            val parts =
-              pats.getOrElse(Nil).zip(variant).zip(Layout.fieldsOf(ctype(t, c.span), variant.map(ctype(_, c.span))))
-            val bound = parts.map { case ((p, ft), _) => tested(p) -> ft }
-            (
-              allOf(parts.map { case ((p, ft), slot) => field(s, p, ft, slot, sc) }),
-              () => fields(s, bound, parts.map(_._2), sc)(tail(c.body, _))
-            )
-          case p => (matches(p, s, t, sc), () => bindPattern(tested(p), s, t, sc)(tail(c.body, _)))
-        test {
-          case Atom.BoolC(true) => body()
-          case flag             =>
-            val out = fresh("case", rt)
-            Expr.Let(out, Rhs.If(flag, body(), tryCases(rest, s, t, variant, rt, sc)), Expr.Ret(out))
-        }
 
   /** A struct pattern as the variant pattern of the one variant of its type (Rule M3.6.b, which the typer checks),
     * its fields in declared order and `_` for those it leaves out; any other pattern as it is.
@@ -102,20 +93,18 @@ private[backend] trait Cases extends Tables:
       case Trees.LiteralPat(l: Trees.FloatLit, _) => unsupported(l.span, "a float literal pattern", k)
       case Trees.LiteralPat(l, _)                 => expr(l, sc)(v => equalValues(t, a, v)(k))
       case Trees.TuplePat(ps, _)                  =>
-        val types = dataOf(t).fold(Nil)(_._2)
-        val slots = Layout.fieldsOf(ctype(t, p.span), types.map(ctype(_, p.span)))
-        allOf(ps.zip(types).zip(slots).map { case ((q, ft), slot) => field(a, q, ft, slot, sc) })(k)
+        allOf(fieldPats(ps, dataOf(t).fold(Nil)(_._2), t, p.span).map(field(a, _, sc)))(k)
       case _ => k(Atom.BoolC(true))
 
-  /** [[matches]] for the field at `slot` of `obj`, of type `ft`, met by pattern `p`; loaded only if `p` holds a literal. */
-  private def field(obj: Atom, p: Tree, ft: Type, slot: Int, sc: Scope)(k: K): Expr =
-    if !Patterns.hasLiteral(p) then k(Atom.BoolC(true))
-    else loadField(obj, slot, ft, p)(matches(p, _, ft, sc)(k))
+  /** [[matches]] for the field of `obj` that `f` meets; loaded only if its pattern holds a literal. */
+  private def field(obj: Atom, f: FieldPat, sc: Scope)(k: K): Expr =
+    if !Patterns.hasLiteral(f.pat) then k(Atom.BoolC(true))
+    else loadField(obj, f)(matches(f.pat, _, f.tpe, sc)(k))
 
-  /** `body` given the field at `slot` of `obj`, of type `ft`, loaded for pattern `p`. */
-  private[backend] def loadField(obj: Atom, slot: Int, ft: Type, p: Tree)(body: Atom.Var => Expr): Expr =
-    val x = typed(fresh("f", ctype(ft, p.span)), ft, p.span)
-    Expr.Let(x, Rhs.Field(obj, slot), body(x))
+  /** `body` given the field of `obj` that `f` meets, loaded into a fresh variable. */
+  private[backend] def loadField(obj: Atom, f: FieldPat)(body: Atom.Var => Expr): Expr =
+    val x = typed(fresh("f", ctype(f.tpe, f.pat.span)), f.tpe, f.pat.span)
+    Expr.Let(x, Rhs.Field(obj, f.slot), body(x))
 
   /** `k` given the conjunction of `tests`, each tried only if those before it held. */
   private def allOf(tests: List[K => Expr])(k: K): Expr =
