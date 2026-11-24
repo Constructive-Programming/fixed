@@ -87,7 +87,7 @@ Identity: `1`. `0` is annihilator.
 
 Two analyses run, with different inputs:
 
-- **Quantities** (§3, §5) count occurrences on the typed tree, after the typer. They give erasure, closure call counts (Rule Q5.7), the `resume` check (Rule Q5.11), linear effects and the unused-binding warning, all with source positions. In a build that keeps diagnostics, a use in `inspect` or `trace` is an ordinary use: it counts for quantity, and its demand is `read`. A build that strips diagnostics removes them before this pass (`spec/diagnostics.md` Rule DG3.5).
+- **Quantities** (§3, §5) count occurrences on the typed tree, after the typer. They give (as designed; built so far: the note after the table below) erasure, closure call counts (Rule Q5.7), the `resume` check (Rule Q5.11), linear effects and the unused-binding warning, all with source positions. In a build that keeps diagnostics, a use in `inspect` or `trace` is an ordinary use: it counts for quantity, and its demand is `read`. A build that strips diagnostics removes them before this pass (`spec/diagnostics.md` Rule DG3.5).
 - **Demands** (§4.1) are data flow over Core, the backend IR, after lowering. Core sees every allocation and every compiler-generated member (derived `fold`, `unfold`, `map`). Each function has one **baseline version** in Core, polymorphic in its type parameters (`spec/compilation_model.md` Rule CM3.1); demands are inferred on it, and inferred again on every clone the specialiser builds, where known types and ownership make them more precise (§9.3). Lowering carries source spans into Core, so demand diagnostics (`E110`) still point at source. Representation selection consumes demands and therefore also runs on Core (`spec/memory_management.md` §20.3).
 
 Property verification is three things, placed where their inputs exist (P6 D6, `spec/memory_management.md` §20.3): the **static prover** on the typed tree, right after the typer and before quantity inference; the **cost checker** on Core, after demand inference; and **property-based testing** in a separate test build. A decision that is wrong if a claim is false (reuse justified by a prop, a parallel fork site) is in the **facts lane** and never takes a `tested` prop; results of the test build never enter the facts lane of the package compile that preceded it (`spec/properties.md` Rule P7.8.c). A `proved` status that the test build obtains by enumeration (`spec/properties.md` Rule P8.5) is a proof: it is recorded in the interface when `fixed verify` has run, and it reaches the facts lane of importers only. Decisions among alternatives that are all correct (fork granularity, clone weights) are in the measurement lane (Rule P7.8.b).
@@ -104,6 +104,8 @@ The rest of this section describes the **quantity** analysis. Quantity inference
 |---|---|
 | Lowering to Core | Erased bindings (quantity 0) excluded; closure call counts (Rule Q5.7) |
 | Demand inference on Core (§4.1) | Occurrence counts; the demands, not the quantities, then drive representation selection, reuse and `dup` / `drop` placement (`spec/memory_management.md` §9) |
+
+State of the implementation: neither consumer reads quantities yet (lowering reads none; erasure, borrowing and reuse follow demands, §4.1). Only `T021` (0 against non-zero), `E072` (Rule Q5.11) and the memory report's handler kinds are read, so whether a binding is 1 or ω (Rules Q5.9, Q5.10, §10.1) is read by nothing: `docs/plans/phase-3.4-qtt.md` §3.1.
 
 The pass is **bidirectional**: the typer carries an *expected quantity* (a prototype) down the tree, and synthesises an *actual quantity* up. A binding's quantity is the actual quantity at the point of declaration. Mismatches between expected and actual yield typed errors per §6.1 and, for declared obligations, §7.1.
 
@@ -462,7 +464,7 @@ fn fibIter(n: N is Numeric) -> N with Overflow + Diverge =
 
 The loop is an `unfold` followed by a `fold` (`spec/type_system.md` Rule 7.4.b.1), not a function that calls itself: the earlier form of this example, a nested `go(i - 1, b, a + b)`, is `T027` under Rule 7.4.h, since `i - 1` is not a sub-value of `i`. The row has `Overflow` because the body does arithmetic at a type parameter (`spec/effects.md` Rule E3.6.c), and `Diverge` because the step does not reach `Nat.Zero` for every `N` (at `f64`, `n = 0.5` never does), so the termination of the `unfold` is not established (`spec/type_system.md` Rule 7.4.i).
 
-State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 22, 24 and 31.
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 22, 24 and 31. Its quantities below are read by no pass yet (§4).
 
 Quantity walk for the parameters of the two lambdas under Rule Q5.9 (branching uses join):
 

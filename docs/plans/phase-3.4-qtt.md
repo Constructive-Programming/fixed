@@ -49,6 +49,12 @@ After M10, every binding and every function of a checked unit has the record of
 - **Quantities on the typed tree** (3.4.M1, `fixed.qtt.QuantityPhase`). Occurrence counting needs
   source positions and nothing else. Binder and parameter quantities stay inside the walk; its table
   holds only the kind of each `handle`, which `MemoryReport` reads.
+  Of a binder's quantity only 0 against non-zero is read (`T021`); `resumes` applies Rules Q5.9
+  and Q5.10 separately to the `resume` count (`E072`). Whether a binder is 1 or ω (Rules Q5.9 and
+  Q5.10 on bindings, the walk of `spec/quantities.md` §10.1) is read by nothing: with every join of
+  the binder walk made a sum, every sum a join, or `Usage.+` a join, the full suite still passes.
+  Open for the owner: show parameter quantities in the memory report, let a pass consume them (a
+  closure called once, Rule Q5.7), or leave 1 against ω uninferred until one does.
 - **Demands and memory facts on Core.** Demands are data flow over values. They need every
   allocation, the generated members (derived `fold`, `unfold`, `map`, list members), and one
   instance per type, where versions are chosen. Core has all three; the typed tree has none. Lean
@@ -241,8 +247,9 @@ the benchmarks and reported; there is no fixed budget until a first measurement 
 
 ## 5. Tests
 
-- `QuantityPhaseSuite` (M1), `DemandSuite` (M2–M3), `MemorySuite` (M4–M5): short Fixed snippets
-  lowered to Core, asserting facts by function and parameter name.
+- `QuantityPhaseSuite` (M1): short Fixed snippets, asserting through `T021` and `E072`.
+- `DemandSuite` (M2–M3), `MemorySuite` (M4–M5): short Fixed snippets lowered to Core, asserting
+  facts by function and parameter name.
 - `EmitSuite`: goldens and leak checks catch unsound reuse. Add programs that would corrupt memory
   if exclusivity were wrong: a shared list passed to a reusing function and printed afterwards;
   `f(xs, xs.tail)` with an exclusive first parameter; an exclusive capture in a closure called

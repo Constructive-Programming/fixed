@@ -7,7 +7,8 @@ import fixed.{CompilationUnit, Compiler, compileCode}
 
 /** Quantity inference (`docs/plans/phase-3.4-qtt.md` 3.4.M1), through what it reports: an unused
   * binder (`T021`, Rule Q5.1), which rules Q5.2, Q5.7 and Q5.8 and the scaling of §9 decide, and two
-  * resumes on one path (`E072`, Rule Q5.11) of `spec/quantities.md`.
+  * resumes on one path (`E072`, Rule Q5.11, counted by Rules Q5.9 and Q5.10) of `spec/quantities.md`.
+  * No pass reads whether a binder is 1 or ω, so nothing here asserts it (spec §4).
   */
 class QuantityPhaseSuite extends munit.FunSuite:
 
@@ -53,8 +54,9 @@ class QuantityPhaseSuite extends munit.FunSuite:
     assertEquals(codes("fn f() -> i64 =\n    let y = 1\n    2\n"), List(DiagCode.T021))
     assertEquals(codes("fn f(_x: i64) -> i64 = 1\n"), Nil)
 
+  private val ask = "effect Ask:\n    fn ask -> u64\n"
+
   test("Rule Q5.11: two resumes on one path are E072; one per branch is fine"):
-    val ask = "effect Ask:\n    fn ask -> u64\n"
     val twice = ask +
       "fn f() -> u64 with Overflow =\n    handle Ask.ask + 1:\n        Ask.ask => resume(1) + resume(2)\n"
     assertEquals(
@@ -66,6 +68,16 @@ class QuantityPhaseSuite extends munit.FunSuite:
     val branched = compileCode(branches)
     assert(branched.quantities.isDefined)
     assertEquals(branched.diagnostics, Nil)
+
+  test("Rules Q5.9 and Q5.10 in the resume count of Rule Q5.11: match cases join, block statements sum"):
+    val head = ask +
+      "data S:\n    A\n    B\nfn f(s: S) -> u64 with Overflow =\n    handle Ask.ask + 1:\n        Ask.ask =>\n"
+    val inCases = head + "            match s:\n                S.A => resume(1)\n                S.B => resume(2)\n"
+    assertEquals(codes(inCases), Nil)
+    assertEquals(codes(inCases.replace("=> resume(1)", "=> resume(1) + resume(3)")), List(DiagCode.E072))
+    val inBlock = head.replace("(s: S)", "()") + "            let v = resume(1)\n            resume(v)\n"
+    assertEquals(codes(inBlock), List(DiagCode.E072))
+    assertEquals(codes(inBlock.replace("resume(1)", "1")), Nil)
 
   test("every example that reaches the walk gets quantities and no new errors"):
     val examples = Files.list(Path.of("examples")).toArray.map(_.toString).filter(_.endsWith(".fixed")).sorted
