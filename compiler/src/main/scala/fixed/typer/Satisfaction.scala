@@ -45,7 +45,7 @@ object Satisfaction:
       case Type.TupleType(ts) if fieldDerived(s.symbols.preludeName(cap)) =>
         Option.when(ts.forall(holds(s, _, cap, Nil, assumed).isDefined))(s)
       case Type.TypeRef(id, _) if assumed(id) => Some(s)
-      case Type.TypeRef(id, recvArgs)         =>
+      case r @ Type.TypeRef(id, recvArgs)     =>
         val d = s.symbols(id)
         d.kind match
           case SymKind.TypeParam => Option.when(boundsReach(s, Members.boundsOf(s, id), cap))(s)
@@ -58,8 +58,7 @@ object Satisfaction:
               case Type.TypeVar(_) => true
               case solved          => holds(s, solved, cap, Nil, assumed).isDefined
             val elements = !onRequest(s, cap) || recvArgs.forall(element)
-            val self = Type.TypeRef(id, Nil)
-            if declared(s, self, cap) && elements then withDeclared(s, self, recvArgs, cap, args)
+            if declared(s, r, cap) && elements then withDeclared(s, r, cap, args)
             else if !onRequest(s, cap) && derived(s, id, cap, recvArgs, assumed) then withArgs(s, recvArgs, args)
             else None
           case _ => Some(s)
@@ -67,7 +66,7 @@ object Satisfaction:
         val numeric = Members.isNumeric(s, p) && s.symbols.prelude.get("Numeric").exists(reaches(s, _, cap))
         val clone = primitives(n) && onRequest(s, cap)
         if numeric || clone then Some(s)
-        else if declared(s, p, cap) then withDeclared(s, p, Nil, cap, args)
+        else if declared(s, p, cap) then withDeclared(s, p, cap, args)
         else None
       case Type.IsBound(bs)       => Option.when(boundsReach(s, bs, cap))(s)
       case c @ Type.CapRef(_, _)  => Option.when(boundsReach(s, List(c), cap))(s)
@@ -119,12 +118,9 @@ object Satisfaction:
     t match
       /** Rule 5.8: an alias's arguments are distributed, each capability taking what it declares. */
       case Type.TypeRef(head, _) if s.symbols(head).kind == SymKind.TypeAlias =>
-        Members.expandAliases(s.symbols, List(t)).foldLeft(s) {
-          case (si, d @ Applied(h, args)) => arguments(si, d, h, args, span)
-          case (si, _)                    => si
-        }
+        Members.expandAliases(s.symbols, List(t)).foldLeft(s)(arguments(_, _, span))
       case Applied(head, args) =>
-        arity(s, head, args.size).fold(arguments(s, t, head, args, span))(s.error(DiagCode.T006, span, _))
+        arity(s, head, args.size).fold(arguments(s, t, span))(s.error(DiagCode.T006, span, _))
       case _ => s
 
   /** `D of args`: a data type, effect or capability applied to its arguments. */
@@ -148,22 +144,26 @@ object Satisfaction:
       Option.when(count < least || count > most)(s"${d.name} takes $takes argument(s), given $count")
     }
 
-  private def arguments(s: TyperState, t: Type, head: SymbolId, args: List[Type], span: Span): TyperState =
-    val params = s.symbols.typeParamsOf(head)
-    val types = args.filter {
-      case _: Type.ValueArg => false
-      case _                => true
-    }
-    val sub = Members.Subst(Members.Subst.of(params, types), Set(head))
-    val r = s.symbols.render
-    params.zip(types).foldLeft(s) { case (si, (p, a)) =>
-      Members.boundsOf(si.symbols, p).foldLeft(si) { (sj, declared) =>
-        val (sk, bound) = Members.instantiate(sj, declared, sub)
-        lazy val message = s"${r(t)}: ${r(a)} does not satisfy ${r(bound)}, " +
-          s"the bound of ${s.symbols(head).name}'s parameter ${s.symbols(p).name}"
-        if satisfies(sk, a, bound) then sj else sj.error(DiagCode.T010, span, message)
-      }
-    }
+  /** `T010` for each argument of `D of args`, written at `span`, that lacks a bound of `D`'s parameter. */
+  private def arguments(s: TyperState, t: Type, span: Span): TyperState =
+    t match
+      case Applied(head, args) =>
+        val params = s.symbols.typeParamsOf(head)
+        val types = args.filter {
+          case _: Type.ValueArg => false
+          case _                => true
+        }
+        val sub = Members.Subst(Members.Subst.of(params, types), Set(head))
+        val r = s.symbols.render
+        params.zip(types).foldLeft(s) { case (si, (p, a)) =>
+          Members.boundsOf(si.symbols, p).foldLeft(si) { (sj, declared) =>
+            val (sk, bound) = Members.instantiate(sj, declared, sub)
+            lazy val message = s"${r(t)}: ${r(a)} does not satisfy ${r(bound)}, " +
+              s"the bound of ${s.symbols(head).name}'s parameter ${s.symbols(p).name}"
+            if satisfies(sk, a, bound) then sj else sj.error(DiagCode.T010, span, message)
+          }
+        }
+      case _ => s
 
   private def entries(s: TyperState, bound: Type): List[Type] =
     bound match
@@ -309,20 +309,40 @@ object Satisfaction:
           acc.flatMap(_.tryUnify(a, p))
         }
 
-  /** [[withArgs]] through the declared satisfactions of `self` that reach `cap`, `recvArgs` being
-    * the receiver's arguments. One that writes `cap`'s arguments, on its `satisfies` clause or on
-    * the `extends` clauses through which it reaches `cap`, provides those: `Bytes satisfies Sized
-    * of (u8, u16)` does not satisfy `Sized of (u8, u64)`. One that writes none provides the
-    * receiver's arguments. The obligation holds if it holds through one of them.
+  /** [[withArgs]] through the declared satisfactions of `t` that reach `cap`. One that writes `cap`'s
+    * arguments, on its `satisfies` clause or on the `extends` clauses through which it reaches
+    * `cap`, provides those: `Bytes satisfies Sized of (u8, u16)` does not satisfy `Sized of (u8,
+    * u64)`. One that writes none provides `t`'s own arguments. The obligation holds if it holds
+    * through one of them.
     */
-  private def withDeclared(s: TyperState, self: Type, recvArgs: List[Type], cap: SymbolId, capArgs: List[Type])
-      : Option[TyperState] =
-    val dataParams = self match
-      case Type.TypeRef(d, _) => s.symbols.typeParamsOf(d).map(s.symbols(_).name).zip(recvArgs).toMap
-      case _                  => Map.empty[String, Type]
-    def introduced(t: Type): List[SymbolId] = t match
+  private def withDeclared(s: TyperState, t: Type, cap: SymbolId, capArgs: List[Type]): Option[TyperState] =
+    val (dataParams, recvArgs) = t match
+      case Type.TypeRef(d, args) => (s.symbols.typeParamsOf(d).map(s.symbols(_).name).zip(args).toMap, args)
+      case _                     => (Map.empty[String, Type], Nil)
+    def introduced(ty: Type): List[SymbolId] = ty match
       case Type.TypeRef(id, as) if s.symbols(id).kind == SymKind.TypeParam => id :: as.flatMap(introduced)
       case other                                                           => other.children.flatMap(introduced)
+
+    /** The arguments `c of args` gives `cap`, itself or through the `extends` clauses of
+      * capabilities not in `seen`, if they are written. Where `c`'s arguments are not, they are
+      * `recvArgs` (right-aligned), or fresh where it has too few.
+      */
+    def reaching(si: TyperState, c: SymbolId, args: List[Type], seen: BitSet): Option[(TyperState, List[Type])] =
+      if c == cap then Option.when(args.nonEmpty)((si, args))
+      else
+        val params = si.symbols.typeParamsOf(c)
+        val filled = if args.nonEmpty || recvArgs.size < params.size then args else recvArgs.takeRight(params.size)
+        val sub = Members.Subst(Members.Subst.of(params, filled), Set(c), part = recvArgs.lastOption)
+        val supers = si.symbols(c).info match
+          case Type.IsBound(bs) => Members.expandAliases(si.symbols, bs)
+          case _                => Nil
+        supers.iterator
+          .collect { case sup @ Type.CapRef(id, _) if reaches(si, id, cap) && !seen(id.toInt) => sup }
+          .flatMap { sup =>
+            val (s1, at) = Members.instantiate(si, sup, sub)
+            reaching(s1, sup.sym, at.children, seen + c.toInt)
+          }
+          .nextOption()
 
     /** The Namer owns a `satisfies` clause's type variables at the root (or the prelude): each is
       * the data type's parameter of the same name, or else fresh.
@@ -331,40 +351,12 @@ object Satisfaction:
       val named = introduced(clause).flatMap(p => dataParams.get(s.symbols(p).name).map(p.toInt -> _))
       val sub = Members.Subst(IntMap.from(named), Set(SymbolId.Root, SymbolId.Prelude), part = recvArgs.lastOption)
       val (s1, at) = Members.instantiate(s, clause, sub)
-      reaching(s1, clause.sym, at.children, cap, recvArgs, BitSet.empty).getOrElse((s, recvArgs))
+      reaching(s1, clause.sym, at.children, BitSet.empty).getOrElse((s, recvArgs))
     if capArgs.isEmpty then Some(s)
     else
-      Members.expandAliases(s.symbols, s.symbols.satisfactionsOf(self)).iterator
+      Members.expandAliases(s.symbols, s.symbols.satisfactionsOf(t)).iterator
         .collect { case clause @ Type.CapRef(c, _) if reaches(s, c, cap) => provided(clause) }
         .flatMap((si, args) => withArgs(si, args, capArgs))
-        .nextOption()
-
-  /** The arguments `c of args` gives `cap`, itself or through the `extends` clauses of capabilities
-    * not in `seen`, if they are written. Where `c`'s arguments are not, they are the receiver's
-    * (`recvArgs`, right-aligned), or fresh where it has too few.
-    */
-  private def reaching(
-      s: TyperState,
-      c: SymbolId,
-      args: List[Type],
-      cap: SymbolId,
-      recvArgs: List[Type],
-      seen: BitSet
-  ): Option[(TyperState, List[Type])] =
-    if c == cap then Option.when(args.nonEmpty)((s, args))
-    else
-      val params = s.symbols.typeParamsOf(c)
-      val filled = if args.nonEmpty || recvArgs.size < params.size then args else recvArgs.takeRight(params.size)
-      val sub = Members.Subst(Members.Subst.of(params, filled), Set(c), part = recvArgs.lastOption)
-      val supers = s.symbols(c).info match
-        case Type.IsBound(bs) => Members.expandAliases(s.symbols, bs)
-        case _                => Nil
-      supers.iterator
-        .collect { case sup @ Type.CapRef(id, _) if reaches(s, id, cap) && !seen(id.toInt) => sup }
-        .flatMap { sup =>
-          val (s1, at) = Members.instantiate(s, sup, sub)
-          reaching(s1, sup.sym, at.children, cap, recvArgs, seen + c.toInt)
-        }
         .nextOption()
 
   /** `c`'s `extends` closure contains `cap`. */
