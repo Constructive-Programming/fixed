@@ -24,7 +24,7 @@ The backend monomorphised every function from `main` during lowering, and treate
 - A known handler is a fourth component of a clone key (`effects.md` §7.6 used to attribute it to monomorphisation).
 - An `of` value parameter that a baseline version reads is a hidden argument there.
 - The cell header needs a reference map, because a slot of parameter type may hold an immediate or a reference.
-- A call through a capability table passes every argument under `own` and so cannot borrow. A clone borrows again. Whether a requirement should be able to state `read` is open (OQ-CM8).
+- A call through a capability table passes every argument under `own` and so cannot borrow. A clone borrows again. Whether a requirement should be able to state `read` is open (OQ-CM8). Decided since by P6 D9 (`docs/decisions/P6-resolution-round-2026-11-20.md`): the convention is derived from the requirement's signature; OQ-CM8 is closed (not built: `docs/plans/implementation-plan.md`, Phase 4.2, item 1).
 
 ## Reference values (provisional)
 

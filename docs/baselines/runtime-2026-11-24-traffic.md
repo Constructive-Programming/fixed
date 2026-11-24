@@ -187,6 +187,8 @@ probably noise; wall times rose with the C ones under the load (`nat_loop` 6.5 â
 - **A budget for the copies**: `Steps` copies are not charged to the clone budget
   (`spec/compilation_model.md` Rule CM5.3) and have no size limit. Whether the mandatory inlining
   of steps (`spec/type_system.md` Rule 7.4.b.2) covers them, or they should be charged, is for the
-  language's owner to decide.
+  language's owner to decide. Decided on 2026-11-24: `--max-step-inline-size=N` and
+  `--no-step-copies`, copies up to N not charged
+  (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 16; not built).
 - **Remaining `rbset` counts** (17.5 M `dup`s): on the insertion path (`ins`, `balL`, `balR`),
   which owns the tree to reuse its cells.

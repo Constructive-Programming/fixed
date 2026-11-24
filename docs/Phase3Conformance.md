@@ -9,7 +9,7 @@ item are in `docs/plans/phase-3-typer.md` §3.6–§3.9.
 - Examples `01`–`06` compile with no diagnostics (`CompilerSuite`).
 - Examples `07`–`11` still report errors. They use features outside Part A (props, struct literals,
   `forall` / `implies`, satisfies bodies and more) or need the gaps below closed. At M5 they show
-  57 errors and 15 `T005` warnings in total.
+  57 errors and 15 `T005` warnings in total; at `ac2907f`, 43 errors and 15 `T005` warnings.
 - Performance: the typer takes ~0.85 ms per corpus pass against ~0.18 ms for the parser. That is
   about 4.8×, against the plan's 2× target. See "Performance" below.
 
@@ -37,13 +37,17 @@ item are in `docs/plans/phase-3-typer.md` §3.6–§3.9.
   - the derived `fold` and `unfold` of every data type.
 - **Patterns**: variant (with arity, `T006`), struct-destructure, literal, tuple, binder, wildcard,
   or- and guarded patterns.
-- **Top-level exhaustiveness** (`T020`): every variant of a data scrutinee is named by an unguarded
-  case. A `bool` match needs `true` and `false`; other scrutinee types need a catch-all.
+- **Exhaustiveness** (`T020`): at M5 top-level only, every variant of a data scrutinee named by an
+  unguarded case. Since `841f1ab`, the pattern matrix of `spec/pattern_matching.md` §6.1, nested
+  patterns included; `T020` names one value no case matches. `bool`, `()`, tuples and data types
+  have their constructors; a number and `String` are covered only by `_` or a binder.
 - **`Numeric`** for arithmetic operands and for type variables bounded by `Numeric` directly.
 - **`resume`** only inside an operation clause (`T009`), and never after an abortive operation
   (`T019`).
-- **Effect rows** (M7): every body's performed effects are declared by its `with` clause (`T015`;
-  an unused declared effect is an `E081` warning); `handle` removes the effects its clauses name and
+- **Effect rows** (M7): every body's performed effects are declared by its `with` clause (`T015`,
+  the compiler's code for the spec's `E080`. The owner decided on 2026-11-24 that it becomes `E080`
+  (not built; `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 5). An
+  unused declared effect is an `E081` warning); `handle` removes the effects its clauses name and
   covers all their operations (`T018`); `main` performs only runtime effects (`T016`). Callbacks
   follow Rule E5.5.a (ambient pass-through).
 
@@ -55,10 +59,10 @@ item are in `docs/plans/phase-3-typer.md` §3.6–§3.9.
 | ~~`Numeric` reached through `extends`~~ — done in 3.1.M1 | — |
 | ~~`satisfies` mappings and bodies, cap default bodies~~ — checked since 3.1.M3 / 3.1.M4. Still open: effect operation bodies (none in the corpus) and abstract-method coverage | M6 follow-up |
 | ~~Effect rows~~ — checked since M7 (`T015`–`T019`, `docs/plans/phase-3.2-effects.md`). Row variables since 3.2.M4. Still open: row-polymorphic data (OQ-E8), effect aliases (§4.5), linear effects (§3.5) | follow-up |
-| `prop` bodies, `forall`, `implies` (reported as `T005` warnings) | M9 property verifier |
-| Quantities (linearity, erasure) | M10 QTT |
-| Representation: `Show`, `Eq` and `Clone` are assumed derivable for every type | M11 representation selection |
-| Nested-pattern exhaustiveness, refinement-aided coverage, handler-clause coverage | Phase 3.x exhaustiveness |
+| `prop` bodies, `forall`, `implies` (the typer reports a `prop` as a `T005` warning; the static prover checks the props in its fragment, `docs/plans/implementation-plan.md` Phase 4.2, item 29) | M9 property verifier |
+| ~~Quantities (linearity, erasure)~~ — done in M10 (`docs/plans/phase-3.4-qtt.md`) | — |
+| ~~Representation: `Show`, `Eq` and `Clone` are assumed derivable for every type~~ — `show`, `==` and `clone` on an unbounded type parameter are `T022` (P6 D10), and `clone` needs `T satisfies Clone` | M11 representation selection, for the rest |
+| ~~Nested-pattern exhaustiveness~~ — done (`841f1ab`). Still open: refinement-aided coverage (Rule M6.2), handler-clause coverage as one algorithm with `match` (Rule M6.4; a handler that misses an operation is `T018`) | Phase 3.x exhaustiveness |
 | Reachability of match cases (Rule M7.1) and binder agreement across or-pattern alternatives (Rule M5.5.b) | Phase 3.x exhaustiveness |
 | Struct literals (`T005` warning) | follow-up |
 | `mod` declarations are not indexed; cyclic type aliases are not reported (`T050`) | follow-up |
@@ -73,9 +77,9 @@ These choices are the typer's own. Each should become a spec rule or be changed.
   whose arguments type-check.
 - **`builtin.f(...)`** placeholders (host intrinsics in the examples) type their arguments and
   leave the result to inference.
-- **The signature-only stdlib** (`compiler/src/main/resources/stdlib/`) adds members the examples
-  need that `spec/stdlib.md` does not list: `Sequencing.length`, `Folding.find`, `repeatStr`,
-  `join` and `Concat.concat`.
+- **The prelude** (`compiler/src/main/resources/stdlib/`, signatures only at M5, with bodies since)
+  adds members the examples need that `spec/stdlib.md` did not list at M5: `Sequencing.length`
+  (listed since, §4.14), `Folding.find`, `repeatStr`, `join` and `Concat.concat`.
 
 ## Performance
 

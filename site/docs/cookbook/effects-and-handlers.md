@@ -1,85 +1,108 @@
 # Effects and handlers
 
-I/O, logging, failure, concurrency — all algebraic effects: declared,
-tracked in the type, and handled with composable `handle` blocks
-([`spec/effects.md`](../effects.md)). No monad transformers, no
-colored functions.
+I/O, logging, failure and concurrency are algebraic effects: declared,
+tracked in the type, and handled with `handle` blocks
+([`effects.md`](../effects.md)). A function lists its effects in its
+type; there are no monad transformers.
+
+What is built: effects are declared, inferred and checked, and a
+handler of any operation type-checks. The backend compiles only
+operations that abort (they return `!`, like `Fail.fail`), as direct
+calls and checked aborts. An operation that returns to its caller
+through `resume` type-checks, but the backend rejects it.
 
 ## Rows compose with `+`
 
-A function's `with` clause is its whole effect story — unordered, and
-in the type, so "what does this function do?" is a type question:
+A function's `with` clause lists every effect it may perform. The row
+is unordered. A `handle` removes the effects its clauses handle:
 
 ```fixed
-fn read_config(path: String) -> Config
-    with FileSystem + Fail of String =
-    let contents = FileSystem.read_file(path).fold(
-        (v) -> v,
-        (e) -> Fail.fail(e),
-    )
-    parse_config(contents)
+use std.io.Console
+
+fn ratio(a: f64, b: f64) -> f64 with Fail of String =
+    if b == 0.0: Fail.fail("division by zero") else: a / b
+
+// The row is unordered: `Console + Fail of String` is `Fail of String + Console`.
+fn printRatio(a: f64, b: f64) -> () with Console + Fail of String =
+    Console.printLine(ratio(a, b).show())
+
+// A `handle` removes the effects its clauses handle; `Console` stays.
+fn main() -> () with Console =
+    handle printRatio(3.0, 4.0):
+        Fail.fail(e) => Console.printLine("error: ".concat(e))
+        return(v) => v
+    handle printRatio(1.0, 0.0):
+        Fail.fail(e) => Console.printLine("error: ".concat(e))
+        return(v) => v
 ```
 
-Pure helpers just have no `with` clause at all.
+It prints `0.75` and `error: division by zero`. `Fail` is declared in
+the prelude. `fail` returns `!`, so the clause gives the value of the
+whole `handle`. An effect that is not handled before `main` is a
+compile error. The runtime handles a few effects at `main` itself,
+such as `Console`. A pure helper has no `with` clause.
 
-## Nested handlers
+## Handlers that resume
 
-Each `handle` removes one effect from the row — stack them to run a
-program under a full environment. Handlers are ordinary code: the
-`Console` handler below is the whole "runtime", no magic:
+A clause that calls `resume(v)` continues the computation at the
+operation, with `v` as its result. This type-checks:
 
 ```fixed
-handle (do:
-    handle (do:
-        handle (do:
-            let config = read_config("server.conf")
-            run_server(config)
-        ):
-            Fail.fail(e) =>
-                builtin.stderr_write("Fatal: ".concat(e))
-                builtin.exit(1)
-    ):
+use std.io.Console
+
+effect Log:
+    fn log(level: String, message: String) -> ()
+
+fn work() -> u64 with Log =
+    Log.log("info", "working")
+    42
+
+fn main() -> () with Console =
+    let n = handle work():
         Log.log(level, msg) =>
-            builtin.stderr_write("[".concat(level).concat("] ").concat(msg))
+            Console.printLine("[".concat(level).concat("] ").concat(msg))
             resume(())
-):
-    Console.print_line(msg) =>
-        builtin.stdout_write(msg.concat("\n"))
-        resume(())
-    Console.read_line() =>
-        resume(builtin.stdin_read_line())
+    Console.printLine(n.show())
 ```
 
-`resume(v)` continues the captured continuation; an abortive operation
-(one returning `!`) never resumes, so its clause result *is* the
-handle block's result. Swap a handler, keep the program: the same
-`read_config` runs against a real filesystem, an in-memory one, or a
-test double that fails on demand.
+`fixed ship` rejects it today, with exit status `99`:
+
+```
+error[B002]: `Log.log`: only abortive operations are supported
+error[B005]: `msg` as a value is not supported by the backend slice yet
+error[B005]: Resume is not supported by the backend slice yet
+```
+
+Swapping a handler keeps the program: the same `work` can run under a
+handler that prints, one that collects the lines, or one that drops
+them.
 
 ## Concurrency as effects
 
-There is no built-in scheduler or async/await — spawning and yielding
-are effects like any other, and *you* can implement the scheduler:
+**Specified, not built.** There is no built-in scheduler and no
+async/await. Spawning and yielding are effects like any other, and a
+program can implement the scheduler. These declarations type-check:
 
 ```fixed
+// A typed channel for sending/receiving messages
 effect Channel of A:
     fn send(value: A) -> ()
     fn receive -> A
 
+// Spawning concurrent tasks
 effect Async:
     fn spawn(task: () -> () with Async + E) -> () with E
-    fn yield_now -> ()
+    fn yieldNow -> ()
 ```
 
-A cooperative scheduler is a `handle` over `Async` whose queue is just
-a capability; a channel is a `handle` over `send`/`receive` threading a
-buffer. The task code in between is ordinary, effect-typed
-programming — see `run_scheduler` and `run_with_channel` in the source
-example for complete implementations.
-
-Because the loops driving a scheduler are unbounded, they are bounded
-by a `max_steps` fold — the totality workaround from
-[Recursion schemes](recursion-schemes.md#when-you-need-a-loop) — until
-the codata story lands.
+A cooperative scheduler is a `handle` over `Async` whose clauses
+`resume` the tasks, and a channel is a `handle` over `send` and
+`receive` that threads a buffer. Both need `resume`, which the backend
+does not compile. `runScheduler` and `runWithChannel` in
+`examples/08_effects_handlers.fixed` sketch them; that example still
+has type errors, one of them the open question OQ-E8 (row-polymorphic
+data, [`effects.md`](../effects.md)). The loops that drive the
+scheduler are bounded by a `maxSteps` count, folded over a `Nat`; see
+[Recursion schemes](recursion-schemes.md#when-you-need-a-loop).
 
 > Source: [`examples/08_effects_handlers.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/08_effects_handlers.fixed)

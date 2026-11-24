@@ -1,10 +1,15 @@
 flowchart TD
-    S1["1. Programmer writes Capability Code\nnumbers.fold(0, (acc, x) -> acc + x)"]
-    S2["2. Compiler Representation Selection (M11)\nSelects unboxed scalar, contiguous array, or linked chunk"]
-    S3["3. QTT Analysis (M10)\nComputes demands: accumulator is Given/Taken, x is Lent/Peekable"]
-    S4["4. Lifetime Class Assignment (Rule MM5.3)\n- Step temporaries -> Frame(step)\n- Accumulator -> Reused In-Place (FBIP)\n- Result -> Dest(caller)"]
-    S5["5. Execution on Data Stacks\nValues written directly to bump-allocated scratch or growable stack"]
-    S6["6. End of Step\nScratch stack mark restored (O(1) pop); zero destructor overhead"]
-    S7["7. Final Value Returned\nZero copies: sits directly in caller's destination slot"]
+    %% Dashed grey boxes: specified, not built (compiler at ac2907f).
+    S1["1. The program\nsum(upto(10)) where sum folds its parameter:\nnumbers.fold(0, (acc, x) -> acc + x)"]
+    S2["2. Representation selection (M11): not built\nA stand-in gives one default per capability classification;\nimmediates are built: acc and x are u64 in slots, no cell"]
+    S3["3. Fusion (Rule 7.4.b.1, backend/Fusion.scala)\nsum is inlined at the call with the fresh upto(10),\nthe unfold and the fold become one loop: no list is built.\nUnfused (--no-fusion): list cells, step called directly (Steps)"]
+    S4["4. Quantities and demands (M10)\nThe step lambda is inlined into the loop;\nwhere a cell remains, demands decide borrow, own or exclusive"]
+    S5["5. Lifetime classes (Rule MM5.3)\nStep temporaries: Frame of the step (its own function)\nCarried cell, exclusively owned: reused in place without a test\nResult: Dest(caller), built only as a #frame clone"]
+    S6["6. Execution\nFrame cells bumped on the data stack; heap cells from free lists.\nGrowable stacks: not built"]
+    S7["7. End of the activation\nReset to the mark: O(1), no drop list"]
+    S8["8. Result returned\nAn immediate in its slot; a reference-free cell built by a\n#frame clone sits in the caller's frame; any other cell on the heap"]
 
-    S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7
+    S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8
+
+    classDef notBuilt fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#555
+    class S2 notBuilt

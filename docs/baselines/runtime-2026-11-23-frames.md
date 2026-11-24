@@ -4,7 +4,9 @@ Frame allocation for the scope of a function activation (`spec/memory_management
 §5.3, §6.1–§6.2), against the same commit with `--no-frames` and against `base3` (commit `d646b53`,
 same machine and method).
 
-- Commits: `aebdbb3` (runtime data stack), `62860e1` (placement)
+- Commits: `aebdbb3` (runtime data stack), `62860e1` (placement), on a branch; on `main` they are
+  `3159902` and `ccd572e`. The second round is `b21490c` and the third frames increment
+  `cbbdebb`, both on `main`.
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S; `clang -O2`
 - Instructions: one run (deterministic). Cycles: minimum of 5 runs, read from the CPU's counters.
   Allocations and peak RSS: `FIXED_RT_STATS=1`. Cycles move by about ±2% between identical binaries.
@@ -179,6 +181,9 @@ Default mode, instructions and heap allocations; frames on and off at the rebase
 - **N versus relocation (OQ-MM3):** not reached; there are no growable stacks.
 
 ## Open questions for the owner
+
+The owner answered these on 2026-11-23: `docs/decisions/P6-resolution-round-2026-11-20.md`,
+"Frame allocation: design points (2026-11-23)", F1 to F6.
 
 1. **The count word of a frame cell.** Rule MM3.1 says no count, and Rule PR3.1 says it is absent.
    Related: one `ref` witness serves every class (Rule MM7.3 has one per class).

@@ -1,6 +1,7 @@
 # L7 — Mutual data SCC auto-derivation
 
 **Status:** Open. Pick one option.
+**Answered:** `spec/type_system.md` Rule 7.5.a ("resolves L7").
 **Affects:** spec/type_system.md Rule 7.4 (auto-derivation), §7.5 (SCC handling).
 
 ## Problem

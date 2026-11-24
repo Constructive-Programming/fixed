@@ -6,6 +6,8 @@ input, with C versions).
 
 - Commits: the effects, removal by proof and the programs; handlers, members without effects and
   removal of unused declared effects; the rebase onto `f08fa29` with stage 4 redone; this report.
+  On `main`: `d2c0562`, `ee6c962`, `9c0ed0a` (this report), `3505290` (stage 4 redone, the report
+  rewritten), and `38c6852` (a fork step with a checked operation is impure).
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S; `clang -O2`.
 - Both sides measured with `bench/runtime/run.sh 5` in one session: instructions and cycles in user
   space, the least of 5 runs; ×C is the Fixed number over the C one, from the same run. The C
@@ -261,6 +263,10 @@ backend, `MemorySuite` for fork sites). All 25 mutants were killed, in runs made
 | a checked operation counts as pure in a fork step (Rule Q5.13) | `MemorySuite`: both fork-site tests |
 
 ## Questions for the owner
+
+The owner answered questions 1 to 4 on 2026-11-24
+(`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, items 1 to 4): 3 and 4
+as built, 1 and 2 decided and not built. Question 5 is not answered.
 
 1. **When range goals are decided** (Rule E3.6.e: right after the typer). The build decides them
    while the body is typed, so that a lambda's row is known where the lambda is passed (condition 4

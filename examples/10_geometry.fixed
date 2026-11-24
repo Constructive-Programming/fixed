@@ -8,6 +8,10 @@
 //   - Functions over data types with pattern matching
 //   - Mixing data types with caps (Show, Numeric)
 //   - Three geometry operations: area, perimeter, bounding box
+//
+// This example does not compile yet: the compiler reports errors on type
+// mismatches (T002) and a `data` type used as a value (T008) (README,
+// "Status").
 
 use std.io.Console
 

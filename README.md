@@ -21,11 +21,11 @@ Capabilities *are* predicate functors over the type universe. Cropping = existen
 
 ### Keeping performance without explicit data
 
-- **Algebraic effect handlers** — effects are declared, tracked in types, and handled with composable handlers. No monads, no transformers, no colored functions.
+- **Algebraic effect handlers** — effects are declared, tracked in types, and handled with handlers. A function lists its effects in its type; there are no monads and no monad transformers.
 - **QTT** — Quantitative Type Theory tracks how often each binding is used: 0 (erased, type-level only), 1 or ω (many). Erasure is what makes dependent types sound with reference counting. In-place update (**FBIP, Functional But In-Place**) and the Perceus counts follow a separate inferred fact, ownership: a value owned exclusively is updated in place, a shared one only after a run-time `rc == 1` test. Using a binding once does not make its value exclusively owned.
 - **Evidence passing** — effects compile to evidence-vector lookups, not full delimited continuations (specified; today only operations that abort are compiled, as direct calls and checked aborts).
 
-You will recognize some of these features from [Koka](https://koka-lang.github.io/koka/doc/index.html). Koka is a research language that got several hard things right and Fixed adopts all of them wholesale. The compilation target is LLVM IR. Memory management is Perceus. Effects are algebraic with evidence passing. FBIP optimizes functional updates.
+Several of these features come from [Koka](https://koka-lang.github.io/koka/doc/index.html): Perceus reference counting, FBIP, and algebraic effects compiled by evidence passing. The compilation target of Fixed is LLVM IR.
 
 #### What Fixed changes
 
@@ -169,9 +169,9 @@ fn main() -> () with Console =
     Console.printLine(report(1.0, 0.0))
 ```
 
-It prints `ratio: 0.75` and `error: division by zero`. `Fail` is declared in the prelude, and its operation `fail` returns `!`: it never returns, so the handler clause gives the value of the whole `handle`. An effect that is not handled before `main` is a compile error: a `main` that calls `ratio` without a handler is rejected with `error[T015]: effect Fail of String is not declared by main`. The runtime handles a few effects at `main` itself, such as `Console`. `Diverge`, the effect of a function that may not return, has no handler. Only operations that abort, like `fail`, are built; an operation that returns to its caller through `resume` is specified and not built.
+It prints `ratio: 0.75` and `error: division by zero`. `Fail` is declared in the prelude, and its operation `fail` returns `!`: it never returns, so the handler clause gives the value of the whole `handle`. An effect that is not handled before `main` is a compile error: a `main` that calls `ratio` without a handler is rejected with `error[T015]: effect Fail of String is not declared by main` (the code is to become `E080`, the code of the spec: decided 2026-11-24, not built; `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 5). The runtime handles a few effects at `main` itself, such as `Console`. `Diverge`, the effect of a function that may not return, has no handler. Only operations that abort, like `fail`, are built; an operation that returns to its caller through `resume` is specified and not built.
 
-**Integer overflow and division by zero.** **Specified, not built** (`widen`; the rest is built) (`spec/effects.md` §3.6, Rules E3.6.b, E3.6.c and E3.6.h):
+**Integer overflow and division by zero.** **Built in part** (not built: `widen`, the `checked…` members, removal at a call and refinements as premises) (`spec/effects.md` §3.6, Rules E3.6.b, E3.6.c and E3.6.h):
 
 ```fixed
 fn sum(numbers: is Folding of (N is Numeric)) -> N with Overflow =
@@ -184,7 +184,7 @@ fn scale(a: u32, b: u32, c: u32) -> u32 with Arithmetic =
     widen(() -> a * b / c)
 ```
 
-Integer `+`, `-`, `*` and negation perform the effect `Overflow` when the result leaves the range of the type, and so do `MIN / -1`, `MIN % -1` and a conversion to a narrower type. `/` and `%` perform `DivideByZero` when the divisor is zero. `Arithmetic` names both. Nothing wraps silently. The effect is absent from an operation's type where the static prover or a refinement shows the result in range, or where every operand is a constant. Generic code over `N is Numeric` always declares `Overflow`, even when it is called at `f64`. The prelude handles the effect into an optional value (`arithmeticOrNone`) or a result (`arithmeticOrError`), and `widen` computes a block at the next wider integer type and narrows once at the end. Unhandled at `main`, the program stops with the position of the operation and exit status `101`. The compiler builds this except `widen`, the `checked…` members, removal at a call and refinements as premises of the static prover (`spec/effects.md` §3.6, "Built today").
+Integer `+`, `-`, `*` and negation perform the effect `Overflow` when the result leaves the range of the type, and so do `MIN / -1`, `MIN % -1` and a conversion to a narrower type. `/` and `%` perform `DivideByZero` when the divisor is zero. `Arithmetic` names both. Nothing wraps silently. The effect is absent from an operation's type where the static prover or a refinement shows the result in range, or where every operand is a constant. Generic code over `N is Numeric` always declares `Overflow`, even when it is called at `f64`. The prelude handles the effect into an optional value (`arithmeticOrNone`) or a result (`arithmeticOrError`), and `widen` computes a block at the next wider integer type and narrows once at the end. Unhandled at `main`, the program stops with the position of the operation and exit status `101`. The `wrapping…` and `saturating…` members of `Numeric` (`a.wrappingAdd(b)`, Rule E3.6.i) perform no `Overflow`. The compiler builds this except `widen` (today `error[T001]: not found: widen`), the `checked…` members, removal at a call (Rule E3.6.e.1) and refinements as premises of the static prover (`spec/effects.md` §3.6, "Built today").
 
 ### Properties: lightweight theorem proving
 
@@ -196,7 +196,9 @@ cap Sorted of (Part is Ord) extends Sequencing:
 
 data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
     Bounded(value: N)
-    prop inRange: forall (b: Self) -> b.lo <= b.value && b.value <= b.hi
+
+    prop inRange: forall (b: Self) ->
+        b.lo <= b.value && b.value <= b.hi
 ```
 
 ```fixed
@@ -224,7 +226,8 @@ A function can return a capability, which refines a type with a prop. **Specifie
 fn between(min: N is Ord, max: N) -> cap of N =
     prop inRange: min <= Self && Self <= max
 
-fn validateAge(age: N is Numeric + between(0, 150)) -> N = age
+fn validateAge(age: N is Numeric + between(0, 150)) -> N =
+    age
 
 type Port = u16 + between(1, 65535)
 type PortRange(min: u16, max: u16) = u16 + between(min, max)
@@ -241,9 +244,9 @@ A capability generator is used in a bound by calling it (`between(0, 150)`); as 
 5. **No mutation** — purely functional; the compiler optimizes in-place updates via FBIP
 6. **Everything is an expression** — no statements, no semicolons; blocks return their last expression
 7. **No explicit layouts** — the programmer never writes references; the compiler handles borrowing/moving/cloning via Perceus
-8. **Algebraic effects for all side effects** — declared with `effect`, handled with `handle`/`resume`
+8. **Algebraic effects for all side effects** — declared with `effect`, handled with `handle`/`resume` (`resume` is specified, not built)
 9. **Quantities and ownership are inferred, not written** — the compiler infers how often each binding is used (0, 1, ω) and which values are borrowed, owned or exclusively owned. The programmer writes capabilities; the compiler infers resource usage
-10. **Agent friendly** — the compiler produces clear, structured output designed for humans, which also makes it ideal for AI harnesses and automated tooling
+10. **Agent friendly** — each diagnostic has a code, a position and, where one exists, a suggestion that can be copied, so people and automated tools read the same output
 
 ## Theoretical foundation
 
@@ -268,8 +271,7 @@ docs/               Implementation plan, phase plans, decisions, baselines
 docs/diagrams/      Mermaid diagrams of memory layouts and value flow
 compiler/           Compiler front end and backend (Scala 3)
 scalafix/           Custom Scalafix rules + testkit harness
-bench/              JMH benchmarks for the front end
-editors/            VS Code, Zed, tree-sitter, Pygments, highlight.js, Laika support
+bench/              JMH benchmarks for the front end; bench/runtime/: 18 runtime benchmarks with C versions
 site/               Laika + Helium sources for fixed.constructive.dev
 ```
 
@@ -285,7 +287,7 @@ sbt "run -- ship examples/01_basics.fixed -o 01"               # native executab
 sbt "run -- compile examples/01_basics.fixed --explain-memory" # memory and clone report
 ```
 
-`--no-specialise` builds no clones beyond the mandatory ones. There is one package and no link step yet.
+`--no-specialise` builds no clones beyond the mandatory ones. `--prover-steps=N` sets the static prover's budget per prop. `ship --stats` builds the runtime's counters into the executable (`FIXED_RT_STATS=1` prints them). `--format json` after `--explain-memory` prints the report as JSON. `--budget <n>`, `--no-ownership-clones`, `--no-frames` and `--no-fusion` are for measurement. There is one package and no link step yet.
 
 Specified and not built: `fixed link` (the application link and its lock file), `fixed release` (the release executable: clones built at link, `inspect` and `trace` stripped unless `--keep-diagnostics`; `fixed ship` stays the development build, and there is no `--release` flag), `fixed verify` (the test build), and composed commands `a + b`. The exit code is the smallest error class among the errors of the run (`spec/reports.md` Rule RP5.5): `4` for a parse error, `6` for a type error, `18` when `clang` fails, `99` for a form the compiler does not support yet, and so on; `2` is a usage error.
 
@@ -312,20 +314,25 @@ Optional body, wrapped at 72 columns.
 ```
 
 - **types:** `feat` `fix` `perf` `refactor` `test` `docs` `build` `ci` `chore` `revert`
-- **scopes:** `ast` `scanner` `parser` `typer` `backend` `runtime` `driver` `util` `spec` `examples` `docs` `build` `bench`
+- **scopes:** `ast` `scanner` `parser` `typer` `backend` `runtime` `driver` `util` `spec` `examples` `docs` `site` `build` `bench` `chore` `revert`
   (several: `feat(parser,spec): …`; breaking change: `refactor(ast)!: …`)
 - subject ≤ 72 chars, no trailing period, blank line before the body.
 
 Config: `.scalafmt.conf`, `.scalafix.conf`; CPD threshold is `cpdMinTokens` in `build.sbt`.
 
 Benchmarks (JMH, `bench/`): `sbt "bench/Jmh/run -prof gc fixed.bench.FrontEndBench"` —
-scanner, parser and end-to-end throughput over `examples/`, with allocation per op.
+time of the scanner, the parser, the namer and the typer over `examples/`, with allocation per op.
+
+Runtime benchmarks (`bench/runtime/`): 18 programs, each with its input, its expected output and
+a C version of the same algorithm (`bench/runtime/c/`). `bench/runtime/run.sh` builds and runs
+them and writes a report to `docs/baselines/`. The latest report is
+`docs/baselines/runtime-2026-11-23-round3.md`, measured at commit `01d26e5`.
 
 ## Status
 
-Phases 0 (design), 2 and 2.1 (parser), 4.0 (naive backend) and most of 4.1 (polymorphic baseline and specialiser) are done. Phase 1 (specification) exists as drafts under `spec/`. Of the type checker (Phase 3), the base typer, capability closure, effect inference and quantity, demand and lifetime inference are done; property verification is built in part (the static prover on a small fragment of props; no property-based testing) and representation selection is not. Examples `01`, `03`, `04` and `05` compile to native code and run, in the default and `--no-specialise` modes, against pinned output (`examples/golden/`). Examples `02` and `06` type-check with no diagnostics, but the backend does not compile them yet. Examples `07` to `11` still have type errors: `07`, `09` and `11` mostly on names the prelude does not provide yet (`max`, `concat`, `reverse`), `08` and `10` on type mismatches. The test suite runs them through the parser and the type checker.
+Phases 0 (design), 2 and 2.1 (parser), 4.0 (naive backend) and most of 4.1 (polymorphic baseline and specialiser) are done. Phase 1 (specification) exists as drafts under `spec/`. Of the type checker (Phase 3), the base typer, capability closure, effect inference and quantity, demand and lifetime inference are done; property verification is built in part (the static prover on a small fragment of props; no property-based testing) and representation selection is not. Examples `01`, `03`, `04` and `05` compile to native code and run, in the default and `--no-specialise` modes, against pinned output (`examples/golden/`). Examples `02` and `06` type-check with no diagnostics, but the backend does not compile them yet (`B005`). Examples `07` to `11` still have errors. `07` and `09` fail only on names the prelude does not provide yet (`max`, `concat`, `foldLeft`, `map`, `toF64` of `u64`; `T001`). `08` and `11` fail on such names (`splitLines`, `parseU16`, `reverse`, …) and on type mismatches (`T002`); `08` also on an effect that a function type does not declare (`T015`) and on a `data` type used as a value (`T008`). `10` fails on type mismatches and on a `data` type used as a value (`T008`). The test suite runs them through the parser and the type checker.
 
-Phase 4.2, the decisions of `docs/decisions/P6-resolution-round-2026-11-20.md`, is in progress. Built: the totality check (structural recursion and recursion under `Diverge` are accepted, other recursion is `T027`, a cycle among a capability's default bodies is `T028`); derived `para`; `fold`, `para`, `unfold` and `map` of lists and `Nat` in bounded native stack (trees still take one frame per level); derived `Show`, `Eq` and `Ord`; a derived `Functor` only where `map` can reach every element, with a diagnostic that names the field that blocks it, and no declaration needed; literal patterns; `satisfies` bodies lowered and satisfactions keyed by symbol; `show`, `==` and `clone` on an unbounded type parameter as an error (`T022`); `Clone` on request, where the derived `clone` is a share of the receiver and a written body runs as written; camelCase names; exit codes by error class; one member, `match` case or `handle` clause on the line after `:`; `data` with no body as an empty type; the errors `T029` (empty `[]` of unknown element type), `T031` (a tuple has two elements), `T032` (`i128` and `u128` are reserved) and `T006` (wrong number of `of` arguments); the static prover (the Princess library inside the compiler, a budget in steps set with `--prover-steps=N`, a prop in its fragment is proved or fails with `E102` and a counterexample, the others stay open, statuses recorded in `props.lock`); the arithmetic effects `Overflow` and `DivideByZero`, removed where the static prover proves the range, without `widen` and the `checked…` members. Specified and not built: the application link, visibility, `using` and named satisfactions, list literals as choice points and the ascription `e is T`, `inspect` and `trace`, `assume prop`, the warning `W060` and `use … as` for hidden prelude names, the check of input for valid UTF-8 and the effect `Decode`, composed commands `a + b`, `fixed release`. Each item's state is in Phase 4.2 of the implementation plan.
+Phase 4.2, the decisions of `docs/decisions/P6-resolution-round-2026-11-20.md`, is in progress. Built: the totality check (structural recursion and recursion under `Diverge` are accepted, other recursion is `T027`, a cycle among a capability's default bodies is `T028`); derived `para`; `fold`, `para`, `unfold` and `map` of lists and `Nat` in bounded native stack (trees still take one frame per level); derived `Show`, `Eq` and `Ord`; a derived `Functor` only where `map` can reach every element, with a diagnostic that names the field that blocks it, and no declaration needed; literal patterns; `satisfies` bodies lowered and satisfactions keyed by symbol; `show`, `==` and `clone` on an unbounded type parameter as an error (`T022`); `Clone` on request, where the derived `clone` is a share of the receiver and a written body runs as written; camelCase names; exit codes by error class; one member, `match` case or `handle` clause on the line after `:`; `data` with no body as an empty type; the errors `T029` (empty `[]` of unknown element type), `T031` (a tuple has two elements), `T032` (`i128` and `u128` are reserved) and `T006` (wrong number of `of` arguments); the static prover (the Princess library inside the compiler, a budget in steps set with `--prover-steps=N`, a prop in its fragment is proved or fails with `E102` and a counterexample, the others stay open, statuses recorded in `props.lock`); the arithmetic effects `Overflow` and `DivideByZero`, removed where the static prover proves the range, with the `wrapping…` and `saturating…` members, without `widen` and the `checked…` members; frame cells without a count word; immediates, and parameterised immediates in monomorphic programs (Rule CM3.5); free lists per cell size, and the runtime linked into the program as bitcode; runtime counters only with `--stats`; internal linkage of program functions; fusion of `unfold` with `fold` and of a fold over a parameter (Rule 7.4.b.1, monomorphic only); the step of an unfused tree `unfold` inlined; borrowing in loops and of fields of borrowed values; direct calls of a loop's known closure; exhaustiveness by the pattern matrix (`T020`); struct patterns and `implies`. Specified and not built: the application link, visibility, `using` and named satisfactions, list literals as choice points and the ascription `e is T`, `inspect` and `trace`, `assume prop`, the warning `W060` and `use … as` for hidden prelude names, the check of input for valid UTF-8 and the effect `Decode`, composed commands `a + b`, `fixed release`. Each item's state is in Phase 4.2 of the implementation plan. The owner's eighteen decisions of 2026-11-24 (`docs/decisions/P6-resolution-round-2026-11-20.md`, "Round of 2026-11-24") are mostly not built; each entry there says whether it is.
 
 The language design is explored through 11 example programs covering:
 

@@ -1,8 +1,10 @@
 # Fixed Cost Contracts
 
-**Status:** Draft v0.2.3
+**Status:** Draft v0.2.4
 **Specifies:** what a cost contract bounds (steps, constructions, releases), how one is written (cost props, `fip`), the size index, how cost is inferred and verified, when a change to a contract is an ABI change, and how representation selection uses contracts and measured costs.
-**Last revised:** 2026-11-21
+**Last revised:** 2026-11-24
+
+**Changes from v0.2.3.** Statements of what is built, checked against the compiler at `ac2907f`; no rule changes. New "Built today" paragraph in §1: the `fip` modifiers are checked; cost inference, the cost checker, the size index and selection by contracts are not built.
 
 **Changes from v0.2.2.** Applies the owner's decision of 2026-11-21, fourth round (P6, "No deferred sites"). Rule CT8.1: the satisfaction of a data type that enters the pool is resolved at the site that created the choice point; if that site does not decide, the type is not a candidate there. Nothing is resolved at link.
 
@@ -36,6 +38,8 @@ It does **not** specify:
 - A cost model for machine time. A step is an abstract unit (§3.1).
 - Peak memory. `constructs` counts cells built, cumulatively; the high-water mark is a different analysis and is not specified (OQ-CT3).
 - Contracts on plain functions beyond `fip`. They wait for function-level props (`spec/properties.md` §3.3).
+
+**Built today.** The `fip` and `fip(strict)` modifiers on a function declaration, checked by the rules of `spec/memory_management.md` §18 (`E110`). Not built: cost inference, the cost checker and its codes (`E120`, `W120`), the size index, and the use of contracts and measured costs in selection. A cost prop does not skip the static prover: the compiler hands it to the prover like any other prop, which leaves it open (`spec/properties.md` Rule P7.1).
 
 ## 2. Dependencies and prior art
 

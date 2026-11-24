@@ -1,6 +1,7 @@
 # X6 — `result` binder in cap-method postconditions
 
 **Status:** Open. Pick one option.
+**Answered:** function-result postconditions, and with them the `result` binder, are deferred (`spec/properties.md` §3.3).
 **Affects:** spec/properties.md §3.3, OQ-P5.
 
 ## Problem

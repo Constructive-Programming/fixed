@@ -1,6 +1,7 @@
 # L5 — Cap-generator type-level evaluation termination
 
 **Status:** Open. Pick one option.
+**Answered:** `spec/type_system.md` Rule 6.3.3 (§6.3.3, "resolves L5").
 **Affects:** spec/type_system.md §6.3 (cap-generating sugar), spec/properties.md §5/§6, the typer.
 
 ## Problem

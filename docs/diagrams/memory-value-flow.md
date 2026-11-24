@@ -1,101 +1,114 @@
 # Fixed: Memory Layouts, Structures, and Value Flow
 
-This document provides a set of architectural Mermaid diagrams illustrating how runtime values are represented, allocated, passed, and reclaimed in **Fixed**.
+This document is a set of Mermaid diagrams of how runtime values are represented, allocated, passed and reclaimed in **Fixed**.
 
-These diagrams reflect the design specified in:
-- [`spec/memory_management.md`](../spec/memory_management.md) (Lifetime classes, regions, Goose-style data stacks, Perceus heap, destinations, FBIP reuse)
-- [`spec/quantities.md`](../spec/quantities.md) (Quantitative Type Theory: demands, exclusivity, borrowing)
-- [`spec/effects.md`](../spec/effects.md) (Evidence-passing vectors and fiber stacks)
+The diagrams show the design specified in:
+- [`spec/memory_management.md`](../../spec/memory_management.md) (lifetime classes, regions, data stacks, the Perceus heap, destinations, FBIP reuse)
+- [`spec/quantities.md`](../../spec/quantities.md) (quantities, demands, exclusive ownership, borrowing)
+- [`spec/compilation_model.md`](../../spec/compilation_model.md) (immediates, Rule CM3.5)
+- [`spec/effects.md`](../../spec/effects.md) (evidence vectors and fiber stacks)
+
+Each diagram also says what the compiler builds today. The statements were checked against the compiler at `ac2907f`. In the flowcharts, a solid box is built, and a dashed grey box is specified and not built; a box that is built in part says what is missing. Decisions cited as F1 to F6 are in [`docs/decisions/P6-resolution-round-2026-11-20.md`](../decisions/P6-resolution-round-2026-11-20.md), "Frame allocation: design points (2026-11-23)"; "round of 2026-11-24" refers to the last section of the same file. What each phase builds is tracked in [`docs/plans/implementation-plan.md`](../plans/implementation-plan.md), Phase 4.2.
 
 ---
 
 ## 1. The Two-Axis Placement & Management Matrix
 
-In Fixed, **ownership** (deciding reference-counting traffic and in-place reuse) is strictly decoupled from **lifetime class** (deciding physical storage location). 
+In Fixed, **ownership** (which decides reference-counting traffic and reuse in place) is independent of the **lifetime class** (which decides where a value is stored; Rule MM3.2).
 
-Ownership is governed by three fundamental interaction modes, presented in increasing order of commitment: **Lend $\to$ Give $\to$ Hold**.
+Ownership is governed by three interaction modes, in increasing order of commitment: **Lend $\to$ Give $\to$ Hold**. With the erased case they make the matrix "none, one, many": **none** is a value that does not exist at run time, **one** a value that is exclusively owned, **many** a value that is shared. "One" is exclusive ownership, not quantity 1: a binding used once may still hold a shared value (`spec/quantities.md` Rule Q4.1.d).
 
 Source: [`01-quantity-lifetime-matrix.mmd`](01-quantity-lifetime-matrix.mmd)
 
 ```mermaid
 flowchart TD
     %% =========================================================================
-    %% PART 1: FRONT-END ANALYSIS GUIDANCE (HOW & WHY DECISIONS ARE MADE)
+    %% Legend: solid boxes are built (compiler at ac2907f); dashed grey boxes are
+    %% specified and not built. A box that is built in part says what is missing.
     %% =========================================================================
-    subgraph FrontEnd["Front-End Compiler Pipeline & Analyses"]
+
+    %% =========================================================================
+    %% PART 1: FRONT-END ANALYSES (HOW & WHY DECISIONS ARE MADE)
+    %% =========================================================================
+    subgraph FrontEnd["Analyses (built)"]
         direction TB
-        Source["Capability Source Code\ne.g., 'fn sum(c: is Folding of Numeric)'"]
-        
-        QTT["1. Quantitative Type Theory (M10)\nComputes Demands & Ownership Protocol:\n• none: Erased (Type/proof level only)\n• read: LEND (Caller Lends -> Callee Peeks)\n• one: GIVE (Caller Gives -> Callee Takes)\n• many: HOLD (Caller Shares -> Callee Holds)"]
-        
-        Escape["2. Escape & Churn Analysis (M10/Rule MM5.2)\nDetermines Extent & Lifetime:\n• Scope-bounded LIFO extent\n• Cohesive Group (single-root tree)\n• Non-garbage-free churn / unbounded escape"]
+        Source["Capability source code\ne.g. 'fn sum(numbers: is Folding of u64) -> u64 with Overflow'"]
+
+        QTT["1. Quantities and demands (M10)\nQuantity 0 / 1 / ω on the typed tree: erasure, linearity\nDemand 0 / read / own / exclusive on Core (spec/quantities.md §4.1):\n• none: quantity 0, demand 0 — erased\n• read: LEND (caller lends, callee borrows)\n• one: GIVE (exclusively owned: demand exclusive)\n• many: HOLD (shared: demand own while others hold it)\nQuantity 1 alone does not make a value exclusive (Rule Q4.1.d)"]
+
+        Escape["2. Escape and churn analysis (M10, backend/Memory.scala)\nRule MM5.2: unbounded escape, or a carried value whose step is not garbage-free\n• escape only into the result\n• cohesive group, searched within one function (OQ-MM4)\n• long-lived: unbounded escape or churn"]
 
         Source --> QTT
         Source --> Escape
     end
 
     %% =========================================================================
-    %% PART 2: PLACEMENT DECISION TREE (RULE MM5.3 PRIORITY ORDER)
+    %% PART 2: CLASS DECISION (RULE MM5.3 ORDER) AND PLACEMENT AS BUILT
     %% =========================================================================
-    subgraph DecisionTree["Placement Decision Engine (Rule MM5.3 Priority Order)"]
+    subgraph DecisionTree["Class decision (Rule MM5.3 order; M10 classes printed by --explain-memory)"]
         direction TB
 
-        CheckNone{"Is Demand 'none'?"}
-        ActErased["Class: Erased\nWhy: Pure type witness / proof token\nAction: Emitted as 0 runtime bytes"]
+        CheckImm{"Immediate?\nno reference, fits 64 bits\n(Rule MM3.3, CM3.5)"}
+        ActImm["Immediate: not an allocation\nIn its 64-bit slot, no cell, no header, no count\nBuilt where no field takes its layout from a type argument;\nfor instances at known arguments only where no baseline version is reached (17503b5)"]
 
-        CheckConst{"Compile-time\nConstant?"}
-        ActStatic["Class: Static\nWhy: Immutable global data\nAction: Baked in rodata, persistent, no RC"]
+        CheckNone{"Quantity 0 / demand 0?"}
+        ActErased["Class: Erased\nType-level only\nNo runtime bytes (demand-0 parameters erased)"]
 
-        CheckScope{"All uses inside\nScope 's'?"}
-        CheckDest{"Escapes ONLY into\nCaller Result?"}
-        ActDest["Class: Dest(p)\nWhy: Destination-Passing Style\nAction: Callee writes straight into caller memory"]
-        ActFrame["Class: Frame(s)\nWhy: LIFO temporary\nAction: Scratch stack bump alloc, O(1) reset"]
+        CheckConst{"Compile-time constant?"}
+        ActStatic["Class: Static\nBuilt for string literals, variants without fields and closures without captures:\na constant cell whose count word is the immortal sentinel -1, never counted or freed"]
 
-        CheckCohesive{"Is Cohesive Group\n(Rule MM5.4)?"}
-        ActRegion["Class: Region(r)\nWhy: Syntax trees / DAGs with single root\nAction: 1 refcount per region, no per-node headers"]
+        CheckLong{"Long-lived?\n(Rule MM5.2)"}
+        CheckDest{"Escapes only into\nthe function's result?"}
+        ActDest["Class: Dest(result)\nSpecified: hidden destination parameter (Rule MM7.1, F1, not built)\nBuilt: clone g#frame bumps reference-free results in the caller's frame;\nany other result is a Heap cell"]
+        ActFrame["Class: Frame(f)\nBuilt: bumped on the function's data stack where every use is local\n(field read, match, field of another frame cell, argument not kept);\nreset at return or at a self tail call.\nCount word holds the sentinel, or no count word (bare)\nwhere only code compiled for it reaches it (cbbdebb)"]
 
-        ActHeap["Class: Perceus Heap\nWhy: Long-lived churn (loop accumulator) or escape\nAction: Individual cell RC headers + FBIP reuse"]
+        CheckCohesive{"Member of a cohesive group?\n(Rule MM5.4)"}
+        ActRegion["Class: Region(r)\nClassified by M10; counted regions not built:\nthe cell is placed on the heap"]
 
+        ActHeap["Class: Heap\nCell with a 16-byte header (count, tag, block size, reference map)\nfrom a free list per size; Perceus dup / drop and FBIP reuse"]
+
+        CheckImm -- Yes --> ActImm
+        CheckImm -- No --> CheckNone
         CheckNone -- Yes --> ActErased
         CheckNone -- No --> CheckConst
         CheckConst -- Yes --> ActStatic
-        CheckConst -- No --> CheckScope
-        CheckScope -- Yes --> CheckDest
+        CheckConst -- No --> CheckLong
+        CheckLong -- No --> CheckDest
         CheckDest -- Yes --> ActDest
         CheckDest -- No --> ActFrame
-        CheckScope -- No --> CheckCohesive
+        CheckLong -- Yes --> CheckCohesive
         CheckCohesive -- Yes --> ActRegion
         CheckCohesive -- No --> ActHeap
     end
 
-    QTT -.->|Demands: none vs read / one / many| CheckNone
-    Escape -.->|Liveness & Scopes| CheckScope
-    Escape -.->|Cohesive Detection| CheckCohesive
-    Escape -.->|Churn Detection| ActHeap
+    QTT -.->|"none vs read / one / many"| CheckNone
+    Escape -.->|"long-lived: escape and churn"| CheckLong
+    Escape -.->|"escape into the result"| CheckDest
+    Escape -.->|"cohesive groups"| CheckCohesive
 
     %% =========================================================================
     %% PART 3: THE 2-AXIS INTERACTION MATRIX (ORDERED: LEND -> GIVE -> HOLD)
     %% =========================================================================
-    subgraph MatrixGrid["Runtime Execution: Ownership × Lifetime Class Matrix (Rule MM3.2)"]
+    subgraph MatrixGrid["Ownership × lifetime class (Rule MM3.2); none = erased, above"]
         direction TB
 
-        subgraph ColLend["1. LEND (Demand 'read')\nCaller: Lends (Lent) | Callee: Peeks (Peekable)"]
+        subgraph ColLend["read: LEND\nCaller lends | callee borrows"]
             direction TB
-            L_Universal["Uniform Calling Convention (Rule MM7.2):\n• Caller: Retains ownership; passes Lent reference\n• Callee: Peeks read-only; cannot mutate or retain\n• Cell Header: Ignored\n• RC Ops: Exactly 0 across all classes\n• Stack Drop List: Bypassed completely (Rule MM13.3)"]
+            L_Universal["Borrowed parameter (Rules MM7.2, PR8.2):\n• Caller keeps ownership, callee only reads\n• RC operations: 0 at the call, in every class\n• Built for direct calls where some caller keeps the argument;\na loop borrows what it passes back borrowed;\na field read from a borrowed value is borrowed too (0c9ae65)\n• Closure code and table entries take ownership (Rules PR5.5, CM4.6),\nexcept the direct copies of a loop's known step (c532b0f)\n• Drop lists (Rule MM13.3): not built"]
         end
 
-        subgraph ColGive["2. GIVE (Demand 'one')\nCaller: Gives (Given) | Callee: Takes (Taken)"]
+        subgraph ColGive["one: GIVE\nExclusively owned | callee takes"]
             direction TB
-            G_Frame["Frame(s) / Dest(p):\n• Caller: Surrenders value (Given)\n• Callee: Takes sole ownership (Taken)\n• RC Ops: 0\n• In-Place Reuse: Unconditional (FBIP)\n• Reclamation: O(1) bump reset on scope exit"]
-            G_Region["Region(r):\n• Caller: Surrenders unique handle\n• Callee: Takes sole ownership in region\n• RC Ops: 1 region ref released when consumed\n• In-Place Reuse: Unconditional within region\n• Reclamation: Freed when region count = 0"]
-            G_Heap["Perceus Heap:\n• Caller: Moves unique cell (Given)\n• Callee: Takes sole ownership (Taken)\n• RC Ops: 0 (No dup/drop calls!)\n• In-Place Reuse: Unconditional (FBIP)\n• Reclamation: Immediate reuse or free at last use"]
+            G_Frame["Frame(f) / Dest on a stack:\n• No RC operations (built)\n• Freed by the reset of the scope (built)\n• Reuse in place: decided (F3), not built"]
+            G_Region["Region(r): not built\n• One region reference released when consumed\n• Reuse in place within the region"]
+            G_Heap["Heap:\n• No dup\n• Reuse in place without a test (fx_reuse_excl)\nfrom the exclusive version or clone (built)\n• Freed at its last use"]
         end
 
-        subgraph ColHold["3. HOLD (Demand 'many')\nCaller: Shares (Shared) | Callee: Holds (Held)"]
+        subgraph ColHold["many: HOLD\nShared | callee holds"]
             direction TB
-            H_Frame["Frame(s) / Dest(p):\n• Caller: Retains alias (Shared)\n• Callee: Holds reference within scope (Held)\n• RC Ops: 0 (No RC traffic on data stack)\n• In-Place Reuse: Disabled (cannot mutate alias)\n• Reclamation: O(1) bump reset on scope exit"]
-            H_Region["Region(r):\n• Caller: Retains alias\n• Callee: Holds counted region handle (Held)\n• RC Ops: Region-level dup/drop\n• In-Place Reuse: Disabled\n• Reclamation: Bulk free when region count = 0"]
-            H_Heap["Perceus Heap:\n• Caller: Retains alias (Shared)\n• Callee: Holds counted reference (Held)\n• RC Ops: Standard Perceus dup/drop per cell\n• In-Place Reuse: Dynamic (After runtime rc == 1 test)\n• Reclamation: Freed when cell rc hits 0"]
+            H_Frame["Frame(f) / Dest on a stack:\n• No RC operations: the count word is absent or the sentinel (built)\n• No reuse\n• Freed by the reset of the scope (built)"]
+            H_Region["Region(r): not built\n• Region-level dup / drop\n• No reuse\n• Freed when the region count reaches 0"]
+            H_Heap["Heap (built):\n• Perceus dup / drop per cell\n• Reuse after a run-time rc == 1 test (fx_reuse)\n• Freed when the count reaches 0, in bounded native stack (b746e8d)"]
         end
     end
 
@@ -111,241 +124,317 @@ flowchart TD
     ActHeap -.-> L_Universal
     ActHeap -.-> G_Heap
     ActHeap -.-> H_Heap
+
+    classDef notBuilt fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#555
+    class G_Region,H_Region notBuilt
 ```
 
 ---
 
 ### Caller vs. Callee Ownership Naming
 
-When values cross function call boundaries, the ownership contract is symmetrical yet distinct from the caller's and callee's perspectives:
+When a value crosses a call, the contract looks different from the two sides:
 
-| Ownership Mode | Demand | Caller Perspective (Action $\to$ State) | Callee Perspective (Action $\to$ State) | Mechanical Consequence |
+| Ownership mode | Demand | Caller (action $\to$ state) | Callee (action $\to$ state) | Consequence |
 | :--- | :--- | :--- | :--- | :--- |
-| **1. Lend** | `read` | **Lend** $\implies$ Value is **Lent**<br>*(Caller retains ownership; hands over temporary view)* | **Peek** $\implies$ Value is **Peekable**<br>*(Callee observes read-only; cannot mutate or retain)* | **$0$ RC ops** guaranteed across all lifetime classes. Bypasses frame drop lists entirely. |
-| **2. Give** | `one` | **Give** $\implies$ Value is **Given**<br>*(Caller relinquishes and moves its unique ownership)* | **Take** $\implies$ Value is **Taken**<br>*(Callee assumes sole ownership; authorized for FBIP)* | **$0$ RC ops**. Callee can destructively mutate and overwrite memory in-place. |
-| **3. Hold** | `many` | **Share** $\implies$ Value is **Shared**<br>*(Caller retains an ongoing reference alongside callee)* | **Hold** $\implies$ Value is **Held**<br>*(Callee counts/retains its reference alongside aliases)* | **Perceus RC traffic** (`dup`/`drop`). In-place mutation guarded by runtime `rc == 1` tests. |
+| **none** | `0` | — | — | The value is erased: no runtime bytes. Built for demand-0 parameters. |
+| **1. Lend** | `read` | **Lend** $\implies$ value is **Lent**<br>*(the caller keeps ownership)* | **Borrow** $\implies$ value is **Borrowed**<br>*(the callee reads it, does not keep it)* | **0 RC operations** at the call, in every class. Built for direct calls where some caller keeps the argument alive (`spec/memory_management.md` §13.4). |
+| **2. Give** (one) | `exclusive` | **Give** $\implies$ value is **Given**<br>*(the caller hands over its exclusive ownership)* | **Take** $\implies$ value is **Taken**<br>*(the callee owns it alone and may rebuild it in place)* | **No `dup`**; a heap cell is reused in place without a run-time test (built). A frame cell is not reused yet (F3). |
+| **3. Hold** (many) | `own`, shared | **Share** $\implies$ value is **Shared**<br>*(the caller, or others, still hold it)* | **Hold** $\implies$ value is **Held**<br>*(the callee keeps a counted reference)* | **Perceus RC traffic** (`dup` / `drop`) on heap cells; reuse after a run-time `rc == 1` test (built). A frame cell has no count. |
 
 ---
 
-### How and Why Front-End Analysis Guides Placement Decisions
+### How the Analyses Guide Placement
 
-In **Fixed**, the programmer writes code against **abstract capabilities** (`is Folding of Numeric`). The compiler selects both the data representation and the physical memory placement, guided by two core front-end analyses:
+The programmer writes code against **capabilities** (`is Folding of u64`). The compiler chooses the data representation and the placement, from two analyses.
 
-#### 1. Quantitative Type Theory (QTT) Demand Inference (`spec/quantities.md`)
-QTT analyses track how many times every variable and witness is consumed across the call graph:
-- **Demand `none` (Erased):** The value exists purely at the type or proof level (e.g., capability witnesses, type equality tokens).  
-  *Why:* Emitting runtime memory for erased tokens would introduce senseless memory bloat. The compiler eliminates them completely ($0$ bytes).
-- **Demand `read` (Lend $\to$ Peek):** The callee inspects or reads the value without capturing it or keeping it alive past the function return.  
-  *Why:* Callee code does not increment or decrement reference counts. The caller passes a raw pointer, avoiding all atomic or non-atomic RC traffic.
-- **Demand `one` (Give $\to$ Take):** The value has a single, unique owner who consumes it.  
-  *Why:* Enables **guaranteed compile-time Functional But In-Place (FBIP) mutation**. When a constructor replaces an old value, the compiler overwrites the dead cell directly without allocating new memory or running an `rc == 1` test.
-- **Demand `many` (Share $\to$ Hold):** The value is held by many owners concurrently.  
-  *Why:* The runtime must emit reference-count tracking (`dup` / `drop`) and guard in-place mutations behind dynamic `rc == 1` checks.
+#### 1. Quantities and demands (`spec/quantities.md`)
 
-#### 2. Escape & Extent Analysis (`spec/memory_management.md` §5)
-This analysis determines the dynamic lifetime of each value relative to language execution scopes:
-- **Scope-Bounded LIFO Extent $\implies$ `Frame(s)` (Scratch Stack):**  
-  *How:* The compiler verifies that all uses of an allocation occur within lexical scope $s$ (e.g., a function body, a fold iteration, or an effect handler body).  
-  *Why:* Traditional heaps suffer from allocation fragmentation and costly deallocation. Fixed's `Frame(s)` places values on a contiguous, headerless scratch data stack. Allocation is a simple pointer bump, and reclamation is an instant $O(1)$ mark/reset at scope exit.
-- **Result-Bounded Escape $\implies$ `Dest(p)` (Destination-Passing):**  
-  *How:* The value escapes the current scope, but *only* as the return value flowing into the caller.  
-  *Why:* Allocating a return buffer in the callee and copying it back to the caller causes redundant memory moves. Instead, the caller passes a hidden pointer to its own destination memory, and the callee writes directly into it.
-- **Cohesive Grouping $\implies$ `Region(r)` (Counted Regions):**  
-  *How:* Detects structures (like syntax trees, graph nodes, or ASTs generated by an `unfold`) created within one dynamic extent, rooted in a single handle, where internal elements are dropped together (Rule MM5.4).  
-  *Why:* If a 10,000-node AST were placed on the general heap, every node would require an $8-16$ byte reference-counting header, wasting memory. In a `Region(r)`, **only one descriptor and one reference count** exist for the entire tree. Interior pointers need no individual headers, and the entire tree is reclaimed in one stroke when the root count hits zero.
-- **Long-Lived Churn & Unbounded Escape $\implies$ `Heap` (Perceus Heap):**  
-  *How:* Identifies loop accumulators in `fold`/`unfold` that are *not* garbage-free (Rule MM5.2b), or values that escape into closures/fibers beyond any identifiable scope.  
-  *Why (The MLKit Problem):* In early region-based systems (like MLKit), accumulating values across recursive loops in a region leaked memory until the loop completed, exhausting memory. Fixed identifies non-garbage-free churn and routes those carried values to the `Heap`, allowing Perceus to free each iteration's dead version immediately as it dies.
+Quantities (`0`, `1`, `ω`) count occurrences on the typed tree; they give erasure and linearity. Demands (`0 < read < own < exclusive`) are inferred on Core, the backend's IR, after lowering (`backend/Demands.scala`), and decide ownership:
+- **Demand `0` (erased):** the value exists only at the type level. It has no runtime bytes.
+- **Demand `read` (Lend $\to$ Borrow):** the callee reads the value and does not keep it, so no count changes at the call. The compiler passes a parameter borrowed where some caller keeps the argument alive after the call, or borrows it itself; where every call is the argument's last use, the parameter stays owned so that the callee frees as it reads. A closure's code and a capability table entry take ownership by their fixed conventions, except the direct copies of a loop's known step (`backend/Steps.scala`).
+- **Demand `exclusive` (Give $\to$ Take):** the callee is the only owner. A heap cell is rebuilt in place with no `rc == 1` test, in the exclusive version of the function or an exclusive clone (`backend/Versions.scala`).
+- **Demand `own` on a shared value (Share $\to$ Hold):** others may hold the value too. Heap cells get `dup` and `drop`, and reuse happens only after a run-time `rc == 1` test.
+
+#### 2. Escape and extent analysis (`spec/memory_management.md` §5)
+
+M10 (`backend/Memory.scala`) gives each allocation a class by Rule MM5.3, and `--explain-memory` prints it with the place the generated code actually uses:
+- **Not long-lived, used only in its scope $\implies$ `Frame(f)`:** the cell is bumped on the function's data stack and freed by one reset when the activation ends, at return or at a self tail call. Code generation places it there only when every use is local: a field read, a `match`, a field of another cell on the same frame, or an argument of a direct call that does not keep it (`backend/Frames.scala`). Such a cell keeps its descriptor (tag and reference map); its count word holds the immortal sentinel, or is left out where only code compiled for the cell's layout reaches it (`cbbdebb`). A fold step is its own function, so its temporaries are `Frame` of the step.
+- **Escapes only into the result $\implies$ `Dest(result)`:** the specified form is a hidden destination parameter through any call depth (Rule MM7.1; decided as F1, not built). Built: a function whose results are all reference-free cells it builds gets a clone `g#frame`, which bumps them in the caller's frame. Any other result is a heap cell.
+- **Long-lived and a cohesive group $\implies$ `Region(r)`:** one count per region instead of one per cell (Rule MM5.4). M10 finds such groups within one function; counted regions are not built, so these cells are heap cells.
+- **Long-lived otherwise $\implies$ `Heap`:** a value with unbounded escape, or a carried value whose step is not garbage-free (Rule MM5.2(b)). Putting such a carried value on a data stack would keep every dead version alive until the loop ends, the leak MLKit's regions showed in tail-recursive loops; on the heap Perceus frees each version as it dies.
+
+A small value without references is an **immediate** (Rule MM3.3, `spec/compilation_model.md` Rule CM3.5): it travels in its 64-bit slot and has no cell at all, so it never reaches the class decision. Built for every data type whose fields do not take their layout from a type argument, and for instances at known arguments (`Maybe of u8`) in a program that reaches no baseline version; the owner kept that limit until the width witnesses and accessors exist (round of 2026-11-24, item 13).
 
 ---
 
 ## 2. Runtime Memory Topography: Stacks and Regions
 
-Fixed structures memory into chunked regions ($4\text{ KiB} \to 8\text{ KiB} \to 16\text{ KiB}$ exponential doubling) without large address-space reservations:
-- **Scratch Stack**: Headerless, strictly LIFO per scope. Instant bump-pointer reset at scope exit.
-- **Growable Stacks**: Dedicated to values under construction (contiguous arrays / packed blobs) so loop scratch doesn't block contiguous growth.
-- **Counted Regions**: One descriptor and count per cohesive group (e.g. syntax trees). Interior pointers need no individual headers.
-- **Perceus Heap**: Header per cell with RC for long-lived shared churn.
+The specified runtime (Rules MM6.1 to MM6.4) has four kinds of storage, all built from chunks that start small and double, with no large address-space reservation:
+- **Scratch data stack**: LIFO per scope, bump allocation, one reset at scope exit. Built for the activation of a function: chunks of 4 KiB and up, each twice the last, not aligned to their size; a mark is the top pointer.
+- **Growable stacks**: for a contiguous value under construction. Not built.
+- **Counted regions**: one descriptor and one count per cohesive group. Not built.
+- **Perceus heap**: a 16-byte header per cell (count, 16-bit tag, 16-bit block size, reference map), allocated from free lists per size; reuse in place. Built.
+
+Static constants carry a count word holding the immortal sentinel. The runtime (`fixed_rt.c`) is compiled to bitcode and linked into the program before optimisation, so its fast paths inline; its counters are compiled in only by `fixed ship --stats` and test builds.
 
 Source: [`02-runtime-memory-topography.mmd`](02-runtime-memory-topography.mmd)
 
 ```mermaid
 flowchart TB
-    subgraph ExecutionLane["Thread / Fiber / Lane Execution Context"]
+    %% Legend: solid boxes are built (compiler and runtime at ac2907f); dashed grey boxes are
+    %% specified and not built.
+    subgraph ExecutionLane["One thread (fibers and lanes: not built)"]
         direction TB
 
-        subgraph ScratchStack["1. Scratch Data Stack (LIFO per Scope)"]
-            OuterFrame["Frame(outer_scope)\nHeaderless values, no RC operations"]
-            ScopeMark["Mark (chunk_id, offset)"]
-            InnerFrame["Frame(step / inner_scope)\nPer-step temporaries in fold/unfold"]
-            ScopeExit["Scope Exit -> Instant Bump-Pointer Reset\n(No per-value free; drop list walked only for owned heap refs)"]
+        subgraph Slots["0. Registers and 64-bit slots"]
+            Imm["Immediates (Rule MM3.3, CM3.5)\nNo cell: tag in the low byte, fields packed\nin the slot itself (built)"]
+        end
+
+        subgraph ScratchStack["1. Scratch data stack (Rules MM6.1, MM6.2; built in part)"]
+            OuterFrame["Frame(f) of the caller's activation\nCells with a descriptor (tag, reference map);\ncount word = sentinel -1, or none (bare cell, cbbdebb)\nNo RC operations"]
+            ScopeMark["Mark = the top pointer, taken on entry\n(a reset walks back to the mark's chunk)"]
+            InnerFrame["Frame(g) of the callee's activation\nA fold step is its own function, so its\ntemporaries are Frame of the step"]
+            ScopeExit["Return, or self tail call: reset to the mark\nNo per-cell free; a frame cell points only to frame cells\nof its activation or to static cells, so no drop list"]
+            Chunks["Chunks: 4 KiB, each new one twice the last;\nnot aligned to their size (Rule MM6.1 asks for it)"]
             OuterFrame --- ScopeMark
             ScopeMark --- InnerFrame
-            InnerFrame -.->|LIFO Reset| ScopeMark
+            InnerFrame -.->|"reset"| ScopeExit
+            ScopeExit -.-> ScopeMark
         end
 
-        subgraph GrowableStack["2. Growable Stacks (N Stacks)"]
-            GrowableVal["Contiguous Value Under Construction\n(Contiguous Array or Packed Blob)"]
-            NoteGrow["Separated from scratch stack!\nPrevents loop scratch from blocking contiguous growth.\nDoubles chunk and relocates if capacity exceeded."]
+        subgraph GrowableStack["2. Growable stacks (Rule MM6.3): not built"]
+            GrowableVal["Contiguous value under construction\n(contiguous array or packed blob)"]
+            NoteGrow["Separate from the scratch stack, so step scratch\ndoes not block growth; relocates by doubling"]
         end
 
-        subgraph CountedRegion["3. Counted Regions: Region(r)"]
-            RegHeader["Region Descriptor\n[ Total Refcount | Outset Edges {q1, q2} ]"]
+        subgraph CountedRegion["3. Counted regions Region(r) (Rule MM6.4): not built"]
+            RegHeader["Region descriptor\n[ count | outset edges {q1, q2} ]"]
             C1["Chunk 0 (4 KiB)"]
             C2["Chunk 1 (8 KiB)"]
             C3["Chunk 2 (16 KiB)"]
             RegHeader --> C1
             C1 --> C2
             C2 --> C3
-            NoteCR["No headers on individual cells!\nInterior pointers are masked to find descriptor.\nEntire tree freed in one stroke when count reaches 0."]
+            NoteCR["No count per cell; an interior pointer is masked\nto find the descriptor; freed whole at count 0.\nToday M10's Region values are heap cells"]
         end
 
-        subgraph PerceusHeap["4. Perceus Heap"]
-            HeapCell1["Heap Cell [Header: RC, Tag] | Payload"]
-            HeapCell2["Heap Cell [Header: RC, Tag] | Payload"]
-            ReusePool["Reused in-place via FBIP"]
+        subgraph PerceusHeap["4. Perceus heap (Rule PR3.1; built)"]
+            HeapCell1["Heap cell: header 16 bytes\n[ rc i64 | tag u16 | block words u16 | refs u32 ]\nthen one 8-byte slot per field"]
+            FreeLists["Free list per block size, up to 16 words,\nfed by 256 KiB chunks; larger cells from malloc (accc4fc)"]
+            ReusePool["Reused in place (FBIP): without a test when\nexclusively owned, after rc == 1 otherwise"]
+            FreeCell["free_cell: children whose count reaches 0 wait on\na work list, so any shape is freed in bounded native stack (b746e8d)"]
+            HeapCell1 --- FreeLists
+            HeapCell1 --- ReusePool
+            HeapCell1 --- FreeCell
+        end
+
+        subgraph StaticData["5. Static data (built)"]
+            StaticCell["Constant cells: strings, variants without fields,\nclosures without captures; count word = sentinel -1"]
         end
     end
+
+    Runtime["fixed_rt.c compiled to bitcode and linked into the program before\noptimisation (07d2a7f): fx_dup, fx_drop's fast path, the reuses and\nallocation are inlined; counters only with ship --stats (32b1a32)"]
+    Runtime -.-> PerceusHeap
+    Runtime -.-> ScratchStack
+
+    classDef notBuilt fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#555
+    class GrowableVal,NoteGrow,RegHeader,C1,C2,C3,NoteCR notBuilt
 ```
 
 ---
 
-## 3. Destination-Passing Style (`Dest(p)`)
+## 3. Destination-Passing Style (`Dest(result)`)
 
-Callers reserve a destination hole and pass a hidden pointer down the call chain. Constructors in tail position write directly into caller memory (Tail Modulo Constructor), eliminating intermediate allocations.
+Specified (Rule MM7.1): the caller supplies a destination and passes it down as a hidden parameter; a constructor in tail position fills a hole in it (tail modulo constructor), so no intermediate cell is built and nothing is copied back. Decided and not built: the hidden parameter (F1), lists built in order with a hole (F6), and a tree's node allocated before its children by the same mechanism (round of 2026-11-24, item 15). Built today: the `#frame` clone, and lists that the derived `map` and `unfold` build in reverse and then reverse in place.
 
 Source: [`03-destination-passing-style.mmd`](03-destination-passing-style.mmd)
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Caller as Caller Function
-    participant Callee as Callee (e.g., map / unfold)
-    participant Dest as Destination Buffer (Caller Stack / Region)
+    participant Caller as Caller g
+    participant Callee as Callee f (e.g. map / unfold)
+    participant Dest as Destination (caller's Frame, Region or Heap)
 
-    Caller->>Caller: Allocates destination hole in its current Frame/Region
-    Caller->>Callee: Passes hidden pointer (dest_ptr) as argument
-    Note over Callee,Dest: Tail Modulo Constructor (TMC)
-    Callee->>Dest: Writes constructor tag and value directly into *dest_ptr
-    opt Recursive Step
-        Callee->>Callee: Passes (dest_ptr + offset) into recursive child call
+    Note over Caller,Dest: Specified (Rule MM7.1), decided 2026-11-23 (F1): not built
+    Caller->>Caller: Reserves the destination in its own region
+    Caller->>Callee: Passes the destination as a hidden parameter
+    Note over Callee,Dest: Tail modulo constructor: a cell allocated with its tail open (F6, round of 2026-11-24 item 15): not built
+    Callee->>Dest: Writes the constructor's tag and fields in place
+    opt Recursive step
+        Callee->>Callee: Passes the open slot on as the next destination
     end
-    Callee-->>Caller: Returns void / finished pointer (Zero copying)
+    Callee-->>Caller: Returns, and nothing is copied
+
+    Note over Caller,Dest: Built today (backend/Frames.scala)
+    Caller->>Callee: Calls the clone f#frame where every result of f is a reference-free cell f builds
+    Callee->>Dest: Bumps the result on the caller's frame (no mark of its own)
+    Callee-->>Caller: Returns a pointer into the caller's frame
+    Note over Caller,Callee: Any other result is a heap cell. A list's derived map and unfold build in reverse in a loop, then reverse in place
 ```
 
 ---
 
 ## 4. Functional But In-Place (FBIP) & Perceus Reuse
 
-Data transformations recycle dead memory cells without calling allocators:
-- **Taken (Demand 'one' / Give)**: In-place mutation is guaranteed at compile time without runtime checks.
-- **Held (Demand 'many' / Hold)**: Runtime `rc == 1` test unlocks in-place mutation; branches to fresh allocation only when truly shared.
+A cell that dies where a constructor of the same size is built is rebuilt in place, with no allocation and no free (`spec/memory_management.md` §11). Built for heap cells:
+- **Exclusively owned (Give / Take):** reuse with no run-time test.
+- **Shared (Share / Hold):** reuse after a run-time `rc == 1` test; when the cell is shared, its count is decremented and a fresh cell is allocated.
+
+Frame cells are not reused yet (F3), and an immediate has no cell to reuse.
 
 Source: [`04-fbip-perceus-reuse.mmd`](04-fbip-perceus-reuse.mmd)
 
 ```mermaid
 flowchart TD
-    Op["Operation on data cell: Cons(x, xs)"]
-    DemandCheck{"Is value exclusively owned?\n(Compile-time Demand Analysis)"}
+    %% Built (compiler at ac2907f), except the dashed grey box.
+    Op["A cell dies where a constructor of the same size is built:\nList.Cons(x, xs) rebuilt as List.Cons(f(x), ys)"]
+    ClassCheck{"Where does the dying cell live?"}
+    FrameCell["Frame cell: never reused today\n(reuse in place decided, F3, not built)"]
+    ImmCheck["Immediate: no cell, nothing to reuse"]
+    DemandCheck{"Exclusively owned?\n(demand inference and ownership versions,\nat compile time)"}
 
-    Unconditional["Unconditional In-Place Reuse\nNo runtime checks needed!"]
-    RuntimeTest{"Runtime Check:\nis rc == 1?"}
+    Unconditional["Reuse without a test (fx_reuse_excl)\nin the exclusive version or clone"]
+    RuntimeTest{"Run-time test:\nrc == 1? (fx_reuse)"}
 
-    InPlace["Mutate Cell In-Place (FBIP)\nOld memory cell recycled into new cell\nZERO malloc / ZERO free"]
-    FreshAlloc["Allocate fresh cell\nDecrement RC on old cell (Perceus drop)"]
+    InPlace["Cell rebuilt in place (FBIP):\nits children are dropped, the block keeps its size;\nno allocation, no free"]
+    FreshAlloc["Count decremented (Perceus drop);\na fresh cell from the free list of its size"]
 
-    Op --> DemandCheck
-    DemandCheck -- "Taken (Demand 'one' / Give)" --> Unconditional
-    DemandCheck -- "Held (Demand 'many' / Hold)" --> RuntimeTest
+    Op --> ClassCheck
+    ClassCheck -- "Frame" --> FrameCell
+    ClassCheck -- "immediate" --> ImmCheck
+    ClassCheck -- "Heap" --> DemandCheck
+    DemandCheck -- "Yes (demand exclusive)" --> Unconditional
+    DemandCheck -- "No (shared)" --> RuntimeTest
 
     Unconditional --> InPlace
     RuntimeTest -- "Yes (rc == 1)" --> InPlace
     RuntimeTest -- "No (rc > 1)" --> FreshAlloc
+
+    classDef notBuilt fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#555
+    class FrameCell notBuilt
 ```
 
 ---
 
 ## 5. Region-Containment Invariant & Evacuation
 
-Fixed enforces Rule MM4.1: $\text{lifetime}(\text{Target}) \supseteq \text{lifetime}(\text{Source})$. If an inner value escapes into a longer-lived context, the compiler automatically inserts an **evacuation** (deep copy) into the outer region or heap.
+Rule MM4.1: a value of region A may point to a value of region B only if $\text{lifetime}(B) \supseteq \text{lifetime}(A)$. Where a value placed in a short-lived class turns out to leave it, the specified answer is **evacuation**, a copy into the longer-lived class (Rule MM5.5). Evacuation is not built; F4 decided that it will first be done only for flat cells. Today a cell is placed on a frame only where nothing can make it leave, and a frame cell points only to frame cells of its own activation or to static cells, so no frame needs a drop list. A frame cell that borrows a heap value is decided (F2) and not built.
 
 Source: [`05-region-containment-evacuation.mmd`](05-region-containment-evacuation.mmd)
 
 ```mermaid
 flowchart TD
-    subgraph Hierarchy["Lifetime Hierarchy (Durable -> Transient)"]
+    %% An arrow A --> B: a value of A may point to a value of B (Rule MM4.1).
+    %% Solid arrows: built; dotted arrows: specified, not built.
+    subgraph Hierarchy["Lifetime hierarchy (durable -> transient), Rule MM4.1"]
         direction TB
-        Static["Static / Persistent Data (Infinite Lifetime)"]
-        Heap["Perceus Heap (Unbounded Lifetime)"]
-        Region["Counted Region(r) (Lifespan of Root Handle)"]
-        FrameOuter["Frame(outer_scope)"]
-        FrameInner["Frame(step / inner_scope)"]
+        Static["Static data (unbounded lifetime)"]
+        Heap["Perceus heap (unbounded lifetime)"]
+        Region["Counted Region(r) (not built)"]
+        FrameOuter["Frame of the caller's activation"]
+        FrameInner["Frame of the callee's activation"]
     end
 
-    Static -.->|Can target| Static
-    Heap -->|Valid| Static
-    Heap -->|Counted Outset Edge| Region
-    Region -->|Valid| Heap
-    Region -->|Valid| Static
-    FrameOuter -->|Valid| Region
-    FrameOuter -->|Valid| Heap
-    FrameOuter -->|Valid| Static
-    FrameInner -->|Valid| FrameOuter
+    Heap -->|"built: a heap cell points to heap and static cells"| Static
+    Heap -.->|"counted edge into a region: not built"| Region
+    Region -.->|"not built"| Heap
+    Region -.->|"not built"| Static
+    FrameOuter -.->|"not built"| Region
+    FrameOuter -.->|"borrowed heap reference: decided (F2), not built"| Heap
+    FrameOuter -->|"built"| Static
+    FrameInner -.->|"to an outer frame: not built"| FrameOuter
+    FrameInner -->|"built: frame cells of the same activation"| FrameInner
 
-    subgraph Evacuation["Evacuation Mechanism (Rule MM5.5)"]
-        InnerVal["Value in Frame(inner)"]
-        EscapeAttempt["Escapes to Frame(outer) or Heap"]
-        CopiedVal["Evacuated: Compiler inserts deep copy\ninto target longer-lived region"]
+    subgraph Evacuation["Evacuation (Rule MM5.5): not built"]
+        InnerVal["Value placed in a frame"]
+        EscapeAttempt["A path lets it leave the scope"]
+        CopiedVal["Copied to the longer-lived class on that path.\nDecided (F4): only a flat cell, until profile data (Phase 6)"]
         InnerVal --> EscapeAttempt
         EscapeAttempt --> CopiedVal
     end
+
+    AsBuilt["Built today: a cell is placed on a frame only where every use is local;\nany cell that could leave stays on the heap, so nothing is evacuated.\nclone (Rule MM5.5.a) shares the receiver, a frame cell included"]
+    EscapeAttempt -.-> AsBuilt
+
+    classDef notBuilt fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#555
+    class Region,InnerVal,EscapeAttempt,CopiedVal notBuilt
 ```
 
 ---
 
 ## 6. Algebraic Effects: Evidence Vectors and Fiber Stacks
 
-Effects compile to hidden evidence vectors. Tail-resuming handlers execute directly on the current scratch stack. Small chunked fiber stacks ($4\text{ KiB}$) are created only when non-tail continuations escape.
+Specified (`spec/effects.md` §7, `spec/memory_management.md` §14): effects compile to a hidden evidence vector; a tail-resumptive handler runs in place on the current scratch stack, and a fiber stack of small chunks is created only when a continuation escapes. None of this is built. Built today: runtime effects such as `Console` are direct calls into the runtime; an abortive operation records its effect and payload and every caller tests a flag after the call, up to the `handle`; checked integer arithmetic ends the program with status `101`, or aborts to a `handle` of the arithmetic effect. A resumable operation of a program's own effect is `B002`.
 
 Source: [`06-effects-evidence-fibers.mmd`](06-effects-evidence-fibers.mmd)
 
 ```mermaid
 flowchart LR
-    subgraph Call["Function with Effect 'with Console, State'"]
-        HiddenArg["Hidden Argument: evidence_vector"]
+    %% Dashed grey boxes: specified (spec/effects.md §7, spec/memory_management.md §14), not built.
+    subgraph Call["Function with 'with Console + State'"]
+        HiddenArg["Hidden argument: evidence vector"]
     end
 
-    subgraph EvVec["Evidence Vector (Stack-Allocated Array)"]
-        E0["Slot 0: Console -> [ Handler VTable* | Env* ]"]
-        E1["Slot 1: State   -> [ Handler VTable* | Env* ]"]
+    subgraph EvVec["Evidence vector (not built)"]
+        E0["Slot 0: Console -> [ handler table | environment ]"]
+        E1["Slot 1: State -> [ handler table | environment ]"]
     end
 
-    subgraph Dispatch["Execution Path"]
-        TailRes["Tail-Resume / Abort:\nExecutes in-place on current scratch stack"]
-        FiberStack["Escaping Continuation:\nAllocates small 4 KiB chunked Fiber Stack"]
+    subgraph Dispatch["Execution path (not built)"]
+        TailRes["Tail-resumptive handler:\nruns in place on the current scratch stack"]
+        FiberStack["Escaping continuation:\na fiber stack of small chunks (4 KiB first)"]
     end
 
     Call --> HiddenArg
     HiddenArg --> EvVec
     EvVec --> TailRes
     EvVec --> FiberStack
+
+    subgraph Built["Built today (backend/Handlers.scala, backend/Aborts.scala)"]
+        RtEff["Runtime effect (Console):\na direct call into the runtime"]
+        Abortive["Abortive operation:\nfx_abort records effect and payload;\nevery caller tests fx_aborting after the call\nand returns, so drops still run"]
+        Catch["handle: the subject runs as its own function;\neach clause tests which effect aborted it"]
+        Arith["Checked arithmetic (Overflow, DivideByZero):\nfx_panic_arith, status 101 with the position;\nfx_abort_arith where the program handles the effect"]
+        Unsup["A resumable operation of a program's effect: B002"]
+        Abortive --> Catch
+        Arith --> Catch
+    end
+
+    classDef notBuilt fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#555
+    class HiddenArg,E0,E1,TailRes,FiberStack notBuilt
 ```
 
 ---
 
 ## 7. End-to-End Value Lifecycle in Fixed
 
+The journey of one small program. With `upto(n)` a `List.unfold` that counts from 0 to `n - 1`, and `sum` a function that folds its parameter:
+
+```
+fn sum(numbers: is Folding of u64) -> u64 with Overflow =
+    numbers.fold(0, (acc, x) -> acc + x)
+```
+
+`sum(upto(10))` compiles to one loop that allocates nothing but the string it prints. With `--no-fusion` and `--stats`, the same program allocates the list's cells (checked at `ac2907f`: 12 heap allocations and 10 frame allocations, against 1 and 0 when fused).
+
 Source: [`07-value-lifecycle-journey.mmd`](07-value-lifecycle-journey.mmd)
 
 ```mermaid
 flowchart TD
-    S1["1. Programmer writes Capability Code\nnumbers.fold(0, (acc, x) -> acc + x)"]
-    S2["2. Compiler Representation Selection (M11)\nSelects unboxed scalar, contiguous array, or linked chunk"]
-    S3["3. QTT Analysis (M10)\nComputes demands: accumulator is Given/Taken, x is Lent/Peekable"]
-    S4["4. Lifetime Class Assignment (Rule MM5.3)\n- Step temporaries -> Frame(step)\n- Accumulator -> Reused In-Place (FBIP)\n- Result -> Dest(caller)"]
-    S5["5. Execution on Data Stacks\nValues written directly to bump-allocated scratch or growable stack"]
-    S6["6. End of Step\nScratch stack mark restored (O(1) pop); zero destructor overhead"]
-    S7["7. Final Value Returned\nZero copies: sits directly in caller's destination slot"]
+    %% Dashed grey boxes: specified, not built (compiler at ac2907f).
+    S1["1. The program\nsum(upto(10)) where sum folds its parameter:\nnumbers.fold(0, (acc, x) -> acc + x)"]
+    S2["2. Representation selection (M11): not built\nA stand-in gives one default per capability classification;\nimmediates are built: acc and x are u64 in slots, no cell"]
+    S3["3. Fusion (Rule 7.4.b.1, backend/Fusion.scala)\nsum is inlined at the call with the fresh upto(10),\nthe unfold and the fold become one loop: no list is built.\nUnfused (--no-fusion): list cells, step called directly (Steps)"]
+    S4["4. Quantities and demands (M10)\nThe step lambda is inlined into the loop;\nwhere a cell remains, demands decide borrow, own or exclusive"]
+    S5["5. Lifetime classes (Rule MM5.3)\nStep temporaries: Frame of the step (its own function)\nCarried cell, exclusively owned: reused in place without a test\nResult: Dest(caller), built only as a #frame clone"]
+    S6["6. Execution\nFrame cells bumped on the data stack; heap cells from free lists.\nGrowable stacks: not built"]
+    S7["7. End of the activation\nReset to the mark: O(1), no drop list"]
+    S8["8. Result returned\nAn immediate in its slot; a reference-free cell built by a\n#frame clone sits in the caller's frame; any other cell on the heap"]
 
-    S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7
+    S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8
+
+    classDef notBuilt fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#555
+    class S2 notBuilt
 ```

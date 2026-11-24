@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.5
+**Status:** Draft v0.6.6
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
-**Last revised:** 2026-11-21
+**Last revised:** 2026-11-24
+
+**Changes from v0.6.5.** Examples brought in line with the compiler and the example files; no rule changes. §10.1 says that the `Overflow` row is built and `Diverge` of Rule 7.4.i is not, and what the compiler reports for the signature shown. §10.2 shows `Door` and `unlock` as `examples/05_phantom_types.fixed` writes them: `unlock` reads `door.name`, so `door` has quantity 1.
 
 **Changes from v0.6.4.** Examples brought in line with rules decided since. §10.1 showed `fibIter` as a nested function that calls itself, which `spec/type_system.md` Rule 7.4.h now rejects (`T027`); it shows the body of `examples/01_basics.fixed`, an `unfold` followed by a `fold`, with the same quantity walk, and the row that §3.6 of `spec/effects.md` and Rule 7.4.i give it. Examples whose integer arithmetic is not proved in range declare `Overflow` (`spec/effects.md` §3.6, specified and not built).
 
@@ -499,7 +501,7 @@ fn fibIter(n: N is Numeric) -> N with Overflow + Diverge =
     ).first
 ```
 
-The loop is an `unfold` followed by a `fold` (`spec/type_system.md` Rule 7.4.b.1), not a function that calls itself: the earlier form of this example, a nested `go(i - 1, b, a + b)`, is `T027` under Rule 7.4.h, since `i - 1` is not a sub-value of `i`. The row has `Overflow` because the body does arithmetic at a type parameter (`spec/effects.md` Rule E3.6.c), and `Diverge` because the step does not reach `Nat.Zero` for every `N` (at `f64`, `n = 0.5` never does), so the termination of the `unfold` is not established (`spec/type_system.md` Rule 7.4.i). Neither row is built yet, and `examples/01_basics.fixed` declares none.
+The loop is an `unfold` followed by a `fold` (`spec/type_system.md` Rule 7.4.b.1), not a function that calls itself: the earlier form of this example, a nested `go(i - 1, b, a + b)`, is `T027` under Rule 7.4.h, since `i - 1` is not a sub-value of `i`. The row has `Overflow` because the body does arithmetic at a type parameter (`spec/effects.md` Rule E3.6.c), and `Diverge` because the step does not reach `Nat.Zero` for every `N` (at `f64`, `n = 0.5` never does), so the termination of the `unfold` is not established (`spec/type_system.md` Rule 7.4.i). The `Overflow` row is built, and `examples/01_basics.fixed` declares it (without it the compiler reports `T015`, its code today for an undeclared effect; the change to the spec's `E080` is decided, not built: `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 5). `Diverge` of Rule 7.4.i is not built: no `unfold` has it, so the example declares only `Overflow`, and the signature above gets the warning `E081` (`unused declared effect Diverge, removed from its row`).
 
 Quantity walk for the parameters of the two lambdas under Rule Q5.9 (branching uses join):
 
@@ -516,15 +518,15 @@ In a clone for a scalar `N` the values are unboxed scalars, so their demands are
 
 ```
 cap Door of (State):                  // State inferred phantom (§5.9)
-    Self.fn new -> Self
+    Self.fn new(name: String) -> Self
     fn name -> String
 
 fn unlock(door: is Door of Locked) -> is Door of Unlocked =
-    Door.new
+    Door.new(door.name)
 ```
 
 - `State` is phantom → quantity 0 (Rule Q5.4). Erased entirely.
-- `door` parameter: used 0 times in body → quantity 0 with `_door` warning (or named `_` if rename desired). The phantom-type-change is reflected at the type level only; the runtime value of `door` is not consulted.
+- `door` parameter: used once in the body, to read its name → quantity 1, demand `read`. The phantom-type change is reflected at the type level only; the result is built from the name, and nothing of `door` records its state.
 
 This is the canonical case where QTT's erasure makes phantom-typed state machines truly zero-cost: the runtime data is identical to a single-state structure, with type-level distinction enforced at compile time.
 

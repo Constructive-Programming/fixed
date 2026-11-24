@@ -2,7 +2,7 @@
 
 Three changes to the run-time system, each measured on its own, in the order they were made: the counters became a build switch (§1), cells come from free lists per size instead of `malloc` (§2), and the runtime's fast paths are compiled into the program so that `clang -O2` inlines them (§3). They answer items 1, 2 and 6 of `runtime-2026-11-23-debts.md` §2.
 
-- Base commit: `e758b98` (branch `kryptt/u-runtime`); its benchmark binaries and numbers are `/var/tmp/fixed-bench/l1.txt`, measured with the counters in.
+- Base commit: `e758b98` (branch `kryptt/u-runtime`); its benchmark binaries and numbers are `/var/tmp/fixed-bench/l1.txt`, measured with the counters in. On `main` the changes are `32b1a32` (§1), `accc4fc` (§2), `07d2a7f` (§3) and `c79cfef` (§5).
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S, shared with other agents (load average 4 to 6). Toolchain: clang version 22.1.8, glibc 2.43.
 - Method: every build of a comparison runs in one interleaved session, 7 rounds (default mode and `--no-specialise` are separate sessions). Instructions (user space, `perf_event_open` through `/var/tmp/fixed-hdr/tools/pc`) are deterministic and decide, median of the 7; cycles are the minimum of the first 5 rounds; wall time is the best of the 7, as the runtime measures it from `main` (`wall_ns`), in a separate run with `FIXED_RT_STATS=1`, which also gives peak RSS, the largest of the 7 (`peak_rss_kb`); text is `size`'s text column of the executable. Scripts: `/var/tmp/fixed-u-runtime/tools/` (`build.sh`, `meas.sh`, `table.py`), raw data `/var/tmp/fixed-u-runtime/meas-*.txt`. As in the earlier reports, cycle differences below about 2% are noise unless a control says otherwise.
 

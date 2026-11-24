@@ -153,12 +153,14 @@ Typing `handle subject: clauses`:
 
 The typer keeps its own `T` codes, as M6 did. The spec's `E` code is named in each message's
 documentation.
+`T017` has since been renamed `E081`, the code of the spec (`afa4396`); this plan keeps the old
+code.
 
 ## 5. Milestones
 
 | # | Milestone | Verification |
 |---|---|---|
-| 3.2.M1 | Rows accumulate for operations, calls, method calls and lambdas (§3.2, §3.3); declared-row check at `finish`; `main`'s runtime set | `01`–`06` stay clean; negative tests for `T015`, `T016` and `T017`; the §3.2 pass-through and declared-row cases each have a test |
+| 3.2.M1 | Rows accumulate for operations, calls, method calls and lambdas (§3.2, §3.3); declared-row check at `finish`; `main`'s runtime set | `01`–`06` stay clean; negative tests for `T015`, `T016` and `T017` (now `E081`); the §3.2 pass-through and declared-row cases each have a test |
 | 3.2.M2 | `handle`: subtraction, clause binding to the subject's row, coverage, abortive `resume`, the handle's row | `03`'s `compute` is clean with its effects checked; `08`'s nested handler chain and `09`'s handlers report no effect errors; negative tests for `T018` and `T019` |
 | 3.2.M3 | `satisfies` and cap default bodies against member rows; spec Rule E5.5.a; conformance doc | A `satisfies` body performing an undeclared effect reports `T015`; `spec/effects.md` and `docs/Phase3Conformance.md` updated |
 | 3.2.M4 | Explicit row variables (§8.1–§8.2), decided in review as a follow-up | `08`'s concurrency signatures written with `with Channel of A + E` report no effect errors |
@@ -211,10 +213,10 @@ calls have an empty row, so accumulation should be close to free.
     not name; `Effects.expand` reads solutions at `handle` and at row checks. An unsolved tail is
     the empty row.
   - `08`'s `spawn`, `run_scheduler` and `run_with_channel` now carry `+ E`. That leaves one `T015`
-    plus one `T017` warning in `run_scheduler`: its queue stores a wrapper lambda that performs
-    the rigid `E`, and a data type cannot take a row variable. Kept as a known limit (decided in
+    plus one `T017` (now `E081`) warning in `run_scheduler`: its queue stores a wrapper lambda
+    that performs the rigid `E`, and a data type cannot take a row variable. Kept as a known limit (decided in
     review); `spec/effects.md` OQ-E8.
   - An unknown name in a `with` row is now a row variable instead of `T001`. A typo still shows
-    up: the body's effect is undeclared (`T015`) and the variable is unused (`T017`).
+    up: the body's effect is undeclared (`T015`) and the variable is unused (`T017`, now `E081`).
   - `ponytail:` a row variable extended after a `handle` subject is typed bypasses that handler.
     It needs a callback met after the subject inside the same handler, which no example has.

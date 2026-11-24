@@ -17,6 +17,10 @@
 //   - `cap Name(params)` as sugar for `fn name(params) -> cap`
 //   - `type` aliases with cap-generating functions
 //   - Contrast: data Bounded (wrapper) vs fn->cap (refinement)
+//
+// Most of this is specified and not built. The compiler today sends to the
+// static prover only props over bounded integers and `bool`, checks no
+// refinement, and reports errors in this file (README, "Status").
 
 use std.io.Console
 
@@ -141,9 +145,10 @@ fn clampUnit(value: N is Numeric + Ord) -> Bounded of (N, 0, 10) with Overflow =
     else if value > 10: Bounded.Bounded(10)
     else: Bounded.Bounded(value)
 
-// For *runtime-supplied* bounds, use the refinement-cap form below (`fn clamp`
-// in Part 8). Refinement caps via `between(lo, hi)` are the right tool when
-// the bounds are values you compute, not constants you declare.
+// The arguments of a refinement are constants (spec/type_system.md Rule
+// 6.3.3). Bounds that are values of the run cannot be typed yet (OQ-T3):
+// `clamp` in Part 8 and `validateWith` in Part 9 are kept from an earlier
+// version and are not legal under that rule.
 
 // =========================================================================
 // Part 5: Properties composing through `extends`
@@ -209,6 +214,7 @@ type Clamped(lo: N is Numeric + Ord, hi: N) = N + between(lo, hi)
 fn validateAge(age: N is Numeric + between(0, 150)) -> N =
     age
 
+// Not legal under Rule 6.3.3: `lo` and `hi` are parameters, not constants.
 fn clamp(value: N is Numeric + Ord, lo: N, hi: N) -> N is between(lo, hi) =
     if value < lo: lo
     else if value > hi: hi
@@ -243,6 +249,11 @@ fn readUsername() -> S is BoundedString(32) with Console + Fail of String =
 // Part 9: First-class cap generators
 // =========================================================================
 
+// Not legal under Rule 6.3.3: a generator parameter cannot be applied in a
+// bound (spec/type_system.md §6.3, "Higher-order positions"). The owner
+// decided to remove this example
+// (docs/decisions/P6-resolution-round-2026-11-20.md); it stays until the
+// file is next revised.
 fn validateWith(
     value: N is Numeric,
     constraint: (N, N) -> cap of N,

@@ -14,7 +14,10 @@
 //   - `type` aliases for naming common capability bundles
 //   - `data` declarations for when concrete algebraic types are strictly needed
 //   - Standard library capabilities vs user-defined ones
-//   - Functor is defined canonically in 06_functor_monad.fixed; used here
+//   - Functor comes from the prelude (see 06_functor_monad.fixed); used here
+//
+// Representation selection is specified (spec/type_system.md §6.5) and not
+// built. This example type-checks; the backend does not compile it yet.
 
 use std.io.Console
 
@@ -33,9 +36,8 @@ cap Sequencing:
     fn last -> is Optional of Part
     Self.fn cons(h: Part, t: Self) -> Self
 
-// Functor is defined in 06_functor_monad.fixed as the canonical version.
-// In a real program: `use std.collections.Functor`
-// For this example, we reference it without redefining.
+// Functor comes from the prelude (see 06_functor_monad.fixed), so this
+// example uses it without declaring it.
 
 // --- Folding: structural reduction ---
 cap Folding:
@@ -199,7 +201,7 @@ fn binarySearch(
 
 // --- Uses type alias for cleaner signatures ---
 //
-// Build a sub-collection of the first n elements by left-folding the
+// Build a sub-collection of the first n elements by right-folding the
 // index list [0, 1, ..., n-1] and consing successful lookups.
 fn take(collection: C is ArrayLike, n: u64) -> C =
     range(0, n).foldRight(C.empty, (i, acc) ->
@@ -237,9 +239,9 @@ fn colorToRgb(c: Color) -> Color =
 
 fn main() -> () with Console + Arithmetic =
     // `numbers` satisfies Sequencing + Functor + Folding + Filtering + Sized
-    // The compiler chooses a representation based on how `numbers` is used
-    // below. Since we call binarySearch (which needs RandomAccess), the
-    // compiler must select a contiguous array.
+    // The compiler is to choose a representation based on how `numbers` is
+    // used below. binarySearch (which needs RandomAccess) is called on
+    // `sorted` further down, not on `numbers`.
     let numbers = range(1, 11)  // [1, 2, ..., 10]
 
     // Uses Functor

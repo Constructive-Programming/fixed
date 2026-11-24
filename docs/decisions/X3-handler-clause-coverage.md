@@ -1,6 +1,7 @@
 # X3 — Handler-clause coverage vs match exhaustiveness
 
 **Status:** Open. Pick one option.
+**Answered:** `spec/pattern_matching.md` Rule M6.4 (§6.4, "resolves X3"). Related, decided 2026-11-24: a duplicate handler clause is unreachable, `E092` (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 10; not built).
 **Affects:** spec/effects.md §5.3, spec/pattern_matching.md §10, the typer's coverage pass.
 
 ## Problem

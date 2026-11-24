@@ -1,15 +1,24 @@
 # Recursion schemes
 
-Functions in Fixed are **total**: they never self-recurse. All
-recursion lives in the data type's auto-derived `fold` / `unfold` /
-`para` ([`spec/type_system.md` §7.4](../type_system.md)) — which is
-what makes termination checkable and lets the compiler fuse, fork, or
-run recursion in-place.
+Functions in Fixed are **total** unless they declare `Diverge`.
+Recursion goes through the data type's derived `fold`, `unfold` and
+`para` ([`type_system.md` §7.4](../type_system.md)), or it is
+structural: each recursive call passes, in the same parameter
+position, a strict sub-value bound by a `match` on that parameter.
+Other recursion between functions needs `with Diverge`; without it,
+it is the error `T027`. A capability's default bodies may not recurse
+through `self` at all (`T028`).
+
+Every sample on this page compiles with the compiler at the head of
+`main`, except `countdown`, which shows the error. The `para` sample and the `factorial` sample come from
+`examples/07_recursive_data.fixed`; that example as a whole still has
+type errors on names the prelude does not provide yet.
 
 ## Fold (catamorphism)
 
-`fold` collapses a structure bottom-up: each variant gets a callback,
-and recursive positions arrive **already folded** to the result type:
+`fold` collapses a structure bottom-up: each variant gets a function,
+and recursive positions arrive **already folded** to the result type.
+`fold` is derived from the shape of the `data` type:
 
 ```fixed
 data Expr:
@@ -18,17 +27,19 @@ data Expr:
     Mul(left: Expr, right: Expr)
     Neg(inner: Expr)
 
-fn eval(expr: Expr) -> f64 =
-    expr.fold(
-        (v) -> v,                        // Lit: just the value
-        (left, right) -> left + right,   // Add: children already folded to f64
-        (left, right) -> left * right,   // Mul: children already folded to f64
-        (inner) -> -inner,               // Neg: child already folded to f64
+// `fold` is derived from the shape of `Expr`: one function per variant,
+// and each recursive field arrives already evaluated.
+fn eval(e: Expr) -> f64 =
+    e.fold(
+        (v) -> v,
+        (l, r) -> l + r,
+        (l, r) -> l * r,
+        (x) -> -x,
     )
 ```
 
-No recursion, no accumulator gymnastics — the depth of `eval` is one
-expression, however deep the tree is.
+`eval(Expr.Add(Expr.Lit(1.5), Expr.Mul(Expr.Lit(2.0), Expr.Neg(Expr.Lit(3.0)))))`
+is `-4.5`.
 
 ## Unfold (anamorphism)
 
@@ -36,7 +47,7 @@ The dual: build a structure top-down from a seed. The step function
 returns one *layer*, with new seeds where the recursive children go:
 
 ```fixed
-fn to_nat(n: u64) -> Nat =
+fn toNat(n: u64) -> Nat =
     Nat.unfold(
         n,
         (remaining) ->
@@ -47,11 +58,15 @@ fn to_nat(n: u64) -> Nat =
     )
 ```
 
-Unfold-then-fold is a **hylomorphism** — the intermediate structure is
-fusable and never needs to exist in memory. Factorial as a hylomorphism:
+Unfold followed by fold is a **hylomorphism**. Factorial as a
+hylomorphism:
 
 ```fixed
-fn factorial(n: u64) -> u64 =
+data ListF of A:
+    Nil
+    Cons(head: A, tail: ListF of A)
+
+fn factorial(n: u64) -> u64 with Overflow =
     let sequence = ListF.unfold(
         n,
         (remaining) ->
@@ -66,45 +81,105 @@ fn factorial(n: u64) -> u64 =
     )
 ```
 
+`factorial(5)` is `120`. Integer `*` performs `Overflow` when the
+result leaves `u64`, so `factorial` declares it.
+
+What the backend builds today (`--no-fusion` turns fusion off, for
+measurement):
+
+- A derived `unfold`, possibly followed by derived `map`s, whose
+  result one derived `fold` or list left fold consumes, is fused into
+  loops over the seed that build no structure. Fusion needs each
+  intermediate value to occur once in the function, and the step and
+  `map` functions to have an empty effect row; integer arithmetic in
+  the step performs `Overflow` and blocks fusion unless the static
+  prover removes the effect. A right fold of a list, `para`, and
+  effectful steps are not fused.
+- Derived `fold`, `para`, `unfold` and `map` of lists and `Nat` run in
+  bounded native stack ([`type_system.md`](../type_system.md)
+  Rule 7.4.b.3). Trees still take one native frame per level.
+- An unfused `unfold` of a tree whose step is a closure built in view
+  has its step inlined, so it builds each node directly, with no layer
+  cell in between.
+
 ## Para (paramorphism)
 
 A plain `fold` gives you the folded children with no way back to the
-originals. When a step must *keep* one subtree verbatim — inserting
-into a binary search tree rebuilds the descent path and preserves the
-other branch — use the auto-derived `para`, which provides each
-recursive position as `(original, folded)`
-([`spec/type_system.md` Rule 7.4.g](../type_system.md)):
+originals. When a step must *keep* one subtree as it was (inserting
+into a binary search tree rebuilds the descent path and keeps the
+other branch), use the derived `para`, which provides each recursive
+position as the original and its folded result
+([`type_system.md` Rule 7.4.g](../type_system.md)):
 
 ```fixed
+data Tree of A:
+    Leaf(value: A)
+    Branch(left: Tree of A, value: A, right: Tree of A)
+    Empty
+
 fn insert(tree: Tree of (A is Ord), value: A) -> Tree of A =
     tree.para(
+        // Leaf(v): no recursive subtrees.
         (v) ->
             value.compare(v).fold(
                 () -> Tree.Branch(Tree.Leaf(value), v, Tree.Empty),  // lt
                 () -> Tree.Leaf(v),                                   // eq — no duplicates
                 () -> Tree.Branch(Tree.Empty, v, Tree.Leaf(value)),  // gt
             ),
-        (left, left_ins, v, right, right_ins) ->
+        // Branch: each recursive field is paired (original, inserted).
+        (left, leftIns, v, right, rightIns) ->
             value.compare(v).fold(
-                () -> Tree.Branch(left_ins, v, right),    // lt: rebuild left, keep right verbatim
+                () -> Tree.Branch(leftIns, v, right),    // lt: rebuild left, keep right verbatim
                 () -> Tree.Branch(left, v, right),        // eq: no change
-                () -> Tree.Branch(left, v, right_ins),    // gt: keep left verbatim, rebuild right
+                () -> Tree.Branch(left, v, rightIns),    // gt: keep left verbatim, rebuild right
             ),
         () -> Tree.Leaf(value),                            // Empty
     )
 ```
 
-`para` also pays off for search: choosing which already-folded result
-to propagate at each `Branch` keeps the descent on one path.
+`insert(insert(insert(Tree.Empty, 5), 2), 8).show()` is
+`Branch(Leaf(2), 5, Leaf(8))`.
+
+## Structural recursion
+
+A function may call itself on a strict part of a parameter, bound by a
+`match` on that parameter:
+
+```
+fn size(tree: Tree of A) -> u64 with Overflow =
+    match tree:
+        Tree.Leaf(_) => 1
+        Tree.Branch(left, _, right) => size(left) + 1 + size(right)
+        Tree.Empty => 0
+```
 
 ## When you need a loop
 
-Because functions can't self-recurse, an unbounded `while` loop is a
-type error, not a missing feature. Bound the loop by folding a `Nat`
-unfolded from an iteration count — the chat-room loops in
-[Effects and handlers](effects-and-handlers.md#concurrency-as-effects)
-show the pattern. A codata story for truly unbounded loops is the
-open question this works around
-([implementation plan, OQ12](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md)).
+A loop that does not recurse on a part of a parameter is rejected:
+
+```
+fn countdown(n: u64) -> u64 =
+    if n == 0: 0 else: countdown(n / 2)
+```
+
+The compiler reports:
+
+```
+error[T027]: `countdown` calls itself
+  hint: `countdown` does not recurse on a part of a parameter: declare `with Diverge` in its row (and its callers') if it may not return, or count down a `Nat` matched by its pattern. Other ways out: `fold`, `para`, a `match` on the parameter, `unfold`
+```
+
+Either bound the loop by folding a `Nat` unfolded from an iteration
+count, as `fibIter` in `examples/01_basics.fixed` does, or declare
+`with Diverge` on the function and on its callers:
+
+```
+fn halve(n: u64) -> u64 with Diverge =
+    if n == 0: 0 else: halve(n / 2)
+```
+
+`Diverge` has no handler, so it reaches `main`'s row. Codata, for
+unbounded processes, is an open question
+([implementation plan, "Codata"](https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md)).
 
 > Source: [`examples/07_recursive_data.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/07_recursive_data.fixed)

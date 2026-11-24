@@ -4,12 +4,15 @@
 // Demonstrates:
 //   - fold-based evaluation on a capability (Expr) — no pattern matching on caps
 //   - `satisfies` mapping concrete AST nodes to abstract Expr constructors
-//   - Mutual recursion (Expr references itself)
+//   - A recursive capability (Expr references itself)
 //   - Effects for runtime errors (EvalError)
 //   - Combining fold with effects
 //   - fold-based pretty printing
 //   - match only on data types (List), fold for capabilities (Expr, Optional)
-//   - A non-trivial program showing Fixed's expressiveness
+//   - A larger program that combines these
+//
+// This example does not compile yet: the compiler reports errors on a name
+// the prelude does not provide yet (`map`; T001) (README, "Status").
 
 use std.io.Console
 

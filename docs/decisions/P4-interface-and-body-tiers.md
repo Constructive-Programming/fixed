@@ -24,4 +24,4 @@ The proposal was an equivalent of Scala's TASTy, so that later stages of the com
 
 ## Open
 
-The on-disk encoding (OQ-CM2), and how a function is marked for the body tier (OQ-CM1).
+The on-disk encoding (OQ-CM2), and how a function is marked for the body tier (OQ-CM1). OQ-CM1 is decided since by P6 D13 (`docs/decisions/P6-resolution-round-2026-11-20.md`): declarations are private unless `pub`, and bodies ship by default with a manifest switch (`spec/compilation_model.md` Rules CM6.2, CM7.3).

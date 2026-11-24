@@ -1,10 +1,12 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.6
+**Status:** Draft v0.5.7
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-11-21
+**Last revised:** 2026-11-24
 
-**Changes from v0.5.5.** The examples of §22 whose integer arithmetic is not proved in range declare `Overflow` (`spec/effects.md` §3.6, specified and not built).
+**Changes from v0.5.6.** Statements of what is built, checked against the compiler at `ac2907f`; no rule changes. New "Built today" paragraphs: frame placement (§5.3, with the design points F1 to F6 of 2026-11-23), destinations and the order in which lists and trees are built (§7.1), direct calls of a loop's known closure (§10.6), borrowing (§13.4) and the memory report (§19). Rule MM5.5 says that W110 is not built. Rule PR7.3 adds the size limit of the free lists and the build switch of the counters. The example of Rule MM18.4 is the compiler's output. §22.2 no longer says that functions cannot call themselves (`spec/type_system.md` Rule 7.4.h); §22.3 notes that `String.trim` is not built.
+
+**Changes from v0.5.5.** The examples of §22 whose integer arithmetic is not proved in range declare `Overflow` (`spec/effects.md` §3.6, then specified and not built; built in part since, `docs/baselines/runtime-2026-11-24-arithmetic.md`).
 
 **Changes from v0.5.4.** Settles minor 8 of the consistency review of 2026-11-20 by an author's ruling: Rule MM5.2(b) no longer decides placement in a baseline version from a cost contract, which `spec/cost.md` Rule CT6.5 forbids; a carried value of parameter type is long-lived there unless the requirement that rebuilds it is `fip`, and a clone for a known type repeats the check.
 
@@ -194,6 +196,8 @@ For each allocation, in order (an immediate is not an allocation, §3.3):
 
 Representation selection may later demote the value to `Inline`.
 
+**Built today** (`backend/Memory.scala`, `backend/Frames.scala`, `docs/baselines/runtime-2026-11-23-frames.md`). M10 gives each allocation `Frame` of its function, `Dest(result)`, `Region` (a cohesive group found within one function, OQ-MM4) or `Heap`, by steps 3 to 5; the memory report prints it (§19). `Frame(f)` promises that nothing reaches the value once the activation of `f` ends: when `f` returns, or when it jumps to its own start by a self call in tail position. A tail call to another function keeps the caller's scope open until it returns (design point F5 below). Code generation then places a cell on its function's data stack only when, besides the class, every use of it is a field read, a `match`, a field of another cell placed on the same frame, or an argument of a direct call whose parameter does not keep it; every other cell, `Region` ones included, is a `Heap` cell. A frame cell therefore points only to frame cells of its activation or to static cells, so a reset owes no `drop` and there is no drop list (Rule MM4.2). A function whose results are all cells without references that it builds has a clone `g#frame` that builds them in its caller's frame, in place of a destination parameter (Rule MM7.1). A frame cell has no count word, as the table of Rule MM3.1 says, only where every holder of it is code compiled for that layout (a call that passes one goes to a clone `g#bare<indices>`); any other frame cell keeps a count word holding the immortal sentinel (`cbbdebb`; OQ-MM7, status of 2026-11-23). Not built: counted regions (§6.4), growable stacks (§6.2), chunks aligned to their size (Rule MM6.1; chunks start at 4 KiB and double), evacuation (Rule MM5.5) and the reuse of a frame cell. `--no-frames` keeps every cell on the heap, for measurement. The owner's answers to the eight design points of the first increment are in `docs/decisions/P6-resolution-round-2026-11-20.md`, "Frame allocation: design points (2026-11-23)": the hidden destination parameter (F1), a frame cell that borrows a heap value (F2), frame cells reused in place (F3) and bounded evacuation (F4) are decided and not built; F5 is built for the self tail call only; F6 is in Rule MM7.1.
+
 ### 5.4 Cohesive groups and `Region` (Rule MM5.4)
 
 A set G of long-lived allocations is a **cohesive group** iff:
@@ -230,6 +234,8 @@ warning[W110]: value copied to the heap inside a fold step
    = note: `index` is Heap because its fold step is not garbage-free (Rule MM5.2(b))
    = help: run `fixed compile --explain-memory` for the full reason chain
 ```
+
+Not built: the compiler inserts no evacuation (Rule MM5.5.a), so it never gives W110; the example shows the specified form.
 
 ## 6. Region runtime
 
@@ -286,6 +292,8 @@ A function whose result escapes only by being returned takes a hidden **destinat
 Constructors in tail position fill a destination hole (tail modulo constructor), so `map` over a list writes each cell straight into its final place.
 
 A result of parameter type in a baseline version is returned as a slot (`spec/compilation_model.md` Rule CM3.3): an immediate in the slot itself, a reference as a pointer to a value built in the destination.
+
+**Built today.** No function takes a destination parameter. A clone `g#frame` builds the results of `g` in its caller's frame where they hold no reference (§5.3); every other result is a `Heap` cell. The hidden destination parameter is decided and not built (`docs/decisions/P6-resolution-round-2026-11-20.md`, "Frame allocation: design points (2026-11-23)", F1). Without a hole to fill, the derived `map` and `unfold` of a list build the cells in reverse in a loop and then reverse them onto the result (`backend/Generated.scala`). Building in order, each cell allocated with its tail left open and filled at the next step, is decided and not built (design point F6). A tree's `unfold` builds the children of a node before the node; allocating the node first by the same hole mechanism is decided and not built (round of 2026-11-24, item 15).
 
 ### 7.2 Borrowed parameters are uniform (Rule MM7.2)
 
@@ -473,6 +481,8 @@ An exclusively owned capture stays exclusive only if the closure is called at mo
 
 Every entry of a capability table also carries two pointers (Rule CM4.2); what each assumes is Rule CM4.6. A closure created in a baseline version captures the witnesses its body uses, and the evidence of the effects its type does not mention (`spec/effects.md` Rule E7.8).
 
+**Built today: direct calls of a loop's known closure** (`c532b0f`, `e004325`; `backend/Steps.scala`; `docs/baselines/runtime-2026-11-24-traffic.md`). Where a function passes a closure it builds to a parameter that the callee only calls or hands on, and the callee calls it in a loop, the call goes to a copy of the callee for that code (named `g@k:code`, one `k:code` per such parameter). In the copy each call of the closure is a direct call of a typed copy of the closure's body (`code@direct`): an ordinary function, whose parameters may be borrowed (§13.4) and which `clang` may inline. The closure is still built and passed, and the copy reads the captures from it. A slot passed where the copy takes a known type is converted first (Rule CM3.3), and the code generator stops with an internal error on any direct call whose LLVM types differ from the callee's, which LLVM would accept with undefined behaviour. A `fip fn` is not copied. The copies are made in every build mode, `--no-specialise` included, have no size limit and are not charged to the clone budget (`spec/compilation_model.md` Rule CM5.3). Two flags that bound and turn off the copies are decided and not built (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 16).
+
 ## 11. Reuse analysis (FBIP)
 
 ### 11.1 Reuse tokens (Rule PR6.1)
@@ -581,7 +591,7 @@ fn dropList(x: List of A) -> () =
 
 The compiler must guarantee tail-call optimization for compiler-emitted drop functions.
 
-**The runtime's generic drop.** A drop through a witness, or of a cell whose type the code does not know, is done by the runtime from the reference map (Rule PR3.1). Today it is two pieces: `fx_drop` is a short fast path that leaves a count holding the immortal sentinel alone (Rule PR3.1), and otherwise decrements the count and returns; a count that reaches zero calls one out-of-line `free_cell`, which drops the marked children, frees the cell and continues on the highest marked child instead of recursing. A list, whose tail is its highest reference slot, is therefore freed in a loop. The fast path is kept short so that it is inlined at every drop site; the first implementation lost 6–8% by placing the child walk in a helper that was not inlined (Rule PR3.1, "Measured cost"). Built today: `fixed ship` links the runtime into the program's module as bitcode before optimisation, so `fx_drop`'s fast path, like `fx_dup`, the reuses and allocation, is inlined at the drop sites (test builds, with checks and counters, keep many calls), and `free_cell` stays out of line; a freed cell goes to the runtime's free list of its size (`docs/baselines/runtime-2026-11-23-runtime.md` §2, §3).
+**The runtime's generic drop.** A drop through a witness, or of a cell whose type the code does not know, is done by the runtime from the reference map (Rule PR3.1). Today it is two pieces: `fx_drop` is a short fast path that leaves a count holding the immortal sentinel alone (Rule PR3.1), and otherwise decrements the count and returns; a count that reaches zero calls one out-of-line `free_cell`, which drops the marked children, frees the cell and continues on the highest marked child instead of recursing. A list, whose tail is its highest reference slot, is therefore freed in a loop. The fast path is kept short so that it is inlined at every drop site; the first implementation lost 6–8% by placing the child walk in a helper that was not inlined (Rule PR3.1, "Measured cost"). Built today: `fixed ship` links the runtime into the program's module as bitcode before optimisation, so `fx_drop`'s fast path, like `fx_dup`, the reuses and allocation, is inlined at the drop sites (test builds, with checks and counters, keep many calls), and `free_cell` stays out of line; a freed cell of up to 16 words goes to the runtime's free list of its size, and a larger one back to `free` (`docs/baselines/runtime-2026-11-23-runtime.md` §2, §3). The runtime's counters are compiled in only by `fixed ship --stats` and by test builds (`32b1a32`); a run with `FIXED_RT_STATS` set prints them, and in a build without them prints time and memory and says that the counters are missing.
 
 **Built.** `free_cell` does not recurse: a marked child other than the highest whose count reaches zero waits on a work list linked through its count field, which nothing reads once the count is zero, so drop uses constant native stack for every shape (`compiler/src/test/fixed/modes/deep_drops.fixed`: trees of depth 1,000,000 leaning either way, and a list of 1,000,000 cells each holding a cell). Measured: 0.3% to 1.2% fewer instructions than the recursive version on the benchmarks, cycles unchanged within noise except `points`, about 1.7% more, cause not found (`docs/baselines/runtime-2026-11-23-debts.md` §2).
 
@@ -619,6 +629,8 @@ A borrowed reference may cross region boundaries in any direction for the durati
 ### 13.4 Borrow inference is an optimization
 
 There is no surface syntax for `borrow` (OQ-PR1). When borrowing cannot be proven, the parameter is owned.
+
+**Built today** (`backend/Consume.scala`, `backend/Rc.scala`; `0c9ae65`). A `read` parameter with no `exclusive` part is passed borrowed only where some caller keeps the argument alive after the call, or borrows it itself. Where every call is the argument's last use it stays owned and the callee frees as it reads: borrowing there moved the freeing into a second pass and measured +18% on `bintrees`. Only functions called directly borrow; a closure's code and a table entry keep the fixed conventions of Rules PR5.5 and CM4.6, except the direct copies of §10.6. A loop (a function that calls itself in tail position) borrows a parameter only where every such call passes a borrowed value back to it. A counted field read from a borrowed value is borrowed too, and is counted only where it is consumed. A parameter with an `exclusive` part stays owned.
 
 ## 14. Effect-handler memory
 
@@ -784,14 +796,20 @@ A `fip fn` has **one body**: the version in which every part it reuses is exclus
 
 A violation is `error[E110]: fip contract violated`. The error names the rule item violated and prints the reason chain (§19) of the offending allocation or RC operation.
 
+The compiler prints one line per violation, with the reasons of an allocation after the rule item. For this program, `fixed compile apply.fixed -o apply.ll` prints the error and exits with status 14:
+
 ```
-error[E110]: fip contract violated: heap allocation (Rule MM18.1(1))
-  --> src/tree.fixed:31:13
-   |
-31 |             Node(l, k, v, r)
-   |             ^^^^^^^^^^^^^^^^ allocates `Heap`
-   = note: no reuse token: the matched `Leaf` has a different fingerprint (Rule PR6.2)
-   = note: the result is `Heap` because it is stored into `cache` (Heap) at src/tree.fixed:12:9
+use std.io.Console
+
+fip fn apply(f: u64 -> u64, x: u64) -> u64 = f(x)
+
+fn main() -> () with Console =
+    Console.printLine(apply((y) -> y, 3).show())
+```
+
+```
+apply.fixed:3:46: error[E110]: fip contract of `apply` violated: reference-count operation (Rule MM18.1(2)): `apply` calls a closure the compiler cannot see
+apply.fixed: parsed 3 top-level items
 ```
 
 ### 18.5 Polymorphic `fip`, `fip(n)` and `fip` on members (Rule MM18.5)
@@ -815,6 +833,8 @@ error[E110]: fip contract violated: heap allocation (Rule MM18.1(1))
 - per `fold` / `unfold`: whether it is a fork site and, when it is not, the reason (`spec/quantities.md` Rule Q5.13.d).
 
 `--format json` gives the same data machine-readably (implementation plan, "Agent-Friendly CLI"). An AI agent reads the reason chains directly instead of reverse-engineering placement from generated code.
+
+**Built today** (`backend/MemoryReport.scala`). `fixed compile <file> --explain-memory [--format json]` prints indented text, one field per line and a `-` before each item of a list, or the same fields as JSON. Per function: `function`; `fip` (`none`, `fip` or `fip(strict)`); `params`, each with `name`, `demand`, `parts` and `escape`; `allocations`, each with `name`, `at` (`line:column`), `class` (M10's, §5.3), `placed` (where the generated code puts it: `Frame(f)`, with `, no count word` for a cell without one, `Heap`, or the caller's frame through a `#frame` clone), `escapes` and `reasons`; `frame_calls`, the calls whose result a `#frame` clone builds in this frame; `forks`, each with `loop`, `at`, `fork` (`yes` or `no`; `true` or `false` in JSON) and `reason`; `copies`, the copies of a `fip fn`'s shared entry. Every function but a clone and a `fip fn`'s shared entry adds `baseline_size`, `clones` and `candidates` (`spec/compilation_model.md` Rule CM5.8). Then `handlers`, the kind of each `handle` (Rule MM14.1), and `data`, each data type or instance lowered with its layout (`imm1` to `imm8`, or `cell`) and why (`spec/compilation_model.md` Rule CM3.5). Not printed: quantities, whether RC operations are emitted, drop lists and counted regions (none is built), the rest of the signature facts of §20.2, and the cost figures. The key of a copy of a loop for a known step (§10.6) does not name its step; that it should, so that keys are unique, is decided and not built (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 17).
 
 ## 20. What M10 records, and phase placement
 
@@ -916,7 +936,7 @@ fn map(list: List of A, f: A -> B) -> List of B =
         List.Nil => List.Nil
 ```
 
-Fixed functions cannot call themselves. The code above is what the auto-derived `map` of `List` does (`spec/type_system.md` §7.4), written out by hand to show the cells; a user writes `list.map(f)`.
+The code above computes what the auto-derived `map` of `List` computes (`spec/type_system.md` §7.4), written out by hand to show the cells; a user writes `list.map(f)`. It compiles as structural recursion (`spec/type_system.md` Rule 7.4.h), and takes a native frame per cell, since its recursive call is not in tail position; the derived `map` runs in a loop (Rule 7.4.b.3).
 
 `map` demands `exclusive` on the list cells and `own` on the elements. For a `Heap` list the call goes to the baseline version whether or not the caller owns the list exclusively: each `Cons` cell is reused after the run-time `rc == 1` test, which succeeds for an exclusively owned list (Rule PR6.3.a). For an exclusively owned `Frame` or `Region` list, which has no count to test, the caller requests the exclusive version; where the clone budget built it (`spec/compilation_model.md` Rule CM5.3), each cell is reused unconditionally, provided the new fields satisfy Rule MM11.4. Otherwise, and for a shared `Frame` list, the result is built in the destination and the old cells die with their region.
 
@@ -927,7 +947,7 @@ fn totalLen(words: List of String) -> u64 with Overflow =
     words.fold(0, (acc, w) -> acc + w.trim().length())
 ```
 
-`w.trim()` is a per-step temporary: `Frame(step)`, reset after every step. `acc` is a `u64`, an immediate (§3.3). The loop allocates nothing that survives a step.
+`w.trim()` is a per-step temporary: `Frame(step)`, reset after every step. `acc` is a `u64`, an immediate (§3.3). The loop allocates nothing that survives a step. (`String.trim` is decided and not built: `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 12; the compiler rejects this example with `T001`.)
 
 ### 22.4 Churn sent to the heap
 

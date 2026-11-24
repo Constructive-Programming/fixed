@@ -1,36 +1,59 @@
 flowchart TB
-    subgraph ExecutionLane["Thread / Fiber / Lane Execution Context"]
+    %% Legend: solid boxes are built (compiler and runtime at ac2907f); dashed grey boxes are
+    %% specified and not built.
+    subgraph ExecutionLane["One thread (fibers and lanes: not built)"]
         direction TB
 
-        subgraph ScratchStack["1. Scratch Data Stack (LIFO per Scope)"]
-            OuterFrame["Frame(outer_scope)\nHeaderless values, no RC operations"]
-            ScopeMark["Mark (chunk_id, offset)"]
-            InnerFrame["Frame(step / inner_scope)\nPer-step temporaries in fold/unfold"]
-            ScopeExit["Scope Exit -> Instant Bump-Pointer Reset\n(No per-value free; drop list walked only for owned heap refs)"]
+        subgraph Slots["0. Registers and 64-bit slots"]
+            Imm["Immediates (Rule MM3.3, CM3.5)\nNo cell: tag in the low byte, fields packed\nin the slot itself (built)"]
+        end
+
+        subgraph ScratchStack["1. Scratch data stack (Rules MM6.1, MM6.2; built in part)"]
+            OuterFrame["Frame(f) of the caller's activation\nCells with a descriptor (tag, reference map);\ncount word = sentinel -1, or none (bare cell, cbbdebb)\nNo RC operations"]
+            ScopeMark["Mark = the top pointer, taken on entry\n(a reset walks back to the mark's chunk)"]
+            InnerFrame["Frame(g) of the callee's activation\nA fold step is its own function, so its\ntemporaries are Frame of the step"]
+            ScopeExit["Return, or self tail call: reset to the mark\nNo per-cell free; a frame cell points only to frame cells\nof its activation or to static cells, so no drop list"]
+            Chunks["Chunks: 4 KiB, each new one twice the last;\nnot aligned to their size (Rule MM6.1 asks for it)"]
             OuterFrame --- ScopeMark
             ScopeMark --- InnerFrame
-            InnerFrame -.->|LIFO Reset| ScopeMark
+            InnerFrame -.->|"reset"| ScopeExit
+            ScopeExit -.-> ScopeMark
         end
 
-        subgraph GrowableStack["2. Growable Stacks (N Stacks)"]
-            GrowableVal["Contiguous Value Under Construction\n(Contiguous Array or Packed Blob)"]
-            NoteGrow["Separated from scratch stack!\nPrevents loop scratch from blocking contiguous growth.\nDoubles chunk and relocates if capacity exceeded."]
+        subgraph GrowableStack["2. Growable stacks (Rule MM6.3): not built"]
+            GrowableVal["Contiguous value under construction\n(contiguous array or packed blob)"]
+            NoteGrow["Separate from the scratch stack, so step scratch\ndoes not block growth; relocates by doubling"]
         end
 
-        subgraph CountedRegion["3. Counted Regions: Region(r)"]
-            RegHeader["Region Descriptor\n[ Total Refcount | Outset Edges {q1, q2} ]"]
+        subgraph CountedRegion["3. Counted regions Region(r) (Rule MM6.4): not built"]
+            RegHeader["Region descriptor\n[ count | outset edges {q1, q2} ]"]
             C1["Chunk 0 (4 KiB)"]
             C2["Chunk 1 (8 KiB)"]
             C3["Chunk 2 (16 KiB)"]
             RegHeader --> C1
             C1 --> C2
             C2 --> C3
-            NoteCR["No headers on individual cells!\nInterior pointers are masked to find descriptor.\nEntire tree freed in one stroke when count reaches 0."]
+            NoteCR["No count per cell; an interior pointer is masked\nto find the descriptor; freed whole at count 0.\nToday M10's Region values are heap cells"]
         end
 
-        subgraph PerceusHeap["4. Perceus Heap"]
-            HeapCell1["Heap Cell [Header: RC, Tag] | Payload"]
-            HeapCell2["Heap Cell [Header: RC, Tag] | Payload"]
-            ReusePool["Reused in-place via FBIP"]
+        subgraph PerceusHeap["4. Perceus heap (Rule PR3.1; built)"]
+            HeapCell1["Heap cell: header 16 bytes\n[ rc i64 | tag u16 | block words u16 | refs u32 ]\nthen one 8-byte slot per field"]
+            FreeLists["Free list per block size, up to 16 words,\nfed by 256 KiB chunks; larger cells from malloc (accc4fc)"]
+            ReusePool["Reused in place (FBIP): without a test when\nexclusively owned, after rc == 1 otherwise"]
+            FreeCell["free_cell: children whose count reaches 0 wait on\na work list, so any shape is freed in bounded native stack (b746e8d)"]
+            HeapCell1 --- FreeLists
+            HeapCell1 --- ReusePool
+            HeapCell1 --- FreeCell
+        end
+
+        subgraph StaticData["5. Static data (built)"]
+            StaticCell["Constant cells: strings, variants without fields,\nclosures without captures; count word = sentinel -1"]
         end
     end
+
+    Runtime["fixed_rt.c compiled to bitcode and linked into the program before\noptimisation (07d2a7f): fx_dup, fx_drop's fast path, the reuses and\nallocation are inlined; counters only with ship --stats (32b1a32)"]
+    Runtime -.-> PerceusHeap
+    Runtime -.-> ScratchStack
+
+    classDef notBuilt fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#555
+    class GrowableVal,NoteGrow,RegHeader,C1,C2,C3,NoteCR notBuilt

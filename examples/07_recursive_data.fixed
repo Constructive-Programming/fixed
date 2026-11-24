@@ -2,8 +2,9 @@
 // Recursive data types, recursion schemes, and binary search trees.
 //
 // Demonstrates:
-//   - Functions in Fixed are NOT recursive — only data/capabilities are
-//   - All recursion driven by fold (catamorphism) and unfold (anamorphism)
+//   - Functions are total unless they declare `Diverge`: recursion goes
+//     through fold (catamorphism), unfold (anamorphism) and para, or calls
+//     itself only on a part of a parameter bound by a `match`
 //   - Catamorphism: collapse a structure bottom-up (fold)
 //   - Anamorphism: build a structure top-down from a seed (unfold)
 //   - Hylomorphism: unfold then fold (fused — intermediate structure eliminated)
@@ -11,6 +12,10 @@
 //   - Recursive data type with Self in two constructor positions (Tree)
 //   - Building a binary search tree (insert, search, traversals)
 //   - match for data types (Tree, Expr, Nat, Ordering) — all concrete
+//
+// This example does not compile yet: the compiler reports errors on names
+// the prelude does not provide yet (`max`, `concat`, `foldLeft`, `toF64`
+// of `u64`; T001) (README, "Status").
 
 use std.io.Console
 

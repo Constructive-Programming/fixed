@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.5
+**Status:** Draft v0.3.6
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-11-21
+**Last revised:** 2026-11-24
+
+**Changes from v0.3.5.** Pointers to the owner's decisions of 2026-11-24 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24); no rule changes. §4.9 records the decided, not built, constants `max` and `min` of each integer type (item 8) and the parsing of numbers in the standard library (item 12). §4.14 says that a `List`'s generated `length` performs nothing, as a stand-in until `spec/effects.md` Rule E3.6.e.1 is built (item 4, as built).
 
 **Changes from v0.3.4.** New §4.14: `cap Sequencing`, as the prelude declares it, since `spec/type_system.md` Rule 5.10 builds list literals through it. §4.9 says that `i128` and `u128` do not satisfy `Numeric` in the compiler yet. §5: the prelude gives `List satisfies Sequencing` its bodies already; `inspect` and `trace` are not built.
 
@@ -318,6 +320,8 @@ All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32
 
 **Built today.** The prelude's `Numeric` declares the seven arithmetic members with the rows above, and the `wrapping…` and `saturating…` members, which the compiler provides on the primitive types, directly and through tables. The `checked…` members are not declared: the backend does not compile capability default bodies yet (`spec/effects.md` §3.6, "Built today"). The language has no 128-bit integers (owner's decision, fourth round of P6): the widest integer has 64 bits. The names `i128` and `u128` are reserved; a program that uses one, as a type or as a name it declares, gets `error[T032]: i128 is reserved; the widest integer type is i64`. They return when the layout of values wider than one slot is built and measured (`spec/compilation_model.md` OQ-CM7), unless ranges carried by types answer the need first (`spec/type_system.md` OQ-T3).
 
+Decided 2026-11-24, not built (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24): the prelude gets the constants `max` and `min` of each integer type (item 8). Parsing numbers leaves the prelude: the standard library gets `cap Parseable` with a satisfaction for every numeric type, which accepts decimal digits only, the whole string, leading zeros included, and for a signed type one leading `-`; `builtin.parseU64` goes, and `String` gets `trim` (item 12).
+
 ### 4.10 `cap Show`
 
 ```
@@ -432,7 +436,7 @@ pub cap Sequencing:
     Self.fn empty -> Self
 ```
 
-An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). The requirement `length` declares `Overflow` (owner's decision of 2026-11-21), because the prelude's body counts with `n + 1` on `u64` in a `fold`; the prover removes the effect at a call where it shows the count fits (`spec/effects.md` Rule E3.6.e.1). The other requirements declare no row. Built today: a call of a `List`'s `length` is taken as the generated member of `spec/effects.md` Rule E3.6.g and performs nothing (owner to confirm, `spec/effects.md` §3.6, "Built today").
+An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). The requirement `length` declares `Overflow` (owner's decision of 2026-11-21), because the prelude's body counts with `n + 1` on `u64` in a `fold`; the prover removes the effect at a call where it shows the count fits (`spec/effects.md` Rule E3.6.e.1). The other requirements declare no row. Built today: a call of a `List`'s `length` is taken as the generated member of `spec/effects.md` Rule E3.6.g and performs nothing, as a stand-in until Rule E3.6.e.1 is built (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 4, as built).
 
 ## 5. Prelude satisfactions
 

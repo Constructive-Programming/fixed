@@ -1,10 +1,12 @@
 # Fixed Pattern Matching
 
-**Status:** Draft v0.3.2
+**Status:** Draft v0.3.3
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
-**Last revised:** 2026-11-21
+**Last revised:** 2026-11-24
 
-**Changes from v0.3.1.** §8.1 no longer says that a function cannot call itself: structural recursion is admitted (`spec/type_system.md` Rule 7.4.h). Its example declares `Overflow` (`spec/effects.md` §3.6, specified and not built). §3.3 says what is built.
+**Changes from v0.3.2.** Statements of what is built, checked against the compiler at `ac2907f`. Rule M3.5 records the owner's decision of 2026-11-24 that `(p,)` is `T031`, not built; otherwise no rule changes. New "Built today" paragraphs for tuple patterns and parenthesised patterns (§3.5), struct-destructure patterns (§3.6), refutable `let` patterns (§4), or-patterns (§5.5), guards (§5.6), exhaustiveness (§6.1) and the lowering of `match` (§8.4). §3.5 drops the one-element tuple and the three-element tuple from its example: a tuple has two elements (`spec/type_system.md` Rule 5.12), and `(p,)` is `T031` by the owner's decision of 2026-11-24 (not built).
+
+**Changes from v0.3.1.** §8.1 no longer says that a function cannot call itself: structural recursion is admitted (`spec/type_system.md` Rule 7.4.h). Its example declares `Overflow` (`spec/effects.md` §3.6, then specified and not built; built in part since, `docs/baselines/runtime-2026-11-24-arithmetic.md`). §3.3 says what is built.
 
 **Changes from v0.3.** Applies the rulings of the consistency review of 2026-11-20 (amendments in P6): in generic code a `match` reads the variant through the accessor `T.variant` (§8.4); examples destructure the data type `Tuple`, not the capability `Pair`.
 
@@ -107,13 +109,16 @@ match d:
 
 ```
 let (a, b) = pair                                 // 2-tuple binding
-let (single,) = unitTuple                         // 1-tuple binding (mandatory trailing comma)
-match triple:
-    (0, _, _) => "starts with 0"
-    (_, _, last) => last
+match pair:
+    (0, _) => "starts with 0"
+    (_, last) => last
 ```
 
-**Rule M3.5 (Tuple arity):** the tuple pattern's arity must match the scrutinee's tuple arity. A 2-element tuple cannot be matched by a 3-element pattern. Note the mandatory trailing comma in 1-element tuples (per grammar `TupleExpr` / `TuplePattern`).
+**Rule M3.5 (Tuple arity):** the tuple pattern's arity must match the scrutinee's tuple arity. A tuple has exactly two elements (`spec/type_system.md` Rule 5.12): a tuple pattern of three or more elements is `error[T031]`. Parentheses around one pattern without a comma group it: `(p)` is `p`, and `()` is the unit pattern.
+
+The owner decided on 2026-11-24 that a one-element tuple `(p,)` is to be `T031` too, and that the grammar keeps the form so that the message can be given (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 11). Not built: the compiler accepts `(e,)` and `(p,)` as a tuple of one element.
+
+**Built today.** `T031` for three or more elements; `(p)` as grouping and `()` as the unit pattern (`ExprParsers.parsePattern`, `docs/decisions/P0-spec-review-2026-11-20.md` §4).
 
 ### 3.6 Struct-destructure patterns
 
@@ -127,6 +132,8 @@ let Config { host, port, debug: d } = cfg     // shorthand: `host` ≡ `host: ho
 **Rule M3.6.a (Coverage):** every field of the data type's single variant must appear in the pattern, **or** the pattern must end with `..` to ignore unmentioned fields. The `..` may appear alone (`Foo { .. }` matches without binding any field) or after named patterns (`Foo { x, y, .. }` binds `x` and `y`, ignores the rest). Per the grammar `StructFieldList`, `..` always appears last. (v0.4.3.)
 
 **Rule M3.6.b (Type restriction):** struct-destructure patterns apply only to single-variant `data` types (declared either as `data T(field1, field2, ...)` or as `data T:` followed by a single-variant body with the same name as the type). Multi-variant data types require variant patterns (§3.4).
+
+**Built today** (`docs/decisions/P0-spec-review-2026-11-20.md` §4). Struct-destructure patterns parse, in `match` and in `let`. A field left out without `..` is `T006` (Rule M3.6.a). A type whose one variant does not have the type's name is `T001` (Rule M3.6.b). The backend lowers the pattern as the variant pattern of the type's one variant.
 
 ### 3.7 Pattern types
 
@@ -150,6 +157,8 @@ Every pattern has a **pattern type** equal to the scrutinee position's type. The
 - Struct-destructure pattern — irrefutable (single-variant data, all fields named).
 
 **Rule M4.3 (Irrefutability obligation in `let`).** A `let Pat = Expr` binding requires `Pat` to be irrefutable. Refutable patterns in `let` are a compile error: `error[E090]: refutable pattern in let binding`. To handle refutable bindings, use `match`.
+
+**Built today.** Not built: `E090`. The typer accepts a refutable `let` pattern; the backend then reports `B005`, which it gives to every variant pattern and literal pattern in a `let` (`Lower.bindPattern`; a struct pattern is lowered).
 
 ## 5. Match expressions
 
@@ -218,6 +227,8 @@ match opt:
 
 **Rule M5.5.c (Arity).** Or-patterns are not patterns (they cannot appear in `let`, struct-destructure field positions, or handler clauses). They appear only at the top level of a `MatchCase` per the grammar.
 
+**Built today.** Or-patterns parse and are typed. Not built: `E095` (the typer accepts alternatives that bind different names), and or-patterns in the backend, which reports `B005` for every one.
+
 ### 5.6 Guards (Rule M5.6)
 
 A match case may carry an optional **guard** — an `if`-suffixed boolean expression that the case requires to be true after the pattern matches:
@@ -238,6 +249,8 @@ match value:
 **Rule M5.6.d (Effects in guards).** Guards may perform effects, contributing them to the match expression's effect row (per Rule M5.3). However, guards run during pattern dispatch, before the case body — implementations should keep guards inexpensive. There is no compiler restriction on guard effects in v0.4.3, but stylistic guidance is to use guards for pure boolean conditions.
 
 **Rule M5.6.e (Exhaustiveness interaction).** A guarded case does **not** fully cover its pattern for exhaustiveness purposes — some values matching the pattern might fail the guard. The exhaustiveness check (§6) treats guarded cases conservatively: a guarded case contributes nothing to the covered space; the residual uncovered space must be covered by subsequent cases (typically a wildcard or unguarded fallback).
+
+**Built today.** Guards parse and are typed, and the exhaustiveness check treats a guarded case as Rule M5.6.e says. A guard that is not a `bool` is `T002`, the compiler's code for a type mismatch, in place of `E094`. Not built: a `match` with guards in the backend, which reports `B005`.
 
 ### 5.7 Or-pattern + guard composition
 
@@ -269,6 +282,8 @@ The typer uses a standard *pattern-matrix algorithm* (Maranget 2008): the residu
 | `data T` (multi-variant) | Every variant has a case (or the variant's pattern is implied by a wildcard / binder). For each variant, its field patterns are jointly exhaustive. |
 | Tuple `(T1, ..., Tn)` | Element-wise: each position's patterns across cases are jointly exhaustive at `Ti`. |
 | Integer / float / string / char | A wildcard or binder case is required (the value space is too large for literal coverage). |
+
+**Built today** (`typer/Patterns.scala`, `docs/decisions/P0-spec-review-2026-11-20.md` §4). The pattern matrix of Rule M6.1 and §6.1, nested patterns included. The compiler reports a non-exhaustive `match` as `T020`, in place of `E091`, and names one value no case matches (`missing case O.S(B.F)`). A type variable, a bound and `!` count as covered. A `match` with a pattern in error is not checked. A handler that misses an operation is `T018` (`handler does not cover Ask.tell`), in place of `E093` (Rule M6.4.c). A `match` with no case after its `:` is one `P001` at the `:` (the grammar's `MatchCaseList` needs one case). Not built: the refinement-aided check of Rule M6.2 and the reachability check of Rule M7.1 (`E092`).
 
 ### 6.2 Exhaustiveness with refinement caps
 
@@ -378,7 +393,11 @@ For non-recursive data, the compiler is free to compile `match` via the auto-der
 
 The compiler's `MatchDesugar` pass (per `docs/plans/implementation-plan.md` Phase 4) compiles `match` via Maranget's decision-tree algorithm. For non-recursive `data`, this strategy is equivalent to a fold-based switch and the implementation may choose either lowering. For recursive data, the decision-tree compilation preserves raw subtree access (per §8.1) — `match` is **not** desugared to `fold` in that case. (The implementation plan's "match → fold" terminology is shorthand for this lowering; it does not imply catamorphic pre-folding.)
 
+**Built today.** There is no `MatchDesugar` pass and no decision tree. The backend lowers a `match` in `backend/Cases.scala`: on a data value, one `Switch` on the variant, whose branch tries the cases that cover that variant in order; on any other value, the cases in order. Recursive subtrees are bound raw, as §8.1 says. A variant pattern below the top of a case (`O.S(B.T)`, or a variant pattern inside a tuple pattern) is `B005`, though the typer accepts it and checks its coverage (§6.1).
+
 Dispatch reads the variant from the value's representation. A cell's tag is unique in the link unit, so a `match` on a cell subtracts the type's base, a link-time constant, before it switches (`spec/compilation_model.md` Rule CM8.8, `spec/memory_management.md` Rule PR3.1). An immediate has no cell: its tag is the low byte of the slot, and a single-variant type has no tag (`spec/compilation_model.md` Rule CM3.5). In generic code, where an instance of a parameterised type may be an immediate or a cell depending on its argument witnesses, the `match` reads the variant through the type's accessor `T.variant(x, witnesses)` (`spec/compilation_model.md` Rule CM3.7).
+
+**Built today** (`backend/EmitLLVM.scala`, `backend/Immediates.scala`). A cell's tag is the index of its variant in its type, a 16-bit word after the count word (at offset 0 in a frame cell without a count word), and the `switch` reads it with no base to subtract: tags unique in the link unit are not built. An immediate's tag is its low byte, and a single-variant immediate has none. The accessors of Rule CM3.7 are not built. An instance of a parameterised type is an immediate at its arguments only in a program whose code reached from `main` has no baseline version; otherwise every such instance is a cell, so generic code never meets an immediate of it (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 13: this stays until the width witnesses and accessors are built).
 
 ## 9. Pattern bindings in `let`
 
@@ -451,4 +470,4 @@ The `return(Pat) => ...` clause's `Pat` is similarly irrefutable, matching the S
 | `spec/properties.md` | Match cases inside `prop` bodies are checked at quantity 0 — same rules apply |
 | `spec/memory_management.md` | Match-bound values' RC and reuse: an exclusively owned scrutinee gives exclusively owned field binders and, if it is a cell, an unconditionally reusable cell (an immediate has no cell, Rule PR6.3); a shared scrutinee gives shared binders (`spec/quantities.md` Rule Q4.1.b) |
 | `docs/references/scala3-compiler-reference.md` | The dotc PatternMatcher transform (`transform/PatternMatcher.scala`) — Maranget's algorithm; reference implementation |
-| `docs/plans/implementation-plan.md` | Phase 3 deliverable: `typer/Exhaustiveness.scala`; Phase 4: `transform/MatchDesugar.scala` |
+| `docs/plans/implementation-plan.md` | Phase 3 deliverable: `typer/Exhaustiveness.scala`; Phase 4: `transform/MatchDesugar.scala`. Built instead in `typer/Patterns.scala` and `backend/Cases.scala` (§6.1, §8.4) |

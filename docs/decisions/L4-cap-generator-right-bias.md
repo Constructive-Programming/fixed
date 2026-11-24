@@ -1,6 +1,7 @@
 # L4 — Right-bias on cap-generator multi-param returns
 
 **Status:** Open. Pick one option.
+**Answered:** `spec/type_system.md` Rule 6.3.2 (§6.3.2, "resolves L4").
 **Affects:** spec/type_system.md Rule 7.4.c, docs/plans/implementation-plan.md "Right-Bias and Ambiguity Resolution."
 
 ## Problem

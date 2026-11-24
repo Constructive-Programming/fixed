@@ -4,7 +4,9 @@ Guaranteed fusion (`spec/type_system.md` Rule 7.4.b.1) and the inlining it bring
 of a fused site (Rule 7.4.b.2), against the base commit `e758b98` (`/var/tmp/fixed-bench/l1.txt`)
 and against the same commit with `--no-fusion`.
 
-- Commits: `5365740` (fusion, and the `Rc` fault review found), and this report
+- Commits: `5365740` (fusion, and the `Rc` fault review found), and this report, on a branch; on
+  `main` they are `2a1baed` and `b3d377c`. The section "Consumers: a fold of a parameter" is
+  `bfef8fe` on `main`.
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S; `clang -O2`
 - Instructions: median of 5 runs (deterministic up to a few dozen). Cycles: minimum of 5 interleaved
   runs, read from the CPU's counters. Allocations and peak RSS: `FIXED_RT_STATS=1`. The base
@@ -98,6 +100,11 @@ one loop step deeper.
   it still read. `Rc` now keeps a count across such a call (`alias_args.fixed`).
 
 ## Open questions for the owner
+
+The owner answered questions 1 to 3 on 2026-11-23
+(`docs/decisions/P6-resolution-round-2026-11-20.md`, "Fusion: three points (2026-11-23)"), and
+adopted the wording of question 3, generic consumers and transformers included, on 2026-11-24
+(round of 2026-11-24, item 18; the generic case is not built).
 
 1. **Effects in a step or `map` function.** Rule 7.4.b.1 says nothing about effects, so as written it
    requires fusing a site whose step prints, which would change the order of output (all steps,

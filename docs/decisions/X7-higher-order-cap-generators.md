@@ -1,6 +1,7 @@
 # X7 — Higher-order cap-generator types
 
 **Status:** Largely resolved by S0.2 (CapType in TypeAtom). Remaining sub-question: cap identity.
+**Answered:** cap identity is `spec/type_system.md` Rule 6.3.1 (§6.3.1, "resolves X7").
 **Affects:** spec/type_system.md §6.3, spec/syntax_grammar.ebnf (already updated).
 
 ## Problem

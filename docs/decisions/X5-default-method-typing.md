@@ -1,6 +1,7 @@
 # X5 — Default cap-method body typing
 
 **Status:** Open. Pick one option.
+**Answered:** `spec/type_system.md` Rule 6.1.1 (§6.1.1, "resolves X5").
 **Affects:** spec/type_system.md §6.1, spec/quantities.md §5.12.
 
 ## Problem

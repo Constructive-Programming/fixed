@@ -5,8 +5,7 @@
 //   - A 6-variant data type (Json) — concrete, matchable variants
 //   - Recursive structure (Json contains List of Json)
 //   - Deep/nested pattern matching on data types
-//   - Show implementation for recursive types
-//   - Effect-based parsing errors
+//   - Pretty-printing a recursive type with its derived fold
 //   - fold for capability destruction (Optional), match for data destruction (Json, List)
 
 use std.io.Console

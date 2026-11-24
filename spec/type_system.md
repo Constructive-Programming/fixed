@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.8
+**Status:** Draft v0.5.9
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.15.
-**Last revised:** 2026-11-21
+**Last revised:** 2026-11-24
+
+**Changes from v0.5.8.** Statements of what is built, checked against the compiler at `ac2907f`. Rule 5.12 records the owner's decision of 2026-11-24 that `(e,)` is `T031`, not built; otherwise no rule changes. Rule 5.1.3 quotes the compiler's `T022` message. §5.6 says that a body under `-> !` must have type `!` and where that is built. Rule 5.12 says that a parenthesised expression or pattern groups. Rule 7.4.b.1: the open questions of the fusion report are decided (round of 2026-11-24, item 18, for condition 1); condition 4 says how an arithmetic effect leaves a step's row. Rule 7.4.b.2: a loop's known step is called directly. Rule 8.4.c: what is built of `E066`.
 
 **Changes from v0.5.7.** Text the compiler or later rules have overtaken. Rule 7.4.b.3 lists `para`, says how it runs for linear data, and says that the loop form of `fold` is built; Rule 7.4.b.1 no longer says that function recursion is not available (Rule 7.4.h). §4.3 no longer names the pair form `using T satisfies C`, withdrawn by Rule 8.4.d. Rule 5.10 cites `spec/stdlib.md` §4.14 for `Sequencing`. The example of §8.5.1 notes that its refinement on `u64` is `E107` as written (`spec/effects.md` Rule E3.6.e). The `fibIter` signature of §5.1 and the examples of Rules 7.4.h and 7.4.j whose arithmetic is not proved in range declare `Overflow` (`spec/effects.md` §3.6, specified and not built).
 
@@ -107,15 +109,15 @@ Reason: a per-value variable would need a witness in every cell. A per-use varia
 **Examples.**
 
 ```
-// `examples/01_basics.fixed:30`  —  N introduced once, referenced twice
+// `examples/01_basics.fixed:35`  —  N introduced once, referenced twice
 fn fibIter(n: N is Numeric) -> N: ...
 //          ^introduces      ^refers
 
-// `examples/05_phantom_types.fixed:110-112`  —  U introduced once, referenced 3x
+// `examples/05_phantom_types.fixed:122`  —  U introduced once, referenced 3x
 fn add(a: is Quantity of U, b: is Quantity of U) -> is Quantity of U: ...
 //                       ^introduces, then 2 refs
 
-// `examples/02_collections.fixed:127-129`  —  N introduced inside the `of`
+// `examples/02_collections.fixed:135`  —  N introduced inside the `of`
 fn sum(numbers: is Folding of (N is Numeric)) -> N: ...
 
 // Cap method type variables introduced by free UPPER_IDENT, no explicit
@@ -264,7 +266,7 @@ Reason: if the convention followed from the body, a change to a body could chang
 
 #### 5.1.3 Operations on a type parameter (Rule 5.1.3)
 
-A value whose type is a type parameter or a choice point has the members of its bounds and nothing else. `show`, `==`, `!=`, `<`, `<=`, `>`, `>=` and `clone` are members of `Show`, `Eq`, `Ord` and `Clone` (`spec/stdlib.md` §4). On a value of an unbounded type parameter, each of them is a type error, `error[T022]: <member> needs a bound on <T>`. Write `T is Show`, `T is Eq`, `T is Ord` or `T is Clone`. The same holds inside a type: `show` on a `List of T` needs `T is Show`, because the derived `Show` of `List` calls the `Show` of its element.
+A value whose type is a type parameter or a choice point has the members of its bounds and nothing else. `show`, `==`, `!=`, `<`, `<=`, `>`, `>=` and `clone` are members of `Show`, `Eq`, `Ord` and `Clone` (`spec/stdlib.md` §4). On a value of an unbounded type parameter, each of them is a type error, `error[T022]`; the compiler prints "`==` on a value of type T needs the bound `Eq`" with the hint "write the bound: `T is Eq`". Write `T is Show`, `T is Eq`, `T is Ord` or `T is Clone`. The same holds inside a type: `show` on a `List of T` needs `T is Show`, because the derived `Show` of `List` calls the `Show` of its element.
 
 A value of an unbounded type parameter can only be moved: bound to a name, passed, returned, stored in a field or captured. Nothing else may be done with it, except to hand it to a diagnostic sink (below).
 
@@ -388,14 +390,16 @@ Two ways to obtain `!`:
 - A function returning `!` — by convention, an effect operation that does not return (e.g., `Fail.fail`).
 
 ```
-// examples/03_option_result.fixed:56  —  `Fail.fail` returns `!`
+// examples/03_option_result.fixed:64  —  `Fail.fail` returns `!`
 effect Fail of E:
     fn fail(error: E) -> !
 
-// examples/11_properties.fixed:138  —  `unreachable` used where `N` is expected
+// examples/11_properties.fixed:165  —  `unreachable` used where `N` is expected
 fn median(...) -> N =
     collection.get(mid).fold((v) -> v, () -> unreachable)
 ```
+
+A body under a written `-> !` must itself have type `!`: `fn f() -> ! = "five"` is `T002` ("expected !, got String; a `-> !` body must not return"). Built for a function body, a capability's default body and a `satisfies` body whose requirement returns `!` (`docs/decisions/P0-spec-review-2026-11-20.md` §4). Not built elsewhere: the unifier still accepts any value where `!` is expected (a lambda given as `() -> !`, an argument for a parameter of type `!`), because the compiler also gives `!` to an expression in error.
 
 ### 5.7 Numeric literal polymorphism (resolves Q10)
 
@@ -512,7 +516,7 @@ Not built: the grammar has had no annotation on an expression before v0.4.14 (`l
 
 ### 5.12 Tuples (Rule 5.12)
 
-**Rule 5.12.** A tuple expression has exactly two elements: `(a, b)` is `Tuple(a, b)`, of type `Tuple of (A, B)` (`spec/stdlib.md` §3.3), and `()` is the unit. A tuple expression, a tuple pattern or a tuple type in value position with three or more elements is `error[T031]: a tuple has two elements; declare a data type with named fields`. The parameter list of a function type (`(A, B, C) -> D`) and the arguments of `of` (`Cap of (A, B, C)`) are lists, not tuples, and are not limited. (Owner's decision, fourth round of P6: "C for now. Let's make Tuple a proper HList … later on"; see OQ-T7.) Built (`T031`), also behind doubled parentheses (`Box of ((A, B, C))`, `((A, B, C)) -> D`).
+**Rule 5.12.** A tuple expression has exactly two elements: `(a, b)` is `Tuple(a, b)`, of type `Tuple of (A, B)` (`spec/stdlib.md` §3.3), and `()` is the unit. A tuple expression, a tuple pattern or a tuple type in value position with three or more elements is `error[T031]: a tuple has two elements; declare a data type with named fields`. The parameter list of a function type (`(A, B, C) -> D`) and the arguments of `of` (`Cap of (A, B, C)`) are lists, not tuples, and are not limited. (Owner's decision, fourth round of P6: "C for now. Let's make Tuple a proper HList … later on"; see OQ-T7.) Built (`T031`), also behind doubled parentheses (`Box of ((A, B, C))`, `((A, B, C)) -> D`). The owner decided on 2026-11-24 that a one-element tuple `(e,)` or `(p,)` is to be `T031` too, with the message "a tuple has exactly two elements", and that the grammar keeps the form so that the message can be given (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 11). Not built: the compiler accepts `(e,)` and `(p,)` and types them as a tuple of one element. Parentheses around one expression or pattern without a comma group it, and `()` is the unit, as an expression and as a pattern (built).
 
 ## 6. Capability declarations
 
@@ -582,7 +586,7 @@ cap Optional:
 `cap A extends B + C` declares that any type satisfying `A` must also satisfy `B` and `C`. All members of `B` and `C` are inherited by `A`.
 
 ```
-cap Optional extends Functor + Folding: ...    // examples/02_collections.fixed:60
+cap Optional extends Functor + Folding: ...    // examples/02_collections.fixed:58
 ```
 
 **Rule 6.2 (Diamond resolution).** If `A` inherits the same member name from two different parents `B` and `C`, the inherited member's signatures must be compatible (one must be a subtype of the other under §7's subtyping). If they are not compatible, `A` must declare an explicit member of that name with a fresh signature.
@@ -1048,15 +1052,15 @@ The compiler iterates `step` until no recursive seeds remain. The combination of
 2. That result is used once (quantity 1, `spec/quantities.md` §5): nothing else observes it. Exclusive ownership is not required, because the structure is never built.
 3. Both calls resolve to auto-derived `fold` / `unfold` (Rules 7.4.a, 7.4.b) of a data type that is statically known at the call site. The left fold that the prelude's `Folding` gives a list (`xs.fold(init, (acc, x) -> …)`, `spec/stdlib.md` §4.7) counts as auto-derived here (owner's decision, 2026-11-23), as does the catamorphism of Rule 7.4.a.
 
-4. The step of the `unfold`, and the function of every `map` between it and the `fold`, have an empty effect row (owner's decision, 2026-11-23). With an effect there, fusion would change the order in which effects are performed: unfused, every step runs before the fold starts; fused, they alternate. The fold's own functions may have effects. Integer arithmetic in a step therefore must be proved in range or the site is not fused, once the arithmetic effects of `spec/effects.md` §3.6 are built; an `unfold` whose termination is not established has `Diverge` in its row (Rule 7.4.i) and is likewise not fused.
+4. The step of the `unfold`, and the function of every `map` between it and the `fold`, have an empty effect row (owner's decision, 2026-11-23). With an effect there, fusion would change the order in which effects are performed: unfused, every step runs before the fold starts; fused, they alternate. The fold's own functions may have effects. A step or `map` function whose integer arithmetic can overflow or divide by zero performs `Overflow` or `DivideByZero` (`spec/effects.md` §3.6), so it is fused only when its row is empty again: the prover removes the effect (`spec/effects.md` Rule E3.6.e), or the function handles the effect itself (owner's decision, 2026-11-23: `docs/decisions/P6-resolution-round-2026-11-20.md`, "Fusion: three points (2026-11-23)"). An `unfold` whose termination is not established has `Diverge` in its row (Rule 7.4.i) and is likewise not fused.
 
 Outside this class the compiler is permitted, but not required, to fuse.
 
-Built (`backend/Fusion.scala`, `docs/baselines/runtime-2026-11-23-fusion.md`): a derived `unfold`, or a call of a monomorphic, non-recursive function whose body is `let`s without effects and calls, then one such `unfold` (inlined first), or one derived `map` of its parameter over such a producer (a transformer, inlined first), whose result, used once in the same function, a derived `fold` or the left fold of a list consumes (the left fold possibly through derived `map`s of a list), either in that function or in a monomorphic, non-recursive function it is passed to, which consumes that parameter so and uses it nowhere else, after `let`s without effects (a consumer, inlined at the call only where its fold then fuses; 2026-11-23, later), when the step and the `map` functions are lambdas with an empty effect row or function values whose type has none. Not built: a right `fold` of linear data whose recursive variant holds more than `Self` (a list's), which has no fused form within Rule 7.4.b.3 without an allocation per element; a `fold` of data that mentions itself other than as `Self`; `map`s before a derived `fold`; a nested `fn` as step or `map` function; and the technical conditions of the report's condition 5, which no benchmark or test program meets. `--no-fusion` turns fusion off, against the rule, for measurement. Open questions on effects, panics and the wording of condition 1: the report, "Open questions for the owner". A step or `map` function with an effect, an arithmetic one included, is not fused (condition 4). A step or `map` function with integer arithmetic has an empty row in two ways: the static prover proves its operations in range, or it handles the effect itself and is total again (`arithmeticOrNone`, `arithmeticOrError`, or, for `+`, `-`, `*` and negation, a `wrapping…` or `saturating…` member in place of the operator; their `/` and `%` still need a divisor proved nonzero or a handler); `docs/baselines/runtime-2026-11-24-arithmetic.md`, "Fusion". The prover's premises include the range of the elements a `map` function receives, where the list's builder is in view (`spec/effects.md` Rule E3.6.d, item 4): `upto(n).map((x) -> x + 1)` fuses, and `upto(n).map((x) -> x * 3)` fuses under a condition that bounds `n`; a `map` over a parameter does not see its elements (`docs/baselines/runtime-2026-11-24-ranges.md`).
+Built (`backend/Fusion.scala`, `docs/baselines/runtime-2026-11-23-fusion.md`): a derived `unfold`, or a call of a monomorphic, non-recursive function whose body is `let`s without effects and calls, then one such `unfold` (inlined first), or one derived `map` of its parameter over such a producer (a transformer, inlined first), whose result, used once in the same function, a derived `fold` or the left fold of a list consumes (the left fold possibly through derived `map`s of a list), either in that function or in a monomorphic, non-recursive function it is passed to, which consumes that parameter so and uses it nowhere else, after `let`s without effects (a consumer, inlined at the call only where its fold then fuses; 2026-11-23, later), when the step and the `map` functions are lambdas with an empty effect row or function values whose type has none. Not built: a right `fold` of linear data whose recursive variant holds more than `Self` (a list's), which has no fused form within Rule 7.4.b.3 without an allocation per element; a `fold` of data that mentions itself other than as `Self`; `map`s before a derived `fold`; a nested `fn` as step or `map` function; and the technical conditions of the report's condition 5, which no benchmark or test program meets. `--no-fusion` turns fusion off, against the rule, for measurement. The report's open questions are decided: effects by condition 4; panics by the arithmetic effects, which a step must not have in its row (condition 4, owner's decision of 2026-11-23); the wording of condition 1 by the owner's decision of 2026-11-24 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 18), which adopts the report's proposed wording with consumers and transformers ("Consumers: a fold of a parameter", "Rule 7.4.b.1, condition 1"), generic ones included. That wording is not yet in condition 1 above. Built: monomorphic consumers and transformers only; the generic case is not built. A step or `map` function with an effect, an arithmetic one included, is not fused (condition 4). A step or `map` function with integer arithmetic has an empty row in two ways: the static prover proves its operations in range, or it handles the effect itself and is total again (`arithmeticOrNone`, `arithmeticOrError`, or, for `+`, `-`, `*` and negation, a `wrapping…` or `saturating…` member in place of the operator; their `/` and `%` still need a divisor proved nonzero or a handler); `docs/baselines/runtime-2026-11-24-arithmetic.md`, "Fusion". The prover's premises include the range of the elements a `map` function receives, where the list's builder is in view (`spec/effects.md` Rule E3.6.d, item 4): `upto(n).map((x) -> x + 1)` fuses, and `upto(n).map((x) -> x * 3)` fuses under a condition that bounds `n`; a `map` over a parameter does not see its elements (`docs/baselines/runtime-2026-11-24-ranges.md`).
 
 **Rule 7.4.b.2 (Guaranteed specialisation).** When an argument of an auto-derived `fold` or `unfold` of a statically known data type is a lambda or a statically known function, the compiler **must** compile the call with that argument inlined: no closure allocation and no indirect call per step.
 
-Built at a fused site (Rule 7.4.b.1): a lambda built in the same function (or in the inlined function) as step, `map` function or fold function is inlined into the loop, and a layer the step returns as a constructor is never a cell; the closure is not allocated where the call was its only use. Another function value (a parameter, a nested `fn`) is called through its closure, and a step's layer is then a cell, read and dropped each step. A named top-level function is not a value the backend lowers today, so that case of the rule does not arise. Also built at an `unfold` that is not fused, of a branching tree (recursive fields all `Self`, a variant with two or more of them), whose step is such a lambda: the step is inlined into a recursive function that builds each node from the constructor it returns, so no layer is a cell. Not built at another `unfold` or `fold` that is not fused (a list's `unfold`, whose derived form is a loop): each step is still a closure call.
+Built at a fused site (Rule 7.4.b.1): a lambda built in the same function (or in the inlined function) as step, `map` function or fold function is inlined into the loop, and a layer the step returns as a constructor is never a cell; the closure is not allocated where the call was its only use. Another function value (a parameter, a nested `fn`) is called through its closure, and a step's layer is then a cell, read and dropped each step. A named top-level function is not a value the backend lowers today, so that case of the rule does not arise. Also built at an `unfold` that is not fused, of a branching tree (recursive fields all `Self`, a variant with two or more of them), whose step is such a lambda: the step is inlined into a recursive function that builds each node from the constructor it returns, so no layer is a cell. Not built at another `unfold` or `fold` that is not fused (a list's `unfold`, whose derived form is a loop): the closure is still built and passed. Where such a loop's step is a lambda built by the caller, the loop is copied for that step and calls a typed copy of the lambda's code directly, which `clang` may inline, so there is no indirect call per step (`c532b0f`; `spec/memory_management.md` §10.6); otherwise each step is a closure call.
 
 These two guarantees are **mandatory specialisations** (`spec/compilation_model.md` Rule CM5.5). They are part of code generation, not of profile-guided optimisation: they are not charged to the clone budget and hold in every build mode, including `--no-specialise`. In a baseline version whose data type is a type parameter, the data type is not statically known and neither guarantee applies; in a clone of it for a known type both apply again.
 
@@ -1500,7 +1504,7 @@ An unnamed one is `error[E066]: <type> already satisfies <capability>; add `as X
 4. A specialised version in which it is selected calls its bodies in place of the machine instruction. Code where it is not selected is unchanged.
 5. Selecting it is the stated intent of the program and gives no warning.
 
-Not built: the compiler today accepts an unnamed body on a scalar and uses it in part (`docs/decisions/P0-spec-review-2026-11-20.md` §4). (Owner's decision, fourth round of P6.)
+Built: `E066` for an unnamed satisfaction of a pair the compiler provides or the prelude declares, also without a body; the declaration is then not checked further (`docs/decisions/P0-spec-review-2026-11-20.md` §4). Not built: named satisfactions (`as X` after `satisfies` is `P001`) and `using`, so the message of `E066` names a form that does not parse yet, and items 1 to 5. A derived satisfaction of a prelude data type is not covered: `Order satisfies Show` is accepted and its body used. (Owner's decision, fourth round of P6.)
 
 ### 8.5 Constructor resolution
 

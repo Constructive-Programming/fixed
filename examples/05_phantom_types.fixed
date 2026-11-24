@@ -175,7 +175,7 @@ fn main() -> () with Console =
     let door = lock(door)             // Door of Locked
 
     // This would be a compile error:
-    // let door = open(door)  // ERROR: expected Door of Unlocked, found Door of Locked
+    // let door = open(door)  // T002: open takes a Door of Unlocked, not a Door of Locked
 
     Console.printLine(inspect(door))
 

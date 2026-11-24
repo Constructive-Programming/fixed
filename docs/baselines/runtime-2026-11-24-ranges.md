@@ -59,7 +59,10 @@ unchanged in `--no-specialise`), load.
   upto(n)` is not itself a builder), an `unfold` whose step builds `Cons` in more than one place,
   a `map` whose function is not a lambda, `foldRight` and the derived `fold`.
 - A builder is seen only at calls typed after it: bodies are typed in declaration order, so a
-  builder declared after its caller gives no premise (pinned by a test).
+  builder declared after its caller gives no premise (pinned by a test). The owner decided on
+  2026-11-24 that typing and proving repeat until no row changes, so that a row does not depend on
+  the order of declarations (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of
+  2026-11-24, item 7; not built).
 - Refinements as premises and `E107`: still not built, as in `final`.
 
 ## Measured tables

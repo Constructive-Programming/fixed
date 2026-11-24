@@ -1,8 +1,10 @@
 # Fixed Diagnostics: `inspect`, `trace` and Printing Values
 
-**Status:** Draft v0.1.3
+**Status:** Draft v0.1.4
 **Specifies:** the diagnostic channel, the two prelude declarations that write to it (`inspect`, `trace`), interpolation of values into a diagnostic message, what a printed value looks like, how build modes treat diagnostics, and where the printer gets the names it prints.
-**Last revised:** 2026-11-21
+**Last revised:** 2026-11-24
+
+**Changes from v0.1.3.** Statements of what is built, checked against the compiler at `ac2907f`; no rule changes. §1 adds `W060` for a program's own `inspect` or `trace` to what is not built.
 
 **Changes from v0.1.2.** §1 says what is built: the type error for `show`, `==` and `clone` on an unbounded type parameter (`T022`), and not the sinks. Rule DG3.5 names the command that makes a release build, `fixed release`.
 
@@ -30,7 +32,7 @@ It does **not** specify:
 - Logging as program behaviour. A program that must write a log writes it through an effect (`spec/effects.md`), with a value it formats itself through `Show`.
 - The surface grammar. `inspect` and `trace` are applications, and interpolation is a form of string literal; the productions belong in `spec/syntax_grammar.ebnf`.
 
-**Built today.** `show`, `==` and `clone` on a value of an unbounded type parameter are type errors (`T022`, P6 D10). Not built: `inspect`, `trace`, interpolation in a sink, the diagnostic channel, stripping in a release build, and the type table of Rule DG3.6 (`docs/plans/implementation-plan.md`, Phase 4.2, items 5 and 8).
+**Built today.** `show`, `==` and `clone` on a value of an unbounded type parameter are type errors (`T022`, P6 D10). Not built: `inspect`, `trace`, `W060` for a program's own `inspect` or `trace`, interpolation in a sink, the diagnostic channel, stripping in a release build, and the type table of Rule DG3.6 (`docs/plans/implementation-plan.md`, Phase 4.2, items 5 and 8).
 
 ## 2. Dependencies
 

@@ -1,5 +1,6 @@
 // Temporaries that never leave their step: a record of three u64 (too wide for a slot) built,
-// read and dropped once per step. Measures placement of values that do not escape (frames).
+// read and dropped once per step. Measures placement of values that do not escape: each record is
+// placed on the step's frame, and no record is allocated on the heap.
 // Size: n records of three u64, each used once; input: n (2,000,000)
 use std.io.Console
 

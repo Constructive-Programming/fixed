@@ -229,10 +229,10 @@ Three questions left open by the earlier rounds and by `docs/decisions/P0-spec-r
 ## Open after this round
 
 - The exact bit layout of immediates and the tag table (D7, D11).
-- Whether `named` is the keyword (D12).
+- Whether `named` is the keyword (D12). Decided (fourth round, below): the keyword is `as`, and `named` is withdrawn.
 - The 8-byte header (D7).
-- The suspected fault behind the ownership-clone measurement (D15).
-- About 4% on `list_pipeline` and `records` against `main` is unexplained; `fx_drop` still recurses on children other than the last.
+- The suspected fault behind the ownership-clone measurement (D15). Answered: there is none (`docs/baselines/runtime-2026-11-23-debts.md` §1, OQ-CM16).
+- About 4% on `list_pipeline` and `records` against `main` is unexplained; `fx_drop` still recurses on children other than the last. Answered: the 4% does not reproduce (`docs/baselines/runtime-2026-11-23-debts.md` §2, OQ-CM17); `fx_drop` runs in bounded native stack for every shape since `b746e8d`.
 - OQ-CM1 is closed by D13; OQ-CM5 by D12; OQ-CM8 by D9; OQ-CM4 and OQ-T2 by D3.
 
 ### Derived `Functor` (fourth round, 2026-11-21)
@@ -331,7 +331,7 @@ Built: the prelude's own scope, syntax and derivation naming the prelude, no der
 - Owner: "confirm all 5". `Diverge` has no operations and no handler; a function with it is not total (no proof by enumeration over it, never a fork site, cost bound per step); a mutual cycle is structural only if every call on it passes a strict sub-value; structural recursion takes one native frame per level; an `unfold` whose termination is not `proved` or `assumed` has `Diverge` in its row (Rules 7.4.h and 7.4.i).
 - Release build: the owner first chose a flag, then replaced it ("No, sorry, let's do B"): a separate command. `fixed ship` builds the development executable, `fixed release` the release executable; there is no `--release` flag.
 - `assume`: spelling `assume prop name: …` confirmed. "The keyword simply states the program wishes to treat the property as if it were proven." The compiler relies on `proved` and `assumed`, not on `tested` or open; evidence is reported separately and may be anything. `fixed verify` still tests an assumed prop: a proof gives a warning that `assume` is unnecessary (`W108`); a counterexample gives a warning, not an error (`W109`), and the prop stays relied on.
-- Owner, on the consequences of "No deferred sites" and of Rule 7.4.j: the removal of the resolution level "`using` in the application root" is accepted; `satisfies` bodies stay ordinary functions under Rule 7.4.h; default bodies of two capabilities that extend one base are checked together. Still to be settled: whether a cycle among default bodies is an error when a satisfaction would break it.
+- Owner, on the consequences of "No deferred sites" and of Rule 7.4.j: the removal of the resolution level "`using` in the application root" is accepted; `satisfies` bodies stay ordinary functions under Rule 7.4.h; default bodies of two capabilities that extend one base are checked together. Still to be settled: whether a cycle among default bodies is an error when a satisfaction would break it (decided below: "Reading 1", Rule 7.4.j, and OQ-T6).
 - Anonymous result in a requirement: owner chose "A". A requirement `fn keys -> is Sequencing of Key` in a `cap` is one choice point, shared by every satisfaction of the capability and bound once at application link; each satisfaction builds the result through the bound's constructors. A capability whose satisfactions need different result types names the type as a member (as `Part` and `Key` are).
 - Cycle among default bodies: owner chose "Reading 1, with the possibility of reading 2 in the future". The check reads the capability alone (Rule 7.4.j); a per-satisfaction check is open question OQ-T6.
 - Naming an unnamed satisfaction: owner replaced the pair form. "Instead of a pair form we can introduce an automatic name 'Derived'.DataRef.CapRef, e.g. 'DerivedMoneyOrd'." `spec/type_system.md` Rule 8.4.d; `SatisfactionRef` is a name only.

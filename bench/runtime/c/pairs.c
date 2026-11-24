@@ -1,7 +1,7 @@
 /* pairs.fixed: a list of n (u32, u32) pairs kept, r times mapped to a fresh list of optional u32 and
  * summed, and its second fields summed. The pair and the optional value are inline in their list
- * nodes, as C writes them; in Fixed each is a heap cell of its own until tuples and `Maybe` of a
- * scalar are immediates. `narrow` (a counted conversion in Fixed, which has none) is a cast. */
+ * nodes, as C writes them. In Fixed's default build each is an immediate in its list cell too;
+ * with `--no-specialise` each is a heap cell of its own. `narrow` (a counted conversion in Fixed, which has none) is a cast. */
 #include "bench.h"
 
 struct pairs { uint32_t first, second; struct pairs *tail; };

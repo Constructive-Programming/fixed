@@ -1,76 +1,75 @@
 # Capabilities, not data
 
-The core move of Fixed: functions declare what their arguments can
-*do*, not which container holds them. No `List`, `Vec` or `Array`
-appears anywhere — only capabilities, and the compiler chooses the
-representation ([`spec/type_system.md` §6](../type_system.md)).
+Functions in Fixed declare what their arguments can *do*, not which
+container holds them. The signature names capabilities, and the
+compiler is to choose the representation
+([`type_system.md` §6](../type_system.md)). Representation selection
+is specified and not built yet.
 
 ## Ask for the capability
 
 A bound `is Folding of (N is Numeric)` admits any collection that can
-fold — linked list, array, tree, anything:
+be folded:
 
 ```fixed
-// Works on ANY collection — linked list, array, tree, anything
-fn sum(numbers: is Folding of (N is Numeric)) -> N {
+fn sum(numbers: is Folding of (N is Numeric)) -> N with Overflow =
     numbers.fold(0, (acc, x) -> acc + x)
-}
 ```
 
-The same function sums a cons-list and a contiguous array; nothing
-about `sum` changes. Numeric polymorphism comes along for free: `N is
-Numeric` works for `u64`, `i64`, `f64`.
+This compiles. Called on `[1, 2, 3]` it gives `6`, and on
+`[1.5, 2.0]` it gives `3.5`. Integer `+` performs the effect
+`Overflow` when the result leaves the range of the type
+([`effects.md` §3.6](../effects.md)), so generic code over
+`N is Numeric` declares it.
 
-`is` bounds stack with `+`, and `Self.fn` declarations make a
-capability *constructible*, not just consumable:
+A capability can declare constructors with `Self.fn`, so code can
+build values of it as well as read them. These two declarations are
+taken from `examples/02_collections.fixed`, which type-checks; the
+backend does not compile that example yet:
 
 ```fixed
 cap Sequencing:
     fn head -> is Optional of Part
+    fn init -> Self
     fn tail -> Self
+    fn last -> is Optional of Part
     Self.fn cons(h: Part, t: Self) -> Self
 
 cap Optional extends Functor + Folding:
     Self.fn some(value: Part) -> Self
     Self.fn none -> Self
-    fn fold(on_some: Part -> R, on_none: () -> R) -> R
+    fn fold(onSome: Part -> R, onNone: () -> R) -> R
+    fn isDefined -> Boolean
+    fn orElse(e: Self) -> Self
 ```
 
-Construction through the capability (`Optional.some(x)`) is resolved
-to the concrete data type at the call site via `satisfies` — see
+A call such as `Optional.some(x)` builds a value of a data type that
+provides the capability through `satisfies`; see
 [Error handling](error-handling.md).
 
 ## Bundle capabilities
 
-`type` aliases name capability bundles. They are pure aliases — no new
-type, no wrapper:
+A `type` alias names a bundle of capabilities. It is an alias only:
+it creates no new type and no wrapper. From
+`examples/02_collections.fixed`:
 
 ```fixed
 type ArrayLike = Sequencing + RandomAccess + Sized + Empty
-
-// Requires index-based access — compiler SHOULD choose a contiguous representation
-fn binary_search(
-    sorted: C is ArrayLike of (A is Ordered),
-    target: A,
-) -> is Optional of u64 {
-    ...
-}
+type Collection = Sequencing + Functor + Folding + Filtering + Empty
 ```
 
-The bundle is the *representation hint*. Request `Sequencing + Folding`
-and the compiler may choose a linked list; add `RandomAccess + Sized`
-and it should choose a contiguous array, because the capability set
-narrows the representation space ([`spec/type_system.md`
-§6.5](../type_system.md)). Ask for exactly what you use — the weakest
-bound admits the most implementations and gives the compiler the
-freest hand.
+In that example, `binarySearch` takes `sorted: C is ArrayLike of (A is Ord)`.
+The specification lets the capability set narrow the representation:
+with `Sequencing + Folding` the compiler may choose a linked list, and
+with `RandomAccess + Sized` it should choose a contiguous array
+([`type_system.md` §6.5](../type_system.md)). This is specified and
+not built. The weakest bound admits the most representations.
 
 ## Capabilities vs data
 
-Use `data` only when you need concrete, matchable variants — sums with
-named constructors, like a JSON AST or an expression tree. Even then,
-consume them with the *auto-derived* `fold` where you can, and reach
-for `match` only when the shapes genuinely matter:
+Use `data` when you need a closed set of variants that you can match,
+such as a JSON tree or an expression tree. A `data` type gets a
+derived `fold`; use `match` where the shape of a value matters.
 [Working with JSON](working-with-json.md) shows both in one program.
 
 > Source: [`examples/02_collections.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/02_collections.fixed),

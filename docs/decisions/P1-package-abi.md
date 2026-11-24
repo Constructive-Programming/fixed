@@ -26,4 +26,4 @@ A library may change the representation of any value its users see only through 
 - `type_system.md` §8.4 said there was no coherence requirement; it now has one.
 - A `fip fn` had no shared version; it now has a copying shared entry, so that the floor always exists.
 - Visibility syntax and the marker for shipping a body do not exist yet (OQ-CM1). Until they do every top-level declaration is public.
-- Whether a package may declare a satisfaction for a type and capability it does not own is open (OQ-CM5).
+- Whether a package may declare a satisfaction for a type and capability it does not own is open (OQ-CM5). Decided since: yes, by P6 D12 (`docs/decisions/P6-resolution-round-2026-11-20.md`); OQ-CM5 is closed.

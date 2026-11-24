@@ -3,9 +3,20 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.16
+   Status:        DRAFT v0.4.17
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-11-21
+   Last revised:  2026-11-24
+
+   Refinements in v0.4.17
+   ----------------------
+   `Pattern` gains `"(" Pattern ")"`: a pattern in parentheses without
+   a comma groups, as the parser has read it since the fix recorded in
+   docs/decisions/P0-spec-review-2026-11-20.md §4 (§12). The notes on
+   `TuplePattern` and `TupleExpr` say that a tuple has two elements
+   (type_system.md Rule 5.12) and that `(p,)` and `(x,)` are `T031` by
+   the owner's decision of 2026-11-24 (docs/decisions/P6, round of
+   2026-11-24, item 11; not built). The header no longer says that a
+   `data` body is never empty (Rule 7.1.a, v0.4.16).
 
    Refinements in v0.4.16
    ----------------------
@@ -281,11 +292,14 @@
    a parenthesised do-block: `handle (do: …): …`.
 
    Empty cap / satisfies bodies omit the `:` entirely (`cap Foo` —
-   a memberless cap; see type_system.md §6.4). Data bodies are never
-   empty: the smallest data type is a unit variant, which is also the
-   form for pure type-level tags (state labels, unit tags):
+   a memberless cap; see type_system.md §6.4). A `data` declaration
+   without a body declares an empty type, with no variant and no value
+   (type_system.md Rule 7.1.a): `data Metres`. A unit data type has
+   one variant without fields:
        data Locked:
            Locked
+   Pure type-level tags (state labels, unit tags) are data types, not
+   caps (type_system.md §6.4).
 
    Changes from v0.2.4 (history retained for context)
    --------------------------------------------------
@@ -941,6 +955,9 @@ ImpliesExpr
    12. Patterns
    ============================================================ *)
 
+(* A pattern in parentheses without a comma is that pattern, as an
+   expression in parentheses is that expression: `(p)` is `p`, and
+   `()` is the unit pattern (UNIT_LITERAL). Built. *)
 Pattern
     = "_"
     | LOWER_IDENT
@@ -948,6 +965,7 @@ Pattern
     | DataVariantPattern
     | TuplePattern
     | StructDestructurePattern
+    | "(" Pattern ")"
     ;
 
 LiteralPattern
@@ -961,7 +979,12 @@ DataVariantPattern
 
 (* TuplePattern (v0.4) — single production matching TupleExpr's shape.
    Mandatory first comma disambiguates `(p,)` from a parenthesised
-   pattern. *)
+   pattern. A tuple has exactly two elements (type_system.md Rule 5.12):
+   three or more are `T031` (built); one, `(p,)`, is `T031` too, and the
+   grammar keeps the form so that the message can be given (owner's
+   decision of 2026-11-24, docs/decisions/P6-resolution-round-2026-11-20.md,
+   round of 2026-11-24, item 11; not built: the compiler accepts a
+   one-element tuple). *)
 TuplePattern
     = "(" Pattern "," ( Pattern ( "," Pattern )* ","? )? ")"
     ;
@@ -1171,8 +1194,10 @@ LiteralExpr
     ;
 
 (* TupleExpr (v0.4): single production parallel to ListLiteralExpr.
-   The mandatory first comma disambiguates `(x,)` (1-tuple) from `(x)`
-   (parenthesised expression). *)
+   The mandatory first comma disambiguates `(x,)` from `(x)`
+   (parenthesised expression). The element count is a type rule, as for
+   TuplePattern: three or more are `T031` (built); `(x,)` is `T031`
+   (decided 2026-11-24, item 11; not built). *)
 TupleExpr
     = "(" Expr "," ( Expr ( "," Expr )* ","? )? ")"
     ;

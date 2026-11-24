@@ -1,6 +1,7 @@
 # L6 — Linear effect handler clause capturing a quantity-1 outer binding
 
 **Status:** Open. Pick one option. **Contingent on OQ-Q5** (whether effect rows participate in QTT quantity).
+**Answered, contingent on OQ-Q5:** `spec/quantities.md` Rule Q7.4 (a proposal that "resolves L6") and `spec/effects.md` §3.5.
 **Affects:** spec/effects.md §3.5 (Proposal), spec/quantities.md Rule Q7.1, spec/memory_management.md §14 (formerly perceus.md §9).
 
 ## Problem

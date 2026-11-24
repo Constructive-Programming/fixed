@@ -22,11 +22,11 @@ fn greet(name: String) -> () with Console =
 
 // --- Fibonacci ---
 
-// Functions in Fixed are total: they cannot recurse on themselves.
-// All recursion is structural — driven by fold/unfold over a recursive
-// data type. Iteration is expressed by unfolding a Nat (a Peano numeral
-// data type from std) of the desired depth and then folding it with the
-// step function. The depth-N fold runs the step N times.
+// Functions in Fixed are total unless they declare `Diverge`: a function
+// calls itself only on a part of a parameter bound by a `match`. Iteration
+// is expressed by unfolding a Nat (a Peano numeral data type from the
+// prelude) of the desired depth and then folding it with the step
+// function. The depth-N fold runs the step N times.
 
 // `N is Numeric` introduces a named capability alias `N`.
 // All parameters typed `N` must share the same concrete type.
@@ -50,15 +50,8 @@ fn fibIter(n: N is Numeric) -> N with Overflow =
 // Print the first `count` Fibonacci numbers.
 // `count` is a concrete `u64` — concrete types are just well-known capabilities.
 fn printFibs(count: u64) -> () with Console + Overflow =
-    // Fold a Nat of depth `count`, threading the next index in the accumulator.
-    // Nat.fold dispatches inside-out, so we count *down* from count to produce
-    // prints in 0,1,...,count-1 order: each step's print fires from outer Succ
-    // layers (smaller index) toward inner ones (larger index)... wait — the
-    // opposite. We instead initialise with the *last* index and decrement; the
-    // outermost step (which fires last in source order) prints index 0.
-    //
-    // To produce output in 0..count-1 order, build the index list with
-    // List.unfold, then fold-left: each step is one print at one index.
+    // To print in 0..count-1 order, build the index list with List.unfold,
+    // then fold it left: each step is one print at one index.
     List.unfold(0, (i) ->
         if i >= count:
             List.Nil

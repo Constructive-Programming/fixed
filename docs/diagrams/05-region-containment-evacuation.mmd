@@ -1,27 +1,35 @@
 flowchart TD
-    subgraph Hierarchy["Lifetime Hierarchy (Durable -> Transient)"]
+    %% An arrow A --> B: a value of A may point to a value of B (Rule MM4.1).
+    %% Solid arrows: built; dotted arrows: specified, not built.
+    subgraph Hierarchy["Lifetime hierarchy (durable -> transient), Rule MM4.1"]
         direction TB
-        Static["Static / Persistent Data (Infinite Lifetime)"]
-        Heap["Perceus Heap (Unbounded Lifetime)"]
-        Region["Counted Region(r) (Lifespan of Root Handle)"]
-        FrameOuter["Frame(outer_scope)"]
-        FrameInner["Frame(step / inner_scope)"]
+        Static["Static data (unbounded lifetime)"]
+        Heap["Perceus heap (unbounded lifetime)"]
+        Region["Counted Region(r) (not built)"]
+        FrameOuter["Frame of the caller's activation"]
+        FrameInner["Frame of the callee's activation"]
     end
 
-    Static -.->|Can target| Static
-    Heap -->|Valid| Static
-    Heap -->|Counted Outset Edge| Region
-    Region -->|Valid| Heap
-    Region -->|Valid| Static
-    FrameOuter -->|Valid| Region
-    FrameOuter -->|Valid| Heap
-    FrameOuter -->|Valid| Static
-    FrameInner -->|Valid| FrameOuter
+    Heap -->|"built: a heap cell points to heap and static cells"| Static
+    Heap -.->|"counted edge into a region: not built"| Region
+    Region -.->|"not built"| Heap
+    Region -.->|"not built"| Static
+    FrameOuter -.->|"not built"| Region
+    FrameOuter -.->|"borrowed heap reference: decided (F2), not built"| Heap
+    FrameOuter -->|"built"| Static
+    FrameInner -.->|"to an outer frame: not built"| FrameOuter
+    FrameInner -->|"built: frame cells of the same activation"| FrameInner
 
-    subgraph Evacuation["Evacuation Mechanism (Rule MM5.5)"]
-        InnerVal["Value in Frame(inner)"]
-        EscapeAttempt["Escapes to Frame(outer) or Heap"]
-        CopiedVal["Evacuated: Compiler inserts deep copy\ninto target longer-lived region"]
+    subgraph Evacuation["Evacuation (Rule MM5.5): not built"]
+        InnerVal["Value placed in a frame"]
+        EscapeAttempt["A path lets it leave the scope"]
+        CopiedVal["Copied to the longer-lived class on that path.\nDecided (F4): only a flat cell, until profile data (Phase 6)"]
         InnerVal --> EscapeAttempt
         EscapeAttempt --> CopiedVal
     end
+
+    AsBuilt["Built today: a cell is placed on a frame only where every use is local;\nany cell that could leave stays on the heap, so nothing is evacuated.\nclone (Rule MM5.5.a) shares the receiver, a frame cell included"]
+    EscapeAttempt -.-> AsBuilt
+
+    classDef notBuilt fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#555
+    class Region,InnerVal,EscapeAttempt,CopiedVal notBuilt

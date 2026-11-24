@@ -1,7 +1,8 @@
 // Small records without references: a list of n points of two u32 (64 bits), kept, and r times
 // shifted (into a fresh list: the points are shared), weighed and summed. A `P` is an immediate
 // (Rule CM3.5): each list cell holds its point. Measures values that fit a slot; `pairs` is the
-// same with tuples and `Maybe`, which are not immediates yet. The list is kept, so it is not fused.
+// same with tuples and `Maybe`, which are immediates by default and heap cells with
+// `--no-specialise`. The list is kept, so it is not fused.
 // Size: n points of two u32, r times; input: n (5,000), r (200). A round's u32 sum, about n²/2,
 // fits up to n = 92,000.
 use std.io.Console

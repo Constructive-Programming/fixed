@@ -2,7 +2,7 @@
 
 The runtime benchmarks of `bench/runtime` in each build mode, and the same algorithms in C, after two layout changes on branch `w-layout`: the step of a tree's `unfold` that is not fused is inlined, so a node is one cell (`d5ce680`), and instances of parameterised types at known arguments are immediates in a program that reaches no baseline version (`3cbbb3f`). Compared below with `runtime-2026-11-23-final.md` (commit `38c6852`). Measured with a load average of about 4 to 5 on 32 threads (two other agents at work).
 
-- Commit: `3cbbb3f`
+- Commit: `3cbbb3f`, on branch `w-layout`; on `main` the two changes are `541c7cb` (`d5ce680`) and `17503b5` (`3cbbb3f`).
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
 - Toolchain: clang version 23.1.6, `clang -O2` for the Fixed programs and for the C ones (`bench/runtime/c`)
 - Input: each program reads its sizes from standard input (`<program>.input`, one number a line), shown in the Input column.
@@ -119,5 +119,5 @@ A baseline version cannot compute the layout of `Maybe of A` (the witnesses carr
 - Inline layout of a field wider than a word inside its parent cell: none of the three targets has such a field (the tree's cells were layers; `pairs`' values fit a word; `records`' `Order` has no parent).
 - Two-word immediates: `records` needs four words with a reference, so it would not help (above).
 - Scalar replacement of the `Order` cell in `records`.
-- Parameterised immediates in a program that reaches generic code (see the boundary above): needs width witnesses and accessors, or clones forced for every function that holds such a value.
+- Parameterised immediates in a program that reaches generic code (see the boundary above): needs width witnesses and accessors, or clones forced for every function that holds such a value. The owner chose to wait for the witnesses and accessors (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 13).
 - An instance that holds an instance of its own data type (`Maybe of Maybe of u8`) stays a cell.

@@ -1,30 +1,36 @@
 # Error handling without data
 
 Success and failure are capabilities, not `Either`-shaped data you
-commit to up front — and the `Fail` effect gives you propagation that
-doesn't thread a result type through every signature
-([`spec/effects.md` §3](../effects.md)).
+commit to up front. The `Fail` effect propagates a failure without
+threading a result type through every signature
+([`effects.md` §3](../effects.md)).
+
+Every sample on this page is taken from
+`examples/03_option_result.fixed`, which compiles and runs (it prints
+`Result: 28`).
 
 ## Optional and Result as capabilities
 
 Both are caps with constructor *requirements* (`Self.fn`) and a
 destructor (`fold`). Because they are capabilities, you consume them
-with `fold` — never `match`:
+with `fold`: `match` is for `data` types.
 
 ```fixed
 cap Optional extends Functor + Folding:
     Self.fn some(value: Part) -> Self
     Self.fn none -> Self
-    fn fold(on_some: Part -> R, on_none: () -> R) -> R
+    fn fold(onSome: Part -> R, onNone: () -> R) -> R
+    fn isDefined -> Boolean
+    fn orElse(e: Self) -> Self
 
 cap Result of (E, A):
     Self.fn ok(value: A) -> Self
     Self.fn err(error: E) -> Self
-    fn fold(on_ok: A -> R, on_err: E -> R) -> R
+    fn fold(onOk: A -> R, onErr: E -> R) -> R
 ```
 
-Concrete data provides them via `satisfies`, mapping data constructors
-to cap constructors:
+A `data` type provides them through `satisfies`, which maps its
+constructors to the cap's constructors:
 
 ```fixed
 data Outcome of (E, A):
@@ -37,15 +43,16 @@ Outcome satisfies Result:
 ```
 
 With the satisfaction in scope, `Result.ok(5)` constructs an
-`Outcome.Success` — and a function typed `is Result of (String, u64)`
-accepts *any* provider, including a future `HttpResult` that logs
-failures.
+`Outcome.Success`. A function typed `-> is Result of (String, u64)`
+does not name the data type it returns. The type of such an anonymous
+result is to be chosen for the whole program when the application is
+linked; that link step is not built, and today the compiler gives the
+result the one data type in the program that has all the capabilities.
 
 ## Propagate with the `Fail` effect
 
-`Fail` is an effect with one abortive operation (`-> !` never returns
-to the call site). Inside a `with Fail of String` function, failing is
-a plain call — no wrapping, no re-throwing:
+`Fail` is an effect with one operation that aborts: `fail` returns
+`!`, so it never returns to the call site.
 
 ```fixed
 effect Fail of E:
@@ -60,12 +67,13 @@ fn divide(a: u64, b: u64) -> is Result of (String, u64) =
 
 ## Handle to `Result`
 
-At the boundary, one `handle` block turns the effect back into a value:
+At the boundary, one `handle` turns the effect back into a value:
 
 ```fixed
-fn compute(input: String) -> is Result of (String, u64) =
-    fn inner(input: String) -> u64 with Fail of String =
-        let n = parse_u64(input).fold((v) -> v, (e) -> Fail.fail(e))
+// Chain multiple fallible operations using fold + Fail
+fn compute(input: String) -> is Result of (String, u64) with Overflow =
+    fn inner(input: String) -> u64 with Fail of String + Overflow =
+        let n = parseU64(input).fold((v) -> v, (e) -> Fail.fail(e))
         let doubled = n * 2
         let result = divide(doubled, 3).fold((v) -> v, (e) -> Fail.fail(e))
         result
@@ -76,22 +84,28 @@ fn compute(input: String) -> is Result of (String, u64) =
         return(v) => Result.ok(v)
 ```
 
-The `handle` block is the conversion point: `Fail` disappears from the
-row, and what comes out is a value again. Put the handlers at the
-layer boundary, keep the layers themselves effectful.
+Inside `inner`, failing is a plain call (`Fail.fail(e)`). The `handle`
+is the conversion point: `Fail` leaves the row, and what comes out is
+a value again. `Overflow` stays in the row of `compute`, because
+`n * 2` may leave the range of `u64` and nothing handles it here.
+`compute("42")` is `Result.ok(28)`.
 
 ## Optional as the "soft" failure
 
-Reserve `Optional` for absence that isn't an error, and convert to
-`Fail` when absence *becomes* one:
+Keep `Optional` for absence that is not an error, and convert to
+`Fail` when absence becomes one:
 
 ```fixed
-fn require_user_age(users: is Map of (String, u64), name: String)
+fn requireUserAge(users: is Map of (String, u64), name: String)
     -> u64 with Fail of String =
-    lookup_user_age(users, name).fold(
+    lookupUserAge(users, name).fold(
         (age) -> age,
         () -> Fail.fail("user not found: ".concat(name)),
     )
 ```
+
+Only operations that abort, like `fail`, are built. An operation that
+returns to its caller through `resume` is specified and not built; see
+[Effects and handlers](effects-and-handlers.md).
 
 > Source: [`examples/03_option_result.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/03_option_result.fixed)
