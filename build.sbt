@@ -42,7 +42,7 @@ Global / onLoad := {
   }
 }
 
-// Scalafix semantic rules (OrganizeImports) read SemanticDB.
+// Scalafix semantic rules (RemoveUnused, OrganizeImports) read SemanticDB.
 ThisBuild / semanticdbEnabled := true
 
 // Copy-paste detection: PMD CPD in an isolated config, forked, so its
