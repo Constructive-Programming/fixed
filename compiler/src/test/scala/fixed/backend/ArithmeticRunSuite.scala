@@ -10,56 +10,62 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     val before = src.take(src.indexOf(op))
     s"${before.count(_ == '\n') + 1}:${before.length - before.lastIndexOf('\n')}"
 
-  /** `src` aborts in every mode and in the plain build: status 101, `printed` on standard output and
-    * the panic of `spec/effects.md` Rule E3.6.j for `what` at `op`.
+  /** An expected panic (`spec/effects.md` Rule E3.6.j): its kind and the first `op` in the source,
+    * the operation that raises it.
     */
-  private def aborts(name: String, src: String, printed: String, what: String, op: String): Unit =
+  private case class Panic(kind: String, op: String)
+
+  private def overflow(op: String) = Panic("arithmetic overflow", op)
+
+  /** `src` aborts in every mode and in the plain build: status 101, `printed` on standard output and
+    * `panic` on standard error.
+    */
+  private def aborts(name: String, src: String, printed: String, panic: Panic): Unit =
     modes.foreach { mode =>
       List(false, true).foreach { plain =>
         val (code, out, err) = run(name, src, "", mode, plain)
         assertEquals((code, out), (101, printed), s"$mode $plain: $err")
-        assert(err.contains(s"fixed: panic: $what at $name.fixed:${at(src, op)}\n"), s"$mode $plain: $err")
+        val expected = s"fixed: panic: ${panic.kind} at $name.fixed:${at(src, panic.op)}\n"
+        assert(err.contains(expected), s"$mode $plain: $err")
       }
     }
 
   test("Rule E3.6.j: an unhandled arithmetic effect ends the program with the operation's position, status 101"):
-    val ov = "arithmetic overflow"
     val call = (fn: String, sig: String, body: String, args: String) =>
       header + s"fn $fn$sig = $body\n\nfn main() -> () with Console + ${sig.split(" with ").last} =\n" +
         s"    Console.printLine($fn($args).show())\n"
-    aborts("u8_edge", call("add", "(a: u8, b: u8) -> u8 with Overflow", "a + b", "200, 56"), "", ov, "a + b")
-    aborts("i8_edge", call("dec", "(a: i8) -> i8 with Overflow", "a - 1", "-128"), "", ov, "a - 1")
-    aborts("u32_neg", call("neg", "(a: u32) -> u32 with Overflow", "-a", "1"), "", ov, "-a")
+    aborts("u8_edge", call("add", "(a: u8, b: u8) -> u8 with Overflow", "a + b", "200, 56"), "", overflow("a + b"))
+    aborts("i8_edge", call("dec", "(a: i8) -> i8 with Overflow", "a - 1", "-128"), "", overflow("a - 1"))
+    aborts("u32_neg", call("neg", "(a: u32) -> u32 with Overflow", "-a", "1"), "", overflow("-a"))
     val min = "-9223372036854775808, -1"
-    aborts("min_div", call("q", "(a: i64, b: i64) -> i64 with Arithmetic", "a / b", min), "", ov, "a / b")
-    aborts("min_rem", call("r", "(a: i64, b: i64) -> i64 with Arithmetic", "a % b", min), "", ov, "a % b")
+    aborts("min_div", call("q", "(a: i64, b: i64) -> i64 with Arithmetic", "a / b", min), "", overflow("a / b"))
+    aborts("min_rem", call("r", "(a: i64, b: i64) -> i64 with Arithmetic", "a % b", min), "", overflow("a % b"))
     aborts(
       "rem_zero",
       call("r", "(a: u64, b: u64) -> u64 with DivideByZero", "a % b", "7, 0"),
       "",
-      "integer division by zero",
-      "a % b"
+      Panic("integer division by zero", "a % b")
     )
     val folded = header + "fn sum(xs: List of u8) -> u8 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(sum([100, 100]).show())\n" +
       "    Console.printLine(sum([200, 100]).show())\n"
-    aborts("in_fold", folded, "200\n", ov, "a + x")
+    aborts("in_fold", folded, "200\n", overflow("a + x"))
 
   test("in generic code the position is the generic operation's, through its table or in a clone"):
     val src = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
       "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(twice(byte(100)).show())\n    Console.printLine(twice(byte(200)).show())\n"
-    aborts("generic_add", src, "200\n", "arithmetic overflow", "x + x")
+    aborts("generic_add", src, "200\n", overflow("x + x"))
     val lit = header + "fn more(x: N is Numeric) -> N with Overflow = x + 300\n\n" +
       "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(more(1).show())\n    Console.printLine(more(byte(1)).show())\n"
-    aborts("generic_literal", lit, "301\n", "arithmetic overflow", "300")
+    aborts("generic_literal", lit, "301\n", overflow("300"))
     val conv = header + "fn conv(n: i64, x: N is Numeric) -> N with Overflow = N.fromI64(n)\n\n" +
       "fn byte(x: u8) -> u8 = x\n\nfn word(x: u64) -> u64 = x\n\nfn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(conv(255, byte(1)).show())\n    Console.printLine(conv(300, byte(1)).show())\n"
-    aborts("narrowing", conv, "255\n", "arithmetic overflow", "N.fromI64(n)")
+    aborts("narrowing", conv, "255\n", overflow("N.fromI64(n)"))
     val unsigned = conv.replace("conv(300, byte(1))", "conv(-1, word(1))")
-    aborts("to_unsigned", unsigned, "255\n", "arithmetic overflow", "N.fromI64(n)")
+    aborts("to_unsigned", unsigned, "255\n", overflow("N.fromI64(n)"))
     val handled = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
       "fn halves(x: N is Numeric, y: N) -> N with Arithmetic = x / y + x % y\n\n" +
       "fn safeTwice(x: u8) -> u8 =\n    handle twice(x):\n        Overflow.overflow() => 0\n\n" +
@@ -73,7 +79,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
       "fn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(upto(4).fold(1, (a, x) -> a * 4294967296 + x).show())\n"
-    aborts("fused_fold", src, "", "arithmetic overflow", "a * 4294967296")
+    aborts("fused_fold", src, "", overflow("a * 4294967296"))
     modes.foreach(m => assert(ir("fused_fold", src, m).contains("@\"fx_u_fused."), m))
 
   test("a handler turns an arithmetic effect into a value, also inside a fold; no check where proved"):
@@ -97,10 +103,18 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     val _ = check("arith_handled", src, "3\n0\n-1\n3\n255\n")
     val escaped = src.replace("fn main() -> () with Console =", "fn main() -> () with Console + Overflow =") +
       "    Console.printLine((total([1]) + 255).show())\n"
-    aborts("arith_escaped", escaped, "3\n0\n-1\n3\n255\n", "arithmetic overflow", "total([1]) + 255")
+    aborts("arith_escaped", escaped, "3\n0\n-1\n3\n255\n", overflow("total([1]) + 255"))
     val proved = header + "fn dec(n: u64) -> u64 = if n == 0: 0 else: n - 1\n\n" +
       "fn main() -> () with Console = Console.printLine(dec(5).show())\n"
-    modes.foreach(m => assert(!ir("arith_proved", proved, m).contains("with.overflow"), m))
+    val unproved = proved.replace("n - 1", "n - 2").replace("-> u64 =", "-> u64 with Overflow =")
+      .replace("with Console =", "with Console + Overflow =")
+    modes.foreach { m =>
+      assert(!ir("arith_proved", proved, m).contains("with.overflow"), m)
+      assert(
+        ir("arith_unproved", unproved, m).contains("with.overflow"),
+        s"$m: the unproved n - 2 lost its overflow check"
+      )
+    }
 
   test("Rule 7.4.b.1, condition 4: a step proved in range is fused, one that may overflow is not"):
     val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
