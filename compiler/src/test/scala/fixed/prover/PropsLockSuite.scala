@@ -2,7 +2,7 @@ package fixed.prover
 
 import java.nio.file.{Files, Path}
 
-import fixed.util.SourceFile
+import fixed.util.{DiagCode, SourceFile}
 import fixed.{CompilationUnit, Compiler}
 
 /** `props.lock` (`spec/properties.md` Rule P7.1.b): written after a compile, read before proving. */
@@ -26,7 +26,7 @@ class PropsLockSuite extends munit.FunSuite:
 
   private def recorded(unit: CompilationUnit) = unit.props.map(v => v.name -> v.recorded)
 
-  test("a second compile calls the prover zero times; the file is sorted and stable"):
+  test("a second compile takes the results from the lock, not the prover; the file is sorted and stable"):
     val file = dir("second").resolve("a.fixed")
     val first = compile(file, List(small, fits, ofSelf))
     assertEquals(recorded(first).map(_._2), List(false, false, false))
@@ -47,6 +47,15 @@ class PropsLockSuite extends munit.FunSuite:
     assertEquals(second.props.map(_.result), first.props.map(_.result))
     assertEquals(Files.readString(file.resolveSibling("props.lock")), text)
 
+    /** A result planted in the lock under the right key is what the next compile reports: it was not proved again. */
+    val planted = lines.map(l =>
+      if l.startsWith("a.fixed:Checked.small ") then
+        l.split(" ").updated(1, "open").updated(2, "7").mkString("", " ", " planted")
+      else l
+    )
+    val _ = Files.writeString(file.resolveSibling("props.lock"), planted.mkString("", "\n", "\n"))
+    assertEquals(compile(file, List(small, fits, ofSelf)).props(0).result, Result.Open("planted", 7))
+
   test("editing a prop's body invalidates its line; another budget invalidates every line"):
     val file = dir("edit").resolve("a.fixed")
     val _ = compile(file, List(fits, small))
@@ -60,16 +69,19 @@ class PropsLockSuite extends munit.FunSuite:
     val d = dir("two")
     val _ = compile(d.resolve("a.fixed"), List(fits))
     val b = compile(d.resolve("b.fixed"), List("prop wraps: forall (x: u8) -> x + 1 > x", small))
-    assert(b.hasErrors)
+    assertEquals(b.diagnostics.map(_.code), List(DiagCode.E102))
     val names = Files.readString(d.resolve("props.lock")).linesIterator.toList.tail.map(_.takeWhile(_ != ' '))
     assertEquals(names, List("a.fixed:Checked.fits", "b.fixed:Checked.small", "b.fixed:Checked.wraps"))
     assert(Files.readString(d.resolve("props.lock")).contains("b.fixed:Checked.wraps failed "))
-    assert(compile(d.resolve("b.fixed"), List("prop wraps: forall (x: u8) -> x + 1 > x", small)).hasErrors)
+    val again = compile(d.resolve("b.fixed"), List("prop wraps: forall (x: u8) -> x + 1 > x", small))
+    assertEquals(again.diagnostics.map(_.code), List(DiagCode.E102), "proved again, so reported again")
 
   test("lines the compile does not own, readable or not, are kept as they are"):
     val file = dir("foreign").resolve("a.fixed")
     val lock = file.resolveSibling("props.lock")
-    val _ = Files.writeString(lock, "# a note by hand\nz.fixed:Q.p tested 100 k v 7\n")
+    val foreign = List("# a note by hand", "y.fixed:Q.q proved 3 k v 7", "z.fixed:Q.p tested 100 k v 7")
+    val _ = Files.writeString(lock, foreign.mkString("", "\n", "\n"))
     val _ = compile(file, List(fits))
     val text = Files.readString(lock).linesIterator.toList
-    assertEquals(text.tail.map(_.takeWhile(_ != ' ')), List("#", "a.fixed:Checked.fits", "z.fixed:Q.p"))
+    assertEquals(text.tail.filterNot(_.startsWith("a.fixed:")), foreign)
+    assertEquals(text.tail.map(_.takeWhile(_ != ' ')), List("#", "a.fixed:Checked.fits", "y.fixed:Q.q", "z.fixed:Q.p"))

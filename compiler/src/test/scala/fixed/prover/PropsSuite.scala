@@ -134,7 +134,10 @@ class PropsSuite extends munit.FunSuite:
       fixed.Main.proverSteps(List("compile", "--prover-steps=500", "f.fixed")),
       (500L, List("compile", "f.fixed"))
     )
+    assertEquals(fixed.Main.proverSteps(List("--prover-steps=7", "f.fixed")), (7L, List("f.fixed")))
+    assertEquals(fixed.Main.proverSteps(List("f.fixed", "--prover-steps=7")), (7L, List("f.fixed")))
     assertEquals(fixed.Main.proverSteps(List("f.fixed")), (Prover.defaultBudget, List("f.fixed")))
+    assertEquals(fixed.Main.proverSteps(List("--prover-steps=-1")), (Prover.defaultBudget, List("--prover-steps=-1")))
     assertEquals(fixed.Main.proverSteps(List("--prover-steps=x")), (Prover.defaultBudget, List("--prover-steps=x")))
 
   test("E102 stops the compile before quantity inference; the count names proved and open props"):

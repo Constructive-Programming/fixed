@@ -39,7 +39,7 @@ class ProverSuite extends munit.FunSuite:
     val vars = List("a" -> VarType.I64, "b" -> VarType.I64)
     proved(Obligation(vars, List(Cmp(CmpOp.Ge, b, c(1))), safe))
     val cex = refuted(Obligation(vars, List(Cmp(CmpOp.Neq, a, c(VarType.I64.lo))), safe))
-    assertEquals(cex("b"), BigInt(0))
+    assertEquals(cex("b"), BigInt(0), "with a not MIN, only a zero divisor fails")
 
   test("boundaries of u64 and i64 do not overflow a Long"):
     val u64 = List("x" -> VarType.U64)
@@ -58,7 +58,7 @@ class ProverSuite extends munit.FunSuite:
     assert(refuted(Obligation(i64, Nil, Cmp(CmpOp.Le, Mul(c(2), x), c(VarType.I64.hi)))).apply("x") * 2 >
       VarType.I64.hi)
 
-  test("every integer type's range, a product with the constant on either side, every connective"):
+  test("every integer type's range, a product with the constant on either side, Iff and Implies; a variable twice"):
     VarType.values.foreach { t =>
       val in = Formula.And(Cmp(CmpOp.Ge, x, c(t.lo)), Formula.Not(Cmp(CmpOp.Gt, x, c(t.hi))))
       proved(Obligation(List("x" -> t), Nil, in))
@@ -66,7 +66,7 @@ class ProverSuite extends munit.FunSuite:
     }
     val doubled = Cmp(CmpOp.Eq, Mul(x, Add(c(1), c(1))), Add(x, x))
     proved(Obligation(u8x, Nil, Formula.Iff(doubled, Formula.Lit(true))))
-    proved(Obligation(u8x, Nil, Formula.Implies(Cmp(CmpOp.Gt, x, c(200)), Cmp(CmpOp.Ge, Mul(x, c(-1)), c(-255)))))
+    proved(Obligation(u8x, Nil, Formula.Implies(Cmp(CmpOp.Gt, x, c(200)), Cmp(CmpOp.Ge, Mul(c(-1), x), c(-255)))))
     assertEquals(prove(Obligation(u8x ++ u8x, Nil, Formula.Lit(true))), Result.Open("a variable declared twice", 0))
 
   test("bool variables range over 0 and 1"):
@@ -95,7 +95,7 @@ class ProverSuite extends munit.FunSuite:
     assertEquals(prove(product), Result.Open("product of two variables", 0))
     assertEquals(prove(Obligation(Nil, Nil, Cmp(CmpOp.Ge, x, c(0)))), Result.Open("undeclared variable x", 0))
 
-  test("a counterexample is checked by evaluation"):
+  test("refutedBy: the goal fails, the hypotheses hold, every variable has a value in its range and is declared"):
     val ob = Obligation(u8x, upTo150, Cmp(CmpOp.Le, Add(x, c(106)), c(255)))
     assert(ob.refutedBy(Map("x" -> BigInt(150))))
     assert(!ob.refutedBy(Map("x" -> BigInt(149))))
