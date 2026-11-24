@@ -53,7 +53,7 @@ private[backend] trait Generated:
         val recurse =
           recursive(data, t => Part(t, r, v => bound(Rhs.Call(name, ws ++ (v :: callbacks), runtime = false), rt)))
         val branches = perVariant(data, args, x, span) { (tag, loaded) =>
-          rebuild(loaded, fieldTransform(data, tag, loaded, recurse, span), keep = para)(as =>
+          rebuild(loaded, fieldTransform(declaredFields(data)(tag), loaded, recurse, span), keep = para)(as =>
             result(Rhs.CallClosure(callbacks(tag), as), rt)
           )
         }
@@ -166,18 +166,22 @@ private[backend] trait Generated:
           data,
           t => Part(seed, t, v => bound(Rhs.Call(name, ws ++ List(v, step), runtime = false), CType.Boxed))
         )
+
+      /** One branch per variant of the layer `step` returns, whose recursive fields hold seeds. */
+      def layerBranches(body: (Int, List[(Type, Var)]) => Expr) =
+        perVariant(data, args, layer, span, Some(seedType))(body)
       if linear(data) then
         val go = generatedName(data, args, "unfoldLoop", at)
         instance(go) {
           val acc = typed(fresh("acc", CType.Boxed), Type.TypeRef(data, args), span)
-          val body = loopBody(data, args, args, layer, Some(seedType), (_, _) => None, acc, go, ws, step, span)
+          val reversing = Reversing(data, args, noLeaf, acc, span)
+          val branches = layerBranches((tag, loaded) => loopStep(reversing, tag, loaded)(loopCall(go, ws, step)))
+          val body = switch(layer, branches, CType.Boxed)
           Fn(go, ws ++ List(s, step, acc), CType.Boxed, Expr.Let(layer, Rhs.CallClosure(step, List(s)), body))
         }
         Fn(name, ws ++ List(s, step), CType.Boxed, enterLoop(data, go, ws ++ List(s, step)))
       else
-        val branches = perVariant(data, args, layer, span, Some(seedType)) { (tag, loaded) =>
-          construction(tag, loaded, fieldTransform(data, tag, loaded, recurse, span), Type.TypeRef(data, args))
-        }
+        val branches = layerBranches(rebuilt(data, recurse, Type.TypeRef(data, args), span))
         val rt = ctype(Type.TypeRef(data, args), span)
         Fn(name, ws ++ List(s, step), rt, Expr.Let(layer, Rhs.CallClosure(step, List(s)), switch(layer, branches, rt)))
     }
@@ -208,13 +212,14 @@ private[backend] trait Generated:
         val go = generatedName(data, args, "mapLoop", shown(newElem))
         instance(go) {
           val acc = typed(fresh("acc", CType.Boxed), out, span)
-          Fn(go, ws ++ List(x, f, acc), CType.Boxed, loopBody(data, args, outArgs, x, None, leaf, acc, go, ws, f, span))
+          val reversing = Reversing(data, outArgs, leaf, acc, span)
+          val branches =
+            perVariant(data, args, x, span)((tag, loaded) => loopStep(reversing, tag, loaded)(loopCall(go, ws, f)))
+          Fn(go, ws ++ List(x, f, acc), CType.Boxed, switch(x, branches, CType.Boxed))
         }
         Fn(name, ws ++ List(x, f), CType.Boxed, enterLoop(data, go, ws ++ List(x, f)))
       else
-        val branches = perVariant(data, args, x, span) { (tag, loaded) =>
-          construction(tag, loaded, fieldTransform(data, tag, loaded, leaf, span), out)
-        }
+        val branches = perVariant(data, args, x, span)(rebuilt(data, leaf, out, span))
         Fn(name, ws ++ List(x, f), CType.Boxed, switch(x, branches, CType.Boxed))
     }
 
@@ -241,28 +246,9 @@ private[backend] trait Generated:
       case Type.TypeRef(`data`, _) => true
       case _                       => t.children.exists(mentions(data, _))
 
-  /** The body of loop `go` over the variants of `obj` (of `data` at `args`) that builds data at
-    * `outArgs` ([[loopStep]]), calling `go(ws, rest, closure, cell)` after each cell.
-    */
-  private def loopBody(
-      data: SymbolId,
-      args: List[Type],
-      outArgs: List[Type],
-      obj: Var,
-      seed: Option[CType],
-      leaf: Leaf,
-      acc: Var,
-      go: String,
-      ws: List[Var],
-      closure: Var,
-      span: Span
-  ): Expr =
-    val branches = perVariant(data, args, obj, span, seed) { (tag, loaded) =>
-      loopStep(data, outArgs, tag, loaded, leaf, acc, span)((rest, cell) =>
-        result(Rhs.Call(go, ws ++ List(rest, closure, cell), runtime = false), CType.Boxed)
-      )
-    }
-    switch(obj, branches, CType.Boxed)
+  /** How loop `go` goes on after a cell ([[loopStep]]): `go(ws, rest, closure, cell)`. */
+  private def loopCall(go: String, ws: List[Var], closure: Var): (Var, Var) => Expr =
+    (rest, cell) => result(Rhs.Call(go, ws ++ List(rest, closure, cell), runtime = false), CType.Boxed)
 
   /** The entry of a linear member of result type `rt`: `go(args, acc)`, the cells built so far
     * starting as the variant without fields.
@@ -275,24 +261,21 @@ private[backend] trait Generated:
   private def emptyTag(data: SymbolId): Int =
     symbols.variantsOf(data).toList.indexWhere(v => symbols.fieldsOf(v.id).isEmpty)
 
-  /** One step of a loop that reads its input in order and builds linear data `data` at `args` in
-    * reverse: variant `tag` rebuilt from `loaded` (fields transformed by `leaf`). A variant with a
-    * recursive field becomes a cell that holds `into` in that field, and the loop goes on with
-    * `next(field, cell)`; another is the last cell, and [[reverseOnto]] puts `into`, the cells
-    * built so far, back in order in front of it. Every call is a self call in tail position, which
-    * `EmitLLVM` emits as a jump (EmitSuite checks that the loops of a list have no self call left).
+  /** What [[loopStep]] needs to rebuild a cell of linear data `data` at `args`, read in order and built in
+    * reverse: its fields transformed by `leaf`, its recursive field pointing at `into`, the cells built so far.
     */
-  private def loopStep(
-      data: SymbolId,
-      args: List[Type],
-      tag: Int,
-      loaded: List[(Type, Var)],
-      leaf: Leaf,
-      into: Var,
-      span: Span
-  )(next: (Var, Var) => Expr): Expr =
+  final private case class Reversing(data: SymbolId, args: List[Type], leaf: Leaf, into: Var, span: Span)
+
+  /** One step of loop `r`: variant `tag` rebuilt from `loaded`. A variant with a recursive field
+    * becomes a cell that holds `r.into` in that field, and the loop goes on with `next(field, cell)`;
+    * another is the last cell, and [[reverseOnto]] puts `r.into` back in order in front of it. Every
+    * call is a self call in tail position, which `EmitLLVM` emits as a jump (EmitSuite checks that
+    * the loops of a list have no self call left).
+    */
+  private def loopStep(r: Reversing, tag: Int, loaded: List[(Type, Var)])(next: (Var, Var) => Expr): Expr =
+    val Reversing(data, args, leaf, into, span) = r
     val rec = recursiveField(data, tag)
-    val fields = fieldTransform(data, tag, loaded, leaf, span)
+    val fields = fieldTransform(declaredFields(data)(tag), loaded, leaf, span)
     val transform: Transform = (ft, v) => if rec >= 0 && v == loaded(rec)._2 then Some(_(into)) else fields(ft, v)
     rebuild(loaded, transform) { as =>
       val cell = typed(fresh("cell", CType.Boxed), Type.TypeRef(data, args), span)
@@ -324,7 +307,7 @@ private[backend] trait Generated:
       val branches = perVariant(data, args, acc, span) { (tag, loaded) =>
         if recursiveField(data, tag) < 0 then Expr.Ret(done)
         else
-          loopStep(data, args, tag, loaded, (_, _) => None, done, span)((rest, cell) =>
+          loopStep(Reversing(data, args, noLeaf, done, span), tag, loaded)((rest, cell) =>
             result(Rhs.Call(name, ws ++ List(rest, cell), runtime = false), CType.Boxed)
           )
       }
@@ -445,13 +428,17 @@ private[backend] trait Generated:
   /** The part a generated member rebuilds at a declared type, given that type and its instantiation, if any. */
   private type Leaf = (Type, Type) => Option[Part]
 
+  /** The [[Leaf]] that rebuilds nothing. */
+  private val noLeaf: Leaf = (_, _) => None
+
   /** The [[Leaf]] of a recursive field (one of declared type `Self`, Rule 7.4.a): `at` its instantiated type. */
   private def recursive(data: SymbolId, at: Type => Part): Leaf =
     (d, t) => Option.when(d == declaredSelf(data))(at(t))
 
-  /** The field transform of variant `tag`'s fields `loaded`: each field rebuilt where `leaf` applies, directly or inside a data type ([[part]]). */
-  private def fieldTransform(data: SymbolId, tag: Int, loaded: List[(Type, Var)], leaf: Leaf, span: Span): Transform =
-    val declared = symbols.fieldsOf(symbols.variantsOf(data).toList(tag).id).map(_.info).toList
+  /** The field transform of a variant's fields `loaded`, of declared types `declared`: each field rebuilt where
+    * `leaf` applies, directly or inside a data type ([[part]]).
+    */
+  private def fieldTransform(declared: List[Type], loaded: List[(Type, Var)], leaf: Leaf, span: Span): Transform =
     (t, v) => part(declared(loaded.indexWhere(_._2 == v)), t, leaf, span).map(_.build(v))
 
   /** What rebuilds a value of declared type `d`, instantiated as `t`: `leaf` where it applies;
@@ -674,6 +661,12 @@ private[backend] trait Generated:
       case (t, v) :: rest =>
         val next = (a: List[Atom]) => rebuild(rest, transform, keep)(as => finish(a ++ as))
         transform(t, v).fold(next(List(v)))(_(a => next(if keep then List(v, a) else List(a))))
+
+  /** The [[perVariant]] body that rebuilds each variant of `data` as a value of type `t`, its fields
+    * rebuilt where `leaf` applies ([[fieldTransform]]).
+    */
+  private def rebuilt(data: SymbolId, leaf: Leaf, t: Type, span: Span): (Int, List[(Type, Var)]) => Expr =
+    (tag, loaded) => construction(tag, loaded, fieldTransform(declaredFields(data)(tag), loaded, leaf, span), t)
 
   /** Variant `tag` of type `t` rebuilt from `loaded`, its fields transformed; the cell is typed, so
     * that its ownership is keyed by its type (`Versions.construct`).
