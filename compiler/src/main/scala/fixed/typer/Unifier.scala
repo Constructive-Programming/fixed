@@ -84,25 +84,22 @@ final case class Unifier(
   /** Make `a` and `b` equal. `Left` carries no message: the caller reports the mismatch with both
     * zonked types. Unifying a type with an `is ...` bound records an obligation ([[oblige]]).
     */
-  def unify(a: Type, b: Type, numeric: Type => Boolean): Either[Unit, Unifier] =
-    if a eq b then Right(this) else unifyResolved(resolve(a), resolve(b), numeric)
-
-  private def unifyResolved(a: Type, b: Type, numeric: Type => Boolean): Solved =
+  def unify(a: Type, b: Type, numeric: Type => Boolean): Solved =
     if a eq b then Right(this)
-    else unifyDistinct(a, b, numeric)
+    else
+      val (x, y) = (resolve(a), resolve(b))
+      if x eq y then Right(this) else unifyDistinct(x, y, numeric)
 
   private def unifyDistinct(a: Type, b: Type, numeric: Type => Boolean): Solved =
     (a, b) match
       case (Type.NeverType, _) | (_, Type.NeverType)                                        => Right(this)
       case (Type.TypeVar(x), Type.TypeVar(y)) if x == y                                     => Right(this)
       case (Type.AppliedVar(x, xs), Type.AppliedVar(y, ys)) if x == y && xs.size == ys.size => unifyAll(xs, ys, numeric)
-      case (Type.AppliedVar(x, xs), Type.TypeRef(sym, ys))              => bindHead(x, false, sym, xs, ys, numeric)
-      case (Type.AppliedVar(x, xs), Type.CapRef(sym, ys))               => bindHead(x, true, sym, xs, ys, numeric)
-      case (Type.TypeRef(sym, ys), Type.AppliedVar(x, xs))              => bindHead(x, false, sym, xs, ys, numeric)
-      case (Type.CapRef(sym, ys), Type.AppliedVar(x, xs))               => bindHead(x, true, sym, xs, ys, numeric)
-      case (bound @ Capabilities(_), Type.TypeVar(y)) if constrained(y) => Right(oblige(Type.TypeVar(y), bound))
-      case (Type.TypeVar(x), t)                                         => bind(x, t, numeric)
-      case (t, Type.TypeVar(y))                                         => bind(y, t, numeric)
+      case (Type.AppliedVar(x, xs), full @ (_: Type.TypeRef | _: Type.CapRef)) => bindHead(x, xs, full, numeric)
+      case (full @ (_: Type.TypeRef | _: Type.CapRef), Type.AppliedVar(x, xs)) => bindHead(x, xs, full, numeric)
+      case (bound @ Capabilities(_), Type.TypeVar(y)) if constrained(y)        => Right(oblige(Type.TypeVar(y), bound))
+      case (Type.TypeVar(x), t)                                                => bind(x, t, numeric)
+      case (t, Type.TypeVar(y))                                                => bind(y, t, numeric)
       case (bound @ Capabilities(xs), value @ Capabilities(ys))   => oblige(value, bound).unifyShared(xs, ys, numeric)
       case (bound: Type.IsBound, value)                           => Right(oblige(value, bound))
       case (expected, value: Type.IsBound)                        => Right(oblige(expected, value))
@@ -141,22 +138,16 @@ final case class Unifier(
     */
   private def oblige(value: Type, bound: Type): Unifier = copy(obligations = (value, bound) :: obligations)
 
-  /** Solve `?x of xs = sym of ys`: `?x` becomes the constructor `sym`, the arguments unify
-    * right-aligned (an applied variable fixes only the trailing, element arguments).
+  /** Solve `?x of applied = full`, a data type or capability applied to its arguments: `?x` becomes
+    * `full`'s constructor, the arguments unify right-aligned (an applied variable fixes only the
+    * trailing, element arguments).
     */
-  private def bindHead(
-      x: Int,
-      cap: Boolean,
-      sym: SymbolId,
-      applied: List[Type],
-      full: List[Type],
-      numeric: Type => Boolean
-  )
-      : Solved =
-    val prefix = full.dropRight(applied.size)
-    val head = if cap then Type.CapRef(sym, prefix) else Type.TypeRef(sym, prefix)
-    if applied.size > full.size then Left(())
-    else copy(bindings = bindings.updated(x, head)).unifyAll(applied, full.takeRight(applied.size), numeric)
+  private def bindHead(x: Int, applied: List[Type], full: Type, numeric: Type => Boolean): Solved =
+    val args = full.children
+    if applied.size > args.size then Left(())
+    else
+      val head = Unifier.applyHead(full, args.dropRight(applied.size))
+      copy(bindings = bindings.updated(x, head)).unifyAll(applied, args.takeRight(applied.size), numeric)
 
   /** Two applications of the same constructor. A higher-kinded type variable used bare (`M`) and
     * applied (`M of A`) names the same type.
@@ -188,7 +179,7 @@ final case class Unifier(
         case Type.CapRef(c2, bs) <- right
         if c1 == c2 && as.size == bs.size
       yield (as, bs)
-    pairs.foldLeft[Either[Unit, Unifier]](Right(this)) { case (acc, (as, bs)) =>
+    pairs.foldLeft[Solved](Right(this)) { case (acc, (as, bs)) =>
       acc.flatMap(_.unifyAll(as, bs, numeric))
     }
 
@@ -202,7 +193,7 @@ final case class Unifier(
           case failed      => failed
     loop(this, xs, ys)
 
-  private def bind(id: Int, t: Type, numeric: Type => Boolean): Either[Unit, Unifier] =
+  private def bind(id: Int, t: Type, numeric: Type => Boolean): Solved =
     if occurs(id, t) then Left(())
     else
       val bound = copy(bindings = bindings.updated(id, t))
