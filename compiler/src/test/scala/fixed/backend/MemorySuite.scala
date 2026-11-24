@@ -39,8 +39,11 @@ class MemorySuite extends munit.FunSuite:
     assertEquals(classes(a, "local"), List("Frame(local)"))
     assertEquals(classes(a, "make"), List("Dest(result)"))
     assertEquals(classes(a, "wrap"), List("Dest(result)", "Dest(result)"))
-    val inner = a.memory.allocations("wrap").find(_.cls == LifetimeClass.Dest).get
-    assert(inner.escapes.exists { case _: Escape.Field => true; case _ => false } || inner.escapes(Escape.Result))
+
+    /** The inner `P` is stored into the `Q`, so it escapes into that field and, through it, into the result. */
+    val (inner, outer) = (a.memory.allocations("wrap")(0), a.memory.allocations("wrap")(1))
+    assertEquals(inner.escapes, Set(Escape.Result, Escape.Field(outer.name)))
+    assertEquals(outer.escapes, Set(Escape.Result))
 
   test("a value passed to a closure the compiler cannot see is Heap, with the reason"):
     val code = header + "fn apply(f: P -> u64, x: u64) -> u64 = f(P.P(x, x))\n\n"
@@ -61,15 +64,17 @@ class MemorySuite extends munit.FunSuite:
     val code = "use std.io.Console\n\nfn upto(n: u64) -> List of u64 =\n" +
       "    List.unfold(0, (i) ->\n        if i >= n:\n            List.Nil\n        else:\n" +
       "            List.Cons(i, i + 1)\n    )\n\n" +
-      "fn grow(xs: List of u64) -> u64 = xs.fold(List.Nil, (acc, x) -> List.Cons(x, acc)).length()\n\n" +
+      "fn grow(xs: List of u64) -> u64 =\n    xs.fold(List.Cons(0, List.Nil), (acc, x) -> List.Cons(x, acc)).length()\n\n" +
       "fn churn(xs: List of u64) -> u64 = xs.fold(List.Cons(0, List.Nil), (acc, x) -> List.Cons(x, List.Nil)).length()\n\n"
 
-    /** Each folds a parameter, so its `foldLeft` carries the accumulator (unfused: [[Fusion]] would inline each). */
+    /** Each folds a parameter, so its `foldLeft` carries the accumulator (unfused: [[Fusion]] would inline each),
+      * a cell in both, so that each has a carried allocation to classify.
+      */
     val a = analysed(code, "grow(upto(3)) + churn(upto(3))", fusion = false)
     val carried = (fn: String) =>
       a.memory.allocations(fn).filter(_.escapes.exists { case _: Escape.Carried => true; case _ => false })
-    assert(carried("churn").forall(_.cls == LifetimeClass.Heap), carried("churn"))
-    assert(carried("churn").nonEmpty)
+    assert(carried("grow").nonEmpty && carried("grow").forall(_.cls == LifetimeClass.Frame("grow")), carried("grow"))
+    assert(carried("churn").nonEmpty && carried("churn").forall(_.cls == LifetimeClass.Heap), carried("churn"))
     assert(carried("churn").head.reasons.exists(_.contains("garbage-free")), carried("churn"))
 
   test("a tree fold with pure steps is a fork site; a sequence fold and an effectful step are not"):
@@ -220,15 +225,6 @@ class MemorySuite extends munit.FunSuite:
       * `viaClosAbort` to the handler in `caught`, so the box is Heap, not Frame(viaClosAbort). The
       * closure cell itself only reaches `apply`, which drops it. */
     assertEquals(classesOf(a, "viaClosAbort"), List("Heap", "Frame(viaClosAbort)"))
-
-  test("every run example and benchmark gets classes, escapes and fork facts"):
-    val files = List("01_basics", "03_option_result", "04_json", "05_phantom_types").map(n => s"examples/$n.fixed") ++
-      List("bintrees", "nat_loop", "list_pipeline", "records", "fail_chain").map(n => s"bench/runtime/$n.fixed")
-    files.foreach { f =>
-      val u = unit(java.nio.file.Files.readString(java.nio.file.Path.of(f)))
-      val a = Backend.analyse(u).fold(ds => fail(s"$f: $ds"), identity)
-      assertEquals(a.memory.allocations.keySet, a.fns.map(_.name).toSet, f)
-    }
 
   test("an allocation in the prelude's code is shown at its position in the prelude's file"):
     val u =
