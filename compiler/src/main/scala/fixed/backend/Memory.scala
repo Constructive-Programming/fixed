@@ -103,7 +103,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
   private def fixpoint(): Unit =
     val before = signatures.toMap
     fns.foreach { f =>
-      val esc = walk(f.body, Set(Escape.Result), f.name, tail = true)
+      val esc = Escapes(f).walk(f.body, Set(Escape.Result), tail = true)
       escapeOf(f.name) = esc
       signatures(f.name) = f.params.map(p => summary(esc.getOrElse(p.name, Set.empty)))
     }
@@ -121,82 +121,84 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
   private def merge(a: Map[String, Set[Escape]], b: Map[String, Set[Escape]]): Map[String, Set[Escape]] =
     Core.merge(a, b, Set.empty[Escape])(_ ++ _)
 
-  /** The escapes of every variable `e` uses; a `Ret` flows to `target`, and `tail` says whether
-    * `e`'s result is `fn`'s. Bound variables keep their entries, so the result also gives each
-    * allocation's escape set.
-    */
-  private def walk(e: Expr, target: Set[Escape], fn: String, tail: Boolean): Map[String, Set[Escape]] =
-    e match
-      case Ret(a)            => flows(List(a), target)
-      case Let(x, rhs, body) =>
-        val inner = walk(body, target, fn, tail)
-        merge(inner, right(x, rhs, inner.getOrElse(x.name, Set.empty), fn, tail && body == Ret(x)))
-      case Expr.Dup(_, b)  => walk(b, target, fn, tail)
-      case Expr.Drop(_, b) => walk(b, target, fn, tail)
-
   private def flows(as: List[Atom], es: Set[Escape]): Map[String, Set[Escape]] =
     as.flatMap(Core.countedVar).map(v => v.name -> es).toMap
 
-  /** What `let x = rhs` contributes, given `x`'s own escapes `ex`; `last` says whether `x` is
-    * `fn`'s result. A counted field read, and the result of a closure's call (which may be one of
-    * its captures), may be a part of the value read or called, so that value escapes where `x`
-    * does: a part escaping makes the whole escape.
-    */
-  private def right(x: Atom.Var, rhs: Rhs, ex: Set[Escape], fn: String, last: Boolean): Map[String, Set[Escape]] =
-    val where = spans(x.name)
-    rhs match
-      case Rhs.Move(a)                      => flows(List(a), ex)
-      case Rhs.Field(o, _)                  => flows(List(o), ex)
-      case Rhs.Con(_, fs)                   => flows(fs, ex + Escape.Field(x.name))
-      case Rhs.Reuse(cell, _, fs, _)        => merge(flows(List(cell), ex), flows(fs, ex + Escape.Field(x.name)))
-      case Rhs.Closure(code, cs, exclusive) =>
-        val keeps = List(code, exclusive).filter(_.nonEmpty).exists(param(_, 0) == ParamEscape.Unbounded)
-        val kept = Option.when(keeps)(Escape.Unbounded(s"kept by the code of closure `${x.name}`, at ${where.start}"))
-        flows(cs, ex + Escape.Closure(x.name) ++ kept)
-      case Rhs.CallClosure(c, as, _) =>
-        val unseen = Escape.Unbounded(s"passed to a closure the compiler cannot see, at ${where.start}")
-        merge(flows(List(c), ex), flows(as, Set(unseen)))
-      case Rhs.CallTable(_, _, as, _) =>
-        flows(as, Set(Escape.Unbounded(s"passed through a capability table, at ${where.start}")))
-      case Rhs.Call(f, as, true) if f == "fx_abort" =>
-        flows(as, Set(Escape.Unbounded(s"an abort payload, at ${where.start}")))
-      case Rhs.Call(f, as, false) if last && f == fn =>
-        merge(call(f, as, ex, where, fn), flows(as, Set(Escape.Carried(fn))))
-      case Rhs.Call(f, as, false) => call(f, as, ex, where, fn)
-      case Rhs.Catch(f, as)       => call(f, as, ex, where, fn)
-      case Rhs.If(_, t, e)        => merge(walk(t, ex, fn, last), walk(e, ex, fn, last))
-      case Rhs.Switch(_, cases)   => cases.map(c => walk(c._2, ex, fn, last)).foldLeft(Map.empty)(merge)
-      case _                      => Map.empty
+  /** The escapes in function `fn`, found by one backward walk over its body. */
+  final private class Escapes(fn: Fn):
 
-  /** A call's arguments escape as `f`'s parameters do. A loop's carried value instead escapes as
-    * its step's parameter does, when the step is a closure built here: the loop itself only hands
-    * it to the step and returns what the step returns, or, a left fold on an empty input, the
-    * initial value itself.
-    */
-  private def call(f: String, as: List[Atom], ex: Set[Escape], where: Span, fn: String): Map[String, Set[Escape]] =
-    def by(e: ParamEscape, who: String) = e match
-      case ParamEscape.None       => Set.empty[Escape]
-      case ParamEscape.IntoResult => ex
-      case ParamEscape.Unbounded  => Set[Escape](Escape.Unbounded(s"kept by `$who` beyond the call, at ${where.start}"))
-    as.zipWithIndex.collect {
-      case (v: Atom.Var, i) if v.ctype.counted =>
-        if !carried(f, i) then Map(v.name -> by(param(f, i), f))
-        else
-          val step = as.drop(i + 1).flatMap(Core.countedVar).flatMap(s => closureMap(fn).get(s.name)).headOption
-          val returned = if f.contains(".foldLeft[") then ex else Set.empty
-          val viaStep = step.fold(by(ParamEscape.Unbounded, f))(code => by(param(code, 1), code))
-          Map(v.name -> (viaStep ++ returned + Escape.Carried(f)))
-    }.foldLeft(Map.empty[String, Set[Escape]])(merge)
+    /** The escapes of every variable `e` uses; a `Ret` flows to `target`, and `tail` says whether
+      * `e`'s result is `fn`'s. Bound variables keep their entries, so the result also gives each
+      * allocation's escape set.
+      */
+    def walk(e: Expr, target: Set[Escape], tail: Boolean): Map[String, Set[Escape]] =
+      e match
+        case Ret(a)            => flows(List(a), target)
+        case Let(x, rhs, body) =>
+          val inner = walk(body, target, tail)
+          merge(inner, right(x, rhs, inner.getOrElse(x.name, Set.empty), tail && body == Ret(x)))
+        case Expr.Dup(_, b)  => walk(b, target, tail)
+        case Expr.Drop(_, b) => walk(b, target, tail)
+
+    /** What `let x = rhs` contributes, given `x`'s own escapes `ex`; `last` says whether `x` is
+      * `fn`'s result. A counted field read, and the result of a closure's call (which may be one of
+      * its captures), may be a part of the value read or called, so that value escapes where `x`
+      * does: a part escaping makes the whole escape.
+      */
+    private def right(x: Atom.Var, rhs: Rhs, ex: Set[Escape], last: Boolean): Map[String, Set[Escape]] =
+      val where = spans(x.name)
+      rhs match
+        case Rhs.Move(a)                      => flows(List(a), ex)
+        case Rhs.Field(o, _)                  => flows(List(o), ex)
+        case Rhs.Con(_, fs)                   => flows(fs, ex + Escape.Field(x.name))
+        case Rhs.Reuse(cell, _, fs, _)        => merge(flows(List(cell), ex), flows(fs, ex + Escape.Field(x.name)))
+        case Rhs.Closure(code, cs, exclusive) =>
+          val keeps = List(code, exclusive).filter(_.nonEmpty).exists(param(_, 0) == ParamEscape.Unbounded)
+          val kept = Option.when(keeps)(Escape.Unbounded(s"kept by the code of closure `${x.name}`, at ${where.start}"))
+          flows(cs, ex + Escape.Closure(x.name) ++ kept)
+        case Rhs.CallClosure(c, as, _) =>
+          val unseen = Escape.Unbounded(s"passed to a closure the compiler cannot see, at ${where.start}")
+          merge(flows(List(c), ex), flows(as, Set(unseen)))
+        case Rhs.CallTable(_, _, as, _) =>
+          flows(as, Set(Escape.Unbounded(s"passed through a capability table, at ${where.start}")))
+        case Rhs.Call(f, as, true) if f == "fx_abort" =>
+          flows(as, Set(Escape.Unbounded(s"an abort payload, at ${where.start}")))
+        case Rhs.Call(f, as, false) if last && f == fn.name =>
+          merge(call(f, as, ex, where), flows(as, Set(Escape.Carried(fn.name))))
+        case Rhs.Call(f, as, false) => call(f, as, ex, where)
+        case Rhs.Catch(f, as)       => call(f, as, ex, where)
+        case Rhs.If(_, t, e)        => merge(walk(t, ex, last), walk(e, ex, last))
+        case Rhs.Switch(_, cases)   => cases.map(c => walk(c._2, ex, last)).foldLeft(Map.empty)(merge)
+        case _                      => Map.empty
+
+    /** A call's arguments escape as `f`'s parameters do. A loop's carried value instead escapes as
+      * its step's parameter does, when the step is a closure built here: the loop itself only hands
+      * it to the step and returns what the step returns, or, a left fold on an empty input, the
+      * initial value itself.
+      */
+    private def call(f: String, as: List[Atom], ex: Set[Escape], where: Span): Map[String, Set[Escape]] =
+      def by(e: ParamEscape, who: String) = e match
+        case ParamEscape.None       => Set.empty[Escape]
+        case ParamEscape.IntoResult => ex
+        case ParamEscape.Unbounded  =>
+          Set[Escape](Escape.Unbounded(s"kept by `$who` beyond the call, at ${where.start}"))
+      as.zipWithIndex.collect {
+        case (v: Atom.Var, i) if v.ctype.counted =>
+          if !carried(f, i) then Map(v.name -> by(param(f, i), f))
+          else
+            val step = as.drop(i + 1).flatMap(Core.countedVar).flatMap(s => closureMap(fn).get(s.name)).headOption
+            val returned = if f.contains(".foldLeft[") then ex else Set.empty
+            val viaStep = step.fold(by(ParamEscape.Unbounded, f))(code => by(param(code, 1), code))
+            Map(v.name -> (viaStep ++ returned + Escape.Carried(f)))
+      }.foldLeft(Map.empty[String, Set[Escape]])(merge)
 
   private val closureMaps = mutable.HashMap.empty[String, Map[String, String]]
 
-  /** The closures function `fn` builds: variable to code function. */
-  private def closureMap(fn: String): Map[String, String] =
+  /** The closures function `f` builds: variable to code function. */
+  private def closureMap(f: Fn): Map[String, String] =
     closureMaps.getOrElseUpdate(
-      fn,
-      byName.get(fn).fold(Map.empty)(f =>
-        Core.lets(f.body).collect { case (x, Rhs.Closure(code, _, _)) => x.name -> code }.toMap
-      )
+      f.name,
+      Core.lets(f.body).collect { case (x, Rhs.Closure(code, _, _)) => x.name -> code }.toMap
     )
 
   /** The seed of a derived `unfold` and the accumulator of a left fold are carried by the loop. */
@@ -212,7 +214,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
       case (x, Rhs.Closure(_, cs, _)) if cs.nonEmpty           => x.name
     }
     val frame = framed(f)
-    val longLived = sites.flatMap(x => long(x, esc.getOrElse(x, Set.empty), f.name).map(x -> _)).toMap
+    val longLived = sites.flatMap(x => long(x, esc.getOrElse(x, Set.empty), f).map(x -> _)).toMap
     val group = groups(longLived.keySet, esc)
     sites.map { x =>
       val es = esc.getOrElse(x, Set.empty)
@@ -232,19 +234,19 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     Core.lets(f.body).collect {
       case (x, _)
           if x.ctype.counted && !esc.getOrElse(x.name, Set.empty)(Escape.Result) &&
-            long(x.name, esc.getOrElse(x.name, Set.empty), f.name).isEmpty =>
+            long(x.name, esc.getOrElse(x.name, Set.empty), f).isEmpty =>
         x.name
     }.toSet
 
   /** Why allocation `x` is long-lived (Rule MM5.2), if it is. A value passed to a self call in
     * tail position is carried by that loop past the scope that built it (Rule MM5.1).
     */
-  private def long(x: String, es: Set[Escape], fn: String): Option[String] =
+  private def long(x: String, es: Set[Escape], f: Fn): Option[String] =
     es.collectFirst { case Escape.Unbounded(why) => why }.orElse(
       es.collectFirst {
-        case Escape.Carried(loop) if loop == fn =>
+        case Escape.Carried(loop) if loop == f.name =>
           "passed to a self call in tail position, a jump that ends this scope (Rule MM5.1)"
-        case Escape.Carried(loop) if !garbageFree(loop, x, fn) =>
+        case Escape.Carried(loop) if !garbageFree(loop, x, f) =>
           s"carried by `$loop`, whose step is not garbage-free for it (Rule MM5.2(b))"
       }
     )
@@ -252,15 +254,12 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
   /** A step is garbage-free for its carried value (its parameter 1, after the closure itself) if
     * it reuses it (`exclusive`) or keeps it in its result; an unknown step is not.
     */
-  private def garbageFree(loop: String, x: String, fn: String): Boolean =
-    val calls = byName.get(fn).toList.flatMap(f => Core.lets(f.body)).collect { case (_, Rhs.Call(g, as, false)) =>
-      (g, as)
-    }
+  private def garbageFree(loop: String, x: String, f: Fn): Boolean =
+    val calls = Core.lets(f.body).collect { case (_, Rhs.Call(g, as, false)) => (g, as) }
     calls.find((g, as) => g == loop && as.exists(Core.countedVar(_).exists(_.name == x))).exists { (_, as) =>
-      as.flatMap(Core.countedVar).flatMap(v => closureMap(fn).get(v.name)).exists { code =>
-        val i = 1
-        demands.params.get(code).flatMap(_.lift(i)).exists(_.root == Demand.Excl) ||
-        signatures.get(code).flatMap(_.lift(i)).contains(ParamEscape.IntoResult)
+      as.flatMap(Core.countedVar).flatMap(v => closureMap(f).get(v.name)).exists { code =>
+        demands.params.get(code).flatMap(_.lift(1)).exists(_.root == Demand.Excl) ||
+        signatures.get(code).flatMap(_.lift(1)).contains(ParamEscape.IntoResult)
       }
     }
 
@@ -270,14 +269,14 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     * accounts for all the others.
     */
   private def groups(longLived: Set[String], esc: Map[String, Set[Escape]]): Map[String, String] =
-    def into(x: String) = esc.getOrElse(x, Set.empty).collect { case Escape.Field(b) => b }
-    def direct(x: String) = into(x).filter(b => into(x) - b == into(b))
+    val into = esc.map((x, es) => x -> es.collect { case Escape.Field(b) => b }).withDefaultValue(Set.empty)
+    val carriedIn =
+      esc.collect { case (x, es) if es.exists { case _: Escape.Carried => true; case _ => false } => x }.toSet
     def rootOf(x: String, seen: Set[String]): Option[String] =
-      direct(x).toList match
+      into(x).filter(b => into(x) - b == into(b)).toList match
         case Nil                                                  => Some(x)
         case List(b) if longLived(b) && !seen(b) && !carriedIn(x) => rootOf(b, seen + x)
         case _                                                    => None
-    def carriedIn(x: String) = esc.getOrElse(x, Set.empty).exists { case _: Escape.Carried => true; case _ => false }
     val roots = longLived.toList.flatMap(x => rootOf(x, Set.empty).map(x -> _)).toMap
     roots.filter((_, r) => roots.values.count(_ == r) >= 2)
 
@@ -285,47 +284,42 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     * calls of itself are its lanes, not fork sites of their own.
     */
   private def forks(f: Fn): List[ForkFact] =
-    val closures = closureMap(f.name)
+    val closures = closureMap(f)
     Core.lets(f.body).collect {
       case (x, Rhs.Call(g, as, false))
           if g != f.name && (g.contains(".fold[") || g.contains(".unfold[") || g.contains(".foldLeft[")) =>
         val steps = as.drop(1).flatMap(Core.countedVar)
-        val isTree = !g.contains(".foldLeft[") && tree(g)
+        val isTree = !g.contains(".foldLeft[") && byName.get(g).exists(tree)
         val (ok, why) =
           if g.contains(".foldLeft[") then
             (false, "a sequence fold: needs a proved associative operation (Rule Q5.13.a.3, M9)")
           else if !isTree then (false, "one recursive position: not a tree")
           else
-            steps.find(v => !closures.get(v.name).exists(pure(_, Set.empty))) match
+            steps.find(v => !closures.get(v.name).flatMap(byName.get).exists(pure(_, Set.empty))) match
               case Some(v) => (false, s"`${v.name}` may perform an effect or is not known")
               case None    => (true, "tree with pure steps")
         ForkFact(x.name, g, isTree, ok, why, spans(x.name))
     }
 
-  /** Some branch of the loop recurses at least twice. */
-  private def tree(loop: String): Boolean =
-    byName.get(loop).exists(l =>
-      branches(l.body).exists(b => Core.callees(b).contains(loop) && selfCalls(b, loop) >= 2)
-    )
+  /** Some branch of `loop` calls it twice or more. */
+  private def tree(loop: Fn): Boolean = branches(loop.body).exists(selfCalls(_, loop) >= 2)
 
   private def branches(e: Expr): List[Expr] =
     Core.lets(e).collect { case (_, Rhs.Switch(_, cases)) => cases.map(_._2) }.flatten
 
-  private def selfCalls(e: Expr, loop: String): Int =
-    Core.lets(e).count { case (_, Rhs.Call(g, _, false)) => g == loop; case _ => false }
+  private def selfCalls(e: Expr, loop: Fn): Int =
+    Core.lets(e).count { case (_, Rhs.Call(g, _, false)) => g == loop.name; case _ => false }
 
   /** A function that performs no effect (a checked integer operation performs `Overflow` or
     * `DivideByZero`), calls no closure it cannot see, and calls only pure functions.
     */
-  private def pure(fn: String, seen: Set[String]): Boolean =
-    seen(fn) || byName.get(fn).exists { f =>
-      Core.lets(f.body).forall {
-        case (_, Rhs.Call(g, _, true))                                              => pureRuntime(g)
-        case (_, Rhs.Call(g, _, false))                                             => pure(g, seen + fn)
-        case (_, Rhs.Catch(g, _))                                                   => pure(g, seen + fn)
-        case (_, _: Rhs.CallClosure)                                                => false
-        case (_, _: Rhs.CallTable)                                                  => false
-        case (_, Rhs.Prim(_: PrimOp.Checked | PrimOp.Saturating(PrimOp.Div, _), _)) => false
-        case _                                                                      => true
-      }
-    }
+  private def pure(f: Fn, seen: Set[String]): Boolean =
+    val lets = Core.lets(f.body)
+    val callees = lets.collect { case (_, Rhs.Call(g, _, false)) => g; case (_, Rhs.Catch(g, _)) => g }
+    seen(f.name) ||
+    (lets.forall {
+      case (_, Rhs.Call(g, _, true))                                              => pureRuntime(g)
+      case (_, _: Rhs.CallClosure | _: Rhs.CallTable)                             => false
+      case (_, Rhs.Prim(_: PrimOp.Checked | PrimOp.Saturating(PrimOp.Div, _), _)) => false
+      case _                                                                      => true
+    } && callees.forall(g => byName.get(g).exists(pure(_, seen + f.name))))
