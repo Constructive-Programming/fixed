@@ -1,80 +1,66 @@
 /* rbset.fixed: a red-black set (Okasaki's insertion), n keys inserted in a scattered order, then 3n
  * lookups. The tree is updated in place: Fixed's fold owns the tree, so every cell on the insertion
  * path is reused, which is what writing into it does. The lists of keys are counted loops (fused in
- * Fixed too). An empty tree is NULL. */
+ * Fixed too). An empty tree is NULL.
+ * Since 2026-11-24 the two children are an array and one `bal` serves both sides (it was `bal_l` and
+ * `bal_r`): the result is the same; the program runs 299.1 M instructions where it ran 245.6 M, in the
+ * same cycles (213 M against 216 M). Reports before that date have the old numbers in their C columns. */
 #include "bench.h"
 
 struct set {
     bool red;
-    struct set *l;
+    struct set *kid[2]; /* left, right */
     uint64_t k;
-    struct set *r;
 };
 
 static bool is_red(const struct set *t) { return t && t->red; }
 
-static struct set *mk(struct set *c, bool red, struct set *l, uint64_t k, struct set *r) {
-    *c = (struct set){red, l, k, r};
-    return c;
-}
-
-/* `t` is black; its left child may be red with a red child: rotate the two reds apart. */
-static struct set *bal_l(struct set *t) {
-    struct set *l = t->l;
-    if (is_red(l) && is_red(l->l)) {
-        l->l->red = false;
-        t->l = l->r;
-        return mk(l, true, l->l, l->k, t);
+/* `t` is black; its child on side `d` may be red with a red child: rotate the two reds apart. One
+ * function serves both sides: `d` is the side of the child, `!d` the other. */
+static struct set *bal(struct set *t, int d) {
+    struct set *c = t->kid[d];
+    if (!is_red(c)) return t;
+    if (is_red(c->kid[d])) {
+        c->kid[d]->red = false;
+        t->kid[d] = c->kid[!d];
+        c->kid[!d] = t;
+        return c;
     }
-    if (is_red(l) && is_red(l->r)) {
-        struct set *b = l->r, *b1 = b->l, *b2 = b->r;
-        l->r = b1;
-        l->red = false;
-        t->l = b2;
-        return mk(b, true, l, b->k, t);
+    if (is_red(c->kid[!d])) {
+        struct set *b = c->kid[!d];
+        c->kid[!d] = b->kid[d];
+        c->red = false;
+        t->kid[d] = b->kid[!d];
+        b->kid[d] = c;
+        b->kid[!d] = t;
+        return b;
     }
     return t;
 }
 
-static struct set *bal_r(struct set *t) {
-    struct set *r = t->r;
-    if (is_red(r) && is_red(r->r)) {
-        r->r->red = false;
-        t->r = r->l;
-        return mk(r, true, t, r->k, r->r);
-    }
-    if (is_red(r) && is_red(r->l)) {
-        struct set *a = r->l, *a1 = a->l, *a2 = a->r;
-        t->r = a1;
-        r->l = a2;
-        r->red = false;
-        return mk(a, true, t, a->k, r);
-    }
+static struct set *leaf(uint64_t x) {
+    struct set *t = malloc(sizeof *t);
+    *t = (struct set){true, {NULL, NULL}, x};
     return t;
 }
 
 static struct set *ins(struct set *t, uint64_t x) {
-    if (!t) return mk(malloc(sizeof *t), true, NULL, x, NULL);
-    if (x < t->k) {
-        t->l = ins(t->l, x);
-        return t->red ? t : bal_l(t);
-    }
-    if (x > t->k) {
-        t->r = ins(t->r, x);
-        return t->red ? t : bal_r(t);
-    }
-    return t;
+    if (!t) return leaf(x);
+    if (x == t->k) return t;
+    int d = x > t->k;
+    t->kid[d] = ins(t->kid[d], x);
+    return t->red ? t : bal(t, d);
 }
 
 static bool has(const struct set *t, uint64_t x) {
-    while (t && t->k != x) t = x < t->k ? t->l : t->r;
+    while (t && t->k != x) t = t->kid[x > t->k];
     return t != NULL;
 }
 
 static void release(struct set *t) {
     if (!t) return;
-    release(t->l);
-    release(t->r);
+    release(t->kid[0]);
+    release(t->kid[1]);
     free(t);
 }
 

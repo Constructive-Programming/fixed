@@ -20,6 +20,7 @@ From [`docs/baselines/runtime-2026-11-23-round3.md`](https://github.com/Construc
 as that file states its setup:
 
 - Commit: `01d26e5`.
+- The C version of `rbset` changed after this run (2026-11-24: one balance function for both sides). It now runs 299.1 M instructions in the same cycles; the rows below keep the numbers of the run.
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/
   Radeon 8060S.
 - Toolchain: clang version 23.1.6, `clang -O2` for the Fixed programs
