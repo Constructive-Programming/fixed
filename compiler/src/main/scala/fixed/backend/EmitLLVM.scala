@@ -3,6 +3,7 @@ package fixed.backend
 import scala.collection.mutable
 
 import fixed.backend.Atom.Var
+import fixed.backend.EmitLLVM.Label
 
 /** Core to textual LLVM IR (slice §4.1). Opaque pointers only; no target triple, so `clang` uses its
   * host default. User functions are `@fx_u_<name>`; the C runtime (`runtime/fixed_rt.c`) defines
@@ -12,7 +13,7 @@ import fixed.backend.Atom.Var
   * it returns and before it jumps back to `loop`; the constructors in `bumped` of each function are
   * allocated on the data stack ([[Frames]]). A variable in `bare` holds a frame cell without a count
   * word: its descriptor is at offset 0 and its payload at 8, where a cell with a header has them at
-  * 8 and 16. With `internal` off, every function keeps external linkage ([[EmitLLVM.linkage]]).
+  * 8 and 16. With `internal` off, every function keeps external linkage ([[linkage]]).
   *
   * A checked integer operation ([[PrimOp.Checked]]) branches to `fx_panic_arith` where a check
   * fails, or, where `arithmetic` gives the ids of `Overflow` and `DivideByZero` (a `handle` names
@@ -41,7 +42,7 @@ final class EmitLLVM(
   /** The jumps back to the `loop` block of the function being emitted: each jumping block's label
     * and the arguments it passes to the `loop` block's phis.
     */
-  private val jumps = mutable.ListBuffer.empty[(String, List[String])]
+  private val jumps = mutable.ListBuffer.empty[(Label, List[String])]
 
   def program(fns: List[Fn]): String =
     entries ++= Core.indirectEntries(fns)
@@ -69,7 +70,7 @@ final class EmitLLVM(
     fn.params.filter(inSlot).foreach(p => narrow(p, s"%${p.name}.s"))
     if !slots then line("  br label %loop\nloop:")
     val loopAt = out.length
-    val (result, end) = value(fn.body, if slots then "entry" else "loop", Option.when(!slots)(fn))
+    val (result, end) = value(fn.body, Label(if slots then "entry" else "loop"), Option.when(!slots)(fn))
     val ret = zeroIfUnit(result, fn.ret)
     val retType = if slots then "i64" else EmitLLVM.llType(fn.ret)
     if end.nonEmpty then
@@ -80,22 +81,21 @@ final class EmitLLVM(
       if inSlot(p) then s"i64 %${p.name}.s" else s"${EmitLLVM.llType(p.ctype)} %${p.name}$renamed"
     )
     val phis = fn.params.zipWithIndex.map { (p, i) =>
-      val from = jumps.map((l, as) => s"[ ${as(i)}, %$l ]").mkString(", ")
+      val from = jumps.map((l, as) => s"[ ${as(i)}, %${l.name} ]").mkString(", ")
       s"  %${p.name} = phi ${EmitLLVM.llType(p.ctype)} [ %${p.name}.in, %entry ], $from\n"
     }
     if jumps.nonEmpty then out.insert(loopAt, phis.mkString)
-    val linkage = EmitLLVM.linkage(interface = !internal || fn.name == "main")
-    s"define $linkage$retType ${EmitLLVM.user(fn.name)}(${params.mkString(", ")}) {\n$out}\n"
+    s"define ${linkage(fn)}$retType ${EmitLLVM.user(fn.name)}(${params.mkString(", ")}) {\n$out}\n"
 
-  /** Emit `e`, starting in block `label`; its result operand and the block it ends in, or an empty
-    * block where it ends in a jump back to `loop`. `tail`: the function, if `e`'s result is its
-    * result and its self tail calls are jumps.
+  /** Emit `e`, starting in block `label`; its result operand and the block it ends in, none where it
+    * ends in a jump back to `loop`. `tail`: the function, if `e`'s result is its result and its self
+    * tail calls are jumps.
     */
-  private def value(e: Expr, label: String, tail: Option[Fn]): (String, String) =
+  private def value(e: Expr, label: Label, tail: Option[Fn]): (String, Option[Label]) =
     e match
-      case Expr.Ret(a)        => (if a.tpe == CType.Unit then "0" else operand(a), label)
-      case Expr.Dup(x, body)  => count(x, "dup", EmitLLVM.witnessDup); value(body, label, tail)
-      case Expr.Drop(x, body) => count(x, "drop", EmitLLVM.witnessDrop); value(body, label, tail)
+      case Expr.Ret(a)            => (if a.tpe == CType.Unit then "0" else operand(a), Some(label))
+      case d @ Expr.Dup(_, body)  => count(d); value(body, label, tail)
+      case d @ Expr.Drop(_, body) => count(d); value(body, label, tail)
 
       /** A self call whose arguments are not in its parameters' form stays a call. */
       case Expr.Let(x, Rhs.Call(f, args, false), Expr.Ret(y))
@@ -103,13 +103,19 @@ final class EmitLLVM(
         jumps += label -> args.map(a => zeroIfUnit(operand(a), a.tpe))
         reset()
         line("  br label %loop")
-        ("", "")
-      case Expr.Let(x, r, body) => value(body, rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))), tail)
+        ("", None)
 
-  /** `dup` or `drop` `x`: a reference directly, a slot through its witness's entry at `offset`
+      /** Where every branch of `r` jumped back to `loop`, `body` is `Ret(x)` (`tail` holds only then). */
+      case Expr.Let(x, r, body) =>
+        rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))).fold(("", None))(value(body, _, tail))
+
+  /** `dup` or `drop` the variable of `e`: a reference directly, a slot through its witness's entry
     * (Rule CM4.1), an indirect call.
     */
-  private def count(x: Var, op: String, offset: Int): Unit =
+  private def count(e: Expr.Dup | Expr.Drop): Unit =
+    val (x, op, offset) = e match
+      case Expr.Dup(x, _)  => (x, "dup", EmitLLVM.witnessDup)
+      case Expr.Drop(x, _) => (x, "drop", EmitLLVM.witnessDrop)
     Core.witnessOf(x) match
       case None    => line(s"  call void @fx_$op(ptr ${operand(x)})")
       case Some(w) =>
@@ -118,19 +124,19 @@ final class EmitLLVM(
         line(s"  %wop.$n = load ptr, ptr %wop.$n.p")
         line(s"  call void %wop.$n(i64 ${operand(x)})")
 
-  /** Emit `x = r`; the block emission continues in (empty where every branch of `r` jumped back to
-    * `loop`). `tail`: as for [[value]], for the branches of `r`.
+  /** Emit `x = r`, starting in block `label`; the block emission continues in, none where every branch
+    * of `r` jumped back to `loop`. `tail`: as for [[value]], for the branches of `r`.
     */
-  private def rhs(x: Var, r: Rhs, label: String, tail: Option[Fn]): String =
+  private def rhs(x: Var, r: Rhs, label: Label, tail: Option[Fn]): Option[Label] =
     r match
-      case Rhs.Move(a)           => move(x, a); label
-      case Rhs.Prim(op, args)    => prim(x, op, args, label)
-      case Rhs.Call(f, args, rt) => call(x, f, args, rt); label
-      case Rhs.Catch(f, args)    => call(x, f, args, runtime = false); label
-      case Rhs.If(c, t, f)       =>
+      case Rhs.Move(a)        => move(x, a); Some(label)
+      case Rhs.Prim(op, args) => Some(prim(x, op, args, label))
+      case c: Rhs.Call        => call(x, c); Some(label)
+      case Rhs.Catch(f, args) => call(x, Rhs.Call(f, args, runtime = false)); Some(label)
+      case Rhs.If(c, t, f)    =>
         val n = ids.next()
         line(s"  br i1 ${operand(c)}, label %then.$n, label %else.$n")
-        join(x, n, List(s"then.$n" -> t, s"else.$n" -> f), tail)
+        join(x, Label(s"join.$n"), List(Label(s"then.$n") -> t, Label(s"else.$n") -> f), tail)
 
       /** A type with no variant has no value (Rule 7.1.a): the switch is never reached. */
       case Rhs.Switch(_, Nil) =>
@@ -138,7 +144,7 @@ final class EmitLLVM(
         line("  unreachable")
         line(s"dead.$n:")
         aliases(x.name) = "poison"
-        s"dead.$n"
+        Some(Label(s"dead.$n"))
       case Rhs.Switch(v, cases) =>
         val n = ids.next()
 
@@ -156,63 +162,61 @@ final class EmitLLVM(
             line(s"  %tagh.$n = load i16, ptr %tagp.$n")
             line(s"  %tag.$n = zext i16 %tagh.$n to i32")
             s"%tag.$n"
-        val labelled = cases.zipWithIndex.map { case ((tag, c), i) => (tag, s"case.$n.$i", c) }
-        val branches = labelled.init.map((tag, l, _) => s"i32 $tag, label %$l").mkString(" ")
-        line(s"  switch i32 $tag, label %${labelled.last._2} [ $branches ]")
-        join(x, n, labelled.map((_, l, c) => l -> c), tail)
-      case Rhs.Con(tag, fields) if x.ctype.immediate => pack(x, tag, fields); label
-      case Rhs.Con(tag, Nil)                         =>
+        val labelled = cases.zipWithIndex.map { case ((tag, c), i) => (tag, Label(s"case.$n.$i"), c) }
+        val branches = labelled.init.map((tag, l, _) => s"i32 $tag, label %${l.name}").mkString(" ")
+        line(s"  switch i32 $tag, label %${labelled.last._2.name} [ $branches ]")
+        join(x, Label(s"join.$n"), labelled.map((_, l, c) => l -> c), tail)
+      case c: Rhs.Con if x.ctype.immediate => pack(x, c); Some(label)
+      case Rhs.Con(tag, Nil)               =>
         val name = s"nullary.$tag"
         statics(name) =
           s"@$name = private unnamed_addr constant <{ i64, i16, i16, i32 }> <{ i64 -1, i16 ${tag16(tag)}, i16 0, i32 0 }>, align 8\n"
         aliases(x.name) = s"@$name"
-        label
-      case Rhs.Con(tag, fields) =>
-        val types = fields.map(_.tpe)
-        allocate(x, tag, refs(types, 0), fields.size)
-        store(x, fields.zip(Layout.slots(types)))
-        label
+        Some(label)
+      case c @ Rhs.Con(_, fields) =>
+        allocate(x, c)
+        store(x, fields.zip(Layout.slots(fields.map(_.tpe))))
+        Some(label)
       case Rhs.Reuse(token, tag, fields, _) =>
         val types = fields.map(_.tpe)
         val size = 8 * fields.size
         val map = refs(types, 0)
         line(s"  %${x.name} = call ptr @fx_alloc_at(ptr ${operand(token)}, i32 ${tag16(tag)}, i32 $map, i64 $size)")
         store(x, fields.zip(Layout.slots(types)))
-        label
-      case Rhs.Field(obj, slot) =>
+        Some(label)
+      case f @ Rhs.Field(obj, slot) =>
         /** Pointer or immediate: `obj`'s Core type. An immediate's field is at bit offset `slot`. */
         obj.tpe match
-          case _: CType.Imm => unpack(x, operand(obj), slot)
+          case _: CType.Imm => unpack(x, f)
           case _            =>
             line(s"  %${x.name}.p = getelementptr inbounds i8, ptr ${operand(obj)}, i64 ${header(obj) + 8 * slot}")
             load(x)
-        label
+        Some(label)
       case Rhs.Closure(code, Nil, exclusive) =>
         val name = s"closure.$code"
         statics(name) = s"@\"$name\" = private unnamed_addr constant <{ i64, i16, i16, i32, ptr, ptr }> " +
           s"<{ i64 -1, i16 ${tag16(Layout.closureTag)}, i16 0, i32 0, ptr ${EmitLLVM.user(orCode(exclusive, code))}, " +
           s"ptr ${EmitLLVM.user(code)} }>, align 8\n"
         aliases(x.name) = s"@\"$name\""
-        label
-      case Rhs.Closure(code, captures, exclusive) =>
-        val types = captures.map(_.tpe)
-        allocate(x, Layout.closureTag, refs(types, Layout.closureCode), captures.size + Layout.closureCode)
+        Some(label)
+      case c @ Rhs.Closure(code, captures, exclusive) =>
+        allocate(x, c)
         line(s"  store ptr ${EmitLLVM.user(orCode(exclusive, code))}, ptr %${x.name}.0")
         line(s"  %${x.name}.code1 = getelementptr inbounds i8, ptr %${x.name}, i64 24")
         line(s"  store ptr ${EmitLLVM.user(code)}, ptr %${x.name}.code1")
-        store(x, captures.zip(Layout.slots(types, first = Layout.closureCode)))
-        label
-      case Rhs.CallClosure(c, args, exclusive) =>
-        indirect(x, c, if exclusive then 16 else 24, args)
-        label
-      case Rhs.CallTable(t, entry, args, exclusive) =>
-        indirect(x, t, 16 * entry + (if exclusive then 0 else 8), args)
-        label
+        store(x, captures.zip(Layout.slots(captures.map(_.tpe), first = Layout.closureCode)))
+        Some(label)
+      case c: Rhs.CallClosure => indirect(x, c); Some(label)
+      case c: Rhs.CallTable   => indirect(x, c); Some(label)
 
-  /** Call the code pointer at `offset` in `self` (a closure or a table) with `self` and `args` as
-    * `i64` slots, and narrow the slot it returns into `x` (Rule CM3.3(3)).
+  /** `x = call`: call the code pointer `call` selects in its closure or table (its exclusive or shared
+    * entry), with that closure or table and its arguments as `i64` slots, and narrow the slot it returns
+    * into `x` (Rule CM3.3(3)).
     */
-  private def indirect(x: Var, self: Atom, offset: Int, args: List[Atom]): Unit =
+  private def indirect(x: Var, call: Rhs.CallClosure | Rhs.CallTable): Unit =
+    val (self, offset, args) = call match
+      case Rhs.CallClosure(c, args, exclusive)      => (c, if exclusive then 16 else 24, args)
+      case Rhs.CallTable(t, entry, args, exclusive) => (t, 16 * entry + (if exclusive then 0 else 8), args)
     val n = ids.next()
     line(s"  %code.$n.p = getelementptr inbounds i8, ptr ${operand(self)}, i64 $offset")
     line(s"  %code.$n = load ptr, ptr %code.$n.p")
@@ -260,30 +264,31 @@ final class EmitLLVM(
   /** A closure's exclusive entry: `code` itself where no exclusive version was built. */
   private def orCode(exclusive: String, code: String): String = if exclusive.isEmpty then code else exclusive
 
-  /** Emit each branch in its own block and join their results with a phi; the join block, or an
-    * empty one where every branch jumped back to `loop`.
+  /** Emit each branch in its own block and join their results with a phi in block `at`; that block, or
+    * none where every branch jumped back to `loop`.
     */
-  private def join(x: Var, n: Int, branches: List[(String, Expr)], tail: Option[Fn]): String =
+  private def join(x: Var, at: Label, branches: List[(Label, Expr)], tail: Option[Fn]): Option[Label] =
     val results = branches.flatMap { (l, e) =>
-      line(s"$l:")
+      line(s"${l.name}:")
       val (v, end) = value(e, l, tail)
-      Option.when(end.nonEmpty) {
-        line(s"  br label %join.$n")
-        s"[ ${zeroIfUnit(v, x.ctype)}, %$end ]"
+      end.map { e =>
+        line(s"  br label %${at.name}")
+        s"[ ${zeroIfUnit(v, x.ctype)}, %${e.name} ]"
       }
     }
-    if results.isEmpty then ""
-    else
-      line(s"join.$n:")
+    Option.when(results.nonEmpty) {
+      line(s"${at.name}:")
       line(s"  %${x.name} = phi ${EmitLLVM.llType(x.ctype)} ${results.mkString(", ")}")
-      s"join.$n"
+      at
+    }
 
-  /** `x`, an immediate, built from variant `tag`'s `fields` (Rule CM3.5): the tag in the low byte if
+  /** `x = c`, an immediate, built from variant `c.tag`'s `c.fields` (Rule CM3.5): the tag in the low byte if
     * `x`'s type is tagged, then each field zero-extended from its own type (an immediate field is
     * already zero above its width) and shifted to its offset ([[Layout.offsets]]), all or'ed. Every
     * bit above the fields stays zero.
     */
-  private def pack(x: Var, tag: Int, fields: List[Atom]): Unit =
+  private def pack(x: Var, c: Rhs.Con): Unit =
+    val Rhs.Con(tag, fields) = c
     val tagged = x.ctype match
       case CType.Imm(_, t) => t
       case _               => false
@@ -314,10 +319,11 @@ final class EmitLLVM(
       s"%pk.$n"
     }.getOrElse("0")
 
-  /** `x`, the field at bit offset `at` of the immediate `v` (Rule CM3.5): shifted down, then narrowed
+  /** `x = f`, the field at bit offset `f.slot` of an immediate (Rule CM3.5): shifted down, then narrowed
     * to `x`'s type, a narrower immediate masked to its width.
     */
-  private def unpack(x: Var, v: String, at: Int): Unit =
+  private def unpack(x: Var, f: Rhs.Field): Unit =
+    val (v, at) = (operand(f.obj), f.slot)
     val n = ids.next()
     val shifted =
       if at == 0 then v
@@ -338,12 +344,17 @@ final class EmitLLVM(
       case Var(n, _) if bare.get(emitting.value).exists(_(n)) => 8
       case _                                                  => 16
 
-  private def allocate(x: Var, tag: Int, refs: String, slots: Int): Unit =
+  /** Allocate the cell of `x = c`, a data value or a closure with captures, and its payload pointer `%x.0`. */
+  private def allocate(x: Var, c: Rhs.Con | Rhs.Closure): Unit =
+    val (tag, map, slots) = c match
+      case Rhs.Con(tag, fields)        => (tag, refs(fields.map(_.tpe), 0), fields.size)
+      case Rhs.Closure(_, captures, _) =>
+        (Layout.closureTag, refs(captures.map(_.tpe), Layout.closureCode), captures.size + Layout.closureCode)
     val on =
       if !bumped.get(emitting.value).exists(_(x.name)) then "fx_alloc"
       else if header(x) == 8 then "fx_frame_alloc_bare"
       else "fx_frame_alloc"
-    line(s"  %${x.name} = call ptr @$on(i32 ${tag16(tag)}, i32 $refs, i64 ${8 * slots})")
+    line(s"  %${x.name} = call ptr @$on(i32 ${tag16(tag)}, i32 $map, i64 ${8 * slots})")
     line(s"  %${x.name}.0 = getelementptr inbounds i8, ptr %${x.name}, i64 ${header(x)}")
 
   /** A cell's tag, which its header holds in 16 bits, beside the size of its block (`fixed_rt.c`):
@@ -411,9 +422,10 @@ final class EmitLLVM(
       case CType.Boxed | CType.Int(64, _) | _: CType.Slot | _: CType.Imm | CType.Witness | CType.Table => true
       case _                                                                                           => false
 
-  private def call(x: Var, f: String, args: List[Atom], runtime: Boolean): Unit =
+  private def call(x: Var, c: Rhs.Call): Unit =
+    val Rhs.Call(f, args, runtime) = c
     require(runtime || !entries(f), s"$f takes slots and must be called through its closure or table")
-    if !runtime then direct(x, f, args)
+    if !runtime then direct(x, c)
     else
       val params = runtimeParams(f)
       val argList = args.zip(params).map(argument).mkString(", ")
@@ -424,11 +436,12 @@ final class EmitLLVM(
         aliases(x.name) = "0"
       else line(s"  %${x.name} = call $ret @$f($argList)")
 
-  /** A call of user function `f`. A baseline version takes and returns a value of parameter type
-    * as a slot (Rule CM3.3(1)): an argument of known type is widened into it, and a result narrowed
-    * out of it, as for a closure.
+  /** `x = c`, a call of a user function. A baseline version takes and returns a value of parameter
+    * type as a slot (Rule CM3.3(1)): an argument of known type is widened into it, and a result
+    * narrowed out of it, as for a closure.
     */
-  private def direct(x: Var, f: String, args: List[Atom]): Unit =
+  private def direct(x: Var, c: Rhs.Call): Unit =
+    val Rhs.Call(f, args, _) = c
     lazy val n = ids.next()
     val params = signatures.get(f).fold(args.map(_.tpe))(_.params.map(_.ctype))
     require(params.size == args.size, s"$f takes ${params.size} arguments, called with ${args.size}")
@@ -447,22 +460,18 @@ final class EmitLLVM(
       narrow(x, s"%${x.name}.s")
     else line(s"  %${x.name} = call ${EmitLLVM.llType(x.ctype)} ${EmitLLVM.user(f)}(${argList.mkString(", ")})")
 
-  private def prim(x: Var, op: PrimOp, args: List[Atom], label: String): String =
+  private def prim(x: Var, op: PrimOp, args: List[Atom], label: Label): Label =
     val t = args.head.tpe
     val ty = EmitLLVM.llType(t)
     val ops = args.map(operand).mkString(", ")
-    def emit(instr: String): String =
+    def emit(instr: String): Label =
       line(s"  %${x.name} = $instr")
       label
     (op, t) match
-      case (c: PrimOp.Checked, intType: CType.Int) => checkedOp(x, c, args, intType, label)
-
-      /** Saturating: no overflow check, but a zero divisor still aborts. */
-      case (PrimOp.Saturating(inner, at), intType: CType.Int) =>
-        checkedOp(x, PrimOp.Checked(inner, at, false, inner == PrimOp.Div), args, intType, label, saturate = true)
-      case (PrimOp.Saturating(inner, _), _)                => prim(x, inner, args, label)
-      case (PrimOp.Checked(inner, _, _, _), _)             => prim(x, inner, args, label)
-      case (PrimOp.Div | PrimOp.Rem, CType.Int(_, signed)) =>
+      case (c: (PrimOp.Checked | PrimOp.Saturating), _: CType.Int) => checkedOp(x, c, args, label)
+      case (PrimOp.Saturating(inner, _), _)                        => prim(x, inner, args, label)
+      case (PrimOp.Checked(inner, _, _, _), _)                     => prim(x, inner, args, label)
+      case (PrimOp.Div | PrimOp.Rem, CType.Int(_, signed))         =>
         val name = if op == PrimOp.Div then "div" else "rem"
         emit(s"${if signed then "s" else "u"}$name $ty $ops")
       case (PrimOp.Neg, CType.Float(_))   => emit(s"fneg $ty $ops")
@@ -480,21 +489,18 @@ final class EmitLLVM(
       case (PrimOp.Eq | PrimOp.Ne, CType.Unit) => emit(s"icmp ${if op == PrimOp.Eq then "eq" else "ne"} i8 0, 0")
       case _                                   => emit(s"${EmitLLVM.instruction(op, t)} $ty $ops")
 
-  /** `x = c.op(args)` on integers of type `intType` with the checks `c.overflow` (Rule E3.6.b: the
-    * result is out of range, `MIN / -1`, a narrowing `fromI64`) and `c.zero` (a zero divisor); each
-    * failure branches to the abort with kind 0 or 1 and position `c.at` (none: the one `fx_arith_at`
-    * set). With `saturate`, a result out of range is the nearest bound instead (Rule E3.6.i).
+  /** `x = c(args)` on integers, starting in block `label`; the block emission continues in. A checked
+    * operation has the checks `overflow` (Rule E3.6.b: the result is out of range, `MIN / -1`, a narrowing
+    * `fromI64`) and `zero` (a zero divisor); each failure branches to the abort with kind 0 or 1 and
+    * position `at` (none: the one `fx_arith_at` set). A saturating one has no overflow check, its result
+    * out of range being the nearest bound instead (Rule E3.6.i), but a zero divisor still aborts.
     */
-  private def checkedOp(
-      x: Var,
-      c: PrimOp.Checked,
-      args: List[Atom],
-      intType: CType.Int,
-      label: String,
-      saturate: Boolean = false
-  ): String =
-    val PrimOp.Checked(op, at, overflow, zero) = c
-    val CType.Int(bits, signed) = intType
+  private def checkedOp(x: Var, c: PrimOp.Checked | PrimOp.Saturating, args: List[Atom], label: Label): Label =
+    val checked: (PrimOp.Checked, Boolean) = c match
+      case c: PrimOp.Checked            => (c, false)
+      case PrimOp.Saturating(inner, at) => (PrimOp.Checked(inner, at, false, inner == PrimOp.Div), true)
+    val (PrimOp.Checked(op, at, overflow, zero), saturate) = checked
+    val CType.Int(bits, signed) = args.head.tpe: @unchecked
     val n = ids.next()
     val ty = s"i$bits"
     val List(a, b) = (args.map(operand) :+ "").take(2): @unchecked
@@ -514,7 +520,7 @@ final class EmitLLVM(
           line(s"  call void @fx_abort_arith(i64 ${if kind == 0 then o else z}, i32 $kind, ptr $where)")
           line(s"  br label %ok.$k")
       line(s"ok.$k:")
-      blocks += s"ok.$k"
+      blocks += Label(s"ok.$k")
 
     op match
       case PrimOp.Add | PrimOp.Sub | PrimOp.Mul | PrimOp.Neg if saturate =>
@@ -574,6 +580,16 @@ final class EmitLLVM(
           case _ => blocks += prim(x, op, args, label)
       case _ => blocks += prim(x, op, args, label)
     blocks.last
+
+  /** The linkage of program function `fn`: external if it is part of the package's interface, else
+    * `internal`, so that the optimiser may inline, specialise and delete it (its symbol stays in the
+    * executable's symbol table while it has code). Today a program is one unit linked into an
+    * executable, and its interface is the entry `main`, the one function the runtime calls; when
+    * packages are built, the exported versions of `pub` functions will be too
+    * (`spec/compilation_model.md` §6–§8). Not `private`, which would drop the symbol that `perf`
+    * and `objdump` name.
+    */
+  private def linkage(fn: Fn): String = if !internal || fn.name == "main" then "" else "internal "
 
   /** A unit operand used at another type is dead code after an abort or a call of a `-> !`
     * function (`value` returns every unit result as `0`): a zero of that type.
@@ -654,6 +670,9 @@ final class EmitLLVM(
 
 object EmitLLVM:
 
+  /** A basic block's label: `name:` starts the block, `%name` branches to it. */
+  final private case class Label(name: String)
+
   /** The runtime's value witness record `fx_witness`: `kind`, then `dup`, `drop` and `copy` code at 8, 16 and 24. */
   private val witnessRecord = "{ i64, ptr, ptr, ptr }"
   private val (witnessDup, witnessDrop) = (8, 16)
@@ -670,16 +689,6 @@ object EmitLLVM:
     "declare void @fx_frame_reset(ptr)",
     "@fx_frame_top = external global ptr"
   )
-
-  /** The linkage of a program function: external if it is part of the package's interface, else
-    * `internal`, so that the optimiser may inline, specialise and delete it (its symbol stays in the
-    * executable's symbol table while it has code). Today a program is one unit linked into an
-    * executable, and its interface is the entry `main`, the one function the runtime calls; when
-    * packages are built, the exported versions of `pub` functions will be too
-    * (`spec/compilation_model.md` §6–§8). Not `private`, which would drop the symbol that `perf`
-    * and `objdump` name.
-    */
-  def linkage(interface: Boolean): String = if interface then "" else "internal "
 
   /** A user function's LLVM name, quoted: instance names carry type arguments. */
   private def user(name: String): String = s"@\"fx_u_$name\""
@@ -705,8 +714,7 @@ object EmitLLVM:
       case (PrimOp.Sub, _)              => "sub"
       case (PrimOp.Mul, _)              => "mul"
       case (cmp, CType.Float(_))        => "fcmp " + floatCmp(cmp)
-      case (cmp, CType.Int(_, signed))  => "icmp " + intCmp(cmp, signed)
-      case (cmp, _)                     => "icmp " + intCmp(cmp, signed = false)
+      case (cmp, _)                     => "icmp " + intCmp(cmp, t)
 
   private def floatCmp(op: PrimOp): String =
     op match
@@ -717,8 +725,11 @@ object EmitLLVM:
       case PrimOp.Gt => "ogt"
       case _         => "oge"
 
-  private def intCmp(op: PrimOp, signed: Boolean): String =
-    val s = if signed then "s" else "u"
+  /** Comparison `op` on integers of Core type `t`: signed or unsigned as `t` is; any other type unsigned. */
+  private def intCmp(op: PrimOp, t: CType): String =
+    val s = t match
+      case CType.Int(_, true) => "s"
+      case _                  => "u"
     op match
       case PrimOp.Eq => "eq"
       case PrimOp.Ne => "ne"
