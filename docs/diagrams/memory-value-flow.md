@@ -18,8 +18,6 @@ In Fixed, **ownership** (which decides reference-counting traffic and reuse in p
 
 Ownership is governed by three interaction modes, in increasing order of commitment: **Lend $\to$ Give $\to$ Hold**. With the erased case they make the matrix "none, one, many": **none** is a value that does not exist at run time, **one** a value that is exclusively owned, **many** a value that is shared. "One" is exclusive ownership, not quantity 1: a binding used once may still hold a shared value (`spec/quantities.md` Rule Q4.1.d).
 
-Source: [`01-quantity-lifetime-matrix.mmd`](01-quantity-lifetime-matrix.mmd)
-
 ```mermaid
 flowchart TD
     %% =========================================================================
@@ -178,8 +176,6 @@ The specified runtime (Rules MM6.1 to MM6.4) has four kinds of storage, all buil
 
 Static constants carry a count word holding the immortal sentinel. The runtime (`fixed_rt.c`) is compiled to bitcode and linked into the program before optimisation, so its fast paths inline; its counters are compiled in only by `fixed ship --stats` and test builds.
 
-Source: [`02-runtime-memory-topography.mmd`](02-runtime-memory-topography.mmd)
-
 ```mermaid
 flowchart TB
     %% Legend: solid boxes are built (compiler and runtime at ac2907f); dashed grey boxes are
@@ -248,8 +244,6 @@ flowchart TB
 
 Specified (Rule MM7.1): the caller supplies a destination and passes it down as a hidden parameter; a constructor in tail position fills a hole in it (tail modulo constructor), so no intermediate cell is built and nothing is copied back. Decided and not built: the hidden parameter (F1), lists built in order with a hole (F6), and a tree's node allocated before its children by the same mechanism (round of 2026-11-24, item 15). Built today: the `#frame` clone, and lists that the derived `map` and `unfold` build in reverse and then reverse in place.
 
-Source: [`03-destination-passing-style.mmd`](03-destination-passing-style.mmd)
-
 ```mermaid
 sequenceDiagram
     autonumber
@@ -283,8 +277,6 @@ A cell that dies where a constructor of the same size is built is rebuilt in pla
 - **Shared (Share / Hold):** reuse after a run-time `rc == 1` test; when the cell is shared, its count is decremented and a fresh cell is allocated.
 
 Frame cells are not reused yet (F3), and an immediate has no cell to reuse.
-
-Source: [`04-fbip-perceus-reuse.mmd`](04-fbip-perceus-reuse.mmd)
 
 ```mermaid
 flowchart TD
@@ -321,8 +313,6 @@ flowchart TD
 ## 5. Region-Containment Invariant & Evacuation
 
 Rule MM4.1: a value of region A may point to a value of region B only if $\text{lifetime}(B) \supseteq \text{lifetime}(A)$. Where a value placed in a short-lived class turns out to leave it, the specified answer is **evacuation**, a copy into the longer-lived class (Rule MM5.5). Evacuation is not built; F4 decided that it will first be done only for flat cells. Today a cell is placed on a frame only where nothing can make it leave, and a frame cell points only to frame cells of its own activation or to static cells, so no frame needs a drop list. A frame cell that borrows a heap value is decided (F2) and not built.
-
-Source: [`05-region-containment-evacuation.mmd`](05-region-containment-evacuation.mmd)
 
 ```mermaid
 flowchart TD
@@ -367,8 +357,6 @@ flowchart TD
 ## 6. Algebraic Effects: Evidence Vectors and Fiber Stacks
 
 Specified (`spec/effects.md` §7, `spec/memory_management.md` §14): effects compile to a hidden evidence vector; a tail-resumptive handler runs in place on the current scratch stack, and a fiber stack of small chunks is created only when a continuation escapes. None of this is built. Built today: runtime effects such as `Console` are direct calls into the runtime; an abortive operation records its effect and payload and every caller tests a flag after the call, up to the `handle`; checked integer arithmetic ends the program with status `101`, or aborts to a `handle` of the arithmetic effect. A resumable operation of a program's own effect is `B002`.
-
-Source: [`06-effects-evidence-fibers.mmd`](06-effects-evidence-fibers.mmd)
 
 ```mermaid
 flowchart LR
@@ -418,8 +406,6 @@ fn sum(numbers: is Folding of u64) -> u64 with Overflow =
 ```
 
 `sum(upto(10))` compiles to one loop that allocates nothing but the string it prints. With `--no-fusion` and `--stats`, the same program allocates the list's cells (checked at `ac2907f`: 12 heap allocations and 10 frame allocations, against 1 and 0 when fused).
-
-Source: [`07-value-lifecycle-journey.mmd`](07-value-lifecycle-journey.mmd)
 
 ```mermaid
 flowchart TD
