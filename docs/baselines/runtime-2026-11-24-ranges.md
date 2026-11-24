@@ -1,7 +1,7 @@
 # Runtime baseline, 2026-11-24, ranges
 
 The element premise of the range prover (`spec/effects.md` Rule E3.6.d, item 4), against the
-`final` report (`docs/baselines/runtime-2026-11-23-final.md`, commit `38c6852`, the arithmetic
+`final` measurement of 2026-11-23 (commit `38c6852`, the arithmetic
 effects as built). Produced by `NAME=ranges bench/runtime/run.sh 5` at commit `c2e6b04` (the
 machine's clock read 2026-11-23). Load average 2.7 at the start, up to 5.7 during the run (other
 agents at work; 16 cores, 32 threads): instructions are exact; cycles and wall time vary, most for

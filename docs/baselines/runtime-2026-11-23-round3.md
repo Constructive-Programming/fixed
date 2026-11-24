@@ -79,3 +79,10 @@ Merged head after element ranges, layout, and traffic work; run by the coordinat
 | `strings` | 35.6 | 1.40 | 869.3 | 1.30 | 177.8 | 1.45 | 2512 | 2000004 | 0 / 1000000 / 0 | 2000004 | 3976108 | 6976115 | 1 |
 | `temps` | 2.1 | 2.46 | 78.2 | 3.69 | 11.0 | 2.40 | 2524 | 3 | 0 / 0 / 0 | 3 | 0 | 5 | 1 |
 | `tree_twice` | 58.1 | 1.40 | 387.3 | 0.50 | 237.6 | 1.45 | 79732 | 2000006 | 0 / 0 / 1000000 | 2000006 | 6000001 | 10000017 | 3000001 |
+
+## Reading
+
+The C versions (`bench/runtime/c`) build the structure where Fixed builds it and use a counted loop where Fixed fuses; each file says where it differs.
+Where the C versions allocate, glibc's `malloc` and `free` dominate their instructions.
+Freeing a whole list overflows glibc's per-thread cache of freed chunks, and each free past it costs about 300 instructions in coalescing (a `perf record` of `fresh_map` at `ae288a9` put 85–90% of the C cycles in `_int_malloc`, `free` and chunk merging).
+So the instruction ratio flatters Fixed's free lists: read the cycle and wall ratios.

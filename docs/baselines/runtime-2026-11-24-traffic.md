@@ -4,8 +4,8 @@ The runtime benchmarks of `bench/runtime` in each build mode, and the same algor
 three changes on top of the layout and range work (`767c3cf`): `0c9ae65` (borrowing in loops and
 of fields of borrowed values), `c532b0f` (direct calls of a loop's known closure, `Steps`) and
 `e004325` (a guard against mismatched direct calls, no effect on the code). Measured at load
-average 3.6 to 4.5 (other agents running); compared with `runtime-2026-11-23-final.md` and with
-`runtime-2026-11-24-layout.md` / `-ranges.md` (the base without these changes).
+average 3.6 to 4.5 (other agents running); compared with the `final` measurement of 2026-11-23 (commit `38c6852`) and with
+`runtime-2026-11-24-layout.md` and `-ranges.md` (the base without these changes).
 
 - Commit: `e004325`
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
@@ -89,7 +89,7 @@ average 3.6 to 4.5 (other agents running); compared with `runtime-2026-11-23-fin
 
 Measured with a user-space counter of instructions, cycles, branch misses and front-end stalls
 (`pc`, the counter `run.sh` uses when `perf` cannot count), the `--stats` counters and the emitted IR. `8388e5c` builds
-the same code as `38c6852`, at which `runtime-2026-11-23-final.md` was measured (its numbers match).
+the same code as `38c6852`, at which the `final` measurement was taken (its numbers match).
 
 - `generic_sum` (321.6 M instructions, 16.0 M `dup`s, 16.1 M `drop`s): the folds of `total` and
   `above` called `List.foldLeft`, which owns its list. `total` `dup`ed the list it borrows. Each
@@ -146,7 +146,7 @@ tree on its first traversal. Against `Steps` alone (measured before the rebase, 
 27.0 → 27.7 M in this run). `fresh_map` and `list_pipeline` fuse after the range work (5
 allocations, 1.00 and 1.03 × C, as in `runtime-2026-11-24-ranges.md`): `Steps` changes nothing there.
 
-## Before (`runtime-2026-11-23-final.md`) and after, default mode
+## Before (`final`, `38c6852`) and after, default mode
 
 | Program | before instr (M) | after instr (M) | before cycles ×C | after cycles ×C | before dups | after dups |
 |---|---:|---:|---:|---:|---:|---:|
@@ -163,7 +163,7 @@ allocations, 1.00 and 1.03 × C, as in `runtime-2026-11-24-ranges.md`): `Steps` 
 
 `generic_sum --no-specialise`: 493.7 →
 493.0 M instructions, 3.35 → 3.21 × C cycles: its folds go through the `Folding` table (see below).
-Against the tables of `runtime-2026-11-23-final.md`, no program of the 18, in either mode,
+Against the `final` measurement at `38c6852`, no program of the 18, in either mode,
 regressed in instructions, allocations, `dup`s, `drop`s or witness calls. Cycles: every program is
 better or within 0.01 ×C (`points` 0.42 → 0.43 and `rbset` 1.60 → 1.61 by default, `temps`
 2.40 → 2.41 with `--no-specialise`); `strings` rose 175.1 → 178.1 M cycles (+1.7%) while its C

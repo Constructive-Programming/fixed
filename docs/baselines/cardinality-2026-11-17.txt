@@ -25,6 +25,26 @@
 #  6  stage 2  SymbolTable.satisfies keyed by type *name*: primitives have no symbols, so String
 #              stays until they do.
 #
+# Earlier pass, 2026-11-14 (parser and AST; its report was replaced by this one)
+#  1  stage 1  MethodCall/StaticCall/DataVariantPat: args + hasArgList -> args: Option[List[Tree]]
+#  2  stage 1  lambda params: Ident("<inferred>") placeholder -> LambdaParam(typeAnn: Option[Tree])
+#  3  stage 1  FnSig.returnType: synthesised UnitType -> Option[Tree] (typer applies Unit default)
+#  4  stage 1  ConstructorMapping("Self", ...) -> SelfMapping (sealed SatisfiesMapping)
+#  5  stage 2  Diagnostic.code: String -> DiagCode enum (28 codes)
+#  6  stage 2  BinOp/UnaryOp op: String -> BinOperator / UnaryOperator enums
+#  7  stage 2  Severity: KEEP. 3 cases, only Error produced today; warnings/info are a planned need.
+#  8  stage 1  Token(kind, span, lexeme = "") -> enum Token; only ident/literal cases take text
+#              (others fix lexeme = ""). span/kind/lexeme are base fields; the scanner builds
+#              cases directly (Token.of only for the parser's synthetic tokens).
+#              Accepted cost vs pre-enum (same-session A/B, 2000 iters): ScannerBench ~+14%,
+#              ParserBench ~+5.5% — mostly the per-case duplicate span field (larger tokens).
+#  9  stage 3  parseFnLike's FnKind branching -> FnKind.head / FnKind.params (no row movement, expected)
+# 10  stage 3  scanQuoted's q == Quote.Chr check -> Quote.checkBody (no row movement, expected)
+# 11  design   sealed trait Tree: AST stored-value rows resolved (~80 '?' -> 6 '?'),
+#              finite signatures 31 -> 104.
+#  Remaining '?' rows were analyzer limits (flat-extractor companions, type aliases,
+#  ScannerState's Queue), not reduction targets.
+#
 Generic method / constructor implementation cardinalities
   629 signatures: 120 finite · 178 countably infinite · 331 unresolved
   180 unresolved on: ambiguous sealed family

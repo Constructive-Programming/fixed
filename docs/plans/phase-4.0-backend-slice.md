@@ -242,7 +242,7 @@ slice, not errors in the program, and each disappears with the milestone that li
 | 4.0.M5 | Benchmarks and baseline | `docs/baselines/runtime-<date>.md` committed; rerunning reproduces allocation and RC counts exactly |
 | 4.0.M6 | Gated examples `04` and `05`, each when its blocker closes | Golden output per example, or the example stays listed with its open blocker |
 
-**4.0.M5 status: done.** Baseline in `docs/baselines/runtime-2026-11-19.md`. See §9.
+**4.0.M5 status: done.** Baseline measured at commit `5a824c1`. See §9.
 
 **4.0.M4 status: done.** `03` matches its golden output, and so do `04` and `05` (4.0.M6). See §9.
 
@@ -456,7 +456,7 @@ Not reached from `main`: `Maybe`'s `satisfies` bodies, `unwrap_or`, `map_optiona
 - **Runner:** `bench/runtime/run.sh [RUNS]` builds them into `target/bench-runtime/`, runs each
   RUNS times (default 5), and writes `docs/baselines/runtime-<date>.md`: best wall time, peak RSS,
   allocations, frees, `dup`s and `drop`s, with commit, machine and toolchain.
-- **Baseline** (`docs/baselines/runtime-2026-11-19.md`, compiler at `5a824c1`): every program frees
+- **Baseline** (compiler at `5a824c1`): every program frees
   everything it allocates. The counts show where later milestones should cut: for example
   `list_pipeline` does 8.0 million allocations and 36 million RC operations for 2 million
   elements, and `nat_loop` allocates a layer and a node per `Nat` step (fusion removes both).

@@ -1,13 +1,13 @@
 # Phase 3.4 — Quantities, demands and lifetimes (M10)
 
-**Status:** done (3.4.M1–M6). New baseline: `docs/baselines/runtime-2026-11-20.md`. Design settled (decisions §8).
+**Status:** done (3.4.M1–M6). New baseline measured at commit `ae2e398` plus local changes (percentages in the 3.4.M6 row below). Design settled (decisions §8).
 **Parent:** `docs/plans/phase-3-typer.md` §1.3 (Part B, M10) and §5.7
 **Runs:** after M7 and the Phase 4.0 slice, **before M9**. The quantity walk runs after the typer;
 everything else runs on Core after lowering.
 **Spec:** `spec/quantities.md` v0.4 (§3–§5 quantities, §4.1 demands, §7 exclusivity, §9 arguments,
 evaluation order, shared versions, aliasing), `spec/memory_management.md` v0.3 (§3, §5, §10, §11,
 §13, §14.1, §17, §18, §19, §20)
-**Measured against:** `docs/baselines/runtime-2026-11-19.md`
+**Measured against:** the Phase 4.0 baseline, measured at commit `5a824c1`
 
 **Superseded in part (2026-11-20).** This plan is a record of what 3.4 built, and some of its statements no longer describe the target. Demands inferred on monomorphic Core with "one instance per type" are replaced by a polymorphic baseline version per function (`spec/compilation_model.md` §3). The cap of 4 versions, with the caller copying beyond it, is replaced by the clone budget of Rule CM5.3; copying remains only in the shared entry of a `fip fn` (Rule CM5.5), and "no shared version for a `fip fn`" is replaced by that shared entry (Rule CM5.5). "Signature facts live in the unit" is replaced by the interface tier (Rule CM7.1). The plan that changes the code is `docs/plans/phase-4.1-baseline-specialiser.md`.
 
@@ -135,7 +135,7 @@ violations are `E110` with the reason chain.
 | 3.4.M3 ✅ | Versions and copies; two-pointer closures | `VersionSuite` (4 tests); `EmitSuite` runs a shared list through a reusing function and a program past the cap, both leak-free; goldens unchanged |
 | 3.4.M4 ✅ | Escape sets, classes, cohesive groups, garbage-free carry, handler kinds, fork facts, reason chains | `MemorySuite` (7 tests); every allocation of the run examples and benchmarks has a class |
 | 3.4.M5 ✅ | `--explain-memory`, `--format json`; `fip` check | `FipSuite` (6 tests) with a golden JSON report for `01` (`examples/golden/01_basics.memory.json`, regenerate with `FIXED_REGEN=1`); `EmitSuite` runs a shared value copied into a `fip fn` |
-| 3.4.M6 ✅ | Backend consumption (§3.6); new baseline | Goldens and leak checks pass with every unconditional reuse verified at runtime in test builds (`FX_CHECK_EXCL`); aliasing, closure-called-twice, shared-list and copy programs stay correct; `docs/baselines/runtime-2026-11-20.md`: `list_pipeline` −31%, `records` −18%, allocations −40–50% there |
+| 3.4.M6 ✅ | Backend consumption (§3.6); new baseline | Goldens and leak checks pass with every unconditional reuse verified at runtime in test builds (`FX_CHECK_EXCL`); aliasing, closure-called-twice, shared-list and copy programs stay correct; baseline at `ae2e398` against `5a824c1`: `list_pipeline` −31%, `records` −18%, allocations −40–50% there |
 
 Each milestone ends with the full gate. Core analyses are timed against lowering plus emission on
 the benchmarks and reported; there is no fixed budget until a first measurement exists.
