@@ -406,7 +406,7 @@ The Scanner and Parser are hard-FP (zero `var`, zero `while`, zero `mutable.*`).
 
 **Future-Phase entry to watch**: Tree-node synthesis in Phase 4 desugaring — when `match → fold` lowering creates new tree nodes, those nodes need spans that don't collide with parser-allocated ones (per §3.1's load-bearing constraint). The simplest discipline is sentinel-span synthesis; if it bites, a Phase 4 ADR adds a counter-based variant.
 
-**Perf-recovery milestones** are budgeted at M2 (post-Namer) and M5 (post-base typer) — the two points where the FP-vs-perf cost is most likely to bite in Part A. Each runs `TyperBench` (a typer-level analogue of `ParserBench`, introduced in M2) and applies JFR-driven tuning until corpus mean is within 2× of the equivalent dotc throughput per typed AST node. Part B sub-plans (M9 prop verifier, M11 representation selector) carry their own perf-recovery checkpoints in their respective sub-plan documents.
+**Perf-recovery milestones** are budgeted at M2 (post-Namer) and M5 (post-base typer) — the two points where the FP-vs-perf cost is most likely to bite in Part A. Each runs `TyperBench` (a typer-level analogue of the JMH `FrontEndBench.scanAndParse`, introduced in M2) and applies JFR-driven tuning until corpus mean is within 2× of the equivalent dotc throughput per typed AST node. Part B sub-plans (M9 prop verifier, M11 representation selector) carry their own perf-recovery checkpoints in their respective sub-plan documents.
 
 ### 3.6 Namer rules (M2)
 
@@ -934,7 +934,7 @@ Two property tests, both Munit-hand-rolled:
 
 ### 6.5 Perf checks
 
-After each milestone, run `ParserBench` (no-op for typer code path but catches accidental parser regressions) AND a new `TyperBench` that times Namer + Typer over the corpus. Report the corpus mean ns/token before asking for a push (per the saved `feedback_perf_check_before_push` rule).
+After each milestone, run `FrontEndBench.scanAndParse` (no-op for typer code path but catches accidental parser regressions) AND a new `TyperBench` that times Namer + Typer over the corpus. Report the corpus mean ns/token before asking for a push (per the saved `feedback_perf_check_before_push` rule).
 
 ## 7. Critical disambiguations
 

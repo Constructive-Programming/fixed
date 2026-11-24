@@ -156,7 +156,7 @@ We do **not** record inline whitespace (single spaces between tokens on a line);
 
 `Scanner.skipTrivia` currently advances `pos` and discards. The new version emits each `LineComment` / `BlankLines` event into the table before advancing. The hot path gains one allocation per non-trivia token boundary that has trivia attached; for source files dominated by code (the common case) this is negligible.
 
-We benchmark with `ScannerBench` to confirm the regression is < 5%; if larger, gate trivia capture behind a `ParseOptions.captureTrivia` flag (default `true` for the `Parser` API, `false` for the Scanner-only benchmark suite). No flag was needed: the table is built only when asked for (§9).
+We benchmark with the JMH `FrontEndBench.scan` to confirm the regression is < 5%; if larger, gate trivia capture behind a `ParseOptions.captureTrivia` flag (default `true` for the `Parser` API, `false` for the Scanner-only benchmark suite). No flag was needed: the table is built only when asked for (§9).
 
 ### 4.3 What we don't store yet
 
@@ -233,13 +233,13 @@ Property test (hand-rolled via munit, ~1000 iterations):
 | 2.1.M1 | `ParseResult` shipped; `Parser.parse(source)` returns it; old `Reporter`-based API kept as adapter. | All Phase 2 tests pass with no behaviour change. |
 | 2.1.M2 | `Trees.Error` / `Trees.Missing` introduced; placeholder `Ident`s removed. | Recovery corpus parses with correct item counts. |
 | 2.1.M3 | Synchronisation points wired across all productions per §3.1. | Property test (§7.4) passes 1000 random corruptions. |
-| 2.1.M4 | `TriviaTable` populated; pretty-printer round-trips trivia. | §7.3 round-trip test passes for all `examples/*.fixed`; `ScannerBench` regression < 5%. |
+| 2.1.M4 | `TriviaTable` populated; pretty-printer round-trips trivia. | §7.3 round-trip test passes for all `examples/*.fixed`; `FrontEndBench.scan` regression < 5%. |
 | 2.1.M5 | Spec appendix added; phase-2 plan §5.5 updated; implementation-plan principle added. | Cross-references resolved; `git grep "halt parsing"` returns no current-doc hits. |
 
 ## 9. Risks
 
 - **Recovery cascades.** A single missing `)` could fool recovery into eating the rest of the file. *Mitigation:* anchor ranking (§3.1) — the parser bails to the highest-ranked anchor in scope, never deeper.
-- **Trivia table memory.** A pathological all-comments file allocates `O(commentCount)` extra. *Mitigation:* in practice bounded by file size; re-evaluate if LSP profile shows otherwise. The table is built only when `Scanner.triviaTable` is asked for, so scanning alone (as `ScannerBench` does) never pays for it.
+- **Trivia table memory.** A pathological all-comments file allocates `O(commentCount)` extra. *Mitigation:* in practice bounded by file size; re-evaluate if LSP profile shows otherwise. The table is built only when `Scanner.triviaTable` is asked for, so scanning alone (as `FrontEndBench.scan` does) never pays for it.
 - **AST consumers depending on the absence of `Error`/`Missing`.** None today — Phase 3 is unimplemented. We lock in the contract that every Phase 3 visitor must handle these two cases (typically by emitting an "unresolved due to parse error" diagnostic and skipping the subtree).
 - **Sealed-trait removal blast radius.** Dropping `sealed` from `Tree` means non-exhaustive match warnings disappear at the call site. *Mitigation:* keep an explicit `def matchExhaustive[T](onCu: ..., onFn: ..., …): T` helper (or a sealed enum view) added for the typer, so Phase 3 can still rely on coverage checking.
 
