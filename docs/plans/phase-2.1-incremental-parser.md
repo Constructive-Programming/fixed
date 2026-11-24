@@ -156,7 +156,7 @@ We do **not** record inline whitespace (single spaces between tokens on a line);
 
 `Scanner.skipTrivia` currently advances `pos` and discards. The new version emits each `LineComment` / `BlankLines` event into the table before advancing. The hot path gains one allocation per non-trivia token boundary that has trivia attached; for source files dominated by code (the common case) this is negligible.
 
-We benchmark with `ScannerBench` to confirm the regression is < 5%; if larger, gate trivia capture behind a `ParseOptions.captureTrivia` flag (default `true` for the `Parser` API, `false` for the Scanner-only benchmark suite).
+We benchmark with `ScannerBench` to confirm the regression is < 5%; if larger, gate trivia capture behind a `ParseOptions.captureTrivia` flag (default `true` for the `Parser` API, `false` for the Scanner-only benchmark suite). No flag was needed: the table is built only when asked for (§9).
 
 ### 4.3 What we don't store yet
 
@@ -239,7 +239,7 @@ Property test (hand-rolled via munit, ~1000 iterations):
 ## 9. Risks
 
 - **Recovery cascades.** A single missing `)` could fool recovery into eating the rest of the file. *Mitigation:* anchor ranking (§3.1) — the parser bails to the highest-ranked anchor in scope, never deeper.
-- **Trivia table memory.** A pathological all-comments file allocates `O(commentCount)` extra. *Mitigation:* in practice bounded by file size; re-evaluate if LSP profile shows otherwise. The `captureTrivia = false` escape hatch exists for benchmarks.
+- **Trivia table memory.** A pathological all-comments file allocates `O(commentCount)` extra. *Mitigation:* in practice bounded by file size; re-evaluate if LSP profile shows otherwise. The table is built only when `Scanner.triviaTable` is asked for, so scanning alone (as `ScannerBench` does) never pays for it.
 - **AST consumers depending on the absence of `Error`/`Missing`.** None today — Phase 3 is unimplemented. We lock in the contract that every Phase 3 visitor must handle these two cases (typically by emitting an "unresolved due to parse error" diagnostic and skipping the subtree).
 - **Sealed-trait removal blast radius.** Dropping `sealed` from `Tree` means non-exhaustive match warnings disappear at the call site. *Mitigation:* keep an explicit `def matchExhaustive[T](onCu: ..., onFn: ..., …): T` helper (or a sealed enum view) added for the typer, so Phase 3 can still rely on coverage checking.
 

@@ -29,25 +29,16 @@ object ScannerBench:
     val iters: Int = args.headOption.flatMap(_.toIntOption).getOrElse(2000)
     val warmup: Int = (iters / 10).max(50)
 
-    /** Second arg toggles trivia capture so the bench can report both
-      * the lexer core (`false`, default — what previous baselines
-      * measured) and the Parser-API cost (`true`).
-      */
-    val captureTrivia: Boolean = args.lift(1).map(_.toBoolean).getOrElse(false)
-
     /** Load once. */
     val loaded: List[(String, SourceFile)] = examples.map { name =>
       val src = SourceFile.fromPath(s"examples/$name.fixed")
       (name, src)
     }
 
-    /** Trivia capture is gated behind a flag (default-on for
-      * Parser.parse); see docs/plans/phase-2.1-incremental-parser.md §4.2.
-      * The bench's `captureTrivia` flag picks which side to measure.
-      */
+    /** Tokens only: the trivia table is built when asked for, which the bench does not. */
     def scan(src: SourceFile): Seq[Token] =
       val rep = new Reporter(src)
-      new Scanner(src, rep, captureTrivia).tokenize()
+      new Scanner(src, rep).tokenize()
 
     /** Total token count for one full corpus pass. */
     val tokenCountPerPass: Long = loaded.map { case (_, src) => scan(src).length.toLong }.sum
@@ -74,7 +65,7 @@ object ScannerBench:
     val totalElapsed: Long = results.map(_._2).sum
     val totalIters: Long = results.size.toLong * iters
 
-    println(s"=== ScannerBench (iters=$iters, warmup=$warmup, captureTrivia=$captureTrivia) ===")
+    println(s"=== ScannerBench (iters=$iters, warmup=$warmup) ===")
     println(
       f"${"file"}%-22s ${"chars"}%6s ${"toks"}%5s ${"total ms"}%10s ${"µs/run"}%10s ${"ns/tok"}%10s ${"ns/char"}%10s"
     )

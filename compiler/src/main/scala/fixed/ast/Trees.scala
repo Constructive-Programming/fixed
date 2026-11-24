@@ -428,9 +428,8 @@ object Trees:
       span: Span
   ) extends Tree
 
-  /** `(A, B, ...)` as the LHS of an arrow type. Distinct from a tuple type
-    * because Fixed (v0.4.5) doesn't have first-class tuple types — the
-    * parens-with-comma form only appears as an arrow LHS. */
+  /** A parenthesised list of types, `(A, B, ...)`: an arrow's parameters (`(A, B) -> R`) or a
+    * type's `of` arguments (`T of (A, B)`). A tuple in its own parentheses is one item of such a list. */
   final case class TupleArrowLhs(types: List[Tree], span: Span) extends Tree
 
   /** The unit type `()` — written as a 0-arity tuple in some positions. */

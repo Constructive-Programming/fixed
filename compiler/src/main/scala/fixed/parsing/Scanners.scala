@@ -479,11 +479,7 @@ end Scanner
   * reporter side effects firing exactly once and gives `tokenize` and
   * `triviaTable` a shared source of truth.
   */
-final class Scanner(
-    val source: SourceFile,
-    val reporter: Reporter,
-    captureTrivia: Boolean = true
-):
+final class Scanner(val source: SourceFile, val reporter: Reporter):
   import Scanner.{ScannerState, initialState, step}
 
   /** Bytes that are not UTF-8 (`SourceFile.fromPath`), each one `E004` where it stands; `step` skips them. */
@@ -524,27 +520,23 @@ final class Scanner(
   /** The token array itself, for the parser's O(1) indexing. Read-only by contract. */
   private[parsing] def tokenArray: Array[Token] = tokens
 
-  /** Trivia table keyed on real-token start offsets. Returns
-    * `TriviaTable.empty` when this scanner was constructed with
-    * `captureTrivia = false`. */
+  /** Trivia table keyed on real-token start offsets, built on each call. */
   def triviaTable: TriviaTable =
-    if !captureTrivia then TriviaTable.empty
-    else
-      val content = source.content
-      val (_, table) = tokens.foldLeft((0, Map.empty[Int, List[Trivia]])) {
-        case ((prevEnd, acc), tok) =>
-          val s = tok.span.start
-          val e = tok.span.end
+    val content = source.content
+    val (_, table) = tokens.foldLeft((0, Map.empty[Int, List[Trivia]])) {
+      case ((prevEnd, acc), tok) =>
+        val s = tok.span.start
+        val e = tok.span.end
 
-          /** synthetic */
-          if s >= e then (prevEnd, acc)
-          else if s - prevEnd >= 2 then
-            val events = collectTrivia(content, prevEnd, s, Nil)
-            val acc1 = if events.nonEmpty then acc.updated(s, events) else acc
-            (e, acc1)
-          else (e, acc)
-      }
-      TriviaTable.from(table)
+        /** Zero-width (synthetic) tokens carry no trivia. */
+        if s >= e then (prevEnd, acc)
+        else if s - prevEnd >= 2 then
+          val events = collectTrivia(content, prevEnd, s, Nil)
+          val acc1 = if events.nonEmpty then acc.updated(s, events) else acc
+          (e, acc1)
+        else (e, acc)
+    }
+    TriviaTable.from(table)
 
   /** Walk `[i, end)` of `content` collecting `//`-comments and runs of
     * two or more `\n`s. Inline whitespace is ignored (recoverable from
