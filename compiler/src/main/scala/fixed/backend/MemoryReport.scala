@@ -17,7 +17,7 @@ import fixed.util.Span
   */
 object MemoryReport:
 
-  /** One reported item: its fields in order, values already rendered (JSON strings or nested). */
+  /** One reported item: its fields in order, each a value rendered later as text or JSON. */
   private type Fields = List[(String, Value)]
 
   private enum Value:
@@ -154,12 +154,11 @@ object MemoryReport:
 
   private def show(e: Escape): String =
     e match
-      case Escape.Result        => "result"
-      case Escape.Field(b)      => s"field($b)"
-      case Escape.Closure(c)    => s"closure($c)"
-      case Escape.Carried(l)    => s"carried($l)"
-      case Escape.LaneShared(k) => s"lane-shared($k)"
-      case Escape.Unbounded(_)  => "unbounded"
+      case Escape.Result       => "result"
+      case Escape.Field(b)     => s"field($b)"
+      case Escape.Closure(c)   => s"closure($c)"
+      case Escape.Carried(l)   => s"carried($l)"
+      case Escape.Unbounded(_) => "unbounded"
 
   /** Indented text: an object's fields one per line, an array's items as `-` entries. */
   private def render(v: Value, depth: Int): String =

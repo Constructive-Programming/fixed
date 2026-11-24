@@ -5,13 +5,12 @@ import scala.collection.mutable
 import fixed.backend.Expr.{Let, Ret}
 import fixed.util.Span
 
-/** Where a value flows (`spec/memory_management.md` Rule MM20.1). */
+/** Where a value flows (`spec/memory_management.md` Rule MM20.1): the escapes built so far ([[Memory]]). */
 enum Escape:
   case Result
   case Field(into: String)
   case Closure(by: String)
   case Carried(loop: String)
-  case LaneShared(fork: String)
   case Unbounded(why: String)
 
 /** A lifetime class (Rule MM3.1). `Inline` is M11's; `Erased` values are not allocations. */
@@ -71,7 +70,8 @@ final class MemoryTable(
   * body is its own function, so a fold step's temporaries are `Frame` of that step.
   *
   * ponytail: escape detail through Core only; continuation escapes do not occur until capturing
-  * handlers lower (B002), and fork facts treat any closure call inside a step as impure.
+  * handlers lower (B002), nor lane-shared ones (Rule MM20.1) until forks are built, and fork
+  * facts treat any closure call inside a step as impure.
   */
 final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
   private val signatures = mutable.HashMap.empty[String, List[ParamEscape]]
