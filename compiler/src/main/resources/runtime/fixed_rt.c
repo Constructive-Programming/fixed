@@ -17,8 +17,8 @@
  * The header's reference map `refs` has bit i set
  * when payload slot i holds a counted reference, so one generic routine can drop any object
  * whatever type instance built it. Only slots 0 to 31 can hold references; the compiler rejects a
- * cell with a reference beyond them. A negative count marks a static object (string constants),
- * which is never counted or freed.
+ * cell with a reference beyond them. A negative count marks a static cell (string constants) or a
+ * frame cell, which is never counted or freed.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
@@ -140,24 +140,29 @@ static inline void check_live(const fx_header *h) {
     (void)h;
 }
 
+/* A block of `words` words beyond LIST_WORDS, from `malloc`. */
+static fx_header *block_large(size_t words) {
+    fx_header *h = malloc(8 * words);
+    if (!h) fx_die("out of memory", 102);
+    h->words = 0;
+    return h;
+}
+
+/* Bump through a new chunk from now on. */
+static void heap_chunk_new(void) {
+    char *c = malloc(CHUNK_BYTES);
+    if (!c) fx_die("out of memory", 102);
+    *(void **)c = heap_chunks;
+    heap_chunks = c;
+    heap_top = c + 8;
+    heap_limit = c + CHUNK_BYTES;
+}
+
 /* A new block of `words` words: from the current chunk or a new one, or from `malloc` beyond LIST_WORDS. */
 static __attribute__((noinline)) fx_header *block_new(size_t words) {
-    fx_header *h;
-    if (words > LIST_WORDS) {
-        h = malloc(8 * words);
-        if (!h) fx_die("out of memory", 102);
-        h->words = 0;
-        return h;
-    }
-    if ((size_t)(heap_limit - heap_top) < 8 * words) {
-        char *c = malloc(CHUNK_BYTES);
-        if (!c) fx_die("out of memory", 102);
-        *(void **)c = heap_chunks;
-        heap_chunks = c;
-        heap_top = c + 8;
-        heap_limit = c + CHUNK_BYTES;
-    }
-    h = (fx_header *)heap_top;
+    if (words > LIST_WORDS) return block_large(words);
+    if ((size_t)(heap_limit - heap_top) < 8 * words) heap_chunk_new();
+    fx_header *h = (fx_header *)heap_top;
     heap_top += 8 * words;
     h->words = (uint16_t)words;
     return h;
@@ -254,39 +259,48 @@ void fx_dup(fx_header *h) {
     if (h->rc > 0) h->rc++;
 }
 
-/* Free a cell whose count reached zero, and its children, in constant native stack (Rule PR7.3).
-   Continues on the highest marked slot, so a list is freed in a loop; another child whose count
-   reaches zero waits on `pending`, linked through its dead count field. `pending` is empty on return
-   and free_cell never re-enters, so it can be static (saves a register across `block_free`). Out of line:
-   inlined into fx_drop it cost 6-8% (docs/baselines/runtime-2026-11-20-phase-4.1.md). */
+/* Count one reference to `h` (not NULL) gone: whether it was the last. A static or frame cell's
+   negative count is left alone, so it is never the last. */
+static inline bool release(fx_header *h) {
+    check_live(h);
+    STAT(n_drop++);
+    return h->rc >= 0 && --h->rc == 0;
+}
+
+/* Cells whose count reached zero, waiting for free_cell, linked through their dead count words.
+   Empty whenever free_cell returns, and free_cell never re-enters, so it can be static (saves a
+   register across `block_free`). */
 static fx_header *pending;
+
+/* Release the children of the dead cell `h` but the one in its highest marked slot, which it
+   returns (NULL if it has none): each other child whose count reaches zero waits on `pending`. */
+static inline fx_header *release_children_but_last(fx_header *h) {
+    fx_header **slots = (fx_header **)(h + 1);
+    uint32_t refs = h->refs;
+    if (!refs) return NULL;
+    uint32_t hi = 31 - (uint32_t)__builtin_clz(refs);
+    fx_header *last = slots[hi];
+    for (refs &= ~(1u << hi); refs; refs &= refs - 1) {
+        fx_header *c = slots[__builtin_ctz(refs)];
+        if (!c || !release(c)) continue;
+        c->rc = (int64_t)(intptr_t)pending;
+        pending = c;
+    }
+    return last;
+}
+
+/* Free a cell whose count reached zero, and its children, in constant native stack (Rule PR7.3).
+   Continues on the highest marked slot, so a list is freed in a loop; other dead children wait on
+   `pending`. Out of line: inlined into fx_drop it cost 6-8%
+   (docs/baselines/runtime-2026-11-20-phase-4.1.md). */
 static __attribute__((noinline)) void free_cell(fx_header *h) {
     for (;;) {
-        fx_header **slots = (fx_header **)(h + 1);
-        uint32_t refs = h->refs;
-        fx_header *last = NULL;
-        if (refs) {
-            uint32_t hi = 31 - (uint32_t)__builtin_clz(refs);
-            last = slots[hi];
-            for (refs &= ~(1u << hi); refs; refs &= refs - 1) {
-                fx_header *c = slots[__builtin_ctz(refs)];
-                if (!c) continue;
-                check_live(c);
-                STAT(n_drop++);
-                if (c->rc < 0 || --c->rc != 0) continue;
-                c->rc = (int64_t)(intptr_t)pending;
-                pending = c;
-            }
-        }
+        fx_header *last = release_children_but_last(h);
         block_free(h);
         STAT(n_free++);
-        if (last) {
-            check_live(last);
-            STAT(n_drop++);
-            if (last->rc >= 0 && --last->rc == 0) {
-                h = last;
-                continue;
-            }
+        if (last && release(last)) {
+            h = last;
+            continue;
         }
         if (!pending) return;
         h = pending;
@@ -295,11 +309,7 @@ static __attribute__((noinline)) void free_cell(fx_header *h) {
 }
 
 void fx_drop(fx_header *h) {
-    if (!h) return;
-    check_live(h);
-    STAT(n_drop++);
-    if (h->rc < 0 || --h->rc != 0) return;
-    free_cell(h);
+    if (h && release(h)) free_cell(h);
 }
 
 /* ---- arithmetic effects at `main` (spec/effects.md Rule E3.6.j) ----
@@ -356,19 +366,37 @@ char *fx_frame_top;
 static char *frame_limit;
 static fx_chunk *frame_chunk;
 
-/* Continue in the next chunk, one that holds at least `n` bytes. Out of line: the slow path of frame_bump. */
+/* Free chunk `c` and every chunk after it. */
+static void chunks_free(fx_chunk *c) {
+    while (c) {
+        fx_chunk *up = c->next;
+        free(c);
+        c = up;
+    }
+}
+
+/* A new chunk of at least `n` bytes, linked in after the current one: twice the current one's size,
+   or 4 KiB for the first, doubled until `n` fits. */
+static fx_chunk *chunk_new(size_t n) {
+    size_t size = frame_chunk ? 2 * (size_t)(frame_chunk->limit - frame_chunk->data) : 4096;
+    while (size < n) size *= 2;
+    fx_chunk *c = malloc(sizeof *c + size);
+    if (!c) fx_die("out of memory", 102);
+    c->prev = frame_chunk;
+    c->next = NULL;
+    c->limit = c->data + size;
+    if (frame_chunk) frame_chunk->next = c;
+    return c;
+}
+
+/* Continue in the next chunk, one that holds at least `n` bytes: the one kept after the current
+   chunk if it is large enough, else a new one in place of those kept. Out of line: the slow path of
+   frame_bump. */
 static __attribute__((noinline, cold)) void frame_next(size_t n) {
     fx_chunk *c = frame_chunk ? frame_chunk->next : NULL;
     if (!c || (size_t)(c->limit - c->data) < n) {
-        size_t size = frame_chunk ? 2 * (size_t)(frame_chunk->limit - frame_chunk->data) : 4096;
-        while (size < n) size *= 2;
-        for (fx_chunk *old = c, *up; old; old = up) { up = old->next; free(old); }
-        c = malloc(sizeof *c + size);
-        if (!c) fx_die("out of memory", 102);
-        c->prev = frame_chunk;
-        c->next = NULL;
-        c->limit = c->data + size;
-        if (frame_chunk) frame_chunk->next = c;
+        chunks_free(c);
+        c = chunk_new(n);
     }
     if (frame_chunk) frame_chunk->used = fx_frame_top;
     frame_chunk = c;
@@ -447,16 +475,25 @@ static void frame_poison(char *from, char *end) {
     }
     if (from < end) *(int64_t *)from = FRAME_DEAD - (end - from);
 }
+
+/* The chunk that holds `mark`; a mark not on the data stack, or above its top, stops the program. */
+static fx_chunk *mark_chunk(const char *mark) {
+    fx_chunk *c = frame_chunk;
+    while (c && !in_chunk(c, mark)) c = c->prev;
+    bool above_top = c == frame_chunk && mark > fx_frame_top;
+    if (!c || above_top) fx_die("internal error: a mark not on the data stack", 103);
+    return c;
+}
+
+/* The end of what is allocated in chunk `c`: the top in the current chunk. */
+static char *chunk_end(const fx_chunk *c) { return c == frame_chunk ? fx_frame_top : c->used; }
 #endif
 
 void fx_frame_reset(char *mark) {
 #ifdef FX_CHECK_FRAME
-    fx_chunk *c = frame_chunk;
-    while (c && !in_chunk(c, mark)) c = c->prev;
-    if (!c || (c == frame_chunk && mark > fx_frame_top))
-        fx_die("internal error: a mark not on the data stack", 103);
-    for (char *from = mark; c; c = c->next, from = c ? c->data : NULL)
-        frame_poison(from, c == frame_chunk ? fx_frame_top : c->used);
+    fx_chunk *c = mark_chunk(mark);
+    frame_poison(mark, chunk_end(c));
+    for (c = c->next; c; c = c->next) frame_poison(c->data, chunk_end(c));
 #else
     while (!in_chunk(frame_chunk, mark)) frame_chunk = frame_chunk->prev;
     fx_frame_top = mark;
@@ -480,10 +517,19 @@ typedef struct fx_witness {
     int64_t (*copy)(int64_t);
 } fx_witness;
 
-static void imm_keep(int64_t v) { (void)v; STAT(n_wop++); }
+static void imm_keep(int64_t v) {
+    (void)v;
+    STAT(n_wop++);
+}
 static int64_t imm_copy(int64_t v) { return v; }
-static void ref_dup(int64_t v) { STAT(n_wop++); fx_dup((fx_header *)(intptr_t)v); }
-static void ref_drop(int64_t v) { STAT(n_wop++); fx_drop((fx_header *)(intptr_t)v); }
+static void ref_dup(int64_t v) {
+    STAT(n_wop++);
+    fx_dup((fx_header *)(intptr_t)v);
+}
+static void ref_drop(int64_t v) {
+    STAT(n_wop++);
+    fx_drop((fx_header *)(intptr_t)v);
+}
 
 /* A cell's header gives neither its size nor its field types, so one witness for every reference
    type cannot copy one. Copying needs a witness per type, whose `copy` is that type's copy
@@ -526,8 +572,31 @@ static size_t table_hash(const void *layout, int64_t n, void *const *args) {
     return h;
 }
 
+/* The witnesses and tables a record holds, after its entries. */
+static void *const *table_args(const fx_table_key *k) { return k->table + 2 * k->entries; }
+
 static bool table_is(const fx_table_key *k, const void *layout, int64_t n, void *const *args) {
-    return k->layout == layout && k->n == n && memcmp(k->table + 2 * k->entries, args, (size_t)n * sizeof(void *)) == 0;
+    return k->layout == layout && k->n == n && memcmp(table_args(k), args, (size_t)n * sizeof(void *)) == 0;
+}
+
+/* The slot of the record of `layout` and `args` in `tables`: the one that holds it, else the empty
+   one where it goes. */
+static size_t table_slot(const void *layout, int64_t n, void *const *args) {
+    size_t i = table_hash(layout, n, args) & (tables_cap - 1);
+    while (tables[i].layout && !table_is(&tables[i], layout, n, args)) i = (i + 1) & (tables_cap - 1);
+    return i;
+}
+
+/* Double `tables` (64 slots the first time) and place each record again. */
+static void tables_grow(void) {
+    fx_table_key *old = tables;
+    size_t old_cap = tables_cap;
+    tables_cap = old_cap ? 2 * old_cap : 64;
+    tables = calloc(tables_cap, sizeof *tables);
+    if (!tables) fx_die("out of memory", 102);
+    for (size_t i = 0; i < old_cap; i++)
+        if (old[i].layout) tables[table_slot(old[i].layout, old[i].n, table_args(&old[i]))] = old[i];
+    free(old);
 }
 
 void *fx_table(const void *layout, int64_t entries, int64_t n, ...) {
@@ -537,23 +606,9 @@ void *fx_table(const void *layout, int64_t entries, int64_t n, ...) {
     va_start(ap, n);
     for (int64_t i = 0; i < n; i++) args[i] = va_arg(ap, void *);
     va_end(ap);
-    if (2 * (tables_len + 1) > tables_cap) {
-        size_t cap = tables_cap ? 2 * tables_cap : 64;
-        fx_table_key *grown = calloc(cap, sizeof *grown);
-        if (!grown) fx_die("out of memory", 102);
-        for (size_t i = 0; i < tables_cap; i++)
-            if (tables[i].layout) {
-                size_t j = table_hash(tables[i].layout, tables[i].n, tables[i].table + 2 * tables[i].entries) & (cap - 1);
-                while (grown[j].layout) j = (j + 1) & (cap - 1);
-                grown[j] = tables[i];
-            }
-        free(tables);
-        tables = grown;
-        tables_cap = cap;
-    }
-    size_t i = table_hash(layout, n, args) & (tables_cap - 1);
-    for (; tables[i].layout; i = (i + 1) & (tables_cap - 1))
-        if (table_is(&tables[i], layout, n, args)) return tables[i].table;
+    if (2 * (tables_len + 1) > tables_cap) tables_grow();
+    size_t i = table_slot(layout, n, args);
+    if (tables[i].layout) return tables[i].table;
     void **t = malloc((size_t)(2 * entries + n) * sizeof(void *));
     if (!t) fx_die("out of memory", 102);
     memcpy(t, layout, (size_t)(2 * entries) * sizeof(void *));
@@ -650,12 +705,14 @@ void fx_print_line(fx_string *s) {
     fx_drop(&s->h);
 }
 
+static bool is_line_end(char c) { return c == '\n' || c == '\r'; }
+
 fx_string *fx_read_line(void) {
     char *line = NULL;
     size_t cap = 0;
     ssize_t n = getline(&line, &cap, stdin);
     if (n < 0) n = 0;
-    while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r')) n--;
+    while (n > 0 && is_line_end(line[n - 1])) n--;
     fx_string *s = str_of(line ? line : "", n);
     free(line);
     return s;
@@ -697,18 +754,23 @@ fx_string *fx_show_u64(uint64_t v) {
 
 fx_string *fx_show_bool(bool v) { return v ? str_of("true", 4) : str_of("false", 5); }
 
+/* The fewest significant digits, up to 17, with which `%e` reads back as `v`; `buf` is left holding
+   that form. */
+static int shortest_e(double v, char *buf, size_t size) {
+    for (int prec = 1;; prec++) {
+        snprintf(buf, size, "%.*e", prec - 1, v);
+        if (prec == 17 || strtod(buf, NULL) == v) return prec;
+    }
+}
+
 /* The shortest decimal that reads back as the same double. Plain notation with at least one
  * decimal (`10.0`, `9.58`, `0.3333333333333333`) for exponents -4..15, scientific otherwise
- * (`1e+300`). Format to be written into spec/stdlib.md at 4.0.M3 (slice §7.7). */
+ * (`1e+300`). The format is the slice's (§7.7); spec/stdlib.md does not state it yet. */
 fx_string *fx_show_f64(double v) {
+    if (isnan(v)) return str_of("NaN", 3);
+    if (isinf(v)) return v > 0 ? str_of("inf", 3) : str_of("-inf", 4);
     char buf[40];
-    if (!isfinite(v)) return str_of(buf, snprintf(buf, sizeof buf, isnan(v) ? "NaN" : v > 0 ? "inf" : "-inf"));
-    int prec = 1;
-    for (; prec < 17; prec++) {
-        snprintf(buf, sizeof buf, "%.*e", prec - 1, v);
-        if (strtod(buf, NULL) == v) break;
-    }
-    snprintf(buf, sizeof buf, "%.*e", prec - 1, v);
+    int prec = shortest_e(v, buf, sizeof buf);
     int exp10 = (int)strtol(strchr(buf, 'e') + 1, NULL, 10);
     if (exp10 < -4 || exp10 > 15) return str_of(buf, (int64_t)strlen(buf));
     int decimals = prec - 1 - exp10 < 1 ? 1 : prec - 1 - exp10;
@@ -718,13 +780,24 @@ fx_string *fx_show_f64(double v) {
 fx_string *fx_show_char(uint32_t c) {
     char b[4];
     int n;
-    if (c < 0x80) { b[0] = (char)c; n = 1; }
-    else if (c < 0x800) { b[0] = (char)(0xC0 | c >> 6); b[1] = (char)(0x80 | (c & 0x3F)); n = 2; }
-    else if (c < 0x10000) {
-        b[0] = (char)(0xE0 | c >> 12); b[1] = (char)(0x80 | (c >> 6 & 0x3F)); b[2] = (char)(0x80 | (c & 0x3F)); n = 3;
+    if (c < 0x80) {
+        b[0] = (char)c;
+        n = 1;
+    } else if (c < 0x800) {
+        b[0] = (char)(0xC0 | c >> 6);
+        b[1] = (char)(0x80 | (c & 0x3F));
+        n = 2;
+    } else if (c < 0x10000) {
+        b[0] = (char)(0xE0 | c >> 12);
+        b[1] = (char)(0x80 | (c >> 6 & 0x3F));
+        b[2] = (char)(0x80 | (c & 0x3F));
+        n = 3;
     } else {
-        b[0] = (char)(0xF0 | c >> 18); b[1] = (char)(0x80 | (c >> 12 & 0x3F));
-        b[2] = (char)(0x80 | (c >> 6 & 0x3F)); b[3] = (char)(0x80 | (c & 0x3F)); n = 4;
+        b[0] = (char)(0xF0 | c >> 18);
+        b[1] = (char)(0x80 | (c >> 12 & 0x3F));
+        b[2] = (char)(0x80 | (c >> 6 & 0x3F));
+        b[3] = (char)(0x80 | (c & 0x3F));
+        n = 4;
     }
     return str_of(b, n);
 }
@@ -762,7 +835,8 @@ int main(void) {
                 n_frame_free, n_frame_bytes, ru.ru_maxrss, wall_ns);
 #else
         fprintf(stderr,
-                "fixed: this binary was built without counters (`fixed ship --stats` builds them in); time and memory only\n"
+                "fixed: this binary was built without counters (`fixed ship --stats` builds them in); "
+                "time and memory only\n"
                 "{\"counters\":false,\"peak_rss_kb\":%ld,\"wall_ns\":%" PRId64 "}\n",
                 ru.ru_maxrss, wall_ns);
 #endif
