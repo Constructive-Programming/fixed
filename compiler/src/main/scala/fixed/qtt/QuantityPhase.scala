@@ -8,8 +8,9 @@ import fixed.core.{Phase, SymKind, SymbolId}
 import fixed.typer.{Members, Resolution, Stdlib}
 import fixed.util.{DiagCode, Diagnostic, Severity}
 
-/** Quantities of every binder and every function parameter (`docs/plans/phase-3.4-qtt.md`
-  * 3.4.M1). Read by the backend by binder tree identity, as it reads types.
+/** Quantities of every binder and every function parameter, keyed by tree identity
+  * (`docs/plans/phase-3.4-qtt.md` 3.4.M1), and the kind of each `handle`. The backend reads only the
+  * handle kinds (`MemoryReport`).
   */
 final class QuantityTable(
     binders: java.util.IdentityHashMap[Tree, Quantity],
@@ -200,7 +201,7 @@ final private class Quantities(unit: CompilationUnit):
       case s: Trees.StaticCall                     => staticCall(s, env)
       case Trees.DoExpr(stmts, _)                  => doBlock(stmts, env)
       case _: Trees.ForallExpr | _: Trees.Implies  => Usage.none
-      case other                                   => Usage.sum(children(other).map(expr(_, env)))
+      case other                                   => Usage.sum(Trees.children(other).map(expr(_, env)))
 
   /** A block, from its end: a `let` binder's quantity is its usage in the rest (Rule Q5.1). A
     * `let`-bound lambda's captures scale by the binder's quantity (Rule Q5.7).
@@ -268,7 +269,7 @@ final private class Quantities(unit: CompilationUnit):
       case Trees.IfExpr(c, a, b, _)  => resumes(c) + (resumes(a) join resumes(b))
       case Trees.MatchExpr(s, cs, _) =>
         resumes(s) + cs.map(c => c.guard.fold(Zero)(resumes) + resumes(c.body)).reduceOption(_ join _).getOrElse(Zero)
-      case other => children(other).map(resumes).foldLeft(Zero)(_ + _)
+      case other => Trees.children(other).map(resumes).foldLeft(Zero)(_ + _)
 
   /** A call: a known function scales each argument by its parameter's quantity (§9); anything
     * else (a closure, a function without a body) may use its arguments any number of times.
@@ -331,6 +332,3 @@ final private class Quantities(unit: CompilationUnit):
       case Trees.StructDestructurePat(_, fs, _, _) => fs.flatMap(f => binderPats(f._2))
       case Trees.OrPat(l, _, _)                    => binderPats(l)
       case _                                       => Nil
-
-  /** Direct subtrees, for the forms whose usage is the sum of their parts. */
-  private def children(t: Tree): List[Tree] = Trees.children(t)

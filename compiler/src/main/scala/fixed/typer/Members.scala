@@ -130,10 +130,6 @@ object Members:
       case (Type.TypeRef(id, args), Some(b)) => Type.TypeRef(id, args.dropRight(1) :+ b)
       case _                                 => self
 
-  /** Type variables `owner` declared (`of` parameters), in declaration order. */
-  def typeParamsOf(s: TyperState, owner: SymbolId): List[SymbolId] =
-    s.symbols.typeParamsOf(owner)
-
   /** Capabilities whose members are looked up on a concrete type that does not declare them
     * (`spec/stdlib.md` §4.7, §4.8, §4.10), and `Clone` (§4.11) except on data types and tuples,
     * which have it only on request. A call of one requires the receiver to have the capability
@@ -213,7 +209,7 @@ object Members:
       case variant :: Nil =>
         val fields = s.symbols.fieldsOf(variant.id).toList
         fields.find(_.name == name).map { f =>
-          val (s1, t) = instantiate(s, f.info, Subst(Subst.of(typeParamsOf(s, data), args), Set.empty))
+          val (s1, t) = instantiate(s, f.info, Subst(Subst.of(s.symbols.typeParamsOf(data), args), Set.empty))
           val found = (s1, Type.ArrowType(Type.TupleType(Nil), t, EffectRow.empty))
           Candidate(Resolution.Field(variant.id, fields.indexOf(f)), () => found)
         }
@@ -243,7 +239,7 @@ object Members:
     val visible = if s.inPrelude then found.filter((e, _) => prelude(e)) else found.sortBy((e, _) => prelude(e))
     visible.map { (e, rootArgs) =>
       val capArgs = e.written.getOrElse(rootArgs)
-      val params = typeParamsOf(s, e.cap)
+      val params = s.symbols.typeParamsOf(e.cap)
       val args = if capArgs.nonEmpty then capArgs else recvArgs.takeRight(params.size)
       val part = partOverride.orElse(capArgs.lastOption).orElse(recvArgs.lastOption)
       Candidate(
@@ -294,7 +290,7 @@ object Members:
         val folded = foldedSelf(s.symbols, data, f.info, r)
         if para && folded != f.info then List(f.info, folded) else List(folded)
       }
-      val sub = Subst(Subst.of(typeParamsOf(s, data), args), Set(v.id))
+      val sub = Subst(Subst.of(s.symbols.typeParamsOf(data), args), Set(v.id))
 
       /** One instantiation, so the original and folded types of a field share their fresh variables. */
       val (si1, fields) = instantiate(si, Type.TupleType(declared), sub)
@@ -302,8 +298,9 @@ object Members:
     }
     (s1, Type.ArrowType(Type.TupleType(cases), r, EffectRow.empty))
 
-  /** The static member `name` of the type, effect or import `owner`, instantiated. `pt` decides
-    * whether a constructor builds the data type or one layer of it (inside a derived `unfold`).
+  /** The static member `name` of the data type, effect, type parameter or capability `owner`,
+    * instantiated. `layer` decides whether a constructor builds the data type or one layer of it
+    * (inside a derived `unfold`).
     */
   def static(s: TyperState, owner: SymbolId, name: String, layer: Option[Type.Layer]): Option[(TyperState, Type)] =
     val d = s.symbols(owner)
@@ -382,7 +379,7 @@ object Members:
     */
   private def operation(s: TyperState, effect: SymbolId, info: Type, op: SymbolId): (TyperState, Type) =
     val (s1, args) = freshArgs(s, effect)
-    instantiate(s1, info, Subst(Subst.of(typeParamsOf(s1, effect), args), Set(op))) match
+    instantiate(s1, info, Subst(Subst.of(s1.symbols.typeParamsOf(effect), args), Set(op))) match
       case (s2, Type.ArrowType(l, r, fx)) =>
         (s2, Type.ArrowType(l, r, EffectRow(fx.effects :+ EffectBound(effect, args))))
       case other => other
@@ -392,7 +389,12 @@ object Members:
     */
   def freshArgs(s: TyperState, owner: SymbolId): (TyperState, List[Type]) =
     val (s1, _, args) =
-      rebuildAll(s, typeParamsOf(s, owner).map(Type.TypeRef(_, Nil)), Subst(IntMap.empty, Set(owner)), IntMap.empty)
+      rebuildAll(
+        s,
+        s.symbols.typeParamsOf(owner).map(Type.TypeRef(_, Nil)),
+        Subst(IntMap.empty, Set(owner)),
+        IntMap.empty
+      )
     (s1, args)
 
   /** The field types of `variant` at `args`, each declared type first passed through `declared`. */
@@ -403,7 +405,7 @@ object Members:
       variant: SymbolId,
       declared: Type => Type = identity
   ): (TyperState, List[Type]) =
-    val sub = Subst(Subst.of(typeParamsOf(s, data), args), Set(variant))
+    val sub = Subst(Subst.of(s.symbols.typeParamsOf(data), args), Set(variant))
     mapAccum(s, s.symbols.fieldsOf(variant).toList)((si, f) => instantiate(si, declared(f.info), sub))
 
   /** `Self` as declared: `data` at its own type parameters. Only a field of this type is recursive
@@ -494,9 +496,6 @@ object Members:
             Some(s"a derived map cannot rebuild field ${shown.mkString(", through ")}")
       case _ => None
 
-  /** An arrow's left-hand side is always its parameter list, a `TupleType` of any arity, so a
-    * single `()` parameter and no parameters stay distinct.
-    */
   /** A signature's parameter count (0 for a non-function). */
   def arity(t: Type): Int = paramTypes(t).size
 
@@ -506,6 +505,9 @@ object Members:
       case Type.ArrowType(lhs, _, _) => params(lhs)
       case _                         => Nil
 
+  /** An arrow's left-hand side is always its parameter list, a `TupleType` of any arity, so a
+    * single `()` parameter and no parameters stay distinct.
+    */
   def params(lhs: Type): List[Type] =
     lhs match
       case Type.TupleType(ts) => ts

@@ -155,12 +155,15 @@ final case class TyperState(
   /** Check a body's effect row when the unit finishes. */
   def checkRow(c: RowCheck): TyperState = copy(rowChecks = c :: rowChecks)
 
-  /** Check the arguments of every applied type the program writes against the bounds of the
-    * type's parameters, check the effect rows recorded while typing (their arguments may solve
-    * literal variables), let the obligations that hold solve the capability arguments they meet,
-    * default unsolved literal variables, discharge the capability obligations, check integer
-    * literals against the ranges of their types, and order the diagnostics. Recorded types stay as
-    * typed; `typeOf` substitutes on read.
+  /** Give an operation or literal decided before its type was known, whose type is a type
+    * parameter or capability, the requirement's row ([[Ranges.settle]]); check the arguments of
+    * every applied type the program writes against the bounds of the type's parameters; check the
+    * effect rows recorded while typing (their arguments may solve literal variables); let the
+    * obligations that hold solve the capability arguments they meet; default unsolved literal
+    * variables; discharge the capability obligations; re-check the deferred bound checks; check
+    * integer literals against the ranges of their types and constant arithmetic against its type
+    * (`T025`); report empty lists whose element type nothing fixed (`T029`); and order the
+    * diagnostics. Recorded types stay as typed; `typeOf` substitutes on read.
     */
   def finish: TyperState =
     val wellFormed = symbols.written.reverse.foldLeft(Ranges.settle(this)) { case (si, (t, span)) =>
@@ -250,7 +253,7 @@ object Typer:
     solve(
       s,
       span,
-      s.unifier.unify(expected, actual, isNumeric(s, _))
+      s.unifier.unify(expected, actual, Members.isNumeric(s, _))
     )(mismatch(s, expected, actual))
 
   /** `expected X, got Y`. Where both print the same (two anonymous bounds `is Show`), each
@@ -351,8 +354,6 @@ object Typer:
     val (u, v) = s.unifier.fresh(numeric = true, default = Some(default))
     (s.copy(unifier = u), v)
 
-  private def isNumeric(s: TyperState, t: Type): Boolean = Members.isNumeric(s, t)
-
   private def typedIdent(s: TyperState, name: String, span: Span)(using ctx: Context): (TyperState, Type) =
     ctx.lookup(name) match
       case None     => (s.error(DiagCode.T001, span, s"not found: $name"), Type.NeverType)
@@ -396,7 +397,11 @@ object Typer:
         (s1, bool)
 
   private def numeric(s: TyperState, span: Span, t: Type): TyperState =
-    solve(s, span, s.unifier.requireNumeric(t, isNumeric(s, _)))(s"expected a Numeric operand, got ${show(s, t)}")
+    solve(
+      s,
+      span,
+      s.unifier.requireNumeric(t, Members.isNumeric(s, _))
+    )(s"expected a Numeric operand, got ${show(s, t)}")
 
   private def typedApply(s: TyperState, t: Trees.Apply)(using Context): (TyperState, Type) =
     val (s1, fnType) = typedExpr(s, t.fn, Proto.Wildcard)
@@ -641,7 +646,9 @@ object Typer:
     val (s1, _) = typedAll(s, t.args.getOrElse(Nil))
     s1.fresh
 
-  /** `T.m(args)` / `T.m`: an effect operation, a data constructor or derived `unfold`. */
+  /** `T.m(args)` / `T.m`: an effect operation, a data constructor or derived `unfold`, a capability's
+    * constructor, or a static member of a data type, type parameter or capability.
+    */
   private def typedStaticCall(s: TyperState, t: Trees.StaticCall, pt: Proto)(using ctx: Context): (TyperState, Type) =
     ctx.lookup(t.qualifier) match
       case None        => (s.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}"), Type.NeverType)
@@ -694,7 +701,7 @@ object Typer:
     (Ranges.let(s2, let.init, bound), ctx1)
 
   /** A `fn` body against its declared return type, its parameters and type variables in scope. */
-  def typedFnBody(s: TyperState, id: fixed.core.SymbolId, fn: Trees.FnLike)(using ctx: Context): TyperState =
+  def typedFnBody(s: TyperState, id: SymbolId, fn: Trees.FnLike)(using ctx: Context): TyperState =
     fn.body.fold(s) { body =>
       val params = s.symbols.membersOf(id).filter(d => d.kind == SymKind.ValueParam || d.kind == SymKind.TypeParam)
       val inner = Context(ctx.local ++ params.map(d => d.name -> d.id), ctx.global, id)

@@ -16,6 +16,14 @@ import fixed.util.DiagCode
   * budget of a goal is the prover's default, whatever `--prover-steps` says for props: a row is
   * part of a signature and must not depend on a flag.
   * Each decision is recorded as [[Resolution.Arith]] for the backend.
+  *
+  * Element ranges (Rule E3.6.d, item 4): the typer knows the elements of a list ([[Elem]]) built by
+  * `List.unfold` whose step returns `List.Cons(h, …)` in one place (else `List.Nil`, or diverges):
+  * each element is a value of `h` where the step's conditions hold; by a `map` with a lambda: a
+  * value of its body; by a binding of such a list, or a call of a `fn` whose result is one but not a
+  * builder's call (a builder, whose parameters equal the call's arguments). A `map` function or
+  * `fold` step of such a list takes its element parameter as one of them: a premise of its range
+  * goals.
   */
 object Ranges:
   private val f64 = Type.PrimType("f64")
@@ -113,14 +121,7 @@ object Ranges:
         case _                    => si
     }
 
-  /** Element ranges (Rule E3.6.d, item 4): the typer knows the elements of a list ([[Elem]]) built
-    * by `List.unfold` whose step returns `List.Cons(h, …)` in one place (else `List.Nil`, or
-    * diverges): each element is a value of `h` where the step's conditions hold; by a `map` with a
-    * lambda: a value of its body; by a binding of such a list, or a call of a `fn` whose result is
-    * one but not a builder's call (a builder, whose parameters equal the call's arguments). A `map` function or `fold` step
-    * of such a list takes its element parameter as one of them: a premise of its range goals.
-    * Here: whether `t` is a `List`.
-    */
+  /** Whether `t` is a `List`. */
   private def isList(s: TyperState, t: Type): Boolean = t match
     case Type.TypeRef(d, _) => s.symbols.prelude.get("List").contains(d)
     case _                  => false

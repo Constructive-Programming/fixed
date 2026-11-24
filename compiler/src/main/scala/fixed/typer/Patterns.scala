@@ -10,7 +10,7 @@ import fixed.util.{DiagCode, Span}
 object Patterns:
 
   /** Bind `pat` against the scrutinee type `t`: the state and the context extended by its binders. */
-  def bind(s: TyperState, pat: fixed.ast.Tree, t: Type)(using ctx: Context): (TyperState, Context) =
+  def bind(s: TyperState, pat: Tree, t: Type)(using ctx: Context): (TyperState, Context) =
     pat match
       case Trees.WildcardPat(_)        => (s.record(pat, t), ctx)
       case Trees.BinderPat(name, span) =>
@@ -63,7 +63,7 @@ object Patterns:
       case _: Trees.Error => (s, ctx)
       case other          => (s.unsupported(other.span, "this pattern"), ctx)
 
-  private def bindAll(s: TyperState, pairs: List[(fixed.ast.Tree, Type)])(using ctx: Context): (TyperState, Context) =
+  private def bindAll(s: TyperState, pairs: List[(Tree, Type)])(using ctx: Context): (TyperState, Context) =
     pairs.foldLeft((s, ctx)) { case ((si, ci), (p, ty)) => bind(si, p, ty)(using ci) }
 
   /** `D.V(p1, ...)` / `V(...)` / `D.V`: the variant's fields bind against its instantiated field types. */
@@ -119,7 +119,7 @@ object Patterns:
     * literal, or equals the name this case binds; read in the scope of the `match` (`outer`). The
     * equality with this case's literal, to exclude from later cases.
     */
-  private def premises(pat: fixed.ast.Tree, scrutinee: fixed.ast.Tree, excluded: List[Trees.BinOp], ci: Context)(
+  private def premises(pat: Tree, scrutinee: Tree, excluded: List[Trees.BinOp], ci: Context)(
       using outer: Context
   ): (Context, Option[Trees.BinOp]) =
     val at = scrutinee.span
@@ -207,7 +207,7 @@ object Patterns:
       case _                                                 => Some((s, List(Ctor("_", Nil, _ => None))))
 
   /** Whether `p` holds a literal, which the backend tests before it binds `p`. */
-  def hasLiteral(p: fixed.ast.Tree): Boolean =
+  def hasLiteral(p: Tree): Boolean =
     p match
       case _: Trees.LiteralPat                     => true
       case Trees.TuplePat(ps, _)                   => ps.exists(hasLiteral)
@@ -215,7 +215,7 @@ object Patterns:
       case Trees.DataVariantPat(_, _, ps, _)       => ps.exists(_.exists(hasLiteral))
       case _                                       => false
 
-  private def flatten(p: fixed.ast.Tree): List[fixed.ast.Tree] =
+  private def flatten(p: Tree): List[Tree] =
     p match
       case Trees.OrPat(l, r, _) => flatten(l) ++ flatten(r)
       case other                => List(other)

@@ -2,7 +2,8 @@ package fixed.typer
 
 import scala.collection.immutable.{BitSet, IntMap}
 
-import fixed.core.{SymKind, SymbolId, Type, render}
+import fixed.ast.Trees
+import fixed.core.{Denotation, Proto, SymKind, SymbolId, Type, render}
 import fixed.util.{DiagCode, Span}
 
 /** Does a type satisfy a capability? `docs/plans/phase-3.1-capability-closure.md` §3.3–§3.4.
@@ -193,7 +194,7 @@ object Satisfaction:
     *   representation selection. A type the abstract value meets must satisfy the capability
     *   (`Unifier`): `f(Ordering.gt)` where `f` takes a data type without `Ordering` is `T010`.
     */
-  def constructor(s: TyperState, cap: SymbolId, call: fixed.ast.Trees.StaticCall, pt: fixed.core.Proto)
+  def constructor(s: TyperState, cap: SymbolId, call: Trees.StaticCall, pt: Proto)
       : Option[(TyperState, Type)] =
     val expected = pt.expected.map(s.unifier.resolve)
 
@@ -252,7 +253,7 @@ object Satisfaction:
     * data type's field (Rule 7.4.d), for a parameterless member whose result type the field has; a
     * member of `Functor`, `Show`, `Eq`, `Clone` or `Ord` when Rule 7.4 derives that capability.
     */
-  def derives(s: TyperState, data: SymbolId, m: fixed.core.Denotation): Boolean =
+  def derives(s: TyperState, data: SymbolId, m: Denotation): Boolean =
     val variants = s.symbols.variantsOf(data).toList
     val own = s.symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil))
     val sub =

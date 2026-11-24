@@ -59,8 +59,9 @@ object Namer:
     }
     typeAll(withModules, preludeDecls.flatten ++ moduleDecls.flatten)
 
-  /** Translate a type annotation met inside a body (a lambda parameter's) in `frames`; type
-    * variables it introduces are owned by `owner`.
+  /** Translate a type annotation met inside a body (a lambda parameter's), or the types a
+    * `satisfies` body writes (`Declarations.conform`), in `frames`; type variables it introduces
+    * are owned by `owner`.
     */
   def translate(table: SymbolTable, frames: List[Map[String, SymbolId]], owner: SymbolId, tree: Tree)
       : (SymbolTable, Type, List[Diagnostic]) =
@@ -159,7 +160,9 @@ object Namer:
       case t: Trees.EffectDecl    => declare(c, t, t.name, SymKind.Effect)
       case t: Trees.TypeAlias     => declare(c, t, t.name, SymKind.TypeAlias)
 
-      /** ponytail: `mod` declarations are not indexed yet. */
+      /** Parse errors (also the unsupported `mod` and `pub`) declare no name.
+        * ponytail: `use … satisfies C` is skipped too, unread anywhere; give it a meaning when it is built.
+        */
       case _ => (c, Nil)
 
   private def declare(c: Ctx, tree: Tree, name: String, kind: SymKind): (Ctx, List[(Tree, SymbolId)]) =
