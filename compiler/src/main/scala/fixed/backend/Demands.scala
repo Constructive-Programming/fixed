@@ -135,17 +135,19 @@ final class Demands(
       case Ret(a)            => uses(List(a), Need.own)
       case Let(x, rhs, body) =>
         val live = (names(body) - x.name) ++ ctx.after
-        val reused = reuse(x, rhs, live, ctx, fn)
+        val reused = reuse(x, rhs, live, ctx)
+        reused.foreach(reuses(fn)(x.name) = _)
 
         /** Branches first (they do not depend on what the rest demands of `x`): a cell a branch's
           * constructor reuses is not reused again after the `If` or `Switch`.
           */
         val before = reuses(fn).keySet.toSet
-        val branches = Option.when(Core.branches(rhs).nonEmpty)(right(rhs, Need.zero, live, ctx, fn))
+        val atRhs = ctx.copy(after = live)
+        val branches = Option.when(Core.branches(rhs).nonEmpty)(right(rhs, Need.zero, atRhs, fn))
         val inBranches = reuses(fn).collect { case (y, v) if !before(y) => v }
         val inner = walk(body, forward(x, rhs, live, ctx).copy(paired = ctx.paired ++ reused ++ inBranches), fn)
         val xNeed = inner.getOrElse(x.name, Need.zero)
-        val here = branches.getOrElse(right(rhs, xNeed, live, ctx, fn))
+        val here = branches.getOrElse(right(rhs, xNeed, atRhs, fn))
         join(join(here, inner - x.name), reused.map(_ -> Need.excl).toMap)
       case Expr.Dup(_, b)  => walk(b, ctx, fn)
       case Expr.Drop(_, b) => walk(b, ctx, fn)
@@ -210,7 +212,7 @@ final class Demands(
     * belongs to the new owner. Nor did one that died inside an earlier branch, which dropped it.
     * The variant of a candidate is known inside a `Switch` case, or always for single-variant types.
     */
-  private def reuse(x: Atom.Var, rhs: Rhs, live: Set[String], ctx: Ctx, fn: String): Option[String] =
+  private def reuse(x: Atom.Var, rhs: Rhs, live: Set[String], ctx: Ctx): Option[String] =
     rhs match
       /** Pointer or immediate: `x`'s Core type. An immediate is no cell, so it reuses none; nor is
         * an immediate variable a candidate (`cellSize` has none for its type).
@@ -225,19 +227,20 @@ final class Demands(
                 !live.exists(l => ctx.path(l).covers(ctx.path(v))) &&
                 !ctx.kept.exists(_.covers(ctx.path(v))) &&
                 !ctx.moved.exists(_.covers(ctx.path(v))) =>
-            reuses(fn)(x.name) = v
             v
         }
       case _ => None
 
-  /** What `rhs` demands of the variables it uses; `xNeed` is what the rest demands of its result. */
-  private def right(rhs: Rhs, xNeed: Need, live: Set[String], ctx: Ctx, fn: String): Map[String, Need] =
+  /** What `rhs` demands of the variables it uses; `xNeed` is what the rest demands of its result,
+    * and `ctx.after` what is live after it.
+    */
+  private def right(rhs: Rhs, xNeed: Need, ctx: Ctx, fn: String): Map[String, Need] =
     rhs match
       case Rhs.Move(v: Atom.Var)        => Map(v.name -> xNeed)
       case Rhs.Move(_)                  => Map.empty
       case Rhs.Prim(_, as)              => uses(as, Need.read)
-      case Rhs.Call(f, as, false)       => call(f, as, live, ctx)
-      case Rhs.Catch(f, as)             => call(f, as, live, ctx)
+      case Rhs.Call(f, as, false)       => call(f, as, ctx)
+      case Rhs.Catch(f, as)             => call(f, as, ctx)
       case Rhs.Call(_, as, true)        => uses(as, Need.own)
       case Rhs.Con(_, fs)               => uses(fs, Need.own)
       case Rhs.Reuse(c, _, fs, _)       => uses(c :: fs, Need.own)
@@ -247,26 +250,21 @@ final class Demands(
       case Rhs.Field(o: Atom.Var, slot) =>
         val key = ctx.keys.getOrElse(o.name, "?")
         Map(o.name -> Need(Demand.Read, xNeed.parts.updated((key, slot), xNeed.root join xNeed.part((key, slot)))))
-      case Rhs.Field(_, _) => Map.empty
-      case Rhs.If(c, t, f) =>
-        val branch = ctx.copy(after = live)
-        join(uses(List(c), Need.read), join(walk(t, branch, fn), walk(f, branch, fn)))
+      case Rhs.Field(_, _)      => Map.empty
+      case Rhs.If(c, t, f)      => join(uses(List(c), Need.read), join(walk(t, ctx, fn), walk(f, ctx, fn)))
       case Rhs.Switch(s, cases) =>
-        val tagged = (tag: Int) =>
-          Core.countedVar(s).fold(ctx.copy(after = live))(v =>
-            ctx.copy(after = live, tags = ctx.tags.updated(v.name, tag))
-          )
+        val tagged = (tag: Int) => Core.countedVar(s).fold(ctx)(v => ctx.copy(tags = ctx.tags.updated(v.name, tag)))
         cases.foldLeft(uses(List(s), Need.read))((acc, c) => join(acc, walk(c._2, tagged(c._1), fn)))
 
   /** A call of user function `f`: each argument meets its parameter's need, or the shared
-    * version's need where it is not exclusive at this call.
+    * version's need where it is not exclusive at this call (`ctx.after` is what is live after it).
     */
-  private def call(f: String, as: List[Atom], live: Set[String], ctx: Ctx): Map[String, Need] =
+  private def call(f: String, as: List[Atom], ctx: Ctx): Map[String, Need] =
     val args = as.flatMap(Core.countedVar).map(_.name)
     as.zipWithIndex.collect {
       case (v: Atom.Var, i) =>
         val n = sig(f, i)
-        Map(v.name -> (if !v.ctype.counted || exclusive(v.name, args, live, ctx) then n else n.shared))
+        Map(v.name -> (if !v.ctype.counted || exclusive(v.name, args, ctx.after, ctx) then n else n.shared))
       case (t: Atom.DynTable, _) => uses(List(t), Need.read)
     }.foldLeft(Map.empty[String, Need])(join)
 
