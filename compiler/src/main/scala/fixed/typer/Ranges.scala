@@ -30,7 +30,7 @@ object Ranges:
         bounded(n).fold(s) { vt =>
           if constant(s, t) then folded(s, t, unsolved = false)
           else
-            val (overflow, zero) = decide(s, t, vt, div, None)
+            val (overflow, zero) = decide(s, t, vt, None)
             perform(s, t, !overflow, div && !zero)
         }
       case Type.NeverType                                               => s
@@ -43,7 +43,7 @@ object Ranges:
     * holds at every bounded integer type the variable may take ([[settle]] covers the others).
     */
   private def unsolved(s: TyperState, t: Tree, id: Int, div: Boolean)(using Context): TyperState =
-    val proved = VarType.values.toList.filter(_ != VarType.Bool).map(decide(s, t, _, div, Some(id)))
+    val proved = VarType.values.toList.filter(_ != VarType.Bool).map(decide(s, t, _, Some(id)))
     val (overflow, zero) = (proved.forall(_._1), div && proved.forall(_._2))
     val kept = perform(s, t, !overflow, div && !zero)
     if overflow || zero then kept.copy(assumed = (t, div) :: kept.assumed) else kept
@@ -78,20 +78,20 @@ object Ranges:
       }
     }
 
-  /** A member called by name at `span` on a receiver of type `recv` performs its requirement's row,
+  /** Member call `t` on a receiver of type `recv` performs its requirement's row,
     * less what the type's member performs (Rule E3.6.c, item 1): `Numeric`'s members on `f32` and
     * `f64` nothing, `div` and `rem` on an unsigned type no `Overflow`; and a `List`'s `length`, which
     * the backend runs as the generated member (Rule E3.6.g), nothing.
     */
-  def member(s: TyperState, cap: SymbolId, name: String, recv: Type, span: fixed.util.Span): TyperState =
+  def member(s: TyperState, cap: SymbolId, recv: Type, t: Trees.MethodCall): TyperState =
     val dropped = (s.symbols.preludeName(cap), recv) match
       case ("Numeric", Type.PrimType("f32" | "f64")) => List("Overflow", "DivideByZero")
-      case ("Numeric", Type.PrimType(u)) if u.startsWith("u") && Set("div", "rem")(name) => List("Overflow")
-      case ("Sequencing", _) if isList(s, recv) && name == "length"                      =>
+      case ("Numeric", Type.PrimType(u)) if u.startsWith("u") && Set("div", "rem")(t.method) => List("Overflow")
+      case ("Sequencing", _) if isList(s, recv) && t.method == "length"                      =>
         List("Overflow")
       case _ => Nil
     val gone = dropped.flatMap(s.symbols.prelude.get)
-    if gone.isEmpty then s else s.copy(row = s.row.filterNot((e, at) => at == span && gone.contains(e.sym)))
+    if gone.isEmpty then s else s.copy(row = s.row.filterNot((e, at) => at == t.span && gone.contains(e.sym)))
 
   /** `let name = init`: a constant binding is an operand of constant arithmetic (Rule 6.3.3, v0);
     * a binding of a list whose elements are known has them.
@@ -125,26 +125,24 @@ object Ranges:
     case Type.TypeRef(d, _) => s.symbols.prelude.get("List").contains(d)
     case _                  => false
 
-  /** Whether `origin` is prelude capability `cap`'s member `name`, on a `List`. */
-  private def listMember(s: TyperState, recv: Type, origin: Resolution, cap: String, name: String): Boolean =
+  /** The prelude capability and the member `origin` calls on a receiver of type `recv`, if it is a
+    * `List`.
+    */
+  private def listMember(s: TyperState, recv: Type, origin: Resolution): Option[(String, String)] =
     origin match
-      case Resolution.CapMember(c, m) =>
-        isList(s, recv) && s.symbols.preludeName(c) == cap && s.symbols(m).name == name
-      case _ => false
+      case Resolution.CapMember(c, m) if isList(s, recv) => Some(s.symbols.preludeName(c) -> s.symbols(m).name)
+      case _                                             => None
 
   /** The lambda of `recv.map(f)` or `recv.fold(init, f)` on a `List`, whose last parameter is an element. */
   private def elementLambda(s: TyperState, recv: Type, origin: Resolution, t: Trees.MethodCall) =
-    t.args match
-      case Some(List(l @ Trees.LambdaExpr(List(_), _, _))) if listMember(s, recv, origin, "Functor", "map") => Some(l)
-      case Some(List(_, l @ Trees.LambdaExpr(List(_, _), _, _))) if listMember(s, recv, origin, "Folding", "fold") =>
-        Some(l)
-      case _ => None
+    (listMember(s, recv, origin), t.args) match
+      case (Some(("Functor", "map")), Some(List(l @ Trees.LambdaExpr(List(_), _, _))))        => Some(l)
+      case (Some(("Folding", "fold")), Some(List(_, l @ Trees.LambdaExpr(List(_, _), _, _)))) => Some(l)
+      case _                                                                                  => None
 
-  /** The context of the arguments of call `t` on `receiver`: its lambda takes the receiver's elements. */
-  def elementArg(s: TyperState, recv: Type, origin: Resolution, t: Trees.MethodCall, receiver: Tree)(using
-      ctx: Context
-  ): Context =
-    elementLambda(s, recv, origin, t).zip(s.types.elementsOf(receiver)).fold(ctx)(e =>
+  /** The context of the arguments of call `t`: its lambda takes the receiver's elements. */
+  def elementArg(s: TyperState, recv: Type, origin: Resolution, t: Trees.MethodCall)(using ctx: Context): Context =
+    elementLambda(s, recv, origin, t).zip(s.types.elementsOf(t.receiver)).fold(ctx)(e =>
       ctx.copy(elementLambda = Some(e))
     )
 
@@ -157,7 +155,7 @@ object Ranges:
   /** `recv.map(f)` on a `List` with a lambda: its elements are values of the lambda's body. */
   def mapped(s: TyperState, recv: Type, origin: Resolution, t: Trees.MethodCall): TyperState =
     t.args match
-      case Some(List(l: Trees.LambdaExpr)) if listMember(s, recv, origin, "Functor", "map") =>
+      case Some(List(l: Trees.LambdaExpr)) if listMember(s, recv, origin).contains("Functor" -> "map") =>
         has(s, t, s.types.elementsOf(l))
       case _ => s
 
@@ -272,7 +270,7 @@ object Ranges:
   /** Rule E3.6.d, item 2: whether the range goals of `t` at type `vt` are proved, the one of
     * `Overflow` and the one of `DivideByZero`. `assumed`: the literal variable taken as `vt`.
     */
-  private def decide(s: TyperState, t: Tree, vt: VarType, div: Boolean, assumed: Option[Int])(using
+  private def decide(s: TyperState, t: Tree, vt: VarType, assumed: Option[Int])(using
       ctx: Context
   ): (Boolean, Boolean) =
     import Trees.BinOperator.*
@@ -301,7 +299,7 @@ object Ranges:
         )
       case _ => (None, None)
     g.assumeFacts()
-    (overflow.exists(g.proves), div && zero.exists(g.proves))
+    (overflow.exists(g.proves), zero.exists(g.proves))
 
   private val zeroC = Term.Const(0)
 

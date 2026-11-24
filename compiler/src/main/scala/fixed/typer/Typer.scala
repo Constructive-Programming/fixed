@@ -515,7 +515,7 @@ object Typer:
                 val errors = s1.errors
                 def attempt(c: Members.Candidate) =
                   val (si, member) = c()
-                  applyArgs(si, member, t.args, t.span)(using Ranges.elementArg(si, resolved, c.origin, t, receiver))
+                  applyArgs(si, member, t.args, t.span)(using Ranges.elementArg(si, resolved, c.origin, t))
                 val firstAttempt = attempt(first)
                 val (winner, (s2, result)) =
                   if rest.isEmpty || firstAttempt._1.errors == errors then (first, firstAttempt)
@@ -525,7 +525,7 @@ object Typer:
                 val s3 = winner.origin match
                   case Resolution.CapMember(cap, _) if Members.autoDerivedCap(s2, t.method).contains(cap) =>
                     requireBound(s2, needs(cap))
-                  case Resolution.CapMember(cap, _) => Ranges.member(s2, cap, t.method, resolved, t.span)
+                  case Resolution.CapMember(cap, _) => Ranges.member(s2, cap, resolved, t)
                   case _                            => s2
                 (
                   Ranges.mapped(s3.copy(types = s3.types.resolved(t, winner.origin)), resolved, winner.origin, t),
