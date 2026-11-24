@@ -1,6 +1,6 @@
 package fixed.backend
 
-import fixed.ast.{Tree, Trees}
+import fixed.ast.Trees
 import fixed.core.*
 import fixed.typer.Resolution
 import fixed.util.Span
@@ -15,26 +15,19 @@ private[backend] trait Methods:
 
   private[backend] def method(m: Trees.MethodCall, sc: Scope)(k: K): Expr =
     val recvType = typeOf(m.receiver, sc)
-    val args = m.args.getOrElse(Nil)
     (m.receiver, unit.resolutionOf(m)) match
       case (Trees.Ident("builtin", _), _) if !sc.env.contains("builtin") => intrinsic(m, sc)(k)
       case (_, None) if productField(recvType, m.method).isDefined       => fieldRead(recvType, m, sc)(k)
-      case (_, resolution) => resolved(m, recvType, args, resolution, sc)(k)
+      case _                                                             => resolved(m, recvType, sc)(k)
 
-  private def resolved(
-      m: Trees.MethodCall,
-      recvType: Type,
-      args: List[Tree],
-      resolution: Option[Resolution],
-      sc: Scope
-  )(
-      k: K
-  ): Expr =
+  /** `m` by the typer's resolution of it: none, a nested `fn` or an arithmetic one is unsupported. */
+  private def resolved(m: Trees.MethodCall, recvType: Type, sc: Scope)(k: K): Expr =
+    val args = m.args.getOrElse(Nil)
     lazy val listLike = dataOf(recvType).exists((d, _) => listShaped(d))
 
     /** Whether the receiver is a scalar, a `String` or a data value, whose `show` and `compare` the backend builds. */
     lazy val known = Scalars.scalar(recvType).isDefined || isStringType(recvType) || dataOf(recvType).isDefined
-    resolution match
+    unit.resolutionOf(m) match
       case Some(Resolution.Field(variant, index)) =>
         dataOf(recvType) match
           case Some((data, dargs)) =>
@@ -44,13 +37,15 @@ private[backend] trait Methods:
       case Some(Resolution.DerivedFold(_, para)) =>
         generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(derivedFold(_, _, _, m.span, para))(k)
       case Some(Resolution.CapMember(_, member)) if isTypeParam(recvType) =>
-        tableMethod(m, member, recvType, args, sc)(k)
+        tableMethod(m, member, sc)(k)
       case Some(Resolution.CapMember(_, member)) if hasBody(recvType, member, fromPrelude = false) =>
-        bodyCall(m, member, recvType, sc)(k)
+        bodyCall(m, member, sc)(k)
       case Some(Resolution.CapMember(cap, member)) =>
         (symbols.preludeName(cap), m.method, args) match
           case ("Concat", "concat", List(arg)) =>
-            expr(m.receiver, sc)(r => expr(arg, sc)(a => runtime("fx_str_concat", List(r, a), m, sc)(k)))
+            expr(m.receiver, sc)(r =>
+              expr(arg, sc)(a => bind(Rhs.Call("fx_str_concat", List(r, a), runtime = true), m, sc)(k))
+            )
           case ("Show", "show", Nil) if known         => expr(m.receiver, sc)(r => showValue(recvType, r)(k))
           case ("Clone", "clone", Nil) if known       => expr(m.receiver, sc)(k)
           case ("Ord", "compare", List(arg)) if known =>
@@ -95,17 +90,18 @@ private[backend] trait Methods:
               case None =>
                 unsupported(m.span, s"`find` returning ${symbols.render(unit.typeOf(m).getOrElse(Type.NeverType))}", k)
           case (_, name, Nil) if productField(recvType, name).isDefined => fieldRead(recvType, m, sc)(k)
-          case _ if hasBody(recvType, member, fromPrelude = true)       => bodyCall(m, member, recvType, sc)(k)
+          case _ if hasBody(recvType, member, fromPrelude = true)       => bodyCall(m, member, sc)(k)
           case (c, name, _)                                             =>
             unsupported(m.span, s"member $c.$name on ${symbols.render(recvType)}", k)
       case None | Some(_: Resolution.NestedFn | _: Resolution.Arith) => unsupported(m.span, s"member `${m.method}`", k)
 
-  /** `m`, resolved to capability member `member`, on a receiver of type parameter `t`, through the
+  /** `m`, resolved to capability member `member`, on a receiver whose type is a type parameter, through the
     * table of its bound set that holds the member: the witness of each of the member's own type
     * parameters, solved from the argument and result types, then the receiver and the arguments
     * (Rule CM4.3). A member type parameter the types do not solve is `B005`.
     */
-  private def tableMethod(m: Trees.MethodCall, member: SymbolId, t: Type, args: List[Tree], sc: Scope)(k: K): Expr =
+  private def tableMethod(m: Trees.MethodCall, member: SymbolId, sc: Scope)(k: K): Expr =
+    val (recvType, args) = (typeOf(m.receiver, sc), m.args.getOrElse(Nil))
     val d = symbols(member)
     val own = symbols.typeParamsOf(member)
     val solved = ownTypeArgs(member, args.map(typeOf(_, sc)), typeOf(m, sc))
@@ -114,12 +110,14 @@ private[backend] trait Methods:
       case None    =>
         val witnesses = own.map(solved andThen witnessAtom)
         expr(m.receiver, sc)(r =>
-          all(args, sc)(as => tableCall(t, d.owner, m.method, witnesses ++ (r :: as), m, sc)(k))
+          all(args, sc)(as => tableCall(recvType, d.owner, m.method, witnesses ++ (r :: as), m, sc)(k))
         )
 
-  /** `m`, a call of capability `member` on `recvType`, through its `satisfies` body. */
-  private def bodyCall(m: Trees.MethodCall, member: SymbolId, recvType: Type, sc: Scope)(k: K): Expr =
-    val (argTypes, args) = (m.args.getOrElse(Nil).map(typeOf(_, sc)), m.args.getOrElse(Nil))
+  /** `m`, a call of capability `member`, through its receiver type's `satisfies` body. */
+  private def bodyCall(m: Trees.MethodCall, member: SymbolId, sc: Scope)(k: K): Expr =
+    val recvType = typeOf(m.receiver, sc)
+    val args = m.args.getOrElse(Nil)
+    val argTypes = args.map(typeOf(_, sc))
     directBody(recvType, member, argTypes, typeOf(m, sc)) match
       case Some((f, ws)) =>
         expr(m.receiver, sc)(rv => all(args, sc)(as => bind(Rhs.Call(f, ws ++ (rv :: as), runtime = false), m, sc)(k)))
@@ -205,9 +203,10 @@ private[backend] trait Methods:
     val owner = globals.get(s.qualifier)
     val resolved = unit.typing.flatMap(_.constructors.find(_._1 eq s)).map((_, d, v) => (d, v))
     (owner.exists(symbols.stdIo("Console").contains), s.method, args) match
-      case (true, "printLine", List(arg)) => expr(arg, sc)(a => runtime("fx_print_line", List(a), s, sc)(k))
-      case (true, "readLine", Nil)        => runtime("fx_read_line", Nil, s, sc)(k)
-      case _                              =>
+      case (true, "printLine", List(arg)) =>
+        expr(arg, sc)(a => bind(Rhs.Call("fx_print_line", List(a), runtime = true), s, sc)(k))
+      case (true, "readLine", Nil) => bind(Rhs.Call("fx_read_line", Nil, runtime = true), s, sc)(k)
+      case _                       =>
         owner.filter(symbols(_).kind == SymKind.Data).map(d => d -> s.method).orElse(resolved) match
           case Some((data, "unfold")) if !hasVariant(data, "unfold") =>
             val seed = args.headOption.fold(Type.UnitType)(typeOf(_, sc))
@@ -219,16 +218,16 @@ private[backend] trait Methods:
             }
           case Some((data, variant)) if hasVariant(data, variant) =>
             val tag = symbols.variantsOf(data).indexWhere(_.name == variant)
-            construct(tag, args, s, sc)(k)
+            construct(tag, s, sc)(k)
           case _ =>
             owner.map(symbols(_)) match
               case Some(cap) if cap.kind == SymKind.Cap && isTypeParam(result) =>
                 all(args, sc)(as => tableCall(result, cap.id, s.method, as, s, sc)(k))
               case Some(cap) if cap.kind == SymKind.Cap && capVariant(cap.id, s.method, result).isDefined =>
-                construct(capVariant(cap.id, s.method, result).getOrElse(0), args, s, sc)(k)
+                construct(capVariant(cap.id, s.method, result).getOrElse(0), s, sc)(k)
               case Some(cap) if represent.constructor(cap.id).exists(_.name == s.method) =>
-                construct(0, args, s, sc)(k)
-              case Some(effect) if effect.kind == SymKind.Effect => operation(s, effect.id, args, sc)(k)
+                construct(0, s, sc)(k)
+              case Some(effect) if effect.kind == SymKind.Effect => operation(s, effect.id, sc)(k)
 
               /** `N.fromI64(n)`, `N is Numeric`: a new scalar (a `u64` is unsigned), a conversion, or its table. */
               case None if s.method == "fromI64" && unit.typeOf(s).exists(numericParam) =>
@@ -241,10 +240,8 @@ private[backend] trait Methods:
                 )
               case _ => unsupported(s.span, s"`${s.qualifier}.${s.method}`", k)
 
-  private def construct(tag: Int, args: List[Tree], t: Tree, sc: Scope)(k: K): Expr =
-    all(args, sc)(as => bind(Rhs.Con(tag, as), t, sc)(k))
+  /** Variant `tag` built from the arguments of `s`. */
+  private def construct(tag: Int, s: Trees.StaticCall, sc: Scope)(k: K): Expr =
+    all(s.args.getOrElse(Nil), sc)(as => bind(Rhs.Con(tag, as), s, sc)(k))
 
   private def hasVariant(data: SymbolId, name: String): Boolean = symbols.variantsOf(data).exists(_.name == name)
-
-  private def runtime(name: String, args: List[Atom], t: Tree, sc: Scope)(k: K): Expr =
-    bind(Rhs.Call(name, args, runtime = true), t, sc)(k)

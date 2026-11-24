@@ -18,13 +18,13 @@ private[backend] trait Handlers:
     * immediate or a slot travels there as its 64 bits, and the handler clause takes it back at its
     * type ([[handle]]).
     */
-  private[backend] def operation(s: Trees.StaticCall, effect: SymbolId, args: List[Tree], sc: Scope)(k: K): Expr =
+  private[backend] def operation(s: Trees.StaticCall, effect: SymbolId, sc: Scope)(k: K): Expr =
     if !Members.abortive(symbols, effect, s.method) then
       problems +=
         problem(DiagCode.B002, s.span, s"`${s.qualifier}.${s.method}`: only abortive operations are supported")
       k(Atom.UnitC)
     else
-      all(args, sc) { as =>
+      all(s.args.getOrElse(Nil), sc) { as =>
         val (payload, u) = (as.headOption.getOrElse(Atom.StrC("")), fresh("abort", CType.Unit))
         def abort(p: Atom) = Expr.Let(u, Rhs.Call("fx_abort", List(effectId(effect), p), runtime = true), k(Atom.UnitC))
         if payload.tpe.boxed then abort(payload)
