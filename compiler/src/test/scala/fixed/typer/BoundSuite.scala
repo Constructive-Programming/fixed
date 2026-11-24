@@ -9,9 +9,14 @@ import fixed.util.DiagCode
 class BoundSuite extends munit.FunSuite, TyperTestSupport:
 
   test("M5: a bounded type variable's missing member is an error, not a gap"):
-    assertEquals(codes(typedUnit("fn f(c: C is Empty) -> u64 = c.size\n")), List(DiagCode.T001))
+    assertEquals(codes(typedUnit("fn f(c: C is Empty) -> u64 = c.size\n")), List(DiagCode.T001), "a type parameter")
+    val code = "fn make() -> R is Empty = make()\nfn g() -> u64 =\n    let x = make()\n    x.size\n"
+    assertEquals(
+      typedUnit(code).diags.map(d => (d.code, d.span.start, d.isError)),
+      List((DiagCode.T001, code.indexOf("x.size"), true))
+    )
 
-  test("P6 D10: show, ==, != and clone on an unbounded type parameter are T022"):
+  test("P6 D10: show, ==, != and clone on a type parameter whose bounds lack Show, Eq or Clone are T022"):
     List(
       "fn f(x: T) -> String = x.show()\n",
       "fn f(x: T, y: T) -> bool = x == y\n",
@@ -142,8 +147,6 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
     ).foreach(code => assertEquals(typedUnit(code).diags, Nil, code))
 
   test("spec 5.1: each anonymous bound is its own type variable; a named one is shared"):
-    val ifAnon = "fn f(c: bool, a: is Show, b: is Show) -> u64 =\n    let x = if c: a else: b\n    0\n"
-    assertEquals(codes(typedUnit(ifAnon)), List(DiagCode.T002))
     assertEquals(typedUnit("fn f(c: bool, a: T is Show, b: T) -> T = if c: a else: b\n").diags, Nil)
     val two = "fn two(a: is Show, b: is Show) -> String = a.show().concat(b.show())\n"
     assertEquals(typedUnit(two + "fn g(n: u64) -> String = two(n, \"x\")\n").diags, Nil)
@@ -298,7 +301,9 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
       "fn f(c: bool, a: (is Show, is Show)) -> u64 =\n    match a:\n        (p, q) => if c: p else: q\n    0\n" ->
         "expected the `is Show #1` in the type of `a`, got the `is Show #2` in the type of `a`"
     )
-    messages.foreach((code, message) => assertEquals(typedUnit(code).diags.map(_.message), List(message), code))
+    messages.foreach((code, message) =>
+      assertEquals(typedUnit(code).diags.map(d => (d.code, d.message)), List((DiagCode.T002, message)), code)
+    )
 
   test("spec 5.1: a member's bound that names Self, Part or the capability's parameter is read at the satisfying type"):
     val merge =
@@ -343,12 +348,19 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
   test("3.1.M2: capability arguments are checked; bounded variables keep their own bounds"):
     val decls = "fn firstU64(xs: is Folding of u64) -> u64 = xs.fold(0, (a, x) -> x)\n"
     assertEquals(codes(typedUnit(decls + "fn bad(xs: List of String) -> u64 = firstU64(xs)\n")), List(DiagCode.T010))
-    val chain =
-      "fn make() -> R is Folding + Functor = make()\nfn needFolding(x: is Folding) -> () = ()\nfn needFunctor(x: is Functor) -> () = ()\n"
+    val make = "fn make() -> R is Folding + Functor = make()\n"
+    val passed = make + "fn needFolding(x: is Folding) -> () = ()\nfn needFunctor(x: is Functor) -> () = ()\n"
     assertEquals(
-      typedUnit(chain + "fn useBoth() -> () =\n    let x = make()\n    needFunctor(x)\n    needFolding(x)\n").diags,
+      typedUnit(passed + "fn useBoth() -> () =\n    let x = make()\n    needFunctor(x)\n    needFolding(x)\n").diags,
       Nil
     )
+    val chain = make + "fn useBoth() -> u64 =\n    let x = make()\n" +
+      "    let y = x.map((p) -> p)\n    x.fold(0, (a, p) -> a)\n"
+    assertEquals(typedUnit(chain).diags, Nil)
+    val one = chain.replace("R is Folding + Functor", "R is Folding")
+    val ds = typedUnit(one).diags
+    assertEquals(ds.map(d => (d.code, d.span.start)), List((DiagCode.T001, one.indexOf("x.map"))))
+    assert(ds.head.message.startsWith("not found: member map of "), ds)
 
   test("3.1.M2: a type variable passed where its bound does not reach the capability is T010"):
     assertEquals(

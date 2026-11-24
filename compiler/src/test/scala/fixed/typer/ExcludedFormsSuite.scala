@@ -5,7 +5,9 @@ import fixed.{CompilationUnit, Compiler}
 
 /** Forms the rules exclude, each with its own error: a tuple of more than two elements (`T031`), the
   * reserved names `i128` and `u128` (`T032`), an empty list literal of unknown element type (`T029`),
-  * a type applied to a number of arguments it does not take (`T006`).
+  * a type applied to a number of arguments it does not take (`T006`), an unnamed satisfaction of a
+  * pair already satisfied (`E066`); `!` (§5.6), which fits every type but fixes none; and the namer's
+  * own codes for program mistakes.
   */
 class ExcludedFormsSuite extends munit.FunSuite:
 
@@ -145,7 +147,9 @@ class ExcludedFormsSuite extends munit.FunSuite:
     val string = "expected u64, got String"
     assertEquals(diags(never), List("x) +", "z) +", "y))").map(at => (DiagCode.T002, never.indexOf(at), string)))
 
-    /** A `!` that is not written as an argument of a type fixes no variable: `y` and `g`'s parameter stay free. */
+    /** A `!` that is not written as an argument of a type fixes no variable: not `y`, nor `g`'s parameter through
+      * `takes`, which the call `g("t")` then fixes to `u64` by its result.
+      */
     val free = "fn need(n: u64) -> u64 = n\nfn takes(_f: ! -> u64) -> u64 = 0\nfn p(c: bool) -> u64 with Overflow =\n" +
       "    let f = (y) -> if c: need(unreachable + y) else: need(y)\n    let g = (y) -> y\n" +
       "    let _a = takes(g)\n    f(\"s\") + need(g(\"t\"))\n"
@@ -186,8 +190,11 @@ class ExcludedFormsSuite extends munit.FunSuite:
     val diverging = "fn h() -> ! = unreachable\nfn k() -> ! = h()\nfn m(c: bool) -> ! = if c: h() else: k()\n" +
       "fn r() -> T = unreachable\nfn s() -> ! = r()\nfn t() -> ! =\n    fn u() -> ! = h()\n    u()\n"
     assertEquals(diags(diverging), Nil)
-    val erroneous = "fn n() -> ! = zz\nfn p() -> (u64, u64, u64) = (1, 2, 3)\n"
-    assertEquals(diags(erroneous).map(_._1), List(DiagCode.T031, DiagCode.T001, DiagCode.T031))
+    val erroneous = "fn n() -> ! = zz\nfn p() -> (u64, u64, u64) = 5\n"
+    assertEquals(
+      diags(erroneous).map(d => (d._1, d._2)),
+      List(DiagCode.T031 -> erroneous.indexOf("(u64, u64, u64)"), DiagCode.T001 -> erroneous.indexOf("zz"))
+    )
 
   test("program mistakes the namer finds have their own codes, not T005 (a limit of the compiler)"):
     val code = "data L of A: N\nfn f(_x: (u64) of u8) -> u64 = 0\nfn g(_x: (L of u8) of u8) -> u64 = 0\n" +

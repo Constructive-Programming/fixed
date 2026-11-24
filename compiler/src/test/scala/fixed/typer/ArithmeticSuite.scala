@@ -71,8 +71,16 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     )
     val later = "fn big() -> N is Numeric =\n    let b = 300\n    b\n"
     assertEquals(diags(later), List(undeclared("Overflow", "big")), "a literal whose type is known later")
-    val folded = diags("fn two() -> N is Numeric =\n    let a = 100 + 100\n    a\n")
-    assert(folded.nonEmpty && folded.forall(_ == undeclared("Overflow", "two")), folded)
+    val two = "fn two() -> N is Numeric =\n    let a = 100 + 100\n    a\n"
+    val (sum, right) = (two.indexOf("100 + 100"), two.lastIndexOf("100"))
+    val (op, lhs, rhs) = ((sum, right + 3), (sum, sum + 3), (right, right + 3))
+    assertEquals(
+      typedUnit(two).diags.map(d => (d.code, d.span.start, d.span.end, d.message)),
+      List(op, rhs, lhs).map((from, to) =>
+        (DiagCode.T015, from, to, undeclared("Overflow", "two")._2)
+      ),
+      "the operation and each of its literals"
+    )
 
   test("Rule E3.6.f: a lambda's row is inferred; a callback's effect joins the function that passes it"):
     val passed = "fn apply(f: u64 -> u64, x: u64) -> u64 = f(x)\nfn g(y: u64) -> u64 = apply((n) -> n * y, 3)\n"
@@ -188,7 +196,8 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(checks(direct, "x + 1"), (false, false), "an unfold in view")
     val shared = direct.replace("(x) -> x + 1", "(x) -> n - x")
     assertEquals(checks(shared, "n - x"), (false, false), "the n around the map is the step's n")
-    val diverging = guarded.replace("List.Cons(i, i + 1)", "if i > 5000: Overflow.overflow() else: List.Cons(i, i + 1)")
+    val diverging = guarded.replace("List.Cons(i, i + 1)", "if i > 5000: unreachable else: List.Cons(i, i + 1)")
+    assertEquals(diags(diverging), Nil)
     assertEquals(checks(diverging, "x * 3"), (false, false), "a step's result of type ! builds nothing")
     val blocked = guarded.replace("(i) -> if i >= n", "(i) ->\n        let j = i\n        if j >= n")
       .replace("List.Cons(i, i + 1)", "List.Cons(j, j + 1)")
