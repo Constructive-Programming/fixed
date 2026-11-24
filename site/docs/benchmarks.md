@@ -97,8 +97,10 @@ with `sbt` twice per mode: plain (`fixed ship`, timed) and with
 `--stats` (the runtime's counters). It builds each C version
 `bench/runtime/c/<program>.c` with `clang -O2`. It runs each program
 on its `.input`, checks the output against its `.expected`, and writes
-`docs/baselines/runtime-<date>-<name>.md`. `MODES` lists the build
-modes (default `default no-specialise`; a mode is `default`,
+`target/bench-runtime/runtime-<date>-<name>.md`. `REPORT_DIR` sets
+another directory: `REPORT_DIR=docs/baselines` keeps the report as a
+milestone baseline. `MODES` lists the build modes (default
+`default no-specialise`; a mode is `default`,
 `no-specialise` or `no-ownership-clones`), `B` sets the clone budget
 (`--budget`), and `NAME` and `NOTE` name and describe the report.
 Instructions and cycles come from `perf stat` when it works; without a

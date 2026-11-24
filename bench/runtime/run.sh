@@ -2,7 +2,10 @@
 # Build the runtime benchmarks (every bench/runtime/<program>.fixed) and their C versions
 # (bench/runtime/c/<program>.c), run each with its sizes on standard input
 # (bench/runtime/<program>.input), check each result against bench/runtime/<program>.expected, and
-# write docs/baselines/runtime-<date>-<name>.md (docs/plans/phase-4.0-backend-slice.md §4.9).
+# write the report target/bench-runtime/runtime-<date>-<name>.md
+# (docs/plans/phase-4.0-backend-slice.md §4.9).
+# REPORT_DIR, if set, replaces target/bench-runtime (relative to the repository root).
+# REPORT_DIR=docs/baselines keeps the report as a milestone baseline.
 # Each Fixed program is built twice per mode: plain (`fixed ship`, what is timed and counted) and
 # with `--stats` (the runtime's counters, run once: they are deterministic).
 # MODES lists the build modes (spec/compilation_model.md Rule CM5.7), default "default no-specialise";
@@ -12,7 +15,8 @@
 # Instructions and cycles (user space, the whole process) come from `perf stat` when it works, else
 # from the counting tool at $PC (default /var/tmp/fixed-hdr/tools/pc) when it is there; without
 # either, those columns are left out.
-# Usage: [MODES=...] [B=...] [NAME=...] [NOTE=...] bench/runtime/run.sh [RUNS]   (default 5).
+# Usage: [MODES=...] [B=...] [NAME=...] [NOTE=...] [REPORT_DIR=...] bench/runtime/run.sh [RUNS]
+# (RUNS: default 5).
 # Needs sbt, clang and bc on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -94,7 +98,8 @@ declare -A cwall cins ccyc crss
 for p in "${progs[@]}"; do measure "$out/$p-c" "$p"; cwall[$p]=$wall; cins[$p]=$ins; ccyc[$p]=$cyc; crss[$p]=$rss; done
 
 name=${NAME:-$(IFS=+; echo "${modes[*]}")$suffix}
-report=docs/baselines/runtime-$(date +%F)-$name.md
+report=${REPORT_DIR:-$out}/runtime-$(date +%F)-$name.md
+mkdir -p "$(dirname "$report")"
 {
   echo "# Runtime baseline, $(date +%F), $name"
   echo

@@ -326,7 +326,8 @@ time of the scanner, the parser, the namer and the typer over `examples/`, with 
 
 Runtime benchmarks (`bench/runtime/`): 18 programs, each with its input, its expected output and
 a C version of the same algorithm (`bench/runtime/c/`). `bench/runtime/run.sh` builds and runs
-them and writes a report to `docs/baselines/`. The latest report is
+them and writes a report to `target/bench-runtime/`. `REPORT_DIR=docs/baselines` writes it to
+`docs/baselines/` instead, to keep a milestone baseline. The latest report is
 `docs/baselines/runtime-2026-11-23-round3.md`, measured at commit `01d26e5`.
 
 ## Status
