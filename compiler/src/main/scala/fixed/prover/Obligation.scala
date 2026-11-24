@@ -65,7 +65,7 @@ final case class Obligation(vars: List[(String, VarType)], hypotheses: List[Form
     */
   def refutedBy(values: Map[String, BigInt]): Boolean =
     vars.forall((n, t) => values.get(n).exists(t.contains)) &&
-      Obligation.mentioned(this).forall(values.contains) &&
+      Obligation.mentioned(this).subsetOf(vars.map(_._1).toSet) &&
       hypotheses.forall(Obligation.eval(_, values)) && !Obligation.eval(goal, values)
 
 object Obligation:

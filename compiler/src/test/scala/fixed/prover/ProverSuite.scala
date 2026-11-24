@@ -101,3 +101,4 @@ class ProverSuite extends munit.FunSuite:
     assert(!ob.refutedBy(Map("x" -> BigInt(149))))
     assert(!ob.refutedBy(Map("x" -> BigInt(151))), "outside the hypothesis")
     assert(!ob.refutedBy(Map.empty), "a missing value")
+    assert(!Obligation(Nil, Nil, Cmp(CmpOp.Ge, x, c(0))).refutedBy(Map("x" -> BigInt(-1))), "an undeclared variable")
