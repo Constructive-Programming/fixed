@@ -1,5 +1,7 @@
 package fixed.backend
 
+import fixed.util.DiagCode
+
 /** The arithmetic effects at run time (`spec/effects.md` §3.6): the abort with its position and
   * status at `main`, handlers, members without effects, and fusion of steps proved in range.
   */
@@ -286,3 +288,16 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       "\nfn guarded(f: () -> u64 with Overflow + E, b: Box of (() -> u64 with E)) -> u64 with E =\n" +
       "    handle f():\n        Overflow.overflow() => 0\n        return(_v) => callBox(b)\n"
     val _ = check("row_in_box_met", both, "map 0\nmap 1\nfold 0\nfold 1\n1\n")
+
+  test("a second clause of one operation and a second `return` are unreachable (E092): the first wins"):
+    val src = header + "fn twice(x: u8) -> u8 with Overflow = x + x\n\n" +
+      "fn pick(x: u8) -> u8 =\n    handle twice(x):\n        Overflow.overflow() => 1\n" +
+      "        return(v) => v\n        Overflow.overflow() => 2\n        return(_v) => 9\n\n" +
+      "fn main() -> () with Console =\n    Console.printLine(pick(1).show())\n    Console.printLine(pick(200).show())\n"
+    val warned = Native.compiled("dup_clauses.fixed", src).diagnostics.map(d => (d.code, d.isError, d.span.start))
+    def second(clause: String) = src.indexOf(clause, src.indexOf("return(v)"))
+    assertEquals(
+      warned,
+      List((DiagCode.E092, false, second("return(_v)")), (DiagCode.E092, false, second("Overflow.overflow() => 2")))
+    )
+    val _ = check("dup_clauses", src, "2\n1\n")

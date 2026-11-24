@@ -424,7 +424,7 @@ A `handle SUBJECT: clauses` block subtracts effects from SUBJECT's inferred row.
 
 If SUBJECT's row contains `E1 + E2 + E3` and the clauses handle `E1` and `E2`, the row outside the `handle` block is `E3`.
 
-Multiple clauses for the same effect are permitted (one per operation of that effect); they all together "handle" the effect. A second clause of the same operation and effect instance, and a second `return(…)` clause, are unreachable: `warning[E092]`, as for a `match` arm, and the first clause wins (decided 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 10). State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 33.
+Multiple clauses for the same effect are permitted (one per operation of that effect); they all together "handle" the effect. A second clause of the same operation and effect instance, and a second `return(…)` clause, are unreachable: `warning[E092]`, as for a `match` arm, and the first clause wins (decided 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 10). Clauses that pick different instances by the type of a parameter (Rule E6.1.a) are not duplicates. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 33.
 
 **Coverage:** a handler must provide a clause for every operation of each effect it claims to handle. Coverage is the unified constructor-coverage obligation per Rule M6.4 in `spec/pattern_matching.md`; missing clauses emit `error[E093]: handler does not cover operations <list>` with a copy-pasteable suggestion (Rule E6.5 wildcard clauses were removed per OQ-E2 in v0.2).
 

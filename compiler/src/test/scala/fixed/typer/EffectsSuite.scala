@@ -61,6 +61,19 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
       List(DiagCode.T018)
     )
 
+  test("a second clause of one operation is E092, at that clause; clauses of two operations, or unknown, are not"):
+    val two = "effect Two:\n    fn one -> u64\n    fn two -> u64\n"
+    def handle(clauses: String*) = two + "fn g() -> u64 =\n    handle Two.one:\n" +
+      clauses.map("        " + _ + "\n").mkString
+    assertEquals(codes(handle("Two.one() => resume(1)", "Two.two() => resume(2)")), Nil)
+    val dup = handle("Two.one() => resume(1)", "Two.two() => resume(2)", "Two.one() => resume(3)")
+    assertEquals(
+      diags(dup).map(d => (d.code, d.isError, d.span.start)),
+      List((DiagCode.E092, false, dup.indexOf("Two.one() => resume(3)")))
+    )
+    val unknown = handle("Two.one() => resume(1)", "Two.two() => resume(2)", "Two.six() => 0", "Two.six() => 0")
+    assertEquals(codes(unknown).filter(_ == DiagCode.E092), Nil)
+
   test("an abortive operation's clause cannot resume"):
     val body = "fn g() -> u64 =\n    handle Fail.fail(\"x\"):\n        Fail.fail(e) => resume(1)\n"
     assertEquals(codes(body), List(DiagCode.T019))

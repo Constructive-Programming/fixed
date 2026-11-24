@@ -2,6 +2,8 @@ package fixed.parsing
 
 import scala.annotation.tailrec
 
+import fixed.util.{Diagnostic, Severity}
+
 import Parser.*
 
 /** Expressions and patterns: operators, application, `if` / `match` / `do` / `handle`, lambdas, literals. */
@@ -398,7 +400,8 @@ private[parsing] object ExprParsers:
     val (s1, acc) = parseMemberList(s0, HandlerAcc(Nil, None), "clause", needsOne = true) { (st, acc) =>
       val (st1, parsed) = parseHandlerClause(st)
       val acc1 = parsed match
-        case ra: Trees.ReturnClause    => acc.copy(returnClause = Some(ra))
+        case ra: Trees.ReturnClause if acc.returnClause.isDefined => unreachable(ra); acc
+        case ra: Trees.ReturnClause                               => acc.copy(returnClause = Some(ra))
         case ha: Trees.OperationClause => acc.copy(operationClauses = ha :: acc.operationClauses)
 
         /** recovery; diagnostic already emitted */
@@ -406,6 +409,15 @@ private[parsing] object ExprParsers:
       (st1, acc1)
     }
     (s1, acc.operationClauses.reverse, acc.returnClause)
+
+  /** A second `return(…)` clause is unreachable: `warning[E092]`, the first one wins (`spec/effects.md` §5.3). */
+  private def unreachable(ra: Trees.ReturnClause)(using r: Reporter): Unit =
+    r.add(Diagnostic(
+      Severity.Warning,
+      DiagCode.E092,
+      ra.span,
+      "unreachable handler clause: an earlier `return` clause wins"
+    ))
 
   private[parsing] def parseHandlerClause(s: ParserState)(using Reporter): Parsed[Tree] =
     val startSpan = s.current.span

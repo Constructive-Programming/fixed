@@ -452,7 +452,7 @@ has it. The spec text follows in the work that builds each one, unless the entry
 10. **Duplicate handler clause.** A second clause of the same operation and effect instance, and a
     second `return(…)` clause, are unreachable: warning `E092`, as for a `match` arm. The first
     clause wins in both cases (the compiler today lets the last `return` win). Clauses that differ
-    by a typed parameter (Rule E6.1.a) stay legal. Not built.
+    by a typed parameter (Rule E6.1.a) stay legal. Built.
 11. **One-element tuple.** `(e,)` and `(p,)` are `T031`, "a tuple has exactly two elements"; the
     grammar keeps the form so that the message can be given. Not built.
 12. **Parsing numbers.** Decimal digits only, the whole string; leading zeros are accepted; a

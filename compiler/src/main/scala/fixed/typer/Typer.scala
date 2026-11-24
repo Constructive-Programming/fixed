@@ -769,8 +769,9 @@ object Typer:
       val (si, ci) = Patterns.bind(s2, rc.param, subject)
       typedExpr(si, rc.body, Proto.ExpectedType(result))(using ci)._1
     }
-    val (s4, handled) = mapAccum(s3, h.operationClauses)(typedClause(_, _, result, performed))
+    val (typed, handled) = mapAccum(s3, h.operationClauses)(typedClause(_, _, result, performed))
     val names = handled.flatten
+    val s4 = Effects.unreachableClauses(typed, h.operationClauses.zip(handled))
     val passed = performed.filterNot((e, _) => names.exists(_._1 == e.sym))
     val fresh = pt == Proto.Wildcard && result != subject
     val s5 = s4.unifier.resolve(result) match

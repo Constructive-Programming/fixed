@@ -1,5 +1,6 @@
 package fixed.typer
 
+import fixed.ast.Trees
 import fixed.core.{EffectBound, EffectRow, SymKind, SymbolId, Type, render}
 import fixed.util.{DiagCode, Span}
 
@@ -149,6 +150,22 @@ object Effects:
   /** An entry as a type: an effect reference, or a row variable's own variable. */
   private def asType(s: TyperState, e: EffectBound): Type =
     if isRowVar(s, e) then e.args.head else Type.TypeRef(e.sym, e.args)
+
+  /** A second clause of one operation of one effect is unreachable: `warning[E092]`, the first one
+    * wins (`spec/effects.md` §5.3). ponytail: the key is the effect, not its instance, since clauses
+    * cannot pick an instance yet (Rule E6.1.a, not built); add the instance with that rule.
+    */
+  def unreachableClauses(
+      s: TyperState,
+      clauses: List[(Trees.OperationClause, Option[(SymbolId, String)])]
+  ): TyperState =
+    clauses.foldLeft((s, Set.empty[(SymbolId, String)])) {
+      case ((si, seen), (c, Some(key))) if seen(key) =>
+        val warned =
+          si.warn(DiagCode.E092, c.span, s"unreachable handler clause: an earlier clause handles ${c.effect}.${c.op}")
+        (warned, seen)
+      case ((si, seen), (_, key)) => (si, seen ++ key)
+    }._1
 
   /** Rule E5.3: a handler names an effect only by covering every one of its operations (`T018`). */
   def coverage(s: TyperState, clauses: List[(SymbolId, String)], span: Span): TyperState =
