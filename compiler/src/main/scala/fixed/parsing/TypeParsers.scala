@@ -44,7 +44,7 @@ private[parsing] object TypeParsers:
             /** `first` is already past the first comma; the tail uses
               * parseDelimited for recovery and is prepended.
               */
-            val (s5, tail) = parseDelimited(s4, TokenKind.RParen, ")")(item)
+            val (s5, tail) = parseDelimited(s4, TokenKind.RParen, ")", asError)(item)
             val (s6, _) = expect(s5, TokenKind.RParen, "`)`")
             (s6, Paren.Many(first :: tail, span(start, s6.current.span)))
           case (s4, None) =>

@@ -57,9 +57,6 @@ object Scanner:
       pending = Queue.empty
     )
 
-  def tokenize(source: SourceFile, reporter: Reporter): Seq[Token] =
-    new Scanner(source, reporter).tokenize()
-
   /** Advance by one token. Idempotent at EOF.
     *
     * Allocation invariant: code paths that end with a real token return
@@ -87,7 +84,7 @@ object Scanner:
         val crossedNewline = skipped.crossedNewline
         if st1.pos >= source.length then
           if !st1.eofEmitted then step(closeIndentsAndQueueEof(st1), source, reporter)
-          else (st1.copy(lastKind = TokenKind.Eof), Token.Eof(Span(st1.pos, st1.pos)))
+          else (st1.copy(lastKind = TokenKind.Eof), Token(Span(st1.pos, st1.pos), TokenKind.Eof))
         else
           val st2 = if crossedNewline then handleNewline(st1, source, reporter) else st1
           val (st3, tok) = scanToken(st2, source, reporter)
@@ -105,9 +102,9 @@ object Scanner:
     val pos = state.pos
     val dedentCount = state.indentStack.length - 1
     val poppedStack = state.indentStack.drop(dedentCount)
-    val dedents = Vector.fill(dedentCount)(Token.Dedent(Span(pos, pos)))
+    val dedents = Vector.fill(dedentCount)(Token(Span(pos, pos), TokenKind.Dedent))
     val withDedents = dedents.foldLeft(state.pending)(_ enqueue _)
-    val withEof = withDedents.enqueue(Token.Eof(Span(pos, pos)))
+    val withEof = withDedents.enqueue(Token(Span(pos, pos), TokenKind.Eof))
     state.copy(indentStack = poppedStack, pending = withEof, eofEmitted = true)
 
   /** Trivia consumption only mutates `pos`; `advanceTrivia` recurses
@@ -183,14 +180,14 @@ object Scanner:
     if isDualMode && newIndent > state.currentIndent then
       state
         .copy(indentStack = newIndent :: state.indentStack)
-        .enqueue(Token.Indent(Span(pos, pos)))
+        .enqueue(Token(Span(pos, pos), TokenKind.Indent))
     else if state.isInsideSuppressedBrackets then
       state
     else if lastKind != TokenKind.NoStart && lastKind != TokenKind.Newline
       && peekKindIsLeadingContinuation(source, state.pos)
     then
       state
-    else if Tokens.trailingContinuationKinds.contains(lastKind) then
+    else if Tokens.trailingContinuationKinds.contains(lastKind.ordinal) then
       state
     else
       val curIndent = state.currentIndent
@@ -198,7 +195,7 @@ object Scanner:
       /** A deeper line after `:` (or `=`/`->`/`=>`) already opened an INDENT
         * above, so here a deeper line is a plain continuation NEWLINE.
         */
-      if newIndent > curIndent then state.enqueue(Token.Newline(Span(pos, pos)))
+      if newIndent > curIndent then state.enqueue(Token(Span(pos, pos), TokenKind.Newline))
       else if newIndent < curIndent then
         val st1 = popIndents(state, newIndent)
         if st1.isInsideSuppressedBrackets then st1
@@ -210,9 +207,9 @@ object Scanner:
               s"inconsistent indentation; closing dedent does not match any opening indent (got $newIndent, stack=${st1.indentStack.reverse.mkString(",")})",
               Some("align this line to one of the enclosing block's indent levels")
             )
-          st1.enqueue(Token.Newline(Span(pos, pos)))
+          st1.enqueue(Token(Span(pos, pos), TokenKind.Newline))
       else if lastKind != TokenKind.Newline then
-        state.enqueue(Token.Newline(Span(pos, pos)))
+        state.enqueue(Token(Span(pos, pos), TokenKind.Newline))
       else state
 
   @tailrec
@@ -222,7 +219,7 @@ object Scanner:
         val pos = state.pos
         val st1 = state
           .copy(indentStack = rest)
-          .enqueue(Token.Dedent(Span(pos, pos)))
+          .enqueue(Token(Span(pos, pos), TokenKind.Dedent))
         popIndents(st1, newIndent)
       case _ => state
 
@@ -244,7 +241,7 @@ object Scanner:
       else if c == '+' then true
       else if c.isLetter || c == '_' then
         val j = skipWhile(content, i, len)(isIdentPart)
-        Tokens.keywordAt(content, i, j).exists(kw => Tokens.leadingContinuationKinds.contains(kw.kind))
+        Tokens.keywordAt(content, i, j).exists(k => Tokens.leadingContinuationKinds.contains(k.ordinal))
       else false
 
   /** First index at or after `i0` (capped at `len`) whose char fails `p`. */
@@ -261,13 +258,13 @@ object Scanner:
   ): (ScannerState, Token) =
     val start = state.pos
     source.content.charAt(start) match
-      case '('                                               => openBracket(state, '(', Token.LParen(_))
-      case ')'                                               => closeBracket(state, Token.RParen(_), '(', reporter)
-      case '['                                               => openBracket(state, '[', Token.LBracket(_))
-      case ']'                                               => closeBracket(state, Token.RBracket(_), '[', reporter)
-      case '{'                                               => openBracket(state, '{', Token.LBrace(_))
-      case '}'                                               => closeBracket(state, Token.RBrace(_), '{', reporter)
-      case '_' if !isIdentStart(peekChar(source, start + 1)) => single(state)(Token.Underscore(_))
+      case '('                                               => openBracket(state, '(', TokenKind.LParen)
+      case ')'                                               => closeBracket(state, TokenKind.RParen, '(', reporter)
+      case '['                                               => openBracket(state, '[', TokenKind.LBracket)
+      case ']'                                               => closeBracket(state, TokenKind.RBracket, '[', reporter)
+      case '{'                                               => openBracket(state, '{', TokenKind.LBrace)
+      case '}'                                               => closeBracket(state, TokenKind.RBrace, '{', reporter)
+      case '_' if !isIdentStart(peekChar(source, start + 1)) => single(state, TokenKind.Underscore)
       case ch if isIdentStart(ch)                            => scanIdent(state, source)
       case ch if ch.isDigit                                  => scanNumber(state, source)
       case '"'                                               => scanQuoted(state, source, Quote.Str, reporter)
@@ -284,70 +281,69 @@ object Scanner:
   ): (ScannerState, Token) =
     val next = peekChar(source, state.pos + 1)
     source.content.charAt(state.pos) match
-      case ',' => single(state)(Token.Comma(_))
-      case ';' => single(state)(Token.Semicolon(_))
-      case '@' => single(state)(Token.At(_))
-      case ':' => single(state)(Token.Colon(_))
-      case '.' => single(state)(Token.Dot(_))
+      case ',' => single(state, TokenKind.Comma)
+      case ';' => single(state, TokenKind.Semicolon)
+      case '@' => single(state, TokenKind.At)
+      case ':' => single(state, TokenKind.Colon)
+      case '.' => single(state, TokenKind.Dot)
       case '=' =>
         next match
-          case '>' => double(state)(Token.FatArrow(_))
-          case '=' => double(state)(Token.EqEq(_))
-          case _   => single(state)(Token.Eq(_))
-      case '-' if next == '>' => double(state)(Token.Arrow(_))
-      case '-'                => single(state)(Token.Minus(_))
+          case '>' => double(state, TokenKind.FatArrow)
+          case '=' => double(state, TokenKind.EqEq)
+          case _   => single(state, TokenKind.Eq)
+      case '-' if next == '>' => double(state, TokenKind.Arrow)
+      case '-'                => single(state, TokenKind.Minus)
       case '<'                =>
         next match
-          case '-' => double(state)(Token.BackArrow(_))
-          case '=' => double(state)(Token.Le(_))
-          case _   => single(state)(Token.Lt(_))
-      case '>' if next == '=' => double(state)(Token.Ge(_))
-      case '>'                => single(state)(Token.Gt(_))
-      case '!' if next == '=' => double(state)(Token.Neq(_))
-      case '!'                => single(state)(Token.Bang(_))
+          case '-' => double(state, TokenKind.BackArrow)
+          case '=' => double(state, TokenKind.Le)
+          case _   => single(state, TokenKind.Lt)
+      case '>' if next == '=' => double(state, TokenKind.Ge)
+      case '>'                => single(state, TokenKind.Gt)
+      case '!' if next == '=' => double(state, TokenKind.Neq)
+      case '!'                => single(state, TokenKind.Bang)
       case '|'                =>
         next match
-          case '>' => double(state)(Token.PipeForward(_))
-          case '|' => double(state)(Token.OrOr(_))
-          case _   => single(state)(Token.Pipe(_))
-      case '&' if next == '&' => double(state)(Token.AndAnd(_))
+          case '>' => double(state, TokenKind.PipeForward)
+          case '|' => double(state, TokenKind.OrOr)
+          case _   => single(state, TokenKind.Pipe)
+      case '&' if next == '&' => double(state, TokenKind.AndAnd)
       case '&'                => errorChar(state, DiagCode.E003, "stray `&` (did you mean `&&`?)", reporter)
-      case '+'                => single(state)(Token.Plus(_))
-      case '*'                => single(state)(Token.Star(_))
-      case '/'                => single(state)(Token.Slash(_))
-      case '%'                => single(state)(Token.Percent(_))
-      case _ if source.invalid.contains(state.pos) => single(state)(Token.Error(_))
+      case '+'                => single(state, TokenKind.Plus)
+      case '*'                => single(state, TokenKind.Star)
+      case '/'                => single(state, TokenKind.Slash)
+      case '%'                => single(state, TokenKind.Percent)
+      case _ if source.invalid.contains(state.pos) => single(state, TokenKind.Error)
       case other                                   =>
         val shown = if other < ' ' then f"\\u${other.toInt}%04x" else s"`$other`"
         errorChar(state, DiagCode.E004, s"unexpected character $shown", reporter)
 
   /** Open-bracket production: push the bracket with the current indent depth. */
-  private def openBracket(state: ScannerState, ch: Char, mk: Span => Token): (ScannerState, Token) =
+  private def openBracket(state: ScannerState, ch: Char, kind: TokenKind): (ScannerState, Token) =
     val start = state.pos
-    val tok = mk(Span(start, start + 1))
+    val tok = Token(Span(start, start + 1), kind)
     val bracket = OpenBracket(ch, state.indentStack.length)
     (state.copy(pos = start + 1, bracketStack = bracket :: state.bracketStack, lastKind = tok.kind), tok)
 
   /** Fixed-width token of `len` chars at the current position. */
-  private inline def emit(state: ScannerState, len: Int)(inline mk: Span => Token): (ScannerState, Token) =
-    val tok = mk(Span(state.pos, state.pos + len))
-    (state.copy(pos = state.pos + len, lastKind = tok.kind), tok)
+  private def emit(state: ScannerState, len: Int, kind: TokenKind): (ScannerState, Token) =
+    (state.copy(pos = state.pos + len, lastKind = kind), Token(Span(state.pos, state.pos + len), kind))
 
-  private inline def single(state: ScannerState)(inline mk: Span => Token) = emit(state, 1)(mk)
+  private def single(state: ScannerState, kind: TokenKind) = emit(state, 1, kind)
 
-  private inline def double(state: ScannerState)(inline mk: Span => Token) = emit(state, 2)(mk)
+  private def double(state: ScannerState, kind: TokenKind) = emit(state, 2, kind)
 
   /** Report `code` at the current char and emit it as a one-char Error token. */
   private def errorChar(state: ScannerState, code: DiagCode, msg: String, reporter: Reporter): (ScannerState, Token) =
     reporter.error(code, Span(state.pos, state.pos + 1), msg)
-    single(state)(Token.Error(_))
+    single(state, TokenKind.Error)
 
   /** Close-bracket production. Folds pos / lastKind / bracketStack into
     * one `state.copy` per token.
     */
   private def closeBracket(
       state: ScannerState,
-      mk: Span => Token,
+      kind: TokenKind,
       expected: Char,
       reporter: Reporter
   ): (ScannerState, Token) =
@@ -364,18 +360,17 @@ object Scanner:
           s"unmatched closing bracket — expected to close `$expected` but bracket stack is $tag"
         )
         state.bracketStack
-    val tok = mk(Span(start, start + 1))
-    (state.copy(pos = start + 1, lastKind = tok.kind, bracketStack = nextStack), tok)
+    (state.copy(pos = start + 1, lastKind = kind, bracketStack = nextStack), Token(Span(start, start + 1), kind))
 
   private def scanIdent(state: ScannerState, source: SourceFile): (ScannerState, Token) =
     val start = state.pos
     val end = skipWhile(source.content, start, source.length)(isIdentPart)
     val sp = Span(start, end)
     val tok = Tokens.keywordAt(source.content, start, end) match
-      case Some(kw) => kw.make(sp)
-      case None     =>
+      case Some(kind) => Token(sp, kind)
+      case None       =>
         val text = source.slice(start, end)
-        if text.charAt(0).isUpper then Token.UpperIdent(sp, text) else Token.LowerIdent(sp, text)
+        Token(sp, if text.charAt(0).isUpper then TokenKind.UpperIdent else TokenKind.LowerIdent, text)
     (state.copy(pos = end, lastKind = tok.kind), tok)
 
   private def scanNumber(state: ScannerState, source: SourceFile): (ScannerState, Token) =
@@ -389,10 +384,10 @@ object Scanner:
     if sawDot then
       val fracEnd = skipWhile(source.content, intEnd + 1, source.length)(_.isDigit)
       val st = state.copy(pos = fracEnd, lastKind = TokenKind.FloatLit)
-      (st, Token.FloatLit(Span(start, fracEnd), source.slice(start, fracEnd)))
+      (st, Token(Span(start, fracEnd), TokenKind.FloatLit, source.slice(start, fracEnd)))
     else
       val st = state.copy(pos = intEnd, lastKind = TokenKind.IntLit)
-      (st, Token.IntLit(Span(start, intEnd), source.slice(start, intEnd)))
+      (st, Token(Span(start, intEnd), TokenKind.IntLit, source.slice(start, intEnd)))
 
   /** Result of scanning a quoted (string or char) body. `closed = true` for
     * both the normal terminator-found case AND the bail-out cases (newline
@@ -436,7 +431,7 @@ object Scanner:
   /** Per-literal settings for quoted tokens. */
   private enum Quote(
       val terminator: Char,
-      val make: (Span, String) => Token,
+      val kind: TokenKind,
       val code: DiagCode,
       val noun: String,
       val lineMessage: String,
@@ -445,13 +440,13 @@ object Scanner:
     case Str
         extends Quote(
           '"',
-          Token.StringLit(_, _),
+          TokenKind.StringLit,
           DiagCode.E007,
           "string",
           "unterminated string literal — closing `\"` missing on this line",
           Some("string literals must close on the same line in v0.4.5")
         )
-    case Chr extends Quote('\'', Token.CharLit(_, _), DiagCode.E008, "char", "unterminated char literal", None)
+    case Chr extends Quote('\'', TokenKind.CharLit, DiagCode.E008, "char", "unterminated char literal", None)
 
   private def scanQuoted(state: ScannerState, source: SourceFile, q: Quote, reporter: Reporter): (ScannerState, Token) =
     val start = state.pos
@@ -464,8 +459,7 @@ object Scanner:
         span,
         s"char literal must contain exactly one character (got ${body.lexeme.length})"
       )
-    val tok = q.make(span, body.lexeme)
-    (state.copy(pos = body.pos, lastKind = tok.kind), tok)
+    (state.copy(pos = body.pos, lastKind = q.kind), Token(span, q.kind, body.lexeme))
 
   private def peekChar(source: SourceFile, i: Int): Char =
     if i < source.length then source.content.charAt(i) else ' '
@@ -512,7 +506,7 @@ final class Scanner(val source: SourceFile, val reporter: Reporter):
     /** A library file's tokens carry it in their spans, so its diagnostics are placed in it. */
     if source.library then
       val file = Some(source)
-      scanned.mapInPlace(t => Token.of(t.kind, t.span.copy(file = file), t.lexeme))
+      scanned.mapInPlace(t => t.copy(span = t.span.copy(file = file)))
     else scanned
 
   def tokenize(): Seq[Token] = scala.collection.immutable.ArraySeq.unsafeWrapArray(tokens)

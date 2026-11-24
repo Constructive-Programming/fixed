@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, Proto, SymbolId, Type, render}
-import fixed.parsing.{Parser, Scanner}
+import fixed.parsing.Parser
 import fixed.util.{DiagCode, Reporter, SourceFile}
 
 class TyperSuite extends munit.FunSuite, TyperTestSupport:
@@ -12,8 +12,8 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val (_, table) = indexed(decls)
     val src = SourceFile.fromString("<expr>", expr)
     val rep = new Reporter(src)
-    val tree = new Parser(new Scanner(src, rep), rep).parseExpr()
-    assert(!rep.hasErrors, rep.formatAll)
+    val tree = Parser.parseExpr(src, rep)
+    assert(rep.errorCount == 0, rep.formatAll)
     given Context = Context(Map.empty, table.scope, SymbolId.Root)
     val (s, _) = Typer.typedExpr(TyperState(table), tree, Proto.Wildcard)
     val done = s.finish

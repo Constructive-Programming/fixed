@@ -741,7 +741,7 @@ spec/                      — Phase 1 deliverables
 
 | Component | Description |
 |---|---|
-| **Tokens & Scanner** (`parsing/Tokens.scala`, `parsing/Scanners.scala`) | Token enum + lexer. Keywords: `cap`, `fn`, `is`, `of`, `extends`, `satisfies`, `impossible`, `as`, `effect`, `match`, `handle`, `with`, `let`, `if`, `else`, `do`, `use`, `mod`, `pub`, `Self`, `data`, `type`, `prop`, `forall`, `implies` (`phantom` removed in v0.4.1 — inferred from usage) |
+| **Tokens & Scanner** (`parsing/Tokens.scala`, `parsing/Scanners.scala`) | `TokenKind` enum, `Token` case class + lexer. Keywords: `cap`, `fn`, `is`, `of`, `extends`, `satisfies`, `impossible`, `as`, `effect`, `match`, `handle`, `with`, `let`, `if`, `else`, `do`, `use`, `mod`, `pub`, `Self`, `data`, `type`, `prop`, `forall`, `implies` (`phantom` removed in v0.4.1 — inferred from usage) |
 | **Parser** (`parsing/Parsers.scala`) | Hand-written recursive descent producing untyped trees. Mirrors `dotc`'s `Location`/`ParamOwner`/`ParseKind` enums for context tracking |
 | **ParserPhase** (`parsing/ParserPhase.scala`) | Wraps the parser as a `Phase`; per-unit `runOn` populates `unit.untpdTree` |
 | **AST** (`ast/Trees.scala`, `ast/untpd.scala`, `ast/tpd.scala`) | Single `Tree[T <: Untyped]` hierarchy split into untpd (parser-output) and tpd (post-typer) |

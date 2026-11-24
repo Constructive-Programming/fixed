@@ -1,6 +1,7 @@
 package fixed.parsing
 
 import scala.annotation.tailrec
+import scala.collection.immutable.BitSet
 
 import cats.Monoid
 import cats.data.NonEmptyList
@@ -16,27 +17,6 @@ import fixed.util.{DiagCode, Reporter, SourceFile, Span}
   * Appendix A.1). Unfinished productions (`mod`, `pub`, …) report "not yet implemented" and leave a
   * `Trees.Error` gap.
   */
-final class Parser(scanner: Scanner, reporter: Reporter):
-  import Parser.initialState
-
-  /** The Scanner's token array, shared (not copied): `current`/`peek`
-    * index it on every cursor advance. Logically immutable — nothing
-    * writes to it after the scanner builds it.
-    */
-  private[parsing] val tokens: Array[Token] = scanner.tokenArray
-
-  /** Parse the whole compilation unit. */
-  def parseCompilationUnit(): Tree =
-    val (_, tree) = Parser.parseCompilationUnit(initialState(tokens))(using reporter)
-    tree
-
-  /** Parse a single expression; primarily used by tests. */
-  def parseExpr(): Tree =
-    val (_, tree) = ExprParsers.parseExpr(initialState(tokens))(using reporter)
-    tree
-
-end Parser
-
 object Parser:
   import DeclParsers.parseTopItem
 
@@ -53,7 +33,7 @@ object Parser:
   final case class ParserState(
       tokens: Array[Token],
       idx: Int,
-      anchors: List[KindSet],
+      anchors: List[BitSet],
       owedDedents: Int
   ):
     /** The current (next un-consumed) token. Always available — the
@@ -71,7 +51,7 @@ object Parser:
     inline def advance: ParserState = copy(idx = idx + 1)
 
     /** Push a new anchor frame for a production. */
-    def pushAnchors(a: KindSet): ParserState =
+    def pushAnchors(a: BitSet): ParserState =
       copy(anchors = a :: anchors)
 
     /** Pop the innermost anchor frame on production exit. */
@@ -103,7 +83,7 @@ object Parser:
     def isOuterBracketWaiter(k: TokenKind): Boolean =
       (k == TokenKind.Comma || k == TokenKind.RParen
         || k == TokenKind.RBracket || k == TokenKind.RBrace)
-        && anchors.drop(1).exists(_.contains(k))
+        && anchors.drop(1).exists(_.contains(k.ordinal))
 
   end ParserState
 
@@ -200,7 +180,7 @@ object Parser:
     if s.current.kind == kind then consume(s)
     else
       reportExpected(s, DiagCode.P001, s"$what (token $kind)", None)
-      (s, Token.of(kind, s.current.span.copy(end = s.current.span.start)))
+      (s, Token(s.current.span.copy(end = s.current.span.start), kind))
 
   /** Report "expected `what`, got …" at `current`. */
   private[parsing] def reportExpected(
@@ -242,7 +222,7 @@ object Parser:
   /** Run `body` with `anchors` pushed; pop the frame on the way out. */
   private[parsing] inline def withAnchors[A](
       s: ParserState,
-      anchors: KindSet
+      anchors: BitSet
   )(body: ParserState => Parsed[A]): Parsed[A] =
     val (s1, a) = body(s.pushAnchors(anchors))
     (s1.popAnchors, a)
@@ -254,7 +234,7 @@ object Parser:
     s.anchors.headOption match
       case None        => s
       case Some(inner) =>
-        if s.current.kind == TokenKind.Eof || inner.contains(s.current.kind) then s
+        if s.current.kind == TokenKind.Eof || inner.contains(s.current.kind.ordinal) then s
         else syncToAnchors(s.advance)
 
   /** The column (1-based) of the first token on the line of `offset`. */
@@ -276,7 +256,7 @@ object Parser:
   /** A `,` or closing bracket that an enclosing production waits for. */
   private def waited(s: ParserState): Boolean = s.current.kind match
     case k @ (TokenKind.Comma | TokenKind.RParen | TokenKind.RBracket | TokenKind.RBrace) =>
-      s.anchors.exists(_.contains(k))
+      s.anchors.exists(_.contains(k.ordinal))
     case _ => false
 
   /** End a construct at [[atLineEnd]]; otherwise report what follows it, on its line or on
@@ -348,7 +328,7 @@ object Parser:
     /** Top-level item starts: keywords that begin a top-level production
       * plus UpperIdent (head of a `T satisfies …` decl) and EOF. NEWLINE
       * is a separator, not a starter, so it is not an anchor here. */
-    val topLevel: KindSet = KindSet(
+    val topLevel: BitSet = Tokens.kinds(
       TokenKind.KwUse,
       TokenKind.KwFn,
       TokenKind.KwFip,
@@ -363,11 +343,11 @@ object Parser:
       TokenKind.Eof
     )
 
-    val blockBody: KindSet = KindSet(TokenKind.Newline, TokenKind.Dedent)
+    val blockBody: BitSet = Tokens.kinds(TokenKind.Newline, TokenKind.Dedent)
 
     /** Anything that can plausibly follow a type. Arrow is included so a
       * partial atom can sync forward and let `parseArrowType` resume. */
-    val typeExpr: KindSet = KindSet(
+    val typeExpr: BitSet = Tokens.kinds(
       TokenKind.Comma,
       TokenKind.RParen,
       TokenKind.RBracket,
@@ -422,11 +402,6 @@ object Parser:
         drainListSeparators(s.advance.consumeOwed)
       case _ => s
 
-  /** Parse a comma-separated list of items up to (but not including)
-    * `closeKind`. Recovery: if `parseItem` leaves the parser on a token
-    * that is neither `,` nor `closeKind`, emit a diagnostic, sync to
-    * the next such token, and wrap the partial item in `Trees.Error`.
-    * Trailing comma admitted. */
   /** Bracket pairs that delimit comma lists. `what` strings are the
     * `expect` descriptions, built once per case.
     */
@@ -443,71 +418,41 @@ object Parser:
     val openWhat: String = s"`$openLexeme`"
     val closeWhat: String = s"`$closeLexeme`"
 
-  /** open item ("," item)* ","? close. Returns the items and the span from
-    * open to close. Partial items are wrapped in `Trees.Error`.
-    */
-  private[parsing] inline def bracketed(s0: ParserState, b: Bracket)(
-      inline item: Rule[Tree]
-  )(using Reporter): Parsed[(List[Tree], Span)] =
-    inBrackets(s0, b)(parseDelimited(_, b.close, b.closeLexeme)(item))
+  /** `recover` for `Tree` lists: wrap the partial item in `Trees.Error`. */
+  private[parsing] val asError: (Tree, Span) => Tree = (t, sp) => Trees.Error(List(t), sp)
 
-  /** `bracketed` for non-`Tree` items; partial items are kept verbatim. */
-  private[parsing] inline def bracketedTyped[A](s0: ParserState, b: Bracket)(
+  /** open item ("," item)* ","? close. Returns the items and the span from
+    * open to close; `recover` is as in [[parseDelimited]].
+    */
+  private[parsing] inline def bracketed[A](s0: ParserState, b: Bracket, recover: (A, Span) => A = (a: A, _: Span) => a)(
       inline item: Rule[A]
   )(using Reporter): Parsed[(List[A], Span)] =
-    inBrackets(s0, b)(parseDelimitedTyped(_, b.close, b.closeLexeme)(item))
-
-  private[parsing] inline def inBrackets[A](s0: ParserState, b: Bracket)(
-      inline items: ParserState => Parsed[List[A]]
-  )(using Reporter): Parsed[(List[A], Span)] =
     val (s1, openTok) = expect(s0, b.open, b.openWhat)
-    val (s2, xs) = items(s1)
+    val (s2, xs) = parseDelimited(s1, b.close, b.closeLexeme, recover)(item)
     val (s3, closeTok) = expect(s2, b.close, b.closeWhat)
     (s3, (xs, span(openTok.span, closeTok.span)))
 
-  private[parsing] inline def parseDelimited(
-      s0: ParserState,
-      closeKind: TokenKind,
-      closeLexeme: String
-  )(inline parseItem: Rule[Tree])(using Reporter): Parsed[List[Tree]] =
-    parseDelimitedLoop[Tree](s0, closeKind, closeLexeme) { (st, itemStart) =>
-      val (st1, item) = parseItem(st)
-      (st1, item, Trees.Error(List(item), span(itemStart, st1.current.span)))
-    }
-
-  /** Comma-separated list whose item type is *not* `Tree`. On recovery
-    * the partial item is kept verbatim (no `Trees.Error` wrapper) and
-    * the diagnostic is still emitted; most A-typed items contain their
-    * own internal `Trees.Error` subtrees on partial parses, so the
-    * failure remains visible to downstream consumers. */
-  private[parsing] inline def parseDelimitedTyped[A](
-      s0: ParserState,
-      closeKind: TokenKind,
-      closeLexeme: String
-  )(inline parseItem: Rule[A])(using Reporter): Parsed[List[A]] =
-    parseDelimitedLoop[A](s0, closeKind, closeLexeme) { (st, _) =>
-      val (st1, item) = parseItem(st)
-      (st1, item, item)
-    }
-
-  /** Shared loop for comma lists. `parseItem` returns `(state, ok, recovered)`: the value for a clean
-    * parse and the value after a P012 sync (`itemStart` lets `Tree` callers wrap the partial item in
-    * `Trees.Error`). `inline` gives each call site a monomorphic loop; the shared version's
-    * megamorphic Function3 blocked escape analysis and allocated a lambda per call.
+  /** Parse a comma-separated list of items up to (but not including) `closeKind`; trailing comma
+    * admitted. Recovery: if `parseItem` leaves the parser on a token that is neither `,` nor
+    * `closeKind`, emit P012, sync to the next such token, and keep `recover(item, itemSpan)`
+    * (`asError` for `Tree` lists; [[bracketed]] keeps the partial item by default, since most
+    * non-`Tree` items hold their own `Trees.Error` subtrees). `inline` gives each call site a monomorphic loop; a
+    * shared version's megamorphic Function3 blocked escape analysis and allocated a lambda per call.
     */
-  private[parsing] inline def parseDelimitedLoop[A](
+  private[parsing] inline def parseDelimited[A](
       s0: ParserState,
       closeKind: TokenKind,
-      closeLexeme: String
-  )(using reporter: Reporter)(inline parseItem: (ParserState, Span) => (ParserState, A, A)): Parsed[List[A]] =
-    val anchors = KindSet.empty + TokenKind.Comma + closeKind
+      closeLexeme: String,
+      recover: (A, Span) => A
+  )(inline parseItem: Rule[A])(using reporter: Reporter): Parsed[List[A]] =
+    val anchors = BitSet.empty.incl(TokenKind.Comma.ordinal).incl(closeKind.ordinal)
 
     def parseOne(st: ParserState): Parsed[A] =
       val itemStart = st.current.span
-      val (st1, ok, recovered) = parseItem(st, itemStart)
+      val (st1, item) = parseItem(st)
       val st2 = drainListSeparators(st1)
-      if anchors.contains(st2.current.kind) || st2.current.kind == TokenKind.Eof then
-        (st2, ok)
+      if anchors.contains(st2.current.kind.ordinal) || st2.current.kind == TokenKind.Eof then
+        (st2, item)
       else
         reporter.error(
           DiagCode.P012,
@@ -516,7 +461,7 @@ object Parser:
           Some(s"add `,` to continue or `$closeLexeme` to close the list")
         )
         val st3 = syncToAnchors(st2)
-        (st3, recovered)
+        (st3, recover(item, span(itemStart, st1.current.span)))
 
     withAnchors(s0, anchors) { st =>
       if st.current.kind == closeKind then (st, Nil)
@@ -533,17 +478,14 @@ object Parser:
     * internally, so callers need none.
     */
   def parse(source: SourceFile): ParseResult =
-    val privateReporter = new Reporter(source)
-    val scanner = new Scanner(source, privateReporter)
-    val parser = new Parser(scanner, privateReporter)
-    val tree = parser.parseCompilationUnit()
+    val reporter = new Reporter(source)
+    val scanner = new Scanner(source, reporter)
+    val (_, tree) = parseCompilationUnit(initialState(scanner.tokenArray))(using reporter)
+    ParseResult(tree, reporter.diagnostics.toList, scanner.triviaTable)
 
-    ParseResult(tree, privateReporter.diagnostics.toList, scanner.triviaTable)
-
-  /** Adapter for callers that still pass a Reporter: parse and push the diagnostics into it. */
-  def parse(source: SourceFile, reporter: Reporter): Tree =
-    val result = parse(source)
-    result.diagnostics.foreach(reporter.add)
-    result.tree
+  /** Parse `source` as a single expression, reporting into `reporter`; used by tests. */
+  def parseExpr(source: SourceFile, reporter: Reporter): Tree =
+    val (_, tree) = ExprParsers.parseExpr(initialState(new Scanner(source, reporter).tokenArray))(using reporter)
+    tree
 
 end Parser

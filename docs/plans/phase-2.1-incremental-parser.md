@@ -49,7 +49,7 @@ object Parser:
   def parse(source: SourceFile): ParseResult
 ```
 
-The legacy `parse(source, reporter): Tree` overload is kept for one release as a thin adapter (`reporter` receives `result.diagnostics`), then removed in Phase 3.
+The legacy `parse(source, reporter): Tree` overload was kept for one release as a thin adapter (`reporter` received `result.diagnostics`); it is removed.
 
 ### 2.2 Internal threading
 

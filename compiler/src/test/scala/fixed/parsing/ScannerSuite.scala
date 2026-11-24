@@ -8,7 +8,7 @@ class ScannerSuite extends FunSuite:
   private def scan(input: String): (Seq[Token], Reporter) =
     val src = SourceFile.fromString("<test>", input)
     val rep = new Reporter(src)
-    val toks = Scanner.tokenize(src, rep)
+    val toks = new Scanner(src, rep).tokenize()
     (toks, rep)
 
   private def kinds(input: String): Seq[TokenKind] =
@@ -159,7 +159,7 @@ class ScannerSuite extends FunSuite:
     val (toks, rep) = scan(""""a\nb\tc\\d\"e\'f\rg"""")
     assertEquals(toks.head.kind, TokenKind.StringLit)
     assertEquals(toks.head.lexeme, "a\nb\tc\\d\"e'f\rg")
-    assert(!rep.hasErrors)
+    assertEquals(rep.errorCount, 0)
 
   test("an unknown escape is E006 over the escape, and keeps the escaped character"):
     val (toks, _) = scan(""""a\qb"""")
@@ -399,7 +399,7 @@ class ScannerSuite extends FunSuite:
       val path = s"examples/$name.fixed"
       val src = SourceFile.fromPath(path)
       val rep = new Reporter(src)
-      val toks = Scanner.tokenize(src, rep)
+      val toks = new Scanner(src, rep).tokenize()
 
       val errors = rep.diagnostics.filter(_.isError)
       val errorReport =

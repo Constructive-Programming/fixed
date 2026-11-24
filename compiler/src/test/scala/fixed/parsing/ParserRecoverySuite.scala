@@ -1,7 +1,7 @@
 package fixed.parsing
 
 import fixed.ast.{Tree, Trees}
-import fixed.util.{DiagCode, Reporter, SourceFile}
+import fixed.util.{DiagCode, SourceFile}
 import munit.FunSuite
 
 /** Parser: error recovery, ParseResult API and example-file integration. */
@@ -58,7 +58,7 @@ class ParserRecoverySuite extends FunSuite with ParserTestSupport:
       case Trees.Apply(_, args, _) => assertOneErrorThree(args)
       case other                   => fail(s"expected Apply, got $other")
 
-  test("M3.3: extra tokens between an arg and `,` are absorbed into Error"):
+  test("M3.3: extra tokens between an arg or a list element and `,` are absorbed into Error"):
     /** `g(1 @ @, 3)`: parseExpr returns `1`; the post-item check sees `@`
       * (not `,` or `)`), syncs to `,`, wraps in Error.
       */
@@ -67,6 +67,11 @@ class ParserRecoverySuite extends FunSuite with ParserTestSupport:
     onlyFnBody(pr) match
       case Trees.Apply(_, List(Trees.Error(List(IntValue(1)), _), IntValue(3)), _) => ()
       case other => fail(s"expected Apply of an Error holding 1, then 3; got $other")
+    val list = parseResult("fn f() -> u64 = [1 @ @, 3]\n")
+    assertEquals(errorsAt(list), List((DiagCode.P012, 19)))
+    onlyFnBody(list) match
+      case Trees.ListExpr(List(Trees.Error(List(IntValue(1)), _), IntValue(3)), _) => ()
+      case other => fail(s"expected a list of an Error holding 1, then 3; got $other")
 
   test("M3.3: list literal with bad element parses with Error in place"):
     val pr = parseResult("fn f() -> u64 = [1, @, 3].first\n")
@@ -189,14 +194,6 @@ class ParserRecoverySuite extends FunSuite with ParserTestSupport:
     val pr = parseResult("fn ()\n")
     assert(pr.hasErrors)
     assertEquals(errorsAt(pr), List((DiagCode.P001, 3)))
-
-  test("the Reporter adapter mirrors ParseResult's diagnostics and tree"):
-    val src = SourceFile.fromString("<test>", "fn ()\n")
-    val rep = new Reporter(src)
-    val tree = Parser.parse(src, rep)
-    val pr = Parser.parse(src)
-    assertEquals(rep.diagnostics.toList, pr.diagnostics)
-    assertEquals(tree, pr.tree)
 
   test("parse examples/01_basics.fixed (M3 milestone)"):
     val pr = Parser.parse(SourceFile.fromPath("examples/01_basics.fixed"))

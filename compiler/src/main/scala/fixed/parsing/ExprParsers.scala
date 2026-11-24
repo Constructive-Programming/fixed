@@ -119,12 +119,7 @@ private[parsing] object ExprParsers:
       st.current.kind match
         case TokenKind.LParen =>
           val (st1, args) = parseArgList(st)
-          val next = receiver match
-            case Trees.Ident(_, sp) =>
-              Trees.Apply(receiver, args, span(sp, st1.current.span))
-            case other =>
-              Trees.Apply(other, args, span(other.span, st1.current.span))
-          loop(st1, next)
+          loop(st1, Trees.Apply(receiver, args, span(receiver.span, st1.current.span)))
         case TokenKind.Dot =>
           val st1 = st.advance
           val (st2, nameTok) = st1.current.kind match
@@ -151,7 +146,7 @@ private[parsing] object ExprParsers:
     loop(s1, recv)
 
   private[parsing] def parseArgList(s0: ParserState)(using Reporter): Parsed[List[Tree]] =
-    val (s1, (args, _)) = bracketed(s0, Bracket.Paren)(parseExpr)
+    val (s1, (args, _)) = bracketed(s0, Bracket.Paren, asError)(parseExpr)
     (s1, args)
 
   private[parsing] def parseAtomExpr(s: ParserState)(using Reporter): Parsed[Tree] = s.current.kind match
@@ -444,7 +439,7 @@ private[parsing] object ExprParsers:
     else parseExpr(s)
 
   private[parsing] def parseListExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
-    val (s1, (elements, sp)) = bracketed(s0, Bracket.Square)(parseExpr)
+    val (s1, (elements, sp)) = bracketed(s0, Bracket.Square, asError)(parseExpr)
     (s1, Trees.ListExpr(elements, sp))
 
   /** StructLit ::= UPPER_IDENT "{" Field ("," Field)* ","? "}"
@@ -456,7 +451,7 @@ private[parsing] object ExprParsers:
       s0: ParserState,
       typeNameTok: Token
   )(using Reporter): Parsed[Tree] =
-    val (s1, (fields, sp)) = bracketedTyped(s0, Bracket.Brace) { st =>
+    val (s1, (fields, sp)) = bracketed(s0, Bracket.Brace) { st =>
       val (st1, nameTok) = expect(st, TokenKind.LowerIdent, "field name")
       val (st2, _) = expect(st1, TokenKind.Colon, "`:` after field name")
       val (st3, value) = parseExpr(st2)
@@ -505,7 +500,7 @@ private[parsing] object ExprParsers:
       nextKind == TokenKind.Arrow
 
   private[parsing] def parseLambdaExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
-    val (s1, (params, sp)) = bracketedTyped(s0, Bracket.Paren)(parseLambdaParam)
+    val (s1, (params, sp)) = bracketed(s0, Bracket.Paren)(parseLambdaParam)
     val (s2, _) = expect(s1, TokenKind.Arrow, "`->`")
     val (s3, body) = parseInlineOrBlockExpr(s2)
     (s3, Trees.LambdaExpr(params, body, span(sp, body.span)))
@@ -583,7 +578,7 @@ private[parsing] object ExprParsers:
             (s2, Trees.DataVariantPat(None, nameTok.lexeme, None, nameTok.span))
     case TokenKind.LParen =>
       /** `()` the unit, `(p)` grouping, `(p,)` and `(p, q)` tuples, as for expressions. */
-      val (s1, (elements, sp)) = bracketed(s, Bracket.Paren)(parsePattern)
+      val (s1, (elements, sp)) = bracketed(s, Bracket.Paren, asError)(parsePattern)
       elements match
         case p :: Nil if s1.peek(-2).kind != TokenKind.Comma => (s1, p)
         case _                                               => (s1, Trees.TuplePat(elements, sp))
@@ -614,12 +609,12 @@ private[parsing] object ExprParsers:
         val (st1, tok) = consume(st)
         val (st2, pat) = st1.optionally(TokenKind.Colon)(parsePattern)
         (st2, Right(tok.lexeme -> pat.getOrElse(Trees.BinderPat(tok.lexeme, tok.span))))
-    val (s1, (fields, sp)) = bracketedTyped(s0, Bracket.Brace)(field)
+    val (s1, (fields, sp)) = bracketed(s0, Bracket.Brace)(field)
     val named = fields.collect { case Right(f) => f }
     (s1, Trees.StructDestructurePat(nameTok.lexeme, named, fields.contains(Left(true)), span(nameTok.span, sp)))
 
   private[parsing] def parseInnerPatternList(s0: ParserState)(using Reporter): Parsed[List[Tree]] =
-    val (s1, (pats, _)) = bracketed(s0, Bracket.Paren)(parsePattern)
+    val (s1, (pats, _)) = bracketed(s0, Bracket.Paren, asError)(parsePattern)
     (s1, pats)
 
 end ExprParsers

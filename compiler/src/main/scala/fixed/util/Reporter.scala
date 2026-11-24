@@ -60,8 +60,6 @@ final class Reporter(val source: SourceFile):
 
   def diagnostics: Seq[Diagnostic] = buf.toSeq
 
-  def hasErrors: Boolean = buf.exists(_.isError)
-
   def errorCount: Int = buf.count(_.isError)
 
   /** Format a diagnostic as a single multi-line block suitable for terminals, at its span's file

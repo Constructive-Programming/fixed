@@ -18,7 +18,7 @@ private[parsing] object DeclParsers:
     case TokenKind.KwEffect   => parseEffectDecl(s)
     case TokenKind.KwLinear   => parseEffectDecl(s)
     case TokenKind.KwType     => parseTypeAlias(s)
-    case TokenKind.KwMod      => parseModDecl(s)
+    case TokenKind.KwMod      => unsupported(s, "`mod` declaration")
     case TokenKind.KwPub      => unsupported(s, "`pub` modifier")
     case TokenKind.UpperIdent => parseSatisfiesDecl(s)
 
@@ -73,7 +73,7 @@ private[parsing] object DeclParsers:
         else
           val st1 = st.advance
           if st1.current.kind == TokenKind.LBrace then
-            val (st2, (sels, _)) = bracketedTyped(st1, Bracket.Brace)(parseIdentTextEither)
+            val (st2, (sels, _)) = bracketed(st1, Bracket.Brace)(parseIdentTextEither)
             (st2, path.reverse, sels)
           else
             val (st2, seg) = parseIdentTextEither(st1)
@@ -149,11 +149,11 @@ private[parsing] object DeclParsers:
       case other           => (s5, other)
 
   private[parsing] def parseFnParamList(s0: ParserState)(using Reporter): Parsed[List[Trees.FnParam]] =
-    val (s1, (params, _)) = bracketedTyped(s0, Bracket.Paren)(parseFnParam)
+    val (s1, (params, _)) = bracketed(s0, Bracket.Paren)(parseFnParam)
     (s1, params)
 
   private[parsing] def parseFieldList(s0: ParserState)(using Reporter): Parsed[List[Trees.FieldDecl]] =
-    val (s1, (fields, _)) = bracketedTyped(s0, Bracket.Paren)(parseBinder(_, "field name")(Trees.FieldDecl.apply))
+    val (s1, (fields, _)) = bracketed(s0, Bracket.Paren)(parseBinder(_, "field name")(Trees.FieldDecl.apply))
     (s1, fields)
 
   private[parsing] def parseFnParam(s0: ParserState)(using Reporter): Parsed[Trees.FnParam] =
@@ -261,7 +261,7 @@ private[parsing] object DeclParsers:
   /** Whether `s` is where a body on the `:` line ends, with no member: its line, `else`, `:`, `,` or a closing bracket. */
   private def ends(s: ParserState): Boolean =
     val k = s.current.kind
-    Anchors.blockBody.contains(k) || k == TokenKind.Eof || k == TokenKind.KwElse || k == TokenKind.Colon ||
+    Anchors.blockBody.contains(k.ordinal) || k == TokenKind.Eof || k == TokenKind.KwElse || k == TokenKind.Colon ||
     k == TokenKind.Comma || k == TokenKind.RParen || k == TokenKind.RBracket || k == TokenKind.RBrace
 
   /** INDENT item (NEWLINE item)* DEDENT, in source order. Each item must end
@@ -275,7 +275,7 @@ private[parsing] object DeclParsers:
     val (s1, stmts) = parseIndentedBody(s0, List.empty[Tree]) { (state, acc) =>
       val stmtStart = state.current.span
       val (state1, stmt) = item(state)
-      if Anchors.blockBody.contains(state1.current.kind)
+      if Anchors.blockBody.contains(state1.current.kind.ordinal)
         || state1.current.kind == TokenKind.Eof
         || state1.isOuterBracketWaiter(state1.current.kind)
       then (state1, stmt :: acc)
@@ -341,7 +341,7 @@ private[parsing] object DeclParsers:
     accept(s0, TokenKind.KwOf) match
       case (s1, Some(_)) =>
         if s1.current.kind == TokenKind.LParen then
-          val (s2, (params, _)) = bracketed(s1, Bracket.Paren)(parseDataOfItem)
+          val (s2, (params, _)) = bracketed(s1, Bracket.Paren, asError)(parseDataOfItem)
           (s2, params)
         else
           /** Single-item form `of T` — just a TypeExpr; no need to
@@ -461,7 +461,7 @@ private[parsing] object DeclParsers:
   private[parsing] def parseOptionalTypeParamsHint(s0: ParserState)(using Reporter): Parsed[List[String]] =
     if s0.current.kind != TokenKind.Lt then (s0, Nil)
     else
-      val (s1, (params, _)) = bracketedTyped(s0, Bracket.Angle) { st =>
+      val (s1, (params, _)) = bracketed(s0, Bracket.Angle) { st =>
         val (st1, tok) = expect(st, TokenKind.UpperIdent, "type-param name")
         (st1, tok.lexeme)
       }
@@ -579,8 +579,5 @@ private[parsing] object DeclParsers:
         )
         (syncToAnchors(state), None)
     }
-
-  private[parsing] def parseModDecl(s: ParserState)(using Reporter): Parsed[Tree] =
-    unsupported(s, "`mod` declaration")
 
 end DeclParsers
