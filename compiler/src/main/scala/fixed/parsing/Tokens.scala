@@ -8,7 +8,7 @@ import fixed.util.Span
   * by `case`. Identifiers and literals carry their text in the Token's
   * `lexeme` field.
   *
-  * See `spec/syntax_grammar.ebnf` v0.4.5 §"KEYWORDS" for the canonical list.
+  * See the `KEYWORDS` comment of `spec/syntax_grammar.ebnf` for the reserved words.
   */
 enum TokenKind:
   case KwAs, KwCap, KwData, KwDo, KwEffect, KwElse, KwExtends, KwFalse,
@@ -77,7 +77,7 @@ enum TokenKind:
 
 end TokenKind
 
-/** A set of token kinds as a 128-bit mask over `TokenKind.ordinal` (79 kinds).
+/** A set of token kinds as a 128-bit mask over `TokenKind.ordinal` (more than 64 kinds).
   * Membership is a shift and an AND — no hashing, no allocation.
   */
 final case class KindSet(lo: Long, hi: Long):
@@ -275,10 +275,6 @@ object Token:
 
 object Tokens:
 
-  /** Mapping from keyword text to its TokenKind. Identifier scanning hits
-    * this table to decide if a `LowerIdent`/`UpperIdent` is actually a
-    * keyword.
-    */
   /** Keyword spelling -> token constructor, so the scanner builds keyword
     * tokens directly rather than dispatching through `Token.of`.
     */
@@ -341,8 +337,8 @@ object Tokens:
       keywordsByFirstChar(first).find(k => k.spelling.length == len && content.regionMatches(start, k.spelling, 0, len))
 
   /** Token kinds that, when appearing at the end of a logical line, suppress
-    * the next physical newline (trailing line-continuation per
-    * `spec/syntax_grammar.ebnf` lines 186–195).
+    * the next physical newline ("Trailing continuation" in
+    * `spec/syntax_grammar.ebnf`).
     */
   val trailingContinuationKinds: KindSet = KindSet(
     TokenKind.Plus,
