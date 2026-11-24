@@ -46,18 +46,13 @@ object Prover:
       yield (ranges ++ hyps).foldLeft[IFormula](IBoolLit(true))(_ & _) ==> goal
     if undeclared.nonEmpty then Result.Open(s"undeclared variable ${undeclared.toList.sorted.mkString(", ")}", 0)
     else if env.size < consts.size then Result.Open("a variable declared twice", 0)
-    else claim.fold(Result.Open(_, 0), search(ob, _, TermOrder.EMPTY.extend(consts.map(_._2)), consts, budget max 0))
+    else claim.fold(Result.Open(_, 0), search(ob, _, consts, budget max 0))
   }
 
   /** Searches a countermodel of `claim` within `budget` steps. */
-  private def search(
-      ob: Obligation,
-      claim: IFormula,
-      order: TermOrder,
-      consts: List[(String, ConstantTerm)],
-      budget: Long
-  ): Result =
+  private def search(ob: Obligation, claim: IFormula, consts: List[(String, ConstantTerm)], budget: Long): Result =
     clearCaches()
+    val order = TermOrder.EMPTY.extend(consts.map(_._2))
     val steps = new AtomicLong(0)
     def used = math.min(steps.get, budget)
     try
