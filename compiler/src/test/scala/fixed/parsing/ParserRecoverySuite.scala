@@ -7,34 +7,16 @@ import munit.FunSuite
 /** Parser: error recovery, ParseResult API and example-file integration. */
 class ParserRecoverySuite extends FunSuite with ParserTestSupport:
 
-  /** `input` parsed without a caller Reporter. */
-  private def parseResult(input: String): ParseResult = Parser.parse(SourceFile.fromString("<test>", input))
-
-  /** Each error of `pr` as its code and start offset. */
-  private def errorsAt(pr: ParseResult): List[(DiagCode, Int)] =
-    pr.diagnostics.filter(_.isError).map(d => (d.code, d.span.start))
-
   /** The name of every Ident anywhere in `node`, a tree or a part of one. */
   private def identNames(node: Any): List[String] = node match
     case Trees.Ident(name, _) => List(name)
     case p: Product           => p.productIterator.toList.flatMap(identNames)
     case _                    => Nil
 
-  /** The top-level items of `pr`. */
-  private def topItems(pr: ParseResult): List[Tree] = pr.tree match
-    case Trees.CompilationUnit(items, _) => items
-    case other                           => fail(s"expected CompilationUnit, got $other")
-
-  /** The body of the only item of `pr`, a function. */
-  private def onlyFnBody(pr: ParseResult): Tree = topItems(pr) match
-    case List(Trees.FnDecl(_, _, _, _, _, Some(body), _)) => body
-    case other                                            => fail(s"expected one FnDecl with a body, got $other")
-
   /** `elems` are `1`, an Error, `3`. */
   private def assertOneErrorThree(elems: List[Tree]): Unit = elems match
-    case List(Trees.IntLit(one, _), _: Trees.Error, Trees.IntLit(three, _)) =>
-      assertEquals((one, three), (BigInt(1), BigInt(3)))
-    case other => fail(s"expected 1, Error, 3; got $other")
+    case List(IntValue(1), _: Trees.Error, IntValue(3)) => ()
+    case other                                          => fail(s"expected 1, Error, 3; got $other")
 
   test("M3.4: malformed param type leaves param shape and body intact"):
     val pr = parseResult("fn f(x: @ @ @) -> u64 = 0\n")
@@ -52,8 +34,8 @@ class ParserRecoverySuite extends FunSuite with ParserTestSupport:
           case Some(Trees.PrimitiveType("u64", _)) => ()
           case other                               => fail(s"expected u64 return, got $other")
         fn.body match
-          case Some(Trees.IntLit(n, _)) => assertEquals(n, BigInt(0))
-          case other                    => fail(s"expected IntLit body, got $other")
+          case Some(IntValue(0)) => ()
+          case other             => fail(s"expected body 0, got $other")
       case other => fail(s"expected single FnDecl, got $other")
 
   test("M3.4: malformed return type leaves body intact"):
@@ -65,8 +47,8 @@ class ParserRecoverySuite extends FunSuite with ParserTestSupport:
           case Some(_: Trees.Error) => ()
           case other                => fail(s"expected Error return type, got $other")
         fn.body match
-          case Some(Trees.IntLit(n, _)) => assertEquals(n, BigInt(0))
-          case other                    => fail(s"expected IntLit body, got $other")
+          case Some(IntValue(0)) => ()
+          case other             => fail(s"expected body 0, got $other")
       case other => fail(s"expected single FnDecl, got $other")
 
   test("M3.3: junk arg in middle of a call yields the three args, the junk one an Error"):
@@ -83,8 +65,7 @@ class ParserRecoverySuite extends FunSuite with ParserTestSupport:
     val pr = parseResult("fn f() -> u64 = g(1 @ @, 3)\n")
     assertEquals(errorsAt(pr), List((DiagCode.P012, 20)))
     onlyFnBody(pr) match
-      case Trees.Apply(_, List(Trees.Error(List(Trees.IntLit(one, _)), _), Trees.IntLit(three, _)), _) =>
-        assertEquals((one, three), (BigInt(1), BigInt(3)))
+      case Trees.Apply(_, List(Trees.Error(List(IntValue(1)), _), IntValue(3)), _) => ()
       case other => fail(s"expected Apply of an Error holding 1, then 3; got $other")
 
   test("M3.3: list literal with bad element parses with Error in place"):
@@ -218,21 +199,12 @@ class ParserRecoverySuite extends FunSuite with ParserTestSupport:
     assertEquals(tree, pr.tree)
 
   test("parse examples/01_basics.fixed (M3 milestone)"):
-    val (tree, rep) = parseFile("examples/01_basics.fixed")
-    val errors = rep.diagnostics.filter(_.isError)
-    val errorReport =
-      if errors.isEmpty then ""
-      else "\n" + errors.map(rep.format).mkString("\n")
-    assert(errors.isEmpty, s"01_basics.fixed produced ${errors.size} parse errors:$errorReport")
+    val pr = Parser.parse(SourceFile.fromPath("examples/01_basics.fixed"))
+    assertEquals(errorsAt(pr), Nil)
 
     /** Top-level: 1 use + 4 fns (greet, fibIter, printFibs, main). */
-    tree match
-      case Trees.CompilationUnit(items, _) =>
-        val uses = items.collect { case u: Trees.UseDecl => u }
-        val fns = items.collect { case f: Trees.FnDecl => f }
-        assertEquals(uses.length, 1, s"expected 1 use, got ${uses.length}")
-        assertEquals(fns.length, 4, s"expected 4 fns, got ${fns.length}")
-        assertEquals(fns.map(_.name), List("greet", "fibIter", "printFibs", "main"))
-      case _ => fail(s"expected CompilationUnit, got $tree")
+    val items = topItems(pr)
+    assertEquals(items.collect { case u: Trees.UseDecl => u }.length, 1)
+    assertEquals(items.collect { case f: Trees.FnDecl => f.name }, List("greet", "fibIter", "printFibs", "main"))
 
 end ParserRecoverySuite

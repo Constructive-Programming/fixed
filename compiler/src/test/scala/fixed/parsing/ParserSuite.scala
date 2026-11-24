@@ -1,106 +1,108 @@
 package fixed.parsing
 
 import fixed.ast.{Tree, Trees}
-import fixed.util.{DiagCode, SourceFile}
+import fixed.util.DiagCode
 import munit.FunSuite
 
 /** Parser: expressions, statements and corpus-triage regressions. */
 class ParserSuite extends FunSuite with ParserTestSupport:
 
   test("empty file parses to empty CompilationUnit"):
-    val (t, rep) = parse("")
-    assert(!rep.hasErrors)
-    t match
-      case Trees.CompilationUnit(items, _) => assertEquals(items, Nil)
-      case _                               => fail(s"expected CompilationUnit, got $t")
+    assertEquals(topItems(parseClean("")), Nil)
 
   test("single use decl"):
-    val (t, rep) = parse("use std.io.Console\n")
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(List(Trees.UseDecl(path, Nil, None, _)), _) =>
-        assertEquals(path, List("std", "io", "Console"))
-      case _ => fail(s"expected single UseDecl, got $t")
+    single(parseClean("use std.io.Console\n")) match
+      case Trees.UseDecl(path, Nil, None, _) => assertEquals(path, List("std", "io", "Console"))
+      case other                             => fail(s"expected single UseDecl, got $other")
 
   test("simplest fn"):
-    val src = """fn id(x: u64) -> u64 = x
-                |""".stripMargin
-    val (t, rep) = parse(src)
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(List(Trees.FnDecl(name, _, params, _, None, Some(body), _)), _) =>
-        assertEquals(name, "id")
-        assertEquals(params.length, 1)
-        assertEquals(params.head.name, "x")
-        body match
-          case Trees.Ident("x", _) => ()
-          case _                   => fail(s"expected body Ident('x'), got $body")
-      case _ => fail(s"expected FnDecl, got $t")
+    single(parseClean("fn id(x: u64) -> u64 = x\n")) match
+      case Trees.FnDecl(
+            "id",
+            _,
+            List(Trees.FnParam("x", Trees.PrimitiveType("u64", _), None, _)),
+            _,
+            None,
+            Some(Trees.Ident("x", _)),
+            _
+          ) => ()
+      case other => fail(s"expected fn id(x: u64) = x, got $other")
 
-  test("fn with effect row"):
-    val src = """fn shout() -> () with Console = ()
-                |""".stripMargin
-    val (t, rep) = parse(src)
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, Some(_), Some(_), _)), _) => ()
-      case _ => fail(s"expected FnDecl with WithClause, got $t")
+  test("fn with a one-effect row"):
+    single(parseClean("fn shout() -> () with Console = ()\n")) match
+      case Trees.FnDecl(_, _, _, _, Some(Trees.WithClause(Trees.EffectBound("Console", None, _), _)), Some(_), _) => ()
+      case other => fail(s"expected FnDecl with `with Console`, got $other")
+
+  test("fn with a two-effect row"):
+    single(parseClean("fn shout() -> () with Console + Fail of E = ()\n")) match
+      case Trees.FnDecl(
+            _,
+            _,
+            _,
+            _,
+            Some(
+              Trees.WithClause(
+                Trees.EffectRow(
+                  List(
+                    Trees.EffectBound("Console", None, _),
+                    Trees.EffectBound("Fail", Some(Trees.TypeRef("E", None, _)), _)
+                  ),
+                  _
+                ),
+                _
+              )
+            ),
+            Some(_),
+            _
+          ) => ()
+      case other => fail(s"expected FnDecl with `with Console + Fail of E`, got $other")
 
   test("named alias parameter"):
-    val src = """fn foo(n: N is Numeric) -> N = n
-                |""".stripMargin
-    val (t, rep) = parse(src)
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, params, _, _, _, _)), _) =>
-        params.head.typeAnn match
-          case Trees.NamedAlias("N", caps, _) =>
-            assert(caps.exists {
-              case Trees.CapRef("Numeric", _, _) => true
-              case _                             => false
-            })
-          case other => fail(s"expected NamedAlias, got $other")
-      case _ => fail(s"expected FnDecl, got $t")
+    single(parseClean("fn foo(n: N is Numeric) -> N = n\n")) match
+      case Trees.FnDecl(
+            _,
+            _,
+            List(Trees.FnParam("n", Trees.NamedAlias("N", List(Trees.CapRef("Numeric", None, _)), _), None, _)),
+            _,
+            _,
+            _,
+            _
+          ) => ()
+      case other => fail(s"expected parameter n: N is Numeric, got $other")
 
   test("if expression"):
-    val src = """fn f(x: u64) -> u64 = if x == 0: 1 else: 0
-                |""".stripMargin
-    val (t, rep) = parse(src)
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(body), _)), _) =>
-        body match
-          case Trees.IfExpr(_, _, _, _) => ()
-          case _                        => fail(s"expected IfExpr, got $body")
-      case _ => fail(s"expected FnDecl, got $t")
+    onlyFnBody(parseClean("fn f(x: u64) -> u64 = if x == 0: 1 else: 0\n")) match
+      case Trees.IfExpr(
+            Trees.BinOp(Trees.BinOperator.Eq, Trees.Ident("x", _), IntValue(0), _),
+            IntValue(1),
+            IntValue(0),
+            _
+          ) =>
+        ()
+      case other => fail(s"expected if x == 0: 1 else: 0, got $other")
 
   test("let expression with tuple pattern"):
-    val src = """fn f() -> u64 =
-                |    let (a, b) = (1, 2)
-                |    a
-                |""".stripMargin
-    val (t, rep) = parse(src)
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(Trees.Block(stmts, _)), _)), _) =>
-        stmts.head match
-          case Trees.LetExpr(Trees.TuplePat(els, _), _, _) =>
-            assertEquals(els.length, 2)
-          case other => fail(s"expected let with tuple pattern, got $other")
-      case _ => fail(s"expected FnDecl with block body, got $t")
+    onlyFnBody(parseClean("fn f() -> u64 =\n    let (a, b) = (1, 2)\n    a\n")) match
+      case Trees.Block(
+            List(
+              Trees.LetExpr(
+                Trees.TuplePat(List(Trees.BinderPat("a", _), Trees.BinderPat("b", _)), _),
+                Trees.TupleExpr(List(IntValue(1), IntValue(2)), _),
+                _
+              ),
+              Trees.Ident("a", _)
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected let (a, b) = (1, 2) then a, got $other")
 
   test("struct-destructure patterns: shorthand, `field: Pattern`, a closing `..`; `..` elsewhere is P001"):
-    def let(pat: String) = parse(s"fn f(s: S) -> u64 =\n    let $pat = s\n    0\n")
-    def pattern(t: Tree) = t match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(Trees.Block(stmts, _)), _)), _) =>
-        stmts.head match
-          case Trees.LetExpr(p, _, _) => p
-          case other                  => fail(s"expected let, got $other")
-      case _ => fail(s"expected FnDecl with block body, got $t")
+    def let(pat: String) = s"fn f(s: S) -> u64 =\n    let $pat = s\n    0\n"
     List("S { r }", "S { k: 3, r: (a, _), }", "S { .. }", "S { r, .., }").foreach { src =>
-      val (t, rep) = let(src)
-      assert(!rep.hasErrors, rep.formatAll)
-      pattern(t) match
+      val pattern = onlyFnBody(parseClean(let(src))) match
+        case Trees.Block(Trees.LetExpr(p, _, _) :: _, _) => p
+        case other                                       => fail(s"expected a block starting with a let, got $other")
+      pattern match
         case Trees.StructDestructurePat("S", fs, rest, _) =>
           assertEquals(fs.map(_._1), List("k", "r").filter(src.contains(_)), src)
           assertEquals(rest, src.contains(".."), src)
@@ -109,219 +111,303 @@ class ParserSuite extends FunSuite with ParserTestSupport:
           )
         case other => fail(s"$src: expected a struct pattern, got $other")
     }
-    assertEquals(let("S { .., r }")._2.diagnostics.map(_.code), List(DiagCode.P001))
+
+    /** The P001 sits at the `,` after `..`. */
+    assertEquals(errorsAt(parseResult(let("S { .., r }"))), List((DiagCode.P001, 34)))
 
   test("`implies` in a prop is right-associative, inside `forall`; its left operand is no `|>`"):
-    def prop(body: String) = parse(s"cap C:\n    prop p: $body\n")
-    val (t, rep) = prop("forall (a: bool, b: bool) -> a implies b implies a")
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(
-            List(Trees.CapDecl(_, _, _, _, List(Trees.PropDecl(_, f: Trees.ForallExpr, _)), _)),
-            _
-          ) =>
+    single(parseClean("cap C:\n    prop p: forall (a: bool, b: bool) -> a implies b implies a\n")) match
+      case Trees.CapDecl(_, _, _, _, List(Trees.PropDecl(_, f: Trees.ForallExpr, _)), _) =>
         f.body match
           case Trees.Implies(Trees.Ident("a", _), Trees.Implies(Trees.Ident("b", _), Trees.Ident("a", _), _), _) => ()
           case other => fail(s"expected a implies (b implies a), got $other")
       case other => fail(s"expected a cap with one prop, got $other")
-    assertEquals(prop("true |> id implies true")._2.diagnostics.map(_.code), List(DiagCode.P001))
 
-  test("method call chain"):
-    val src = """fn f(x: String) -> String = x.concat("a").concat("b")
-                |""".stripMargin
-    val (t, rep) = parse(src)
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(body), _)), _) =>
-        body match
-          case Trees.MethodCall(_, "concat", _, _) => ()
-          case other                               => fail(s"expected MethodCall, got $other")
-      case _ => fail(s"expected FnDecl, got $t")
+    /** The P001 sits at the `implies` after `true |> id`. */
+    assertEquals(errorsAt(parseResult("cap C:\n    prop p: true |> id implies true\n")), List((DiagCode.P001, 30)))
+
+  test("method call chain is left-nested"):
+    onlyFnBody(parseClean("fn f(x: String) -> String = x.concat(\"a\").concat(\"b\")\n")) match
+      case Trees.MethodCall(
+            Trees.MethodCall(Trees.Ident("x", _), "concat", Some(List(Trees.StringLit("a", _))), _),
+            "concat",
+            Some(List(Trees.StringLit("b", _))),
+            _
+          ) => ()
+      case other => fail(s"expected x.concat(\"a\").concat(\"b\") nested left, got $other")
 
   test("static call"):
-    val src = """fn f() -> u64 = Nat.unfold(0)
-                |""".stripMargin
-    val (t, rep) = parse(src)
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(body), _)), _) =>
-        body match
-          case Trees.StaticCall("Nat", "unfold", Some(_), _) => ()
-          case other                                         => fail(s"expected StaticCall, got $other")
-      case _ => fail(s"expected FnDecl, got $t")
+    onlyFnBody(parseClean("fn f() -> u64 = Nat.unfold(0)\n")) match
+      case Trees.StaticCall("Nat", "unfold", Some(List(IntValue(0))), _) => ()
+      case other                                                         => fail(s"expected StaticCall, got $other")
 
-  test("lambda expression"):
-    val src = """fn f(g: (u64) -> u64) -> u64 = g(5)
-                |""".stripMargin
-    val (_, rep) = parse(src)
-    assert(!rep.hasErrors, rep.formatAll)
+  test("a function-type parameter is an ArrowType and calling it is an Apply"):
+    single(parseClean("fn f(g: (u64) -> u64) -> u64 = g(5)\n")) match
+      case Trees.FnDecl(
+            _,
+            _,
+            List(
+              Trees.FnParam(
+                "g",
+                Trees.ArrowType(Trees.PrimitiveType("u64", _), Trees.PrimitiveType("u64", _), None, _),
+                None,
+                _
+              )
+            ),
+            _,
+            _,
+            Some(Trees.Apply(Trees.Ident("g", _), List(IntValue(5)), _)),
+            _
+          ) => ()
+      case other => fail(s"expected g: (u64) -> u64 and body g(5), got $other")
 
   test("inline lambda argument"):
-    val src = """fn f() -> u64 = call((x) -> x + 1)
-                |""".stripMargin
-    val (_, rep) = parse(src)
-    assert(!rep.hasErrors, rep.formatAll)
+    onlyFnBody(parseClean("fn f() -> u64 = call((x) -> x + 1)\n")) match
+      case Trees.Apply(
+            Trees.Ident("call", _),
+            List(
+              Trees.LambdaExpr(
+                List(Trees.LambdaParam("x", None, None, _)),
+                Trees.BinOp(Trees.BinOperator.Add, Trees.Ident("x", _), IntValue(1), _),
+                _
+              )
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected call((x) -> x + 1), got $other")
 
   test("unary minus"):
-    val src = """fn f(x: i64) -> i64 = -x
-                |""".stripMargin
-    val (t, rep) = parse(src)
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(body), _)), _) =>
-        body match
-          case Trees.UnaryOp(Trees.UnaryOperator.Neg, _, _) => ()
-          case other                                        => fail(s"expected UnaryOp, got $other")
-      case _ => fail(s"expected FnDecl, got $t")
+    onlyFnBody(parseClean("fn f(x: i64) -> i64 = -x\n")) match
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.Ident("x", _), _) => ()
+      case other                                                          => fail(s"expected UnaryOp, got $other")
 
   test("integer literal"):
-    val (t, rep) = parse("fn f() -> u64 = 42\n")
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(Trees.IntLit(n, _)), _)), _) =>
-        assertEquals(n, BigInt(42))
-      case _ => fail(s"expected FnDecl with IntLit body, got $t")
+    onlyFnBody(parseClean("fn f() -> u64 = 42\n")) match
+      case IntValue(42) => ()
+      case other        => fail(s"expected IntLit 42 body, got $other")
 
   test("string literal"):
-    val (t, rep) = parse("fn f() -> String = \"hello\"\n")
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(Trees.StringLit(s, _)), _)), _) =>
-        assertEquals(s, "hello")
-      case _ => fail(s"expected FnDecl with StringLit body, got $t")
+    onlyFnBody(parseClean("fn f() -> String = \"hello\"\n")) match
+      case Trees.StringLit(s, _) => assertEquals(s, "hello")
+      case other                 => fail(s"expected StringLit body, got $other")
 
   test("M4.8: handle with operation clause and return clause"):
-    val src = SourceFile.fromString(
-      "<test>",
+    val src =
       """fn f() -> u64 = handle inner(input):
         |    Fail.fail(e) => Result.err(e)
         |    return(v) => Result.ok(v)
         |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(h: Trees.HandleExpr), _)), _) =>
-        assertEquals(h.operationClauses.length, 1)
-        h.operationClauses.head match
-          case Trees.OperationClause("Fail", "fail", params, _, _) =>
-            assertEquals(params.length, 1)
-          case other => fail(s"expected OperationClause Fail.fail, got $other")
-        assert(h.returnClause.isDefined, "expected returnClause")
-      case other => fail(s"expected HandleExpr in fn body, got $other")
+    onlyFnBody(parseClean(src)) match
+      case Trees.HandleExpr(
+            Trees.Apply(Trees.Ident("inner", _), List(Trees.Ident("input", _)), _),
+            List(
+              Trees.OperationClause(
+                "Fail",
+                "fail",
+                List(Trees.BinderPat("e", _)),
+                Trees.StaticCall("Result", "err", Some(List(Trees.Ident("e", _))), _),
+                _
+              )
+            ),
+            Some(
+              Trees.ReturnClause(
+                Trees.BinderPat("v", _),
+                Trees.StaticCall("Result", "ok", Some(List(Trees.Ident("v", _))), _),
+                _
+              )
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected handle with Fail.fail(e) and return(v), got $other")
 
-  test("M4.8: handle with parameterless effect op"):
-    val src = SourceFile.fromString(
-      "<test>",
+  test("M4.8: handle clauses for an op with `()` and for one with no parameter list"):
+    val src =
       """fn f() -> u64 = handle task():
         |    Async.spawn(t) => resume(())
         |    Async.yieldNow() => resume(())
+        |    Async.tick => resume(())
         |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(h: Trees.HandleExpr), _)), _) =>
-        assertEquals(h.operationClauses.length, 2)
-        h.operationClauses.last match
-          case Trees.OperationClause("Async", "yieldNow", params, _, _) =>
-            assertEquals(params, Nil)
-          case other => fail(s"expected OperationClause Async.yieldNow, got $other")
+    onlyFnBody(parseClean(src)) match
+      case Trees.HandleExpr(_, clauses, None, _) =>
+        assertEquals(
+          clauses.map { case Trees.OperationClause(e, op, ps, _, _) => (e, op, ps.length) },
+          List(("Async", "spawn", 1), ("Async", "yieldNow", 0), ("Async", "tick", 0))
+        )
       case other => fail(s"expected HandleExpr, got $other")
 
-  test("M4.8: handle with multi-line block body for an clause"):
-    val src = SourceFile.fromString(
-      "<test>",
+  test("M4.8: handle with multi-line block body for a clause"):
+    val src =
       """fn f() -> u64 = handle task():
         |    Async.spawn(t) =>
         |        let q = remaining.push(t)
         |        resume(())
         |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(h: Trees.HandleExpr), _)), _) =>
-        h.operationClauses.head.body match
-          case Trees.Block(stmts, _) => assert(stmts.length >= 2)
-          case other                 => fail(s"expected Block body, got $other")
-      case other => fail(s"expected HandleExpr, got $other")
+    onlyFnBody(parseClean(src)) match
+      case Trees.HandleExpr(_, List(c), None, _) =>
+        c.body match
+          case Trees.Block(
+                List(
+                  Trees.LetExpr(
+                    Trees.BinderPat("q", _),
+                    Trees.MethodCall(Trees.Ident("remaining", _), "push", Some(List(Trees.Ident("t", _))), _),
+                    _
+                  ),
+                  Trees.Resume(Some(_: Trees.UnitLit), _)
+                ),
+                _
+              ) => ()
+          case other => fail(s"expected Block(let q = remaining.push(t), resume(())), got $other")
+      case other => fail(s"expected HandleExpr with one clause, got $other")
 
   test("M4.7: do-block with binds and a pure-style tail"):
-    val src = SourceFile.fromString(
-      "<test>",
+    val src =
       """fn f() -> u64 = do:
         |    x <- safeDivide(100.0, 3.0)
         |    y <- safeDivide(x, 2.0)
         |    Optional.pure(x + y)
         |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(d: Trees.DoExpr), _)), _) =>
-        assertEquals(d.stmts.length, 3)
-        d.stmts.take(2).foreach {
-          case _: Trees.DoBind => ()
-          case other           => fail(s"expected DoBind, got $other")
-        }
-        d.stmts.last match
-          case _: Trees.StaticCall => ()
-          case other               => fail(s"expected StaticCall (Optional.pure), got $other")
-      case other => fail(s"expected DoExpr in fn body, got $other")
+    onlyFnBody(parseClean(src)) match
+      case Trees.DoExpr(
+            List(
+              Trees.DoBind(
+                Trees.BinderPat("x", _),
+                Trees.Apply(Trees.Ident("safeDivide", _), List(Trees.FloatLit(a, _), Trees.FloatLit(b, _)), _),
+                _
+              ),
+              Trees.DoBind(
+                Trees.BinderPat("y", _),
+                Trees.Apply(Trees.Ident("safeDivide", _), List(Trees.Ident("x", _), Trees.FloatLit(c, _)), _),
+                _
+              ),
+              Trees.StaticCall(
+                "Optional",
+                "pure",
+                Some(List(Trees.BinOp(Trees.BinOperator.Add, Trees.Ident("x", _), Trees.Ident("y", _), _))),
+                _
+              )
+            ),
+            _
+          ) => assertEquals(List(a, b, c), List(BigDecimal(100), BigDecimal(3), BigDecimal(2)))
+      case other => fail(s"expected x <- …, y <- …, Optional.pure(…), got $other")
 
-  test("M4.7: nested calls with `<-` inside a sub-expression are not bind"):
-    /** Here the `<-` appears inside a parenthesised sub-expression — it
-      * doesn't make the outer statement a DoBind. (Synthetic shape: a
-      * tuple element bound shouldn't match.)
+  test("M4.7: a `<-` inside brackets does not make the statement a bind"):
+    /** The `<-` of `y <- a` sits inside `M.pure(g(…))`, in a lambda's do-block: the outer statement is the
+      * `M.pure` call and only the inner statement is a DoBind.
       */
-    val src = SourceFile.fromString(
-      "<test>",
+    val src =
       """fn f() -> u64 = do:
-        |    M.pure(1)
+        |    M.pure(g((a) ->
+        |        do:
+        |            y <- a
+        |            M.pure(y)
+        |    ))
         |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(d: Trees.DoExpr), _)), _) =>
-        assertEquals(d.stmts.length, 1)
-        d.stmts.head match
-          case _: Trees.StaticCall => ()
-          case other               => fail(s"expected StaticCall, got $other")
-      case other => fail(s"expected DoExpr, got $other")
+    onlyFnBody(parseClean(src)) match
+      case Trees.DoExpr(
+            List(
+              Trees.StaticCall(
+                "M",
+                "pure",
+                Some(
+                  List(
+                    Trees.Apply(
+                      Trees.Ident("g", _),
+                      List(
+                        Trees.LambdaExpr(
+                          List(Trees.LambdaParam("a", None, None, _)),
+                          Trees.Block(
+                            List(
+                              Trees.DoExpr(
+                                List(
+                                  Trees.DoBind(Trees.BinderPat("y", _), Trees.Ident("a", _), _),
+                                  Trees.StaticCall("M", "pure", Some(List(Trees.Ident("y", _))), _)
+                                ),
+                                _
+                              )
+                            ),
+                            _
+                          ),
+                          _
+                        )
+                      ),
+                      _
+                    )
+                  )
+                ),
+                _
+              )
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected one M.pure(...) statement holding the inner bind, got $other")
 
   test("triage: `()` accepted as `of` argument (UnitType)"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
-      "fn f(action: M is Monad of ()) -> M of () = action\n"
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
+    single(parseClean("fn f(action: M is Monad of ()) -> M of () = action\n")) match
+      case Trees.FnDecl(
+            _,
+            _,
+            List(
+              Trees.FnParam(
+                "action",
+                Trees.NamedAlias("M", List(Trees.CapRef("Monad", Some(_: Trees.UnitType), _)), _),
+                None,
+                _
+              )
+            ),
+            Some(Trees.TypeRef("M", Some(_: Trees.UnitType), _)),
+            _,
+            _,
+            _
+          ) => ()
+      case other => fail(s"expected `Monad of ()` and `M of ()`, got $other")
 
   test("triage: leading `.` on a continuation line (chained method call)"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
+    val src =
       """fn f(s: String) -> String =
         |    s.concat("a")
         |     .concat("b")
         |     .concat("c")
         |""".stripMargin
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
+    onlyFnBody(parseClean(src)) match
+      case Trees.Block(
+            List(
+              Trees.MethodCall(
+                Trees.MethodCall(
+                  Trees.MethodCall(Trees.Ident("s", _), "concat", Some(List(Trees.StringLit("a", _))), _),
+                  "concat",
+                  Some(List(Trees.StringLit("b", _))),
+                  _
+                ),
+                "concat",
+                Some(List(Trees.StringLit("c", _))),
+                _
+              )
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected one left-nested concat chain, got $other")
 
   test("triage: leading `|>` on a continuation line (pipeline)"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
+    val src =
       """fn f(xs: List of u64) -> List of u64 =
         |    xs.find((x) -> x == 0)
         |        |> map((x) -> x + 1)
         |""".stripMargin
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
+    onlyFnBody(parseClean(src)) match
+      case Trees.Block(
+            List(
+              Trees.Pipe(
+                Trees.MethodCall(Trees.Ident("xs", _), "find", Some(List(_: Trees.LambdaExpr)), _),
+                Trees.Apply(Trees.Ident("map", _), List(_: Trees.LambdaExpr), _),
+                _
+              )
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected Pipe(xs.find(…), map(…)), got $other")
 
   test("triage: multi-line lambda body inside an arg list closes at the outer comma"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
+    val src =
       """fn f() -> u64 = call(
         |    (value) ->
         |        target.fold(
@@ -331,16 +417,39 @@ class ParserSuite extends FunSuite with ParserTestSupport:
         |    () -> c,
         |)
         |""".stripMargin
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
+    onlyFnBody(parseClean(src)) match
+      case Trees.Apply(
+            Trees.Ident("call", _),
+            List(
+              Trees.LambdaExpr(
+                List(Trees.LambdaParam("value", None, None, _)),
+                Trees.Block(
+                  List(
+                    Trees.MethodCall(
+                      Trees.Ident("target", _),
+                      "fold",
+                      Some(List(
+                        Trees.LambdaExpr(Nil, Trees.Ident("a", _), _),
+                        Trees.LambdaExpr(Nil, Trees.Ident("b", _), _)
+                      )),
+                      _
+                    )
+                  ),
+                  _
+                ),
+                _
+              ),
+              Trees.LambdaExpr(Nil, Trees.Ident("c", _), _)
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected call with two lambdas, the first holding target.fold(…), got $other")
 
   test("triage: multi-line do-block inside an arg list closes at the outer comma"):
-    /** `do:` is a `:`-introduced block; it only re-engages off-side
-      * *inside* an already-re-engaged context (e.g. a lambda body),
-      * mirroring the real-world pattern from example 06.
+    /** The `do:` opens on the lambda's line; its block ends at the `,` after `step2(x)`, so `call` gets two
+      * lambda arguments. (Example 06 writes the `do:` on the line below the lambda's `->`.)
       */
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
+    val src =
       """fn f() -> u64 = call(
         |    (head) -> do:
         |        x <- step1
@@ -348,55 +457,65 @@ class ParserSuite extends FunSuite with ParserTestSupport:
         |    () -> c,
         |)
         |""".stripMargin
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
+    onlyFnBody(parseClean(src)) match
+      case Trees.Apply(
+            Trees.Ident("call", _),
+            List(
+              Trees.LambdaExpr(
+                List(Trees.LambdaParam("head", None, None, _)),
+                Trees.DoExpr(
+                  List(
+                    Trees.DoBind(Trees.BinderPat("x", _), Trees.Ident("step1", _), _),
+                    Trees.Apply(Trees.Ident("step2", _), List(Trees.Ident("x", _)), _)
+                  ),
+                  _
+                ),
+                _
+              ),
+              Trees.LambdaExpr(Nil, Trees.Ident("c", _), _)
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected call with a do-lambda and () -> c, got $other")
 
   test("triage: nested `fn` declaration in a block"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
-      """fn outer(x: u64) -> u64 =
-        |    fn inner(y: u64) -> u64 = y + 1
-        |    inner(x)
-        |""".stripMargin
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(Trees.Block(stmts, _)), _)), _) =>
-        /** First stmt is the nested fn; second is the call to inner. */
-        stmts.head match
-          case fn: Trees.FnDecl => assertEquals(fn.name, "inner")
-          case other            => fail(s"expected nested FnDecl, got $other")
-      case other => fail(s"expected outer FnDecl with Block body, got $other")
+    onlyFnBody(parseClean("fn outer(x: u64) -> u64 =\n    fn inner(y: u64) -> u64 = y + 1\n    inner(x)\n")) match
+      case Trees.Block(
+            List(
+              Trees.FnDecl("inner", _, _, _, _, _, _),
+              Trees.Apply(Trees.Ident("inner", _), List(Trees.Ident("x", _)), _)
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected the nested fn inner then inner(x), got $other")
 
-  test("M5: else-if chain"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
-      """fn f(n: i64) -> i64 =
-        |    if n < 0: 0
-        |    else if n > 10: 10
-        |    else: n
-        |""".stripMargin
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
+  test("M5: else-if chain nests in the else branch"):
+    onlyFnBody(parseClean("fn f(n: i64) -> i64 =\n    if n < 0: 0\n    else if n > 10: 10\n    else: n\n")) match
+      case Trees.Block(
+            List(
+              Trees.IfExpr(
+                Trees.BinOp(Trees.BinOperator.Lt, Trees.Ident("n", _), IntValue(0), _),
+                IntValue(0),
+                Trees.IfExpr(
+                  Trees.BinOp(Trees.BinOperator.Gt, Trees.Ident("n", _), IntValue(10), _),
+                  IntValue(10),
+                  Trees.Ident("n", _),
+                  _
+                ),
+                _
+              )
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected if n < 0: 0 else (if n > 10: 10 else: n), got $other")
 
   test("M5: TypeParamsHint on instance method"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
-      """cap Foldable:
-        |    fn fold<R>(init: R, f: (R, Part) -> R) -> R
-        |""".stripMargin
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(c: Trees.CapDecl), _) =>
-        c.body.head match
-          case im: Trees.InstanceMethod => assertEquals(im.typeParamsHint, List("R"))
-          case other                    => fail(s"expected InstanceMethod, got $other")
-      case other => fail(s"expected CapDecl, got $other")
+    single(parseClean("cap Foldable:\n    fn fold<R>(init: R, f: (R, Part) -> R) -> R\n")) match
+      case Trees.CapDecl(_, _, _, _, List(im: Trees.InstanceMethod), _) => assertEquals(im.typeParamsHint, List("R"))
+      case other                                                        => fail(s"expected CapDecl, got $other")
 
   test("M5: prop in data body and as fn-cap statement"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
+    val items = topItems(parseClean(
       """data Bounded of (lo: u64, hi: u64):
         |    Bounded(value: u64)
         |
@@ -406,87 +525,160 @@ class ParserSuite extends FunSuite with ParserTestSupport:
         |    prop inRange: min <= Self && Self <= max
         |""".stripMargin
     ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
+
+    /** `lo <= Self && Self <= hi`, with `lo` and `hi` named. */
+    def inRange(p: Tree, lo: String, hi: String): Boolean = p match
+      case Trees.PropDecl(
+            "inRange",
+            Trees.BinOp(
+              Trees.BinOperator.And,
+              Trees.BinOp(Trees.BinOperator.Le, Trees.Ident(`lo`, _), Trees.Ident("Self", _), _),
+              Trees.BinOp(Trees.BinOperator.Le, Trees.Ident("Self", _), Trees.Ident(`hi`, _), _),
+              _
+            ),
+            _
+          ) => true
+      case _ => false
+    items match
+      case List(
+            Trees.DataDecl("Bounded", _, List(_), List(dataProp), _),
+            Trees.FnDecl("between", _, _, Some(_: Trees.CapType), _, Some(Trees.Block(List(fnProp), _)), _)
+          ) =>
+        assert(inRange(dataProp, "lo", "hi"), dataProp)
+        assert(inRange(fnProp, "min", "max"), fnProp)
+      case other => fail(s"expected data Bounded with one prop, then fn between whose body is one prop, got $other")
 
   test("M5: parameterised cap declaration"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
-      """cap Between(min: u64, max: u64) of u64:
-        |    prop inRange: min <= Self && Self <= max
-        |""".stripMargin
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(c: Trees.CapDecl), _) =>
-        assertEquals(c.valueParams.map(_.name), List("min", "max"))
-      case other => fail(s"expected CapDecl, got $other")
+    single(parseClean("cap Between(min: u64, max: u64) of u64:\n    prop inRange: min <= Self && Self <= max\n")) match
+      case Trees.CapDecl(
+            "Between",
+            List(
+              Trees.FnParam("min", Trees.PrimitiveType("u64", _), None, _),
+              Trees.FnParam("max", Trees.PrimitiveType("u64", _), None, _)
+            ),
+            List(Trees.PrimitiveType("u64", _)),
+            Nil,
+            List(
+              Trees.PropDecl(
+                "inRange",
+                Trees.BinOp(
+                  Trees.BinOperator.And,
+                  Trees.BinOp(Trees.BinOperator.Le, Trees.Ident("min", _), Trees.Ident("Self", _), _),
+                  Trees.BinOp(Trees.BinOperator.Le, Trees.Ident("Self", _), Trees.Ident("max", _), _),
+                  _
+                ),
+                _
+              )
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected cap Between(min: u64, max: u64) of u64 with prop inRange, got $other")
 
   test("M5: literal arguments in `of (...)`"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
-      "fn f() -> Bounded of (u64, 0, 10) = Bounded.Bounded(0)\n"
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
+    single(parseClean("fn f() -> Bounded of (u64, 0, 10) = Bounded.Bounded(0)\n")) match
+      case Trees.FnDecl(
+            _,
+            _,
+            _,
+            Some(Trees.TypeRef(
+              "Bounded",
+              Some(Trees.TupleArrowLhs(List(Trees.PrimitiveType("u64", _), IntValue(0), IntValue(10)), _)),
+              _
+            )),
+            _,
+            _,
+            _
+          ) => ()
+      case other => fail(s"expected return type Bounded of (u64, 0, 10), got $other")
 
   test("M5: forall with suchThat in prop body"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
+    val src =
       """cap Stack:
         |    prop popDec: forall (s: Self) suchThat s.size > 0 ->
         |        s.pop().size == s.size - 1
         |""".stripMargin
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
+    single(parseClean(src)) match
+      case Trees.CapDecl(
+            "Stack",
+            _,
+            _,
+            _,
+            List(
+              Trees.PropDecl(
+                "popDec",
+                Trees.ForallExpr(
+                  List(Trees.FnParam("s", Trees.SelfType(None, _), None, _)),
+                  Some(
+                    Trees.BinOp(
+                      Trees.BinOperator.Gt,
+                      Trees.MethodCall(Trees.Ident("s", _), "size", None, _),
+                      IntValue(0),
+                      _
+                    )
+                  ),
+                  Trees.BinOp(Trees.BinOperator.Eq, _, _, _),
+                  _
+                ),
+                _
+              )
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected forall (s: Self) suchThat s.size > 0 -> … == …, got $other")
 
   test("M5: struct literal `T { field: value, ... }`"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
-      "fn point(x: u64, y: u64) -> Point of u64 = Point { x: x, y: y }\n"
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(s: Trees.StructLit), _)), _) =>
-        assertEquals(s.typeName, "Point")
-        assertEquals(s.fields.map(_._1), List("x", "y"))
-      case other => fail(s"expected StructLit body, got $other")
+    onlyFnBody(parseClean("fn point(x: u64, y: u64) -> Point of u64 = Point { x: x, y: y }\n")) match
+      case Trees.StructLit("Point", List(("x", Trees.Ident("x", _)), ("y", Trees.Ident("y", _))), _) => ()
+      case other => fail(s"expected Point { x: x, y: y }, got $other")
 
   test("M5: use group import `use a.b.{X, Y}`"):
-    val pr = Parser.parse(SourceFile.fromString("<test>", "use std.io.{Console, FileSystem}\n"))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(u: Trees.UseDecl), _) =>
+    single(parseClean("use std.io.{Console, FileSystem}\n")) match
+      case u: Trees.UseDecl =>
         assertEquals(u.path, List("std", "io"))
         assertEquals(u.selectors, List("Console", "FileSystem"))
       case other => fail(s"expected UseDecl, got $other")
 
-  test("M5: leading `+` continues an arithmetic chain"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
-      """fn f(a: u64, b: u64, c: u64) -> u64 =
-        |    a
-        |    + b
-        |    + c
-        |""".stripMargin
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
+  test("M5: leading `+` continues a left-associative arithmetic chain"):
+    onlyFnBody(parseClean("fn f(a: u64, b: u64, c: u64) -> u64 =\n    a\n    + b\n    + c\n")) match
+      case Trees.Block(
+            List(
+              Trees.BinOp(
+                Trees.BinOperator.Add,
+                Trees.BinOp(Trees.BinOperator.Add, Trees.Ident("a", _), Trees.Ident("b", _), _),
+                Trees.Ident("c", _),
+                _
+              )
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected (a + b) + c, got $other")
 
   test("M5: bare-name single-ctor pattern `BoundingBox(mn, mx)`"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
-      """fn f(b: BoundingBox) -> u64 = match b:
-        |    BoundingBox(mn, mx) => 0
-        |""".stripMargin
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
+    onlyFnBody(parseClean("fn f(b: BoundingBox) -> u64 = match b:\n    BoundingBox(mn, mx) => 0\n")) match
+      case Trees.MatchExpr(
+            Trees.Ident("b", _),
+            List(
+              Trees.MatchCase(
+                Trees.DataVariantPat(
+                  None,
+                  "BoundingBox",
+                  Some(List(Trees.BinderPat("mn", _), Trees.BinderPat("mx", _))),
+                  _
+                ),
+                None,
+                _,
+                _
+              )
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected an unqualified BoundingBox(mn, mx) pattern, got $other")
 
-  test("M5: deeply nested handle (do: ...)"):
-    /** This was the chase-down case for owedDedents — multi-line
-      * lambda body inside multi-line lambda body inside do-block
-      * inside handle subject, all collapsing to a single closing
-      * `)` at the outer indent.
+  test("M5: handle on a parenthesised do-block whose lambdas nest two deep"):
+    /** A multi-line lambda body inside a multi-line lambda body inside a do-block inside the handle's
+      * parenthesised subject; the `)` at the outer indent closes them all, and the handle keeps its clause.
       */
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
+    val body = onlyFnBody(parseClean(
       """fn main() -> () =
         |    handle (do:
         |        outer(() ->
@@ -499,10 +691,47 @@ class ParserSuite extends FunSuite with ParserTestSupport:
         |        Op.op(x) => resume(())
         |""".stripMargin
     ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
+    body match
+      case Trees.Block(List(Trees.HandleExpr(Trees.DoExpr(List(outer), _), List(clause), None, _)), _) =>
+        outer match
+          case Trees.Apply(
+                Trees.Ident("outer", _),
+                List(
+                  Trees.LambdaExpr(
+                    Nil,
+                    Trees.Block(
+                      List(
+                        Trees.Apply(
+                          Trees.Ident("inner", _),
+                          List(
+                            Trees.LambdaExpr(Nil, Trees.Block(List(Trees.Ident("a", _), Trees.Ident("b", _)), _), _),
+                            IntValue(256)
+                          ),
+                          _
+                        )
+                      ),
+                      _
+                    ),
+                    _
+                  )
+                ),
+                _
+              ) => ()
+          case other => fail(s"expected outer(() -> inner(() -> a; b, 256)), got $other")
+        clause match
+          case Trees.OperationClause(
+                "Op",
+                "op",
+                List(Trees.BinderPat("x", _)),
+                Trees.Resume(Some(_: Trees.UnitLit), _),
+                _
+              ) =>
+            ()
+          case other => fail(s"expected Op.op(x) => resume(()), got $other")
+      case other => fail(s"expected handle (do: outer(...)) with one clause, got $other")
 
   test("MatchCaseList and HandlerClauseList: one case or clause on the `:` line"):
-    val (t, rep) = parse(
+    val items = topItems(parseClean(
       """fn f(x: u64) -> u64 =
         |    let y = match x: _ => 0
         |    let z = g(match y: 1 => 2, handle h(): return(v) => v)
@@ -510,10 +739,9 @@ class ParserSuite extends FunSuite with ParserTestSupport:
         |    [match z: _ => 4, 5].length()
         |fn g(x: u64) -> u64 = match x: n => n
         |""".stripMargin
-    )
-    assert(!rep.hasErrors, rep.formatAll)
-    t match
-      case Trees.CompilationUnit(List(f: Trees.FnDecl, g: Trees.FnDecl), _) =>
+    ))
+    items match
+      case List(f: Trees.FnDecl, g: Trees.FnDecl) =>
         f.body match
           case Some(Trees.Block(List(Trees.LetExpr(_, m: Trees.MatchExpr, _), Trees.LetExpr(_, call, _), _, _), _)) =>
             assertEquals(m.cases.length, 1)
@@ -526,18 +754,18 @@ class ParserSuite extends FunSuite with ParserTestSupport:
           case other                    => fail(s"expected a match, got $other")
       case other => fail(s"expected two functions, got $other")
 
-  test("MatchCaseList and HandlerClauseList: a second case or clause on the line, or below it, is one P001"):
+  test("MatchCaseList and HandlerClauseList: a second case or clause on the line, or below it, is one P001 at it"):
     List(
-      "    let y = match x: 1 => 0 _ => 2\n" -> "case",
-      "    let y = match x: 1 => 0\n        _ => 2\n" -> "case",
-      "    let y = handle h(): Fail.fail(e) => 0 return(v) => v\n" -> "clause"
-    ).foreach { (body, member) =>
-      val (t, rep) = parse("fn f(x: u64) -> u64 =\n" + body + "    y\nfn after() -> u64 = 0\n")
-      assertEquals(rep.diagnostics.map(_.code), List(fixed.util.DiagCode.P001), body)
-      assert(rep.diagnostics.head.message.contains("one-line body"), rep.formatAll)
-      assert(rep.diagnostics.head.suggestion.exists(_.contains(s"holds one $member")), rep.formatAll)
-      t match
-        case Trees.CompilationUnit(List(f: Trees.FnDecl, a: Trees.FnDecl), _) =>
+      ("    let y = match x: 1 => 0 _ => 2\n", "case", 50),
+      ("    let y = match x: 1 => 0\n        _ => 2\n", "case", 58),
+      ("    let y = handle h(): Fail.fail(e) => 0 return(v) => v\n", "clause", 64)
+    ).foreach { (body, member, at) =>
+      val pr = parseResult("fn f(x: u64) -> u64 =\n" + body + "    y\nfn after() -> u64 = 0\n")
+      assertEquals(errorsAt(pr), List((DiagCode.P001, at)), body)
+      assert(pr.diagnostics.head.message.contains("one-line body"), pr.diagnostics.toString)
+      assert(pr.diagnostics.head.suggestion.exists(_.contains(s"holds one $member")), pr.diagnostics.toString)
+      topItems(pr) match
+        case List(f: Trees.FnDecl, a: Trees.FnDecl) =>
           assertEquals(a.sig.name, "after", body)
           f.body match
             case Some(Trees.Block(stmts, _)) => assertEquals(stmts.length, 2, body)
@@ -546,24 +774,19 @@ class ParserSuite extends FunSuite with ParserTestSupport:
     }
 
   test("MatchCaseList: the skip after a second case stops at the `,` the enclosing call waits for"):
-    val (t, rep) = parse("fn f(x: u64) -> u64 = g(match x: 1 => 0 _ =>\n    2, 3)\nfn after() -> u64 = 0\n")
+    val pr = parseResult("fn f(x: u64) -> u64 = g(match x: 1 => 0 _ =>\n    2, 3)\nfn after() -> u64 = 0\n")
 
     /** The DEDENT owed by the skipped block is reported at top level (P002), as after a
       * multi-line lambda argument in the same place.
       */
-    assertEquals(rep.diagnostics.map(_.code), List(fixed.util.DiagCode.P001, fixed.util.DiagCode.P002), rep.formatAll)
-    t match
-      case Trees.CompilationUnit(
-            List(Trees.FnDecl(_, _, _, _, _, Some(Trees.Apply(_, args, _)), _), _: Trees.Error, a: Trees.FnDecl),
-            _
-          ) =>
+    assertEquals(errorsAt(pr), List((DiagCode.P001, 40), (DiagCode.P002, 55)))
+    topItems(pr) match
+      case List(Trees.FnDecl(_, _, _, _, _, Some(Trees.Apply(_, args, _)), _), _: Trees.Error, a: Trees.FnDecl) =>
         assertEquals((args.length, a.sig.name), (2, "after"))
       case other => fail(s"expected `f` calling `g` at two arguments, then `after`, got $other")
 
   test("Trees.subtrees reaches a parameter's type and default and a `cap` type's specification"):
-    val (t, rep) = parse("fn f(x: cap extends Show = g(1)) -> u64 = 0\n")
-    assert(!rep.hasErrors, rep.formatAll)
-    val all = Trees.subtrees(t)
+    val all = Trees.subtrees(parseClean("fn f(x: cap extends Show = g(1)) -> u64 = 0\n").tree)
     assert(all.exists { case Trees.Apply(Trees.Ident("g", _), _, _) => true; case _ => false }, all)
     assert(all.exists { case Trees.CapRef("Show", _, _) => true; case _ => false }, all)
 
@@ -575,11 +798,6 @@ class ParserSuite extends FunSuite with ParserTestSupport:
       "fn f(x: u64) -> u64 = g(match x:, 1)\n"
     )
     for src <- empty do
-      val (_, rep) = parse(src)
-      val codes: List[DiagCode] = rep.diagnostics.toList.map(_.code)
-      val starts: List[Int] = rep.diagnostics.toList.map(_.span.start)
-      assertEquals(codes, List(DiagCode.P001), src)
       val keyword = src.indexOf(if src.contains("match") then "match" else "handle")
-      assertEquals(starts, List(src.indexOf(":", keyword)), src)
-    val (_, rep) = parse("fn f(x: bool) -> u64 = if match x: _ => true: 1 else: 2\n")
-    assert(!rep.hasErrors, rep.formatAll)
+      assertEquals(errorsAt(parseResult(src)), List((DiagCode.P001, src.indexOf(":", keyword))), src)
+    parseClean("fn f(x: bool) -> u64 = if match x: _ => true: 1 else: 2\n")

@@ -1,598 +1,494 @@
 package fixed.parsing
 
-import fixed.ast.{Tree, Trees}
-import fixed.util.{DiagCode, SourceFile}
+import fixed.ast.Trees
+import fixed.util.DiagCode
 import munit.FunSuite
 
-/** Parser: declarations (data, cap, type alias, match, satisfies, effect). */
+/** Parser: declarations (effect, satisfies, match cases, type alias, cap, data) and the one-line body and
+  * line-end rules.
+  */
 class ParserDeclSuite extends FunSuite with ParserTestSupport:
 
+  /** The `match` that is the body of the only `fn` in `src`, which has no diagnostics. */
+  private def fnMatch(src: String): Trees.MatchExpr = onlyFnBody(parseClean(src)) match
+    case m: Trees.MatchExpr => m
+    case other              => fail(s"expected a fn whose body is a match, got $other")
+
   test("M4.6: simple effect with one op"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """effect Fail of E:
-        |    fn fail(error: E) -> !
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(e: Trees.EffectDecl), _) =>
-        assertEquals(e.isLinear, false)
-        assertEquals(e.name, "Fail")
-        assertEquals(e.ofParams.length, 1)
-        assertEquals(e.members.length, 1)
-        e.members.head match
-          case im: Trees.InstanceMethod => assertEquals(im.name, "fail")
-          case other                    => fail(s"expected InstanceMethod, got $other")
-      case other => fail(s"expected EffectDecl, got $other")
+    single(parseClean("effect Fail of E:\n    fn fail(error: E) -> !\n")) match
+      case Trees.EffectDecl(
+            false,
+            "Fail",
+            List(Trees.TypeRef("E", None, _)),
+            List(
+              Trees.InstanceMethod(
+                "fail",
+                Nil,
+                List(Trees.FnParam("error", Trees.TypeRef("E", None, _), None, _)),
+                Some(_: Trees.NeverType),
+                None,
+                None,
+                _
+              )
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected effect Fail of E with `fail(error: E) -> !`, got $other")
 
   test("M4.6: linear effect"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """linear effect File:
-        |    fn open(path: String) -> ()
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(e: Trees.EffectDecl), _) =>
-        assertEquals(e.isLinear, true)
-      case other => fail(s"expected linear EffectDecl, got $other")
+    single(parseClean("linear effect File:\n    fn open(path: String) -> ()\n")) match
+      case Trees.EffectDecl(true, "File", Nil, List(Trees.InstanceMethod("open", _, _, _, _, _, _)), _) => ()
+      case other => fail(s"expected linear effect File with op `open`, got $other")
 
-  test("M4.6: effect with no params, parameterless op"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """effect Channel of A:
-        |    fn send(value: A) -> ()
-        |    fn receive -> A
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(e: Trees.EffectDecl), _) =>
-        assertEquals(e.members.length, 2)
-        e.members.last match
-          case im: Trees.InstanceMethod =>
-            assertEquals(im.name, "receive")
-            assertEquals(im.params, Nil)
-          case other => fail(s"expected InstanceMethod, got $other")
-      case other => fail(s"expected EffectDecl, got $other")
+  test("M4.6: an effect op may omit its parameter list"):
+    single(parseClean("effect Channel of A:\n    fn send(value: A) -> ()\n    fn receive -> A\n")) match
+      case Trees.EffectDecl(
+            false,
+            "Channel",
+            List(Trees.TypeRef("A", None, _)),
+            List(
+              Trees.InstanceMethod(
+                "send",
+                Nil,
+                List(Trees.FnParam("value", Trees.TypeRef("A", None, _), None, _)),
+                Some(_: Trees.UnitType),
+                None,
+                None,
+                _
+              ),
+              Trees.InstanceMethod("receive", Nil, Nil, Some(Trees.TypeRef("A", None, _)), None, None, _)
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected effect Channel of A with `send` and a parameterless `receive -> A`, got $other")
 
   test("M4.5: simple satisfies with constructor mappings"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """Maybe satisfies Optional:
-        |    Just as some
-        |    Nothing as none
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(s: Trees.SatisfiesDecl), _) =>
-        assertEquals(s.typeName, "Maybe")
-        s.capRef match
-          case Trees.CapRef("Optional", _, _) => ()
-          case other                          => fail(s"expected CapRef('Optional'), got $other")
-        assertEquals(s.mappings.length, 2)
-        assertEquals(
-          s.mappings.collect { case Trees.ConstructorMapping(v, c, _) => (v, c) },
-          List(("Just", "some"), ("Nothing", "none"))
-        )
-      case other => fail(s"expected SatisfiesDecl, got $other")
+    single(parseClean("Maybe satisfies Optional:\n    Just as some\n    Nothing as none\n")) match
+      case Trees.SatisfiesDecl(
+            "Maybe",
+            Trees.CapRef("Optional", None, _),
+            List(Trees.ConstructorMapping("Just", "some", _), Trees.ConstructorMapping("Nothing", "none", _)),
+            _
+          ) => ()
+      case other => fail(s"expected Maybe satisfies Optional with two constructor mappings, got $other")
 
   test("M4.5: satisfies with `Self as` and `impossible as`"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """u64 satisfies Optional of Self:
-        |    Self as some
-        |    impossible as none
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(s: Trees.SatisfiesDecl), _) =>
-        assertEquals(s.typeName, "u64")
-        val selfs = s.mappings.collect { case Trees.SelfMapping(c, _) => c }
-        val impossibles = s.mappings.collect { case Trees.ImpossibleMapping(c, _) => c }
-        assertEquals(selfs, List("some"))
-        assertEquals(impossibles, List("none"))
-      case other => fail(s"expected SatisfiesDecl, got $other")
+    single(parseClean("u64 satisfies Optional of Self:\n    Self as some\n    impossible as none\n")) match
+      case Trees.SatisfiesDecl(
+            "u64",
+            Trees.CapRef("Optional", Some(Trees.SelfType(None, _)), _),
+            List(Trees.SelfMapping("some", _), Trees.ImpossibleMapping("none", _)),
+            _
+          ) => ()
+      case other => fail(s"expected u64 satisfies Optional of Self with `Self as` then `impossible as`, got $other")
 
   test("M4.5: satisfies with method override"):
-    val src = SourceFile.fromString(
-      "<test>",
+    val src =
       """Maybe satisfies Optional:
         |    fn isDefined = match self:
         |        Maybe.Nothing => false
         |        _ => true
         |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(s: Trees.SatisfiesDecl), _) =>
-        assertEquals(s.mappings.length, 1)
-        s.mappings.head match
-          case im: Trees.InstanceMethod => assertEquals(im.name, "isDefined")
-          case other                    => fail(s"expected InstanceMethod, got $other")
-      case other => fail(s"expected SatisfiesDecl, got $other")
+    single(parseClean(src)) match
+      case Trees.SatisfiesDecl(
+            "Maybe",
+            Trees.CapRef("Optional", None, _),
+            List(Trees.InstanceMethod("isDefined", Nil, Nil, None, None, Some(m: Trees.MatchExpr), _)),
+            _
+          ) =>
+        m match
+          case Trees.MatchExpr(
+                Trees.Ident("self", _),
+                List(
+                  Trees.MatchCase(
+                    Trees.DataVariantPat(Some("Maybe"), "Nothing", None, _),
+                    None,
+                    Trees.BoolLit(false, _),
+                    _
+                  ),
+                  Trees.MatchCase(Trees.WildcardPat(_), None, Trees.BoolLit(true, _), _)
+                ),
+                _
+              ) => ()
+          case other => fail(s"expected a two-case match on self, got $other")
+      case other => fail(s"expected Maybe satisfies Optional with method isDefined, got $other")
 
   test("M4.5: empty satisfies (no body)"):
-    val pr = Parser.parse(SourceFile.fromString("<test>", "Maybe satisfies Optional\n"))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(s: Trees.SatisfiesDecl), _) =>
-        assertEquals(s.mappings, Nil)
-      case other => fail(s"expected SatisfiesDecl, got $other")
+    single(parseClean("Maybe satisfies Optional\n")) match
+      case Trees.SatisfiesDecl("Maybe", Trees.CapRef("Optional", None, _), Nil, _) => ()
+      case other => fail(s"expected empty SatisfiesDecl, got $other")
 
-  test("M4.4: simple match on data variants"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """fn f(x: Direction) -> u64 = match x:
-        |    Direction.North => 1
-        |    Direction.South => 2
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(fn: Trees.FnDecl), _) =>
-        fn.body match
-          case Some(m: Trees.MatchExpr) =>
-            assertEquals(m.cases.length, 2)
-            assertEquals(
-              m.cases.map(_.pattern).collect {
-                case Trees.DataVariantPat(Some(q), v, _, _) => s"$q.$v"
-              },
-              List("Direction.North", "Direction.South")
-            )
-          case other => fail(s"expected MatchExpr body, got $other")
-      case other => fail(s"expected FnDecl, got $other")
+  test("M4.4: simple match on unit data variants"):
+    fnMatch("fn f(x: Direction) -> u64 = match x:\n    Direction.North => 1\n    Direction.South => 2\n") match
+      case Trees.MatchExpr(
+            Trees.Ident("x", _),
+            List(
+              Trees.MatchCase(Trees.DataVariantPat(Some("Direction"), "North", None, _), None, IntValue(1), _),
+              Trees.MatchCase(Trees.DataVariantPat(Some("Direction"), "South", None, _), None, IntValue(2), _)
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected cases Direction.North and Direction.South without fields, got $other")
 
-  test("M4.4: wildcard case + constructor case"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """fn f(x: Maybe of u64) -> u64 = match x:
-        |    Maybe.Just(v) => v
-        |    _ => 0
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(m: Trees.MatchExpr), _)), _) =>
-        m.cases.last.pattern match
-          case _: Trees.WildcardPat => ()
-          case other                => fail(s"expected wildcard last case, got $other")
-      case other => fail(s"expected FnDecl with MatchExpr body, got $other")
+  test("M4.4: constructor case then wildcard case"):
+    fnMatch("fn f(x: Maybe of u64) -> u64 = match x:\n    Maybe.Just(v) => v\n    _ => 0\n").cases match
+      case List(
+            Trees.MatchCase(
+              Trees.DataVariantPat(Some("Maybe"), "Just", Some(List(Trees.BinderPat("v", _))), _),
+              None,
+              Trees.Ident("v", _),
+              _
+            ),
+            Trees.MatchCase(Trees.WildcardPat(_), None, IntValue(0), _)
+          ) => ()
+      case other => fail(s"expected Maybe.Just(v) then _, got $other")
 
   test("M4.4: or-pattern flattens left-associatively"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """fn f(x: Direction) -> u64 = match x:
-        |    Direction.North | Direction.South | Direction.East => 1
-        |    _ => 0
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(m: Trees.MatchExpr), _)), _) =>
-        /** First case should be OrPat(OrPat(N, S), E). */
-        m.cases.head.pattern match
-          case Trees.OrPat(Trees.OrPat(_, _, _), _, _) => ()
-          case other                                   => fail(s"expected nested OrPat, got $other")
-      case other => fail(s"expected MatchExpr, got $other")
+    val src =
+      "fn f(x: Direction) -> u64 = match x:\n    Direction.North | Direction.South | Direction.East => 1\n    _ => 0\n"
+    fnMatch(src).cases.head.pattern match
+      case Trees.OrPat(
+            Trees.OrPat(
+              Trees.DataVariantPat(Some("Direction"), "North", None, _),
+              Trees.DataVariantPat(Some("Direction"), "South", None, _),
+              _
+            ),
+            Trees.DataVariantPat(Some("Direction"), "East", None, _),
+            _
+          ) => ()
+      case other => fail(s"expected OrPat(OrPat(North, South), East), got $other")
 
   test("M4.4: guard clause"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """fn f(x: u64) -> u64 = match x:
-        |    n if n == 0 => 1
-        |    _ => 0
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(m: Trees.MatchExpr), _)), _) =>
-        assert(m.cases.head.guard.isDefined, "expected guard on first case")
-      case other => fail(s"expected MatchExpr, got $other")
+    fnMatch("fn f(x: u64) -> u64 = match x:\n    n if n == 0 => 1\n    _ => 0\n").cases match
+      case List(
+            Trees.MatchCase(
+              Trees.BinderPat("n", _),
+              Some(Trees.BinOp(Trees.BinOperator.Eq, Trees.Ident("n", _), IntValue(0), _)),
+              _,
+              _
+            ),
+            Trees.MatchCase(Trees.WildcardPat(_), None, _, _)
+          ) => ()
+      case other => fail(s"expected a guard `n == 0` on the first case only, got $other")
 
   test("M4.4: case with multi-line block body"):
-    val src = SourceFile.fromString(
-      "<test>",
+    val src =
       """fn f(x: Direction) -> u64 = match x:
         |    Direction.North =>
         |        let y = 1
         |        y + 1
         |    _ => 0
         |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(Trees.FnDecl(_, _, _, _, _, Some(m: Trees.MatchExpr), _)), _) =>
-        m.cases.head.body match
-          case Trees.Block(stmts, _) => assert(stmts.length >= 2)
-          case other                 => fail(s"expected Block body for first case, got $other")
-      case other => fail(s"expected MatchExpr, got $other")
+    fnMatch(src).cases.head.body match
+      case Trees.Block(
+            List(
+              Trees.LetExpr(Trees.BinderPat("y", _), IntValue(1), _),
+              Trees.BinOp(Trees.BinOperator.Add, Trees.Ident("y", _), IntValue(1), _)
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected Block(let y = 1, y + 1), got $other")
 
   test("M4.3: simple chain alias"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
-      "type Collection = Sequencing + Functor + Folding\n"
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(t: Trees.TypeAlias), _) =>
-        assertEquals(t.name, "Collection")
-        assertEquals(t.valueParams, Nil)
-        t.rhs match
-          case Trees.IsBound(caps, _) =>
-            assertEquals(
-              caps.collect { case Trees.CapRef(n, _, _) => n },
-              List("Sequencing", "Functor", "Folding")
-            )
-          case other => fail(s"expected IsBound chain, got $other")
-      case other => fail(s"expected TypeAlias, got $other")
+    single(parseClean("type Collection = Sequencing + Functor + Folding\n")) match
+      case Trees.TypeAlias("Collection", Nil, Trees.IsBound(caps, _), _) =>
+        assertEquals(caps.collect { case Trees.CapRef(n, None, _) => n }, List("Sequencing", "Functor", "Folding"))
+      case other => fail(s"expected TypeAlias with an IsBound chain, got $other")
 
   test("M4.3: single-cap alias is unwrapped"):
-    val pr = Parser.parse(SourceFile.fromString("<test>", "type Foo = Functor\n"))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(Trees.TypeAlias(_, Nil, rhs, _)), _) =>
-        rhs match
-          case Trees.CapRef("Functor", _, _) => ()
-          case other                         => fail(s"expected single CapRef rhs, got $other")
-      case other => fail(s"expected TypeAlias, got $other")
+    single(parseClean("type Foo = Functor\n")) match
+      case Trees.TypeAlias("Foo", Nil, Trees.CapRef("Functor", None, _), _) => ()
+      case other => fail(s"expected TypeAlias with a single CapRef rhs, got $other")
 
   test("M4.3: parameterised alias with refinement call"):
-    val pr = Parser.parse(SourceFile.fromString(
-      "<test>",
-      "type PortRange(min: u16, max: u16) = u16 + between(min, max)\n"
-    ))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(t: Trees.TypeAlias), _) =>
-        assertEquals(t.valueParams.map(_.name), List("min", "max"))
-        t.rhs match
-          case Trees.IsBound(caps, _) =>
-            assertEquals(caps.length, 2)
-            caps(1) match
-              case Trees.RefinementCall("between", args, _) => assertEquals(args.length, 2)
-              case other                                    => fail(s"expected RefinementCall, got $other")
-          case other => fail(s"expected IsBound chain, got $other")
-      case other => fail(s"expected TypeAlias, got $other")
+    single(parseClean("type PortRange(min: u16, max: u16) = u16 + between(min, max)\n")) match
+      case Trees.TypeAlias(
+            "PortRange",
+            List(
+              Trees.FnParam("min", Trees.PrimitiveType("u16", _), None, _),
+              Trees.FnParam("max", Trees.PrimitiveType("u16", _), None, _)
+            ),
+            Trees.IsBound(
+              List(
+                Trees.PrimitiveType("u16", _),
+                Trees.RefinementCall("between", List(Trees.Ident("min", _), Trees.Ident("max", _)), _)
+              ),
+              _
+            ),
+            _
+          ) => ()
+      case other => fail(s"expected TypeAlias with `u16 + between(min, max)`, got $other")
 
   test("M4.2: cap with instance and static methods"):
-    val src = SourceFile.fromString(
-      "<test>",
+    val src =
       """cap Sequencing:
         |    fn head -> is Optional of Part
         |    fn tail -> Self
         |    Self.fn cons(h: Part, t: Self) -> Self
         |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(c: Trees.CapDecl), _) =>
-        assertEquals(c.name, "Sequencing")
-        assertEquals(c.body.length, 3)
-        c.body.head match
-          case im: Trees.InstanceMethod => assertEquals(im.name, "head")
-          case other                    => fail(s"expected InstanceMethod, got $other")
-        c.body.last match
-          case sm: Trees.StaticMethod =>
-            assertEquals(sm.name, "cons")
-            assertEquals(sm.params.length, 2)
-          case other => fail(s"expected StaticMethod, got $other")
-      case other => fail(s"expected single CapDecl, got $other")
-
-  test("M4.2: cap extends another cap"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """cap Optional extends Functor + Folding:
-        |    fn isDefined -> Boolean
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(c: Trees.CapDecl), _) =>
-        assertEquals(c.extendsList.length, 2)
-        assertEquals(
-          c.extendsList.collect { case Trees.CapRef(n, _, _) => n },
-          List("Functor", "Folding")
-        )
-      case other => fail(s"expected single CapDecl, got $other")
-
-  test("M4.2: cap of-clause with multiple type params"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """cap Sized of (Part, Size is Numeric):
-        |    fn size -> Size
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(c: Trees.CapDecl), _) =>
-        assertEquals(c.ofParams.length, 2)
-        c.ofParams(1) match
-          case Trees.NamedAlias("Size", _, _) => ()
-          case other                          => fail(s"expected NamedAlias for Size, got $other")
-      case other => fail(s"expected single CapDecl, got $other")
-
-  test("M4.2: empty cap (no `:` body)"):
-    val pr = Parser.parse(SourceFile.fromString("<test>", "cap Locked\n"))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(c: Trees.CapDecl), _) =>
-        assertEquals(c.name, "Locked")
-        assertEquals(c.body, Nil)
-      case other => fail(s"expected single empty CapDecl, got $other")
-
-  test("M4.2: prop declaration in cap body"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """cap Sorted:
-        |    prop sorted: true
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(c: Trees.CapDecl), _) =>
-        assertEquals(c.body.length, 1)
-        c.body.head match
-          case p: Trees.PropDecl => assertEquals(p.name, "sorted")
-          case other             => fail(s"expected PropDecl, got $other")
-      case other => fail(s"expected single CapDecl, got $other")
-
-  test("M4.1: simple unit-only enum"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """data Direction:
-        |    North
-        |    South
-        |    East
-        |    West
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(d: Trees.DataDecl), _) =>
-        assertEquals(d.name, "Direction")
-        assertEquals(d.ofParams, Nil)
-        val vs = d.variants
-        assertEquals(vs.map(_.name), List("North", "South", "East", "West"))
-        assert(vs.forall(_.fields.isEmpty))
-      case other => fail(s"expected single DataDecl, got $other")
-
-  test("M4.1: mixed-variants with fields and capability constraints"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """data Color:
-        |    Red
-        |    Green
-        |    RGB(red: N is Numeric, green: N, blue: N)
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(d: Trees.DataDecl), _) =>
-        val vs = d.variants
-        assertEquals(vs.map(_.name), List("Red", "Green", "RGB"))
-        val rgb = vs.find(_.name == "RGB").get
-        assertEquals(rgb.fields.map(_.name), List("red", "green", "blue"))
-
-        /** The first field's type carries the `is Numeric` named alias. */
-        rgb.fields.head.typeAnn match
-          case Trees.NamedAlias("N", caps, _) =>
-            assert(caps.exists {
-              case Trees.CapRef("Numeric", _, _) => true
-              case _                             => false
-            })
-          case other => fail(s"expected NamedAlias for first field, got $other")
-      case other => fail(s"expected single DataDecl, got $other")
-
-  test("M4.1: of-clause with single type param"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """data Maybe of A:
-        |    Just(value: A)
-        |    Nothing
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(d: Trees.DataDecl), _) =>
-        assertEquals(d.name, "Maybe")
-        assertEquals(d.ofParams.length, 1)
-        d.ofParams.head match
-          case Trees.TypeRef("A", None, _) => ()
-          case other                       => fail(s"expected ofParam=TypeRef('A'), got $other")
-      case other => fail(s"expected single DataDecl, got $other")
-
-  test("M4.1: of-clause with paren tuple of type params"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """data Tagged of (Tag, Value):
-        |    Tagged(value: Value)
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(d: Trees.DataDecl), _) =>
-        assertEquals(d.ofParams.length, 2)
-        assertEquals(d.ofParams.collect { case Trees.TypeRef(n, _, _) => n }, List("Tag", "Value"))
-      case other => fail(s"expected single DataDecl, got $other")
-
-  test("M4.1: single-ctor sugar"):
-    val src = SourceFile.fromString(
-      "<test>",
-      "data Config(host: String, port: u16, debug: bool)\n"
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(d: Trees.DataDecl), _) =>
-        assertEquals(d.name, "Config")
-        val vs = d.variants
-        assertEquals(vs.length, 1)
-        val v = vs.head
-        assertEquals(v.name, "Config")
-        assertEquals(v.fields.map(_.name), List("host", "port", "debug"))
-      case other => fail(s"expected single DataDecl, got $other")
-
-  test("M4.1: of-clause with OfValueParam (named value param + default)"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """data Bounded of (N is Numeric, lo: N = 0, hi: N = 10):
-        |    Bounded(value: N)
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(d: Trees.DataDecl), _) =>
-        assertEquals(d.ofParams.length, 3)
-
-        /** First is a NamedAlias type expression (`N is Numeric`); the
-          * other two are FnParam (lowered OfValueParam).
-          */
-        d.ofParams.head match
-          case _: Trees.NamedAlias => ()
-          case other               => fail(s"expected NamedAlias, got $other")
-        d.ofParams.tail.foreach {
-          case fp: Trees.FnParam => assert(fp.default.isDefined, "ofValueParam should carry default")
-          case other             => fail(s"expected FnParam, got $other")
-        }
-      case other => fail(s"expected single DataDecl, got $other")
-
-  test("M4.1: recursive references in fields"):
-    val src = SourceFile.fromString(
-      "<test>",
-      """data Nat:
-        |    Zero
-        |    Succ(pred: Nat)
-        |""".stripMargin
-    )
-    val pr = Parser.parse(src)
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(d: Trees.DataDecl), _) =>
-        val succ = d.variants.find(_.name == "Succ").get
-        succ.fields.head.typeAnn match
-          case Trees.TypeRef("Nat", None, _) => ()
-          case other                         => fail(s"expected TypeRef('Nat'), got $other")
-      case other => fail(s"expected single DataDecl, got $other")
-
-  test("Rule 7.1.b: one member on the line after `:`"):
-    val pr = Parser.parse(
-      SourceFile.fromString(
-        "<test>",
-        """data One: Only
-          |cap Named: fn name -> String
-          |effect Abort: fn abort() -> !
-          |Box satisfies Show: fn show = "box"
-          |Box satisfies Named: fn name =
-          |    "box"
-          |""".stripMargin
-      )
-    )
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(
+    single(parseClean(src)) match
+      case Trees.CapDecl(
+            "Sequencing",
+            Nil,
+            Nil,
+            Nil,
             List(
-              d: Trees.DataDecl,
-              c: Trees.CapDecl,
-              e: Trees.EffectDecl,
-              s: Trees.SatisfiesDecl,
-              b: Trees.SatisfiesDecl
+              Trees.InstanceMethod("head", _, Nil, _, _, _, _),
+              Trees.InstanceMethod("tail", _, Nil, _, _, _, _),
+              sm @ Trees.StaticMethod("cons", _, _, _, _, _, _)
             ),
             _
           ) =>
-        assertEquals(d.variants.map(_.name), List("Only"))
-        assertEquals(c.body.length, 1)
-        assertEquals(e.members.length, 1)
-        assertEquals((s.mappings.length, b.mappings.length), (1, 1))
-      case other => fail(s"expected data, cap, effect and satisfies, got $other")
+        assertEquals(sm.params.map(_.name), List("h", "t"))
+      case other => fail(s"expected cap Sequencing with head, tail and static cons, got $other")
 
-  test("Rule 7.1.b: several members on one line, or more below one, are one P001"):
+  test("M4.2: cap extends another cap"):
+    single(parseClean("cap Optional extends Functor + Folding:\n    fn isDefined -> Boolean\n")) match
+      case Trees.CapDecl(
+            "Optional",
+            Nil,
+            Nil,
+            List(Trees.CapRef("Functor", None, _), Trees.CapRef("Folding", None, _)),
+            List(Trees.InstanceMethod("isDefined", Nil, Nil, Some(Trees.TypeRef("Boolean", None, _)), None, None, _)),
+            _
+          ) => ()
+      case other => fail(s"expected cap Optional extends Functor + Folding with isDefined, got $other")
+
+  test("M4.2: cap of-clause with multiple type params"):
+    single(parseClean("cap Sized of (Part, Size is Numeric):\n    fn size -> Size\n")) match
+      case Trees.CapDecl(
+            "Sized",
+            Nil,
+            List(Trees.TypeRef("Part", None, _), Trees.NamedAlias("Size", List(Trees.CapRef("Numeric", None, _)), _)),
+            _,
+            _,
+            _
+          ) => ()
+      case other => fail(s"expected cap Sized of (Part, Size is Numeric), got $other")
+
+  test("M4.2: empty cap (no `:` body)"):
+    single(parseClean("cap Locked\n")) match
+      case Trees.CapDecl("Locked", Nil, Nil, Nil, Nil, _) => ()
+      case other                                          => fail(s"expected single empty CapDecl, got $other")
+
+  test("M4.2: prop declaration in cap body"):
+    single(parseClean("cap Sorted:\n    prop sorted: true\n")) match
+      case Trees.CapDecl("Sorted", _, _, _, List(Trees.PropDecl("sorted", Trees.BoolLit(true, _), _)), _) => ()
+      case other => fail(s"expected cap Sorted with `prop sorted: true`, got $other")
+
+  test("M4.1: simple unit-only enum"):
+    single(parseClean("data Direction:\n    North\n    South\n    East\n    West\n")) match
+      case Trees.DataDecl("Direction", Nil, vs, Nil, _) =>
+        assertEquals(vs.map(v => (v.name, v.fields)), List("North", "South", "East", "West").map((_, Nil)))
+      case other => fail(s"expected single DataDecl, got $other")
+
+  test("M4.1: mixed-variants with fields and capability constraints"):
+    single(parseClean("data Color:\n    Red\n    Green\n    RGB(red: N is Numeric, green: N, blue: N)\n")) match
+      case Trees.DataDecl(
+            "Color",
+            Nil,
+            List(
+              Trees.DataVariant("Red", Nil, _),
+              Trees.DataVariant("Green", Nil, _),
+              Trees.DataVariant(
+                "RGB",
+                List(
+                  Trees.FieldDecl("red", Trees.NamedAlias("N", List(Trees.CapRef("Numeric", None, _)), _), None, _),
+                  Trees.FieldDecl("green", Trees.TypeRef("N", None, _), None, _),
+                  Trees.FieldDecl("blue", Trees.TypeRef("N", None, _), None, _)
+                ),
+                _
+              )
+            ),
+            Nil,
+            _
+          ) => ()
+      case other => fail(s"expected Red, Green and RGB(red: N is Numeric, green: N, blue: N), got $other")
+
+  test("M4.1: of-clause with single type param"):
+    single(parseClean("data Maybe of A:\n    Just(value: A)\n    Nothing\n")) match
+      case Trees.DataDecl("Maybe", List(Trees.TypeRef("A", None, _)), vs, Nil, _) =>
+        assertEquals(vs.map(_.name), List("Just", "Nothing"))
+      case other => fail(s"expected data Maybe of A, got $other")
+
+  test("M4.1: of-clause with paren tuple of type params"):
+    single(parseClean("data Tagged of (Tag, Value):\n    Tagged(value: Value)\n")) match
+      case Trees.DataDecl("Tagged", List(Trees.TypeRef("Tag", None, _), Trees.TypeRef("Value", None, _)), _, _, _) => ()
+      case other => fail(s"expected data Tagged of (Tag, Value), got $other")
+
+  test("M4.1: single-ctor sugar"):
+    single(parseClean("data Config(host: String, port: u16, debug: bool)\n")) match
+      case Trees.DataDecl(
+            "Config",
+            Nil,
+            List(
+              Trees.DataVariant(
+                "Config",
+                List(
+                  Trees.FieldDecl("host", Trees.TypeRef("String", None, _), None, _),
+                  Trees.FieldDecl("port", Trees.PrimitiveType("u16", _), None, _),
+                  Trees.FieldDecl("debug", Trees.PrimitiveType("bool", _), None, _)
+                ),
+                _
+              )
+            ),
+            Nil,
+            _
+          ) => ()
+      case other => fail(s"expected data Config with one variant Config, got $other")
+
+  test("M4.1: of-clause with OfValueParam (named value param + default)"):
+    single(parseClean("data Bounded of (N is Numeric, lo: N = 0, hi: N = 10):\n    Bounded(value: N)\n")) match
+      case Trees.DataDecl(
+            "Bounded",
+            List(
+              Trees.NamedAlias("N", List(Trees.CapRef("Numeric", None, _)), _),
+              Trees.FnParam("lo", Trees.TypeRef("N", None, _), Some(IntValue(0)), _),
+              Trees.FnParam("hi", Trees.TypeRef("N", None, _), Some(IntValue(10)), _)
+            ),
+            _,
+            _,
+            _
+          ) => ()
+      case other => fail(s"expected of (N is Numeric, lo: N = 0, hi: N = 10), got $other")
+
+  test("M4.1: recursive references in fields"):
+    single(parseClean("data Nat:\n    Zero\n    Succ(pred: Nat)\n")) match
+      case Trees.DataDecl(
+            "Nat",
+            Nil,
+            List(
+              Trees.DataVariant("Zero", Nil, _),
+              Trees.DataVariant("Succ", List(Trees.FieldDecl("pred", Trees.TypeRef("Nat", None, _), None, _)), _)
+            ),
+            Nil,
+            _
+          ) => ()
+      case other => fail(s"expected Zero and Succ(pred: Nat), got $other")
+
+  test("Rule 7.1.b: one member on the `:` line"):
+    val src =
+      """data One: Only
+        |cap Named: fn name -> String
+        |effect Abort: fn abort() -> !
+        |Box satisfies Show: fn show = "box"
+        |Box satisfies Named: fn name =
+        |    "box"
+        |""".stripMargin
+    topItems(parseClean(src)) match
+      case List(
+            Trees.DataDecl("One", Nil, List(Trees.DataVariant("Only", Nil, _)), Nil, _),
+            Trees.CapDecl(
+              "Named",
+              Nil,
+              Nil,
+              Nil,
+              List(Trees.InstanceMethod("name", Nil, Nil, Some(Trees.TypeRef("String", None, _)), None, None, _)),
+              _
+            ),
+            Trees.EffectDecl(
+              false,
+              "Abort",
+              Nil,
+              List(Trees.InstanceMethod("abort", Nil, Nil, Some(_: Trees.NeverType), None, None, _)),
+              _
+            ),
+            Trees.SatisfiesDecl(
+              "Box",
+              _,
+              List(Trees.InstanceMethod("show", _, _, _, _, Some(Trees.StringLit("box", _)), _)),
+              _
+            ),
+            Trees.SatisfiesDecl(
+              "Box",
+              _,
+              List(
+                Trees.InstanceMethod("name", _, _, _, _, Some(Trees.Block(List(Trees.StringLit("box", _)), _)), _)
+              ),
+              _
+            )
+          ) => ()
+      case other => fail(s"expected data, cap, effect and two satisfies, got $other")
+
+  test("Rule 7.1.b: several members on one line, or more below one, are one P001 at what follows the first member"):
     List(
-      "data Two: A B\n",
-      "data Two: A, B\n",
-      "effect E: fn a() -> () fn b() -> ()\n",
-      "effect E: fn a() -> ()\n    fn b() -> ()\n",
-      "Box satisfies Show: fn show = \"box\"\n    fn debug -> String =\n        \"b\"\n"
-    ).foreach { src =>
-      val pr = Parser.parse(SourceFile.fromString("<test>", src + "data After: A\n"))
-      assertEquals(pr.diagnostics.map(_.code), List(DiagCode.P001), src)
+      ("data Two: A B\n", 12, List("A")),
+      ("data Two: A, B\n", 11, List("A")),
+      ("effect E: fn a() -> () fn b() -> ()\n", 23, List("a")),
+      ("effect E: fn a() -> ()\n    fn b() -> ()\n", 27, List("a")),
+      ("Box satisfies Show: fn show = \"box\"\n    fn debug -> String =\n        \"b\"\n", 40, List("show"))
+    ).foreach { (src, at, members) =>
+      val pr = parseResult(src + "data After: A\n")
+      assertEquals(errorsAt(pr), List((DiagCode.P001, at)), src)
       assert(pr.diagnostics.head.message.contains("one-line body"), pr.diagnostics.toString)
-      pr.tree match
-        case Trees.CompilationUnit(List(_, d: Trees.DataDecl), _) => assertEquals(d.name, "After", src)
-        case other                                                => fail(s"expected two items, got $other")
+      val names = topItems(pr) match
+        case List(d: Trees.DataDecl, Trees.DataDecl("After", _, _, _, _))   => d.variants.map(_.name)
+        case List(e: Trees.EffectDecl, Trees.DataDecl("After", _, _, _, _)) =>
+          e.members.collect { case m: Trees.FnLike => m.name }
+        case List(s: Trees.SatisfiesDecl, Trees.DataDecl("After", _, _, _, _)) =>
+          s.mappings.collect { case m: Trees.FnLike => m.name }
+        case other => fail(s"expected a declaration then data After, got $other")
+      assertEquals(names, members, src)
     }
 
-  test("Rule 7.1.b: a `:` with no member is an error"):
-    val pr = Parser.parse(SourceFile.fromString("<test>", "data X:\ndata Y: A\n"))
-    assertEquals(pr.diagnostics.map(_.code), List(DiagCode.P013))
+  test("Rule 7.1.b: a `:` with no member is one P013 at the next line"):
+    val pr = parseResult("data X:\ndata Y: A\n")
+    assertEquals(
+      pr.diagnostics.map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.P013, 8, "expected a variant name or `prop`, got Newline"))
+    )
+    topItems(pr) match
+      case List(
+            Trees.DataDecl("X", Nil, Nil, Nil, _),
+            Trees.DataDecl("Y", Nil, List(Trees.DataVariant("A", Nil, _)), Nil, _)
+          ) =>
+        ()
+      case other => fail(s"expected an empty data X then data Y with variant A, got $other")
 
   test("Rule 7.1.a: `data` without a body is an empty type"):
-    val pr = Parser.parse(SourceFile.fromString("<test>", "data Metres\ndata Length of U: Length(v: u64)\n"))
-    assert(!pr.hasErrors, pr.diagnostics.toString)
-    pr.tree match
-      case Trees.CompilationUnit(List(m: Trees.DataDecl, _: Trees.DataDecl), _) =>
-        assertEquals((m.name, m.variants, m.props), ("Metres", Nil, Nil))
-      case other => fail(s"expected two DataDecls, got $other")
+    topItems(parseClean("data Metres\ndata Length of U: Length(v: u64)\n")) match
+      case List(Trees.DataDecl("Metres", Nil, Nil, Nil, _), _: Trees.DataDecl) => ()
+      case other => fail(s"expected an empty data Metres then data Length, got $other")
 
   test("`data X = …` and `data X { … }` are one P013 that shows the forms of a data body"):
     List("data X = A | B\n", "data X { a: u64 }\n", "data X of A =\n    | A\n    | B\n").foreach { src =>
-      val pr = Parser.parse(SourceFile.fromString("<test>", src + "data After: A\n"))
+      val pr = parseResult(src + "data After: A\n")
       assertEquals(pr.diagnostics.map(_.code), List(DiagCode.P013), src)
       assert(pr.diagnostics.head.message.contains("`:` or `(` after `data X`"), pr.diagnostics.toString)
       assert(pr.diagnostics.head.suggestion.exists(_.contains("`data X(field: T, ...)`")), pr.diagnostics.toString)
-      pr.tree match
-        case Trees.CompilationUnit(List(x: Trees.DataDecl, a: Trees.DataDecl), _) =>
-          assertEquals((x.name, a.name), ("X", "After"), src)
-        case other => fail(s"expected two DataDecls, got $other")
+      topItems(pr) match
+        case List(x: Trees.DataDecl, a: Trees.DataDecl) => assertEquals((x.name, a.name), ("X", "After"), src)
+        case other                                      => fail(s"expected two DataDecls, got $other")
     }
 
-  test("a declaration ends with its line: a second one on the line is one P001"):
+  test("a declaration ends with its line: a second one on the line, or an indented line below, is one P001"):
     List(
-      "data Metres data Other: A\n",
-      "cap Locked data X: A\n",
-      "fn f() -> u64 = 0 fn g() -> u64 = 1\n",
-      "data Metres\n    A\n"
-    ).foreach {
-      src =>
-        val pr = Parser.parse(SourceFile.fromString("<test>", src + "data After: A\n"))
-        assertEquals(pr.diagnostics.map(_.code), List(DiagCode.P001), src)
-        assert(pr.diagnostics.head.message.contains("the end of the line after a declaration"), pr.diagnostics.toString)
-        pr.tree match
-          case Trees.CompilationUnit(List(_, a: Trees.DataDecl), _) => assertEquals(a.name, "After", src)
-          case other                                                => fail(s"expected two items, got $other")
+      ("data Metres data Other: A\n", 12),
+      ("cap Locked data X: A\n", 11),
+      ("fn f() -> u64 = 0 fn g() -> u64 = 1\n", 18),
+      ("data Metres\n    A\n", 16)
+    ).foreach { (src, at) =>
+      val pr = parseResult(src + "data After: A\n")
+      assertEquals(errorsAt(pr), List((DiagCode.P001, at)), src)
+      assert(pr.diagnostics.head.message.contains("the end of the line after a declaration"), pr.diagnostics.toString)
+      topItems(pr) match
+        case List(Trees.DataDecl("Metres", Nil, Nil, Nil, _), Trees.DataDecl("After", _, _, _, _))            => ()
+        case List(Trees.CapDecl("Locked", Nil, Nil, Nil, Nil, _), Trees.DataDecl("After", _, _, _, _))        => ()
+        case List(Trees.FnDecl("f", _, Nil, _, _, Some(IntValue(0)), _), Trees.DataDecl("After", _, _, _, _)) => ()
+        case other => fail(s"$src: expected the first declaration then data After, got $other")
     }
 
-  test("a declaration with an error, or after an unclosed bracket, gets no second error for its line end"):
-    List("data X(a u64) junk\n", "fn f() -> u64 = g(\nfn h() -> u64 = 1\n").foreach { src =>
-      val pr = Parser.parse(SourceFile.fromString("<test>", src + "fn after() -> u64 = 0\n"))
-      assert(pr.hasErrors, src)
-      assert(!pr.diagnostics.exists(_.message.contains("after a declaration")), pr.diagnostics.toString)
-      pr.tree match
-        case Trees.CompilationUnit(items, _) =>
-          assertEquals(items.lastOption.collect { case f: Trees.FnDecl => f.sig.name }, Some("after"), src)
-        case other => fail(s"expected a compilation unit, got $other")
+  test(
+    "after a declaration's own error, the rest of its line is one top-level P002, also when a bracket runs onto the next line"
+  ):
+    List(
+      ("data X(a u64) junk\n", List((DiagCode.P001, 9), (DiagCode.P002, 14))),
+      ("fn f() -> u64 = g(\nfn h() -> u64 = 1\n", List((DiagCode.P002, 26)))
+    ).foreach { (src, expected) =>
+      val pr = parseResult(src + "fn after() -> u64 = 0\n")
+
+      /** Only the end is pinned: the errors inside the unclosed call are its argument list's own. */
+      assertEquals(errorsAt(pr).takeRight(expected.length), expected, src)
+      assertEquals(errorsAt(pr).count(_._1 == DiagCode.P001), expected.count(_._1 == DiagCode.P001), src)
+      assertEquals(topItems(pr).lastOption.collect { case f: Trees.FnDecl => f.sig.name }, Some("after"), src)
     }
