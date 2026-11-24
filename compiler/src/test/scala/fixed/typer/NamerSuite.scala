@@ -37,7 +37,9 @@ class NamerSuite extends munit.FunSuite:
     )
 
   test("M2: every example indexes without diagnostics"):
-    new java.io.File("examples").listFiles(_.getName.endsWith(".fixed")).sorted.foreach { f =>
+    val files = new java.io.File("examples").listFiles(_.getName.endsWith(".fixed")).sorted
+    assert(files.nonEmpty, "no examples found")
+    files.foreach { f =>
       assertEquals(index(SourceFile.fromPath(f.getPath))._2, Nil, f.getName)
     }
 
@@ -51,6 +53,11 @@ class NamerSuite extends munit.FunSuite:
     val (table, diags) = indexString("cap Functor of A:\n    fn map(f: A -> B) -> Self of B\n")
     assertEquals(diags, Nil)
     assert(triples(table).contains(("map", SymKind.Method, "(A -> B) -> Self of B")), triples(table))
+    assertEquals(
+      triples(table).count((n, k, _) => n == "A" && k == SymKind.TypeParam),
+      1,
+      "the member reuses the cap's A"
+    )
 
   test("Rule 4.1: re-binding an enclosing variable is an error"):
     val (_, diags) = indexString("cap C of (N is Numeric):\n    fn f(x: N is Ord) -> N\n")

@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.parsing.Parser
-import fixed.util.{DiagCode, SourceFile}
+import fixed.util.{DiagCode, Diagnostic, SourceFile}
 
 /** Effect rows (`docs/plans/phase-3.2-effects.md`): declared-row checks, ambient pass-through,
   * handler subtraction, coverage and abortive `resume`.
@@ -10,19 +10,24 @@ class EffectsSuite extends munit.FunSuite:
 
   private val ask = "effect Ask:\n    fn ask(prompt: String) -> u64\n"
 
-  /** Diagnostic codes of a whole unit after `TyperPhase`, errors and warnings alike. */
-  private def codes(code: String): List[DiagCode] =
+  /** Diagnostics of a whole unit after `TyperPhase`, errors and warnings alike. */
+  private def diags(code: String): List[Diagnostic] =
     val unit = Parser.parse(SourceFile.fromString("<unit>", code))
     assert(!unit.hasErrors, unit.diagnostics)
     val (table, namerDiags) = Namer.index(unit.tree)
-    TyperPhase.typeBodies(unit.tree, table).report(namerDiags).diags.map(_.code)
+    TyperPhase.typeBodies(unit.tree, table).report(namerDiags).diags
+
+  private def codes(code: String): List[DiagCode] = diags(code).map(_.code)
 
   test("an operation performs its effect; the body must declare it"):
     assertEquals(codes(ask + "fn f() -> u64 with Ask = Ask.ask(\"q\")\n"), Nil)
     assertEquals(codes(ask + "fn f() -> u64 = Ask.ask(\"q\")\n"), List(DiagCode.T015))
 
   test("a declared effect never performed is a warning"):
-    assertEquals(codes(ask + "fn f() -> u64 with Ask = 1\n"), List(DiagCode.E081))
+    assertEquals(
+      diags(ask + "fn f() -> u64 with Ask = 1\n").map(d => (d.code, d.isError)),
+      List((DiagCode.E081, false))
+    )
 
   test("a call performs the callee's declared row"):
     val decls = ask + "fn f() -> u64 with Ask = Ask.ask(\"q\")\n"
@@ -38,7 +43,11 @@ class EffectsSuite extends munit.FunSuite:
     val decls = ask + "effect Other:\n    fn other -> u64\n" +
       "fn run(f: () -> u64 with Ask) -> u64 =\n    handle f():\n        Ask.ask(p) => resume(1)\n"
     assertEquals(codes(decls + "fn g() -> u64 = run(() -> Ask.ask(\"q\"))\n"), Nil)
-    assertEquals(codes(decls + "fn g() -> u64 = run(() -> Other.other)\n"), List(DiagCode.T015))
+    val other = decls + "fn g() -> u64 = run(() -> Other.other)\n"
+    assertEquals(
+      diags(other).map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.T015, other.indexOf("() -> Other"), "effect Other is not declared by the expected function type"))
+    )
 
   test("handle removes the effects its clauses name, and passes the rest"):
     val decls = ask + "effect Other:\n    fn other -> u64\n"
@@ -73,9 +82,12 @@ class EffectsSuite extends munit.FunSuite:
 
   test("a name that std.io does not declare is one T001 at the `use`; an unknown module stays an opaque import"):
     val main = "fn main() -> () with Consle =\n    Consle.printLine(\"x\")\n"
-    assertEquals(codes("use std.io.Consle\n" + main), List(DiagCode.T001))
+    assertEquals(diags("use std.io.Consle\n" + main).map(d => (d.code, d.span.start)), List((DiagCode.T001, 0)))
     assertEquals(codes("use std.io.{Console, Consle}\nfn f() -> u64 = 0\n"), List(DiagCode.T001))
-    assertEquals(codes("use acme.Consle\nfn f() -> () = Consle.printLine(\"x\")\n"), List(DiagCode.T005))
+    assertEquals(
+      diags("use acme.Consle\nfn f() -> () = Consle.printLine(\"x\")\n").map(d => (d.code, d.isError, d.message)),
+      List((DiagCode.T005, false, "`Consle.printLine` is not supported by the typer yet"))
+    )
 
   test("a row variable carries a callback's other effects to the receiver's row (Rule E8.2)"):
     val decls = ask + "effect Other:\n    fn other -> u64\n" +

@@ -27,6 +27,8 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
        |cap Container extends Folding
        |cap Ring extends Numeric
        |fn uses(n: N is Ring, c: C is Container) -> u64 = 0
+       |cap Tagged extends Concat
+       |bool satisfies Tagged
        |""".stripMargin
 
   private val state: TyperState =
@@ -47,6 +49,7 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
     assert(holds(tref("String"), "Concat"))
     assert(holds(tref("String"), "Eq"))
     assert(!holds(tref("String"), "Folding"))
+    assert(holds(Type.PrimType("bool"), "Concat"), "bool satisfies Tagged, which extends Concat")
 
   test("capability arguments must match the satisfying type's element"):
     assert(holds(tref("List", u64), "Folding", u64))
@@ -145,7 +148,7 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
     )
     assertEquals(typedUnit(program("u64")).diags, Nil)
 
-  test("Ord's compare is found by name on a data value that derives Ord, and needs Ord there or on a type parameter"):
+  test("Ord's compare: found by name on a deriving data value, needs Ord; lt is not an instance member"):
     val ok =
       "data P:\n    P(a: u64)\nfn f(x: P, y: P) -> bool = x.compare(y).fold(() -> true, () -> false, () -> false)\n"
     assertEquals(typedUnit(ok).diags, Nil)
@@ -196,7 +199,8 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
     wrong.foreach { case (code, (at, c, message)) =>
       val ds = typedUnit(d + code).diags.filter(_.isError).map(x => (x.code, x.span.start, x.message))
       assertEquals(ds.filter(_._1 == c), List((c, (d + code).indexOf(at), message)), code)
-      assertEquals(ds.size, if at == "P of A" || at == "P of (B, A)" then 2 else 1, code)
+      val second = Map("P of A" -> List(DiagCode.T002), "P of (B, A)" -> List(DiagCode.T010)).getOrElse(at, Nil)
+      assertEquals(ds.map(_._1).diff(List(c)), second, code)
     }
 
     /** `Self`, the data type at its parameters (`B` is `P`'s `Part`), `Part`, the requirement's type

@@ -7,7 +7,8 @@ import fixed.{CompilationUnit, Compiler}
   * is accepted when its recursion is structural (every call passes, in one position, a strict
   * sub-value of that parameter bound by a pattern) or when its row has `Diverge`; otherwise it is
   * T027, at the first call of the cycle in its first function, with the ways out, the fitting one
-  * first. Each rejected shape has an accepted twin.
+  * first; a cycle through the table of `Self` in a capability's default bodies is T028 (Rule 7.4.j),
+  * and a cycle too large for the check of structural recursion is T005 (a limit of the compiler).
   */
 class TotalitySuite extends munit.FunSuite:
   import TotalitySuite.*
@@ -15,6 +16,10 @@ class TotalitySuite extends munit.FunSuite:
   private val list = "data L:\n    E\n    C(h: u64, t: L)\n\n"
 
   private def at(src: String, call: String): Int = src.indexOf(call)
+
+  /** The hint for `fn` that names `with Diverge` first. */
+  private def divergeFirst(fn: String): String =
+    s"`$fn` does not recurse on a part of a parameter: declare `with Diverge`"
 
   /** The first way out the hint names. */
   private def first(d: Diagnostic): String = d.suggestion.getOrElse("").split(". Other ways out").head
@@ -60,7 +65,7 @@ class TotalitySuite extends munit.FunSuite:
     val src = "fn sum(n: u64, acc: u64) -> u64 with Overflow = if n == 0: acc else: sum(n - 1, acc + n)\n"
     val List(d) = rejected(src): @unchecked
     assertEquals((d.message, d.span.start), ("`sum` calls itself", at(src, "sum(n - 1")))
-    assert(first(d).contains("declare `with Diverge`"), d)
+    assert(first(d).startsWith(divergeFirst("sum")), d)
     accepted(src.replace("with Overflow =", "with Diverge + Overflow ="))
     accepted(
       "fn sum(n: Nat, acc: u64) -> u64 with Overflow =\n    match n:\n        Nat.Zero => acc\n        Nat.Succ(k) => sum(k, acc + 1)\n"
@@ -75,7 +80,7 @@ class TotalitySuite extends munit.FunSuite:
   test("a `-> !` function that calls itself needs Diverge"):
     val src = "fn spin(n: u64) -> ! with Overflow = spin(n + 1)\n"
     val List(d) = rejected(src): @unchecked
-    assert(first(d).contains("`with Diverge`"), d)
+    assert(first(d).startsWith(divergeFirst("spin")), d)
     accepted(src.replace("with Overflow =", "with Diverge + Overflow ="))
 
   test("a call on the whole parameter is not structural"):
@@ -83,7 +88,7 @@ class TotalitySuite extends munit.FunSuite:
       "fn loop(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + loop(xs)\n        L.E => 0\n"
     val List(d) = rejected(src): @unchecked
     assertEquals(d.span.start, at(src, "loop(xs)"))
-    assert(first(d).contains("`with Diverge`"), d)
+    assert(first(d).startsWith(divergeFirst("loop")), d)
 
   test("sub-values in different positions in two calls are not structural"):
     val src = list +
@@ -160,10 +165,9 @@ class TotalitySuite extends munit.FunSuite:
   test("a call through a capability table, a closure received, or a local of the same name is no edge"):
     accepted(
       "data T:\n    Leaf\n    N(l: T)\n\nT satisfies Show:\n    fn show() = shown(self)\n\n" +
-        "fn shown(x: X is Show) -> String = x.show()\n\nfn twice(f: u64 -> u64, x: u64) -> u64 = f(f(x))\n"
+        "fn shown(x: X is Show) -> String = x.show()\n\nfn twice(twice: u64 -> u64, x: u64) -> u64 = twice(twice(x))\n"
     )
     accepted("fn f(n: u64) -> u64 with Overflow =\n    let f = (i: u64) -> i + 1\n    f(n)\n")
-    accepted("fn main() -> () = ()\n")
 
   test("a pipe passes its left side first; an or-pattern binds a sub-value only if both sides do"):
     accepted(list +
@@ -173,6 +177,9 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(rejected(swapped).map(_.message), List("`f` calls itself"))
     val or = list + "fn f(a: L) -> u64 =\n    match a:\n        L.C(_, t) | t => f(t)\n"
     assertEquals(rejected(or).map(_.message), List("`f` calls itself"))
+    accepted(
+      "data A:\n    X(t: A)\n    Y(t: A)\n    Z\n\nfn f(a: A) -> u64 =\n    match a:\n        A.X(t) | A.Y(t) => f(t)\n        A.Z => 0\n"
+    )
 
   test("a static satisfies body that calls itself is an edge"):
     val src = "cap Mk:\n    Self.fn mk(n: u64) -> Self\n\ndata D:\n    D(n: u64)\n\n" +
@@ -275,10 +282,13 @@ class TotalitySuite extends munit.FunSuite:
 
   test("a call on another value bounded by the capability is not through `self`"):
     accepted("cap Sz:\n    fn sz() -> u64\n    fn plus(x: T is Sz) -> u64 with Overflow = x.sz() + self.sz()\n")
+    accepted("cap Sz:\n    fn sz() -> u64 = 1\n    fn plus(x: T is Sz) -> u64 = x.plus(x)\n")
     accepted("cap Sz:\n    fn sz() -> u64 = 1\n    fn plus(x: is Sz) -> u64 = x.plus(x)\n")
 
-  test("a satisfies body that calls the same member on `self` is T027, for data, generic data and scalars"):
+  test("a satisfies body calling its own member on a `Self` value is T027 (data, generic data, scalars)"):
     val q = "cap Q:\n    fn q(o: Self) -> u64\n\n"
+    val plain = q + "data V:\n    V(n: u64)\n\nV satisfies Q:\n    fn q(o: Self) -> u64 = self.q(o)\n"
+    assertEquals(rejected(plain).map(_.message), List("`V.q` calls itself"))
     val data = q + "data W of A:\n    W(a: A)\n\nW satisfies Q:\n    fn q(o: Self) -> u64 = o.q(self)\n"
     assertEquals(rejected(data).map(_.message), List("`W.q` calls itself"))
     val scalar = q + "i64 satisfies Q:\n    fn q(o: Self) -> u64 = self.q(o)\n"

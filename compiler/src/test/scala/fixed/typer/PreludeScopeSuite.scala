@@ -30,8 +30,11 @@ class PreludeScopeSuite extends munit.FunSuite, TyperTestSupport:
     assert(s.constructors.exists((_, d, _) => table(d).name == "prelude.Maybe"), s.constructors)
 
   test("a program's own cap Show is not derived: a data type without a body for show lacks it"):
-    val (_, _, s) = typed("cap Show:\n    fn show -> String\ndata Box:\n    Empty\nBox satisfies Show\n")
-    assertEquals(s.diags.map(_.code), List(DiagCode.T010))
+    val code = "cap Show:\n    fn show -> String\ndata Box:\n    Empty\nBox satisfies Show\n"
+    assertEquals(
+      typed(code)._3.diags.map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.T010, code.indexOf("Box satisfies Show"), "Box does not satisfy Show: missing show"))
+    )
 
   test("a member of the program's capability shadows the prelude's member of the same name"):
     val (tree, table, s) =
