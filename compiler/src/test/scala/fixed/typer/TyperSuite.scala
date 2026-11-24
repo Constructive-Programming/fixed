@@ -711,3 +711,17 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       codes(typedUnit(nel + "fn grow(x: u64, n: Nel of u64) -> Nel of u64 = Sequencing.cons(x, n)\n")),
       List(DiagCode.T002)
     )
+
+  test("a member body sees the capability's type parameters and the member's own by name (Rule 6.1.1)"):
+    val default = "cap Keep of E:\n    fn keep(d: E, b: B) -> E =\n        let f = (x: E) -> x\n" +
+      "        let g = (y: B) -> y\n        f(g(b))\n"
+    assertEquals(
+      typedUnit(default).diags.map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.T002, default.indexOf("g(b)"), "expected E, got B"))
+    )
+    val satisfying = "cap Pick:\n    fn pick(a: B, n: u64) -> B\ndata D:\n    D(n: u64)\nD satisfies Pick:\n" +
+      "    fn pick(a: B, n: u64) -> B =\n        let f = (x: B) -> x\n        f(n)\n"
+    assertEquals(
+      typedUnit(satisfying).diags.map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.T002, satisfying.lastIndexOf("n)"), "expected B, got u64"))
+    )

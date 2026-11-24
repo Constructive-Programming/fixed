@@ -709,26 +709,20 @@ object Typer:
       s1.checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, runtime = main))
     }
 
-  /** A method body whose parameter types come from elsewhere (a capability's signature): `locals`
-    * become `Local` bindings (with `self`), `scoped` are type variables already in the table.
+  /** Method `fn`'s body against `sig`, whose parameter types come from elsewhere (a capability's
+    * signature): `locals` become `Local` bindings (with `self`) over the scope `ctx`.
     */
-  def typedMethodBody(
-      s: TyperState,
-      body: Tree,
-      owner: fixed.core.SymbolId,
-      locals: List[(String, Type)],
-      scoped: List[(String, fixed.core.SymbolId)],
-      ret: Type,
-      fx: EffectRow,
-      name: String
+  def typedMethodBody(s: TyperState, fn: Trees.FnLike, locals: List[(String, Type)], sig: Type.ArrowType)(using
+      ctx: Context
   ): TyperState =
-    val start = Context(scoped.toMap, s.symbols.scope, owner)
-    val (s1, ctx) = locals.foldLeft((s, start)) { case ((si, ci), (name, t)) =>
-      val (table, id) = si.symbols.enter(name, owner, SymKind.Local, t, body.span)
-      (si.copy(symbols = table), ci.bind(name, id))
+    fn.body.fold(s) { body =>
+      val (s1, inner) = locals.foldLeft((s, ctx)) { case ((si, ci), (name, t)) =>
+        val (table, id) = si.symbols.enter(name, ctx.owner, SymKind.Local, t, body.span)
+        (si.copy(symbols = table), ci.bind(name, id))
+      }
+      val (s2, row) = typedResult(s1, body, Some(sig.rhs), s1.unifier.resolve(sig.rhs) == Type.NeverType)(using inner)
+      s2.checkRow(RowCheck(row, sig.fx, fn.name, body.span, unused = false, runtime = false))
     }
-    val (s2, row) = typedResult(s1, body, Some(ret), s1.unifier.resolve(ret) == Type.NeverType)(using ctx)
-    s2.checkRow(RowCheck(row, fx, name, body.span, unused = false, runtime = false))
 
   /** A function or method body against its result `ret`, and the effects it performs. Under a result `!`
     * written in the signature (`diverges`), the body must be of type `!` (§5.6): it is typed for itself,

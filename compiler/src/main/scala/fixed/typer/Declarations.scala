@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Denotation, SymKind, SymbolId, Type, render}
+import fixed.core.{Context, Denotation, SymKind, SymbolId, Type, render}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Declaration-level capability checks (`docs/plans/phase-3.1-capability-closure.md` §3.2, §3.5),
@@ -64,9 +64,8 @@ object Declarations:
       else if seen(name) then (si.error(DiagCode.T014, m.span, s"$name is mapped more than once"), seen)
       else
         val si1 = m match
-          case Trees.ConstructorMapping(variant, _, span) =>
-            constructor(si, d.typeName, variant, requirements(name), span)
-          case _ => si
+          case c: Trees.ConstructorMapping => constructor(si, d.typeName, c, requirements(name))
+          case _                           => si
         (si1, seen + name)
     }
     val written = d.mappings.collect { case fn: Trees.StaticMethod if fn.body.isDefined => fn.name }
@@ -113,11 +112,12 @@ object Declarations:
       .filter(e => needed(e.cap) && (e.member.kind == SymKind.Method || e.cap != cap))
       .map(_.member).filterNot(defined).map(_.name).distinct.sorted
 
-  /** `Variant as req`: the variant's fields unify with the requirement's parameters, `Self` being
-    * the satisfying data type and `Part` its element type.
+  /** `Variant as req`, written in `typeName`'s `satisfies`: the variant's fields unify with the
+    * requirement's parameters, `Self` being the satisfying data type and `Part` its element type.
     */
-  private def constructor(s: TyperState, typeName: String, variant: String, req: Denotation, span: Span)
+  private def constructor(s: TyperState, typeName: String, mapping: Trees.ConstructorMapping, req: Denotation)
       : TyperState =
+    val (variant, span) = (mapping.variant, mapping.span)
     s.symbols.dataNamed(typeName) match
       case None       => s
       case Some(data) =>
@@ -175,7 +175,8 @@ object Declarations:
     withBodies(s, d.body) { (si, fn, kind) =>
       si.symbols.membersOf(cap).find(m => m.kind == kind && m.name == fn.name).fold(si) { m =>
         val sub = Members.Subst(Members.Subst.of(Nil, Nil), Set.empty, Some(self), None)
-        memberBody(si, fn, m, sub, cap, params, Option.when(kind == SymKind.Method)(self), satisfying = false)
+        given Context = scope(si, cap, params ++ si.symbols.typeParamsOf(m.id))
+        memberBody(si, m, sub)(method(_, fn, _, Option.when(kind == SymKind.Method)(self)))
       }
     }
 
@@ -200,7 +201,10 @@ object Declarations:
           case Some(e) =>
             val sub = Members.Subst(Members.Subst.of(Nil, Nil), Set(e.cap), Some(self), part)
             val si1 = fn.params.foldLeft(si)((sj, p) => sj.reservedName(p.name, p.span))
-            memberBody(si1, fn, e.member, sub, cap, Nil, Option.when(kind == SymKind.Method)(self), satisfying = true)
+            given Context = scope(si1, cap, si1.symbols.typeParamsOf(e.member.id))
+            memberBody(si1, e.member, sub) { (sj, sig) =>
+              method(conform(sj, fn, sub, sig), fn, sig, Option.when(kind == SymKind.Method)(self))
+            }
       }
     }
 
@@ -260,23 +264,16 @@ object Declarations:
       Satisfaction.checkWritten(si, si.unifier.zonk(w), span)
     }
 
-  /** A body of capability member `m`, typed against its signature under `sub`. The member's own
-    * type parameters stay rigid; their bounds, instantiated under the same `sub` (`Self`, `Part`,
-    * the capability's arguments), hold while the body is typed: for member lookup and satisfaction
-    * (`TyperState.rigidBounds`) and for unification (`Unifier.paramBounds`). The signature and the
-    * bounds are instantiated as one tuple so that both get the same fresh variables. A
-    * `satisfying` body's written types must fit the signature ([[conform]]).
+  /** A body of capability member `m`, typed by `typed` against `m`'s signature under `sub`. The
+    * member's own type parameters stay rigid; their bounds, instantiated under the same `sub`
+    * (`Self`, `Part`, the capability's arguments), hold while the body is typed: for member lookup
+    * and satisfaction (`TyperState.rigidBounds`) and for unification (`Unifier.paramBounds`). The
+    * signature and the bounds are instantiated as one tuple so that both get the same fresh
+    * variables. A `satisfies` body's `typed` first checks its written types against the signature
+    * ([[conform]]).
     */
-  private def memberBody(
-      s: TyperState,
-      fn: Trees.FnLike,
-      m: Denotation,
-      sub: Members.Subst,
-      cap: SymbolId,
-      scoped: List[SymbolId],
-      self: Option[Type],
-      satisfying: Boolean
-  ): TyperState =
+  private def memberBody(s: TyperState, m: Denotation, sub: Members.Subst)(typed: (TyperState, Type) => TyperState)
+      : TyperState =
     val params = s.symbols.typeParamsOf(m.id)
     val bounds = params.map(p => Type.IsBound(Members.boundsOf(s.symbols, p)))
     val (s1, Type.TupleType(sig :: instantiated)) =
@@ -286,10 +283,14 @@ object Declarations:
     })
     val declared = s1.unifier.paramBounds
     val inBody = s1.unifier.copy(paramBounds = p => rigid.getOrElse(p.toInt, declared(p)))
-    val inRigid = s1.copy(rigidBounds = rigid, unifier = inBody)
-    val typed =
-      method(if satisfying then conform(inRigid, fn, sub, sig) else inRigid, fn, sig, cap, scoped ++ params, self)
-    typed.copy(rigidBounds = rigid.empty, unifier = typed.unifier.copy(paramBounds = declared))
+    val done = typed(s1.copy(rigidBounds = rigid, unifier = inBody), sig)
+    done.copy(rigidBounds = rigid.empty, unifier = done.unifier.copy(paramBounds = declared))
+
+  /** The scope of a body of a member of capability `cap`: the type variables `params` over the
+    * top-level scope.
+    */
+  private def scope(s: TyperState, cap: SymbolId, params: List[SymbolId]): Context =
+    Context(params.map(p => s.symbols(p).name -> p).toMap, s.symbols.scope, cap)
 
   /** Fold `f` over the methods in `items` that have a body, with their member kind. */
   private def withBodies(s: TyperState, items: List[Tree])(f: (TyperState, Trees.FnLike, SymKind) => TyperState)
@@ -300,17 +301,12 @@ object Declarations:
       case (si, _)                                           => si
     }
 
-  /** Type `fn`'s body against `sig`: its parameters take `sig`'s parameter types by position. */
-  private def method(
-      s: TyperState,
-      fn: Trees.FnLike,
-      sig: Type,
-      owner: SymbolId,
-      scoped: List[SymbolId],
-      self: Option[Type]
-  ): TyperState =
+  /** Type `fn`'s body against `sig`: its parameters take `sig`'s parameter types by position, and
+    * a method's `self` is `self`.
+    */
+  private def method(s: TyperState, fn: Trees.FnLike, sig: Type, self: Option[Type])(using Context): TyperState =
     sig match
-      case Type.ArrowType(lhs, ret, fx) =>
+      case arrow @ Type.ArrowType(lhs, _, _) =>
         val params = Members.params(lhs)
         if params.size != fn.params.size then
           s.error(
@@ -318,18 +314,7 @@ object Declarations:
             fn.span,
             s"${fn.name} takes ${params.size} parameter(s), this definition ${fn.params.size}"
           )
-        else
-          val locals = fn.params.map(_.name).zip(params) ++ self.map("self" -> _)
-          fn.body.fold(s)(Typer.typedMethodBody(
-            s,
-            _,
-            owner,
-            locals,
-            scoped.map(p => s.symbols(p).name -> p),
-            ret,
-            fx,
-            fn.name
-          ))
+        else Typer.typedMethodBody(s, fn, fn.params.map(_.name).zip(params) ++ self.map("self" -> _), arrow)
       case _ => s
 
   /** Rule 6.2: a member name a capability inherits from two parents, without declaring it itself,
