@@ -46,19 +46,20 @@ final class EmitLLVM(
   def program(fns: List[Fn]): String =
     entries ++= Core.indirectEntries(fns)
     signatures ++= fns.map(f => f.name -> f)
-    val bodies = fns.map(f => emitting.withValue(f.name)(function(f, slots = entries(f.name)))).mkString("\n")
+    val bodies = fns.map(f => emitting.withValue(f.name)(function(f))).mkString("\n")
     val globals = strings.map((s, name) => stringGlobal(name, s)).mkString + statics.values.mkString
     val decls = (EmitLLVM.always ++ declared.values).mkString("\n")
     s"$globals\n$decls\n\n$bodies"
 
-  /** Emit `fn`. When `slots` is set, `fn` is a closure's code or a table entry: every parameter
+  /** Emit `fn`. When it is an indirect entry ([[Core.indirectEntries]]), a closure's code or a table entry, every parameter
     * after the closure or table, and the result, is an `i64` slot (Rule CM3.3(3)), so it narrows
     * its parameters on entry and widens its result. Otherwise a call of `fn` in tail position in
     * its own body is a jump to the `loop` block, whose phis take the new parameters: the native
     * stack stays bounded however often `fn` calls itself so (a derived `unfold` or `map` of linear
     * data, built by `Generated.loopStep`, and a derived `fold` or `para` of it, `Generated.foldDown`).
     */
-  private def function(fn: Fn, slots: Boolean): String =
+  private def function(fn: Fn): String =
+    val slots = entries(fn.name)
     out.clear()
     aliases.clear()
     jumps.clear()
@@ -454,10 +455,11 @@ final class EmitLLVM(
       line(s"  %${x.name} = $instr")
       label
     (op, t) match
-      case (PrimOp.Checked(inner, at, overflow, zero), CType.Int(bits, signed)) =>
-        checkedOp(x, inner, at, overflow, zero, args, bits, signed, label)
-      case (PrimOp.Saturating(inner, at), CType.Int(bits, signed)) =>
-        checkedOp(x, inner, at, false, inner == PrimOp.Div, args, bits, signed, label, saturate = true)
+      case (c: PrimOp.Checked, intType: CType.Int) => checkedOp(x, c, args, intType, label)
+
+      /** Saturating: no overflow check, but a zero divisor still aborts. */
+      case (PrimOp.Saturating(inner, at), intType: CType.Int) =>
+        checkedOp(x, PrimOp.Checked(inner, at, false, inner == PrimOp.Div), args, intType, label, saturate = true)
       case (PrimOp.Saturating(inner, _), _)                => prim(x, inner, args, label)
       case (PrimOp.Checked(inner, _, _, _), _)             => prim(x, inner, args, label)
       case (PrimOp.Div | PrimOp.Rem, CType.Int(_, signed)) =>
@@ -478,29 +480,27 @@ final class EmitLLVM(
       case (PrimOp.Eq | PrimOp.Ne, CType.Unit) => emit(s"icmp ${if op == PrimOp.Eq then "eq" else "ne"} i8 0, 0")
       case _                                   => emit(s"${EmitLLVM.instruction(op, t)} $ty $ops")
 
-  /** `x = op(args)` on `bits`-bit integers with the checks `overflow` (Rule E3.6.b: the result is
-    * out of range, `MIN / -1`, a narrowing `fromI64`) and `zero` (a zero divisor); each failure
-    * branches to the abort with kind 0 or 1 and position `at` (none: the one `fx_arith_at` set).
-    * With `saturate`, a result out of range is the nearest bound instead (Rule E3.6.i).
+  /** `x = c.op(args)` on integers of type `intType` with the checks `c.overflow` (Rule E3.6.b: the
+    * result is out of range, `MIN / -1`, a narrowing `fromI64`) and `c.zero` (a zero divisor); each
+    * failure branches to the abort with kind 0 or 1 and position `c.at` (none: the one `fx_arith_at`
+    * set). With `saturate`, a result out of range is the nearest bound instead (Rule E3.6.i).
     */
   private def checkedOp(
       x: Var,
-      op: PrimOp,
-      at: String,
-      overflow: Boolean,
-      zero: Boolean,
+      c: PrimOp.Checked,
       args: List[Atom],
-      bits: Int,
-      signed: Boolean,
+      intType: CType.Int,
       label: String,
       saturate: Boolean = false
   ): String =
+    val PrimOp.Checked(op, at, overflow, zero) = c
+    val CType.Int(bits, signed) = intType
     val n = ids.next()
     val ty = s"i$bits"
     val List(a, b) = (args.map(operand) :+ "").take(2): @unchecked
     val where = if at.isEmpty then "null" else operand(Atom.StrC(at))
     val min = if signed then -(BigInt(1) << (bits - 1)) else BigInt(0)
-    val max = if signed then (BigInt(1) << (bits - 1)) - 1 else EmitLLVM.twosComplement((BigInt(1) << bits) - 1, bits)
+    val max = (BigInt(1) << (bits - 1)) - 1
     val blocks = mutable.ListBuffer(label)
     def guard(cond: String, kind: Int): Unit =
       val k = ids.next()
@@ -682,9 +682,9 @@ object EmitLLVM:
   def linkage(interface: Boolean): String = if interface then "" else "internal "
 
   /** A user function's LLVM name, quoted: instance names carry type arguments. */
-  def user(name: String): String = s"@\"fx_u_$name\""
+  private def user(name: String): String = s"@\"fx_u_$name\""
 
-  def llType(t: CType): String =
+  private def llType(t: CType): String =
     t match
       case CType.Int(bits, _)                        => s"i$bits"
       case CType.Float(32)                           => "float"
@@ -728,9 +728,9 @@ object EmitLLVM:
       case _         => s + "ge"
 
   /** `v` as the signed decimal LLVM expects for an `i<bits>` constant (wrapping, slice §7.6). */
-  def twosComplement(v: BigInt, bits: Int): BigInt =
+  private def twosComplement(v: BigInt, bits: Int): BigInt =
     val m = v.mod(BigInt(1) << bits)
     if m >= (BigInt(1) << (bits - 1)) then m - (BigInt(1) << bits) else m
 
   /** LLVM's exact hexadecimal form of a floating-point constant. */
-  def hexDouble(d: Double): String = f"0x${java.lang.Double.doubleToRawLongBits(d)}%016X"
+  private def hexDouble(d: Double): String = f"0x${java.lang.Double.doubleToRawLongBits(d)}%016X"
