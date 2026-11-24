@@ -520,7 +520,18 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       "    three(a, b, c) + three(a, b, L.E) + three(a, L.E, c) + three(L.E, b, c) + three(L.E, L.E, L.E)\n" +
       "        + first(a) + first(b) + first(c)\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(drive(L.C(1, L.E), L.C(2, L.E), L.C(3, L.E)).show())\n"
-    check("cap_copy", src, "33\n")
+
+    /** `drive`'s first call uses its arguments again later, so it calls the shared `three` in every
+      * mode. At budget 16 only the clones for the last two calls fit, so the middle two call the
+      * shared version too. Each list says, per call, whether it calls the shared `three`.
+      */
+    val tight = Mode(budget = 16)
+    val _ = check("cap_copy", src, "33\n", in = modes :+ tight)
+    val threes = (m: Mode) =>
+      val drive = Native.definitions(ir("cap_copy", src, m))("@\"fx_u_drive\"")._2
+      "call i64 @\"fx_u_three([^\"]*)\"".r.findAllMatchIn(drive).map(_.group(1).isEmpty).toList
+    assertEquals(threes(Mode.Default), List(true, false, false, false, false))
+    assertEquals(threes(tight), List(true, true, true, false, false))
 
   test("a shared value passed to a fip function is copied by its shared entry, and the copy freed (Rule CM5.5)"):
     val src = header + "data L:\n    E\n    C(h: u64, t: L)\n\n" +
@@ -552,8 +563,15 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       "        match r:\n            Pair.P(s, n) => Console.printLine(s)\n    else:\n        Console.printLine(\"no\")\n" +
       "    let t = Pair.P(\"e\".concat(\"f\"), 9)\n    match t:\n        Pair.P(s, n) => Console.printLine(s)\n"
     val counts = check("reuse_after_branch", src, "ab7\ncd\nef\n")
-    modes.foreach(m =>
-      assert(counts(m)("reuse_excl") + counts(m)("reuse_test_pass") >= 1, s"$m: swap reuses no cell: ${counts(m)}")
+    assertEquals(
+      sites(counts(Mode.Default)),
+      List(1L, 0L, 0L, 0L),
+      "swap reuses its argument's cell without a test, once"
+    )
+    assertEquals(
+      sites(counts(Mode.NoSpecialise)),
+      List(0L, 1L, 0L, 2L),
+      "--no-specialise: swap reuses the cell once its rc test passes; 2 calls through a witness"
     )
 
   test("an exclusive value captured by a closure called twice is not overwritten (3.4.M6)"):
@@ -686,6 +704,10 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val counts = Native.counters(err)
     assertEquals(counts.get("allocs"), counts.get("frees"), err)
     assert(counts("wops") > 0, "the String call runs the baseline version")
+    val callers = Native.definitions(ir("one_clone", src, one)).filterNot(_._1.startsWith("@\"fx_u_pick"))
+    val calls =
+      callers.values.flatMap(d => "call \\S+ @\"fx_u_(pick[^\"]*)\"".r.findAllMatchIn(d._2).map(_.group(1))).toSet
+    assertEquals(calls, Set("pick", "pick[i64]"), "main's String call goes to the baseline, its i64 calls to the clone")
 
   test("one baseline version of a Numeric function runs at u8 and at i64; comparisons follow the sign (4.1.M7b)"):
     val src = header + "fn grow(x: N is Numeric) -> N with Overflow = x * 2 + 100\n\n" +
