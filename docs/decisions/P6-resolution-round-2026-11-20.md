@@ -668,3 +668,9 @@ against this branch; the owner decides the integration one point at a time.
   the cost of the new closure layout (code pointers leave the payload for a static pair, one more
   load on a call of an unknown closure), wasm becomes a second lane of the benchmark runner for
   the counters, and its tests may skip only where the SDK is absent; CI has it. Being built.
+- **`amdgcn` GPU target** (owner's choice "B"): the commit of the other session is integrated as
+  it is, with its own device runtime, after the wasm target; the runtime functions that this
+  branch emits and the device runtime lacks (about 18: the arithmetic panics with a position,
+  `fx_clone`, holes, guarded reuse, the witnesses by width, float parsing, `trim`) are ported to
+  it, and every file keeps its score of 10. The cost is known and accepted: a change of the
+  runtime is made twice. Queued behind the wasm integration.
