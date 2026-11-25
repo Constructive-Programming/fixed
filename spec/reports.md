@@ -279,7 +279,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 
 | Exit code | Class | Where it arises | Diagnostic codes |
 |---|---|---|---|
-| `0` | no failure | — | none; warnings (`W…`, `T005` where the typer reports a gap, `warning[E081]`, `warning[E092]` for an unreachable handler clause, the compiler's `T021` for a binder never used) and notes never set an exit code, unless a flag makes one an error (`--strict-pbt`, class `11`) |
+| `0` | no failure | — | none; warnings (`W…`, `T005` where the typer reports a gap, `warning[E081]`, `warning[E092]` for an unreachable `match` case or handler clause, the compiler's `T021` for a binder never used) and notes never set an exit code, unless a flag makes one an error (`--strict-pbt`, class `11`) |
 | `1` | internal compiler error | any command | none: the compiler itself faulted (an uncaught exception, a failed assertion); it is also what the JVM returns for an uncaught exception |
 | `2` | usage error | the command line, before any phase runs | none: an unknown command or flag, a missing or extra argument, flags that exclude each other (`--no-pbt` with `--strict-pbt`, `spec/properties.md` Rule P7.6), an input file that cannot be read |
 | `3` | scan error | package compile: scanner | `E001`–`E009` |
@@ -288,7 +288,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `6` | type error | package compile: typer | `T002`, `T006`, `T007`, `T008`, `T010`, `T013`, `T014`, `T022`, `T023`, `T024`, `T025`, `T027`, `T028`, `T029`, `T031`, `T032`; `E062`, `E065`, `E066` |
 | `7` | ambiguous satisfaction | package compile: typer (`spec/type_system.md` Rule 8.4.b) | `E061`; `T011` |
 | `8` | effect error | package compile: typer (effect inference) | `E080`, `E084`, `E093`; `T009`, `T016`, `T018`, `T019` |
-| `9` | pattern error | package compile: typer | `E090`, `E091`, `E092`, `E094`, `E095`; `T020` |
+| `9` | pattern error | package compile: typer | `E090`, `E091`, `E094`, `E095`; `T020` |
 | `10` | malformed prop | package compile: typer and static prover | `E100`, `E104`, `E105` |
 | `11` | prop failed | package compile: static prover; test build | `E102`; `E107` (an integer refinement not proved where it is established); under `--strict-pbt`, a budget overrun (`W103`) |
 | `12` | quantity error | package compile: quantity inference | `E070`, `E072`, `E083` |

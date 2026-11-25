@@ -563,3 +563,6 @@ The question returns when packages from other authors are compiled with their lo
   scalar replacement did at first (no cell for a cloned record that is only read). Being built.
 - `cap Parseable`, `cap Limits` and `cap Text` stay in the prelude until packages and imports
   exist (owner's choice "A"); they move to the standard library then. A debt, not a design.
+- `E092` has one severity, a warning, for an unreachable `match` case and for an unreachable
+  handler clause (owner's choice "A"): dead code is not an unsound program. Rule M7.1 is amended
+  and exit class 9 loses the code. The check of `match` cases itself is not built yet.
