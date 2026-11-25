@@ -15,9 +15,13 @@
 # Instructions and cycles (user space, the whole process) come from `perf stat` when it works, else
 # from the counting tool at $PC (default /var/tmp/fixed-hdr/tools/pc) when it is there; without
 # either, those columns are left out.
-# Usage: [MODES=...] [B=...] [NAME=...] [NOTE=...] [REPORT_DIR=...] bench/runtime/run.sh [RUNS]
+# WASM=1 adds a lane for wasm32-wasip1, counters only: each program is also built with `--stats`
+# for that target and run once under node, and its allocations, frees, reuses, dups, drops,
+# witness calls and frame cells must equal the native build's; a difference fails the run, naming the program and
+# the counter. WASM is on by default when WASI_SDK_PATH names a directory; WASM=0 turns it off.
+# Usage: [MODES=...] [B=...] [NAME=...] [NOTE=...] [REPORT_DIR=...] [WASM=0|1] bench/runtime/run.sh [RUNS]
 # (RUNS: default 5).
-# Needs sbt, clang and bc on PATH.
+# Needs sbt, clang and bc on PATH; the wasm lane also wasi-sdk (WASI_SDK_PATH) and node.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -43,12 +47,22 @@ flags() {
   esac
 }
 
+wasm=${WASM:-$([ -d "${WASI_SDK_PATH:-}" ] && echo 1 || echo 0)}
+[[ $wasm =~ ^[01]$ ]] || { echo "WASM must be 0 or 1" >&2; exit 2; }
+if [ "$wasm" = 1 ]; then
+  [ -d "${WASI_SDK_PATH:-}" ] || { echo "WASM=1 needs WASI_SDK_PATH to name a wasi-sdk" >&2; exit 2; }
+  command -v node > /dev/null || { echo "WASM=1 needs node on PATH" >&2; exit 2; }
+fi
+
 cmds=()
 for m in "${modes[@]}"; do
   f=$(flags "$m")
   for p in "${progs[@]}"; do
     cmds+=("compiler/run ship $f bench/runtime/$p.fixed -o $out/$p-$m$suffix")
     cmds+=("compiler/run ship --stats $f bench/runtime/$p.fixed -o $out/$p-$m$suffix-stats")
+    if [ "$wasm" = 1 ]; then
+      cmds+=("compiler/run ship --stats --target=wasm32-wasip1 $f bench/runtime/$p.fixed -o $out/$p-$m$suffix-stats.wasm")
+    fi
   done
 done
 sbt -warn "${cmds[@]}"
@@ -91,6 +105,27 @@ measure() {
   done
 }
 
+cat > "$out/wasi.mjs" <<'JS'
+import { WASI } from 'node:wasi';
+import { readFileSync } from 'node:fs';
+const wasi = new WASI({ version: 'preview1', args: [], env: { FIXED_RT_STATS: '1' }, returnOnExit: true });
+const module = await WebAssembly.compile(readFileSync(process.argv[2]));
+process.exit(wasi.start(await WebAssembly.instantiate(module, wasi.getImportObject())));
+JS
+
+# Run the wasm32 `--stats` build `$1.wasm` of program `$2` under node; its result must be the
+# expected one and each counter the one the native build printed in `$1.err`.
+wasm_counters() {
+  local bin=$1 p=$2 c
+  node --no-warnings "$out/wasi.mjs" "$bin.wasm" < "bench/runtime/$p.input" > "$bin.wasm.out" 2> "$bin.wasm.err" \
+    || { echo "$bin.wasm failed" >&2; exit 1; }
+  cmp -s "$bin.wasm.out" "bench/runtime/$p.expected" || { echo "$bin.wasm: result differs from bench/runtime/$p.expected" >&2; exit 1; }
+  for c in allocs frees reuse_excl reuse_test_pass reuse_test_fail dups drops wops frame_allocs frame_frees; do
+    [ "$(field "$c" < "$bin.wasm.err")" = "$(field "$c" < "$bin.err")" ] \
+      || { echo "$p ($bin): wasm32 counts $c $(field "$c" < "$bin.wasm.err"), native $(field "$c" < "$bin.err")" >&2; exit 1; }
+  done
+}
+
 ms() { printf '%.1f' "$(echo "scale=3; $1 / 1000000" | bc)"; }
 ratio() { printf '%.2f' "$(echo "scale=3; $1 / $2" | bc)"; }
 
@@ -115,6 +150,7 @@ mkdir -p "$(dirname "$report")"
   fi
   echo "- Counts are from the \`--stats\` build, run once: every run gives the same allocations, reuses, \`dup\`s and \`drop\`s."
   echo "- Reuses: without a test (exclusive) / \`rc == 1\` test passed / test failed (the cell is dropped, a fresh one allocated)."
+  if [ "$wasm" = 1 ]; then echo "- wasm32-wasip1: every program's \`--stats\` build for that target, run under \`$(node --version)\`, counts the same allocations, frees, reuses, \`dup\`s, \`drop\`s, witness calls and frame cells as the native one (no times)."; fi
   echo
   echo "## C"
   echo
@@ -148,6 +184,7 @@ mkdir -p "$(dirname "$report")"
       cmp -s "$bin-stats.out" "bench/runtime/$p.expected" || { echo "$bin-stats: result differs from bench/runtime/$p.expected" >&2; exit 1; }
       s=$(cat "$bin-stats.err")
       [ -n "$(echo "$s" | field allocs)" ] || { echo "$bin-stats: no counters on standard error" >&2; exit 1; }
+      if [ "$wasm" = 1 ]; then wasm_counters "$bin-stats" "$p"; fi
       measure "$bin" "$p"
       row="| \`$p\` | $(ms "$wall") | $(ratio "$wall" "${cwall[$p]}")"
       [ -n "$counter" ] && row="$row | $(ms "$ins") | $(ratio "$ins" "${cins[$p]}") | $(ms "$cyc") | $(ratio "$cyc" "${ccyc[$p]}")"

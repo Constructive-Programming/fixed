@@ -72,7 +72,10 @@ only a recursion the program writes meets this limit.
 guarded reuse in baseline versions (`--no-specialise`), and a non-tail recursion 10,000 deep, for
 both the host and `wasm32-wasip1`, and requires the same exit code, standard output and standard
 error from both. Each test is skipped, saying what is missing, when no wasi-sdk or runner is
-configured; CI installs both and sets `FIXED_REQUIRE_WASM`, under which a missing tool fails. The native suites run on the host. The emitted IR also compiles to objects for
+configured; CI installs both and sets `FIXED_REQUIRE_WASM`, under which a missing tool fails.
+`bench/runtime/run.sh` with `WASM=1` (the default when `WASI_SDK_PATH` names a wasi-sdk) checks
+that every benchmark built for `wasm32-wasip1` counts the same allocations, frees, reuses, `dup`s,
+`drop`s, witness calls and frame cells as its native build. The native suites run on the host. The emitted IR also compiles to objects for
 `x86-64`, `i386`, `aarch64`, `riscv64`, `s390x`, `ppc64`, `wasm32` and `wasm64`; only the host and
 `wasm32-wasip1` are executed by the test suite.
 

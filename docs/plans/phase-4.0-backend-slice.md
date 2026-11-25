@@ -470,7 +470,9 @@ Not reached from `main`: `Maybe`'s `satisfies` bodies, `unwrap_or`, `map_optiona
   as planned in §4.9. Each states its size in a `// Size:` line; sizes are fixed in the source.
 - **Runner:** `bench/runtime/run.sh [RUNS]` builds them into `target/bench-runtime/`, runs each
   RUNS times (default 5), and writes `docs/baselines/runtime-<date>.md`: best wall time, peak RSS,
-  allocations, frees, `dup`s and `drop`s, with commit, machine and toolchain.
+  allocations, frees, `dup`s and `drop`s, with commit, machine and toolchain. `WASM=1` (default
+  when `WASI_SDK_PATH` names a wasi-sdk) adds a counters-only lane: each program's `--stats`
+  build for `wasm32-wasip1`, run under `node`, must count what the native build counts.
 - **Baseline** (compiler at `5a824c1`): every program frees
   everything it allocates. The counts show where later milestones should cut: for example
   `list_pipeline` does 8.0 million allocations and 36 million RC operations for 2 million

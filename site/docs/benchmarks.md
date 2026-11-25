@@ -152,4 +152,9 @@ Instructions and cycles come from `perf stat` when it works; without a
 counter those columns are left out. It needs `sbt`, `clang` and `bc` on
 `PATH`. A program built with `--stats` and run with `FIXED_RT_STATS=1`
 prints its counters as JSON on standard error; a plain build prints
-only time and memory.
+only time and memory. With `WASM=1`, the default when `WASI_SDK_PATH`
+names a wasi-sdk, each program is also built with `--stats` for
+`wasm32-wasip1` and run once under `node`: its allocations, frees,
+reuses, `dup`s, `drop`s, witness calls and frame cells must equal the
+native build's, or the run fails naming the program and the counter
+(no times on wasm).
