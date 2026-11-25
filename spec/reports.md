@@ -1,10 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.11
+**Status:** Draft v0.2.12
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-11-24
+**Last revised:** 2026-11-25
 
-**Changes from v0.2.10.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes.
+**Changes from v0.2.11.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: the specification status `tested` is retired (Rule RP3.2); execution coverage comes from `fixed test --coverage` and instrumented runs (Rules RP3.2–RP3.4); Rule RP3.5 serves the falsifier; Rule RP4.3 cites finite enumeration in the prover (`spec/properties.md` Rule P7.3); Rule RP5.4 drops results obtained under another binding; Rule RP5.5 lists the commands of P8 (`fixed compile`, `link`, `ship`, `release`; `fixed falsify`, `test`, `bench`), retires `--no-pbt`, `--strict-pbt` and `fixed verify`, and keeps class `19` for `fixed falsify`.
 
 **Why this document exists.** Both analyses were proposed as optional plugins. Both turned out to be things the compiler needs for itself: counters are the input of measured selection and specialisation (`spec/properties.md` Rule P7.9), and counting inhabitants is already done three times (exhaustiveness, generators, layout). They are therefore compiler passes with reports, and tools outside the compiler read those reports and the package interface. The decisions are recorded in `docs/decisions/P5-reports-and-tools.md`.
 
@@ -14,7 +14,7 @@ This document specifies coverage (§3), cardinality (§4), and the tool interfac
 
 ## 2. Dependencies
 
-- `spec/properties.md` — §7 (verification, statuses), Rule P7.8 (lanes), Rule P7.9 (measurement during testing), §8 (generators), Rule P9.2 (`unreachable` discharge).
+- `spec/properties.md` — §7 (verification, statuses), Rule P7.3 (finite enumeration), Rule P7.8 (lanes), Rule P7.9 (measurement and PGO), §8 (the falsifier and its generators), Rule P9.2 (`unreachable` discharge).
 - `spec/compilation_model.md` — clones (§5), the interface tier (Rule CM7.1), choice points (Rule CM8.1), usage summaries (Rule CM8.3), selection at link (Rule CM8.4), the lock file (Rule CM8.5), the profile file (Rule CM8.6).
 - `spec/cost.md` — Rule CT8.2 (the score is usage × cost).
 - `spec/pattern_matching.md` — §6 (exhaustiveness).
@@ -27,7 +27,7 @@ This document specifies coverage (§3), cardinality (§4), and the tool interfac
 
 A **region** is a piece of source whose execution is worth counting: a function or method body; each arm of a `match`; each branch of an `if`; each handler clause; each lambda body.
 
-Not regions: `prop` bodies (they are the tests, `spec/properties.md` §4.1); erased code (demand `0`); members the compiler derives.
+Not regions: `prop` bodies (quantity 0, `spec/properties.md` §4.1); erased code (demand `0`); members the compiler derives.
 
 A region is identified by its declaration and its ordinal within it, so its identity survives edits elsewhere in the file.
 
@@ -40,37 +40,36 @@ Line coverage answers one question badly. Fixed separates two.
 | Status | Meaning |
 |---|---|
 | `unreachable` | A prop in the facts lane (`proved` or `assumed`, `spec/properties.md` Rule P7.8) discharges every path to it (Rule P9.2). It is not counted in any total. |
-| `executed` | Its counter is non-zero after the property-based tests of the build ran. |
+| `executed` | Its counter is non-zero after `fixed test`, `fixed bench` or an instrumented PGO run executed. |
 | `not executed` | Otherwise. |
 
-**Is the declaration constrained by a property?** Each function and member has a *specification status*: the strongest status (`proved`, then `assumed`, then `tested`, the order of `spec/properties.md` Rule P7.7) among the accepted props whose body calls it, or calls a function that (transitively) calls it. A declaration no prop reaches in this way is `unconstrained`.
+**Is the declaration constrained by a property?** Each function and member has a *specification status*: the strongest status (`proved`, then `assumed`, the order of `spec/properties.md` Rule P7.7) among the accepted props whose body calls it, or calls a function that (transitively) calls it. A declaration reached only by open props is `open`; one no prop reaches is `unconstrained`.
 
 The two are independent. The static prover does not look inside function bodies (Rule P7.2), so a `proved` prop constrains a function without executing any region of it; and a region can be executed by a test that asserts nothing about it.
 
 ### 3.3 Counters (Rule RP3.3)
 
-In a test build, and in a build instrumented for profiling, the compiler puts a counter at the entry of every region. Counters are inserted in the Core of the baseline version, before specialisation, so every clone carries the counters of the regions it copies, labelled with its key (`spec/compilation_model.md` Rule CM5.1).
+In `fixed test`, `fixed bench`, a build instrumented for PGO profiling, and the falsifier build, the compiler puts a counter at the entry of every region. Counters are inserted in the Core of the baseline version, before specialisation, so every clone carries the counters of the regions it copies, labelled with its key (`spec/compilation_model.md` Rule CM5.1).
 
 The same build counts, per call site, which clone key the call requested, and, per choice point (Rule CM8.1), how often each capability method was called on its values.
 
-These counters are the **demand side of the measurement lane** (`spec/properties.md` Rules P7.8, P7.9). The build writes them to the profile file (Rule CM8.6): the request counts are the measured `weight` of Rule CM5.4, and the per-method counts are the measured `usage` of `spec/cost.md` Rule CT8.2. They choose among alternatives that are all correct; no count licenses a fact. A test build's counters rank below a production profile's (Rule P7.9).
+These counters are the **demand side of the measurement lane** (`spec/properties.md` Rules P7.8, P7.9). The run writes them to the profile file (Rule CM8.6): the request counts are the measured `weight` of Rule CM5.4, and the per-method counts are the measured `usage` of `spec/cost.md` Rule CT8.2. They choose among alternatives that are all correct; no count licenses a fact. Benchmark/test counters rank below a production profile's (Rule P7.9.d). The counters of the falsifier build serve only Rule RP3.5 and are not written to the profile file.
 
 Instrumentation must not disable a mandatory specialisation (Rule CM5.5): a fused loop keeps the counters of the step bodies it contains.
 
 ### 3.4 What the report shows (Rule RP3.4)
 
-`fixed verify --coverage` prints, and with `--format json` emits:
+`fixed test --coverage` prints, and with `--format json` emits:
 
 - per region: execution status and count, in total and per version (baseline and each clone key);
 - per declaration: specification status and the props that give it;
-- per prop with a polymorphic binder: the number of iterations each combination of satisfactions received (`spec/properties.md` Rule P5.3.b says sampling thins them; this shows by how much);
 - totals: regions executed over regions reachable, and declarations by specification status.
 
-This report is specified here so that the counters and the statuses have one definition. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 11 (`fixed verify`).
+This report is specified here so that the counters and the statuses have one definition. State of the implementation: `docs/plans/implementation-plan.md`.
 
 ### 3.5 Counters as a generator input (Rule RP3.5)
 
-A property-based test driver may use region counters to prefer inputs that reach regions not yet executed. This is permitted, not required, and does not change what a status means.
+The falsifier (`fixed falsify`, `spec/properties.md` §8) may use region counters to prefer inputs that reach regions not yet executed. This is permitted, not required, and gives no status.
 
 ## 4. Cardinality
 
@@ -212,7 +211,7 @@ The four-term normal form of Rule RP4.1.a is the closed form of that expression;
 Counting inhabitants is one service with several users inside the compiler:
 
 - exhaustiveness of `match` and of handler clauses (`spec/pattern_matching.md` §6);
-- generators: when the product of a prop's binder cardinalities is finite and no larger than the iteration budget, the driver enumerates every combination instead of sampling (`spec/properties.md` Rule P8.5); a count with a nonzero infinite tier is never enumerable;
+- compile-time finite enumeration: when the product of a prop's binder cardinalities is finite and within the static prover's cutoff, the prover evaluates every combination statically (`spec/properties.md` Rule P7.3); a count with a nonzero infinite tier is never enumerable;
 - the report below.
 
 Layout does not use the count. A type with more than one variant has a one-byte tag when it is an immediate (`spec/compilation_model.md` Rule CM3.5) and a link-unique tag in its descriptor when it is a cell, and each type has one layout (`spec/memory_management.md` Rule PR3.1): no tag is narrowed to `⌈log₂ n⌉` bits or shared with a field.
@@ -228,7 +227,7 @@ Layout does not use the count. A type with more than one variant has a one-byte 
 The compiler has no plugin interface. An external tool reads:
 
 - the **interface tier** of a compiled package, and the **body tier** where a package ships one (`spec/compilation_model.md` §7);
-- the **reports**: `--explain-memory`, `--explain-cardinality`, `--explain-selection` (Rule RP5.4) and `verify --coverage`, each with `--format json`;
+- the **reports**: `--explain-memory`, `--explain-cardinality`, `--explain-selection` (Rule RP5.4) and `fixed test --coverage`, each with `--format json`;
 - the **lock file** and the **profile file** (Rule RP5.3).
 - the **exit code** of every command (Rule RP5.5).
 
@@ -245,9 +244,9 @@ A way for a library to add a checked discipline to the type system (a third grad
 Two files besides the sources are inputs of an application build:
 
 - The **lock file** (`spec/compilation_model.md` Rule CM8.5) holds, per choice point bound at link, the satisfaction chosen, its score, and any pin the user wrote. It records no satisfaction site: every site is resolved at package compile (`spec/type_system.md` Rule 8.4.b). It is checked in.
-- The **profile file** (Rule CM8.6), one per target, holds the measurements of `spec/properties.md` Rule P7.9: the supply side (cost of one call per capability method, satisfaction, size class and target; machine facts) and the demand side (region, request and usage counters). Each record carries its source (production or test run) and its target label.
+- The **profile file** (Rule CM8.6), one per target, holds the measurements of `spec/properties.md` Rule P7.9: the supply side (`fixed bench`: cost of one call per capability method, satisfaction, size class and target; machine facts) and the demand side (PGO / `fixed bench` / `fixed test`: region, request and usage counters). Each record carries its source (`production`, `bench`, or `test`) and its target label.
 
-A build **reads** these files; it never measures. Measurement is a separate step (a test build, or a production run of an instrumented binary) that writes the profile file. A build is therefore a function of its sources, its dependencies, the lock file and the profile file: two machines with the same four inputs make the same choices and the same clones. A profile whose target label differs from the build's target is ignored, and the build uses static data (`spec/cost.md` Rule CT8.2). Continuous integration builds from the checked-in lock file and does not re-measure.
+A build **reads** these files; it never measures. Measurement is a separate step (`fixed bench`, `fixed test`, or a production run of an instrumented binary) that writes the profile file. A build is therefore a function of its sources, its dependencies, the lock file and the profile file: two machines with the same four inputs make the same choices and the same clones. A profile whose target label differs from the build's target is ignored, and the build uses static data (`spec/cost.md` Rule CT8.2). Continuous integration builds from the checked-in lock file and does not re-measure.
 
 The link step writes the lock file. A choice that changes is a diff in it, and a pin in it is how a user overrides the selector (`spec/type_system.md` Rule 6.5.5). Whether the profile file is checked in is the project's decision; a build without it is reproducible from the other three inputs, with static weights.
 
@@ -257,31 +256,30 @@ Tools read both files as they read the reports. A tool that rewrites the lock fi
 
 `fixed link --explain-selection` (and the same flag on `fixed compile` and `fixed ship` of an application) prints, and with `--format json` emits, per choice point bound at link:
 
-- the choice point: its declaration, the bound set and the usage vector the link step summed (Rule CM8.3), with the source of each usage number (production profile, test run or static weight);
+- the choice point: its declaration, the bound set and the usage vector the link step summed (Rule CM8.3), with the source of each usage number (production profile, benchmark/test run, or static weight);
 - each candidate satisfaction: viable or not, and for a non-viable one the cost prop it failed (`spec/cost.md` Rule CT8.1); for a viable one its score and, per used method, the cost of one call, each marked **measured** (with the profile's target label) or **static** (from the bound-class table), and the satisfier's own cost claims beside the capability's contract (`spec/cost.md` Rule CT6.1);
 - the chosen satisfaction and the **disambiguation rule that decided** (`spec/type_system.md` Rule 6.5.5): a pin, the choice recorded in the lock file within `ε`, the highest score, the capability's own package, or declaration order;
 - whether the choice differs from the one in the lock file before this link;
 - the cardinality of the chosen type (Rule RP4.2);
-- props whose `tested` status was obtained under another binding of a choice point than this link's (`spec/properties.md` Rule P7.4);
 - the facts-lane decisions that rest on `assumed` props (`spec/properties.md` Rule P7.8.a), with the props.
 
 The report is the place to see why a representation was chosen; it is not needed to reproduce the choice, which the lock file records.
 
 ### 5.5 Exit codes (Rule RP5.5)
 
-**Status: class list confirmed by the owner (2026-11-21), with `not supported yet` moved to `99`; number `13` is free** (`docs/decisions/P6-resolution-round-2026-11-20.md`, fourth round, decision 1).
+**Status: class list confirmed by the owner (2026-11-21), with `not supported yet` moved to `99`; number `13` is free** (`docs/decisions/P6-resolution-round-2026-11-20.md`, fourth round, decision 1). The commands are those of P8 as the owner decided them on 2026-11-25; `fixed verify` is retired, and its class `19` serves `fixed falsify`.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 18.
 
 The exit code is the first thing a tool reads from a run, so it is specified here, with the other things tools read. No spec specifies the command line as a whole (`spec/properties.md` Rule P7.6 gives the verification flags); `docs/plans/implementation-plan.md` lists the commands and flags.
 
-Every command uses this one table: the checker `fixed <file>...`, `fixed compile`, `fixed link`, `fixed ship`, `fixed verify`, and a composition `a + b`. Exit code `0` means no failure. Every other exit code is the number of one **error class**. A command returns only the classes of the phases it runs.
+Every command uses this one table: the checker `fixed <file>...`, `fixed compile`, `fixed link`, `fixed ship`, `fixed release`, `fixed falsify`, `fixed test`, `fixed bench`, and a composition `a + b`. Exit code `0` means no failure. Every other exit code is the number of one **error class**. A command returns only the classes of the phases it runs.
 
 | Exit code | Class | Where it arises | Diagnostic codes |
 |---|---|---|---|
-| `0` | no failure | — | none; warnings (`W…`, and `T005` where the typer reports a gap) and notes never set an exit code, and every command prints them, a build that succeeds included, unless a flag makes one an error (`--strict-pbt`, class `11`) |
+| `0` | no failure | — | none; warnings (`W…`, and `T005` where the typer reports a gap) and notes never set an exit code, and every command prints them, a build that succeeds included. |
 | `1` | internal compiler error | any command | none: the compiler itself faulted (an uncaught exception, a failed assertion); it is also what the JVM returns for an uncaught exception |
-| `2` | usage error | the command line, before any phase runs | none: an unknown command or flag, a missing or extra argument, flags that exclude each other (`--no-pbt` with `--strict-pbt`, `spec/properties.md` Rule P7.6), a `ship` flag `--target=`, `--sysroot=` or `--clang=` with an empty value, an input file that cannot be read |
+| `2` | usage error | the command line, before any phase runs | none: an unknown command or flag, a missing or extra argument, flags that exclude each other, a `ship` flag `--target=`, `--sysroot=` or `--clang=` with an empty value, an input file that cannot be read |
 | `3` | scan error | package compile: scanner | `E001`–`E009` |
 | `4` | parse error | package compile: parser | `P001`–`P099` |
 | `5` | name error | package compile: namer and typer | `T001`, `T003`, `T004`; `E063` |
@@ -290,28 +288,28 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `8` | effect error | package compile: typer (effect inference) | `E080`, `E084`, `E093`; `T009`, `T016`, `T018`, `T019` |
 | `9` | pattern error | package compile: typer | `E090`, `E091`, `E094`, `E095`; `T020` |
 | `10` | malformed prop | package compile: typer and static prover | `E100`, `E104`, `E105` |
-| `11` | prop failed | package compile: static prover; test build | `E102`; `E107` (an integer refinement not proved where it is established); under `--strict-pbt`, a budget overrun (`W103` made an error) |
+| `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established) |
 | `12` | quantity error | package compile: quantity inference | `E070`, `E072`, `E083` |
 | `14` | `fip` contract or confinement violated | package compile and the clones of a release link: demand and memory inference | `E071`, `E110`, `E085` |
 | `15` | cost bound not met | package compile: cost checker | `E120` |
 | `16` | no viable representation | selection, at package compile or application link | `E060` |
 | `17` | link error | application link | none yet: a package or symbol the link unit lacks, a lock file or profile file that cannot be read |
 | `18` | toolchain failure | `ship`, `link`: the toolchain, native or cross (`fixed ship --target=<triple>`) | `B004` (`clang` or another tool of the target missing or failed; a runtime function the `amdgcn` device runtime does not define, or `--stats` or a checked build for `amdgcn`; no GPU ISA given or reported by `rocminfo`; or no WASI sysroot for a wasm target: none of `--sysroot=`, `WASI_SDK_PATH`, `WASI_SYSROOT`); an output file that cannot be written |
-| `19` | no generator | test build | `E101`, `E101a` |
+| `19` | no generator | `fixed falsify` | `E101`, `E101a` |
 | `20` | prop not proved | after the verifiers, under `--require-proved` | `E106` |
 | `99` | not supported yet | package compile: a limit of the compiler, found by the namer, the typer or lowering | `T005` where the namer, or the check of structural recursion (a cycle with more assignments than it tries), reports it as an error; `T026`; `B002`, `B003`, `B005` |
 
-**Several classes in one run.** The exit code is the smallest class number among the errors the run reported. The rule is deterministic and does not depend on the order in which diagnostics are printed. A phase that fails stops the phases after it, so the errors of one run come from the first phase that failed, or from the front end (scanner, parser, typer), which keeps going on partial input; the classes of errors in the program that the front end finds (`3` to `10`) come first and in front-end order, so the code names the first phase that failed. A limit of the compiler that the namer or the typer finds (`T005`, class `99`) ranks below them: an error in the program is fixed first. The application link and the test build run only after a package compile that succeeded, and among their own classes the number decides. An internal compiler error outranks everything the run reported; a usage error stops the run before any phase.
+**Several classes in one run.** The exit code is the smallest class number among the errors the run reported. The rule is deterministic and does not depend on the order in which diagnostics are printed. A phase that fails stops the phases after it, so the errors of one run come from the first phase that failed, or from the front end (scanner, parser, typer), which keeps going on partial input; the classes of errors in the program that the front end finds (`3` to `10`) come first and in front-end order, so the code names the first phase that failed. A limit of the compiler that the namer or the typer finds (`T005`, class `99`) ranks below them: an error in the program is fixed first. The application link and the runners (`fixed falsify`, `fixed test`, `fixed bench`) run only after a package compile that succeeded, and among their own classes the number decides. An internal compiler error outranks everything the run reported; a usage error stops the run before any phase.
 
 **Standard output and standard error** (owner's decision of 2026-11-25). Every diagnostic of every command, usage and I/O errors included, goes to the standard error. The standard output keeps only what the command was asked for: the props line (`props: P proved, O open`) of a build that succeeds, the reports of `--explain-memory` (with `--format json`, the JSON document alone) and `--explain-effects`, and the checker's summary line per file (`<file>: parsed N top-level items; props: …`) *(author's choice)*. Any other command prints its summary line, when it prints one, on the standard error, so a failing build prints nothing on the standard output.
 
-**Composed commands.** `a + b` runs `a`, then `b` only when `a` exited `0`. Its exit code is that of the first stage that did not exit `0`, or `0`. `fixed verify + ship` with a failed prop exits `11` and builds nothing.
+**Composed commands.** `a + b` runs `a`, then `b` only when `a` exited `0`. Its exit code is that of the first stage that did not exit `0`, or `0`. `fixed falsify + ship` with a falsified prop exits `11` and builds nothing.
 
 **Range.** Classes take the numbers `1` to `64`; `21` to `64` are free for classes added later, and `65` to `125` are not used. The shell reserves `126` and above (`126` cannot execute, `127` not found, `128 + n` killed by signal `n`), so a class never collides with them. A run killed by a signal shows the shell's code, not a class. The exit code of a program that `fixed ship` built is the program's own and is not covered here: a run-time abort, such as an unhandled `Overflow` at `main` (status `101`, `spec/effects.md` Rule E3.6.j), is not a class.
 
 **Classes and diagnostic codes.** A class is not computed from a code. Codes are grouped by origin: in the compiler, `E` for the scanner and a few later checks (`E066`, `E072`, `E080`, `E102`, `E110`), `P` for the parser, `T` for the typer, `B` for the backend, and `W` for the warnings, as the specs number them (`compiler/src/main/scala/fixed/util/Reporter.scala`); in the specs, `E` codes, and `W` codes for warnings, by decade per document (`E06x` and `W060` satisfactions, selection and scope, `E07x` quantities, `E08x` effects, `E09x` patterns, `E10x` props, `E11x` memory, `E12x` cost). A class gathers codes by what the user must fix, which cuts across both: the `T` family spans six classes, and the `B` family two. Where the compiler and the specs number the same error differently (`T020` and `E091` for a match that is not exhaustive), both are in one class. Every code that is an error belongs to exactly one class, and a new code is given its class in this table when it is introduced.
 
-**Warning codes** (owner's decision of 2026-11-25). A code is a `W` code if and only if the compiler reports it only as a warning, which never sets an exit code (class `0`). A flag that makes a warning an error (`--strict-pbt` for `W103`) reports it under an error code of its own, not built and not numbered yet *(author's choice)*. A `W` code keeps the number of the code it replaces (the table); a dated record in `docs/decisions/` or `docs/baselines/` keeps the old code. `T005` is not a `W` code: the namer and the check of structural recursion report it as an error (class `99`), and the typer's warning `T005` states a gap of the compiler, not a fault of the program *(author's choice)*.
+**Warning codes** (owner's decision of 2026-11-25). A code is a `W` code if and only if the compiler reports it only as a warning, which never sets an exit code (class `0`). A flag that makes a warning an error would report it under an error code of its own *(author's choice)*; there is none. A `W` code keeps the number of the code it replaces (the table); a dated record in `docs/decisions/` or `docs/baselines/` keeps the old code. `T005` is not a `W` code: the namer and the check of structural recursion report it as an error (class `99`), and the typer's warning `T005` states a gap of the compiler, not a fault of the program *(author's choice)*.
 
 | Code | Warning | Replaces | Rule |
 |---|---|---|---|
@@ -320,13 +318,13 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W092` | an unreachable `match` case, handler clause or `return(…)` clause | `E092` | `spec/pattern_matching.md` Rule M7.1, `spec/effects.md` §5.3 |
 | `W111` | a `clone` not needed | — | `spec/memory_management.md` Rule MM5.5.a |
 
-The specs name further `W` codes that the compiler does not report yet: `W060`, `W087`, `W103`, `W106`, `W107`, `W108`, `W109`, `W110`, `W120`.
+The specs name further `W` codes that the compiler does not report yet: `W060`, `W087`, `W106`, `W108`, `W109`, `W110`, `W120`.
 
 ## 6. Open questions
 
 - **OQ-RP1 — Typed-tree access for tools.** A tool that needs the typed tree of a package's own source has no format to read (`spec/compilation_model.md` Rule CM7.4 serialises none). A JSON dump is the obvious candidate; wait for a tool that needs it.
 - **OQ-RP2 — Specification status through capability tables.** A prop that calls a capability method constrains the requirement. Whether it also constrains each satisfying type's implementation is counted per (prop, satisfaction) pair when the prop is inherited (Rule P7.7.a), and not otherwise.
-- **OQ-RP3 — Counter cost.** Region counters in fused loops cost a load and a store per step. Whether test builds need sampling instead is to be measured.
+- **OQ-RP3 — Counter cost.** Region counters in fused loops cost a load and a store per step. Whether the falsifier build and `fixed test` need sampling instead is to be measured.
 - **OQ-RP4 — Counting refinements.** Which refinement shapes the prover can count (intervals, finite sets) and which fall back to the base type.
 - **OQ-RP5 — Format and merging of the profile file.** How several runs (test runs on several machines of one target, production samples) are merged, and how old records age out, is not specified.
 
@@ -334,7 +332,8 @@ The specs name further `W` codes that the compiler does not report yet: `W060`, 
 
 | Document | Relationship |
 |---|---|
-| `spec/properties.md` | Statuses (Rule P7.7), the verdict and its exit code (Rule P7.7.b, Rule RP5.5), lanes (Rule P7.8), measurement (Rule P7.9), `unreachable` (Rule P9.2), sampling (Rule P5.3.b), enumeration (Rule P8.5) |
+| `spec/properties.md` | Statuses (Rule P7.7), the verdict and its exit code (Rule P7.7.b, Rule RP5.5), compile-time finite enumeration (Rule P7.3), lanes (Rule P7.8), measurement and PGO (Rule P7.9), `unreachable` (Rule P9.2) |
+| `docs/decisions/P8-pbt-repositioning.md` | Repositioning of PBT as the owner amended it: retirement of `tested`, the falsifier, the split commands |
 | `spec/compilation_model.md` | Clone keys label counters; request counters are the measured weight of Rule CM5.4; the interface tier carries cardinality; choice points (Rule CM8.1), summaries (Rule CM8.3), the lock file (Rule CM8.5), the profile file (Rule CM8.6) |
 | `spec/cost.md` | Rule CT8.2 reads the counters as usage; Rule CT8.1 viability is shown in the link report |
 | `spec/diagnostics.md` | Rule DG3.3 keeps diagnostics out of the parametric count |

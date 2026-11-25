@@ -1,10 +1,10 @@
 # Fixed Properties
 
-**Status:** Draft v0.3.7
-**Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the three verifiers (static prover, cost checker, property-based testing) and where each runs, verification statuses and the two lanes they feed, measurement during testing, property-based test generation, and how verified properties feed compiler decisions for Fixed v0.4.5 source.
-**Last revised:** 2026-11-24
+**Status:** Draft v0.4.0
+**Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
+**Last revised:** 2026-11-25
 
-**Changes from v0.3.6.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes.
+**Changes from v0.3.7.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-25, evening, "Property-based testing stays compiler-owned"). The status `tested` is retired: the statuses are `proved` and `assumed`, and a prop no verifier decided is open (Rule P7.7). Property-based testing stays compiler-owned as the falsifier, `fixed falsify` (§8): it keeps the derived generators and shrinkers (Rules P5.3, P8.1, P8.2), takes `suchThat` as a hint for generation (Rule P5.4.c), and never gives a status. Finite enumeration moves into the static prover and counts against its step budget (Rule P7.3, formerly Rule P8.5). Measurement moves to `fixed bench`, `fixed test` and instrumented runs (Rule P7.9). `fixed verify`, the PBT flags of the builds, `W103` and `W107` are retired. A retired rule number is never reused, and a moved rule keeps its old number as an alias.
 
 ## 1. Scope
 
@@ -13,7 +13,7 @@ This document specifies Fixed's `prop` system end-to-end: where invariants can b
 - The three contexts in which `prop` appears (§3): cap members, data members, and `fn -> cap` (refinement-cap) returns. Function-result postconditions are deferred to a future release (see §3.3).
 - The expression sublanguage allowed inside a prop body (§4): quantity 0, no effects, `forall` and `implies` reachable here only.
 - The `forall` quantifier (§5) and the `implies` connective (§6).
-- The three verifiers and where each runs, the statuses they give, the two lanes that consume them, and measurement during testing (§7); the mechanics of generator derivation, shrinking, iteration, and counterexample reporting (§8).
+- The two compile-time verifiers, the statuses they give, `props.lock`, and the two lanes that consume them (§7); the falsifier `fixed falsify` with its generators, shrinking and counterexample reporting, and the runners `fixed test` and `fixed bench` (§8).
 - How props in the facts lane drive optimisation (§9), including `unreachable` discharge.
 - How props compose through `extends` (§10).
 
@@ -22,7 +22,7 @@ OQ7 from `spec/type_system.md` (the implicit `result` postcondition binder) was 
 It does **not** specify:
 
 - The choice of SMT solver, its integration interface, or its proof-format details. The static prover is treated abstractly; concrete tooling is implementation-defined (see OQ-P1).
-- The PBT generator framework's full API. This document specifies what properties generators must satisfy and the failure-reporting protocol; the surface API (custom generators, shrinkers, etc.) is implementation-defined.
+- The falsifier's full generator API. This document specifies the generators the compiler derives and the failure-reporting protocol; the surface by which programs compose generators is open (OQ-P2).
 - Quantity inference for prop bodies — already specified in `spec/quantities.md` Rule Q5.5.
 
 ## 2. Dependencies and theoretical basis
@@ -41,7 +41,7 @@ Theoretical basis:
 
 - Hoare, *"An Axiomatic Basis for Computer Programming"*, CACM 1969 — preconditions/postconditions; the deferred `result` binder (§3.3) is the standard postcondition pattern, retained for future reintroduction.
 - Floyd, *"Assigning Meanings to Programs"*, AMS 1967 — verification conditions.
-- Claessen & Hughes, *"QuickCheck: A Lightweight Tool for Random Testing of Haskell Programs"*, ICFP 2000 — the PBT model Fixed adopts for its testing verifier.
+- Claessen & Hughes, *"QuickCheck: A Lightweight Tool for Random Testing of Haskell Programs"*, ICFP 2000 — the PBT model of Fixed's falsifier (§8).
 - MacIver et al., Hypothesis (Python) — the shrinker model used in §8.2.
 - Filliâtre & Paskevich, *Why3* — the static-prover-driven model Fixed's verification pipeline broadly resembles.
 
@@ -122,7 +122,7 @@ A prop in a `cap` or `data` declaration whose body is a comparison with a cost t
 A cost prop is a prop in every other respect: it is excluded from the compiled artifact (§4.1), inherited through `extends` (§10), verified per satisfaction, and given a status (Rule P7.7). Two things differ:
 
 - Its body is not evaluated as an expression. `steps`, `constructs`, `releases`, `size`, `O`, `log` and `max` denote the cost vocabulary of `spec/cost.md` Rules CT4.1 and CT4.2, and the bound is compared with the member's inferred cost (`spec/cost.md` §6).
-- A bound written with `O(…)` cannot be refuted by testing, so it is `proved`, rejected because the inferred cost exceeds it, or left open unless the programmer assumes it (`assume prop`, Rule P7.7); it is never `tested` (`spec/cost.md` Rule CT6.2). An exact bound can be `tested`: the test build counts the member's steps and constructions and compares. A `tested` cost prop is a measurement. Every cost prop, whatever its status, is used only in the measurement lane (Rule P7.8.b; `spec/cost.md` Rule CT6.5).
+- A cost prop is `proved`, rejected (`E120`), `assumed` (if written with `assume prop`), or open (`spec/cost.md` Rule CT6.2). The falsifier may find a counterexample to an exact bound by counting the member's steps and constructions; a bound written with `O(…)` cannot be refuted by a finite sample. Every cost prop, whatever its status, is used only in the measurement lane (Rule P7.8.b; `spec/cost.md` Rule CT6.5).
 
 ## 4. Prop body expressions
 
@@ -130,21 +130,21 @@ A cost prop is a prop in every other respect: it is excluded from the compiled a
 
 Per `spec/quantities.md` Rule Q5.5 (v0.2), prop bodies are **not included in the compiled artifact** (the program binary). References to bindings inside a prop body therefore do not contribute to the binding's runtime quantity in the artifact — if a binding is used only inside props, it has quantity 0 in the artifact and is erased.
 
-Property verification, when it requires running the body (step 4 of Rule P7.1), compiles the body separately into a **test build** — a distinct compilation context from the program binary. Inside the test build, bindings have their normal quantities determined by all uses (the body genuinely runs at test time). The test build is not part of the production binary; it is the artifact a `fixed verify` invocation produces, separate from `fixed compile`. It is a link unit of its own: its link step binds the choice points the prop bodies reach (`spec/compilation_model.md` Rule CM8.4), and may bind them differently from an application (Rule P7.4).
+A prop body has quantity 0 and never runs in the compiled program. The falsifier (`fixed falsify`, §8), which runs it, compiles the body separately into a **falsifier build** — a distinct compilation context from the program binary. Inside the falsifier build, bindings have their normal quantities determined by all uses (the body genuinely runs there). The falsifier build is not part of the production binary, and nothing of its runs enters `props.lock` (Rule P7.1.b). It is a link unit of its own: its link step binds the choice points the prop bodies reach (`spec/compilation_model.md` Rule CM8.4), and may bind them differently from an application.
 
-**Excluded from the binary, present in the interface.** A package's prop bodies are part of its interface tier, stored as typed expressions (`spec/compilation_model.md` Rule CM7.2). A package that declares a satisfaction for an imported capability needs them to verify the capability's props for its own type (Rule P7.7.a). The code a prop body calls is reached by linking against the declaring package; its bodies are not needed.
+**Excluded from the binary, present in the interface.** A package's prop bodies are part of its interface tier, stored as typed expressions (`spec/compilation_model.md` Rule CM7.2). A package that declares a satisfaction for an imported capability needs them to verify the capability's props for its own type (Rule P7.7.a), and the falsifier of an importer reads them too. The code a prop body calls is reached by linking against the declaring package; its bodies are not needed.
 
-**What the test build compiles.** The test build compiles the same baseline versions as the program and, unless `--no-specialise` is given, the same clones (`spec/compilation_model.md` §5), each with region counters (`spec/reports.md` Rule RP3.3) and the measurement of Rule P7.9.
+**What the falsifier build compiles.** The falsifier build compiles the same baseline versions as the program and, unless `--no-specialise` is given, the same clones (`spec/compilation_model.md` §5), each with region counters (`spec/reports.md` Rule RP3.3).
 
 ### 4.2 No effects (Rule P4.2)
 
 A prop body's effect row must be **empty**. Calls to effect operations (`Console.printLine`, `Fail.fail`, etc.) are forbidden inside prop bodies: `error[E100]: effect performed in prop body`.
 
-The arithmetic effects `Overflow` and `DivideByZero` are the one exception *(author's choice)*: integer arithmetic in a prop body is written as anywhere else. The static prover proves the prop only together with the range of each such operation, and in the test build an operation that performs one of them is a counterexample (`E102`) at the operation's position (`spec/effects.md` Rule E3.6.g).
+The arithmetic effects `Overflow` and `DivideByZero` are the one exception *(author's choice)*: integer arithmetic in a prop body is written as anywhere else. The static prover proves the prop only together with the range of each such operation, and in the falsifier build an operation that performs one of them is a counterexample (`E102`) at the operation's position (`spec/effects.md` Rule E3.6.g).
 
 A prop body is a statement about values, and its truth must not depend on a handler: the static prover sees no handler, and the program binary does not contain the body at all (§4.1), so an effect in it would have no meaning in either place. The typer enforces effect-row emptiness as a separate check for clearer error messages.
 
-`inspect` and `trace` are not effects (`spec/diagnostics.md` Rule DG3.3) and are allowed in a prop body. The static prover reads `inspect(e)` as `e` and `trace(…)` as `()`; the test build keeps them (`spec/diagnostics.md` Rule DG3.5).
+`inspect` and `trace` are not effects (`spec/diagnostics.md` Rule DG3.3) and are allowed in a prop body. The static prover reads `inspect(e)` as `e` and `trace(…)` as `()`; the falsifier build keeps them (`spec/diagnostics.md` Rule DG3.5).
 
 ### 4.3 `forall` and `implies` are reachable only inside prop bodies (Rule P4.3)
 
@@ -188,14 +188,14 @@ Each binder introduces a universally quantified variable.
 
 `forall (x1: T1, ..., xn: Tn) -> body` is well-typed iff `body` has type `bool` under the extended environment in which each `xi` has type `Ti` at quantity 0. The whole expression has type `bool` and asserts that `body` is true for every combination of values in `T1 × ... × Tn`.
 
-### 5.3 Domain enumerability for PBT (Rule P5.3)
+### 5.3 Generators for the falsifier (Rule P5.3)
 
-A `forall` is verifiable iff every binder's type has a **PBT generator** in scope. A type has a generator if at least one of the following holds:
+The falsifier (§8) can search a `forall` for counterexamples iff every binder's type has a **generator** in scope. The compiler derives generators and shrinkers (Rules P8.1, P8.2), and a program may compose its own (OQ-P2). The static prover needs no generator. The compiler derives a generator for a type if at least one of the following holds:
 
 1. It is a primitive type with a built-in generator (`bool`, `i8`..`i64`, `u8`..`u64`, `f32`, `f64`, `String`, `char`).
 2. It is a `data` type whose every field type has a generator (recursive — depth-bounded for the recursion case).
 3. It is a tuple of types each with a generator.
-4. It is a capability bound `is C` such that at least one satisfaction of `C` in the test build's link unit is for a type that has a generator.
+4. It is a capability bound `is C` such that at least one satisfaction of `C` in the falsifier build's link unit is for a type that has a generator.
 
 Refinement caps (Marker class) restrict an underlying generator. `between(0, 10)` constrains an integer generator to `{0..10}`.
 
@@ -204,23 +204,23 @@ Refinement caps (Marker class) restrict an underlying generator. `between(0, 10)
 1. Generate inhabitants from the **base**: the base type's generator under (1)–(4) above.
 2. **Filter** by the refinement caps' prop bodies, using the same `suchThat`-style filter semantics as Rule P5.4.c. Each refinement cap's prop body becomes a generator-side filter; values failing the prop are discarded toward the discard-rate guard (Rule P5.4.d).
 
-A refinement-only binder type (a `forall` binder whose type is *only* refinement caps with no base) is a verification error: `error[E101a]: cannot verify <prop> — refinement-only binder type has no underlying generator`. The user must add a base capability or primitive type to the binder's bound set.
+A refinement-only binder type (a `forall` binder whose type is *only* refinement caps with no base) stops the falsifier on that prop: `error[E101a]: cannot falsify <prop> — refinement-only binder type has no underlying generator`. The user must add a base capability or primitive type to the binder's bound set.
 
-**Rule P5.3.b (Polymorphic binders — sampling across satisfactions) — resolves L3.** When a `forall` binder's type is `is C of (...)` and the test build's link unit holds several satisfactions of `C` (case 4 above with N > 1), the PBT runtime **samples** across the satisfactions rather than enumerating their cross-product. The binder ranges over **satisfactions, not types**: a link unit may hold several satisfactions of one (type, capability) (`spec/type_system.md` Rule 8.4), they can differ in results, and each is a separate sample point with its own status (Rule P7.7.a). The default sampling strategy is *uniform* across the satisfactions: each iteration picks one at random with equal probability, then generates a value of its type, operated on through that satisfaction.
+**Rule P5.3.b (Polymorphic binders — sampling across satisfactions) — resolves L3.** When a `forall` binder's type is `is C of (...)` and the falsifier build's link unit holds several satisfactions of `C` (case 4 above with N > 1), the falsifier **samples** across the satisfactions rather than enumerating their cross-product. The binder ranges over **satisfactions, not types**: a link unit may hold several satisfactions of one (type, capability) (`spec/type_system.md` Rule 8.4), they can differ in results, and each is a separate sample point. The default sampling strategy is *uniform* across the satisfactions: each iteration picks one at random with equal probability, then generates a value of its type, operated on through that satisfaction.
 
-For nested polymorphic binders (e.g., `is Sequencing of (N is Numeric)` with N satisfactions for `Sequencing` and M satisfactions for `Numeric`), the cross-product is `N × M` combinations of satisfactions; uniform sampling picks one such combination per iteration. The total iteration budget (Rule P7.6) is applied to *iterations*, not to satisfaction-pairs — so increasing the satisfaction count thins the per-pair coverage.
+For nested polymorphic binders (e.g., `is Sequencing of (N is Numeric)` with N satisfactions for `Sequencing` and M satisfactions for `Numeric`), the cross-product is `N × M` combinations of satisfactions; uniform sampling picks one such combination per iteration. The falsifier's iteration count (Rule P8.3) is applied to *iterations*, not to satisfaction-pairs — so increasing the satisfaction count thins the per-pair coverage.
 
-Users seeking deterministic per-pair coverage can name one satisfaction with `using` on the binder type (`spec/type_system.md` Rule 8.4), or provide a custom generator when OQ-P2 is resolved. The coverage report shows how many iterations each combination received (`spec/reports.md` Rule RP3.4). While it samples, the driver measures (Rule P7.9).
+Users seeking deterministic per-pair coverage can name one satisfaction with `using` on the binder type (`spec/type_system.md` Rule 8.4), or provide a custom generator when OQ-P2 is resolved. The falsifier's report shows how many iterations each combination received.
 
-**Rule P5.3.c (Baseline against clone).** A clone of a function must behave as its baseline version (`spec/compilation_model.md` Rule CM5.2). Where the code a prop body calls has clones, a test build may evaluate the prop body twice per generated input — once calling baseline versions only, once calling the clones the program would call — and compare the two results. A difference is a compiler fault, reported as an internal error with the input, not a failed prop. This is a comparison of two results on one input, not a second sampling dimension: it does not divide the iteration budget.
+**Rule P5.3.c (Baseline against clone).** A clone of a function must behave as its baseline version (`spec/compilation_model.md` Rule CM5.2). Where the code a prop body calls has clones, the falsifier build may evaluate the prop body twice per generated input — once calling baseline versions only, once calling the clones the program would call — and compare the two results. A difference is a compiler fault, reported as an internal error with the input, not a failed prop. This is a comparison of two results on one input, not a second sampling dimension: it does not divide the iteration budget.
 
 A future weighting hint (`@sampling(weights = ...)` or similar attribute) is anticipated for cases where one satisfaction matters more than others — deferred until use cases motivate it.
 
-**Rule P5.3.d (Generator availability).** If a `forall` binder's type has no generator and the static prover left the prop open, `fixed verify` halts: `error[E101]: cannot verify <prop> — no generator for <type>`. The user resolves by providing a custom generator (mechanism deferred — see OQ-P2) or by restricting the binder's domain via a refinement cap.
+**Rule P5.3.d (Generator availability).** If a `forall` binder's type has no generator and the static prover left the prop open, `fixed falsify` stops on that prop: `error[E101]: cannot falsify <prop> — no generator for <type>`; the prop stays open. The user resolves by providing a custom generator (mechanism deferred — see OQ-P2) or by restricting the binder's domain via a refinement cap.
 
 ### 5.4 `suchThat` (Rule P5.4)
 
-A `forall` quantifier may carry an optional `suchThat` clause that filters generated values:
+A `forall` quantifier may carry an optional `suchThat` clause, a condition on its binders that the prover reads as an antecedent and the falsifier as a hint for generation:
 
 ```
 ForallExpr     = "forall" "(" Binder ( "," Binder )* ","? ")" SuchThatClause? "->" PropExpr
@@ -234,16 +234,16 @@ prop popDecrements: forall (s: Self) suchThat s.size > 0 ->
 
 **Rule P5.4.a (Type and scope).** A `suchThat` expression must be a `bool`-typed expression in the binders' scope. It is checked under the same rules as the prop body: artifact-excluded per §4.1, no effects per §4.2.
 
-**Rule P5.4.b (Static-proof semantics).** `suchThat` guards the body in both verifiers (owner's decision, fourth round of P6): the body is not evaluated for a value where `C` is false, so an effect it would perform there (Rule P4.2) is no counterexample. In static proof, `forall (xs) suchThat C -> body` is **logically equivalent** to `forall (xs) -> C implies body`, with the short-circuit of Rule P6.2; the static prover sees the same proof obligation either way. `prop grows: forall (x: u8) suchThat x < 255 -> x + 1 > x` is proved: `x + 1` leaves its type only at 255, which the guard excludes.
+**Rule P5.4.b (Static-proof semantics).** `suchThat` guards the body for the prover and for the falsifier (owner's decisions, fourth round of P6 and 2026-11-25): the body is not evaluated for a value where `C` is false, so an effect it would perform there (Rule P4.2) is no counterexample. In static proof, `forall (xs) suchThat C -> body` is **logically equivalent** to `forall (xs) -> C implies body`, with the short-circuit of Rule P6.2; the static prover sees the same proof obligation either way. `prop grows: forall (x: u8) suchThat x < 255 -> x + 1 > x` is proved: `x + 1` leaves its type only at 255, which the guard excludes.
 
-**Rule P5.4.c (PBT semantics).** In PBT, `suchThat` is a **generator-side filter**: the test driver generates a value, evaluates the `suchThat` expression, and:
+**Rule P5.4.c (Falsifier semantics).** For the falsifier, `suchThat` is a **hint for generation**: the falsifier generates values that satisfy it, narrowing a generator where it can (a comparison of a binder with a constant narrows an integer generator). Otherwise it filters: it generates a value, evaluates the `suchThat` expression, and:
 
-- If the expression is `true`: the value is used to test `body`. The case counts toward the iteration budget.
-- If the expression is `false`: the value is **discarded** and a fresh value is generated. The case does *not* count toward the iteration budget.
+- If the expression is `true`: the value is used to test `body`. The case counts toward the iteration count.
+- If the expression is `false`: the value is **discarded** and a fresh value is generated. The case does *not* count toward the iteration count.
 
-This makes `suchThat` a precise tool for narrowing the test domain to inputs that actually exercise the property's interesting case. Compare with `implies` (§6.2), which counts every generated case toward the budget.
+This makes `suchThat` a precise tool for narrowing the search to inputs that actually exercise the property's interesting case. Compare with `implies` (§6.2), which counts every generated case.
 
-**Rule P5.4.d (Discard-rate guard).** If the PBT driver discards more than 90% of generated values (default; configurable via `--prop-discard-threshold`), the test halts with a warning: `warning[W106]: prop <name> — high discard rate (<rate>%); consider widening generators or relaxing suchThat`. This catches `suchThat` clauses too restrictive to make practical PBT progress; the user typically responds by tightening the generator (via a more specific refinement cap on the binder type) or by switching to a static-only verification mode (see Rule P7.6).
+**Rule P5.4.d (Discard-rate guard).** If the falsifier discards more than 90% of generated values (default; configurable via `fixed falsify --prop-discard-threshold`), it stops on that prop with a warning: `warning[W106]: prop <name> — high discard rate (<rate>%); consider widening generators or relaxing suchThat`. This catches `suchThat` clauses too restrictive for the falsifier to make progress; the user typically responds by tightening the generator (via a more specific refinement cap on the binder type, or a composed generator). The prop stays open.
 
 ## 6. The `implies` connective
 
@@ -257,66 +257,63 @@ ImpliesExpr = OrExpr "implies" PropExpr
 
 ### 6.2 Eager semantics (Rule P6.2)
 
-`A implies B` is `(not A) or B` and short-circuits as `||` does (owner's decision, fourth round of P6): `B` is not evaluated when `A` is false, so an effect `B` would perform there is no counterexample. It is **eager** in one sense only: there is no automatic vacuous-truth discard, in static proof or in PBT. (Earlier versions evaluated both sides.)
+`A implies B` is `(not A) or B` and short-circuits as `||` does (owner's decision, fourth round of P6): `B` is not evaluated when `A` is false, so an effect `B` would perform there is no counterexample. It is **eager** in one sense only: there is no automatic vacuous-truth discard, for the prover or for the falsifier. (Earlier versions evaluated both sides.)
 
 In **static proof**, this is standard propositional implication.
 
-In **PBT**, every generated input contributes one case to the iteration counter — there is no implicit input filtering by `implies`. If most generated inputs satisfy `A` only rarely, the prop body is testing the implication on mostly-vacuous cases. To filter at the generator level (and use the iteration budget on inputs that actually exercise the property's interesting case), use `suchThat` (§5.4) instead.
+For the **falsifier**, every generated input contributes one case to the iteration counter — there is no implicit input filtering by `implies`. If most generated inputs satisfy `A` only rarely, the falsifier is testing the implication on mostly-vacuous cases. To filter at the generator level (and spend the iterations on inputs that actually exercise the property's interesting case), use `suchThat` (§5.4) instead.
 
 ### 6.3 When to use `implies` vs `suchThat`
 
 | Goal | Use |
 |---|---|
 | State a logical relationship between two propositions, without filtering inputs | `implies` |
-| Generate only inputs that satisfy a predicate, focusing the PBT iteration budget | `suchThat` (in `forall`) |
+| Generate only inputs that satisfy a predicate, focusing the falsifier's iterations | `suchThat` (in `forall`) |
 
 Example contrasting the two:
 
 ```
 // `implies` — every generated stack tested; empty stacks pass vacuously
-//             (they make the antecedent false, but PBT still counts the case).
+//             (they make the antecedent false, but the falsifier counts the case).
 prop popDecrementsImplies: forall (s: Self) ->
     s.size > 0 implies s.pop().size == s.size - 1
 
-// `suchThat` — only non-empty stacks generated; PBT spends iterations on
+// `suchThat` — only non-empty stacks generated; the falsifier spends iterations on
 //              the interesting case.
 prop popDecrementsFilter: forall (s: Self) suchThat s.size > 0 ->
     s.pop().size == s.size - 1
 ```
 
-Static proof of either form is equivalent — the prover sees `s.size > 0 → s.pop().size == s.size - 1` in both cases. The difference is purely in PBT iteration accounting.
+Static proof of either form is equivalent — the prover sees `s.size > 0 → s.pop().size == s.size - 1` in both cases. The difference is purely in the falsifier's accounting.
 
 ## 7. Verification strategy
 
-Property verification is three things, each placed where its input exists. The static prover reads the typed tree, the cost checker reads Core, and property-based testing runs code, so it needs a build of its own.
+Property verification is two compile-time checks, each placed where its input exists. The static prover reads the typed tree and the cost checker reads Core. Both are deterministic and run during the package compile. Property-based testing stays compiler-owned as the falsifier, `fixed falsify` (§8): it runs code, so it needs a build of its own (§4.1), and it searches for counterexamples without giving a status.
 
-### 7.1 Three verifiers (Rule P7.1)
+### 7.1 Two compile-time verifiers (Rule P7.1)
 
 | Verifier | Input | Runs in | Results |
 |---|---|---|---|
-| **Static prover** | the typed tree | the package compile, right after the typer and before quantity inference | props other than cost props: `proved`; falsified (`E102`); open |
+| **Static prover** | the typed tree | the package compile, right after the typer and before quantity inference | props other than cost props: `proved` (by proof or finite enumeration, Rule P7.3); refuted (`E102`); open |
 | **Cost checker** | the Core of baseline versions | the package compile, after demand and memory inference (`spec/cost.md` Rule CT6.2) | cost props only: `proved`; failed (`E120`); open |
-| **Property-based testing** | the test build (§4.1) | `fixed verify` | `tested`; `proved` by enumeration (Rule P8.5); counterexample (`E102`) |
 
 For each prop:
 
-1. **Static proof.** The static prover (a Scala library inside the compiler, OQ-P1) gets every prop that is not a cost prop, with a bounded budget of prover steps (default 100 000 per prop, `--prover-steps=N`; Rule P7.1.a). `proved` gives the status `proved`. A counterexample is `error[E102]: prop failed: <name>`, reported by Rule P8.4.
+1. **Static proof.** The static prover (a Scala library inside the compiler, OQ-P1) gets every prop that is not a cost prop, with a bounded budget of prover steps (default 100 000 per prop, `--prover-steps=N`; Rule P7.1.a), and may decide a prop over a small finite domain by enumeration (Rule P7.3). `proved` gives the status `proved`. A counterexample is `error[E102]: prop failed: <name>`, reported by Rule P8.4.
 2. **Cost check.** A cost prop skips the static prover. The cost checker decides it on Core and makes its own solver call (`spec/cost.md` Rule CT6.2, step 1).
-3. **Open.** A prop that steps 1 and 2 leave undecided is **open** when the package compile ends. Open is not a status: an open prop is not a fact (Rule P7.8), and `fixed compile` reports the number of open props.
-4. **Testing.** The test build runs property-based testing (§8) on every open prop for at least 100 non-discarded iterations. A counterexample is `E102`. Otherwise the prop is `tested`, or `proved` when Rule P8.5 enumerated every value. A cost prop with an asymptotic bound is not tested (`spec/cost.md` Rule CT6.2) and stays open.
-5. **No testing.** With `fixed verify --no-pbt` step 4 is skipped and every open prop stays open (`W107`).
-6. **Assumption.** `assume` states that the program wishes to treat the prop as if it were proved. A prop written with `assume` (Rule P7.7) is never open: its status is `assumed` unless a verifier proves it. The verifiers still run on it, and `fixed verify` tests it wherever a generator exists. A proof makes it `proved`, with `warning[W108]: prop <name> is proved; `assume` is unnecessary`. A counterexample found by testing is `warning[W109]: assumed prop <name> has a counterexample: <inputs>`, not an error: the prop stays `assumed` and stays in the facts lane, because the programmer chose to rely on it. Code that the compiler built on a false assumption is undefined in its behaviour, as for any false fact of the facts lane (Rule P7.8.a); the warning is the only notice.
+3. **Open.** A prop that steps 1 and 2 leave undecided is **open** when the package compile ends. Open is not a status: an open prop is not a fact (Rule P7.8), and `fixed compile` reports the counts of proved, assumed, open and failed props (Rule P7.7.b). `fixed falsify` (§8) may search open props for counterexamples; it gives no status, and an open prop stays open.
+4. **Assumption.** `assume` states that the program wishes to treat the prop as if it were proved. A prop written with `assume` (Rule P7.7) is never open: its status is `assumed` unless a verifier proves it. The verifiers still run on it, and `fixed falsify` searches it wherever a generator exists. A proof makes it `proved`, with `warning[W108]: prop <name> is proved; `assume` is unnecessary`. A counterexample, from the static prover or the falsifier, is `warning[W109]: assumed prop <name> has a counterexample: <inputs>`, not an error: the prop stays `assumed` and stays in the facts lane, because the programmer chose to rely on it. Code that the compiler built on a false assumption is undefined in its behaviour, as for any false fact of the facts lane (Rule P7.8.a); the warning is the only notice.
 
 **Rule P7.1.a (The budget counts steps).** The static prover's budget is a number of its own steps, not a time (owner's decision, fourth round of P6). A step is one call of the prover's check point; the count for a given obligation, prover version and budget is the same on every machine, so the status `proved`, which changes generated code (Rule P7.8), does not depend on the speed of the machine that compiled. A prop whose proof needs more steps than the budget is open, and the report gives the steps used. A probe on 2026-11-22 with the candidate library (OQ-P1) counted 91 551 steps for one unsatisfiable obligation in three runs and two processes, with run times from 0.9 s to 1.9 s, and stopped at a limit of 1 000 steps as asked. The count is taken on the prover's lower interface, run on the compiler's own thread; the library's convenience interface proves on another thread, where the count does not reach. The default of 100 000 steps is confirmed by the owner, to be set again once real obligations are measured.
 
-**Rule P7.1.b (The record of statuses).** The package compile writes the status of every prop to a file in the package, `props.lock`, which is kept under version control: for each prop, a failed one included (owner's decision), its name, its content hash (Rule P7.4), its status, the steps used, the prover's version and the budget (owner's decision: "we record result in both cases"). A later compile whose key for a prop matches the record takes the status from it without calling the prover; since the budget counts steps, the recorded status is the one the prover would give, so reading it changes no generated code. A status that changes (`proved` to open after an edit, or after a new prover version) shows as a change of the file, for the reviewer. `fixed verify` adds the results of testing to the same file. The file's name, and one file per package, are confirmed by the owner. A `failed` line is never taken from the record: the prop is proved again on every compile, so its error is reported each time. The record is trusted input: the compiler does not check that a `proved` line is true, so a line changed by hand can remove a check; the safeguard is the review of the file's changes (owner's decision of 2026-11-25, for now). Decided 2026-11-24 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 2), as built:
+**Rule P7.1.b (The record of statuses).** The package compile writes the status of every prop to a file in the package, `props.lock`, which is kept under version control: for each prop, a failed one included (owner's decision), its name, its content hash (Rule P7.4), its status, the steps used, the prover's version and the budget (owner's decision: "we record result in both cases"). A later compile whose key for a prop matches the record takes the status from it without calling the prover; since the budget counts steps, the recorded status is the one the prover would give, so reading it changes no generated code. A status that changes (`proved` to open after an edit, or after a new prover version) shows as a change of the file, for the reviewer. Nothing of a run of the falsifier enters the file (owner's decision of 2026-11-25, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-25, evening). The file's name, and one file per package, are confirmed by the owner. A `failed` line is never taken from the record: the prop is proved again on every compile, so its error is reported each time. The record is trusted input: the compiler does not check that a `proved` line is true, so a line changed by hand can remove a check; the safeguard is the review of the file's changes (owner's decision of 2026-11-25, for now). Decided 2026-11-24 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 2), as built:
 
 - *Range goals.* The range goals of `spec/effects.md` Rule E3.6.d (Rule P7.2) are recorded in a second section of `props.lock`, one line per goal of the source file, by the key of its obligation: its status (`proved`, `refuted` or `open`), the steps used, the prover's version, and the reason of an open goal. A line whose key and prover's version match is taken without calling the prover where it is a proof or a refutation whose steps are within the budget, or an obligation outside the prover's fragment; so the rows are those the prover would give, and the same source with the same lock gives the same rows on every run. Any other open goal, one whose budget ran out above all, has failed: it is recorded, never taken from the record, and proved again *(author's choice: a refutation, and an obligation outside the fragment, are as fixed as a proof and are taken too; the owner's "failed" is read as "not decided within the budget")*.
 - *The budget.* The budget belongs to the package and serves props and range goals alike. The order of precedence is the flag `--prover-steps=N`, the package's manifest (key `prover-steps`), the value in the lock, the default of 100 000. A third section of `props.lock` records, for each source file, the budget its last compile used, so the flag rewrites it; another budget than a line's re-proves that prop. The lock is written by a compile that reaches the prover, as for props.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 29 and 30.
 
-The prover runs before quantity inference because quantity inference and the memory passes make facts-lane decisions (a fork site, `spec/quantities.md` Rule Q5.13.a; reuse justified by a prop) that need `proved` statuses as input. `fixed verify` records the results of steps 4 and 5 in the package's interface (`spec/compilation_model.md` Rule CM7.1). Recording them changes no code of the package: what the package compile decided, it decided from the statuses it had (Rule P7.8.c).
+The prover runs before quantity inference because quantity inference and the memory passes make facts-lane decisions (a fork site, `spec/quantities.md` Rule Q5.13.a; reuse justified by a prop) that need `proved` statuses as input.
 
 ### 7.2 Static proof obligations (Rule P7.2)
 
@@ -327,32 +324,22 @@ The static prover sees:
 - Type information for every binding.
 - The props of inherited caps (per `extends`, §10) and of the caps that bound its binders, as **premises**, each with its status.
 
-Besides props, the prover decides the range goals of integer operations in function bodies, with the premises of `spec/effects.md` Rule E3.6.d (branch conditions, guards, refinements, data invariants) and a deterministic resource limit instead of the time budget (Rule E3.6.e). The owner decided on 2026-11-24 that one step budget serves props and range goals, and that typing and proving repeat until no row changes (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, items 1, 2 and 7). For props, the prover does **not** see effect operations, runtime values, or the body of fn calls (these are typically opaque to first-order reasoning). A prop body referencing fn calls without static-evaluable outcomes typically stays open, and testing decides it. Because the prover sees no bodies, a `proved` result does not depend on which satisfaction a choice point is bound to at link.
+Besides props, the prover decides the range goals of integer operations in function bodies, with the premises of `spec/effects.md` Rule E3.6.d (branch conditions, guards, refinements, data invariants) within the one step budget (Rule P7.1.a; `spec/effects.md` Rule E3.6.e). The owner decided on 2026-11-24 that one step budget serves props and range goals, and that typing and proving repeat until no row changes (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, items 1, 2 and 7). For props, the prover does **not** see effect operations, runtime values, or the body of fn calls (these are typically opaque to first-order reasoning). A prop body referencing fn calls without static-evaluable outcomes typically stays open; the falsifier may find a counterexample to it (§8), and explicit quantity-0 proofs are proposed in `docs/decisions/P7-stratified-verification.md` (OQ-P4). Because the prover sees no bodies, a `proved` result does not depend on which satisfaction a choice point is bound to at link.
 
-### 7.3 Testing details
+### 7.3 Finite enumeration (Rule P7.3; formerly Rule P8.5)
 
-See §8 for generator/shrinking/iteration mechanics. Key invariant: a counterexample is a hard error; no counterexample after the iterations gives `tested`, which is weaker than proof (testing is incomplete: a false prop can pass, a true prop cannot fail).
+When every binder of an obligation (a prop or a range goal) has a finite number of values and the product of those numbers (`spec/reports.md` Rule RP4.1) is at most the **cutoff** of 1 024 cases, the largest domain tried, the static prover may evaluate the obligation for **every** combination at the package compile, skipping the evaluations that `suchThat` (Rule P5.4.b) and the short-circuit of `implies`, `&&` and `||` (Rule P6.2) exclude. Each case evaluated counts one step against the one budget of Rule P7.1.a; where the cases would exceed what is left of the budget, the obligation is open, as any proof over the budget is, so a status stays a function of the source, the lock and the budget (owner's decision of 2026-11-25, point 4). If no combination fails, the prop holds for every value of its binders and is `proved` at once, available to the facts lane of the package's own compile (Rule P7.8.c). A failing combination is a counterexample: `E102` for a prop (Rule P8.4); for a range goal the effect stays in the row, or `E107` where a refinement is established (`spec/effects.md` Rule E3.6.e).
 
 ### 7.4 Verification caching (Rule P7.4 — implementation guidance)
 
-Property verification can be expensive — SMT calls and PBT iterations scale with prop count and complexity. The compiler **should cache** per-prop verification results across invocations.
+Static verification results are recorded in `props.lock` (Rule P7.1.b) and may additionally be cached per project (e.g., `.fixed/cache/props/`). The cache key for each prop is the tuple of:
 
-The cache key for each prop is the tuple of:
+- The **content hash** of the prop obligation (`spec/compilation_model.md` Rule CM7.1): a canonical hash of the prop body's typed expression and the premises it depends on (binder types, refinement caps applied to binder types, and inherited props via `extends`).
+- The prover version and step budget (`--prover-steps=N`).
 
-- The **content hash** of the prop (`spec/compilation_model.md` Rule CM7.1): a canonical hash (Blake3 or equivalent) of the prop body's typed expression and, transitively, of everything its meaning depends on — the functions it calls and the functions those call, the satisfactions it resolves, the generators of its binder types, refinement caps applied to binder types, and inherited props (via `extends`).
-- For a `tested` result, the **satisfactions it ran under**: the satisfaction of each polymorphic binder (Rule P5.3.b) and the binding of every choice point (`spec/compilation_model.md` Rule CM8.1) that the prop body reaches, as the test build's link bound it (Rule CM8.4). The content hash does not cover these, because a choice point is bound after the package is compiled, and the code the prop runs differs with the binding.
-- The configured PBT iteration count and time budget (Rule P7.6 below).
-- The prover version / SMT solver version (so prover upgrades invalidate cache).
+Because `proved` results do not depend on link-time choice-point bindings (Rule P7.2), the key is deterministic across machines and build orders.
 
-The hash is transitive on purpose. A `tested` result depends on the bodies of the functions the prop calls, so a key over the prop body alone would return a stale result after one of them changed. A `proved` result does not depend on those bodies or on the bindings (Rule P7.2), so the transitive key invalidates it more often than necessary; an implementation may keep a narrower key for `proved` results.
-
-The interface records a `tested` status together with the bindings it ran under. An application whose link binds one of those choice points to another satisfaction has no test result for the prop under its own binding: the link report (`spec/reports.md` Rule RP5.4) shows the prop as tested under another binding, until a test build of the application tests it. This does not change any decision, because a `tested` status never enters the facts lane (Rule P7.8).
-
-A cached result stores the prop's verification status (Rule P7.7). A cache hit skips both static proof and PBT entirely. A cache miss runs the full verification. Cache invalidation occurs when any key component changes. A cached `tested` result never supplies a status to a facts-lane decision of the package compile (Rule P7.8.c). A recorded `proved` result may (Rule P7.1.b): with a budget in steps it is the result the prover would give again, so the compiled code does not depend on whether the record existed.
-
-This rule is **implementation guidance**, not a normative requirement: a conformant compiler may run verification fresh every time. Caching is strongly recommended for development ergonomics — without it, every full verification re-runs PBT iterations on every prop, which is unacceptably slow at scale.
-
-Implementation deferred. A reasonable v1 cache is a per-project file-system store at `.fixed/cache/props/`, with one entry per (key, result) pair.
+This rule is **implementation guidance**, not a normative requirement: a conformant compiler may run verification fresh every time.
 
 ### 7.5 Interaction with `unreachable`
 
@@ -360,98 +347,93 @@ A prop in the facts lane (Rule P7.8) may discharge `unreachable` calls in code p
 
 ### 7.6 Compiler flags (Rule P7.6)
 
-The user controls verification behavior via the following flags. The testing flags apply to `fixed verify`, which builds and runs the test build; `fixed compile` and `fixed ship` run only the static prover and the cost checker, and accept `--require-proved`, `--no-prop-cache` and the prover budget.
+The user controls static verification via the following flags on `fixed compile`, `fixed ship`, and `fixed release`:
 
 | Flag | Effect |
 |---|---|
-| `--no-pbt` | **Disable PBT entirely.** Open props stay open, each with `warning[W107]: prop <name> not statically verified; PBT disabled`. An open prop is not a fact and steers no compiler decision (Rule P7.8), so this flag saves time and changes no generated code. |
-| `--strict-pbt` | Treat PBT *failure* AND *timeout* as errors (the default treats timeout as `warning[W103]`). Useful for release builds where any unverified prop should block. |
-| `--prop-iterations=N` | Override default PBT iteration count (default: 100 non-discarded cases per prop). |
-| `--prop-timeout=Ts` | Override default total time budget per prop (default: 30s). |
-| `--prop-discard-threshold=R` | Override the discard-rate guard (Rule P5.4.d, default 0.9 — i.e., 90%). |
-| `--no-measure` | Run the props without recording measurements (Rule P7.9). |
-| `--no-prop-cache` | Disable the verification cache (Rule P7.4). Forces fresh verification on every invocation. Useful for debugging cache invalidation issues. |
-| `--require-proved` | Treat every prop whose status is `tested` or `assumed` (Rule P7.7), and every open prop, as `error[E106]: prop <name> is not proved (status: <status>)`. |
+| `--prover-steps=N` | Override the deterministic static-prover step budget per prop (default: `100000`, Rule P7.1.a). |
+| `--no-prop-cache` | Ignore `props.lock` / cache entries and run the static prover fresh on every prop. |
+| `--require-proved` | Treat every prop whose status is `assumed` (Rule P7.7) and every open prop as `error[E106]: prop <name> is not proved (status: <status>)`. |
 
-`--no-pbt` is mutually exclusive with `--strict-pbt`; combining them is a CLI usage error.
-
-When `--no-pbt` is set, props requiring PBT are not verified. The compiler emits W107 warnings for each. The compiled artifact still excludes prop bodies (per §4.1) — the only effect is that the *verification step* is skipped and its props stay open.
+*(`--no-pbt` and `--strict-pbt` are retired with `W107` and `W103`, and `--no-measure` with measurement during testing, by decision P8. `--prop-iterations`, `--prop-timeout` and `--prop-discard-threshold` are flags of `fixed falsify`, Rules P8.3 and P5.4.d.)*
 
 ### 7.7 Verification status (Rule P7.7)
 
-Every accepted prop has exactly one **verification status**:
+Every accepted prop has one of two **verification statuses**, or is **open**:
 
 | Status | How a prop gets it | What it guarantees |
 |---|---|---|
-| `proved` | The static prover reported `proved`, or the test build enumerated every value (Rule P8.5); and everything it rests on is `proved`. | The prop holds for every value of its binders. |
-| `tested` | Testing ran without a counterexample. The record keeps the number of non-discarded iterations, including the reduced count of a `W103` budget overrun, and the satisfactions it ran under (Rule P7.4). | No counterexample among the generated inputs. The prop may still be false. |
-| `assumed` | The programmer wrote the prop with `assume` (`assume prop sortedOut: …`), and no verifier proved or refuted it. Nothing else gives this status: not `--no-pbt`, and not a cost bound the checker could not decide. | Nothing. The programmer vouches for it in the source, where a reviewer sees it. |
+| `proved` | The static prover reported `proved` (by SMT or compile-time finite enumeration, Rule P7.3), or the cost checker proved the cost bound; and everything it rests on is `proved`. | The prop holds for every value of its binders. |
+| `assumed` | The programmer wrote the prop with `assume` (`assume prop sortedOut: …`), and no verifier proved it. Nothing else gives this status. | Nothing. The programmer vouches for it in the source, where a reviewer sees it. |
 
-A prop that fails (Rule P7.1) is an error and has no status. A prop still open after the package compile has no status yet (Rule P7.1, step 3). It stays open until a verifier decides it, and an open prop steers no compiler decision.
+A prop that fails (Rule P7.1) is an error (`E102` or `E120`) and has no status. A prop left undecided by the compile-time verifiers is **open** (Rule P7.1, step 3): open is not a status, and an open prop steers no compiler decision.
 
-A status answers two separate questions, and there is no single order of statuses. **May the compiler rely on the prop?** Yes for `proved` and `assumed`; no for `tested` and for an open prop (Rule P7.8). **What evidence is there?** Any: a proof, a test run, a counterexample, or none; the report gives it beside the status, so that an `assumed` prop reads as "relied on" with the evidence it has, which may be none or may be a counterexample (`W109`). **The status of a prop is the weakest of everything it rests on**: its own check, and every premise the prover used (Rule P7.2). A proof whose premise is an inherited prop that is only `tested` for this satisfaction gives `tested`; a proof whose premises are `proved` and `assumed` gives `assumed`; a proof with an open premise leaves the prop open. A proof never makes a prop stronger than its premises. For this rule the statuses that license a fact count as stronger than those that do not, and `assumed` as weaker than `proved`.
+A status answers two separate questions. **May the compiler rely on the prop?** Yes for `proved` and `assumed`; no for an open prop (Rule P7.8). **What evidence is there?** A proof, or none (an `assumed` prop may also carry a `W109` counterexample warning). **The status of a prop is the weakest of everything it rests on**: its own check, and every premise the prover used (Rule P7.2). The order is open < `assumed` < `proved`: a proof whose premises are `proved` and `assumed` gives `assumed`; a proof resting on an open premise leaves the prop open. A proof never makes a prop stronger than its premises.
 
-**Rule P7.7.a (inheritance and satisfactions).** A prop inherited through `extends` (§10) is verified per satisfaction (`spec/type_system.md` Rule 8.4), so its status is recorded per (prop, satisfaction) pair. A link unit may hold several satisfactions of one (type, capability); each is its own pair. An override (Rule P10.3) has its own status; proving the override proves the parent's version, because the override implies it.
+**Rule P7.7.a (inheritance and satisfactions).** A prop inherited through `extends` (§10) is verified per satisfaction (`spec/type_system.md` Rule 8.4), so its status is recorded per `(prop, satisfaction)` pair. A link unit may hold several satisfactions of one `(type, capability)`; each is its own pair. An override (Rule P10.3) has its own status; proving the override proves the parent's version, because the override implies it.
 
 The pair is verified in the package that declares the satisfaction, which may not be the package that declares the capability. The status is recorded in that package's interface (`spec/compilation_model.md` Rule CM7.1). An importer takes a recorded status as it stands and does not verify the prop again.
 
-A satisfaction that received no run for a prop (one that sampling never picked, Rule P5.3.b, or one added after the run) is open for that prop. The status reported for the prop as a whole is the weakest over the satisfactions that were run, and the report (Rule P7.7.b) lists the satisfactions that were not. `--require-proved` applies to the props verified in the package being built; the verdict line of Rule P7.7.b counts the statuses recorded by dependencies separately.
+`--require-proved` applies to the props verified in the package being built; the verdict line of Rule P7.7.b counts the statuses recorded by dependencies separately.
 
-**Rule P7.7.b (verdict).** `fixed verify` ends with one verdict line giving the count of each status and of failures:
+**Rule P7.7.b (verdict).** `fixed compile` reports one verdict line giving the count of each status and of open/failed props:
 
 ```
-props: 41 proved, 6 tested, 1 assumed, 3 open, 0 failed
+props: 41 proved, 1 assumed, 3 open, 0 failed
 ```
 
-With `--format json` the same counts appear together with one record per prop: name, location, status and, for `tested`, the iteration count and the satisfactions it ran under. The exit code follows the table of `spec/reports.md` Rule RP5.5: a failed prop is class `11`, a missing generator `19`, and a prop that is not proved under `--require-proved` `20`.
+With `--format json` the same counts appear together with one record per prop: name, location, status, and prover steps. The exit code follows the table of `spec/reports.md` Rule RP5.5: a failed prop is class `11`, a missing generator under `fixed falsify` `19`, and a prop that is not proved under `--require-proved` `20`.
 
-**Rule P7.7.c (what a status licenses).** A status decides which lane a prop may enter (Rule P7.8): `proved` and `assumed` props enter the facts lane, `tested` props do not. Every accepted prop, whatever its status, is still an obligation on every satisfaction. A refinement relies on its props, since later code takes them as true of the value; so a refinement-cap candidate is viable only by `proved` and `assumed` props (`spec/type_system.md` §6.5.3), a facts-lane decision (Rule P7.8.a).
+**Rule P7.7.c (what a status licenses).** A status decides which lane a prop may enter (Rule P7.8): `proved` and `assumed` props enter the facts lane; open props do not. Every accepted prop, whatever its status, is still an obligation on every satisfaction. A refinement relies on its props, since later code takes them as true of the value; so a refinement-cap candidate is viable only by `proved` and `assumed` props (`spec/type_system.md` §6.5.3), a facts-lane decision (Rule P7.8.a).
 
 ### 7.8 Two lanes (Rule P7.8)
 
 A decision the compiler makes from a prop belongs to one of two lanes.
 
-**Rule P7.8.a (facts lane).** A decision that is **wrong if the claim is false** takes only `proved` and `assumed` props. `tested` never enters. The decisions in this lane are:
+**Rule P7.8.a (facts lane).** A decision that is **wrong if the claim is false** takes only `proved` and `assumed` props. Open props never enter. The decisions in this lane are:
 
 - reuse or in-place update justified by a prop;
 - discharge of `unreachable` (Rule P9.2) and every other optimisation of §9.1;
 - a parallel fork site that relies on a prop (`spec/quantities.md` Rule Q5.13.a);
 - the viability of a candidate by refinement caps (`spec/type_system.md` §6.5.3);
-- the removal of `Overflow` or `DivideByZero` from the type of an integer operation whose range is proved, and the establishment of every refinement on a bounded integer type, which such a removal may rest on (`spec/effects.md` Rules E3.6.d, E3.6.e; `E107` where it is not proved). With a premise that is only `tested` or open, the effect stays in the row.
+- the removal of `Overflow` or `DivideByZero` from the type of an integer operation whose range is proved, and the establishment of every refinement on a bounded integer type, which such a removal may rest on (`spec/effects.md` Rules E3.6.d, E3.6.e; `E107` where it is not proved). With an open premise, the effect stays in the row.
 
-A `tested` prop is excluded because it looks like evidence while guaranteeing nothing: nobody chose to trust it, and a false one would turn a passing test suite into undefined behaviour without anyone having decided anything. An `assumed` prop is admitted because it is an explicit, visible act of trust: the programmer wrote `assume` in the source (Rule P7.7). It is the only way a property that no prover and no generator can reach (OQ-P4) can drive an optimisation; the verdict line counts it; the link report lists the decisions that rest on it; and `--require-proved` rejects it. No flag and no build mode produces an `assumed` prop, so turning testing off never makes the compiler rely on more.
+An `assumed` prop is admitted because it is an explicit, visible act of trust: the programmer wrote `assume` in the source (Rule P7.7). It is the only way a property that the prover cannot reach yet (OQ-P4) can drive an optimisation; the verdict line counts it; the link report lists the decisions that rest on it; and `--require-proved` rejects it. No flag and no build mode produces an `assumed` prop.
 
-**Rule P7.8.b (measurement lane).** A decision **among alternatives that are all correct** takes anything measured while code runs, and every status. The decisions in this lane are candidate selection (`spec/cost.md` §8), clone weights (`spec/compilation_model.md` Rule CM5.4), the clone budget (Rule CM5.3), fork granularity, and the viability of a candidate by cost contracts. A wrong input makes the program slower, not wrong. Cost props are used only here (`spec/cost.md` Rule CT6.5).
+**Rule P7.8.b (measurement lane).** A decision **among alternatives that are all correct** takes cost contracts and measurements collected outside the build (`fixed bench`, `fixed test`, or instrumented PGO runs; Rule P7.9, §8.6). The decisions in this lane are candidate selection (`spec/cost.md` §8), clone weights (`spec/compilation_model.md` Rule CM5.4), the clone budget (Rule CM5.3), fork granularity, and the viability of a candidate by cost contracts. A wrong input makes the program slower, not wrong. Cost props are used only here (`spec/cost.md` Rule CT6.5).
 
 **Rule P7.8.c (which statuses a decision can see).** A facts-lane decision uses the statuses known where it is made:
 
-- In the **package compile**: `proved` from this compile's static prover, `assumed` for the props its own source writes with `assume`, and the statuses recorded in the interfaces of dependencies. Not statuses from this package's own test build, from the verification cache, or from a profile; the compiled code would otherwise depend on whether `fixed verify` had run.
+- In the **package compile**: `proved` from this compile's static prover (including compile-time finite enumeration, Rule P7.3), `assumed` for the props its own source writes with `assume`, and the statuses recorded in the interfaces of dependencies. Never results from `fixed falsify`, `fixed test`, `fixed bench`, or a profile; the compiled code would otherwise depend on whether they had run.
 - **Premises across a satisfaction.** A prop of a capability holds for a value with the status of the value's satisfaction, which can differ per satisfaction. Where the satisfaction is not known at the decision (a value of a type parameter or of a choice point in baseline code), a facts-lane decision must not rest on that capability's props, because the code must be correct for every satisfaction, including ones added later. It may in a clone for a known type, and in a clone built at link (`spec/compilation_model.md` Rule CM8.7), using the status the chosen satisfaction's package recorded.
 
-### 7.9 Measurement during testing (Rule P7.9)
+### 7.9 Measurement and PGO (Rule P7.9)
 
-The test build already runs each prop with a polymorphic binder across the satisfactions in its link unit (Rule P5.3.b). While it does, it measures.
+Measurement is decoupled from property verification (`docs/decisions/P8-pbt-repositioning.md`). Two dedicated mechanisms populate the target **profile file** (`spec/compilation_model.md` Rule CM8.6):
 
-**Rule P7.9.a (supply side).** Per (capability method, satisfaction, size class, target), the driver records `steps`, `constructs`, `releases`, cycles, cache misses and branch misses for each call it makes. A **size class** is the size of the receiver (`spec/cost.md` Rule CT5.1) rounded down to a power of two. With them it records the **machine facts** of the target: cache sizes, cache line size, page size and allocator granularity.
+**Rule P7.9.a (supply side — `fixed bench`).** `fixed bench` runs controlled power-of-two size sweeps per `(capability method, satisfaction, size class, target)` and records `steps`, `constructs`, `releases`, cycles, cache misses and branch misses, together with **machine facts** of the target (cache sizes, cache line size, page size, allocator granularity). A **size class** is the size of the receiver (`spec/cost.md` Rule CT5.1) rounded down to a power of two. `fixed bench` also checks open or `assumed` asymptotic cost props at doubling sizes and warns `W120` when observed growth contradicts the declared class (`spec/cost.md` Rule CT6.2).
 
-**Rule P7.9.b (demand side).** The same run records the region, request and usage counters of `spec/reports.md` Rule RP3.3.
+**Rule P7.9.b (demand side — PGO and `fixed test`).** An instrumented application binary run on production or representative workloads (and optionally `fixed bench` or `fixed test` runs) records the region, request and usage counters of `spec/reports.md` Rule RP3.3.
 
-**Rule P7.9.c (where the data goes).** Measurements go to the profile file of the target (`spec/compilation_model.md` Rule CM8.6), each record labelled with its source (test run) and its target. A build reads the profile file and never measures (`spec/reports.md` Rule RP5.3).
+**Rule P7.9.c (where the data goes).** Measurements go to the profile file of the target (`spec/compilation_model.md` Rule CM8.6), each record labelled with its source (`production`, `bench`, or `test`) and its target. A build (`fixed compile`, `fixed link`, `fixed ship`, `fixed release`) reads the profile file and never measures (`spec/reports.md` Rule RP5.3).
 
-**Rule P7.9.d (priority of sources).** For the demand side the selector takes the first source that exists: a **production profile** (counters from an instrumented build run on real inputs), then **test-run usage**, then the **static weights** of the summaries (`spec/compilation_model.md` Rule CM8.3). For the supply side a package may ship a **reference cost table** in its interface, measured by its author and labelled with the target; the application may **re-measure** on its own target, and its own measurement takes precedence. Continuous integration builds from the lock file and does not re-measure.
+**Rule P7.9.d (priority of sources).** For the demand side the selector takes the first source that exists: a **production profile** (counters from an instrumented build run on real inputs), then **benchmark/test usage**, then the **static weights** of the summaries (`spec/compilation_model.md` Rule CM8.3). For the supply side a package may ship a **reference cost table** in its interface, measured by its author with `fixed bench` and labelled with the target; the application may **re-measure** on its own target, and its own measurement takes precedence. Continuous integration builds from the lock file and does not re-measure.
 
 **Rule P7.9.e (known weaknesses).** The data is used only in the measurement lane (Rule P7.8.b) because of these:
 
-- Generator inputs are not production inputs. A generator favours small and boundary values; usage counted on them can rank methods differently from real use. A production profile therefore outranks a test run.
 - Measurements are noisy: cycles and cache misses vary between runs and with machine load. The lock file's hysteresis (`spec/type_system.md` Rule 6.5.5) keeps noise from flipping a choice.
+- Benchmark and test inputs are not production inputs, so a production profile outranks them.
 - Cross-compilation: a profile measured on one target says little about another. A profile carries its target label; a build whose target differs ignores it and uses static data (`spec/cost.md` Rule CT8.2).
 
-## 8. Property-based test generation
+## 8. The falsifier and the runners
 
-When PBT runs for a prop, the compiler synthesises a test driver per the algorithm below.
+Property-based testing stays compiler-owned (owner's decision of 2026-11-25): it is the **falsifier**, `fixed falsify`, a best-effort search for counterexamples, never a verifier. The compiler derives its generators and shrinkers (Rules P5.3, P8.1, P8.2), and programs compose and reuse generators to build their own (OQ-P2). It runs the open and `assumed` props of the package in the falsifier build (§4.1), with `suchThat` as a hint for generation (Rule P5.4.c).
+
+- A counterexample fails `fixed falsify` with `E102` (class `11`), printed by Rule P8.4; for an `assumed` prop it is `W109` (Rule P7.1, step 4).
+- Without a counterexample the falsifier reports `no counterexample in N tries` with the seed of the run, and the prop stays open. Nothing of the run enters `props.lock` or the interface, and no compiler decision takes it (Rules P7.1.b, P7.8.c).
+- A cost prop with an exact bound is searched by counting the member's steps and constructions around a call at the sizes of the generated inputs (`spec/cost.md` Rule CT6.2); a bound written with `O(…)` is not searched.
 
 ### 8.1 Generator derivation (Rule P8.1)
-
 For each binder type `Ti` in a `forall`, derive a generator:
 
 | Type | Generator |
@@ -463,7 +445,7 @@ For each binder type `Ti` in a `forall`, derive a generator:
 | `char` | uniform random Unicode code point (BMP biased) |
 | `data T` | choose a variant with weighted probability (more recursive variants down-weighted at greater depths); recursively generate fields |
 | Tuple | generate each component independently |
-| `is C` | pick a satisfaction in the test build's link unit whose type has a generator (Rule P5.3.b); defer to that |
+| `is C` | pick a satisfaction in the falsifier build's link unit whose type has a generator (Rule P5.3.b); defer to that |
 
 Recursive `data` types use a depth-bounded generator (default depth 5; configurable).
 
@@ -484,29 +466,30 @@ Default iteration count: 100 non-discarded cases per prop. Default total time bu
 
 Both are configurable via:
 
-- A compiler flag (`--prop-iterations=N`, `--prop-timeout=Ts`).
+- A flag of `fixed falsify` (`--prop-iterations=N`, `--prop-timeout=Ts`; `--seed=S` repeats a run, *(author's choice)*).
 - A per-prop annotation (mechanism deferred — see OQ-P3).
 
-If the time budget elapses before `N` non-discarded cases, the driver warns: `warning[W103]: prop <name> verified by N′ iterations (budget exceeded)`. The prop is accepted but the user is informed.
+If the time budget elapses before `N` non-discarded cases, the falsifier reports the cases it ran, `no counterexample in N′ tries`, and the prop stays open. (`W103`, which accepted a prop on fewer iterations, is retired with `tested`.)
 
 ### 8.4 Counterexample reporting (Rule P8.4)
 
-When a counterexample is found, the error message includes:
+When the static prover or the falsifier finds a counterexample, the error message includes:
 
 - The prop name and source location.
-- The shrunken counterexample input — concrete values for every binder, and for a polymorphic binder the satisfaction it ran under. The failure report is not a string literal: the test driver prints it with the diagnostic printer, values as represented by `spec/diagnostics.md` Rule DG3.4, so a value whose type is an unbounded parameter needs no `Show`, and a choice-point value shows its chosen type.
-- A copy-pasteable snippet that the user can place in a test file to reproduce the failure deterministically.
+- The counterexample input, shrunk by the falsifier (Rule P8.2) — concrete values for every binder, and for a polymorphic binder the satisfaction it ran under. The failure report is not a string literal: the falsifier prints it with the diagnostic printer, values as represented by `spec/diagnostics.md` Rule DG3.4, so a value whose type is an unbounded parameter needs no `Show`, and a choice-point value shows its chosen type.
+- From the falsifier, a copy-pasteable snippet that the user can place in a test file to reproduce the failure deterministically, and the seed of the run.
 - A suggestion to either fix the prop or fix the implementation that violated it.
 
 The format of this error message follows the project-wide "Agent-Friendly CLI and Compiler Output" guidelines from `docs/plans/implementation-plan.md` — structured (parseable as JSON via `--format json`), with explicit error codes.
 
-### 8.5 Enumeration (Rule P8.5)
+### 8.5 Enumeration (Rule P8.5, moved)
 
-When every binder of a prop has a finite number of values and the product of those numbers (`spec/reports.md` Rule RP4.1) is no larger than the iteration budget, the driver evaluates the prop for **every** combination instead of sampling. Values excluded by `suchThat` are skipped. If no combination fails, the prop holds for every value of its binders, and its status is `proved`.
+Moved to Rule P7.3: finite enumeration is part of the static prover, so its proof reaches the facts lane of the package's own compile, not only that of importers.
 
-For a polymorphic binder (Rule P5.3.b) enumeration is per combination of satisfactions: a combination whose values were all checked is `proved` for that combination, and the status is recorded per (prop, satisfaction) pair as Rule P7.7.a already requires. A satisfaction another package adds later is a new pair with its own status.
+### 8.6 Integration testing (`fixed test`) and benchmarking (`fixed bench`)
 
-Enumeration runs in the test build, after the package compile. A `proved` status obtained this way is recorded in the interface and reaches the facts lane of importers, not of the package compile it followed (Rule P7.8.c).
+- **`fixed test`** runs ordinary effectful test functions, such as integration tests, which a pure `prop` body cannot express (Rule P4.2), and collects execution coverage (`spec/reports.md` §3).
+- **`fixed bench`** executes controlled size-sweep benchmarks to populate supply-side measurements in the profile file (Rule P7.9.a) and check open/assumed asymptotic cost bounds (`W120`).
 
 ## 9. Props in the facts lane
 
@@ -523,7 +506,7 @@ A prop with status `proved` or `assumed` (Rule P7.7) is in the **facts lane** (R
 
 The mechanism: each prop in the facts lane annotates the symbol's denotation (per `docs/references/scala3-compiler-reference.md` §4.4) with a *fact* the optimiser may consult. A missing fact is simply a missed optimisation.
 
-Every optimisation in the table changes what the program does when the prop is false: binary search over an unsorted sequence returns a wrong answer, and an elided bounds check reads out of range. They are therefore facts-lane decisions, available for `proved` and `assumed` props only. A `tested` prop produces no fact. The compiler may use it only in the measurement lane, for a choice that leaves behaviour unchanged when the prop is false, such as a scoring hint in representation selection.
+Every optimisation in the table changes what the program does when the prop is false: binary search over an unsorted sequence returns a wrong answer, and an elided bounds check reads out of range. They are therefore facts-lane decisions, available for `proved` and `assumed` props only. An open prop produces no fact, whatever the falsifier found.
 
 The props in the table are props of capabilities (`Sequencing`, `NonEmpty`, `Bounded`, a refinement), and their status is per satisfaction (Rule P7.7.a). By Rule P7.8.c the fact they give is used only where the satisfaction of the value is known at the decision: in code at a concrete type, in a clone for a known type, or in a clone built at link with the status that the chosen satisfaction's package recorded. In baseline code over a type parameter or a choice point the optimisation is not made. *(Author's ruling, minor 7 of the consistency review.)*
 
@@ -542,7 +525,7 @@ fn median(collection: C is SortedNonEmpty of (N is Numeric)) -> N =
 
 Per `prop nonEmpty: size > 0` on `NonEmpty`, the typer proves `collection.get(mid)` is `Optional.some(_)` for `mid < size`; the `Optional.none` case is unreachable and the call to `unreachable` is dead code. In a clone of `median` for a known `C`, or at a concrete type, the compiler emits no runtime check for this case; in the baseline version, generic over `C`, the branch stays (Rule P7.8.c; author's ruling, minor 7 of the consistency review).
 
-`tested` props do **not** discharge `unreachable` (testing is incomplete; a counterexample at runtime would convert dead-code elision into undefined behavior). `proved` and `assumed` props do, as for every other assumption in this section; an `assumed` prop that is false makes the discharge wrong on the responsibility of the programmer who wrote the assumption (Rule P7.8.a). A `NonEmpty` bound on a type parameter in baseline code does not discharge it (Rule P7.8.c); in a clone for a known type it does.
+Open props do **not** discharge `unreachable`, however long the falsifier searched them (testing is incomplete; a counterexample at runtime would convert dead-code elision into undefined behavior). `proved` and `assumed` props do, as for every other assumption in this section; an `assumed` prop that is false makes the discharge wrong on the responsibility of the programmer who wrote the assumption (Rule P7.8.a). A `NonEmpty` bound on a type parameter in baseline code does not discharge it (Rule P7.8.c); in a clone for a known type it does.
 
 ## 10. Inheritance through `extends`
 
@@ -605,9 +588,9 @@ cap Stack extends Sequencing + Sized:
 
 Verification walk:
 
-- `pushIncrements` — static prover: with `s` and `x` quantified, `s.push(x)` is a function call whose body is opaque to the prover. Likely `unknown`; PBT runs. Generator: pick a `Self` from a satisfying type's generator (e.g., a `List` or `Vec` that provides `push`); pick a `Part`; check the equality.
-- `popDecrements` — `suchThat s.size > 0` filters generated stacks at the PBT generator level. Empty stacks are discarded by the driver and never counted toward the iteration budget. The body is then evaluated only on non-empty stacks. Compare to a hypothetical `implies` formulation, where every generated stack would count toward the budget but only non-empty ones would actually exercise the property.
-- `pushPopIdentity` — the strongest invariant. PBT with the same generators verifies, giving the prop status `tested`. The peephole `s.push(x).pop()` ⇒ `s` (eliminating the round-trip) is a facts-lane decision (Rule P7.8.a), so it is not applied on the strength of PBT alone.
+- `pushIncrements` — static prover: with `s` and `x` quantified, `s.push(x)` is a function call whose body is opaque to the prover (Rule P7.2). It stays open at the package compile. `fixed falsify` searches it: pick a `Self` from a satisfying type's generator (e.g., a `List` or `Vec` that provides `push`); pick a `Part`; check the equality.
+- `popDecrements` — the prover reads `suchThat s.size > 0` as `s.size > 0 implies …` (Rule P5.4.b). The falsifier generates only non-empty stacks: empty ones are discarded and never counted toward the iterations. Compare to an `implies` formulation, where every generated stack would count but only non-empty ones would actually exercise the property.
+- `pushPopIdentity` — the strongest invariant. It stays open unless proved explicitly (OQ-P4) or written `assume prop`; a falsifier run without a counterexample leaves it open. The peephole `s.push(x).pop()` ⇒ `s` (eliminating the round-trip) is a facts-lane decision (Rule P7.8.a), so it is never applied while the prop is open.
 
 ### 11.2 `Bounded` data type
 
@@ -641,13 +624,13 @@ fn parsePort(s: String) -> N is PortRange(1024, 49151) with Fail of String =
 **Open (no decision yet):**
 
 - **OQ-P1 — Static prover choice.** Settled by the owner (fourth round of P6): an existing Scala library, not a prover of our own and not an external solver process. The candidate is Princess (`io.github.uuverifiers`, BSD-3-Clause), a prover for linear integer arithmetic with uninterpreted functions, arrays, bit-vectors and algebraic data types, written in Scala and run inside the compiler's JVM. A probe on 2026-11-22 (Scala 3.10.1, the Scala 2.13 artifact of version 2025-06-25 through `CrossVersion.for3Use2_13`) proved `0 <= x <= 150 ⊢ x + 100 <= 255`, refuted `x + 106 <= 255` with the counterexample `x = 150`, and proved a divisor `>= 1` non-zero, in 0.27 s with start-up. Still open: no Scala 3 artifact is published; the jar adds 5.8 MB; and the budget counts steps, which the library allows on its lower interface (Rule P7.1.a). State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 29.
-- **OQ-P2 — Custom generators.** Rule P5.3 requires every `forall` binder type to have a generator. Users may want to provide custom generators for domain types (e.g., a generator for "valid email strings"). Mechanism deferred — likely a `gen` declaration parallel to `satisfies` mapping a type to a generator function.
+- **OQ-P2 — Composed generators.** The falsifier needs a generator for every `forall` binder type (Rule P5.3). The compiler derives them (Rule P8.1), and the owner decided on 2026-11-25 that programs create their own by composing and reusing generators (a generator for "valid email strings" from those of `String` and `char`). The surface is not specified: a `gen` declaration parallel to `satisfies`, or generators as ordinary values of a prelude capability.
 - **OQ-P3 — Per-prop verification annotations.** §8.3 mentions "per-prop annotation" for iteration count and timeout. Concrete syntax not yet specified; candidates include attribute-style markers (`@iterations(1000)`) or a structured `prop` modifier (`prop ... limits { iterations: 1000 }`). Defer until iterations matter in practice.
-- **OQ-P4 — User-supplied static proofs.** When the prover reports `unknown` and PBT is unsuitable (e.g., the binder type has no generator), the user could supply an explicit proof. Mechanism deferred until needed.
+- **OQ-P4 — User-supplied static proofs.** When the prover leaves a prop open, the user or an agent may supply an explicit quantity-0 proof term. Proposed design in `docs/decisions/P7-stratified-verification.md`.
 - **OQ-P5 — `result` in non-postcondition contexts.** Moot in v0.2.1 — fn-body postconditions themselves are deferred (§3.3). When postconditions are re-enabled, the question of `result` in `cap`-method postconditions resurfaces and OQ-P5 will be revisited.
-- **OQ-P7 — Generators for types whose constructors are not public.** Rule P8.1 derives a generator for a `data` type from its fields. An importer sees the variants of a `pub data` type (`spec/compilation_model.md` Rule CM6.7). Declarations are private by default (P6, D13), and a private `data` type crosses a package edge only as a choice-point value of a public capability; its package must export a generator for it, or an importer cannot test props over it.
-- **OQ-P8 — Explicit and implicit `assumed` (closed).** `assumed` arises only from `assume` in the source. A prop that nobody checked (`--no-pbt`, or an asymptotic cost bound the checker could not decide) is open and steers nothing (Rules P7.1, P7.7). The word `assume` is provisional (`spec/syntax_grammar.ebnf`, `PropDecl`).
-- **OQ-P9 — Facts on capability props in baseline code.** Rule P7.8.c forbids, in baseline code, a facts-lane decision resting on a capability's prop whose satisfaction is unknown there. The alternative is to record the props such decisions rest on in the summaries (`spec/compilation_model.md` Rule CM8.3) and have the link step make a satisfaction whose status for one of them is `tested` not viable at that choice point; for a named type parameter the caller would check its type argument. It would keep the optimisations in baseline code at the price of a link-time and call-site check.
+- **OQ-P7 — Generators for types whose constructors are not public.** Rule P8.1 derives a generator for a `data` type from its fields. An importer sees the variants of a `pub data` type (`spec/compilation_model.md` Rule CM6.7). Declarations are private by default (P6, D13), and a private `data` type crosses a package edge only as a choice-point value of a public capability; its package must export a generator for it, or an importer's falsifier cannot search props over it.
+- **OQ-P8 — Explicit and implicit `assumed` (closed).** `assumed` arises only from `assume` in the source. A prop that no verifier decided (an asymptotic cost bound the checker could not decide, a prop the falsifier searched in vain) is open and steers nothing (Rules P7.1, P7.7). The word `assume` is provisional (`spec/syntax_grammar.ebnf`, `PropDecl`).
+- **OQ-P9 — Facts on capability props in baseline code.** Rule P7.8.c forbids, in baseline code, a facts-lane decision resting on a capability's prop whose satisfaction is unknown there. The alternative is to record the props such decisions rest on in the summaries (`spec/compilation_model.md` Rule CM8.3) and have the link step make a satisfaction whose status for one of them is open not viable at that choice point; for a named type parameter the caller would check its type argument. It would keep the optimisations in baseline code at the price of a link-time and call-site check.
 - **OQ-P6 — Temporal / safety properties.** Properties about traces of operations (e.g., "every `acquire` is eventually followed by `release`") are out of scope for v0.4.3. Linear effects (`spec/effects.md` §3.5) provide a partial alternative for resource lifecycles. Revisit when language matures.
 
 ## 13. Cross-references
@@ -659,10 +642,12 @@ fn parsePort(s: String) -> N is PortRange(1024, 49151) with Fail of String =
 | `spec/quantities.md` | Rule Q5.5 (prop bodies at quantity 0), Q5.9 / Q5.10 (semiring usage); fork sites (Rule Q5.13.a) are facts-lane decisions (Rule P7.8.a) |
 | `spec/cost.md` | Cost props (Rule P3.5): the contract language, inference, the statuses an asymptotic bound can have, and their lane (Rule CT6.5); measured costs in selection (Rule CT8.2) |
 | `spec/compilation_model.md` | Prop bodies in the interface tier (Rule CM7.2); the content hash (Rule CM7.1) behind Rule P7.4; Rule CM5.2 behind Rule P5.3.c; choice points and their binding at link (Rules CM8.1, CM8.4) behind Rule P7.4; summaries (Rule CM8.3); the profile file (Rule CM8.6) behind Rule P7.9; clones at link (Rule CM8.7) behind Rule P7.8.c |
-| `spec/reports.md` | Coverage statuses built on Rule P7.7; enumeration (Rule P8.5) uses the cardinality count; counters (Rule RP3.3) are the demand side of Rule P7.9; the lock file and the profile file (Rule RP5.3); the link report (Rule RP5.4) |
+| `spec/reports.md` | Coverage statuses built on Rule P7.7; finite enumeration (Rule P7.3) uses the cardinality count; counters (Rule RP3.3) are the demand side of Rule P7.9; the lock file and the profile file (Rule RP5.3); the link report (Rule RP5.4) |
 | `spec/diagnostics.md` | The failure report of a prop is a diagnostic sink (Rule DG3.2) and prints by Rule DG3.4; the prover ignores diagnostics (Rule DG3.3) |
 | `spec/effects.md` | Effects forbidden in props (§4.2 here); linear effects (§3.5 there) as resource-lifecycle alternative to OQ-P6 |
 | `spec/pattern_matching.md` | Rule M6.2 (refinement-aided exhaustiveness) shares prop-evidence machinery |
 | `spec/memory_management.md` | Props in the facts lane (Rule P7.8) inform reuse decisions and bounds-check elision |
+| `docs/decisions/P8-pbt-repositioning.md` | The repositioning of PBT as the owner amended it: `tested` retired, the falsifier `fixed falsify`, enumeration in the prover, the split commands |
+| `docs/decisions/P7-stratified-verification.md` | Proposed quantity-0 proofs (OQ-P4) |
 | `docs/references/scala3-compiler-reference.md` | Phase-indexed denotations (§4.4) — verified props annotate symbols |
 | `docs/plans/implementation-plan.md` | Phase 3 deliverable: `caps/PropVerifier.scala`; structured error reporting per the project-wide CLI guidelines |

@@ -196,8 +196,8 @@
 
    Refinements in v0.4.4
    ---------------------
-   - **`suchThat` clause** in `forall` quantifiers — a generator-side
-     filter for property-based testing: `forall (s: Self) suchThat
+   - **`suchThat` clause** in `forall` quantifiers — a hint for the
+     generators of the falsifier, `fixed falsify`: `forall (s: Self) suchThat
      s.size > 0 -> ...`. See spec/properties.md §5.4. `suchThat` is a
      reserved word.
 
@@ -445,8 +445,8 @@ DEDENT          = (* synthetic token: closing of an indented block *) ;
    Rule 8.4). It is a separate token from `use`: the scanner takes the
    longest identifier, so `using` never lexes as `use` followed by `ing`.
    `mod` and `in` are reserved without productions.
-   Contextual words, not reserved: `strict` (inside `fip( … )`). `inspect` and
-   `trace` are ordinary identifiers. *)
+   Contextual words, not reserved: `assume` (before `prop`), `strict` (inside
+   `fip( … )`). `inspect` and `trace` are ordinary identifiers. *)
 
 
 (* ============================================================
@@ -1046,9 +1046,9 @@ LetExpr                                (* returns () *)
     ;
 
 (* ForallExpr is reachable only inside PropExpr (Q5/N2). The optional
-   `suchThat Expr` clause (v0.4.4) filters generated values in PBT —
-   only values satisfying the clause count toward the iteration budget.
-   In static proof, `forall (xs) suchThat C -> body` is logically
+   `suchThat Expr` clause (v0.4.4) is a hint to the falsifier
+   (`fixed falsify`), which generates only values satisfying it. In
+   static proof, `forall (xs) suchThat C -> body` is logically
    equivalent to `forall (xs) -> C implies body`. See
    spec/properties.md §5.4. *)
 ForallExpr

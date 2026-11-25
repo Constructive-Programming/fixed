@@ -1,10 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.7
+**Status:** Draft v0.6.8
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
-**Last revised:** 2026-11-24
+**Last revised:** 2026-11-25
 
-**Changes from v0.6.6.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes.
+**Changes from v0.6.7.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: the status `tested` is retired, the test build becomes the falsifier build of `fixed falsify`, and finite enumeration runs in the static prover at the package compile (§4, Rules Q5.5, Q5.13.a, Q5.13.d).
 
 ## 1. Scope
 
@@ -90,7 +90,7 @@ Two analyses run, with different inputs:
 - **Quantities** (§3, §5) count occurrences on the typed tree, after the typer. They give (as designed; built so far: the note after the table below) erasure, closure call counts (Rule Q5.7), the `resume` check (Rule Q5.11), linear effects and the unused-binding warning, all with source positions. In a build that keeps diagnostics, a use in `inspect` or `trace` is an ordinary use: it counts for quantity, and its demand is `read`. A build that strips diagnostics removes them before this pass (`spec/diagnostics.md` Rule DG3.5).
 - **Demands** (§4.1) are data flow over Core, the backend IR, after lowering. Core sees every allocation and every compiler-generated member (derived `fold`, `unfold`, `map`). Each function has one **baseline version** in Core, polymorphic in its type parameters (`spec/compilation_model.md` Rule CM3.1); demands are inferred on it, and inferred again on every clone the specialiser builds, where known types and ownership make them more precise (§9.3). Lowering carries source spans into Core, so demand diagnostics (`E110`) still point at source. Representation selection consumes demands and therefore also runs on Core (`spec/memory_management.md` §20.3).
 
-Property verification is three things, placed where their inputs exist (P6 D6, `spec/memory_management.md` §20.3): the **static prover** on the typed tree, right after the typer and before quantity inference; the **cost checker** on Core, after demand inference; and **property-based testing** in a separate test build. A decision that is wrong if a claim is false (reuse justified by a prop, a parallel fork site) is in the **facts lane** and never takes a `tested` prop; results of the test build never enter the facts lane of the package compile that preceded it (`spec/properties.md` Rule P7.8.c). A `proved` status that the test build obtains by enumeration (`spec/properties.md` Rule P8.5) is a proof: it is recorded in the interface when `fixed verify` has run, and it reaches the facts lane of importers only. Decisions among alternatives that are all correct (fork granularity, clone weights) are in the measurement lane (Rule P7.8.b).
+Property verification is two compile-time passes, placed where their inputs exist (P8 as the owner amended it, amending P6 D6; `spec/memory_management.md` §20.3): the **static prover** on the typed tree, right after the typer and before quantity inference (with finite enumeration, `spec/properties.md` Rule P7.3); and the **cost checker** on Core, after demand inference. Property-based testing is the falsifier, `fixed falsify`, in a build of its own (Rule Q5.5); it gives no status. A decision that is wrong if a claim is false (reuse justified by a prop, a parallel fork site) is in the **facts lane** and takes only `proved` and `assumed` props (`spec/properties.md` Rule P7.8.a). Decisions among alternatives that are all correct (fork granularity, clone weights) are in the measurement lane (Rule P7.8.b).
 
 The rest of this section describes the **quantity** analysis. Quantity inference runs on the typed tree and is a **Recheck-style phase** (see `docs/references/scala3-compiler-reference.md` §5.4). Demand inference is a pass over Core and is not. Quantity inference runs:
 
@@ -184,13 +184,11 @@ A type parameter inferred phantom per type_system.md §5.9 is **always quantity 
 
 ### 5.5 `prop` bodies (Rule Q5.5)
 
-Prop bodies are **excluded from the compiled artifact** (the program binary). References to bindings inside a prop body therefore do **not contribute to the binding's runtime quantity** in the compiled artifact. If a binding is used only inside prop bodies, it has runtime quantity 0 in the artifact and is erased.
+Prop bodies are **checked at quantity 0 and excluded from the compiled artifact** (the program binary). References to bindings inside a prop body do **not contribute to the binding's runtime quantity**. If a binding is used only inside prop bodies, it has quantity 0 and is erased.
 
-Property-based testing (`spec/properties.md` §7) compiles prop bodies separately into a **test build** — for example, a PBT driver that runs the prop body on generated inputs. Inside that test build, bindings have their normal quantities determined by all uses (including the prop body itself); the test build genuinely runs the body and is subject to standard quantity arithmetic. The test build is **not** part of the program binary, and its results never enter the facts lane of the package compile that preceded it (`spec/properties.md` Rule P7.8.c); a `proved` status it obtains by enumeration reaches importers only (§4).
+The falsifier (`fixed falsify`, `spec/properties.md` §8) compiles prop bodies separately into a **falsifier build**, which runs the body on generated inputs. Inside that build, bindings have their normal quantities determined by all uses (including the prop body itself), under standard quantity arithmetic. The falsifier build is **not** part of the program binary, gives no status, and nothing of it enters the facts lane (`spec/properties.md` Rule P7.8.c).
 
-Operationally: when computing a binding's runtime quantity in the compiled artifact, the typer ignores uses inside prop bodies. Property verification is then handled separately, with its own compilation pipeline.
-
-The earlier framing ("prop bodies are checked at quantity 0") was a shorthand for this artifact-exclusion rule; the v0.2 wording makes the distinction explicit because PBT involves real runtime evaluation and benefits from the clarification.
+Operationally: when computing a binding's runtime quantity in the compiled artifact, the typer ignores uses inside prop bodies.
 
 ### 5.6 Lambda parameters (Rule Q5.6)
 
@@ -282,7 +280,7 @@ Fixed has no surface syntax for parallelism. The compiler may evaluate independe
 2. **Tree unfold.** An auto-derived `unfold` (Rule 7.4.b) whose step returns a variant with two or more recursive seeds. The sub-unfolds of those seeds are the lanes. Required: the step has an empty effect row.
 3. **Sequence fold over a proved associative operation.** A `fold(init, step)` over a value with one recursive position, where `step` has the form `(acc, x) -> op(acc, g(x))` with `op: (R, R) -> R`, all effect rows are empty, and props with status `proved` or `assumed` (`spec/properties.md` Rule P7.7) state that `op` is associative and that `init` is its identity. Where `op` is a member of a capability called on a value whose satisfaction is not known at the site (a value of a type parameter or of a choice point, in baseline code), its props do not count (`spec/properties.md` Rule P7.8.c): such a fold forks at site 3 only where the satisfaction is known: in code at a concrete type, in a clone for a known type, or in a clone built at link, with the status that the chosen satisfaction's package recorded. *(Author's ruling, minor 7 of the consistency review.)* The sequence is split into contiguous runs. Each run is a lane, and the lane results are combined with `op` in sequence order.
 
-Sites 1 and 2 need no props. Each lane computes exactly the sub-result that sequential evaluation computes, and the node function combines the sub-results in the same order. Site 3 changes the association order, so its result differs from the sequential one unless `op` is associative. That is why it needs props of the facts lane, `proved` or `assumed`: a `tested` prop does not qualify (Rule P7.7.c). The props come from the static prover, which runs before this pass (§4); a `tested` status, which only the test build can give, could not arrive in time and is excluded from the facts lane in any case (`spec/properties.md` Rule P7.8). Floating-point addition is the standard case that is rejected: it is not associative, so the prop is never `proved`, and the fold stays sequential unless the programmer writes the assumption (`assume prop`, `spec/properties.md` Rule P7.7) and so accepts a result that may differ from the sequential one.
+Sites 1 and 2 need no props. Each lane computes exactly the sub-result that sequential evaluation computes, and the node function combines the sub-results in the same order. Site 3 changes the association order, so its result differs from the sequential one unless `op` is associative. That is why it needs props of the facts lane, `proved` or `assumed`: an open prop does not qualify (Rule P7.7.c). The props come from the static prover, which runs before this pass (§4). Floating-point addition is the standard case that is rejected: it is not associative, so the prop is never `proved`, and the fold stays sequential unless the programmer writes the assumption (`assume prop`, `spec/properties.md` Rule P7.7) and so accepts a result that may differ from the sequential one.
 
 An effect row is a typing fact (`spec/effects.md` §5), not a prop, so "pure" needs no verification status. A callback that reaches a `fold` through an unannotated function type (`spec/effects.md` Rule E5.5.a) has an empty row in that type and may still carry captured evidence (Rule E7.8), so the type cannot tell whether calling it is pure. A closure therefore carries one bit, set when it holds captured evidence. A fork site whose lanes would call a function-typed parameter tests the bit before it forks and runs sequentially when the bit is set; in a clone where the callback is known the test is decided at compile time. Captured evidence never crosses into a lane.
 
@@ -298,7 +296,7 @@ The function arguments of a `fold` are closures that run once per node, so the b
 
 **Rule Q5.13.c (same result).** A forked evaluation must produce the result of sequential evaluation. Empty effect rows and totality make the order of lanes unobservable. If more than one lane panics (`unreachable`, or an `impossible` mapping per `spec/type_system.md` §8.2), the panic reported is that of the first such lane in sequential order.
 
-**Rule Q5.13.d (the fork decision).** Whether an admissible site actually forks is a cost decision of the compiler and runtime (granularity), observable only as timing. It is in the measurement lane (`spec/properties.md` Rules P7.8, P7.9): it may use costs measured in the test build or a profile (`spec/compilation_model.md` Rule CM8.6), because every choice is correct. The memory report (`spec/memory_management.md` §19) states for every `fold` / `unfold` whether it is a fork site and, when it is not, the reason: the effect that makes a row non-empty, or the prop that is neither `proved` nor `assumed` and its status, or that the satisfaction of `op` is not known at the site (Rule Q5.13.a, `spec/properties.md` Rule P7.8.c).
+**Rule Q5.13.d (the fork decision).** Whether an admissible site actually forks is a cost decision of the compiler and runtime (granularity), observable only as timing. It is in the measurement lane (`spec/properties.md` Rules P7.8, P7.9): it may use costs measured in a profile (`spec/compilation_model.md` Rule CM8.6), because every choice is correct. The memory report (`spec/memory_management.md` §19) states for every `fold` / `unfold` whether it is a fork site and, when it is not, the reason: the effect that makes a row non-empty, or the prop that is neither `proved` nor `assumed` and its status, or that the satisfaction of `op` is not known at the site (Rule Q5.13.a, `spec/properties.md` Rule P7.8.c).
 
 ## 6. Erasure (quantity 0)
 
@@ -529,7 +527,7 @@ let result = x.value + x.lo                     // x.value: runtime read; x.lo: 
 |---|---|
 | `spec/syntax_grammar.ebnf` | Syntactic forms whose bindings are governed by these rules |
 | `spec/type_system.md` | Rule 4.1, §5.9, Rule 6.1, §7.3.b — type-level rules referenced here |
-| `spec/properties.md` | Static-vs-PBT verification of `prop` bodies; this doc only states they are excluded from the compiled artifact (Rule Q5.5) |
+| `spec/properties.md` | Static verification of `prop` bodies; this doc states they are quantity 0 and excluded from the compiled artifact (Rule Q5.5) |
 | `spec/effects.md` | Effect-row composition; this doc fixes only `resume`'s quantity (Rule Q5.11) |
 | `spec/pattern_matching.md` | Match desugaring; pattern bindings (Rule Q5.8) follow standard rules |
 | `spec/memory_management.md` | Demand and exclusivity × lifetime class decide RC and reuse: exclusive → move and reuse in place; shared ∧ `Heap`/`Region` → dup/drop and `rc == 1` reuse; `0` → erased. M10 also computes the escape facts and classes of §20 there |

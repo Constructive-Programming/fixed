@@ -1,10 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.8
+**Status:** Draft v0.5.9
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-11-24
+**Last revised:** 2026-11-25
 
-**Changes from v0.5.7.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes. §1 says why rules are numbered `PR` or `MM`.
+**Changes from v0.5.8.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: §20.3 has two core builds (package compile, application link) and the falsifier build of `fixed falsify`; the runners `fixed test` and `fixed bench` fill the profile file; the status `tested` is retired.
 
 ## 1. Scope
 
@@ -913,14 +913,14 @@ Lean ships borrow annotations in its interface files in the same way.
 
 ### 20.3 Phase placement
 
-The work is split over three builds (P6 D6). Property verification is three separate things, each placed where its input exists: the static prover, the cost checker and property-based testing.
+The work is split over two core builds and the falsifier build (P8 as the owner amended it, amending P6 D6). Property verification is two compile-time passes, each placed where its input exists: the static prover (with finite enumeration) and the cost checker; property-based testing is the falsifier, which runs code and gives no status.
 
 **Package compile**, in order:
 
 | Step | Provides |
 |---|---|
 | Typer | Typed tree |
-| Static prover (`spec/properties.md` Rule P7.1), on the typed tree | `proved` props other than cost props; the rest stay open for `fixed verify` |
+| Static prover (`spec/properties.md` Rule P7.1), on the typed tree | `proved` props other than cost props, finite enumeration included (`spec/properties.md` Rule P7.3); the rest stay open |
 | Quantity inference (`spec/quantities.md` §4), on the typed tree | Occurrence quantities; `E072` (`resume`), `E083` (linear effect), `W021` |
 | Lowering to Core, carrying source spans; match desugaring (`spec/pattern_matching.md` §8) | Polymorphic ANF with decision trees: one baseline version per function, witnesses explicit, every allocation and generated member visible |
 | Demand and memory inference, M10, on Core | Demands, ownership, escape sets, lifetime classes, signature facts (§20), for each baseline version; `E071` (`fip` parameter, `spec/quantities.md` Rule Q7.1), `E110` (Rule MM18.4), `E085` (confinement, `spec/effects.md` Rule E5.5.b) |
@@ -930,9 +930,9 @@ The work is split over three builds (P6 D6). Property verification is three sepa
 
 **Application link** (`spec/compilation_model.md` §8): selection of the remaining choice points (Rule CM8.4), binding (Rule CM8.2), accessors (Rule CM3.7), the type table and link-unique tags (Rule CM8.8, Rule PR3.1), and in a release build the clones (Rule CM8.7), on each of which M10 runs again.
 
-**Test build:** property-based testing and measurement (`spec/properties.md` Rule P7.9). Its results never enter the facts lane of the package compile that preceded it. A `proved` status obtained there by enumeration (`spec/properties.md` Rule P8.5) is a proof: it is recorded in the interface when `fixed verify` has run, and it reaches the facts lane of importers only (Rule P7.8.c).
+**Falsifier build** (`fixed falsify`, `spec/properties.md` §8): property-based testing of the props the package compile left open, with derived and composed generators. It gives no status, and its results never enter the facts lane (`spec/properties.md` Rule P7.8.c). **Runners** (`fixed bench`, `fixed test`, instrumented production runs) populate the profile file (`spec/properties.md` Rule P7.9).
 
-**What may justify reuse.** A reuse, a bounds-check elision or any other decision that is wrong if a claim is false is in the **facts lane** (`spec/properties.md` Rule P7.8): it takes only `proved` and `assumed` props, never a `tested` one. Choices among alternatives that are all correct (clone weights, the budget, selection) are in the measurement lane and may use anything measured.
+**What may justify reuse.** A reuse, a bounds-check elision or any other decision that is wrong if a claim is false is in the **facts lane** (`spec/properties.md` Rule P7.8): it takes only `proved` and `assumed` props, never an open prop. Choices among alternatives that are all correct (clone weights, the budget, selection) are in the measurement lane and may use anything measured.
 
 | Runs before | Consumes |
 |---|---|
@@ -1044,7 +1044,7 @@ The `Lock` handler is installed once and consumed by `Lock.release`. Its continu
 | `spec/quantities.md` | Demands and exclusive ownership (§4.1) drive §9–§11; shared and exclusive versions (Rule Q9.3); evaluation order (Rule Q9.2); M10 also computes the facts in §20; the parallel composition rule underlies §17 |
 | `spec/effects.md` | §6 and §7 drive §14; Rule E3.5 drives §14.5; §7.5 drives §14.6 |
 | `spec/pattern_matching.md` | §8 decision trees are the input to §10 |
-| `spec/properties.md` | The facts lane (Rule P7.8): `proved` and `assumed` props inform reuse and bounds-check elision; test-build measurement (Rule P7.9) feeds only the measurement lane |
+| `spec/properties.md` | The facts lane (Rule P7.8): `proved` and `assumed` props inform reuse and bounds-check elision; external measurement (`fixed bench`, `fixed test`, PGO; Rule P7.9) feeds only the measurement lane |
 | `spec/diagnostics.md` | `inspect` and `trace` read the cell tag and the type table (Rule PR3.1) |
 | `spec/stdlib.md` | `.clone()` is the explicit copy; borrow inference (§13) is the implicit mechanism |
 | `docs/plans/implementation-plan.md` | Phase 4 deliverables (`perceus/PerceusInserter.scala`, region and witness emission); Phase 6 PGO witness specialization |

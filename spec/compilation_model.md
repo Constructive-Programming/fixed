@@ -1,10 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.7
+**Status:** Draft v0.3.8
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-11-24
+**Last revised:** 2026-11-25
 
-**Changes from v0.3.6.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes.
+**Changes from v0.3.7.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-25, evening): the test build becomes the falsifier build of `fixed falsify`, which keeps property-based testing compiler-owned (Rules CM3.2, CM5.2, CM7.2, §8); measurement moves to `fixed bench`, `fixed test` and instrumented runs (Rule CM8.6); `fixed verify` is retired (Rule CM8.2).
 
 **Why this document exists.** Until v0.3 of `spec/memory_management.md` the compilation model was implicit: lowering monomorphised every function from `main`, and code that could not be monomorphised (higher-order code, separate compilation) was a special case handled by class witnesses. This document reverses the default. Every function has one **baseline** version that is polymorphic and passes witnesses, in the style of Neut. Specialised versions are an optimisation added where the compiler can identify the types, ownership and classes that matter. A package cannot know how the rest of the program uses an abstract type it declares, so a choice of representation that depends on that use is made when the application is linked, from summaries, and bound by the linker: **decide late, compile early** (§8). The decisions behind it are recorded in `docs/decisions/P1`–`P6`.
 
@@ -24,7 +24,7 @@ It does **not** specify:
 
 - The on-disk encoding of the interface and body tiers, the lock file and the profile file (OQ-CM2).
 - Binding at load time (shared libraries, plug-ins) and symbol versioning beyond the naming rule of §6.5.
-- How measurements are taken during testing (`spec/properties.md` Rule P7.9). §5 and §8 only say how they are used.
+- How measurements are collected by `fixed bench`, `fixed test`, and PGO (`spec/properties.md` Rule P7.9). §5 and §8 only say how they are used.
 - The surface of satisfaction names and `using` (`spec/type_system.md` Rule 8.4), and the diagnostic sinks `inspect` and `trace` (`spec/diagnostics.md`).
 - Lifetime classes, regions and reference counting — `spec/memory_management.md`. Demands and ownership — `spec/quantities.md`. Cost contracts — `spec/cost.md`.
 
@@ -34,7 +34,7 @@ It does **not** specify:
 - `spec/quantities.md` — §4.1 (demands), §9.3 (versions).
 - `spec/memory_management.md` — §3 (classes), §7 (destinations, value witnesses), Rule PR3.1 (cell layout), Rule PR5.6 (closure entries), §18 (`fip`), §20.2 (signature facts).
 - `spec/effects.md` — §7 (evidence passing), Rule E7.8 (evidence captured by closures).
-- `spec/properties.md` — §7 (verification, statuses), Rule P7.4 (cache), Rule P7.8 (the two lanes), Rule P7.9 (measurement during testing).
+- `spec/properties.md` — §7 (verification, statuses), Rule P7.4 (cache), Rule P7.8 (the two lanes), Rule P7.9 (measurement and PGO).
 - `spec/cost.md` — cost contracts that travel in the interface tier; viability (Rule CT8.1).
 - `spec/diagnostics.md` — Rules DG3.1–DG3.6 (diagnostic sinks; Rule DG3.6, what is printed for a value).
 - `spec/reports.md` — Rule RP3.3 (counters, the demand side of measurement).
@@ -68,7 +68,7 @@ The roots of a package are:
 
 - `main`, if the package has one;
 - every declaration in the package's public surface (Rule CM6.2);
-- in a test build, every `prop` body that verification runs (`spec/properties.md` §4.1).
+- in the falsifier build of `fixed falsify`, every `prop` body the falsifier runs (`spec/properties.md` §4.1).
 
 Code that no root reaches is not compiled. A package with `main` and nothing marked `pub` therefore compiles exactly the code `main` reaches, as before.
 
@@ -351,7 +351,7 @@ A clone must return the same value and perform the same effects, in the same ord
 
 For a `fip fn`, whose one body takes exclusively owned input (Rule CM5.5), the comparison is with that body.
 
-This gives verification a reference: in a test build the compiler may run a property against the baseline version and against a clone and compare the results (`spec/properties.md` Rule P5.3.c).
+This gives the falsifier a reference: in the falsifier build the compiler may run a property against the baseline version and against a clone and compare the results (`spec/properties.md` Rule P5.3.c).
 
 ### 5.3 The clone budget (Rule CM5.3)
 
@@ -555,7 +555,7 @@ And for the package as a whole:
 
 `prop` bodies are part of the interface tier, not of the body tier, and are not optional. A package that declares `D satisfies C` for an imported `C` must verify `C`'s props for `D` (`spec/properties.md` Rule P7.7.a), so it needs them.
 
-They are stored as **typed expressions**: the pure subset a prop body may use (`spec/properties.md` §4 — no effects, `forall`, `implies`, `match`, `if`, calls), with every name resolved and every node typed. The static prover reads this form directly. For property-based testing the importer lowers it to Core like any other code.
+They are stored as **typed expressions**: the pure subset a prop body may use (`spec/properties.md` §4 — no effects, `forall`, `implies`, `match`, `if`, calls), with every name resolved and every node typed. The static prover reads this form directly. For the falsifier (`fixed falsify`, `spec/properties.md` §8) the importer lowers it to Core like any other code.
 
 ### 7.3 Body tier (Rule CM7.3)
 
@@ -575,17 +575,19 @@ The typed tree is not part of either tier. Within one compilation the typed tree
 
 A package is compiled once, to code that works for every choice of representation. Where a choice depends on how the rest of the program uses a type, it is made when the application is linked, from summaries, and bound by the linker. Nothing is recompiled when a choice changes. In a release build the specialiser then clones hot code for the choices made.
 
-The three builds and what each decides:
+The two core builds, the falsifier build, and what each decides:
 
 | Build | Steps |
 |---|---|
-| Package compile | typer; static prover; quantity inference; lowering to polymorphic Core; demand and memory inference; cost checker; selection of the choice points that do not escape (Rule CM8.1); baseline code, clones (§5), interface tier, body tier, summaries |
+| Package compile | typer; static prover (SMT + compile-time finite enumeration); quantity inference; lowering to polymorphic Core; demand and memory inference; cost checker; selection of the choice points that do not escape (Rule CM8.1); baseline code, clones (§5), interface tier, body tier, summaries |
 | Application link | selection of the remaining choice points (Rule CM8.4); binding (Rule CM8.2); accessors (Rule CM3.7); the type table (Rule CM8.8); clones, in a release build (Rule CM8.7) |
-| Test build | property-based testing, and measurement (`spec/properties.md` Rule P7.9) |
+| Falsifier build | `fixed falsify`: property-based testing of open and `assumed` props with derived and composed generators, `suchThat` hints and shrinking (`spec/properties.md` §8); it gives no status |
 
 The application link resolves no satisfaction site: each was resolved when its package was compiled (Rule CM6.6).
 
-A test build is a link unit of its own. It has no `main`, and it resolves no satisfaction: the sites of the package under test were resolved when it was compiled.
+The falsifier build is a link unit of its own. It has no `main`, and it resolves no satisfaction: the sites of the package under test were resolved when it was compiled.
+
+The runners `fixed test` and `fixed bench`, and instrumented PGO runs (`spec/properties.md` §8.6, Rule P7.9), sit outside the builds: they execute tests and benchmarks and write measurements to the profile file (Rule CM8.6), without changing compilation semantics.
 
 ### 8.1 Choice points (Rule CM8.1)
 
@@ -618,7 +620,7 @@ The object code of a package refers to the witness operations, the table entries
 - A choice point selected at package compile (Rule CM8.1, case 3) is bound in the package's own object code.
 - "Late" means the application link. Binding at load time (shared libraries, plug-ins) is out of scope.
 
-A development build only binds symbols. A release build also builds clones (Rule CM8.7). The build kind is chosen by the command: `fixed ship` makes a development build and `fixed release` makes a release build, so that the standard loops read `fixed verify + ship` and `fixed verify + release`. `--keep-diagnostics` and `--budget <n>` refine a release build. There is no `--release` flag. (Owner's decision, fourth round of P6.)
+A development build only binds symbols. A release build also builds clones (Rule CM8.7). The build kind is chosen by the command: `fixed ship` makes a development build and `fixed release` makes a release build, so that the standard loops read `fixed test + ship` and `fixed test + release`, with `fixed falsify` in front while props are being written. `--keep-diagnostics` and `--budget <n>` refine a release build. There is no `--release` flag. (Owner's decision, fourth round of P6; split commands confirmed by P8.)
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 3 and 7.
 ### 8.3 Usage summaries (Rule CM8.3)
@@ -659,15 +661,15 @@ The lock file records no satisfaction site: every site is resolved at package co
 
 Decisions among alternatives that are all correct take measurements; decisions that are wrong if a claim is false never do (`spec/properties.md` Rule P7.8). In this document the first kind are selection at link (Rule CM8.4), clone weights (Rule CM5.4) and the hot-function multiplier of the budget (Rule CM5.3).
 
-The test build measures, while it runs each prop across the satisfying types (`spec/properties.md` Rule P7.9):
+Measurements are collected outside the build (`spec/properties.md` Rule P7.9):
 
-- **supply side:** `steps`, `constructs`, `releases`, cycles, cache misses and branch misses per (capability method, satisfaction, size class, target), and machine facts (cache sizes, line size, page size, allocator granularity);
-- **demand side:** region and request counters (`spec/reports.md` Rule RP3.3).
+- **supply side (`fixed bench`):** `steps`, `constructs`, `releases`, cycles, cache misses and branch misses per `(capability method, satisfaction, size class, target)` across controlled power-of-two size sweeps, and machine facts (cache sizes, line size, page size, allocator granularity);
+- **demand side (instrumented PGO runs, and optionally `fixed bench` / `fixed test`):** region and request counters (`spec/reports.md` Rule RP3.3).
 
 Measurements go to a **profile file** per target.
 
-- Demand side, in order of priority: a production profile, then test-run usage, then the static weights of Rule CM5.4.
-- Supply side: a package may ship a reference cost table in its interface tier (Rule CM7.1), and the application may re-measure on its own target, which replaces it. Without either, costs come from cost bounds (Rule CM8.4).
+- Demand side, in order of priority: a production profile, then benchmark/test usage, then the static weights of Rule CM5.4.
+- Supply side: a package may ship a reference cost table in its interface tier (Rule CM7.1), measured with `fixed bench`, and the application may re-measure on its own target, which replaces it. Without either, costs come from cost bounds (Rule CM8.4).
 
 A measured value never enters a decision of the facts lane. A clone, a selection or a budget decided from measurements is correct whatever the measurements say (Rule CM5.2).
 
@@ -727,6 +729,7 @@ A release build strips `inspect` and `trace` unless a flag keeps them; the table
 | `spec/memory_management.md` | Rule MM7.3 is the value witness; Rule PR3.1 is the cell layout, whose tag Rule CM8.8 makes link-unique; Rule PR5.6 is the two-pointer rule; §18 `fip`; Rule MM20.2 signature facts are the core of the interface tier; §19 carries the report of Rule CM5.8 |
 | `spec/effects.md` | Evidence vectors are the hidden parameters of Rule CM4.3(4); Rule E7.8 makes a closure capture its evidence; Rule E7.7 keeps `own` for operation arguments |
 | `spec/properties.md` | Rule P7.4 keys on the content hash; Rule P7.7.a needs Rule CM7.2; Rule P5.3.c uses Rule CM5.2; Rule P7.8 separates the facts lane from the measurement lane; Rule P7.9 produces the measurements of Rule CM8.6 |
+| `docs/decisions/P8-pbt-repositioning.md` | As the owner amended it: the test build becomes the falsifier build; the runners `fixed falsify`, `fixed test`, `fixed bench` |
 | `spec/cost.md` | Contracts in the interface tier; weakening one is an ABI change; Rule CT8.1 is viability at link; Rule CT8.3 is the cost fallback of Rule CM8.4 |
 | `spec/diagnostics.md` | Rules DG3.1–DG3.6: the diagnostic sinks; Rule DG3.6 prints through the type table of Rule CM8.8 |
 | `spec/reports.md` | Coverage, cardinality and the tool interface built on §7; Rule RP3.3 counters are the demand side of Rule CM8.6 |

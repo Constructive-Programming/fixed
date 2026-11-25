@@ -216,7 +216,7 @@ cap Stack extends Sequencing + Sized:
         s.push(x).pop == s
 ```
 
-The static prover checks a prop where it can. Property-based testing in a separate test build (`fixed verify`) checks the others. Only a proved prop, or one the program states with `assume prop` (Rule P7.7), steers what the compiler does; a prop that was only tested is evidence, not a fact the compiler relies on. The compiler today sends a prop to the static prover when its body is integer and `bool` arithmetic over `forall` binders of the integer types and `bool` (`proved`, `error[E102]` with a counterexample, or open), leaves every other prop open, and does not parse `assume`.
+The static prover checks a prop during the package compile (by proof, or by enumerating a small finite domain); a prop it cannot decide stays open, and the falsifier `fixed falsify`, property-based testing with generators the compiler derives, searches it for counterexamples without giving it a status. Only a proved prop, or one the program states with `assume prop` (Rule P7.7), steers what the compiler does. The compiler today sends a prop to the static prover when its body is integer and `bool` arithmetic over `forall` binders of the integer types and `bool` (`proved`, `error[E102]` with a counterexample, or open), leaves every other prop open, and does not parse `assume`.
 
 ### Refinements: functions that generate capabilities
 
@@ -295,7 +295,7 @@ A GPU target needs ROCm (`hipcc`, `llvm-link`, `llc`, `ld.lld`) and a `gfx` targ
 
 `--no-specialise` builds no clones beyond the mandatory ones. `--prover-steps=N` sets the static prover's budget per prop. `ship --stats` builds the runtime's counters into the executable (`FIXED_RT_STATS=1` prints them). `--format json` after `--explain-memory` prints the report as JSON. `--budget <n>`, `--no-ownership-clones`, `--no-frames`, `--no-fusion` and `--no-scalar` are for measurement. `--max-step-inline-size=N` copies a loop for a known step only where its function has at most N Core lets (32 by default), and `--no-step-copies` copies none. There is one package and no link step yet.
 
-Specified and not built: `fixed link` (the application link and its lock file), `fixed release` (the release executable: clones built at link, `inspect` and `trace` stripped unless `--keep-diagnostics`; `fixed ship` stays the development build, and there is no `--release` flag), `fixed verify` (the test build), and composed commands `a + b`. The exit code is the smallest error class among the errors of the run (`spec/reports.md` Rule RP5.5): `4` for a parse error, `6` for a type error, `18` when `clang` fails, `99` for a form the compiler does not support yet, and so on; `2` is a usage error.
+Specified and not built: `fixed link` (the application link and its lock file), `fixed release` (the release executable: clones built at link, `inspect` and `trace` stripped unless `--keep-diagnostics`; `fixed ship` stays the development build, and there is no `--release` flag), the runners `fixed falsify` (property-based testing: derived and composed generators, `suchThat` hints, shrinking), `fixed test` (effectful tests and coverage), and `fixed bench` (size-sweep measurement into the profile file), and composed commands `a + b`. The exit code is the smallest error class among the errors of the run (`spec/reports.md` Rule RP5.5): `4` for a parse error, `6` for a type error, `18` when `clang` fails, `99` for a form the compiler does not support yet, and so on; `2` is a usage error.
 
 ## Quality checks
 

@@ -1,10 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.10
+**Status:** Draft v0.5.11
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.15.
-**Last revised:** 2026-11-24
+**Last revised:** 2026-11-25
 
-**Changes from v0.5.9.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes.
+**Changes from v0.5.10.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: usage weights come from benchmark and test runs instead of test builds (§6.5.1); scope and cross-references name the falsifier (§1, §12); Rule 7.4.i names an open prop instead of a `tested` one.
 
 ## 1. Scope
 
@@ -14,7 +14,7 @@ It does **not** define:
 
 - QTT quantity inference (0/1/ω, erasure, linearity) — see `spec/quantities.md`.
 - Effect-row inference and evidence-passing compilation — see `spec/effects.md`.
-- `prop` static verification and PBT fallback — see `spec/properties.md`.
+- `prop` static verification, the falsifier `fixed falsify` and the runners — see `spec/properties.md`.
 - `match → fold` desugaring and exhaustiveness checking — see `spec/pattern_matching.md`.
 - Memory management (lifetime classes, regions, Perceus reference counting) — see `spec/memory_management.md`.
 - How choice points are bound at link, summaries, the lock file and the profile file — see `spec/compilation_model.md` §8. §6.5 gives the selection rules.
@@ -726,7 +726,7 @@ Selection is **staged**. A choice point whose values never leave the package is 
 For each choice point, the pass collects:
 
 - **Bound set.** The bounds declared at the choice point, closed under `extends` (§6.2) and alias distribution (§5.8). Its values are opaque to their users (Rule 5.1.2), so no use can add a bound. The one exception is a list literal that is a choice point of its own (Rule 5.10, case 3): it declares nothing, and its bound set is `Sequencing of E` together with what the uses in its enclosing function require.
-- **Usage vector.** Which members of the bound set are called on its values, with what weight. At link, the usage vectors in the summaries are added along the edges "passed on to `g`, parameter `i`" (`spec/compilation_model.md` Rule CM8.3), so usage is whole-program, and no body is read. The weight is the first available of: a production profile, the usage measured in test runs (`spec/properties.md` Rule P7.9), and the static weights of the summary.
+- **Usage vector.** Which members of the bound set are called on its values, with what weight. At link, the usage vectors in the summaries are added along the edges "passed on to `g`, parameter `i`" (`spec/compilation_model.md` Rule CM8.3), so usage is whole-program, and no body is read. The weight is the first available of: a production profile, benchmark/test usage (`spec/properties.md` Rule P7.9), and the static weights of the summary.
 - **Cost contracts.** The cost props of the capabilities in the bound set, and the claims each candidate makes for its members (`spec/cost.md` §4.4).
 - **Measured costs.** Where they exist, the cost of each member per (satisfaction, size class, target), from the profile file of the target or the reference cost table a package ships in its interface (`spec/compilation_model.md` Rule CM8.6). These are measurements, so they enter only decisions among correct alternatives (`spec/properties.md` Rule P7.8).
 - **Quantity context and lifetime class**, as the package compile records them (§7.3.b, `spec/quantities.md`; `spec/memory_management.md` §5, §20). The class, not the quantity, decides placement: only `Heap` and `Region` values need representations compatible with reference counting. The pass may demote any class to `Inline`, never promote it; an `Inline` value that is not an immediate is copied out to a cell where code that does not know its type meets it (`spec/memory_management.md` Rule MM3.1).
@@ -751,7 +751,7 @@ A candidate is **viable** for the bound set iff every C ∈ bound set is satisfi
 - (c) an auto-derivation rule of §7.4 (`Folding`, `Functor`, accessors, …, for data types), or
 - (d) a default body declared on the cap method itself (Rule 6.1 — extension methods).
 
-Refinement caps (Marker class, §6.4) are viable iff their `prop` obligations verify under the candidate's representation. Only `proved` and `assumed` props count. A `tested` prop does not make a candidate viable (`spec/properties.md` Rule P7.8).
+Refinement caps (Marker class, §6.4) are viable iff their `prop` obligations verify under the candidate's representation. Only `proved` and `assumed` props count. An open prop does not make a candidate viable, whatever the falsifier found (`spec/properties.md` Rule P7.8).
 
 **Cost contracts.** A candidate is not viable if one of its members fails a cost prop of a capability in the bound set (`spec/cost.md`). This is the decisive use of contracts: a capability that promises a constant-time `get` is never satisfied by a candidate whose `get` is linear.
 
@@ -1177,7 +1177,7 @@ fn deep(p: T is Show, n: Nat) -> String =   // accepted: structural on n
 
 *(Confirmed by the owner.)* A cycle through several functions is structural only when every call on the cycle passes a strict sub-value in the position that the cycle returns to; otherwise it needs `Diverge`. A structurally recursive function takes one native frame per level; the derived members of linear data do not (Rule 7.4.b.3), so `fold` remains the form to prefer for long lists. A function of type `-> !` that recurses needs `Diverge` like any other.
 
-**Rule 7.4.i (Termination of `unfold`).** A derived `unfold` produces a finite value only if its step reaches a variant without a seed. An `unfold` whose termination is established has no effect in its row. One whose termination is not established has `Diverge` in its row, like a recursive function under Rule 7.4.h. Termination is established by a prop about the step that is `proved` or `assumed` (a facts-lane decision, `spec/properties.md` Rule P7.8.a); a `tested` prop does not remove the effect. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 24.
+**Rule 7.4.i (Termination of `unfold`).** A derived `unfold` produces a finite value only if its step reaches a variant without a seed. An `unfold` whose termination is established has no effect in its row. One whose termination is not established has `Diverge` in its row, like a recursive function under Rule 7.4.h. Termination is established by a prop about the step that is `proved` or `assumed` (a facts-lane decision, `spec/properties.md` Rule P7.8.a); an open prop does not remove the effect. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 24.
 
 The program states no measure (owner's decision, fourth round of P6: shapes now, an explicit measure later). The static prover establishes termination, with the status `proved`, for the steps of these shapes, and for no other:
 
@@ -1640,7 +1640,7 @@ Subtyping in Fixed is intentionally narrow:
 | `spec/syntax_grammar.ebnf` | All syntactic forms cited above |
 | `spec/quantities.md` | QTT inference, erasure, linearity, FBIP |
 | `spec/effects.md` | Effect rows, evidence passing, handler semantics |
-| `spec/properties.md` | `prop` semantics, static verification, PBT fallback, `forall`/`implies` |
+| `spec/properties.md` | `prop` semantics, static verification, the falsifier `fixed falsify`, `forall`/`implies` |
 | `spec/pattern_matching.md` | `match → fold` desugaring, exhaustiveness |
 | `spec/memory_management.md` | Lifetime classes, regions, Perceus RC insertion, drop specialization; consumes §6.5 output |
 | `spec/compilation_model.md` | Witnesses, choice points, binding at link, lock file, packages; consumes §5.1.1, §6.5, §8.4 |

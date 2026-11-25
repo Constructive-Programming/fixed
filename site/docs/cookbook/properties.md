@@ -2,9 +2,10 @@
 
 A `prop` declaration states an invariant next to the capability or
 data type it governs ([`properties.md`](../properties.md)). The
-specification checks a prop with the static prover where it can, and
-with property-based testing in a separate test build (`fixed verify`)
-otherwise.
+specification checks a prop with the static prover where it can; a
+prop it leaves open stays open, and the falsifier `fixed falsify`
+searches it for counterexamples with generators the compiler derives,
+without giving it a status.
 
 What is built: the compiler sends a prop to the static prover when
 its body is integer and `bool` arithmetic over `forall` binders of
@@ -16,7 +17,7 @@ operation stays in its type's range, so that it performs no
 `Overflow`) and the budget the compile used: `--prover-steps=N` sets
 it, else the lock's value is kept, else 100 000 steps. The compiler
 trusts the lock: keep it under version control and review its
-changes, since a line changed by hand to `proved` removes a check. There is no property-based testing yet. Of
+changes, since a line changed by hand to `proved` removes a check. There is no falsifier yet. Of
 the refinements, only those on integer parameters of top-level
 functions are checked ([Refined integer parameters](#refined-integer-parameters)).
 

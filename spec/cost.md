@@ -1,10 +1,10 @@
 # Fixed Cost Contracts
 
-**Status:** Draft v0.2.5
+**Status:** Draft v0.2.6
 **Specifies:** what a cost contract bounds (steps, constructions, releases), how one is written (cost props, `fip`), the size index, how cost is inferred and verified, when a change to a contract is an ABI change, and how representation selection uses contracts and measured costs.
-**Last revised:** 2026-11-24
+**Last revised:** 2026-11-25
 
-**Changes from v0.2.4.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes.
+**Changes from v0.2.5.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: the status `tested` is retired (Rules CT6.1, CT6.2, CT6.5, CT8.1); the falsifier `fixed falsify` may find a counterexample to an exact bound and gives no status; `fixed bench` measures growth against an asymptotic bound (`W120`); usage comes from a production profile, then benchmark and test runs, then static weights (Rule CT8.2).
 
 **Why this document exists.** In Fixed the programmer does not pick a data structure, so the source alone does not say what an operation costs: `get(i)` is constant on an array and linear on a list. Cost is therefore a **contract on capability members**. A representation that cannot meet a capability's contract cannot satisfy the capability; among those that can, the contracts, and measured costs where they exist, tell representation selection how they differ. The decisions behind this document are recorded in `docs/decisions/P3-cost-contracts.md`.
 
@@ -34,7 +34,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 - `spec/memory_management.md` — §11 (reuse), §18 (`fip`), §20.3 (Core).
 - `spec/properties.md` — §3 (where props appear), §7 (verification, statuses).
 - `spec/compilation_model.md` — the interface tier that carries contracts (Rule CM7.1), ABI changes (Rule CM6.7), choice points and their binding at link (Rules CM8.1, CM8.2, CM8.4), usage summaries (Rule CM8.3), the lock file (Rule CM8.5), the profile file and measured costs (Rule CM8.6).
-- `spec/properties.md` — Rules P7.8 (lanes) and P7.9 (measurement during testing).
+- `spec/properties.md` — Rules P7.8 (lanes) and P7.9 (measurement via `fixed bench`, `fixed test`, and PGO).
 
 Prior art, cited from general knowledge and not re-checked for this draft:
 
@@ -196,7 +196,7 @@ The compiler infers `steps`, `constructs` and `releases` for every function from
 
 Functions cannot call themselves, so the only source of a size factor is a `fold` or an `unfold`. The inference is therefore syntax-directed: it solves no recurrences.
 
-A call on a choice-point value costs the contract and not the chosen satisfier's cost, because the choice is made after the package is compiled and the package is compiled once for every choice. Where the requirement states no contract the term is `?`, and a cost prop that depends on it continues at step 2 of Rule CT6.2: an exact bound may be `tested` in the test build, under the satisfaction that the test build's link chose (`spec/properties.md` Rule P7.4); an asymptotic bound stays open unless the programmer assumes it. The link step reads no bodies and does not infer cost again; the link report (`spec/reports.md` Rule RP5.4) shows the chosen satisfier's claims beside the contract.
+A call on a choice-point value costs the contract and not the chosen satisfier's cost, because the choice is made after the package is compiled and the package is compiled once for every choice. Where the requirement states no contract the term is `?`, and a cost prop that depends on it stays open unless the programmer writes `assume prop` (Rule CT6.2). The link step reads no bodies and does not infer cost again; the link report (`spec/reports.md` Rule RP5.4) shows the chosen satisfier's claims beside the contract.
 
 The size of a result is known where the member that built it says so (a `map` keeps the size; a constructor adds one). Where it is not known the result's size is a fresh symbol, and a bound that depends on it is `?`.
 
@@ -208,12 +208,9 @@ A cost prop is verified like any prop (`spec/properties.md` §7) and gets a stat
    - The inferred cost is within the bound: `proved`.
    - The inferred cost is known and exceeds the bound: the prop **fails**, `error[E120]: cost bound not met`, with the inferred cost and the construct that produced the excess. The inferred cost is an upper bound, so this can reject an implementation whose real cost is within the bound; the author then restructures it or states a weaker bound.
    - The inferred cost is unknown (`?`, Rule CT6.1): continue with step 2.
-2. **Testing, exact bounds only.** A test build counts steps and constructions around a call. For generated inputs the driver evaluates the bound at the inputs' sizes and compares. No counterexample gives `tested`.
-3. **Otherwise** the prop is open (`spec/properties.md` Rule P7.1). Its status is `assumed` only if the programmer wrote it with `assume` (`spec/properties.md` Rule P7.7).
+2. **Otherwise** the prop is open (`spec/properties.md` Rule P7.1). Its status is `assumed` only if the programmer wrote it with `assume` (`spec/properties.md` Rule P7.7).
 
-Property-based testing cannot refute an asymptotic bound: a finite sample fixes neither `k` nor `n0`. A bound written with `O(…)` is therefore `proved`, failed by step 1, open, or `assumed` by the programmer; it is never `tested`. A `tested` exact bound is a measurement of the member on the generated inputs (`spec/properties.md` Rule P7.9) and belongs to the measurement lane (Rule CT6.5). For an open or `assumed` asymptotic bound the test build may still measure the member at doubling sizes and report **W120** (measured growth exceeds the declared class). W120 is a warning, because the measurement proves nothing.
-
-A failed exact bound is an error with a counterexample, as for any prop (Rule P8.4).
+A cost prop is therefore `proved`, failed by step 1 (`E120`), open, or `assumed` by the programmer; the status `tested` is retired (`docs/decisions/P8-pbt-repositioning.md`). The falsifier (`fixed falsify`, `spec/properties.md` §8) may count steps and constructions around a call and report a counterexample to an exact bound (`E102`, printed by Rule P8.4); it gives no status, and a bound written with `O(…)` cannot be refuted by a finite sample. For an open or `assumed` asymptotic bound, `fixed bench` (`spec/properties.md` Rule P7.9.a) measures the member at doubling sizes and reports **W120** when measured growth exceeds the declared class. W120 is a warning, because a finite benchmark proves nothing.
 
 ### 6.3 Obligations of a satisfaction (Rule CT6.3)
 
@@ -229,7 +226,7 @@ This check replaces the per-satisfaction re-check of default bodies for cost: a 
 
 `spec/properties.md` Rule P7.8 separates decisions that are wrong if a claim is false (the facts lane) from choices among alternatives that are all correct (the measurement lane). Every use of a cost contract is in the measurement lane: viability (Rule CT8.1), the score (Rule CT8.2), clone weights and the budget. A wrong contract makes a program slower, never wrong. What code does at a call site (whether a cell is reused, whether a branch is removed) is decided from the inferred cost and the reuse analysis of the code itself (Rules CT3.4, CT6.1), never from a cost prop.
 
-So the status of a cost prop never licenses a fact, and a `tested` cost prop, which is a measurement, is used as one. An asymptotic bound is `proved`, failed, open or `assumed` (Rule CT6.2); an open or `assumed` bound is taken as stated for selection, and W120 reports a measured growth that contradicts it.
+So the status of a cost prop never licenses a fact. An open or `assumed` bound is taken as stated for selection, and `fixed bench` reports `W120` when measured growth contradicts it.
 
 `fip` is not a cost prop in this sense: it is checked on the code (Rule CT4.3), and its failure is an error, not a status.
 
@@ -251,7 +248,7 @@ Contracts are part of a package's interface (`spec/compilation_model.md` Rule CM
 
 The selector's **candidates** at a choice point (`spec/compilation_model.md` Rule CM8.1) are satisfactions. For each data type that satisfies the bound set, the one satisfaction that the resolution order of `spec/type_system.md` Rule 8.4 picks at the site that created the choice point is the candidate. If the resolution there does not decide between several satisfactions of the pair, that data type is not a candidate at the choice point; no satisfaction is resolved at link (`spec/type_system.md` Rule 8.4.b, §6.5.2). Two satisfactions of the same (type, capability) are never ranked against each other, because they differ in results and not in speed.
 
-A candidate that fails a cost prop of a capability in the bound set (Rule CT6.2, step 1) is **not viable**. A candidate whose cost prop is `tested` or `assumed` meets it, and an open prop (`spec/properties.md` Rule P7.1, step 3) does not make a candidate non-viable: a wrong cost is a performance fault, not an unsound program (Rule CT6.5).
+A candidate that fails a cost prop of a capability in the bound set (Rule CT6.2, step 1) is **not viable**. A candidate whose cost prop is `proved`, `assumed`, or open (`spec/properties.md` Rule P7.1, step 3) remains viable: a wrong cost is a performance fault, not an unsound program (Rule CT6.5).
 
 Viability is decided where the choice is made:
 
@@ -272,7 +269,7 @@ expected(p, r) = Σ_m usage(p, m) × unit(m, r)
 
 over the capability methods `m` called on values of the choice point `p`. Lower is better.
 
-- `usage(p, m)` is how often `m` is called on values of `p`. The link step adds the usage vectors of the summaries along the edges of `spec/compilation_model.md` Rule CM8.3. Its source is the first that exists, in this order: a **production profile**; the **test-run usage** recorded by `spec/properties.md` Rule P7.9; the **static weights** of the summaries (the `W^d` weights of Rule CM5.4).
+- `usage(p, m)` is how often `m` is called on values of `p`. The link step adds the usage vectors of the summaries along the edges of `spec/compilation_model.md` Rule CM8.3. Its source is the first that exists, in this order: a **production profile**; **benchmark/test usage** recorded by `spec/properties.md` Rule P7.9.b; the **static weights** of the summaries (the `W^d` weights of Rule CM5.4).
 - `unit(m, r)` is the cost of one call of `r`'s member `m` at the size class the profile shows for `p`. Its source is the first that exists: a measurement of the application on its own target (the profile file, Rule CM8.6); the **reference cost table** that `r`'s package ships in its interface, if its target label matches; otherwise none, and the static fallback below applies.
 
 Measured and static numbers are never mixed in one comparison. When some viable candidate at `p` has no measured `unit` for a method `p` uses, every candidate at `p` is scored by the **static fallback**: the derived dimensions below, combined with the other dimensions of Rule 6.5.4.

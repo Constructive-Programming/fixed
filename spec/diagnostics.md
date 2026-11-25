@@ -1,10 +1,10 @@
 # Fixed Diagnostics: `inspect`, `trace` and Printing Values
 
-**Status:** Draft v0.1.5
+**Status:** Draft v0.1.6
 **Specifies:** the diagnostic channel, the two prelude declarations that write to it (`inspect`, `trace`), interpolation of values into a diagnostic message, what a printed value looks like, how build modes treat diagnostics, and where the printer gets the names it prints.
-**Last revised:** 2026-11-24
+**Last revised:** 2026-11-25
 
-**Changes from v0.1.4.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes.
+**Changes from v0.1.5.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: the test build becomes the falsifier build of `fixed falsify` (Rules DG3.3, DG3.5, OQ-DG3).
 
 **Why this document exists.** A programmer debugging generic code needs to see a value whose type is a parameter with no bound. Fixed cannot give that value a universal `show`: `show` on an unbounded type parameter is a type error (`docs/decisions/P6-resolution-round-2026-11-20.md` D10), because a universal `show` would let a program observe the representation the selector chose. Diagnostics resolve the conflict by being a **sink**: they print any value, and nothing they print comes back into the program. The decision is recorded in P6, D11.
 
@@ -71,7 +71,7 @@ The **diagnostic sinks** are:
 2. `trace`, whose argument is a message;
 3. the optional message of `unreachable` (`unreachable("…")`, `spec/type_system.md` §5.6), printed when it is reached.
 
-There is no `panic` construct and so no panic message. The failure report of a prop is not a sink and not a string literal: the test driver prints it with the printer of Rule DG3.4 (`spec/properties.md` Rule P8.4).
+There is no `panic` construct and so no panic message. The failure report of a prop is not a sink and not a string literal: the falsifier prints it with the printer of Rule DG3.4 (`spec/properties.md` Rule P8.4).
 
 **Interpolation.** Interpolation exists only inside the message of a sink, and only as a name or field path, `{b}` or `{acct.owner.name}` (`spec/syntax_grammar.ebnf`, the note at `STRING_LITERAL`). There is no general string interpolation: in every other string literal `{` and `}` are ordinary characters. An interpolated path is printed by Rule DG3.4 whatever its type, bounded or not, so the text of a sink does not depend on which `Show` satisfaction is in scope. A program that wants its `Show` text in a diagnostic binds `let s = e.show()` and interpolates `{s}`.
 
@@ -83,7 +83,7 @@ A sink is the only context in which text about an unbounded value exists, and it
 - `inspect` and `trace` are not effects. They do not appear in rows, need no handler, and are allowed in a pure function, in a prop body, and in the body of a `fip fn`.
 - A program's result therefore cannot depend on them. Two consequences hold because of this rule and only because of it: **parametricity** (a function of type `T -> T` with `T` unbounded still has one implementation), and the **independence of results from selection** (the representation the selector chose, which a printed value shows, cannot change what the program computes).
 
-**Order.** Diagnostic output follows evaluation order where the code runs as written. Code the compiler removes (dead code, an erased value, a discharged `unreachable`), fuses (`spec/type_system.md` Rules 7.4.b.1 and 7.4.b.2) or runs in parallel lanes (`spec/quantities.md` fork sites) may print in a different order or not at all; code the test build evaluates twice (`spec/properties.md` Rule P5.3.c) prints twice. A diagnostic does not keep code alive: a `trace` in a branch the optimiser deletes is deleted with it. No program may rely on diagnostic output for its behaviour; a test that compares diagnostic output is comparing something unspecified.
+**Order.** Diagnostic output follows evaluation order where the code runs as written. Code the compiler removes (dead code, an erased value, a discharged `unreachable`), fuses (`spec/type_system.md` Rules 7.4.b.1 and 7.4.b.2) or runs in parallel lanes (`spec/quantities.md` fork sites) may print in a different order or not at all; code the falsifier build evaluates twice (`spec/properties.md` Rule P5.3.c) prints twice. A diagnostic does not keep code alive: a `trace` in a branch the optimiser deletes is deleted with it. No program may rely on diagnostic output for its behaviour; a test that compares diagnostic output is comparing something unspecified.
 
 Diagnostics are not steps and build no cell that a contract counts (`spec/cost.md` Rule CT3.5): formatting writes to the channel directly and allocates nothing the program sees. A `fip fn` that contains a `trace` is checked as if the `trace` were absent.
 
@@ -106,7 +106,7 @@ Names are the declared names, qualified only where two printed types share a nam
 ### 3.5 Build modes (Rule DG3.5)
 
 - A **release build**, made by `fixed release` (`spec/compilation_model.md` §8), strips every `inspect` and `trace`: `inspect(e)` becomes `e`, and `trace(…)` becomes `()`. A flag (`--keep-diagnostics`) keeps them.
-- A **development build** and a **test build** keep them.
+- A **development build** (`fixed ship`), the falsifier build of `fixed falsify`, and `fixed test` keep them.
 - The message of `unreachable` and the failure reports of props are kept in every mode; they are printed only when the program is already failing.
 
 In a build that keeps diagnostics, a use in `inspect` or `trace` is an ordinary use: it counts for quantity, and its demand is `read` (`spec/quantities.md` §4). A value used only there is computed and printed. In a build that strips diagnostics they are removed before quantity inference, so such a value may be erased, and reuse may differ between the two builds. Results are identical in both builds (Rule DG3.3).
@@ -134,7 +134,7 @@ The table is built at link, the time when the tags are assigned (Rule CM8.8). A 
 
 - **OQ-DG1 — Structured output for tools.** Rule DG3.4 specifies text. A tool may want each record as JSON (location, value tree, chosen types). The format and a flag (`--diagnostics-format json`) are not specified.
 - **OQ-DG2 — Depth and size limits.** A long list or a deep tree prints without end in practice. A default limit on depth and on elements, with an elision mark, and a flag to change it, are not specified.
-- ~~**OQ-DG3 — `inspect` in a `prop` body.**~~ Closed in v0.1.1: the test build keeps diagnostics (Rule DG3.5). The static prover reads `inspect(e)` as `e` and `trace(…)` as `()`.
+- ~~**OQ-DG3 — `inspect` in a `prop` body.**~~ Closed in v0.1.1: the falsifier build keeps diagnostics (Rule DG3.5); the static prover reads `inspect(e)` as `e` and `trace(…)` as `()`.
 - ~~**OQ-DG4 — Grammar.**~~ Closed in v0.1.1: interpolation in a sink's message and the message of `unreachable` are in `spec/syntax_grammar.ebnf` v0.4.12; there is no panic form.
 
 ## 6. Cross-references
