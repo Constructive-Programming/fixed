@@ -40,6 +40,8 @@ It does **not** specify:
 | `Ord`         | cap  | `<`/`<=`/`>`/`>=` operator support, extends `Eq` (§4.8)                 |
 | `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support, extends `Eq + Ord` (§4.9)         |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
+| `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
+| `Text`        | cap  | Members of `String` that are not operators: `trim` (§3.7)                |
 | `Show`        | cap  | `.show -> String` (§4.10)                                                |
 | `Clone`       | cap  | Explicit `.clone()`: an equal value on the heap, for a value the program knows is long-lived (§4.11) |
 
@@ -142,6 +144,8 @@ String.fromUtf8(bytes: Bytes) -> String with Decode
 `Bytes` is a sequence of `u8` with no claim about its content. `readLine` is `readBytes` followed by `String.fromUtf8`. The handlers follow the arithmetic ones (`spec/effects.md` §3.6): one that turns `Decode` into an `Optional`, one that turns it into a `Result`. An unhandled `Decode` at `main` aborts with a message that gives the offset. Nothing substitutes replacement characters silently; a program that wants them calls a library function that says so.
 
 The effect is named `Decode` and has the one operation above; later decoders add operations to the same effect. `Bytes` is a named prelude type that satisfies `Sequencing of u8`, `Eq` and `Ord` (bytewise); the runtime may back it with a flat buffer, so `readBytes` builds no cell per byte. (Confirmed by the owner, fourth round of P6.)
+
+**Rule S3.7.b (`trim`).** `s.trim()` is `s` without its leading and trailing ASCII white space (space, tab, line feed, vertical tab, form feed, carriage return), a member of the prelude's `cap Text`, which `String` satisfies (owner's decision of 2026-11-24, item 12). Other Unicode white space stays *(author's choice)*.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 28.
 
@@ -319,7 +323,16 @@ The language has no 128-bit integers (owner's decision, fourth round of P6): the
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 22.
 
-Decided 2026-11-24 (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24): the prelude gets the constants `max` and `min` of each integer type (item 8). Parsing numbers leaves the prelude: the standard library gets `cap Parseable` with a satisfaction for every numeric type, which accepts decimal digits only, the whole string, leading zeros included, and for a signed type one leading `-`; `builtin.parseU64` goes, and `String` gets `trim` (item 12). State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 22 (`max`, `min`) and 35 (parsing).
+**Rule S4.9.b (Parsing a number).** A number is read from its decimal text by a static member of a capability that the numeric types satisfy, the compiler providing it (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 12):
+
+```
+pub cap Parseable:
+    Self.fn parse(text: String) -> is Result of (String, Self)
+```
+
+`u64.parse(s)` is `Result.ok` of the value where `s` is decimal digits only, the whole string, leading zeros accepted (`"007"` is `7`), and the value is in the type's range; a signed type also accepts one leading `-` (`"-0"` is `0`). Anything else is `Result.err("not a number")`: the empty string, white space anywhere (`trim` it first, §3.7), a `+`, a `-` on an unsigned type, a value out of range. The integer types satisfy it. The grammar for `f32` and `f64` is not decided, and they do not satisfy it yet. The result is the prelude's `Result`: a program that declares a `cap Result` of its own cannot take it as that one (`T010`), and a program needs a data type that satisfies the prelude's `Result` for the backend to build one. `Parseable` is in the prelude for now, while the decision puts it in the standard library outside it: the compiler's modules (`std.io`) hold declarations without bodies or satisfactions (state: `docs/plans/implementation-plan.md`, Phase 4.2, item 35).
+
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 22 (`max`, `min`) and 35 (parsing).
 
 ### 4.10 `cap Show`
 

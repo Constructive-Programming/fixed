@@ -459,7 +459,7 @@ has it. The spec text follows in the work that builds each one, unless the entry
     sign, white space and the empty string are errors. Parsing leaves the prelude: the standard
     library gets `cap Parseable` with a satisfaction for every numeric type, and `builtin.parseU64`
     goes. A signed type accepts one leading `-`. `String` gets `trim`. The grammar for `f32` and
-    `f64` is a question for when it is built. Not built.
+    `f64` is a question for when it is built. Built for the integers, in the prelude.
 
 **Layout**
 

@@ -5,9 +5,9 @@ import fixed.core.*
 import fixed.typer.Resolution
 import fixed.util.Span
 
-/** Calls with a receiver or a qualifier. `x.m(…)` ([[method]]) is a `builtin` intrinsic, a field
-  * read, a capability's table entry, a `satisfies` body, a generated member, a scalar primitive or
-  * a runtime function; `Q.m(…)` ([[static]]) is a constructor, a capability constructor, an
+/** Calls with a receiver or a qualifier. `x.m(…)` ([[method]]) is a static member of an integer
+  * type (`u64.max`, `u64.parse(s)`), a field read, a capability's table entry, a `satisfies` body,
+  * a generated member, a scalar primitive or a runtime function; `Q.m(…)` ([[static]]) is a constructor, a capability constructor, an
   * effect operation ([[Handlers]]) or a `std.io` call.
   */
 private[backend] trait Methods:
@@ -16,10 +16,9 @@ private[backend] trait Methods:
   private[backend] def method(m: Trees.MethodCall, sc: Scope)(k: K): Expr =
     val recvType = typeOf(m.receiver, sc)
     (m.receiver, unit.resolutionOf(m)) match
-      case (Trees.Ident("builtin", _), _) if !sc.env.contains("builtin") => intrinsic(m, sc)(k)
       case (Trees.Ident(p, _), _)
           if !sc.env.contains(p) && !globals.contains(p) && fixed.typer.Satisfaction.primitives(p) =>
-        limit(p, m, sc)(k)
+        primStatic(p, m, sc)(k)
       case (_, None) if productField(recvType, m.method).isDefined => fieldRead(recvType, m, sc)(k)
       case _                                                       => resolved(m, recvType, sc)(k)
 
@@ -45,6 +44,8 @@ private[backend] trait Methods:
         bodyCall(m, member, sc)(k)
       case Some(Resolution.CapMember(cap, member)) =>
         (symbols.preludeName(cap), m.method, args) match
+          case ("Text", "trim", Nil) =>
+            expr(m.receiver, sc)(r => bind(Rhs.Call("fx_str_trim", List(r), runtime = true), m, sc)(k))
           case ("Concat", "concat", List(arg)) =>
             expr(m.receiver, sc)(r =>
               expr(arg, sc)(a => bind(Rhs.Call("fx_str_concat", List(r, a), runtime = true), m, sc)(k))
@@ -145,46 +146,53 @@ private[backend] trait Methods:
             case _ => None
         }
 
-  /** `u64.max`, `i8.min` (`Limits` on an integer type): the constant. */
-  private def limit(p: String, m: Trees.MethodCall, sc: Scope)(k: K): Expr =
-    val constant = (fixed.prover.VarType.named(p), m.method) match
-      case (Some(r), "max") => Some(r.hi)
-      case (Some(r), "min") => Some(r.lo)
-      case _                => None
-    constant.fold(unsupported(m.span, s"`$p.${m.method}`", k))(v =>
-      bind(Rhs.Move(Atom.IntC(v, ctype(typeOf(m, sc), m.span))), m, sc)(k)
-    )
-
-  /** `builtin.parseU64(s)`: the C side parses; the result is built with the constructors that
-    * `ok` and `err` of the result's capability (a `Result`) map to on the representing data type.
+  /** A static member of an integer type: `u64.max`, `i8.min` (`Limits`), the constant;
+    * `u64.parse(text)` (`Parseable`), the runtime parses.
     */
-  private def intrinsic(m: Trees.MethodCall, sc: Scope)(k: K): Expr =
+  private def primStatic(p: String, m: Trees.MethodCall, sc: Scope)(k: K): Expr =
+    (fixed.prover.VarType.named(p), m.method, m.args.getOrElse(Nil)) match
+      case (Some(r), "max" | "min", Nil) =>
+        val v = if m.method == "max" then r.hi else r.lo
+        bind(Rhs.Move(Atom.IntC(v, ctype(typeOf(m, sc), m.span))), m, sc)(k)
+      case (Some(_), "parse", List(_)) => parse(ctype(Type.PrimType(p), m.span), m, sc)(k)
+      case _                           => unsupported(m.span, s"`$p.${m.method}`", k)
+
+  /** The result of `parse`, built with the constructors that `ok` and `err` of its capability (a
+    * `Result`) map to on the representing data type, from the runtime's bits and its success flag.
+    */
+  private def parse(number: CType, m: Trees.MethodCall, sc: Scope)(k: K): Expr =
     val result = typeOf(m, sc)
-    (m.method, m.args.getOrElse(Nil), dataOf(result), capOf(m)) match
-      case ("parseU64", List(arg), Some(_), Some(cap)) =>
+    (dataOf(result), capOf(m), number) match
+      case (Some(_), Some(cap), CType.Int(bits, signed)) =>
         val tagOf = (ctor: String) => capVariant(cap, ctor, result).getOrElse(0)
-        expr(arg, sc) { a =>
-          val (v, ok) = (fresh("n", CType.Int(64, signed = false)), fresh("ok", CType.Bool))
+        val int32 = (n: Int) => Atom.IntC(BigInt(n), CType.Int(32, signed = true))
+        all(m.args.getOrElse(Nil), sc) { as =>
+          val (raw, v, ok) = (fresh("raw", CType.Int(64, signed = true)), fresh("n", number), fresh("ok", CType.Bool))
           val (yes, no) = (fresh("yes", ctype(result, m.span)), fresh("no", ctype(result, m.span)))
+          val flags = as ++ List(int32(bits), int32(if signed then 1 else 0))
           Expr.Let(
-            v,
-            Rhs.Call("fx_parse_u64", List(a), runtime = true),
+            raw,
+            Rhs.Call("fx_parse_int", flags, runtime = true),
             Expr.Let(
-              ok,
-              Rhs.Call("fx_parse_ok", Nil, runtime = true),
-              bind(
-                Rhs.If(
-                  ok,
-                  Expr.Let(yes, Rhs.Con(tagOf("ok"), List(v)), Expr.Ret(yes)),
-                  Expr.Let(no, Rhs.Con(tagOf("err"), List(Atom.StrC("not a number"))), Expr.Ret(no))
-                ),
-                m,
-                sc
-              )(k)
+              v,
+              Rhs.Prim(PrimOp.Convert, List(raw)),
+              Expr.Let(
+                ok,
+                Rhs.Call("fx_parse_ok", Nil, runtime = true),
+                bind(
+                  Rhs.If(
+                    ok,
+                    Expr.Let(yes, Rhs.Con(tagOf("ok"), List(v)), Expr.Ret(yes)),
+                    Expr.Let(no, Rhs.Con(tagOf("err"), List(Atom.StrC("not a number"))), Expr.Ret(no))
+                  ),
+                  m,
+                  sc
+                )(k)
+              )
             )
           )
         }
-      case _ => unsupported(m.span, s"`builtin.${m.method}`", k)
+      case _ => unsupported(m.span, s"`${m.method}` with this result", k)
 
   /** Call the member `gen` generates for the receiver's data type ([[member]]), whose own type
     * argument is `r` if it has one: its witnesses, the receiver, then the arguments, in the order

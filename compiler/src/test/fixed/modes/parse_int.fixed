@@ -1,0 +1,61 @@
+// `Parseable` on the integer types (spec/stdlib.md Rule S4.9.b): decimal digits only, the whole
+// string, leading zeros accepted, a value in the type's range, and one leading `-` for a signed
+// type. Each input prints its value or the error; `trim` takes the white space off first.
+use std.io.Console
+
+data Outcome of (E, A):
+    Success(value: A)
+    Failure(error: E)
+
+Outcome satisfies Result:
+    Success as ok
+    Failure as err
+
+fn asU64(s: String) -> is Result of (String, u64) = u64.parse(s)
+
+fn asI8(s: String) -> is Result of (String, i8) = i8.parse(s)
+
+fn asU8(s: String) -> is Result of (String, u8) = u8.parse(s)
+
+fn asI64(s: String) -> is Result of (String, i64) = i64.parse(s)
+
+fn asI16(s: String) -> is Result of (String, i16) = i16.parse(s)
+
+fn asU32(s: String) -> is Result of (String, u32) = u32.parse(s)
+
+fn shown(s: String) -> String = asU64(s).fold((v) -> v.show(), (e) -> e)
+
+fn signed(s: String) -> String = asI8(s).fold((v) -> v.show(), (e) -> e)
+
+fn main() -> () with Console =
+    Console.printLine(shown("18446744073709551615"))
+    Console.printLine(shown("18446744073709551616"))
+    Console.printLine(shown("99999999999999999999999"))
+    Console.printLine(shown("007"))
+    Console.printLine(shown(""))
+    Console.printLine(shown("-1"))
+    Console.printLine(shown(" 1"))
+    Console.printLine(shown("+1"))
+    Console.printLine(shown("12a"))
+    Console.printLine(shown("  12\t".trim()))
+    Console.printLine(signed("-128"))
+    Console.printLine(signed("-129"))
+    Console.printLine(signed("127"))
+    Console.printLine(signed("128"))
+    Console.printLine(signed("-0"))
+    Console.printLine(signed("-"))
+    Console.printLine(signed("--1"))
+    Console.printLine(asU8("255").fold((v) -> v.show(), (e) -> e))
+    Console.printLine(asU8("256").fold((v) -> v.show(), (e) -> e))
+    Console.printLine(asI64("-9223372036854775808").fold((v) -> v.show(), (e) -> e))
+    Console.printLine(asI64("9223372036854775808").fold((v) -> v.show(), (e) -> e))
+    Console.printLine(asI64("9223372036854775807").fold((v) -> v.show(), (e) -> e))
+    Console.printLine(asI16("-32768").fold((v) -> v.show(), (e) -> e))
+    Console.printLine(asI16("32768").fold((v) -> v.show(), (e) -> e))
+    Console.printLine(asU32("4294967295").fold((v) -> v.show(), (e) -> e))
+    Console.printLine(asU32("4294967296").fold((v) -> v.show(), (e) -> e))
+    Console.printLine(shown("-0"))
+    Console.printLine(shown("1é"))
+    Console.printLine("[".concat(" \t\n\r ".trim()).concat("]"))
+    Console.printLine("[".concat("".trim()).concat("]"))
+    Console.printLine("[".concat("  a b ".trim()).concat("]"))

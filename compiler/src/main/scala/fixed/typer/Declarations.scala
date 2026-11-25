@@ -93,7 +93,8 @@ object Declarations:
       case "Numeric"                       => !Set("String", "bool", "char")(t)
       case "Concat"                        => t == "String"
       case "Boolean"                       => t == "bool"
-      case "Limits"                        => fixed.prover.VarType.named(t).exists(_ != fixed.prover.VarType.Bool)
+      case "Limits" | "Parseable"          => fixed.prover.VarType.named(t).exists(_ != fixed.prover.VarType.Bool)
+      case "Text"                          => t == "String"
       case _                               => false
 
   /** Members of `cap` and of what it `extends`, but not its own constructor requirements (mapped

@@ -739,24 +739,49 @@ fx_string *fx_read_line(void) {
     return s;
 }
 
-/* ---- parsing (builtin.parseU64) ---- */
+/* ---- parsing (Parseable, spec/stdlib.md Rule S4.9.b) and trim ---- */
 
-/* Whether the last fx_parse_u64 succeeded, read by fx_parse_ok right after it. */
+/* Whether the last fx_parse_int succeeded, read by fx_parse_ok right after it. */
 static bool parse_ok;
 
-/* Decimal digits only, the whole string, and a value that fits: strtoull saturates at the maximum
-   and sets ERANGE where the digits do not fit. */
-uint64_t fx_parse_u64(fx_string *s) {
-    char *end = NULL;
+/* The value of the decimal digits `d[0..n)` if there is one at least and it is at most `limit`. */
+static bool decimal(const char *d, int64_t n, uint64_t limit, uint64_t *out) {
     uint64_t v = 0;
-    parse_ok = s->len > 0 && s->bytes[0] >= '0' && s->bytes[0] <= '9';
-    if (parse_ok) {
-        errno = 0;
-        v = strtoull(s->bytes, &end, 10);
-        parse_ok = end == s->bytes + s->len && errno != ERANGE;
+    bool ok = n > 0;
+    for (int64_t i = 0; ok && i < n; i++) {
+        unsigned digit = (unsigned char)d[i] - '0';
+        ok = digit <= 9 && v <= (limit - digit) / 10;
+        v = v * 10 + digit;
     }
+    *out = v;
+    return ok;
+}
+
+/* An integer of `bits` bits, `sign`ed or not, from its decimal text (spec/stdlib.md Rule S4.9.b):
+   digits only, the whole string, leading zeros accepted, one leading `-` for a signed type, and a
+   value in the type's range. The value as 64 bits, or 0 where it fails. */
+int64_t fx_parse_int(fx_string *s, int32_t bits, int32_t sign) {
+    bool neg = sign && s->len > 0 && s->bytes[0] == '-';
+    uint64_t top = bits == 64 ? UINT64_MAX : (UINT64_C(1) << bits) - 1;
+    uint64_t limit = sign ? (top >> 1) + neg : top;
+    uint64_t v = 0;
+    parse_ok = decimal(s->bytes + neg, s->len - neg, limit, &v);
     fx_drop(&s->h);
-    return parse_ok ? v : 0;
+    if (!parse_ok) return 0;
+    return neg ? (int64_t)(0 - v) : (int64_t)v;
+}
+
+static bool ascii_space(char c) { return c != 0 && strchr(" \t\n\v\f\r", c) != NULL; }
+
+/* `s` without its leading and trailing ASCII white space (space, tab, line feed, vertical tab, form
+   feed, carriage return); the result is valid UTF-8 as `s` is. */
+fx_string *fx_str_trim(fx_string *s) {
+    int64_t lo = 0, hi = s->len;
+    while (lo < hi && ascii_space(s->bytes[lo])) lo++;
+    while (hi > lo && ascii_space(s->bytes[hi - 1])) hi--;
+    fx_string *t = str_of(s->bytes + lo, hi - lo);
+    fx_drop(&s->h);
+    return t;
 }
 
 bool fx_parse_ok(void) { return parse_ok; }

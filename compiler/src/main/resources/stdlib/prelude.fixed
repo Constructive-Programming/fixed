@@ -146,6 +146,15 @@ cap Limits:
     Self.fn min -> Self
     Self.fn max -> Self
 
+// A number read from its decimal text (spec/stdlib.md §4.9): digits only, the whole string, leading
+// zeros accepted, one leading `-` for a signed type. The compiler provides it on the integer types.
+cap Parseable:
+    Self.fn parse(text: String) -> is Result of (String, Self)
+
+// `trim`: the text without its leading and trailing ASCII white space. Provided on `String`.
+cap Text:
+    fn trim -> Self
+
 cap Show:
     fn show -> String
 
@@ -258,3 +267,12 @@ u8 satisfies Limits
 u16 satisfies Limits
 u32 satisfies Limits
 u64 satisfies Limits
+i8 satisfies Parseable
+i16 satisfies Parseable
+i32 satisfies Parseable
+i64 satisfies Parseable
+u8 satisfies Parseable
+u16 satisfies Parseable
+u32 satisfies Parseable
+u64 satisfies Parseable
+String satisfies Text

@@ -12,7 +12,7 @@ data Parsed of (E, A):
 Parsed satisfies Result:
     Ok as ok
     Err as err
-fn parse(s: String) -> is Result of (String, u64) = builtin.parseU64(s)
+fn parse(s: String) -> is Result of (String, u64) = u64.parse(s)
 fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 data Set:

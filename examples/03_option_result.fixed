@@ -22,10 +22,8 @@ cap Optional extends Functor + Folding:
     fn isDefined -> Boolean
     fn orElse(e: Self) -> Self
 
-cap Result of (E, A):
-    Self.fn ok(value: A) -> Self
-    Self.fn err(error: E) -> Self
-    fn fold(onOk: A -> R, onErr: E -> R) -> R
+// `cap Result of (E, A)`, with `ok`, `err` and `fold`, is the prelude's (spec/stdlib.md §4.2):
+// `u64.parse` returns one (§4.9).
 
 // --- Data types are concrete providers via `satisfies` ---
 
@@ -89,8 +87,7 @@ fn andThen(opt: is Optional of A, f: A -> is Optional of B) -> is Optional of B 
 // --- Propagating errors with fold + Fail ---
 
 fn parseU64(s: String) -> is Result of (String, u64) =
-    // (builtin parsing — placeholder)
-    builtin.parseU64(s)
+    u64.parse(s)
 
 fn divide(a: u64, b: u64) -> is Result of (String, u64) =
     if b == 0:
