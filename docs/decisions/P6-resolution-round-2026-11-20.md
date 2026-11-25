@@ -738,3 +738,10 @@ against this branch; the owner decides the integration one point at a time.
   README and the implementation plan, and the stale lines are corrected (the code `E080`, the
   arithmetic effects, the wording on the prover). Queued behind the property and editor work,
   which touch the same files.
+- **Lean proofs** (owner's choices, 2026-11-25, on the other session's `formal/` project): they
+  join the project, with a CI job that builds them, a statement in `formal/Memory.md` of what the
+  models do not cover (holes, reuse, immediates, scalar replacement, witnesses), a plan entry and
+  a site page. The Scala export of quantities and its suite wait for the quantity work "B1",
+  whose signature-level quantity the export will read; no test-only accessor returns. The next
+  modelling target is holes with `Aborts.total`, as a task of its own once the integrations have
+  settled.
