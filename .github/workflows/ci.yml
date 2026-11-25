@@ -63,3 +63,29 @@ jobs:
           echo "FIXED_REQUIRE_WASM=1" >> "$GITHUB_ENV"
       # The gate of .githooks/pre-commit (scalafmt, scalafix, CPD) and the tests.
       - run: sbt check test
+
+  lean:
+    name: lean proofs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The toolchain (about 760 MB) changes only with formal/lean-toolchain; the build outputs
+      # change with the proofs.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.elan
+          key: elan-${{ hashFiles('formal/lean-toolchain') }}
+      - uses: actions/cache@v6
+        with:
+          path: formal/.lake
+          key: lake-${{ hashFiles('formal/lean-toolchain') }}-${{ hashFiles('formal/**/*.lean') }}
+          restore-keys: lake-${{ hashFiles('formal/lean-toolchain') }}-
+      # elan v4.1.2 from its release; lake then installs the toolchain named in
+      # formal/lean-toolchain. Fixed/Audit.lean fails the build on an admitted proof or a new axiom.
+      - name: lake build
+        working-directory: formal
+        run: |
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.1.2/elan-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          "$HOME/.elan/bin/lake" build
