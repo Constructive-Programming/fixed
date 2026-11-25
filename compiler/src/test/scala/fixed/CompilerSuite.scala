@@ -115,6 +115,15 @@ class CompilerSuite extends munit.FunSuite:
       List(DiagCode.E081, DiagCode.E092, DiagCode.T021, DiagCode.W111)
     )
 
+  test("a build that succeeds prints its warnings and exits 0 (`fixed compile -o`, the path of `ship`)"):
+    val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "driver-tests"))
+    val src =
+      java.nio.file.Files.writeString(dir.resolve("warn.fixed"), "fn f(x: u64) -> u64 = 0\nfn main() -> () = ()\n")
+    val out = new java.io.ByteArrayOutputStream()
+    val code = Console.withOut(out)(Main.run(Array("compile", src.toString, "-o", dir.resolve("warn.ll").toString)))
+    assertEquals(code, 0, out.toString)
+    assert(out.toString.contains("warning[T021]"), out.toString)
+
   test("Rule RP5.5: an output that cannot be written is class 18, from `fixed compile -o` (pins Main.backend)"):
     val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "driver-tests"))
     val src = java.nio.file.Files.writeString(dir.resolve("ok.fixed"), "fn main() -> () = ()\n")

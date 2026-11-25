@@ -126,6 +126,7 @@ object Main:
           report(unit.report(ds))
           exitCode(ds)
         case Right(ir) =>
+          diagnostics(unit)
           println(props(unit))
           try use(ir)
           catch
@@ -168,10 +169,14 @@ object Main:
   private def print(file: String, d: Diagnostic): Unit =
     println(new Reporter(SourceFile.fromString(file, "")).format(d))
 
-  private def report(unit: CompilationUnit): Unit =
+  /** Print the diagnostics of `unit`; a build that succeeds prints its warnings with this too. */
+  private def diagnostics(unit: CompilationUnit): Unit =
     val reporter = new Reporter(unit.source)
     unit.diagnostics.foreach(reporter.add)
     if unit.diagnostics.nonEmpty then println(reporter.formatAll)
+
+  private def report(unit: CompilationUnit): Unit =
+    diagnostics(unit)
     val counted = if unit.hasErrors && unit.props.isEmpty then "" else s"; ${props(unit)}"
     println(s"${unit.source.path}: ${summary(unit)}$counted")
 

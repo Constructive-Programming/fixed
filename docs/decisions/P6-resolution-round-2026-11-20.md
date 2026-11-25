@@ -571,3 +571,8 @@ The question returns when packages from other authors are compiled with their lo
 - The grammar of a parsed float is `-?digits[.digits][(e|E)-?digits]` (accepted by the owner):
   no leading `+`, no `.5`, no `5.`, no `inf` or `nan`, no `_`, no white space around; a value
   out of range fails, and one that underflows is zero. Both are being built.
+- `fixed ship` and `fixed compile -o` print the warnings of a build that succeeds (owner's choice
+  "A"); they printed diagnostics only on failure. Built.
+- The prelude ships one concrete data type for the result of `parse`, taken where the context
+  gives no other type that satisfies `Result` (owner's choice "A"; proposed `Parsed of A`). Being
+  built.

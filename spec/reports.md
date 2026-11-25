@@ -279,7 +279,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 
 | Exit code | Class | Where it arises | Diagnostic codes |
 |---|---|---|---|
-| `0` | no failure | — | none; warnings (`W…`, `T005` where the typer reports a gap, `warning[E081]`, `warning[E092]` for an unreachable `match` case or handler clause, the compiler's `T021` for a binder never used) and notes never set an exit code, unless a flag makes one an error (`--strict-pbt`, class `11`) |
+| `0` | no failure | — | none; warnings (`W…`, `T005` where the typer reports a gap, `warning[E081]`, `warning[E092]` for an unreachable `match` case or handler clause, the compiler's `T021` for a binder never used) and notes never set an exit code, and every command prints them, a build that succeeds included, unless a flag makes one an error (`--strict-pbt`, class `11`) |
 | `1` | internal compiler error | any command | none: the compiler itself faulted (an uncaught exception, a failed assertion); it is also what the JVM returns for an uncaught exception |
 | `2` | usage error | the command line, before any phase runs | none: an unknown command or flag, a missing or extra argument, flags that exclude each other (`--no-pbt` with `--strict-pbt`, `spec/properties.md` Rule P7.6), an input file that cannot be read |
 | `3` | scan error | package compile: scanner | `E001`–`E009` |
