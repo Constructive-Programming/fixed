@@ -446,7 +446,8 @@ final class EmitLLVM(
       val params = runtimeParams(f)
       val argList = args.zip(params).map(argument).mkString(", ")
       val ret = if x.ctype == CType.Unit then "void" else EmitLLVM.llType(x.ctype)
-      declared(f) = s"declare $ret @$f(${params.map(parameter).mkString(", ")})"
+      if !EmitLLVM.always.exists(_.contains(s" @$f(")) then
+        declared(f) = s"declare $ret @$f(${params.map(parameter).mkString(", ")})"
       if ret == "void" then
         line(s"  call void @$f($argList)")
         aliases(x.name) = "0"

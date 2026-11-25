@@ -13,26 +13,38 @@ private[backend] trait Handlers:
 
   private def effectId(effect: SymbolId): Atom = Atom.IntC(BigInt(effect.toInt), CType.Int(64, signed = true))
 
-  /** An abortive effect operation (`-> !`): record the effect and its payload, then abort (`Aborts`).
-    * The runtime keeps the payload in a pointer-sized field and never reads or drops it, so an
-    * immediate or a slot travels there as its 64 bits, and the handler clause takes it back at its
-    * type ([[handle]]).
+  /** An abortive effect operation (`-> !`), then abort (`Aborts`). `Overflow.overflow()` and
+    * `DivideByZero.divideByZero()` record their kind and position, as a failed check does, which the
+    * runtime's handler at `main` prints (Rule E3.6.j).
     */
   private[backend] def operation(s: Trees.StaticCall, effect: SymbolId, sc: Scope)(k: K): Expr =
+    val arithKind = Map("Overflow" -> 0, "DivideByZero" -> 1).get(symbols.preludeName(effect))
     if !Members.abortive(symbols, effect, s.method) then
       problems +=
         problem(DiagCode.B002, s.span, s"`${s.qualifier}.${s.method}`: only abortive operations are supported")
       k(Atom.UnitC)
     else
-      all(s.args.getOrElse(Nil), sc) { as =>
-        val (payload, u) = (as.headOption.getOrElse(Atom.StrC("")), fresh("abort", CType.Unit))
-        def abort(p: Atom) = Expr.Let(u, Rhs.Call("fx_abort", List(effectId(effect), p), runtime = true), k(Atom.UnitC))
-        if payload.tpe.boxed then abort(payload)
-        else if payload.tpe.immediate || payload.tpe.slot then
-          val bits = fresh("payload", CType.Boxed)
-          Expr.Let(bits, Rhs.Move(payload), abort(bits))
-        else unsupported(s.span, "an abortive operation with a scalar payload", k)
+      arithKind.fold(payloadAbort(s, effect, sc)(k)) { kind =>
+        val at =
+          List(effectId(effect), Atom.IntC(BigInt(kind), CType.Int(32, signed = true)), Atom.StrC(position(s.span)))
+        Expr.Let(fresh("abort", CType.Unit), Rhs.Call("fx_abort_arith", at, runtime = true), k(Atom.UnitC))
       }
+
+  /** Record the effect and its payload. The runtime keeps the payload in a pointer-sized field and
+    * never reads or drops it, so an immediate or a slot travels there as its 64 bits, and the handler
+    * clause takes it back at its type ([[handle]]).
+    */
+  private def payloadAbort(s: Trees.StaticCall, effect: SymbolId, sc: Scope)(k: K): Expr =
+    val args = s.args.getOrElse(Nil)
+    all(args, sc) { as =>
+      val (payload, u) = (as.headOption.getOrElse(Atom.StrC("")), fresh("abort", CType.Unit))
+      def abort(p: Atom) = Expr.Let(u, Rhs.Call("fx_abort", List(effectId(effect), p), runtime = true), k(Atom.UnitC))
+      if payload.tpe.boxed then abort(payload)
+      else if payload.tpe.immediate || payload.tpe.slot then
+        val bits = fresh("payload", CType.Boxed)
+        Expr.Let(bits, Rhs.Move(payload), abort(bits))
+      else unsupported(s.span, "an abortive operation with a scalar payload", k)
+    }
 
   /** `handle subject: clauses` for abortive operations (slice §4.6). The subject runs as its own
     * function (a `Catch` call); each clause tests whether its effect aborted it.

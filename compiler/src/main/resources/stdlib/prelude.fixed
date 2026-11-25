@@ -140,6 +140,12 @@ cap Numeric extends Eq + Ord:
     fn saturatingNegate -> Self
     fn saturatingDiv(other: Self) -> Self with DivideByZero
 
+// The least and greatest value of an integer type (`u64.max`, spec/stdlib.md §4.9). The compiler
+// provides them on the integer types.
+cap Limits:
+    Self.fn min -> Self
+    Self.fn max -> Self
+
 cap Show:
     fn show -> String
 
@@ -244,3 +250,11 @@ u32 satisfies Show
 u64 satisfies Show
 f32 satisfies Show
 f64 satisfies Show
+i8 satisfies Limits
+i16 satisfies Limits
+i32 satisfies Limits
+i64 satisfies Limits
+u8 satisfies Limits
+u16 satisfies Limits
+u32 satisfies Limits
+u64 satisfies Limits

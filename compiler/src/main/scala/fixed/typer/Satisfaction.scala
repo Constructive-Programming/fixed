@@ -17,7 +17,7 @@ import fixed.util.{DiagCode, Span}
   */
 object Satisfaction:
 
-  private[typer] val primitives =
+  val primitives =
     Set("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool", "char")
 
   /** Capabilities `Rule 7.4` derives from a data type's fields. */

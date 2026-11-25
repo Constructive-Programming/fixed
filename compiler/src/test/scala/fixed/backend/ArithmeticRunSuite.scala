@@ -243,22 +243,27 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     * `n`, so with `n` bounded by a guard `x * 3` is proved and the site fuses (1 allocation, the
     * printed string); without the guard (`run` above) it is not. `x + 1` needs no guard (`x < n`),
     * also where the list is passed to a consumer that folds it. The guard's other branch performs
-    * `Overflow` itself (an operation called by name has no position in the panic).
+    * `Overflow` itself, at its position (decision 8).
     */
   test("an element's range from its builder proves a map function in range, which then fuses"):
     val upto = header + "fn upto(n: u64) -> List of u64 =\n" +
       "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n"
     val guarded = upto + "fn run(n: u64) -> u64 with Overflow =\n" +
-      "    if n > 18446744073709551615 / 3:\n        Overflow.overflow()\n    else:\n" +
+      "    if n > u64.max / 3:\n        Overflow.overflow()\n    else:\n" +
       "        upto(n).map((x) -> x * 3).map((x) -> x + 1).fold(0, (a, x) -> a + x)\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(run(1000).show())\n"
     val counts = check("element_guarded", guarded, "1499500\n")
     modes.foreach(m => assertEquals(counts(m)("allocs"), 1L, m))
-    val huge = guarded.replace("run(1000)", "run(18446744073709551615)")
+    val huge = guarded.replace("run(1000)", "run(u64.max)")
     modes.foreach { m =>
       val (code, out, err) = run("element_guard_aborts", huge, "", m)
       assertEquals((code, out), (101, ""), err)
-      assert(err.contains("fixed: panic: arithmetic overflow at an unknown position"), err)
+      assert(
+        err.contains(
+          s"fixed: panic: arithmetic overflow at element_guard_aborts.fixed:${at(huge, "Overflow.overflow()")}\n"
+        ),
+        err
+      )
     }
     val consumed = upto + "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
       "fn run(n: u64) -> u64 with Overflow = sum(upto(n).map((x) -> x + 1))\n\n" +
@@ -301,3 +306,39 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       List((DiagCode.E092, false, second("return(_v)")), (DiagCode.E092, false, second("Overflow.overflow() => 2")))
     )
     val _ = check("dup_clauses", src, "2\n1\n")
+
+  test("decision 8: `max` and `min` of each integer type (Limits); a value named like a type is the value"):
+    val types = List("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64")
+    val lines = types.map(t => s"    Console.printLine($t.min.show().concat(\" \").concat($t.max.show()))\n").mkString
+    val expected = types.map { t =>
+      val bits = t.tail.toInt
+      if t.head == 'i' then s"${-(BigInt(1) << (bits - 1))} ${(BigInt(1) << (bits - 1)) - 1}\n"
+      else s"0 ${(BigInt(1) << bits) - 1}\n"
+    }.mkString
+    val _ = check("limits", header + "fn main() -> () with Console =\n" + lines, expected)
+    val shadow = header + "fn twice(u64: String) -> String = u64.concat(u64)\n\n" +
+      "fn main() -> () with Console =\n    Console.printLine(twice(\"ab\"))\n"
+    val _ = check("limits_shadowed", shadow, "abab\n")
+    val bad = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString(
+      "g.fixed",
+      "fn g() -> f64 = f64.max\n"
+    )))
+    assertEquals(bad.diagnostics.map(d => (d.code, d.message)), List((DiagCode.T001, "not found: member max of f64")))
+
+  test("decision 8: an arithmetic operation performed by name panics at its position, with its kind"):
+    val guard = (effect: String, op: String) =>
+      header + s"fn check(n: u64) -> u64 with $effect =\n    if n > u64.max / 2:\n        $effect.$op()\n" +
+        s"    else:\n        n\n\nfn main() -> () with Console + $effect =\n" +
+        "    Console.printLine(check(5).show())\n    Console.printLine(check(u64.max).show())\n"
+    aborts("named_overflow", guard("Overflow", "overflow"), "5\n", overflow("Overflow.overflow()"))
+    val handled = guard("Overflow", "overflow").replace(
+      "Console.printLine(check(u64.max).show())",
+      "Console.printLine((handle check(u64.max):\n        Overflow.overflow() => 7\n    ).show())"
+    )
+    val _ = check("named_handled", handled, "5\n7\n")
+    aborts(
+      "named_zero",
+      guard("DivideByZero", "divideByZero"),
+      "5\n",
+      Panic("integer division by zero", "DivideByZero.divideByZero()")
+    )

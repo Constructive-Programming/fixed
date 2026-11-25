@@ -12,6 +12,9 @@ import fixed.backend.Expr.Let
   */
 object Aborts:
 
+  /** The runtime calls that record an abort: an operation's, and an arithmetic operation's performed by name. */
+  def records(f: String): Boolean = f == "fx_abort" || f == "fx_abort_arith"
+
   /** `arithmetic`: a checked integer operation aborts too, to a `handle` of an arithmetic effect
     * ([[Arith]]); without one, a failed check ends the program and needs no test.
     */
@@ -54,7 +57,7 @@ object Aborts:
 
   private def mayAbort(rhs: Rhs, arithmetic: Boolean): Boolean =
     rhs match
-      case Rhs.Call(f, _, runtime)                                           => !runtime || f == "fx_abort"
+      case Rhs.Call(f, _, runtime)                                           => !runtime || Aborts.records(f)
       case _: Rhs.CallClosure | _: Rhs.CallTable | _: Rhs.If | _: Rhs.Switch => true
       case Rhs.Prim(op, _)                                                   => arithmetic && checks(op)
       case _                                                                 => false
@@ -67,7 +70,7 @@ object Aborts:
 
   private def aborts(e: Expr, arithmetic: Boolean): Boolean =
     Core.lets(e).exists {
-      case (_, Rhs.Call("fx_abort", _, true)) => true
-      case (_, Rhs.Prim(op, _))               => arithmetic && checks(op)
-      case _                                  => false
+      case (_, Rhs.Call(f, _, true)) if Aborts.records(f) => true
+      case (_, Rhs.Prim(op, _))                           => arithmetic && checks(op)
+      case _                                              => false
     }

@@ -432,7 +432,7 @@ has it. The spec text follows in the work that builds each one, unless the entry
 8. **Stating a bound on input.** A guard (`if n > u64.max / 3: Overflow.overflow() else: …`) is
    the accepted way for now. The prelude gets the constants `max` and `min` of each integer type,
    and an operation performed by name gets its source position in the panic. Refined parameters
-   with `E107` are on the work list. Not built.
+   with `E107` are on the work list. Built (the constants, as `cap Limits`, and the position); refined parameters not.
 9. **Effect summary table** (the owner's proposal; it answers `spec/effects.md` OQ-E11). The
    compiler derives for each function a table: for each site that performs an effect, the
    condition over the parameters under which the site cannot be reached or cannot fail (for an

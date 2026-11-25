@@ -28,6 +28,10 @@ object Members:
 
   private val numericPrims = Set("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64")
 
+  /** The static member `name` of type `self` through its satisfactions: `u64.max`, `Nat.fold`. */
+  def satisfied(s: TyperState, self: Type, name: String): Option[(TyperState, Type)] =
+    capMember(s, s.symbols.satisfactionsOf(self), self, name, SymKind.StaticMethod).headOption.map(_())
+
   /** A primitive numeric type, or a type variable whose bound reaches `Numeric` (directly or
     * through `extends`).
     */
@@ -315,10 +319,7 @@ object Members:
           case None if name == "unfold" => Some(derivedUnfold(s, owner))
           case None                     =>
             val (s1, args) = freshArgs(s, owner)
-            val self = Type.TypeRef(owner, args)
-            capMember(s1, s1.symbols.satisfactionsOf(self), self, name, SymKind.StaticMethod)
-              .headOption
-              .map(_())
+            satisfied(s1, Type.TypeRef(owner, args), name)
       case SymKind.TypeParam =>
         /** A parameter bounded by a capability with a member that takes or gives a `Part` is a type
           * constructor: `M.pure(x)` is `M of typeof(x)`, and so is `R.empty`. Otherwise a static

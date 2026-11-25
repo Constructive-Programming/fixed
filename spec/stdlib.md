@@ -39,6 +39,7 @@ It does **not** specify:
 | `Eq`          | cap  | `==`/`!=` operator support (§4.7)                                       |
 | `Ord`         | cap  | `<`/`<=`/`>`/`>=` operator support, extends `Eq` (§4.8)                 |
 | `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support, extends `Eq + Ord` (§4.9)         |
+| `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Show`        | cap  | `.show -> String` (§4.10)                                                |
 | `Clone`       | cap  | Explicit `.clone()`: an equal value on the heap, for a value the program knows is long-lived (§4.11) |
 
@@ -303,6 +304,16 @@ Per the v0.4.6 grammar (`UnaryExpr`), prefix `-` is single-arity: `--a` is not a
 Numeric-literal polymorphism (`type_system.md` §5.7) goes through `Self.fn fromI64`: an integer literal in a `Numeric`-bounded position is desugared to `Self.fromI64(LITERAL)`. Float literals desugar to a `fromF64` overload (forthcoming; deferred until float-spec lands).
 
 All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided).
+
+**Rule S4.9.a (Limits of an integer type).** The least and greatest value of each integer type are static members of a capability that the integer types satisfy, the compiler providing the values:
+
+```
+pub cap Limits:
+    Self.fn min -> Self
+    Self.fn max -> Self
+```
+
+A primitive type's name is the qualifier of its static members: `u64.max` is `18446744073709551615`, `i8.min` is `-128`. A name the program binds as a value is that value, not the type. `f32` and `f64` do not satisfy `Limits`. A guard that bounds an input is written with them: `if n > u64.max / 3: Overflow.overflow() else: …` (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 8). Not built: `N.max` on a type parameter bounded by `Limits` (a call through its table); `u64.max` as a constant of Rule E3.6 (the static prover knows it only as a value of its type, and `u64.max + 1` is not `T025`).
 
 The language has no 128-bit integers (owner's decision, fourth round of P6): the widest integer has 64 bits. The names `i128` and `u128` are reserved; a program that uses one, as a type or as a name it declares, gets `error[T032]: i128 is reserved; the widest integer type is i64`. They return when the layout of values wider than one slot is built and measured (`spec/compilation_model.md` OQ-CM7), unless ranges carried by types answer the need first (`spec/type_system.md` OQ-T3).
 

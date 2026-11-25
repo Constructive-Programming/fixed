@@ -17,8 +17,11 @@ private[backend] trait Methods:
     val recvType = typeOf(m.receiver, sc)
     (m.receiver, unit.resolutionOf(m)) match
       case (Trees.Ident("builtin", _), _) if !sc.env.contains("builtin") => intrinsic(m, sc)(k)
-      case (_, None) if productField(recvType, m.method).isDefined       => fieldRead(recvType, m, sc)(k)
-      case _                                                             => resolved(m, recvType, sc)(k)
+      case (Trees.Ident(p, _), _)
+          if !sc.env.contains(p) && !globals.contains(p) && fixed.typer.Satisfaction.primitives(p) =>
+        limit(p, m, sc)(k)
+      case (_, None) if productField(recvType, m.method).isDefined => fieldRead(recvType, m, sc)(k)
+      case _                                                       => resolved(m, recvType, sc)(k)
 
   /** `m` by the typer's resolution of it: none, a nested `fn` or an arithmetic one is unsupported. */
   private def resolved(m: Trees.MethodCall, recvType: Type, sc: Scope)(k: K): Expr =
@@ -141,6 +144,16 @@ private[backend] trait Methods:
               Option(names.indexOf(name)).filter(_ >= 0).map(at)
             case _ => None
         }
+
+  /** `u64.max`, `i8.min` (`Limits` on an integer type): the constant. */
+  private def limit(p: String, m: Trees.MethodCall, sc: Scope)(k: K): Expr =
+    val constant = (fixed.prover.VarType.named(p), m.method) match
+      case (Some(r), "max") => Some(r.hi)
+      case (Some(r), "min") => Some(r.lo)
+      case _                => None
+    constant.fold(unsupported(m.span, s"`$p.${m.method}`", k))(v =>
+      bind(Rhs.Move(Atom.IntC(v, ctype(typeOf(m, sc), m.span))), m, sc)(k)
+    )
 
   /** `builtin.parseU64(s)`: the C side parses; the result is built with the constructors that
     * `ok` and `err` of the result's capability (a `Result`) map to on the representing data type.

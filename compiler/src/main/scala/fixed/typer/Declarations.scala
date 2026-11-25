@@ -69,8 +69,9 @@ object Declarations:
         (si1, seen + name)
     }
     val written = d.mappings.collect { case fn: Trees.StaticMethod if fn.body.isDefined => fn.name }
+    val builtIn = Satisfaction.primitives(d.typeName) && provided(d.typeName, s.symbols.preludeName(cap))
     val unmapped = requirements.values.filterNot(m =>
-      mapped.exists(_.capCtor == m.name) || written.contains(m.name) || s.symbols.hasDefault(m.id)
+      builtIn || mapped.exists(_.capCtor == m.name) || written.contains(m.name) || s.symbols.hasDefault(m.id)
     )
     val missing = unmapped.map(_.name).toList.sorted ++ undefined(s1, d, cap)
     if missing.isEmpty then s1
@@ -84,7 +85,7 @@ object Declarations:
 
   /** Whether the compiler provides capability `cap` for the primitive type or `String` named `t`
     * (`spec/stdlib.md` §4): `Show`, `Eq`, `Ord` and `Clone` for all of them, `Numeric` for the
-    * numeric types, `Concat` for `String`, `Boolean` for `bool`.
+    * numeric types, `Concat` for `String`, `Boolean` for `bool`, `Limits` for the integer types.
     */
   private def provided(t: String, cap: String): Boolean =
     cap match
@@ -92,6 +93,7 @@ object Declarations:
       case "Numeric"                       => !Set("String", "bool", "char")(t)
       case "Concat"                        => t == "String"
       case "Boolean"                       => t == "bool"
+      case "Limits"                        => fixed.prover.VarType.named(t).exists(_ != fixed.prover.VarType.Bool)
       case _                               => false
 
   /** Members of `cap` and of what it `extends`, but not its own constructor requirements (mapped

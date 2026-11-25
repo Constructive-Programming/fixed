@@ -487,8 +487,12 @@ object Typer:
     */
   private def typedMethodCall(s: TyperState, t: Trees.MethodCall)(using ctx: Context): (TyperState, Type) =
     t.receiver match
-      case Trees.Ident("builtin", _) if ctx.lookup("builtin").isEmpty => intrinsic(s, t)
-      case receiver                                                   =>
+      case Trees.Ident("builtin", _) if ctx.lookup("builtin").isEmpty               => intrinsic(s, t)
+      case Trees.Ident(p, _) if ctx.lookup(p).isEmpty && Satisfaction.primitives(p) =>
+        Members.satisfied(s, Type.PrimType(p), t.method) match
+          case Some((s1, member)) => applyArgs(s1, member, t.args, t.span)
+          case None => (s.error(DiagCode.T001, t.span, s"not found: member ${t.method} of $p"), Type.NeverType)
+      case receiver =>
         val (s1, recv) = typedExpr(s, receiver, Proto.Wildcard)
         s1.unifier.resolve(recv) match
           case Type.NeverType => (s1, Type.NeverType)
