@@ -680,3 +680,14 @@ against this branch; the owner decides the integration one point at a time.
   `fx_clone`, holes, guarded reuse, the witnesses by width, float parsing, `trim`) are ported to
   it, and every file keeps its score of 10. The cost is known and accepted: a change of the
   runtime is made twice. Queued behind the wasm integration.
+- **Closure layout** (owner's choice "A"): the two code pointers of a closure go back into its
+  payload slots 0 and 1 on every target, since a slot is 64 bits everywhere, so that a call of an
+  unknown closure needs no extra load (the static pair cost 1.0 to 2.2% of the instructions of
+  eight benchmarks); a pointer is stored into a slot as a full 64-bit value, so that a slot's
+  bits are defined on a 32-bit target. Queued behind the GPU integration.
+- **Property-based testing stays compiler-owned** (the owner, 2026-11-25, on the document
+  `P8-pbt-repositioning.md` of another session, which this branch does not have yet): "The
+  compiler-owned PBT is meant to STAY, it will simply have different responsibilities." The
+  coordinator's summary of that document as "removal of compiler-owned PBT" was wrong. What the
+  new responsibilities are, and what follows for `suchThat`, the derived generators and the status
+  `tested`, is asked of the owner point by point before the other session's commit is integrated.
