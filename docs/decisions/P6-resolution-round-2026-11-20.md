@@ -698,3 +698,6 @@ against this branch; the owner decides the integration one point at a time.
   2. *`suchThat`* (owner's choice "C"): the keyword stays. The prover reads `forall (x) suchThat
      c -> body` as `c implies body`, and the falsifier also takes `c` as a hint for generation.
      The document's removal of `suchThat` from the grammar is not adopted.
+  3. *The status `tested`* is retired (owner's choice "A"), as the document says: the statuses
+     are `proved`, `assumed` and `open`. The falsifier reports "no counterexample in N tries"
+     with its seed, the prop stays `open`, and nothing of a random run enters `props.lock`.
