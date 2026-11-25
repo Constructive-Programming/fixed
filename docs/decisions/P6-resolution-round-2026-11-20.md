@@ -566,3 +566,8 @@ The question returns when packages from other authors are compiled with their lo
 - `E092` has one severity, a warning, for an unreachable `match` case and for an unreachable
   handler clause (owner's choice "A"): dead code is not an unsound program. Rule M7.1 is amended
   and exit class 9 loses the code. The check of `match` cases itself is not built yet.
+- `trim` removes Unicode white space (the code points with the property `White_Space`), and a
+  second member, `trimAscii`, removes ASCII white space by a byte scan (owner's choice "C").
+- The grammar of a parsed float is `-?digits[.digits][(e|E)-?digits]` (accepted by the owner):
+  no leading `+`, no `.5`, no `5.`, no `inf` or `nan`, no `_`, no white space around; a value
+  out of range fails, and one that underflows is zero. Both are being built.
