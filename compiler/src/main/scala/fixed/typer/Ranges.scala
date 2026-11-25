@@ -267,8 +267,9 @@ object Ranges:
       ctx: Context
   ): TyperState =
     val known = callerKnows(s, arg.span, List(arg), "E107")(vs =>
-      Prover.all(vs.flatMap(v => rs.map(Refinements.claim(s.symbols, _, v)))).map(_.reduce(Formula.And(_, _)))
-    )
+      Prover.all(vs.flatMap(v => rs.map(Refinements.claim(s.symbols, _, v))))
+        .map(cs => Obligation(Nil, Nil, cs.reduce(Formula.And(_, _))))
+    ).map((r, args, ob) => (r, args, ob.hypotheses))
     val why = known match
       case Left(reason)                                       => Some(reason -> Nil)
       case Right((Result.Proved(_), _, _))                    => None
@@ -293,24 +294,24 @@ object Ranges:
     val reported = s.error(DiagCode.E107, span, message, hint)
     reported.copy(unproved = reported.unproved + reported.errors - s.errors)
 
-  /** The seam where a call meets what its caller knows (shared with the effect summary table, which states the
-    * conditions over a callee's parameters under which its effect sites cannot fail): `args`, the caller's
-    * expressions, as terms over its bindings, and `claim` of them, proved at `site` from the conditions, refinements
-    * and elements in scope, under the package's budget and recorded like a range goal of `label`. The result, the
-    * terms and the premises the proof used; `Left` with the reason where an argument or the claim is outside the
-    * fragment.
+  /** The seam where a call meets what its caller knows (a refinement of `E107`, an entry of an effect summary table,
+    * [[instance]]): `args`, the caller's expressions, as terms over its bindings, and `claim` of them, an obligation
+    * whose variables and premises join the caller's, proved at `site` from the conditions, refinements and elements
+    * in scope, under the package's budget and recorded like a range goal of `label`. The result, the terms and the
+    * obligation given to the prover; `Left` with the reason where an argument or the claim is outside the fragment.
     */
   def callerKnows(s: TyperState, site: Span, args: List[Tree], label: String)(
-      claim: List[Term] => Either[String, Formula]
-  )(using ctx: Context): Either[String, (Result, List[Term], List[Formula])] =
+      claim: List[Term] => Either[String, Obligation]
+  )(using ctx: Context): Either[String, (Result, List[Term], Obligation)] =
     val g = Goal(s, ctx, None, site)
     for
       terms <- Prover.all(args.map(a => g.term(a, ctx.local).toRight("an argument is not an integer the prover reads")))
-      goal <- claim(terms)
+      claimed <- claim(terms)
     yield
+      val goal = g.adopted(claimed)
       g.assumeFacts()
       val (r, ob) = g.decide(goal, label)
-      (r, terms, ob.hypotheses)
+      (r, terms, ob)
 
   /** `fn` `id`, named at `span`: one with a refined parameter is named only as the function of a call, where the call
     * establishes the refinement; named as a value, its calls would not (`E107`).
@@ -335,13 +336,28 @@ object Ranges:
   def paramVars(s: TyperState, fn: SymbolId): Map[SymbolId, String] =
     Goal(s, Context(Map.empty, Map.empty, fn), None, Span.NoSpan).paramVars(valueParams(s, fn))
 
-  /** Entry `e`, which removes `effect`, of the callee's table at `call`: `None` where the caller proves it, else the
-    * entry left over the caller's variables.
+  /** Entry `e`, which removes `effect`, of the callee's table at `call`, its variables renamed apart and its integer
+    * parameters equal to their arguments, through [[callerKnows]]: `None` where the caller proves it, else the entry
+    * left over the caller's variables (with the parameters free, where an argument is not a term).
     */
   def instance(s: TyperState, call: EffectTables.Call, e: Obligation, effect: String)(using
       ctx: Context
   ): Option[Obligation] =
-    Goal(s, ctx, None, call.at).instance(e, call.table.params, call.args, effect)
+    val r = (n: String) => s"$n~c"
+    val renamed = Obligation(
+      e.vars.map((n, vt) => r(n) -> vt),
+      e.hypotheses.map(Obligation.renamed(_, r)),
+      Obligation.renamed(e.goal, r)
+    )
+    val declared = e.vars.map(_._1).toSet
+    val (ps, as) = call.args.flatMap((q, a, _) => call.table.params.get(q).filter(declared).map(_ -> a)).unzip
+    callerKnows(s, call.at, as, effect) { terms =>
+      val eqs = ps.zip(terms).map((p, v) => Formula.Cmp(CmpOp.Eq, Term.Var(r(p)), v))
+      Right(renamed.copy(hypotheses = eqs ++ renamed.hypotheses))
+    } match
+      case Right((Result.Proved(_), _, _)) => None
+      case Right((_, _, ob))               => Some(ob)
+      case Left(_)                         => Some(renamed)
 
   private def summaryOf(s: TyperState, id: SymbolId, e: Elem): Option[Summary] =
     Goal(s, e.at, None, e.head.span).summary(e, valueParams(s, id))
@@ -716,16 +732,8 @@ object Ranges:
     def paramVars(params: List[SymbolId]): Map[SymbolId, String] =
       params.flatMap(p => variable(p).collect { case Term.Var(n) => p -> n }).toMap
 
-    /** Entry `ob` of a callee whose parameters' variables are `params`, at a call whose `args` they equal, under this
-      * goal's premises: proved, or the entry left over this goal's variables.
-      */
-    def instance(
-        ob: Obligation,
-        params: Map[SymbolId, String],
-        args: List[(SymbolId, Tree, Map[String, SymbolId])],
-        effect: String
-    ): Option[Obligation] =
-      val r = adopt(ob.vars, params, terms(args))
-      hyps ++= ob.hypotheses.map(Obligation.renamed(_, r))
-      assumeFacts()
-      left(Obligation.renamed(ob.goal, r), effect)
+    /** The variables and premises of `ob` join this goal's; its goal. */
+    def adopted(ob: Obligation): Formula =
+      ob.vars.foreach((n, vt) => vars(n) = vt)
+      hyps ++= ob.hypotheses
+      ob.goal

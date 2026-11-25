@@ -17,28 +17,6 @@ final case class Summary(
     hyps: List[Formula]
 )
 
-/** An entry of an [[EffectTable]]: the obligation whose proof shows that the site at `at` performs nothing. */
-final case class Entry(at: Span, ob: Obligation)
-
-/** A call of `callee` in `caller` that may take a premise: the summary and the table it took. */
-final case class Took(caller: SymbolId, callee: SymbolId, summary: Option[Summary], table: Option[EffectTable]):
-  private def outside(learnt: BuilderFacts) = !learnt.reaches(callee, caller)
-
-  /** Whether the call took the table `learnt` holds for its callee, none within a cycle. */
-  def tableHeld(learnt: BuilderFacts): Boolean = table == learnt.tables.get(callee).filter(_ => outside(learnt))
-
-  /** Whether the call took the summary and the table `learnt` holds for its callee, none within a cycle. */
-  def held(learnt: BuilderFacts): Boolean =
-    summary == learnt.summaries.get(callee).filter(_ => outside(learnt)) && tableHeld(learnt)
-
-  /** Whether the call took a premise from within a cycle. */
-  def cyclic(learnt: BuilderFacts): Boolean = (summary.isDefined || table.isDefined) && !outside(learnt)
-
-/** The effect summary table of a `fn` ([[EffectTables]]): per arithmetic effect its entries, or `None`: never
-  * removable. `params` names the parameters' variables.
-  */
-final case class EffectTable(params: Map[SymbolId, String], entries: Map[SymbolId, Option[List[Entry]]])
-
 /** What a round of typing learnt about builders ([[TyperPhase.typeBodies]]): the summary of each builder a body calls,
   * each call of a `fn` by name, caller first, and the effect summary table of each `fn`. The next round reads them.
   */

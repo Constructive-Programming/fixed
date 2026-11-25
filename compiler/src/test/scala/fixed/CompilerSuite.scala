@@ -128,7 +128,8 @@ class CompilerSuite extends munit.FunSuite:
     val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "driver-tests"))
     val code = "fn per(a: i64, b: i64) -> i64 with Arithmetic = a / b\n" +
       "fn ap(f: (u64) -> u64 with Overflow, x: u64) -> u64 with Overflow = f(x)\nfn pure(x: u64) -> u64 = x\n" +
-      "fn t(n: u8) -> u8 with Overflow = n * 3\nfn s(n: u8) -> u8 with Overflow = t(n + 1)\n"
+      "fn t(n: u8) -> u8 with Overflow = n * 3\nfn s(n: u8) -> u8 with Overflow = t(n + 1)\n" +
+      "fn gd(n: u8) -> u8 with Overflow = if n > 9: Overflow.overflow() else: n\n"
     val src = java.nio.file.Files.writeString(dir.resolve("table.fixed"), code)
     val out = new java.io.ByteArrayOutputStream()
     assertEquals(Console.withOut(out)(Main.run(Array("compile", src.toString, "--explain-effects"))), 0)
@@ -145,11 +146,14 @@ class CompilerSuite extends munit.FunSuite:
         "  Overflow: never removable",
         "fn t",
         "  Overflow: 1 entry",
-        s"    $src:4:35: ((n * 3) >= 0 && (n * 3) <= 255)",
+        s"    $src:4:35: n * 3 >= 0 && n * 3 <= 255",
         "fn s",
         "  Overflow: 2 entries",
-        s"    $src:5:37: ((n + 1) >= 0 && (n + 1) <= 255)",
-        s"    $src:5:35: n~1 == (n + 1); ((n + 1) >= 0 && (n + 1) <= 255) => ((n~1 * 3) >= 0 && (n~1 * 3) <= 255)"
+        s"    $src:5:37: (n + 1) >= 0 && (n + 1) <= 255",
+        s"    $src:5:35: n~c == (n + 1); (n + 1) >= 0 && (n + 1) <= 255 => n~c * 3 >= 0 && n~c * 3 <= 255",
+        "fn gd",
+        "  Overflow: 1 entry",
+        s"    $src:6:46: !(n > 9)"
       ).mkString("\n")
     )
 

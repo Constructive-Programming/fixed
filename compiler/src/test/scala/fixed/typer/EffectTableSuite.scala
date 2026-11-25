@@ -95,6 +95,11 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val field = "data Box:\n    Box(max: u64)\nfn g(n: u64, u8: Box) -> u64 = if n < u8.max: triple(n) else: 0\n"
     assertEquals(diags(triple + field), List(undeclared("Overflow", "g")), "a value named like a type is the value")
 
+  test("a bool parameter is no premise at a call: its argument is not equated"):
+    val f = "fn f(b: bool, n: u64) -> u64 with Overflow = if b: n * 3 else: 0\n"
+    assertEquals(diags(f + "fn u() -> u64 = f(false, 18446744073709551615)\n"), List(undeclared("Overflow", "u")))
+    assertEquals(diags(f + "fn v(b: bool) -> u64 = f(b, 5)\n"), Nil)
+
   test("more than 32 entries for one effect make it never removable"):
     def sum(k: Int) = s"fn many(n: u64) -> u64 with Overflow = n${" + 1" * k}\nfn u() -> u64 = many(0)\n"
     assertEquals(diags(sum(32)), Nil)

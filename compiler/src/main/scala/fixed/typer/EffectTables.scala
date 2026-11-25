@@ -5,6 +5,25 @@ import fixed.core.{Context, EffectBound, SymbolId}
 import fixed.prover.Obligation
 import fixed.util.Span
 
+/** An entry of an [[EffectTable]]: the obligation whose proof shows that the site at `at` performs nothing. */
+final case class Entry(at: Span, ob: Obligation)
+
+/** A call of `callee` in `caller` that may take a premise: the summary and the table it took. */
+final case class Took(caller: SymbolId, callee: SymbolId, summary: Option[Summary], table: Option[EffectTable]):
+  private def outside(learnt: BuilderFacts) = !learnt.reaches(callee, caller)
+
+  /** Whether it took the table (and summary: `held`) `learnt` holds for its callee, none within a cycle. */
+  def tableHeld(learnt: BuilderFacts): Boolean = table == learnt.tables.get(callee).filter(_ => outside(learnt))
+
+  def held(learnt: BuilderFacts): Boolean =
+    summary == learnt.summaries.get(callee).filter(_ => outside(learnt)) && tableHeld(learnt)
+
+  /** Whether it took a premise within a cycle. */
+  def cyclic(learnt: BuilderFacts): Boolean = (summary.isDefined || table.isDefined) && !outside(learnt)
+
+/** A `fn`'s effect summary table ([[EffectTables]]): entries per effect (`None`: never removable), parameters' names. */
+final case class EffectTable(params: Map[SymbolId, String], entries: Map[SymbolId, Option[List[Entry]]])
+
 /** The effect summary table (`spec/effects.md` Rule E3.6.e.4): for each `fn` and arithmetic effect its body performs,
   * an entry per site, over the `fn`'s parameters; a site without one (a closure, a capability member, a cycle, a
   * generic operation, a lambda) makes the effect never removable. A call proves the callee's entries
@@ -36,9 +55,7 @@ object EffectTables:
       }
     }
 
-  /** `s` with the table of `fn`, whose body performs `row` (row variables expanded, so that an effect a callback
-    * performs at a call is a site of that call); none if the body performs no arithmetic effect.
-    */
+  /** `s` with the table of `fn`, whose body performs `row` (row variables expanded); none without such an effect. */
   def found(s: TyperState, fn: SymbolId, row: List[(EffectBound, Span)]): TyperState =
     val performed = row.flatMap((e, at) => Effects.expand(s, List(e)).map(_.sym -> at)).distinct
     val effects = arithmetic.flatMap(s.symbols.prelude.get).filter(e => performed.exists(_._1 == e))
@@ -49,9 +66,7 @@ object EffectTables:
     if entries.isEmpty then s
     else s.copy(tables = s.tables.updated(fn, EffectTable(Ranges.paramVars(s, fn), entries.toMap)))
 
-  /** The tables of `s` where the effects `fx` of the `fn`s around `at`, a site found after the tables, are never
-    * removable.
-    */
+  /** The tables of `s`, effects `fx` of the `fn`s around `at` (a site found late) never removable. */
   def unstated(s: TyperState, at: Span, fx: List[SymbolId]): Map[SymbolId, EffectTable] =
     s.tables.map { (fn, tb) =>
       val weaker = tb.copy(entries = tb.entries.map((e, es) => e -> (if fx.contains(e) then None else es)))

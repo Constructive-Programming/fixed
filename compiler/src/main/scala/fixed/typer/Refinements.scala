@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymKind, SymbolTable, SymbolicTerm, Type}
-import fixed.prover.{CmpOp, Formula, Props, Prover, Term, VarType}
+import fixed.prover.{CmpOp, Formula, Obligation, Props, Prover, Term, VarType}
 
 /** What a refinement of an integer type claims (`spec/effects.md` Rule E3.6.e, "Where a refinement is established"):
   * `u64 is between(0, 9)` with `fn between(min: N is Ord, max: N) -> cap of N = prop inRange: min <= Self && Self <=
@@ -59,31 +59,8 @@ object Refinements:
     Option.when(kept.nonEmpty)(kept.map(show).mkString(", "))
 
   /** `f` as Fixed-like text, each variable by the binding it stands for (`n#12~3` as `n`, a fresh one as `_`). */
-  private def show(f: Formula): String = f match
-    case Formula.Lit(b)        => b.toString
-    case Formula.BoolVar(n)    => binding(n)
-    case Formula.Cmp(op, l, r) => s"${show(l)} ${cmp(op)} ${show(r)}"
-    case Formula.Not(g)        => s"!(${show(g)})"
-    case Formula.And(l, r)     => s"${show(l)} && ${show(r)}"
-    case Formula.Or(l, r)      => s"(${show(l)} || ${show(r)})"
-    case Formula.Implies(l, r) => s"(${show(l)} implies ${show(r)})"
-    case Formula.Iff(l, r)     => s"(${show(l)} == ${show(r)})"
-
-  private def show(t: Term): String = t match
-    case Term.Var(n)    => binding(n)
-    case Term.Const(v)  => v.toString
-    case Term.Add(l, r) => s"(${show(l)} + ${show(r)})"
-    case Term.Sub(l, r) => s"(${show(l)} - ${show(r)})"
-    case Term.Mul(l, r) => s"${show(l)} * ${show(r)}"
+  private def show(f: Formula): String = Obligation.show(f, binding)
 
   private def binding(n: String): String =
     val base = n.takeWhile(c => c != '#' && c != '~')
     if base.isEmpty then "_" else base
-
-  private def cmp(op: CmpOp): String = op match
-    case CmpOp.Eq  => "=="
-    case CmpOp.Neq => "!="
-    case CmpOp.Lt  => "<"
-    case CmpOp.Le  => "<="
-    case CmpOp.Gt  => ">"
-    case CmpOp.Ge  => ">="
