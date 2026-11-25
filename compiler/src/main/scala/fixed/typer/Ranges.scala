@@ -131,12 +131,14 @@ object Ranges:
     if gone.isEmpty then s else s.copy(row = s.row.filterNot((e, at) => at == t.span && gone.contains(e.sym)))
 
   /** `let name = init`: a constant binding is an operand of constant arithmetic (Rule 6.3.3, v0);
-    * a binding of a list whose elements are known has them.
+    * a binding of a list whose elements are known has them; an integer binding equals its initialiser's term
+    * wherever it is in scope (Rule E3.6.e.4).
     */
-  def let(s: TyperState, init: Tree, bound: Option[SymbolId])(using Context): TyperState =
+  def let(s: TyperState, init: Tree, bound: Option[SymbolId])(using ctx: Context): TyperState =
     bound.foreach(id => s.types.elementsOf(init).foreach(s.types.withBound(id, _)))
-    bound.filter(_ => constant(s, init)).flatMap(id => value(s, init).toOption.map(id -> _)).fold(s) { (id, v) =>
-      s.copy(constants = s.constants.updated(id.toInt, v))
+    val known = bound.fold(s)(id => s.copy(lets = s.lets.updated(id, init -> ctx.local)))
+    bound.filter(_ => constant(s, init)).flatMap(id => value(s, init).toOption.map(id -> _)).fold(known) { (id, v) =>
+      known.copy(constants = known.constants.updated(id.toInt, v))
     }
 
   /** `T025` for each constant operation whose result does not fit its type, once types are solved. */
@@ -332,6 +334,10 @@ object Ranges:
     val summaries = s.calls.map(_._2).flatMap(id => s.types.boundOf(id).flatMap(summaryOf(s, id, _)).map(id -> _))
     BuilderFacts(summaries.toMap, s.calls, s.tables)
 
+  /** The result of `fn` `id` whose body is `body`, as a term over its parameters ([[EffectTables.found]]). */
+  def result(s: TyperState, body: Tree)(using ctx: Context): Option[Returned] =
+    Goal(s, ctx, None, body.span).result(body)
+
   /** The variables of `fn`'s integer parameters, as its range goals name them. */
   def paramVars(s: TyperState, fn: SymbolId): Map[SymbolId, String] =
     Goal(s, Context(Map.empty, Map.empty, fn), None, Span.NoSpan).paramVars(valueParams(s, fn))
@@ -503,10 +509,15 @@ object Ranges:
 
     private val premised = scala.collection.mutable.Set.empty[String]
 
-    /** The refinements of parameter `id`, true of its value in its `fn` (Rule E3.6.d, item 3), as premises. */
+    /** The refinements of parameter `id`, true of its value in its `fn` (Rule E3.6.d, item 3), and the term of the
+      * initialiser of a `let` binding `id`, which it equals wherever it is in scope (Rule E3.6.e.4), as premises.
+      */
     private def premise(id: SymbolId): Unit =
       if premised.add(name(id)) then
         s.symbols.refinementsOf(id).foreach(r => Refinements.claim(s.symbols, r, Term.Var(name(id))).foreach(hyps += _))
+        s.lets.get(id).flatMap((init, scope) => term(init, scope)).foreach(v =>
+          hyps += Formula.Cmp(CmpOp.Eq, Term.Var(name(id)), v)
+        )
 
     private def fresh(vt: VarType): Term = Term.Var(freshName(vt))
 
@@ -577,6 +588,7 @@ object Ranges:
             )
             r
           }
+        case a: Trees.Apply if sure => returned(a, scope).orElse(intType(t).map(fresh))
         case Trees.MethodCall(Trees.Ident(p, _), m @ ("max" | "min"), None, _)
             if scope.get(p).orElse(ctx.global.get(p)).isEmpty =>
           bounded(p).map(vt => Term.Const(if m == "max" then vt.hi else vt.lo))
@@ -731,6 +743,39 @@ object Ranges:
     /** The variables of the integer parameters `params`. */
     def paramVars(params: List[SymbolId]): Map[SymbolId, String] =
       params.flatMap(p => variable(p).collect { case Term.Var(n) => p -> n }).toMap
+
+    /** The result of call `t` of a `fn` by name, outside a cycle, whose table states it ([[EffectTables.returned]]):
+      * its term, the callee's variables renamed apart and its parameters equal to the arguments.
+      */
+    private def returned(t: Trees.Apply, scope: Map[String, SymbolId]): Option[Term] =
+      for
+        id <- callee(s, t)(using ctx.copy(local = scope)).filterNot(s.known.reaches(_, ctx.owner))
+        tb <- s.known.tables.get(id).orElse(s.tables.get(id))
+        rt <- tb.returned
+        params = valueParams(s, id) if params.size == t.args.size
+      yield
+        val r = adopt(rt.vars, tb.params, terms(params.zip(t.args).map((p, a) => (p, a, scope))))
+        hyps ++= rt.hyps.map(Obligation.renamed(_, r))
+        Obligation.renamed(rt.value, r)
+
+    /** The term of `body`, a `fn`'s body in this goal's scope, where it is one integer expression after `let`
+      * bindings: with the variables and premises true where the body returns.
+      */
+    def result(body: Tree): Option[Returned] =
+      val (stmts, last) = body match
+        case Trees.Block(ss, _) if ss.nonEmpty => (ss.init, ss.last)
+        case other                             => (Nil, other)
+      val bound = stmts.map {
+        case Trees.LetExpr(Trees.BinderPat(n, _), init, _) =>
+          s.lets.collectFirst { case (b, (i, _)) if i eq init => n -> b }
+        case _ => None
+      }
+      val fresh = (v: Term) =>
+        v match
+          case Term.Var(n) => n.startsWith("#")
+          case _           => false
+      Option.when(bound.forall(_.isDefined))(ctx.local ++ bound.flatten).flatMap(term(last, _)).filterNot(fresh)
+        .map(Returned(vars.toList, hyps.toList, _))
 
     /** The variables and premises of `ob` join this goal's; its goal. */
     def adopted(ob: Obligation): Formula =

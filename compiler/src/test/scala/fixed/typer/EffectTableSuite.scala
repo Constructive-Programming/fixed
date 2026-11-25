@@ -60,6 +60,15 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
   test("never removable: recursion, mutual recursion, a closure parameter, a lambda, a generic body"):
     val rec = "fn r(n: u64) -> u64 with Overflow = if n == 0: 0 else: r(n - 1) * 1\nfn u() -> u64 = r(0)\n"
     assertEquals(diags(rec), List(undeclared("Overflow", "u")))
+    val captured = "fn g(n: u8) -> u8 = 0\nfn a(x: u8) -> u8 =\n    fn g(n: u8) -> u8 = n\n" +
+      "    fn f(n: u8) -> u8 = g(n)\n    f(x) + 255\n"
+    assertEquals(diags(captured), List(undeclared("Overflow", "a")), "the nested g, not the top-level one")
+    val shadowed = "fn sh(n: u8) -> u8 with Overflow =\n    let m = n + 100\n    let m = m + 100\n    m\n"
+    assertEquals(diags(shadowed + "fn u(x: u8) -> u8 = if x <= 55: sh(x) + 0 else: 0\n"), Nil)
+    assertEquals(
+      diags(shadowed + "fn u(x: u8) -> u8 = if x <= 55: sh(x) + 1 else: 0\n"),
+      List(undeclared("Overflow", "u"))
+    )
     val mutual = "fn a(n: u64) -> u64 with Overflow = if n == 0: 0 else: b(n - 1)\n" +
       "fn b(n: u64) -> u64 with Overflow = if n == 0: 0 else: a(n - 1) + 1\nfn u() -> u64 = a(0)\n"
     assertEquals(diags(mutual), List(undeclared("Overflow", "u")))
@@ -99,6 +108,48 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val f = "fn f(b: bool, n: u64) -> u64 with Overflow = if b: n * 3 else: 0\n"
     assertEquals(diags(f + "fn u() -> u64 = f(false, 18446744073709551615)\n"), List(undeclared("Overflow", "u")))
     assertEquals(diags(f + "fn v(b: bool) -> u64 = f(b, 5)\n"), Nil)
+
+  private val shadow = "fn shadow(n: u8) -> u8 with Overflow =\n    let m = n + 100\n    m + 100\n"
+
+  test("a let binding equals its initialiser in the entries after it; a call's result is its callee's term"):
+    assertEquals(diags(shadow + "fn d(x: u8) -> u8 = if x <= 55: shadow(x) else: 0\n"), Nil)
+    assertEquals(
+      diags(shadow + "fn d(x: u8) -> u8 = if x <= 56: shadow(x) else: 0\n"),
+      List(undeclared("Overflow", "d"))
+    )
+    assertEquals(diags(shadow + "fn p(x: u8) -> u8 = if x <= 54: shadow(x) + 1 else: 0\n"), Nil)
+    assertEquals(
+      diags(shadow + "fn p(x: u8) -> u8 = if x <= 55: shadow(x) + 1 else: 0\n"),
+      List(undeclared("Overflow", "p"))
+    )
+    val twice = "fn twice(x: u8) -> u8 = if x <= 5: shadow(shadow(x) - 150) else: 0\n"
+    assertEquals(diags(shadow + twice), Nil, "a result as an argument")
+    assertEquals(diags(twice + shadow), Nil, "in the worst order")
+    val guarded = "fn c(x: u8) -> u8 = if x > 200 && shadow(x) > 0: 0 else: x + 100\n"
+    val both = List.fill(2)(undeclared("Overflow", "c"))
+    assertEquals(diags(shadow + guarded), both, "a call that may not run gives no result")
+
+  test("near misses: a let in one branch, a wrapping operation, a body of several branches, a captured name"):
+    val branch = "fn br(n: u8, b: bool) -> u8 with Overflow =\n    if b:\n        let m = n + 100\n        m + 100\n" +
+      "    else:\n        n + 201\n"
+    assertEquals(diags(branch + "fn u(x: u8, b: bool) -> u8 = if x <= 54: br(x, b) else: 0\n"), Nil)
+    assertEquals(
+      diags(branch + "fn u(x: u8, b: bool) -> u8 = if x <= 55: br(x, b) else: 0\n"),
+      List(undeclared("Overflow", "u"))
+    )
+    val wrap = "fn wr(n: u8) -> u8 with Overflow =\n    let m = n.wrappingSub(1)\n    m + 100\n"
+    assertEquals(diags(wrap + "fn u(x: u8) -> u8 = if x <= 100: wr(x) else: 0\n"), List(undeclared("Overflow", "u")))
+    val rec = "fn r(n: u8) -> u8 = if n == 0: 0 else: r(n - 1)\nfn u(x: u8) -> u8 = if x <= 9: r(x) + 250 else: 0\n"
+    assertEquals(diags(rec), List(undeclared("Overflow", "u")))
+    val captured = "fn g(n: u8) -> u8 = 0\nfn a(x: u8) -> u8 =\n    fn g(n: u8) -> u8 = n\n" +
+      "    fn f(n: u8) -> u8 = g(n)\n    f(x) + 255\n"
+    assertEquals(diags(captured), List(undeclared("Overflow", "a")), "the nested g, not the top-level one")
+    val shadowed = "fn sh(n: u8) -> u8 with Overflow =\n    let m = n + 100\n    let m = m + 100\n    m\n"
+    assertEquals(diags(shadowed + "fn u(x: u8) -> u8 = if x <= 55: sh(x) + 0 else: 0\n"), Nil)
+    assertEquals(
+      diags(shadowed + "fn u(x: u8) -> u8 = if x <= 55: sh(x) + 1 else: 0\n"),
+      List(undeclared("Overflow", "u"))
+    )
 
   test("more than 32 entries for one effect make it never removable"):
     def sum(k: Int) = s"fn many(n: u64) -> u64 with Overflow = n${" + 1" * k}\nfn u() -> u64 = many(0)\n"

@@ -60,7 +60,7 @@ class RefinementSuite extends munit.FunSuite, TyperTestSupport:
 
   test("the obligation is proved from a literal, a guard, another refined parameter and element facts"):
     val calls = List(
-      "fn g() -> u64 with Overflow = f(5) + 1\n",
+      "fn g() -> u64 = f(5) + 1\n",
       "fn k(m: u64) -> u64 = if m <= 1000: f(m) else: 0\n",
       "fn j(m: u64 is between(1, 10)) -> u64 = f(m)\n",
       "fn r(m: u64 is between(0, 1000)) -> u64 = if m == 0: 0 else: r(m - 1)\n",

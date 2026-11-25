@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.Tree
 import fixed.core.{Context, EffectBound, SymbolId}
-import fixed.prover.Obligation
+import fixed.prover.{CmpOp, Formula, Obligation, Term, VarType}
 import fixed.util.Span
 
 /** An entry of an [[EffectTable]]: the obligation whose proof shows that the site at `at` performs nothing. */
@@ -21,8 +21,17 @@ final case class Took(caller: SymbolId, callee: SymbolId, summary: Option[Summar
   /** Whether it took a premise within a cycle. */
   def cyclic(learnt: BuilderFacts): Boolean = (summary.isDefined || table.isDefined) && !outside(learnt)
 
-/** A `fn`'s effect summary table ([[EffectTables]]): entries per effect (`None`: never removable), parameters' names. */
-final case class EffectTable(params: Map[SymbolId, String], entries: Map[SymbolId, Option[List[Entry]]])
+/** A `fn`'s effect summary table ([[EffectTables]]): entries per effect (`None`: never removable), parameters' names,
+  * and the result where it is known.
+  */
+final case class EffectTable(
+    params: Map[SymbolId, String],
+    entries: Map[SymbolId, Option[List[Entry]]],
+    returned: Option[Returned]
+)
+
+/** The result of a `fn` as the term `value` over its parameters, with the variables and premises true at its return. */
+final case class Returned(vars: List[(String, VarType)], hyps: List[Formula], value: Term)
 
 /** The effect summary table (`spec/effects.md` Rule E3.6.e.4): for each `fn` and arithmetic effect its body performs,
   * an entry per site, over the `fn`'s parameters; a site without one (a closure, a capability member, a cycle, a
@@ -55,16 +64,19 @@ object EffectTables:
       }
     }
 
-  /** `s` with the table of `fn`, whose body performs `row` (row variables expanded); none without such an effect. */
-  def found(s: TyperState, fn: SymbolId, row: List[(EffectBound, Span)]): TyperState =
+  /** `s` with the table of `fn`, whose body `body` performs `row` (row variables expanded), and its result; none
+    * without an arithmetic effect or a known result.
+    */
+  def found(s: TyperState, fn: SymbolId, row: List[(EffectBound, Span)], body: Tree)(using Context): TyperState =
     val performed = row.flatMap((e, at) => Effects.expand(s, List(e)).map(_.sym -> at)).distinct
     val effects = arithmetic.flatMap(s.symbols.prelude.get).filter(e => performed.exists(_._1 == e))
     val entries = effects.map { e =>
       val sites = performed.collect { case (`e`, at) => s.entries.get(at -> e).map(_.map(Entry(at, _))) }
       e -> Option.when(sites.forall(_.isDefined))(sites.flatten.flatten).filter(_.size <= limit)
     }
-    if entries.isEmpty then s
-    else s.copy(tables = s.tables.updated(fn, EffectTable(Ranges.paramVars(s, fn), entries.toMap)))
+    val returned = Ranges.result(s, body).filter(_.hyps.size <= limit)
+    if entries.isEmpty && returned.isEmpty then s
+    else s.copy(tables = s.tables.updated(fn, EffectTable(Ranges.paramVars(s, fn), entries.toMap, returned)))
 
   /** The tables of `s`, effects `fx` of the `fn`s around `at` (a site found late) never removable. */
   def unstated(s: TyperState, at: Span, fx: List[SymbolId]): Map[SymbolId, EffectTable] =
@@ -84,10 +96,14 @@ object EffectTables:
     val own = s.tables.toList.filter((fn, _) => ofUnit(s, fn))
       .sortBy((fn, _) => s.symbols(fn).span.start)
     own.flatMap { (fn, tb) =>
-      s"fn ${s.symbols(fn).name}" :: tb.entries.toList.sortBy(e => s.symbols(e._1).name).flatMap { (e, entries) =>
+      val effects = tb.entries.toList.sortBy(e => s.symbols(e._1).name).flatMap { (e, entries) =>
         entries.fold(List(s"  ${s.symbols(e).name}: never removable")) { es =>
           s"  ${s.symbols(e).name}: ${es.size} ${if es.size == 1 then "entry" else "entries"}" ::
             es.map(en => s"    ${at(en.at)}: ${Obligation.show(en.ob)}")
         }
       }
+      val result = tb.returned.map(r =>
+        s"  result: ${Obligation.show(Obligation(Nil, r.hyps, Formula.Cmp(CmpOp.Eq, Term.Var("result"), r.value)))}"
+      )
+      s"fn ${s.symbols(fn).name}" :: effects ++ result
     }.mkString("\n")

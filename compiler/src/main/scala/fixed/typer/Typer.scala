@@ -82,7 +82,8 @@ final case class BoundCheck(value: Type, cap: SymbolId, op: String, span: Span, 
   * bodies is typed, with `Self`, `Part` and the capability's arguments substituted
   * (`Declarations.memberBody`); the unifier's `paramBounds` reads them too. Member bodies do not
   * nest, so the map is empty outside one. `inPrelude` holds while the prelude's own code is typed
-  * (`TyperPhase.inPrelude`). `constants`: the values of constant `let` bindings by symbol;
+  * (`TyperPhase.inPrelude`). `constants`: the values of constant `let` bindings by symbol; `lets`: the
+  * initialiser of each `let` binding by symbol, with its scope;
   * `folded`: each constant operation with its value; `assumed`: each operation or literal decided
   * before its type was known, and whether it divides ([[Ranges]]). `unused`: each effect a `fn` at
   * a span declares and its body cannot perform; `removed`: those the compiler removed from the
@@ -113,6 +114,7 @@ final case class TyperState(
     rigidBounds: IntMap[List[Type]] = IntMap.empty,
     inPrelude: Boolean = false,
     constants: IntMap[BigInt] = IntMap.empty,
+    lets: Map[SymbolId, (Tree, Map[String, SymbolId])] = Map.empty,
     folded: List[(Tree, Either[String, BigInt])] = Nil,
     assumed: List[(Tree, Boolean)] = Nil,
     unused: List[(Span, EffectBound)] = Nil,
@@ -750,7 +752,12 @@ object Typer:
       val (s1, row) = typedResult(s, body, ret, diverges)(using inner)
       Ranges.builder(s1, id, body)
       val main = d.name == "main" && d.owner == SymbolId.Root
-      EffectTables.found(s1, id, row).checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, runtime = main))
+      EffectTables.found(
+        s1,
+        id,
+        row,
+        body
+      )(using inner).checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, runtime = main))
     }
 
   /** Method `fn`'s body against `sig`, whose parameter types come from elsewhere (a capability's

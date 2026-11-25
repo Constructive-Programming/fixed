@@ -401,6 +401,13 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(edge(6148914691236517206).show())\n"
     aborts("table_edge", src, "2997\n18446744073709551615\n", overflow("n * 3"))
 
+  test("Rule E3.6.e.4: a let's equality removes nothing at run time; one past the bound panics in the callee"):
+    val src = header + "fn shadow(n: u8) -> u8 with Overflow =\n    let m = n + 100\n    m + 100\n\n" +
+      "fn small(x: u8) -> u8 = if x <= 55: shadow(x) else: 0\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(small(55).show())\n" +
+      "    Console.printLine(shadow(56).show())\n"
+    aborts("table_let", src, "255\n", overflow("m + 100"))
+
   test("decision 8: an arithmetic operation performed by name panics at its position, with its kind"):
     val guard = (effect: String, op: String) =>
       header + s"fn check(n: u64) -> u64 with $effect =\n    if n > u64.max / 2:\n        $effect.$op()\n" +
