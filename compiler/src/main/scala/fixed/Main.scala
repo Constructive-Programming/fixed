@@ -15,7 +15,8 @@ import fixed.util.{Diagnostic, Reporter, SourceFile}
   *   - `fixed ship <file.fixed> -o <exe>` builds an executable with `clang`; `--stats`, in
   *     any position, builds the runtime's counters into it (`FIXED_RT_STATS=1` prints them) and
   *     keeps every function external, so that `perf` and `objdump` see each one.
-  *     `--target=<triple>` cross-compiles (`wasm32-wasip1` builds a WASI module), with
+  *     `--target=<triple>` cross-compiles (`wasm32-wasip1` builds a WASI module; `amdgcn` builds a
+  *     GPU executable, with `--gpu-arch=<gfx...>` and `--hipcc=<path>`), with
   *     `--sysroot=<dir>` and `--clang=<path>` overriding what `WASI_SDK_PATH` (or `WASI_SYSROOT`) gives.
   *   - `fixed compile <file.fixed> --explain-memory [--format json]` prints the memory report
   *     (`spec/memory_management.md` §19).
@@ -60,14 +61,23 @@ object Main:
         explain(compiled(file), json = format.nonEmpty, mode)
       case "compile" :: file :: "--explain-effects" :: Nil => explainEffects(compiled(file))
       case "ship" :: tail                                  =>
-        val (target, sysroot, compiler, shipArgs) = shipOptions(tail)
-        if List(target, sysroot.map(_.toString), compiler).exists(_.contains("")) then usage()
+        val (target, sysroot, compiler, gpuArch, hipcc, shipArgs) = shipOptions(tail)
+        if List(target, sysroot.map(_.toString), compiler, gpuArch, hipcc).exists(_.contains("")) then usage()
         else
           shipArgs match
             case file :: "-o" :: out :: Nil =>
               backend(compiled(file), mode)(ir =>
                 Backend
-                  .ship(ir, Path.of(out), stats = stats, target = target, sysroot = sysroot, compiler = compiler)
+                  .ship(
+                    ir,
+                    Path.of(out),
+                    stats = stats,
+                    target = target,
+                    sysroot = sysroot,
+                    compiler = compiler,
+                    gpuArch = gpuArch,
+                    hipcc = hipcc
+                  )
                   .fold(d => { print(file, d); exitCode(List(d)) }, _ => 0)
               )
             case _ => usage()
@@ -127,15 +137,20 @@ object Main:
     (asked.map(_.stripPrefix(flag).toLong), args.filterNot(asked.contains))
 
   /** The `ship` target `args` ask for (`--target=<triple>`), its sysroot (`--sysroot=<dir>`) and
-    * clang (`--clang=<path>`), and the other arguments.
+    * clang (`--clang=<path>`), the GPU ISA (`--gpu-arch=<gfx...>`) and host compiler
+    * (`--hipcc=<path>`), and the other arguments.
     */
-  private[fixed] def shipOptions(args: List[String]): (Option[String], Option[Path], Option[String], List[String]) =
-    val flags = List("--target=", "--sysroot=", "--clang=")
+  private[fixed] def shipOptions(
+      args: List[String]
+  ): (Option[String], Option[Path], Option[String], Option[String], Option[String], List[String]) =
+    val flags = List("--target=", "--sysroot=", "--clang=", "--gpu-arch=", "--hipcc=")
     def value(flag: String) = args.find(_.startsWith(flag)).map(_.stripPrefix(flag))
     (
       value("--target="),
       value("--sysroot=").map(Path.of(_)),
       value("--clang="),
+      value("--gpu-arch="),
+      value("--hipcc="),
       args.filterNot(a => flags.exists(a.startsWith))
     )
 
@@ -144,7 +159,8 @@ object Main:
     Console.err.println(
       "usage: fixed <file.fixed>... | fixed compile|ship <file.fixed> -o <out>" +
         " (ship: --stats builds in the counters; --target=<triple>, --sysroot=<dir> and --clang=<path>" +
-        " cross-compile, a wasm target using WASI_SDK_PATH or WASI_SYSROOT)" +
+        " cross-compile, a wasm target using WASI_SDK_PATH or WASI_SYSROOT;" +
+        " --target=amdgcn builds a GPU executable with --gpu-arch=<gfx...> and --hipcc=<path>)" +
         " | fixed compile <file.fixed> --explain-memory [--format json] | fixed compile <file.fixed> --explain-effects;" +
         " --no-specialise, --budget <n>, --no-ownership-clones, --no-frames, --no-fusion, --no-scalar," +
         " --max-step-inline-size=<n>, --no-step-copies or --prover-steps=<n> anywhere"

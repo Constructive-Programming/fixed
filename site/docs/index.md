@@ -53,17 +53,20 @@ passing. The compilation target of Fixed is LLVM IR.
 
 The compiler emits LLVM IR with no target triple, so the same program builds for any target
 `clang` supports. `fixed ship` builds natively by default; a WebAssembly target goes through
-[wasi-sdk](https://github.com/WebAssembly/wasi-sdk):
+[wasi-sdk](https://github.com/WebAssembly/wasi-sdk), and an AMD GPU through HIP:
 
 ```sh
 fixed ship hello.fixed -o hello                 # native executable
 WASI_SDK_PATH=/opt/wasi-sdk fixed ship hello.fixed -o hello.wasm --target=wasm32-wasip1
 wasmtime hello.wasm                             # or Node's node:wasi
+fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
+./hello.gpu
 ```
 
-`--sysroot=<dir>` and `--clang=<path>` override the paths `WASI_SDK_PATH` gives. See
-[Compilation targets](compiler/compilation-targets.md) for the layout rules the IR keeps on every
-target and what a WASI build needs.
+`--sysroot=<dir>` and `--clang=<path>` override the paths `WASI_SDK_PATH` gives; `--gpu-arch`
+names the GPU's ISA (`rocminfo` supplies the first one when absent) and `--hipcc` the host
+compiler. See [Compilation targets](compiler/compilation-targets.md) for the layout rules the IR
+keeps on every target and what a WASI or GPU build needs.
 
 ## Hello, world
 

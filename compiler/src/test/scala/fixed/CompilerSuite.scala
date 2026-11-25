@@ -106,16 +106,32 @@ class CompilerSuite extends munit.FunSuite:
     assertEquals(Main.modeOf(plain :+ "--max-step-inline-size=-1")._2, plain :+ "--max-step-inline-size=-1")
     assertEquals(Main.modeOf(List("--max-step-inline-size=5", "--no-step-copies"))._1.steps, None)
 
-  test("ship's --target=, --sysroot= and --clang= are taken from any position; an empty one is a usage error"):
+  test(
+    "ship's --target=, --sysroot=, --clang=, --gpu-arch= and --hipcc= are taken from any position; an empty one is a usage error"
+  ):
     val plain = List("f.fixed", "-o", "out")
-    val flags = List("--target=wasm32-wasip1", "--sysroot=/sdk/root", "--clang=/sdk/clang")
+    val flags =
+      List(
+        "--target=wasm32-wasip1",
+        "--sysroot=/sdk/root",
+        "--clang=/sdk/clang",
+        "--gpu-arch=gfx1151",
+        "--hipcc=/r/hipcc"
+      )
     for i <- 0 to plain.size do
       assertEquals(
         Main.shipOptions(plain.patch(i, flags, 0)),
-        (Some("wasm32-wasip1"), Some(java.nio.file.Path.of("/sdk/root")), Some("/sdk/clang"), plain)
+        (
+          Some("wasm32-wasip1"),
+          Some(java.nio.file.Path.of("/sdk/root")),
+          Some("/sdk/clang"),
+          Some("gfx1151"),
+          Some("/r/hipcc"),
+          plain
+        )
       )
-    assertEquals(Main.shipOptions(plain), (None, None, None, plain))
-    for flag <- List("--target=", "--sysroot=", "--clang=") do
+    assertEquals(Main.shipOptions(plain), (None, None, None, None, None, plain))
+    for flag <- List("--target=", "--sysroot=", "--clang=", "--gpu-arch=", "--hipcc=") do
       val (code, out, err) = runMain("ship", flag, "f.fixed", "-o", "out")
       assertEquals((code, out), (2, ""), flag)
       assert(err.startsWith("usage:"), err)

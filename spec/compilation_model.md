@@ -93,6 +93,8 @@ How a value is stored inside a flat container or inside an immediate is its rest
 
 The width is 64 bits on 32-bit targets too. `i64`, `u64` and `f64` are then immediates everywhere and a data cell has the same layout on every target. The price on a 32-bit target is four unused bytes in every field that holds a reference. Code pointers are not slots: a table entry is a pair of `ptr`, a closure's slot 0 points at such a pair, and a witness's `dup`, `drop` and `copy` are `ptr`, so each takes the target's pointer width. Emitted code reaches these records by field index, never by byte offset, and the same IR builds for a 32-bit target.
 
+**The runtime's data and the target.** The IR names the runtime's globals it reads (the frame top `fx_frame_top`, the witnesses `fx_w_imm1` to `fx_w_imm8` and `fx_w_ref`) in the generic address space. On `amdgcn` the device runtime defines them in device address spaces, and `llvm-link` casts the IR's references, so the same IR text serves that target too. That target (`fixed ship --target=amdgcn`) runs one work item with a device arena, buffers `Console` output for the host, and refuses `show` on `f64` and capability tables built at run time with `B004` (`spec/memory_management.md` Rule MM16.4).
+
 ### 3.4 Cloning never changes a layout (Rule CM3.4)
 
 A specialised version of a function (§5) uses the same memory layout for every value as the baseline version does. Layout changes only through **representation selection** (`spec/type_system.md` §6.5, §8 of this document), and the selected representation of a value is identified by its witness (§4).

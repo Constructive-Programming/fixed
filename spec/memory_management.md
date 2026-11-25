@@ -29,7 +29,7 @@ It does **not** specify:
 - LLVM IR emission details — see the implementation plan's Phase 4 deliverables.
 - The system allocator behind heap cells and region chunks — implementation-defined.
 - Unstructured concurrency. Atomic reference counting returns only if it is introduced (§17.4).
-- GPU and unified-memory backends. §16 and §6 keep them possible (position-independent links, no address-space reservations) but do not design them.
+- Unified-memory backends, and parallel lanes on a GPU. §16 and §6 keep them possible (position-independent links, no address-space reservations); the sequential GPU target is Rule MM16.4, and §17 fixes the lane model that a parallel GPU target must implement.
 
 ## 2. Dependencies and theoretical basis
 
@@ -765,6 +765,17 @@ A value travels in a 64-bit slot (`spec/compilation_model.md` Rule CM3.3). How i
 - A container of immediates holds no reference to drop, whatever the element type. How the descriptor of a container with more than 32 reference elements describes them is open (OQ-MM6): the reference map of Rule PR3.1 covers 32 slots.
 
 The reason: an array of `u8` or of a two-byte enumeration should take one or two bytes per element, and generic code that only moves elements can still do so from the witness alone.
+
+### 16.4 The GPU target (Rule MM16.4)
+
+`fixed ship --target=amdgcn` builds the program and a device runtime (`runtime/fixed_rt_gpu.cpp`) for an AMD GPU and runs them as **one work item**:
+
+- The heap is a 64 MiB arena in device memory. A block of a listed size returns to its free list; a larger block (a long string) is never returned. There is no system allocator and no address-space reservation, as §6 requires.
+- The data stack uses the same chunks as §6, drawn from the arena; a reset rewinds it as on the host.
+- Reference counts are non-atomic: one lane runs, so §17.2's rule holds trivially.
+- `Console.printLine` appends to a device buffer that the host writes to standard output after the kernel; `Console.readLine` reads a buffer the host filled from standard input. Writes keep the program's order.
+- `show` on `f64` and a capability table built at run time (`spec/compilation_model.md` Rule CM4.2) are not supported: the device runtime has no shortest-decimal formatter and no variadic table builder. The compiler refuses such a program with `B004` rather than miscompiling it.
+- Parallel lanes (§17) are not emitted on any target yet; the GPU target runs the sequential program.
 
 ## 17. Structured parallelism
 

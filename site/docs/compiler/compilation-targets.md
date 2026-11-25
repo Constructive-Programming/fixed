@@ -2,7 +2,8 @@
 
 Fixed emits LLVM IR with no target triple, so one program builds for any target the toolchain's
 LLVM supports. `fixed ship` picks the target: the host by default, or any triple with
-`--target`. WebAssembly through WASI is built and run by the test suite.
+`--target`. WebAssembly through WASI and an AMD GPU through HIP are built and run by the test
+suites.
 
 ## What the IR assumes
 
@@ -19,9 +20,12 @@ LLVM supports. `fixed ship` picks the target: the host by default, or any triple
   a cell's header and 8-byte slot grid, which are the same on every target.
 - The runtime walks a cell's references with the fixed 8-byte slot stride, so the reference map
   means the same thing on every target (`slot_at` in `fixed_rt.c`).
+- The IR names the runtime's globals it reads (`fx_frame_top`, the witnesses `fx_w_imm1` to
+  `fx_w_imm8` and `fx_w_ref`) without an address space. On a GPU the device runtime defines them
+  in device address spaces and `llvm-link` casts the IR's references, so the IR is the same text.
 - Everything else the emitter uses is portable: opaque pointers, scalar integers and floats,
   `ptrtoint`/`inttoptr`, `getelementptr`, `phi`, `switch`, globals and calls. No inline assembly,
-  target intrinsics, vector types or address spaces.
+  target intrinsics, vector types or address spaces in the program's IR.
 
 The slot design costs four unused bytes in every reference field on a 32-bit target, accepted in
 `docs/decisions/P2-baseline-and-clones.md`; code pointers do not pay it.
@@ -64,6 +68,29 @@ adds nothing to it (the data stack of frame cells is in heap chunks).
 The library's own builders and folds run as loops (`spec/memory_management.md` Rule PR7.3), so
 only a recursion the program writes meets this limit.
 
+## AMD GPU (amdgcn)
+
+```sh
+fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
+./hello.gpu
+```
+
+- The program IR and the device runtime (`runtime/fixed_rt_gpu.cpp`) are compiled to device IR
+  with `clang++ -x hip --cuda-device-only -fgpu-rdc`, linked with `llvm-link`, lowered by
+  `llc -march=amdgcn -mcpu=<arch>` to an AMDGPU object, and linked into a code object with
+  `ld.lld`. A host launcher embeds the code object and is built with `hipcc`.
+- `--gpu-arch` names the ISA; without it the first `gfx` target `rocminfo` reports is used.
+  `--clang` overrides the device compiler and `--hipcc` the host compiler.
+- The program runs as one work item with a 64 MiB arena in device memory.
+  `Console.printLine` appends to a device buffer that the host writes to standard output after
+  the kernel; `Console.readLine` reads standard input, which the host copied to the device.
+  Writes keep their order.
+- `show` on `f64` and capability tables built at run time are not supported: the build is
+  refused with `error[B004]` rather than producing a program that differs from the host.
+- Parallel lanes (`spec/quantities.md` Rule Q5.13) are not emitted yet on any target; the GPU
+  target runs the sequential program.
+- A build needs ROCm (`clang++ -x hip`, `llvm-link`, `llc`, `ld.lld`, `hipcc`) and a GPU.
+
 ## Tested targets
 
 `WasmSuite` builds and runs examples `01`, `03`, `04` and `05` for `wasm32-wasip1` under
@@ -77,8 +104,9 @@ configured; CI installs both and sets `FIXED_REQUIRE_WASM`, under which a missin
 that every benchmark built for `wasm32-wasip1` counts the same allocations, frees, reuses, `dup`s,
 `drop`s, witness calls and frame cells as its native build. The native suites run on the host. The emitted IR also compiles to objects for
 `x86-64`, `i386`, `aarch64`, `riscv64`, `s390x`, `ppc64`, `wasm32` and `wasm64`; only the host and
-`wasm32-wasip1` are executed by the test suite.
+`wasm32-wasip1` are executed by the test suite, and `amdgcn` by `GpuSuite` where ROCm and a GPU are
+present: it builds and runs examples `01` and `03` and compares their golden output.
 
-16-bit targets (`avr`, `msp430`) and GPU/BPF targets are out of scope: the 64-bit slot and the
+16-bit targets (`avr`, `msp430`) and BPF targets are out of scope: the 64-bit slot and the
 16-byte cell header do not fit the first, and there is no host libc or runtime model for the
-second.
+second. GPU is a target (above).

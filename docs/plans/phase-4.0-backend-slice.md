@@ -189,13 +189,22 @@ Writing the runtime in C does not make C a compilation target: the compiler emit
 --target=wasm32-wasip1` compiles the same IR and the runtime for WASI and links a `.wasm` module
 with wasi-sdk's clang and sysroot (`--sysroot`, or `WASI_SDK_PATH`, or `WASI_SYSROOT` for the sysroot alone).
 
+The GPU target has a second runtime, `runtime/fixed_rt_gpu.cpp`: the same cell, frame, witness and
+Console contracts, with a 64 MiB arena in device memory instead of `malloc`, Console output in a
+device buffer the host prints after the kernel, standard input copied to the device, and one work
+item. It has no libc and no `getrusage`. The IR is the text every target gets: it names
+`fx_frame_top` and the witness records without an address space, the device runtime defines them in
+device address spaces, and `llvm-link` casts the references (`spec/compilation_model.md` Rule CM3.3).
+
 ### 4.8 Command line, toolchain and tests
 
 - **CLI:** `fixed compile file.fixed -o out.ll` and `fixed ship file.fixed -o out`, the two
   commands the implementation plan already names. `ship` writes `out.ll` and `fixed_rt.c`,
   compiles the runtime to bitcode, and links both with `clang -O2` (`-mlink-bitcode-file`).
   `--target=<triple>` cross-compiles, with `--sysroot=<dir>` and `--clang=<path>` overriding what
-  `WASI_SDK_PATH` gives; `wasm32-wasip1` is the WASI target.
+  `WASI_SDK_PATH` gives; `wasm32-wasip1` is the WASI target. `--target=amdgcn` builds a GPU
+  executable: `--gpu-arch=<gfx...>` names the ISA (`rocminfo` supplies the first one when absent),
+  `--clang` overrides the device compiler (`clang++ -x hip`) and `--hipcc` the host one.
 - **Toolchain:** `clang` on `PATH`. A wasm target needs wasi-sdk, whose clang carries the wasm32
   builtins and whose sysroot is `share/wasi-sysroot`. The development machine has LLVM 23 and
   wasi-sdk 25. Opaque pointers only.
@@ -205,6 +214,8 @@ with wasi-sdk's clang and sysroot (`--sysroot`, or `WASI_SDK_PATH`, or `WASI_SYS
   `wasmtime` is on `PATH`, and is skipped otherwise, each test saying on the standard error what
   is missing, because wasi-sdk is not part of the host toolchain; CI installs both and makes a
   missing tool fail the suite (`FIXED_REQUIRE_WASM`).
+  The GPU target needs ROCm: `clang++ -x hip`, `llvm-link`, `llc`, `ld.lld` and `hipcc`, plus a
+  GPU `rocminfo` reports; the development machine has ROCm 7.15 and a Radeon 8060S (`gfx1151`).
 - **Tests:**
   - `EmitSuite`: one small program per Core construct, compared on standard output.
   - `ExampleRunSuite`: golden standard output per example for a fixed standard input
@@ -213,6 +224,9 @@ with wasi-sdk's clang and sysroot (`--sysroot`, or `WASI_SDK_PATH`, or `WASI_SYS
     same golden output, and programs of `modes` with the same exit code and output as their
     native build (`site/docs/compiler/compilation-targets.md`, "Tested targets"); skipped when no
     wasi-sdk and runner are configured (§4.8).
+  - `GpuSuite`: examples `01` and `03` through `ship --target=amdgcn` on the machine's GPU, with
+    the same golden output, and a refusal of `show` on `f64`; skipped when ROCm or a GPU is
+    absent.
   - **Leak check in native runs:** allocations equal frees at exit. This checks RC insertion on every run.
   - Build products go under `target/`, never the system temporary directory.
 
@@ -233,6 +247,29 @@ A runner builds each program, runs it several times and writes
 `docs/baselines/runtime-<date>.md`: per program the best wall time, peak resident memory,
 allocations and RC operations, with the machine, the LLVM version and the input sizes.
 
+### 4.10 GPU target (amdgcn)
+
+`fixed ship --target=amdgcn file.fixed -o prog` builds an executable that runs the program on an
+AMD GPU through HIP, like Bend's CUDA artifact but for the machine's GPU:
+
+- The device runtime `runtime/fixed_rt_gpu.cpp` is compiled to device IR with
+  `clang++ -x hip --cuda-device-only -fgpu-rdc -nogpuinc -nogpulib`, the program IR is prefixed
+  with the runtime's `target` lines, and `llvm-link`, `llc -march=amdgcn -mcpu=<arch>` and
+  `ld.lld -shared` produce a code object. `-fgpu-rdc` keeps the runtime's definitions (they are
+  `hidden`, and the program's declarations resolve); without it the device pass drops functions
+  the kernel does not call and the linker leaves the program's calls undefined.
+- The host launcher is generated with the code object embedded as a byte array, compiled by
+  `hipcc`, and run with one work item. It copies standard input to the device, launches
+  `fx_kernel`, writes the Console buffer to standard output, and reports `fixed: <message>` and
+  the program's status from the device error buffer.
+- The device runtime is the host runtime's cell, frame, witness, abort, string, parse and Console
+  code with an arena, integer formatting and no `snprintf`, `strtod`, `getline`, `malloc` or
+  `getrusage`. `show` on `f64` (the host finds the shortest round-tripping decimal with
+  `snprintf` and `strtod`) and `fx_table` (variadic) are absent; `unsupportedOnGpu` refuses a
+  program that names either, with `B004`.
+- The kernel exits a wave with `s_endpgm` after writing an error, so a panic returns the host a
+  normal launch, the lines printed before it and the message.
+
 ## 5. Diagnostics
 
 | Code | Meaning |
@@ -240,7 +277,7 @@ allocations and RC operations, with the machine, the LLVM version and the input 
 | `B001` | no single data type in scope represents `is C` here (none, or several) |
 | `B002` | handler clause kind not supported by the backend slice |
 | `B003` | member `m` is called but has no definition (no body, no derivation rule, no intrinsic) |
-| `B004` | `clang` not found or failed, its output attached; or no WASI sysroot for a wasm target |
+| `B004` | `clang` or another target tool not found or failed, or the target's runtime lacks a feature the program uses, or no WASI sysroot for a wasm target; the output or the missing feature is attached |
 | `B005` | construct not supported by the backend slice yet (names the milestone that adds it where known) |
 
 `B` codes are the backend's own, as `T` codes are the typer's. `B001`–`B003` and `B005` are limits of the
