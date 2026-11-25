@@ -27,6 +27,6 @@ fn step(acc: Tuple of (String, u64), i: u64, n: u64) -> Tuple of (String, u64) w
     else: if k == prev: (k, c + 1000000)
     else: (k, c)
 
-fn main() -> () with Console + Arithmetic =
+fn main() -> () with Console + Overflow =
     let n = readSize()
     Console.printLine(upto(n).fold(("", 0), (acc, i) -> step(acc, i, n)).second.show())
