@@ -691,3 +691,7 @@ against this branch; the owner decides the integration one point at a time.
   coordinator's summary of that document as "removal of compiler-owned PBT" was wrong. What the
   new responsibilities are, and what follows for `suchThat`, the derived generators and the status
   `tested`, is asked of the owner point by point before the other session's commit is integrated.
+  1. *Generators* (owner's choice "A"): the compiler keeps deriving generators and shrinkers for
+     data types, and the falsifier uses them; "programs have access to create their own
+     generators by composing and reusing generators themselves also." Only what the document
+     says about removing the derivation is not adopted.
