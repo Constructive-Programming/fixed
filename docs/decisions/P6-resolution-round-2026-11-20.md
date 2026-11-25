@@ -581,8 +581,8 @@ The question returns when packages from other authors are compiled with their lo
   and `parse` reads back what `show` prints.
 - An in-place `map` of an exclusively owned list or tree skips the write of the hole marker
   where the step is proved unable to abort (owner's choice "A"). Being built.
-- A global (a top-level `let`) is free of effects (owner's choice "B"): a perform site in its
-  initialiser is an error, so the effect summary table has no row for a global. Being built.
-- A float literal inside a lambda no longer keeps a false `Overflow` in the lambda's row (owner's
-  choice "A"): whether the literal fits is decided once its type is known, in the rounds of
-  typing and proving. Being built.
+- An arithmetic operation inside a lambda, typed before the type of its literal is solved to
+  `f32` or `f64`, no longer keeps a false `Overflow` in the lambda's row (owner's choice "A": fix
+  the order, in the rounds of typing and proving). Being built. (The coordinator first put this
+  point and the one on the position of a table entry to the owner in wrong words; an entry on
+  globals written here from that was withdrawn, and the point on the position is asked again.)
