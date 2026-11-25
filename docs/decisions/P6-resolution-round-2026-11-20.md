@@ -556,3 +556,8 @@ The question returns when packages from other authors are compiled with their lo
   with version 1.3.0 where the library fits (lenses, the capability syntax); `Plated` waits for
   the library (issues 169 to 172 of the `eo` repository, filed 2026-11-25: holder records, nested
   containers, the cyclic reference of a lens in its own companion, the copied list).
+- `clone` is honoured as written (owner's choice "B"): a `clone` of a value always yields a heap
+  cell, also where the result is only read and scalar replacement or frame allocation could do
+  without the cell. "The program could have chosen to write `let q = p` if he wanted the other
+  case." The compiler may issue a notice at a `clone` that it finds unneeded. This replaces what
+  scalar replacement did at first (no cell for a cloned record that is only read). Being built.
