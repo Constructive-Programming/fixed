@@ -36,7 +36,10 @@ import fixed.util.{Diagnostic, Reporter, SourceFile}
   * file that cannot be read), 18 for an output that cannot be written, else [[exitCode]].
   */
 object Main:
-  def main(args: Array[String]): Unit =
+  def main(args: Array[String]): Unit = sys.exit(run(args))
+
+  /** The command `args` asks for, its output printed; its exit code. */
+  private[fixed] def run(args: Array[String]): Int =
     val (steps, others) = proverSteps(args.toList.filterNot(_ == "--"))
     val (built, flagged) = modeOf(others)
     val (stats, rest) = (flagged.contains("--stats"), flagged.filterNot(_ == "--stats"))
@@ -45,13 +48,13 @@ object Main:
       PropsLock.record(Compiler.compile(CompilationUnit(src, proverSteps = PropsLock.budget(src, steps))))
     def compiled(file: String) = load(read(file))
     rest match
-      case "compile" :: file :: "-o" :: out :: Nil => sys.exit(backend(compiled(file), mode)(write(Path.of(out), _)))
+      case "compile" :: file :: "-o" :: out :: Nil => backend(compiled(file), mode)(write(Path.of(out), _))
       case "compile" :: file :: "--explain-memory" :: format if format == Nil || format == List("--format", "json") =>
-        sys.exit(explain(compiled(file), json = format.nonEmpty, mode))
+        explain(compiled(file), json = format.nonEmpty, mode)
       case "ship" :: file :: "-o" :: out :: Nil =>
-        sys.exit(backend(compiled(file), mode)(ir =>
+        backend(compiled(file), mode)(ir =>
           Backend.ship(ir, Path.of(out), stats = stats).fold(d => { print(file, d); exitCode(List(d)) }, _ => 0)
-        ))
+        )
       case Nil | ("compile" | "ship") :: _ =>
         Console.err.println(
           "usage: fixed <file.fixed>... | fixed compile|ship <file.fixed> -o <out> (ship: --stats builds in the counters)" +
@@ -59,11 +62,11 @@ object Main:
             " --no-specialise, --budget <n>, --no-ownership-clones, --no-frames, --no-fusion, --no-scalar, --max-step-inline-size=<n>," +
             " --no-step-copies or --prover-steps=<n> anywhere"
         )
-        sys.exit(2)
+        2
       case paths =>
         val units = paths.map(read).map(load)
         units.foreach(report)
-        sys.exit(exitCode(units.flatMap(_.diagnostics)))
+        exitCode(units.flatMap(_.diagnostics))
 
   /** The exit code of a run that reported `diagnostics` (Rule RP5.5): the smallest class among its
     * errors, or 0 when it has none.

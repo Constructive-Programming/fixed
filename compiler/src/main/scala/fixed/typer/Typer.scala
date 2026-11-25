@@ -87,7 +87,9 @@ final case class BoundCheck(value: Type, cap: SymbolId, op: String, span: Span, 
   * rows of the `fn`s at those spans (`spec/effects.md` Rule E3.6.e.3, [[TyperPhase.typeBodies]]).
   * `metRows`: the row variables a callback met and left empty; `unjoined`: those no callback can
   * extend (`Effects.unjoined`). `goals`: the unit's range goals, decided once across rounds; `known`: what the
-  * previous round learnt about builders; `calls`: each call of a `fn` by name this round, caller first
+  * previous round learnt about builders, and the summaries of builders this round typed before
+  * a call needed them; `calls`: each call of a `fn` by name this round, caller first; `consulted`:
+  * each call that may take a premise, with the summary it took
   * ([[TyperPhase.typeBodies]]).
   */
 final case class TyperState(
@@ -113,7 +115,8 @@ final case class TyperState(
     unjoined: Set[Int] = Set.empty,
     goals: RangeGoals = RangeGoals(),
     known: BuilderFacts = BuilderFacts.empty,
-    calls: Set[(SymbolId, SymbolId)] = Set.empty
+    calls: Set[(SymbolId, SymbolId)] = Set.empty,
+    consulted: Set[(SymbolId, SymbolId, Option[Summary])] = Set.empty
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 

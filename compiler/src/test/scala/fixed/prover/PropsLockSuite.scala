@@ -176,3 +176,26 @@ class PropsLockSuite extends munit.FunSuite:
     val (unit, _) = compileCounting(dir("prelude").resolve("a.fixed"), "fn main() -> () = ()\n", steps = 1)
     assertEquals(unit.diagnostics, Nil)
     assert(unit.goals.exists { case (_, Result.Proved(_)) => true; case _ => false }, unit.goals)
+
+  test("through the command line, a lambda's undeclared effect gets the hint, and the flag's budget is used"):
+    val file = dir("main").resolve("a.fixed")
+    val code = "use std.io.Console\nfn say(x: u64) -> u64 with Console =\n    Console.printLine(x.show())\n    x\n" +
+      "fn total(n: u64) -> u64 =\n    upto(n).map((x) -> say(x + 1)).fold(0, (a, x) -> a.wrappingAdd(x))\n" +
+      "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n" +
+      "fn main() -> () = ()\n"
+    def run(args: String*): (Int, String) =
+      val out = java.io.ByteArrayOutputStream()
+      (Console.withOut(out)(fixed.Main.run(args.toArray)), out.toString)
+    val ir = file.resolveSibling("a.ll").toString
+    val _ = Files.writeString(file, code.replace("fn total(n: u64) -> u64 =", "fn total(n: u64) -> u64 with Console ="))
+    assertEquals(run("compile", file.toString, "-o", ir)._1, 0)
+    val _ = Files.writeString(file, code)
+    val (failed, text) = run("compile", "--prover-steps=1", file.toString, "-o", ir)
+    assertEquals(failed, 8, text)
+    val hint =
+      "  hint: the range goal was not proved within the budget of 1 steps; props.lock recorded a budget of 100000"
+    assertEquals(text.linesIterator.count(_ == hint), 2, text)
+    val lines = text.linesIterator.toList
+    assertEquals(lines.count(_.contains("error[E080]")), 3, text)
+    val console = lines.indexWhere(_.contains("effect Console is not declared"))
+    assert(console >= 0 && lines.lift(console + 1).forall(_ != hint), "no hint on an effect no goal removes")

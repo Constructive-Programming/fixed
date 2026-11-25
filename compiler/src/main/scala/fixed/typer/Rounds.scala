@@ -4,7 +4,7 @@ import scala.collection.mutable
 
 import fixed.core.SymbolId
 import fixed.prover.{Formula, Obligation, PropsLock, Prover, Result, VarType}
-import fixed.util.Span
+import fixed.util.{DiagCode, Diagnostic, Span}
 
 /** What a builder's elements satisfy, stated over its parameters (decision 9 of the round of 2026-11-24: the facts of
   * a result): every element is a value of the variable `elem` for which the `hyps` hold, where the variable `params(p)`
@@ -50,10 +50,10 @@ final class RangeGoals(
 ):
   private val known = mutable.HashMap.from(recorded.view.mapValues(_ -> budget))
   private val round = mutable.TreeMap.empty[String, Result]
-  private val exhausted = mutable.Set.empty[Span]
+  private val exhausted = mutable.Set.empty[(Span, String)]
 
-  /** Whether the goal `ob` of the operation at `at`, in the prelude or not, is proved. */
-  def proves(ob: Obligation, at: Span, prelude: Boolean): Boolean =
+  /** Whether the goal `ob` of the operation at `at`, which removes `effect`, in the prelude or not, is proved. */
+  def proves(ob: Obligation, at: Span, effect: String, prelude: Boolean): Boolean =
     val key = PropsLock.key(ob)
     val steps = if prelude then Prover.defaultBudget else budget
     val result = known.get(key).filter(holds(_, steps)).fold {
@@ -65,7 +65,7 @@ final class RangeGoals(
     result match
       case Result.Proved(_)                 => true
       case Result.Open(Prover.exhausted, _) =>
-        exhausted += at
+        exhausted += at -> effect
         false
       case _ => false
 
@@ -85,8 +85,18 @@ final class RangeGoals(
   /** The goals of the round, by key. */
   def decided: List[(String, Result)] = round.toList
 
-  /** The note of an undeclared effect at `at` whose goal ran out of budget where the lock recorded a larger one. */
-  def note(at: Span): Option[String] =
-    locked.filter(n => n > budget && exhausted(at)).map(n =>
-      s"the range goal was not proved within the budget of $budget steps; props.lock recorded a budget of $n"
-    )
+  /** `diags` with a note, where the lock recorded a larger budget, on the undeclared effect a goal that ran out of
+    * budget leads to: the innermost one of its effect whose span holds the operation (the operation itself, or a lambda
+    * around it, whose row the body performs).
+    */
+  def noted(diags: List[Diagnostic]): List[Diagnostic] =
+    locked.filter(_ > budget).fold(diags) { n =>
+      val hint = s"the range goal was not proved within the budget of $budget steps; props.lock recorded a budget of $n"
+      val undeclared = diags.filter(_.code == DiagCode.E080)
+      def holds(d: Diagnostic, op: Span) =
+        d.span.file == op.file && d.span.start <= op.start && op.end <= d.span.end
+      val hinted = exhausted.flatMap { (op, e) =>
+        undeclared.filter(d => holds(d, op) && d.message.startsWith(s"effect $e ")).minByOption(_.span.length)
+      }
+      diags.map(d => if hinted(d) then d.copy(suggestion = Some(hint)) else d)
+    }

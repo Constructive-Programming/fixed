@@ -20,8 +20,8 @@ import fixed.util.{DiagCode, Span}
   * `List.unfold` whose step returns `List.Cons(h, …)` in one place (else `List.Nil`, or diverges):
   * each element is a value of `h` where the step's conditions hold; by a `map` with a lambda: a
   * value of its body; by a binding of such a list, or a call of a `fn` whose result is one but not a
-  * builder's call (a builder). A call of a builder has the elements its [[Summary]] of the previous
-  * round states, its parameters equal to the call's arguments, unless the builder calls the caller
+  * builder's call (a builder). A call of a builder has the elements its [[Summary]] states, from
+  * the previous round or, for a builder typed before the call, from this one, its parameters equal to the call's arguments, unless the builder calls the caller
   * (a cycle gives its members no premise). A `map` function or `fold` step of such a list takes its
   * element parameter as one of them: a premise of its range goals.
   */
@@ -206,17 +206,37 @@ object Ranges:
       case _                 => None
     callee.fold(s) { id =>
       val params = valueParams(s, id)
-      val usable = s.known.summaries.contains(id) && params.size == t.args.size && !s.known.reaches(id, ctx.owner)
+      val fits = params.size == t.args.size && !s.known.reaches(id, ctx.owner)
+      lazy val now = s.types.boundOf(id).flatMap(summaryOf(s, id, _))
+      val taken = Option.when(fits)(s.known.summaries.get(id).orElse(now)).flatten
       val args = params.zip(t.args).map((p, a) => (p, a, ctx.local))
-      has(s, t, Option.when(usable)(Elem(t, ctx, args, Some(id)))).copy(calls = s.calls + (ctx.owner -> id))
+      val noted = s.copy(
+        calls = s.calls + (ctx.owner -> id),
+        consulted = if fits then s.consulted + ((ctx.owner, id, taken)) else s.consulted,
+        known = taken.fold(s.known)(sm => s.known.copy(summaries = s.known.summaries + (id -> sm)))
+      )
+      has(noted, t, taken.map(_ => Elem(t, ctx, args, Some(id))))
     }
 
   /** What round `s` learnt: the summary of each builder a body calls, and the calls. */
   def facts(s: TyperState): BuilderFacts =
-    val summaries = s.calls.map(_._2).flatMap { id =>
-      s.types.boundOf(id).flatMap(e => Goal(s, e.at, None, e.head.span).summary(e, valueParams(s, id))).map(id -> _)
-    }
+    val summaries = s.calls.map(_._2).flatMap(id => s.types.boundOf(id).flatMap(summaryOf(s, id, _)).map(id -> _))
     BuilderFacts(summaries.toMap, s.calls)
+
+  /** Whether round `s`, which learnt `learnt`, is a fixpoint: every call took the summary the round
+    * found for its builder (none within a cycle), but for the builders of `fixed`, found before.
+    */
+  def settled(s: TyperState, learnt: BuilderFacts, fixed: Set[SymbolId]): Boolean =
+    s.consulted.forall { (caller, id, taken) =>
+      fixed(id) || taken == Option.unless(learnt.reaches(id, caller))(learnt.summaries.get(id)).flatten
+    }
+
+  /** Whether a call of round `s` took a summary from within a cycle, which the round's calls show. */
+  def cyclic(s: TyperState, learnt: BuilderFacts): Boolean =
+    s.consulted.exists((caller, id, taken) => taken.isDefined && learnt.reaches(id, caller))
+
+  private def summaryOf(s: TyperState, id: SymbolId, e: Elem): Option[Summary] =
+    Goal(s, e.at, None, e.head.span).summary(e, valueParams(s, id))
 
   private def valueParams(s: TyperState, fn: SymbolId): List[SymbolId] =
     s.symbols.membersOf(fn).filter(_.kind == SymKind.ValueParam).map(_.id).toList
@@ -311,7 +331,7 @@ object Ranges:
         )
       case _ => (None, None)
     g.assumeFacts()
-    (overflow.exists(g.proves), zero.exists(g.proves))
+    (overflow.exists(g.proves(_, "Overflow")), zero.exists(g.proves(_, "DivideByZero")))
 
   private val zeroC = Term.Const(0)
 
@@ -504,10 +524,10 @@ object Ranges:
         Summary(named.toMap, vars.toList, x, hyps.toList)
       }
 
-    /** Whether `goal` is proved: evaluated if it has no variable, else by the prover over the premises
-      * that share a variable with it, transitively.
+    /** Whether `goal`, which removes `effect`, is proved: evaluated if it has no variable, else by
+      * the prover over the premises that share a variable with it, transitively.
       */
-    def proves(goal: Formula): Boolean =
+    def proves(goal: Formula, effect: String): Boolean =
       val vs = (f: Formula) => Obligation.mentioned(Obligation(Nil, Nil, f))
       val goalVars = vs(goal)
       if goalVars.isEmpty then Obligation.eval(goal, Map.empty)
@@ -519,4 +539,4 @@ object Ranges:
           else close(seen ++ linked.flatMap(vs), kept ++ linked, other)
         val (used, premises) = close(goalVars, Nil, hyps.toList)
         val ob = Obligation(vars.toList.filter((n, _) => used(n)), premises, goal)
-        s.goals.proves(ob, site, s.inPrelude)
+        s.goals.proves(ob, site, effect, s.inPrelude)
