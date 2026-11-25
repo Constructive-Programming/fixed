@@ -49,9 +49,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * Fused sites ([[Fusion]], Rule 7.4.b.1) build no list, and their loops
     * are built at the site's types in every mode, so they call no witness. A consumer (a function
     * folding its parameter once) called with a fresh `unfold` is inlined and its fold fused:
-    * `records`' and `fail_chain`'s `total`, `fresh_map`'s `checksum`. So `nat_loop`,
-    * `list_pipeline`, `temps`, `fail_chain` (its abort's payload, a `Stop` of one `u64`, is an
-    * immediate) and `fresh_map` are fused throughout and reuse nothing (the `map` functions of
+    * `records`' and `fail_chain`'s `total`, `fresh_map`'s `checksum`, and `generic_chain`'s generic
+    * ones in their clones. So `nat_loop`, `list_pipeline`, `temps`, `fail_chain` (its abort's
+    * payload, a `Stop` of one `u64`, is an immediate), `fresh_map` and `generic_chain` are fused throughout and reuse nothing (the `map` functions of
     * `list_pipeline` and `fresh_map` are proved in range from their elements' range, Rule E3.6.d,
     * so Rule 7.4.b.1's condition 4 holds). `records` reuses nothing: `discount` is inlined into the
     * step, and the `Order` the step builds and the one `discount` builds from it are only read, so
@@ -97,6 +97,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "shared_map" ->
       (List(0L, 0L, 200L * 10000, 0L), List(0L, 0L, 200L * 10000, 4 + 2 * 10000L + 200L * 2 * 10000 + 10000)),
     "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
+    "generic_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
     "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 2L)),
     "points" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 4 + 2 * 5000L + 200L * 2 * 5000)),
     "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
@@ -143,8 +144,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   /** Allocations of each benchmark in every mode, heap and frame cells ([[placed]]) together, a
     * fact the design fixes; each ends with its
     * printed string, 1, and reading its sizes costs 2 per line of input (the line and the `Parsed`
-    * cell). Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline`, `fail_chain` and `fresh_map`
-    * allocate nothing else, `acc_loop` its initial `Acc`, reused by every step, and `records` and
+    * cell). Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline`, `fail_chain`, `fresh_map` and
+    * `generic_chain` allocate nothing else, `acc_loop` its initial `Acc`, reused by every step, and `records` and
     * `temps`, whose records are only read, none ([[ScalarReplace]]): no list, no layer, no closure,
     * no `Order`, no `Box3`. A tree that is kept costs one cell per `Node` (a `Leaf` is static): its
     * `unfold`'s step is inlined and builds no layer ([[Fusion]]): `bintrees` 2^20 − 1, and its line
@@ -178,6 +179,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "fail_chain" -> 5L,
     "shared_map" -> (2L * 10000 + 1 + 200L * 10000 + 5),
     "fresh_map" -> 5L,
+    "generic_chain" -> 5L,
     "closures" -> (3L * 16 + 1 + 5),
     "generic_sum" -> (2L * 20001 + 400 + 7 + 4),
     "inversions" -> (10001L + 2 * 5000 + 3),

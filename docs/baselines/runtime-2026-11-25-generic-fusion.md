@@ -5,8 +5,9 @@ condition 1 of Rule 7.4.b.1 takes the wording proposed in
 `docs/baselines/runtime-2026-11-23-fusion.md`, generic consumers and transformers included. That
 wording is now condition 1 (`spec/type_system.md`). Base: `0d11b59`.
 
-- Machine: AMD RYZEN AI MAX+ 395, `clang -O2`. Instructions are exact
-  (`/var/tmp/fixed-hdr/tools/pc`), allocations from a `--stats` build (`FIXED_RT_STATS=1`).
+- Machine: AMD RYZEN AI MAX+ 395, `clang -O2`; the machine was loaded (load average 10 to 14), so
+  cycles carry noise. Instructions are exact (`/var/tmp/fixed-hdr/tools/pc`), allocations from a
+  `--stats` build (`FIXED_RT_STATS=1`).
 
 ## Where the gaps were
 
@@ -59,9 +60,21 @@ are built by the same builders as before.
 
 ## Benchmarks
 
-None of the 18 benchmarks has a generic consumer or transformer at a fresh list, and none changes:
-their instructions are the base's within ±40 in both modes, and their IR differs from the base's
-only in the numbers of fused loops (`pairs`, `points`).
+No existing benchmark has a generic chain, and none of the 18 changes: their instructions are
+the base's within ±40, and their IR differs from the base's only in the numbers of fused loops
+(`pairs`, `points`). `generic_chain` is added: `fresh_map` through a chain of two generic
+transformers (`twice` calls `through` twice) into a generic `checksum`.
+
+| `generic_chain` | Instructions (M) | Cycles (M, min of 5, loaded) | Cells (heap + frame) | Peak RSS (KiB) |
+|---|---:|---:|---:|---:|
+| base, default | 420.41 | 74.9 | 2,000,205 | 2,836 |
+| base, `--no-specialise` | 540.41 | 106.4 | 4,000,405 | 2,536 |
+| new, default | 60.20 | 32.9 | 5 | 2,832 |
+| new, `--no-specialise` | 60.20 | 33.0 | 5 | 2,836 |
+| C | 66.20 | 36.7 | — | — |
+
+Measured again on `eb535b1` (width witnesses) with the combined compiler: 60.20 M instructions
+in both modes, 32.9 M cycles (load 10); 5 cells, by default 3 on the heap and 2 in frames.
 
 ## Not built
 

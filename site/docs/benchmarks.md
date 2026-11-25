@@ -2,7 +2,7 @@
 
 Two suites, both reproducible from the repository:
 
-1. **[Runtime baseline](#runtime-baseline)**: 18 Fixed programs under
+1. **[Runtime baseline](#runtime-baseline)**: 19 Fixed programs under
    `bench/runtime`, compiled to native code, and the same algorithms
    in C. The report of each run gives, per program, wall time, peak
    RSS, instructions, cycles, and the runtime's allocation, reuse,
@@ -79,6 +79,16 @@ instead of 1,872,006; `generic_sum` runs 9.8% more, because its two
 instantiations now pass two different witnesses and `clang` no longer
 removes their witness calls
 ([`docs/baselines/runtime-2026-11-25-width.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-width.md)).
+
+Since then, `generic_chain` has been added: the generic counterpart
+of `fresh_map`, a fresh list mapped by a chain of two generic
+transformers into a generic consumer, each a separate function. Their
+clones are fused with the `unfold` in both modes (Rule 7.4.b.1;
+`spec/compilation_model.md` Rule CM5.5): 5 allocations and 60.2 M
+instructions in each, against 2,000,205 and 420.4 M by default and
+4,000,405 and 540.4 M with `no-specialise` before; C runs 66.2 M.
+No other program changed
+([`docs/baselines/runtime-2026-11-25-generic-fusion.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-generic-fusion.md)).
 
 Where a C program allocates, glibc's `malloc` and `free` dominate its
 instructions. So the instruction ratio flatters Fixed. Read the cycle

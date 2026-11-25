@@ -93,6 +93,18 @@ goal fresh_map.fixed ca0a572e054b2b5789bb08af97d881a3 refuted 11 princess-2025-0
 goal fresh_map.fixed db69a7870e8c1eb2f1cabf369f90fa59 refuted 14 princess-2025-06-25+1
 goal fresh_map.fixed e321b28483f46fcfdb1c4be3c14a3bc9 refuted 11 princess-2025-06-25+1
 goal fresh_map.fixed fd5905be613c91569c78cc4d7ffc16ae refuted 17 princess-2025-06-25+1
+goal generic_chain.fixed 001db819c634eadd46d119b04574b6f1 refuted 11 princess-2025-06-25+1
+goal generic_chain.fixed 038b767b3cb5c28fb0bbde4eafe32d98 refuted 14 princess-2025-06-25+1
+goal generic_chain.fixed 058c08256c8c9d85046ebbf96c2dfb7d proved 2 princess-2025-06-25+1
+goal generic_chain.fixed 22af21c6f2e898af5ed04b936cc825fd refuted 11 princess-2025-06-25+1
+goal generic_chain.fixed 28a1169634948b25c5d2148992795b6f refuted 11 princess-2025-06-25+1
+goal generic_chain.fixed 2fc6c4ee8a7c6b6424c4f3a839c62032 refuted 11 princess-2025-06-25+1
+goal generic_chain.fixed 44224efcbc57b567658331b46012e623 proved 2 princess-2025-06-25+1
+goal generic_chain.fixed 78fc2f7f2c6f2c95b7d5904cc45f0c79 refuted 11 princess-2025-06-25+1
+goal generic_chain.fixed 7bfd187dfb973a12abe383197ac833de refuted 11 princess-2025-06-25+1
+goal generic_chain.fixed 9ab77f6addceb8619ce61d326a721e53 refuted 11 princess-2025-06-25+1
+goal generic_chain.fixed c3fab6c0cb27da0943d5e28ff991a6ad refuted 11 princess-2025-06-25+1
+goal generic_chain.fixed dc5c1eb78278173e06b226b8960b002f proved 2 princess-2025-06-25+1
 goal generic_sum.fixed 0635402f917e2c132dbf7b1b359e1d75 refuted 11 princess-2025-06-25+1
 goal generic_sum.fixed 0c60dadfddacfdcd580d63a3483f3957 refuted 18 princess-2025-06-25+1
 goal generic_sum.fixed 0c8111db0cd08aa1917beff8065ff13b proved 2 princess-2025-06-25+1
@@ -414,6 +426,7 @@ budget bintrees.fixed 100000
 budget closures.fixed 100000
 budget fail_chain.fixed 100000
 budget fresh_map.fixed 100000
+budget generic_chain.fixed 100000
 budget generic_sum.fixed 100000
 budget inversions.fixed 100000
 budget list_pipeline.fixed 100000
