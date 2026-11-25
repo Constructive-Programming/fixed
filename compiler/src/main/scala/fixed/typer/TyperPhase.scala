@@ -24,7 +24,7 @@ object TyperPhase extends Phase:
     * prelude's in the prelude's; returns the finished state of the last round (`spec/effects.md`
     * Rule E3.6.e), whose diagnostics alone are reported. A round types every body with what the
     * round before learnt: the [[Summary]] of each builder a body calls ([[Ranges.facts]]), and the
-    * effects removed from rows. An effect a `fn` declares and its body cannot perform is `E081` and
+    * effects removed from rows. An effect a `fn` declares and its body cannot perform is `W081` and
     * is removed from its row (Rule E3.6.e.3; there is no `pub` yet, whose exported row would keep
     * it), since a caller may then perform none either. The rounds end when one learns nothing new.
     * `main`'s row, checked against the runtime's effects (`T016`), and a unit with errors other than
@@ -78,14 +78,14 @@ object TyperPhase extends Phase:
         )
     until(1, Map.empty, start, Set.empty)
 
-  /** The last round's state, with an `E081` for each removed effect and the lock's note on an undeclared effect whose
+  /** The last round's state, with a `W081` for each removed effect and the lock's note on an undeclared effect whose
     * range goal ran out of budget.
     */
   private def finished(typed: TyperState, removed: Map[Span, List[EffectBound]], goals: RangeGoals): TyperState =
     val warnings = removed.toList.sortBy(_._1.start).flatMap((at, es) => es.map(at -> _)).map { (at, e) =>
       Diagnostic(
         Severity.Warning,
-        DiagCode.E081,
+        DiagCode.W081,
         at,
         s"unused declared effect ${Effects.show(typed, e)}, removed from its row"
       )

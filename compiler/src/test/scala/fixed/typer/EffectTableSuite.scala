@@ -75,7 +75,7 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
       "fn h(x: T is Numeric, n: u64) -> T with Overflow =\n    let y = 1 + 1\n    if n * 2 > 3: x else: y\n" +
         "fn byte(x: u8) -> u8 = x\nfn u() -> u8 = h(byte(1), 1)\n"
     assertEquals(diags(settled), List(undeclared("Overflow", "u")), "a literal found generic after the table")
-    assertEquals(diags(settled.replace("fn u() -> u8 =", "fn u() -> u8 with Overflow =")), Nil, "and no E081 then")
+    assertEquals(diags(settled.replace("fn u() -> u8 =", "fn u() -> u8 with Overflow =")), Nil, "and no W081 then")
     val app = "fn app(f: () -> u64 with E) -> u64 with E = f()\n"
     val k = "fn k(n: u64) -> u64 with Overflow =\n    let a = n + 1\n    app(() -> a * 2)\n"
     val big = "fn u() -> u64 = k(9223372036854775808)\n"
@@ -112,11 +112,11 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val (without, withCall) = (goals(triple), goals(triple + "fn fifteen() -> u64 = triple(5)\n"))
     assertEquals((withCall.size - without.size, proved(withCall) - proved(without)), (1, 1))
 
-  test("a removal can make a declared effect unused (E081), in the last round only"):
+  test("a removal can make a declared effect unused (W081), in the last round only"):
     val code = triple + "fn fifteen() -> u64 with Overflow = triple(5)\n"
-    assertEquals(diags(code), List((DiagCode.E081, "unused declared effect Overflow, removed from its row")))
+    assertEquals(diags(code), List((DiagCode.W081, "unused declared effect Overflow, removed from its row")))
     val later = "fn fifteen() -> u64 with Overflow = triple(5)\n" + triple
-    assertEquals(diags(later), List((DiagCode.E081, "unused declared effect Overflow, removed from its row")))
+    assertEquals(diags(later), List((DiagCode.W081, "unused declared effect Overflow, removed from its row")))
 
   test("the table of a fn: an entry per site, None where one site has none"):
     val two = "fn two(n: u64, m: u64) -> u64 with Overflow = n * 3 + m * 5\n"

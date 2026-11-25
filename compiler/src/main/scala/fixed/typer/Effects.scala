@@ -113,7 +113,7 @@ object Effects:
     }
 
   /** Rule E5.2: every performed effect is declared (`E080`); a declared one never performed is a
-    * warning (`E081`, Rule E3.6.e.3); `main` declares only runtime effects (`T016`, Rule E5.4).
+    * warning (`W081`, Rule E3.6.e.3); `main` declares only runtime effects (`T016`, Rule E5.4).
     */
   def discharge(s: TyperState, c: RowCheck): TyperState =
     val declared = expand(s, c.declared.effects)
@@ -127,7 +127,7 @@ object Effects:
     val unused = if c.unused then declared.filterNot(d => performed.exists(_._1.sym == d.sym)) else Nil
     val warned = unused.foldLeft(checked) { (si, d) =>
       val recorded = if isRowVar(si, d) || c.runtime then si else si.copy(unused = (c.span, d) :: si.unused)
-      recorded.warn(DiagCode.E081, c.span, s"unused declared effect ${show(si, d)}")
+      recorded.warn(DiagCode.W081, c.span, s"unused declared effect ${show(si, d)}")
     }
     val foreign = if c.runtime then declared.filterNot(d => mainMayLeave(s, d.sym)) else Nil
     foreign.foldLeft(warned) { (si, d) =>
@@ -151,7 +151,7 @@ object Effects:
   private def asType(s: TyperState, e: EffectBound): Type =
     if isRowVar(s, e) then e.args.head else Type.TypeRef(e.sym, e.args)
 
-  /** A second clause of one operation of one effect is unreachable: `warning[E092]`, the first one
+  /** A second clause of one operation of one effect is unreachable: `warning[W092]`, the first one
     * wins (`spec/effects.md` §5.3). ponytail: the key is the effect, not its instance, since clauses
     * cannot pick an instance yet (Rule E6.1.a, not built); add the instance with that rule.
     */
@@ -162,7 +162,7 @@ object Effects:
     clauses.foldLeft((s, Set.empty[(SymbolId, String)])) {
       case ((si, seen), (c, Some(key))) if seen(key) =>
         val warned =
-          si.warn(DiagCode.E092, c.span, s"unreachable handler clause: an earlier clause handles ${c.effect}.${c.op}")
+          si.warn(DiagCode.W092, c.span, s"unreachable handler clause: an earlier clause handles ${c.effect}.${c.op}")
         (warned, seen)
       case ((si, seen), (_, key)) => (si, seen ++ key)
     }._1

@@ -156,10 +156,10 @@ final private class Quantities(unit: CompilationUnit):
     bs.filter(b => u(id(b)) == Zero).foreach(unused)
     u.without(bs.map(id))
 
-  /** `T021` for a binder used nowhere, unless its name starts with `_` (Rule Q5.1). */
+  /** `W021` for a binder used nowhere, unless its name starts with `_` (Rule Q5.1). */
   private def unused(b: Tree): Unit =
     name(b).filterNot(n => n.startsWith("_") || inPrelude.value).foreach(n =>
-      diags += Diagnostic(Severity.Warning, DiagCode.T021, b.span, s"`$n` is never used; name it `_$n` if intended")
+      diags += Diagnostic(Severity.Warning, DiagCode.W021, b.span, s"`$n` is never used; name it `_$n` if intended")
     )
 
   /** What `t` uses of the binders in `env`. Prop bodies use nothing at runtime (Rule Q5.5). */

@@ -5,21 +5,21 @@ enum Severity:
   case Error, Warning
 
 /** Diagnostic codes. The case name is the rendered code. `E*`: lexical (scanner) and a few later
-  * checks (`E066`, a satisfaction of a pair that already has one; `E072`; `E080`, an undeclared effect; `E081`, an unused declared effect, a warning; `E092`, an unreachable handler clause, a warning; `E102`, a prop the static prover
-  * refutes; `E107`, an integer refinement not proved where it is established; `E110`); `P*`: syntactic (parser); `T*`: typer; `B*`: backend; `W*`: warnings, numbered as in the specs (`W111`)
+  * checks (`E066`, a satisfaction of a pair that already has one; `E072`; `E080`, an undeclared effect; `E102`, a prop
+  * the static prover refutes; `E107`, an integer refinement not proved where it is established; `E110`); `P*`:
+  * syntactic (parser); `T*`: typer; `B*`: backend; `W*`: the warnings, and only they (`spec/reports.md` Rule RP5.5)
   * (`docs/plans/phase-4.0-backend-slice.md` §5).
   */
 enum DiagCode:
-  case E001, E002, E003, E004, E005, E006, E007, E008, E009, E066, E072, E080, E081, E092, E102, E107, E110
+  case E001, E002, E003, E004, E005, E006, E007, E008, E009, E066, E072, E080, E102, E107, E110
   case P001, P002, P003, P004, P005, P006, P007, P008, P010, P011, P012, P013, P014, P016, P017, P018, P019, P099
   case T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T013, T014, T016, T018, T019, T020,
-    T021, T022, T023, T025, T027, T028, T029, T031, T032
+    T022, T023, T025, T027, T028, T029, T031, T032
   case B002, B003, B004, B005
-  case W111
+  case W021, W081, W092, W111
 
   /** The error class of `spec/reports.md` Rule RP5.5, which is the exit code of a run whose errors
-    * have no smaller class. `0` for a code the compiler reports only as a warning (`E081`, `E092`,
-    * `W111`, and `T021`, which the table does not list).
+    * have no smaller class. `0` for a `W` code.
     */
   def errorClass: Int = this match
     case E001 | E002 | E003 | E004 | E005 | E006 | E007 | E008 | E009 => 3
@@ -36,7 +36,7 @@ enum DiagCode:
     case E110                             => 14
     case B004                             => 18
     case T005 | B002 | B003 | B005        => 99
-    case E081 | E092 | T021 | W111        => 0
+    case W021 | W081 | W092 | W111        => 0
 
 /** A diagnostic: code, source span, explanation and an optional copy-pasteable suggestion. */
 final case class Diagnostic(
@@ -46,6 +46,7 @@ final case class Diagnostic(
     message: String,
     suggestion: Option[String] = None
 ):
+  require(code.errorClass != 0 || severity == Severity.Warning, s"$code is a warning code")
   def isError: Boolean = severity == Severity.Error
 
 /** Accumulates the diagnostics of one compilation; single-threaded. */

@@ -2,7 +2,7 @@ package fixed
 
 import fixed.ast.Trees
 import fixed.core.Type
-import fixed.util.{DiagCode, SourceFile}
+import fixed.util.{DiagCode, Diagnostic, Severity, SourceFile, Span}
 
 class CompilerSuite extends munit.FunSuite:
 
@@ -107,13 +107,11 @@ class CompilerSuite extends munit.FunSuite:
     val unit = compileCode("data Metres\nfn mk() -> Metres = Metres.Metres\n")
     assertEquals(unit.diagnostics.map(_.code), List(DiagCode.T001))
 
-  test("Rule RP5.5: every diagnostic code has a class of the table; codes that are only warnings have 0"):
+  test("Rule RP5.5: every diagnostic code has a class of the table; a code is `W…` iff it is only a warning (class 0)"):
     val classes = Set(0) ++ (3 to 20).filterNot(_ == 13) + 99
     DiagCode.values.foreach(c => assert(classes.contains(c.errorClass), s"$c has class ${c.errorClass}"))
-    assertEquals(
-      DiagCode.values.filter(_.errorClass == 0).toList,
-      List(DiagCode.E081, DiagCode.E092, DiagCode.T021, DiagCode.W111)
-    )
+    DiagCode.values.foreach(c => assertEquals(c.toString.startsWith("W"), c.errorClass == 0, c))
+    intercept[IllegalArgumentException](Diagnostic(Severity.Error, DiagCode.W021, Span(0, 0), ""))
 
   test("a build that succeeds prints its warnings and exits 0 (`fixed compile -o`, the path of `ship`)"):
     val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "driver-tests"))
@@ -122,7 +120,7 @@ class CompilerSuite extends munit.FunSuite:
     val out = new java.io.ByteArrayOutputStream()
     val code = Console.withOut(out)(Main.run(Array("compile", src.toString, "-o", dir.resolve("warn.ll").toString)))
     assertEquals(code, 0, out.toString)
-    assert(out.toString.contains("warning[T021]"), out.toString)
+    assert(out.toString.contains("warning[W021]"), out.toString)
 
   test("`fixed compile <file> --explain-effects` prints each function's effect summary table (Rule E3.6.e.4)"):
     val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "driver-tests"))
@@ -174,7 +172,7 @@ class CompilerSuite extends munit.FunSuite:
         compileCode(s).diagnostics
       ))
     assertEquals(exit("fn f() -> u64 = 0\n"), 0)
-    assertEquals(exit("fn f(x: u64) -> u64 = 0\n"), 0, "a warning (T021) sets no exit code")
+    assertEquals(exit("fn f(x: u64) -> u64 = 0\n"), 0, "a warning (W021) sets no exit code")
     assertEquals(exit("fn f(x: i64 -> i64 = x\n"), 4)
     assertEquals(exit("fn f() -> u64 = true\n"), 6)
     assertEquals(exit("effect A:\n    fn a() -> u64\nfn f() -> u64 = A.a()\n"), 8, "an undeclared effect (E080)")

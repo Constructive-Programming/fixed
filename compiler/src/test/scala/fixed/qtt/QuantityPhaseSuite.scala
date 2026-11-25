@@ -6,7 +6,7 @@ import fixed.util.{DiagCode, Severity, SourceFile}
 import fixed.{CompilationUnit, Compiler, compileCode}
 
 /** Quantity inference (`docs/plans/phase-3.4-qtt.md` 3.4.M1), through what it reports: an unused
-  * binder (`T021`, Rule Q5.1), which rules Q5.2, Q5.7 and Q5.8 and the scaling of §9 decide, and two
+  * binder (`W021`, Rule Q5.1), which rules Q5.2, Q5.7 and Q5.8 and the scaling of §9 decide, and two
   * resumes on one path (`E072`, Rule Q5.11, counted by Rules Q5.9 and Q5.10) of `spec/quantities.md`.
   * No pass reads whether a binder is 1 or ω, so nothing here asserts it (spec §4).
   */
@@ -14,11 +14,11 @@ class QuantityPhaseSuite extends munit.FunSuite:
 
   private def codes(code: String): List[DiagCode] = compileCode(code).diagnostics.map(_.code)
 
-  /** The binders `code`, which must have no error, warns are unused (T021), by their offset in `code`. */
+  /** The binders `code`, which must have no error, warns are unused (W021), by their offset in `code`. */
   private def unused(code: String): List[Int] =
     val unit = compileCode(code)
     assert(!unit.hasErrors, unit.diagnostics)
-    unit.diagnostics.filter(_.code == DiagCode.T021).map(_.span.start)
+    unit.diagnostics.filter(_.code == DiagCode.W021).map(_.span.start)
 
   test(
     "§9: a call scales each argument by the callee's parameter quantity, so an argument a 0 parameter takes is unused"
@@ -45,13 +45,13 @@ class QuantityPhaseSuite extends munit.FunSuite:
     assertEquals(unused(code), List(code.indexOf("b) =>")))
     assertEquals(unused(code.replace("a + a", "a + b")), Nil)
 
-  test("Rule Q5.1: an unused binder warns (T021) unless named with a leading underscore"):
+  test("Rule Q5.1: an unused binder warns (W021) unless named with a leading underscore"):
     val src = "fn f(x: i64) -> i64 = 1\n"
     assertEquals(
       compileCode(src).diagnostics.map(d => (d.severity, d.code, d.span.start)),
-      List((Severity.Warning, DiagCode.T021, src.indexOf("x:")))
+      List((Severity.Warning, DiagCode.W021, src.indexOf("x:")))
     )
-    assertEquals(codes("fn f() -> i64 =\n    let y = 1\n    2\n"), List(DiagCode.T021))
+    assertEquals(codes("fn f() -> i64 =\n    let y = 1\n    2\n"), List(DiagCode.W021))
     assertEquals(codes("fn f(_x: i64) -> i64 = 1\n"), Nil)
 
   private val ask = "effect Ask:\n    fn ask -> u64\n"

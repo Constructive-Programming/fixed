@@ -105,7 +105,7 @@ The rest of this section describes the **quantity** analysis. Quantity inference
 | Lowering to Core | Erased bindings (quantity 0) excluded; closure call counts (Rule Q5.7) |
 | Demand inference on Core (§4.1) | Occurrence counts; the demands, not the quantities, then drive representation selection, reuse and `dup` / `drop` placement (`spec/memory_management.md` §9) |
 
-State of the implementation: neither consumer reads quantities yet (lowering reads none; erasure, borrowing and reuse follow demands, §4.1). Only `T021` (0 against non-zero), `E072` (Rule Q5.11) and the memory report's handler kinds are read, so whether a binding is 1 or ω (Rules Q5.9, Q5.10, §10.1) is read by nothing: `docs/plans/phase-3.4-qtt.md` §3.1.
+State of the implementation: neither consumer reads quantities yet (lowering reads none; erasure, borrowing and reuse follow demands, §4.1). Only `W021` (0 against non-zero), `E072` (Rule Q5.11) and the memory report's handler kinds are read, so whether a binding is 1 or ω (Rules Q5.9, Q5.10, §10.1) is read by nothing: `docs/plans/phase-3.4-qtt.md` §3.1.
 
 The pass is **bidirectional**: the typer carries an *expected quantity* (a prototype) down the tree, and synthesises an *actual quantity* up. A binding's quantity is the actual quantity at the point of declaration. Mismatches between expected and actual yield typed errors per §6.1 and, for declared obligations, §7.1.
 

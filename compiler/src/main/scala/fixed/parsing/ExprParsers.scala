@@ -410,11 +410,11 @@ private[parsing] object ExprParsers:
     }
     (s1, acc.operationClauses.reverse, acc.returnClause)
 
-  /** A second `return(…)` clause is unreachable: `warning[E092]`, the first one wins (`spec/effects.md` §5.3). */
+  /** A second `return(…)` clause is unreachable: `warning[W092]`, the first one wins (`spec/effects.md` §5.3). */
   private def unreachable(ra: Trees.ReturnClause)(using r: Reporter): Unit =
     r.add(Diagnostic(
       Severity.Warning,
-      DiagCode.E092,
+      DiagCode.W092,
       ra.span,
       "unreachable handler clause: an earlier `return` clause wins"
     ))

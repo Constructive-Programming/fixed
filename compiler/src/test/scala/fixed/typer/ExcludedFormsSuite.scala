@@ -123,10 +123,10 @@ class ExcludedFormsSuite extends munit.FunSuite:
         ("Num of (String, u8)", "Num takes 1 argument(s), given 2")
     )
 
-    /** Only the `T006`: an effect declared and not performed is also `E081`, a warning. */
+    /** Only the `T006`: an effect declared and not performed is also `W081`, a warning. */
     wrong.foreach { case (code, (at, message)) =>
       assertEquals(
-        diags(decls + code).filter(_._1 != DiagCode.E081),
+        diags(decls + code).filter(_._1 != DiagCode.W081),
         List((DiagCode.T006, (decls + code).indexOf(at), message)),
         code
       )
@@ -206,7 +206,7 @@ class ExcludedFormsSuite extends munit.FunSuite:
     val code = "data L of A: N\nfn f(_x: (u64) of u8) -> u64 = 0\nfn g(_x: (L of u8) of u8) -> u64 = 0\n" +
       "fn h() -> () with E of u64 = ()\nfn k(_x: ((u64, u64)) of u64) -> u64 = 0\n"
     assertEquals(
-      diags(code).filter(_._1 != DiagCode.E081),
+      diags(code).filter(_._1 != DiagCode.W081),
       List(
         (DiagCode.T006, code.indexOf("(u64) of"), "u64 takes no further type arguments"),
         (DiagCode.T006, code.indexOf("(L of"), "L of u8 takes no further type arguments"),

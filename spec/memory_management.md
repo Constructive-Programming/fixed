@@ -905,7 +905,7 @@ The work is split over three builds (P6 D6). Property verification is three sepa
 |---|---|
 | Typer | Typed tree |
 | Static prover (`spec/properties.md` Rule P7.1), on the typed tree | `proved` props other than cost props; the rest stay open for `fixed verify` |
-| Quantity inference (`spec/quantities.md` §4), on the typed tree | Occurrence quantities; `E072` (`resume`), `E083` (linear effect), `T021` |
+| Quantity inference (`spec/quantities.md` §4), on the typed tree | Occurrence quantities; `E072` (`resume`), `E083` (linear effect), `W021` |
 | Lowering to Core, carrying source spans; match desugaring (`spec/pattern_matching.md` §8) | Polymorphic ANF with decision trees: one baseline version per function, witnesses explicit, every allocation and generated member visible |
 | Demand and memory inference, M10, on Core | Demands, ownership, escape sets, lifetime classes, signature facts (§20), for each baseline version; `E071` (`fip` parameter, `spec/quantities.md` Rule Q7.1), `E110` (Rule MM18.4), `E085` (confinement, `spec/effects.md` Rule E5.5.b) |
 | Cost checker (`spec/cost.md`), on Core | Statuses of cost props |

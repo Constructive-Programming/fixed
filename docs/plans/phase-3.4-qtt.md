@@ -17,7 +17,7 @@ After M10, every binding and every function of a checked unit has the record of
 `spec/memory_management.md` §20, and the backend uses it, so the baseline numbers move.
 
 1. **Occurrence quantities** (0, 1, ω) on the typed tree: `E072` (two `resume`s on one path),
-   `T021` (unused binding). Done in 3.4.M1.
+   `W021` (unused binding). Done in 3.4.M1.
 2. **Demands** per parameter and per part of a value (`0`, `read`, `own`, `exclusive`;
    `spec/quantities.md` Rule Q4.1), inferred on Core, with exclusive ownership per binding.
 3. **Versions.** A call that passes a shared value to an `exclusive` parameter goes to the callee's
@@ -49,7 +49,7 @@ After M10, every binding and every function of a checked unit has the record of
 - **Quantities on the typed tree** (3.4.M1, `fixed.qtt.QuantityPhase`). Occurrence counting needs
   source positions and nothing else. Binder and parameter quantities stay inside the walk; its table
   holds only the kind of each `handle`, which `MemoryReport` reads.
-  Of a binder's quantity only 0 against non-zero is read (`T021`); `resumes` applies Rules Q5.9
+  Of a binder's quantity only 0 against non-zero is read (`W021`); `resumes` applies Rules Q5.9
   and Q5.10 separately to the `resume` count (`E072`). Whether a binder is 1 or ω (Rules Q5.9 and
   Q5.10 on bindings, the walk of `spec/quantities.md` §10.1) is read by nothing: with every join of
   the binder walk made a sum, every sum a join, or `Usage.+` a join, the full suite still passes.
@@ -137,7 +137,7 @@ violations are `E110` with the reason chain.
 
 | # | Content | Done when |
 |---|---|---|
-| 3.4.M1 ✅ | Occurrence quantities on the typed tree; `E072`, `T021` | `QuantityPhaseSuite` (through `T021` and `E072`); examples `01`–`06` raise no new diagnostics; walk costs 25.4% of typer time |
+| 3.4.M1 ✅ | Occurrence quantities on the typed tree; `E072`, `W021` | `QuantityPhaseSuite` (through `W021` and `E072`); examples `01`–`06` raise no new diagnostics; walk costs 25.4% of typer time |
 | 3.4.M2 ✅ | Spans and types per Core variable; demand inference per part, with exclusivity lost to later uses, keeps and aliasing; reuse pairs; evaluation-order test | `DemandSuite` (6 tests) and `EmitSuite`'s order test; every Core function of examples `01`–`05` and the benchmarks has demands |
 | 3.4.M3 ✅ | Versions and copies; two-pointer closures | `VersionSuite` (4 tests); `EmitSuite` runs a shared list through a reusing function and a program past the cap, both leak-free; goldens unchanged |
 | 3.4.M4 ✅ | Escape sets, classes, cohesive groups, garbage-free carry, handler kinds, fork facts, reason chains | `MemorySuite` (7 tests); every allocation of the run examples and benchmarks has a class |
@@ -247,7 +247,7 @@ the benchmarks and reported; there is no fixed budget until a first measurement 
 
 ## 5. Tests
 
-- `QuantityPhaseSuite` (M1): short Fixed snippets, asserting through `T021` and `E072`.
+- `QuantityPhaseSuite` (M1): short Fixed snippets, asserting through `W021` and `E072`.
 - `DemandSuite` (M2–M3), `MemorySuite` (M4–M5): short Fixed snippets lowered to Core, asserting
   facts by function and parameter name.
 - `EmitSuite`: goldens and leak checks catch unsound reuse. Add programs that would corrupt memory

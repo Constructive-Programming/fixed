@@ -317,7 +317,7 @@ Both are checked by the same algorithm at the implementation level — the const
 
 ## 7. Redundancy / reachability
 
-**Rule M7.1 (Reachability).** Each case should be **reachable**: at least one value of the scrutinee type matches the case's pattern but no earlier case's pattern. An unreachable case is dead code, not an unsound program, so it is a warning and the build goes on (owner's decision of 2026-11-25; the same severity as an unreachable handler clause, `spec/effects.md` §5.3): `warning[E092]: unreachable match case`. The warning names the case's pattern and points to the earlier case(s) that subsume it.
+**Rule M7.1 (Reachability).** Each case should be **reachable**: at least one value of the scrutinee type matches the case's pattern but no earlier case's pattern. An unreachable case is dead code, not an unsound program, so it is a warning and the build goes on (owner's decision of 2026-11-25; the same severity as an unreachable handler clause, `spec/effects.md` §5.3): `warning[W092]: unreachable match case`. The warning names the case's pattern and points to the earlier case(s) that subsume it.
 
 The check is the dual of exhaustiveness: a case `K` is unreachable iff the *uncovered space before case K* (per the pattern-matrix algorithm) is empty. Implementation re-uses the matrix machinery from §6.
 
@@ -325,7 +325,7 @@ The check is the dual of exhaustiveness: a case `K` is unreachable iff the *unco
 match x:
     Maybe.Just(v) => v + 1
     _ => 0                        // wildcard
-    Maybe.Nothing => -1           // warning[E092]: unreachable, _ above subsumes Nothing
+    Maybe.Nothing => -1           // warning[W092]: unreachable, _ above subsumes Nothing
 ```
 
 ## 8. `match` and `fold` — the relationship (Rule M8)
