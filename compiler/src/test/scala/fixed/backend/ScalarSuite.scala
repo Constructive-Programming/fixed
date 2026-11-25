@@ -40,3 +40,40 @@ class ScalarSuite extends munit.FunSuite, EmitHarness:
     assert(calls("scalar_kept", "viaReader", "pair") && calls("scalar_kept", "viaReader", "sum"))
     assert(calls("scalar_kept", "main", "viaResult") && calls("scalar_gone", "fused", "local"))
     List("make", "volume", "area").foreach(f => assert(!calls("scalar_gone", "fused", f), s"`$f` is inlined"))
+
+  /** The cell `c` with a hole (`Rhs.Hole`, §7.1) is read only by field otherwise; the hole is a use
+    * that is no read, so the cell stays, and the program runs clean in the checked build.
+    */
+  test("a cell with a hole is built even where every other use reads it (Rule MM3.4)"):
+    val List(c, h, u, x, o) =
+      List(
+        "c" -> CType.Boxed,
+        "h" -> CType.Hole,
+        "u" -> CType.Unit,
+        "x" -> CType.Boxed,
+        "o" -> CType.Boxed
+      )
+        .map[Atom.Var](Atom.Var(_, _))
+    val read = Expr.Let(x, Rhs.Field(c, 0), Expr.Ret(Atom.UnitC))
+    def fn(holed: Boolean) =
+      val cell = (field: Atom) => (body: Expr) => Expr.Let(c, Rhs.Con(1, List(field)), body)
+      val body =
+        if !holed then cell(Atom.StrC("s"))(read)
+        else
+          val fill = Expr.Let(h, Rhs.Hole(c, 0), Expr.Let(u, Rhs.Fill(h, Atom.StrC("s")), read))
+          Expr.Let(o, Rhs.Call("fx_hole", Nil, runtime = true), cell(o)(fill))
+      Fn(if holed then "holed" else "plain", Nil, CType.Unit, body)
+    val lower = Lower(Native.compiled("holes.fixed", "fn main() -> () = ()\n"))
+    val calls = List("plain", "holed").foldRight(Expr.Ret(Atom.UnitC): Expr)((f, e) =>
+      Expr.Let(Atom.Var(s"r.$f", CType.Unit), Rhs.Call(f, Nil, runtime = false), e)
+    )
+    lower.fns.clear()
+    List(Fn("main", Nil, CType.Unit, calls), fn(holed = false), fn(holed = true)).foreach(f => lower.fns(f.name) = f)
+    lower.scalarReplace()
+    val built = (f: String) => Core.lets(lower.fns(f).body).exists { case (_, _: Rhs.Con) => true; case _ => false }
+    assert(!built("plain") && built("holed"), lower.fns.values.toList)
+    val ir = Backend.emit(Backend.analyseCore(lower.functions)).fold(ds => fail(s"$ds"), identity)
+    val exe = Backend.ship(ir, dir.resolve("holes"), checks = true, stats = true).fold(d => fail(d.message), identity)
+    val (code, _, err) = Native.run(exe, "")
+    assertEquals(code, 0, err)
+    assertEquals(Native.counters(err).get("allocs"), Some(1L), err)

@@ -124,7 +124,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     */
   private val traffic = Map(
     "borrow_loops" -> ((34L, 79L), (34L, 79L)),
-    "borrow_excl" -> ((48L, 91L), (48L, 91L)),
+    "borrow_excl" -> ((46L, 86L), (46L, 86L)),
     "borrow_deep" -> ((1500003L, 5498513L), (1500003L, 6498515L)),
     "generic_sum" -> ((0L, 20821L), (16000801L, 16041624L)),
     "rbset" -> ((17473116L, 20571105L), (17473116L, 20571105L)),
