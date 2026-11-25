@@ -31,7 +31,7 @@ object Props extends Phase:
       val ob = obligation(p.body)
       val key = ob.fold(_ => "-", o => PropsLock.key(o._1))
       val known = lock.get(n).collect { case (`key`, r) => r }
-      val result = ob.fold(Result.Open(_, 0), (o, _) => known.getOrElse(Prover.prove(o, unit.proverSteps)))
+      val result = ob.fold(Result.Open(_, 0), (o, _) => known.getOrElse(unit.prover(o, unit.proverSteps)))
       (PropVerdict(n, p.span, result, key, ob.isRight && known.isDefined), ob)
     }
     unit.copy(props = checked.map(_._1)).report(checked.flatMap(failure))

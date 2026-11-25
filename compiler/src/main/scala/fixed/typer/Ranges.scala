@@ -2,8 +2,8 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, EffectBound, EffectRow, Elem, SymKind, SymbolId, Type}
-import fixed.prover.{CmpOp, Formula, Obligation, Prover, Result, Term, VarType}
-import fixed.util.DiagCode
+import fixed.prover.{CmpOp, Formula, Obligation, Term, VarType}
+import fixed.util.{DiagCode, Span}
 
 /** The arithmetic effects of integer operations (`spec/effects.md` §3.6). An operation `+`, `-`,
   * `*`, `/`, `%` or unary `-` performs `Overflow` (and `/`, `%` also `DivideByZero`) as Rule E3.6.b
@@ -11,19 +11,19 @@ import fixed.util.DiagCode
   * the result does not fit, checked when the unit finishes), and on a bounded integer type the static
   * prover may prove the range goal. The goal's premises are the ranges of the operands' types and
   * the conditions of the enclosing `if` branches and `match` guards ([[Context.facts]]); a goal is
-  * decided while the body is typed, so that a lambda's row is known where it is passed. A
-  * refinement is not a premise: no refinement is established by proof yet (`E107`, not built). The
-  * budget of a goal is the prover's default, whatever `--prover-steps` says for props: a row is
-  * part of a signature and must not depend on a flag.
+  * decided while the body is typed, so that a lambda's row is known where it is passed, through
+  * [[RangeGoals]]: once per compile, under the package's budget, or from `props.lock`. A
+  * refinement is not a premise: no refinement is established by proof yet (`E107`, not built).
   * Each decision is recorded as [[Resolution.Arith]] for the backend.
   *
   * Element ranges (Rule E3.6.d, item 4): the typer knows the elements of a list ([[Elem]]) built by
   * `List.unfold` whose step returns `List.Cons(h, …)` in one place (else `List.Nil`, or diverges):
   * each element is a value of `h` where the step's conditions hold; by a `map` with a lambda: a
   * value of its body; by a binding of such a list, or a call of a `fn` whose result is one but not a
-  * builder's call (a builder, whose parameters equal the call's arguments). A `map` function or
-  * `fold` step of such a list takes its element parameter as one of them: a premise of its range
-  * goals.
+  * builder's call (a builder). A call of a builder has the elements its [[Summary]] of the previous
+  * round states, its parameters equal to the call's arguments, unless the builder calls the caller
+  * (a cycle gives its members no premise). A `map` function or `fold` step of such a list takes its
+  * element parameter as one of them: a premise of its range goals.
   */
 object Ranges:
   private val f64 = Type.PrimType("f64")
@@ -197,18 +197,29 @@ object Ranges:
   def ident(s: TyperState, t: Trees.Ident)(using ctx: Context): TyperState =
     has(s, t, ctx.local.get(t.name).filter(s.symbols(_).kind == SymKind.Local).flatMap(s.types.boundOf))
 
-  /** A call of a builder: its parameters equal the arguments, read in the caller's scope. */
+  /** A call of a `fn` by name, recorded; of a builder outside a cycle with the caller: its elements are those of its
+    * summary, its parameters equal to the arguments, read in the caller's scope.
+    */
   def builderCall(s: TyperState, t: Trees.Apply)(using ctx: Context): TyperState =
-    val found = t.fn match
-      case Trees.Ident(n, _) =>
-        ctx.lookup(n).filter(s.symbols(_).kind == SymKind.Fn).flatMap { id =>
-          val params = s.symbols.membersOf(id).filter(_.kind == SymKind.ValueParam).toList
-          s.types.boundOf(id).filter(_ => params.size == t.args.size).map(e =>
-            e.copy(args = params.zip(t.args).map((p, a) => (p.id, a, ctx.local)))
-          )
-        }
-      case _ => None
-    has(s, t, found)
+    val callee = t.fn match
+      case Trees.Ident(n, _) => ctx.lookup(n).filter(s.symbols(_).kind == SymKind.Fn)
+      case _                 => None
+    callee.fold(s) { id =>
+      val params = valueParams(s, id)
+      val usable = s.known.summaries.contains(id) && params.size == t.args.size && !s.known.reaches(id, ctx.owner)
+      val args = params.zip(t.args).map((p, a) => (p, a, ctx.local))
+      has(s, t, Option.when(usable)(Elem(t, ctx, args, Some(id)))).copy(calls = s.calls + (ctx.owner -> id))
+    }
+
+  /** What round `s` learnt: the summary of each builder a body calls, and the calls. */
+  def facts(s: TyperState): BuilderFacts =
+    val summaries = s.calls.map(_._2).flatMap { id =>
+      s.types.boundOf(id).flatMap(e => Goal(s, e.at, None, e.head.span).summary(e, valueParams(s, id))).map(id -> _)
+    }
+    BuilderFacts(summaries.toMap, s.calls)
+
+  private def valueParams(s: TyperState, fn: SymbolId): List[SymbolId] =
+    s.symbols.membersOf(fn).filter(_.kind == SymKind.ValueParam).map(_.id).toList
 
   private def bounded(n: String): Option[VarType] = VarType.named(n).filter(_ != VarType.Bool)
 
@@ -275,7 +286,7 @@ object Ranges:
       ctx: Context
   ): (Boolean, Boolean) =
     import Trees.BinOperator.*
-    val g = Goal(s, ctx, assumed.map(_ -> vt))
+    val g = Goal(s, ctx, assumed.map(_ -> vt), t.span)
     def inRange(v: Term) = g.inRange(v, vt)
     val (overflow, zero) = t match
       case Trees.BinOp(op, a, b, _) =>
@@ -307,7 +318,7 @@ object Ranges:
   /** One range goal under construction: its variables (a binding by its symbol, any other integer
     * expression as a fresh variable of its type) and premises.
     */
-  final private class Goal(s: TyperState, ctx: Context, assumed: Option[(Int, VarType)]):
+  final private class Goal(s: TyperState, ctx: Context, assumed: Option[(Int, VarType)], site: Span):
     private val vars = scala.collection.mutable.LinkedHashMap.empty[String, VarType]
     private val hyps = scala.collection.mutable.ListBuffer.empty[Formula]
     private val opaque = Iterator.from(1)
@@ -337,10 +348,12 @@ object Ranges:
         Term.Var(name(id))
       }
 
-    private def fresh(vt: VarType): Term =
+    private def fresh(vt: VarType): Term = Term.Var(freshName(vt))
+
+    private def freshName(vt: VarType): String =
       val name = s"#${opaque.next()}"
       vars(name) = vt
-      Term.Var(name)
+      name
 
     private def binding(n: String, scope: Map[String, SymbolId]): Option[(String, VarType)] =
       scope.get(n).orElse(ctx.global.get(n)).filter { id =>
@@ -452,24 +465,44 @@ object Ranges:
         case Trees.BinOp(Trees.BinOperator.And, a, b, _) => conjuncts(a) ++ conjuncts(b)
         case _                                           => List(t)
       at.facts.foreach((c, scope) => conjuncts(c).foreach(formula(_, scope, true, true).foreach(hyps += _)))
-      at.elements.foreach(element)
+      at.elements.foreach((p, e, around) => element(variable(p), e, around.values.toSet))
 
-    /** Parameter `p`, bound in a lambda whose surrounding scope is `around`, is an element `e`: it
-      * equals `e.head` where `e.at`'s facts and elements held, and a builder's parameters equal
-      * the call's arguments. Bindings in `around` are the same values in the head's code (it was
-      * evaluated within their scope); every other binding there is renamed apart, since another
-      * element, or another call of the builder, has its own.
+    /** `x` (a parameter bound in a lambda whose surrounding scope holds the bindings `shared`) is an
+      * element `e`: it equals `e.head` where `e.at`'s facts and elements held, or is an element of
+      * `e`'s builder's summary, whose parameters equal the call's arguments. Bindings in `shared` are
+      * the same values in the head's code (it was evaluated within their scope); every other binding
+      * there is renamed apart, since another element, or another call of the builder, has its own.
       */
-    private def element(p: SymbolId, e: Elem, around: Map[String, SymbolId]): Unit =
+    private def element(x: Option[Term], e: Elem, shared: Set[SymbolId]): Unit =
       val outer = naming.top
-      val x = variable(p)
       val args = e.args.flatMap((q, a, scope) => term(a, scope).map(q -> _))
-      val (shared, inst) = (around.values.toSet, instances.next())
-      naming.push(id => if shared(id) then outer(id) else s"${outer(id)}~$inst")
-      args.foreach((q, v) => variable(q).foreach(hyps += Formula.Cmp(CmpOp.Eq, _, v)))
-      x.zip(term(e.head, e.at.local)).foreach((v, h) => hyps += Formula.Cmp(CmpOp.Eq, v, h))
-      facts(e.at)
-      val _ = naming.pop()
+      val inst = instances.next()
+      e.from.fold {
+        naming.push(id => if shared(id) then outer(id) else s"${outer(id)}~$inst")
+        x.zip(term(e.head, e.at.local)).foreach((v, h) => hyps += Formula.Cmp(CmpOp.Eq, v, h))
+        facts(e.at)
+        val _ = naming.pop()
+      }(id => s.known.summaries.get(id).foreach(summarised(x, _, args, inst)))
+
+    /** `x` is an element of a builder's summary `sm`, its variables renamed apart as instance `inst`. */
+    private def summarised(x: Option[Term], sm: Summary, args: List[(SymbolId, Term)], inst: Int): Unit =
+      def r(n: String) = s"$n~$inst"
+      sm.vars.foreach((n, vt) => vars(r(n)) = vt)
+      args.foreach((q, v) => sm.params.get(q).foreach(n => hyps += Formula.Cmp(CmpOp.Eq, Term.Var(r(n)), v)))
+      x.foreach(v => hyps += Formula.Cmp(CmpOp.Eq, v, Term.Var(r(sm.elem))))
+      hyps ++= sm.hyps.map(Obligation.renamed(_, r))
+
+    /** The summary of a builder whose `params` are these and whose elements are `e`, if they are integers. */
+    def summary(e: Elem, params: List[SymbolId]): Option[Summary] =
+      val elemType = e.from.fold(intType(e.head))(id =>
+        s.known.summaries.get(id).flatMap(sm => sm.vars.toMap.get(sm.elem))
+      )
+      elemType.map { vt =>
+        val x = freshName(vt)
+        val named = params.flatMap(p => variable(p).collect { case Term.Var(n) => p -> n })
+        element(Some(Term.Var(x)), e, params.toSet)
+        Summary(named.toMap, vars.toList, x, hyps.toList)
+      }
 
     /** Whether `goal` is proved: evaluated if it has no variable, else by the prover over the premises
       * that share a variable with it, transitively.
@@ -486,6 +519,4 @@ object Ranges:
           else close(seen ++ linked.flatMap(vs), kept ++ linked, other)
         val (used, premises) = close(goalVars, Nil, hyps.toList)
         val ob = Obligation(vars.toList.filter((n, _) => used(n)), premises, goal)
-        Prover.prove(ob, Prover.defaultBudget) match
-          case Result.Proved(_) => true
-          case _                => false
+        s.goals.proves(ob, site, s.inPrelude)

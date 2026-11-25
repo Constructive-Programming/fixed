@@ -233,10 +233,19 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
       "        upto(n).foldRight(0, (x, acc) -> acc * 3) + upto(n).fold((h, acc) -> acc * 5, () -> 0)\n    else:\n        0\n"
     assertEquals(checks(guardedFolds, "acc * 3"), (true, false), "foldRight's last parameter is its accumulator")
     assertEquals(checks(guardedFolds, "acc * 5"), (true, false), "nor does the derived fold take a premise")
-    val later =
-      "fn g(n: u64) -> u64 with Overflow = if n < 1000: upto(n).map((x) -> x * 3).fold(0, (a, x) -> a) else: 0\n" + upto
-    assertEquals(
-      checks(later, "x * 3"),
-      (true, false),
-      "a builder declared after its caller is not seen (bodies typed in order)"
-    )
+
+  test("Rule E3.6.e: rounds of typing make a row independent of the order of declarations"):
+    val caller = "fn g(n: u64) -> u64 = if n < 1000: upto(n).map((x) -> x * 3).fold(0, (a, x) -> a) else: 0\n"
+    val other = "fn h(a: u64) -> u64 = a + 1\n"
+    val h = List(undeclared("Overflow", "h"))
+    assertEquals(diags(upto + caller + other), h, "builder first")
+    assertEquals(diags(caller + other + upto), h, "builder after its caller: round 1's E080 on g is not reported")
+    assertEquals(checks(caller + upto, "x * 3"), (false, false))
+    val b2 = "fn b2(n: u64) -> List of u64 with Overflow = upto(n).map((x) -> x * 2)\n"
+    val b3 = "fn b3(n: u64) -> List of u64 with Overflow = b2(n).map((y) -> y + 1)\n"
+    val top = "fn c(m: u64) -> u64 with Overflow = if m < 1000: b3(m).map((z) -> z * 3).fold(0, (a, w) -> a) else: 0\n"
+    assertEquals(checks(upto + b2 + b3 + top, "z * 3"), (false, false), "a chain of three builders in order")
+    assertEquals(checks(top + b3 + b2 + upto, "z * 3"), (false, false), "and in the worst order")
+    assertEquals(checks(top + b3 + b2.replace("upto(n)", "b3(n)"), "z * 3"), (true, false), "a cycle: no premise")
+    val self = "fn s(n: u64) -> List of u64 with Overflow = s(n).map((y) -> y + 1)\n"
+    assertEquals(checks(self + top.replace("b3(m)", "s(m)"), "z * 3"), (true, false), "a builder that calls itself")

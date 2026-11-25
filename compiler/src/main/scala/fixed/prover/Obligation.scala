@@ -87,6 +87,24 @@ object Obligation:
     case Formula.Implies(l, r) => !eval(l, values) || eval(r, values)
     case Formula.Iff(l, r)     => eval(l, values) == eval(r, values)
 
+  /** `t` with every variable `n` renamed `r(n)`. */
+  def renamed(t: Term, r: String => String): Term = t match
+    case Term.Var(n)    => Term.Var(r(n))
+    case Term.Const(_)  => t
+    case Term.Add(a, b) => Term.Add(renamed(a, r), renamed(b, r))
+    case Term.Sub(a, b) => Term.Sub(renamed(a, r), renamed(b, r))
+    case Term.Mul(a, b) => Term.Mul(renamed(a, r), renamed(b, r))
+
+  def renamed(f: Formula, r: String => String): Formula = f match
+    case Formula.Lit(_)        => f
+    case Formula.BoolVar(n)    => Formula.BoolVar(r(n))
+    case Formula.Cmp(op, a, b) => Formula.Cmp(op, renamed(a, r), renamed(b, r))
+    case Formula.Not(g)        => Formula.Not(renamed(g, r))
+    case Formula.And(a, b)     => Formula.And(renamed(a, r), renamed(b, r))
+    case Formula.Or(a, b)      => Formula.Or(renamed(a, r), renamed(b, r))
+    case Formula.Implies(a, b) => Formula.Implies(renamed(a, r), renamed(b, r))
+    case Formula.Iff(a, b)     => Formula.Iff(renamed(a, r), renamed(b, r))
+
   /** The value of `t` when it has no variable. */
   def constant(t: Term): Option[BigInt] = t match
     case Term.Var(_)    => None

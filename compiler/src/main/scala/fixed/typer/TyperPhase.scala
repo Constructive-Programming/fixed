@@ -3,6 +3,7 @@ package fixed.typer
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, Denotation, EffectBound, EffectRow, Phase, SymKind, SymbolTable, Type}
+import fixed.prover.PropsLock
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Namer, then Typer: types the body of every top-level `fn` against its declared return type,
@@ -12,37 +13,64 @@ object TyperPhase extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     unit.tree.fold(unit) { tree =>
       val (symbols, namerDiags) = Namer.index(tree)
-      val typed = typeBodies(tree, symbols)
+      val recorded = PropsLock.recordedGoals(unit.source)
+      val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit.source))
+      val typed = typeBodies(tree, symbols, goals)
       val recursion = if typed.errors == 0 then Totality.check(tree, typed) else Nil
-      unit.copy(typing = Some(typed)).report(namerDiags ++ typed.diags ++ recursion)
+      unit.copy(typing = Some(typed), goals = goals.decided).report(namerDiags ++ typed.diags ++ recursion)
     }
 
   /** Type every top-level `fn` body and check the declarations, the program's in its scope and the
-    * prelude's in the prelude's; returns the finished state. An effect a `fn` declares and its body
-    * cannot perform is `E081` and is removed from its row (`spec/effects.md` Rule E3.6.e.3; there is
-    * no `pub` yet, whose exported row would keep it): the unit is typed again without it, until no
-    * pass finds one more, since a caller may then perform none either. `main`'s row, checked against
-    * the runtime's effects (`T016`), and a unit with errors other than undeclared effects, whose
-    * bodies may not have been typed whole, keep theirs.
+    * prelude's in the prelude's; returns the finished state of the last round (`spec/effects.md`
+    * Rule E3.6.e), whose diagnostics alone are reported. A round types every body with what the
+    * round before learnt: the [[Summary]] of each builder a body calls ([[Ranges.facts]]), and the
+    * effects removed from rows. An effect a `fn` declares and its body cannot perform is `E081` and
+    * is removed from its row (Rule E3.6.e.3; there is no `pub` yet, whose exported row would keep
+    * it), since a caller may then perform none either. The rounds end when one learns nothing new.
+    * `main`'s row, checked against the runtime's effects (`T016`), and a unit with errors other than
+    * undeclared effects, whose bodies may not have been typed whole, keep theirs; such a unit stops.
+    *
+    * A summary depends on the summaries of the builders it calls outside a cycle, never on a proof
+    * or a row, so the summaries are stable after at most one round more than the `fn`s are; the
+    * removed effects only grow, at most once per declared effect. Hence the bound below.
     */
-  def typeBodies(tree: Tree, symbols: SymbolTable): TyperState =
+  def typeBodies(tree: Tree, symbols: SymbolTable, goals: RangeGoals = RangeGoals()): TyperState =
+    val fns = symbols.denotations.filter(_.kind == SymKind.Fn).toList
+    val bound = fns.size + fns.map(_.info).collect { case Type.ArrowType(_, _, fx) => fx.effects.size }.sum + 2
     @scala.annotation.tailrec
-    def until(removed: Map[Span, List[EffectBound]]): TyperState =
-      val typed = typeOnce(tree, symbols.denotations.foldLeft(symbols)(without(removed)), removed)
+    def until(round: Int, removed: Map[Span, List[EffectBound]], known: BuilderFacts): TyperState =
+      assert(round <= bound, s"typing did not settle within $bound rounds")
+      goals.start()
+      val table = symbols.denotations.foldLeft(symbols)(without(removed))
+      val typed = typeOnce(tree, TyperState(table).copy(removed = removed, known = known, goals = goals))
       val more = typed.unused.reverse.groupMap(_._1)(_._2)
+      val learnt = Ranges.facts(typed)
       val untyped = typed.diags.exists(d => d.isError && d.code != DiagCode.E080)
-      if more.isEmpty || untyped then
-        val warnings = removed.toList.sortBy(_._1.start).flatMap((at, es) => es.map(at -> _)).map { (at, e) =>
-          Diagnostic(
-            Severity.Warning,
-            DiagCode.E081,
-            at,
-            s"unused declared effect ${Effects.show(typed, e)}, removed from its row"
-          )
-        }
-        typed.copy(diags = typed.diags ++ warnings)
-      else until(more.foldLeft(removed) { case (r, (at, es)) => r.updated(at, r.getOrElse(at, Nil) ++ es) })
-    until(Map.empty)
+      if (more.isEmpty && learnt == known) || untyped then finished(typed, removed, goals)
+      else
+        until(
+          round + 1,
+          more.foldLeft(removed) { case (r, (at, es)) => r.updated(at, r.getOrElse(at, Nil) ++ es) },
+          learnt
+        )
+    until(1, Map.empty, BuilderFacts.empty)
+
+  /** The last round's state, with an `E081` for each removed effect and the lock's note on an undeclared effect whose
+    * range goal ran out of budget.
+    */
+  private def finished(typed: TyperState, removed: Map[Span, List[EffectBound]], goals: RangeGoals): TyperState =
+    val warnings = removed.toList.sortBy(_._1.start).flatMap((at, es) => es.map(at -> _)).map { (at, e) =>
+      Diagnostic(
+        Severity.Warning,
+        DiagCode.E081,
+        at,
+        s"unused declared effect ${Effects.show(typed, e)}, removed from its row"
+      )
+    }
+    val noted = typed.diags.map(d =>
+      if d.code == DiagCode.E080 then goals.note(d.span).fold(d)(n => d.copy(suggestion = Some(n))) else d
+    )
+    typed.copy(diags = noted ++ warnings)
 
   /** `table` where the `fn` declared as `d` loses the effects `removed` lists at its span. */
   def without(removed: Map[Span, List[EffectBound]])(table: SymbolTable, d: Denotation): SymbolTable =
@@ -51,11 +79,11 @@ object TyperPhase extends Phase:
         table.refine(d.id, Type.ArrowType(l, r, EffectRow(fx.effects.filterNot(es.contains))))
       case _ => table
 
-  private def typeOnce(tree: Tree, symbols: SymbolTable, removed: Map[Span, List[EffectBound]]): TyperState =
+  /** One round: every body typed from `start`, which holds what the round before learnt. */
+  private def typeOnce(tree: Tree, start: TyperState): TyperState =
     val items = tree match
       case Trees.CompilationUnit(items, _) => items
       case _                               => Nil
-    val start = TyperState(symbols).copy(removed = removed)
     val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(start)(typeFnBody)
     val withPrelude = inPrelude(bodies) { s =>
       val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }.foldLeft(s)(typeFnBody)

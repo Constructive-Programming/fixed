@@ -4,7 +4,7 @@ import java.nio.file.{Files, Path}
 
 import fixed.ast.Trees
 import fixed.backend.{Backend, MemoryReport, Mode, Steps}
-import fixed.prover.{PropsLock, Prover, Result}
+import fixed.prover.{PropsLock, Result}
 import fixed.util.{Diagnostic, Reporter, SourceFile}
 
 /** Command-line entry point.
@@ -26,10 +26,11 @@ import fixed.util.{Diagnostic, Reporter, SourceFile}
   *     in any position, builds every cell that is only read ([[backend.ScalarReplace]]), for measurement;
   *     `--max-step-inline-size=N` copies a loop for a known step only where its function has at
   *     most N Core lets (`Steps.defaultSize` by default), and `--no-step-copies` copies none.
-  *   - `--prover-steps=N`, in any position, sets the static prover's budget per prop (`spec/properties.md` Rule
-  *     P7.1.a). A check, `compile -o` and `ship` report how many props were proved and how many are open; a malformed
-  *     value stays among the arguments, as `--budget`'s does. A compile that reaches the prover writes the statuses to
-  *     `props.lock` beside the source (Rule P7.1.b).
+  *   - `--prover-steps=N`, in any position, sets the static prover's budget per prop and per range goal
+  *     (`spec/properties.md` Rule P7.1.a); without it the budget `props.lock` records for the file is used, else the
+  *     default. A check, `compile -o` and `ship` report how many props were proved and how many are open; a malformed
+  *     value stays among the arguments, as `--budget`'s does. A compile that reaches the prover writes the statuses,
+  *     the range goals and the budget to `props.lock` beside the source (Rule P7.1.b).
   *
   * Exit codes (`spec/reports.md` Rule RP5.5): 0 for no error, 2 for a usage error (also an input
   * file that cannot be read), 18 for an output that cannot be written, else [[exitCode]].
@@ -40,7 +41,8 @@ object Main:
     val (built, flagged) = modeOf(others)
     val (stats, rest) = (flagged.contains("--stats"), flagged.filterNot(_ == "--stats"))
     val mode = built.copy(internal = !stats)
-    def load(src: SourceFile) = PropsLock.record(Compiler.compile(CompilationUnit(src, proverSteps = steps)))
+    def load(src: SourceFile) =
+      PropsLock.record(Compiler.compile(CompilationUnit(src, proverSteps = PropsLock.budget(src, steps))))
     def compiled(file: String) = load(read(file))
     rest match
       case "compile" :: file :: "-o" :: out :: Nil => sys.exit(backend(compiled(file), mode)(write(Path.of(out), _)))
@@ -102,11 +104,11 @@ object Main:
       rest
     )
 
-  /** The static prover's budget `args` ask for (`--prover-steps=N`, the default otherwise), and the other arguments. */
-  private[fixed] def proverSteps(args: List[String]): (Long, List[String]) =
+  /** The static prover's budget `args` ask for (`--prover-steps=N`), and the other arguments. */
+  private[fixed] def proverSteps(args: List[String]): (Option[Long], List[String]) =
     val flag = "--prover-steps="
     val asked = args.find(a => a.startsWith(flag) && a.stripPrefix(flag).toLongOption.exists(_ >= 0))
-    (asked.fold(Prover.defaultBudget)(_.stripPrefix(flag).toLong), args.filterNot(asked.contains))
+    (asked.map(_.stripPrefix(flag).toLong), args.filterNot(asked.contains))
 
   /** Lower the checked `unit` to LLVM IR and hand the IR to `use`; on an error, its [[exitCode]]. An
     * output that `use` cannot write is 18.

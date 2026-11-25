@@ -26,9 +26,10 @@ final case class Context(
   /** The scope innermost first, for signatures typed inside a body. */
   def frames: List[Map[String, SymbolId]] = List(local, global)
 
-/** A list's elements: values of `head` in `at`; a builder's parameters, a call's `args` (`Ranges`). */
+/** A list's elements: values of `head` in `at`, or those builder `from`'s summary states; a call's `args` (`Ranges`). */
 final case class Elem(
     head: fixed.ast.Tree,
     at: Context,
-    args: List[(SymbolId, fixed.ast.Tree, Map[String, SymbolId])] = Nil
+    args: List[(SymbolId, fixed.ast.Tree, Map[String, SymbolId])] = Nil,
+    from: Option[SymbolId] = None
 )

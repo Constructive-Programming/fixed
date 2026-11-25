@@ -26,12 +26,18 @@ class PropsLockSuite extends munit.FunSuite:
 
   private def recorded(unit: CompilationUnit) = unit.props.map(v => v.name -> v.recorded)
 
+  /** The lines of the lock's section whose header starts with `header`, the header first. */
+  private def section(lock: Path, header: String = "# props.lock:"): List[String] =
+    Files.readString(lock).linesIterator.toList.dropWhile(!_.startsWith(header)) match
+      case h :: rest => h :: rest.takeWhile(!_.startsWith("#"))
+      case Nil       => Nil
+
   test("a second compile takes the results from the lock, not the prover; the file is sorted and stable"):
     val file = dir("second").resolve("a.fixed")
     val first = compile(file, List(small, fits, ofSelf))
     assertEquals(recorded(first).map(_._2), List(false, false, false))
     val text = Files.readString(file.resolveSibling("props.lock"))
-    val lines = text.linesIterator.toList
+    val lines = section(file.resolveSibling("props.lock"))
     assert(lines.head.startsWith("# props.lock:"), text)
     assertEquals(
       lines.tail.map(_.split(" ").take(3).mkString(" ")),
@@ -48,7 +54,7 @@ class PropsLockSuite extends munit.FunSuite:
     assertEquals(Files.readString(file.resolveSibling("props.lock")), text)
 
     /** A result planted in the lock under the right key is what the next compile reports: it was not proved again. */
-    val planted = lines.map(l =>
+    val planted = text.linesIterator.toList.map(l =>
       if l.startsWith("a.fixed:Checked.small ") then
         l.split(" ").updated(1, "open").updated(2, "7").mkString("", " ", " planted")
       else l
@@ -70,7 +76,7 @@ class PropsLockSuite extends munit.FunSuite:
     val _ = compile(d.resolve("a.fixed"), List(fits))
     val b = compile(d.resolve("b.fixed"), List("prop wraps: forall (x: u8) -> x + 1 > x", small))
     assertEquals(b.diagnostics.map(_.code), List(DiagCode.E102))
-    val names = Files.readString(d.resolve("props.lock")).linesIterator.toList.tail.map(_.takeWhile(_ != ' '))
+    val names = section(d.resolve("props.lock")).tail.map(_.takeWhile(_ != ' '))
     assertEquals(names, List("a.fixed:Checked.fits", "b.fixed:Checked.small", "b.fixed:Checked.wraps"))
     assert(Files.readString(d.resolve("props.lock")).contains("b.fixed:Checked.wraps failed "))
     val again = compile(d.resolve("b.fixed"), List("prop wraps: forall (x: u8) -> x + 1 > x", small))
@@ -79,9 +85,94 @@ class PropsLockSuite extends munit.FunSuite:
   test("lines the compile does not own, readable or not, are kept as they are"):
     val file = dir("foreign").resolve("a.fixed")
     val lock = file.resolveSibling("props.lock")
-    val foreign = List("# a note by hand", "y.fixed:Q.q proved 3 k v 7", "z.fixed:Q.p tested 100 k v 7")
-    val _ = Files.writeString(lock, foreign.mkString("", "\n", "\n"))
+    val foreign = List("y.fixed:Q.q proved 3 k v 7", "z.fixed:Q.p tested 100 k v 7")
+    val (goal, budget) = ("goal y.fixed k proved 3 v", "budget y.fixed 5")
+    val _ = Files.writeString(lock, ("# a note by hand" :: budget :: goal :: foreign).mkString("", "\n", "\n"))
     val _ = compile(file, List(fits))
     val text = Files.readString(lock).linesIterator.toList
-    assertEquals(text.tail.filterNot(_.startsWith("a.fixed:")), foreign)
-    assertEquals(text.tail.map(_.takeWhile(_ != ' ')), List("#", "a.fixed:Checked.fits", "y.fixed:Q.q", "z.fixed:Q.p"))
+    val props = text.drop(1).takeWhile(!_.startsWith("# range goals:"))
+    assertEquals(props.filterNot(_.startsWith("a.fixed:")), "# a note by hand" :: foreign)
+    assertEquals(props.map(_.takeWhile(_ != ' ')), List("#", "a.fixed:Checked.fits", "y.fixed:Q.q", "z.fixed:Q.p"))
+    assert(section(lock, "# range goals:").contains(goal), text)
+    assertEquals(section(lock, "# budgets:").tail, List("budget a.fixed 100000", budget))
+
+  /** `code` compiled from `file` with `steps`, recorded; and the number of times it called the prover. */
+  private def compileCounting(file: Path, code: String, steps: Long = Prover.defaultBudget): (CompilationUnit, Int) =
+    val _ = Files.writeString(file, code)
+    val calls = java.util.concurrent.atomic.AtomicInteger()
+    val counting = (ob: Obligation, budget: Long) =>
+      val _ = calls.incrementAndGet()
+      Prover.prove(ob, budget)
+    val source = SourceFile.fromPath(file.toString)
+    val unit = PropsLock.record(Compiler.compile(CompilationUnit(source, proverSteps = steps, prover = counting)))
+    (unit, calls.get)
+
+  /** Each checked operation's decision, by position: its checks of Overflow and DivideByZero. */
+  private def rows(unit: CompilationUnit): List[(Int, Boolean, Boolean)] =
+    val s = unit.typing.get
+    s.types.trees.flatMap(t =>
+      s.types.resolution(t).collect { case fixed.typer.Resolution.Arith(o, z) => (t.span.start, o, z) }
+    )
+      .sorted
+
+  private val arithmetic = "fn f(x: u8) -> u8 = if x < 100: x + 1 else: 0\n" +
+    "fn g(x: u64, y: u64) -> u64 with Overflow = x + y\nfn m(x: u8, y: u8) -> u8 with Overflow = x * y\n" +
+    "fn main() -> () = ()\n"
+
+  test("Rule E3.6.e: range goals are recorded in a section of their own; the next compile calls the prover for none"):
+    val file = dir("goals").resolve("a.fixed")
+    val (first, calls) = compileCounting(file, arithmetic)
+    assert(calls > 0)
+    val lock = Files.readString(file.resolveSibling("props.lock"))
+    val goals = section(file.resolveSibling("props.lock"), "# range goals:").tail
+    assertEquals(goals.size, first.goals.size)
+    assert(goals.forall(_.startsWith("goal a.fixed ")), lock)
+    assert(goals.exists(_.contains(" proved ")) && goals.exists(_.contains(" refuted ")), lock)
+    assert(goals.exists(_.endsWith(" product of two variables")), lock)
+    assert(lock.linesIterator.contains("budget a.fixed 100000"), lock)
+    (1 to 2).foreach { _ =>
+      val (again, none) = compileCounting(file, arithmetic)
+      assertEquals(none, 0, "every goal taken from the lock")
+      assertEquals(rows(again), rows(first), "the same rows on every run")
+      assertEquals(again.diagnostics, first.diagnostics)
+      assertEquals(Files.readString(file.resolveSibling("props.lock")), lock)
+    }
+
+  test(
+    "Rule P7.1.a: the budget is the flag's, else the lock's, else the default; a goal out of budget is proved again"
+  ):
+    val file = dir("budget").resolve("a.fixed")
+    val declared = arithmetic.replace("-> u8 =", "-> u8 with Overflow =")
+    val source = SourceFile.fromPath(Files.writeString(file, declared).toString)
+    assertEquals(PropsLock.budget(source, None), Prover.defaultBudget, "no lock")
+    val _ = compileCounting(file, declared, steps = 1)
+    assertEquals(PropsLock.budget(source, None), 1L, "the lock's")
+    assertEquals(PropsLock.budget(source, Some(7)), 7L, "the flag's")
+    val exhausted = Files.readString(file.resolveSibling("props.lock")).linesIterator.count(l =>
+      l.startsWith("goal a.fixed ") && l.endsWith(" budget exhausted")
+    )
+    assert(exhausted > 0)
+    assert(exhausted < section(file.resolveSibling("props.lock"), "# range goals:").tail.size, "some goals are taken")
+    assertEquals(compileCounting(file, declared, steps = 1)._2, exhausted, "a failed goal is never reused")
+
+  test("an undeclared effect whose goal ran out of a budget smaller than the lock's says so"):
+    val file = dir("note").resolve("a.fixed")
+    val _ = compileCounting(file, arithmetic)
+    val (unit, _) = compileCounting(file, arithmetic, steps = 1)
+    assertEquals(
+      unit.diagnostics.map(d => (d.code, d.suggestion)),
+      List(
+        DiagCode.E080 ->
+          Some("the range goal was not proved within the budget of 1 steps; props.lock recorded a budget of 100000")
+      )
+    )
+    assertEquals(PropsLock.recordedBudget(SourceFile.fromPath(file.toString)), Some(100000L), "a unit with errors")
+    val low = dir("low").resolve("a.fixed")
+    val _ = compileCounting(low, arithmetic.replace("-> u8 =", "-> u8 with Overflow ="), steps = 1)
+    val (same, _) = compileCounting(low, arithmetic, steps = 1)
+    assertEquals(same.diagnostics.map(d => (d.code, d.suggestion)), List(DiagCode.E080 -> None), "the lock's is 1")
+
+  test("the prelude's range goals keep the default budget, so a small one does not break the prelude"):
+    val (unit, _) = compileCounting(dir("prelude").resolve("a.fixed"), "fn main() -> () = ()\n", steps = 1)
+    assertEquals(unit.diagnostics, Nil)
+    assert(unit.goals.exists { case (_, Result.Proved(_)) => true; case _ => false }, unit.goals)

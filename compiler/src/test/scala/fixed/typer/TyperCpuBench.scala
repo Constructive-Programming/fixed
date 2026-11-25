@@ -4,12 +4,14 @@ import fixed.util.SourceFile
 
 /** Throwaway typer micro-bench; not JMH. Measures thread CPU time per corpus pass (Namer + body
   * typing), which stays meaningful while the machine has other load. Run via
-  * `compiler/Test/runMain fixed.typer.TyperCpuBench`.
+  * `compiler/Test/runMain fixed.typer.TyperCpuBench [dir...]` (default `examples`).
   */
 object TyperCpuBench:
   def main(args: Array[String]): Unit =
     val bean = java.lang.management.ManagementFactory.getThreadMXBean
-    val trees = new java.io.File("examples").listFiles(_.getName.endsWith(".fixed")).sorted.toList.map(f =>
+    val dirs = if args.isEmpty then List("examples") else args.toList
+    val files = dirs.flatMap(d => new java.io.File(d).listFiles(_.getName.endsWith(".fixed")).sorted)
+    val trees = files.map(f =>
       Parser.parse(SourceFile.fromPath(f.getPath)).tree
     )
     def pass(): Unit = trees.foreach { t =>

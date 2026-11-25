@@ -405,15 +405,16 @@ has it. The spec text follows in the work that builds each one, unless the entry
 1. **When range goals are decided.** Typing and proving repeat: a pass types the bodies and
    collects the range goals, the prover decides them, and the bodies are typed again with the
    results (see 7 for how often). This replaces both the text of `spec/effects.md` Rule E3.6.e
-   ("right after the typer") and the compiler's deciding of goals while a body is typed. Not built.
+   ("right after the typer") and the compiler's deciding of goals while a body is typed. Built
+   (`docs/plans/implementation-plan.md`, item 30).
 2. **Budget and record.** One step budget serves props and range goals. Range goals are recorded
    in `props.lock`, in a section of their own; a failed goal is recorded and never reused. The
    budget belongs to the package: the package manifest may state `prover-steps`, `props.lock`
    records the budget used, and `--prover-steps=N` overrides it and rewrites the lock. Order of
    precedence: the flag, the manifest, the value in the lock, the default of 100 000. The same
    source with the same manifest and lock has the same rows on every machine. Where a goal is not
-   proved within the budget and the lock records a larger one, the diagnostic says so. Not built
-   (the compiler uses the default budget for range goals and records nothing).
+   proved within the budget and the lock records a larger one, the diagnostic says so. Built, but
+   the manifest, which does not exist yet (`docs/plans/implementation-plan.md`, item 30).
 3. **Exceptions of Rule E3.6.e.3.** `main` keeps its declared row and gets the warning `E081`, as a
    `pub` function does. No effect is removed in a unit that has errors other than undeclared
    effects. As built.
@@ -428,7 +429,8 @@ has it. The spec text follows in the work that builds each one, unless the entry
    a function of another package; across packages the facts come from the exported table of 9.
 7. **Declaration order.** The passes of 1 repeat until no row changes. Each round only removes
    effects, so the rounds are bounded by the number of checked operations. Diagnostics are those
-   of the last round. A row no longer depends on the order of declarations. Not built.
+   of the last round. A row no longer depends on the order of declarations. Built (item 30 of
+   the plan).
 8. **Stating a bound on input.** A guard (`if n > u64.max / 3: Overflow.overflow() else: …`) is
    the accepted way for now. The prelude gets the constants `max` and `min` of each integer type,
    and an operation performed by name gets its source position in the panic. Refined parameters

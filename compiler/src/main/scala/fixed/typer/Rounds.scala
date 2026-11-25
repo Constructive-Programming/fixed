@@ -1,0 +1,92 @@
+package fixed.typer
+
+import scala.collection.mutable
+
+import fixed.core.SymbolId
+import fixed.prover.{Formula, Obligation, PropsLock, Prover, Result, VarType}
+import fixed.util.Span
+
+/** What a builder's elements satisfy, stated over its parameters (decision 9 of the round of 2026-11-24: the facts of
+  * a result): every element is a value of the variable `elem` for which the `hyps` hold, where the variable `params(p)`
+  * is parameter `p`. `vars` types every variable.
+  */
+final case class Summary(
+    params: Map[SymbolId, String],
+    vars: List[(String, VarType)],
+    elem: String,
+    hyps: List[Formula]
+)
+
+/** What a round of typing learnt about builders ([[TyperPhase.typeBodies]]): the summary of each builder a body calls,
+  * and each call of a `fn` by name, caller first. The next round reads them.
+  */
+final case class BuilderFacts(summaries: Map[SymbolId, Summary], calls: Set[(SymbolId, SymbolId)]):
+  private lazy val callees = calls.groupMap(_._1)(_._2)
+
+  /** Whether `from` calls `to`, directly or through other calls: a call of `to` in `from` is then within a cycle. */
+  def reaches(from: SymbolId, to: SymbolId): Boolean =
+    @scala.annotation.tailrec
+    def go(seen: Set[SymbolId], todo: List[SymbolId]): Boolean = todo match
+      case Nil       => false
+      case h :: rest =>
+        val next = callees.getOrElse(h, Set.empty)
+        next.contains(to) || go(seen ++ next, next.filterNot(seen).toList ++ rest)
+    go(Set(from), List(from))
+
+object BuilderFacts:
+  val empty: BuilderFacts = BuilderFacts(Map.empty, Set.empty)
+
+/** The range goals of one compile (`spec/effects.md` Rule E3.6.e): each decided once, from the results `props.lock`
+  * records (`recorded`, by key) or by `prove` within `budget`, and remembered across the rounds of
+  * [[TyperPhase.typeBodies]]. The prelude's goals have the default budget: the budget is the package's, and the
+  * prelude's rows must not depend on it. The goals of the last round are what the lock records; `locked` is the budget
+  * the lock recorded before this compile.
+  */
+final class RangeGoals(
+    prove: (Obligation, Long) => Result = Prover.prove,
+    val budget: Long = Prover.defaultBudget,
+    recorded: Map[String, Result] = Map.empty,
+    locked: Option[Long] = None
+):
+  private val known = mutable.HashMap.from(recorded.view.mapValues(_ -> budget))
+  private val round = mutable.TreeMap.empty[String, Result]
+  private val exhausted = mutable.Set.empty[Span]
+
+  /** Whether the goal `ob` of the operation at `at`, in the prelude or not, is proved. */
+  def proves(ob: Obligation, at: Span, prelude: Boolean): Boolean =
+    val key = PropsLock.key(ob)
+    val steps = if prelude then Prover.defaultBudget else budget
+    val result = known.get(key).filter(holds(_, steps)).fold {
+      val r = prove(ob, steps)
+      known(key) = r -> steps
+      r
+    }(_._1)
+    round(key) = result
+    result match
+      case Result.Proved(_)                 => true
+      case Result.Open(Prover.exhausted, _) =>
+        exhausted += at
+        false
+      case _ => false
+
+  /** Whether `found`, a result within a budget, is the one the prover gives within `steps`: a proof or a refutation
+    * within its steps, an obligation outside the fragment (no step) always, any other open result within its budget.
+    */
+  private def holds(found: (Result, Long), steps: Long): Boolean = found match
+    case (Result.Proved(n), _)     => n <= steps
+    case (Result.Refuted(_, n), _) => n <= steps
+    case (Result.Open(_, n), b)    => n == 0 || b == steps
+
+  /** A new round: the goals met so far are not its goals. */
+  def start(): Unit =
+    round.clear()
+    exhausted.clear()
+
+  /** The goals of the round, by key. */
+  def decided: List[(String, Result)] = round.toList
+
+  /** The note of an undeclared effect at `at` whose goal ran out of budget where the lock recorded a larger one. */
+  def note(at: Span): Option[String] =
+    locked.filter(n => n > budget && exhausted(at)).map(n =>
+      s"the range goal was not proved within the budget of $budget steps; props.lock recorded a budget of $n"
+    )

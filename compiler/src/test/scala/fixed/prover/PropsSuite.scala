@@ -132,13 +132,13 @@ class PropsSuite extends munit.FunSuite:
   test("--prover-steps=N is taken from any position; a malformed one stays for the usage error"):
     assertEquals(
       fixed.Main.proverSteps(List("compile", "--prover-steps=500", "f.fixed")),
-      (500L, List("compile", "f.fixed"))
+      (Some(500L), List("compile", "f.fixed"))
     )
-    assertEquals(fixed.Main.proverSteps(List("--prover-steps=7", "f.fixed")), (7L, List("f.fixed")))
-    assertEquals(fixed.Main.proverSteps(List("f.fixed", "--prover-steps=7")), (7L, List("f.fixed")))
-    assertEquals(fixed.Main.proverSteps(List("f.fixed")), (Prover.defaultBudget, List("f.fixed")))
-    assertEquals(fixed.Main.proverSteps(List("--prover-steps=-1")), (Prover.defaultBudget, List("--prover-steps=-1")))
-    assertEquals(fixed.Main.proverSteps(List("--prover-steps=x")), (Prover.defaultBudget, List("--prover-steps=x")))
+    assertEquals(fixed.Main.proverSteps(List("--prover-steps=7", "f.fixed")), (Some(7L), List("f.fixed")))
+    assertEquals(fixed.Main.proverSteps(List("f.fixed", "--prover-steps=7")), (Some(7L), List("f.fixed")))
+    assertEquals(fixed.Main.proverSteps(List("f.fixed")), (None, List("f.fixed")))
+    assertEquals(fixed.Main.proverSteps(List("--prover-steps=-1")), (None, List("--prover-steps=-1")))
+    assertEquals(fixed.Main.proverSteps(List("--prover-steps=x")), (None, List("--prover-steps=x")))
 
   test("E102 stops the compile before quantity inference; the count names proved and open props"):
     val failed = compile(List("prop wraps: forall (x: u8) -> x + 1 > x", "prop ofSelf: forall (s: Self) -> true"))

@@ -30,6 +30,9 @@ object Prover:
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
 
+  /** The reason of an `Open` result whose budget ran out. */
+  val exhausted: String = "budget exhausted"
+
   /** Proves `ob` within `budget` steps. A budget that runs out, an obligation outside the fragment (a product of two
     * variables, a variable not declared or declared twice) and a failure of the library are all `Open`, never an
     * exception. One call at a time: Princess's simplifier cache is global.
@@ -61,7 +64,7 @@ object Prover:
           if steps.incrementAndGet() > budget && !initialising then Timeout.raise
         }(new ModelSearchProver(GoalSettings.DEFAULT)(InputAbsy2Internal(claim, order), order))
       }
-      if steps.get > budget then Result.Open("budget exhausted", used)
+      if steps.get > budget then Result.Open(exhausted, used)
       else if countermodel.isFalse then Result.Proved(used)
       else
         val eqs = countermodel.arithConj.positiveEqs.toMap
@@ -71,7 +74,7 @@ object Prover:
         if ob.refutedBy(values) then Result.Refuted(values, used)
         else Result.Open("the countermodel did not check", used)
     catch
-      case _: Timeout  => Result.Open("budget exhausted", used)
+      case _: Timeout  => Result.Open(exhausted, used)
       case NonFatal(e) => Result.Open(s"prover failure: ${e.getMessage}", used)
 
   /** Whether the equation `lc = 0` reads `c + k = 0`, giving `c` the value `-k`. */

@@ -86,7 +86,9 @@ final case class BoundCheck(value: Type, cap: SymbolId, op: String, span: Span, 
   * a span declares and its body cannot perform; `removed`: those the compiler removed from the
   * rows of the `fn`s at those spans (`spec/effects.md` Rule E3.6.e.3, [[TyperPhase.typeBodies]]).
   * `metRows`: the row variables a callback met and left empty; `unjoined`: those no callback can
-  * extend (`Effects.unjoined`).
+  * extend (`Effects.unjoined`). `goals`: the unit's range goals, decided once across rounds; `known`: what the
+  * previous round learnt about builders; `calls`: each call of a `fn` by name this round, caller first
+  * ([[TyperPhase.typeBodies]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -108,7 +110,10 @@ final case class TyperState(
     unused: List[(Span, EffectBound)] = Nil,
     removed: Map[Span, List[EffectBound]] = Map.empty,
     metRows: Set[Int] = Set.empty,
-    unjoined: Set[Int] = Set.empty
+    unjoined: Set[Int] = Set.empty,
+    goals: RangeGoals = RangeGoals(),
+    known: BuilderFacts = BuilderFacts.empty,
+    calls: Set[(SymbolId, SymbolId)] = Set.empty
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 

@@ -7,7 +7,8 @@ import fixed.util.{Diagnostic, SourceFile}
 
 /** One source file moving through the phase pipeline: its tree (absent until `ParserPhase` runs),
   * the typer's finished state (absent until `TyperPhase` runs; the backend reads types and symbols from it), the static prover's budget
-  * in steps and its verdicts on the unit's props, and the diagnostics every phase so far has emitted, in emission order.
+  * in steps and its verdicts on the unit's props, the prover itself (`Prover.prove`; a test may count its calls), the
+  * results of the unit's range goals by key, and the diagnostics every phase so far has emitted, in emission order.
   */
 final case class CompilationUnit(
     source: SourceFile,
@@ -16,7 +17,9 @@ final case class CompilationUnit(
     typing: Option[TyperState] = None,
     quantities: Option[fixed.qtt.QuantityTable] = None,
     proverSteps: Long = fixed.prover.Prover.defaultBudget,
-    props: List[fixed.prover.PropVerdict] = Nil
+    props: List[fixed.prover.PropVerdict] = Nil,
+    prover: (fixed.prover.Obligation, Long) => fixed.prover.Result = fixed.prover.Prover.prove,
+    goals: List[(String, fixed.prover.Result)] = Nil
 ):
   def hasErrors: Boolean = diagnostics.exists(_.isError)
 

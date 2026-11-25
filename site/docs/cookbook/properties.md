@@ -11,8 +11,11 @@ its body is integer and `bool` arithmetic over `forall` binders of
 the integer types and `bool`. Such a prop is `proved`, fails with
 `error[E102]` and a counterexample, or stays open; every other prop
 stays open. The statuses are written to `props.lock` beside the
-source. There is no property-based testing yet, and no refinement is
-checked.
+source, with the range goals of integer operations (whether an
+operation stays in its type's range, so that it performs no
+`Overflow`) and the budget the compile used: `--prover-steps=N` sets
+it, else the lock's value is kept, else 100 000 steps. There is no property-based testing yet, and no
+refinement is checked.
 
 Every sample on this page is taken from
 `examples/11_properties.fixed`, which does not compile yet (README,

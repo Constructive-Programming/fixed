@@ -9,6 +9,7 @@ import scala.jdk.CollectionConverters.*
 import scala.util.control.NonFatal
 
 import fixed.CompilationUnit
+import fixed.util.SourceFile
 
 /** The record of statuses, `props.lock` (`spec/properties.md` Rule P7.1.b), beside the source file.
   *
@@ -22,16 +23,26 @@ import fixed.CompilationUnit
   * `Prover`) and the budget are compared beside it. The fragment references no declaration (a name that is not a binder
   * leaves the prop outside), so no other hash enters. A prop outside the fragment has the key `-`: no prover call is
   * saved for it. Lines this compile does not own, including ones it cannot read, are kept as they are.
+  *
+  * Two more sections follow (`spec/effects.md` Rule E3.6.e). One line per range goal of the file, by key: `goal`, the
+  * source file, the key of its obligation, its status (`proved`, `refuted` or `open`), the steps used, the prover's
+  * version, and for an open goal the reason. A proof or a refutation is taken from the lock where it used no more steps
+  * than the budget, and an obligation outside the fragment always, so that the result is the one the prover would give;
+  * any other open goal, one whose budget ran out above all, has failed: it is recorded, never taken, and proved again. And one line per file, `budget`, the source
+  * file and the budget the compile used, which a later compile uses when no flag sets one (Rule P7.1.a).
   */
 object PropsLock:
   /** A recorded line. */
   final case class Entry(name: String, result: Result, key: String, prover: String, budget: Long):
     def line: String =
-      val (status, reason) = result match
-        case Result.Proved(_)     => ("proved", "")
-        case Result.Open(why, _)  => ("open", " " + why.replaceAll("\\s+", " "))
-        case Result.Refuted(_, _) => ("failed", "")
+      val (status, reason) = statusOf(result)
       s"$name $status ${result.steps} $key $prover $budget$reason"
+
+  /** The status of `r` as recorded, and the reason of an open one, with a space before it. */
+  private def statusOf(r: Result): (String, String) = r match
+    case Result.Proved(_)     => ("proved", "")
+    case Result.Open(why, _)  => ("open", " " + why.replaceAll("\\s+", " "))
+    case Result.Refuted(_, _) => ("failed", "")
 
   /** The key of an obligation: its text hashed with SHA-256, cut to 128 bits. */
   def key(ob: Obligation): String =
@@ -39,39 +50,88 @@ object PropsLock:
 
   /** The recorded results of `unit`'s props, by qualified name, for the prover's version and `budget`. */
   def recorded(unit: CompilationUnit): Map[String, (String, Result)] =
-    val prefix = s"${fileOf(unit)}:"
-    lines(unit).flatMap(parse).collect {
+    val prefix = s"${fileOf(unit.source)}:"
+    lines(unit.source).flatMap(parse).collect {
       case e if e.name.startsWith(prefix) && e.prover == Prover.version && e.budget == unit.proverSteps =>
         e.name.stripPrefix(prefix) -> (e.key, e.result)
     }.toMap
 
-  /** `unit`, after rewriting the lock with its statuses and keeping every other line. Nothing is written when the
-    * prover did not run (an earlier phase failed), or when there is no lock and no prop. A lock that cannot be written
-    * is a warning on the standard error, not a failure of the compile.
+  /** The results of `source`'s range goals the lock records and a compile may take, by key. */
+  def recordedGoals(source: SourceFile): Map[String, Result] =
+    val file = fileOf(source)
+    lines(source).map(_.split(" ", 7).toList).flatMap {
+      case "goal" :: `file` :: key :: status :: steps :: Prover.version :: reason =>
+        steps.toLongOption.flatMap(goalResult(status, _, reason.mkString)).map(key -> _)
+      case _ => None
+    }.toMap
+
+  /** A recorded result: a proof or a refutation, which holds within a budget no smaller than its steps, or an
+    * obligation outside the fragment (no step). Any other open goal, one whose budget ran out above all, has failed.
+    */
+  private def goalResult(status: String, steps: Long, reason: String): Option[Result] = status match
+    case "proved"             => Some(Result.Proved(steps))
+    case "refuted"            => Some(Result.Refuted(Map.empty, steps))
+    case "open" if steps == 0 => Some(Result.Open(reason, steps))
+    case _                    => None
+
+  /** The budget of a compile of `source` (Rule P7.1.a): the `flag`'s, else the one the lock records, else the default.
+    * A package manifest, whose `prover-steps` would come second, does not exist yet.
+    */
+  def budget(source: SourceFile, flag: Option[Long]): Long =
+    flag.orElse(recordedBudget(source)).getOrElse(Prover.defaultBudget)
+
+  /** The budget the lock records for `source`. */
+  def recordedBudget(source: SourceFile): Option[Long] =
+    val file = fileOf(source)
+    lines(source).map(_.split(" ").toList).collectFirst { case "budget" :: `file` :: n :: Nil => n }
+      .flatMap(_.toLongOption).filter(_ >= 0)
+
+  /** `unit`, after rewriting the lock with its statuses, its range goals and its budget, and keeping every other line.
+    * Nothing is written when the prover did not run (an earlier phase failed), or when there is no lock, no prop and
+    * no range goal. A lock that cannot be written is a warning on the standard error, not a failure of the compile.
     */
   def record(unit: CompilationUnit): CompilationUnit =
-    path(unit).filter(_ => !unit.hasErrors || unit.props.nonEmpty).foreach { p =>
-      val prefix = s"${fileOf(unit)}:"
-      val mine = unit.props.map(v => Entry(prefix + v.name, v.result, v.key, Prover.version, unit.proverSteps).line)
-      val kept = lines(unit).filterNot(l => l == header || l.startsWith(prefix))
-      if mine.nonEmpty || Files.exists(p) then
+    path(unit.source).filter(_ => !unit.hasErrors || unit.props.nonEmpty).foreach { p =>
+      val file = fileOf(unit.source)
+      val props = unit.props.map(v => Entry(s"$file:${v.name}", v.result, v.key, Prover.version, unit.proverSteps).line)
+      val goals = unit.goals.map((key, r) => goal(file, key, r))
+      val kept = lines(unit.source).filterNot(l => headers.contains(l) || owned(file, l))
+      val (keptGoals, rest) = kept.partition(_.startsWith("goal "))
+      val (keptBudgets, keptProps) = rest.partition(_.startsWith("budget "))
+      val sections = List(props ++ keptProps, goals ++ keptGoals, s"budget $file ${unit.proverSteps}" :: keptBudgets)
+      if props.nonEmpty || goals.nonEmpty || Files.exists(p) then
         try
-          val _ = Files.writeString(p, (header :: (kept ++ mine).sorted).mkString("", "\n", "\n"), UTF_8)
+          val text = headers.zip(sections).flatMap((h, ls) => h :: ls.sorted)
+          val _ = Files.writeString(p, text.mkString("", "\n", "\n"), UTF_8)
         catch case NonFatal(e) => Console.err.println(s"warning: cannot write $p: $e")
     }
     unit
 
-  private val header = "# props.lock: name status steps key prover budget [reason] (spec/properties.md Rule P7.1.b)"
+  private val headers = List(
+    "# props.lock: name status steps key prover budget [reason] (spec/properties.md Rule P7.1.b)",
+    "# range goals: goal file key status steps prover [reason] (spec/effects.md Rule E3.6.e)",
+    "# budgets: budget file steps (spec/properties.md Rule P7.1.a)"
+  )
 
-  private def fileOf(unit: CompilationUnit): String = Path.of(unit.source.path).getFileName.toString
+  /** Whether `line` belongs to `file`: one of its props, range goals or its budget. */
+  private def owned(file: String, line: String): Boolean =
+    line.startsWith(s"$file:") || line.startsWith(s"goal $file ") || line.startsWith(s"budget $file ")
 
-  /** The lock beside `unit`'s source, when the source is a file. */
-  private def path(unit: CompilationUnit): Option[Path] =
-    Some(Path.of(unit.source.path).toAbsolutePath).filter(Files.isRegularFile(_)).map(_.resolveSibling("props.lock"))
+  private def goal(file: String, key: String, r: Result): String =
+    val (status, reason) = r match
+      case Result.Refuted(_, _) => ("refuted", "")
+      case _                    => statusOf(r)
+    s"goal $file $key $status ${r.steps} ${Prover.version}$reason"
+
+  private def fileOf(source: SourceFile): String = Path.of(source.path).getFileName.toString
+
+  /** The lock beside `source`, when the source is a file. */
+  private def path(source: SourceFile): Option[Path] =
+    Some(Path.of(source.path).toAbsolutePath).filter(Files.isRegularFile(_)).map(_.resolveSibling("props.lock"))
 
   /** The lock's lines; none when it does not exist or cannot be read. */
-  private def lines(unit: CompilationUnit): List[String] =
-    path(unit).filter(Files.exists(_)).toList.flatMap { p =>
+  private def lines(source: SourceFile): List[String] =
+    path(source).filter(Files.exists(_)).toList.flatMap { p =>
       try Files.readAllLines(p, UTF_8).asScala.toList
       catch case NonFatal(_) => Nil
     }
