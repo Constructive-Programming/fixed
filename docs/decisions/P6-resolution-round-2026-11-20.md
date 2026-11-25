@@ -538,3 +538,16 @@ it guards: a `u8` sum of 100 and 200 then prints 44 and exits 0 (probe of the co
 shows in review (Rule P7.1.b). Considered and not built: a release build or CI job that proves
 every goal again without the lock; never reusing a recorded result; a check line over the file.
 The question returns when packages from other authors are compiled with their locks.
+
+**Open points of the round of four agents, settled one by one (2026-11-25).**
+
+- Range goals in `props.lock` have three states, as built: `proved` and `refuted` are taken from
+  the record (a reused `refuted` can only keep a check, and a refuted range goal is no error to
+  repeat); `open` (not decided within the budget) is tried again when the budget is larger than
+  the recorded one. Confirmed by the owner.
+- The range goals of the prelude's own bodies always have the default budget (100 000 steps),
+  whatever the package's budget, so that the prelude's rows are the same for every program.
+  Confirmed by the owner.
+- The `props.lock` files of `examples/` and `bench/runtime/` are committed, as Rule P7.1.b says
+  for a package (owner's decision). `examples/props.lock` has lines only for examples 01 to 06:
+  examples 07 to 11 do not pass the typer yet, and a unit with errors records nothing.
