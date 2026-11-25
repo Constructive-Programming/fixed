@@ -634,3 +634,6 @@ The question returns when packages from other authors are compiled with their lo
 - Every diagnostic of every command goes to the standard error; the standard output keeps what
   was asked for (the line of the props, the reports of `--explain-memory` and
   `--explain-effects`) (owner's choice "A"). Being built.
+- The `eo` repository stays the owner's alone: no agent works there; the fixes for issues 169 to
+  172 are being prepared by the owner's side. `Plated` and the capability syntax wait here for a
+  release of the library that has them.
