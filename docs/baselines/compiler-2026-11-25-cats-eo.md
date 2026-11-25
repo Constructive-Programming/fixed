@@ -1,0 +1,33 @@
+# Compiler measurements, 2026-11-25: derived optics of `cats-eo` against hand-written walks
+
+The pilot of `cats-eo` idioms in the compiler (`docs/plans/implementation-plan.md`, row 46)
+measured each derived optic against the code it would replace, by the library's own principle:
+an optic costs no more than the code written by hand.
+
+- Base commit: `38cc438`. `cats-eo` and `cats-eo-generics` 1.3.0 (built with Scala 3.9.0), Scala
+  3.10.1, JDK 25.0.5. Load average 11 to 19 (other agents were building), so times carry ±20% and
+  allocation per operation (`-prof gc`, `gc.alloc.rate.norm`) decides.
+- Micro-benchmarks were throwaway JMH classes in `bench/` (one fork, 5 × 1 s), not kept.
+
+## Walks over `Type`
+
+One operation walks six types (a type reference with two arguments, two arrows with an effect
+argument, a tuple, a primitive, a variable). "Union" is `plate[Type | EffectRow | EffectBound]`,
+the only derived plate that reaches an arrow's effect arguments as `Type.children` does; "single" is
+`plate[Type]`, which misses them and is shown for the cost of the derivation alone. The union
+column is from a first run, the others from a second; bytes agreed to the byte between runs.
+
+| Walk | Hand-written | Derived, single | Derived, union |
+|---|---|---|---|
+| `children` | 168 B, 21 ns | 400 B, 38 ns | 1392 B, 303 ns |
+| `mapChildren` | 384 B, 35 ns | 200 B, 25 ns (does not rebuild effect rows) | 536 B, 136 ns |
+| `TypeOps.subst` (`Plated.transform`) | 1280 B, 169 ns | 1224 B, 169 ns | 1544 B, 473 ns |
+| occurs-style `exists` | 168 B, 84 ns | — | 2720 B, 595 ns (`Plated.universe`) |
+
+Per walk, the union plate costs 1.2 to 16 times the bytes and 2.8 to 14 times the time of the
+hand-written walk; the single-sorted plate is at parity for `transform`, and its `children` copies
+the list a node already holds. End to end the cost is small: with `children` and `mapChildren`
+derived from the union, `FrontEndBench.typer` allocated 49.70 MB per pass against 49.50 MB (+0.4%),
+and the Namer 1.250 MB against 1.241 MB. `children`, `mapChildren` and `subst` stay written by
+hand, and `TypeChildrenSuite` checks them against the types in each case's fields.
+
