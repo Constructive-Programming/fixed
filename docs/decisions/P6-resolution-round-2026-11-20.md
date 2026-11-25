@@ -551,3 +551,8 @@ The question returns when packages from other authors are compiled with their lo
 - The `props.lock` files of `examples/` and `bench/runtime/` are committed, as Rule P7.1.b says
   for a package (owner's decision). `examples/props.lock` has lines only for examples 01 to 06:
   examples 07 to 11 do not pass the typer yet, and a unit with errors records nothing.
+- The pilot of `cats-eo` idioms is merged whole (owner's choice "B"): the `cats-eo-generics`
+  dependency, `TypeChildrenSuite`, and the derived lenses of the unifier's fields. Idioms go on
+  with version 1.3.0 where the library fits (lenses, the capability syntax); `Plated` waits for
+  the library (issues 169 to 172 of the `eo` repository, filed 2026-11-25: holder records, nested
+  containers, the cyclic reference of a lens in its own companion, the copied list).
