@@ -570,12 +570,13 @@ The question returns when packages from other authors are compiled with their lo
   second member, `trimAscii`, removes ASCII white space by a byte scan (owner's choice "C").
 - The grammar of a parsed float is `-?digits[.digits][(e|E)-?digits]` (accepted by the owner):
   no leading `+`, no `.5`, no `5.`, no `inf` or `nan`, no `_`, no white space around; a value
-  out of range fails, and one that underflows is zero. Both are being built.
+  out of range fails, and one that underflows is zero (superseded below: nearest subnormal). Both are built (`spec/stdlib.md` Rules S3.7.b, S4.9.c).
 - `fixed ship` and `fixed compile -o` print the warnings of a build that succeeds (owner's choice
   "A"); they printed diagnostics only on failure. Built.
 - The prelude ships one concrete data type for the result of `parse`, taken where the context
-  gives no other type that satisfies `Result` (owner's choice "A"; proposed `Parsed of A`). Being
-  built.
+  gives no other type that satisfies `Result` (owner's choice "A"). Built as `Parsed of A` with
+  `Ok(value: A)` and `Err(error: String)` (`spec/stdlib.md` Rule S4.9.d); a result type of the
+  program's takes precedence. The name and the `String` error await the owner's word.
 - A parsed float that underflows rounds to the nearest subnormal, and to zero only below half the
   smallest one (owner's choice, replacing "underflow gives zero"): one rule, round to nearest,
   and `parse` reads back what `show` prints.
