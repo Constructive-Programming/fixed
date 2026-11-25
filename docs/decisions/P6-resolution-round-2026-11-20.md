@@ -645,3 +645,6 @@ The question returns when packages from other authors are compiled with their lo
 - The `eo` repository stays the owner's alone: no agent works there; the fixes for issues 169 to
   172 are being prepared by the owner's side. `Plated` and the capability syntax wait here for a
   release of the library that has them.
+- Effect summary table, precision (2026-11-25): a `let` bound to an exact integer term gives its
+  equality as a premise of later entries, and a callee whose body is one integer expression gives
+  its result as a term to its callers. Built (`spec/effects.md` Rule E3.6.e.4).
