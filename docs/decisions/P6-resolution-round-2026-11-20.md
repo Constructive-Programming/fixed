@@ -605,3 +605,5 @@ The question returns when packages from other authors are compiled with their lo
   `Show` ("not a number", "out of range"); `Parseable.parse` returns `is Result of (ParseError,
   Self)`. The empty string is `Invalid` *(author's choice, no `Empty` variant)*; a `-` on an
   unsigned type is `Invalid`; `Invalid` wins where both apply.
+- In `trim`, a byte that is not valid UTF-8 is not white space, and trimming stops there on that
+  side (confirmed by the owner, as built).
