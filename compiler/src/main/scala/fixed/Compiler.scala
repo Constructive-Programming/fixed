@@ -10,5 +10,6 @@ import fixed.typer.TyperPhase
 object Compiler:
   val phases: List[Phase] = List(ParserPhase, TyperPhase, Props, QuantityPhase)
 
-  def compile(unit: CompilationUnit): CompilationUnit =
+  def compile(unit: CompilationUnit): CompilationUnit = fixed.util.Deep.run {
     phases.foldLeft(unit)((u, phase) => if u.hasErrors then u else phase.run(u))
+  }

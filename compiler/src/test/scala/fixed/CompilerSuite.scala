@@ -120,3 +120,33 @@ class CompilerSuite extends munit.FunSuite:
     assertEquals(exit(unsupported, "fn f() -> u64 = true\n"), 6, "a limit of the compiler ranks below a type error")
     val b004 = util.Diagnostic(util.Severity.Error, DiagCode.B004, util.Span.NoSpan, "`clang` not found on PATH")
     assertEquals(Main.exitCode(List(b004)), 18)
+
+  test("a body of 2000 statements overflows a 1 MiB stack and compiles on the compiler's (util.Deep)"):
+    val body = (0 until 2000).map(i => s"    Console.printLine(\"$i\")\n").mkString
+    val unit = compileCode(s"use std.io.Console\n\nfn main() -> () with Console =\n$body")
+    assertEquals(unit.diagnostics.filter(_.isError), Nil)
+    assert(backend.Backend.compile(unit).isRight)
+
+    /** A thread of that name runs the entries in place: on 1 MiB, lowering overflows. */
+    val out = java.util.concurrent.atomic.AtomicReference[scala.util.Try[Unit]](scala.util.Success(()))
+    val lower: Runnable = () => out.set(scala.util.Try(backend.Backend.compile(unit)).map(_ => ()))
+    val t = Thread(Thread.currentThread.getThreadGroup, lower, "fixed-compiler", 1L << 20)
+    t.setUncaughtExceptionHandler((_, e) => out.set(scala.util.Failure(e)))
+    t.start()
+    t.join()
+    out.get match
+      case scala.util.Failure(_: StackOverflowError) => ()
+      case other                                     => fail(s"expected a stack overflow on 1 MiB, got $other")
+
+  test("util.Deep rethrows what its body throws, a fatal error as it is, and runs a nested body in place"):
+    intercept[ArithmeticException](util.Deep.run(1 / "".length))
+    val overflow = StackOverflowError()
+    val caught =
+      try util.Deep.run(scala.util.Failure(overflow).get)
+      catch case e: StackOverflowError => e
+    assert(caught eq overflow, caught)
+    util.Deep.run {
+      val outer = Thread.currentThread
+      assertEquals(outer.getName, "fixed-compiler")
+      assert(util.Deep.run(Thread.currentThread) eq outer)
+    }

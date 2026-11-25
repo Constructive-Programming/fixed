@@ -6,7 +6,7 @@ import scala.sys.process.{Process, ProcessLogger}
 
 import fixed.CompilationUnit
 import fixed.core.render
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
 
 /** Versioned Core and what M10 inferred about it; `fips` are the `fip fn` instances, `candidates`
   * the clone candidates of each function, on both axes, `typeClones` each clone of the type
@@ -60,22 +60,24 @@ object Backend:
 
   /** LLVM IR for `unit`, which must have passed the typer without errors. */
   def compile(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], String] =
-    analyse(unit, mode.budget, mode.ownership, mode.fusion, mode.scalar).flatMap(emit(_, mode.frames, mode.internal))
+    Deep.run(analyse(unit, mode.budget, mode.ownership, mode.fusion, mode.scalar).flatMap(emit(_, mode.frames, mode.internal)))
 
   /** LLVM IR for analysed Core: the `fip` check, erasure and borrowing, frame placement unless
     * `frames` is off, abort tests, reference counting; the functions but the entry `internal`
     * unless `internal` is off.
     */
   def emit(a: Analysed, frames: Boolean = true, internal: Boolean = true): Either[List[Diagnostic], String] =
-    FipCheck(a) match
-      case Nil =>
-        val (fns, borrowed) = Consume(a)
-        val placed = if frames then Frames(fns, a.memory) else Frames.none(fns)
-        val lent = (f: String) => borrowed.getOrElse(placed.clones.getOrElse(f, f), Set.empty)
-        val counted =
-          Aborts(placed.fns, a.arithmetic.isDefined).map(f => Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty)))
-        Right(EmitLLVM(placed.bumped, placed.scoped, placed.bare, internal, a.arithmetic).program(counted))
-      case problems => Left(problems)
+    Deep.run {
+      FipCheck(a) match
+        case Nil =>
+          val (fns, borrowed) = Consume(a)
+          val placed = if frames then Frames(fns, a.memory) else Frames.none(fns)
+          val lent = (f: String) => borrowed.getOrElse(placed.clones.getOrElse(f, f), Set.empty)
+          val counted =
+            Aborts(placed.fns, a.arithmetic.isDefined).map(f => Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty)))
+          Right(EmitLLVM(placed.bumped, placed.scoped, placed.bare, internal, a.arithmetic).program(counted))
+        case problems => Left(problems)
+    }
 
   /** Versioned Core with its demands and memory facts (3.4.M2–M4): baseline versions, clones of the
     * type axis ([[Specialise]]), copies of loops for the closures they call ([[Steps]]), then shared
@@ -90,7 +92,7 @@ object Backend:
       ownership: Boolean = true,
       fusion: Boolean = true,
       scalar: Boolean = true
-  ): Either[List[Diagnostic], Analysed] =
+  ): Either[List[Diagnostic], Analysed] = Deep.run {
     Specialise(unit, budget, fusion, scalar).map { s =>
       val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains))
       val render = (t: fixed.core.Type) => unit.symbols.render(t)
@@ -115,14 +117,16 @@ object Backend:
       val arithmetic = Option.when(lower.arithHandled.nonEmpty)((id("Overflow"), id("DivideByZero")))
       Analysed(all, candidates, table, memory, lower.fips.toMap, spans, typeClones, lower.immediates, arithmetic)
     }
+  }
 
   /** Hand-built Core with no source types (tests): its versions, demands and memory facts. */
-  def analyseCore(fns: List[Fn], fips: Map[String, fixed.ast.Trees.Fip] = Map.empty): Analysed =
+  def analyseCore(fns: List[Fn], fips: Map[String, fixed.ast.Trees.Fip] = Map.empty): Analysed = Deep.run {
     val demands = Demands(fns, _ => None, (_, _) => None, (_, _) => None)
     val table = demands.run()
     val versions = Versions(demands, table, fns, (_, _) => None, fips.contains, Versions.budget)
     val all = versions.run()
     Analysed(all, versions.candidates, table, Memory(all, table, _ => Span.NoSpan).run(), fips, _ => Span.NoSpan)
+  }
 
   /** Write `ir` next to `out`, then link it with the runtime into the executable `out`. The runtime
     * is compiled to LLVM bitcode and linked into the program's module before it is optimised

@@ -468,7 +468,7 @@ has it. The spec text follows in the work that builds each one, unless the entry
     layout. Until then the rule as built stays: one reachable baseline version makes every
     parameterised instance a cell.
 14. **The compiler's stack.** `Main` runs the compiler on a thread with a large stack, the tests
-    use the same entry, and the test-only `-Xss4m` goes. Not built.
+    use the same entry, and the test-only `-Xss4m` goes. Built.
 15. **Order of allocation in a tree builder.** The node is allocated before its children, by the
     hole mechanism of design point F6, one mechanism for lists and trees. Measure with `perf` and
     `cachegrind`. Not built.
