@@ -1,0 +1,62 @@
+// The hole marker left out where nothing aborts (`spec/memory_management.md` §7.1), in a program
+// that aborts: the steps of `big` and `odd` and that of `upto`'s `unfold` cannot abort, so their
+// builders write no marker; those of `checked` and `rooted` (`Fail`), `picked` (a closure chosen at
+// run time), `passed` (a `handle` that lets `Fail` pass) and `heap` (checked arithmetic under a
+// handler) can, and keep it; an abort part way drops what was built (the checked build's counters).
+// Each list and tree is read twice, so none is fused.
+use std.io.Console
+
+data Tree of A:
+    Tip
+    Bin(left: Tree of A, value: A, right: Tree of A)
+
+fn check(i: u64, bad: u64) -> u64 with Fail of String =
+    if i == bad:
+        Fail.fail("bad")
+    else:
+        i
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn heap(n: u64) -> Tree of u64 with Overflow = Tree.unfold(0, (i) -> if i >= n: Tree.Tip else: Tree.Bin(2 * i + 1, i, 2 * i + 2))
+
+fn count(xs: List of bool) -> u64 with Overflow = xs.fold(0, (a, b) -> if b: a + 1 else: a)
+
+fn big(n: u64) -> u64 with Overflow =
+    let ys = upto(n).map((x) -> x > 3)
+    count(ys) + count(ys)
+
+fn odd(n: u64) -> u64 with Overflow =
+    let u = heap(n).map((v) -> v > 4)
+    u.fold(() -> 0, (l, b, r) -> l + r + (if b: 1 else: 0)) + u.fold(() -> 0, (l, _, r) -> l + r + 1)
+
+fn checked(n: u64, bad: u64) -> u64 with Fail of String + Overflow =
+    let ys = upto(n).map((x) -> check(x, bad))
+    ys.fold(0, (a, y) -> a + y) + ys.fold(0, (a, _) -> a + 1)
+
+fn picked(n: u64, bad: u64) -> u64 with Fail of String + Overflow =
+    let f = if n > 5: (x) -> check(x, bad) else: (x) -> check(x, 3)
+    let ys = upto(n).map(f)
+    ys.fold(0, (a, y) -> a + y) + ys.fold(0, (a, _) -> a + 1)
+
+fn partly(x: u64, bad: u64) -> u64 with Fail of String =
+    handle check(x, bad):
+        Overflow.overflow() => 777
+        return(v) => v
+
+fn passed(n: u64, bad: u64) -> u64 with Fail of String + Overflow =
+    let ys = upto(n).map((x) -> partly(x, bad))
+    ys.fold(0, (a, y) -> a + y) + ys.fold(0, (a, _) -> a + 1)
+
+fn rooted(n: u64, bad: u64) -> u64 with Fail of String + Overflow =
+    let u = heap(n).map((v) -> check(v, bad))
+    u.fold(() -> 0, (l, v, r) -> l + v + r) + u.fold(() -> 0, (l, _, r) -> l + r + 1)
+
+fn guarded(which: u64, n: u64, bad: u64) -> u64 with Overflow =
+    handle (if which == 0: checked(n, bad) else: if which == 1: picked(n, bad) else: if which == 2: passed(n, bad) else: rooted(n, bad)):
+        Fail.fail(_) => 999
+        return(v) => v
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(big(10).show().concat(" ").concat(odd(10).show()))
+    Console.printLine([0, 1, 2, 3].fold("", (s, w) -> s.concat(guarded(w, 10, 20).show()).concat(" ").concat(guarded(w, 10, 5).show()).concat(" ").concat(guarded(w, 10, 0).show()).concat(" ")))

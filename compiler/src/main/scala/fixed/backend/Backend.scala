@@ -67,8 +67,8 @@ object Backend:
     }
 
   /** LLVM IR for analysed Core: the `fip` check, erasure and borrowing, frame placement unless
-    * `frames` is off, abort tests, reference counting; the functions but the entry `internal`
-    * unless `internal` is off.
+    * `frames` is off, abort tests, reference counting, no hole marker in a function proved unable
+    * to abort ([[Aborts.total]]); the functions but the entry `internal` unless `internal` is off.
     */
   def emit(a: Analysed, frames: Boolean = true, internal: Boolean = true): Either[List[Diagnostic], String] =
     Deep.run {
@@ -79,7 +79,8 @@ object Backend:
           val lent = (f: String) => borrowed.getOrElse(placed.clones.getOrElse(f, f), Set.empty)
           val counted =
             Aborts(placed.fns, a.arithmetic.isDefined).map(f => Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty)))
-          Right(EmitLLVM(placed.bumped, placed.scoped, placed.bare, internal, a.arithmetic).program(counted))
+          val unmarked = Aborts.total(placed.fns, a.arithmetic.isDefined)
+          Right(EmitLLVM(placed.bumped, placed.scoped, placed.bare, internal, a.arithmetic, unmarked).program(counted))
         case problems => Left(problems)
     }
 

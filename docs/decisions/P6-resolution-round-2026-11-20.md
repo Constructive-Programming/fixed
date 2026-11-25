@@ -581,7 +581,9 @@ The question returns when packages from other authors are compiled with their lo
   smallest one (owner's choice, replacing "underflow gives zero"): one rule, round to nearest,
   and `parse` reads back what `show` prints.
 - An in-place `map` of an exclusively owned list or tree skips the write of the hole marker
-  where the step is proved unable to abort (owner's choice "A"). Being built.
+  where the step is proved unable to abort (owner's choice "A"). Built (`Aborts.total`,
+  `spec/memory_management.md` §7.1): the marker is left out in every function proved unable to
+  abort, for fresh cells too.
 - An arithmetic operation inside a lambda, typed before the type of its literal is solved to
   `f32` or `f64`, no longer keeps a false `Overflow` in the lambda's row (owner's choice "A": fix
   the order, in the rounds of typing and proving). Built: `spec/effects.md` Rule E3.6.b, for

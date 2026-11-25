@@ -24,6 +24,23 @@ object Aborts:
       val ids = Iterator.from(1)
       fns.map(f => f.copy(body = go(f.body, f.ret, ids, arithmetic)))
 
+  /** The functions of `fns` proved unable to abort (`spec/memory_management.md` §7.1, holes): no
+    * abort, no call of a closure or a table entry (its callee unknown), and calls only of proved
+    * functions, recursive ones included (the greatest fixed point); all, where nothing aborts.
+    */
+  def total(fns: List[Fn], arithmetic: Boolean): Set[String] =
+    val bodies = fns.map(f => f.name -> Core.lets(f.body)).toMap
+    val proved = (s: Set[String]) => s.filter(f => !bodies(f).exists((_, rhs) => leaves(rhs, s, arithmetic)))
+    if fns.exists(f => aborts(f.body, arithmetic)) then Core.fix(bodies.keySet)(proved) else bodies.keySet
+
+  /** Whether `rhs` itself, not its branches, may abort, given the functions `total` proved so far. */
+  private def leaves(rhs: Rhs, total: Set[String], arithmetic: Boolean): Boolean =
+    rhs match
+      case Rhs.Call(f, _, false)     => !total(f)
+      case Rhs.Catch(f, _)           => !total(f)
+      case _: Rhs.If | _: Rhs.Switch => false
+      case _                         => mayAbort(rhs, arithmetic)
+
   private def go(e: Expr, rt: CType, ids: Iterator[Int], arithmetic: Boolean): Expr =
     e match
       case Let(x, rhs, body) =>

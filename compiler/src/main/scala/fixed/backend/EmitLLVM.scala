@@ -19,17 +19,25 @@ import fixed.backend.EmitLLVM.Label
   * fails, or, where `arithmetic` gives the ids of `Overflow` and `DivideByZero` (a `handle` names
   * one), to `fx_abort_arith`, after which the operation's result is a wrapped value that the test
   * [[Aborts]] put after it discards.
+  *
+  * A hole's marker is read only by a drop on the way out of an abort before the hole is filled
+  * (`spec/memory_management.md` §7.1), so a function of `unmarked`, proved unable to abort
+  * ([[Aborts.total]]), writes none: no `fx_hole()`, no store of it, and a fill is a plain store.
   */
 final class EmitLLVM(
     bumped: Map[String, Set[String]],
     scoped: Set[String],
     bare: Map[String, Set[String]],
     internal: Boolean,
-    arithmetic: Option[(Long, Long)] = None
+    arithmetic: Option[(Long, Long)] = None,
+    unmarked: Set[String] = Set.empty
 ):
   private val out = new StringBuilder
   private val ids = Iterator.from(1)
   private val aliases = mutable.Map.empty[String, String]
+
+  /** The `fx_hole()` results left out of the function being emitted ([[unmarked]]). */
+  private val unset = mutable.Set.empty[String]
   private val strings = mutable.LinkedHashMap.empty[String, String]
   private val declared = mutable.LinkedHashMap.empty[String, String]
   private val statics = mutable.LinkedHashMap.empty[String, String]
@@ -63,6 +71,7 @@ final class EmitLLVM(
     val slots = entries(fn.name)
     out.clear()
     aliases.clear()
+    unset.clear()
     jumps.clear()
     line("entry:")
     if scoped(fn.name) then line("  %fx.mark = load ptr, ptr @fx_frame_top")
@@ -372,17 +381,18 @@ final class EmitLLVM(
     tag
 
   private def store(x: Var, fields: List[(Atom, Int)]): Unit =
-    fields.foreach { (a, slot) =>
+    fields.filterNot((a, _) => unset(operand(a))).foreach { (a, slot) =>
       val n = ids.next()
       line(s"  %st.$n = getelementptr inbounds i8, ptr %${x.name}, i64 ${header(x) + 8 * slot}")
       line(s"  store ${widen(operand(a), a.tpe, n.toString)}, ptr %st.$n")
     }
 
   /** Write `v` into `hole`: a reference through the runtime's `fx_fill`, which a checked build
-    * verifies is filled once, any other value as a constructor stores it.
+    * verifies is filled once, any other value, and a reference where the hole holds no marker
+    * ([[unmarked]]), as a constructor stores it.
     */
   private def fill(hole: Atom, v: Atom): Unit =
-    if v.tpe.boxed then
+    if v.tpe.boxed && !unmarked(emitting.value) then
       declared("fx_fill") = "declare void @fx_fill(ptr, ptr)"
       line(s"  call void @fx_fill(ptr ${operand(hole)}, ptr ${operand(v)})")
     else line(s"  store ${widen(operand(v), v.tpe, ids.next().toString)}, ptr ${operand(hole)}")
@@ -442,6 +452,7 @@ final class EmitLLVM(
     val Rhs.Call(f, args, runtime) = c
     require(runtime || !entries(f), s"$f takes slots and must be called through its closure or table")
     if !runtime then direct(x, c)
+    else if f == "fx_hole" && unmarked(emitting.value) then unset += operand(x)
     else
       val params = runtimeParams(f)
       val argList = args.zip(params).map(argument).mkString(", ")
