@@ -359,19 +359,13 @@ void fx_drop(fx_header *h) {
 
    A failed check of an integer operation calls `fx_panic_arith` with its kind (0 `Overflow`, 1
    `DivideByZero`) and its position, a string constant `file:line:column`; a table entry, which has
-   no position of its own, passes NULL and the position its caller set last with `fx_arith_at`. Where
+   no position of its own, passes the one its caller gave it as a hidden argument (Rule CM4.6). Where
    the program handles an arithmetic effect, the check calls `fx_abort_arith` instead, which aborts
    like `fx_abort`; an abort that reaches the end of `main` ends the program the same way. */
 
-static fx_string *arith_at;
-
-void fx_arith_at(fx_string *at) { arith_at = at; }
-
 __attribute__((noreturn, cold)) void fx_panic_arith(int32_t kind, fx_string *at) {
-    const fx_string *where = at ? at : arith_at;
     fflush(stdout);
-    fprintf(stderr, "fixed: panic: %s at %s\n", kind ? "integer division by zero" : "arithmetic overflow",
-            where ? where->bytes : "an unknown position");
+    fprintf(stderr, "fixed: panic: %s at %s\n", kind ? "integer division by zero" : "arithmetic overflow", at->bytes);
     exit(101);
 }
 
@@ -670,7 +664,7 @@ static fx_string *abort_at;
 void fx_abort_arith(int64_t effect, int32_t kind, fx_string *at) {
     fx_abort(effect, NULL);
     abort_kind = kind;
-    abort_at = at ? at : arith_at; /* the position now: unwinding may run other checks */
+    abort_at = at; /* the position now: unwinding may run other checks */
 }
 
 /* True, and the abort cleared, if the program is aborting with `effect`. */

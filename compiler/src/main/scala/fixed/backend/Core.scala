@@ -16,8 +16,8 @@ enum CType:
   /** A value of parameter type in its 64-bit slot (Rule CM3.3); the variable `witness` holds its value witness. */
   case Slot(witness: String)
 
-  /** Pointers to a value witness record and to a capability table: static data, never counted. */
-  case Witness, Table
+  /** Pointers to a value witness record, a capability table, a position (Rule CM4.6): static, never counted. */
+  case Witness, Table, Position
 
   /** An immediate data value (`spec/compilation_model.md` Rule CM3.5, `Immediates`): no cell, its
     * bits in an `i64`, zero above its `width` bytes. With `tagged`, the variant tag is the low byte
@@ -107,8 +107,8 @@ extension (rhs: Rhs)
   * converts an `i64` to the result's type (`Numeric.fromI64`). On integers, the operations wrap and
   * `Div`, `Rem` take a valid divisor: a proof established their range. `Checked` keeps the checks
   * of `spec/effects.md` Rule E3.6.b (`overflow`, `zero`), aborting at position `at`, or, empty, at
-  * the one `fx_arith_at` set (a table entry's). `Saturating` gives the nearest bound instead of
-  * overflowing; on `Div` it checks the divisor.
+  * its last argument's (a table entry's position, [[Tables.at]]). `Saturating` gives the nearest
+  * bound instead of overflowing; on `Div` it checks the divisor.
   */
 enum PrimOp:
   case Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, Neg, Not, Widen, Convert

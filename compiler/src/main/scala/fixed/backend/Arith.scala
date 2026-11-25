@@ -30,14 +30,6 @@ private[backend] trait Arith:
         if overflow || zero then PrimOp.Checked(op, position(tree.span), overflow, zero) else op
       case _ => op
 
-  /** Sets the position a table entry's check reports (`fx_arith_at`) to `tree`'s, then `rest`. */
-  private[backend] def site(tree: Tree)(rest: Expr): Expr =
-    Expr.Let(
-      fresh("site", CType.Unit),
-      Rhs.Call("fx_arith_at", List(Atom.StrC(position(tree.span))), runtime = true),
-      rest
-    )
-
 object Arith:
   /** The integer operations that may leave their type's range or divide by zero. */
   val ops: Set[PrimOp] = Set(PrimOp.Add, PrimOp.Sub, PrimOp.Mul, PrimOp.Div, PrimOp.Rem, PrimOp.Neg, PrimOp.Convert)

@@ -256,7 +256,7 @@ final class EmitLLVM(
   /** `v` of type `t` as an `i64` operand in slot form: a pointer as its address, else [[widen]]. */
   private def slotted(v: String, t: CType, n: String): String =
     t match
-      case CType.Boxed | CType.Witness | CType.Table =>
+      case CType.Boxed | CType.Witness | CType.Table | CType.Position =>
         line(s"  %wd.$n = ptrtoint ptr $v to i64")
         s"i64 %wd.$n"
       case _ => widen(v, t, n)
@@ -432,10 +432,10 @@ final class EmitLLVM(
   private def narrow(x: Var, slot: String): Unit =
     val v = s"%${x.name}"
     x.ctype match
-      case CType.Int(64, _) | _: CType.Slot | _: CType.Imm => aliases(x.name) = slot
-      case CType.Boxed | CType.Witness | CType.Table       => line(s"  $v = inttoptr i64 $slot to ptr")
-      case CType.Float(64)                                 => line(s"  $v = bitcast i64 $slot to double")
-      case CType.Float(_)                                  =>
+      case CType.Int(64, _) | _: CType.Slot | _: CType.Imm            => aliases(x.name) = slot
+      case CType.Boxed | CType.Witness | CType.Table | CType.Position => line(s"  $v = inttoptr i64 $slot to ptr")
+      case CType.Float(64)                                            => line(s"  $v = bitcast i64 $slot to double")
+      case CType.Float(_)                                             =>
         line(s"  $v.b = trunc i64 $slot to i32")
         line(s"  $v = bitcast i32 $v.b to float")
       case t => line(s"  $v = trunc i64 $slot to ${EmitLLVM.llType(t)}")
@@ -445,8 +445,9 @@ final class EmitLLVM(
     */
   private def fillsSlot(t: CType): Boolean =
     t match
-      case CType.Boxed | CType.Int(64, _) | _: CType.Slot | _: CType.Imm | CType.Witness | CType.Table => true
-      case _                                                                                           => false
+      case CType.Boxed | CType.Int(64, _) | _: CType.Slot | _: CType.Imm => true
+      case CType.Witness | CType.Table | CType.Position                  => true
+      case _                                                             => false
 
   private def call(x: Var, c: Rhs.Call): Unit =
     val Rhs.Call(f, args, runtime) = c
@@ -520,8 +521,9 @@ final class EmitLLVM(
   /** `x = c(args)` on integers, starting in block `label`; the block emission continues in. A checked
     * operation has the checks `overflow` (Rule E3.6.b: the result is out of range, `MIN / -1`, a narrowing
     * `fromI64`) and `zero` (a zero divisor); each failure branches to the abort with kind 0 or 1 and
-    * position `at` (none: the one `fx_arith_at` set). A saturating one has no overflow check, its result
-    * out of range being the nearest bound instead (Rule E3.6.i), but a zero divisor still aborts.
+    * position `at` (none: the last argument's, a table entry's position, Rule CM4.6). A saturating one
+    * has no overflow check, its result out of range being the nearest bound instead (Rule E3.6.i),
+    * but a zero divisor still aborts.
     */
   private def checkedOp(x: Var, c: PrimOp.Checked | PrimOp.Saturating, args: List[Atom], label: Label): Label =
     val checked: (PrimOp.Checked, Boolean) = c match
@@ -531,8 +533,9 @@ final class EmitLLVM(
     val CType.Int(bits, signed) = args.head.tpe: @unchecked
     val n = ids.next()
     val ty = s"i$bits"
-    val List(a, b) = (args.map(operand) :+ "").take(2): @unchecked
-    val where = if at.isEmpty then "null" else operand(Atom.StrC(at))
+    val (operands, where) =
+      if at.isEmpty && (overflow || zero) then (args.init, args.last) else (args, Atom.StrC(at))
+    val List(a, b) = (operands.map(operand) :+ "").take(2): @unchecked
     val min = if signed then -(BigInt(1) << (bits - 1)) else BigInt(0)
     val max = (BigInt(1) << (bits - 1)) - 1
     val blocks = mutable.ListBuffer(label)
@@ -542,10 +545,10 @@ final class EmitLLVM(
       line(s"fail.$k:")
       arithmetic match
         case None =>
-          line(s"  call void @fx_panic_arith(i32 $kind, ptr $where)")
+          line(s"  call void @fx_panic_arith(i32 $kind, ptr ${operand(where)})")
           line("  unreachable")
         case Some((o, z)) =>
-          line(s"  call void @fx_abort_arith(i64 ${if kind == 0 then o else z}, i32 $kind, ptr $where)")
+          line(s"  call void @fx_abort_arith(i64 ${if kind == 0 then o else z}, i32 $kind, ptr ${operand(where)})")
           line(s"  br label %ok.$k")
       line(s"ok.$k:")
       blocks += Label(s"ok.$k")
@@ -605,8 +608,8 @@ final class EmitLLVM(
             line(s"  %back.$n = ${if toSigned then "sext" else "zext"} i$to %${x.name} to i64")
             line(s"  %ovf.$n = icmp ne i64 %back.$n, $a")
             guard(s"%ovf.$n", 0)
-          case _ => blocks += prim(x, op, args, label)
-      case _ => blocks += prim(x, op, args, label)
+          case _ => blocks += prim(x, op, operands, label)
+      case _ => blocks += prim(x, op, operands, label)
     blocks.last
 
   /** The linkage of program function `fn`: external if it is part of the package's interface, else
@@ -626,10 +629,10 @@ final class EmitLLVM(
     if v != "0" then v
     else
       t match
-        case CType.Boxed | CType.Witness | CType.Table | CType.Hole => "null"
-        case CType.Float(_)                                         => "0.0"
-        case CType.Bool                                             => "false"
-        case _                                                      => v
+        case CType.Boxed | CType.Witness | CType.Table | CType.Position | CType.Hole => "null"
+        case CType.Float(_)                                                          => "0.0"
+        case CType.Bool                                                              => "false"
+        case _                                                                       => v
 
   /** `a` as an argument of type `t`, with its type: a unit where `t` is not one is dead code after
     * an abort or a call of a `-> !` function, passed as the zero of `t`, as [[zeroIfUnit]] makes it
@@ -723,13 +726,13 @@ object EmitLLVM:
 
   private def llType(t: CType): String =
     t match
-      case CType.Int(bits, _)                                     => s"i$bits"
-      case CType.Float(32)                                        => "float"
-      case CType.Float(_)                                         => "double"
-      case CType.Bool                                             => "i1"
-      case CType.Unit                                             => "i8"
-      case CType.Slot(_) | _: CType.Imm                           => "i64"
-      case CType.Boxed | CType.Witness | CType.Table | CType.Hole => "ptr"
+      case CType.Int(bits, _)                                                      => s"i$bits"
+      case CType.Float(32)                                                         => "float"
+      case CType.Float(_)                                                          => "double"
+      case CType.Bool                                                              => "i1"
+      case CType.Unit                                                              => "i8"
+      case CType.Slot(_) | _: CType.Imm                                            => "i64"
+      case CType.Boxed | CType.Witness | CType.Table | CType.Position | CType.Hole => "ptr"
 
   private def instruction(op: PrimOp, t: CType): String =
     (op, t) match

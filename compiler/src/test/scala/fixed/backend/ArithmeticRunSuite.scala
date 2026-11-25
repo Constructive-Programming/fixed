@@ -76,6 +76,61 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(safeTwice(byte(100)).show())\n    Console.printLine(safeTwice(byte(200)).show())\n"
     val _ = check("generic_handled", handled, "30\n200\n0\n")
 
+  test("Rule CM4.6: a table entry checks at the position its caller passes; one level, two, a closure"):
+    val twice = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
+      "fn outer(x: N is Numeric) -> N with Overflow = twice(x) - x\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(outer(byte(100)).show())\n    Console.printLine(outer(byte(200)).show())\n"
+    aborts("table_two", twice, "100\n", overflow("x + x"))
+    val outer = twice.replace("x + x", "x * 1").replace("twice(x) - x", "twice(x) + x")
+    aborts("table_outer", outer, "200\n", overflow("twice(x) + x"))
+    val nested = header + "fn f(x: N is Numeric, y: N) -> N with Overflow = (x * y) + x\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(f(byte(10), byte(10)).show())\n    Console.printLine(f(byte(20), byte(20)).show())\n"
+    aborts("table_nested", nested, "110\n", overflow("x * y"))
+    val zero = header + "fn half(x: N is Numeric, y: N) -> N with Arithmetic = x / y\n\n" +
+      "fn outer(x: N is Numeric, y: N) -> N with Arithmetic = half(x, y)\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
+      "    Console.printLine(outer(byte(100), byte(5)).show())\n    Console.printLine(outer(byte(1), byte(0)).show())\n"
+    aborts("table_zero", zero, "20\n", Panic("integer division by zero", "x / y"))
+    val closure = header +
+      "fn total(xs: List of N, z: N is Numeric) -> N with Overflow = xs.fold(z, (a, b) -> a + b)\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(total([byte(100), byte(100)], byte(0)).show())\n" +
+      "    Console.printLine(total([byte(200), byte(100)], byte(0)).show())\n"
+    aborts("table_closure", closure, "200\n", overflow("a + b"))
+    val members = header + "fn neg(x: N is Numeric) -> N with Overflow = -x\n\n" +
+      "fn sat(x: N is Numeric, y: N) -> N with DivideByZero = x.saturatingDiv(y)\n\n" +
+      "fn small(x: i8) -> i8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
+      "    Console.printLine(sat(small(-128), small(-1)).show())\n"
+    aborts("table_negate", members + "    Console.printLine(neg(small(-128)).show())\n", "127\n", overflow("-x"))
+    val zeroDivisor = members + "    Console.printLine(sat(small(1), small(0)).show())\n"
+    aborts("table_saturating", zeroDivisor, "127\n", Panic("integer division by zero", "x.saturatingDiv(y)"))
+
+    /** With a `handle` of `Overflow` in the program, every check aborts (`fx_abort_arith`) with it. */
+    val handled = twice.replace(
+      "fn byte",
+      "fn safe(x: u8) -> u8 =\n    handle twice(x):\n        Overflow.overflow() => 0\n\nfn byte"
+    )
+      .replace(
+        "    Console.printLine(outer(byte(100))",
+        "    Console.printLine(safe(byte(200)).show())\n    Console.printLine(outer(byte(100))"
+      )
+    aborts("table_handled", handled, "0\n100\n", overflow("x + x"))
+
+    /** Through the tables the position is an argument, never a global; only entries of members whose
+      * row has an arithmetic effect take it, last.
+      */
+    modes.foreach(m => assert(!"store [^,]+, ptr @".r.findFirstIn(ir("table_two", twice, m)).isDefined, m))
+    val code = ir("table_two", twice, Mode.NoSpecialise)
+    assert(code.contains(s"c\"table_two.fixed:${at(twice, "x + x")}\\00\""), code)
+    val params = (m: String) =>
+      code.linesIterator.find(l => l.startsWith("define") && l.contains(s"@\"fx_u_u8.$m\"(")).map(_.takeWhile(_ != ')'))
+    List("fromI64", "add", "sub", "div", "rem", "negate", "wrappingDiv", "wrappingRem", "saturatingDiv").foreach(m =>
+      assert(params(m).exists(_.endsWith("i64 %at.s")), s"$m: ${params(m)}")
+    )
+    List("wrappingAdd", "saturatingMul", "eq", "lt").foreach(m => assert(params(m).exists(!_.contains("%at")), m))
+
   test("a fused loop's fold function aborts with its position; the loop is fused"):
     val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
       "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +

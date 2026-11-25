@@ -594,7 +594,8 @@ The question returns when packages from other authors are compiled with their lo
 - The position of an arithmetic operation reaches a capability-table entry as a hidden extra
   argument of every entry that can perform an arithmetic effect, not through a global that the
   caller sets (owner's choice "B", asked again in the right words). The table convention (Rule
-  CM4.6) changes with it. Being built.
+  CM4.6) changes with it. Built: the entries of a prelude requirement whose row has an arithmetic
+  effect take it last; the runtime's global and `fx_arith_at` are gone.
 - The five helpers with one caller that the sweep kept for the score (`heap_chunk_new`,
   `release_children_but_last`, `is_line_end`, `shortest_e`, `Memory.selfCalls`) stay (owner's
   choice "A").

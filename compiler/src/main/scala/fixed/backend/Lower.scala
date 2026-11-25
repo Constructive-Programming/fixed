@@ -382,6 +382,7 @@ final class Lower(
 
   /** `call` through its table; the result is bound as the value of `tree`. A table that holds another
     * capability's member under this name (Optional's `fold` shadows Folding's) does not serve the call.
+    * A member whose entries take a position ([[positioned]]) is passed `tree`'s, last (Rule CM4.6).
     */
   private[backend] def tableCall(call: TableCall, tree: Tree, sc: Scope)(k: K): Expr =
     val TableCall(on, cap, member, args) = call
@@ -393,8 +394,8 @@ final class Lower(
     found match
       case Some((table, i)) if i >= 0 =>
         calledEntries(on) += member
-        val lowered = bind(Rhs.CallTable(table, i, args), tree, sc)(k)
-        if symbols.preludeName(cap) == "Numeric" && Tables.checkedMembers(member) then site(tree)(lowered) else lowered
+        val at = Option.when(positioned(cap, member))(Atom.StrC(position(tree.span)))
+        bind(Rhs.CallTable(table, i, args ++ at), tree, sc)(k)
       case _ =>
         val what = s"`${symbols(cap).name}.$member` on a value of type ${symbols.render(on)}"
         unsupported(tree.span, s"$what without a bound whose table holds it", k)

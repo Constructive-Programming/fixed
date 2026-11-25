@@ -8,7 +8,7 @@ import fixed.util.Span
   * asks for, built on demand. A table has one entry per member of the capability, in the canonical
   * order of [[Tables.members]]. Each entry is an adapter function (Rule CM4.6): it takes the table,
   * then the witnesses of the member's own type parameters (Rule CM4.3), then its arguments, all
-  * owned; only the table calls it, so it has the slot convention.
+  * owned, then the position where [[positioned]]; only the table calls it, so it has the slot convention.
   *
   * Primitive types and `String` have compiler-provided entries. Their members' arguments are scalars
   * or are consumed by the runtime function the entry calls, so no entry has a borrowed value to drop.
@@ -188,7 +188,8 @@ private[backend] trait Tables extends Satisfied:
       case _ if preludeMember        =>
         bodyEntry(t, cap, member, fromPrelude = false).orElse(primitive(symbols.render(t), c, member))
       case _ => bodyEntry(t, cap, member, fromPrelude = false)
-    built.orElse(Option.when(preludeMember && Tables.unbuilt(member))(""))
+    built.map(e => if positioned(cap, member) then withPosition(e) else e)
+      .orElse(Option.when(preludeMember && Tables.unbuilt(member))(""))
 
   /** The name of the entry of `cap`'s `member` in the table at `t`. */
   private def entryName(t: Type, cap: SymbolId, member: String): String =
@@ -336,6 +337,30 @@ private[backend] trait Tables extends Satisfied:
 
   private def table: Atom.Var = Atom.Var("table", CType.Table)
 
+  /** `op` on `params`; a check without a position of its own reports the entry's ([[Tables.at]]). */
+  private def located(op: PrimOp, params: List[Atom.Var]): Rhs =
+    op match
+      case PrimOp.Checked(_, "", _, _) | PrimOp.Saturating(PrimOp.Div, "") => Rhs.Prim(op, params :+ Tables.at)
+      case _                                                               => Rhs.Prim(op, params)
+
+  /** Whether every entry of `cap`'s `member` takes the calling operation's position last (Rule
+    * CM4.6): a prelude member whose declared row has an arithmetic effect. The declaration decides,
+    * never a satisfier, so every table of it has one convention; a `satisfies` body's entry ignores it.
+    */
+  private[backend] def positioned(cap: SymbolId, member: String): Boolean =
+    declared(cap, member).exists(d =>
+      symbols.preludeName(d.owner).nonEmpty &&
+        (d.info match
+          case Type.ArrowType(_, _, fx) => fx.effects.exists(e => Tables.arithmeticEffects(symbols.preludeName(e.sym)))
+          case _                        => false)
+    )
+
+  /** Entry `name` with the position parameter appended, once. */
+  private def withPosition(name: String): String =
+    val f = functionNamed(name)
+    if !f.params.contains(Tables.at) then fns(name) = f.copy(params = f.params :+ Tables.at)
+    name
+
   /** A compiler-provided entry of the primitive type or `String` named `t`, of Core type `c`. */
   private def primitive(t: String, c: CType, member: String): Option[String] =
     primitiveBody(t, c, member).map((params, rt, e) =>
@@ -361,10 +386,10 @@ private[backend] trait Tables extends Satisfied:
     def of(params: List[Atom.Var], rhs: Rhs, rt: CType) =
       val res: Atom.Var = Atom.Var("r", rt)
       (params, rt, Expr.Let(res, rhs, Expr.Ret(res)))
-    val binary = (op: PrimOp, rt: CType) => of(List(self, other), Rhs.Prim(op, List(self, other)), rt)
+    val binary = (op: PrimOp, rt: CType) => of(List(self, other), located(op, List(self, other)), rt)
     val runtime = (f: String, as: List[Atom.Var]) => of(as, Rhs.Call(f, as, runtime = true), CType.Boxed)
 
-    /** On an integer type, every check: the position is the caller's (`fx_arith_at`, [[Arith.site]]). */
+    /** On an integer type, every check, at the position the caller passes ([[Tables.at]]). */
     def entry(op: PrimOp) = c match
       case _: CType.Int => PrimOp.Checked(op, "", true, op == PrimOp.Div || op == PrimOp.Rem)
       case _            => op
@@ -374,11 +399,11 @@ private[backend] trait Tables extends Satisfied:
         Some((List(n), c, Expr.Ret(n)))
       case ("fromI64", _) if numeric =>
         val n: Atom.Var = Atom.Var("n", CType.Int(64, signed = true))
-        Some(of(List(n), Rhs.Prim(entry(PrimOp.Convert), List(n)), c))
-      case ("negate", _) if numeric => Some(of(List(self), Rhs.Prim(entry(PrimOp.Neg), List(self)), c))
+        Some(of(List(n), located(entry(PrimOp.Convert), List(n)), c))
+      case ("negate", _) if numeric => Some(of(List(self), located(entry(PrimOp.Neg), List(self)), c))
       case (name, _) if numeric && Arith.unchecked(name, c, "").isDefined =>
         val params = if name.endsWith("Negate") then List(self) else List(self, other)
-        Arith.unchecked(name, c, "").map(op => of(params, Rhs.Prim(op, params), c))
+        Arith.unchecked(name, c, "").map(op => of(params, located(op, params), c))
       case (op, _) if numeric && Tables.arithmetic.contains(op) => Some(binary(entry(Tables.arithmetic(op)), c))
       case ("eq", CType.Boxed)                                  =>
         Some(of(List(self, other), Rhs.Call("fx_str_eq", List(self, other), runtime = true), CType.Bool))
@@ -413,9 +438,10 @@ object Tables:
   private val arithmetic =
     Map("add" -> PrimOp.Add, "sub" -> PrimOp.Sub, "mul" -> PrimOp.Mul, "div" -> PrimOp.Div, "rem" -> PrimOp.Rem)
 
-  /** The members of `Numeric` whose table entry on an integer type checks its range. */
-  private[backend] val checkedMembers: Set[String] =
-    arithmetic.keySet ++ Set("negate", "fromI64", "wrappingDiv", "wrappingRem", "saturatingDiv")
+  /** A table entry's position parameter (Rule CM4.6): where a check of the entry that fails reports. */
+  private[backend] val at: Atom.Var = Atom.Var("at", CType.Position)
+
+  private val arithmeticEffects = Set("Overflow", "DivideByZero")
 
   /** The (capability, member) pairs that are one binary primitive operation on a scalar. */
   private[backend] val scalarBinary: Map[(String, String), PrimOp] =
