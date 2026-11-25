@@ -37,8 +37,14 @@ The tree-sitter grammar and queries live in
 [`editors/tree-sitter-fixed`](https://github.com/Constructive-Programming/fixed/tree/main/editors/tree-sitter-fixed).
 Neovim support is being prepared for `nvim-treesitter`; Helix support is a
 `languages.toml` plus `runtime/queries/fixed/` addition. Both use the same
-grammar and query set. The grammar parses all `examples/*.fixed` with zero
-`ERROR`/`MISSING` nodes.
+grammar and query set. The grammar parses every program of the repository
+(the examples, the benchmarks, the prelude and the compiler's test programs)
+with zero `ERROR`/`MISSING` nodes, and the Pygments lexer reads them without an
+error token (`editors/check.sh`).
+
+All highlighters colour the reserved words of the grammar as keywords and the
+primitive types (`u8` … `u64`, `i8` … `i64`, `f32`, `f64`, `bool`, `char`) as
+types.
 
 ## Pygments
 

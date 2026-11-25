@@ -16,11 +16,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -59,7 +79,19 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
+          "named": true
+        },
+        {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
           "named": true
         },
         {
@@ -67,7 +99,15 @@
           "named": true
         },
         {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -130,11 +170,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -275,6 +335,10 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "effect_decl",
           "named": true
         },
@@ -291,7 +355,23 @@
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -354,11 +434,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -394,11 +494,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -501,31 +621,7 @@
       "required": true,
       "types": [
         {
-          "type": "ascription_expression",
-          "named": true
-        },
-        {
-          "type": "binary_expression",
-          "named": true
-        },
-        {
-          "type": "forall_expr",
-          "named": true
-        },
-        {
-          "type": "let_expr",
-          "named": true
-        },
-        {
-          "type": "postfix_expression",
-          "named": true
-        },
-        {
           "type": "prop_decl",
-          "named": true
-        },
-        {
-          "type": "unary_expression",
           "named": true
         },
         {
@@ -644,6 +740,10 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "effect_decl",
           "named": true
         },
@@ -660,7 +760,23 @@
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -730,11 +846,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -769,11 +905,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -1006,11 +1162,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -1052,11 +1228,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -1111,6 +1307,10 @@
         },
         {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "paren_pattern",
           "named": true
         },
         {
@@ -1417,11 +1617,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -1475,11 +1695,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -1514,7 +1754,15 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
+          "named": true
+        },
+        {
+          "type": "handle_expr",
           "named": true
         },
         {
@@ -1522,7 +1770,19 @@
           "named": true
         },
         {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -1574,6 +1834,10 @@
         },
         {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "paren_pattern",
           "named": true
         },
         {
@@ -1671,6 +1935,10 @@
           "named": true
         },
         {
+          "type": "paren_pattern",
+          "named": true
+        },
+        {
           "type": "primitive_type",
           "named": true
         },
@@ -1734,7 +2002,15 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
+          "named": true
+        },
+        {
+          "type": "handle_expr",
           "named": true
         },
         {
@@ -1742,7 +2018,15 @@
           "named": true
         },
         {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -1826,7 +2110,19 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
+          "named": true
+        },
+        {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
           "named": true
         },
         {
@@ -1834,7 +2130,15 @@
           "named": true
         },
         {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -1928,6 +2232,10 @@
             "named": true
           },
           {
+            "type": "paren_pattern",
+            "named": true
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -1963,11 +2271,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -1998,11 +2326,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -2046,6 +2394,10 @@
         },
         {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "paren_pattern",
           "named": true
         },
         {
@@ -2096,11 +2448,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -2150,7 +2522,23 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
+          "named": true
+        },
+        {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
           "named": true
         },
         {
@@ -2159,6 +2547,10 @@
         },
         {
           "type": "match_cases",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -2210,7 +2602,15 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
+          "named": true
+        },
+        {
+          "type": "handle_expr",
           "named": true
         },
         {
@@ -2218,11 +2618,23 @@
           "named": true
         },
         {
+          "type": "if_expr",
+          "named": true
+        },
+        {
           "type": "is_bound",
           "named": true
         },
         {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -2399,6 +2811,10 @@
           "named": true
         },
         {
+          "type": "paren_pattern",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -2438,11 +2854,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -2451,6 +2887,65 @@
         },
         {
           "type": "unary_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "paren_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "char",
+          "named": true
+        },
+        {
+          "type": "data_variant_pattern",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "list_pattern",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "paren_pattern",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "struct_pattern",
+          "named": true
+        },
+        {
+          "type": "tuple_pattern",
+          "named": true
+        },
+        {
+          "type": "unit",
+          "named": true
+        },
+        {
+          "type": "wildcard",
           "named": true
         }
       ]
@@ -2486,6 +2981,10 @@
         },
         {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "paren_pattern",
           "named": true
         },
         {
@@ -2532,15 +3031,7 @@
           "named": true
         },
         {
-          "type": "do_expr",
-          "named": true
-        },
-        {
           "type": "field_access",
-          "named": true
-        },
-        {
-          "type": "handle_expr",
           "named": true
         },
         {
@@ -2548,19 +3039,7 @@
           "named": true
         },
         {
-          "type": "if_expr",
-          "named": true
-        },
-        {
-          "type": "lambda",
-          "named": true
-        },
-        {
           "type": "list_expression",
-          "named": true
-        },
-        {
-          "type": "match_expr",
           "named": true
         },
         {
@@ -2653,11 +3132,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -2716,11 +3215,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -2866,6 +3385,10 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "effect_decl",
           "named": true
         },
@@ -2882,7 +3405,23 @@
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -3068,11 +3607,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -3103,11 +3662,31 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
           "named": true
         },
         {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -3151,6 +3730,10 @@
         },
         {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "paren_pattern",
           "named": true
         },
         {
@@ -3269,6 +3852,26 @@
       "multiple": false,
       "required": true,
       "types": [
+        {
+          "type": "do_expr",
+          "named": true
+        },
+        {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
+          "type": "match_expr",
+          "named": true
+        },
         {
           "type": "postfix_expression",
           "named": true
@@ -3469,7 +4072,15 @@
           "named": true
         },
         {
+          "type": "do_expr",
+          "named": true
+        },
+        {
           "type": "forall_expr",
+          "named": true
+        },
+        {
+          "type": "handle_expr",
           "named": true
         },
         {
@@ -3477,11 +4088,23 @@
           "named": true
         },
         {
+          "type": "if_expr",
+          "named": true
+        },
+        {
           "type": "is_bound",
           "named": true
         },
         {
+          "type": "lambda",
+          "named": true
+        },
+        {
           "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         },
         {
@@ -3559,7 +4182,7 @@
     },
     "children": {
       "multiple": true,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "field_decl",

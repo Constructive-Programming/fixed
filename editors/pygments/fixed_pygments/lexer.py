@@ -118,7 +118,7 @@ class FixedLexer(RegexLexer):
             ),
             (r"\b\d[\d_]*\b", Number.Integer),
 
-            # Reserved words. 35 in v0.4.16, plus the contextual
+            # Reserved words. 35 in v0.4.17, plus the contextual
             # ``assume``/``strict`` handled above.
             (
                 words(
@@ -192,8 +192,17 @@ class FixedLexer(RegexLexer):
                 r"(\.)(\s*)([a-z_][A-Za-z0-9_]*)",
                 bygroups(Punctuation, Whitespace, Name.Attribute),
             ),
+            (
+                words(
+                    ("u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "bool", "char"),
+                    prefix=r"\b",
+                    suffix=r"\b",
+                ),
+                Keyword.Type,
+            ),
             (r"\b([a-z_][A-Za-z0-9_]*)(?=\s*\()", Name.Function),
             (r"\b[A-Z][A-Za-z0-9_]*\b", Name.Class),
+            (r"[a-z_][A-Za-z0-9_]*", Name),
 
             # Operators and punctuation.
             (r"->|=>|\|>|<-", Operator),

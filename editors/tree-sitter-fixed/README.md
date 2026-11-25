@@ -4,8 +4,9 @@ Tree-sitter grammar and editor queries for the
 [Fixed programming language](https://fixed.constructive.dev).
 
 The grammar is tuned for editor highlighting and navigation, not for
-conformance. The Scala compiler remains the reference parser. All
-`examples/*.fixed` parse with zero `ERROR`/`MISSING` nodes.
+conformance. The Scala compiler remains the reference parser. Every program
+of the repository parses with zero `ERROR`/`MISSING` nodes
+(`../check.sh`).
 
 ## Use
 

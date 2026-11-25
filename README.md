@@ -365,4 +365,4 @@ See [`docs/plans/implementation-plan.md`](docs/plans/implementation-plan.md) for
 
 ## License
 
-TBD
+Copyright 2026 Constructive Programming. Licensed under the Apache License, Version 2.0 ([`LICENSE`](LICENSE)).

@@ -22,7 +22,8 @@ path = "editors/tree-sitter-fixed"
 ```
 
 Bump the SHA when the grammar changes; the registry and users then get a
-reproducible grammar.
+reproducible grammar. The pin can only name a commit made before it, and Zed
+fetches it from GitHub, so it resolves once that commit is pushed.
 
 ## What it provides
 

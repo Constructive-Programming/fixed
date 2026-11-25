@@ -64,24 +64,23 @@ data Color:
             (call_suffix
               (postfix_expression
                 (boolean))
-              (postfix_expression
-                (lambda
-                  (lambda_params
-                    (lambda_param
+              (lambda
+                (lambda_params
+                  (lambda_param
+                    (identifier))
+                  (lambda_param
+                    (identifier))
+                  (lambda_param
+                    (identifier)))
+                (block_tail
+                  (binary_expression
+                    (postfix_expression
                       (identifier))
-                    (lambda_param
-                      (identifier))
-                    (lambda_param
-                      (identifier)))
-                  (block_tail
                     (binary_expression
                       (postfix_expression
                         (identifier))
-                      (binary_expression
-                        (postfix_expression
-                          (identifier))
-                        (postfix_expression
-                          (identifier))))))))))
+                      (postfix_expression
+                        (identifier)))))))))
         (fn_decl_no_params
           (identifier)
           (is_bound
@@ -95,9 +94,9 @@ data Color:
     (type_identifier)
     (data_body
       (data_block
-        (postfix_expression
+        (variant
           (type_identifier))
-        (postfix_expression
+        (variant
           (type_identifier))))))
 
 ==================
@@ -138,24 +137,23 @@ fn run() -> () with Fail of String =
           (type_identifier)
           (of_arg
             (type_identifier)
-            (postfix_expression
-              (handle_expr
-                (postfix_expression
+            (handle_expr
+              (postfix_expression
+                (type_identifier)
+                (field_access
+                  (identifier)
+                  (call_suffix
+                    (postfix_expression
+                      (string)))))
+              (handler_clauses
+                (handler_clause
                   (type_identifier)
-                  (field_access
-                    (identifier)
-                    (call_suffix
-                      (postfix_expression
-                        (string)))))
-                (handler_clauses
-                  (handler_clause
-                    (type_identifier)
-                    (identifier)
-                    (handler_param
-                      (identifier))
-                    (block_tail
-                      (postfix_expression
-                        (unit)))))))))))))
+                  (identifier)
+                  (handler_param
+                    (identifier))
+                  (block_tail
+                    (postfix_expression
+                      (unit))))))))))))
 
 ==================
 Match and contextual keywords
@@ -186,25 +184,24 @@ fn sort(xs: C is Sequencing + Sized of (A is Ord)) -> C is Sorted =
       (identifier))
     (block_tail
       (block
-        (postfix_expression
-          (match_expr
-            (postfix_expression
-              (identifier))
-            (match_cases
-              (match_case
-                (or_pattern
-                  (list_pattern))
-                (block_tail
-                  (postfix_expression
-                    (number))))
-              (match_case
-                (or_pattern
-                  (list_pattern
-                    (identifier)
-                    (rest_pattern)))
-                (block_tail
-                  (postfix_expression
-                    (identifier))))))))))
+        (match_expr
+          (postfix_expression
+            (identifier))
+          (match_cases
+            (match_case
+              (or_pattern
+                (list_pattern))
+              (block_tail
+                (postfix_expression
+                  (number))))
+            (match_case
+              (or_pattern
+                (list_pattern
+                  (identifier)
+                  (rest_pattern)))
+              (block_tail
+                (postfix_expression
+                  (identifier)))))))))
   (fn_decl
     (identifier)
     (fn_params

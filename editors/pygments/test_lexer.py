@@ -1,0 +1,53 @@
+"""Corpus test for the Fixed lexer: every program of the repository lexes
+without an Error token. Run from anywhere: python3 editors/pygments/test_lexer.py
+"""
+
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+
+from pygments.token import Error, Keyword, Name, Operator  # noqa: E402
+
+from fixed_pygments.lexer import FixedLexer  # noqa: E402
+
+CORPUS = ["examples", "bench/runtime", "compiler/src/main/resources/stdlib", "compiler/src/test/fixed/modes"]
+
+
+def corpus():
+    for d in CORPUS:
+        assert list((ROOT / d).glob("*.fixed")), f"no .fixed file in {ROOT / d}"
+    return sorted(p for d in CORPUS for p in (ROOT / d).glob("*.fixed"))
+
+
+def tokens(source):
+    return [(t, v) for t, v in FixedLexer().get_tokens(source) if v.strip()]
+
+
+def test_corpus_has_no_error_tokens():
+    bad = {}
+    for f in corpus():
+        errors = [v for t, v in tokens(f.read_text()) if t is Error]
+        if errors:
+            bad[str(f.relative_to(ROOT))] = len(errors)
+    assert not bad, f"Error tokens: {bad}"
+
+
+def test_names_and_primitive_types():
+    assert tokens("let total = count") == [
+        (Keyword, "let"),
+        (Name, "total"),
+        (Operator, "="),
+        (Name, "count"),
+    ]
+    for prim in ("u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "bool", "char"):
+        assert tokens(f"x: {prim}")[-1] == (Keyword.Type, prim), prim
+    assert tokens("u64x")[0] == (Name, "u64x")
+
+
+if __name__ == "__main__":
+    test_corpus_has_no_error_tokens()
+    test_names_and_primitive_types()
+    print(f"pygments: {len(corpus())} files, no Error token")

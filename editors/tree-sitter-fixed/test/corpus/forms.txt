@@ -1,0 +1,171 @@
+==================
+One-line member bodies
+==================
+
+data One: Only
+cap Named: fn name -> String
+
+---
+
+(source_file
+  (data_decl
+    (type_identifier)
+    (data_body
+      (variant
+        (type_identifier))))
+  (cap_decl
+    (type_identifier)
+    (decl_block
+      (fn_decl_no_params
+        (identifier)
+        (type_identifier)))))
+
+==================
+Parenthesised patterns
+==================
+
+fn g(p: (u64, u64)) -> u64 = match p:
+    ((a), (7)) => a
+    _ => 0
+
+---
+
+(source_file
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (primitive_type
+          (identifier))
+        (primitive_type
+          (identifier))))
+    (primitive_type
+      (identifier))
+    (block_tail
+      (match_expr
+        (postfix_expression
+          (identifier))
+        (match_cases
+          (match_case
+            (or_pattern
+              (tuple_pattern
+                (paren_pattern
+                  (identifier))
+                (paren_pattern
+                  (number))))
+            (block_tail
+              (postfix_expression
+                (identifier))))
+          (match_case
+            (or_pattern
+              (wildcard))
+            (block_tail
+              (postfix_expression
+                (number)))))))))
+
+==================
+Chained call in an inline if branch
+==================
+
+fn f(p: T, n: u64) -> String =
+    if n == 0: p.show().concat(" ")
+    else: f(p, n - 1)
+
+---
+
+(source_file
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (type_identifier))
+      (fn_param
+        (identifier)
+        (primitive_type
+          (identifier))))
+    (type_identifier)
+    (block_tail
+      (block
+        (if_expr
+          (binary_expression
+            (postfix_expression
+              (identifier))
+            (postfix_expression
+              (number)))
+          (block_tail
+            (postfix_expression
+              (identifier)
+              (field_access
+                (identifier)
+                (call_suffix))
+              (field_access
+                (identifier)
+                (call_suffix
+                  (postfix_expression
+                    (string))))))
+          (block_tail
+            (postfix_expression
+              (identifier)
+              (call_suffix
+                (postfix_expression
+                  (identifier))
+                (binary_expression
+                  (postfix_expression
+                    (identifier))
+                  (postfix_expression
+                    (number)))))))))))
+
+==================
+One-element tuple is not a tuple
+:error
+==================
+
+fn f() -> T = (1,)
+
+---
+
+
+
+==================
+Three-element tuple is not a tuple
+:error
+==================
+
+fn f(p: T) -> T = match p:
+    (a, b, c) => a
+
+---
+
+
+
+==================
+Unary operator on a block expression
+==================
+
+fn f(x: bool) -> bool = !if x: false else: true
+
+---
+
+(source_file
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (primitive_type
+          (identifier))))
+    (primitive_type
+      (identifier))
+    (block_tail
+      (unary_expression
+        (if_expr
+          (postfix_expression
+            (identifier))
+          (block_tail
+            (postfix_expression
+              (boolean)))
+          (block_tail
+            (postfix_expression
+              (boolean))))))))

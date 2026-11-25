@@ -4,9 +4,14 @@ Public install page:
 [fixed.constructive.dev/editors.html](https://fixed.constructive.dev/editors.html).
 
 Six artifacts, each scoped to one ecosystem. They share the lexical surface of
-`spec/syntax_grammar.ebnf` (v0.4.16): `//` comments, `"…"` strings, `'…'` chars,
-decimal integers/floats with `_` separators, 35 reserved words, and the
-contextual words `assume` and `strict`.
+`spec/syntax_grammar.ebnf` (v0.4.17): `//` comments, `"…"` strings, `'…'` chars,
+decimal integers/floats with `_` separators, 35 reserved words, the
+contextual words `assume` and `strict`, and the primitive types (`u8` … `u64`,
+`i8` … `i64`, `f32`, `f64`, `bool`, `char`), coloured as types.
+
+All of `editors/` is under the Apache License 2.0 (`LICENSE` in each artifact),
+except the three headers in `tree-sitter-fixed/src/tree_sitter/`, which are
+tree-sitter's, under its MIT licence (`LICENSE` beside them).
 
 | Artifact | Ecosystem | Entry point |
 |---|---|---|
@@ -37,7 +42,7 @@ contextual words `assume` and `strict`.
 | Target | Status |
 |---|---|
 | VS Code Marketplace / Open VSX | Extension is packaged in `vscode/`; publish pending. |
-| Zed extension registry | Extension is scaffolded in `zed/`; registry PR pending. Pin the grammar `commit` before publishing. |
+| Zed extension registry | Extension is scaffolded in `zed/`; registry PR pending. The grammar `commit` is pinned (`zed/README.md`). |
 | nvim-treesitter | Parser and queries are ready; parser PR pending. |
 | Helix | Queries are ready; language/grammar PR pending. |
 | Pygments core | Local lexer works; core PR deferred by Pygments’ community-size expectation. |
@@ -68,12 +73,36 @@ evaluated on the build-definition classpath.
 - `queries/tags.scm` — definitions plus call/module references for
   `tree-sitter tags` and symbol navigation.
 - `test/corpus/core.txt` — corpus cases for functions, caps/data,
-  effects/handlers, and match/contextual keywords.
+  effects/handlers, and match/contextual keywords; `test/corpus/forms.txt` —
+  one-line member bodies, parenthesised patterns, an inline `if` branch, and
+  the tuple forms that are not tuples.
 
 `tree-sitter.json` records the schema-supported `highlights`, `locals`, and
 `tags`; folds, indents, and textobjects are discovered by filename in Neovim
 and Helix. The Zed extension has its own copies under `zed/languages/fixed/`
 because Zed's capture set differs from Neovim/Helix.
+
+## Checks
+
+`editors/check.sh` is the test that keeps the grammars true to the language.
+It lexes every program of the repository (`examples/`, `bench/runtime/`, the
+prelude, `compiler/src/test/fixed/modes/`) with the Pygments lexer and fails on
+an `Error` token (`pygments/test_lexer.py`), and with the tree-sitter CLI it
+checks that `src/` is what `grammar.js` generates, runs the corpus tests,
+compiles every query file and parses the same programs, failing on an `ERROR`
+or `MISSING` node. A tool that is absent is skipped with a `SKIP` line. None of
+these programs is a negative test (the build compiles and runs all of them),
+so none is excluded. It is a script because it needs Python, the tree-sitter
+CLI and a C compiler, which the sbt build does not:
+
+```sh
+TREE_SITTER=/path/to/tree-sitter editors/check.sh   # or tree-sitter on PATH
+```
+
+The committed `src/` was generated with tree-sitter CLI 0.26.13 (0.27.2
+generates the same files). A change to `spec/syntax_grammar.ebnf` asks for a
+change under `editors/` in the same commit (`.claude/hooks/doc-sync-check.sh`,
+tested by `.claude/hooks/test-doc-sync-check.sh`), or the line `Editors: none`.
 
 ## Smoke tests
 
@@ -85,9 +114,9 @@ PYTHONPATH=editors/pygments python3 -c \
    print(highlight(open("examples/01_basics.fixed").read(), FixedLexer(), Terminal256Formatter()))'
 
 # Pygments as a registered plugin
-python3 -m venv --system-site-packages /tmp/fixed-venv
-/tmp/fixed-venv/bin/pip install --no-deps -e editors/pygments
-/tmp/fixed-venv/bin/python -m pygments -l fixed -f html -O nowrap examples/01_basics.fixed
+python3 -m venv --system-site-packages editors/.venv
+editors/.venv/bin/pip install --no-deps -e editors/pygments
+editors/.venv/bin/python -m pygments -l fixed -f html -O nowrap examples/01_basics.fixed
 
 # highlight.js
 npm install --no-save highlight.js
@@ -126,7 +155,14 @@ Laika grammars scope them as keywords wherever the reserved token appears.
 `fip(...)`. The tree-sitter grammar encodes the contexts in the grammar, so
 those words remain identifiers outside them.
 
-The tree-sitter grammar is tuned for highlighting, not conformance. All 11
-`examples/*.fixed` parse with zero `ERROR`/`MISSING` nodes, and the corpus tests
-cover the main declaration, effect, handler, and pattern forms. The real parser
-remains the Scala compiler.
+The tree-sitter grammar is tuned for highlighting, not conformance. Every
+program of the repository parses with zero `ERROR`/`MISSING` nodes
+(`check.sh`), and the corpus tests cover the main declaration, effect, handler,
+and pattern forms. The real parser remains the Scala compiler.
+
+A tuple is a pair (`spec/type_system.md` Rule 5.12): `(e,)` and tuples of three
+or more, which the compiler reads only to report `T031`, are left as an
+`ERROR` node; parameter lists and `of (A, B, C)` parse. Block statements are
+not separated by the newline in this grammar, so `f(x)(y)` at the start of a
+statement reads as two statements (an `ERROR` in an inline `if` branch followed
+by `else:`); no program of the repository has that form.

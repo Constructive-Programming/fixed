@@ -6,6 +6,9 @@
 #      and the commit message does not carry the acknowledgment "Docs: none".
 #   2. Some but not all existing doc roots are staged, and the message does
 #      not carry the acknowledgment "Tandem: ok".
+#   3. spec/syntax_grammar.ebnf is staged but nothing under editors/ (the
+#      highlighters follow the grammar), and the message does not carry the
+#      acknowledgment "Editors: none".
 #
 # Exit 2 feeds stderr back to Claude as the block reason (Claude Code hook
 # contract); exit 0 lets the command proceed.
@@ -68,6 +71,14 @@ if [ -n "${touched_roots# }" ] && [ -n "${missing_roots# }" ] \
 - doc roots are not updated in tandem: touched[$touched_roots ] missing[$missing_roots ]"
 fi
 
+# 3. The grammar without the editor grammars that follow it.
+if printf '%s\n' "$staged" | grep -qx 'spec/syntax_grammar.ebnf' \
+   && ! printf '%s\n' "$staged" | grep -q '^editors/' \
+   && ! printf '%s' "$cmd" | grep -qi 'editors:[[:space:]]*none'; then
+  reasons="$reasons
+- spec/syntax_grammar.ebnf is staged but nothing under editors/ (the highlighters follow the grammar; editors/check.sh tests them)"
+fi
+
 if [ -n "$reasons" ]; then
   {
     echo "doc-sync: commit held so documentation and specifications stay in alignment (CLAUDE.md)"
@@ -76,9 +87,9 @@ if [ -n "$reasons" ]; then
     echo "Per CLAUDE.md every change must keep docs/, spec/ and site/ (the Laika"
     echo "sources for fixed.constructive.dev) in alignment. Either stage the missing"
     echo "updates now, or — only after verifying no update is needed — acknowledge it"
-    echo "in the commit message with \"Docs: none\" (no doc update needed) or"
-    echo "\"Tandem: ok\" (partial doc-root update is intentional) and retry the same"
-    echo "command."
+    echo "in the commit message with \"Docs: none\" (no doc update needed),"
+    echo "\"Tandem: ok\" (partial doc-root update is intentional) or \"Editors: none\""
+    echo "(the grammar change does not reach editors/) and retry the same command."
   } >&2
   exit 2
 fi
