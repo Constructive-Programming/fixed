@@ -63,6 +63,12 @@ every other one keeps its instructions and counters
 its string), and `temps` from 2.33 to 1.19 (no `Box3` frame cell; what
 is left is mostly checked arithmetic).
 
+Since then, a builder proved unable to abort no longer writes the
+marker of a hole it fills later (`spec/memory_management.md` §7.1).
+No counter moves; instructions fall by 0.8% to 1.8% in the six
+programs that build through holes (`shared_map` the most)
+([`docs/baselines/runtime-2026-11-25-hole-markers.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-hole-markers.md)).
+
 Where a C program allocates, glibc's `malloc` and `free` dominate its
 instructions. So the instruction ratio flatters Fixed. Read the cycle
 ratio, as above, and the wall ratio in the full tables.
