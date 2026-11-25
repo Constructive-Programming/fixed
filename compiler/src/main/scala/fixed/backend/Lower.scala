@@ -22,17 +22,17 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * built is lowered per instance. Constructs beyond the current milestone are `B005`, and so is a
   * cell with a reference beyond its header's reference map (`refMapLimit`). Calls with a receiver
   * or a qualifier are in [[Methods]], abortive operations and `handle` in [[Handlers]], `match` in
-  * [[Cases]]. With `paramImmediates`, an instance of a parameterised type at known arguments may be
-  * an immediate ([[Immediates]]). With `scalar`, a cell that is only read is not built, after
+  * [[Cases]]. An instance of a parameterised type at known arguments may be an immediate, and one
+  * whose arguments mention a type parameter is laid out by its arguments' witnesses at run time
+  * ([[Immediates]], [[Accessors]]). With `scalar`, a cell that is only read is not built, after
   * fusion ([[ScalarReplace]]).
   */
 final class Lower(
     private[backend] val unit: CompilationUnit,
     chosen: Set[(String, String)] = Set.empty,
     fusion: Boolean = true,
-    private[backend] val paramImmediates: Boolean = false,
     scalar: Boolean = true
-) extends Cases, Immediates, Methods, Handlers, Fusion, Arith, ScalarReplace:
+) extends Cases, Immediates, Accessors, Methods, Handlers, Fusion, Arith, ScalarReplace:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
 
@@ -116,7 +116,9 @@ final class Lower(
   private val frame = scala.util.DynamicVariable(Map.empty[SymbolId, Type])
 
   /** Every function instance built so far, including copies and table entries requested after [[program]]. */
-  def functions: List[Fn] = fns.values.toList
+  def functions: List[Fn] =
+    fns.mapValuesInPlace((_, f) => opened(f))
+    fns.values.toList
 
   private[backend] def functionNamed(name: String): Fn = fns(name)
 
@@ -135,7 +137,8 @@ final class Lower(
       if fusion then fuse()
       fns.values.foreach(refMapLimit)
       if scalar then scalarReplace()
-      if problems.isEmpty then Right(fns.values.toList) else Left(problems.toList)
+      val all = functions
+      if problems.isEmpty then Right(all) else Left(problems.toList)
 
   /** A cell of `f` with a reference in a slot its header's reference map cannot mark is `B005`. */
   private def refMapLimit(f: Fn): Unit =
@@ -580,8 +583,10 @@ final class Lower(
       built.map { _ =>
         baselines += name
         val f = fns(name)
-        val used = Core.freeVars(f.body) ++ (f.params ++ Core.lets(f.body).map(_._1)).flatMap(Core.witnessOf) ++
-          Core.witnessOf(Atom.Var("result", f.ret))
+        val used = openDeps(
+          Core.freeVars(f.body) ++ (f.params ++ Core.lets(f.body).map(_._1)).flatMap(Core.witnessOf) ++
+            Core.witnessOf(Atom.Var("result", f.ret))
+        )
         val kept = if recursed(name) then all else all.filter((_, p) => hiddenOf(p).exists(used))
         fns(name) = f.copy(params = kept.flatMap((_, p) => hiddenOf(p)) ++ f.params.drop(hidden.size))
         kept
@@ -733,7 +738,8 @@ final class Lower(
   private[backend] def ctype(t: Type, span: Span): CType =
     Scalars.scalar(t).getOrElse(t match
       /** Pointer or immediate: Rule CM3.5 as [[Immediates]] applies it to the data type. */
-      case _ if isStringType(t) || dataOf(t).isDefined             => immediate(t).getOrElse(CType.Boxed)
+      case _ if isStringType(t) || dataOf(t).isDefined =>
+        immediate(t).orElse(openData(t).map(_ => CType.Slot(instanceWitness(t).name))).getOrElse(CType.Boxed)
       case _ if isTypeParam(t)                                     => CType.Slot(witnessVar(t).name)
       case _: Type.ArrowType                                       => CType.Boxed
       case Type.CapRef(c, _) if represent.constructor(c).isDefined => CType.Boxed

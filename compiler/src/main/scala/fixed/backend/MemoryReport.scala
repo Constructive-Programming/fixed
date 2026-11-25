@@ -109,8 +109,7 @@ object MemoryReport:
     val handlers = unit.tree.toList.flatMap(Trees.subtrees).collect { case h: Trees.HandleExpr =>
       unit.quantities.flatMap(_.handler(h)).map(k => Value.Obj(List("at" -> at(h.span), "kind" -> Value.Str(kind(k)))))
     }.flatten
-    val data = a.immediates.map { (name, imm, why) =>
-      val layout = imm.fold("cell")(i => s"imm${i.width}")
+    val data = a.immediates.map { (name, layout, why) =>
       Value.Obj(List("type" -> Value.Str(name), "layout" -> Value.Str(layout), "why" -> Value.Str(why)))
     }
     Value.Obj(List("functions" -> Value.Arr(fns), "handlers" -> Value.Arr(handlers), "data" -> Value.Arr(data)))

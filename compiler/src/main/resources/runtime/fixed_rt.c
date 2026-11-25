@@ -532,15 +532,18 @@ void fx_frame_reset(char *mark) {
    A value witness record describes how to handle a 64-bit slot of a type the code cannot see.
    Fields are only ever appended, so emitted code reads each at a fixed offset: `kind` at 0 (1 when
    the slot holds a counted reference, so that it is the slot's reference-map bit), then `dup` at 8,
-   `drop` at 16 and `copy` at 24. `reuse_test`, `evacuate` and `size` have no consumer before region
-   lowering and are not here yet. Every reference is on the heap, so two witnesses give `kind`, `dup`
-   and `drop` for every type: one for immediates and one for heap references. */
+   `drop` at 16, `copy` at 24 and `width` at 32 (the rest width of Rule CM3.6: 1, 2, 4 or 8 bytes).
+   `reuse_test`, `evacuate` and `size` have no consumer before region lowering and are not here yet.
+   Every reference is on the heap, so the family is fixed (Rule CM4.1): `imm1`, `imm2`, `imm4` and
+   `imm8` for an immediate of that width, and `ref` for a heap reference. Code never builds a
+   witness: it picks one (`fx_w_fit`). */
 
 typedef struct fx_witness {
     int64_t kind;
     void (*dup)(int64_t);
     void (*drop)(int64_t);
     int64_t (*copy)(int64_t);
+    int64_t width;
 } fx_witness;
 
 static void imm_keep(int64_t v) {
@@ -567,8 +570,38 @@ static int64_t ref_copy(int64_t v) {
     return 0;
 }
 
-const fx_witness fx_w_imm = {0, imm_keep, imm_keep, imm_copy};
-const fx_witness fx_w_ref = {1, ref_dup, ref_drop, ref_copy};
+const fx_witness fx_w_imm1 = {0, imm_keep, imm_keep, imm_copy, 1};
+const fx_witness fx_w_imm2 = {0, imm_keep, imm_keep, imm_copy, 2};
+const fx_witness fx_w_imm4 = {0, imm_keep, imm_keep, imm_copy, 4};
+const fx_witness fx_w_imm8 = {0, imm_keep, imm_keep, imm_copy, 8};
+const fx_witness fx_w_ref = {1, ref_dup, ref_drop, ref_copy, 8};
+
+/* ---- width witnesses and accessors (spec/compilation_model.md Rules CM3.5, CM3.7) ----
+
+   Baseline code that holds an instance of a parameterised type whose layout its arguments decide
+   (`Maybe of A`) computes the instance's witness from the witnesses of its fields' types, and
+   reads and builds it through these. All are small and pure, and inlined where the runtime is
+   linked as bitcode. Sizes and offsets are in bytes. A field read (`fx_open_get`) is emitted inline
+   by the compiler, which knows where a cell's payload starts. */
+
+/* The bytes a value of `w`'s type takes inside an immediate: its width, or 9 for a reference, which
+   no immediate holds, so that any sum that includes one exceeds 8. */
+int64_t fx_w_size(const fx_witness *w) { return w->kind ? 9 : w->width; }
+
+int64_t fx_max(int64_t a, int64_t b) { return a > b ? a : b; }
+
+/* The witness of an instance of `size` bytes (tag included, Rule CM3.5): the immediate of the
+   least width that holds it, or `ref` above 8 bytes. A type with no field has size 0 and width 1. */
+const fx_witness *fx_w_fit(int64_t size) {
+    return size <= 1 ? &fx_w_imm1 : size <= 2 ? &fx_w_imm2 : size <= 4 ? &fx_w_imm4 : size <= 8 ? &fx_w_imm8 : &fx_w_ref;
+}
+
+static uint64_t width_mask(int64_t width) { return width >= 8 ? ~(uint64_t)0 : ((uint64_t)1 << (8 * width)) - 1; }
+
+/* `bits` with the slot `v` stored at byte `at`, narrowed to `width` bytes (Rule CM3.6). */
+int64_t fx_imm_put(int64_t bits, int64_t v, int64_t at, int64_t width) {
+    return (int64_t)((uint64_t)bits | (((uint64_t)v & width_mask(width)) << (8 * at)));
+}
 
 /* ---- capability tables built at run time (spec/compilation_model.md Rule CM4.2) ---- */
 

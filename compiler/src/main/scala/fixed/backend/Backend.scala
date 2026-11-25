@@ -23,7 +23,7 @@ final case class Analysed(
     fips: Map[String, fixed.ast.Trees.Fip],
     spans: String => Span,
     typeClones: Map[String, (String, String)] = Map.empty,
-    immediates: List[(String, Option[CType.Imm], String)] = Nil,
+    immediates: List[(String, String, String)] = Nil,
     arithmetic: Option[(Long, Long)] = None
 )
 

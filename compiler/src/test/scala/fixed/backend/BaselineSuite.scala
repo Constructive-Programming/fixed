@@ -105,7 +105,11 @@ class BaselineSuite extends munit.FunSuite:
     assertEquals(w.ctype, CType.Witness)
     assertEquals(last.params.tail.map(_.ctype), List(CType.Boxed, CType.Slot(w.name)))
     assertEquals(last.ret, CType.Slot(w.name))
-    val variables = Core.lets(fns.named("swap").body).map(_._1.ctype)
+
+    /** The variables that hold values of the program (lowering types them), not the sizes and
+      * offsets of the tuple's layout, which its witnesses give ([[Accessors]]).
+      */
+    val variables = Core.lets(fns.named("swap").body).map(_._1).filter(v => lower.types.contains(v.name)).map(_.ctype)
     assert(variables.count(_.slot) >= 2, variables)
     assert(!variables.exists { case _: CType.Int | _: CType.Float | CType.Bool => true; case _ => false }, variables)
 
@@ -162,7 +166,12 @@ class BaselineSuite extends munit.FunSuite:
     assert(body.exists { case Rhs.CallTable(`t`, 0, _, _) => true; case _ => false }, body)
     assert(!Core.callees(join.body).exists(_.contains("foldLeft")), Core.callees(join.body))
     assert(lower.baselines("mapOptional"), lower.baselines)
-    assertEquals(fns.named("mapOptional").ret, CType.Boxed, "`Optional.none` is typed apart: the callee chooses")
+
+    /** The callee's `Maybe of B`, laid out by `B`'s witness ([[Accessors]]), not the caller's choice `w.is.<n>`. */
+    assert(
+      fns.named("mapOptional").ret match { case CType.Slot(w) => w.startsWith("w.of."); case _ => false },
+      s"`Optional.none` is typed apart: the callee chooses: ${fns.named("mapOptional").ret}"
+    )
 
   test("count and sum over `is Folding of ...` have one version each, called at three list types"):
     val (lower, fns) = Program("anonymous", BaselineSuite.anonymous).lowered()

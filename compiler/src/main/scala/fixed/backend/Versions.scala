@@ -343,6 +343,7 @@ final class Versions(
       case Rhs.Catch(f, as) if byName.contains(f)       => call(f, as, at)(Rhs.Catch(_, _))
       case Rhs.Call("fx_abort_payload", _, true)        => (rhs, Own.shared)
       case Rhs.Call(Methods.cloneCell, _, true)         => (rhs, Own.shared)
+      case Rhs.Call(Accessors.openGet, _, true)         => (rhs, Own.shared)
       case Rhs.Call(_, _, true) | _: Rhs.Prim           => (rhs, Own.all)
       case Rhs.Con(tag, fs)                             =>
         val made = construct(x, fs, at)

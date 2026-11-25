@@ -138,9 +138,10 @@ final class EmitLLVM(
     */
   private def rhs(x: Var, r: Rhs, label: Label, tail: Option[Fn]): Option[Label] =
     r match
-      case Rhs.Move(a)        => move(x, a); Some(label)
-      case Rhs.Prim(op, args) => Some(prim(x, op, args, label))
-      case c: Rhs.Call        => call(x, c); Some(label)
+      case Rhs.Move(a)                                              => move(x, a); Some(label)
+      case Rhs.Prim(op, args)                                       => Some(prim(x, op, args, label))
+      case c @ Rhs.Call(f, _, true) if EmitLLVM.slotted.contains(f) => Some(accessor(x, c, label))
+      case c: Rhs.Call                                              => call(x, c); Some(label)
       case Rhs.Catch(f, args) => call(x, Rhs.Call(f, args, runtime = false)); Some(label)
       case Rhs.If(c, t, f)    =>
         val n = ids.next()
@@ -158,7 +159,8 @@ final class EmitLLVM(
         val n = ids.next()
 
         /** Pointer or immediate: the scrutinee's Core type. An immediate's tag is its low byte, or
-          * 0 with one variant (Rule CM3.5); a cell's is the `i16` after its count ([[tag16]]).
+          * 0 with one variant (Rule CM3.5); a cell's is the `i16` after its count ([[tag16]]); a
+          * slot's is either, as its witness says ([[openTag]]).
           */
         val tag = v.tpe match
           case CType.Imm(_, true) =>
@@ -166,6 +168,7 @@ final class EmitLLVM(
             line(s"  %tag.$n = zext i8 %tagb.$n to i32")
             s"%tag.$n"
           case CType.Imm(_, false) => "0"
+          case CType.Slot(w)       => if cases.sizeIs == 1 then "0" else openTag(v, w, n)
           case _                   =>
             line(s"  %tagp.$n = getelementptr inbounds i8, ptr ${operand(v)}, i64 ${header(v) - 8}")
             line(s"  %tagh.$n = load i16, ptr %tagp.$n")
@@ -297,6 +300,27 @@ final class EmitLLVM(
       line(s"  %${x.name} = phi ${EmitLLVM.llType(x.ctype)} ${results.mkString(", ")}")
       at
     }
+
+  /** The tag of `v`, a slot of an instance whose layout its witness `w` decides (Rule CM3.7): its
+    * low byte if the witness is an immediate's, else the `i16` of the cell it points to.
+    */
+  private def openTag(v: Atom, w: String, n: Int): String =
+    line(s"  %otk.$n = load i64, ptr ${operand(Var(w, CType.Witness))}")
+    line(s"  %otr.$n = icmp ne i64 %otk.$n, 0")
+    line(s"  br i1 %otr.$n, label %otc.$n, label %oti.$n")
+    line(s"oti.$n:")
+    line(s"  %oti.$n.t = and i64 ${operand(v)}, 255")
+    line(s"  %oti.$n.v = trunc i64 %oti.$n.t to i32")
+    line(s"  br label %otj.$n")
+    line(s"otc.$n:")
+    line(s"  %otc.$n.c = inttoptr i64 ${operand(v)} to ptr")
+    line(s"  %otc.$n.p = getelementptr inbounds i8, ptr %otc.$n.c, i64 ${header(v) - 8}")
+    line(s"  %otc.$n.h = load i16, ptr %otc.$n.p")
+    line(s"  %otc.$n.v = zext i16 %otc.$n.h to i32")
+    line(s"  br label %otj.$n")
+    line(s"otj.$n:")
+    line(s"  %tag.$n = phi i32 [ %oti.$n.v, %oti.$n ], [ %otc.$n.v, %otc.$n ]")
+    s"%tag.$n"
 
   /** `x = c`, an immediate, built from variant `c.tag`'s `c.fields` (Rule CM3.5): the tag in the low byte if
     * `x`'s type is tagged, then each field zero-extended from its own type (an immediate field is
@@ -464,6 +488,52 @@ final class EmitLLVM(
         line(s"  call void @$f($argList)")
         aliases(x.name) = "0"
       else line(s"  %${x.name} = call $ret @$f($argList)")
+
+  /** `x = c`, a call of an accessor that takes slots ([[EmitLLVM.slotted]]), starting in block
+    * `label`; the block emission continues in.
+    */
+  private def accessor(x: Var, c: Rhs.Call, label: Label): Label =
+    val n = ids.next()
+    val args = c.args.zip(EmitLLVM.slotted(c.fn)).zipWithIndex.map { case ((a, slot), i) =>
+      if slot then slotted(operand(a), a.tpe, s"$n.$i") else s"ptr ${operand(a)}"
+    }
+    val end =
+      if c.fn == Accessors.openGet then
+        openField(x, args, c.args, n)
+        Label(s"ofj.$n")
+      else
+        line(s"  %${x.name}.s = call i64 @${c.fn}(${args.mkString(", ")})")
+        label
+    narrow(x, s"%${x.name}.s")
+    end
+
+  /** `%x.s = fx_open_get(obj, w, at, width, slot)` (`args` as typed operands, `atoms` as given): the
+    * field of `width` bytes at byte `at` of the slot, zero-extended, if the witness `w` is an
+    * immediate's, else payload slot `slot` of the cell, past its header ([[header]]).
+    */
+  private def openField(x: Var, args: List[String], atoms: List[Atom], n: Int): Unit =
+    val List(obj, w, at, width, _) = args: @unchecked
+    val slot = atoms(4) match
+      case Atom.IntC(v, _) => v.toInt
+      case a               => sys.error(s"internal: a field read of an open instance at slot $a")
+    line(s"  %ofk.$n = load i64, ${w}")
+    line(s"  %ofr.$n = icmp ne i64 %ofk.$n, 0")
+    line(s"  br i1 %ofr.$n, label %ofc.$n, label %ofi.$n")
+    line(s"ofi.$n:")
+    line(s"  %ofi.$n.a = shl ${at}, 3")
+    line(s"  %ofi.$n.s = lshr ${obj}, %ofi.$n.a")
+    line(s"  %ofi.$n.w = shl ${width}, 3")
+    line(s"  %ofi.$n.u = sub i64 64, %ofi.$n.w")
+    line(s"  %ofi.$n.m = lshr i64 -1, %ofi.$n.u")
+    line(s"  %ofi.$n.v = and i64 %ofi.$n.s, %ofi.$n.m")
+    line(s"  br label %ofj.$n")
+    line(s"ofc.$n:")
+    line(s"  %ofc.$n.c = inttoptr ${obj} to ptr")
+    line(s"  %ofc.$n.p = getelementptr inbounds i8, ptr %ofc.$n.c, i64 ${header(atoms.head) + 8 * slot}")
+    line(s"  %ofc.$n.v = load i64, ptr %ofc.$n.p")
+    line(s"  br label %ofj.$n")
+    line(s"ofj.$n:")
+    line(s"  %${x.name}.s = phi i64 [ %ofi.$n.v, %ofi.$n ], [ %ofc.$n.v, %ofc.$n ]")
 
   /** `x = c`, a call of a user function. A baseline version takes and returns a value of parameter
     * type as a slot (Rule CM3.3(1)): an argument of known type is widened into it, and a result
@@ -704,8 +774,10 @@ object EmitLLVM:
   /** A basic block's label: `name:` starts the block, `%name` branches to it. */
   final private case class Label(name: String)
 
-  /** The runtime's value witness record `fx_witness`: `kind`, then `dup`, `drop` and `copy` code at 8, 16 and 24. */
-  private val witnessRecord = "{ i64, ptr, ptr, ptr }"
+  /** The runtime's value witness record `fx_witness`: `kind`, then `dup`, `drop` and `copy` code at
+    * 8, 16 and 24, and `width` at 32.
+    */
+  private val witnessRecord = "{ i64, ptr, ptr, ptr, i64 }"
   private val (witnessDup, witnessDrop) = (8, 16)
 
   private val always = List(
@@ -718,8 +790,16 @@ object EmitLLVM:
     "declare ptr @fx_frame_alloc(i32, i32, i64)",
     "declare ptr @fx_frame_alloc_bare(i32, i32, i64)",
     "declare void @fx_frame_reset(ptr)",
+    s"declare i64 @${Accessors.immPut}(i64, i64, i64, i64)",
     "@fx_frame_top = external global ptr"
   )
+
+  /** The accessors of Rule CM3.7 that take and return slots: each argument but a witness is widened
+    * into its slot and the result narrowed out of one ([[Accessors.immPut]], and [[Accessors.openGet]], which
+    * is emitted inline).
+    */
+  private val slotted =
+    Map(Accessors.immPut -> List(true, true, true, true), Accessors.openGet -> List(true, false, true, true, true))
 
   /** A user function's LLVM name, quoted: instance names carry type arguments. */
   private def user(name: String): String = s"@\"fx_u_$name\""

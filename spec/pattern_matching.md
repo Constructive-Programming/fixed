@@ -387,7 +387,7 @@ The compiler's `MatchDesugar` pass (per `docs/plans/implementation-plan.md` Phas
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4, match desugarer row.
 
-Dispatch reads the variant from the value's representation. A cell's tag is unique in the link unit, so a `match` on a cell subtracts the type's base, a link-time constant, before it switches (`spec/compilation_model.md` Rule CM8.8, `spec/memory_management.md` Rule PR3.1). An immediate has no cell: its tag is the low byte of the slot, and a single-variant type has no tag (`spec/compilation_model.md` Rule CM3.5). In generic code, where an instance of a parameterised type may be an immediate or a cell depending on its argument witnesses, the `match` reads the variant through the type's accessor `T.variant(x, witnesses)` (`spec/compilation_model.md` Rule CM3.7).
+Dispatch reads the variant from the value's representation. A cell's tag is unique in the link unit, so a `match` on a cell subtracts the type's base, a link-time constant, before it switches (`spec/compilation_model.md` Rule CM8.8, `spec/memory_management.md` Rule PR3.1). An immediate has no cell: its tag is the low byte of the slot, and a single-variant type has no tag (`spec/compilation_model.md` Rule CM3.5). In generic code, where an instance of a parameterised type may be an immediate or a cell depending on its argument witnesses, the `match` reads the variant through the type's accessor `T.variant(x, witnesses)` (`spec/compilation_model.md` Rule CM3.7): the low byte of the slot if the instance's witness is an immediate's, else the cell's tag.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 6 and 8.
 

@@ -90,8 +90,8 @@ private[backend] trait Tables extends Satisfied:
           entryFns = table.entries.map(_._1).filter(_.nonEmpty)
           _ <- (entryFns ++ entryFns.flatMap(e => Core.callees(functionNamed(e).body))).distinct.map(functionNamed)
             .collectFirst {
-              case f if (Core.freeVars(f.body) -- f.params).nonEmpty =>
-                s"`${f.name}` needs ${(Core.freeVars(f.body) -- f.params).map(_.name).mkString(", ")}, which it does not take"
+              case f if (freeWitnessed(f.body) -- f.params).nonEmpty =>
+                s"`${f.name}` needs ${(freeWitnessed(f.body) -- f.params).map(_.name).mkString(", ")}, which it does not take"
             }.toLeft(())
         yield Atom.DynTable(table, captures)
       }
@@ -311,19 +311,27 @@ private[backend] trait Tables extends Satisfied:
       val (ws, params) = fn.params.splitAt(hiddenParams(g).fold(0)(_.size))
       val moved = own.zip(args).filter((p, a) => p != a)
       val movedHidden = ws.filter(w => moved.exists((p, _) => hiddenOf(p).contains(w)))
-      val fixed = movedHidden.zip(hiddenAt(movedHidden, moved.map(_._1), moved.map(_._2))).toMap
+      val fixedAt = movedHidden.zip(hiddenAt(movedHidden, moved.map(_._1), moved.map(_._2)))
+      val fixed = fixedAt.toMap
       val (entries, captured) = capturing.value
       val callbacks = params.drop(1)
       val inCapOrder =
         if variantOrder.isEmpty then callbacks
         else callbacks.indices.map(i => callbacks(variantOrder.indexOf(i))).toList
       val result: Atom.Var = Atom.Var("r", fn.ret)
-      val call = Rhs.Call(g, ws.map(w => fixed.getOrElse(w, w)) ++ params, runtime = false)
+      val call = Rhs.Call(g, ws ++ params, runtime = false)
       val entryParams = table :: ws.filterNot(w => fixed.contains(w) || captured.contains(w)) ++ params.take(1) ++
         inCapOrder
-      val loaded = captured.zipWithIndex.filter((v, _) => ws.contains(v) && !fixed.contains(v)).foldRight(
-        Expr.Let(result, call, Expr.Ret(result))
-      ) { case ((v, i), body) => Expr.Let(v, Rhs.Field(table, Layout.captured(entries, i)), body) }
+
+      /** The fixed witnesses are bound by name, so that the layout witnesses computed from them are too ([[Accessors]]). */
+      val bound = fixedAt.foldRight(Expr.Let(result, call, Expr.Ret(result)))((wa, body) =>
+        Expr.Let(wa._1, Rhs.Move(wa._2), body)
+      )
+      val layouts = openDeps((result :: entryParams).flatMap(Core.witnessOf).toSet)
+      val loaded =
+        captured.zipWithIndex.filter((v, _) => (ws.contains(v) || layouts(v)) && !fixed.contains(v)).foldRight(bound) {
+          case ((v, i), body) => Expr.Let(v, Rhs.Field(table, Layout.captured(entries, i)), body)
+        }
       Fn(name, entryParams, fn.ret, loaded)
     }
 

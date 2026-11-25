@@ -47,7 +47,7 @@ flowchart TD
         direction TB
 
         CheckImm{"Immediate?\nno reference, fits 64 bits\n(Rule MM3.3, CM3.5)"}
-        ActImm["Immediate: not an allocation\nIn its 64-bit slot, no cell, no header, no count\nBuilt where no field takes its layout from a type argument;\nfor instances at known arguments only where no baseline version is reached (17503b5)"]
+        ActImm["Immediate: not an allocation\nIn its 64-bit slot, no cell, no header, no count\nAt known arguments in every version; in a baseline version\nlaid out by the arguments' witnesses (Rule CM3.7)"]
 
         CheckNone{"Quantity 0 / demand 0?"}
         ActErased["Class: Erased\nType-level only\nNo runtime bytes (demand-0 parameters erased)"]

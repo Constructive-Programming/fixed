@@ -102,7 +102,7 @@ class SpecialiseSuite extends munit.FunSuite:
     assertEquals(Built(roomy, "outer").calls(Built(roomy, "inner")).size, 1, "the baseline passes its witness on")
     val tight = nested.at(Built(roomy, "outer").size)
     assertEquals(Built(tight, "inner").outcome, List("i64" -> "larger than B"))
-    assertEquals(Built(tight, "outer[i64]").calls(Built(tight, "inner")).map(_.head), List(Atom.StaticWitness("imm")))
+    assertEquals(Built(tight, "outer[i64]").calls(Built(tight, "inner")).map(_.head), List(Atom.StaticWitness("imm8")))
 
   test("a fip body forces the clones it requests, whatever the budget, uncharged"):
     val a = Program(

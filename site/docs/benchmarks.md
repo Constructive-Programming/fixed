@@ -69,6 +69,17 @@ No counter moves; instructions fall by 0.8% to 1.8% in the six
 programs that build through holes (`shared_map` the most)
 ([`docs/baselines/runtime-2026-11-25-hole-markers.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-hole-markers.md)).
 
+Since then, a baseline version holds a small value of a parameterised
+type (`Maybe of A`) as an immediate too, laid out by the witnesses of
+its arguments (`spec/compilation_model.md` Rule CM3.7), instead of
+making every such value a heap cell as soon as one baseline version
+is reached. The default mode does not move. With `--no-specialise`,
+`pairs` runs 40% fewer instructions and allocates 1,010,006 cells
+instead of 1,872,006; `generic_sum` runs 9.8% more, because its two
+instantiations now pass two different witnesses and `clang` no longer
+removes their witness calls
+([`docs/baselines/runtime-2026-11-25-width.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-width.md)).
+
 Where a C program allocates, glibc's `malloc` and `free` dominate its
 instructions. So the instruction ratio flatters Fixed. Read the cycle
 ratio, as above, and the wall ratio in the full tables.

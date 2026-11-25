@@ -8,16 +8,15 @@ import fixed.core.{SymbolId, Type, render}
   * whose fields hold no reference and whose tag (one byte when it has more than one variant) plus
   * the fields of its largest variant, each at its rest width (Rule CM3.6), fit 8 bytes. A field
   * whose declared type mentions a type parameter takes its width from the type argument: in code
-  * that knows the arguments (a clone, a monomorphic function), and only with [[paramImmediates]],
-  * the instance (`Tuple of (u32, u32)`, `Maybe of u8`) is classified at them; elsewhere it is a cell.
-  * A baseline version holding `Maybe of A` would need `A`'s width, which the witnesses `imm` and
-  * `ref` do not carry (the witnesses `imm1` to `imm8` and the accessors of Rule CM3.7 are not
-  * built), so it treats every instance as a cell: [[Specialise]] keeps [[paramImmediates]] on only
-  * for a program whose code reached from `main` has no baseline version, where every instance's
-  * layout is the one its arguments give it (Rule CM3.4). An instance is keyed by its arguments with
-  * every tuple spelled as `Tuple of (..)`, so that `(u8, u8)` and `Tuple of (u8, u8)` agree. An
-  * instance that holds an instance of its own data type, however deep (`Maybe of Maybe of u8`), is a
-  * cell, as a recursive type is: conservative, and the same wherever the instance is classified from.
+  * that knows the arguments (a clone, a monomorphic function), the instance (`Tuple of (u32, u32)`,
+  * `Maybe of u8`) is classified at them. Where an argument mentions a type parameter of the code
+  * (`Maybe of A` in a baseline version), the instance is [[openData]] if some arguments could make
+  * it an immediate: its layout is then the one its arguments' witnesses give it at run time
+  * ([[Accessors]], Rule CM3.7), by the same rule, so clones and baseline versions agree (Rule CM3.4).
+  * An instance is keyed by its arguments with every tuple spelled as `Tuple of (..)`, so that
+  * `(u8, u8)` and `Tuple of (u8, u8)` agree. A data type that its own fields' declared types reach
+  * ([[recursive]]) is a cell at any arguments; a type that is not, nested in itself (`Maybe of Maybe
+  * of u8`), is classified at each level, as its witnesses would be.
   */
 private[backend] trait Immediates:
   this: Lower =>
@@ -27,9 +26,6 @@ private[backend] trait Immediates:
     */
   private val classified = mutable.LinkedHashMap.empty[(SymbolId, List[Type]), (Option[CType.Imm], String)]
 
-  /** Whether an instance was made an immediate at its arguments, which only [[paramImmediates]] allows. */
-  def widened: Boolean = classified.exists { case ((_, args), (imm, _)) => args.nonEmpty && imm.isDefined }
-
   /** The types and instances being classified, outermost first: a cell to those they reach, which
     * makes every recursive type one; and the shallowest of them that a classification under way met
     * again. A result that met one above itself depends on where it was reached from, and is not kept.
@@ -37,10 +33,15 @@ private[backend] trait Immediates:
   private val classifying = mutable.ArrayBuffer.empty[(SymbolId, List[Type])]
   private val met = mutable.ArrayBuffer.empty[Int]
 
-  /** The data types and instances classified, by name, each with its layout if it is an immediate and why. */
-  def immediates: List[(String, Option[CType.Imm], String)] =
+  /** The data types and instances classified, by name, each with its layout (`imm1` to `imm8`,
+    * `cell`, or `witness` for a type whose arguments' witnesses decide it, [[openData]]) and why.
+    */
+  def immediates: List[(String, String, String)] =
     classified.toList.map { case ((d, args), (imm, why)) =>
-      (if args.isEmpty then symbols(d).name else symbols.render(Type.TypeRef(d, args)), imm, why)
+      val open = args.isEmpty && parameterised(d) &&
+        least(d, symbols.typeParamsOf(d).toList.map(Type.TypeRef(_, Nil))).exists(_ <= 8)
+      val layout = imm.fold(if open then "witness" else "cell")(i => s"imm${i.width}")
+      (if args.isEmpty then symbols(d).name else symbols.render(Type.TypeRef(d, args)), layout, why)
     }.sortBy(_._1)
 
   /** The immediate layout of `t`, if `t` is a data type (a tuple too, not an unfold layer) that is an immediate. */
@@ -49,12 +50,65 @@ private[backend] trait Immediates:
       case _: Type.Layer => None
       case _             =>
         dataOf(t).flatMap { (d, args) =>
-          val at = if paramImmediates && parameterised(d) && known(t) then args.map(tuplesNamed) else Nil
+          val at = if parameterised(d) && known(t) then args.map(tuplesNamed) else Nil
           classify(d, at)._1
         }
 
-  /** `t` as a data type with its arguments if its values are cells: not an immediate. */
-  protected def cellData(t: Type): Option[(SymbolId, List[Type])] = dataOf(t).filter(_ => immediate(t).isEmpty)
+  /** `t` as a data type with its arguments if its values are cells: not an immediate, nor an open instance. */
+  protected def cellData(t: Type): Option[(SymbolId, List[Type])] =
+    dataOf(t).filter(_ => immediate(t).isEmpty && openData(t).isEmpty)
+
+  /** `t` as a parameterised data type with its arguments, every tuple spelled as `Tuple`, if an
+    * argument mentions a type parameter and some arguments there would make `t` an immediate: its
+    * layout is then decided at run time by the witnesses of its fields' types ([[Accessors]]).
+    */
+  protected def openData(t: Type): Option[(SymbolId, List[Type])] =
+    t match
+      case _: Type.Layer => None
+      case _ if known(t) => None
+      case _             =>
+        dataOf(t).map((d, args) => (d, args.map(tuplesNamed))).filter((d, args) =>
+          parameterised(d) && least(d, args).exists(_ <= 8)
+        )
+
+  /** The least size in bytes of `d` at `args` over every layout their type parameters can have, each
+    * of which takes at least 1 byte; none where a field is always a reference or `d` is [[recursive]].
+    */
+  private def least(d: SymbolId, args: List[Type]): Option[Int] =
+    val variants = symbols.variantsOf(d).toList
+    if variants.isEmpty || variants.sizeIs > 256 || recursive(d) then None
+    else
+      val sums = variants.map(v => all(fieldTypes(d, args, v.id).map(leastWidth)).map(_.sum))
+      all(sums).map(s => (if variants.sizeIs > 1 then 1 else 0) + s.max)
+
+  /** The least rest width of a value of type `t`: 1 for a type parameter, else its width, if it can be an immediate. */
+  private def leastWidth(t: Type): Option[Int] =
+    if isTypeParam(t) then Some(1)
+    else
+      Scalars.scalar(
+        t
+      ).orElse(immediate(t)).flatMap(Layout.width).orElse(openData(t).flatMap(least.tupled).map(rounded))
+
+  private def all[A](xs: List[Option[A]]): Option[List[A]] = Option.when(xs.forall(_.isDefined))(xs.flatten)
+
+  /** The width of an immediate of `size` bytes: 1, 2, 4 or 8. */
+  private def rounded(size: Int): Int = List(1, 2, 4, 8).find(_ >= size).getOrElse(8)
+
+  /** Whether data type `d` is reached by the declared types of its own fields, through other data types too. */
+  private def recursive(d: SymbolId): Boolean =
+    def named(e: SymbolId): Set[SymbolId] =
+      symbols.variantsOf(e).flatMap(v => symbols.fieldsOf(v.id)).flatMap(f => referenced(f.info, e)).toSet
+    recursion.getOrElseUpdate(d, Core.fix(named(d))(seen => seen ++ seen.flatMap(named)).contains(d))
+  private val recursion = mutable.Map.empty[SymbolId, Boolean]
+
+  /** The type symbols `t` names, `Self` as `self`, a tuple as the prelude's `Tuple`. */
+  private def referenced(t: Type, self: SymbolId): List[SymbolId] =
+    val here = t match
+      case Type.TypeRef(s, _) => List(s)
+      case Type.SelfType(_)   => List(self)
+      case Type.TupleType(_)  => dataOf(t).map(_._1).toList
+      case _                  => Nil
+    here ++ t.children.flatMap(referenced(_, self))
 
   /** Whether a field of `d` has a declared type that mentions a type parameter. */
   private def parameterised(d: SymbolId): Boolean =
@@ -81,9 +135,11 @@ private[backend] trait Immediates:
       }
     )
 
-  /** Whether data type `e` is being classified (at any arguments, so that classifying stops), noted in [[met]]. */
+  /** Whether [[recursive]] data type `e` is being classified (at any arguments, so that classifying
+    * stops), noted in [[met]]. A type that is not recursive reaches only types that do not reach it.
+    */
   private def again(e: SymbolId): Boolean =
-    val i = classifying.indexWhere(_._1 == e)
+    val i = if recursive(e) then classifying.indexWhere(_._1 == e) else -1
     if i >= 0 then met(met.size - 1) = met.last.min(i)
     i >= 0
 

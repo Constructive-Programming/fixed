@@ -35,23 +35,7 @@ object Specialise:
       fusion: Boolean = true,
       scalar: Boolean = true
   ): Either[List[Diagnostic], Result] =
-    val narrow = () => rounds(budget, Lower(unit, _, fusion, false, scalar))
-    if budget == 0 then narrow()
-    else
-      rounds(budget, Lower(unit, _, fusion, true, scalar)) match
-        case Right(r) if !r.lower.widened || monomorphic(r) => Right(r)
-        case _                                              => narrow()
-
-  /** Whether `main` reaches no baseline version (which may take no witness) and no function that
-    * takes or loads one: then an instance of a parameterised type can be an immediate at its
-    * arguments ([[Immediates]]) with no code to see it as a cell. Else, if one was made one, the
-    * program is lowered again without.
-    */
-  private def monomorphic(r: Result): Boolean =
-    val byName = r.fns.map(f => f.name -> f).toMap
-    Core.reach(Set("main"), byName).flatMap(byName.get).forall(f =>
-      !r.lower.baselines(f.name) && !(f.params ++ Core.lets(f.body).map(_._1)).exists(_.ctype == CType.Witness)
-    )
+    rounds(budget, Lower(unit, _, fusion, scalar))
 
   /** The rounds, from no key chosen to the first that chooses nothing new, each lowered by
     * `lowering` with the keys chosen so far.

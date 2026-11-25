@@ -89,7 +89,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
       "fx_str_cmp",
       "fx_str_concat",
       "fx_str_eq"
-    )
+    ) ++ Accessors.runtime
 
   def run(): MemoryTable =
     fixpoint()
@@ -148,9 +148,10 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     private def right(x: Atom.Var, rhs: Rhs, ex: Set[Escape], last: Boolean): Map[String, Set[Escape]] =
       val where = spans(x.name)
       rhs match
-        case Rhs.Move(a)                      => flows(List(a), ex)
-        case Rhs.Field(o, _)                  => flows(List(o), ex)
-        case Rhs.Con(_, fs)                   => flows(fs, ex + Escape.Field(x.name))
+        case Rhs.Move(a)                               => flows(List(a), ex)
+        case Rhs.Field(o, _)                           => flows(List(o), ex)
+        case Rhs.Call(Accessors.openGet, o :: _, true) => flows(List(o), ex)
+        case Rhs.Con(_, fs)                            => flows(fs, ex + Escape.Field(x.name))
         case Rhs.Reuse(cell, _, fs, _)        => merge(flows(List(cell), ex), flows(fs, ex + Escape.Field(x.name)))
         case Rhs.Closure(code, cs, exclusive) =>
           val keeps = List(code, exclusive).filter(_.nonEmpty).exists(param(_, 0) == ParamEscape.Unbounded)

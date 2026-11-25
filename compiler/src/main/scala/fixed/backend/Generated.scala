@@ -192,7 +192,8 @@ private[backend] trait Generated:
     val ws = hidden(args :+ newElem)
     derivedKinds(name) = (Fusion.Kind.Map, data)
     instance(name) {
-      val (x, f) = (typed(fresh("x", CType.Boxed), Type.TypeRef(data, args), span), fresh("f", CType.Boxed))
+      val self = Type.TypeRef(data, args)
+      val (x, f) = (typed(fresh("x", ctype(self, span)), self, span), fresh("f", CType.Boxed))
       val elemParam = symbols.typeParamsOf(data).lastOption.map(Type.TypeRef(_, Nil))
       val newSelf = selfType(data, args.dropRight(1) :+ newElem)
       val recurse =
@@ -219,7 +220,8 @@ private[backend] trait Generated:
         }
       else
         val branches = perVariant(data, args, x, span)(rebuilt(data, leaf, out, span))
-        Fn(name, ws ++ List(x, f), CType.Boxed, switch(x, branches, CType.Boxed))
+        val rt = ctype(out, span)
+        Fn(name, ws ++ List(x, f), rt, switch(x, branches, rt))
     }
 
   /** Whether `data`'s `unfold` and `map` run as a loop ([[inOrder]]): it has a variant without
@@ -495,7 +497,10 @@ private[backend] trait Generated:
                 val param = fresh("e", ctype(e.in, span))
                 closure(List(param), e.build(param)(Expr.Ret(_)), ctype(e.out, span)) { c =>
                   val (map, ws) = member(f, ts.init :+ e.in, Some(e.out))((a, b) => derivedMap(f, a, b, span))
-                  bound(Rhs.Call(map, ws ++ List(v, c), runtime = false), CType.Boxed)(k)
+                  bound(
+                    Rhs.Call(map, ws ++ List(v, c), runtime = false),
+                    ctype(Type.TypeRef(f, ts.init :+ e.out), span)
+                  )(k)
                 }
           )
         }
@@ -595,14 +600,18 @@ private[backend] trait Generated:
       case _                                             => Var("w.R", CType.Witness)
 
   /** The witness of type `t` where the code being lowered runs: the witness parameter of a type
-    * parameter, else the static witness of a known type (every value that is not an immediate is on
-    * the heap). Pointer or immediate: `t`'s Core type. A scalar and an immediate data value
-    * ([[CType.Imm]]) are not counted and get `imm`, whose `dup` and `drop` do nothing and whose
+    * parameter, the witness computed on entry for an open instance ([[Accessors]]), else the static
+    * witness of a known type (every value that is not an immediate is on the heap). Pointer or
+    * immediate: `t`'s Core type. A scalar and an immediate data value ([[CType.Imm]]) are not
+    * counted and get `imm1` to `imm8` by their width, whose `dup` and `drop` do nothing and whose
     * reference-map bit is 0, so baseline code copies the slot's 64 bits; a cell gets `ref`.
     */
   protected def witnessAtom(t: Type): Atom =
     if isTypeParam(t) then witnessVar(t)
-    else Atom.StaticWitness(if ctype(t, Span.NoSpan).counted then "ref" else "imm")
+    else if openData(t).isDefined then instanceWitness(t)
+    else
+      val c = ctype(t, Span.NoSpan)
+      Atom.StaticWitness(if c.counted then "ref" else s"imm${Layout.width(c).getOrElse(8)}")
 
   /** The hidden witness parameters of a generated member at `types`: one per type parameter they
     * mention, in order of first occurrence. Empty for a member at concrete types.

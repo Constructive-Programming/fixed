@@ -1,0 +1,28 @@
+// A loop whose every step builds, nests, matches and swaps small instances of parameterised types in
+// generic functions (`Tuple of (bool, bool)`, `Maybe of Tuple of (bool, bool)`, `Maybe of bool`):
+// each is an immediate in a clone and in a baseline version alike, laid out there by the witnesses of
+// its arguments (`Accessors`, Rule CM3.7), so the loop allocates nothing in any mode (`WidthSuite`
+// pins it, with a clone budget so small that baseline versions meet the values clones build).
+use std.io.Console
+
+fn swap(p: Tuple of (A, B)) -> Tuple of (B, A) = (p.second, p.first)
+
+fn nest(a: A, b: B) -> Maybe of Tuple of (A, B) = Maybe.Just((a, b))
+
+fn get(m: Maybe of Tuple of (A, B), d: Tuple of (A, B)) -> Tuple of (A, B) = match m:
+    Maybe.Just(v) => v
+    Maybe.Nothing => d
+
+fn bump(m: Maybe of A, n: u64) -> u64 with Overflow = match m:
+    Maybe.Just(_) => n + 1
+    Maybe.Nothing => n
+
+fn step(n: u64) -> u64 with Overflow =
+    let t = swap(get(nest(n % 2 == 0, n % 3 == 0), (false, false)))
+    let m = if n % 5 == 0: Maybe.Nothing else: Maybe.Just(n % 7 == 0)
+    bump(m, (if t.first: 1 else: 0) + (if t.second: 2 else: 0))
+
+fn spin(n: u64, acc: u64) -> u64 with Overflow + Diverge = if n == 0: acc else: spin(n - 1, acc + step(n))
+
+fn main() -> () with Console + Overflow + Diverge =
+    Console.printLine(spin(100000, 0).show())

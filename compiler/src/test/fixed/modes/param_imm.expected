@@ -13,3 +13,4 @@ Tuple(3, 4) Just(9)
 true false
 true false
 7 100
+9 Just(Just(4))

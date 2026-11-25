@@ -40,9 +40,11 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * not only that it is in the IR.
     *
     * Every benchmark reads its sizes from its `.input`, one `readSize` per line; with
-    * `--no-specialise` each calls `Result.fold` on the parsed line through its table, one witness
-    * call: 2 in the benchmarks whose input has two lines, 1 in `acc_loop`, `bintrees`, `inversions`,
-    * `rbset`, `strings`, `temps` and `tree_twice`.
+    * `--no-specialise` each calls `Result.fold` on the parsed line through its table, two witness
+    * calls: the fold's, and the drop of the parsed value, a `Parsed of (E, A)` whose layout its
+    * arguments' witnesses decide in the baseline version ([[Accessors]]): 4 in the benchmarks whose
+    * input has two lines, 2 in `acc_loop`, `bintrees`, `inversions`, `rbset`, `strings`, `temps`
+    * and `tree_twice`.
     *
     * Fused sites ([[Fusion]], Rule 7.4.b.1) build no list, and their loops
     * are built at the site's types in every mode, so they call no witness. A consumer (a function
@@ -75,7 +77,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `inversions`: 2 × 5,000 to build the keys, 3 × 5,000 for the `para`, and 1 per element of
     * every rest its step folds, 5,000 × 4,999 / 2. `pairs`: per round `map` copies the shared `xs`,
     * a failed test per cell, 200 × 5,000; calls 2 × 5,000, and per round 3 per element (`map` 1,
-    * two folds 1 each) and 1 per `Just` folded, 4,285 of the 5,000 (`i % 7 != 0`): 200 × (15,000 + 4,285).
+    * two folds 1 each), 1 per `Maybe` folded, which the baseline `fold` drops through its witness
+    * (an immediate, `imm8`), and 1 per `Just` folded, 4,285 of the 5,000 (`i % 7 != 0`):
+    * 200 × (20,000 + 4,285).
     * `tree_twice`: `map` copies the shared tree, a failed test per node, 1,000,000; with
     * `--no-specialise` per node 1 call for `map` and 1 for each of the two folds (its `unfold`'s
     * step is inlined, as in `bintrees`).
@@ -85,25 +89,25 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * of which n − 1 are taken without a test by default.
     */
   private val reuseSites = Map(
-    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
-    "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "records" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
+    "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
+    "records" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
+    "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
     "shared_map" ->
-      (List(0L, 0L, 200L * 10000, 0L), List(0L, 0L, 200L * 10000, 2 + 2 * 10000L + 200L * 2 * 10000 + 10000)),
-    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 1L)),
-    "points" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 2 + 2 * 5000L + 200L * 2 * 5000)),
-    "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
-    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "closures" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2 + 16L * 2 + 200000L * 16)),
-    "generic_sum" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2 + 4 * 10000L + 200L * 6 * 10000)),
-    "inversions" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1 + 5 * 5000L + 5000L * 4999 / 2)),
-    "pairs" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 2 + 2 * 5000L + 200L * 19285)),
-    "rbset" -> (List(199999L, 6083040L, 0L, 0L), List(0L, 6283039L, 0L, 1L)),
-    "strings" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 1L)),
-    "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 1 + 3 * 1000000L))
+      (List(0L, 0L, 200L * 10000, 0L), List(0L, 0L, 200L * 10000, 4 + 2 * 10000L + 200L * 2 * 10000 + 10000)),
+    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
+    "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 2L)),
+    "points" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 4 + 2 * 5000L + 200L * 2 * 5000)),
+    "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
+    "closures" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4 + 16L * 2 + 200000L * 16)),
+    "generic_sum" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4 + 4 * 10000L + 200L * 6 * 10000)),
+    "inversions" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2 + 5 * 5000L + 5000L * 4999 / 2)),
+    "pairs" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 4 + 2 * 5000L + 200L * 24285)),
+    "rbset" -> (List(199999L, 6083040L, 0L, 0L), List(0L, 6283039L, 0L, 2L)),
+    "strings" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 2L)),
+    "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 2 + 3 * 1000000L))
   )
 
   /** `dup`s and `drop`s, in the default mode and with `--no-specialise`, of the programs whose
@@ -185,11 +189,10 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   )
 
   /** Allocations a benchmark adds with `--no-specialise`: closures that capture a witness
-    * (`generic_sum`, `total`'s in each of its 400 calls), and cells for the instances of a
-    * parameterised type that the default mode makes immediates (`pairs`: a cell per tuple, 5,000,
-    * and a `Just` for 4,285 of the 5,000 elements a round, `Nothing` being static, 200 × 4,285).
+    * (`generic_sum`, `total`'s in each of its 400 calls). `pairs` adds none: its tuples and
+    * `Maybe`s are immediates in the baseline versions too, laid out by their witnesses ([[Accessors]]).
     */
-  private val noSpecialiseExtra = Map("generic_sum" -> 400L, "pairs" -> (5000L + 200 * 4285))
+  private val noSpecialiseExtra = Map("generic_sum" -> 400L)
 
   /** Frame cells ([[Frames]]) of the benchmarks that place some, in the default mode and with
     * `--no-specialise`; every other benchmark places none (`temps`' `Box3`s, which it placed
@@ -548,9 +551,11 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     check("alias_part", src, "7\n")
 
   /** `q` dies inside a `match` and `r` inside an `if`, each dropped there: the cells built after
-    * them must not reuse theirs. `swap` reuses its own argument's cell.
+    * them must not reuse theirs. `swap` reuses its own argument's cell. With `--no-specialise` its
+    * baseline version holds `Pair of (A, B)` by its arguments' witnesses ([[Accessors]]), only reads
+    * it and builds a new cell; its caller, which lent it the fresh pair, reuses that one instead.
     */
-  test("a cell that dies inside a branch is not reused after it; a generic swap reuses its argument"):
+  test("a cell that dies inside a branch is not reused after it; a generic swap's clone reuses its argument"):
     val src = header + "data Pair of (A, B):\n    P(a: A, b: B)\n\n" +
       "fn swap(p: Pair of (A, B)) -> Pair of (B, A) =\n    match p:\n        Pair.P(x, y) => Pair.P(y, x)\n\n" +
       "fn main() -> () with Console =\n    let q = swap(Pair.P(\"a\".concat(\"b\"), 7))\n" +
@@ -566,15 +571,17 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     )
     assertEquals(
       sites(counts(cellPlain)),
-      List(0L, 1L, 0L, 2L),
-      "--no-specialise: swap reuses the cell once its rc test passes; 2 calls through a witness"
+      List(1L, 0L, 0L, 2L),
+      "--no-specialise: main reuses the pair it lent to swap, without a test; 2 calls through a witness"
     )
 
     /** With the pass, by default `swap`'s clone is inlined and every `Pair` is only read: no cell to
-      * reuse; with `--no-specialise` `swap` is the baseline, no reader, and reuses as before.
+      * reuse; with `--no-specialise` `swap` is the baseline, no reader: it owns the pair, which it
+      * reads through the accessors, drops it through its witness and builds a new cell, so nothing is
+      * reused and it makes 3 witness calls (a baseline version reuses no cell of such a type).
       */
     assertEquals(sites(counts(Mode.Default)), List(0L, 0L, 0L, 0L))
-    assertEquals(sites(counts(Mode.NoSpecialise)), List(0L, 1L, 0L, 2L))
+    assertEquals(sites(counts(Mode.NoSpecialise)), List(0L, 0L, 0L, 3L))
 
   test("an exclusive value captured by a closure called twice is not overwritten (3.4.M6)"):
     val src = cells + "fn twice(f: () -> u64) -> u64 with Overflow = f() + f()\n\n" +
@@ -684,15 +691,6 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val (cloned, shared) = (check("clone_long", src(".clone()"), out), check("clone_none", src(""), out))
     modes.foreach(m => assertEquals(cloned(m).get("allocs"), shared(m).get("allocs"), m))
 
-  test("one baseline version of a generic function runs at String and at i8, freeing every String (Rule CM3.1)"):
-    val src = BaselineSuite.generic
-    val counts = check("generic", src, "cd\n-100\nxy-7\n")
-    assertEquals(counts(Mode.Default).getOrElse("wops", 0L), 0L)
-    assert(counts(Mode.NoSpecialise)("wops") > 0, counts)
-    val plain = ir("generic", src, Mode.NoSpecialise)
-    assert(plain.contains("call i64 @\"fx_u_last\"(ptr @fx_w_ref,"), plain)
-    assert(plain.contains("call i64 @\"fx_u_last\"(ptr @fx_w_imm,"), plain)
-
   test("with room for one clone, one program runs the clone of a function and its baseline version (Rule CM5.6)"):
     val src = header + "fn pick(xs: List of A, d: A) -> A = xs.fold(d, (acc, x) -> x)\n\n" +
       "fn main() -> () with Console =\n    Console.printLine(pick([\"a\".concat(\"b\")], \"c\"))\n" +
@@ -732,8 +730,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       val versions = Native.definitions(plain).keys.filter(n => n == s"@\"fx_u_$f\"" || n.startsWith(s"@\"fx_u_$f["))
       assertEquals(versions.size, 1, s"$f:\n$plain")
     }
-    assert(plain.contains("call i64 @\"fx_u_grow\"(ptr @fx_w_imm, ptr @\"fx_t_u8:Numeric\","), plain)
-    assert(plain.contains("call i64 @\"fx_u_grow\"(ptr @fx_w_imm, ptr @\"fx_t_i64:Numeric\","), plain)
+    assert(plain.contains("call i64 @\"fx_u_grow\"(ptr @fx_w_imm1, ptr @\"fx_t_u8:Numeric\","), plain)
+    assert(plain.contains("call i64 @\"fx_u_grow\"(ptr @fx_w_imm8, ptr @\"fx_t_i64:Numeric\","), plain)
     assert(plain.contains("@\"fx_t_u8:Show\""), plain)
 
   test("one baseline version over an anonymous Folding bound runs at List of String, of u8 and of i64 (4.1.M7c)"):

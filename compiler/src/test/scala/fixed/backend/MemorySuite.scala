@@ -245,7 +245,8 @@ class MemorySuite extends munit.FunSuite:
       "Mixed" -> ("imm8", "7 bytes: tag 0, fields 7"),
       "Inner" -> ("imm8", "8 bytes: tag 0, fields 8"),
       "Choice" -> ("imm4", "3 bytes: tag 1, fields 2"),
-      "Cell" -> ("cell", "field `v` takes its layout from a type argument"),
+      /** At its arguments: no code holds a `Cell of T` (`id` holds a slot of its own type parameter). */
+      "Cell of Pair32" -> ("imm8", "8 bytes: tag 0, fields 8"),
       "List" -> ("cell", "recursive"),
       "Temp" -> ("imm8", "5 bytes: tag 0, fields 5"),
       "Digit" -> ("imm4", "3 bytes: tag 1, fields 2"),
@@ -282,12 +283,12 @@ class MemorySuite extends munit.FunSuite:
       assert(report.contains(entry), s"$entry: ${report.drop(report.indexOf("\"data\""))}")
     }
 
-  /** `modes/param_imm` reaches no baseline version, so an instance of a parameterised type is laid
-    * out at its arguments, one instance spelled `(u8, u8)` or `Tuple of (u8, u8)` alike;
-    * `modes/param_imm_generic` reaches baseline versions of `wrap`, `isJust` and `second`, so in the
-    * default mode too every instance is a cell, as with `--no-specialise`.
+  /** An instance of a parameterised type at known arguments is laid out at them, one instance spelled
+    * `(u8, u8)` or `Tuple of (u8, u8)` alike, whether or not the program reaches baseline versions
+    * (`modes/param_imm_generic` does, in every mode): there the type is laid out by its arguments'
+    * witnesses, the same rule ([[Accessors]]), and the report says `witness`.
     */
-  test("an instance of a parameterised type is an immediate at its arguments only in a monomorphic program"):
+  test("an instance of a parameterised type is an immediate at its arguments, baseline versions or not"):
     val data = (name: String, budget: Int) =>
       val src = java.nio.file.Files.readString(java.nio.file.Path.of(s"compiler/src/test/fixed/modes/$name.fixed"))
       val u = unit(src)
@@ -305,11 +306,19 @@ class MemorySuite extends munit.FunSuite:
       "Maybe of Tuple of (u8, u8)" -> ("imm4", "3 bytes: tag 1, fields 2"),
       "Maybe of u64" -> ("cell", "9 bytes, more than 8"),
       "Tuple of (u64, u64)" -> ("cell", "16 bytes, more than 8"),
-      "Maybe" -> ("cell", "field `value` takes its layout from a type argument")
+      "Maybe of Maybe of u8" -> ("imm4", "3 bytes: tag 1, fields 2")
     ).foreach { case (t, (layout, why)) =>
       val entry = s"""{"type":"$t","layout":"$layout","why":"$why"}"""
       assert(mono.contains(entry), s"$entry: $mono")
     }
-    List("param_imm_generic" -> Versions.budget, "param_imm_generic" -> 0, "param_imm" -> 0).foreach((n, b) =>
-      assert(!data(n, b).contains(" of "), s"$n, budget $b")
-    )
+    List("param_imm_generic" -> Versions.budget, "param_imm_generic" -> 0, "param_imm" -> 0).foreach { (n, b) =>
+      val report = data(n, b)
+      List(
+        "Tuple of (u32, u32)" -> ("imm8", "8 bytes: tag 0, fields 8"),
+        "Maybe of u8" -> ("imm2", "2 bytes: tag 1, fields 1"),
+        "Maybe" -> ("witness", "field `value` takes its layout from a type argument")
+      ).foreach { case (t, (layout, why)) =>
+        val entry = s"""{"type":"$t","layout":"$layout","why":"$why"}"""
+        assert(report.contains(entry), s"$n, budget $b: $entry: $report")
+      }
+    }

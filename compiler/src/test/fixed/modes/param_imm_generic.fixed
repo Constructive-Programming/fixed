@@ -1,8 +1,13 @@
-// Values of `param_imm` where `main` reaches baseline versions: `wrap`, `isJust` and `second` are
-// not cloned (their clones would remove nothing, Rule CM5.4), so their baseline versions build and
-// read `Maybe of A` and `Tuple of (A, B)` as cells, and every instance of a parameterised type is a
-// cell in the whole program (`Immediates`): what known code builds, the baseline versions read
-// (`isJust` and `second` take no witness at all), and the reverse. Each line printed has one right value.
+// Values of `param_imm` that cross between clones and baseline versions. A baseline version holds
+// `Maybe of A`, `Tuple of (A, B)` and `Maybe of Tuple of (A, B)` as slots laid out by the witnesses
+// of `A` and `B` (`Accessors`, Rule CM3.7): an immediate where the arguments make one, a cell
+// otherwise, the layout a clone gives the same instance (Rule CM3.4). Built in a baseline version
+// and read by known code, and the reverse; matched there on both variants; nested; in a list whose
+// cells hold them by their witness's kind; captured by a closure; shown and compared through
+// derived members; with negative signed fields (a baseline version narrows each field it
+// stores), an `f32`, a `bool` and `()`, and at the edges: a `Maybe of u32` of 5 bytes and a
+// `Maybe of u64` of 9 (a cell), a `Maybe of String` (a cell), a tuple of 8 bytes and one of 16.
+// Each line printed has one right value, in every mode.
 use std.io.Console
 
 fn wrap(x: A) -> Maybe of A = Maybe.Just(x)
@@ -15,11 +20,45 @@ fn isJust(m: Maybe of A) -> bool = match m:
 
 fn second(p: Tuple of (A, u32)) -> u32 = p.second
 
+fn swap(p: Tuple of (A, B)) -> Tuple of (B, A) = (p.second, p.first)
+
+fn orElse(m: Maybe of A, d: A) -> A = match m:
+    Maybe.Just(v) => v
+    Maybe.Nothing => d
+
+fn pairUp(a: A, b: B) -> Tuple of (A, B) = (a, b)
+
+fn tiny(a: i8, b: u8) -> Tuple of (i8, u8) = pairUp(a, b)
+
+fn nest(a: A, b: B) -> Maybe of Tuple of (A, B) = Maybe.Just((a, b))
+
+fn unnest(m: Maybe of Tuple of (A, B), d: Tuple of (A, B)) -> Tuple of (A, B) = orElse(m, d)
+
+fn wraps(xs: List of A) -> List of Maybe of A = xs.map((x) -> Maybe.Just(x))
+
+fn later(m: Maybe of A, d: A) -> () -> A = () -> orElse(m, d)
+
+fn shown(x: T is Show) -> String = Maybe.Just(x).show()
+
+fn same(a: T is Eq, b: T) -> bool = Maybe.Just(a) == Maybe.Just(b)
+
 fn orZero(m: Maybe of u8) -> u8 = match m:
     Maybe.Just(v) => v
     Maybe.Nothing => 0
 
+fn none() -> Maybe of u8 = Maybe.Nothing
+
+fn i8s(a: i8) -> i8 = a
+
+fn u8s(a: u8) -> u8 = a
+
+fn f32s(a: f32) -> f32 = a
+
+fn most() -> u64 = 18446744073709551615
+
 fn pair(a: u32, b: u32) -> Tuple of (u32, u32) = (a, b)
+
+fn signed(a: i8, b: i32) -> Tuple of (i8, i32) = (a, b)
 
 fn main() -> () with Console + Overflow =
     Console.printLine(orZero(wrap(200)).show().concat(" ").concat(orZero(Maybe.Just(7)).show()))
@@ -30,3 +69,23 @@ fn main() -> () with Console + Overflow =
     let xs = List.Cons(wrap(5), List.Cons(Maybe.Nothing, List.Cons(wrap(6), List.Nil)))
     Console.printLine(xs.fold(0, (a, x) -> a + orZero(x)).show())
     Console.printLine(isJust(Maybe.Just(7)).show().concat(" ").concat(second(pair(3, 41)).show()))
+    let s = swap(signed(-128, -2147483648))
+    Console.printLine(s.first.show().concat(" ").concat(s.second.show()).concat(" ").concat(first(swap(s)).show()))
+    let n = nest(i8s(-1), f32s(2.5))
+    Console.printLine(unnest(n, (i8s(0), f32s(0.0))).first.show().concat(" ").concat(unnest(Maybe.Nothing, (i8s(-7), f32s(1.5))).second.show()))
+    let ys = wraps([u8s(1), u8s(2), u8s(3)])
+    Console.printLine(ys.fold(0, (a, y) -> a + orElse(y, 100)).show().concat(" ").concat(isJust(none()).show()))
+    let big = wraps([1, most()])
+    Console.printLine(big.fold(0, (a, y) -> orElse(y, 0) - a).show())
+    let strs = wraps(["a".concat("b"), "c"])
+    Console.printLine(strs.fold("", (a, y) -> a.concat(orElse(y, "-"))))
+    let f = later(wrap(true), false)
+    let g = later(Maybe.Nothing, ())
+    Console.printLine(f().show().concat(" ").concat(isJust(wrap(g())).show()))
+    Console.printLine(shown(i8s(-3)).concat(" ").concat(shown((u8s(1), u8s(2)))).concat(" ").concat(shown("x")))
+    Console.printLine(same(i8s(-1), i8s(-1)).show().concat(" ").concat(same((u8s(1), u8s(2)), (u8s(1), u8s(3))).show()).concat(" ").concat(same(f32s(2.5), f32s(2.5)).show()))
+    Console.printLine(orElse(wrap(p.second), 9).show().concat(" ").concat(orElse(wrap(most()), 0).show()))
+    let t = tiny(-1, 5)
+    Console.printLine(t.first.show().concat(" ").concat(t.second.show()).concat(" ").concat(first(pairUp(-2, 3)).show()))
+    let w = swap((most(), 1))
+    Console.printLine(w.first.show().concat(" ").concat(w.second.show()))

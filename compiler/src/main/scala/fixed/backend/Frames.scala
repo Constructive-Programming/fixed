@@ -148,15 +148,17 @@ object Frames:
         def all(as: List[Atom], u: Use) = vars(as).map(_ -> u)
         def args(f: String, as: List[Atom]) = as.zipWithIndex.flatMap((a, i) => vars(List(a)).map(_ -> Use.Arg(f, i)))
         def branch(b: Expr) = uses(b, Some(x.name))
+        lazy val read = if x.ctype.counted then Use.Into(x.name) else Use.Read
         val here = rhs match
-          case Rhs.Move(a)            => all(List(a), Use.Into(x.name))
-          case Rhs.Field(o, _)        => all(List(o), if x.ctype.counted then Use.Into(x.name) else Use.Read)
-          case Rhs.Switch(s, cases)   => all(List(s), Use.Read) ++ cases.flatMap(c => branch(c._2))
-          case Rhs.If(_, t, f)        => branch(t) ++ branch(f)
-          case Rhs.Con(_, fs)         => all(fs, Use.In(x.name))
-          case Rhs.Call(f, as, false) => args(f, as)
-          case Rhs.Catch(f, as)       => args(f, as)
-          case other                  => all(Core.atoms(other), Use.Out)
+          case Rhs.Move(a)                               => all(List(a), Use.Into(x.name))
+          case Rhs.Field(o, _)                           => all(List(o), read)
+          case Rhs.Call(Accessors.openGet, o :: _, true) => all(List(o), read)
+          case Rhs.Switch(s, cases)                      => all(List(s), Use.Read) ++ cases.flatMap(c => branch(c._2))
+          case Rhs.If(_, t, f)                           => branch(t) ++ branch(f)
+          case Rhs.Con(_, fs)                            => all(fs, Use.In(x.name))
+          case Rhs.Call(f, as, false)                    => args(f, as)
+          case Rhs.Catch(f, as)                          => args(f, as)
+          case other                                     => all(Core.atoms(other), Use.Out)
         here ++ uses(body, into)
 
   /** The parameters a function may keep beyond a call: those that reach anything but a read, a

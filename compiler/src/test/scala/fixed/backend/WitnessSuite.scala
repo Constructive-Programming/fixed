@@ -74,7 +74,7 @@ class WitnessSuite extends munit.FunSuite:
 
   private val wi = v("wi", CType.Witness)
   private val wr = v("wr", CType.Witness)
-  private val witnesses = List(wi -> Rhs.Move(StaticWitness("imm")), wr -> Rhs.Move(StaticWitness("ref")))
+  private val witnesses = List(wi -> Rhs.Move(StaticWitness("imm8")), wr -> Rhs.Move(StaticWitness("ref")))
 
   test("an identity and a cell round trip on a slot, with the immediate and the reference witness"):
     val (out, counts, _) = run(
@@ -433,7 +433,7 @@ class WitnessSuite extends munit.FunSuite:
     assertEquals(out, ">123\n2\nnone\n6\n3\n12\n")
     leakFree(counts)
     assertEquals(Native.definitions(ir).get("@\"fx_u_List of A.foldLeft[R]\"").map(_._1), Some("i64"), ir)
-    assert(ir.contains("call i64 @\"fx_u_List of A.foldLeft[R]\"(ptr @fx_w_imm, ptr %"), ir)
+    assert(ir.contains("call i64 @\"fx_u_List of A.foldLeft[R]\"(ptr @fx_w_imm8, ptr %"), ir)
 
   test("a List of String folds through the same polymorphic member, with the reference witness for its elements"):
     val lower = Lower(unit)
