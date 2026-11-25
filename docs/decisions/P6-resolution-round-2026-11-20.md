@@ -723,3 +723,10 @@ against this branch; the owner decides the integration one point at a time.
      when its machine evaluation of a prop body overflows.
   9. *Positivity* (owner's choice "A"): the check of the other session stays unwired, with its
      code and tests, until OQ-T5 is decided.
+- **Editor support** (owner's choices, 2026-11-25): the generated tree-sitter parser stays in
+  the repository, marked as generated in `.gitattributes`, and the missing licence notices are
+  added; the repository as a whole carries the Apache-2.0 licence, with a `LICENSE` at its root;
+  the highlighters are repaired against the language as it is (the Pygments rule for names, the
+  three forms the tree-sitter grammar fails, the tuple forms it wrongly accepts), with the test
+  programs as a corpus, and `editors/` joins the paths that the documentation hook watches.
+  Being built.
