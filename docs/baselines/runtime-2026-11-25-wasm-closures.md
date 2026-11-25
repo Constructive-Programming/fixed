@@ -6,8 +6,8 @@ payload slot 0 points at a static pair of code pointers (`%fx.codes`), where slo
 the two pointers before, so a call of a closure the code does not know loads one pointer more.
 Tables, an array of such pairs already, are reached by index as before.
 
-- Before: `8e84db7` (branch base). After: the integration commits on `s-wasm` (`af2d212`,
-  `949eaeb`), the same benchmarks and inputs.
+- Before: `8e84db7` (branch base). After: the integration commits on `s-wasm` (`bdb8cc0`,
+  `c7835f5`), the same benchmarks and inputs.
 - Machine: Linux x86_64, `clang -O2` (clang 23.1.6); both builds `fixed ship`, no counters.
 - Instructions: user space, whole process, by `/var/tmp/fixed-hdr/tools/pc`, exact (one run).
 - Cycles: the least of 5 runs, before and after measured one after the other per program, load

@@ -667,7 +667,13 @@ against this branch; the owner decides the integration one point at a time.
   session is integrated, every file keeps its score of 10, the benchmarks are measured again for
   the cost of the new closure layout (code pointers leave the payload for a static pair, one more
   load on a call of an unknown closure), wasm becomes a second lane of the benchmark runner for
-  the counters, and its tests may skip only where the SDK is absent; CI has it. Being built.
+  the counters, and its tests may skip only where the SDK is absent; CI has it. Built: emitted
+  code reads the records that hold pointers by field index; the witness record is `{ i64, ptr,
+  ptr, ptr, i64 }`; `WasmSuite` compares native and wasm32 runs; `bench/runtime/run.sh` checks
+  the counters on wasm32. Measured cost of the closure layout, native: eight benchmarks run 1.0 to
+  2.2% more instructions (`docs/baselines/runtime-2026-11-25-wasm-closures.md`). Open: whether
+  the code pointers go back into the payload slots; the depth of non-tail recursion on wasm is
+  the runner's (node fails between 10 000 and 30 000 frames); the CI step is not verified.
 - **`amdgcn` GPU target** (owner's choice "B"): the commit of the other session is integrated as
   it is, with its own device runtime, after the wasm target; the runtime functions that this
   branch emits and the device runtime lacks (about 18: the arithmetic panics with a position,
