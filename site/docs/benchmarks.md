@@ -17,9 +17,11 @@ reuses, `dup`s and `drop`s.
 
 ## Runtime baseline
 
-This section summarises the run at commit `01d26e5`. Its full tables
-are in
-[`docs/baselines/runtime-2026-11-23-round3.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-23-round3.md).
+This section summarises the run at commit `6348f9c`, after lists were
+built in order and trees node first. Its full tables, and the cache
+misses before and after, are in
+[`docs/baselines/runtime-2026-11-25-holes.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-holes.md).
+The machine was loaded during that run: cycles carry some noise.
 
 What is measured:
 
@@ -41,16 +43,17 @@ What is measured:
 Headline, default mode: the cycles of the Fixed program over the
 cycles of the C program.
 
-- Fewer cycles than C in 5 programs: `points` 0.43, `pairs` 0.51,
-  `scratch_tree` 0.54, `shared_map` 0.56, `fail_chain` 0.77.
+- Fewer cycles than C in 7 programs: `points` 0.31, `pairs` 0.42,
+  `shared_map` 0.44, `scratch_tree` 0.55, `bintrees` 0.61,
+  `tree_twice` 0.71, `fail_chain` 0.77.
 - About the same as C (0.94 to 1.03) in 4 programs: `acc_loop` 0.94,
   `generic_sum` 0.99, `fresh_map` 1.00, `list_pipeline` 1.03.
-- 1.2 to 1.5 times the cycles of C in 5 programs: `closures` 1.21,
-  `tree_twice` 1.26, `nat_loop` 1.28, `inversions` 1.35,
-  `strings` 1.43.
-- More than 1.5 times in 4 programs: `rbset` 1.63, `bintrees` 1.64,
-  `temps` 2.40, `records` 3.65.
-- The median ratio is 1.12.
+- 1.2 to 1.5 times the cycles of C in 4 programs: `closures` 1.21,
+  `nat_loop` 1.27, `inversions` 1.35, `strings` 1.43.
+- More than 1.5 times in 3 programs: `rbset` 1.73 (1.63 in the run
+  before, with the same instructions: most likely load noise), `temps` 2.33,
+  `records` 3.64.
+- The median ratio is 1.00.
 
 Where a C program allocates, glibc's `malloc` and `free` dominate its
 instructions. So the instruction ratio flatters Fixed. Read the cycle
@@ -58,8 +61,8 @@ ratio, as above, and the wall ratio in the full tables.
 
 The C version of `rbset` changed on 2026-11-24: one balance function
 now serves the left and the right side. It now runs 299.1 M
-instructions in the same cycles, so the cycle ratio of 1.63 still
-holds.
+instructions in the same cycles, so the cycle ratio it had then,
+1.63, still held.
 
 ## Front-end suite
 
