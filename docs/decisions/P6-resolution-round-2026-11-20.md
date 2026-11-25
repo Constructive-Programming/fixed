@@ -617,3 +617,13 @@ The question returns when packages from other authors are compiled with their lo
   the type's declaration, not exported symbols per type as D8 names them, for now (accepted by
   the owner; it matters once packages exist). The loss of in-place reuse of an open instance in
   a baseline version is under study with the owner.
+- Rule 6.5.5 is amended (owner's choice "A"): a data type declared by the program itself wins a
+  tie over one of a library or the prelude, for every capability, not only `Result`; the
+  canonical type is the default for a program that declares none. It is a new rule 4, after the
+  score *(author's choice of the place)*; the canonical satisfaction becomes rule 5. The compiler
+  gives the program's type precedence only for `Parsed` so far: a program's own `Optional`,
+  `Ordering` or `Pair` type is still `B005`, a debt, because the prelude's code builds `Maybe`,
+  `Order` and `Tuple` itself.
+- Generic fusion (item 18) is built: generic consumers and transformers and chains of
+  transformers fuse in every mode, and the memory report lists a fold that stays unfused with
+  its reason.

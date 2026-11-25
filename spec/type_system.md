@@ -806,14 +806,15 @@ Selection never halts on a tie. Among the viable candidates, the first rule that
 1. a **pin** written by the user in the lock file, if the pinned candidate is viable;
 2. the **choice recorded** in the lock file, while its score is within ε of the best score;
 3. the **highest score**;
-4. the satisfaction declared in the **capability's own package**, where the capability is the first capability of the bound set in canonical bound order (§6.5.8);
-5. **declaration order**, for candidates declared in one package; otherwise the qualified name.
+4. a data type declared by **the program itself**, the root package of the link unit (at package compile: the package being compiled), before one of a library or of the prelude (owner's decision of 2026-11-25: what the program declares is what it gets, and the canonical type is the default for a program that declares none; that this rule stands after the score and not before it is the *author's choice*);
+5. the satisfaction declared in the **capability's own package**, where the capability is the first capability of the bound set in canonical bound order (§6.5.8);
+6. **declaration order**, for candidates declared in one package; otherwise the qualified name.
 
-"Canonical satisfaction" means rule 4 and nothing more. Built-in candidates (§6.6) count as declared in the standard library package, in the order of the §6.6 table, before the source declarations of that package.
+"Canonical satisfaction" means rule 5 and nothing more. Built-in candidates (§6.6) count as declared in the standard library package, in the order of the §6.6 table, before the source declarations of that package.
 
 These rules rank candidates of *different* data types. Two satisfactions of the same (type, capability) never reach them (§6.5.2, Rule 8.4).
 
-Rules 1 and 2 apply at link, where the lock file is. A choice point decided at package compile has no lock file, and rules 3–5 decide it. Such a choice is invisible to the program (Rule 5.1.1, item 3).
+Rules 1 and 2 apply at link, where the lock file is. A choice point decided at package compile has no lock file, and rules 3–6 decide it. Such a choice is invisible to the program (Rule 5.1.1, item 3).
 
 The only error is zero viable candidates (§6.5.3).
 
