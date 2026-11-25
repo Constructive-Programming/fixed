@@ -1,7 +1,8 @@
 18446744073709551615
-not a number
-not a number
+out of range
+out of range
 7
+not a number
 not a number
 not a number
 not a number
@@ -9,21 +10,26 @@ not a number
 not a number
 12
 -128
-not a number
+out of range
 127
-not a number
+out of range
 0
 not a number
 not a number
+not a number
+not a number
 255
-not a number
+out of range
 -9223372036854775808
-not a number
+out of range
 9223372036854775807
+out of range
 -32768
-not a number
+out of range
+32767
+out of range
 4294967295
-not a number
+out of range
 not a number
 not a number
 []

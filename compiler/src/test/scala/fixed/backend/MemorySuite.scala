@@ -92,7 +92,7 @@ class MemorySuite extends munit.FunSuite:
     val code = "use std.io.Console\n\ndata Tree:\n    Leaf\n    Node(left: Tree, right: Tree)\n\n" +
       "data Outcome of (E, A):\n    Success(value: A)\n" +
       "    Failure(error: E)\n\nOutcome satisfies Result:\n    Success as ok\n    Failure as err\n\n" +
-      "fn parse(s: String) -> is Result of (String, u64) = u64.parse(s)\n\n" +
+      "fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)\n\n" +
       "fn one() -> u64 = match parse(\"1\"):\n    Outcome.Success(v) => v\n    Outcome.Failure(_) => 0\n\n" +
       "fn count(t: Tree) -> u64 = t.fold(() -> one(), (l, r) -> if l > r: l else: r)\n\n" +
       "fn total(t: Tree) -> u64 with Overflow = t.fold(() -> 1, (l, r) -> l + r)\n\n" +

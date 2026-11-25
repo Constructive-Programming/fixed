@@ -86,7 +86,7 @@ fn andThen(opt: is Optional of A, f: A -> is Optional of B) -> is Optional of B 
 
 // --- Propagating errors with fold + Fail ---
 
-fn parseU64(s: String) -> is Result of (String, u64) =
+fn parseU64(s: String) -> is Result of (ParseError, u64) =
     u64.parse(s)
 
 fn divide(a: u64, b: u64) -> is Result of (String, u64) =
@@ -98,7 +98,7 @@ fn divide(a: u64, b: u64) -> is Result of (String, u64) =
 // Chain multiple fallible operations using fold + Fail
 fn compute(input: String) -> is Result of (String, u64) with Overflow =
     fn inner(input: String) -> u64 with Fail of String + Overflow =
-        let n = parseU64(input).fold((v) -> v, (e) -> Fail.fail(e))
+        let n = parseU64(input).fold((v) -> v, (e) -> Fail.fail(e.show()))
         let doubled = n * 2
         let result = divide(doubled, 3).fold((v) -> v, (e) -> Fail.fail(e))
         result

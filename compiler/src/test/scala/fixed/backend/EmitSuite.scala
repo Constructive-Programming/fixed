@@ -121,16 +121,18 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `borrow_deep`: its two `Chain`s of 500,000 come from `unfold`, whose
     * layers are frame cells by default ([[Steps]]) and dropped on the heap with `--no-specialise`:
     * 1,000,002 `drop`s more. No list is reversed, so building one counts nothing per cell (F6).
+    * By default the `Parsed` of each size is a frame cell ([[placed]]), which is not dropped: one
+    * `drop` fewer per line of input than with `--no-specialise`.
     */
   private val traffic = Map(
     "borrow_loops" -> ((34L, 79L), (34L, 79L)),
     "borrow_excl" -> ((46L, 86L), (46L, 86L)),
     "borrow_deep" -> ((1500003L, 5498513L), (1500003L, 6498515L)),
-    "generic_sum" -> ((0L, 20821L), (16000801L, 16041624L)),
-    "rbset" -> ((17473116L, 20571105L), (17473116L, 20571105L)),
-    "bintrees" -> ((2097150L, 4194314L), (2097150L, 4194314L)),
-    "closures" -> ((3200016L, 3400076L), (3200016L, 3400076L)),
-    "inversions" -> ((12517500L, 12532510L), (12517500L, 12537511L)),
+    "generic_sum" -> ((0L, 20819L), (16000801L, 16041624L)),
+    "rbset" -> ((17473116L, 20571104L), (17473116L, 20571105L)),
+    "bintrees" -> ((2097150L, 4194313L), (2097150L, 4194314L)),
+    "closures" -> ((3200016L, 3400074L), (3200016L, 3400076L)),
+    "inversions" -> ((12517500L, 12532509L), (12517500L, 12537511L)),
     "known_steps" -> ((58L, 126L), (58L, 126L))
   )
 
@@ -199,7 +201,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * results hold no reference). With `--no-specialise` the
     * layer holds an element of parameter type and stays on the heap: the baseline loop stores the
     * element, a slot that may be a reference, into the cell it builds. A tree's `unfold` has no
-    * layer: its step is inlined ([[Fusion]]).
+    * layer: its step is inlined ([[Fusion]]). By default every benchmark also places, per line of its
+    * input, the `Parsed` that `readSize`'s `parse` returns (`parse#frame`): a `Parsed of (ParseError,
+    * u64)` holds no reference; with `--no-specialise` it stays on the heap.
     */
   private val placed = Map(
     "generic_sum" -> (2L * 10000, 0L),
@@ -218,7 +222,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
         assertEquals(sites(counts(Mode.Default)), default, "default")
         assertEquals(sites(counts(Mode.NoSpecialise)), plain, "--no-specialise")
         val frames = placed.getOrElse(name, (0L, 0L))
-        assertEquals(counts(Mode.Default)("frame_allocs"), frames._1, "default")
+        val sizes = input.linesIterator.size.toLong
+        assertEquals(counts(Mode.Default)("frame_allocs"), frames._1 + sizes, "default")
         assertEquals(counts(Mode.NoSpecialise)("frame_allocs"), frames._2, "--no-specialise")
       }
       traffic.get(name).foreach { (default, plain) =>

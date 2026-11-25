@@ -82,7 +82,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
     for (t, what) <- missing do
       val bad = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString(
         "g.fixed",
-        s"fn g(s: String) -> is Result of (String, $t) = $t.parse(s)\n"
+        s"fn g(s: String) -> is Result of (ParseError, $t) = $t.parse(s)\n"
       )))
       assertEquals(
         bad.diagnostics.map(d => (d.code, d.message)).take(1),
@@ -99,7 +99,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       lowered("foreign_pattern", src).left.toOption.toList.flatten.map(d => (d.code, d.message)),
       List((
         DiagCode.B005,
-        "a variant pattern of another type on a value represented by Outcome of (String, u64) is not supported by the backend slice yet"
+        "a variant pattern of another type on a value represented by Outcome of (ParseError, u64) is not supported by the backend slice yet"
       ))
     )
 
@@ -119,7 +119,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
     assertEquals(backendCodes("own_optional", optional), List(DiagCode.B005), "Optional")
     assertEquals(backendCodes("own_ordering", ordering), List(DiagCode.B005), "Ordering")
 
-  test("Parsed does not hold a Result whose error is not a String"):
+  test("Parsed does not hold a Result whose error is not a ParseError"):
     val src = header + "fn div(a: u64, b: u64) -> u64 with DivideByZero = a / b\n\n" +
       "fn main() -> () with Console =\n" +
       "    Console.printLine(arithmeticOrError(() -> div(1, 0)).fold((v) -> v.show(), (e) -> e.show()))\n"

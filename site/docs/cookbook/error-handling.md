@@ -27,8 +27,11 @@ cap Optional extends Functor + Folding:
 `cap Result of (E, A)`, with `ok`, `err` and `fold`, is the prelude's: `u64.parse(s)` and
 `f64.parse(s)` return one (`spec/stdlib.md` Rules S4.9.b, S4.9.c). With no type of its own, a
 program matches the prelude's `Parsed`: `match u64.parse(s): Parsed.Ok(n) => … Parsed.Err(e) => …`
-(Rule S4.9.d). A program that declares a `cap Result` of its own cannot take that result as its
-own `Result`.
+(Rule S4.9.d). The error is a `ParseError` (Rule S4.9.e): `ParseError.Invalid` where the text
+is not a number of the type's grammar, `ParseError.OutOfRange` where it is and its value does not
+fit (`"256"` as `u8`); `e.show()` is `"not a number"` or `"out of range"`, and `==` compares
+them. A program that declares a `cap Result` of its own cannot take that result as its own
+`Result`.
 
 A `data` type provides them through `satisfies`, which maps its
 constructors to the cap's constructors:
@@ -74,7 +77,7 @@ At the boundary, one `handle` turns the effect back into a value:
 // Chain multiple fallible operations using fold + Fail
 fn compute(input: String) -> is Result of (String, u64) with Overflow =
     fn inner(input: String) -> u64 with Fail of String + Overflow =
-        let n = parseU64(input).fold((v) -> v, (e) -> Fail.fail(e))
+        let n = parseU64(input).fold((v) -> v, (e) -> Fail.fail(e.show()))
         let doubled = n * 2
         let result = divide(doubled, 3).fold((v) -> v, (e) -> Fail.fail(e))
         result

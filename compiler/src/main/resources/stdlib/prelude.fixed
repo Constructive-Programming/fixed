@@ -49,11 +49,17 @@ data Maybe of A:
     Just(value: A)
     Nothing
 
+// Why `parse` fails (spec/stdlib.md Rule S4.9.e): the text is not in the type's grammar, or it is
+// and its value is outside the type.
+data ParseError:
+    Invalid
+    OutOfRange
+
 // What `parse` returns where the program declares no data type of its own that satisfies `Result`
-// (spec/stdlib.md Rule S4.9.d): the value, or the error text.
+// (spec/stdlib.md Rule S4.9.d): the value, or why it failed.
 data Parsed of A:
     Ok(value: A)
-    Err(error: String)
+    Err(error: ParseError)
 
 data Nat:
     Zero
@@ -157,7 +163,7 @@ cap Limits:
 // `-?digits[.digits][(e|E)-?digits]`, rounded to nearest. The compiler provides it on the numeric
 // types.
 cap Parseable:
-    Self.fn parse(text: String) -> is Result of (String, Self)
+    Self.fn parse(text: String) -> is Result of (ParseError, Self)
 
 // `trim`: the text without its leading and trailing Unicode white space; `trimAscii`: without its
 // leading and trailing ASCII white space. Provided on `String`.
@@ -221,7 +227,7 @@ List satisfies Folding:
 List satisfies Functor
 List satisfies Filtering:
     fn filter(pred: Part -> bool) = self.fold((x, kept) -> if pred(x): List.Cons(x, kept) else: kept, () -> List.Nil)
-Parsed satisfies Result of (String, A):
+Parsed satisfies Result of (ParseError, A):
     Ok as ok
     Err as err
 Maybe satisfies Optional:
@@ -248,6 +254,11 @@ Order satisfies Clone
 ArithmeticError satisfies Eq
 ArithmeticError satisfies Show
 ArithmeticError satisfies Clone
+ParseError satisfies Eq
+ParseError satisfies Show:
+    fn show = match self:
+        ParseError.Invalid => "not a number"
+        ParseError.OutOfRange => "out of range"
 Order satisfies Ordering:
     Less as lt
     Equal as eq

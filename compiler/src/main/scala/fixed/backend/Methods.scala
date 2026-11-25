@@ -175,7 +175,8 @@ private[backend] trait Methods:
       case _                     => unsupported(m.span, s"`$p.${m.method}`", k)
 
   /** The result of `parse`, built with the constructors that `ok` and `err` of its capability (a
-    * `Result`) map to on the representing data type, from the runtime's bits and its success flag.
+    * `Result`) map to on the representing data type, from the runtime's bits and its success flag;
+    * the error is the `ParseError` the runtime reports ([[parseError]]).
     */
   private def parse(number: CType, m: Trees.MethodCall, sc: Scope)(k: K): Expr =
     val result = typeOf(m, sc)
@@ -193,7 +194,7 @@ private[backend] trait Methods:
                 Rhs.If(
                   ok,
                   Expr.Let(yes, Rhs.Con(tagOf("ok"), List(v)), Expr.Ret(yes)),
-                  Expr.Let(no, Rhs.Con(tagOf("err"), List(Atom.StrC("not a number"))), Expr.Ret(no))
+                  parseError(e => Expr.Let(no, Rhs.Con(tagOf("err"), List(e)), Expr.Ret(no)))
                 ),
                 m,
                 sc
@@ -202,6 +203,19 @@ private[backend] trait Methods:
           )
         }
       case _ => unsupported(m.span, s"`${m.method}` with this result", k)
+
+  /** `k` given the prelude's `ParseError` that the runtime reports for the failed parse (Rule S4.9.e). */
+  private def parseError(k: K): Expr =
+    val data = symbols.prelude("ParseError")
+    val t = ctype(Type.TypeRef(data, Nil), Span.NoSpan)
+    val tag = (v: String) => symbols.variantsOf(data).indexWhere(_.name == v)
+    val (range, e) = (fresh("range", CType.Bool), fresh("perr", t))
+    val variant = (v: String) => { val x = fresh("perr", t); Expr.Let(x, Rhs.Con(tag(v), Nil), Expr.Ret(x)) }
+    Expr.Let(
+      range,
+      Rhs.Call("fx_parse_out_of_range", Nil, runtime = true),
+      Expr.Let(e, Rhs.If(range, variant("OutOfRange"), variant("Invalid")), k(e))
+    )
 
   /** `v`, the number the runtime reads from the text `as`, then `rest`: a float straight from
     * `fx_parse_f32` or `fx_parse_f64`, an integer from `fx_parse_int` as 64 bits, converted.

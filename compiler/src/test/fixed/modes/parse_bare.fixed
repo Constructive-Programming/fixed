@@ -1,7 +1,8 @@
 // `parse` with no result type of the program's for it (spec/stdlib.md Rule S4.9.d): the prelude's
 // `Parsed` is the result, matched by its variants or folded, and so it is for `Result.ok` and
-// `Result.err` where an `is Result of (String, A)` is expected. `Failed`, declared here, satisfies
-// `Result` only for arithmetic errors, so it is not a result of `parse`, whose error is a `String`.
+// `Result.err` where an `is Result of (ParseError, A)` is expected. `Failed`, declared here,
+// satisfies `Result` only for arithmetic errors, so it is not a result of `parse`, whose error is a
+// `ParseError` (Rule S4.9.e): matched by its variants, compared, or shown.
 use std.io.Console
 
 data Failed of A:
@@ -15,29 +16,42 @@ Failed satisfies Result of (ArithmeticError, A):
 fn whole(s: String) -> String =
     match u64.parse(s):
         Parsed.Ok(v) => v.show()
-        Parsed.Err(e) => "error: ".concat(e)
+        Parsed.Err(e) => "error: ".concat(e.show())
 
 fn small(s: String) -> String =
     match i8.parse(s):
         Parsed.Ok(v) => v.show()
-        Parsed.Err(e) => "error: ".concat(e)
+        Parsed.Err(e) => "error: ".concat(e.show())
 
 fn real(s: String) -> String =
     match f64.parse(s):
         Parsed.Ok(v) => v.show()
-        Parsed.Err(e) => "error: ".concat(e)
+        Parsed.Err(e) => "error: ".concat(e.show())
 
 fn single(s: String) -> String =
     match f32.parse(s):
         Parsed.Ok(v) => v.show()
-        Parsed.Err(e) => "error: ".concat(e)
+        Parsed.Err(e) => "error: ".concat(e.show())
 
-fn checked(n: u64) -> is Result of (String, u64) = if n > 9: Result.err("big") else: Result.ok(n)
+fn checked(n: u64) -> is Result of (ParseError, u64) = if n > 9: Result.err(ParseError.OutOfRange) else: Result.ok(n)
+
+fn why(s: String) -> String =
+    match u8.parse(s):
+        Parsed.Ok(_) => "fine"
+        Parsed.Err(e) => match e:
+            ParseError.Invalid => "bad text"
+            ParseError.OutOfRange => "too big"
+
+fn tooBig(s: String) -> bool = i16.parse(s).fold((_) -> false, (e) -> e == ParseError.OutOfRange)
+
+fn bracketed(x: is Show) -> String = "[".concat(x.show()).concat("]")
+
+fn same(a: T is Eq, b: T) -> bool = a == b
 
 fn digit(n: u64) -> String =
     match checked(n):
         Parsed.Ok(v) => v.show()
-        Parsed.Err(e) => "error: ".concat(e)
+        Parsed.Err(e) => "error: ".concat(e.show())
 
 fn div(a: u64, b: u64) -> u64 with DivideByZero = a / b
 
@@ -55,8 +69,17 @@ fn main() -> () with Console =
     Console.printLine(real("2.5."))
     Console.printLine(single("0.5"))
     Console.printLine(single("1e39"))
-    Console.printLine(u32.parse("7").fold((v) -> v.show(), (e) -> e))
-    Console.printLine(f64.parse("1e2").fold((v) -> v.show(), (e) -> e))
+    Console.printLine(u32.parse("7").fold((v) -> v.show(), (e) -> e.show()))
+    Console.printLine(f64.parse("1e2").fold((v) -> v.show(), (e) -> e.show()))
+    Console.printLine(why("200"))
+    Console.printLine(why("300"))
+    Console.printLine(why("-1"))
+    Console.printLine(tooBig("40000").show())
+    Console.printLine(tooBig("4e4").show())
+    Console.printLine(bracketed(ParseError.Invalid))
+    Console.printLine(bracketed(ParseError.OutOfRange))
+    Console.printLine(same(ParseError.Invalid, ParseError.Invalid).show())
+    Console.printLine(same(ParseError.Invalid, ParseError.OutOfRange).show())
     Console.printLine(digit(3))
     Console.printLine(digit(12))
     Console.printLine(quotient(2))

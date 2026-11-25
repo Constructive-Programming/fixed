@@ -8,8 +8,10 @@
 0.1
 1.7976931348623157e+308
 1.7976931348623157e+308
-not a number
-not a number
+out of range
+out of range
+out of range
+-1.7976931348623157e+308
 not a number
 2.2250738585072014e-308
 5e-324
@@ -58,8 +60,10 @@ not a number
 1.0000001192092896
 3.4028234663852886e+38
 3.4028234663852886e+38
-not a number
-not a number
+out of range
+-3.4028234663852886e+38
+out of range
+out of range
 1.1754943508222875e-38
 1.401298464324817e-45
 1.401298464324817e-45
@@ -67,7 +71,7 @@ not a number
 0.0
 0.0
 1.401298464324817e-45
-not a number
+out of range
 3.4028234663852886e+38
 not a number
 not a number

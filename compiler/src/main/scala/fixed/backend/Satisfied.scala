@@ -114,7 +114,7 @@ private[backend] trait Satisfied extends Generated:
     dataOf(t).map((data, args) => gen(data, args) -> typeParamsIn(t).flatMap(hiddenOf))
 
   /** `v` of type `t` shown (Rule 7.4, [[derivedShow]]): a scalar by the runtime, `()` as `"()"`, a
-    * `String` as it is, a data type by the program's `satisfies Show` body or else its derived
+    * `String` as it is, a data type by its `satisfies Show` body or else its derived
     * `show`; anything else is a problem (`B005`).
     */
   private[backend] def showValue(t: Type, v: Atom)(k: K): Expr =
@@ -137,11 +137,11 @@ private[backend] trait Satisfied extends Generated:
             }
 
   /** The function of member `cap.name` for data type `t`, with its hidden arguments: the program's
-    * `satisfies` body, else the member `gen` derives.
+    * or the prelude's `satisfies` body (`ParseError`'s `show`), else the member `gen` derives.
     */
   private def bodyOrDerived(t: Type, cap: String, name: String, gen: (SymbolId, List[Type]) => String) =
     val m = symbols.prelude.get(cap).flatMap(symbols.membersOf(_).find(_.name == name))
-    val body = m.filter(m => hasBody(t, m.id, fromPrelude = false)).flatMap(m =>
+    val body = m.filter(m => List(false, true).exists(hasBody(t, m.id, _))).flatMap(m =>
       dataOf(t).map((data, args) => member(data, args, None)(dataBody(m.id)(data, _, _)))
     )
     body.orElse(derived(t, gen))

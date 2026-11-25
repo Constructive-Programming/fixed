@@ -27,7 +27,8 @@ It does **not** specify:
 | `Tuple`       | data | Single-variant product type (the concrete carrier behind `Pair`)       |
 | `Nat`         | data | Closed sum (`Zero` + `Succ`) — recursion-scheme example                |
 | `Maybe`       | data | Closed sum (`Just` + `Nothing`); the prelude's satisfier of `Optional` (§3.5) |
-| `Parsed`      | data | `Ok` + `Err`; the prelude's satisfier of `Result of (String, A)`, the result of `parse` (Rule S4.9.d) |
+| `Parsed`      | data | `Ok` + `Err`; the prelude's satisfier of `Result of (ParseError, A)`, the result of `parse` (Rule S4.9.d) |
+| `ParseError`  | data | Closed sum (`Invalid` + `OutOfRange`); the error of `parse` (Rule S4.9.e) |
 | `Order`       | data | Closed sum (`Less` + `Equal` + `Greater`); the prelude's satisfier of `Ordering` (§3.6) |
 | `ArithmeticError` | data | Closed sum (`Overflowed` + `DividedByZero`); the error of `arithmeticOrError` (§4.13) |
 | `Optional`    | cap  | Abstract presence-or-absence; representation chosen per use            |
@@ -333,26 +334,42 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 ```
 pub cap Parseable:
-    Self.fn parse(text: String) -> is Result of (String, Self)
+    Self.fn parse(text: String) -> is Result of (ParseError, Self)
 ```
 
-`u64.parse(s)` is `Result.ok` of the value where `s` is decimal digits only, the whole string, leading zeros accepted (`"007"` is `7`), and the value is in the type's range; a signed type also accepts one leading `-` (`"-0"` is `0`). Anything else is `Result.err("not a number")`: the empty string, white space anywhere (`trim` it first, §3.7), a `+`, a `-` on an unsigned type, a value out of range. The integer types satisfy it, and so do `f32` and `f64` (Rule S4.9.c). The result is the prelude's `Result`: a program that declares a `cap Result` of its own cannot take it as that one (`T010`); the data type that holds it is the prelude's `Parsed` unless the program declares its own (Rule S4.9.d). `Parseable` is in the prelude for now, while the decision puts it in the standard library outside it: the compiler's modules (`std.io`) hold declarations without bodies or satisfactions (state: `docs/plans/implementation-plan.md`, Phase 4.2, item 35).
+`u64.parse(s)` is `Result.ok` of the value where `s` is decimal digits only, the whole string, leading zeros accepted (`"007"` is `7`), and the value is in the type's range; a signed type also accepts one leading `-` (`"-0"` is `0`). Anything else is a `Result.err` of a `ParseError` (Rule S4.9.e): `ParseError.OutOfRange` where the text is of that form but its value is outside the type (`"256"` as `u8`, `"-129"` as `i8`); `ParseError.Invalid` otherwise: the empty string, white space anywhere (`trim` it first, §3.7), a `+`, a `-` on an unsigned type (`"-1"` as `u8`), any other byte. The integer types satisfy it, and so do `f32` and `f64` (Rule S4.9.c). The result is the prelude's `Result`: a program that declares a `cap Result` of its own cannot take it as that one (`T010`); the data type that holds it is the prelude's `Parsed` unless the program declares its own (Rule S4.9.d). `Parseable` is in the prelude for now, while the decision puts it in the standard library outside it: the compiler's modules (`std.io`) hold declarations without bodies or satisfactions (state: `docs/plans/implementation-plan.md`, Phase 4.2, item 35).
 
-**Rule S4.9.c (Parsing a float).** `f64.parse(s)` and `f32.parse(s)` accept the whole string `-?digits[.digits][(e|E)-?digits]` (`digits` is one or more of `0`..`9`; owner's decision of 2026-11-25): `"1.5E3"`, `"007.250"`, `"-2.5e-1"`. Everything else is `Result.err("not a number")`, the same error as for an integer: the empty string, a leading `+`, `.5`, `5.`, `1e`, `1e+5`, `inf`, `nan`, `_`, hexadecimal forms, a `,` for the point, white space or any other byte before, inside or after. The value is the decimal number rounded to the nearest value of the type, ties to even; an `f32` is rounded once, from the decimal text, not through `f64`. `"-0"` is negative zero. A number whose rounded magnitude exceeds the largest finite value of the type fails (no infinity): `"1.7976931348623158e308"` is the largest `f64` and `"1.7976931348623159e308"` fails. A number below the least normal value rounds to the nearest subnormal, or to zero below half the least subnormal (gradual underflow, as IEEE 754 rounds): `"4.9e-324"` is the least `f64` subnormal and `"2.4e-324"` is zero *(author's choice: the decision says an underflow is zero; rounding to the nearest subnormal keeps the rule "nearest value" and reads back what `show` prints of a subnormal)*. A digit string of any length is read exactly before it is rounded.
+**Rule S4.9.c (Parsing a float).** `f64.parse(s)` and `f32.parse(s)` accept the whole string `-?digits[.digits][(e|E)-?digits]` (`digits` is one or more of `0`..`9`; owner's decision of 2026-11-25): `"1.5E3"`, `"007.250"`, `"-2.5e-1"`. Everything else is `Result.err(ParseError.Invalid)`, as for an integer: the empty string, a leading `+`, `.5`, `5.`, `1e`, `1e+5`, `inf`, `nan`, `_`, hexadecimal forms, a `,` for the point, white space or any other byte before, inside or after. The value is the decimal number rounded to the nearest value of the type, ties to even; an `f32` is rounded once, from the decimal text, not through `f64`. `"-0"` is negative zero. A number whose rounded magnitude exceeds the largest finite value of the type fails with `ParseError.OutOfRange` (no infinity): `"1.7976931348623158e308"` is the largest `f64` and `"1.7976931348623159e308"` is out of range, as `"-1e309"` is. A number below the least normal value rounds to the nearest subnormal, or to zero below half the least subnormal (gradual underflow, as IEEE 754 rounds): `"4.9e-324"` is the least `f64` subnormal and `"2.4e-324"` is zero *(author's choice: the decision says an underflow is zero; rounding to the nearest subnormal keeps the rule "nearest value" and reads back what `show` prints of a subnormal)*. A digit string of any length is read exactly before it is rounded.
 
 **Rule S4.9.d (`Parsed`).** The prelude ships one data type for the result of `parse` (owner's decision of 2026-11-25), so that a program matches it with nothing declared:
 
 ```
 pub data Parsed of A:
     Ok(value: A)
-    Err(error: String)
+    Err(error: ParseError)
 
-pub Parsed satisfies Result of (String, A):
+pub Parsed satisfies Result of (ParseError, A):
     Ok as ok
     Err as err
 ```
 
-`match u64.parse(s): Parsed.Ok(v) => … Parsed.Err(e) => …`; `fold` works as on any `Result`. `Err` holds the text of the error, `"not a number"`, the same for every `Parseable` type. `Parsed` holds a value typed `is Result of (String, A)` where nothing else does: a data type the program declares that satisfies `Result` at the same arguments is chosen before it, so a program that declares its own (`data Outcome of (E, A)` with `Outcome satisfies Result`) builds and matches `Outcome` as before. A program's type that satisfies `Result` only at other arguments (`Result of (ArithmeticError, A)`) does not displace `Parsed`, and `Parsed` does not hold a `Result` whose error is not a `String`. A `match` whose variant patterns are of another type than the one chosen (`Parsed.Ok` where the program's `Outcome` is chosen) is not compiled: the backend reports `B005` (a limit of the slice, which chooses one type per capability for the whole program; `docs/plans/implementation-plan.md`, Phase 4.2, item 35).
+`match u64.parse(s): Parsed.Ok(v) => … Parsed.Err(e) => …`; `fold` works as on any `Result`. `Err` holds why the text is not a number (Rule S4.9.e), the same type for every `Parseable` type. `Parsed` holds a value typed `is Result of (ParseError, A)` where nothing else does: a data type the program declares that satisfies `Result` at the same arguments is chosen before it, so a program that declares its own (`data Outcome of (E, A)` with `Outcome satisfies Result`) builds and matches `Outcome` as before. A program's type that satisfies `Result` only at other arguments (`Result of (ArithmeticError, A)`) does not displace `Parsed`, and `Parsed` does not hold a `Result` whose error is not a `ParseError`. A `match` whose variant patterns are of another type than the one chosen (`Parsed.Ok` where the program's `Outcome` is chosen) is not compiled: the backend reports `B005` (a limit of the slice, which chooses one type per capability for the whole program; `docs/plans/implementation-plan.md`, Phase 4.2, item 35).
+
+**Rule S4.9.e (`ParseError`).** The error of `parse` is a type of its own (owner's decision of 2026-11-25), so that a program tells the failures apart by their variant, not by comparing text:
+
+```
+pub data ParseError:
+    Invalid       // the text is not in the type's grammar (Rules S4.9.b, S4.9.c)
+    OutOfRange    // it is, and its value is outside the type
+
+pub ParseError satisfies Eq      // derived
+pub ParseError satisfies Show:
+    fn show = match self:
+        ParseError.Invalid => "not a number"
+        ParseError.OutOfRange => "out of range"
+```
+
+`Invalid` takes precedence: `"12a"` is `Invalid` whatever the length of its digits. The empty string is `Invalid` *(author's choice: a variant of its own, `Empty`, is not built; a program that needs the difference tests `s == ""` before it parses)*. `ParseError` carries no position of the offending byte.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 22 (`max`, `min`) and 35 (parsing).
 
@@ -530,7 +547,7 @@ pub Nat satisfies Clone
 
 The right-bias commitment for `Tuple satisfies Functor` is **normative** (not commentary): per Rule 7.4.c, the active type parameter for auto-derived Functor on a multi-parameter `data` is the rightmost non-phantom one. Combined with Rule 5.4.a/b (right-aligned positional substitution for `Self of B`), this means `tuple.map(f)` consistently maps over the second projection across the spec, the example corpus, and the typer.
 
-**Canonical satisfaction.** A satisfaction is *canonical* when it is declared in its capability's own package. The term means exactly rule 4 of the disambiguation in `spec/type_system.md` Rule 6.5.5: when representation selection finds two candidates of different data types with equal scores, the canonical one wins. It gives no other preference. A program that declares its own satisfying type competes with the canonical one on score. In the prelude, `Maybe` is canonical for `Optional`, `Order` for `Ordering` and `Tuple` for `Pair`. `Parsed` is the prelude's satisfaction of `Result of (String, A)` (Rule S4.9.d); for a `Result` with another error type there is none, and a program that constructs one through the capability declares a satisfying data type (`examples/03_option_result.fixed` shows the pattern), or the choice point has no viable candidate (`spec/type_system.md` §6.5.3). Until representation selection is built, a type the program declares comes before `Parsed` (Rule S4.9.d); for `Optional`, `Ordering` and `Pair` a program's own satisfying type and the prelude's are both candidates, which the slice does not compile (`B005`).
+**Canonical satisfaction.** A satisfaction is *canonical* when it is declared in its capability's own package. The term means exactly rule 4 of the disambiguation in `spec/type_system.md` Rule 6.5.5: when representation selection finds two candidates of different data types with equal scores, the canonical one wins. It gives no other preference. A program that declares its own satisfying type competes with the canonical one on score. In the prelude, `Maybe` is canonical for `Optional`, `Order` for `Ordering` and `Tuple` for `Pair`. `Parsed` is the prelude's satisfaction of `Result of (ParseError, A)` (Rule S4.9.d); for a `Result` with another error type there is none, and a program that constructs one through the capability declares a satisfying data type (`examples/03_option_result.fixed` shows the pattern), or the choice point has no viable candidate (`spec/type_system.md` §6.5.3). Until representation selection is built, a type the program declares comes before `Parsed` (Rule S4.9.d); for `Optional`, `Ordering` and `Pair` a program's own satisfying type and the prelude's are both candidates, which the slice does not compile (`B005`).
 
 Canonicity never chooses between two satisfactions of the same type and capability. Those differ in results, and only `using` and the scope decide between them (`spec/type_system.md` Rule 8.4). The prelude's satisfactions are always in scope (Rule 8.4).
 

@@ -206,9 +206,12 @@ class FrameSuite extends munit.FunSuite:
         assert(counted.forall(_.contains("@direct#frame")), counted)
       }
 
-      /** `temps`'s 2,000,000 boxes: 32 bytes each instead of 40. */
+      /** `temps`'s 2,000,000 boxes: 32 bytes each instead of 40; by default also the `Parsed` of its
+        * one size, 16 bytes.
+        */
+      val parsed = if mode == Mode.Default then 1L else 0L
       val (_, temps, _) = ran("temps", mode, checks = false, dir = "bench/runtime")
-      assertEquals((temps("frame_allocs"), temps("frame_bytes")), (2000000L, 64000000L))
+      assertEquals((temps("frame_allocs"), temps("frame_bytes")), (2000000L + parsed, 64000000L + 16 * parsed))
 
     test(s"frame cells that code not compiled for them may count keep their count word ($mode)"):
       /** 21 cells with the count word, 16 bytes of header and 8 per field each, and one bare cell,

@@ -746,20 +746,29 @@ fx_string *fx_read_line(void) {
 
 /* ---- parsing (Parseable, spec/stdlib.md Rule S4.9.b) and trim ---- */
 
-/* Whether the last fx_parse_int, fx_parse_f64 or fx_parse_f32 succeeded, read by fx_parse_ok right after it. */
-static bool parse_ok;
+/* How the last fx_parse_int, fx_parse_f64 or fx_parse_f32 ended, read by fx_parse_ok and
+   fx_parse_out_of_range right after it (spec/stdlib.md Rule S4.9.e). */
+static enum { PARSE_OK, PARSE_INVALID, PARSE_OUT_OF_RANGE } parse_status;
 
-/* The value of the decimal digits `d[0..n)` if there is one at least and it is at most `limit`. */
-static bool decimal(const char *d, int64_t n, uint64_t limit, uint64_t *out) {
+/* The end of the decimal digits at `p`, at least one, or NULL. */
+static const char *digits(const char *p, const char *end) {
+    const char *q = p;
+    while (q < end && (unsigned char)(*q - '0') <= 9) q++;
+    return q > p ? q : NULL;
+}
+
+/* The value of the decimal digits `d[0..n)`: PARSE_INVALID unless they are one digit or more,
+   PARSE_OUT_OF_RANGE above `limit`. */
+static int decimal(const char *d, int64_t n, uint64_t limit, uint64_t *out) {
+    if (digits(d, d + n) != d + n) return PARSE_INVALID;
     uint64_t v = 0;
-    bool ok = n > 0;
-    for (int64_t i = 0; ok && i < n; i++) {
+    for (int64_t i = 0; i < n; i++) {
         unsigned digit = (unsigned char)d[i] - '0';
-        ok = digit <= 9 && v <= (limit - digit) / 10;
+        if (v > (limit - digit) / 10) return PARSE_OUT_OF_RANGE;
         v = v * 10 + digit;
     }
     *out = v;
-    return ok;
+    return PARSE_OK;
 }
 
 /* An integer of `bits` bits, `sign`ed or not, from its decimal text (spec/stdlib.md Rule S4.9.b):
@@ -770,9 +779,9 @@ int64_t fx_parse_int(fx_string *s, int32_t bits, int32_t sign) {
     uint64_t top = bits == 64 ? UINT64_MAX : (UINT64_C(1) << bits) - 1;
     uint64_t limit = sign ? (top >> 1) + neg : top;
     uint64_t v = 0;
-    parse_ok = decimal(s->bytes + neg, s->len - neg, limit, &v);
+    parse_status = decimal(s->bytes + neg, s->len - neg, limit, &v);
     fx_drop(&s->h);
-    if (!parse_ok) return 0;
+    if (parse_status != PARSE_OK) return 0;
     return neg ? (int64_t)(0 - v) : (int64_t)v;
 }
 
@@ -780,13 +789,6 @@ int64_t fx_parse_int(fx_string *s, int32_t bits, int32_t sign) {
 static bool next_is(const char *p, const char *end, const char *cs) {
     if (p == NULL || p == end) return false;
     return memchr(cs, *p, strlen(cs)) != NULL;
-}
-
-/* The end of the decimal digits at `p`, at least one, or NULL. */
-static const char *digits(const char *p, const char *end) {
-    const char *q = p;
-    while (q < end && (unsigned char)(*q - '0') <= 9) q++;
-    return q > p ? q : NULL;
 }
 
 /* The same, after an optional `-`. */
@@ -808,17 +810,19 @@ static bool float_text(fx_string *s) {
    rounded once. A value beyond the largest finite one comes back infinite and fails; a smaller one
    than the least normal rounds to the nearest subnormal or to zero, as IEEE 754 underflow does. */
 double fx_parse_f64(fx_string *s) {
-    double v = float_text(s) ? strtod(s->bytes, NULL) : INFINITY;
-    parse_ok = !isinf(v);
+    bool valid = float_text(s);
+    double v = valid ? strtod(s->bytes, NULL) : 0;
+    parse_status = !valid ? PARSE_INVALID : isinf(v) ? PARSE_OUT_OF_RANGE : PARSE_OK;
     fx_drop(&s->h);
-    return parse_ok ? v : 0;
+    return parse_status == PARSE_OK ? v : 0;
 }
 
 float fx_parse_f32(fx_string *s) {
-    float v = float_text(s) ? strtof(s->bytes, NULL) : INFINITY;
-    parse_ok = !isinf(v);
+    bool valid = float_text(s);
+    float v = valid ? strtof(s->bytes, NULL) : 0;
+    parse_status = !valid ? PARSE_INVALID : isinf(v) ? PARSE_OUT_OF_RANGE : PARSE_OK;
     fx_drop(&s->h);
-    return parse_ok ? v : 0;
+    return parse_status == PARSE_OK ? v : 0;
 }
 
 static bool ascii_space(char c) { return c != 0 && strchr(" \t\n\v\f\r", c) != NULL; }
@@ -867,7 +871,9 @@ fx_string *fx_str_trim_ascii(fx_string *s) {
     return str_slice(s, lo, hi);
 }
 
-bool fx_parse_ok(void) { return parse_ok; }
+bool fx_parse_ok(void) { return parse_status == PARSE_OK; }
+
+bool fx_parse_out_of_range(void) { return parse_status == PARSE_OUT_OF_RANGE; }
 
 /* ---- scalar formatting ---- */
 

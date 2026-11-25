@@ -51,11 +51,12 @@ class BaselineSuite extends munit.FunSuite:
     * a fresh `unfold`, and fused too, so they reach none of theirs; `bintrees` keeps its tree (two
     * folds read it) and reaches `Tree`'s `fold`; its `unfold`'s step is inlined into a function of
     * its own ([[Fusion]]), so `Tree`'s `unfold` is not reached. Every benchmark reaches `Parsed`'s
-    * `fold`, through which `readSize` reads its sizes.
+    * `fold`, through which `readSize` reads its sizes. `03_option_result` also reaches the prelude's
+    * `show` of `ParseError`, the error of its `parse`.
     */
   private val programs = List(
     "examples/01_basics" -> 3,
-    "examples/03_option_result" -> 1,
+    "examples/03_option_result" -> 2,
     /** `04_json` declares its own `Json`; the prelude's `satisfies` bodies fill its list tables. */
     "examples/04_json" -> 10,
     "examples/05_phantom_types" -> 14,

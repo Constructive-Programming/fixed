@@ -1,14 +1,23 @@
 42
 error: not a number
 -128
-error: not a number
+error: out of range
 -0.25
 error: not a number
 0.5
-error: not a number
+error: out of range
 7
 100.0
+fine
+too big
+bad text
+true
+false
+[not a number]
+[out of range]
+true
+false
 3
-error: big
+error: out of range
 3
 DividedByZero

@@ -11,18 +11,18 @@ Outcome satisfies Result:
     Success as ok
     Failure as err
 
-fn asF64(s: String) -> is Result of (String, f64) = f64.parse(s)
+fn asF64(s: String) -> is Result of (ParseError, f64) = f64.parse(s)
 
-fn asF32(s: String) -> is Result of (String, f32) = f32.parse(s)
+fn asF32(s: String) -> is Result of (ParseError, f32) = f32.parse(s)
 
-fn d(s: String) -> String = asF64(s).fold((v) -> v.show(), (e) -> e)
+fn d(s: String) -> String = asF64(s).fold((v) -> v.show(), (e) -> e.show())
 
-fn f(s: String) -> String = asF32(s).fold((v) -> v.show(), (e) -> e)
+fn f(s: String) -> String = asF32(s).fold((v) -> v.show(), (e) -> e.show())
 
 fn matched(s: String) -> String =
     match asF64(s):
         Outcome.Success(v) => v.show()
-        Outcome.Failure(e) => e
+        Outcome.Failure(e) => e.show()
 
 fn main() -> () with Console =
     Console.printLine(d("0"))
@@ -38,6 +38,8 @@ fn main() -> () with Console =
     Console.printLine(d("1.7976931348623159e308"))
     Console.printLine(d("-1e309"))
     Console.printLine(d("1e99999999999999999999"))
+    Console.printLine(d("-1.7976931348623157e308"))
+    Console.printLine(d("1e400x"))
     Console.printLine(d("2.2250738585072014e-308"))
     Console.printLine(d("4.9406564584124654e-324"))
     Console.printLine(d("2.4703282292062328e-324"))
@@ -86,6 +88,8 @@ fn main() -> () with Console =
     Console.printLine(f("3.4028234663852886e38"))
     Console.printLine(f("3.4028235e38"))
     Console.printLine(f("3.4028236e38"))
+    Console.printLine(f("-3.4028235e38"))
+    Console.printLine(f("-3.4028236e38"))
     Console.printLine(f("1e39"))
     Console.printLine(f("1.1754943508222875e-38"))
     Console.printLine(f("1.4e-45"))

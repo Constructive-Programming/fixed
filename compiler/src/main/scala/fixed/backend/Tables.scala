@@ -229,7 +229,9 @@ private[backend] trait Tables extends Satisfied:
     )
     val arity = decl.map(_.info).collect { case Type.ArrowType(lhs, _, _) => Members.params(lhs).size }.getOrElse(0)
 
-    /** The entry over a `satisfies` body: the program's before a generated member, the prelude's after. */
+    /** The entry over a `satisfies` body: the program's before a generated member, the prelude's after,
+      * but before a derived `show`, `eq` or `compare` (`ParseError`'s `show`).
+      */
     def body(fromPrelude: Boolean) = bodyEntry(t, cap, member, fromPrelude)
     body(fromPrelude = false).orElse((decl.map(d => symbols.preludeName(d.owner)), member, r) match
       case (_, ctor, _) if decl.exists(_.kind == SymKind.StaticMethod) =>
@@ -267,7 +269,7 @@ private[backend] trait Tables extends Satisfied:
         })
       case (None, "lt" | "le", _) => comparison(t, member).map((g, _) => adapter(name, g, args, own))
       case (Some(c), m, _) if derivers.contains((c, m)) =>
-        derived(t, derivers((c, m))).map(_._1).map(adapter(name, _, args, own))
+        body(fromPrelude = true).orElse(derived(t, derivers((c, m))).map(_._1).map(adapter(name, _, args, own)))
       case _ => body(fromPrelude = true))
 
   /** The derived members of Rule 7.4 by prelude capability and member name. */
