@@ -705,3 +705,10 @@ against this branch; the owner decides the integration one point at a time.
      each case evaluated; over the budget the goal is `open`. The cutoff of 1 024 cases stays as
      the largest domain tried. It holds for props and range goals alike, so a row stays a
      function of the source, the lock and the budget.
+  5. *Commands* (owner's choice "A"): as the document says. The builds are `fixed compile`,
+     `fixed link`, `fixed ship`, `fixed release`; the runners are `fixed falsify` (the
+     compiler-owned property-based testing: derived and composed generators, `suchThat` hints,
+     shrinking), `fixed test` and `fixed bench`; `fixed verify` is retired; `a + b` chains them.
+  6. *Rule numbers* (taken as the owner's "A", given in one answer with point 5; to be
+     confirmed): a retired number is never reused, a new rule gets a fresh number, and a moved
+     rule keeps its old number as an alias, so that citations stay true.
