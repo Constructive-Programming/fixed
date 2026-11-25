@@ -9,22 +9,36 @@ import fixed.util.SourceFile
 import fixed.{CompilationUnit, Compiler}
 
 /** `fixed ship --target=wasm32-wasip1`: the emitted IR and the runtime through wasi-sdk, run by a
-  * WASI runtime. The suite needs a wasi-sdk (`WASI_SDK_PATH` or `WASI_SYSROOT`) and `node` or
-  * `wasmtime`; without them it is skipped, unlike the native suites, because wasi-sdk is not part
-  * of the host toolchain.
+  * WASI runtime. The suite needs a WASI sysroot (`WASI_SDK_PATH` or `WASI_SYSROOT`, as `fixed ship`
+  * finds it) and `node` or `wasmtime`; without them each test is skipped and says on the standard
+  * error what is missing, unlike the native suites, because wasi-sdk is not part of the host
+  * toolchain. With `FIXED_REQUIRE_WASM` set (CI), a missing tool fails the test instead.
   */
 class WasmSuite extends munit.FunSuite:
 
-  private val target = "wasm32-wasip1"
-  private val sdk = sys.env.get("WASI_SDK_PATH").map(Path.of(_))
-  private val sysroot =
-    sdk.map(_.resolve("share").resolve("wasi-sysroot")).orElse(sys.env.get("WASI_SYSROOT").map(Path.of(_)))
-  private val clang = sdk.map(_.resolve("bin").resolve("clang").toString)
+  private val target = Some("wasm32-wasip1")
+  private val sysroot = Backend.sysrootFor(target, None).toOption.flatten
   private val dir = Path.of("target", "wasm-tests")
 
   /** `node` or `wasmtime`, whichever runs a WASI command module here. */
   private lazy val runner: Option[String] =
-    List("node", "wasmtime").find(tool => Process(Seq(tool, "--version")).!(ProcessLogger(_ => (), _ => ())) == 0)
+    List("node", "wasmtime").find(tool =>
+      try Process(Seq(tool, "--version")).!(ProcessLogger(_ => (), _ => ())) == 0
+      catch case _: java.io.IOException => false
+    )
+
+  /** Skip the test, saying why, unless the SDK and a runner are here; fail instead under `FIXED_REQUIRE_WASM`. */
+  private def needTools(): Unit =
+    val missing = List(
+      Option.when(sysroot.isEmpty)("a WASI sysroot (set WASI_SDK_PATH or WASI_SYSROOT)"),
+      Option.when(runner.isEmpty)("node or wasmtime on PATH")
+    ).flatten
+    if missing.nonEmpty then
+      val why = s"WasmSuite needs ${missing.mkString(" and ")}"
+      if sys.env.contains("FIXED_REQUIRE_WASM") then fail(why)
+      Console.err.println(s"$why: skipped")
+    assume(missing.isEmpty, missing.mkString(" and "))
+    val _ = Files.createDirectories(dir)
 
   private val script =
     """import { WASI } from 'node:wasi';
@@ -36,37 +50,97 @@ class WasmSuite extends munit.FunSuite:
       |process.exit(wasi.start(instance));
       |""".stripMargin
 
-  /** LLVM IR of the program at `path`. */
-  private def ir(path: Path): String =
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromPath(path.toString)))
+  /** LLVM IR of `src` in `mode`. */
+  private def ir(src: SourceFile, mode: Mode): String =
+    val unit = Compiler.compile(CompilationUnit(src))
     assert(!unit.hasErrors, unit.diagnostics)
-    Backend.compile(unit).fold(ds => fail(s"lowering failed: $ds"), identity)
+    Backend.compile(unit, mode).fold(ds => fail(s"lowering failed: $ds"), identity)
 
-  /** Exit code, standard output and standard error of the module `wasm` run with `stdin`. */
-  private def run(wasm: Path, stdin: String): (Int, String, String) =
+  /** `ir` shipped to `out` for `target`, or for the host. */
+  private def ship(ir: String, out: Path, target: Option[String]): Path =
+    Backend.ship(ir, out, target = target).fold(d => fail(s"$out: ${d.message}"), identity)
+
+  /** Exit code, standard output and standard error of `command` run with `stdin`; Node's warning
+    * that WASI is experimental is not the program's and is left out.
+    */
+  private def exec(command: Seq[String], stdin: String): (Int, String, String) =
     val (out, err) = (new StringBuilder, new StringBuilder)
-    val log = ProcessLogger(l => { val _ = out.append(l).append('\n') }, l => { val _ = err.append(l).append('\n') })
-    val command = runner match
-      case Some("node") =>
-        val js = dir.resolve("run.mjs")
-        Files.writeString(js, script)
-        Seq("node", js.toString, wasm.toString)
-      case Some("wasmtime") => Seq("wasmtime", "run", wasm.toString)
-      case _                => fail("no WASI runtime: install node or wasmtime")
+    val noise = List("ExperimentalWarning: WASI", "node --trace-warnings")
+    val log = ProcessLogger(
+      l => { val _ = out.append(l).append('\n') },
+      l => if !noise.exists(l.contains) then { val _ = err.append(l).append('\n') }
+    )
     val code = (Process(command) #< ByteArrayInputStream(stdin.getBytes("UTF-8"))).!(log)
     (code, out.toString, err.toString)
 
+  /** Exit code, standard output and standard error of the module `wasm` run with `stdin`. */
+  private def run(wasm: Path, stdin: String): (Int, String, String) =
+    runner match
+      case Some("node") =>
+        val js = dir.resolve("run.mjs")
+        val _ = Files.writeString(js, script)
+        exec(Seq("node", js.toString, wasm.toString), stdin)
+      case _ => exec(Seq("wasmtime", "run", wasm.toString), stdin)
+
   test("the examples build and run on wasm32-wasip1"):
-    assume(sysroot.isDefined, "set WASI_SDK_PATH or WASI_SYSROOT to build for wasm32-wasip1")
-    assume(runner.isDefined, "needs node or wasmtime to run the wasm module")
-    Files.createDirectories(dir)
+    needTools()
     for name <- List("01_basics", "03_option_result", "04_json", "05_phantom_types") do
-      val wasm = dir.resolve(s"$name.wasm")
-      Backend
-        .ship(ir(Path.of("examples", s"$name.fixed")), wasm, target = Some(target), sysroot = sysroot, compiler = clang)
-        .fold(d => fail(s"$name: ${d.message}"), identity)
+      val wasm =
+        ship(ir(SourceFile.fromPath(s"examples/$name.fixed"), Mode.Default), dir.resolve(s"$name.wasm"), target)
       val stdin = Files.readString(Path.of("examples", "golden", s"$name.in"))
       val expected = Files.readString(Path.of("examples", "golden", s"$name.out"))
       val (code, out, err) = run(wasm, stdin)
       assertEquals(code, 0, s"$name: $err")
       assertEquals(out, expected, s"$name")
+
+  /** `src` built in `mode` for the host and for wasm32-wasip1: both runs give the same exit code,
+    * standard output and standard error; the host's standard output.
+    */
+  private def sameAsNative(src: SourceFile, mode: Mode): String =
+    val name = Path.of(src.path).getFileName.toString.stripSuffix(".fixed") + (if mode.budget == 0 then "-ns" else "")
+    val code = ir(src, mode)
+    val native = exec(Seq(ship(code, dir.resolve(name), None).toString), "")
+    val wasm = run(ship(code, dir.resolve(s"$name.wasm"), target), "")
+    assertEquals(wasm, native, name)
+    native._2
+
+  /** `modes/<name>` in `mode`: the same on both targets, and the host's output its `.expected`. */
+  private def modes(name: String, mode: Mode): Unit =
+    val path = Path.of("compiler", "src", "test", "fixed", "modes", name)
+    val src = SourceFile.fromPath(s"$path.fixed")
+    assertEquals(sameAsNative(src, mode), Files.readString(Path.of(s"$path.expected")), s"$name: native")
+
+  test("f64.parse and f32.parse, trim and trimAscii give on wasm32 what they give natively"):
+    needTools()
+    for name <- List("parse_float", "trim_text") do modes(name, Mode.Default)
+
+  test("a parameterised immediate in baseline versions, and a guarded reuse, on wasm32 as natively (--no-specialise)"):
+    needTools()
+    for name <- List("param_imm_generic", "param_imm_reuse") do modes(name, Mode.NoSpecialise)
+
+  test("a hole-building map and unfold that abort part way, on wasm32 as natively, in both modes"):
+    needTools()
+    modes("hole_aborts", Mode.Default)
+    modes("hole_aborts", Mode.NoSpecialise)
+
+  /** A non-tail recursion as deep as `node`'s default stack allows; at 100,000 it exceeds that stack
+    * (`site/docs/compiler/compilation-targets.md`), which is the runner's, not the module's.
+    */
+  test("a non-tail sum over 10,000 list cells runs on wasm32 as natively"):
+    needTools()
+    val src = SourceFile.fromString(
+      "deep_sum.fixed",
+      """use std.io.Console
+        |
+        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+        |
+        |fn sum(xs: List of u64) -> u64 with Overflow =
+        |    match xs:
+        |        List.Cons(x, r) => x + sum(r)
+        |        List.Nil => 0
+        |
+        |fn main() -> () with Console + Overflow =
+        |    Console.printLine(sum(upto(10000)).show())
+        |""".stripMargin
+    )
+    assertEquals(sameAsNative(src, Mode.Default), "49995000\n")

@@ -12,7 +12,11 @@ LLVM supports. `fixed ship` picks the target: the host by default, or any triple
 - Code pointers are not slots. A closure's payload slot 0 points to a static pair of `ptr`-wide
   entries (the exclusive entry, then the shared one), slot 1 is reserved, and captures start at
   slot 2; a capability table is an array of such pairs (`spec/memory_management.md` Rules PR3.1
-  and PR5.6).
+  and PR5.6). A value witness is the record `{i64, ptr, ptr, ptr, i64}` (`kind`, `dup`, `drop`,
+  `copy`, `width`), which the runtime's C struct matches on every target.
+- Emitted code reaches a code pair, a table entry or a witness field by its index, never by a
+  byte offset, so the target's layout of `ptr` decides where each is. Byte offsets appear only in
+  a cell's header and 8-byte slot grid, which are the same on every target.
 - The runtime walks a cell's references with the fixed 8-byte slot stride, so the reference map
   means the same thing on every target (`slot_at` in `fixed_rt.c`).
 - Everything else the emitter uses is portable: opaque pointers, scalar integers and floats,
@@ -47,11 +51,28 @@ wasmtime hello.wasm          # or Node's node:wasi
 - `wasm32-unknown-unknown` (a browser module without WASI) has no libc, so it needs a shim for the
   WASI imports or a freestanding runtime; it is not a `ship` target yet.
 
+## Stack depth on WebAssembly
+
+A WebAssembly module's calls run on the engine's stack, not on the stack in linear memory, so the
+depth of a non-tail recursion is the runner's limit. Under Node's default (`--stack-size` of about
+984 KiB) a non-tail `sum` over a list runs at 10,000 cells and fails with `RangeError: Maximum call
+stack size exceeded` at 30,000 and at 100,000, which runs natively in an 8 MiB stack; `wasmtime`
+bounds it with `-W max-wasm-stack=<bytes>`. The linker's `-z stack-size` sizes only the stack in linear
+memory, which wasm-ld places after the static data and makes 64 KiB by default; the runtime's C
+functions use a few dozen bytes of it, inlined into Fixed functions too, and a Fixed recursion
+adds nothing to it (the data stack of frame cells is in heap chunks).
+The library's own builders and folds run as loops (`spec/memory_management.md` Rule PR7.3), so
+only a recursion the program writes meets this limit.
+
 ## Tested targets
 
 `WasmSuite` builds and runs examples `01`, `03`, `04` and `05` for `wasm32-wasip1` under
-`wasmtime` or Node and compares their golden output; it is skipped when no wasi-sdk and runner are
-configured. The native suites run on the host. The emitted IR also compiles to objects for
+`wasmtime` or Node and compares their golden output. It also builds float parsing, `trim` and
+`trimAscii`, a `map` and an `unfold` that abort while they build, a parameterised immediate and a
+guarded reuse in baseline versions (`--no-specialise`), and a non-tail recursion 10,000 deep, for
+both the host and `wasm32-wasip1`, and requires the same exit code, standard output and standard
+error from both. Each test is skipped, saying what is missing, when no wasi-sdk or runner is
+configured; CI installs both and sets `FIXED_REQUIRE_WASM`, under which a missing tool fails. The native suites run on the host. The emitted IR also compiles to objects for
 `x86-64`, `i386`, `aarch64`, `riscv64`, `s390x`, `ppc64`, `wasm32` and `wasm64`; only the host and
 `wasm32-wasip1` are executed by the test suite.
 

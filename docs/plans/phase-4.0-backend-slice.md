@@ -187,7 +187,7 @@ build prints peak memory and wall time and says it has no counters,
 Writing the runtime in C does not make C a compilation target: the compiler emits LLVM IR only
 (decided, open question 1). WebAssembly is a target of that IR, not of C: `fixed ship
 --target=wasm32-wasip1` compiles the same IR and the runtime for WASI and links a `.wasm` module
-with wasi-sdk's clang and sysroot (`--sysroot`, or `WASI_SDK_PATH`).
+with wasi-sdk's clang and sysroot (`--sysroot`, or `WASI_SDK_PATH`, or `WASI_SYSROOT` for the sysroot alone).
 
 ### 4.8 Command line, toolchain and tests
 
@@ -202,14 +202,17 @@ with wasi-sdk's clang and sysroot (`--sysroot`, or `WASI_SDK_PATH`).
   CI (`ubuntu-latest`) needs `clang`; to confirm in 4.0.M2. Tests that need `clang` fail loudly
   when it is missing instead of being skipped, so CI cannot pass without running them. The wasm
   suite is the exception: it runs when `WASI_SDK_PATH` or `WASI_SYSROOT` is set and `node` or
-  `wasmtime` is on `PATH`, and is skipped otherwise, because wasi-sdk is not part of the host
-  toolchain.
+  `wasmtime` is on `PATH`, and is skipped otherwise, each test saying on the standard error what
+  is missing, because wasi-sdk is not part of the host toolchain; CI installs both and makes a
+  missing tool fail the suite (`FIXED_REQUIRE_WASM`).
 - **Tests:**
   - `EmitSuite`: one small program per Core construct, compared on standard output.
   - `ExampleRunSuite`: golden standard output per example for a fixed standard input
     (`examples/golden/<name>.in`, `.out`).
   - `WasmSuite`: the examples through `ship --target=wasm32-wasip1` and a WASI runtime, with the
-    same golden output; skipped when no wasi-sdk and runner are configured (§4.8).
+    same golden output, and programs of `modes` with the same exit code and output as their
+    native build (`site/docs/compiler/compilation-targets.md`, "Tested targets"); skipped when no
+    wasi-sdk and runner are configured (§4.8).
   - **Leak check in native runs:** allocations equal frees at exit. This checks RC insertion on every run.
   - Build products go under `target/`, never the system temporary directory.
 
@@ -237,7 +240,7 @@ allocations and RC operations, with the machine, the LLVM version and the input 
 | `B001` | no single data type in scope represents `is C` here (none, or several) |
 | `B002` | handler clause kind not supported by the backend slice |
 | `B003` | member `m` is called but has no definition (no body, no derivation rule, no intrinsic) |
-| `B004` | `clang` not found or failed; its output is attached |
+| `B004` | `clang` not found or failed, its output attached; or no WASI sysroot for a wasm target |
 | `B005` | construct not supported by the backend slice yet (names the milestone that adds it where known) |
 
 `B` codes are the backend's own, as `T` codes are the typer's. `B001`–`B003` and `B005` are limits of the
