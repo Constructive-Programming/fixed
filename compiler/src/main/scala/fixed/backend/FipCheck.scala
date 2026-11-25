@@ -30,6 +30,7 @@ object FipCheck:
   private def violations(a: Analysed, fn: String, level: Trees.Fip): List[Diagnostic] =
     val byName = a.fns.map(f => f.name -> f).toMap
     val reached = Core.reach(Set(fn), byName)
+    val named = (v: String) => a.described(v).getOrElse(s"`$v`")
     def error(item: String, at: Span, why: String) =
       Diagnostic(Severity.Error, DiagCode.E110, at, s"fip contract of `$fn` violated: $item: $why")
     val allocations = reached.toList.sorted.flatMap(f => a.memory.allocations.getOrElse(f, Nil).map(f -> _))
@@ -38,7 +39,7 @@ object FipCheck:
         error(
           "heap allocation (Rule MM18.1(1))",
           x.span,
-          s"`${x.name}` in `$f` is ${x.cls.show}; ${x.reasons.mkString("; ")}"
+          s"${named(x.name)} in `$f` is ${x.cls.show}; ${x.reasons.mkString("; ")}"
         )
     }
     val calls = reached.toList.sorted.flatMap(f =>
@@ -60,13 +61,21 @@ object FipCheck:
     }
     val witnessed = reached.toList.sorted.flatMap(f => byName.get(f).toList).flatMap { g =>
       Core.witnessOps(Rc(g).body).map(v =>
-        error("reference-count operation (Rule CM4.7)", a.spans(v.name), s"`${g.name}` duplicates or drops `${v.name}`")
+        error(
+          "reference-count operation (Rule CM4.7)",
+          a.spans(v.name),
+          s"`${g.name}` duplicates or drops ${named(v.name)}"
+        )
       )
     }
     val scratch = allocations.collect {
       case (f, x @ Allocation(_, _: LifetimeClass.Frame, _, _, _))
           if !loop(f) && Core.reach(Core.callees(byName(f).body), byName)(f) =>
-        error("unbounded scratch (Rule MM18.1(5))", x.span, s"`${x.name}` is allocated on every call of recursive `$f`")
+        error(
+          "unbounded scratch (Rule MM18.1(5))",
+          x.span,
+          s"${named(x.name)} is allocated on every call of recursive `$f`"
+        )
     }
     val strict =
       if level != Trees.Fip.Strict then Nil
@@ -74,7 +83,11 @@ object FipCheck:
         val reused = (f: String) => a.demands.reuses.getOrElse(byName.get(f).fold(f)(_.instance), Map.empty).keySet
         allocations.collect {
           case (f, x) if !reused(f)(x.name) =>
-            error("allocation without reuse (Rule MM18.2(1))", x.span, s"`${x.name}` in `$f` reuses no consumed cell")
+            error(
+              "allocation without reuse (Rule MM18.2(1))",
+              x.span,
+              s"${named(x.name)} in `$f` reuses no consumed cell"
+            )
         } ++ reached.toList.sorted.flatMap(f => a.memory.forks.getOrElse(f, Nil)).collect {
           case k if k.tree =>
             error("not a loop (Rule MM18.2(2))", k.span, s"`${k.loop}` is a tree fold")

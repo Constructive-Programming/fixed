@@ -13,7 +13,8 @@ import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
   * axis with the function it is a clone of and its key, and `immediates` each data type lowered
   * with its layout if it is an immediate, and why (`Immediates`). `arithmetic` holds the ids of
   * `Overflow` and `DivideByZero` where a `handle` names one, so that a failed check aborts to it
-  * ([[Arith]]) instead of ending the program.
+  * ([[Arith]]) instead of ending the program. `described` names a variable in a diagnostic, as the
+  * program wrote it ([[Lower.described]]).
   */
 final case class Analysed(
     fns: List[Fn],
@@ -25,7 +26,8 @@ final case class Analysed(
     typeClones: Map[String, (String, String)] = Map.empty,
     immediates: List[(String, String, String)] = Nil,
     arithmetic: Option[(Long, Long)] = None,
-    unfused: Map[String, List[(String, String)]] = Map.empty
+    unfused: Map[String, List[(String, String)]] = Map.empty,
+    described: String => Option[String] = _ => None
 )
 
 /** A build mode (`spec/compilation_model.md` Rule CM5.7), by the clone budget `B` it gives each
@@ -132,7 +134,8 @@ object Backend:
         typeClones,
         lower.immediates,
         arithmetic,
-        lower.unfused.toMap
+        lower.unfused.toMap,
+        lower.described(all)
       )
     }
   }

@@ -45,6 +45,29 @@ class FipSuite extends munit.FunSuite:
     val code = list + "fip(strict) fn mk(x: u64) -> P = P.P(x, x)\n\nfn get(p: P) -> u64 = p.a\n\n"
     assertEquals(violations(code, "get(mk(1))", "Console"), List("Rule MM18.2(1)"))
 
+  /** A violation names what the program wrote, never a variable the compiler made (`cell.51`).
+    * A generic rebuild in a baseline version (`--no-specialise`) reads its fields through
+    * witnesses, which the contract counts; it reuses its argument's cell, so nothing more is reported.
+    */
+  test("fip violations name constructors and types, not compiler variables"):
+    val messages = (src: String, mode: Mode) =>
+      Backend.compile(unit(src), mode).left.toOption.toList.flatten.map(_.message)
+    val mk = list + "fip(strict) fn mk(x: u64) -> P = P.P(x, x)\n\nfn get(p: P) -> u64 = p.a\n\n" +
+      "fn main() -> () with Console =\n    Console.printLine(get(mk(1)).show())\n"
+    assert(messages(mk, Mode.Default).exists(_.contains("the constructor `P.P` in `mk` reuses no consumed cell")))
+    val pair = "use std.io.Console\n\ndata Pair of (A, B):\n    Q(a: A, b: B)\n\n" +
+      "fip(strict) fn swap(p: Pair of (A, B)) -> Pair of (B, A) =\n    match p:\n        Pair.Q(x, y) => Pair.Q(y, x)\n\n" +
+      "fn main() -> () with Console =\n    match swap(Pair.Q(\"a\".concat(\"b\"), 7)):\n" +
+      "        Pair.Q(n, s) => Console.printLine(s.concat(n.show()))\n"
+    val generic = messages(pair, Mode.NoSpecialise)
+    assertEquals(
+      generic.map(_.replaceAll(".*: ", "")),
+      List("`swap` duplicates or drops a value of type `A`", "`swap` duplicates or drops a value of type `B`")
+    )
+    (generic ++ messages(mk, Mode.Default)).foreach(m =>
+      assert("\\b[a-z_][A-Za-z0-9_]*\\.[0-9]+\\b".r.findFirstIn(m).isEmpty, m)
+    )
+
   test("a recursive function that allocates scratch on every call breaks fip; one that does not recurse meets it"):
     val walk = "fn walk(xs: L) -> u64 with Overflow =\n    match xs:\n" +
       "        L.C(h, t) =>\n            let p = P.P(h, h)\n            p.a + walk(t)\n        L.E => 0\n\n"
