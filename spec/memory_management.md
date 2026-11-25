@@ -107,6 +107,12 @@ Consequences in this document:
 
 The reason is cost: a small value without references gains nothing from a cell and pays an allocation, a header and a count for it.
 
+### 3.4 Values only read are not built (Rule MM3.4)
+
+A value built by a constructor is **not materialised** when, in the function that builds it, each of its uses is a read of one of its fields or a `match` on it: it has no cell, on the heap or on a frame, and no header. Each field read takes the value the constructor was given, and each `match` takes the branch of the variant built; a reference field is an ordinary variable, counted as any other. Any other use keeps the cell: a return (also through a branch), a capture by a closure, a field of another value, an argument of a call, an abort's payload. A name for the same value is not a use of its own: a `match` pattern that binds the whole value and a `clone` of a value of known type, which is built as the value itself (`spec/stdlib.md` §4.11), name the value, so their uses are its uses. Before the rule is applied, a call of a **reader** is inlined where that makes the value only read: a reader is a function that calls no other function (a runtime operation, such as `show` of a number, is not a call here), builds no closure, takes no witness, table or value of parameter type, and is neither `fip` nor a baseline version (Rule CM3.1), so that its parameters and result have the types of the call's; its call is inlined where it is passed a value its caller builds and both only read it, or where it returns a value it builds and the caller only reads the result. A value placed in another that is not materialised is then only read too, so a record of records only read is not materialised at all. The rule is applied after fusion (`spec/type_system.md` Rule 7.4.b.1), before classes are assigned (§5), so a value that is kept is classed and placed as before. An immediate (§3.3) has no cell anyway; the rule does not see it.
+
+The reason is cost: a record that lives in one loop step costs a cell and, if it holds references, their counts; its fields cost registers.
+
 ## 4. The region-containment invariant
 
 ### 4.1 Rule MM4.1

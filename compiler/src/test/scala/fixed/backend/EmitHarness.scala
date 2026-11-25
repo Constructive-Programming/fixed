@@ -13,6 +13,10 @@ trait EmitHarness:
   /** The build modes every program runs in (Rule CM5.7). */
   protected val modes = List(Mode.Default, Mode.NoSpecialise)
 
+  /** The build modes with every cell built ([[ScalarReplace]] off), for tests of what is done to cells. */
+  protected val (cellDefault, cellPlain) = (Mode.Default.copy(scalar = false), Mode.NoSpecialise.copy(scalar = false))
+  protected val cellModes = List(cellDefault, cellPlain)
+
   /** The default mode without [[Fusion]]: the programs of `bench/runtime` and `modes` print the same in it. */
   protected val unfused = Mode.Default.copy(fusion = false)
 

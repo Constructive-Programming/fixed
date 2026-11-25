@@ -1,0 +1,132 @@
+// Records that are read by a field where they are built and also leave by another use, so each
+// keeps its cell (spec/memory_management.md Rule MM3.4): a return, a closure's capture, a field of
+// another cell, a list, an abort's payload, a `clone` or a `match` binding the whole value whose
+// name is passed on, a reader that keeps its parameter. A `Shape` whose `match` aborts in
+// the branch taken keeps its cell (the branch cannot be joined). A record in a field of a generic
+// record only read: the generic record goes and the record, passed on, stays (`viaSlot`); through
+// a generic reader, inlined only where it is a clone at known types, so that with
+// `--no-specialise` the `Two` stays too. `keep`, `keepHolder` and `total` call functions, so they
+// are no readers and what they take escapes. A cell removed wrongly is a use of a value never
+// built, or one freed early: a wrong number or a fault in the checked build.
+use std.io.Console
+
+data Box3:
+    Box3(a: u64, b: u64, c: u64)
+
+Box3 satisfies Clone
+
+data Holder:
+    Holder(first: Box3, second: Box3)
+
+data L:
+    E
+    C(h: Box3, t: L)
+
+data Shape:
+    Circle(r: u64)
+    Rect(w: u64, h: u64)
+
+data Two of (A, B):
+    Two(x: A, y: B)
+
+fn sum(b: Box3) -> u64 with Overflow = b.a + b.b + b.c
+
+fn keep(b: Box3, n: u64) -> u64 with Overflow = sum(b) + n
+
+fn keepHolder(h: Holder, n: u64) -> u64 with Overflow = sum(h.first) * 100 + h.second.c + n
+
+fn total(xs: L) -> u64 with Overflow =
+    match xs:
+        L.C(h, t) => h.a + h.b + h.c + total(t)
+        L.E => 0
+
+fn viaResult(i: u64) -> Box3 with Overflow =
+    let b = Box3.Box3(i, i + 1, i + 2)
+    if b.a > 100:
+        Box3.Box3(0, 0, 0)
+    else:
+        b
+
+fn viaClosure(i: u64) -> u64 with Overflow =
+    let b = Box3.Box3(i, i + 1, i + 2)
+    let f = (n: u64) -> n + b.c
+    b.a + f(10) + f(20)
+
+fn viaField(i: u64) -> u64 with Overflow =
+    let b = Box3.Box3(i, i + 1, i + 2)
+    let h = Holder.Holder(b, Box3.Box3(1, 2, 3))
+    b.b + keepHolder(h, 2)
+
+fn viaList(i: u64) -> u64 with Overflow =
+    let b = Box3.Box3(i, i + 1, i + 2)
+    b.a + total(L.C(b, L.E))
+
+fn viaAbort(i: u64) -> u64 with Fail of Box3 + Overflow =
+    let b = Box3.Box3(i, i + 1, i + 2)
+    if b.a == 3:
+        Fail.fail(b)
+    else:
+        b.b
+
+fn caught(i: u64) -> u64 with Overflow =
+    handle viaAbort(i):
+        Fail.fail(b) => b.a * 1000 + b.c
+        return(v) => v
+
+fn viaClone(i: u64) -> u64 with Overflow =
+    let b = Box3.Box3(i, i + 1, i + 2)
+    let c = b.clone()
+    b.a + keep(c, 1)
+
+fn viaMatch(i: u64) -> u64 with Overflow =
+    let b = Box3.Box3(i, i + 1, i + 2)
+    match b:
+        whole => whole.a + keep(whole, 2)
+
+fn pair(b: Box3) -> Holder = Holder.Holder(b, b)
+
+fn viaReader(i: u64) -> u64 with Overflow =
+    let b = Box3.Box3(i, i + 1, i + 2)
+    b.c + sum(b) + keepHolder(pair(b), 1)
+
+fn viaGeneric(i: u64) -> u64 with Overflow =
+    let b = Box3.Box3(i, i + 1, i + 2)
+    b.a + [b].fold(0, (acc, x) -> acc + x.c)
+
+fn viaFailedMatch(i: u64) -> u64 with Fail of Box3 =
+    let s = Shape.Rect(i, 2)
+    match s:
+        Shape.Rect(w, _) => Fail.fail(Box3.Box3(w, 0, 0))
+        Shape.Circle(r) => r
+
+fn caughtMatch(i: u64) -> u64 with Overflow =
+    handle viaFailedMatch(i):
+        Fail.fail(b) => b.a * 10
+        return(v) => v
+
+fn viaSlot(i: u64) -> u64 with Overflow =
+    let b = Box3.Box3(i, i + 1, i + 2)
+    let p = Two.Two(b, i)
+    p.y + keep(p.x, 1)
+
+fn fstOf(p: Two of (A, u64)) -> A = p.x
+
+fn viaGenericReader(i: u64) -> u64 with Overflow =
+    let b = Box3.Box3(i, i + 1, i + 2)
+    let p = Two.Two(b, i)
+    p.y + keep(fstOf(p), 1)
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(keep(viaResult(1), 3).show())
+    Console.printLine(viaClosure(2).show())
+    Console.printLine(viaField(3).show())
+    Console.printLine(viaList(4).show())
+    Console.printLine(caught(3).show())
+    Console.printLine(caught(4).show())
+    Console.printLine(viaClone(5).show())
+    Console.printLine(viaMatch(6).show())
+    Console.printLine(viaReader(7).show())
+    Console.printLine(viaGeneric(8).show())
+    Console.printLine(caughtMatch(9).show())
+    Console.printLine(viaSlot(10).show())
+    Console.printLine(viaGenericReader(11).show())

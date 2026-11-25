@@ -4,7 +4,8 @@ import java.nio.file.{Files, Path}
 
 /** Frame cells: the data stack (`spec/memory_management.md` Rules MM6.1, MM6.2) in the runtime,
   * driven by hand-written LLVM IR (bump allocation over several chunks, a mark and a reset, the
-  * counters, the checked build's poison), and what [[Frames]] places on it, in both build modes.
+  * counters, the checked build's poison), and what [[Frames]] places on it, in both build modes,
+  * with every cell built ([[ScalarReplace]] off, which would remove the cells only read).
   */
 class FrameSuite extends munit.FunSuite:
 
@@ -181,7 +182,8 @@ class FrameSuite extends munit.FunSuite:
 
   /** Output, runtime counters and LLVM IR of the test program `name` built in `mode`, checked or not. */
   private def ran(name: String, mode: Mode, checks: Boolean, dir: String = "compiler/src/test/fixed/modes") =
-    val ir = Backend.compile(unit(Path.of(dir, s"$name.fixed")), mode).fold(ds => fail(s"$ds"), identity)
+    val ir =
+      Backend.compile(unit(Path.of(dir, s"$name.fixed")), mode.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
     val input = Path.of(dir, s"$name.input")
     val (code, out, err) = run(s"$name-$mode", ir, checks, if Files.exists(input) then Files.readString(input) else "")
     assertEquals(code, 0, err)
@@ -220,7 +222,11 @@ class FrameSuite extends munit.FunSuite:
 
   /** The placement of the test program `name` in build mode `mode`. */
   private def placed(name: String, mode: Mode): Frames =
-    val a = Backend.analyse(unit(Path.of("compiler", "src", "test", "fixed", "modes", s"$name.fixed")), mode.budget)
+    val a = Backend.analyse(
+      unit(Path.of("compiler", "src", "test", "fixed", "modes", s"$name.fixed")),
+      mode.budget,
+      scalar = false
+    )
       .fold(ds => fail(s"$ds"), identity)
     Frames(Consume(a)._1, a.memory)
 
@@ -292,20 +298,20 @@ class FrameSuite extends munit.FunSuite:
     val (mode, rest) = fixed.Main.modeOf(List("ship", "--no-frames", "x.fixed"))
     assertEquals((mode.frames, rest), (false, List("ship", "x.fixed")))
     val temps = unit(Path.of("bench", "runtime", "temps.fixed"))
-    val ir = (m: Mode) => Backend.compile(temps, m).fold(ds => fail(s"$ds"), identity)
+    val ir = (m: Mode) => Backend.compile(temps, m.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
     assert(ir(Mode.Default).contains("call ptr @fx_frame_alloc"))
     val off = ir(Mode.Default.copy(frames = false))
     assert(!off.contains("call ptr @fx_frame_alloc") && !off.contains("call void @fx_frame_reset"), off)
 
   test("the memory report gives where the code places each allocation, and the calls of #frame clones"):
     val more = unit(Path.of("compiler", "src", "test", "fixed", "modes", "frame_more.fixed"))
-    val a = Backend.analyse(more).fold(ds => fail(s"$ds"), identity)
+    val a = Backend.analyse(more, scalar = false).fold(ds => fail(s"$ds"), identity)
     val report = MemoryReport.text(more, a)
     assert(report.contains("placed: Frame(local)"), report)
     assert(report.contains("placed: Heap; in the caller's frame through `make#frame`"), report)
     assert(report.contains("call: make#frame"), report)
     val bare = unit(Path.of("compiler", "src", "test", "fixed", "modes", "frame_bare.fixed"))
-    val bareReport = MemoryReport.text(bare, Backend.analyse(bare).fold(ds => fail(s"$ds"), identity))
+    val bareReport = MemoryReport.text(bare, Backend.analyse(bare, scalar = false).fold(ds => fail(s"$ds"), identity))
     assert(bareReport.contains("placed: Frame(local), no count word"), bareReport)
     assert(bareReport.contains("in the caller's frame through `make#frame`, no count word"), bareReport)
     assert(!MemoryReport.text(more, a, frames = false).contains("placed: Frame("))

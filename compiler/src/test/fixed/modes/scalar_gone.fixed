@@ -1,0 +1,70 @@
+// Records and temporaries that never leave the function that builds them and are only read, by a
+// field or a `match`: none is built (spec/memory_management.md Rule MM3.4), not even on a frame.
+// The callers' readers are inlined: `make` returns a record its caller only reads, `volume` and
+// `area` only read the record passed. A record holding records, and one holding a string, are
+// only read too; the string is built and freed as any string. So is a record a `map` step returns
+// to the step of the `fold` it is fused with, one named again by a `match` or by `clone` and only
+// read, and one matched with a default case in a `match` of unit type. Allocations: the strings.
+use std.io.Console
+
+data Box3:
+    Box3(a: u64, b: u64, c: u64)
+
+data Holder:
+    Holder(first: Box3, second: Box3)
+
+data Shape:
+    Circle(r: u64)
+    Rect(w: u64, h: u64)
+
+data Tag:
+    Tag(n: u64, label: String)
+
+Box3 satisfies Clone
+
+fn make(i: u64) -> Box3 with Overflow = Box3.Box3(i, i + 1, i % 5)
+
+fn volume(b: Box3) -> u64 with Overflow = b.a + b.b * 2 + b.c
+
+fn local(i: u64) -> u64 with Overflow =
+    let b = Box3.Box3(i, i * 2, 7)
+    b.a + b.b + b.c
+
+fn area(s: Shape) -> u64 with Overflow =
+    match s:
+        Shape.Circle(r) => 3 * r * r
+        Shape.Rect(w, h) => w * h
+
+fn nested(i: u64) -> u64 with Overflow =
+    let h = Holder.Holder(make(i), Box3.Box3(1, 2, i))
+    match h.first:
+        Box3.Box3(a, _, c) => a + c + h.second.c
+
+fn named(i: u64) -> u64 with Overflow =
+    let b = Box3.Box3(i, 2, 3)
+    let c = b.clone()
+    match b:
+        whole => whole.a + c.b
+
+fn label(i: u64) -> String =
+    let t = Tag.Tag(i, "n".concat(i.show()))
+    t.label
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(i, i + 1)
+    )
+
+fn main() -> () with Console + Overflow =
+    let total = upto(1000).fold(0, (acc, i) ->
+        acc + volume(make(i)) + local(i) + area(Shape.Rect(i, 2)) + area(Shape.Circle(i % 3)) + nested(i) + named(i)
+    )
+    Console.printLine(total.show())
+    Console.printLine(label(7))
+    match Shape.Rect(3, 4):
+        Shape.Circle(r) => Console.printLine(r.show())
+        _ => Console.printLine("rect")
+    Console.printLine(upto(100).map((i) -> Box3.Box3(i, i + 1, i + 2)).fold(0, (acc, b) -> acc + b.c).show())

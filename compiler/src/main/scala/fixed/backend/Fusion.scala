@@ -526,7 +526,7 @@ private[backend] trait Fusion:
       case _                   => t
 
   /** `e` with `sub` applied and every variable it binds renamed, but witnesses and tables. */
-  private def rename(e: Expr, sub: Map[Var, Atom]): Expr =
+  private[backend] def rename(e: Expr, sub: Map[Var, Atom]): Expr =
     def at(a: Atom): Atom =
       a match
         case v: Var               => sub.getOrElse(v, v)

@@ -29,11 +29,16 @@ object Specialise:
       spent: Map[String, Int]
   )
 
-  def apply(unit: CompilationUnit, budget: Int, fusion: Boolean = true): Either[List[Diagnostic], Result] =
-    val narrow = () => rounds(unit, budget, fusion, wide = false)
+  def apply(
+      unit: CompilationUnit,
+      budget: Int,
+      fusion: Boolean = true,
+      scalar: Boolean = true
+  ): Either[List[Diagnostic], Result] =
+    val narrow = () => rounds(budget, Lower(unit, _, fusion, false, scalar))
     if budget == 0 then narrow()
     else
-      rounds(unit, budget, fusion, wide = true) match
+      rounds(budget, Lower(unit, _, fusion, true, scalar)) match
         case Right(r) if !r.lower.widened || monomorphic(r) => Right(r)
         case _                                              => narrow()
 
@@ -48,17 +53,14 @@ object Specialise:
       !r.lower.baselines(f.name) && !(f.params ++ Core.lets(f.body).map(_._1)).exists(_.ctype == CType.Witness)
     )
 
-  /** The rounds, from no key chosen to the first that chooses nothing new; `wide` as [[monomorphic]]. */
-  private def rounds(
-      unit: CompilationUnit,
-      budget: Int,
-      fusion: Boolean,
-      wide: Boolean
-  ): Either[List[Diagnostic], Result] =
+  /** The rounds, from no key chosen to the first that chooses nothing new, each lowered by
+    * `lowering` with the keys chosen so far.
+    */
+  private def rounds(budget: Int, lowering: Set[(String, String)] => Lower): Either[List[Diagnostic], Result] =
 
     /** One round, with the keys `chosen` so far, among them the mandatory ones `forced`. */
     def round(chosen: Set[(String, String)], forced: Set[(String, String)]): Either[List[Diagnostic], Result] =
-      val lower = Lower(unit, chosen, fusion, wide)
+      val lower = lowering(chosen)
       lower.program.flatMap { fns =>
         val byName = fns.map(f => f.name -> f).toMap
         val depth = Versions.depths(fns)

@@ -12,7 +12,7 @@ class VersionSuite extends munit.FunSuite:
   private def analyse(code: String, body: String, budget: Int = Versions.budget, ownership: Boolean = true): Analysed =
     val src = code + s"fn main() -> () with Console + Overflow =\n    Console.printLine(($body).show())\n"
     val unit = Native.compiled("<unit>", src)
-    Backend.analyse(unit, budget, ownership).fold(ds => fail(s"lowering failed: $ds"), identity)
+    Backend.analyse(unit, budget, ownership, scalar = false).fold(ds => fail(s"lowering failed: $ds"), identity)
 
   private def core(code: String, body: String): List[Fn] = analyse(code, body).fns
 

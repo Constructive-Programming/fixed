@@ -19,12 +19,12 @@ class BaselineSuite extends munit.FunSuite:
 
     /** Lowered with no clone (`--no-specialise`), with the lowering's bookkeeping. */
     def lowered(fusion: Boolean = true): (Lower, List[Fn]) =
-      val lower = Lower(unit, fusion = fusion)
+      val lower = Lower(unit, fusion = fusion, scalar = false)
       (lower, lower.program.fold(ds => fail(s"$name: ${ds.map(_.message)}"), identity))
 
-    /** The functions the default mode builds. */
+    /** The functions the default mode builds, with every cell built ([[ScalarReplace]] off). */
     def specialised(fusion: Boolean = true): List[Fn] =
-      Backend.analyse(unit, fusion = fusion).fold(ds => fail(s"$name: ${ds.map(_.message)}"), _.fns)
+      Backend.analyse(unit, fusion = fusion, scalar = false).fold(ds => fail(s"$name: ${ds.map(_.message)}"), _.fns)
 
   private def file(path: String): String = Files.readString(Path.of(s"$path.fixed"))
 

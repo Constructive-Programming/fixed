@@ -35,15 +35,18 @@ final case class Analysed(
   * `--no-ownership-clones` keeps the clones of the type axis and chooses none of the ownership
   * axis, so that the two can be compared; `--no-frames` keeps every cell on the heap ([[Frames]]);
   * `--no-fusion` builds the structure between an `unfold` and its `fold` ([[Fusion]]), against the
-  * rule, to measure what fusion removes. With `internal` off (the `--stats` build) every function
-  * keeps external linkage ([[EmitLLVM.linkage]]), so that `perf` and `objdump` see each one.
+  * rule, to measure what fusion removes; with `scalar` off (tests of the passes it would bypass)
+  * every cell that is only read is still built ([[ScalarReplace]]). With `internal` off (the
+  * `--stats` build) every function keeps external linkage ([[EmitLLVM.linkage]]), so that `perf`
+  * and `objdump` see each one.
   */
 final case class Mode(
     budget: Int,
     ownership: Boolean = true,
     frames: Boolean = true,
     fusion: Boolean = true,
-    internal: Boolean = true
+    internal: Boolean = true,
+    scalar: Boolean = true
 )
 
 object Mode:
@@ -57,7 +60,7 @@ object Backend:
 
   /** LLVM IR for `unit`, which must have passed the typer without errors. */
   def compile(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], String] =
-    analyse(unit, mode.budget, mode.ownership, mode.fusion).flatMap(emit(_, mode.frames, mode.internal))
+    analyse(unit, mode.budget, mode.ownership, mode.fusion, mode.scalar).flatMap(emit(_, mode.frames, mode.internal))
 
   /** LLVM IR for analysed Core: the `fip` check, erasure and borrowing, frame placement unless
     * `frames` is off, abort tests, reference counting; the functions but the entry `internal`
@@ -85,9 +88,10 @@ object Backend:
       unit: CompilationUnit,
       budget: Int = Versions.budget,
       ownership: Boolean = true,
-      fusion: Boolean = true
+      fusion: Boolean = true,
+      scalar: Boolean = true
   ): Either[List[Diagnostic], Analysed] =
-    Specialise(unit, budget, fusion).map { s =>
+    Specialise(unit, budget, fusion, scalar).map { s =>
       val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains))
       val render = (t: fixed.core.Type) => unit.symbols.render(t)
       val (demands, table, byKey) = Demands.analyse(lower, fns, render)

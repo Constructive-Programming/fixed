@@ -23,14 +23,16 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * cell with a reference beyond its header's reference map (`refMapLimit`). Calls with a receiver
   * or a qualifier are in [[Methods]], abortive operations and `handle` in [[Handlers]], `match` in
   * [[Cases]]. With `paramImmediates`, an instance of a parameterised type at known arguments may be
-  * an immediate ([[Immediates]]).
+  * an immediate ([[Immediates]]). With `scalar`, a cell that is only read is not built, after
+  * fusion ([[ScalarReplace]]).
   */
 final class Lower(
     private[backend] val unit: CompilationUnit,
     chosen: Set[(String, String)] = Set.empty,
     fusion: Boolean = true,
-    private[backend] val paramImmediates: Boolean = false
-) extends Cases, Immediates, Methods, Handlers, Fusion, Arith:
+    private[backend] val paramImmediates: Boolean = false,
+    scalar: Boolean = true
+) extends Cases, Immediates, Methods, Handlers, Fusion, Arith, ScalarReplace:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
 
@@ -132,6 +134,7 @@ final class Lower(
       val _ = instance("main")(function(decls("main"), Scope(Map.empty, Map.empty, Map.empty), "main", Nil))
       if fusion then fuse()
       fns.values.foreach(refMapLimit)
+      if scalar then scalarReplace()
       if problems.isEmpty then Right(fns.values.toList) else Left(problems.toList)
 
   /** A cell of `f` with a reference in a slot its header's reference map cannot mark is `B005`. */

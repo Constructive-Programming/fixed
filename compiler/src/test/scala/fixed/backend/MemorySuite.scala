@@ -13,6 +13,7 @@ class MemorySuite extends munit.FunSuite:
 
   private def unit(code: String): CompilationUnit = Native.compiled("<unit>", code)
 
+  /** `code` analysed with every cell built ([[ScalarReplace]] off): these tests are about the cells. */
   private def analysed(
       code: String,
       body: String,
@@ -20,7 +21,7 @@ class MemorySuite extends munit.FunSuite:
       fusion: Boolean = true
   ): Analysed =
     val u = unit(code + s"fn main() -> () with $effects =\n    Console.printLine(($body).show())\n")
-    Backend.analyse(u, fusion = fusion).fold(ds => fail(s"lowering failed: $ds"), identity)
+    Backend.analyse(u, fusion = fusion, scalar = false).fold(ds => fail(s"lowering failed: $ds"), identity)
 
   /** The classes of `fn`'s allocations, in order. */
   private def classes(a: Analysed, fn: String): List[String] =

@@ -51,9 +51,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `list_pipeline`, `temps`, `fail_chain` (its abort's payload, a `Stop` of one `u64`, is an
     * immediate) and `fresh_map` are fused throughout and reuse nothing (the `map` functions of
     * `list_pipeline` and `fresh_map` are proved in range from their elements' range, Rule E3.6.d,
-    * so Rule 7.4.b.1's condition 4 holds). `records`: each `Order` the
-    * step builds is passed, owned alone, to `discount`, which rebuilds it in place, 100 × 10,000
-    * times: by default without a test (its exclusive version), after one with `--no-specialise`.
+    * so Rule 7.4.b.1's condition 4 holds). `records` reuses nothing: `discount` is inlined into the
+    * step, and the `Order` the step builds and the one `discount` builds from it are only read, so
+    * neither is built ([[ScalarReplace]]).
     * `acc_loop`: only `step`'s `Acc` is reused, 2,000,000 times, the same way.
     *
     * A structure that is kept is built by a derived `unfold`. A list is built in order, each cell
@@ -88,7 +88,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
     "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "records" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 2L)),
+    "records" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "shared_map" ->
       (List(0L, 0L, 200L * 10000, 0L), List(0L, 0L, 200L * 10000, 2 + 2 * 10000L + 200L * 2 * 10000 + 10000)),
@@ -116,7 +116,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * the function called, which its code drops. `inversions`: the rest `para` hands its step is
     * owned, so the fold over it counts each cell, 5,000 × 4,999 / 2 of the `dup`s. `bintrees`: the
     * first fold borrows the tree; the second, its last use, owns it: a `dup` of each child of each
-    * of the 2^20 − 1 nodes. `borrow_deep`: its two `Chain`s of 500,000 come from `unfold`, whose
+    * of the 2^20 − 1 nodes. `borrow_excl`: `bumpSecond(build(1))` inlines both readers into `main`
+    * and builds of the list only its last cell, the first two being only read ([[ScalarReplace]]).
+    * `borrow_deep`: its two `Chain`s of 500,000 come from `unfold`, whose
     * layers are frame cells by default ([[Steps]]) and dropped on the heap with `--no-specialise`:
     * 1,000,002 `drop`s more. No list is reversed, so building one counts nothing per cell (F6).
     */
@@ -136,9 +138,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * fact the design fixes; each ends with its
     * printed string, 1, and reading its sizes costs 2 per line of input (the line and the `Parsed`
     * cell). Fully fused ([[Fusion]]): `nat_loop`, `list_pipeline`, `fail_chain` and `fresh_map`
-    * allocate nothing else, `acc_loop` its initial `Acc`, reused by every step. `records`: 100
-    * rounds of 10,000 `Order`s, one per step, which `discount` rebuilds in place; no list, no
-    * layer, no closure. A tree that is kept costs one cell per `Node` (a `Leaf` is static): its
+    * allocate nothing else, `acc_loop` its initial `Acc`, reused by every step, and `records` and
+    * `temps`, whose records are only read, none ([[ScalarReplace]]): no list, no layer, no closure,
+    * no `Order`, no `Box3`. A tree that is kept costs one cell per `Node` (a `Leaf` is static): its
     * `unfold`'s step is inlined and builds no layer ([[Fusion]]): `bintrees` 2^20 − 1, and its line
     * of two numbers, 2 `show`s and 2 `concat`s; `scratch_tree` 20,000 × 63. A list built by `upto(n)` and kept costs per
     * element the `Cons` layer and the cell, and once `upto`'s closure, 2n + 1: `shared_map`'s
@@ -166,7 +168,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "acc_loop" -> 4L,
     "bintrees" -> (((1L << 20) - 1) + 4 + 2),
     "scratch_tree" -> (20000L * 63 + 5),
-    "records" -> (100L * 10000 + 5),
+    "records" -> 5L,
     "fail_chain" -> 5L,
     "shared_map" -> (2L * 10000 + 1 + 200L * 10000 + 5),
     "fresh_map" -> 5L,
@@ -177,7 +179,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "rbset" -> (200000L + 2497983 + 3),
     "strings" -> (2L * 1000000 + 1 + 3),
     "tree_twice" -> (1000000L + 1000000 + 4 + 2),
-    "temps" -> (3L + 2000000)
+    "temps" -> 3L
   )
 
   /** Allocations a benchmark adds with `--no-specialise`: closures that capture a witness
@@ -188,10 +190,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   private val noSpecialiseExtra = Map("generic_sum" -> 400L, "pairs" -> (5000L + 200 * 4285))
 
   /** Frame cells ([[Frames]]) of the benchmarks that place some, in the default mode and with
-    * `--no-specialise`; every other benchmark places none. `temps` bumps the `Box3` of each of its
-    * 2,000,000 fold steps in the fused loop's frame, through `make#frame`; its heap holds only the
-    * printed string and its input line and `Parsed` cell (the list, the layers its step returned
-    * and `upto`'s closure, 4,000,001 cells, are fused away). A list's derived `unfold` calls the
+    * `--no-specialise`; every other benchmark places none (`temps`' `Box3`s, which it placed
+    * on the fused loop's frame through `make#frame`, are no longer built: [[ScalarReplace]]). A list's derived `unfold` calls the
     * direct copy of its step ([[Steps]]), which bumps the layer it returns in the loop's frame,
     * through `#frame`: one frame cell per element of each list of scalars or immediates kept
     * (`generic_sum` 2 × 10,000, `inversions`, `points` and `pairs` 5,000, `shared_map` 10,000);
@@ -202,7 +202,6 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * layer: its step is inlined ([[Fusion]]).
     */
   private val placed = Map(
-    "temps" -> (2000000L, 2000000L),
     "generic_sum" -> (2L * 10000, 0L),
     "inversions" -> (5000L, 0L),
     "points" -> (5000L, 0L),
@@ -503,8 +502,11 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val src = Native.list +
       "fn main() -> () with Console + Overflow =\n    let a = L.C(1, L.C(2, L.E))\n    let b = bump(a)\n" +
       "    Console.printLine(first(a).show())\n    Console.printLine(first(b).show())\n"
-    val counts = check("shared_bump", src, "1\n2\n")
-    modes.foreach(m => assertEquals(sites(counts(m)).init, List(0L, 0L, 1L), m))
+    val counts = check("shared_bump", src, "1\n2\n", in = modes ++ cellModes)
+    cellModes.foreach(m => assertEquals(sites(counts(m)).init, List(0L, 0L, 1L), m))
+
+    /** With the pass, `bump` and `first` are inlined into `main` and `a` is only read: no cell to reuse. */
+    modes.foreach(m => assertEquals(sites(counts(m)).init, List(0L, 0L, 0L), m))
 
   test("past the clone budget the caller calls the shared version (Rule CM5.6)"):
     val src = Native.list +
@@ -551,17 +553,23 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       "    let r = Pair.P(\"c\".concat(\"d\"), 8)\n    if \"x\".concat(\"y\") == \"xy\":\n" +
       "        match r:\n            Pair.P(s, n) => Console.printLine(s)\n    else:\n        Console.printLine(\"no\")\n" +
       "    let t = Pair.P(\"e\".concat(\"f\"), 9)\n    match t:\n        Pair.P(s, n) => Console.printLine(s)\n"
-    val counts = check("reuse_after_branch", src, "ab7\ncd\nef\n")
+    val counts = check("reuse_after_branch", src, "ab7\ncd\nef\n", in = modes ++ cellModes)
     assertEquals(
-      sites(counts(Mode.Default)),
+      sites(counts(cellDefault)),
       List(1L, 0L, 0L, 0L),
       "swap reuses its argument's cell without a test, once"
     )
     assertEquals(
-      sites(counts(Mode.NoSpecialise)),
+      sites(counts(cellPlain)),
       List(0L, 1L, 0L, 2L),
       "--no-specialise: swap reuses the cell once its rc test passes; 2 calls through a witness"
     )
+
+    /** With the pass, by default `swap`'s clone is inlined and every `Pair` is only read: no cell to
+      * reuse; with `--no-specialise` `swap` is the baseline, no reader, and reuses as before.
+      */
+    assertEquals(sites(counts(Mode.Default)), List(0L, 0L, 0L, 0L))
+    assertEquals(sites(counts(Mode.NoSpecialise)), List(0L, 1L, 0L, 2L))
 
   test("an exclusive value captured by a closure called twice is not overwritten (3.4.M6)"):
     val src = cells + "fn twice(f: () -> u64) -> u64 with Overflow = f() + f()\n\n" +
@@ -823,7 +831,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   /** A round trip through a slot cannot see how the slot was widened, so these check the IR. */
   test("fields in declaration order; every payload store writes a canonical slot (Rules CM3.3, CM3.4)"):
     assertEquals(Layout.slots(List(CType.Int(8, true), CType.Boxed)), List(0, 1))
-    val ir = this.ir("slots", slotted, Mode.Default)
+    val ir = this.ir("slots", slotted, cellDefault)
     val stored = "store (\\S+) [^,]+, ptr %st\\.".r.findAllMatchIn(ir).map(_.group(1)).toSet
     assertEquals(stored, Set("i64", "ptr"), ir)
     assert("%wd\\.\\d+ = sext i8 ".r.findFirstIn(ir).isDefined, s"the i8 field is not sign-extended:\n$ir")
