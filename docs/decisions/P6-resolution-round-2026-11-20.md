@@ -623,8 +623,10 @@ The question returns when packages from other authors are compiled with their lo
   lost 23, `rose_functor` 16; in default mode only `poly_recursion` allocates more, by scalar
   replacement skipping open instances). Decided: scalar replacement takes open instances, the
   reuse is guarded by the witness (a token only where the witness says cell), a field read of a
-  borrowed open instance stays borrowed, and the `fip` message names no internal cell. Being
-  built.
+  borrowed open instance stays borrowed, and the `fip` message names no internal cell. Built:
+  `swap`, `fold_positions`, `rose_functor` and `poly_recursion` are back at their counters of
+  before the width work; `stack_of_stacks` keeps one more allocation (a closure that now captures
+  a witness, not a reuse); the exclusive form of the guarded reuse is reached by no test.
 - Rule 6.5.5 is amended (owner's choice "A"): a data type declared by the program itself wins a
   tie over one of a library or the prelude, for every capability, not only `Result`; the
   canonical type is the default for a program that declares none. It is a new rule 4, after the
