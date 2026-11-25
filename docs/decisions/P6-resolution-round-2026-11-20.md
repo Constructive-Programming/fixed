@@ -729,7 +729,10 @@ against this branch; the owner decides the integration one point at a time.
   the highlighters are repaired against the language as it is (the Pygments rule for names, the
   three forms the tree-sitter grammar fails, the tuple forms it wrongly accepts), with the test
   programs as a corpus, and `editors/` joins the paths that the documentation hook watches.
-  Being built.
+  Built: `editors/check.sh` lexes and parses the 127 programs of the examples, the benchmarks, the
+  standard library and the test programs without an error; a change of `spec/syntax_grammar.ebnf`
+  without one under `editors/` needs the line `Editors: none` in the commit message. The Zed
+  extension pins commit `0a66f41`, which resolves once the branch is pushed with that hash.
 - **Spec pages on the site** (owner's choices, 2026-11-25, on the other session's commit that
   splits the specs): the spec sources keep their status and change history at the top, in plain
   markdown, and the site folds that preamble when it is built (not the move of the preamble to
