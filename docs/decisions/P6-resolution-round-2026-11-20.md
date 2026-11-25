@@ -730,3 +730,11 @@ against this branch; the owner decides the integration one point at a time.
   three forms the tree-sitter grammar fails, the tuple forms it wrongly accepts), with the test
   programs as a corpus, and `editors/` joins the paths that the documentation hook watches.
   Being built.
+- **Spec pages on the site** (owner's choices, 2026-11-25, on the other session's commit that
+  splits the specs): the spec sources keep their status and change history at the top, in plain
+  markdown, and the site folds that preamble when it is built (not the move of the preamble to
+  the end of each source in Laika markup); the split into one page for each `##` section is
+  adopted as that commit has it; the site pages do not restate what is built, they point to the
+  README and the implementation plan, and the stale lines are corrected (the code `E080`, the
+  arithmetic effects, the wording on the prover). Queued behind the property and editor work,
+  which touch the same files.
