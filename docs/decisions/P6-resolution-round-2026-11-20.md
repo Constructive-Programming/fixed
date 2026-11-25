@@ -747,4 +747,6 @@ against this branch; the owner decides the integration one point at a time.
   a site page. The Scala export of quantities and its suite wait for the quantity work "B1",
   whose signature-level quantity the export will read; no test-only accessor returns. The next
   modelling target is holes with `Aborts.total`, as a task of its own once the integrations have
-  settled.
+  settled. Built: the project is in `formal/` (it builds here, with no admitted proof), a CI job
+  builds it (written, not yet run), `formal/Memory.md` states what the models do not cover, and
+  `formal/README.md` holds the plan for the next target.
