@@ -44,14 +44,15 @@ Retain Princess SMT as the default automatic engine for local L0–L1 goals (`Ov
 
 #### Design boundaries
 
-1. **Two-level separation and proof irrelevance.**
+1. **Two-level separation, hybrid proof syntax, and proof irrelevance (direction for `OQ-P7.1`).**
    - Runtime types remain in Fixed's capability + refinement world.
-   - Proof obligations (`prop`s) inhabit an erased quantity-0 proof universe (`Prop`), with propositional equality (`Eq` / `refl`, symmetry, transitivity, congruence / `rewrite`) and structural induction over Fixed's already-derived `fold` / `para` (`spec/type_system.md` §7.4).
+   - Proof obligations (`prop`s) inhabit an erased quantity-0 proof universe (`Prop`), with propositional equality (`Eq`), `rewrite`, and structural induction over Fixed's `match` / derived `fold` / `para` (`spec/type_system.md` §7.4).
+   - **Hybrid structured surface over a small bidirectional kernel:** proofs are ordinary total quantity-0 functions (`match` + `let`) plus three proof-only combinators — `by smt` (with optional `using` lemmas and `unfold`), `rewrite`, and indented `calc:` equational chains — all elaborating to one minimal proof-irrelevant kernel (`intro`, `match`, `apply`, `rewrite`, `unfold`, `smt`, `absurd`). No implicit global normalizer is required in the runtime typer.
    - **Proof irrelevance:** Any two proofs of the same `prop` are definitionally equal. Proof terms are erased before Core/LLVM lowering and **never** affect clone keys (`Rule CM5.1`), ABI symbols (`Rule CM6.5`), Perceus/FBIP demands, or choice-point selection.
 
-2. **Hybrid SMT handoff (`by smt`).**
-   - A proof term supplies the high-level inductive or algebraic skeleton (well suited to AI generation, as in `PROOF.bend`) and delegates leaf arithmetic, range, and congruence subgoals to Princess via `by smt`, still bounded by the deterministic step budget (`Rule P7.1.a`).
-
+2. **Hybrid SMT handoff (`by smt`) and controlled unfolding (direction for `OQ-P7.2`).**
+   - A proof term supplies the high-level inductive or algebraic skeleton and delegates leaf arithmetic, EUF, ADT, and division subgoals to Princess via `by smt`, still bounded by the deterministic step budget (`Rule P7.1.a`).
+   - **Three-tier unfolding hygiene:** same-package pure total functions (no `Diverge`, no `impossible`) are unfoldable inside local proofs with no annotation; across package boundaries, ordinary `pub fn` stays opaque (`Rule CM6.7`, consumers see signature + postconditions only), `pub spec fn` is erased + unfoldable, and `pub transparent fn` is an explicit opt-in that exports a pure total runtime function's defining equation in the interface tier (making body changes a proof-ABI change while preserving representation independence over capabilities).
 3. **Capability-polymorphic `law`s and function postconditions.**
    - Re-enable function-result postconditions (`spec/properties.md` §3.3, resolving `docs/decisions/X6-result-binder.md` with contextual `result`).
    - Add top-level / link-unit `law` declarations (Fixed's capability-polymorphic counterpart to `LAWS.bend`): cross-cutting behavioral laws quantified over capabilities rather than concrete data types.
@@ -187,12 +188,12 @@ Each stage delivers standalone value and respects dependencies in `docs/plans/im
 
 - **Full dependent types everywhere (Bend/Idris-style unified term/type language):** Allows arbitrary runtime-value computation in types, complicating Fixed's bidirectional typer (`spec/type_system.md` §10), choice-point selection, and separate-compilation ABI hashing. Keeping full proofs strictly proof-irrelevant at quantity `0` gives the same behavioral proof power without destabilising the runtime compiler.
 - **External-only architectural linting (pure CUE/Enamel outside Fixed, no `env contract`):** Leaves architectural and boundary rules outside Fixed's build/link loop and forces duplication between Fixed's effect/cardinality types and external policy files. Keeping `env contract` in Fixed while retaining JSON reports (`Rule RP5.1`) gives both native enforcement and external multi-system composition.
-- **Unfolding concrete function bodies across packages for proofs:** Breaks separate compilation (`Rule CM6.7`) and couples proofs to concrete representations, defeating Fixed's core premise. Restricting cross-package unfolding to `spec fn` and reasoning algebraically from `cap` `prop`s preserves both.
+- **Unfolding concrete function bodies across packages by default:** Breaks separate compilation (`Rule CM6.7`) and couples proofs to concrete representations, defeating Fixed's core premise. Keeping `pub fn` opaque by default and restricting cross-package unfolding to `pub spec fn` and explicit `pub transparent fn` opt-ins preserves both.
 
 ## Open questions (to settle per stage before promoting to `spec/`)
 
-- **OQ-P7.1 — Proof-term surface syntax.** Functional term style (Bend/Idris) vs. structured calculational blocks (Lean `calc` / Agda equational reasoning), and how `by smt` selects local premises for Princess.
-- **OQ-P7.2 — Transparent runtime functions.** Whether only pure `spec fn`s unfold in proofs across packages, or whether selected pure runtime `fn`s may opt into `transparent` (putting their equational definition in the interface tier).
+- **OQ-P7.1 — Proof-term surface syntax.** *Preferred direction:* hybrid structured proofs (`match` + `let` + `calc:` + `rewrite` + `by smt`) over a small proof-irrelevant kernel (no implicit global normalizer in the runtime typer). Exact grammar and premise-selection syntax for `by smt` to be finalised in Stage 3.
+- **OQ-P7.2 — Transparent runtime functions.** *Preferred direction:* same-package automatic unfolding for pure total fns; cross-package `pub fn` stays opaque, with both `pub spec fn` (erased) and `pub transparent fn` (explicit proof-ABI opt-in). Exact ABI compatibility rules to be finalised in Stage 2.
 - **OQ-P7.3 — Scope selectors and library-shipped `env contract`s.** Exact scoping syntax (`pkg.api`, sub-packages, capability tags) and whether an imported library can ship an `env contract` that binds an application link or only its own package.
 - **OQ-P7.4 — Spec-generator invocation protocol.** How `package.fixed` declares external spec generators and probes so `fixed test` can check `env.lock` freshness deterministically without embedding SQL/OpenAPI parsers into the compiler.
 - **OQ-P7.5 — Overlap with `OQ-T3` (dependent integer ranges).** Whether quantity-0 proofs + refinements (`fn -> cap`) supersede index-dependent integer types, or whether `OQ-T3` still merits value-indexed numeric types.
