@@ -561,3 +561,5 @@ The question returns when packages from other authors are compiled with their lo
   without the cell. "The program could have chosen to write `let q = p` if he wanted the other
   case." The compiler may issue a notice at a `clone` that it finds unneeded. This replaces what
   scalar replacement did at first (no cell for a cloned record that is only read). Being built.
+- `cap Parseable`, `cap Limits` and `cap Text` stay in the prelude until packages and imports
+  exist (owner's choice "A"); they move to the standard library then. A debt, not a design.
