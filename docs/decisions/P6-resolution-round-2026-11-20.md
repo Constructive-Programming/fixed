@@ -712,3 +712,14 @@ against this branch; the owner decides the integration one point at a time.
   6. *Rule numbers* (taken as the owner's "A", given in one answer with point 5; to be
      confirmed): a retired number is never reused, a new rule gets a fresh number, and a moved
      rule keeps its old number as an alias, so that citations stay true.
+  7. *`implies`* (owner's choice "A") stays vocabulary of props: accepted only in prop positions,
+     binding looser than `||`, `P001` elsewhere (Rule P4.3). The other session's `implies` in
+     every expression is not adopted.
+  8. *Arithmetic in a prop body* (owner's choice "A"): a prop body has quantity 0 and never runs
+     in the compiled program, so it gives no range goals, no lines of the lock's range section and
+     no effects; for the prover its integers are mathematical, and a prop about overflow states
+     its bounds. This replaces the sketch of Rule E3.6.g (a prop proved only together with the
+     range of each of its operations). Open, noted by the coordinator: what the falsifier does
+     when its machine evaluation of a prop body overflows.
+  9. *Positivity* (owner's choice "A"): the check of the other session stays unwired, with its
+     code and tests, until OQ-T5 is decided.
