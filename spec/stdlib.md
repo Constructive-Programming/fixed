@@ -41,7 +41,7 @@ It does **not** specify:
 | `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support, extends `Eq + Ord` (§4.9)         |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
-| `Text`        | cap  | Members of `String` that are not operators: `trim` (§3.7)                |
+| `Text`        | cap  | Members of `String` that are not operators: `trim`, `trimAscii` (§3.7)   |
 | `Show`        | cap  | `.show -> String` (§4.10)                                                |
 | `Clone`       | cap  | Explicit `.clone()`: an equal value on the heap, for a value the program knows is long-lived (§4.11) |
 
@@ -145,7 +145,12 @@ String.fromUtf8(bytes: Bytes) -> String with Decode
 
 The effect is named `Decode` and has the one operation above; later decoders add operations to the same effect. `Bytes` is a named prelude type that satisfies `Sequencing of u8`, `Eq` and `Ord` (bytewise); the runtime may back it with a flat buffer, so `readBytes` builds no cell per byte. (Confirmed by the owner, fourth round of P6.)
 
-**Rule S3.7.b (`trim`).** `s.trim()` is `s` without its leading and trailing ASCII white space (space, tab, line feed, vertical tab, form feed, carriage return), a member of the prelude's `cap Text`, which `String` satisfies (owner's decision of 2026-11-24, item 12). Other Unicode white space stays *(author's choice)*.
+**Rule S3.7.b (`trim`, `trimAscii`).** Members of the prelude's `cap Text`, which `String` satisfies (owner's decisions of 2026-11-24, item 12, and of 2026-11-25, choice "C"):
+
+- `s.trim()` is `s` without its leading and trailing Unicode white space: the 25 code points with the property `White_Space` (U+0009..U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000). Other code points stay, among them U+200B, U+180E and U+FEFF, which do not have the property. The text is read as UTF-8 at its two ends only; a byte that does not begin a valid encoding of one of those code points, a byte of text that is not valid UTF-8 included, is not white space, and trimming stops at it on that side (of the bytes `FF 20 78 20`, `trim` takes off only the last) *(author's choice: the simplest sound rule, since such text cannot come from a literal but can from `Console.readLine`)*.
+- `s.trimAscii()` is `s` without its leading and trailing ASCII white space (space, tab, line feed, vertical tab, form feed, carriage return), a scan of bytes, whatever the other bytes are.
+
+Where nothing is trimmed, either is `s` itself: no string is allocated *(author's choice)*.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 28.
 
@@ -330,7 +335,9 @@ pub cap Parseable:
     Self.fn parse(text: String) -> is Result of (String, Self)
 ```
 
-`u64.parse(s)` is `Result.ok` of the value where `s` is decimal digits only, the whole string, leading zeros accepted (`"007"` is `7`), and the value is in the type's range; a signed type also accepts one leading `-` (`"-0"` is `0`). Anything else is `Result.err("not a number")`: the empty string, white space anywhere (`trim` it first, §3.7), a `+`, a `-` on an unsigned type, a value out of range. The integer types satisfy it. The grammar for `f32` and `f64` is not decided, and they do not satisfy it yet. The result is the prelude's `Result`: a program that declares a `cap Result` of its own cannot take it as that one (`T010`), and a program needs a data type that satisfies the prelude's `Result` for the backend to build one. `Parseable` is in the prelude for now, while the decision puts it in the standard library outside it: the compiler's modules (`std.io`) hold declarations without bodies or satisfactions (state: `docs/plans/implementation-plan.md`, Phase 4.2, item 35).
+`u64.parse(s)` is `Result.ok` of the value where `s` is decimal digits only, the whole string, leading zeros accepted (`"007"` is `7`), and the value is in the type's range; a signed type also accepts one leading `-` (`"-0"` is `0`). Anything else is `Result.err("not a number")`: the empty string, white space anywhere (`trim` it first, §3.7), a `+`, a `-` on an unsigned type, a value out of range. The integer types satisfy it, and so do `f32` and `f64` (Rule S4.9.c). The result is the prelude's `Result`: a program that declares a `cap Result` of its own cannot take it as that one (`T010`), and a program needs a data type that satisfies the prelude's `Result` for the backend to build one. `Parseable` is in the prelude for now, while the decision puts it in the standard library outside it: the compiler's modules (`std.io`) hold declarations without bodies or satisfactions (state: `docs/plans/implementation-plan.md`, Phase 4.2, item 35).
+
+**Rule S4.9.c (Parsing a float).** `f64.parse(s)` and `f32.parse(s)` accept the whole string `-?digits[.digits][(e|E)-?digits]` (`digits` is one or more of `0`..`9`; owner's decision of 2026-11-25): `"1.5E3"`, `"007.250"`, `"-2.5e-1"`. Everything else is `Result.err("not a number")`, the same error as for an integer: the empty string, a leading `+`, `.5`, `5.`, `1e`, `1e+5`, `inf`, `nan`, `_`, hexadecimal forms, a `,` for the point, white space or any other byte before, inside or after. The value is the decimal number rounded to the nearest value of the type, ties to even; an `f32` is rounded once, from the decimal text, not through `f64`. `"-0"` is negative zero. A number whose rounded magnitude exceeds the largest finite value of the type fails (no infinity): `"1.7976931348623158e308"` is the largest `f64` and `"1.7976931348623159e308"` fails. A number below the least normal value rounds to the nearest subnormal, or to zero below half the least subnormal (gradual underflow, as IEEE 754 rounds): `"4.9e-324"` is the least `f64` subnormal and `"2.4e-324"` is zero *(author's choice: the decision says an underflow is zero; rounding to the nearest subnormal keeps the rule "nearest value" and reads back what `show` prints of a subnormal)*. A digit string of any length is read exactly before it is rounded.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 22 (`max`, `min`) and 35 (parsing).
 

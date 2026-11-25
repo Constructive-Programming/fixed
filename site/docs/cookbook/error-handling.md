@@ -24,8 +24,8 @@ cap Optional extends Functor + Folding:
     fn orElse(e: Self) -> Self
 ```
 
-`cap Result of (E, A)`, with `ok`, `err` and `fold`, is the prelude's: `u64.parse(s)` returns one
-(`spec/stdlib.md` Rule S4.9.b), so a program that declares a `cap Result` of its own cannot take
+`cap Result of (E, A)`, with `ok`, `err` and `fold`, is the prelude's: `u64.parse(s)` and
+`f64.parse(s)` return one (`spec/stdlib.md` Rules S4.9.b, S4.9.c), so a program that declares a `cap Result` of its own cannot take
 that result as its own `Result`.
 
 A `data` type provides them through `satisfies`, which maps its

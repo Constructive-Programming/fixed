@@ -60,8 +60,9 @@ private[backend] trait Methods:
         bodyCall(m, member, sc)(k)
       case Some(Resolution.CapMember(cap, member)) =>
         (symbols.preludeName(cap), m.method, args) match
-          case ("Text", "trim", Nil) =>
-            expr(m.receiver, sc)(r => bind(Rhs.Call("fx_str_trim", List(r), runtime = true), m, sc)(k))
+          case ("Text", "trim" | "trimAscii", Nil) =>
+            val f = if m.method == "trim" then "fx_str_trim" else "fx_str_trim_ascii"
+            expr(m.receiver, sc)(r => bind(Rhs.Call(f, List(r), runtime = true), m, sc)(k))
           case ("Concat", "concat", List(arg)) =>
             expr(m.receiver, sc)(r =>
               expr(arg, sc)(a => bind(Rhs.Call("fx_str_concat", List(r, a), runtime = true), m, sc)(k))
@@ -162,16 +163,16 @@ private[backend] trait Methods:
             case _ => None
         }
 
-  /** A static member of an integer type: `u64.max`, `i8.min` (`Limits`), the constant;
-    * `u64.parse(text)` (`Parseable`), the runtime parses.
+  /** A static member of a numeric type: `u64.max`, `i8.min` (`Limits`), the constant;
+    * `u64.parse(text)`, `f64.parse(text)` (`Parseable`), the runtime parses.
     */
   private def primStatic(p: String, m: Trees.MethodCall, sc: Scope)(k: K): Expr =
     (fixed.prover.VarType.named(p), m.method, m.args.getOrElse(Nil)) match
       case (Some(r), "max" | "min", Nil) =>
         val v = if m.method == "max" then r.hi else r.lo
         bind(Rhs.Move(Atom.IntC(v, ctype(typeOf(m, sc), m.span))), m, sc)(k)
-      case (Some(_), "parse", List(_)) => parse(ctype(Type.PrimType(p), m.span), m, sc)(k)
-      case _                           => unsupported(m.span, s"`$p.${m.method}`", k)
+      case (_, "parse", List(_)) => parse(ctype(Type.PrimType(p), m.span), m, sc)(k)
+      case _                     => unsupported(m.span, s"`$p.${m.method}`", k)
 
   /** The result of `parse`, built with the constructors that `ok` and `err` of its capability (a
     * `Result`) map to on the representing data type, from the runtime's bits and its success flag.
@@ -179,36 +180,46 @@ private[backend] trait Methods:
   private def parse(number: CType, m: Trees.MethodCall, sc: Scope)(k: K): Expr =
     val result = typeOf(m, sc)
     (dataOf(result), capOf(m), number) match
-      case (Some(_), Some(cap), CType.Int(bits, signed)) =>
+      case (Some(_), Some(cap), CType.Int(_, _) | CType.Float(_)) =>
         val tagOf = (ctor: String) => capVariant(cap, ctor, result).getOrElse(0)
-        val int32 = (n: Int) => Atom.IntC(BigInt(n), CType.Int(32, signed = true))
         all(m.args.getOrElse(Nil), sc) { as =>
-          val (raw, v, ok) = (fresh("raw", CType.Int(64, signed = true)), fresh("n", number), fresh("ok", CType.Bool))
+          val (v, ok) = (fresh("n", number), fresh("ok", CType.Bool))
           val (yes, no) = (fresh("yes", ctype(result, m.span)), fresh("no", ctype(result, m.span)))
-          val flags = as ++ List(int32(bits), int32(if signed then 1 else 0))
-          Expr.Let(
-            raw,
-            Rhs.Call("fx_parse_int", flags, runtime = true),
+          parsed(number, as, v)(
             Expr.Let(
-              v,
-              Rhs.Prim(PrimOp.Convert, List(raw)),
-              Expr.Let(
-                ok,
-                Rhs.Call("fx_parse_ok", Nil, runtime = true),
-                bind(
-                  Rhs.If(
-                    ok,
-                    Expr.Let(yes, Rhs.Con(tagOf("ok"), List(v)), Expr.Ret(yes)),
-                    Expr.Let(no, Rhs.Con(tagOf("err"), List(Atom.StrC("not a number"))), Expr.Ret(no))
-                  ),
-                  m,
-                  sc
-                )(k)
-              )
+              ok,
+              Rhs.Call("fx_parse_ok", Nil, runtime = true),
+              bind(
+                Rhs.If(
+                  ok,
+                  Expr.Let(yes, Rhs.Con(tagOf("ok"), List(v)), Expr.Ret(yes)),
+                  Expr.Let(no, Rhs.Con(tagOf("err"), List(Atom.StrC("not a number"))), Expr.Ret(no))
+                ),
+                m,
+                sc
+              )(k)
             )
           )
         }
       case _ => unsupported(m.span, s"`${m.method}` with this result", k)
+
+  /** `v`, the number the runtime reads from the text `as`, then `rest`: a float straight from
+    * `fx_parse_f32` or `fx_parse_f64`, an integer from `fx_parse_int` as 64 bits, converted.
+    */
+  private def parsed(number: CType, as: List[Atom], v: Atom.Var)(rest: Expr): Expr =
+    number match
+      case CType.Int(bits, signed) =>
+        val int32 = (n: Int) => Atom.IntC(BigInt(n), CType.Int(32, signed = true))
+        val raw = fresh("raw", CType.Int(64, signed = true))
+        val flags = List(int32(bits), int32(if signed then 1 else 0))
+        Expr.Let(
+          raw,
+          Rhs.Call("fx_parse_int", as ++ flags, runtime = true),
+          Expr.Let(v, Rhs.Prim(PrimOp.Convert, List(raw)), rest)
+        )
+      case _ =>
+        val f = if number == CType.Float(32) then "fx_parse_f32" else "fx_parse_f64"
+        Expr.Let(v, Rhs.Call(f, as, runtime = true), rest)
 
   /** Call the member `gen` generates for the receiver's data type ([[member]]), whose own type
     * argument is `r` if it has one: its witnesses, the receiver, then the arguments, in the order

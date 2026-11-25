@@ -975,7 +975,7 @@ fn totalLen(words: List of String) -> u64 with Overflow =
     words.fold(0, (acc, w) -> acc + w.trim().length())
 ```
 
-`w.trim()` is a per-step temporary: `Frame(step)`, reset after every step. `acc` is a `u64`, an immediate (§3.3). The loop allocates nothing that survives a step. (`String.trim` is decided: `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 12. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 35.)
+`w.trim()` is a per-step temporary: `Frame(step)`, reset after every step (where nothing is trimmed it is `w` itself and allocates nothing, `spec/stdlib.md` Rule S3.7.b). `acc` is a `u64`, an immediate (§3.3). The loop allocates nothing that survives a step. (`String.trim` is decided: `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 12, and `spec/stdlib.md` Rule S3.7.b. State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 35.)
 
 ### 22.4 Churn sent to the heap
 

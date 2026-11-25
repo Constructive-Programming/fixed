@@ -85,15 +85,16 @@ object Declarations:
 
   /** Whether the compiler provides capability `cap` for the primitive type or `String` named `t`
     * (`spec/stdlib.md` §4): `Show`, `Eq`, `Ord` and `Clone` for all of them, `Numeric` for the
-    * numeric types, `Concat` for `String`, `Boolean` for `bool`, `Limits` for the integer types.
+    * numeric types, `Parseable` for them too, `Concat` for `String`, `Boolean` for `bool`, `Limits`
+    * for the integer types.
     */
   private def provided(t: String, cap: String): Boolean =
     cap match
       case "Show" | "Eq" | "Ord" | "Clone" => true
-      case "Numeric"                       => !Set("String", "bool", "char")(t)
+      case "Numeric" | "Parseable"         => !Set("String", "bool", "char")(t)
       case "Concat"                        => t == "String"
       case "Boolean"                       => t == "bool"
-      case "Limits" | "Parseable"          => fixed.prover.VarType.named(t).exists(_ != fixed.prover.VarType.Bool)
+      case "Limits"                        => fixed.prover.VarType.named(t).exists(_ != fixed.prover.VarType.Bool)
       case "Text"                          => t == "String"
       case _                               => false
 

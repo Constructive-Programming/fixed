@@ -752,7 +752,7 @@ fx_string *fx_read_line(void) {
 
 /* ---- parsing (Parseable, spec/stdlib.md Rule S4.9.b) and trim ---- */
 
-/* Whether the last fx_parse_int succeeded, read by fx_parse_ok right after it. */
+/* Whether the last fx_parse_int, fx_parse_f64 or fx_parse_f32 succeeded, read by fx_parse_ok right after it. */
 static bool parse_ok;
 
 /* The value of the decimal digits `d[0..n)` if there is one at least and it is at most `limit`. */
@@ -782,17 +782,95 @@ int64_t fx_parse_int(fx_string *s, int32_t bits, int32_t sign) {
     return neg ? (int64_t)(0 - v) : (int64_t)v;
 }
 
+/* Whether `p`, which may be NULL, is before `end` at one of the bytes `cs`. */
+static bool next_is(const char *p, const char *end, const char *cs) {
+    if (p == NULL || p == end) return false;
+    return memchr(cs, *p, strlen(cs)) != NULL;
+}
+
+/* The end of the decimal digits at `p`, at least one, or NULL. */
+static const char *digits(const char *p, const char *end) {
+    const char *q = p;
+    while (q < end && (unsigned char)(*q - '0') <= 9) q++;
+    return q > p ? q : NULL;
+}
+
+/* The same, after an optional `-`. */
+static const char *signed_digits(const char *p, const char *end) { return digits(p + next_is(p, end, "-"), end); }
+
+/* Whether `s` is `-?digits[.digits][(e|E)-?digits]`, the whole string (spec/stdlib.md Rule S4.9.c). */
+static bool float_text(fx_string *s) {
+    const char *end = s->bytes + s->len;
+    const char *p = signed_digits(s->bytes, end);
+    if (next_is(p, end, ".")) p = digits(p + 1, end);
+    if (next_is(p, end, "eE")) p = signed_digits(p + 1, end);
+    return p == end;
+}
+
+/* `f64.parse` and `f32.parse`: the text checked against the grammar first, so `strtod` and `strtof`
+   see only digits, `-`, `.` and `e` (no hexadecimal, `inf`, `nan` or white space) and stop at the
+   string's terminating 0. The runtime never calls `setlocale`, so the C locale holds and `.` is the
+   decimal point. Both round correctly to nearest, `strtof` straight to `float`, so an `f32` is
+   rounded once. A value beyond the largest finite one comes back infinite and fails; a smaller one
+   than the least normal rounds to the nearest subnormal or to zero, as IEEE 754 underflow does. */
+double fx_parse_f64(fx_string *s) {
+    double v = float_text(s) ? strtod(s->bytes, NULL) : INFINITY;
+    parse_ok = !isinf(v);
+    fx_drop(&s->h);
+    return parse_ok ? v : 0;
+}
+
+float fx_parse_f32(fx_string *s) {
+    float v = float_text(s) ? strtof(s->bytes, NULL) : INFINITY;
+    parse_ok = !isinf(v);
+    fx_drop(&s->h);
+    return parse_ok ? v : 0;
+}
+
 static bool ascii_space(char c) { return c != 0 && strchr(" \t\n\v\f\r", c) != NULL; }
 
-/* `s` without its leading and trailing ASCII white space (space, tab, line feed, vertical tab, form
-   feed, carriage return); the result is valid UTF-8 as `s` is. */
-fx_string *fx_str_trim(fx_string *s) {
-    int64_t lo = 0, hi = s->len;
-    while (lo < hi && ascii_space(s->bytes[lo])) lo++;
-    while (hi > lo && ascii_space(s->bytes[hi - 1])) hi--;
+/* The UTF-8 of the code points with the Unicode property White_Space beyond ASCII: U+0085, U+00A0,
+   U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000. */
+static const char *const wide_spaces[] = {
+    "\xC2\x85",     "\xC2\xA0",     "\xE1\x9A\x80", "\xE2\x80\x80", "\xE2\x80\x81", "\xE2\x80\x82", "\xE2\x80\x83",
+    "\xE2\x80\x84", "\xE2\x80\x85", "\xE2\x80\x86", "\xE2\x80\x87", "\xE2\x80\x88", "\xE2\x80\x89", "\xE2\x80\x8A",
+    "\xE2\x80\xA8", "\xE2\x80\xA9", "\xE2\x80\xAF", "\xE2\x81\x9F", "\xE3\x80\x80"};
+
+/* The length of the white space code point that `p[0..n)` starts with, or ends with if `back`, or
+   0. The encodings are matched byte for byte, none is a prefix or a suffix of another, and none
+   matches where a byte is not valid UTF-8, so such a byte is no white space and trimming stops. */
+static int64_t edge_space(const char *p, int64_t n, bool back) {
+    if (n > 0 && ascii_space(back ? p[n - 1] : *p)) return 1;
+    for (size_t i = 0; i < sizeof wide_spaces / sizeof *wide_spaces; i++) {
+        int64_t w = (int64_t)strlen(wide_spaces[i]);
+        if (w <= n && memcmp(back ? p + n - w : p, wide_spaces[i], (size_t)w) == 0) return w;
+    }
+    return 0;
+}
+
+/* `s[lo..hi)`: `s` itself where that is all of it, so text with nothing to trim is not copied. */
+static fx_string *str_slice(fx_string *s, int64_t lo, int64_t hi) {
+    if (lo == 0 && hi == s->len) return s;
     fx_string *t = str_of(s->bytes + lo, hi - lo);
     fx_drop(&s->h);
     return t;
+}
+
+/* `s` without its leading and trailing Unicode white space (spec/stdlib.md Rule S3.7.b). */
+fx_string *fx_str_trim(fx_string *s) {
+    int64_t lo = 0, hi = s->len, k;
+    while ((k = edge_space(s->bytes + lo, hi - lo, false)) > 0) lo += k;
+    while ((k = edge_space(s->bytes + lo, hi - lo, true)) > 0) hi -= k;
+    return str_slice(s, lo, hi);
+}
+
+/* `s` without its leading and trailing ASCII white space (space, tab, line feed, vertical tab, form
+   feed, carriage return), a byte scan; the result is valid UTF-8 as `s` is. */
+fx_string *fx_str_trim_ascii(fx_string *s) {
+    int64_t lo = 0, hi = s->len;
+    while (lo < hi && ascii_space(s->bytes[lo])) lo++;
+    while (hi > lo && ascii_space(s->bytes[hi - 1])) hi--;
+    return str_slice(s, lo, hi);
 }
 
 bool fx_parse_ok(void) { return parse_ok; }

@@ -1,0 +1,81 @@
+// `trim` and `trimAscii` (spec/stdlib.md Rule S3.7.b). `trim` takes off, at both ends, the 25 code
+// points with the Unicode property White_Space; the literals below hold them raw (U+0009, U+000A and
+// U+000D as `\t`, `\n`, `\r`), one per line in the order U+0009..U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029,
+// U+202F, U+205F, U+3000, each around `x`. Then code points that are not White_Space (U+200B,
+// U+180E, U+FEFF, U+2027, U+2030, U+205E, U+3001, U+001F), which stay; then `trimAscii`, which
+// takes off only the six ASCII ones. Each result prints between brackets.
+use std.io.Console
+
+fn t(s: String) -> String = "[".concat(s.trim()).concat("]")
+
+fn a(s: String) -> String = "[".concat(s.trimAscii()).concat("]")
+
+fn main() -> () with Console =
+    Console.printLine(t("\tx\t\t"))
+    Console.printLine(t("\nx\n\n"))
+    Console.printLine(t("x"))
+    Console.printLine(t("x"))
+    Console.printLine(t("\rx\r\r"))
+    Console.printLine(t(" x  "))
+    Console.printLine(t("x"))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t(" x  "))
+    Console.printLine(t("　x　　"))
+    Console.printLine(t("​x​"))
+    Console.printLine(t("᠎x᠎"))
+    Console.printLine(t("﻿x﻿"))
+    Console.printLine(t("‧x‧"))
+    Console.printLine(t("‰x‰"))
+    Console.printLine(t("⁞x⁞"))
+    Console.printLine(t("、x、"))
+    Console.printLine(t("x"))
+    Console.printLine(t("\t\n\r                  　a　b\t\n\r                  　"))
+    Console.printLine(t("\t\n\r                  　"))
+    Console.printLine(t(""))
+    Console.printLine(t("abc"))
+    Console.printLine(t("　"))
+    Console.printLine(t("é "))
+    Console.printLine(a("\tx\t"))
+    Console.printLine(a("\nx\n"))
+    Console.printLine(a("x"))
+    Console.printLine(a("x"))
+    Console.printLine(a("\rx\r"))
+    Console.printLine(a(" x "))
+    Console.printLine(a("x"))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a(" x "))
+    Console.printLine(a("　x　"))
+    Console.printLine(a("   x 　 "))
+    Console.printLine(a(" \t\n\r "))
+    Console.printLine(a(""))
+    Console.printLine(a("abc"))
