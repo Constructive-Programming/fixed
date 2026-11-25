@@ -12,11 +12,11 @@ import fixed.util.{Diagnostic, Reporter, SourceFile}
   *
   *   - `fixed <file.fixed>...` checks each file, prints its diagnostics and a one-line summary.
   *   - `fixed compile <file.fixed> -o <out.ll>` writes LLVM IR.
-  *   - `fixed ship <file.fixed> -o <exe>` builds a native executable with `clang`; `--stats`, in
+  *   - `fixed ship <file.fixed> -o <exe>` builds an executable with `clang`; `--stats`, in
   *     any position, builds the runtime's counters into it (`FIXED_RT_STATS=1` prints them) and
   *     keeps every function external, so that `perf` and `objdump` see each one.
   *     `--target=<triple>` cross-compiles (`wasm32-wasip1` builds a WASI module), with
-  *     `--sysroot=<dir>` and `--clang=<path>` overriding what `WASI_SDK_PATH` gives.
+  *     `--sysroot=<dir>` and `--clang=<path>` overriding what `WASI_SDK_PATH` (or `WASI_SYSROOT`) gives.
   *   - `fixed compile <file.fixed> --explain-memory [--format json]` prints the memory report
   *     (`spec/memory_management.md` §19).
   *   - `fixed compile <file.fixed> --explain-effects` prints the effect summary table of each function
@@ -130,15 +130,13 @@ object Main:
     * clang (`--clang=<path>`), and the other arguments.
     */
   private[fixed] def shipOptions(args: List[String]): (Option[String], Option[Path], Option[String], List[String]) =
+    val flags = List("--target=", "--sysroot=", "--clang=")
     def value(flag: String) = args.find(_.startsWith(flag)).map(_.stripPrefix(flag))
-    val target = value("--target=")
-    val sysroot = value("--sysroot=").map(Path.of(_))
-    val compiler = value("--clang=")
     (
-      target,
-      sysroot,
-      compiler,
-      args.filterNot(a => a.startsWith("--target=") || a.startsWith("--sysroot=") || a.startsWith("--clang="))
+      value("--target="),
+      value("--sysroot=").map(Path.of(_)),
+      value("--clang="),
+      args.filterNot(a => flags.exists(a.startsWith))
     )
 
   /** The usage message; a usage error is exit code 2. */
@@ -146,7 +144,7 @@ object Main:
     Console.err.println(
       "usage: fixed <file.fixed>... | fixed compile|ship <file.fixed> -o <out>" +
         " (ship: --stats builds in the counters; --target=<triple>, --sysroot=<dir> and --clang=<path>" +
-        " cross-compile, a wasm target using WASI_SDK_PATH)" +
+        " cross-compile, a wasm target using WASI_SDK_PATH or WASI_SYSROOT)" +
         " | fixed compile <file.fixed> --explain-memory [--format json] | fixed compile <file.fixed> --explain-effects;" +
         " --no-specialise, --budget <n>, --no-ownership-clones, --no-frames, --no-fusion, --no-scalar," +
         " --max-step-inline-size=<n>, --no-step-copies or --prover-steps=<n> anywhere"

@@ -281,7 +281,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 |---|---|---|---|
 | `0` | no failure | — | none; warnings (`W…`, and `T005` where the typer reports a gap) and notes never set an exit code, and every command prints them, a build that succeeds included, unless a flag makes one an error (`--strict-pbt`, class `11`) |
 | `1` | internal compiler error | any command | none: the compiler itself faulted (an uncaught exception, a failed assertion); it is also what the JVM returns for an uncaught exception |
-| `2` | usage error | the command line, before any phase runs | none: an unknown command or flag, a missing or extra argument, flags that exclude each other (`--no-pbt` with `--strict-pbt`, `spec/properties.md` Rule P7.6), an input file that cannot be read |
+| `2` | usage error | the command line, before any phase runs | none: an unknown command or flag, a missing or extra argument, flags that exclude each other (`--no-pbt` with `--strict-pbt`, `spec/properties.md` Rule P7.6), a `ship` flag `--target=`, `--sysroot=` or `--clang=` with an empty value, an input file that cannot be read |
 | `3` | scan error | package compile: scanner | `E001`–`E009` |
 | `4` | parse error | package compile: parser | `P001`–`P099` |
 | `5` | name error | package compile: namer and typer | `T001`, `T003`, `T004`; `E063` |
@@ -296,7 +296,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `15` | cost bound not met | package compile: cost checker | `E120` |
 | `16` | no viable representation | selection, at package compile or application link | `E060` |
 | `17` | link error | application link | none yet: a package or symbol the link unit lacks, a lock file or profile file that cannot be read |
-| `18` | toolchain failure | `ship`, `link`: the native toolchain | `B004` (`clang` missing or failed); an output file that cannot be written |
+| `18` | toolchain failure | `ship`, `link`: the toolchain, native or cross (`fixed ship --target=<triple>`) | `B004` (`clang` missing or failed, or no WASI sysroot for a wasm target: none of `--sysroot=`, `WASI_SDK_PATH`, `WASI_SYSROOT`); an output file that cannot be written |
 | `19` | no generator | test build | `E101`, `E101a` |
 | `20` | prop not proved | after the verifiers, under `--require-proved` | `E106` |
 | `99` | not supported yet | package compile: a limit of the compiler, found by the namer, the typer or lowering | `T005` where the namer, or the check of structural recursion (a cycle with more assignments than it tries), reports it as an error; `T026`; `B002`, `B003`, `B005` |

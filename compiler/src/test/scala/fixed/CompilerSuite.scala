@@ -106,6 +106,30 @@ class CompilerSuite extends munit.FunSuite:
     assertEquals(Main.modeOf(plain :+ "--max-step-inline-size=-1")._2, plain :+ "--max-step-inline-size=-1")
     assertEquals(Main.modeOf(List("--max-step-inline-size=5", "--no-step-copies"))._1.steps, None)
 
+  test("ship's --target=, --sysroot= and --clang= are taken from any position; an empty one is a usage error"):
+    val plain = List("f.fixed", "-o", "out")
+    val flags = List("--target=wasm32-wasip1", "--sysroot=/sdk/root", "--clang=/sdk/clang")
+    for i <- 0 to plain.size do
+      assertEquals(
+        Main.shipOptions(plain.patch(i, flags, 0)),
+        (Some("wasm32-wasip1"), Some(java.nio.file.Path.of("/sdk/root")), Some("/sdk/clang"), plain)
+      )
+    assertEquals(Main.shipOptions(plain), (None, None, None, plain))
+    for flag <- List("--target=", "--sysroot=", "--clang=") do
+      val (code, out, err) = runMain("ship", flag, "f.fixed", "-o", "out")
+      assertEquals((code, out), (2, ""), flag)
+      assert(err.startsWith("usage:"), err)
+    assertEquals(runMain("ship", "--target=wasm32-wasip1", "f.fixed")._1, 2)
+
+  test("a build's clang and sysroot: the explicit ones, and none beyond clang on PATH for a native target"):
+    val (wasm, root) = (Some("wasm32-wasip1"), java.nio.file.Path.of("/sdk/root"))
+    assertEquals(Backend.compilerFor(wasm, Some("/sdk/clang")), "/sdk/clang")
+    assertEquals(Backend.compilerFor(None, None), "clang")
+    assertEquals(Backend.compilerFor(Some("x86_64-linux-gnu"), None), "clang")
+    assertEquals(Backend.sysrootFor(wasm, Some(root)), Right(Some(root)))
+    assertEquals(Backend.sysrootFor(None, None), Right(None))
+    assertEquals(Backend.sysrootFor(Some("x86_64-linux-gnu"), None), Right(None))
+
   test("4.1.M8: --budget <n> is taken from any position; a malformed one stays for the usage error"):
     val plain = List("ship", "f.fixed", "-o", "out")
     List(0, 1, 2, 4).foreach { i =>

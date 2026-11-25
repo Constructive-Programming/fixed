@@ -201,7 +201,7 @@ object Backend:
           Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why))
       }
 
-  /** The `clang` a build for `target` uses: `given`, else the wasi-sdk clang when the target is
+  /** The `clang` a build for `target` uses: `explicit`, else the wasi-sdk clang when the target is
     * WebAssembly and `WASI_SDK_PATH` is set, else `clang` on `PATH`. A host clang usually lacks the
     * wasm32 builtins, so a wasm build normally needs wasi-sdk's.
     */
@@ -212,7 +212,7 @@ object Backend:
       else "clang"
     }
 
-  /** The sysroot a build for `target` needs: `given`, else `WASI_SDK_PATH/share/wasi-sysroot` or
+  /** The sysroot a build for `target` needs: `explicit`, else `WASI_SDK_PATH/share/wasi-sysroot` or
     * `WASI_SYSROOT` for a WebAssembly target, else none.
     */
   def sysrootFor(target: Option[String], explicit: Option[Path]): Either[String, Option[Path]] =

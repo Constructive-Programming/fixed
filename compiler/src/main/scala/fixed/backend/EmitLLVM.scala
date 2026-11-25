@@ -249,24 +249,20 @@ final class EmitLLVM(
 
   /** `x = call`: call the code pointer `call` selects in its closure or table (its exclusive or shared
     * entry), with that closure or table and its arguments as `i64` slots, and narrow the slot it returns
-    * into `x` (Rule CM3.3(3)).
+    * into `x` (Rule CM3.3(3)). A closure's payload slot 0 points at its code pair; a table is an array
+    * of pairs.
     */
   private def indirect(x: Var, call: Rhs.CallClosure | Rhs.CallTable): Unit =
     val n = ids.next()
-    val (self, pair, exclusive, args) = call match
+    val (self, exclusive, args) = call match
       case Rhs.CallClosure(c, args, exclusive) =>
-        line(s"  %codes.$n.p = getelementptr inbounds i8, ptr ${operand(c)}, i64 16")
+        line(s"  %codes.$n.p = getelementptr inbounds i8, ptr ${operand(c)}, i64 ${header(c)}")
         line(s"  %codes.$n = load ptr, ptr %codes.$n.p")
-        (c, s"%codes.$n", exclusive, args)
+        (c, exclusive, args)
       case Rhs.CallTable(t, entry, args, exclusive) =>
-        line(s"  %entry.$n = getelementptr inbounds %fx.codes, ptr ${operand(t)}, i32 $entry")
-        (t, s"%entry.$n", exclusive, args)
-    callEntry(x, pair, exclusive, self, args)
-
-  /** Call the exclusive or shared code pointer of the code pair `pair`, with `self` and `args`. */
-  private def callEntry(x: Var, pair: String, exclusive: Boolean, self: Atom, args: List[Atom]): Unit =
-    val n = ids.next()
-    line(s"  %code.$n.p = getelementptr inbounds %fx.codes, ptr $pair, i32 0, i32 ${if exclusive then 0 else 1}")
+        line(s"  %codes.$n = getelementptr inbounds %fx.codes, ptr ${operand(t)}, i32 $entry")
+        (t, exclusive, args)
+    line(s"  %code.$n.p = getelementptr inbounds %fx.codes, ptr %codes.$n, i32 0, i32 ${if exclusive then 0 else 1}")
     line(s"  %code.$n = load ptr, ptr %code.$n.p")
     callIndirect(x, s"%code.$n", self, args)
 
