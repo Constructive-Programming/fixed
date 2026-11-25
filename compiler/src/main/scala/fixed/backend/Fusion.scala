@@ -156,14 +156,17 @@ private[backend] trait Fusion:
           case (_, Some((_, d, xs :: _))) => (None, Some(d), List(xs))
           case (true, _)                  => (None, None, Nil)
           case _                          => fns.get(g).fold((None, None, Nil))(c => (Some(c), folded(c.body), as))
-        data.flatMap(d => fresh(args, view).headOption.map(xs => reason(xs, d, view, consumer)))
+        val structure = (d: SymbolId) => (v: Var) => types.get(v.name).flatMap(dataOf).exists(_._1 == d)
+        data.flatMap(d =>
+          fresh(args, view, _ => true).find(structure(d)).map(xs => reason(xs, d, view, consumer))
+        )
       case _ => None
 
-  /** The variables among `as` used once and bound by a call of a producer ([[producing]]). */
-  private def fresh(as: List[Atom], view: View): List[Var] =
+  /** The variables among `as` used once and bound by a call of a function `made` accepts. */
+  private def fresh(as: List[Atom], view: View, made: String => Boolean): List[Var] =
     as.collect { case v: Var if view.once(v) => v }.filter(v =>
       view.defs.get(v.name).exists {
-        case Rhs.Call(u, _, false) => producing(u, Set.empty)
+        case Rhs.Call(u, _, false) => made(u)
         case _                     => false
       }
     )
@@ -177,7 +180,8 @@ private[backend] trait Fusion:
       case _ if effect                       => "a step or `map` function has an effect in its row (condition 4)"
       case (Some(c), _) if baselines(c.name) =>
         s"`${c.name}` is a baseline version: its type arguments are not known here"
-      case (_, None)    => "its producer is not an `unfold`, a builder or a transformer that fusion inlines"
+      case (_, None) =>
+        "its producer is not an `unfold`, a builder or a transformer that fusion inlines, or a structure on the way is used again (condition 2)"
       case (Some(c), _) => s"`${c.name}` is not a consumer fusion inlines"
       case (None, _)    => "no fused form is built for this shape"
 
@@ -261,7 +265,7 @@ private[backend] trait Fusion:
   private def consumed(f: Fn, r: Var, rhs: Rhs, view: View): Option[Fn] =
     rhs match
       case Rhs.Call(g, as, false) if !derivedKinds.contains(g) =>
-        val produced = fresh(as, view).map(_.name).toSet
+        val produced = fresh(as, view, producing(_, Set.empty)).map(_.name).toSet
         def spine(e: Expr): List[(Var, Rhs)] =
           e match
             case Expr.Let(x, q, b) => (x, q) :: spine(b)
@@ -374,8 +378,8 @@ private[backend] trait Fusion:
     }
 
   /** A builder: a known, monomorphic (else its clone is [[needed]]), non-recursive function `g`
-    * whose body is lets of `Move`, `Prim`, `Con`, `Field` or of a closure used once, then calls, the
-    * last of which it returns: one derived `unfold` of `data`, or a chain of producers ([[producer]]:
+    * whose body is calls, the last of which it returns, among lets of `Move`, `Prim`, `Con`,
+    * `Field` or of a closure used once (which run first): one derived `unfold` of `data`, or a chain of producers ([[producer]]:
     * a derived `map`, other builders and transformers), each used once, all removed by the fusion.
     * Its body, with `args` for its parameters, is inlined at the fold: the lets before the fold (so
     * they too run there), the chain fused. Rule 7.4.b.1 speaks of the result of an `unfold`; this
@@ -394,8 +398,9 @@ private[backend] trait Fusion:
   /** A builder's `body`, its parameters replaced, as a producer of `data` ([[builder]]). */
   private def chain(body: Expr, data: SymbolId, view: View): Option[Producer] =
     val uses = counts(body)
-    val (lets, last) = movable(body, uses)
-    calls(last).flatMap { (cs, y) =>
+
+    /** A let that reads a list of the chain makes it used twice, or keeps its call off the chain. */
+    calls(body, uses).flatMap { (cs, lets, y) =>
       /** A variable of the body is used once in it, a caller's once in both. */
       val once = uses.map((n, k) => n -> view.uses.get(n).fold(k)(_ max k))
       val inner = View(view.defs ++ cs.map((x, q) => x.name -> q), view.uses ++ once)
@@ -422,7 +427,7 @@ private[backend] trait Fusion:
       case Some((k, _)) => k == Kind.Unfold || k == Kind.Map
       case None         =>
         !seen(g) && fns.get(g).exists(b =>
-          calls(movable(b.body, counts(b.body))._2).exists((cs, y) =>
+          calls(b.body, counts(b.body)).exists((cs, _, y) =>
             cs.lastOption.exists {
               case (x, Rhs.Call(u, _, false)) => x == y && producing(u, seen + g)
               case _                          => false
@@ -430,24 +435,18 @@ private[backend] trait Fusion:
           )
         )
 
-  /** The lets of calls that end `e` and the variable it then returns: a builder's `unfold`, a
-    * transformer's `map`, or calls of other builders and transformers ([[producer]] decides).
+  /** A builder's body `e` as the lets of its calls, the lets among them that may run later, at
+    * the fold (plain ones and closures used once, by `uses`, wherever they stand), and the variable
+    * it returns: the calls are a builder's `unfold`, a transformer's `map`, or calls of other
+    * builders and transformers ([[producer]] decides).
     */
-  private def calls(e: Expr): Option[(List[(Var, Rhs)], Var)] =
+  private def calls(e: Expr, uses: Map[String, Int]): Option[(List[(Var, Rhs)], List[(Var, Rhs)], Var)] =
     e match
-      case Expr.Let(x, q: Rhs.Call, b) if !q.runtime => calls(b).map((cs, y) => ((x, q) :: cs, y))
-      case Expr.Ret(y: Var)                          => Some((Nil, y))
-      case _                                         => None
-
-  /** The lets at the start of `e` that may run later, at the fold (plain ones and closures used
-    * once, by `uses`), and what follows them.
-    */
-  private def movable(e: Expr, uses: Map[String, Int]): (List[(Var, Rhs)], Expr) =
-    e match
-      case Expr.Let(x, rhs, next) if plain(rhs, closures = uses.get(x.name).contains(1)) =>
-        val (lets, rest) = movable(next, uses)
-        ((x, rhs) :: lets, rest)
-      case _ => (Nil, e)
+      case Expr.Let(x, q: Rhs.Call, b) if !q.runtime => calls(b, uses).map((cs, ls, y) => ((x, q) :: cs, ls, y))
+      case Expr.Let(x, q, b) if plain(q, closures = uses.get(x.name).contains(1)) =>
+        calls(b, uses).map((cs, ls, y) => (cs, (x, q) :: ls, y))
+      case Expr.Ret(y: Var) => Some((Nil, Nil, y))
+      case _                => None
 
   /** A `Move`, `Prim` but a checked one, `Con` or `Field`, or with `closures` a closure: a let
     * without effects that cannot abort, so it may run later than written. An integer `Div` or `Rem`

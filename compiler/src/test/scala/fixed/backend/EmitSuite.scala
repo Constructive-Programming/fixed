@@ -309,6 +309,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       List("refused", "read"),
       List("bumped", "twice", "later", "span", "through[u64]", "via[u64]", "thrice[u64]", "until[u64]")
     ),
+    ("fusion_strings", List("main"), List("shared"), List("both", "stop")),
     (
       "fusion_params",
       List("main", "ofList", "ofTree", "captured", "mapped", "chained", "record", "aliased"),

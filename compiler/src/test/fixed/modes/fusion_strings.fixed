@@ -1,0 +1,40 @@
+// Fusion (Rule 7.4.b.1) of lists of `String`: a builder whose step allocates (`concat`, `show`),
+// transformers whose `map` functions allocate, a chain of them that builds its last function as a
+// closure between its calls (`both`), a generic consumer whose step calls `Show` and one whose
+// step performs `Fail` under a handler. Every site fuses but `shared`'s, whose list is used
+// twice (condition 2), and the fold of a list literal: the memory report names both calls.
+use std.io.Console
+
+fn names(n: u64) -> List of String = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons("s".concat(i.show()), i.wrappingAdd(1)))
+
+fn bang(xs: List of String) -> List of String = xs.map((s) -> s.concat("!"))
+
+fn wrap(xs: List of A, f: A -> A) -> List of A = xs.map(f)
+
+fn both(xs: List of String) -> List of String = wrap(bang(bang(xs)), (s) -> "<".concat(s))
+
+// Not a builder: a list literal, which no fold fuses with.
+fn two(a: String) -> List of String = [a, a.concat("2")]
+
+fn join(xs: List of A is Show) -> String = xs.fold("", (a, s) -> a.concat(s.show()))
+
+fn stop(xs: List of String, bad: String) -> String with Fail of String =
+    xs.fold("", (a, s) -> if s == bad: Fail.fail(a) else: a.concat(s))
+
+fn caught(n: u64, bad: String) -> String =
+    handle stop(both(names(n)), bad):
+        Fail.fail(m) => "F:".concat(m)
+        return(v) => v
+
+fn shared(n: u64) -> String =
+    let xs = names(n)
+    let a = join(bang(xs))
+    a.concat("|").concat(join(xs))
+
+fn main() -> () with Console =
+    Console.printLine(join(both(names(3))))
+    Console.printLine(caught(4, "<s2!!"))
+    Console.printLine(caught(4, "none"))
+    Console.printLine(shared(3))
+    Console.printLine(join(wrap(names(0), (s) -> s)))
+    Console.printLine(join(two("t")))

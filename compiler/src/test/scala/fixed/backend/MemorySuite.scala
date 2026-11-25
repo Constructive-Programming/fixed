@@ -258,6 +258,26 @@ class MemorySuite extends munit.FunSuite:
       assert(report.contains(s"at: ${line("read")}:40\n        reason: `both"), report)
     }
 
+  /** `modes/fusion_strings`: the two folds of a call's result left unfused are reported at their
+    * calls: `shared`'s `join(bang(xs))`, whose `xs` is used again, and `main`'s fold of a list
+    * literal. `shared`'s `join(xs)` folds a variable used twice, not a call's result: not listed.
+    */
+  test("the report names a fold left unfused whose list is used again or not built by a builder"):
+    val src =
+      java.nio.file.Files.readString(java.nio.file.Path.of("compiler/src/test/fixed/modes/fusion_strings.fixed"))
+    val u = unit(src)
+    List(Mode.Default, Mode.NoSpecialise).foreach { m =>
+      val a = Backend.analyse(u, m.budget).fold(ds => fail(s"lowering failed: $ds"), identity)
+      assertEquals(a.unfused.view.mapValues(_.size).toMap, Map("main" -> 1, "shared" -> 1), m)
+      assert(a.unfused.values.flatten.forall(_._2.endsWith("used again (condition 2)")), a.unfused)
+      val report = MemoryReport.text(u, a)
+      List("    let a = join(bang(xs))" -> "join(bang", "    Console.printLine(join(two" -> "join(two").foreach {
+        (l, call) =>
+          val at = src.linesIterator.indexWhere(_.startsWith(l)) + 1
+          assert(report.contains(s"at: $at:${src.linesIterator.toList(at - 1).indexOf(call) + 1}\n"), report)
+      }
+    }
+
   test("the report gives each data type its layout: an immediate's width, or why it is a cell (Rule CM3.5)"):
     val src = java.nio.file.Files.readString(java.nio.file.Path.of("compiler/src/test/fixed/modes/small_values.fixed"))
     val u = unit(src)

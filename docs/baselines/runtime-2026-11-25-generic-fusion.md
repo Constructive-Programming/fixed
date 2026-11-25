@@ -46,6 +46,22 @@ wording is now condition 1 (`spec/type_system.md`). Base: `0d11b59`.
    §19). Example 01's `fibIter` shows
    `{"at":"38:5","reason":"a step or `map` function has an effect in its row (condition 4)"}`.
 
+## A chain with a closure between its calls (2026-11-25, later)
+
+The coordinator's probe (lists of `String`, `both(xs) = wrap(bang(bang(xs)), (s) -> "<".concat(s))`,
+a generic consumer whose step calls `show`, one whose step performs `Fail` under a handler) fused
+nothing and the report listed nothing. Neither the `String` elements, `concat`, the `Show` call,
+`Fail` nor the second argument was the cause: `both` lowers its lambda after the two inner calls,
+and a chain had to be calls only, after the leading lets, so `both` was no transformer; and the
+report counted only arguments built by what fusion recognises as a producer, so it was silent.
+Now a chain may have lets without effects and closures used once anywhere among its calls (they
+run first, at the fold, and none may read a list of the chain), and the report lists every fold of
+the result of a call used once. On the probe: 125 allocations (126 unfused) became 93, with the
+same output in every mode; the sites of `main` and `caught` fuse. `shared` folds `both(xs)` of
+a list `xs` it folds again, so condition 2 promises nothing there; the report names it, and a fold
+of a list literal, with "its producer is not an `unfold`, a builder or a transformer that fusion
+inlines, or a structure on the way is used again (condition 2)" (`modes/fusion_strings`).
+
 ## Soundness
 
 The conditions of the rule are checked as before, in the clone: a `map` function that may
