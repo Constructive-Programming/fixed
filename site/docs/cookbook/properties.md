@@ -14,7 +14,9 @@ stays open. The statuses are written to `props.lock` beside the
 source, with the range goals of integer operations (whether an
 operation stays in its type's range, so that it performs no
 `Overflow`) and the budget the compile used: `--prover-steps=N` sets
-it, else the lock's value is kept, else 100 000 steps. There is no property-based testing yet, and no
+it, else the lock's value is kept, else 100 000 steps. The compiler
+trusts the lock: keep it under version control and review its
+changes, since a line changed by hand to `proved` removes a check. There is no property-based testing yet, and no
 refinement is checked.
 
 Every sample on this page is taken from
