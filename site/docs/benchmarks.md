@@ -55,6 +55,15 @@ cycles of the C program.
   `records` 3.64.
 - The median ratio is 1.00.
 
+Since that run, a value that its function only reads is no longer
+built (`spec/memory_management.md` Rule MM3.4). Two programs change,
+the IR of the other 16 does not
+([`docs/baselines/runtime-2026-11-25-scalar.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-scalar.md),
+measured under load, so only these two rows are quoted): `records`
+goes from 3.65 to 0.92 (no `Order` cell, no count traffic on its
+string), and `temps` from 2.40 to 1.19 (no `Box3` frame cell; what is
+left is mostly checked arithmetic).
+
 Where a C program allocates, glibc's `malloc` and `free` dominate its
 instructions. So the instruction ratio flatters Fixed. Read the cycle
 ratio, as above, and the wall ratio in the full tables.
