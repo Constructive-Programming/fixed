@@ -70,10 +70,13 @@ class FipSuite extends munit.FunSuite:
     assertEquals(fns.map(_.name).filter(_.startsWith("bump")).sorted, List("bump", "bump#shared"))
     assertEquals(violations(list + "fip " + bump + "fip " + twice, "twice(L.C(1, L.E))"), List("Rule MM18.1(3)"))
 
-  test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1)"):
+  test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")
     val u = unit(Files.readString(Path.of("examples", "01_basics.fixed")))
-    val report = MemoryReport.json(u, Backend.analyse(u).fold(ds => fail(s"$ds"), identity)) + "\n"
+    val analysed = Backend.analyse(u).fold(ds => fail(s"$ds"), identity)
+    analysed.candidates.foreach((f, cs) => assertEquals(cs.map(_.key).distinct, cs.map(_.key), f))
+    assert(analysed.candidates.values.flatten.exists(_.key.startsWith("@direct ")), analysed.candidates)
+    val report = MemoryReport.json(u, analysed) + "\n"
     if sys.env.contains("FIXED_REGEN") then
       val _ = Files.writeString(path, report)
     assertEquals(report, Files.readString(path))

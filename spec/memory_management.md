@@ -849,7 +849,7 @@ apply.fixed: parsed 3 top-level items
 
 `--format json` gives the same data machine-readably (implementation plan, "Agent-Friendly CLI"). An AI agent reads the reason chains directly instead of reverse-engineering placement from generated code.
 
-The owner decided (round of 2026-11-24, item 17) that the key of a copy of a loop for a known step (§10.6) names its step, so that keys are unique.
+The key of a clone or candidate of a copy of a loop for a known step (§10.6) names its step, after the type key and before the ownership mask: `@2:lambda.77 3:cell` for the copy of a loop whose parameter 2 is the code `lambda.77` (several steps joined by `,`: `@2:lambda.109,3:lambda.118`), `@direct 1:cell` for the direct copy of a step's code, so that the keys of one function are unique (owner's decision, round of 2026-11-24, item 17). The ranking of Rule CM5.4 breaks ties by the key without its step.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 38, and "The CLI" (flag `--explain-memory`).
 

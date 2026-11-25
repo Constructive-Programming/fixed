@@ -127,8 +127,8 @@ class VersionSuite extends munit.FunSuite:
       */
     val a = Backend.analyse(unit, 2 * size, fusion = false).fold(ds => fail(s"$ds"), identity)
     assertEquals(
-      a.candidates(map).map(c => c.key -> c.reason),
-      List("Order,Order" -> "", "Order,Order 0:List of Order#0,List of Order#1,cell" -> "unused")
+      a.candidates(map).map(c => c.key.replaceAll("lambda\\.\\d+", "lambda") -> c.reason),
+      List("Order,Order" -> "", "Order,Order @1:lambda 0:List of Order#0,List of Order#1,cell" -> "unused")
     )
     val names = a.fns.map(_.name).toSet
     assert(a.fns.forall(f => Core.callees(f.body).forall(g => names(g) || !g.contains("#"))), names)

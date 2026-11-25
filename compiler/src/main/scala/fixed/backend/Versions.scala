@@ -158,7 +158,7 @@ final class Versions(
     family(k._1)
   ) { k =>
     val why = if clones(k) then "" else reasons.getOrElse(k, "unused")
-    Candidate(keyText(k), removed(k), weights.getOrElse(k, 0L), why, charged = !forced(k))
+    Candidate(reportKey(k), removed(k), weights.getOrElse(k, 0L), why, charged = !forced(k))
   }.view.mapValues(_.sortBy(_.key)).toMap
 
   /** The function whose budget the clones of instance `f` are charged to. */
@@ -167,7 +167,15 @@ final class Versions(
   /** A candidate's canonical key: the type key of its instance, if a clone of the type axis, then
     * its ownership mask (Rule CM6.5).
     */
-  private def keyText(k: Key): String = typeClones.get(Steps.origin(k._1)).fold("")(_._2 + " ") + text(k._2)
+  private def keyText(k: Key): String = typeKey(k) + text(k._2)
+
+  /** The key in the report: the step of a step copy (`@2:lambda.77`) before the mask, so it is unique (§19). */
+  private def reportKey(k: Key): String =
+    val step = k._1.dropWhile(_ != '@')
+    typeKey(k) + (if step.isEmpty then "" else step + " ") + text(k._2)
+
+  /** The type key of a clone of the type axis, with its space, or nothing. */
+  private def typeKey(k: Key): String = typeClones.get(Steps.origin(k._1)).fold("")(_._2 + " ")
 
   /** Rule CM5.4's rounds: rank and choose per function, then build what was chosen. */
   private def rounds(): Unit =
