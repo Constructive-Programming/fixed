@@ -695,3 +695,6 @@ against this branch; the owner decides the integration one point at a time.
      data types, and the falsifier uses them; "programs have access to create their own
      generators by composing and reusing generators themselves also." Only what the document
      says about removing the derivation is not adopted.
+  2. *`suchThat`* (owner's choice "C"): the keyword stays. The prover reads `forall (x) suchThat
+     c -> body` as `c implies body`, and the falsifier also takes `c` as a hint for generation.
+     The document's removal of `suchThat` from the grammar is not adopted.
