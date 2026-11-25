@@ -1,0 +1,14 @@
+42
+error: not a number
+-128
+error: not a number
+-0.25
+error: not a number
+0.5
+error: not a number
+7
+100.0
+3
+error: big
+3
+DividedByZero

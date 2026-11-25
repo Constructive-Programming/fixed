@@ -49,6 +49,12 @@ data Maybe of A:
     Just(value: A)
     Nothing
 
+// What `parse` returns where the program declares no data type of its own that satisfies `Result`
+// (spec/stdlib.md Rule S4.9.d): the value, or the error text.
+data Parsed of A:
+    Ok(value: A)
+    Err(error: String)
+
 data Nat:
     Zero
     Succ(pred: Nat)
@@ -215,6 +221,9 @@ List satisfies Folding:
 List satisfies Functor
 List satisfies Filtering:
     fn filter(pred: Part -> bool) = self.fold((x, kept) -> if pred(x): List.Cons(x, kept) else: kept, () -> List.Nil)
+Parsed satisfies Result of (String, A):
+    Ok as ok
+    Err as err
 Maybe satisfies Optional:
     Just as some
     Nothing as none

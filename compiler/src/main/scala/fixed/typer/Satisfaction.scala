@@ -189,7 +189,8 @@ object Satisfaction:
     * expected data type.
     *
     * - **One fits:** the call constructs that variant and is recorded in `constructors`.
-    * - **Several fit:** `T011`.
+    * - **Several fit:** `Parsed` gives way to a type of the program's ([[preferOwn]]); several left
+    *   are `T011`.
     * - **None fits, or the expected type is unknown:** `None`, so the call stays abstract until
     *   representation selection. A type the abstract value meets must satisfy the capability
     *   (`Unifier`): `f(Ordering.gt)` where `f` takes a data type without `Ordering` is `T010`.
@@ -214,7 +215,7 @@ object Satisfaction:
           val (s1, args) = Members.freshArgs(s, data)
           holds(s1, Type.TypeRef(data, args), c, cargs).isDefined
         case _ => false
-    candidates.filter((data, _) => fits(data)) match
+    preferOwn(s, candidates.filter((data, _) => fits(data))) match
       case List((data, variant)) =>
         val arity =
           s.members.lookup(cap, SymKind.StaticMethod, call.method).headOption.fold(0)(e => Members.arity(e.member.info))
@@ -238,6 +239,14 @@ object Satisfaction:
           ),
           Type.NeverType
         ))
+
+  /** `fitting` without the prelude's `Parsed` where a type of the program's fits too: `Parsed` gives
+    * way to it (`spec/stdlib.md` Rule S4.9.d), as in the backend's `Representation`.
+    */
+  private def preferOwn(s: TyperState, fitting: List[(SymbolId, String)]): List[(SymbolId, String)] =
+    val parsed = s.symbols.prelude.get("Parsed")
+    if !fitting.exists((data, _) => s.symbols(data).owner == SymbolId.Root) then fitting
+    else fitting.filterNot((data, _) => parsed.contains(data))
 
   /** An unsolved variable satisfies what its instantiation bound reaches; an unbounded one, anything. */
   private def unsolved(s: TyperState, id: Int, cap: SymbolId): Option[TyperState] =

@@ -1,0 +1,63 @@
+// `parse` with no result type of the program's for it (spec/stdlib.md Rule S4.9.d): the prelude's
+// `Parsed` is the result, matched by its variants or folded, and so it is for `Result.ok` and
+// `Result.err` where an `is Result of (String, A)` is expected. `Failed`, declared here, satisfies
+// `Result` only for arithmetic errors, so it is not a result of `parse`, whose error is a `String`.
+use std.io.Console
+
+data Failed of A:
+    Fine(value: A)
+    Broke(error: ArithmeticError)
+
+Failed satisfies Result of (ArithmeticError, A):
+    Fine as ok
+    Broke as err
+
+fn whole(s: String) -> String =
+    match u64.parse(s):
+        Parsed.Ok(v) => v.show()
+        Parsed.Err(e) => "error: ".concat(e)
+
+fn small(s: String) -> String =
+    match i8.parse(s):
+        Parsed.Ok(v) => v.show()
+        Parsed.Err(e) => "error: ".concat(e)
+
+fn real(s: String) -> String =
+    match f64.parse(s):
+        Parsed.Ok(v) => v.show()
+        Parsed.Err(e) => "error: ".concat(e)
+
+fn single(s: String) -> String =
+    match f32.parse(s):
+        Parsed.Ok(v) => v.show()
+        Parsed.Err(e) => "error: ".concat(e)
+
+fn checked(n: u64) -> is Result of (String, u64) = if n > 9: Result.err("big") else: Result.ok(n)
+
+fn digit(n: u64) -> String =
+    match checked(n):
+        Parsed.Ok(v) => v.show()
+        Parsed.Err(e) => "error: ".concat(e)
+
+fn div(a: u64, b: u64) -> u64 with DivideByZero = a / b
+
+fn quotient(b: u64) -> String =
+    match arithmeticOrError(() -> div(7, b)):
+        Failed.Fine(v) => v.show()
+        Failed.Broke(e) => e.show()
+
+fn main() -> () with Console =
+    Console.printLine(whole("42"))
+    Console.printLine(whole("4x"))
+    Console.printLine(small("-128"))
+    Console.printLine(small("128"))
+    Console.printLine(real("-2.5e-1"))
+    Console.printLine(real("2.5."))
+    Console.printLine(single("0.5"))
+    Console.printLine(single("1e39"))
+    Console.printLine(u32.parse("7").fold((v) -> v.show(), (e) -> e))
+    Console.printLine(f64.parse("1e2").fold((v) -> v.show(), (e) -> e))
+    Console.printLine(digit(3))
+    Console.printLine(digit(12))
+    Console.printLine(quotient(2))
+    Console.printLine(quotient(0))

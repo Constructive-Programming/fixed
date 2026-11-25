@@ -5,8 +5,10 @@ import fixed.core.{Denotation, SymKind, SymbolId, Type}
 import fixed.typer.{Members, Satisfaction}
 
 /** The slice's stand-in for representation selection (M11; slice §4.3): a value typed only by
-  * capability bounds is represented by the single data type that has all of them, declared or
-  * derived, and declares one of them ([[declares]]). With no data type declaring it, a product
+  * capability bounds is represented by the single data type that has all of them at their
+  * arguments, declared or derived, and declares one of them ([[declares]]); the prelude's `Parsed`
+  * gives way to a type of the program's (`spec/stdlib.md` Rule S4.9.d). No other prelude type does:
+  * the prelude's own code builds `Maybe`, `Order` and `Tuple` values whatever the program declares. With no data type declaring it, a product
   * capability (one constructor requirement) is its own auto-flat-struct (`spec/type_system.md`
   * §6.6): one field per constructor parameter, read by the method of the same name. Both rules are
   * deleted when M11 lands.
@@ -36,9 +38,11 @@ final class Representation(unit: CompilationUnit):
       val params = symbols.typeParamsOf(d.id).size
       val args = wanted.map(_._2).find(_.nonEmpty).getOrElse(Nil).takeRight(params)
       Type.TypeRef(d.id, List.fill(params - args.size)(Type.UnitType) ++ args)
-    topLevelData.filter(d =>
-      wanted.exists((c, _) => declares(at(d), c)) && wanted.forall((c, _) => holds(at(d), c))
-    ) match
+    val found = topLevelData.filter(d =>
+      wanted.exists((c, _) => declares(at(d), c)) && wanted.forall((c, args) => holds(at(d), c, args))
+    )
+    val parsed = symbols.prelude.get("Parsed")
+    found.filterNot(d => parsed.contains(d.id) && found.exists(_.owner == SymbolId.Root)) match
       case List(d) => Some(at(d))
       case Nil     =>
         wanted match
@@ -54,8 +58,8 @@ final class Representation(unit: CompilationUnit):
     }
 
   /** `d` has `cap`, declared (directly or through a capability that extends it) or derived (Rule 7.4). */
-  private def holds(t: Type.TypeRef, cap: SymbolId): Boolean =
-    unit.typing.exists(Satisfaction.holds(_, t, cap, Nil).isDefined)
+  private def holds(t: Type.TypeRef, cap: SymbolId, args: List[Type]): Boolean =
+    unit.typing.exists(Satisfaction.holds(_, t, cap, args).isDefined)
 
   /** `d` declares `cap` (or a capability extending it), except where the declaration only names a
     * derivation of the prelude's: `Json satisfies Show`, which would otherwise make a bare `is Show`

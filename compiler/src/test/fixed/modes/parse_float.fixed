@@ -19,6 +19,11 @@ fn d(s: String) -> String = asF64(s).fold((v) -> v.show(), (e) -> e)
 
 fn f(s: String) -> String = asF32(s).fold((v) -> v.show(), (e) -> e)
 
+fn matched(s: String) -> String =
+    match asF64(s):
+        Outcome.Success(v) => v.show()
+        Outcome.Failure(e) => e
+
 fn main() -> () with Console =
     Console.printLine(d("0"))
     Console.printLine(d("-0"))
@@ -95,3 +100,5 @@ fn main() -> () with Console =
     Console.printLine(f("nan"))
     Console.printLine(f(".5"))
     Console.printLine(f(""))
+    Console.printLine(matched("1.5"))
+    Console.printLine(matched("x"))

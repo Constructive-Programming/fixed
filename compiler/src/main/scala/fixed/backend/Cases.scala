@@ -1,7 +1,7 @@
 package fixed.backend
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.Type
+import fixed.core.{SymbolId, Type, render}
 import fixed.typer.Patterns
 
 /** `match` (`spec/pattern_matching.md` §3–§4): the cases are tried in order, and a case is taken
@@ -46,6 +46,8 @@ private[backend] trait Cases extends Tables:
       expr(m.scrutinee, sc) { a =>
         val s = Scrutinee(a, t)
         dataOf(t) match
+          case Some((data, _)) if m.cases.exists(c => foreign(c.pattern, data)) =>
+            unsupported(m.span, s"a variant pattern of another type on a value represented by ${symbols.render(t)}", k)
           case Some((data, dargs)) =>
             val branches = symbols.variantsOf(data).toList.zipWithIndex.map { (v, tag) =>
               val variant = fieldTypes(data, dargs, v.id)
@@ -55,6 +57,18 @@ private[backend] trait Cases extends Tables:
           case None =>
             bind(Rhs.If(Atom.BoolC(true), tryCases(m.cases, s, Nil), Expr.Ret(Atom.UnitC)), m, sc)(k)
       }
+
+  /** Whether case pattern `p` (or a side of it) is a variant pattern that is not of `data`: a value
+    * typed only by capabilities is represented by one type ([[Representation]]), and a pattern of
+    * another type that satisfies them, `Parsed.Ok` where the program's own `Result` type is chosen,
+    * would read its cell as the wrong type.
+    */
+  private def foreign(p: Tree, data: SymbolId): Boolean =
+    p match
+      case Trees.DataVariantPat(q, v, _, _) =>
+        q.exists(_ != symbols(data).name) || !symbols.variantsOf(data).exists(_.name == v)
+      case Trees.OrPat(l, r, _) => foreign(l, data) || foreign(r, data)
+      case _                    => false
 
   /** Whether case pattern `p` covers variant `variant`. A tuple pattern meets only a tuple (the
     * typer reports any other scrutinee), so it covers the tuple's one variant. Like a variant

@@ -174,10 +174,13 @@ object Namer:
     val (c1, info) = c.nested(id) { ci =>
       tree match
         case Trees.SatisfiesDecl(typeName, capRef, mappings, span) =>
-          val (ci1, cap) = capBound(ci.reservedName(typeName, span), capRef)
-
           /** The satisfying type as this scope resolves it: a program's own `data Order` is not the prelude's. */
-          val data = ci1.lookup(typeName).filter(ci1.table(_).kind == SymKind.Data)
+          val data = ci.lookup(typeName).filter(ci.table(_).kind == SymKind.Data)
+
+          /** Its type parameters name themselves in the capability's arguments: `Parsed satisfies Result of (String, A)`. */
+          val params = data.toList.flatMap(ci.table.typeParamsOf)
+          val (ci1, cap) =
+            capBound(params.foldLeft(ci.reservedName(typeName, span))((c, p) => c.bind(c.table(p).name, p)), capRef)
           val self = data.fold(Type.PrimType(typeName))(Type.TypeRef(_, Nil))
           val withCtors = cap match
             case Some(Type.CapRef(c, _)) =>

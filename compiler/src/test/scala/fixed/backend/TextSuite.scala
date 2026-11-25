@@ -8,7 +8,7 @@ import fixed.util.DiagCode
 
 /** `trim` and `trimAscii` on bytes that a test program cannot write as a literal: text that is not
   * valid UTF-8, read from the standard input (spec/stdlib.md Rule S3.7.b); and which types have
-  * `parse` (Rules S4.9.b, S4.9.c). The programs of `modes/trim_text`, `modes/parse_int` and
+  * `parse` (Rules S4.9.b, S4.9.c); which data type holds a `Result` (Rule S4.9.d). The programs of `modes/trim_text`, `modes/parse_int` and
   * `modes/parse_float` cover valid text.
   */
 class TextSuite extends munit.FunSuite with EmitHarness:
@@ -89,3 +89,38 @@ class TextSuite extends munit.FunSuite with EmitHarness:
         List((DiagCode.T001, s"not found: $what")),
         t
       )
+
+  test("a pattern of Parsed where the program's own Result type represents the value is B005, not a misread cell"):
+    val src = header + "data Outcome of (E, A):\n    Success(value: A)\n    Failure(error: E)\n\n" +
+      "Outcome satisfies Result:\n    Success as ok\n    Failure as err\n\n" +
+      "fn whole(s: String) -> u64 =\n    match u64.parse(s):\n        Parsed.Ok(v) => v\n        Parsed.Err(_) => 0\n\n" +
+      "fn main() -> () with Console = Console.printLine(whole(\"42\").show())\n"
+    assertEquals(
+      lowered("foreign_pattern", src).left.toOption.toList.flatten.map(d => (d.code, d.message)),
+      List((
+        DiagCode.B005,
+        "a variant pattern of another type on a value represented by Outcome of (String, u64) is not supported by the backend slice yet"
+      ))
+    )
+
+  /** The codes of the backend's diagnostics for `src`, none where it lowers. */
+  private def backendCodes(name: String, src: String): List[DiagCode] =
+    lowered(name, src).left.toOption.toList.flatten.map(_.code).distinct
+
+  test("only Parsed gives way to a program's type: an own Optional or Ordering type is still B005, not a misread cell"):
+    val optional = header + "data Opt of A:\n    No\n    Yes(v: A)\n\nOpt satisfies Optional:\n    Yes as some\n" +
+      "    No as none\n    fn foldRight(init: R, f: (Part, R) -> R) = init\n    fn find(pred: Part -> bool) = self\n\n" +
+      "fn first(xs: List of u64) -> u64 =\n    match xs.head:\n        Opt.Yes(v) => v\n        Opt.No => 0\n\n" +
+      "fn main() -> () with Console = Console.printLine(first([5, 6]).show())\n"
+    val ordering = header + "data Cmp:\n    Gt\n    Same\n    Lt\n\nCmp satisfies Ordering:\n    Lt as lt\n" +
+      "    Same as eq\n    Gt as gt\n\nfn name(a: u64, b: u64) -> String =\n    match a.compare(b):\n" +
+      "        Cmp.Lt => \"lt\"\n        Cmp.Same => \"eq\"\n        Cmp.Gt => \"gt\"\n\n" +
+      "fn main() -> () with Console = Console.printLine(name(1, 2))\n"
+    assertEquals(backendCodes("own_optional", optional), List(DiagCode.B005), "Optional")
+    assertEquals(backendCodes("own_ordering", ordering), List(DiagCode.B005), "Ordering")
+
+  test("Parsed does not hold a Result whose error is not a String"):
+    val src = header + "fn div(a: u64, b: u64) -> u64 with DivideByZero = a / b\n\n" +
+      "fn main() -> () with Console =\n" +
+      "    Console.printLine(arithmeticOrError(() -> div(1, 0)).fold((v) -> v.show(), (e) -> e.show()))\n"
+    assertEquals(backendCodes("arith_result", src), List(DiagCode.B005))
