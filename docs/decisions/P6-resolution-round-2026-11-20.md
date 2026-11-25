@@ -611,3 +611,9 @@ The question returns when packages from other authors are compiled with their lo
   unsigned type is `Invalid`; `Invalid` wins where both apply.
 - In `trim`, a byte that is not valid UTF-8 is not white space, and trimming stops there on that
   side (confirmed by the owner, as built).
+- Width witnesses (2026-11-25). A dup or a drop through a witness first tests the witness's kind
+  and makes no call for an immediate (owner's choice "A"); the counter of witness calls then
+  counts reference witnesses only. Being built. The accessors stay runtime routines driven by
+  the type's declaration, not exported symbols per type as D8 names them, for now (accepted by
+  the owner; it matters once packages exist). The loss of in-place reuse of an open instance in
+  a baseline version is under study with the owner.
