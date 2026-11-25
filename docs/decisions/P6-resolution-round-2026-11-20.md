@@ -586,3 +586,7 @@ The question returns when packages from other authors are compiled with their lo
   the order, in the rounds of typing and proving). Being built. (The coordinator first put this
   point and the one on the position of a table entry to the owner in wrong words; an entry on
   globals written here from that was withdrawn, and the point on the position is asked again.)
+- The position of an arithmetic operation reaches a capability-table entry as a hidden extra
+  argument of every entry that can perform an arithmetic effect, not through a global that the
+  caller sets (owner's choice "B", asked again in the right words). The table convention (Rule
+  CM4.6) changes with it. Being built.
