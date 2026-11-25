@@ -576,3 +576,8 @@ The question returns when packages from other authors are compiled with their lo
 - The prelude ships one concrete data type for the result of `parse`, taken where the context
   gives no other type that satisfies `Result` (owner's choice "A"; proposed `Parsed of A`). Being
   built.
+- A parsed float that underflows rounds to the nearest subnormal, and to zero only below half the
+  smallest one (owner's choice, replacing "underflow gives zero"): one rule, round to nearest,
+  and `parse` reads back what `show` prints.
+- An in-place `map` of an exclusively owned list or tree skips the write of the hole marker
+  where the step is proved unable to abort (owner's choice "A"). Being built.
