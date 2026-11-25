@@ -1,10 +1,21 @@
 package fixed
 
 import fixed.ast.Trees
+import fixed.backend.{Backend, MemoryReport}
 import fixed.core.Type
 import fixed.util.{DiagCode, Diagnostic, Severity, SourceFile, Span}
 
 class CompilerSuite extends munit.FunSuite:
+
+  /** `fixed <args>`: its exit code, standard output and standard error. */
+  private def runMain(args: String*): (Int, String, String) =
+    val (out, err) = (java.io.ByteArrayOutputStream(), java.io.ByteArrayOutputStream())
+    val code = Console.withErr(err)(Console.withOut(out)(Main.run(args.toArray)))
+    (code, out.toString, err.toString)
+
+  private def driverFile(name: String, code: String): String =
+    val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "driver-tests"))
+    java.nio.file.Files.writeString(dir.resolve(name), code).toString
 
   private def compileFile(path: String) = Compiler.compile(CompilationUnit(SourceFile.fromPath(path)))
 
@@ -113,27 +124,44 @@ class CompilerSuite extends munit.FunSuite:
     DiagCode.values.foreach(c => assertEquals(c.toString.startsWith("W"), c.errorClass == 0, c))
     intercept[IllegalArgumentException](Diagnostic(Severity.Error, DiagCode.W021, Span(0, 0), ""))
 
-  test("a build that succeeds prints its warnings and exits 0 (`fixed compile -o`, the path of `ship`)"):
-    val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "driver-tests"))
-    val src =
-      java.nio.file.Files.writeString(dir.resolve("warn.fixed"), "fn f(x: u64) -> u64 = 0\nfn main() -> () = ()\n")
-    val out = new java.io.ByteArrayOutputStream()
-    val code = Console.withOut(out)(Main.run(Array("compile", src.toString, "-o", dir.resolve("warn.ll").toString)))
-    assertEquals(code, 0, out.toString)
-    assert(out.toString.contains("warning[W021]"), out.toString)
+  test("a build that succeeds prints its warnings on the standard error and exits 0 (`fixed compile -o`, as `ship`)"):
+    val src = driverFile("warn.fixed", "fn f(x: u64) -> u64 = 0\nfn main() -> () = ()\n")
+    val (code, out, err) = runMain("compile", src, "-o", src.replace(".fixed", ".ll"))
+    assertEquals((code, out), (0, "props: 0 proved, 0 open\n"), err)
+    assert(err.contains("warning[W021]"), err)
+
+  test(
+    "Rule RP5.5: `--explain-memory --format json` with a warning prints only the JSON report on the standard output"
+  ):
+    val src = driverFile("warn-json.fixed", "fn f(x: u64) -> u64 = 0\nfn main() -> () = ()\n")
+    val (code, out, err) = runMain("compile", src, "--explain-memory", "--format", "json")
+    val unit = compileFile(src)
+    val report = MemoryReport.json(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
+    assertEquals((code, out), (0, report + "\n"), err)
+    assert(err.contains("warning[W021]"), err)
+
+  test(
+    "Rule RP5.5: a failing build prints its error on the standard error, and the check only its summary line on the standard output"
+  ):
+    val src = driverFile("bad.fixed", "fn f() -> u64 = true\nfn main() -> () = ()\n")
+    val (code, out, err) = runMain("compile", src, "-o", src.replace(".fixed", ".ll"))
+    assertEquals((code, out), (6, ""), err)
+    assert(err.contains("error[T002]"), err)
+    val (checked, line, errors) = runMain(src)
+    assertEquals((checked, line), (6, s"$src: parsed 2 top-level items\n"), errors)
+    assert(errors.contains("error[T002]"), errors)
 
   test("`fixed compile <file> --explain-effects` prints each function's effect summary table (Rule E3.6.e.4)"):
-    val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "driver-tests"))
     val code = "fn per(a: i64, b: i64) -> i64 with Arithmetic = a / b\n" +
       "fn ap(f: (u64) -> u64 with Overflow, x: u64) -> u64 with Overflow = f(x)\nfn pure(x: u64) -> u64 = x\n" +
       "fn t(n: u8) -> u8 with Overflow = n * 3\nfn s(n: u8) -> u8 with Overflow = t(n + 1)\n" +
       "fn gd(n: u8) -> u8 with Overflow = if n > 9: Overflow.overflow() else: n\n"
-    val src = java.nio.file.Files.writeString(dir.resolve("table.fixed"), code)
-    val out = new java.io.ByteArrayOutputStream()
-    assertEquals(Console.withOut(out)(Main.run(Array("compile", src.toString, "--explain-effects"))), 0)
+    val src = driverFile("table.fixed", code)
+    val (exit, out, err) = runMain("compile", src, "--explain-effects")
+    assertEquals(exit, 0, err)
     val b = code.indexOf("a / b") + 1
     assertEquals(
-      out.toString.linesIterator.drop(1).mkString("\n").replaceAll("#[0-9]+", ""),
+      out.linesIterator.mkString("\n").replaceAll("#[0-9]+", ""),
       List(
         "fn per",
         "  DivideByZero: 1 entry",
@@ -165,6 +193,7 @@ class CompilerSuite extends munit.FunSuite:
     val out = String(run.getInputStream.readAllBytes())
     assert(run.waitFor(60, java.util.concurrent.TimeUnit.SECONDS), out)
     assertEquals(run.exitValue(), 18, out)
+    assert(!out.contains("props:"), out)
 
   test("Rule RP5.5: the exit code is the smallest class among the errors of the run"):
     def exit(sources: String*) =

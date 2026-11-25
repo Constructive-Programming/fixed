@@ -27,7 +27,8 @@ its effect summary table. At a call the prover tries them with what the
 caller knows, so with `fn triple(n: u64) -> u64 with Overflow = n * 3`,
 `triple(5)` and `if n < 1000: triple(n) else: 0` perform nothing and
 need no `with Overflow`; `triple(n)` does. The callee keeps its checks.
-`fixed compile <file> --explain-effects` prints each function's table.
+`fixed compile <file> --explain-effects` prints each function's table on
+the standard output, and the diagnostics on the standard error.
 
 Every sample on this page but the last section's is taken from
 `examples/11_properties.fixed`, which does not compile yet (README,

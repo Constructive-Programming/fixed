@@ -65,7 +65,8 @@ fn main() -> () with Console =
     Console.printLine(n.show())
 ```
 
-`fixed ship` rejects it today, with exit status `99`:
+`fixed ship` rejects it today, with exit status `99` and these errors on
+the standard error:
 
 ```
 error[B002]: `Log.log`: only abortive operations are supported

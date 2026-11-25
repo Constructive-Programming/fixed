@@ -185,7 +185,7 @@ class PropsLockSuite extends munit.FunSuite:
       "fn main() -> () = ()\n"
     def run(args: String*): (Int, String) =
       val out = java.io.ByteArrayOutputStream()
-      (Console.withOut(out)(fixed.Main.run(args.toArray)), out.toString)
+      (Console.withErr(out)(Console.withOut(out)(fixed.Main.run(args.toArray))), out.toString)
     val ir = file.resolveSibling("a.ll").toString
     val _ = Files.writeString(file, code.replace("fn total(n: u64) -> u64 =", "fn total(n: u64) -> u64 with Console ="))
     assertEquals(run("compile", file.toString, "-o", ir)._1, 0)

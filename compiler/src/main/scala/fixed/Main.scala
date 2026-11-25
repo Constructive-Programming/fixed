@@ -35,6 +35,8 @@ import fixed.util.{Diagnostic, Reporter, SourceFile}
   *     value stays among the arguments, as `--budget`'s does. A compile that reaches the prover writes the statuses,
   *     the range goals and the budget to `props.lock` beside the source (Rule P7.1.b).
   *
+  * Diagnostics go to the standard error, requested output to the standard output (`spec/reports.md` Rule RP5.5).
+  *
   * Exit codes (`spec/reports.md` Rule RP5.5): 0 for no error, 2 for a usage error (also an input
   * file that cannot be read), 18 for an output that cannot be written, else [[exitCode]].
   */
@@ -69,7 +71,10 @@ object Main:
         2
       case paths =>
         val units = paths.map(read).map(load)
-        units.foreach(report)
+        units.foreach { u =>
+          diagnostics(u)
+          println(summaryLine(u))
+        }
         exitCode(units.flatMap(_.diagnostics))
 
   /** The exit code of a run that reported `diagnostics` (Rule RP5.5): the smallest class among its
@@ -117,8 +122,8 @@ object Main:
     val asked = args.find(a => a.startsWith(flag) && a.stripPrefix(flag).toLongOption.exists(_ >= 0))
     (asked.map(_.stripPrefix(flag).toLong), args.filterNot(asked.contains))
 
-  /** Lower the checked `unit` to LLVM IR and hand the IR to `use`; on an error, its [[exitCode]]. An
-    * output that `use` cannot write is 18.
+  /** Lower the checked `unit` to LLVM IR and hand the IR to `use`, then print the props line; on an error, its
+    * [[exitCode]]. An output that `use` cannot write is 18.
     */
   private def backend(unit: CompilationUnit, mode: Mode)(use: String => Int): Int =
     if unit.hasErrors then
@@ -131,14 +136,16 @@ object Main:
           exitCode(ds)
         case Right(ir) =>
           diagnostics(unit)
-          println(props(unit))
-          try use(ir)
-          catch
-            case e: java.io.IOException =>
-              Console.err.println(s"cannot write the output: ${e.getMessage}")
-              18
+          val code =
+            try use(ir)
+            catch
+              case e: java.io.IOException =>
+                Console.err.println(s"cannot write the output: ${e.getMessage}")
+                18
+          if code == 0 then println(props(unit))
+          code
 
-  /** Print the memory report of the checked `unit`; on an error, its [[exitCode]]. */
+  /** Print the memory report of the checked `unit`, after its warnings; on an error, its [[exitCode]]. */
   private def explain(unit: CompilationUnit, json: Boolean, mode: Mode): Int =
     Option.when(!unit.hasErrors)(Backend.analyse(
       unit,
@@ -149,6 +156,7 @@ object Main:
       mode.steps
     )) match
       case Some(Right(a)) =>
+        diagnostics(unit)
         println(if json then MemoryReport.json(unit, a, mode.frames) else MemoryReport.text(unit, a, mode.frames))
         0
       case Some(Left(ds)) =>
@@ -177,18 +185,22 @@ object Main:
     0
 
   private def print(file: String, d: Diagnostic): Unit =
-    println(new Reporter(SourceFile.fromString(file, "")).format(d))
+    Console.err.println(new Reporter(SourceFile.fromString(file, "")).format(d))
 
-  /** Print the diagnostics of `unit`; a build that succeeds prints its warnings with this too. */
+  /** Print the diagnostics of `unit` on the standard error; a build that succeeds prints its warnings with this too. */
   private def diagnostics(unit: CompilationUnit): Unit =
     val reporter = new Reporter(unit.source)
     unit.diagnostics.foreach(reporter.add)
-    if unit.diagnostics.nonEmpty then println(reporter.formatAll)
+    if unit.diagnostics.nonEmpty then Console.err.println(reporter.formatAll)
 
+  /** The diagnostics and the summary line of a `unit` whose command asked for other output. */
   private def report(unit: CompilationUnit): Unit =
     diagnostics(unit)
+    Console.err.println(summaryLine(unit))
+
+  private def summaryLine(unit: CompilationUnit): String =
     val counted = if unit.hasErrors && unit.props.isEmpty then "" else s"; ${props(unit)}"
-    println(s"${unit.source.path}: ${summary(unit)}$counted")
+    s"${unit.source.path}: ${summary(unit)}$counted"
 
   /** The static prover's count (`spec/properties.md` Rule P7.1, step 3); a refuted prop is an error, reported apart. */
   private[fixed] def props(unit: CompilationUnit): String =
