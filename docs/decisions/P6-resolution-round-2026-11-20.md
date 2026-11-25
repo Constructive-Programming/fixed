@@ -701,3 +701,7 @@ against this branch; the owner decides the integration one point at a time.
   3. *The status `tested`* is retired (owner's choice "A"), as the document says: the statuses
      are `proved`, `assumed` and `open`. The falsifier reports "no counterexample in N tries"
      with its seed, the prop stays `open`, and nothing of a random run enters `props.lock`.
+  4. *Finite enumeration* (owner's choice "A") counts against the one step budget, one step for
+     each case evaluated; over the budget the goal is `open`. The cutoff of 1 024 cases stays as
+     the largest domain tried. It holds for props and range goals alike, so a row stays a
+     function of the source, the lock and the budget.
