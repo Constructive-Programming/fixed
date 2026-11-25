@@ -101,7 +101,12 @@ private[parsing] object TypeParsers:
         (s2, Trees.TypeRef(name, ofArg, span(tok.span, s2.current.span)))
     case TokenKind.LowerIdent =>
       val (s1, tok) = consume(s)
-      (s1, Trees.PrimitiveType(tok.lexeme, tok.span))
+      val prim = Trees.PrimitiveType(tok.lexeme, tok.span)
+      if s1.current.kind != TokenKind.KwIs then (s1, prim)
+      else
+        /** RefinedType: `u64 is between(0, 9)`, the same tree as `is u64 + between(0, 9)`. */
+        val (s2, refinements) = parseCapBoundChain(s1.advance)
+        (s2, Trees.IsBound(prim :: refinements, span(tok.span, s2.current.span)))
     case _ => s.errorSync(DiagCode.P004, "a type expression")
 
   private[parsing] def parseIsBound(s0: ParserState)(using Reporter): Parsed[Tree] =

@@ -16,10 +16,11 @@ operation stays in its type's range, so that it performs no
 `Overflow`) and the budget the compile used: `--prover-steps=N` sets
 it, else the lock's value is kept, else 100 000 steps. The compiler
 trusts the lock: keep it under version control and review its
-changes, since a line changed by hand to `proved` removes a check. There is no property-based testing yet, and no
-refinement is checked.
+changes, since a line changed by hand to `proved` removes a check. There is no property-based testing yet. Of
+the refinements, only those on integer parameters of top-level
+functions are checked ([Refined integer parameters](#refined-integer-parameters)).
 
-Every sample on this page is taken from
+Every sample on this page but the last section's is taken from
 `examples/11_properties.fixed`, which does not compile yet (README,
 "Status"). The samples are **specified, not built** unless a sample
 says otherwise.
@@ -119,5 +120,55 @@ data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
 
 `Bounded of (i64, 0, 10)` and `Bounded of (i64, 16, 24)` are distinct
 types. Unlike a refinement, `Bounded` wraps its value in a variant.
+
+## Refined integer parameters
+
+**Built.** A parameter of a top-level function can refine its integer
+type. Inside the function the refinement is a premise of the static
+prover, so `n * 3` below cannot overflow and performs nothing:
+
+```
+fn between(min: N is Ord, max: N) -> cap of N =
+    prop inRange: min <= Self && Self <= max
+
+fn triple(n: u64 is between(0, 1000)) -> u64 = n * 3
+
+fn clamped(m: u64) -> u64 = if m <= 1000: triple(m) else: triple(1000)
+
+fn small(k: u64 is between(1, 9)) -> u64 = triple(k)
+```
+
+Each call must prove the refinement from what the caller knows: a
+literal (`triple(1000)`), the condition of an enclosing `if`
+(`clamped`), the caller's own refinement (`small`), or the elements of
+a list it builds. Nothing is checked at run time and nothing is taken
+on trust ([`effects.md`](../effects.md) Rule E3.6.e). A call the prover
+does not prove is an error, and the compile exits with class 11:
+
+```
+fn h(m: u64, k: u64) -> u64 = if m < k && k < 3000: triple(m) else: 0
+// error[E107]: refinement between(0, 1000) on u64 is not proved here:
+//   counterexample: the argument may be 2998
+//   hint: known here: m < k, k < 3000; test the argument with an `if`
+//   whose condition the prover reads
+```
+
+A goal that runs out of the prover's budget says `not proved within
+the budget of <N> steps` instead. A function with a refined parameter
+is called by name only: `let q = triple` and `xs.map(triple)` are
+`E107`, since the calls of the value would prove nothing. A refinement of an integer type written
+anywhere else (a return type, a field, a lambda's parameter) is `E107`
+too, until the compiler establishes it there.
+
+The other way to bound an input is a guard that performs the effect
+itself, which the prover then reads as a condition:
+
+```
+fn scaled(n: u64) -> u64 with Overflow =
+    if n > u64.max / 3: Overflow.overflow() else: n * 3
+```
+
+`n * 3` performs nothing there, and the caller handles or declares
+`Overflow` instead of proving a bound.
 
 > Source: [`examples/11_properties.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/11_properties.fixed)

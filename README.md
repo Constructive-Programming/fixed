@@ -171,7 +171,7 @@ fn main() -> () with Console =
 
 It prints `ratio: 0.75` and `error: division by zero`. `Fail` is declared in the prelude, and its operation `fail` returns `!`: it never returns, so the handler clause gives the value of the whole `handle`. An effect that is not handled before `main` is a compile error: a `main` that calls `ratio` without a handler is rejected with `error[E080]: effect Fail of String is not declared by main`. The runtime handles a few effects at `main` itself, such as `Console`. `Diverge`, the effect of a function that may not return, has no handler. Only operations that abort, like `fail`, are built; an operation that returns to its caller through `resume` is specified and not built.
 
-**Integer overflow and division by zero.** **Built in part** (not built: `widen`, the `checked…` members, removal at a call and refinements as premises) (`spec/effects.md` §3.6, Rules E3.6.b, E3.6.c and E3.6.h):
+**Integer overflow and division by zero.** **Built in part** (not built: `widen`, the `checked…` members, removal at a call, and refinements other than on integer parameters of top-level functions) (`spec/effects.md` §3.6, Rules E3.6.b, E3.6.c and E3.6.h):
 
 ```fixed
 fn sum(numbers: is Folding of (N is Numeric)) -> N with Overflow =

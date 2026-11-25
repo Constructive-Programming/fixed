@@ -52,8 +52,10 @@ final class RangeGoals(
   private val round = mutable.TreeMap.empty[String, Result]
   private val exhausted = mutable.Set.empty[(Span, String)]
 
-  /** Whether the goal `ob` of the operation at `at`, which removes `effect`, in the prelude or not, is proved. */
-  def proves(ob: Obligation, at: Span, effect: String, prelude: Boolean): Boolean =
+  /** What the prover finds of the goal `ob` of the operation at `at`, which removes `effect` (or establishes a
+    * refinement, Rule E3.6.e), in the prelude or not; recorded.
+    */
+  def decide(ob: Obligation, at: Span, effect: String, prelude: Boolean): Result =
     val key = PropsLock.key(ob)
     val steps = if prelude then Prover.defaultBudget else budget
     val result = known.get(key).filter(holds(_, steps)).fold {
@@ -63,11 +65,9 @@ final class RangeGoals(
     }(_._1)
     round(key) = result
     result match
-      case Result.Proved(_)                 => true
-      case Result.Open(Prover.exhausted, _) =>
-        exhausted += at -> effect
-        false
-      case _ => false
+      case Result.Open(Prover.exhausted, _) => exhausted += at -> effect
+      case _                                => ()
+    result
 
   /** Whether `found`, a result within a budget, is the one the prover gives within `steps`: a proof or a refutation
     * within its steps, an obligation outside the fragment (no step) always, any other open result within its budget.

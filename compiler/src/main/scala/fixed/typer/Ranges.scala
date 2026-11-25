@@ -1,8 +1,8 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, EffectBound, EffectRow, Elem, SymKind, SymbolId, Type}
-import fixed.prover.{CmpOp, Formula, Obligation, Term, VarType}
+import fixed.core.{Context, EffectBound, EffectRow, Elem, SymKind, SymbolId, Type, render}
+import fixed.prover.{CmpOp, Formula, Obligation, Prover, Result, Term, VarType}
 import fixed.util.{DiagCode, Span}
 
 /** The arithmetic effects of integer operations (`spec/effects.md` §3.6). An operation `+`, `-`,
@@ -12,8 +12,10 @@ import fixed.util.{DiagCode, Span}
   * prover may prove the range goal. The goal's premises are the ranges of the operands' types and
   * the conditions of the enclosing `if` branches and `match` guards ([[Context.facts]]); a goal is
   * decided while the body is typed, so that a lambda's row is known where it is passed, through
-  * [[RangeGoals]]: once per compile, under the package's budget, or from `props.lock`. A
-  * refinement is not a premise: no refinement is established by proof yet (`E107`, not built).
+  * [[RangeGoals]]: once per compile, under the package's budget, or from `props.lock`. The
+  * refinement of a parameter of a top-level `fn` ([[Refinements]]) is a premise in its body and an
+  * obligation at each call by name, proved there from what the caller knows or `E107`
+  * ([[established]]); a `fn` with one is not named but in a call ([[reference]]).
   * Each decision is recorded as [[Resolution.Arith]] for the backend.
   *
   * Element ranges (Rule E3.6.d, item 4): the typer knows the elements of a list ([[Elem]]) built by
@@ -227,10 +229,7 @@ object Ranges:
     * summary, its parameters equal to the arguments, read in the caller's scope.
     */
   def builderCall(s: TyperState, t: Trees.Apply)(using ctx: Context): TyperState =
-    val callee = t.fn match
-      case Trees.Ident(n, _) => ctx.lookup(n).filter(s.symbols(_).kind == SymKind.Fn)
-      case _                 => None
-    callee.fold(s) { id =>
+    callee(s, t).fold(s) { id =>
       val params = valueParams(s, id)
       val fits = params.size == t.args.size && !s.known.reaches(id, ctx.owner)
       lazy val now = s.types.boundOf(id).flatMap(summaryOf(s, id, _))
@@ -243,6 +242,84 @@ object Ranges:
       )
       has(noted, t, taken.map(_ => Elem(t, ctx, args, Some(id))))
     }
+
+  /** The `fn` call `t` names, if it calls one by name. */
+  private def callee(s: TyperState, t: Trees.Apply)(using ctx: Context): Option[SymbolId] = t.fn match
+    case Trees.Ident(n, _) => ctx.lookup(n).filter(s.symbols(_).kind == SymKind.Fn)
+    case _                 => None
+
+  /** Call `t` establishes the refinement of each refined parameter of the `fn` it names on its argument: the static
+    * prover proves it from what the caller knows ([[callerKnows]]), or the call is `E107` (Rule E3.6.e).
+    */
+  def established(s: TyperState, t: Trees.Apply)(using ctx: Context): TyperState =
+    val params = callee(s, t).toList.flatMap(valueParams(s, _))
+    params.zip(t.args).foldLeft(s) { case (si, (p, arg)) =>
+      val rs = si.symbols.refinementsOf(p)
+      if rs.isEmpty then si else establish(si, rs, s.symbols(p).info, arg)
+    }
+
+  private def establish(s: TyperState, rs: List[Type.RefinementType], ty: Type, arg: Tree)(using
+      ctx: Context
+  ): TyperState =
+    val known = callerKnows(s, arg.span, List(arg), "E107")(vs =>
+      Prover.all(vs.flatMap(v => rs.map(Refinements.claim(s.symbols, _, v)))).map(_.reduce(Formula.And(_, _)))
+    )
+    val why = known match
+      case Left(reason)                                       => Some(reason -> Nil)
+      case Right((Result.Proved(_), _, _))                    => None
+      case Right((Result.Refuted(vs, _), args, used))         => Some(counterexample(vs, args) -> used)
+      case Right((Result.Open(Prover.exhausted, _), _, used)) =>
+        Some(s"not proved within the budget of ${s.goals.budget} steps" -> used)
+      case Right((Result.Open(reason, _), _, used)) => Some(reason -> used)
+    why.fold(s) { (w, used) =>
+      val rendered = rs.map(s.symbols.render).mkString(" + ")
+      val facts = Refinements.shown(used).map(f => s"known here: $f; ").getOrElse("")
+      val hint = s"${facts}test the argument with an `if` whose condition the prover reads"
+      unproved(s, arg.span, s"refinement $rendered on ${s.symbols.render(ty)} is not proved here: $w", Some(hint))
+    }
+
+  /** The value of the argument in the prover's countermodel, where it gives one. */
+  private def counterexample(values: Map[String, BigInt], args: List[Term]): String =
+    args.find(v => Obligation.mentioned(Obligation(Nil, Nil, Formula.Cmp(CmpOp.Eq, v, v))).forall(values.contains))
+      .fold("refuted")(v => s"counterexample: the argument may be ${Obligation.eval(v, values)}")
+
+  /** `E107` at `span`, counted apart from the errors that make a candidate member wrong ([[TyperState.typeErrors]]). */
+  private def unproved(s: TyperState, span: Span, message: String, hint: Option[String] = None): TyperState =
+    val reported = s.error(DiagCode.E107, span, message, hint)
+    reported.copy(unproved = reported.unproved + reported.errors - s.errors)
+
+  /** The seam where a call meets what its caller knows (shared with the effect summary table, which states the
+    * conditions over a callee's parameters under which its effect sites cannot fail): `args`, the caller's
+    * expressions, as terms over its bindings, and `claim` of them, proved at `site` from the conditions, refinements
+    * and elements in scope, under the package's budget and recorded like a range goal of `label`. The result, the
+    * terms and the premises the proof used; `Left` with the reason where an argument or the claim is outside the
+    * fragment.
+    */
+  def callerKnows(s: TyperState, site: Span, args: List[Tree], label: String)(
+      claim: List[Term] => Either[String, Formula]
+  )(using ctx: Context): Either[String, (Result, List[Term], List[Formula])] =
+    val g = Goal(s, ctx, None, site)
+    for
+      terms <- Prover.all(args.map(a => g.term(a, ctx.local).toRight("an argument is not an integer the prover reads")))
+      goal <- claim(terms)
+    yield
+      g.assumeFacts()
+      val (r, ob) = g.decide(goal, label)
+      (r, terms, ob.hypotheses)
+
+  /** `fn` `id`, named at `span`: one with a refined parameter is named only as the function of a call, where the call
+    * establishes the refinement; named as a value, its calls would not (`E107`).
+    */
+  def reference(s: TyperState, id: SymbolId, span: Span)(using ctx: Context): TyperState =
+    if ctx.callee.contains(span) then s
+    else
+      valueParams(s, id).find(p => s.symbols.refinementsOf(p).nonEmpty).fold(s) { p =>
+        val rs = s.symbols.refinementsOf(p).map(s.symbols.render).mkString(" + ")
+        val name = s.symbols(id).name
+        val msg = s"refinement $rs on parameter ${s.symbols(p).name} of $name is not proved here: " +
+          s"$name is used as a value, and a refinement is established only at a call by name"
+        unproved(s, span, msg)
+      }
 
   /** What round `s` learnt: the summary of each builder a body calls, and the calls. */
   def facts(s: TyperState): BuilderFacts =
@@ -267,7 +344,7 @@ object Ranges:
   private def valueParams(s: TyperState, fn: SymbolId): List[SymbolId] =
     s.symbols.membersOf(fn).filter(_.kind == SymKind.ValueParam).map(_.id).toList
 
-  private def bounded(n: String): Option[VarType] = VarType.named(n).filter(_ != VarType.Bool)
+  private def bounded(n: String): Option[VarType] = VarType.integer(n)
 
   private def effect(s: TyperState, name: String): Option[EffectBound] =
     s.symbols.prelude.get(name).map(EffectBound(_, Nil))
@@ -391,8 +468,16 @@ object Ranges:
     private def variable(id: SymbolId): Option[Term] =
       typed(s.symbols(id).info).filter(_ != VarType.Bool).map { vt =>
         vars(name(id)) = vt
+        premise(id)
         Term.Var(name(id))
       }
+
+    private val premised = scala.collection.mutable.Set.empty[String]
+
+    /** The refinements of parameter `id`, true of its value in its `fn` (Rule E3.6.d, item 3), as premises. */
+    private def premise(id: SymbolId): Unit =
+      if premised.add(name(id)) then
+        s.symbols.refinementsOf(id).foreach(r => Refinements.claim(s.symbols, r, Term.Var(name(id))).foreach(hyps += _))
 
     private def fresh(vt: VarType): Term = Term.Var(freshName(vt))
 
@@ -405,7 +490,12 @@ object Ranges:
       scope.get(n).orElse(ctx.global.get(n)).filter { id =>
         val k = s.symbols(id).kind
         k == SymKind.ValueParam || k == SymKind.Local
-      }.flatMap(id => typed(s.symbols(id).info).map(vt => name(id) -> vt))
+      }.flatMap(id =>
+        typed(s.symbols(id).info).map { vt =>
+          premise(id)
+          name(id) -> vt
+        }
+      )
 
     /** `t` as an integer term. Where `sure` that `t` was evaluated, its operations' results are in
       * their types' ranges, or the program would have aborted.
@@ -485,7 +575,7 @@ object Ranges:
       */
     private def formula(t: Tree, scope: Map[String, SymbolId], sure: Boolean, positive: Boolean): Option[Formula] =
       import Trees.BinOperator.*
-      val cmp = Map(Eq -> CmpOp.Eq, Neq -> CmpOp.Neq, Lt -> CmpOp.Lt, Le -> CmpOp.Le, Gt -> CmpOp.Gt, Ge -> CmpOp.Ge)
+      val cmp = fixed.prover.Props.comparison
       t match
         case Trees.BoolLit(b, _)                          => Some(Formula.Lit(b))
         case Trees.UnaryOp(Trees.UnaryOperator.Not, a, _) => formula(a, scope, sure, !positive).map(Formula.Not(_))
@@ -553,10 +643,17 @@ object Ranges:
     /** Whether `goal`, which removes `effect`, is proved: evaluated if it has no variable, else by
       * the prover over the premises that share a variable with it, transitively.
       */
-    def proves(goal: Formula, effect: String): Boolean =
+    def proves(goal: Formula, effect: String): Boolean = decide(goal, effect)._1 match
+      case Result.Proved(_) => true
+      case _                => false
+
+    /** What the prover finds of `goal`, and the obligation it was given ([[proves]]). */
+    def decide(goal: Formula, effect: String): (Result, Obligation) =
       val vs = (f: Formula) => Obligation.mentioned(Obligation(Nil, Nil, f))
       val goalVars = vs(goal)
-      if goalVars.isEmpty then Obligation.eval(goal, Map.empty)
+      if goalVars.isEmpty then
+        val ob = Obligation(Nil, Nil, goal)
+        (if Obligation.eval(goal, Map.empty) then Result.Proved(0) else Result.Refuted(Map.empty, 0), ob)
       else
         @scala.annotation.tailrec
         def close(seen: Set[String], kept: List[Formula], rest: List[Formula]): (Set[String], List[Formula]) =
@@ -565,4 +662,4 @@ object Ranges:
           else close(seen ++ linked.flatMap(vs), kept ++ linked, other)
         val (used, premises) = close(goalVars, Nil, hyps.toList)
         val ob = Obligation(vars.toList.filter((n, _) => used(n)), premises, goal)
-        s.goals.proves(ob, site, effect, s.inPrelude)
+        (s.goals.decide(ob, site, effect, s.inPrelude), ob)

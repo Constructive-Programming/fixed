@@ -62,7 +62,7 @@ object TyperPhase extends Phase:
       val learnt = Ranges.facts(typed)
       val clean = !Ranges.cyclic(typed, learnt)
       val more = if clean then typed.unused.reverse.groupMap(_._1)(_._2) else Map.empty
-      val untyped = typed.diags.exists(d => d.isError && d.code != DiagCode.E080)
+      val untyped = typed.diags.exists(d => d.isError && d.code != DiagCode.E080 && d.code != DiagCode.E107)
       val solved = Ranges.floats(typed)
       if (clean && more.isEmpty && solved == floats && Ranges.settled(typed, learnt, start.summaries.keySet)) || untyped
       then finished(typed, removed, goals)

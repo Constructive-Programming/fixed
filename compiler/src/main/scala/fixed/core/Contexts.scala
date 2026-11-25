@@ -4,7 +4,8 @@ package fixed.core
   * binding copies only the small local map. `resume` is set inside a handler clause. `facts`: the
   * conditions that hold here, each with the scope its names resolve in (`spec/effects.md` E3.6.d).
   * `elements`: enclosing lambda parameters that are elements ([[Elem]]), each with the scope
-  * around its lambda; `elementLambda`: the next such lambda.
+  * around its lambda; `elementLambda`: the next such lambda. `callee`: where the name a call applies is
+  * written, the one place a `fn` with a refined parameter may be named (`Ranges.reference`).
   */
 final case class Context(
     local: Map[String, SymbolId],
@@ -13,7 +14,8 @@ final case class Context(
     resume: Option[(Type, Type)] = None,
     facts: List[(fixed.ast.Tree, Map[String, SymbolId])] = Nil,
     elements: List[(SymbolId, Elem, Map[String, SymbolId])] = Nil,
-    elementLambda: Option[(fixed.ast.Tree, Elem)] = None
+    elementLambda: Option[(fixed.ast.Tree, Elem)] = None,
+    callee: Option[fixed.util.Span] = None
 ):
   def bind(name: String, id: SymbolId): Context = copy(local = local.updated(name, id))
 

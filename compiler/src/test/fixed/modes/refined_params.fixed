@@ -1,0 +1,16 @@
+// Refined integer parameters (`spec/effects.md` Rule E3.6.e): inside `triple` the refinement of `n`
+// proves `n * 3` in range, so the multiplication has no check; every call proves the refinement,
+// from a literal, from a guard, or from the caller's own refinement.
+use std.io.Console
+
+fn between(min: N is Ord, max: N) -> cap of N =
+    prop inRange: min <= Self && Self <= max
+
+fn triple(n: u64 is between(0, 1000)) -> u64 = n * 3
+
+fn clamped(m: u64) -> u64 = if m <= 1000: triple(m) else: triple(1000)
+
+fn small(k: u64 is between(1, 9)) -> u64 = triple(k)
+
+fn main() -> () with Console + Overflow =
+    Console.printLine((triple(7) + clamped(5000) + clamped(12) + small(4)).show())

@@ -23,6 +23,9 @@ object VarType:
   /** The type spelled `name` in Fixed, if it is one of these. */
   def named(name: String): Option[VarType] = values.find(_.spelling == name)
 
+  /** The integer type spelled `name`, if it is one. */
+  def integer(name: String): Option[VarType] = named(name).filter(_ != Bool)
+
 /** An integer term over mathematical integers: no wrap-around. */
 enum Term:
   case Var(name: String)

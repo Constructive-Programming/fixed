@@ -94,6 +94,7 @@ final case class BoundCheck(value: Type, cap: SymbolId, op: String, span: Span, 
   * ([[TyperPhase.typeBodies]]). `lateFloats`: the operations and `Numeric` member calls the round
   * before found to be on `f32` or `f64` although their type was a variable when typed; `openOps`:
   * each one of this round whose type was a variable when typed, with that type ([[Ranges.floats]]).
+  * `unproved`: how many of the errors are `E107` ([[typeErrors]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -121,9 +122,15 @@ final case class TyperState(
     calls: Set[(SymbolId, SymbolId)] = Set.empty,
     consulted: Set[(SymbolId, SymbolId, Option[Summary])] = Set.empty,
     lateFloats: Set[Span] = Set.empty,
-    openOps: List[(Span, Type)] = Nil
+    openOps: List[(Span, Type)] = Nil,
+    unproved: Int = 0
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
+
+  /** The errors but the `unproved` refinements (`E107`): a refinement a member's arguments do not prove does not
+    * make that member the wrong candidate.
+    */
+  def typeErrors: Int = errors - unproved
 
   /** A fresh unconstrained unification variable. */
   def fresh: (TyperState, Type) =
@@ -381,8 +388,9 @@ object Typer:
         val d = s.symbols(id)
         d.kind match
           case SymKind.ValueParam | SymKind.Local => (s, d.info)
-          case SymKind.Fn => Members.instantiate(s, d.info, Members.Subst(IntMap.empty, Set(id)))
-          case _          => (s.error(DiagCode.T008, span, s"$name is not a value"), Type.NeverType)
+          case SymKind.Fn                         =>
+            Members.instantiate(Ranges.reference(s, id, span), d.info, Members.Subst(IntMap.empty, Set(id)))
+          case _ => (s.error(DiagCode.T008, span, s"$name is not a value"), Type.NeverType)
 
   private def typedAll(s: TyperState, trees: List[Tree])(using Context): (TyperState, List[Type]) =
     mapAccum(s, trees)(typedExpr(_, _, Proto.Wildcard))
@@ -423,10 +431,13 @@ object Typer:
       s.unifier.requireNumeric(t, Members.isNumeric(s, _))
     )(s"expected a Numeric operand, got ${show(s, t)}")
 
-  private def typedApply(s: TyperState, t: Trees.Apply)(using Context): (TyperState, Type) =
-    val (s1, fnType) = typedExpr(s, t.fn, Proto.Wildcard)
+  private def typedApply(s: TyperState, t: Trees.Apply)(using ctx: Context): (TyperState, Type) =
+    val named = t.fn match
+      case n: Trees.Ident => Some(n.span)
+      case _              => None
+    val (s1, fnType) = typedExpr(s, t.fn, Proto.Wildcard)(using ctx.copy(callee = named))
     val (s2, ty) = applyArgs(s1, fnType, Some(t.args), t.span)
-    (Ranges.builderCall(s2, t), ty)
+    (Ranges.established(Ranges.builderCall(s2, t), t), ty)
 
   /** Apply a function type to `args`; `None` is a member selected without `(...)`, which reads a
     * zero-parameter member.
@@ -541,15 +552,15 @@ object Typer:
                           Type.NeverType
                         )
               case first :: rest =>
-                val errors = s1.errors
+                val errors = s1.typeErrors
                 def attempt(c: Members.Candidate) =
                   val (si, member) = c()
                   applyArgs(si, member, t.args, t.span)(using Ranges.elementArg(si, resolved, c.origin, t))
                 val firstAttempt = attempt(first)
                 val (winner, (s2, result)) =
-                  if rest.isEmpty || firstAttempt._1.errors == errors then (first, firstAttempt)
+                  if rest.isEmpty || firstAttempt._1.typeErrors == errors then (first, firstAttempt)
                   else
-                    rest.iterator.map(c => (c, attempt(c))).find(_._2._1.errors == errors)
+                    rest.iterator.map(c => (c, attempt(c))).find(_._2._1.typeErrors == errors)
                       .getOrElse((first, firstAttempt))
                 val s3 = winner.origin match
                   case Resolution.CapMember(cap, _) if Members.autoDerivedCap(s2, t.method).contains(cap) =>

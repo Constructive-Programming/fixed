@@ -173,6 +173,18 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       )
     }
 
+  test("Rule E3.6.e: a parameter's refinement, proved at every call, removes the check of its body; none keeps it"):
+    val refined = header +
+      "fn between(min: N is Ord, max: N) -> cap of N =\n    prop inRange: min <= Self && Self <= max\n\n" +
+      "fn triple(n: u64 is between(0, 1000)) -> u64 = n * 3\n\n" +
+      "fn main() -> () with Console = Console.printLine(triple(7).show())\n"
+    val unrefined = refined.replace("n: u64 is between(0, 1000)) -> u64 =", "n: u64) -> u64 with Overflow =")
+      .replace("with Console =", "with Console + Overflow =")
+    modes.foreach { m =>
+      assert(!ir("refined_triple", refined, m).contains("with.overflow"), m)
+      assert(ir("unrefined_triple", unrefined, m).contains("with.overflow"), s"$m: the unrefined n * 3 lost its check")
+    }
+
   test("Rule 7.4.b.1, condition 4: a step proved in range is fused, one that may overflow is not"):
     val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
       "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +

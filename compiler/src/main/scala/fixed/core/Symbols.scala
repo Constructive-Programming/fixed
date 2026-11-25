@@ -58,7 +58,9 @@ final case class SymbolTable(
     defaulted: BitSet,
     written: List[(Type, Span)] = Nil,
     modules: Map[String, Map[String, SymbolId]] = Map.empty,
-    arities: IntMap[(Int, Int)] = IntMap.empty
+    arities: IntMap[(Int, Int)] = IntMap.empty,
+    refinements: IntMap[List[Type.RefinementType]] = IntMap.empty,
+    generators: IntMap[List[fixed.ast.Tree]] = IntMap.empty
 ):
 
   def apply(id: SymbolId): Denotation = entries(id.toInt - SymbolTable.firstId)
@@ -113,6 +115,20 @@ final case class SymbolTable(
   def markDefaulted(id: SymbolId): SymbolTable = copy(defaulted = defaulted.incl(id.toInt))
 
   def hasDefault(id: SymbolId): Boolean = defaulted.contains(id.toInt)
+
+  /** Record that parameter `id` of a top-level `fn` has the refinements `rs` of its integer type (`u64 is between(0,
+    * 9)`), which `Ranges` takes as premises in the body and establishes at each call.
+    */
+  def refined(id: SymbolId, rs: List[Type.RefinementType]): SymbolTable =
+    copy(refinements = refinements.updated(id.toInt, rs))
+
+  def refinementsOf(id: SymbolId): List[Type.RefinementType] = refinements.getOrElse(id.toInt, Nil)
+
+  /** Record the `prop` bodies of the cap-generating function `id` (`fn between(lo, hi) -> cap of N = prop …`). */
+  def generator(id: SymbolId, props: List[fixed.ast.Tree]): SymbolTable =
+    copy(generators = generators.updated(id.toInt, props))
+
+  def propsOf(generator: SymbolId): List[fixed.ast.Tree] = generators.getOrElse(generator.toInt, Nil)
 
   /** The top-level data type called `name`, if any. */
   def dataNamed(name: String): Option[SymbolId] = scope.get(name).filter(apply(_).kind == SymKind.Data)

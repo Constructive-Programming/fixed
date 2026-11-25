@@ -55,9 +55,13 @@ object Props extends Phase:
       case d: Trees.DataDecl      => props(d.name, d.props)
       case c: Trees.CapDecl       => props(c.name, c.body)
       case s: Trees.SatisfiesDecl => props(s"${s.typeName}.${capName(s.capRef)}", s.mappings)
-      case f: Trees.FnDecl => props(f.name, f.body.toList.flatMap { case Trees.Block(ss, _) => ss; case b => List(b) })
-      case _               => Nil
+      case f: Trees.FnDecl        => props(f.name, ofFn(f))
+      case _                      => Nil
     }
+
+  /** The props `f`'s body declares: a cap-generating function's (`spec/properties.md` Rule P3.4). */
+  def ofFn(f: Trees.FnDecl): List[Trees.PropDecl] =
+    f.body.toList.flatMap { case Trees.Block(ss, _) => ss; case b => List(b) }.collect { case p: Trees.PropDecl => p }
 
   private def capName(t: Tree): String = t match
     case r: Trees.NamedRef => r.name
@@ -135,7 +139,8 @@ object Props extends Phase:
     case Trees.Ident(n, _) => s"`$n` is outside the fragment"
     case _                 => s"${e.getClass.getSimpleName} is outside the fragment"
 
-  private val comparison: Map[Trees.BinOperator, CmpOp] =
+  /** The comparison operators of Fixed and the prover's. */
+  val comparison: Map[Trees.BinOperator, CmpOp] =
     import Trees.BinOperator as B
     Map(B.Eq -> CmpOp.Eq, B.Neq -> CmpOp.Neq, B.Lt -> CmpOp.Lt, B.Le -> CmpOp.Le, B.Gt -> CmpOp.Gt, B.Ge -> CmpOp.Ge)
 
