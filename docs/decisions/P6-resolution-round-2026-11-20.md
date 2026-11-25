@@ -650,3 +650,21 @@ The question returns when packages from other authors are compiled with their lo
 - Effect summary table, precision (2026-11-25): a `let` bound to an exact integer term gives its
   equality as a premise of later entries, and a callee whose body is one integer expression gives
   its result as a term to its callers. Built (`spec/effects.md` Rule E3.6.e.4).
+
+## Round of 2026-11-25, evening: the work of other sessions
+
+Other sessions added work to the repository while this branch ran: a `wasm32-wasip1` target, an
+`amdgcn` GPU target, the removal of compiler-owned property-based testing with a wider prover,
+editor support, a split of the spec pages on the site, and Lean proofs. Four reviewers read them
+against this branch; the owner decides the integration one point at a time.
+
+- **History** (owner's choice "A"). `origin/main` held this branch as one squashed commit whose
+  tree was that of the branch on 2026-11-23, plus two commits of editor support. The 183 later
+  commits of the branch were rebased onto `origin/main`; the tree is the former one plus editor
+  support, and the hashes that documents cite were replaced by the new ones. The former heads
+  are kept under the tags `backup/pre-rebase-13bce9d` and `backup/local-main-26ff732`.
+- **`wasm32-wasip1`** is a supported target (owner's choice "A"): the commit of the other
+  session is integrated, every file keeps its score of 10, the benchmarks are measured again for
+  the cost of the new closure layout (code pointers leave the payload for a static pair, one more
+  load on a call of an unknown closure), wasm becomes a second lane of the benchmark runner for
+  the counters, and its tests may skip only where the SDK is absent; CI has it. Being built.
