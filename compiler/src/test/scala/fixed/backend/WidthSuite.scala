@@ -2,16 +2,14 @@ package fixed.backend
 
 import java.nio.file.Path
 
-/** Values whose layout their type's witness decides, built and run in every mode: the witness family
-  * `imm1` to `imm8` and `ref` (`spec/compilation_model.md` Rule CM4.1), and instances of
-  * parameterised types that cross between clones and baseline versions ([[Accessors]], Rule CM3.7).
-  */
+/** Values laid out by their type's witness (Rules CM4.1, CM3.7, [[Accessors]]), run in every mode. */
 class WidthSuite extends munit.FunSuite, EmitHarness:
 
   /** `modes/param_imm_loop` at a clone budget of 2 too, and `modes/param_imm_generic` at 16, where
     * clones and baseline versions meet the same instances of parameterised types: one layout
     * everywhere ([[Accessors]]). The loop allocates its printed line only: its 100,000 steps' tuples
-    * and `Maybe`s are immediates in every mode, also where its baseline versions run (witness calls).
+    * and `Maybe`s are immediates in every mode, also where its baseline versions run, and no `dup`
+    * or `drop` of an immediate calls its witness (`EmitLLVM.count` tests its `kind`).
     * At 16, `unnest` and `isJust` run as a clone at one call site and as the baseline version at
     * another, on values the other built.
     */
@@ -22,8 +20,12 @@ class WidthSuite extends munit.FunSuite, EmitHarness:
     val loop =
       check("param_imm_loop", read("param_imm_loop", "fixed"), read("param_imm_loop", "expected"), in = modes :+ tight)
     (modes :+ tight).foreach(m => assertEquals((loop(m)("allocs"), loop(m)("frame_allocs")), (1L, 0L), m))
-    assertEquals(loop(Mode.Default)("wops"), 0L)
-    List(Mode.NoSpecialise, tight).foreach(m => assert(loop(m)("wops") > 0, s"$m: no baseline version ran"))
+    (modes :+ tight).foreach(m => assertEquals(loop(m)("wops"), 0L, s"$m: an immediate's witness was called"))
+    List(Mode.NoSpecialise, tight).foreach { m =>
+      val code = ir("param_imm_loop", read("param_imm_loop", "fixed"), m)
+      assert(code.contains("define internal i64 @\"fx_u_bump\"(ptr %w.A"), s"$m: no baseline version of bump")
+      assert(code.contains("label %wref."), s"$m: no witness dup or drop, tested by kind, in the baseline versions")
+    }
     val generic = read("param_imm_generic", "fixed")
     val _ = check("param_imm_generic", generic, read("param_imm_generic", "expected"), in = List(tight, mixed))
     val defined = Native.definitions(ir("param_imm_generic", generic, mixed)).keySet
@@ -31,6 +33,7 @@ class WidthSuite extends munit.FunSuite, EmitHarness:
       assert(defined(s"@\"fx_u_$f\""), s"$f: ${defined.toList.sorted}")
     )
 
+  /** A reference's `dup` and `drop` through its witness are still called; an immediate's: above. */
   test("one baseline version of a generic function runs at String and at i8, freeing every String (Rule CM3.1)"):
     val src = BaselineSuite.generic
     val counts = check("generic", src, "cd\n-100\nxy-7\n")

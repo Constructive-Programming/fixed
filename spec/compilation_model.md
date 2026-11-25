@@ -198,7 +198,7 @@ witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, copy, size, ki
 | `imm1`, `imm2`, `imm4`, `imm8` | an immediate of width 1, 2, 4, 8 | no-op | return the bits | false | 1, 2, 4, 8 | immediate |
 | `ref` | a reference | Rule MM7.3 | Rule MM7.3 | Rule MM7.3 | size of the value; 8 | reference |
 
-The immediate witnesses are the same for every lifetime class. The operations of `ref` depend on the class of the value, as in the table of Rule MM7.3, so `ref` stands for one static witness per lifetime class. Generic code picks a member of this family, for a parameterised instance by applying Rule CM3.5 to the argument witnesses; it never builds a value witness at run time.
+The immediate witnesses are the same for every lifetime class. Code that duplicates or drops a slot through its witness first tests the witness's `kind` and makes no call for an immediate (owner's choice of 2026-11-25): an immediate's `dup` and `drop` do nothing, and a test on a field of constant data costs less than a call through a pointer that the optimiser can no longer remove once several immediate witnesses reach one function. The operations of `ref` depend on the class of the value, as in the table of Rule MM7.3, so `ref` stands for one static witness per lifetime class. Generic code picks a member of this family, for a parameterised instance by applying Rule CM3.5 to the argument witnesses; it never builds a value witness at run time.
 
 A value witness is passed:
 

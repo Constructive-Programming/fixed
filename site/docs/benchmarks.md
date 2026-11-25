@@ -38,7 +38,8 @@ What is measured:
   5 runs, by `perf`.
 - Peak RSS: the peak resident set of the fastest of those runs.
 - Allocations, reuses, `dup`s, `drop`s and witness calls: from a build
-  with `--stats`, run once.
+  with `--stats`, run once. Since 2026-11-25 a witness call is counted
+  only for a reference: an immediate's `dup` and `drop` are not called.
 
 Headline, default mode: the cycles of the Fixed program over the
 cycles of the C program.
@@ -79,6 +80,11 @@ instead of 1,872,006; `generic_sum` runs 9.8% more, because its two
 instantiations now pass two different witnesses and `clang` no longer
 removes their witness calls
 ([`docs/baselines/runtime-2026-11-25-width.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-width.md)).
+A `dup` or `drop` through a witness now tests whether the value is an
+immediate and then makes no call: `generic_sum` with `--no-specialise`
+comes back to 512.3 M instructions (488.3 M before the width witnesses);
+no other program's instructions move, and witness calls, now counted
+for references only, fall to 1 or 2 in most programs.
 
 Since then, `generic_chain` has been added: the generic counterpart
 of `fresh_map`, a fresh list mapped by a chain of two generic

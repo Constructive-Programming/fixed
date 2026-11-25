@@ -74,5 +74,17 @@ constant (the larger runtime's start-up); no program gets worse.
   they passed one (`imm`), so `clang` no longer propagates the one constant witness into them and
   turns their `dup` and `drop` calls into calls through a pointer (`imm_keep` is 17.7% of the
   profile, from 4.0%). A test of the witness's `kind` before the call would remove those calls for
-  every immediate; not built (it changes what the witness-call counter counts).
+  every immediate; built since, see the last section.
 
+
+## The kind test before `dup` and `drop` (owner's choice "A")
+
+A `dup` or `drop` through a witness now loads the witness's `kind` and calls nothing for an
+immediate. Base: `ba20674` (the width witnesses); new: the change, same machine, least of 3 runs.
+In the default mode every program runs within 25 instructions of the base and no counter moves.
+With `--no-specialise` every program runs the same instructions (within 10) except `generic_sum`,
+536.3 M to 512.3 M (488.3 M before the width witnesses: the remaining 24 M are one test and branch
+per immediate `dup` or `drop`, 12,040,002 of them, which clang removed whole when one constant
+witness reached `total` and `above`). Witness calls now count references only: 1 or 2 per program
+(the `Parsed` read from the input), `closures` 3,200,018 (its closures, references). Allocations
+and reuses do not move.

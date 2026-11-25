@@ -353,7 +353,7 @@ For `immk` (k ∈ {1, 2, 4, 8}), in every class: `drop` is a no-op; `dup`, `evac
 
 ### 7.4 Specialization (Rule MM7.4)
 
-1. A baseline version always takes its witnesses, and their operations are indirect calls.
+1. A baseline version always takes its witnesses, and their operations are indirect calls, except that a `dup` or `drop` first tests the witness's `kind` and calls nothing for an immediate (`spec/compilation_model.md` Rule CM4.1).
 2. A **clone** (`spec/compilation_model.md` Rule CM5.1) compiled for a known class has no witness for it: `drop` of a `Frame` value is nothing, `drop` of a `Heap` value is the inline Perceus decrement.
 3. Which clones exist is decided by the score within the clone budget (Rules CM5.3, CM5.4). With profile data (Phase 6) the measured request counts replace the static weights, and a baseline version may also test for a dominant witness inline, for example `if w == FRAME_W { /* no-op */ } else { w(drop, v) }`.
 

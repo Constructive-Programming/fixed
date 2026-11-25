@@ -103,8 +103,8 @@ final class EmitLLVM(
   private def value(e: Expr, label: Label, tail: Option[Fn]): (String, Option[Label]) =
     e match
       case Expr.Ret(a)            => (if a.tpe == CType.Unit then "0" else operand(a), Some(label))
-      case d @ Expr.Dup(_, body)  => count(d); value(body, label, tail)
-      case d @ Expr.Drop(_, body) => count(d); value(body, label, tail)
+      case d @ Expr.Dup(_, body)  => value(body, count(d, label), tail)
+      case d @ Expr.Drop(_, body) => value(body, count(d, label), tail)
 
       /** A self call whose arguments are not in its parameters' form stays a call. */
       case Expr.Let(x, Rhs.Call(f, args, false), Expr.Ret(y))
@@ -118,20 +118,31 @@ final class EmitLLVM(
       case Expr.Let(x, r, body) =>
         rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))).fold(("", None))(value(body, _, tail))
 
-  /** `dup` or `drop` the variable of `e`: a reference directly, a slot through its witness's entry
-    * (Rule CM4.1), an indirect call.
+  /** `dup` or `drop` the variable of `e`, starting in block `label`; the block emission continues
+    * in. A reference directly; a slot through its witness's entry (Rule CM4.1), an indirect call
+    * made only where the witness's `kind` says the slot holds a reference: an immediate's `dup` and
+    * `drop` do nothing, so they are not called.
     */
-  private def count(e: Expr.Dup | Expr.Drop): Unit =
+  private def count(e: Expr.Dup | Expr.Drop, label: Label): Label =
     val (x, op, offset) = e match
       case Expr.Dup(x, _)  => (x, "dup", EmitLLVM.witnessDup)
       case Expr.Drop(x, _) => (x, "drop", EmitLLVM.witnessDrop)
     Core.witnessOf(x) match
-      case None    => line(s"  call void @fx_$op(ptr ${operand(x)})")
+      case None =>
+        line(s"  call void @fx_$op(ptr ${operand(x)})")
+        label
       case Some(w) =>
         val n = ids.next()
+        line(s"  %wop.$n.k = load i64, ptr ${operand(w)}")
+        line(s"  %wop.$n.r = icmp ne i64 %wop.$n.k, 0")
+        line(s"  br i1 %wop.$n.r, label %wref.$n, label %wend.$n")
+        line(s"wref.$n:")
         line(s"  %wop.$n.p = getelementptr inbounds i8, ptr ${operand(w)}, i64 $offset")
         line(s"  %wop.$n = load ptr, ptr %wop.$n.p")
         line(s"  call void %wop.$n(i64 ${operand(x)})")
+        line(s"  br label %wend.$n")
+        line(s"wend.$n:")
+        Label(s"wend.$n")
 
   /** Emit `x = r`, starting in block `label`; the block emission continues in, none where every branch
     * of `r` jumped back to `loop`. `tail`: as for [[value]], for the branches of `r`.

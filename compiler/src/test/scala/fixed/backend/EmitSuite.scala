@@ -39,12 +39,14 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   /** [[sites]] of each benchmark in the default mode and with `--no-specialise`: that a clone runs,
     * not only that it is in the IR.
     *
-    * Every benchmark reads its sizes from its `.input`, one `readSize` per line; with
-    * `--no-specialise` each calls `Result.fold` on the parsed line through its table, two witness
-    * calls: the fold's, and the drop of the parsed value, a `Parsed of (E, A)` whose layout its
-    * arguments' witnesses decide in the baseline version ([[Accessors]]): 4 in the benchmarks whose
-    * input has two lines, 2 in `acc_loop`, `bintrees`, `inversions`, `rbset`, `strings`, `temps`
-    * and `tree_twice`.
+    * A witness call is counted only for a reference: a `dup` or `drop` through an immediate's
+    * witness is not called (`EmitLLVM.count`). Every benchmark reads its sizes from its `.input`,
+    * one `readSize` per line; with `--no-specialise` each calls `Result.fold` on the parsed line
+    * through its table, which drops the parsed value through its witness: a `Parsed of (ParseError,
+    * u64)`, 9 bytes, so a cell, whose layout its arguments' witnesses decide in the baseline version
+    * ([[Accessors]]). So 2 in the benchmarks whose input has two lines, 1 in `acc_loop`,
+    * `bintrees`, `inversions`, `rbset`, `strings`, `temps` and `tree_twice`, and nothing more in any
+    * benchmark whose values of parameter type are all immediates.
     *
     * Fused sites ([[Fusion]], Rule 7.4.b.1) build no list, and their loops
     * are built at the site's types in every mode, so they call no witness. A consumer (a function
@@ -60,55 +62,42 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     *
     * A structure that is kept is built by a derived `unfold`. A list is built in order, each cell
     * written into the hole of the one before (F6, `spec/memory_management.md` §7.1): no reversal,
-    * so no reuse; with `--no-specialise` its `unfold` makes 2 witness calls per element (the layer's
-    * two fields), a `map` 1 per element, a left fold 1. A tree (`bintrees`, `scratch_tree`: two
+    * so no reuse; with `--no-specialise` its `unfold`, `map` and folds handle its elements through
+    * witnesses, which call nothing where the elements are immediates. A tree (`bintrees`, `scratch_tree`: two
     * folds read it, so it is built) is built node first; its `unfold`, whose step is inlined
     * ([[Fusion]]), is built at the tree's types in every mode and makes no witness call, nor do its
     * folds (the tree holds no value).
     * `shared_map`'s `bump_sum(base, i)` is not inlined (`base` is kept, not a fresh producer), so
-    * each of the 200 maps fails a test on each cell of the shared `base`, 200 × 10,000; calls
-    * 2 × 10,000 to build `base`, 200 × 2 × 10,000 for the maps and their folds, and 10,000 for the
-    * last fold of `base`.
-    * `closures`: 16 × 2 + 200,000 × 16 calls (each value folds the list). `generic_sum`:
-    * 2 × 2 × 10,000 calls to build both lists, and per round 3 per element of each list (`total` 1,
-    * `above` 2), 200 × 6 × 10,000.
-    * `points`: per round `map` copies the shared points, a failed test per cell, 200 × 5,000; calls
-    * 2 × 5,000, and per round 2 per element (`map` 1, the fold 1).
-    * `inversions`: 2 × 5,000 to build the keys, 3 × 5,000 for the `para`, and 1 per element of
-    * every rest its step folds, 5,000 × 4,999 / 2. `pairs`: per round `map` copies the shared `xs`,
-    * a failed test per cell, 200 × 5,000; calls 2 × 5,000, and per round 3 per element (`map` 1,
-    * two folds 1 each), 1 per `Maybe` folded, which the baseline `fold` drops through its witness
-    * (an immediate, `imm8`), and 1 per `Just` folded, 4,285 of the 5,000 (`i % 7 != 0`):
-    * 200 × (20,000 + 4,285).
-    * `tree_twice`: `map` copies the shared tree, a failed test per node, 1,000,000; with
-    * `--no-specialise` per node 1 call for `map` and 1 for each of the two folds (its `unfold`'s
-    * step is inlined, as in `bintrees`).
+    * each of the 200 maps fails a test on each cell of the shared `base`, 200 × 10,000.
+    * `closures`: its list holds closures, references: 16 calls to build it and 200,000 × 16 (each
+    * value folds the list).
+    * `points` and `pairs`: per round `map` copies the shared list, a failed test per cell,
+    * 200 × 5,000. `tree_twice`: `map` copies the shared tree, a failed test per node, 1,000,000.
     * `strings`: the accumulator tuple rebuilt by each of the 1,000,000 steps, without a test by
     * default. `rbset`: the cells rebuilt on each insertion path (a red node in `ins`, the cells
     * `balL` and `balR` rebuild from the ones they match, the root in `black`), 6,283,039 in all,
     * of which n − 1 are taken without a test by default.
     */
   private val reuseSites = Map(
-    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
-    "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
-    "records" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
-    "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
-    "shared_map" ->
-      (List(0L, 0L, 200L * 10000, 0L), List(0L, 0L, 200L * 10000, 4 + 2 * 10000L + 200L * 2 * 10000 + 10000)),
-    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
-    "generic_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
-    "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 2L)),
-    "points" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 4 + 2 * 5000L + 200L * 2 * 5000)),
-    "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4L)),
-    "closures" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4 + 16L * 2 + 200000L * 16)),
-    "generic_sum" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 4 + 4 * 10000L + 200L * 6 * 10000)),
-    "inversions" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2 + 5 * 5000L + 5000L * 4999 / 2)),
-    "pairs" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 4 + 2 * 5000L + 200L * 24285)),
-    "rbset" -> (List(199999L, 6083040L, 0L, 0L), List(0L, 6283039L, 0L, 2L)),
-    "strings" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 2L)),
-    "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 2 + 3 * 1000000L))
+    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
+    "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "records" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "shared_map" -> (List(0L, 0L, 200L * 10000, 0L), List(0L, 0L, 200L * 10000, 2L)),
+    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "generic_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 1L)),
+    "points" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 2L)),
+    "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
+    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "closures" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2 + 16L + 200000L * 16)),
+    "generic_sum" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
+    "inversions" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
+    "pairs" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 2L)),
+    "rbset" -> (List(199999L, 6083040L, 0L, 0L), List(0L, 6283039L, 0L, 1L)),
+    "strings" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 1L)),
+    "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 1L))
   )
 
   /** `dup`s and `drop`s, in the default mode and with `--no-specialise`, of the programs whose
@@ -555,17 +544,18 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     )
     assertEquals(
       sites(counts(cellPlain)),
-      List(1L, 0L, 0L, 2L),
-      "--no-specialise: main reuses the pair it lent to swap, without a test; 2 calls through a witness"
+      List(1L, 0L, 0L, 1L),
+      "--no-specialise: main reuses the pair it lent to swap, without a test; 1 call through a witness"
     )
 
     /** With the pass, by default `swap`'s clone is inlined and every `Pair` is only read: no cell to
       * reuse; with `--no-specialise` `swap` is the baseline, no reader: it owns the pair, which it
       * reads through the accessors, drops it through its witness and builds a new cell, so nothing is
-      * reused and it makes 3 witness calls (a baseline version reuses no cell of such a type).
+      * reused (a baseline version reuses no cell of such a type); 2 witness calls, the `dup` of the
+      * `String` field and the drop of the pair: the `i64` field's `dup` is not called.
       */
     assertEquals(sites(counts(Mode.Default)), List(0L, 0L, 0L, 0L))
-    assertEquals(sites(counts(Mode.NoSpecialise)), List(0L, 0L, 0L, 3L))
+    assertEquals(sites(counts(Mode.NoSpecialise)), List(0L, 0L, 0L, 2L))
 
   test("an exclusive value captured by a closure called twice is not overwritten (3.4.M6)"):
     val src = cells + "fn twice(f: () -> u64) -> u64 with Overflow = f() + f()\n\n" +

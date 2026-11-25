@@ -52,7 +52,7 @@ typedef struct fx_string {
    run with FIXED_RT_STATS set reports time and memory and says the counters are missing. */
 #ifdef FX_STATS
 #define STAT(e) (e)
-static uint64_t n_alloc, n_free, n_dup, n_drop, n_wop; /* n_wop: dup and drop calls through a value witness */
+static uint64_t n_alloc, n_free, n_dup, n_drop, n_wop; /* n_wop: dup and drop calls through a value witness (emitted code makes none for an immediate) */
 /* Reuse sites: taken without a test (exclusive), and `rc == 1` tests passed (reused) or failed (dropped). */
 static uint64_t n_reuse_excl, n_test_pass, n_test_fail;
 static uint64_t n_frame_alloc, n_frame_free, n_frame_bytes; /* frame cell bytes, check words excluded */
@@ -546,6 +546,8 @@ typedef struct fx_witness {
     int64_t width;
 } fx_witness;
 
+/* An immediate's `dup` and `drop`: emitted code tests `kind` first and does not call it; were it
+   called, the counter would show it. */
 static void imm_keep(int64_t v) {
     (void)v;
     STAT(n_wop++);
