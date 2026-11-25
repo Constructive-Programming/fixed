@@ -85,13 +85,26 @@ unused closure argument allocates before erasure but not after.
 `Progress.lean` proves `executeStep_progress` for typed configurations and
 `runChecked_good`: a reachable well-typed run ends as a value or timeout, never
 resource rejection or source-level stuckness.
-`backend/FormalExport.scala` exports the compiler's pure single-parameter AST
-fragment to `QTerm`. `Integration/CompilerExport.lean` checks the synchronized
-identity, capture, reuse, and conditional definitions through Lean lowering and
-execution; `FormalExportSuite` checks the same definitions against actual Scala
-compiler output. The default build includes heap/combined, graph/RC, frame,
-resource/core, lowering, and compiler-export regression examples. See
-[the model and proof boundaries](Memory.md).
+`Integration/CompilerExport.lean` runs four hand-written `QTerm` fixtures
+(identity, capture, a closure called twice, a conditional) through Lean lowering
+and execution; nothing compares them with compiler output today (see "Compiler
+export: deferred" below). The default build includes heap/combined, graph/RC,
+frame, resource/core, lowering, and export-fixture regression examples. See
+[the model and proof boundaries](Memory.md), and its section "What the models do
+not cover in the compiler as built" before reading any theorem as a statement
+about the compiler.
+
+## Compiler export: deferred
+
+`backend/FormalExport.scala`, written with these proofs, exported the compiler's
+pure unit/bool fragment with single-parameter lambdas to `QTerm`;
+`FormalExportSuite` compared that export with the fixtures of
+`Integration/CompilerExport.lean`. Both are left out of the project (owner's
+decision of 2026-11-25): the export read each binder's quantity through
+`QuantityTable.of`, an accessor the compiler removed on purpose, and no accessor is
+to return for tests alone. The export waits for the quantity work "B1", whose
+signature-level quantity it will read. Until then the fixtures are unchecked from
+the Scala side: they still build, and they prove facts about the Lean terms only.
 
 ## Correspondence and boundaries
 
@@ -104,9 +117,9 @@ implicit subtyping rule. The core is monomorphic and nonrecursive. Its functions
 can be copied and discarded. It contains no universe or dependent types.
 
 This correspondence is a design mapping, not a verified translation. Neither
-`Typer.scala` nor its unifier calls this checker. The `Quantity` definitions
-mirror `compiler/src/main/scala/fixed/qtt/Quantity.scala`; equivalence to the Scala
-implementation is also not mechanically checked.
+`Typer.scala` nor its unifier calls this checker. How `Quantity.lean` matches
+`compiler/src/main/scala/fixed/qtt/Quantity.scala`, by reading only, is in the
+header of `Quantity.lean`.
 
 **Runtime safety and logical consistency need different scopes.** Fixed permits
 `unreachable : !` and `impossible` constructor mappings that panic
@@ -173,3 +186,74 @@ The remaining work should proceed in independently checked extensions:
 Each extension must restate the theorem scope and keep the checker, operational
 semantics, and proof obligations aligned. The current verified slice deliberately
 leaves these obligations open rather than postulating their correctness.
+
+## Planned work: holes with `Aborts.total` (plan, not built)
+
+The owner chose this as the next modelling target (2026-11-25). The compiler
+side is `spec/memory_management.md` Rule MM7.1, "Holes" and "The marker left
+out", and `Aborts.total` in `compiler/src/main/scala/fixed/backend/Aborts.scala`.
+
+**Invariant in words.** A cell with a hole is exclusively owned by its builder
+until its last hole is filled: its count is 1, and its one owning reference is a
+builder root or a field of a cell on a chain that starts at a builder root and
+that nothing else reaches (a list built in order holds its first cell, and each
+later cell sits in the field of the cell before). Each hole is filled exactly
+once, with a reference whose ownership moves into the field. Before its fill a
+hole is read by nothing but a drop on the way out of an abort; that drop frees the
+filled fields once and never reads a hole. A function in `Aborts.total` has no
+abort path, so it may leave the marker out: its holes hold garbage (a fresh cell's
+undefined word, or a reused cell's old field whose count the reuse token already
+released), and no drop reaches them before the fill. Once the last hole is filled
+the cell satisfies the ordinary invariant of `Graph/Rc.lean`. A cell with a hole is
+never a frame cell.
+
+**Definitions the model needs.**
+
+- A field that is filled or a hole: `Field := filled Addr | hole HoleWord`, with
+  `HoleWord := marker | garbage (stale : Option Addr)`. `garbage (some q)` is a
+  reused cell's old field, a pointer that is not counted.
+- Cells with such fields in a new `Graph/Holes.lean`, erasing to `Rc.State` once
+  no hole is left, so that the existing proofs stay untouched; optional fields in
+  `Graph/Rc.Cell` itself are the alternative. `Building p`: `p` has a hole.
+- A relaxed validity `ValidH`: counts and edges cover filled fields only; holes
+  are not references; every building cell has count 1 and lies on a builder's
+  chain as above.
+- Operations: `allocHoles fields mark` and `reuseHoles token fields mark`
+  (allocate, or rebuild a dead cell of the same size, with some fields holes);
+  `fill p i q` (write-once per slot, taking root `q`, the same discipline as
+  `init` in `Frames.lean`, per field instead of per cell); `abort`, which drops the
+  builder's roots with a drop that skips a `marker` and is undefined on `garbage`.
+  `dup` of a building cell, and `drop` of one outside `abort`, are rejected.
+- Abort freedom: an abstract call graph whose bodies are lists of `call f`,
+  `handle f` (a `handle` subject), `unknownCall` (a closure or table entry),
+  `abortOp` and memory operations. `total` mirrors `Aborts.total`: if no body
+  holds `abortOp`, every function; otherwise the greatest set of functions that
+  hold no `abortOp` and no `unknownCall`, and whose `call` and `handle` targets
+  are in the set.
+- Ordering: `Graph.Valid.edges` requires edges to lower addresses, which
+  node-first trees and in-order lists break. Relax it first to acyclicity (a
+  rank that decreases along edges) and re-prove `release_total`, the RC
+  refinement and the no-dangling results on that; exclusive ownership of
+  building cells keeps a fill acyclic.
+
+**Theorems to prove.**
+
+1. `ValidH` is preserved by `allocHoles`, `reuseHoles`, `fill`, and by `dup` and
+   `drop` of complete cells; a state with no hole erases to an `Rc.Valid` state
+   (with the relaxed ordering), so the refinement and no-dangling results apply
+   after the last fill.
+2. A building cell has count 1 and lies on exactly one builder chain.
+3. With the marker: an abort drop of a building cell frees each filled child
+   exactly once, reads no hole, and never releases the stale field of a reused
+   cell again (the `no_double_release` of `Heap/Safety.lean`, extended).
+4. Soundness of `total`: a function in it performs no `abortOp` in any run, its
+   own recursive calls included; in the case where nothing aborts, under the
+   closed-world assumption that every unknown callee is a function of the
+   program.
+5. Without the marker, from 4: in a run of a function in `total`, every hole is
+   filled before any drop reaches its cell, so no `garbage` is read.
+6. Examples: a list built in order, a tree built node first, a list rebuilt in
+   place, and an abort part way with and without the marker (rejected without).
+
+Out of scope for this target: the checked mode's static sentinel (a later step:
+`marker` as a static cell), frames, and the generated LLVM.

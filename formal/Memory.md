@@ -16,6 +16,67 @@ of the runtime or memory-analysis pass.
 Run `cd formal && lake build`. The default build checks the model, proofs,
 regression examples, and axiom dependencies.
 
+## What the models do not cover in the compiler as built
+
+Checked on 2026-11-25 against the Lean sources and `spec/memory_management.md`.
+The theorems below are about the Lean machines. Read none of them as a statement
+about the compiler's memory management except where this section says the
+machine still describes it.
+
+**Still a description of the design.** Core soundness for the small calculus
+(`Core.lean`, `Checker.lean`); the quantity algebra (`Quantity.lean`); capture
+scaling of Rule Q5.7 and erasure of pure arguments of Rule Q6.1.3, each on that
+calculus (`Resource/Lowering.lean`, `Resource/Erasure.lean`); frame lifetimes,
+containment (Rule MM4.1) and reset (`Frames.lean`); abstract ownership tickets,
+drop lists (Rule MM4.2) and scoped borrow lifetimes (`Heap/`).
+
+**Assumed by the models, false in the compiler.**
+
+- *Every count equals the number of owning references.* `Graph/Rc.lean`,
+  `Valid.headers`, counts every root and every field occurrence (borrows are
+  kept apart and not counted, as in the compiler). In the compiler this fails
+  for: a `Static` cell, whose count word holds the immortal sentinel
+  (Rule PR3.1); the sentinel an unfilled hole holds under `FX_CHECK_FREE`, a
+  static cell of the same kind (Rule MM7.1, "Checked build"); and a cell reused
+  in place, which still holds its old field, whose count the reuse token has
+  already released, until the fill (Rule MM7.1, "Reuse in place").
+- *Every field points to a live cell.* `Graph/Model.lean`, `Valid`, requires every
+  edge to reach a live cell at a lower address. An unfilled hole holds null, which
+  points nowhere (Rule MM7.1); the model has no field that can be empty.
+- *Every child is complete before its parent.* Graph construction takes rooted,
+  completed children, and every edge goes to a lower address. The derived tree
+  builders allocate the node first and fill each field after building its child,
+  and the list builders allocate each cell before the next one (Rule MM7.1,
+  "Trees", "Lists"): both point from older cells to younger ones.
+- *Every value is a cell.* The frame, ticket and graph machines know only cells.
+  The resource machine keeps `unit` and `bool` inline but puts every closure in an
+  RC heap cell, and its frames are slot lists, not cells. The compiler places a
+  closure whose environment does not escape on a frame (Rule PR5.6), and has
+  immediates, also of parameterised types, decided by witnesses (Rule MM3.3);
+  values only read are never built, also where their layout is decided by
+  witnesses (Rule MM3.4); and, the other way, a `clone` that is always a heap
+  cell even where only read (Rule MM5.5.a).
+
+**Not modelled at all.** In-place reuse and reuse tokens (§11), guarded reuse
+after an `rc == 1` test, and exclusive reuse without one; the free or reuse of an
+exclusively owned heap cell without reading its count (Rules MM3.2, PR3.5); holes,
+the uncounted address of a hole (`Rhs.Hole`), and their fill (Rule MM7.1); value
+witnesses (Rule MM7.3) and the `kind` test before a `dup` or `drop` in generic
+code (Rule MM7.4, `spec/compilation_model.md` Rule CM4.1); accessors of instances
+whose layout witnesses decide (Rule CM3.7); borrows inside loops and into fields;
+copies of a loop for its known step (§10.6); calls through capability tables;
+ownership clones and exclusive versions (Rule PR6.3.a, `spec/quantities.md`
+Rule Q9.3); fusion; abortive operations, handlers and the drops on the way out of
+an abort (§14); the checked modes `FX_CHECK_EXCL`, `FX_CHECK_FRAME`,
+`FX_CHECK_FREE`.
+
+**Frame reservation is not a hole.** `Frames.lean` lets a field point to a cell
+that is reserved but not yet initialised, and `init` writes the whole cell once.
+This resembles a hole and is not one: a cell with a hole is never a frame cell
+(Rule MM7.1, "Frames"), a hole is one field of a heap cell filled with a counted
+reference, and the frame machine has neither counts nor an abort path. Planned
+work on holes is in [README.md](README.md), "Planned work".
+
 ## Machine and checker
 
 `Fixed/Memory/Frames.lean` defines a store indexed by logical addresses, nested
@@ -219,18 +280,14 @@ show an unused closure argument allocated before erasure and no allocation after
 corollaries. This is progress, not merely preservation: a reachable well-typed
 configuration is a value or can step. Fuel exhaustion remains a separate
 `timeout`, distinct from resource rejection and source-level stuckness.
-`backend/FormalExport.scala` exports only the
-actual compiler's pure unit/bool fragment with single-parameter lambdas,
-application, and conditionals. `Integration/CompilerExport.lean` contains the
-synchronized `QTerm` definitions and execution proofs; `FormalExportSuite` fails
-if Scala output and that fixture diverge. Unsupported syntax and free or
-top-level identifiers are rejected. This checks the AST-to-`QTerm` boundary, not
-backend lowering, generated LLVM, or the C runtime. The erasure proof requires
-closed core terms and closed runtime values, since runtime replacement does not
-rename inside closure values. Fuel-bounded execution is not a termination proof,
-The older `runSteps` helper remains fuel-bounded and conflates normal completion
-with rejection; `checkedStep` and `runChecked` make value, timeout, stuck, and
-rejected outcomes explicit.
+`Integration/CompilerExport.lean` holds `QTerm` fixtures meant for a compiler
+export, with execution proofs; the export itself is deferred (README, "Compiler
+export: deferred"), so no Scala output is compared with them. The erasure proof
+requires closed core terms and closed runtime values, since runtime replacement
+does not rename inside closure values. Fuel-bounded execution is not a
+termination proof. The older `runSteps` helper remains fuel-bounded and
+conflates normal completion with rejection; `checkedStep` and `runChecked` make
+value, timeout, stuck, and rejected outcomes explicit.
 
 ## Boundaries and next extension
 

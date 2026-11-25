@@ -355,12 +355,13 @@ See [`docs/plans/implementation-plan.md`](docs/plans/implementation-plan.md) for
 
 ## Lean formalization
 
-[`formal/`](formal/README.md) contains a standalone Lean project proving type
-safety and empty-type consistency for an initial simply typed core, plus
-checker correctness, the quantity algebra, and abstract memory safety for frame
-reclamation, heap ownership, scoped borrows, and drop obligations. It does not yet
-verify the full language or Scala compiler. Run `cd formal && lake build` with
-elan installed.
+[`formal/`](formal/README.md) is a standalone Lean project that proves type
+safety for a small core calculus, the quantity algebra, and memory safety for
+abstract machines of frames, ownership and reference counts. These are proofs
+about the models, not about the compiler or its runtime; what the models leave
+out is listed in [`formal/Memory.md`](formal/Memory.md). Build with
+`cd formal && lake build` ([elan](https://github.com/leanprover/elan) reads the
+toolchain from `formal/lean-toolchain`); CI runs the same build.
 
 ## References
 

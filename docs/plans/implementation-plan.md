@@ -1145,6 +1145,34 @@ Profile-guided optimization for representation selection and specialisation. Mea
 
 ---
 
+## Lean proofs (`formal/`)
+
+Integrated 2026-11-25 from another session (owner's decision: the proofs join the project;
+`docs/decisions/P6-resolution-round-2026-11-20.md`, "Lean proofs"). A standalone Lean project,
+no external library, about 7 000 lines; the toolchain is pinned in `formal/lean-toolchain`.
+
+- **Proved, about the Lean models only** (`formal/README.md`, "What is proved"): soundness and
+  consistency of a small simply typed core and its checker; the quantity semiring and join of
+  `spec/quantities.md` §3; frame lifetimes and reset (Rule MM4.1); ownership tickets, drop lists
+  and scoped borrows (Rule MM4.2); recursive drops over exact counts; a resource-aware run of the
+  core with capture scaling (Rule Q5.7) and erasure of pure arguments (Rule Q6.1.3).
+- **Assumed by the models, not true of the compiler as built**: exact counts on every cell,
+  every field pointing to a live cell, children complete before parents, a cell for every value of
+  a data type or closure. Holes, reuse, immediates, values never built, witnesses, aborts and the
+  checked modes are not modelled. Each gap with its rule: `formal/Memory.md`, "What the models do
+  not cover in the compiler as built".
+- **How it is checked.** `cd formal && lake build`: proofs, examples, and `Fixed/Audit.lean`,
+  which pins the axioms of the main results and fails on an admitted proof or a new axiom. CI job
+  `lean` (`.github/workflows/ci.yml`) runs the same build with elan v4.1.2; not yet seen running
+  on CI.
+- **Deferred.** The Scala export of compiler terms (`FormalExport.scala`, `FormalExportSuite`)
+  waits for the quantity work B1, whose signature-level quantity it will read; no test-only
+  accessor returns. Until then the fixtures of `formal/Fixed/Integration/CompilerExport.lean` are
+  checked only inside Lean. Nothing connects the models to lowering, the LLVM or `fixed_rt.c`.
+- **Next target (owner's choice), not built.** Holes with `Aborts.total`: an unfilled hole is
+  read only by a drop on the abort path, and the marker is left out in functions proved unable to
+  abort. Invariant, definitions and theorems: `formal/README.md`, "Planned work".
+
 ## Open Design Questions
 
 1. **`Part` resolution in multi-param capabilities**: `Sized of (Part, Size is Numeric)` — is `Part` always the first parameter? Can it be renamed? How does it interact with `extends`?

@@ -1,7 +1,9 @@
 import Fixed.Memory.Resource.Lowering
 
-/- Generated-fragment contract: `FormalExportSuite` checks these definitions
-   against the actual Scala compiler's typed, quantity-annotated AST export. -/
+/- Hand-written fixtures for the deferred compiler export (formal/README.md,
+   "Compiler export: deferred"). No Scala code checks them against compiler
+   output today; they are checked only through Lean lowering and execution.
+   `compilerReuse` means a closure called twice, not in-place memory reuse. -/
 namespace Fixed.Memory.Resource.Integration
 
 def compilerIdentity : QTerm :=

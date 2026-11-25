@@ -1,4 +1,8 @@
-/- The finite algebra of spec/quantities.md §3 and fixed/qtt/Quantity.scala.
+/- The finite algebra of spec/quantities.md §3. `add` and `join` match `+` and
+   `join` of compiler/src/main/scala/fixed/qtt/Quantity.scala; that file has no
+   multiplication on `Quantity`: §3.2 appears there only as `Usage.scale`, which
+   agrees with `mul` on every stored count that is not zero (an absent count is
+   zero, and `Usage` stores none). The match is by reading, not mechanically checked.
    This module does NOT yet prove quantity inference or erasure correct. -/
 namespace Fixed
 
