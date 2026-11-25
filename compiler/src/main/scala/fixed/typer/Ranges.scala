@@ -27,13 +27,30 @@ import fixed.util.{DiagCode, Span}
   */
 object Ranges:
   private val f64 = Type.PrimType("f64")
+  private val floatTypes = Set[Type](f64, Type.PrimType("f32"))
 
-  /** Operation `t` on operands of type `ty`. */
+  /** Operation `t` on operands of type `ty`. One whose type is still a variable is noted, and
+    * performs nothing where the round before solved that type to `f32` or `f64` ([[floats]]).
+    */
   def operation(s: TyperState, t: Tree, ty: Type)(using ctx: Context): TyperState =
+    s.unifier.resolve(ty) match
+      case v: Type.TypeVar =>
+        val noted = s.copy(openOps = (t.span, ty) :: s.openOps)
+        if s.lateFloats(t.span) then noted else decided(noted, t, v)
+      case r => decided(s, t, r)
+
+  /** The operations of round `s` whose type, a variable when they were typed, is `f32` or `f64` once
+    * the round's types are solved and defaulted: the next round types them as float operations.
+    */
+  def floats(s: TyperState): Set[Span] =
+    val (float, other) = s.openOps.partition((_, ty) => floatTypes(s.unifier.zonk(ty)))
+    float.map(_._1).toSet -- other.map(_._1)
+
+  private def decided(s: TyperState, t: Tree, resolved: Type)(using ctx: Context): TyperState =
     val div = t match
       case Trees.BinOp(Trees.BinOperator.Div | Trees.BinOperator.Mod, _, _, _) => true
       case _                                                                   => false
-    s.unifier.resolve(ty) match
+    resolved match
       case Type.PrimType(n) =>
         bounded(n).fold(s) { vt =>
           if constant(s, t) then folded(s, t, unsolved = false)
@@ -89,9 +106,18 @@ object Ranges:
   /** Member call `t` on a receiver of type `recv` performs its requirement's row,
     * less what the type's member performs (Rule E3.6.c, item 1): `Numeric`'s members on `f32` and
     * `f64` nothing, `div` and `rem` on an unsigned type no `Overflow`; and a `List`'s `length`, which
-    * the backend runs as the generated member (Rule E3.6.g), nothing.
+    * the backend runs as the generated member (Rule E3.6.g), nothing. A receiver whose type is still a
+    * variable is noted as [[operation]] notes one, and has the row of a float's member where the
+    * round before solved it to a float.
     */
   def member(s: TyperState, cap: SymbolId, recv: Type, t: Trees.MethodCall): TyperState =
+    recv match
+      case Type.TypeVar(_) =>
+        val solved = if s.lateFloats(t.span) then f64 else recv
+        memberRow(s.copy(openOps = (t.span, recv) :: s.openOps), cap, solved, t)
+      case _ => memberRow(s, cap, recv, t)
+
+  private def memberRow(s: TyperState, cap: SymbolId, recv: Type, t: Trees.MethodCall): TyperState =
     val dropped = (s.symbols.preludeName(cap), recv) match
       case ("Numeric", Type.PrimType("f32" | "f64")) => List("Overflow", "DivideByZero")
       case ("Numeric", Type.PrimType(u)) if u.startsWith("u") && Set("div", "rem")(t.method) => List("Overflow")

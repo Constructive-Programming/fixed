@@ -1,6 +1,7 @@
 package fixed.typer
 
 import fixed.ast.Trees
+import fixed.core.Type
 import fixed.util.DiagCode
 
 /** The arithmetic effects in the typer (`spec/effects.md` §3.6): which operations perform
@@ -92,6 +93,34 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(diags(bounded), Nil)
     val proved = "fn apply(f: u64 -> u64, x: u64) -> u64 = f(x)\nfn g() -> u64 = apply((n) -> n % 7 + 1, 3)\n"
     assertEquals(diags(proved), Nil)
+
+  /** The effects in the row of the lambda written first as `lambda` in `code`. */
+  private def lambdaRow(code: String, lambda: String): List[String] =
+    val s = typedUnit(code)
+    val at = code.indexOf(lambda)
+    s.types.trees.collectFirst { case l: Trees.LambdaExpr if l.span.start == at => s.typeOf(l) }.flatten match
+      case Some(Type.ArrowType(_, _, fx)) => fx.effects.map(e => s.symbols(e.sym).name)
+      case other                          => fail(s"no function type for `$lambda`: $other")
+
+  test("Rule E3.6.b: an operation typed before its type is solved performs nothing on f32 or f64, all on integers"):
+    val apply = "fn apply(f: A -> B, x: A) -> B = f(x)\n"
+    val float = apply + "fn g() -> f64 = apply((n) -> n + 1, 1.5)\n"
+    assertEquals(diags(float), Nil)
+    assertEquals(lambdaRow(float, "(n) ->"), Nil)
+    val int = apply + "fn g() -> i64 = apply((n) -> n + 1, 2)\n"
+    assertEquals(diags(int), List(undeclared("Overflow", "g")), "a literal that defaults to an integer keeps it")
+    assertEquals(lambdaRow(int, "(n) ->"), List("Overflow"))
+    val local = (ty: String, args: String) => s"fn g() -> $ty =\n    let h = (x, y) -> x * y - 7 / x\n    h($args)\n"
+    assertEquals(diags(local("f64", "1.5, 2.5")), Nil)
+    assertEquals(lambdaRow(local("f32", "1.5, 2.5"), "(x, y)"), Nil)
+    assertEquals(lambdaRow(local("i64", "1, 2"), "(x, y)").toSet, Set("Overflow", "DivideByZero"))
+    val let = (ty: String) =>
+      s"fn g(b: bool, y: $ty) -> $ty =\n    let a = if b: 1 else: 2\n    let c = a * a - 10 / a\n    a.mul(c) + y\n"
+    assertEquals(diags(let("f64")), Nil, "a let without annotation, and a member")
+    assertEquals(diags(let("i64")).toSet, Set(undeclared("Overflow", "g"), undeclared("DivideByZero", "g")))
+    val defaulted = (k: String) => s"fn g(b: bool) -> bool =\n    let a = if b: 1 else: 2\n    a * a + $k > a\n"
+    assertEquals(diags(defaulted("0.5")), Nil, "solved only by defaulting to f64")
+    assertEquals(diags(defaulted("5")).toSet, Set(undeclared("Overflow", "g")), "defaulted to i64")
 
   test("T025: constant arithmetic that does not fit its type, or divides by zero, is an error at the operation"):
     val code = "fn a() -> u8 = 200 + 100\nfn b() -> i64 = 1 / 0\nfn c() -> u8 =\n    let n = 250\n    n + 5\n"

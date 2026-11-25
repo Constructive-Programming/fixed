@@ -584,9 +584,11 @@ The question returns when packages from other authors are compiled with their lo
   where the step is proved unable to abort (owner's choice "A"). Being built.
 - An arithmetic operation inside a lambda, typed before the type of its literal is solved to
   `f32` or `f64`, no longer keeps a false `Overflow` in the lambda's row (owner's choice "A": fix
-  the order, in the rounds of typing and proving). Being built. (The coordinator first put this
-  point and the one on the position of a table entry to the owner in wrong words; an entry on
-  globals written here from that was withdrawn, and the point on the position is asked again.)
+  the order, in the rounds of typing and proving). Built: `spec/effects.md` Rule E3.6.b, for
+  every operation whose type is solved late, inside a lambda or not, and for `DivideByZero` too.
+  (The coordinator first put this point and the one on the position of a table entry to the
+  owner in wrong words; an entry on globals written here from that was withdrawn, and the point
+  on the position is asked again.)
 - The position of an arithmetic operation reaches a capability-table entry as a hidden extra
   argument of every entry that can perform an arithmetic effect, not through a global that the
   caller sets (owner's choice "B", asked again in the right words). The table convention (Rule

@@ -91,7 +91,9 @@ final case class BoundCheck(value: Type, cap: SymbolId, op: String, span: Span, 
   * previous round learnt about builders, and the summaries of builders this round typed before
   * a call needed them; `calls`: each call of a `fn` by name this round, caller first; `consulted`:
   * each call that may take a premise, with the summary it took
-  * ([[TyperPhase.typeBodies]]).
+  * ([[TyperPhase.typeBodies]]). `lateFloats`: the operations and `Numeric` member calls the round
+  * before found to be on `f32` or `f64` although their type was a variable when typed; `openOps`:
+  * each one of this round whose type was a variable when typed, with that type ([[Ranges.floats]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -117,7 +119,9 @@ final case class TyperState(
     goals: RangeGoals = RangeGoals(),
     known: BuilderFacts = BuilderFacts.empty,
     calls: Set[(SymbolId, SymbolId)] = Set.empty,
-    consulted: Set[(SymbolId, SymbolId, Option[Summary])] = Set.empty
+    consulted: Set[(SymbolId, SymbolId, Option[Summary])] = Set.empty,
+    lateFloats: Set[Span] = Set.empty,
+    openOps: List[(Span, Type)] = Nil
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 

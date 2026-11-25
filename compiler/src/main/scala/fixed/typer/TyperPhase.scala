@@ -32,7 +32,8 @@ object TyperPhase extends Phase:
     *
     * A summary depends on the summaries of the builders it calls outside a cycle, never on a proof
     * or a row, so the summaries are stable after at most one round more than the `fn`s are; the
-    * removed effects only grow, at most once per declared effect. Hence the bound below.
+    * removed effects only grow, at most once per declared effect; [[Ranges.floats]] needs one round
+    * more. Hence the bound below.
     *
     * The prelude's builders' facts, the same in every unit, are found once ([[preludeFacts]]). A
     * round where every call took the summary the round found ends the rounds ([[Ranges.settled]]).
@@ -50,26 +51,29 @@ object TyperPhase extends Phase:
     */
   private def rounds(tree: Tree, symbols: SymbolTable, goals: RangeGoals, start: BuilderFacts): TyperState =
     val fns = symbols.denotations.filter(_.kind == SymKind.Fn).toList
-    val bound = fns.size + fns.map(_.info).collect { case Type.ArrowType(_, _, fx) => fx.effects.size }.sum + 2
+    val bound = fns.size + fns.map(_.info).collect { case Type.ArrowType(_, _, fx) => fx.effects.size }.sum + 3
     @scala.annotation.tailrec
-    def until(round: Int, removed: Map[Span, List[EffectBound]], known: BuilderFacts): TyperState =
+    def until(round: Int, removed: Map[Span, List[EffectBound]], known: BuilderFacts, floats: Set[Span]): TyperState =
       assert(round <= bound, s"typing did not settle within $bound rounds")
       goals.start()
       val table = symbols.denotations.foldLeft(symbols)(without(removed))
-      val typed = typeOnce(tree, TyperState(table).copy(removed = removed, known = known, goals = goals))
+      val typed =
+        typeOnce(tree, TyperState(table).copy(removed = removed, known = known, goals = goals, lateFloats = floats))
       val learnt = Ranges.facts(typed)
       val clean = !Ranges.cyclic(typed, learnt)
       val more = if clean then typed.unused.reverse.groupMap(_._1)(_._2) else Map.empty
       val untyped = typed.diags.exists(d => d.isError && d.code != DiagCode.E080)
-      if (clean && more.isEmpty && Ranges.settled(typed, learnt, start.summaries.keySet)) || untyped then
-        finished(typed, removed, goals)
+      val solved = Ranges.floats(typed)
+      if (clean && more.isEmpty && solved == floats && Ranges.settled(typed, learnt, start.summaries.keySet)) || untyped
+      then finished(typed, removed, goals)
       else
         until(
           round + 1,
           more.foldLeft(removed) { case (r, (at, es)) => r.updated(at, r.getOrElse(at, Nil) ++ es) },
-          learnt.copy(summaries = learnt.summaries ++ start.summaries)
+          learnt.copy(summaries = learnt.summaries ++ start.summaries),
+          solved
         )
-    until(1, Map.empty, start)
+    until(1, Map.empty, start, Set.empty)
 
   /** The last round's state, with an `E081` for each removed effect and the lock's note on an undeclared effect whose
     * range goal ran out of budget.
