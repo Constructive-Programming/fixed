@@ -2,6 +2,7 @@ package fixed.typer
 
 import scala.collection.immutable.{BitSet, IntMap}
 
+import dev.constructive.eo.generics.lens
 import fixed.core.{SymbolId, Type}
 
 /** A persistent substitution over [[Type.TypeVar]]s. `bindings` is indexed by variable id (ids are
@@ -248,6 +249,11 @@ private object Capabilities:
 type Solved = Either[Unit, Unifier]
 
 object Unifier:
+  /** Derived lenses; in an object of their own, as one in the companion is a cyclic reference. */
+  object lenses:
+    val varBounds = lens[Unifier](_.varBounds)
+    val diverging = lens[Unifier](_.diverging)
+
   /** A primitive type a float literal may take: `Numeric` has no `fromF64` yet (`spec/stdlib.md`
     * §4.9). At a type parameter it is accepted, and the backend refuses an integer instance.
     */

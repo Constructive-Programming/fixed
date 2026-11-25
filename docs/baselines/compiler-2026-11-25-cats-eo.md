@@ -31,3 +31,17 @@ derived from the union, `FrontEndBench.typer` allocated 49.70 MB per pass agains
 and the Namer 1.250 MB against 1.241 MB. `children`, `mapChildren` and `subst` stay written by
 hand, and `TypeChildrenSuite` checks them against the types in each case's fields.
 
+## Lenses into the typer's state
+
+`TyperState.lenses.varBounds` and `.diverging` (`lens[TyperState](_.unifier)` composed with a lens
+of `Unifier`) against the nested `copy` they replace, one update of a 20-field `TyperState`:
+
+| Update | Nested `copy` | Lens |
+|---|---|---|
+| `diverging.incl(3)` (`modify`) | 168 B, 25 ns | 192 B, 36 ns |
+| `paramBounds = _ => Nil` (`replace`, a lens not kept) | 144 B, 22 ns | 168 B, 19 ns |
+
+A lens update allocates 24 bytes more: `modify(f)` and `replace(b)` return a function `S => S`
+that the call site applies at once. `FrontEndBench.typer` with a first draft of five lens sites (three since reverted as no clearer
+than the `copy`): 49.67 MB
+(±0.19) against 49.50 MB (±0.09) per pass, within the spread of the runs.

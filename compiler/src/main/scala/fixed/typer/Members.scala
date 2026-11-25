@@ -88,7 +88,7 @@ object Members:
         val (s1, m1, bounds) = rebuildAll(s.copy(unifier = u), boundsOf(s.symbols, id), sub, m.updated(id.toInt, v))
         val withBounds = v match
           case Type.TypeVar(n) if bounds.nonEmpty =>
-            s1.copy(unifier = s1.unifier.copy(varBounds = s1.unifier.varBounds.updated(n, bounds)))
+            TyperState.lenses.varBounds.modify(_.updated(n, bounds))(s1)
           case _ => s1
         go(withBounds, Type.TypeRef(id, args), sub, m1)
       case Type.TypeRef(id, args)   => rebuild(args)(Type.TypeRef(id, _))

@@ -2,6 +2,7 @@ package fixed.typer
 
 import scala.collection.immutable.IntMap
 
+import dev.constructive.eo.generics.lens
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, EffectBound, EffectRow, Elem, Proto, SymKind, SymbolId, SymbolTable, Type, render}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
@@ -190,6 +191,12 @@ final case class TyperState(
     ranged.copy(diags = ranged.diags.reverse)
 
 object TyperState:
+  /** Lenses to the unifier's fields (see [[Unifier.lenses]]). */
+  object lenses:
+    private val unifier = lens[TyperState](_.unifier)
+    val varBounds = unifier.andThen(Unifier.lenses.varBounds)
+    val diverging = unifier.andThen(Unifier.lenses.diverging)
+
   def apply(symbols: SymbolTable): TyperState =
     TyperState(
       TypeTable.empty,
@@ -789,7 +796,7 @@ object Typer:
     val fresh = pt == Proto.Wildcard && result != subject
     val s5 = s4.unifier.resolve(result) match
       case Type.TypeVar(id) if fresh && s4.unifier.boundsOf(id).isEmpty && !s4.unifier.numericVars(id) =>
-        s4.copy(unifier = s4.unifier.copy(diverging = s4.unifier.diverging.incl(id)))
+        TyperState.lenses.diverging.modify(_.incl(id))(s4)
       case _ => s4
     (Effects.coverage(s5.copy(row = passed ++ s5.row), names, h.span), result)
 
