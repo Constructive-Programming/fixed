@@ -58,7 +58,8 @@ object Mode:
   val NoSpecialise: Mode = Mode(0)
 
 /** The backend slice's entry points (`docs/plans/phase-4.0-backend-slice.md`): a checked unit to
-  * LLVM IR, and LLVM IR plus the C runtime to a native executable through `clang`.
+  * LLVM IR, and LLVM IR plus the C runtime to an executable through `clang` — native, or
+  * cross-compiled, WebAssembly included.
   */
 object Backend:
 
@@ -156,31 +157,75 @@ object Backend:
     * `checks`, the runtime verifies every unconditional reuse and poisons every frame cell its
     * scope releases and every heap cell it frees (test builds). With `stats`, it keeps the counters `FIXED_RT_STATS` prints
     * (test builds, `fixed ship --stats`); without, it reports only time and memory.
+    *
+    * `target` cross-compiles: the triple goes to both `clang` runs, and a WebAssembly target uses
+    * the wasi-sdk clang and sysroot unless `compiler` and `sysroot` say otherwise. The IR carries
+    * no triple, so the same text serves every target.
     */
-  def ship(ir: String, out: Path, checks: Boolean = false, stats: Boolean = false): Either[Diagnostic, Path] =
-    val dir = Option(out.toAbsolutePath.getParent).getOrElse(Path.of("."))
-    val _ = Files.createDirectories(dir)
-    val ll = dir.resolve(s"${out.getFileName}.ll")
-    val rt = dir.resolve("fixed_rt.c")
-    val _ = Files.writeString(ll, ir)
-    val _ = Files.write(rt, runtimeSource)
-    val bc = dir.resolve(s"${out.getFileName}.rt.bc")
-    val log = new StringBuilder
-    val runtime = Seq("clang", "-O2", "-std=c11", "-c", "-emit-llvm") ++
-      (if checks then Seq("-DFX_CHECK_EXCL", "-DFX_CHECK_FRAME", "-DFX_CHECK_FREE") else Nil) ++
-      (if stats then Seq("-DFX_STATS") else Nil) ++ Seq("-o", bc.toString, rt.toString)
-    val program = Seq("clang", "-O2", "-Wno-override-module", "-o", out.toString, ll.toString) ++
-      Seq("-Xclang", "-mlink-bitcode-file", "-Xclang", bc.toString, "-lm")
-    val run = (cmd: Seq[String]) => Process(cmd).!(ProcessLogger(l => { val _ = log.append(l).append('\n') }))
-    val code =
-      try
-        val compiled = run(runtime)
-        if compiled != 0 then compiled else run(program)
-      catch case _: java.io.IOException => -1
-    if code == 0 then Right(out)
-    else
-      val why = if code == -1 then "`clang` not found on PATH" else s"`clang` failed:\n$log"
-      Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why))
+  def ship(
+      ir: String,
+      out: Path,
+      checks: Boolean = false,
+      stats: Boolean = false,
+      target: Option[String] = None,
+      sysroot: Option[Path] = None,
+      compiler: Option[String] = None
+  ): Either[Diagnostic, Path] =
+    sysrootFor(target, sysroot).left
+      .map(why => Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why))
+      .flatMap { root =>
+        val dir = Option(out.toAbsolutePath.getParent).getOrElse(Path.of("."))
+        val _ = Files.createDirectories(dir)
+        val ll = dir.resolve(s"${out.getFileName}.ll")
+        val rt = dir.resolve("fixed_rt.c")
+        val _ = Files.writeString(ll, ir)
+        val _ = Files.write(rt, runtimeSource)
+        val bc = dir.resolve(s"${out.getFileName}.rt.bc")
+        val log = new StringBuilder
+        val cc = compilerFor(target, compiler)
+        val platform = target.toList.map(t => s"--target=$t") ++ root.toList.map(r => s"--sysroot=$r")
+        val runtime = Seq(cc, "-O2", "-std=c11", "-c", "-emit-llvm") ++ platform ++
+          (if checks then Seq("-DFX_CHECK_EXCL", "-DFX_CHECK_FRAME", "-DFX_CHECK_FREE") else Nil) ++
+          (if stats then Seq("-DFX_STATS") else Nil) ++ Seq("-o", bc.toString, rt.toString)
+        val program = Seq(cc, "-O2", "-Wno-override-module") ++ platform ++
+          Seq("-o", out.toString, ll.toString) ++ Seq("-Xclang", "-mlink-bitcode-file", "-Xclang", bc.toString, "-lm")
+        val run = (cmd: Seq[String]) => Process(cmd).!(ProcessLogger(l => { val _ = log.append(l).append('\n') }))
+        val code =
+          try
+            val compiled = run(runtime)
+            if compiled != 0 then compiled else run(program)
+          catch case _: java.io.IOException => -1
+        if code == 0 then Right(out)
+        else
+          val why = if code == -1 then s"`$cc` not found on PATH" else s"`$cc` failed:\n$log"
+          Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why))
+      }
+
+  /** The `clang` a build for `target` uses: `given`, else the wasi-sdk clang when the target is
+    * WebAssembly and `WASI_SDK_PATH` is set, else `clang` on `PATH`. A host clang usually lacks the
+    * wasm32 builtins, so a wasm build normally needs wasi-sdk's.
+    */
+  def compilerFor(target: Option[String], explicit: Option[String]): String =
+    explicit.getOrElse {
+      if target.exists(_.startsWith("wasm")) then
+        sys.env.get("WASI_SDK_PATH").map(p => Path.of(p, "bin", "clang").toString).getOrElse("clang")
+      else "clang"
+    }
+
+  /** The sysroot a build for `target` needs: `given`, else `WASI_SDK_PATH/share/wasi-sysroot` or
+    * `WASI_SYSROOT` for a WebAssembly target, else none.
+    */
+  def sysrootFor(target: Option[String], explicit: Option[Path]): Either[String, Option[Path]] =
+    explicit match
+      case Some(dir)                                   => Right(Some(dir))
+      case None if target.exists(_.startsWith("wasm")) =>
+        sys.env
+          .get("WASI_SDK_PATH")
+          .map(p => Path.of(p, "share", "wasi-sysroot"))
+          .orElse(sys.env.get("WASI_SYSROOT").map(Path.of(_)))
+          .toRight("a wasm target needs a WASI sysroot: pass --sysroot=<dir>, or set WASI_SDK_PATH or WASI_SYSROOT")
+          .map(Some(_))
+      case None => Right(None)
 
   private def runtimeSource: Array[Byte] =
     val in = getClass.getResourceAsStream("/runtime/fixed_rt.c")

@@ -30,8 +30,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
 #include <time.h>
+
+/* Peak memory for the counters: the resident set on a POSIX host, and on WebAssembly the size of
+   the linear memory, the only memory figure a WASI runtime exposes (it is a high-water mark too:
+   memory never shrinks). `__wasm__` is defined by clang for every WebAssembly target. */
+#if defined(__wasm__)
+static int64_t peak_kb(void) { return (int64_t)__builtin_wasm_memory_size(0) * 64; }
+#else
+#include <sys/resource.h>
+static int64_t peak_kb(void) {
+    struct rusage ru;
+    getrusage(RUSAGE_SELF, &ru);
+    return (int64_t)ru.ru_maxrss;
+}
+#endif
 
 typedef struct fx_header {
     int64_t rc;
@@ -212,8 +225,8 @@ static void block_free(fx_header *h) {
     free_list[words] = h;
 }
 
-void *fx_alloc(uint32_t tag, uint32_t refs, size_t payload) {
-    size_t words = (sizeof(fx_header) + payload + 7) / 8;
+void *fx_alloc(uint32_t tag, uint32_t refs, int64_t payload) {
+    size_t words = (sizeof(fx_header) + (size_t)payload + 7) / 8;
     if (words < MIN_WORDS) words = MIN_WORDS;
     fx_header *h = words <= LIST_WORDS ? free_list[words] : NULL;
     if (h) {
@@ -233,10 +246,15 @@ void *fx_alloc(uint32_t tag, uint32_t refs, size_t payload) {
 
 void fx_drop(fx_header *h);
 
+/* Payload slot `i`: every slot is 8 bytes wide, whatever the target's pointer size (Rule CM3.3),
+   so the walk cannot index the payload as an array of pointers. */
+static inline fx_header *slot_at(fx_header *h, uint32_t i) {
+    return *(fx_header **)((char *)(h + 1) + 8 * (size_t)i);
+}
+
 /* Drop every counted reference in `h`'s payload, as its reference map lists them. */
 static void drop_children(fx_header *h) {
-    fx_header **slots = (fx_header **)(h + 1);
-    for (uint32_t refs = h->refs; refs; refs &= refs - 1) fx_drop(slots[__builtin_ctz(refs)]);
+    for (uint32_t refs = h->refs; refs; refs &= refs - 1) fx_drop(slot_at(h, __builtin_ctz(refs)));
 }
 
 /* Reuse (spec/memory_management.md §11), drop guided: the token is taken where the cell would
@@ -274,7 +292,7 @@ void *fx_reuse(fx_header *h) {
 }
 
 /* A cell for a constructor: the reuse token if there is one, else a fresh allocation. */
-void *fx_alloc_at(void *token, uint32_t tag, uint32_t refs, size_t payload) {
+void *fx_alloc_at(void *token, uint32_t tag, uint32_t refs, int64_t payload) {
     if (!token) return fx_alloc(tag, refs, payload);
     fx_header *h = token;
     h->rc = 1;
@@ -318,13 +336,12 @@ static fx_header *pending;
 /* Release the children of the dead cell `h` but the one in its highest marked slot, which it
    returns (NULL if it has none): each other child whose count reaches zero waits on `pending`. */
 static inline fx_header *release_children_but_last(fx_header *h) {
-    fx_header **slots = (fx_header **)(h + 1);
     uint32_t refs = h->refs;
     if (!refs) return NULL;
     uint32_t hi = 31 - (uint32_t)__builtin_clz(refs);
-    fx_header *last = slots[hi];
+    fx_header *last = slot_at(h, hi);
     for (refs &= ~(1u << hi); refs; refs &= refs - 1) {
-        fx_header *c = slots[__builtin_ctz(refs)];
+        fx_header *c = slot_at(h, __builtin_ctz(refs));
         if (!c || !release(c)) continue;
         c->rc = (int64_t)(intptr_t)pending;
         pending = c;
@@ -460,8 +477,8 @@ static char *frame_bump(size_t n, int64_t check) {
     return p;
 }
 
-void *fx_frame_alloc(uint32_t tag, uint32_t refs, size_t payload) {
-    fx_header *h = (fx_header *)frame_bump(sizeof(fx_header) + payload, 0);
+void *fx_frame_alloc(uint32_t tag, uint32_t refs, int64_t payload) {
+    fx_header *h = (fx_header *)frame_bump(sizeof(fx_header) + (size_t)payload, 0);
     h->rc = -1;
     h->tag = (uint16_t)tag;
     h->words = 0; /* not a block: frame cells are never freed */
@@ -470,8 +487,8 @@ void *fx_frame_alloc(uint32_t tag, uint32_t refs, size_t payload) {
 }
 
 /* A frame cell without a count word: its descriptor (`tag`, size 0, `refs`), then the payload. */
-void *fx_frame_alloc_bare(uint32_t tag, uint32_t refs, size_t payload) {
-    uint16_t *d = (uint16_t *)frame_bump(8 + payload, FRAME_BARE);
+void *fx_frame_alloc_bare(uint32_t tag, uint32_t refs, int64_t payload) {
+    uint16_t *d = (uint16_t *)frame_bump(8 + (size_t)payload, FRAME_BARE);
     d[0] = (uint16_t)tag;
     d[1] = 0;
     *(uint32_t *)(d + 2) = refs;
@@ -530,13 +547,15 @@ void fx_frame_reset(char *mark) {
 /* ---- value witnesses (spec/compilation_model.md Rule CM4.1, spec/memory_management.md Rule MM7.3) ----
 
    A value witness record describes how to handle a 64-bit slot of a type the code cannot see.
-   Fields are only ever appended, so emitted code reads each at a fixed offset: `kind` at 0 (1 when
-   the slot holds a counted reference, so that it is the slot's reference-map bit), then `dup` at 8,
-   `drop` at 16, `copy` at 24 and `width` at 32 (the rest width of Rule CM3.6: 1, 2, 4 or 8 bytes).
-   `reuse_test`, `evacuate` and `size` have no consumer before region lowering and are not here yet.
-   Every reference is on the heap, so the family is fixed (Rule CM4.1): `imm1`, `imm2`, `imm4` and
-   `imm8` for an immediate of that width, and `ref` for a heap reference. Code never builds a
-   witness: it picks one (`fx_w_fit`). */
+   Fields are only ever appended, so emitted code reads each by its position, never by a byte
+   offset: `kind` (1 when the slot holds a counted reference, so that it is the slot's
+   reference-map bit), then the code pointers `dup`, `drop` and `copy`, which are pointer-width,
+   and `width` (the rest width of Rule CM3.6: 1, 2, 4 or 8 bytes). Emitted code names the record as
+   the type `{i64, ptr, ptr, ptr, i64}`, which the target lays out as C lays out this struct, so
+   the record has the same shape on every target. `reuse_test`, `evacuate` and `size` have no
+   consumer before region lowering and are not here yet. Every reference is on the heap, so the
+   family is fixed (Rule CM4.1): `imm1`, `imm2`, `imm4` and `imm8` for an immediate of that width,
+   and `ref` for a heap reference. Code never builds a witness: it picks one (`fx_w_fit`). */
 
 typedef struct fx_witness {
     int64_t kind;
@@ -1002,24 +1021,22 @@ int main(void) {
 #endif
     if (getenv("FIXED_RT_STATS")) {
         struct timespec t_end;
-        struct rusage ru;
         clock_gettime(CLOCK_MONOTONIC, &t_end);
-        getrusage(RUSAGE_SELF, &ru);
+        int64_t peak = peak_kb();
         int64_t wall_ns = (t_end.tv_sec - t_start.tv_sec) * 1000000000LL + (t_end.tv_nsec - t_start.tv_nsec);
 #ifdef FX_STATS
         fprintf(stderr,
                 "{\"allocs\":%" PRIu64 ",\"frees\":%" PRIu64 ",\"dups\":%" PRIu64 ",\"drops\":%" PRIu64
                 ",\"reuse_excl\":%" PRIu64 ",\"reuse_test_pass\":%" PRIu64 ",\"reuse_test_fail\":%" PRIu64
                 ",\"wops\":%" PRIu64 ",\"frame_allocs\":%" PRIu64 ",\"frame_frees\":%" PRIu64
-                ",\"frame_bytes\":%" PRIu64 ",\"peak_rss_kb\":%ld,\"wall_ns\":%" PRId64 "}\n",
+                ",\"frame_bytes\":%" PRIu64 ",\"peak_rss_kb\":%" PRId64 ",\"wall_ns\":%" PRId64 "}\n",
                 n_alloc, n_free, n_dup, n_drop, n_reuse_excl, n_test_pass, n_test_fail, n_wop, n_frame_alloc,
-                n_frame_free, n_frame_bytes, ru.ru_maxrss, wall_ns);
+                n_frame_free, n_frame_bytes, peak, wall_ns);
 #else
         fprintf(stderr,
-                "fixed: this binary was built without counters (`fixed ship --stats` builds them in); "
-                "time and memory only\n"
-                "{\"counters\":false,\"peak_rss_kb\":%ld,\"wall_ns\":%" PRId64 "}\n",
-                ru.ru_maxrss, wall_ns);
+                "fixed: this binary was built without counters (`fixed ship --stats` builds them in); time and memory only\n"
+                "{\"counters\":false,\"peak_rss_kb\":%" PRId64 ",\"wall_ns\":%" PRId64 "}\n",
+                peak, wall_ns);
 #endif
     }
     return 0;

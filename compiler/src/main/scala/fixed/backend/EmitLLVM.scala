@@ -5,9 +5,10 @@ import scala.collection.mutable
 import fixed.backend.Atom.Var
 import fixed.backend.EmitLLVM.Label
 
-/** Core to textual LLVM IR (slice §4.1). Opaque pointers only; no target triple, so `clang` uses its
-  * host default. User functions are `@fx_u_<name>`; the C runtime (`runtime/fixed_rt.c`) defines
-  * `main`, which calls `@fx_u_main`. A unit value is an `i8` 0.
+/** Core to textual LLVM IR (slice §4.1). Opaque pointers only; no target triple, so the driver's
+  * target applies (`clang`'s host default, or `ship --target`). User functions are `@fx_u_<name>`;
+  * the C runtime (`runtime/fixed_rt.c`) defines `main`, which calls `@fx_u_main`. A unit value is
+  * an `i8` 0.
   *
   * A function in `scoped` takes a mark of the data stack on entry and resets the stack to it before
   * it returns and before it jumps back to `loop`; the constructors in `bumped` of each function are
@@ -23,6 +24,11 @@ import fixed.backend.EmitLLVM.Label
   * A hole's marker is read only by a drop on the way out of an abort before the hole is filled
   * (`spec/memory_management.md` §7.1), so a function of `unmarked`, proved unable to abort
   * ([[Aborts.total]]), writes none: no `fx_hole()`, no store of it, and a fill is a plain store.
+  *
+  * A closure's payload slot 0 holds a pointer to its static code pair (`%fx.codes`: the exclusive
+  * entry, then the shared one); slot 1 is reserved and its captures follow from slot 2. A capability
+  * table is an array of `%fx.codes`. Code pointers are therefore pointer-width and the slot grid is
+  * the same on every target, which is what lets this IR build for a 32-bit target as well.
   */
 final class EmitLLVM(
     bumped: Map[String, Set[String]],
@@ -58,7 +64,7 @@ final class EmitLLVM(
     val bodies = fns.map(f => emitting.withValue(f.name)(function(f))).mkString("\n")
     val globals = strings.map((s, name) => stringGlobal(name, s)).mkString + statics.values.mkString
     val decls = (EmitLLVM.always ++ declared.values).mkString("\n")
-    s"$globals\n$decls\n\n$bodies"
+    s"${EmitLLVM.types}$globals\n$decls\n\n$bodies"
 
   /** Emit `fn`. When it is an indirect entry ([[Core.indirectEntries]]), a closure's code or a table entry, every parameter
     * after the closure or table, and the result, is an `i64` slot (Rule CM3.3(3)), so it narrows
@@ -124,7 +130,7 @@ final class EmitLLVM(
     * `drop` do nothing, so they are not called.
     */
   private def count(e: Expr.Dup | Expr.Drop, label: Label): Label =
-    val (x, op, offset) = e match
+    val (x, op, field) = e match
       case Expr.Dup(x, _)  => (x, "dup", EmitLLVM.witnessDup)
       case Expr.Drop(x, _) => (x, "drop", EmitLLVM.witnessDrop)
     Core.witnessOf(x) match
@@ -137,7 +143,7 @@ final class EmitLLVM(
         line(s"  %wop.$n.r = icmp ne i64 %wop.$n.k, 0")
         line(s"  br i1 %wop.$n.r, label %wref.$n, label %wend.$n")
         line(s"wref.$n:")
-        line(s"  %wop.$n.p = getelementptr inbounds i8, ptr ${operand(w)}, i64 $offset")
+        line(s"  %wop.$n.p = getelementptr inbounds %fx.witness, ptr ${operand(w)}, i32 0, i32 $field")
         line(s"  %wop.$n = load ptr, ptr %wop.$n.p")
         line(s"  call void %wop.$n(i64 ${operand(x)})")
         line(s"  br label %wend.$n")
@@ -208,10 +214,15 @@ final class EmitLLVM(
         store(x, fields.zip(Layout.slots(types)))
         Some(label)
       case f @ Rhs.Field(obj, slot) =>
-        /** Pointer or immediate: `obj`'s Core type. An immediate's field is at bit offset `slot`. */
+        /** Pointer or immediate: `obj`'s Core type. An immediate's field is at bit offset `slot`;
+          * a table's captured argument is at pointer index `slot`, after its entries.
+          */
         obj.tpe match
           case _: CType.Imm => unpack(x, f)
-          case _            =>
+          case CType.Table  =>
+            line(s"  %${x.name}.p = getelementptr inbounds ptr, ptr ${operand(obj)}, i64 $slot")
+            load(x)
+          case _ =>
             line(s"  %${x.name}.p = getelementptr inbounds i8, ptr ${operand(obj)}, i64 ${header(obj) + 8 * slot}")
             load(x)
         Some(label)
@@ -224,16 +235,13 @@ final class EmitLLVM(
         Some(label)
       case Rhs.Closure(code, Nil, exclusive) =>
         val name = s"closure.$code"
-        statics(name) = s"@\"$name\" = private unnamed_addr constant <{ i64, i16, i16, i32, ptr, ptr }> " +
-          s"<{ i64 -1, i16 ${tag16(Layout.closureTag)}, i16 0, i32 0, ptr ${EmitLLVM.user(orCode(exclusive, code))}, " +
-          s"ptr ${EmitLLVM.user(code)} }>, align 8\n"
+        statics(name) = s"@\"$name\" = private unnamed_addr constant <{ i64, i16, i16, i32, ptr }> " +
+          s"<{ i64 -1, i16 ${tag16(Layout.closureTag)}, i16 0, i32 0, ptr ${codes(code, exclusive)} }>, align 8\n"
         aliases(x.name) = s"@\"$name\""
         Some(label)
       case c @ Rhs.Closure(code, captures, exclusive) =>
         allocate(x, c)
-        line(s"  store ptr ${EmitLLVM.user(orCode(exclusive, code))}, ptr %${x.name}.0")
-        line(s"  %${x.name}.code1 = getelementptr inbounds i8, ptr %${x.name}, i64 24")
-        line(s"  store ptr ${EmitLLVM.user(code)}, ptr %${x.name}.code1")
+        line(s"  store ptr ${codes(code, exclusive)}, ptr %${x.name}.0")
         store(x, captures.zip(Layout.slots(captures.map(_.tpe), first = Layout.closureCode)))
         Some(label)
       case c: Rhs.CallClosure => indirect(x, c); Some(label)
@@ -244,16 +252,44 @@ final class EmitLLVM(
     * into `x` (Rule CM3.3(3)).
     */
   private def indirect(x: Var, call: Rhs.CallClosure | Rhs.CallTable): Unit =
-    val (self, offset, args) = call match
-      case Rhs.CallClosure(c, args, exclusive)      => (c, if exclusive then 16 else 24, args)
-      case Rhs.CallTable(t, entry, args, exclusive) => (t, 16 * entry + (if exclusive then 0 else 8), args)
     val n = ids.next()
-    line(s"  %code.$n.p = getelementptr inbounds i8, ptr ${operand(self)}, i64 $offset")
+    val (self, pair, exclusive, args) = call match
+      case Rhs.CallClosure(c, args, exclusive) =>
+        line(s"  %codes.$n.p = getelementptr inbounds i8, ptr ${operand(c)}, i64 16")
+        line(s"  %codes.$n = load ptr, ptr %codes.$n.p")
+        (c, s"%codes.$n", exclusive, args)
+      case Rhs.CallTable(t, entry, args, exclusive) =>
+        line(s"  %entry.$n = getelementptr inbounds %fx.codes, ptr ${operand(t)}, i32 $entry")
+        (t, s"%entry.$n", exclusive, args)
+    callEntry(x, pair, exclusive, self, args)
+
+  /** Call the exclusive or shared code pointer of the code pair `pair`, with `self` and `args`. */
+  private def callEntry(x: Var, pair: String, exclusive: Boolean, self: Atom, args: List[Atom]): Unit =
+    val n = ids.next()
+    line(s"  %code.$n.p = getelementptr inbounds %fx.codes, ptr $pair, i32 0, i32 ${if exclusive then 0 else 1}")
     line(s"  %code.$n = load ptr, ptr %code.$n.p")
+    callIndirect(x, s"%code.$n", self, args)
+
+  /** Call `code` with `self` (a closure or a table) and `args` as `i64` slots, and narrow the slot
+    * it returns into `x` (Rule CM3.3(3)).
+    */
+  private def callIndirect(x: Var, code: String, self: Atom, args: List[Atom]): Unit =
+    val n = ids.next()
     val argList = (s"ptr ${operand(self)}" :: args.zipWithIndex.map((a, i) => slotted(operand(a), a.tpe, s"$n.$i")))
       .mkString(", ")
-    line(s"  %${x.name}.s = call i64 %code.$n($argList)")
+    line(s"  %${x.name}.s = call i64 $code($argList)")
     narrow(x, s"%${x.name}.s")
+
+  /** The static pair of a closure's code pointers (the exclusive entry, then the shared one),
+    * which the closure holds by pointer: `ptr` fields, so the pair has the target's layout rather
+    * than an assumed slot width.
+    */
+  private def codes(code: String, exclusive: String): String =
+    val name = s"codes.$code"
+    statics(name) =
+      s"@\"$name\" = private unnamed_addr constant %fx.codes { ptr ${EmitLLVM.user(orCode(exclusive, code))}, " +
+        s"ptr ${EmitLLVM.user(code)} }, align 8\n"
+    s"@\"$name\""
 
   /** `x = a`: an alias, or a conversion where exactly one of them is a slot (Rule CM3.3), or
     * where a value travels as an abort payload's pointer-sized field and back (`Lower.operation`).
@@ -757,8 +793,8 @@ final class EmitLLVM(
       case Atom.StaticTable(key, es) =>
         val name = s"@\"fx_t_$key\""
         val code = (f: String) => if f.isEmpty then "null" else EmitLLVM.user(f)
-        val ptrs = es.map((sh, ex) => s"{ ptr, ptr } { ptr ${code(orCode(ex, sh))}, ptr ${code(sh)} }")
-        statics(name) = s"$name = private unnamed_addr constant [${es.size} x { ptr, ptr }] [${ptrs.mkString(", ")}]\n"
+        val ptrs = es.map((sh, ex) => s"%fx.codes { ptr ${code(orCode(ex, sh))}, ptr ${code(sh)} }")
+        statics(name) = s"$name = private unnamed_addr constant [${es.size} x %fx.codes] [${ptrs.mkString(", ")}]\n"
         name
       case Atom.DynTable(layout, captures) =>
         declared("fx_table") = "declare ptr @fx_table(ptr, i64, i64, ...)"
@@ -785,11 +821,19 @@ object EmitLLVM:
   /** A basic block's label: `name:` starts the block, `%name` branches to it. */
   final private case class Label(name: String)
 
-  /** The runtime's value witness record `fx_witness`: `kind`, then `dup`, `drop` and `copy` code at
-    * 8, 16 and 24, and `width` at 32.
+  /** The module's named struct types. A closure holds a pointer to its code pair and a table is an
+    * array of pairs; the pair's fields are `ptr`, so the target lays them out, and a witness's code
+    * pointers are read by field index for the same reason.
     */
-  private val witnessRecord = "{ i64, ptr, ptr, ptr, i64 }"
-  private val (witnessDup, witnessDrop) = (8, 16)
+  private val types =
+    "%fx.codes = type { ptr, ptr }\n" +
+      "%fx.witness = type { i64, ptr, ptr, ptr, i64 }\n"
+
+  /** The runtime's value witness record `fx_witness`: `kind`, then the `dup`, `drop` and `copy`
+    * code pointers, which are pointer-width, and `width`.
+    */
+  private val witnessRecord = "%fx.witness"
+  private val (witnessDup, witnessDrop) = (1, 2)
 
   private val always = List(
     "declare void @fx_dup(ptr)",

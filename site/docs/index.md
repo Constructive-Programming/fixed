@@ -49,6 +49,22 @@ Several of these features come from
 reference counting, FBIP, and algebraic effects compiled by evidence
 passing. The compilation target of Fixed is LLVM IR.
 
+## Targets
+
+The compiler emits LLVM IR with no target triple, so the same program builds for any target
+`clang` supports. `fixed ship` builds natively by default; a WebAssembly target goes through
+[wasi-sdk](https://github.com/WebAssembly/wasi-sdk):
+
+```sh
+fixed ship hello.fixed -o hello                 # native executable
+WASI_SDK_PATH=/opt/wasi-sdk fixed ship hello.fixed -o hello.wasm --target=wasm32-wasip1
+wasmtime hello.wasm                             # or Node's node:wasi
+```
+
+`--sysroot=<dir>` and `--clang=<path>` override the paths `WASI_SDK_PATH` gives. See
+[Compilation targets](compiler/compilation-targets.md) for the layout rules the IR keeps on every
+target and what a WASI build needs.
+
 ## Hello, world
 
 ```fixed

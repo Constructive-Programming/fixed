@@ -144,7 +144,7 @@ class WitnessSuite extends munit.FunSuite:
       )
     )
     leakFree(counts)
-    assert(ir.contains("getelementptr inbounds i8, ptr @fx_w_ref, i64 16"), ir)
+    assert(ir.contains("getelementptr inbounds %fx.witness, ptr @fx_w_ref, i32 0, i32 2"), ir)
 
   test("a closure that captures a witness and a slot reads both back and frees the slot with the closure"):
     val (c, cw) = (v("c", CType.Boxed), v("cw", CType.Witness))
@@ -204,7 +204,7 @@ class WitnessSuite extends munit.FunSuite:
     val (out, counts, ir) = run("table", fns)
     assertEquals(out, "x1 exclusive\ny2 shared\ny2\n")
     leakFree(counts)
-    assert(ir.contains("@\"fx_t_demo\" = private unnamed_addr constant [1 x { ptr, ptr }]"), ir)
+    assert(ir.contains("@\"fx_t_demo\" = private unnamed_addr constant [1 x %fx.codes]"), ir)
     assertEquals("call i64 %[\\w.]+\\(ptr @\"fx_t_demo\"".r.findAllIn(ir).size, 2, ir)
     assert("call \\S+ @\"fx_u_(shared|exclusive)_entry\"".r.findFirstIn(ir).isEmpty, ir)
 
@@ -297,7 +297,7 @@ class WitnessSuite extends munit.FunSuite:
     assertEquals(out, "250\n250\n-4\n-4\n1.75\n1.75\n")
     leakFree(counts)
     assert("call \\S+ @\"fx_u_u8\\.add\"".r.findFirstIn(ir).isEmpty, ir)
-    assert(ir.contains("@\"fx_t_u8:Numeric\" = private unnamed_addr constant [22 x { ptr, ptr }]"), ir)
+    assert(ir.contains("@\"fx_t_u8:Numeric\" = private unnamed_addr constant [22 x %fx.codes]"), ir)
 
   test("Eq, lt, le, fromI64 and negate at primitive types, and String's Eq, Concat and Show, through tables"):
     val lower = Lower(unit)

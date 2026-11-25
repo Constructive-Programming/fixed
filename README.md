@@ -25,7 +25,7 @@ Capabilities *are* predicate functors over the type universe. Cropping = existen
 - **QTT** — Quantitative Type Theory tracks how often each binding is used: 0 (erased, type-level only), 1 or ω (many). Erasure is what makes dependent types sound with reference counting. In-place update (**FBIP, Functional But In-Place**) and the Perceus counts follow a separate inferred fact, ownership: a value owned exclusively is updated in place, a shared one only after a run-time `rc == 1` test. Using a binding once does not make its value exclusively owned.
 - **Evidence passing** — effects compile to evidence-vector lookups, not full delimited continuations (specified; today only operations that abort are compiled, as direct calls and checked aborts).
 
-Several of these features come from [Koka](https://koka-lang.github.io/koka/doc/index.html): Perceus reference counting, FBIP, and algebraic effects compiled by evidence passing. The compilation target of Fixed is LLVM IR.
+Several of these features come from [Koka](https://koka-lang.github.io/koka/doc/index.html): Perceus reference counting, FBIP, and algebraic effects compiled by evidence passing. The compilation target of Fixed is LLVM IR — native, or WebAssembly through WASI.
 
 #### What Fixed changes
 
@@ -284,8 +284,11 @@ site has an [editor support page](https://fixed.constructive.dev/editors.html).
 sbt "run -- examples/01_basics.fixed"                          # check; prints diagnostics, exit code by error class
 sbt "run -- compile examples/01_basics.fixed -o 01.ll"         # LLVM IR
 sbt "run -- ship examples/01_basics.fixed -o 01"               # native executable, via clang
+sbt "run -- ship examples/01_basics.fixed -o 01.wasm --target=wasm32-wasip1" # WASI module
 sbt "run -- compile examples/01_basics.fixed --explain-memory" # memory and clone report
 ```
+
+A WebAssembly target needs [wasi-sdk](https://github.com/WebAssembly/wasi-sdk): set `WASI_SDK_PATH`, or pass `--sysroot=<dir>` and `--clang=<path>`. Run the module with `wasmtime 01.wasm` or Node's `node:wasi`.
 
 `--no-specialise` builds no clones beyond the mandatory ones. `--prover-steps=N` sets the static prover's budget per prop. `ship --stats` builds the runtime's counters into the executable (`FIXED_RT_STATS=1` prints them). `--format json` after `--explain-memory` prints the report as JSON. `--budget <n>`, `--no-ownership-clones`, `--no-frames`, `--no-fusion` and `--no-scalar` are for measurement. `--max-step-inline-size=N` copies a loop for a known step only where its function has at most N Core lets (32 by default), and `--no-step-copies` copies none. There is one package and no link step yet.
 

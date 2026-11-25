@@ -91,7 +91,7 @@ How a value is stored inside a flat container or inside an immediate is its rest
 
 *(Changed by the build of the width witnesses, 2026-11-25.)* Code that reads a field of type `A` out of an immediate it knows only through `A`'s witness (Rule CM3.7) knows the field's width but not whether it is signed, so it widens the field by zero extension, whatever its type. The bits above `width` of a slot of a signed integer type are therefore not fixed: code that knows the type reads such a slot by narrowing it, which keeps the low `width` bytes, and never by its 64 bits. An immediate's slot keeps its high bits zero in every case, because its fields are stored narrowed (Rule CM3.5).
 
-The width is 64 bits on 32-bit targets too. `i64`, `u64` and `f64` are then immediates everywhere and a data cell has the same layout on every target. The price on a 32-bit target is four unused bytes in every field that holds a reference.
+The width is 64 bits on 32-bit targets too. `i64`, `u64` and `f64` are then immediates everywhere and a data cell has the same layout on every target. The price on a 32-bit target is four unused bytes in every field that holds a reference. Code pointers are not slots: a table entry is a pair of `ptr`, a closure's slot 0 points at such a pair, and a witness's `dup`, `drop` and `copy` are `ptr`, so each takes the target's pointer width. Emitted code reaches these records by field index, never by byte offset, and the same IR builds for a 32-bit target.
 
 ### 3.4 Cloning never changes a layout (Rule CM3.4)
 
@@ -222,7 +222,7 @@ An `impossible` mapping (`spec/type_system.md` Rule 8.2) gives an entry that pan
 
 A link unit may hold several satisfactions of one pair (Rule CM6.6). Each has its own table; the table's symbol names the satisfaction (Rule CM6.5).
 
-**Two code pointers per entry.** Every entry holds a shared and an exclusive code pointer, by the rule that already governs closures (`spec/memory_management.md` Rule PR5.6). The exclusive pointer is the same as the shared one unless an exclusive version of that member was built (§5). What each pointer assumes is Rule CM4.6.
+**Two code pointers per entry.** Every entry holds a shared and an exclusive code pointer, `ptr`-wide, by the rule that already governs closures (`spec/memory_management.md` Rule PR5.6). The exclusive pointer is the same as the shared one unless an exclusive version of that member was built (§5). What each pointer assumes is Rule CM4.6.
 
 **Refinement capabilities** (`Marker` class, `spec/type_system.md` §6.4) have no members and no table.
 

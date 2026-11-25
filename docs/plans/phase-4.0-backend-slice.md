@@ -185,20 +185,32 @@ The runtime keeps four counters and prints them as one JSON line on standard err
 build prints peak memory and wall time and says it has no counters,
 `docs/baselines/runtime-2026-11-23-runtime.md` §1.)
 Writing the runtime in C does not make C a compilation target: the compiler emits LLVM IR only
-(decided, open question 1).
+(decided, open question 1). WebAssembly is a target of that IR, not of C: `fixed ship
+--target=wasm32-wasip1` compiles the same IR and the runtime for WASI and links a `.wasm` module
+with wasi-sdk's clang and sysroot (`--sysroot`, or `WASI_SDK_PATH`).
 
 ### 4.8 Command line, toolchain and tests
 
 - **CLI:** `fixed compile file.fixed -o out.ll` and `fixed ship file.fixed -o out`, the two
-  commands the implementation plan already names. `ship` runs `clang -O2 out.ll fixed_rt.c`.
-- **Toolchain:** `clang` on `PATH`. The development machine has LLVM 22. Opaque pointers only.
+  commands the implementation plan already names. `ship` writes `out.ll` and `fixed_rt.c`,
+  compiles the runtime to bitcode, and links both with `clang -O2` (`-mlink-bitcode-file`).
+  `--target=<triple>` cross-compiles, with `--sysroot=<dir>` and `--clang=<path>` overriding what
+  `WASI_SDK_PATH` gives; `wasm32-wasip1` is the WASI target.
+- **Toolchain:** `clang` on `PATH`. A wasm target needs wasi-sdk, whose clang carries the wasm32
+  builtins and whose sysroot is `share/wasi-sysroot`. The development machine has LLVM 23 and
+  wasi-sdk 25. Opaque pointers only.
   CI (`ubuntu-latest`) needs `clang`; to confirm in 4.0.M2. Tests that need `clang` fail loudly
-  when it is missing instead of being skipped, so CI cannot pass without running them.
+  when it is missing instead of being skipped, so CI cannot pass without running them. The wasm
+  suite is the exception: it runs when `WASI_SDK_PATH` or `WASI_SYSROOT` is set and `node` or
+  `wasmtime` is on `PATH`, and is skipped otherwise, because wasi-sdk is not part of the host
+  toolchain.
 - **Tests:**
   - `EmitSuite`: one small program per Core construct, compared on standard output.
   - `ExampleRunSuite`: golden standard output per example for a fixed standard input
     (`examples/golden/<name>.in`, `.out`).
-  - **Leak check in both:** allocations equal frees at exit. This checks RC insertion on every run.
+  - `WasmSuite`: the examples through `ship --target=wasm32-wasip1` and a WASI runtime, with the
+    same golden output; skipped when no wasi-sdk and runner are configured (§4.8).
+  - **Leak check in native runs:** allocations equal frees at exit. This checks RC insertion on every run.
   - Build products go under `target/`, never the system temporary directory.
 
 ### 4.9 Benchmarks and the baseline
