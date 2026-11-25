@@ -601,4 +601,7 @@ The question returns when packages from other authors are compiled with their lo
   choice "A").
 - The result of `parse` keeps the name `Parsed`; its error becomes a type of its own,
   `ParseError`, so that a program tells "out of range" from "not a number" without comparing
-  strings (owner's choice "A"). Being built.
+  strings (owner's choice "A"). Built: `data ParseError: Invalid, OutOfRange` with `Eq` and
+  `Show` ("not a number", "out of range"); `Parseable.parse` returns `is Result of (ParseError,
+  Self)`. The empty string is `Invalid` *(author's choice, no `Empty` variant)*; a `-` on an
+  unsigned type is `Invalid`; `Invalid` wins where both apply.
