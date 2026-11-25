@@ -540,7 +540,7 @@ the owner chose a real consumer in the backend, with no new pass ("B1"):
 **`props.lock` is trusted input (2026-11-25).** The compiler takes a `proved` line from the lock
 without calling the prover, so a line edited by hand from `refuted` to `proved` removes the check
 it guards: a `u8` sum of 100 and 200 then prints 44 and exits 0 (probe of the coordinator on
-`81a04af`). The owner accepts this for now: the lock is under version control, and a changed line
+`af6f267`). The owner accepts this for now: the lock is under version control, and a changed line
 shows in review (Rule P7.1.b). Considered and not built: a release build or CI job that proves
 every goal again without the lock; never reusing a recorded result; a check line over the file.
 The question returns when packages from other authors are compiled with their locks.

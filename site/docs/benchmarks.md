@@ -17,7 +17,7 @@ reuses, `dup`s and `drop`s.
 
 ## Runtime baseline
 
-This section summarises the run at commit `6348f9c`, after lists were
+This section summarises the run at commit `645863b`, after lists were
 built in order and trees node first. Its full tables, and the cache
 misses before and after, are in
 [`docs/baselines/runtime-2026-11-25-holes.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-11-25-holes.md).

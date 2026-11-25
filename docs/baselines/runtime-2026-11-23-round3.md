@@ -2,7 +2,7 @@
 
 Merged head after element ranges, layout, and traffic work; run by the coordinator.
 
-- Commit: `01d26e5`
+- Commit: `ed7a759`
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
 - Toolchain: clang version 23.1.6, `clang -O2` for the Fixed programs and for the C ones (`bench/runtime/c`)
 - Input: each program reads its sizes from standard input (`<program>.input`, one number a line), shown in the Input column.
@@ -87,5 +87,5 @@ Merged head after element ranges, layout, and traffic work; run by the coordinat
 
 The C versions (`bench/runtime/c`) build the structure where Fixed builds it and use a counted loop where Fixed fuses; each file says where it differs.
 Where the C versions allocate, glibc's `malloc` and `free` dominate their instructions.
-Freeing a whole list overflows glibc's per-thread cache of freed chunks, and each free past it costs about 300 instructions in coalescing (a `perf record` of `fresh_map` at `ae288a9` put 85–90% of the C cycles in `_int_malloc`, `free` and chunk merging).
+Freeing a whole list overflows glibc's per-thread cache of freed chunks, and each free past it costs about 300 instructions in coalescing (a `perf record` of `fresh_map` at `30f08e4` put 85–90% of the C cycles in `_int_malloc`, `free` and chunk merging).
 So the instruction ratio flatters Fixed's free lists: read the cycle and wall ratios.

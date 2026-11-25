@@ -8,7 +8,7 @@ The diagrams show the design specified in:
 - [`spec/compilation_model.md`](../../spec/compilation_model.md) (immediates, Rule CM3.5)
 - [`spec/effects.md`](../../spec/effects.md) (evidence vectors and fiber stacks)
 
-Each diagram also says what the compiler builds today. The statements were checked against the compiler at `ac2907f`. In the flowcharts, a solid box is built, and a dashed grey box is specified and not built; a box that is built in part says what is missing. Decisions cited as F1 to F6 are in [`docs/decisions/P6-resolution-round-2026-11-20.md`](../decisions/P6-resolution-round-2026-11-20.md), "Frame allocation: design points (2026-11-23)"; "round of 2026-11-24" refers to the last section of the same file. What each phase builds is tracked in [`docs/plans/implementation-plan.md`](../plans/implementation-plan.md), Phase 4.2.
+Each diagram also says what the compiler builds today. The statements were checked against the compiler at `7a6e07b`. In the flowcharts, a solid box is built, and a dashed grey box is specified and not built; a box that is built in part says what is missing. Decisions cited as F1 to F6 are in [`docs/decisions/P6-resolution-round-2026-11-20.md`](../decisions/P6-resolution-round-2026-11-20.md), "Frame allocation: design points (2026-11-23)"; "round of 2026-11-24" refers to the last section of the same file. What each phase builds is tracked in [`docs/plans/implementation-plan.md`](../plans/implementation-plan.md), Phase 4.2.
 
 ---
 
@@ -21,7 +21,7 @@ Ownership is governed by three interaction modes, in increasing order of commitm
 ```mermaid
 flowchart TD
     %% =========================================================================
-    %% Legend: solid boxes are built (compiler at ac2907f); dashed grey boxes are
+    %% Legend: solid boxes are built (compiler at 7a6e07b); dashed grey boxes are
     %% specified and not built. A box that is built in part says what is missing.
     %% =========================================================================
 
@@ -92,7 +92,7 @@ flowchart TD
 
         subgraph ColLend["read: LEND\nCaller lends | callee borrows"]
             direction TB
-            L_Universal["Borrowed parameter (Rules MM7.2, PR8.2):\n• Caller keeps ownership, callee only reads\n• RC operations: 0 at the call, in every class\n• Built for direct calls where some caller keeps the argument;\na loop borrows what it passes back borrowed;\na field read from a borrowed value is borrowed too (0c9ae65)\n• Closure code and table entries take ownership (Rules PR5.5, CM4.6),\nexcept the direct copies of a loop's known step (c532b0f)\n• Drop lists (Rule MM13.3): not built"]
+            L_Universal["Borrowed parameter (Rules MM7.2, PR8.2):\n• Caller keeps ownership, callee only reads\n• RC operations: 0 at the call, in every class\n• Built for direct calls where some caller keeps the argument;\na loop borrows what it passes back borrowed;\na field read from a borrowed value is borrowed too (0c2815a)\n• Closure code and table entries take ownership (Rules PR5.5, CM4.6),\nexcept the direct copies of a loop's known step (0ec464f)\n• Drop lists (Rule MM13.3): not built"]
         end
 
         subgraph ColGive["one: GIVE\nExclusively owned | callee takes"]
@@ -178,7 +178,7 @@ Static constants carry a count word holding the immortal sentinel. The runtime (
 
 ```mermaid
 flowchart TB
-    %% Legend: solid boxes are built (compiler and runtime at ac2907f); dashed grey boxes are
+    %% Legend: solid boxes are built (compiler and runtime at 7a6e07b); dashed grey boxes are
     %% specified and not built.
     subgraph ExecutionLane["One thread (fibers and lanes: not built)"]
         direction TB
@@ -280,7 +280,7 @@ Frame cells are not reused yet (F3), and an immediate has no cell to reuse.
 
 ```mermaid
 flowchart TD
-    %% Built (compiler at ac2907f), except the dashed grey box.
+    %% Built (compiler at 7a6e07b), except the dashed grey box.
     Op["A cell dies where a constructor of the same size is built:\nList.Cons(x, xs) rebuilt as List.Cons(f(x), ys)"]
     ClassCheck{"Where does the dying cell live?"}
     FrameCell["Frame cell: never reused today\n(reuse in place decided, F3, not built)"]
@@ -405,11 +405,11 @@ fn sum(numbers: is Folding of u64) -> u64 with Overflow =
     numbers.fold(0, (acc, x) -> acc + x)
 ```
 
-`sum(upto(10))` compiles to one loop that allocates nothing but the string it prints. With `--no-fusion` and `--stats`, the same program allocates the list's cells (checked at `ac2907f`: 12 heap allocations and 10 frame allocations, against 1 and 0 when fused).
+`sum(upto(10))` compiles to one loop that allocates nothing but the string it prints. With `--no-fusion` and `--stats`, the same program allocates the list's cells (checked at `7a6e07b`: 12 heap allocations and 10 frame allocations, against 1 and 0 when fused).
 
 ```mermaid
 flowchart TD
-    %% Dashed grey boxes: specified, not built (compiler at ac2907f).
+    %% Dashed grey boxes: specified, not built (compiler at 7a6e07b).
     S1["1. The program\nsum(upto(10)) where sum folds its parameter:\nnumbers.fold(0, (acc, x) -> acc + x)"]
     S2["2. Representation selection (M11): not built\nA stand-in gives one default per capability classification;\nimmediates are built: acc and x are u64 in slots, no cell"]
     S3["3. Fusion (Rule 7.4.b.1, backend/Fusion.scala)\nsum is inlined at the call with the fresh upto(10),\nthe unfold and the fold become one loop: no list is built.\nUnfused (--no-fusion): list cells, step called directly (Steps)"]

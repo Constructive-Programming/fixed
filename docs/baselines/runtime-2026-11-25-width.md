@@ -6,8 +6,8 @@ know (`Maybe of A`) by the witnesses of those arguments, so such an instance is 
 and baseline versions alike, and one reachable baseline version no longer makes every parameterised
 instance a cell (P6, round of 2026-11-24, item 13).
 
-- Base: `0d11b59`; new: the branch, uncommitted at measurement, same machine, same run.
-- Checked again after the rebase onto `4708366` (prelude `ParseError`), base `4708366` against the
+- Base: `524098c`; new: the branch, uncommitted at measurement, same machine, same run.
+- Checked again after the rebase onto `bd9aa84` (prelude `ParseError`), base `bd9aa84` against the
   rebased branch, for `pairs`, `generic_sum`, `points` and `acc_loop` in both modes: the same
   differences in instructions (within 15), allocations and witness calls as in the table below.
 - Instructions and cycles: user space, the whole process, the least of 3 runs, by
@@ -80,7 +80,7 @@ constant (the larger runtime's start-up); no program gets worse.
 ## The kind test before `dup` and `drop` (owner's choice "A")
 
 A `dup` or `drop` through a witness now loads the witness's `kind` and calls nothing for an
-immediate. Base: `ba20674` (the width witnesses); new: the change, same machine, least of 3 runs.
+immediate. Base: `d611f76` (the width witnesses); new: the change, same machine, least of 3 runs.
 In the default mode every program runs within 25 instructions of the base and no counter moves.
 With `--no-specialise` every program runs the same instructions (within 10) except `generic_sum`,
 536.3 M to 512.3 M (488.3 M before the width witnesses: the remaining 24 M are one test and branch
@@ -99,7 +99,7 @@ benchmarks moves, in either mode.
 ## Reuse guarded by the witness (owner's choice (a))
 
 A constructor of an open instance pairs with a dead value by payload slots, as at known types, and
-the token is taken only where the dead value's witness says cell (`fx_reuse_open`). Base `4044812`
+the token is taken only where the dead value's witness says cell (`fx_reuse_open`). Base `4fdda59`
 against the change, least of 3 runs: every benchmark, `generic_chain` included, runs within 13
 instructions of the base in both modes, and no counter moves. Test programs, allocations / reuses
 without a test / tests passed / failed, `--no-specialise` (before the width witnesses → with them →

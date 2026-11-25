@@ -64,7 +64,7 @@ The counters (allocations, reuses, `dup`s, `drop`s) are those of the holes basel
 (`runtime-2026-11-25-scalar.md`). Every builder with holes in these programs is proved unable to
 abort (`Aborts.total`) and writes no marker; `fail_chain`, the one program that aborts, builds no
 hole. Instructions, default mode, the least of 3 runs of the counter `run.sh` takes as `PC`, before
-(`6d344aa`, the commit before the change) and after (`45435dd`):
+(`b77049b`, the commit before the change) and after (`45435dd`):
 
 | Program | Before (M) | After (M) | Change |
 |---|---:|---:|---:|

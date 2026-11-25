@@ -4,7 +4,7 @@ The pilot of `cats-eo` idioms in the compiler (`docs/plans/implementation-plan.m
 measured each derived optic against the code it would replace, by the library's own principle:
 an optic costs no more than the code written by hand.
 
-- Base commit: `38cc438`. `cats-eo` and `cats-eo-generics` 1.3.0 (built with Scala 3.9.0), Scala
+- Base commit: `31d7f90`. `cats-eo` and `cats-eo-generics` 1.3.0 (built with Scala 3.9.0), Scala
   3.10.1, JDK 25.0.5. Load average 11 to 19 (other agents were building), so times carry ±20% and
   allocation per operation (`-prof gc`, `gc.alloc.rate.norm`) decides.
 - Micro-benchmarks were throwaway JMH classes in `bench/` (one fork, 5 × 1 s), not kept.

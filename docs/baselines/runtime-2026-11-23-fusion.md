@@ -6,7 +6,7 @@ and against the same commit with `--no-fusion`.
 
 - Commits: `5365740` (fusion, and the `Rc` fault review found), and this report, on a branch; on
   `main` they are `2a1baed` and `b3d377c`. The section "Consumers: a fold of a parameter" is
-  `bfef8fe` on `main`.
+  `0eb2f4f` on `main`.
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S; `clang -O2`
 - Instructions: median of 5 runs (deterministic up to a few dozen). Cycles: minimum of 5 interleaved
   runs, read from the CPU's counters. Allocations and peak RSS: `FIXED_RT_STATS=1`. The base

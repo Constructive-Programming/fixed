@@ -3,7 +3,7 @@
 Owner's decision: round of 2026-11-24, item 18 (`docs/decisions/P6-resolution-round-2026-11-20.md`):
 condition 1 of Rule 7.4.b.1 takes the wording proposed in
 `docs/baselines/runtime-2026-11-23-fusion.md`, generic consumers and transformers included. That
-wording is now condition 1 (`spec/type_system.md`). Base: `0d11b59`.
+wording is now condition 1 (`spec/type_system.md`). Base: `524098c`.
 
 - Machine: AMD RYZEN AI MAX+ 395, `clang -O2`; the machine was loaded (load average 10 to 14), so
   cycles carry noise. Instructions are exact (`/var/tmp/fixed-hdr/tools/pc`), allocations from a
@@ -89,7 +89,7 @@ transformers (`twice` calls `through` twice) into a generic `checksum`.
 | new, `--no-specialise` | 60.20 | 33.0 | 5 | 2,836 |
 | C | 66.20 | 36.7 | — | — |
 
-Measured again on `eb535b1` (width witnesses) with the combined compiler: 60.20 M instructions
+Measured again on `76b1eca` (width witnesses) with the combined compiler: 60.20 M instructions
 in both modes, 32.9 M cycles (load 10); 5 cells, by default 3 on the heap and 2 in frames.
 
 ## Not built

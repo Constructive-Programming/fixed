@@ -1,6 +1,6 @@
 # Fixed Compiler — Phase 3: Type Checker (Implementation Plan)
 
-**Status:** Part A functionally complete (M1–M5); M5 perf checkpoint open — see `docs/Phase3Conformance.md`. Part B: M6, M7 and M10 done (`phase-3.1-capability-closure.md`, `phase-3.2-effects.md`, `phase-3.4-qtt.md`); M9 in part (the static prover, `implementation-plan.md` Phase 4.2, item 29); M8' in part (nested-pattern exhaustiveness by the pattern matrix, `841f1ab`; handler coverage as `T018`; not the refinement-aided check); M11 not started
+**Status:** Part A functionally complete (M1–M5); M5 perf checkpoint open — see `docs/Phase3Conformance.md`. Part B: M6, M7 and M10 done (`phase-3.1-capability-closure.md`, `phase-3.2-effects.md`, `phase-3.4-qtt.md`); M9 in part (the static prover, `implementation-plan.md` Phase 4.2, item 29); M8' in part (nested-pattern exhaustiveness by the pattern matrix, `44b932a`; handler coverage as `T018`; not the refinement-aided check); M11 not started
 **Scope:** Scala 3 implementation of the typer pipeline. Untyped AST (Phase 2 output) → typed AST → typed AST refined by capability closure / effect inference / quantity check / representation selection.
 **Prerequisite:** Phase 2 + 2.1 complete (parser produces a usable AST with diagnostics, gap nodes, and trivia for every `examples/*.fixed`, even on syntactically broken input).
 **Reference:** `docs/references/scala3-compiler-reference.md` §4 (typer pipeline) and §5.4 (recheck pattern). Read both end-to-end before starting M1.

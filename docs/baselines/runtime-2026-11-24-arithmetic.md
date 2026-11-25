@@ -1,13 +1,13 @@
 # Runtime baseline, 2026-11-24: the arithmetic effects
 
 The arithmetic effects `Overflow` and `DivideByZero` (`spec/effects.md` §3.6) as built, against the
-working branch they are rebased on (`f08fa29`: the eighteen benchmarks that read their sizes from
+working branch they are rebased on (`675bd2c`: the eighteen benchmarks that read their sizes from
 input, with C versions).
 
 - Commits: the effects, removal by proof and the programs; handlers, members without effects and
-  removal of unused declared effects; the rebase onto `f08fa29` with stage 4 redone; this report.
-  On `main`: `d2c0562`, `ee6c962`, `9c0ed0a` (this report), `3505290` (stage 4 redone, the report
-  rewritten), and `38c6852` (a fork step with a checked operation is impure).
+  removal of unused declared effects; the rebase onto `675bd2c` with stage 4 redone; this report.
+  On `main`: `8f63642`, `9f5c786`, `260735c` (this report), `e3c7987` (stage 4 redone, the report
+  rewritten), and `3a13d86` (a fork step with a checked operation is impure).
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S; `clang -O2`.
 - Both sides measured with `bench/runtime/run.sh 5` in one session: instructions and cycles in user
   space, the least of 5 runs; ×C is the Fixed number over the C one, from the same run. The C
@@ -122,7 +122,7 @@ A `let` of a builder or transformer that may abort (a checked operation, `Fusion
 site unfused, since fused it would run after the caller's earlier effects; a division whose divisor
 is proved cannot abort and stays fusible (pinned by `checkedLet` and `provedLet`).
 
-Sites that lose fusion against `f08fa29`, and why:
+Sites that lose fusion against `675bd2c`, and why:
 
 | site | unproved operation | why | premise that would prove it |
 |---|---|---|---|
@@ -148,7 +148,7 @@ the conditions of `if` branches already there. None of the lost sites above need
 
 ## Benchmarks
 
-Before: `f08fa29`. After: this branch. The C versions are the same in both columns of ×C (each run
+Before: `675bd2c`. After: this branch. The C versions are the same in both columns of ×C (each run
 measures them again); they do no overflow checking.
 
 | Program | Build | Instr. (M) before → after | ×C before → after | Cycles (M) before → after | ×C before → after | Checked / unchecked | Fused sites |

@@ -1,8 +1,8 @@
 # Runtime baseline, 2026-11-24, ranges
 
 The element premise of the range prover (`spec/effects.md` Rule E3.6.d, item 4), against the
-`final` measurement of 2026-11-23 (commit `38c6852`, the arithmetic
-effects as built). Produced by `NAME=ranges bench/runtime/run.sh 5` at commit `c2e6b04` (the
+`final` measurement of 2026-11-23 (commit `3a13d86`, the arithmetic
+effects as built). Produced by `NAME=ranges bench/runtime/run.sh 5` at commit `3632db7` (the
 machine's clock read 2026-11-23). Load average 2.7 at the start, up to 5.7 during the run (other
 agents at work; 16 cores, 32 threads): instructions are exact; cycles and wall time vary, most for
 memory-bound programs.
@@ -41,7 +41,7 @@ memory-bound programs.
 | `fresh_map` | default | 546.4 → 40.2 | 16.46 → 1.21 | 104.9 → 32.3 | 3.25 → 1.00 | 4,000,205 → 5 |
 | `fresh_map` | `--no-specialise` | 564.4 → 40.2 | 17.01 → 1.21 | 109.8 → 32.3 | 3.40 → 1.00 | 4,000,205 → 5 |
 
-Against `f08fa29`, before the arithmetic effects: both are back to 32.3 M cycles; in instructions
+Against `675bd2c`, before the arithmetic effects: both are back to 32.3 M cycles; in instructions
 `list_pipeline` is 1 M below (37.2 M) and `fresh_map` 7 M (21%) above (33.2 M), the accumulator's
 checks.
 
@@ -69,7 +69,7 @@ unchanged in `--no-specialise`), load.
 
 The runtime benchmarks of `bench/runtime` in each build mode, and the same algorithms in C.
 
-- Commit: `c2e6b04`
+- Commit: `3632db7`
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
 - Toolchain: clang version 23.1.6, `clang -O2` for the Fixed programs and for the C ones (`bench/runtime/c`)
 - Input: each program reads its sizes from standard input (`<program>.input`, one number a line), shown in the Input column.

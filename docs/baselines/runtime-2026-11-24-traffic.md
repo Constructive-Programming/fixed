@@ -1,13 +1,13 @@
 # Runtime baseline, 2026-11-24, traffic
 
 The runtime benchmarks of `bench/runtime` in each build mode, and the same algorithms in C, after
-three changes on top of the layout and range work (`767c3cf`): `0c9ae65` (borrowing in loops and
-of fields of borrowed values), `c532b0f` (direct calls of a loop's known closure, `Steps`) and
-`e004325` (a guard against mismatched direct calls, no effect on the code). Measured at load
-average 3.6 to 4.5 (other agents running); compared with the `final` measurement of 2026-11-23 (commit `38c6852`) and with
+three changes on top of the layout and range work (`8dd8372`): `0c2815a` (borrowing in loops and
+of fields of borrowed values), `0ec464f` (direct calls of a loop's known closure, `Steps`) and
+`5d73ab4` (a guard against mismatched direct calls, no effect on the code). Measured at load
+average 3.6 to 4.5 (other agents running); compared with the `final` measurement of 2026-11-23 (commit `3a13d86`) and with
 `runtime-2026-11-24-layout.md` and `-ranges.md` (the base without these changes).
 
-- Commit: `e004325`
+- Commit: `5d73ab4`
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
 - Toolchain: clang version 23.1.6, `clang -O2` for the Fixed programs and for the C ones (`bench/runtime/c`)
 - Input: each program reads its sizes from standard input (`<program>.input`, one number a line), shown in the Input column.
@@ -85,11 +85,11 @@ average 3.6 to 4.5 (other agents running); compared with the `final` measurement
 | `temps` | 2.1 | 2.47 | 78.2 | 3.69 | 11.0 | 2.41 | 2508 | 3 | 0 / 0 / 0 | 3 | 0 | 5 | 1 |
 | `tree_twice` | 57.8 | 1.39 | 387.3 | 0.50 | 244.0 | 1.50 | 79988 | 2000006 | 0 / 0 / 1000000 | 2000006 | 6000001 | 10000017 | 3000001 |
 
-## Where the instructions went (before, at `8388e5c`)
+## Where the instructions went (before, at `5eceb88`)
 
 Measured with a user-space counter of instructions, cycles, branch misses and front-end stalls
-(`pc`, the counter `run.sh` uses when `perf` cannot count), the `--stats` counters and the emitted IR. `8388e5c` builds
-the same code as `38c6852`, at which the `final` measurement was taken (its numbers match).
+(`pc`, the counter `run.sh` uses when `perf` cannot count), the `--stats` counters and the emitted IR. `5eceb88` builds
+the same code as `3a13d86`, at which the `final` measurement was taken (its numbers match).
 
 - `generic_sum` (321.6 M instructions, 16.0 M `dup`s, 16.1 M `drop`s): the folds of `total` and
   `above` called `List.foldLeft`, which owns its list. `total` `dup`ed the list it borrows. Each
@@ -114,12 +114,12 @@ the same code as `38c6852`, at which the `final` measurement was taken (its numb
 
 ## What changed
 
-1. **Borrowing in loops** (`0c9ae65`): a counted field read from a borrowed value is borrowed too
+1. **Borrowing in loops** (`0c2815a`): a counted field read from a borrowed value is borrowed too
    (`Rc.lentFields`), counted only where it is consumed; a loop borrows a parameter when every self
    call in tail position passes back a borrowed value there (`Consume.inLoop`); an argument the
    caller itself borrows counts as alive after the call, like one the caller uses later
    (`Consume.grow`); a parameter with an exclusive part stays owned.
-2. **Known steps** (`c532b0f`): a loop given a closure built at the call (its code known), which it
+2. **Known steps** (`0ec464f`): a loop given a closure built at the call (its code known), which it
    only calls or hands on, is specialised to that code (named `g@k:code` in the IR) and calls a
    typed copy of the lambda's body (`code@direct`) directly: clang inlines it, and the closure's
    environment is borrowed, or removed when unused. The layer a list `unfold`'s step returns then
@@ -146,7 +146,7 @@ tree on its first traversal. Against `Steps` alone (measured before the rebase, 
 27.0 → 27.7 M in this run). `fresh_map` and `list_pipeline` fuse after the range work (5
 allocations, 1.00 and 1.03 × C, as in `runtime-2026-11-24-ranges.md`): `Steps` changes nothing there.
 
-## Before (`final`, `38c6852`) and after, default mode
+## Before (`final`, `3a13d86`) and after, default mode
 
 | Program | before instr (M) | after instr (M) | before cycles ×C | after cycles ×C | before dups | after dups |
 |---|---:|---:|---:|---:|---:|---:|
@@ -163,7 +163,7 @@ allocations, 1.00 and 1.03 × C, as in `runtime-2026-11-24-ranges.md`): `Steps` 
 
 `generic_sum --no-specialise`: 493.7 →
 493.0 M instructions, 3.35 → 3.21 × C cycles: its folds go through the `Folding` table (see below).
-Against the `final` measurement at `38c6852`, no program of the 18, in either mode,
+Against the `final` measurement at `3a13d86`, no program of the 18, in either mode,
 regressed in instructions, allocations, `dup`s, `drop`s or witness calls. Cycles: every program is
 better or within 0.01 ×C (`points` 0.42 → 0.43 and `rbset` 1.60 → 1.61 by default, `temps`
 2.40 → 2.41 with `--no-specialise`); `strings` rose 175.1 → 178.1 M cycles (+1.7%) while its C

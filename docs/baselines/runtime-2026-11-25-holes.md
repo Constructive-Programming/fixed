@@ -2,7 +2,7 @@
 
 The runtime benchmarks after holes (F6, decision 15): lists built in order, trees node first (spec/memory_management.md §7.1), against docs/baselines/runtime-2026-11-23-round3.md. Load average about 14 on 32 cores during the run: instructions and counts are exact, cycles and wall time carry some noise.
 
-- Commit: `6348f9c`
+- Commit: `645863b`
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
 - Toolchain: clang version 23.1.6, `clang -O2` for the Fixed programs and for the C ones (`bench/runtime/c`)
 - Input: each program reads its sizes from standard input (`<program>.input`, one number a line), shown in the Input column.
@@ -82,7 +82,7 @@ The runtime benchmarks after holes (F6, decision 15): lists built in order, tree
 
 ## Holes: memory behaviour before and after
 
-Before: commit `38cc438`; after: `6348f9c`. The same binaries side by side, `perf stat`
+Before: commit `31d7f90`; after: `645863b`. The same binaries side by side, `perf stat`
 (user space, hardware events of the AMD RYZEN AI MAX+ 395: `cache-misses` are misses of the
 last level, `L1-dcache-load-misses` of the first) and `valgrind --tool=cachegrind --cache-sim=yes`
 (its simulated D1 and LL, no prefetcher). Millions; the least of 3 runs for `perf`, under the same

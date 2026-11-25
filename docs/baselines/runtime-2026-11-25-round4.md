@@ -2,7 +2,7 @@
 
 Merged head after the round of four agents (fixpoint of typing and proving, holes, scalar replacement, small items); run by the coordinator.
 
-- Commit: `81a04af` (with local changes)
+- Commit: `af6f267` (with local changes)
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
 - Toolchain: clang version 23.1.6, `clang -O2` for the Fixed programs and for the C ones (`bench/runtime/c`)
 - Input: each program reads its sizes from standard input (`<program>.input`, one number a line), shown in the Input column.
