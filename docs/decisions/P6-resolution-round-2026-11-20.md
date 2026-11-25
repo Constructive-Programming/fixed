@@ -599,3 +599,6 @@ The question returns when packages from other authors are compiled with their lo
 - The five helpers with one caller that the sweep kept for the score (`heap_chunk_new`,
   `release_children_but_last`, `is_line_end`, `shortest_e`, `Memory.selfCalls`) stay (owner's
   choice "A").
+- The result of `parse` keeps the name `Parsed`; its error becomes a type of its own,
+  `ParseError`, so that a program tells "out of range" from "not a number" without comparing
+  strings (owner's choice "A"). Being built.
