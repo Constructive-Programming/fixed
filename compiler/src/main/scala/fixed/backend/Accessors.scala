@@ -62,6 +62,9 @@ private[backend] trait Accessors:
       val _ = done.add(g)
       g
 
+  /** Whether `t` is the slot of an open instance. */
+  protected def isOpen(t: CType): Boolean = openOf(t).isDefined
+
   /** The instance whose witness is `t`'s, with that witness, if `t` is the slot of an open instance. */
   private def openOf(t: CType): Option[(Var, Instance)] =
     t match

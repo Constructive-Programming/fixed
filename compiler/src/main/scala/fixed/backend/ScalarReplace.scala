@@ -46,9 +46,14 @@ private[backend] trait ScalarReplace:
       case Expr.Ret(a)       => Some(a)
       case _                 => None
 
-  /** The cells `e` builds, by variable: constructors with fields, outside immediates. */
+  /** The cells `e` builds, by variable: constructors with fields, outside immediates; an open
+    * instance's too ([[Accessors]]), which is a cell or an immediate as its witness says: the pass
+    * runs before its accessors are expanded and does not depend on its layout.
+    */
   private def cells(e: Expr): Map[Var, Rhs.Con] =
-    Core.lets(e).collect { case (x, c @ Rhs.Con(_, fs)) if fs.nonEmpty && x.ctype.boxed => x -> c }.toMap
+    Core.lets(e).collect {
+      case (x, c @ Rhs.Con(_, fs)) if fs.nonEmpty && (x.ctype.boxed || isOpen(x.ctype)) => x -> c
+    }.toMap
 
   /** Whether every use of `v` in `e` only reads it: a field read, a `match`, or an argument of a
     * parameter that a reader of `readers` only reads.

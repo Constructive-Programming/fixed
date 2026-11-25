@@ -88,3 +88,10 @@ per immediate `dup` or `drop`, 12,040,002 of them, which clang removed whole whe
 witness reached `total` and `above`). Witness calls now count references only: 1 or 2 per program
 (the `Parsed` read from the input), `closures` 3,200,018 (its closures, references). Allocations
 and reuses do not move.
+
+## Scalar replacement of open instances (owner's choice (c))
+
+A constructor of an open instance that its function only reads is no longer built
+(`spec/memory_management.md` Rule MM3.4). `poly_recursion`: 27 to 21 allocations by default, 29 to
+23 with `--no-specialise`, as before the width witnesses. No allocation or reuse counter of the 19
+benchmarks moves, in either mode.

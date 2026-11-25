@@ -5,6 +5,9 @@ import java.nio.file.Path
 /** Values laid out by their type's witness (Rules CM4.1, CM3.7, [[Accessors]]), run in every mode. */
 class WidthSuite extends munit.FunSuite, EmitHarness:
 
+  private def read(n: String, ext: String) =
+    java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", s"$n.$ext"))
+
   /** `modes/param_imm_loop` at a clone budget of 2 too, and `modes/param_imm_generic` at 16, where
     * clones and baseline versions meet the same instances of parameterised types: one layout
     * everywhere ([[Accessors]]). The loop allocates its printed line only: its 100,000 steps' tuples
@@ -15,8 +18,6 @@ class WidthSuite extends munit.FunSuite, EmitHarness:
     */
   test("a parameterised immediate crosses between clones and baseline versions with one layout (Rule CM3.7)"):
     val (tight, mixed) = (Mode(budget = 2), Mode(budget = 16))
-    val read = (n: String, ext: String) =>
-      java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", s"$n.$ext"))
     val loop =
       check("param_imm_loop", read("param_imm_loop", "fixed"), read("param_imm_loop", "expected"), in = modes :+ tight)
     (modes :+ tight).foreach(m => assertEquals((loop(m)("allocs"), loop(m)("frame_allocs")), (1L, 0L), m))
@@ -42,3 +43,10 @@ class WidthSuite extends munit.FunSuite, EmitHarness:
     val plain = ir("generic", src, Mode.NoSpecialise)
     assert(plain.contains("call i64 @\"fx_u_last\"(ptr @fx_w_ref,"), plain)
     assert(plain.contains("call i64 @\"fx_u_last\"(ptr @fx_w_imm1,"), plain)
+
+  /** `modes/poly_recursion`'s `leaves` binds `(a, a)`, an open instance its baseline version never
+    * reads: it is not built ([[ScalarReplace]]), so `leaves`' 6 calls allocate nothing.
+    */
+  test("an open instance that is only read is not built (Rule MM3.4)"):
+    val counts = check("poly_recursion", read("poly_recursion", "fixed"), read("poly_recursion", "expected"))
+    assertEquals((counts(Mode.Default)("allocs"), counts(Mode.NoSpecialise)("allocs")), (21L, 23L))
