@@ -636,10 +636,12 @@ The question returns when packages from other authors are compiled with their lo
   transformers fuse in every mode, and the memory report lists a fold that stays unfused with
   its reason.
 - All warnings get codes of the form `W…` (owner's choice "C" on the code of the `clone` notice):
-  `E081`, `E092` and `T021` are renamed beside `W111`. Being built.
+  `E081`, `E092` and `T021` are renamed beside `W111`. Built: `W081`, `W092`, `W021`; a code is `W…`
+  exactly when it is only ever a warning; `T005` keeps its code, as it is also reported as an error.
 - Every diagnostic of every command goes to the standard error; the standard output keeps what
   was asked for (the line of the props, the reports of `--explain-memory` and
-  `--explain-effects`) (owner's choice "A"). Being built.
+  `--explain-effects`) (owner's choice "A"). Built; the summary line of `fixed <file>…` stays on the
+  standard output, as the result that check is run for *(author's choice)*.
 - The `eo` repository stays the owner's alone: no agent works there; the fixes for issues 169 to
   172 are being prepared by the owner's side. `Plated` and the capability syntax wait here for a
   release of the library that has them.
