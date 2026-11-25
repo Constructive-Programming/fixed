@@ -111,7 +111,7 @@ class VersionSuite extends munit.FunSuite:
   /** Each `Cons(order, tail)` that `unfold` builds keeps its tail part exclusive, and its element
     * too: `map` calls its function directly ([[Steps]]), and that function rebuilds each `Order`,
     * so `map`'s clone for both parts is requested. It is unused: `map` of a list is a loop whose
-    * step (`Generated.loopStep`) builds the cell reusing `x` before the call that takes `x`'s tail,
+    * step (`Generated.inOrder`) builds the cell reusing `x` before the call that takes `x`'s tail,
     * and `Demands` takes that tail as overlapping the reused cell, so no clone of the loop takes `x`
     * exclusive; each cell is reused after an `rc == 1` test.
     */

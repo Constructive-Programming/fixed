@@ -439,19 +439,21 @@ private[backend] trait Fusion:
         val ps = (seed -> s.seed) :: caps
         val self = declaredSelf(s.data)
         val body = layer(s, seed) { (tag, fs) =>
-          val declared = declaredFields(s.data)(tag)
+          val declared = fs.zip(declaredFields(s.data)(tag))
+          val child =
+            (a: Atom) => bound(Rhs.Call(name, ps.map((p, _) => if p == seed then a else p), runtime = false), s.rt)
           def go(rest: List[(Atom, Type)], done: List[Atom]): Expr =
             rest match
-              case Nil if s.kind == Kind.Unfold =>
-                val node = typed(fresh("r", s.rt), Type.TypeRef(s.data, s.args), Span.NoSpan)
-                Expr.Let(node, Rhs.Con(tag, done.reverse), Expr.Ret(node))
               case Nil                 => apply(s.consumer(tag), done.reverse, s.rt)(value(_)(Expr.Ret(_)))
-              case (a, `self`) :: more =>
-                bound(Rhs.Call(name, ps.map((p, _) => if p == seed then a else p), runtime = false), s.rt)(r =>
-                  go(more, r :: done)
-                )
-              case (a, _) :: more => go(more, a :: done)
-          go(fs.zip(declared), Nil)
+              case (a, `self`) :: more => child(a)(r => go(more, r :: done))
+              case (a, _) :: more      => go(more, a :: done)
+          if s.kind == Kind.Unfold then
+            nodeFirst(
+              tag,
+              declared.map((a, d) => if d == self then Right(child(a)) else Left(a)),
+              Type.TypeRef(s.data, s.args)
+            )
+          else go(declared, Nil)
         }
         List((name, ps, body))
     Option.when(parts.forall((_, ps, body) => (Core.freeVars(body) -- ps.map(_._1)).isEmpty)) {

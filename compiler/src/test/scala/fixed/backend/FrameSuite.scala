@@ -254,6 +254,37 @@ class FrameSuite extends munit.FunSuite:
       assert(!more.scoped("make#frame"))
   }
 
+  /** A cell a function only reads goes on its frame; the same cell with a hole (`Rhs.Hole`,
+    * `spec/memory_management.md` §7.1) stays on the heap: a frame cell holds no reference it would
+    * owe a drop, and a hole may be filled with one.
+    */
+  test("a cell with a hole is never a frame cell"):
+    val List(c, h, u, x, r, o) =
+      List(
+        "c" -> CType.Boxed,
+        "h" -> CType.Hole,
+        "u" -> CType.Unit,
+        "x" -> CType.Boxed,
+        "r" -> CType.Unit,
+        "o" -> CType.Boxed
+      )
+        .map[Atom.Var](Atom.Var(_, _))
+    val read = Expr.Let(x, Rhs.Field(c, 0), Expr.Ret(Atom.UnitC))
+    val names = Map(false -> "plain", true -> "holed")
+    def fn(holed: Boolean) =
+      val cell = (field: Atom) => (body: Expr) => Expr.Let(c, Rhs.Con(1, List(field)), body)
+      val body =
+        if !holed then cell(Atom.StrC("s"))(read)
+        else
+          val fill = Expr.Let(h, Rhs.Hole(c, 0), Expr.Let(u, Rhs.Fill(h, Atom.StrC("s")), read))
+          Expr.Let(o, Rhs.Call("fx_hole", Nil, runtime = true), cell(o)(fill))
+      Fn(names(holed), Nil, CType.Unit, body)
+    val calls =
+      names.values.foldRight(Expr.Ret(Atom.UnitC): Expr)((f, e) => Expr.Let(r, Rhs.Call(f, Nil, runtime = false), e))
+    val a = Backend.analyseCore(List(Fn("main", Nil, CType.Unit, calls), fn(holed = false), fn(holed = true)))
+    val p = Frames(Consume(a)._1, a.memory)
+    assert(places(p, "plain") && !places(p, "holed"), p.bumped)
+
   /** The checked unit of the program at `path`. */
   private def unit(path: Path) = Native.compiled(path.getFileName.toString, Files.readString(path))
 

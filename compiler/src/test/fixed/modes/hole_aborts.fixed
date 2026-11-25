@@ -1,0 +1,109 @@
+// Builders that abort part way (`spec/memory_management.md` §7.1, F6 and decision 15): a list's
+// `unfold` and `map` build in order, each cell left with its tail a hole until the next is known;
+// a tree's `unfold` (its step inlined) and `map` build a node before its children. A step or
+// function that performs `Fail`, or overflows under a handler, part way: what was built is dropped
+// from its first cell or node, the hole that is left frees nothing, and nothing leaks (the checked
+// build's counters), when the first step aborts, the second, or a later one. Elements are numbers,
+// strings (a reference hole) and `bool`s (a narrow one). A tree's `map` whose function returns a
+// shared value: the node built first is not owned exclusively in that field, so a reuse through
+// it tests the count (the checked build stops on a wrong exclusive reuse). Each list and tree is
+// read twice, so none is fused.
+use std.io.Console
+
+data Tree of A:
+    Tip
+    Bin(left: Tree of A, value: A, right: Tree of A)
+
+fn check(i: u64, bad: u64) -> u64 with Fail of String =
+    if i == bad:
+        Fail.fail("bad")
+    else:
+        i
+
+fn total(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)
+
+fn sum(t: Tree of u64) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)
+
+fn upto(n: u64) -> List of u64 with Overflow = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn heap(n: u64) -> Tree of u64 with Overflow = Tree.unfold(0, (i) -> if i >= n: Tree.Tip else: Tree.Bin(2 * i + 1, i, 2 * i + 2))
+
+fn listUnfold(n: u64, bad: u64) -> u64 with Fail of String + Overflow =
+    let xs = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(check(i, bad), i + 1))
+    total(xs) + total(xs)
+
+fn listMap(xs: List of u64, bad: u64) -> u64 with Fail of String + Overflow =
+    let ys = xs.map((x) -> check(x, bad))
+    total(ys) + total(ys)
+
+fn listOverflow(xs: List of u64, k: u64) -> u64 with Overflow =
+    let ys = xs.map((x) -> x * k)
+    total(ys) + total(ys)
+
+fn treeUnfold(n: u64, bad: u64) -> u64 with Fail of String + Overflow =
+    let t = Tree.unfold(0, (i) -> if i >= n: Tree.Tip else: Tree.Bin(2 * i + 1, check(i, bad), 2 * i + 2))
+    sum(t) + sum(t)
+
+fn treeMap(t: Tree of u64, bad: u64) -> u64 with Fail of String + Overflow =
+    let u = t.map((v) -> check(v, bad))
+    sum(u) + sum(u)
+
+fn treeOverflow(t: Tree of u64, k: u64) -> u64 with Overflow =
+    let u = t.map((v) -> v * k)
+    sum(u) + sum(u)
+
+fn guarded(which: u64, n: u64, bad: u64) -> u64 with Overflow =
+    handle (if which == 0: listUnfold(n, bad) else: if which == 1: listMap(upto(n), bad) else: if which == 2: treeUnfold(n, bad) else: treeMap(heap(n), bad)):
+        Fail.fail(_) => 999
+        return(v) => v
+
+fn wrapped(which: u64, n: u64, k: u64) -> u64 =
+    handle (if which == 0: listOverflow(upto(n), k) else: treeOverflow(heap(n), k)):
+        Overflow.overflow() => 777
+        return(v) => v
+
+fn words(t: Tree of u64, bad: u64) -> String with Fail of String =
+    let u = t.map((v) -> check(v, bad).show())
+    u.fold(() -> "", (l, v, r) -> l.concat(v).concat(r)).concat(u.fold(() -> ".", (l, _, r) -> l.concat(r)))
+
+fn spoken(xs: List of u64, bad: u64) -> String with Fail of String =
+    let ys = xs.map((x) -> check(x, bad).show())
+    ys.fold("", (a, y) -> a.concat(y)).concat(ys.fold("", (a, _) -> a.concat(".")))
+
+fn evens(t: Tree of u64) -> u64 with Overflow =
+    let u = t.map((v) -> v % 2 == 0)
+    u.fold(() -> 0, (l, e, r) -> l + r + (if e: 1 else: 0)) + u.fold(() -> 0, (l, _, r) -> l + r + 1)
+
+fn said(which: u64, bad: u64) -> String with Overflow =
+    handle (if which == 0: words(heap(7), bad) else: spoken(upto(7), bad)):
+        Fail.fail(e) => e
+        return(v) => v
+
+data L:
+    E
+    C(h: u64, t: L)
+
+fn bump(xs: L) -> L with Overflow =
+    match xs:
+        L.C(h, t) => L.C(h + 1, t)
+        L.E => L.E
+
+fn head(xs: L) -> u64 =
+    match xs:
+        L.C(h, _) => h
+        L.E => 0
+
+fn main() -> () with Console + Overflow =
+    let cases = [0, 1, 2, 3]
+    Console.printLine(cases.fold("", (s, w) -> s.concat(guarded(w, 20, 30).show()).concat(" ").concat(guarded(w, 20, 13).show()).concat(" ")))
+    Console.printLine(cases.fold("", (s, w) -> s.concat(guarded(w, 20, 0).show()).concat(" ").concat(guarded(w, 20, 1).show()).concat(" ")))
+    Console.printLine(wrapped(0, 20, 2).show().concat(" ").concat(wrapped(0, 20, 1000000000000000000).show()))
+    Console.printLine(wrapped(1, 20, 2).show().concat(" ").concat(wrapped(1, 20, 1000000000000000000).show()))
+    Console.printLine([0, 1].fold("", (s, w) -> s.concat(said(w, 9)).concat(" ").concat(said(w, 0)).concat(" ").concat(said(w, 3)).concat(" ")))
+    Console.printLine(evens(heap(20)).show())
+    let one = L.C(1, L.E)
+    let t = heap(3).map((_) -> one)
+    let f = match t:
+        Tree.Bin(_, v, _) => bump(v)
+        Tree.Tip => L.E
+    Console.printLine(head(f).show().concat(" ").concat(head(one).show()))

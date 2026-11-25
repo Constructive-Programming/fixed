@@ -44,7 +44,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * call: 2 in the benchmarks whose input has two lines, 1 in `acc_loop`, `bintrees`, `inversions`,
     * `rbset`, `strings`, `temps` and `tree_twice`.
     *
-    * Fused sites ([[Fusion]], Rule 7.4.b.1) build no list, so they reverse nothing, and their loops
+    * Fused sites ([[Fusion]], Rule 7.4.b.1) build no list, and their loops
     * are built at the site's types in every mode, so they call no witness. A consumer (a function
     * folding its parameter once) called with a fresh `unfold` is inlined and its fold fused:
     * `records`' and `fail_chain`'s `total`, `fresh_map`'s `checksum`. So `nat_loop`,
@@ -56,26 +56,26 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * times: by default without a test (its exclusive version), after one with `--no-specialise`.
     * `acc_loop`: only `step`'s `Acc` is reused, 2,000,000 times, the same way.
     *
-    * A structure that is kept is built by a derived `unfold`. A list is reversed in place (one
-    * reuse per element) and, with `--no-specialise`, its `unfold` makes 3 witness calls per element,
-    * a `map` 2 per element, a left fold 1. A tree (`bintrees`, `scratch_tree`: two folds read it, so
-    * it is built) is not reversed; its `unfold`, whose step is inlined ([[Fusion]]), is built at the
-    * tree's types in every mode and makes no witness call, nor do its folds (the tree holds no value).
-    * `shared_map`'s `bump_sum(base, i)` is not inlined (`base` is kept, not a fresh producer):
-    * `base` reversed, 10,000, and each of the 200 maps reverses its fresh list, 200 × 10,000, and
-    * fails a test on each cell of the shared `base`, 200 × 10,000; calls 3 × 10,000 to build `base`, 200 × 3 × 10,000 for the maps
-    * and their folds, and 10,000 for the last fold of `base`.
-    * `closures`: its 16 functions reversed, and 16 × 3 + 200,000 × 16 calls (each value
-    * folds the list). `generic_sum`: both lists of 10,000 reversed, 2 × 3 × 10,000 calls to build
-    * them, and per round 3 per element of each list (`total` 1, `above` 2), 200 × 6 × 10,000.
-    * `points`: its 5,000 points reversed once, and per round `map` reverses its fresh list (200 ×
-    * 5,000 reuses) after a failed test per cell (the points are shared); calls 3 × 5,000, and per
-    * round 3 per element (`map` 2, the fold 1).
-    * `inversions`: 5,000 keys reversed, 3 × 5,000 to build them, 3 × 5,000 for the `para`, and 1
-    * per element of every rest its step folds, 5,000 × 4,999 / 2. `pairs`: its list of 5,000
-    * reversed once, and per round `map` reverses its fresh list (200 × 5,000 reuses) after a failed test per
-    * cell (`xs` is shared); calls 3 × 5,000, and per round 4 per element (`map` 2, two folds 1 each)
-    * and 1 per `Just` folded, 4,285 of the 5,000 (`i % 7 != 0`): 200 × (20,000 + 4,285).
+    * A structure that is kept is built by a derived `unfold`. A list is built in order, each cell
+    * written into the hole of the one before (F6, `spec/memory_management.md` §7.1): no reversal,
+    * so no reuse; with `--no-specialise` its `unfold` makes 2 witness calls per element (the layer's
+    * two fields), a `map` 1 per element, a left fold 1. A tree (`bintrees`, `scratch_tree`: two
+    * folds read it, so it is built) is built node first; its `unfold`, whose step is inlined
+    * ([[Fusion]]), is built at the tree's types in every mode and makes no witness call, nor do its
+    * folds (the tree holds no value).
+    * `shared_map`'s `bump_sum(base, i)` is not inlined (`base` is kept, not a fresh producer), so
+    * each of the 200 maps fails a test on each cell of the shared `base`, 200 × 10,000; calls
+    * 2 × 10,000 to build `base`, 200 × 2 × 10,000 for the maps and their folds, and 10,000 for the
+    * last fold of `base`.
+    * `closures`: 16 × 2 + 200,000 × 16 calls (each value folds the list). `generic_sum`:
+    * 2 × 2 × 10,000 calls to build both lists, and per round 3 per element of each list (`total` 1,
+    * `above` 2), 200 × 6 × 10,000.
+    * `points`: per round `map` copies the shared points, a failed test per cell, 200 × 5,000; calls
+    * 2 × 5,000, and per round 2 per element (`map` 1, the fold 1).
+    * `inversions`: 2 × 5,000 to build the keys, 3 × 5,000 for the `para`, and 1 per element of
+    * every rest its step folds, 5,000 × 4,999 / 2. `pairs`: per round `map` copies the shared `xs`,
+    * a failed test per cell, 200 × 5,000; calls 2 × 5,000, and per round 3 per element (`map` 1,
+    * two folds 1 each) and 1 per `Just` folded, 4,285 of the 5,000 (`i % 7 != 0`): 200 × (15,000 + 4,285).
     * `tree_twice`: `map` copies the shared tree, a failed test per node, 1,000,000; with
     * `--no-specialise` per node 1 call for `map` and 1 for each of the two folds (its `unfold`'s
     * step is inlined, as in `bintrees`).
@@ -90,19 +90,17 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "records" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 2L)),
     "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "shared_map" -> (
-      List(10000L + 200 * 10000, 0L, 200L * 10000, 0L),
-      List(0L, 10000L + 200 * 10000, 200L * 10000, 2 + 3 * 10000L + 200L * 3 * 10000 + 10000)
-    ),
+    "shared_map" ->
+      (List(0L, 0L, 200L * 10000, 0L), List(0L, 0L, 200L * 10000, 2 + 2 * 10000L + 200L * 2 * 10000 + 10000)),
     "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
     "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 1L)),
-    "points" -> (List(1005000L, 0L, 1000000L, 0L), List(0L, 1005000L, 1000000L, 2 + 3 * 5000L + 200L * 3 * 5000)),
+    "points" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 2 + 2 * 5000L + 200L * 2 * 5000)),
     "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
     "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "closures" -> (List(16L, 0L, 0L, 0L), List(0L, 16L, 0L, 2 + 16L * 3 + 200000L * 16)),
-    "generic_sum" -> (List(20000L, 0L, 0L, 0L), List(0L, 20000L, 0L, 2 + 6 * 10000L + 200L * 6 * 10000)),
-    "inversions" -> (List(5000L, 0L, 0L, 0L), List(0L, 5000L, 0L, 1 + 6 * 5000L + 5000L * 4999 / 2)),
-    "pairs" -> (List(1005000L, 0L, 1000000L, 0L), List(0L, 1005000L, 1000000L, 2 + 3 * 5000L + 200L * 24285)),
+    "closures" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2 + 16L * 2 + 200000L * 16)),
+    "generic_sum" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2 + 4 * 10000L + 200L * 6 * 10000)),
+    "inversions" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1 + 5 * 5000L + 5000L * 4999 / 2)),
+    "pairs" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 2 + 2 * 5000L + 200L * 19285)),
     "rbset" -> (List(199999L, 6083040L, 0L, 0L), List(0L, 6283039L, 0L, 1L)),
     "strings" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 1L)),
     "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 1 + 3 * 1000000L))
@@ -112,7 +110,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * traversals borrow ([[Consume]], [[Rc.lentFields]]): measured, pinned exactly so that a
     * borrowing lost (more) or a count missing (fewer, which the checks may not see) fails here.
     * `generic_sum`: the folds call their steps directly ([[Steps]]) and count nothing per element;
-    * the 20,000 `dup`s are the reversals' that build the two lists, one per cell; with `--no-specialise` the fold is called through
+    * the lists are built in order, with no reversal and no count per cell; with `--no-specialise` the fold is called through
     * the `Folding` table, whose entry owns the list and calls its step through its closure, so each
     * step counts the list's cells and the closure. `closures`: per value and function, a `dup` of
     * the function called, which its code drops. `inversions`: the rest `para` hands its step is
@@ -120,17 +118,17 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * first fold borrows the tree; the second, its last use, owns it: a `dup` of each child of each
     * of the 2^20 − 1 nodes. `borrow_deep`: its two `Chain`s of 500,000 come from `unfold`, whose
     * layers are frame cells by default ([[Steps]]) and dropped on the heap with `--no-specialise`:
-    * 1,000,002 `drop`s more.
+    * 1,000,002 `drop`s more. No list is reversed, so building one counts nothing per cell (F6).
     */
   private val traffic = Map(
     "borrow_loops" -> ((34L, 79L), (34L, 79L)),
     "borrow_excl" -> ((48L, 91L), (48L, 91L)),
-    "borrow_deep" -> ((2500003L, 6498515L), (2500003L, 7498517L)),
-    "generic_sum" -> ((20000L, 40823L), (16020801L, 16061626L)),
+    "borrow_deep" -> ((1500003L, 5498513L), (1500003L, 6498515L)),
+    "generic_sum" -> ((0L, 20821L), (16000801L, 16041624L)),
     "rbset" -> ((17473116L, 20571105L), (17473116L, 20571105L)),
     "bintrees" -> ((2097150L, 4194314L), (2097150L, 4194314L)),
-    "closures" -> ((3200048L, 3400109L), (3200048L, 3400109L)),
-    "inversions" -> ((12522500L, 12537511L), (12522500L, 12542512L)),
+    "closures" -> ((3200016L, 3400076L), (3200016L, 3400076L)),
+    "inversions" -> ((12517500L, 12532510L), (12517500L, 12537511L)),
     "known_steps" -> ((58L, 126L), (58L, 126L))
   )
 
@@ -279,21 +277,21 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     }
 
   /** `modes/lone_unfold`: its trees are kept, so built, each node one cell: 1,023 + 3 + 100 + 20,
-    * and 15 before the step of node 13 fails (the subtrees of nodes 1 and 5; a node's cell is built
-    * after its subtrees); 28 strings. Unfused, each step that returns a node also allocates its
-    * layer: one per node built and one for each of nodes 0, 2 and 6, whose step ran but whose cell
-    * was never built; and the closures of `heap` and of `checked`'s two calls are built. Those
-    * layers are frame cells: the step's direct copy bumps them in the loop's frame ([[Steps]]).
+    * and 18 before the step of node 13 fails (a node's cell is built before its subtrees: nodes 0,
+    * 2 and 6 on the path to 13, and the subtrees of nodes 1 and 5); 28 strings. Unfused, each step
+    * that returns a node also allocates its layer, one per node built; and the closures of `heap`
+    * and of `checked`'s two calls are built. Those layers are frame cells: the step's direct copy
+    * bumps them in the loop's frame ([[Steps]]).
     */
   test("a tree's unfold that no fold consumes builds no layer cells"):
     val src = java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "lone_unfold.fixed"))
     val expected =
       java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "lone_unfold.expected"))
     val counts = check("lone_unfold", src, expected, in = modes :+ unfused)
-    val nodes = 1023L + 3 + 100 + 20 + 15
+    val nodes = 1023L + 3 + 100 + 20 + 18
     modes.foreach(m => assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (nodes + 28, 0L), m))
     val frames = counts(unfused)("frame_allocs")
-    assertEquals((counts(unfused)("allocs") + frames, frames), (2 * nodes + 3 + 28 + 3, nodes + 3))
+    assertEquals((counts(unfused)("allocs") + frames, frames), (2 * nodes + 28 + 3, nodes))
 
   test("a record accumulator of an inlined consumer is rebuilt in place (Rule 7.4.b.1)"):
     val src = header + "data B:\n    B(a: u64, b: u64)\n\nfn upto(n: u64) -> List of u64 =\n" +
@@ -607,7 +605,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       val fns = Native.definitions(ir("long_lists", src, mode)).toList.map { case (n, (_, f)) => n -> f }
       val loops =
         fns.filter((n, _) =>
-          List("unfoldLoop", "mapLoop", "reverseOnto", "length", "foldDown", "foldUp", "paraDown", "paraUp")
+          List("unfoldLoop", "mapLoop", "length", "foldDown", "foldUp", "paraDown", "paraUp")
             .exists(n.contains)
         ).toMap
       val calls =
@@ -624,7 +622,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       loops.keys.foreach(n => assert(acyclic(n, Set.empty), s"$mode: a cycle of calls through $n: $calls"))
     }
 
-  test("map over a fresh list reuses its cells; with --no-specialise only after an `rc == 1` test (Rule CM5.7)"):
+  test("map over a fresh list reuses its cells after an `rc == 1` test, in every mode (F6)"):
     val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
       "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
@@ -635,18 +633,17 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     assert(!ir("map_reuse", src, Mode.Default).contains("mapLoop"))
     val (kept, keptPlain) = (unfused, Mode.NoSpecialise.copy(fusion = false))
     val (default, plain) = (ir("map_reuse", src, kept), ir("map_reuse", src, keptPlain))
-    assert("@\"fx_u_List of u64\\.mapLoop\\[u64\\][^\"]*#x\\[".r.findFirstIn(default).isDefined, default)
-    assert(default.contains("call ptr @fx_reuse_excl("), default)
-    assert(!plain.contains("#x[") && !plain.contains("call ptr @fx_reuse_excl("), plain)
-    assert(plain.contains("call ptr @fx_reuse("), plain)
+    List(default, plain).foreach(code =>
+      assert(code.contains("call ptr @fx_reuse(") && !code.contains("fx_reuse_excl("), code)
+    )
 
-    /** Three loops of four cells each: `unfold`, `map` and the reversal of each. The default mode
-      * reuses the cells of both reversals without a test, and those of `map` after a passing one
-      * (see VersionSuite, records); the baseline tests every reuse.
+    /** Two loops of four cells each, `unfold` and `map`, each building its list in order (F6). `map`
+      * reuses the cells of the fresh list after a passing test, in both modes (see VersionSuite,
+      * records); the reuses without a test the default mode had were those of the reversals, gone.
       */
     val counts = check("map_reuse", src, "12\n", in = List(kept, keptPlain))
-    assertEquals(sites(counts(kept)).init, List(8L, 4L, 0L))
-    assertEquals(sites(counts(keptPlain)).init, List(0L, 12L, 0L))
+    assertEquals(sites(counts(kept)).init, List(0L, 4L, 0L))
+    assertEquals(sites(counts(keptPlain)).init, List(0L, 4L, 0L))
 
     /** Ownership clones off (and fusion): the clone of the type axis stays, so no witness call; every reuse tests. */
     val typeOnly = kept.copy(ownership = false)
@@ -657,7 +654,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     )
     val (code, out, err) = run("map_reuse_typeonly", src, "", typeOnly)
     assertEquals((code, out), (0, "12\n"), err)
-    assertEquals(sites(Native.counters(err)), List(0L, 12L, 0L, 0L))
+    assertEquals(sites(Native.counters(err)), List(0L, 4L, 0L, 0L))
 
   /** Every cell is a heap cell, so the derived `clone` returns its receiver with its count raised
     * (`spec/stdlib.md` §4.11): a list of 1,000,000 cells is cloned in one step, directly and, with

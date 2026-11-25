@@ -172,15 +172,12 @@ private[backend] trait Generated:
       def layerBranches(body: (Int, List[(Type, Var)]) => Expr) =
         perVariant(data, args, layer, span, Some(seedType))(body)
       if linear(data) then
-        val go = generatedName(data, args, "unfoldLoop", at)
-        instance(go) {
-          val acc = typed(fresh("acc", CType.Boxed), Type.TypeRef(data, args), span)
-          val reversing = Reversing(data, args, noLeaf, acc, span)
-          val branches = layerBranches((tag, loaded) => loopStep(reversing, tag, loaded)(loopCall(go, ws, step)))
-          val body = switch(layer, branches, CType.Boxed)
-          Fn(go, ws ++ List(s, step, acc), CType.Boxed, Expr.Let(layer, Rhs.CallClosure(step, List(s)), body))
+        val loop = Loop(generatedName(data, args, "unfoldLoop", at), ws ++ List(s, step))
+        val building = Building(data, args, noLeaf, span, loop)
+        inOrderMember(name, building) { into =>
+          val branches = layerBranches((tag, loaded) => inOrder(building, tag, loaded, into))
+          Expr.Let(layer, Rhs.CallClosure(step, List(s)), switch(layer, branches, CType.Boxed))
         }
-        Fn(name, ws ++ List(s, step), CType.Boxed, enterLoop(data, go, ws ++ List(s, step)))
       else
         val branches = layerBranches(rebuilt(data, recurse, Type.TypeRef(data, args), span))
         val rt = ctype(Type.TypeRef(data, args), span)
@@ -210,21 +207,22 @@ private[backend] trait Generated:
       val outArgs = args.dropRight(1) :+ newElem
       val out = Type.TypeRef(data, outArgs)
       if linear(data) then
-        val go = generatedName(data, args, "mapLoop", shown(newElem))
-        instance(go) {
-          val acc = typed(fresh("acc", CType.Boxed), out, span)
-          val reversing = Reversing(data, outArgs, leaf, acc, span)
-          val branches =
-            perVariant(data, args, x, span)((tag, loaded) => loopStep(reversing, tag, loaded)(loopCall(go, ws, f)))
-          Fn(go, ws ++ List(x, f, acc), CType.Boxed, switch(x, branches, CType.Boxed))
+        val building = Building(
+          data,
+          outArgs,
+          leaf,
+          span,
+          Loop(generatedName(data, args, "mapLoop", shown(newElem)), ws ++ List(x, f))
+        )
+        inOrderMember(name, building) { into =>
+          switch(x, perVariant(data, args, x, span)((tag, loaded) => inOrder(building, tag, loaded, into)), CType.Boxed)
         }
-        Fn(name, ws ++ List(x, f), CType.Boxed, enterLoop(data, go, ws ++ List(x, f)))
       else
         val branches = perVariant(data, args, x, span)(rebuilt(data, leaf, out, span))
         Fn(name, ws ++ List(x, f), CType.Boxed, switch(x, branches, CType.Boxed))
     }
 
-  /** Whether `data`'s `unfold` and `map` run as a loop ([[loopStep]]): it has a variant without
+  /** Whether `data`'s `unfold` and `map` run as a loop ([[inOrder]]): it has a variant without
     * fields and one with a field of type `Self`, each variant's field of type `Self` is its last
     * field (so the elements before it are produced first, as in the recursive form), and no other
     * field mentions `data`. A list is linear; a tree, a rose tree and a snoc list are not.
@@ -247,14 +245,31 @@ private[backend] trait Generated:
       case Type.TypeRef(`data`, _) => true
       case _                       => t.children.exists(mentions(data, _))
 
-  /** How loop `go` goes on after a cell ([[loopStep]]): `go(ws, rest, closure, cell)`. */
-  private def loopCall(go: String, ws: List[Var], closure: Var): (Var, Var) => Expr =
-    (rest, cell) => result(Rhs.Call(go, ws ++ List(rest, closure, cell), runtime = false), CType.Boxed)
+  /** Loop `go` of a linear member whose parameters are `params`: the hidden ones, the value it reads
+    * (a seed or a list), and its closure.
+    */
+  final private case class Loop(go: String, params: List[Var]):
 
-  /** The entry of a linear member of result type `rt`: `go(args, acc)`, the cells built so far
+    /** How the loop goes on after a cell ([[inOrder]]): `go(ws, rest, closure, head, hole)`. */
+    def next(rest: Var, into: Into): Expr =
+      val args = params.dropRight(2) ++ List(rest, params.last, into.head, into.hole)
+      result(Rhs.Call(go, args, runtime = false), CType.Boxed)
+
+  /** Linear member `name`, built in order ([[inOrder]]): its entry, `body(None)`, builds the first
+    * cell, and `b.loop`, `body` of the first cell and the hole, each next one.
+    */
+  private def inOrderMember(name: String, b: Building)(body: Option[Into] => Expr): Fn =
+    val Loop(go, params) = b.loop
+    instance(go) {
+      val into = intoParams(b)
+      Fn(go, params ++ List(into.head, into.hole), CType.Boxed, body(Some(into)))
+    }
+    Fn(name, params, CType.Boxed, body(None))
+
+  /** The entry of a linear `fold` of result type `rt`: `go(args, acc)`, the cells built so far
     * starting as the variant without fields.
     */
-  private def enterLoop(data: SymbolId, go: String, args: List[Atom], rt: CType = CType.Boxed): Expr =
+  private def enterLoop(data: SymbolId, go: String, args: List[Atom], rt: CType): Expr =
     val empty = fresh("empty", CType.Boxed)
     Expr.Let(empty, Rhs.Con(emptyTag(data), Nil), result(Rhs.Call(go, args :+ empty, runtime = false), rt))
 
@@ -262,33 +277,41 @@ private[backend] trait Generated:
   private def emptyTag(data: SymbolId): Int =
     symbols.variantsOf(data).toList.indexWhere(v => symbols.fieldsOf(v.id).isEmpty)
 
-  /** What [[loopStep]] needs to rebuild a cell of linear data `data` at `args`, read in order and built in
-    * reverse: its fields transformed by `leaf`, its recursive field pointing at `into`, the cells built so far.
+  /** What [[inOrder]] needs to build a cell of linear data `data` at `args`: its fields transformed
+    * by `leaf`, and the loop that goes on after a cell with a recursive field.
     */
-  final private case class Reversing(data: SymbolId, args: List[Type], leaf: Leaf, into: Var, span: Span)
+  final private case class Building(data: SymbolId, args: List[Type], leaf: Leaf, span: Span, loop: Loop)
 
-  /** One step of loop `r`: variant `tag` rebuilt from `loaded`. A variant with a recursive field
-    * becomes a cell that holds `r.into` in that field, and the loop goes on with `next(field, cell)`;
-    * another is the last cell, and [[reverseOnto]] puts `r.into` back in order in front of it. Every
-    * call is a self call in tail position, which `EmitLLVM` emits as a jump (EmitSuite checks that
-    * the loops of a list have no self call left).
+  /** A list being built in order: its first cell `head`, and `hole`, the recursive field of its last cell. */
+  final private case class Into(head: Var, hole: Var)
+
+  /** The parameters `head` and `hole` of a loop that builds linear data in order. */
+  private def intoParams(b: Building): Into =
+    Into(typed(fresh("head", CType.Boxed), Type.TypeRef(b.data, b.args), b.span), fresh("hole", CType.Hole))
+
+  /** One step of a loop that builds linear data in order (`spec/memory_management.md` §7.1, F6):
+    * variant `tag` rebuilt from `loaded` as a new cell, written into the hole of the cell before
+    * (`into`; `None` at the entry, where the cell is the first). A recursive field is left a hole
+    * and the loop goes on, a self call in tail position (a jump); another variant ends the list,
+    * and the first cell is returned.
     */
-  private def loopStep(r: Reversing, tag: Int, loaded: List[(Type, Var)])(next: (Var, Var) => Expr): Expr =
-    val Reversing(data, args, leaf, into, span) = r
+  private def inOrder(b: Building, tag: Int, loaded: List[(Type, Var)], into: Option[Into]): Expr =
+    val Building(data, args, leaf, span, loop) = b
     val rec = recursiveField(data, tag)
     val fields = fieldTransform(declaredFields(data)(tag), loaded, leaf, span)
-    val transform: Transform = (ft, v) => if rec >= 0 && v == loaded(rec)._2 then Some(_(into)) else fields(ft, v)
+    val transform: Transform =
+      (ft, v) => if rec >= 0 && v == loaded(rec)._2 then Some(placeholder(CType.Boxed)) else fields(ft, v)
     rebuild(loaded, transform) { as =>
       val cell = typed(fresh("cell", CType.Boxed), Type.TypeRef(data, args), span)
+      val head = into.fold(cell)(_.head)
+      val filled = (e: Expr) => into.fold(e)(i => Expr.Let(fresh("u", CType.Unit), Rhs.Fill(i.hole, cell), e))
       Expr.Let(
         cell,
         Rhs.Con(tag, as),
-        if rec >= 0 then next(loaded(rec)._2, cell)
+        if rec < 0 then filled(Expr.Ret(head))
         else
-          result(
-            Rhs.Call(reverseOnto(data, args, span), hidden(args) ++ List(into, cell), runtime = false),
-            CType.Boxed
-          )
+          val h = fresh("hole", CType.Hole)
+          Expr.Let(h, Rhs.Hole(cell, rec), filled(loop.next(loaded(rec)._2, Into(head, h))))
       )
     }
 
@@ -296,24 +319,37 @@ private[backend] trait Generated:
   protected def recursiveField(data: SymbolId, tag: Int): Int =
     symbols.fieldsOf(symbols.variantsOf(data).toList(tag).id).indexWhere(_.info == declaredSelf(data))
 
-  /** `reverseOnto(acc, done)`: the cells of linear data `acc`, built in reverse by [[loopStep]], put in
-    * front of `done` in order; a loop too.
+  /** What a hole holds until it is filled ([[Rhs.Hole]]): `fx_hole()` for a reference, a zero of
+    * Core type `t` for any other field.
     */
-  private def reverseOnto(data: SymbolId, args: List[Type], span: Span): String =
-    val name = generatedName(data, args, "reverseOnto", "")
-    val ws = hidden(args)
-    instance(name) {
-      val t = Type.TypeRef(data, args)
-      val (acc, done) = (typed(fresh("acc", CType.Boxed), t, span), typed(fresh("done", CType.Boxed), t, span))
-      val branches = perVariant(data, args, acc, span) { (tag, loaded) =>
-        if recursiveField(data, tag) < 0 then Expr.Ret(done)
-        else
-          loopStep(Reversing(data, args, noLeaf, done, span), tag, loaded)((rest, cell) =>
-            result(Rhs.Call(name, ws ++ List(rest, cell), runtime = false), CType.Boxed)
-          )
-      }
-      Fn(name, ws ++ List(acc, done), CType.Boxed, switch(acc, branches, CType.Boxed))
+  private def placeholder(t: CType): K => Expr =
+    t match
+      case CType.Boxed    => bound(Rhs.Call("fx_hole", Nil, runtime = true), CType.Boxed)
+      case CType.Float(_) => _(Atom.FloatC(0, t))
+      case CType.Bool     => _(Atom.BoolC(false))
+      case CType.Unit     => _(Atom.UnitC)
+      case _              => _(Atom.IntC(0, t))
+
+  /** Variant `tag` of type `t` built node first (`spec/memory_management.md` §7.1, decision 15):
+    * each field is a value kept (`Left`) or a builder (`Right`); the cell is allocated with a hole
+    * at each built field, and the holes are filled in field order with what each builder binds, so
+    * the cell lies before the cells its fields point to.
+    */
+  protected def nodeFirst(tag: Int, fields: List[Either[Atom, K => Expr]], t: Type): Expr =
+    val (data, args) = dataOf(t).getOrElse(sys.error(s"node first of a type that is not data: $t"))
+    val types = fieldTypes(data, args, symbols.variantsOf(data).toList(tag).id).map(ctype(_, Span.NoSpan))
+    val node = typed(fresh("r", CType.Boxed), t, Span.NoSpan)
+    val fills = fields.zipWithIndex.foldRight(Expr.Ret(node): Expr) {
+      case ((Right(build), i), rest) =>
+        build(a => bound(Rhs.Hole(node, i), CType.Hole)(h => Expr.Let(fresh("u", CType.Unit), Rhs.Fill(h, a), rest)))
+      case (_, rest) => rest
     }
+    def allocate(rest: List[(Either[Atom, K => Expr], CType)], done: List[Atom]): Expr =
+      rest match
+        case Nil                  => Expr.Let(node, Rhs.Con(tag, done.reverse), fills)
+        case (Left(a), _) :: more => allocate(more, a :: done)
+        case (_, ct) :: more      => placeholder(ct)(h => allocate(more, h :: done))
+    allocate(fields.zip(types), Nil)
 
   /** Rule 7.4 derived `show` (`spec/stdlib.md` §4.10): a variant without fields shows its name,
     * another `Name(f1, f2, ...)`, each field shown by [[showValue]]. At arguments that mention type
@@ -681,13 +717,19 @@ private[backend] trait Generated:
     (tag, loaded) => construction(tag, loaded, fieldTransform(declaredFields(data)(tag), loaded, leaf, span), t)
 
   /** Variant `tag` of type `t` rebuilt from `loaded`, its fields transformed; the cell is typed, so
-    * that its ownership is keyed by its type (`Versions.construct`).
+    * that its ownership is keyed by its type (`Versions.construct`). A variant with a recursive field
+    * is built node first ([[nodeFirst]]), each transformed field a hole.
     */
   private def construction(tag: Int, loaded: List[(Type, Var)], transform: Transform, t: Type): Expr =
-    rebuild(loaded, transform) { as =>
-      val res = typed(fresh("r", ctype(t, Span.NoSpan)), t, Span.NoSpan)
-      Expr.Let(res, Rhs.Con(tag, as), Expr.Ret(res))
-    }
+    val built = loaded.map(transform(_, _))
+    val recursive = dataOf(t).exists((d, _) => declaredFields(d)(tag).contains(declaredSelf(d)))
+    if recursive && ctype(t, Span.NoSpan).boxed && built.exists(_.isDefined) then
+      nodeFirst(tag, loaded.zip(built).map((f, b) => b.toRight(f._2)), t)
+    else
+      rebuild(loaded, (_, v) => built(loaded.indexWhere(_._2 == v))) { as =>
+        val res = typed(fresh("r", ctype(t, Span.NoSpan)), t, Span.NoSpan)
+        Expr.Let(res, Rhs.Con(tag, as), Expr.Ret(res))
+      }
 
   /** Bind `rhs` and continue with the result: how a [[Part]] or a field transform rebuilds a value. */
   protected def bound(rhs: Rhs, t: CType): K => Expr =

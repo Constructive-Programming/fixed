@@ -26,6 +26,9 @@ enum CType:
     */
   case Imm(width: scala.Int, tagged: Boolean)
 
+  /** The address of a hole ([[Rhs.Hole]]); not counted: the builder owns the cell. */
+  case Hole
+
   def boxed: Boolean = this == CType.Boxed
 
   def slot: Boolean = this match
@@ -97,6 +100,8 @@ extension (rhs: Rhs)
       case Rhs.CallTable(t, entry, as, x) => Rhs.CallTable(f(t), entry, as.map(f), x)
       case Rhs.Catch(g, as)               => Rhs.Catch(g, as.map(f))
       case Rhs.Reuse(c, tag, fs, u)       => Rhs.Reuse(f(c), tag, fs.map(f), u)
+      case Rhs.Hole(c, slot)              => Rhs.Hole(f(c), slot)
+      case Rhs.Fill(h, v)                 => Rhs.Fill(f(h), f(v))
 
 /** Scalar operations. `Widen` converts to the result's wider type of the same kind; `Convert`
   * converts an `i64` to the result's type (`Numeric.fromI64`). On integers, the operations wrap and
@@ -179,6 +184,12 @@ enum Rhs:
     * test, allocating fresh when it fails. Consumes the cell and the fields.
     */
   case Reuse(cell: Atom, tag: Int, fields: List[Atom], unconditional: Boolean)
+
+  /** The address of slot `slot` of `cell`, a field not yet written (§7.1 of memory management); borrows `cell`. */
+  case Hole(cell: Atom, slot: Int)
+
+  /** Write `value` into `hole`, once, before anything reads it; consumes the value. */
+  case Fill(hole: Atom, value: Atom)
 
 /** `Dup` and `Drop` of a [[CType.Slot]] variable go through its value witness. */
 enum Expr:
@@ -271,6 +282,8 @@ object Core:
       case Rhs.CallTable(t, _, as, _) => t :: as
       case Rhs.Catch(_, as)           => as
       case Rhs.Reuse(c, _, fs, _)     => c :: fs
+      case Rhs.Hole(c, _)             => List(c)
+      case Rhs.Fill(h, v)             => List(h, v)
 
   /** The code of the closures and table entries `fns` name: called only indirectly, with slots (Rule CM3.3(3)). */
   def indirectEntries(fns: List[Fn]): Set[String] =

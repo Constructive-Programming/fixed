@@ -11,7 +11,8 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   * that is dead is dropped at the earliest point. A `Field` read and an argument passed to a
   * borrowed parameter borrow: the variable is dropped only after the use, and a counted `Field`
   * result is dup'ed to own it, unless its object is borrowed: then the field is borrowed too
-  * ([[lentFields]]). A `Reuse` does not use its cell: the cell dies at its last other use, and its
+  * ([[lentFields]]). A `Hole` borrows its cell as a `Field` read does, and a `Fill` consumes its
+  * value. A `Reuse` does not use its cell: the cell dies at its last other use, and its
   * drop there becomes the reuse token.
   *
   * ponytail: free variables are recomputed per node (quadratic in function size); cache them per
@@ -137,24 +138,26 @@ object Rc:
     /** Counted variables `rhs` consumes, with multiplicity. A branch consumes what its branches use. */
     private def consumed(rhs: Rhs): List[Var] =
       rhs match
-        case Rhs.Move(a)                => counted(List(a))
-        case Rhs.Prim(_, as)            => counted(as)
-        case Rhs.Call(f, as, false)     => args(f, as)._1
-        case Rhs.Call(_, as, true)      => counted(as)
-        case Rhs.Con(_, fs)             => counted(fs)
-        case Rhs.Closure(_, cs, _)      => counted(cs)
-        case Rhs.CallClosure(c, as, _)  => counted(c :: as)
-        case Rhs.CallTable(_, _, as, _) => counted(as)
-        case Rhs.Catch(f, as)           => args(f, as)._1
-        case Rhs.Reuse(_, _, fs, _)     => counted(fs)
-        case Rhs.Field(_, _)            => Nil
-        case Rhs.If(c, t, f)            => (counted(List(c)).toSet ++ free(t) ++ free(f)).toList
-        case Rhs.Switch(s, cases)       => (counted(List(s)).toSet ++ cases.flatMap((_, c) => free(c))).toList
+        case Rhs.Move(a)                      => counted(List(a))
+        case Rhs.Prim(_, as)                  => counted(as)
+        case Rhs.Call(f, as, false)           => args(f, as)._1
+        case Rhs.Call(_, as, true)            => counted(as)
+        case Rhs.Con(_, fs)                   => counted(fs)
+        case Rhs.Closure(_, cs, _)            => counted(cs)
+        case Rhs.CallClosure(c, as, _)        => counted(c :: as)
+        case Rhs.CallTable(_, _, as, _)       => counted(as)
+        case Rhs.Catch(f, as)                 => args(f, as)._1
+        case Rhs.Reuse(_, _, fs, _)           => counted(fs)
+        case Rhs.Field(_, _) | Rhs.Hole(_, _) => Nil
+        case Rhs.Fill(_, v)                   => counted(List(v))
+        case Rhs.If(c, t, f)                  => (counted(List(c)).toSet ++ free(t) ++ free(f)).toList
+        case Rhs.Switch(s, cases)             => (counted(List(s)).toSet ++ cases.flatMap((_, c) => free(c))).toList
 
     /** Counted variables `rhs` only borrows. */
     private def reads(rhs: Rhs): Set[Var] =
       rhs match
         case Rhs.Field(o, _)        => tracked(o).toSet
+        case Rhs.Hole(c, _)         => tracked(c).toSet
         case Rhs.Call(f, as, false) => args(f, as)._2.toSet
         case Rhs.Catch(f, as)       => args(f, as)._2.toSet
         case _                      => Set.empty

@@ -181,6 +181,7 @@ final class Demands(
     def vars(as: List[Atom]) = as.flatMap(Core.countedVar).map(_.name)
     rhs match
       case Rhs.Con(_, fs)             => vars(fs)
+      case Rhs.Fill(_, v)             => vars(List(v))
       case Rhs.Closure(_, cs, _)      => vars(cs)
       case Rhs.CallClosure(c, as, _)  => vars(c :: as)
       case Rhs.CallTable(_, _, as, _) => vars(as)
@@ -251,6 +252,8 @@ final class Demands(
         val key = ctx.keys.getOrElse(o.name, "?")
         Map(o.name -> Need(Demand.Read, xNeed.parts.updated((key, slot), xNeed.root join xNeed.part((key, slot)))))
       case Rhs.Field(_, _)      => Map.empty
+      case Rhs.Hole(c, _)       => uses(List(c), Need.read)
+      case Rhs.Fill(h, v)       => join(uses(List(h), Need.read), uses(List(v), Need.own))
       case Rhs.If(c, t, f)      => join(uses(List(c), Need.read), join(walk(t, ctx, fn), walk(f, ctx, fn)))
       case Rhs.Switch(s, cases) =>
         val tagged = (tag: Int) => Core.countedVar(s).fold(ctx)(v => ctx.copy(tags = ctx.tags.updated(v.name, tag)))

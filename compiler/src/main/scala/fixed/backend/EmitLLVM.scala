@@ -57,7 +57,7 @@ final class EmitLLVM(
     * its parameters on entry and widens its result. Otherwise a call of `fn` in tail position in
     * its own body is a jump to the `loop` block, whose phis take the new parameters: the native
     * stack stays bounded however often `fn` calls itself so (a derived `unfold` or `map` of linear
-    * data, built by `Generated.loopStep`, and a derived `fold` or `para` of it, `Generated.foldDown`).
+    * data, built by `Generated.inOrder`, and a derived `fold` or `para` of it, `Generated.foldDown`).
     */
   private def function(fn: Fn): String =
     val slots = entries(fn.name)
@@ -191,6 +191,13 @@ final class EmitLLVM(
           case _            =>
             line(s"  %${x.name}.p = getelementptr inbounds i8, ptr ${operand(obj)}, i64 ${header(obj) + 8 * slot}")
             load(x)
+        Some(label)
+      case Rhs.Hole(cell, slot) =>
+        line(s"  %${x.name} = getelementptr inbounds i8, ptr ${operand(cell)}, i64 ${header(cell) + 8 * slot}")
+        Some(label)
+      case Rhs.Fill(hole, v) =>
+        fill(hole, v)
+        aliases(x.name) = "0"
         Some(label)
       case Rhs.Closure(code, Nil, exclusive) =>
         val name = s"closure.$code"
@@ -370,6 +377,15 @@ final class EmitLLVM(
       line(s"  %st.$n = getelementptr inbounds i8, ptr %${x.name}, i64 ${header(x) + 8 * slot}")
       line(s"  store ${widen(operand(a), a.tpe, n.toString)}, ptr %st.$n")
     }
+
+  /** Write `v` into `hole`: a reference through the runtime's `fx_fill`, which a checked build
+    * verifies is filled once, any other value as a constructor stores it.
+    */
+  private def fill(hole: Atom, v: Atom): Unit =
+    if v.tpe.boxed then
+      declared("fx_fill") = "declare void @fx_fill(ptr, ptr)"
+      line(s"  call void @fx_fill(ptr ${operand(hole)}, ptr ${operand(v)})")
+    else line(s"  store ${widen(operand(v), v.tpe, ids.next().toString)}, ptr ${operand(hole)}")
 
   /** The value `v` of type `t` in its canonical slot form (Rule CM3.3), as a typed operand: a
     * narrower integer sign- or zero-extended, `bool` 0 or 1, a float its bits (`f32` zero-extended),
@@ -598,10 +614,10 @@ final class EmitLLVM(
     if v != "0" then v
     else
       t match
-        case CType.Boxed | CType.Witness | CType.Table => "null"
-        case CType.Float(_)                            => "0.0"
-        case CType.Bool                                => "false"
-        case _                                         => v
+        case CType.Boxed | CType.Witness | CType.Table | CType.Hole => "null"
+        case CType.Float(_)                                         => "0.0"
+        case CType.Bool                                             => "false"
+        case _                                                      => v
 
   /** `a` as an argument of type `t`, with its type: a unit where `t` is not one is dead code after
     * an abort or a call of a `-> !` function, passed as the zero of `t`, as [[zeroIfUnit]] makes it
@@ -695,13 +711,13 @@ object EmitLLVM:
 
   private def llType(t: CType): String =
     t match
-      case CType.Int(bits, _)                        => s"i$bits"
-      case CType.Float(32)                           => "float"
-      case CType.Float(_)                            => "double"
-      case CType.Bool                                => "i1"
-      case CType.Unit                                => "i8"
-      case CType.Slot(_) | _: CType.Imm              => "i64"
-      case CType.Boxed | CType.Witness | CType.Table => "ptr"
+      case CType.Int(bits, _)                                     => s"i$bits"
+      case CType.Float(32)                                        => "float"
+      case CType.Float(_)                                         => "double"
+      case CType.Bool                                             => "i1"
+      case CType.Unit                                             => "i8"
+      case CType.Slot(_) | _: CType.Imm                           => "i64"
+      case CType.Boxed | CType.Witness | CType.Table | CType.Hole => "ptr"
 
   private def instruction(op: PrimOp, t: CType): String =
     (op, t) match

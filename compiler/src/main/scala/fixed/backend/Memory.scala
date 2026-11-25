@@ -161,6 +161,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
           merge(flows(List(c), ex), flows(as, Set(unseen)))
         case Rhs.CallTable(_, _, as, _) =>
           flows(as, Set(Escape.Unbounded(s"passed through a capability table, at ${where.start}")))
+        case Rhs.Fill(_, v)                           => flows(List(v), Set(Escape.Unbounded("stored into a hole")))
         case Rhs.Call(f, as, true) if f == "fx_abort" =>
           flows(as, Set(Escape.Unbounded(s"an abort payload, at ${where.start}")))
         case Rhs.Call(f, as, false) if last && f == fn.name =>

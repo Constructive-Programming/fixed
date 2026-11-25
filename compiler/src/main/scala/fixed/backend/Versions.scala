@@ -315,8 +315,9 @@ final class Versions(
         (e, if alias then Own.shared else At(ctx.after, ctx, owns).own(a))
       case Let(x, rhs, body) =>
         val live = (d.names(body) - x.name) ++ ctx.after
-        val (rhs2, ox) = right(x, rhs, At(live, ctx, owns))
-        val (body2, r) = walk(body, d.forward(x, rhs, live, ctx), owns.updated(x.name, ox))
+        val at = At(live, ctx, owns)
+        val (rhs2, ox) = right(x, rhs, at)
+        val (body2, r) = walk(body, d.forward(x, rhs, live, ctx), filled(rhs, at).updated(x.name, ox))
         (Let(x, rhs2, body2), r)
       case Expr.Dup(x, b) =>
         val (b2, r) = walk(b, ctx, owns)
@@ -397,11 +398,40 @@ final class Versions(
     val fields = fs.flatMap(Core.countedVar).map(_.name)
     fs.zip(Layout.slots(fs.map(_.tpe))).foldLeft(Own.all) {
       case (acc, (v: Atom.Var, slot)) if v.ctype.counted =>
-        val o = at.own(v)
-        if o.root && at.exclusive(v.name, fields) then acc meet o
-        else key.fold(acc meet Own(root = true, Set.empty, rest = false))(k => acc.without((k, slot)))
+        stored(acc, if at.exclusive(v.name, fields) then at.own(v) else Own.shared, key.map((_, slot)))
       case (acc, _) => acc
     }
+
+  /** `acc`, a cell's ownership, with a field of ownership `o` stored at `part` (none if the cell's
+    * key is unknown): see [[construct]].
+    */
+  private def stored(acc: Own, o: Own, part: Option[Need.Part]): Own =
+    if o.root then acc meet o else part.fold(acc meet Own(root = true, Set.empty, rest = false))(acc.without)
+
+  /** The ownership after `rhs`: a `Fill` of a hole of a cell in view stores its value into the cell
+    * as [[construct]] stores a field (`spec/memory_management.md` §7.1), so a node built first is
+    * owned as if it had been built after its fields.
+    */
+  private def filled(rhs: Rhs, at: At): Map[String, Own] =
+    rhs match
+      case Rhs.Fill(h: Atom.Var, v: Atom.Var) if v.ctype.counted =>
+        holes(current.value).get(h.name).fold(at.owns) { (cell, slot) =>
+          val o = if at.exclusive(v.name, List(v.name)) then at.own(v) else Own.shared
+          val part = d.typeKey(cell.name).filter(known).map((_, slot))
+          at.owns.updated(cell.name, stored(at.owns.getOrElse(cell.name, Own.shared), o, part))
+        }
+      case _ => at.owns
+
+  private val holeMaps = mutable.HashMap.empty[String, Map[String, (Atom.Var, Int)]]
+
+  /** The holes function `f` takes in its own cells: hole variable to cell and slot. */
+  private def holes(f: String): Map[String, (Atom.Var, Int)] =
+    holeMaps.getOrElseUpdate(
+      f,
+      byName.get(f).toList.flatMap(g => Core.lets(g.body)).collect {
+        case (h, Rhs.Hole(c: Atom.Var, slot)) => h.name -> (c, slot)
+      }.toMap
+    )
 
   /** A call of user function `f`: it requests the version matching what the caller owns, and calls
     * the one it resolves to. Across it, a key naming a type parameter is trusted only if all is.

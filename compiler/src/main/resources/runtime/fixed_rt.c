@@ -140,6 +140,38 @@ static inline void check_live(const fx_header *h) {
     (void)h;
 }
 
+/* ---- holes (spec/memory_management.md §7.1) ----
+
+   A derived member that allocates a cell before some of its fields are known (a list built in
+   order, a tree's node before its children) leaves each such reference field a hole, which fx_fill
+   writes once, later. A hole holds FX_HOLE: NULL, which a drop skips, so a builder that aborts
+   part-way drops what it built and frees no hole. FX_CHECK_FREE (test builds) uses a static
+   sentinel instead, whose negative count no drop touches, and stops on a dup or reuse of it (a read
+   of a hole before its fill) and on a fill of a field that is no longer a hole. */
+#ifdef FX_CHECK_FREE
+static fx_header hole_cell = {-1, 0, 0, 0};
+#define FX_HOLE (&hole_cell)
+#else
+#define FX_HOLE NULL
+#endif
+
+void *fx_hole(void) { return FX_HOLE; }
+
+void fx_fill(void **hole, void *v) {
+#ifdef FX_CHECK_FREE
+    if (*hole != FX_HOLE) fx_die("internal error: a hole filled twice", 103);
+#endif
+    *hole = v;
+}
+
+/* Stop on a read of a hole not yet filled (checked builds). */
+static inline void check_filled(const fx_header *h) {
+#ifdef FX_CHECK_FREE
+    if (h == FX_HOLE) fx_die("internal error: a hole read before it is filled", 103);
+#endif
+    (void)h;
+}
+
 /* Bump through a new chunk from now on. */
 static void heap_chunk_new(void) {
     char *c = malloc(CHUNK_BYTES);
@@ -219,6 +251,7 @@ static fx_header *reclaim(fx_header *h) {
 
 /* Exclusively owned: no test. FX_CHECK_EXCL (test builds) verifies the claim. */
 void *fx_reuse_excl(fx_header *h) {
+    check_filled(h);
     check_live(h);
 #ifdef FX_CHECK_EXCL
     if (h->rc != 1) fx_die("internal error: reused a cell that is not exclusively owned", 103);
@@ -229,6 +262,7 @@ void *fx_reuse_excl(fx_header *h) {
 
 /* Shared: Koka's path. Reuse when the count says no one else holds it; else release our share. */
 void *fx_reuse(fx_header *h) {
+    check_filled(h);
     check_live(h);
     if (h->rc == 1) {
         STAT(n_test_pass++);
@@ -251,6 +285,7 @@ void *fx_alloc_at(void *token, uint32_t tag, uint32_t refs, size_t payload) {
 
 void fx_dup(fx_header *h) {
     if (!h) return; /* the zero result of an aborted call */
+    check_filled(h);
     check_live(h);
     STAT(n_dup++);
     if (h->rc > 0) h->rc++;

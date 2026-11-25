@@ -16,6 +16,9 @@ class RuntimeSuite extends munit.FunSuite:
         |declare void @fx_dup(ptr)
         |declare void @fx_drop(ptr)
         |declare ptr @fx_reuse(ptr)
+        |declare ptr @fx_reuse_excl(ptr)
+        |declare ptr @fx_hole()
+        |declare void @fx_fill(ptr, ptr)
         |declare void @abort()
         |
         |define i8 @"fx_u_main"() {
@@ -95,6 +98,43 @@ class RuntimeSuite extends munit.FunSuite:
     val (code, _, err) = run("freed-child", ir, checks = true, stats = true)
     assertEquals(code, 103, err)
     assert(err.contains("a count operation on a freed cell"), err)
+
+  /** A cell of one reference field left a hole (`spec/memory_management.md` §7.1): `%h` is the field. */
+  private val holed =
+    "  %p = call ptr @fx_alloc(i32 1, i32 1, i64 8)\n  %o = call ptr @fx_hole()\n" +
+      "  %h = getelementptr inbounds i8, ptr %p, i64 16\n  store ptr %o, ptr %h\n"
+
+  /** A cell with its hole dropped unfilled frees the cell alone; filled once, it frees what the hole holds too. */
+  List(
+    "unfilled" -> ("  call void @fx_drop(ptr %p)", 1L),
+    "filled" ->
+      (
+        "  %a = call ptr @fx_alloc(i32 1, i32 0, i64 16)\n  call void @fx_fill(ptr %h, ptr %a)\n" +
+          "  call void @fx_drop(ptr %p)",
+        2L
+      )
+  ).foreach { case (name, (op, n)) =>
+    test(s"a cell dropped with its hole $name frees $n cell(s), in either build"):
+      List(false, true).foreach { checks =>
+        val (code, _, err) = run(s"hole-$name-$checks", program(holed + op), checks, stats = true)
+        assertEquals(code, 0, err)
+        assertEquals((Native.counters(err).get("allocs"), Native.counters(err).get("frees")), (Some(n), Some(n)), err)
+      }
+  }
+
+  /** A read of the hole that keeps the value (a `dup`, or a reuse of it), or a second fill: a checked build stops. */
+  List(
+    "  %v = load ptr, ptr %h\n  call void @fx_dup(ptr %v)" -> "a hole read before it is filled",
+    "  %v = load ptr, ptr %h\n  %t = call ptr @fx_reuse(ptr %v)" -> "a hole read before it is filled",
+    "  %v = load ptr, ptr %h\n  %t = call ptr @fx_reuse_excl(ptr %v)" -> "a hole read before it is filled",
+    "  %a = call ptr @fx_alloc(i32 1, i32 0, i64 16)\n  call void @fx_fill(ptr %h, ptr %a)\n" +
+      "  call void @fx_fill(ptr %h, ptr %a)" -> "a hole filled twice"
+  ).foreach { (op, why) =>
+    test(s"a checked build stops on $why: ${op.linesIterator.toList.last.trim}"):
+      val (code, _, err) = run(s"hole-${op.hashCode.abs}", program(holed + op), checks = true, stats = true)
+      assertEquals(code, 103, err)
+      assert(err.contains(why), err)
+  }
 
   /** With glibc: `c` keeps `a`'s block (about 2 KiB) from merging into the top chunk once `a` is
     * freed, so `b` is split from that block and its header starts out holding the bin pointers

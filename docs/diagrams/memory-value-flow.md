@@ -265,7 +265,7 @@ sequenceDiagram
     Caller->>Callee: Calls the clone f#frame where every result of f is a reference-free cell f builds
     Callee->>Dest: Bumps the result on the caller's frame (no mark of its own)
     Callee-->>Caller: Returns a pointer into the caller's frame
-    Note over Caller,Callee: Any other result is a heap cell. A list's derived map and unfold build in reverse in a loop, then reverse in place
+    Note over Caller,Callee: Any other result is a heap cell. A list's derived map and unfold build in order in one loop, each cell filling the hole of the one before (spec/memory_management.md §7.1)
 ```
 
 ---
