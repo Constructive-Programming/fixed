@@ -591,3 +591,6 @@ The question returns when packages from other authors are compiled with their lo
   argument of every entry that can perform an arithmetic effect, not through a global that the
   caller sets (owner's choice "B", asked again in the right words). The table convention (Rule
   CM4.6) changes with it. Being built.
+- The five helpers with one caller that the sweep kept for the score (`heap_chunk_new`,
+  `release_children_but_last`, `is_line_end`, `shortest_e`, `Memory.selfCalls`) stay (owner's
+  choice "A").
