@@ -158,6 +158,15 @@ final case class TyperState(
   /** The recorded type of `tree`, with every solved variable substituted. */
   def typeOf(tree: Tree): Option[Type] = types.get(tree).map(unifier.zonk)
 
+  /** Enter `name` as a `Local` of type `t`, bound in `ctx`: the state and the extended context. */
+  def local(ctx: Context, name: String, t: Type, span: Span): (TyperState, Context) =
+    val (table, id) = symbols.enter(name, ctx.owner, SymKind.Local, t, span)
+    (copy(symbols = table), ctx.bind(name, id))
+
+  /** Enter each `(name, type)` of `entries` as a `Local` of `ctx`, in order. */
+  def enterLocals(ctx: Context, entries: List[(String, Type)], span: Span): (TyperState, Context) =
+    entries.foldLeft((this, ctx)) { case ((si, ci), (name, t)) => si.local(ci, name, t, span) }
+
   /** Report an error once: a prototype re-checked by an enclosing node repeats the same finding. */
   def error(code: DiagCode, span: Span, message: String, hint: Option[String] = None): TyperState =
     val d = Diagnostic(Severity.Error, code, span, message, hint)
@@ -272,6 +281,9 @@ object Typer:
       case t: Trees.LambdaExpr        => typedLambda(s, t, pt)
       case t: Trees.MethodCall        => typedMethodCall(s, t)
       case t: Trees.StaticCall        => typedStaticCall(s, t, pt)
+      case t: Trees.ForallExpr        => PropTyper.typedForall(s, t)
+      case t: Trees.Implies           => PropTyper.typedImplies(s, t)
+      case t: Trees.PropDecl          => PropTyper.typedProp(s, t, pt)
       case other                      => (s.unsupported(other.span, other.getClass.getSimpleName), Type.NeverType)
     val checked = check(s1, tree.span, t, pt).record(tree, t)
     tree match
@@ -748,8 +760,12 @@ object Typer:
       val (ret, fx) = d.info match
         case Type.ArrowType(_, ret, fx) => (Some(ret), fx)
         case _                          => (None, EffectRow.empty)
+
+      /** A `fn -> cap` body is a list of props over `Self`, the value the cap constrains (§3.4). */
+      val constrained = ret.collect { case Type.CapType(spec) => spec }
+      val (s0, inBody) = constrained.fold((s, inner))(spec => PropTyper.refinementContext(s, inner, spec, fn.span))
       val diverges = fn.returnType.exists { case _: Trees.NeverType => true; case _ => false }
-      val (s1, row) = typedResult(s, body, ret, diverges)(using inner)
+      val (s1, row) = typedResult(s0, body, ret, diverges)(using inBody)
       Ranges.builder(s1, id, body)
       val main = d.name == "main" && d.owner == SymbolId.Root
       EffectTables.found(
@@ -757,7 +773,7 @@ object Typer:
         id,
         row,
         body
-      )(using inner).checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, runtime = main))
+      )(using inBody).checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, runtime = main))
     }
 
   /** Method `fn`'s body against `sig`, whose parameter types come from elsewhere (a capability's
@@ -767,10 +783,7 @@ object Typer:
       ctx: Context
   ): TyperState =
     fn.body.fold(s) { body =>
-      val (s1, inner) = locals.foldLeft((s, ctx)) { case ((si, ci), (name, t)) =>
-        val (table, id) = si.symbols.enter(name, ctx.owner, SymKind.Local, t, body.span)
-        (si.copy(symbols = table), ci.bind(name, id))
-      }
+      val (s1, inner) = s.enterLocals(ctx, locals, body.span)
       val (s2, row) = typedResult(s1, body, Some(sig.rhs), s1.unifier.resolve(sig.rhs) == Type.NeverType)(using inner)
       s2.checkRow(RowCheck(row, sig.fx, fn.name, body.span, unused = false, runtime = false))
     }

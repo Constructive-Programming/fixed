@@ -1,7 +1,7 @@
 package fixed.prover
 
-import fixed.prover.Formula.{And, Cmp, Not, Or}
-import fixed.prover.Term.{Add, Const, Mul, Sub, Var}
+import fixed.prover.Formula.{And, Cmp, Implies, Not, Or}
+import fixed.prover.Term.{Add, App, Const, Div, Ite, Mod, Mul, Sub, Var}
 
 /** The static prover on obligations written directly. Every obligation is proved twice: the result and the step count
   * must be the same both times (Rule P7.1.a).
@@ -102,3 +102,104 @@ class ProverSuite extends munit.FunSuite:
     assert(!ob.refutedBy(Map("x" -> BigInt(151))), "outside the hypothesis")
     assert(!ob.refutedBy(Map.empty), "a missing value")
     assert(!Obligation(Nil, Nil, Cmp(CmpOp.Ge, x, c(0))).refutedBy(Map("x" -> BigInt(-1))), "an undeclared variable")
+
+  test("safe evaluation: division by zero and uninterpreted calls are undefined"):
+    assertEquals(Obligation.evalTerm(Div(c(7), c(2)), Map.empty), Some(BigInt(3)))
+    assertEquals(Obligation.evalTerm(Mod(c(-7), c(2)), Map.empty), Some(BigInt(-1)))
+    assertEquals(Obligation.evalTerm(Div(c(1), c(0)), Map.empty), None)
+    assertEquals(Obligation.evalTerm(App("f", List(c(1))), Map.empty), None)
+    assertEquals(Obligation.evalTerm(Ite(Cmp(CmpOp.Gt, c(1), c(0)), c(5), c(6)), Map.empty), Some(BigInt(5)))
+    assert(!Obligation.eval(Cmp(CmpOp.Eq, Div(c(1), c(0)), c(0)), Map.empty))
+    assertEquals(Obligation.constant(Mod(c(-7), c(2))), Some(BigInt(-1)))
+    assertEquals(Obligation.constant(Div(c(1), c(0))), None)
+    val undefined = Cmp(CmpOp.Eq, Div(c(1), c(0)), c(0))
+    assertEquals(Obligation.evalFormula(Or(Formula.Lit(true), Formula.Lit(false)), Map.empty), Some(true))
+    assertEquals(Obligation.evalFormula(Or(Formula.Lit(false), Formula.Lit(false)), Map.empty), Some(false))
+    assertEquals(Obligation.evalFormula(Formula.Implies(Formula.Lit(false), undefined), Map.empty), Some(true))
+    assertEquals(Obligation.evalFormula(Formula.Implies(Formula.Lit(true), undefined), Map.empty), None)
+    assertEquals(Obligation.evalFormula(Or(Formula.Lit(true), undefined), Map.empty), Some(true))
+    assertEquals(Obligation.evalFormula(And(Formula.Lit(false), undefined), Map.empty), Some(false))
+
+  test("division and modulo truncate toward zero, as LLVM sdiv/srem and BigInt (Rule E3.6.d)"):
+    val (x, d) = (Var("x"), Var("d"))
+    val i64 = List("x" -> VarType.I64, "d" -> VarType.I64)
+    proved(Obligation(i64, Nil, Implies(Cmp(CmpOp.Gt, x, c(0)), Cmp(CmpOp.Lt, Div(x, c(2)), x))))
+    proved(
+      Obligation(
+        i64,
+        Nil,
+        Implies(And(Cmp(CmpOp.Ge, x, c(0)), Cmp(CmpOp.Ge, d, c(1))), Cmp(CmpOp.Lt, Mod(x, d), d))
+      )
+    )
+    proved(
+      Obligation(
+        i64,
+        Nil,
+        Implies(
+          And(Cmp(CmpOp.Eq, x, c(-7)), Cmp(CmpOp.Eq, d, c(2))),
+          And(Cmp(CmpOp.Eq, Div(x, d), c(-3)), Cmp(CmpOp.Eq, Mod(x, d), c(-1)))
+        )
+      )
+    )
+
+  test("a zero divisor and MIN / -1 are refuted by their range goals"):
+    val x = Var("x")
+    val zero = Obligation(
+      u8x,
+      List(Cmp(CmpOp.Eq, x, c(5))),
+      And(Cmp(CmpOp.Neq, Const(0), Const(0)), Cmp(CmpOp.Le, Div(x, Const(0)), x))
+    )
+    assertEquals(refuted(zero), Map("x" -> BigInt(5)))
+    val (a, b) = (Var("a"), Var("b"))
+    val vars = List("a" -> VarType.I64, "b" -> VarType.I64)
+    val noMin = Not(And(Cmp(CmpOp.Eq, a, c(VarType.I64.lo)), Cmp(CmpOp.Eq, b, c(-1))))
+    val minDiv = Obligation(
+      vars,
+      List(Cmp(CmpOp.Eq, a, c(VarType.I64.lo)), Cmp(CmpOp.Eq, b, c(-1))),
+      And(noMin, Cmp(CmpOp.Eq, Div(a, b), Div(a, b)))
+    )
+    assertEquals(refuted(minDiv), Map("a" -> VarType.I64.lo, "b" -> BigInt(-1)))
+
+  test("a conditional integer term"):
+    val x = Var("x")
+    val i64 = List("x" -> VarType.I64)
+    val abs = Ite(Cmp(CmpOp.Ge, x, c(0)), x, Sub(c(0), x))
+    proved(Obligation(i64, Nil, Implies(Cmp(CmpOp.Eq, x, c(5)), Cmp(CmpOp.Eq, abs, c(5)))))
+    assertEquals(
+      refuted(Obligation(i64, Nil, Implies(Cmp(CmpOp.Eq, x, c(-5)), Cmp(CmpOp.Eq, abs, c(-5))))),
+      Map("x" -> BigInt(-5))
+    )
+
+  test("uninterpreted functions are congruent; a countermodel over them is open"):
+    val (a, b) = (Var("a"), Var("b"))
+    val congruence = Implies(Cmp(CmpOp.Eq, a, b), Cmp(CmpOp.Eq, App("hash", List(a)), App("hash", List(b))))
+    proved(Obligation(List("a" -> VarType.U8, "b" -> VarType.U8), Nil, congruence))
+    val nonCongruence =
+      Implies(Cmp(CmpOp.Neq, a, b), Cmp(CmpOp.Eq, App("hash", List(a)), App("hash", List(b))))
+    prove(Obligation(List("a" -> VarType.U8, "b" -> VarType.U8), Nil, nonCongruence)) match
+      case Result.Open("countermodel has uninterpreted symbols", _) => ()
+      case other => fail(s"expected an open countermodel, got $other")
+    proved(Obligation(List("a" -> Sort.Opaque("Self"), "b" -> Sort.Opaque("Self")), Nil, congruence))
+
+  test("compile-time finite enumeration decides small finite domains (Rule P7.3)"):
+    val vars = List("x" -> VarType.U8)
+    val good = Obligation(vars, Nil, Implies(Cmp(CmpOp.Lt, x, c(16)), Cmp(CmpOp.Le, Mul(x, x), c(255))))
+    assertEquals(Prover.enumerate(good), Some(Result.Proved(256)))
+    assertEquals(prove(good), Result.Proved(256))
+    val bad = Obligation(vars, Nil, Implies(Cmp(CmpOp.Le, x, c(16)), Cmp(CmpOp.Le, Mul(x, x), c(255))))
+    assertEquals(Prover.enumerate(bad), Some(Result.Refuted(Map("x" -> BigInt(16)), 17)))
+    assertEquals(prove(bad), Result.Refuted(Map("x" -> BigInt(16)), 17))
+    assertEquals(Prover.enumerate(Obligation(vars, Nil, Cmp(CmpOp.Le, x, c(255))), 255), None)
+    assertEquals(Prover.enumerate(Obligation(List("x" -> VarType.U8, "y" -> VarType.U8), Nil, Formula.Lit(true))), None)
+    assertEquals(Prover.enumerate(Obligation(List("a" -> Sort.Opaque("Self")), Nil, Formula.Lit(true))), None)
+    val excluded = Or(Formula.BoolVar("b"), Not(Formula.BoolVar("b")))
+    assertEquals(Prover.enumerate(Obligation(List("b" -> VarType.Bool), Nil, excluded)), Some(Result.Proved(2)))
+
+  test("show and renamed cover every term: division, remainder, conditional, uninterpreted call"):
+    val d = Var("d")
+    val t = Ite(Cmp(CmpOp.Gt, x, c(0)), Div(x, d), App("f", List(Mod(x, d), Add(x, c(1)))))
+    val f = Cmp(CmpOp.Le, Mul(c(2), Sub(t, x)), c(9))
+    assertEquals(Obligation.show(f), "2 * ((if x > 0: (x / d) else: f((x % d), (x + 1))) - x) <= 9")
+    val renamed = Obligation.renamed(f, _ + "'")
+    assertEquals(Obligation.show(renamed), "2 * ((if x' > 0: (x' / d') else: f((x' % d'), (x' + 1))) - x') <= 9")
+    assertEquals(Obligation.names(renamed), Set("x'", "d'"))

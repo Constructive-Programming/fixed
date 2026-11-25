@@ -5,13 +5,13 @@ enum Severity:
   case Error, Warning
 
 /** Diagnostic codes. The case name is the rendered code. `E*`: lexical (scanner) and a few later
-  * checks (`E066`, a satisfaction of a pair that already has one; `E072`; `E080`, an undeclared effect; `E102`, a prop
+  * checks (`E066`, a satisfaction of a pair that already has one; `E072`; `E080`, an undeclared effect; `E100`, an effect performed in a prop body; `E102`, a prop
   * the static prover refutes; `E107`, an integer refinement not proved where it is established; `E110`); `P*`:
   * syntactic (parser); `T*`: typer; `B*`: backend; `W*`: the warnings, and only they (`spec/reports.md` Rule RP5.5)
   * (`docs/plans/phase-4.0-backend-slice.md` §5).
   */
 enum DiagCode:
-  case E001, E002, E003, E004, E005, E006, E007, E008, E009, E066, E072, E080, E102, E107, E110
+  case E001, E002, E003, E004, E005, E006, E007, E008, E009, E066, E072, E080, E100, E102, E107, E110
   case P001, P002, P003, P004, P005, P006, P007, P008, P010, P011, P012, P013, P014, P016, P017, P018, P019, P099
   case T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T013, T014, T016, T018, T019, T020,
     T022, T023, T025, T027, T028, T029, T031, T032
@@ -31,6 +31,7 @@ enum DiagCode:
     case T011                             => 7
     case T009 | E080 | T016 | T018 | T019 => 8
     case T020                             => 9
+    case E100                             => 10
     case E102 | E107                      => 11
     case E072                             => 12
     case E110                             => 14

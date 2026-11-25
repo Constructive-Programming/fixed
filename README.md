@@ -216,7 +216,7 @@ cap Stack extends Sequencing + Sized:
         s.push(x).pop == s
 ```
 
-The static prover checks a prop during the package compile (by proof, or by enumerating a small finite domain); a prop it cannot decide stays open, and the falsifier `fixed falsify`, property-based testing with generators the compiler derives, searches it for counterexamples without giving it a status. Only a proved prop, or one the program states with `assume prop` (Rule P7.7), steers what the compiler does. The compiler today sends a prop to the static prover when its body is integer and `bool` arithmetic over `forall` binders of the integer types and `bool` (`proved`, `error[E102]` with a counterexample, or open), leaves every other prop open, and does not parse `assume`.
+The static prover checks a prop during the package compile (by proof, or by enumerating a small finite domain); a prop it cannot decide stays open, and the falsifier `fixed falsify`, property-based testing with generators the compiler derives, searches it for counterexamples without giving it a status. Only a proved prop, or one the program states with `assume prop` (Rule P7.7), steers what the compiler does. The compiler today types `prop` bodies (an effect in one is `E100`) and sends the props of its fragment to the static prover (`proved`, `error[E102]` with a counterexample, or open): integers, `bool` and `Self` binders with `suchThat`, `+`, `-`, `*` by a constant, `/`, `%`, `if`, `let`, `implies`, uninterpreted calls, and enumeration of a small finite domain; it leaves other props open and does not parse `assume`.
 
 ### Refinements: functions that generate capabilities
 

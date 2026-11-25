@@ -42,11 +42,9 @@ object Refinements:
         term(a, env, gen).flatMap(x => term(b, env, gen).map(Formula.Cmp(Props.comparison(op), x, _)))
       case other => Left(s"a prop of $gen is outside the fragment (${other.getClass.getSimpleName})")
 
-  private def term(t: Tree, env: Map[String, Term], gen: String): Either[String, Term] = t match
-    case Trees.IntLit(v, _) => Right(Term.Const(v))
-    case Trees.Ident(n, _)  => env.get(n).toRight(s"`$n` in a prop of $gen is outside the fragment")
-    case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(v, _), _) => Right(Term.Const(-v))
-    case other => Left(s"a prop of $gen is outside the fragment (${other.getClass.getSimpleName})")
+  private def term(t: Tree, env: Map[String, Term], gen: String): Either[String, Term] =
+    Props.leaf(t)(n => env.get(n).toRight(s"`$n` in a prop of $gen is outside the fragment"))
+      .getOrElse(Left(s"a prop of $gen is outside the fragment (${t.getClass.getSimpleName})"))
 
   /** The premises `used` as Fixed-like text, but those that only state a value's type's range; `None` if none is left. */
   def shown(used: List[Formula]): Option[String] =

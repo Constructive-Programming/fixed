@@ -1,0 +1,177 @@
+package fixed.typer
+
+import fixed.ast.Trees
+import fixed.core.{Context, Proto, SymKind, SymbolId, Type}
+import fixed.prover.Props
+import fixed.util.{DiagCode, Span}
+
+/** Typing of `prop` declarations and their bodies (`spec/properties.md` §3–§6): the `forall`
+  * quantifier, the `implies` connective, and the props of a `cap`, a `data`, a `satisfies` block
+  * and a `fn -> cap` body. A body is `bool` and performs no effect but the arithmetic ones
+  * (Rule P4.2, `E100`).
+  */
+object PropTyper:
+
+  /** The effects a prop body may perform: an integer operation's own (Rule P4.2). */
+  private val arithmeticEffects = Set("Overflow", "DivideByZero")
+
+  /** `forall (x1: T1, ...) -> body` (Rule P5.2): each binder is a local of its written type and the
+    * body is `bool`, so the whole is. `Self` and `Part` in a binder's type stand for the enclosing
+    * prop's (Rule 4.4).
+    */
+  def typedForall(s: TyperState, f: Trees.ForallExpr)(using ctx: Context): (TyperState, Type) =
+    val (s1, written) = binderTypes(s, f.binders, f.span)
+    val self = ctx.lookup("Self").map(id => s1.symbols(id).info)
+    val sub = Members.Subst(Members.Subst.of(Nil, Nil), Set.empty, self, self.flatMap(partOf))
+    val (s2, inner) = f.binders.zip(written).foldLeft((s1, ctx)) { case ((si, ci), (binder, declared)) =>
+      val (sj, t) = Members.instantiate(si, declared, sub)
+      sj.record(binder, t).local(ci, binder.name, t, binder.span)
+    }
+    (Typer.typedExpr(s2, f.body, Proto.ExpectedType(Typer.bool))(using inner)._1, Typer.bool)
+
+  /** `a implies b` (Rule P6.2): both sides are `bool`, and so is the whole. */
+  def typedImplies(s: TyperState, i: Trees.Implies)(using ctx: Context): (TyperState, Type) =
+    val (s1, _) = Typer.typedExpr(s, i.antecedent, Proto.ExpectedType(Typer.bool))
+    (Typer.typedExpr(s1, i.consequent, Proto.ExpectedType(Typer.bool))._1, Typer.bool)
+
+  /** A `prop` declaration: its body is `bool`, typed with an empty row. The arithmetic effects are
+    * allowed; any other effect performed is `E100` (Rule P4.2). The declaration has the enclosing
+    * refinement cap's type in a `fn -> cap` body, and `()` elsewhere.
+    */
+  def typedProp(s: TyperState, p: Trees.PropDecl, pt: Proto)(using ctx: Context): (TyperState, Type) =
+    val (s1, _, row) = Effects.isolated(s)(Typer.typedExpr(_, p.body, Proto.ExpectedType(Typer.bool)))
+    val s2 = row.foldLeft(s1) { case (si, (effect, span)) =>
+      if arithmeticEffects(si.symbols.preludeName(effect.sym)) then si
+      else si.error(DiagCode.E100, span, s"effect ${Effects.show(si, effect)} performed in prop body")
+    }
+    val t = pt.expected.collect { case c: Type.CapType => c }.getOrElse(Type.UnitType)
+    (s2.record(p, t), t)
+
+  /** Where a declaration's props are typed: the value `self` that `Self` stands for, the declaration's value
+    * parameters, and the capabilities whose members a prop calls unqualified.
+    */
+  final private case class Ambient(self: Type, values: List[(String, Type)], caps: List[SymbolId], span: Span)
+
+  /** The scope of a declaration's props: `owner`'s, with its type parameters `params`. */
+  private def inScope(s: TyperState, owner: SymbolId, params: List[SymbolId]): Context =
+    Context(typeLocals(s, params), s.symbols.scope, owner)
+
+  /** The context of a `fn -> cap` body (Rule P3.4): `Self` is the constrained value, and the
+    * members of the capabilities it extends are callable unqualified.
+    */
+  def refinementContext(s: TyperState, ctx: Context, constrained: Option[Type], span: Span): (TyperState, Context) =
+    val (s1, self) = constrained.fold(s.fresh)(t => (s, t))
+    ambient(s1, ctx, Ambient(self, Nil, capsOf(s1, self), span))
+
+  /** A capability's props: `Self` is the satisfying type, `Part` its first parameter, and the
+    * capability's own value parameters and members are in scope (Rule P3.1).
+    */
+  def capProps(s: TyperState, d: Trees.CapDecl): TyperState =
+    capNamed(s, d.name) { cap =>
+      val (params, self) = capSelf(s, cap)
+      props(s, Props.declaredIn(d.body), Ambient(self, valueParams(s, cap), List(cap), d.span), inScope(s, cap, params))
+    }
+
+  /** A capability's type parameters and `Self` at them: the type a satisfaction must uphold. */
+  private def capSelf(s: TyperState, cap: SymbolId): (List[SymbolId], Type) =
+    val params = s.symbols.typeParamsOf(cap)
+    val args = params.map(p => Type.TypeRef(p, Nil))
+    (params, Type.IsBound(List(Type.CapRef(cap, args))))
+
+  /** A data invariant: `Self` is the data type, and its `of` value parameters are in scope
+    * (Rule P3.2).
+    */
+  def dataProps(s: TyperState, d: Trees.DataDecl): TyperState =
+    s.symbols.dataNamed(d.name).fold(s) { data =>
+      val params = s.symbols.typeParamsOf(data)
+      val self = Type.TypeRef(data, params.map(Type.TypeRef(_, Nil)))
+      val ambient = Ambient(self, valueParams(s, data), Nil, d.span)
+      props(s, Props.declaredIn(d.props), ambient, inScope(s, data, params))
+    }
+
+  /** A satisfaction's props: `Self` is the satisfying type and the capability's members are in
+    * scope (`spec/type_system.md` §8.3).
+    */
+  def satisfiesProps(s: TyperState, d: Trees.SatisfiesDecl): TyperState =
+    d.capRef match
+      case Trees.CapRef(name, _, _) =>
+        capNamed(s, name) { cap =>
+          val data = s.symbols.dataNamed(d.typeName)
+          val params = data.fold(Nil)(s.symbols.typeParamsOf)
+          val self = data.fold(Type.PrimType(d.typeName))(id => Type.TypeRef(id, params.map(Type.TypeRef(_, Nil))))
+          props(s, Props.declaredIn(d.mappings), Ambient(self, Nil, List(cap), d.span), inScope(s, cap, params))
+        }
+      case _ => s
+
+  /** `f` on the capability `name`, or the state unchanged when the scope has no such capability. */
+  private def capNamed(s: TyperState, name: String)(f: SymbolId => TyperState): TyperState =
+    s.symbols.scope.get(name).filter(id => s.symbols(id).kind == SymKind.Cap).fold(s)(f)
+
+  /** Type the props `ps` in the ambient `a`, over the scope `ctx`. */
+  private def props(s: TyperState, ps: List[Trees.PropDecl], a: Ambient, ctx: Context): TyperState =
+    val (s1, inner) = ambient(s, ctx, a)
+    ps.foldLeft(s1)((si, p) => typedProp(si, p, Proto.Wildcard)(using inner)._1)
+
+  /** `ctx` with `Self`, `self`, the declaration's value parameters and the members of `caps` bound,
+    * each a local of its value type: a prop calls `size`, not `self.size`.
+    */
+  private def ambient(s: TyperState, ctx: Context, a: Ambient): (TyperState, Context) =
+    val (s1, members) = a.caps.flatMap(methodNames(s, _)).distinct.foldLeft((s, List.empty[(String, Type)])) {
+      case ((si, acc), name) =>
+        Members.candidates(si, a.self, name).headOption match
+          case Some(candidate) =>
+            val (sj, t) = candidate()
+            (sj, (name -> valueType(sj, t)) :: acc)
+          case None => (si, acc)
+    }
+    val locals = members.reverse ++ a.values ++ List("Self" -> a.self, "self" -> a.self)
+    s1.enterLocals(ctx, locals, a.span)
+
+  /** A member's value: a zero-parameter member's result, else its signature. */
+  private def valueType(s: TyperState, t: Type): Type = s.unifier.resolve(t) match
+    case Type.ArrowType(Type.TupleType(Nil), ret, _) => ret
+    case other                                       => other
+
+  /** The method names of `cap` and everything it `extends`. */
+  private def methodNames(s: TyperState, cap: SymbolId): List[String] =
+    s.members.closure(cap).toList.flatMap { c =>
+      s.symbols.membersOf(SymbolId(c)).filter(_.kind == SymKind.Method).map(_.name)
+    }
+
+  /** The capabilities `self` is bounded by, directly or through its type's. */
+  private def capsOf(s: TyperState, self: Type): List[SymbolId] =
+    val bounds = s.unifier.resolve(self) match
+      case Type.IsBound(bs)                                               => Members.expandAliases(s.symbols, bs)
+      case Type.CapRef(c, _)                                              => List(Type.CapRef(c, Nil))
+      case Type.TypeRef(id, _) if s.symbols(id).kind == SymKind.TypeParam => Members.boundsOf(s, id)
+      case other                                                          => s.symbols.satisfactionsOf(other)
+    bounds.collect { case Type.CapRef(c, _) => c }
+
+  /** What `Part` stands for at `self`: a capability's first parameter, or a type's element. */
+  private def partOf(self: Type): Option[Type] = self match
+    case Type.TypeRef(_, args)                    => args.lastOption
+    case Type.CapRef(_, args)                     => args.headOption
+    case Type.IsBound(List(Type.CapRef(_, args))) => args.headOption
+    case _                                        => None
+
+  /** The `of` value parameters of a `cap` or `data` declaration (`lo`, `hi`). */
+  private def valueParams(s: TyperState, owner: SymbolId): List[(String, Type)] =
+    s.symbols.membersOf(owner).filter(_.kind == SymKind.ValueParam).map(d => d.name -> d.info).toList
+
+  /** `owner`'s type parameters, in scope for the types a prop binder writes. */
+  private def typeLocals(s: TyperState, params: List[SymbolId]): Map[String, SymbolId] =
+    params.map(p => s.symbols(p).name -> p).toMap
+
+  /** Translate the binders' written types as one arrow, so that a name written twice is one type
+    * variable (`Declarations.conform` does the same for a signature).
+    */
+  private def binderTypes(s: TyperState, binders: List[Trees.FnParam], span: Span)(using
+      ctx: Context
+  )
+      : (TyperState, List[Type]) =
+    val written = Trees.ArrowType(Trees.TupleArrowLhs(binders.map(_.typeAnn), span), Trees.UnitType(span), None, span)
+    val (table, t, diags) = Namer.translate(s.symbols, ctx.frames, ctx.owner, written)
+    val types: List[Type] = t match
+      case Type.ArrowType(Type.TupleType(ts), _, _) => ts
+      case _                                        => binders.map(_ => Type.NeverType)
+    (s.copy(symbols = table).report(diags), types)

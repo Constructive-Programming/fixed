@@ -288,8 +288,8 @@ object Ranges:
 
   /** The value of the argument in the prover's countermodel, where it gives one. */
   private def counterexample(values: Map[String, BigInt], args: List[Term]): String =
-    args.find(v => Obligation.mentioned(Obligation(Nil, Nil, Formula.Cmp(CmpOp.Eq, v, v))).forall(values.contains))
-      .fold("refuted")(v => s"counterexample: the argument may be ${Obligation.eval(v, values)}")
+    args.flatMap(Obligation.evalTerm(_, values)).headOption
+      .fold("refuted")(v => s"counterexample: the argument may be $v")
 
   /** `E107` at `span`, counted apart from the errors that make a candidate member wrong ([[TyperState.typeErrors]]). */
   private def unproved(s: TyperState, span: Span, message: String, hint: Option[String] = None): TyperState =
@@ -708,8 +708,11 @@ object Ranges:
     /** What the prover finds of `goal`, and the obligation it was given ([[entry]], or the goal alone). */
     def decide(goal: Formula, effect: String): (Result, Obligation) =
       entry(goal).fold {
-        val holds = Obligation.eval(goal, Map.empty)
-        (if holds then Result.Proved(0) else Result.Refuted(Map.empty, 0), Obligation(Nil, Nil, goal))
+        val result = Obligation.evalFormula(goal, Map.empty) match
+          case Some(true)  => Result.Proved(0)
+          case Some(false) => Result.Refuted(Map.empty, 0)
+          case None        => Result.Open("an operation without a value", 0)
+        (result, Obligation(Nil, Nil, goal))
       }(ob => (s.goals.decide(ob, site, effect, s.inPrelude), ob))
 
     /** `None` where `goal`, which removes `effect`, is proved; else the obligation left, an entry of a table. */
@@ -779,6 +782,6 @@ object Ranges:
 
     /** The variables and premises of `ob` join this goal's; its goal. */
     def adopted(ob: Obligation): Formula =
-      ob.vars.foreach((n, vt) => vars(n) = vt)
+      ob.vars.foreach { case (n, vt: VarType) => vars(n) = vt; case _ => () }
       hyps ++= ob.hypotheses
       ob.goal

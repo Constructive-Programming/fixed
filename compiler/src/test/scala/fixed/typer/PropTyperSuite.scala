@@ -1,0 +1,134 @@
+package fixed.typer
+
+import fixed.ast.Trees
+import fixed.core.Type
+import fixed.util.DiagCode
+
+/** `prop` typing (`spec/properties.md` §3–§6): the props of a `cap`, a `data`, a `satisfies` block
+  * and a `fn -> cap` body, `forall` binders, `implies`, and the errors a prop body reports.
+  */
+class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
+
+  private def codesOf(code: String): List[DiagCode] = codes(typedUnit(code))
+
+  test("a capability's props see `Self`, its value parameters, and its members unqualified"):
+    val code =
+      """cap Sized:
+        |    fn size -> u64
+        |
+        |cap NonEmpty extends Sized:
+        |    prop nonEmpty: size > 0
+        |
+        |cap Stack extends Sequencing + Sized:
+        |    fn push(value: Part) -> Self
+        |    fn pop -> Self
+        |
+        |    prop pushIncrements: forall (s: Self, x: Part) ->
+        |        s.push(x).size == s.size + 1
+        |
+        |    prop popDecrements: forall (s: Self) ->
+        |        s.size > 0 implies s.pop().size == s.size - 1
+        |""".stripMargin
+    assertEquals(codesOf(code), Nil)
+
+  test("a data invariant sees `Self`, a constructor's fields, and the `of` value parameters"):
+    val code =
+      """data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
+        |    Bounded(value: N)
+        |
+        |    prop inRange: forall (b: Self) -> b.value <= hi && lo <= b.value
+        |""".stripMargin
+    assertEquals(codesOf(code), Nil)
+
+  test("a satisfaction's props see the satisfying type as `Self` and the capability's members"):
+    val code =
+      """data Box:
+        |    Box(v: u8)
+        |
+        |cap Sized:
+        |    fn size -> u64
+        |
+        |Box satisfies Sized:
+        |    fn size = 1
+        |
+        |    prop sized: forall (x: u16) -> x >= 0
+        |    prop nonEmpty: size > 0
+        |""".stripMargin
+    assertEquals(codesOf(code), Nil)
+
+  test("a `fn -> cap` body constrains `Self` with the function's parameters in scope"):
+    val code =
+      """fn between(min: N is Ord, max: N) -> cap of N =
+        |    prop inRange: min <= Self && Self <= max
+        |
+        |fn positive() -> cap of (N is Numeric + Ord) =
+        |    prop positive: Self > 0
+        |
+        |fn nonZero() -> cap of (N is Numeric) =
+        |    prop nonZero: Self != 0
+        |
+        |fn multipleOf(divisor: N is Numeric) -> cap of N =
+        |    prop multiple: Self % divisor == 0
+        |
+        |fn maxLength(limit: u64) -> cap extends Sized =
+        |    prop bounded: size <= limit
+        |
+        |fn minLength(limit: u64) -> cap extends Sized =
+        |    prop bounded: size >= limit
+        |
+        |fn boundedPositive(lo: N is Numeric + Ord, hi: N) -> cap of N =
+        |    prop lower: lo <= Self
+        |    prop upper: Self <= hi
+        |    prop pos: Self > 0
+        |""".stripMargin
+    assertEquals(codesOf(code), Nil)
+
+  test("binders range over primitives, `Self`, `Part` and data types; `implies` nests to the right"):
+    val code =
+      """data Box:
+        |    Box(v: u8)
+        |
+        |cap Checked:
+        |    prop bounded: forall (b: Box) -> b.v <= 255
+        |    prop chain: forall (x: u8) -> x < 1 implies x < 2 implies x < 3
+        |    prop shadowed: forall (x: u8) -> forall (x: u8) -> x >= 0
+        |""".stripMargin
+    assertEquals(codesOf(code), Nil)
+
+  test("a prop body that is not `bool` is T002"):
+    assertEquals(codesOf("cap Checked:\n    prop bad: \"no\"\n"), List(DiagCode.T002))
+
+  test("a type mismatch inside a prop body is T002"):
+    val code = "cap Checked:\n    prop mixed: forall (x: u8, y: i8) -> x + y >= 0\n"
+    assertEquals(codesOf(code), List(DiagCode.T002))
+
+  test("an unknown identifier in a prop body is T001"):
+    val code = "cap Checked:\n    prop free: forall (x: u8) -> x <= limit\n"
+    assertEquals(codesOf(code), List(DiagCode.T001))
+
+  test("a literal outside its type's range in a prop body is T023"):
+    val code = "cap Checked:\n    prop wide: forall (x: u8) -> x <= 300\n"
+    assertEquals(codesOf(code), List(DiagCode.T023))
+
+  test("an effect performed in a prop body is E100 (Rule P4.2)"):
+    val code =
+      """use std.io.Console
+        |
+        |cap Noisy:
+        |    prop noisy: Console.printLine("x") == ()
+        |""".stripMargin
+    val s = typedUnit(code)
+    assertEquals(codes(s), List(DiagCode.E100))
+    assert(s.diags.exists(_.message == "effect Console performed in prop body"), s.diags)
+
+  test("a prop is `()` in a declaration and the refinement cap's type in a `fn -> cap` body"):
+    val (tree, table) = indexed(
+      "cap C:\n    prop p: true\nfn f() -> cap of u64 =\n    prop q: Self >= 0\n"
+    )
+    val s = TyperPhase.typeBodies(tree, table)
+    assertEquals(codes(s), Nil)
+    val props = Trees.subtrees(tree).collect { case p: Trees.PropDecl => p }
+    assertEquals(
+      props.map(s.typeOf),
+      List(Some(Type.UnitType), Some(Type.CapType(Some(Type.PrimType("u64")))))
+    )

@@ -119,6 +119,15 @@ class PropsLockSuite extends munit.FunSuite:
     "fn g(x: u64, y: u64) -> u64 with Overflow = x + y\nfn m(x: u8, y: u8) -> u8 with Overflow = x * y\n" +
     "fn main() -> () = ()\n"
 
+  test("props reach the prover through the compilation unit's seam; a second compile takes them from the lock"):
+    val code = (props: String) => s"cap Checked:\n    fn size -> u64\n$props\nfn main() -> () = ()\n"
+    val (_, base) = compileCounting(dir("seam0").resolve("a.fixed"), code(""))
+    val file = dir("seam").resolve("a.fixed")
+    val props = s"    prop total: forall (x: u8, y: u8) -> x < y || x >= y\n    $ofSelf"
+    val (_, calls) = compileCounting(file, code(props))
+    assertEquals(calls - base, 1, "the prop in the fragment, not the open one")
+    assertEquals(compileCounting(file, code(props))._2, 0, "every result taken from the lock")
+
   test("Rule E3.6.e: range goals are recorded in a section of their own; the next compile calls the prover for none"):
     val file = dir("goals").resolve("a.fixed")
     val (first, calls) = compileCounting(file, arithmetic)

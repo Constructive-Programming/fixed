@@ -5,17 +5,19 @@ import fixed.core.{Context, Denotation, SymKind, SymbolId, Type, render}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Declaration-level capability checks (`docs/plans/phase-3.1-capability-closure.md` §3.2, §3.5),
-  * run after body typing: `satisfies` blocks against their capability, and inherited-member
-  * conflicts between a capability's parents (Rule 6.2).
+  * run after body typing: `satisfies` blocks against their capability, inherited-member conflicts
+  * between a capability's parents (Rule 6.2), and the props of capabilities, data types and
+  * satisfactions ([[PropTyper]], `spec/properties.md` §3).
   */
 object Declarations:
 
   def check(s: TyperState, items: List[Tree]): TyperState =
     items.foldLeft(s) {
-      case (si, d: Trees.SatisfiesDecl) => satisfiesBodies(satisfies(si, d), d)
+      case (si, d: Trees.SatisfiesDecl) => PropTyper.satisfiesProps(satisfiesBodies(satisfies(si, d), d), d)
       case (si, d: Trees.CapDecl)       =>
-        si.symbols.scope.get(d.name).fold(si)(cap => capBodies(diamond(si, cap, d.span), cap, d))
-      case (si, _) => si
+        PropTyper.capProps(si.symbols.scope.get(d.name).fold(si)(cap => capBodies(diamond(si, cap, d.span), cap, d)), d)
+      case (si, d: Trees.DataDecl) => PropTyper.dataProps(si, d)
+      case (si, _)                 => si
     }
 
   /** `E066` (Rule 8.4.c) for each of the program's satisfactions of a pair that already has one, built in
