@@ -449,7 +449,9 @@ has it. The spec text follows in the work that builds each one, unless the entry
    become instances of it. For a `pub` function the table is inferred, recorded in the package's
    interface, and checked by semantic versioning (a weaker table is a breaking change). The
    compiler prints a function's table on request. The alternative of one row per clone was
-   rejected: it would not stay maintainable as the proofs grow. Not built.
+   rejected: it would not stay maintainable as the proofs grow. Built 2026-11-25 for the arithmetic
+   effects inside one unit (`typer/EffectTables.scala`, `spec/effects.md` Rule E3.6.e.4, `fixed compile
+   <file> --explain-effects`); the record in a package interface is specified, not built.
 
 **Faults found in the bug round**
 
@@ -627,3 +629,5 @@ The question returns when packages from other authors are compiled with their lo
 - Generic fusion (item 18) is built: generic consumers and transformers and chains of
   transformers fuse in every mode, and the memory report lists a fold that stays unfused with
   its reason.
+- All warnings get codes of the form `W…` (owner's choice "C" on the code of the `clone` notice):
+  `E081`, `E092` and `T021` are renamed beside `W111`. Being built.
