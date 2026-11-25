@@ -618,7 +618,13 @@ The question returns when packages from other authors are compiled with their lo
   counts reference witnesses only. Being built. The accessors stay runtime routines driven by
   the type's declaration, not exported symbols per type as D8 names them, for now (accepted by
   the owner; it matters once packages exist). The loss of in-place reuse of an open instance in
-  a baseline version is under study with the owner.
+  a baseline version was studied with the owner (a token cannot be taken from a slot that may hold
+  an immediate's bits; `swap` under `--no-specialise` went from one reuse to none, `fold_positions`
+  lost 23, `rose_functor` 16; in default mode only `poly_recursion` allocates more, by scalar
+  replacement skipping open instances). Decided: scalar replacement takes open instances, the
+  reuse is guarded by the witness (a token only where the witness says cell), a field read of a
+  borrowed open instance stays borrowed, and the `fip` message names no internal cell. Being
+  built.
 - Rule 6.5.5 is amended (owner's choice "A"): a data type declared by the program itself wins a
   tie over one of a library or the prelude, for every capability, not only `Result`; the
   canonical type is the default for a program that declares none. It is a new rule 4, after the
