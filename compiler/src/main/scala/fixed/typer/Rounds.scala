@@ -17,10 +17,36 @@ final case class Summary(
     hyps: List[Formula]
 )
 
-/** What a round of typing learnt about builders ([[TyperPhase.typeBodies]]): the summary of each builder a body calls,
-  * and each call of a `fn` by name, caller first. The next round reads them.
+/** An entry of an [[EffectTable]]: the obligation whose proof shows that the site at `at` performs nothing. */
+final case class Entry(at: Span, ob: Obligation)
+
+/** A call of `callee` in `caller` that may take a premise: the summary and the table it took. */
+final case class Took(caller: SymbolId, callee: SymbolId, summary: Option[Summary], table: Option[EffectTable]):
+  private def outside(learnt: BuilderFacts) = !learnt.reaches(callee, caller)
+
+  /** Whether the call took the table `learnt` holds for its callee, none within a cycle. */
+  def tableHeld(learnt: BuilderFacts): Boolean = table == learnt.tables.get(callee).filter(_ => outside(learnt))
+
+  /** Whether the call took the summary and the table `learnt` holds for its callee, none within a cycle. */
+  def held(learnt: BuilderFacts): Boolean =
+    summary == learnt.summaries.get(callee).filter(_ => outside(learnt)) && tableHeld(learnt)
+
+  /** Whether the call took a premise from within a cycle. */
+  def cyclic(learnt: BuilderFacts): Boolean = (summary.isDefined || table.isDefined) && !outside(learnt)
+
+/** The effect summary table of a `fn` ([[EffectTables]]): per arithmetic effect its entries, or `None`: never
+  * removable. `params` names the parameters' variables.
   */
-final case class BuilderFacts(summaries: Map[SymbolId, Summary], calls: Set[(SymbolId, SymbolId)]):
+final case class EffectTable(params: Map[SymbolId, String], entries: Map[SymbolId, Option[List[Entry]]])
+
+/** What a round of typing learnt about builders ([[TyperPhase.typeBodies]]): the summary of each builder a body calls,
+  * each call of a `fn` by name, caller first, and the effect summary table of each `fn`. The next round reads them.
+  */
+final case class BuilderFacts(
+    summaries: Map[SymbolId, Summary],
+    calls: Set[(SymbolId, SymbolId)],
+    tables: Map[SymbolId, EffectTable]
+):
   private lazy val callees = calls.groupMap(_._1)(_._2)
 
   /** Whether `from` calls `to`, directly or through other calls: a call of `to` in `from` is then within a cycle. */
@@ -34,7 +60,7 @@ final case class BuilderFacts(summaries: Map[SymbolId, Summary], calls: Set[(Sym
     go(Set(from), List(from))
 
 object BuilderFacts:
-  val empty: BuilderFacts = BuilderFacts(Map.empty, Set.empty)
+  val empty: BuilderFacts = BuilderFacts(Map.empty, Set.empty, Map.empty)
 
 /** The range goals of one compile (`spec/effects.md` Rule E3.6.e): each decided once, from the results `props.lock`
   * records (`recorded`, by key) or by `prove` within `budget`, and remembered across the rounds of
@@ -93,10 +119,8 @@ final class RangeGoals(
     locked.filter(_ > budget).fold(diags) { n =>
       val hint = s"the range goal was not proved within the budget of $budget steps; props.lock recorded a budget of $n"
       val undeclared = diags.filter(_.code == DiagCode.E080)
-      def holds(d: Diagnostic, op: Span) =
-        d.span.file == op.file && d.span.start <= op.start && op.end <= d.span.end
       val hinted = exhausted.flatMap { (op, e) =>
-        undeclared.filter(d => holds(d, op) && d.message.startsWith(s"effect $e ")).minByOption(_.span.length)
+        undeclared.filter(d => d.span.encloses(op) && d.message.startsWith(s"effect $e ")).minByOption(_.span.length)
       }
       diags.map(d => if hinted(d) then d.copy(suggestion = Some(hint)) else d)
     }

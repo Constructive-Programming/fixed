@@ -80,5 +80,8 @@ final case class Span(start: Int, end: Int, file: Option[SourceFile] = None):
 
   def contains(offset: Int): Boolean = offset >= start && offset < end
 
+  /** Whether `inner` lies within this span, in the same file. */
+  def encloses(inner: Span): Boolean = file == inner.file && start <= inner.start && inner.end <= end
+
 object Span:
   val NoSpan: Span = Span(0, 0)

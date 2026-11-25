@@ -392,6 +392,15 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     )))
     assertEquals(bad.diagnostics.map(d => (d.code, d.message)), List((DiagCode.T001, "not found: member max of f64")))
 
+  test("Rule E3.6.e.4: a removal changes no code; a call one past the table's bound panics at the callee's site"):
+    val src = header + "fn triple(n: u64) -> u64 with Overflow = n * 3\n\n" +
+      "fn small(n: u64) -> u64 = if n < 1000: triple(n) else: 0\n\n" +
+      "fn edge(n: u64) -> u64 with Overflow = if n <= 6148914691236517206: triple(n) else: 0\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(small(999).show())\n" +
+      "    Console.printLine(edge(6148914691236517205).show())\n" +
+      "    Console.printLine(edge(6148914691236517206).show())\n"
+    aborts("table_edge", src, "2997\n18446744073709551615\n", overflow("n * 3"))
+
   test("decision 8: an arithmetic operation performed by name panics at its position, with its kind"):
     val guard = (effect: String, op: String) =>
       header + s"fn check(n: u64) -> u64 with $effect =\n    if n > u64.max / 2:\n        $effect.$op()\n" +

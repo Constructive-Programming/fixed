@@ -124,6 +124,35 @@ class CompilerSuite extends munit.FunSuite:
     assertEquals(code, 0, out.toString)
     assert(out.toString.contains("warning[T021]"), out.toString)
 
+  test("`fixed compile <file> --explain-effects` prints each function's effect summary table (Rule E3.6.e.4)"):
+    val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "driver-tests"))
+    val code = "fn per(a: i64, b: i64) -> i64 with Arithmetic = a / b\n" +
+      "fn ap(f: (u64) -> u64 with Overflow, x: u64) -> u64 with Overflow = f(x)\nfn pure(x: u64) -> u64 = x\n" +
+      "fn t(n: u8) -> u8 with Overflow = n * 3\nfn s(n: u8) -> u8 with Overflow = t(n + 1)\n"
+    val src = java.nio.file.Files.writeString(dir.resolve("table.fixed"), code)
+    val out = new java.io.ByteArrayOutputStream()
+    assertEquals(Console.withOut(out)(Main.run(Array("compile", src.toString, "--explain-effects"))), 0)
+    val b = code.indexOf("a / b") + 1
+    assertEquals(
+      out.toString.linesIterator.drop(1).mkString("\n").replaceAll("#[0-9]+", ""),
+      List(
+        "fn per",
+        "  DivideByZero: 1 entry",
+        s"    $src:1:$b: b != 0",
+        "  Overflow: 1 entry",
+        s"    $src:1:$b: (a != -9223372036854775808 || b != -1)",
+        "fn ap",
+        "  Overflow: never removable",
+        "fn t",
+        "  Overflow: 1 entry",
+        s"    $src:4:35: ((n * 3) >= 0 && (n * 3) <= 255)",
+        "fn s",
+        "  Overflow: 2 entries",
+        s"    $src:5:37: ((n + 1) >= 0 && (n + 1) <= 255)",
+        s"    $src:5:35: n~1 == (n + 1); ((n + 1) >= 0 && (n + 1) <= 255) => ((n~1 * 3) >= 0 && (n~1 * 3) <= 255)"
+      ).mkString("\n")
+    )
+
   test("Rule RP5.5: an output that cannot be written is class 18, from `fixed compile -o` (pins Main.backend)"):
     val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "driver-tests"))
     val src = java.nio.file.Files.writeString(dir.resolve("ok.fixed"), "fn main() -> () = ()\n")

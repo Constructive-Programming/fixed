@@ -33,7 +33,8 @@ object TyperPhase extends Phase:
     * A summary depends on the summaries of the builders it calls outside a cycle, never on a proof
     * or a row, so the summaries are stable after at most one round more than the `fn`s are; the
     * removed effects only grow, at most once per declared effect; [[Ranges.floats]] needs one round
-    * more. Hence the bound below.
+    * more. Between two removals the effect summary tables are stable after one round more than the
+    * `fn`s are ([[EffectTables]]). Hence the bound below.
     *
     * The prelude's builders' facts, the same in every unit, are found once ([[preludeFacts]]). A
     * round where every call took the summary the round found ends the rounds ([[Ranges.settled]]).
@@ -46,12 +47,13 @@ object TyperPhase extends Phase:
     val empty = Trees.CompilationUnit(Nil, Span.NoSpan)
     Ranges.facts(rounds(empty, Namer.index(empty)._1, RangeGoals(), BuilderFacts.empty))
 
-  /** The rounds of `tree` from the facts `start`; the last state. A round whose call took a premise in a cycle removes
-    * no effect.
+  /** The rounds of `tree` from the facts `start`; the last state. A round whose call took a premise in a cycle, or a
+    * table the round did not find, removes no effect: a table [[Ranges.settle]] made weaker could have removed it.
     */
   private def rounds(tree: Tree, symbols: SymbolTable, goals: RangeGoals, start: BuilderFacts): TyperState =
     val fns = symbols.denotations.filter(_.kind == SymKind.Fn).toList
-    val bound = fns.size + fns.map(_.info).collect { case Type.ArrowType(_, _, fx) => fx.effects.size }.sum + 3
+    val effects = fns.map(_.info).collect { case Type.ArrowType(_, _, fx) => fx.effects.size }.sum
+    val bound = (fns.size + 2) * (effects + 2) + 1
     @scala.annotation.tailrec
     def until(round: Int, removed: Map[Span, List[EffectBound]], known: BuilderFacts, floats: Set[Span]): TyperState =
       assert(round <= bound, s"typing did not settle within $bound rounds")
@@ -60,11 +62,12 @@ object TyperPhase extends Phase:
       val typed =
         typeOnce(tree, TyperState(table).copy(removed = removed, known = known, goals = goals, lateFloats = floats))
       val learnt = Ranges.facts(typed)
-      val clean = !Ranges.cyclic(typed, learnt)
+      val clean = !typed.consulted.exists(_.cyclic(learnt)) && typed.consulted.forall(_.tableHeld(learnt))
       val more = if clean then typed.unused.reverse.groupMap(_._1)(_._2) else Map.empty
       val untyped = typed.diags.exists(d => d.isError && d.code != DiagCode.E080 && d.code != DiagCode.E107)
       val solved = Ranges.floats(typed)
-      if (clean && more.isEmpty && solved == floats && Ranges.settled(typed, learnt, start.summaries.keySet)) || untyped
+      val settled = typed.consulted.forall(c => start.summaries.contains(c.callee) || c.held(learnt))
+      if (clean && more.isEmpty && solved == floats && settled) || untyped
       then finished(typed, removed, goals)
       else
         until(

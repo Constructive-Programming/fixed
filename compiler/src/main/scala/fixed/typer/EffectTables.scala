@@ -1,0 +1,78 @@
+package fixed.typer
+
+import fixed.ast.Tree
+import fixed.core.{Context, EffectBound, SymbolId}
+import fixed.prover.Obligation
+import fixed.util.Span
+
+/** The effect summary table (`spec/effects.md` Rule E3.6.e.4): for each `fn` and arithmetic effect its body performs,
+  * an entry per site, over the `fn`'s parameters; a site without one (a closure, a capability member, a cycle, a
+  * generic operation, a lambda) makes the effect never removable. A call proves the callee's entries
+  * ([[Ranges.instance]]); those left are the call's entries in the caller's table. The callee keeps its checks.
+  */
+object EffectTables:
+  /** The effects a table covers. */
+  val arithmetic: List[String] = List("Overflow", "DivideByZero")
+
+  /** ponytail: more entries for one effect make it never removable, as composed tables grow; raise where needed. */
+  private val limit = 32
+
+  /** `s` where the site at `at` has the entries `obs` of effect `e`; none: no entry. */
+  def enter(s: TyperState, at: Span, e: SymbolId, obs: List[Obligation]): TyperState =
+    if obs.isEmpty then s else s.copy(entries = s.entries.updated(at -> e, obs))
+
+  /** A call at `at` of a `fn` whose table is `table` and whose parameters equal `args`. */
+  final case class Call(at: Span, table: EffectTable, args: List[(SymbolId, Tree, Map[String, SymbolId])])
+
+  /** `call`: an effect whose entries the caller proves leaves the call's row; the entries left are the call's. */
+  def call(s: TyperState, call: Option[Call])(using Context): TyperState =
+    call.fold(s) { c =>
+      val at = c.at
+      val performed = s.row.collect { case (e, `at`) => e.sym }.distinct
+      performed.flatMap(e => c.table.entries.get(e).flatten.map(e -> _)).foldLeft(s) { case (si, (e, entries)) =>
+        val left = entries.flatMap(en => Ranges.instance(si, c, en.ob, si.symbols(e).name))
+        if left.isEmpty then si.copy(row = si.row.filterNot((b, sp) => sp == at && b.sym == e))
+        else enter(si, at, e, left)
+      }
+    }
+
+  /** `s` with the table of `fn`, whose body performs `row` (row variables expanded, so that an effect a callback
+    * performs at a call is a site of that call); none if the body performs no arithmetic effect.
+    */
+  def found(s: TyperState, fn: SymbolId, row: List[(EffectBound, Span)]): TyperState =
+    val performed = row.flatMap((e, at) => Effects.expand(s, List(e)).map(_.sym -> at)).distinct
+    val effects = arithmetic.flatMap(s.symbols.prelude.get).filter(e => performed.exists(_._1 == e))
+    val entries = effects.map { e =>
+      val sites = performed.collect { case (`e`, at) => s.entries.get(at -> e).map(_.map(Entry(at, _))) }
+      e -> Option.when(sites.forall(_.isDefined))(sites.flatten.flatten).filter(_.size <= limit)
+    }
+    if entries.isEmpty then s
+    else s.copy(tables = s.tables.updated(fn, EffectTable(Ranges.paramVars(s, fn), entries.toMap)))
+
+  /** The tables of `s` where the effects `fx` of the `fn`s around `at`, a site found after the tables, are never
+    * removable.
+    */
+  def unstated(s: TyperState, at: Span, fx: List[SymbolId]): Map[SymbolId, EffectTable] =
+    s.tables.map { (fn, tb) =>
+      val weaker = tb.copy(entries = tb.entries.map((e, es) => e -> (if fx.contains(e) then None else es)))
+      fn -> (if s.symbols(fn).span.encloses(at) then weaker else tb)
+    }
+
+  /** Whether `fn` is the unit's own: a span of the prelude or a library names its file. */
+  private def ofUnit(s: TyperState, fn: SymbolId): Boolean = s.symbols(fn).span.file.isEmpty
+
+  /** The tables of the unit's own `fn`s, in source order (`fixed compile <file> --explain-effects`). */
+  def report(s: TyperState, source: fixed.util.SourceFile): String =
+    def at(sp: Span) =
+      val (line, column) = source.lineColumn(sp.start)
+      s"${source.path}:$line:$column"
+    val own = s.tables.toList.filter((fn, _) => ofUnit(s, fn))
+      .sortBy((fn, _) => s.symbols(fn).span.start)
+    own.flatMap { (fn, tb) =>
+      s"fn ${s.symbols(fn).name}" :: tb.entries.toList.sortBy(e => s.symbols(e._1).name).flatMap { (e, entries) =>
+        entries.fold(List(s"  ${s.symbols(e).name}: never removable")) { es =>
+          s"  ${s.symbols(e).name}: ${es.size} ${if es.size == 1 then "entry" else "entries"}" ::
+            es.map(en => s"    ${at(en.at)}: ${Obligation.show(en.ob)}")
+        }
+      }
+    }.mkString("\n")

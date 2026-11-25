@@ -20,6 +20,15 @@ changes, since a line changed by hand to `proved` removes a check. There is no p
 the refinements, only those on integer parameters of top-level
 functions are checked ([Refined integer parameters](#refined-integer-parameters)).
 
+A function's arithmetic effect can also leave a call. For each function
+the compiler keeps the range goals it could not prove in the body, and
+the conditions that lead to an `Overflow.overflow()` written by name:
+its effect summary table. At a call the prover tries them with what the
+caller knows, so with `fn triple(n: u64) -> u64 with Overflow = n * 3`,
+`triple(5)` and `if n < 1000: triple(n) else: 0` perform nothing and
+need no `with Overflow`; `triple(n)` does. The callee keeps its checks.
+`fixed compile <file> --explain-effects` prints each function's table.
+
 Every sample on this page but the last section's is taken from
 `examples/11_properties.fixed`, which does not compile yet (README,
 "Status"). The samples are **specified, not built** unless a sample

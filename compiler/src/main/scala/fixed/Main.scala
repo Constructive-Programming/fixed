@@ -5,6 +5,7 @@ import java.nio.file.{Files, Path}
 import fixed.ast.Trees
 import fixed.backend.{Backend, MemoryReport, Mode, Steps}
 import fixed.prover.{PropsLock, Result}
+import fixed.typer.EffectTables
 import fixed.util.{Diagnostic, Reporter, SourceFile}
 
 /** Command-line entry point.
@@ -16,6 +17,8 @@ import fixed.util.{Diagnostic, Reporter, SourceFile}
   *     keeps every function external, so that `perf` and `objdump` see each one.
   *   - `fixed compile <file.fixed> --explain-memory [--format json]` prints the memory report
   *     (`spec/memory_management.md` §19).
+  *   - `fixed compile <file.fixed> --explain-effects` prints the effect summary table of each function
+  *     (`spec/effects.md` Rule E3.6.e.4).
   *   - `--no-specialise`, in any position, builds only mandatory versions
   *     (`spec/compilation_model.md` Rule CM5.7); `--budget <n>`, in any position, sets the clone
   *     budget of Rule CM5.3 instead of the reference value, for measurement;
@@ -51,14 +54,15 @@ object Main:
       case "compile" :: file :: "-o" :: out :: Nil => backend(compiled(file), mode)(write(Path.of(out), _))
       case "compile" :: file :: "--explain-memory" :: format if format == Nil || format == List("--format", "json") =>
         explain(compiled(file), json = format.nonEmpty, mode)
-      case "ship" :: file :: "-o" :: out :: Nil =>
+      case "compile" :: file :: "--explain-effects" :: Nil => explainEffects(compiled(file))
+      case "ship" :: file :: "-o" :: out :: Nil            =>
         backend(compiled(file), mode)(ir =>
           Backend.ship(ir, Path.of(out), stats = stats).fold(d => { print(file, d); exitCode(List(d)) }, _ => 0)
         )
       case Nil | ("compile" | "ship") :: _ =>
         Console.err.println(
           "usage: fixed <file.fixed>... | fixed compile|ship <file.fixed> -o <out> (ship: --stats builds in the counters)" +
-            " | fixed compile <file.fixed> --explain-memory [--format json];" +
+            " | fixed compile <file.fixed> --explain-memory [--format json] | fixed compile <file.fixed> --explain-effects;" +
             " --no-specialise, --budget <n>, --no-ownership-clones, --no-frames, --no-fusion, --no-scalar, --max-step-inline-size=<n>," +
             " --no-step-copies or --prover-steps=<n> anywhere"
         )
@@ -153,6 +157,12 @@ object Main:
       case None =>
         report(unit)
         exitCode(unit.diagnostics)
+
+  /** The effect summary tables of `unit`'s functions (`spec/effects.md` Rule E3.6.e.4), after its diagnostics. */
+  private def explainEffects(unit: CompilationUnit): Int =
+    report(unit)
+    unit.typing.foreach(s => println(EffectTables.report(s, unit.source)))
+    exitCode(unit.diagnostics)
 
   /** The source at `path`; one that cannot be read is a usage error, before any phase runs. */
   private def read(path: String): SourceFile =

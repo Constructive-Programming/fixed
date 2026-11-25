@@ -108,6 +108,33 @@ object Obligation:
     case Formula.Implies(a, b) => Formula.Implies(renamed(a, r), renamed(b, r))
     case Formula.Iff(a, b)     => Formula.Iff(renamed(a, r), renamed(b, r))
 
+  /** `t` as text, every operation in parentheses. */
+  def show(t: Term): String = t match
+    case Term.Var(n)    => n
+    case Term.Const(v)  => v.toString
+    case Term.Add(l, r) => s"(${show(l)} + ${show(r)})"
+    case Term.Sub(l, r) => s"(${show(l)} - ${show(r)})"
+    case Term.Mul(l, r) => s"(${show(l)} * ${show(r)})"
+
+  private val cmp =
+    Map(CmpOp.Eq -> "==", CmpOp.Neq -> "!=", CmpOp.Lt -> "<", CmpOp.Le -> "<=", CmpOp.Gt -> ">", CmpOp.Ge -> ">=")
+
+  /** `f` as text, every connective in parentheses. */
+  def show(f: Formula): String =
+    f match
+      case Formula.Lit(b)        => b.toString
+      case Formula.BoolVar(n)    => n
+      case Formula.Cmp(op, l, r) => s"${show(l)} ${cmp(op)} ${show(r)}"
+      case Formula.Not(g)        => s"!(${show(g)})"
+      case Formula.And(l, r)     => s"(${show(l)} && ${show(r)})"
+      case Formula.Or(l, r)      => s"(${show(l)} || ${show(r)})"
+      case Formula.Implies(l, r) => s"(${show(l)} implies ${show(r)})"
+      case Formula.Iff(l, r)     => s"(${show(l)} iff ${show(r)})"
+
+  /** `ob` as text: its hypotheses, then its goal. */
+  def show(ob: Obligation): String =
+    if ob.hypotheses.isEmpty then show(ob.goal) else ob.hypotheses.map(show).mkString("; ") + " => " + show(ob.goal)
+
   /** The value of `t` when it has no variable. */
   def constant(t: Term): Option[BigInt] = t match
     case Term.Var(_)    => None

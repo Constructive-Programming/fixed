@@ -1,0 +1,123 @@
+package fixed.typer
+
+import fixed.util.DiagCode
+
+/** The effect summary table (`spec/effects.md` Rule E3.6.e.4): a call whose callee's entries the caller proves does
+  * not perform the callee's arithmetic effect; every other call does, and so does a call of a `fn` whose table has a
+  * site without an entry.
+  */
+class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
+
+  private def diags(code: String): List[(DiagCode, String)] = typedUnit(code).diags.map(d => (d.code, d.message))
+
+  private def undeclared(effect: String, fn: String) = (DiagCode.E080, s"effect $effect is not declared by $fn")
+
+  private val triple = "fn triple(n: u64) -> u64 with Overflow = n * 3\n"
+
+  private val upto = "fn upto(n: u64) -> List of u64 =\n" +
+    "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n"
+
+  test("a range goal over the parameters, proved at the call, removes the effect from the call's row"):
+    val callers = "fn fifteen() -> u64 = triple(5)\nfn small(n: u64) -> u64 = if n < 1000: triple(n) else: 0\n"
+    assertEquals(diags(triple + callers), Nil)
+    assertEquals(diags(callers + triple), Nil, "the callee declared after its callers")
+    val edge = "fn edge(n: u64) -> u64 = if n <= 6148914691236517206: triple(n) else: 0\n"
+    assertEquals(diags(triple + edge), List(undeclared("Overflow", "edge")), "one value past the bound")
+    assertEquals(diags(triple + "fn any(n: u64) -> u64 = triple(n)\n"), List(undeclared("Overflow", "any")))
+
+  test("the divisor's goal is an entry of DivideByZero, the operands' of Overflow"):
+    val per = "fn per(a: i64, b: i64) -> i64 with Arithmetic = a / b\n"
+    assertEquals(diags(per + "fn half(a: i64) -> i64 = per(a, 2)\n"), Nil)
+    assertEquals(diags(per + "fn none(a: i64) -> i64 = per(a, 0)\n"), List(undeclared("DivideByZero", "none")))
+    assertEquals(diags(per + "fn neg(a: i64) -> i64 = per(a, -1)\n"), List(undeclared("Overflow", "neg")))
+    val quot = "fn quot(a: u64, b: u64) -> u64 with DivideByZero = a / b\n"
+    val linked = "fn q(a: u64, b: u64) -> u64 = if b > a: quot(a, b - a) else: 0\n"
+    assertEquals(diags(quot + linked), Nil, "an argument the entry does not name, linked to one it does")
+
+  test("an operation performed by name has the negation of its conditions as entry: the guard idiom"):
+    val guarded = "fn triple(n: u64) -> u64 with Overflow = if n > u64.max / 3: Overflow.overflow() else: n * 3\n"
+    assertEquals(diags(guarded + "fn fifteen() -> u64 = triple(5)\n"), Nil)
+    assertEquals(diags(guarded + "fn big() -> u64 = triple(u64.max)\n"), List(undeclared("Overflow", "big")))
+    val always = "fn fail(n: u64) -> u64 with Overflow = Overflow.overflow()\nfn f() -> u64 = fail(1)\n"
+    assertEquals(diags(always), List(undeclared("Overflow", "f")), "no condition: never removable")
+
+  test("a callee's table composes into its caller's, its parameters equal to the arguments"):
+    val thrice = "fn thrice(n: u64) -> u64 with Overflow = triple(n + 1)\n"
+    assertEquals(diags(triple + thrice + "fn user() -> u64 = thrice(4)\n"), Nil)
+    assertEquals(diags(thrice + "fn user() -> u64 = thrice(4)\n" + triple), Nil, "in the worst order")
+    val far = "fn user() -> u64 = thrice(6148914691236517205)\n"
+    assertEquals(diags(triple + thrice + far), List(undeclared("Overflow", "user")))
+    val mid = "fn mid(n: u64) -> u64 with Overflow = if n < 10: triple(n) else: triple(n)\n"
+    val narrow = "fn u(n: u64) -> u64 = if n < 10: mid(n) else: 0\n"
+    assertEquals(
+      diags(triple + mid + narrow),
+      Nil,
+      "an entry keeps the conditions of its site: the else is not reached"
+    )
+    val wide = "fn w(n: u64) -> u64 = if n < 10000000000000000000: mid(n) else: 0\n"
+    assertEquals(diags(triple + mid + wide), List(undeclared("Overflow", "w")))
+
+  test("never removable: recursion, mutual recursion, a closure parameter, a lambda, a generic body"):
+    val rec = "fn r(n: u64) -> u64 with Overflow = if n == 0: 0 else: r(n - 1) * 1\nfn u() -> u64 = r(0)\n"
+    assertEquals(diags(rec), List(undeclared("Overflow", "u")))
+    val mutual = "fn a(n: u64) -> u64 with Overflow = if n == 0: 0 else: b(n - 1)\n" +
+      "fn b(n: u64) -> u64 with Overflow = if n == 0: 0 else: a(n - 1) + 1\nfn u() -> u64 = a(0)\n"
+    assertEquals(diags(mutual), List(undeclared("Overflow", "u")))
+    val closure = "fn ap(f: (u64) -> u64 with Overflow, x: u64) -> u64 with Overflow = f(x)\n" +
+      "fn u() -> u64 = ap((y) -> y, 1)\n"
+    assertEquals(diags(closure), List(undeclared("Overflow", "u")))
+    val lambda = "fn m(n: u64) -> u64 with Overflow =\n    let h = (x: u64) -> x * 2\n    h(n)\nfn u() -> u64 = m(1)\n"
+    assertEquals(diags(lambda), List(undeclared("Overflow", "u")))
+    val generic = "fn g(x: T is Numeric) -> T with Overflow = x + x\nfn byte(x: u8) -> u8 = x\n" +
+      "fn u() -> u8 = g(byte(1))\n"
+    assertEquals(diags(generic), List(undeclared("Overflow", "u")))
+    val settled =
+      "fn h(x: T is Numeric, n: u64) -> T with Overflow =\n    let y = 1 + 1\n    if n * 2 > 3: x else: y\n" +
+        "fn byte(x: u8) -> u8 = x\nfn u() -> u8 = h(byte(1), 1)\n"
+    assertEquals(diags(settled), List(undeclared("Overflow", "u")), "a literal found generic after the table")
+    assertEquals(diags(settled.replace("fn u() -> u8 =", "fn u() -> u8 with Overflow =")), Nil, "and no E081 then")
+    val app = "fn app(f: () -> u64 with E) -> u64 with E = f()\n"
+    val k = "fn k(n: u64) -> u64 with Overflow =\n    let a = n + 1\n    app(() -> a * 2)\n"
+    val big = "fn u() -> u64 = k(9223372036854775808)\n"
+    assertEquals(diags(app + k + big), List(undeclared("Overflow", "u")), "a callback's effect at a call has no entry")
+    val passed = upto + "fn p(n: u64) -> u64 with Overflow = upto(n).map((x) -> x * 2).fold(0, (a, x) -> a)\n" +
+      "fn u() -> u64 = p(3)\n"
+    assertEquals(diags(passed), List(undeclared("Overflow", "u")), "an operation in a lambda passed on")
+
+  test("a call inside a caller's lambda, a nested fn and an i64.min guard are removed where proved"):
+    val inLambda = "fn w(n: u64) -> u64 = upto(n).map((x) -> if x < 10: triple(x) else: 0).fold(0, (a, x) -> a)\n"
+    assertEquals(diags(triple + upto + inLambda), Nil)
+    val nested = "fn o() -> u64 =\n    fn t(m: u64) -> u64 with Overflow = m * 3\n    t(5)\n"
+    assertEquals(diags(nested), Nil)
+    val neg = "fn neg(n: i64) -> i64 with Overflow = if n == i64.min: Overflow.overflow() else: -n\n"
+    assertEquals(diags(neg + "fn u() -> i64 = neg(5)\n"), Nil)
+    assertEquals(diags(neg + "fn u() -> i64 = neg(i64.min)\n"), List(undeclared("Overflow", "u")))
+    val field = "data Box:\n    Box(max: u64)\nfn g(n: u64, u8: Box) -> u64 = if n < u8.max: triple(n) else: 0\n"
+    assertEquals(diags(triple + field), List(undeclared("Overflow", "g")), "a value named like a type is the value")
+
+  test("more than 32 entries for one effect make it never removable"):
+    def sum(k: Int) = s"fn many(n: u64) -> u64 with Overflow = n${" + 1" * k}\nfn u() -> u64 = many(0)\n"
+    assertEquals(diags(sum(32)), Nil)
+    assertEquals(diags(sum(33)), List(undeclared("Overflow", "u")))
+
+  test("a goal at a call is a range goal of the unit, recorded for props.lock"):
+    def goals(code: String) =
+      fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString("t.fixed", code))).goals.map(_._2)
+    def proved(rs: List[fixed.prover.Result]) = rs.count { case _: fixed.prover.Result.Proved => true; case _ => false }
+    val (without, withCall) = (goals(triple), goals(triple + "fn fifteen() -> u64 = triple(5)\n"))
+    assertEquals((withCall.size - without.size, proved(withCall) - proved(without)), (1, 1))
+
+  test("a removal can make a declared effect unused (E081), in the last round only"):
+    val code = triple + "fn fifteen() -> u64 with Overflow = triple(5)\n"
+    assertEquals(diags(code), List((DiagCode.E081, "unused declared effect Overflow, removed from its row")))
+    val later = "fn fifteen() -> u64 with Overflow = triple(5)\n" + triple
+    assertEquals(diags(later), List((DiagCode.E081, "unused declared effect Overflow, removed from its row")))
+
+  test("the table of a fn: an entry per site, None where one site has none"):
+    val two = "fn two(n: u64, m: u64) -> u64 with Overflow = n * 3 + m * 5\n"
+    val s = typedUnit(two + "fn mixed(n: u64, f: (u64) -> u64 with Overflow) -> u64 with Overflow = f(n) + n\n")
+    def table(name: String) = s.tables.collectFirst { case (id, t) if s.symbols(id).name == name => t }
+    val overflow = s.symbols.prelude("Overflow")
+    val sites = List("n * 3", "m * 5", "n * 3 + m * 5").map(two.indexOf)
+    assertEquals(table("two").flatMap(_.entries(overflow)).map(_.map(_.at.start).sorted), Some(sites.sorted))
+    assertEquals(table("mixed").map(_.entries(overflow)), Some(None))

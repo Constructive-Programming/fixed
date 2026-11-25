@@ -57,8 +57,10 @@ object Ranges:
         bounded(n).fold(s) { vt =>
           if constant(s, t) then folded(s, t, unsolved = false)
           else
-            val (overflow, zero) = decide(s, t, vt, None)
-            perform(s, t, !overflow, div && !zero)
+            val (overflow, zero, left) = decide(s, t, vt, None)
+            left.foldLeft(perform(s, t, !overflow, div && !zero)) { case (si, (e, ob)) =>
+              effect(si, e).fold(si)(b => EffectTables.enter(si, t.span, b.sym, List(ob)))
+            }
         }
       case Type.NeverType                                               => s
       case Type.TypeVar(id) if s.unifier.defaults.get(id).contains(f64) => s
@@ -86,21 +88,20 @@ object Ranges:
 
   /** Once types are solved and before rows are checked: an operation or literal decided before its
     * type was known whose type is a type parameter or a capability performs the requirement's row
-    * (Rule E3.6.c) after all, in the innermost body whose row is checked.
+    * (Rule E3.6.c) after all, in the innermost body whose row is checked; the tables of the `fn`s around it
+    * ([[EffectTables]]), found before, have no entry for it, so their effects are never removable.
     */
   def settle(s: TyperState): TyperState =
     s.assumed.foldLeft(s) { case (si, (t, div)) =>
       val generic = si.typeOf(t).exists(ty => Members.abstractType(si, ty))
-      val within = si.rowChecks.filter(c =>
-        c.span.file == t.span.file && c.span.start <= t.span.start &&
-          t.span.end <= c.span.end
-      ).minByOption(_.span.length)
+      val within = si.rowChecks.filter(_.span.encloses(t.span)).minByOption(_.span.length)
       within.filter(_ => generic).fold(si) { c =>
         val fx = (effect(si, "Overflow").toList ++ effect(si, "DivideByZero").filter(_ => div)).map(_ -> t.span)
         val updated = c.copy(performed = fx ++ c.performed)
         si.copy(
           types = si.types.resolved(t, Resolution.Arith(true, div)),
-          rowChecks = si.rowChecks.map(r => if r eq c then updated else r)
+          rowChecks = si.rowChecks.map(r => if r eq c then updated else r),
+          tables = EffectTables.unstated(si, t.span, fx.map(_._1.sym))
         )
       }
     }
@@ -204,7 +205,9 @@ object Ranges:
     * `List.unfold(seed, step)` has the elements of the one layer its step's results build.
     */
   def built(s: TyperState, owner: SymbolId, t: Trees.StaticCall)(using ctx: Context): TyperState =
+    val byName = EffectTables.arithmetic.exists(s.symbols.prelude.get(_).contains(owner))
     (t.method, t.args) match
+      case _ if byName => EffectTables.enter(s, t.span, owner, Goal(s, ctx, None, t.span).unreachable().toList)
       case _ if !s.symbols.prelude.get("List").contains(owner) => s
       case ("Cons", Some(List(h, _)))                          => s.copy(types = s.types.withLayer(t, Elem(h, ctx)))
       case ("unfold", Some(List(_, step: Trees.LambdaExpr)))   =>
@@ -234,13 +237,15 @@ object Ranges:
       val fits = params.size == t.args.size && !s.known.reaches(id, ctx.owner)
       lazy val now = s.types.boundOf(id).flatMap(summaryOf(s, id, _))
       val taken = Option.when(fits)(s.known.summaries.get(id).orElse(now)).flatten
+      val table = Option.when(fits)(s.known.tables.get(id).orElse(s.tables.get(id))).flatten
       val args = params.zip(t.args).map((p, a) => (p, a, ctx.local))
       val noted = s.copy(
         calls = s.calls + (ctx.owner -> id),
-        consulted = if fits then s.consulted + ((ctx.owner, id, taken)) else s.consulted,
+        consulted = if fits then s.consulted + Took(ctx.owner, id, taken, table) else s.consulted,
         known = taken.fold(s.known)(sm => s.known.copy(summaries = s.known.summaries + (id -> sm)))
       )
-      has(noted, t, taken.map(_ => Elem(t, ctx, args, Some(id))))
+      val called = EffectTables.call(noted, table.map(EffectTables.Call(t.span, _, args)))
+      has(called, t, taken.map(_ => Elem(t, ctx, args, Some(id))))
     }
 
   /** The `fn` call `t` names, if it calls one by name. */
@@ -321,22 +326,22 @@ object Ranges:
         unproved(s, span, msg)
       }
 
-  /** What round `s` learnt: the summary of each builder a body calls, and the calls. */
+  /** What round `s` learnt: the summary of each builder a body calls, the calls, and the effect summary tables. */
   def facts(s: TyperState): BuilderFacts =
     val summaries = s.calls.map(_._2).flatMap(id => s.types.boundOf(id).flatMap(summaryOf(s, id, _)).map(id -> _))
-    BuilderFacts(summaries.toMap, s.calls)
+    BuilderFacts(summaries.toMap, s.calls, s.tables)
 
-  /** Whether round `s`, which learnt `learnt`, is a fixpoint: every call took the summary the round
-    * found for its builder (none within a cycle), but for the builders of `fixed`, found before.
+  /** The variables of `fn`'s integer parameters, as its range goals name them. */
+  def paramVars(s: TyperState, fn: SymbolId): Map[SymbolId, String] =
+    Goal(s, Context(Map.empty, Map.empty, fn), None, Span.NoSpan).paramVars(valueParams(s, fn))
+
+  /** Entry `e`, which removes `effect`, of the callee's table at `call`: `None` where the caller proves it, else the
+    * entry left over the caller's variables.
     */
-  def settled(s: TyperState, learnt: BuilderFacts, fixed: Set[SymbolId]): Boolean =
-    s.consulted.forall { (caller, id, taken) =>
-      fixed(id) || taken == Option.unless(learnt.reaches(id, caller))(learnt.summaries.get(id)).flatten
-    }
-
-  /** Whether a call of round `s` took a summary from within a cycle, which the round's calls show. */
-  def cyclic(s: TyperState, learnt: BuilderFacts): Boolean =
-    s.consulted.exists((caller, id, taken) => taken.isDefined && learnt.reaches(id, caller))
+  def instance(s: TyperState, call: EffectTables.Call, e: Obligation, effect: String)(using
+      ctx: Context
+  ): Option[Obligation] =
+    Goal(s, ctx, None, call.at).instance(e, call.table.params, call.args, effect)
 
   private def summaryOf(s: TyperState, id: SymbolId, e: Elem): Option[Summary] =
     Goal(s, e.at, None, e.head.span).summary(e, valueParams(s, id))
@@ -403,11 +408,12 @@ object Ranges:
     else typed.copy(folded = (t, value(s, t)) :: typed.folded)
 
   /** Rule E3.6.d, item 2: whether the range goals of `t` at type `vt` are proved, the one of
-    * `Overflow` and the one of `DivideByZero`. `assumed`: the literal variable taken as `vt`.
+    * `Overflow` and the one of `DivideByZero`, and the entry of each goal not proved, by effect
+    * ([[EffectTables]]). `assumed`: the literal variable taken as `vt`.
     */
   private def decide(s: TyperState, t: Tree, vt: VarType, assumed: Option[Int])(using
       ctx: Context
-  ): (Boolean, Boolean) =
+  ): (Boolean, Boolean, List[(String, Obligation)]) =
     import Trees.BinOperator.*
     val g = Goal(s, ctx, assumed.map(_ -> vt), t.span)
     def inRange(v: Term) = g.inRange(v, vt)
@@ -434,7 +440,14 @@ object Ranges:
         )
       case _ => (None, None)
     g.assumeFacts()
-    (overflow.exists(g.proves(_, "Overflow")), zero.exists(g.proves(_, "DivideByZero")))
+    val (o, z) = (overflow.map(g.left(_, "Overflow")), zero.map(g.left(_, "DivideByZero")))
+    (
+      o.contains(None),
+      z.contains(None),
+      List("Overflow" -> o.flatten, "DivideByZero" -> z.flatten).collect {
+        case (e, Some(ob)) => e -> ob
+      }
+    )
 
   private val zeroC = Term.Const(0)
 
@@ -548,6 +561,9 @@ object Ranges:
             )
             r
           }
+        case Trees.MethodCall(Trees.Ident(p, _), m @ ("max" | "min"), None, _)
+            if scope.get(p).orElse(ctx.global.get(p)).isEmpty =>
+          bounded(p).map(vt => Term.Const(if m == "max" then vt.hi else vt.lo))
         case _ =>
           intType(t).map(vt =>
             path(t, scope).fold(fresh(vt)) { name =>
@@ -611,22 +627,38 @@ object Ranges:
       */
     private def element(x: Option[Term], e: Elem, shared: Set[SymbolId]): Unit =
       val outer = naming.top
-      val args = e.args.flatMap((q, a, scope) => term(a, scope).map(q -> _))
-      val inst = instances.next()
+      val args = terms(e.args)
       e.from.fold {
+        val inst = instances.next()
         naming.push(id => if shared(id) then outer(id) else s"${outer(id)}~$inst")
         x.zip(term(e.head, e.at.local)).foreach((v, h) => hyps += Formula.Cmp(CmpOp.Eq, v, h))
         facts(e.at)
         val _ = naming.pop()
-      }(id => s.known.summaries.get(id).foreach(summarised(x, _, args, inst)))
+      }(id => s.known.summaries.get(id).foreach(summarised(x, _, args)))
 
-    /** `x` is an element of a builder's summary `sm`, its variables renamed apart as instance `inst`. */
-    private def summarised(x: Option[Term], sm: Summary, args: List[(SymbolId, Term)], inst: Int): Unit =
-      def r(n: String) = s"$n~$inst"
-      sm.vars.foreach((n, vt) => vars(r(n)) = vt)
-      args.foreach((q, v) => sm.params.get(q).foreach(n => hyps += Formula.Cmp(CmpOp.Eq, Term.Var(r(n)), v)))
+    /** Each parameter of a call with its argument as a term, where it is one. */
+    private def terms(args: List[(SymbolId, Tree, Map[String, SymbolId])]): List[(SymbolId, Term)] =
+      args.flatMap((q, a, scope) => term(a, scope).map(q -> _))
+
+    /** `x` is an element of a builder's summary `sm`, at a call whose arguments are `args`. */
+    private def summarised(x: Option[Term], sm: Summary, args: List[(SymbolId, Term)]): Unit =
+      val r = adopt(sm.vars, sm.params, args)
       x.foreach(v => hyps += Formula.Cmp(CmpOp.Eq, v, Term.Var(r(sm.elem))))
       hyps ++= sm.hyps.map(Obligation.renamed(_, r))
+
+    /** The variables `vs` of a callee whose parameters' variables are `params`, at a call whose arguments are `args`,
+      * renamed apart as a new instance, become this goal's, each parameter among them equal to its argument; the
+      * renaming.
+      */
+    private def adopt(vs: List[(String, VarType)], params: Map[SymbolId, String], args: List[(SymbolId, Term)]) =
+      val inst = instances.next()
+      val r = (n: String) => s"$n~$inst"
+      vs.foreach((n, vt) => vars(r(n)) = vt)
+      val declared = vs.map(_._1).toSet
+      args.foreach((q, v) =>
+        params.get(q).filter(declared).foreach(n => hyps += Formula.Cmp(CmpOp.Eq, Term.Var(r(n)), v))
+      )
+      r
 
     /** The summary of a builder whose `params` are these and whose elements are `e`, if they are integers. */
     def summary(e: Elem, params: List[SymbolId]): Option[Summary] =
@@ -635,31 +667,65 @@ object Ranges:
       )
       elemType.map { vt =>
         val x = freshName(vt)
-        val named = params.flatMap(p => variable(p).collect { case Term.Var(n) => p -> n })
+        val named = paramVars(params)
         element(Some(Term.Var(x)), e, params.toSet)
-        Summary(named.toMap, vars.toList, x, hyps.toList)
+        Summary(named, vars.toList, x, hyps.toList)
       }
 
     /** Whether `goal`, which removes `effect`, is proved: evaluated if it has no variable, else by
       * the prover over the premises that share a variable with it, transitively.
       */
-    def proves(goal: Formula, effect: String): Boolean = decide(goal, effect)._1 match
-      case Result.Proved(_) => true
-      case _                => false
+    def proves(goal: Formula, effect: String): Boolean = left(goal, effect).isEmpty
 
-    /** What the prover finds of `goal`, and the obligation it was given ([[proves]]). */
+    /** What the prover finds of `goal`, and the obligation it was given ([[entry]], or the goal alone). */
     def decide(goal: Formula, effect: String): (Result, Obligation) =
+      entry(goal).fold {
+        val holds = Obligation.eval(goal, Map.empty)
+        (if holds then Result.Proved(0) else Result.Refuted(Map.empty, 0), Obligation(Nil, Nil, goal))
+      }(ob => (s.goals.decide(ob, site, effect, s.inPrelude), ob))
+
+    /** `None` where `goal`, which removes `effect`, is proved; else the obligation left, an entry of a table. */
+    def left(goal: Formula, effect: String): Option[Obligation] = decide(goal, effect) match
+      case (Result.Proved(_), _) => None
+      case (_, ob)               => Some(ob)
+
+    /** The obligation of `goal` over the premises that share a variable with it, transitively; none if `goal` has no
+      * variable.
+      */
+    def entry(goal: Formula): Option[Obligation] =
       val vs = (f: Formula) => Obligation.mentioned(Obligation(Nil, Nil, f))
-      val goalVars = vs(goal)
-      if goalVars.isEmpty then
-        val ob = Obligation(Nil, Nil, goal)
-        (if Obligation.eval(goal, Map.empty) then Result.Proved(0) else Result.Refuted(Map.empty, 0), ob)
-      else
-        @scala.annotation.tailrec
-        def close(seen: Set[String], kept: List[Formula], rest: List[Formula]): (Set[String], List[Formula]) =
-          val (linked, other) = rest.partition(h => vs(h).exists(seen))
-          if linked.isEmpty then (seen, kept)
-          else close(seen ++ linked.flatMap(vs), kept ++ linked, other)
-        val (used, premises) = close(goalVars, Nil, hyps.toList)
-        val ob = Obligation(vars.toList.filter((n, _) => used(n)), premises, goal)
-        (s.goals.decide(ob, site, effect, s.inPrelude), ob)
+      @scala.annotation.tailrec
+      def close(seen: Set[String], kept: List[Formula], rest: List[Formula]): (Set[String], List[Formula]) =
+        val (linked, other) = rest.partition(h => vs(h).exists(seen))
+        if linked.isEmpty then (seen, kept)
+        else close(seen ++ linked.flatMap(vs), kept ++ linked, other)
+      Option.when(vs(goal).nonEmpty) {
+        val (used, premises) = close(vs(goal), Nil, hyps.toList)
+        Obligation(vars.toList.filter((n, _) => used(n)), premises, goal)
+      }
+
+    /** The entry of a site reached under this goal's premises: their negation, none without a premise. */
+    def unreachable(): Option[Obligation] =
+      assumeFacts()
+      hyps.reduceOption(Formula.And(_, _)).map(Formula.Not(_)).map { goal =>
+        val used = Obligation.mentioned(Obligation(Nil, Nil, goal))
+        Obligation(vars.toList.filter((n, _) => used(n)), Nil, goal)
+      }
+
+    /** The variables of the integer parameters `params`. */
+    def paramVars(params: List[SymbolId]): Map[SymbolId, String] =
+      params.flatMap(p => variable(p).collect { case Term.Var(n) => p -> n }).toMap
+
+    /** Entry `ob` of a callee whose parameters' variables are `params`, at a call whose `args` they equal, under this
+      * goal's premises: proved, or the entry left over this goal's variables.
+      */
+    def instance(
+        ob: Obligation,
+        params: Map[SymbolId, String],
+        args: List[(SymbolId, Tree, Map[String, SymbolId])],
+        effect: String
+    ): Option[Obligation] =
+      val r = adopt(ob.vars, params, terms(args))
+      hyps ++= ob.hypotheses.map(Obligation.renamed(_, r))
+      assumeFacts()
+      left(Obligation.renamed(ob.goal, r), effect)

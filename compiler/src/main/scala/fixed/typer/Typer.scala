@@ -5,6 +5,7 @@ import scala.collection.immutable.IntMap
 import dev.constructive.eo.generics.lens
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, EffectBound, EffectRow, Elem, Proto, SymKind, SymbolId, SymbolTable, Type, render}
+import fixed.prover.Obligation
 import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
 
 /** The type side table, keyed by tree identity.
@@ -90,8 +91,9 @@ final case class BoundCheck(value: Type, cap: SymbolId, op: String, span: Span, 
   * extend (`Effects.unjoined`). `goals`: the unit's range goals, decided once across rounds; `known`: what the
   * previous round learnt about builders, and the summaries of builders this round typed before
   * a call needed them; `calls`: each call of a `fn` by name this round, caller first; `consulted`:
-  * each call that may take a premise, with the summary it took
-  * ([[TyperPhase.typeBodies]]). `lateFloats`: the operations and `Numeric` member calls the round
+  * each call that may take a premise, with the summary and the effect summary table it took
+  * ([[TyperPhase.typeBodies]]); `entries`: the entries of the sites of this round that perform an arithmetic effect,
+  * by site and effect; `tables`: the effect summary table of each `fn` this round typed ([[EffectTables]]). `lateFloats`: the operations and `Numeric` member calls the round
   * before found to be on `f32` or `f64` although their type was a variable when typed; `openOps`:
   * each one of this round whose type was a variable when typed, with that type ([[Ranges.floats]]).
   * `unproved`: how many of the errors are `E107` ([[typeErrors]]).
@@ -120,7 +122,9 @@ final case class TyperState(
     goals: RangeGoals = RangeGoals(),
     known: BuilderFacts = BuilderFacts.empty,
     calls: Set[(SymbolId, SymbolId)] = Set.empty,
-    consulted: Set[(SymbolId, SymbolId, Option[Summary])] = Set.empty,
+    consulted: Set[Took] = Set.empty,
+    entries: Map[(Span, SymbolId), List[Obligation]] = Map.empty,
+    tables: Map[SymbolId, EffectTable] = Map.empty,
     lateFloats: Set[Span] = Set.empty,
     openOps: List[(Span, Type)] = Nil,
     unproved: Int = 0
@@ -746,7 +750,7 @@ object Typer:
       val (s1, row) = typedResult(s, body, ret, diverges)(using inner)
       Ranges.builder(s1, id, body)
       val main = d.name == "main" && d.owner == SymbolId.Root
-      s1.checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, runtime = main))
+      EffectTables.found(s1, id, row).checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, runtime = main))
     }
 
   /** Method `fn`'s body against `sig`, whose parameter types come from elsewhere (a capability's
