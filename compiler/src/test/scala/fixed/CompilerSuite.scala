@@ -75,6 +75,16 @@ class CompilerSuite extends munit.FunSuite:
     }
     assertEquals(Main.modeOf(List("--no-fusion", "--no-specialise"))._1, backend.Mode(0, fusion = false))
 
+  test("decision 16: --max-step-inline-size=N and --no-step-copies, anywhere; --no-specialise keeps the copies"):
+    val plain = List("ship", "f.fixed", "-o", "out")
+    assertEquals(Main.modeOf(plain)._1.steps, Some(backend.Steps.defaultSize))
+    assertEquals(Main.modeOf("--max-step-inline-size=5" :: plain), (backend.Mode.Default.copy(steps = Some(5)), plain))
+    assertEquals(Main.modeOf(plain :+ "--no-step-copies"), (backend.Mode.Default.copy(steps = None), plain))
+    assertEquals(Main.modeOf(List("--no-specialise"))._1.steps, Some(backend.Steps.defaultSize))
+    assertEquals(Main.modeOf(plain :+ "--max-step-inline-size=x")._2, plain :+ "--max-step-inline-size=x")
+    assertEquals(Main.modeOf(plain :+ "--max-step-inline-size=-1")._2, plain :+ "--max-step-inline-size=-1")
+    assertEquals(Main.modeOf(List("--max-step-inline-size=5", "--no-step-copies"))._1.steps, None)
+
   test("4.1.M8: --budget <n> is taken from any position; a malformed one stays for the usage error"):
     val plain = List("ship", "f.fixed", "-o", "out")
     List(0, 1, 2, 4).foreach { i =>

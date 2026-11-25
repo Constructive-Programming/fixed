@@ -180,3 +180,24 @@ class SpecialiseSuite extends munit.FunSuite:
     assertEquals(Main.modeOf(List("--budget", "-1")), (Mode.Default, List("--budget", "-1")))
     val ir = (m: Mode) => Backend.compile(src.unit, m).fold(ds => fail(s"$ds"), identity)
     assertNotEquals(ir(mode), ir(Mode.Default))
+
+  test("decision 16: a loop is copied for its step only up to --max-step-inline-size lets; none with --no-step-copies"):
+    val unit = Native.compiled("tree_twice.fixed", Files.readString(Path.of("bench/runtime/tree_twice.fixed")))
+    def copied(steps: Option[Int]) =
+      Backend.analyse(unit, steps = steps).fold(ds => fail(s"$ds"), _.fns).map(_.name)
+        .filter(n => n.contains("@") && !n.endsWith("@direct")).map(Steps.origin).distinct.sorted
+    val (map, fold) = ("Tree of u64.map[u64]", "Tree of u64.fold[u64]")
+    val sizes = Backend.analyse(unit, steps = None).fold(ds => fail(s"$ds"), _.fns)
+      .filter(f => f.name == map || f.name == fold).map(f => f.name -> Core.lets(f.body).size).toMap
+    assertEquals(sizes, Map(map -> 17, fold -> 8))
+    assertEquals(copied(Some(Steps.defaultSize)), List(fold, map))
+    assertEquals(copied(Some(17)), List(fold, map))
+    assertEquals(copied(Some(16)), List(fold), "map, of 17 lets, calls its step through the closure")
+    assertEquals(copied(None), Nil)
+
+  test("decision 16: at the default size every benchmark has the copies it has without a limit"):
+    Native.benchmarks.foreach { b =>
+      val unit = Native.compiled(s"$b.fixed", Files.readString(Path.of(s"$b.fixed")))
+      def names(steps: Option[Int]) = Backend.analyse(unit, steps = steps).fold(ds => fail(s"$ds"), _.fns).map(_.name)
+      assertEquals(names(Some(Steps.defaultSize)), names(Some(Int.MaxValue)), b)
+    }

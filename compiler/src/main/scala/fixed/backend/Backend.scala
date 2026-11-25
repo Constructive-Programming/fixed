@@ -42,6 +42,7 @@ final case class Analysed(
   */
 final case class Mode(
     budget: Int,
+    steps: Option[Int] = Some(Steps.defaultSize),
     ownership: Boolean = true,
     frames: Boolean = true,
     fusion: Boolean = true,
@@ -60,7 +61,10 @@ object Backend:
 
   /** LLVM IR for `unit`, which must have passed the typer without errors. */
   def compile(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], String] =
-    Deep.run(analyse(unit, mode.budget, mode.ownership, mode.fusion, mode.scalar).flatMap(emit(_, mode.frames, mode.internal)))
+    Deep.run {
+      val analysed = analyse(unit, mode.budget, mode.ownership, mode.fusion, mode.scalar, mode.steps)
+      analysed.flatMap(emit(_, mode.frames, mode.internal))
+    }
 
   /** LLVM IR for analysed Core: the `fip` check, erasure and borrowing, frame placement unless
     * `frames` is off, abort tests, reference counting; the functions but the entry `internal`
@@ -91,10 +95,11 @@ object Backend:
       budget: Int = Versions.budget,
       ownership: Boolean = true,
       fusion: Boolean = true,
-      scalar: Boolean = true
+      scalar: Boolean = true,
+      steps: Option[Int] = Some(Steps.defaultSize)
   ): Either[List[Diagnostic], Analysed] = Deep.run {
     Specialise(unit, budget, fusion, scalar).map { s =>
-      val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains))
+      val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains, steps))
       val render = (t: fixed.core.Type) => unit.symbols.render(t)
       val (demands, table, byKey) = Demands.analyse(lower, fns, render)
       val copy = (k: String, parts: Set[Need.Part]) => byKey.get(k).flatMap(lower.copy(_, parts))

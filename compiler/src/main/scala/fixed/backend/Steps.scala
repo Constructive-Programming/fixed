@@ -13,10 +13,13 @@ import scala.collection.mutable
   * parameters and name as a prefix (`Memory` reads it). A `fip fn` is not copied: its versions
   * are fixed by its check (Rule CM5.5).
   *
-  * ponytail: no size limit on the copies, and no clone budget (Rule CM5.3) charged; add one if a
-  * program's code grows.
+  * A loop is copied only where its function has at most `maxSize` Core lets; with none, nothing is
+  * copied. Copies are not charged to the clone budget (Rule CM5.3).
   */
 object Steps:
+
+  /** The default `--max-step-inline-size`, above the largest loop measured (`spec/memory_management.md` §10.6). */
+  val defaultSize = 32
 
   /** The direct copy of closure code `code`. */
   def direct(code: String): String = s"$code@direct"
@@ -24,9 +27,10 @@ object Steps:
   /** The function a copy (`f@…`) copies, or `f` itself. */
   def origin(f: String): String = f.takeWhile(_ != '@')
 
-  def apply(fns: List[Fn], fip: String => Boolean = _ => false): List[Fn] =
+  def apply(fns: List[Fn], fip: String => Boolean = _ => false, maxSize: Option[Int] = Some(defaultSize)): List[Fn] =
     val byName = fns.map(f => f.name -> f).toMap
-    val only = looping(calledOnly(fns, byName), byName).filterNot((g, _) => fip(g))
+    val small = (g: String) => maxSize.exists(Core.lets(byName(g).body).size <= _) && !fip(g)
+    val only = looping(calledOnly(fns, byName).filter((g, _) => small(g)), byName)
     val made = mutable.LinkedHashMap.empty[String, Fn]
     val ids = Iterator.from(1)
 

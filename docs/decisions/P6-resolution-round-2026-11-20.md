@@ -478,7 +478,7 @@ has it. The spec text follows in the work that builds each one, unless the entry
 16. **Step copies.** Two flags: `--max-step-inline-size=N` (a loop is copied for a known step
     where its size is at most N; such copies are not charged to the clone budget; above N the step
     is called through its closure) and `--no-step-copies`. The default N is set by measurement.
-    `--no-specialise` keeps the copies. Not built.
+    `--no-specialise` keeps the copies. Built (N = 32).
 17. **Keys of the memory report.** The key of a step copy names its step, so keys are unique.
     Built.
 

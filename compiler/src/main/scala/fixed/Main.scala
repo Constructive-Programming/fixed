@@ -3,7 +3,7 @@ package fixed
 import java.nio.file.{Files, Path}
 
 import fixed.ast.Trees
-import fixed.backend.{Backend, MemoryReport, Mode}
+import fixed.backend.{Backend, MemoryReport, Mode, Steps}
 import fixed.prover.{PropsLock, Prover, Result}
 import fixed.util.{Diagnostic, Reporter, SourceFile}
 
@@ -22,7 +22,9 @@ import fixed.util.{Diagnostic, Reporter, SourceFile}
   *     `--no-ownership-clones`, in any position, keeps the clones of the type axis and builds
   *     none of the ownership axis but those a `fip` body needs, for measurement; `--no-frames`,
   *     in any position, keeps every cell on the heap, for measurement; `--no-fusion`, in any
-  *     position, builds the structure between an `unfold` and its `fold`, for measurement.
+  *     position, builds the structure between an `unfold` and its `fold`, for measurement;
+  *     `--max-step-inline-size=N` copies a loop for a known step only where its function has at
+  *     most N Core lets (`Steps.defaultSize` by default), and `--no-step-copies` copies none.
   *   - `--prover-steps=N`, in any position, sets the static prover's budget per prop (`spec/properties.md` Rule
   *     P7.1.a). A check, `compile -o` and `ship` report how many props were proved and how many are open; a malformed
   *     value stays among the arguments, as `--budget`'s does. A compile that reaches the prover writes the statuses to
@@ -51,7 +53,8 @@ object Main:
         Console.err.println(
           "usage: fixed <file.fixed>... | fixed compile|ship <file.fixed> -o <out> (ship: --stats builds in the counters)" +
             " | fixed compile <file.fixed> --explain-memory [--format json];" +
-            " --no-specialise, --budget <n>, --no-ownership-clones, --no-frames, --no-fusion or --prover-steps=<n> anywhere"
+            " --no-specialise, --budget <n>, --no-ownership-clones, --no-frames, --no-fusion, --max-step-inline-size=<n>," +
+            " --no-step-copies or --prover-steps=<n> anywhere"
         )
         sys.exit(2)
       case paths =>
@@ -67,8 +70,15 @@ object Main:
 
   /** The build mode `args` ask for, and the other arguments. */
   private[fixed] def modeOf(args: List[String]): (Mode, List[String]) =
-    val (flags, others) =
-      args.partition(a => Set("--no-specialise", "--no-ownership-clones", "--no-frames", "--no-fusion")(a))
+    val (flags, passed) =
+      args.partition(a =>
+        Set("--no-specialise", "--no-ownership-clones", "--no-frames", "--no-fusion", "--no-step-copies")(a)
+      )
+    val sizeFlag = "--max-step-inline-size="
+    val size = passed.find(a => a.startsWith(sizeFlag) && a.stripPrefix(sizeFlag).toIntOption.exists(_ >= 0))
+    val others = passed.filterNot(size.contains)
+    val steps =
+      Option.unless(flags.contains("--no-step-copies"))(size.fold(Steps.defaultSize)(_.stripPrefix(sizeFlag).toInt))
     val at = others.indexOf("--budget")
     val budget = if at < 0 then None else others.lift(at + 1).flatMap(_.toIntOption).filter(_ >= 0)
     val rest = if budget.isDefined then others.patch(at, Nil, 2) else others
@@ -77,7 +87,8 @@ object Main:
       mode.copy(
         ownership = !flags.contains("--no-ownership-clones"),
         frames = !flags.contains("--no-frames"),
-        fusion = !flags.contains("--no-fusion")
+        fusion = !flags.contains("--no-fusion"),
+        steps = steps
       ),
       rest
     )
@@ -110,7 +121,7 @@ object Main:
 
   /** Print the memory report of the checked `unit`; on an error, its [[exitCode]]. */
   private def explain(unit: CompilationUnit, json: Boolean, mode: Mode): Int =
-    Option.when(!unit.hasErrors)(Backend.analyse(unit, mode.budget, mode.ownership, mode.fusion)) match
+    Option.when(!unit.hasErrors)(Backend.analyse(unit, mode.budget, mode.ownership, mode.fusion, mode.scalar, mode.steps)) match
       case Some(Right(a)) =>
         println(if json then MemoryReport.json(unit, a, mode.frames) else MemoryReport.text(unit, a, mode.frames))
         0
