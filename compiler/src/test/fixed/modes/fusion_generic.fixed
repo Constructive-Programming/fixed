@@ -1,0 +1,95 @@
+// Unfold-fold fusion (Rule 7.4.b.1) through generic consumers and transformers, and through
+// chains of transformers, each a separate function, generic ones too. In a clone for `u64` each is
+// monomorphic and is inlined; a clone that a fusion site needs is built in every mode (Rule CM5.5),
+// so the sites fuse with `--no-specialise` too. Folds that abort part way under a handler, with
+// `Fail` from the fold's function and with `Overflow`, print what the unfused build prints. Not
+// fused: a transformer whose `map` function may overflow (condition 4), and a generic function
+// that reads its list twice, so is no consumer (condition 2). Each fused fold is not associative, so order shows.
+use std.io.Console
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(i, i + 1)
+    )
+
+// A generic consumer and transformers.
+fn total(xs: List of N is Numeric, z: N) -> N with Overflow = xs.fold(z, (a, x) -> a * N.fromI64(3) + x)
+
+fn same(xs: List of A) -> List of A = xs.map((x) -> x)
+
+fn through(xs: List of A, f: A -> A) -> List of A = xs.map(f)
+
+// A generic chain: `via` is called only here, so its clone is needed only through `thrice`'s.
+fn via(xs: List of A, f: A -> A) -> List of A = xs.map(f)
+
+fn thrice(xs: List of A, f: A -> A) -> List of A = via(via(via(xs, f), f), f)
+
+// Monomorphic transformers, and one made of two of them.
+fn bumped(xs: List of u64) -> List of u64 = xs.map((x) -> x % 1000 + 1)
+
+fn twice(xs: List of u64) -> List of u64 = bumped(bumped(xs))
+
+// A builder whose let reads its argument, and one that calls it and a transformer after a let
+// that the inner one's let reads: the outer let comes first.
+fn span(a: u64, n: u64) -> List of u64 =
+    let lo = a % 5
+    List.unfold(lo, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn later(n: u64, k: u64) -> List of u64 =
+    let r = k % 3 + 1
+    bumped(span(r, n))
+
+// A generic consumer whose fold's function aborts, through a function value.
+fn until(xs: List of A, z: A, f: (A, A) -> A with Fail of String + Overflow) -> A with Fail of String + Overflow =
+    xs.fold(z, f)
+
+// Not fused: the `map` function may overflow; the consumer reads its list twice.
+fn tripled(xs: List of u64) -> List of u64 with Overflow = xs.map((x) -> x * 3)
+
+fn both(xs: List of N is Numeric) -> N with Overflow = xs.fold(N.fromI64(0), (a, x) -> a + x) * xs.fold(N.fromI64(0), (a, _) -> a + N.fromI64(1))
+
+fn generic(n: u64) -> u64 with Overflow = total(upto(n), 1)
+
+fn transformed(n: u64) -> u64 with Overflow = total(same(upto(n)), 2)
+
+fn passed(n: u64) -> u64 with Overflow = total(through(upto(n), (x) -> x % 10), 3)
+
+fn chained(n: u64) -> u64 with Overflow = total(twice(upto(n)), 4)
+
+fn mixed(n: u64) -> u64 with Overflow = total(through(same(twice(upto(n))), (x) -> x % 5), 5)
+
+fn built(n: u64) -> u64 with Overflow = total(later(n, 9), 8)
+
+fn generics(n: u64) -> u64 with Overflow = total(thrice(upto(n), (x) -> x % 100 + 3), 7)
+
+fn stopped(n: u64) -> String with Overflow =
+    handle until(twice(upto(n)), 0, (a, x) -> if x == 5: Fail.fail("stop at ".concat(a.show())) else: a * 2 + x):
+        Fail.fail(m) => m
+        return(v) => v.show()
+
+fn overflowed(n: u64, k: u64) -> String =
+    handle total(twice(upto(n)), k):
+        Overflow.overflow() => "overflow"
+        return(v) => v.show()
+
+fn refused(n: u64) -> u64 with Overflow = total(tripled(upto(n)), 6)
+
+fn read(n: u64) -> u64 with Overflow = both(same(upto(n)))
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(generic(5).show())
+    Console.printLine(transformed(5).show())
+    Console.printLine(passed(12).show())
+    Console.printLine(chained(5).show())
+    Console.printLine(mixed(7).show())
+    Console.printLine(generics(6).show())
+    Console.printLine(built(5).show())
+    Console.printLine(stopped(2))
+    Console.printLine(stopped(8))
+    Console.printLine(overflowed(5, 7))
+    Console.printLine(overflowed(5, 6148914691236517205))
+    Console.printLine(refused(4).show())
+    Console.printLine(read(4).show())

@@ -95,6 +95,13 @@ measurement):
   the step performs `Overflow` and blocks fusion unless the static
   prover removes the effect. A right fold of a list, `para`, and
   effectful steps are not fused.
+- The fold may be in another function the structure is passed to (a
+  consumer, `fn total(xs: List of N is Numeric, z: N) -> N`), and the
+  `map`s in functions between (transformers, `fn twice(xs) =
+  bumped(bumped(xs))`), generic ones included: each is inlined as its
+  clone for the call's types, which is built in every mode. A fold of
+  a fresh structure that is left unfused is listed, with why, under
+  `unfused` in `fixed compile <file> --explain-memory`.
 - Derived `fold`, `para`, `unfold` and `map` of lists and `Nat` run in
   bounded native stack ([`type_system.md`](../type_system.md)
   Rule 7.4.b.3). Trees still take one native frame per level.

@@ -1,0 +1,74 @@
+# Runtime baseline, 2026-11-25: fusion through generic consumers and transformers
+
+Owner's decision: round of 2026-11-24, item 18 (`docs/decisions/P6-resolution-round-2026-11-20.md`):
+condition 1 of Rule 7.4.b.1 takes the wording proposed in
+`docs/baselines/runtime-2026-11-23-fusion.md`, generic consumers and transformers included. That
+wording is now condition 1 (`spec/type_system.md`). Base: `0d11b59`.
+
+- Machine: AMD RYZEN AI MAX+ 395, `clang -O2`. Instructions are exact
+  (`/var/tmp/fixed-hdr/tools/pc`), allocations from a `--stats` build (`FIXED_RT_STATS=1`).
+
+## Where the gaps were
+
+1. **A generic consumer** (`fn total(xs: List of N is Numeric, z: N) -> N`) called on a fresh
+   `upto(n)`: by default it was already fused. The rounds of `Specialise` lower the program again
+   with the clones chosen, and `Fusion` runs at the end of each round's lowering, so in the last
+   round the call is to `total[u64]`, which is monomorphic and is inlined. The gap was the clone
+   not being built: with `--no-specialise` (budget 0), or past a function's budget, the call went
+   to the baseline version, whose witness and table parameters stop `Fusion.consumed` (and
+   `Fusion.builder`). Probe: 1,000 rounds of `total(upto(1000), i)`, 2,002,001 allocations with
+   `--no-specialise`, 1 by default.
+
+   **Closed** where it is: fusion records the keys of a baseline version it would have inlined
+   (`Fusion.needed`, from the requests the examined code made, its own and that of the consumers
+   and builders being inlined into it), and `Specialise` builds those clones in every mode,
+   uncharged (`spec/compilation_model.md` Rule CM5.5, item 1). The next round fuses the site. The
+   probe: 1 allocation in both modes. Fusion does not inline a baseline version through its
+   tables; a call in a baseline version whose type arguments are its own type parameters
+   (`fn outer(x: A) = count(copies(x, 100))`, `--no-specialise`) has no clone to call and is not
+   fused. Rule 7.4.b.1 now says the guarantee holds at a call whose type arguments are known,
+   which, through the mandatory clone, is every mode *(author's choice)*.
+2. **A generic transformer** (`fn same(xs: List of A) -> List of A = xs.map(…)`,
+   `fn through(xs: List of A, f: A -> A) -> List of A = xs.map(f)`): the same gap and the same fix.
+3. **A chain of transformers.** Smallest reproduction: `bumped(xs) = xs.map((x) -> x % 7)`,
+   `twice(xs) = bumped(bumped(xs))`, and 1,000 rounds of `checksum(twice(upto(1000)), i)`:
+   1,001,001 allocations in both modes, one list of 1,000 cells per round (`total(bumped(upto(n)))`
+   written at the call was fused). A transformer had to end in one derived `map`; `twice`'s body
+   is two calls. `Fusion.builder` now takes, after its `let`s, a chain of calls each used once,
+   the last returned, and resolves it as a producer (`Fusion.chain`), every call of the chain
+   removed by the fusion or nothing is inlined: 1 allocation in both modes. The same covers a
+   builder that calls a builder.
+4. **The guarantee visible.** Nothing told the programmer that a fold was left unfused. The memory
+   report now gives per function `unfused`: each fold of a fresh producer's structure (a derived
+   fold, or a call of a function that folds its parameter, with the result of a producer's call
+   used once) left unfused, at the fold or the call, with the reason (`spec/memory_management.md`
+   §19). Example 01's `fibIter` shows
+   `{"at":"38:5","reason":"a step or `map` function has an effect in its row (condition 4)"}`.
+
+## Soundness
+
+The conditions of the rule are checked as before, in the clone: a `map` function that may
+overflow is not fused (`fusion_generic`'s `refused`). The lets moved are those `Fusion.plain`
+allows; a chain's lets keep their order before the producer's, every call of the chain is removed
+or none is. `modes/fusion_generic` aborts part way through a fused chain with `Fail` from the
+fold's function (through a function value) and with `Overflow` under a handler, and prints what
+the unfused build prints; every build checks leaks, and the test build runs with `FX_CHECK_EXCL`,
+`FX_CHECK_FRAME` and `FX_CHECK_FREE`; valgrind reports nothing on it in either mode. Fused code
+builds no cell where the hole marker of `Aborts.total` would matter; the cells left (refusals)
+are built by the same builders as before.
+
+## Benchmarks
+
+None of the 18 benchmarks has a generic consumer or transformer at a fresh list, and none changes:
+their instructions are the base's within ±40 in both modes, and their IR differs from the base's
+only in the numbers of fused loops (`pairs`, `points`).
+
+## Not built
+
+- Inlining a baseline version through its tables, for a call at the version's own type
+  parameters (reported under `unfused`).
+- The check that a site needs a clone does not decide the rest of the site, so it builds more
+  clones than fuse: one whose fold then does not fuse (a `map` function with an effect) is still
+  built; a consumer is any function with a fold on its spine, not only one of the parameter
+  passed; and every key of that function the same code requests is built, not only the call's.
+  Each such clone is code size, uncharged, never a change of meaning.

@@ -234,6 +234,30 @@ class MemorySuite extends munit.FunSuite:
     assert(body > 1, "the prelude has repeatStr")
     assert(report.contains(s"at: stdlib/prelude.fixed:$body:5"), report)
 
+  /** `modes/fusion_generic`: its two refusals are the only folds of a fresh structure left, each
+    * with why, at its fold or consumer call, in either mode; a fused site gives no line.
+    */
+  test("the report gives each fold of a fresh structure left unfused, and why (Rule 7.4.b.1)"):
+    val src =
+      java.nio.file.Files.readString(java.nio.file.Path.of("compiler/src/test/fixed/modes/fusion_generic.fixed"))
+    val u = unit(src)
+    val line = (call: String) => src.linesIterator.indexWhere(_.startsWith(s"fn $call(")) + 1
+    List(Mode.Default, Mode.NoSpecialise).foreach { m =>
+      val a = Backend.analyse(u, m.budget).fold(ds => fail(s"lowering failed: $ds"), identity)
+      val left = a.unfused.toList.sortBy(_._1).map((f, xs) => f -> xs.map(_._2))
+      assertEquals(
+        left,
+        List(
+          "read" -> List("`both[u64]` is not a consumer fusion inlines"),
+          "refused" -> List("a step or `map` function has an effect in its row (condition 4)")
+        ),
+        m
+      )
+      val report = MemoryReport.text(u, a)
+      assert(report.contains(s"at: ${line("refused")}:43\n        reason: a step"), report)
+      assert(report.contains(s"at: ${line("read")}:40\n        reason: `both"), report)
+    }
+
   test("the report gives each data type its layout: an immediate's width, or why it is a cell (Rule CM3.5)"):
     val src = java.nio.file.Files.readString(java.nio.file.Path.of("compiler/src/test/fixed/modes/small_values.fixed"))
     val u = unit(src)

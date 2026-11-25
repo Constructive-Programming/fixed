@@ -7,8 +7,9 @@ import fixed.util.Span
 /** `fixed compile --explain-memory [--format json]` (`spec/memory_management.md` §19): per function,
   * its `fip` contract, each parameter's demand and escape, each allocation's class with its escapes
   * and reasons and where the generated code places it ([[Frames]]; on the heap with `frames` off),
-  * the calls whose result the callee's `#frame` clone builds in this function's frame, fork facts
-  * and copy sites; then each `handle`'s kind. Positions are `line:column`,
+  * the calls whose result the callee's `#frame` clone builds in this function's frame, fork facts,
+  * copy sites and the folds of a fresh producer's structure left unfused, with why ([[Fusion]]);
+  * then each `handle`'s kind. Positions are `line:column`,
   * after `path:` in a library file (the prelude's code).
   * Every function except a clone and a `fip` shared entry also gives its baseline size and its
   * clone candidates on both axes, built or not (`spec/compilation_model.md` Rule CM5.8). Last,
@@ -86,6 +87,9 @@ object MemoryReport:
         case (x, Rhs.Call(g, _, false)) if g.endsWith(Frames.suffix) =>
           Value.Obj(List("call" -> Value.Str(g), "into" -> Value.Str(x.name)))
       }
+      val unfused = (if f.name == f.instance then a.unfused.getOrElse(f.name, Nil) else Nil).map { (x, why) =>
+        Value.Obj(List("at" -> at(a.spans(x)), "reason" -> Value.Str(why)))
+      }
       val copies = Core.lets(f.body).collect {
         case (x, Rhs.Call(g, _, false)) if g.contains(".copy[") =>
           Value.Obj(List("copy" -> Value.Str(g), "into" -> Value.Str(x.name)))
@@ -99,7 +103,8 @@ object MemoryReport:
           "allocations" -> Value.Arr(allocations),
           "frame_calls" -> Value.Arr(frameCalls),
           "forks" -> Value.Arr(forks),
-          "copies" -> Value.Arr(copies)
+          "copies" -> Value.Arr(copies),
+          "unfused" -> Value.Arr(unfused)
         ) ++
           (if f.name == f.instance && !a.typeClones.contains(f.name) then
              specialisation(f, a.candidates.getOrElse(f.name, Nil))

@@ -42,8 +42,14 @@ object Specialise:
     */
   private def rounds(budget: Int, lowering: Set[(String, String)] => Lower): Either[List[Diagnostic], Result] =
 
-    /** One round, with the keys `chosen` so far, among them the mandatory ones `forced`. */
-    def round(chosen: Set[(String, String)], forced: Set[(String, String)]): Either[List[Diagnostic], Result] =
+    /** One round, with the keys `chosen` so far, among them the mandatory ones: `forced` by a
+      * `fip fn`, and those fusion `needed` ([[Fusion.needed]]), whose own requests stay ordinary.
+      */
+    def round(
+        chosen: Set[(String, String)],
+        forced: Set[(String, String)],
+        needed: Set[(String, String)]
+    ): Either[List[Diagnostic], Result] =
       val lower = lowering(chosen)
       lower.program.flatMap { fns =>
         val byName = fns.map(f => f.name -> f).toMap
@@ -63,9 +69,11 @@ object Specialise:
           * polymorphic recursion does not force clones without end. ponytail: mutual polymorphic
           * recursion below a `fip fn` still does; bound the chain's depth if a program needs it.
           */
-        val force = forced ++ requests.collect {
+        val fip = forced ++ requests.collect {
           case r if mandatory(r.owner) && !cloneOf(r.owner).contains(r.of) => (r.of, r.key)
         }
+        val fusing = needed ++ lower.needed
+        val force = fip ++ fusing
         val weights =
           requests.groupMapReduce(r => (r.of, r.key))(r => Versions.weight(depth.getOrElse(r.owner, 0)))(_ + _)
         val families = weights.keys.map(_._1).toList.distinct.sorted
@@ -82,7 +90,7 @@ object Specialise:
           )
         }
         val next = decided.flatMap(_._2._1).toSet ++ (force -- chosen)
-        if next.nonEmpty then round(chosen ++ next, force)
+        if next.nonEmpty then round(chosen ++ next, fip, fusing)
         else
           val candidates = decided.map { (f, choice) =>
             val keys = weights.keys.filter(_._1 == f).toList.sortBy(_._2)
@@ -91,7 +99,7 @@ object Specialise:
           }
           Right(Result(lower, fns, candidates.toMap, spent))
       }
-    round(Set.empty, Set.empty)
+    round(Set.empty, Set.empty, Set.empty)
 
   /** The closures, `handle` subjects and fused loops ([[Fusion]]) whose code is part of `f`'s. */
   private def built(f: Fn): List[String] =

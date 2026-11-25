@@ -105,7 +105,8 @@ are not kept in the repository: its log,
 ## Memory facts, per function
 
 The compiler records, for every function, its demands, allocations,
-fork-site facts and copies. `fixed compile <file> --explain-memory`
+fork-site facts, copies and the folds of a fresh structure left
+unfused, with why. `fixed compile <file> --explain-memory`
 prints this record, and `--format json` gives it as JSON
 ([`spec/memory_management.md` §19](memory_management.md)). The JSON
 record of example 01 is checked in as

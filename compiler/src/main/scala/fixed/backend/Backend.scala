@@ -24,7 +24,8 @@ final case class Analysed(
     spans: String => Span,
     typeClones: Map[String, (String, String)] = Map.empty,
     immediates: List[(String, String, String)] = Nil,
-    arithmetic: Option[(Long, Long)] = None
+    arithmetic: Option[(Long, Long)] = None,
+    unfused: Map[String, List[(String, String)]] = Map.empty
 )
 
 /** A build mode (`spec/compilation_model.md` Rule CM5.7), by the clone budget `B` it gives each
@@ -121,7 +122,18 @@ object Backend:
       val memory = Memory(all, table, spans).run()
       val id = (name: String) => unit.symbols.prelude(name).toInt.toLong
       val arithmetic = Option.when(lower.arithHandled.nonEmpty)((id("Overflow"), id("DivideByZero")))
-      Analysed(all, candidates, table, memory, lower.fips.toMap, spans, typeClones, lower.immediates, arithmetic)
+      Analysed(
+        all,
+        candidates,
+        table,
+        memory,
+        lower.fips.toMap,
+        spans,
+        typeClones,
+        lower.immediates,
+        arithmetic,
+        lower.unfused.toMap
+      )
     }
   }
 

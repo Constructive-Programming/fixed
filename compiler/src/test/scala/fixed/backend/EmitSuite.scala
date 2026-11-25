@@ -258,31 +258,6 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       List("kept", "once").foreach(f => assert(!fns.keys.exists(_.startsWith(s"@\"fx_u_$f@")), s"$m: $f copied"))
     }
 
-  test("a fused unfold allocates no list; a list used twice or kept is built (Rule 7.4.b.1)"):
-    val upto = "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
-      "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n"
-    val src = header + upto + "fn main() -> () with Console + Overflow =\n    let xs = upto(1000)\n" +
-      "    Console.printLine((xs.fold(0, (a, x) -> a + x) + xs.fold(0, (a, _) -> a + 1)).show())\n" +
-      "    let ys = upto(1000)\n    let s = ys.fold(0, (a, x) -> a + x)\n" +
-      "    Console.printLine((if s > 3: ys.length() else: 0).show())\n" +
-      "    Console.printLine(upto(1000).fold(0, (a, x) -> a + x).show())\n"
-
-    /** Each list that must exist: 1,000 `Cons` layers its step returns, 1,000 cells and `upto`'s
-      * closure, 2,001; the fused third costs nothing; 3 strings. Unfused, the third is built too.
-      * By default the layers are frame cells ([[Steps]]): 1,000 a list.
-      */
-    val counts = check("fusion_counts", src, "500500\n1000\n499500\n", in = modes :+ unfused)
-    val cells = (m: Mode) => (counts(m)("allocs") + counts(m)("frame_allocs"), counts(m)("frame_allocs"))
-    assertEquals(cells(Mode.Default), (2 * 2001L + 3, 2 * 1000L))
-    assertEquals(cells(Mode.NoSpecialise), (2 * 2001L + 3, 0L))
-    assertEquals(cells(unfused), (3 * 2001L + 3, 3 * 1000L))
-    modes.foreach { m =>
-      val loops = Native.definitions(ir("fusion_counts", src, m)).collect {
-        case (n, (_, f)) if n.startsWith("@\"fx_u_fused.") => f
-      }
-      assert(loops.nonEmpty && loops.forall(_.contains(".in, %entry ]")), s"$m: a fused loop that does not jump back")
-    }
-
   /** `modes/lone_unfold`: its trees are kept, so built, each node one cell: 1,023 + 3 + 100 + 20,
     * and 18 before the step of node 13 fails (a node's cell is built before its subtrees: nodes 0,
     * 2 and 6 on the path to 13, and the subtrees of nodes 1 and 5); 28 strings. Unfused, each step
@@ -325,6 +300,12 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       List("main", "twiceOf", "shape", "labelled", "total", "piped", "nested"),
       List("noisy", "both", "selfish"),
       Nil
+    ),
+    (
+      "fusion_generic",
+      List("generic", "transformed", "passed", "chained", "mixed", "generics", "built"),
+      List("refused", "read"),
+      List("bumped", "twice", "later", "span", "through[u64]", "via[u64]", "thrice[u64]", "until[u64]")
     ),
     (
       "fusion_params",
