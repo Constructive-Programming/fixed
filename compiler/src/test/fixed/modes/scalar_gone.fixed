@@ -3,7 +3,7 @@
 // The callers' readers are inlined: `make` returns a record its caller only reads, `volume` and
 // `area` only read the record passed. A record holding records, and one holding a string, are
 // only read too; the string is built and freed as any string. So is a record a `map` step returns
-// to the step of the `fold` it is fused with, one named again by a `match` or by `clone` and only
+// to the step of the `fold` it is fused with, one named again by a `match` or by a `let` and only
 // read, and one matched with a default case in a `match` of unit type. Allocations: the strings.
 use std.io.Console
 
@@ -42,7 +42,7 @@ fn nested(i: u64) -> u64 with Overflow =
 
 fn named(i: u64) -> u64 with Overflow =
     let b = Box3.Box3(i, 2, 3)
-    let c = b.clone()
+    let c = b
     match b:
         whole => whole.a + c.b
 

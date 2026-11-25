@@ -345,7 +345,7 @@ flowchart TD
         EscapeAttempt --> CopiedVal
     end
 
-    AsBuilt["Built today: a cell is placed on a frame only where every use is local;\nany cell that could leave stays on the heap, so nothing is evacuated.\nclone (Rule MM5.5.a) shares the receiver, a frame cell included"]
+    AsBuilt["Built today: a cell is placed on a frame only where every use is local;\nany cell that could leave stays on the heap, so nothing is evacuated.\nclone (Rule MM5.5.a) keeps its receiver on the heap and shares it"]
     EscapeAttempt -.-> AsBuilt
 
     classDef notBuilt fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#555

@@ -20,7 +20,23 @@ private[backend] trait Methods:
           if !sc.env.contains(p) && !globals.contains(p) && fixed.typer.Satisfaction.primitives(p) =>
         primStatic(p, m, sc)(k)
       case (_, None) if productField(recvType, m.method).isDefined => fieldRead(recvType, m, sc)(k)
-      case _                                                       => resolved(m, recvType, sc)(k)
+      case _ => resolved(m, recvType, sc)(heapClone(m, recvType, sc)(k))
+
+  /** `k`, behind `fx_clone` where `m` is a `clone` of a data cell, derived or written, at a type the
+    * code knows: its result is a heap cell (`spec/memory_management.md` Rule MM5.5.a). The call is a
+    * use that is not a read, so neither [[ScalarReplace]] nor [[Frames]] removes the cell or places
+    * it on a frame, [[Memory]] gives the receiver an unbounded escape and [[Versions]] takes the
+    * result as shared; the receiver, built here or passed in, is a heap or static cell, which the
+    * result shares. A type parameter's `clone` goes through its table, whose arguments escape anyway.
+    */
+  private def heapClone(m: Trees.MethodCall, recvType: Type, sc: Scope)(k: K): K =
+    val clone = unit.resolutionOf(m).exists {
+      case Resolution.CapMember(cap, _) => symbols.preludeName(cap) == "Clone" && m.method == "clone"
+      case _                            => false
+    }
+    if clone && dataOf(recvType).isDefined && !isStringType(recvType) && ctype(recvType, m.span).boxed then
+      r => bind(Rhs.Call(Methods.cloneCell, List(r), runtime = true), m, sc)(k)
+    else k
 
   /** `m` by the typer's resolution of it: none, a nested `fn` or an arithmetic one is unsupported. */
   private def resolved(m: Trees.MethodCall, recvType: Type, sc: Scope)(k: K): Expr =
@@ -266,3 +282,7 @@ private[backend] trait Methods:
     all(s.args.getOrElse(Nil), sc)(as => bind(Rhs.Con(tag, as), s, sc)(k))
 
   private def hasVariant(data: SymbolId, name: String): Boolean = symbols.variantsOf(data).exists(_.name == name)
+
+private[backend] object Methods:
+  /** The runtime's `clone` of a cell: the cell itself, which a checked build tests is not a frame cell. */
+  val cloneCell = "fx_clone"

@@ -3,12 +3,12 @@ package fixed
 import fixed.core.Phase
 import fixed.parsing.ParserPhase
 import fixed.prover.Props
-import fixed.qtt.QuantityPhase
+import fixed.qtt.{CloneNotice, QuantityPhase}
 import fixed.typer.TyperPhase
 
 /** The phase plan. A unit stops at the first phase that leaves it with errors. */
 object Compiler:
-  val phases: List[Phase] = List(ParserPhase, TyperPhase, Props, QuantityPhase)
+  val phases: List[Phase] = List(ParserPhase, TyperPhase, Props, QuantityPhase, CloneNotice)
 
   def compile(unit: CompilationUnit): CompilationUnit = fixed.util.Deep.run {
     phases.foldLeft(unit)((u, phase) => if u.hasErrors then u else phase.run(u))

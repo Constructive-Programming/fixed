@@ -164,6 +164,8 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
         case Rhs.Fill(_, v)                           => flows(List(v), Set(Escape.Unbounded("stored into a hole")))
         case Rhs.Call(f, as, true) if f == "fx_abort" =>
           flows(as, Set(Escape.Unbounded(s"an abort payload, at ${where.start}")))
+        case Rhs.Call(Methods.cloneCell, as, true) =>
+          flows(as, Set(Escape.Unbounded(s"cloned, at ${where.start} (Rule MM5.5.a)")))
         case Rhs.Call(f, as, false) if last && f == fn.name =>
           merge(call(f, as, ex, where), flows(as, Set(Escape.Carried(fn.name))))
         case Rhs.Call(f, as, false) => call(f, as, ex, where)

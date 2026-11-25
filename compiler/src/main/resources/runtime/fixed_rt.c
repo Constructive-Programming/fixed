@@ -291,6 +291,17 @@ void fx_dup(fx_header *h) {
     if (h->rc > 0) h->rc++;
 }
 
+/* `clone` of a cell (spec/memory_management.md Rule MM5.5.a): the cell itself, consumed and
+   returned. The compiler counts the call as a use that keeps its argument, so it never places the
+   receiver on the data stack and the receiver is a heap or static cell, which the result shares.
+   FX_CHECK_FRAME (test builds) stops on a frame cell. */
+void *fx_clone(void *p) {
+#ifdef FX_CHECK_FRAME
+    if (on_frame_stack(p)) fx_die("internal error: clone of a frame cell", 103);
+#endif
+    return p;
+}
+
 /* Count one reference to `h` (not NULL) gone: whether it was the last. A static or frame cell's
    negative count is left alone, so it is never the last. */
 static inline bool release(fx_header *h) {

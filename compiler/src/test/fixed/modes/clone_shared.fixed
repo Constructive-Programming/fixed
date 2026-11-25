@@ -1,0 +1,32 @@
+// The result of `clone` shares its receiver's cell (spec/memory_management.md Rule MM5.5.a), so
+// neither may be reused in place while the other is live: `bump` has a version that reuses an
+// exclusively owned `P`, and each function below passes it one of the two names while the other
+// is used after. A reuse of the shared cell prints a wrong number, or stops the checked build.
+use std.io.Console
+
+data P:
+    P(x: u64, y: u64)
+
+P satisfies Clone
+
+fn add(a: u64) -> u64 with Overflow = a + 100
+
+fn bump(p: P) -> P with Overflow = P.P(add(p.x), p.y)
+
+fn keep(p: P, r: P) -> u64 with Overflow = p.x * 1000 + r.x
+
+fn result(p: P) -> u64 with Overflow =
+    let q = p.clone()
+    let r = bump(q)
+    keep(p, r)
+
+fn receiver(p: P) -> u64 with Overflow =
+    let q = p.clone()
+    let r = bump(p)
+    keep(q, r)
+
+fn main() -> () with Console + Overflow =
+    let p = P.P(1, 2)
+    let q = p.clone()
+    let r = bump(p)
+    Console.printLine(result(P.P(1, 2)).show().concat(" ").concat(receiver(P.P(1, 2)).show()).concat(" ").concat(keep(q, r).show()))

@@ -1,0 +1,65 @@
+// `clone` is honoured as written (spec/memory_management.md Rule MM5.5.a): each of the ten cases
+// below makes one heap cell for the value it clones, and none is scalar-replaced or placed on a
+// frame, whether the receiver is built where it is cloned, passed in, read from a field, reached
+// through a table, cloned by a written body, or the result only read, passed on, returned or
+// stored. The value built right before its `clone` is the cell; nothing is copied. `local` and
+// `direct` only read the result: each gets the notice `W111`; `written` reads it too, but its
+// `clone` has a body, which `let r = …` would not run.
+use std.io.Console
+
+data P:
+    P(x: u64, y: u64)
+
+P satisfies Clone
+
+data Q:
+    Q(x: u64, y: u64)
+
+Q satisfies Clone:
+    fn clone = Q.Q(self.y, self.x)
+
+data H:
+    H(p: P, n: u64)
+
+fn sumP(p: P) -> u64 with Overflow = p.x + p.y
+
+fn local(i: u64) -> u64 with Overflow =
+    let p = P.P(i, 1)
+    let q = p.clone()
+    q.x + q.y
+
+fn lent(i: u64) -> u64 with Overflow =
+    let q = P.P(i, 2).clone()
+    sumP(q)
+
+fn param(p: P) -> u64 with Overflow =
+    let q = p.clone()
+    sumP(q)
+
+fn field(i: u64) -> u64 with Overflow =
+    let h = H.H(P.P(i, 4), i)
+    let q = h.p.clone()
+    sumP(q)
+
+fn again(x: T is Clone) -> T = x.clone()
+
+fn written(i: u64) -> u64 with Overflow =
+    let r = Q.Q(i, 6).clone()
+    r.x + r.y
+
+fn made(i: u64) -> P = P.P(i, 7).clone()
+
+fn wrapped(i: u64) -> H = H.H(P.P(i, 8).clone(), i)
+
+fn shared(i: u64) -> u64 with Overflow =
+    let p = P.P(i, 9)
+    let s = sumP(p)
+    let q = p.clone()
+    s + sumP(q)
+
+fn direct(i: u64) -> u64 = P.P(i, 10).clone().x
+
+fn main() -> () with Console + Overflow =
+    let a = local(1) + lent(1) + param(P.P(1, 3)) + field(1) + sumP(again(P.P(1, 5)))
+    let b = written(1) + sumP(made(1)) + sumP(wrapped(1).p) + shared(1) + direct(1)
+    Console.printLine((a + b).show())

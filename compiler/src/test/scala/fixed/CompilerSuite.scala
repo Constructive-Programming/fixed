@@ -110,7 +110,10 @@ class CompilerSuite extends munit.FunSuite:
   test("Rule RP5.5: every diagnostic code has a class of the table; codes that are only warnings have 0"):
     val classes = Set(0) ++ (3 to 20).filterNot(_ == 13) + 99
     DiagCode.values.foreach(c => assert(classes.contains(c.errorClass), s"$c has class ${c.errorClass}"))
-    assertEquals(DiagCode.values.filter(_.errorClass == 0).toList, List(DiagCode.E081, DiagCode.E092, DiagCode.T021))
+    assertEquals(
+      DiagCode.values.filter(_.errorClass == 0).toList,
+      List(DiagCode.E081, DiagCode.E092, DiagCode.T021, DiagCode.W111)
+    )
 
   test("Rule RP5.5: an output that cannot be written is class 18, from `fixed compile -o` (pins Main.backend)"):
     val dir = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "driver-tests"))
