@@ -22,7 +22,8 @@ import fixed.util.{Diagnostic, Reporter, SourceFile}
   *     `--no-ownership-clones`, in any position, keeps the clones of the type axis and builds
   *     none of the ownership axis but those a `fip` body needs, for measurement; `--no-frames`,
   *     in any position, keeps every cell on the heap, for measurement; `--no-fusion`, in any
-  *     position, builds the structure between an `unfold` and its `fold`, for measurement;
+  *     position, builds the structure between an `unfold` and its `fold`, for measurement; `--no-scalar`,
+  *     in any position, builds every cell that is only read ([[backend.ScalarReplace]]), for measurement;
   *     `--max-step-inline-size=N` copies a loop for a known step only where its function has at
   *     most N Core lets (`Steps.defaultSize` by default), and `--no-step-copies` copies none.
   *   - `--prover-steps=N`, in any position, sets the static prover's budget per prop (`spec/properties.md` Rule
@@ -53,7 +54,7 @@ object Main:
         Console.err.println(
           "usage: fixed <file.fixed>... | fixed compile|ship <file.fixed> -o <out> (ship: --stats builds in the counters)" +
             " | fixed compile <file.fixed> --explain-memory [--format json];" +
-            " --no-specialise, --budget <n>, --no-ownership-clones, --no-frames, --no-fusion, --max-step-inline-size=<n>," +
+            " --no-specialise, --budget <n>, --no-ownership-clones, --no-frames, --no-fusion, --no-scalar, --max-step-inline-size=<n>," +
             " --no-step-copies or --prover-steps=<n> anywhere"
         )
         sys.exit(2)
@@ -72,7 +73,14 @@ object Main:
   private[fixed] def modeOf(args: List[String]): (Mode, List[String]) =
     val (flags, passed) =
       args.partition(a =>
-        Set("--no-specialise", "--no-ownership-clones", "--no-frames", "--no-fusion", "--no-step-copies")(a)
+        Set(
+          "--no-specialise",
+          "--no-ownership-clones",
+          "--no-frames",
+          "--no-fusion",
+          "--no-scalar",
+          "--no-step-copies"
+        )(a)
       )
     val sizeFlag = "--max-step-inline-size="
     val size = passed.find(a => a.startsWith(sizeFlag) && a.stripPrefix(sizeFlag).toIntOption.exists(_ >= 0))
@@ -88,6 +96,7 @@ object Main:
         ownership = !flags.contains("--no-ownership-clones"),
         frames = !flags.contains("--no-frames"),
         fusion = !flags.contains("--no-fusion"),
+        scalar = !flags.contains("--no-scalar"),
         steps = steps
       ),
       rest
@@ -121,7 +130,14 @@ object Main:
 
   /** Print the memory report of the checked `unit`; on an error, its [[exitCode]]. */
   private def explain(unit: CompilationUnit, json: Boolean, mode: Mode): Int =
-    Option.when(!unit.hasErrors)(Backend.analyse(unit, mode.budget, mode.ownership, mode.fusion, mode.scalar, mode.steps)) match
+    Option.when(!unit.hasErrors)(Backend.analyse(
+      unit,
+      mode.budget,
+      mode.ownership,
+      mode.fusion,
+      mode.scalar,
+      mode.steps
+    )) match
       case Some(Right(a)) =>
         println(if json then MemoryReport.json(unit, a, mode.frames) else MemoryReport.text(unit, a, mode.frames))
         0

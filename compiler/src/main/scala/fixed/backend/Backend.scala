@@ -35,7 +35,7 @@ final case class Analysed(
   * `--no-ownership-clones` keeps the clones of the type axis and chooses none of the ownership
   * axis, so that the two can be compared; `--no-frames` keeps every cell on the heap ([[Frames]]);
   * `--no-fusion` builds the structure between an `unfold` and its `fold` ([[Fusion]]), against the
-  * rule, to measure what fusion removes; with `scalar` off (tests of the passes it would bypass)
+  * rule, to measure what fusion removes; with `scalar` off (`--no-scalar`, for measurement, and tests of the passes it would bypass)
   * every cell that is only read is still built ([[ScalarReplace]]). With `internal` off (the
   * `--stats` build) every function keeps external linkage ([[EmitLLVM.linkage]]), so that `perf`
   * and `objdump` see each one.

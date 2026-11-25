@@ -75,6 +75,16 @@ class CompilerSuite extends munit.FunSuite:
     }
     assertEquals(Main.modeOf(List("--no-fusion", "--no-specialise"))._1, backend.Mode(0, fusion = false))
 
+  test("--no-scalar is taken from any position and combines with --no-specialise"):
+    val plain = List("ship", "f.fixed", "-o", "out")
+    List(0, 2, 4).foreach { i =>
+      assertEquals(
+        Main.modeOf(plain.patch(i, List("--no-scalar"), 0)),
+        (backend.Mode.Default.copy(scalar = false), plain)
+      )
+    }
+    assertEquals(Main.modeOf(List("--no-scalar", "--no-specialise"))._1, backend.Mode(0, scalar = false))
+
   test("decision 16: --max-step-inline-size=N and --no-step-copies, anywhere; --no-specialise keeps the copies"):
     val plain = List("ship", "f.fixed", "-o", "out")
     assertEquals(Main.modeOf(plain)._1.steps, Some(backend.Steps.defaultSize))
