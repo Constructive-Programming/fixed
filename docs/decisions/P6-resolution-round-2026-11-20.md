@@ -631,3 +631,6 @@ The question returns when packages from other authors are compiled with their lo
   its reason.
 - All warnings get codes of the form `W…` (owner's choice "C" on the code of the `clone` notice):
   `E081`, `E092` and `T021` are renamed beside `W111`. Being built.
+- Every diagnostic of every command goes to the standard error; the standard output keeps what
+  was asked for (the line of the props, the reports of `--explain-memory` and
+  `--explain-effects`) (owner's choice "A"). Being built.
