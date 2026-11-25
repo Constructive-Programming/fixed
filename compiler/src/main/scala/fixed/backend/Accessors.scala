@@ -229,5 +229,13 @@ private[backend] object Accessors:
   val immPut = "fx_imm_put"
   val openGet = "fx_open_get"
 
+  /** A field read: of a cell (`Rhs.Field`), or of an open instance ([[openGet]]), with its object and slot. */
+  object Read:
+    def unapply(rhs: Rhs): Option[(Atom, Int)] =
+      rhs match
+        case Rhs.Field(o, slot)                                              => Some((o, slot))
+        case Rhs.Call(`openGet`, List(o, _, _, _, Atom.IntC(slot, _)), true) => Some((o, slot.toInt))
+        case _                                                               => None
+
   /** The runtime functions behind the accessors: pure, so `Memory` treats calls of them as it does arithmetic. */
   val runtime: Set[String] = Set("fx_w_size", "fx_max", "fx_w_fit", immPut, openGet)

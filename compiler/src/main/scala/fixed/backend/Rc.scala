@@ -36,14 +36,19 @@ object Rc:
     */
   def lentFields(e: Expr, lent: Set[Var]): Set[Var] =
     val cells = Core.lets(e).collect { case (_, Rhs.Reuse(c, _, _, _)) => c }.toSet[Atom]
+    val readOf: Rhs => Option[Var] =
+      case Accessors.Read(o: Var, _) => Some(o)
+      case _                         => None
     Core.lets(e).foldLeft(lent) {
-      case (acc, (x, Rhs.Field(o: Var, _))) if acc(o) && x.ctype.counted && !cells(x) => acc + x
+      case (acc, (x, rhs)) if readOf(rhs).exists(acc) && x.ctype.counted && !cells(x) => acc + x
       case (acc, _)                                                                   => acc
     }
 
   /** Drop-guided reuse (Rule MM11.5): where a cell that a later `Reuse` names is dropped, take a
     * token from it instead (`fx_reuse_excl` if every such `Reuse` is unconditional, else Koka's
-    * `fx_reuse`), and let the `Reuse` consume the token. Taking the token releases the cell's
+    * `fx_reuse`), and let the `Reuse` consume the token. From the slot of an open instance
+    * ([[Accessors]]) the token is taken only where its witness says it holds a cell
+    * (`fx_reuse_open`, `fx_reuse_excl_open`); else it is null, and the constructor allocates. Taking the token releases the cell's
     * children, so a field moved on to an exclusive call is exclusive there. A path on which no
     * `Reuse` consumes the token drops it ([[release]]).
     */
@@ -55,7 +60,10 @@ object Rc:
           case flags =>
             val tok: Var = Var(s"${v.name}.tok${ids.next()}", CType.Boxed)
             val take = if flags.forall(identity) then "fx_reuse_excl" else "fx_reuse"
-            Let(tok, Rhs.Call(take, List(v), runtime = true), tokens(release(rename(rest, v, tok), tok), ids))
+            val taken = Core.witnessOf(v).fold(Rhs.Call(take, List(v), runtime = true))(w =>
+              Rhs.Call(s"${take}_open", List(v, w), runtime = true)
+            )
+            Let(tok, taken, tokens(release(rename(rest, v, tok), tok), ids))
       case Dup(v, rest)      => Dup(v, tokens(rest, ids))
       case Let(x, rhs, body) => Let(x, rhs.mapBranches(tokens(_, ids)), tokens(body, ids))
       case Ret(_)            => e

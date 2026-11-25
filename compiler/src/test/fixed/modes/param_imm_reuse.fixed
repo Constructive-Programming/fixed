@@ -1,0 +1,33 @@
+// One baseline version (`swap`, with `--no-specialise` or a small budget) meets `Pair of (A, B)`
+// as a cell at one call (`(String, u64)`, 16 bytes) and as an immediate at another (`(u8, u8)`,
+// 2 bytes). Where the witness says cell, `swap` rebuilds its argument's cell in place after an
+// `rc == 1` test (Rule CM3.7, `fx_reuse_open`), also when `rebuild`, another baseline version,
+// builds the pair; where it says immediate there is no cell, so no token is taken from the
+// slot's bits, which a test of their count would read as a pointer (`WidthSuite` pins the reuses;
+// every test build is checked).
+use std.io.Console
+
+data Pair of (A, B):
+    P(a: A, b: B)
+
+fn swap(p: Pair of (A, B)) -> Pair of (B, A) =
+    match p:
+        Pair.P(x, y) => Pair.P(y, x)
+
+fn rebuild(a: A, b: B) -> Pair of (B, A) = swap(Pair.P(a, b))
+
+fn bytes(a: u8, b: u8) -> Pair of (u8, u8) = Pair.P(a, b)
+
+fn text(s: String, n: u64) -> Pair of (String, u64) = Pair.P(s, n)
+
+fn main() -> () with Console =
+    let c = swap(swap(swap(text("a".concat("b"), 7))))
+    match c:
+        Pair.P(n, s) => Console.printLine(s.concat(n.show()))
+    let i = swap(swap(swap(bytes(1, 200))))
+    match i:
+        Pair.P(x, y) => Console.printLine(x.show().concat(" ").concat(y.show()))
+    match rebuild("c".concat("d"), 9):
+        Pair.P(n, s) => Console.printLine(s.concat(n.show()))
+    match rebuild(bytes(3, 4).a, bytes(5, 6).b):
+        Pair.P(x, y) => Console.printLine(x.show().concat(" ").concat(y.show()))

@@ -155,7 +155,7 @@ final class Demands(
   /** `ctx` after `let x = rhs`: `x`'s path and type, and the paths `rhs` keeps while they stay live. */
   private[backend] def forward(x: Atom.Var, rhs: Rhs, live: Set[String], ctx: Ctx): Ctx =
     val (path, key) = rhs match
-      case Rhs.Field(o: Atom.Var, slot) =>
+      case Accessors.Read(o: Atom.Var, slot) =>
         (ctx.path(o.name).below(slot), ctx.keys.get(o.name).flatMap(slotKey(_, slot)))
       case Rhs.Move(v: Atom.Var) => (ctx.path(v.name), ctx.keys.get(v.name))
       case _                     => (Path(x.name, Nil), typeKey(x.name))
@@ -180,14 +180,15 @@ final class Demands(
   private def owned(rhs: Rhs): List[String] =
     def vars(as: List[Atom]) = as.flatMap(Core.countedVar).map(_.name)
     rhs match
-      case Rhs.Con(_, fs)             => vars(fs)
-      case Rhs.Fill(_, v)             => vars(List(v))
-      case Rhs.Closure(_, cs, _)      => vars(cs)
-      case Rhs.CallClosure(c, as, _)  => vars(c :: as)
-      case Rhs.CallTable(_, _, as, _) => vars(as)
-      case Rhs.Call(f, as, _)         => keptBy(f, as)
-      case Rhs.Catch(f, as)           => keptBy(f, as)
-      case _                          => Nil
+      case Rhs.Con(_, fs)                       => vars(fs)
+      case Rhs.Fill(_, v)                       => vars(List(v))
+      case Rhs.Closure(_, cs, _)                => vars(cs)
+      case Rhs.CallClosure(c, as, _)            => vars(c :: as)
+      case Rhs.CallTable(_, _, as, _)           => vars(as)
+      case Rhs.Call(Accessors.openGet, _, true) => Nil
+      case Rhs.Call(f, as, _)                   => keptBy(f, as)
+      case Rhs.Catch(f, as)                     => keptBy(f, as)
+      case _                                    => Nil
 
   /** The counted arguments of a call of `f` whose parameters keep them, or a part of them ([[keeps]]). */
   private def keptBy(f: String, as: List[Atom]): List[String] =

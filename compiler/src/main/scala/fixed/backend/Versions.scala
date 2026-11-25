@@ -334,6 +334,13 @@ final class Versions(
         val (b2, r) = walk(b, ctx, owns)
         (Expr.Drop(x, b2), r)
 
+  /** The Core type of variable `v` of the function walked: a cell's, or an open instance's slot ([[Rc]]). */
+  private def cellType(v: String): CType =
+    val fn = byName(current.value)
+    (fn.params ++ Core.lets(fn.body).map(_._1)).find(_.name == v).map(_.ctype).getOrElse(sys.error(
+      s"internal: no variable $v to reuse"
+    ))
+
   /** `rhs` rewritten to call versions, and its result's ownership (an abort's payload: shared). */
   private def right(x: Atom.Var, rhs: Rhs, at: At): (Rhs, Own) =
     val At(live, ctx, owns) = at
@@ -349,7 +356,7 @@ final class Versions(
         val made = construct(x, fs, at)
         table.reuses.getOrElse(current.value, Map.empty).get(x.name) match
           case Some(v) =>
-            val cell = Atom.Var(v, CType.Boxed)
+            val cell = Atom.Var(v, cellType(v))
             val unconditional = at.own(cell).root
             log.value.sites += s"reuse $unconditional"
             (Rhs.Reuse(cell, tag, fs, unconditional), made)

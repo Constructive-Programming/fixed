@@ -95,3 +95,16 @@ A constructor of an open instance that its function only reads is no longer buil
 (`spec/memory_management.md` Rule MM3.4). `poly_recursion`: 27 to 21 allocations by default, 29 to
 23 with `--no-specialise`, as before the width witnesses. No allocation or reuse counter of the 19
 benchmarks moves, in either mode.
+
+## Reuse guarded by the witness (owner's choice (a))
+
+A constructor of an open instance pairs with a dead value by payload slots, as at known types, and
+the token is taken only where the dead value's witness says cell (`fx_reuse_open`). Base `4044812`
+against the change, least of 3 runs: every benchmark, `generic_chain` included, runs within 13
+instructions of the base in both modes, and no counter moves. Test programs, allocations / reuses
+without a test / tests passed / failed, `--no-specialise` (before the width witnesses → with them →
+now): `swap` (EmitSuite) 7/0/1/0 → 8/0/0/0 → 7/0/1/0; `fold_positions` 76/0/23/0 → 99/0/0/0 →
+76/0/23/0; `rose_functor` 267/1/105/20 → 283/1/89/20 → 267/1/105/20; `param_imm` 198/3/3/20 →
+151/2/0/20 → 151/1/1/20; `param_imm_generic` 125/1/12/0 → 98/1/7/0 → 94/1/8/0. `stack_of_stacks`
+stays at 84 (83 before): its `find`'s closure for `Optional.none` captures the witness of
+`Maybe of A` and is allocated, where it was a static closure; it is not a reuse.

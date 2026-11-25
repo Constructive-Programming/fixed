@@ -50,3 +50,20 @@ class WidthSuite extends munit.FunSuite, EmitHarness:
   test("an open instance that is only read is not built (Rule MM3.4)"):
     val counts = check("poly_recursion", read("poly_recursion", "fixed"), read("poly_recursion", "expected"))
     assertEquals((counts(Mode.Default)("allocs"), counts(Mode.NoSpecialise)("allocs")), (21L, 23L))
+
+  /** `modes/param_imm_reuse`: the baseline `swap` reuses its argument's cell after an `rc == 1`
+    * test at `(String, u64)`, 4 times, and takes no token at `(u8, u8)`, an immediate (where it
+    * would, the checked build stops and valgrind reports a read at the immediate's bits); by
+    * default the clones rebuild nothing in place.
+    */
+  test("an open instance's cell is reused where its witness says cell, and no token is taken from an immediate"):
+    val counts = check(
+      "param_imm_reuse",
+      read("param_imm_reuse", "fixed"),
+      read("param_imm_reuse", "expected"),
+      in = modes :+ Mode(budget = 2)
+    )
+    val sites = (m: Mode) => List("allocs", "reuse_excl", "reuse_test_pass", "reuse_test_fail").map(counts(m)(_))
+    assertEquals(sites(Mode.Default), List(15L, 0L, 0L, 0L))
+    assertEquals(sites(Mode.NoSpecialise), List(16L, 0L, 4L, 0L))
+    assertEquals(sites(Mode(budget = 2)), List(16L, 0L, 4L, 0L))

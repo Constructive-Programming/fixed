@@ -126,6 +126,19 @@ final class Lower(
   def copy(t: Type, parts: Set[(String, Int)]): Option[String] =
     cellData(t).map((d, args) => copyOf(d, args, parts))
 
+  /** A variable of `fns` as a diagnostic names it: the constructor that binds it (`Pair.P`), else a
+    * value of its typer type; none for a variable lowering did not type.
+    */
+  def described(fns: List[Fn]): String => Option[String] =
+    val built = fns.flatMap(f => Core.lets(f.body).collect { case (x, Rhs.Con(tag, _)) => x.name -> tag }).toMap
+    v =>
+      types.get(v).map { t =>
+        val ctor = built.get(v).zip(dataOf(t)).flatMap { case (tag, (d, _)) =>
+          symbols.variantsOf(d).toList.lift(tag).map(c => s"the constructor `${symbols(d).name}.${c.name}`")
+        }
+        ctor.getOrElse(s"a value of type `${symbols.render(t)}`")
+      }
+
   /** Whether `t` mentions no type parameter: the part keys of its values are the same everywhere. */
   def known(t: Type): Boolean = typeParamsIn(t).isEmpty
 
@@ -716,10 +729,11 @@ final class Lower(
     }
 
   /** The number of payload slots of variant `tag` of a value of type `t`; none for an immediate,
-    * which has no cell to reuse.
+    * which has no cell to reuse. An open instance has them where its witness says it is a cell; its
+    * reuse token is taken only there ([[Rc]]).
     */
   def cellSize(t: Type, tag: Int): Option[Int] =
-    cellData(t).flatMap((data, args) =>
+    dataOf(t).filter(_ => immediate(t).isEmpty).flatMap((data, args) =>
       symbols.variantsOf(data).toList.lift(tag).map(v => fieldTypes(data, args, v.id).size)
     )
 

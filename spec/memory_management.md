@@ -103,7 +103,7 @@ Consequences in this document:
 - An immediate is not an allocation. Class assignment (§5) does not see it, Rule MM4.1 does not constrain it, and it is never a member of a `Frame`, `Region` or cohesive group.
 - `dup`, `drop`, `consume`, `reuse_test` and evacuation of an immediate are nothing; its value witness is `imm1`, `imm2`, `imm4` or `imm8` (Rule MM7.3).
 - An immediate never yields a reuse token (§11) and never needs one. A `fip fn` that builds immediates allocates nothing (Rule MM18.1(1)).
-- Where generic code holds a value of a parameterised type that may be an immediate, every operation that depends on a cell (field access, reuse, the reference map entry) takes the cell path only when the instance's witness is `ref`. Field access goes through the type's accessors (`spec/compilation_model.md` Rule CM3.7). Such code reuses no cell of the instance: no reuse token is taken from a value that may be an immediate (Rule CM3.7, author's choice).
+- Where generic code holds a value of a parameterised type that may be an immediate, every operation that depends on a cell (field access, reuse, the reference map entry) takes the cell path only when the instance's witness is `ref`. Field access goes through the type's accessors (`spec/compilation_model.md` Rule CM3.7). Such code takes a reuse token from the instance only where its witness says it is a cell, and a null token otherwise, from which a constructor allocates (Rule CM3.7).
 
 The reason is cost: a small value without references gains nothing from a cell and pays an allocation, a header and a count for it.
 

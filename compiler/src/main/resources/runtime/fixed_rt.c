@@ -600,6 +600,17 @@ const fx_witness *fx_w_fit(int64_t size) {
 
 static uint64_t width_mask(int64_t width) { return width >= 8 ? ~(uint64_t)0 : ((uint64_t)1 << (8 * width)) - 1; }
 
+/* The reuse token of the slot `v` of a value whose layout its witness `w` decides
+   (spec/compilation_model.md Rule CM3.7): taken only where `w` says the slot holds a cell; an
+   immediate has no cell, so its token is null and the constructor allocates (an immediate needs
+   no drop either). */
+
+void *fx_reuse_open(int64_t v, const fx_witness *w) { return w->kind ? fx_reuse((fx_header *)(intptr_t)v) : NULL; }
+
+void *fx_reuse_excl_open(int64_t v, const fx_witness *w) {
+    return w->kind ? fx_reuse_excl((fx_header *)(intptr_t)v) : NULL;
+}
+
 /* `bits` with the slot `v` stored at byte `at`, narrowed to `width` bytes (Rule CM3.6). */
 int64_t fx_imm_put(int64_t bits, int64_t v, int64_t at, int64_t width) {
     return (int64_t)((uint64_t)bits | (((uint64_t)v & width_mask(width)) << (8 * at)));

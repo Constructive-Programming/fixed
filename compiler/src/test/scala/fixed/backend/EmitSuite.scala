@@ -524,11 +524,11 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     check("alias_part", src, "7\n")
 
   /** `q` dies inside a `match` and `r` inside an `if`, each dropped there: the cells built after
-    * them must not reuse theirs. `swap` reuses its own argument's cell. With `--no-specialise` its
-    * baseline version holds `Pair of (A, B)` by its arguments' witnesses ([[Accessors]]), only reads
-    * it and builds a new cell; its caller, which lent it the fresh pair, reuses that one instead.
+    * them must not reuse theirs. `swap` reuses its own argument's cell; with `--no-specialise` its
+    * baseline version holds `Pair of (A, B)` by its arguments' witnesses and takes the token only
+    * because the witness says cell ([[Accessors]], `fx_reuse_open`).
     */
-  test("a cell that dies inside a branch is not reused after it; a generic swap's clone reuses its argument"):
+  test("a cell that dies inside a branch is not reused after it; a generic swap reuses its argument"):
     val src = header + "data Pair of (A, B):\n    P(a: A, b: B)\n\n" +
       "fn swap(p: Pair of (A, B)) -> Pair of (B, A) =\n    match p:\n        Pair.P(x, y) => Pair.P(y, x)\n\n" +
       "fn main() -> () with Console =\n    let q = swap(Pair.P(\"a\".concat(\"b\"), 7))\n" +
@@ -544,18 +544,16 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     )
     assertEquals(
       sites(counts(cellPlain)),
-      List(1L, 0L, 0L, 1L),
-      "--no-specialise: main reuses the pair it lent to swap, without a test; 1 call through a witness"
+      List(0L, 1L, 0L, 1L),
+      "--no-specialise: swap reuses the cell once its rc test passes; 1 call through a witness"
     )
 
     /** With the pass, by default `swap`'s clone is inlined and every `Pair` is only read: no cell to
-      * reuse; with `--no-specialise` `swap` is the baseline, no reader: it owns the pair, which it
-      * reads through the accessors, drops it through its witness and builds a new cell, so nothing is
-      * reused (a baseline version reuses no cell of such a type); 2 witness calls, the `dup` of the
-      * `String` field and the drop of the pair: the `i64` field's `dup` is not called.
+      * reuse; with `--no-specialise` `swap` is the baseline, no reader, and reuses as before; 1
+      * witness call, the `dup` of the `String` field (the `i64` field's is not called).
       */
     assertEquals(sites(counts(Mode.Default)), List(0L, 0L, 0L, 0L))
-    assertEquals(sites(counts(Mode.NoSpecialise)), List(0L, 0L, 0L, 2L))
+    assertEquals(sites(counts(Mode.NoSpecialise)), List(0L, 1L, 0L, 1L))
 
   test("an exclusive value captured by a closure called twice is not overwritten (3.4.M6)"):
     val src = cells + "fn twice(f: () -> u64) -> u64 with Overflow = f() + f()\n\n" +
