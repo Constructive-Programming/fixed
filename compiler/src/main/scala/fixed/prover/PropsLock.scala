@@ -66,13 +66,13 @@ object PropsLock:
     }.toMap
 
   /** A recorded result: a proof or a refutation, which holds within a budget no smaller than its steps, or an
-    * obligation outside the fragment (no step). Any other open goal, one whose budget ran out above all, has failed.
+    * obligation outside the fragment (no step, not out of budget). Any other open goal has failed.
     */
   private def goalResult(status: String, steps: Long, reason: String): Option[Result] = status match
-    case "proved"             => Some(Result.Proved(steps))
-    case "refuted"            => Some(Result.Refuted(Map.empty, steps))
-    case "open" if steps == 0 => Some(Result.Open(reason, steps))
-    case _                    => None
+    case "proved"                                           => Some(Result.Proved(steps))
+    case "refuted"                                          => Some(Result.Refuted(Map.empty, steps))
+    case "open" if steps == 0 && reason != Prover.exhausted => Some(Result.Open(reason, steps))
+    case _                                                  => None
 
   /** The budget of a compile of `source` (Rule P7.1.a): the `flag`'s, else the one the lock records, else the default.
     * A package manifest, whose `prover-steps` would come second, does not exist yet.

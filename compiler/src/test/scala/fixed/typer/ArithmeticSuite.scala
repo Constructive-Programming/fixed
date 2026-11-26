@@ -283,3 +283,12 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     val g = "fn g(m: u64) -> u64 with Overflow = f(m).fold(0, (a, x) -> x + 1)\n"
     assertEquals(diags(f + g), Nil, "a premise taken in a cycle before the cycle is seen removes nothing")
     assertEquals(diags(g + f), Nil)
+
+  test("Rule P7.3: a range goal over a small finite domain is enumerated within the budget, one step per case"):
+    val code = "fn sq(x: u8) -> u8 = if x < 16: x * x else: 0\nfn main() -> () = ()\n"
+    val unit = fixed.compileCode(code)
+    assertEquals(unit.diagnostics, Nil, "x * x stays in u8 for every x below 16")
+    assert(unit.goals.exists(_._2 == fixed.prover.Result.Proved(256)), unit.goals)
+    val small = fixed.compileCode(code, proverSteps = 100)
+    assertEquals(small.diagnostics.map(_.code), List(DiagCode.E080), "256 cases exceed a budget of 100 steps")
+    assert(small.goals.exists(_._2 == fixed.prover.Result.Open(fixed.prover.Prover.exhausted, 100)), small.goals)

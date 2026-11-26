@@ -128,6 +128,15 @@ class PropsLockSuite extends munit.FunSuite:
     assertEquals(calls - base, 1, "the prop in the fragment, not the open one")
     assertEquals(compileCounting(file, code(props))._2, 0, "every result taken from the lock")
 
+  test("Rule P7.3: a goal left open by a budget of 0 is not kept; a later budget enumerates it"):
+    val file = dir("zero").resolve("a.fixed")
+    val code = "fn sq(x: u8) -> u8 with Overflow = if x < 16: x * x else: 0\nfn main() -> () = ()\n"
+    val (none, _) = compileCounting(file, code, steps = 0)
+    assertEquals(none.diagnostics.map(_.code), Nil, "the goal is open, so Overflow is performed")
+    assert(Files.readString(file.resolveSibling("props.lock")).contains(" open 0 "), "recorded as out of budget")
+    val (full, _) = compileCounting(file, code)
+    assertEquals(full.diagnostics.map(_.code), List(DiagCode.W081), "proved again: Overflow is declared and unused")
+
   test("Rule E3.6.e: range goals are recorded in a section of their own; the next compile calls the prover for none"):
     val file = dir("goals").resolve("a.fixed")
     val (first, calls) = compileCounting(file, arithmetic)

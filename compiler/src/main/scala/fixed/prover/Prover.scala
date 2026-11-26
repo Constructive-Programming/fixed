@@ -66,85 +66,71 @@ object Prover:
   /** The constants and uninterpreted functions of one translation. */
   final private case class Translation(env: Map[String, ConstantTerm], functions: FunctionTable)
 
+  /** The largest finite domain that enumeration tries, in cases (Rule P7.3). */
+  val cutoff: Long = 1024
+
+  /** One obligation to decide: its constants by name and its budget in steps. */
+  final private case class Goal(ob: Obligation, consts: List[(String, ConstantTerm)], budget: Long)
+
   /** Proves `ob` within `budget` steps. A budget that runs out, an obligation outside the fragment (a product of two
     * variables, a variable not declared or declared twice) and a failure of the library are all `Open`, never an
-    * exception. One call at a time: Princess's simplifier cache is global.
+    * exception. What the solver leaves open over a small finite domain, enumeration decides within the rest of the
+    * budget, or leaves open as out of budget, never as outside the fragment, so that `props.lock` does not keep it
+    * (Rule P7.3). One call at a time: Princess's simplifier cache is global.
     */
   def prove(ob: Obligation, budget: Long): Result = synchronized {
     val consts = ob.vars.map((n, _) => n -> new ConstantTerm(n))
-    val env = consts.toMap
-    val undeclared = Obligation.mentioned(ob) -- env.keySet
+    val undeclared = Obligation.mentioned(ob) -- consts.map(_._1)
     val safe = budget max 0
     if undeclared.nonEmpty then Result.Open(s"undeclared variable ${undeclared.toList.sorted.mkString(", ")}", 0)
-    else if env.size < consts.size then Result.Open("a variable declared twice", 0)
+    else if consts.map(_._1).distinct.size < consts.size then Result.Open("a variable declared twice", 0)
     else
-      val result =
-        if Obligation.theoryFree(ob) then solve(ob, consts, env, safe, Map.empty, theory = false)
-        else solve(ob, consts, env, safe, functionTable(ob), theory = true)
-      result match
-        case Result.Open(_, 0) if budget > 0 => enumerate(ob).getOrElse(result)
-        case other                           => other
+      solve(Goal(ob, consts, safe), theory = !Obligation.theoryFree(ob)) match
+        case open @ Result.Open(_, spent) => enumerate(ob, safe - spent).fold(open)(after(spent))
+        case other                        => other
   }
 
+  /** `r` with `spent` steps more. */
+  private def after(spent: Long)(r: Result): Result = r match
+    case Result.Proved(n)          => Result.Proved(spent + n)
+    case Result.Refuted(values, n) => Result.Refuted(values, spent + n)
+    case Result.Open(reason, n)    => Result.Open(reason, spent + n)
+
   /** Decides `ob` by evaluating every combination of its binders, when their product is at most `maxCases` (Rule
-    * P7.3). The combinations are visited in declaration order; `Proved` carries the number of combinations checked and
-    * `Refuted` the first counterexample, with the number checked up to and including it. `None` when the obligation
-    * mentions an uninterpreted function or an opaque value, or its domain is too large.
+    * P7.3), each case one step of `budget`. The combinations are visited in declaration order: `Proved` when every one
+    * holds, with the number checked; `Refuted` at the first whose hypotheses hold and whose goal is false, with the
+    * number checked up to it; `Open` at the first whose goal has no value (an uninterpreted call), or when the cases
+    * would exceed the budget, with the budget's steps. `None` when the obligation binds an opaque value or calls an
+    * uninterpreted function, or its domain is too large.
     */
-  def enumerate(ob: Obligation, maxCases: Long = 1024L): Option[Result] =
-    val finite = ob.vars.map {
-      case (n, t: VarType)     => Some((n, t))
-      case (_, Sort.Opaque(_)) => None
+  def enumerate(ob: Obligation, budget: Long, maxCases: Long = cutoff): Option[Result] =
+    val finite = ob.vars.collect { case (n, t: VarType) => (n, t) }
+    val total = finite.foldLeft(BigInt(1)) { case (n, (_, t)) => n * (t.hi - t.lo + 1) }
+    Option.when(finite.size == ob.vars.size && !Obligation.hasUninterpreted(ob) && total <= maxCases) {
+      val cases = combinations(finite).map(values => (values, verdict(ob, values))).zipWithIndex
+      cases.find { case ((_, holds), i) => i >= budget || !holds.contains(true) } match
+        case None                             => Result.Proved(total.toLong)
+        case Some((_, i)) if i >= budget      => Result.Open(exhausted, budget)
+        case Some(((values, Some(false)), i)) => Result.Refuted(values, i + 1)
+        case Some((_, i))                     => Result.Open("an operation without a value", i + 1)
     }
-    if finite.exists(_.isEmpty) || Obligation.hasUninterpreted(ob) then None
-    else
-      val pairs = finite.flatten
-      val total = pairs.foldLeft(BigInt(1)) { case (n, (_, t)) => n * (t.hi - t.lo + 1) }
-      if total > maxCases then None
-      else
-        val (count, stop) = each(ob, pairs.map((n, t) => (n, valuesOf(t))), Map.empty, 0L)
-        Some(stop.getOrElse(Result.Proved(count)))
 
-  /** One pass over the domains: the number of combinations checked, and the counterexample that stopped it. */
-  private def each(
-      ob: Obligation,
-      domains: List[(String, List[BigInt])],
-      values: Map[String, BigInt],
-      checked: Long
-  ): (Long, Option[Result]) =
-    domains match
-      case Nil =>
-        val count = checked + 1
-        if fails(ob, values) then (count, Some(Result.Refuted(values, count))) else (count, None)
-      case (n, domain) :: rest =>
-        domain.foldLeft((checked, Option.empty[Result])) { (acc, v) =>
-          acc match
-            case (count, Some(result)) => (count, Some(result))
-            case (count, None)         => each(ob, rest, values.updated(n, v), count)
-        }
+  /** Whether `ob` holds of `values`: true where a hypothesis fails, else the goal's value. */
+  private def verdict(ob: Obligation, values: Map[String, BigInt]): Option[Boolean] =
+    if Obligation.holds(ob.hypotheses, values) then Obligation.evalFormula(ob.goal, values) else Some(true)
 
-  /** Whether `values` violates `ob`: its hypotheses hold and its goal is false or undefined. */
-  private def fails(ob: Obligation, values: Map[String, BigInt]): Boolean =
-    Obligation.holds(ob.hypotheses, values) && !Obligation.evalFormula(ob.goal, values).contains(true)
-
-  /** Every value of a finite sort, from `lo` to `hi`. */
-  private def valuesOf(t: VarType): List[BigInt] =
-    val span = (t.hi - t.lo).toLong
-    (0L to span).map(offset => t.lo + offset).toList
+  /** Every combination of the domains' values, the first variable varying slowest. */
+  private def combinations(domains: List[(String, VarType)]): Iterator[Map[String, BigInt]] =
+    domains.foldLeft(Iterator(Map.empty[String, BigInt])) { case (acc, (n, t)) =>
+      acc.flatMap(m => Iterator.iterate(t.lo)(_ + 1).take((t.hi - t.lo + 1).toInt).map(m.updated(n, _)))
+    }
 
   /** The obligation as a claim, then the search, plain or after the theory translation. */
-  private def solve(
-      ob: Obligation,
-      consts: List[(String, ConstantTerm)],
-      env: Map[String, ConstantTerm],
-      budget: Long,
-      functions: FunctionTable,
-      theory: Boolean
-  ): Result =
-    claim(ob, Translation(env, functions)) match
+  private def solve(g: Goal, theory: Boolean): Result =
+    val functions = if theory then functionTable(g.ob) else Map.empty
+    claim(g.ob, Translation(g.consts.toMap, functions)) match
       case Left(reason) => Result.Open(reason, 0)
-      case Right(c)     =>
-        search(ob, c, TermOrder.EMPTY.extend(consts.map(_._2)), consts, budget, theory)
+      case Right(c)     => search(g, c, theory)
 
   /** The obligation as a claim: the ranges of its variables, then its hypotheses, implying its goal. */
   private def claim(ob: Obligation, tr: Translation): Either[String, IFormula] =
@@ -159,16 +145,10 @@ object Prover:
   /** Searches a countermodel of `claim` within `budget` steps, in linear integer arithmetic or after the theory
     * translation. Only the search counts; the translation does not.
     */
-  private def search(
-      ob: Obligation,
-      claim: IFormula,
-      order: TermOrder,
-      consts: List[(String, ConstantTerm)],
-      budget: Long,
-      theory: Boolean
-  ): Result =
-    val steps = new AtomicLong(0)
-    guarded(ob, consts, budget, steps) {
+  private def search(g: Goal, claim: IFormula, theory: Boolean): Result =
+    val (steps, budget) = (new AtomicLong(0), g.budget)
+    val order = TermOrder.EMPTY.extend(g.consts.map(_._2))
+    guarded(g, steps) {
       if theory then
         val (full, newOrder, settings) = theoryClaim(claim, order)
         clearCaches()
@@ -178,17 +158,12 @@ object Prover:
         counted(steps, budget)(new ModelSearchProver(GoalSettings.DEFAULT)(InputAbsy2Internal(claim, order), order))
     }
 
-  private def guarded(
-      ob: Obligation,
-      consts: List[(String, ConstantTerm)],
-      budget: Long,
-      steps: AtomicLong
-  )(body: => Conjunction): Result =
-    try finish(ob, body, consts, steps, budget)
+  private def guarded(g: Goal, steps: AtomicLong)(body: => Conjunction): Result =
+    try finish(g, body, steps)
     catch
-      case _: Timeout            => Result.Open(exhausted, used(steps, budget))
-      case _: StackOverflowError => Result.Open("prover stack overflow", used(steps, budget))
-      case NonFatal(e)           => Result.Open(s"prover failure: ${e.getMessage}", used(steps, budget))
+      case _: Timeout            => Result.Open(exhausted, used(steps, g.budget))
+      case _: StackOverflowError => Result.Open("prover stack overflow", used(steps, g.budget))
+      case NonFatal(e)           => Result.Open(s"prover failure: ${e.getMessage}", used(steps, g.budget))
 
   private def counted[A](steps: AtomicLong, budget: Long)(body: => A): A =
     Debug.enabledAssertions.withValue((_, _) => false) {
@@ -199,20 +174,14 @@ object Prover:
 
   private def used(steps: AtomicLong, budget: Long): Long = math.min(steps.get, budget)
 
-  private def finish(
-      ob: Obligation,
-      model: Conjunction,
-      consts: List[(String, ConstantTerm)],
-      steps: AtomicLong,
-      budget: Long
-  ): Result =
-    val spent = used(steps, budget)
-    if steps.get > budget then Result.Open(exhausted, spent)
+  private def finish(g: Goal, model: Conjunction, steps: AtomicLong): Result =
+    val spent = used(steps, g.budget)
+    if steps.get > g.budget then Result.Open(exhausted, spent)
     else if model.isFalse then Result.Proved(spent)
-    else if Obligation.hasUninterpreted(ob) then Result.Open("countermodel has uninterpreted symbols", spent)
+    else if Obligation.hasUninterpreted(g.ob) then Result.Open("countermodel has uninterpreted symbols", spent)
     else
-      val values = completed(ob, countermodel(model, consts))
-      if ob.refutedBy(values) then Result.Refuted(values, spent)
+      val values = completed(g.ob, countermodel(model, g.consts))
+      if g.ob.refutedBy(values) then Result.Refuted(values, spent)
       else Result.Open("the countermodel did not check", spent)
 
   /** `values` with a default for every variable the model left free, so an unconstrained countermodel can still be

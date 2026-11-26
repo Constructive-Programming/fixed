@@ -184,16 +184,41 @@ class ProverSuite extends munit.FunSuite:
   test("compile-time finite enumeration decides small finite domains (Rule P7.3)"):
     val vars = List("x" -> VarType.U8)
     val good = Obligation(vars, Nil, Implies(Cmp(CmpOp.Lt, x, c(16)), Cmp(CmpOp.Le, Mul(x, x), c(255))))
-    assertEquals(Prover.enumerate(good), Some(Result.Proved(256)))
+    val all = Prover.defaultBudget
+    assertEquals(Prover.enumerate(good, all), Some(Result.Proved(256)))
     assertEquals(prove(good), Result.Proved(256))
     val bad = Obligation(vars, Nil, Implies(Cmp(CmpOp.Le, x, c(16)), Cmp(CmpOp.Le, Mul(x, x), c(255))))
-    assertEquals(Prover.enumerate(bad), Some(Result.Refuted(Map("x" -> BigInt(16)), 17)))
+    assertEquals(Prover.enumerate(bad, all), Some(Result.Refuted(Map("x" -> BigInt(16)), 17)))
     assertEquals(prove(bad), Result.Refuted(Map("x" -> BigInt(16)), 17))
-    assertEquals(Prover.enumerate(Obligation(vars, Nil, Cmp(CmpOp.Le, x, c(255))), 255), None)
-    assertEquals(Prover.enumerate(Obligation(List("x" -> VarType.U8, "y" -> VarType.U8), Nil, Formula.Lit(true))), None)
-    assertEquals(Prover.enumerate(Obligation(List("a" -> Sort.Opaque("Self")), Nil, Formula.Lit(true))), None)
+    assertEquals(Prover.enumerate(Obligation(vars, Nil, Cmp(CmpOp.Le, x, c(255))), all, 255), None)
+    val wide = Obligation(List("x" -> VarType.U8, "y" -> VarType.U8), Nil, Formula.Lit(true))
+    assertEquals(Prover.enumerate(wide, all), None)
+    assertEquals(Prover.enumerate(Obligation(List("a" -> Sort.Opaque("Self")), Nil, Formula.Lit(true)), all), None)
     val excluded = Or(Formula.BoolVar("b"), Not(Formula.BoolVar("b")))
-    assertEquals(Prover.enumerate(Obligation(List("b" -> VarType.Bool), Nil, excluded)), Some(Result.Proved(2)))
+    assertEquals(Prover.enumerate(Obligation(List("b" -> VarType.Bool), Nil, excluded), all), Some(Result.Proved(2)))
+
+  test("Rule P7.3: each case is one step of the one budget; over it the goal is open with the budget's steps"):
+    val good =
+      Obligation(List("x" -> VarType.U8), Nil, Implies(Cmp(CmpOp.Lt, x, c(16)), Cmp(CmpOp.Le, Mul(x, x), c(255))))
+    assertEquals(prove(good, 256), Result.Proved(256))
+    assertEquals(prove(good, 255), Result.Open(Prover.exhausted, 255))
+    assertEquals(prove(good, 0), Result.Open(Prover.exhausted, 0))
+    val bad =
+      Obligation(List("x" -> VarType.U8), Nil, Implies(Cmp(CmpOp.Le, x, c(16)), Cmp(CmpOp.Le, Mul(x, x), c(255))))
+    assertEquals(prove(bad, 17), Result.Refuted(Map("x" -> BigInt(16)), 17))
+    assertEquals(prove(bad, 16), Result.Open(Prover.exhausted, 16))
+
+  test("Rule P7.3: the cutoff of 1 024 cases is the largest domain tried; an undefined goal is open"):
+    val (b, d) = (Formula.BoolVar("b"), Formula.BoolVar("d"))
+    val square = Cmp(CmpOp.Ge, Mul(x, x), c(0))
+    val at = List("x" -> VarType.I8, "b" -> VarType.Bool, "d" -> VarType.Bool)
+    assertEquals(Prover.enumerate(Obligation(at, Nil, Or(square, And(b, d))), 2000), Some(Result.Proved(1024)))
+    val over = at :+ ("e" -> VarType.Bool)
+    assertEquals(Prover.enumerate(Obligation(at, Nil, square), 2000, maxCases = 1023), None)
+    assertEquals(Prover.enumerate(Obligation(over, Nil, square), 5000), None)
+    assertEquals(prove(Obligation(over, Nil, square)), Result.Open("product of two variables", 0))
+    val undefined = Obligation(List("x" -> VarType.U8), Nil, Cmp(CmpOp.Le, Div(c(1), x), c(1)))
+    assertEquals(Prover.enumerate(undefined, 10), Some(Result.Open("an operation without a value", 1)))
 
   test("show and renamed cover every term: division, remainder, conditional, uninterpreted call"):
     val d = Var("d")
