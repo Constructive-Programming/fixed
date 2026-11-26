@@ -783,3 +783,18 @@ against this branch; the owner decides the integration one point at a time.
   its three commits with what the owner did not adopt left out, prop bodies typed with quantity 0,
   enumeration inside the step budget, the summary line with the failed count, prover version
   "+3" with both `props.lock` files regenerated. Positivity and cardinality are in, unwired.
+
+## 2026-11-26: a second commit of another session on `main`
+
+After the property work was integrated here under the owner's nine points, another session put
+one commit on local `main` (`38dec3d`, kept under the tag `backup/local-main-38dec3d`): a newer
+state of the same property work, with the document P8 as first written (it removes `suchThat`)
+and with more of P7 (`assume prop`, `--require-proved` with `E106` and exit class 20, `W108`,
+`W109`, the verdict line of four statuses, the weakening of statuses, data variants and `match`
+in the prover, premises, `assumed` in `props.lock`). `main` and this branch so diverged.
+
+The owner decided ("A"): this branch is the base. The new parts of that commit are integrated
+onto it under the nine points of 2026-11-25 (so `suchThat`, the generators, `implies` only in
+props, enumeration inside the step budget, no reused rule number, prop bodies of quantity 0,
+positivity unwired all stand), and local `main` then moves to the result. The other session
+rebases onto that and no longer commits to `main` directly.
