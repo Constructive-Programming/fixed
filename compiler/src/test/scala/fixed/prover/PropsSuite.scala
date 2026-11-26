@@ -10,12 +10,13 @@ class PropsSuite extends munit.FunSuite:
       props: List[String],
       steps: Long = Prover.defaultBudget,
       members: List[String] = Nil,
-      extendsCaps: String = ""
+      extendsCaps: String = "",
+      requireProved: Boolean = false
   ) =
     val head = if extendsCaps.isEmpty then "cap Checked:" else s"cap Checked extends $extendsCaps:"
     val code = ((head :: members.map("    " + _)) ++ props.map("    " + _))
       .mkString("", "\n", "\nfn main() -> () = ()\n")
-    compileCode(code, steps)
+    compileCode(code, steps, requireProved)
 
   /** The results by prop name, after checking that a second compile gives the same results, steps included. */
   private def results(props: String*): Map[String, Result] = checked(Nil, "", props.toList)
@@ -160,13 +161,55 @@ class PropsSuite extends munit.FunSuite:
   test("E102 stops the compile before quantity inference; the count names proved, open and failed props"):
     val failed = compile(List("prop bounded: forall (x: u8) -> x + 1 <= 255", "prop ofSelf: forall (s: Self) -> true"))
     assert(failed.hasErrors && failed.quantities.isEmpty)
-    assertEquals(fixed.Main.props(failed), "props: 0 proved, 1 open, 1 failed")
+    assertEquals(fixed.Main.props(failed), "props: 0 proved, 0 assumed, 1 open, 1 failed")
     assertEquals(fixed.Main.exitCode(failed.diagnostics), 11, "a failed prop is class 11 (Rule RP5.5)")
     val typeError = compileCode("fn f() -> u64 = true\n")
     assertEquals(fixed.Main.exitCode(failed.diagnostics ++ typeError.diagnostics), 6, "a type error ranks first")
     val passed = compile(List("prop fits: forall (x: u8) -> x <= 255", "prop k: forall (x: i8) -> x * (2 - 1) == x"))
     assert(!passed.hasErrors && passed.quantities.isDefined)
-    assertEquals(fixed.Main.props(passed), "props: 2 proved, 0 open, 0 failed")
+    assertEquals(fixed.Main.props(passed), "props: 2 proved, 0 assumed, 0 open, 0 failed")
+
+  test(
+    "Rule P7.1, step 4: `assume prop` is assumed when open or refuted (W109), proved with W108; E106 under --require-proved"
+  ):
+    val props = List(
+      "assume prop openAssume: forall (s: Self) -> true",
+      "assume prop provedAssume: forall (x: u8) -> x <= 255",
+      "assume prop refutedAssume: forall (x: u8) -> x < 10",
+      "prop plain: forall (s: Self) -> true"
+    )
+    val unit = compile(props)
+    assertEquals(
+      unit.props.map(v => v.name.stripPrefix("Checked.") -> v.status),
+      List(
+        "openAssume" -> PropStatus.Assumed,
+        "provedAssume" -> PropStatus.Proved,
+        "refutedAssume" -> PropStatus.Assumed,
+        "plain" -> PropStatus.Open
+      )
+    )
+    assertEquals(
+      unit.diagnostics.map(d => (d.code, d.message)),
+      List(
+        (DiagCode.W108, "prop Checked.provedAssume is proved; `assume` is unnecessary"),
+        (DiagCode.W109, "assumed prop Checked.refutedAssume has a counterexample: x = 255")
+      )
+    )
+    assert(!unit.hasErrors && unit.quantities.isDefined, "an assumed counterexample is a warning")
+    assertEquals(fixed.Main.props(unit), "props: 1 proved, 2 assumed, 1 open, 0 failed")
+    val strict = compile(props :+ "prop bad: forall (x: u8) -> x < 10", requireProved = true)
+    assertEquals(
+      strict.diagnostics.filter(_.code == DiagCode.E106).map(_.message),
+      List(
+        "prop Checked.openAssume is not proved (status: assumed)",
+        "prop Checked.refutedAssume is not proved (status: assumed)",
+        "prop Checked.plain is not proved (status: open)"
+      )
+    )
+    assert(strict.diagnostics.exists(_.code == DiagCode.E102), "a failed prop is E102, never E106")
+    assert(strict.diagnostics.exists(_.code == DiagCode.W108), "W108 and W109 stay beside E106")
+    assert(strict.diagnostics.exists(_.code == DiagCode.W109))
+    assertEquals(fixed.Main.exitCode(strict.diagnostics), 11, "Rule RP5.5: class 11 ranks before class 20")
 
   test("Rule P4.2: division and modulo in props truncate toward zero and are defined where the divisor is not zero"):
     val r = results(

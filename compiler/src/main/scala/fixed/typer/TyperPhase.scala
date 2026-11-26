@@ -110,7 +110,7 @@ object TyperPhase extends Phase:
       Declarations.check(fns, preludeSatisfactions)
     }
     val (s1, others) = Declarations.restated(withPrelude, items, preludeSatisfactions)
-    Declarations.check(s1, others).finish
+    PropTyper.misplaced(Declarations.check(s1, others), items).finish
 
   /** The prelude's `satisfies` declarations; the backend lowers their bodies too. */
   lazy val preludeSatisfactions: List[Trees.SatisfiesDecl] =

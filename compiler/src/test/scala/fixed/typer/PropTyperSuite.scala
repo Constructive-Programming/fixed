@@ -11,6 +11,18 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
 
   private def codesOf(code: String): List[DiagCode] = codes(typedUnit(code))
 
+  test("Rule P4.3.a: a prop outside a cap, data, satisfies or refinement body, or inside a prop, is E100"):
+    assertEquals(codesOf("fn h(x: u8) -> u8 =\n    prop p: x > 0\n    x\n"), List(DiagCode.E100))
+    val nested = "cap C:\n    prop p: forall (x: u8) ->\n        if x > 3:\n            prop q: true\n" +
+      "            true\n        else:\n            false\n"
+    assertEquals(codesOf(nested), List(DiagCode.E100))
+    assertEquals(codesOf("fn h() -> u8 =\n    assume prop p: true\n    0\n"), List(DiagCode.E100))
+    val nestedFn = "fn outer() -> u8 =\n    fn pos() -> cap of u8 =\n        prop p: Self > 0\n    0\n"
+    assertEquals(codesOf(nestedFn).count(_ == DiagCode.E100), 1)
+    val homes = "cap C:\n    assume prop p: true\ndata D:\n    A\n    assume prop d: true\n" +
+      "D satisfies C:\n    assume prop s: true\nfn pos() -> cap of u64 =\n    assume prop q: Self > 0\n"
+    assertEquals(codesOf(homes), Nil)
+
   test("a capability's props see `Self`, its value parameters, and its members unqualified"):
     val code =
       """cap Sized:

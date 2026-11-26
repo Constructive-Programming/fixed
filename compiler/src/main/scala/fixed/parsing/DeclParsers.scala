@@ -297,10 +297,10 @@ private[parsing] object DeclParsers:
     *   - `prop name: body` — invariant (used in `fn -> cap` bodies).
     */
   private[parsing] def parseStatement(s: ParserState)(using Reporter): Parsed[Tree] = s.current.kind match
-    case TokenKind.KwProp => parsePropDecl(s)
-    case TokenKind.KwFip  => parseFipFn(s)
-    case TokenKind.KwFn   => parseFnLike(s, FnKind.Free)
-    case _                => parseExpr(s)
+    case _ if isPropStart(s) => parsePropDecl(s)
+    case TokenKind.KwFip     => parseFipFn(s)
+    case TokenKind.KwFn      => parseFnLike(s, FnKind.Free)
+    case _                   => parseExpr(s)
 
   /** DataDecl ::= "data" UPPER_IDENT OfClause? (DataBody | CtorSugar)?
     *   OfClause   ::= "of" (TypeExpr | "(" TypeExpr ("," TypeExpr)* ")")
@@ -387,7 +387,7 @@ private[parsing] object DeclParsers:
         case TokenKind.UpperIdent =>
           val (st1, v) = parseDataVariant(state)
           (st1, acc.copy(variants = v :: acc.variants))
-        case TokenKind.KwProp =>
+        case _ if isPropStart(state) =>
           val (st1, p) = parsePropDecl(state)
           (st1, acc.copy(props = p :: acc.props))
         case _ =>
@@ -442,6 +442,8 @@ private[parsing] object DeclParsers:
       state.current.kind match
         case MethodMember(p) =>
           val (st1, m) = p(state); (st1, Some(m))
+        case _ if isPropStart(state) =>
+          val (st1, m) = parsePropDecl(state); (st1, Some(m))
         case _ =>
           reportExpected(
             state,
@@ -467,12 +469,20 @@ private[parsing] object DeclParsers:
       }
       (s1, params)
 
+  /** Whether `s` stands at `prop`, or at the contextual `assume` right before it (`spec/syntax_grammar.ebnf` `PropDecl`). */
+  private[parsing] def isPropStart(s: ParserState): Boolean =
+    s.current.kind == TokenKind.KwProp || assumes(s)
+
+  private def assumes(s: ParserState): Boolean =
+    s.current.kind == TokenKind.LowerIdent && s.current.lexeme == "assume" && s.peek(1).kind == TokenKind.KwProp
+
   private[parsing] def parsePropDecl(s0: ParserState)(using Reporter): Parsed[Trees.PropDecl] =
-    s0.afterKeyword(TokenKind.KwProp, "`prop`") { (s1, startTok) =>
+    val assumed = assumes(s0)
+    (if assumed then s0.advance else s0).afterKeyword(TokenKind.KwProp, "`prop`") { (s1, _) =>
       val (s2, nameTok) = expect(s1, TokenKind.LowerIdent, "prop name")
       val (s3, _) = expect(s2, TokenKind.Colon, "`:` after prop name")
       val (s4, body) = parsePropExpr(s3)
-      (s4, Trees.PropDecl(nameTok.lexeme, body, span(startTok.span, body.span)))
+      (s4, Trees.PropDecl(nameTok.lexeme, body, span(s0.current.span, body.span), assumed))
     }
 
   /** TypeAlias ::= "type" UPPER_IDENT ValueParams? "=" CapBoundChain
@@ -536,7 +546,7 @@ private[parsing] object DeclParsers:
       (s3, mk(ctorTok.lexeme, span(head.span, ctorTok.span)))
     case _ => parseSatisfiesMember(s)
 
-  /** Members shared by cap bodies and satisfies blocks: `fn`, `Self.fn`, `prop`. */
+  /** Members shared by cap bodies and satisfies blocks: `fn`, `Self.fn`, `prop` (`assume prop` is matched beside it). */
   private[parsing] object MethodMember:
     def unapply(k: TokenKind)(using Reporter): Option[Rule[Tree]] = k match
       case TokenKind.KwFn   => Some(parseFnLike(_, FnKind.Instance))
@@ -545,8 +555,9 @@ private[parsing] object DeclParsers:
       case _                => None
 
   private[parsing] def parseSatisfiesMember(s: ParserState)(using Reporter): Parsed[Tree] = s.current.kind match
-    case MethodMember(p) => p(s)
-    case _               =>
+    case MethodMember(p)     => p(s)
+    case _ if isPropStart(s) => parsePropDecl(s)
+    case _                   =>
       s.errorSync(
         DiagCode.P016,
         "a satisfies item",

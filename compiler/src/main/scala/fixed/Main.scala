@@ -4,7 +4,7 @@ import java.nio.file.{Files, Path}
 
 import fixed.ast.Trees
 import fixed.backend.{Backend, MemoryReport, Mode, Steps}
-import fixed.prover.{PropsLock, Result}
+import fixed.prover.{PropStatus, PropsLock}
 import fixed.typer.EffectTables
 import fixed.util.{Diagnostic, Reporter, SourceFile}
 
@@ -34,9 +34,11 @@ import fixed.util.{Diagnostic, Reporter, SourceFile}
   *     most N Core lets (`Steps.defaultSize` by default), and `--no-step-copies` copies none.
   *   - `--prover-steps=N`, in any position, sets the static prover's budget per prop and per range goal
   *     (`spec/properties.md` Rule P7.1.a); without it the budget `props.lock` records for the file is used, else the
-  *     default. A check, `compile -o` and `ship` report how many props were proved and how many are open; a malformed
-  *     value stays among the arguments, as `--budget`'s does. A compile that reaches the prover writes the statuses,
-  *     the range goals and the budget to `props.lock` beside the source (Rule P7.1.b).
+  *     default. A check, `compile -o` and `ship` report how many props were proved, assumed, open and failed; a
+  *     malformed value stays among the arguments, as `--budget`'s does. A compile that reaches the prover writes the
+  *     statuses, the range goals and the budget to `props.lock` beside the source (Rule P7.1.b).
+  *   - `--require-proved`, in any position, makes an assumed or open prop an error (`E106`,
+  *     `spec/properties.md` Rule P7.6).
   *
   * Diagnostics go to the standard error, requested output to the standard output (`spec/reports.md` Rule RP5.5).
   *
@@ -48,12 +50,14 @@ object Main:
 
   /** The command `args` asks for, its output printed; its exit code. */
   private[fixed] def run(args: Array[String]): Int =
-    val (steps, others) = proverSteps(args.toList.filterNot(_ == "--"))
+    val (steps, afterSteps) = proverSteps(args.toList.filterNot(_ == "--"))
+    val (requireProved, others) = flag(afterSteps, "--require-proved")
     val (built, flagged) = modeOf(others)
-    val (stats, rest) = (flagged.contains("--stats"), flagged.filterNot(_ == "--stats"))
+    val (stats, rest) = flag(flagged, "--stats")
     val mode = built.copy(internal = !stats)
     def load(src: SourceFile) =
-      PropsLock.record(Compiler.compile(CompilationUnit(src, proverSteps = PropsLock.budget(src, steps))))
+      val unit = CompilationUnit(src, proverSteps = PropsLock.budget(src, steps), requireProved = requireProved)
+      PropsLock.record(Compiler.compile(unit))
     def compiled(file: String) = load(read(file))
     rest match
       case "compile" :: file :: "-o" :: out :: Nil => backend(compiled(file), mode)(write(Path.of(out), _))
@@ -130,6 +134,10 @@ object Main:
       rest
     )
 
+  /** Whether `args` hold `name`, and the other arguments. */
+  private def flag(args: List[String], name: String): (Boolean, List[String]) =
+    (args.contains(name), args.filterNot(_ == name))
+
   /** The static prover's budget `args` ask for (`--prover-steps=N`), and the other arguments. */
   private[fixed] def proverSteps(args: List[String]): (Option[Long], List[String]) =
     val flag = "--prover-steps="
@@ -163,7 +171,7 @@ object Main:
         " --target=amdgcn builds a GPU executable with --gpu-arch=<gfx...> and --hipcc=<path>)" +
         " | fixed compile <file.fixed> --explain-memory [--format json] | fixed compile <file.fixed> --explain-effects;" +
         " --no-specialise, --budget <n>, --no-ownership-clones, --no-frames, --no-fusion, --no-scalar," +
-        " --max-step-inline-size=<n>, --no-step-copies or --prover-steps=<n> anywhere"
+        " --max-step-inline-size=<n>, --no-step-copies, --prover-steps=<n> or --require-proved anywhere"
     )
     2
 
@@ -247,12 +255,10 @@ object Main:
     val counted = if unit.hasErrors && unit.props.isEmpty then "" else s"; ${props(unit)}"
     s"${unit.source.path}: ${summary(unit)}$counted"
 
-  /** The static prover's count (`spec/properties.md` Rule P7.1, step 3); a refuted prop is an error, reported apart. */
+  /** The static prover's verdict line (`spec/properties.md` Rule P7.7.b): the count of each status, in a fixed order. */
   private[fixed] def props(unit: CompilationUnit): String =
-    val results = unit.props.map(_.result)
-    val proved = results.count { case _: Result.Proved => true; case _ => false }
-    val open = results.count { case _: Result.Open => true; case _ => false }
-    s"props: $proved proved, $open open, ${results.size - proved - open} failed"
+    val counts = PropStatus.values.toList.map(st => s"${unit.props.count(_.status == st)} ${st.word}")
+    s"props: ${counts.mkString(", ")}"
 
   private def summary(unit: CompilationUnit): String =
     unit.tree match

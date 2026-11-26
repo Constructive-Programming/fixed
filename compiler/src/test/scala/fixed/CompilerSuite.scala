@@ -164,10 +164,27 @@ class CompilerSuite extends munit.FunSuite:
     DiagCode.values.foreach(c => assertEquals(c.toString.startsWith("W"), c.errorClass == 0, c))
     intercept[IllegalArgumentException](Diagnostic(Severity.Error, DiagCode.W021, Span(0, 0), ""))
 
+  test("Rule P7.6: `--require-proved`, in any position, makes an assumed prop E106 and the run class 20"):
+    val src = driverFile("assumed.fixed", "cap C:\n    assume prop p: forall (s: Self) -> true\nfn main() -> () = ()\n")
+    val (plain, out, _) = runMain(src)
+    assertEquals(plain, 0)
+    assert(out.endsWith("props: 0 proved, 1 assumed, 0 open, 0 failed\n"), out)
+    val ll = src.replace(".fixed", ".ll")
+    List(
+      List("--require-proved", src),
+      List(src, "--require-proved"),
+      List("compile", src, "--require-proved", "-o", ll)
+    )
+      .foreach { args =>
+        val (code, _, err) = runMain(args*)
+        assertEquals(code, 20, err)
+        assert(err.contains("error[E106]: prop C.p is not proved (status: assumed)"), err)
+      }
+
   test("a build that succeeds prints its warnings on the standard error and exits 0 (`fixed compile -o`, as `ship`)"):
     val src = driverFile("warn.fixed", "fn f(x: u64) -> u64 = 0\nfn main() -> () = ()\n")
     val (code, out, err) = runMain("compile", src, "-o", src.replace(".fixed", ".ll"))
-    assertEquals((code, out), (0, "props: 0 proved, 0 open, 0 failed\n"), err)
+    assertEquals((code, out), (0, "props: 0 proved, 0 assumed, 0 open, 0 failed\n"), err)
     assert(err.contains("warning[W021]"), err)
 
   test(

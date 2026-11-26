@@ -13,10 +13,14 @@ over `forall` binders of the integer types, `bool` and `Self`: `+`,
 `-`, `*` by a constant, `/`, `%`, `if`, `let`, `implies`, `suchThat`,
 and calls the prover does not look into. Such a prop is `proved`,
 fails with `error[E102]` and a counterexample, or stays open; every
-other prop stays open. A prop body never runs, so its integers are
-mathematical: `forall (x: u8) -> x + 1 > x` is proved, and a prop
-about overflow states the bound: `x + 1 <= 255`. A small finite
-domain, at most 1 024 cases, may be decided by trying every case;
+other prop stays open. A prop written `assume prop` is `assumed`
+unless the prover proves it (`warning[W108]`); a counterexample to it
+is `warning[W109]`, and it stays `assumed`. `--require-proved` makes
+every assumed or open prop `error[E106]`, and each build reports
+`props: P proved, A assumed, O open, F failed`. A prop body never
+runs, so its integers are mathematical: `forall (x: u8) -> x + 1 > x`
+is proved, and a prop about overflow states the bound: `x + 1 <= 255`.
+A small finite domain, at most 1 024 cases, may be decided by trying every case;
 each case is one step of the prover's budget. The statuses are written to `props.lock` beside the
 source, with the range goals of integer operations (whether an
 operation stays in its type's range, so that it performs no

@@ -273,8 +273,38 @@ class ParserDeclSuite extends FunSuite with ParserTestSupport:
 
   test("M4.2: prop declaration in cap body"):
     single(parseClean("cap Sorted:\n    prop sorted: true\n")) match
-      case Trees.CapDecl("Sorted", _, _, _, List(Trees.PropDecl("sorted", Trees.BoolLit(true, _), _)), _) => ()
+      case Trees.CapDecl("Sorted", _, _, _, List(Trees.PropDecl("sorted", Trees.BoolLit(true, _), _, false)), _) => ()
       case other => fail(s"expected cap Sorted with `prop sorted: true`, got $other")
+
+  test("P7.7: `assume prop` in cap, data and satisfies bodies; `assume` stays an identifier elsewhere"):
+    val src =
+      """cap Sorted:
+        |    assume prop sorted: true
+        |data D:
+        |    A
+        |    assume prop d: true
+        |D satisfies Sorted:
+        |    assume prop s: true
+        |fn pos() -> cap of u64 =
+        |    assume prop p: Self > 0
+        |fn f(assume: u8) -> u8 =
+        |    assume + 1
+        |""".stripMargin
+    val items = topItems(parseClean(src))
+    val props = items.flatMap(Trees.subtrees).collect { case p: Trees.PropDecl => p }
+    assertEquals(props.map(p => (p.name, p.assumed)), List("sorted" -> true, "d" -> true, "s" -> true, "p" -> true))
+    assertEquals(props.head.span.start, src.indexOf("assume prop sorted"), "the span starts at `assume`")
+    val body = items.last match
+      case f: Trees.FnDecl => f.body
+      case other           => fail(s"expected fn f, got $other")
+    assert(
+      body.exists(b =>
+        Trees.subtrees(b).exists {
+          case Trees.BinOp(Trees.BinOperator.Add, Trees.Ident("assume", _), _, _) => true; case _ => false
+        }
+      ),
+      body
+    )
 
   test("M4.1: simple unit-only enum"):
     single(parseClean("data Direction:\n    North\n    South\n    East\n    West\n")) match

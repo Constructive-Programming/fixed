@@ -50,6 +50,21 @@ object PropTyper:
     val t = pt.expected.collect { case c: Type.CapType => c }.getOrElse(Type.UnitType)
     (s2.record(p, t), t)
 
+  /** `E100` for every prop of `items` declared outside a prop's home (Rule P4.3.a): in an ordinary `fn` body, in a
+    * nested `fn`, below a statement of a refinement-cap body, or inside another prop. Such a prop never reaches the
+    * prover.
+    */
+  def misplaced(s: TyperState, items: List[fixed.ast.Tree]): TyperState =
+    val homed = Props.declared(items).map(_._2).toSet
+    items.flatMap(Trees.subtrees).collect { case p: Trees.PropDecl if !homed(p) => p }.foldLeft(s) { (si, p) =>
+      si.error(
+        DiagCode.E100,
+        p.span,
+        "prop outside a capability, data, satisfies or refinement-cap body",
+        Some("express the property as an invariant on a result type (e.g. `is Sorted`, `cap of A`)")
+      )
+    }
+
   /** Where props are typed: `Self`, the value parameters, and the capabilities called unqualified. */
   final private case class Ambient(self: Type, values: List[(String, Type)], caps: List[SymbolId], span: Span)
 

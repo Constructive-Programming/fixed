@@ -5,11 +5,38 @@ import fixed.ast.{Tree, Trees}
 import fixed.core.Phase
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
-/** What the static prover made of one prop: its qualified name, where it is declared, the result, the key of its line
-  * in `props.lock`, and whether the result was read from there instead of proved. A prop outside the fragment is
-  * `Open` with the reason and no step; a `Refuted` one is `E102`.
+/** The status of a prop (`spec/properties.md` Rule P7.7): `Proved`; `Assumed`, written with `assume` and not proved;
+  * `Open`, undecided; or `Failed`, refuted without `assume` (`E102`). Open and failed are not statuses in the spec's
+  * sense, but the verdict line counts them (Rule P7.7.b).
   */
-final case class PropVerdict(name: String, span: Span, result: Result, key: String, recorded: Boolean)
+enum PropStatus:
+  case Proved, Assumed, Open, Failed
+
+  /** The word the verdict line and `props.lock` use. */
+  def word: String = toString.toLowerCase
+
+object PropStatus:
+  /** The status a prover result gives a prop, written with `assume` or not. */
+  def of(result: Result, assumed: Boolean): PropStatus = result match
+    case _: Result.Proved  => Proved
+    case _ if assumed      => Assumed
+    case _: Result.Refuted => Failed
+    case _: Result.Open    => Open
+
+/** What the static prover made of one prop: its qualified name, where it is declared, the result, the key of its line
+  * in `props.lock`, whether the result was read from there instead of proved, whether it is written with `assume`, and
+  * its status. A prop outside the
+  * fragment is `Open` with the reason and no step; a `Refuted` one is `E102`, or `W109` when it is assumed.
+  */
+final case class PropVerdict(
+    name: String,
+    span: Span,
+    result: Result,
+    key: String,
+    recorded: Boolean,
+    assumed: Boolean,
+    status: PropStatus
+)
 
 /** The static prover's place in the package compile (`spec/properties.md` Rule P7.1, step 1): right after the typer,
   * every prop of the unit whose body lies in the fragment goes to the prover, unless `props.lock` records a result for
@@ -36,9 +63,10 @@ object Props extends Phase:
       val key = ob.fold(_ => "-", o => PropsLock.key(o._1))
       val known = lock.get(n).collect { case (`key`, r) => r }
       val result = ob.fold(Result.Open(_, 0), (o, _) => known.getOrElse(unit.prover(o, unit.proverSteps)))
-      (PropVerdict(n, p.span, result, key, ob.isRight && known.isDefined), ob)
+      val status = PropStatus.of(result, p.assumed)
+      (PropVerdict(n, p.span, result, key, ob.isRight && known.isDefined, p.assumed, status), ob)
     }
-    unit.copy(props = checked.map(_._1)).report(checked.flatMap(failure))
+    unit.copy(props = checked.map(_._1)).report(checked.flatMap(diagnostics(unit.requireProved)))
 
   /** `body` as an obligation, paired with its definedness goals alone (each division evaluated has a divisor that is not zero);
     * `Left` with the reason outside the fragment.
@@ -50,8 +78,11 @@ object Props extends Phase:
     case Trees.CompilationUnit(items, _) => items
     case _                               => Nil
 
-  /** The props declared in `items`, with names qualified by their owner. */
-  private def declared(items: List[Tree]): List[(String, Trees.PropDecl)] =
+  /** The props declared in a prop's home among `items`, with names qualified by their owner (`spec/properties.md`
+    * Rule P4.3.a): a `cap` body, a `data` body, a `satisfies` block, and the statements of a top-level refinement-cap
+    * body (`fn -> cap`). The typer reports every other prop as `E100`.
+    */
+  def declared(items: List[Tree]): List[(String, Trees.PropDecl)] =
     def props(owner: String, members: List[Tree]) = members.collect { case p: Trees.PropDecl =>
       s"$owner.${p.name}" -> p
     }
@@ -59,8 +90,8 @@ object Props extends Phase:
       case d: Trees.DataDecl      => props(d.name, d.props)
       case c: Trees.CapDecl       => props(c.name, c.body)
       case s: Trees.SatisfiesDecl => props(s"${s.typeName}.${capName(s.capRef)}", s.mappings)
-      case f: Trees.FnDecl        => props(f.name, ofFn(f))
-      case _                      => Nil
+      case f @ Trees.FnDecl(_, _, _, Some(_: Trees.CapType), _, _, _) => props(f.name, ofFn(f))
+      case _                                                          => Nil
     }
 
   /** The props `f`'s body declares: a cap-generating function's (`spec/properties.md` Rule P3.4). */
@@ -74,14 +105,35 @@ object Props extends Phase:
     case r: Trees.NamedRef => r.name
     case _                 => "?"
 
-  /** `E102` for a refuted prop, with its counterexample (Rule P8.4), and whether an operation leaves its range. */
-  private def failure(v: PropVerdict, ob: Either[String, (Obligation, Formula)]): Option[Diagnostic] =
+  /** A prop's diagnostics (Rules P7.1, P7.6): its counterexample, `W108` for an `assume` the prover made unnecessary,
+    * and `E106` under `--require-proved` for a prop that is assumed or open.
+    */
+  private def diagnostics(requireProved: Boolean)(
+      v: PropVerdict,
+      ob: Either[String, (Obligation, Formula)]
+  ): List[Diagnostic] =
+    val unnecessary = Option.when(v.assumed && v.status == PropStatus.Proved) {
+      Diagnostic(Severity.Warning, DiagCode.W108, v.span, s"prop ${v.name} is proved; `assume` is unnecessary")
+    }
+    val unproved = Option.when(requireProved && (v.status == PropStatus.Assumed || v.status == PropStatus.Open)) {
+      Diagnostic(Severity.Error, DiagCode.E106, v.span, s"prop ${v.name} is not proved (status: ${v.status.word})")
+    }
+    counterexample(v, ob).toList ++ unnecessary ++ unproved
+
+  /** A refuted prop's counterexample (Rule P8.4), and whether it divides by zero: `E102`, or `W109` when the prop is
+    * assumed, which stays `assumed` (Rule P7.1, step 4).
+    */
+  private def counterexample(v: PropVerdict, ob: Either[String, (Obligation, Formula)]): Option[Diagnostic] =
     (v.result, ob) match
       case (Result.Refuted(values, _), Right((o, ranges))) =>
         val shown = o.vars.map((n, t) => s"$n = ${if t == VarType.Bool then values(n) == 1 else values(n)}")
         val why = if Obligation.eval(ranges, values) then "" else " (a division by zero)"
-        val msg = s"prop failed: ${v.name}; counterexample: ${shown.mkString(", ")}$why"
-        Some(Diagnostic(Severity.Error, DiagCode.E102, v.span, msg))
+        val inputs = s"${shown.mkString(", ")}$why"
+        Some(
+          if v.status == PropStatus.Assumed then
+            Diagnostic(Severity.Warning, DiagCode.W109, v.span, s"assumed prop ${v.name} has a counterexample: $inputs")
+          else Diagnostic(Severity.Error, DiagCode.E102, v.span, s"prop failed: ${v.name}; counterexample: $inputs")
+        )
       case _ => None
 
   /** The binders in scope, the obligation's goal, and its definedness goals alone. */

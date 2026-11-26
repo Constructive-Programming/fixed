@@ -13,10 +13,12 @@ import fixed.util.SourceFile
 
 /** The record of statuses, `props.lock` (`spec/properties.md` Rule P7.1.b), beside the source file.
   *
-  * One line per prop, sorted by name: the source file and the prop's qualified name, its status (`proved`, `open` or `failed`),
-  * the steps used, its key, the prover's version, the budget, and for an open prop the reason. A refuted prop is
-  * recorded as `failed` and never taken from the lock: it is proved again, so its `E102` is reported each time. Today a package is one source file, and several may share a directory, so
-  * one `props.lock` holds the lines of every file beside it, each name prefixed by its file.
+  * One line per prop, sorted by name: the source file and the prop's qualified name, its status (`proved`, `assumed`,
+  * `open` or `failed`), the steps used, its key, the prover's version, the budget, and for an open or assumed prop
+  * what the prover found (the reason it is open, or `counterexample`). Only `proved` and `open` lines are taken from the
+  * lock; a `failed` or `assumed` line is proved again, so its `E102` or `W109` is reported on each compile. Today a
+  * package is one source file, and several may share a directory, so one `props.lock` holds the lines of every file
+  * beside it, each name prefixed by its file.
   *
   * The key of a prop in the fragment is a hash of its obligation: the binders with their types, the definedness goals and the
   * body, which is everything the prover sees; the prover's version (which also names the version of the translation in
@@ -33,10 +35,13 @@ import fixed.util.SourceFile
   */
 object PropsLock:
   /** A recorded line. */
-  final case class Entry(name: String, result: Result, key: String, prover: String, budget: Long):
+  final case class Entry(name: String, status: PropStatus, result: Result, key: String, prover: String, budget: Long):
     def line: String =
-      val (status, reason) = statusOf(result)
-      s"$name $status ${result.steps} $key $prover $budget$reason"
+      val found = result match
+        case Result.Refuted(_, _) if status == PropStatus.Assumed => " counterexample"
+        case Result.Open(why, _)                                  => " " + why.replaceAll("\\s+", " ")
+        case _                                                    => ""
+      s"$name ${status.word} ${result.steps} $key $prover $budget$found"
 
   /** The status of `r` as recorded, and the reason of an open one, with a space before it. */
   private def statusOf(r: Result): (String, String) = r match
@@ -93,7 +98,8 @@ object PropsLock:
   def record(unit: CompilationUnit): CompilationUnit =
     path(unit.source).filter(_ => !unit.hasErrors || unit.props.nonEmpty).foreach { p =>
       val file = fileOf(unit.source)
-      val props = unit.props.map(v => Entry(s"$file:${v.name}", v.result, v.key, Prover.version, unit.proverSteps).line)
+      val props =
+        unit.props.map(v => Entry(s"$file:${v.name}", v.status, v.result, v.key, Prover.version, unit.proverSteps).line)
       val goals = unit.goals.map((key, r) => goal(file, key, r))
       val kept = lines(unit.source).filterNot(l => headers.contains(l) || owned(file, l))
       val (keptGoals, rest) = kept.partition(_.startsWith("goal "))
@@ -146,5 +152,5 @@ object PropsLock:
             case "proved" => Some(Result.Proved(n))
             case "open"   => Some(Result.Open(rest.mkString, n))
             case _        => None
-        yield Entry(name, r, key, prover, b)
+        yield Entry(name, PropStatus.of(r, assumed = false), r, key, prover, b)
       case _ => None

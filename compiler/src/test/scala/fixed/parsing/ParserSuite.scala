@@ -117,7 +117,7 @@ class ParserSuite extends FunSuite with ParserTestSupport:
 
   test("`implies` in a prop is right-associative, inside `forall`; its left operand is no `|>`"):
     single(parseClean("cap C:\n    prop p: forall (a: bool, b: bool) -> a implies b implies a\n")) match
-      case Trees.CapDecl(_, _, _, _, List(Trees.PropDecl(_, f: Trees.ForallExpr, _)), _) =>
+      case Trees.CapDecl(_, _, _, _, List(Trees.PropDecl(_, f: Trees.ForallExpr, _, _)), _) =>
         f.body match
           case Trees.Implies(Trees.Ident("a", _), Trees.Implies(Trees.Ident("b", _), Trees.Ident("a", _), _), _) => ()
           case other => fail(s"expected a implies (b implies a), got $other")
@@ -536,6 +536,7 @@ class ParserSuite extends FunSuite with ParserTestSupport:
               Trees.BinOp(Trees.BinOperator.Le, Trees.Ident("Self", _), Trees.Ident(`hi`, _), _),
               _
             ),
+            _,
             _
           ) => true
       case _ => false
@@ -567,6 +568,7 @@ class ParserSuite extends FunSuite with ParserTestSupport:
                   Trees.BinOp(Trees.BinOperator.Le, Trees.Ident("Self", _), Trees.Ident("max", _), _),
                   _
                 ),
+                _,
                 _
               )
             ),
@@ -619,6 +621,7 @@ class ParserSuite extends FunSuite with ParserTestSupport:
                   Trees.BinOp(Trees.BinOperator.Eq, _, _, _),
                   _
                 ),
+                _,
                 _
               )
             ),

@@ -1,0 +1,1 @@
+{"name":"sbt","version":"1.12.9","bspVersion":"2.1.0-M1","languages":["scala"],"argv":["/opt/openjdk-bin-25.0.5.1_p2/bin/java","-Xms100m","-Xmx100m","-classpath","/var/cache/users/rhansen/coursier/v1/https/repo1.maven.org/maven2/org/scala-sbt/sbt-launch/1.12.9/sbt-launch-1.12.9.jar","-Dsbt.script=/home/rhansen/.local/share/coursier/bin/sbt","xsbt.boot.Boot","-bsp"]}

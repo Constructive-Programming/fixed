@@ -174,7 +174,8 @@ object Trees:
   final case class PropDecl(
       name: String,
       body: Tree,
-      span: Span
+      span: Span,
+      assumed: Boolean = false
   ) extends Tree
 
   final case class DataVariant(
