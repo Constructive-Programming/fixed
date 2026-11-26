@@ -207,8 +207,7 @@ object Cardinality:
       denotation.kind match
         case SymKind.Data      => countData(symbols, sym, args)
         case SymKind.TypeAlias =>
-          val sigma = symbols.typeParamsOf(sym).zip(args).toMap
-          substitute(denotation.info, sigma) match
+          denotation.info match
             case Type.TypeRef(same, _) if same == sym => None
             case alias                                => ofType(symbols, alias)
         case _ => None

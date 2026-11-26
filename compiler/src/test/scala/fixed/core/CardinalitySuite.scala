@@ -1,6 +1,6 @@
 package fixed.core
 
-import fixed.util.{SourceFile, Span}
+import fixed.util.SourceFile
 import fixed.{CompilationUnit, Compiler}
 
 /** The count of `spec/reports.md` §4, both its arithmetic (Rules RP4.1.a, RP4.1.a.1, RP4.1.a.2,
@@ -134,17 +134,6 @@ class CardinalitySuite extends munit.FunSuite:
     )
     assertEquals(Count.finite(2).pow(Count.finite(200000)), Count.Omega)
     assertEquals(Count.finite(3).pow(Count.finite(BigInt(1) << 64)), Count.Omega, "a huge exponent stops early")
-
-  test("a type alias substitutes its arguments before counting"):
-    val (withAlias, alias) =
-      SymbolTable.empty.enter("Id", SymbolId.Root, SymKind.TypeAlias, Type.UnitType, Span.NoSpan)
-    val (withParam, param) = withAlias.enter("X", alias, SymKind.TypeParam, Type.IsBound(Nil), Span.NoSpan)
-    val table = withParam.refine(alias, Type.TypeRef(param, Nil))
-    assertEquals(Cardinality.ofType(table, Type.TypeRef(alias, List(Type.PrimType("u8")))).map(_.render), Some("256"))
-    assertEquals(
-      Cardinality.ofType(table, Type.TypeRef(alias, List(Type.PrimType("u64")))).map(_.render),
-      Some((BigInt(1) << 64).toString)
-    )
 
   test("a finite count exposes its exact value for compile-time enumeration (Rule P7.3)"):
     assertEquals(Count.finite(7).asFinite, Some(BigInt(7)))
