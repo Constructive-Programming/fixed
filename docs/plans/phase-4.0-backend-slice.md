@@ -189,8 +189,9 @@ Writing the runtime in C does not make C a compilation target: the compiler emit
 --target=wasm32-wasip1` compiles the same IR and the runtime for WASI and links a `.wasm` module
 with wasi-sdk's clang and sysroot (`--sysroot`, or `WASI_SDK_PATH`, or `WASI_SYSROOT` for the sysroot alone).
 
-The GPU target has a second runtime, `runtime/fixed_rt_gpu.cpp`: the same cell, frame, witness and
-Console contracts, with a 64 MiB arena in device memory instead of `malloc`, Console output in a
+The GPU target has a second runtime, `runtime/fixed_rt_gpu.cpp`: every function of `fixed_rt.c`
+with its contract (a change of the runtime is made in both; `GpuSuite` fails when the host exports
+a function the device runtime lacks), with a 64 MiB arena in device memory instead of `malloc`, Console output in a
 device buffer the host prints after the kernel, standard input copied to the device, and one work
 item. It has no libc and no `getrusage`. The IR is the text every target gets: it names
 `fx_frame_top` and the witness records without an address space, the device runtime defines them in
@@ -224,9 +225,12 @@ device address spaces, and `llvm-link` casts the references (`spec/compilation_m
     same golden output, and programs of `modes` with the same exit code and output as their
     native build (`site/docs/compiler/compilation-targets.md`, "Tested targets"); skipped when no
     wasi-sdk and runner are configured (§4.8).
-  - `GpuSuite`: examples `01` and `03` through `ship --target=amdgcn` on the machine's GPU, with
-    the same golden output, and a refusal of `show` on `f64`; skipped when ROCm or a GPU is
-    absent.
+  - `GpuSuite`: examples `01`, `03`, `04`, `05` through `ship --target=amdgcn` on the machine's
+    GPU with their golden output, and programs of `modes` (parsing, `trim`, parameterised
+    immediates, guarded reuse, holes, a run-time table) and a panic with the same exit code and
+    output as natively; skipped when ROCm or a GPU is absent, failing then under
+    `FIXED_REQUIRE_GPU`; not in CI. Without a GPU it checks that the device runtime defines what
+    the host runtime exports, and the refusals.
   - **Leak check in native runs:** allocations equal frees at exit. This checks RC insertion on every run.
   - Build products go under `target/`, never the system temporary directory.
 
@@ -262,13 +266,16 @@ AMD GPU through HIP, like Bend's CUDA artifact but for the machine's GPU:
   `hipcc`, and run with one work item. It copies standard input to the device, launches
   `fx_kernel`, writes the Console buffer to standard output, and reports `fixed: <message>` and
   the program's status from the device error buffer.
-- The device runtime is the host runtime's cell, frame, witness, abort, string, parse and Console
-  code with an arena, integer formatting and no `snprintf`, `strtod`, `getline`, `malloc` or
-  `getrusage`. `show` on `f64` (the host finds the shortest round-tripping decimal with
-  `snprintf` and `strtod`) and `fx_table` (variadic) are absent; `unsupportedOnGpu` refuses a
-  program that names either, with `B004`.
+- The device runtime is the host runtime, function for function, with an arena and no `snprintf`,
+  `strtod`, `getline`, `malloc` or `getrusage`: float parsing and `show` on `f64` go through an
+  exact decimal (Go's strconv `decimal`, in C), checked against glibc on a million doubles and a
+  million decimal texts each for `f64` and `f32` with no difference; `fx_table` takes its
+  arguments with `va_arg` and interns in the arena. `Gpu.unsupported` refuses with `B004` a program
+  that names a runtime function the device runtime does not define (`Gpu.exports` reads the names the
+  source defines; none is missing today). `--stats` and checked builds are refused.
 - The kernel exits a wave with `s_endpgm` after writing an error, so a panic returns the host a
-  normal launch, the lines printed before it and the message.
+  normal launch, the lines printed before it and the message, which the host prints as
+  `fixed: <message>` before exiting with the status (101 for a panic).
 
 ## 5. Diagnostics
 

@@ -81,12 +81,16 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
   `ld.lld`. A host launcher embeds the code object and is built with `hipcc`.
 - `--gpu-arch` names the ISA; without it the first `gfx` target `rocminfo` reports is used.
   `--clang` overrides the device compiler and `--hipcc` the host compiler.
-- The program runs as one work item with a 64 MiB arena in device memory.
-  `Console.printLine` appends to a device buffer that the host writes to standard output after
-  the kernel; `Console.readLine` reads standard input, which the host copied to the device.
+- The program runs as one work item with a 64 MiB arena in device memory and a 64 KiB native
+  stack, which bounds a non-tail recursion the program writes to a few thousand frames.
+  `Console.printLine` appends to a device buffer (64 MiB) that the host writes to standard output
+  after the kernel; `Console.readLine` reads standard input, which the host copied to the device.
   Writes keep their order.
-- `show` on `f64` and capability tables built at run time are not supported: the build is
-  refused with `error[B004]` rather than producing a program that differs from the host.
+- The device runtime (`runtime/fixed_rt_gpu.cpp`) defines every function the host runtime
+  exports, so every program that builds natively builds here and prints the same: floats are
+  parsed and shown through an exact decimal, without libc. A panic prints the output so far, then
+  `fixed: panic: arithmetic overflow at <file>:<line>:<column>`, and exits with status 101, as
+  natively. `--stats` and checked builds are refused with `error[B004]`.
 - Parallel lanes (`spec/quantities.md` Rule Q5.13) are not emitted yet on any target; the GPU
   target runs the sequential program.
 - A build needs ROCm (`clang++ -x hip`, `llvm-link`, `llc`, `ld.lld`, `hipcc`) and a GPU.
@@ -105,7 +109,13 @@ that every benchmark built for `wasm32-wasip1` counts the same allocations, free
 `drop`s, witness calls and frame cells as its native build. The native suites run on the host. The emitted IR also compiles to objects for
 `x86-64`, `i386`, `aarch64`, `riscv64`, `s390x`, `ppc64`, `wasm32` and `wasm64`; only the host and
 `wasm32-wasip1` are executed by the test suite, and `amdgcn` by `GpuSuite` where ROCm and a GPU are
-present: it builds and runs examples `01` and `03` and compares their golden output.
+present: it builds and runs examples `01`, `03`, `04` and `05` against their golden output, and
+integer and float parsing, `trim`, parameterised immediates and a guarded reuse in baseline
+versions, holes that abort part way, a table built at run time, an arithmetic panic and a non-tail
+recursion 2,000 deep for both the host and `amdgcn`, requiring the same exit code, standard output
+and standard error. Its tests skip, saying what is missing, without ROCm or a GPU, and fail instead
+under `FIXED_REQUIRE_GPU`; CI does not run them. A test that needs no GPU checks that the device
+runtime defines every function the host runtime exports.
 
 16-bit targets (`avr`, `msp430`) and BPF targets are out of scope: the 64-bit slot and the
 16-byte cell header do not fit the first, and there is no host libc or runtime model for the

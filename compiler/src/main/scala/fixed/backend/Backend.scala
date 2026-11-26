@@ -161,7 +161,7 @@ object Backend:
     * `target` cross-compiles: the triple goes to both `clang` runs, and a WebAssembly target uses
     * the wasi-sdk clang and sysroot unless `compiler` and `sysroot` say otherwise. The IR carries
     * no triple, so the same text serves every target. `amdgcn` builds a GPU code object and a host
-    * launcher instead ([[gpuShip]]).
+    * launcher instead ([[Gpu.ship]]), without counters or checks.
     */
   def ship(
       ir: String,
@@ -174,7 +174,8 @@ object Backend:
       gpuArch: Option[String] = None,
       hipcc: Option[String] = None
   ): Either[Diagnostic, Path] =
-    if target.exists(_.startsWith("amdgcn")) then gpuShip(ir, out, gpuArch, compiler, hipcc, checks, stats)
+    if target.exists(_.startsWith("amdgcn")) then
+      Gpu.ship(ir, out, Gpu.Tools(gpuArch, compiler, hipcc), checks || stats)
     else
       sysrootFor(target, sysroot).left
         .map(why => Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why))
@@ -205,222 +206,14 @@ object Backend:
             Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why))
         }
 
-  /** A build for the AMD GPU (`--target=amdgcn`): the program's IR and the device runtime
-    * (`runtime/fixed_rt_gpu.cpp`) through `clang++ -x hip`, `llvm-link`, `llc` and `ld.lld` into a
-    * code object, and a host launcher that embeds it and runs one work item with `hipcc`
-    * (`spec/memory_management.md` §16.4). `--gpu-arch` names the ISA (`gfx1151`); without it the
-    * first `gfx` target `rocminfo` reports is used. `checks` and `stats` have no device runtime
-    * here, so they are refused.
-    */
-  private def gpuShip(
-      ir: String,
-      out: Path,
-      arch: Option[String],
-      compiler: Option[String],
-      hipcc: Option[String],
-      checks: Boolean,
-      stats: Boolean
-  ): Either[Diagnostic, Path] =
-    val fail = (why: String) => Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why)
-    if checks || stats then Left(fail("the amdgcn target does not support --stats or a checked build"))
-    else
-      unsupportedOnGpu(ir) match
-        case Some(why) => Left(fail(why))
-        case None      =>
-          arch.orElse(detectGpuArch) match
-            case None           => Left(fail("a GPU target needs --gpu-arch=<gfx...>: `rocminfo` reported no target"))
-            case Some(archName) =>
-              val dir = outputDir(out)
-              val stem = out.getFileName.toString
-              val ll = dir.resolve(s"$stem.ll")
-              val rt = dir.resolve("fixed_rt_gpu.cpp")
-              val rtll = dir.resolve(s"$stem.rt.ll")
-              val prog = dir.resolve(s"$stem.prog.ll")
-              val bc = dir.resolve(s"$stem.bc")
-              val obj = dir.resolve(s"$stem.o")
-              val hsaco = dir.resolve(s"$stem.hsaco")
-              val host = dir.resolve(s"$stem.host.cpp")
-              val _ = Files.writeString(ll, ir)
-              val _ = Files.write(rt, gpuRuntimeSource)
-              val log = new StringBuilder
-              val run = runner(log)
-              def attempt(cmd: Seq[String]): Boolean =
-                try run(cmd) == 0
-                catch
-                  case _: java.io.IOException =>
-                    val _ = log.append(s"`${cmd.head}` not found on PATH\n")
-                    false
-              val clangxx = compiler.getOrElse("clang++")
-              val hostcc = hipcc.getOrElse("hipcc")
-              val device = Seq(
-                clangxx,
-                "-x",
-                "hip",
-                s"--offload-arch=$archName",
-                "--cuda-device-only",
-                "-fgpu-rdc",
-                "-S",
-                "-emit-llvm",
-                "-nogpuinc",
-                "-nogpulib",
-                "-O2",
-                "-o",
-                rtll.toString,
-                rt.toString
-              )
-              val ok = attempt(device) && {
-                val targets = Files
-                  .readString(rtll)
-                  .linesIterator
-                  .filter(_.startsWith("target "))
-                  .take(2)
-                  .mkString("", "\n", "\n")
-                val _ = Files.writeString(prog, targets + ir)
-                attempt(Seq("llvm-link", rtll.toString, prog.toString, "-o", bc.toString))
-              } && attempt(Seq(
-                "llc",
-                "-march=amdgcn",
-                s"-mcpu=$archName",
-                "-filetype=obj",
-                "-o",
-                obj.toString,
-                bc.toString
-              ))
-                && attempt(Seq("ld.lld", "-shared", "-o", hsaco.toString, obj.toString))
-                && {
-                  val bytes = Files.readAllBytes(hsaco)
-                  val _ = Files.writeString(host, gpuHostSource(bytes))
-                  attempt(Seq(hostcc, "-O2", "-o", out.toString, host.toString))
-                }
-              if ok then
-                List(rtll, prog, bc, obj).foreach(p => { val _ = Files.deleteIfExists(p) })
-                Right(out)
-              else
-                val why =
-                  if log.toString.contains("not found on PATH") then log.toString
-                  else s"the amdgcn build failed:\n$log"
-                Left(fail(why))
-
-  /** The runtime functions the device runtime implements (`runtime/fixed_rt_gpu.cpp`). */
-  private val gpuRuntime = Set(
-    "fx_alloc",
-    "fx_alloc_at",
-    "fx_dup",
-    "fx_drop",
-    "fx_reuse",
-    "fx_reuse_excl",
-    "fx_frame_alloc",
-    "fx_frame_alloc_bare",
-    "fx_frame_reset",
-    "fx_frame_top",
-    "fx_abort",
-    "fx_aborting",
-    "fx_abort_catch",
-    "fx_abort_payload",
-    "fx_str_concat",
-    "fx_str_eq",
-    "fx_str_cmp",
-    "fx_print_line",
-    "fx_read_line",
-    "fx_parse_u64",
-    "fx_parse_ok",
-    "fx_show_i64",
-    "fx_show_u64",
-    "fx_show_bool",
-    "fx_show_char",
-    "fx_panic_div"
-  )
-
-  /** The value witness records the device runtime defines. */
-  private val witnesses = Set("fx_w_imm1", "fx_w_imm2", "fx_w_imm4", "fx_w_imm8", "fx_w_ref")
-
-  /** The first runtime function `ir` names that the device runtime lacks, with why, if any. */
-  private def unsupportedOnGpu(ir: String): Option[String] =
-    val names = "@(fx_[A-Za-z0-9_]+)".r.findAllMatchIn(ir).map(_.group(1)).toSet
-    names
-      .find(n => !n.startsWith("fx_u_") && !n.startsWith("fx_t_") && !witnesses(n) && !gpuRuntime(n))
-      .map {
-        case "fx_show_f64" =>
-          "the amdgcn target does not support `show` on f64: the device runtime has no shortest-decimal formatter"
-        case "fx_table" => "the amdgcn target does not support a capability table built at run time"
-        case n          => s"the amdgcn target does not support `$n`"
-      }
-
-  /** The ISA of the first GPU `rocminfo` reports, if it reports one. */
-  private def detectGpuArch: Option[String] =
-    try "gfx[0-9a-z]+".r.findFirstIn(Process(Seq("rocminfo")).!!)
-    catch case _: Exception => None
-
-  /** The host launcher for a code object: it reads standard input, runs `fx_kernel` as one work
-    * item, writes the Console buffer, and reports the program's error and status.
-    */
-  private def gpuHostSource(bytes: Array[Byte]): String =
-    val hex = bytes.grouped(16).map(_.map(b => f"0x${b & 0xff}%02x").mkString(", ")).mkString(",\n  ")
-    """#include <hip/hip_runtime.h>
-      |#include <cstdio>
-      |#include <cstdlib>
-      |#include <vector>
-      |
-      |static const unsigned char fx_hsaco[] = {
-      |  """.stripMargin + hex + """
-      |};
-      |
-      |static void ck(hipError_t e, const char *what) {
-      |    if (e != hipSuccess) {
-      |        std::fprintf(stderr, "fixed: %s: %s\n", what, hipGetErrorString(e));
-      |        std::exit(1);
-      |    }
-      |}
-      |
-      |int main() {
-      |    std::vector<char> input;
-      |    char buf[65536];
-      |    size_t n;
-      |    while ((n = std::fread(buf, 1, sizeof buf, stdin)) > 0) input.insert(input.end(), buf, buf + n);
-      |    ck(hipInit(0), "hipInit");
-      |    hipModule_t mod;
-      |    ck(hipModuleLoadData(&mod, fx_hsaco), "hipModuleLoadData");
-      |    hipFunction_t fn;
-      |    ck(hipModuleGetFunction(&fn, mod, "fx_kernel"), "hipModuleGetFunction");
-      |    long *result, *out_len, *err_code;
-      |    char *out, *err, *in;
-      |    long out_cap = 1 << 20, err_cap = 256;
-      |    long in_len = (long)input.size();
-      |    ck(hipMalloc(&result, sizeof(long)), "hipMalloc");
-      |    ck(hipMalloc(&out, out_cap), "hipMalloc");
-      |    ck(hipMalloc(&out_len, sizeof(long)), "hipMalloc");
-      |    ck(hipMalloc(&in, in_len > 0 ? (size_t)in_len : 1), "hipMalloc");
-      |    ck(hipMalloc(&err, err_cap), "hipMalloc");
-      |    ck(hipMalloc(&err_code, sizeof(long)), "hipMalloc");
-      |    if (in_len > 0) ck(hipMemcpy(in, input.data(), (size_t)in_len, hipMemcpyHostToDevice), "hipMemcpy");
-      |    void *args[] = {&result, &out, &out_cap, &out_len, &in, &in_len, &err, &err_cap, &err_code};
-      |    ck(hipModuleLaunchKernel(fn, 1, 1, 1, 1, 1, 1, 0, 0, args, nullptr), "hipModuleLaunchKernel");
-      |    ck(hipDeviceSynchronize(), "hipDeviceSynchronize");
-      |    long produced = 0, code = 0;
-      |    ck(hipMemcpy(&produced, out_len, sizeof produced, hipMemcpyDeviceToHost), "hipMemcpy");
-      |    ck(hipMemcpy(&code, err_code, sizeof code, hipMemcpyDeviceToHost), "hipMemcpy");
-      |    if (produced > out_cap) produced = out_cap;
-      |    std::vector<char> text((size_t)produced);
-      |    if (produced > 0) ck(hipMemcpy(text.data(), out, (size_t)produced, hipMemcpyDeviceToHost), "hipMemcpy");
-      |    if (produced > 0) std::fwrite(text.data(), 1, (size_t)produced, stdout);
-      |    if (code != 0) {
-      |        char msg[256] = {0};
-      |        ck(hipMemcpy(msg, err, sizeof msg, hipMemcpyDeviceToHost), "hipMemcpy");
-      |        std::fprintf(stderr, "fixed: %s\n", msg);
-      |        return (int)code;
-      |    }
-      |    return 0;
-      |}
-      |""".stripMargin
-
   /** The directory a build writes beside `out`, created. */
-  private def outputDir(out: Path): Path =
+  private[backend] def outputDir(out: Path): Path =
     val dir = Option(out.toAbsolutePath.getParent).getOrElse(Path.of("."))
     val _ = Files.createDirectories(dir)
     dir
 
   /** A command runner that appends its output and error stream to `log`. */
-  private def runner(log: StringBuilder): Seq[String] => Int =
+  private[backend] def runner(log: StringBuilder): Seq[String] => Int =
     (cmd: Seq[String]) => Process(cmd).!(ProcessLogger(l => { val _ = log.append(l).append('\n') }))
 
   /** The `clang` a build for `target` uses: `explicit`, else the wasi-sdk clang when the target is
@@ -449,12 +242,10 @@ object Backend:
           .map(Some(_))
       case None => Right(None)
 
-  private def runtimeSource: Array[Byte] =
-    val in = getClass.getResourceAsStream("/runtime/fixed_rt.c")
-    try in.readAllBytes()
-    finally in.close()
+  private def runtimeSource: Array[Byte] = resource("fixed_rt.c")
 
-  private def gpuRuntimeSource: Array[Byte] =
-    val in = getClass.getResourceAsStream("/runtime/fixed_rt_gpu.cpp")
+  /** The bytes of `runtime/<name>`, a runtime source shipped with the compiler. */
+  private[backend] def resource(name: String): Array[Byte] =
+    val in = getClass.getResourceAsStream(s"/runtime/$name")
     try in.readAllBytes()
     finally in.close()

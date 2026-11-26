@@ -296,7 +296,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `15` | cost bound not met | package compile: cost checker | `E120` |
 | `16` | no viable representation | selection, at package compile or application link | `E060` |
 | `17` | link error | application link | none yet: a package or symbol the link unit lacks, a lock file or profile file that cannot be read |
-| `18` | toolchain failure | `ship`, `link`: the toolchain, native or cross (`fixed ship --target=<triple>`) | `B004` (`clang` or another tool of the target missing or failed; the target's runtime lacking a feature the program uses, such as `show` on `f64` for `amdgcn`; or no WASI sysroot for a wasm target: none of `--sysroot=`, `WASI_SDK_PATH`, `WASI_SYSROOT`); an output file that cannot be written |
+| `18` | toolchain failure | `ship`, `link`: the toolchain, native or cross (`fixed ship --target=<triple>`) | `B004` (`clang` or another tool of the target missing or failed; a runtime function the `amdgcn` device runtime does not define, or `--stats` or a checked build for `amdgcn`; no GPU ISA given or reported by `rocminfo`; or no WASI sysroot for a wasm target: none of `--sysroot=`, `WASI_SDK_PATH`, `WASI_SYSROOT`); an output file that cannot be written |
 | `19` | no generator | test build | `E101`, `E101a` |
 | `20` | prop not proved | after the verifiers, under `--require-proved` | `E106` |
 | `99` | not supported yet | package compile: a limit of the compiler, found by the namer, the typer or lowering | `T005` where the namer, or the check of structural recursion (a cycle with more assignments than it tries), reports it as an error; `T026`; `B002`, `B003`, `B005` |
