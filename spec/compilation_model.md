@@ -119,7 +119,7 @@ The rule, *provisional* (OQ-CM13):
 - The **width** of an immediate instance is its size, as above, rounded up to 1, 2, 4 or 8 bytes. A type with no field and one variant has size 0 and width 1.
 - A field whose type is always a reference (`String`, a closure, a type that is statically a cell) makes the type **statically a cell**. Every recursive type is statically a cell: a type is **recursive** when the declared types of its fields reach it, directly or through other data types. *(Made precise 2026-11-25.)* A type that is not recursive is laid out at each level where it is nested in itself: `Maybe of Maybe of u8` is an immediate of 3 bytes (`imm4`), as the witness of `Maybe of A` at `A = Maybe of u8` gives it (Rule CM3.7); it was a cell before the width witnesses were built.
 
-```
+```fixed
 data Order: Less | Equal | Greater              // tag only: size 1, imm1
 data Rgb: Rgb(red: u8, green: u8, blue: u8)     // one variant, no tag: size 3, imm4
 data Pair of (A, B): Pair(first: A, second: B)  // Pair of (u8, u16): size 3, imm4
@@ -183,7 +183,7 @@ A witness is what a baseline version needs to know about a type it cannot see. T
 
 The **value witness** of a (type, lifetime class) pair is the class witness of `spec/memory_management.md` Rule MM7.3, a closed function after Neut:
 
-```
+```text
 witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, copy, size, kind, width }
 ```
 
@@ -270,7 +270,7 @@ The signature decides. The body cannot change the calling convention.
 - **Named result, `-> R is C`, with `R` in no parameter type.** `R` is an ordinary type parameter. The caller passes its witness (Rule CM4.3). A body that returns a concrete data type where `R` is expected is a type error. An abstract constructor call for `R` stays abstract and is resolved by the caller: at a call site, `R` is a concrete type, a named type parameter of the caller (whose witness is passed on), or else a choice point of the caller (Rule CM8.1).
 - **Requirements.** A requirement whose result is `-> is C` (`compare -> is Ordering`) owns one choice point, shared by every satisfaction's implementation of it. A call through a capability table therefore knows the type of the result without a witness. An implementation that constructs a concrete data type restricts the candidates of that choice point to that type; two implementations that restrict it to different types leave no viable candidate, which is the link error of Rule CM8.4.
 
-```
+```fixed
 fn parse(s: String) -> is Optional of u64      // choice point of parse; no witness travels
 fn empty() -> R is Empty                       // caller passes R's witness
     Empty.empty()                              // stays abstract; resolved at the caller
@@ -291,7 +291,7 @@ A capability method **requirement** has no body, so it has no inferred demand (`
 - **Exclusive pointer.** As above, and the caller guarantees that it exclusively owns, in every part, each `own` parameter whose type is `Self`. Other arguments may stay shared. The caller picks this pointer statically, as for a closure (Rule PR5.6), and only when the guarantee holds.
 - **Position.** A requirement of a prelude capability whose declared row has `Overflow` or `DivideByZero` (today `Numeric`'s `fromI64`, `add`, `sub`, `mul`, `div`, `rem`, `negate`, `wrappingDiv`, `wrappingRem` and `saturatingDiv`, and `Sequencing`'s `length`) has one more parameter, last: the position of the calling operation (`spec/effects.md` Rule E3.6.j), a pointer to static data, never counted. Every entry of that requirement takes it: a compiler-provided entry reports it where a check fails; an entry over a `satisfies` body, whose operations have positions of their own, ignores it. The requirement's declaration decides, never the satisfier, so every table of it, built in any package, has one convention; only a prelude capability has compiler-provided entries. No other requirement has the parameter, so its calls cost what they did (owner's decision of 2026-11-25, `docs/decisions/P6-resolution-round-2026-11-20.md`).
 
-```
+```fixed
 cap Sequencing of Part:
     fn size(self) -> u64
     fn compare(self, other: Self) -> is Ordering
@@ -374,7 +374,7 @@ Clones requested by call sites inside the package and versions exported by Rule 
 
 Every call site inside the package whose arguments determine a key for the callee is a **request** for that clone. The candidates for `f` are the keys requested. Each candidate has a score:
 
-```
+```text
 score(f, key) = removed(f, key) × weight(f, key) ÷ size(f)
 ```
 

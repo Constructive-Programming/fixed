@@ -55,7 +55,7 @@ These are the shapes programmers may match on. The compiler still owns the repre
 
 ### 3.1 `data List`
 
-```
+```fixed
 pub data List of A:
     Cons(head: A, tail: List of A)
     Nil
@@ -63,7 +63,7 @@ pub data List of A:
 
 ### 3.2 `data Json`
 
-```
+```fixed
 pub data Json:
     Null
     Bool(value: bool)
@@ -77,7 +77,7 @@ The two anonymous bounds are choice points (`spec/type_system.md` Rule 4.1.a): o
 
 ### 3.3 `data Tuple`
 
-```
+```fixed
 pub data Tuple of (A, B):
     Tuple(first: A, second: B)
 ```
@@ -86,7 +86,7 @@ This is the single-constructor sugar form. Construction: `Tuple(x, y)`. Destruct
 
 ### 3.4 `data Nat`
 
-```
+```fixed
 pub data Nat:
     Zero
     Succ(pred: Nat)
@@ -94,7 +94,7 @@ pub data Nat:
 
 ### 3.5 `data Maybe`
 
-```
+```fixed
 pub data Maybe of A:
     Just(value: A)
     Nothing
@@ -108,7 +108,7 @@ The prelude's satisfier of `Optional` (§4.1), so a program that uses `Optional`
 
 ### 3.6 `data Order`
 
-```
+```fixed
 pub data Order:
     Less
     Equal
@@ -134,7 +134,7 @@ The prelude's satisfier of `Ordering` (§4.4), so `Ord.compare -> is Ordering` h
 
 **Rule S3.7.a (Decoding).** (Owner's decision, fourth round of P6.)
 
-```
+```fixed
 pub effect Decode:
     fn invalidUtf8(at: u64) -> !            // byte offset of the first invalid sequence
 
@@ -160,7 +160,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 ### 4.1 `cap Optional`
 
-```
+```fixed
 pub cap Optional extends Functor + Folding:
     Self.fn some(value: Part) -> Self
     Self.fn none -> Self
@@ -171,7 +171,7 @@ pub cap Optional extends Functor + Folding:
 
 ### 4.2 `cap Result`
 
-```
+```fixed
 pub cap Result of (E, A):
     Self.fn ok(value: A) -> Self
     Self.fn err(error: E) -> Self
@@ -180,7 +180,7 @@ pub cap Result of (E, A):
 
 ### 4.3 `cap Pair`
 
-```
+```fixed
 pub cap Pair of (A, B):
     Self.fn pair(a: A, b: B) -> Self
     fn first -> A
@@ -189,7 +189,7 @@ pub cap Pair of (A, B):
 
 ### 4.4 `cap Ordering`
 
-```
+```fixed
 pub cap Ordering:
     Self.fn lt -> Self
     Self.fn eq -> Self
@@ -201,7 +201,7 @@ Programmers do not `match` on an `is Ordering` value — they `.fold(...)`.
 
 ### 4.5 `cap Boolean`
 
-```
+```fixed
 pub cap Boolean:
     Self.fn yes -> Self
     Self.fn no -> Self
@@ -211,7 +211,7 @@ pub cap Boolean:
 
 The primitive `bool` satisfies `Boolean` (the typer auto-bridges). Operator desugaring:
 
-```
+```text
 !a         ≡   a.not
 ```
 
@@ -219,7 +219,7 @@ Per the v0.4.6 grammar (`UnaryExpr`), prefix `!` is single-arity: `!!a` is not a
 
 ### 4.6 `cap Empty`
 
-```
+```fixed
 pub cap Empty:
     Self.fn empty -> Self
 ```
@@ -228,14 +228,14 @@ A constructor-only cap. Common base for collection caps.
 
 ### 4.7 `cap Eq`
 
-```
+```fixed
 pub cap Eq:
     fn eq(other: Self) -> bool
 ```
 
 Operator desugaring:
 
-```
+```text
 a == b     ≡   a.eq(b)
 a != b     ≡   !a.eq(b)          // ≡ a.eq(b).not; `!` applies to the whole call (UnaryExpr)
 ```
@@ -244,14 +244,14 @@ Auto-derived for any `data` whose every field type satisfies `Eq` (compiler-gene
 
 ### 4.8 `cap Ord`
 
-```
+```fixed
 pub cap Ord extends Eq:
     fn compare(other: Self) -> is Ordering
 ```
 
 The relational operators `<`, `<=`, `>`, `>=` desugar via `compare` and `Ordering.fold`:
 
-```
+```text
 a < b      ≡   a.compare(b).fold(() -> true,  () -> false, () -> false)
 a <= b     ≡   a.compare(b).fold(() -> true,  () -> true,  () -> false)
 a > b      ≡   a.compare(b).fold(() -> false, () -> false, () -> true)
@@ -262,7 +262,7 @@ a >= b     ≡   a.compare(b).fold(() -> false, () -> true,  () -> true)
 
 ### 4.9 `cap Numeric`
 
-```
+```fixed
 pub cap Numeric extends Eq + Ord:
     Self.fn fromI64(n: i64) -> Self with Overflow
     fn add(other: Self) -> Self with Overflow
@@ -301,7 +301,7 @@ Each `checked…` member has the default body shown for `checkedAdd`, around its
 
 Operator desugaring:
 
-```
+```text
 a + b      ≡   a.add(b)
 a - b      ≡   a.sub(b)
 a * b      ≡   a.mul(b)
@@ -375,7 +375,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 ### 4.10 `cap Show`
 
-```
+```fixed
 pub cap Show:
     fn show -> String
 ```
@@ -386,7 +386,7 @@ All primitive types (`bool`, integer types, `f32`, `f64`, `String`, `char`, `()`
 
 ### 4.11 `cap Clone`
 
-```
+```fixed
 pub cap Clone:
     fn clone -> Self
 ```
@@ -436,7 +436,7 @@ Consequences already visible in `spec/type_system.md` §6.6: the built-in linked
 
 The prelude declares the effects of `spec/effects.md` Rule E3.6, their alias, and the handlers of Rule E3.6.h. The decision is the owner's (P6, fourth round, "Integer overflow and division"); the names `Arithmetic`, `ArithmeticError`, `arithmeticOrNone`, `arithmeticOrError` and `widen` are the author's choice.
 
-```
+```fixed
 pub effect Overflow:
     fn overflow -> !
 
@@ -478,7 +478,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 ### 4.14 `cap Sequencing`
 
-```
+```fixed
 pub cap Sequencing:
     fn length -> u64 with Overflow      // counting adds 1 per element (owner's decision, P6 fourth round)
     fn head -> is Optional of Part
@@ -493,7 +493,7 @@ An ordered sequence of `Part`s. `cons` and `empty` are its constructor requireme
 
 The prelude declares these satisfactions, all `pub`. A satisfaction must define every member of its capability that has no default body, by a mapping, a method, auto-derivation (`spec/type_system.md` §7.4) or a built-in. The typer rejects one that leaves a member out (`spec/type_system.md` Rule 6.1.1, P6 D17). The comments say where each member comes from.
 
-```
+```fixed
 pub List satisfies Sequencing:
     Cons as cons
     Nil as empty
@@ -553,7 +553,7 @@ Canonicity never chooses between two satisfactions of the same type and capabili
 
 **Diagnostic sinks.** The prelude also declares the two diagnostic sinks:
 
-```
+```fixed
 pub fn inspect(x: T) -> T = ...           // body supplied by the compiler
 pub fn trace(message: String) -> () = ... // body supplied by the compiler
 ```

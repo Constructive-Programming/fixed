@@ -228,7 +228,7 @@ Copying the demanded part of a shared value in the shared entry of a `fip fn` (�
 
 **Warning W110 (evacuation in hot code).** The compiler warns when it inserts an evacuation in hot code. Without profile data, hot means inside a `fold` / `unfold` step, or inside a handler clause that runs inside one. With profile data (Phase 6), the profile decides.
 
-```
+```text
 warning[W110]: value copied to the heap inside a fold step
   --> src/index.fixed:42:17
    |
@@ -324,7 +324,7 @@ A baseline version (`spec/compilation_model.md` §3) receives a hidden **value w
 
 **The family is fixed.** A value witness is one of `imm1`, `imm2`, `imm4`, `imm8` (an immediate of that width, §3.3) or `ref` (a cell). An immediate needs no `dup`, `drop` or `copy`, so its witness does not depend on its type or class. A `ref` witness does not depend on the type either: what is specific to a type (size, field kinds) is read from the cell's descriptor and the link-time type table (Rule PR3.1, `spec/compilation_model.md` Rule CM8.8). `ref` has one static instance per class that can hold a cell (`Frame` and stack `Dest`, `Region`, `Heap`, `Static`), because `drop` and `reuse_test` differ by class. Generic code picks a witness from this family, for a parameterised instance as a function of the witnesses of its arguments (Rule CM3.5); it never builds a value witness at run time. The reason is that a witness per type instance would have to be built where the instance first appears, which baseline code cannot do without allocating.
 
-```
+```text
 witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, copy, size, width, kind }
 ```
 
@@ -365,7 +365,7 @@ A function larger than the budget has no clones and keeps its one witness-taking
 
 Every cell carries a **descriptor**; a `Heap` or `Static` cell also carries a count word in front of it, and the two together are its **header**:
 
-```
+```text
 {
     rc: i64,            // refcount in Heap cells; the immortal sentinel in Static cells; absent otherwise
     tag,                // unique in the link unit; indexes the type table
@@ -445,7 +445,7 @@ Input invariants:
 
 The pass first converts the IR to A-normal form: every non-trivial subexpression is named via `let`, so every argument position is a variable reference.
 
-```
+```fixed
 // Before ANF:
 g(f(x), h(x))
 
@@ -512,7 +512,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 When `drop x` (or `consume x`) precedes a constructor of the same heap shape, the compiler generates a reuse token for `x`'s memory and passes it to the constructor.
 
-```
+```fixed
 // Original:
 match list:
     List.Cons(h, t) => List.Cons(transform(h), recur(t))
@@ -584,7 +584,7 @@ Drop functions apply to `Heap` values. Fields that are not RC-tracked are skippe
 
 When the type is fully known at a `drop` site, the drop sequence is inlined:
 
-```
+```fixed
 // drop x where x: List of i64, x is List.Cons:
 let h = x.head
 let t = x.tail
@@ -601,7 +601,7 @@ Dropping a value must run in bounded native stack, whatever the shape of the val
 
 A drop function that drops a recursive field last makes it a tail call:
 
-```
+```fixed
 fn dropList(x: List of A) -> () =
     match x:
         List.Nil => free(x)
@@ -623,7 +623,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4, deliv
 
 **Rule PR7.3.a (Tail calls in the program's code).** A call of a function to itself in tail position is a jump: it takes no native frame, in every version of the function (baseline and clone) and in every build. This is a guarantee of the language, so a loop written as recursion under `Diverge` (`spec/type_system.md` Rule 7.4.h) runs in bounded native stack:
 
-```
+```fixed
 fn serve(state: State) -> ! with Console + Diverge =
     let next = step(state)
     serve(next)
@@ -720,7 +720,7 @@ Mutually recursive data types form an SCC (`spec/type_system.md` §7.5). SCC mem
 
 All members of an SCC share one header layout; their tags, unique in the link unit (Rule PR3.1), already distinguish every variant of every member. Drop functions for SCC members may share fingerprints, which enables reuse across members.
 
-```
+```fixed
 data Tree:
     Branch(node: Node)
     Leaf
@@ -965,7 +965,7 @@ Every performance statement in this document is a hypothesis until measured; the
 
 ### 22.1 Simple let-binding (quantity ω, `Frame`)
 
-```
+```fixed
 fn countPairs(x: i64, y: i64) -> i64 with Overflow =
     let pair = makePair(x, y)        // built in this function's Frame region (Dest at makePair)
     pair.first + pair.second           // two borrowed reads
@@ -975,7 +975,7 @@ fn countPairs(x: i64, y: i64) -> i64 with Overflow =
 
 ### 22.2 Match with reuse (FBIP)
 
-```
+```fixed
 fn map(list: List of A, f: A -> B) -> List of B =
     match list:
         List.Cons(h, t) => List.Cons(f(h), map(t, f))
@@ -988,7 +988,7 @@ The code above computes what the auto-derived `map` of `List` computes (`spec/ty
 
 ### 22.3 Fold with per-step temporaries
 
-```
+```fixed
 fn totalLen(words: List of String) -> u64 with Overflow =
     words.fold(0, (acc, w) -> acc + w.trim().length())
 ```
@@ -997,7 +997,7 @@ fn totalLen(words: List of String) -> u64 with Overflow =
 
 ### 22.4 Churn sent to the heap
 
-```
+```fixed
 fn index(lines: List of String) -> Map of (String, u64) =
     lines.fold(Map.empty, (m, line) -> m.insert(keyOf(line), line.length()))
 ```
@@ -1006,7 +1006,7 @@ If `m` is exclusively owned and `insert` reuses the path it rebuilds, the step i
 
 ### 22.5 Linear effect handler
 
-```
+```fixed
 linear effect Lock:
     fn release -> ()
 

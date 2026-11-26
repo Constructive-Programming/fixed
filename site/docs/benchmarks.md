@@ -1,3 +1,7 @@
+{%
+laika.excludeFromNavigation = true
+%}
+
 # Benchmarks
 
 Two suites, both reproducible from the repository:
@@ -132,7 +136,7 @@ test failure.
 
 ## Reproducing
 
-```
+```sh
 bench/runtime/run.sh [RUNS]          # runtime baseline (default 5 runs)
 sbt "bench/Jmh/run -prof gc"         # front-end suite
 ```

@@ -91,7 +91,7 @@ Witness operations (`spec/compilation_model.md` §4), reference-count operations
 
 A **cost prop** is a `prop` (`spec/properties.md` §3) whose body is a comparison with a cost term on the left:
 
-```
+```ebnf
 prop <name>: <cost term> <= <bound>
 
 <cost term> ::= steps(<member>)
@@ -102,7 +102,7 @@ prop <name>: <cost term> <= <bound>
 
 `<member>` is the name of a member of the enclosing `cap` or `data` declaration, including a member the data type gets from a `satisfies` block or by derivation. It is named, not called.
 
-```
+```fixed
 cap RandomAccess of (Part, Index is Numeric):
     fn get(index: Index) -> is Optional of Part
 
@@ -151,7 +151,7 @@ A member with no contract has an inferred cost (§6.1), which is reported and is
 
 `clone` returns a value equal to its receiver (`spec/stdlib.md` §4.11). The satisfier chooses whether it **shares** (the result is the same cell, with its count raised) or **copies** (the result is new cells), and its cost prop says which:
 
-```
+```fixed
 Rope satisfies Clone:
     fn clone -> Self = self                       // shares
     prop cloneCells: constructs(clone) <= 0
@@ -263,7 +263,7 @@ This is where contracts decide. If `RandomAccess` promises `steps(get) <= O(1)`,
 
 Among viable candidates, the selector ranks by **expected cost** (`spec/type_system.md` Rule 6.5.4):
 
-```
+```text
 expected(p, r) = Σ_m usage(p, m) × unit(m, r)
 ```
 
@@ -276,7 +276,7 @@ Measured and static numbers are never mixed in one comparison. When some viable 
 
 **Static fallback.** Let the **written bounds** be the capabilities of the bound set as the program states them, before `extends`-closure. For a candidate `r` and a written bound `c`, let `steps_fit(c, r)` be the usage-weighted mean, over the members of `c` (inherited ones included) that `p` calls, of the table value (Rule CT8.3) of `r`'s bound on `steps` of that member; if `p` calls no member of `c`, the lowest such value over all members of `c`. `cells_fit(c, r)` is the same for the bounds on `constructs − releases`. A member with no bound counts as *other*. A written bound with no members (a refinement capability) is skipped.
 
-```
+```text
 access_fit(r)      = max(0, 10 − 0.6 × Σ_c (10 − steps_fit(c, r)) / 10)
 contract_cells(r)  = max(0, 10 − 0.6 × Σ_c (10 − cells_fit(c, r)) / 10)
 allocation_cost(r) = min(class_score(r), contract_cells(r))

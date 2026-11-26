@@ -41,7 +41,7 @@ It does **not** specify:
 
 ### 3.1 Syntactic form (recap)
 
-```
+```fixed
 effect E [of OfArgs]:
     fn op1(args) -> T1 [with EffectRow]
     fn op2(args) -> T2
@@ -58,7 +58,7 @@ Each operation declared inside `effect E:` is treated as a method on the effect 
 2. Adds `E` (with its `of` arguments resolved against the call-site context) to the caller's inferred effect row (§5.1).
 3. The expression's type is the operation's declared return type.
 
-```
+```fixed
 effect Console:
     fn printLine(msg: String) -> ()
     fn readLine -> String
@@ -71,7 +71,7 @@ effect Console:
 
 An operation declared with return type `!` (the never type) is **abortive**: it transfers control to its handler clause and never returns to the call site.
 
-```
+```fixed
 effect Fail of E:
     fn fail(error: E) -> !
 ```
@@ -87,7 +87,7 @@ This is what makes `Fail` ergonomically usable as exceptions: throwing transfers
 
 Effects may carry `of` type arguments (per `CapOfParams` in the grammar):
 
-```
+```fixed
 effect Fail of E:
     fn fail(error: E) -> !
 
@@ -104,7 +104,7 @@ effect Channel of A:
 
 An effect declared with the `linear` modifier is a **linear effect** — its operations are subject to a usage constraint enforced by the typer:
 
-```
+```fixed
 linear effect FileHandle:
     fn readAll -> Bytes
 
@@ -126,7 +126,7 @@ A linear effect's row entry carries quantity 1 (per `spec/quantities.md` §3 sem
 
 **Use case.** Linear effects encode resource lifecycles where double-use is a bug. For multi-step lifecycles (acquire + use* + release), the canonical approach is to **split each linear operation into its own `linear effect`**: each effect carries its own usage budget, tracked independently. This is intentional — keeping linearity at the *effect* granularity (not per-op within a multi-op effect) preserves the simplicity of Rule E3.5 and the QTT-row semantics of §4.1. Examples:
 
-```
+```fixed
 // One-shot lock release:
 linear effect Lock:
     fn release -> ()
@@ -140,7 +140,7 @@ linear effect Handle of R:
 
 **Exclusive captures across linear clause bodies (resolves L6).** Because a linear effect's clause body runs at most once per `handle` block, the clause body itself has quantity 1 — see `spec/quantities.md` Rule Q7.4. An exclusively owned outer value captured into a linear-effect clause body therefore stays exclusive:
 
-```
+```fixed
 let lockToken = makeToken()        // quantity 1
 handle (do: ... Lock.release):
     Lock.release =>
@@ -160,7 +160,7 @@ Code examples in the specs written before this section omit the arithmetic effec
 
 **Rule E3.6 (The two effects).** The prelude declares (`spec/stdlib.md` §4.13):
 
-```
+```fixed
 pub effect Overflow:
     fn overflow -> !
 
@@ -208,7 +208,7 @@ This is the simplest sound rule: the row of a generic body does not depend on it
 3. **Refinement.** A refinement capability on an operand's type (`spec/type_system.md` §6.3: `u64 is between(0, 1000000)`, `N is boundedPositive(1, 10)`) is a premise of item 2. A divisor whose type is refined to exclude zero (`u64 is positive()`) does not perform `DivideByZero`.
 4. **Element premise** *(author's choice, confirmed by the owner on 2026-11-24: `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 6, which adds that across packages the facts come from the exported table of item 9)*. Where the compiler sees how a `List` is built, the element parameter of a lambda passed as its `map` function (`xs.map((x) -> …)`) or its left fold's step (the `x` of `xs.fold(init, (acc, x) -> …)`, `spec/stdlib.md` §4.7) is a premise of item 2: `x` is a value of the expression that made the element, where the premises of that expression held. The compiler sees the elements of: `List.unfold(seed, step)` with a lambda `step` whose results are `List.Nil`, expressions of type `!`, and `List.Cons(h, s)` written once (the element is `h`, under the conditions of the `if` branches and `match` arms around it); `xs.map(f)` with a lambda `f` (the element is `f`'s body, with `f`'s own element premise); a `let` binding of such a list; and a call `b(args)` of a `fn` whose body ends in such a list (a builder, Rule 7.4.b.1), whose parameters then equal `args`. The bindings of the expression that made an element are the element's own, distinct for each element and each call of a builder; only the bindings in scope at the lambda are shared with it. A call of a builder that calls, directly or through other calls, the function the call is in, is within a cycle, and gives no premise; its members' own elements are seen as before (round of 2026-11-24, item 7, as built: the facts of a builder come from the round before, Rule E3.6.e, and a cycle would feed them forever). So, with `fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))`, `upto(n).map((x) -> x + 1)` performs nothing (`x < n`), and `upto(n).map((x) -> x * 3)` performs `Overflow` unless a condition around it bounds `n` (`if n > 18446744073709551615 / 3: Overflow.overflow() else: …`). The elements of a parameter, a field, or any other list are not seen: a `map` over a parameter keeps the effect. These facts are the "facts of the result" of the effect summary table (Rule E3.6.e.4).
 
-```
+```fixed
 fn mean(xs: is Folding of u64, n: u64) -> u64 with Arithmetic =
     xs.fold(0, (acc, x) -> acc + x) / n          // the lambda's Overflow joins the row (Rule E5.5.a)
 
@@ -270,7 +270,7 @@ At a call of a `fn` by name, outside a cycle, the prover tries each entry of the
   3. A call inside `body` keeps its callee's signature: an argument computed at `W` and passed where `A` is expected is narrowed there, which may perform `Overflow`.
   4. The result type of `body` must be a bounded integer type; any other type is a type mismatch (`T002`). For `i64` and `u64` the wider type needs the 128-bit immediates of `spec/compilation_model.md` OQ-CM7; until they exist `widen` at those types is `error[T026]: widen at <type> needs a 128-bit integer type`, a limit of the compiler.
 
-```
+```fixed
 fn scale(a: u32, b: u32, c: u32) -> u32 with Arithmetic =
     widen(() -> a * b / c)       // a * b at u64 cannot overflow; one narrowing at the end
 ```
@@ -289,7 +289,7 @@ An **effect row** is an unordered, duplicate-free **set** of `EffectBound`s, wri
 
 `+` on effect rows is set union: associative, commutative, idempotent.
 
-```
+```text
 with Console + Fail of String                    ≡  with Fail of String + Console
 with Console + Console                            ≡  with Console
 with Console + (Fail of String + Console)         ≡  with Console + Fail of String
@@ -324,7 +324,7 @@ The `type` syntax (per `spec/syntax_grammar.ebnf` §7) extends to effect rows. T
 
 **Rule E4.5.a (Effect-alias expansion).** An effect alias `type X = E1 + E2 + ...` is expanded at every use site to its constituent effects:
 
-```
+```fixed
 effect Console:
     fn printLine(msg: String) -> ()
 effect FileSystem:
@@ -341,7 +341,7 @@ fn run() -> () with IO = ...
 
 **Rule E4.5.b (No parameterised effect aliases).** An effect alias takes no type parameter. The grammar's `TypeAliasParams` are value parameters: `type AppEffect(E) = …` parses, but `E` is a value, not a type. An `EffectBound` in a row takes arguments only through `of`, so the use `with AppEffect(String)` does not parse. A row with a parameterised effect is written out:
 
-```
+```fixed
 type AppEffect = Console + Log
 
 fn run() -> () with AppEffect + Fail of String = ...
@@ -352,7 +352,7 @@ Whether effect aliases should take type parameters (for example `type AppEffect 
 
 **Rule E4.5.c (Aliases in handlers).** When a `handle` block subtracts effects from a row containing an alias, the alias is first expanded and then individual effects are subtracted per Rule E5.3:
 
-```
+```fixed
 type IO = Console + FileSystem
 
 fn run() -> () with IO = ...
@@ -366,7 +366,7 @@ handle run():
 
 **Rule E4.5.c.1 (An alias as the name of a clause's effect).** A handler clause may name an alias that expands to exactly one effect, and then handles that effect (owner's decision, fourth round of P6; it settles OQ-E12):
 
-```
+```fixed
 type ParseFail = Fail of String
 
 fn parse(s: String) -> u64 with ParseFail + Fail of i64 = ...
@@ -380,7 +380,7 @@ The alias is a name and nothing more: `ParseFail` and `Fail of String` are the s
 
 **Rule E4.5.d (Composition).** Aliases compose freely:
 
-```
+```fixed
 type IO = Console + FileSystem
 type RuntimeEffects = IO + Clock + Log
 // expanded RuntimeEffects: Console + FileSystem + Clock + Log
@@ -390,13 +390,13 @@ A linear effect appearing inside an alias retains its linearity (Rule E3.5) when
 
 **Rule E4.5.e (No `extends` in effect aliases) — resolves X4.** Effect aliases are **pure aliases** — textual expansion to a `+`-combined row of effects. The `extends` keyword is **not** valid in an `EffectAliasDecl`; an alias declaration of the form
 
-```
+```fixed
 type X extends Y = E1 + E2     // ❌ compile error
 ```
 
 is rejected by the parser (and would have no useful semantics since aliases are not nominal types). Composition of effect rows is achieved by the `+` operator inside the RHS, not by inheritance:
 
-```
+```fixed
 type X = Y + E1 + E2           // ✅ correct — Y is expanded, then E1 + E2 added
 ```
 
@@ -468,7 +468,7 @@ This means a lambda passed as a callback can carry effects. Either the receiving
 
 Invoking a value adds the row in its type. A parameter declared `f: A -> B` therefore contributes nothing inside the callee, and the callee's caller has already accounted for the callback's effects. This is how the stdlib's higher-order members, written without row variables, accept effectful callbacks:
 
-```
+```fixed
 fn inner(input: String) -> u64 with Fail of String =
     parseU64(input).fold((v) -> v, (e) -> Fail.fail(e))   // Fail joins inner's row here
 ```
@@ -485,7 +485,7 @@ At run time the effects of `R_v` that the expected type does not mention are per
 
 Examples. `Log` is handled inside each function shown.
 
-```
+```fixed
 effect Log:
     fn write(msg: String) -> ()
 
@@ -498,7 +498,7 @@ fn logId(s: String) -> String with Log =
     s
 ```
 
-```
+```fixed
 // Safe by type. `List of B` cannot contain a value of type `A -> B`,
 // so `f` dies with the call.
 fn map(xs: List of A, f: A -> B) -> List of B
@@ -508,7 +508,7 @@ fn ok(xs: List of String) -> List of u64 with Console =
         Log.write(m) => resume(Console.printLine(m))
 ```
 
-```
+```fixed
 // The result may contain `f` and `g`. The closure `compose` returns is
 // placed in the same handler region as its arguments, and the caller's
 // escape analysis continues on it.
@@ -521,7 +521,7 @@ fn alsoOk(xs: List of String) -> List of u64 with Console =
         Log.write(m) => resume(Console.printLine(m))
 ```
 
-```
+```fixed
 // Rejected: the closure leaves the handler inside the returned list.
 fn later(f: () -> ()) -> List of (() -> ()) = List.Cons(f, List.Nil)
 
@@ -539,7 +539,7 @@ With the help applied, the closure captures nothing, the list's type says that i
 
 ### 6.1 Syntactic form (recap)
 
-```
+```fixed
 handle SUBJECT:
     E.op(args) => body
     F.op(args) => body
@@ -550,7 +550,7 @@ Per the grammar (`HandleExpr`), `SUBJECT` is a single `Expr`. For multi-line sub
 
 **Rule E6.1.a (One effect at two `of` arguments).** `Fail of String` and `Fail of i64` are distinct effects (Rule E4.2), and one `handle` may handle both. A clause says which instance it handles by the type of a parameter (grammar `HandlerParam`):
 
-```
+```fixed
 handle parse(input):
     Fail.fail(e: String) => 0
     Fail.fail(code: i64) => code.toU64()
@@ -560,7 +560,7 @@ Where the subject's row holds one instance of the effect, a clause needs no type
 
 **Rule E6.1.b (Performing one of two instances).** The same two means pick the instance at the place where an operation is performed, in a function whose row holds one effect at several `of` arguments (owner's decision, fourth round of P6):
 
-```
+```fixed
 type ParseFail = Fail of String
 
 fn parse(s: String) -> u64 with ParseFail + Fail of i64 =
@@ -596,7 +596,7 @@ Evaluating `handle SUBJECT: clauses` proceeds:
 
 An optional `return(v) => body` clause transforms the normal-completion value:
 
-```
+```fixed
 handle compute(input):
     Fail.fail(e) => Result.err(e)         // abortive: no resume
     return(v) => Result.ok(v)              // normal completion: wrap in Ok
@@ -616,7 +616,7 @@ For abortive operations (`-> !`), `resume` is never present in the clause — th
 
 `handle` blocks nest. Inner handlers run first; an effect bubbles outward until a handler claims it. Clauses in an inner handler do not see outer handlers' clauses — each `handle` has its own clause scope.
 
-```
+```fixed
 handle outerSubject:
     OuterEff.op() => ...
 ```
@@ -681,7 +681,7 @@ Quantity-1 resume (Rule Q5.11) means each captured continuation is consumed exac
 
 When a clause body's only use of `resume` is a tail call — `resume(expr)` as the final expression of the body — the compiler may emit a *tail-resume* that avoids capturing and restoring the stack:
 
-```
+```fixed
 handle f():
     Channel.send(value) =>
         logSend(value)
@@ -729,7 +729,7 @@ The reason for capture over passing: a pure higher-order function in a library d
 
 A function may be polymorphic over an effect row, written with a row variable:
 
-```
+```fixed
 fn map<E>(list: is List of A, f: A -> B with E) -> is List of B with E
 ```
 
@@ -743,7 +743,7 @@ Row variables are bound by the function and follow the same scoping as type vari
 
 A function may have a concrete effect row plus a row variable:
 
-```
+```fixed
 fn mapConsole<E>(list: is List of A, f: A -> B with Console + E) -> is List of B with Console + E
 ```
 
@@ -753,7 +753,7 @@ Calls to this function may supply a callback whose row is a sub-row of `Console 
 
 Generic combinators like `map`, `filter` and `fold` accept effectful callbacks without row variables, through Rule E5.5.a and captured evidence (Rule E7.8), as long as the callback does not outlive its handler (Rule E5.5.b). A row variable is needed where the combinator's own type must say that it performs the callback's effects, for example because it stores the callback or because its caller must handle the effects.
 
-```
+```fixed
 fn each<E>(list: is List of A, f: A -> () with E) -> () with E =
     list.fold((), (_, x) -> f(x))
 ```
@@ -817,7 +817,7 @@ The deeply nested `handle (do: ... ): clauses` chain in `main` removes one effec
 
 ### 10.3 `examples/06_functor_monad.fixed` — `sequence` (effect-poly callback)
 
-```
+```fixed
 fn sequence(list: is List of (M is Monad of A)) -> M of (is List of A) =
     match list:
         List.Cons(head, tail) =>

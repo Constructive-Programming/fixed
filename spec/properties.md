@@ -49,7 +49,7 @@ Theoretical basis:
 
 A `PropDecl` per the grammar has the form:
 
-```
+```fixed
 prop NAME: BODY
 ```
 
@@ -59,7 +59,7 @@ where `BODY` is a `PropExpr` (extends `Expr` with `forall` and `implies`, per §
 
 A `prop` declared inside a `cap` body is an **interface invariant**: every type that satisfies the cap must uphold the property. The typer adds the prop to the cap's obligation set; verification runs for every satisfaction `T satisfies C`, named or not (`spec/type_system.md` Rule 8.4).
 
-```
+```fixed
 cap Sorted of (Part is Ord) extends Sequencing:
     prop sorted: fold(true, (acc, prev, curr) -> acc && prev <= curr)
 ```
@@ -74,7 +74,7 @@ Implicit bindings inside the body:
 
 A `prop` declared inside a `data` body is a **data invariant**: every value of the data type must uphold the property. The static prover verifies the invariant at every constructor call site, right after the typer (Rule P7.1); a runtime check is elided where the invariant is in the facts lane (Rule P7.8).
 
-```
+```fixed
 data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
     Bounded(value: N)
     prop inRange: forall (b: Self) -> b.lo <= b.value && b.value <= b.hi
@@ -100,7 +100,7 @@ Implicit bindings inside the body:
 
 A function whose return type is `cap of T` (or `cap extends C`) — a **cap-generating function** per type_system.md §6.3 — has a body composed entirely of `prop` declarations. The body defines the refinement cap's invariants:
 
-```
+```fixed
 fn between(min: N is Ord, max: N) -> cap of N =
     prop inRange: min <= Self && Self <= max
 
@@ -166,7 +166,7 @@ Inside a prop body, the keywords `Self` and `Part` follow the same scoping rules
 
 Pattern matching and conditional expressions are allowed inside prop bodies. They follow Rule Q5.9 (branching uses `⊔`) at quantity 0:
 
-```
+```fixed
 cap Sorted extends Sequencing:
     prop sortedOrEmpty: match Self.head:
         Optional.none => true
@@ -179,7 +179,7 @@ Match cases inside prop bodies are checked at quantity 0, but the same exhaustiv
 
 ### 5.1 Syntax recap
 
-```
+```ebnf
 ForallExpr = "forall" "(" Binder ( "," Binder )* ","? ")" "->" PropExpr
 Binder     = LOWER_IDENT ":" TypeExpr
 ```
@@ -224,12 +224,12 @@ A future weighting hint (`@sampling(weights = ...)` or similar attribute) is ant
 
 A `forall` quantifier may carry an optional `suchThat` clause, a condition on its binders that the prover reads as an antecedent and the falsifier as a hint for generation:
 
-```
+```ebnf
 ForallExpr     = "forall" "(" Binder ( "," Binder )* ","? ")" SuchThatClause? "->" PropExpr
 SuchThatClause = "suchThat" Expr
 ```
 
-```
+```fixed
 prop popDecrements: forall (s: Self) suchThat s.size > 0 ->
     s.pop().size == s.size - 1
 ```
@@ -251,7 +251,7 @@ This makes `suchThat` a precise tool for narrowing the search to inputs that act
 
 ### 6.1 Syntax recap
 
-```
+```ebnf
 ImpliesExpr = OrExpr "implies" PropExpr
 ```
 
@@ -274,7 +274,7 @@ For the **falsifier**, every generated input contributes one case to the iterati
 
 Example contrasting the two:
 
-```
+```fixed
 // `implies` — every generated stack tested; empty stacks pass vacuously
 //             (they make the antecedent false, but the falsifier counts the case).
 prop popDecrementsImplies: forall (s: Self) ->
@@ -380,7 +380,7 @@ The pair is verified in the package that declares the satisfaction, which may no
 
 **Rule P7.7.b (verdict).** `fixed compile` reports one verdict line giving the count of each status and of open/failed props:
 
-```
+```text
 props: 41 proved, 1 assumed, 3 open, 0 failed
 ```
 
@@ -516,7 +516,7 @@ The props in the table are props of capabilities (`Sequencing`, `NonEmpty`, `Bou
 
 A prop in the facts lane may discharge `unreachable` calls. If the prop excludes the value-domain that would reach `unreachable`, the optimiser can elide the unreachable branch entirely:
 
-```
+```fixed
 fn median(collection: C is SortedNonEmpty of (N is Numeric)) -> N =
     let mid = collection.size / 2
     collection.get(mid).fold(
@@ -535,7 +535,7 @@ When `cap A extends B`, every prop of `B` becomes an obligation on every satisfa
 
 ### 10.1 Simple inheritance (Rule P10.1)
 
-```
+```fixed
 cap NonEmpty extends Sequencing + Sized:
     prop nonEmpty: size > 0
 
@@ -557,7 +557,7 @@ Failure to redeclare in the diamond case is `error[E104]: ambiguous prop <name> 
 
 A child cap may redeclare a prop already present in a parent. The redeclaration must imply the parent's version (the child's body, conjuncted with the parent's body, must equal the child's body — i.e., the child strengthens):
 
-```
+```fixed
 cap Eq:
     prop eqReflexive: forall (a: Self) -> a == a
 
@@ -573,7 +573,7 @@ The static prover verifies that the override implies the parent. Failure is `err
 
 ### 11.1 `examples/11_properties.fixed` — `Stack` invariants
 
-```
+```fixed
 cap Stack extends Sequencing + Sized:
     fn push(value: Part) -> Self
     fn pop -> Self
@@ -596,7 +596,7 @@ Verification walk:
 
 ### 11.2 `Bounded` data type
 
-```
+```fixed
 data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
     Bounded(value: N)
     prop inRange: forall (b: Self) -> b.lo <= b.value && b.value <= b.hi
@@ -608,7 +608,7 @@ When verification succeeds, the runtime constructor is a plain assignment with n
 
 ### 11.3 `fn -> cap` refinement caps
 
-```
+```fixed
 fn between(min: N is Ord, max: N) -> cap of N =
     prop inRange: min <= Self && Self <= max
 

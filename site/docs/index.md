@@ -1,3 +1,7 @@
+{%
+laika.excludeFromNavigation = false
+%}
+
 # Fixed
 
 A purely functional programming language that works at the
@@ -120,18 +124,23 @@ gives the state of each phase, and the roadmap lives in the
 
 ## Where to go next
 
-- [Cookbook](cookbook/README.md): one page per feature cluster, with
-  the example program and spec section each recipe draws on.
-- [Benchmarks](benchmarks.md): a summary of the runtime baseline
-  against C, with a link to its full tables, the front-end JMH suite,
-  and how to reproduce both.
-- [The specification](type_system.md): start with the type system;
-  the other spec pages cross-reference it.
-- [Source, tests and quality gates](https://github.com/Constructive-Programming/fixed):
-  the README documents the toolchain (scalafmt, scalafix, CPD, JMH)
-  and how to run it.
-- [Implementation plan][plan]: phases, milestones, open questions, and
-  the state of the work (phases done, examples that compile, rules
-  built).
+- [Getting started](getting-started.md) — build the compiler, check a
+  program, compile it to LLVM IR, and ship a native executable.
+- [Editor support](editors.md) — VS Code, Zed, Neovim/Helix,
+  Pygments, highlight.js, Shiki, and the Laika highlighter.
+- [Cookbook](cookbook/README.md) — worked recipes, one page per
+  feature cluster, with the example program and spec section each
+  recipe draws on.
+- [Benchmarks](benchmarks.md) — the runtime baseline (wall time, peak
+  RSS, allocation and reuse counts per program), the front-end JMH
+  suite, and how to reproduce both.
+- [The specification](type_system.md) — start with the type system;
+  every other spec page cross-references it.
+- [Source, tests and quality gates](https://github.com/Constructive-Programming/fixed)
+  — the README documents the toolchain (scalafmt, scalafix, CPD,
+  JMH) and how to run it.
+- [References](references/README.md) — assumptions, the bibliography and
+  the projects Fixed learns from.
+- [implementation plan][plan] — phases, milestones and open questions.
 
 [plan]: https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md

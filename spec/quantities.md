@@ -150,7 +150,7 @@ Each rule names the syntactic position it governs and the quantity assigned. `Q5
 
 A `let x = expr` binding's quantity is the sum (using `+` from §3.1) of its usages in the rest of the enclosing block.
 
-```
+```fixed
 let x = compute()      // 1 use of x below
 let y = x + 1          // x used once → contributes 1
 y * 2                  // y used once → y has quantity 1
@@ -162,7 +162,7 @@ If `x` is used 0 times: quantity 0, with a "dead binding" warning unless the nam
 
 A function parameter's quantity is the sum of its usages in the body, taken under the body's quantity context.
 
-```
+```fixed
 fn double(x: i64) -> i64 with Overflow = x + x   // x used twice → quantity ω
 fn identity(x: i64) -> i64 = x            // x used once → quantity 1
 fn constZero(x: i64) -> i64 = 0          // x used zero times → quantity 0 (warning unless _x)
@@ -194,7 +194,7 @@ Operationally: when computing a binding's runtime quantity in the compiled artif
 
 Same as Rule Q5.2: a lambda parameter's quantity is the sum of its usages in the body. Lambda *captures* of outer-scope bindings count toward the outer binding's quantity according to Rule Q5.7 below.
 
-```
+```fixed
 let inc = (x: i64) -> x + 1        // x is quantity 1 within inc's body
 let byTwo = (x: i64) -> x + x     // x is quantity ω
 ```
@@ -203,7 +203,7 @@ let byTwo = (x: i64) -> x + x     // x is quantity ω
 
 A closure captures a binding `y` from the enclosing scope. The closure's body uses `y` with some quantity `q`. The closure value itself is then used at the call site with some quantity `q'` (per Rule Q5.2). The total quantity contributed to `y` by the closure is `q · q'` (multiplication, §3.2).
 
-```
+```fixed
 let y = compute()                  // quantity TBD
 let g = (x) -> x + y               // closure body uses y once → q = 1
 g(1) + g(2)                        // g used twice → q' = ω; so y contributes 1·ω = ω
@@ -223,7 +223,7 @@ For match cases specifically: a binding's quantity within the case body follows 
 
 For an expression with **mutually exclusive branches** — `if c: A else: B`, or `match e: pat1 => a1 | pat2 => a2 | …`, or handler clauses in a `handle` — a free binding's contribution is the **join** (`⊔`, §3.3) over all branches, *not* the sum.
 
-```
+```fixed
 fn f(x: i64, c: bool) -> i64 with Overflow =
     if c:
         x        // x used once in this branch
@@ -238,7 +238,7 @@ Rationale: at runtime exactly one branch executes, so the worst-case usage acros
 
 For a block `e1; e2; …; en` (sequenced expressions in a `Block`), each free binding's quantity is the **sum** (`+`) over its usages across the sequence.
 
-```
+```fixed
 fn g(x: i64) -> i64 with Overflow =
     let a = x + 1     // x used once
     let b = x + 2     // x used once
@@ -250,7 +250,7 @@ fn g(x: i64) -> i64 with Overflow =
 
 `resume(v)` inside a handler clause body is **always quantity 1** (single-shot). The clause body must contain `resume(...)` exactly zero or one time on every code path; two or more `resume` calls reachable on a single path is a compile error (`E072`, Rule Q7.1).
 
-```
+```fixed
 handle action():
     Eff.op(x) =>
         let v = compute(x)
@@ -354,7 +354,7 @@ A handler clause body for a `linear effect` (per `spec/effects.md` §3.5) is its
 
 Consequence: an exclusively owned outer value captured by a linear-effect clause body **stays exclusive** there, because the clause runs at most once (Rule Q5.7 with `q' = 1`). The capture's contribution to the outer scope's usage of that binding is the join of (clause-body usage) and (other-paths usage), bounded above by 1.
 
-```
+```fixed
 let lockToken = makeToken()        // quantity 1
 handle (do: ... Lock.release):
     Lock.release =>
@@ -395,7 +395,7 @@ At a call, each binding contributes according to where its **value** goes, not w
 
 For quantities, the same rule applies: an argument expression is evaluated once, so a binding used inside a composite argument is counted once, while a binding passed as itself, and a lambda argument's captures, are scaled by the parameter's quantity. The v0.3 rule scaled every binding inside an argument, which in a strict language counts work that never happens twice and contradicted §10.1.
 
-```
+```fixed
 fn pairDouble(x: String) -> String = x ++ x     // x: own (kept twice)
 
 fn caller(y: String) -> String =
@@ -419,7 +419,7 @@ An **exclusive version** is a clone of it, compiled for a caller that exclusivel
 
 An exclusively owned `Heap` argument goes to the shared version, whose run-time test succeeds on it. The reason is the first measurement, in which the test ran as fast as unconditional reuse. **Open:** the project owner suspects that this measurement hides a compiler fault; until that is ruled out (`spec/memory_management.md` §21), the rule is provisional.
 
-```
+```fixed
 fn bump(xs: List of u64) -> List of u64 with Overflow =
     match xs:
         List.Cons(h, t) => List.Cons(h + 1, t)     // xs: exclusive on the first cell, own on t
@@ -445,7 +445,7 @@ An argument meets an `exclusive` demand only if no other argument or capture of 
 
 ### 10.1 `examples/01_basics.fixed` — `fibIter`
 
-```
+```fixed
 fn fibIter(n: N is Numeric) -> N with Overflow + Diverge =
     Nat.unfold(n, (k: N) ->
         if k == 0:
@@ -477,7 +477,7 @@ In a clone for a scalar `N` the values are unboxed scalars, so their demands are
 
 ### 10.2 `examples/05_phantom_types.fixed` — `Door` and `Quantity`
 
-```
+```fixed
 cap Door of (State):                  // State inferred phantom (§5.9)
     Self.fn new(name: String) -> Self
     fn name -> String
@@ -493,7 +493,7 @@ This is the canonical case where QTT's erasure makes phantom-typed state machine
 
 ### 10.3 `examples/11_properties.fixed` — `Bounded` constructor
 
-```
+```fixed
 data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
     Bounded(value: N)
     prop inRange: forall (b: Self) -> b.lo <= b.value && b.value <= b.hi

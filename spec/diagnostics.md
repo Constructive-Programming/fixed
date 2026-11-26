@@ -43,7 +43,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 ### 3.1 `inspect` (Rule DG3.1)
 
-```
+```fixed
 inspect(x)
 ```
 
@@ -51,7 +51,7 @@ inspect(x)
 
 `inspect` is declared in the prelude (`spec/stdlib.md` §5), and so is `trace`. Being a sink is a property of those two declarations: the compiler supplies their bodies, which cannot be written in Fixed, because a Fixed function of type `T -> T` with `T` unbounded cannot look at its argument. A program that declares its own `inspect` or `trace` hides the prelude's, with `warning[W060]`, and gets an ordinary function (`spec/type_system.md` Rule 4.3.a, `spec/syntax_grammar.ebnf` §13). `inspect` may stand wherever its argument could:
 
-```
+```fixed
 let total = inspect(xs).fold(0, (acc, x) -> acc + x)
 ```
 
@@ -59,7 +59,7 @@ let total = inspect(xs).fold(0, (acc, x) -> acc + x)
 
 ### 3.2 `trace` and interpolation (Rule DG3.2)
 
-```
+```fixed
 trace("balance = {b}, acct = {a}")
 ```
 
