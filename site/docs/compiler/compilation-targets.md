@@ -108,14 +108,18 @@ configured; CI installs both and sets `FIXED_REQUIRE_WASM`, under which a missin
 that every benchmark built for `wasm32-wasip1` counts the same allocations, frees, reuses, `dup`s,
 `drop`s, witness calls and frame cells as its native build. The native suites run on the host. The emitted IR also compiles to objects for
 `x86-64`, `i386`, `aarch64`, `riscv64`, `s390x`, `ppc64`, `wasm32` and `wasm64`; only the host and
-`wasm32-wasip1` are executed by the test suite, and `amdgcn` by `GpuSuite` where ROCm and a GPU are
-present: it builds and runs examples `01`, `03`, `04` and `05` against their golden output, and
-integer and float parsing, `trim`, parameterised immediates and a guarded reuse in baseline
-versions, holes that abort part way, a table built at run time, an arithmetic panic and a non-tail
-recursion 2,000 deep for both the host and `amdgcn`, requiring the same exit code, standard output
-and standard error. Its tests skip, saying what is missing, without ROCm or a GPU, and fail instead
-under `FIXED_REQUIRE_GPU`; a program that has not ended after 120 s fails its test, saying the
-device did not answer. CI does not run them. A test that needs no GPU checks that the device
+`wasm32-wasip1` are executed by the test suite. For `amdgcn`, `GpuSuite` holds device tests that
+are off by default (`FIXED_GPU_TESTS=1` enables them) and **have not run on a device since the
+port of the device runtime**: they build and run examples `01`, `03`, `04` and `05` against their golden output, and
+integer and float parsing, `f64` show, `trim`, parameterised immediates and a guarded reuse in
+baseline versions, holes that abort part way and total ones, a table built at run time, the
+overflow and division panics, the arena limit (status 102, device only) and a non-tail recursion
+2,000 deep for both the host and `amdgcn`, requiring the same exit code, standard output
+and standard error. Enabled, they skip, saying what is missing, without ROCm or a GPU, and fail
+instead under `FIXED_REQUIRE_GPU`; a run that has not ended after 120 s is killed and fails its
+test, saying the device did not answer and may still hold the kernel. A kernel that does not end
+cannot be stopped from the host and may need a reset of the GPU, so each program runs on the host
+first, on the same input. CI does not run them. A test that needs no GPU checks that the device
 runtime defines every function the host runtime exports.
 
 16-bit targets (`avr`, `msp430`) and BPF targets are out of scope: the 64-bit slot and the

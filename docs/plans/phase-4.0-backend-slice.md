@@ -228,14 +228,22 @@ device address spaces, and `llvm-link` casts the references (`spec/compilation_m
   - `GpuSuite`: examples `01`, `03`, `04`, `05` through `ship --target=amdgcn` on the machine's
     GPU with their golden output, and programs of `modes` (parsing, `trim`, parameterised
     immediates, guarded reuse, holes, a run-time table) and a panic with the same exit code and
-    output as natively; skipped when ROCm or a GPU is absent, failing then under
-    `FIXED_REQUIRE_GPU`; each program it runs must end within 120 s, else the test fails saying the
-    device did not answer (a GPU held by other work queues the kernel without end); not in CI. Without a GPU it checks that the device runtime defines what
-    the host runtime exports, and the refusals.
-    Not yet run on a device since the port (the GPU was held by other work): the examples on
-    amdgcn; parsing, f64 show and trim; parameterised immediates and guarded reuse
-    (`--no-specialise`); holes that abort; the table built at run time; the arithmetic panics;
-    the arena limit (status 102); the non-tail recursion 2,000 deep.
+    output as natively. Its device tests run only with `FIXED_GPU_TESTS=1`; by default, tools
+    installed or not, each is skipped with a line saying how to enable it, and `sbt test` starts
+    no kernel. Enabled, a test is skipped without ROCm or a GPU (failing then under
+    `FIXED_REQUIRE_GPU`), runs each program on the host first, and fails when a run has not ended
+    within 120 s: `timeout` kills the launcher and the message says the device did not answer and
+    may still hold the kernel. Not in CI. Without a GPU it checks that the device runtime defines
+    what the host runtime exports, the refusals and the time limit.
+    **The port has not run on a device since it was written** (the GPU stayed busy, and the
+    owner dropped device testing for now). Not run: the examples on amdgcn; parsing, `f64` show
+    and `trim`; parameterised immediates and guarded reuse (`--no-specialise`); holes that abort
+    part way and total ones; the table built at run time; the overflow and division panics; the
+    arena limit (status 102); the non-tail recursion 2,000 deep. Caution for whoever enables
+    them: a kernel that does not end cannot be stopped from the host and may hold the GPU until
+    it is reset, which is why each program runs on the host first. During the integration
+    (2026-11-25) a test kernel with an endless loop (a bug since fixed) was killed on the host;
+    the GPU then stayed busy with no owner process, which no test could undo.
   - **Leak check in native runs:** allocations equal frees at exit. This checks RC insertion on every run.
   - Build products go under `target/`, never the system temporary directory.
 
