@@ -146,6 +146,28 @@ class PropsLockSuite extends munit.FunSuite:
     assert(partial.props.forall(!_.recorded), partial.props)
     assertEquals(partial.props, fresh.props)
 
+  test(
+    "a prop refuted only in a round with premises gives the same verdicts and diagnostics with and without the lock"
+  ):
+    val file = dir("late").resolve("a.fixed")
+    val props = List(
+      "fn size -> u64",
+      "assume prop pos: forall (s: Self) -> s.size > 0",
+      "prop one: forall (s: Self) -> s.size >= 1",
+      "prop late: forall (s: Self, x: u8) -> x < 10 || s.size == 0"
+    )
+
+    /** The real prover never refutes with premises; this one refutes `late` only where a premise is given. */
+    def late(ob: Obligation, budget: Long): Result =
+      if !ob.goal.toString.contains("Const(10)") then Prover.prove(ob, budget)
+      else if ob.hypotheses.isEmpty then Result.Open("stub", 1)
+      else Result.Refuted(Map("x" -> 255, "s" -> 0), 1)
+    val lockless = compile(file, props, late)
+    assertEquals(lockless.props.map(v => v.name -> v.status).toMap.apply("Checked.late"), PropStatus.Failed)
+    val again = compile(file, props, late)
+    assert(again.props.forall(!_.recorded), again.props)
+    assertEquals((again.props, again.diagnostics), (lockless.props, lockless.diagnostics))
+
   test("a reason is read back as a compile without the lock reports it, and never as `rests on`"):
     def back(why: String) =
       PropsLock.parse(PropsLock.Entry("a.fixed:C.p", PropStatus.Open, Result.Open(why, 3), "k", "v", 7).line)
