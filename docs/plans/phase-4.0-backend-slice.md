@@ -229,7 +229,8 @@ device address spaces, and `llvm-link` casts the references (`spec/compilation_m
     GPU with their golden output, and programs of `modes` (parsing, `trim`, parameterised
     immediates, guarded reuse, holes, a run-time table) and a panic with the same exit code and
     output as natively; skipped when ROCm or a GPU is absent, failing then under
-    `FIXED_REQUIRE_GPU`; not in CI. Without a GPU it checks that the device runtime defines what
+    `FIXED_REQUIRE_GPU`; each program it runs must end within 120 s, else the test fails saying the
+    device did not answer (a GPU held by other work queues the kernel without end); not in CI. Without a GPU it checks that the device runtime defines what
     the host runtime exports, and the refusals.
     Not yet run on a device since the port (the GPU was held by other work): the examples on
     amdgcn; parsing, f64 show and trim; parameterised immediates and guarded reuse

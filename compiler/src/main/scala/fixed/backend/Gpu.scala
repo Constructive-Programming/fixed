@@ -59,9 +59,9 @@ object Gpu:
       .find(n => !n.startsWith("fx_u_") && !n.startsWith("fx_t_") && !runtime(n))
       .map(n => s"the amdgcn device runtime does not define `$n`")
 
-  /** The ISA of the first GPU `rocminfo` reports, if it reports one. */
+  /** The ISA of the first GPU `rocminfo` reports within 30 s, if it reports one. */
   def detectArch: Option[String] =
-    try "gfx[0-9a-z]+".r.findFirstIn(Process(Seq("rocminfo")).!!)
+    try "gfx[0-9a-z]+".r.findFirstIn(Process(Seq("timeout", "30", "rocminfo")).!!)
     catch case _: Exception => None
 
   /** The steps of the build beside `out` for the ISA `arch`, each a command, or a file written

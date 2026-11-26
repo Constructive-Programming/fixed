@@ -13,7 +13,8 @@ import fixed.{CompilationUnit, Compiler}
   * at a time. The tests that run on the device need `hipcc`, the LLVM tools and a `gfx` target
   * `rocminfo` reports (or `FIXED_GPU_ARCH`); without them each is skipped and says on the standard
   * error what is missing, because ROCm is not part of the host toolchain. With `FIXED_REQUIRE_GPU`
-  * set, a missing tool fails the test instead. The other tests need no GPU.
+  * set, a missing tool fails the test instead. A run is limited in time ([[limitSeconds]]), so a GPU
+  * held by other work fails the tests instead of hanging the suite. The other tests need no GPU.
   */
 class GpuSuite extends munit.FunSuite:
 
@@ -32,6 +33,7 @@ class GpuSuite extends munit.FunSuite:
 
   /** Skip the test, saying why, without a GPU or a tool; fail instead under `FIXED_REQUIRE_GPU`. */
   private def needDevice(): Unit =
+    if held.get then fail("the device did not answer an earlier test in this run")
     if missing.nonEmpty then
       val why = s"GpuSuite needs ${missing.mkString(" and ")}"
       if sys.env.contains("FIXED_REQUIRE_GPU") then fail(why)
@@ -45,11 +47,31 @@ class GpuSuite extends munit.FunSuite:
     assert(!unit.hasErrors, unit.diagnostics)
     Backend.compile(unit, mode).fold(ds => fail(s"lowering failed: $ds"), identity)
 
-  /** Exit code, standard output and standard error of `exe` run with `stdin`. */
-  private def run(exe: Path, stdin: String): (Int, String, String) =
+  /** How long a program may run, on the device or the host, before its test fails: a GPU held by
+    * other work queues the kernel without end. After one device run that did not end, the other
+    * device tests fail at once.
+    */
+  private val limitSeconds = 120
+  private val held = java.util.concurrent.atomic.AtomicBoolean(false)
+
+  /** A test makes up to eight runs, each within [[limitSeconds]]. */
+  override val munitTimeout = scala.concurrent.duration.Duration(30, "min")
+
+  /** Exit code, standard output and standard error of `exe` run with `stdin`, under coreutils
+    * `timeout`; the test fails if it has not ended within `limit` seconds. A device run (`.gpu`)
+    * prints its time on the standard error of the suite.
+    */
+  private def run(exe: Path, stdin: String, limit: Int = limitSeconds): (Int, String, String) =
     val (out, err) = (new StringBuilder, new StringBuilder)
     val log = ProcessLogger(l => { val _ = out.append(l).append('\n') }, l => { val _ = err.append(l).append('\n') })
-    val code = (Process(Seq(exe.toString)) #< ByteArrayInputStream(stdin.getBytes("UTF-8"))).!(log)
+    val device = exe.toString.endsWith(".gpu")
+    val start = System.nanoTime()
+    val cmd = Process(Seq("timeout", "-k", "5", limit.toString, exe.toString))
+    val code = (cmd #< ByteArrayInputStream(stdin.getBytes("UTF-8"))).!(log)
+    if device then Console.err.println(f"GpuSuite: ${exe.getFileName} ran ${(System.nanoTime() - start) / 1e9}%.2f s")
+    if code == 124 || code == 137 then
+      if device then held.set(true)
+      fail(s"$exe did not end within $limit s" + (if device then ": the device did not answer" else ""))
     (code, out.toString, err.toString)
 
   /** `ir` built for the device (or the host, without `target`) at `out`. */
@@ -103,6 +125,13 @@ class GpuSuite extends munit.FunSuite:
       Backend.ship(code, dir.resolve("01.gpu"), checks, stats, target = Some("amdgcn-amd-amdhsa")) match
         case Left(d)  => assertEquals(d.message, "the amdgcn target does not support --stats or a checked build")
         case Right(_) => fail(s"expected a refusal for checks=$checks stats=$stats")
+
+  test("a run that does not end in time fails its test, saying so"):
+    val _ = Files.createDirectories(dir)
+    val slow = Files.writeString(dir.resolve("slow.sh"), "#!/bin/sh\nsleep 30\n")
+    val _ = slow.toFile.setExecutable(true)
+    val e = intercept[munit.FailException](run(slow, "", limit = 1))
+    assert(e.getMessage.contains("slow.sh did not end within 1 s"), e.getMessage)
 
   test("the examples build and run on amdgcn"):
     needDevice()

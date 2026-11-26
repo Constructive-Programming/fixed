@@ -114,7 +114,8 @@ integer and float parsing, `trim`, parameterised immediates and a guarded reuse 
 versions, holes that abort part way, a table built at run time, an arithmetic panic and a non-tail
 recursion 2,000 deep for both the host and `amdgcn`, requiring the same exit code, standard output
 and standard error. Its tests skip, saying what is missing, without ROCm or a GPU, and fail instead
-under `FIXED_REQUIRE_GPU`; CI does not run them. A test that needs no GPU checks that the device
+under `FIXED_REQUIRE_GPU`; a program that has not ended after 120 s fails its test, saying the
+device did not answer. CI does not run them. A test that needs no GPU checks that the device
 runtime defines every function the host runtime exports.
 
 16-bit targets (`avr`, `msp430`) and BPF targets are out of scope: the 64-bit slot and the
