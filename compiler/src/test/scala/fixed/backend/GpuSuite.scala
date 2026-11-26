@@ -9,33 +9,41 @@ import fixed.util.SourceFile
 import fixed.{CompilationUnit, Compiler}
 
 /** `fixed ship --target=amdgcn`: the emitted IR and the device runtime through `clang++ -x hip`,
-  * `llvm-link`, `llc`, `ld.lld` and `hipcc`, run by the HIP runtime on the machine's GPU. The
-  * suite needs `hipcc`, the LLVM tools and a `gfx` target `rocminfo` reports; without them it is
-  * skipped, unlike the native suites, because ROCm is not part of the host toolchain.
+  * `llvm-link`, `llc`, `ld.lld` and `hipcc`, run by the HIP runtime on the machine's GPU, one test
+  * at a time. The tests that run on the device need `hipcc`, the LLVM tools and a `gfx` target
+  * `rocminfo` reports (or `FIXED_GPU_ARCH`); without them each is skipped and says on the standard
+  * error what is missing, because ROCm is not part of the host toolchain. With `FIXED_REQUIRE_GPU`
+  * set, a missing tool fails the test instead. The other tests need no GPU.
   */
 class GpuSuite extends munit.FunSuite:
 
+  private val target = Some("amdgcn")
   private val dir = Path.of("target", "gpu-tests")
 
-  /** The first GPU `rocminfo` reports, or `FIXED_GPU_ARCH`. */
-  private lazy val arch: Option[String] =
-    sys.env.get("FIXED_GPU_ARCH").orElse {
-      try "gfx[0-9a-z]+".r.findFirstIn(Process(Seq("rocminfo")).!!)
-      catch case _: Exception => None
-    }
+  private lazy val arch: Option[String] = sys.env.get("FIXED_GPU_ARCH").orElse(Gpu.detectArch)
 
   private def present(tool: String): Boolean =
     try Process(Seq(tool, "--version")).!(ProcessLogger(_ => (), _ => ())) == 0
-    catch case _: Exception => false
+    catch case _: java.io.IOException => false
 
-  private lazy val toolchain: Boolean =
-    present("hipcc") && List("llc", "llvm-link", "ld.lld").forall(present)
+  private lazy val missing: List[String] =
+    Option.when(arch.isEmpty)("a GPU `rocminfo` reports (or FIXED_GPU_ARCH)").toList ++
+      List("clang++", "hipcc", "llvm-link", "llc", "ld.lld").filterNot(present).map(t => s"`$t` on PATH")
 
-  /** LLVM IR of the program at `path`. */
-  private def ir(path: Path): String =
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromPath(path.toString)))
+  /** Skip the test, saying why, without a GPU or a tool; fail instead under `FIXED_REQUIRE_GPU`. */
+  private def needDevice(): Unit =
+    if missing.nonEmpty then
+      val why = s"GpuSuite needs ${missing.mkString(" and ")}"
+      if sys.env.contains("FIXED_REQUIRE_GPU") then fail(why)
+      Console.err.println(s"$why: skipped")
+    assume(missing.isEmpty, missing.mkString(" and "))
+    val _ = Files.createDirectories(dir)
+
+  /** LLVM IR of `src` in `mode`. */
+  private def ir(src: SourceFile, mode: Mode = Mode.Default): String =
+    val unit = Compiler.compile(CompilationUnit(src))
     assert(!unit.hasErrors, unit.diagnostics)
-    Backend.compile(unit).fold(ds => fail(s"lowering failed: $ds"), identity)
+    Backend.compile(unit, mode).fold(ds => fail(s"lowering failed: $ds"), identity)
 
   /** Exit code, standard output and standard error of `exe` run with `stdin`. */
   private def run(exe: Path, stdin: String): (Int, String, String) =
@@ -44,30 +52,140 @@ class GpuSuite extends munit.FunSuite:
     val code = (Process(Seq(exe.toString)) #< ByteArrayInputStream(stdin.getBytes("UTF-8"))).!(log)
     (code, out.toString, err.toString)
 
+  /** `ir` built for the device (or the host, without `target`) at `out`. */
+  private def ship(ir: String, out: Path, gpu: Boolean): Path =
+    val built = if gpu then Backend.ship(ir, out, target = target, gpuArch = arch) else Backend.ship(ir, out)
+    built.fold(d => fail(s"$out: ${d.message}"), identity)
+
+  /** `src` built in `mode` for the host and for the device: both runs give the same exit code,
+    * standard output and standard error; the host's run.
+    */
+  private def sameAsNative(src: SourceFile, mode: Mode, stdin: String = ""): (Int, String, String) =
+    val name = Path.of(src.path).getFileName.toString.stripSuffix(".fixed") + (if mode.budget == 0 then "-ns" else "")
+    val code = ir(src, mode)
+    val native = run(ship(code, dir.resolve(name), gpu = false), stdin)
+    assertEquals(run(ship(code, dir.resolve(s"$name.gpu"), gpu = true), stdin), native, name)
+    native
+
+  /** `modes/<name>` in `mode`: the same on the host and the device, and the host's output its `.expected`. */
+  private def modes(name: String, mode: Mode): Unit =
+    val path = Path.of("compiler", "src", "test", "fixed", "modes", name)
+    val (_, out, _) = sameAsNative(SourceFile.fromPath(s"$path.fixed"), mode)
+    assertEquals(out, Files.readString(Path.of(s"$path.expected")), s"$name: native")
+
+  /** The programs the device tests run, under `modes`. */
+  private val programs = List("parse_int", "parse_bare", "parse_float", "trim_text", "param_imm_generic") ++
+    List("param_imm_reuse", "hole_aborts", "hole_total", "poly_recursion")
+
+  test("every function and global the host runtime exports, the device runtime defines"):
+    val host = Gpu.exports(String(Backend.resource("fixed_rt.c"), "UTF-8"))
+    val emitted =
+      for
+        name <- programs
+        mode <- List(Mode.Default, Mode.NoSpecialise)
+        n <- "@(fx_\\w+)".r.findAllMatchIn(ir(SourceFile.fromPath(s"compiler/src/test/fixed/modes/$name.fixed"), mode))
+        if !n.group(1).startsWith("fx_u_") && !n.group(1).startsWith("fx_t_")
+      yield n.group(1)
+    assertEquals(emitted.toSet -- host, Set.empty[String], "a runtime name the IR uses that the host does not export")
+    assert(emitted.toSet.size > 25, emitted.toSet)
+    assertEquals(host -- Gpu.runtime, Set.empty[String])
+
+  test("a program that names a runtime function the device runtime lacks is refused with B004, before any tool"):
+    val ir = "declare void @fx_nope()\ndefine i8 @\"fx_u_main\"() {\n  call void @fx_nope()\n  ret i8 0\n}\n"
+    val tools = Gpu.Tools(Some("gfx1151"), Some("/nonexistent/clang++"), Some("/nonexistent/hipcc"))
+    Gpu.ship(ir, dir.resolve("nope.gpu"), tools) match
+      case Left(d)  => assertEquals(d.message, "the amdgcn device runtime does not define `fx_nope`")
+      case Right(_) => fail("expected a refusal")
+
+  test("a build for amdgcn with counters or checks is refused with B004"):
+    val code = ir(SourceFile.fromPath("examples/01_basics.fixed"))
+    for (checks, stats) <- List((true, false), (false, true)) do
+      Backend.ship(code, dir.resolve("01.gpu"), checks, stats, target = Some("amdgcn-amd-amdhsa")) match
+        case Left(d)  => assertEquals(d.message, "the amdgcn target does not support --stats or a checked build")
+        case Right(_) => fail(s"expected a refusal for checks=$checks stats=$stats")
+
   test("the examples build and run on amdgcn"):
-    assume(arch.isDefined, "needs a GPU `rocminfo` reports, or FIXED_GPU_ARCH")
-    assume(toolchain, "needs hipcc and llc, llvm-link and ld.lld on PATH")
-    Files.createDirectories(dir)
-    for name <- List("01_basics", "03_option_result") do
-      val exe = dir.resolve(s"$name.gpu")
-      Backend
-        .ship(ir(Path.of("examples", s"$name.fixed")), exe, target = Some("amdgcn"), gpuArch = arch)
-        .fold(d => fail(s"$name: ${d.message}"), identity)
+    needDevice()
+    for name <- List("01_basics", "03_option_result", "04_json", "05_phantom_types") do
+      val exe = ship(ir(SourceFile.fromPath(s"examples/$name.fixed")), dir.resolve(s"$name.gpu"), gpu = true)
       val stdin = Files.readString(Path.of("examples", "golden", s"$name.in"))
       val expected = Files.readString(Path.of("examples", "golden", s"$name.out"))
-      val (code, out, err) = run(exe, stdin)
-      assertEquals(code, 0, s"$name: $err")
-      assertEquals(out, expected, s"$name")
+      assertEquals(run(exe, stdin), (0, expected, ""), name)
       val hsaco = Files.readAllBytes(dir.resolve(s"$name.gpu.hsaco"))
       assert(hsaco.take(4).sameElements(Array[Byte](0x7f, 0x45, 0x4c, 0x46)), s"$name: not an ELF code object")
 
-  test("a program that shows an f64 is refused"):
-    Files.createDirectories(dir)
-    Backend.ship(
-      ir(Path.of("examples", "05_phantom_types.fixed")),
-      dir.resolve("05.gpu"),
-      target = Some("amdgcn"),
-      gpuArch = Some("gfx1151")
-    ) match
-      case Left(d)  => assert(d.message.contains("show") && d.message.contains("f64"), d.message)
-      case Right(_) => fail("expected the amdgcn target to refuse f64 show")
+  test("integer and float parsing, f64 show, trim and trimAscii on amdgcn as natively"):
+    needDevice()
+    for name <- List("parse_int", "parse_bare", "parse_float", "trim_text") do modes(name, Mode.Default)
+
+  test("parameterised immediates and a guarded reuse in baseline versions on amdgcn as natively (--no-specialise)"):
+    needDevice()
+    for name <- List("param_imm_generic", "param_imm_reuse") do modes(name, Mode.NoSpecialise)
+
+  test("hole-building members that abort part way, and total ones, on amdgcn as natively"):
+    needDevice()
+    modes("hole_aborts", Mode.Default)
+    modes("hole_aborts", Mode.NoSpecialise)
+    modes("hole_total", Mode.Default)
+
+  test("a capability table built at run time (polymorphic recursion) on amdgcn as natively"):
+    needDevice()
+    val path = "compiler/src/test/fixed/modes/poly_recursion"
+    assert(ir(SourceFile.fromPath(s"$path.fixed")).contains("@fx_table("), "the program builds a table at run time")
+    modes("poly_recursion", Mode.Default)
+
+  test("an arithmetic panic on amdgcn: the output before it, its position on the standard error, status 101"):
+    needDevice()
+    val src = SourceFile.fromString(
+      "gpu_panic.fixed",
+      """use std.io.Console
+        |
+        |fn main() -> () with Console + Overflow =
+        |    Console.printLine("before")
+        |    let n = u64.parse(Console.readLine()).fold((v) -> v, (e) -> 0)
+        |    Console.printLine((n + 18446744073709551615).show())
+        |""".stripMargin
+    )
+    val (code, out, err) = sameAsNative(src, Mode.Default, "1\n")
+    assertEquals((code, out), (101, "before\n"))
+    assert(err.matches("fixed: panic: arithmetic overflow at gpu_panic.fixed:6:\\d+\n"), err)
+    val div = SourceFile.fromString("gpu_div.fixed", src.content.replace("(n + 18446744073709551615)", "(7 / (n - 1))"))
+    val (dcode, dout, derr) = sameAsNative(div, Mode.Default, "1\n")
+    assertEquals((dcode, dout), (101, "before\n"))
+    assert(derr.matches("fixed: panic: integer division by zero at gpu_div.fixed:6:\\d+\n"), derr)
+
+  test("a program that outgrows the device arena stops with status 102 and says so"):
+    needDevice()
+    val src = SourceFile.fromString(
+      "gpu_oom.fixed",
+      """use std.io.Console
+        |
+        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+        |
+        |fn main() -> () with Console + Overflow =
+        |    let xs = upto(4000000)
+        |    Console.printLine(xs.fold(0, (a, x) -> a + x).show())
+        |    Console.printLine(xs.fold(0, (a, x) -> a + 1).show())
+        |""".stripMargin
+    )
+    val exe = ship(ir(src), dir.resolve("gpu_oom.gpu"), gpu = true)
+    assertEquals(run(exe, ""), (102, "", "fixed: out of memory\n"))
+
+  test("a non-tail sum over 2,000 list cells runs on amdgcn as natively"):
+    needDevice()
+    val src = SourceFile.fromString(
+      "gpu_deep_sum.fixed",
+      """use std.io.Console
+        |
+        |fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+        |
+        |fn sum(xs: List of u64) -> u64 with Overflow =
+        |    match xs:
+        |        List.Cons(x, r) => x + sum(r)
+        |        List.Nil => 0
+        |
+        |fn main() -> () with Console + Overflow =
+        |    Console.printLine(sum(upto(2000)).show())
+        |""".stripMargin
+    )
+    assertEquals(sameAsNative(src, Mode.Default)._2, "1999000\n")

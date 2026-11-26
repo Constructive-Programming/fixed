@@ -231,6 +231,10 @@ device address spaces, and `llvm-link` casts the references (`spec/compilation_m
     output as natively; skipped when ROCm or a GPU is absent, failing then under
     `FIXED_REQUIRE_GPU`; not in CI. Without a GPU it checks that the device runtime defines what
     the host runtime exports, and the refusals.
+    Not yet run on a device since the port (the GPU was held by other work): the examples on
+    amdgcn; parsing, f64 show and trim; parameterised immediates and guarded reuse
+    (`--no-specialise`); holes that abort; the table built at run time; the arithmetic panics;
+    the arena limit (status 102); the non-tail recursion 2,000 deep.
   - **Leak check in native runs:** allocations equal frees at exit. This checks RC insertion on every run.
   - Build products go under `target/`, never the system temporary directory.
 
