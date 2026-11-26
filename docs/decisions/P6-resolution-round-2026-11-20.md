@@ -750,3 +750,7 @@ against this branch; the owner decides the integration one point at a time.
   settled. Built: the project is in `formal/` (it builds here, with no admitted proof), a CI job
   builds it (written, not yet run), `formal/Memory.md` states what the models do not cover, and
   `formal/README.md` holds the plan for the next target.
+- The GPU integration is not merged until its tests have run on a device (owner's choice "B",
+  2026-11-26): the device was busy with other work of the owner's when the port was ready. The
+  branch `s-gpu` holds the port; the change of the closure layout goes first and the GPU branch
+  follows it.
