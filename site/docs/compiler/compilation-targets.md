@@ -12,7 +12,9 @@ suites.
   slot per field.
 - A pointer in a slot is its address zero-extended to 64 bits: emitted code stores it with
   `ptrtoint` to `i64`, both runtimes as a 64-bit integer, so a slot's upper half is zero on a 32-bit
-  target; a read keeps the low bytes. A static closure pads each code pointer to its slot with
+  target. Emitted code reads a pointer back by a pointer-width load of the slot's low bytes, right
+  on the little-endian targets supported here; a big-endian 32-bit target would need an explicit
+  64-bit load. A static closure pads each code pointer to its slot with
   zeros (`%fx.code`, a `ptr` followed by an empty `i64` array).
 - A closure's two code pointers are its payload slots 0 and 1 (the exclusive entry, then the
   shared one), and captures start at slot 2, on every target (`spec/memory_management.md` Rules
