@@ -868,3 +868,59 @@ name that two capabilities of a receiver declare resolves to the first without a
 that is false whatever a call returns (`g(d) % 0 == 0`) is never refuted; a counterexample of
 the falsifier to an `assume prop` leaves no trace in the lock; the cardinality count has no rule
 for mutually recursive types and no cap for an infinite base with a huge finite exponent.
+
+## 2026-11-26, evening: prop arithmetic and the sum of capabilities (decided, nothing built)
+
+The owner went through the open points one at a time. Nothing below is built; the specs change
+with the code.
+
+**Prop arithmetic (revises point 8 of 2026-11-25).** An integer literal in a prop must fit its
+operand's type: `T023` stays ("B": "We don't deal in 'mathematical' that way"). Arithmetic in a
+prop has its operand type's meaning, as in code ("A"): a prop body stays at quantity 0, but its
+integers are no longer mathematical. An operation whose range the prover cannot establish
+(`spec/effects.md` Rule E3.6.d) is a compile error in a prop *(author's choice: an error with a
+new number, not a status)*. So `g(d) + g(d) <= 255` with `g -> u8` is an error, and
+`g(d) / 2 + g(d) / 2 <= 254` is proved.
+
+**The sum of capabilities.** `A + B` on capabilities follows traits (Schärli, Ducasse,
+Nierstrasz, Black, ECOOP 2003): a symmetric sum, commutative, associative and idempotent. A
+member reached by two `extends` paths is one member. The owner's principle: a program is never
+forced to choose between equivalent members; the compiler chooses for each data type.
+
+1. *A member in a block.* A summand may be a block, the capability's name first:
+   `is Stack + {TaskQueue pop -> popFront, push -> pushFront, -head, -tail}`. Items are separated
+   by commas. `m -> n` is an alias, `-m` an exclusion, `m == Other.m` a merge. For a capability
+   with one member the name may be left out: `{Foo -> bar}` is `{Foo foo -> bar}`.
+2. *Exclusion and alias change names only.* The type must still satisfy the whole capability; an
+   excluded member has no name through that bound, and the value still passes where the whole
+   capability is wanted. An alias replaces the name: `pop` is no longer `TaskQueue.pop` there.
+   Props follow the member, not its local name.
+3. *A name that several members answer to.* (1) The members whose parameter types accept the
+   arguments; if one, it is chosen. Only argument types count, and a type parameter is resolved
+   once, where the function is defined. (2) If several have the same signature and the type
+   carries a proof that they are equivalent, the compiler picks by cost. (3) Otherwise an error
+   that names alias, qualification and merge as the ways out. A name that is not used
+   ambiguously needs no proof.
+4. *The function states the merge.* `fn total(x: is Sized + {Buffer size == Sized.size})`. An
+   unqualified ambiguous use without the item is an error; an item the body does not use is a
+   warning. A type without the proof is rejected at the call, and is not a viable candidate at
+   a choice point.
+5. *The type states the equivalence* in its satisfaction, in either form: `prop size ==
+   Sized.size` (or `assume prop`, which states that the program is trusted), or the prop written
+   out, `forall (r: Ring) -> Buffer.size(r) == Sized.size(r)`. A body that delegates,
+   `fn size = Sized.size(self)`, is proved by reading it. *(Author's choice: `Sized.size` there is
+   the satisfaction Rule 8.4 resolves at that site.)* The equivalence needs equality on the
+   result type and on the effects performed, which the equality session decides.
+6. *A child that declares a name of its parent.* With the same signature it is one member where
+   one body reaches the type; where two bodies do, the proof of equivalence is required. With
+   another signature there is no special rule: item 3 applies. *(Author's choice: the compiler
+   reports at the declaration two signatures that no argument can tell apart.)*
+7. *One capability at two instantiations* (`Folding of u8 + Folding of String`) is two summands;
+   item 3 applies.
+8. *Props never conflict.* A sum means every prop of every summand; a prop is identified by its
+   capability and its name. `E104` is retired and its number is not reused.
+
+To check before the build: that a qualified call of an instance member (`Stack.push(x, v)`)
+parses; that one type may satisfy one capability at two instantiations (Rule 8.4); that a lock
+line's key carries the capability. Noted and not decided: effect rows are sets
+(`Console + Console` is `Console`), where Koka's rows keep duplicates.
