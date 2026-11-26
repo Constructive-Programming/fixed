@@ -22,6 +22,7 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
     val homes = "cap C:\n    assume prop p: true\ndata D:\n    A\n    assume prop d: true\n" +
       "D satisfies C:\n    assume prop s: true\nfn pos() -> cap of u64 =\n    assume prop q: Self > 0\n"
     assertEquals(codesOf(homes), Nil)
+    assertEquals(codesOf("cap C:\n    prop p: true\n    assume prop p: true\n    prop q: true\n"), List(DiagCode.T003))
 
   test("a capability's props see `Self`, its value parameters, and its members unqualified"):
     val code =

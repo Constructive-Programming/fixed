@@ -264,7 +264,8 @@ object Cardinality:
   private def mentionsCycle(symbols: SymbolTable, t: Type, cycle: Set[SymbolId]): Boolean =
     dataRefs(symbols, t).exists(cycle.contains)
 
-  private def dataRefs(symbols: SymbolTable, t: Type): List[SymbolId] =
+  /** The data types `t` names, at any depth. */
+  private[fixed] def dataRefs(symbols: SymbolTable, t: Type): List[SymbolId] =
     t match
       case Type.TypeRef(sym, args) =>
         (if symbols(sym).kind == SymKind.Data then List(sym) else Nil) ::: args.flatMap(dataRefs(symbols, _))

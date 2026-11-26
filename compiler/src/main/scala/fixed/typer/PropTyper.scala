@@ -51,12 +51,16 @@ object PropTyper:
     (s2.record(p, t), t)
 
   /** `E100` for every prop of `items` declared outside a prop's home (Rule P4.3.a): in an ordinary `fn` body, in a
-    * nested `fn`, below a statement of a refinement-cap body, or inside another prop. Such a prop never reaches the
-    * prover.
+    * nested `fn`, below a statement of a refinement-cap body, or inside another prop; and `T003` for a second prop of
+    * one name in one home, since a status, a premise and a line of `props.lock` name a prop. Such a prop never reaches
+    * the prover.
     */
   def misplaced(s: TyperState, items: List[fixed.ast.Tree]): TyperState =
-    val homed = Props.declared(items).map(_._2).toSet
-    items.flatMap(Trees.subtrees).collect { case p: Trees.PropDecl if !homed(p) => p }.foldLeft(s) { (si, p) =>
+    val declared = Props.declared(items)
+    val homed = declared.map(_._2).toSet
+    val outside = items.flatMap(Trees.subtrees).collect { case p: Trees.PropDecl if !homed(p) => p }
+    val again = declared.groupBy(_._1).values.flatMap(_.tail).toList.sortBy(_._2.span.start)
+    val s1 = outside.foldLeft(s) { (si, p) =>
       si.error(
         DiagCode.E100,
         p.span,
@@ -64,6 +68,7 @@ object PropTyper:
         Some("express the property as an invariant on a result type (e.g. `is Sorted`, `cap of A`)")
       )
     }
+    again.foldLeft(s1)((si, d) => si.error(DiagCode.T003, d._2.span, s"duplicate definition: prop ${d._1}"))
 
   /** Where props are typed: `Self`, the value parameters, and the capabilities called unqualified. */
   final private case class Ambient(self: Type, values: List[(String, Type)], caps: List[SymbolId], span: Span)

@@ -271,3 +271,272 @@ class PropsSuite extends munit.FunSuite:
     )
     assertEquals(r("square"), Result.Proved(256))
     assertEquals(r("squareBad"), Result.Refuted(Map("x" -> BigInt(16)), 17))
+
+  /** A whole program compiled twice: its props by qualified name, after checking that both compiles agree. */
+  private def verdictsOf(code: String): Map[String, PropVerdict] =
+    val unit = compileCode(code + "\nfn main() -> () = ()\n")
+    assertEquals(compileCode(code + "\nfn main() -> () = ()\n").props, unit.props)
+    unit.props.map(v => v.name -> v).toMap
+
+  private def statusOf(vs: Map[String, PropVerdict])(name: String) = vs(name).status
+
+  test("§4.5: a match over data values, guards, binderless or-patterns, nested and recursive patterns"):
+    val code =
+      """data D:
+        |    A(x: u8)
+        |    B(y: u8)
+        |    prop exhaustive: forall (d: D) ->
+        |        match d:
+        |            D.A(_) => true
+        |            D.B(_) => true
+        |    prop falseMatch: forall (d: D) ->
+        |        match d:
+        |            D.A(_) => true
+        |            D.B(_) => false
+        |    prop guarded: forall (d: D) ->
+        |        match d:
+        |            D.A(v) if v > 3 => v > 3
+        |            D.A(v) => v <= 3
+        |            D.B(_) => true
+        |    prop guardedWrong: forall (d: D) ->
+        |        match d:
+        |            D.A(v) if v > 3 => v > 4
+        |            D.A(_) => true
+        |            D.B(_) => true
+        |    prop orPat: forall (d: D) ->
+        |        match d:
+        |            D.A(_) | D.B(_) => true
+        |    prop orBinder: forall (d: D) ->
+        |        match d:
+        |            D.A(v) | D.B(v) => v <= 255
+        |    prop numMatch: forall (d: D) ->
+        |        let n = match d:
+        |            D.A(v) => v
+        |            D.B(w) => w
+        |        n <= 255
+        |    prop numWrong: forall (d: D) ->
+        |        let n = match d:
+        |            D.A(v) => v
+        |            D.B(w) => w
+        |        n < 255
+        |    prop dataEq: forall (d: D) -> d == d
+        |    prop dataEqTaut: forall (d: D, e: D) -> d == e implies d == e
+        |data L:
+        |    Nil
+        |    Cons(h: u8, t: L)
+        |    prop nested: forall (l: L) ->
+        |        match l:
+        |            L.Cons(a, L.Cons(b, _)) => a + b <= 255 + 255
+        |            L.Cons(a, L.Nil) => a <= 255
+        |            L.Nil => true
+        |    prop nestedWrong: forall (l: L) ->
+        |        match l:
+        |            L.Cons(a, L.Cons(b, _)) => a + b < 255 + 255
+        |            _ => true
+        |    prop recWrong: forall (l: L) ->
+        |        match l:
+        |            L.Cons(h, _) => h > 0
+        |            L.Nil => true
+        |    prop called: forall (l: L) ->
+        |        match tailOf(l):
+        |            L.Nil => true
+        |            L.Cons(_, _) => true
+        |fn tailOf(l: L) -> L = l
+        |""".stripMargin
+    val vs = verdictsOf(code)
+    val st = statusOf(vs)
+    List("D.exhaustive", "D.guarded", "D.orPat", "D.numMatch", "L.nested").foreach(n =>
+      assertEquals(st(n), PropStatus.Proved, n -> vs(n))
+    )
+    List("D.falseMatch", "D.guardedWrong", "D.numWrong", "L.nestedWrong", "L.recWrong").foreach(n =>
+      assertEquals(vs(n).result.productPrefix, "Open", n -> vs(n))
+    )
+    assertEquals(vs("D.orBinder").result, Result.Open("an or-pattern that binds a name is outside the fragment", 0))
+    assertEquals(st("D.dataEq"), PropStatus.Open, "a data type's `==` is its own: an uninterpreted predicate")
+    assertEquals(st("D.dataEqTaut"), PropStatus.Proved, "a comparison of data values is in the fragment")
+    assertEquals(vs("L.called").result, Result.Open("a call that returns a value of L is outside the fragment", 0))
+
+  test("§4.5: a match that misses a case is T020 at the typer, and no prop reaches the prover"):
+    val unit =
+      compileCode("data D:\n    A\n    B\n    prop p: forall (d: D) ->\n        match d:\n            D.A => true\n")
+    assertEquals(unit.diagnostics.map(_.code), List(DiagCode.T020))
+    assertEquals(unit.props, Nil)
+
+  test("Rules P7.2, P7.7: a proof from an assumed false premise is assumed; props never rest on each other"):
+    val code =
+      """fn g(d: E) -> u8 = 0
+        |fn size(d: E) -> u64 = 1
+        |data E:
+        |    E(k: u8)
+        |    assume prop bigSize: forall (d: E) -> size(d) > 100
+        |    prop usesBig: forall (d: E) -> size(d) > 50
+        |    prop c1: forall (d: E) -> g(d) == 7
+        |    prop c2: forall (d: E) -> g(d) == 7
+        |    prop rng: forall (d: E, x: u8) -> x <= 255 || g(d) == 1
+        |    prop fromRng: forall (d: E) -> g(d) == 1
+        |    prop selfProof: forall (d: E) -> g(d) == g(d)
+        |""".stripMargin
+    val vs = verdictsOf(code)
+    val st = statusOf(vs)
+    assertEquals(st("E.usesBig"), PropStatus.Assumed)
+    assertEquals(vs("E.bigSize").premises, Nil, "a prop is never its own premise")
+    assert(vs("E.usesBig").premises.contains("E.bigSize"), vs("E.usesBig"))
+    assertEquals((st("E.c1"), st("E.c2"), st("E.fromRng")), (PropStatus.Open, PropStatus.Open, PropStatus.Open))
+    assertEquals((st("E.selfProof"), vs("E.selfProof").premises), (PropStatus.Proved, Nil))
+    assertEquals((st("E.rng"), vs("E.rng").premises), (PropStatus.Proved, Nil))
+
+  test("Rule P7.2: an inherited capability's prop and a data invariant are premises; their status bounds the proof"):
+    def code(assume: String) =
+      s"""cap Sized:
+         |    fn size -> u64
+         |    ${assume}prop sizePos: forall (s: Self) -> s.size > 0
+         |cap NonEmpty extends Sized:
+         |    prop nonEmpty: forall (s: Self) -> s.size >= 1
+         |data Bounded:
+         |    Bounded(value: u64)
+         |    ${assume}prop inRange: forall (b: Self) -> b.value <= 24
+         |cap Small:
+         |    fn value -> u64
+         |Bounded satisfies Small:
+         |    fn value = self.value
+         |    prop small: forall (b: Self) -> b.value <= 30
+         |""".stripMargin
+    val assumed = verdictsOf(code("assume "))
+    assertEquals(statusOf(assumed)("NonEmpty.nonEmpty"), PropStatus.Assumed)
+    assertEquals(assumed("NonEmpty.nonEmpty").premises, List("Sized.sizePos"))
+    assertEquals(statusOf(assumed)("Bounded.Small.small"), PropStatus.Assumed)
+    assertEquals(assumed("Bounded.Small.small").premises, List("Bounded.inRange"))
+    val open = verdictsOf(code(""))
+    assertEquals(statusOf(open)("NonEmpty.nonEmpty"), PropStatus.Open, "an open premise is never offered")
+    assertEquals(open("NonEmpty.nonEmpty").premises, Nil)
+    assertEquals(statusOf(open)("Bounded.Small.small"), PropStatus.Open)
+    val byBinder = verdictsOf(code("assume ") + "cap K:\n    prop p: forall (b: Bounded) -> b.value <= 30\n")
+    assertEquals((byBinder("K.p").status, byBinder("K.p").premises), (PropStatus.Assumed, List("Bounded.inRange")))
+
+  test("soundness: two data sorts, another data type's invariant, a bool premise binder, an out-of-range constructor"):
+    val code =
+      """fn hash(d: D) -> i64 = 0
+        |fn h(b: bool) -> i64 = if b: 1 else: 0
+        |data D:
+        |    V
+        |    W
+        |    prop cover: forall (x: D) ->
+        |        match x:
+        |            D.V => true
+        |            D.W => true
+        |    prop lemma: forall (p: bool, q: bool) -> (p == q) implies h(p) == h(q)
+        |    prop boolBad: forall (a: bool, p: bool, q: bool) -> (p == q) implies h(a) == h(p)
+        |data Box of A:
+        |    Box(a: A)
+        |data E:
+        |    V
+        |    W
+        |    X
+        |    prop xFalse: forall (e: E, d: D) ->
+        |        match e:
+        |            E.V => true
+        |            E.W => true
+        |            E.X => false
+        |    prop dTrue: forall (e: E, d: D) ->
+        |        match d:
+        |            D.V => true
+        |            D.W => true
+        |    prop boxBad: forall (b: Box of D) ->
+        |        match E.X:
+        |            E.V => true
+        |            E.W => true
+        |            E.X => false
+        |data R:
+        |    R(x: u8)
+        |    prop ctorBad: forall (a: u8) ->
+        |        let b = a + 1
+        |        R.R(b).x <= 255
+        |    prop ctorBad2: forall (a: u8) ->
+        |        let b = a + 1
+        |        match R.R(b):
+        |            R.R(y) => y <= 255
+        |    prop ctorGood: forall (a: u8) ->
+        |        match R.R(a):
+        |            R.R(y) => y <= 255
+        |""".stripMargin
+    val vs = verdictsOf(code)
+    List("E.xFalse", "E.boxBad", "D.boolBad", "R.ctorBad", "R.ctorBad2").foreach(n =>
+      assertEquals(vs(n).status, PropStatus.Open, n -> vs(n))
+    )
+    List("E.dTrue", "D.cover", "D.lemma", "R.ctorGood").foreach(n => assertEquals(vs(n).status, PropStatus.Proved, n))
+
+  test("Rule P7.7: an assume and a prop proved from each other are both assumed; an open premise is never offered"):
+    val code =
+      """fn g(d: E) -> u8 = 0
+        |fn size(d: E) -> u64 = 1
+        |data E:
+        |    E(k: u8)
+        |    assume prop a: forall (d: E) -> g(d) == 7
+        |    prop b: forall (d: E) -> g(d) == 7
+        |    prop o: forall (d: E) -> size(d) > 5
+        |    prop fromOpen: forall (d: E) -> size(d) > 4
+        |    assume prop lem: forall (p: bool) -> p implies size(E.E(0)) == 1
+        |    prop useLem: forall (a: bool) -> a implies size(E.E(0)) == 1
+        |""".stripMargin
+    val vs = verdictsOf(code)
+    assertEquals((vs("E.a").status, vs("E.b").status), (PropStatus.Assumed, PropStatus.Assumed))
+    assert(vs("E.b").premises.contains("E.a") && !vs("E.a").premises.contains("E.a"), vs)
+    assertEquals((vs("E.fromOpen").premises, vs("E.fromOpen").result.productPrefix), (Nil, "Open"))
+    assertEquals((vs("E.useLem").status, vs("E.useLem").premises.contains("E.lem")), (PropStatus.Assumed, true))
+
+  test("§4.5: integer and bool scrutinees, literal patterns, the value of an integer match, guards evaluated in place"):
+    val code =
+      """data D:
+        |    A(x: u8)
+        |    B(y: u8)
+        |    prop lit: forall (x: u8) ->
+        |        match x:
+        |            0 => x == 0
+        |            _ => x > 0
+        |    prop litWrong: forall (x: u8) ->
+        |        match x:
+        |            0 => x == 1
+        |            _ => true
+        |    prop boolMatch: forall (b: bool) ->
+        |        match b:
+        |            true => b
+        |            false => !b
+        |    prop value: forall (v: u8) ->
+        |        let n = match D.A(v):
+        |            D.A(x) => x
+        |            D.B(_) => 0
+        |        n == v
+        |    prop valueWrong: forall (v: u8) ->
+        |        let n = match D.A(v):
+        |            D.A(x) => x
+        |            D.B(_) => 0
+        |        n == 0
+        |    prop inPlace: forall (d: D) ->
+        |        match d:
+        |            D.A(v) if v == 0 => true
+        |            D.A(v) => 10 / v >= 0
+        |            D.B(_) => true
+        |    prop guardDivides: forall (d: D) ->
+        |        match d:
+        |            D.A(v) if 10 / v > 0 => true
+        |            _ => true
+        |    prop eqNotNeq: forall (d: D, e: D) -> d == e implies d != e
+        |data L:
+        |    Nil
+        |    Cons(h: u8, t: L)
+        |    prop inner: forall (l: L) ->
+        |        match l:
+        |            L.Cons(_, L.Nil) =>
+        |                match l:
+        |                    L.Cons(_, L.Cons(_, _)) => false
+        |                    _ => true
+        |            _ => true
+        |""".stripMargin
+    val vs = verdictsOf(code)
+    List("D.lit", "D.boolMatch", "D.value", "D.inPlace", "L.inner").foreach(n =>
+      assertEquals(vs(n).status, PropStatus.Proved, n -> vs(n))
+    )
+    assertEquals(vs("D.litWrong").result, Result.Refuted(Map("x" -> BigInt(0)), vs("D.litWrong").result.steps))
+    List("D.valueWrong", "D.guardDivides", "D.eqNotNeq").foreach(n =>
+      assertEquals(vs(n).status, PropStatus.Open, n -> vs(n))
+    )

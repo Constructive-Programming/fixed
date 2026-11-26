@@ -1,5 +1,9 @@
 package fixed.prover
 
+import java.nio.charset.StandardCharsets.UTF_8
+import java.security.MessageDigest
+import java.util.HexFormat
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 import scala.util.control.NonFatal
@@ -18,6 +22,8 @@ import ap.parser.{
   IFunction,
   IIntLit,
   INamedPart,
+  ISortedQuantified,
+  ISortedVariable,
   ITerm,
   ITermITE,
   ITimes,
@@ -27,11 +33,12 @@ import ap.parser.{
 }
 import ap.proof.theoryPlugins.PluginSequence
 import ap.proof.{ConstraintSimplifier, ModelSearchProver, SimpleSimplifier}
-import ap.terfor.conjunctions.Conjunction
+import ap.terfor.conjunctions.{Conjunction, Quantifier}
 import ap.terfor.linearcombination.LinearCombination
 import ap.terfor.{ConstantTerm, TermOrder}
 import ap.theories.nia.GroebnerMultiplication
-import ap.theories.{Theory, TheoryCollector}
+import ap.theories.{ADT, Theory, TheoryCollector}
+import ap.types.Sort as PrincessSort
 import ap.util.{Debug, LRUCache, Timeout}
 
 /** The static prover (`spec/properties.md` Rule P7.1), over Princess's lower interface, on the calling thread.
@@ -44,16 +51,21 @@ import ap.util.{Debug, LRUCache, Timeout}
   * interface (`SimpleAPI`) proves on another thread, which the checker does not reach, so it is not used.
   *
   * An obligation in linear integer arithmetic takes the plain pipeline. One that divides, takes a remainder, branches on
-  * a condition, calls an uninterpreted function or binds an opaque value takes the theory pipeline of `TheoriesProbeSuite`
-  * (the function encoder, `GroebnerMultiplication` and the theories' axioms), with division truncated toward zero.
-  * An obligation whose product of finite domains is small enough is also decided by compile-time enumeration (Rule
-  * P7.3) when the solver leaves it open.
+  * a condition, calls an uninterpreted function, binds an opaque or data value or carries a premise takes the theory
+  * pipeline of `TheoriesProbeSuite` (the function encoder, `GroebnerMultiplication`, the data types' `ADT` and the
+  * theories' axioms), with division truncated toward zero. An obligation whose product of finite domains is small
+  * enough is also decided by compile-time enumeration (Rule P7.3) when the solver leaves it open.
+  *
+  * A data type's `ADT` is built from its [[DataSort]] shapes alone, before the search and outside its count, and is
+  * cached by the shapes, so the same shapes give the same instance whatever was proved first; its sorts and
+  * constructors are named after a hash of the shapes, so two shape sets never share a name in Princess's registry.
+  * A premise is instantiated at the goal's ground terms ([[premise]]).
   */
 object Prover:
-  /** The library's version and this translation's (`+3`; raise it when the translation changes); part of the key of a
+  /** The library's version and this translation's (`+4`; raise it when the translation changes); part of the key of a
     * recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2025-06-25+3"
+  val version: String = "princess-2025-06-25+4"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
@@ -63,32 +75,88 @@ object Prover:
 
   private type FunctionTable = Map[(String, Int), IFunction]
 
-  /** The constants and uninterpreted functions of one translation. */
-  final private case class Translation(env: Map[String, ConstantTerm], functions: FunctionTable)
+  /** The terms of the variables by name (a constant, or a bound variable for a data value), the constants, the
+    * uninterpreted functions and the data types of one translation.
+    */
+  final private case class Translation(
+      env: Map[String, ITerm],
+      functions: FunctionTable,
+      data: DataTable
+  )
+
+  /** Princess's ADT for one shape set: the sort of each data spelling, and its constructors, selectors and testers. */
+  final private case class DataTable(
+      adt: Option[ADT],
+      sorts: Map[String, PrincessSort],
+      ctors: Map[(String, String), IFunction],
+      selectors: Map[(String, String, String), IFunction],
+      ctorIds: Map[(String, String), Int]
+  )
 
   /** The largest finite domain that enumeration tries, in cases (Rule P7.3). */
   val cutoff: Long = 1024
 
-  /** One obligation to decide: its constants by name and its budget in steps. */
-  final private case class Goal(ob: Obligation, consts: List[(String, ConstantTerm)], budget: Long)
+  /** One obligation to decide: its constants by name, its translation and its budget in steps. */
+  final private case class Goal(ob: Obligation, consts: List[(String, ConstantTerm)], tr: Translation, budget: Long)
 
   /** Proves `ob` within `budget` steps. A budget that runs out, an obligation outside the fragment (a product of two
-    * variables, a variable not declared or declared twice) and a failure of the library are all `Open`, never an
-    * exception. What the solver leaves open over a small finite domain, enumeration decides within the rest of the
-    * budget, or leaves open as out of budget, never as outside the fragment, so that `props.lock` does not keep it
-    * (Rule P7.3). One call at a time: Princess's simplifier cache is global.
+    * variables, a variable not declared or declared twice, a data type without a representable shape) and a failure of
+    * the library are all `Open`, never an exception. What the solver leaves open over a small finite domain,
+    * enumeration decides within the rest of the budget, or leaves open as out of budget, never as outside the
+    * fragment, so that `props.lock` does not keep it (Rule P7.3). One call at a time: Princess's simplifier cache is
+    * global.
     */
   def prove(ob: Obligation, budget: Long): Result = synchronized {
-    val consts = ob.vars.map((n, _) => n -> new ConstantTerm(n))
-    val undeclared = Obligation.mentioned(ob) -- consts.map(_._1)
     val safe = budget max 0
-    if undeclared.nonEmpty then Result.Open(s"undeclared variable ${undeclared.toList.sorted.mkString(", ")}", 0)
-    else if consts.map(_._1).distinct.size < consts.size then Result.Open("a variable declared twice", 0)
-    else
-      solve(Goal(ob, consts, safe), theory = !Obligation.theoryFree(ob)) match
-        case open @ Result.Open(_, spent) => enumerate(ob, safe - spent).fold(open)(after(spent))
-        case other                        => other
+    failSafe(prepare(ob, safe)) {
+      case Left(reason) => Result.Open(reason, 0)
+      case Right(g)     =>
+        solve(g, theory = !Obligation.theoryFree(ob)) match
+          case open @ Result.Open(_, spent) => enumerate(ob, safe - spent).fold(open)(after(spent))
+          case other                        => other
+    }
   }
+
+  /** `f(a)`, or `Open` with no step if the translation throws: the prover never fails the compile. */
+  private def failSafe[A](a: => A)(f: A => Result): Result =
+    try f(a)
+    catch case NonFatal(e) => Result.Open(s"prover failure: ${e.getMessage}", 0)
+
+  /** Whether `ob` is in the fragment: its translation succeeds, without a search. `Props` uses it to skip a premise
+    * that could not be translated, rather than leave the whole prop open.
+    */
+  def translates(ob: Obligation): Either[String, Unit] = synchronized {
+    try prepare(ob, 0).flatMap(g => claim(ob, g.tr).map(_ => ()))
+    catch case NonFatal(e) => Left(s"prover failure: ${e.getMessage}")
+  }
+
+  /** The constants of `ob` and its translation, or the reason it is outside the fragment. The data values are the
+    * variables `0`, `1`, … in their order in `ob.vars`, bound by the claim's universal quantifier.
+    */
+  private def prepare(ob: Obligation, budget: Long): Either[String, Goal] =
+    val named = ob.vars.map(_._1)
+    val undeclared = Obligation.mentioned(ob) -- named
+    if undeclared.nonEmpty then Left(s"undeclared variable ${undeclared.toList.sorted.mkString(", ")}")
+    else if named.distinct.size < named.size then Left("a variable declared twice")
+    else
+      val consts = ob.vars.collect { case (n, s) if !isData(s) => n -> new ConstantTerm(n) }
+      val data = ob.vars.collect { case (n, Sort.Data(name)) => (n, name) }
+      dataTable(ob.data).flatMap { table =>
+        all(data.zipWithIndex.map { case ((n, name), i) =>
+          table.sorts.get(name).toRight(s"data type $name is not declared").map(x => n -> ISortedVariable(i, x))
+        }).map { bound =>
+          val env = consts.map((n, c) => n -> IConstant(c)) ++ bound
+          Goal(ob, consts, Translation(env.toMap, functionTable(ob), table), budget)
+        }
+      }
+
+  private def isData(s: Sort): Boolean = s match
+    case Sort.Data(_) => true
+    case _            => false
+
+  private def isPremise(f: Formula): Boolean = f match
+    case Formula.All(_, _) => true
+    case _                 => false
 
   /** `r` with `spent` steps more. */
   private def after(spent: Long)(r: Result): Result = r match
@@ -127,20 +195,133 @@ object Prover:
 
   /** The obligation as a claim, then the search, plain or after the theory translation. */
   private def solve(g: Goal, theory: Boolean): Result =
-    val functions = if theory then functionTable(g.ob) else Map.empty
-    claim(g.ob, Translation(g.consts.toMap, functions)) match
+    claim(g.ob, g.tr) match
       case Left(reason) => Result.Open(reason, 0)
       case Right(c)     => search(g, c, theory)
 
-  /** The obligation as a claim: the ranges of its variables, then its hypotheses, implying its goal. */
+  /** The obligation as a claim: the ranges of its finite variables and of the integer fields of its data values, then
+    * its hypotheses, implying its goal, under a universal quantifier over its data values. A field of a constructor
+    * applied in the prop gets no range: the prop's integers are mathematical, and the constructor's arguments may lie
+    * outside the field's type.
+    */
   private def claim(ob: Obligation, tr: Translation): Either[String, IFormula] =
-    val ranges = ob.vars.collect { case (n, t: VarType) =>
-      IConstant(tr.env(n)) >= lit(t.lo) & IConstant(tr.env(n)) <= lit(t.hi)
+    val ranges = ob.vars.collect { case (n, t: VarType) => inRange(tr.env(n), t) }
+    val fields = ground(ob).collect { case f: Term.Field => f }.flatMap { f =>
+      sortOf(ob, f).collect { case v: VarType => term(f, tr).map(inRange(_, v)) }
     }
     for
-      hyps <- all(ob.hypotheses.map(formula(_, tr)))
+      fieldRanges <- all(fields)
+      hyps <- all(ob.hypotheses.map(hypothesis(_, ob, tr))).map(fieldRanges ++ _)
       goal <- formula(ob.goal, tr)
-    yield (ranges ++ hyps).foldLeft[IFormula](IBoolLit(true))(_ & _) ==> goal
+      body = (ranges ++ hyps).foldLeft[IFormula](IBoolLit(true))(_ & _) ==> goal
+      data = ob.vars.collect { case (n, Sort.Data(_)) => tr.env(n) }.collect { case v: ISortedVariable => v }
+    yield data.foldLeft(body)((f, v) => ISortedQuantified(Quantifier.ALL, v.sort, f))
+
+  private def inRange(c: ITerm, t: VarType): IFormula = c >= lit(t.lo) & c <= lit(t.hi)
+
+  /** A hypothesis: a premise over its own binders, anything else as it stands. */
+  private def hypothesis(f: Formula, ob: Obligation, tr: Translation): Either[String, IFormula] =
+    f match
+      case Formula.All(binders, body) => premise(binders, body, ob, tr)
+      case other                      => formula(other, tr)
+
+  /** A premise (Rule P7.2), instantiated: each binder at every ground term of its sort that the goal and the other
+    * hypotheses name, at most [[maxInstances]] combinations in a fixed order. An instance of a universal statement is
+    * implied by it, so this only weakens the hypothesis; and the claim stays free of quantifiers, so that the search for
+    * a countermodel ends and its steps stay cheap (a quantified premise made each step slower than the last). A
+    * premise whose binder has no ground term contributes nothing; one that names a variable besides its binders leaves
+    * the obligation outside the fragment (`prepare`).
+    */
+  private def premise(
+      binders: List[(String, Sort)],
+      body: Formula,
+      ob: Obligation,
+      tr: Translation
+  ): Either[String, IFormula] =
+    instances(binders, ob, tr).flatMap { combos =>
+      all(combos.take(maxInstances).map(combo => formula(body, tr.copy(env = tr.env ++ combo))))
+        .map(_.foldLeft[IFormula](IBoolLit(true))(_ & _))
+    }
+
+  /** The most instances of one premise. */
+  private val maxInstances: Int = 64
+
+  /** Every combination of the ground terms of the obligation at each binder's sort, the first binder varying slowest;
+    * none when a binder has no ground term.
+    */
+  private def instances(
+      binders: List[(String, Sort)],
+      ob: Obligation,
+      tr: Translation
+  ): Either[String, List[Map[String, ITerm]]] =
+    binders.foldLeft[Either[String, List[Map[String, ITerm]]]](Right(List(Map.empty))) { case (acc, (n, sort)) =>
+      acc.flatMap { combos =>
+        all(groundTerms(ob, sort).map(v => term(v, tr).map(n -> _))).map { bindings =>
+          for combo <- combos; (k, v) <- bindings yield combo.updated(k, v)
+        }
+      }
+    }
+
+  /** The ground terms of `sort` in the goal and the hypotheses that are not premises, in order of appearance, at most
+    * eight, so that a premise's instances stay few.
+    */
+  private def groundTerms(ob: Obligation, sort: Sort): List[Term] =
+    ground(ob).filter(sortOf(ob, _).contains(sort)).take(8)
+
+  /** The values the goal and the hypotheses that are not premises name: the variables, the fields read from a value,
+    * and a constructor applied to values that fit its fields. A constructor applied to an integer that may lie outside
+    * its field's type (`R.R(a + 1)`) builds no value of the type, since a prop's integers are mathematical.
+    */
+  private def ground(ob: Obligation)
+      : List[Term] = (ob.goal :: ob.hypotheses.filterNot(isPremise)).flatMap(formulaTerms).distinct.filter(isValue(
+    ob,
+    _
+  ))
+
+  private def isValue(ob: Obligation, t: Term): Boolean = t match
+    case Term.Var(_)                 => true
+    case Term.Field(_, _, _, inside) => isValue(ob, inside)
+    case Term.Ctor(d, v, args)       =>
+      val fields = ob.data.find(_.name == d).flatMap(_.variants.find(_.name == v)).fold(Nil)(_.fields.map(_._2))
+      fields.size == args.size && args.zip(fields).forall((a, f) => fits(ob, a, f))
+    case _ => false
+
+  /** Whether `a` is a value of the field sort `f`: a constant in its range, or a value whose sort lies within it. */
+  private def fits(ob: Obligation, a: Term, f: Sort): Boolean = (a, f) match
+    case (Term.Const(k), ft: VarType) => ft.contains(k)
+    case (_, ft: VarType)             =>
+      isValue(ob, a) && sortOf(ob, a).exists { case vt: VarType => ft.lo <= vt.lo && vt.hi <= ft.hi; case _ => false }
+    case _ => isValue(ob, a) && sortOf(ob, a).contains(f)
+
+  /** Every term `f` mentions, outermost first; a `bool` variable as a term. */
+  private def formulaTerms(f: Formula): List[Term] = f match
+    case Formula.Lit(_)          => Nil
+    case Formula.BoolVar(n)      => List(Term.Var(n))
+    case Formula.Cmp(_, l, r)    => subterms(l) ++ subterms(r)
+    case Formula.Not(g)          => formulaTerms(g)
+    case Formula.All(_, body)    => formulaTerms(body)
+    case Formula.Test(_, _, arg) => subterms(arg)
+    case other => Obligation.operands(other).fold(Nil) { case (l, r) => formulaTerms(l) ++ formulaTerms(r) }
+
+  /** `t` and every term below it, `t` first. */
+  private def subterms(t: Term): List[Term] = t ::
+    (t match
+      case Term.Ite(c, a, b)           => formulaTerms(c) ++ subterms(a) ++ subterms(b)
+      case Term.App(_, args)           => args.flatMap(subterms)
+      case Term.Ctor(_, _, args)       => args.flatMap(subterms)
+      case Term.Field(_, _, _, arg)    => subterms(arg)
+      case Term.Var(_) | Term.Const(_) => Nil
+      case other => Obligation.operands(other).fold(Nil) { case (l, r) => subterms(l) ++ subterms(r) })
+
+  /** The sort of a term, when the obligation determines it: a variable's, a constructor's data type, a field's. */
+  private def sortOf(ob: Obligation, t: Term): Option[Sort] = t match
+    case Term.Var(n)                   => ob.vars.collectFirst { case (`n`, s) => s }
+    case Term.Ctor(data, _, _)         => Some(Sort.Data(data))
+    case Term.Field(data, v, field, _) =>
+      ob.data.find(_.name == data).flatMap(_.variants.find(_.name == v)).flatMap(_.fields.collectFirst {
+        case (`field`, s) => s
+      })
+    case _ => None
 
   /** Searches a countermodel of `claim` within `budget` steps, in linear integer arithmetic or after the theory
     * translation. Only the search counts; the translation does not.
@@ -191,6 +372,7 @@ object Prover:
     ob.vars.foldLeft(values) {
       case (acc, (n, t: VarType))     => if acc.contains(n) then acc else acc.updated(n, t.lo)
       case (acc, (n, Sort.Opaque(_))) => if acc.contains(n) then acc else acc.updated(n, BigInt(0))
+      case (acc, (_, Sort.Data(_)))   => acc
     }
 
   /** The model's value for each constant that it solves, by name. */
@@ -230,26 +412,16 @@ object Prover:
   private def lit(v: BigInt): ITerm = IIntLit(IdealInt(v.bigInteger))
 
   /** Every uninterpreted function `ob` mentions, as the partial functions the encoder handles. */
-  private def functionTable(ob: Obligation): FunctionTable =
-    def term(t: Term, acc: FunctionTable): FunctionTable = t match
-      case Term.App(fn, args) =>
-        val key = (fn, args.size)
-        val withFunction =
-          if acc.contains(key) then acc else acc.updated(key, new IFunction(fn, args.size, true, false))
-        args.foldLeft(withFunction)((acc, arg) => term(arg, acc))
-      case Term.Ite(c, a, b)           => term(b, term(a, addFormula(c)(acc)))
-      case Term.Var(_) | Term.Const(_) => acc
-      case other                       => Obligation.operands(other).fold(acc) { case (l, r) => term(r, term(l, acc)) }
-    def addFormula(f: Formula)(acc: FunctionTable): FunctionTable = f match
-      case Formula.Lit(_) | Formula.BoolVar(_) => acc
-      case Formula.Cmp(_, l, r)                => term(r, term(l, acc))
-      case Formula.Not(g)                      => addFormula(g)(acc)
-      case other => Obligation.operands(other).fold(acc) { case (l, r) => addFormula(r)(addFormula(l)(acc)) }
-    (ob.goal :: ob.hypotheses).foldLeft(Map.empty[(String, Int), IFunction])((acc, f) => addFormula(f)(acc))
+  private def functionTable(ob: Obligation)
+      : FunctionTable = (ob.goal :: ob.hypotheses).flatMap(formulaTerms).foldLeft(Map.empty[(String, Int), IFunction]) {
+    case (acc, Term.App(fn, args)) if !acc.contains((fn, args.size)) =>
+      acc.updated((fn, args.size), new IFunction(fn, args.size, true, false))
+    case (acc, _) => acc
+  }
 
   /** `t` in Princess's terms; `Left` with the reason when `t` is outside the fragment. */
   private def term(t: Term, tr: Translation): Either[String, ITerm] = t match
-    case Term.Var(n)    => Right(IConstant(tr.env(n)))
+    case Term.Var(n)    => Right(tr.env(n))
     case Term.Const(v)  => Right(lit(v))
     case Term.Add(l, r) => pairWith(l, r, tr)(_ + _)
     case Term.Sub(l, r) => pairWith(l, r, tr)(_ - _)
@@ -266,9 +438,13 @@ object Prover:
         x <- term(a, tr)
         y <- term(b, tr)
       yield ITermITE(p, x, y)
-    case Term.App(fn, args) =>
-      for xs <- all(args.map(term(_, tr)))
-      yield IFunApp(tr.functions.getOrElse((fn, args.size), new IFunction(fn, args.size, true, false)), xs)
+    case Term.App(fn, args)     => applied(tr.functions.get((fn, args.size)), s"function $fn", args, tr)
+    case Term.Ctor(d, v, args)  => applied(tr.data.ctors.get((d, v)), s"constructor $v of $d", args, tr)
+    case Term.Field(d, v, f, a) => applied(tr.data.selectors.get((d, v, f)), s"field $f of $v", List(a), tr)
+
+  /** `f` applied to `args`, when the translation declares it. */
+  private def applied(f: Option[IFunction], what: String, args: List[Term], tr: Translation): Either[String, ITerm] =
+    f.toRight(s"$what is not declared").flatMap(fn => all(args.map(term(_, tr))).map(IFunApp(fn, _)))
 
   private def both[A, B](l: Either[String, A], r: Either[String, A])(f: (A, A) => B): Either[String, B] =
     for a <- l; b <- r yield f(a, b)
@@ -287,7 +463,7 @@ object Prover:
 
   private def formula(form: Formula, tr: Translation): Either[String, IFormula] = form match
     case Formula.Lit(b)        => Right(IBoolLit(b))
-    case Formula.BoolVar(n)    => Right(IConstant(tr.env(n)) === lit(1))
+    case Formula.BoolVar(n)    => Right(tr.env(n) === lit(1))
     case Formula.Cmp(op, l, r) =>
       pairWith(l, r, tr) { (a, b) =>
         op match
@@ -303,6 +479,11 @@ object Prover:
     case Formula.Or(l, r)      => formulaPair(l, r, tr)(_ | _)
     case Formula.Implies(l, r) => formulaPair(l, r, tr)(_ ==> _)
     case Formula.Iff(l, r)     => formulaPair(l, r, tr)((a, b) => (a ==> b) & (b ==> a))
+    case Formula.All(_, _)     => Left("a premise inside a formula")
+    case Formula.Test(d, v, a) =>
+      (tr.data.adt, tr.data.ctorIds.get((d, v))) match
+        case (Some(adt), Some(id)) => term(a, tr).map(adt.hasCtor(_, id))
+        case _                     => Left(s"variant $v of $d is not declared")
 
   /** The theory translation of `claim`: the theories it mentions, the function encoder's predicates, the preprocessing
     * and the theories' axioms in the antecedent. `ModelSearchProver` disproves its input, so the axioms are assumed.
@@ -347,6 +528,56 @@ object Prover:
     )
     (full, newSignature.order, settings)
 
+  /** The ADT of each shape set, built once: `ADT` registers its theory globally, and it is a function of the shapes. */
+  private val adts = new ConcurrentHashMap[List[DataSort], Either[String, DataTable]]
+
+  private val noData = DataTable(None, Map.empty, Map.empty, Map.empty, Map.empty)
+
+  private def dataTable(data: List[DataSort]): Either[String, DataTable] =
+    if data.isEmpty then Right(noData) else adts.computeIfAbsent(data, buildDataTable)
+
+  /** Princess's ADT for `data`: one sort per spelling, its variants as constructors, their fields as selectors, and a
+    * tester per variant. `Left` when a data type has no variant or a field's sort cannot be one of the ADT's.
+    */
+  private def buildDataTable(data: List[DataSort]): Either[String, DataTable] =
+    val index = data.map(_.name).zipWithIndex.toMap
+    val tag = dataTag(data)
+    val rows = for (d, i) <- data.zipWithIndex; v <- d.variants yield (d, i, v)
+    def ctorName(i: Int, v: String) = s"c${tag}_${i}_${sanitised(v)}"
+    def fieldName(i: Int, v: String, f: String) = s"f${tag}_${i}_${sanitised(v)}_${sanitised(f)}"
+    def argSort(s: Sort): Either[String, ADT.CtorArgSort] = s match
+      case _: VarType     => Right(ADT.OtherSort(PrincessSort.Integer))
+      case Sort.Data(n)   => index.get(n).toRight(s"data type $n is not declared").map(ADT.ADTSort(_))
+      case Sort.Opaque(t) => Left(s"a field of type $t is outside the fragment")
+    val signatures = rows.map { (_, i, v) =>
+      all(v.fields.map((f, s) => argSort(s).map(fieldName(i, v.name, f) -> _)))
+        .map(ctorName(i, v.name) -> ADT.CtorSignature(_, ADT.ADTSort(i)))
+    }
+    data.find(_.variants.isEmpty) match
+      case Some(d) => Left(s"data type ${d.name} has no variants")
+      case None    =>
+        all(signatures).map { sigs =>
+          val adt = new ADT(data.indices.map(i => s"s${tag}_$i"), sigs, ADT.TermMeasure.RelDepth)
+          val ctors = adt.constructors.map(c => c.name -> c).toMap
+          val selectors = adt.selectors.flatten.map(f => f.name -> f).toMap
+          DataTable(
+            Some(adt),
+            data.zipWithIndex.map((d, i) => d.name -> adt.sorts(i)).toMap,
+            rows.map((d, i, v) => (d.name, v.name) -> ctors(ctorName(i, v.name))).toMap,
+            rows.flatMap((d, i, v) => v.fields.map((f, _) => (d.name, v.name, f) -> selectors(fieldName(i, v.name, f))))
+              .toMap,
+            rows.zipWithIndex.map { case ((d, _, v), id) => (d.name, v.name) -> id }.toMap
+          )
+        }
+
+  private def sanitised(s: String): String = s.map(c => if c.isLetterOrDigit then c else '_')
+
+  /** A short, stable name for a shape set, so two sets never share a sort or constructor name in Princess. */
+  private def dataTag(data: List[DataSort]): String =
+    HexFormat.of.formatHex(
+      MessageDigest.getInstance("SHA-256").digest(data.mkString("\u0000").getBytes(UTF_8))
+    ).take(12)
+
   /** Princess computes static data in class initialisers, once per process, on the thread that first needs it; those
     * steps would count against that obligation alone. Proving these at start-up, with no budget, keeps them out of every
     * count, the theories' initialisers included.
@@ -362,4 +593,11 @@ object Prover:
     List(Formula.Or(b, Formula.Not(b)), Formula.Or(b, small), half, choose, call).foreach(g =>
       prove(Obligation(vars, Nil, g), Long.MaxValue)
     )
+    val shape = DataSort(
+      "primed",
+      List(DataVariant("Nil", Nil), DataVariant("Cons", List("head" -> VarType.I64, "tail" -> Sort.Data("primed"))))
+    )
+    val cons = Term.Ctor("primed", "Cons", List(x, Term.Ctor("primed", "Nil", Nil)))
+    val field = Formula.Cmp(CmpOp.Eq, Term.Field("primed", "Cons", "head", cons), x)
+    prove(Obligation(List("x" -> VarType.I64), Nil, field, List(shape)), Long.MaxValue)
   }

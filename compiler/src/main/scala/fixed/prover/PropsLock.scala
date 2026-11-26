@@ -15,16 +15,19 @@ import fixed.util.SourceFile
   *
   * One line per prop, sorted by name: the source file and the prop's qualified name, its status (`proved`, `assumed`,
   * `open` or `failed`), the steps used, its key, the prover's version, the budget, and for an open or assumed prop
-  * what the prover found (the reason it is open, or `counterexample`). Only `proved` and `open` lines are taken from the
-  * lock; a `failed` or `assumed` line is proved again, so its `E102` or `W109` is reported on each compile. Today a
+  * what the prover found (the reason it is open, or `counterexample`); a prop proved from premises (Rule P7.2) has
+  * `rests on` and their names instead, whatever its status after weakening. Only `proved` and `open` lines are taken
+  * from the lock, and not one that `rests on` premises, since the premises' statuses may have changed; a `failed` or
+  * `assumed` line is proved again, so its `E102` or `W109` is reported on each compile. `Props` takes an `open` line
+  * only for a prop with no candidate premise. Today a
   * package is one source file, and several may share a directory, so one `props.lock` holds the lines of every file
   * beside it, each name prefixed by its file.
   *
-  * The key of a prop in the fragment is a hash of its obligation: the binders with their types, the definedness goals and the
-  * body, which is everything the prover sees; the prover's version (which also names the version of the translation in
-  * `Prover`) and the budget are compared beside it. The fragment references no declaration (a name that is not a binder
-  * leaves the prop outside), so no other hash enters. A prop outside the fragment has the key `-`: no prover call is
-  * saved for it. Lines this compile does not own, including ones it cannot read, are kept as they are.
+  * The key of a prop in the fragment is a hash of its obligation: the binders with their types, the definedness goals,
+  * the body, every candidate premise and the data types' shapes, which is everything the prover sees; the prover's
+  * version (which also names the version of the translation in `Prover`) and the budget are compared beside it. The
+  * fragment references no declaration's body, so no other hash enters. A prop outside the fragment has the key `-`: no
+  * prover call is saved for it. Lines this compile does not own, including ones it cannot read, are kept as they are.
   *
   * Two more sections follow (`spec/effects.md` Rule E3.6.e). One line per range goal of the file, by key: `goal`, the
   * source file, the key of its obligation, its status (`proved`, `refuted` or `open`), the steps used, the prover's
@@ -35,13 +38,25 @@ import fixed.util.SourceFile
   */
 object PropsLock:
   /** A recorded line. */
-  final case class Entry(name: String, status: PropStatus, result: Result, key: String, prover: String, budget: Long):
+  final case class Entry(
+      name: String,
+      status: PropStatus,
+      result: Result,
+      key: String,
+      prover: String,
+      budget: Long,
+      used: List[String] = Nil
+  ):
     def line: String =
       val found = result match
+        case _ if used.nonEmpty                                   => used.mkString(s" $restsOn", ", ", "")
         case Result.Refuted(_, _) if status == PropStatus.Assumed => " counterexample"
         case Result.Open(why, _)                                  => " " + why.replaceAll("\\s+", " ")
         case _                                                    => ""
       s"$name ${status.word} ${result.steps} $key $prover $budget$found"
+
+  /** The reason column of a prop proved from premises, before their names. */
+  private val restsOn = "rests on "
 
   /** The status of `r` as recorded, and the reason of an open one, with a space before it. */
   private def statusOf(r: Result): (String, String) = r match
@@ -99,7 +114,9 @@ object PropsLock:
     path(unit.source).filter(_ => !unit.hasErrors || unit.props.nonEmpty).foreach { p =>
       val file = fileOf(unit.source)
       val props =
-        unit.props.map(v => Entry(s"$file:${v.name}", v.status, v.result, v.key, Prover.version, unit.proverSteps).line)
+        unit.props.map(v =>
+          Entry(s"$file:${v.name}", v.status, v.result, v.key, Prover.version, unit.proverSteps, v.premises).line
+        )
       val goals = unit.goals.map((key, r) => goal(file, key, r))
       val kept = lines(unit.source).filterNot(l => headers.contains(l) || owned(file, l))
       val (keptGoals, rest) = kept.partition(_.startsWith("goal "))
@@ -148,9 +165,11 @@ object PropsLock:
         for
           n <- steps.toLongOption
           b <- budget.toLongOption
+          reason = rest.mkString
           r <- status match
-            case "proved" => Some(Result.Proved(n))
-            case "open"   => Some(Result.Open(rest.mkString, n))
-            case _        => None
+            case _ if reason.startsWith(restsOn) => None
+            case "proved"                        => Some(Result.Proved(n))
+            case "open"                          => Some(Result.Open(reason, n))
+            case _                               => None
         yield Entry(name, PropStatus.of(r, assumed = false), r, key, prover, b)
       case _ => None

@@ -45,6 +45,12 @@ object Sort:
 
     def size: Option[BigInt] = None
 
+  /** A value of a data type; its variants and fields are the [[Obligation.data]] entry of that spelling. */
+  final case class Data(typeName: String) extends Sort:
+    def spelling: String = typeName
+
+    def size: Option[BigInt] = None
+
 /** An integer term over mathematical integers: no wrap-around. */
 enum Term:
   case Var(name: String)
@@ -66,6 +72,12 @@ enum Term:
 
   /** An uninterpreted function application (`size(s)`, `hash(a)`). */
   case App(fn: String, args: List[Term])
+
+  /** A data value built by the constructor `variant` of the data type `data`. */
+  case Ctor(data: String, variant: String, args: List[Term])
+
+  /** The field `field` of the constructor `variant` of `data`, read from `arg` (an ADT selector). */
+  case Field(data: String, variant: String, field: String, arg: Term)
 
 enum CmpOp:
   case Eq, Neq, Lt, Le, Gt, Ge
@@ -91,8 +103,27 @@ enum Formula:
   case Implies(l: Formula, r: Formula)
   case Iff(l: Formula, r: Formula)
 
-/** A proof obligation: for every value of `vars` in its sort's range, the `hypotheses` imply the `goal`. */
-final case class Obligation(vars: List[(String, Sort)], hypotheses: List[Formula], goal: Formula):
+  /** A premise: `body` holds for every value of `binders` in its sort's range; its body names no other variable. */
+  case All(binders: List[(String, Sort)], body: Formula)
+
+  /** Whether `arg` was built by the constructor `variant` of `data` (an ADT tester). */
+  case Test(data: String, variant: String, arg: Term)
+
+/** A data type's shape: its variants and their fields, with the sorts the fields of a value have. */
+final case class DataSort(name: String, variants: List[DataVariant])
+
+/** One variant of a data type: its constructor and its fields in declaration order. */
+final case class DataVariant(name: String, fields: List[(String, Sort)])
+
+/** A proof obligation: for every value of `vars` in its sort's range, the `hypotheses` imply the `goal`. `data` gives
+  * the shape of every data sort the obligation mentions, by spelling; a premise (`Formula.All`) is a hypothesis.
+  */
+final case class Obligation(
+    vars: List[(String, Sort)],
+    hypotheses: List[Formula],
+    goal: Formula,
+    data: List[DataSort] = Nil
+):
 
   /** Whether `values` is a counterexample: every variable in its range, the hypotheses true and the goal false. A variable
     * missing from `values`, or a variable the obligation does not declare, makes this false. An undefined operation
@@ -102,6 +133,7 @@ final case class Obligation(vars: List[(String, Sort)], hypotheses: List[Formula
     vars.forall {
       case (n, t: VarType)     => values.get(n).exists(t.contains)
       case (n, Sort.Opaque(_)) => values.contains(n)
+      case (_, Sort.Data(_))   => false
     } &&
       Obligation.mentioned(this).subsetOf(vars.map(_._1).toSet) &&
       Obligation.holds(hypotheses, values) &&
@@ -113,8 +145,8 @@ object Obligation:
     case Term.Var(n)       => values.get(n)
     case Term.Const(v)     => Some(v)
     case Term.Ite(c, a, b) => evalFormula(c, values).flatMap(v => evalTerm(if v then a else b, values))
-    case Term.App(_, _)    => None
-    case other             =>
+    case Term.App(_, _) | _: Term.Ctor | _: Term.Field => None
+    case other                                         =>
       for
         (l, r) <- operands(other)
         v <- evalPair(l, r, values)(operation(other))
@@ -136,6 +168,7 @@ object Obligation:
     case Formula.Implies(l, r) => evalFormula(Formula.Or(Formula.Not(l), r), values)
     case Formula.Iff(l, r)     =>
       combine(evalFormula(l, values), evalFormula(r, values))((a, b) => Some(a == b))
+    case _: Formula.All | _: Formula.Test => None
 
   /** The value of `f`, with an undefined operation or a missing variable read as false. */
   def eval(f: Formula, values: Map[String, BigInt]): Boolean = evalFormula(f, values).getOrElse(false)
@@ -146,15 +179,17 @@ object Obligation:
 
   /** `t` with every variable `n` renamed `r(n)`; an uninterpreted function keeps its name. */
   def renamed(t: Term, r: String => String): Term = t match
-    case Term.Var(n)        => Term.Var(r(n))
-    case Term.Const(_)      => t
-    case Term.Add(a, b)     => Term.Add(renamed(a, r), renamed(b, r))
-    case Term.Sub(a, b)     => Term.Sub(renamed(a, r), renamed(b, r))
-    case Term.Mul(a, b)     => Term.Mul(renamed(a, r), renamed(b, r))
-    case Term.Div(a, b)     => Term.Div(renamed(a, r), renamed(b, r))
-    case Term.Mod(a, b)     => Term.Mod(renamed(a, r), renamed(b, r))
-    case Term.Ite(c, a, b)  => Term.Ite(renamed(c, r), renamed(a, r), renamed(b, r))
-    case Term.App(fn, args) => Term.App(fn, args.map(renamed(_, r)))
+    case Term.Var(n)            => Term.Var(r(n))
+    case Term.Const(_)          => t
+    case Term.Add(a, b)         => Term.Add(renamed(a, r), renamed(b, r))
+    case Term.Sub(a, b)         => Term.Sub(renamed(a, r), renamed(b, r))
+    case Term.Mul(a, b)         => Term.Mul(renamed(a, r), renamed(b, r))
+    case Term.Div(a, b)         => Term.Div(renamed(a, r), renamed(b, r))
+    case Term.Mod(a, b)         => Term.Mod(renamed(a, r), renamed(b, r))
+    case Term.Ite(c, a, b)      => Term.Ite(renamed(c, r), renamed(a, r), renamed(b, r))
+    case Term.App(fn, args)     => Term.App(fn, args.map(renamed(_, r)))
+    case Term.Ctor(d, v, as)    => Term.Ctor(d, v, as.map(renamed(_, r)))
+    case Term.Field(d, v, f, a) => Term.Field(d, v, f, renamed(a, r))
 
   def renamed(f: Formula, r: String => String): Formula = f match
     case Formula.Lit(_)        => f
@@ -165,18 +200,23 @@ object Obligation:
     case Formula.Or(a, b)      => Formula.Or(renamed(a, r), renamed(b, r))
     case Formula.Implies(a, b) => Formula.Implies(renamed(a, r), renamed(b, r))
     case Formula.Iff(a, b)     => Formula.Iff(renamed(a, r), renamed(b, r))
+    case Formula.All(bs, body) =>
+      Formula.All(bs, renamed(body, n => if bs.exists(_._1 == n) then n else r(n)))
+    case Formula.Test(d, v, a) => Formula.Test(d, v, renamed(a, r))
 
   /** `t` as text, each variable `n` as `name(n)`. */
   def show(t: Term, name: String => String): String = t match
-    case Term.Var(n)        => name(n)
-    case Term.Const(v)      => v.toString
-    case Term.Ite(c, a, b)  => s"(if ${show(c, name)}: ${show(a, name)} else: ${show(b, name)})"
-    case Term.App(fn, args) => s"$fn(${args.map(show(_, name)).mkString(", ")})"
-    case Term.Add(l, r)     => s"(${show(l, name)} + ${show(r, name)})"
-    case Term.Sub(l, r)     => s"(${show(l, name)} - ${show(r, name)})"
-    case Term.Mul(l, r)     => s"${show(l, name)} * ${show(r, name)}"
-    case Term.Div(l, r)     => s"(${show(l, name)} / ${show(r, name)})"
-    case Term.Mod(l, r)     => s"(${show(l, name)} % ${show(r, name)})"
+    case Term.Var(n)            => name(n)
+    case Term.Const(v)          => v.toString
+    case Term.Ite(c, a, b)      => s"(if ${show(c, name)}: ${show(a, name)} else: ${show(b, name)})"
+    case Term.App(fn, args)     => s"$fn(${args.map(show(_, name)).mkString(", ")})"
+    case Term.Ctor(_, v, as)    => s"$v(${as.map(show(_, name)).mkString(", ")})"
+    case Term.Field(_, _, f, a) => s"${show(a, name)}.$f"
+    case Term.Add(l, r)         => s"(${show(l, name)} + ${show(r, name)})"
+    case Term.Sub(l, r)         => s"(${show(l, name)} - ${show(r, name)})"
+    case Term.Mul(l, r)         => s"${show(l, name)} * ${show(r, name)}"
+    case Term.Div(l, r)         => s"(${show(l, name)} / ${show(r, name)})"
+    case Term.Mod(l, r)         => s"(${show(l, name)} % ${show(r, name)})"
 
   private val cmp =
     Map(CmpOp.Eq -> "==", CmpOp.Neq -> "!=", CmpOp.Lt -> "<", CmpOp.Le -> "<=", CmpOp.Gt -> ">", CmpOp.Ge -> ">=")
@@ -192,18 +232,16 @@ object Obligation:
       case Formula.Or(l, r)      => s"(${show(l, name)} || ${show(r, name)})"
       case Formula.Implies(l, r) => s"(${show(l, name)} implies ${show(r, name)})"
       case Formula.Iff(l, r)     => s"(${show(l, name)} == ${show(r, name)})"
+      case Formula.All(bs, body) =>
+        s"(forall ${bs.map((n, s) => s"$n: ${s.spelling}").mkString(", ")} -> ${show(body, name)})"
+      case Formula.Test(_, v, a) => s"$v?(${show(a, name)})"
 
   /** `ob` as text: its hypotheses, then its goal. */
   def show(ob: Obligation): String =
     if ob.hypotheses.isEmpty then show(ob.goal) else ob.hypotheses.map(show(_)).mkString("; ") + " => " + show(ob.goal)
 
   /** The value of `t` when it has no variable and every operation is defined. */
-  def constant(t: Term): Option[BigInt] = t match
-    case Term.Ite(c, a, b) => evalFormula(c, Map.empty).flatMap(v => constant(if v then a else b))
-    case Term.App(_, _)    => None
-    case Term.Var(_)       => None
-    case Term.Const(v)     => Some(v)
-    case other             => operands(other).flatMap { case (l, r) => constantPair(l, r)(operation(other)) }
+  def constant(t: Term): Option[BigInt] = evalTerm(t, Map.empty)
 
   private def combine[A](l: Option[A], r: Option[A])(f: (A, A) => Option[A]): Option[A] =
     l.flatMap(a => r.flatMap(b => f(a, b)))
@@ -231,10 +269,7 @@ object Obligation:
   )(f: (BigInt, BigInt) => Option[BigInt]): Option[BigInt] =
     combine(evalTerm(l, values), evalTerm(r, values))(f)
 
-  private def constantPair(l: Term, r: Term)(f: (BigInt, BigInt) => Option[BigInt]): Option[BigInt] =
-    combine(constant(l), constant(r))(f)
-
-  /** Every variable name `f` mentions. */
+  /** Every variable name `f` mentions freely. */
   def names(f: Formula): Set[String] = f match
     case Formula.Lit(_)        => Set.empty
     case Formula.BoolVar(n)    => Set(n)
@@ -244,6 +279,8 @@ object Obligation:
     case Formula.Or(l, r)      => names(l) ++ names(r)
     case Formula.Implies(l, r) => names(l) ++ names(r)
     case Formula.Iff(l, r)     => names(l) ++ names(r)
+    case Formula.All(bs, body) => names(body) -- bs.map(_._1)
+    case Formula.Test(_, _, a) => termNames(a)
 
   /** The two operands of a binary term, when `t` is one. */
   def operands(t: Term): Option[(Term, Term)] = t match
@@ -263,47 +300,53 @@ object Obligation:
     case _                     => None
 
   private def termNames(t: Term): Set[String] = t match
-    case Term.Var(n)       => Set(n)
-    case Term.Const(_)     => Set.empty
-    case Term.Ite(c, a, b) => names(c) ++ termNames(a) ++ termNames(b)
-    case Term.App(_, args) => args.flatMap(termNames).toSet
-    case other             => operands(other).fold(Set.empty) { case (l, r) => termNames(l) ++ termNames(r) }
+    case Term.Var(n)            => Set(n)
+    case Term.Const(_)          => Set.empty
+    case Term.Ite(c, a, b)      => names(c) ++ termNames(a) ++ termNames(b)
+    case Term.App(_, args)      => args.flatMap(termNames).toSet
+    case Term.Ctor(_, _, args)  => args.flatMap(termNames).toSet
+    case Term.Field(_, _, _, a) => termNames(a)
+    case other                  => operands(other).fold(Set.empty) { case (l, r) => termNames(l) ++ termNames(r) }
 
   /** Every variable name `ob` mentions in its hypotheses and goal. */
   def mentioned(ob: Obligation): Set[String] = (ob.goal :: ob.hypotheses).flatMap(names).toSet
 
-  /** Whether `ob` stays in linear integer arithmetic: no division, modulo, conditional term, uninterpreted call, or
-    * opaque variable.
+  /** Whether `ob` stays in linear integer arithmetic: no division, modulo, conditional term, uninterpreted call, data
+    * value, premise, or opaque variable.
     */
   def theoryFree(ob: Obligation): Boolean =
     ob.vars.forall {
-      case (_, _: VarType)     => true
-      case (_, Sort.Opaque(_)) => false
+      case (_, _: VarType) => true
+      case _               => false
     } && (ob.goal :: ob.hypotheses).forall(linear)
 
   private def linear(t: Term): Boolean = t match
     case Term.Var(_) | Term.Const(_)                                          => true
     case Term.Div(_, _) | Term.Mod(_, _) | Term.Ite(_, _, _) | Term.App(_, _) => false
+    case _: Term.Ctor | _: Term.Field                                         => false
     case other => operands(other).fold(true) { case (l, r) => linear(l) && linear(r) }
 
   private def linear(f: Formula): Boolean = f match
     case Formula.Lit(_) | Formula.BoolVar(_) => true
     case Formula.Cmp(_, l, r)                => linear(l) && linear(r)
     case Formula.Not(g)                      => linear(g)
+    case _: Formula.All | _: Formula.Test    => false
     case other                               => operands(other).exists { case (l, r) => linear(l) && linear(r) }
 
-  /** Whether `ob` mentions an uninterpreted function or an opaque variable, which a countermodel cannot evaluate. */
+  /** Whether `ob` mentions an uninterpreted function, a data value, a premise or an opaque variable, which a
+    * countermodel cannot evaluate.
+    */
   def hasUninterpreted(ob: Obligation): Boolean =
     ob.vars.exists {
-      case (_, Sort.Opaque(_)) => true
-      case (_, _: VarType)     => false
+      case (_, _: VarType) => false
+      case _               => true
     } || (ob.goal :: ob.hypotheses).exists(applied)
 
   private def applied(t: Term): Boolean = t match
-    case Term.App(_, _)              => true
-    case Term.Ite(c, a, b)           => applied(c) || applied(a) || applied(b)
-    case Term.Var(_) | Term.Const(_) => false
-    case other                       =>
+    case Term.App(_, _) | _: Term.Ctor | _: Term.Field => true
+    case Term.Ite(c, a, b)                             => applied(c) || applied(a) || applied(b)
+    case Term.Var(_) | Term.Const(_)                   => false
+    case other                                         =>
       operands(other) match
         case Some((l, r)) => applied(l) || applied(r)
         case None         => false
@@ -312,6 +355,7 @@ object Obligation:
     case Formula.Cmp(_, l, r)                => applied(l) || applied(r)
     case Formula.Not(g)                      => applied(g)
     case Formula.Lit(_) | Formula.BoolVar(_) => false
+    case _: Formula.All | _: Formula.Test    => true
     case other                               => operands(other).exists { case (l, r) => applied(l) || applied(r) }
 
 /** What the prover found, with the number of steps it used. */

@@ -86,6 +86,40 @@ class PropsLockSuite extends munit.FunSuite:
     assert(failed.hasErrors && many.size == 1 && many.head.split(" ")(1) == "failed", many)
     assert(!many.head.contains("counterexample"), many)
 
+  test("a prop proved from premises is recorded with `rests on` and their names, and is proved again"):
+    val file = dir("premises").resolve("a.fixed")
+    val props = List(
+      "fn size -> u64",
+      "assume prop pos: forall (s: Self) -> s.size > 0",
+      "prop one: forall (s: Self) -> s.size >= 1",
+      "prop refl: forall (s: Self) -> s.size == s.size",
+      "prop arith: forall (x: u8) -> x <= 255",
+      "prop big: forall (s: Self) -> s.size > 5"
+    )
+    val first = compile(file, props)
+    assertEquals(first.props.map(v => v.name -> v.status).toMap.apply("Checked.one"), PropStatus.Assumed)
+    val one = section(file.resolveSibling("props.lock")).filter(_.startsWith("a.fixed:Checked.one "))
+    assert(
+      one.size == 1 && one.head.split(" ")(1) == "assumed" && one.head.endsWith(" rests on Checked.pos, Checked.refl"),
+      one
+    )
+    val second = compile(file, props)
+    val taken = Set("Checked.refl", "Checked.arith")
+    assertEquals(
+      recorded(second).filter(_._2).map(_._1).toSet,
+      taken,
+      "an open prop with a candidate premise is proved again"
+    )
+    assertEquals(second.props, first.props.map(v => v.copy(recorded = taken(v.name))))
+
+    /** Even a `proved` line that rests on premises is proved again: the premises' statuses may have changed. */
+    val lock = file.resolveSibling("props.lock")
+    val edited = Files.readString(lock).linesIterator.map(l =>
+      if l.startsWith("a.fixed:Checked.one ") then l.replace(" assumed ", " proved ") else l
+    )
+    val _ = Files.writeString(lock, edited.mkString("", "\n", "\n"))
+    assertEquals(recorded(compile(file, props)).toMap.apply("Checked.one"), false)
+
   test("editing a prop's body invalidates its line; another budget invalidates every line"):
     val file = dir("edit").resolve("a.fixed")
     val _ = compile(file, List(fits, small))

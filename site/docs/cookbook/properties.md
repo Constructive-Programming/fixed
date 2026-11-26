@@ -9,9 +9,13 @@ without giving it a status.
 
 What is built: the compiler types every prop body and sends a prop
 to the static prover when its body is integer and `bool` arithmetic
-over `forall` binders of the integer types, `bool` and `Self`: `+`,
-`-`, `*` by a constant, `/`, `%`, `if`, `let`, `implies`, `suchThat`,
-and calls the prover does not look into. Such a prop is `proved`,
+over `forall` binders of the integer types, `bool`, `Self` and `data`
+types: `+`, `-`, `*` by a constant, `/`, `%`, `if`, `let`, `implies`,
+`suchThat`, constructors, fields, `match`, and calls the prover does
+not look into. The other props of the declaration, of the capabilities
+it extends and of the data types it names are its premises, once they
+are `proved` or `assumed`; a prop proved from an `assumed` one is
+`assumed` itself. Such a prop is `proved`,
 fails with `error[E102]` and a counterexample, or stays open; every
 other prop stays open. A prop written `assume prop` is `assumed`
 unless the prover proves it (`warning[W108]`); a counterexample to it

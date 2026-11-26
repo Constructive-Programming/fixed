@@ -5,9 +5,9 @@
 
 ## Problem
 
-Fixed's current `prop` system (`spec/properties.md`) handles local value, data, capability, and cost invariants via three verifiers: Princess SMT (with opaque function bodies, Rule P7.2), the cost checker, and property-based testing (`tested`, excluded from the facts lane by Rule P7.8). That leaves two distinct ceilings:
+Fixed's current `prop` system (`spec/properties.md`) handles local value, data, capability, and cost invariants via two compile-time verifiers — Princess SMT (with opaque function bodies, Rule P7.2) and the cost checker — plus the runners of decision P8 as the owner amended it (`fixed falsify`, the compiler-owned property-based testing, which gives no status; `fixed test`; `fixed bench`). That leaves two distinct ceilings:
 
-1. **Behavioral depth ceiling.** Multi-step, inductive, and relational properties—such as `sort(xs).size == xs.size`, Bend-style game/domain laws (`forall moves -> not isWon(replay(start, moves))`), or algebraic laws like associativity needed for parallel fork site 3 (`spec/quantities.md` OQ-Q6)—stay `open` in Princess because function bodies are opaque and Fixed has no user-supplied proof mechanism (`OQ-P4`). They fall to PBT (`tested`), which cannot enter the facts lane.
+1. **Behavioral depth ceiling.** Multi-step, inductive, and relational properties—such as `sort(xs).size == xs.size`, Bend-style game/domain laws (`forall moves -> not isWon(replay(start, moves))`), or algebraic laws like associativity needed for parallel fork site 3 (`spec/quantities.md` OQ-Q6)—stay `open` in Princess because function bodies are opaque and Fixed has no user-supplied proof mechanism (`OQ-P4`). `fixed falsify` searches them for counterexamples without giving them a status, so only a proof, or an `assume`, puts them in the facts lane.
 2. **Semantic altitude and boundary ceiling.** A `prop` attaches only to a single `cap`, `data`, or `fn -> cap`. Fixed has no way to:
    - lift a concrete subsystem into an arbitrarily high domain abstraction purely for reasoning, with zero runtime cost;
    - express causal or ordering invariants over effect traces (`OQ-P6`, e.g. *"every state mutation commits an outbox entry in the same transaction"*, *"a billing period is charged at most once"*);

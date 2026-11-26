@@ -228,3 +228,85 @@ class ProverSuite extends munit.FunSuite:
     val renamed = Obligation.renamed(f, _ + "'")
     assertEquals(Obligation.show(renamed), "2 * ((if x' > 0: (x' / d') else: f((x' % d'), (x' + 1))) - x') <= 9")
     assertEquals(Obligation.names(renamed), Set("x'", "d'"))
+
+  /** A list of `u64`: the shape the data cases below share. */
+  private val listShape = DataSort(
+    "List",
+    List(DataVariant("Nil", Nil), DataVariant("Cons", List("head" -> VarType.U64, "tail" -> Sort.Data("List"))))
+  )
+
+  private def nil = Term.Ctor("List", "Nil", Nil)
+  private def cons(h: Term, t: Term) = Term.Ctor("List", "Cons", List(h, t))
+  private def head(t: Term) = Term.Field("List", "Cons", "head", t)
+  private val listVars = List("h" -> VarType.U64, "t" -> Sort.Data("List"))
+
+  test("data constructors are injective and disjoint, a selector recovers its field, a tester tells a variant"):
+    val vars = List("h1" -> VarType.U64, "t1" -> Sort.Data("List"), "h2" -> VarType.U64, "t2" -> Sort.Data("List"))
+    val injective = Implies(
+      Cmp(CmpOp.Eq, cons(Var("h1"), Var("t1")), cons(Var("h2"), Var("t2"))),
+      Cmp(CmpOp.Eq, Var("h1"), Var("h2"))
+    )
+    proved(Obligation(vars, Nil, injective, List(listShape)))
+    proved(Obligation(listVars, Nil, Cmp(CmpOp.Neq, nil, cons(Var("h"), Var("t"))), List(listShape)))
+    proved(Obligation(listVars, Nil, Cmp(CmpOp.Eq, head(cons(Var("h"), Var("t"))), Var("h")), List(listShape)))
+    proved(Obligation(listVars, Nil, Not(Formula.Test("List", "Nil", cons(Var("h"), Var("t")))), List(listShape)))
+    val xs = Var("xs")
+    val either = Or(Formula.Test("List", "Nil", xs), Formula.Test("List", "Cons", xs))
+    proved(Obligation(List("xs" -> Sort.Data("List")), Nil, either, List(listShape)))
+
+  test("a field of an integer type is in its type's range, both ends; a false goal over data is open, never proved"):
+    val byteShape = DataSort("Bytes", List(DataVariant("B", List("b" -> VarType.U8))))
+    val bv = Var("bs")
+    val top = Cmp(CmpOp.Le, Term.Field("Bytes", "B", "b", bv), c(255))
+    proved(Obligation(List("bs" -> Sort.Data("Bytes")), Nil, top, List(byteShape)))
+    val xs = Var("xs")
+    proved(Obligation(
+      List("xs" -> Sort.Data("List")),
+      Nil,
+      Implies(Formula.Test("List", "Cons", xs), Cmp(CmpOp.Ge, head(xs), c(0))),
+      List(listShape)
+    ))
+    val tooSmall = Implies(Formula.Test("List", "Cons", xs), Cmp(CmpOp.Lt, head(xs), c(5)))
+    prove(Obligation(List("xs" -> Sort.Data("List")), Nil, tooSmall, List(listShape))) match
+      case Result.Open("countermodel has uninterpreted symbols", _) => ()
+      case other                                                    => fail(s"expected open, got $other")
+
+  test("a premise is instantiated at the goal's ground terms of its binder's sort, never at others"):
+    val size = (t: Term) => App("Self.size", List(t))
+    val premise = Formula.All(List("s" -> Sort.Opaque("Self")), Cmp(CmpOp.Ge, size(Var("s")), c(1)))
+    proved(Obligation(List("s0" -> Sort.Opaque("Self")), List(premise), Cmp(CmpOp.Ge, size(Var("s0")), c(1))))
+    val onData = Formula.All(List("b" -> Sort.Data("List")), Cmp(CmpOp.Le, head(Var("b")), c(24)))
+    proved(Obligation(listVars, List(onData), Cmp(CmpOp.Le, head(cons(Var("h"), Var("t"))), c(24)), List(listShape)))
+
+    /** `x <= 255 || g(d) == 1` is true of every `u8`: instantiated only at `u8` terms, it never gives `g(d) == 1`. */
+    val g = App("g", List(Var("d")))
+    val ranged = Formula.All(
+      List("y" -> VarType.U8),
+      Or(Cmp(CmpOp.Le, Var("y"), c(255)), Cmp(CmpOp.Eq, App("g", List(Var("d0"))), c(1)))
+    )
+    val closed = Formula.All(
+      List("d0" -> Sort.Opaque("Self"), "y" -> VarType.U8),
+      Or(Cmp(CmpOp.Le, Var("y"), c(255)), Cmp(CmpOp.Eq, App("g", List(Var("d0"))), c(1)))
+    )
+    val vars = List("d" -> Sort.Opaque("Self"), "z" -> VarType.U16)
+    val goal = Implies(Cmp(CmpOp.Gt, Var("z"), c(255)), Cmp(CmpOp.Eq, g, c(1)))
+    assertEquals(prove(Obligation(vars, List(closed), goal)).productPrefix, "Open")
+    assertEquals(prove(Obligation(vars, List(ranged), goal)), Result.Open("undeclared variable d0", 0))
+
+  test("a data type without a variant, or with a field outside the fragment, leaves the obligation open"):
+    assertEquals(
+      prove(Obligation(Nil, Nil, Formula.Lit(true), List(DataSort("Empty", Nil)))),
+      Result.Open("data type Empty has no variants", 0)
+    )
+    val odd = DataSort("Odd", List(DataVariant("Only", List("f" -> Sort.Opaque("Self")))))
+    assertEquals(
+      prove(Obligation(List("x" -> Sort.Opaque("Self")), Nil, Formula.Lit(true), List(odd))),
+      Result.Open("a field of type Self is outside the fragment", 0)
+    )
+    assertEquals(
+      Prover.enumerate(
+        Obligation(List("xs" -> Sort.Data("List")), Nil, Formula.Lit(true), List(listShape)),
+        Prover.defaultBudget
+      ),
+      None
+    )
