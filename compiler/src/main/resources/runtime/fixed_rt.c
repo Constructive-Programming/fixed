@@ -170,11 +170,15 @@ static fx_header hole_cell = {-1, 0, 0, 0};
 
 void *fx_hole(void) { return FX_HOLE; }
 
-void fx_fill(void **hole, void *v) {
+/* A pointer in slot form (spec/compilation_model.md Rule CM3.3): its address zero-extended to the
+   slot's 64 bits, so that a slot's upper half is zero on a 32-bit target, as emitted code stores it. */
+static inline int64_t slot_of(const void *p) { return (int64_t)(uintptr_t)p; }
+
+void fx_fill(int64_t *hole, void *v) {
 #ifdef FX_CHECK_FREE
-    if (*hole != FX_HOLE) fx_die("internal error: a hole filled twice", 103);
+    if (*hole != slot_of(FX_HOLE)) fx_die("internal error: a hole filled twice", 103);
 #endif
-    *hole = v;
+    *hole = slot_of(v);
 }
 
 /* Stop on a read of a hole not yet filled (checked builds). */
@@ -246,10 +250,17 @@ void *fx_alloc(uint32_t tag, uint32_t refs, int64_t payload) {
 
 void fx_drop(fx_header *h);
 
-/* Payload slot `i`: every slot is 8 bytes wide, whatever the target's pointer size (Rule CM3.3),
-   so the walk cannot index the payload as an array of pointers. */
+/* The reference in payload slot `i`: every slot is 8 bytes wide, whatever the target's pointer
+   size (Rule CM3.3), so the walk cannot index the payload as an array of pointers; the slot's 64
+   bits are read and truncated to a pointer. FX_CHECK_FREE (test builds) stops on a slot whose bits
+   are not a zero-extended pointer, which only a 32-bit target can hold: a reference stored with its
+   upper half left unset. */
 static inline fx_header *slot_at(fx_header *h, uint32_t i) {
-    return *(fx_header **)((char *)(h + 1) + 8 * (size_t)i);
+    int64_t v = ((const int64_t *)(h + 1))[i];
+#ifdef FX_CHECK_FREE
+    if ((uint64_t)v > UINTPTR_MAX) fx_die("internal error: a reference slot whose upper half is not zero", 103);
+#endif
+    return (fx_header *)(uintptr_t)v;
 }
 
 /* Drop every counted reference in `h`'s payload, as its reference map lists them. */

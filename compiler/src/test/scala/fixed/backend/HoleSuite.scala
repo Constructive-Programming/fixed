@@ -60,8 +60,11 @@ class HoleSuite extends munit.FunSuite, EmitHarness:
       assert(fused.nonEmpty && fused.values.forall(marked), s"$m: heap's step overflows under a handler")
     }
 
-  /** A fill of `value` (a pattern): `fx_fill`, or a plain store where the hole holds no marker. */
-  private def fills(value: String): Regex = raw"@fx_fill\(ptr [^,]+, ptr $value\)|store ptr $value, ptr %".r
+  /** A fill of `value` (a pattern): `fx_fill`, or a plain store of its zero-extended slot where the
+    * hole holds no marker.
+    */
+  private def fills(value: String): Regex =
+    raw"@fx_fill\(ptr [^,]+, ptr $value\)|= ptrtoint ptr $value to i64\n  store i64 %wd\.\S+, ptr %".r
 
   private def definitions(name: String, m: Mode): Map[String, String] =
     val src = Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", s"$name.fixed"))

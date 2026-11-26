@@ -808,7 +808,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     assertEquals(Layout.slots(List(CType.Int(8, true), CType.Boxed)), List(0, 1))
     val ir = this.ir("slots", slotted, cellDefault)
     val stored = "store (\\S+) [^,]+, ptr %st\\.".r.findAllMatchIn(ir).map(_.group(1)).toSet
-    assertEquals(stored, Set("i64", "ptr"), ir)
+    assertEquals(stored, Set("i64"), ir)
+    assert("%wd\\.\\d+ = ptrtoint ptr ".r.findFirstIn(ir).isDefined, s"the String field is not zero-extended:\n$ir")
     assert("%wd\\.\\d+ = sext i8 ".r.findFirstIn(ir).isDefined, s"the i8 field is not sign-extended:\n$ir")
     assert("= trunc i64 %\\S+\\.s to i8".r.findFirstIn(ir).isDefined, s"the i8 field is not narrowed:\n$ir")
 
@@ -834,6 +835,26 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
 
   test("closures take and return narrow scalars in slots, across functions and through an abort (4.1.M3)"):
     check("closure_slots", closures, "-110 200 -1.5 true q 2.5\n3.25\nbig\n")
+
+  /** A closure's exclusive and shared code pointers are payload slots 0 and 1, at bytes 16 and 24 of
+    * a cell with a header: stored zero-extended to 64 bits where the closure is built, padded to the
+    * slot with zeros in a static closure (`() -> ()`), and loaded straight from the slot by a call.
+    */
+  test("a closure's code pointers are its slots 0 and 1, each a full 64-bit slot (Rules CM3.3, PR5.6)"):
+    val ir = lowered("closure_slots", closures).fold(ds => fail(s"$ds"), identity)
+    val code = "%fx\\.code \\{ ptr @\"fx_u_lambda[^\"]*\", \\[0 x i64\\] zeroinitializer \\}"
+    assert(s"<\\{ i64 -1, i16 -1, i16 0, i32 0, $code, $code \\}>".r.findFirstIn(ir).isDefined, ir)
+    val stores =
+      ("%(wd\\.cd\\.\\d+) = ptrtoint ptr @\"fx_u_lambda[^\"]*\" to i64\n" +
+        "  %(st\\.\\d+) = getelementptr inbounds i8, ptr %\\S+, i64 (\\d+)\n  store i64 %(\\S+), ptr %(\\S+)\n").r
+        .findAllMatchIn(ir)
+        .map(m => (m.group(3), m.group(1) == m.group(4) && m.group(2) == m.group(5)))
+        .toList
+    assertEquals(stores.map(_._1).toSet, Set("16", "24"), ir)
+    assert(stores.forall(_._2), ir)
+    val loads =
+      "%code\\.\\d+\\.p = getelementptr inbounds i8, ptr %\\S+, i64 (\\d+)".r.findAllMatchIn(ir).map(_.group(1)).toSet
+    assert(loads.contains("24") && loads.subsetOf(Set("8", "16", "24")), s"$loads\n$ir")
 
   /** Widening and narrowing cancel out in a round trip, so the convention itself is checked here.
     * A closure call names the instructions that widen its argument `i` as `%wd.<call>.<i>`. The

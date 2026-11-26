@@ -10,16 +10,20 @@ suites.
 - A value travels in one 64-bit slot, on 32-bit targets too (`spec/compilation_model.md` Rule
   CM3.3). A data cell therefore has the same layout everywhere: a 16-byte header, then one 8-byte
   slot per field.
-- Code pointers are not slots. A closure's payload slot 0 points to a static pair of `ptr`-wide
-  entries (the exclusive entry, then the shared one), slot 1 is reserved, and captures start at
-  slot 2; a capability table is an array of such pairs (`spec/memory_management.md` Rules PR3.1
-  and PR5.6). A value witness is the record `{i64, ptr, ptr, ptr, i64}` (`kind`, `dup`, `drop`,
-  `copy`, `width`), which the runtime's C struct matches on every target.
-- Emitted code reaches a code pair, a table entry or a witness field by its index, never by a
-  byte offset, so the target's layout of `ptr` decides where each is. Byte offsets appear only in
-  a cell's header and 8-byte slot grid, which are the same on every target.
+- A pointer in a slot is its address zero-extended to 64 bits: emitted code stores it with
+  `ptrtoint` to `i64`, both runtimes as a 64-bit integer, so a slot's upper half is zero on a 32-bit
+  target; a read keeps the low bytes. A static closure pads each code pointer to its slot with
+  zeros (`%fx.code`, a `ptr` followed by an empty `i64` array).
+- A closure's two code pointers are its payload slots 0 and 1 (the exclusive entry, then the
+  shared one), and captures start at slot 2, on every target (`spec/memory_management.md` Rules
+  PR3.1 and PR5.6). A capability table is an array of `ptr` pairs. A value witness is the record
+  `{i64, ptr, ptr, ptr, i64}` (`kind`, `dup`, `drop`, `copy`, `width`), which the runtime's C
+  struct matches on every target.
+- Emitted code reaches a table entry or a witness field by its index, never by a byte offset, so
+  the target's layout of `ptr` decides where each is. Byte offsets appear only in a cell's header
+  and 8-byte slot grid, which are the same on every target.
 - The runtime walks a cell's references with the fixed 8-byte slot stride, so the reference map
-  means the same thing on every target (`slot_at` in `fixed_rt.c`).
+  means the same thing on every target (`slot_at` in `fixed_rt.c` and `fixed_rt_gpu.cpp`).
 - The IR names the runtime's globals it reads (`fx_frame_top`, the witnesses `fx_w_imm1` to
   `fx_w_imm8` and `fx_w_ref`) without an address space. On a GPU the device runtime defines them
   in device address spaces and `llvm-link` casts the IR's references, so the IR is the same text.
@@ -28,7 +32,8 @@ suites.
   target intrinsics, vector types or address spaces in the program's IR.
 
 The slot design costs four unused bytes in every reference field on a 32-bit target, accepted in
-`docs/decisions/P2-baseline-and-clones.md`; code pointers do not pay it.
+`docs/decisions/P2-baseline-and-clones.md`, and in each of a closure's two code pointers; a call
+of an unknown closure loads its code pointer straight from the closure.
 
 ## Native
 
@@ -102,7 +107,9 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
 `trimAscii`, a `map` and an `unfold` that abort while they build, a parameterised immediate and a
 guarded reuse in baseline versions (`--no-specialise`), and a non-tail recursion 10,000 deep, for
 both the host and `wasm32-wasip1`, and requires the same exit code, standard output and standard
-error from both. Each test is skipped, saying what is missing, when no wasi-sdk or runner is
+error from both. A checked build for `wasm32-wasip1` frees a list of strings whose cells reuse the
+blocks of a list of large numbers; the checked runtime stops on a reference slot whose upper half
+is not zero, so the test fails if a pointer is stored into a slot without zero extension. Each test is skipped, saying what is missing, when no wasi-sdk or runner is
 configured; CI installs both and sets `FIXED_REQUIRE_WASM`, under which a missing tool fails.
 `bench/runtime/run.sh` with `WASM=1` (the default when `WASI_SDK_PATH` names a wasi-sdk) checks
 that every benchmark built for `wasm32-wasip1` counts the same allocations, frees, reuses, `dup`s,

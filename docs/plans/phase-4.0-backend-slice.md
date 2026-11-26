@@ -479,7 +479,7 @@ Not reached from `main`: `Maybe`'s `satisfies` bodies, `unwrap_or`, `map_optiona
   candidate a method call chose (field, capability member, derived `fold`). `TyperCpuBench`: about
   1,000 µs per corpus pass after, 1,100 before (noise; no regression).
 - **Core:** `Con`, `Field`, `Switch`, `Closure`, `CallClosure`. Layout per Rule PR3.1 with every field
-  in an 8-byte slot, boxed fields first; a closure keeps its code pointer in slot 0 and is tagged
+  in an 8-byte slot, boxed fields first; a closure keeps its code pointers in slots 0 and 1 and is tagged
   `0xFFFFFFFF`. Nullary variants and closures without captures are static objects.
 - **Reference counting:** `Field` borrows its object; the object is dropped after the read and a
   boxed result is dup'ed. Branches (`If`, `Switch`) take the variables their arms use.

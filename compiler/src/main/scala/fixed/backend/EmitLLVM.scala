@@ -25,10 +25,10 @@ import fixed.backend.EmitLLVM.Label
   * (`spec/memory_management.md` §7.1), so a function of `unmarked`, proved unable to abort
   * ([[Aborts.total]]), writes none: no `fx_hole()`, no store of it, and a fill is a plain store.
   *
-  * A closure's payload slot 0 holds a pointer to its static code pair (`%fx.codes`: the exclusive
-  * entry, then the shared one); slot 1 is reserved and its captures follow from slot 2. A capability
-  * table is an array of `%fx.codes`. Code pointers are therefore pointer-width and the slot grid is
-  * the same on every target, which is what lets this IR build for a 32-bit target as well.
+  * A closure's payload slots 0 and 1 hold its exclusive and its shared code pointer, and its
+  * captures follow from slot 2; a capability table is an array of `%fx.codes` pairs. A slot is 64
+  * bits on every target, so the IR names every slot by its byte offset `8 * i` past the header and
+  * the same text builds for a 32-bit target as well.
   */
 final class EmitLLVM(
     bumped: Map[String, Set[String]],
@@ -233,15 +233,16 @@ final class EmitLLVM(
         fill(hole, v)
         aliases(x.name) = "0"
         Some(label)
-      case Rhs.Closure(code, Nil, exclusive) =>
+      case c @ Rhs.Closure(code, Nil, _) =>
         val name = s"closure.$code"
-        statics(name) = s"@\"$name\" = private unnamed_addr constant <{ i64, i16, i16, i32, ptr }> " +
-          s"<{ i64 -1, i16 ${tag16(Layout.closureTag)}, i16 0, i32 0, ptr ${codes(code, exclusive)} }>, align 8\n"
+        val slots = codes(c).map(p => s"%fx.code { ptr $p, [0 x i64] zeroinitializer }")
+        statics(name) = s"@\"$name\" = private unnamed_addr constant <{ i64, i16, i16, i32, %fx.code, %fx.code }> " +
+          s"<{ i64 -1, i16 ${tag16(Layout.closureTag)}, i16 0, i32 0, ${slots.mkString(", ")} }>, align 8\n"
         aliases(x.name) = s"@\"$name\""
         Some(label)
-      case c @ Rhs.Closure(code, captures, exclusive) =>
+      case c @ Rhs.Closure(_, captures, _) =>
         allocate(x, c)
-        line(s"  store ptr ${codes(code, exclusive)}, ptr %${x.name}.0")
+        codes(c).zipWithIndex.foreach((p, slot) => put(x, slot, slotted(p, CType.Boxed, s"cd.${ids.next()}")))
         store(x, captures.zip(Layout.slots(captures.map(_.tpe), first = Layout.closureCode)))
         Some(label)
       case c: Rhs.CallClosure => indirect(x, c); Some(label)
@@ -249,22 +250,23 @@ final class EmitLLVM(
 
   /** `x = call`: call the code pointer `call` selects in its closure or table (its exclusive or shared
     * entry), with that closure or table and its arguments as `i64` slots, and narrow the slot it returns
-    * into `x` (Rule CM3.3(3)). A closure's payload slot 0 points at its code pair; a table is an array
-    * of pairs.
+    * into `x` (Rule CM3.3(3)). A closure holds its code pointers in payload slots 0 and 1; a table
+    * is an array of `%fx.codes` pairs.
     */
   private def indirect(x: Var, call: Rhs.CallClosure | Rhs.CallTable): Unit =
     val n = ids.next()
-    val (self, exclusive, args) = call match
+    val code: Var = Var(s"code.$n", CType.Boxed)
+    val (self, args) = call match
       case Rhs.CallClosure(c, args, exclusive) =>
-        line(s"  %codes.$n.p = getelementptr inbounds i8, ptr ${operand(c)}, i64 ${header(c)}")
-        line(s"  %codes.$n = load ptr, ptr %codes.$n.p")
-        (c, exclusive, args)
+        val at = header(c) + (if exclusive then 0 else 8)
+        line(s"  %code.$n.p = getelementptr inbounds i8, ptr ${operand(c)}, i64 $at")
+        (c, args)
       case Rhs.CallTable(t, entry, args, exclusive) =>
-        line(s"  %codes.$n = getelementptr inbounds %fx.codes, ptr ${operand(t)}, i32 $entry")
-        (t, exclusive, args)
-    line(s"  %code.$n.p = getelementptr inbounds %fx.codes, ptr %codes.$n, i32 0, i32 ${if exclusive then 0 else 1}")
-    line(s"  %code.$n = load ptr, ptr %code.$n.p")
-    callIndirect(x, s"%code.$n", self, args)
+        val which = if exclusive then 0 else 1
+        line(s"  %code.$n.p = getelementptr inbounds %fx.codes, ptr ${operand(t)}, i32 $entry, i32 $which")
+        (t, args)
+    load(code)
+    callIndirect(x, operand(code), self, args)
 
   /** Call `code` with `self` (a closure or a table) and `args` as `i64` slots, and narrow the slot
     * it returns into `x` (Rule CM3.3(3)).
@@ -276,16 +278,9 @@ final class EmitLLVM(
     line(s"  %${x.name}.s = call i64 $code($argList)")
     narrow(x, s"%${x.name}.s")
 
-  /** The static pair of a closure's code pointers (the exclusive entry, then the shared one),
-    * which the closure holds by pointer: `ptr` fields, so the pair has the target's layout rather
-    * than an assumed slot width.
-    */
-  private def codes(code: String, exclusive: String): String =
-    val name = s"codes.$code"
-    statics(name) =
-      s"@\"$name\" = private unnamed_addr constant %fx.codes { ptr ${EmitLLVM.user(orCode(exclusive, code))}, " +
-        s"ptr ${EmitLLVM.user(code)} }, align 8\n"
-    s"@\"$name\""
+  /** A closure's code pointers, in the order of its slots: the exclusive entry, then the shared one. */
+  private def codes(c: Rhs.Closure): List[String] =
+    List(EmitLLVM.user(orCode(c.exclusive, c.code)), EmitLLVM.user(c.code))
 
   /** `x = a`: an alias, or a conversion where exactly one of them is a slot (Rule CM3.3), or
     * where a value travels as an abort payload's pointer-sized field and back (`Lower.operation`).
@@ -301,11 +296,16 @@ final class EmitLLVM(
 
   /** `v` of type `t` as an `i64` operand in slot form: a pointer as its address, else [[widen]]. */
   private def slotted(v: String, t: CType, n: String): String =
+    if pointer(t) then
+      line(s"  %wd.$n = ptrtoint ptr $v to i64")
+      s"i64 %wd.$n"
+    else widen(v, t, n)
+
+  /** Whether a value of type `t` is a pointer in a slot: a reference, a witness, a table or a position. */
+  private def pointer(t: CType): Boolean =
     t match
-      case CType.Boxed | CType.Witness | CType.Table | CType.Position =>
-        line(s"  %wd.$n = ptrtoint ptr $v to i64")
-        s"i64 %wd.$n"
-      case _ => widen(v, t, n)
+      case CType.Boxed | CType.Witness | CType.Table | CType.Position => true
+      case _                                                          => false
 
   /** The reference map of a cell whose slots from `first` hold `types`, as an `i32` operand: the
     * static bits of its references, or'ed at run time with the `kind` (at offset 0) of each slot
@@ -427,7 +427,7 @@ final class EmitLLVM(
       case Var(n, _) if bare.get(emitting.value).exists(_(n)) => 8
       case _                                                  => 16
 
-  /** Allocate the cell of `x = c`, a data value or a closure with captures, and its payload pointer `%x.0`. */
+  /** Allocate the cell of `x = c`, a data value or a closure with captures. */
   private def allocate(x: Var, c: Rhs.Con | Rhs.Closure): Unit =
     val (tag, map, slots) = c match
       case Rhs.Con(tag, fields)        => (tag, refs(fields.map(_.tpe), 0), fields.size)
@@ -438,7 +438,6 @@ final class EmitLLVM(
       else if header(x) == 8 then "fx_frame_alloc_bare"
       else "fx_frame_alloc"
     line(s"  %${x.name} = call ptr @$on(i32 ${tag16(tag)}, i32 $map, i64 ${8 * slots})")
-    line(s"  %${x.name}.0 = getelementptr inbounds i8, ptr %${x.name}, i64 ${header(x)}")
 
   /** A cell's tag, which its header holds in 16 bits, beside the size of its block (`fixed_rt.c`):
     * a variant index, or the closure tag -1.
@@ -449,10 +448,14 @@ final class EmitLLVM(
 
   private def store(x: Var, fields: List[(Atom, Int)]): Unit =
     fields.filterNot((a, _) => unset(operand(a))).foreach { (a, slot) =>
-      val n = ids.next()
-      line(s"  %st.$n = getelementptr inbounds i8, ptr %${x.name}, i64 ${header(x) + 8 * slot}")
-      line(s"  store ${widen(operand(a), a.tpe, n.toString)}, ptr %st.$n")
+      put(x, slot, slotted(operand(a), a.tpe, ids.next().toString))
     }
+
+  /** Store `v`, an `i64` operand in slot form, into payload slot `slot` of `x`'s cell. */
+  private def put(x: Var, slot: Int, v: String): Unit =
+    val n = ids.next()
+    line(s"  %st.$n = getelementptr inbounds i8, ptr %${x.name}, i64 ${header(x) + 8 * slot}")
+    line(s"  store $v, ptr %st.$n")
 
   /** Write `v` into `hole`: a reference through the runtime's `fx_fill`, which a checked build
     * verifies is filled once, any other value, and a reference where the hole holds no marker
@@ -462,7 +465,7 @@ final class EmitLLVM(
     if v.tpe.boxed && !unmarked(emitting.value) then
       declared("fx_fill") = "declare void @fx_fill(ptr, ptr)"
       line(s"  call void @fx_fill(ptr ${operand(hole)}, ptr ${operand(v)})")
-    else line(s"  store ${widen(operand(v), v.tpe, ids.next().toString)}, ptr ${operand(hole)}")
+    else line(s"  store ${slotted(operand(v), v.tpe, ids.next().toString)}, ptr ${operand(hole)}")
 
   /** The value `v` of type `t` in its canonical slot form (Rule CM3.3), as a typed operand: a
     * narrower integer sign- or zero-extended, `bool` 0 or 1, a float its bits (`f32` zero-extended),
@@ -471,9 +474,9 @@ final class EmitLLVM(
   private def widen(v: String, t: CType, n: String): String =
     val ty = EmitLLVM.llType(t)
     t match
-      case t if fillsSlot(t) => s"$ty $v"
-      case CType.Unit        => "i64 0"
-      case CType.Float(64)   =>
+      case CType.Int(64, _) | _: CType.Slot | _: CType.Imm => s"i64 $v"
+      case CType.Unit                                      => "i64 0"
+      case CType.Float(64)                                 =>
         line(s"  %wd.$n = bitcast double $v to i64")
         s"i64 %wd.$n"
       case CType.Float(_) =>
@@ -487,13 +490,16 @@ final class EmitLLVM(
         line(s"  %wd.$n = $ext $ty $v to i64")
         s"i64 %wd.$n"
 
-  /** Load `x` from the slot at `%x.p`, narrowing it unless its type fills the slot (Rule CM3.3). */
+  /** Load `x` from the slot at `%x.p` (Rule CM3.3): a pointer as `ptr`, which reads the slot's low
+    * bytes, the address itself on a little-endian target, so the truncation costs no instruction (as
+    * `load i64` and `inttoptr` it cost `generic_sum` 8% of its instructions); any other type as its
+    * 64 bits, narrowed.
+    */
   private def load(x: Var): Unit =
-    val (ty, v) = (EmitLLVM.llType(x.ctype), s"%${x.name}")
-    if fillsSlot(x.ctype) then line(s"  $v = load $ty, ptr $v.p")
+    if pointer(x.ctype) then line(s"  %${x.name} = load ptr, ptr %${x.name}.p")
     else
-      line(s"  $v.s = load i64, ptr $v.p")
-      narrow(x, s"$v.s")
+      line(s"  %${x.name}.s = load i64, ptr %${x.name}.p")
+      narrow(x, s"%${x.name}.s")
 
   /** Define `x` from `slot`, an `i64` in canonical slot form (Rule CM3.3), narrowed to `x`'s type. */
   private def narrow(x: Var, slot: String): Unit =
@@ -506,15 +512,6 @@ final class EmitLLVM(
         line(s"  $v.b = trunc i64 $slot to i32")
         line(s"  $v = bitcast i32 $v.b to float")
       case t => line(s"  $v = trunc i64 $slot to ${EmitLLVM.llType(t)}")
-
-  /** Whether a value of type `t` is its own slot form: a reference, a 64-bit integer, a slot, or
-    * a pointer to a witness or table.
-    */
-  private def fillsSlot(t: CType): Boolean =
-    t match
-      case CType.Boxed | CType.Int(64, _) | _: CType.Slot | _: CType.Imm => true
-      case CType.Witness | CType.Table | CType.Position                  => true
-      case _                                                             => false
 
   private def call(x: Var, c: Rhs.Call): Unit =
     val Rhs.Call(f, args, runtime) = c
@@ -817,12 +814,15 @@ object EmitLLVM:
   /** A basic block's label: `name:` starts the block, `%name` branches to it. */
   final private case class Label(name: String)
 
-  /** The module's named struct types. A closure holds a pointer to its code pair and a table is an
-    * array of pairs; the pair's fields are `ptr`, so the target lays them out, and a witness's code
-    * pointers are read by field index for the same reason.
+  /** The module's named struct types. A table is an array of code pairs, whose fields are `ptr`, so
+    * the target lays them out, and a witness's code pointers are read by field index for the same
+    * reason. `%fx.code` is a code pointer in a 64-bit slot of a static closure: the empty `i64`
+    * array aligns and pads it to 8 bytes on every target, the padding zero, as a slot's upper half
+    * is on a 32-bit target (Rule CM3.3).
     */
   private val types =
     "%fx.codes = type { ptr, ptr }\n" +
+      "%fx.code = type { ptr, [0 x i64] }\n" +
       "%fx.witness = type { i64, ptr, ptr, ptr, i64 }\n"
 
   /** The runtime's value witness record `fx_witness`: `kind`, then the `dup`, `drop` and `copy`

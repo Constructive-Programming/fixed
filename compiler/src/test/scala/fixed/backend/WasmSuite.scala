@@ -56,9 +56,9 @@ class WasmSuite extends munit.FunSuite:
     assert(!unit.hasErrors, unit.diagnostics)
     Backend.compile(unit, mode).fold(ds => fail(s"lowering failed: $ds"), identity)
 
-  /** `ir` shipped to `out` for `target`, or for the host. */
-  private def ship(ir: String, out: Path, target: Option[String]): Path =
-    Backend.ship(ir, out, target = target).fold(d => fail(s"$out: ${d.message}"), identity)
+  /** `ir` shipped to `out` for `target`, or for the host; with the runtime's checks if `checks`. */
+  private def ship(ir: String, out: Path, target: Option[String], checks: Boolean = false): Path =
+    Backend.ship(ir, out, checks = checks, target = target).fold(d => fail(s"$out: ${d.message}"), identity)
 
   /** Exit code, standard output and standard error of `command` run with `stdin`; Node's warning
     * that WASI is experimental is not the program's and is left out.
@@ -144,3 +144,32 @@ class WasmSuite extends munit.FunSuite:
         |""".stripMargin
     )
     assertEquals(sameAsNative(src, Mode.Default), "49995000\n")
+
+  /** A list of `u64` whose values have the upper half set is freed, and a list of strings takes its
+    * blocks again from the runtime's free lists: each new cell's slot 0, a string, lies where a
+    * value's upper half was. The checked runtime reads every reference slot it frees as 64 bits and
+    * stops unless they are the zero-extended address (Rule CM3.3), so the run fails if a constructor
+    * stores a reference with the slot's upper half left unset, which only a 32-bit target can show.
+    * This holds while `xs` is a heap list freed before `names` runs (each list is read twice, so
+    * neither is fused); the mutation that stores a reference as a 4-byte `ptr` makes it stop.
+    */
+  test("a constructor's reference field zeroes the slot's upper half of a reused block on wasm32"):
+    needTools()
+    val src = SourceFile.fromString(
+      "slot_upper.fixed",
+      """use std.io.Console
+        |
+        |fn highs(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(18446744073709551615 - i, i + 1))
+        |
+        |fn names(n: u64) -> List of String = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i.show(), i + 1))
+        |
+        |fn main() -> () with Console + Overflow =
+        |    let xs = highs(1000)
+        |    let a = xs.fold(0, (c, x) -> c + x % 10) + xs.fold(0, (c, x) -> c + x % 7)
+        |    let ss = names(1000)
+        |    let b = ss.fold(0, (c, _) -> c + 1) + ss.fold(0, (c, _) -> c + 2)
+        |    Console.printLine(a.show().concat(" ").concat(b.show()))
+        |""".stripMargin
+    )
+    val wasm = ship(ir(src, Mode.Default), dir.resolve("slot_upper.wasm"), target, checks = true)
+    assertEquals(run(wasm, ""), (0, "7501 3000\n", ""))

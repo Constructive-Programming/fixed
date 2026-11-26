@@ -152,10 +152,9 @@ extern "C" void *fx_alloc(u32 tag, u32 refs, i64 payload) {
     return h;
 }
 
-/* Payload slot `i`: every slot is 8 bytes wide (Rule CM3.3). */
-static inline fx_header *slot_at(fx_header *h, u32 i) {
-    return *(fx_header **)((char *)(h + 1) + 8 * (usize)i);
-}
+/* The reference in payload slot `i`: every slot is 8 bytes wide (Rule CM3.3), read as 64 bits and
+   converted to a pointer, as `fixed_rt.c` reads it. */
+static inline fx_header *slot_at(fx_header *h, u32 i) { return (fx_header *)(usize)((const i64 *)(h + 1))[i]; }
 
 extern "C" void fx_drop(fx_header *h);
 
@@ -196,7 +195,8 @@ extern "C" void *fx_clone(void *p) { return p; }
 /* Holes (spec/memory_management.md §7.1): NULL, which a drop skips. */
 extern "C" void *fx_hole(void) { return 0; }
 
-extern "C" void fx_fill(void **hole, void *v) { *hole = v; }
+/* A pointer stored into a slot is its address zero-extended to 64 bits (Rule CM3.3). */
+extern "C" void fx_fill(i64 *hole, void *v) { *hole = (i64)(usize)v; }
 
 /* One reference to `h` (not NULL) gone: whether it was the last. */
 static inline bool release(fx_header *h) { return h->rc >= 0 && --h->rc == 0; }

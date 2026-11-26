@@ -350,14 +350,14 @@ object Core:
 /** Payload layout of a heap object (`spec/memory_management.md` Rule PR3.1, `spec/compilation_model.md`
   * Rules CM3.3 and CM3.4): every field takes one 64-bit slot, in declaration order, whatever the
   * type instance. The header's reference map has bit i set when slot i holds a counted reference.
-  * A closure's slot 0 holds a pointer to its code pair and slot 1 is reserved; its captures follow.
+  * A closure's slots 0 and 1 hold its code pointers; its captures follow.
   */
 object Layout:
 
   /** The tag that marks a closure. */
   val closureTag: Int = -1
 
-  /** Payload slots a closure reserves before its captures: slot 0 points at its code pair, slot 1 is reserved. */
+  /** Payload slots a closure spends on code pointers: the exclusive entry, then the shared one. */
   val closureCode: Int = 2
 
   /** The index of captured argument `i` of a table built at run time with `entries` entries
