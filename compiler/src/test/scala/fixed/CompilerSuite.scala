@@ -167,7 +167,7 @@ class CompilerSuite extends munit.FunSuite:
   test("a build that succeeds prints its warnings on the standard error and exits 0 (`fixed compile -o`, as `ship`)"):
     val src = driverFile("warn.fixed", "fn f(x: u64) -> u64 = 0\nfn main() -> () = ()\n")
     val (code, out, err) = runMain("compile", src, "-o", src.replace(".fixed", ".ll"))
-    assertEquals((code, out), (0, "props: 0 proved, 0 open\n"), err)
+    assertEquals((code, out), (0, "props: 0 proved, 0 open, 0 failed\n"), err)
     assert(err.contains("warning[W021]"), err)
 
   test(

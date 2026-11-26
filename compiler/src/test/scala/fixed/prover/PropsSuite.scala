@@ -157,16 +157,16 @@ class PropsSuite extends munit.FunSuite:
     assertEquals(fixed.Main.proverSteps(List("--prover-steps=-1")), (None, List("--prover-steps=-1")))
     assertEquals(fixed.Main.proverSteps(List("--prover-steps=x")), (None, List("--prover-steps=x")))
 
-  test("E102 stops the compile before quantity inference; the count names proved and open props"):
+  test("E102 stops the compile before quantity inference; the count names proved, open and failed props"):
     val failed = compile(List("prop bounded: forall (x: u8) -> x + 1 <= 255", "prop ofSelf: forall (s: Self) -> true"))
     assert(failed.hasErrors && failed.quantities.isEmpty)
-    assertEquals(fixed.Main.props(failed), "props: 0 proved, 1 open")
+    assertEquals(fixed.Main.props(failed), "props: 0 proved, 1 open, 1 failed")
     assertEquals(fixed.Main.exitCode(failed.diagnostics), 11, "a failed prop is class 11 (Rule RP5.5)")
     val typeError = compileCode("fn f() -> u64 = true\n")
     assertEquals(fixed.Main.exitCode(failed.diagnostics ++ typeError.diagnostics), 6, "a type error ranks first")
     val passed = compile(List("prop fits: forall (x: u8) -> x <= 255", "prop k: forall (x: i8) -> x * (2 - 1) == x"))
     assert(!passed.hasErrors && passed.quantities.isDefined)
-    assertEquals(fixed.Main.props(passed), "props: 2 proved, 0 open")
+    assertEquals(fixed.Main.props(passed), "props: 2 proved, 0 open, 0 failed")
 
   test("Rule P4.2: division and modulo in props truncate toward zero and are defined where the divisor is not zero"):
     val r = results(

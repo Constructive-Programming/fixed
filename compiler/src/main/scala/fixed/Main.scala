@@ -252,7 +252,7 @@ object Main:
     val results = unit.props.map(_.result)
     val proved = results.count { case _: Result.Proved => true; case _ => false }
     val open = results.count { case _: Result.Open => true; case _ => false }
-    s"props: $proved proved, $open open"
+    s"props: $proved proved, $open open, ${results.size - proved - open} failed"
 
   private def summary(unit: CompilationUnit): String =
     unit.tree match
