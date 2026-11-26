@@ -10,7 +10,11 @@ import fixed.{CompilationUnit, Compiler}
 
 /** `fixed ship --target=amdgcn`: the emitted IR and the device runtime through `clang++ -x hip`,
   * `llvm-link`, `llc`, `ld.lld` and `hipcc`, run by the HIP runtime on the machine's GPU, one test
-  * at a time. The tests that run on the device need `hipcc`, the LLVM tools and a `gfx` target
+  * at a time, and only when `FIXED_GPU_TESTS=1` asks for them: by default `sbt test` starts no
+  * kernel, and each device test is skipped with a line that says how to enable it. A program runs
+  * on the device only after its host build has ended on the same input: a kernel that does not end
+  * cannot be stopped from the host and may need a device reset. The tests that run on the device
+  * need `hipcc`, the LLVM tools and a `gfx` target
   * `rocminfo` reports (or `FIXED_GPU_ARCH`); without them each is skipped and says on the standard
   * error what is missing, because ROCm is not part of the host toolchain. With `FIXED_REQUIRE_GPU`
   * set, a missing tool fails the test instead. A run is limited in time ([[limitSeconds]]), so a GPU
@@ -31,8 +35,14 @@ class GpuSuite extends munit.FunSuite:
     Option.when(arch.isEmpty)("a GPU `rocminfo` reports (or FIXED_GPU_ARCH)").toList ++
       List("clang++", "hipcc", "llvm-link", "llc", "ld.lld").filterNot(present).map(t => s"`$t` on PATH")
 
-  /** Skip the test, saying why, without a GPU or a tool; fail instead under `FIXED_REQUIRE_GPU`. */
+  /** Skip the test unless `FIXED_GPU_TESTS=1` asks for device runs, saying how to enable them; then
+    * skip it, saying why, without a GPU or a tool, or fail instead under `FIXED_REQUIRE_GPU`. Nothing
+    * reaches the device (not even `rocminfo`) before this gate.
+    */
   private def needDevice(): Unit =
+    val enabled = sys.env.get("FIXED_GPU_TESTS").contains("1")
+    if !enabled then Console.err.println("GpuSuite: device tests are off; set FIXED_GPU_TESTS=1 to run them on the GPU")
+    assume(enabled, "device tests are off (FIXED_GPU_TESTS=1 enables them)")
     if held.get then fail("the device did not answer an earlier test in this run")
     if missing.nonEmpty then
       val why = s"GpuSuite needs ${missing.mkString(" and ")}"
@@ -71,7 +81,8 @@ class GpuSuite extends munit.FunSuite:
     if device then Console.err.println(f"GpuSuite: ${exe.getFileName} ran ${(System.nanoTime() - start) / 1e9}%.2f s")
     if code == 124 || code == 137 then
       if device then held.set(true)
-      fail(s"$exe did not end within $limit s" + (if device then ": the device did not answer" else ""))
+      fail(s"$exe did not end within $limit s" +
+        (if device then ": the device did not answer and may still hold the kernel" else ""))
     (code, out.toString, err.toString)
 
   /** `ir` built for the device (or the host, without `target`) at `out`. */
@@ -122,7 +133,14 @@ class GpuSuite extends munit.FunSuite:
   test("a build for amdgcn with counters or checks is refused with B004"):
     val code = ir(SourceFile.fromPath("examples/01_basics.fixed"))
     for (checks, stats) <- List((true, false), (false, true)) do
-      Backend.ship(code, dir.resolve("01.gpu"), checks, stats, target = Some("amdgcn-amd-amdhsa")) match
+      Backend.ship(
+        code,
+        dir.resolve("01.gpu"),
+        checks,
+        stats,
+        target = Some("amdgcn-amd-amdhsa"),
+        gpuArch = Some("gfx1151")
+      ) match
         case Left(d)  => assertEquals(d.message, "the amdgcn target does not support --stats or a checked build")
         case Right(_) => fail(s"expected a refusal for checks=$checks stats=$stats")
 
@@ -136,10 +154,13 @@ class GpuSuite extends munit.FunSuite:
   test("the examples build and run on amdgcn"):
     needDevice()
     for name <- List("01_basics", "03_option_result", "04_json", "05_phantom_types") do
-      val exe = ship(ir(SourceFile.fromPath(s"examples/$name.fixed")), dir.resolve(s"$name.gpu"), gpu = true)
       val stdin = Files.readString(Path.of("examples", "golden", s"$name.in"))
       val expected = Files.readString(Path.of("examples", "golden", s"$name.out"))
-      assertEquals(run(exe, stdin), (0, expected, ""), name)
+      assertEquals(
+        sameAsNative(SourceFile.fromPath(s"examples/$name.fixed"), Mode.Default, stdin),
+        (0, expected, ""),
+        name
+      )
       val hsaco = Files.readAllBytes(dir.resolve(s"$name.gpu.hsaco"))
       assert(hsaco.take(4).sameElements(Array[Byte](0x7f, 0x45, 0x4c, 0x46)), s"$name: not an ELF code object")
 
@@ -197,8 +218,9 @@ class GpuSuite extends munit.FunSuite:
         |    Console.printLine(xs.fold(0, (a, x) -> a + 1).show())
         |""".stripMargin
     )
-    val exe = ship(ir(src), dir.resolve("gpu_oom.gpu"), gpu = true)
-    assertEquals(run(exe, ""), (102, "", "fixed: out of memory\n"))
+    val code = ir(src)
+    assertEquals(run(ship(code, dir.resolve("gpu_oom"), gpu = false), "")._1, 0, "the host build first ends")
+    assertEquals(run(ship(code, dir.resolve("gpu_oom.gpu"), gpu = true), ""), (102, "", "fixed: out of memory\n"))
 
   test("a non-tail sum over 2,000 list cells runs on amdgcn as natively"):
     needDevice()
