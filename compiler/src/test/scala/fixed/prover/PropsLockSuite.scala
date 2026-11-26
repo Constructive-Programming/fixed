@@ -92,7 +92,7 @@ class PropsLockSuite extends munit.FunSuite:
     )
     assert(lines(2).endsWith(" binder s of a type outside the fragment"), lines)
     val second = compile(file, props)
-    assertEquals(recorded(second), List("Checked.few" -> false, "Checked.none" -> false, "Checked.easy" -> true))
+    assert(second.props.forall(!_.recorded), "a failed line reads no line of the file")
     assertEquals(second.props.map(_.status), first.props.map(_.status))
     assertEquals(second.diagnostics.map(_.code), List(DiagCode.E102, DiagCode.W108), "W108 also from the lock")
     val failed = compile(file, List("prop many: forall (x: u8) -> x < 10"))
@@ -100,7 +100,7 @@ class PropsLockSuite extends munit.FunSuite:
     assert(failed.hasErrors && many.size == 1 && many.head.split(" ")(1) == "failed", many)
     assert(!many.head.contains("counterexample"), many)
 
-  test("every line but a failed one is read back without the prover; `assume` on a premise changes every key"):
+  test("an unchanged file with no failed prop is read back without the prover; `assume` changes every key"):
     val file = dir("premises").resolve("a.fixed")
     val props = List(
       "fn size -> u64",
@@ -108,8 +108,7 @@ class PropsLockSuite extends munit.FunSuite:
       "prop one: forall (s: Self) -> s.size >= 1",
       "prop refl: forall (s: Self) -> s.size == s.size",
       "prop arith: forall (x: u8) -> x <= 255",
-      "prop big: forall (s: Self) -> s.size > 5",
-      "prop bad: forall (x: u8) -> x < 10"
+      "prop big: forall (s: Self) -> s.size > 5"
     )
     val first = compile(file, props)
     assertEquals(first.props.map(v => v.name -> v.status).toMap.apply("Checked.one"), PropStatus.Assumed)
@@ -119,9 +118,17 @@ class PropsLockSuite extends munit.FunSuite:
       one
     )
     val (second, calls) = counted(compile(file, props, _))
-    assertEquals(calls, 1, "only the failed prop is proved again")
-    assertEquals(recorded(second).filterNot(_._2).map(_._1), List("Checked.bad"))
-    assertEquals(second.props, first.props.map(v => v.copy(recorded = v.name != "Checked.bad")))
+    assertEquals(calls, 0, "no prop is proved again")
+    assertEquals(second.props, first.props.map(_.copy(recorded = true)))
+
+    /** A `failed` line reads no line: the file is proved again, in the rounds of a compile without the lock. */
+    val withBad = props :+ "prop bad: forall (x: u8) -> x < 10"
+    val _ = compile(file, withBad)
+    val again = compile(file, withBad)
+    val _ = Files.delete(file.resolveSibling("props.lock"))
+    val lockless = compile(file, withBad)
+    assert(again.props.forall(!_.recorded), again.props)
+    assertEquals((again.props, again.diagnostics), (lockless.props, lockless.diagnostics))
 
     val plain = compile(file, props.map(_.replace("assume prop pos", "prop pos")))
     val (before, after) = (first.props.map(v => v.name -> v).toMap, plain.props.map(v => v.name -> v).toMap)
@@ -138,6 +145,15 @@ class PropsLockSuite extends munit.FunSuite:
     val fresh = compile(file, props)
     assert(partial.props.forall(!_.recorded), partial.props)
     assertEquals(partial.props, fresh.props)
+
+  test("a reason is read back as a compile without the lock reports it, and never as `rests on`"):
+    def back(why: String) =
+      PropsLock.parse(PropsLock.Entry("a.fixed:C.p", PropStatus.Open, Result.Open(why, 3), "k", "v", 7).line)
+        .map(e => (e.result, e.used))
+    assertEquals(back("rests on C.q"), Some((Result.Open("rests on C.q", 3), Nil)))
+    assertEquals(back("\\ a"), Some((Result.Open("\\ a", 3), Nil)))
+    assertEquals(back("a\n  b"), Some((Result.Open("a b", 3), Nil)))
+    assertEquals(PropsLock.normalised(Result.Open("a\n  b", 3)), Result.Open("a b", 3))
 
   test("editing a prop's body invalidates every line of its file, and so does another budget"):
     val file = dir("edit").resolve("a.fixed")

@@ -16,9 +16,10 @@ import fixed.util.SourceFile
   * One line per prop, sorted by name: the source file and the prop's qualified name, its status (`proved`, `assumed`,
   * `open` or `failed`), the steps used, its key, the prover's version, the budget, and the reason of an open result;
   * a prop proved from premises (Rule P7.2) has `rests on` and their names instead, whatever its status after
-  * weakening. Where every prop of the file in the fragment has a line under its key, the prover's version and the
-  * budget, every line but a `failed` one is taken, with the premises it rests on, and is final; a `failed` line is
-  * proved again, so its `E102` is reported on each compile. Today a package is one source file, and several may share
+  * weakening; a reason that would read as `rests on`, or that begins with `\`, is written behind `\`. Where every prop of the file in the
+  * fragment has a line under its key, the prover's version and the budget, and none is `failed`, every line is taken,
+  * with the premises it rests on, and is final; otherwise every prop is proved again, so a failed prop's `E102` is
+  * reported on each compile, in the same rounds as without the lock. Today a package is one source file, and several may share
   * a directory, so one `props.lock` holds the lines of every file beside it, each name prefixed by its file.
   *
   * The key of a prop in the fragment is a hash of its name and of every prop of its file: each one's name, whether it
@@ -47,20 +48,19 @@ object PropsLock:
       used: List[String] = Nil
   ):
     def line: String =
-      val found = result match
+      val found = normalised(result) match
         case _ if used.nonEmpty  => used.mkString(s" $restsOn", ", ", "")
-        case Result.Open(why, _) => " " + why.replaceAll("\\s+", " ")
+        case Result.Open(why, _) => if why.startsWith(restsOn) || why.startsWith("\\") then s" \\$why" else s" $why"
         case _                   => ""
       s"$name ${status.word} ${result.steps} $key $prover $budget$found"
 
   /** The reason column of a prop proved from premises, before their names. */
   private val restsOn = "rests on "
 
-  /** The status of `r` as recorded, and the reason of an open one, with a space before it. */
-  private def statusOf(r: Result): (String, String) = r match
-    case Result.Proved(_)     => ("proved", "")
-    case Result.Open(why, _)  => ("open", " " + why.replaceAll("\\s+", " "))
-    case Result.Refuted(_, _) => ("failed", "")
+  /** `r` as a line records it, and as `Props` reports it: an open result's reason with its white space as one space. */
+  def normalised(r: Result): Result = r match
+    case Result.Open(why, n) => Result.Open(why.replaceAll("\\s+", " "), n)
+    case other               => other
 
   /** The key of an obligation: its text hashed. */
   def key(ob: Obligation): String = hash(ob.toString)
@@ -142,9 +142,10 @@ object PropsLock:
     line.startsWith(s"$file:") || line.startsWith(s"goal $file ") || line.startsWith(s"budget $file ")
 
   private def goal(file: String, key: String, r: Result): String =
-    val (status, reason) = r match
+    val (status, reason) = normalised(r) match
+      case Result.Proved(_)     => ("proved", "")
+      case Result.Open(why, _)  => ("open", s" $why")
       case Result.Refuted(_, _) => ("refuted", "")
-      case _                    => statusOf(r)
     s"goal $file $key $status ${r.steps} ${Prover.version}$reason"
 
   private def fileOf(source: SourceFile): String = Path.of(source.path).getFileName.toString
@@ -160,7 +161,7 @@ object PropsLock:
       catch case NonFatal(_) => Nil
     }
 
-  private def parse(line: String): Option[Entry] =
+  private[prover] def parse(line: String): Option[Entry] =
     line.split(" ", 7).toList match
       case name :: status :: steps :: key :: prover :: budget :: rest if !line.startsWith("#") =>
         for
@@ -168,11 +169,11 @@ object PropsLock:
           b <- budget.toLongOption
           reason = rest.mkString
           (r, used) <- status match
-            case "failed"                        => Some((Result.Refuted(Map.empty, n), Nil))
+            case "failed"                        => None
             case _ if reason.startsWith(restsOn) =>
               Some((Result.Proved(n), reason.stripPrefix(restsOn).split(", ").toList))
             case "proved"           => Some((Result.Proved(n), Nil))
-            case "open" | "assumed" => Some((Result.Open(reason, n), Nil))
+            case "open" | "assumed" => Some((Result.Open(reason.stripPrefix("\\"), n), Nil))
             case _                  => None
         yield Entry(name, PropStatus.of(r, assumed = status == "assumed"), r, key, prover, b, used)
       case _ => None

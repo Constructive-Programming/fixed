@@ -41,8 +41,8 @@ final case class PropVerdict(
 
 /** The static prover's place in the package compile (`spec/properties.md` Rule P7.1, step 1): right after the typer,
   * every prop of the unit whose body lies in the fragment ([[PropBody]]) goes to the prover with its premises
-  * ([[Premises]]), unless `props.lock` records a result other than `failed` for its key ([[lockKeys]]), the prover's
-  * version and the budget, for every prop of the unit (Rule P7.1.b). A prop's status is then the weakest of its result and the statuses of the premises its proof
+  * ([[Premises]]), unless `props.lock` has a line under its key ([[lockKeys]]), the prover's version and the budget
+  * for every prop of the unit and none is `failed` ([[complete]], Rule P7.1.b). A prop's status is then the weakest of its result and the statuses of the premises its proof
   * kept (Rule P7.7). Cross-package
   * premises do not exist yet.
   */
@@ -56,8 +56,9 @@ object Props extends Phase:
     val decided = rounds(unit, props, props.map(pp => first(unit, known.get(pp.name), keys, pp)))
     val statuses = weaken(props, decided)
     val checked = props.zip(decided).map { (pp, d) =>
+      val result = PropsLock.normalised(d.result)
       val verdict =
-        PropVerdict(pp.name, pp.decl.span, d.result, d.key, d.recorded, pp.decl.assumed, statuses(pp.name), d.used)
+        PropVerdict(pp.name, pp.decl.span, result, d.key, d.recorded, pp.decl.assumed, statuses(pp.name), d.used)
       (verdict, pp.ob.map(l => (l.plain, l.ranges)))
     }
     unit.copy(props = checked.map(_._1)).report(checked.flatMap(diagnostics(unit.requireProved)))
@@ -97,22 +98,22 @@ object Props extends Phase:
     val all = props.map(pp => s"${pp.name} ${pp.decl.assumed} ${pp.ob.fold(identity, _.key)}").mkString("\n")
     props.collect { case Pending(n, _, Right(_)) => n -> PropsLock.hash(s"$n\n$all") }.toMap
 
-  /** The lock's lines where every prop in the fragment has one under its key, else none: a result read from the lock
-    * is final, so a prop proved again beside it would see its premises earlier than a compile without the lock.
+  /** The lock's lines where every prop in the fragment has one under its key and none is `failed`, else none: a result
+    * read from the lock is final, so a prop proved again beside it, a failed one included, would see its premises
+    * earlier than a compile without the lock.
     */
   private def complete(lock: Map[String, PropsLock.Entry], keys: Map[String, String]): Map[String, PropsLock.Entry] =
     if keys.forall((n, k) => lock.get(n).exists(_.key == k)) then lock else Map.empty
 
-  /** The first attempt: the lock's result and premises where its key matches and it is no refutation (a `failed` line
-    * is proved again, so that its error is reported), else the prover's on the obligation without premises. A result
-    * read from the lock is final: no round retries it.
+  /** The first attempt: the lock's result and premises where its key matches ([[complete]]), else the prover's on the
+    * obligation without premises. A result read from the lock is final: no round retries it.
     */
   private def first(unit: CompilationUnit, known: Option[PropsLock.Entry], keys: Map[String, String], pp: Pending) =
     pp.ob match
       case Left(why) => Decided("-", false, Result.Open(why, 0), Nil)
       case Right(l)  =>
         val key = keys(pp.name)
-        known.filter(e => e.key == key && e.status != PropStatus.Failed).fold(Decided(
+        known.fold(Decided(
           key,
           false,
           unit.prover(l.plain, unit.proverSteps),
