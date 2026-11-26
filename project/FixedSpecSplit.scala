@@ -1,6 +1,6 @@
 package fixed.build
 
-import cats.data.Kleisli
+import cats.data.{Kleisli, NonEmptySet}
 import cats.effect.IO
 import laika.ast._
 import laika.ast.Path.Root
@@ -12,9 +12,14 @@ import scala.collection.mutable.ListBuffer
 /** Splits each spec document into one page per top-level `##` section.
   *
   * Sections with at most three top-level blocks stay on the previous page.
-  * The original `spec/<name>.md` remains as an index page with a table of
-  * contents and the folded status/changes block; the section pages live under
-  * `/<name>/`. The `spec/` sources stay untouched.
+  * The original `spec/<name>.md` remains as an index page: its title, a table
+  * of contents, and its status block folded shut in an HTML `<details>`
+  * element. The status block is everything between the `#` title and the
+  * first `##` section: the Status, Specifies and Last revised lines, each
+  * "Changes from" entry and, where a spec has one, its "Why this document
+  * exists" paragraph. The section pages live under `/<name>/`. The `spec/`
+  * sources stay untouched: a reader of the repository sees the status block
+  * at the top in plain markdown.
   */
 object FixedSpecSplit {
 
@@ -88,8 +93,8 @@ object FixedSpecSplit {
       case None        => Seq(doc)
       case Some(title) =>
         val body = blocks.drop(1)
-        val preamble = body.filterNot(_.isInstanceOf[Section])
-        val (sections, status) = extractStatus(body.collect { case s: Section => s })
+        val status = body.takeWhile(!_.isInstanceOf[Section])
+        val sections = body.collect { case s: Section => s }
         val pages = group(doc.path.basename, sections)
 
         val pageDocs = pages.map { page =>
@@ -107,7 +112,7 @@ object FixedSpecSplit {
         val toc = BulletList(tocItems, bullet, Options.empty)
 
         val indexRoot = RootElement(
-          Seq(title) ++ preamble ++ Seq(Header(2, "Contents"), toc) ++ status
+          Seq(title, Header(2, "Contents"), toc) ++ folded("Status and changes", status)
         )
 
         val built = DocumentTree.builder.addDocuments(pageDocs.toList).build(doc.config)
@@ -117,18 +122,18 @@ object FixedSpecSplit {
     }
   }
 
-  /** The status/changes block is the tail of the last section's content. */
-  private def extractStatus(sections: Seq[Section]): (Seq[Section], Seq[Block]) = {
-    val at = sections.lastIndexWhere(s => s.content.exists(hasDetails))
-    if (at < 0) (sections, Nil)
+  /** `blocks` inside a `<details>` element, folded shut; nothing if empty. */
+  private def folded(summary: String, blocks: Seq[Block]): Seq[Block] =
+    if (blocks.isEmpty) Nil
     else {
-      val section = sections(at)
-      val detailAt = section.content.indexWhere(hasDetails)
-      val status = section.content.drop(detailAt)
-      val remaining = section.withContent(section.content.take(detailAt))
-      (sections.updated(at, remaining), status)
+      val html = NonEmptySet.of("html")
+      Seq(
+        RawContent(html, "<details>"),
+        RawContent(html, "<summary>" + summary + "</summary>"),
+        BlockSequence(blocks),
+        RawContent(html, "</details>")
+      )
     }
-  }
 
   private def blockCount(blocks: Seq[Block]): Int =
     blocks.map {
@@ -136,13 +141,6 @@ object FixedSpecSplit {
       case _: Header  => 0
       case _          => 1
     }.sum
-
-  private def hasDetails(block: Block): Boolean = block match {
-    case r: RawContent          => r.content.contains("<details>")
-    case c: ElementContainer[_] =>
-      c.collect { case r: RawContent if r.content.contains("<details>") => r }.nonEmpty
-    case _ => false
-  }
 
   private def group(spec: String, sections: Seq[Section]): Seq[Page] = {
     val groups = ListBuffer.empty[List[Section]]

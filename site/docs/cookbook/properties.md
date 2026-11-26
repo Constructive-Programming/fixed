@@ -127,7 +127,7 @@ N is Ord, max: N) of N` is sugar for the function `between`.
 A `data` type can take value parameters in its `of` clause. Different
 bounds then give different types:
 
-```
+```fixed
 data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
     Bounded(value: N)
 
@@ -144,7 +144,7 @@ types. Unlike a refinement, `Bounded` wraps its value in a variant.
 type. Inside the function the refinement is a premise of the static
 prover, so `n * 3` below cannot overflow and performs nothing:
 
-```
+```fixed
 fn between(min: N is Ord, max: N) -> cap of N =
     prop inRange: min <= Self && Self <= max
 
@@ -162,7 +162,7 @@ a list it builds. Nothing is checked at run time and nothing is taken
 on trust ([`effects.md`](../effects.md) Rule E3.6.e). A call the prover
 does not prove is an error, and the compile exits with class 11:
 
-```
+```fixed
 fn h(m: u64, k: u64) -> u64 = if m < k && k < 3000: triple(m) else: 0
 // error[E107]: refinement between(0, 1000) on u64 is not proved here:
 //   counterexample: the argument may be 2998
@@ -180,7 +180,7 @@ too, until the compiler establishes it there.
 The other way to bound an input is a guard that performs the effect
 itself, which the prover then reads as a condition:
 
-```
+```fixed
 fn scaled(n: u64) -> u64 with Overflow =
     if n > u64.max / 3: Overflow.overflow() else: n * 3
 ```

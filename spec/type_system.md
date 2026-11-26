@@ -78,7 +78,7 @@ Reason: a per-value variable would need a witness in every cell. A per-use varia
 
 **Examples.**
 
-```
+```fixed
 // `examples/01_basics.fixed:35`  —  N introduced once, referenced twice
 fn fibIter(n: N is Numeric) -> N: ...
 //          ^introduces      ^refers
@@ -359,7 +359,7 @@ Two ways to obtain `!`:
 - `unreachable` — keyword expression, with an optional message: `unreachable("…")` (`spec/syntax_grammar.ebnf` §13). Reaching it at runtime is a panic. The message is a diagnostic sink (`spec/diagnostics.md` Rule DG3.2).
 - A function returning `!` — by convention, an effect operation that does not return (e.g., `Fail.fail`).
 
-```
+```fixed
 // examples/03_option_result.fixed:64  —  `Fail.fail` returns `!`
 effect Fail of E:
     fn fail(error: E) -> !
@@ -561,7 +561,7 @@ cap Optional:
 
 `cap A extends B + C` declares that any type satisfying `A` must also satisfy `B` and `C`. All members of `B` and `C` are inherited by `A`.
 
-```
+```fixed
 cap Optional extends Functor + Folding: ...    // examples/02_collections.fixed:58
 ```
 
@@ -1619,7 +1619,7 @@ Subtyping in Fixed is intentionally narrow:
 
 - **OQ7 → spec/properties.md (deferred in v0.4.5).** Function-body postconditions are **deferred to a future release** per `spec/properties.md` §3.3 (re-opened in v0.2.1 of that doc). The original v0.4.4 resolution — that `result` is implicitly bound to the return value inside fn-body `prop` declarations — is no longer normative; the worked example below is retained for reference but does **not** type-check in v0.4.5. When postconditions are reintroduced, this OQ will be re-resolved and the `result` binder restored.
 
-  ```
+  ```fixed
   fn sort(collection: ...) -> C is Sorted =
       prop resultSameSize: result.size == collection.size
       //                     ^^^^^^ implicitly bound to the fn's return value

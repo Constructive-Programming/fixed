@@ -161,8 +161,8 @@ last section maps those citations back to the pages here.
   Peyton Jones, ICFP 2014. Liquid Haskell; refinement types as the model for
   `prop`-constrained types.
 - [A Constraint Sequent Calculus for First-Order Logic with Linear Integer Arithmetic](https://doi.org/10.1007/978-3-540-89439-1_20)
-  — Philipp Rümmer, LPAR 2008. The Princess prover Fixed uses for static
-  obligations (`spec/properties.md` OQ-P1).
+  — Philipp Rümmer, LPAR 2008. Princess, the prover the compiler uses today
+  for static obligations (`spec/properties.md` OQ-P1).
 
 ## Cardinality and inhabitation
 
@@ -246,7 +246,7 @@ last section maps those citations back to the pages here.
   Krauss on nested-pattern reasoning; Pierce, *Types and Programming
   Languages*, ch. 11.
 - `spec/properties.md` §2 — Hoare, Floyd, QuickCheck, Hypothesis, Why3; the
-  static prover is Princess (`OQ-P1`).
+  prover the compiler uses today is Princess (`OQ-P1`).
 - `spec/reports.md` §4 — the cardinality and inhabitation sources above.
 - `docs/references/scala3-compiler-reference.md` — dotc, TASTy and the capture
   checker.

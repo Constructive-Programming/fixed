@@ -1,4 +1,4 @@
-import fixed.build.{FixedDirectives, FixedSite, FixedSpecSplit, FixedSyntax}
+import fixed.build.{FixedSite, FixedSpecSplit, FixedSyntax}
 import laika.config.SyntaxHighlighting
 
 ThisBuild / scalaVersion := "3.10.1"
@@ -149,8 +149,13 @@ lazy val docs = (project in file("site"))
     // highlighter with the built-in registry. Defined in project/FixedSyntax.scala
     // because `laikaExtensions` is evaluated on the build-definition classpath.
     laikaExtensions += SyntaxHighlighting.withSyntax(FixedSyntax),
-    laikaExtensions += FixedDirectives,
     laikaTreeProcessors += LaikaTreeProcessor(FixedSpecSplit.processTree),
+    // The sidebar and the reading order are written by hand in
+    // project/FixedSite.scala: fail the build when a page or a spec is
+    // missing from them.
+    laikaSite := laikaSite.dependsOn(Def.task {
+      FixedSite.verify((ThisBuild / baseDirectory).value / "spec", mdocIn.value)
+    }).value,
     // The plugin's mdocIn default is the ROOT `docs/` directory, which holds
     // internal plans/decisions/baselines the public site should not ingest.
     // Point it at the site's own docs directory.

@@ -787,7 +787,7 @@ fn each<E>(list: is List of A, f: A -> () with E) -> () with E =
 
 ### 10.1 `examples/03_option_result.fixed` — `compute`
 
-```
+```fixed
 fn compute(input: String) -> is Result of (String, u64) with Overflow =
     fn inner(input: String) -> u64 with Fail of String + Overflow =
         let n = parseU64(input).fold((v) -> v, (e) -> Fail.fail(e))

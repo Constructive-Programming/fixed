@@ -68,7 +68,7 @@ fn main() -> () with Console =
 `fixed ship` rejects it today, with exit status `99` and these errors on
 the standard error:
 
-```
+```text
 error[B002]: `Log.log`: only abortive operations are supported
 error[B005]: `msg` as a value is not supported by the backend slice yet
 error[B005]: Resume is not supported by the backend slice yet

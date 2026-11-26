@@ -141,6 +141,6 @@ gives the state of each phase, and the roadmap lives in the
   JMH) and how to run it.
 - [References](references/README.md) — assumptions, the bibliography and
   the projects Fixed learns from.
-- [implementation plan][plan] — phases, milestones and open questions.
+- [Implementation plan][plan] — phases, milestones and open questions.
 
 [plan]: https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md

@@ -152,7 +152,7 @@ fn insert(tree: Tree of (A is Ord), value: A) -> Tree of A =
 A function may call itself on a strict part of a parameter, bound by a
 `match` on that parameter:
 
-```
+```fixed
 fn size(tree: Tree of A) -> u64 with Overflow =
     match tree:
         Tree.Leaf(_) => 1
@@ -164,14 +164,14 @@ fn size(tree: Tree of A) -> u64 with Overflow =
 
 A loop that does not recurse on a part of a parameter is rejected:
 
-```
+```fixed
 fn countdown(n: u64) -> u64 =
     if n == 0: 0 else: countdown(n / 2)
 ```
 
 The compiler reports:
 
-```
+```text
 error[T027]: `countdown` calls itself
   hint: `countdown` does not recurse on a part of a parameter: declare `with Diverge` in its row (and its callers') if it may not return, or count down a `Nat` matched by its pattern. Other ways out: `fold`, `para`, a `match` on the parameter, `unfold`
 ```
@@ -180,7 +180,7 @@ Either bound the loop by folding a `Nat` unfolded from an iteration
 count, as `fibIter` in `examples/01_basics.fixed` does, or declare
 `with Diverge` on the function and on its callers:
 
-```
+```fixed
 fn halve(n: u64) -> u64 with Diverge =
     if n == 0: 0 else: halve(n / 2)
 ```

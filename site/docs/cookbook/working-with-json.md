@@ -112,7 +112,7 @@ let user = Json.Object([
 
 `Console.printLine(pretty(user, 0))` prints:
 
-```
+```json
 {
   "name": "Alice",
   "age": 30.0,

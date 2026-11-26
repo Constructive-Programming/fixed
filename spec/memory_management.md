@@ -215,7 +215,7 @@ Evacuation makes analysis imprecision a performance cost, never a soundness hole
 
 **Warning W111 (`clone` not needed).** Where the result of a derived `clone` (one that returns its receiver) is only read in the function that makes it, by a field read or by a `match` none of whose cases binds the whole value, and is not used in a lambda or a nested `fn`, the compiler gives a notice with the span of the `clone` and what to write instead:
 
-```
+```text
 warning[W111]: `clone` not needed: `q` is only read in this function
   hint: write `let q = p`: `clone` always makes a heap cell, and nothing here needs one
 ```
@@ -841,7 +841,7 @@ A violation is `error[E110]: fip contract violated`. The error names the rule it
 
 The compiler prints one line per violation, with the reasons of an allocation after the rule item. For this program, `fixed compile apply.fixed -o apply.ll` prints the error and exits with status 14:
 
-```
+```fixed
 use std.io.Console
 
 fip fn apply(f: u64 -> u64, x: u64) -> u64 = f(x)
@@ -850,7 +850,7 @@ fn main() -> () with Console =
     Console.printLine(apply((y) -> y, 3).show())
 ```
 
-```
+```text
 apply.fixed:3:46: error[E110]: fip contract of `apply` violated: reference-count operation (Rule MM18.1(2)): `apply` calls a closure the compiler cannot see
 apply.fixed: parsed 3 top-level items
 ```

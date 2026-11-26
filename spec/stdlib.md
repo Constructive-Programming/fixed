@@ -318,7 +318,7 @@ All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32
 
 **Rule S4.9.a (Limits of an integer type).** The least and greatest value of each integer type are static members of a capability that the integer types satisfy, the compiler providing the values:
 
-```
+```fixed
 pub cap Limits:
     Self.fn min -> Self
     Self.fn max -> Self
@@ -332,7 +332,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 **Rule S4.9.b (Parsing a number).** A number is read from its decimal text by a static member of a capability that the numeric types satisfy, the compiler providing it (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 12):
 
-```
+```fixed
 pub cap Parseable:
     Self.fn parse(text: String) -> is Result of (ParseError, Self)
 ```
@@ -343,7 +343,7 @@ pub cap Parseable:
 
 **Rule S4.9.d (`Parsed`).** The prelude ships one data type for the result of `parse` (owner's decision of 2026-11-25), so that a program matches it with nothing declared:
 
-```
+```fixed
 pub data Parsed of A:
     Ok(value: A)
     Err(error: ParseError)
@@ -357,7 +357,7 @@ pub Parsed satisfies Result of (ParseError, A):
 
 **Rule S4.9.e (`ParseError`).** The error of `parse` is a type of its own (owner's decision of 2026-11-25), so that a program tells the failures apart by their variant, not by comparing text:
 
-```
+```fixed
 pub data ParseError:
     Invalid       // the text is not in the type's grammar (Rules S4.9.b, S4.9.c)
     OutOfRange    // it is, and its value is outside the type

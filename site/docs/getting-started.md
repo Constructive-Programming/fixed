@@ -4,13 +4,14 @@ laika.excludeFromNavigation = false
 
 # Getting started
 
-Fixed is a research compiler under active development. There is no release
-tarball yet: build the compiler from source with sbt, then use it to check,
-compile and ship Fixed programs.
+Build the compiler from source with sbt, then use it to check, compile and
+ship Fixed programs. What the compiler builds today is recorded in one place,
+the [status section of the README][readme] and the
+[implementation plan][plan]; this page does not repeat it.
 
 ## Prerequisites
 
-- A JDK 17 or later (CI uses Temurin 25)
+- A JDK (CI uses Temurin 25)
 - [sbt](https://www.scala-sbt.org/) 1.12 or later
 - `clang` on `PATH` for `ship` — the compiler emits LLVM IR, and clang links
   it with the runtime
@@ -55,7 +56,13 @@ sbt "run -- hello.fixed"
 
 `with Console` is not decoration: `Console.printLine` performs the `Console`
 effect, and `main` must declare it. Remove the clause and the compiler rejects
-the program with `T015`.
+the program:
+
+```text
+hello.fixed:4:5: error[E080]: effect Console is not declared by main
+```
+
+The exit code is `8`, the class of effect errors.
 
 ## Compile to LLVM IR
 
@@ -85,21 +92,16 @@ sbt "run -- compile examples/01_basics.fixed --explain-memory"
 ```
 
 The report gives every function's demands, allocations, fork-site facts and
-copies; `--format json` gives the same facts as the checked-in
-`examples/golden/*.memory.json`. The model is in
+copies; `--format json` gives the same facts in the form of the checked-in
+`examples/golden/01_basics.memory.json`. The model is in
 [Memory management](memory_management.md).
 
-## What runs today
+## Which examples run
 
-The compiler parses every example in `examples/`. Examples `01`, `03`, `04`
-and `05` compile to native code and run, in the default and `--no-specialise`
-modes, against pinned output under `examples/golden/`. Examples `02` and `06`
-type-check with no diagnostics, but the backend does not compile them yet.
-Examples `07` to `11` still have type errors.
-
-The [Assumptions and limits](references/assumptions.md) page lists what is
-specified but not built; the repository's status section carries the
-phase-by-phase account.
+The examples that compile and run are pinned by their output under
+`examples/golden/`; which parts of the language are built, and which
+examples compile, is in the [README][readme] and the
+[implementation plan][plan].
 
 ## Where to go next
 
@@ -113,3 +115,6 @@ phase-by-phase account.
   highlight.js and Shiki.
 - [References](references/README.md) — assumptions, the bibliography and the
   projects Fixed learns from.
+
+[readme]: https://github.com/Constructive-Programming/fixed/blob/main/README.md#status
+[plan]: https://github.com/Constructive-Programming/fixed/blob/main/docs/plans/implementation-plan.md
