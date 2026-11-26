@@ -754,3 +754,10 @@ against this branch; the owner decides the integration one point at a time.
   2026-11-26): the device was busy with other work of the owner's when the port was ready. The
   branch `s-gpu` holds the port; the change of the closure layout goes first and the GPU branch
   follows it.
+- GPU, continued (2026-11-26). While the port was written, an agent ran a test harness on the
+  device whose code had a loop that did not end; the host process was killed, but a kernel on the
+  device does not yield, and the device stayed at full use with no owning process, at a time when
+  other work of the owner's was using it. The owner then decided: device testing is dropped for
+  now and the part that needs no device is merged. Rules from this: the tests that start
+  anything on the device run only when a variable asks for them, with a time limit; and a
+  program is run on the device only after its host build has ended on the same input.
