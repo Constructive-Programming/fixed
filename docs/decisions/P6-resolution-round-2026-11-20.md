@@ -761,3 +761,14 @@ against this branch; the owner decides the integration one point at a time.
   now and the part that needs no device is merged. Rules from this: the tests that start
   anything on the device run only when a variable asks for them, with a time limit; and a
   program is run on the device only after its host build has ended on the same input.
+- GPU, merged without a run on the device (2026-11-26, as the owner decided): the other
+  session's target with the device runtime ported to everything the host runtime exports. The
+  eight tests that start something on the device are off unless `FIXED_GPU_TESTS=1`; a plain
+  `sbt test` was checked to call no GPU tool. Native and wasm output are unchanged (the IR of the
+  19 benchmarks in both modes is identical, the host runtime file is untouched). Not yet known:
+  whether any program runs correctly on a device. Open for the owner: the whole language on
+  `amdgcn` *(the agent's choice; the other session refused `f64` show and run-time tables)*; a
+  device stack of 64 KiB whose overflow is not detected; arena memory that is never returned;
+  the float code is a port of Go's `strconv` (BSD 3-clause, notice in
+  `compiler/src/main/resources/runtime/LICENSE.go-strconv`), and nothing ships that notice with
+  a program built for the GPU.
