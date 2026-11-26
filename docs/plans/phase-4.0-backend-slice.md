@@ -272,7 +272,8 @@ AMD GPU through HIP, like Bend's CUDA artifact but for the machine's GPU:
   the program's status from the device error buffer.
 - The device runtime is the host runtime, function for function, with an arena and no `snprintf`,
   `strtod`, `getline`, `malloc` or `getrusage`: float parsing and `show` on `f64` go through an
-  exact decimal (Go's strconv `decimal`, in C), checked against glibc on a million doubles and a
+  exact decimal (Go's strconv `decimal`, in C, under the BSD notice in
+  `runtime/LICENSE.go-strconv`), checked against glibc on a million doubles and a
   million decimal texts each for `f64` and `f32` with no difference; `fx_table` takes its
   arguments with `va_arg` and interns in the arena. `Gpu.unsupported` refuses with `B004` a program
   that names a runtime function the device runtime does not define (`Gpu.exports` reads the names the

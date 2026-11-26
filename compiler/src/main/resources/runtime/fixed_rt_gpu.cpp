@@ -8,8 +8,9 @@
      after which the wave ends; the host prints the output so far, then `fixed: <message>` on the
      standard error, and exits with the status, as the host runtime does;
    - no libc: string scans, integer and float formatting and float parsing are written out here.
-     A float is parsed and shown through an exact decimal (`decimal` below), so the results are
-     the ones `strtod` and `snprintf` give on the host, correctly rounded;
+     A float is parsed and shown through an exact decimal (`decimal` below, ported from Go's
+     strconv), so the results are the ones `strtod` and `snprintf` give on the host, correctly
+     rounded;
    - one work item, so counts are not atomic and the abort state is one set of globals;
    - no counters and no checked build: `Gpu.ship` refuses `--stats` and checks for this target.
    Every function the host runtime exports is defined here; `GpuSuite` fails when one is missing.
@@ -581,10 +582,11 @@ extern "C" bool fx_parse_out_of_range(void) { return parse_status == PARSE_OUT_O
 /* ---- an exact decimal, for floats ----
 
    `strtod` and the shortest round-trip `show` of the host need exact arithmetic on decimals; the
-   device has no libc, so this is the decimal of Go's strconv (atof.go and decimal.go, BSD
-   licence), in C: up to 800 significant digits, enough for every double exactly (the longest has
-   767), with `trunc` set when a longer text left nonzero digits out. Shifts multiply or divide by
-   powers of two; `float_bits` rounds to a binary format, ties to even. */
+   device has no libc, so this is the decimal of Go's strconv (atof.go and decimal.go), in C,
+   under Go's BSD licence, whose notice is runtime/LICENSE.go-strconv beside this file: up to 800
+   significant digits, enough for every double exactly (the longest has 767), with `trunc` set
+   when a longer text left nonzero digits out. Shifts multiply or divide by powers of two;
+   `float_bits` rounds to a binary format, ties to even. */
 
 #define DEC_DIGITS 800
 #define MAX_SHIFT 60
