@@ -121,24 +121,42 @@ object Props extends Phase:
           Decided(key, true, k.result, k.used)
         )
 
-  /** Rounds of attempts with premises: an open prop not read from `props.lock` is tried again, in the rest of its budget, with the candidates that
-    * are `proved` or `assumed` so far, whenever that set has grown (the `proved` ones first, then all, then minimised:
-    * [[search]]). A proof rests only on premises whose status came
-    * from an earlier round, so no prop rests on itself, and a prop that is its own proof rests on nothing.
+  /** Rounds of attempts with premises: an open prop not read from `props.lock` is tried again, in the rest of its
+    * budget, with the candidates that are `proved` or `assumed` so far, whenever that set has grown (the `proved` ones
+    * first, then all, then minimised: [[search]]). A proof rests only on premises whose status came from an earlier
+    * round and that do not rest on it ([[restsOn]]); the props of a round are retried one after another, in their
+    * order, so each sees what the earlier ones now rest on, and no prop rests on itself, and a prop that is its own proof rests
+    * on nothing.
     */
   @annotation.tailrec
   private def rounds(unit: CompilationUnit, props: List[Pending], ds: List[Decided]): List[Decided] =
     val statuses = weaken(props, ds)
-    val next = props.zip(ds).map((pp, d) => retry(unit, pp, d, statuses))
+    val next = props.zipWithIndex.foldLeft(ds.toVector) { case (acc, (pp, i)) =>
+      val used = props.map(_.name).zip(acc.map(_.used)).toMap
+      val offerable = (q: String) => statuses.get(q).filter(s => usable(s) && !restsOn(used)(q, pp.name))
+      acc.updated(i, retry(unit, pp, acc(i), offerable))
+    }.toList
     if next == ds then ds else rounds(unit, props, next)
 
-  private def retry(unit: CompilationUnit, pp: Pending, d: Decided, statuses: Map[String, PropStatus]): Decided =
+  /** Whether `q`'s proof rests on `n`, through the premises of its premises, by the premises each proof `used`. */
+  private def restsOn(used: Map[String, List[String]])(q: String, n: String): Boolean =
+    @annotation.tailrec
+    def reach(todo: List[String], seen: Set[String]): Boolean = todo match
+      case `n` :: _             => true
+      case m :: rest if seen(m) => reach(rest, seen)
+      case m :: rest            => reach(used.getOrElse(m, Nil) ++ rest, seen + m)
+      case Nil                  => false
+    reach(used.getOrElse(q, Nil), Set.empty)
+
+  /** `pp` tried again with the candidates `offerable` gives a status for. */
+  private def retry(unit: CompilationUnit, pp: Pending, d: Decided, offerable: String => Option[PropStatus]): Decided =
     (pp.ob, d.result) match
       case (Right(l), Result.Open(_, spent)) if !d.recorded =>
-        val offered = l.premises.map(_.name).filter(n => statuses.get(n).exists(usable))
+        val statuses = l.premises.map(_.name).flatMap(n => offerable(n).map(n -> _))
+        val offered = statuses.map(_._1)
         if offered.isEmpty || offered == d.tried then d
         else
-          val proved = offered.filter(n => statuses.get(n).contains(PropStatus.Proved))
+          val proved = statuses.collect { case (n, PropStatus.Proved) => n }
           val (result, used) = search(unit, l, List(proved, offered).filter(_.nonEmpty).distinct, spent)
           d.copy(result = result, used = used, tried = offered)
       case _ => d

@@ -403,6 +403,16 @@ class PropsSuite extends munit.FunSuite:
       (st("E.usesBigArith"), vs("E.usesBigArith").premises.contains("E.bigSize")),
       (PropStatus.Assumed, true)
     )
+    assertEquals(vs("E.bigSize").premises, Nil, "never from `usesBigArith`, which rests on it")
+    val pair = verdictsOf(
+      """fn size(d: E) -> u64 = 1
+        |data E:
+        |    E(k: u8)
+        |    assume prop sa: forall (d: E) -> size(d) > 200
+        |    assume prop sb: forall (d: E) -> size(d) - 100 > 100
+        |""".stripMargin
+    )
+    assertEquals((pair("E.sa").premises, pair("E.sb").premises), (List("E.sb"), Nil), "never from each other")
 
   test("Rule P4.2: a call's result has the range of the integer type its callee declares, wherever the call stands"):
     val code =
