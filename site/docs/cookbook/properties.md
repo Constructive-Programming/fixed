@@ -34,7 +34,9 @@ source, with the range goals of integer operations (whether an
 operation stays in its type's range, so that it performs no
 `Overflow`) and the budget the compile used: `--prover-steps=N` sets
 it, else the lock's value is kept, else 100 000 steps. The compiler
-trusts the lock: keep it under version control and review its
+reads back every line but a failed one, so an unchanged file calls
+the prover again only for failed props; it trusts the lock: keep it
+under version control and review its
 changes, since a line changed by hand to `proved` removes a check. There is no falsifier yet. Of
 the refinements, only those on integer parameters of top-level
 functions are checked ([Refined integer parameters](#refined-integer-parameters)).

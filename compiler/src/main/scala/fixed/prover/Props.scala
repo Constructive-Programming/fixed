@@ -41,8 +41,8 @@ final case class PropVerdict(
 
 /** The static prover's place in the package compile (`spec/properties.md` Rule P7.1, step 1): right after the typer,
   * every prop of the unit whose body lies in the fragment ([[PropBody]]) goes to the prover with its premises
-  * ([[Premises]]), unless `props.lock` records a result for its key, the prover's version and the budget (Rule
-  * P7.1.b). A prop's status is then the weakest of its result and the statuses of the premises its proof
+  * ([[Premises]]), unless `props.lock` records a result other than `failed` for its key ([[lockKeys]]), the prover's
+  * version and the budget, for every prop of the unit (Rule P7.1.b). A prop's status is then the weakest of its result and the statuses of the premises its proof
   * kept (Rule P7.7). Cross-package
   * premises do not exist yet.
   */
@@ -51,7 +51,9 @@ object Props extends Phase:
     val lock = PropsLock.recorded(unit)
     val homes = Premises.homes(unit)
     val props = homes.flatMap(h => h.props.map(p => Pending(s"${h.name}.${p.name}", p, obligation(unit, h, p, homes))))
-    val decided = rounds(unit, props, props.map(pp => first(unit, lock.get(pp.name), pp)))
+    val keys = lockKeys(props)
+    val known = complete(lock, keys)
+    val decided = rounds(unit, props, props.map(pp => first(unit, known.get(pp.name), keys, pp)))
     val statuses = weaken(props, decided)
     val checked = props.zip(decided).map { (pp, d) =>
       val verdict =
@@ -71,7 +73,7 @@ object Props extends Phase:
       val data = (plain.data ++ taken.flatMap(_.data)).distinctBy(_.name).sortBy(_.name)
       plain.copy(hypotheses = taken.map(_.formula), data = data)
 
-    /** The key of the prop in `props.lock`: its obligation with every candidate. */
+    /** The hash of its obligation with every candidate. */
     def key: String = PropsLock.key(withPremises(premises.map(_.name).toSet))
 
   /** What was decided of a prop: its key, whether it was read from `props.lock`, the result, the premises the proof
@@ -85,21 +87,41 @@ object Props extends Phase:
       tried: List[String] = Nil
   )
 
-  /** The first attempt: the lock's result where it does not depend on other props' statuses (a prop with no candidate
-    * premise, or a proof without premises), else the prover's on the obligation without premises.
+  /** The key of each prop in the fragment in `props.lock` (Rule P7.1.b): the hash of its name and of what every prop
+    * of the unit is (its name, whether it is written with `assume`, and its obligation with every candidate premise, or
+    * the reason it is outside the fragment). The budget and the prover's version are compared beside it. A prop's
+    * result depends on its premises' statuses and on the rounds in which they were reached, which depend on the props
+    * those rest on in turn, so the key covers every prop of the unit *(author's choice)*.
     */
-  private def first(unit: CompilationUnit, known: Option[(String, Result)], pp: Pending): Decided =
+  private def lockKeys(props: List[Pending]): Map[String, String] =
+    val all = props.map(pp => s"${pp.name} ${pp.decl.assumed} ${pp.ob.fold(identity, _.key)}").mkString("\n")
+    props.collect { case Pending(n, _, Right(_)) => n -> PropsLock.hash(s"$n\n$all") }.toMap
+
+  /** The lock's lines where every prop in the fragment has one under its key, else none: a result read from the lock
+    * is final, so a prop proved again beside it would see its premises earlier than a compile without the lock.
+    */
+  private def complete(lock: Map[String, PropsLock.Entry], keys: Map[String, String]): Map[String, PropsLock.Entry] =
+    if keys.forall((n, k) => lock.get(n).exists(_.key == k)) then lock else Map.empty
+
+  /** The first attempt: the lock's result and premises where its key matches and it is no refutation (a `failed` line
+    * is proved again, so that its error is reported), else the prover's on the obligation without premises. A result
+    * read from the lock is final: no round retries it.
+    */
+  private def first(unit: CompilationUnit, known: Option[PropsLock.Entry], keys: Map[String, String], pp: Pending) =
     pp.ob match
       case Left(why) => Decided("-", false, Result.Open(why, 0), Nil)
       case Right(l)  =>
-        val key = l.key
-        val reusable = known.collect {
-          case (`key`, r: Result.Proved)                     => r
-          case (`key`, r: Result.Open) if l.premises.isEmpty => r
-        }
-        reusable.fold(Decided(key, false, unit.prover(l.plain, unit.proverSteps), Nil))(Decided(key, true, _, Nil))
+        val key = keys(pp.name)
+        known.filter(e => e.key == key && e.status != PropStatus.Failed).fold(Decided(
+          key,
+          false,
+          unit.prover(l.plain, unit.proverSteps),
+          Nil
+        ))(k =>
+          Decided(key, true, k.result, k.used)
+        )
 
-  /** Rounds of attempts with premises: an open prop is tried again, in the rest of its budget, with the candidates that
+  /** Rounds of attempts with premises: an open prop not read from `props.lock` is tried again, in the rest of its budget, with the candidates that
     * are `proved` or `assumed` so far, whenever that set has grown (the `proved` ones first, then all, then minimised:
     * [[search]]). A proof rests only on premises whose status came
     * from an earlier round, so no prop rests on itself, and a prop that is its own proof rests on nothing.
@@ -112,13 +134,13 @@ object Props extends Phase:
 
   private def retry(unit: CompilationUnit, pp: Pending, d: Decided, statuses: Map[String, PropStatus]): Decided =
     (pp.ob, d.result) match
-      case (Right(l), Result.Open(_, spent)) =>
+      case (Right(l), Result.Open(_, spent)) if !d.recorded =>
         val offered = l.premises.map(_.name).filter(n => statuses.get(n).exists(usable))
         if offered.isEmpty || offered == d.tried then d
         else
           val proved = offered.filter(n => statuses.get(n).contains(PropStatus.Proved))
           val (result, used) = search(unit, l, List(proved, offered).filter(_.nonEmpty).distinct, spent)
-          d.copy(recorded = false, result = result, used = used, tried = offered)
+          d.copy(result = result, used = used, tried = offered)
       case _ => d
 
   private def usable(s: PropStatus): Boolean = s == PropStatus.Proved || s == PropStatus.Assumed

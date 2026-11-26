@@ -14,10 +14,16 @@ class PropsLockSuite extends munit.FunSuite:
     if Files.exists(d) then scala.util.Using.resource(Files.list(d))(_.forEach(f => Files.delete(f)))
     Files.createDirectories(d)
 
-  private def compile(file: Path, props: List[String], steps: Long = Prover.defaultBudget): CompilationUnit =
+  private def compile(
+      file: Path,
+      props: List[String],
+      prover: (Obligation, Long) => Result = Prover.prove,
+      steps: Long = Prover.defaultBudget
+  ): CompilationUnit =
     val code = ("cap Checked:" :: props.map("    " + _)).mkString("", "\n", "\nfn main() -> () = ()\n")
     val _ = Files.writeString(file, code)
-    val unit = Compiler.compile(CompilationUnit(SourceFile.fromPath(file.toString), proverSteps = steps))
+    val unit =
+      Compiler.compile(CompilationUnit(SourceFile.fromPath(file.toString), proverSteps = steps, prover = prover))
     PropsLock.record(unit)
 
   private val fits = "prop fits: forall (x: u8) suchThat x <= 150 -> x + 100 <= 255"
@@ -25,6 +31,15 @@ class PropsLockSuite extends munit.FunSuite:
   private val ofSelf = "prop ofSelf: forall (s: Self) -> true"
 
   private def recorded(unit: CompilationUnit) = unit.props.map(v => v.name -> v.recorded)
+
+  /** What `run` gives with a prover that counts its calls, and the count. */
+  private def counted(run: ((Obligation, Long) => Result) => CompilationUnit): (CompilationUnit, Int) =
+    val calls = java.util.concurrent.atomic.AtomicInteger()
+    val unit = run((ob, budget) =>
+      val _ = calls.incrementAndGet()
+      Prover.prove(ob, budget)
+    )
+    (unit, calls.get)
 
   /** The lines of the lock's section whose header starts with `header`, the header first. */
   private def section(lock: Path, header: String = "# props.lock:"): List[String] =
@@ -85,7 +100,7 @@ class PropsLockSuite extends munit.FunSuite:
     assert(failed.hasErrors && many.size == 1 && many.head.split(" ")(1) == "failed", many)
     assert(!many.head.contains("counterexample"), many)
 
-  test("a prop proved from premises is recorded with `rests on` and their names, and is proved again"):
+  test("every line but a failed one is read back without the prover; `assume` on a premise changes every key"):
     val file = dir("premises").resolve("a.fixed")
     val props = List(
       "fn size -> u64",
@@ -93,7 +108,8 @@ class PropsLockSuite extends munit.FunSuite:
       "prop one: forall (s: Self) -> s.size >= 1",
       "prop refl: forall (s: Self) -> s.size == s.size",
       "prop arith: forall (x: u8) -> x <= 255",
-      "prop big: forall (s: Self) -> s.size > 5"
+      "prop big: forall (s: Self) -> s.size > 5",
+      "prop bad: forall (x: u8) -> x < 10"
     )
     val first = compile(file, props)
     assertEquals(first.props.map(v => v.name -> v.status).toMap.apply("Checked.one"), PropStatus.Assumed)
@@ -102,28 +118,32 @@ class PropsLockSuite extends munit.FunSuite:
       one.size == 1 && one.head.split(" ")(1) == "assumed" && one.head.endsWith(" rests on Checked.pos"),
       one
     )
-    val second = compile(file, props)
-    val taken = Set("Checked.refl", "Checked.arith")
-    assertEquals(
-      recorded(second).filter(_._2).map(_._1).toSet,
-      taken,
-      "an open prop with a candidate premise is proved again"
-    )
-    assertEquals(second.props, first.props.map(v => v.copy(recorded = taken(v.name))))
+    val (second, calls) = counted(compile(file, props, _))
+    assertEquals(calls, 1, "only the failed prop is proved again")
+    assertEquals(recorded(second).filterNot(_._2).map(_._1), List("Checked.bad"))
+    assertEquals(second.props, first.props.map(v => v.copy(recorded = v.name != "Checked.bad")))
 
-    /** Even a `proved` line that rests on premises is proved again: the premises' statuses may have changed. */
+    val plain = compile(file, props.map(_.replace("assume prop pos", "prop pos")))
+    val (before, after) = (first.props.map(v => v.name -> v).toMap, plain.props.map(v => v.name -> v).toMap)
+    assert(before.keySet.forall(n => after(n).key != before(n).key && !after(n).recorded), after)
+    assertEquals((after("Checked.pos").status, after("Checked.one").status), (PropStatus.Open, PropStatus.Open))
+
+    /** A lock that lacks one prop's line is not read at all: the results are those of a compile without it. */
     val lock = file.resolveSibling("props.lock")
-    val edited = Files.readString(lock).linesIterator.map(l =>
-      if l.startsWith("a.fixed:Checked.one ") then l.replace(" assumed ", " proved ") else l
-    )
-    val _ = Files.writeString(lock, edited.mkString("", "\n", "\n"))
-    assertEquals(recorded(compile(file, props)).toMap.apply("Checked.one"), false)
+    val _ = compile(file, props)
+    val text = Files.readString(lock)
+    val _ = Files.writeString(lock, text.linesIterator.filterNot(_.startsWith("a.fixed:Checked.big ")).mkString("\n"))
+    val partial = compile(file, props)
+    val _ = Files.delete(lock)
+    val fresh = compile(file, props)
+    assert(partial.props.forall(!_.recorded), partial.props)
+    assertEquals(partial.props, fresh.props)
 
-  test("editing a prop's body invalidates its line; another budget invalidates every line"):
+  test("editing a prop's body invalidates every line of its file, and so does another budget"):
     val file = dir("edit").resolve("a.fixed")
     val _ = compile(file, List(fits, small))
     val edited = compile(file, List(fits.replace("150", "155"), small))
-    assertEquals(recorded(edited), List("Checked.fits" -> false, "Checked.small" -> true))
+    assertEquals(recorded(edited), List("Checked.fits" -> false, "Checked.small" -> false))
     val budget = compile(file, List(fits.replace("150", "155"), small), steps = 5000)
     assertEquals(recorded(budget).map(_._2), List(false, false))
     assert(Files.readString(file.resolveSibling("props.lock")).contains(" 5000"))
@@ -156,13 +176,8 @@ class PropsLockSuite extends munit.FunSuite:
   /** `code` compiled from `file` with `steps`, recorded; and the number of times it called the prover. */
   private def compileCounting(file: Path, code: String, steps: Long = Prover.defaultBudget): (CompilationUnit, Int) =
     val _ = Files.writeString(file, code)
-    val calls = java.util.concurrent.atomic.AtomicInteger()
-    val counting = (ob: Obligation, budget: Long) =>
-      val _ = calls.incrementAndGet()
-      Prover.prove(ob, budget)
     val source = SourceFile.fromPath(file.toString)
-    val unit = PropsLock.record(Compiler.compile(CompilationUnit(source, proverSteps = steps, prover = counting)))
-    (unit, calls.get)
+    counted(p => PropsLock.record(Compiler.compile(CompilationUnit(source, proverSteps = steps, prover = p))))
 
   /** Each checked operation's decision, by position: its checks of Overflow and DivideByZero. */
   private def rows(unit: CompilationUnit): List[(Int, Boolean, Boolean)] =

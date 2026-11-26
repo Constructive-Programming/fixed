@@ -16,17 +16,17 @@ import fixed.util.SourceFile
   * One line per prop, sorted by name: the source file and the prop's qualified name, its status (`proved`, `assumed`,
   * `open` or `failed`), the steps used, its key, the prover's version, the budget, and the reason of an open result;
   * a prop proved from premises (Rule P7.2) has `rests on` and their names instead, whatever its status after
-  * weakening. Only `proved` and `open` lines are taken from the lock, and not one that `rests on` premises, since the
-  * premises' statuses may have changed; a `failed` or `assumed` line is proved again, so a failed prop's `E102` is
-  * reported on each compile. `Props` takes an `open` line only for a prop with no candidate premise. Today a
-  * package is one source file, and several may share a directory, so one `props.lock` holds the lines of every file
-  * beside it, each name prefixed by its file.
+  * weakening. Where every prop of the file in the fragment has a line under its key, the prover's version and the
+  * budget, every line but a `failed` one is taken, with the premises it rests on, and is final; a `failed` line is
+  * proved again, so its `E102` is reported on each compile. Today a package is one source file, and several may share
+  * a directory, so one `props.lock` holds the lines of every file beside it, each name prefixed by its file.
   *
-  * The key of a prop in the fragment is a hash of its obligation: the binders with their types, the definedness goals,
-  * the body, every candidate premise and the data types' shapes, which is everything the prover sees; the prover's
-  * version (which also names the version of the translation in `Prover`) and the budget are compared beside it. The
-  * fragment references no declaration's body, so no other hash enters. A prop outside the fragment has the key `-`: no
-  * prover call is saved for it. Lines this compile does not own, including ones it cannot read, are kept as they are.
+  * The key of a prop in the fragment is a hash of its name and of every prop of its file: each one's name, whether it
+  * is written with `assume`, and its obligation (the binders with their types, the definedness goals, the body, every
+  * candidate premise and the data types' shapes, which is everything the prover sees) or the reason it is outside the
+  * fragment (`Props.lockKeys`); the prover's version (which also names the version of the translation in `Prover`) and
+  * the budget are compared beside it. The fragment references no declaration's body, so no other hash enters. A prop
+  * outside the fragment has the key `-`: no prover call is saved for it. Lines this compile does not own, including ones it cannot read, are kept as they are.
   *
   * Two more sections follow (`spec/effects.md` Rule E3.6.e). One line per range goal of the file, by key: `goal`, the
   * source file, the key of its obligation, its status (`proved`, `refuted` or `open`), the steps used, the prover's
@@ -62,16 +62,19 @@ object PropsLock:
     case Result.Open(why, _)  => ("open", " " + why.replaceAll("\\s+", " "))
     case Result.Refuted(_, _) => ("failed", "")
 
-  /** The key of an obligation: its text hashed with SHA-256, cut to 128 bits. */
-  def key(ob: Obligation): String =
-    HexFormat.of.formatHex(MessageDigest.getInstance("SHA-256").digest(ob.toString.getBytes(UTF_8))).take(32)
+  /** The key of an obligation: its text hashed. */
+  def key(ob: Obligation): String = hash(ob.toString)
+
+  /** `text` hashed with SHA-256, cut to 128 bits. */
+  def hash(text: String): String =
+    HexFormat.of.formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(UTF_8))).take(32)
 
   /** The recorded results of `unit`'s props, by qualified name, for the prover's version and `budget`. */
-  def recorded(unit: CompilationUnit): Map[String, (String, Result)] =
+  def recorded(unit: CompilationUnit): Map[String, Entry] =
     val prefix = s"${fileOf(unit.source)}:"
     lines(unit.source).flatMap(parse).collect {
       case e if e.name.startsWith(prefix) && e.prover == Prover.version && e.budget == unit.proverSteps =>
-        e.name.stripPrefix(prefix) -> (e.key, e.result)
+        e.name.stripPrefix(prefix) -> e
     }.toMap
 
   /** The results of `source`'s range goals the lock records and a compile may take, by key. */
@@ -164,10 +167,12 @@ object PropsLock:
           n <- steps.toLongOption
           b <- budget.toLongOption
           reason = rest.mkString
-          r <- status match
-            case _ if reason.startsWith(restsOn) => None
-            case "proved"                        => Some(Result.Proved(n))
-            case "open"                          => Some(Result.Open(reason, n))
-            case _                               => None
-        yield Entry(name, PropStatus.of(r, assumed = false), r, key, prover, b)
+          (r, used) <- status match
+            case "failed"                        => Some((Result.Refuted(Map.empty, n), Nil))
+            case _ if reason.startsWith(restsOn) =>
+              Some((Result.Proved(n), reason.stripPrefix(restsOn).split(", ").toList))
+            case "proved"           => Some((Result.Proved(n), Nil))
+            case "open" | "assumed" => Some((Result.Open(reason, n), Nil))
+            case _                  => None
+        yield Entry(name, PropStatus.of(r, assumed = status == "assumed"), r, key, prover, b, used)
       case _ => None
