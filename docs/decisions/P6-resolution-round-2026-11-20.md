@@ -798,3 +798,33 @@ onto it under the nine points of 2026-11-25 (so `suchThat`, the generators, `imp
 props, enumeration inside the step budget, no reused rule number, prop bodies of quantity 0,
 positivity unwired all stand), and local `main` then moves to the result. The other session
 rebases onto that and no longer commits to `main` directly.
+
+**Integrated (2026-11-26, commits `3120545` to `91b7ee6`).** Taken from `38dec3d`: `assume prop`,
+`E100` for a prop outside its home (Rule P4.3.a), the statuses with `W108`, `W109`, and `E106`
+under `--require-proved` (class 20), the verdict line `props: P proved, A assumed, O open, F
+failed`, data values and `match` in the prover (Rule P7.2.a), premises (Rule P7.2), `assumed` and
+`rests on` lines in `props.lock`, the cardinality and positivity refinements (unwired). Prover
+version "+4". Not taken, by the nine points: the removal of `suchThat`, `implies` outside props,
+range goals in prop bodies, enumeration outside the budget, the retirement of class 19 and of the
+generators, the renumbering of rules.
+
+Unsound proofs of `38dec3d`, each reproduced as a false prop recorded `proved`, and corrected
+here (owner, 2026-11-26: "Correct any faults, soundness or otherwise, you encounter along the
+way"): two data binders of different types took each other's sort; another data type's invariant
+was read as one of the goal's type; a `bool` binder of a premise took the goal's constants (one
+case crashed the compiler); a constructor applied to an integer out of the field's range was
+read as a value of its type; props proved each other in a cycle, since the weakening of statuses
+began at `proved` (it is now a least fixed point: a prop is tried alone, then in rounds with only
+the premises already `proved` or `assumed`); two props of one name in one declaration shared a
+status (now `T003`). Quantified premises are replaced by instances at the goal's values (at most
+64): one probe ran out of memory before its budget. The coordinator's own probes (premise ranges,
+cycles, nested fields, recursive and uninhabited data, guards) found no false proof. The IR and
+the effect tables of the examples and of the 19 benchmark programs are unchanged. 812 tests pass;
+the 8 device tests and the 6 wasm tests did not run (the WASI SDK under `/tmp` is gone since the
+machine restarted).
+
+Author's choices that stand until the owner says otherwise: `==` and `<` on data values are
+uninterpreted predicates (so `d == d` stays open); a proof's status is the weakest of the
+premises it was given, not of those it used; an `assume prop` the prover refuted (`W109`) is
+still a premise and still in the facts lane; `assumed` and `rests on` lines are proved again on
+every compile; a prop in a nested `fn -> cap` is `E100`; a duplicate prop name is `T003`.
