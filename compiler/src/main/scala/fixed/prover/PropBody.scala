@@ -11,12 +11,13 @@ import fixed.prover.Props.{IntLiteral, comparison, leaf}
   * or an opaque type (`Self`, `Part`, a type parameter), each with an optional `suchThat` (read as an antecedent, Rule
   * P5.4.b), around an expression built from those binders, integer and `bool` literals, `+`, `-`, `*` (one side
   * constant), `/` and `%` (truncated toward zero), unary `-` on a signed type, `if`/`else`, `let` in a block,
-  * comparisons, `&&`, `||`, `!`, `implies`, uninterpreted calls on binders (`hash(a)`, `s.size`), data constructors and
-  * fields, and a `match` ([[PropMatch]]). A binder's sort is the type the typer recorded for it. An opaque or data binder
-  * is in the fragment only where the body uses it, and a comparison with an opaque or data value is an uninterpreted
-  * predicate, since that type's `==` and `<` are its own *(author's choice for data values)*. A prop body never runs
-  * (Rule P4.2): its integers are mathematical and no operation leaves a range; a `/` or `%` is defined where its divisor
-  * is not zero, and the prop is false where it divides by zero. `&&`, `||`, `implies` and `if` evaluate their right
+  * comparisons, `&&`, `||`, `!`, `implies`, uninterpreted calls on binders (`hash(a)`, `s.size`; integer terms with no
+  * range, in arithmetic too), data constructors and fields, and a `match` ([[PropMatch]]). A binder's sort is the type
+  * the typer recorded for it. An opaque or data binder is in the fragment only where the body uses it, and a comparison
+  * with an opaque or data value is an uninterpreted predicate, since that type's `==` and `<` are its own *(author's
+  * choice for data values)*. A prop body never runs (Rule P4.2): its integers are mathematical and no operation leaves a
+  * range; a `/` or `%` is defined where its divisor is not zero, and the prop is false where it divides by zero (left
+  * open, not refuted, where a call is in the obligation). `&&`, `||`, `implies` and `if` evaluate their right
   * operand or branch only when it decides (Rules P6.2, P6.2.a); a `let` is evaluated where it stands. The typer types
   * the body (`fixed.typer.PropTyper`); this object still checks the shapes it relies on: the operands of an operation or
   * comparison have one type, a literal fits it, and a comparison of literals alone is outside the fragment.
@@ -158,16 +159,10 @@ private[prover] object PropBody:
       case _: Trees.Apply | _: Trees.MethodCall => Some(e)
       case _                                    => None
 
-  /** Whether `e` mentions an uninterpreted call or an opaque binder, so it can only be compared as an integer term. */
-  private def isUninterpreted(e: Tree, env: Env): Boolean = e match
-    case Call(_)                  => true
-    case _: Trees.Ident           => abstractSort(e, env).isDefined
-    case Trees.BinOp(_, a, b, _)  => isUninterpreted(a, env) || isUninterpreted(b, env)
-    case Trees.UnaryOp(_, a, _)   => isUninterpreted(a, env)
-    case Trees.IfExpr(c, a, b, _) => isUninterpreted(c, env) || isUninterpreted(a, env) || isUninterpreted(b, env)
-    case _                        => false
-
-  /** The integer type of `e` where a binder fixes it, `None` for literals alone and uninterpreted terms. */
+  /** The integer type of `e` where a binder, a `match` or a call fixes it, `None` for literals alone and other
+    * uninterpreted terms. A `match`'s or a call's type is the one the typer recorded; it gives a call's result no range
+    * (Rule P4.2).
+    */
   private def intType(e: Tree, env: Env): Either[String, Option[VarType]] = e match
     case Trees.Ident(n, _) if env.nums.contains(n) => Right(Some(env.nums(n).t))
     case Trees.Ident(n, _)                         =>
@@ -176,14 +171,11 @@ private[prover] object PropBody:
         case Some(t: VarType)   => Right(Some(t))
         case Some(_)            => Right(None)
         case None               => Left(outside(e))
-    case Trees.BinOp(_, a, b, _)  => pairType(a, b, env)
-    case Trees.UnaryOp(_, a, _)   => intType(a, env)
-    case Trees.IfExpr(_, a, b, _) => pairType(a, b, env)
-    case m: Trees.MatchExpr       =>
-      env.sortOfTree(m) match
-        case Some(t: VarType) if t != VarType.Bool => Right(Some(t))
-        case _                                     => Right(None)
-    case _ => Right(None)
+    case Trees.BinOp(_, a, b, _)      => pairType(a, b, env)
+    case Trees.UnaryOp(_, a, _)       => intType(a, env)
+    case Trees.IfExpr(_, a, b, _)     => pairType(a, b, env)
+    case _: Trees.MatchExpr | Call(_) => Right(env.sortOfTree(e).collect { case t: VarType if t != VarType.Bool => t })
+    case _                            => Right(None)
 
   private def pairType(a: Tree, b: Tree, env: Env): Either[String, Option[VarType]] =
     unify(intType(a, env), intType(b, env))
@@ -233,7 +225,9 @@ private[prover] object PropBody:
         uninterpreted(app, env).map(v => Cond(Formula.Cmp(CmpOp.Eq, v, Term.Const(1)), ok))
       case _ => Left(outside(e))
 
-  /** A comparison: typed over the binders, or over uninterpreted integer terms where a binder fixes no type. */
+  /** A comparison: typed where a binder, a `match` or a call fixes an integer type, else over uninterpreted terms where
+    * one side is a call with no integer type (a `bool` result, or a type with no sort).
+    */
   private def compare(op: Trees.BinOperator, a: Tree, b: Tree, env: Env): Either[String, Cond] =
     unify(intType(a, env), intType(b, env)).flatMap { t =>
       abstractSort(a, env).orElse(abstractSort(b, env)) match
@@ -244,7 +238,7 @@ private[prover] object PropBody:
               for x <- num(a, typ, env); y <- num(b, typ, env)
               yield Cond(Formula.Cmp(comparison(op), x.value, y.value), Formula.And(x.wd, y.wd))
             case None =>
-              if isUninterpreted(a, env) || isUninterpreted(b, env) then
+              if Call.unapply(a).isDefined || Call.unapply(b).isDefined then
                 rawPair(a, b, env)(Formula.Cmp(comparison(op), _, _))
               else Left("a comparison of literals alone")
     }
@@ -348,9 +342,8 @@ private[prover] object PropBody:
         }
       case m: Trees.MatchExpr         => PropMatch.num(m, t, env)
       case Trees.Block(List(only), _) => num(only, t, env)
-      case Call(app)                  =>
-        for v <- uninterpreted(app, env) yield Num(v, ok)
-      case _ => Left(outside(e))
+      case Call(app)                  => uninterpreted(app, env).map(Num(_, ok))
+      case _                          => Left(outside(e))
 
   /** Both operands of a binary operation at type `t`. */
   private def operands(a: Tree, b: Tree, t: VarType, env: Env): Either[String, (Num, Num)] =

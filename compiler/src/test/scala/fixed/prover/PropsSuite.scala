@@ -367,6 +367,44 @@ class PropsSuite extends munit.FunSuite:
     assertEquals(st("D.dataEqTaut"), PropStatus.Proved, "a comparison of data values is in the fragment")
     assertEquals(vs("L.called").result, Result.Open("a call that returns a value of L is outside the fragment", 0))
 
+  test("Rule P4.2: arithmetic over call results with no typed binder is in the fragment, and gives a call no range"):
+    val code =
+      """fn g(d: E) -> u8 = 0
+        |fn p(d: E) -> bool = true
+        |fn size(d: E) -> u64 = 1
+        |data E:
+        |    E(k: u8)
+        |    prop plusZero: forall (d: E) -> g(d) + 0 == g(d)
+        |    prop plusOne: forall (d: E) -> g(d) + 1 == g(d)
+        |    prop mulDiv: forall (d: E) -> g(d) * 2 / 2 == g(d)
+        |    prop divZero: forall (d: E) -> g(d) / 0 == g(d) / 0
+        |    prop minusSelf: forall (d: E) -> g(d) - g(d) == 0
+        |    prop noRange: forall (d: E) -> g(d) <= 255
+        |    prop noWrap: forall (d: E) -> g(d) + 1 > g(d)
+        |    prop field: forall (d: E) -> d.k + 0 == d.k
+        |    prop ctorField: forall (x: u8) -> E.E(x).k + 0 == x
+        |    prop fieldRange: forall (d: E, z: u8) -> d.k + z >= z
+        |    prop letDivZero: forall (d: E) ->
+        |        let y = g(d) / 0
+        |        true
+        |    prop boolCall: forall (d: E) -> p(d) == p(d)
+        |    assume prop bigSize: forall (d: E) -> size(d) > 100
+        |    prop usesBig: forall (d: E) -> size(d) > 50
+        |    prop usesBigArith: forall (d: E) -> size(d) - 50 > 50
+        |""".stripMargin
+    val vs = verdictsOf(code)
+    val st = statusOf(vs)
+    val proved =
+      List("E.plusZero", "E.mulDiv", "E.minusSelf", "E.noWrap", "E.field", "E.ctorField", "E.fieldRange", "E.boolCall")
+    assertEquals(proved.map(st), proved.map(_ => PropStatus.Proved), vs)
+    val unproved = List("E.plusOne", "E.divZero", "E.noRange", "E.letDivZero")
+    assert(unproved.forall(n => st(n) != PropStatus.Proved), unproved.map(vs))
+    assertEquals((st("E.usesBig"), vs("E.usesBig").premises.contains("E.bigSize")), (PropStatus.Assumed, true))
+    assertEquals(
+      (st("E.usesBigArith"), vs("E.usesBigArith").premises.contains("E.bigSize")),
+      (PropStatus.Assumed, true)
+    )
+
   test("§4.5: a match that misses a case is T020 at the typer, and no prop reaches the prover"):
     val unit =
       compileCode("data D:\n    A\n    B\n    prop p: forall (d: D) ->\n        match d:\n            D.A => true\n")

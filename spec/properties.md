@@ -1,8 +1,10 @@
 # Fixed Properties
 
-**Status:** Draft v0.4.3
+**Status:** Draft v0.4.4
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-11-26
+
+**Changes from v0.4.3.** Rule P4.2: arithmetic over the results of calls is in the fragment with no typed binder (`g(d) + 0 == g(d)`), and a call's result has no range; a field read is the type's selector wherever it stands (Rule P7.2.a), in arithmetic too.
 
 **Changes from v0.4.2.** Rule P7.1, step 4, and §8 (owner's decision of 2026-11-26, "Both are error"): a counterexample to an `assume prop`, from the static prover or the falsifier, is `E102`, as for any prop; `W109` is retired. Rule P7.1.b: a refuted assumption is a `failed` line, and an `assumed` line no longer records a counterexample. §7.7: an `assumed` prop is one no verifier proved or refuted.
 
@@ -148,7 +150,7 @@ A prop body's effect row must be **empty**. Calls to effect operations (`Console
 
 Integer arithmetic in a prop body is written as anywhere else, and performs nothing (owner's decision of 2026-11-25, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-25, evening, point 8). A prop body has quantity 0 and never runs in the compiled program (§4.1). Typing it creates no range goal of `spec/effects.md` Rule E3.6.d and no line of the range section of `props.lock` (Rule P7.1.b). It performs no arithmetic effect. It gives no `T025` for constant arithmetic and no `E107` at a call of a function with a refined parameter. No call in it enters the rounds of `spec/effects.md` Rule E3.6.e.
 
-For the prover a prop body's integers are **mathematical**: `forall (x: u8) -> x + 1 > x` is proved, and a prop about overflow states its bounds (`forall (x: u8) -> x + 1 <= 255` is refuted at `x = 255`). A `/` or `%` truncates toward zero and is defined where its divisor is not zero; where a prop divides by zero it is false, and the counterexample says so *(author's choice)*. A comparison with a value of an opaque type (`Self`) is an uninterpreted predicate, since that type's `==` and `<` are its own.
+For the prover a prop body's integers are **mathematical**: `forall (x: u8) -> x + 1 > x` is proved, and a prop about overflow states its bounds (`forall (x: u8) -> x + 1 <= 255` is refuted at `x = 255`). A `/` or `%` truncates toward zero and is defined where its divisor is not zero; where a prop divides by zero it is false, and the counterexample says so *(author's choice)*. A comparison with a value of an opaque type (`Self`) is an uninterpreted predicate, since that type's `==` and `<` are its own. A call the prover does not look into (`g(d)`, `s.size`) is an integer term with no range, whether or not a binder of the comparison fixes the type: `g(d) + 0 == g(d)` and `g(d) + 1 > g(d)` are proved, `g(d) <= 255` is not, and `g(d) / 0 == g(d) / 0` is not proved: its divisor goal fails, but with a call in the obligation the prover has no counterexample it can check, so the prop stays open *(author's choice: the conservative reading, the same for a call next to a typed binder and for one alone)*. A field read keeps its field's range in arithmetic as in a comparison (Rule P7.2.a): `forall (d: E, z: u8) -> d.k + z >= z` is proved.
 
 A prop body is a statement about values, and its truth must not depend on a handler: the static prover sees no handler, and the program binary does not contain the body at all (§4.1), so an effect in it would have no meaning in either place. The typer enforces effect-row emptiness as a separate check for clearer error messages.
 
