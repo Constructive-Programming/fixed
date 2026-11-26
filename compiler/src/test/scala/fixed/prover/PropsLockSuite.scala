@@ -62,7 +62,7 @@ class PropsLockSuite extends munit.FunSuite:
     val _ = Files.writeString(file.resolveSibling("props.lock"), planted.mkString("", "\n", "\n"))
     assertEquals(compile(file, List(small, fits, ofSelf)).props(0).result, Result.Open("planted", 7))
 
-  test("an assumed prop is recorded with its status and what the prover found, and is never taken from the lock"):
+  test("an assumed prop is recorded with its status and the reason, a refuted one as failed; neither is taken back"):
     val file = dir("assumed").resolve("a.fixed")
     val props = List(
       "assume prop few: forall (x: u8) -> x < 10",
@@ -73,14 +73,13 @@ class PropsLockSuite extends munit.FunSuite:
     val lines = section(file.resolveSibling("props.lock")).tail
     assertEquals(
       lines.map(l => l.split(" ").take(2).mkString(" ")),
-      List("a.fixed:Checked.easy proved", "a.fixed:Checked.few assumed", "a.fixed:Checked.none assumed")
+      List("a.fixed:Checked.easy proved", "a.fixed:Checked.few failed", "a.fixed:Checked.none assumed")
     )
-    assert(lines(1).endsWith(" counterexample"), lines)
     assert(lines(2).endsWith(" binder s of a type outside the fragment"), lines)
     val second = compile(file, props)
     assertEquals(recorded(second), List("Checked.few" -> false, "Checked.none" -> false, "Checked.easy" -> true))
     assertEquals(second.props.map(_.status), first.props.map(_.status))
-    assertEquals(second.diagnostics.map(_.code), List(DiagCode.W109, DiagCode.W108), "W108 also from the lock")
+    assertEquals(second.diagnostics.map(_.code), List(DiagCode.E102, DiagCode.W108), "W108 also from the lock")
     val failed = compile(file, List("prop many: forall (x: u8) -> x < 10"))
     val many = section(file.resolveSibling("props.lock")).tail.filter(_.startsWith("a.fixed:Checked.many "))
     assert(failed.hasErrors && many.size == 1 && many.head.split(" ")(1) == "failed", many)

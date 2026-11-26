@@ -5,9 +5,9 @@ import fixed.ast.{Tree, Trees}
 import fixed.core.Phase
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
-/** The status of a prop (`spec/properties.md` Rule P7.7): `Proved`; `Assumed`, written with `assume` and not proved;
-  * `Open`, undecided; or `Failed`, refuted without `assume` (`E102`). Open and failed are not statuses in the spec's
-  * sense, but the verdict line counts them (Rule P7.7.b).
+/** The status of a prop (`spec/properties.md` Rule P7.7): `Proved`; `Assumed`, written with `assume` and neither
+  * proved nor refuted; `Open`, undecided; or `Failed`, refuted, with `assume` or without (`E102`). Open and failed are
+  * not statuses in the spec's sense, but the verdict line counts them (Rule P7.7.b).
   */
 enum PropStatus:
   case Proved, Assumed, Open, Failed
@@ -19,14 +19,14 @@ object PropStatus:
   /** The status a prover result gives a prop, written with `assume` or not. */
   def of(result: Result, assumed: Boolean): PropStatus = result match
     case _: Result.Proved  => Proved
-    case _ if assumed      => Assumed
     case _: Result.Refuted => Failed
+    case _ if assumed      => Assumed
     case _: Result.Open    => Open
 
 /** What the static prover made of one prop: its qualified name, where it is declared, the result, the key of its line
   * in `props.lock`, whether the result was read from there instead of proved, whether it is written with `assume`, its
   * status, and the premises its obligation carries (Rule P7.2). A prop outside the fragment is `Open` with the reason
-  * and no step; a `Refuted` one is `E102`, or `W109` when it is assumed.
+  * and no step; a `Refuted` one is `E102`, written with `assume` or not.
   */
 final case class PropVerdict(
     name: String,
@@ -209,8 +209,8 @@ object Props extends Phase:
     }
     counterexample(v, ob).toList ++ unnecessary ++ unproved
 
-  /** A refuted prop's counterexample (Rule P8.4), and whether it divides by zero: `E102`, or `W109` when the prop is
-    * assumed, which stays `assumed` (Rule P7.1, step 4).
+  /** A refuted prop's counterexample (Rule P8.4), and whether it divides by zero: `E102`, for an `assume prop` too
+    * (Rule P7.1, step 4).
     */
   private def counterexample(v: PropVerdict, ob: Either[String, (Obligation, Formula)]): Option[Diagnostic] =
     (v.result, ob) match
@@ -218,9 +218,5 @@ object Props extends Phase:
         val shown = o.vars.map((n, t) => s"$n = ${if t == VarType.Bool then values(n) == 1 else values(n)}")
         val why = if Obligation.eval(ranges, values) then "" else " (a division by zero)"
         val inputs = s"${shown.mkString(", ")}$why"
-        Some(
-          if v.status == PropStatus.Assumed then
-            Diagnostic(Severity.Warning, DiagCode.W109, v.span, s"assumed prop ${v.name} has a counterexample: $inputs")
-          else Diagnostic(Severity.Error, DiagCode.E102, v.span, s"prop failed: ${v.name}; counterexample: $inputs")
-        )
+        Some(Diagnostic(Severity.Error, DiagCode.E102, v.span, s"prop failed: ${v.name}; counterexample: $inputs"))
       case _ => None

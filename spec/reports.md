@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.14
+**Status:** Draft v0.2.15
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-11-26
+
+**Changes from v0.2.14.** Rule RP5.5: `W109` is retired (a counterexample to an `assume prop` is `E102`, owner's decision of 2026-11-26); its number is never reused.
 
 **Changes from v0.2.13.** Rule RP4.1.b: a finite power is exact up to a printable size; Rule RP4.1.c: a recursive step multiplies the base variants' count by its tier (from the other session's commit `38dec3d`).
 
@@ -323,10 +325,10 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W081` | an unused declared effect | `E081` | `spec/effects.md` Rule E3.6.e.3 |
 | `W092` | an unreachable `match` case, handler clause or `return(…)` clause | `E092` | `spec/pattern_matching.md` Rule M7.1, `spec/effects.md` §5.3 |
 | `W108` | an `assume prop` the static prover proves, so `assume` is unnecessary | — | `spec/properties.md` Rule P7.1, step 4 |
-| `W109` | an `assume prop` with a counterexample; the prop stays `assumed` | — | `spec/properties.md` Rules P7.1, step 4, and P7.7 |
+| `W109` | *retired* (2026-11-26): a counterexample to an `assume prop` is `E102`; the number is never reused | — | `spec/properties.md` Rule P7.1, step 4 |
 | `W111` | a `clone` not needed | — | `spec/memory_management.md` Rule MM5.5.a |
 
-The specs name further `W` codes that the compiler does not report yet: `W060`, `W087`, `W106`, `W110`, `W120`. The falsifier, not built, would also report `W109` (`spec/properties.md` Rule P7.1, step 4).
+The specs name further `W` codes that the compiler does not report yet: `W060`, `W087`, `W106`, `W110`, `W120`.
 
 ## 6. Open questions
 

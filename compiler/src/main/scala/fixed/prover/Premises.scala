@@ -102,8 +102,8 @@ private[prover] object Premises:
     }
 
   /** The status of each prop by name (Rule P7.7): the weakest of its own result and of every premise its proof rests
-    * on, in the order open < `assumed` < `proved`; an `assume prop` is never below `assumed`. The least fixed point, so
-    * that props that would rest on each other prove nothing of each other.
+    * on, in the order open < `assumed` < `proved`; an `assume prop` is never below `assumed` unless it is refuted
+    * (`failed`). The least fixed point, so that props that would rest on each other prove nothing of each other.
     */
   def weaken(props: List[(String, Boolean, Result, List[String])]): Map[String, PropStatus] =
     val own = props.map((n, assumed, r, _) => n -> PropStatus.of(r, assumed)).toMap

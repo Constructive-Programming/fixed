@@ -14,12 +14,11 @@ import fixed.util.SourceFile
 /** The record of statuses, `props.lock` (`spec/properties.md` Rule P7.1.b), beside the source file.
   *
   * One line per prop, sorted by name: the source file and the prop's qualified name, its status (`proved`, `assumed`,
-  * `open` or `failed`), the steps used, its key, the prover's version, the budget, and for an open or assumed prop
-  * what the prover found (the reason it is open, or `counterexample`); a prop proved from premises (Rule P7.2) has
-  * `rests on` and their names instead, whatever its status after weakening. Only `proved` and `open` lines are taken
-  * from the lock, and not one that `rests on` premises, since the premises' statuses may have changed; a `failed` or
-  * `assumed` line is proved again, so its `E102` or `W109` is reported on each compile. `Props` takes an `open` line
-  * only for a prop with no candidate premise. Today a
+  * `open` or `failed`), the steps used, its key, the prover's version, the budget, and the reason of an open result;
+  * a prop proved from premises (Rule P7.2) has `rests on` and their names instead, whatever its status after
+  * weakening. Only `proved` and `open` lines are taken from the lock, and not one that `rests on` premises, since the
+  * premises' statuses may have changed; a `failed` or `assumed` line is proved again, so a failed prop's `E102` is
+  * reported on each compile. `Props` takes an `open` line only for a prop with no candidate premise. Today a
   * package is one source file, and several may share a directory, so one `props.lock` holds the lines of every file
   * beside it, each name prefixed by its file.
   *
@@ -49,10 +48,9 @@ object PropsLock:
   ):
     def line: String =
       val found = result match
-        case _ if used.nonEmpty                                   => used.mkString(s" $restsOn", ", ", "")
-        case Result.Refuted(_, _) if status == PropStatus.Assumed => " counterexample"
-        case Result.Open(why, _)                                  => " " + why.replaceAll("\\s+", " ")
-        case _                                                    => ""
+        case _ if used.nonEmpty  => used.mkString(s" $restsOn", ", ", "")
+        case Result.Open(why, _) => " " + why.replaceAll("\\s+", " ")
+        case _                   => ""
       s"$name ${status.word} ${result.steps} $key $prover $budget$found"
 
   /** The reason column of a prop proved from premises, before their names. */

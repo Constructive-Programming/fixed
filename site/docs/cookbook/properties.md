@@ -18,8 +18,9 @@ are `proved` or `assumed`; a prop proved from an `assumed` one is
 `assumed` itself. Such a prop is `proved`,
 fails with `error[E102]` and a counterexample, or stays open; every
 other prop stays open. A prop written `assume prop` is `assumed`
-unless the prover proves it (`warning[W108]`); a counterexample to it
-is `warning[W109]`, and it stays `assumed`. `--require-proved` makes
+unless the prover proves it (`warning[W108]`) or refutes it: a
+counterexample is `error[E102]` and the prop is `failed`, as for any
+prop. `--require-proved` makes
 every assumed or open prop `error[E106]`, and each build reports
 `props: P proved, A assumed, O open, F failed`. A prop body never
 runs, so its integers are mathematical: `forall (x: u8) -> x + 1 > x`

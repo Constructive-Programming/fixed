@@ -170,7 +170,7 @@ class PropsSuite extends munit.FunSuite:
     assertEquals(fixed.Main.props(passed), "props: 2 proved, 0 assumed, 0 open, 0 failed")
 
   test(
-    "Rule P7.1, step 4: `assume prop` is assumed when open or refuted (W109), proved with W108; E106 under --require-proved"
+    "Rule P7.1, step 4: `assume prop` is assumed when open, E102 when refuted, W108 when proved; E106 under --require-proved"
   ):
     val props = List(
       "assume prop openAssume: forall (s: Self) -> true",
@@ -184,7 +184,7 @@ class PropsSuite extends munit.FunSuite:
       List(
         "openAssume" -> PropStatus.Assumed,
         "provedAssume" -> PropStatus.Proved,
-        "refutedAssume" -> PropStatus.Assumed,
+        "refutedAssume" -> PropStatus.Failed,
         "plain" -> PropStatus.Open
       )
     )
@@ -192,24 +192,35 @@ class PropsSuite extends munit.FunSuite:
       unit.diagnostics.map(d => (d.code, d.message)),
       List(
         (DiagCode.W108, "prop Checked.provedAssume is proved; `assume` is unnecessary"),
-        (DiagCode.W109, "assumed prop Checked.refutedAssume has a counterexample: x = 255")
+        (DiagCode.E102, "prop failed: Checked.refutedAssume; counterexample: x = 255")
       )
     )
-    assert(!unit.hasErrors && unit.quantities.isDefined, "an assumed counterexample is a warning")
-    assertEquals(fixed.Main.props(unit), "props: 1 proved, 2 assumed, 1 open, 0 failed")
-    val strict = compile(props :+ "prop bad: forall (x: u8) -> x < 10", requireProved = true)
+    assert(unit.quantities.isEmpty, "a counterexample to an assumption stops the compile")
+    assertEquals(fixed.Main.exitCode(unit.diagnostics), 11, "Rule RP5.5: class 11, as for a plain prop")
+    assertEquals(fixed.Main.props(unit), "props: 1 proved, 1 assumed, 1 open, 1 failed")
+    val strict = compile(props, requireProved = true)
     assertEquals(
       strict.diagnostics.filter(_.code == DiagCode.E106).map(_.message),
       List(
         "prop Checked.openAssume is not proved (status: assumed)",
-        "prop Checked.refutedAssume is not proved (status: assumed)",
         "prop Checked.plain is not proved (status: open)"
+      ),
+      "a refuted assumption is E102, never E106"
+    )
+    assert(strict.diagnostics.exists(_.code == DiagCode.W108), "W108 stays beside E106")
+    assertEquals(fixed.Main.exitCode(strict.diagnostics), 11, "Rule RP5.5: class 11 ranks before class 20")
+
+  test("Rule P7.1, step 4: a refuted `assume prop` is failed and weakens what rests on it as any failed prop"):
+    val st = Premises.weaken(
+      List(
+        ("A.false1", true, Result.Refuted(Map("x" -> 255), 1), Nil),
+        ("A.fromFalse", false, Result.Proved(1), List("A.false1")),
+        ("A.assumedFromFalse", true, Result.Proved(1), List("A.false1"))
       )
     )
-    assert(strict.diagnostics.exists(_.code == DiagCode.E102), "a failed prop is E102, never E106")
-    assert(strict.diagnostics.exists(_.code == DiagCode.W108), "W108 and W109 stay beside E106")
-    assert(strict.diagnostics.exists(_.code == DiagCode.W109))
-    assertEquals(fixed.Main.exitCode(strict.diagnostics), 11, "Rule RP5.5: class 11 ranks before class 20")
+    assertEquals(st("A.false1"), PropStatus.Failed)
+    assertEquals(st("A.fromFalse"), PropStatus.Open, "a proof resting on a refuted assumption proves nothing")
+    assertEquals(st("A.assumedFromFalse"), PropStatus.Assumed, "an `assume prop` stays assumed by its own `assume`")
 
   test("Rule P4.2: division and modulo in props truncate toward zero and are defined where the divisor is not zero"):
     val r = results(
