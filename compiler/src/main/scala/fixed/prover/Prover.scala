@@ -200,9 +200,9 @@ object Prover:
       case Right(c)     => search(g, c, theory)
 
   /** The obligation as a claim: the ranges of its finite variables and of the integer fields of its data values, then
-    * its hypotheses, implying its goal, under a universal quantifier over its data values. A field of a constructor
-    * applied in the prop gets no range: the prop's integers are mathematical, and the constructor's arguments may lie
-    * outside the field's type.
+    * its hypotheses with the ranges of its calls ([[withCallRanges]]), implying its goal, under a universal quantifier
+    * over its data values. A field of a constructor applied in the prop gets no range: the prop's integers are
+    * mathematical, and the constructor's arguments may lie outside the field's type.
     */
   private def claim(ob: Obligation, tr: Translation): Either[String, IFormula] =
     val ranges = ob.vars.collect { case (n, t: VarType) => inRange(tr.env(n), t) }
@@ -211,13 +211,32 @@ object Prover:
     }
     for
       fieldRanges <- all(fields)
-      hyps <- all(ob.hypotheses.map(hypothesis(_, ob, tr))).map(fieldRanges ++ _)
+      hyps <- all(withCallRanges(ob).map(hypothesis(_, ob, tr))).map(fieldRanges ++ _)
       goal <- formula(ob.goal, tr)
       body = (ranges ++ hyps).foldLeft[IFormula](IBoolLit(true))(_ & _) ==> goal
       data = ob.vars.collect { case (n, Sort.Data(_)) => tr.env(n) }.collect { case v: ISortedVariable => v }
     yield data.foldLeft(body)((f, v) => ISortedQuantified(Quantifier.ALL, v.sort, f))
 
   private def inRange(c: ITerm, t: VarType): IFormula = c >= lit(t.lo) & c <= lit(t.hi)
+
+  /** `ob`'s hypotheses with the range of every call with a declared integer result type (owner's decision of
+    * 2026-11-26): beside the goal and the other hypotheses for the calls they name, and inside a premise for the calls
+    * its body names, so that each instance carries them. A function whose calls disagree on the range gets none.
+    */
+  private def withCallRanges(ob: Obligation): List[Formula] =
+    val agreed = (ob.goal :: ob.hypotheses).flatMap(formulaTerms).collect { case a: Term.App =>
+      (a.fn, a.args.size) -> a.range
+    }.groupMapReduce(_._1)(_._2)((x, y) => if x == y then x else None)
+    def ranges(f: Formula): List[Formula] =
+      for
+        case a: Term.App <- formulaTerms(f).distinct
+        t <- agreed((a.fn, a.args.size))
+      yield Formula.And(Formula.Cmp(CmpOp.Ge, a, Term.Const(t.lo)), Formula.Cmp(CmpOp.Le, a, Term.Const(t.hi)))
+    val inPremises = ob.hypotheses.map {
+      case Formula.All(binders, body) => Formula.All(binders, ranges(body).foldRight(body)(Formula.And(_, _)))
+      case other                      => other
+    }
+    inPremises ++ (ob.goal :: ob.hypotheses.filterNot(isPremise)).flatMap(ranges)
 
   /** A hypothesis: a premise over its own binders, anything else as it stands. */
   private def hypothesis(f: Formula, ob: Obligation, tr: Translation): Either[String, IFormula] =
@@ -307,7 +326,7 @@ object Prover:
   private def subterms(t: Term): List[Term] = t ::
     (t match
       case Term.Ite(c, a, b)           => formulaTerms(c) ++ subterms(a) ++ subterms(b)
-      case Term.App(_, args)           => args.flatMap(subterms)
+      case Term.App(_, args, _)        => args.flatMap(subterms)
       case Term.Ctor(_, _, args)       => args.flatMap(subterms)
       case Term.Field(_, _, _, arg)    => subterms(arg)
       case Term.Var(_) | Term.Const(_) => Nil
@@ -414,7 +433,7 @@ object Prover:
   /** Every uninterpreted function `ob` mentions, as the partial functions the encoder handles. */
   private def functionTable(ob: Obligation)
       : FunctionTable = (ob.goal :: ob.hypotheses).flatMap(formulaTerms).foldLeft(Map.empty[(String, Int), IFunction]) {
-    case (acc, Term.App(fn, args)) if !acc.contains((fn, args.size)) =>
+    case (acc, Term.App(fn, args, _)) if !acc.contains((fn, args.size)) =>
       acc.updated((fn, args.size), new IFunction(fn, args.size, true, false))
     case (acc, _) => acc
   }
@@ -438,7 +457,7 @@ object Prover:
         x <- term(a, tr)
         y <- term(b, tr)
       yield ITermITE(p, x, y)
-    case Term.App(fn, args)     => applied(tr.functions.get((fn, args.size)), s"function $fn", args, tr)
+    case Term.App(fn, args, _)  => applied(tr.functions.get((fn, args.size)), s"function $fn", args, tr)
     case Term.Ctor(d, v, args)  => applied(tr.data.ctors.get((d, v)), s"constructor $v of $d", args, tr)
     case Term.Field(d, v, f, a) => applied(tr.data.selectors.get((d, v, f)), s"field $f of $v", List(a), tr)
 

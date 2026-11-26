@@ -367,7 +367,7 @@ class PropsSuite extends munit.FunSuite:
     assertEquals(st("D.dataEqTaut"), PropStatus.Proved, "a comparison of data values is in the fragment")
     assertEquals(vs("L.called").result, Result.Open("a call that returns a value of L is outside the fragment", 0))
 
-  test("Rule P4.2: arithmetic over call results with no typed binder is in the fragment, and gives a call no range"):
+  test("Rule P4.2: arithmetic over call results with no typed binder is in the fragment"):
     val code =
       """fn g(d: E) -> u8 = 0
         |fn p(d: E) -> bool = true
@@ -379,7 +379,6 @@ class PropsSuite extends munit.FunSuite:
         |    prop mulDiv: forall (d: E) -> g(d) * 2 / 2 == g(d)
         |    prop divZero: forall (d: E) -> g(d) / 0 == g(d) / 0
         |    prop minusSelf: forall (d: E) -> g(d) - g(d) == 0
-        |    prop noRange: forall (d: E) -> g(d) <= 255
         |    prop noWrap: forall (d: E) -> g(d) + 1 > g(d)
         |    prop field: forall (d: E) -> d.k + 0 == d.k
         |    prop ctorField: forall (x: u8) -> E.E(x).k + 0 == x
@@ -397,13 +396,68 @@ class PropsSuite extends munit.FunSuite:
     val proved =
       List("E.plusZero", "E.mulDiv", "E.minusSelf", "E.noWrap", "E.field", "E.ctorField", "E.fieldRange", "E.boolCall")
     assertEquals(proved.map(st), proved.map(_ => PropStatus.Proved), vs)
-    val unproved = List("E.plusOne", "E.divZero", "E.noRange", "E.letDivZero")
+    val unproved = List("E.plusOne", "E.divZero", "E.letDivZero")
     assert(unproved.forall(n => st(n) != PropStatus.Proved), unproved.map(vs))
     assertEquals((st("E.usesBig"), vs("E.usesBig").premises.contains("E.bigSize")), (PropStatus.Assumed, true))
     assertEquals(
       (st("E.usesBigArith"), vs("E.usesBigArith").premises.contains("E.bigSize")),
       (PropStatus.Assumed, true)
     )
+
+  test("Rule P4.2: a call's result has the range of the integer type its callee declares, wherever the call stands"):
+    val code =
+      """fn g(d: E) -> u8 = 0
+        |fn h(d: E) -> i8 = 0
+        |fn k(d: E) -> u16 = 10
+        |fn m(d: E) -> u16 = 0
+        |cap Sized:
+        |    fn small -> u8
+        |    prop member: forall (s: Self) -> s.small <= 255
+        |    prop memberWrong: forall (s: Self) -> s.small < 255
+        |data E:
+        |    E(k: u8)
+        |    prop top: forall (d: E) -> g(d) <= 255
+        |    prop below: forall (d: E) -> g(d) < 255
+        |    prop nonNegative: forall (d: E) -> g(d) >= 0
+        |    prop signed: forall (d: E) -> h(d) >= 0
+        |    prop signedRange: forall (d: E) -> h(d) >= -128 && h(d) <= 127
+        |    prop sum: forall (d: E) -> g(d) + g(d) <= 255 + 255
+        |    prop sumWrong: forall (d: E) -> g(d) + g(d) <= 255 + 254
+        |    prop inLet: forall (d: E) ->
+        |        let y = g(d)
+        |        y <= 255
+        |    prop inArgument: forall (d: E) -> E.E(g(d)).k <= 255
+        |    assume prop link: forall (d: E) -> k(d) == m(d) + 10
+        |    prop viaLink: forall (d: E) -> k(d) >= 10
+        |""".stripMargin
+    val vs = verdictsOf(code)
+    val st = statusOf(vs)
+    val proved = List("Sized.member", "E.top", "E.nonNegative", "E.signedRange", "E.sum", "E.inLet", "E.inArgument")
+    assertEquals(proved.map(st), proved.map(_ => PropStatus.Proved), proved.map(vs))
+    val unproved = List("Sized.memberWrong", "E.below", "E.signed", "E.sumWrong")
+    assert(unproved.forall(n => st(n) != PropStatus.Proved), unproved.map(vs))
+    assertEquals(
+      (st("E.viaLink"), vs("E.viaLink").premises),
+      (PropStatus.Assumed, List("E.link")),
+      "the range of `m(d)`, named only in the premise's instance"
+    )
+    val hidden =
+      """fn f(d: E) -> u8 = 0
+        |fn get(i: u8) -> u8 = 0
+        |data E:
+        |    E(k: u8)
+        |fn r(f: (E) -> i64) -> cap of u8 =
+        |    prop param: forall (d: E) -> f(d) <= 255
+        |cap S:
+        |    fn get(i: u8) -> i64
+        |    prop member: forall (i: u8) -> get(i) <= 255
+        |E satisfies S:
+        |    fn get(i: u8) = 1000
+        |    prop satisfaction: forall (i: u8) -> get(i) <= 255
+        |""".stripMargin
+    val hv = verdictsOf(hidden)
+    val names = List("r.param", "S.member", "E.S.satisfaction")
+    assert(names.forall(n => hv(n).status != PropStatus.Proved), names.map(hv))
 
   test("§4.5: a match that misses a case is T020 at the typer, and no prop reaches the prover"):
     val unit =

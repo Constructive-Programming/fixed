@@ -70,8 +70,10 @@ enum Term:
   /** `if cond then thenBranch else elseBranch` over integers. */
   case Ite(cond: Formula, thenBranch: Term, elseBranch: Term)
 
-  /** An uninterpreted function application (`size(s)`, `hash(a)`). */
-  case App(fn: String, args: List[Term])
+  /** An uninterpreted function application (`size(s)`, `hash(a)`), with the range of its declared integer result
+    * type, if it has one.
+    */
+  case App(fn: String, args: List[Term], range: Option[VarType] = None)
 
   /** A data value built by the constructor `variant` of the data type `data`. */
   case Ctor(data: String, variant: String, args: List[Term])
@@ -145,8 +147,8 @@ object Obligation:
     case Term.Var(n)       => values.get(n)
     case Term.Const(v)     => Some(v)
     case Term.Ite(c, a, b) => evalFormula(c, values).flatMap(v => evalTerm(if v then a else b, values))
-    case Term.App(_, _) | _: Term.Ctor | _: Term.Field => None
-    case other                                         =>
+    case _: Term.App | _: Term.Ctor | _: Term.Field => None
+    case other                                      =>
       for
         (l, r) <- operands(other)
         v <- evalPair(l, r, values)(operation(other))
@@ -187,7 +189,7 @@ object Obligation:
     case Term.Div(a, b)         => Term.Div(renamed(a, r), renamed(b, r))
     case Term.Mod(a, b)         => Term.Mod(renamed(a, r), renamed(b, r))
     case Term.Ite(c, a, b)      => Term.Ite(renamed(c, r), renamed(a, r), renamed(b, r))
-    case Term.App(fn, args)     => Term.App(fn, args.map(renamed(_, r)))
+    case a: Term.App            => a.copy(args = a.args.map(renamed(_, r)))
     case Term.Ctor(d, v, as)    => Term.Ctor(d, v, as.map(renamed(_, r)))
     case Term.Field(d, v, f, a) => Term.Field(d, v, f, renamed(a, r))
 
@@ -209,7 +211,7 @@ object Obligation:
     case Term.Var(n)            => name(n)
     case Term.Const(v)          => v.toString
     case Term.Ite(c, a, b)      => s"(if ${show(c, name)}: ${show(a, name)} else: ${show(b, name)})"
-    case Term.App(fn, args)     => s"$fn(${args.map(show(_, name)).mkString(", ")})"
+    case Term.App(fn, args, _)  => s"$fn(${args.map(show(_, name)).mkString(", ")})"
     case Term.Ctor(_, v, as)    => s"$v(${as.map(show(_, name)).mkString(", ")})"
     case Term.Field(_, _, f, a) => s"${show(a, name)}.$f"
     case Term.Add(l, r)         => s"(${show(l, name)} + ${show(r, name)})"
@@ -303,7 +305,7 @@ object Obligation:
     case Term.Var(n)            => Set(n)
     case Term.Const(_)          => Set.empty
     case Term.Ite(c, a, b)      => names(c) ++ termNames(a) ++ termNames(b)
-    case Term.App(_, args)      => args.flatMap(termNames).toSet
+    case Term.App(_, args, _)   => args.flatMap(termNames).toSet
     case Term.Ctor(_, _, args)  => args.flatMap(termNames).toSet
     case Term.Field(_, _, _, a) => termNames(a)
     case other                  => operands(other).fold(Set.empty) { case (l, r) => termNames(l) ++ termNames(r) }
@@ -321,9 +323,9 @@ object Obligation:
     } && (ob.goal :: ob.hypotheses).forall(linear)
 
   private def linear(t: Term): Boolean = t match
-    case Term.Var(_) | Term.Const(_)                                          => true
-    case Term.Div(_, _) | Term.Mod(_, _) | Term.Ite(_, _, _) | Term.App(_, _) => false
-    case _: Term.Ctor | _: Term.Field                                         => false
+    case Term.Var(_) | Term.Const(_)                                       => true
+    case Term.Div(_, _) | Term.Mod(_, _) | Term.Ite(_, _, _) | _: Term.App => false
+    case _: Term.Ctor | _: Term.Field                                      => false
     case other => operands(other).fold(true) { case (l, r) => linear(l) && linear(r) }
 
   private def linear(f: Formula): Boolean = f match
@@ -343,10 +345,10 @@ object Obligation:
     } || (ob.goal :: ob.hypotheses).exists(applied)
 
   private def applied(t: Term): Boolean = t match
-    case Term.App(_, _) | _: Term.Ctor | _: Term.Field => true
-    case Term.Ite(c, a, b)                             => applied(c) || applied(a) || applied(b)
-    case Term.Var(_) | Term.Const(_)                   => false
-    case other                                         =>
+    case _: Term.App | _: Term.Ctor | _: Term.Field => true
+    case Term.Ite(c, a, b)                          => applied(c) || applied(a) || applied(b)
+    case Term.Var(_) | Term.Const(_)                => false
+    case other                                      =>
       operands(other) match
         case Some((l, r)) => applied(l) || applied(r)
         case None         => false

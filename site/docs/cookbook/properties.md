@@ -13,8 +13,8 @@ over `forall` binders of the integer types, `bool`, `Self` and `data`
 types: `+`, `-`, `*` by a constant, `/`, `%`, `if`, `let`, `implies`,
 `suchThat`, constructors, fields, `match`, and calls the prover does
 not look into, with arithmetic over them: `g(d) + 0 == g(d)` is
-proved, while `g(d) <= 255` is not, since a call's result has no
-range. The other props of the declaration, of the capabilities
+proved, and so is `g(d) <= 255` for `fn g(d: E) -> u8`, since a
+call's result has the range of its declared integer type. The other props of the declaration, of the capabilities
 it extends and of the data types it names are its premises, once they
 are `proved` or `assumed`; a proof keeps only the premises it needs (as far as its budget
 allows),

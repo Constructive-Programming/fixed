@@ -2,7 +2,10 @@ package fixed.prover
 
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
+import fixed.core.SymKind
+import fixed.core.Type.{ArrowType, PrimType}
 import fixed.prover.Props.{IntLiteral, comparison, leaf}
+import fixed.typer.Resolution
 
 /** A prop body as a formula (`spec/properties.md` Rules P4.2, P6.2): the fragment of the static prover, split from
   * [[Props]].
@@ -11,8 +14,8 @@ import fixed.prover.Props.{IntLiteral, comparison, leaf}
   * or an opaque type (`Self`, `Part`, a type parameter), each with an optional `suchThat` (read as an antecedent, Rule
   * P5.4.b), around an expression built from those binders, integer and `bool` literals, `+`, `-`, `*` (one side
   * constant), `/` and `%` (truncated toward zero), unary `-` on a signed type, `if`/`else`, `let` in a block,
-  * comparisons, `&&`, `||`, `!`, `implies`, uninterpreted calls on binders (`hash(a)`, `s.size`; integer terms with no
-  * range, in arithmetic too), data constructors and fields, and a `match` ([[PropMatch]]). A binder's sort is the type
+  * comparisons, `&&`, `||`, `!`, `implies`, uninterpreted calls on binders (`hash(a)`, `s.size`; integer terms, in
+  * arithmetic too, with the range a top-level `fn` or capability member declares, none otherwise: [[declaredRange]]), data constructors and fields, and a `match` ([[PropMatch]]). A binder's sort is the type
   * the typer recorded for it. An opaque or data binder is in the fragment only where the body uses it, and a comparison
   * with an opaque or data value is an uninterpreted predicate, since that type's `==` and `<` are its own *(author's
   * choice for data values)*. A prop body never runs (Rule P4.2): its integers are mathematical and no operation leaves a
@@ -160,8 +163,8 @@ private[prover] object PropBody:
       case _                                    => None
 
   /** The integer type of `e` where a binder, a `match` or a call fixes it, `None` for literals alone and other
-    * uninterpreted terms. A `match`'s or a call's type is the one the typer recorded; it gives a call's result no range
-    * (Rule P4.2).
+    * uninterpreted terms. A `match`'s or a call's type is the one the typer recorded; a call's range is set apart
+    * ([[declaredRange]], Rule P4.2).
     */
   private def intType(e: Tree, env: Env): Either[String, Option[VarType]] = e match
     case Trees.Ident(n, _) if env.nums.contains(n) => Right(Some(env.nums(n).t))
@@ -298,14 +301,28 @@ private[prover] object PropBody:
       case _                  =>
         e match
           case Trees.Apply(Trees.Ident(fn, _), args, _) =>
-            for xs <- Prover.all(args.map(raw(_, env))) yield Term.App(fn, xs)
+            for xs <- Prover.all(args.map(raw(_, env))) yield Term.App(fn, xs, declaredRange(e, env))
           case Trees.MethodCall(receiver, method, args, _) =>
             for
               target <- raw(receiver, env)
               sort <- receiverSort(receiver, env)
               operands <- Prover.all(args.getOrElse(Nil).map(raw(_, env)))
-            yield Term.App(s"$sort.$method", target :: operands)
+            yield Term.App(s"$sort.$method", target :: operands, declaredRange(e, env))
           case _ => Left(outside(e))
+
+  /** The range of the integer type a call's callee declares it returns (owner's decision of 2026-11-26): a top-level
+    * `fn`, or a capability's member; none for a type parameter, an opaque or data type, `bool`, or another callee.
+    * A refined result type has its base type's range only. The declared type must be the type the typer gave the call,
+    * so that a name the call does not reach (a parameter or a member that hides the top-level `fn`) lends no range.
+    */
+  private def declaredRange(e: Tree, env: Env): Option[VarType] =
+    val callee = e match
+      case Trees.Apply(Trees.Ident(fn, _), _, _) =>
+        env.unit.symbols.scopeFor(prelude = false).get(fn).filter(env.unit.symbols(_).kind == SymKind.Fn)
+      case m: Trees.MethodCall => env.unit.resolutionOf(m).collect { case Resolution.CapMember(_, member) => member }
+      case _                   => None
+    callee.map(env.unit.symbols(_).info).collect { case ArrowType(_, PrimType(name), _) => name }
+      .flatMap(VarType.integer).filter(t => env.sortOfTree(e).contains(t))
 
   /** The spelling of a member call's receiver's sort, or of its type. */
   private def receiverSort(receiver: Tree, env: Env): Either[String, String] =
