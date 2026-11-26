@@ -772,3 +772,7 @@ against this branch; the owner decides the integration one point at a time.
   the float code is a port of Go's `strconv` (BSD 3-clause, notice in
   `compiler/src/main/resources/runtime/LICENSE.go-strconv`), and nothing ships that notice with
   a program built for the GPU.
+- The property work of the other session is integrated under the nine points above (2026-11-26):
+  its three commits with what the owner did not adopt left out, prop bodies typed with quantity 0,
+  enumeration inside the step budget, the summary line with the failed count, prover version
+  "+3" with both `props.lock` files regenerated. Positivity and cardinality are in, unwired.
