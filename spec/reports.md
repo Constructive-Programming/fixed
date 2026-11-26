@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.13
+**Status:** Draft v0.2.14
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-11-26
+
+**Changes from v0.2.13.** Rule RP4.1.b: a finite power is exact up to a printable size; Rule RP4.1.c: a recursive step multiplies the base variants' count by its tier (from the other session's commit `38dec3d`).
 
 **Changes from v0.2.12.** Rule RP5.5: the props line counts the four statuses (`props: P proved, A assumed, O open, F failed`, `spec/properties.md` Rule P7.7.b); `W108` and `W109` join the table of warning codes; `E100` and `E106` are among the codes the compiler emits.
 
@@ -77,7 +79,7 @@ The falsifier (`fixed falsify`, `spec/properties.md` §8) may use region counter
 
 ### 4.1 The count (Rule RP4.1)
 
-The **cardinality** of a type is the number of values it has. For a finite type the count is exact. Above the finite tier the report gives a **structural estimate**, not a cardinal number: every countably infinite type has the same cardinality, so the count records how the space is built — a sum, a product, a power, or an unbounded number of factors — because that is what the report compares. The estimate is the four-term polynomial of Rule RP4.1.a.
+The **cardinality** of a type is the number of values it has. For a finite type the count is exact, up to the printable size of Rule RP4.1.b. Above the finite tier the report gives a **structural estimate**, not a cardinal number: every countably infinite type has the same cardinality, so the count records how the space is built — a sum, a product, a power, or an unbounded number of factors — because that is what the report compares. The estimate is the four-term polynomial of Rule RP4.1.a.
 
 - A sum adds: a `data` type's cardinality is the sum over its variants.
 - A product multiplies: a variant's cardinality is the product over its fields.
@@ -85,7 +87,7 @@ The **cardinality** of a type is the number of values it has. For a finite type 
 - A row adds outcomes to the result (owner's decision, fourth round of P6): `|A -> B with R| = (|B| + outcomes(R))^|A|`. `outcomes(R)` is the sum over the abortive effects of `R`, and an abortive effect counts the sum, over its operations, of the count of the operation's arguments, since a call that performs the operation ends with those values in place of a result. So `Diverge` gives 1 (the call may not return, `spec/type_system.md` Rule 7.4.h), `Overflow` 1 and `DivideByZero` 1 (the position is hidden from the program, `spec/effects.md` Rule E3.6.j), `Fail of E` gives `|E|`, and `Decode` gives `|u64|`, the offset its handler receives (`spec/stdlib.md` Rule S3.7.a). `bool -> bool` counts 4, and `bool -> bool with Diverge` counts 9. This is the **pure count** of the function: the total pure results, including the abortive outcomes, before any resumable effect is applied; `outcomes(R)` counts only the abortive effects. An effect removed by proof (`spec/effects.md` Rules E3.6.e to E3.6.e.3) is not in the row and adds nothing, so the count falls when an effect is proved away.
 - An effect adds to the result: `A -> B with Fail of E` counts as `A -> (B + E)`. A function whose row contains an effect with a resuming operation (`Console`) counts as `ε₀` times its pure count: the count of the same function type with the resumable effects removed from the row, abortive outcomes still included. Each resumable effect contributes a factor `ε₀`; since `ε₀ · ε₀ = ε₀`, the row contributes one such factor. So `bool -> bool with Console` is `4ε₀`, `bool -> bool with Console + Diverge` is `9ε₀`, and `String -> bool with Console` is `ε₀ · ω = ε₀`. A resuming operation may run and resume arbitrarily many times, so the handler's meaning is an unbounded sequence of pure results; that is the `ε₀` tier. The coefficient distinguishes functions whose pure count is finite. Where the pure count is infinite the coefficient is dropped and the function counts one `ε₀` (owner's decision, for now): this is a rule of this bullet, apart from the arithmetic of Rule RP4.1.b, where a product with `ε₀` keeps its coefficients.
 - `String` counts as `ω` (countably infinite).
-- A recursive type counts from its construction (Rule RP4.1.c): a productive recursion with a finite label space per step is `ω` (`Nat`), a product of two independent recursive values is `ωⁿ` (`(Nat, Nat)`), and a recursion whose depth multiplies an infinite label space is `ε₀` (`List of String`).
+- A recursive type counts from its construction (Rule RP4.1.c): the count of its base variants times `ω` for a productive recursion with a finite label space per step (`Nat` is `ω`), a product of two independent recursive values is `ωⁿ` (`(Nat, Nat)`), and a recursion whose depth multiplies an infinite label space is `ε₀` (`List of String`).
 - A refinement capability (`spec/type_system.md` §6.4) lowers the finite part when the prover can count its inhabitants: `u8 + between(0, 150)` is 151. Otherwise the count of the base type stands as an upper bound.
 
 The function bullet is exact as an expression; the tiers evaluate it structurally. Above the finite tier, `ω^ω` is the `ε₀` tier, not the cardinal `2^ℵ₀`: the report measures the space a finite program can build, not the set of all mathematical functions. Rule RP4.1.b gives the power rules.
@@ -153,6 +155,8 @@ Powers use the same table by repeated squaring on the four coordinates:
 - A mixed sum raised to a finite power is multiplied out with the table; do not select its highest tier. `(1 + ω)^2 = 1 + 2ω + ωⁿ`, which prints `ωⁿ + 2ω + 1`.
 - A power whose exponent is a finite bound the analysis cannot evaluate stays an expression with that bound; the report does not replace it with a guessed coefficient.
 
+A finite base greater than one raised to a finite exponent is multiplied out exactly while the result stays printable: under a fixed cap of 200,000 bits, about 60,000 decimal digits. Past the cap the power is reported at the `ω` tier, because the report is a structural scale and cannot print a number no reviewer can read *(author's choice: the cap and the tier it falls to)*.
+
 The arithmetic identities `b^0 = 1`, `b^1 = b`, `1^b = 1` and `0^b = 0` (`b` nonzero) hold for every tier.
 
 #### 4.1.3 Collections and recursion (Rule RP4.1.c)
@@ -166,7 +170,7 @@ Count a collection from the model it denotes, not by iterating its recursive equ
 - A tuple or a single-variant `data` type is a product: `(String, String)` is `ωⁿ`, a third `String` field in a variant does not change the tier, and `(bool, String)` is `2ω`.
 - A `data` type whose variants are sums of products follows the same rules: a type with two `String`-only variants is `2ω`; a variant with two `String` fields is `ωⁿ`; a type with both contributes both terms.
 - A concrete data type that denotes finite subsets or finite partial functions counts by that model. For a finite `A` with `n` values, the finite-subset type over `A` is `2^n`; for an infinite `A` it is `ω`, because a finite subset is a finite amount of data. A finite partial function with an infinite domain is `ω`, not the `ε₀` of the total function space. With a finite domain `D` and codomain `V`, each key is absent or holds a value, so the count is `(1 + |V|)^|D|`; a finite partial function from `bool` to `String` is `(1 + ω)^2 = ωⁿ + 2ω + 1`. A total function `A -> B` is the exponential of Rule RP4.1; it is not a finite partial function.
-- A recursive type is counted by its construction. `Nat` (`Z` and `S(prev: Nat)`) is `ω`: each step adds one constructor and the label space is finite. `(Nat, Nat)` is `ωⁿ`, because it is the product of two independent recursive values; a type with one `Nat` field is `ω`, not `ε₀`.
+- A recursive type is counted by its construction: the count of its base variants multiplied by the tier of a productive step. `Nat` (`Z` and `S(prev: Nat)`) is `1 · ω = ω`: each step adds one constructor and the label space is finite; a base variant holding a `String` under such a step (`data Mixed: Stop(s: String), More(t: Mixed)`) is `ω · ω = ωⁿ`. A type with no base variant of its own, or whose base cannot be counted, is the tier alone. `(Nat, Nat)` is `ωⁿ`, because it is the product of two independent recursive values; a type with one `Nat` field is `ω`, not `ε₀`.
 - Do not promote a type to `ε₀` merely because a field is recursive. Promotion requires unbounded multiplicative depth: the recursive equation must multiply an infinite label space at each step, as `List of String` does. A settled `Nat` used once stays `ω`; two independent uses multiply to `ωⁿ`; a consumer of a recursive value does not collapse just because its child is recursive.
 
 Worked examples:

@@ -14,10 +14,11 @@ import fixed.util.Span
   * (Rose of A)`, through `List`'s `Cons(head: A, tail: List of A)`).
   *
   * It may not occur in the domain of an arrow at any depth — double negation is positive but not strictly
-  * positive (`data Cont: C(k: (Cont -> u64) -> u64)`) — in an arrow's effect row, or as an argument of a
+  * positive (`data Cont: C(k: (Cont -> u64) -> u64)`) — in an arrow's effect row, as an argument of a
   * `data` type that is not strictly positive there (`data Neg of X: MkNeg(f: X -> u64)` applied to the
-  * group). The parameter check is coinductive: a query in progress is assumed positive, which terminates
-  * on `List`'s own `tail: List of A`.
+  * group), or as an argument of an opaque type constructor (`F of Bad`) or of an applied unifier
+  * variable, whose positivity cannot be inferred. The parameter check is coinductive: a query in progress is
+  * assumed positive, which terminates on `List`'s own `tail: List of A`.
   *
   * Not wired into [[TyperPhase]]: the proof kernel and the `prop` verifier call [[checkData]] on the types
   * a proof mentions, so the `OQ-T5` gap of Rule 7.4.h stays as it is.
@@ -103,7 +104,10 @@ object Positivity:
         case Type.SelfType(Some(of))   => violations(of)
         case Type.SelfType(None)       => Nil
         case Type.Layer(_, args, seed) => (args :+ seed).flatMap(violations)
-        case Type.AppliedVar(_, args)  => args.flatMap(violations)
+        case Type.AppliedVar(_, args)  =>
+          if args.exists(mentions) then
+            List(s"`${symbols.render(t)}` passes the group to an abstract type constructor")
+          else Nil
         case Type.TypeRef(sym, args)   => reference(sym, args)
         case Type.RefinementType(_, _) => Nil
         case Type.PrimType(_)          => Nil

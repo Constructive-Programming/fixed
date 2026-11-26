@@ -1,6 +1,7 @@
 package fixed.typer
 
-import fixed.util.SourceFile
+import fixed.core.{SymKind, SymbolId, SymbolTable, Type}
+import fixed.util.{SourceFile, Span}
 import fixed.{CompilationUnit, Compiler}
 
 /** Strict positivity of `data` declarations (closing `OQ-T5` for proof-relevant types): direct and
@@ -72,6 +73,25 @@ class PositivitySuite extends munit.FunSuite:
     assertEquals((owner, variant, field), ("Bad", "MkBad", "n"))
     assert(reason.contains("not strictly positive"), reason)
     positive(source, "Neg")
+
+  test("a field that applies a type variable to the group is rejected"):
+    val List((owner, variant, field, reason)) = negative("data Bad:\n    Mk(f: F of Bad)\n", "Bad"): @unchecked
+    assertEquals((owner, variant, field), ("Bad", "Mk", "f"))
+    assert(reason.contains("opaque type constructor"), reason)
+
+  test("an abstract type constructor applied to the group is rejected conservatively"):
+    /** The Namer never stores an `AppliedVar` in a field, so the table is built directly. */
+    val (withData, data) =
+      SymbolTable.empty.enter("Bad", SymbolId.Root, SymKind.Data, Type.UnitType, Span.NoSpan)
+    val (withVariant, variant) = withData.enter("Mk", data, SymKind.Variant, Type.UnitType, Span.NoSpan)
+    val applied = Type.AppliedVar(0, List(Type.TypeRef(data, Nil)))
+    val (table, _) = withVariant.enter("f", variant, SymKind.Field, applied, Span.NoSpan)
+    val List(violation) = Positivity.checkData(table, data): @unchecked
+    assertEquals((table(violation.data).name, violation.variant, violation.field), ("Bad", "Mk", "f"))
+    assert(violation.reason.contains("abstract type constructor"), violation.reason)
+    val (clean, _) =
+      withVariant.enter("g", variant, SymKind.Field, Type.AppliedVar(0, List(Type.PrimType("u64"))), Span.NoSpan)
+    assertEquals(Positivity.checkData(clean, data), Nil, "an applied variable over anything but the group is fine")
 
   test("a symbol that is not a data type has no violations"):
     val unit = compiled("fn f() -> u64 = 0\n")

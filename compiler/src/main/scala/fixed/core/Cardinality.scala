@@ -60,14 +60,26 @@ final case class Count(eps0: BigInt, omegaN: BigInt, omega: BigInt, finite: BigI
     if isFinite then
       if finite == 0 then Count.Zero
       else if finite == 1 then Count.One
-      else if k > Count.maxExactExponent then Count.Omega
-      else Count.finite(finite.pow(k.toInt))
+      else exactPower(finite, k, BigInt(1)).fold(Count.Omega)(Count.finite)
     else
       @tailrec
       def loop(base: Count, e: BigInt, acc: Count): Count =
         if e == 0 then acc
         else loop(base * base, e >> 1, if e.testBit(0) then acc * base else acc)
       loop(this, k, Count.One)
+
+  /** `base^exponent` exactly while its bit length stays within [[Count.maxExactBits]], else `None`.
+    * Repeated squaring abandons the value as soon as an intermediate passes the cap: the remaining
+    * exponent is positive, so the result only grows.
+    */
+  @tailrec
+  private def exactPower(base: BigInt, exponent: BigInt, acc: BigInt): Option[BigInt] =
+    if exponent == 0 then Some(acc)
+    else if base.bitLength > Count.maxExactBits || acc.bitLength > Count.maxExactBits then None
+    else if exponent == 1 then
+      val product = acc * base
+      Option.when(product.bitLength <= Count.maxExactBits)(product)
+    else exactPower(base * base, exponent >> 1, if exponent.testBit(0) then acc * base else acc)
 
   /** Descending tier order, omitting zero terms and a coefficient of one (`Rule RP4.1.a.2`); a
     * finite count prints as its decimal value.
@@ -83,11 +95,12 @@ final case class Count(eps0: BigInt, omegaN: BigInt, omega: BigInt, finite: BigI
         .mkString(" + ")
 
 object Count:
-  /** The largest finite exponent the arithmetic multiplies out exactly. A finite base above one
-    * raised past it is reported at the `ω` tier, the least tier above every finite count, instead
-    * of materialising a number no report can print.
+  /** The largest bit length a finite power may reach and still be multiplied out exactly: about
+    * 60,000 decimal digits. A finite base above one raised past it is reported at the `ω` tier, the
+    * least tier above every finite count, because the report is a structural scale and cannot print
+    * a number no reviewer can read.
     */
-  private val maxExactExponent: BigInt = BigInt(4096)
+  private val maxExactBits: Int = 200000
 
   val Zero: Count = Count(0, 0, 0, 0)
   val One: Count = Count(0, 0, 0, 1)
@@ -194,7 +207,8 @@ object Cardinality:
       denotation.kind match
         case SymKind.Data      => countData(symbols, sym, args)
         case SymKind.TypeAlias =>
-          denotation.info match
+          val sigma = symbols.typeParamsOf(sym).zip(args).toMap
+          substitute(denotation.info, sigma) match
             case Type.TypeRef(same, _) if same == sym => None
             case alias                                => ofType(symbols, alias)
         case _ => None
@@ -221,10 +235,11 @@ object Cardinality:
   private def fieldsCount(symbols: SymbolTable, variant: Denotation, sigma: Map[SymbolId, Type]): Option[Count] =
     product(fieldTypes(symbols, variant, sigma).map(ofType(symbols, _)))
 
-  /** A recursive type is counted from its construction (`Rule RP4.1.c`): the base variants give the
-    * finite part, and each productive recursive step contributes `ω` when its label space is finite
-    * and `ε₀` when it is infinite. The finite base is absorbed once a step is productive, so `Nat`
-    * is `ω`, not `ω + 1`.
+  /** A recursive type is counted from its construction (`Rule RP4.1.c`): the base variants' count
+    * multiplied by each productive recursive step's tier — `ω` when the label space is finite and
+    * `ε₀` when it is infinite (`Rule RP4.1.b`) — so `Nat` is `1 · ω = ω`, not `ω + 1`, and a `String`
+    * base under a finite label space is `ωⁿ`. A type with no base variant of its own (`Rose`, whose
+    * values end in an empty `List`) or with a base that cannot be counted is the tier alone.
     */
   private def recursiveCount(
       symbols: SymbolTable,
@@ -238,7 +253,9 @@ object Cardinality:
     val labels = sum(stepVariants.map(variant => labelSpace(symbols, fieldTypes(symbols, variant, sigma), cycle)))
     labels.flatMap { total =>
       if total == Count.Zero then base
-      else Some(if total.isFinite then Count.Omega else Count.Eps0)
+      else
+        val tier = if total.isFinite then Count.Omega else Count.Eps0
+        Some(base.filter(_ != Count.Zero).fold(tier)(_ * tier))
     }
 
   private def recursiveVariant(symbols: SymbolTable, fields: List[Type], cycle: Set[SymbolId]): Boolean =

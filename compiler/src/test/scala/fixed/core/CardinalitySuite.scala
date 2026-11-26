@@ -1,6 +1,6 @@
 package fixed.core
 
-import fixed.util.SourceFile
+import fixed.util.{SourceFile, Span}
 import fixed.{CompilationUnit, Compiler}
 
 /** The count of `spec/reports.md` §4, both its arithmetic (Rules RP4.1.a, RP4.1.a.1, RP4.1.a.2,
@@ -122,6 +122,30 @@ class CardinalitySuite extends munit.FunSuite:
     assertEquals(Count.finite(2).pow(Count.finite(10)), Count.finite(1024))
     assertEquals(Count.Omega.pow(Count.finite(BigInt(1) << 64)), Count.OmegaN)
 
+  test("Rule RP4.1.a.2, RP4.1.b: a finite power stays exact while its value is printable"):
+    val big = Count.finite(2).pow(Count.finite(5000))
+    assert(big.isFinite)
+    assertEquals(big.asFinite.map(_.toString.length), Some(1506))
+    assertEquals(big, Count.finite(BigInt(2).pow(5000)))
+    assertEquals(
+      Count.finite(2).pow(Count.finite(199999)),
+      Count.finite(BigInt(2).pow(199999)),
+      "200 000 bits stay exact"
+    )
+    assertEquals(Count.finite(2).pow(Count.finite(200000)), Count.Omega)
+    assertEquals(Count.finite(3).pow(Count.finite(BigInt(1) << 64)), Count.Omega, "a huge exponent stops early")
+
+  test("a type alias substitutes its arguments before counting"):
+    val (withAlias, alias) =
+      SymbolTable.empty.enter("Id", SymbolId.Root, SymKind.TypeAlias, Type.UnitType, Span.NoSpan)
+    val (withParam, param) = withAlias.enter("X", alias, SymKind.TypeParam, Type.IsBound(Nil), Span.NoSpan)
+    val table = withParam.refine(alias, Type.TypeRef(param, Nil))
+    assertEquals(Cardinality.ofType(table, Type.TypeRef(alias, List(Type.PrimType("u8")))).map(_.render), Some("256"))
+    assertEquals(
+      Cardinality.ofType(table, Type.TypeRef(alias, List(Type.PrimType("u64")))).map(_.render),
+      Some((BigInt(1) << 64).toString)
+    )
+
   test("a finite count exposes its exact value for compile-time enumeration (Rule P7.3)"):
     assertEquals(Count.finite(7).asFinite, Some(BigInt(7)))
     assertEquals(Count.Omega.asFinite, None)
@@ -155,3 +179,44 @@ class CardinalitySuite extends munit.FunSuite:
   test("Rule RP4.1: abortive outcomes add to the result and a resuming operation contributes ε₀"):
     assertEquals(rendered("boolDivergeArg"), "9")
     assertEquals(rendered("boolFailArg"), "ωⁿ + 4ω + 4")
+
+  test("a recursive step multiplies the base variants' count; with no base of its own, the tier alone (Rule RP4.1.c)"):
+    val mixed = Compiler.compile(CompilationUnit(SourceFile.fromString(
+      "<cardinality>",
+      """data Mixed:
+        |    Stop(s: String)
+        |    More(t: Mixed)
+        |
+        |fn mixedArg(x: Mixed) -> () = ()
+        |""".stripMargin
+    )))
+    assertEquals(mixed.diagnostics.filter(_.isError), Nil, "Mixed")
+    val mixedSym = mixed.symbols.scope("Mixed")
+    assertEquals(Cardinality.ofType(mixed.symbols, Type.TypeRef(mixedSym, Nil)).map(_.render), Some("ωⁿ"))
+    val chain = Compiler.compile(CompilationUnit(SourceFile.fromString(
+      "<cardinality>",
+      """data Chain of (T is Eq):
+        |    End
+        |    Link(h: T, next: Chain of T)
+        |
+        |fn chainArg(x: Chain of u64) -> () = ()
+        |""".stripMargin
+    )))
+    assertEquals(chain.diagnostics.filter(_.isError), Nil, "Chain")
+    val chainSym = chain.symbols.scope("Chain")
+    assertEquals(
+      Cardinality.ofType(chain.symbols, Type.TypeRef(chainSym, List(Type.PrimType("u64")))).map(_.render),
+      Some("ω")
+    )
+    val rose = Compiler.compile(CompilationUnit(SourceFile.fromString(
+      "<cardinality>",
+      "data Rose:\n    Rose(label: u8, kids: List of Rose)\n\nfn roseArg(x: Rose) -> () = ()\n"
+    )))
+    assertEquals(rose.diagnostics.filter(_.isError), Nil, "Rose")
+    val roseSym = rose.symbols.scope("Rose")
+    assertEquals(Cardinality.ofType(rose.symbols, Type.TypeRef(roseSym, Nil)).map(_.render), Some("ω"), "never 0")
+    val two = Compiler.compile(CompilationUnit(SourceFile.fromString(
+      "<cardinality>",
+      "data Two:\n    A\n    B\n    S(p: Two)\n\nfn twoArg(x: Two) -> () = ()\n"
+    )))
+    assertEquals(Cardinality.ofType(two.symbols, Type.TypeRef(two.symbols.scope("Two"), Nil)).map(_.render), Some("2ω"))
