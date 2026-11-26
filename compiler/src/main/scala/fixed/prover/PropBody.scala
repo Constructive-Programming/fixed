@@ -284,15 +284,21 @@ private[prover] object PropBody:
         else Either.cond(sortOf(n, env).isDefined, Term.Var(n), outside(e))
     leaf(e)(named).getOrElse(e match
       case call: Trees.StaticCall => PropMatch.construct(call, env)
-      case call: Trees.MethodCall => PropMatch.field(call, env).getOrElse(uninterpreted(call, env))
       case Call(app)              => uninterpreted(app, env)
       case _                      => Left(outside(e)))
+
+  /** A call: a field read of a data value as the ADT's selector, wherever it stands (a comparison, arithmetic, a
+    * condition), and any other call as an uninterpreted application.
+    */
+  private def uninterpreted(e: Tree, env: Env): Either[String, Term] = e match
+    case call: Trees.MethodCall => PropMatch.field(call, env).getOrElse(application(call, env))
+    case _                      => application(e, env)
 
   /** `f(args)` or `x.method(args)` as an application of an uninterpreted function; a member is named after its
     * receiver's sort, so that the members of two types never share a function. A call whose result is a data value is
     * outside the fragment: an uninterpreted function has an integer result, not one of the data type's values.
     */
-  private def uninterpreted(e: Tree, env: Env): Either[String, Term] =
+  private def application(e: Tree, env: Env): Either[String, Term] =
     env.sortOfTree(e) match
       case Some(Sort.Data(d)) => Left(s"a call that returns a value of $d is outside the fragment")
       case _                  =>

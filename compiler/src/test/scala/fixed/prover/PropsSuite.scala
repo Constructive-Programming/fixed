@@ -551,3 +551,21 @@ class PropsSuite extends munit.FunSuite:
     List("D.valueWrong", "D.guardDivides", "D.eqNotNeq").foreach(n =>
       assertEquals(vs(n).status, PropStatus.Open, n -> vs(n))
     )
+
+  test("a field read is the selector in arithmetic and as a condition too, with its type's range"):
+    val code =
+      """data R:
+        |    R(x: u8, flag: bool)
+        |    prop sum: forall (r: R, v: u8) -> r.x + v <= 255 + 255
+        |    prop sumWrong: forall (r: R, v: u8) -> r.x + v < 255 + 255
+        |    prop condAgrees: forall (r: R) ->
+        |        match r:
+        |            R.R(_, f) => f == r.flag
+        |    prop ctorWrong: forall (a: u8) -> R.R(a + 1, true).x <= 255
+        |    prop agrees: forall (r: R, v: u8) ->
+        |        match r:
+        |            R.R(a, _) => a + v == r.x + v
+        |""".stripMargin
+    val vs = verdictsOf(code)
+    List("R.sum", "R.condAgrees", "R.agrees").foreach(n => assertEquals(vs(n).status, PropStatus.Proved, n -> vs(n)))
+    assertEquals((vs("R.sumWrong").status, vs("R.ctorWrong").status), (PropStatus.Open, PropStatus.Open))
