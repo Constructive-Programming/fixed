@@ -828,3 +828,43 @@ uninterpreted predicates (so `d == d` stays open); a proof's status is the weake
 premises it was given, not of those it used; an `assume prop` the prover refuted (`W109`) is
 still a premise and still in the facts lane; `assumed` and `rests on` lines are proved again on
 every compile; a prop in a nested `fn -> cap` is `E100`; a duplicate prop name is `T003`.
+
+## 2026-11-26, afternoon: the owner on the author's choices of the integration
+
+These replace the paragraph "Author's choices that stand" above, and the earlier record of
+`assume` in this file where it says that a counterexample to an assumption is a warning (`W109`).
+Built in commits `006a5d5` to `f2babcd`; prover version "+5".
+
+1. A counterexample to an `assume prop` is an error, whoever finds it ("Both are error"): `E102`,
+   status `failed`, never a premise, never in the facts lane. `W109` is retired and its number is
+   never reused. `assume` covers only what no verifier decided.
+2. A proof's status and its `rests on` list come from the premises the proof used ("C"): `proved`
+   premises are tried first, then a proof is minimised one premise at a time, inside the prop's
+   one budget.
+3. Every line of `props.lock` but a `failed` one is read back ("B"). *(Author's choices: a key
+   hashes every prop of the file; the lines of a file are read only when all are there and none
+   is `failed`, so a file with a failed prop is proved again in full.)*
+4. A prop in a nested `fn -> cap` stays `E100` ("A"); a duplicate prop name stays `T003` ("A").
+5. In a prop, a call's result has the range of its declared integer return type ("Should be A").
+   Three unsound proofs from finding the callee by name were found in review and corrected.
+
+Faults corrected on the way: a field read was the type's field only where compared directly;
+arithmetic over call results was outside the fragment; a prop could rest on a prop that rests on
+it (the lists were wrong, the statuses sound); the unreachable alias-argument substitution of the
+cardinality count is removed. The coordinator's probes found no false proof; 817 tests pass, 14
+skip (8 device, 6 wasm: no SDK).
+
+Equality (session begun, nothing built). Decided: every `Eq` is reflexive, symmetric and
+transitive, stated as props of the capability; a derived `Eq` is structural equality for the
+prover; a declared `Eq` is an unknown predicate with those laws; `a == b` allows substitution
+under calls for both; `f32` and `f64` do not satisfy `Eq`, a refinement gives `Eq` on a subset;
+antisymmetry of `<=` against `==` is a law; the compiler may rely on the laws. Open: the ladder
+`Eq`, `PartialOrd`, `Ord`; signed zero in the float subset; over which functions substitution
+holds; `==` on a type parameter; patterns against a declared `Eq`.
+
+Open for the owner, found in this work: an integer literal in a prop must fit its operand's type
+(`g(d) + g(d) <= 510` with `g -> u8` is `T023`) though prop integers are mathematical; a member
+name that two capabilities of a receiver declare resolves to the first without an error; a prop
+that is false whatever a call returns (`g(d) % 0 == 0`) is never refuted; a counterexample of
+the falsifier to an `assume prop` leaves no trace in the lock; the cardinality count has no rule
+for mutually recursive types and no cap for an infinite base with a huge finite exponent.
