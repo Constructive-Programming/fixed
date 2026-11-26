@@ -742,8 +742,12 @@ against this branch; the owner decides the integration one point at a time.
   the end of each source in Laika markup); the split into one page for each `##` section is
   adopted as that commit has it; the site pages do not restate what is built, they point to the
   README and the implementation plan, and the stale lines are corrected (the code `E080`, the
-  arithmetic effects, the wording on the prover). Queued behind the property and editor work,
-  which touch the same files.
+  arithmetic effects, the wording on the prover). Built (2026-11-26): the spec sources differ only in the tags of their code fences; the site
+  folds the block between a spec's title and its first section; the site build fails when a spec
+  or a page is missing from the site's lists. Open: 46 code blocks of the specs do not parse as
+  Fixed with the tree-sitter grammar (about 25 are fragments with `…`, the rest notation, or
+  syntax that the grammar or the spec has wrong); the cookbook still marks samples "specified,
+  not built".
 - **Lean proofs** (owner's choices, 2026-11-25, on the other session's `formal/` project): they
   join the project, with a CI job that builds them, a statement in `formal/Memory.md` of what the
   models do not cover (holes, reuse, immediates, scalar replacement, witnesses), a plan entry and
