@@ -684,7 +684,10 @@ against this branch; the owner decides the integration one point at a time.
   payload slots 0 and 1 on every target, since a slot is 64 bits everywhere, so that a call of an
   unknown closure needs no extra load (the static pair cost 1.0 to 2.2% of the instructions of
   eight benchmarks); a pointer is stored into a slot as a full 64-bit value, so that a slot's
-  bits are defined on a 32-bit target. Queued behind the GPU integration.
+  bits are defined on a 32-bit target. Built (`docs/baselines/runtime-2026-11-26-closure-slots.md`):
+  the instruction counts are those of before the wasm target, and three benchmarks run 1% fewer;
+  a pointer is read from a slot by a load of pointer width, right on little-endian targets, which
+  are all the compiler supports. Both runtimes carry the change.
 - **Property-based testing stays compiler-owned** (the owner, 2026-11-25, on the document
   `P8-pbt-repositioning.md` of another session, which this branch does not have yet): "The
   compiler-owned PBT is meant to STAY, it will simply have different responsibilities." The
