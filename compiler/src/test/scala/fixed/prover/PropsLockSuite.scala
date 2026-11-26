@@ -74,12 +74,12 @@ class PropsLockSuite extends munit.FunSuite:
   test("the lines of another file beside it are kept; a refuted prop is recorded as failed"):
     val d = dir("two")
     val _ = compile(d.resolve("a.fixed"), List(fits))
-    val b = compile(d.resolve("b.fixed"), List("prop wraps: forall (x: u8) -> x + 1 > x", small))
+    val b = compile(d.resolve("b.fixed"), List("prop bounded: forall (x: u8) -> x + 1 <= 255", small))
     assertEquals(b.diagnostics.map(_.code), List(DiagCode.E102))
     val names = section(d.resolve("props.lock")).tail.map(_.takeWhile(_ != ' '))
-    assertEquals(names, List("a.fixed:Checked.fits", "b.fixed:Checked.small", "b.fixed:Checked.wraps"))
-    assert(Files.readString(d.resolve("props.lock")).contains("b.fixed:Checked.wraps failed "))
-    val again = compile(d.resolve("b.fixed"), List("prop wraps: forall (x: u8) -> x + 1 > x", small))
+    assertEquals(names, List("a.fixed:Checked.fits", "b.fixed:Checked.bounded", "b.fixed:Checked.small"))
+    assert(Files.readString(d.resolve("props.lock")).contains("b.fixed:Checked.bounded failed "))
+    val again = compile(d.resolve("b.fixed"), List("prop bounded: forall (x: u8) -> x + 1 <= 255", small))
     assertEquals(again.diagnostics.map(_.code), List(DiagCode.E102), "proved again, so reported again")
 
   test("lines the compile does not own, readable or not, are kept as they are"):

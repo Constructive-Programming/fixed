@@ -16,15 +16,17 @@ final case class PropVerdict(name: String, span: Span, result: Result, key: Stri
   * its key, the prover's version and the budget (Rule P7.1.b).
   *
   * The fragment: a body that is a chain of `forall`s over binders of type `i8`…`i64`, `u8`…`u64`, `bool` or an opaque
-  * type such as `Self`, each with an optional `suchThat` (read as an antecedent, Rule P5.4.b), around an expression built from those binders, integer and `bool` literals, `+`, `-`, `*` (one
-  * side constant), `/` and `%` (with their `y != 0` and `MIN / -1` goals, Rule E3.6.d), unary `-` on a signed type,
-  * `if`/`else`, `let` in a block, comparisons, `&&`, `||`, `!`, `implies`, and uninterpreted calls on binders (`hash(a)`,
-  * `s.size`). An opaque binder is in the fragment only where the body uses it. The integers are mathematical; every
-  * `+`, `-`, `*`, `/`, `%` and negation must stay in the range of its type wherever it is evaluated (Rule P4.2): `&&`,
-  * `||`, `implies` and `if` evaluate their right operand or branch only when it decides (Rules P6.2, P6.2.a). The typer
-  * types the body (`fixed.typer.PropTyper`); this phase still checks the shapes it relies on: the operands of an
-  * operation or comparison have one type, a literal fits it, and a comparison of literals alone is outside the
-  * fragment. Anything else (`match`, a field of another type) leaves the prop open.
+  * type such as `Self`, each with an optional `suchThat` (read as an antecedent, Rule P5.4.b), around an expression
+  * built from those binders, integer and `bool` literals, `+`, `-`, `*` (one side constant), `/` and `%` (truncated
+  * toward zero), unary `-` on a signed type, `if`/`else`, `let` in a block, comparisons, `&&`, `||`, `!`, `implies`,
+  * and uninterpreted calls on binders (`hash(a)`, `s.size`). An opaque binder is in the fragment only where the body
+  * uses it, and a comparison with one is an uninterpreted predicate, since `Self`'s `==` and `<` are its own. A prop
+  * body never runs (Rule P4.2): its integers are mathematical and no operation leaves a range; a `/` or `%` is
+  * defined where its divisor is not zero, and the prop is false where it divides by zero. `&&`, `||`, `implies` and
+  * `if` evaluate their right operand or branch only when it decides (Rules P6.2, P6.2.a); a `let` is evaluated where
+  * it stands. The typer types the body (`fixed.typer.PropTyper`); this phase still checks the shapes it relies on:
+  * the operands of an operation or comparison have one type, a literal fits it, and a comparison of literals alone is
+  * outside the fragment. Anything else (`match`, a field of another type) leaves the prop open.
   */
 object Props extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
@@ -38,11 +40,11 @@ object Props extends Phase:
     }
     unit.copy(props = checked.map(_._1)).report(checked.flatMap(failure))
 
-  /** `body` as an obligation, paired with its range goals alone (each operation evaluated stays in its type's range);
+  /** `body` as an obligation, paired with its definedness goals alone (each division evaluated has a divisor that is not zero);
     * `Left` with the reason outside the fragment.
     */
   def obligation(body: Tree): Either[String, (Obligation, Formula)] =
-    prop(body, Env.empty).map((vars, full, ranges) => (Obligation(vars, Nil, full), ranges))
+    prop(body, Env(Nil, Map.empty, Map.empty)).map((vars, full, ranges) => (Obligation(vars, Nil, full), ranges))
 
   private def items(t: Tree): List[Tree] = t match
     case Trees.CompilationUnit(items, _) => items
@@ -77,18 +79,18 @@ object Props extends Phase:
     (v.result, ob) match
       case (Result.Refuted(values, _), Right((o, ranges))) =>
         val shown = o.vars.map((n, t) => s"$n = ${if t == VarType.Bool then values(n) == 1 else values(n)}")
-        val why = if Obligation.eval(ranges, values) then "" else " (an integer operation leaves the range of its type)"
+        val why = if Obligation.eval(ranges, values) then "" else " (a division by zero)"
         val msg = s"prop failed: ${v.name}; counterexample: ${shown.mkString(", ")}$why"
         Some(Diagnostic(Severity.Error, DiagCode.E102, v.span, msg))
       case _ => None
 
-  /** The binders in scope, the obligation's goal, and its range goals alone. */
+  /** The binders in scope, the obligation's goal, and its definedness goals alone. */
   private type Prop = (List[(String, Sort)], Formula, Formula)
 
-  /** A `bool` expression: its value, and the condition that every operation it evaluates stays in range. */
+  /** A `bool` expression: its value, and the condition that every operation it evaluates is defined. */
   final private case class Cond(value: Formula, wd: Formula)
 
-  /** An integer expression: its value, and the condition that every operation it evaluates stays in range. */
+  /** An integer expression: its value, and the condition that every operation it evaluates is defined. */
   final private case class Num(value: Term, wd: Formula)
 
   /** A local integer binding of a `let`. */
@@ -96,9 +98,6 @@ object Props extends Phase:
 
   /** The binders and the `let` bindings in scope. */
   final private case class Env(binders: List[(String, Sort)], conds: Map[String, Cond], nums: Map[String, Local])
-
-  private object Env:
-    val empty: Env = Env(Nil, Map.empty, Map.empty)
 
   private val ok = Formula.Lit(true)
 
@@ -117,14 +116,14 @@ object Props extends Phase:
   /** `env` with `bound` in scope: a binder hides a `let` of its name. */
   private def binding(env: Env, bound: List[(String, Sort)]): Env =
     val names = bound.map(_._1).toSet
-    Env(env.binders ++ bound, env.conds -- names, env.nums -- names)
+    env.copy(binders = env.binders ++ bound, conds = env.conds -- names, nums = env.nums -- names)
 
-  /** `forall (…) suchThat c -> body` as `c implies body` (Rule P5.4.b): the body, and its range goals, only under `c`. */
+  /** `forall (…) suchThat c -> body` as `c implies body` (Rule P5.4.b): the body, and its definedness goals, only under `c`. */
   private def antecedent(c: Cond, p: Prop): Prop =
     val (vars, full, ranges) = p
     (vars, Formula.And(c.wd, Formula.Implies(c.value, full)), Formula.And(c.wd, Formula.Implies(c.value, ranges)))
 
-  /** A block of `let` statements around a final expression. A `let` is evaluated where it stands, so its range goals
+  /** A block of `let` statements around a final expression. A `let` is evaluated where it stands, so its definedness goals
     * are unconditional; a `let` inside an `if` branch is guarded by that branch.
     */
   private def block(stmts: List[Tree], env: Env): Either[String, Prop] =
@@ -132,12 +131,12 @@ object Props extends Phase:
       case Nil                                                        => Left("an empty block")
       case (Trees.LetExpr(Trees.BinderPat(name, _), init, _)) :: rest =>
         let(name, init, env).flatMap { case (env2, wd) =>
-          block(rest, env2).map { case (vars, value, inner) => (vars, value, Formula.And(wd, inner)) }
+          block(rest, env2).map { case (vars, value, inner) => (vars, Formula.And(wd, value), Formula.And(wd, inner)) }
         }
       case last :: Nil => prop(last, env)
       case stmt :: _   => Left(outside(stmt))
 
-  /** The local binding of `let name = init`, with the range goals of `init`. */
+  /** The local binding of `let name = init`, with the definedness goals of `init`. */
   private def let(name: String, init: Tree, env: Env): Either[String, (Env, Formula)] =
     if isBool(init, env) then
       cond(init, env).map(c => (env.copy(conds = env.conds.updated(name, c)), c.wd))
@@ -271,8 +270,11 @@ object Props extends Phase:
   private def compare(op: Trees.BinOperator, a: Tree, b: Tree, env: Env): Either[String, Cond] =
     def cmp(x: Term, y: Term) = Cond(Formula.Cmp(comparison(op), x, y), ok)
     def rawPair = for x <- raw(a, env); y <- raw(b, env) yield cmp(x, y)
+    def opaquePair =
+      for x <- raw(a, env); y <- raw(b, env)
+      yield Cond(Formula.Cmp(CmpOp.Eq, Term.App(s"Self.${comparison(op)}", List(x, y)), Term.Const(1)), ok)
     unify(intType(a, env), intType(b, env)).flatMap { t =>
-      if isOpaque(a, env) || isOpaque(b, env) then rawPair
+      if isOpaque(a, env) || isOpaque(b, env) then opaquePair
       else
         t match
           case Some(typ) =>
@@ -296,7 +298,7 @@ object Props extends Phase:
       y <- branch(b)
     yield (cc, x, y)
 
-  /** The range goals of an `if`: each branch's only when that branch is taken (Rule P6.2.a). */
+  /** The definedness goals of an `if`: each branch's only when that branch is taken (Rule P6.2.a). */
   private def guardedBranches(c: Cond, thenWd: Formula, elseWd: Formula): Formula =
     Formula.And(c.wd, Formula.And(Formula.Implies(c.value, thenWd), Formula.Implies(Formula.Not(c.value), elseWd)))
 
@@ -337,12 +339,10 @@ object Props extends Phase:
 
   private def num(e: Tree, t: VarType, env: Env): Either[String, Num] =
     import Trees.BinOperator as B
-    def inRange(v: Term) =
-      Formula.And(Formula.Cmp(CmpOp.Ge, v, Term.Const(t.lo)), Formula.Cmp(CmpOp.Le, v, Term.Const(t.hi)))
-    def op(a: Tree, b: Tree)(f: (Term, Term) => Term) =
-      operands(a, b, t, env).flatMap { case (x, y) =>
+    def op(a: Tree, b: Tree)(f: (Term, Term) => Term)(defined: Term => Formula = _ => ok) =
+      operands(a, b, t, env).map { case (x, y) =>
         val v = f(x.value, y.value)
-        foldConstant(v, Formula.And(Formula.And(x.wd, y.wd), inRange(v)), t)
+        Num(Obligation.constant(v).fold(v)(Term.Const(_)), Formula.And(Formula.And(x.wd, y.wd), defined(y.value)))
       }
     e match
       case IntLiteral(v)                             => literal(v, t)
@@ -350,12 +350,12 @@ object Props extends Phase:
         val local = env.nums(n)
         Either.cond(local.t == t, local.num, s"`$n` has type ${local.t.spelling}, not ${t.spelling}")
       case Trees.Ident(n, _)           => Either.cond(sortOf(n, env).contains(t), Num(Term.Var(n), ok), outside(e))
-      case Trees.BinOp(B.Add, a, b, _) => op(a, b)(Term.Add(_, _))
-      case Trees.BinOp(B.Sub, a, b, _) => op(a, b)(Term.Sub(_, _))
-      case Trees.BinOp(B.Mul, a, b, _) => op(a, b)(Term.Mul(_, _))
-      case Trees.BinOp(B.Div, a, b, _) => division(a, b, t, env)(Term.Div(_, _))
-      case Trees.BinOp(B.Mod, a, b, _) => division(a, b, t, env)(Term.Mod(_, _))
-      case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) if t.lo < 0 => op(Trees.IntLit(0, e.span), a)(Term.Sub(_, _))
+      case Trees.BinOp(B.Add, a, b, _) => op(a, b)(Term.Add(_, _))()
+      case Trees.BinOp(B.Sub, a, b, _) => op(a, b)(Term.Sub(_, _))()
+      case Trees.BinOp(B.Mul, a, b, _) => op(a, b)(Term.Mul(_, _))()
+      case Trees.BinOp(B.Div, a, b, _) => op(a, b)(Term.Div(_, _))(nonzero)
+      case Trees.BinOp(B.Mod, a, b, _) => op(a, b)(Term.Mod(_, _))(nonzero)
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) if t.lo < 0 => op(Trees.IntLit(0, e.span), a)(Term.Sub(_, _))()
       case Trees.IfExpr(c, a, b, _)                                 =>
         cond(c, env).flatMap { cc =>
           for
@@ -364,7 +364,7 @@ object Props extends Phase:
           yield Num(Term.Ite(cc.value, x.value, y.value), guardedBranches(cc, x.wd, y.wd))
         }
       case Call(app) =>
-        for v <- uninterpreted(app, env) yield Num(v, inRange(v))
+        for v <- uninterpreted(app, env) yield Num(v, ok)
       case _ => Left(outside(e))
 
   /** Both operands of a binary operation at type `t`. */
@@ -374,26 +374,8 @@ object Props extends Phase:
       y <- num(b, t, env)
     yield (x, y)
 
-  /** The constant value of `v`, when it has one, must fit `t`; otherwise the range goals `wd` apply. */
-  private def foldConstant(v: Term, wd: Formula, t: VarType): Either[String, Num] =
-    Obligation.constant(v).fold(Right(Num(v, wd)))(k => literal(k, t))
-
-  /** `/` or `%`: `y != 0`, and for a signed type `!(x == MIN && y == -1)` (Rule E3.6.d), truncated toward zero. */
-  private def division(a: Tree, b: Tree, t: VarType, env: Env)(build: (Term, Term) => Term): Either[String, Num] =
-    operands(a, b, t, env).flatMap { case (x, y) =>
-      val v = build(x.value, y.value)
-      foldConstant(v, divisionWd(x, y, t), t)
-    }
-
-  private def divisionWd(x: Num, y: Num, t: VarType): Formula =
-    val nonzero = Formula.Cmp(CmpOp.Neq, y.value, Term.Const(0))
-    val noMinOverflow =
-      if t.lo < 0 then
-        Formula.Not(
-          Formula.And(Formula.Cmp(CmpOp.Eq, x.value, Term.Const(t.lo)), Formula.Cmp(CmpOp.Eq, y.value, Term.Const(-1)))
-        )
-      else ok
-    Formula.And(Formula.And(x.wd, y.wd), Formula.And(nonzero, noMinOverflow))
+  /** `/` and `%`, truncated toward zero, are defined where the divisor `y` is not zero. */
+  private def nonzero(y: Term): Formula = Formula.Cmp(CmpOp.Neq, y, Term.Const(0))
 
   private def literal(v: BigInt, t: VarType): Either[String, Num] =
     Either.cond(t.contains(v), Num(Term.Const(v), ok), s"literal $v does not fit ${t.spelling}")

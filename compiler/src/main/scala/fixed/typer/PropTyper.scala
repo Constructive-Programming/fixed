@@ -7,17 +7,18 @@ import fixed.util.{DiagCode, Span}
 
 /** Typing of `prop` declarations and their bodies (`spec/properties.md` §3–§6): the `forall`
   * quantifier, the `implies` connective, and the props of a `cap`, a `data`, a `satisfies` block
-  * and a `fn -> cap` body. A body is `bool` and performs no effect but the arithmetic ones
-  * (Rule P4.2, `E100`).
+  * and a `fn -> cap` body. A body is `bool`, has quantity 0 and never runs: its integer
+  * operations decide no range goal and perform nothing, and of a callee's effects only the
+  * arithmetic ones may reach it (Rule P4.2, `E100`).
   */
 object PropTyper:
 
   /** The effects a prop body may perform: an integer operation's own (Rule P4.2). */
   private val arithmeticEffects = Set("Overflow", "DivideByZero")
 
-  /** `forall (x1: T1, ...) -> body` (Rule P5.2): each binder is a local of its written type and the
-    * body is `bool`, so the whole is. `Self` and `Part` in a binder's type stand for the enclosing
-    * prop's (Rule 4.4).
+  /** `forall (x1: T1, ...) suchThat c -> body` (Rules P5.2, P5.4.a): each binder is a local of its
+    * written type, and `c` and the body are `bool`, so the whole is. `Self` and `Part` in a binder's
+    * type stand for the enclosing prop's (Rule 4.4).
     */
   def typedForall(s: TyperState, f: Trees.ForallExpr)(using ctx: Context): (TyperState, Type) =
     val (s1, written) = binderTypes(s, f.binders, f.span)
@@ -27,19 +28,21 @@ object PropTyper:
       val (sj, t) = Members.instantiate(si, declared, sub)
       sj.record(binder, t).local(ci, binder.name, t, binder.span)
     }
-    (Typer.typedExpr(s2, f.body, Proto.ExpectedType(Typer.bool))(using inner)._1, Typer.bool)
+    val s3 = f.suchThat.fold(s2)(c => Typer.typedExpr(s2, c, Proto.ExpectedType(Typer.bool))(using inner)._1)
+    (Typer.typedExpr(s3, f.body, Proto.ExpectedType(Typer.bool))(using inner)._1, Typer.bool)
 
   /** `a implies b` (Rule P6.2): both sides are `bool`, and so is the whole. */
   def typedImplies(s: TyperState, i: Trees.Implies)(using ctx: Context): (TyperState, Type) =
     val (s1, _) = Typer.typedExpr(s, i.antecedent, Proto.ExpectedType(Typer.bool))
     (Typer.typedExpr(s1, i.consequent, Proto.ExpectedType(Typer.bool))._1, Typer.bool)
 
-  /** A `prop` declaration: its body is `bool`, typed with an empty row. The arithmetic effects are
-    * allowed; any other effect performed is `E100` (Rule P4.2). The declaration has the enclosing
+  /** A `prop` declaration: its body is `bool`, typed with an empty row in an erased context
+    * ([[Context.erased]]); a callee's effect other than an arithmetic one is `E100` (Rule P4.2). The declaration has the enclosing
     * refinement cap's type in a `fn -> cap` body, and `()` elsewhere.
     */
   def typedProp(s: TyperState, p: Trees.PropDecl, pt: Proto)(using ctx: Context): (TyperState, Type) =
-    val (s1, _, row) = Effects.isolated(s)(Typer.typedExpr(_, p.body, Proto.ExpectedType(Typer.bool)))
+    val erased = ctx.copy(erased = true)
+    val (s1, _, row) = Effects.isolated(s)(Typer.typedExpr(_, p.body, Proto.ExpectedType(Typer.bool))(using erased))
     val s2 = row.foldLeft(s1) { case (si, (effect, span)) =>
       if arithmeticEffects(si.symbols.preludeName(effect.sym)) then si
       else si.error(DiagCode.E100, span, s"effect ${Effects.show(si, effect)} performed in prop body")
@@ -47,9 +50,7 @@ object PropTyper:
     val t = pt.expected.collect { case c: Type.CapType => c }.getOrElse(Type.UnitType)
     (s2.record(p, t), t)
 
-  /** Where a declaration's props are typed: the value `self` that `Self` stands for, the declaration's value
-    * parameters, and the capabilities whose members a prop calls unqualified.
-    */
+  /** Where props are typed: `Self`, the value parameters, and the capabilities called unqualified. */
   final private case class Ambient(self: Type, values: List[(String, Type)], caps: List[SymbolId], span: Span)
 
   /** The scope of a declaration's props: `owner`'s, with its type parameters `params`. */

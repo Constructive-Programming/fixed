@@ -102,6 +102,14 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
     val code = "cap Checked:\n    prop mixed: forall (x: u8, y: i8) -> x + y >= 0\n"
     assertEquals(codesOf(code), List(DiagCode.T002))
 
+  test("a `suchThat` condition is typed as `bool` over the binders (Rule P5.4.a)"):
+    assertEquals(
+      codesOf("cap Checked:\n    prop f: forall (x: u8) suchThat x <= limit -> x >= 0\n"),
+      List(DiagCode.T001)
+    )
+    assertEquals(codesOf("cap Checked:\n    prop f: forall (x: u8) suchThat x -> x >= 0\n"), List(DiagCode.T002))
+    assertEquals(codesOf("cap Checked:\n    prop f: forall (x: u8) suchThat x < 9 -> x >= 0\n"), Nil)
+
   test("an unknown identifier in a prop body is T001"):
     val code = "cap Checked:\n    prop free: forall (x: u8) -> x <= limit\n"
     assertEquals(codesOf(code), List(DiagCode.T001))
@@ -132,3 +140,24 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
       props.map(s.typeOf),
       List(Some(Type.UnitType), Some(Type.CapType(Some(Type.PrimType("u64")))))
     )
+
+  test("Rule P4.2: a prop body has quantity 0: no range goal, no T025, no E107, no W021 for its binders"):
+    val head =
+      """fn between(min: N is Ord, max: N) -> cap of N =
+        |    prop inRange: min <= Self && Self <= max
+        |
+        |fn triple(n: u64 is between(0, 1000)) -> u64 = n * 3
+        |
+        |fn inc(x: u8) -> u8 with Overflow = x + 1
+        |
+        |fn seven() -> u64 = triple(7)
+        |
+        |fn main() -> () = ()
+        |""".stripMargin
+    val prop = "cap Checked:\n    prop p: forall (x: u8, y: u8, xs: List of u64) ->\n" +
+      "        x + 1 > x && x < 64 * 4 && triple(5000) >= 0 && inc(x) > 0 && xs.map(triple).length >= 0\n"
+    val (without, unit) = (fixed.compileCode(head), fixed.compileCode(head + prop))
+    assertEquals(unit.diagnostics, Nil)
+    val results = (u: fixed.CompilationUnit) => u.goals.map((_, r) => (r.productPrefix, r.steps)).sorted
+    assertEquals(results(unit), results(without), "the prop adds no range goal (keys and values name symbols)")
+    assertEquals(unit.props.map(_.name), List("between.inRange", "Checked.p"))

@@ -44,23 +44,22 @@ class PropsSuite extends munit.FunSuite:
     )
     assertEquals(compile(List(fits), steps = 0).props.map(_.result), List(Result.Open("budget exhausted", 0)))
 
-  test("an operation that leaves its type's range is a counterexample, where it is evaluated (Rules P4.2, P5.4)"):
+  test("Rule P4.2: a prop body's integers are mathematical, so a prop about overflow states its bounds"):
     val r = results(
-      "prop wraps: forall (x: u8) -> x + 1 > x",
-      "prop guarded: forall (x: u8) suchThat x < 255 -> x + 1 > x",
-      "prop shortAnd: forall (x: u8) -> x < 200 && x + 55 <= 254 || x >= 200",
-      "prop shortOr: forall (x: u8) -> x > 200 || x + 55 <= 255",
+      "prop grows: forall (x: u8) -> x + 1 > x",
       "prop negMin: forall (x: i64) -> -x != 5 || x == -5",
-      "prop neg: forall (x: i64) suchThat x > -9223372036854775808 -> -(-x) == x"
+      "prop neg: forall (x: i64) -> -(-x) == x",
+      "prop bounded: forall (x: u8) -> x + 1 <= 255",
+      "prop guarded: forall (x: u8) suchThat x < 255 -> x + 1 <= 255",
+      "prop constant: forall (x: i8) -> x < 64 * 2"
     )
-    assertEquals(r("wraps"), Result.Refuted(Map("x" -> BigInt(255)), r("wraps").steps))
-    assertEquals(r("negMin"), Result.Refuted(Map("x" -> VarType.I64.lo), r("negMin").steps))
-    List("guarded", "shortAnd", "shortOr", "neg").foreach(n => assert(isProved(r(n)), n -> r(n)))
-    val msg = compile(List("prop wraps: forall (x: u8) -> x + 1 > x")).diagnostics.map(_.message)
-    assertEquals(
-      msg,
-      List("prop failed: Checked.wraps; counterexample: x = 255 (an integer operation leaves the range of its type)")
+    List("grows", "negMin", "neg", "guarded", "constant").foreach(n =>
+      assert(isProved(r(n)), n -> r(n))
     )
+    assertEquals(r("bounded"), Result.Refuted(Map("x" -> BigInt(255)), r("bounded").steps))
+    val unit = compile(List("prop bounded: forall (x: u8) -> x + 1 <= 255"))
+    assertEquals(unit.diagnostics.map(_.message), List("prop failed: Checked.bounded; counterexample: x = 255"))
+    assertEquals(unit.goals.size, compile(List("prop t: true")).goals.size, "a prop body gives no range goal")
 
   test(
     "Rule P6.2: `implies` is proved, refuted with a counterexample, and evaluates its right operand only when the left holds"
@@ -68,17 +67,17 @@ class PropsSuite extends munit.FunSuite:
     val r = results(
       "prop weaker: forall (x: u8) -> x > 3 implies x > 2",
       "prop stronger: forall (x: u8) -> x > 2 implies x > 3",
-      "prop guarded: forall (x: u8) -> x < 255 implies x + 1 > x",
+      "prop guarded: forall (x: u8, d: u8) -> d != 0 implies x / d <= x",
+      "prop shortAnd: forall (x: u8, d: u8) -> d != 0 && x / d <= x || d == 0",
+      "prop shortOr: forall (x: u8, d: u8) -> d == 0 || x / d <= x",
       "prop chain: forall (a: bool, b: bool) -> a implies b implies a"
     )
-    List("weaker", "guarded", "chain").foreach(n => assert(isProved(r(n)), n -> r(n)))
+    List("weaker", "guarded", "shortAnd", "shortOr", "chain").foreach(n => assert(isProved(r(n)), n -> r(n)))
     assertEquals(r("stronger"), Result.Refuted(Map("x" -> BigInt(3)), r("stronger").steps))
-    val unguarded = compile(List("prop unguarded: forall (x: u8) -> x <= 255 implies x + 1 > x")).diagnostics
+    val unguarded = compile(List("prop unguarded: forall (x: u8, d: u8) -> x <= 255 implies x / d <= x")).diagnostics
     assertEquals(
       unguarded.map(_.message),
-      List(
-        "prop failed: Checked.unguarded; counterexample: x = 255 (an integer operation leaves the range of its type)"
-      )
+      List("prop failed: Checked.unguarded; counterexample: x = 255, d = 0 (a division by zero)")
     )
 
   test("bool binders, bool equality, constants, and u64 at its top"):
@@ -115,8 +114,7 @@ class PropsSuite extends munit.FunSuite:
     val rejected = List(
       "prop mixed: forall (x: u8, y: i8) -> x + y >= 0" -> DiagCode.T002,
       "prop wide: forall (x: u8) -> x <= 300" -> DiagCode.T023,
-      "prop free: forall (x: u8) -> x <= limit" -> DiagCode.T001,
-      "prop constant: forall (x: i8) -> true || x < 64 * 2" -> DiagCode.T025
+      "prop free: forall (x: u8) -> x <= limit" -> DiagCode.T001
     )
     rejected.foreach { (p, code) =>
       val unit = compile(List(p))
@@ -160,7 +158,7 @@ class PropsSuite extends munit.FunSuite:
     assertEquals(fixed.Main.proverSteps(List("--prover-steps=x")), (None, List("--prover-steps=x")))
 
   test("E102 stops the compile before quantity inference; the count names proved and open props"):
-    val failed = compile(List("prop wraps: forall (x: u8) -> x + 1 > x", "prop ofSelf: forall (s: Self) -> true"))
+    val failed = compile(List("prop bounded: forall (x: u8) -> x + 1 <= 255", "prop ofSelf: forall (s: Self) -> true"))
     assert(failed.hasErrors && failed.quantities.isEmpty)
     assertEquals(fixed.Main.props(failed), "props: 0 proved, 1 open")
     assertEquals(fixed.Main.exitCode(failed.diagnostics), 11, "a failed prop is class 11 (Rule RP5.5)")
@@ -170,44 +168,58 @@ class PropsSuite extends munit.FunSuite:
     assert(!passed.hasErrors && passed.quantities.isDefined)
     assertEquals(fixed.Main.props(passed), "props: 2 proved, 0 open")
 
-  test("division and modulo in props carry their range goals (Rule E3.6.d)"):
+  test("Rule P4.2: division and modulo in props truncate toward zero and are defined where the divisor is not zero"):
     val r = results(
       "prop half: forall (x: u8) -> x / 2 <= x",
       "prop trunc: forall (x: i8) -> x == -7 implies x / 2 == -3",
       "prop remainder: forall (x: u8, d: u8) -> d >= 1 implies x % d < d",
       "prop divZero: forall (x: u8, d: u8) -> x / d <= x",
-      "prop minDiv: forall (x: i8) -> x / -1 == x / -1"
+      "prop minDiv: forall (x: i8) -> x < 0 implies x / -1 > 0"
     )
     List("half", "trunc", "remainder").foreach(n => assert(isProved(r(n)), n -> r(n)))
     r("divZero") match
       case Result.Refuted(values, _) => assertEquals(values("d"), BigInt(0))
       case other                     => fail(s"expected a counterexample, got $other")
-    assertEquals(r("minDiv"), Result.Refuted(Map("x" -> VarType.I8.lo), r("minDiv").steps))
+    assert(isProved(r("minDiv")), "MIN / -1 is a mathematical value")
+    val unit = compile(List("prop divZero: forall (x: u8, d: u8) -> x / d <= x"))
+    val divZero = r("divZero") match
+      case Result.Refuted(values, _) => s"x = ${values("x")}, d = 0"
+      case other                     => fail(s"expected a counterexample, got $other")
+    assertEquals(
+      unit.diagnostics.map(_.message),
+      List(s"prop failed: Checked.divZero; counterexample: $divZero (a division by zero)")
+    )
 
-  test("if and let in props, with short-circuiting range goals (Rules P6.2, P6.2.a)"):
+  test("if and let in props: a branch is evaluated only when taken, a let where it stands (Rules P6.2, P6.2.a)"):
     val r = results(
       "prop abs: forall (x: i8) -> (if x >= 0: x else: -x) >= 0",
-      "prop absGuarded: forall (x: i8) -> x > -128 implies (if x >= 0: x else: -x) >= 0",
+      "prop branch: forall (x: u8, d: u8) -> (if d == 0: 0 else: x / d) <= x",
       "prop letHalf: forall (x: u8) ->\n        let y = x / 2\n        y <= x",
-      "prop letWraps: forall (x: u8) ->\n        let y = x + 1\n        y > x"
+      "prop letDiv: forall (x: u8, d: u8) ->\n        let q = x / d\n        d != 0 implies q <= x"
     )
-    assertEquals(r("abs"), Result.Refuted(Map("x" -> VarType.I8.lo), r("abs").steps))
-    assert(isProved(r("absGuarded")), r("absGuarded"))
-    assert(isProved(r("letHalf")), r("letHalf"))
-    assertEquals(r("letWraps"), Result.Refuted(Map("x" -> BigInt(255)), r("letWraps").steps))
+    List("abs", "branch", "letHalf").foreach(n => assert(isProved(r(n)), n -> r(n)))
+    r("letDiv") match
+      case Result.Refuted(values, _) => assertEquals(values("d"), BigInt(0))
+      case other                     => fail(s"expected a counterexample, got $other")
 
-  test("uninterpreted calls: congruence is proved, a non-congruence stays open"):
+  test("uninterpreted calls: congruence is proved, a non-congruence stays open, Self's comparisons are its own"):
     val members = List("fn hash(x: u8) -> u8", "fn f(x: Self) -> Self")
     val r = resultsExtending(
       members,
       "Eq",
       "prop cong: forall (a: u8, b: u8) -> a == b implies hash(a) == hash(b)",
       "prop nonCong: forall (a: u8, b: u8) -> a != b implies hash(a) == hash(b)",
-      "prop selfCong: forall (a: Self, b: Self) -> a == b implies f(a) == f(b)"
+      "prop selfCong: forall (a: Self, b: Self) -> a == b implies f(a) == f(b)",
+      "prop selfSame: forall (a: Self, b: Self) -> a == b implies a == b"
     )
     assert(isProved(r("cong")), r("cong"))
     assertEquals(r("nonCong"), Result.Open("countermodel has uninterpreted symbols", r("nonCong").steps))
-    assert(isProved(r("selfCong")), r("selfCong"))
+    assertEquals(
+      r("selfCong"),
+      Result.Open("countermodel has uninterpreted symbols", r("selfCong").steps),
+      "Self's == is its own, not the prover's equality"
+    )
+    assert(isProved(r("selfSame")), r("selfSame"))
 
   test("compile-time finite enumeration decides small finite domains (Rule P7.3)"):
     val r = results(

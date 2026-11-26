@@ -35,6 +35,11 @@ object Ranges:
     * performs nothing where the round before solved that type to `f32` or `f64` ([[floats]]).
     */
   def operation(s: TyperState, t: Tree, ty: Type)(using ctx: Context): TyperState =
+    if ctx.erased then s
+    else operationRun(s, t, ty)
+
+  /** Operation `t` in code that runs: its range goal decides its effects. */
+  private def operationRun(s: TyperState, t: Tree, ty: Type)(using ctx: Context): TyperState =
     s.unifier.resolve(ty) match
       case v: Type.TypeVar =>
         val noted = s.copy(openOps = (t.span, ty) :: s.openOps)
@@ -234,7 +239,7 @@ object Ranges:
     * summary, its parameters equal to the arguments, read in the caller's scope.
     */
   def builderCall(s: TyperState, t: Trees.Apply)(using ctx: Context): TyperState =
-    callee(s, t).fold(s) { id =>
+    callee(s, t).filterNot(_ => ctx.erased).fold(s) { id =>
       val params = valueParams(s, id)
       val fits = params.size == t.args.size && !s.known.reaches(id, ctx.owner)
       lazy val now = s.types.boundOf(id).flatMap(summaryOf(s, id, _))
@@ -259,7 +264,7 @@ object Ranges:
     * prover proves it from what the caller knows ([[callerKnows]]), or the call is `E107` (Rule E3.6.e).
     */
   def established(s: TyperState, t: Trees.Apply)(using ctx: Context): TyperState =
-    val params = callee(s, t).toList.flatMap(valueParams(s, _))
+    val params = if ctx.erased then Nil else callee(s, t).toList.flatMap(valueParams(s, _))
     params.zip(t.args).foldLeft(s) { case (si, (p, arg)) =>
       val rs = si.symbols.refinementsOf(p)
       if rs.isEmpty then si else establish(si, rs, s.symbols(p).info, arg)
@@ -319,7 +324,7 @@ object Ranges:
     * establishes the refinement; named as a value, its calls would not (`E107`).
     */
   def reference(s: TyperState, id: SymbolId, span: Span)(using ctx: Context): TyperState =
-    if ctx.callee.contains(span) then s
+    if ctx.callee.contains(span) || ctx.erased then s
     else
       valueParams(s, id).find(p => s.symbols.refinementsOf(p).nonEmpty).fold(s) { p =>
         val rs = s.symbols.refinementsOf(p).map(s.symbols.render).mkString(" + ")

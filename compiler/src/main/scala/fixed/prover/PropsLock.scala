@@ -18,7 +18,7 @@ import fixed.util.SourceFile
   * recorded as `failed` and never taken from the lock: it is proved again, so its `E102` is reported each time. Today a package is one source file, and several may share a directory, so
   * one `props.lock` holds the lines of every file beside it, each name prefixed by its file.
   *
-  * The key of a prop in the fragment is a hash of its obligation: the binders with their types, the range goals and the
+  * The key of a prop in the fragment is a hash of its obligation: the binders with their types, the definedness goals and the
   * body, which is everything the prover sees; the prover's version (which also names the version of the translation in
   * `Prover`) and the budget are compared beside it. The fragment references no declaration (a name that is not a binder
   * leaves the prop outside), so no other hash enters. A prop outside the fragment has the key `-`: no prover call is

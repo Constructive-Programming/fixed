@@ -4,7 +4,7 @@
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-11-25
 
-**Changes from v0.6.7.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: the status `tested` is retired, the test build becomes the falsifier build of `fixed falsify`, and finite enumeration runs in the static prover at the package compile (§4, Rules Q5.5, Q5.13.a, Q5.13.d).
+**Changes from v0.6.7.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: the status `tested` is retired, the test build becomes the falsifier build of `fixed falsify`, and finite enumeration runs in the static prover at the package compile (§4, Rules Q5.5, Q5.13.a, Q5.13.d). Rule Q5.5: the typer reads a prop body as quantity 0 (no range goals, no effects).
 
 ## 1. Scope
 
@@ -188,7 +188,7 @@ Prop bodies are **checked at quantity 0 and excluded from the compiled artifact*
 
 The falsifier (`fixed falsify`, `spec/properties.md` §8) compiles prop bodies separately into a **falsifier build**, which runs the body on generated inputs. Inside that build, bindings have their normal quantities determined by all uses (including the prop body itself), under standard quantity arithmetic. The falsifier build is **not** part of the program binary, gives no status, and nothing of it enters the facts lane (`spec/properties.md` Rule P7.8.c).
 
-Operationally: when computing a binding's runtime quantity in the compiled artifact, the typer ignores uses inside prop bodies.
+Operationally: when computing a binding's runtime quantity in the compiled artifact, the typer ignores uses inside prop bodies. The typer reads a prop body as quantity 0: its integer operations decide no range goal and perform no effect (`spec/properties.md` Rule P4.2, `spec/effects.md` Rule E3.6.g), and a `forall` binder is never `W021`. The quantity analysis walks function bodies; it reads a `forall` and an `implies` as using nothing, and does not walk the props of a `cap` or a `data` *(as built)*.
 
 ### 5.6 Lambda parameters (Rule Q5.6)
 
