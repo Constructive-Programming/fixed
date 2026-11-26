@@ -25,7 +25,7 @@ object PropStatus:
 
 /** What the static prover made of one prop: its qualified name, where it is declared, the result, the key of its line
   * in `props.lock`, whether the result was read from there instead of proved, whether it is written with `assume`, its
-  * status, and the premises its obligation carries (Rule P7.2). A prop outside the fragment is `Open` with the reason
+  * status, and the premises its proof rests on (Rule P7.2). A prop outside the fragment is `Open` with the reason
   * and no step; a `Refuted` one is `E102`, written with `assume` or not.
   */
 final case class PropVerdict(
@@ -42,7 +42,8 @@ final case class PropVerdict(
 /** The static prover's place in the package compile (`spec/properties.md` Rule P7.1, step 1): right after the typer,
   * every prop of the unit whose body lies in the fragment ([[PropBody]]) goes to the prover with its premises
   * ([[Premises]]), unless `props.lock` records a result for its key, the prover's version and the budget (Rule
-  * P7.1.b). A prop's status is then the weakest of its result and its premises' statuses (Rule P7.7). Cross-package
+  * P7.1.b). A prop's status is then the weakest of its result and the statuses of the premises its proof
+  * kept (Rule P7.7). Cross-package
   * premises do not exist yet.
   */
 object Props extends Phase:
@@ -74,14 +75,14 @@ object Props extends Phase:
     def key: String = PropsLock.key(withPremises(premises.map(_.name).toSet))
 
   /** What was decided of a prop: its key, whether it was read from `props.lock`, the result, the premises the proof
-    * rests on, and the premises the last attempt was offered.
+    * rests on, and the usable premises of the last round it was tried in.
     */
   final private case class Decided(
       key: String,
       recorded: Boolean,
       result: Result,
       used: List[String],
-      tried: Set[String] = Set.empty
+      tried: List[String] = Nil
   )
 
   /** The first attempt: the lock's result where it does not depend on other props' statuses (a prop with no candidate
@@ -99,32 +100,53 @@ object Props extends Phase:
         reusable.fold(Decided(key, false, unit.prover(l.plain, unit.proverSteps), Nil))(Decided(key, true, _, Nil))
 
   /** Rounds of attempts with premises: an open prop is tried again, in the rest of its budget, with the candidates that
-    * are `proved` or `assumed` so far, whenever that set has grown. A proof rests only on premises whose status came
+    * are `proved` or `assumed` so far, whenever that set has grown (the `proved` ones first, then all, then minimised:
+    * [[search]]). A proof rests only on premises whose status came
     * from an earlier round, so no prop rests on itself, and a prop that is its own proof rests on nothing.
     */
   @annotation.tailrec
   private def rounds(unit: CompilationUnit, props: List[Pending], ds: List[Decided]): List[Decided] =
     val statuses = weaken(props, ds)
-    val usable = statuses.collect { case (n, PropStatus.Proved | PropStatus.Assumed) => n }.toSet
-    val next = props.zip(ds).map((pp, d) => retry(unit, pp, d, usable))
+    val next = props.zip(ds).map((pp, d) => retry(unit, pp, d, statuses))
     if next == ds then ds else rounds(unit, props, next)
 
-  private def retry(unit: CompilationUnit, pp: Pending, d: Decided, usable: Set[String]): Decided =
+  private def retry(unit: CompilationUnit, pp: Pending, d: Decided, statuses: Map[String, PropStatus]): Decided =
     (pp.ob, d.result) match
       case (Right(l), Result.Open(_, spent)) =>
-        val offered = l.premises.map(_.name).toSet intersect usable
+        val offered = l.premises.map(_.name).filter(n => statuses.get(n).exists(usable))
         if offered.isEmpty || offered == d.tried then d
         else
-          unit.prover(l.withPremises(offered), unit.proverSteps - spent) match
-            case Result.Proved(n) => d.copy(
-                recorded = false,
-                result = Result.Proved(spent + n),
-                used = l.premises.map(_.name).filter(offered),
-                tried = offered
-              )
-            case Result.Open(why, n) => d.copy(recorded = false, result = Result.Open(why, spent + n), tried = offered)
-            case refuted             => d.copy(recorded = false, result = refuted, tried = offered)
+          val proved = offered.filter(n => statuses.get(n).contains(PropStatus.Proved))
+          val (result, used) = search(unit, l, List(proved, offered).filter(_.nonEmpty).distinct, spent)
+          d.copy(recorded = false, result = result, used = used, tried = offered)
       case _ => d
+
+  private def usable(s: PropStatus): Boolean = s == PropStatus.Proved || s == PropStatus.Assumed
+
+  /** A proof from premises within the rest of one prop's budget (Rule P7.2): from each of `sets` in turn (the `proved`
+    * premises alone, then every usable one) until one proves the prop, which is then minimised: its premises are dropped
+    * one at a time, in the candidates' order, each kept where the prop is not proved without it. Where the budget runs
+    * out, the smallest set proved so far is kept *(author's choice)*: each set kept has proved the prop. The result
+    * counts the steps from the prop's first attempt, with the premises the proof rests on.
+    */
+  private def search(unit: CompilationUnit, l: Lowered, sets: List[List[String]], spent: Long): (Result, List[String]) =
+    def attempt(premises: List[String], spent: Long): Result =
+      unit.prover(l.withPremises(premises.toSet), unit.proverSteps - spent)
+    def minimised(start: List[String], spent: Long): (Result, List[String]) =
+      val (kept, total) = start.foldLeft((start, spent)) { case ((k, s), q) =>
+        if k.size <= 1 || s >= unit.proverSteps then (k, s)
+        else
+          val without = k.filterNot(_ == q)
+          attempt(without, s) match
+            case Result.Proved(n) => (without, s + n)
+            case other            => (k, s + other.steps)
+      }
+      (Result.Proved(total), kept)
+    attempt(sets.head, spent) match
+      case Result.Proved(n)                                                        => minimised(sets.head, spent + n)
+      case Result.Open(_, n) if sets.tail.nonEmpty && spent + n < unit.proverSteps =>
+        search(unit, l, sets.tail, spent + n)
+      case other => (Prover.after(spent)(other), Nil)
 
   private def weaken(props: List[Pending], ds: List[Decided]): Map[String, PropStatus] =
     Premises.weaken(props.zip(ds).map((pp, d) => (pp.name, pp.decl.assumed, d.result, d.used)))

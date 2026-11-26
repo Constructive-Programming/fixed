@@ -533,6 +533,55 @@ class PropsSuite extends munit.FunSuite:
     assertEquals((vs("E.fromOpen").premises, vs("E.fromOpen").result.productPrefix), (Nil, "Open"))
     assertEquals((vs("E.useLem").status, vs("E.useLem").premises.contains("E.lem")), (PropStatus.Assumed, true))
 
+  test("Rule P7.2: a status rests on the premises the proof used, a minimal set found in source order"):
+    val code =
+      """fn h(d: E) -> u64 = 0
+        |fn lemma(d: E) -> u64 = 0
+        |fn lemma2(d: E) -> u64 = 0
+        |fn alt(d: E) -> u64 = 0
+        |fn v(d: E) -> u64 = 0
+        |fn w(d: E) -> u64 = 0
+        |fn size(d: E) -> u64 = 1
+        |data E:
+        |    E(k: u8)
+        |    assume prop big: forall (d: E) -> size(d) > 100
+        |    prop small: forall (d: E) -> lemma(d) + 1 > lemma(d)
+        |    assume prop alt: forall (d: E) -> alt(d) > 3
+        |    prop small2: forall (d: E) -> lemma2(d) + 1 > lemma2(d)
+        |    prop fromSmall: forall (d: E) -> h(d) == h(d)
+        |    prop fromBig: forall (d: E) -> size(d) > 50
+        |    prop fromBoth: forall (d: E) -> size(d) + h(d) > 50 + h(d)
+        |    prop fromEither: forall (d: E) -> w(d) == w(d)
+        |    prop fromLater: forall (d: E) -> v(d) == v(d)
+        |fn main() -> () = ()
+        |""".stripMargin
+
+    /** The real prover proves every true goal here alone; this one proves a goal that names `h` only from `small`
+      * (the one premise that names `lemma`), one that names `w` from `small` or `alt`, and one that names `v` from
+      * `small` or `small2`, as a prover proves some goals only from a lemma.
+      */
+    def needsSmall(ob: Obligation, budget: Long): Result =
+      val lemmas = Map("h" -> List("lemma"), "w" -> List("lemma", "alt"), "v" -> List("lemma", "lemma2"))
+      val needed = lemmas.collectFirst { case (g, ls) if ob.goal.toString.contains(s"App($g,") => ls }
+      val hyps = ob.hypotheses.map(_.toString)
+      if needed.exists(ls => !hyps.exists(h => ls.exists(l => h.contains(s"App($l,")))) then Result.Open("stub", 1)
+      else Prover.prove(ob, budget)
+    def verdicts() =
+      val unit = fixed.Compiler.compile(
+        fixed.CompilationUnit(fixed.util.SourceFile.fromString("<unit>", code), prover = needsSmall)
+      )
+      assert(unit.props.nonEmpty, unit.diagnostics)
+      unit.props.map(v => v.name.stripPrefix("E.") -> v).toMap
+    val vs = verdicts()
+    assertEquals(verdicts(), vs, "two compiles give equal verdicts and steps")
+    val seen = vs.view.mapValues(v => (v.status, v.premises)).toMap
+    assertEquals(seen("small"), (PropStatus.Proved, Nil))
+    assertEquals(seen("fromSmall"), (PropStatus.Proved, List("E.small")), "the assumed `big` was not needed")
+    assertEquals(seen("fromBig"), (PropStatus.Assumed, List("E.big")), "`small` was dropped")
+    assertEquals(seen("fromBoth"), (PropStatus.Assumed, List("E.big", "E.small")), "both are needed")
+    assertEquals(seen("fromEither"), (PropStatus.Proved, List("E.small")), "the `proved` premises are tried first")
+    assertEquals(seen("fromLater"), (PropStatus.Proved, List("E.small2")), "premises are dropped in source order")
+
   test("§4.5: integer and bool scrutinees, literal patterns, the value of an integer match, guards evaluated in place"):
     val code =
       """data D:

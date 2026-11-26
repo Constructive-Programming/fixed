@@ -99,7 +99,7 @@ class PropsLockSuite extends munit.FunSuite:
     assertEquals(first.props.map(v => v.name -> v.status).toMap.apply("Checked.one"), PropStatus.Assumed)
     val one = section(file.resolveSibling("props.lock")).filter(_.startsWith("a.fixed:Checked.one "))
     assert(
-      one.size == 1 && one.head.split(" ")(1) == "assumed" && one.head.endsWith(" rests on Checked.pos, Checked.refl"),
+      one.size == 1 && one.head.split(" ")(1) == "assumed" && one.head.endsWith(" rests on Checked.pos"),
       one
     )
     val second = compile(file, props)

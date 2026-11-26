@@ -16,8 +16,9 @@ not look into, with arithmetic over them: `g(d) + 0 == g(d)` is
 proved, while `g(d) <= 255` is not, since a call's result has no
 range. The other props of the declaration, of the capabilities
 it extends and of the data types it names are its premises, once they
-are `proved` or `assumed`; a prop proved from an `assumed` one is
-`assumed` itself. Such a prop is `proved`,
+are `proved` or `assumed`; a proof keeps only the premises it needs (as far as its budget
+allows),
+and a prop proved from an `assumed` one is `assumed` itself. Such a prop is `proved`,
 fails with `error[E102]` and a counterexample, or stays open; every
 other prop stays open. A prop written `assume prop` is `assumed`
 unless the prover proves it (`warning[W108]`) or refutes it: a

@@ -159,7 +159,7 @@ object Prover:
     case _                 => false
 
   /** `r` with `spent` steps more. */
-  private def after(spent: Long)(r: Result): Result = r match
+  private[prover] def after(spent: Long)(r: Result): Result = r match
     case Result.Proved(n)          => Result.Proved(spent + n)
     case Result.Refuted(values, n) => Result.Refuted(values, spent + n)
     case Result.Open(reason, n)    => Result.Open(reason, spent + n)
