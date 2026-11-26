@@ -1,8 +1,10 @@
 # Fixed Properties
 
-**Status:** Draft v0.4.6
+**Status:** Draft v0.4.7
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-11-26
+
+**Changes from v0.4.6.** Rule P4.3.a: a prop in a nested `fn -> cap` stays `E100`, and a duplicate prop name `T003`, by the owner's decision of 2026-11-26 (no longer author's choices).
 
 **Changes from v0.4.5.** Rule P7.1.b (owner's decision of 2026-11-26, "B"): every line but a `failed` one is read back where its key matches, `assumed` and `rests on` lines included, and is final; a prop's key covers every prop of its file, with whether each is written with `assume`, and the lines are read only where every prop of the file has one. Rule P7.4: the content hash covers the `assume` flags.
 
@@ -164,7 +166,7 @@ A prop body is a statement about values, and its truth must not depend on a hand
 
 The grammar's `PropExpr` extends `Expr` with `ForallExpr` and `ImpliesExpr`, and only `PropDecl` reaches `PropExpr`. A bare `forall` in an ordinary expression (`if forall (x: T) -> …:`) is a parse error. A `prop` declaration does parse in any block, because the grammar admits `PropDecl` as a block item for refinement-cap bodies (§3.4); the typer confines it (Rule P4.3.a).
 
-**Rule P4.3.a (Where a prop is declared).** A `prop` or `assume prop` may be declared directly in a `cap` body (§3.1), a `data` body (§3.2), a `satisfies` block, and as a statement of a top-level refinement-cap body (`fn -> cap`, §3.4). Anywhere else it is `error[E100]: prop outside a capability, data, satisfies or refinement-cap body` (class `10`, malformed prop), with the hint to state the property as an invariant on a result type: in an ordinary `fn` body (the deferred postconditions of §3.3), in a nested `fn`, below a statement of a refinement-cap body (inside an `if` or a lambda), and inside the body of another prop. Two props of one name in one declaration are `error[T003]: duplicate definition: prop <name>`, since a status, a premise and a line of `props.lock` name a prop. A prop the typer rejects never reaches the prover *(author's choice: a nested refinement-cap `fn` holds no props yet)*.
+**Rule P4.3.a (Where a prop is declared).** A `prop` or `assume prop` may be declared directly in a `cap` body (§3.1), a `data` body (§3.2), a `satisfies` block, and as a statement of a top-level refinement-cap body (`fn -> cap`, §3.4). Anywhere else it is `error[E100]: prop outside a capability, data, satisfies or refinement-cap body` (class `10`, malformed prop), with the hint to state the property as an invariant on a result type: in an ordinary `fn` body (the deferred postconditions of §3.3), in a nested `fn`, a nested refinement-cap `fn -> cap` included (owner's decision of 2026-11-26), below a statement of a refinement-cap body (inside an `if` or a lambda), and inside the body of another prop. Two props of one name in one declaration are `error[T003]: duplicate definition: prop <name>` (owner's decision of 2026-11-26), since a status, a premise and a line of `props.lock` name a prop. A prop the typer rejects never reaches the prover.
 
 This is by design: `forall` and `implies` carry compile-time-verification semantics that have no runtime meaning. Restricting them to props makes their semantic role unambiguous.
 
