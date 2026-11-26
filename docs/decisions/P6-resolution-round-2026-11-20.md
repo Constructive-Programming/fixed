@@ -924,3 +924,57 @@ To check before the build: that a qualified call of an instance member (`Stack.p
 parses; that one type may satisfy one capability at two instantiations (Rule 8.4); that a lock
 line's key carries the capability. Noted and not decided: effect rows are sets
 (`Console + Console` is `Console`), where Koka's rows keep duplicates.
+
+## 2026-11-27: division in props, the lock, and equality (decided, nothing built)
+
+**Division in a prop.** The rule of the evening before extends to `/` and `%` ("A"): every
+arithmetic operation of a prop must be proved free of `Overflow` and of `DivideByZero`, or the
+prop is a compile error. `g(d) % 0 == 0` is an error and never reaches the prover. The author's
+choice "a prop that divides by zero is false" (`spec/properties.md` §4.3) is retired with it.
+
+**The lock.** A counterexample that the falsifier finds to an `assume prop` writes a `failed`
+line with the counterexample, as a refutation by the prover does ("A").
+
+**Equality.** This closes the session begun on 2026-11-26; it revises the answer "true for both"
+on substitution.
+
+1. *The ladder* ("A"). `Eq`; `PartialOrd extends Eq` with reflexivity, transitivity and
+   antisymmetry against `==`; `Ord extends PartialOrd` with totality. A partial order and an
+   equality do not make a total order: totality is a law of its own.
+2. *Floats* ("B"). The subset of `f32` and `f64` that has `Eq` excludes NaN and negative zero.
+   On it the IEEE comparisons are exact and total, and substitution holds. Infinities stay in.
+   The subset is not closed under arithmetic: a result is a plain float and enters the subset
+   again through a check.
+3. *Substitution.* It is automatic for a derived `Eq` and not for a declared one. For a
+   declared `Eq` a prop states it for one function:
+   `forall (a: Ratio, b: Ratio) -> a == b implies numerator(a) == numerator(b)`, proved or
+   assumed, and used as a premise (Rule P7.2).
+4. *`Substitutive`* (the owner's proposal). `cap Substitutive extends Eq`, without members, with
+   the meaning: equal values give equal results and perform the same effects under every
+   function. It is derived where `Eq` is derived and every field type is `Substitutive`. A type
+   with a declared `Eq` may satisfy it, in its own package only. Then everything the package
+   makes public about the type that reads its structure (a function, a member of a
+   satisfaction, a field, a variant) has an empty row and carries the prop of item 3, or reads
+   the structure only through a view: a function into a type with a derived `Eq` that carries
+   the prop once. A function that reads no structure and calls only such functions needs
+   nothing. The capability checks; it does not normalise. `Substitutive` belongs to one `Eq`:
+   a site that selects another `Eq` by `using` has none. The compiler's reliance on equal
+   values, and a merge item of the sum of capabilities, require the result type to be
+   `Substitutive`; a member with a row that is not empty merges by delegation only.
+5. *A type parameter or a choice point* ("A"). The prover uses the laws of the bound as
+   premises, and `Substitutive` where the bound has it. A prop is proved once, for every type;
+   each satisfaction discharges the laws once.
+6. *Patterns.* A pattern is structural and never calls `eq`. A constructor pattern with literal
+   fields against a type with a declared `Eq` is a warning ("B"). A float literal pattern is
+   allowed on the `Eq` subset only ("A").
+7. *`Numeric`* ("A"). It holds arithmetic only and extends nothing. The integer types satisfy
+   `Numeric` and `Ord`; `f32` and `f64` satisfy `Numeric` only.
+8. *A plain float is compared by name* ("A"). `==` and `<` on a plain float are type errors.
+   The IEEE comparisons are members without laws (`ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN`), and a
+   checked conversion (`ordered`) enters the subset *(the names are the author's)*.
+
+Affected and to list in full before the build: `Numeric` and the rule that every primitive
+satisfies it (`spec/stdlib.md` §4.9); `Json`, whose `Number(value: f64)` has a derived `Eq`, and
+`"-0"`, which parses to negative zero (Rule S4.9.c); the seven example files that use floats. To
+verify: that a field and a variant of a `pub` type can be private. Left open: the order in which
+`fold` visits an unordered collection shows the selector's choice.
