@@ -115,6 +115,21 @@ class PropsLockSuite extends munit.FunSuite:
     assertEquals(unit.props.map(_.status), List(PropStatus.Failed))
     assertEquals(unit.props.map(_.result), List(Result.Refuted(Map("x" -> BigInt(7)), 8)), "the eighth case enumerated")
 
+  test("a unit with a failed prop records the range goals of its props, the same on every compile"):
+    val file = dir("failedGoals").resolve("a.fixed")
+    val props = List(fits, "prop bad: forall (x: u8) -> x < 10")
+    val goals = () => section(file.resolveSibling("props.lock"), "# range goals:").tail
+    val first = compile(file, props)
+    assertEquals(first.diagnostics.map(_.code), List(DiagCode.E102))
+    val written = goals()
+    val base = dir("failedGoalsBase").resolve("a.fixed")
+    val _ = compile(base, List("prop bad: forall (x: u8) -> x < 10"))
+    val baseline = section(base.resolveSibling("props.lock"), "# range goals:").tail
+    assertEquals(written.diff(baseline).size, 1, "the goal of `x + 100`, beside the prelude's")
+    assertEquals(written.size, first.goals.size)
+    val _ = compile(file, props)
+    assertEquals(goals(), written)
+
   test("a unit with E103 reaches no verdict and writes no line; the prover's version is part of every line"):
     val file = dir("arith").resolve("a.fixed")
     val _ = compile(file, List(fits, small))
