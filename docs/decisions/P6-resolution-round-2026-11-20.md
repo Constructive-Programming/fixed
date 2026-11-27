@@ -1004,3 +1004,31 @@ Open for the owner, found in this work: a call in a prop whose row has `Overflow
 literal at a type parameter in a prop (`fromI64`) is not `E103`; the `checked…` members that
 `spec/stdlib.md` describes are not in the prelude; an earlier `match` case's guard is no premise
 of a later case, in a prop as in code.
+
+### Built (2026-11-27, commits `e578fe6` to `238d463`): the sum of capabilities, first half
+
+Items 1, 2, 3 (steps 1 and 3), 6 without the proof, 7 and 8 (`spec/type_system.md` Rules 6.2 to
+6.2.f, `spec/properties.md` Rule P10.2). A member is its capability and its name; no result
+depends on the order of a sum. A name that several members answer to and that the arguments do
+not decide is `error[E067]` (class 5); Rule 5.10 uses it too, so `E061` keeps one meaning. A
+qualified call `Stack.push(x, v)` works in code and in props. A block summand with alias,
+exclusion and the one-member short form works in a bound, in `extends` and in a `type` alias. A
+child's member with its parent's parameters and another result is `warning[W069]`; one type with
+two bodies for one member is `error[E068]` until the proof of equivalence is built. `E104` and
+`T013` are retired. The coordinator's probes passed (both orders of a clash, resolution by
+argument, alias, exclusion, pass-through of an excluded value, two props of one name; a built
+program printed the expected members); 887 tests, 873 pass, 14 skip.
+
+Two faults present before this work were corrected: the prover named a member call by its
+written name, so `x.k(a) == x.k(b)` was proved with `A.k` and `B.k` two members (now open); a
+type that satisfies one capability at two instantiations ran the wrong body (now `B005`).
+
+Not built: the merge item, the proof of equivalence and the choice among equivalent members;
+in the backend, a type at two instantiations and a table per member.
+
+Open for the owner (the agent's choices, marked in the spec): a program's capability with the
+name of a prelude capability no longer comes first, so `x.show()` with both in play is `E067`
+(Rule 4.3 says a declaration hides a prelude name in its package); whether a child's prop must
+still imply its parent's (`E105`, Rule P10.3) now that both hold; a qualified call ignores the
+bound's block; an alias onto a name that another member has is allowed and resolved at the use;
+the one-member short form counts methods and statics together.
