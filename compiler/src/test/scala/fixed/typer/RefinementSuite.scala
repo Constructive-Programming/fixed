@@ -159,7 +159,7 @@ class RefinementSuite extends munit.FunSuite, TyperTestSupport:
     assert(!alias.exists(_.code == DiagCode.E107), s"an alias names a refined type: $alias")
     assert(alias.exists(_.code == DiagCode.E080), s"through an alias the refinement is not a premise: $alias")
     val unknown = between + "fn s(n: u64 is between(0, 9)) -> u64 = n\nfn t(m: u64) -> u64 = if m < 5: s(m) else: 0\n" +
-      "fn odd() -> cap of (N is Numeric) =\n    prop odd: Self % 2 == 1\nfn o(n: u64 is odd()) -> u64 = n * 3\n" +
+      "fn odd() -> cap of (N is Numeric) =\n    prop odd: self.wrappingRem(2) == 1\nfn o(n: u64 is odd()) -> u64 = n * 3\n" +
       "fn p() -> u64 = o(3)\n"
     assertEquals(
       diags(unknown).map(d => (d.code, unknown.substring(d.span.start, d.span.end), d.message)).sortBy(_._1.ordinal),
@@ -168,8 +168,13 @@ class RefinementSuite extends munit.FunSuite, TyperTestSupport:
         (
           DiagCode.E107,
           "3",
-          "refinement odd() on u64 is not proved here: a prop of odd is outside the fragment (BinOp)"
+          "refinement odd() on u64 is not proved here: a prop of odd is outside the fragment (MethodCall)"
         )
       ),
       "a prop outside the fragment is neither a premise nor proved"
+    )
+    val generic = between + "fn odd() -> cap of (N is Numeric) =\n    prop odd: Self % 2 == 1\n"
+    assertEquals(
+      diags(generic).map(d => (d.code, d.message)),
+      List((DiagCode.E103, "`%` on N in a prop may perform Overflow and DivideByZero: N has no range the prover knows"))
     )

@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.15
+**Status:** Draft v0.2.16
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-11-26
+**Last revised:** 2026-11-27
+
+**Changes from v0.2.15.** Rule RP5.5: `E103`, an integer operation of a prop body not shown free of `Overflow` or `DivideByZero` (`spec/properties.md` Rule P4.2), is class `10`, malformed prop, and among the codes the compiler emits.
 
 **Changes from v0.2.14.** Rule RP5.5: `W109` is retired (a counterexample to an `assume prop` is `E102`, owner's decision of 2026-11-26); its number is never reused.
 
@@ -295,7 +297,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `7` | ambiguous satisfaction | package compile: typer (`spec/type_system.md` Rule 8.4.b) | `E061`; `T011` |
 | `8` | effect error | package compile: typer (effect inference) | `E080`, `E084`, `E093`; `T009`, `T016`, `T018`, `T019` |
 | `9` | pattern error | package compile: typer | `E090`, `E091`, `E094`, `E095`; `T020` |
-| `10` | malformed prop | package compile: typer and static prover | `E100`, `E104`, `E105` |
+| `10` | malformed prop | package compile: typer and static prover | `E100`, `E103` (an integer operation of a prop body not shown free of `Overflow` or `DivideByZero`, `spec/properties.md` Rule P4.2), `E104`, `E105` |
 | `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established) |
 | `12` | quantity error | package compile: quantity inference | `E070`, `E072`, `E083` |
 | `14` | `fip` contract or confinement violated | package compile and the clones of a release link: demand and memory inference | `E071`, `E110`, `E085` |
@@ -315,7 +317,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 
 **Range.** Classes take the numbers `1` to `64`; `21` to `64` are free for classes added later, and `65` to `125` are not used. The shell reserves `126` and above (`126` cannot execute, `127` not found, `128 + n` killed by signal `n`), so a class never collides with them. A run killed by a signal shows the shell's code, not a class. The exit code of a program that `fixed ship` built is the program's own and is not covered here: a run-time abort, such as an unhandled `Overflow` at `main` (status `101`, `spec/effects.md` Rule E3.6.j), is not a class.
 
-**Classes and diagnostic codes.** A class is not computed from a code. Codes are grouped by origin: in the compiler, `E` for the scanner and a few later checks (`E066`, `E072`, `E080`, `E100`, `E102`, `E106`, `E107`, `E110`), `P` for the parser, `T` for the typer, `B` for the backend, and `W` for the warnings, as the specs number them (`compiler/src/main/scala/fixed/util/Reporter.scala`); in the specs, `E` codes, and `W` codes for warnings, by decade per document (`E06x` and `W060` satisfactions, selection and scope, `E07x` quantities, `E08x` effects, `E09x` patterns, `E10x` props, `E11x` memory, `E12x` cost). A class gathers codes by what the user must fix, which cuts across both: the `T` family spans six classes, and the `B` family two. Where the compiler and the specs number the same error differently (`T020` and `E091` for a match that is not exhaustive), both are in one class. Every code that is an error belongs to exactly one class, and a new code is given its class in this table when it is introduced.
+**Classes and diagnostic codes.** A class is not computed from a code. Codes are grouped by origin: in the compiler, `E` for the scanner and a few later checks (`E066`, `E072`, `E080`, `E100`, `E102`, `E103`, `E106`, `E107`, `E110`), `P` for the parser, `T` for the typer, `B` for the backend, and `W` for the warnings, as the specs number them (`compiler/src/main/scala/fixed/util/Reporter.scala`); in the specs, `E` codes, and `W` codes for warnings, by decade per document (`E06x` and `W060` satisfactions, selection and scope, `E07x` quantities, `E08x` effects, `E09x` patterns, `E10x` props, `E11x` memory, `E12x` cost). A class gathers codes by what the user must fix, which cuts across both: the `T` family spans six classes, and the `B` family two. Where the compiler and the specs number the same error differently (`T020` and `E091` for a match that is not exhaustive), both are in one class. Every code that is an error belongs to exactly one class, and a new code is given its class in this table when it is introduced.
 
 **Warning codes** (owner's decision of 2026-11-25). A code is a `W` code if and only if the compiler reports it only as a warning, which never sets an exit code (class `0`). A flag that makes a warning an error would report it under an error code of its own *(author's choice)*; there is none. A `W` code keeps the number of the code it replaces (the table); a dated record in `docs/decisions/` or `docs/baselines/` keeps the old code. `T005` is not a `W` code: the namer and the check of structural recursion report it as an error (class `99`), and the typer's warning `T005` states a gap of the compiler, not a fault of the program *(author's choice)*.
 

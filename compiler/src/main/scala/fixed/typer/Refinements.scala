@@ -29,14 +29,11 @@ object Refinements:
     yield fs.reduce(Formula.And(_, _))
 
   private def formula(t: Tree, env: Map[String, Term], gen: String): Either[String, Formula] =
-    import Trees.BinOperator as B
     def both(a: Tree, b: Tree)(f: (Formula, Formula) => Formula) =
       formula(a, env, gen).flatMap(x => formula(b, env, gen).map(f(x, _)))
     t match
       case Trees.UnaryOp(Trees.UnaryOperator.Not, a, _)              => formula(a, env, gen).map(Formula.Not(_))
-      case Trees.BinOp(B.And, a, b, _)                               => both(a, b)(Formula.And(_, _))
-      case Trees.BinOp(B.Or, a, b, _)                                => both(a, b)(Formula.Or(_, _))
-      case Trees.Implies(a, b, _)                                    => both(a, b)(Formula.Implies(_, _))
+      case Props.Connective(a, b, f)                                 => both(a, b)(f)
       case Trees.BoolLit(b, _)                                       => Right(Formula.Lit(b))
       case Trees.BinOp(op, a, b, _) if Props.comparison.contains(op) =>
         term(a, env, gen).flatMap(x => term(b, env, gen).map(Formula.Cmp(Props.comparison(op), x, _)))

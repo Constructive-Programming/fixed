@@ -85,7 +85,7 @@ final case class BoundCheck(value: Type, cap: SymbolId, op: String, span: Span, 
   * (`TyperPhase.inPrelude`). `constants`: the values of constant `let` bindings by symbol; `lets`: the
   * initialiser of each `let` binding by symbol, with its scope;
   * `folded`: each constant operation with its value; `assumed`: each operation or literal decided
-  * before its type was known, and whether it divides ([[Ranges]]). `unused`: each effect a `fn` at
+  * before its type was known, and whether it divides ([[Ranges]]); `propOps`: such operations of prop bodies. `unused`: each effect a `fn` at
   * a span declares and its body cannot perform; `removed`: those the compiler removed from the
   * rows of the `fn`s at those spans (`spec/effects.md` Rule E3.6.e.3, [[TyperPhase.typeBodies]]).
   * `metRows`: the row variables a callback met and left empty; `unjoined`: those no callback can
@@ -117,6 +117,7 @@ final case class TyperState(
     lets: Map[SymbolId, (Tree, Map[String, SymbolId])] = Map.empty,
     folded: List[(Tree, Either[String, BigInt])] = Nil,
     assumed: List[(Tree, Boolean)] = Nil,
+    propOps: List[(Tree, Boolean)] = Nil,
     unused: List[(Span, EffectBound)] = Nil,
     removed: Map[Span, List[EffectBound]] = Map.empty,
     metRows: Set[Int] = Set.empty,
@@ -430,7 +431,7 @@ object Typer:
         (cap.fold(s2)(c => requireBound(s2, BoundCheck(l, c, t.op.symbol, t.span, ctx.owner))), bool)
       case And | Or =>
         val (s1, _) = typedExpr(s, t.lhs, Proto.ExpectedType(bool))
-        val (s2, _) = typedExpr(s1, t.rhs, Proto.ExpectedType(bool))
+        val (s2, _) = typedExpr(s1, t.rhs, Proto.ExpectedType(bool))(using PropTyper.rightOperand(t))
         (s2, bool)
 
   private def typedUnaryOp(s: TyperState, t: Trees.UnaryOp, pt: Proto)(using Context): (TyperState, Type) =

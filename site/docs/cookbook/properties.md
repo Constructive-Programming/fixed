@@ -26,8 +26,15 @@ counterexample is `error[E102]` and the prop is `failed`, as for any
 prop. `--require-proved` makes
 every assumed or open prop `error[E106]`, and each build reports
 `props: P proved, A assumed, O open, F failed`. A prop body never
-runs, so its integers are mathematical: `forall (x: u8) -> x + 1 > x`
-is proved, and a prop about overflow states the bound: `x + 1 <= 255`.
+runs, but its arithmetic has its type's meaning, as in code: every
+`+`, `-`, `*`, `/`, `%` and unary `-` in it must be shown free of
+`Overflow` and `DivideByZero` from what holds where it stands (the
+left side of an `implies`, a `suchThat`, an `if` condition, a `match`
+case, the ranges of binders, fields and calls), or the prop is
+`error[E103]` and reaches no verdict. `forall (x: u8) -> x + 1 > x`
+is `E103`; `forall (x: u8) -> x < 255 implies x + 1 > x` is proved.
+Arithmetic on a type parameter (`a + b` with `N is Numeric`) is
+`E103` too: state such a prop with `wrappingAdd` or `saturatingAdd`.
 A small finite domain, at most 1 024 cases, may be decided by trying every case;
 each case is one step of the prover's budget. The statuses are written to `props.lock` beside the
 source, with the range goals of integer operations (whether an
@@ -35,8 +42,9 @@ operation stays in its type's range, so that it performs no
 `Overflow`) and the budget the compile used: `--prover-steps=N` sets
 it, else the lock's value is kept, else 100 000 steps. The compiler
 reads back every line of an unchanged file with no failed prop, so
-it does not call the prover for it (a failed prop proves the file
-again, so its error is reported each time); it trusts the lock: keep it
+it does not call the prover for it (a failed prop's line records its
+counterexample, and the file is proved again, so its error is reported
+each time); it trusts the lock: keep it
 under version control and review its
 changes, since a line changed by hand to `proved` removes a check. There is no falsifier yet. Of
 the refinements, only those on integer parameters of top-level
@@ -78,7 +86,7 @@ cap Stack extends Sequencing + Sized:
     fn pop -> Self
 
     prop pushIncrements: forall (s: Self, x: Part) ->
-        s.push(x).size == s.size + 1
+        s.size < 18446744073709551615 implies s.push(x).size == s.size + 1
 
     prop popDecrements: forall (s: Self) suchThat s.size > 0 ->
         s.pop().size == s.size - 1

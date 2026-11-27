@@ -37,12 +37,17 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
         |    fn pop -> Self
         |
         |    prop pushIncrements: forall (s: Self, x: Part) ->
-        |        s.push(x).size == s.size + 1
+        |        s.size < 18446744073709551615 implies s.push(x).size == s.size + 1
         |
         |    prop popDecrements: forall (s: Self) ->
         |        s.size > 0 implies s.pop().size == s.size - 1
         |""".stripMargin
     assertEquals(codesOf(code), Nil)
+    assertEquals(
+      codesOf(code.replace("s.size < 18446744073709551615 implies ", "")),
+      List(DiagCode.E103),
+      "`s.size + 1` may overflow `u64`"
+    )
 
   test("a data invariant sees `Self`, a constructor's fields, and the `of` value parameters"):
     val code =
@@ -81,7 +86,7 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
         |    prop nonZero: Self != 0
         |
         |fn multipleOf(divisor: N is Numeric) -> cap of N =
-        |    prop multiple: Self % divisor == 0
+        |    prop multiple: self.wrappingRem(divisor) == 0
         |
         |fn maxLength(limit: u64) -> cap extends Sized =
         |    prop bounded: size <= limit
@@ -154,7 +159,7 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
       List(Some(Type.UnitType), Some(Type.CapType(Some(Type.PrimType("u64")))))
     )
 
-  test("Rule P4.2: a prop body has quantity 0: no range goal, no T025, no E107, no W021 for its binders"):
+  test("Rule P4.2: a prop body has quantity 0: no E107, no W021 for its binders; its range goals are decided"):
     val head =
       """fn between(min: N is Ord, max: N) -> cap of N =
         |    prop inRange: min <= Self && Self <= max
@@ -168,9 +173,15 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
         |fn main() -> () = ()
         |""".stripMargin
     val prop = "cap Checked:\n    prop p: forall (x: u8, y: u8, xs: List of u64) ->\n" +
-      "        x + 1 > x && x < 64 * 4 && triple(5000) >= 0 && inc(x) > 0 && xs.map(triple).length >= 0\n"
+      "        x < 255 implies x + 1 > x && x < 63 * 4 && triple(5000) >= 0 && inc(x) > 0 && xs.map(triple).length >= 0\n"
     val (without, unit) = (fixed.compileCode(head), fixed.compileCode(head + prop))
     assertEquals(unit.diagnostics, Nil)
     val results = (u: fixed.CompilationUnit) => u.goals.map((_, r) => (r.productPrefix, r.steps)).sorted
-    assertEquals(results(unit), results(without), "the prop adds no range goal (keys and values name symbols)")
+    assertEquals(
+      results(unit).diff(results(without)).map(_._1),
+      List("Proved"),
+      "the prop's `x + 1` adds its range goal"
+    )
+    val folded = fixed.compileCode(head + prop.replace("63 * 4", "64 * 4")).diagnostics.map(_.code)
+    assertEquals(folded, List(DiagCode.T025), "constant arithmetic that does not fit is T025, as in code")
     assertEquals(unit.props.map(_.name), List("between.inRange", "Checked.p"))

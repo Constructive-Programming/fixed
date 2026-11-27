@@ -14,7 +14,8 @@ import fixed.util.SourceFile
 /** The record of statuses, `props.lock` (`spec/properties.md` Rule P7.1.b), beside the source file.
   *
   * One line per prop, sorted by name: the source file and the prop's qualified name, its status (`proved`, `assumed`,
-  * `open` or `failed`), the steps used, its key, the prover's version, the budget, and the reason of an open result;
+  * `open` or `failed`), the steps used, its key, the prover's version, the budget, and the reason of an open result
+  * or the counterexample of a failed one, an `assume prop`'s included (`counterexample: x = 255`);
   * a prop proved from premises (Rule P7.2) has `rests on` and their names instead, whatever its status after
   * weakening; a reason that would read as `rests on`, or that begins with `\`, is written behind `\`. Where every prop of the file in the
   * fragment has a line under its key, the prover's version and the budget, and none is `failed`, every line is taken,
@@ -23,7 +24,7 @@ import fixed.util.SourceFile
   * a directory, so one `props.lock` holds the lines of every file beside it, each name prefixed by its file.
   *
   * The key of a prop in the fragment is a hash of its name and of every prop of its file: each one's name, whether it
-  * is written with `assume`, and its obligation (the binders with their types, the definedness goals, the body, every
+  * is written with `assume`, and its obligation (the binders with their types, the body, every
   * candidate premise and the data types' shapes, which is everything the prover sees) or the reason it is outside the
   * fragment (`Props.lockKeys`); the prover's version (which also names the version of the translation in `Prover`) and
   * the budget are compared beside it. The fragment references no declaration's body, so no other hash enters. A prop
@@ -45,11 +46,13 @@ object PropsLock:
       key: String,
       prover: String,
       budget: Long,
-      used: List[String] = Nil
+      used: List[String] = Nil,
+      counterexample: Option[String] = None
   ):
     def line: String =
       val found = normalised(result) match
         case _ if used.nonEmpty  => used.mkString(s" $restsOn", ", ", "")
+        case _: Result.Refuted   => counterexample.filter(_.nonEmpty).fold("")(c => s" counterexample: $c")
         case Result.Open(why, _) => if why.startsWith(restsOn) || why.startsWith("\\") then s" \\$why" else s" $why"
         case _                   => ""
       s"$name ${status.word} ${result.steps} $key $prover $budget$found"
@@ -116,7 +119,16 @@ object PropsLock:
       val file = fileOf(unit.source)
       val props =
         unit.props.map(v =>
-          Entry(s"$file:${v.name}", v.status, v.result, v.key, Prover.version, unit.proverSteps, v.premises).line
+          Entry(
+            s"$file:${v.name}",
+            v.status,
+            v.result,
+            v.key,
+            Prover.version,
+            unit.proverSteps,
+            v.premises,
+            v.counterexample
+          ).line
         )
       val goals = unit.goals.map((key, r) => goal(file, key, r))
       val kept = lines(unit.source).filterNot(l => headers.contains(l) || owned(file, l))

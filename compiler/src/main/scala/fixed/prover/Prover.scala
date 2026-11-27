@@ -62,10 +62,10 @@ import ap.util.{Debug, LRUCache, Timeout}
   * A premise is instantiated at the goal's ground terms ([[premise]]).
   */
 object Prover:
-  /** The library's version and this translation's (`+5`; raise it when the translation changes); part of the key of a
+  /** The library's version and this translation's (`+6`; raise it when the translation changes); part of the key of a
     * recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2025-06-25+5"
+  val version: String = "princess-2025-06-25+6"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
@@ -201,8 +201,8 @@ object Prover:
 
   /** The obligation as a claim: the ranges of its finite variables and of the integer fields of its data values, then
     * its hypotheses with the ranges of its calls ([[withCallRanges]]), implying its goal, under a universal quantifier
-    * over its data values. A field of a constructor applied in the prop gets no range: the prop's integers are
-    * mathematical, and the constructor's arguments may lie outside the field's type.
+    * over its data values. A field of a constructor applied in the prop gets no range (author's choice): the prover does
+    * not check that the constructor's arguments fit the fields' types.
     */
   private def claim(ob: Obligation, tr: Translation): Either[String, IFormula] =
     val ranges = ob.vars.collect { case (n, t: VarType) => inRange(tr.env(n), t) }
@@ -288,8 +288,8 @@ object Prover:
     ground(ob).filter(sortOf(ob, _).contains(sort)).take(8)
 
   /** The values the goal and the hypotheses that are not premises name: the variables, the fields read from a value,
-    * and a constructor applied to values that fit its fields. A constructor applied to an integer that may lie outside
-    * its field's type (`R.R(a + 1)`) builds no value of the type, since a prop's integers are mathematical.
+    * and a constructor applied to values that fit its fields. A constructor applied to an integer that is not known to fit its
+    * field's type (`R.R(a + 1)`) builds no value of the type.
     */
   private def ground(ob: Obligation)
       : List[Term] = (ob.goal :: ob.hypotheses.filterNot(isPremise)).flatMap(formulaTerms).distinct.filter(isValue(

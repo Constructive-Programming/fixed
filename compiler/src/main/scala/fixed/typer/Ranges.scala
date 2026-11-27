@@ -35,11 +35,6 @@ object Ranges:
     * performs nothing where the round before solved that type to `f32` or `f64` ([[floats]]).
     */
   def operation(s: TyperState, t: Tree, ty: Type)(using ctx: Context): TyperState =
-    if ctx.erased then s
-    else operationRun(s, t, ty)
-
-  /** Operation `t` in code that runs: its range goal decides its effects. */
-  private def operationRun(s: TyperState, t: Tree, ty: Type)(using ctx: Context): TyperState =
     s.unifier.resolve(ty) match
       case v: Type.TypeVar =>
         val noted = s.copy(openOps = (t.span, ty) :: s.openOps)
@@ -63,7 +58,7 @@ object Ranges:
           if constant(s, t) then folded(s, t, unsolved = false)
           else
             val (overflow, zero, left) = decide(s, t, vt, None)
-            left.foldLeft(perform(s, t, !overflow, div && !zero)) { case (si, (e, ob)) =>
+            left.foldLeft(kept(s, t, resolved, Resolution.Arith(!overflow, div && !zero))) { case (si, (e, ob)) =>
               effect(si, e).fold(si)(b => EffectTables.enter(si, t.span, b.sym, List(ob)))
             }
         }
@@ -71,16 +66,30 @@ object Ranges:
       case Type.TypeVar(id) if s.unifier.defaults.get(id).contains(f64) => s
       case Type.TypeVar(_) if constant(s, t)                            => folded(s, t, unsolved = true)
       case Type.TypeVar(id) if s.unifier.numericVars(id)                => unsolved(s, t, id, div)
-      case _                                                            => perform(s, t, true, div)
+      case _ => kept(s, t, resolved, Resolution.Arith(true, div))
+
+  /** The `checks` of operation `t` on `ty` that no rule removed: performed in code that runs; in a prop body, which
+    * never runs, `E103` (`spec/properties.md` Rule P4.2).
+    */
+  private def kept(s: TyperState, t: Tree, ty: Type, checks: Resolution.Arith)(using ctx: Context): TyperState =
+    if !ctx.erased then perform(s, t, checks.overflow, checks.zero)
+    else if checks.overflow || checks.zero then PropTyper.unprovedArithmetic(s, t, ty, checks)
+    else s
 
   /** An operation whose type is a literal's variable not solved yet: a goal is removed only where it
     * holds at every bounded integer type the variable may take ([[settle]] covers the others).
     */
-  private def unsolved(s: TyperState, t: Tree, id: Int, div: Boolean)(using Context): TyperState =
+  private def unsolved(s: TyperState, t: Tree, id: Int, div: Boolean)(using ctx: Context): TyperState =
     val proved = VarType.values.toList.filter(_ != VarType.Bool).map(decide(s, t, _, Some(id)))
     val (overflow, zero) = (proved.forall(_._1), div && proved.forall(_._2))
-    val kept = perform(s, t, !overflow, div && !zero)
-    if overflow || zero then kept.copy(assumed = (t, div) :: kept.assumed) else kept
+    val left = kept(s, t, s.unifier.defaults.getOrElse(id, Type.TypeVar(id)), Resolution.Arith(!overflow, div && !zero))
+    if overflow || zero then deferred(left, t, div) else left
+
+  /** Operation `t`, which divides or not, whose effects were removed while its type was a literal's variable: [[settle]]
+    * checks it again once types are solved, as code or, in a prop body, as a prop's operation.
+    */
+  private def deferred(s: TyperState, t: Tree, div: Boolean)(using ctx: Context): TyperState =
+    if ctx.erased then s.copy(propOps = (t, div) :: s.propOps) else s.copy(assumed = (t, div) :: s.assumed)
 
   /** An integer literal of a type parameter's type reaches it through `fromI64` (Rule E3.6.c, item 2);
     * one whose type is not known yet is [[settle]]d.
@@ -94,10 +103,16 @@ object Ranges:
   /** Once types are solved and before rows are checked: an operation or literal decided before its
     * type was known whose type is a type parameter or a capability performs the requirement's row
     * (Rule E3.6.c) after all, in the innermost body whose row is checked; the tables of the `fn`s around it
-    * ([[EffectTables]]), found before, have no entry for it, so their effects are never removable.
+    * ([[EffectTables]]), found before, have no entry for it, so their effects are never removable. Such an operation
+    * of a prop body is `E103` ([[PropTyper.unprovedArithmetic]]).
     */
   def settle(s: TyperState): TyperState =
-    s.assumed.foldLeft(s) { case (si, (t, div)) =>
+    val props = s.propOps.foldLeft(s) { case (si, (t, div)) =>
+      si.typeOf(t).filter(Members.abstractType(si, _)).fold(si) { ty =>
+        PropTyper.unprovedArithmetic(si, t, ty, Resolution.Arith(true, div))
+      }
+    }
+    s.assumed.foldLeft(props) { case (si, (t, div)) =>
       val generic = si.typeOf(t).exists(ty => Members.abstractType(si, ty))
       val within = si.rowChecks.filter(_.span.encloses(t.span)).minByOption(_.span.length)
       within.filter(_ => generic).fold(si) { c =>
@@ -430,7 +445,7 @@ object Ranges:
     val negatedLiteral = t match
       case Trees.UnaryOp(_, _: Trees.IntLit, _) => true
       case _                                    => false
-    val typed = if unsolved then recorded.copy(assumed = (t, false) :: recorded.assumed) else recorded
+    val typed = if unsolved then deferred(recorded, t, false) else recorded
     if negatedLiteral || operands.exists(value(s, _).isLeft) then typed
     else typed.copy(folded = (t, value(s, t)) :: typed.folded)
 
@@ -593,17 +608,41 @@ object Ranges:
             )
             r
           }
-        case a: Trees.Apply if sure => returned(a, scope).orElse(intType(t).map(fresh))
+        case a: Trees.Apply if sure => returned(a, scope).orElse(intType(t).map(rangeOnly(t, scope, _)))
         case Trees.MethodCall(Trees.Ident(p, _), m @ ("max" | "min"), None, _)
             if scope.get(p).orElse(ctx.global.get(p)).isEmpty =>
           bounded(p).map(vt => Term.Const(if m == "max" then vt.hi else vt.lo))
-        case _ =>
-          intType(t).map(vt =>
-            path(t, scope).fold(fresh(vt)) { name =>
-              vars(name) = vt
-              Term.Var(name)
-            }
-          )
+        case _ => intType(t).map(rangeOnly(t, scope, _))
+
+    /** An integer of type `vt` known by its type's range only: one variable wherever it is written where it is a
+      * field read or, in a prop body, a call with named arguments ([[callName]]), else a fresh one.
+      */
+    private def rangeOnly(t: Tree, scope: Map[String, SymbolId], vt: VarType): Term =
+      path(t, scope).orElse(callName(t, scope)).fold(fresh(vt)) { name =>
+        vars(name) = vt
+        Term.Var(name)
+      }
+
+    /** In a prop body, a call by name, or of a capability's member, whose arguments are bindings, field reads, integer
+      * literals or such calls: the same value wherever it is written at one type, since no effect but an arithmetic one,
+      * which aborts, reaches a prop body (`spec/properties.md` Rule P4.2) *(author's choice)*.
+      */
+    private def callName(t: Tree, scope: Map[String, SymbolId]): Option[String] =
+      def arg(a: Tree): Option[String] = a match
+        case Trees.IntLit(v, _) => Some(v.toString)
+        case _                  => path(a, scope).orElse(callName(a, scope))
+      def args(as: List[Tree]): Option[String] =
+        val named = as.map(arg)
+        Option.when(named.forall(_.isDefined))(named.flatten.mkString("(", ",", ")"))
+      val callee = if !ctx.erased then None
+      else
+        t match
+          case Trees.Apply(Trees.Ident(f, _), as, _) => scope.get(f).orElse(ctx.global.get(f)).map(name).zip(args(as))
+          case m @ Trees.MethodCall(recv, _, as, _)  =>
+            val member = s.types.resolution(m).collect { case Resolution.CapMember(_, id) => name(id) }
+            member.zip(arg(recv)).map((n, r) => s"$r.$n").zip(args(as.getOrElse(Nil)))
+          case _ => None
+      callee.zip(s.typeOf(t)).map { case ((f, a), ty) => s"$f$a:${s.symbols.render(ty)}" }
 
     private def nonzeroLiteral(t: Tree): Boolean = t match
       case Trees.IntLit(k, _) => k != 0

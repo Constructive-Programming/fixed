@@ -207,7 +207,7 @@ cap Stack extends Sequencing + Sized:
     fn pop -> Self
 
     prop pushIncrements: forall (s: Self, x: Part) ->
-        s.push(x).size == s.size + 1
+        s.size < 18446744073709551615 implies s.push(x).size == s.size + 1
 
     prop popDecrements: forall (s: Self) suchThat s.size > 0 ->
         s.pop().size == s.size - 1

@@ -18,33 +18,25 @@ import fixed.typer.Resolution
   * arithmetic too, with the range a top-level `fn` or capability member declares, none otherwise: [[declaredRange]]), data constructors and fields, and a `match` ([[PropMatch]]). A binder's sort is the type
   * the typer recorded for it. An opaque or data binder is in the fragment only where the body uses it, and a comparison
   * with an opaque or data value is an uninterpreted predicate, since that type's `==` and `<` are its own *(author's
-  * choice for data values)*. A prop body never runs (Rule P4.2): its integers are mathematical and no operation leaves a
-  * range; a `/` or `%` is defined where its divisor is not zero, and the prop is false where it divides by zero (left
-  * open, not refuted, where a call is in the obligation). `&&`, `||`, `implies` and `if` evaluate their right
-  * operand or branch only when it decides (Rules P6.2, P6.2.a); a `let` is evaluated where it stands. The typer types
-  * the body (`fixed.typer.PropTyper`); this object still checks the shapes it relies on: the operands of an operation or
+  * choice for data values)*. A prop body never runs (Rule P4.2), and the typer shows each of its operations in its type's
+  * range and each divisor non-zero where it is evaluated (`E103` otherwise), so the operations read as integer
+  * arithmetic here agree with the machine's. The typer types the body (`fixed.typer.PropTyper`); this object still checks the shapes it relies on: the operands of an operation or
   * comparison have one type, a literal fits it, and a comparison of literals alone is outside the fragment.
   */
 private[prover] object PropBody:
 
-  /** A prop body's binders, its value with its definedness goals, and its definedness goals alone. */
-  final case class Prop(vars: List[(String, Sort)], value: Formula, ranges: Formula)
-
-  /** A `bool` expression: its value, and the condition that every operation it evaluates is defined. */
-  final private[prover] case class Cond(value: Formula, wd: Formula)
-
-  /** An integer expression: its value, and the condition that every operation it evaluates is defined. */
-  final private[prover] case class Num(value: Term, wd: Formula)
+  /** A prop body's binders and its value. */
+  final case class Prop(vars: List[(String, Sort)], value: Formula)
 
   /** A local integer binding of a `let`. */
-  final private[prover] case class Local(t: VarType, num: Num)
+  final private[prover] case class Local(t: VarType, num: Term)
 
   /** The binders, the `let` bindings and the `match` binders of a data or opaque value in scope, with the unit whose
     * types are read and what `Self` stands for.
     */
   final private[prover] case class Env(
       binders: List[(String, Sort)],
-      conds: Map[String, Cond],
+      conds: Map[String, Formula],
       nums: Map[String, Local],
       values: Map[String, (Sort, Term)],
       unit: CompilationUnit,
@@ -57,8 +49,6 @@ private[prover] object PropBody:
     /** The sort the typer recorded for `e`, with `Self` resolved. */
     def sortOfTree(e: Tree): Option[Sort] =
       unit.typeOf(e).map(ambient.resolve).flatMap(PropData.sortOf(unit, _).toOption)
-
-  private[prover] val ok = Formula.Lit(true)
 
   /** `body` read in `unit`, with `Self` as `ambient` says; `Left` with the reason outside the fragment. */
   def lowered(unit: CompilationUnit, body: Tree, ambient: Ambient): Either[String, Prop] =
@@ -74,49 +64,37 @@ private[prover] object PropBody:
         guarded <- suchThat.fold(Right(result))(c => cond(c, inner).map(antecedent(_, result)))
         _ <- usedOpaque(bound, guarded)
       yield guarded
-    case _ => cond(e, env).map(c => Prop(env.binders, Formula.And(c.wd, c.value), c.wd))
+    case _ => cond(e, env).map(Prop(env.binders, _))
 
   /** `env` with `bound` in scope: a binder hides a `let` of its name. */
   private def binding(env: Env, bound: List[(String, Sort)]): Env =
     env.hiding(bound.map(_._1).toSet)(_.copy(binders = env.binders ++ bound))
 
-  /** `forall (…) suchThat c -> body` as `c implies body` (Rule P5.4.b): the body, and its definedness goals, only under `c`. */
-  private def antecedent(c: Cond, p: Prop): Prop =
-    Prop(
-      p.vars,
-      Formula.And(c.wd, Formula.Implies(c.value, p.value)),
-      Formula.And(c.wd, Formula.Implies(c.value, p.ranges))
-    )
+  /** `forall (…) suchThat c -> body` as `c implies body` (Rule P5.4.b). */
+  private def antecedent(c: Formula, p: Prop): Prop = Prop(p.vars, Formula.Implies(c, p.value))
 
-  /** A block of `let` statements around a final expression. A `let` is evaluated where it stands, so its definedness goals
-    * are unconditional; a `let` inside an `if` branch is guarded by that branch.
-    */
+  /** A block of `let` statements around a final expression. */
   private def block(stmts: List[Tree], env: Env): Either[String, Prop] =
     stmts match
       case Nil                                                        => Left("an empty block")
-      case (Trees.LetExpr(Trees.BinderPat(name, _), init, _)) :: rest =>
-        let(name, init, env).flatMap { case (env2, wd) =>
-          block(rest, env2).map(p => Prop(p.vars, Formula.And(wd, p.value), Formula.And(wd, p.ranges)))
-        }
-      case last :: Nil => prop(last, env)
-      case stmt :: _   => Left(outside(stmt))
+      case (Trees.LetExpr(Trees.BinderPat(name, _), init, _)) :: rest => let(name, init, env).flatMap(block(rest, _))
+      case last :: Nil                                                => prop(last, env)
+      case stmt :: _                                                  => Left(outside(stmt))
 
-  /** The local binding of `let name = init`, with the definedness goals of `init`. */
-  private def let(name: String, init: Tree, env: Env): Either[String, (Env, Formula)] =
+  /** The local binding of `let name = init`. */
+  private def let(name: String, init: Tree, env: Env): Either[String, Env] =
     if isBool(init, env) then
-      cond(init, env).map(c => (env.hiding(Set(name))(e => e.copy(conds = e.conds.updated(name, c))), c.wd))
+      cond(init, env).map(c => env.hiding(Set(name))(e => e.copy(conds = e.conds.updated(name, c))))
     else
       intType(init, env).flatMap {
         case Some(t) =>
-          num(init, t, env).map(n =>
-            (env.hiding(Set(name))(e => e.copy(nums = e.nums.updated(name, Local(t, n)))), n.wd)
-          )
+          num(init, t, env).map(n => env.hiding(Set(name))(e => e.copy(nums = e.nums.updated(name, Local(t, n)))))
         case None => Left(outside(init))
       }
 
   /** An opaque binder is in the fragment only where the body uses it: an unused `Self` leaves the prop open. */
   private def usedOpaque(bound: List[(String, Sort)], result: Prop): Either[String, Unit] =
-    val names = Obligation.names(result.value) ++ Obligation.names(result.ranges)
+    val names = Obligation.names(result.value)
     bound.collectFirst { case (n, Sort.Opaque(_)) if !names.contains(n) => n } match
       case Some(n) => Left(s"binder $n of a type outside the fragment")
       case None    => Right(())
@@ -195,51 +173,40 @@ private[prover] object PropBody:
         case _                            => Right(x.orElse(y))
     yield t
 
-  private[prover] def cond(e: Tree, env: Env): Either[String, Cond] =
+  private[prover] def cond(e: Tree, env: Env): Either[String, Formula] =
     import Trees.BinOperator as B
-    def join(a: Tree, b: Tree)(value: (Formula, Formula) => Formula)(wd: (Cond, Cond) => Formula) =
-      for x <- cond(a, env); y <- cond(b, env) yield Cond(value(x.value, y.value), wd(x, y))
-    def eager(x: Cond, y: Cond) = Formula.And(x.wd, y.wd)
-    def lazily(when: Formula => Formula)(x: Cond, y: Cond) = Formula.And(x.wd, Formula.Implies(when(x.value), y.wd))
+    def join(a: Tree, b: Tree)(value: (Formula, Formula) => Formula) =
+      for x <- cond(a, env); y <- cond(b, env) yield value(x, y)
 
     e match
-      case Trees.BoolLit(b, _) => Right(Cond(Formula.Lit(b), ok))
+      case Trees.BoolLit(b, _) => Right(Formula.Lit(b))
       case Trees.Ident(n, _)   =>
         env.conds.get(n) match
-          case Some(c) => Right(Cond(c.value, ok))
-          case None    => Either.cond(sortOf(n, env).contains(VarType.Bool), Cond(Formula.BoolVar(n), ok), outside(e))
-      case Trees.UnaryOp(Trees.UnaryOperator.Not, a, _) => cond(a, env).map(c => Cond(Formula.Not(c.value), c.wd))
-      case Trees.BinOp(B.And, a, b, _)                  => join(a, b)(Formula.And(_, _))(lazily(identity))
-      case Trees.BinOp(B.Or, a, b, _)                   => join(a, b)(Formula.Or(_, _))(lazily(Formula.Not(_)))
-      case Trees.Implies(a, b, _)                       => join(a, b)(Formula.Implies(_, _))(lazily(identity))
+          case Some(c) => Right(c)
+          case None    => Either.cond(sortOf(n, env).contains(VarType.Bool), Formula.BoolVar(n), outside(e))
+      case Trees.UnaryOp(Trees.UnaryOperator.Not, a, _) => cond(a, env).map(Formula.Not(_))
+      case Props.Connective(a, b, f)                    => join(a, b)(f)
       case Trees.BinOp(op @ (B.Eq | B.Neq), a, b, _) if isBool(a, env) || isBool(b, env) =>
-        join(a, b)((p, q) => if op == B.Eq then Formula.Iff(p, q) else Formula.Not(Formula.Iff(p, q)))(eager)
+        join(a, b)((p, q) => if op == B.Eq then Formula.Iff(p, q) else Formula.Not(Formula.Iff(p, q)))
       case Trees.BinOp(op, a, b, _) if comparison.contains(op) => compare(op, a, b, env)
       case m: Trees.MatchExpr                                  => PropMatch.cond(m, env)
       case Trees.Block(List(only), _)                          => cond(only, env)
-      case Trees.IfExpr(c, a, b, _)                            =>
-        branches(c, a, b, env)(cond(_, env)).map { case (cc, x, y) =>
-          Cond(
-            Formula.Or(Formula.And(cc.value, x.value), Formula.And(Formula.Not(cc.value), y.value)),
-            guardedBranches(cc, x.wd, y.wd)
-          )
-        }
-      case Call(app) =>
-        uninterpreted(app, env).map(v => Cond(Formula.Cmp(CmpOp.Eq, v, Term.Const(1)), ok))
-      case _ => Left(outside(e))
+      case i: Trees.IfExpr                                     =>
+        ifElse(i, env)(cond(_, env))((c, x, y) => Formula.Or(Formula.And(c, x), Formula.And(Formula.Not(c), y)))
+      case Call(app) => uninterpreted(app, env).map(v => Formula.Cmp(CmpOp.Eq, v, Term.Const(1)))
+      case _         => Left(outside(e))
 
   /** A comparison: typed where a binder, a `match` or a call fixes an integer type, else over uninterpreted terms where
     * one side is a call with no integer type (a `bool` result, or a type with no sort).
     */
-  private def compare(op: Trees.BinOperator, a: Tree, b: Tree, env: Env): Either[String, Cond] =
+  private def compare(op: Trees.BinOperator, a: Tree, b: Tree, env: Env): Either[String, Formula] =
     unify(intType(a, env), intType(b, env)).flatMap { t =>
       abstractSort(a, env).orElse(abstractSort(b, env)) match
         case Some(sort) => predicate(s"${sort.spelling}.${comparison(op)}", a, b, env)
         case None       =>
           t match
             case Some(typ) =>
-              for x <- num(a, typ, env); y <- num(b, typ, env)
-              yield Cond(Formula.Cmp(comparison(op), x.value, y.value), Formula.And(x.wd, y.wd))
+              for x <- num(a, typ, env); y <- num(b, typ, env) yield Formula.Cmp(comparison(op), x, y)
             case None =>
               if Call.unapply(a).isDefined || Call.unapply(b).isDefined then
                 rawPair(a, b, env)(Formula.Cmp(comparison(op), _, _))
@@ -247,34 +214,26 @@ private[prover] object PropBody:
     }
 
   /** `a` and `b` compared by the uninterpreted predicate `name`. */
-  private def predicate(name: String, a: Tree, b: Tree, env: Env): Either[String, Cond] =
+  private def predicate(name: String, a: Tree, b: Tree, env: Env): Either[String, Formula] =
     rawPair(a, b, env)((x, y) => Formula.Cmp(CmpOp.Eq, Term.App(name, List(x, y)), Term.Const(1)))
 
   /** `a` and `b` as uninterpreted terms, related by `f`. */
-  private def rawPair(a: Tree, b: Tree, env: Env)(f: (Term, Term) => Formula): Either[String, Cond] =
-    for x <- raw(a, env); y <- raw(b, env) yield Cond(f(x, y), ok)
+  private def rawPair(a: Tree, b: Tree, env: Env)(f: (Term, Term) => Formula): Either[String, Formula] =
+    for x <- raw(a, env); y <- raw(b, env) yield f(x, y)
 
-  /** The condition and both branches of an `if`, typed by `branch`. */
-  private def branches[A](
-      c: Tree,
-      a: Tree,
-      b: Tree,
-      env: Env
-  )(branch: Tree => Either[String, A]): Either[String, (Cond, A, A)] =
+  /** An `if`: its condition and both branches, typed by `branch`, joined by `f`. */
+  private def ifElse[A](i: Trees.IfExpr, env: Env)(branch: Tree => Either[String, A])(f: (Formula, A, A) => A)
+      : Either[String, A] =
     for
-      cc <- cond(c, env)
-      x <- branch(a)
-      y <- branch(b)
-    yield (cc, x, y)
-
-  /** The definedness goals of an `if`: each branch's only when that branch is taken (Rule P6.2.a). */
-  private[prover] def guardedBranches(c: Cond, thenWd: Formula, elseWd: Formula): Formula =
-    Formula.And(c.wd, Formula.And(Formula.Implies(c.value, thenWd), Formula.Implies(Formula.Not(c.value), elseWd)))
+      c <- cond(i.cond, env)
+      x <- branch(i.thenBranch)
+      y <- branch(i.elseBranch)
+    yield f(c, x, y)
 
   /** An uninterpreted term: a binder, a `match` binder, a literal, a call, a data constructor or a field. */
   private[prover] def raw(e: Tree, env: Env): Either[String, Term] =
     def named(n: String) = (env.nums.get(n), env.values.get(n)) match
-      case (Some(local), _) => Right(local.num.value)
+      case (Some(local), _) => Right(local.num)
       case (_, Some(v))     => Right(v._2)
       case _                =>
         if env.conds.contains(n) then Left(outside(e))
@@ -331,46 +290,30 @@ private[prover] object PropBody:
       case _                 => None
     bound.orElse(env.sortOfTree(receiver)).map(_.spelling).toRight(outside(receiver))
 
-  private[prover] def num(e: Tree, t: VarType, env: Env): Either[String, Num] =
+  private[prover] def num(e: Tree, t: VarType, env: Env): Either[String, Term] =
     import Trees.BinOperator as B
-    def op(a: Tree, b: Tree)(f: (Term, Term) => Term)(defined: Term => Formula = _ => ok) =
-      operands(a, b, t, env).map { case (x, y) =>
-        val v = f(x.value, y.value)
-        Num(Obligation.constant(v).fold(v)(Term.Const(_)), Formula.And(Formula.And(x.wd, y.wd), defined(y.value)))
-      }
+    def op(a: Tree, b: Tree)(f: (Term, Term) => Term) =
+      for x <- num(a, t, env); y <- num(b, t, env)
+      yield
+        val v = f(x, y)
+        Obligation.constant(v).fold(v)(Term.Const(_))
     e match
       case IntLiteral(v)                             => literal(v, t)
       case Trees.Ident(n, _) if env.nums.contains(n) =>
         val local = env.nums(n)
         Either.cond(local.t == t, local.num, s"`$n` has type ${local.t.spelling}, not ${t.spelling}")
-      case Trees.Ident(n, _)           => Either.cond(sortOf(n, env).contains(t), Num(Term.Var(n), ok), outside(e))
-      case Trees.BinOp(B.Add, a, b, _) => op(a, b)(Term.Add(_, _))()
-      case Trees.BinOp(B.Sub, a, b, _) => op(a, b)(Term.Sub(_, _))()
-      case Trees.BinOp(B.Mul, a, b, _) => op(a, b)(Term.Mul(_, _))()
-      case Trees.BinOp(B.Div, a, b, _) => op(a, b)(Term.Div(_, _))(nonzero)
-      case Trees.BinOp(B.Mod, a, b, _) => op(a, b)(Term.Mod(_, _))(nonzero)
-      case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) if t.lo < 0 => op(Trees.IntLit(0, e.span), a)(Term.Sub(_, _))()
-      case Trees.IfExpr(c, a, b, _)                                 =>
-        cond(c, env).flatMap { cc =>
-          for
-            x <- num(a, t, env)
-            y <- num(b, t, env)
-          yield Num(Term.Ite(cc.value, x.value, y.value), guardedBranches(cc, x.wd, y.wd))
-        }
-      case m: Trees.MatchExpr         => PropMatch.num(m, t, env)
-      case Trees.Block(List(only), _) => num(only, t, env)
-      case Call(app)                  => uninterpreted(app, env).map(Num(_, ok))
-      case _                          => Left(outside(e))
+      case Trees.Ident(n, _)           => Either.cond(sortOf(n, env).contains(t), Term.Var(n), outside(e))
+      case Trees.BinOp(B.Add, a, b, _) => op(a, b)(Term.Add(_, _))
+      case Trees.BinOp(B.Sub, a, b, _) => op(a, b)(Term.Sub(_, _))
+      case Trees.BinOp(B.Mul, a, b, _) => op(a, b)(Term.Mul(_, _))
+      case Trees.BinOp(B.Div, a, b, _) => op(a, b)(Term.Div(_, _))
+      case Trees.BinOp(B.Mod, a, b, _) => op(a, b)(Term.Mod(_, _))
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) if t.lo < 0 => op(Trees.IntLit(0, e.span), a)(Term.Sub(_, _))
+      case Call(app)                                                => uninterpreted(app, env)
+      case i: Trees.IfExpr                                          => ifElse(i, env)(num(_, t, env))(Term.Ite(_, _, _))
+      case m: Trees.MatchExpr                                       => PropMatch.num(m, t, env)
+      case Trees.Block(List(only), _)                               => num(only, t, env)
+      case _                                                        => Left(outside(e))
 
-  /** Both operands of a binary operation at type `t`. */
-  private def operands(a: Tree, b: Tree, t: VarType, env: Env): Either[String, (Num, Num)] =
-    for
-      x <- num(a, t, env)
-      y <- num(b, t, env)
-    yield (x, y)
-
-  /** `/` and `%`, truncated toward zero, are defined where the divisor `y` is not zero. */
-  private def nonzero(y: Term): Formula = Formula.Cmp(CmpOp.Neq, y, Term.Const(0))
-
-  private def literal(v: BigInt, t: VarType): Either[String, Num] =
-    Either.cond(t.contains(v), Num(Term.Const(v), ok), s"literal $v does not fit ${t.spelling}")
+  private def literal(v: BigInt, t: VarType): Either[String, Term] =
+    Either.cond(t.contains(v), Term.Const(v), s"literal $v does not fit ${t.spelling}")

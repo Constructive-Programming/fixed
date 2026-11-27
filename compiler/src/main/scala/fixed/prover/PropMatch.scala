@@ -2,15 +2,14 @@ package fixed.prover
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Denotation, SymbolId, Type, render}
-import fixed.prover.PropBody.{Cond, Env, Local, Num, ok, outside}
+import fixed.prover.PropBody.{Env, Local, outside}
 import fixed.typer.Resolution
 
 /** Data values and `match` in a prop body (`spec/properties.md` §4.5, Rule P7.2.a): a
   * constructor `T.V(args)` is the ADT's constructor, a field `x.f` its selector, and a `match` a chain of tests in case
   * order. A case's pattern is a variant (its fields' patterns nested), a binder, a wildcard, an integer or `bool`
-  * literal, or an or-pattern that binds nothing; a guard joins its case's test. A case's guard and body are evaluated
-  * only where the case is reached (Rule P6.2.a), and a `match` is defined only where one of its cases matches, so a
-  * prop is false, never proved, where none does.
+  * literal, or an or-pattern that binds nothing; a guard joins its case's test. Some case matches: the typer checks
+  * that the cases are exhaustive (`T020`).
   */
 private[prover] object PropMatch:
 
@@ -37,64 +36,46 @@ private[prover] object PropMatch:
       case _ => None
 
   /** A `match` at `bool`: the first case whose test holds gives the value. */
-  def cond(m: Trees.MatchExpr, env: Env): Either[String, Cond] =
-    lowered(m, env)((c, inner) => PropBody.cond(c.body, inner))(_.wd).map { (cases, wd) =>
-      val value = cases.foldRight[Formula](Formula.Lit(false)) { case (lc, acc) =>
-        Formula.Or(Formula.And(lc.test, lc.body.value), Formula.And(Formula.Not(lc.test), acc))
+  def cond(m: Trees.MatchExpr, env: Env): Either[String, Formula] =
+    lowered(m, env)((c, inner) => PropBody.cond(c.body, inner)).map { cases =>
+      cases.foldRight[Formula](Formula.Lit(false)) { case (lc, acc) =>
+        Formula.Or(Formula.And(lc.test, lc.body), Formula.And(Formula.Not(lc.test), acc))
       }
-      Cond(value, wd)
     }
 
-  /** A `match` at the integer type `t`: an `if` chain whose last case's body is the base, since the `match` is
-    * defined only where a case matches.
+  /** A `match` at the integer type `t`: an `if` chain whose last case's body is the base, since some case matches
+    * (the typer checks that the cases are exhaustive, `T020`).
     */
-  def num(m: Trees.MatchExpr, t: VarType, env: Env): Either[String, Num] =
-    lowered(m, env)((c, inner) => PropBody.num(c.body, t, inner))(_.wd).map { (cases, wd) =>
-      val value = cases.init.foldRight(cases.last.body.value)((lc, acc) => Term.Ite(lc.test, lc.body.value, acc))
-      Num(value, wd)
+  def num(m: Trees.MatchExpr, t: VarType, env: Env): Either[String, Term] =
+    lowered(m, env)((c, inner) => PropBody.num(c.body, t, inner)).map { cases =>
+      cases.init.foldRight(cases.last.body)((lc, acc) => Term.Ite(lc.test, lc.body, acc))
     }
 
-  /** One case, lowered: the test of its pattern alone, its full test (with the guard), its guard's definedness goals,
-    * and its body.
-    */
-  final private case class Lowered[A](pattern: Formula, test: Formula, guard: Formula, body: A)
+  /** One case, lowered: its full test (the pattern's and the guard's) and its body. */
+  final private case class Lowered[A](test: Formula, body: A)
 
-  /** The cases of `m` with their bodies lowered by `body`, and the definedness goals of the whole: every guard and body
-    * only where its case is reached, and some case matching.
-    */
+  /** The cases of `m` with their bodies lowered by `body`. */
   private def lowered[A](m: Trees.MatchExpr, env: Env)(
       body: (Trees.MatchCase, Env) => Either[String, A]
-  )(bodyWd: A => Formula): Either[String, (List[Lowered[A]], Formula)] =
+  ): Either[String, List[Lowered[A]]] =
     for
       t <- env.unit.typeOf(m.scrutinee).map(env.ambient.resolve).toRight(outside(m.scrutinee))
-      (scrutinee, scrutineeWd) <- scrutineeTerm(m.scrutinee, t, env)
+      scrutinee <- scrutineeTerm(m.scrutinee, t, env)
       cases <- Prover.all(m.cases.map { c =>
         for
           (pat, inner) <- pattern(c.pattern, t, scrutinee, env)
-          guard <- c.guard.fold[Either[String, Cond]](Right(Cond(Formula.Lit(true), ok)))(PropBody.cond(_, inner))
+          guard <- c.guard.fold[Either[String, Formula]](Right(Formula.Lit(true)))(PropBody.cond(_, inner))
           b <- body(c, inner)
-        yield Lowered(pat, Formula.And(pat, guard.value), guard.wd, b)
+        yield Lowered(Formula.And(pat, guard), b)
       })
       _ <- Either.cond(cases.nonEmpty, (), "a match without a case")
-    yield (cases, Formula.And(scrutineeWd, reached(cases.map(c => (c, bodyWd(c.body))))))
+    yield cases
 
-  /** Each guard's and body's goals where its case is reached, and some case matching. */
-  private def reached[A](bodies: List[(Lowered[A], Formula)]): Formula =
-    val (_, goals) = bodies.foldLeft((Formula.Lit(true): Formula, ok)) { case ((before, acc), (lc, bodyWd)) =>
-      val here = Formula.And(
-        Formula.Implies(Formula.And(before, lc.pattern), lc.guard),
-        Formula.Implies(Formula.And(before, lc.test), bodyWd)
-      )
-      (Formula.And(before, Formula.Not(lc.test)), Formula.And(acc, here))
-    }
-    val covered = bodies.map(_._1.test).reduceLeft[Formula](Formula.Or(_, _))
-    Formula.And(goals, covered)
-
-  /** The scrutinee as a term, with its definedness goals: an integer by its value, anything else uninterpreted. */
-  private def scrutineeTerm(e: Tree, t: Type, env: Env): Either[String, (Term, Formula)] =
+  /** The scrutinee as a term: an integer by its value, anything else uninterpreted. */
+  private def scrutineeTerm(e: Tree, t: Type, env: Env): Either[String, Term] =
     PropData.sortOf(env.unit, t).flatMap {
-      case i: VarType if i != VarType.Bool => PropBody.num(e, i, env).map(n => (n.value, n.wd))
-      case _                               => PropBody.raw(e, env).map((_, ok))
+      case i: VarType if i != VarType.Bool => PropBody.num(e, i, env)
+      case _                               => PropBody.raw(e, env)
     }
 
   /** A pattern against `term`, a value of type `t`: its test, and the scope of the case's guard and body. */
@@ -117,10 +98,8 @@ private[prover] object PropMatch:
   private def bind(n: String, t: Type, term: Term, env: Env): Either[String, Env] =
     PropData.sortOf(env.unit, t).map {
       case VarType.Bool =>
-        env.hiding(Set(n))(e =>
-          e.copy(conds = e.conds.updated(n, Cond(Formula.Cmp(CmpOp.Eq, term, Term.Const(1)), ok)))
-        )
-      case i: VarType => env.hiding(Set(n))(e => e.copy(nums = e.nums.updated(n, Local(i, Num(term, ok)))))
+        env.hiding(Set(n))(e => e.copy(conds = e.conds.updated(n, Formula.Cmp(CmpOp.Eq, term, Term.Const(1)))))
+      case i: VarType => env.hiding(Set(n))(e => e.copy(nums = e.nums.updated(n, Local(i, term))))
       case other      => env.hiding(Set(n))(e => e.copy(values = e.values.updated(n, (other, term))))
     }
 

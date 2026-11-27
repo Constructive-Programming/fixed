@@ -95,10 +95,36 @@ class PropsLockSuite extends munit.FunSuite:
     assert(second.props.forall(!_.recorded), "a failed line reads no line of the file")
     assertEquals(second.props.map(_.status), first.props.map(_.status))
     assertEquals(second.diagnostics.map(_.code), List(DiagCode.E102, DiagCode.W108), "W108 also from the lock")
+    assert(lines(1).endsWith(" counterexample: x = 255"), "a refuted assumption's line holds its counterexample")
     val failed = compile(file, List("prop many: forall (x: u8) -> x < 10"))
     val many = section(file.resolveSibling("props.lock")).tail.filter(_.startsWith("a.fixed:Checked.many "))
     assert(failed.hasErrors && many.size == 1 && many.head.split(" ")(1) == "failed", many)
-    assert(!many.head.contains("counterexample"), many)
+    assert(many.head.endsWith(" counterexample: x = 255"), many)
+
+  test("Rule P7.1.b: a counterexample found by enumeration is recorded on the failed line, an assumption's too"):
+    val file = dir("enumerated").resolve("a.fixed")
+    val square = "assume prop square: forall (x: u8) -> x < 16 implies x * x != 49"
+    val unit = compile(file, List(square))
+    assertEquals(unit.diagnostics.map(_.message), List("prop failed: Checked.square; counterexample: x = 7"))
+    val line = section(file.resolveSibling("props.lock")).tail
+    assertEquals(line.map(_.split(" ").take(2).mkString(" ")), List("a.fixed:Checked.square failed"))
+    assert(line.head.endsWith(s" ${Prover.version} 100000 counterexample: x = 7"), line)
+    assertEquals(unit.props.map(_.status), List(PropStatus.Failed))
+    assertEquals(unit.props.map(_.result), List(Result.Refuted(Map("x" -> BigInt(7)), 8)), "the eighth case enumerated")
+
+  test("a unit with E103 reaches no verdict and writes no line; the prover's version is part of every line"):
+    val file = dir("arith").resolve("a.fixed")
+    val _ = compile(file, List(fits, small))
+    val before = Files.readString(file.resolveSibling("props.lock"))
+    assert(before.contains(" princess-2025-06-25+6 "), before)
+    val broken = compile(file, List(fits, small, "prop grows: forall (x: u8) -> x + 1 > x"))
+    assertEquals((broken.diagnostics.map(_.code), broken.props), (List(DiagCode.E103), Nil))
+    assertEquals(Files.readString(file.resolveSibling("props.lock")), before, "the lock is not written")
+    val old = before.replace(Prover.version, "princess-2025-06-25+5")
+    val _ = Files.writeString(file.resolveSibling("props.lock"), old)
+    assertEquals(recorded(compile(file, List(fits, small))), List("Checked.fits" -> false, "Checked.small" -> false))
+    val rewritten = Files.readString(file.resolveSibling("props.lock"))
+    assert(rewritten.contains(Prover.version) && !rewritten.contains("+5"), rewritten)
 
   test("an unchanged file with no failed prop is read back without the prover; `assume` changes every key"):
     val file = dir("premises").resolve("a.fixed")
@@ -189,12 +215,12 @@ class PropsLockSuite extends munit.FunSuite:
   test("the lines of another file beside it are kept; a refuted prop is recorded as failed"):
     val d = dir("two")
     val _ = compile(d.resolve("a.fixed"), List(fits))
-    val b = compile(d.resolve("b.fixed"), List("prop bounded: forall (x: u8) -> x + 1 <= 255", small))
+    val b = compile(d.resolve("b.fixed"), List("prop bounded: forall (x: u8) -> x < 255", small))
     assertEquals(b.diagnostics.map(_.code), List(DiagCode.E102))
     val names = section(d.resolve("props.lock")).tail.map(_.takeWhile(_ != ' '))
     assertEquals(names, List("a.fixed:Checked.fits", "b.fixed:Checked.bounded", "b.fixed:Checked.small"))
     assert(Files.readString(d.resolve("props.lock")).contains("b.fixed:Checked.bounded failed "))
-    val again = compile(d.resolve("b.fixed"), List("prop bounded: forall (x: u8) -> x + 1 <= 255", small))
+    val again = compile(d.resolve("b.fixed"), List("prop bounded: forall (x: u8) -> x < 255", small))
     assertEquals(again.diagnostics.map(_.code), List(DiagCode.E102), "proved again, so reported again")
 
   test("lines the compile does not own, readable or not, are kept as they are"):

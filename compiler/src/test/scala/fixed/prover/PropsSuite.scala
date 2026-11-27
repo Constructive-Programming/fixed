@@ -43,24 +43,166 @@ class PropsSuite extends munit.FunSuite:
       unit.diagnostics.map(d => (d.code, d.message)),
       List((DiagCode.E102, "prop failed: Checked.tooMuch; counterexample: x = 140"))
     )
-    assertEquals(compile(List(fits), steps = 0).props.map(_.result), List(Result.Open("budget exhausted", 0)))
+    val within = "prop within: forall (x: u8) suchThat x <= 150 -> x <= 200"
+    assertEquals(compile(List(within), steps = 0).props.map(_.result), List(Result.Open("budget exhausted", 0)))
+    assertEquals(compile(List(fits), steps = 0).diagnostics.map(_.code), List(DiagCode.E103), "its range goal too")
 
-  test("Rule P4.2: a prop body's integers are mathematical, so a prop about overflow states its bounds"):
-    val r = results(
-      "prop grows: forall (x: u8) -> x + 1 > x",
-      "prop negMin: forall (x: i64) -> -x != 5 || x == -5",
-      "prop neg: forall (x: i64) -> -(-x) == x",
-      "prop bounded: forall (x: u8) -> x + 1 <= 255",
-      "prop guarded: forall (x: u8) suchThat x < 255 -> x + 1 <= 255",
-      "prop constant: forall (x: i8) -> x < 64 * 2"
+  /** The code of `props` in a `cap`, beside `fn g(d: E) -> u8`, whose result the range goals know by its type only (a
+    * body of two branches has no result term, `spec/effects.md` Rule E3.6.e.4).
+    */
+  private def withG(props: String*): String =
+    "data E:\n    A\n    B\nfn g(d: E) -> u8 = match d:\n    E.A => 1\n    E.B => 2\ncap C:\n" +
+      props.map("    " + _ + "\n").mkString + "fn main() -> () = ()\n"
+
+  /** Each diagnostic of `code` as the text it spans from the first occurrence of one of `at` that starts there (`?`
+    * where none does), its code and its message.
+    */
+  private def spanned(code: String, at: String*): List[(String, DiagCode, String)] =
+    compileCode(code).diagnostics.map(d => (at.find(code.indexOf(_) == d.span.start).getOrElse("?"), d.code, d.message))
+
+  private val overflowOn = (op: String, t: String) =>
+    s"`$op` on $t in a prop may perform Overflow: the prover does not show that it cannot"
+  private val zeroOn = (op: String, t: String) =>
+    s"`$op` on $t in a prop may perform DivideByZero: the prover does not show that it cannot"
+
+  test("Rule P4.2 (owner's examples): an operation of a prop not proved free of Overflow or DivideByZero is E103"):
+    val errors = List(
+      "prop bad: forall (d: E) -> g(d) + g(d) <= 255" -> ("g(d) + g(d)", overflowOn("+", "u8")),
+      "prop bad2: forall (d: E) -> g(d) % 0 == 0" -> ("g(d) % 0", zeroOn("%", "u8")),
+      "prop risky: forall (d: E, n: u8) -> g(d) % n < 255" -> ("g(d) % n", zeroOn("%", "u8")),
+      "prop grows: forall (x: u8) -> x + 1 > x" -> ("x + 1", overflowOn("+", "u8"))
     )
-    List("grows", "negMin", "neg", "guarded", "constant").foreach(n =>
-      assert(isProved(r(n)), n -> r(n))
+    errors.foreach { case (p, (at, message)) =>
+      val code = withG(p, "prop fine: forall (x: u8) -> x <= 255")
+      assertEquals(spanned(code, at), List((at, DiagCode.E103, message)), p)
+      assertEquals(compileCode(code).props, Nil, "the unit stops at the typer: no prop reaches a verdict")
+    }
+    val hint = compileCode(withG(errors.head._1)).diagnostics.flatMap(_.suggestion)
+    assertEquals(
+      hint,
+      List(
+        "state the operands' bounds with `implies` (`x < 255 implies x + 1 > x`), or write the operation as " +
+          "Numeric's `wrappingAdd` or `saturatingAdd`"
+      )
     )
-    assertEquals(r("bounded"), Result.Refuted(Map("x" -> BigInt(255)), r("bounded").steps))
-    val unit = compile(List("prop bounded: forall (x: u8) -> x + 1 <= 255"))
-    assertEquals(unit.diagnostics.map(_.message), List("prop failed: Checked.bounded; counterexample: x = 255"))
-    assertEquals(unit.goals.size, compile(List("prop t: true")).goals.size, "a prop body gives no range goal")
+    val accepted = compileCode(
+      withG(
+        "prop good: forall (d: E) -> g(d) / 2 + g(d) / 2 <= 254",
+        "prop ok: forall (d: E, n: u8) -> n > 0 implies g(d) % n < n",
+        "prop grows: forall (x: u8) -> x < 255 implies x + 1 > x",
+        "prop same: forall (d: E) -> g(d) > 0 implies g(d) - 1 < g(d)"
+      )
+    )
+    assertEquals(accepted.diagnostics, Nil)
+    assertEquals(
+      accepted.props.map(v => v.name -> v.status),
+      List("C.good", "C.ok", "C.grows", "C.same").map(_ -> PropStatus.Proved)
+    )
+    val twoTypes =
+      "prop p: forall (w: i8, x: u8) ->\n        w == (5).wrappingNegate && w < 0 && x == (5).wrappingNegate implies x + 255 > x"
+    assertEquals(
+      spanned(withG(twoTypes), "x + 255").map(e => (e._1, e._2)),
+      List("x + 255" -> DiagCode.E103),
+      "one call at two types is two values: -5 at i8, 251 at u8"
+    )
+    assertEquals(
+      fixed.Main.exitCode(compileCode(withG(errors.head._1)).diagnostics),
+      10,
+      "E103 is class 10, a malformed prop (Rule RP5.5)"
+    )
+
+  test("Rule P4.2: an operation's premises are the conditions under which it is evaluated"):
+    val proved = List(
+      "prop implied: forall (x: u8) -> x < 255 implies x + 1 > x",
+      "prop such: forall (x: u8) suchThat x > 0 -> x - 1 < x",
+      "prop andRight: forall (x: u8) -> x > 0 && x - 1 < x || x == 0",
+      "prop orRight: forall (x: u8) -> x == 0 || x - 1 < x",
+      "prop branch: forall (x: u8) -> if x < 10: x + 1 > 0 else: true",
+      "prop arm: forall (x: u8) ->\n        match x:\n            0 => true\n            y => y - 1 < y",
+      "prop guard: forall (x: u8) ->\n        match x:\n            y if y < 9 => y + 1 > y\n            _ => true"
+    )
+    val unit = compileCode(withG(proved*))
+    assertEquals(unit.diagnostics, Nil)
+    val names = List("implied", "such", "andRight", "orRight", "branch", "arm", "guard").map("C." + _)
+    assertEquals(unit.props.map(v => v.name -> v.status), names.map(_ -> PropStatus.Proved))
+    val unguarded = List(
+      "prop suchOther: forall (x: u8) suchThat x > 0 -> x + 1 > x" -> "x + 1",
+      "prop otherArm: forall (x: u8) ->\n        match x:\n            y if y < 9 => true\n            z => z + 1 > z" ->
+        "z + 1",
+      "prop andLeft: forall (x: u8) -> x - 1 < x && x > 0" -> "x - 1",
+      "prop orWrong: forall (x: u8) -> x != 0 || x - 1 < x" -> "x - 1",
+      "prop elseBranch: forall (x: u8) -> if x < 10: true else: x + 1 > 0" -> "x + 1"
+    )
+    unguarded.foreach((p, at) =>
+      assertEquals(spanned(withG(p), at).map(e => (e._1, e._2)), List(at -> DiagCode.E103), p)
+    )
+
+  test("Rule P4.2: signed overflow: negation of the most negative value and its division by -1 are E103"):
+    val errors = List(
+      "prop neg: forall (x: i8) -> -x != 5" -> ("-x", overflowOn("-", "i8")),
+      "prop sum: forall (x: i8) -> x + x >= x" -> ("x + x", overflowOn("+", "i8")),
+      "prop quot: forall (x: i8, y: i8) -> y != 0 implies x / y <= 127" -> ("x / y", overflowOn("/", "i8")),
+      "prop rem: forall (x: i8, y: i8) -> y != 0 implies x % y < 127" -> ("x % y", overflowOn("%", "i8")),
+      "prop unsigned: forall (x: u8) -> -x <= 0" -> ("-x", overflowOn("-", "u8"))
+    )
+    errors.foreach { case (p, (at, message)) =>
+      assertEquals(spanned(withG(p), at), List((at, DiagCode.E103, message)), p)
+    }
+    val accepted = compileCode(
+      withG(
+        "prop neg: forall (x: i8) -> x != -128 implies -x != 5 || x == -5",
+        "prop quot: forall (x: i8, y: i8) -> y != 0 && (x != -128 || y != -1) implies x / y <= 127",
+        "prop half: forall (x: i8) -> x / 2 <= 63"
+      )
+    )
+    assertEquals(accepted.diagnostics, Nil)
+    assertEquals(accepted.props.map(_.status), List.fill(3)(PropStatus.Proved))
+
+  test("Rule P4.2: every operation of a prop body is checked: in a constructor, a scrutinee, a guard, an unused let"):
+    val code = (p: String) => s"data R:\n    R(x: u8)\n    $p\nfn main() -> () = ()\n"
+    val errors = List(
+      "prop ctor: forall (a: u8) -> R.R(a + 1).x <= 255" -> "a + 1",
+      "prop scrutinee: forall (a: u8) ->\n        match R.R(a + 1):\n            R.R(y) => y <= 255" -> "a + 1",
+      "prop guard: forall (v: u8) ->\n        match v:\n            w if 10 / w > 0 => true\n            _ => true" ->
+        "10 / w",
+      "prop unused: forall (a: u8) ->\n        let y = a + 1\n        true" -> "a + 1"
+    )
+    errors.foreach((p, at) => assertEquals(spanned(code(p), at).map(e => (e._1, e._2)), List(at -> DiagCode.E103), p))
+
+  test("Rule P4.2: arithmetic on a type parameter is E103; Numeric's wrapping and saturating members are calls"):
+    val generic =
+      "cap Sum of (N is Numeric):\n    prop comm: forall (a: N, b: N) -> a + b == b + a\nfn main() -> () = ()\n"
+    val message = "`+` on N in a prop may perform Overflow: N has no range the prover knows"
+    assertEquals(
+      spanned(generic, "a + b", "b + a"),
+      List(("a + b", DiagCode.E103, message), ("b + a", DiagCode.E103, message))
+    )
+    assertEquals(
+      compileCode(generic).diagnostics.flatMap(_.suggestion).distinct,
+      List("write the operation as Numeric's `wrappingAdd` or `saturatingAdd`")
+    )
+    val members = compileCode(
+      "cap Sum of (N is Numeric):\n    prop wrap: forall (a: N, b: N) -> a.wrappingAdd(b) == b.wrappingAdd(a)\n" +
+        "    prop sat: forall (a: N, b: N) -> a.saturatingMul(b) == a.saturatingMul(b)\nfn main() -> () = ()\n"
+    )
+    assertEquals(members.diagnostics, Nil)
+    assertEquals(
+      members.props.map(_.status),
+      List(PropStatus.Open, PropStatus.Open),
+      "calls the prover does not look into"
+    )
+    val literal = "cap Sum of (N is Numeric):\n    prop lit: forall (a: N) -> 1 + 1 == a\nfn main() -> () = ()\n"
+    assertEquals(
+      spanned(literal, "1 + 1"),
+      List(("1 + 1", DiagCode.E103, "`+` on N in a prop may perform Overflow: N has no range the prover knows")),
+      "an operation on literals whose type is solved to `N` later"
+    )
+
+  test("Rule P4.2: constant arithmetic that does not fit is T025, as in code; a prop's range goals are recorded"):
+    val constant = spanned(withG("prop wide: forall (x: u8) -> x <= 255 + 255"), "255 + 255")
+    assertEquals(constant.map(e => (e._1, e._2)), List("255 + 255" -> DiagCode.T025))
+    val before = compileCode(withG()).goals.size
+    assert(compileCode(withG("prop grows: forall (x: u8) -> x < 255 implies x + 1 > x")).goals.size > before)
 
   test(
     "Rule P6.2: `implies` is proved, refuted with a counterexample, and evaluates its right operand only when the left holds"
@@ -76,10 +218,7 @@ class PropsSuite extends munit.FunSuite:
     List("weaker", "guarded", "shortAnd", "shortOr", "chain").foreach(n => assert(isProved(r(n)), n -> r(n)))
     assertEquals(r("stronger"), Result.Refuted(Map("x" -> BigInt(3)), r("stronger").steps))
     val unguarded = compile(List("prop unguarded: forall (x: u8, d: u8) -> x <= 255 implies x / d <= x")).diagnostics
-    assertEquals(
-      unguarded.map(_.message),
-      List("prop failed: Checked.unguarded; counterexample: x = 255, d = 0 (a division by zero)")
-    )
+    assertEquals(unguarded.map(d => (d.code, d.message)), List((DiagCode.E103, zeroOn("/", "u8"))))
 
   test("bool binders, bool equality, constants, and u64 at its top"):
     val r = results(
@@ -99,20 +238,18 @@ class PropsSuite extends munit.FunSuite:
   test("a prop outside the fragment stays open, without a prover step"):
     val r = results(
       "prop ofSelf: forall (s: Self) -> true",
-      "prop unsignedNeg: forall (x: u8) -> -x <= 0",
-      "prop shadow: forall (x: u8) -> forall (x: u8) -> x >= 0",
-      "prop product: forall (x: u8, y: u8) -> x * y >= 0"
+      "prop shadow: forall (x: u8) -> forall (x: u8) -> x >= 0"
     )
     assertEquals(
       r,
       Map(
         "ofSelf" -> Result.Open("binder s of a type outside the fragment", 0),
-        "unsignedNeg" -> Result.Open("UnaryOp is outside the fragment", 0),
-        "shadow" -> Result.Open("a variable declared twice", 0),
-        "product" -> Result.Open("product of two variables", 0)
+        "shadow" -> Result.Open("a variable declared twice", 0)
       )
     )
     val rejected = List(
+      "prop unsignedNeg: forall (x: u8) -> -x <= 0" -> DiagCode.E103,
+      "prop product: forall (x: u8, y: u8) -> x < 16 && y < 16 implies x * y >= 0" -> DiagCode.E103,
       "prop mixed: forall (x: u8, y: i8) -> x + y >= 0" -> DiagCode.T002,
       "prop wide: forall (x: u8) -> x <= 300" -> DiagCode.T023,
       "prop free: forall (x: u8) -> x <= limit" -> DiagCode.T001
@@ -159,7 +296,7 @@ class PropsSuite extends munit.FunSuite:
     assertEquals(fixed.Main.proverSteps(List("--prover-steps=x")), (None, List("--prover-steps=x")))
 
   test("E102 stops the compile before quantity inference; the count names proved, open and failed props"):
-    val failed = compile(List("prop bounded: forall (x: u8) -> x + 1 <= 255", "prop ofSelf: forall (s: Self) -> true"))
+    val failed = compile(List("prop bounded: forall (x: u8) -> x < 255", "prop ofSelf: forall (s: Self) -> true"))
     assert(failed.hasErrors && failed.quantities.isEmpty)
     assertEquals(fixed.Main.props(failed), "props: 0 proved, 0 assumed, 1 open, 1 failed")
     assertEquals(fixed.Main.exitCode(failed.diagnostics), 11, "a failed prop is class 11 (Rule RP5.5)")
@@ -222,39 +359,33 @@ class PropsSuite extends munit.FunSuite:
     assertEquals(st("A.fromFalse"), PropStatus.Open, "a proof resting on a refuted assumption proves nothing")
     assertEquals(st("A.assumedFromFalse"), PropStatus.Assumed, "an `assume prop` stays assumed by its own `assume`")
 
-  test("Rule P4.2: division and modulo in props truncate toward zero and are defined where the divisor is not zero"):
+  test("Rule P4.2: division and modulo in props truncate toward zero; a divisor not proved non-zero is E103"):
     val r = results(
       "prop half: forall (x: u8) -> x / 2 <= x",
       "prop trunc: forall (x: i8) -> x == -7 implies x / 2 == -3",
       "prop remainder: forall (x: u8, d: u8) -> d >= 1 implies x % d < d",
-      "prop divZero: forall (x: u8, d: u8) -> x / d <= x",
-      "prop minDiv: forall (x: i8) -> x < 0 implies x / -1 > 0"
+      "prop minDiv: forall (x: i8) -> x < 0 && x > -128 implies x / -1 > 0"
     )
-    List("half", "trunc", "remainder").foreach(n => assert(isProved(r(n)), n -> r(n)))
-    r("divZero") match
-      case Result.Refuted(values, _) => assertEquals(values("d"), BigInt(0))
-      case other                     => fail(s"expected a counterexample, got $other")
-    assert(isProved(r("minDiv")), "MIN / -1 is a mathematical value")
-    val unit = compile(List("prop divZero: forall (x: u8, d: u8) -> x / d <= x"))
-    val divZero = r("divZero") match
-      case Result.Refuted(values, _) => s"x = ${values("x")}, d = 0"
-      case other                     => fail(s"expected a counterexample, got $other")
-    assertEquals(
-      unit.diagnostics.map(_.message),
-      List(s"prop failed: Checked.divZero; counterexample: $divZero (a division by zero)")
+    List("half", "trunc", "remainder", "minDiv").foreach(n => assert(isProved(r(n)), n -> r(n)))
+    val errors = List(
+      "prop divZero: forall (x: u8, d: u8) -> x / d <= x" -> zeroOn("/", "u8"),
+      "prop minDiv: forall (x: i8) -> x < 0 implies x / -1 > 0" -> overflowOn("/", "i8")
     )
+    errors.foreach((p, message) => assertEquals(compile(List(p)).diagnostics.map(_.message), List(message), p))
 
   test("if and let in props: a branch is evaluated only when taken, a let where it stands (Rules P6.2, P6.2.a)"):
     val r = results(
-      "prop abs: forall (x: i8) -> (if x >= 0: x else: -x) >= 0",
+      "prop abs: forall (x: i8) -> x > -128 implies (if x >= 0: x else: -x) >= 0",
       "prop branch: forall (x: u8, d: u8) -> (if d == 0: 0 else: x / d) <= x",
-      "prop letHalf: forall (x: u8) ->\n        let y = x / 2\n        y <= x",
-      "prop letDiv: forall (x: u8, d: u8) ->\n        let q = x / d\n        d != 0 implies q <= x"
+      "prop letHalf: forall (x: u8) ->\n        let y = x / 2\n        y <= x"
     )
     List("abs", "branch", "letHalf").foreach(n => assert(isProved(r(n)), n -> r(n)))
-    r("letDiv") match
-      case Result.Refuted(values, _) => assertEquals(values("d"), BigInt(0))
-      case other                     => fail(s"expected a counterexample, got $other")
+    val letDiv = "prop letDiv: forall (x: u8, d: u8) ->\n        let q = x / d\n        d != 0 implies q <= x"
+    assertEquals(
+      compile(List(letDiv)).diagnostics.map(_.message),
+      List(zeroOn("/", "u8")),
+      "a `let` runs where it stands"
+    )
 
   test("uninterpreted calls: congruence is proved, a non-congruence stays open, Self's comparisons are its own"):
     val members = List("fn hash(x: u8) -> u8", "fn f(x: Self) -> Self")
@@ -278,10 +409,12 @@ class PropsSuite extends munit.FunSuite:
   test("compile-time finite enumeration decides small finite domains (Rule P7.3)"):
     val r = results(
       "prop square: forall (x: u8) -> x < 16 implies x * x <= 255",
-      "prop squareBad: forall (x: u8) -> x <= 16 implies x * x <= 255"
+      "prop squareBad: forall (x: u8) -> x < 16 implies x * x != 49"
     )
     assertEquals(r("square"), Result.Proved(256))
-    assertEquals(r("squareBad"), Result.Refuted(Map("x" -> BigInt(16)), 17))
+    assertEquals(r("squareBad"), Result.Refuted(Map("x" -> BigInt(7)), 8))
+    val overflow = spanned(withG("prop square: forall (x: u8) -> x <= 16 implies x * x <= 255"), "x * x")
+    assertEquals(overflow, List(("x * x", DiagCode.E103, overflowOn("*", "u8"))), "its range goal fails at x = 16")
 
   /** A whole program compiled twice: its props by qualified name, after checking that both compiles agree. */
   private def verdictsOf(code: String): Map[String, PropVerdict] =
@@ -337,12 +470,12 @@ class PropsSuite extends munit.FunSuite:
         |    Cons(h: u8, t: L)
         |    prop nested: forall (l: L) ->
         |        match l:
-        |            L.Cons(a, L.Cons(b, _)) => a + b <= 255 + 255
+        |            L.Cons(a, L.Cons(b, _)) => a / 2 + b / 2 <= 254
         |            L.Cons(a, L.Nil) => a <= 255
         |            L.Nil => true
         |    prop nestedWrong: forall (l: L) ->
         |        match l:
-        |            L.Cons(a, L.Cons(b, _)) => a + b < 255 + 255
+        |            L.Cons(a, L.Cons(b, _)) => a / 2 + b / 2 < 254
         |            _ => true
         |    prop recWrong: forall (l: L) ->
         |        match l:
@@ -377,27 +510,22 @@ class PropsSuite extends munit.FunSuite:
         |    prop plusZero: forall (d: E) -> g(d) + 0 == g(d)
         |    prop plusOne: forall (d: E) -> g(d) + 1 == g(d)
         |    prop mulDiv: forall (d: E) -> g(d) * 2 / 2 == g(d)
-        |    prop divZero: forall (d: E) -> g(d) / 0 == g(d) / 0
         |    prop minusSelf: forall (d: E) -> g(d) - g(d) == 0
         |    prop noWrap: forall (d: E) -> g(d) + 1 > g(d)
         |    prop field: forall (d: E) -> d.k + 0 == d.k
         |    prop ctorField: forall (x: u8) -> E.E(x).k + 0 == x
-        |    prop fieldRange: forall (d: E, z: u8) -> d.k + z >= z
-        |    prop letDivZero: forall (d: E) ->
-        |        let y = g(d) / 0
-        |        true
+        |    prop fieldRange: forall (d: E, z: u8) -> d.k < 100 && z < 100 implies d.k + z >= z
         |    prop boolCall: forall (d: E) -> p(d) == p(d)
         |    assume prop bigSize: forall (d: E) -> size(d) > 100
         |    prop usesBig: forall (d: E) -> size(d) > 50
-        |    prop usesBigArith: forall (d: E) -> size(d) - 50 > 50
+        |    prop usesBigArith: forall (d: E) -> size(d) / 2 >= 50
         |""".stripMargin
     val vs = verdictsOf(code)
     val st = statusOf(vs)
     val proved =
       List("E.plusZero", "E.mulDiv", "E.minusSelf", "E.noWrap", "E.field", "E.ctorField", "E.fieldRange", "E.boolCall")
     assertEquals(proved.map(st), proved.map(_ => PropStatus.Proved), vs)
-    val unproved = List("E.plusOne", "E.divZero", "E.letDivZero")
-    assert(unproved.forall(n => st(n) != PropStatus.Proved), unproved.map(vs))
+    assert(st("E.plusOne") != PropStatus.Proved, vs("E.plusOne"))
     assertEquals((st("E.usesBig"), vs("E.usesBig").premises.contains("E.bigSize")), (PropStatus.Assumed, true))
     assertEquals(
       (st("E.usesBigArith"), vs("E.usesBigArith").premises.contains("E.bigSize")),
@@ -409,7 +537,7 @@ class PropsSuite extends munit.FunSuite:
         |data E:
         |    E(k: u8)
         |    assume prop sa: forall (d: E) -> size(d) > 200
-        |    assume prop sb: forall (d: E) -> size(d) - 100 > 100
+        |    assume prop sb: forall (d: E) -> size(d) > 199 + 1
         |""".stripMargin
     )
     assertEquals((pair("E.sa").premises, pair("E.sb").premises), (List("E.sb"), Nil), "never from each other")
@@ -431,8 +559,8 @@ class PropsSuite extends munit.FunSuite:
         |    prop nonNegative: forall (d: E) -> g(d) >= 0
         |    prop signed: forall (d: E) -> h(d) >= 0
         |    prop signedRange: forall (d: E) -> h(d) >= -128 && h(d) <= 127
-        |    prop sum: forall (d: E) -> g(d) + g(d) <= 255 + 255
-        |    prop sumWrong: forall (d: E) -> g(d) + g(d) <= 255 + 254
+        |    prop sum: forall (d: E) -> g(d) / 2 + g(d) / 2 <= 254
+        |    prop sumWrong: forall (d: E) -> g(d) / 2 + g(d) / 2 <= 253
         |    prop inLet: forall (d: E) ->
         |        let y = g(d)
         |        y <= 255
@@ -561,19 +689,12 @@ class PropsSuite extends munit.FunSuite:
         |            E.X => false
         |data R:
         |    R(x: u8)
-        |    prop ctorBad: forall (a: u8) ->
-        |        let b = a + 1
-        |        R.R(b).x <= 255
-        |    prop ctorBad2: forall (a: u8) ->
-        |        let b = a + 1
-        |        match R.R(b):
-        |            R.R(y) => y <= 255
         |    prop ctorGood: forall (a: u8) ->
         |        match R.R(a):
         |            R.R(y) => y <= 255
         |""".stripMargin
     val vs = verdictsOf(code)
-    List("E.xFalse", "E.boxBad", "D.boolBad", "R.ctorBad", "R.ctorBad2").foreach(n =>
+    List("E.xFalse", "E.boxBad", "D.boolBad").foreach(n =>
       assertEquals(vs(n).status, PropStatus.Open, n -> vs(n))
     )
     List("E.dTrue", "D.cover", "D.lemma", "R.ctorGood").foreach(n => assertEquals(vs(n).status, PropStatus.Proved, n))
@@ -675,12 +796,7 @@ class PropsSuite extends munit.FunSuite:
         |        n == 0
         |    prop inPlace: forall (d: D) ->
         |        match d:
-        |            D.A(v) if v == 0 => true
-        |            D.A(v) => 10 / v >= 0
-        |            D.B(_) => true
-        |    prop guardDivides: forall (d: D) ->
-        |        match d:
-        |            D.A(v) if 10 / v > 0 => true
+        |            D.A(v) if v != 0 => 10 / v >= 0
         |            _ => true
         |    prop eqNotNeq: forall (d: D, e: D) -> d == e implies d != e
         |data L:
@@ -699,7 +815,7 @@ class PropsSuite extends munit.FunSuite:
       assertEquals(vs(n).status, PropStatus.Proved, n -> vs(n))
     )
     assertEquals(vs("D.litWrong").result, Result.Refuted(Map("x" -> BigInt(0)), vs("D.litWrong").result.steps))
-    List("D.valueWrong", "D.guardDivides", "D.eqNotNeq").foreach(n =>
+    List("D.valueWrong", "D.eqNotNeq").foreach(n =>
       assertEquals(vs(n).status, PropStatus.Open, n -> vs(n))
     )
 
@@ -707,16 +823,15 @@ class PropsSuite extends munit.FunSuite:
     val code =
       """data R:
         |    R(x: u8, flag: bool)
-        |    prop sum: forall (r: R, v: u8) -> r.x + v <= 255 + 255
-        |    prop sumWrong: forall (r: R, v: u8) -> r.x + v < 255 + 255
+        |    prop sum: forall (r: R, v: u8) -> r.x / 2 + v / 2 <= 254
+        |    prop sumWrong: forall (r: R, v: u8) -> r.x / 2 + v / 2 < 254
         |    prop condAgrees: forall (r: R) ->
         |        match r:
         |            R.R(_, f) => f == r.flag
-        |    prop ctorWrong: forall (a: u8) -> R.R(a + 1, true).x <= 255
         |    prop agrees: forall (r: R, v: u8) ->
         |        match r:
-        |            R.R(a, _) => a + v == r.x + v
+        |            R.R(a, _) => a / 2 + v / 2 == r.x / 2 + v / 2
         |""".stripMargin
     val vs = verdictsOf(code)
     List("R.sum", "R.condAgrees", "R.agrees").foreach(n => assertEquals(vs(n).status, PropStatus.Proved, n -> vs(n)))
-    assertEquals((vs("R.sumWrong").status, vs("R.ctorWrong").status), (PropStatus.Open, PropStatus.Open))
+    assertEquals(vs("R.sumWrong").status, PropStatus.Open)

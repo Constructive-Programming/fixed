@@ -26,7 +26,7 @@ object PropStatus:
 /** What the static prover made of one prop: its qualified name, where it is declared, the result, the key of its line
   * in `props.lock`, whether the result was read from there instead of proved, whether it is written with `assume`, its
   * status, and the premises its proof rests on (Rule P7.2). A prop outside the fragment is `Open` with the reason
-  * and no step; a `Refuted` one is `E102`, written with `assume` or not.
+  * and no step; a `Refuted` one is `E102`, written with `assume` or not, with its `counterexample`.
   */
 final case class PropVerdict(
     name: String,
@@ -36,7 +36,8 @@ final case class PropVerdict(
     recorded: Boolean,
     assumed: Boolean,
     status: PropStatus,
-    premises: List[String] = Nil
+    premises: List[String] = Nil,
+    counterexample: Option[String] = None
 )
 
 /** The static prover's place in the package compile (`spec/properties.md` Rule P7.1, step 1): right after the typer,
@@ -55,19 +56,18 @@ object Props extends Phase:
     val known = complete(lock, keys)
     val decided = rounds(unit, props, props.map(pp => first(unit, known.get(pp.name), keys, pp)))
     val statuses = weaken(props, decided)
-    val checked = props.zip(decided).map { (pp, d) =>
+    val verdicts = props.zip(decided).map { (pp, d) =>
       val result = PropsLock.normalised(d.result)
-      val verdict =
-        PropVerdict(pp.name, pp.decl.span, result, d.key, d.recorded, pp.decl.assumed, statuses(pp.name), d.used)
-      (verdict, pp.ob.map(l => (l.plain, l.ranges)))
+      val shown = pp.ob.toOption.flatMap(l => counterexample(result, l.plain))
+      PropVerdict(pp.name, pp.decl.span, result, d.key, d.recorded, pp.decl.assumed, statuses(pp.name), d.used, shown)
     }
-    unit.copy(props = checked.map(_._1)).report(checked.flatMap(diagnostics(unit.requireProved)))
+    unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)))
 
   /** A prop on its way to the prover: its qualified name, its declaration, and its obligation. */
   final private case class Pending(name: String, decl: Trees.PropDecl, ob: Either[String, Lowered])
 
-  /** A prop's obligation without premises, its definedness goals alone, and its candidate premises (Rule P7.2). */
-  final private case class Lowered(plain: Obligation, ranges: Formula, premises: List[Premises.Premise]):
+  /** A prop's obligation without premises and its candidate premises (Rule P7.2). */
+  final private case class Lowered(plain: Obligation, premises: List[Premises.Premise]):
     /** The obligation with the candidates `names`. */
     def withPremises(names: Set[String]): Obligation =
       val taken = premises.filter(q => names.contains(q.name))
@@ -207,7 +207,6 @@ object Props extends Phase:
       shapes <- PropData.shapes(unit, p.body, ambient)
     yield Lowered(
       Obligation(body.vars, Nil, body.value, shapes.values.toList.sortBy(_.name)),
-      body.ranges,
       Premises.of(unit, own, p, homes)
     )
 
@@ -244,6 +243,14 @@ object Props extends Phase:
     import Trees.BinOperator as B
     Map(B.Eq -> CmpOp.Eq, B.Neq -> CmpOp.Neq, B.Lt -> CmpOp.Lt, B.Le -> CmpOp.Le, B.Gt -> CmpOp.Gt, B.Ge -> CmpOp.Ge)
 
+  /** `a && b`, `a || b` and `a implies b`: the operands, and the formula the connective makes of theirs. */
+  object Connective:
+    def unapply(e: Tree): Option[(Tree, Tree, (Formula, Formula) => Formula)] = e match
+      case Trees.BinOp(Trees.BinOperator.And, a, b, _) => Some((a, b, Formula.And(_, _)))
+      case Trees.BinOp(Trees.BinOperator.Or, a, b, _)  => Some((a, b, Formula.Or(_, _)))
+      case Trees.Implies(a, b, _)                      => Some((a, b, Formula.Implies(_, _)))
+      case _                                           => None
+
   /** An integer literal, negated or not: its value. */
   object IntLiteral:
     def unapply(e: Tree): Option[BigInt] = e match
@@ -260,26 +267,22 @@ object Props extends Phase:
   /** A prop's diagnostics (Rules P7.1, P7.6): its counterexample, `W108` for an `assume` the prover made unnecessary,
     * and `E106` under `--require-proved` for a prop that is assumed or open.
     */
-  private def diagnostics(requireProved: Boolean)(
-      v: PropVerdict,
-      ob: Either[String, (Obligation, Formula)]
-  ): List[Diagnostic] =
+  private def diagnostics(requireProved: Boolean)(v: PropVerdict): List[Diagnostic] =
     val unnecessary = Option.when(v.assumed && v.status == PropStatus.Proved) {
       Diagnostic(Severity.Warning, DiagCode.W108, v.span, s"prop ${v.name} is proved; `assume` is unnecessary")
     }
     val unproved = Option.when(requireProved && (v.status == PropStatus.Assumed || v.status == PropStatus.Open)) {
       Diagnostic(Severity.Error, DiagCode.E106, v.span, s"prop ${v.name} is not proved (status: ${v.status.word})")
     }
-    counterexample(v, ob).toList ++ unnecessary ++ unproved
+    val failed = v.counterexample.map(c =>
+      Diagnostic(Severity.Error, DiagCode.E102, v.span, s"prop failed: ${v.name}; counterexample: $c")
+    )
+    failed.toList ++ unnecessary ++ unproved
 
-  /** A refuted prop's counterexample (Rule P8.4), and whether it divides by zero: `E102`, for an `assume prop` too
-    * (Rule P7.1, step 4).
+  /** A refuted prop's counterexample, its binders' values (Rule P8.4): `E102`, for an `assume prop` too (Rule P7.1,
+    * step 4), and the reason of its `failed` line in `props.lock` (Rule P7.1.b).
     */
-  private def counterexample(v: PropVerdict, ob: Either[String, (Obligation, Formula)]): Option[Diagnostic] =
-    (v.result, ob) match
-      case (Result.Refuted(values, _), Right((o, ranges))) =>
-        val shown = o.vars.map((n, t) => s"$n = ${if t == VarType.Bool then values(n) == 1 else values(n)}")
-        val why = if Obligation.eval(ranges, values) then "" else " (a division by zero)"
-        val inputs = s"${shown.mkString(", ")}$why"
-        Some(Diagnostic(Severity.Error, DiagCode.E102, v.span, s"prop failed: ${v.name}; counterexample: $inputs"))
-      case _ => None
+  private def counterexample(result: Result, ob: Obligation): Option[String] = result match
+    case Result.Refuted(values, _) =>
+      Some(ob.vars.map((n, t) => s"$n = ${if t == VarType.Bool then values(n) == 1 else values(n)}").mkString(", "))
+    case _ => None

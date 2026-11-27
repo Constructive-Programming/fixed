@@ -1,15 +1,16 @@
 package fixed.typer
 
 import fixed.ast.Trees
-import fixed.core.{Context, Proto, SymKind, SymbolId, Type}
+import fixed.core.{Context, Proto, SymKind, SymbolId, Type, render}
 import fixed.prover.Props
 import fixed.util.{DiagCode, Span}
 
 /** Typing of `prop` declarations and their bodies (`spec/properties.md` §3–§6): the `forall`
   * quantifier, the `implies` connective, and the props of a `cap`, a `data`, a `satisfies` block
   * and a `fn -> cap` body. A body is `bool`, has quantity 0 and never runs: its integer
-  * operations decide no range goal and perform nothing, and of a callee's effects only the
-  * arithmetic ones may reach it (Rule P4.2, `E100`).
+  * operations perform nothing, and each must be shown free of `Overflow` and `DivideByZero` by its range goals, under
+  * the conditions it is evaluated in, or it is `E103`; of a callee's effects only the arithmetic ones may reach it
+  * (Rule P4.2, `E100`).
   */
 object PropTyper:
 
@@ -29,12 +30,57 @@ object PropTyper:
       sj.record(binder, t).local(ci, binder.name, t, binder.span)
     }
     val s3 = f.suchThat.fold(s2)(c => Typer.typedExpr(s2, c, Proto.ExpectedType(Typer.bool))(using inner)._1)
-    (Typer.typedExpr(s3, f.body, Proto.ExpectedType(Typer.bool))(using inner)._1, Typer.bool)
+    val body = f.suchThat.fold(inner)(inner.knowing)
+    (Typer.typedExpr(s3, f.body, Proto.ExpectedType(Typer.bool))(using body)._1, Typer.bool)
 
-  /** `a implies b` (Rule P6.2): both sides are `bool`, and so is the whole. */
+  /** `a implies b` (Rule P6.2): both sides are `bool`, and so is the whole; `b` is evaluated only where `a` holds, so
+    * `a` is a premise of the range goals of `b`'s operations.
+    */
   def typedImplies(s: TyperState, i: Trees.Implies)(using ctx: Context): (TyperState, Type) =
     val (s1, _) = Typer.typedExpr(s, i.antecedent, Proto.ExpectedType(Typer.bool))
-    (Typer.typedExpr(s1, i.consequent, Proto.ExpectedType(Typer.bool))._1, Typer.bool)
+    (Typer.typedExpr(s1, i.consequent, Proto.ExpectedType(Typer.bool))(using ctx.knowing(i.antecedent))._1, Typer.bool)
+
+  /** The context of the right operand of `a && b` (`a` holds there) or `a || b` (`a` does not), which is evaluated
+    * only then (Rule P6.2): in a prop body, whose operations are proved by their premises, `a` or its negation is one.
+    */
+  def rightOperand(t: Trees.BinOp)(using ctx: Context): Context =
+    if !ctx.erased then ctx
+    else if t.op == Trees.BinOperator.And then ctx.knowing(t.lhs)
+    else ctx.knowing(Trees.UnaryOp(Trees.UnaryOperator.Not, t.lhs, t.lhs.span))
+
+  /** `E103` at an integer operation `t` of a prop body on `ty` whose `checks` (`Overflow`, `DivideByZero`) are not
+    * removed (`spec/properties.md` Rule P4.2): on a bounded integer type, not proved; on any other (a type parameter, a
+    * choice point), with no range the prover knows. One diagnostic per operation, naming its effects and the ways out;
+    * none where an operand is in error already.
+    */
+  def unprovedArithmetic(s: TyperState, t: fixed.ast.Tree, ty: Type, checks: Resolution.Arith): TyperState =
+    if s.diags.exists(d => d.isError && t.span.encloses(d.span)) then s
+    else
+      val Resolution.Arith(overflow, zero) = checks
+      val ranged = s.unifier.resolve(ty) match
+        case Type.PrimType(n) => fixed.prover.VarType.integer(n).isDefined
+        case _                => false
+      val op = t match
+        case Trees.BinOp(o, _, _, _) => o.symbol
+        case _                       => "unary -"
+      val effects = List(overflow -> "Overflow", zero -> "DivideByZero").collect { case (true, e) => e }
+      val shown = s.symbols.render(ty)
+      val why = if ranged then "the prover does not show that it cannot" else s"$shown has no range the prover knows"
+      val message = s"`${op.stripPrefix("unary ")}` on $shown in a prop may perform ${effects.mkString(" and ")}: $why"
+      s.error(DiagCode.E103, t.span, message, Some(wayOut(op, ranged, overflow)))
+
+  /** `Numeric`'s member without `Overflow` named after each operator (Rule E3.6.i). */
+  private val members = Map("+" -> "Add", "-" -> "Sub", "*" -> "Mul", "/" -> "Div", "%" -> "Rem", "unary -" -> "Negate")
+
+  /** The ways out of `E103` for `op`: a bound on a bounded integer type, and a member without `Overflow`. */
+  private def wayOut(op: String, ranged: Boolean, overflow: Boolean): String =
+    val bound = Option.when(ranged)(
+      if overflow then "state the operands' bounds with `implies` (`x < 255 implies x + 1 > x`)"
+      else "state that the divisor is not zero with `implies` (`n > 0 implies m % n < n`)"
+    )
+    val member =
+      Option.when(overflow)(s"write the operation as Numeric's `wrapping${members(op)}` or `saturating${members(op)}`")
+    (bound.toList ++ member).mkString(", or ")
 
   /** A `prop` declaration: its body is `bool`, typed with an empty row in an erased context
     * ([[Context.erased]]); a callee's effect other than an arithmetic one is `E100` (Rule P4.2). The declaration has the enclosing
