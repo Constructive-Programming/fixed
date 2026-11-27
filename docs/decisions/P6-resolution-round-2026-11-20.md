@@ -978,3 +978,29 @@ satisfies it (`spec/stdlib.md` §4.9); `Json`, whose `Number(value: f64)` has a 
 `"-0"`, which parses to negative zero (Rule S4.9.c); the seven example files that use floats. To
 verify: that a field and a variant of a `pub` type can be private. Left open: the order in which
 `fold` visits an unordered collection shows the selector's choice.
+
+### Built (2026-11-27, commits `1b8eb15` to `2386877`): prop arithmetic
+
+Every `+`, `-`, `*`, `/`, `%` and unary `-` of a prop body goes through the range goals of code
+(`spec/effects.md` Rule E3.6.d). An operation not shown free of `Overflow` and `DivideByZero` is
+`error[E103]`, exit class 10; the prop gets no verdict and the unit writes no lock. Premises that
+count: the left side of `implies`, a `suchThat`, the left operand of `&&`, the negated left
+operand of `||`, an `if` condition, a `match` arm and its guard. Constant arithmetic that does
+not fit is `T025`, as in code. Arithmetic on a type parameter is always `E103`; the `wrapping…`
+and `saturating…` members are the way to state such a prop. *(Author's choice: a call written
+twice in a prop with the same named arguments and result type is one value.)* The prover
+version is `+6`. The coordinator's probes (17 rejected cases, 15 accepted) found no false proof;
+841 tests, 827 pass, 14 skip.
+
+**Correction to "The lock" above.** The question put to the owner rested on a wrong premise of
+the coordinator: at `9f9cb10` a refuted `assume prop` already wrote a `failed` line. The decision
+was therefore met before it was taken. The line carries no counterexample: the `E102` diagnostic
+does, `failed` lines are never read back, and the text could differ between runs. `fixed
+falsify` is not built; the spec says its counterexample to an `assume prop` writes the same
+line.
+
+Open for the owner, found in this work: a call in a prop whose row has `Overflow` or
+`DivideByZero` (`x.add(y)`, `10.div(n)`) is not checked, only the operators are; an integer
+literal at a type parameter in a prop (`fromI64`) is not `E103`; the `checked…` members that
+`spec/stdlib.md` describes are not in the prelude; an earlier `match` case's guard is no premise
+of a later case, in a prop as in code.
