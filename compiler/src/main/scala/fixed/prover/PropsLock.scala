@@ -14,8 +14,7 @@ import fixed.util.SourceFile
 /** The record of statuses, `props.lock` (`spec/properties.md` Rule P7.1.b), beside the source file.
   *
   * One line per prop, sorted by name: the source file and the prop's qualified name, its status (`proved`, `assumed`,
-  * `open` or `failed`), the steps used, its key, the prover's version, the budget, and the reason of an open result
-  * or the counterexample of a failed one, an `assume prop`'s included (`counterexample: x = 255`);
+  * `open` or `failed`), the steps used, its key, the prover's version, the budget, and the reason of an open result;
   * a prop proved from premises (Rule P7.2) has `rests on` and their names instead, whatever its status after
   * weakening; a reason that would read as `rests on`, or that begins with `\`, is written behind `\`. Where every prop of the file in the
   * fragment has a line under its key, the prover's version and the budget, and none is `failed`, every line is taken,
@@ -46,13 +45,11 @@ object PropsLock:
       key: String,
       prover: String,
       budget: Long,
-      used: List[String] = Nil,
-      counterexample: Option[String] = None
+      used: List[String] = Nil
   ):
     def line: String =
       val found = normalised(result) match
         case _ if used.nonEmpty  => used.mkString(s" $restsOn", ", ", "")
-        case _: Result.Refuted   => counterexample.filter(_.nonEmpty).fold("")(c => s" counterexample: $c")
         case Result.Open(why, _) => if why.startsWith(restsOn) || why.startsWith("\\") then s" \\$why" else s" $why"
         case _                   => ""
       s"$name ${status.word} ${result.steps} $key $prover $budget$found"
@@ -119,16 +116,7 @@ object PropsLock:
       val file = fileOf(unit.source)
       val props =
         unit.props.map(v =>
-          Entry(
-            s"$file:${v.name}",
-            v.status,
-            v.result,
-            v.key,
-            Prover.version,
-            unit.proverSteps,
-            v.premises,
-            v.counterexample
-          ).line
+          Entry(s"$file:${v.name}", v.status, v.result, v.key, Prover.version, unit.proverSteps, v.premises).line
         )
       val goals = unit.goals.map((key, r) => goal(file, key, r))
       val kept = lines(unit.source).filterNot(l => headers.contains(l) || owned(file, l))

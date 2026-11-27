@@ -280,7 +280,7 @@ object Props extends Phase:
     failed.toList ++ unnecessary ++ unproved
 
   /** A refuted prop's counterexample, its binders' values (Rule P8.4): `E102`, for an `assume prop` too (Rule P7.1,
-    * step 4), and the reason of its `failed` line in `props.lock` (Rule P7.1.b).
+    * step 4).
     */
   private def counterexample(result: Result, ob: Obligation): Option[String] = result match
     case Result.Refuted(values, _) =>

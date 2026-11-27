@@ -91,24 +91,27 @@ class PropsLockSuite extends munit.FunSuite:
       List("a.fixed:Checked.easy proved", "a.fixed:Checked.few failed", "a.fixed:Checked.none assumed")
     )
     assert(lines(2).endsWith(" binder s of a type outside the fragment"), lines)
+    assert(lines(1).endsWith(s" ${Prover.version} 100000"), "a failed line holds no reason and no counterexample")
     val second = compile(file, props)
     assert(second.props.forall(!_.recorded), "a failed line reads no line of the file")
     assertEquals(second.props.map(_.status), first.props.map(_.status))
     assertEquals(second.diagnostics.map(_.code), List(DiagCode.E102, DiagCode.W108), "W108 also from the lock")
-    assert(lines(1).endsWith(" counterexample: x = 255"), "a refuted assumption's line holds its counterexample")
     val failed = compile(file, List("prop many: forall (x: u8) -> x < 10"))
     val many = section(file.resolveSibling("props.lock")).tail.filter(_.startsWith("a.fixed:Checked.many "))
     assert(failed.hasErrors && many.size == 1 && many.head.split(" ")(1) == "failed", many)
-    assert(many.head.endsWith(" counterexample: x = 255"), many)
+    assert(!many.head.contains("counterexample"), many)
 
-  test("Rule P7.1.b: a counterexample found by enumeration is recorded on the failed line, an assumption's too"):
+  test("Rule P7.1.b: an `assume prop` refuted by enumeration is a failed line; its counterexample is in E102 only"):
     val file = dir("enumerated").resolve("a.fixed")
     val square = "assume prop square: forall (x: u8) -> x < 16 implies x * x != 49"
     val unit = compile(file, List(square))
-    assertEquals(unit.diagnostics.map(_.message), List("prop failed: Checked.square; counterexample: x = 7"))
+    assertEquals(
+      unit.diagnostics.map(d => (d.code, d.message)),
+      List((DiagCode.E102, "prop failed: Checked.square; counterexample: x = 7"))
+    )
     val line = section(file.resolveSibling("props.lock")).tail
     assertEquals(line.map(_.split(" ").take(2).mkString(" ")), List("a.fixed:Checked.square failed"))
-    assert(line.head.endsWith(s" ${Prover.version} 100000 counterexample: x = 7"), line)
+    assert(line.head.endsWith(s" ${Prover.version} 100000"), line)
     assertEquals(unit.props.map(_.status), List(PropStatus.Failed))
     assertEquals(unit.props.map(_.result), List(Result.Refuted(Map("x" -> BigInt(7)), 8)), "the eighth case enumerated")
 

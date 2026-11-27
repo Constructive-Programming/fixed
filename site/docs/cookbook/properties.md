@@ -42,9 +42,8 @@ operation stays in its type's range, so that it performs no
 `Overflow`) and the budget the compile used: `--prover-steps=N` sets
 it, else the lock's value is kept, else 100 000 steps. The compiler
 reads back every line of an unchanged file with no failed prop, so
-it does not call the prover for it (a failed prop's line records its
-counterexample, and the file is proved again, so its error is reported
-each time); it trusts the lock: keep it
+it does not call the prover for it (a failed prop proves the file
+again, so its error is reported each time); it trusts the lock: keep it
 under version control and review its
 changes, since a line changed by hand to `proved` removes a check. There is no falsifier yet. Of
 the refinements, only those on integer parameters of top-level
