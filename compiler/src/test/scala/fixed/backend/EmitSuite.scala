@@ -917,11 +917,14 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     )
 
   /** A program's own `cap Show` on `u64` runs its own body, directly and through a table. */
-  test("a program's own Show on u64 is never the prelude's: a table call prints `mine`, not `5`"):
+  test("a program's own Show on u64 is never the prelude's: a qualified and a table call print `mine`, not `5`"):
     val own = header +
       "cap Show:\n    fn show -> String\nu64 satisfies Show:\n    fn show = \"mine\"\nfn five() -> u64 = 5\n"
-    val table = "fn d(x: T is Show) -> String = x.show()\nfn main() -> () with Console = Console.printLine(d(five()))\n"
-    check("own_show_table", own + table, "mine\n")
+    List(
+      "direct" -> "fn main() -> () with Console = Console.printLine(Show.show(five()))\n",
+      "table" ->
+        "fn d(x: T is Show) -> String = x.show()\nfn main() -> () with Console = Console.printLine(d(five()))\n"
+    ).foreach((name, main) => check(s"own_show_$name", own + main, "mine\n"))
 
   test("a problem in the prelude's code is reported at its line in the prelude's file"):
     /** A program's own `Optional` as the representation of the prelude's `List.head`, whose body the

@@ -53,6 +53,14 @@ object Members:
 
   private val numericPrims = Set("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64")
 
+  /** The candidates of a qualified call `cap.name(x, …)` on a receiver of type `resolved`: the
+    * members `name` answers to on it that `cap`'s chain reaches (Rule 6.2.e).
+    */
+  def qualified(s: TyperState, resolved: Type, cap: SymbolId, name: String): List[Candidate] =
+    candidates(s, resolved, name).filter(_.origin match
+      case Resolution.CapMember(d, _) => s.members.closure(cap).contains(d.toInt)
+      case _                          => false)
+
   /** The static members `name` answers to on type `self` through its satisfactions: `u64.max`. */
   def satisfied(s: TyperState, self: Type, name: String): List[Candidate] =
     capMember(s, s.symbols.satisfactionsOf(self), self, name, SymKind.StaticMethod)

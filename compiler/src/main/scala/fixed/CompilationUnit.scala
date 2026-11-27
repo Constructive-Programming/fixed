@@ -32,6 +32,9 @@ final case class CompilationUnit(
 
   def resolutionOf(tree: Tree): Option[fixed.typer.Resolution] = typing.flatMap(_.types.resolution(tree))
 
+  /** The member call a qualified call stands for (`Stack.push(x, v)` is `x.push(v)`, Rule 6.2.e). */
+  def qualified(call: Tree): Option[fixed.ast.Trees.MethodCall] = typing.flatMap(_.types.qualified(call))
+
   /** The member `member` is: the one it restates, or itself (`spec/type_system.md` Rule 6.2.c). */
   def identity(member: fixed.core.SymbolId): fixed.core.SymbolId = typing.fold(member)(_.members.identity(member))
 

@@ -294,6 +294,22 @@ class PropsSuite extends munit.FunSuite:
       case _: Result.Open => ()
       case other          => fail(s"two members of one name were one function: $other")
 
+  test("Rule 6.2.e: a qualified call in a prop is the member call it names"):
+    val code =
+      "cap TaskQueue:\n    fn push(v: u8) -> Self\n    fn front -> u8\ncap Stack:\n    fn push(v: u8) -> Self\n" +
+        "    fn top -> u8\n    assume prop law: forall (x: Self, v: u8) -> x.push(v).top == v\n" +
+        "cap Checked extends Stack + TaskQueue:\n" +
+        "    prop viaStack: forall (x: Self, v: u8) -> Stack.top(Stack.push(x, v)) == v\n" +
+        "    prop viaQueue: forall (x: Self, v: u8) -> Stack.top(TaskQueue.push(x, v)) == v\n" +
+        "fn main() -> () = ()\n"
+    val unit = compileCode(code)
+    val r = unit.props.map(v => v.name -> v.result).toMap
+    assert(isProved(r("Checked.viaStack")), r)
+    assertEquals(unit.props.find(_.name == "Checked.viaStack").map(_.premises), Some(List("Stack.law")))
+    r("Checked.viaQueue") match
+      case _: Result.Open => ()
+      case other          => fail(s"TaskQueue.push was read as Stack.push: $other")
+
   test("Rule 6.2.d: one member at two instantiations is two functions to the prover"):
     val code = "cap Holder of A:\n    fn put(a: A) -> u8\ncap Checked extends Holder of u8 + Holder of u16:\n" +
       "    prop two: forall (x: Self, a: u8, b: u16) suchThat a == 1 && b == 1 -> x.put(a) == x.put(b)\n" +

@@ -23,7 +23,11 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
     val (tree, table) = indexed(code)
     val s = TyperPhase.typeBodies(tree, table)
     assertEquals(s.diags, Nil)
-    Trees.subtrees(tree).collect { case m: (Trees.MethodCall | Trees.StaticCall) => m }.sortBy(_.span.start).flatMap {
+    val calls = Trees.subtrees(tree).collect {
+      case m: Trees.MethodCall => m
+      case q: Trees.StaticCall => s.types.qualified(q).getOrElse(q)
+    }
+    calls.sortBy(_.span.start).flatMap {
       m =>
         s.types.resolution(m).collect { case Resolution.CapMember(cap, member) =>
           val at =
@@ -58,8 +62,8 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
           code.indexOf("x.push"),
           "`push` names 2 members here, and the arguments do not choose between them: Stack.push, TaskQueue.push",
           Some(
-            "qualify the call (`Stack.push(x, …)`), or rename one in a block of the bound (`{Stack push -> other}`); " +
-              "a merge item (`push == Stack.push`) is not built yet"
+            "qualify the call (`Stack.push(x, …)` or `TaskQueue.push(x, …)`), or rename one in a block of the bound " +
+              "(`{Stack push -> other}`); a merge item (`push == Stack.push`) is not built yet"
           )
         )),
         sum
@@ -220,3 +224,66 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
         "`empty` names 2 members here, and the arguments do not choose between them: Sequencing.empty, Empty.empty"
       ))
     )
+
+  test("Rule 6.2.e: a qualified call names the member of its capability on its first argument"):
+    val caps =
+      "cap Stack:\n    fn push(v: u8) -> Self\n    fn top -> u8\ncap TaskQueue:\n    fn push(v: u8) -> Self\n" +
+        "    fn front -> u8\n"
+    val code = caps + "fn f(x: is Stack + TaskQueue) -> (u8, u8) =\n" +
+      "    (Stack.top(Stack.push(x, 1)), TaskQueue.front(TaskQueue.push(x, 2)))\n"
+    assertEquals(resolved(code), List("Stack.top", "Stack.push", "TaskQueue.front", "TaskQueue.push"))
+    val prelude = "cap Show:\n    fn show -> String\nu64 satisfies Show:\n    fn show = \"mine\"\n" +
+      "fn f(x: u64) -> String = Show.show(x)\n"
+    val (tree, table) = indexed(prelude)
+    val s = TyperPhase.typeBodies(tree, table)
+    val call = Trees.subtrees(tree).collectFirst { case q: Trees.StaticCall => q }.flatMap(s.types.qualified)
+    assertEquals(
+      call.flatMap(s.types.resolution).collect { case Resolution.CapMember(cap, _) => cap },
+      Some(table.scope("Show")),
+      "the program's Show, not the prelude's"
+    )
+    val child = caps + "cap Child extends Stack\nfn g(x: is Child) -> u8 = Child.top(Child.push(x, 1))\n"
+    assertEquals(resolved(child), List("Stack.top", "Stack.push"), "a parent's member through a child")
+
+  test("Rule 6.2.e: a qualified call chooses among the members its capability's chain reaches"):
+    val opt =
+      "fn f(o: is Optional of u8) -> (u8, u8) =\n    (Optional.fold(o, (x) -> x, () -> 0), Folding.fold(o, 0, (a, x) -> x))\n"
+    assertEquals(resolved(opt), List("Optional.fold", "Folding.fold"))
+    val caps =
+      "cap Stack:\n    fn push(v: u8) -> Self\ncap TaskQueue:\n    fn push(v: u8) -> Self\ncap Both extends Stack + TaskQueue\n"
+    val both = caps + "fn g(x: is Both) -> is Both = Both.push(x, 1)\n"
+    assertEquals(diags(both), pushTwice(both, "Both.push"))
+
+  test("Rule 6.2.e: a static member of the name comes before an instance member"):
+    val code = "cap Maker:\n    Self.fn mk(v: u8) -> Self\ncap Sub extends Maker:\n    fn mk(v: u8) -> Self\n" +
+      "fn f(x: T is Sub) -> T = T.mk(1)\nfn g(x: is Sub) -> is Sub = Sub.mk(x, 1)\n"
+    val (tree, table) = indexed(code)
+    val s = TyperPhase.typeBodies(tree, table)
+    assertEquals(s.diags.map(_.code), List(DiagCode.T006), "Sub.mk is the static member: it takes one argument")
+    assert(Trees.subtrees(tree).collect { case q: Trees.StaticCall => q }.forall(s.types.qualified(_).isEmpty))
+
+  test("Rule 6.2.e: a qualified call without a receiver, or on a receiver that lacks the capability, is an error"):
+    val caps = "cap Stack:\n    fn push(v: u8) -> Self\n    fn top -> u8\n"
+    val bare = caps + "fn f(x: is Stack) -> u8 = Stack.top()\n"
+    assertEquals(
+      diags(bare),
+      List((
+        DiagCode.T006,
+        bare.indexOf("Stack.top()"),
+        "`Stack.top` is an instance member: its first argument is the receiver"
+      ))
+    )
+    val lacking = caps + "fn g(x: u8) -> u8 = Stack.top(x)\n"
+    assertEquals(diags(lacking), List((DiagCode.T010, lacking.indexOf("Stack.top(x)"), "u8 does not satisfy Stack")))
+    val generic = caps + "fn h(x: T) -> u8 = Stack.top(x)\n"
+    assertEquals(
+      diags(generic),
+      List((DiagCode.T022, generic.indexOf("Stack.top(x)"), "`Stack.top` on a value of type T needs the bound `Stack`"))
+    )
+    val unit = caps + "fn k() -> u8 = Stack.top(())\n"
+    assertEquals(diags(unit), List((DiagCode.T001, unit.indexOf("Stack.top(())"), "not found: `Stack.top` on ()")))
+
+  test("Rule 6.2.e: default bodies that call each other through qualified calls are T028"):
+    def codesOf(code: String) = fixed.compileCode(code + "fn main() -> () = ()\n").diagnostics.map(_.code)
+    assertEquals(codesOf("cap Sz:\n    fn a -> u64 = Sz.b(self)\n    fn b -> u64 = Sz.a(self)\n"), List(DiagCode.T028))
+    assertEquals(codesOf("cap Sz:\n    fn a -> u64 = Sz.b(self)\n    fn b -> u64 = 1\n"), Nil, "no cycle")

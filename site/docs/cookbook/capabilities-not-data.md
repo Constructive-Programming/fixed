@@ -89,7 +89,9 @@ fn f(x: is Stack + TaskQueue) -> u8 = x.push(1).top
 Here `x.push(1)` is `Stack.push`, since only it takes a `u8`. Only the
 argument types count, never the type expected of the result. Where the
 arguments accept both members, the call is `error[E067]`, whose help
-names the ways out. A child capability that declares a member of its
+names the ways out. One is a qualified call, which names the
+capability and passes the receiver first: `Stack.push(x, 1)` and
+`TaskQueue.push(x, 1)` are the two members, in code and in a `prop`. A child capability that declares a member of its
 parent's name with the same signature restates it, and the two are one
 member.
 

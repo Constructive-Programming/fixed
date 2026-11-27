@@ -260,8 +260,9 @@ object Totality:
         if onSelf(c, t) then throughTable(member).foreach(edge(c, _, span, args, env, table = true))
         else reached(t, member).foreach(edge(c, _, span, args, env))
       t match
-        case _: Trees.Ident | _: Trees.StaticCall => applied(t, Nil)
-        case Trees.Apply(f, args, _)              =>
+        case sc: Trees.StaticCall    => s.types.qualified(sc).fold(applied(t, Nil))(go)
+        case _: Trees.Ident          => applied(t, Nil)
+        case Trees.Apply(f, args, _) =>
           applied(f, args)
           args.foreach(go)
         case Trees.Pipe(lhs, rhs, _) =>

@@ -257,9 +257,14 @@ private[backend] trait Methods:
       case None => unsupported(m.span, s"`${m.method}` on ${symbols.render(recvType)}", k)
 
   /** Data constructors, derived `unfold`, capability constructors resolved by the typer (through the
-    * table of a type parameter when the value is one, Rule CM4.5), and `std.io`'s `Console`.
+    * table of a type parameter when the value is one, Rule CM4.5), `std.io`'s `Console`, and a
+    * qualified call of an instance member (`Stack.push(x, v)`), as the member call it stands for.
     */
   private[backend] def static(s: Trees.StaticCall, sc: Scope)(k: K): Expr =
+    unit.qualified(s).fold(unqualified(s, sc)(k))(method(_, sc)(k))
+
+  /** [[static]], where `s` is not a qualified call of an instance member. */
+  private def unqualified(s: Trees.StaticCall, sc: Scope)(k: K): Expr =
     val args = s.args.getOrElse(Nil)
     lazy val result = typeOf(s, sc)
     val owner = globals.get(s.qualifier)

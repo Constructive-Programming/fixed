@@ -134,11 +134,11 @@ private[prover] object PropBody:
       case _          => true
     }
 
-  /** An uninterpreted call: a plain application or a member call. */
+  /** A call: a plain, member or static call ([[uninterpreted]]). */
   private object Call:
     def unapply(e: Tree): Option[Tree] = e match
-      case _: Trees.Apply | _: Trees.MethodCall => Some(e)
-      case _                                    => None
+      case _: Trees.Apply | _: Trees.MethodCall | _: Trees.StaticCall => Some(e)
+      case _                                                          => None
 
   /** The integer type of `e` where a binder, a `match` or a call fixes it, `None` for literals alone and other
     * uninterpreted terms. A `match`'s or a call's type is the one the typer recorded; a call's range is set apart
@@ -239,14 +239,14 @@ private[prover] object PropBody:
         if env.conds.contains(n) then Left(outside(e))
         else Either.cond(sortOf(n, env).isDefined, Term.Var(n), outside(e))
     leaf(e)(named).getOrElse(e match
-      case call: Trees.StaticCall => PropMatch.construct(call, env)
-      case Call(app)              => uninterpreted(app, env)
-      case _                      => Left(outside(e)))
+      case Call(app) => uninterpreted(app, env)
+      case _         => Left(outside(e)))
 
   /** A call: a field read of a data value as the ADT's selector, wherever it stands (a comparison, arithmetic, a
     * condition), and any other call as an uninterpreted application.
     */
   private def uninterpreted(e: Tree, env: Env): Either[String, Term] = e match
+    case call: Trees.StaticCall => env.unit.qualified(call).fold(PropMatch.construct(call, env))(uninterpreted(_, env))
     case call: Trees.MethodCall => PropMatch.field(call, env).getOrElse(application(call, env))
     case _                      => application(e, env)
 

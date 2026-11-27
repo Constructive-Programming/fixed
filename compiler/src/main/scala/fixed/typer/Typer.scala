@@ -8,81 +8,6 @@ import fixed.core.{Context, EffectBound, EffectRow, Elem, Proto, SymKind, Symbol
 import fixed.prover.Obligation
 import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
 
-/** The type side table, keyed by tree identity.
-  *
-  * Escape hatch (plan §3.1, §3.5): a `java.util.IdentityHashMap` behind a pure-looking interface.
-  * Persistent maps keyed by a structural tree (or its packed span) dominated typer time. Writes
-  * are only ever overwrites of the same key with the newer type: a failed overload trial types the
-  * same argument trees the winning attempt then re-records, so no stale entry survives a call.
-  */
-final class TypeTable private (
-    entries: java.util.IdentityHashMap[Tree, Type],
-    resolutions: java.util.IdentityHashMap[Tree, Resolution],
-    instances: java.util.IdentityHashMap[Tree, List[Type]],
-    elements: java.util.IdentityHashMap[Tree, Elem],
-    layers: java.util.IdentityHashMap[Tree, Elem],
-    boundElements: java.util.HashMap[Int, Elem]
-):
-  def updated(tree: Tree, t: Type): TypeTable =
-    val _ = entries.put(tree, t)
-    this
-
-  def get(tree: Tree): Option[Type] = Option(entries.get(tree))
-
-  /** Record which member a call resolved to (the winner among candidates), or a nested `fn`'s symbol. */
-  def resolved(tree: Tree, r: Resolution): TypeTable =
-    val _ = resolutions.put(tree, r)
-    this
-
-  def resolution(tree: Tree): Option[Resolution] = Option(resolutions.get(tree))
-
-  /** Record the instantiation of the capability whose member a call resolved to, where its receiver reaches that
-    * capability at two (`spec/type_system.md` Rule 6.2.d).
-    */
-  def instantiated(tree: Tree, at: List[Type]): TypeTable =
-    if at.nonEmpty then
-      val _ = instances.put(tree, at)
-    this
-
-  def instanceOf(tree: Tree): Option[List[Type]] = Option(instances.get(tree))
-
-  /** The elements of the list `tree` evaluates to, where the typer knows them ([[Ranges]]); a
-    * lambda's are its body's, as a `map` function.
-    */
-  def withElements(tree: Tree, e: Elem): TypeTable =
-    val _ = elements.put(tree, e)
-    this
-
-  def elementsOf(tree: Tree): Option[Elem] = Option(elements.get(tree))
-
-  /** The element a `List.Cons(h, _)` call gives, for the `unfold` whose step returns it. */
-  def withLayer(tree: Tree, e: Elem): TypeTable =
-    val _ = layers.put(tree, e)
-    this
-
-  def layerOf(tree: Tree): Option[Elem] = Option(layers.get(tree))
-
-  /** The elements of the list a `let` binds, or a builder `fn` returns (its parameters free). */
-  def withBound(id: SymbolId, e: Elem): TypeTable =
-    val _ = boundElements.put(id.toInt, e)
-    this
-
-  def boundOf(id: SymbolId): Option[Elem] = Option(boundElements.get(id.toInt))
-
-  /** Every typed tree, in no particular order. */
-  def trees: List[Tree] = entries.keySet.toArray(Array.empty[Tree]).toList
-
-object TypeTable:
-  def empty: TypeTable =
-    TypeTable(
-      java.util.IdentityHashMap[Tree, Type](1024),
-      java.util.IdentityHashMap[Tree, Resolution](256),
-      java.util.IdentityHashMap[Tree, List[Type]](),
-      java.util.IdentityHashMap[Tree, Elem](),
-      java.util.IdentityHashMap[Tree, Elem](),
-      java.util.HashMap[Int, Elem]()
-    )
-
 /** `op` on a value of type `value`, typed in `owner`, needs capability `cap` if `value` is abstract
   * (P6 D10).
   */
@@ -542,14 +467,15 @@ object Typer:
     val result = expectedResult.getOrElse(bodyType)
     (s2, Type.ArrowType(Type.TupleType(paramTypes), result, Effects.rowOf(row)))
 
-  /** `recv.m(args)` / `recv.m`: an instance member of the receiver's type. With several
-    * candidates (a capability `fold` and a data type's derived `fold`), the first whose argument
-    * typing reports nothing wins.
+  /** `recv.m(args)` / `recv.m`: an instance member of the receiver's type, chosen by [[choose]];
+    * `only`: among the members of that capability's chain (a qualified call).
     */
-  private def typedMethodCall(s: TyperState, t: Trees.MethodCall)(using ctx: Context): (TyperState, Type) =
+  private def typedMethodCall(s: TyperState, t: Trees.MethodCall, only: Option[SymbolId] = None)(using
+      ctx: Context
+  ): (TyperState, Type) =
     t.receiver match
-      case Trees.Ident("builtin", _) if ctx.lookup("builtin").isEmpty               => intrinsic(s, t)
-      case Trees.Ident(p, _) if ctx.lookup(p).isEmpty && Satisfaction.primitives(p) =>
+      case Trees.Ident("builtin", _) if only.isEmpty && ctx.lookup("builtin").isEmpty               => intrinsic(s, t)
+      case Trees.Ident(p, _) if only.isEmpty && ctx.lookup(p).isEmpty && Satisfaction.primitives(p) =>
         Members.satisfied(s, Type.PrimType(p), t.method) match
           case Nil => (s.error(DiagCode.T001, t.span, s"not found: member ${t.method} of $p"), Type.NeverType)
           case cs  =>
@@ -562,49 +488,80 @@ object Typer:
         s1.unifier.resolve(recv) match
           case Type.NeverType => (s1, Type.NeverType)
           case resolved       =>
-            val needs = (cap: SymbolId) => BoundCheck(resolved, cap, s".${t.method}", t.span, ctx.owner)
-            Members.candidates(s1, resolved, t.method) match
-              case Nil =>
-                resolved match
-                  case Type.TypeVar(id) if s1.unifier.boundsOf(id).isEmpty && !s1.unifier.numericVars(id) =>
-                    (s1.unsupported(t.span, s"`.${t.method}` on a receiver of unknown type"), Type.NeverType)
-                  case _ =>
-                    Members.autoDerivedCap(s1, t.method) match
-                      case Some(cap) if Members.abstractType(s1, resolved) =>
-                        (requireBound(s1, needs(Members.lackedBound(s1, cap, t.method))), Type.NeverType)
-                      case Some(cap) if Satisfaction.onRequest(s1, cap) =>
-                        (requireBound(s1, needs(cap)), Type.NeverType)
-                      case _ =>
-                        (
-                          s1.error(
-                            DiagCode.T001,
-                            t.span,
-                            s"not found: member ${t.method} of ${shown(s1, resolved)}",
-                            s1.symbols.prelude.get("Functor")
-                              .filter(s1.symbols.membersOf(_).exists(_.name == t.method))
-                              .flatMap(Members.notFunctor(s1.symbols, resolved, _))
-                          ),
-                          Type.NeverType
-                        )
-              case candidates =>
-                def attempt(c: Members.Candidate) =
-                  val (sj, member) = c()
-                  applyArgs(sj, member, t.args, t.span)(using Ranges.elementArg(sj, resolved, c.origin, t))
-                val (winner, (s2, result)) = choose(s1, candidates, t.span)(attempt)
-                val s3 = winner.origin match
-                  case Resolution.CapMember(cap, _) if Members.autoDerivedCap(s2, t.method).contains(cap) =>
-                    requireBound(s2, needs(cap))
-                  case Resolution.CapMember(cap, _) => Ranges.member(s2, cap, resolved, t)
-                  case _                            => s2
-                (
-                  Ranges.mapped(
-                    s3.copy(types = s3.types.resolved(t, winner.origin).instantiated(t, winner.at)),
-                    resolved,
-                    winner.origin,
-                    t
-                  ),
-                  result
-                )
+            only.fold(Members.candidates(s1, resolved, t.method))(Members.qualified(s1, resolved, _, t.method)) match
+              case Nil        => only.fold(missing(s1, t, resolved))(lacking(s1, t, resolved, _))
+              case candidates => chosen(s1, t, resolved, candidates)
+
+  /** `x.m(args)` with `candidates` for `m`: the one [[choose]] takes, recorded for later phases. */
+  private def chosen(s1: TyperState, t: Trees.MethodCall, resolved: Type, candidates: List[Members.Candidate])(using
+      ctx: Context
+  ): (TyperState, Type) =
+    def attempt(c: Members.Candidate) =
+      val (sj, member) = c()
+      applyArgs(sj, member, t.args, t.span)(using Ranges.elementArg(sj, resolved, c.origin, t))
+    val (winner, (s2, result)) = choose(s1, candidates, t.span)(attempt)
+    val s3 = winner.origin match
+      case Resolution.CapMember(cap, _) if Members.autoDerivedCap(s2, t.method).contains(cap) =>
+        requireBound(s2, memberBound(resolved, t, cap))
+      case Resolution.CapMember(cap, _) => Ranges.member(s2, cap, resolved, t)
+      case _                            => s2
+    val recorded = s3.types.resolved(t, winner.origin).instantiated(t, winner.at)
+    (Ranges.mapped(s3.copy(types = recorded), resolved, winner.origin, t), result)
+
+  /** `x.m(…)` needs capability `cap` of `x`'s type `resolved`. */
+  private def memberBound(resolved: Type, t: Trees.MethodCall, cap: SymbolId)(using ctx: Context): BoundCheck =
+    BoundCheck(resolved, cap, s".${t.method}", t.span, ctx.owner)
+
+  /** `x.m(args)` where nothing on `x`'s type is called `m`: a bound it lacks, or `T001`. */
+  private def missing(s1: TyperState, t: Trees.MethodCall, resolved: Type)(using ctx: Context): (TyperState, Type) =
+    val needs = memberBound(resolved, t, _)
+    resolved match
+      case Type.TypeVar(id) if s1.unifier.boundsOf(id).isEmpty && !s1.unifier.numericVars(id) =>
+        (s1.unsupported(t.span, s"`.${t.method}` on a receiver of unknown type"), Type.NeverType)
+      case _ =>
+        Members.autoDerivedCap(s1, t.method) match
+          case Some(cap) if Members.abstractType(s1, resolved) =>
+            (requireBound(s1, needs(Members.lackedBound(s1, cap, t.method))), Type.NeverType)
+          case Some(cap) if Satisfaction.onRequest(s1, cap) =>
+            (requireBound(s1, needs(cap)), Type.NeverType)
+          case _ =>
+            (
+              s1.error(
+                DiagCode.T001,
+                t.span,
+                s"not found: member ${t.method} of ${shown(s1, resolved)}",
+                s1.symbols.prelude.get("Functor")
+                  .filter(s1.symbols.membersOf(_).exists(_.name == t.method))
+                  .flatMap(Members.notFunctor(s1.symbols, resolved, _))
+              ),
+              Type.NeverType
+            )
+
+  /** A qualified call `C.m(x, …)` that no member of `C`'s chain serves on `x`: where `x` lacks `C`,
+    * the check [[qualified]] makes reports it; else `T001` (`Stack.top(())`).
+    */
+  private def lacking(s1: TyperState, t: Trees.MethodCall, resolved: Type, cap: SymbolId): (TyperState, Type) =
+    val what = s"`${s1.symbols(cap).name}.${t.method}`"
+    resolved match
+      case _: Type.TypeVar | _: Type.AppliedVar =>
+        (s1.unsupported(t.span, s"$what on a receiver of unknown type"), Type.NeverType)
+      case _ if Satisfaction.holds(s1, resolved, cap, Nil).isEmpty => (s1, Type.NeverType)
+      case _ => (s1.error(DiagCode.T001, t.span, s"not found: $what on ${shown(s1, resolved)}"), Type.NeverType)
+
+  /** `C.m(x, args)` typed as `x.m(args)` among `C`'s chain, `x` having `C` (Rule 6.2.e); recorded in
+    * `TypeTable.qualified` for later phases.
+    */
+  private def qualified(s: TyperState, t: Trees.StaticCall, cap: SymbolId)(using ctx: Context): (TyperState, Type) =
+    t.args.getOrElse(Nil) match
+      case Nil =>
+        val msg = s"`${t.qualifier}.${t.method}` is an instance member: its first argument is the receiver"
+        (s.error(DiagCode.T006, t.span, msg), Type.NeverType)
+      case receiver :: rest =>
+        val call = Trees.MethodCall(receiver, Trees.Selection(t.method, Some(rest)), t.span)
+        val (s1, ty) = typedMethodCall(s, call, Some(cap))
+        val r = s1.types.get(receiver).getOrElse(Type.NeverType)
+        val s2 = requireBound(s1, BoundCheck(r, cap, s"${t.qualifier}.${t.method}", t.span, ctx.owner))
+        (s2.record(call, ty).copy(types = s2.types.qualify(t, call)), ty)
 
   /** The candidate a use of a name takes (`spec/type_system.md` Rule 6.2.b), and its typing by
     * `attempt` (from the state `s` the candidates were found in): in the first tier that has one, the one candidate whose parameter types accept the
@@ -634,12 +591,12 @@ object Typer:
     */
   private def ambiguous(s: TyperState, cs: List[Members.Candidate], span: Span): TyperState =
     val (name, first) = (cs.head.called, cs.head.cap)
-    val bare = first.takeWhile(_ != ' ')
-    val distinct = cs.map(_.cap.takeWhile(_ != ' ')).distinct.sizeIs == cs.size
+    val caps = cs.map(_.cap.takeWhile(_ != ' '))
     val block = s"rename one in a block of the bound (`{$first $name -> other}`)"
     val hint =
-      if distinct then
-        s"qualify the call (`$bare.$name(x, …)`), or $block; a merge item (`$name == $bare.$name`) is not built yet"
+      if caps.distinct.sizeIs == cs.size then
+        val qualified = caps.map(c => s"`$c.$name(x, …)`").mkString(" or ")
+        s"qualify the call ($qualified), or $block; a merge item (`$name == ${caps.head}.$name`) is not built yet"
       else block
     s.error(
       DiagCode.E067,
@@ -766,7 +723,10 @@ object Typer:
         val layer = pt.expected.map(s.unifier.resolve).collect { case l: Type.Layer => l }
         val resolved = if s.symbols(owner).kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
         val several = if resolved.isEmpty then Members.staticCandidates(s, owner, t.method) else Nil
-        if several.nonEmpty then
+        val instance = s.symbols(owner).kind == SymKind.Cap &&
+          s.members.lookup(owner, SymKind.Method, t.method).nonEmpty
+        if resolved.isEmpty && several.isEmpty && instance then qualified(s, t, owner)
+        else if several.nonEmpty then
           val (winner, (s2, ty)) = choose(s, several, t.span) { c =>
             val (si, member) = c()
             applyArgs(si, member, t.args, t.span)
