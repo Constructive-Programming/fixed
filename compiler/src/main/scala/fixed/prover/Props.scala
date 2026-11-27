@@ -219,10 +219,14 @@ object Props extends Phase:
 
   /** The declarations among `items` that are a prop's home, each with the name that qualifies its props and its props. */
   def homes(items: List[Tree]): List[(Tree, String, List[Trees.PropDecl])] =
+    val satisfied = items.collect { case s: Trees.SatisfiesDecl => s"${s.typeName}.${capName(s.capRef)}" }
     items.flatMap {
       case d: Trees.DataDecl      => Some((d, d.name, declaredIn(d.props)))
       case c: Trees.CapDecl       => Some((c, c.name, declaredIn(c.body)))
-      case s: Trees.SatisfiesDecl => Some((s, s"${s.typeName}.${capName(s.capRef)}", declaredIn(s.mappings)))
+      case s: Trees.SatisfiesDecl =>
+        val home = s"${s.typeName}.${capName(s.capRef)}"
+        val named = if satisfied.count(_ == home) > 1 then s"${s.typeName}.${written(s.capRef)}" else home
+        Some((s, named, declaredIn(s.mappings)))
       case f @ Trees.FnDecl(_, _, _, Some(_: Trees.CapType), _, _, _) => Some((f, f.name, ofFn(f)))
       case _                                                          => None
     }.filter(_._3.nonEmpty)
@@ -237,6 +241,20 @@ object Props extends Phase:
   private def capName(t: Tree): String = t match
     case r: Trees.NamedRef => r.name
     case _                 => "?"
+
+  /** A capability with its arguments as written, without spaces (`Holder[u8]`, `Holder[(String,Box[u8])]`): where a
+    * type satisfies one capability at two instantiations, its props are named apart by them (Rule P10.2).
+    */
+  private def written(t: Tree): String =
+    def of(a: Option[Tree]) = a.fold("")(o => s"[${written(o)}]")
+    t match
+      case r: Trees.NamedRef           => r.name + of(r.ofArg)
+      case Trees.TypeRef(n, a, _)      => n + of(a)
+      case Trees.PrimitiveType(n, _)   => n
+      case Trees.TupleArrowLhs(ts, _)  => ts.map(written).mkString("(", ",", ")")
+      case Trees.ArrowType(l, r, _, _) => s"${written(l)}->${written(r)}"
+      case _: Trees.UnitType           => "()"
+      case _                           => "_"
 
   /** The comparison operators of Fixed and the prover's. */
   val comparison: Map[Trees.BinOperator, CmpOp] =

@@ -4,7 +4,7 @@
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-11-27
 
-**Changes from v0.2.16.** Rule RP5.5 (owner's decision of 2026-11-26, "The sum of capabilities"; `spec/type_system.md` Rules 6.2.b and 6.2.c): `E067`, a name that several members answer to and the arguments do not decide, is class `5`; `E068`, two bodies for one member of a type, is class `6`; `W069`, a child's member that no argument tells apart from its parent's, joins the warning codes. `T013`, the diamond rule's incompatible inherited signatures, is retired with that rule; its number is never reused.
+**Changes from v0.2.16.** Rule RP5.5 (owner's decision of 2026-11-26, "The sum of capabilities"; `spec/type_system.md` Rules 6.2.b and 6.2.c; `spec/properties.md` Rule P10.2): `E104` is retired, since props never conflict; `E067`, a name that several members answer to and the arguments do not decide, is class `5`; `E068`, two bodies for one member of a type, is class `6`; `W069`, a child's member that no argument tells apart from its parent's, joins the warning codes. `T013`, the diamond rule's incompatible inherited signatures, is retired with that rule; its number is never reused.
 
 **Changes from v0.2.15.** Rule RP5.5: `E103`, an integer operation of a prop body not shown free of `Overflow` or `DivideByZero` (`spec/properties.md` Rule P4.2), is class `10`, malformed prop, and among the codes the compiler emits.
 
@@ -299,7 +299,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `7` | ambiguous satisfaction | package compile: typer (`spec/type_system.md` Rule 8.4.b) | `E061`; `T011` |
 | `8` | effect error | package compile: typer (effect inference) | `E080`, `E084`, `E093`; `T009`, `T016`, `T018`, `T019` |
 | `9` | pattern error | package compile: typer | `E090`, `E091`, `E094`, `E095`; `T020` |
-| `10` | malformed prop | package compile: typer and static prover | `E100`, `E103` (an integer operation of a prop body not shown free of `Overflow` or `DivideByZero`, `spec/properties.md` Rule P4.2), `E104`, `E105` |
+| `10` | malformed prop | package compile: typer and static prover | `E100`, `E103` (an integer operation of a prop body not shown free of `Overflow` or `DivideByZero`, `spec/properties.md` Rule P4.2), `E105`. `E104` is retired (2026-11-27): props never conflict (`spec/properties.md` Rule P10.2); the number is never reused |
 | `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established) |
 | `12` | quantity error | package compile: quantity inference | `E070`, `E072`, `E083` |
 | `14` | `fip` contract or confinement violated | package compile and the clones of a release link: demand and memory inference | `E071`, `E110`, `E085` |

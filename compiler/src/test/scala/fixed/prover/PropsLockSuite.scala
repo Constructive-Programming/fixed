@@ -371,3 +371,21 @@ class PropsLockSuite extends munit.FunSuite:
     assertEquals(lines.count(_.contains("error[E080]")), 3, text)
     val console = lines.indexWhere(_.contains("effect Console is not declared"))
     assert(console >= 0 && lines.lift(console + 1).forall(_ != hint), "no hint on an effect no goal removes")
+
+  test("Rule P10.2: props of one name in two capabilities, and at two instantiations, have a line each, read back"):
+    val file = dir("one-name").resolve("a.fixed")
+    val code = "cap Pa:\n    prop p: forall (x: u8) -> x <= 255\ncap Pb:\n    prop p: forall (x: u8) suchThat x <= 9 -> x <= 254\n" +
+      "data Box of A:\n    Box(a: A)\ndata Both:\n    Both(n: u8)\ncap Holder of A:\n    fn put(a: A) -> u8\n" +
+      "Both satisfies Holder of Box of u8:\n    fn put(a: Box of u8) = 1\n    prop q: forall (x: u8) -> x <= 255\n" +
+      "Both satisfies Holder of ((u8, u16)):\n    fn put(a: (u8, u16)) = 2\n    prop q: forall (x: u16) -> x <= 65535\n" +
+      "fn main() -> () = ()\n"
+    def run() =
+      val _ = Files.writeString(file, code)
+      PropsLock.record(Compiler.compile(CompilationUnit(SourceFile.fromPath(file.toString))))
+    val first = run()
+    assertEquals(first.diagnostics, Nil)
+    assertEquals(
+      section(file.resolveSibling("props.lock")).tail.map(_.split(" ").head),
+      List("a.fixed:Both.Holder[((u8,u16))].q", "a.fixed:Both.Holder[Box[u8]].q", "a.fixed:Pa.p", "a.fixed:Pb.p")
+    )
+    assertEquals(recorded(run()), first.props.map(_.name -> true), "each line read back for its own prop")

@@ -1,8 +1,10 @@
 # Fixed Properties
 
-**Status:** Draft v0.4.11
+**Status:** Draft v0.4.12
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-11-27
+
+**Changes from v0.4.11.** Rule P10.2 (owner's decision of 2026-11-26, evening, "The sum of capabilities", item 8): props never conflict. A prop is identified by its capability and its name, and a sum means every prop of every summand, each usable as a premise; diagnostics and `props.lock` print `Sorted.ordered`. `E104`, the ambiguous prop inherited from two parents, is retired, and its number is never reused. Two satisfactions of one capability at two instantiations name their props with the arguments (`Both.Holder[u8].p`). Rule P10.3: a redeclaration in a child is a prop of its own.
 
 **Changes from v0.4.10.** Rule P4.2 (owner's decisions of 2026-11-26, evening, and 2026-11-27, "Prop arithmetic" and "Division in a prop"): arithmetic in a prop has its operand type's meaning; every operation must be shown free of `Overflow` and `DivideByZero` by Rules E3.6.b and E3.6.d of `spec/effects.md`, under the conditions in which it is evaluated, or the prop is `error[E103]` and reaches no verdict; constant arithmetic that does not fit is `T025`. The mathematical integers of v0.3.7 and the author's choice "a prop that divides by zero is false" are retired, and OQ-P10 is closed. Rule P7.1.b (owner's decision of 2026-11-27, "The lock"): a counterexample to an `assume prop`, whoever finds it, writes a `failed` line, as the static prover's already did. The prover's version is `+6`.
 
@@ -580,15 +582,15 @@ cap SortedNonEmpty of (Part is Ord) extends Sorted + NonEmpty
 
 `SortedNonEmpty` inherits both `prop sorted` (from `Sorted`) and `prop nonEmpty` (from `NonEmpty`). A `T satisfies SortedNonEmpty` declaration must verify both.
 
-### 10.2 Same-named props from different parents (Rule P10.2)
+### 10.2 Props never conflict (Rule P10.2)
 
-If two parents declare a prop with the same name (rare in practice), the child cap must redeclare the prop with a body that **strengthens** both parents' bodies — i.e., the child's prop must imply each parent's prop (covariance).
+A prop is identified by the capability (or data type, satisfaction or refinement-cap body) that declares it and its name, as a member is (`spec/type_system.md` Rule 6.2.a). Two parents that declare a prop of one name declare two props, and a sum means every prop of every summand: each is an obligation on every satisfaction and a premise wherever the sum bounds `Self` (Rule P7.2). Diagnostics and the lines of `props.lock` name a prop by its home and its name, `Sorted.ordered`, so two props of one name in two capabilities of one file have two lines (owner's decision of 2026-11-26, item 8). A satisfaction's props are named by the type and the capability, `Tree.Sorted.ordered`; where one type satisfies one capability at two instantiations (`spec/type_system.md` Rule 6.2.d), by the arguments too, written without spaces, `Both.Holder[u8].p` *(author's choice)*. Two props of one qualified name are `T003`, as before. A prop follows the member it calls, not the name a block gives it (`spec/type_system.md` Rule 6.2.f).
 
-Failure to redeclare in the diamond case is `error[E104]: ambiguous prop <name> inherited from <P1> and <P2>`; the user resolves by adding an explicit redeclaration in the child cap.
+(`E104`, the error a diamond of two same-named props used to be, is retired with the rule that required a redeclaration; its number is never reused.)
 
 ### 10.3 Override semantics (Rule P10.3)
 
-A child cap may redeclare a prop already present in a parent. The redeclaration must imply the parent's version (the child's body, conjuncted with the parent's body, must equal the child's body — i.e., the child strengthens):
+A child cap may redeclare a prop already present in a parent. By Rule P10.2 the redeclaration is a prop of its own (`StrictlyEq.eqReflexive` beside `Eq.eqReflexive`), and the parent's stays an obligation and a premise. The redeclaration must imply the parent's version (the child's body, conjuncted with the parent's body, must equal the child's body — i.e., the child strengthens):
 
 ```fixed
 cap Eq:

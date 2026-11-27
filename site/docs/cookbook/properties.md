@@ -18,7 +18,9 @@ call's result has the range of its declared integer type. The other props of the
 it extends and of the data types it names are its premises, once they
 are `proved` or `assumed`; a proof keeps only the premises it needs (as far as its budget
 allows),
-and a prop proved from an `assumed` one is `assumed` itself. Such a prop is `proved`,
+and a prop proved from an `assumed` one is `assumed` itself. Props never
+conflict: a prop is its capability and its name, so two parents' props
+of one name are two props, `A.p` and `B.p`, both premises of the child. Such a prop is `proved`,
 fails with `error[E102]` and a counterexample, or stays open; every
 other prop stays open. A prop written `assume prop` is `assumed`
 unless the prover proves it (`warning[W108]`) or refutes it: a

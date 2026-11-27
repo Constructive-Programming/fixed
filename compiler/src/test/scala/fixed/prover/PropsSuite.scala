@@ -323,6 +323,28 @@ class PropsSuite extends munit.FunSuite:
       List((DiagCode.T001, "not found: member size of is C"))
     )
 
+  test("Rule P10.2: two parents' props of one name are two props, both premises"):
+    val code = "cap Sized:\n    fn size -> u8\n" +
+      "cap Pa extends Sized:\n    assume prop p: forall (x: Self) -> x.size <= 10\n" +
+      "cap Pb extends Sized:\n    assume prop p: forall (x: Self) -> x.size >= 5\n" +
+      "cap C extends Pa + Pb:\n    prop both: forall (x: Self) -> x.size <= 10 && x.size >= 5\n" +
+      "fn main() -> () = ()\n"
+    val unit = compileCode(code)
+    assertEquals(unit.diagnostics, Nil, "no E104: props never conflict")
+    assert(unit.props.find(_.name == "C.both").exists(v => isProved(v.result)), unit.props)
+    assertEquals(unit.props.find(_.name == "C.both").map(_.premises.sorted), Some(List("Pa.p", "Pb.p")))
+
+    assertEquals(unit.props.map(_.name).filter(_.endsWith(".p")).sorted, List("Pa.p", "Pb.p"))
+
+  test("Rule P10.2: props of one type's satisfactions of one capability at two instantiations are named apart"):
+    val code = "cap Holder of A:\n    fn put(a: A) -> u8\ndata Both:\n    Both(n: u8)\n" +
+      "Both satisfies Holder of u8:\n    fn put(a: u8) = 1\n    prop p: forall (x: u8) -> x <= 255\n" +
+      "Both satisfies Holder of u16:\n    fn put(a: u16) = 2\n    prop p: forall (x: u16) -> x <= 65535\n" +
+      "fn main() -> () = ()\n"
+    val unit = compileCode(code)
+    assertEquals(unit.diagnostics, Nil)
+    assertEquals(unit.props.map(_.name).sorted, List("Both.Holder[u16].p", "Both.Holder[u8].p"))
+
   test("Rule 6.2.d: one member at two instantiations is two functions to the prover"):
     val code = "cap Holder of A:\n    fn put(a: A) -> u8\ncap Checked extends Holder of u8 + Holder of u16:\n" +
       "    prop two: forall (x: Self, a: u8, b: u16) suchThat a == 1 && b == 1 -> x.put(a) == x.put(b)\n" +
