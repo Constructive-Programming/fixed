@@ -19,10 +19,7 @@ object TypeOps:
       case _                                => false
 
   /** Replace type parameters by their concrete types. */
-  def subst(t: Type, sigma: Map[SymbolId, Type]): Type =
-    t match
-      case Type.TypeRef(p, Nil) if sigma.contains(p) => sigma(p)
-      case other                                     => other.mapChildren(subst(_, sigma))
+  def subst(t: Type, sigma: Map[SymbolId, Type]): Type = t.substituted(sigma)
 
   /** Match a declared signature against a concrete type, solving the declared type parameters. */
   def solve(

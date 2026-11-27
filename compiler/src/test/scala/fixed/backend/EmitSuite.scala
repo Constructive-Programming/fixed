@@ -917,31 +917,31 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     )
 
   /** A program's own `cap Show` on `u64` runs its own body, directly and through a table. */
-  test("a program's own Show on u64 is never the prelude's: a direct and a table call print `mine`, not `5`"):
+  test("a program's own Show on u64 is never the prelude's: a table call prints `mine`, not `5`"):
     val own = header +
       "cap Show:\n    fn show -> String\nu64 satisfies Show:\n    fn show = \"mine\"\nfn five() -> u64 = 5\n"
-    List(
-      "direct" -> "fn main() -> () with Console = Console.printLine(five().show())\n",
-      "table" ->
-        "fn d(x: T is Show) -> String = x.show()\nfn main() -> () with Console = Console.printLine(d(five()))\n"
-    ).foreach((name, main) => check(s"own_show_$name", own + main, "mine\n"))
+    val table = "fn d(x: T is Show) -> String = x.show()\nfn main() -> () with Console = Console.printLine(d(five()))\n"
+    check("own_show_table", own + table, "mine\n")
 
   test("a problem in the prelude's code is reported at its line in the prelude's file"):
-    /** An `Optional` without a `Folding.fold` body: the prelude's `join` cannot fold it. The comment
-      * makes the program longer than the prelude's offset of that line, where formatting the span
-      * in the program's file would show a wrong position rather than fail.
+    /** A program's own `Optional` as the representation of the prelude's `List.head`, whose body the
+      * backend cannot build at it. The comment makes the program longer than the prelude's offset of
+      * that line, where formatting the span in the program's file would show a wrong position rather
+      * than fail.
       */
     val opt =
-      "data Opt of A:\n    Some(v: A)\n    None\nOpt satisfies Optional:\n    Some as some\n    None as none\n" +
+      "data Opt of A:\n    No\n    Yes(v: A)\nOpt satisfies Optional:\n    Yes as some\n    No as none\n" +
+        "Opt satisfies Folding:\n    fn fold(init: R, f: (R, Part) -> R) = init\n" +
         "    fn foldRight(init: R, f: (Part, R) -> R) = init\n    fn find(pred: Part -> bool) = self\n"
-    val src = header + opt + "fn main() -> () with Console = Console.printLine(join(Opt.Some(\"q\"), \"-\"))\n" +
+    val first = "fn first(xs: List of u64) -> u64 =\n    match xs.head:\n        Opt.Yes(v) => v\n        Opt.No => 0\n"
+    val src = header + opt + first + "fn main() -> () with Console = Console.printLine(first([5, 6]).show())\n" +
       "// " + "x" * 20000 + "\n"
     val ds = lowered("prelude_problem", src).fold(identity, _ => fail("lowered"))
     val prelude = scala.io.Source.fromResource("stdlib/prelude.fixed").getLines().toList
-    val line = prelude.indexWhere(_.startsWith("    parts.fold(")) + 1
-    assert(line > 0, "the prelude's join folds its parts")
+    val line = prelude.indexWhere(_.startsWith("    fn head = match self:")) + 1
+    assert(line > 0, "the prelude's List satisfies Sequencing with a body for head")
     val shown = ds.map(fixed.util.Reporter(SourceFile.fromString("prelude_problem.fixed", src)).format)
-    assert(shown.exists(_.startsWith(s"stdlib/prelude.fixed:$line:5: error[B005]: member Folding.fold")), shown)
+    assert(shown.exists(_.startsWith(s"stdlib/prelude.fixed:$line:5: error[B005]: values of type is Optional")), shown)
 
   test("a float literal pattern is B005 at the literal: its equality is bitwise, which the backend does not build"):
     val src = "fn f(x: f64) -> u64 = match x:\n    0.5 => 1\n    _ => 2\nfn main() -> u64 = f(0.5)\n"

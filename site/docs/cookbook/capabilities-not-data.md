@@ -65,6 +65,41 @@ with `RandomAccess + Sized` it should choose a contiguous array
 ([`type_system.md` §6.5](../type_system.md)). This is specified and
 not built. The weakest bound admits the most representations.
 
+## Two capabilities, one member name
+
+A sum of capabilities is symmetric: `Stack + TaskQueue` and
+`TaskQueue + Stack` are one bound, and a member reached through two
+`extends` paths is one member
+([`type_system.md` Rule 6.2](../type_system.md)). Two capabilities
+may each declare a member of one name; the bound keeps both, and the
+arguments of a call choose:
+
+```fixed
+cap Stack:
+    fn push(v: u8) -> Self
+    fn top -> u8
+
+cap TaskQueue:
+    fn push(v: String) -> Self
+    fn front -> u8
+
+fn f(x: is Stack + TaskQueue) -> u8 = x.push(1).top
+```
+
+Here `x.push(1)` is `Stack.push`, since only it takes a `u8`. Only the
+argument types count, never the type expected of the result. Where the
+arguments accept both members, the call is `error[E067]`, whose help
+names the ways out. A child capability that declares a member of its
+parent's name with the same signature restates it, and the two are one
+member.
+
+`Optional` extends `Folding`, and its `fold(onSome, onNone)` is another
+member than `Folding`'s `fold(init, f)`: `o.fold((x) -> x, () -> 0)` is
+`Optional`'s and `o.fold(0, (a, x) -> a + x)` is `Folding`'s. A data
+type that satisfies `Optional` defines `Folding`'s members in a
+`satisfies Folding` declaration of its own, as
+`examples/03_option_result.fixed` does.
+
 ## Capabilities vs data
 
 Use `data` when you need a closed set of variants that you can match,

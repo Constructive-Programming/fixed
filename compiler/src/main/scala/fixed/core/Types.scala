@@ -52,6 +52,12 @@ enum Type:
       case AppliedVar(_, args)  => args
       case _                    => Nil
 
+  /** This type with each type parameter in `by`, applied to no arguments, replaced. */
+  def substituted(by: Map[SymbolId, Type]): Type =
+    this match
+      case TypeRef(p, Nil) if by.contains(p) => by(p)
+      case other                             => other.mapChildren(_.substituted(by))
+
   /** This type with `f` applied to each of its children. */
   def mapChildren(f: Type => Type): Type =
     this match

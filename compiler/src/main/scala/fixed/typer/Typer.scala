@@ -18,6 +18,7 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
 final class TypeTable private (
     entries: java.util.IdentityHashMap[Tree, Type],
     resolutions: java.util.IdentityHashMap[Tree, Resolution],
+    instances: java.util.IdentityHashMap[Tree, List[Type]],
     elements: java.util.IdentityHashMap[Tree, Elem],
     layers: java.util.IdentityHashMap[Tree, Elem],
     boundElements: java.util.HashMap[Int, Elem]
@@ -34,6 +35,16 @@ final class TypeTable private (
     this
 
   def resolution(tree: Tree): Option[Resolution] = Option(resolutions.get(tree))
+
+  /** Record the instantiation of the capability whose member a call resolved to, where its receiver reaches that
+    * capability at two (`spec/type_system.md` Rule 6.2.d).
+    */
+  def instantiated(tree: Tree, at: List[Type]): TypeTable =
+    if at.nonEmpty then
+      val _ = instances.put(tree, at)
+    this
+
+  def instanceOf(tree: Tree): Option[List[Type]] = Option(instances.get(tree))
 
   /** The elements of the list `tree` evaluates to, where the typer knows them ([[Ranges]]); a
     * lambda's are its body's, as a `map` function.
@@ -66,6 +77,7 @@ object TypeTable:
     TypeTable(
       java.util.IdentityHashMap[Tree, Type](1024),
       java.util.IdentityHashMap[Tree, Resolution](256),
+      java.util.IdentityHashMap[Tree, List[Type]](),
       java.util.IdentityHashMap[Tree, Elem](),
       java.util.IdentityHashMap[Tree, Elem](),
       java.util.HashMap[Int, Elem]()
@@ -539,8 +551,12 @@ object Typer:
       case Trees.Ident("builtin", _) if ctx.lookup("builtin").isEmpty               => intrinsic(s, t)
       case Trees.Ident(p, _) if ctx.lookup(p).isEmpty && Satisfaction.primitives(p) =>
         Members.satisfied(s, Type.PrimType(p), t.method) match
-          case Some((s1, member)) => applyArgs(s1, member, t.args, t.span)
-          case None => (s.error(DiagCode.T001, t.span, s"not found: member ${t.method} of $p"), Type.NeverType)
+          case Nil => (s.error(DiagCode.T001, t.span, s"not found: member ${t.method} of $p"), Type.NeverType)
+          case cs  =>
+            choose(s, cs, t.span) { c =>
+              val (s1, member) = c()
+              applyArgs(s1, member, t.args, t.span)
+            }._2
       case receiver =>
         val (s1, recv) = typedExpr(s, receiver, Proto.Wildcard)
         s1.unifier.resolve(recv) match
@@ -570,26 +586,68 @@ object Typer:
                           ),
                           Type.NeverType
                         )
-              case first :: rest =>
-                val errors = s1.typeErrors
+              case candidates =>
                 def attempt(c: Members.Candidate) =
-                  val (si, member) = c()
-                  applyArgs(si, member, t.args, t.span)(using Ranges.elementArg(si, resolved, c.origin, t))
-                val firstAttempt = attempt(first)
-                val (winner, (s2, result)) =
-                  if rest.isEmpty || firstAttempt._1.typeErrors == errors then (first, firstAttempt)
-                  else
-                    rest.iterator.map(c => (c, attempt(c))).find(_._2._1.typeErrors == errors)
-                      .getOrElse((first, firstAttempt))
+                  val (sj, member) = c()
+                  applyArgs(sj, member, t.args, t.span)(using Ranges.elementArg(sj, resolved, c.origin, t))
+                val (winner, (s2, result)) = choose(s1, candidates, t.span)(attempt)
                 val s3 = winner.origin match
                   case Resolution.CapMember(cap, _) if Members.autoDerivedCap(s2, t.method).contains(cap) =>
                     requireBound(s2, needs(cap))
                   case Resolution.CapMember(cap, _) => Ranges.member(s2, cap, resolved, t)
                   case _                            => s2
                 (
-                  Ranges.mapped(s3.copy(types = s3.types.resolved(t, winner.origin)), resolved, winner.origin, t),
+                  Ranges.mapped(
+                    s3.copy(types = s3.types.resolved(t, winner.origin).instantiated(t, winner.at)),
+                    resolved,
+                    winner.origin,
+                    t
+                  ),
                   result
                 )
+
+  /** The candidate a use of a name takes (`spec/type_system.md` Rule 6.2.b), and its typing by
+    * `attempt` (from the state `s` the candidates were found in): in the first tier that has one, the one candidate whose parameter types accept the
+    * arguments, typed without the expected result. Several there that are not one member are
+    * `E067`, of type `!` so that no member's result is taken; none in any tier, the first
+    * candidate's errors. The winner is typed last, so that the
+    * type table holds its typing of the arguments.
+    */
+  private[typer] def choose(s: TyperState, candidates: List[Members.Candidate], span: Span)(
+      attempt: Members.Candidate => (TyperState, Type)
+  ): (Members.Candidate, (TyperState, Type)) =
+    val errors = s.typeErrors
+    if candidates.sizeIs == 1 then (candidates.head, attempt(candidates.head))
+    else
+      val tiers = candidates.groupBy(_.tier).toList.sortBy(_._1).map(_._2)
+      val tried = tiers.iterator.map(_.map(c => c -> attempt(c))).map(_.filter(_._2._1.typeErrors == errors))
+      tried.find(_.nonEmpty) match
+        case Some(List((c, _))) => (c, attempt(c))
+        case Some(accepted)     =>
+          val (c, (s1, _)) = (accepted.head._1, attempt(accepted.head._1))
+          (c, (ambiguous(s1, accepted.map(_._1), span), Type.NeverType))
+        case None => (candidates.head, attempt(candidates.head))
+
+  /** `E067`: the members `cs` all answer to one name at this use, and the arguments do not choose
+    * one. The hint names the ways out: a qualified call where the members' capabilities differ, a
+    * block that renames one in the bound, and the merge item, which is not built yet.
+    */
+  private def ambiguous(s: TyperState, cs: List[Members.Candidate], span: Span): TyperState =
+    val (name, first) = (cs.head.called, cs.head.cap)
+    val bare = first.takeWhile(_ != ' ')
+    val distinct = cs.map(_.cap.takeWhile(_ != ' ')).distinct.sizeIs == cs.size
+    val block = s"rename one in a block of the bound (`{$first $name -> other}`)"
+    val hint =
+      if distinct then
+        s"qualify the call (`$bare.$name(x, …)`), or $block; a merge item (`$name == $bare.$name`) is not built yet"
+      else block
+    s.error(
+      DiagCode.E067,
+      span,
+      s"`$name` names ${cs.size} members here, and the arguments do not choose between them: " +
+        cs.map(_.shown).mkString(", "),
+      Some(hint)
+    )
 
   /** A receiver's type in a message: a numeric literal not solved yet is not `?3`. */
   private def shown(s: TyperState, t: Type): String =
@@ -706,16 +764,28 @@ object Typer:
       case None        => (s.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}"), Type.NeverType)
       case Some(owner) =>
         val layer = pt.expected.map(s.unifier.resolve).collect { case l: Type.Layer => l }
-        val kind = s.symbols(owner).kind
-        val resolved = if kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
-        resolved.orElse(Members.static(s, owner, t.method, layer)) match
-          case Some((s1, member)) =>
-            val (s2, ty) = applyArgs(s1, member, t.args, t.span)
-            (Ranges.built(s2, owner, t), ty)
-          case None if s.symbols(owner).info == Type.NeverType => (s, Type.NeverType)
-          case None if kind != SymKind.Import                  =>
-            (s.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}.${t.method}"), Type.NeverType)
-          case None => (s.unsupported(t.span, s"`${t.qualifier}.${t.method}`"), Type.NeverType)
+        val resolved = if s.symbols(owner).kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
+        val several = if resolved.isEmpty then Members.staticCandidates(s, owner, t.method) else Nil
+        if several.nonEmpty then
+          val (winner, (s2, ty)) = choose(s, several, t.span) { c =>
+            val (si, member) = c()
+            applyArgs(si, member, t.args, t.span)
+          }
+          (Ranges.built(s2.copy(types = s2.types.resolved(t, winner.origin).instantiated(t, winner.at)), owner, t), ty)
+        else staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, layer)))
+
+  /** `T.m(args)` with `m` found (or not) as `found`. */
+  private def staticMember(s: TyperState, t: Trees.StaticCall, owner: SymbolId, found: Option[(TyperState, Type)])(
+      using Context
+  ): (TyperState, Type) =
+    found match
+      case Some((s1, member)) =>
+        val (s2, ty) = applyArgs(s1, member, t.args, t.span)
+        (Ranges.built(s2, owner, t), ty)
+      case None if s.symbols(owner).info == Type.NeverType => (s, Type.NeverType)
+      case None if s.symbols(owner).kind != SymKind.Import =>
+        (s.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}.${t.method}"), Type.NeverType)
+      case None => (s.unsupported(t.span, s"`${t.qualifier}.${t.method}`"), Type.NeverType)
 
   /** Statements in order; `let`, nested `fn` and (in `do:`) `pat <- m` extend the scope of what
     * follows. `pat <- m` binds the pattern to the element type of `m` (monadic sequencing). The

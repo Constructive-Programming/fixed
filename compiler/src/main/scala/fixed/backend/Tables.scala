@@ -217,6 +217,14 @@ private[backend] trait Tables extends Satisfied:
   protected def declared(cap: SymbolId, member: String): Option[fixed.core.Denotation] =
     Tables.reached(symbols, cap).flatMap(symbols.membersOf).find(_.name == member)
 
+  /** Whether the entry `member` of a table of `c` is the member of that name of `cap`: the same
+    * member, or one that restates it (`spec/type_system.md` Rule 6.2).
+    */
+  protected def declares(c: SymbolId, cap: SymbolId, member: String): Boolean =
+    (declared(c, member), declared(cap, member)) match
+      case (Some(entry), Some(wanted)) => unit.identity(entry.id) == unit.identity(wanted.id)
+      case (entry, _)                  => entry.isEmpty
+
   /** The entry of `member` in the table of `cap` at `t`, `of` its data type and arguments: an adapter or a constructor. */
   private def dataEntry(t: Type, of: (SymbolId, List[Type]), cap: SymbolId, member: String): Option[String] =
     val (data, args) = of
@@ -484,5 +492,8 @@ object Tables:
     (declared.map(_.name) ++ (if caps.exists(symbols.preludeName(_) == "Ord") then ordEntries else Nil)).distinct
 
   /** `cap` and the capabilities its `extends` chain reaches, depth first in the order written. */
-  def reached(symbols: SymbolTable, cap: SymbolId): List[SymbolId] =
-    fixed.typer.MemberTables.reached(symbols, cap, None, scala.collection.immutable.BitSet.empty).map(_._1)
+  def reached(symbols: SymbolTable, cap: SymbolId): List[SymbolId] = reachedWith(symbols, cap).map(_._1)
+
+  /** [[reached]], each with the arguments its `extends` clause wrote, in terms of `cap`'s parameters. */
+  def reachedWith(symbols: SymbolTable, cap: SymbolId): List[(SymbolId, Option[List[Type]])] =
+    fixed.typer.MemberTables.reached(symbols, cap, None, scala.collection.immutable.BitSet.empty)

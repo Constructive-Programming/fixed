@@ -155,7 +155,7 @@ For `T satisfies C`, mapped through `closure(C)`:
 |---|---|
 | `T010` | type X does not satisfy C (missing satisfaction, constructor or method; argument mismatch) |
 | `T011` | ambiguous satisfaction of C for a constructor call |
-| `T013` | incompatible member inherited from two parents (Rule 6.2) |
+| `T013` | incompatible member inherited from two parents (Rule 6.2); retired on 2026-11-27 with that rule: two parents' members of one name are two members, resolved at each use (`spec/type_system.md` Rule 6.2.b, `E067`) |
 | `T014` | duplicate or unknown mapping in a `satisfies` block |
 
 ## 5. Milestones
@@ -202,7 +202,7 @@ time.
       Optional` need not map Monad's `pure`), at most once (`T014`);
     - constructor mappings' fields unify with the requirement's parameters (`T010`);
     - missing requirements are `T010`;
-    - Rule 6.2 diamonds are compared by parameter count (`T013`).
+    - Rule 6.2 diamonds are compared by parameter count (`T013`; retired on 2026-11-27, see the table above).
   - Abstract-method coverage is deferred until bodies are typed (3.1.M4): auto-derivation of
     `map` / `flat_map` / `pure` in the corpus goes beyond Rule 7.4 as written.
   - Prelude: `Sequencing` gains `Self.fn empty`; `List satisfies Sequencing` and

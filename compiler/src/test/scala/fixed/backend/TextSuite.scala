@@ -109,7 +109,8 @@ class TextSuite extends munit.FunSuite with EmitHarness:
 
   test("only Parsed gives way to a program's type: an own Optional or Ordering type is still B005, not a misread cell"):
     val optional = header + "data Opt of A:\n    No\n    Yes(v: A)\n\nOpt satisfies Optional:\n    Yes as some\n" +
-      "    No as none\n    fn foldRight(init: R, f: (Part, R) -> R) = init\n    fn find(pred: Part -> bool) = self\n\n" +
+      "    No as none\n\nOpt satisfies Folding:\n    fn fold(init: R, f: (R, Part) -> R) = init\n" +
+      "    fn foldRight(init: R, f: (Part, R) -> R) = init\n    fn find(pred: Part -> bool) = self\n\n" +
       "fn first(xs: List of u64) -> u64 =\n    match xs.head:\n        Opt.Yes(v) => v\n        Opt.No => 0\n\n" +
       "fn main() -> () with Console = Console.printLine(first([5, 6]).show())\n"
     val ordering = header + "data Cmp:\n    Gt\n    Same\n    Lt\n\nCmp satisfies Ordering:\n    Lt as lt\n" +
@@ -118,6 +119,17 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       "fn main() -> () with Console = Console.printLine(name(1, 2))\n"
     assertEquals(backendCodes("own_optional", optional), List(DiagCode.B005), "Optional")
     assertEquals(backendCodes("own_ordering", ordering), List(DiagCode.B005), "Ordering")
+
+  test("a type that satisfies one capability at two instantiations is B005, not the other instantiation's body"):
+    val src = header + "cap Holder of A:\n    fn put(a: A) -> u8\ndata Both:\n    Both(n: u8)\n" +
+      "Both satisfies Holder of u8:\n    fn put(a: u8) = 1\nBoth satisfies Holder of String:\n    fn put(a: String) = 2\n" +
+      "fn main() -> () with Console = Console.printLine(Both.Both(0).put(7).show())\n"
+    def problems(src: String) =
+      lowered("two_instantiations", src).left.toOption.toList.flatten.map(d => (d.code, d.span.start))
+    assertEquals(problems(src), List((DiagCode.B005, src.indexOf("Both satisfies Holder of String"))))
+    val viaExtends = src.replace("Both satisfies Holder of String:\n    fn put(a: String) = 2\n", "") +
+      "cap Sub extends Holder of String\nBoth satisfies Sub:\n    fn put(a: String) = 2\n"
+    assert(problems(viaExtends).contains((DiagCode.B005, viaExtends.indexOf("Both satisfies Sub"))), "through extends")
 
   test("Parsed does not hold a Result whose error is not a ParseError"):
     val src = header + "fn div(a: u64, b: u64) -> u64 with DivideByZero = a / b\n\n" +

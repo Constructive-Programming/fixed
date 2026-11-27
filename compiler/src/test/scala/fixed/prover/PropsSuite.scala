@@ -281,6 +281,27 @@ class PropsSuite extends munit.FunSuite:
       case Result.Refuted(values, _) => assert(values("x") != 0, values)
       case other                     => fail(s"expected a counterexample, got $other")
 
+  test("Rule 6.2: two members of one name that the arguments tell apart are two functions to the prover"):
+    val code = "cap A:\n    fn k(v: u8) -> u8\ncap B:\n    fn k(v: u16) -> u8\ncap Checked extends A + B:\n" +
+      "    prop one: forall (x: Self, a: u8) -> x.k(a) == x.k(a)\n" +
+      "    prop two: forall (x: Self, a: u8, b: u16) suchThat a == 1 && b == 1 -> x.k(a) == x.k(b)\n" +
+      "fn main() -> () = ()\n"
+    val r = compileCode(code).props.map(v => v.name -> v.result).toMap
+    assert(isProved(r("Checked.one")), r)
+
+    /** At the base the prover proved it, reading both calls as one function `Self.k`; an opaque receiver leaves it open. */
+    r("Checked.two") match
+      case _: Result.Open => ()
+      case other          => fail(s"two members of one name were one function: $other")
+
+  test("Rule 6.2.d: one member at two instantiations is two functions to the prover"):
+    val code = "cap Holder of A:\n    fn put(a: A) -> u8\ncap Checked extends Holder of u8 + Holder of u16:\n" +
+      "    prop two: forall (x: Self, a: u8, b: u16) suchThat a == 1 && b == 1 -> x.put(a) == x.put(b)\n" +
+      "fn main() -> () = ()\n"
+    compileCode(code).props.map(v => v.name -> v.result).toMap.apply("Checked.two") match
+      case _: Result.Open => ()
+      case other          => fail(s"one member at two instantiations was one function: $other")
+
   test("props of data types, satisfactions and refinement bodies are found and named by their owner"):
     val code =
       """data Box:

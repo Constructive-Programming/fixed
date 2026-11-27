@@ -23,6 +23,11 @@ last section maps those citations back to the pages here.
 - [How to Make Ad-hoc Polymorphism Less Ad Hoc](https://doi.org/10.1145/75277.75283)
   — Philip Wadler and Stephen Blott, POPL 1989. Type classes: the satisfaction
   relation that Fixed's capabilities generalise.
+- [Traits: Composable Units of Behaviour](https://doi.org/10.1007/978-3-540-45070-2_12)
+  — Nathanael Schärli, Stéphane Ducasse, Oscar Nierstrasz and Andrew P. Black,
+  ECOOP 2003. The symmetric sum of traits, which `A + B` on capabilities
+  follows (`spec/type_system.md` Rule 6.2): commutative, associative and
+  idempotent, with a conflict resolved where it is used.
 - [Fun with Phantom Types](https://doi.org/10.1007/978-1-349-91518-7_12) — Ralf
   Hinze, 2003. Phantom parameters and type-level state; the inference of
   phantom-ness in `spec/type_system.md` §5.9.
@@ -248,5 +253,7 @@ last section maps those citations back to the pages here.
 - `spec/properties.md` §2 — Hoare, Floyd, QuickCheck, Hypothesis, Why3; the
   prover the compiler uses today is Princess (`OQ-P1`).
 - `spec/reports.md` §4 — the cardinality and inhabitation sources above.
+- `spec/type_system.md` Rule 6.2 — Schärli, Ducasse, Nierstrasz and Black
+  (traits, the symmetric sum of capabilities).
 - `docs/references/scala3-compiler-reference.md` — dotc, TASTy and the capture
   checker.

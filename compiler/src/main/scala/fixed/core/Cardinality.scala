@@ -309,7 +309,4 @@ object Cardinality:
       .flatMap(variant => symbols.fieldsOf(variant.id).flatMap(field => dataRefs(symbols, field.info)))
       .toList
 
-  private def substitute(t: Type, sigma: Map[SymbolId, Type]): Type =
-    t match
-      case Type.TypeRef(sym, Nil) => sigma.getOrElse(sym, t)
-      case other                  => other.mapChildren(child => substitute(child, sigma))
+  private def substitute(t: Type, sigma: Map[SymbolId, Type]): Type = t.substituted(sigma)

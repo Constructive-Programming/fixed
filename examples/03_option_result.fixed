@@ -43,6 +43,14 @@ MyMaybe satisfies Optional:
     fn orElse(other: MyMaybe of Part) = match self:
         MyMaybe.Nothing => other
         _ => self
+
+// `Optional` extends `Folding`, whose `fold` is another member than `Optional`'s own `fold`: a
+// body named `fold` in the satisfaction above would define `Optional.fold`, so `Folding`'s members
+// are defined in a satisfaction of their own (spec/type_system.md Rule 6.2).
+MyMaybe satisfies Folding:
+    fn fold(init: R, f: (R, Part) -> R) = match self:
+        MyMaybe.Just(a) => f(init, a)
+        MyMaybe.Nothing => init
     fn foldRight(init: R, f: (Part, R) -> R) = match self:
         MyMaybe.Just(a) => f(a, init)
         MyMaybe.Nothing => init

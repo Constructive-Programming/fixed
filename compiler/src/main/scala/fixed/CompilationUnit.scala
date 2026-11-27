@@ -32,5 +32,8 @@ final case class CompilationUnit(
 
   def resolutionOf(tree: Tree): Option[fixed.typer.Resolution] = typing.flatMap(_.types.resolution(tree))
 
+  /** The member `member` is: the one it restates, or itself (`spec/type_system.md` Rule 6.2.c). */
+  def identity(member: fixed.core.SymbolId): fixed.core.SymbolId = typing.fold(member)(_.members.identity(member))
+
   /** This unit with `more` appended to its diagnostics. */
   def report(more: List[Diagnostic]): CompilationUnit = copy(diagnostics = diagnostics ++ more)

@@ -146,6 +146,7 @@ final class Lower(
   def program: Either[List[Diagnostic], List[Fn]] =
     if !decls.contains("main") then Left(List(problem(DiagCode.B003, Span.NoSpan, "no `main` function")))
     else
+      twoInstantiations()
       val _ = instance("main")(function(decls("main"), Scope(Map.empty, Map.empty, Map.empty), "main", Nil))
       if fusion then fuse()
       fns.values.foreach(refMapLimit)
@@ -397,14 +398,14 @@ final class Lower(
       case And | Or => unsupported(b.span, s"`${b.op.symbol}` on a value of parameter type", k)
 
   /** `call` through its table; the result is bound as the value of `tree`. A table that holds another
-    * capability's member under this name (Optional's `fold` shadows Folding's) does not serve the call.
+    * member under this name (Optional's `fold` shadows Folding's) does not serve the call ([[declares]]).
     * A member whose entries take a position ([[positioned]]) is passed `tree`'s, last (Rule CM4.6).
     */
   private[backend] def tableCall(call: TableCall, tree: Tree, sc: Scope)(k: K): Expr =
     val TableCall(on, cap, member, args) = call
     val found =
       if isTypeParam(on) then
-        boundCaps(on).find(c => Tables.reached(symbols, c).contains(cap) && declared(c, member).forall(_.owner == cap))
+        boundCaps(on).find(c => Tables.reached(symbols, c).contains(cap) && declares(c, cap, member))
           .map(c => (tableOf(on, c), Tables.members(symbols, c).indexOf(member)))
       else None
     found match

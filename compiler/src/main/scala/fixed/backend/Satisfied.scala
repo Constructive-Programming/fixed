@@ -3,7 +3,7 @@ package fixed.backend
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type, render}
 import fixed.typer.{Members, TyperPhase}
-import fixed.util.Span
+import fixed.util.{DiagCode, Span}
 
 /** The method bodies of `satisfies` declarations (`spec/type_system.md` §8.3), lowered as functions
   * of their own: a call of the member on a data or scalar type that has one, and the member's entry in that
@@ -43,14 +43,26 @@ private[backend] trait Satisfied extends Generated:
         case other                  => other.toList
     ).collectFirst { case Type.CapRef(c, _) => c }
 
-  /** A typed `satisfies` method body, its capability's arguments as declared, and whether it is the prelude's. */
-  private case class Body(cap: SymbolId, capArgs: List[Type], fn: Trees.InstanceMethod, prelude: Boolean)
+  /** The top-level items of the unit's own source. */
+  private lazy val unitItems: List[fixed.ast.Tree] =
+    unit.tree.toList.flatMap { case Trees.CompilationUnit(items, _) => items; case _ => Nil }
+
+  /** A typed `satisfies` method body, the member it was written for, its capability's arguments as
+    * declared, and whether it is the prelude's.
+    */
+  private case class Body(
+      member: SymbolId,
+      cap: SymbolId,
+      capArgs: List[Type],
+      fn: Trees.InstanceMethod,
+      prelude: Boolean
+  )
 
   /** The bodies by satisfying type (a data type at no arguments, or a scalar type) and the
     * capability member each defines; a program body replaces a prelude body for the same pair.
     */
   private lazy val satisfactionBodies: Map[(Type, SymbolId), Body] =
-    val own = unit.tree.toList.flatMap { case Trees.CompilationUnit(items, _) => items; case _ => Nil }
+    val own = unitItems
     val prelude = TyperPhase.preludeSatisfactions
     (for
       typing <- unit.typing.toList
@@ -62,8 +74,39 @@ private[backend] trait Satisfied extends Generated:
       cap <- visible.get(capName).filter(symbols(_).kind == SymKind.Cap).toList
       capArgs = symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as) => as }
       case fn: Trees.InstanceMethod <- methods if fn.body.isDefined
-      entry <- typing.members.lookup(cap, SymKind.Method, fn.name).headOption.toList
-    yield (self, entry.member.id) -> Body(cap, capArgs.getOrElse(Nil), fn, fromPrelude)).toMap
+      entry <- typing.members.definedBy(cap, SymKind.Method, fn.name).take(1)
+    yield (self, unit.identity(entry.member.id)) ->
+      Body(entry.member.id, cap, capArgs.getOrElse(Nil), fn, fromPrelude)).toMap
+
+  /** `B005` at the last satisfaction the program declares for a type whose satisfactions reach one
+    * capability at two instantiations, directly or through `extends` (`Both satisfies Holder of u8`
+    * and `Holder of String`): the typer admits it (`spec/type_system.md` Rule 6.2.d), but a type's
+    * bodies and tables are kept per capability, so one instantiation would serve the other's calls.
+    */
+  protected def twoInstantiations(): Unit =
+    val own = unitItems
+    own.collect { case d: Trees.SatisfiesDecl => d }.groupBy(_.typeName).values.map(_.maxBy(_.span.start)).foreach {
+      d =>
+        val self = symbols.dataNamed(d.typeName).fold(Type.PrimType(d.typeName))(Type.TypeRef(_, Nil))
+        val reached =
+          Members.expandAliases(symbols, symbols.satisfactionsOf(self)).collect { case Type.CapRef(root, args) =>
+            val outer = symbols.typeParamsOf(root).zip(args).toMap
+            Tables.reachedWith(symbols, root).map((c, w) => c -> w.fold(args)(_.map(_.substituted(outer))))
+          }.flatten.distinct
+        reached.groupBy(_._1).collect { case (cap, at) if at.sizeIs > 1 => cap }.toList.sortBy(_.toInt).foreach { cap =>
+          problems += problem(
+            DiagCode.B005,
+            d.span,
+            s"${d.typeName} satisfies ${symbols(cap).name} at two instantiations, which the backend does not " +
+              "support yet: a type's bodies and tables are kept per capability"
+          )
+        }
+    }
+
+  /** The body of `member` for the satisfying type `head`: by the member's identity, so that a body
+    * written for a member that a child capability restates serves both (`spec/type_system.md` Rule 6.2.c).
+    */
+  private def bodyOf(head: Type, member: SymbolId): Option[Body] = satisfactionBodies.get((head, unit.identity(member)))
 
   /** The type `satisfies` bodies of a value of type `t` are keyed by: its data type at no arguments, or a scalar type. */
   protected def satisfier(t: Type): Option[Type] =
@@ -73,7 +116,7 @@ private[backend] trait Satisfied extends Generated:
     * and that the compiler does not provide in its place on a scalar (`Tables.builtIn`).
     */
   protected def hasBody(t: Type, member: SymbolId, fromPrelude: Boolean): Boolean =
-    satisfier(t).exists(s => satisfactionBodies.get((s, member)).exists(_.prelude == fromPrelude)) &&
+    satisfier(t).exists(s => bodyOf(s, member).exists(_.prelude == fromPrelude)) &&
       !builtIn(t, member)
 
   /** A call of `member`'s body on a value of type `t` that does not go through a generated member
@@ -285,10 +328,11 @@ private[backend] trait Satisfied extends Generated:
     * capability's own rather than inherited.
     */
   protected def satisfactionBody(head: Type, member: SymbolId, args: List[Type], types: List[Type]): Option[String] =
-    satisfactionBodies.get((head, member)).map { b =>
-      val m = symbols(member)
-      require(types.size >= symbols.typeParamsOf(member).size, s"${m.name} needs a type per own type parameter")
-      val rs = symbols.typeParamsOf(member).zip(types)
+    bodyOf(head, member).map { b =>
+      /** The member the body was written for: `member` or one that restates it, with its own type parameters in turn. */
+      val m = symbols(b.member)
+      require(types.size >= symbols.typeParamsOf(b.member).size, s"${m.name} needs a type per own type parameter")
+      val rs = symbols.typeParamsOf(b.member).zip(types)
       val (data, ownIds) = head match
         case Type.TypeRef(d, _) => (Some(d), symbols.typeParamsOf(d))
         case _                  => (None, Nil)

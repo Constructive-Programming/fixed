@@ -544,10 +544,14 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       List(DiagCode.T001)
     )
 
-  test("3.1.M3: a member inherited from two parents with different shapes is T013"):
-    val caps = "cap A:\n    fn go(x: u64) -> u64\ncap B:\n    fn go -> u64\n"
-    assertEquals(codes(typedUnit(caps + "cap C extends A + B\n")), List(DiagCode.T013))
-    assertEquals(typedUnit(caps + "cap C extends A + B:\n    fn go -> u64\n").diags, Nil)
+  test("Rule 6.2: two parents' members of one name are two members, told apart by the arguments at a use"):
+    val caps = "cap A:\n    fn go(x: u64) -> u64\ncap B:\n    fn go -> u64\ncap C extends A + B\n"
+    assertEquals(typedUnit(caps).diags, Nil)
+    assertEquals(typedUnit(caps + "fn f(c: is C) -> (u64, u64) = (c.go(1), c.go())\n").diags, Nil)
+    assertEquals(
+      typedUnit(caps + "fn f(c: is C) -> u64 = c.go\n").diags.map(_.message),
+      List("`go` names 2 members here, and the arguments do not choose between them: A.go, B.go")
+    )
 
   test("P6 D17: the prelude's Order satisfies Ordering: compare results fold, Ordering.gt is Order.Greater"):
     val s = typedUnit(

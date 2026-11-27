@@ -2,8 +2,8 @@ package fixed.prover
 
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
-import fixed.core.SymKind
 import fixed.core.Type.{ArrowType, PrimType}
+import fixed.core.{SymKind, render}
 import fixed.prover.Props.{IntLiteral, comparison, leaf}
 import fixed.typer.Resolution
 
@@ -266,8 +266,21 @@ private[prover] object PropBody:
               target <- raw(receiver, env)
               sort <- receiverSort(receiver, env)
               operands <- Prover.all(args.getOrElse(Nil).map(raw(_, env)))
-            yield Term.App(s"$sort.$method", target :: operands, declaredRange(e, env))
+            yield Term.App(s"$sort.${memberName(e, method, env)}", target :: operands, declaredRange(e, env))
           case _ => Left(outside(e))
+
+  /** The function a member call applies: the member the typer resolved, by its identity, as `Cap.member`, so that
+    * two members of one name are two functions and a member reached through a restatement is one; where the receiver
+    * reaches the capability at two instantiations, with the one the call uses (`spec/type_system.md` Rules 6.2.a,
+    * 6.2.d). The written name for any other member.
+    */
+  private def memberName(e: Tree, written: String, env: Env): String =
+    val unit = env.unit
+    unit.resolutionOf(e).collect { case Resolution.CapMember(_, member) =>
+      val id = unit.symbols(unit.identity(member))
+      val at = unit.typing.flatMap(t => t.types.instanceOf(e).map(_.map(a => unit.symbols.render(t.unifier.zonk(a)))))
+      s"${unit.symbols(id.owner).name}.${id.name}" + at.fold("")(_.mkString("[", ", ", "]"))
+    }.getOrElse(written)
 
   /** The range of the integer type a call's callee declares it returns (owner's decision of 2026-11-26): a top-level
     * `fn`, or a capability's member; none for a type parameter, an opaque or data type, `bool`, or another callee.

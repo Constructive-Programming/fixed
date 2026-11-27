@@ -107,9 +107,11 @@ object Totality:
             cap <- visible.get(capName).filter(symbols(_).kind == SymKind.Cap).toList
             case fn: Trees.FnLike <- methods if fn.body.isDefined
             entry <-
-            (s.members.lookup(cap, SymKind.Method, fn.name) ++
-              s.members.lookup(cap, SymKind.StaticMethod, fn.name)).headOption
-          do codes += Code(Node.Body(head, entry.member.id), s"${symbols.render(head)}.${fn.name}", fn, prelude, None)
+            (s.members.definedBy(cap, SymKind.Method, fn.name) ++
+              s.members.definedBy(cap, SymKind.StaticMethod, fn.name)).headOption
+          do
+            val body = Node.Body(head, s.members.identity(entry.member.id))
+            codes += Code(body, s"${symbols.render(head)}.${fn.name}", fn, prelude, None)
         case Trees.CapDecl(name, _, _, _, members, _) =>
           for
             cap <- visible.get(name).filter(symbols(_).kind == SymKind.Cap).toList
@@ -193,12 +195,14 @@ object Totality:
         s.members.lookup(cap, symbols(m).kind, symbols(m).name).map(_.member.id).filterNot(_ == m).map(_ -> d)
       }.flatten.groupMap(_._1)(_._2)
 
-    /** The body a call of capability member `member` on a value of type `t` runs, if `t` is known. */
+    /** The body a call of capability member `member` on a value of type `t` runs, if `t` is known: a body is keyed
+      * by the member's identity, so that one written for a member a child restates is found (Rule 6.2.c).
+      */
     private def reached(t: Option[Type], member: SymbolId): Option[Node] =
       t.collect {
         case Type.TypeRef(id, _) if symbols(id).kind == SymKind.Data => Type.TypeRef(id, Nil)
         case p: Type.PrimType                                        => p
-      }.flatMap(head => List(Node.Body(head, member), Node.Default(member)).find(known))
+      }.flatMap(head => List(Node.Body(head, s.members.identity(member)), Node.Default(member)).find(known))
 
     /** The data type `name` names in `visible`, at no arguments. */
     private def dataType(visible: Map[String, SymbolId], name: String): Option[Type] =
@@ -216,7 +220,7 @@ object Totality:
         val members = Members.expandAliases(symbols, symbols.satisfactionsOf(h)).collect { case Type.CapRef(cap, _) =>
           s.members.lookup(cap, SymKind.StaticMethod, method).map(_.member.id)
         }.flatten
-        members.flatMap(m => List(Node.Body(h, m), Node.Default(m))).find(known)
+        members.flatMap(m => List(Node.Body(h, s.members.identity(m)), Node.Default(m))).find(known)
       }
 
     /** In a default body of capability `C`, the default body of the static member `C.method`

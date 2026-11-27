@@ -1,6 +1,6 @@
 package fixed.typer
 
-import scala.collection.immutable.IntMap
+import scala.collection.immutable.{BitSet, IntMap}
 
 import fixed.core.{Denotation, EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, Type, render}
 import fixed.util.mapAccum
@@ -21,16 +21,41 @@ object Members:
       case _                                    => false)
 
   /** A member found by lookup, instantiated only when a call uses it; `origin` says where it came
-    * from, for the backend (`Resolution`).
+    * from, for the backend (`Resolution`). `tier` orders what a data type has of its own before its
+    * capabilities' members and those before its derived `fold`; `identity` is equal for two
+    * candidates that are one member (a capability's member at one instantiation, Rule 6.2). A
+    * capability's member also has `called`, the name it was found by, `cap`, its capability as a
+    * diagnostic shows it, and `at`, the capability's arguments and `Part` there where the receiver
+    * reaches the capability at two instantiations (Rule 6.2.d), so that the prover tells them apart.
     */
-  final case class Candidate(origin: Resolution, run: () => (TyperState, Type)):
+  final case class Candidate(
+      origin: Resolution,
+      run: () => (TyperState, Type),
+      tier: Int,
+      identity: Matchable,
+      called: String = "",
+      cap: String = "",
+      at: List[Type] = Nil
+  ):
     def apply(): (TyperState, Type) = run()
+
+    /** The member as a diagnostic names it: `Stack.push`, `(Holder of u8).held`. */
+    def shown: String =
+      val member = origin match
+        case Resolution.CapMember(_, _) => called
+        case _                          => ""
+      if cap.contains(' ') then s"($cap).$member" else s"$cap.$member"
+
+  object Candidate:
+    val Own = 0
+    val Capability = 1
+    val Derived = 2
 
   private val numericPrims = Set("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64")
 
-  /** The static member `name` of type `self` through its satisfactions: `u64.max`, `Nat.fold`. */
-  def satisfied(s: TyperState, self: Type, name: String): Option[(TyperState, Type)] =
-    capMember(s, s.symbols.satisfactionsOf(self), self, name, SymKind.StaticMethod).headOption.map(_())
+  /** The static members `name` answers to on type `self` through its satisfactions: `u64.max`. */
+  def satisfied(s: TyperState, self: Type, name: String): List[Candidate] =
+    capMember(s, s.symbols.satisfactionsOf(self), self, name, SymKind.StaticMethod)
 
   /** A primitive numeric type, or a type variable whose bound reaches `Numeric` (directly or
     * through `extends`).
@@ -183,7 +208,8 @@ object Members:
               capMember(s, (s.symbols.satisfactionsOf(t) ++ derivedFunctor).distinct, t, name) ++
               Option.when((name == "fold" || name == "para") && s.symbols.variantsOf(id).nonEmpty) {
                 val para = name == "para"
-                Candidate(Resolution.DerivedFold(id, para), () => derivedFold(s, id, args, para))
+                val origin = Resolution.DerivedFold(id, para)
+                Candidate(origin, () => derivedFold(s, id, args, para), Candidate.Derived, origin)
               }
           case SymKind.TypeParam => capMember(s, boundsOf(s, id), t, name)
           case _                 => Nil
@@ -215,14 +241,16 @@ object Members:
         fields.find(_.name == name).map { f =>
           val (s1, t) = instantiate(s, f.info, Subst(Subst.of(s.symbols.typeParamsOf(data), args), Set.empty))
           val found = (s1, Type.ArrowType(Type.TupleType(Nil), t, EffectRow.empty))
-          Candidate(Resolution.Field(variant.id, fields.indexOf(f)), () => found)
+          val origin = Resolution.Field(variant.id, fields.indexOf(f))
+          Candidate(origin, () => found, Candidate.Own, origin)
         }
       case _ => None
 
   /** Member `name` of `kind` in `caps` or their `extends` chains, instantiated for receiver `recv`:
     * one table lookup per capability (see [[MemberTables]]). In the prelude's own code only the
-    * prelude's capabilities count; in the program, a member of the program's capability comes
-    * before, and so is preferred over, a prelude capability's member of the same name.
+    * prelude's capabilities count. One member reached through several capabilities of `caps` at one
+    * instantiation is one candidate; the candidates come in the order of their declarations, so
+    * that nothing depends on the order in which a sum is written (`spec/type_system.md` Rule 6.2).
     */
   private def capMember(
       s: TyperState,
@@ -235,22 +263,59 @@ object Members:
     val recvArgs = recv match
       case Type.TypeRef(_, as) => as
       case _                   => Nil
-    val found = expandAliases(s.symbols, caps).flatMap {
-      case Type.CapRef(root, rootArgs) => s.members.lookup(root, kind, name).map(_ -> rootArgs)
-      case _                           => Nil
-    }
-    val prelude = (e: MemberEntry) => s.symbols(e.cap).owner == SymbolId.Prelude
-    val visible = if s.inPrelude then found.filter((e, _) => prelude(e)) else found.sortBy((e, _) => prelude(e))
-    visible.map { (e, rootArgs) =>
-      val capArgs = e.written.getOrElse(rootArgs)
+    val roots = expandAliases(s.symbols, caps).collect { case Type.CapRef(root, rootArgs) => (root, rootArgs) }
+    val found = roots.flatMap((root, rootArgs) =>
+      s.members.lookup(root, kind, name).map(e => e -> Reach(e.cap, e.written, root, rootArgs))
+    )
+    val visible = if s.inPrelude then found.filter((e, _) => s.symbols(e.cap).owner == SymbolId.Prelude) else found
+    def instantiation(r: Reach) = arguments(s, r, recvArgs, partOverride)
+
+    /** The instantiations of `cap` that `caps` reach, under any name. */
+    def instances(cap: SymbolId) = roots.flatMap((root, rootArgs) =>
+      MemberTables.reached(s.symbols, root, None, BitSet.empty).collect { case (`cap`, w) =>
+        instantiation(Reach(cap, w, root, rootArgs))._3
+      }
+    ).distinct
+    val candidates = visible.map { (e, r) =>
+      val (args, part, at) = instantiation(r)
       val params = s.symbols.typeParamsOf(e.cap)
-      val args = if capArgs.nonEmpty then capArgs else recvArgs.takeRight(params.size)
-      val part = partOverride.orElse(capArgs.lastOption).orElse(recvArgs.lastOption)
-      Candidate(
+      val shown =
+        if params.nonEmpty then args else if r.written.getOrElse(r.rootArgs).nonEmpty then part.toList else Nil
+      val sub = Subst(Subst.of(params, args), Set(e.member.id, e.cap, r.root), Some(recv), part)
+      e -> Candidate(
         Resolution.CapMember(e.cap, e.member.id),
-        () => instantiate(s, e.member.info, Subst(Subst.of(params, args), Set(e.member.id, e.cap), Some(recv), part))
+        () => instantiate(s, e.member.info, sub),
+        Candidate.Capability,
+        (s.members.identity(e.member.id), at),
+        name,
+        s.symbols.render(Type.CapRef(e.cap, shown)),
+        if instances(e.cap).sizeIs > 1 then at else Nil
       )
     }
+    candidates.sortBy((e, _) => (e.member.id.toInt, e.cap.toInt)).map(_._2).distinctBy(_.identity)
+
+  /** Capability `cap`, reached from the root `root` of a bound at its arguments `rootArgs`, with the
+    * arguments `extends` wrote for it on the way, in terms of the root's parameters (`None`: `cap`
+    * is the root).
+    */
+  final private case class Reach(cap: SymbolId, written: Option[List[Type]], root: SymbolId, rootArgs: List[Type])
+
+  /** The arguments of `r.cap` on a receiver whose type has arguments `recvArgs`, its `Part`, and the
+    * two together as the member's instantiation, which tells its two instantiations apart (Rule 6.2.d).
+    */
+  private def arguments(s: TyperState, r: Reach, recvArgs: List[Type], partOverride: Option[Type])
+      : (List[Type], Option[Type], List[Type]) =
+    val params = s.symbols.typeParamsOf(r.cap)
+    val rootParams = s.symbols.typeParamsOf(r.root)
+    val outer = rootParams.zip(r.rootArgs).toMap
+    val capArgs = r.written.getOrElse(r.rootArgs)
+    val args = (if capArgs.nonEmpty then capArgs else recvArgs.takeRight(params.size)).map(_.substituted(outer))
+
+    /** A capability without parameters, extended without arguments, has its root's `Part`. */
+    val inherited = r.rootArgs.lastOption.filter(_ => r.written.contains(Nil) && params.isEmpty && rootParams.isEmpty)
+    val part =
+      partOverride.orElse(capArgs.lastOption).orElse(inherited).orElse(recvArgs.lastOption).map(_.substituted(outer))
+    (args, part, (if params.isEmpty then part.toList else args.take(params.size)).map(s.unifier.zonk))
 
   /** Replace type-alias references in a bound chain by their constituents; arguments given to
     * the alias pass to constituents that take none (`ArrayLike of A` is `Sequencing of A + ...`).
@@ -303,8 +368,8 @@ object Members:
     (s1, Type.ArrowType(Type.TupleType(cases), r, EffectRow.empty))
 
   /** The static member `name` of the data type, effect, type parameter or capability `owner`,
-    * instantiated. `layer` decides whether a constructor builds the data type or one layer of it
-    * (inside a derived `unfold`).
+    * instantiated: the first of [[staticCandidates]] where it is a capability's member. `layer`
+    * decides whether a constructor builds the data type or one layer of it (inside a derived `unfold`).
     */
   def static(s: TyperState, owner: SymbolId, name: String, layer: Option[Type.Layer]): Option[(TyperState, Type)] =
     val d = s.symbols(owner)
@@ -317,9 +382,19 @@ object Members:
         s.symbols.variantsOf(owner).find(_.name == name) match
           case Some(v)                  => Some(construct(s, owner, v.id, layer))
           case None if name == "unfold" => Some(derivedUnfold(s, owner))
-          case None                     =>
-            val (s1, args) = freshArgs(s, owner)
-            satisfied(s1, Type.TypeRef(owner, args), name)
+          case None                     => staticCandidates(s, owner, name).headOption.map(_())
+      case _ => staticCandidates(s, owner, name).headOption.map(_())
+
+  /** The capability members `name` answers to as a static member of `owner`: through a data type's
+    * satisfactions, a type parameter's bounds, or a capability itself. Several are resolved as a
+    * member call's candidates are (`Typer.choose`).
+    */
+  def staticCandidates(s: TyperState, owner: SymbolId, name: String): List[Candidate] =
+    s.symbols(owner).kind match
+      case SymKind.Data if !s.symbols.variantsOf(owner).exists(_.name == name) && name != "unfold" =>
+        val (s1, args) = freshArgs(s, owner)
+        val self = Type.TypeRef(owner, args)
+        capMember(s1, s1.symbols.satisfactionsOf(self), self, name, SymKind.StaticMethod)
       case SymKind.TypeParam =>
         /** A parameter bounded by a capability with a member that takes or gives a `Part` is a type
           * constructor: `M.pure(x)` is `M of typeof(x)`, and so is `R.empty`. Otherwise a static
@@ -334,7 +409,7 @@ object Members:
         )
         val (s1, part) = s.fresh
         val self = Type.TypeRef(owner, if elementwise then List(part) else Nil)
-        capMember(s1, bounds, self, name, SymKind.StaticMethod, Option.when(elementwise)(part)).headOption.map(_())
+        capMember(s1, bounds, self, name, SymKind.StaticMethod, Option.when(elementwise)(part))
       case SymKind.Cap =>
         val (s1, args) = freshArgs(s, owner) match
           case (si, Nil) =>
@@ -342,14 +417,8 @@ object Members:
             (si1, List(part))
           case other => other
         val self = Type.IsBound(List(Type.CapRef(owner, args)))
-        capMember(
-          s1,
-          List(Type.CapRef(owner, args)),
-          self,
-          name,
-          SymKind.StaticMethod
-        ).headOption.map(_())
-      case _ => None
+        capMember(s1, List(Type.CapRef(owner, args)), self, name, SymKind.StaticMethod)
+      case _ => Nil
 
   /** A constructor: `fields -> D` (or `D` for a unit variant); within an `unfold` step, the layer
     * form whose recursive fields hold the seed.

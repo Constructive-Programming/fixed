@@ -17,6 +17,11 @@ data Opt2 of A:
 Opt2 satisfies Optional:
     Yes as some
     No as none
+
+// `Folding.fold` is another member than `Optional.fold`: it is defined here (spec/type_system.md
+// Rule 6.2).
+Opt2 satisfies Folding:
+    fn fold(init: R, f: (R, Part) -> R) = init
     fn foldRight(init: R, f: (Part, R) -> R) = init
     fn find(pred: Part -> bool) = self
 

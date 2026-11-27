@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, Denotation, SymKind, SymbolId, Type, render}
-import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+import fixed.util.{DiagCode, Diagnostic, Severity}
 
 /** Declaration-level capability checks (`docs/plans/phase-3.1-capability-closure.md` §3.2, §3.5),
   * run after body typing: `satisfies` blocks against their capability, inherited-member conflicts
@@ -13,9 +13,10 @@ object Declarations:
 
   def check(s: TyperState, items: List[Tree]): TyperState =
     items.foldLeft(s) {
-      case (si, d: Trees.SatisfiesDecl) => PropTyper.satisfiesProps(satisfiesBodies(satisfies(si, d), d), d)
-      case (si, d: Trees.CapDecl)       =>
-        PropTyper.capProps(si.symbols.scope.get(d.name).fold(si)(cap => capBodies(diamond(si, cap, d.span), cap, d)), d)
+      case (si, d: Trees.SatisfiesDecl) =>
+        PropTyper.satisfiesProps(twoBodies(satisfiesBodies(satisfies(si, d), d), d, items), d)
+      case (si, d: Trees.CapDecl) =>
+        PropTyper.capProps(si.symbols.scope.get(d.name).fold(si)(cap => capBodies(restating(si, cap), cap, d)), d)
       case (si, d: Trees.DataDecl) => PropTyper.dataProps(si, d)
       case (si, _)                 => si
     }
@@ -112,11 +113,29 @@ object Declarations:
     val own = s.symbols.satisfactionsOf(self).collect { case Type.CapRef(c, _) => c }.toSet
     val builtin = data.isEmpty || data == s.symbols.prelude.get("String")
     def needed(k: SymbolId) = (k == cap || !own(k)) && !(builtin && provided(d.typeName, s.symbols.preludeName(k)))
-    def defined(m: Denotation) = bodies(m.name) || s.symbols.hasDefault(m.id) ||
-      data.exists(Satisfaction.derives(s, _, m))
-    MemberTables.table(s.symbols, cap).values.flatMap(_.values.map(_.head)).toList
+
+    /** A member that restates one of a capability the type satisfies elsewhere is defined there. */
+    def restatedElsewhere(m: Denotation) =
+      val root = s.symbols(s.members.identity(m.id)).owner
+      root != cap && own(root)
+    val written = writtenEntries(s, d, cap).map(e => s.members.identity(e.member.id)).toSet
+    def defined(m: Denotation) = written(s.members.identity(m.id)) || bodies(m.name) && !shared(m) ||
+      s.symbols.hasDefault(m.id) || data.exists(Satisfaction.derives(s, _, m))
+
+    /** A name several members of the chain answer to: a body defines only the one it binds to. */
+    def shared(m: Denotation) =
+      s.members.lookup(cap, m.kind, m.name).map(e => s.members.identity(e.member.id)).distinct.sizeIs > 1
+    MemberTables.table(s.symbols, cap).values.flatMap(_.values.flatten).toList
       .filter(e => needed(e.cap) && (e.member.kind == SymKind.Method || e.cap != cap))
-      .map(_.member).filterNot(defined).map(_.name).distinct.sorted
+      .map(_.member).filterNot(restatedElsewhere).distinctBy(m => s.members.identity(m.id))
+      .filterNot(defined).map(_.name).distinct.sorted
+
+  /** The members of `cap` that `d`'s bodies define ([[MemberTables.definedBy]]). */
+  private def writtenEntries(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): List[MemberEntry] =
+    d.mappings.collect {
+      case fn: Trees.StaticMethod if fn.body.isDefined => (SymKind.StaticMethod, fn.name)
+      case fn: Trees.FnLike if fn.body.isDefined       => (SymKind.Method, fn.name)
+    }.flatMap((kind, name) => s.members.definedBy(cap, kind, name))
 
   /** `Variant as req`, written in `typeName`'s `satisfies`: the variant's fields unify with the
     * requirement's parameters, `Self` being the satisfying data type and `Part` its element type.
@@ -202,9 +221,17 @@ object Declarations:
         case Type.TypeRef(_, args) => args.lastOption
         case _                     => None
       withBodies(s, d.mappings) { (si, fn, kind) =>
-        si.members.lookup(cap, kind, fn.name).headOption match
-          case None    => si.error(DiagCode.T014, fn.span, s"${si.symbols(cap).name} has no member ${fn.name}")
-          case Some(e) =>
+        si.members.definedBy(cap, kind, fn.name) match
+          case Nil => si.error(DiagCode.T014, fn.span, s"${si.symbols(cap).name} has no member ${fn.name}")
+          case several @ (_ :: _ :: _) =>
+            val shown = several.map(e => s"${si.symbols(e.cap).name}.${fn.name}").mkString(", ")
+            si.error(
+              DiagCode.E067,
+              fn.span,
+              s"this body of `${fn.name}` may define ${several.size} members of ${si.symbols(cap).name}: $shown",
+              Some("satisfy the capability that declares the member meant in a `satisfies` declaration of its own")
+            )
+          case List(e) =>
             val sub = Members.Subst(Members.Subst.of(Nil, Nil), Set(e.cap), Some(self), part)
             val si1 = fn.params.foldLeft(si)((sj, p) => sj.reservedName(p.name, p.span))
             given Context = scope(si1, cap, si1.symbols.typeParamsOf(e.member.id))
@@ -323,21 +350,82 @@ object Declarations:
         else Typer.typedMethodBody(s, fn, fn.params.map(_.name).zip(params) ++ self.map("self" -> _), arrow)
       case _ => s
 
-  /** Rule 6.2: a member name a capability inherits from two parents, without declaring it itself,
-    * must have compatible signatures (v1: the same parameter count).
+  /** Item 6 of the owner's decision of 2026-11-26 (`spec/type_system.md` Rule 6.2.c): a member of
+    * `cap` that declares a parent's name with the same parameter types and another signature can
+    * never be told apart from it by arguments, `W069` at the member.
     */
-  private def diamond(s: TyperState, cap: SymbolId, span: Span): TyperState =
-    val own = s.symbols.membersOf(cap).map(_.name).toSet
-    val inherited = s.members.closure(cap).toList.filterNot(_ == cap.toInt).flatMap { c =>
-      s.symbols.membersOf(SymbolId(c)).filter(m => m.kind == SymKind.Method && !own(m.name)).toList
+  private def restating(s: TyperState, cap: SymbolId): TyperState =
+    MemberTables.methods(s.symbols, cap).foldLeft(s) {
+      (si, m) =>
+        MemberTables.indistinguishable(si.symbols, m) match
+          case Nil     => si
+          case parents =>
+            val shown = parents.map(p => s"${si.symbols(p.owner).name}.${p.name}").mkString(", ")
+            si.warn(
+              DiagCode.W069,
+              m.span,
+              s"${si.symbols(cap).name}.${m.name} takes the parameter types of $shown with another result: " +
+                s"no argument tells them apart, so a use of `${m.name}` that reaches both is ambiguous"
+            )
     }
-    inherited.groupBy(_.name).foldLeft(s) { case (si, (name, ms)) =>
-      val arities = ms.map(m => Members.arity(m.info)).distinct
-      if arities.size <= 1 then si
-      else
-        si.error(
-          DiagCode.T013,
-          span,
-          s"$name is inherited with incompatible signatures; declare it in ${si.symbols(cap).name}"
-        )
+
+  /** `E068` (item 6 of the owner's decision of 2026-11-26): `d`'s type gets two bodies for one
+    * member, through its satisfactions in `items`: two written bodies, or, where none is written,
+    * two default bodies (a parent's and a child's that restates it). Their equivalence must be
+    * proved, which is not built yet. Reported at each satisfaction that gives one of the bodies.
+    */
+  private def twoBodies(s: TyperState, d: Trees.SatisfiesDecl, items: List[Tree]): TyperState =
+    val bodies = items.collect { case o: Trees.SatisfiesDecl if o.typeName == d.typeName => bodiesOf(s, o) }
+    def merged(key: (SymbolId, List[Type])) =
+      val written = bodies.flatMap(_._1.get(key)).distinct
+      if written.nonEmpty then written else bodies.flatMap(_._2.getOrElse(key, Nil)).distinct.sorted
+    val (mine, defaults) = bodiesOf(s, d)
+    (mine.keySet ++ defaults.keySet).toList.sortBy(_._1.toInt).foldLeft(s) { (si, key) =>
+      merged(key) match
+        case all @ (_ :: _ :: _) =>
+          val m = si.symbols(key._1)
+          si.error(
+            DiagCode.E068,
+            d.span,
+            s"${d.typeName} gets ${all.size} bodies for ${si.symbols(m.owner).name}.${m.name}: ${all.mkString(", ")}; " +
+              "a proof that they are equivalent is required, which is not built yet",
+            Some(s"keep one body for ${m.name}")
+          )
+        case _ => si
     }
+
+  /** The bodies satisfaction `d` gives the members of its capability, each by its identity and its
+    * capability's arguments there (one capability at two instantiations is two members, Rule 6.2.d):
+    * the ones it writes, and the default bodies of the members its capability's chain reaches.
+    */
+  private def bodiesOf(
+      s: TyperState,
+      d: Trees.SatisfiesDecl
+  ): (Map[(SymbolId, List[Type]), String], Map[(SymbolId, List[Type]), List[String]]) =
+    instance(s, d).fold((Map.empty, Map.empty)) { (c, args) =>
+      val outer = s.symbols.typeParamsOf(c).zip(args).toMap
+      def key(e: MemberEntry) =
+        val at = e.written.fold(args)(_.map(_.substituted(outer))).take(s.symbols.typeParamsOf(e.cap).size)
+        (s.members.identity(e.member.id), at)
+      val here = s"the body in `${d.typeName} satisfies ${s.symbols(c).name}`"
+      val defaults = MemberTables.table(s.symbols, c).values.flatMap(_.values.flatten).toList
+        .filter(e => s.symbols.hasDefault(e.member.id)).groupBy(key)
+        .view.mapValues(_.map(e => s"the default of ${s.symbols(e.cap).name}.${e.member.name}").distinct).toMap
+      (writtenEntries(s, d, c).map(key(_) -> here).toMap, defaults)
+    }
+
+  /** The capability `d` satisfies and the arguments it writes, the type's parameters in scope. */
+  private def instance(s: TyperState, d: Trees.SatisfiesDecl): Option[(SymbolId, List[Type])] =
+    d.capRef match
+      case Trees.CapRef(name, ofArg, span) =>
+        val params =
+          s.symbols.dataNamed(d.typeName).toList.flatMap(s.symbols.typeParamsOf).map(p => s.symbols(p).name -> p)
+        Namer.translate(
+          s.symbols,
+          List(params.toMap, s.symbols.scope),
+          SymbolId.Root,
+          Trees.TypeRef(name, ofArg, span)
+        ) match
+          case (_, Type.CapRef(c, args), _) => Some(c -> args)
+          case _                            => None
+      case _ => None

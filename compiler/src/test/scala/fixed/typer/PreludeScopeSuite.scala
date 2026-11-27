@@ -36,18 +36,18 @@ class PreludeScopeSuite extends munit.FunSuite, TyperTestSupport:
       List((DiagCode.T010, code.indexOf("Box satisfies Show"), "Box does not satisfy Show: missing show"))
     )
 
-  test("a member of the program's capability shadows the prelude's member of the same name"):
-    val (tree, table, s) =
-      typed(
-        "cap Show:\n    fn show -> String\nu64 satisfies Show:\n    fn show = \"mine\"\nfn f(x: u64) -> String = x.show()\n"
-      )
-    assertEquals(s.diags, Nil)
-    val call = tree match
-      case Trees.CompilationUnit(items, _) => items.collectFirst { case f: Trees.FnDecl if f.name == "f" => f.body.get }
-      case _                               => None
-    s.types.resolution(call.get) match
-      case Some(Resolution.CapMember(cap, _)) => assertEquals(cap, table.scope("Show"))
-      case other                              => fail(s"resolved to $other")
+  test("a member of the program's capability and the prelude's member of its name are two members: E067"):
+    val code =
+      "cap Show:\n    fn show -> String\nu64 satisfies Show:\n    fn show = \"mine\"\nfn f(x: u64) -> String = x.show()\n"
+    val (_, _, s) = typed(code)
+    assertEquals(
+      s.diags.map(d => (d.code, d.span.start, d.message)),
+      List((
+        DiagCode.E067,
+        code.indexOf("x.show()"),
+        "`show` names 2 members here, and the arguments do not choose between them: prelude.Show.show, Show.show"
+      ))
+    )
 
   test("a member of the program's capability on an unbounded parameter asks for the program's bound"):
     /** `own` declares the program's `Show`, which has `show` itself or through `extends`. */
@@ -83,7 +83,7 @@ class PreludeScopeSuite extends munit.FunSuite, TyperTestSupport:
   test("a program's satisfier of the prelude's Optional leaves the prelude's own Optional.some unambiguous"):
     val (_, _, s) = typed(
       "data Opt2 of A:\n    Yes(v: A)\n    No\nOpt2 satisfies Optional:\n    Yes as some\n    No as none\n" +
-        "    fn foldRight(init: R, f: (Part, R) -> R) = init\n    fn find(pred: Part -> bool) = self\n"
+        "Opt2 satisfies Folding:\n    fn fold(init: R, f: (R, Part) -> R) = init\n    fn foldRight(init: R, f: (Part, R) -> R) = init\n    fn find(pred: Part -> bool) = self\n"
     )
     assertEquals(s.diags, Nil)
 
