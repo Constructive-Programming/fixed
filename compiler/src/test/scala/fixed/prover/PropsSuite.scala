@@ -310,6 +310,19 @@ class PropsSuite extends munit.FunSuite:
       case _: Result.Open => ()
       case other          => fail(s"TaskQueue.push was read as Stack.push: $other")
 
+  test("Rule 6.2.f: a prop follows the member through an alias, not its local name"):
+    val code = "cap Sized:\n    fn size -> u8\n    assume prop small: forall (x: Self) -> x.size <= 10\n" +
+      "cap C extends {Sized size -> count}:\n    prop viaAlias: forall (x: Self) -> x.count <= 20\n" +
+      "fn main() -> () = ()\n"
+    val unit = compileCode(code)
+    assert(unit.props.find(_.name == "C.viaAlias").exists(v => isProved(v.result)), unit.props)
+    assertEquals(unit.props.find(_.name == "C.viaAlias").map(_.premises), Some(List("Sized.small")))
+    val excluded = compileCode(code.replace("{Sized size -> count}", "{Sized -size}").replace("x.count", "x.size"))
+    assertEquals(
+      excluded.diagnostics.map(d => (d.code, d.message)),
+      List((DiagCode.T001, "not found: member size of is C"))
+    )
+
   test("Rule 6.2.d: one member at two instantiations is two functions to the prover"):
     val code = "cap Holder of A:\n    fn put(a: A) -> u8\ncap Checked extends Holder of u8 + Holder of u16:\n" +
       "    prop two: forall (x: Self, a: u8, b: u16) suchThat a == 1 && b == 1 -> x.put(a) == x.put(b)\n" +

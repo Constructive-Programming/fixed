@@ -18,8 +18,15 @@ final class MemberTables private (symbols: SymbolTable):
   private val built = scala.collection.mutable.HashMap.empty[Int, Map[SymKind, Map[String, List[MemberEntry]]]]
 
   def lookup(cap: SymbolId, kind: SymKind, name: String): List[MemberEntry] =
+    tableOf(cap).get(kind).flatMap(_.get(name)).getOrElse(Nil)
+
+  /** The names of the members of `cap`'s chain as `cap` names them, of `kind` or of both kinds. */
+  def names(cap: SymbolId, kind: Option[SymKind] = None): Set[String] =
+    tableOf(cap).collect { case (k, byName) if kind.forall(_ == k) => byName.keySet }.flatten.toSet
+
+  private def tableOf(cap: SymbolId): Map[SymKind, Map[String, List[MemberEntry]]] =
     val cache = if symbols(cap).owner == SymbolId.Prelude then MemberTables.stdlib else built
-    cache.getOrElseUpdate(cap.toInt, MemberTables.table(symbols, cap)).get(kind).flatMap(_.get(name)).getOrElse(Nil)
+    cache.getOrElseUpdate(cap.toInt, MemberTables.table(symbols, cap))
 
   private val closures = scala.collection.mutable.HashMap.empty[Int, BitSet]
 
@@ -51,15 +58,39 @@ object MemberTables:
   /** Stdlib capabilities have the same ids and signatures in every unit (indexed once). */
   private val stdlib = scala.collection.concurrent.TrieMap.empty[Int, Map[SymKind, Map[String, List[MemberEntry]]]]
 
+  /** The members of `root`'s chain by kind and by the name they have from `root`: a block in an
+    * `extends` clause renames or excludes them (Rule 6.2.f).
+    */
   private[typer] def table(symbols: SymbolTable, root: SymbolId): Map[SymKind, Map[String, List[MemberEntry]]] =
-    reached(symbols, root, None, BitSet.empty)
-      .flatMap { case (cap, written) =>
-        methods(symbols, cap).map(m => MemberEntry(cap, written, m))
-      }
-      .groupBy(_.member.kind)
-      .view
-      .mapValues(_.groupBy(_.member.name))
-      .toMap
+    named(symbols, root).groupBy(_._2.member.kind).view.mapValues(_.groupMap(_._1)(_._2)).toMap
+
+  /** Each member `cap`'s chain reaches, own first, then supers depth first, under its name from `cap`. */
+  private def named(symbols: SymbolTable, cap: SymbolId): List[(String, MemberEntry)] =
+    walk(symbols, cap, None, BitSet.empty)((c, w) =>
+      methods(symbols, c).map(m => m.name -> MemberEntry(c, w, m)).toList
+    ) {
+      (r, inner) =>
+        val members = inner.map(_._1).toSet
+        inner.flatMap((n, e) => r.names.local(n, members).map(_ -> e))
+    }
+
+  /** Over `cap`'s chain depth first: `here` at each capability (with its arguments in terms of the
+    * root's parameters), `through` at each `extends` summand over what its chain gave.
+    */
+  private def walk[A](symbols: SymbolTable, cap: SymbolId, written: Option[List[Type]], seen: BitSet)(
+      here: (SymbolId, Option[List[Type]]) => List[A]
+  )(through: (Type.CapRef, List[A]) => List[A]): List[A] =
+    val params = at(symbols, cap, written)
+    val ancestors = seen.incl(cap.toInt)
+    here(cap, written) ++ supers(symbols, cap).flatMap {
+      case r @ Type.CapRef(sup, args) if !ancestors.contains(sup.toInt) =>
+        through(r, walk(symbols, sup, Some(args.map(_.substituted(params))), ancestors)(here)(through))
+      case _ => Nil
+    }
+
+  /** Every member of `cap`'s chain, whatever its name there (a satisfaction defines them all). */
+  private[typer] def entries(symbols: SymbolTable, cap: SymbolId): List[MemberEntry] =
+    reached(symbols, cap, None, BitSet.empty).flatMap((c, w) => methods(symbols, c).map(MemberEntry(c, w, _)))
 
   /** The instance and static methods `cap` declares itself. */
   private[typer] def methods(symbols: SymbolTable, cap: SymbolId): Iterator[Denotation] =
@@ -70,13 +101,7 @@ object MemberTables:
     */
   private[fixed] def reached(symbols: SymbolTable, cap: SymbolId, written: Option[List[Type]], seen: BitSet)
       : List[(SymbolId, Option[List[Type]])] =
-    val here = at(symbols, cap, written)
-    val ancestors = seen.incl(cap.toInt)
-    (cap, written) :: supers(symbols, cap).flatMap {
-      case Type.CapRef(sup, args) if !ancestors.contains(sup.toInt) =>
-        reached(symbols, sup, Some(args.map(_.substituted(here))), ancestors)
-      case _ => Nil
-    }
+    walk(symbols, cap, written, seen)((c, w) => List(c -> w))((_, inner) => inner)
 
   /** The capabilities `cap` extends, aliases expanded. */
   private def supers(symbols: SymbolTable, cap: SymbolId): List[Type] =
@@ -111,12 +136,13 @@ object MemberTables:
             signature(symbols, p, at) != signature(symbols, m, Map.empty) => p
     }.distinct
 
-  /** The members of `m`'s name and kind its capability's chain reaches, with their parameters there. */
+  /** The members of `m`'s kind its capability's chain names as `m`, with their parameters there. */
   private def inherited(symbols: SymbolTable, m: Denotation): List[(Denotation, Map[SymbolId, Type])] =
     if symbols(m.owner).kind != SymKind.Cap then Nil
     else
-      reached(symbols, m.owner, None, BitSet.empty).tail.flatMap { (cap, written) =>
-        symbols.membersOf(cap).filter(p => p.name == m.name && p.kind == m.kind).map(_ -> at(symbols, cap, written))
+      named(symbols, m.owner).collect {
+        case (n, e) if e.cap != m.owner && n == m.name && e.member.kind == m.kind =>
+          e.member -> at(symbols, e.cap, e.written)
       }
 
   private def own(symbols: SymbolTable, m: Denotation): Type => Type = shape(symbols, m, Map.empty)

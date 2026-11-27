@@ -74,8 +74,10 @@ evaluated on the build-definition classpath.
   `tree-sitter tags` and symbol navigation.
 - `test/corpus/core.txt` — corpus cases for functions, caps/data,
   effects/handlers, and match/contextual keywords; `test/corpus/forms.txt` —
-  one-line member bodies, parenthesised patterns, an inline `if` branch, and
-  the tuple forms that are not tuples.
+  one-line member bodies, parenthesised patterns, an inline `if` branch, the
+  tuple forms that are not tuples, and a summand with a block
+  (`{TaskQueue pop -> popFront, -head}`, whose member names highlight as
+  methods; the lexical highlighters need nothing for it).
 
 `tree-sitter.json` records the schema-supported `highlights`, `locals`, and
 `tags`; folds, indents, and textobjects are discovered by filename in Neovim

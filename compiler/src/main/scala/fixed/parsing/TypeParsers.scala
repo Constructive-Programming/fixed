@@ -125,6 +125,7 @@ private[parsing] object TypeParsers:
     (s2, Trees.RefinementCall(nameTok.lexeme, args, span(nameTok.span, s2.current.span)))
 
   private[parsing] def parseCapBound(s: ParserState)(using Reporter): Parsed[Tree] = s.current.kind match
+    case TokenKind.LBrace     => parseAdaptedCap(s)
     case TokenKind.UpperIdent =>
       /** `Name(args)` — invocation of a parameterised type alias or
         * cap-generating function whose name happens to be uppercase.
@@ -142,6 +143,34 @@ private[parsing] object TypeParsers:
     case _ =>
       val (s1, sp) = s.errorSkip(DiagCode.P005, "a capability bound")
       (s1, Trees.Error(Nil, sp))
+
+  /** AdaptedCap ::= "{" CapRef ( AdaptItem ( "," AdaptItem )* ","? )? "}" (spec/syntax_grammar.ebnf). */
+  private def parseAdaptedCap(s0: ParserState)(using Reporter): Parsed[Tree] =
+    val start = s0.current.span
+    val (s1, cap) = parseCapRef(s0.advance)
+    val (s2, items) = parseDelimited(s1, TokenKind.RBrace, "}", asError)(parseAdaptItem)
+    val (s3, _) = expect(s2, TokenKind.RBrace, "`}` after the block")
+    (s3, Trees.AdaptedCap(cap, items, span(start, s3.current.span)))
+
+  /** AdaptItem ::= LOWER_IDENT "->" LOWER_IDENT | "-" LOWER_IDENT | "->" LOWER_IDENT */
+  private def parseAdaptItem(s0: ParserState)(using Reporter): Parsed[Tree] =
+    val start = s0.current.span
+    def item(s: ParserState, member: Option[String], rename: Option[String]) =
+      (s, Trees.AdaptItem(member, rename, span(start, s.current.span)))
+    s0.current.kind match
+      case TokenKind.Minus =>
+        val (s1, name) = expect(s0.advance, TokenKind.LowerIdent, "the member to exclude")
+        item(s1, Some(name.lexeme), None)
+      case TokenKind.Arrow =>
+        val (s1, name) = expect(s0.advance, TokenKind.LowerIdent, "the member's new name")
+        item(s1, None, Some(name.lexeme))
+      case TokenKind.LowerIdent =>
+        val (s1, _) = expect(s0.advance, TokenKind.Arrow, "`->` after the member")
+        val (s2, name) = expect(s1, TokenKind.LowerIdent, "the member's new name")
+        item(s2, Some(s0.current.lexeme), Some(name.lexeme))
+      case _ =>
+        val (s1, sp) = s0.errorSkip(DiagCode.P005, "a block item (`m -> n`, `-m` or `-> n`)")
+        (s1, Trees.Error(Nil, sp))
 
   private[parsing] def parseCapRef(s0: ParserState)(using Reporter): Parsed[Tree] =
     parseNamedRef(s0, "capability name")(Trees.CapRef.apply)

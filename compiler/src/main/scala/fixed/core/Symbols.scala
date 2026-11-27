@@ -234,11 +234,12 @@ extension (table: SymbolTable)
           case Type.TupleType(List(p))                                    => render(p)
           case other                                                      => render(other)
         s"$lhs -> ${render(r)}$row"
-      case Type.TupleType(elems)        => elems.map(render).mkString("(", ", ", ")")
-      case Type.IsBound(bounds)         => bounds.map(render).mkString("is ", " + ", "")
-      case Type.CapType(ret)            => ret.fold("cap")(r => s"cap of ${render(r)}")
-      case Type.TypeRef(sym, as)        => table(sym).name + args(as)
-      case Type.CapRef(sym, as)         => table(sym).name + args(as)
+      case Type.TupleType(elems)    => elems.map(render).mkString("(", ", ", ")")
+      case Type.IsBound(bounds)     => bounds.map(render).mkString("is ", " + ", "")
+      case Type.CapType(ret)        => ret.fold("cap")(r => s"cap of ${render(r)}")
+      case Type.TypeRef(sym, as)    => table(sym).name + args(as)
+      case c @ Type.CapRef(sym, as) =>
+        if c.names.isEmpty then table(sym).name + args(as) else s"{${table(sym).name}${args(as)} ${c.names.shown}}"
       case Type.SelfType(of)            => of.fold("Self")(o => s"Self of ${render(o)}")
       case Type.PartType                => "Part"
       case Type.RefinementType(g, vals) => vals.map(term).mkString(s"${table(g).name}(", ", ", ")")

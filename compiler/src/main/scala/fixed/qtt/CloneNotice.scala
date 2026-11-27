@@ -78,7 +78,7 @@ final private class Notices(unit: CompilationUnit):
     */
   private def cloneOf(t: Tree): Option[Trees.MethodCall] =
     t match
-      case m: Trees.MethodCall if m.method == "clone" && m.args.forall(_.isEmpty) && derived(m.receiver) =>
+      case m: Trees.MethodCall if m.args.forall(_.isEmpty) && derived(m.receiver) =>
         unit.resolutionOf(m).collect {
           case Resolution.CapMember(cap, _) if unit.symbols.preludeName(cap) == "Clone" => m
         }

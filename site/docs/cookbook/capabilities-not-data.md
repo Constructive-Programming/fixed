@@ -91,7 +91,20 @@ argument types count, never the type expected of the result. Where the
 arguments accept both members, the call is `error[E067]`, whose help
 names the ways out. One is a qualified call, which names the
 capability and passes the receiver first: `Stack.push(x, 1)` and
-`TaskQueue.push(x, 1)` are the two members, in code and in a `prop`. A child capability that declares a member of its
+`TaskQueue.push(x, 1)` are the two members, in code and in a `prop`.
+Another is a block in the bound, which renames or hides members
+through that bound only:
+
+```fixed
+fn f(x: is Stack + {TaskQueue push -> enqueue, -front}) -> u8 =
+    x.enqueue(9).top
+```
+
+Here `x.push` is `Stack.push`, `x.enqueue` is `TaskQueue.push`, and
+`front` has no name. The value still satisfies all of `TaskQueue` and
+passes where a `TaskQueue` is wanted. A block may stand wherever a sum
+does: in `extends`, and in a `type` alias. For a capability with one
+member, `{One -> single}` renames it. A child capability that declares a member of its
 parent's name with the same signature restates it, and the two are one
 member.
 

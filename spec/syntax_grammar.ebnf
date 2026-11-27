@@ -3,9 +3,21 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.17
+   Status:        DRAFT v0.4.18
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-11-24
+   Last revised:  2026-11-27
+
+   Refinements in v0.4.18
+   ----------------------
+   `CapBound` gains `AdaptedCap`, a summand with a block that renames
+   or excludes members of the capability (owner's decision of
+   2026-11-26, "The sum of capabilities", items 1 and 2;
+   spec/type_system.md Rule 6.2.f): `{TaskQueue pop -> popFront, -head}`.
+   The capability comes first, then items separated by commas: `m -> n`
+   (an alias), `-m` (an exclusion) and `-> n` (the alias of a
+   capability's one member). A block is a summand wherever a sum of
+   capabilities is written: a bound, `extends`, a `type` alias. The
+   merge item `m == Other.m` is decided and not in the grammar yet.
 
    Refinements in v0.4.17
    ----------------------
@@ -864,8 +876,24 @@ CapBoundChain
 
 CapBound
     = CapRef
+    | AdaptedCap
     | RefinementCall
     | PrimitiveType
+    ;
+
+(* v0.4.18. A summand with a block (spec/type_system.md Rule 6.2.f).
+   `{C m -> n}` names member `m` of `C` `n` through this bound, and `m`
+   no longer names it; `{C -m}` leaves `m` without a name there; `{C -> n}`
+   is `{C c -> n}` for a `C` whose one member is `c`. The type still
+   satisfies all of `C`, and the bound set is that of `C` alone. *)
+AdaptedCap
+    = "{" CapRef ( AdaptItem ( "," AdaptItem )* ","? )? "}"
+    ;
+
+AdaptItem
+    = LOWER_IDENT "->" LOWER_IDENT
+    | "-" LOWER_IDENT
+    | "->" LOWER_IDENT
     ;
 
 CapRef

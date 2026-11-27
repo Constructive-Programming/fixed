@@ -140,7 +140,7 @@ final case class TyperState(
     */
   def finish: TyperState =
     val wellFormed = symbols.written.reverse.foldLeft(Ranges.settle(this)) { case (si, (t, span)) =>
-      Satisfaction.checkWritten(si, t, span)
+      Declarations.block(Satisfaction.checkWritten(si, t, span), t)
     }
     val rows = wellFormed.rowChecks.reverse.foldLeft(wellFormed)(Effects.discharge)
     val adopted = obligations.reverse.foldLeft(rows) { case (si, (value, bound, _)) =>
@@ -501,10 +501,10 @@ object Typer:
       applyArgs(sj, member, t.args, t.span)(using Ranges.elementArg(sj, resolved, c.origin, t))
     val (winner, (s2, result)) = choose(s1, candidates, t.span)(attempt)
     val s3 = winner.origin match
-      case Resolution.CapMember(cap, _) if Members.autoDerivedCap(s2, t.method).contains(cap) =>
+      case Resolution.CapMember(cap, m) if Members.autoDerivedCap(s2, s2.symbols(m).name).contains(cap) =>
         requireBound(s2, memberBound(resolved, t, cap))
-      case Resolution.CapMember(cap, _) => Ranges.member(s2, cap, resolved, t)
-      case _                            => s2
+      case Resolution.CapMember(_, m) => Ranges.member(s2, m, resolved, t)
+      case _                          => s2
     val recorded = s3.types.resolved(t, winner.origin).instantiated(t, winner.at)
     (Ranges.mapped(s3.copy(types = recorded), resolved, winner.origin, t), result)
 
@@ -592,7 +592,7 @@ object Typer:
   private def ambiguous(s: TyperState, cs: List[Members.Candidate], span: Span): TyperState =
     val (name, first) = (cs.head.called, cs.head.cap)
     val caps = cs.map(_.cap.takeWhile(_ != ' '))
-    val block = s"rename one in a block of the bound (`{$first $name -> other}`)"
+    val block = s"rename one in a block of the bound (`{$first ${cs.head.member} -> other}`)"
     val hint =
       if caps.distinct.sizeIs == cs.size then
         val qualified = caps.map(c => s"`$c.$name(x, …)`").mkString(" or ")

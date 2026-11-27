@@ -439,10 +439,27 @@ const types = {
     prec.left(seq($.cap_bound, repeat(seq('+', $.cap_bound)))),
   cap_bound: $ =>
     choice(
+      $.adapted_cap,
       $.refinement_call,
       prec.left(seq($.type_identifier, 'of', $.of_args)),
       $.type_identifier,
       $.primitive_type
+    ),
+  // A summand with a block: `{TaskQueue pop -> popFront, -head}`
+  // (spec/syntax_grammar.ebnf AdaptedCap).
+  adapted_cap: $ =>
+    seq(
+      '{',
+      $.type_identifier,
+      optional(seq('of', $.of_args)),
+      optional(seq(commaSep1($.adapt_item), optional(','))),
+      '}'
+    ),
+  adapt_item: $ =>
+    choice(
+      seq(field('member', $.identifier), '->', field('name', $.identifier)),
+      seq('-', field('member', $.identifier)),
+      seq('->', field('name', $.identifier))
     ),
   refinement_call: $ =>
     prec(1, seq(choice($.identifier, $.type_identifier), '(', optional($.args), ')')),

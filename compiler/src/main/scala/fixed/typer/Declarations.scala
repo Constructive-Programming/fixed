@@ -21,6 +21,27 @@ object Declarations:
       case (si, _)                 => si
     }
 
+  /** The items of a block written on capability reference `t` (Rule 6.2.f): each names a member of
+    * the capability (`T001`), the short form `-> n` one with one member (`T001`), and no member is
+    * named twice (`T003`).
+    */
+  def block(s: TyperState, t: Type): TyperState =
+    t match
+      case r @ Type.CapRef(cap, _) if !r.names.isEmpty =>
+        val members = s.members.names(cap)
+        val name = s.symbols(cap).name
+        r.names.items.foldLeft((s, Set.empty[String])) { case ((si, seen), item) =>
+          item.target(members) match
+            case None =>
+              val msg =
+                s"`-> ${item.rename.getOrElse("")}` renames the one member of a capability, and $name has ${members.size}"
+              (si.error(DiagCode.T001, item.span, msg), seen)
+            case Some(m) if !members(m) => (si.error(DiagCode.T001, item.span, s"`$m` is not a member of $name"), seen)
+            case Some(m) if seen(m) => (si.error(DiagCode.T003, item.span, s"`$m` is named twice in this block"), seen)
+            case Some(m)            => (si, seen + m)
+        }._1
+      case _ => s
+
   /** `E066` (Rule 8.4.c) for each of the program's satisfactions of a pair that already has one, built in
     * ([[provided]]) or declared by the prelude: it must be named, and named satisfactions are not built.
     * Returns the other items, which [[check]] then checks.
@@ -108,7 +129,6 @@ object Declarations:
     */
   private def undefined(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): List[String] =
     val data = s.symbols.dataNamed(d.typeName)
-    val bodies = d.mappings.collect { case fn: Trees.FnLike if fn.body.isDefined => fn.name }.toSet
     val self = data.fold(Type.PrimType(d.typeName))(Type.TypeRef(_, Nil))
     val own = s.symbols.satisfactionsOf(self).collect { case Type.CapRef(c, _) => c }.toSet
     val builtin = data.isEmpty || data == s.symbols.prelude.get("String")
@@ -119,16 +139,18 @@ object Declarations:
       val root = s.symbols(s.members.identity(m.id)).owner
       root != cap && own(root)
     val written = writtenEntries(s, d, cap).map(e => s.members.identity(e.member.id)).toSet
-    def defined(m: Denotation) = written(s.members.identity(m.id)) || bodies(m.name) && !shared(m) ||
-      s.symbols.hasDefault(m.id) || data.exists(Satisfaction.derives(s, _, m))
+    def defined(m: Denotation) = written(s.members.identity(m.id)) || s.symbols.hasDefault(m.id) ||
+      data.exists(Satisfaction.derives(s, _, m))
 
-    /** A name several members of the chain answer to: a body defines only the one it binds to. */
-    def shared(m: Denotation) =
-      s.members.lookup(cap, m.kind, m.name).map(e => s.members.identity(e.member.id)).distinct.sizeIs > 1
-    MemberTables.table(s.symbols, cap).values.flatMap(_.values.flatten).toList
+    /** A member by the name `cap` gives it, else, where a block excludes it there, as `Cap.member`. */
+    val local = MemberTables.table(s.symbols, cap).values.flatMap(_.toList).flatMap((n, es) =>
+      es.map(e => s.members.identity(e.member.id) -> n)
+    ).toMap
+    def shown(m: Denotation) = local.getOrElse(s.members.identity(m.id), s"${s.symbols(m.owner).name}.${m.name}")
+    MemberTables.entries(s.symbols, cap)
       .filter(e => needed(e.cap) && (e.member.kind == SymKind.Method || e.cap != cap))
       .map(_.member).filterNot(restatedElsewhere).distinctBy(m => s.members.identity(m.id))
-      .filterNot(defined).map(_.name).distinct.sorted
+      .filterNot(defined).map(shown).distinct.sorted
 
   /** The members of `cap` that `d`'s bodies define ([[MemberTables.definedBy]]). */
   private def writtenEntries(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): List[MemberEntry] =
@@ -408,7 +430,7 @@ object Declarations:
         val at = e.written.fold(args)(_.map(_.substituted(outer))).take(s.symbols.typeParamsOf(e.cap).size)
         (s.members.identity(e.member.id), at)
       val here = s"the body in `${d.typeName} satisfies ${s.symbols(c).name}`"
-      val defaults = MemberTables.table(s.symbols, c).values.flatMap(_.values.flatten).toList
+      val defaults = MemberTables.entries(s.symbols, c)
         .filter(e => s.symbols.hasDefault(e.member.id)).groupBy(key)
         .view.mapValues(_.map(e => s"the default of ${s.symbols(e.cap).name}.${e.member.name}").distinct).toMap
       (writtenEntries(s, d, c).map(key(_) -> here).toMap, defaults)

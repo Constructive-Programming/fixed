@@ -169,3 +169,37 @@ fn f(x: bool) -> bool = !if x: false else: true
           (block_tail
             (postfix_expression
               (boolean))))))))
+
+==================
+A summand with a block
+==================
+
+fn f(x: is Stack + {TaskQueue pop -> popFront, -head, -> one}) -> u8 = 0
+
+---
+
+(source_file
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (is_bound
+          (cap_bound_chain
+            (cap_bound
+              (type_identifier))))
+        (cap_bound
+          (adapted_cap
+            (type_identifier)
+            (adapt_item
+              (identifier)
+              (identifier))
+            (adapt_item
+              (identifier))
+            (adapt_item
+              (identifier))))))
+    (primitive_type
+      (identifier))
+    (block_tail
+      (postfix_expression
+        (number)))))

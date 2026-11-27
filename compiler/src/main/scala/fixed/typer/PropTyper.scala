@@ -199,11 +199,9 @@ object PropTyper:
     case Type.ArrowType(Type.TupleType(Nil), ret, _) => ret
     case other                                       => other
 
-  /** The method names of `cap` and everything it `extends`. */
+  /** The method names of `cap` and everything it `extends`, as `cap` names them (Rule 6.2.f). */
   private def methodNames(s: TyperState, cap: SymbolId): List[String] =
-    s.members.closure(cap).toList.flatMap { c =>
-      s.symbols.membersOf(SymbolId(c)).filter(_.kind == SymKind.Method).map(_.name)
-    }
+    s.members.names(cap, Some(SymKind.Method)).toList.sorted
 
   /** The capabilities `self` is bounded by, directly or through its type's. */
   private def capsOf(s: TyperState, self: Type): List[SymbolId] =

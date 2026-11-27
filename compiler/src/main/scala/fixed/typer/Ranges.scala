@@ -133,18 +133,20 @@ object Ranges:
     * variable is noted as [[operation]] notes one, and has the row of a float's member where the
     * round before solved it to a float.
     */
-  def member(s: TyperState, cap: SymbolId, recv: Type, t: Trees.MethodCall): TyperState =
+  def member(s: TyperState, member: SymbolId, recv: Type, t: Trees.MethodCall): TyperState =
     recv match
       case Type.TypeVar(_) =>
         val solved = if s.lateFloats(t.span) then f64 else recv
-        memberRow(s.copy(openOps = (t.span, recv) :: s.openOps), cap, solved, t)
-      case _ => memberRow(s, cap, recv, t)
+        memberRow(s.copy(openOps = (t.span, recv) :: s.openOps), member, solved, t)
+      case _ => memberRow(s, member, recv, t)
 
-  private def memberRow(s: TyperState, cap: SymbolId, recv: Type, t: Trees.MethodCall): TyperState =
-    val dropped = (s.symbols.preludeName(cap), recv) match
+  /** The row of `t`, a call of capability member `member` (by its own name, whatever name the call uses). */
+  private def memberRow(s: TyperState, member: SymbolId, recv: Type, t: Trees.MethodCall): TyperState =
+    val name = s.symbols(member).name
+    val dropped = (s.symbols.preludeName(s.symbols(member).owner), recv) match
       case ("Numeric", Type.PrimType("f32" | "f64")) => List("Overflow", "DivideByZero")
-      case ("Numeric", Type.PrimType(u)) if u.startsWith("u") && Set("div", "rem")(t.method) => List("Overflow")
-      case ("Sequencing", _) if isList(s, recv) && t.method == "length"                      =>
+      case ("Numeric", Type.PrimType(u)) if u.startsWith("u") && Set("div", "rem")(name) => List("Overflow")
+      case ("Sequencing", _) if isList(s, recv) && name == "length"                      =>
         List("Overflow")
       case _ => Nil
     val gone = dropped.flatMap(s.symbols.prelude.get)

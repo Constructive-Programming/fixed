@@ -40,6 +40,8 @@
 (satisfies_decl cap: (type_identifier) @type)
 (satisfies_decl subject: (satisfies_subject (type_identifier) @type))
 (satisfies_mapping method: (identifier) @function.method)
+(adapt_item member: (identifier) @function.method)
+(adapt_item name: (identifier) @function.method)
 (variant name: (type_identifier) @constructor)
 
 ; Imports

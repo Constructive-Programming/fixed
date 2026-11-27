@@ -179,8 +179,18 @@ object Namer:
 
           /** Its type parameters name themselves in the capability's arguments: `Parsed satisfies Result of (String, A)`. */
           val params = data.toList.flatMap(ci.table.typeParamsOf)
-          val (ci1, cap) =
-            capBound(params.foldLeft(ci.reservedName(typeName, span))((c, p) => c.bind(c.table(p).name, p)), capRef)
+          val scoped = params.foldLeft(ci.reservedName(typeName, span))((c, p) => c.bind(c.table(p).name, p))
+          val (ci1, cap) = capRef match
+            case a: Trees.AdaptedCap =>
+              (
+                scoped.error(
+                  DiagCode.T005,
+                  a.span,
+                  "a block names members through a bound; `satisfies` names the capability"
+                ),
+                None
+              )
+            case _ => capBound(scoped, capRef)
           val self = data.fold(Type.PrimType(typeName))(Type.TypeRef(_, Nil))
           val withCtors = cap match
             case Some(Type.CapRef(c, _)) =>
@@ -202,6 +212,7 @@ object Namer:
           /** An alias names a refined type without establishing it: `E107` is for the places a value meets it. */
           rhs match
             case Trees.IsBound(caps, _) => bound(ci1, caps)
+            case a: Trees.AdaptedCap    => bound(ci1, List(a))
             case _                      => typeOf(ci1, rhs)
         case _ => (ci, Type.UnitType)
     }
@@ -283,14 +294,14 @@ object Namer:
   private def capSignature(c: Ctx, cap: Trees.CapDecl): (Ctx, Type) =
     val (c1, _) = ofParams(c, cap.ofParams)
     val (c2, _) = mapAccum(c1, cap.valueParams)(valueParam(_, _))
-    val (c3, supers) = mapAccum(c2, cap.extendsList)(capBound)
+    val (c3, supers) = capBounds(c2, cap.extendsList)
     val c4 = cap.body.foldLeft(c3) { (ci, item) =>
       item match
         case m: Trees.InstanceMethod => withDefault(member(ci, m, SymKind.Method), m)
         case m: Trees.StaticMethod   => withDefault(member(ci, m, SymKind.StaticMethod), m)
         case _                       => ci
     }
-    (c4, Type.IsBound(supers.flatten))
+    (c4, Type.IsBound(supers))
 
   /** A capability member with a body is a default: a satisfaction need not define it (Rule 6.1). */
   private def withDefault(entered: (Ctx, SymbolId), m: Trees.FnLike): Ctx =
@@ -377,8 +388,8 @@ object Namer:
             val (c2, id) = introduce(c1, name, Nil, span)
             (c2, Type.TypeRef(id, args))
       case Trees.NamedAlias(name, caps, span) =>
-        val (c1, bounds) = mapAccum(c, caps)(capBound)
-        val (c2, id) = introduce(unestablished(c1, bounds.flatten, span), name, bounds.flatten, span)
+        val (c1, bounds) = capBounds(c, caps)
+        val (c2, id) = introduce(unestablished(c1, bounds, span), name, bounds, span)
         (c2, Type.TypeRef(id, Nil))
       case Trees.IsBound(caps, span) =>
         val (c1, t) = bound(c, caps)
@@ -441,8 +452,8 @@ object Namer:
         val (c1, ty) = typeOf(c, t)
         (c1, List(ty))
 
-  /** A resolved name: a cap becomes `CapRef`, anything else `TypeRef`. */
-  private def reference(c: Ctx, id: SymbolId, args: List[Type]): Type =
+  /** A resolved name: a cap becomes `CapRef`, with the block `names` written on it, anything else `TypeRef`. */
+  private def reference(c: Ctx, id: SymbolId, args: List[Type])(using names: Names): Type =
     if c.table(id).kind == SymKind.Cap then Type.CapRef(id, args) else Type.TypeRef(id, args)
 
   /** One entry of an `is` / `extends` / alias chain: a capability, a refinement call, a primitive or
@@ -450,10 +461,13 @@ object Namer:
     */
   private def capBound(c: Ctx, tree: Tree): (Ctx, Option[Type]) =
     tree match
-      case Trees.CapRef(name, ofArg, span) =>
-        val (c1, args) = typeArgs(c, ofArg)
-        val (c2, cap) = c1.resolve(name, span, "capability")(reference(c1, _, args))
-        (cap.fold(c2)(c2.wrote(_, span)), cap)
+      case ref: Trees.CapRef                                => capRef(c, ref, Names.none)
+      case Trees.AdaptedCap(ref: Trees.CapRef, items, span) =>
+        val names = Names(items.collect { case Trees.AdaptItem(m, n, at) => Names.Item(m, n, at) })
+        capRef(c, ref, names) match
+          case (c1, Some(Type.TypeRef(id, _))) =>
+            (c1.error(DiagCode.T005, span, s"a block of ${c1.table(id).name}, which is not a capability"), None)
+          case other => other
       case Trees.RefinementCall(name, args, span) =>
         val (c1, terms) = mapAccum(c, args)(symbolicTerm)
         c1.resolve(name, span, "capability generator")(Type.RefinementType(_, terms.flatten))
@@ -461,10 +475,39 @@ object Namer:
       case other                           =>
         (c.error(DiagCode.T005, other.span, "not a capability bound"), None)
 
+  /** `C of args` written with the block `names` (none outside one), recorded as written. */
+  private def capRef(c: Ctx, ref: Trees.CapRef, names: Names): (Ctx, Option[Type]) =
+    val (c1, args) = typeArgs(c, ref.ofArg)
+    val (c2, cap) = c1.resolve(ref.name, ref.span, "capability")(reference(c1, _, args)(using names))
+    (cap.fold(c2)(c2.wrote(_, ref.span)), cap)
+
   /** `is C + D` as written. */
   private def bound(c: Ctx, caps: List[Tree]): (Ctx, Type.IsBound) =
+    val (c1, bounds) = capBounds(c, caps)
+    (c1, Type.IsBound(bounds))
+
+  /** The entries of a sum as written, a capability written twice with a block on either reported. */
+  private def capBounds(c: Ctx, caps: List[Tree]): (Ctx, List[Type]) =
     val (c1, bounds) = mapAccum(c, caps)(capBound)
-    (c1, Type.IsBound(bounds.flatten))
+    (oneBlock(c1, bounds, caps), bounds.flatten)
+
+  /** `T003` where a sum writes one capability twice, with a block on either: they are one summand
+    * (Rule 6.2), whose names a single block states.
+    */
+  private def oneBlock(c: Ctx, bounds: List[Option[Type]], trees: List[Tree]): Ctx =
+    bounds.zip(trees).tails.foldLeft(c) {
+      case (ci, (Some(r: Type.CapRef), _) :: rest) =>
+        val twice =
+          rest.collectFirst { case (Some(o: Type.CapRef), at) if o == r && !(o.names.isEmpty && r.names.isEmpty) => at }
+        twice.fold(ci)(at =>
+          ci.error(
+            DiagCode.T003,
+            at.span,
+            s"${ci.table(r.sym).name} is written twice in this sum, with a block: write one"
+          )
+        )
+      case (ci, _) => ci
+    }
 
   /** `E107` for a refinement of an integer type where none is established yet: only a parameter of a top-level `fn`
     * has its refinement proved where a value meets it ([[refinedParam]]); elsewhere it would be taken on trust.

@@ -20,7 +20,9 @@ enum Type:
 
   /** A resolved data, type-alias, effect, import or type-variable reference. */
   case TypeRef(sym: SymbolId, args: List[Type])
-  case CapRef(sym: SymbolId, args: List[Type])
+
+  /** A capability at its arguments; `names`, its block (`{C m -> n, -k}`), is not part of its identity. */
+  case CapRef(sym: SymbolId, args: List[Type])(using val names: Names)
   case SelfType(of: Option[Type])
   case PartType
 
@@ -61,16 +63,53 @@ enum Type:
   /** This type with `f` applied to each of its children. */
   def mapChildren(f: Type => Type): Type =
     this match
-      case ArrowType(l, r, fx)  => ArrowType(f(l), f(r), if fx.effects.isEmpty then fx else fx.map(f))
-      case TupleType(ts)        => TupleType(ts.map(f))
-      case IsBound(bs)          => IsBound(bs.map(f))
-      case CapType(r)           => CapType(r.map(f))
-      case TypeRef(sym, args)   => TypeRef(sym, args.map(f))
-      case CapRef(sym, args)    => CapRef(sym, args.map(f))
-      case SelfType(of)         => SelfType(of.map(f))
-      case Layer(d, args, seed) => Layer(d, args.map(f), f(seed))
-      case AppliedVar(id, args) => AppliedVar(id, args.map(f))
-      case other                => other
+      case ArrowType(l, r, fx)   => ArrowType(f(l), f(r), if fx.effects.isEmpty then fx else fx.map(f))
+      case TupleType(ts)         => TupleType(ts.map(f))
+      case IsBound(bs)           => IsBound(bs.map(f))
+      case CapType(r)            => CapType(r.map(f))
+      case TypeRef(sym, args)    => TypeRef(sym, args.map(f))
+      case c @ CapRef(sym, args) => CapRef(sym, args.map(f))(using c.names)
+      case SelfType(of)          => SelfType(of.map(f))
+      case Layer(d, args, seed)  => Layer(d, args.map(f), f(seed))
+      case AppliedVar(id, args)  => AppliedVar(id, args.map(f))
+      case other                 => other
+
+/** The block of a summand of a sum of capabilities (`{TaskQueue pop -> popFront, -head}`,
+  * `spec/type_system.md` Rule 6.2.f): each item renames a member (`m -> n`), excludes it (`-m`),
+  * or renames the capability's one member (`-> n`). It changes names only.
+  */
+final case class Names(items: List[Names.Item]):
+  def isEmpty: Boolean = items.isEmpty
+
+  /** The name member `m` has through the block, among a summand whose members are named `members`;
+    * `None` where it is excluded.
+    */
+  def local(m: String, members: Set[String]): Option[String] =
+    items.find(_.target(members).contains(m)).fold(Some(m))(_.rename)
+
+  /** The members of such a summand that `name` names through the block. */
+  def sources(name: String, members: => Set[String]): List[String] =
+    if isEmpty then List(name)
+    else
+      val all = members
+      all.filter(local(_, all).contains(name)).toList.sorted
+
+  /** The block as written, after the capability's name. */
+  def shown: String = items.map(i =>
+    (i.member, i.rename) match
+      case (Some(m), Some(n)) => s"$m -> $n"
+      case (Some(m), None)    => s"-$m"
+      case (None, n)          => s"-> ${n.getOrElse("")}"
+  ).mkString(", ")
+
+object Names:
+  /** `m -> n`, `-m` (no rename) or `-> n` (no member: the capability's one). */
+  final case class Item(member: Option[String], rename: Option[String], span: fixed.util.Span):
+    /** The member the item names among `members`: its own, or the one member of the short form. */
+    def target(members: Set[String]): Option[String] =
+      member.orElse(members.headOption.filter(_ => members.sizeIs == 1))
+
+  given none: Names = Names(Nil)
 
 final case class EffectBound(sym: SymbolId, args: List[Type])
 

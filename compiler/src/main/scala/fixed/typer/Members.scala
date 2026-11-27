@@ -23,10 +23,10 @@ object Members:
   /** A member found by lookup, instantiated only when a call uses it; `origin` says where it came
     * from, for the backend (`Resolution`). `tier` orders what a data type has of its own before its
     * capabilities' members and those before its derived `fold`; `identity` is equal for two
-    * candidates that are one member (a capability's member at one instantiation, Rule 6.2). A
-    * capability's member also has `called`, the name it was found by, `cap`, its capability as a
-    * diagnostic shows it, and `at`, the capability's arguments and `Part` there where the receiver
-    * reaches the capability at two instantiations (Rule 6.2.d), so that the prover tells them apart.
+    * candidates that are one member (Rule 6.2). A capability's member also has `called`, the name
+    * it was found by, `cap` and `member`, as a diagnostic names them, and `at`, the capability's
+    * arguments and `Part` where the receiver reaches the capability at two instantiations (Rule
+    * 6.2.d), so that the prover tells them apart.
     */
   final case class Candidate(
       origin: Resolution,
@@ -35,16 +35,13 @@ object Members:
       identity: Matchable,
       called: String = "",
       cap: String = "",
+      member: String = "",
       at: List[Type] = Nil
   ):
     def apply(): (TyperState, Type) = run()
 
     /** The member as a diagnostic names it: `Stack.push`, `(Holder of u8).held`. */
-    def shown: String =
-      val member = origin match
-        case Resolution.CapMember(_, _) => called
-        case _                          => ""
-      if cap.contains(' ') then s"($cap).$member" else s"$cap.$member"
+    def shown: String = if cap.contains(' ') then s"($cap).$member" else s"$cap.$member"
 
   object Candidate:
     val Own = 0
@@ -54,12 +51,21 @@ object Members:
   private val numericPrims = Set("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64")
 
   /** The candidates of a qualified call `cap.name(x, …)` on a receiver of type `resolved`: the
-    * members `name` answers to on it that `cap`'s chain reaches (Rule 6.2.e).
+    * members of that name in `cap`'s chain on it, by `cap`'s names, whatever names a block in the
+    * receiver's bound gives them (Rule 6.2.e); else the auto-derived ones.
     */
   def qualified(s: TyperState, resolved: Type, cap: SymbolId, name: String): List[Candidate] =
-    candidates(s, resolved, name).filter(_.origin match
-      case Resolution.CapMember(d, _) => s.members.closure(cap).contains(d.toInt)
-      case _                          => false)
+    val reaches = (c: Candidate) =>
+      c.origin match
+        case Resolution.CapMember(d, _) => s.members.closure(cap).contains(d.toInt)
+        case _                          => false
+    val unblocked = expandAliases(s.symbols, capabilities(s, resolved)).map {
+      case r: Type.CapRef => Type.CapRef(r.sym, r.args)
+      case other          => other
+    }
+    capMember(s, unblocked, resolved, name).filter(reaches) match
+      case Nil   => candidates(s, resolved, name).filter(reaches)
+      case found => found
 
   /** The static members `name` answers to on type `self` through its satisfactions: `u64.max`. */
   def satisfied(s: TyperState, self: Type, name: String): List[Candidate] =
@@ -124,9 +130,9 @@ object Members:
             TyperState.lenses.varBounds.modify(_.updated(n, bounds))(s1)
           case _ => s1
         go(withBounds, Type.TypeRef(id, args), sub, m1)
-      case Type.TypeRef(id, args)   => rebuild(args)(Type.TypeRef(id, _))
-      case Type.CapRef(id, args)    => rebuild(args)(Type.CapRef(id, _))
-      case Type.ArrowType(l, r, fx) =>
+      case Type.TypeRef(id, args)    => rebuild(args)(Type.TypeRef(id, _))
+      case c @ Type.CapRef(id, args) => rebuild(args)(Type.CapRef(id, _)(using c.names))
+      case Type.ArrowType(l, r, fx)  =>
         rebuild(l :: r :: fx.args)(xs => Type.ArrowType(xs.head, xs(1), fx.withArgs(xs.drop(2))))
       case Type.TupleType(ts)        => rebuild(ts)(Type.TupleType(_))
       case Type.IsBound(bs)          => rebuild(bs)(Type.IsBound(_))
@@ -205,33 +211,14 @@ object Members:
     val own: List[Candidate] = resolved match
       case Type.TupleType(ts) =>
         s.symbols.prelude.get("Tuple").toList.flatMap(t => candidates(s, Type.TypeRef(t, ts), name))
-      case t @ Type.TypeRef(id, args) =>
-        val d = s.symbols(id)
-        d.kind match
-          case SymKind.Data =>
-            /** Rule 7.4.c: a data type whose shape derives `Functor` has it without a declaration. */
-            val derivedFunctor =
-              s.symbols.prelude.get("Functor").filter(_ => functor(s.symbols, id)).map(Type.CapRef(_, Nil))
-            field(s, id, args, name).toList ++
-              capMember(s, (s.symbols.satisfactionsOf(t) ++ derivedFunctor).distinct, t, name) ++
-              Option.when((name == "fold" || name == "para") && s.symbols.variantsOf(id).nonEmpty) {
-                val para = name == "para"
-                val origin = Resolution.DerivedFold(id, para)
-                Candidate(origin, () => derivedFold(s, id, args, para), Candidate.Derived, origin)
-              }
-          case SymKind.TypeParam => capMember(s, boundsOf(s, id), t, name)
-          case _                 => Nil
-      case t @ Type.PrimType(_) =>
-        val numeric = if isNumeric(s, t) then s.symbols.prelude.get("Numeric").map(Type.CapRef(_, Nil)).toList else Nil
-        capMember(s, s.symbols.satisfactionsOf(t) ++ numeric, t, name)
-      case t @ Type.CapRef(_, _) => capMember(s, List(t), t, name)
-      case Type.IsBound(bs)      => capMember(s, bs, resolved, name)
-      case Type.TypeVar(id)      =>
-        /** A numeric literal not solved yet has `Numeric`'s members: `3.add(4)`. */
-        val numeric = s.symbols.prelude.get("Numeric").filter(_ => s.unifier.numericVars(id)).map(Type.CapRef(_, Nil))
-        capMember(s, s.unifier.boundsOf(id) ++ numeric, resolved, name)
-      case Type.AppliedVar(id, _) => capMember(s, s.unifier.boundsOf(id), resolved, name)
-      case _                      => Nil
+      case t @ Type.TypeRef(id, args) if s.symbols(id).kind == SymKind.Data =>
+        field(s, id, args, name).toList ++ capMember(s, capabilities(s, t), t, name) ++
+          Option.when((name == "fold" || name == "para") && s.symbols.variantsOf(id).nonEmpty) {
+            val para = name == "para"
+            val origin = Resolution.DerivedFold(id, para)
+            Candidate(origin, () => derivedFold(s, id, args, para), Candidate.Derived, origin)
+          }
+      case _ => capMember(s, capabilities(s, resolved), resolved, name)
     val data = resolved match
       case Type.TypeRef(id, _) => s.symbols(id).kind == SymKind.Data
       case _: Type.TupleType   => true
@@ -240,6 +227,27 @@ object Members:
       autoDerived.flatMap(s.symbols.prelude.get).filterNot(c => data && Satisfaction.onRequest(s, c))
     if own.nonEmpty || abstractType(s, resolved) then own
     else capMember(s, fallback.map(Type.CapRef(_, Nil)), resolved, name)
+
+  /** The capabilities whose members a receiver of type `resolved` has: a data type's satisfactions
+    * (and `Functor` where its shape derives it, Rule 7.4.c), a type parameter's or a bound's
+    * capabilities, a primitive's satisfactions and `Numeric`; a numeric literal not solved yet has
+    * `Numeric`'s (`3.add(4)`).
+    */
+  private def capabilities(s: TyperState, resolved: Type): List[Type] =
+    val numeric = s.symbols.prelude.get("Numeric").map(Type.CapRef(_, Nil)).toList
+    resolved match
+      case t @ Type.TypeRef(id, _) if s.symbols(id).kind == SymKind.Data =>
+        val derivedFunctor =
+          s.symbols.prelude.get("Functor").filter(_ => functor(s.symbols, id)).map(Type.CapRef(_, Nil))
+        (s.symbols.satisfactionsOf(t) ++ derivedFunctor).distinct
+      case Type.TypeRef(id, _) if s.symbols(id).kind == SymKind.TypeParam => boundsOf(s, id)
+      case t @ Type.PrimType(_)                                           =>
+        s.symbols.satisfactionsOf(t) ++ numeric.filter(_ => isNumeric(s, t))
+      case t @ Type.CapRef(_, _)  => List(t)
+      case Type.IsBound(bs)       => bs
+      case Type.TypeVar(id)       => s.unifier.boundsOf(id) ++ numeric.filter(_ => s.unifier.numericVars(id))
+      case Type.AppliedVar(id, _) => s.unifier.boundsOf(id)
+      case _                      => Nil
 
   /** A field of a single-variant data type, as a zero-argument member. */
   private def field(s: TyperState, data: SymbolId, args: List[Type], name: String): Option[Candidate] =
@@ -271,17 +279,21 @@ object Members:
     val recvArgs = recv match
       case Type.TypeRef(_, as) => as
       case _                   => Nil
-    val roots = expandAliases(s.symbols, caps).collect { case Type.CapRef(root, rootArgs) => (root, rootArgs) }
-    val found = roots.flatMap((root, rootArgs) =>
-      s.members.lookup(root, kind, name).map(e => e -> Reach(e.cap, e.written, root, rootArgs))
-    )
+    val summands = expandAliases(s.symbols, caps).collect { case r: Type.CapRef => r }
+
+    /** A block on the summand renames or excludes what its members are called here (Rule 6.2.f). */
+    val found = summands.flatMap { r =>
+      r.names.sources(name, s.members.names(r.sym)).flatMap(s.members.lookup(r.sym, kind, _)).map(e =>
+        e -> Reach(e.cap, e.written, r.sym, r.args)
+      )
+    }
     val visible = if s.inPrelude then found.filter((e, _) => s.symbols(e.cap).owner == SymbolId.Prelude) else found
     def instantiation(r: Reach) = arguments(s, r, recvArgs, partOverride)
 
     /** The instantiations of `cap` that `caps` reach, under any name. */
-    def instances(cap: SymbolId) = roots.flatMap((root, rootArgs) =>
-      MemberTables.reached(s.symbols, root, None, BitSet.empty).collect { case (`cap`, w) =>
-        instantiation(Reach(cap, w, root, rootArgs))._3
+    def instances(cap: SymbolId) = summands.flatMap(r =>
+      MemberTables.reached(s.symbols, r.sym, None, BitSet.empty).collect { case (`cap`, w) =>
+        instantiation(Reach(cap, w, r.sym, r.args))._3
       }
     ).distinct
     val candidates = visible.map { (e, r) =>
@@ -297,6 +309,7 @@ object Members:
         (s.members.identity(e.member.id), at),
         name,
         s.symbols.render(Type.CapRef(e.cap, shown)),
+        e.member.name,
         if instances(e.cap).sizeIs > 1 then at else Nil
       )
     }
@@ -336,8 +349,8 @@ object Members:
             expandAliases(
               symbols,
               parts.map {
-                case Type.CapRef(c, Nil) if args.nonEmpty => Type.CapRef(c, args)
-                case other                                => other
+                case r @ Type.CapRef(c, Nil) if args.nonEmpty => Type.CapRef(c, args)(using r.names)
+                case other                                    => other
               }
             )
           case _ => Nil

@@ -31,3 +31,25 @@ class CapabilitySumRunSuite extends munit.FunSuite, EmitHarness:
       "fn main() -> () with Console =\n    let (a, b) = both(Q.Q(1, 2))\n    Console.printLine(a.show())\n" +
       "    Console.printLine(b.show())\n    Console.printLine(TaskQueue.front(TaskQueue.push(Q.Q(1, 2), 5)).show())\n"
     check("qualified_calls", src, "7\n9\n5\n")
+
+  test("Rule 6.2.f: a member reached through an alias or a short form runs; an excluded one leaves the other"):
+    val src = header + "cap Stack:\n    fn push(v: u8) -> Self\n    fn top -> u8\n    fn depth -> u8\n" +
+      "cap TaskQueue:\n    fn push(v: u8) -> Self\n    fn front -> u8\n    fn depth -> u8\ncap One:\n    fn only -> u8\n" +
+      "data Q:\n    Q(a: u8, b: u8)\n" +
+      "Q satisfies Stack:\n    fn push(v: u8) = Q.Q(v, self.b)\n    fn top = self.a\n    fn depth = 1\n" +
+      "Q satisfies TaskQueue:\n    fn push(v: u8) = Q.Q(self.a, v)\n    fn front = self.b\n    fn depth = 2\n" +
+      "Q satisfies One:\n    fn only = 42\n" +
+      "fn both(x: T is Stack + {TaskQueue push -> enqueue, -depth}) -> (u8, (u8, u8)) =\n" +
+      "    (x.push(7).top, (x.enqueue(9).front, x.depth))\n" +
+      "fn short(x: T is {One -> single}) -> u8 = x.single\n" +
+      "fn main() -> () with Console =\n    let (a, (b, c)) = both(Q.Q(1, 2))\n    Console.printLine(a.show())\n" +
+      "    Console.printLine(b.show())\n    Console.printLine(c.show())\n    Console.printLine(short(Q.Q(1, 2)).show())\n"
+    check("blocks", src, "7\n9\n1\n42\n")
+
+  test("Rule 6.2.f: a prelude member through an alias, and a body written under an extends block's name, run"):
+    val src = header + "cap Sized:\n    fn size -> u8\ncap C extends {Sized size -> count}\ndata Q:\n    Q(n: u8)\n" +
+      "Q satisfies C:\n    fn count = self.n\nfn counted(x: T is C) -> u8 = x.count\nfn sized(x: T is Sized) -> u8 = x.size\n" +
+      "fn stripped(s: T is {Text trim -> strip}) -> T = s.strip\n" +
+      "fn main() -> () with Console =\n    Console.printLine(counted(Q.Q(3)).show())\n" +
+      "    Console.printLine(sized(Q.Q(4)).show())\n    Console.printLine(stripped(\"  a  \"))\n"
+    check("extends_block", src, "3\n4\na\n")

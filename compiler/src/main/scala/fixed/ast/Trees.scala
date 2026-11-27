@@ -404,6 +404,14 @@ object Trees:
   /** `C of A` — a capability reference. */
   final case class CapRef(name: String, ofArg: Option[Tree], span: Span) extends NamedRef
 
+  /** `{C items}` — a summand with a block that renames or excludes members of `cap` (a `CapRef`,
+    * spec/type_system.md Rule 6.2.f).
+    */
+  final case class AdaptedCap(cap: Tree, items: List[Tree], span: Span) extends Tree
+
+  /** One item of a block: `m -> n` (both), `-m` (no `rename`) or `-> n` (no `member`). */
+  final case class AdaptItem(member: Option[String], rename: Option[String], span: Span) extends Tree
+
   /** `E of A` — one effect in an `EffectRow` / `WithClause`. */
   final case class EffectBound(name: String, ofArg: Option[Tree], span: Span) extends NamedRef
 

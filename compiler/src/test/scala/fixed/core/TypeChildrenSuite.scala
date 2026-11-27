@@ -1,8 +1,5 @@
 package fixed.core
 
-import scala.compiletime.constValue
-import scala.deriving.Mirror
-
 import fixed.core.Type.*
 
 /** `Type.children` and `mapChildren` are written by hand: a derived plate costs more per walk
@@ -13,7 +10,16 @@ class TypeChildrenSuite extends munit.FunSuite:
   import TypeChildrenSuite.*
 
   test("the samples cover every case of Type"):
-    assertEquals(samples.map(_.ordinal).toSet, (0 until caseCount[Type]).toSet)
+    assertEquals(samples.map(_.ordinal).toSet, (0 until caseCount).toSet)
+    assertEquals(caseCount, samples.map(_.ordinal).max + 1, "the count is of cases, not of other members")
+
+  test("mapChildren keeps a capability's block, which equality does not see"):
+    val names = Names(List(Names.Item(Some("m"), Some("n"), fixed.util.Span(0, 1))))
+    val adapted = CapRef(sym, List(a))(using names)
+    adapted.mapChildren(wrap) match
+      case r: CapRef => assertEquals(r.names, names)
+      case other     => fail(s"expected a CapRef, got $other")
+    assertEquals(adapted, CapRef(sym, List(a)), "a block leaves the capability as it is")
 
   test("children lists every type in a case's fields, in field order"):
     samples.foreach(t => assertEquals(t.children, fieldTypes(t), t))
@@ -26,7 +32,12 @@ class TypeChildrenSuite extends munit.FunSuite:
     }
 
 object TypeChildrenSuite:
-  private inline def caseCount[T](using m: Mirror.SumOf[T]): Int = constValue[Tuple.Size[m.MirroredElemTypes]]
+  /** The cases of `Type`, by reflection (`CapRef`'s `using` clause leaves `Type` without a derived
+    * `Mirror`): a class for each case with fields, a field of the companion for each other.
+    */
+  private val caseCount: Int =
+    classOf[Type].getDeclaredClasses.count(!_.getName.endsWith("$")) +
+      Type.getClass.getDeclaredFields.count(_.getType == classOf[Type])
 
   private val wrap: Type => Type = t => TupleType(List(t))
 

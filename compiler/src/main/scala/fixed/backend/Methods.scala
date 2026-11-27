@@ -31,8 +31,8 @@ private[backend] trait Methods:
     */
   private def heapClone(m: Trees.MethodCall, recvType: Type, sc: Scope)(k: K): K =
     val clone = unit.resolutionOf(m).exists {
-      case Resolution.CapMember(cap, _) => symbols.preludeName(cap) == "Clone" && m.method == "clone"
-      case _                            => false
+      case Resolution.CapMember(cap, member) => symbols.preludeName(cap) == "Clone" && symbols(member).name == "clone"
+      case _                                 => false
     }
     if clone && dataOf(recvType).isDefined && !isStringType(recvType) && ctype(recvType, m.span).boxed then
       r => bind(Rhs.Call(Methods.cloneCell, List(r), runtime = true), m, sc)(k)
@@ -59,9 +59,10 @@ private[backend] trait Methods:
       case Some(Resolution.CapMember(_, member)) if hasBody(recvType, member, fromPrelude = false) =>
         bodyCall(m, member, sc)(k)
       case Some(Resolution.CapMember(cap, member)) =>
-        (symbols.preludeName(cap), m.method, args) match
-          case ("Text", "trim" | "trimAscii", Nil) =>
-            val f = if m.method == "trim" then "fx_str_trim" else "fx_str_trim_ascii"
+        /** The member by its own name, whatever name the call uses (a block renames it, Rule 6.2.f). */
+        (symbols.preludeName(cap), symbols(member).name, args) match
+          case ("Text", trim @ ("trim" | "trimAscii"), Nil) =>
+            val f = if trim == "trim" then "fx_str_trim" else "fx_str_trim_ascii"
             expr(m.receiver, sc)(r => bind(Rhs.Call(f, List(r), runtime = true), m, sc)(k))
           case ("Concat", "concat", List(arg)) =>
             expr(m.receiver, sc)(r =>
@@ -131,7 +132,7 @@ private[backend] trait Methods:
       case None    =>
         val witnesses = own.map(solved andThen witnessAtom)
         expr(m.receiver, sc)(r =>
-          all(args, sc)(as => tableCall(TableCall(recvType, d.owner, m.method, witnesses ++ (r :: as)), m, sc)(k))
+          all(args, sc)(as => tableCall(TableCall(recvType, d.owner, d.name, witnesses ++ (r :: as)), m, sc)(k))
         )
 
   /** `m`, a call of capability `member`, through its receiver type's `satisfies` body. */

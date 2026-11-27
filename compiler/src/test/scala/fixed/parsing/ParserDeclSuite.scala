@@ -522,3 +522,41 @@ class ParserDeclSuite extends FunSuite with ParserTestSupport:
       assertEquals(errorsAt(pr).count(_._1 == DiagCode.P001), expected.count(_._1 == DiagCode.P001), src)
       assertEquals(topItems(pr).lastOption.collect { case f: Trees.FnDecl => f.sig.name }, Some("after"), src)
     }
+
+  test("Rule 6.2.f: a block summand: the capability, then aliases, exclusions and the short form"):
+    single(parseClean("fn f(x: is Stack + {TaskQueue of u8 pop -> popFront, -head, -> one,}) -> u8 = 0\n")) match
+      case Trees.FnDecl(_, _, List(p), _, _, _, _) =>
+        p.typeAnn match
+          case Trees.IsBound(List(_, Trees.AdaptedCap(Trees.CapRef("TaskQueue", Some(_), _), items, _)), _) =>
+            assertEquals(
+              items.collect { case Trees.AdaptItem(m, n, _) => (m, n) },
+              List((Some("pop"), Some("popFront")), (Some("head"), None), (None, Some("one")))
+            )
+          case other => fail(s"expected a block summand, got $other")
+      case other => fail(s"expected one fn, got $other")
+    single(parseClean("type Q = {Stack push -> add}\n")) match
+      case Trees.TypeAlias(_, _, Trees.AdaptedCap(Trees.CapRef("Stack", None, _), List(item), _), _) =>
+        assertEquals(item, Trees.AdaptItem(Some("push"), Some("add"), item.span))
+      case other => fail(s"expected an alias of a block, got $other")
+    single(parseClean("cap Both extends Stack + {TaskQueue -head}\n")) match
+      case Trees.CapDecl(
+            _,
+            _,
+            _,
+            List(_, Trees.AdaptedCap(_, List(Trees.AdaptItem(Some("head"), None, _)), _)),
+            _,
+            _
+          ) => ()
+      case other => fail(s"expected a block in extends, got $other")
+
+  test("Rule 6.2.f: a malformed block is a parse error at the token that breaks it"):
+    val noName = "fn a(x: is {A m ->}) -> u8 = 0\n"
+    assertEquals(errorsAt(parseResult(noName)).headOption, Some((DiagCode.P001, noName.indexOf("})"))))
+    val noArrow = "fn b(x: is {A m n}) -> u8 = 0\n"
+    assertEquals(errorsAt(parseResult(noArrow)).headOption, Some((DiagCode.P001, noArrow.indexOf("n}"))))
+    val empty = "fn c(x: is {}) -> u8 = 0\n"
+    assertEquals(errorsAt(parseResult(empty)).headOption, Some((DiagCode.P001, empty.indexOf("}"))))
+    val comma = "fn d(x: is {A, -m}) -> u8 = 0\n"
+    assertEquals(errorsAt(parseResult(comma)).headOption, Some((DiagCode.P005, comma.indexOf(", -m"))))
+    val bareMinus = "fn e(x: is {A -}) -> u8 = 0\n"
+    assertEquals(errorsAt(parseResult(bareMinus)).headOption, Some((DiagCode.P001, bareMinus.indexOf("})"))))

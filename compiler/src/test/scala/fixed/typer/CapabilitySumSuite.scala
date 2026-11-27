@@ -287,3 +287,139 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
     def codesOf(code: String) = fixed.compileCode(code + "fn main() -> () = ()\n").diagnostics.map(_.code)
     assertEquals(codesOf("cap Sz:\n    fn a -> u64 = Sz.b(self)\n    fn b -> u64 = Sz.a(self)\n"), List(DiagCode.T028))
     assertEquals(codesOf("cap Sz:\n    fn a -> u64 = Sz.b(self)\n    fn b -> u64 = 1\n"), Nil, "no cycle")
+
+  private val blockCaps = "cap Stack:\n    fn push(v: u8) -> Self\n    fn top -> u8\n    fn depth -> u8\n" +
+    "cap TaskQueue:\n    fn push(v: u8) -> Self\n    fn front -> u8\n    fn depth -> u8\ncap One:\n    fn only -> u8\n"
+
+  test("Rule 6.2.f: an alias names the member anew, and the old name no longer names it"):
+    val alias = "is Stack + {TaskQueue push -> enqueue}"
+    val code = blockCaps + s"fn f(x: $alias) -> ($alias, $alias) = (x.push(1), x.enqueue(2))\n"
+    assertEquals(resolved(code), List("Stack.push", "TaskQueue.push"))
+    val old = blockCaps + "fn g(x: is {TaskQueue push -> enqueue}) -> is TaskQueue = x.push(1)\n"
+    assertEquals(
+      diags(old),
+      List((DiagCode.T001, old.indexOf("x.push"), "not found: member push of is {TaskQueue push -> enqueue}"))
+    )
+
+  test("Rule 6.2.f: an excluded member has no name, and the value still passes where the whole capability is wanted"):
+    val code = blockCaps + "fn whole(x: T is TaskQueue) -> u8 = x.depth\n" +
+      "fn f(x: is Stack + {TaskQueue -depth}) -> (u8, u8) = (x.depth, whole(x))\n"
+    assertEquals(resolved(code), List("TaskQueue.depth", "Stack.depth"))
+    val none = blockCaps + "fn g(x: is {TaskQueue -depth}) -> u8 = x.depth\n"
+    assertEquals(
+      diags(none),
+      List((DiagCode.T001, none.indexOf("x.depth"), "not found: member depth of is {TaskQueue -depth}"))
+    )
+
+  test("Rule 6.2.f: the short form names a capability's one member"):
+    assertEquals(resolved(blockCaps + "fn f(x: is {One -> single}) -> u8 = x.single\n"), List("One.only"))
+
+  test("Rule 6.2.f: a block in extends and in a type alias renames there, in either order of the sum"):
+    for sum <- List("Stack + {TaskQueue push -> enqueue}", "{TaskQueue push -> enqueue} + Stack") do
+      val viaExtends = blockCaps +
+        s"cap Both extends $sum\nfn f(x: is Both) -> (is Both, is Both) = (x.push(1), x.enqueue(2))\n"
+      assertEquals(resolved(viaExtends), List("Stack.push", "TaskQueue.push"), sum)
+      val viaAlias = blockCaps + s"type Both = $sum\nfn f(x: T is Both) -> (T, T) = (x.push(1), x.enqueue(2))\n"
+      assertEquals(resolved(viaAlias), List("Stack.push", "TaskQueue.push"), sum)
+
+  test("Rule 6.2.f: a block leaves the bound set as it is"):
+    val code = blockCaps + "fn whole(x: T is Stack + TaskQueue) -> u8 = Stack.top(x)\n" +
+      "fn f(x: is Stack + {TaskQueue push -> enqueue, -depth}) -> u8 = whole(x)\n"
+    assertEquals(codes(typedUnit(code)), Nil)
+
+  test("Rule 6.2.f: a block's items name members of the capability, the short form one with one, each once"):
+    def check(bound: String, at: String, code: DiagCode, msg: String) =
+      val src = blockCaps + s"fn f(x: is $bound) -> u8 = 0\n"
+      assertEquals(diags(src), List((code, src.indexOf(at), msg)), bound)
+    check("{TaskQueue nope -> x}", "nope -> x", DiagCode.T001, "`nope` is not a member of TaskQueue")
+    check(
+      "{TaskQueue -> one}",
+      "-> one",
+      DiagCode.T001,
+      "`-> one` renames the one member of a capability, and TaskQueue has 3"
+    )
+    check("{TaskQueue push -> a, -push}", "-push", DiagCode.T003, "`push` is named twice in this block")
+    val twice = blockCaps + "fn f(x: is TaskQueue + {TaskQueue -front}) -> u8 = 0\n"
+    assertEquals(
+      Namer.index(parsed(fixed.util.SourceFile.fromString("<unit>", twice)))._2.map(d =>
+        (d.code, d.span.start, d.message)
+      ),
+      List((
+        DiagCode.T003,
+        twice.indexOf("{TaskQueue -front}"),
+        "TaskQueue is written twice in this sum, with a block: write one"
+      ))
+    )
+
+  test("Rule 6.2.f: a block on one of two instantiations names its members apart"):
+    val code = "cap Holder of A:\n    fn held -> A\n" +
+      "fn f(x: is {Holder of u8 held -> h8} + Holder of String) -> (u8, String) = (x.h8, x.held)\n"
+    assertEquals(resolved(code), List("Holder.held[u8]", "Holder.held[String]"))
+
+  test("Rule 6.2.f: blocks compose through two extends levels, and a block survives an alias's arguments"):
+    val chain = blockCaps + "cap B extends {TaskQueue push -> enqueue}\ncap C extends {B enqueue -> add}\n"
+    assertEquals(resolved(chain + "fn f(x: is C) -> is C = x.add(1)\n"), List("TaskQueue.push"))
+    val old = chain + "fn g(x: is C) -> is C = x.enqueue(1)\n"
+    assertEquals(diags(old).map(d => (d._1, d._3)), List((DiagCode.T001, "not found: member enqueue of is C")))
+    val generic = "cap Holder of A:\n    fn held -> A\ntype H = {Holder held -> h}\nfn f(x: T is H of u8) -> u8 = x.h\n"
+    assertEquals(resolved(generic), List("Holder.held"))
+
+  test("Rule 6.2.f: a satisfaction writes bodies under the names its capability's extends block gives"):
+    val sized = "cap Sized:\n    fn size -> u8\ndata Q:\n    Q(n: u8)\n"
+    val renamed = sized + "cap C extends {Sized size -> count}\n"
+    assertEquals(codes(typedUnit(renamed + "Q satisfies C:\n    fn count = 3\n")), Nil)
+    val missing = renamed + "Q satisfies C\n"
+    assertEquals(diags(missing).map(d => (d._1, d._3)), List((DiagCode.T010, "Q does not satisfy C: missing count")))
+    val oldName = renamed + "Q satisfies C:\n    fn count = 3\n    fn size = 3\n"
+    assertEquals(diags(oldName).map(d => (d._1, d._3)), List((DiagCode.T014, "C has no member size")))
+    val excluded = sized + "cap C extends {Sized -size}\n"
+    assertEquals(
+      diags(excluded + "Q satisfies C\n").map(d => (d._1, d._3)),
+      List((DiagCode.T010, "Q does not satisfy C: missing Sized.size")),
+      "an excluded member is still required"
+    )
+    assertEquals(codes(typedUnit(excluded + "Q satisfies Sized:\n    fn size = 1\nQ satisfies C\n")), Nil)
+    val restated = renamed.replace(
+      "cap C extends {Sized size -> count}\n",
+      "cap C extends {Sized size -> count}:\n    fn count -> u8\n"
+    )
+    assertEquals(
+      resolved(restated + "fn f(x: is C) -> u8 = x.count\n"),
+      List("Sized.size"),
+      "a restatement by the block's name"
+    )
+
+  test("Rule 6.2.f: a block is not written after satisfies, nor on a name that is not a capability"):
+    val code = blockCaps + "data Q:\n    Q(a: u8)\nQ satisfies {TaskQueue -front}\n"
+    assertEquals(
+      Namer.index(parsed(fixed.util.SourceFile.fromString("<unit>", code)))._2.map(d =>
+        (d.code, d.span.start, d.message)
+      ),
+      List((
+        DiagCode.T005,
+        code.indexOf("{TaskQueue -front}"),
+        "a block names members through a bound; `satisfies` names the capability"
+      ))
+    )
+    val data = "data D:\n    D\nfn f(x: is {D m -> n}) -> u8 = 0\n"
+    assertEquals(
+      Namer.index(parsed(fixed.util.SourceFile.fromString("<unit>", data)))._2.map(d =>
+        (d.code, d.span.start, d.message)
+      ),
+      List((DiagCode.T005, data.indexOf("{D m -> n}"), "a block of D, which is not a capability"))
+    )
+
+  test("Rule 6.2.f: a qualified call names the member by its capability's name, whatever the bound's block"):
+    val code = blockCaps +
+      "fn f(x: is Stack + {TaskQueue push -> enqueue}) -> is Stack + {TaskQueue push -> enqueue} =\n" +
+      "    TaskQueue.push(x, 1)\n"
+    assertEquals(resolved(code), List("TaskQueue.push"))
+
+  test("Rule 6.2.f: a capability written twice with a block is T003 in extends and in an alias too"):
+    for decl <- List("cap B extends TaskQueue + {TaskQueue -front}\n", "type B = TaskQueue + {TaskQueue -front}\n") do
+      val code = blockCaps + decl
+      assertEquals(
+        Namer.index(parsed(fixed.util.SourceFile.fromString("<unit>", code)))._2.map(d => (d.code, d.span.start)),
+        List((DiagCode.T003, code.indexOf("{TaskQueue -front}"))),
+        decl
+      )
