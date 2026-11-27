@@ -111,6 +111,21 @@ class PropsSuite extends munit.FunSuite:
       "E103 is class 10, a malformed prop (Rule RP5.5)"
     )
 
+  test("Rule P4.2: a call written twice is one term in a premise and an operation, its callee's result term too"):
+    val code = (p: String) =>
+      s"fn g(d: E) -> u8 = d.k\nfn h(d: E) -> u8 = d.k\ndata E:\n    E(k: u8, j: i8)\n    $p\nfn main() -> () = ()\n"
+    val same = compileCode(code("prop c02: forall (d: E) -> g(d) < 10 implies g(d) + 240 > 0"))
+    assertEquals(same.diagnostics, Nil)
+    assertEquals(same.props.map(_.status), List(PropStatus.Proved))
+    val other = code("prop c03: forall (d: E) -> g(d) < 10 implies h(d) + 240 > 0")
+    assertEquals(
+      spanned(other, "h(d) + 240").map(e => (e._1, e._2)),
+      List("h(d) + 240" -> DiagCode.E103),
+      "two functions with one body are two terms: the prover need not see that they are equal"
+    )
+    val otherArg = code("prop c04: forall (d: E, e: E) -> g(d) < 10 implies g(e) + 240 > 0")
+    assertEquals(spanned(otherArg, "g(e) + 240").map(e => (e._1, e._2)), List("g(e) + 240" -> DiagCode.E103))
+
   test("Rule P4.2: an operation's premises are the conditions under which it is evaluated"):
     val proved = List(
       "prop implied: forall (x: u8) -> x < 255 implies x + 1 > x",

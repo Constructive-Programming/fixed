@@ -608,11 +608,21 @@ object Ranges:
             )
             r
           }
-        case a: Trees.Apply if sure => returned(a, scope).orElse(intType(t).map(rangeOnly(t, scope, _)))
+        case a: Trees.Apply if sure => called(a, scope)
         case Trees.MethodCall(Trees.Ident(p, _), m @ ("max" | "min"), None, _)
             if scope.get(p).orElse(ctx.global.get(p)).isEmpty =>
           bounded(p).map(vt => Term.Const(if m == "max" then vt.hi else vt.lo))
         case _ => intType(t).map(rangeOnly(t, scope, _))
+
+    /** The terms of the calls that [[callName]] names, so that each is one term wherever it is written. */
+    private val calls = scala.collection.mutable.Map.empty[String, Term]
+
+    /** Call `a`'s term: its callee's result ([[returned]]) or a value of its type; in a prop body one term for every
+      * call [[callName]] names alike, the callee's variables renamed apart once.
+      */
+    private def called(a: Trees.Apply, scope: Map[String, SymbolId]): Option[Term] =
+      def made = returned(a, scope).orElse(intType(a).map(rangeOnly(a, scope, _)))
+      callName(a, scope).fold(made)(k => calls.get(k).orElse(made.map(v => calls.getOrElseUpdate(k, v))))
 
     /** An integer of type `vt` known by its type's range only: one variable wherever it is written where it is a
       * field read or, in a prop body, a call with named arguments ([[callName]]), else a fresh one.
