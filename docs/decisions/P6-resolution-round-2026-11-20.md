@@ -1064,3 +1064,33 @@ the others are not built.
 
 A fault to correct, no decision needed: the `checked…` members of `Numeric` are in
 `spec/stdlib.md` and not in the prelude.
+
+### Built (2026-11-30, commit `ddd5046`): the sum of capabilities, second half
+
+Items 3 (step 2), 4, 5 and 6 (`spec/type_system.md` Rules 6.2.b, 6.2.c, 6.2.g, 6.2.h). The merge
+item `{Buffer size == Sized.size}`; the equivalence a satisfaction states, as `prop size ==
+Sized.size`, written out in that exact shape, or by a body that delegates; only a proved or
+assumed prop counts. A type without the proof is `error[E108]` where it is passed, also through
+a type parameter, an unmerged bound or a choice point. A merge item that cannot hold is
+`error[E069]`: different signatures, a result whose equality is not structural, a member with a
+row that is not empty (which merges by delegation only). An item no use takes is
+`warning[W061]`. A restated member with two bodies compiles with the proof and is `E068`
+without. The pick among merged members is the first declared, whatever the order of the sum;
+the choice by cost is not built. `Merges.structural` stands in for `Substitutive` until the
+equality work replaces it. The coordinator's probes found no unsound merge (differing bodies, a
+guarded prop, an indirect path, a stale lock after a body changed, a float result); 905 tests,
+891 pass, 14 skip.
+
+**Item 1 of 2026-11-30 is revised: no hiding ("C").** A first build of "B" showed what it
+costs: with the whole prelude capability hidden, `examples/02_collections.fixed` and the test
+program `shadowed_caps.fixed` no longer compile (`not found: member foldRight of List of u64`).
+The owner compared hiding per receiver with no hiding and chose no hiding: it is uniform, and a
+program that gives its capability and its members names of their own has no clash. So a
+program's capability and the prelude's that declare a member of one name are two members, as
+the first half built it: `x.show()` on a receiver that has both is `E067` where the arguments
+do not choose, and `Show.show(x)` names the program's. Nothing is built for item 1; the two
+tried versions are not in the repository.
+
+Found and not corrected: the warning `W060` (a declaration hides a prelude name), which Rule
+4.3.a says is always given, is never emitted; a type alias of a concrete type is close to
+unusable (`type N = u64`: `x + 1` is `T002`, members are `T001`; `type B = Box` is `T005`).
