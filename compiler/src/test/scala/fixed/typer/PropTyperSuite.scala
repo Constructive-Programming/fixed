@@ -86,7 +86,7 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
         |    prop nonZero: Self != 0
         |
         |fn multipleOf(divisor: N is Numeric) -> cap of N =
-        |    prop multiple: self.wrappingRem(divisor) == 0
+        |    prop multiple: self.wrappingMul(divisor) == self
         |
         |fn maxLength(limit: u64) -> cap extends Sized =
         |    prop bounded: size <= limit
@@ -179,8 +179,8 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
     val results = (u: fixed.CompilationUnit) => u.goals.map((_, r) => (r.productPrefix, r.steps)).sorted
     assertEquals(
       results(unit).diff(results(without)).map(_._1),
-      List("Proved"),
-      "the prop's `x + 1` adds its range goal"
+      List("Proved", "Proved"),
+      "the prop's `x + 1` and the entry of `inc`'s table at `inc(x)` add their range goals"
     )
     val folded = fixed.compileCode(head + prop.replace("63 * 4", "64 * 4")).diagnostics.map(_.code)
     assertEquals(folded, List(DiagCode.T025), "constant arithmetic that does not fit is T025, as in code")

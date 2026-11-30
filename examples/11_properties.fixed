@@ -187,7 +187,7 @@ fn minLength(limit: u64) -> cap extends Sized =
     prop bounded: size >= limit
 
 fn multipleOf(divisor: N is Numeric) -> cap of N =
-    prop multiple: self.wrappingRem(divisor) == 0    // `%` on N is E103: N has no range
+    prop multiple: self.wrappingRem(divisor) == 0    // E103: on N it may perform DivideByZero
 
 // Sugar form — `cap Name(params)` desugars to `fn name(params) -> cap`
 cap Between(min: N is Ord, max: N) of N:

@@ -37,6 +37,13 @@ case, the ranges of binders, fields and calls), or the prop is
 is `E103`; `forall (x: u8) -> x < 255 implies x + 1 > x` is proved.
 Arithmetic on a type parameter (`a + b` with `N is Numeric`) is
 `E103` too: state such a prop with `wrappingAdd` or `saturatingAdd`.
+Nothing in a prop may abort: a call whose function may perform
+`Overflow` or `DivideByZero` is `E103` too, unless the prover shows
+from what holds there that this call cannot. With
+`fn double(x: u8) -> u8 with Overflow = x + x`,
+`forall (x: u8) -> double(x) >= x` is `E103` and
+`forall (x: u8) -> x < 128 implies double(x) >= x` is accepted;
+`x.add(y)` is checked as `x + y` is.
 A small finite domain, at most 1 024 cases, may be decided by trying every case;
 each case is one step of the prover's budget. The statuses are written to `props.lock` beside the
 source, with the range goals of integer operations (whether an

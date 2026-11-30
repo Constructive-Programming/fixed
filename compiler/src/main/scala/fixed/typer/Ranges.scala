@@ -92,10 +92,12 @@ object Ranges:
     if ctx.erased then s.copy(propOps = (t, div) :: s.propOps) else s.copy(assumed = (t, div) :: s.assumed)
 
   /** An integer literal of a type parameter's type reaches it through `fromI64` (Rule E3.6.c, item 2);
-    * one whose type is not known yet is [[settle]]d.
+    * one whose type is not known yet is [[settle]]d. In a prop body it performs nothing: that it fits is a condition
+    * of the prop (`spec/properties.md` Rule P4.2).
     */
-  def literal(s: TyperState, lit: Tree, t: Type): TyperState =
+  def literal(s: TyperState, lit: Tree, t: Type)(using ctx: Context): TyperState =
     s.unifier.resolve(t) match
+      case _ if ctx.erased                  => s
       case Type.TypeVar(_)                  => s.copy(assumed = (lit, false) :: s.assumed)
       case r if !Members.abstractType(s, r) => s
       case _                                => perform(s, lit, true, false)
@@ -133,24 +135,59 @@ object Ranges:
     * variable is noted as [[operation]] notes one, and has the row of a float's member where the
     * round before solved it to a float.
     */
-  def member(s: TyperState, member: SymbolId, recv: Type, t: Trees.MethodCall): TyperState =
+  def member(s: TyperState, member: SymbolId, recv: Type, t: Trees.MethodCall)(using Context): TyperState =
     recv match
       case Type.TypeVar(_) =>
         val solved = if s.lateFloats(t.span) then f64 else recv
         memberRow(s.copy(openOps = (t.span, recv) :: s.openOps), member, solved, t)
-      case _ => memberRow(s, member, recv, t)
+      case _ => asOperator(memberRow(s, member, recv, t), member, recv, t)
+
+  /** In a prop body, a call of `Numeric`'s `add`, `sub`, `mul`, `div`, `rem`, `negate`, `wrappingDiv`, `wrappingRem`
+    * or `saturatingDiv` on a bounded integer type: the range goals of the operator it stands for, whose proof removes
+    * their effects from the call's row, as an operator's (`spec/properties.md` Rule P4.2).
+    */
+  private def asOperator(s: TyperState, member: SymbolId, recv: Type, t: Trees.MethodCall)(using
+      ctx: Context
+  ): TyperState =
+    (operator(s, member, t), s.unifier.resolve(recv)) match
+      case (Some(op), Type.PrimType(n)) if ctx.erased =>
+        bounded(n).fold(s) { vt =>
+          val (overflow, zero, _) = decide(s, op, vt, None)
+          val gone = List(overflow -> "Overflow", zero -> "DivideByZero").collect { case (true, e) => e }
+          dropped(s, t.span, gone)
+        }
+      case _ => s
+
+  /** The operator `Numeric`'s member `member`, called by `t`, stands for, as a tree over the call's operands. */
+  private[typer] def operator(s: TyperState, member: SymbolId, t: Trees.MethodCall): Option[Tree] =
+    val name = s.symbols(member).name
+    Option.when(s.symbols.preludeName(s.symbols(member).owner) == "Numeric")(t.args.getOrElse(Nil)).flatMap {
+      case List(other)             => binary.get(name).map(Trees.BinOp(_, t.receiver, other, t.span))
+      case Nil if name == "negate" => Some(Trees.UnaryOp(Trees.UnaryOperator.Neg, t.receiver, t.span))
+      case _                       => None
+    }
+
+  /** The binary operator each member of `Numeric` with `Overflow` or `DivideByZero` stands for. */
+  private val binary =
+    import Trees.BinOperator.*
+    Map("add" -> Add, "sub" -> Sub, "mul" -> Mul, "div" -> Div, "rem" -> Mod) ++
+      Map("wrappingDiv" -> Div, "wrappingRem" -> Mod, "saturatingDiv" -> Div)
+
+  /** `s` without the prelude's effects `names` at `at`. */
+  private def dropped(s: TyperState, at: Span, names: List[String]): TyperState =
+    val gone = names.flatMap(s.symbols.prelude.get)
+    if gone.isEmpty then s else s.copy(row = s.row.filterNot((e, sp) => sp == at && gone.contains(e.sym)))
 
   /** The row of `t`, a call of capability member `member` (by its own name, whatever name the call uses). */
   private def memberRow(s: TyperState, member: SymbolId, recv: Type, t: Trees.MethodCall): TyperState =
     val name = s.symbols(member).name
-    val dropped = (s.symbols.preludeName(s.symbols(member).owner), recv) match
+    val free = (s.symbols.preludeName(s.symbols(member).owner), recv) match
       case ("Numeric", Type.PrimType("f32" | "f64")) => List("Overflow", "DivideByZero")
       case ("Numeric", Type.PrimType(u)) if u.startsWith("u") && Set("div", "rem")(name) => List("Overflow")
       case ("Sequencing", _) if isList(s, recv) && name == "length"                      =>
         List("Overflow")
       case _ => Nil
-    val gone = dropped.flatMap(s.symbols.prelude.get)
-    if gone.isEmpty then s else s.copy(row = s.row.filterNot((e, at) => at == t.span && gone.contains(e.sym)))
+    dropped(s, t.span, free)
 
   /** `let name = init`: a constant binding is an operand of constant arithmetic (Rule 6.3.3, v0);
     * a binding of a list whose elements are known has them; an integer binding equals its initialiser's term
@@ -253,10 +290,11 @@ object Ranges:
     has(s, t, ctx.local.get(t.name).filter(s.symbols(_).kind == SymKind.Local).flatMap(s.types.boundOf))
 
   /** A call of a `fn` by name, recorded; of a builder outside a cycle with the caller: its elements are those of its
-    * summary, its parameters equal to the arguments, read in the caller's scope.
+    * summary, its parameters equal to the arguments, read in the caller's scope. A call in a prop body too: the callee's
+    * table may remove its effects there, which must be shown absent (`spec/properties.md` Rule P4.2).
     */
   def builderCall(s: TyperState, t: Trees.Apply)(using ctx: Context): TyperState =
-    callee(s, t).filterNot(_ => ctx.erased).fold(s) { id =>
+    callee(s, t).fold(s) { id =>
       val params = valueParams(s, id)
       val fits = params.size == t.args.size && !s.known.reaches(id, ctx.owner)
       lazy val now = s.types.boundOf(id).flatMap(summaryOf(s, id, _))

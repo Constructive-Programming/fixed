@@ -15,7 +15,7 @@ import fixed.util.{DiagCode, Span}
 object PropTyper:
 
   /** The effects a prop body may perform: an integer operation's own (Rule P4.2). */
-  private val arithmeticEffects = Set("Overflow", "DivideByZero")
+  private val arithmeticEffects = List("Overflow", "DivideByZero")
 
   /** `forall (x1: T1, ...) suchThat c -> body` (Rules P5.2, P5.4.a): each binder is a local of its
     * written type, and `c` and the body are `bool`, so the whole is. `Self` and `Part` in a binder's
@@ -60,20 +60,29 @@ object PropTyper:
     * none where an operand is in error already.
     */
   def unprovedArithmetic(s: TyperState, t: fixed.ast.Tree, ty: Type, checks: Resolution.Arith): TyperState =
-    if s.diags.exists(d => d.isError && t.span.encloses(d.span)) then s
-    else
-      val Resolution.Arith(overflow, zero) = checks
-      val ranged = s.unifier.resolve(ty) match
-        case Type.PrimType(n) => fixed.prover.VarType.integer(n).isDefined
-        case _                => false
-      val op = t match
-        case Trees.BinOp(o, _, _, _) => o.symbol
-        case _                       => "unary -"
-      val effects = List(overflow -> "Overflow", zero -> "DivideByZero").collect { case (true, e) => e }
-      val shown = s.symbols.render(ty)
-      val why = if ranged then "the prover does not show that it cannot" else s"$shown has no range the prover knows"
-      val message = s"`${op.stripPrefix("unary ")}` on $shown in a prop may perform ${effects.mkString(" and ")}: $why"
-      s.error(DiagCode.E103, t.span, message, Some(wayOut(op, ranged, overflow)))
+    val Resolution.Arith(overflow, zero) = checks
+    val op = symbol(t)
+    val effects = List(overflow -> "Overflow", zero -> "DivideByZero").collect { case (true, e) => e }
+    val shown = s.symbols.render(ty)
+    val why =
+      if ranged(s, ty) then "the prover does not show that it cannot" else s"$shown has no range the prover knows"
+    val message = s"`${op.stripPrefix("unary ")}` on $shown in a prop may perform ${effects.mkString(" and ")}: $why"
+    unproved(s, t.span, message, wayOut(op, ranged(s, ty), overflow))
+
+  /** `E103` at `span` with `message` and the hint `ways`, if any; none where an operand is in error already. */
+  private def unproved(s: TyperState, span: Span, message: String, ways: String): TyperState =
+    if s.diags.exists(d => d.isError && span.encloses(d.span)) then s
+    else s.error(DiagCode.E103, span, message, Option.when(ways.nonEmpty)(ways))
+
+  /** Whether `ty` is a bounded integer type, whose range the prover knows. */
+  private def ranged(s: TyperState, ty: Type): Boolean = s.unifier.resolve(ty) match
+    case Type.PrimType(n) => fixed.prover.VarType.integer(n).isDefined
+    case _                => false
+
+  /** The spelling of operator `t`, `unary -` for a negation. */
+  private def symbol(t: fixed.ast.Tree): String = t match
+    case Trees.BinOp(o, _, _, _) => o.symbol
+    case _                       => "unary -"
 
   /** `Numeric`'s member without `Overflow` named after each operator (Rule E3.6.i). */
   private val members = Map("+" -> "Add", "-" -> "Sub", "*" -> "Mul", "/" -> "Div", "%" -> "Rem", "unary -" -> "Negate")
@@ -100,7 +109,7 @@ object PropTyper:
         (si.error(DiagCode.E069, e.span, msg), Typer.bool)
       case other => Typer.typedExpr(si, other, Proto.ExpectedType(Typer.bool))(using erased)
     val (s1, _, row) = Effects.isolated(s)(body)
-    val s2 = noEffects(s1, row)
+    val s2 = noEffects(s1, p.body, row)
     val t = pt.expected.collect { case c: Type.CapType => c }.getOrElse(Type.UnitType)
     (s2.record(p, t), t)
 
@@ -194,17 +203,43 @@ object PropTyper:
             val s1 = s.copy(types = s.types.expand(e, forall))
             val erased = ctx.copy(erased = true)
             val (s2, _, row) = Effects.isolated(s1)(typedForallAt(_, forall, types)(using erased))
-            noEffects(s2, row).record(p, Type.UnitType)
+            noEffects(s2, forall, row).record(p, Type.UnitType)
           }
         )
       case _ => typedProp(s, p, Proto.Wildcard)._1
 
-  /** `E100` for each effect of a prop body's `row` but an integer operation's own (Rule P4.2). */
-  private def noEffects(s: TyperState, row: List[(fixed.core.EffectBound, Span)]): TyperState =
-    row.foldLeft(s) { case (si, (effect, span)) =>
-      if arithmeticEffects(si.symbols.preludeName(effect.sym)) then si
-      else si.error(DiagCode.E100, span, s"effect ${Effects.show(si, effect)} performed in prop body")
+  /** `E100` for each effect of a prop body's `row` but an integer operation's own, and `E103` for each call of `body`
+    * whose row keeps one of those (Rule P4.2): nothing in a prop may abort.
+    */
+  private def noEffects(s: TyperState, body: fixed.ast.Tree, row: List[(fixed.core.EffectBound, Span)]): TyperState =
+    val (arithmetic, other) = row.partition((e, _) => arithmeticEffects.contains(s.symbols.preludeName(e.sym)))
+    val s1 = other.foldLeft(s) { case (si, (effect, span)) =>
+      si.error(DiagCode.E100, span, s"effect ${Effects.show(si, effect)} performed in prop body")
     }
+    val calls = Trees.subtrees(body).collect { case c @ (_: Trees.Apply | _: Trees.MemberCall) => c.span -> c }.toMap
+    arithmetic.groupMap(_._2)(e => s.symbols.preludeName(e._1.sym)).toList.sortBy(_._1.start).foldLeft(s1) {
+      case (si, (span, fx)) => unprovedCall(si, span, calls.get(span), arithmeticEffects.filter(fx.contains))
+    }
+
+  /** `E103` at the call `t` at `span` of a prop body whose row keeps the arithmetic `effects` (Rule P4.2), with the
+    * ways out of the operator a member of `Numeric` stands for.
+    */
+  private def unprovedCall(s: TyperState, span: Span, t: Option[fixed.ast.Tree], effects: List[String]): TyperState =
+    val (subject, ways) = t match
+      case Some(Trees.Apply(Trees.Ident(f, _), _, _)) => (s"the call of `$f`", calleeBounds)
+      case Some(m: Trees.MethodCall)                  =>
+        val operator = s.types.resolution(m).collect { case Resolution.CapMember(_, id) => id }
+          .flatMap(Ranges.operator(s, _, m)).map(symbol)
+        val receiver = s.typeOf(m.receiver).exists(ranged(s, _))
+        (s"the call of `${m.method}`", operator.fold(calleeBounds)(wayOut(_, receiver, effects.contains("Overflow"))))
+      case Some(m: Trees.MemberCall) => (s"the call of `${m.method}`", calleeBounds)
+      case _                         => ("this expression", calleeBounds)
+    val message = s"$subject in a prop may perform ${effects.mkString(" and ")}: " +
+      "the prover does not show that it cannot, and nothing in a prop may abort"
+    unproved(s, span, message, ways)
+
+  /** The way out of `E103` at a call of a function. */
+  private val calleeBounds = "state with `implies` the bounds under which the callee performs nothing"
 
   /** `f` on the capability `name`, or the state unchanged when the scope has no such capability. */
   private def capNamed(s: TyperState, name: String)(f: SymbolId => TyperState): TyperState =
