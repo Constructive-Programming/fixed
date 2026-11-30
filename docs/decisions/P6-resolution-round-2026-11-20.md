@@ -1094,3 +1094,41 @@ tried versions are not in the repository.
 Found and not corrected: the warning `W060` (a declaration hides a prelude name), which Rule
 4.3.a says is always given, is never emitted; a type alias of a concrete type is close to
 unusable (`type N = u64`: `x + 1` is `T002`, members are `T001`; `type B = Box` is `T005`).
+
+## 2026-12-01: `Json` numbers and the capability `Decimal` (decided, nothing built)
+
+With the equality decisions `f64` has no `Eq`, so `Json`'s `Number(value: f64)` cannot stay under
+a derived `Json satisfies Eq`. The owner chose a number of JSON's own ("D"): ECMA-404 gives a
+notation and no limits, so the value is a decimal of any precision.
+
+1. *Equal by value* ("A"). A number is stored normalised: a sign, a coefficient without trailing
+   zeros and an exponent; zero has one form and no sign. `1`, `1.0`, `10e-1` and `0.1e1` are one
+   value with one representation. `Eq` is derived and structural, so the number and `Json` are
+   `Substitutive`; `Ord` is by value. The notation is not kept: `1.0` prints as `1`.
+2. *Named `Decimal`, minimal for now* ("C"). No arithmetic: `parse` (the ECMA-404 grammar),
+   `show` (the canonical text), `Eq`, `Ord` and checked conversions. A later version with exact
+   arithmetic replaces its inside without changing `Json`'s surface.
+3. *A capability, and a choice point in `Json`* ("A"). `cap Decimal`, and
+   `Number(value: is Decimal + Show + Eq)`, as `Json`'s arrays and objects already are; `Ord` and
+   `Substitutive` join the bound with the equality work. The prelude supplies one candidate with
+   two variants, normalised so that a small value always takes the small one (an `i64`
+   coefficient; else a sequence of digits). Noted with it: candidates must agree on results, so
+   a representation with a bound on the coefficient is a candidate only for a bound that states
+   it by a refinement; the choice is per choice point, not per value, which is why the
+   candidate has the two variants.
+4. *The exponent is an `i32`, checked* ("C, for now"). A text whose normalised exponent leaves
+   it is `ParseError.OutOfRange`. The limit is part of the capability, so every candidate agrees.
+   *(Author's choice: `parse` never expands an exponent into zeros, and `show` prints the
+   exponent form where the plain form would be much longer than the coefficient.)*
+5. *Conversions* ("A" for both points). `fromI64` and `fromU64` are exact and total.
+   `fromF64` gives the shortest decimal that reads back to the same float, the digits `show`
+   prints of it; `none` for NaN and the infinities, zero for negative zero. `toI64` and `toU64`
+   are `some` only for an integer in range. `toF64` is the nearest float, ties to even, `none`
+   above the largest finite value, zero below the least subnormal: the rules of `f64.parse`
+   (`spec/stdlib.md` Rule S4.9.c), so `d.toF64` is `f64.parse(d.show())`. `isInteger`. No member
+   performs an effect.
+
+Affected by the equality work, surveyed: in the prelude, `Eq`, `Ord extends Eq` and `Numeric
+extends Eq + Ord`, where `f32` and `f64` reach `Eq` and `Ord` through `Numeric` alone; three
+comparisons of floats in the examples (`06_functor_monad.fixed:106`, `09_interpreter.fixed:100`
+and `:133`); no test program or benchmark compares floats with an operator.
