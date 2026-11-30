@@ -302,12 +302,7 @@ object Typer:
     * error at its span is not checked again.
     */
   def literalRanges(s: TyperState): TyperState =
-    val trees = s.types.trees
-    val negated = trees.collect { case n @ Trees.UnaryOp(Trees.UnaryOperator.Neg, l: Trees.IntLit, _) => (n.span, l) }
-    val operands = negated.map(_._2.span).toSet
-    val plain = trees.collect { case l: Trees.IntLit if !operands(l.span) => (l.span, l) }
-    val literals = negated.map((at, l) => (at, -l.value, l)) ++ plain.map((at, l) => (at, l.value, l))
-    literals.sortBy((at, _, _) => sourceOrder(at)).foldLeft(s) { case (si, (at, value, lit)) =>
+    signedLiterals(s.types.trees).sortBy((at, _, _) => sourceOrder(at)).foldLeft(s) { case (si, (at, value, lit)) =>
       val integer = si.typeOf(lit).collect {
         case Type.PrimType(n) if n.matches("[iu](8|16|32|64)")               => (n, n)
         case Type.TypeRef(id, _) if si.symbols(id).kind == SymKind.TypeParam =>
@@ -321,6 +316,15 @@ object Typer:
         else si.error(DiagCode.T023, at, s"$value is out of the range of $named ($lo to $hi)")
       }
     }
+
+  /** The integer literals among `trees`, a leading `-` belonging to the literal: each one's span, its value with its
+    * sign, and the literal itself, whose type is recorded.
+    */
+  private[typer] def signedLiterals(trees: Iterable[Tree]): List[(Span, BigInt, Trees.IntLit)] =
+    val negated = trees.collect { case n @ Trees.UnaryOp(Trees.UnaryOperator.Neg, l: Trees.IntLit, _) => (n.span, l) }
+    val operands = negated.map(_._2.span).toSet
+    val plain = trees.collect { case l: Trees.IntLit if !operands(l.span) => (l.span, l) }
+    (negated.map((at, l) => (at, -l.value, l)) ++ plain.map((at, l) => (at, l.value, l))).toList
 
   /** A sort key for spans: file, then offset. */
   private def sourceOrder(at: Span): (String, Int) = (at.file.fold("")(_.path), at.start)

@@ -60,14 +60,24 @@ object PropTyper:
     * none where an operand is in error already.
     */
   def unprovedArithmetic(s: TyperState, t: fixed.ast.Tree, ty: Type, checks: Resolution.Arith): TyperState =
-    val Resolution.Arith(overflow, zero) = checks
-    val op = symbol(t)
-    val effects = List(overflow -> "Overflow", zero -> "DivideByZero").collect { case (true, e) => e }
-    val shown = s.symbols.render(ty)
-    val why =
-      if ranged(s, ty) then "the prover does not show that it cannot" else s"$shown has no range the prover knows"
-    val message = s"`${op.stripPrefix("unary ")}` on $shown in a prop may perform ${effects.mkString(" and ")}: $why"
-    unproved(s, t.span, message, wayOut(op, ranged(s, ty), overflow))
+    if literalAtParameter(s, t, ty) then s
+    else
+      val Resolution.Arith(overflow, zero) = checks
+      val op = symbol(t)
+      val effects = List(overflow -> "Overflow", zero -> "DivideByZero").collect { case (true, e) => e }
+      val shown = s.symbols.render(ty)
+      val why =
+        if ranged(s, ty) then "the prover does not show that it cannot" else s"$shown has no range the prover knows"
+      val message = s"`${op.stripPrefix("unary ")}` on $shown in a prop may perform ${effects.mkString(" and ")}: $why"
+      unproved(s, t.span, message, wayOut(op, ranged(s, ty), overflow))
+
+  /** Whether `t` is a negated literal at a type parameter: a literal with its sign, which is a condition of the prop
+    * ([[PropLiterals]]), not a negation.
+    */
+  private def literalAtParameter(s: TyperState, t: fixed.ast.Tree, ty: Type): Boolean = (t, s.unifier.resolve(ty)) match
+    case (Trees.UnaryOp(Trees.UnaryOperator.Neg, _: Trees.IntLit, _), Type.TypeRef(id, _)) =>
+      s.symbols(id).kind == SymKind.TypeParam
+    case _ => false
 
   /** `E103` at `span` with `message` and the hint `ways`, if any; none where an operand is in error already. */
   private def unproved(s: TyperState, span: Span, message: String, ways: String): TyperState =

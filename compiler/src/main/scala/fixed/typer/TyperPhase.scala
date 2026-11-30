@@ -111,7 +111,7 @@ object TyperPhase extends Phase:
       Declarations.check(fns, preludeSatisfactions)
     }
     val (s1, others) = Declarations.restated(withPrelude, items, preludeSatisfactions)
-    Merges.finish(PropTyper.misplaced(Declarations.check(s1, others), items).finish)
+    PropLiterals.check(Merges.finish(PropTyper.misplaced(Declarations.check(s1, others), items).finish), items)
 
   /** The types whose `Eq` a satisfaction declares with a body, among the program's `items` and the prelude's: not
     * structural ([[Merges.structural]]).

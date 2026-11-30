@@ -125,8 +125,14 @@ object Satisfaction:
         arity(s, head, args.size).fold(arguments(s, t, span))(s.error(DiagCode.T006, span, _))
       case _ => s
 
+  /** The type arguments among `args`, its value arguments left out. */
+  private[typer] def typeArgs(args: List[Type]): List[Type] = args.filter {
+    case _: Type.ValueArg => false
+    case _                => true
+  }
+
   /** `D of args`: a data type, effect or capability applied to its arguments. */
-  private object Applied:
+  private[typer] object Applied:
     def unapply(t: Type): Option[(SymbolId, List[Type])] = PartialFunction.condOpt(t) {
       case Type.TypeRef(head, args) => (head, args)
       case Type.CapRef(head, args)  => (head, args)
@@ -151,10 +157,7 @@ object Satisfaction:
     t match
       case Applied(head, args) =>
         val params = s.symbols.typeParamsOf(head)
-        val types = args.filter {
-          case _: Type.ValueArg => false
-          case _                => true
-        }
+        val types = typeArgs(args)
         val sub = Members.Subst(Members.Subst.of(params, types), Set(head))
         val r = s.symbols.render
         params.zip(types).foldLeft(s) { case (si, (p, a)) =>

@@ -44,6 +44,10 @@ from what holds there that this call cannot. With
 `forall (x: u8) -> double(x) >= x` is `E103` and
 `forall (x: u8) -> x < 128 implies double(x) >= x` is accepted;
 `x.add(y)` is checked as `x + y` is.
+A literal at a type parameter in a prop (`a.wrappingAdd(300) != a`
+over `N is Numeric`) is a condition of the prop: where the program
+writes the capability at an integer type it must fit, so `Sum of u8`
+is `error[T023]` there.
 A small finite domain, at most 1 024 cases, may be decided by trying every case;
 each case is one step of the prover's budget. The statuses are written to `props.lock` beside the
 source, with the range goals of integer operations (whether an

@@ -136,6 +136,62 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
     val code = "cap Checked:\n    prop wide: forall (x: u8) -> x <= 300\n"
     assertEquals(codesOf(code), List(DiagCode.T023))
 
+  test("Rule P4.2: a literal at a type parameter in a prop is T023 where an instantiation fixes a type it misfits"):
+    val code =
+      """cap Sum of (N is Numeric):
+        |    fn total -> N
+        |    prop z: forall (a: N) -> a.wrappingAdd(300) != a
+        |data Box:
+        |    Box(v: u8)
+        |Box satisfies Sum of u8:
+        |    fn total = 1
+        |fn wide(x: is Sum of i8) -> i8 = x.total()
+        |fn fits(x: is Sum of u16) -> u16 = x.total()
+        |fn small() -> cap of (N is Numeric) =
+        |    prop s: Self != -1000
+        |fn take(n: i8 is small()) -> i8 = n
+        |fn takeOk(n: i16 is small()) -> i16 = n
+        |data Pair of (N is Numeric):
+        |    Pair(a: N, b: N)
+        |    prop p: forall (x: N) -> x.wrappingAdd(-200) != x
+        |fn first(p: Pair of i8) -> i8 = p.a
+        |fn firstOk(p: Pair of i16) -> i16 = p.a
+        |""".stripMargin
+    val s = typedUnit(code)
+    val at = (d: fixed.util.Diagnostic) => code.take(d.span.start).count(_ == '\n') + 1
+    assertEquals(
+      s.diags.map(d => (d.code, at(d), d.message.takeWhile(_ != ':'))).sortBy(_._2),
+      List(
+        (DiagCode.T023, 6, "300 is out of the range of u8 (0 to 255)"),
+        (DiagCode.T023, 8, "300 is out of the range of i8 (-128 to 127)"),
+        (DiagCode.T023, 12, "-1000 is out of the range of i8 (-128 to 127)"),
+        (DiagCode.T023, 17, "-200 is out of the range of i8 (-128 to 127)")
+      ),
+      "the satisfaction, the bound, the refinement and the data type at i8 or u8; none at u16 or i16, none in the props"
+    )
+    assert(s.diags.head.message.endsWith("a prop speaks of the types its literals fit"), s.diags.head.message)
+    val aligned =
+      """cap Two of (A is Numeric, B is Numeric):
+        |    fn b -> B
+        |    fn bump(a: B) -> B with Overflow = a.wrappingAdd(300)
+        |    prop z: forall (y: B) -> y.wrappingAdd(300) != y
+        |fn bad(x: is Two of (u16, i8)) -> i8 = x.b()
+        |fn ok(x: is Two of (i8, u16)) -> u16 = x.b()
+        |data R of (lo: u64, N is Numeric):
+        |    R(v: N)
+        |    prop r: forall (x: N) -> x.wrappingAdd(300) != x
+        |type Both = Two + Show
+        |fn viaValue(r: R of (3, i8)) -> u8 = 0
+        |fn viaAlias(x: is Both of (u64, i8)) -> i8 = x.b()
+        |""".stripMargin
+    assertEquals(
+      typedUnit(aligned).diags.map(d => (d.code, aligned.take(d.span.start).count(_ == '\n') + 1)).sortBy(_._2),
+      List(DiagCode.T023 -> 5, DiagCode.T023 -> 11, DiagCode.T023 -> 12),
+      "each literal against its own parameter's argument, past value arguments and through an alias; not a body's"
+    )
+    val negation = "cap Neg of (N is Numeric):\n    fn n -> N\n    prop q: forall (a: N) -> -a != a\n"
+    assertEquals(codesOf(negation), List(DiagCode.E103), "a negation that is not of a literal stays E103")
+
   test("an effect performed in a prop body is E100 (Rule P4.2)"):
     val code =
       """use std.io.Console

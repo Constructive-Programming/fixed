@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.13
+**Status:** Draft v0.5.14
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
 **Last revised:** 2026-11-30
+
+**Changes from v0.5.13.** Rule 5.7's range check (owner's decision of 2026-11-30, item 7): a literal of a prop body at a type parameter is also checked against each integer type an instantiation the program writes gives that parameter, `T023` there (`spec/properties.md` Rule P4.2).
 
 **Changes from v0.5.12.** Applies the owner's decision of 2026-11-26, evening, "The sum of capabilities", items 3 (step 2), 4, 5 and 6, and of 2026-11-27, "Equality", items 3 and 4 as far as a merge needs them: the merge item `m == Other.n` of a block (Rule 6.2.g, grammar v0.4.19), step 2 of Rule 6.2.b, the equivalence a satisfaction states, in its short form `prop m == Other.n` or written out, or by a body that delegates (Rule 6.2.h), and the restated member with two bodies, which compiles where they are shown equivalent (Rule 6.2.c). New diagnostics: `E069`, `E108`, `W061`. The stand-in for `Substitutive` (Rule 6.2.g) is marked as such.
 
@@ -393,7 +395,7 @@ If still unresolved, **defaults** apply:
 
 An integer literal that meets a float literal takes the float type: `3 + 2.5` is `f64`. A float literal at an integer type is a type error (`T002`).
 
-An integer literal outside the range of the integer type it resolves to is an error, `error[T023]`, reported at the literal; at a type parameter the range is that of `i64`, because the literal reaches the type through `fromI64` (`spec/stdlib.md` §4.9). A leading `-` belongs to the literal for this check, so the most negative value of a signed type is valid. This is a fact about the source text. Arithmetic whose operands are all constants is evaluated at compile time, and a result outside the range of its type, or a constant division by zero, is `error[T025]` at the operation, for the same reason (`spec/effects.md` Rule E3.6.d, item 1). What arithmetic does at run time when a result leaves the range is `spec/effects.md` §3.6: it performs the effect `Overflow`, or `DivideByZero` for a zero divisor.
+An integer literal outside the range of the integer type it resolves to is an error, `error[T023]`, reported at the literal; at a type parameter the range is that of `i64`, because the literal reaches the type through `fromI64` (`spec/stdlib.md` §4.9). A leading `-` belongs to the literal for this check, so the most negative value of a signed type is valid. This is a fact about the source text. A literal of a prop body at a type parameter is also a condition of the prop, which speaks of the types its literals fit (owner's decision of 2026-11-30, item 7): it is checked again at each instantiation that the program writes and that gives the parameter an integer type, and at each refinement of an integer type by the generator whose prop it is, and is `T023` there where it does not fit (`spec/properties.md` Rule P4.2). Arithmetic whose operands are all constants is evaluated at compile time, and a result outside the range of its type, or a constant division by zero, is `error[T025]` at the operation, for the same reason (`spec/effects.md` Rule E3.6.d, item 1). What arithmetic does at run time when a result leaves the range is `spec/effects.md` §3.6: it performs the effect `Overflow`, or `DivideByZero` for a zero divisor.
 
 ### 5.8 Type-alias `of`-distribution (resolves OQ6)
 
