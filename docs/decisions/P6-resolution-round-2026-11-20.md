@@ -1032,3 +1032,35 @@ name of a prelude capability no longer comes first, so `x.show()` with both in p
 still imply its parent's (`E105`, Rule P10.3) now that both hold; a qualified call ignores the
 bound's block; an alias onto a name that another member has is allowed and resolved at the use;
 the one-member short form counts methods and statics together.
+
+## 2026-11-30: the agents' open choices on the sum and on prop arithmetic (decided)
+
+The owner on the choices the two agents left open. Item 1 is being built with the merge item;
+the others are not built.
+
+1. *A program's capability with the name of a prelude capability* ("B") hides the prelude's in
+   its package, as Rule 4.3 says for names: the prelude capability's members do not compete in
+   member lookup there, and `x.show()` is the program's `Show.show`. Two capabilities of
+   different names that declare one member name stay two members (`E067`).
+2. *A child's prop with the name of a parent's* ("A") is a prop of its own. The check that it
+   implies the parent's is removed: `E105` is retired and its number is not reused. The parent's
+   prop holds for every satisfaction anyway.
+3. *A qualified call* ("C") reaches a member by the capability's own name, whatever a block of
+   the receiver's bound says; where that bound excludes the member, the call is a warning.
+   *(Author's reading: a member the bound renames is called by its own qualified name without a
+   warning.)*
+4. *An alias onto a name that another member of the sum has* ("A") is allowed; a use is resolved
+   by the rule of item 3 of the sum, and is `E067` where nothing decides.
+5. *The one-member short form* `{Foo -> bar}` ("B") counts instance methods only, the
+   capability's own and those it inherits; static members are not counted.
+6. *A call in a prop* ("A") must have an empty row after the prover removes the effects it
+   proves absent (`spec/effects.md` Rule E3.6.e); otherwise it is `E103` at the call, as for an
+   operator. Nothing in a prop may abort.
+7. *An integer literal at a type parameter in a prop* ("B") is a condition of the prop: the prop
+   speaks of the types in which its literals fit. The literal is checked where the type is
+   known, at each satisfaction and instantiation (`T023`).
+8. *An earlier `match` case's guard* ("B") is a premise of the later cases, in code and in
+   props: a later case holds that the earlier pattern did not match or its guard was false.
+
+A fault to correct, no decision needed: the `checked…` members of `Numeric` are in
+`spec/stdlib.md` and not in the prelude.
