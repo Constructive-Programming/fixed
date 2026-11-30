@@ -23,6 +23,12 @@ object PropTyper:
     */
   def typedForall(s: TyperState, f: Trees.ForallExpr)(using ctx: Context): (TyperState, Type) =
     val (s1, written) = binderTypes(s, f.binders, f.span)
+    typedForallAt(s1, f, written)
+
+  /** [[typedForall]] with the binders' types `written` given, as the short form of an equivalence gives them. */
+  private def typedForallAt(s1: TyperState, f: Trees.ForallExpr, written: List[Type])(using
+      ctx: Context
+  ): (TyperState, Type) =
     val self = ctx.lookup("Self").map(id => s1.symbols(id).info)
     val sub = Members.Subst(Members.Subst.of(Nil, Nil), Set.empty, self, self.flatMap(partOf))
     val (s2, inner) = f.binders.zip(written).foldLeft((s1, ctx)) { case ((si, ci), (binder, declared)) =>
@@ -88,11 +94,13 @@ object PropTyper:
     */
   def typedProp(s: TyperState, p: Trees.PropDecl, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val erased = ctx.copy(erased = true)
-    val (s1, _, row) = Effects.isolated(s)(Typer.typedExpr(_, p.body, Proto.ExpectedType(Typer.bool))(using erased))
-    val s2 = row.foldLeft(s1) { case (si, (effect, span)) =>
-      if arithmeticEffects(si.symbols.preludeName(effect.sym)) then si
-      else si.error(DiagCode.E100, span, s"effect ${Effects.show(si, effect)} performed in prop body")
-    }
+    def body(si: TyperState) = p.body match
+      case e: Trees.Equivalence =>
+        val msg = "the short form of an equivalence is written in a satisfaction (`prop m == Other.n`)"
+        (si.error(DiagCode.E069, e.span, msg), Typer.bool)
+      case other => Typer.typedExpr(si, other, Proto.ExpectedType(Typer.bool))(using erased)
+    val (s1, _, row) = Effects.isolated(s)(body)
+    val s2 = noEffects(s1, row)
     val t = pt.expected.collect { case c: Type.CapType => c }.getOrElse(Type.UnitType)
     (s2.record(p, t), t)
 
@@ -166,9 +174,37 @@ object PropTyper:
           val data = s.symbols.dataNamed(d.typeName)
           val params = data.fold(Nil)(s.symbols.typeParamsOf)
           val self = data.fold(Type.PrimType(d.typeName))(id => Type.TypeRef(id, params.map(Type.TypeRef(_, Nil))))
-          props(s, Props.declaredIn(d.mappings), Ambient(self, Nil, List(cap), d.span), inScope(s, cap, params))
+          val (s1, inner) = ambient(s, inScope(s, cap, params), Ambient(self, Nil, List(cap), d.span))
+          Props.declaredIn(d.mappings).foldLeft(s1)((si, p) => satisfactionProp(si, p, cap, self)(using inner))
         }
       case _ => s
+
+  /** A prop of a satisfaction of `cap` by `self`; the short form of an equivalence typed as its written-out form
+    * (`spec/type_system.md` Rule 6.2.h), which the type table records for later phases.
+    */
+  private def satisfactionProp(s: TyperState, p: Trees.PropDecl, cap: SymbolId, self: Type)(using
+      ctx: Context
+  )
+      : TyperState =
+    p.body match
+      case e: Trees.Equivalence =>
+        Merges.expansion(s, e, cap, self).fold(
+          identity,
+          { (forall, types) =>
+            val s1 = s.copy(types = s.types.expand(e, forall))
+            val erased = ctx.copy(erased = true)
+            val (s2, _, row) = Effects.isolated(s1)(typedForallAt(_, forall, types)(using erased))
+            noEffects(s2, row).record(p, Type.UnitType)
+          }
+        )
+      case _ => typedProp(s, p, Proto.Wildcard)._1
+
+  /** `E100` for each effect of a prop body's `row` but an integer operation's own (Rule P4.2). */
+  private def noEffects(s: TyperState, row: List[(fixed.core.EffectBound, Span)]): TyperState =
+    row.foldLeft(s) { case (si, (effect, span)) =>
+      if arithmeticEffects(si.symbols.preludeName(effect.sym)) then si
+      else si.error(DiagCode.E100, span, s"effect ${Effects.show(si, effect)} performed in prop body")
+    }
 
   /** `f` on the capability `name`, or the state unchanged when the scope has no such capability. */
   private def capNamed(s: TyperState, name: String)(f: SymbolId => TyperState): TyperState =

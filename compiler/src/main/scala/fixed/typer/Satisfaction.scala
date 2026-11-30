@@ -83,7 +83,8 @@ object Satisfaction:
   def discharge(s: TyperState, value: Type, bound: Type, span: Span): TyperState =
     entries(s, bound).foldLeft(s) { (si, entry) =>
       entry match
-        case Type.CapRef(c, args)   => holds(si, value, c, args).getOrElse(fail(si, value, entry, span))
+        case r @ Type.CapRef(c, args) =>
+          holds(si, value, c, args).fold(fail(si, value, entry, span))(Merges.discharge(_, value, r, span))
         case _: Type.RefinementType => si
         case named                  =>
           si.tryUnify(named, value).getOrElse(fail(si, value, entry, span))
@@ -161,7 +162,8 @@ object Satisfaction:
             val (sk, bound) = Members.instantiate(sj, declared, sub)
             lazy val message = s"${r(t)}: ${r(a)} does not satisfy ${r(bound)}, " +
               s"the bound of ${s.symbols(head).name}'s parameter ${s.symbols(p).name}"
-            if satisfies(sk, a, bound) then sj else sj.error(DiagCode.T010, span, message)
+            if satisfies(sk, a, bound) then Merges.dischargeBound(sj, a, bound, span)
+            else sj.error(DiagCode.T010, span, message)
           }
         }
       case _ => s

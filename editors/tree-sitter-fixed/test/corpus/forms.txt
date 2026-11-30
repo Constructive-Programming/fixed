@@ -203,3 +203,48 @@ fn f(x: is Stack + {TaskQueue pop -> popFront, -head, -> one}) -> u8 = 0
     (block_tail
       (postfix_expression
         (number)))))
+
+==================
+A merge item and the short form of an equivalence
+==================
+
+fn f(x: is Sized + {Buffer size == Sized.size}) -> u8 = 0
+Ring satisfies Buffer:
+    assume prop size == Sized.size
+
+---
+
+(source_file
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (is_bound
+          (cap_bound_chain
+            (cap_bound
+              (type_identifier))))
+        (cap_bound
+          (adapted_cap
+            (type_identifier)
+            (adapt_item
+              (identifier)
+              (member_ref
+                (type_identifier)
+                (identifier)))))))
+    (primitive_type
+      (identifier))
+    (block_tail
+      (postfix_expression
+        (number))))
+  (satisfies_decl
+    (satisfies_subject
+      (type_identifier))
+    (type_identifier)
+    (decl_block
+      (block
+        (prop_decl
+          (identifier)
+          (member_ref
+            (type_identifier)
+            (identifier)))))))

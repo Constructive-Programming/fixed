@@ -228,6 +228,10 @@ object Members:
     if own.nonEmpty || abstractType(s, resolved) then own
     else capMember(s, fallback.map(Type.CapRef(_, Nil)), resolved, name)
 
+  /** The merge items a receiver of type `resolved` has through its bound (`spec/type_system.md` Rule 6.2.g). */
+  def mergesOn(s: TyperState, resolved: Type): Merges.Items =
+    Merges.items(s, capabilities(s, resolved))
+
   /** The capabilities whose members a receiver of type `resolved` has: a data type's satisfactions
     * (and `Functor` where its shape derives it, Rule 7.4.c), a type parameter's or a bound's
     * capabilities, a primitive's satisfactions and `Numeric`; a numeric literal not solved yet has

@@ -15,6 +15,9 @@ enum PropStatus:
   /** The word the verdict line and `props.lock` use. */
   def word: String = toString.toLowerCase
 
+  /** Whether a facts-lane decision may rest on a prop of this status (Rule P7.8.a): `proved` or `assumed`. */
+  def counts: Boolean = this == Proved || this == Assumed
+
 object PropStatus:
   /** The status a prover result gives a prop, written with `assume` or not. */
   def of(result: Result, assumed: Boolean): PropStatus = result match
@@ -61,7 +64,18 @@ object Props extends Phase:
       val shown = pp.ob.toOption.flatMap(l => counterexample(result, l.plain))
       PropVerdict(pp.name, pp.decl.span, result, d.key, d.recorded, pp.decl.assumed, statuses(pp.name), d.used, shown)
     }
-    unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)))
+    unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)) ++ merged(unit, verdicts))
+
+  /** The merges and bodies whose equivalence a prop states that is neither `proved` nor `assumed`
+    * (`spec/type_system.md` Rules 6.2.c, 6.2.g): read after the prover, so that no merge rests on a status not known.
+    */
+  private def merged(unit: CompilationUnit, verdicts: List[PropVerdict]): List[Diagnostic] =
+    def verdict(at: Span) = verdicts.find(_.span == at)
+    unit.typing.fold(Nil)(fixed.typer.Merges.unproved(
+      _,
+      at => verdict(at).exists(_.status.counts),
+      at => verdict(at).map(v => s"prop ${v.name} is ${v.status.word}")
+    ))
 
   /** A prop on its way to the prover: its qualified name, its declaration, and its obligation. */
   final private case class Pending(name: String, decl: Trees.PropDecl, ob: Either[String, Lowered])
@@ -72,7 +86,7 @@ object Props extends Phase:
     def withPremises(names: Set[String]): Obligation =
       val taken = premises.filter(q => names.contains(q.name))
       val data = (plain.data ++ taken.flatMap(_.data)).distinctBy(_.name).sortBy(_.name)
-      plain.copy(hypotheses = taken.map(_.formula), data = data)
+      plain.copy(hypotheses = plain.hypotheses ++ taken.map(_.formula), data = data)
 
     /** The hash of its obligation with every candidate. */
     def key: String = PropsLock.key(withPremises(premises.map(_.name).toSet))
@@ -134,7 +148,7 @@ object Props extends Phase:
     val statuses = weaken(props, ds)
     val next = props.zipWithIndex.foldLeft(ds.toVector) { case (acc, (pp, i)) =>
       val used = props.map(_.name).zip(acc.map(_.used)).toMap
-      val offerable = (q: String) => statuses.get(q).filter(s => usable(s) && !restsOn(used)(q, pp.name))
+      val offerable = (q: String) => statuses.get(q).filter(s => s.counts && !restsOn(used)(q, pp.name))
       acc.updated(i, retry(unit, pp, acc(i), offerable))
     }.toList
     if next == ds then ds else rounds(unit, props, next)
@@ -161,8 +175,6 @@ object Props extends Phase:
           val (result, used) = search(unit, l, List(proved, offered).filter(_.nonEmpty).distinct, spent)
           d.copy(result = result, used = used, tried = offered)
       case _ => d
-
-  private def usable(s: PropStatus): Boolean = s == PropStatus.Proved || s == PropStatus.Assumed
 
   /** A proof from premises within the rest of one prop's budget (Rule P7.2): from each of `sets` in turn (the `proved`
     * premises alone, then every usable one) until one proves the prop, which is then minimised: its premises are dropped
@@ -202,13 +214,22 @@ object Props extends Phase:
       homes: List[Premises.Home]
   ): Either[String, Lowered] =
     val ambient = Ambient(own.self, own.self)
+    val tree = body(unit, p)
+    val equivalence = unit.typing.exists(_.equivalences.exists(_.prop.contains(p.span)))
+    val defs = if equivalence then PropBody.definitions(unit, tree, ambient)(bodyOf(unit, own)) else Nil
     for
-      body <- PropBody.lowered(unit, p.body, ambient)
-      shapes <- PropData.shapes(unit, p.body, ambient)
-    yield Lowered(
-      Obligation(body.vars, Nil, body.value, shapes.values.toList.sortBy(_.name)),
-      Premises.of(unit, own, p, homes)
-    )
+      lowered <- PropBody.lowered(unit, tree, ambient, equivalence)
+      shapes <- PropData.shapes(unit, tree, ambient)
+      data = (shapes.values.toList ++ defs.flatMap(_._2)).distinctBy(_.name).sortBy(_.name)
+    yield Lowered(Obligation(lowered.vars, defs.map(_._1), lowered.value, data), Premises.of(unit, own, p, homes))
+
+  /** A prop's body: the written-out form of the short form of an equivalence (`spec/type_system.md` Rule 6.2.h). */
+  def body(unit: CompilationUnit, p: Trees.PropDecl): Tree =
+    unit.typing.flatMap(_.types.expanded(p.body)).getOrElse(p.body)
+
+  /** The body a side of an equivalence in the satisfaction `own` names, by its call (`fixed.typer.Merges.bodyOf`). */
+  private def bodyOf(unit: CompilationUnit, own: Premises.Home)(call: Trees.StaticCall): Option[Trees.InstanceMethod] =
+    unit.typing.zip(own.self).flatMap((s, self) => fixed.typer.Merges.bodyOf(s, unit.items, self, call))
 
   /** The props declared in a prop's home among `items`, with names qualified by their owner (`spec/properties.md`
     * Rule P4.3.a): a `cap` body, a `data` body, a `satisfies` block, and the statements of a top-level refinement-cap

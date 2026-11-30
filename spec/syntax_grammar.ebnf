@@ -3,9 +3,16 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.18
+   Status:        DRAFT v0.4.19
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-11-27
+   Last revised:  2026-11-30
+
+   Refinements in v0.4.19
+   ----------------------
+   `AdaptItem` gains the merge item `m == Other.n` (owner's decision of
+   2026-11-26, "The sum of capabilities", item 4; spec/type_system.md
+   Rule 6.2.g), and `PropDecl` the short form of an equivalence,
+   `"assume"? "prop" m "==" Other "." n` (item 5; Rule 6.2.h).
 
    Refinements in v0.4.18
    ----------------------
@@ -17,7 +24,7 @@
    (an alias), `-m` (an exclusion) and `-> n` (the alias of a
    capability's one member). A block is a summand wherever a sum of
    capabilities is written: a bound, `extends`, a `type` alias. The
-   merge item `m == Other.m` is decided and not in the grammar yet.
+   merge item `m == Other.m` came in v0.4.19.
 
    Refinements in v0.4.17
    ----------------------
@@ -890,10 +897,18 @@ AdaptedCap
     = "{" CapRef ( AdaptItem ( "," AdaptItem )* ","? )? "}"
     ;
 
+(* v0.4.19. `m == Other.n` merges member `m` of the block's capability
+   with member `n` of `Other` through this bound (Rule 6.2.g); it changes
+   no name, and it is not written in `extends`. *)
 AdaptItem
     = LOWER_IDENT "->" LOWER_IDENT
     | "-" LOWER_IDENT
     | "->" LOWER_IDENT
+    | LOWER_IDENT "==" MemberRef
+    ;
+
+MemberRef
+    = UPPER_IDENT "." LOWER_IDENT
     ;
 
 CapRef
@@ -964,8 +979,12 @@ ValueParam
 (* v0.4.13. `assume` is a provisional contextual word, recognised only
    directly before `prop`. It gives the prop the status `assumed`
    (spec/properties.md Rule P7.7): the programmer vouches for it. *)
+(* v0.4.19. The second form is the short form of an equivalence, written
+   in a satisfaction (spec/type_system.md Rule 6.2.h); its name is
+   `m==Other.n`. *)
 PropDecl
     = "assume"? "prop" LOWER_IDENT ":" PropExpr
+    | "assume"? "prop" LOWER_IDENT "==" MemberRef
     ;
 
 PropExpr

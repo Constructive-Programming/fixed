@@ -53,3 +53,15 @@ class CapabilitySumRunSuite extends munit.FunSuite, EmitHarness:
       "fn main() -> () with Console =\n    Console.printLine(counted(Q.Q(3)).show())\n" +
       "    Console.printLine(sized(Q.Q(4)).show())\n    Console.printLine(stripped(\"  a  \"))\n"
     check("extends_block", src, "3\n4\na\n")
+
+  test("Rules 6.2.g, 6.2.c: a merged member runs, and a restated member with two equivalent bodies runs one"):
+    val src = header + "cap Sized:\n    fn size -> u64\ncap Buffer:\n    fn size -> u64\n" +
+      "cap Counted:\n    fn count -> u64\ncap Tally extends Counted:\n    fn count -> u64\n" +
+      "data Ring:\n    Ring(n: u64)\n" +
+      "Ring satisfies Sized:\n    fn size = self.n\nRing satisfies Buffer:\n    fn size = self.n\n    prop size == Sized.size\n" +
+      "Ring satisfies Tally:\n    fn count = self.n\n    prop count == Counted.count\nRing satisfies Counted:\n    fn count = self.n\n" +
+      "fn total(x: T is Sized + {Buffer size == Sized.size}) -> u64 = x.size\n" +
+      "fn tally(x: T is Tally) -> u64 = x.count\n" +
+      "fn main() -> () with Console =\n    Console.printLine(total(Ring.Ring(7)).show())\n" +
+      "    Console.printLine(tally(Ring.Ring(5)).show())\n"
+    check("merge", src, "7\n5\n")

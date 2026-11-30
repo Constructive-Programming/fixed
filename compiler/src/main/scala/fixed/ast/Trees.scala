@@ -171,6 +171,11 @@ object Trees:
   final case class StaticMethod(sig: FnSig, span: Span) extends FnLike
   object StaticMethod extends FnLikeCompanion[StaticMethod]
 
+  /** The body of the short form of an equivalence, `prop m == Other.n` in a satisfaction (`spec/type_system.md`
+    * Rule 6.2.h): member `m` of the satisfied capability and member `n` of `Other` are equivalent on the type.
+    */
+  final case class Equivalence(member: String, cap: String, other: String, span: Span) extends Tree
+
   final case class PropDecl(
       name: String,
       body: Tree,
@@ -409,8 +414,15 @@ object Trees:
     */
   final case class AdaptedCap(cap: Tree, items: List[Tree], span: Span) extends Tree
 
-  /** One item of a block: `m -> n` (both), `-m` (no `rename`) or `-> n` (no `member`). */
-  final case class AdaptItem(member: Option[String], rename: Option[String], span: Span) extends Tree
+  /** One item of a block: `m -> n` (both), `-m` (no `rename`), `-> n` (no `member`), or the merge `m == Other.n`
+    * (`merge` holds `Other` and `n`, Rule 6.2.g).
+    */
+  final case class AdaptItem(
+      member: Option[String],
+      rename: Option[String],
+      span: Span,
+      merge: Option[(String, String)] = None
+  ) extends Tree
 
   /** `E of A` — one effect in an `EffectRow` / `WithClause`. */
   final case class EffectBound(name: String, ofArg: Option[Tree], span: Span) extends NamedRef

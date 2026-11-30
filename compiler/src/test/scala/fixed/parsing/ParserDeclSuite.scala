@@ -529,7 +529,7 @@ class ParserDeclSuite extends FunSuite with ParserTestSupport:
         p.typeAnn match
           case Trees.IsBound(List(_, Trees.AdaptedCap(Trees.CapRef("TaskQueue", Some(_), _), items, _)), _) =>
             assertEquals(
-              items.collect { case Trees.AdaptItem(m, n, _) => (m, n) },
+              items.collect { case Trees.AdaptItem(m, n, _, _) => (m, n) },
               List((Some("pop"), Some("popFront")), (Some("head"), None), (None, Some("one")))
             )
           case other => fail(s"expected a block summand, got $other")
@@ -543,11 +543,41 @@ class ParserDeclSuite extends FunSuite with ParserTestSupport:
             _,
             _,
             _,
-            List(_, Trees.AdaptedCap(_, List(Trees.AdaptItem(Some("head"), None, _)), _)),
+            List(_, Trees.AdaptedCap(_, List(Trees.AdaptItem(Some("head"), None, _, None)), _)),
             _,
             _
           ) => ()
       case other => fail(s"expected a block in extends, got $other")
+
+  test("Rules 6.2.g, 6.2.h: a merge item in a block, and the short form of an equivalence in a satisfaction"):
+    single(parseClean("fn f(x: is Sized + {Buffer size == Sized.size, -other}) -> u8 = 0\n")) match
+      case Trees.FnDecl(_, _, List(p), _, _, _, _) =>
+        p.typeAnn match
+          case Trees.IsBound(List(_, Trees.AdaptedCap(_, items, _)), _) =>
+            assertEquals(
+              items.collect { case Trees.AdaptItem(m, n, _, o) => (m, n, o) },
+              List((Some("size"), None, Some(("Sized", "size"))), (Some("other"), None, None))
+            )
+          case other => fail(s"expected a block summand, got $other")
+      case other => fail(s"expected one fn, got $other")
+    single(parseClean("Ring satisfies Buffer:\n    assume prop size == Sized.size\n")) match
+      case Trees.SatisfiesDecl(_, _, List(p: Trees.PropDecl), _) =>
+        assertEquals((p.name, p.assumed), ("size==Sized.size", true))
+        assertEquals(p.body, Trees.Equivalence("size", "Sized", "size", p.body.span))
+      case other => fail(s"expected a satisfaction with a prop, got $other")
+
+  test("Rule 6.2.g: a malformed merge item is one parse error at the token that breaks it"):
+    List(
+      "fn a(x: is {A m == }) -> u8 = 0\n" -> "}",
+      "fn b(x: is {A m == B}) -> u8 = 0\n" -> "})",
+      "fn c(x: is {A m == b.m}) -> u8 = 0\n" -> "b.m"
+    ).foreach { (src, at) =>
+      val first = errorsAt(parseResult(src)).headOption
+      assertEquals(first, Some((DiagCode.P001, src.indexOf(at, src.indexOf("==")))), src)
+      assertEquals(errorsAt(parseResult(src)).count(_._1 == DiagCode.P001), 1, src)
+    }
+    val prop = "X satisfies A:\n    prop m == B\n"
+    assertEquals(errorsAt(parseResult(prop)).headOption.map(_._1), Some(DiagCode.P001))
 
   test("Rule 6.2.f: a malformed block is a parse error at the token that breaks it"):
     val noName = "fn a(x: is {A m ->}) -> u8 = 0\n"

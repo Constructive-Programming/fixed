@@ -197,7 +197,13 @@ const declarations = {
     field('method', $.identifier)
   ),
 
-  prop_decl: $ => seq(optional('assume'), 'prop', field('name', $.identifier), ':', $._expression),
+  prop_decl: $ => seq(
+    optional('assume'),
+    'prop',
+    field('name', $.identifier),
+    // The short form of an equivalence: `prop size == Sized.size` (v0.4.19).
+    choice(seq(':', $._expression), seq('==', $.member_ref))
+  ),
 };
 
 const blocks = {
@@ -459,8 +465,11 @@ const types = {
     choice(
       seq(field('member', $.identifier), '->', field('name', $.identifier)),
       seq('-', field('member', $.identifier)),
-      seq('->', field('name', $.identifier))
+      seq('->', field('name', $.identifier)),
+      // A merge item `size == Sized.size` (spec/syntax_grammar.ebnf AdaptItem, v0.4.19).
+      seq(field('member', $.identifier), '==', $.member_ref)
     ),
+  member_ref: $ => seq(field('cap', $.type_identifier), '.', field('member', $.identifier)),
   refinement_call: $ =>
     prec(1, seq(choice($.identifier, $.type_identifier), '(', optional($.args), ')')),
   of_args: $ => choice(

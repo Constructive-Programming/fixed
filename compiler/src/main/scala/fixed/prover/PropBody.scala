@@ -40,7 +40,8 @@ private[prover] object PropBody:
       nums: Map[String, Local],
       values: Map[String, (Sort, Term)],
       unit: CompilationUnit,
-      ambient: Ambient
+      ambient: Ambient,
+      bodies: Boolean = false
   ):
     /** `this` with `names` bound by `f`, hiding any other binding of those names. */
     def hiding(names: Set[String])(f: Env => Env): Env =
@@ -50,9 +51,54 @@ private[prover] object PropBody:
     def sortOfTree(e: Tree): Option[Sort] =
       unit.typeOf(e).map(ambient.resolve).flatMap(PropData.sortOf(unit, _).toOption)
 
-  /** `body` read in `unit`, with `Self` as `ambient` says; `Left` with the reason outside the fragment. */
-  def lowered(unit: CompilationUnit, body: Tree, ambient: Ambient): Either[String, Prop] =
-    prop(body, Env(Nil, Map.empty, Map.empty, Map.empty, unit, ambient))
+  /** `body` read in `unit`, with `Self` as `ambient` says; `Left` with the reason outside the fragment. In the prop of
+    * an equivalence (`bodies`), a qualified call names the body its qualifier labels ([[bodyName]]).
+    */
+  def lowered(unit: CompilationUnit, body: Tree, ambient: Ambient, bodies: Boolean = false): Either[String, Prop] =
+    prop(body, Env(Nil, Map.empty, Map.empty, Map.empty, unit, ambient, bodies))
+
+  /** The function of the body that `C.m(…)` names in the prop of an equivalence (`spec/type_system.md` Rule 6.2.h):
+    * apart from the member's own function, since a type may give one member two bodies (Rule 6.2.c), and the prop
+    * compares them.
+    */
+  private def bodyName(call: Trees.StaticCall): String = s"${call.qualifier}.${call.method}#body"
+
+  /** The definitions of the bodies the two sides of the equivalence `body` (`forall (r: T, …) -> C.m(r, …) ==
+    * D.n(r, …)`) name, as premises: `forall (self: T, …) -> C.m#body(self, …) == <the body>`, where `bodyOf` finds the
+    * body of a side's call and the body is in the fragment; with the shapes of their data types. A body is what a call
+    * of it evaluates to, its row being empty (Rule 6.2.h), so the premise is true. A call inside the body is the
+    * member it calls, never a body: at run time it reaches the body the compiler picks.
+    */
+  def definitions(unit: CompilationUnit, body: Tree, ambient: Ambient)(
+      bodyOf: Trees.StaticCall => Option[Trees.InstanceMethod]
+  ): List[(Formula, List[DataSort])] =
+    body match
+      case Trees.ForallExpr(binders, None, Trees.BinOp(_, l: Trees.StaticCall, r: Trees.StaticCall, _), _) =>
+        val env = binders.foldLeft(Env(Nil, Map.empty, Map.empty, Map.empty, unit, ambient, true)) { (e, b) =>
+          binder(b, e).fold(_ => e, bound => binding(e, List(bound)))
+        }
+        List(l, r).flatMap(call => bodyOf(call).flatMap(f => definition(call, f, env).toOption))
+      case _ => Nil
+
+  /** `forall (self: T, p…) -> call(self, p…) == f's body`: the call's function at the method's parameters. */
+  private def definition(call: Trees.StaticCall, f: Trees.InstanceMethod, env: Env)
+      : Either[String, (Formula, List[DataSort])] =
+    val names = "self" :: f.params.map(_.name)
+    for
+      code <- f.body.toRight("no body")
+      sorts = env.binders.map(_._2)
+      _ <- Either.cond(sorts.size == names.size, (), "a binder outside the fragment")
+      inner = env.hiding(names.toSet)(_.copy(binders = names.zip(sorts), bodies = false))
+      applied <- raw(call, env)
+      lhs <- applied match
+        case Term.App(fn, _, range) => Right(Term.App(fn, names.map(Term.Var(_)), range))
+        case other                  => Left(s"$other is not a call")
+      value <- (lhs, env.sortOfTree(call)) match
+        case (Term.App(_, _, Some(t)), _) => num(code, t, inner).map(Formula.Cmp(CmpOp.Eq, lhs, _))
+        case (_, Some(VarType.Bool)) => cond(code, inner).map(Formula.Iff(Formula.Cmp(CmpOp.Eq, lhs, Term.Const(1)), _))
+        case _                       => Left("a result outside the fragment")
+      shapes <- PropData.shapes(env.unit, code, env.ambient)
+    yield (Formula.All(names.zip(sorts), value), shapes.values.toList)
 
   private def prop(e: Tree, env: Env): Either[String, Prop] = e match
     case Trees.Block(stmts, _)                        => block(stmts, env)
@@ -246,6 +292,8 @@ private[prover] object PropBody:
     * condition), and any other call as an uninterpreted application.
     */
   private def uninterpreted(e: Tree, env: Env): Either[String, Term] = e match
+    case call: Trees.StaticCall if env.bodies =>
+      env.unit.qualified(call).fold(Left(outside(call)))(application(_, env, Some(bodyName(call))))
     case call: Trees.StaticCall => env.unit.qualified(call).fold(PropMatch.construct(call, env))(uninterpreted(_, env))
     case call: Trees.MethodCall => PropMatch.field(call, env).getOrElse(application(call, env))
     case _                      => application(e, env)
@@ -254,7 +302,7 @@ private[prover] object PropBody:
     * receiver's sort, so that the members of two types never share a function. A call whose result is a data value is
     * outside the fragment: an uninterpreted function has an integer result, not one of the data type's values.
     */
-  private def application(e: Tree, env: Env): Either[String, Term] =
+  private def application(e: Tree, env: Env, named: Option[String] = None): Either[String, Term] =
     env.sortOfTree(e) match
       case Some(Sort.Data(d)) => Left(s"a call that returns a value of $d is outside the fragment")
       case _                  =>
@@ -266,7 +314,11 @@ private[prover] object PropBody:
               target <- raw(receiver, env)
               sort <- receiverSort(receiver, env)
               operands <- Prover.all(args.getOrElse(Nil).map(raw(_, env)))
-            yield Term.App(s"$sort.${memberName(e, method, env)}", target :: operands, declaredRange(e, env))
+            yield Term.App(
+              s"$sort.${named.getOrElse(memberName(e, method, env))}",
+              target :: operands,
+              declaredRange(e, env)
+            )
           case _ => Left(outside(e))
 
   /** The function a member call applies: the member the typer resolved, by its identity, as `Cap.member`, so that

@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type, render}
-import fixed.typer.{Members, TyperPhase}
+import fixed.typer.{Members, Merges, TyperPhase}
 import fixed.util.{DiagCode, Span}
 
 /** The method bodies of `satisfies` declarations (`spec/type_system.md` §8.3), lowered as functions
@@ -59,7 +59,10 @@ private[backend] trait Satisfied extends Generated:
   )
 
   /** The bodies by satisfying type (a data type at no arguments, or a scalar type) and the
-    * capability member each defines; a program body replaces a prelude body for the same pair.
+    * capability member each defines; a program body replaces a prelude body for the same pair. Where a type's
+    * satisfactions give one member two bodies, which the typer admits only where they are shown equivalent
+    * (`spec/type_system.md` Rule 6.2.c), the body of the member's own capability is taken, else that of the capability
+    * declared first: the choice by cost is not built.
     */
   private lazy val satisfactionBodies: Map[(Type, SymbolId), Body] =
     val own = unitItems
@@ -76,7 +79,12 @@ private[backend] trait Satisfied extends Generated:
       case fn: Trees.InstanceMethod <- methods if fn.body.isDefined
       entry <- typing.members.definedBy(cap, SymKind.Method, fn.name).take(1)
     yield (self, unit.identity(entry.member.id)) ->
-      Body(entry.member.id, cap, capArgs.getOrElse(Nil), fn, fromPrelude)).toMap
+      Body(entry.member.id, cap, capArgs.getOrElse(Nil), fn, fromPrelude)).groupMapReduce(_._1)(_._2)(preferred)
+
+  /** Of two bodies for one member and type: a program's over the prelude's, then the one [[satisfactionBodies]] says. */
+  private def preferred(a: Body, b: Body): Body =
+    def rank(x: Body) = (x.prelude, x.cap != symbols(unit.identity(x.member)).owner, x.cap.toInt)
+    List(a, b).minBy(rank)
 
   /** `B005` at the last satisfaction the program declares for a type whose satisfactions reach one
     * capability at two instantiations, directly or through `extends` (`Both satisfies Holder of u8`
@@ -87,7 +95,7 @@ private[backend] trait Satisfied extends Generated:
     val own = unitItems
     own.collect { case d: Trees.SatisfiesDecl => d }.groupBy(_.typeName).values.map(_.maxBy(_.span.start)).foreach {
       d =>
-        val self = symbols.dataNamed(d.typeName).fold(Type.PrimType(d.typeName))(Type.TypeRef(_, Nil))
+        val self = Merges.named(symbols, d.typeName)
         val reached =
           Members.expandAliases(symbols, symbols.satisfactionsOf(self)).collect { case Type.CapRef(root, args) =>
             val outer = symbols.typeParamsOf(root).zip(args).toMap

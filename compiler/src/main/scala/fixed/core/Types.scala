@@ -76,35 +76,50 @@ enum Type:
 
 /** The block of a summand of a sum of capabilities (`{TaskQueue pop -> popFront, -head}`,
   * `spec/type_system.md` Rule 6.2.f): each item renames a member (`m -> n`), excludes it (`-m`),
-  * or renames the capability's one member (`-> n`). It changes names only.
+  * or renames the capability's one member (`-> n`); these change names only. A merge item
+  * (`m == Other.n`, Rule 6.2.g) names nothing: it states that the two members are one through the bound.
   */
 final case class Names(items: List[Names.Item]):
   def isEmpty: Boolean = items.isEmpty
+
+  private def renames = items.filter(_.merge.isEmpty)
+
+  /** The merge items of the block. */
+  def merges: List[Names.Item] = items.filter(_.merge.nonEmpty)
 
   /** The name member `m` has through the block, among a summand whose members are named `members`;
     * `None` where it is excluded.
     */
   def local(m: String, members: Set[String]): Option[String] =
-    items.find(_.target(members).contains(m)).fold(Some(m))(_.rename)
+    renames.find(_.target(members).contains(m)).fold(Some(m))(_.rename)
 
   /** The members of such a summand that `name` names through the block. */
   def sources(name: String, members: => Set[String]): List[String] =
-    if isEmpty then List(name)
+    if renames.isEmpty then List(name)
     else
       val all = members
       all.filter(local(_, all).contains(name)).toList.sorted
 
   /** The block as written, after the capability's name. */
   def shown: String = items.map(i =>
-    (i.member, i.rename) match
-      case (Some(m), Some(n)) => s"$m -> $n"
-      case (Some(m), None)    => s"-$m"
-      case (None, n)          => s"-> ${n.getOrElse("")}"
+    (i.member, i.rename, i.merge) match
+      case (Some(m), _, Some(o))    => s"$m == ${o.written}"
+      case (Some(m), Some(n), None) => s"$m -> $n"
+      case (Some(m), None, None)    => s"-$m"
+      case (None, n, _)             => s"-> ${n.getOrElse("")}"
   ).mkString(", ")
 
 object Names:
-  /** `m -> n`, `-m` (no rename) or `-> n` (no member: the capability's one). */
-  final case class Item(member: Option[String], rename: Option[String], span: fixed.util.Span):
+  /** The other member of a merge item: member `member` of capability `cap`, written `written`. */
+  final case class Merge(cap: SymbolId, member: String, written: String)
+
+  /** `m -> n`, `-m` (no rename), `-> n` (no member: the capability's one), or `m == Other.n` (`merge`). */
+  final case class Item(
+      member: Option[String],
+      rename: Option[String],
+      span: fixed.util.Span,
+      merge: Option[Merge] = None
+  ):
     /** The member the item names among `members`: its own, or the one member of the short form. */
     def target(members: Set[String]): Option[String] =
       member.orElse(members.headOption.filter(_ => members.sizeIs == 1))

@@ -67,7 +67,11 @@ final case class TyperState(
     tables: Map[SymbolId, EffectTable] = Map.empty,
     lateFloats: Set[Span] = Set.empty,
     openOps: List[(Span, Type)] = Nil,
-    unproved: Int = 0
+    unproved: Int = 0,
+    needs: List[Merges.Need] = Nil,
+    equivalences: List[Merges.Equivalence] = Nil,
+    mergesUsed: Set[Span] = Set.empty,
+    declaredEq: Set[Type] = Set.empty
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 
@@ -85,11 +89,13 @@ final case class TyperState(
   def freshVars(n: Int): (TyperState, List[Type]) = mapAccum(this, List.fill(n)(()))((si, _) => si.fresh)
 
   /** Unify `expected` with `actual` without reporting: the extended state, if they unify and every
-    * type the unification gave a bounded variable satisfies its bound.
+    * type the unification gave a bounded variable satisfies its bound. A bound with a merge item stays an obligation,
+    * so that the type's equivalence is required (`spec/type_system.md` Rule 6.2.g).
     */
   def tryUnify(expected: Type, actual: Type): Option[TyperState] =
     unifier.unify(expected, actual, Members.isNumeric(this, _)).toOption.flatMap { u =>
-      val solved = copy(unifier = u.copy(obligations = Nil))
+      val merging = u.obligations.filter((_, bound) => Merges.merging(this, bound)).map((v, b) => (v, b, Span.NoSpan))
+      val solved = copy(unifier = u.copy(obligations = Nil), obligations = merging ++ obligations)
       Option.when(u.obligations.forall((value, bound) => Satisfaction.satisfies(solved, value, bound)))(solved)
     }
 
@@ -499,7 +505,7 @@ object Typer:
     def attempt(c: Members.Candidate) =
       val (sj, member) = c()
       applyArgs(sj, member, t.args, t.span)(using Ranges.elementArg(sj, resolved, c.origin, t))
-    val (winner, (s2, result)) = choose(s1, candidates, t.span)(attempt)
+    val (winner, (s2, result)) = choose(s1, candidates, t.span, Members.mergesOn(s1, resolved))(attempt)
     val s3 = winner.origin match
       case Resolution.CapMember(cap, m) if Members.autoDerivedCap(s2, s2.symbols(m).name).contains(cap) =>
         requireBound(s2, memberBound(resolved, t, cap))
@@ -565,14 +571,18 @@ object Typer:
 
   /** The candidate a use of a name takes (`spec/type_system.md` Rule 6.2.b), and its typing by
     * `attempt` (from the state `s` the candidates were found in): in the first tier that has one, the one candidate whose parameter types accept the
-    * arguments, typed without the expected result. Several there that are not one member are
+    * arguments, typed without the expected result. Several there that the receiver's bound merges (`merges`, step 2)
+    * are one member, and the first declared is taken, whatever the order of the sum; several else are
     * `E067`, of type `!` so that no member's result is taken; none in any tier, the first
     * candidate's errors. The winner is typed last, so that the
     * type table holds its typing of the arguments.
     */
-  private[typer] def choose(s: TyperState, candidates: List[Members.Candidate], span: Span)(
-      attempt: Members.Candidate => (TyperState, Type)
-  ): (Members.Candidate, (TyperState, Type)) =
+  private[typer] def choose(
+      s: TyperState,
+      candidates: List[Members.Candidate],
+      span: Span,
+      merges: Merges.Items = Nil
+  )(attempt: Members.Candidate => (TyperState, Type)): (Members.Candidate, (TyperState, Type)) =
     val errors = s.typeErrors
     if candidates.sizeIs == 1 then (candidates.head, attempt(candidates.head))
     else
@@ -581,13 +591,23 @@ object Typer:
       tried.find(_.nonEmpty) match
         case Some(List((c, _))) => (c, attempt(c))
         case Some(accepted)     =>
-          val (c, (s1, _)) = (accepted.head._1, attempt(accepted.head._1))
-          (c, (ambiguous(s1, accepted.map(_._1), span), Type.NeverType))
+          val cs = accepted.map(_._1)
+          val (s1, t) = attempt(cs.head)
+          (cs.head, merged(s1, cs, merges).fold((ambiguous(s1, cs, span), Type.NeverType))(_ -> t))
         case None => (candidates.head, attempt(candidates.head))
+
+  /** Several candidates `cs` accept the arguments: the state with the merge items used where `merges` join them into
+    * one member (step 2 of Rule 6.2.b); none where they do not (`E067`).
+    */
+  private def merged(s: TyperState, cs: List[Members.Candidate], merges: Merges.Items): Option[TyperState] =
+    val ids = cs.map(_.origin).collect { case Resolution.CapMember(_, m) => s.members.identity(m) }
+    Option.when(ids.size == cs.size)(ids).flatMap(Merges.joined(_, merges)).map(used =>
+      s.copy(mergesUsed = s.mergesUsed ++ used)
+    )
 
   /** `E067`: the members `cs` all answer to one name at this use, and the arguments do not choose
     * one. The hint names the ways out: a qualified call where the members' capabilities differ, a
-    * block that renames one in the bound, and the merge item, which is not built yet.
+    * block that renames one in the bound, and a merge item in the bound (Rule 6.2.g).
     */
   private def ambiguous(s: TyperState, cs: List[Members.Candidate], span: Span): TyperState =
     val (name, first) = (cs.head.called, cs.head.cap)
@@ -596,7 +616,8 @@ object Typer:
     val hint =
       if caps.distinct.sizeIs == cs.size then
         val qualified = caps.map(c => s"`$c.$name(x, …)`").mkString(" or ")
-        s"qualify the call ($qualified), or $block; a merge item (`$name == ${caps.head}.$name`) is not built yet"
+        s"qualify the call ($qualified), or $block, or merge them in a block of the bound " +
+          s"(`{${caps.last} $name == ${caps.head}.$name}`) where they are equivalent"
       else block
     s.error(
       DiagCode.E067,

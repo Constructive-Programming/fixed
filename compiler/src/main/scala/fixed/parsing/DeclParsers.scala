@@ -476,13 +476,22 @@ private[parsing] object DeclParsers:
   private def assumes(s: ParserState): Boolean =
     s.current.kind == TokenKind.LowerIdent && s.current.lexeme == "assume" && s.peek(1).kind == TokenKind.KwProp
 
+  /** PropDecl ::= "assume"? "prop" LOWER_IDENT ":" PropExpr | "assume"? "prop" LOWER_IDENT "==" UPPER_IDENT "." LOWER_IDENT
+    * The second is the short form of an equivalence (`spec/type_system.md` Rule 6.2.h); its name is `m==Other.n`.
+    */
   private[parsing] def parsePropDecl(s0: ParserState)(using Reporter): Parsed[Trees.PropDecl] =
     val assumed = assumes(s0)
     (if assumed then s0.advance else s0).afterKeyword(TokenKind.KwProp, "`prop`") { (s1, _) =>
       val (s2, nameTok) = expect(s1, TokenKind.LowerIdent, "prop name")
-      val (s3, _) = expect(s2, TokenKind.Colon, "`:` after prop name")
-      val (s4, body) = parsePropExpr(s3)
-      (s4, Trees.PropDecl(nameTok.lexeme, body, span(s0.current.span, body.span), assumed))
+      if s2.current.kind == TokenKind.EqEq then
+        val (s3, (cap, other)) = TypeParsers.parseMemberRef(s2.advance)
+        val at = span(s0.current.span, s3.current.span)
+        val body = Trees.Equivalence(nameTok.lexeme, cap, other, span(nameTok.span, s3.current.span))
+        (s3, Trees.PropDecl(s"${nameTok.lexeme}==$cap.$other", body, at, assumed))
+      else
+        val (s3, _) = expect(s2, TokenKind.Colon, "`:` or `==` after prop name")
+        val (s4, body) = parsePropExpr(s3)
+        (s4, Trees.PropDecl(nameTok.lexeme, body, span(s0.current.span, body.span), assumed))
     }
 
   /** TypeAlias ::= "type" UPPER_IDENT ValueParams? "=" CapBoundChain

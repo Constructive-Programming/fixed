@@ -14,7 +14,7 @@ object Declarations:
   def check(s: TyperState, items: List[Tree]): TyperState =
     items.foldLeft(s) {
       case (si, d: Trees.SatisfiesDecl) =>
-        PropTyper.satisfiesProps(twoBodies(satisfiesBodies(satisfies(si, d), d), d, items), d)
+        Merges.stated(PropTyper.satisfiesProps(twoBodies(satisfiesBodies(satisfies(si, d), d), d, items), d), d)
       case (si, d: Trees.CapDecl) =>
         PropTyper.capProps(si.symbols.scope.get(d.name).fold(si)(cap => capBodies(restating(si, cap), cap, d)), d)
       case (si, d: Trees.DataDecl) => PropTyper.dataProps(si, d)
@@ -40,7 +40,8 @@ object Declarations:
             case Some(m) if seen(m) => (si.error(DiagCode.T003, item.span, s"`$m` is named twice in this block"), seen)
             case Some(m)            => (si, seen + m)
         }._1
-      case _ => s
+      case Type.IsBound(bs) => Merges.validate(s, bs)
+      case _                => s
 
   /** `E066` (Rule 8.4.c) for each of the program's satisfactions of a pair that already has one, built in
     * ([[provided]]) or declared by the prelude: it must be named, and named satisfactions are not built.
@@ -129,7 +130,7 @@ object Declarations:
     */
   private def undefined(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): List[String] =
     val data = s.symbols.dataNamed(d.typeName)
-    val self = data.fold(Type.PrimType(d.typeName))(Type.TypeRef(_, Nil))
+    val self = Merges.named(s.symbols, d.typeName)
     val own = s.symbols.satisfactionsOf(self).collect { case Type.CapRef(c, _) => c }.toSet
     val builtin = data.isEmpty || data == s.symbols.prelude.get("String")
     def needed(k: SymbolId) = (k == cap || !own(k)) && !(builtin && provided(d.typeName, s.symbols.preludeName(k)))
@@ -231,10 +232,7 @@ object Declarations:
     * with `Self` the satisfying type and `Part` its element type.
     */
   private def satisfiesBodies(s: TyperState, d: Trees.SatisfiesDecl): TyperState =
-    val target = d.capRef match
-      case Trees.CapRef(name, _, _) => s.symbols.scope.get(name).filter(s.symbols(_).kind == SymKind.Cap)
-      case _                        => None
-    target.fold(s) { cap =>
+    Merges.capOf(s, d).fold(s) { cap =>
       /** Rigid, like a capability's default body: the body is compiled once for every argument. */
       val self = s.symbols.dataNamed(d.typeName) match
         case Some(data) => Type.TypeRef(data, s.symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil)))
@@ -391,48 +389,48 @@ object Declarations:
             )
     }
 
-  /** `E068` (item 6 of the owner's decision of 2026-11-26): `d`'s type gets two bodies for one
-    * member, through its satisfactions in `items`: two written bodies, or, where none is written,
-    * two default bodies (a parent's and a child's that restates it). Their equivalence must be
-    * proved, which is not built yet. Reported at each satisfaction that gives one of the bodies.
+  /** Item 6 of the owner's decision of 2026-11-26 (`spec/type_system.md` Rule 6.2.c): `d`'s type gets two bodies for
+    * one member, through its satisfactions in `items`: two written bodies, or, where none is written, two default
+    * bodies (a parent's and a child's that restates it). Their equivalence is a [[Merges.Need]] at each satisfaction
+    * that gives one of the bodies: `E068` where no satisfaction states it ([[Merges.finish]]) or where the prop that
+    * states it is neither proved nor assumed ([[Merges.unproved]]).
     */
   private def twoBodies(s: TyperState, d: Trees.SatisfiesDecl, items: List[Tree]): TyperState =
     val bodies = items.collect { case o: Trees.SatisfiesDecl if o.typeName == d.typeName => bodiesOf(s, o) }
     def merged(key: (SymbolId, List[Type])) =
       val written = bodies.flatMap(_._1.get(key)).distinct
-      if written.nonEmpty then written else bodies.flatMap(_._2.getOrElse(key, Nil)).distinct.sorted
+      if written.nonEmpty then written else bodies.flatMap(_._2.getOrElse(key, Nil)).distinct.sortBy(_._1)
     val (mine, defaults) = bodiesOf(s, d)
+    val self = Merges.named(s.symbols, d.typeName)
     (mine.keySet ++ defaults.keySet).toList.sortBy(_._1.toInt).foldLeft(s) { (si, key) =>
       merged(key) match
         case all @ (_ :: _ :: _) =>
           val m = si.symbols(key._1)
-          si.error(
-            DiagCode.E068,
-            d.span,
-            s"${d.typeName} gets ${all.size} bodies for ${si.symbols(m.owner).name}.${m.name}: ${all.mkString(", ")}; " +
-              "a proof that they are equivalent is required, which is not built yet",
-            Some(s"keep one body for ${m.name}")
-          )
+          val what = s"${d.typeName} gets ${all.size} bodies for ${si.symbols(m.owner).name}.${m.name}: " +
+            all.map(_._1).mkString(", ")
+          val need = Merges.Need(self, all.map((_, cap) => Merges.Side(cap, key._1)), false, d.span, what)
+          si.copy(needs = need :: si.needs)
         case _ => si
     }
 
   /** The bodies satisfaction `d` gives the members of its capability, each by its identity and its
-    * capability's arguments there (one capability at two instantiations is two members, Rule 6.2.d):
-    * the ones it writes, and the default bodies of the members its capability's chain reaches.
+    * capability's arguments there (one capability at two instantiations is two members, Rule 6.2.d),
+    * with the capability that labels it: the ones it writes, and the default bodies of the members its capability's
+    * chain reaches.
     */
   private def bodiesOf(
       s: TyperState,
       d: Trees.SatisfiesDecl
-  ): (Map[(SymbolId, List[Type]), String], Map[(SymbolId, List[Type]), List[String]]) =
+  ): (Map[(SymbolId, List[Type]), (String, SymbolId)], Map[(SymbolId, List[Type]), List[(String, SymbolId)]]) =
     instance(s, d).fold((Map.empty, Map.empty)) { (c, args) =>
       val outer = s.symbols.typeParamsOf(c).zip(args).toMap
       def key(e: MemberEntry) =
         val at = e.written.fold(args)(_.map(_.substituted(outer))).take(s.symbols.typeParamsOf(e.cap).size)
         (s.members.identity(e.member.id), at)
-      val here = s"the body in `${d.typeName} satisfies ${s.symbols(c).name}`"
+      val here = s"the body in `${d.typeName} satisfies ${s.symbols(c).name}`" -> c
       val defaults = MemberTables.entries(s.symbols, c)
         .filter(e => s.symbols.hasDefault(e.member.id)).groupBy(key)
-        .view.mapValues(_.map(e => s"the default of ${s.symbols(e.cap).name}.${e.member.name}").distinct).toMap
+        .view.mapValues(_.map(e => s"the default of ${s.symbols(e.cap).name}.${e.member.name}" -> e.cap).distinct).toMap
       (writtenEntries(s, d, c).map(key(_) -> here).toMap, defaults)
     }
 

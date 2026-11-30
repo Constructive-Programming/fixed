@@ -34,8 +34,7 @@ private[prover] object Premises:
     def selfOf(data: SymbolId) = Members.declaredSelf(symbols, data)
     def capsOf(t: Type) = symbols.satisfactionsOf(t).collect { case Type.CapRef(c, _) => c }.flatMap(closure)
     def capNamed(name: String) = symbols.scope.get(name).filter(symbols(_).kind == SymKind.Cap)
-    val items = unit.tree.collect { case Trees.CompilationUnit(ds, _) => ds }.getOrElse(Nil)
-    Props.homes(items).flatMap { (owner, name, props) =>
+    Props.homes(unit.items).flatMap { (owner, name, props) =>
       owner match
         case d: Trees.DataDecl =>
           symbols.dataNamed(d.name).map(id => Home(name, props, Some(selfOf(id)), capsOf(selfOf(id)), Some(id)))
@@ -81,8 +80,9 @@ private[prover] object Premises:
           val ambient = Ambient(h.self, if h.declares.exists(own.caps.contains) then own.self else h.self)
           val premise =
             for
-              body <- PropBody.lowered(unit, q.body, ambient)
-              shapes <- PropData.shapes(unit, q.body, ambient)
+              tree = Props.body(unit, q)
+              body <- PropBody.lowered(unit, tree, ambient)
+              shapes <- PropData.shapes(unit, tree, ambient)
               formula = Formula.All(body.vars, body.value)
               data = shapes.values.toList.sortBy(_.name)
               _ <- Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data))
@@ -92,11 +92,11 @@ private[prover] object Premises:
 
   /** The types of the binders of every `forall` in `p`'s body. */
   private def binderTypes(unit: CompilationUnit, p: Trees.PropDecl): List[Type] =
-    Trees.subtrees(p.body).collect { case f: Trees.ForallExpr => f.binders }.flatten.flatMap(unit.typeOf)
+    Trees.subtrees(Props.body(unit, p)).collect { case f: Trees.ForallExpr => f.binders }.flatten.flatMap(unit.typeOf)
 
   /** Whether `p` can say anything about another prop's values: its body names a call, a constructor or a data value. */
   private def useful(unit: CompilationUnit, p: Trees.PropDecl): Boolean =
-    Trees.subtrees(p.body).exists {
+    Trees.subtrees(Props.body(unit, p)).exists {
       case _: Trees.Apply | _: Trees.MethodCall | _: Trees.StaticCall => true
       case t => unit.typeOf(t).exists(PropData.dataTypesOf(unit, _).nonEmpty)
     }

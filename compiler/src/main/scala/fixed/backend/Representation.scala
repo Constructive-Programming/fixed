@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.CompilationUnit
 import fixed.core.{Denotation, SymKind, SymbolId, Type}
-import fixed.typer.{Members, Satisfaction}
+import fixed.typer.{Members, Merges, Satisfaction}
 
 /** The slice's stand-in for representation selection (M11; slice §4.3): a value typed only by
   * capability bounds is represented by the single data type that has all of them at their
@@ -39,7 +39,8 @@ final class Representation(unit: CompilationUnit):
       val args = wanted.map(_._2).find(_.nonEmpty).getOrElse(Nil).takeRight(params)
       Type.TypeRef(d.id, List.fill(params - args.size)(Type.UnitType) ++ args)
     val found = topLevelData.filter(d =>
-      wanted.exists((c, _) => declares(at(d), c)) && wanted.forall((c, args) => holds(at(d), c, args))
+      wanted.exists((c, _) => declares(at(d), c)) && wanted.forall((c, args) => holds(at(d), c, args)) &&
+        merged(bounds, Type.TypeRef(d.id, Nil))
     )
     val parsed = symbols.prelude.get("Parsed")
     found.filterNot(d => parsed.contains(d.id) && found.exists(_.owner == SymbolId.Root)) match
@@ -49,6 +50,12 @@ final class Representation(unit: CompilationUnit):
           case List((c, args)) if constructor(c).isDefined => Some(Type.CapRef(c, args))
           case _                                           => None
       case _ => None
+
+  /** Viable for merge items only with each equivalence counted (`spec/type_system.md` Rule 6.2.g). */
+  private def merged(bounds: List[Type], self: Type): Boolean =
+    unit.typing.forall { s =>
+      Merges.carries(s, self, Merges.items(s, bounds), at => unit.props.exists(v => v.span == at && v.status.counts))
+    }
 
   private def satisfies(d: Denotation, cap: SymbolId): Boolean =
     val members = unit.typing.map(_.members)

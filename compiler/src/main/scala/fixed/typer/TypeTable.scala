@@ -15,6 +15,7 @@ final class TypeTable private (
     resolutions: java.util.IdentityHashMap[Tree, Resolution],
     instances: java.util.IdentityHashMap[Tree, List[Type]],
     qualifieds: java.util.IdentityHashMap[Tree, Trees.MethodCall],
+    expansions: java.util.IdentityHashMap[Tree, Tree],
     elements: java.util.IdentityHashMap[Tree, Elem],
     layers: java.util.IdentityHashMap[Tree, Elem],
     boundElements: java.util.HashMap[Int, Elem]
@@ -50,6 +51,14 @@ final class TypeTable private (
   /** The member call a qualified call stands for (`spec/type_system.md` Rule 6.2.e). */
   def qualified(call: Tree): Option[Trees.MethodCall] = Option(qualifieds.get(call))
 
+  /** Record that the short form of an equivalence `short` is the prop body `as` (`spec/type_system.md` Rule 6.2.h). */
+  def expand(short: Tree, as: Tree): TypeTable =
+    val _ = expansions.put(short, as)
+    this
+
+  /** The written-out form of the short form of an equivalence. */
+  def expanded(short: Tree): Option[Tree] = Option(expansions.get(short))
+
   /** The elements of the list `tree` evaluates to, where the typer knows them ([[Ranges]]); a
     * lambda's are its body's, as a `map` function.
     */
@@ -83,6 +92,7 @@ object TypeTable:
       java.util.IdentityHashMap[Tree, Resolution](256),
       java.util.IdentityHashMap[Tree, List[Type]](),
       java.util.IdentityHashMap[Tree, Trees.MethodCall](),
+      java.util.IdentityHashMap[Tree, Tree](),
       java.util.IdentityHashMap[Tree, Elem](),
       java.util.IdentityHashMap[Tree, Elem](),
       java.util.HashMap[Int, Elem]()

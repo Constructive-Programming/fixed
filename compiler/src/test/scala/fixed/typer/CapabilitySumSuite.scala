@@ -63,7 +63,8 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
           "`push` names 2 members here, and the arguments do not choose between them: Stack.push, TaskQueue.push",
           Some(
             "qualify the call (`Stack.push(x, …)` or `TaskQueue.push(x, …)`), or rename one in a block of the bound " +
-              "(`{Stack push -> other}`); a merge item (`push == Stack.push`) is not built yet"
+              "(`{Stack push -> other}`), or merge them in a block of the bound (`{TaskQueue push == Stack.push}`) " +
+              "where they are equivalent"
           )
         )),
         sum
@@ -162,14 +163,14 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
         DiagCode.E068,
         code.indexOf("D satisfies Sub"),
         "D gets 2 bodies for Base.get: the default of Base.get, the default of Sub.get; " +
-          "a proof that they are equivalent is required, which is not built yet"
+          "a proof that they are equivalent is required"
       ))
     )
     assertEquals(codes(typedUnit(defaults + "D satisfies Sub:\n    fn get = 3\n")), Nil)
     val caps = "cap Base:\n    fn get -> u8\ncap Sub extends Base:\n    fn get -> u8\ndata D:\n    D\n"
     val twice = caps + "D satisfies Base:\n    fn get = 1\nD satisfies Sub:\n    fn get = 2\n"
     val both = "D gets 2 bodies for Base.get: the body in `D satisfies Base`, the body in `D satisfies Sub`; " +
-      "a proof that they are equivalent is required, which is not built yet"
+      "a proof that they are equivalent is required"
     assertEquals(
       diags(twice),
       List(

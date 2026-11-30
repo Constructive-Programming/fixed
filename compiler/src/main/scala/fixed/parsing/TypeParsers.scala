@@ -152,7 +152,9 @@ private[parsing] object TypeParsers:
     val (s3, _) = expect(s2, TokenKind.RBrace, "`}` after the block")
     (s3, Trees.AdaptedCap(cap, items, span(start, s3.current.span)))
 
-  /** AdaptItem ::= LOWER_IDENT "->" LOWER_IDENT | "-" LOWER_IDENT | "->" LOWER_IDENT */
+  /** AdaptItem ::= LOWER_IDENT "->" LOWER_IDENT | "-" LOWER_IDENT | "->" LOWER_IDENT
+    *            | LOWER_IDENT "==" UPPER_IDENT "." LOWER_IDENT
+    */
   private def parseAdaptItem(s0: ParserState)(using Reporter): Parsed[Tree] =
     val start = s0.current.span
     def item(s: ParserState, member: Option[String], rename: Option[String]) =
@@ -164,13 +166,34 @@ private[parsing] object TypeParsers:
       case TokenKind.Arrow =>
         val (s1, name) = expect(s0.advance, TokenKind.LowerIdent, "the member's new name")
         item(s1, None, Some(name.lexeme))
+      case TokenKind.LowerIdent if s0.peek(1).kind == TokenKind.EqEq =>
+        val (s1, (cap, other)) = parseMemberRef(s0.advance.advance)
+        (s1, Trees.AdaptItem(Some(s0.current.lexeme), None, span(start, s1.current.span), Some(cap -> other)))
       case TokenKind.LowerIdent =>
-        val (s1, _) = expect(s0.advance, TokenKind.Arrow, "`->` after the member")
+        val (s1, _) = expect(s0.advance, TokenKind.Arrow, "`->` or `==` after the member")
         val (s2, name) = expect(s1, TokenKind.LowerIdent, "the member's new name")
         item(s2, Some(s0.current.lexeme), Some(name.lexeme))
       case _ =>
-        val (s1, sp) = s0.errorSkip(DiagCode.P005, "a block item (`m -> n`, `-m` or `-> n`)")
+        val (s1, sp) = s0.errorSkip(DiagCode.P005, "a block item (`m -> n`, `-m`, `-> n` or `m == Other.n`)")
         (s1, Trees.Error(Nil, sp))
+
+  /** `Other.n`, the other member of a merge item or of the short form of an equivalence: UPPER_IDENT "." LOWER_IDENT. */
+  private[parsing] def parseMemberRef(s0: ParserState)(using Reporter): Parsed[(String, String)] =
+    val parts = List(
+      TokenKind.UpperIdent -> "the capability of the other member (`Other.n`)",
+      TokenKind.Dot -> "`.` after the capability",
+      TokenKind.LowerIdent -> "the other member's name"
+    )
+
+    /** The tokens of `rest` in order; one `P001` at the first that is not there, and none taken. */
+    @annotation.tailrec
+    def go(s: ParserState, rest: List[(TokenKind, String)], got: List[Token]): Parsed[List[Token]] = rest match
+      case Nil                                         => (s, got.reverse)
+      case (kind, _) :: more if s.current.kind == kind => go(s.advance, more, s.current :: got)
+      case (kind, what) :: _                           => (expect(s, kind, what)._1, Nil)
+    go(s0, parts, Nil) match
+      case (s, List(cap, _, member)) => (s, (cap.lexeme, member.lexeme))
+      case (s, _)                    => (s, ("", ""))
 
   private[parsing] def parseCapRef(s0: ParserState)(using Reporter): Parsed[Tree] =
     parseNamedRef(s0, "capability name")(Trees.CapRef.apply)

@@ -104,13 +104,27 @@ object TyperPhase extends Phase:
     val items = tree match
       case Trees.CompilationUnit(items, _) => items
       case _                               => Nil
-    val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(start)(typeFnBody)
+    val eq = declaredEq(start.symbols, items, preludeSatisfactions)
+    val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(start.copy(declaredEq = eq))(typeFnBody)
     val withPrelude = inPrelude(bodies) { s =>
       val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }.foldLeft(s)(typeFnBody)
       Declarations.check(fns, preludeSatisfactions)
     }
     val (s1, others) = Declarations.restated(withPrelude, items, preludeSatisfactions)
-    PropTyper.misplaced(Declarations.check(s1, others), items).finish
+    Merges.finish(PropTyper.misplaced(Declarations.check(s1, others), items).finish)
+
+  /** The types whose `Eq` a satisfaction declares with a body, among the program's `items` and the prelude's: not
+    * structural ([[Merges.structural]]).
+    */
+  private def declaredEq(symbols: SymbolTable, items: List[Tree], prelude: List[Trees.SatisfiesDecl]): Set[Type] =
+    val eq = symbols.prelude.get("Eq")
+    def withBody(in: SymbolTable)(d: Trees.SatisfiesDecl) = d.capRef match
+      case r: Trees.CapRef if eq.nonEmpty && in.scope.get(r.name) == eq =>
+        d.mappings.exists { case f: Trees.InstanceMethod => f.body.isDefined; case _ => false }
+      case _ => false
+    val inPrelude = symbols.copy(scope = symbols.prelude)
+    val own = items.collect { case d: Trees.SatisfiesDecl if withBody(symbols)(d) => Merges.named(symbols, d.typeName) }
+    (own ++ prelude.filter(withBody(inPrelude)).map(d => Merges.named(inPrelude, d.typeName))).toSet
 
   /** The prelude's `satisfies` declarations; the backend lowers their bodies too. */
   lazy val preludeSatisfactions: List[Trees.SatisfiesDecl] =

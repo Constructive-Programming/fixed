@@ -24,6 +24,8 @@ final case class CompilationUnit(
 ):
   def hasErrors: Boolean = diagnostics.exists(_.isError)
 
+  def items: List[Tree] = tree.collect { case fixed.ast.Trees.CompilationUnit(ds, _) => ds }.getOrElse(Nil)
+
   /** The symbols the typer finished with; empty before `TyperPhase`. */
   def symbols: SymbolTable = typing.fold(SymbolTable.empty)(_.symbols)
 

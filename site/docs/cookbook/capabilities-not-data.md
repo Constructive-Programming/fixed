@@ -108,6 +108,28 @@ member, `{One -> single}` renames it. A child capability that declares a member 
 parent's name with the same signature restates it, and the two are one
 member.
 
+Where the two members mean the same thing, the bound may say so with a
+merge item, and the use compiles:
+
+```fixed
+fn total(x: is Sized + {Buffer size == Sized.size}) -> u64 = x.size
+
+Ring satisfies Buffer:
+    fn size = self.n
+    prop size == Sized.size
+```
+
+Every type passed to `total` must state that its two bodies agree: the
+short form `prop size == Sized.size` (or the same prop written out with
+`forall`), which the static prover proves from the two bodies or which
+`assume prop` takes on trust, or a body that delegates,
+`fn size = Sized.size(self)`. A type without it is `error[E108]` where
+it is passed. The members must have one signature and a result whose
+equality is structural (an integer, `String`, a data type with a
+derived `Eq` of such fields), since the compiler may run either body.
+A type that gets two bodies for one restated member needs the same
+proof (`error[E068]` without it).
+
 `Optional` extends `Folding`, and its `fold(onSome, onNone)` is another
 member than `Folding`'s `fold(init, f)`: `o.fold((x) -> x, () -> 0)` is
 `Optional`'s and `o.fold(0, (a, x) -> a + x)` is `Folding`'s. A data

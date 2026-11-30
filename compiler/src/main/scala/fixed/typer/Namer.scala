@@ -294,7 +294,7 @@ object Namer:
   private def capSignature(c: Ctx, cap: Trees.CapDecl): (Ctx, Type) =
     val (c1, _) = ofParams(c, cap.ofParams)
     val (c2, _) = mapAccum(c1, cap.valueParams)(valueParam(_, _))
-    val (c3, supers) = capBounds(c2, cap.extendsList)
+    val (c3, supers) = capBounds(noMerge(c2, cap.extendsList), cap.extendsList.map(withoutMerges))
     val c4 = cap.body.foldLeft(c3) { (ci, item) =>
       item match
         case m: Trees.InstanceMethod => withDefault(member(ci, m, SymKind.Method), m)
@@ -463,8 +463,8 @@ object Namer:
     tree match
       case ref: Trees.CapRef                                => capRef(c, ref, Names.none)
       case Trees.AdaptedCap(ref: Trees.CapRef, items, span) =>
-        val names = Names(items.collect { case Trees.AdaptItem(m, n, at) => Names.Item(m, n, at) })
-        capRef(c, ref, names) match
+        val (c0, names) = blockNames(c, items)
+        capRef(c0, ref, names) match
           case (c1, Some(Type.TypeRef(id, _))) =>
             (c1.error(DiagCode.T005, span, s"a block of ${c1.table(id).name}, which is not a capability"), None)
           case other => other
@@ -474,6 +474,20 @@ object Namer:
       case Trees.PrimitiveType(name, span) => (c.reservedName(name, span), Some(Type.PrimType(name)))
       case other                           =>
         (c.error(DiagCode.T005, other.span, "not a capability bound"), None)
+
+  /** The items of a block; the other member's capability of a merge item resolved (`T001`, `T005`). */
+  private def blockNames(c: Ctx, items: List[Tree]): (Ctx, Names) =
+    val (c1, resolved) = mapAccum(c, items.collect { case i: Trees.AdaptItem => i }) { (ci, item) =>
+      item.merge match
+        case None              => (ci, Some(Names.Item(item.member, item.rename, item.span)))
+        case Some((cap, name)) =>
+          ci.lookup(cap) match
+            case Some(id) if ci.table(id).kind == SymKind.Cap =>
+              (ci, Some(Names.Item(item.member, None, item.span, Some(Names.Merge(id, name, s"$cap.$name")))))
+            case Some(_) => (ci.error(DiagCode.T005, item.span, s"$cap is not a capability"), None)
+            case None    => (ci.error(DiagCode.T001, item.span, s"not found: capability $cap"), None)
+    }
+    (c1, Names(resolved.flatten))
 
   /** `C of args` written with the block `names` (none outside one), recorded as written. */
   private def capRef(c: Ctx, ref: Trees.CapRef, names: Names): (Ctx, Option[Type]) =
@@ -489,7 +503,24 @@ object Namer:
   /** The entries of a sum as written, a capability written twice with a block on either reported. */
   private def capBounds(c: Ctx, caps: List[Tree]): (Ctx, List[Type]) =
     val (c1, bounds) = mapAccum(c, caps)(capBound)
-    (oneBlock(c1, bounds, caps), bounds.flatten)
+    val all = bounds.flatten
+    val merging = all.exists { case r: Type.CapRef => r.names.merges.nonEmpty; case _ => false }
+    val c2 = if merging then c1.wrote(Type.IsBound(all), caps.head.span) else c1
+    (oneBlock(c2, bounds, caps), all)
+
+  /** `T005` for each merge item in an `extends` clause: a bound states a merge (Rule 6.2.g), a capability does not. */
+  private def noMerge(c: Ctx, trees: List[Tree]): Ctx =
+    trees.collect { case Trees.AdaptedCap(_, items, _) => items }.flatten.foldLeft(c) {
+      case (ci, i: Trees.AdaptItem) if i.merge.nonEmpty =>
+        ci.error(DiagCode.T005, i.span, "a merge item is written in a bound, not in `extends`")
+      case (ci, _) => ci
+    }
+
+  /** A summand of `extends` without its merge items, which [[noMerge]] reported. */
+  private def withoutMerges(t: Tree): Tree = t match
+    case a: Trees.AdaptedCap =>
+      a.copy(items = a.items.filter { case i: Trees.AdaptItem => i.merge.isEmpty; case _ => true })
+    case other => other
 
   /** `T003` where a sum writes one capability twice, with a block on either: they are one summand
     * (Rule 6.2), whose names a single block states.
