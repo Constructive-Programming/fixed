@@ -1304,3 +1304,48 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    the prover, not assumed. So the bodies of `lt`, `le` and `compare` are given to the prover
    as the body of `eq` is, a law they prove is `proved`, and a law they refute is `E102`, with
    a counterexample of data values. `assume` is for what the prover cannot reach. Not built.
+2. *A type that declares its `Eq` derives no order* ("A"). `<` on it is a type error until the
+   program writes its `PartialOrd` or `Ord`, whose laws fall under item 1. An order is always
+   the one written for the `==` it stands beside: today `Ratio(1, 2) == Ratio(2, 4)` and
+   `Ratio(1, 2) < Ratio(2, 4)` both hold, and the lock carries `Ratio.Ord.total` for an order
+   nobody wrote. With it the `E109` "it has an order" no longer meets every declared
+   `Substitutive`. Not built.
+
+### Built (2026-12-01, commits `057108b` to `0d2375a`): invariants checked where a value is built
+
+Verified by the coordinator: `sbt check test` 957 tests, 943 pass, 0 fail, 14 skipped (8 GPU,
+6 wasm); CodeScene 10 on every touched source; own probes of the sites (a literal, an unknown
+argument, a rebuild from a matched value, a lambda, a constructor passed as a function, a
+constructor in a prop body) and of the fact (another variant, another type with the field's
+name, a shadowing binder, a field without an invariant, two instantiations: no false premise).
+
+- *The check.* A prop of a data type that speaks of a value of the type is an invariant. At
+  every constructor call, in code and in props, and at every `Variant as ctor` mapping, the
+  prover gets it with the fields read as the arguments, under the premises of range goals.
+  Not proved is `E111` (class 11): with the counterexample where there is one, and a hint that
+  names a branch, a refinement, or `assume prop`. *(The number is the author's: `E10x` is full.)*
+- *`assume prop`* on the data type: a site is `E111` only where the invariant can hold for no
+  value of the site's variables under its premises (`Pos.Pos(0)`, or `Pos.Pos(n)` under
+  `if n == 0`): "no value built here can satisfy it". Every other site rests on `assumed`.
+  First built otherwise (an unknown argument was refused); corrected before the merge.
+- *The fact.* Where a range goal reads a field of a value of the type (a field read, a `match`
+  binder, a `let` of a result), each invariant is a premise for the variant the path names:
+  `fn f(d: Pos) -> u8 = 10 / d.k` performs nothing. The lock says `proved` (at its sites) or
+  `assumed`. Prover version `+7`.
+- *Values the compiler builds.* A program's data type with an invariant not written `assume`
+  is `E111` at its satisfaction of a prelude capability where a constructor requirement is
+  mapped to something other than a variant: the backend would build an unchecked value there.
+  The runtime's builders of prelude types are trusted, and the spec says so.
+- *`BigDecimal`.* A program's `Split` must prove `splitCanonical`; `Large`'s invariant is the
+  prop `largeCanonical(negative, digits, exponent)`, a function without body that the prover
+  takes as uninterpreted, so a program's `Large(...)` is always `E111`. The fault recorded
+  with `Decimal` is closed: no program builds a value against the invariants.
+- Also: a call's span ends at its last token; plan row 48, dropped by accident in the equality
+  work, is restored.
+
+Not built: a premise from a field read of a call (`mk().k`); a premise from an invariant with
+a further binder; an invariant of a program's type as a premise of the program's own props
+(`forall (d: Pos) -> d.k > 0` stays open; range goals have it); a prelude type's invariant as a
+premise of a program's props. `Premises.provided`, which withholds the laws of `Ord` at
+`BigDecimal`, stays for the owner: its reason is gone for values a program builds, and the
+runtime's values are trusted, not proved.
