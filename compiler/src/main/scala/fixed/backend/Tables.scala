@@ -70,7 +70,7 @@ private[backend] trait Tables extends Satisfied:
 
   /** The table of `cap` at `t`, a data type whose arguments mention type parameters, built at run
     * time from the hidden arguments of its own parameters ([[Atom.DynTable]]): their witnesses and
-    * tables, the table of `cap` itself where it is `Show`, `Eq` or `Ord`, which the derived member needs.
+    * tables, the table of `cap` itself where it is `Show`, `Eq`, `PartialOrd` or `Ord`, which the derived member needs.
     * A type that grows under polymorphic recursion has no static table to enumerate. The entries
     * are built once, at the data type's own parameters; a member they call that needs a hidden
     * parameter the table does not hold makes it an error.
@@ -275,7 +275,8 @@ private[backend] trait Tables extends Satisfied:
           val self: Atom.Var = Atom.Var("self", ctype(t, Span.NoSpan))
           Fn(name, List(table, self), self.ctype, Expr.Ret(self))
         })
-      case (None, "lt" | "le", _) => comparison(t, member).map((g, _) => adapter(name, g, args, own))
+      case (Some("PartialOrd"), "lt" | "le", _) =>
+        body(fromPrelude = true).orElse(comparison(t, member).map((g, _) => adapter(name, g, args, own)))
       case (Some(c), m, _) if derivers.contains((c, m)) =>
         body(fromPrelude = true).orElse(derived(t, derivers((c, m))).map(_._1).map(adapter(name, _, args, own)))
       case _ => body(fromPrelude = true))
@@ -473,23 +474,16 @@ object Tables:
     */
   private val unbuilt = Set("foldRight", "head", "tail", "find")
 
-  /** The hidden entries every table of a capability that extends `Ord` ends with (plan §2): the
-    * comparison operators. They mean what `compare` means through `Order`: `lt(a, b)` is
-    * `a.compare(b)` being `Order.Less`, `le(a, b)` its not being `Order.Greater`. For floats this
-    * fixes `compare`: `Less` iff ordered-less, `Equal` iff ordered-equal, else `Greater` (a NaN on
-    * either side is `Greater`), as the `fcmp olt` / `ole` entries compute.
-    */
-  private val ordEntries = List("lt", "le")
-
   /** The canonical, frozen member order of capability `cap`'s tables: its own members in
     * declaration order, then those of each capability its `extends` chain reaches, depth first in
-    * the order written (`spec/type_system.md` §6.2), each name once, at its first occurrence;
-    * then `lt` and `le` if `Ord` is among them.
+    * the order written (`spec/type_system.md` §6.2), each name once, at its first occurrence. `PartialOrd`'s `lt` and
+    * `le`, the comparison operators, mean in a table of `Ord` what `compare` means through `Order`: `lt(a, b)` is
+    * `a.compare(b)` being `Order.Less`, `le(a, b)` its not being `Order.Greater` (plan §2).
     */
   def members(symbols: SymbolTable, cap: SymbolId): List[String] =
     val caps = reached(symbols, cap)
     val declared = caps.flatMap(symbols.membersOf).filter(m => Set(SymKind.Method, SymKind.StaticMethod)(m.kind))
-    (declared.map(_.name) ++ (if caps.exists(symbols.preludeName(_) == "Ord") then ordEntries else Nil)).distinct
+    declared.map(_.name).distinct
 
   /** `cap` and the capabilities its `extends` chain reaches, depth first in the order written. */
   def reached(symbols: SymbolTable, cap: SymbolId): List[SymbolId] = reachedWith(symbols, cap).map(_._1)

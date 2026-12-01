@@ -30,7 +30,7 @@ object Satisfaction:
   private val fieldDerived = Set("Show", "Eq", "Clone", "Ord")
 
   /** The capabilities `Rule 7.4` derives from fields without a request. */
-  val fromFields = Set("Show", "Eq", "Ord")
+  val fromFields = Set("Show", "Eq", "PartialOrd", "Ord")
 
   /** `Clone` is derived only on request: a data type has it only through `T satisfies Clone`. */
   def onRequest(s: TyperState, cap: SymbolId): Boolean = s.symbols.preludeName(cap) == "Clone"
@@ -274,7 +274,7 @@ object Satisfaction:
   /** Data type `data` provides capability member `m` without a body: the derived `fold` (Rule
     * 7.4.a), for a `fold` that takes one function per variant; the accessor of a single-variant
     * data type's field (Rule 7.4.d), for a parameterless member whose result type the field has; a
-    * member of `Functor`, `Show`, `Eq`, `Clone` or `Ord` when Rule 7.4 derives that capability.
+    * member of `Functor`, `Show`, `Eq`, `Clone`, `PartialOrd` or `Ord` when Rule 7.4 derives that capability.
     */
   def derives(s: TyperState, data: SymbolId, m: Denotation): Boolean =
     val variants = s.symbols.variantsOf(data).toList
@@ -314,8 +314,11 @@ object Satisfaction:
     val capName = s.symbols.preludeName(cap)
     lazy val variants = s.symbols.variantsOf(data).toList
     capName match
-      case "Folding"                  => variants.nonEmpty
-      case "Functor"                  => Members.functor(s.symbols, data)
+      case "Folding" => variants.nonEmpty
+      case "Functor" => Members.functor(s.symbols, data)
+
+      /** The derived `lt` and `le` are the derived `compare`'s (Rule 7.4). */
+      case "PartialOrd"               => s.symbols.prelude.get("Ord").exists(derived(s, t, _, assumed))
       case name if fieldDerived(name) =>
         variants.forall { v =>
           val (s1, types) = Members.fieldTypes(s, data, args, v.id)

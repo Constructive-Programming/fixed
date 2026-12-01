@@ -120,6 +120,38 @@ fn sort(collection: C is Sequencing + Sized of (A is Ord)) -> C is Sorted =
     collection.foldRight(C.empty, (x, acc) -> insertSorted(acc, x))
 ```
 
+## Laws of equality and order
+
+`PartialOrd` and `Ord` carry their laws as props:
+
+```fixed
+cap PartialOrd extends Eq:
+    fn lt(other: Self) -> bool
+    fn le(other: Self) -> bool
+    prop reflexive: forall (a: Self) -> a <= a
+    prop transitive: forall (a: Self, b: Self, c: Self) -> a <= b && b <= c implies a <= c
+    prop antisymmetric: forall (a: Self, b: Self) -> a <= b && b <= a implies a == b
+
+cap Ord extends PartialOrd:
+    fn compare(other: Self) -> is Ordering
+    prop total: forall (a: Self, b: Self) -> a <= b || b <= a
+```
+
+**Built.** Where a prop speaks of a type parameter bounded by `Ord`,
+the prover uses the laws as premises, so this prop is proved and
+rests on `PartialOrd.transitive[N]`:
+
+```fixed
+cap Ranked of (N is Ord):
+    fn rank -> N
+    prop trans: forall (a: N, b: N, c: N) -> a <= b && b <= c implies a <= c
+```
+
+Each satisfaction discharges the laws once. A data type that writes
+its own `compare` gets them as props of its own (`Rev.Ord.total`),
+recorded as `assumed` in `props.lock` when the prover cannot prove
+them ([`stdlib.md`](../stdlib.md) Rule S4.8.a).
+
 ## Impossible cases
 
 A satisfaction can mark a constructor of the capability `impossible`:

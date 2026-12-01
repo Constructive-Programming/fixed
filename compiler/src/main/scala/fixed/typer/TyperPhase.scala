@@ -108,7 +108,7 @@ object TyperPhase extends Phase:
     val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(start.copy(declaredEq = eq))(typeFnBody)
     val withPrelude = inPrelude(bodies) { s =>
       val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }.foldLeft(s)(typeFnBody)
-      Declarations.check(fns, preludeSatisfactions)
+      preludeLaws.foldLeft(Declarations.check(fns, preludeSatisfactions))(PropTyper.capProps)
     }
     val (s1, others) = Declarations.restated(withPrelude, items, preludeSatisfactions)
     Hiding.check(
@@ -128,6 +128,12 @@ object TyperPhase extends Phase:
     val inPrelude = symbols.copy(scope = symbols.prelude)
     val own = items.collect { case d: Trees.SatisfiesDecl if withBody(symbols)(d) => Merges.named(symbols, d.typeName) }
     (own ++ prelude.filter(withBody(inPrelude)).map(d => Merges.named(inPrelude, d.typeName))).toSet
+
+  /** The prelude's capabilities with props: the laws of `PartialOrd` and `Ord` (`spec/stdlib.md` §4.8), typed in every
+    * unit, since the prover offers them as premises (`spec/properties.md` Rule P7.2).
+    */
+  lazy val preludeLaws: List[Trees.CapDecl] =
+    Stdlib.prelude.collect { case d: Trees.CapDecl if fixed.prover.Props.declaredIn(d.body).nonEmpty => d }
 
   /** The prelude's `satisfies` declarations; the backend lowers their bodies too. */
   lazy val preludeSatisfactions: List[Trees.SatisfiesDecl] =

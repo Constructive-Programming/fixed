@@ -148,9 +148,10 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
     )
     assertEquals(typedUnit(program("u64")).diags, Nil)
 
-  test("Ord's compare: found by name on a deriving data value, needs Ord; lt is not an instance member"):
+  test("Ord's compare and PartialOrd's lt: found by name on a deriving data value, need their capability"):
     val ok =
-      "data P:\n    P(a: u64)\nfn f(x: P, y: P) -> bool = x.compare(y).fold(() -> true, () -> false, () -> false)\n"
+      "data P:\n    P(a: u64)\nfn f(x: P, y: P) -> bool = x.compare(y).fold(() -> true, () -> false, () -> false)\n" +
+        "fn g(x: P, y: P) -> bool = x.lt(y)\n"
     assertEquals(typedUnit(ok).diags, Nil)
     val bad =
       "data H:\n    H(f: u64 -> u64)\nfn f(x: H) -> bool = x.compare(x).fold(() -> true, () -> false, () -> false)\n" +
@@ -161,7 +162,7 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
       List(
         (DiagCode.T010, bad.indexOf("x.compare")),
         (DiagCode.T022, bad.lastIndexOf("x.compare")),
-        (DiagCode.T001, bad.indexOf("x.lt"))
+        (DiagCode.T010, bad.indexOf("x.lt"))
       )
     )
 

@@ -583,7 +583,11 @@ class PropsSuite extends munit.FunSuite:
       assertEquals(vs(n).result.productPrefix, "Open", n -> vs(n))
     )
     assertEquals(vs("D.orBinder").result, Result.Open("an or-pattern that binds a name is outside the fragment", 0))
-    assertEquals(st("D.dataEq"), PropStatus.Open, "a data type's `==` is its own: an uninterpreted predicate")
+    assertEquals(
+      (st("D.dataEq"), vs("D.dataEq").premises.toSet),
+      (PropStatus.Proved, Set("PartialOrd.antisymmetric[D]", "Ord.total[D]")),
+      "a data type's `==` is an uninterpreted predicate; D's derived order gives it the laws (stdlib.md Rule S4.8.a)"
+    )
     assertEquals(st("D.dataEqTaut"), PropStatus.Proved, "a comparison of data values is in the fragment")
     assertEquals(vs("L.called").result, Result.Open("a call that returns a value of L is outside the fragment", 0))
 

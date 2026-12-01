@@ -299,17 +299,20 @@ object Totality:
           Trees.children(m).foreach(go)
         case b @ Trees.BinOp(op, lhs, rhs, _) =>
           import Trees.BinOperator.*
+
+          /** A comparison is `PartialOrd`'s member, which a satisfaction of `Ord` takes from `compare`. */
           val name = op match
-            case Eq | Neq          => Some("Eq" -> "eq")
-            case Lt | Le | Gt | Ge => Some("Ord" -> "compare")
-            case _                 => None
+            case Eq | Neq => List("Eq" -> "eq")
+            case Lt | Gt  => List("PartialOrd" -> "lt", "Ord" -> "compare")
+            case Le | Ge  => List("PartialOrd" -> "le", "Ord" -> "compare")
+            case _        => Nil
 
           /** `l > r` and `l >= r` compare `r` with `l`. */
           val operands = if op == Gt || op == Ge then List(rhs, lhs) else List(lhs, rhs)
           val receiver = s.typeOf(operands.head)
 
           /** The prelude's member, and on `Self` in a default body the one its capability restates. */
-          val called = name.toList.flatMap { (cap, m) =>
+          val called = name.flatMap { (cap, m) =>
             preludeMember(cap, m).toList ++
               c.self.filter(_ => onSelf(c, receiver)).toList.flatMap(
                 s.members.lookup(_, SymKind.Method, m).map(_.member.id)

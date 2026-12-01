@@ -373,8 +373,8 @@ object Typer:
         val (s1, l) = typedExpr(s, t.lhs, Proto.Wildcard)
         val (s2, _) = typedExpr(s1, t.rhs, Proto.ExpectedType(l))
 
-        /** `==` and `!=` are `Eq.eq`; `<`, `<=`, `>` and `>=` are `Ord.compare` (`spec/stdlib.md` §4.7, §4.8). */
-        val cap = s2.symbols.prelude.get(if t.op == Eq || t.op == Neq then "Eq" else "Ord")
+        /** `==` and `!=` are `Eq.eq`; `<`, `<=`, `>` and `>=` are `PartialOrd`'s (`spec/stdlib.md` §4.7, §4.8). */
+        val cap = s2.symbols.prelude.get(if t.op == Eq || t.op == Neq then "Eq" else "PartialOrd")
         (cap.fold(s2)(c => requireBound(s2, BoundCheck(l, c, t.op.symbol, t.span, ctx.owner))), bool)
       case And | Or =>
         val (s1, _) = typedExpr(s, t.lhs, Proto.ExpectedType(bool))

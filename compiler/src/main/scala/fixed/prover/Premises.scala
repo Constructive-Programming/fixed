@@ -17,15 +17,22 @@ import fixed.typer.Members
 private[prover] object Premises:
 
   /** A declaration that holds props: its qualified name, its props, what `Self` is in them, the capabilities that bound
-    * it (their closure), and the capability or data type it declares.
+    * it (their closure), and the capability or data type it declares. A satisfaction's laws ([[discharges]]) are typed
+    * with `Self` their capability's (`typed`).
     */
   final case class Home(
       name: String,
       props: List[Trees.PropDecl],
       self: Option[Type],
       caps: List[SymbolId],
-      declares: Option[SymbolId]
-  )
+      declares: Option[SymbolId],
+      typed: Option[Type] = None
+  ):
+    /** What `Self` is in its props' typed trees. */
+    def typedSelf: Option[Type] = typed.orElse(self)
+
+    /** Whether its props are a satisfaction's laws, which the compiler writes `assume`. */
+    def law: Boolean = typed.nonEmpty
 
   /** The homes of `unit`'s props, in source order, named as [[Props.declared]] names them. */
   def homes(unit: CompilationUnit): List[Home] =
@@ -39,10 +46,7 @@ private[prover] object Premises:
         case d: Trees.DataDecl =>
           symbols.dataNamed(d.name).map(id => Home(name, props, Some(selfOf(id)), capsOf(selfOf(id)), Some(id)))
         case c: Trees.CapDecl =>
-          capNamed(c.name).map { cap =>
-            val self = Type.IsBound(List(Type.CapRef(cap, symbols.typeParamsOf(cap).map(Type.TypeRef(_, Nil)))))
-            Home(name, props, Some(self), closure(cap), Some(cap))
-          }
+          capNamed(c.name).map(cap => Home(name, props, Some(capSelf(unit, cap)), closure(cap), Some(cap)))
         case s: Trees.SatisfiesDecl =>
           val self = symbols.dataNamed(s.typeName).map(selfOf).getOrElse(Type.PrimType(s.typeName))
           val cap = s.capRef match
@@ -59,8 +63,113 @@ private[prover] object Premises:
         case _ => None
     }
 
-  /** A candidate premise: the qualified name of the prop, its body as a hypothesis, and the shapes of its data types. */
-  final case class Premise(name: String, formula: Formula, data: List[DataSort])
+  /** A candidate premise: the qualified name of the prop, its body as a hypothesis, and the shapes of its data types; a
+    * law of a bound ([[laws]]) counts as `proved`: a satisfaction that declares its order discharges it ([[discharges]]),
+    * one the compiler provides or derives holds it by construction.
+    */
+  final case class Premise(name: String, formula: Formula, data: List[DataSort], law: Boolean = false)
+
+  /** The laws of the prelude's capabilities (`PartialOrd`, `Ord`, `spec/stdlib.md` §4.8), each with `Self` its
+    * capability's bound, as the typer typed them.
+    */
+  private def lawHomes(unit: CompilationUnit): List[Home] =
+    val symbols = unit.symbols
+    fixed.typer.TyperPhase.preludeLaws.flatMap(d =>
+      symbols.prelude.get(d.name).map(cap =>
+        Home(d.name, Props.declaredIn(d.body), Some(capSelf(unit, cap)), Nil, Some(cap))
+      )
+    )
+
+  /** `Self` in a capability's props: its bound at its own parameters, as the typer types them. */
+  private def capSelf(unit: CompilationUnit, cap: SymbolId): Type =
+    Type.IsBound(List(Type.CapRef(cap, unit.symbols.typeParamsOf(cap).map(Type.TypeRef(_, Nil)))))
+
+  /** Whether `t` satisfies `cap`. */
+  private def satisfies(unit: CompilationUnit, t: Type, cap: SymbolId): Boolean =
+    unit.typing.exists(fixed.typer.Satisfaction.satisfies(_, t, Type.CapRef(cap, Nil)))
+
+  /** The data types of `unit` whose `eq`, `lt`, `le` or `compare` a `satisfies` block of a capability that reaches
+    * `Eq` writes (`Ord`, `Numeric`, a program's capability that extends them), each with its first such block.
+    */
+  private def declaredOrders(unit: CompilationUnit): List[(SymbolId, Trees.SatisfiesDecl)] =
+    val members = Set("eq", "lt", "le", "compare")
+    def writes(d: Trees.SatisfiesDecl) = d.mappings.exists {
+      case f: Trees.InstanceMethod => f.body.isDefined && members(f.name)
+      case _                       => false
+    }
+    def reachesEq(d: Trees.SatisfiesDecl) = unit.typing.zip(unit.symbols.prelude.get("Eq")).exists((s, eq) =>
+      fixed.typer.Merges.capOf(s, d).exists(c => s.members.closure(c).contains(eq.toInt))
+    )
+    unit.items.collect { case d: Trees.SatisfiesDecl if writes(d) && reachesEq(d) => d }
+      .flatMap(d => unit.symbols.dataNamed(d.typeName).map(_ -> d)).distinctBy(_._1)
+
+  /** Whether the order of `t` rests on a declared one: a data type it names, at any depth of its arguments and fields,
+    * declares its `eq`, `lt`, `le` or `compare` (`Wrap(r: Rev)` compares by `Rev`'s).
+    */
+  private def restsOnDeclared(unit: CompilationUnit, t: Type, declared: Set[SymbolId]): Boolean =
+    @annotation.tailrec
+    def reach(todo: List[SymbolId], seen: Set[SymbolId]): Boolean = todo match
+      case Nil                   => false
+      case d :: _ if declared(d) => true
+      case d :: rest if seen(d)  => reach(rest, seen)
+      case d :: rest             =>
+        val fields = unit.symbols.variantsOf(d).toList.flatMap(v => unit.symbols.fieldsOf(v.id).toList)
+        reach(fields.flatMap(f => PropData.dataTypesOf(unit, f.info)) ++ rest, seen + d)
+    reach(PropData.dataTypesOf(unit, t), Set.empty)
+
+  /** The laws each data type of `unit` with a declared `eq`, `lt`, `le` or `compare` discharges (`spec/stdlib.md`
+    * §4.8): a home `T.PartialOrd` or `T.Ord` per capability it satisfies, whose props are the laws read with `Self`
+    * as `T`, at the first such `satisfies` block. A law the prover neither proves nor refutes is `assumed`: declaring
+    * the satisfaction asserts it *(author's choice)*.
+    */
+  def discharges(unit: CompilationUnit): List[Home] =
+    val laws = lawHomes(unit)
+    declaredOrders(unit).flatMap { (data, at) =>
+      val self = Members.declaredSelf(unit.symbols, data)
+      laws.filter(l => l.declares.exists(satisfies(unit, self, _))).map { l =>
+        val props = l.props.map(_.copy(span = at.span, assumed = true))
+        Home(s"${at.typeName}.${l.name}", props, Some(self), Nil, None, l.self)
+      }
+    }
+
+  /** The laws of the bounds of `p`'s `Self` and binders as premises (`spec/properties.md` Rule P7.2): for each such
+    * type that satisfies `PartialOrd` or `Ord` and has no `eq`, `lt`, `le` or `compare` of its own (a type parameter, a
+    * bound, a data type whose order is derived), the laws read with `Self` as that type, named after it. A data type
+    * with a declared one discharges its laws as props of its own ([[discharges]]) and offers none.
+    */
+  private def laws(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
+    val declared = declaredOrders(unit).map(_._1).toSet
+
+    /** `Self` and the binders of a type parameter or a data type: an anonymous bound's sort is `Self` too. */
+    def named(t: Type) = own.self.contains(t) ||
+      (t match
+        case _: Type.TypeRef => true
+        case _               => false)
+    def lawful(t: Type) = named(t) && !restsOnDeclared(unit, t, declared) && PropData.sortOf(unit, t).exists {
+      case _: VarType => false
+      case _          => true
+    }
+    val types = (own.self.toList ++ binderTypes(unit, p)).distinct.filter(lawful)
+    for
+      t <- types
+      sort <- PropData.sortOf(unit, t).toOption.toList
+      home <- lawHomes(unit) if home.declares.exists(satisfies(unit, t, _))
+      q <- home.props
+      premise <- translated(unit, s"${home.name}.${q.name}[${sort.spelling}]", q, Ambient(home.self, Some(t)))
+    yield premise.copy(law = true)
+
+  /** `q` read under `ambient` as a hypothesis named `name`, where the prover can translate it. */
+  private def translated(unit: CompilationUnit, name: String, q: Trees.PropDecl, ambient: Ambient): Option[Premise] =
+    val tree = Props.body(unit, q)
+    val premise =
+      for
+        body <- PropBody.lowered(unit, tree, ambient)
+        shapes <- PropData.shapes(unit, tree, ambient)
+        formula = Formula.All(body.vars, body.value)
+        data = shapes.values.toList.sortBy(_.name)
+        _ <- Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data))
+      yield Premise(name, formula, data)
+    premise.toOption
 
   /** The premises `p` of `own` may use, each translated. */
   def of(
@@ -69,7 +178,8 @@ private[prover] object Premises:
       p: Trees.PropDecl,
       all: List[Home]
   ): List[Premise] =
-    if !useful(unit, p) then Nil
+    val bound = if own.law then Nil else laws(unit, own, p)
+    if !useful(unit, p) then bound
     else
       val named = (own.self.toList ++ binderTypes(unit, p)).flatMap(PropData.dataTypesOf(unit, _)).toSet
       val related = all.filter(h => h.declares.exists(d => own.caps.contains(d) || named.contains(d)))
@@ -78,17 +188,8 @@ private[prover] object Premises:
       ).flatMap {
         (h, q) =>
           val ambient = Ambient(h.self, if h.declares.exists(own.caps.contains) then own.self else h.self)
-          val premise =
-            for
-              tree = Props.body(unit, q)
-              body <- PropBody.lowered(unit, tree, ambient)
-              shapes <- PropData.shapes(unit, tree, ambient)
-              formula = Formula.All(body.vars, body.value)
-              data = shapes.values.toList.sortBy(_.name)
-              _ <- Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data))
-            yield Premise(s"${h.name}.${q.name}", formula, data)
-          premise.toOption
-      }
+          translated(unit, s"${h.name}.${q.name}", q, ambient)
+      } ++ bound
 
   /** The types of the binders of every `forall` in `p`'s body. */
   private def binderTypes(unit: CompilationUnit, p: Trees.PropDecl): List[Type] =
@@ -104,10 +205,14 @@ private[prover] object Premises:
   /** The status of each prop by name (Rule P7.7): the weakest of its own result and of every premise its proof rests
     * on, in the order open < `assumed` < `proved`; an `assume prop` is never below `assumed` unless it is refuted
     * (`failed`). The least fixed point, so that props that would rest on each other prove nothing of each other.
+    * `known` are the statuses of premises that are no prop of the unit (the laws of bounds).
     */
-  def weaken(props: List[(String, Boolean, Result, List[String])]): Map[String, PropStatus] =
-    val own = props.map((n, assumed, r, _) => n -> PropStatus.of(r, assumed)).toMap
-    val floor = props.map {
+  def weaken(
+      props: List[(String, Boolean, Result, List[String])],
+      known: Map[String, PropStatus] = Map.empty
+  ): Map[String, PropStatus] =
+    val own = known ++ props.map((n, assumed, r, _) => n -> PropStatus.of(r, assumed)).toMap
+    val floor = known ++ props.map {
       case (n, assumed, _: Result.Proved, used) if used.nonEmpty => n -> bottom(assumed)
       case (n, _, _, _)                                          => n -> own(n)
     }.toMap

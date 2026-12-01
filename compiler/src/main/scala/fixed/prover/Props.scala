@@ -53,8 +53,9 @@ final case class PropVerdict(
 object Props extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     val lock = PropsLock.recorded(unit)
-    val homes = Premises.homes(unit)
-    val props = homes.flatMap(h => h.props.map(p => Pending(s"${h.name}.${p.name}", p, obligation(unit, h, p, homes))))
+    val homes = Premises.homes(unit) ++ Premises.discharges(unit)
+    val props =
+      homes.flatMap(h => h.props.map(p => Pending(s"${h.name}.${p.name}", p, obligation(unit, h, p, homes), h.law)))
     val keys = lockKeys(props)
     val known = complete(lock, keys)
     val decided = rounds(unit, props, props.map(pp => first(unit, known.get(pp.name), keys, pp)))
@@ -62,7 +63,8 @@ object Props extends Phase:
     val verdicts = props.zip(decided).map { (pp, d) =>
       val result = PropsLock.normalised(d.result)
       val shown = pp.ob.toOption.flatMap(l => counterexample(result, l.plain))
-      PropVerdict(pp.name, pp.decl.span, result, d.key, d.recorded, pp.decl.assumed, statuses(pp.name), d.used, shown)
+      val assumed = pp.decl.assumed && !pp.law
+      PropVerdict(pp.name, pp.decl.span, result, d.key, d.recorded, assumed, statuses(pp.name), d.used, shown)
     }
     unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)) ++ merged(unit, verdicts))
 
@@ -77,8 +79,10 @@ object Props extends Phase:
       at => verdict(at).map(v => s"prop ${v.name} is ${v.status.word}")
     ))
 
-  /** A prop on its way to the prover: its qualified name, its declaration, and its obligation. */
-  final private case class Pending(name: String, decl: Trees.PropDecl, ob: Either[String, Lowered])
+  /** A prop on its way to the prover: its qualified name, its declaration, its obligation, and whether it is a law a
+    * satisfaction discharges ([[Premises.discharges]]), written `assume` by the compiler.
+    */
+  final private case class Pending(name: String, decl: Trees.PropDecl, ob: Either[String, Lowered], law: Boolean)
 
   /** A prop's obligation without premises and its candidate premises (Rule P7.2). */
   final private case class Lowered(plain: Obligation, premises: List[Premises.Premise]):
@@ -110,7 +114,7 @@ object Props extends Phase:
     */
   private def lockKeys(props: List[Pending]): Map[String, String] =
     val all = props.map(pp => s"${pp.name} ${pp.decl.assumed} ${pp.ob.fold(identity, _.key)}").mkString("\n")
-    props.collect { case Pending(n, _, Right(_)) => n -> PropsLock.hash(s"$n\n$all") }.toMap
+    props.collect { case Pending(n, _, Right(_), _) => n -> PropsLock.hash(s"$n\n$all") }.toMap
 
   /** The lock's lines where every prop in the fragment has one under its key and none is `failed`, else none: a result
     * read from the lock is final, so a prop proved again beside it, a failed one included, would see its premises
@@ -201,8 +205,10 @@ object Props extends Phase:
         search(unit, l, sets.tail, spent + n)
       case other => (Prover.after(spent)(other), Nil)
 
+  /** The statuses of `props`, and of the laws of bounds among their premises, `proved` for every type (Rule P7.2). */
   private def weaken(props: List[Pending], ds: List[Decided]): Map[String, PropStatus] =
-    Premises.weaken(props.zip(ds).map((pp, d) => (pp.name, pp.decl.assumed, d.result, d.used)))
+    val laws = props.flatMap(_.ob.toOption.toList.flatMap(_.premises)).filter(_.law).map(_.name -> PropStatus.Proved)
+    Premises.weaken(props.zip(ds).map((pp, d) => (pp.name, pp.decl.assumed, d.result, d.used)), laws.toMap)
 
   /** The obligation of `p`, declared in `own`, and its candidate premises; `Left` with the reason outside the
     * fragment.
@@ -213,7 +219,7 @@ object Props extends Phase:
       p: Trees.PropDecl,
       homes: List[Premises.Home]
   ): Either[String, Lowered] =
-    val ambient = Ambient(own.self, own.self)
+    val ambient = Ambient(own.typedSelf, own.self)
     val tree = body(unit, p)
     val equivalence = unit.typing.exists(_.equivalences.exists(_.prop.contains(p.span)))
     val defs = if equivalence then PropBody.definitions(unit, tree, ambient)(bodyOf(unit, own)) else Nil

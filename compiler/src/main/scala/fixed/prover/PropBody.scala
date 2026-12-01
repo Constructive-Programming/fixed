@@ -248,8 +248,12 @@ private[prover] object PropBody:
   private def compare(op: Trees.BinOperator, a: Tree, b: Tree, env: Env): Either[String, Formula] =
     unify(intType(a, env), intType(b, env)).flatMap { t =>
       abstractSort(a, env).orElse(abstractSort(b, env)) match
-        case Some(sort) => predicate(s"${sort.spelling}.${comparison(op)}", a, b, env)
-        case None       =>
+        case Some(sort) =>
+          val (o, x, y) = canonical(comparison(op), a, b)
+          predicate(s"${sort.spelling}.$o", x, y, env).map(f =>
+            if comparison(op) == CmpOp.Neq then Formula.Not(f) else f
+          )
+        case None =>
           t match
             case Some(typ) =>
               for x <- num(a, typ, env); y <- num(b, typ, env) yield Formula.Cmp(comparison(op), x, y)
@@ -258,6 +262,16 @@ private[prover] object PropBody:
                 rawPair(a, b, env)(Formula.Cmp(comparison(op), _, _))
               else Left("a comparison of literals alone")
     }
+
+  /** `a op b` of an opaque or data sort as the language defines it (`spec/stdlib.md` §4.7, §4.8), by `==`, `<` and `<=`:
+    * `!=` is not `==` (the caller negates), `>` and `>=` are `<` and `<=` with the operands swapped, so that a law of
+    * `<=` speaks of `>=` too.
+    */
+  private def canonical(op: CmpOp, a: Tree, b: Tree): (CmpOp, Tree, Tree) = op match
+    case CmpOp.Neq => (CmpOp.Eq, a, b)
+    case CmpOp.Gt  => (CmpOp.Lt, b, a)
+    case CmpOp.Ge  => (CmpOp.Le, b, a)
+    case _         => (op, a, b)
 
   /** `a` and `b` compared by the uninterpreted predicate `name`. */
   private def predicate(name: String, a: Tree, b: Tree, env: Env): Either[String, Formula] =

@@ -127,8 +127,20 @@ cap Boolean:
 cap Eq:
     fn eq(other: Self) -> bool
 
-cap Ord extends Eq:
+// The ladder of equality and order (spec/stdlib.md §4.7, §4.8): `<` and `<=` are `lt` and `le`,
+// `>` and `>=` the same with the operands swapped. The laws are props of the capability: a data type
+// that declares its order discharges them, and the prover uses them as premises where a bound has them.
+cap PartialOrd extends Eq:
+    fn lt(other: Self) -> bool
+    fn le(other: Self) -> bool
+    prop reflexive: forall (a: Self) -> a <= a
+    prop transitive: forall (a: Self, b: Self, c: Self) -> a <= b && b <= c implies a <= c
+    prop antisymmetric: forall (a: Self, b: Self) -> a <= b && b <= a implies a == b
+
+// `lt` and `le` of a satisfaction of `Ord` are its `compare` read as `Less` and as not `Greater`.
+cap Ord extends PartialOrd:
     fn compare(other: Self) -> is Ordering
+    prop total: forall (a: Self, b: Self) -> a <= b || b <= a
 
 cap Numeric extends Eq + Ord:
     Self.fn fromI64(n: i64) -> Self with Overflow

@@ -32,7 +32,7 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
       "cap Named:\n    fn name -> String\n    fn label -> String = self.show()\n"
     ).foreach(code => assertEquals(codes(typedUnit(code)), List(DiagCode.T022), code))
 
-  test("P6 D10: show, == and < follow the derivation into a container's type arguments; < needs Ord"):
+  test("P6 D10: show, == and < follow the derivation into a container's type arguments; < needs PartialOrd"):
     val box = "data Box of A:\n    B(a: A)\n"
     List(
       "fn f(xs: List of T) -> String = xs.show()\n" -> ("xs.show()", "`T is Show`"),
@@ -41,8 +41,8 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
       (box + "fn f(b: Box of T) -> String = b.show()\n") -> ("b.show()", "`T is Show`"),
       "fn f(xs: List of T) -> List of T = xs.clone()\n" -> ("xs.clone()", "`T is Clone`"),
       "fn f(p: (T, u64)) -> String = p.show()\n" -> ("p.show()", "`T is Show`"),
-      "fn f(x: T, y: T) -> bool = x < y\n" -> ("x < y", "`T is Ord`"),
-      "fn f(x: T is Eq, y: T) -> bool = x >= y\n" -> ("x >= y", "`T is Eq + Ord`"),
+      "fn f(x: T, y: T) -> bool = x < y\n" -> ("x < y", "`T is PartialOrd`"),
+      "fn f(x: T is Eq, y: T) -> bool = x >= y\n" -> ("x >= y", "`T is Eq + PartialOrd`"),
       "data P of (A, B):\n    P(b: B)\nfn f(p: P of (T, U)) -> String = p.show()\n" -> ("p.show()", "`U is Show`"),
       "fn f(x: T) -> String = ((z) -> z.show())(List.Cons(x, List.Nil))\n" -> ("z.show()", "`T is Show`")
     ).foreach { case (code, (at, hint)) =>
@@ -59,7 +59,7 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
     /** No bound would help: `T010`, with no hint. */
     List(
       "data Fn:\n    F(f: u64 -> u64)\nfn f(x: Fn) -> String = x.show()\n" -> "Fn does not satisfy Show",
-      "fn f(a: bool, b: bool) -> bool = a < b\n" -> "bool does not satisfy Ord",
+      "fn f(a: bool, b: bool) -> bool = a < b\n" -> "bool does not satisfy PartialOrd",
       "fn f(g: T -> u64) -> String = g.show()\n" -> "T -> u64 does not satisfy Show",
       "data G of A:\n    G(f: u64 -> u64, a: A)\nfn f(g: G of T) -> String = g.show()\n" ->
         "G of T does not satisfy Show"

@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.7
+**Status:** Draft v0.3.8
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-11-24
+**Last revised:** 2026-12-01
+
+**Changes from v0.3.7.** §4.7, §4.8: the ladder of equality and order (owner's decision of 2026-11-27, "Equality", item 1): `PartialOrd extends Eq` holds `<`, `<=`, `>`, `>=` and the laws of a partial order, `Ord extends PartialOrd` adds `compare` and totality; the laws are props of the capabilities, premises of the prover where a bound has them, discharged by each satisfaction.
 
 **Changes from v0.3.6.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes. §4.12 says that a cost prop binds a satisfaction, not a satisfying type.
 
@@ -40,7 +42,8 @@ It does **not** specify:
 | `Empty`       | cap  | Abstract "has no inhabitants"                                          |
 | `Sequencing`  | cap  | Abstract ordered sequence built by `cons` and `empty`; what a list literal is built through (§4.14) |
 | `Eq`          | cap  | `==`/`!=` operator support (§4.7)                                       |
-| `Ord`         | cap  | `<`/`<=`/`>`/`>=` operator support, extends `Eq` (§4.8)                 |
+| `PartialOrd`  | cap  | `<`/`<=`/`>`/`>=` operator support and the laws of a partial order, extends `Eq` (§4.8) |
+| `Ord`         | cap  | `compare` and totality, extends `PartialOrd` (§4.8)                     |
 | `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support, extends `Eq + Ord` (§4.9)         |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
@@ -244,25 +247,42 @@ a == b     ≡   a.eq(b)
 a != b     ≡   !a.eq(b)          // ≡ a.eq(b).not; `!` applies to the whole call (UnaryExpr)
 ```
 
-Auto-derived for any `data` whose every field type satisfies `Eq` (compiler-generated component-wise equality).
+Auto-derived for any `data` whose every field type satisfies `Eq` (compiler-generated component-wise equality). `Eq` has no laws of its own; the laws of order speak of it (§4.8).
 
-### 4.8 `cap Ord`
+### 4.8 `cap PartialOrd` and `cap Ord`
+
+The ladder of equality and order (owner's decision of 2026-11-27, `docs/decisions/P6-resolution-round-2026-11-20.md`, "Equality", item 1): `Eq`; `PartialOrd extends Eq`, a partial order whose antisymmetry is stated against `==`; `Ord extends PartialOrd`, a total order. A partial order and an equality do not make a total order: totality is a law of its own.
 
 ```fixed
-pub cap Ord extends Eq:
+pub cap PartialOrd extends Eq:
+    fn lt(other: Self) -> bool
+    fn le(other: Self) -> bool
+    prop reflexive: forall (a: Self) -> a <= a
+    prop transitive: forall (a: Self, b: Self, c: Self) -> a <= b && b <= c implies a <= c
+    prop antisymmetric: forall (a: Self, b: Self) -> a <= b && b <= a implies a == b
+
+pub cap Ord extends PartialOrd:
     fn compare(other: Self) -> is Ordering
+    prop total: forall (a: Self, b: Self) -> a <= b || b <= a
 ```
 
-The relational operators `<`, `<=`, `>`, `>=` desugar via `compare` and `Ordering.fold`:
+The relational operators are `PartialOrd`'s members:
 
 ```text
-a < b      ≡   a.compare(b).fold(() -> true,  () -> false, () -> false)
-a <= b     ≡   a.compare(b).fold(() -> true,  () -> true,  () -> false)
-a > b      ≡   a.compare(b).fold(() -> false, () -> false, () -> true)
-a >= b     ≡   a.compare(b).fold(() -> false, () -> true,  () -> true)
+a < b      ≡   a.lt(b)
+a <= b     ≡   a.le(b)
+a > b      ≡   b.lt(a)
+a >= b     ≡   b.le(a)
 ```
 
-`Ord` extends `Eq`; any `Ord` satisfaction also provides `==`/`!=`. Auto-derived for `data` types whose every field type satisfies `Ord` (lexicographic by declaration order).
+A satisfaction of `Ord` writes `compare`, and its `lt` and `le` are `compare` read through `Ordering.fold`: `a.lt(b)` is `a.compare(b)` being `lt`, `a.le(b)` its not being `gt`. A satisfaction of `PartialOrd` alone writes `lt` and `le`. `Ord` extends `PartialOrd` and `Eq`; any `Ord` satisfaction also provides `==`/`!=`. `Ord` is auto-derived for `data` types whose every field type satisfies `Ord` (lexicographic by declaration order), and `PartialOrd` with it *(author's choice: a data type derives `PartialOrd` exactly where it derives `Ord`, since the derived `lt` and `le` are the derived `compare`'s)*. `Ord` adds no `min` or `max`: none existed before the ladder.
+
+**Rule S4.8.a (The laws).** The props of `PartialOrd` and `Ord` are the laws of the order (owner's decision of 2026-11-27, items 1 and 5). A prop is proved once, for every type: where a prop's `Self` or one of its binders is of a type that satisfies `PartialOrd` or `Ord` (a type parameter, a bound, a data type whose order is derived), the static prover takes the laws of those capabilities, read at that type, as premises with the status `proved` (`spec/properties.md` Rule P7.2), and a proof that uses one rests on it, named `PartialOrd.transitive[N]`. Each satisfaction discharges the laws once:
+
+1. The order of a primitive type and of `String`, which the compiler provides, and a derived order of a data type, which is lexicographic over fields that discharge their own, hold the laws by construction *(author's choice)*.
+2. A data type whose `eq`, `lt`, `le` or `compare` a `satisfies` block of the program writes, in a satisfaction of any capability that reaches `Eq` (`Ord`, a program's capability that extends it), discharges the laws of each of `PartialOrd` and `Ord` it satisfies as props of its own, `T.PartialOrd.reflexive` … `T.Ord.total`, each read with `Self` as `T` and reported at that block. The prover tries them like any prop; one it neither proves nor refutes is `assumed`, and `props.lock` writes it so: declaring the satisfaction is the assumption *(author's choice; open for the owner)*. One it refutes is `error[E102]`, as for any prop. Such a type offers no laws as premises: its props are its own; neither does a type whose derived order rests on such a type, at any depth of its fields and arguments (`Wrap(r: Rev)`). A law of a bound counts as `proved` in a proof that uses it: the assumption, where there is one, is recorded once, at the satisfaction. `Eq` alone has no laws (item 1 names none).
+
+`==` and `!=`, and `<` and `<=` with `>` and `>=` as their operands swapped, are uninterpreted predicates of a type in the prover (`spec/properties.md` Rule P7.2.a), so that a law of `<=` speaks of `>=` too. No law relates `<` to `<=` *(open for the owner)*.
 
 ### 4.9 `cap Numeric`
 

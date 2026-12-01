@@ -391,10 +391,10 @@ final class Lower(
       case Mod      => call("Numeric", "rem", args)(k)
       case Eq       => call("Eq", "eq", args)(k)
       case Neq      => call("Eq", "eq", args)(e => bind(Rhs.Prim(PrimOp.Not, List(e)), b, sc)(k))
-      case Lt       => call("Ord", "lt", args)(k)
-      case Le       => call("Ord", "le", args)(k)
-      case Gt       => call("Ord", "lt", args.reverse)(k)
-      case Ge       => call("Ord", "le", args.reverse)(k)
+      case Lt       => call("PartialOrd", "lt", args)(k)
+      case Le       => call("PartialOrd", "le", args)(k)
+      case Gt       => call("PartialOrd", "lt", args.reverse)(k)
+      case Ge       => call("PartialOrd", "le", args.reverse)(k)
       case And | Or => unsupported(b.span, s"`${b.op.symbol}` on a value of parameter type", k)
 
   /** `call` through its table; the result is bound as the value of `tree`. A table that holds another

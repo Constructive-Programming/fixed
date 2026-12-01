@@ -1,0 +1,44 @@
+// A satisfaction of `PartialOrd` alone (spec/stdlib.md §4.8): its written `lt` and `le` are `<` and
+// `<=`, and `>` and `>=` are them with the operands swapped, directly and through a table of a type
+// parameter bounded by `PartialOrd`. `Grid` orders points componentwise, a partial order: neither of
+// (1, 2) and (2, 1) is below the other. `Odd` writes `compare` and an `lt` that disagrees with it:
+// `<` runs the written `lt`, `<=` the one `compare` gives.
+use std.io.Console
+
+data Grid:
+    Grid(x: u64, y: u64)
+
+Grid satisfies Eq:
+    fn eq(other: Grid) = self.x == other.x && self.y == other.y
+
+Grid satisfies PartialOrd:
+    fn lt(other: Grid) = self.x <= other.x && self.y <= other.y && self != other
+    fn le(other: Grid) = self.x <= other.x && self.y <= other.y
+
+data Odd:
+    Odd(n: u64)
+
+Odd satisfies Ord:
+    fn compare(other: Odd) = self.n.compare(other.n)
+    fn lt(other: Odd) = false
+
+fn below(a: T is PartialOrd, b: T) -> bool = a < b
+
+fn atLeast(a: T is PartialOrd, b: T) -> bool = a >= b
+
+fn main() -> () with Console =
+    let low = Grid.Grid(1, 1)
+    let left = Grid.Grid(1, 2)
+    let right = Grid.Grid(2, 1)
+    Console.printLine((low < left).show())
+    Console.printLine((left > low).show())
+    Console.printLine((left <= right).show())
+    Console.printLine((right >= left).show())
+    Console.printLine((low <= low).show())
+    Console.printLine(below(low, right).show())
+    Console.printLine(below(left, right).show())
+    Console.printLine(atLeast(right, low).show())
+    Console.printLine(below(2, 6).show())
+    Console.printLine(atLeast(2, 6).show())
+    Console.printLine((Odd.Odd(1) < Odd.Odd(2)).show())
+    Console.printLine((Odd.Odd(1) <= Odd.Odd(2)).show())

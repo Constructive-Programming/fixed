@@ -462,6 +462,13 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       typedUnit(h + "H satisfies Ord\n").diags.map(_.message),
       List("H does not satisfy Ord: missing compare, eq")
     )
+    assertEquals(
+      typedUnit(h +
+        "H satisfies Eq:\n    fn eq(other: H) = true\nH satisfies PartialOrd:\n    fn lt(other: H) = true\n")
+        .diags.map(_.message),
+      List("H does not satisfy PartialOrd: missing le"),
+      "lt and le come from compare only in a satisfaction of Ord"
+    )
     assertEquals(typedUnit(h + "H satisfies Show:\n    fn show = \"h\"\n").diags, Nil)
     assertEquals(
       typedUnit("data Pt:\n    Pt(x: u64)\nPt satisfies Eq\nPt satisfies Ord\nPt satisfies Clone\n").diags,

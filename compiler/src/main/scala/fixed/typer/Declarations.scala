@@ -111,19 +111,19 @@ object Declarations:
       )
 
   /** Whether the compiler provides capability `cap` for the primitive type or `String` named `t`
-    * (`spec/stdlib.md` §4): `Show`, `Eq`, `Ord` and `Clone` for all of them, `Numeric` for the
+    * (`spec/stdlib.md` §4): `Show`, `Eq`, `PartialOrd`, `Ord` and `Clone` for all of them, `Numeric` for the
     * numeric types, `Parseable` for them too, `Concat` for `String`, `Boolean` for `bool`, `Limits`
     * for the integer types.
     */
   private def provided(t: String, cap: String): Boolean =
     cap match
-      case "Show" | "Eq" | "Ord" | "Clone" => true
-      case "Numeric" | "Parseable"         => !Set("String", "bool", "char")(t)
-      case "Concat"                        => t == "String"
-      case "Boolean"                       => t == "bool"
-      case "Limits"                        => fixed.prover.VarType.named(t).exists(_ != fixed.prover.VarType.Bool)
-      case "Text"                          => t == "String"
-      case _                               => false
+      case "Show" | "Eq" | "PartialOrd" | "Ord" | "Clone" => true
+      case "Numeric" | "Parseable"                        => !Set("String", "bool", "char")(t)
+      case "Concat"                                       => t == "String"
+      case "Boolean"                                      => t == "bool"
+      case "Limits" => fixed.prover.VarType.named(t).exists(_ != fixed.prover.VarType.Bool)
+      case "Text"   => t == "String"
+      case _        => false
 
   /** Members of `cap` and of what it `extends`, but not its own constructor requirements (mapped
     * instead), that `d` leaves without a body, a default or a derivation (P6 D17). A member a
@@ -144,7 +144,11 @@ object Declarations:
       root != cap && own(root)
     val written = writtenEntries(s, d, cap).map(e => s.members.identity(e.member.id)).toSet
     def defined(m: Denotation) = written(s.members.identity(m.id)) || s.symbols.hasDefault(m.id) ||
-      data.exists(Satisfaction.derives(s, _, m))
+      data.exists(Satisfaction.derives(s, _, m)) || fromCompare(m)
+
+    /** `lt` and `le` of a satisfaction of `Ord` are its `compare`'s (`spec/stdlib.md` §4.8). */
+    def fromCompare(m: Denotation) = s.symbols.preludeName(m.owner) == "PartialOrd" &&
+      s.symbols.prelude.get("Ord").exists(ord => s.members.closure(cap).contains(ord.toInt))
 
     /** A member by the name `cap` gives it, else, where a block excludes it there, as `Cap.member`. */
     val local = MemberTables.table(s.symbols, cap).values.flatMap(_.toList).flatMap((n, es) =>

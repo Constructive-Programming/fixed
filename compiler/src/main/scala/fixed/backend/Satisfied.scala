@@ -191,11 +191,14 @@ private[backend] trait Satisfied extends Generated:
     * or the prelude's `satisfies` body (`ParseError`'s `show`), else the member `gen` derives.
     */
   private def bodyOrDerived(t: Type, cap: String, name: String, gen: (SymbolId, List[Type]) => String) =
+    bodyOf(t, cap, name).orElse(derived(t, gen))
+
+  /** The program's or the prelude's `satisfies` body of member `cap.name` for data type `t`, with its hidden arguments. */
+  private def bodyOf(t: Type, cap: String, name: String): Option[(String, List[Atom])] =
     val m = symbols.prelude.get(cap).flatMap(symbols.membersOf(_).find(_.name == name))
-    val body = m.filter(m => List(false, true).exists(hasBody(t, m.id, _))).flatMap(m =>
+    m.filter(m => List(false, true).exists(hasBody(t, m.id, _))).flatMap(m =>
       dataOf(t).map((data, args) => member(data, args, None)(dataBody(m.id)(data, _, _)))
     )
-    body.orElse(derived(t, gen))
 
   /** Whether `a` is a scalar, which a primitive operation compares; an immediate data value is
     * compared by its type's `eq` or `compare`, not by its bits (Rule CM3.5).
@@ -250,8 +253,8 @@ private[backend] trait Satisfied extends Generated:
         case None    => derived(t, derivedCompare)
     )
 
-  /** `l op r` for a comparison operator `op` on values of data type `t` by its `compare`
-    * ([[comparison]]): `>` and `>=` are `lt` and `le` with the operands swapped.
+  /** `l op r` for a comparison operator `op` on values of data type `t` by its `satisfies PartialOrd` body of `lt` or
+    * `le`, else by its `compare` ([[comparison]]): `>` and `>=` are `lt` and `le` with the operands swapped.
     */
   protected def ordered(t: Type, op: Trees.BinOperator, l: Atom, r: Atom): Option[Rhs] =
     import Trees.BinOperator.*
@@ -263,11 +266,11 @@ private[backend] trait Satisfied extends Generated:
       case _  => None
     for
       (entry, a, b) <- chosen
-      (f, ws) <- comparison(t, entry)
+      (f, ws) <- bodyOf(t, "PartialOrd", entry).orElse(comparison(t, entry))
     yield Rhs.Call(f, ws ++ List(a, b), runtime = false)
 
-  /** `lt` or `le` (`op`) on values of data type `t` (the hidden table entries of `Tables.ordEntries`)
-    * by its `compare` ([[compareOf]]), read as `Less` for `lt` and as not `Greater` for `le`; with
+  /** `lt` or `le` (`op`) on values of data type `t` (`PartialOrd`'s members, which a satisfaction of `Ord` takes from
+    * `compare`, `spec/stdlib.md` §4.8) by its `compare` ([[compareOf]]), read as `Less` for `lt` and as not `Greater` for `le`; with
     * the hidden arguments to call it with, which its name lists.
     */
   protected def comparison(t: Type, op: String): Option[(String, List[Atom.Var])] =
@@ -288,7 +291,7 @@ private[backend] trait Satisfied extends Generated:
 
   /** `k` given the `Order` that compares `a` with `b`, values of type `t`: units are equal; scalars
     * are compared (`Less` iff ordered-less, `Equal` iff ordered-equal, else `Greater`, so a NaN is
-    * `Greater`, as `Tables.ordEntries` says), strings the same way by [[stringOrder]], and a type
+    * `Greater`, as `fcmp olt` / `ole` compute), strings the same way by [[stringOrder]], and a type
     * parameter's values through its table's `lt` and `le`; a data type's by its `compare`; any
     * other type is a problem (`B005`).
     */
@@ -305,7 +308,7 @@ private[backend] trait Satisfied extends Generated:
     else if isStringType(t) then
       stringOrder(a, b)(c => byTests(Rhs.Prim(PrimOp.Lt, List(c, zeroOrder)), Rhs.Prim(PrimOp.Le, List(c, zeroOrder))))
     else
-      (boundTable(t, "Ord", "lt"), boundTable(t, "Ord", "le")) match
+      (boundTable(t, "PartialOrd", "lt"), boundTable(t, "PartialOrd", "le")) match
         case (Some((tb, lt)), Some((_, le))) =>
           byTests(Rhs.CallTable(tb, lt, List(a, b)), Rhs.CallTable(tb, le, List(a, b)))
         case _ =>
