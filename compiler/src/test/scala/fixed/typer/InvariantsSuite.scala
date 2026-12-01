@@ -143,6 +143,20 @@ class InvariantsSuite extends munit.FunSuite:
       List("prop N.never does not hold for this value: no value built here can satisfy it")
     )
 
+  test("a satisfaction through which the compiler builds values unchecked (`impossible as ok`) is E111"):
+    val out = (a: String) =>
+      s"data Out of (E, A):\n    Good(v: A, k: u8)\n    Bad(e: E)\n    ${a}prop good: forall (o: Self) -> match o:\n" +
+        "        Out.Good(_, k) => k > 0\n        _ => true\nOut satisfies Result of (E, A):\n    impossible as ok\n" +
+        "    Bad as err\n    fn fold(onOk: A -> R, onErr: E -> R) = match self:\n        Out.Good(v, _) => onOk(v)\n" +
+        "        Out.Bad(e) => onErr(e)\n"
+    val f = "fn f(o: Out of (u8, u8)) -> u8 = match o:\n    Out.Good(_, k) => 10 / k\n    Out.Bad(_) => 0\n"
+    errors(out("") + f) match
+      case List((at, msg)) =>
+        assert(at.startsWith("Out satisfies Result"), at)
+        assertEquals(msg, "prop Out.good is not shown of the values the compiler builds through Result's `ok`")
+      case other => fail(s"one E111 expected: $other")
+    assertEquals(undeclared(out("assume ") + f), Nil, "the premise that would be false without the error: 10 / k")
+
   test("a prop of a data body that names no value of the type is an ordinary prop, checked at no site"):
     val code = "fn g(x: u8) -> u8 = x\ndata O:\n    O(k: u8)\n    prop plain: forall (x: u8) -> g(x) > 0\n" +
       "fn mk() -> O = O.O(0)\n"

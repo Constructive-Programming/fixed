@@ -73,6 +73,27 @@ object Invariants:
       }
     }
 
+  /** `T satisfies C`, `C` a prelude capability with constructor requirements: the compiler's own code (a generated
+    * `find`, `parse`, a conversion) builds values of `T` through them, at no site of the program. A requirement mapped
+    * to a variant is checked at the mapping ([[mapping]]) for every value of its fields; one mapped otherwise
+    * (`impossible as ctor`) leaves the values the compiler builds unchecked, so each invariant of `T` not written with
+    * `assume` makes the satisfaction `E111` (Rule P3.2.a).
+    */
+  def satisfaction(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): TyperState =
+    val unchecked = d.mappings.collect {
+      case m: Trees.ImpossibleMapping => m.capCtor
+      case m: Trees.SelfMapping       => m.capCtor
+    }
+    val data = s.symbols.dataNamed(d.typeName).filter(_ => s.symbols(cap).owner == SymbolId.Prelude)
+    val props = data.flatMap(s.invariants.get).getOrElse(Nil).filter(p => !p.assumed && ofValue(p, d.typeName))
+    props.filter(_ => unchecked.nonEmpty).foldLeft(s) { (si, p) =>
+      val message = s"prop ${d.typeName}.${p.name} is not shown of the values the compiler builds through " +
+        s"${s.symbols(cap).name}'s ${unchecked.map(c => s"`$c`").mkString(", ")}"
+      val hint = "map each constructor to a variant, which is then checked for every value of its fields, or " +
+        s"write `assume prop ${p.name}`"
+      Ranges.unproved(si, d.span, message, Some(hint), code = DiagCode.E111)
+    }
+
   /** A value built at `span`: of the data type `data`, by its variant named `variant`. */
   final private case class Built(data: SymbolId, variant: String, span: Span)
 

@@ -83,7 +83,7 @@ object Declarations:
     val requirements = s.symbols.membersOf(cap).filter(_.kind == SymKind.StaticMethod).map(m => m.name -> m).toMap
     val mapped = d.mappings.collect { case m: Trees.SatisfiesMapping => m }
     val capName = s.symbols(cap).name
-    val (s1, _) = mapped.foldLeft((s, Set.empty[String])) { case ((si, seen), m) =>
+    val (s0, _) = mapped.foldLeft((s, Set.empty[String])) { case ((si, seen), m) =>
       val name = m.capCtor
       if !requirements.contains(name) then
         (si.error(DiagCode.T014, m.span, s"$capName has no constructor requirement $name"), seen)
@@ -104,6 +104,7 @@ object Declarations:
           case _ => si
         (si1, seen + name)
     }
+    val s1 = Invariants.satisfaction(s0, d, cap)
     val written = d.mappings.collect { case fn: Trees.StaticMethod if fn.body.isDefined => fn.name }
     val builtIn = Satisfaction.primitives(d.typeName) && provided(d.typeName, s.symbols.preludeName(cap)) ||
       Satisfaction.providedOnData(s.symbols, s.symbols.dataNamed(d.typeName), s.symbols.preludeName(cap))
