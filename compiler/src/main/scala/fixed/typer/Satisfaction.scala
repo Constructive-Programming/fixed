@@ -29,6 +29,9 @@ object Satisfaction:
   /** Capabilities `Rule 7.4` derives from a data type's fields. */
   private val fieldDerived = Set("Show", "Eq", "Clone", "Ord")
 
+  /** The capabilities `Rule 7.4` derives from fields without a request. */
+  val fromFields = Set("Show", "Eq", "Ord")
+
   /** `Clone` is derived only on request: a data type has it only through `T satisfies Clone`. */
   def onRequest(s: TyperState, cap: SymbolId): Boolean = s.symbols.preludeName(cap) == "Clone"
 

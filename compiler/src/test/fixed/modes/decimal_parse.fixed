@@ -52,3 +52,12 @@ fn main() -> () with Console =
     Console.printLine(BigDecimal.Split(150, -2).compare(dec("1.5")).fold(() -> "<", () -> "=", () -> ">"))
     Console.printLine(BigDecimal.Large(false, [1, 0], 9223372036854775807).show())
     Console.printLine((BigDecimal.Large(false, [1, 0], 9223372036854775807) > BigDecimal.fromI64(1)).show())
+    // Hostile text: a long digit run, an exponent that leaves i64 only once a trailing zero is shifted
+    // into it, and forms ECMA-404 rejects.
+    let nines = repeatStr("9", 5000)
+    Console.printLine(join([(dec(nines) < dec("1e5000")).show(), (dec(nines) == dec(nines.concat(".000"))).show(), (dec(nines) > dec("1e4999")).show()], " "))
+    Console.printLine(line(["10e9223372036854775807", "9e9223372036854775807", "0.01e-9223372036854775807", "0.1e-9223372036854775807"]))
+    let zeros = repeatStr("0", 5000)
+    Console.printLine(line(["1".concat(zeros).concat("e9223372036854775000"), "0.".concat(zeros).concat("1e-9223372036854770000"), "1e-999999999999999999999"]))
+    Console.printLine(line(["1".concat(zeros).concat("e9223372036854770000"), "0.".concat(zeros).concat("1e-9223372036854700000")]))
+    Console.printLine(line(["1.", "1e+", "1e-", "-.5", "1e5.", "-0.0e5", "0e99999999999", "1e999999999999999999999"]))

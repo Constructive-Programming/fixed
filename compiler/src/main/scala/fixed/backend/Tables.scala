@@ -78,7 +78,7 @@ private[backend] trait Tables extends Satisfied:
   private def dynamicTable(t: Type, cap: SymbolId): Either[String, Atom.DynTable] =
     dataOf(t).toRight(s"no table at `${symbols.render(t)}`, which has type parameters").flatMap { (data, args) =>
       val own = ownParams(data)
-      val derivedCap = Option.when(Set("Show", "Eq", "Ord")(symbols.preludeName(cap)))(cap)
+      val derivedCap = Option.when(fixed.typer.Satisfaction.fromFields(symbols.preludeName(cap)))(cap)
       assumed.withValue(derivedCap.fold(Map.empty)(c => own.map(_ -> c).toMap)) {
         val layout = own.flatMap(hiddenOf)
         val tooMany = s"a table at `${symbols.render(t)}` holds more than ${Tables.maxCaptures} witnesses and tables"

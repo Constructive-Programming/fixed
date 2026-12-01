@@ -13,6 +13,9 @@ fn greeting() -> is Show = "hi"
 
 fn word() -> is Eq = "a"
 
+// `BigDecimal satisfies Ord`, provided by the compiler, makes no candidate for a bare `is Ord` either.
+fn later() -> is Ord = "b"
+
 // A number's canonical text, whether it equals 1 and 2, and its nearest float.
 fn number(j: Json) -> String = match j:
     Json.Number(n) =>
@@ -29,6 +32,7 @@ fn main() -> () with Console + Overflow =
     Console.printLine(greeting().show())
     let w = word()
     Console.printLine((w == w).show())
+    Console.printLine((later() > later()).show())
     let one = match BigDecimal.parse("10e-1"):
         Parsed.Ok(d) => d
         Parsed.Err(_) => BigDecimal.fromI64(0)

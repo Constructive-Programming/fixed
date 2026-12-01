@@ -28,3 +28,8 @@ not a number not a number not a number not a number not a number not a number no
 =
 1e9223372036854775808
 true
+true true true
+out of range 9e9223372036854775807 out of range 1e-9223372036854775808
+out of range 1e-9223372036854775001 out of range
+1e9223372036854775000 1e-9223372036854705001
+not a number not a number not a number not a number not a number 0 0 out of range

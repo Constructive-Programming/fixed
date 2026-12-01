@@ -536,8 +536,10 @@ first and the last not zero. `1`, `1.0`, `10e-1` and `0.1e1` are `SimpleInt(1)`;
 `Split(15, -1)`; `1e19` is `Split(1, 19)`; `9223372036854775808` (one beyond `i64`) and
 `1e2147483648` are `Large`. So the derived `Eq`, field by field, is equality of values. The
 invariant of `Split` is a prop of the data type, `splitCanonical` (the coefficient has no trailing
-zero, and for an exponent from 1 to 18 the coefficient times ten to it leaves `i64`); those of
-`Large` are not props, since the prover's fragment does not reach the digits of a sequence. The
+zero, and for an exponent from 1 to 18 the coefficient times ten to it leaves `i64`). Those of
+`Large` (its digits, and a value the other variants cannot hold) are not props, since a prop cannot yet speak of the elements of a sequence: they are kept by
+the constructors the compiler and runtime provide (`parse`, `fromU64`, `fromF64`), which build
+every `BigDecimal` they return in its canonical variant. The
 owner's bound `u8 + between(0, 9)` on the digits is not built: a refinement is not yet a type
 argument (`E107`), so the digits are `u8` and their range is part of the invariant. The digits carry
 `+ Eq` so that `Eq` is derived *(author's choice, as `Json`'s fields carry `Show + Eq`, §3.2)*. Every
@@ -574,6 +576,13 @@ zero. `toI64` and `toU64` are `some` only for an integer in the type's range (`1
 and `-1` as `u64` are `none`). `toF64` is `f64.parse(d.show())` (Rule S4.9.c): the nearest `f64`,
 ties to even, `none` above the largest finite value, zero (of the value's sign) below half the least
 subnormal. `isInteger` holds for an integer, zero among them.
+
+**Why the compiler provides the members.** `BigDecimal`'s members are provided by the compiler
+and the runtime, not written in Fixed, for two reasons of the present state: the prelude has no
+access to a `String`'s bytes (no member reads a character, and `Bytes`, Rule S3.7.a, is not built),
+so `parse` cannot be written; and the backend compiles no static (`Self.fn`) bodies of a
+satisfaction, which `parse`, `fromU64` and `fromF64` are. The surface above is the contract; a
+later version written in Fixed replaces the inside without changing it.
 
 **As built.** The compiler provides the members on the prelude's `BigDecimal` (`backend/Decimals.scala`;
 runtime `fx_dec_…`): the backend moves a value into the runtime's decimal register, field by field
@@ -647,6 +656,14 @@ pub Nat satisfies Clone
 `bool` has no variants, so no mapping can implement `Boolean`'s constructor requirements, and a `satisfies` block admits no `Self.fn` definition (`spec/syntax_grammar.ebnf` §9). The satisfaction is therefore built in, like the `Numeric` satisfactions of the primitive numeric types (§4.9). (Earlier drafts wrote `bool satisfies Boolean of Self` with `Self` mapped to both `yes` and `no`. `Boolean` has no `of` parameter, and one subject cannot implement two requirements.)
 
 The right-bias commitment for `Tuple satisfies Functor` is **normative** (not commentary): per Rule 7.4.c, the active type parameter for auto-derived Functor on a multi-parameter `data` is the rightmost non-phantom one. Combined with Rule 5.4.a/b (right-aligned positional substitution for `Self of B`), this means `tuple.map(f)` consistently maps over the second projection across the spec, the example corpus, and the typer.
+
+**Bare bounds.** A prelude data type with variants is never a candidate for a choice point through
+its satisfaction of a capability that Rule 7.4 derives from fields, `Show`, `Eq` or `Ord`, or that extends one of them, whether
+the satisfaction is derived, written, or provided by the compiler (`Json satisfies Show`,
+`ParseError satisfies Show`, `BigDecimal satisfies Ord`): a bare `is Show` or `is Ord` is not made
+ambiguous by them, and is `String`. A satisfaction of another capability counts (`BigDecimal
+satisfies Decimal` makes `BigDecimal` the candidate for `is Decimal + Show + Eq`), as does `Clone`,
+which is derived only on request *(author's choice)*.
 
 **Canonical satisfaction.** A satisfaction is *canonical* when it is declared in its capability's own package. The term means exactly rule 5 of the disambiguation in `spec/type_system.md` Rule 6.5.5 (rule 4 puts a data type of the program's own before it): when representation selection finds two candidates of different data types with equal scores, neither of them the program's own, the canonical one wins. It gives no other preference. A program that declares its own satisfying type competes with the canonical one on score, and wins a tie (rule 4). In the prelude, `Maybe` is canonical for `Optional`, `Order` for `Ordering` and `Tuple` for `Pair`. `Parsed` is the prelude's satisfaction of `Result of (ParseError, A)` (Rule S4.9.d); for a `Result` with another error type there is none, and a program that constructs one through the capability declares a satisfying data type (`examples/03_option_result.fixed` shows the pattern), or the choice point has no viable candidate (`spec/type_system.md` §6.5.3). Until representation selection is built, a type the program declares comes before `Parsed` (Rule S4.9.d); for `Optional`, `Ordering` and `Pair` a program's own satisfying type and the prelude's are both candidates, which the slice does not compile (`B005`).
 
