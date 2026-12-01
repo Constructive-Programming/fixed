@@ -1315,6 +1315,10 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    `E102` where refuted, a compile error where undecided until the program writes `assume`.
    A derived `Eq` holds them by construction. They are premises at a bound of `Eq`. The
    choices not taken: no laws, and reflexive and symmetric only. Not built.
+4. *A law between `<` and `<=`* ("A"): the prop `strict` of `PartialOrd`,
+   `a < b == (a <= b && !(a == b))`, under the regime of item 1. A satisfaction whose `lt` and
+   `le` disagree is refuted. The choices not taken: `le` as the one member with `lt` derived
+   from it, and no law. Not built.
 
 ### Built (2026-12-01, commits `057108b` to `0d2375a`): invariants checked where a value is built
 
