@@ -33,17 +33,26 @@ object Invariants:
     (decls(Stdlib.prelude, symbols.prelude) ++ decls(items, symbols.scope)).toMap
 
   /** Call `t` on `owner`: where it builds a variant of a data type with props (`T.V(args)`, `T.V`), each prop of the
-    * value is proved at the call from what the caller knows (`Ranges.siteKnows`), or the call is `E111`: refuted, or,
-    * unless the prop is written with `assume`, not shown. A call in a prop body is a site too: the prover would take
-    * the invariant of the value it names as a premise.
+    * value is proved at the call from what the caller knows (`Ranges.siteKnows`), or the call is `E111`. For an
+    * `assume prop` the call is `E111` only where the prover refutes the prop, so that the premises have a model, and
+    * then proves its negation: no value of the site satisfies it. A call in a prop body is a site too: the prover
+    * would take the invariant of the value it names as a premise.
     */
   def site(s: TyperState, owner: SymbolId, t: Trees.StaticCall)(using Context): TyperState =
     Option.when(s.symbols(owner).kind == SymKind.Data)(owner).fold(s) { data =>
-      each(s, Built(data, t.method, t.span)) { (si, p, v, fresh) =>
-        val known = Ranges.siteKnows(si, t) { vals =>
-          val fields = fieldValues(si.symbols, v.id, vals, fresh)
-          formula(p, si.symbols(data).name, Value.Data(v.name, fields), Some(fresh)).map(f => (fresh.claim(f), fields))
-        }
+      each(s, Built(data, t.method, t.span)) { (si, p, v, _) =>
+        def attempt(goal: Formula => Formula) =
+          val fresh = Fresh()
+          Ranges.siteKnows(si, t) { vals =>
+            val fields = fieldValues(si.symbols, v.id, vals, fresh)
+            formula(p, si.symbols(data).name, Value.Data(v.name, fields), Some(fresh)).map(f =>
+              (fresh.claim(goal(f)), fields)
+            )
+          }
+        val known = attempt(identity) match
+          case Right((_: Result.Refuted, _, _)) if p.assumed => attempt(Formula.Not(_))
+          case _ if p.assumed                                => Left("not excluded")
+          case other                                         => other
         (known.map((r, ob, _) => (r, ob.hypotheses)), known.toOption.fold(Nil)(_._3))
       }
     }
@@ -57,8 +66,8 @@ object Invariants:
       each(s, Built(data, m.variant, m.span)) { (si, p, v, fresh) =>
         val fields = fieldValues(si.symbols, v.id, Nil, fresh)
         val known = formula(p, typeName, Value.Data(v.name, fields), Some(fresh)).map { f =>
-          val ob = fresh.claim(f)
-          (if ob.vars.isEmpty then Ranges.closed(f) else si.goals.decide(ob, m.span, "E111", si.inPrelude), Nil)
+          val ob = fresh.claim(if p.assumed then Formula.Not(f) else f)
+          (if ob.vars.isEmpty then Ranges.closed(ob.goal) else si.goals.decide(ob, m.span, "E111", si.inPrelude), Nil)
         }
         (known, fields)
       }
@@ -122,23 +131,34 @@ object Invariants:
 
   /** The diagnostic of the prop `c` checks, from what the prover `known` of it, with the premises used. */
   private def reported(s: TyperState, c: Checked, known: Either[String, (Result, List[Formula])]): TyperState =
-    val why = known match
-      case Right((Result.Proved(_), _))          => None
-      case Right((Result.Refuted(vs, _), used))  => Some((true, counterexample(vs, c.fields), used))
-      case _ if c.prop.assumed                   => None
-      case Left(reason)                          => Some((false, reason, Nil))
-      case Right((Result.Open(reason, _), used)) => Some((false, Ranges.openReason(s, reason), used))
-    why.fold(s) { (refuted, w, used) =>
-      val hint =
-        if c.prelude then "build the prelude's value with the members the compiler provides (`parse`, the conversions)"
-        else
-          s"${Refinements.knownHere(used)}state the condition in an enclosing `if` or `match` guard, refine the " +
-            s"parameter the value comes from, or write `assume prop ${c.prop.name}` on the data type"
-      val message =
-        if refuted then s"prop ${c.name} does not hold for this value: $w"
-        else s"the prover does not show that `${c.name}` holds for this value: $w"
-      Ranges.unproved(s, c.span, message, Some(hint), code = DiagCode.E111)
-    }
+    if c.prop.assumed then
+      known match
+        case Right((Result.Proved(_), used)) => excluded(s, c, used)
+        case _                               => s
+    else
+      known match
+        case Right((Result.Proved(_), _))         => s
+        case Right((Result.Refuted(vs, _), used)) =>
+          failed(s, c, s"prop ${c.name} does not hold for this value: ${counterexample(vs, c.fields)}", used)
+        case Left(reason)                          => failed(s, c, notShown(c, reason), Nil)
+        case Right((Result.Open(reason, _), used)) => failed(s, c, notShown(c, Ranges.openReason(s, reason)), used)
+
+  /** An `assume prop` at a site where the prover shows that no value of the site satisfies it, from `used`: `E111`. */
+  private def excluded(s: TyperState, c: Checked, used: List[Formula]): TyperState =
+    val message = s"prop ${c.name} does not hold for this value: no value built here can satisfy it"
+    Ranges.unproved(s, c.span, message, Option(Refinements.knownHere(used)).filter(_.nonEmpty), code = DiagCode.E111)
+
+  private def notShown(c: Checked, why: String): String =
+    s"the prover does not show that `${c.name}` holds for this value: $why"
+
+  /** `E111` with `message` for an invariant refuted or not shown at a site, with a hint and the premises `used`. */
+  private def failed(s: TyperState, c: Checked, message: String, used: List[Formula]): TyperState =
+    val hint =
+      if c.prelude then "build the prelude's value with the members the compiler provides (`parse`, the conversions)"
+      else
+        s"${Refinements.knownHere(used)}state the condition in an enclosing `if` or `match` guard, refine the " +
+          s"parameter the value comes from, or write `assume prop ${c.prop.name}` on the data type"
+    Ranges.unproved(s, c.span, message, Some(hint), code = DiagCode.E111)
 
   /** The fields of the value in the prover's countermodel `values`, where they have one. */
   private def counterexample(values: Map[String, BigInt], fields: Fields): String =

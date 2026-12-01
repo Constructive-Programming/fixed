@@ -248,7 +248,9 @@ A site the prover neither proves nor refutes is `E111` too, with a hint
 that names the three ways out: a branch that states the condition, a
 refinement of the parameter, or `assume prop` on the data type. Above,
 `Bounded` takes the third: the prover does not read its `of` parameters.
-An `assume prop` is still an error where the prover refutes it. Once the
+Under `assume prop` a site is an error only where no value of it can
+satisfy the prop (`Pos.Pos(0)`, or `Pos.Pos(n)` under `if n == 0`);
+`Pos.Pos(n)` with an unknown `n` passes on the program's word. Once the
 package compiles, an invariant is `proved` (or `assumed`), a premise of
 the props that name the type, and a fact wherever a field of a value is
 read: `fn f(d: Pos) -> u8 = 10 / d.k` performs no `DivideByZero`. A `Variant as ctor` mapping is a site

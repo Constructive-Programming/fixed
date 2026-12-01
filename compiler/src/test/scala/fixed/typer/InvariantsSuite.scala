@@ -5,7 +5,8 @@ import fixed.prover.PropStatus
 import fixed.util.DiagCode
 
 /** The invariants of a data type (`spec/properties.md` Rule P3.2): checked where a value is built, `E111` where the
-  * prover refutes one or does not show it (unless written with `assume`), and `proved` once every site is.
+  * prover refutes one or does not show it (under `assume`, only where no value of the site can satisfy it), and
+  * `proved` once every site is.
   */
 class InvariantsSuite extends munit.FunSuite:
   private val pos = "data Pos:\n    Pos(k: u8)\n    prop pos: self.k > 0\n"
@@ -52,7 +53,7 @@ class InvariantsSuite extends munit.FunSuite:
     )
 
   test(
-    "a prop the prover does not reach is E111 with the three ways out; `assume prop` takes it, but not a refutation"
+    "a prop the prover does not reach is E111 with the three ways out; `assume prop` takes it"
   ):
     val opaque = (a: String) =>
       s"fn g(k: u8) -> u8 = k\ndata Q:\n    Q(k: u8)\n    ${a}prop q: forall (d: Self) -> g(d.k) > 0\n"
@@ -65,8 +66,25 @@ class InvariantsSuite extends munit.FunSuite:
     assert(hint.exists(h => h.contains("`if`") && h.contains("refine") && h.contains("`assume prop q`")), hint)
     assertEquals(errors(opaque("assume ") + site), Nil)
     assertEquals(statuses(opaque("assume ") + site)("Q.q"), PropStatus.Assumed)
-    val refuted = "data P:\n    P(k: u8)\n    assume prop p: self.k > 0\nfn z() -> P = P.P(0)\n"
-    assertEquals(errors(refuted).map(_._2), List("prop P.p does not hold for this value: counterexample: k = 0"))
+
+  test("under `assume prop` a site is E111 only where no value of it can satisfy the prop"):
+    val p = (a: String) => s"data P:\n    P(k: u8)\n    ${a}prop p: self.k > 0\n"
+    val unknown = "fn c(n: u8) -> P = P.P(n)\n"
+    assertEquals(errors(p("assume ") + unknown), Nil, "the trust `assume` states: the callers pass a positive n")
+    assertEquals(statuses(p("assume ") + unknown)("P.p"), PropStatus.Assumed)
+    val never = "prop P.p does not hold for this value: no value built here can satisfy it"
+    assertEquals(errors(p("assume ") + "fn z() -> P = P.P(0)\n").map(_._2), List(never))
+    val zeroBranch = "fn b(n: u8) -> P = if n == 0: P.P(n) else: P.P(n / 1)\n"
+    assertEquals(errors(p("assume ") + zeroBranch).map(_._1), List("P.P(n)"), "only the branch where n is 0")
+    val dead = "fn d(n: u8) -> P = if n > 5: (if n < 3: P.P(n - n) else: P.P(n)) else: P.P(1)\n"
+    assertEquals(errors(p("assume ") + dead), Nil, "a site no value reaches is no error")
+    val w = (body: String) =>
+      s"data W:\n    W(k: u8)\n    assume prop w: forall (d: Self, x: u8) -> $body\nfn mk() -> W = W.W(255)\n"
+    assertEquals(errors(w("x < d.k")), Nil, "it fails for x = 255 only")
+    assertEquals(
+      errors(w("x > d.k")).map(_._2),
+      List("prop W.w does not hold for this value: no value built here can satisfy it")
+    )
 
   test("a further binder stays quantified at the site; a constructor in a prop body is a site too"):
     val code = (body: String) =>
@@ -115,10 +133,15 @@ class InvariantsSuite extends munit.FunSuite:
     assertEquals(errors(code("", "d.k <= 255")), Nil)
     assertEquals(errors(code("", "g(d.k) > 0")).map(_._1), List("M as make"))
     assertEquals(errors(code("assume ", "g(d.k) > 0")), Nil)
-    assertEquals(errors(code("assume ", "d.k > 0")).map(_._1), List("M as make"), "a refutation is an error still")
+    assertEquals(errors(code("assume ", "d.k > 0")), Nil, "some value of the fields satisfies it")
+    assertEquals(errors(code("assume ", "d.k > 0 && d.k < 1")).map(_._1), List("M as make"), "none does")
     val fieldless = "cap Unit:\n    Self.fn unit -> Self\ndata N:\n    N\n    prop never: forall (d: Self) -> false\n" +
       "N satisfies Unit:\n    N as unit\n"
     assertEquals(errors(fieldless).map(_._2), List("prop N.never does not hold for this value: refuted"))
+    assertEquals(
+      errors(fieldless.replace("    prop never", "    assume prop never")).map(_._2),
+      List("prop N.never does not hold for this value: no value built here can satisfy it")
+    )
 
   test("a prop of a data body that names no value of the type is an ordinary prop, checked at no site"):
     val code = "fn g(x: u8) -> u8 = x\ndata O:\n    O(k: u8)\n    prop plain: forall (x: u8) -> g(x) > 0\n" +
