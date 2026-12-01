@@ -424,3 +424,29 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
         List((DiagCode.T003, code.indexOf("{TaskQueue -front}"))),
         decl
       )
+
+  test("W062: a qualified call of a member the receiver's bound excludes warns; one it renames does not"):
+    val caps = "cap Stack:\n    fn push(v: u8) -> Self\ncap TaskQueue:\n    fn push(v: u8) -> Self\n    fn size -> u8\n"
+    val excluded = caps +
+      "fn f(x: is Stack + {TaskQueue -push}) -> is Stack + {TaskQueue -push} = TaskQueue.push(x, 1)\n"
+    assertEquals(
+      diags(excluded),
+      List(
+        (
+          DiagCode.W062,
+          excluded.indexOf("TaskQueue.push(x"),
+          "`TaskQueue.push` calls a member the receiver's bound excludes (`-push` on TaskQueue): drop the exclusion " +
+            "from the bound, or drop the call"
+        )
+      )
+    )
+    val renamed = excluded.replace("{TaskQueue -push}", "{TaskQueue push -> enqueue}")
+    assertEquals(diags(renamed), Nil, "a renamed member is called by its own qualified name")
+    val other = caps + "fn h(x: is Stack + {TaskQueue -push}) -> u8 = TaskQueue.size(x)\n"
+    assertEquals(diags(other), Nil, "a member the block keeps")
+    val w062 = (code: String) => diags(code).collect { case (DiagCode.W062, _, m) => m.drop(m.indexOf("(`")) }
+    val param = caps + "fn f(x: N is Stack + {TaskQueue -push}) -> N = TaskQueue.push(x, 1)\n"
+    assertEquals(w062(param).size, 1, "a type parameter's bound")
+    val both = "cap Q2 extends TaskQueue:\n    fn q -> u8\n" +
+      param.replace("N is Stack + {TaskQueue -push}", "N is Stack + {TaskQueue -push} + Q2")
+    assertEquals(w062(both), Nil, "another summand keeps the member")

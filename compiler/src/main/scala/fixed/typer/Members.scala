@@ -67,6 +67,25 @@ object Members:
       case Nil   => candidates(s, resolved, name).filter(reaches)
       case found => found
 
+  /** Where every summand of `resolved`'s bound that reaches capability `cap` excludes its member `member` (Rule
+    * 6.2.f), by a block in the bound or in its `extends` chain: a summand's capability and the name it excludes.
+    * A member a block renames is not excluded. `None` without such a summand.
+    */
+  def excluded(s: TyperState, resolved: Type, cap: SymbolId, member: SymbolId): Option[(SymbolId, String)] =
+    val id = s.members.identity(member)
+    val summands = expandAliases(s.symbols, capabilities(s, resolved)).collect {
+      case b: Type.CapRef if s.members.closure(b.sym).contains(cap.toInt) => b
+    }
+    val kept = summands.map { b =>
+      val all = s.members.names(b.sym)
+      val names =
+        all.filter(n => s.members.lookup(b.sym, SymKind.Method, n).exists(e => s.members.identity(e.member.id) == id))
+      (b, names.toList.sorted, names.exists(b.names.local(_, all).isDefined))
+    }
+    kept.find(!_._3).filter(_ => !kept.exists(_._3)).map((b, names, _) =>
+      b.sym -> names.headOption.getOrElse(s.symbols(member).name)
+    )
+
   /** The static members `name` answers to on type `self` through its satisfactions: `u64.max`. */
   def satisfied(s: TyperState, self: Type, name: String): List[Candidate] =
     capMember(s, s.symbols.satisfactionsOf(self), self, name, SymKind.StaticMethod)

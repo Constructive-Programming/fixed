@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.20
+**Status:** Draft v0.2.21
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-11-30
+
+**Changes from v0.2.20.** Rule RP5.5: `W062`, a qualified call of a member the receiver's bound excludes (`spec/type_system.md` Rule 6.2.e, owner's decision of 2026-11-30, item 3), joins the warning codes.
 
 **Changes from v0.2.19.** Rule RP5.5: `E105` is retired (owner's decision of 2026-11-30, item 2; `spec/properties.md` Rule P10.3); its number is never reused.
 
@@ -334,6 +336,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W021` | a binder never used, unless its name starts with `_` | `T021` | `spec/quantities.md` Rule Q5.1 |
 | `W081` | an unused declared effect | `E081` | `spec/effects.md` Rule E3.6.e.3 |
 | `W061` | a merge item that no use takes | — | `spec/type_system.md` Rule 6.2.g |
+| `W062` | a qualified call of a member that the receiver's bound excludes | — | `spec/type_system.md` Rule 6.2.e |
 | `W069` | a child capability's member that takes the parameter types of a parent's member of its name with another result: no argument tells them apart | — | `spec/type_system.md` Rule 6.2.c |
 | `W092` | an unreachable `match` case, handler clause or `return(…)` clause | `E092` | `spec/pattern_matching.md` Rule M7.1, `spec/effects.md` §5.3 |
 | `W108` | an `assume prop` the static prover proves, so `assume` is unnecessary | — | `spec/properties.md` Rule P7.1, step 4 |

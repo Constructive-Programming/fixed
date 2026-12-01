@@ -22,7 +22,7 @@ enum DiagCode:
   case T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T014, T016, T018, T019, T020,
     T022, T023, T025, T027, T028, T029, T031, T032
   case B002, B003, B004, B005
-  case W021, W061, W069, W081, W092, W108, W111
+  case W021, W061, W062, W069, W081, W092, W108, W111
 
   /** The error class of `spec/reports.md` Rule RP5.5, which is the exit code of a run whose errors
     * have no smaller class. `0` for a `W` code.
@@ -34,17 +34,17 @@ enum DiagCode:
     case T001 | T003 | T004 | E067 => 5
     case T002 | T006 | T007 | T008 | T010 | T014 | T022 | T023 | T025 | T027 | T028 | T029 | T031 |
         T032 | E066 | E068 | E069 => 6
-    case T011                                           => 7
-    case T009 | E080 | T016 | T018 | T019               => 8
-    case T020                                           => 9
-    case E100 | E103                                    => 10
-    case E102 | E107 | E108                             => 11
-    case E072                                           => 12
-    case E110                                           => 14
-    case B004                                           => 18
-    case E106                                           => 20
-    case T005 | B002 | B003 | B005                      => 99
-    case W021 | W061 | W069 | W081 | W092 | W108 | W111 => 0
+    case T011                                                  => 7
+    case T009 | E080 | T016 | T018 | T019                      => 8
+    case T020                                                  => 9
+    case E100 | E103                                           => 10
+    case E102 | E107 | E108                                    => 11
+    case E072                                                  => 12
+    case E110                                                  => 14
+    case B004                                                  => 18
+    case E106                                                  => 20
+    case T005 | B002 | B003 | B005                             => 99
+    case W021 | W061 | W062 | W069 | W081 | W092 | W108 | W111 => 0
 
 /** A diagnostic: code, source span, explanation and an optional copy-pasteable suggestion. */
 final case class Diagnostic(

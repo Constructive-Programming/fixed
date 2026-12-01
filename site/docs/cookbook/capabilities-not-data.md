@@ -102,7 +102,9 @@ fn f(x: is Stack + {TaskQueue push -> enqueue, -front}) -> u8 =
 
 Here `x.push` is `Stack.push`, `x.enqueue` is `TaskQueue.push`, and
 `front` has no name. The value still satisfies all of `TaskQueue` and
-passes where a `TaskQueue` is wanted. A block may stand wherever a sum
+passes where a `TaskQueue` is wanted. A qualified call still reaches a
+hidden member, `TaskQueue.front(x)`, with `warning[W062]`: drop the
+exclusion, or drop the call. A block may stand wherever a sum
 does: in `extends`, and in a `type` alias. For a capability with one
 member, `{One -> single}` renames it. A child capability that declares a member of its
 parent's name with the same signature restates it, and the two are one

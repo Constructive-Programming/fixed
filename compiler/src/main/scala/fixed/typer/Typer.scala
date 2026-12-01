@@ -571,7 +571,18 @@ object Typer:
         val (s1, ty) = typedMethodCall(s, call, Some(cap))
         val r = s1.types.get(receiver).getOrElse(Type.NeverType)
         val s2 = requireBound(s1, BoundCheck(r, cap, s"${t.qualifier}.${t.method}", t.span, ctx.owner))
-        (s2.record(call, ty).copy(types = s2.types.qualify(t, call)), ty)
+        (excluded(s2, t, r, call).record(call, ty).copy(types = s2.types.qualify(t, call)), ty)
+
+  /** `W062` where qualified call `t`, typed as `call` on a receiver of type `r`, reaches a member that the receiver's
+    * bound excludes ([[Members.excluded]], `spec/type_system.md` Rule 6.2.e).
+    */
+  private def excluded(s: TyperState, t: Trees.StaticCall, r: Type, call: Trees.MethodCall): TyperState =
+    s.types.resolution(call).collect { case Resolution.CapMember(c, m) => (c, m) }
+      .flatMap((c, m) => Members.excluded(s, s.unifier.resolve(r), c, m)).fold(s) { (cap, name) =>
+        val msg = s"`${t.qualifier}.${t.method}` calls a member the receiver's bound excludes (`-$name` on " +
+          s"${s.symbols(cap).name}): drop the exclusion from the bound, or drop the call"
+        s.warn(DiagCode.W062, t.span, msg)
+      }
 
   /** The candidate a use of a name takes (`spec/type_system.md` Rule 6.2.b), and its typing by
     * `attempt` (from the state `s` the candidates were found in): in the first tier that has one, the one candidate whose parameter types accept the
