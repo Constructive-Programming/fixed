@@ -119,13 +119,21 @@ final case class DataVariant(name: String, fields: List[(String, Sort)])
 
 /** A proof obligation: for every value of `vars` in its sort's range, the `hypotheses` imply the `goal`. `data` gives
   * the shape of every data sort the obligation mentions, by spelling; a premise (`Formula.All`) is a hypothesis.
+  * `free`: every value of its data sorts is one a program can build (no invariant restricts one), so a counterexample
+  * of data values may be confirmed (`Witness`); `defined`: the functions the hypotheses define by the program's own
+  * bodies (`T.Le`), which that confirmation evaluates.
   */
 final case class Obligation(
     vars: List[(String, Sort)],
     hypotheses: List[Formula],
     goal: Formula,
-    data: List[DataSort] = Nil
+    data: List[DataSort] = Nil,
+    free: Boolean = false,
+    defined: Set[String] = Set.empty
 ):
+
+  /** The variant `v` of the data sort `d`, by its shape. */
+  def variant(d: String, v: String): Option[DataVariant] = data.find(_.name == d).flatMap(_.variants.find(_.name == v))
 
   /** Whether `values` is a counterexample: every variable in its range, the hypotheses true and the goal false. A variable
     * missing from `values`, or a variable the obligation does not declare, makes this false. An undefined operation
@@ -364,8 +372,10 @@ object Obligation:
 enum Result:
   case Proved(steps: Long)
 
-  /** Values for every variable under which the hypotheses hold and the goal does not; checked by evaluation. */
-  case Refuted(values: Map[String, BigInt], steps: Long)
+  /** Values for every variable under which the hypotheses hold and the goal does not; checked by evaluation. The
+    * integer and `bool` values are in `values`, the data values in `data`, as Fixed writes them (`Witness`).
+    */
+  case Refuted(values: Map[String, BigInt], steps: Long, data: Map[String, String] = Map.empty)
 
   /** Undecided: the budget ran out, or the obligation is outside the fragment. */
   case Open(reason: String, steps: Long)

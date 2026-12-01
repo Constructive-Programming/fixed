@@ -158,8 +158,8 @@ object Invariants:
         case _                               => s
     else
       known match
-        case Right((Result.Proved(_), _))         => s
-        case Right((Result.Refuted(vs, _), used)) =>
+        case Right((Result.Proved(_), _))            => s
+        case Right((Result.Refuted(vs, _, _), used)) =>
           failed(s, c, s"prop ${c.name} does not hold for this value: ${counterexample(vs, c.fields)}", used)
         case Left(reason)                          => failed(s, c, notShown(c, reason), Nil)
         case Right((Result.Open(reason, _), used)) => failed(s, c, notShown(c, Ranges.openReason(s, reason)), used)

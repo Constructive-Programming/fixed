@@ -248,3 +248,22 @@ Ring satisfies Buffer:
           (member_ref
             (type_identifier)
             (identifier)))))))
+
+==================
+An assumed law of a satisfied capability
+==================
+
+Rev satisfies Ord:
+    assume prop transitive
+
+---
+
+(source_file
+  (satisfies_decl
+    (satisfies_subject
+      (type_identifier))
+    (type_identifier)
+    (decl_block
+      (block
+        (prop_decl
+          (identifier))))))

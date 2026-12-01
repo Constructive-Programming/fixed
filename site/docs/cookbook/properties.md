@@ -149,8 +149,20 @@ cap Ranked of (N is Ord):
 
 Each satisfaction discharges the laws once. A data type that writes
 its own `compare` gets them as props of its own (`Rev.Ord.total`),
-recorded as `assumed` in `props.lock` when the prover cannot prove
-them ([`stdlib.md`](../stdlib.md) Rule S4.8.a).
+which the prover decides from the body of `compare`
+([`stdlib.md`](../stdlib.md) Rule S4.8.a):
+
+```fixed
+data Rev:
+    Rev(n: u8)
+Rev satisfies Ord:
+    fn compare(other: Rev) = Order.Less
+```
+
+is `error[E102]: prop failed: Rev.PartialOrd.antisymmetric;
+counterexample: a = Rev(0), b = Rev(1)`. A law the prover can neither
+prove nor refute is `error[E112]` until the satisfaction writes
+`assume prop transitive` for it.
 
 A type that writes its own `eq` derives no order, nor does a type
 with such a field: an order stands beside the `==` it was written

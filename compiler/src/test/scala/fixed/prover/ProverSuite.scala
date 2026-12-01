@@ -22,8 +22,8 @@ class ProverSuite extends munit.FunSuite:
     case other            => fail(s"expected proved, got $other")
 
   private def refuted(ob: Obligation) = prove(ob) match
-    case Result.Refuted(values, _) => values
-    case other                     => fail(s"expected a counterexample, got $other")
+    case Result.Refuted(values, _, _) => values
+    case other                        => fail(s"expected a counterexample, got $other")
 
   private val upTo150 = List(Cmp(CmpOp.Le, x, c(150)))
   private val u8x = List("x" -> VarType.U8)

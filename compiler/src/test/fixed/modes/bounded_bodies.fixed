@@ -6,6 +6,9 @@
 // so a derived member taken in their place would print otherwise.
 // `deep` and `least` count down a `u64`, which is not structural recursion: they have `Diverge`
 // (Rule 7.4.h), and so does `main`.
+// The laws of the two orders read fields of a parameter's type, outside the prover's reach, so
+// they are assumed (`spec/stdlib.md` Rule S4.8.a); `Pair`'s antisymmetry is false where `b` differs,
+// which nothing here relies on.
 use std.io.Console
 
 data Box of (A is Show):
@@ -19,12 +22,20 @@ data Pair of (A is Ord, B):
 
 Pair satisfies Ord:
     fn compare(other: Pair of (A, B)) = other.a.compare(self.a)
+    assume prop reflexive
+    assume prop transitive
+    assume prop antisymmetric
+    assume prop total
 
 data Rev of (A is Ord):
     Rev(v: A)
 
 Rev satisfies Ord:
     fn compare(other: Rev of A) = other.v.compare(self.v)
+    assume prop reflexive
+    assume prop transitive
+    assume prop antisymmetric
+    assume prop total
 
 fn say(x: T is Show) -> String = x.show()
 

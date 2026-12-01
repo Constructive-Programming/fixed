@@ -96,10 +96,12 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "    prop wrap: forall (a: Wrap, b: Wrap) -> a == b implies a.m.n == b.m.n\n" +
       "cap G of (N is Substitutive + HasN):\n    fn g -> N\n    prop n: forall (a: N, b: N) -> a == b implies a.n() == b.n()\n"
     val v = statuses(generic + declared)
-    List("M.modulo", "M.wrap", "G.n", "S.sub").foreach(n => assertEquals(v(n)._1, PropStatus.Open, n))
+    List("M.wrap", "G.n", "S.sub").foreach(n => assertEquals(v(n)._1, PropStatus.Open, n))
+    assertEquals(v("M.modulo")._1, PropStatus.Failed, "Mod(0, false) == Mod(10, false), refuted by the written eq")
     assertEquals(v("D.pt"), (PropStatus.Proved, List("Substitutive[Pt]")), "a concrete derived one stays")
     assertEquals(
-      errors(declared + "fn peek(t: (Mod, u8)) -> u8 = match t:\n    (m, _) => m.n\n").map(_._2.split(" ")(4)),
+      errors(declared + "fn peek(t: (Mod, u8)) -> u8 = match t:\n    (m, _) => m.n\n").filter(_._1 == DiagCode.E109)
+        .map(_._2.split(" ")(4)),
       List("peek", "show"),
       "through a capability that extends it, a reader of a tuple holding it"
     )

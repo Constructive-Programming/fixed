@@ -199,7 +199,13 @@ class TotalitySuite extends munit.FunSuite:
     val tree = "data T:\n    Leaf\n    N(l: T)\n\nT satisfies Ord:\n    fn compare(other: T) = match self:\n"
     val loop = tree + "        T.N(l) => if l > self: Order.Less else: Order.Greater\n        T.Leaf => Order.Equal\n"
     assertEquals(rejected(loop).map(_.message), List("`T.compare` calls itself"))
-    accepted(loop.replace("l > self", "self > l"))
+    val structural = compileCode(loop.replace("l > self", "self > l")).diagnostics.filter(_.isError)
+    assertEquals(
+      structural.map(_.message).headOption,
+      Some("prop failed: T.PartialOrd.reflexive; counterexample: a = N(Leaf)"),
+      "the call is structural; the order is not reflexive (Rule S4.8.a)"
+    )
+    assert(!structural.exists(d => d.code == DiagCode.T027 || d.code == DiagCode.T028), structural)
 
   test("swapped sub-values do not suggest `fold`"):
     val src = list + "fn f(a: L, b: L) -> u64 =\n    match a:\n        L.C(h, t) =>\n            match b:\n" +

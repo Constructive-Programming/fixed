@@ -143,9 +143,9 @@ object PropsLock:
 
   private def goal(file: String, key: String, r: Result): String =
     val (status, reason) = normalised(r) match
-      case Result.Proved(_)     => ("proved", "")
-      case Result.Open(why, _)  => ("open", s" $why")
-      case Result.Refuted(_, _) => ("refuted", "")
+      case Result.Proved(_)    => ("proved", "")
+      case Result.Open(why, _) => ("open", s" $why")
+      case _: Result.Refuted   => ("refuted", "")
     s"goal $file $key $status ${r.steps} ${Prover.version}$reason"
 
   private def fileOf(source: SourceFile): String = Path.of(source.path).getFileName.toString

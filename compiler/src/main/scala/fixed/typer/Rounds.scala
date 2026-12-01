@@ -77,9 +77,9 @@ final class RangeGoals(
     * within its steps, an obligation outside the fragment (no step) always, any other open result within its budget.
     */
   private def holds(found: (Result, Long), steps: Long): Boolean = found match
-    case (Result.Proved(n), _)     => n <= steps
-    case (Result.Refuted(_, n), _) => n <= steps
-    case (Result.Open(_, n), b)    => n == 0 || b == steps
+    case (Result.Proved(n), _)        => n <= steps
+    case (Result.Refuted(_, n, _), _) => n <= steps
+    case (Result.Open(_, n), b)       => n == 0 || b == steps
 
   /** A new round: the goals met so far are not its goals. */
   def start(): Unit =

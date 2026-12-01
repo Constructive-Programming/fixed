@@ -122,8 +122,8 @@ class RefinementSuite extends munit.FunSuite, TyperTestSupport:
     val first = RangeGoals()
     val _ = diags(code, first)
     val lock = first.decided.map {
-      case (k, Result.Refuted(_, n)) => k -> Result.Refuted(Map.empty, n)
-      case other                     => other
+      case (k, Result.Refuted(_, n, _)) => k -> Result.Refuted(Map.empty, n)
+      case other                        => other
     }
     assertEquals(refinementErrors(code, RangeGoals(recorded = lock.toMap)), List("m" -> s"$notProved: refuted"))
 

@@ -278,8 +278,8 @@ class PropsSuite extends munit.FunSuite:
   test("a binder hides a `let` of its name, so the prover does not read the `let`'s value for it"):
     val r = results("prop hidden: forall (y: u8) ->\n        let x = y - y\n        forall (x: u8) -> x == 0")
     r("hidden") match
-      case Result.Refuted(values, _) => assert(values("x") != 0, values)
-      case other                     => fail(s"expected a counterexample, got $other")
+      case Result.Refuted(values, _, _) => assert(values("x") != 0, values)
+      case other                        => fail(s"expected a counterexample, got $other")
 
   test("Rule 6.2: two members of one name that the arguments tell apart are two functions to the prover"):
     val code = "cap A:\n    fn k(v: u8) -> u8\ncap B:\n    fn k(v: u16) -> u8\ncap Checked extends A + B:\n" +
@@ -582,13 +582,14 @@ class PropsSuite extends munit.FunSuite:
       assertEquals(st(n), PropStatus.Proved, n -> vs(n))
     )
     List("DP.falseMatch", "DP.guardedWrong", "DP.numWrong", "LP.nestedWrong", "LP.recWrong").foreach(n =>
-      assertEquals(vs(n).result.productPrefix, "Open", n -> vs(n))
+      assertEquals(vs(n).status, PropStatus.Failed, n -> vs(n))
     )
+    assertEquals(vs("DP.falseMatch").counterexample, Some("d = B(0)"), "a counterexample of a data value")
     assertEquals(vs("DP.orBinder").result, Result.Open("an or-pattern that binds a name is outside the fragment", 0))
     assertEquals(
       (st("DP.dataEq"), vs("DP.dataEq").premises.toSet),
-      (PropStatus.Proved, Set("PartialOrd.antisymmetric[D]", "Ord.total[D]")),
-      "a data type's `==` is an uninterpreted predicate; D's derived order gives it the laws (stdlib.md Rule S4.8.a)"
+      (PropStatus.Proved, Set("Substitutive[D]")),
+      "a data type's `==` is an uninterpreted predicate; D's derived one is identity (stdlib.md §4.7.a)"
     )
     assertEquals(st("DP.dataEqTaut"), PropStatus.Proved, "a comparison of data values is in the fragment")
     assertEquals(vs("LP.called").result, Result.Open("a call that returns a value of L is outside the fragment", 0))
@@ -808,9 +809,8 @@ class PropsSuite extends munit.FunSuite:
         |            R.R(y) => y <= 255
         |""".stripMargin
     val vs = verdictsOf(code)
-    List("EP.xFalse", "EP.boxBad", "DP.boolBad").foreach(n =>
-      assertEquals(vs(n).status, PropStatus.Open, n -> vs(n))
-    )
+    List("EP.xFalse", "EP.boxBad").foreach(n => assertEquals(vs(n).status, PropStatus.Failed, n -> vs(n)))
+    assertEquals(vs("DP.boolBad").status, PropStatus.Open, "a call without a definition has no value")
     List("EP.dTrue", "DP.cover", "DP.lemma", "RP.ctorGood").foreach(n =>
       assertEquals(vs(n).status, PropStatus.Proved, n)
     )
@@ -936,7 +936,7 @@ class PropsSuite extends munit.FunSuite:
     )
     assertEquals(vs("DP.litWrong").result, Result.Refuted(Map("x" -> BigInt(0)), vs("DP.litWrong").result.steps))
     List("DP.valueWrong", "DP.eqNotNeq").foreach(n =>
-      assertEquals(vs(n).status, PropStatus.Open, n -> vs(n))
+      assertEquals(vs(n).status, PropStatus.Failed, n -> vs(n))
     )
 
   test("a field read is the selector in arithmetic and as a condition too, with its type's range"):
@@ -955,4 +955,4 @@ class PropsSuite extends munit.FunSuite:
         |""".stripMargin
     val vs = verdictsOf(code)
     List("RP.sum", "RP.condAgrees", "RP.agrees").foreach(n => assertEquals(vs(n).status, PropStatus.Proved, n -> vs(n)))
-    assertEquals(vs("RP.sumWrong").status, PropStatus.Open)
+    assertEquals(vs("RP.sumWrong").counterexample, Some("r = R(254, false), v = 254"))

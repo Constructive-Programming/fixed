@@ -3,9 +3,17 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.19
+   Status:        DRAFT v0.4.20
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-11-30
+   Last revised:  2026-12-01
+
+   Refinements in v0.4.20
+   ----------------------
+   `PropDecl` gains `"assume" "prop" LOWER_IDENT`, without `:` or a
+   body: in a satisfaction, it assumes the law of that name of
+   `PartialOrd` or `Ord` that the satisfied capability reaches
+   (spec/stdlib.md Rule S4.8.a; owner's decision of 2026-12-01,
+   evening, item 1; the form is the author's choice).
 
    Refinements in v0.4.19
    ----------------------
@@ -982,9 +990,12 @@ ValueParam
 (* v0.4.19. The second form is the short form of an equivalence, written
    in a satisfaction (spec/type_system.md Rule 6.2.h); its name is
    `m==Other.n`. *)
+(* v0.4.20. The third form, written in a satisfaction, assumes a law of
+   the satisfied capability (spec/stdlib.md Rule S4.8.a). *)
 PropDecl
     = "assume"? "prop" LOWER_IDENT ":" PropExpr
     | "assume"? "prop" LOWER_IDENT "==" MemberRef
+    | "assume" "prop" LOWER_IDENT
     ;
 
 PropExpr

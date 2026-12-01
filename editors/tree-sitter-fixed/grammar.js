@@ -197,12 +197,16 @@ const declarations = {
     field('method', $.identifier)
   ),
 
-  prop_decl: $ => seq(
-    optional('assume'),
-    'prop',
-    field('name', $.identifier),
-    // The short form of an equivalence: `prop size == Sized.size` (v0.4.19).
-    choice(seq(':', $._expression), seq('==', $.member_ref))
+  prop_decl: $ => choice(
+    seq(
+      optional('assume'),
+      'prop',
+      field('name', $.identifier),
+      // The short form of an equivalence: `prop size == Sized.size` (v0.4.19).
+      choice(seq(':', $._expression), seq('==', $.member_ref))
+    ),
+    // A law of the satisfied capability, assumed: `assume prop transitive` (v0.4.20).
+    seq('assume', 'prop', field('name', $.identifier))
   ),
 };
 

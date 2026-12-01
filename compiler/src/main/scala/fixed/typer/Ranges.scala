@@ -334,10 +334,10 @@ object Ranges:
         .map(cs => Obligation(Nil, Nil, cs.reduce(Formula.And(_, _))))
     ).map((r, args, ob) => (r, args, ob.hypotheses))
     val why = known match
-      case Left(reason)                               => Some(reason -> Nil)
-      case Right((Result.Proved(_), _, _))            => None
-      case Right((Result.Refuted(vs, _), args, used)) => Some(counterexample(vs, args) -> used)
-      case Right((Result.Open(reason, _), _, used))   => Some(openReason(s, reason) -> used)
+      case Left(reason)                                  => Some(reason -> Nil)
+      case Right((Result.Proved(_), _, _))               => None
+      case Right((Result.Refuted(vs, _, _), args, used)) => Some(counterexample(vs, args) -> used)
+      case Right((Result.Open(reason, _), _, used))      => Some(openReason(s, reason) -> used)
     why.fold(s) { (w, used) =>
       val rendered = rs.map(s.symbols.render).mkString(" + ")
       val facts = Refinements.knownHere(used)

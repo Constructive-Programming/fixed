@@ -68,7 +68,7 @@ object Props extends Phase:
     val verdicts = props.zip(decided).map { (pp, d) =>
       val result = PropsLock.normalised(d.result)
       val shown = pp.ob.toOption.flatMap(l => counterexample(result, l.plain))
-      val assumed = pp.decl.assumed && !pp.law
+      val assumed = pp.decl.assumed
       PropVerdict(pp.name, pp.decl.span, result, d.key, d.recorded, assumed, statuses(pp.name), d.used, shown)
     }
     val substituted = unit.typing.fold(Nil)(fixed.typer.Substitution.unproved(
@@ -76,8 +76,26 @@ object Props extends Phase:
       unit.items,
       at => verdicts.exists(v => v.span == at && v.status.counts)
     ))
-    unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)) ++ merged(unit, verdicts) ++
-      substituted)
+    val open = props.zip(verdicts).collect { case (pp, v) if pp.law && v.status == PropStatus.Open => undecided(v) }
+    unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)) ++ open ++
+      merged(unit, verdicts) ++ substituted)
+
+  /** `E112` at a law of a declared order that the prover neither proves nor refutes and no `assume` names
+    * (`spec/stdlib.md` Rule S4.8.a): trust is written by the program, never recorded for it.
+    */
+  private def undecided(v: PropVerdict): Diagnostic =
+    val law = v.name.split('.').last
+    val why = v.result match
+      case Result.Open(reason, _) => s": $reason"
+      case _                      => ""
+    Diagnostic(
+      Severity.Error,
+      DiagCode.E112,
+      v.span,
+      s"the prover does not show that `${v.name}` holds$why",
+      Some("bring the order's body into the prover's fragment (integer fields, `if`, `Order`'s variants), " +
+        s"or write `assume prop $law` in the satisfaction")
+    )
 
   /** The merges and bodies whose equivalence a prop states that is neither `proved` nor `assumed`
     * (`spec/type_system.md` Rules 6.2.c, 6.2.g): read after the prover, so that no merge rests on a status not known.
@@ -91,7 +109,7 @@ object Props extends Phase:
     ))
 
   /** A prop on its way to the prover: its qualified name, its declaration, its obligation, whether it is a law a
-    * satisfaction discharges ([[Premises.discharges]]), written `assume` by the compiler, and whether it is the invariant
+    * satisfaction discharges ([[Premises.discharges]]), and whether it is the invariant
     * of a data type.
     */
   final private case class Pending(
@@ -115,7 +133,8 @@ object Props extends Phase:
     def withPremises(names: Set[String]): Obligation =
       val taken = premises.filter(q => names.contains(q.name))
       val data = (plain.data ++ taken.flatMap(_.data)).distinctBy(_.name).sortBy(_.name)
-      plain.copy(hypotheses = plain.hypotheses ++ taken.map(_.formula), data = data)
+      val defined = plain.defined ++ taken.flatMap(_.defines)
+      plain.copy(hypotheses = plain.hypotheses ++ taken.map(_.formula), data = data, defined = defined)
 
     /** The hash of its obligation with every candidate. */
     def key: String = PropsLock.key(withPremises(premises.map(_.name).toSet))
@@ -236,7 +255,8 @@ object Props extends Phase:
     Premises.weaken(props.zip(ds).map((pp, d) => (pp.name, pp.decl.assumed, d.result, d.used)), laws.toMap)
 
   /** The obligation of `p`, declared in `own`, and its candidate premises; `Left` with the reason outside the
-    * fragment.
+    * fragment. Its data values are `free` ([[Obligation]]) where no data type it or a candidate names has an invariant
+    * (an invariant's own obligation names its type).
     */
   private def obligation(
       unit: CompilationUnit,
@@ -247,12 +267,33 @@ object Props extends Phase:
     val ambient = Ambient(own.typedSelf, own.self)
     val tree = body(unit, p)
     val equivalence = unit.typing.exists(_.equivalences.exists(_.prop.contains(p.span)))
-    val defs = if equivalence then PropBody.definitions(unit, tree, ambient)(bodyOf(unit, own)) else Nil
+    val defs =
+      if equivalence then PropBody.definitions(unit, tree, ambient)(bodyOf(unit, own))
+      else if own.law then own.self.toList.flatMap(Premises.ofLaw(unit, _)).map(q => (q.formula, q.data))
+      else Nil
     for
       lowered <- PropBody.lowered(unit, tree, ambient, equivalence)
       shapes <- PropData.shapes(unit, tree, ambient)
       data = (shapes.values.toList ++ defs.flatMap(_._2)).distinctBy(_.name).sortBy(_.name)
-    yield Lowered(Obligation(lowered.vars, defs.map(_._1), lowered.value, data), Premises.of(unit, own, p, homes))
+      premises = Premises.of(unit, own, p, homes)
+      named = (data ++ premises.flatMap(_.data)).map(_.name.takeWhile(_ != ' '))
+    yield Lowered(
+      Obligation(
+        lowered.vars,
+        defs.map(_._1),
+        lowered.value,
+        data,
+        !named.exists(guarded(unit)),
+        defs.flatMap(d => Witness.defined(d._1)).toSet
+      ),
+      premises
+    )
+
+  /** The names of the data types with an invariant (Rule P3.2): a value of one is not any value of its shape. */
+  private def guarded(unit: CompilationUnit): Set[String] =
+    unit.typing.toList.flatMap(_.invariants).collect {
+      case (id, ps) if ps.exists(fixed.typer.Invariants.ofValue(_, unit.symbols(id).name)) => unit.symbols(id).name
+    }.toSet
 
   /** A prop's body: the written-out form of the short form of an equivalence (`spec/type_system.md` Rule 6.2.h). */
   def body(unit: CompilationUnit, p: Trees.PropDecl): Tree =
@@ -353,6 +394,7 @@ object Props extends Phase:
     * step 4).
     */
   private def counterexample(result: Result, ob: Obligation): Option[String] = result match
-    case Result.Refuted(values, _) =>
-      Some(ob.vars.map((n, t) => s"$n = ${if t == VarType.Bool then values(n) == 1 else values(n)}").mkString(", "))
+    case Result.Refuted(values, _, data) =>
+      def shown(n: String, t: Sort) = data.getOrElse(n, if t == VarType.Bool then values(n) == 1 else values(n))
+      Some(ob.vars.map((n, t) => s"$n = ${shown(n, t)}").mkString(", "))
     case _ => None

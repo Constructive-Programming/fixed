@@ -117,6 +117,11 @@ object PropTyper:
       case e: Trees.Equivalence =>
         val msg = "the short form of an equivalence is written in a satisfaction (`prop m == Other.n`)"
         (si.error(DiagCode.E069, e.span, msg), Typer.bool)
+      case l: Trees.LawRef =>
+        (
+          si.error(DiagCode.T001, l.span, s"`assume prop ${l.name}` without a body assumes a law in a satisfaction"),
+          Typer.bool
+        )
       case other => Typer.typedExpr(si, other, Proto.ExpectedType(Typer.bool))(using erased)
     val (s1, _, row) = Effects.isolated(s)(body)
     val s2 = noEffects(s1, p.body, row)
@@ -216,7 +221,20 @@ object PropTyper:
             noEffects(s2, forall, row).record(p, Type.UnitType)
           }
         )
-      case _ => typedProp(s, p, Proto.Wildcard)._1
+      case l: Trees.LawRef => lawOf(s, l, cap)
+      case _               => typedProp(s, p, Proto.Wildcard)._1
+
+  /** `T001` unless `l` names a law of `PartialOrd` or `Ord` that `cap` reaches (`spec/stdlib.md` Rule S4.8.a). */
+  private def lawOf(s: TyperState, l: Trees.LawRef, cap: SymbolId): TyperState =
+    val reached = TyperPhase.preludeLaws.filter(d =>
+      s.symbols.prelude.get(d.name).exists(c => s.members.closure(cap).contains(c.toInt))
+    )
+    if reached.exists(d => Props.declaredIn(d.body).exists(_.name == l.name)) then s
+    else
+      val laws = reached.map(_.name).mkString(" or ")
+      val where =
+        if laws.isEmpty then s"${s.symbols(cap).name} reaches no law" else s"no law of $laws is named ${l.name}"
+      s.error(DiagCode.T001, l.span, s"`assume prop ${l.name}`: $where", Some("write `assume prop` with a law's name"))
 
   /** `E100` for each effect of a prop body's `row` but an integer operation's own, and `E103` for each call of `body`
     * whose row keeps one of those (Rule P4.2): nothing in a prop may abort.

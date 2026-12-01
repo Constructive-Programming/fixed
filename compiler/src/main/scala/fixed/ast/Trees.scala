@@ -176,6 +176,12 @@ object Trees:
     */
   final case class Equivalence(member: String, cap: String, other: String, span: Span) extends Tree
 
+  /** The body of `assume prop transitive` in a satisfaction, without `:` (`spec/stdlib.md` Rule S4.8.a): the law
+    * `name` of `PartialOrd` or `Ord` that the satisfied capability reaches is `assumed` for the type, unless the
+    * prover proves or refutes it.
+    */
+  final case class LawRef(name: String, span: Span) extends Tree
+
   final case class PropDecl(
       name: String,
       body: Tree,

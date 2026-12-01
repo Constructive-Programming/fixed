@@ -65,7 +65,7 @@ object Prover:
   /** The library's version and this translation's (`+7`; raise it when the translation or what a status means
     * changes); part of the key of a recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2025-06-25+7"
+  val version: String = "princess-2025-06-25+8"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
@@ -112,8 +112,9 @@ object Prover:
       case Left(reason) => Result.Open(reason, 0)
       case Right(g)     =>
         solve(g, theory = !Obligation.theoryFree(ob)) match
-          case open @ Result.Open(_, spent) => enumerate(ob, safe - spent).fold(open)(after(spent))
-          case other                        => other
+          case open @ Result.Open(_, spent) =>
+            enumerate(ob, safe - spent).orElse(witness(ob, safe - spent, open.reason)).fold(open)(after(spent))
+          case other => other
     }
   }
 
@@ -158,11 +159,15 @@ object Prover:
     case Formula.All(_, _) => true
     case _                 => false
 
+  /** A counterexample with data values or calls that the solver's countermodel cannot show ([[Witness]]). */
+  private def witness(ob: Obligation, budget: Long, reason: String): Option[Result] =
+    if ob.free && Obligation.hasUninterpreted(ob) then Witness.search(ob, budget, reason) else None
+
   /** `r` with `spent` steps more. */
   private[prover] def after(spent: Long)(r: Result): Result = r match
-    case Result.Proved(n)          => Result.Proved(spent + n)
-    case Result.Refuted(values, n) => Result.Refuted(values, spent + n)
-    case Result.Open(reason, n)    => Result.Open(reason, spent + n)
+    case Result.Proved(n)       => Result.Proved(spent + n)
+    case r: Result.Refuted      => r.copy(steps = spent + r.steps)
+    case Result.Open(reason, n) => Result.Open(reason, spent + n)
 
   /** Decides `ob` by evaluating every combination of its binders, when their product is at most `maxCases` (Rule
     * P7.3), each case one step of `budget`. The combinations are visited in declaration order: `Proved` when every one
@@ -301,7 +306,7 @@ object Prover:
     case Term.Var(_)                 => true
     case Term.Field(_, _, _, inside) => isValue(ob, inside)
     case Term.Ctor(d, v, args)       =>
-      val fields = ob.data.find(_.name == d).flatMap(_.variants.find(_.name == v)).fold(Nil)(_.fields.map(_._2))
+      val fields = ob.variant(d, v).fold(Nil)(_.fields.map(_._2))
       fields.size == args.size && args.zip(fields).forall((a, f) => fits(ob, a, f))
     case _ => false
 
@@ -313,7 +318,7 @@ object Prover:
     case _ => isValue(ob, a) && sortOf(ob, a).contains(f)
 
   /** Every term `f` mentions, outermost first; a `bool` variable as a term. */
-  private def formulaTerms(f: Formula): List[Term] = f match
+  private[prover] def formulaTerms(f: Formula): List[Term] = f match
     case Formula.Lit(_)          => Nil
     case Formula.BoolVar(n)      => List(Term.Var(n))
     case Formula.Cmp(_, l, r)    => subterms(l) ++ subterms(r)
@@ -337,7 +342,7 @@ object Prover:
     case Term.Var(n)                   => ob.vars.collectFirst { case (`n`, s) => s }
     case Term.Ctor(data, _, _)         => Some(Sort.Data(data))
     case Term.Field(data, v, field, _) =>
-      ob.data.find(_.name == data).flatMap(_.variants.find(_.name == v)).flatMap(_.fields.collectFirst {
+      ob.variant(data, v).flatMap(_.fields.collectFirst {
         case (`field`, s) => s
       })
     case _ => None

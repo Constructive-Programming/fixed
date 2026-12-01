@@ -101,21 +101,73 @@ private[prover] object PropBody:
     yield (Formula.All(names.zip(sorts), value), shapes.values.toList)
 
   /** `a == b` on values of an opaque or data sort: the sort's uninterpreted predicate `==` on `args`. */
-  def equal(sort: Sort, args: List[Term]): Formula =
-    Formula.Cmp(CmpOp.Eq, Term.App(s"${sort.spelling}.${CmpOp.Eq}", args), Term.Const(1))
+  def equal(sort: Sort, args: List[Term]): Formula = holds(sort, CmpOp.Eq, args)
 
-  /** The definition of a written `eq` of a type of sort `sort` (`spec/properties.md` Rule P7.2): `forall (self: T,
-    * other: T) -> (self == other) == <the body>`. `==` on the type is its `eq` and `eq`'s row is empty, so it is true.
+  /** The uninterpreted predicate of the comparison `op` on values of `sort` (`T.Eq`, `T.Lt`, `T.Le`). */
+  def operator(sort: Sort, op: CmpOp): String = s"${sort.spelling}.$op"
+
+  /** `args` related by the predicate of `op` on `sort`. */
+  private def holds(sort: Sort, op: CmpOp, args: List[Term]): Formula =
+    Formula.Cmp(CmpOp.Eq, Term.App(operator(sort, op), args), Term.Const(1))
+
+  /** The definition of `eq`, `lt` or `le` (`op` is `==`, `<` or `<=`) of a type of sort `sort` (`spec/properties.md`
+    * Rule P7.2, `spec/stdlib.md` §4.8): `forall (self: T, other: T) -> (self op other) == <the body>`, the body of its
+    * written member `f`; where `f` is its `compare`, `<` is its being `Less` and `<=` its not being `Greater`. That
+    * body is what the operator runs, and its row is empty, so it is true.
     */
-  def eqDefinition(unit: CompilationUnit, f: Trees.InstanceMethod, sort: Sort): Either[String, Formula] =
+  def bodyDefinition(unit: CompilationUnit, f: Trees.InstanceMethod, sort: Sort, op: CmpOp): Either[String, Formula] =
+    operatorDefinition(unit, f, sort, op) { (code, env) =>
+      if f.name != "compare" then cond(code, env)
+      else if op == CmpOp.Lt then ordered(code, "Less", env)
+      else ordered(code, "Greater", env).map(Formula.Not(_))
+    }
+
+  /** `forall (self: T, other: T) -> (self op other) == value`, where `value` reads `f`'s body with both of sort `sort`. */
+  private def operatorDefinition(unit: CompilationUnit, f: Trees.InstanceMethod, sort: Sort, op: CmpOp)(
+      value: (Tree, Env) => Either[String, Formula]
+  ): Either[String, Formula] =
     val names = "self" :: f.params.map(_.name)
     val env = Env(names.map(_ -> sort), Map.empty, Map.empty, Map.empty, unit, Ambient(None, None))
-    val same = equal(sort, names.map(Term.Var(_)))
     for
       code <- f.body.toRight("no body")
-      _ <- Either.cond(names.size == 2, (), "an eq of other parameters")
-      value <- cond(code, env)
-    yield Formula.All(names.map(_ -> sort), Formula.Iff(same, value))
+      _ <- Either.cond(names.size == 2, (), s"an ${f.name} of other parameters")
+      v <- value(code, env)
+    yield Formula.All(names.map(_ -> sort), Formula.Iff(holds(sort, op, names.map(Term.Var(_))), v))
+
+  /** That `e`, the body of a `compare`, gives the variant `v` of the prelude's `Order`: a variant, an `if`, a `match`,
+    * or the prelude's `compare` of two integers (`Less` where the first is less, as the code runs it).
+    */
+  private def ordered(e: Tree, v: String, env: Env): Either[String, Formula] =
+    val sign = Map("Less" -> CmpOp.Lt, "Equal" -> CmpOp.Eq, "Greater" -> CmpOp.Gt)
+    e match
+      case Trees.Block(List(only), _) => ordered(only, v, env)
+      case i: Trees.IfExpr            =>
+        ifElse(i, env)(ordered(_, v, env))(choice)
+      case m: Trees.MatchExpr => PropMatch.cond(m, env)(ordered(_, v, _))
+      case c: Trees.StaticCall if isOrder(c, env) && sign.contains(c.method) && c.args.forall(_.isEmpty) =>
+        Right(Formula.Lit(c.method == v))
+      case m @ Trees.MethodCall(a, "compare", Some(List(b)), _) if preludeCompare(m, env) =>
+        intType(a, env).flatMap {
+          case Some(t) => for x <- num(a, t, env); y <- num(b, t, env) yield Formula.Cmp(sign(v), x, y)
+          case None    => Left(outside(e))
+        }
+      case _ => Left(outside(e))
+
+  /** Whether `c` builds a value of the prelude's `Order`, not a static call. */
+  private def isOrder(c: Trees.StaticCall, env: Env): Boolean =
+    val order = env.unit.symbols.prelude.get("Order")
+    env.unit.qualified(c).isEmpty && env.unit.typeOf(c).exists {
+      case fixed.core.Type.TypeRef(id, _) => order.contains(id)
+      case _                              => false
+    }
+
+  /** Whether `m` calls the prelude's `Ord.compare`. */
+  private def preludeCompare(m: Trees.MethodCall, env: Env): Boolean =
+    val ord = env.unit.symbols.prelude.get("Ord")
+    env.unit.resolutionOf(m).exists {
+      case Resolution.CapMember(_, member) => ord.contains(env.unit.symbols(env.unit.identity(member)).owner)
+      case _                               => false
+    }
 
   private def prop(e: Tree, env: Env): Either[String, Prop] = e match
     case Trees.Block(stmts, _)                        => block(stmts, env)
@@ -252,10 +304,10 @@ private[prover] object PropBody:
       case Trees.BinOp(op @ (B.Eq | B.Neq), a, b, _) if isBool(a, env) || isBool(b, env) =>
         join(a, b)((p, q) => if op == B.Eq then Formula.Iff(p, q) else Formula.Not(Formula.Iff(p, q)))
       case Trees.BinOp(op, a, b, _) if comparison.contains(op) => compare(op, a, b, env)
-      case m: Trees.MatchExpr                                  => PropMatch.cond(m, env)
+      case m: Trees.MatchExpr                                  => PropMatch.cond(m, env)()
       case Trees.Block(List(only), _)                          => cond(only, env)
       case i: Trees.IfExpr                                     =>
-        ifElse(i, env)(cond(_, env))((c, x, y) => Formula.Or(Formula.And(c, x), Formula.And(Formula.Not(c), y)))
+        ifElse(i, env)(cond(_, env))(choice)
       case Call(app) => uninterpreted(app, env).map(v => Formula.Cmp(CmpOp.Eq, v, Term.Const(1)))
       case _         => Left(outside(e))
 
@@ -297,6 +349,10 @@ private[prover] object PropBody:
   /** `a` and `b` as uninterpreted terms, related by `f`. */
   private def rawPair(a: Tree, b: Tree, env: Env)(f: (Term, Term) => Formula): Either[String, Formula] =
     for x <- raw(a, env); y <- raw(b, env) yield f(x, y)
+
+  /** `if c: x else: y` of conditions. */
+  private def choice(c: Formula, x: Formula, y: Formula): Formula =
+    Formula.Or(Formula.And(c, x), Formula.And(Formula.Not(c), y))
 
   /** An `if`: its condition and both branches, typed by `branch`, joined by `f`. */
   private def ifElse[A](i: Trees.IfExpr, env: Env)(branch: Tree => Either[String, A])(f: (Formula, A, A) => A)

@@ -171,9 +171,17 @@ class MergeSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(errors(two + "self.n\n    prop size == Sized.size\n" + main), Nil)
     val bad = two + "self.k\n    prop size == Sized.size\n" + main
     val unit = compileCode(bad)
-    assertEquals(unit.diagnostics.filter(_.isError).map(_.code), List(DiagCode.E068, DiagCode.E068))
+    assertEquals(
+      unit.diagnostics.filter(_.isError).map(_.code),
+      List(DiagCode.E102, DiagCode.E068, DiagCode.E068),
+      "the prop is refuted"
+    )
+    assertEquals(
+      unit.diagnostics.find(_.code == DiagCode.E102).map(_.message),
+      Some("prop failed: R.Buffer.size==Sized.size; counterexample: self = R(0, 1)")
+    )
     val e068 = unit.diagnostics.filter(_.code == DiagCode.E068)
-    assert(e068.head.message.endsWith("prop R.Buffer.size==Sized.size is open"), e068)
+    assert(e068.head.message.endsWith("prop R.Buffer.size==Sized.size is failed"), e068)
 
     /** A body that calls the restated member calls the member itself, not the other body: no proof. */
     assertEquals(errors(two + "Sized.size(self)\n" + main).map(_._1), List(DiagCode.E068, DiagCode.E068))

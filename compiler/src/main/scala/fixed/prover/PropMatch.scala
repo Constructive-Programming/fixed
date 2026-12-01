@@ -35,9 +35,11 @@ private[prover] object PropMatch:
         }
       case _ => None
 
-  /** A `match` at `bool`: the first case whose test holds gives the value. */
-  def cond(m: Trees.MatchExpr, env: Env): Either[String, Formula] =
-    lowered(m, env)((c, inner) => PropBody.cond(c.body, inner)).map { cases =>
+  /** A `match` at `bool`, each case's body read by `body`: the first case whose test holds gives the value. */
+  def cond(m: Trees.MatchExpr, env: Env)(
+      body: (Tree, Env) => Either[String, Formula] = PropBody.cond
+  ): Either[String, Formula] =
+    lowered(m, env)((c, inner) => body(c.body, inner)).map { cases =>
       cases.foldRight[Formula](Formula.Lit(false)) { case (lc, acc) =>
         Formula.Or(Formula.And(lc.test, lc.body), Formula.And(Formula.Not(lc.test), acc))
       }
