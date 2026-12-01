@@ -1,8 +1,10 @@
 # Fixed Pattern Matching
 
-**Status:** Draft v0.3.5
+**Status:** Draft v0.3.6
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
 **Last revised:** 2026-12-01
+
+**Changes from v0.3.5.** Rule M3.4.d (item 6 of the equality decision): a pattern is structural; `W063` for a constructor pattern with a literal field against a type with a declared `Eq`.
 
 **Changes from v0.3.4.** §3, `FLOAT_LITERAL` (owner's decision of 2026-11-27, "Equality", item 6, "A"): a float literal pattern is allowed on the subset of floats that has `Eq` only, as the field of `Ordered.Ordered(…)` (`spec/stdlib.md` Rule S4.9.g); on a plain `f32` or `f64` it is `error[E098]`.
 
@@ -94,6 +96,8 @@ match d:
 **Rule M3.4.a (Variant resolution):** A bare `Variant` pattern resolves against the scrutinee's static type. If the scrutinee's type has a variant named `Variant`, the pattern matches it; otherwise the pattern is an error. If the bare name shadows a binder in scope, the pattern is treated as the binder iff the scrutinee's type has no such variant. This is the "binder-vs-variant" rule and is purely syntactic disambiguation by the typer.
 
 **Rule M3.4.b (Field-pattern arity):** A variant pattern's parenthesised field patterns must match the variant's field count exactly. Trailing-field elision is **not** supported in v0.4.2 — `List.Cons(h, t)` requires both, and `List.Cons(h)` is a compile error. (The struct-destructure pattern §3.6 is the form for selective field binding by name.) **Unit variants (zero fields) are matched by name only — `List.Nil`, never `List.Nil()`.** Writing `List.Nil()` (empty parens) is a compile error: the trailing `()` is interpreted as a zero-arity argument list, which then fails arity-matching against a zero-field variant declaration. The same rule applies in expression position — the unit-variant value is `List.Nil`, not `List.Nil()`.
+
+**Rule M3.4.d (A pattern is structural).** A pattern compares a value's structure, variant by variant and field by field; it never calls `eq` (owner's decision of 2026-11-27, "Equality", item 6). A constructor pattern with a literal field against a data type whose `Eq` a satisfaction declares is `` warning[W063]: a pattern of Ratio with a literal field compares its structure, not its declared `==` ``; a field holds a literal where one is in it at any depth (`Outer.O(Inner.I(1))` for a declared `Outer`) *(author's reading)*, and each alternative of an or-pattern is a pattern of its own: `Ratio.Ratio(1, 2)` does not match `Ratio.Ratio(2, 4)`, which is `==` to it. The warning is given in a `match` case, the pattern at any depth (`Maybe.Just(Ratio { num: 1, den: _ })`), and not for the prelude's `Ordered`, whose `==` is identity on its values (`spec/stdlib.md` Rule S4.9.g).
 
 **Rule M3.4.c (Match on capability-bounded values is forbidden):** If the scrutinee's static type is a capability bound (`is Optional of A`, `C is Sequencing`, etc.) rather than a `data` type, `match` is a compile error. The user must call `value.fold(...)` explicitly. Capabilities are abstract — they do not expose variants — so pattern matching against variant names cannot type-check against an arbitrary satisfying type. See §8 for the precise relationship between `match` and `fold`.
 

@@ -103,7 +103,7 @@ object Patterns:
     val (s2, result, wrong, _) = m.cases.foldLeft(start) {
       case ((si, first, wrong, (excluded, guarded, paths)), c) =>
         val (sb, bound) = bind(si, c.pattern, scrutinee)
-        val si1 = Floats.patterns(sb, c.pattern, inSubset = false)
+        val si1 = literalFields(Floats.patterns(sb, c.pattern, inSubset = false), c.pattern)
         val ci0 = Guards.paths(si1, sc, c.pattern, bound.copy(paths = paths))
         val earlier = Guards.premises(si1, guarded, c.pattern, scrutinee)
         val (ci, literal) = premises(c.pattern, m.scrutinee, excluded, ci0.copy(facts = earlier ++ ci0.facts))
@@ -214,6 +214,31 @@ object Patterns:
       case Type.TypeVar(id) if !s.unifier.numericVars(id)    => None
       case _: Type.IsBound | _: Type.CapRef | Type.NeverType => None
       case _                                                 => Some((s, List(Ctor("_", Nil, _ => None))))
+
+  /** `W063` at each constructor pattern of `pat` with a field that holds a literal, at any depth or in one alternative,
+    * whose data type declares its `Eq`
+    * (`spec/pattern_matching.md` §3; owner's decision of 2026-11-27, "Equality", item 6): a pattern is structural and
+    * never calls `eq`, so `Ratio.Ratio(1, 2)` does not match a `Ratio` that is `==` to it. `pat` is bound.
+    */
+  private def literalFields(s: TyperState, pat: Tree): TyperState =
+    val fields = pat match
+      case p: Trees.DataVariantPat                 => p.fields.getOrElse(Nil)
+      case Trees.StructDestructurePat(_, fs, _, _) => fs.map(_._2)
+      case _                                       => Nil
+
+    /** The prelude's `Ordered` declares an `Eq` that is identity on its values (`spec/stdlib.md` Rule S4.9.g). */
+    val identity = s.symbols.prelude.get("Ordered")
+    val declared = dataOf(s, s.typeOf(pat).getOrElse(Type.NeverType))
+      .filter(d => s.declaredEq(Type.TypeRef(d, Nil)) && !identity.contains(d))
+    val here = declared.filter(_ => fields.flatMap(flatten).exists(hasLiteral)).fold(s)(d =>
+      val name = s.symbols(d).name
+      s.warn(
+        DiagCode.W063,
+        pat.span,
+        s"a pattern of $name with a literal field compares its structure, not its declared `==`"
+      )
+    )
+    Trees.children(pat).foldLeft(here)(literalFields)
 
   /** Whether `p` holds a literal, which the backend tests before it binds `p`. */
   def hasLiteral(p: Tree): Boolean =

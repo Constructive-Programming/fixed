@@ -133,3 +133,16 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "T satisfies PartialOrd:\n    fn eq(other: T) = true\n    fn lt(other: T) = false\n    fn le(other: T) = true\n" +
       "    assume prop eq == Eq.eq\n"
     List(own, two).foreach(c => assertEquals(statuses(c + uses)("Uses.all")._1, PropStatus.Open, c))
+
+  test("item 6: a constructor pattern with a literal field against a declared Eq is W063, at any depth"):
+    val code = "data Ratio:\n    Ratio(num: u8, den: u8)\nRatio satisfies Eq:\n    fn eq(other: Ratio) = true\n" +
+      "data Pt:\n    Pt(x: u8, y: u8)\n" +
+      "fn half(r: Ratio) -> bool = match r:\n    Ratio.Ratio(1, 2) => true\n    Ratio.Ratio(n, _) => n == 0\n" +
+      "fn origin(p: Pt) -> bool = match p:\n    Pt.Pt(0, 0) => true\n    _ => false\n" +
+      "fn nested(m: Maybe of Ratio) -> bool = match m:\n    Maybe.Just(Ratio { num: 1, den: _ }) => true\n    _ => false\n" +
+      "fn alt(r: Ratio) -> bool = match r:\n    Ratio.Ratio(1, 2) | Ratio.Ratio(2, 4) => true\n    _ => false\n" +
+      "data Outer:\n    O(p: Pt)\nOuter satisfies Eq:\n    fn eq(other: Outer) = true\n" +
+      "fn deep(o: Outer) -> bool = match o:\n    Outer.O(Pt.Pt(1, _)) => true\n    _ => false\n" +
+      "fn ordered(o: Ordered of f64) -> bool = match o:\n    Ordered.Ordered(1.5) => true\n    _ => false\n"
+    val ws = typedUnit(code).diags.map(d => (d.code, code.take(d.span.start).count(_ == '\n') + 1))
+    assertEquals(ws, List(8, 14, 17, 17, 24).map(DiagCode.W063 -> _))

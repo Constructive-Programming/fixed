@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.24
+**Status:** Draft v0.2.25
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-01
+
+**Changes from v0.2.24.** `W063`, a constructor pattern with a literal field against a type with a declared `Eq` (`spec/pattern_matching.md` Rule M3.4.d).
 
 **Changes from v0.2.23.** Rule RP5.5: `E109` (class 11), a declared `Substitutive` whose reader of the structure performs effects or lacks a proved or assumed prop of its substitution, or whose type has an order (`spec/stdlib.md` Rule S4.7.b).
 
@@ -344,6 +346,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W060` | a top-level declaration that takes a name the prelude declares, and hides it in its package | — | `spec/type_system.md` Rule 4.3.a |
 | `W061` | a merge item that no use takes | — | `spec/type_system.md` Rule 6.2.g |
 | `W062` | a qualified call of a member that the receiver's bound excludes | — | `spec/type_system.md` Rule 6.2.e |
+| `W063` | a constructor pattern with a literal field against a type whose `Eq` is declared: it compares structure, not `==` | — | `spec/pattern_matching.md` Rule M3.4.d |
 | `W069` | a child capability's member that takes the parameter types of a parent's member of its name with another result: no argument tells them apart | — | `spec/type_system.md` Rule 6.2.c |
 | `W092` | an unreachable `match` case, handler clause or `return(…)` clause | `E092` | `spec/pattern_matching.md` Rule M7.1, `spec/effects.md` §5.3 |
 | `W108` | an `assume prop` the static prover proves, so `assume` is unnecessary | — | `spec/properties.md` Rule P7.1, step 4 |
