@@ -152,6 +152,12 @@ its own `compare` gets them as props of its own (`Rev.Ord.total`),
 recorded as `assumed` in `props.lock` when the prover cannot prove
 them ([`stdlib.md`](../stdlib.md) Rule S4.8.a).
 
+A type that writes its own `eq` derives no order, nor does a type
+with such a field: an order stands beside the `==` it was written
+for. `a < b` on it is `error[T010]`, with the hint to write its
+`PartialOrd` or `Ord`
+([`stdlib.md`](../stdlib.md) §4.8).
+
 ## Substitution
 
 `Substitutive` says that equal values cannot be told apart. A type

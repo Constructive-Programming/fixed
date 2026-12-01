@@ -63,20 +63,18 @@ class LawsSuite extends munit.FunSuite:
   private def own(v: Map[String, (PropStatus, List[String])], prefix: String): Map[String, Boolean] =
     v.collect { case (n, (st, _)) if n.startsWith(prefix) => n -> (st == PropStatus.Assumed) }
 
-  test("a declared eq, a PartialOrd alone, a capability that extends Ord: each discharges what it satisfies"):
+  test("a declared eq alone derives no order; a PartialOrd alone, a capability over Ord discharge what they satisfy"):
     val e = "data E:\n    E(n: u8)\nE satisfies Eq:\n    fn eq(other: E) = true\n"
     val g = "data G:\n    G(f: u8 -> u8)\nG satisfies Eq:\n    fn eq(other: G) = true\n" +
       "G satisfies PartialOrd:\n    fn lt(other: G) = false\n    fn le(other: G) = false\n"
     val r = "cap Ranks extends Ord:\n    fn rank -> u8\ndata R:\n    R(n: u8)\n" +
       "R satisfies Ranks:\n    fn compare(other: R) = Order.Less\n    fn rank = self.n\n"
-    val holds = "cap Holds:\n    fn e -> E\n    prop e: forall (a: E, b: E) -> a <= b || b <= a\n" +
-      "    prop r: forall (a: R, b: R) -> a <= b || b <= a\n"
+    val holds = "cap Holds:\n    fn r -> R\n    prop r: forall (a: R, b: R) -> a <= b || b <= a\n"
     val v = verdicts(e + g + r + holds)
     val laws = List("reflexive", "transitive", "antisymmetric").map("PartialOrd." + _)
-    assertEquals(own(v, "E."), (laws :+ "Ord.total").map(n => s"E.$n" -> true).toMap, "E derives its order")
+    assertEquals(own(v, "E."), Map.empty, "E declares its Eq and derives no order")
     assertEquals(own(v, "G."), laws.map(n => s"G.$n" -> true).toMap, "G has no Ord")
     assertEquals(own(v, "R."), (laws :+ "Ord.total").map(n => s"R.$n" -> true).toMap)
-    assertEquals(v("Holds.e")._1, PropStatus.Open, "E's order rests on its declared eq")
     assertEquals(v("Holds.r")._1, PropStatus.Open, "R declares compare through Ranks")
 
   test("a derived order over a field with a declared one offers no laws"):

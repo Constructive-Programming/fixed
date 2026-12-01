@@ -58,12 +58,20 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "the derived show reads it (a bool field has no order)"
     )
 
-  test("a declared one on a type with an order is E109: no prop states the substitution of compare"):
+  test("a declared one on a type that writes an order is E109; a declared Eq alone derives none"):
     val code = "data R:\n    R(n: u8)\nR satisfies Eq:\n    fn eq(other: R) = true\nR satisfies Substitutive\n"
-    assertEquals(
-      errors(code).headOption,
-      Some((DiagCode.E109, "R is not Substitutive: it has an order, whose substitution no prop states"))
+    val order = "R is not Substitutive: it has an order, whose substitution no prop states"
+    val show = (
+      DiagCode.E109,
+      "R is not Substitutive: show reads the structure of R without a proved or assumed prop " +
+        "of its substitution"
     )
+    assertEquals(errors(code), List(show), "R derives no order beside its declared Eq; its derived show reads it")
+    val written = code + "R satisfies Ord:\n    fn compare(other: R) = Order.Equal\n"
+    assertEquals(errors(written), List((DiagCode.E109, order), show))
+    val hint =
+      compileCode(written + "fn main() -> () = ()\n").diagnostics.find(_.message == order).flatMap(_.suggestion)
+    assertEquals(hint, Some("drop the satisfaction of PartialOrd or Ord of R, or keep its Eq derived"))
 
   private def statuses(code: String) =
     compileCode(code + "fn main() -> () = ()\n").props.map(v => v.name -> (v.status, v.premises)).toMap

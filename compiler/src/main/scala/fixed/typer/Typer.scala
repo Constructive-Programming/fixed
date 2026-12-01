@@ -702,7 +702,9 @@ object Typer:
           val needed = ps.find(p => lacks(assuming(ps.filterNot(_ == p))(t))).getOrElse(ps.head)
           missingBound(s, c.copy(value = t), needed)
         else if Satisfaction.onRequest(s, c.cap) then notCloned(s, t, c.cap, c.span)
-        else s.error(DiagCode.T010, c.span, s"${show(s, t)} does not satisfy ${s.symbols(c.cap).name}")
+        else
+          val hint = Satisfaction.noOrder(s, t, c.cap)
+          s.error(DiagCode.T010, c.span, s"${show(s, t)} does not satisfy ${s.symbols(c.cap).name}", hint)
 
   /** `T022`, with the bound written out as the hint: on `param` (the type parameter or anonymous
     * bound that lacks it, `c.value` itself or a type inside it), or, for `self` in a capability's

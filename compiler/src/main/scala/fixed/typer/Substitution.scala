@@ -10,7 +10,8 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * == b implies f(a) == f(b)`, `proved` or `assumed`. `pub` is not built, so every reader counts *(author's choice)*:
   * a function with a parameter of the type that matches on it or reads a field, a member a satisfaction of the type
   * writes that does so (its `eq` aside), and its derived `show`. A prop states one argument's substitution, so an
-  * order, whose `compare` takes two, is refused on such a type *(author's choice)*. Read after the prover (`E109`).
+  * order, whose `compare` takes two, is refused on such a type *(author's choice)*; such a type derives none, so the
+  * order is one it writes. Read after the prover (`E109`).
   */
 object Substitution:
 
@@ -31,7 +32,9 @@ object Substitution:
       }
     }
 
-  /** `E109` where `data` has an order, derived or written: the substitution of `compare` is not stated by a prop. */
+  /** `E109` where `data` has an order, which it writes (a type that declares its `Eq` derives none): the substitution
+    * of `compare` is not stated by a prop.
+    */
   private def ordered(s: TyperState, data: SymbolId, at: Span): Option[Diagnostic] =
     val name = s.symbols(data).name
     Option.when(has(s, data, "PartialOrd"))(
@@ -40,7 +43,7 @@ object Substitution:
         DiagCode.E109,
         at,
         s"$name is not Substitutive: it has an order, whose substitution no prop states",
-        Some(s"give $name a field whose type has no order, or keep its Eq derived")
+        Some(s"drop the satisfaction of PartialOrd or Ord of $name, or keep its Eq derived")
       )
     )
 

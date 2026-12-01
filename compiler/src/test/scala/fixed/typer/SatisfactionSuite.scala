@@ -239,3 +239,31 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
       "data L of A:\n    Nil\n    Cons(h: A, t: L of A)\nL satisfies Fold2:\n    fn fold2(init: R, f: (R, Part) -> R) = init\n" +
       "L satisfies Show:\n    fn show() -> is Show = \"l\"\nD satisfies Shout:\n    fn shout(t: X is Show) = 1\n"
     assertEquals(typedUnit(d + right).diags.filter(_.isError), Nil)
+
+  test("a type that declares its Eq derives no order: <, compare, a field and a bound are T010 with the hint"):
+    val mod = "data Mod:\n    Mod(n: u8)\nMod satisfies Eq:\n    fn eq(other: Mod) = self.n % 2 == other.n % 2\n" +
+      "data W:\n    W(m: Mod)\ndata Box of A:\n    Box(a: A)\ndata L:\n    Nil\n    Cons(h: Mod, t: L)\n" +
+      "data F:\n    F(g: Mod -> u8)\nfn srt(a: N is Ord) -> N = a\nfn psrt(a: N is PartialOrd) -> N = a\n"
+    val partial = List(
+      "fn lt(a: Mod, b: Mod) -> bool = a < b",
+      "fn ge(a: Mod, b: Mod) -> bool = a >= b",
+      "fn wl(a: W, b: W) -> bool = a <= b",
+      "fn bl(a: Box of Mod, b: Box of Mod) -> bool = a < b",
+      "fn ll(a: L, b: L) -> bool = a < b",
+      "fn pbound(m: Mod) -> Mod = psrt(m)"
+    )
+    val total = List("fn cmp(a: Mod, b: Mod) = a.compare(b)", "fn bound(m: Mod) -> Mod = srt(m)")
+    def errors(code: String) = typedUnit(mod + code + "\n").diags.filter(_.isError).map(d => (d.code, d.suggestion))
+    val hint = "Mod declares its `Eq`, so it derives no order: write "
+    partial.foreach(use =>
+      assertEquals(errors(use), List((DiagCode.T010, Some(hint + "`Mod satisfies PartialOrd` or `Mod satisfies Ord`"))))
+    )
+    total.foreach(use => assertEquals(errors(use), List((DiagCode.T010, Some(hint + "`Mod satisfies Ord`"))), use))
+    assertEquals(errors("fn fl(a: F, b: F) -> bool = a < b"), List((DiagCode.T010, None)), "a function has no order")
+    val lt = "Mod satisfies PartialOrd:\n    fn lt(other: Mod) = false\n    fn le(other: Mod) = true\n"
+    assertEquals(errors(lt + partial.mkString("\n")).size, 3, "a written PartialOrd serves Mod, not W, Box or L")
+    assertEquals(errors(lt + List(partial(0), partial(1), partial(5)).mkString("\n")), Nil)
+    val noOrd = List.fill(2)(Some(hint + "`Mod satisfies Ord`"))
+    assertEquals(errors(lt + total.mkString("\n")).map(_._2), noOrd, "a PartialOrd alone is no Ord")
+    val ord = "Mod satisfies Ord:\n    fn compare(other: Mod) = Order.Equal\n"
+    assertEquals(errors(ord + (partial ++ total).mkString("\n")), Nil, "a written Ord serves the type and its fields")

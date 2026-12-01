@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.8
+**Status:** Draft v0.3.9
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-01
+
+**Changes from v0.3.8.** §4.8 (owner's decision of 2026-12-01, evening, "the open choices of the equality work", item 2): a type that declares its `Eq` derives no order, nor does a type with a field without an order for that reason; `<` on it is `T010` with a hint. Rule S4.7.b: the order that makes a declared `Substitutive` `E109` is one the type writes.
 
 **Changes from v0.3.7, sixth part.** Rule S4.15.a (owner's decision of 2026-12-01, "the invariants of a data type are checked where a value is built"): `Large`'s invariants are the prop `largeCanonical`, through an uninterpreted function; a program cannot build a `BigDecimal` against an invariant (`E111`).
 
@@ -274,7 +276,7 @@ No members (owner's decision of 2026-11-27, "Equality", item 4): equal values gi
 
 ```fixed
 data Angle:
-    Angle(degrees: u16, clockwise: bool)        // a bool field: no derived order
+    Angle(degrees: u16, clockwise: bool)
 Angle satisfies Eq:
     fn eq(other: Angle) = turn(self) == turn(other)
 Angle satisfies Show:
@@ -285,7 +287,7 @@ Angle satisfies Substitutive:
 fn turn(a: Angle) -> u16 = if a.clockwise: (360 - a.degrees % 360) % 360 else: a.degrees % 360
 ```
 
-`pub` is not built, so every reader counts *(author's choice)*: a satisfaction of any capability that reaches `Substitutive` declares it; a top-level function with a parameter whose type names the type, at any depth, that matches on it, binds a pattern of it, reads a field or folds it; a member a `satisfies` block of the type writes that does so (its `eq` aside); and its derived `show`. A function that reads no structure and calls only readers needs nothing. The prop is `forall (a: T, b: T) -> a == b implies f(a) == f(b)`, or `a.f() == b.f()` for a member, in any prop's home. A reader without it, or whose row performs an effect, is `error[E109]: T is not Substitutive: f reads the structure of T without a proved or assumed prop of its substitution`, reported after the prover. A prop states one argument's substitution, so a type with an order, derived or written, whose `compare` takes two, is `E109` too *(author's choice; open for the owner)*. A view, a function into a type with a derived `Eq`, is a reader like any other and carries its prop once.
+`pub` is not built, so every reader counts *(author's choice)*: a satisfaction of any capability that reaches `Substitutive` declares it; a top-level function with a parameter whose type names the type, at any depth, that matches on it, binds a pattern of it, reads a field or folds it; a member a `satisfies` block of the type writes that does so (its `eq` aside); and its derived `show`. A function that reads no structure and calls only readers needs nothing. The prop is `forall (a: T, b: T) -> a == b implies f(a) == f(b)`, or `a.f() == b.f()` for a member, in any prop's home. A reader without it, or whose row performs an effect, is `error[E109]: T is not Substitutive: f reads the structure of T without a proved or assumed prop of its substitution`, reported after the prover. A prop states one argument's substitution, so a type with an order, whose `compare` takes two, is `E109` too *(author's choice; open for the owner)*: `T is not Substitutive: it has an order, whose substitution no prop states`. Such a type derives no order (§4.8), so the order is one it writes. A view, a function into a type with a derived `Eq`, is a reader like any other and carries its prop once.
 
 **Rule S4.7.c (The substitution of one function).** For a declared `Eq` the prop of item 3 states substitution for one function, `proved` or `assumed`, and is a premise (`spec/properties.md` Rule P7.2) of every prop with a binder of the type, as every prop of a `satisfies` block of the type is. The prover proves it from the written `eq`: the definition `forall (self: T, other: T) -> (self == other) == <eq's body>`, named `T.eq#body`, is a premise wherever a binder has a type whose one written `eq` is in a `satisfies Eq` block and in the fragment (true: that body is what `==` runs, and its row is empty). A type that writes another member named `eq` (a capability's own, or a restated one with a second body, Rule 6.2.c) gets no definition, and neither does a type with arguments (`Box of u8`): its sort is spelled with them, the body's without *(a limit of the prover)*. For `Angle` above, `turn` is proved, and `a == b implies a.degrees == b.degrees` stays open (`Angle(0, false) == Angle(360, false)`). For a derived `Eq` substitution is automatic: the premise `Substitutive[T]` of §4.7.a.
 
@@ -315,7 +317,7 @@ a > b      ≡   b.lt(a)
 a >= b     ≡   b.le(a)
 ```
 
-A satisfaction of `Ord` writes `compare`, and its `lt` and `le` are `compare` read through `Ordering.fold`: `a.lt(b)` is `a.compare(b)` being `lt`, `a.le(b)` its not being `gt`. A satisfaction of `PartialOrd` alone writes `lt` and `le`. `Ord` extends `PartialOrd` and `Eq`; any `Ord` satisfaction also provides `==`/`!=`. `Ord` is auto-derived for `data` types whose every field type satisfies `Ord` (lexicographic by declaration order), and `PartialOrd` with it *(author's choice: a data type derives `PartialOrd` exactly where it derives `Ord`, since the derived `lt` and `le` are the derived `compare`'s)*. `Ord` adds no `min` or `max`: none existed before the ladder.
+A satisfaction of `Ord` writes `compare`, and its `lt` and `le` are `compare` read through `Ordering.fold`: `a.lt(b)` is `a.compare(b)` being `lt`, `a.le(b)` its not being `gt`. A satisfaction of `PartialOrd` alone writes `lt` and `le`. `Ord` extends `PartialOrd` and `Eq`; any `Ord` satisfaction also provides `==`/`!=`. `Ord` is auto-derived for `data` types whose every field type satisfies `Ord` (lexicographic by declaration order), and `PartialOrd` with it *(author's choice: a data type derives `PartialOrd` exactly where it derives `Ord`, since the derived `lt` and `le` are the derived `compare`'s)*. A data type whose `eq` a satisfaction writes derives no order, and neither does a data type one of whose fields or arguments, at any depth, has no order for that reason (owner's decision of 2026-12-01, evening, "the open choices of the equality work", item 2): an order is always the one written for the `==` it stands beside. `<`, `<=`, `>`, `>=` and `compare` on such a type, and a bound `PartialOrd` or `Ord` it is passed to, are `error[T010]: Mod does not satisfy PartialOrd`, with the hint ``Mod declares its `Eq`, so it derives no order: write `Mod satisfies PartialOrd` or `Mod satisfies Ord` `` (``write `Mod satisfies Ord` `` where `Ord` is asked), naming the type that declares its `Eq`; a function's types are not searched for it. Its laws are then those of Rule S4.8.a. `Ord` adds no `min` or `max`: none existed before the ladder.
 
 **Rule S4.8.a (The laws).** The props of `PartialOrd` and `Ord` are the laws of the order (owner's decision of 2026-11-27, items 1 and 5). A prop is proved once, for every type: where a prop's `Self` or one of its binders is of a type that satisfies `PartialOrd` or `Ord` (a type parameter, a bound, a data type whose order is derived), the static prover takes the laws of those capabilities, read at that type, as premises with the status `proved` (`spec/properties.md` Rule P7.2), and a proof that uses one rests on it, named `PartialOrd.transitive[N]`. Each satisfaction discharges the laws once:
 

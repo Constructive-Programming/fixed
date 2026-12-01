@@ -188,8 +188,9 @@ object Satisfaction:
   private def fail(s: TyperState, value: Type, entry: Type, span: Span): TyperState =
     val r = s.symbols.render
     val hint = entry match
-      case Type.CapRef(c, _) => Members.notFunctor(s.symbols, s.unifier.zonk(value), c)
-      case _                 => None
+      case Type.CapRef(c, _) =>
+        Members.notFunctor(s.symbols, s.unifier.zonk(value), c).orElse(noOrder(s, s.unifier.zonk(value), c))
+      case _ => None
 
     /** Arguments not solved yet say nothing: `Ordering`, not `Ordering of ?2` (`Members.static`). */
     val shown = s.unifier.zonk(entry) match
@@ -320,14 +321,38 @@ object Satisfaction:
       /** The derived `lt` and `le` are the derived `compare`'s (Rule 7.4). */
       case "PartialOrd" => s.symbols.prelude.get("Ord").exists(derived(s, t, _, assumed))
 
-      /** Only where `Eq` is derived too (`spec/stdlib.md` §4.7.a). */
-      case "Substitutive" if s.declaredEq(Type.TypeRef(data, Nil)) => false
-      case name if fieldDerived(name)                              =>
+      /** Only where `Eq` is derived too (`spec/stdlib.md` §4.7.a, §4.8): an order stands beside the `==` it is
+        * written for.
+        */
+      case "Substitutive" | "Ord" if s.declaredEq(Type.TypeRef(data, Nil)) => false
+      case name if fieldDerived(name)                                      =>
         variants.forall { v =>
           val (s1, types) = Members.fieldTypes(s, data, args, v.id)
           types.forall(holds(s1, _, cap, Nil, assumed + data).isDefined)
         }
       case _ => false
+
+  /** Why `t` lacks the order `cap` (`PartialOrd` or `Ord`, `spec/stdlib.md` §4.8): a data type in it, itself, an
+    * argument or a field at any depth (a function's types aside), declares its `Eq` and writes no `cap`, so derives none.
+    */
+  def noOrder(s: TyperState, t: Type, cap: SymbolId): Option[String] =
+    def unordered(d: SymbolId) = s.declaredEq(Type.TypeRef(d, Nil)) && !declared(s, Type.TypeRef(d, Nil), cap)
+    def fields(d: SymbolId) = s.symbols.variantsOf(d).toList.flatMap(v => s.symbols.fieldsOf(v.id).map(_.info))
+    @annotation.tailrec
+    def reach(todo: List[Type], seen: Set[SymbolId]): Option[SymbolId] = todo match
+      case Nil                                                                            => None
+      case (_: Type.ArrowType) :: rest                                                    => reach(rest, seen)
+      case Type.TypeRef(d, _) :: _ if unordered(d)                                        => Some(d)
+      case Type.TypeRef(d, args) :: rest if s.symbols(d).kind == SymKind.Data && !seen(d) =>
+        reach(args ++ fields(d) ++ rest, seen + d)
+      case other :: rest => reach(other.children ++ rest, seen)
+    val order = s.symbols.preludeName(cap)
+    Option.when(order == "PartialOrd" || order == "Ord")(reach(List(t), Set.empty)).flatten.map { d =>
+      val name = s.symbols(d).name
+      val written = (if order == "Ord" then Nil else List("PartialOrd")) :+ "Ord"
+      s"$name declares its `Eq`, so it derives no order: write " +
+        written.map(c => s"`$name satisfies $c`").mkString(" or ")
+    }
 
   /** Unify the obligation's capability arguments with the satisfying type's element arguments. */
   private def withArgs(s: TyperState, recvArgs: List[Type], capArgs: List[Type]): Option[TyperState] =
