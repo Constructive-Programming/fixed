@@ -82,10 +82,10 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
         |fn positive() -> cap of (N is Numeric + Ord) =
         |    prop positive: Self > 0
         |
-        |fn nonZero() -> cap of (N is Numeric) =
+        |fn nonZero() -> cap of (N is Numeric + Eq) =
         |    prop nonZero: Self != 0
         |
-        |fn multipleOf(divisor: N is Numeric) -> cap of N =
+        |fn multipleOf(divisor: N is Numeric + Eq) -> cap of N =
         |    prop multiple: self.wrappingMul(divisor) == self
         |
         |fn maxLength(limit: u64) -> cap extends Sized =
@@ -138,7 +138,7 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
 
   test("Rule P4.2: a literal at a type parameter in a prop is T023 where an instantiation fixes a type it misfits"):
     val code =
-      """cap Sum of (N is Numeric):
+      """cap Sum of (N is Numeric + Eq):
         |    fn total -> N
         |    prop z: forall (a: N) -> a.wrappingAdd(300) != a
         |data Box:
@@ -147,11 +147,11 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
         |    fn total = 1
         |fn wide(x: is Sum of i8) -> i8 = x.total()
         |fn fits(x: is Sum of u16) -> u16 = x.total()
-        |fn small() -> cap of (N is Numeric) =
+        |fn small() -> cap of (N is Numeric + Eq) =
         |    prop s: Self != -1000
         |fn take(n: i8 is small()) -> i8 = n
         |fn takeOk(n: i16 is small()) -> i16 = n
-        |data Pair of (N is Numeric):
+        |data Pair of (N is Numeric + Eq):
         |    Pair(a: N, b: N)
         |    prop p: forall (x: N) -> x.wrappingAdd(-200) != x
         |fn first(p: Pair of i8) -> i8 = p.a
@@ -171,13 +171,13 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
     )
     assert(s.diags.head.message.endsWith("a prop speaks of the types its literals fit"), s.diags.head.message)
     val aligned =
-      """cap Two of (A is Numeric, B is Numeric):
+      """cap Two of (A is Numeric + Eq, B is Numeric + Eq):
         |    fn b -> B
         |    fn bump(a: B) -> B with Overflow = a.wrappingAdd(300)
         |    prop z: forall (y: B) -> y.wrappingAdd(300) != y
         |fn bad(x: is Two of (u16, i8)) -> i8 = x.b()
         |fn ok(x: is Two of (i8, u16)) -> u16 = x.b()
-        |data R of (lo: u64, N is Numeric):
+        |data R of (lo: u64, N is Numeric + Eq):
         |    R(v: N)
         |    prop r: forall (x: N) -> x.wrappingAdd(300) != x
         |type Both = Two + Show
@@ -189,7 +189,7 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
       List(DiagCode.T023 -> 5, DiagCode.T023 -> 11, DiagCode.T023 -> 12),
       "each literal against its own parameter's argument, past value arguments and through an alias; not a body's"
     )
-    val negation = "cap Neg of (N is Numeric):\n    fn n -> N\n    prop q: forall (a: N) -> -a != a\n"
+    val negation = "cap Neg of (N is Numeric + Eq):\n    fn n -> N\n    prop q: forall (a: N) -> -a != a\n"
     assertEquals(codesOf(negation), List(DiagCode.E103), "a negation that is not of a literal stays E103")
 
   test("Rule P10.3 is retired: a child's prop named as a parent's need not imply it, and is a prop of its own"):

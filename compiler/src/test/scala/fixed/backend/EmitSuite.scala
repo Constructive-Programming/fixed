@@ -682,7 +682,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
 
   test("one baseline version of a Numeric function runs at u8 and at i64; comparisons follow the sign (4.1.M7b)"):
     val src = header + "fn grow(x: N is Numeric) -> N with Overflow = x * 2 + 100\n\n" +
-      "fn compare(a: N is Numeric, b: N) -> String =\n" +
+      "fn compare(a: N is Numeric + Ord, b: N) -> String =\n" +
       "    let lt = if a < b: \"<\" else: \"\"\n    let le = if a <= b: \"<=\" else: \"\"\n" +
       "    let gt = if a > b: \">\" else: \"\"\n    let ge = if a >= b: \">=\" else: \"\"\n" +
       "    let eq = if a == b: \"==\" else: \"\"\n    let ne = if a != b: \"!=\" else: \"\"\n" +

@@ -26,7 +26,7 @@ class NamerSuite extends munit.FunSuite, TyperTestSupport:
         ("printFibs", SymKind.Fn, "u64 -> () with Console + Overflow"),
         ("main", SymKind.Fn, "() -> () with Console + Overflow"),
         ("name", SymKind.ValueParam, "String"),
-        ("N", SymKind.TypeParam, "is Numeric"),
+        ("N", SymKind.TypeParam, "is Numeric + Eq"),
         ("n", SymKind.ValueParam, "N"),
         ("count", SymKind.ValueParam, "u64")
       )

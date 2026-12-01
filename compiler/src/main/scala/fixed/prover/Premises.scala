@@ -89,7 +89,7 @@ private[prover] object Premises:
     unit.typing.exists(fixed.typer.Satisfaction.satisfies(_, t, Type.CapRef(cap, Nil)))
 
   /** The data types of `unit` whose `eq`, `lt`, `le` or `compare` a `satisfies` block of a capability that reaches
-    * `Eq` writes (`Ord`, `Numeric`, a program's capability that extends them), each with its first such block.
+    * `Eq` writes (`Ord`, a program's capability that extends them), each with its first such block.
     */
   private def declaredOrders(unit: CompilationUnit): List[(SymbolId, Trees.SatisfiesDecl)] =
     val members = Set("eq", "lt", "le", "compare")

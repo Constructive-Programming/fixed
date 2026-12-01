@@ -142,7 +142,9 @@ cap Ord extends PartialOrd:
     fn compare(other: Self) -> is Ordering
     prop total: forall (a: Self, b: Self) -> a <= b || b <= a
 
-cap Numeric extends Eq + Ord:
+// Arithmetic only (owner's decision of 2026-11-27, "Equality", item 7): it extends nothing. The
+// integer types satisfy `Ord` besides (below); `f32` and `f64` satisfy `Numeric` only.
+cap Numeric:
     Self.fn fromI64(n: i64) -> Self with Overflow
     fn add(other: Self) -> Self with Overflow
     fn sub(other: Self) -> Self with Overflow
@@ -164,6 +166,15 @@ cap Numeric extends Eq + Ord:
     fn saturatingMul(other: Self) -> Self
     fn saturatingNegate -> Self
     fn saturatingDiv(other: Self) -> Self with DivideByZero
+
+// The IEEE 754 comparisons of `f32` and `f64` (spec/stdlib.md Rule S4.9.f): members without laws,
+// since a float has no `Eq` and no order (owner's decision of 2026-11-27, "Equality", item 8). The
+// compiler provides them on the float types.
+cap Float:
+    fn ieeeEq(other: Self) -> bool
+    fn ieeeLt(other: Self) -> bool
+    fn ieeeLe(other: Self) -> bool
+    fn isNaN -> bool
 
 // The least and greatest value of an integer type (`u64.max`, spec/stdlib.md §4.9). The compiler
 // provides them on the integer types.
@@ -349,6 +360,14 @@ u32 satisfies Show
 u64 satisfies Show
 f32 satisfies Show
 f64 satisfies Show
+i8 satisfies Ord
+i16 satisfies Ord
+i32 satisfies Ord
+i64 satisfies Ord
+u8 satisfies Ord
+u16 satisfies Ord
+u32 satisfies Ord
+u64 satisfies Ord
 i8 satisfies Limits
 i16 satisfies Limits
 i32 satisfies Limits
@@ -367,4 +386,6 @@ u32 satisfies Parseable
 u64 satisfies Parseable
 f32 satisfies Parseable
 f64 satisfies Parseable
+f32 satisfies Float
+f64 satisfies Float
 String satisfies Text

@@ -297,9 +297,9 @@ class WitnessSuite extends munit.FunSuite:
     assertEquals(out, "250\n250\n-4\n-4\n1.75\n1.75\n")
     leakFree(counts)
     assert("call \\S+ @\"fx_u_u8\\.add\"".r.findFirstIn(ir).isEmpty, ir)
-    assert(ir.contains("@\"fx_t_u8:Numeric\" = private unnamed_addr constant [22 x %fx.codes]"), ir)
+    assert(ir.contains("@\"fx_t_u8:Numeric\" = private unnamed_addr constant [18 x %fx.codes]"), ir)
 
-  test("Eq, lt, le, fromI64 and negate at primitive types, and String's Eq, Concat and Show, through tables"):
+  test("Eq, lt, le, ieeeLe, fromI64 and negate at primitive types, and String's Eq, Concat and Show, through tables"):
     val lower = Lower(unit)
     val bools = tableOf(lower, PrimType("bool"), "Show")
     val strings = (cap: String) => tableOf(lower, data("String"), cap)
@@ -315,7 +315,7 @@ class WitnessSuite extends munit.FunSuite:
       (
         "f64",
         CType.Bool,
-        "le",
+        "ieeeLe",
         List(Atom.FloatC(BigDecimal("2.5"), CType.Float(64)), Atom.FloatC(BigDecimal("2.5"), CType.Float(64)))
       ),
       ("u8", u8, "fromI64", List(Atom.IntC(255, i64))),
@@ -325,15 +325,19 @@ class WitnessSuite extends munit.FunSuite:
       (
         "f64",
         CType.Bool,
-        "le",
+        "ieeeLe",
         List(Atom.FloatC(BigDecimal("3.5"), CType.Float(64)), Atom.FloatC(BigDecimal("2.5"), CType.Float(64)))
       )
     )
+
+    /** An integer's comparisons are `Ord`'s, a float's `Float`'s (`spec/stdlib.md` §4.9, Rule S4.9.f). */
+    def capOf(member: String) =
+      if member.startsWith("ieee") then "Float" else if Set("eq", "lt", "le")(member) then "Ord" else "Numeric"
     val lets = checks.zipWithIndex.flatMap { case ((t, ret, member, args), i) =>
       val (r, s) = (v(s"r$i", ret), v(s"s$i", CType.Boxed))
       val shows = if ret == CType.Bool then bools else tableOf(lower, PrimType(t), "Show")
       List(
-        r -> tableOf(lower, PrimType(t), "Numeric").call(member, args*),
+        r -> tableOf(lower, PrimType(t), capOf(member)).call(member, args*),
         s -> shows.call("show", r),
         print(s)
       )
@@ -510,7 +514,7 @@ class WitnessSuite extends munit.FunSuite:
       order("Numeric"),
       List("fromI64", "add", "sub", "mul", "div", "rem", "negate") ++
         List("Add", "Sub", "Mul", "Negate", "Div", "Rem").map("wrapping" + _) ++
-        List("Add", "Sub", "Mul", "Negate", "Div").map("saturating" + _) ++ List("eq", "compare", "lt", "le")
+        List("Add", "Sub", "Mul", "Negate", "Div").map("saturating" + _)
     )
     assertEquals(order("Ord"), List("compare", "lt", "le", "eq"))
     assertEquals(order("Optional"), List("some", "none", "fold", "map", "foldRight", "find"))

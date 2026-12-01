@@ -32,7 +32,7 @@ fn greet(name: String) -> () with Console =
 // All parameters typed `N` must share the same concrete type.
 // The return type `N` is also constrained — the caller gets back
 // whatever numeric type they passed in.
-fn fibIter(n: N is Numeric) -> N with Overflow =
+fn fibIter(n: N is Numeric + Eq) -> N with Overflow =
     // Build a Nat of depth n (anamorphism), then fold it with a (prev, curr)
     // accumulator. After n steps, the .first projection holds fib(n).
     Nat.unfold(n, (k: N) ->

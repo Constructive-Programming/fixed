@@ -290,8 +290,8 @@ private[backend] trait Satisfied extends Generated:
     }
 
   /** `k` given the `Order` that compares `a` with `b`, values of type `t`: units are equal; scalars
-    * are compared (`Less` iff ordered-less, `Equal` iff ordered-equal, else `Greater`, so a NaN is
-    * `Greater`, as `fcmp olt` / `ole` compute), strings the same way by [[stringOrder]], and a type
+    * are compared (`Less` iff less, `Equal` iff equal, else `Greater`; a float has no order, `spec/stdlib.md`
+    * §4.9), strings the same way by [[stringOrder]], and a type
     * parameter's values through its table's `lt` and `le`; a data type's by its `compare`; any
     * other type is a problem (`B005`).
     */

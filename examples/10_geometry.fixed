@@ -46,16 +46,16 @@ fn distance(p1: Point of (N is Numeric), p2: Point of N) -> f64 with Overflow =
     let dy = p1.y - p2.y
     builtin.sqrt(dx * dx + dy * dy)
 
-fn min(a: N is Numeric, b: N) -> N =
+fn min(a: N is Numeric + Ord, b: N) -> N =
     if a < b: a else: b
 
-fn max(a: N is Numeric, b: N) -> N =
+fn max(a: N is Numeric + Ord, b: N) -> N =
     if a > b: a else: b
 
-fn min3(a: N is Numeric, b: N, c: N) -> N =
+fn min3(a: N is Numeric + Ord, b: N, c: N) -> N =
     min(a, min(b, c))
 
-fn max3(a: N is Numeric, b: N, c: N) -> N =
+fn max3(a: N is Numeric + Ord, b: N, c: N) -> N =
     max(a, max(b, c))
 
 // =========================================================================

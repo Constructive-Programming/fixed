@@ -62,6 +62,32 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
     assert(holds(u64, "Clone"))
     assert(!holds(Type.PrimType("bool"), "Numeric"))
 
+  test("Numeric holds arithmetic only: an integer type is Ord besides, a float Numeric and Float only"):
+    val floats = List("f32", "f64").map(Type.PrimType(_))
+    val ints = List("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64").map(Type.PrimType(_))
+    List("Eq", "PartialOrd", "Ord").foreach { c =>
+      ints.foreach(t => assert(holds(t, c), (t, c)))
+      floats.foreach(t => assert(!holds(t, c), (t, c)))
+    }
+    floats.foreach(t => assert(holds(t, "Numeric") && holds(t, "Float"), t))
+    ints.foreach(t => assert(!holds(t, "Float"), t))
+    val code = "fn lt(a: N is Numeric, b: N) -> bool = a < b\nfn eq(a: f64, b: f64) -> bool = a == b\n" +
+      "fn le(a: f32, b: f32) -> bool = a <= b\ndata W:\n    W(x: f64)\nfn same(a: W, b: W) -> bool = a == b\n"
+    assertEquals(
+      typedUnit(code).diags.map(d => (d.code, d.message)),
+      List(
+        (DiagCode.T022, "`<` on a value of type N needs the bound `PartialOrd`"),
+        (DiagCode.T010, "f64 does not satisfy Eq"),
+        (DiagCode.T010, "f32 does not satisfy PartialOrd"),
+        (DiagCode.T010, "W does not satisfy Eq")
+      )
+    )
+    assertEquals(
+      typedUnit("f64 satisfies Ord\n").diags.map(d => (d.code, d.message)),
+      List((DiagCode.T010, "f64 does not satisfy Ord: missing compare, eq")),
+      "a float's order is no built-in: a program's `f64 satisfies Ord` must write it"
+    )
+
   test("auto-derivation: Folding, field-wise Show, Functor over a covariant rightmost parameter"):
     assert(holds(tref("Shape"), "Folding"))
     assert(holds(tref("Shape"), "Show"))

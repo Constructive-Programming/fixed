@@ -129,7 +129,7 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
       "fn f(x: T is Eq, y: T) -> bool = x == y\n",
       "fn f(x: T is Eq, y: T) -> bool = x != y\n",
       "fn f(x: T is Ord, y: T) -> bool = x == y\n",
-      "fn f(x: T is Numeric, y: T) -> bool = x != y\n",
+      "fn f(x: T is Numeric + Ord, y: T) -> bool = x != y\n",
       "fn f(x: T is Clone) -> T = x.clone()\n",
       "fn f(x: T is Eq, y: T) -> bool = x.eq(y)\n",
       "cap Pretty extends Show\nfn f(x: T is Pretty) -> String = x.show()\n",

@@ -1,8 +1,8 @@
 // Data that holds no reference and fits 64 bits, at the edges where a value kept inside a slot goes
 // wrong: exactly 64 bits, one bit more, signed fields that are negative (sign extension), a bool and
 // a char beside numbers, a small value inside another, inside a list, behind a type parameter, in a
-// capability table, as a fold accumulator, compared and printed. Then: an f32 field (equality by
-// the field's `==`, not by bits: -0.0 equals 0.0, a NaN equals nothing), a tag above 7, a small
+// capability table, as a fold accumulator, compared and printed. Then: an f32 field (compared by
+// `ieeeEq`, not by bits: -0.0 equals 0.0, a NaN equals nothing; a float has no `Eq`), a tag above 7, a small
 // value captured by a closure, built by a handler's return clause, read by a `satisfies` body, matched
 // with literal patterns, ordered by its derived `compare` with negative fields, and through `T is Ord`.
 use std.io.Console
@@ -185,10 +185,10 @@ fn main() -> () with Console + Overflow =
     let warm = Temp.Temp(-0.5, true)
     Console.printLine(warm.show())
     Console.printLine(shown(Temp.Temp(21.25, false)))
-    Console.printLine((Temp.Temp(0.0, true) == Temp.Temp(-0.0, true)).show())
+    Console.printLine(Temp.Temp(0.0, true).celsius.ieeeEq(Temp.Temp(-0.0, true).celsius).show())
     let nan = Temp.Temp(0.0 / 0.0, true)
-    Console.printLine((nan == nan).show())
-    Console.printLine(same(warm, Temp.Temp(-0.5, true)).show())
+    Console.printLine(nan.celsius.ieeeEq(nan.celsius).show())
+    Console.printLine(warm.celsius.ieeeEq(Temp.Temp(-0.5, true).celsius).show())
     Console.printLine((digit(Digit.D9(-300)) + digit(id(Digit.D8)) + digit(Digit.D3)).show())
     Console.printLine(shown(Digit.D9(-32768)))
     Console.printLine(same(Digit.D9(5), Digit.D9(5)).show())

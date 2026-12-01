@@ -129,7 +129,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     List("fromI64", "add", "sub", "div", "rem", "negate", "wrappingDiv", "wrappingRem", "saturatingDiv").foreach(m =>
       assert(params(m).exists(_.endsWith("i64 %at.s")), s"$m: ${params(m)}")
     )
-    List("wrappingAdd", "saturatingMul", "eq", "lt").foreach(m => assert(params(m).exists(!_.contains("%at")), m))
+    List("wrappingAdd", "saturatingMul").foreach(m => assert(params(m).exists(!_.contains("%at")), m))
 
   test("a fused loop's fold function aborts with its position; the loop is fused"):
     val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +

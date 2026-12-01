@@ -57,7 +57,7 @@ class PropCallsSuite extends munit.FunSuite:
       )
     )
     val generic =
-      "cap Sum of (N is Numeric):\n    prop r: forall (a: N, b: N) -> b != 0 implies a.wrappingRem(b) == a\n" +
+      "cap Sum of (N is Numeric + Eq):\n    prop r: forall (a: N, b: N) -> b != 0 implies a.wrappingRem(b) == a\n" +
         "fn main() -> () = ()\n"
     assertEquals(
       compileCode(generic).diagnostics.map(d => (d.code, d.suggestion)),
@@ -92,5 +92,5 @@ class PropCallsSuite extends munit.FunSuite:
     val code = "fn f(x: u8) -> u8 = if x < 10: x.add(1) else: 0\nfn main() -> () = ()\n"
     assertEquals(compileCode(code).diagnostics.map(_.code), List(DiagCode.E080), "operator goals are a prop's only")
     val literal =
-      "cap Sum of (N is Numeric):\n    prop z: forall (a: N) -> a.wrappingAdd(1) != a\nfn main() -> () = ()\n"
+      "cap Sum of (N is Numeric + Eq):\n    prop z: forall (a: N) -> a.wrappingAdd(1) != a\nfn main() -> () = ()\n"
     assertEquals(compileCode(literal).diagnostics, Nil, "a literal at a type parameter in a prop performs nothing")

@@ -14,17 +14,18 @@ fn ops(a: N is Numeric + Show, b: N) -> String with Arithmetic =
     let n = -a
     let l = a + 1
     let c = a.add(b).mul(b).sub(a).div(b).rem(b).negate
-    let lt = a < b
-    let eq = a == b
     s.show().concat(" ").concat(d.show()).concat(" ").concat(m.show()).concat(" ")
         .concat(q.show()).concat(" ").concat(r.show()).concat(" ").concat(n.show()).concat(" ")
-        .concat(l.show()).concat(" ").concat(c.show()).concat(" ").concat(lt.show()).concat(" ").concat(eq.show())
+        .concat(l.show()).concat(" ").concat(c.show())
+
+// `Numeric` holds arithmetic only (spec/stdlib.md §4.9): comparing needs `Ord`, which a float lacks.
+fn order(a: N is Numeric + Ord, b: N) -> String = (a < b).show().concat(" ").concat((a == b).show())
 
 fn main() -> () with Console + Arithmetic =
-    Console.printLine(ops(asI64(17), 5))
+    Console.printLine(ops(asI64(17), 5).concat(" ").concat(order(asI64(17), 5)))
     Console.printLine(ops(asF64(7.5), 2.0))
-    Console.printLine(ops(asI64(5), 17))
-    Console.printLine(ops(asI16(200), 7))
+    Console.printLine(ops(asI64(5), 17).concat(" ").concat(order(asI64(5), 17)))
+    Console.printLine(ops(asI16(200), 7).concat(" ").concat(order(asI16(200), 7)))
     Console.printLine(direct(3))
     Console.printLine(directU8(20))
     Console.printLine(directF64(7.5))

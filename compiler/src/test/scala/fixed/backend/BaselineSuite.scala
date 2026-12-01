@@ -120,8 +120,8 @@ class BaselineSuite extends munit.FunSuite:
     assert(lower.baselines("fibIter"), lower.baselines)
     assertEquals(fns.map(_.name).filter(_.startsWith("fibIter")), List("fibIter"))
     val fib = fns.named("fibIter")
-    val (w, t) = (fib.params(0), fib.params(1))
-    assertEquals(fib.params.map(_.ctype), List(CType.Witness, CType.Table, CType.Slot(w.name)))
+    val (w, t, te) = (fib.params(0), fib.params(1), fib.params(2))
+    assertEquals(fib.params.map(_.ctype), List(CType.Witness, CType.Table, CType.Table, CType.Slot(w.name)))
     assertEquals(fib.ret, CType.Slot(w.name))
 
     /** The `Nat` step of `fibIter` performs `Overflow` on `N` (`spec/effects.md` Rule E3.6.c), so
@@ -134,7 +134,10 @@ class BaselineSuite extends munit.FunSuite:
     assert(!rhss.exists { case Rhs.Prim(_, as) => as.exists(_.tpe.slot); case _ => false }, rhss)
     val entries = Tables.members(u.symbols, u.symbols.scope("Numeric"))
     val called = rhss.collect { case Rhs.CallTable(`t`, i, _, _) => entries(i) }
-    assertEquals(called.toSet, Set("fromI64", "eq", "sub", "add"))
+    assertEquals(called.toSet, Set("fromI64", "sub", "add"))
+    val eqs = Tables.members(u.symbols, u.symbols.scope("Eq"))
+    val compared = rhss.collect { case Rhs.CallTable(`te`, i, _, _) => eqs(i) }
+    assertEquals(compared.toSet, Set("eq"), "`==` through the table of `Eq`, `Numeric + Eq` (spec/stdlib.md §4.9)")
     assertEquals(
       basics.specialised().map(_.name).filter(_.startsWith("fibIter")).sorted,
       List("fibIter", "fibIter[u64]")

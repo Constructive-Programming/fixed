@@ -426,7 +426,9 @@ private[backend] trait Tables extends Satisfied:
       case (op, _) if numeric && Tables.arithmetic.contains(op) => Some(binary(entry(Tables.arithmetic(op)), c))
       case ("eq", CType.Boxed)                                  =>
         Some(of(List(self, other), Rhs.Call("fx_str_eq", List(self, other), runtime = true), CType.Bool))
-      case ("eq", _)                           => Some(binary(PrimOp.Eq, CType.Bool))
+      case ("eq", _)                               => Some(binary(PrimOp.Eq, CType.Bool))
+      case (name, _) if Tables.ieee.contains(name) => Some(binary(Tables.ieee(name), CType.Bool))
+      case ("isNaN", _: CType.Float) => Some(of(List(self), Rhs.Prim(PrimOp.Ne, List(self, self)), CType.Bool))
       case ("lt", _) if numeric || t == "char" => Some(binary(PrimOp.Lt, CType.Bool))
       case ("le", _) if numeric || t == "char" => Some(binary(PrimOp.Le, CType.Bool))
       case ("lt" | "le", _) if t == "String"   =>
@@ -462,9 +464,12 @@ object Tables:
 
   private val arithmeticEffects = Set("Overflow", "DivideByZero")
 
+  /** `Float`'s comparisons: the IEEE ones, `fcmp oeq`, `olt`, `ole` (`spec/stdlib.md` Rule S4.9.f). */
+  private[backend] val ieee = Map("ieeeEq" -> PrimOp.Eq, "ieeeLt" -> PrimOp.Lt, "ieeeLe" -> PrimOp.Le)
+
   /** The (capability, member) pairs that are one binary primitive operation on a scalar. */
   private[backend] val scalarBinary: Map[(String, String), PrimOp] =
-    arithmetic.map((name, op) => ("Numeric", name) -> op) + (("Eq", "eq") -> PrimOp.Eq)
+    arithmetic.map((name, op) => ("Numeric", name) -> op) + (("Eq", "eq") -> PrimOp.Eq) ++ ieee.map(("Float", _) -> _)
 
   /** The most witnesses and tables a table built at run time holds (`fx_table` in the runtime). */
   private val maxCaptures = 64

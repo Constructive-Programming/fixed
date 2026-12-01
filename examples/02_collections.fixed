@@ -153,7 +153,7 @@ fn double(numbers: is Functor of (N is Numeric) + Show) -> is Functor + Show wit
 
 // --- Needs Filtering + Functor: transform and select ---
 // notice N is reused in the Functor part specification and is known to be Numeric for the map call
-fn evenDoubled(numbers: C is Filtering of (N is Numeric) + Functor of N) -> C with Arithmetic =
+fn evenDoubled(numbers: C is Filtering of (N is Numeric + Eq) + Functor of N) -> C with Arithmetic =
     numbers.filter((x) -> x % 2 == 0).map((x) -> x * 2)
 
 // --- Needs Sequencing + Folding: build and reduce ---

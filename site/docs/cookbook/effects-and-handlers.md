@@ -20,7 +20,7 @@ is unordered. A `handle` removes the effects its clauses handle:
 use std.io.Console
 
 fn ratio(a: f64, b: f64) -> f64 with Fail of String =
-    if b == 0.0: Fail.fail("division by zero") else: a / b
+    if b.ieeeEq(0.0): Fail.fail("division by zero") else: a / b
 
 // The row is unordered: `Console + Fail of String` is `Fail of String + Console`.
 fn printRatio(a: f64, b: f64) -> () with Console + Fail of String =
@@ -36,7 +36,8 @@ fn main() -> () with Console =
         return(v) => v
 ```
 
-It prints `0.75` and `error: division by zero`. `Fail` is declared in
+It prints `0.75` and `error: division by zero`. A float has no `==`: it
+compares by name, `b.ieeeEq(0.0)` ([`stdlib.md`](../stdlib.md) Rule S4.9.f). `Fail` is declared in
 the prelude. `fail` returns `!`, so the clause gives the value of the
 whole `handle`. An effect that is not handled before `main` is a
 compile error. The runtime handles a few effects at `main` itself,

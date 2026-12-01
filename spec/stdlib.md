@@ -4,6 +4,8 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-01
 
+**Changes from v0.3.7, second part.** §4.9 (owner's decision of 2026-11-27, "Equality", items 7 and 8): `Numeric` extends nothing; the integer types satisfy `Ord`, the float types `Numeric` and the new `Float` only (Rule S4.9.f).
+
 **Changes from v0.3.7.** §4.7, §4.8: the ladder of equality and order (owner's decision of 2026-11-27, "Equality", item 1): `PartialOrd extends Eq` holds `<`, `<=`, `>`, `>=` and the laws of a partial order, `Ord extends PartialOrd` adds `compare` and totality; the laws are props of the capabilities, premises of the prover where a bound has them, discharged by each satisfaction.
 
 **Changes from v0.3.6.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes. §4.12 says that a cost prop binds a satisfaction, not a satisfying type.
@@ -44,7 +46,8 @@ It does **not** specify:
 | `Eq`          | cap  | `==`/`!=` operator support (§4.7)                                       |
 | `PartialOrd`  | cap  | `<`/`<=`/`>`/`>=` operator support and the laws of a partial order, extends `Eq` (§4.8) |
 | `Ord`         | cap  | `compare` and totality, extends `PartialOrd` (§4.8)                     |
-| `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support, extends `Eq + Ord` (§4.9)         |
+| `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support; arithmetic only, extends nothing (§4.9) |
+| `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f) |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
 | `Text`        | cap  | Members of `String` that are not operators: `trim`, `trimAscii` (§3.7)   |
@@ -287,7 +290,7 @@ A satisfaction of `Ord` writes `compare`, and its `lt` and `le` are `compare` re
 ### 4.9 `cap Numeric`
 
 ```fixed
-pub cap Numeric extends Eq + Ord:
+pub cap Numeric:
     Self.fn fromI64(n: i64) -> Self with Overflow
     fn add(other: Self) -> Self with Overflow
     fn sub(other: Self) -> Self with Overflow
@@ -338,7 +341,19 @@ Per the v0.4.6 grammar (`UnaryExpr`), prefix `-` is single-arity: `--a` is not a
 
 Numeric-literal polymorphism (`type_system.md` §5.7) goes through `Self.fn fromI64`: an integer literal in a `Numeric`-bounded position is desugared to `Self.fromI64(LITERAL)`. Float literals desugar to a `fromF64` overload (forthcoming; deferred until float-spec lands).
 
-All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided).
+All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided). `Numeric` holds arithmetic only and extends nothing (owner's decision of 2026-11-27, "Equality", item 7). The integer types satisfy `Eq`, `PartialOrd` and `Ord` besides, compiler-provided (the prelude writes `u64 satisfies Ord`); `f32` and `f64` satisfy `Numeric` and not `Eq` or an order, and compare by name (Rule S4.9.f). Generic code that compares writes the bound `N is Numeric + Ord` (or `+ Eq`).
+
+**Rule S4.9.f (Comparing floats).** A plain float is compared by name (owner's decision of 2026-11-27, "Equality", item 8). The IEEE 754 comparisons are members without laws of a capability that `f32` and `f64` satisfy, the compiler providing them:
+
+```fixed
+pub cap Float:
+    fn ieeeEq(other: Self) -> bool    // ordered equal: false where either is NaN; -0.0 ieeeEq 0.0
+    fn ieeeLt(other: Self) -> bool    // ordered less
+    fn ieeeLe(other: Self) -> bool    // ordered less or equal
+    fn isNaN -> bool
+```
+
+The capability's name `Float` is the author's *(author's choice)*.
 
 **Rule S4.9.a (Limits of an integer type).** The least and greatest value of each integer type are static members of a capability that the integer types satisfy, the compiler providing the values:
 
@@ -659,8 +674,10 @@ pub bool satisfies Boolean              // built in: `yes` is `true`, `no` is `f
 
 pub Nat satisfies Folding               // auto-derived from Zero + Succ
 
-pub String satisfies Eq                 // built in, like the `Eq` and `Ord` that the primitive
-pub String satisfies Ord                // numeric types have through `Numeric` (§4.9)
+pub String satisfies Eq                 // built in, like the `Ord` of the integer types (§4.9)
+pub String satisfies Ord
+pub u64 satisfies Ord                   // and so `i8` … `i64`, `u8` … `u32`: built in (§4.9)
+pub f64 satisfies Float                 // and `f32`: built in (Rule S4.9.f)
 pub bool satisfies Eq
 pub char satisfies Eq
 pub char satisfies Ord

@@ -103,7 +103,7 @@ fn foldM(
 // --- do notation example ---
 
 fn safeDivide(a: f64, b: f64) -> is Optional of f64 =
-    if b == 0.0:
+    if b.ieeeEq(0.0):
         Optional.none
     else:
         Optional.some(a / b)

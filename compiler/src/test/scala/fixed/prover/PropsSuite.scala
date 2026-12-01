@@ -186,7 +186,7 @@ class PropsSuite extends munit.FunSuite:
 
   test("Rule P4.2: arithmetic on a type parameter is E103; Numeric's wrapping and saturating members are calls"):
     val generic =
-      "cap Sum of (N is Numeric):\n    prop comm: forall (a: N, b: N) -> a + b == b + a\nfn main() -> () = ()\n"
+      "cap Sum of (N is Numeric + Eq):\n    prop comm: forall (a: N, b: N) -> a + b == b + a\nfn main() -> () = ()\n"
     val message = "`+` on N in a prop may perform Overflow: N has no range the prover knows"
     assertEquals(
       spanned(generic, "a + b", "b + a"),
@@ -197,7 +197,7 @@ class PropsSuite extends munit.FunSuite:
       List("write the operation as Numeric's `wrappingAdd` or `saturatingAdd`")
     )
     val members = compileCode(
-      "cap Sum of (N is Numeric):\n    prop wrap: forall (a: N, b: N) -> a.wrappingAdd(b) == b.wrappingAdd(a)\n" +
+      "cap Sum of (N is Numeric + Eq):\n    prop wrap: forall (a: N, b: N) -> a.wrappingAdd(b) == b.wrappingAdd(a)\n" +
         "    prop sat: forall (a: N, b: N) -> a.saturatingMul(b) == a.saturatingMul(b)\nfn main() -> () = ()\n"
     )
     assertEquals(members.diagnostics, Nil)
@@ -206,7 +206,7 @@ class PropsSuite extends munit.FunSuite:
       List(PropStatus.Open, PropStatus.Open),
       "calls the prover does not look into"
     )
-    val literal = "cap Sum of (N is Numeric):\n    prop lit: forall (a: N) -> 1 + 1 == a\nfn main() -> () = ()\n"
+    val literal = "cap Sum of (N is Numeric + Eq):\n    prop lit: forall (a: N) -> 1 + 1 == a\nfn main() -> () = ()\n"
     assertEquals(
       spanned(literal, "1 + 1"),
       List(("1 + 1", DiagCode.E103, "`+` on N in a prop may perform Overflow: N has no range the prover knows")),

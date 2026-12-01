@@ -1,0 +1,27 @@
+// A float is compared by name (spec/stdlib.md Rule S4.9.f): `ieeeEq`, `ieeeLt`, `ieeeLe` and
+// `isNaN` are IEEE 754's comparisons, directly and through a table of a parameter bounded by
+// `Float`. A NaN equals nothing, itself included; -0.0 equals 0.0.
+use std.io.Console
+
+fn eqs(a: F is Float, b: F) -> bool = a.ieeeEq(b)
+
+fn below(a: F is Float, b: F) -> bool = a.ieeeLt(b)
+
+fn nan(a: F is Float) -> bool = a.isNaN()
+
+fn report(n: f64, one: f64, two: f32) -> () with Console =
+    Console.printLine(n.isNaN().show())
+    Console.printLine(one.isNaN().show())
+    Console.printLine(n.ieeeEq(n).show())
+    Console.printLine(one.ieeeLt(2.0).show())
+    Console.printLine(two.ieeeLe(2.0).show())
+    Console.printLine(n.ieeeLe(one).show())
+    Console.printLine(eqs(one, 1.5).show())
+    Console.printLine(eqs(n, n).show())
+    Console.printLine(eqs(two, 2.0).show())
+    Console.printLine(eqs(0.0, -0.0).show())
+    Console.printLine(below(one, n).show())
+    Console.printLine(nan(n).show())
+    Console.printLine(nan(two).show())
+
+fn main() -> () with Console = report(0.0 / 0.0, 1.5, 2.0)

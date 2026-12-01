@@ -118,7 +118,7 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
       s"fn g(b: bool, y: $ty) -> $ty =\n    let a = if b: 1 else: 2\n    let c = a * a - 10 / a\n    a.mul(c) + y\n"
     assertEquals(diags(let("f64")), Nil, "a let without annotation, and a member")
     assertEquals(diags(let("i64")).toSet, Set(undeclared("Overflow", "g"), undeclared("DivideByZero", "g")))
-    val defaulted = (k: String) => s"fn g(b: bool) -> bool =\n    let a = if b: 1 else: 2\n    a * a + $k > a\n"
+    val defaulted = (k: String) => s"fn g(b: bool) -> String =\n    let a = if b: 1 else: 2\n    (a * a + $k).show()\n"
     assertEquals(diags(defaulted("0.5")), Nil, "solved only by defaulting to f64")
     assertEquals(diags(defaulted("5")).toSet, Set(undeclared("Overflow", "g")), "defaulted to i64")
 

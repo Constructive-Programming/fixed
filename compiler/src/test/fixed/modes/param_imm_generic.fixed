@@ -83,7 +83,7 @@ fn main() -> () with Console + Overflow =
     let g = later(Maybe.Nothing, ())
     Console.printLine(f().show().concat(" ").concat(isJust(wrap(g())).show()))
     Console.printLine(shown(i8s(-3)).concat(" ").concat(shown((u8s(1), u8s(2)))).concat(" ").concat(shown("x")))
-    Console.printLine(same(i8s(-1), i8s(-1)).show().concat(" ").concat(same((u8s(1), u8s(2)), (u8s(1), u8s(3))).show()).concat(" ").concat(same(f32s(2.5), f32s(2.5)).show()))
+    Console.printLine(same(i8s(-1), i8s(-1)).show().concat(" ").concat(same((u8s(1), u8s(2)), (u8s(1), u8s(3))).show()))
     Console.printLine(orElse(wrap(p.second), 9).show().concat(" ").concat(orElse(wrap(most()), 0).show()))
     let t = tiny(-1, 5)
     Console.printLine(t.first.show().concat(" ").concat(t.second.show()).concat(" ").concat(first(pairUp(-2, 3)).show()))

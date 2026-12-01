@@ -10,7 +10,7 @@ true 41
 abc
 true true
 Just(-3) Just(Tuple(1, 2)) Just(x)
-true false true
+true false
 3 18446744073709551615
 -1 5 -2
 1 18446744073709551615
