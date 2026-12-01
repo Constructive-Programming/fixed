@@ -1,0 +1,38 @@
+// The subset of floats with `Eq` and `Ord` (spec/stdlib.md Rule S4.9.g): `ordered()` is none for a
+// NaN and for -0.0 and keeps the infinities; on the subset `<`, `==` and `compare` are the IEEE
+// comparisons, directly and through a parameter bounded by `Ord`; arithmetic is on `value`.
+use std.io.Console
+
+fn shown(o: is Optional of (Ordered of f64)) -> String = o.fold((v) -> v.value.show(), () -> "none")
+
+fn biggest(a: T is Ord, b: T) -> T = if a < b: b else: a
+
+fn value(o: Ordered of f64) -> f64 = o.value
+
+fn sign(a: T is Ord, b: T) -> u64 = a.compare(b).fold(() -> 0, () -> 1, () -> 2)
+
+fn both(x: Ordered of f64, y: Ordered of f64) -> () with Console =
+    Console.printLine((x < y).show())
+    Console.printLine((x == y).show())
+    Console.printLine((x >= x).show())
+    Console.printLine(value(biggest(x, y)).show())
+    Console.printLine(sign(y, x).show())
+    Console.printLine(sign(x, y).show())
+    Console.printLine(sign(x, x).show())
+    Console.printLine((y <= x).show())
+    Console.printLine(shown((value(x) + value(y)).ordered()))
+
+fn small(o: is Optional of (Ordered of f32)) -> String = o.fold((v) -> v.value.show(), () -> "none")
+
+fn report(a: f64, b: f64, nan: f64, negZero: f64, zero: f64, c: f32, d: f32) -> () with Console =
+    Console.printLine(shown(zero.ordered()))
+    Console.printLine(small(c.ordered()))
+    Console.printLine(small(d.ordered()))
+    Console.printLine(small((c / c).ordered()))
+    Console.printLine(shown(a.ordered()))
+    Console.printLine(shown(nan.ordered()))
+    Console.printLine(shown(negZero.ordered()))
+    Console.printLine(shown((1.0 / negZero).ordered()))
+    a.ordered().fold((x) -> b.ordered().fold((y) -> both(x, y), () -> ()), () -> ())
+
+fn main() -> () with Console = report(1.5, 2.5, 0.0 / 0.0, -0.0, 0.0, 0.0, -0.0)

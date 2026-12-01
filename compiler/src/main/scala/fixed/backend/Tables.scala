@@ -187,6 +187,7 @@ private[backend] trait Tables extends Satisfied:
       case (_, Some((ctor, fields))) => productEntry(ctor, fields, member, entryName(t, cap, member))
       case _ if preludeMember        =>
         bodyEntry(t, cap, member, fromPrelude = false).orElse(primitive(symbols.render(t), c, member))
+          .orElse(bodyEntry(t, cap, member, fromPrelude = true))
       case _ => bodyEntry(t, cap, member, fromPrelude = false)
     built.map(e => if positioned(cap, member) then withPosition(e) else e)
       .orElse(Option.when(preludeMember && Tables.unbuilt(member))(""))

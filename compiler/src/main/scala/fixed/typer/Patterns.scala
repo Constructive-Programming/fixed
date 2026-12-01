@@ -102,7 +102,8 @@ object Patterns:
     val start = (s1, Option.empty[Type], false, (List.empty[Trees.BinOp], List.empty[Guards.Earlier], ctx.paths))
     val (s2, result, wrong, _) = m.cases.foldLeft(start) {
       case ((si, first, wrong, (excluded, guarded, paths)), c) =>
-        val (si1, bound) = bind(si, c.pattern, scrutinee)
+        val (sb, bound) = bind(si, c.pattern, scrutinee)
+        val si1 = Floats.patterns(sb, c.pattern, inSubset = false)
         val ci0 = Guards.paths(si1, sc, c.pattern, bound.copy(paths = paths))
         val earlier = Guards.premises(si1, guarded, c.pattern, scrutinee)
         val (ci, literal) = premises(c.pattern, m.scrutinee, excluded, ci0.copy(facts = earlier ++ ci0.facts))

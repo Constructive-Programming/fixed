@@ -198,7 +198,7 @@ cap Between(min: N is Ord, max: N) of N:
 // =========================================================================
 
 type Port = u16 + between(1, 65535)
-type Percentage = f64 + between(0.0, 100.0)
+type Percentage = u8 + between(0, 100)       // a float has no order (spec/stdlib.md §4.9)
 type Username = String + minLength(3) + maxLength(32)
 type EvenNumber = i64 + multipleOf(2)
 

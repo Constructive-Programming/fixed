@@ -175,6 +175,14 @@ cap Float:
     fn ieeeLt(other: Self) -> bool
     fn ieeeLe(other: Self) -> bool
     fn isNaN -> bool
+    fn ordered -> is Optional of (Ordered of Self)
+
+// The subset of a float type that has `Eq` and `Ord` (spec/stdlib.md Rule S4.9.g): no NaN, no
+// negative zero; the infinities stay. `x.ordered()` is the one way in; arithmetic is on `value`, a
+// plain float, which enters again through `ordered`. On the subset the IEEE comparisons are exact
+// and total, so the laws hold.
+data Ordered of (F is Float):
+    Ordered(value: F)
 
 // The least and greatest value of an integer type (`u64.max`, spec/stdlib.md §4.9). The compiler
 // provides them on the integer types.
@@ -386,6 +394,15 @@ u32 satisfies Parseable
 u64 satisfies Parseable
 f32 satisfies Parseable
 f64 satisfies Parseable
-f32 satisfies Float
-f64 satisfies Float
+f32 satisfies Float:
+    fn ordered = if self.isNaN() || self.ieeeEq(0.0) && (1.0 / self).ieeeLt(0.0): Optional.none else: Optional.some(Ordered.Ordered(self))
+f64 satisfies Float:
+    fn ordered = if self.isNaN() || self.ieeeEq(0.0) && (1.0 / self).ieeeLt(0.0): Optional.none else: Optional.some(Ordered.Ordered(self))
+Ordered satisfies Eq:
+    fn eq(other: Ordered of F) = self.value.ieeeEq(other.value)
+Ordered satisfies PartialOrd:
+    fn lt(other: Ordered of F) = self.value.ieeeLt(other.value)
+    fn le(other: Ordered of F) = self.value.ieeeLe(other.value)
+Ordered satisfies Ord:
+    fn compare(other: Ordered of F) = if self.value.ieeeLt(other.value): Order.Less else: if self.value.ieeeEq(other.value): Order.Equal else: Order.Greater
 String satisfies Text

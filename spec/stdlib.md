@@ -4,6 +4,8 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-01
 
+**Changes from v0.3.7, third part.** Rule S4.9.g (owner's decision of 2026-11-27, "Equality", items 2, 6 and 8): the subset of floats with `Eq` and `Ord`, the prelude's `Ordered`, entered by `ordered()` (`T033` otherwise); `==` and `<` on a plain float are type errors that name the members to use.
+
 **Changes from v0.3.7, second part.** §4.9 (owner's decision of 2026-11-27, "Equality", items 7 and 8): `Numeric` extends nothing; the integer types satisfy `Ord`, the float types `Numeric` and the new `Float` only (Rule S4.9.f).
 
 **Changes from v0.3.7.** §4.7, §4.8: the ladder of equality and order (owner's decision of 2026-11-27, "Equality", item 1): `PartialOrd extends Eq` holds `<`, `<=`, `>`, `>=` and the laws of a partial order, `Ord extends PartialOrd` adds `compare` and totality; the laws are props of the capabilities, premises of the prover where a bound has them, discharged by each satisfaction.
@@ -47,6 +49,7 @@ It does **not** specify:
 | `PartialOrd`  | cap  | `<`/`<=`/`>`/`>=` operator support and the laws of a partial order, extends `Eq` (§4.8) |
 | `Ord`         | cap  | `compare` and totality, extends `PartialOrd` (§4.8)                     |
 | `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support; arithmetic only, extends nothing (§4.9) |
+| `Ordered`     | data | The subset of `f32` or `f64` with `Eq` and `Ord`: no NaN, no `-0.0`; built by `ordered()` (Rule S4.9.g) |
 | `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f) |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
@@ -282,7 +285,7 @@ A satisfaction of `Ord` writes `compare`, and its `lt` and `le` are `compare` re
 
 **Rule S4.8.a (The laws).** The props of `PartialOrd` and `Ord` are the laws of the order (owner's decision of 2026-11-27, items 1 and 5). A prop is proved once, for every type: where a prop's `Self` or one of its binders is of a type that satisfies `PartialOrd` or `Ord` (a type parameter, a bound, a data type whose order is derived), the static prover takes the laws of those capabilities, read at that type, as premises with the status `proved` (`spec/properties.md` Rule P7.2), and a proof that uses one rests on it, named `PartialOrd.transitive[N]`. Each satisfaction discharges the laws once:
 
-1. The order of a primitive type and of `String`, which the compiler provides, and a derived order of a data type, which is lexicographic over fields that discharge their own, hold the laws by construction *(author's choice)*.
+1. The order of a primitive type and of `String`, which the compiler provides, the prelude's `Ordered` (Rule S4.9.g), and a derived order of a data type, which is lexicographic over fields that discharge their own, hold the laws by construction *(author's choice)*.
 2. A data type whose `eq`, `lt`, `le` or `compare` a `satisfies` block of the program writes, in a satisfaction of any capability that reaches `Eq` (`Ord`, a program's capability that extends it), discharges the laws of each of `PartialOrd` and `Ord` it satisfies as props of its own, `T.PartialOrd.reflexive` … `T.Ord.total`, each read with `Self` as `T` and reported at that block. The prover tries them like any prop; one it neither proves nor refutes is `assumed`, and `props.lock` writes it so: declaring the satisfaction is the assumption *(author's choice; open for the owner)*. One it refutes is `error[E102]`, as for any prop. Such a type offers no laws as premises: its props are its own; neither does a type whose derived order rests on such a type, at any depth of its fields and arguments (`Wrap(r: Rev)`). A law of a bound counts as `proved` in a proof that uses it: the assumption, where there is one, is recorded once, at the satisfaction. `Eq` alone has no laws (item 1 names none).
 
 `==` and `!=`, and `<` and `<=` with `>` and `>=` as their operands swapped, are uninterpreted predicates of a type in the prover (`spec/properties.md` Rule P7.2.a), so that a law of `<=` speaks of `>=` too. No law relates `<` to `<=` *(open for the owner)*.
@@ -353,7 +356,27 @@ pub cap Float:
     fn isNaN -> bool
 ```
 
-The capability's name `Float` is the author's *(author's choice)*.
+The capability's name `Float` is the author's *(author's choice)*. `==`, `!=`, `<`, `<=`, `>` and `>=` on a plain `f32` or `f64` are type errors that name these members:
+
+```text
+error[T010]: `==` on f64: f64 does not satisfy Eq
+  hint: compare a float by name: `a.ieeeEq(b)`, `a.ieeeLt(b)`, `a.ieeeLe(b)`, `a.isNaN()`; `a.ordered()` enters the subset that has `Eq` and `Ord`
+```
+
+A member on a float literal whose type is not yet known (`(1.5).isNaN()`) is not found: the literal has `Numeric`'s members until its type is solved *(a limit of the typer)*.
+
+**Rule S4.9.g (The subset with `Eq` and `Ord`).** The subset of `f32` and `f64` that has `Eq` excludes NaN and negative zero and keeps the infinities (owner's decision of 2026-11-27, "Equality", item 2). On it the IEEE comparisons are exact and total, so the laws of §4.8 hold and substitution holds. It is the prelude's data type `Ordered`, whose satisfactions of `Eq`, `PartialOrd` and `Ord` are the IEEE comparisons:
+
+```fixed
+pub data Ordered of (F is Float):
+    Ordered(value: F)
+
+pub cap Float:
+    …
+    fn ordered -> is Optional of (Ordered of Self)   // none for NaN and -0.0
+```
+
+`x.ordered()` is the checked conversion into it, the only way in: `Ordered.Ordered(v)` outside the prelude, called or named as a value, and a `satisfies` mapping `Ordered as c` of a program's capability are `error[T033]: an Ordered is built by ordered() alone, which excludes NaN and -0.0`, since a value built otherwise could break the laws the prover takes as premises. A pattern reads it (`Ordered.Ordered(v)`), and a float literal pattern is allowed there and nowhere else (`spec/pattern_matching.md` §3, `E098`). The subset is not closed under arithmetic: it has none of its own; arithmetic is on `value`, a plain float, which enters the subset again through `ordered()` *(author's choice: the decision's "a result is a plain float" read as no `Numeric` on the subset)*. The language's refinements (`spec/type_system.md` §6.3) carry no satisfactions and are built on integer parameters only, so the subset is a data type of one field, a box per value *(author's choice; the name `Ordered` is the author's)*. Its laws are offered as premises like those of a derived order (Rule S4.8.a): `T033` makes them hold by construction.
 
 **Rule S4.9.a (Limits of an integer type).** The least and greatest value of each integer type are static members of a capability that the integer types satisfy, the compiler providing the values:
 

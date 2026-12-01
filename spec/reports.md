@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.22
+**Status:** Draft v0.2.23
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-11-30
+**Last revised:** 2026-12-01
+
+**Changes from v0.2.22.** Rule RP5.5: `T033` (class 6), a value of the float subset `Ordered` built other than by `ordered()`, and `E098` (class 9), a float literal pattern on a plain float (`spec/stdlib.md` Rule S4.9.g, `spec/pattern_matching.md` §3).
 
 **Changes from v0.2.21.** Rule RP5.5: the compiler reports `W060`, a declaration that hides a prelude name (`spec/type_system.md` Rule 4.3.a); the number has that one meaning.
 
@@ -305,10 +307,10 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `3` | scan error | package compile: scanner | `E001`–`E009` |
 | `4` | parse error | package compile: parser | `P001`–`P099` |
 | `5` | name error | package compile: namer and typer | `T001`, `T003`, `T004`; `E063`, `E067` (a name that several members answer to, and the arguments do not choose between them, `spec/type_system.md` Rule 6.2.b) |
-| `6` | type error | package compile: typer | `T002`, `T006`, `T007`, `T008`, `T010`, `T014`, `T022`, `T023`, `T024`, `T025`, `T027`, `T028`, `T029`, `T031`, `T032`; `E062`, `E065`, `E066`, `E068` (two bodies for one member of a type, whose equivalence is not proved, Rule 6.2.c), `E069` (a merge item or an equivalence that cannot hold, Rules 6.2.g, 6.2.h). `T013` is retired (2026-11-27) with the diamond rule; the number is never reused |
+| `6` | type error | package compile: typer | `T002`, `T006`, `T007`, `T008`, `T010`, `T014`, `T022`, `T023`, `T024`, `T025`, `T027`, `T028`, `T029`, `T031`, `T032`, `T033` (an `Ordered` built other than by `ordered()`, `spec/stdlib.md` Rule S4.9.g); `E062`, `E065`, `E066`, `E068` (two bodies for one member of a type, whose equivalence is not proved, Rule 6.2.c), `E069` (a merge item or an equivalence that cannot hold, Rules 6.2.g, 6.2.h). `T013` is retired (2026-11-27) with the diamond rule; the number is never reused |
 | `7` | ambiguous satisfaction | package compile: typer (`spec/type_system.md` Rule 8.4.b) | `E061`; `T011` |
 | `8` | effect error | package compile: typer (effect inference) | `E080`, `E084`, `E093`; `T009`, `T016`, `T018`, `T019` |
-| `9` | pattern error | package compile: typer | `E090`, `E091`, `E094`, `E095`; `T020` |
+| `9` | pattern error | package compile: typer | `E090`, `E091`, `E094`, `E095`, `E098` (a float literal pattern on a plain float, `spec/pattern_matching.md` §3); `T020` |
 | `10` | malformed prop | package compile: typer and static prover | `E100`, `E103` (an integer operation or a call of a prop body not shown free of `Overflow` or `DivideByZero`, `spec/properties.md` Rule P4.2). `E105`, an override that does not imply its parent, is retired (2026-11-30, `spec/properties.md` Rule P10.3); the number is never reused. `E104` is retired (2026-11-27): props never conflict (`spec/properties.md` Rule P10.2); the number is never reused |
 | `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established); `E108` (a type passed to a merging bound without a proved or assumed equivalence, `spec/type_system.md` Rule 6.2.g) |
 | `12` | quantity error | package compile: quantity inference | `E070`, `E072`, `E083` |

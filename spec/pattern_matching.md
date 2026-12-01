@@ -1,8 +1,10 @@
 # Fixed Pattern Matching
 
-**Status:** Draft v0.3.4
+**Status:** Draft v0.3.5
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
-**Last revised:** 2026-11-24
+**Last revised:** 2026-12-01
+
+**Changes from v0.3.4.** §3, `FLOAT_LITERAL` (owner's decision of 2026-11-27, "Equality", item 6, "A"): a float literal pattern is allowed on the subset of floats that has `Eq` only, as the field of `Ordered.Ordered(…)` (`spec/stdlib.md` Rule S4.9.g); on a plain `f32` or `f64` it is `error[E098]`.
 
 **Changes from v0.3.3.** Statements of what the compiler has built move to `docs/plans/implementation-plan.md`, the one record of the state of the implementation. Each section that had one points to its plan item. Decisions of the owner, and deviations the owner has still to confirm, stay. No rule changes.
 
@@ -63,7 +65,7 @@ A binder shadows enclosing-scope names of the same identifier inside the case bo
 | Literal | Matches |
 |---|---|
 | `INT_LITERAL` | A numeric value equal to the literal. Type inferred from the scrutinee. |
-| `FLOAT_LITERAL` | A floating-point value equal to the literal. Equality is bitwise, not algebraic — `0.0` does not match `-0.0` and `NaN` does not match `NaN`. |
+| `FLOAT_LITERAL` | Allowed on the subset of floats that has `Eq` only: the field of an `Ordered.Ordered(…)` or `Ordered { value: … }` pattern (`spec/stdlib.md` Rule S4.9.g), where it matches the value equal to the literal; the subset holds no NaN and no `-0.0`. On a plain `f32` or `f64`, in a `match` case, it is `error[E098]: a float literal pattern on a plain f64: match the value of ordered()` (owner's decision of 2026-11-27, "Equality", item 6); a literal in a `let` or other binding pattern is refused by the backend as before (`B005`). The backend does not compile a float literal pattern yet (`B005`). |
 | `STRING_LITERAL` | A string value equal to the literal. |
 | `CHAR_LITERAL` | A character value equal to the literal. |
 | `BOOL_LITERAL` | `true` or `false`. |

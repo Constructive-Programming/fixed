@@ -375,7 +375,9 @@ object Typer:
 
         /** `==` and `!=` are `Eq.eq`; `<`, `<=`, `>` and `>=` are `PartialOrd`'s (`spec/stdlib.md` §4.7, §4.8). */
         val cap = s2.symbols.prelude.get(if t.op == Eq || t.op == Neq then "Eq" else "PartialOrd")
-        (cap.fold(s2)(c => requireBound(s2, BoundCheck(l, c, t.op.symbol, t.span, ctx.owner))), bool)
+        s2.unifier.resolve(l) match
+          case Type.PrimType(f @ ("f32" | "f64")) => (Floats.byName(s2, t, f, cap.fold("Eq")(s2.symbols(_).name)), bool)
+          case _ => (cap.fold(s2)(c => requireBound(s2, BoundCheck(l, c, t.op.symbol, t.span, ctx.owner))), bool)
       case And | Or =>
         val (s1, _) = typedExpr(s, t.lhs, Proto.ExpectedType(bool))
         val (s2, _) = typedExpr(s1, t.rhs, Proto.ExpectedType(bool))(using PropTyper.rightOperand(t))
@@ -752,10 +754,11 @@ object Typer:
   /** `T.m(args)` / `T.m`: an effect operation, a data constructor or derived `unfold`, a capability's
     * constructor, or a static member of a data type, type parameter or capability.
     */
-  private def typedStaticCall(s: TyperState, t: Trees.StaticCall, pt: Proto)(using ctx: Context): (TyperState, Type) =
+  private def typedStaticCall(s0: TyperState, t: Trees.StaticCall, pt: Proto)(using ctx: Context): (TyperState, Type) =
     ctx.lookup(t.qualifier) match
-      case None        => (s.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}"), Type.NeverType)
+      case None        => (s0.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}"), Type.NeverType)
       case Some(owner) =>
+        val s = Floats.built(s0, t.span, Some(owner))
         val layer = pt.expected.map(s.unifier.resolve).collect { case l: Type.Layer => l }
         val resolved = if s.symbols(owner).kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
         val several = if resolved.isEmpty then Members.staticCandidates(s, owner, t.method) else Nil

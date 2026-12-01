@@ -77,8 +77,8 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
       typedUnit(code).diags.map(d => (d.code, d.message)),
       List(
         (DiagCode.T022, "`<` on a value of type N needs the bound `PartialOrd`"),
-        (DiagCode.T010, "f64 does not satisfy Eq"),
-        (DiagCode.T010, "f32 does not satisfy PartialOrd"),
+        (DiagCode.T010, "`==` on f64: f64 does not satisfy Eq"),
+        (DiagCode.T010, "`<=` on f32: f32 does not satisfy PartialOrd"),
         (DiagCode.T010, "W does not satisfy Eq")
       )
     )

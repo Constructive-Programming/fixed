@@ -90,8 +90,9 @@ object Declarations:
       else if seen(name) then (si.error(DiagCode.T014, m.span, s"$name is mapped more than once"), seen)
       else
         val si1 = m match
-          case c: Trees.ConstructorMapping => constructor(si, d.typeName, c, requirements(name))
-          case _                           => si
+          case c: Trees.ConstructorMapping =>
+            constructor(Floats.built(si, c.span, si.symbols.dataNamed(d.typeName)), d.typeName, c, requirements(name))
+          case _ => si
         (si1, seen + name)
     }
     val written = d.mappings.collect { case fn: Trees.StaticMethod if fn.body.isDefined => fn.name }

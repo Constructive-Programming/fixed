@@ -946,10 +946,13 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val shown = ds.map(fixed.util.Reporter(SourceFile.fromString("prelude_problem.fixed", src)).format)
     assert(shown.exists(_.startsWith(s"stdlib/prelude.fixed:$line:5: error[B005]: values of type is Optional")), shown)
 
-  test("a float literal pattern is B005 at the literal: its equality is bitwise, which the backend does not build"):
-    val src = "fn f(x: f64) -> u64 = match x:\n    0.5 => 1\n    _ => 2\nfn main() -> u64 = f(0.5)\n"
+  test(
+    "a float literal pattern in Ordered.Ordered is B005 at the literal: the backend does not build it"
+  ):
+    val src = "fn f(o: Ordered of f64) -> u64 = match o:\n    Ordered.Ordered(0.5) => 1\n    _ => 2\n" +
+      "fn g(x: f64) -> u64 = x.ordered().fold((o) -> f(o), () -> 3)\nfn main() -> u64 = g(0.5)\n"
     val ds = lowered("float_literal", src).fold(identity, _ => fail("lowered"))
-    assertEquals(ds.map(d => (d.code, d.span.start)), List((DiagCode.B005, src.indexOf("0.5 =>"))))
+    assertEquals(ds.map(d => (d.code, d.span.start)), List((DiagCode.B005, src.indexOf("0.5)"))))
 
   test("a literal in a `let` pattern is B005, not a binding that ignores it"):
     val src = "fn f(p: (u64, u64)) -> u64 =\n    let (0, b) = p\n    b\nfn main() -> u64 = f((7, 3))\n"
