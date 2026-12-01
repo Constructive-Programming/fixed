@@ -22,19 +22,20 @@ object Declarations:
     }
 
   /** The items of a block written on capability reference `t` (Rule 6.2.f): each names a member of
-    * the capability (`T001`), the short form `-> n` one with one member (`T001`), and no member is
-    * named twice (`T003`).
+    * the capability (`T001`), the short form `-> n` one with one instance method, its own or inherited (`T001`), and
+    * no member is named twice (`T003`).
     */
   def block(s: TyperState, t: Type): TyperState =
     t match
       case r @ Type.CapRef(cap, _) if !r.names.isEmpty =>
         val members = s.members.names(cap)
+        val methods = s.members.names(cap, Some(SymKind.Method))
         val name = s.symbols(cap).name
         r.names.items.foldLeft((s, Set.empty[String])) { case ((si, seen), item) =>
-          item.target(members) match
+          item.target(methods) match
             case None =>
-              val msg =
-                s"`-> ${item.rename.getOrElse("")}` renames the one member of a capability, and $name has ${members.size}"
+              val msg = s"`-> ${item.rename.getOrElse("")}` renames the one instance method of a capability, and " +
+                s"$name has ${methods.size}"
               (si.error(DiagCode.T001, item.span, msg), seen)
             case Some(m) if !members(m) => (si.error(DiagCode.T001, item.span, s"`$m` is not a member of $name"), seen)
             case Some(m) if seen(m) => (si.error(DiagCode.T003, item.span, s"`$m` is named twice in this block"), seen)

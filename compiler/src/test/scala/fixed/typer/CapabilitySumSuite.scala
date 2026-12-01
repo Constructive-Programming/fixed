@@ -337,7 +337,7 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
       "{TaskQueue -> one}",
       "-> one",
       DiagCode.T001,
-      "`-> one` renames the one member of a capability, and TaskQueue has 3"
+      "`-> one` renames the one instance method of a capability, and TaskQueue has 3"
     )
     check("{TaskQueue push -> a, -push}", "-push", DiagCode.T003, "`push` is named twice in this block")
     val twice = blockCaps + "fn f(x: is TaskQueue + {TaskQueue -front}) -> u8 = 0\n"
@@ -450,3 +450,17 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
     val both = "cap Q2 extends TaskQueue:\n    fn q -> u8\n" +
       param.replace("N is Stack + {TaskQueue -push}", "N is Stack + {TaskQueue -push} + Q2")
     assertEquals(w062(both), Nil, "another summand keeps the member")
+
+  test("Rule 6.2.f: the short form counts instance methods, own and inherited, not static members"):
+    val made = "cap Made:\n    Self.fn make() -> Self\n    fn value -> u8\n"
+    val ok = made + "fn f(x: is {Made -> v}) -> u8 = x.v()\n"
+    assertEquals(diags(ok), Nil, "`make` is static: `value` is the one instance method")
+    val inExtends = made + "cap Made2 extends {Made -> v}:\n    fn w -> u8\nfn f(x: is Made2) -> u8 = x.v()\n"
+    assertEquals(diags(inExtends), Nil, "the same in an extends block")
+    val two = "cap Base:\n    fn base -> u8\ncap Kid extends Base:\n    fn own -> u8\n" +
+      "fn g(x: is {Kid -> k}) -> u8 = 0\n"
+    assertEquals(
+      diags(two).map(d => (d._1, d._3)),
+      List(DiagCode.T001 -> "`-> k` renames the one instance method of a capability, and Kid has 2"),
+      "an own and an inherited instance method are two"
+    )

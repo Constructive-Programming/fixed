@@ -87,18 +87,20 @@ final case class Names(items: List[Names.Item]):
   /** The merge items of the block. */
   def merges: List[Names.Item] = items.filter(_.merge.nonEmpty)
 
-  /** The name member `m` has through the block, among a summand whose members are named `members`;
+  /** The name member `m` has through the block, on a summand whose instance methods are named `methods`;
     * `None` where it is excluded.
     */
-  def local(m: String, members: Set[String]): Option[String] =
-    renames.find(_.target(members).contains(m)).fold(Some(m))(_.rename)
+  def local(m: String, methods: Set[String]): Option[String] =
+    renames.find(_.target(methods).contains(m)).fold(Some(m))(_.rename)
 
-  /** The members of such a summand that `name` names through the block. */
-  def sources(name: String, members: => Set[String]): List[String] =
+  /** The members, named `members`, of a summand whose instance methods are named `methods`, that `name` names through
+    * the block.
+    */
+  def sources(name: String, members: => Set[String], methods: => Set[String]): List[String] =
     if renames.isEmpty then List(name)
     else
-      val all = members
-      all.filter(local(_, all).contains(name)).toList.sorted
+      val one = methods
+      members.filter(local(_, one).contains(name)).toList.sorted
 
   /** The block as written, after the capability's name. */
   def shown: String = items.map(i =>
@@ -120,9 +122,11 @@ object Names:
       span: fixed.util.Span,
       merge: Option[Merge] = None
   ):
-    /** The member the item names among `members`: its own, or the one member of the short form. */
-    def target(members: Set[String]): Option[String] =
-      member.orElse(members.headOption.filter(_ => members.sizeIs == 1))
+    /** The member the item names: its own, or the one instance method among `methods` of the short form, the
+      * capability's own and its inherited ones, static members not counted.
+      */
+    def target(methods: Set[String]): Option[String] =
+      member.orElse(methods.headOption.filter(_ => methods.sizeIs == 1))
 
   given none: Names = Names(Nil)
 

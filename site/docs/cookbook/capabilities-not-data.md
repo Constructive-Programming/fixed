@@ -106,7 +106,8 @@ passes where a `TaskQueue` is wanted. A qualified call still reaches a
 hidden member, `TaskQueue.front(x)`, with `warning[W062]`: drop the
 exclusion, or drop the call. A block may stand wherever a sum
 does: in `extends`, and in a `type` alias. For a capability with one
-member, `{One -> single}` renames it. A child capability that declares a member of its
+instance method, own or inherited (static members do not count),
+`{One -> single}` renames it. A child capability that declares a member of its
 parent's name with the same signature restates it, and the two are one
 member.
 

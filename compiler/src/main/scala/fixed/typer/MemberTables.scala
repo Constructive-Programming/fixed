@@ -70,8 +70,8 @@ object MemberTables:
       methods(symbols, c).map(m => m.name -> MemberEntry(c, w, m)).toList
     ) {
       (r, inner) =>
-        val members = inner.map(_._1).toSet
-        inner.flatMap((n, e) => r.names.local(n, members).map(_ -> e))
+        val methods = inner.collect { case (n, e) if e.member.kind == SymKind.Method => n }.toSet
+        inner.flatMap((n, e) => r.names.local(n, methods).map(_ -> e))
     }
 
   /** Over `cap`'s chain depth first: `here` at each capability (with its arguments in terms of the

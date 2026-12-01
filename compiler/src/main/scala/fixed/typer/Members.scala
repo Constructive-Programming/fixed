@@ -77,10 +77,12 @@ object Members:
       case b: Type.CapRef if s.members.closure(b.sym).contains(cap.toInt) => b
     }
     val kept = summands.map { b =>
-      val all = s.members.names(b.sym)
+      val methods = s.members.names(b.sym, Some(SymKind.Method))
       val names =
-        all.filter(n => s.members.lookup(b.sym, SymKind.Method, n).exists(e => s.members.identity(e.member.id) == id))
-      (b, names.toList.sorted, names.exists(b.names.local(_, all).isDefined))
+        methods.filter(n =>
+          s.members.lookup(b.sym, SymKind.Method, n).exists(e => s.members.identity(e.member.id) == id)
+        )
+      (b, names.toList.sorted, names.exists(b.names.local(_, methods).isDefined))
     }
     kept.find(!_._3).filter(_ => !kept.exists(_._3)).map((b, names, _) =>
       b.sym -> names.headOption.getOrElse(s.symbols(member).name)
@@ -306,9 +308,10 @@ object Members:
 
     /** A block on the summand renames or excludes what its members are called here (Rule 6.2.f). */
     val found = summands.flatMap { r =>
-      r.names.sources(name, s.members.names(r.sym)).flatMap(s.members.lookup(r.sym, kind, _)).map(e =>
-        e -> Reach(e.cap, e.written, r.sym, r.args)
-      )
+      r.names.sources(name, s.members.names(r.sym), s.members.names(r.sym, Some(SymKind.Method)))
+        .flatMap(s.members.lookup(r.sym, kind, _)).map(e =>
+          e -> Reach(e.cap, e.written, r.sym, r.args)
+        )
     }
     val visible = if s.inPrelude then found.filter((e, _) => s.symbols(e.cap).owner == SymbolId.Prelude) else found
     def instantiation(r: Reach) = arguments(s, r, recvArgs, partOverride)
