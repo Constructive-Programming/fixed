@@ -1325,6 +1325,16 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    transitivity, `a == b implies (a <= c) == (b <= c)` is a theorem. The `E109` "it has an
    order" is removed. The choices not taken: a prop written per member of the order, and the
    refusal as built. Not built.
+6. *`Substitutive` of a bound, where the program declares a `Substitutive` type* ("A"): the
+   check of the readers is extended, and then the premise is always offered. Today the premise
+   `a == b implies f(a) == f(b)` at a bound `N is Substitutive` is withheld in every unit in
+   which some type declares its `Eq` and satisfies `Substitutive`, because the check (`E109`)
+   covers the functions the program writes and not the members the compiler derives. With the
+   choice, on such a type every derived reader of the structure (a field accessor, `fold`,
+   `map`, `show`, a pattern match) needs the substitution prop or goes through a view, as a
+   written reader does, and the guard is removed: the bound is an honest premise at every
+   type, as item 5 of the decision of 2026-11-27 intends. The choices not taken: the guard as
+   built, and a check of public members only once `pub` exists. Not built.
 
 ### Built (2026-12-01, commits `057108b` to `0d2375a`): invariants checked where a value is built
 
