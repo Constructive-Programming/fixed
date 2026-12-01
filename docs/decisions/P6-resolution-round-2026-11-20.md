@@ -1252,3 +1252,45 @@ every package, without knowledge of the whole program. The choices not taken: th
 the prop `open` (one unproved site in any package would void the invariant for all), and a
 runtime check with an effect in the row (props have quantity 0 and may quantify, so many
 cannot run).
+
+### Built (2026-12-01, commits `8e29b71` to `fbd2e1d`): equality, order, `Substitutive`, floats
+
+The eight items of "Equality" (2026-11-27), `BigDecimal` in the ladder, and the `checked…`
+members of `Numeric`. Verified by the coordinator: `sbt check test` 941 tests, 927 pass, 0
+fail, 14 skipped (8 GPU, 6 wasm); CodeScene 10 on every touched source; own probes of the
+premises (a false claim of substitution for a declared `Eq`, for a type with such a field, for
+a type parameter bounded by `Eq` or by `Ord` alone, and a false converse for a type of two
+variants: all stay open), of the float rules, and of the `checked…` members at run time.
+
+- *The ladder.* `PartialOrd extends Eq` has `lt` and `le` (the operators; `>` and `>=` swap the
+  operands) and the props `reflexive`, `transitive`, `antisymmetric`; `Ord extends PartialOrd`
+  has `compare` and the prop `total`. The laws are premises at a type parameter or bound, at
+  `Self`, and at a data type whose order is derived and rests on no declared order.
+- *`Numeric`* extends nothing. The integer types satisfy `Ord`; `f32` and `f64` satisfy
+  `Numeric` and `cap Float` (`ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN`, `ordered`). `==` or `<` on a
+  plain float is `T010` with a hint that names the members.
+- *The subset of floats* is the prelude's `data Ordered of (F is Float)`, built by `ordered()`
+  alone (`T033` otherwise): `none` for NaN and negative zero. A float literal pattern on a
+  plain float is `E098`. *(The names `Float` and `Ordered` are the author's.)*
+- *`Substitutive`* is derived with `Eq` where every field has it, replaces `Merges.structural`,
+  and is a premise that reads `a == b` as identity. A declared one is checked after the prover:
+  `E109` names each reader of the structure without a prop of its substitution. The body of a
+  written `eq` is a premise, so the prop of one function's substitution can be proved.
+- *Patterns.* `W063` for a constructor pattern with a literal against a declared `Eq`.
+- *`checked…`* members: each primitive has a prelude satisfaction of `Numeric` with bodies on
+  `arithmeticOrNone`; a primitive's table entry falls back to the prelude's body.
+- *`BigDecimal`* satisfies `PartialOrd`, `Ord` and `Substitutive`; `Json.Number`'s bound is
+  `is Decimal + Show + Eq + Ord + Substitutive`. No law is a premise at `BigDecimal` until the
+  constructor sites are checked.
+
+Not built: `using` (no grammar), so no site loses `Substitutive` by another `Eq`; `pub`, so
+every reader of a declared-`Substitutive` type counts as public; float literal patterns in the
+backend (`B005`); the bodies of `lt`, `le` and `compare` as premises.
+
+Choices the agent made that are the owner's, open: (1) a declared order whose laws the prover
+leaves open is recorded `assumed` without an `assume` in the program, and today every declared
+law is left open; (2) `Substitutive` at a bound is withheld where the unit declares one; (3) a
+declared `Substitutive` on a type with an order is refused; (4) `Eq` has no laws; (5) no law
+relates `<` to `<=`; (6) the laws at `BigDecimal` after the constructor checks. Found by the
+coordinator: a type that declares its `Eq` still derives its order from its structure
+(`Mod.Ord.total` is in the lock of a program that wrote no order).
