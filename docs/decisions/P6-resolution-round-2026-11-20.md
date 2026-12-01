@@ -1319,6 +1319,12 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    `a < b == (a <= b && !(a == b))`, under the regime of item 1. A satisfaction whose `lt` and
    `le` disagree is refuted. The choices not taken: `le` as the one member with `lt` derived
    from it, and no law. Not built.
+5. *`Substitutive` on a type that declares its `Eq` and writes an order* ("A") needs no prop
+   of its own for the order: it follows from the laws. `PartialOrd` gets the prop `compatible`,
+   `a == b implies a <= b`, the direction that antisymmetry does not give; with it and
+   transitivity, `a == b implies (a <= c) == (b <= c)` is a theorem. The `E109` "it has an
+   order" is removed. The choices not taken: a prop written per member of the order, and the
+   refusal as built. Not built.
 
 ### Built (2026-12-01, commits `057108b` to `0d2375a`): invariants checked where a value is built
 
