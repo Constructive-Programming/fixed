@@ -297,7 +297,7 @@ class WitnessSuite extends munit.FunSuite:
     assertEquals(out, "250\n250\n-4\n-4\n1.75\n1.75\n")
     leakFree(counts)
     assert("call \\S+ @\"fx_u_u8\\.add\"".r.findFirstIn(ir).isEmpty, ir)
-    assert(ir.contains("@\"fx_t_u8:Numeric\" = private unnamed_addr constant [18 x %fx.codes]"), ir)
+    assert(ir.contains("@\"fx_t_u8:Numeric\" = private unnamed_addr constant [24 x %fx.codes]"), ir)
 
   test("Eq, lt, le, ieeeLe, fromI64 and negate at primitive types, and String's Eq, Concat and Show, through tables"):
     val lower = Lower(unit)
@@ -514,7 +514,8 @@ class WitnessSuite extends munit.FunSuite:
       order("Numeric"),
       List("fromI64", "add", "sub", "mul", "div", "rem", "negate") ++
         List("Add", "Sub", "Mul", "Negate", "Div", "Rem").map("wrapping" + _) ++
-        List("Add", "Sub", "Mul", "Negate", "Div").map("saturating" + _)
+        List("Add", "Sub", "Mul", "Negate", "Div").map("saturating" + _) ++
+        List("Add", "Sub", "Mul", "Negate", "Div", "Rem").map("checked" + _)
     )
     assertEquals(order("Ord"), List("compare", "lt", "le", "eq"))
     assertEquals(order("Optional"), List("some", "none", "fold", "map", "foldRight", "find"))

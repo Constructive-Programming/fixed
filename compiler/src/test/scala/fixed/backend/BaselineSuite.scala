@@ -44,7 +44,8 @@ class BaselineSuite extends munit.FunSuite:
     * them lowers a function per instance any more. A change in either is a change in what is
     * measured. A fused site ([[Fusion]]) calls none of its `unfold`, `map` and `fold`: `01_basics`
     * reaches `fibIter` and its `Nat` pair, not fused because its step's `k - 1` on `N` performs
-    * `Overflow` (`spec/effects.md` Rule E3.6.c; Rule 7.4.b.1, condition 4); `printFibs`' pair is
+    * `Overflow` (`spec/effects.md` Rule E3.6.c; Rule 7.4.b.1, condition 4), and `arithmeticOrNone`, which the
+    * `checked…` entries of its table of `Numeric` call (`spec/stdlib.md` §4.9); `printFibs`' pair is
     * fused. `04_json` does not reach the `Nat` pair of the prelude's `repeatStr`; `nat_loop` and
     * `list_pipeline` reach no `Nat` pair. In `records`
     * and `fail_chain` the function folding its parameter is inlined at its call, whose argument is
@@ -55,7 +56,7 @@ class BaselineSuite extends munit.FunSuite:
     * `show` of `ParseError`, the error of its `parse`.
     */
   private val programs = List(
-    "examples/01_basics" -> 3,
+    "examples/01_basics" -> 4,
     "examples/03_option_result" -> 2,
     /** `04_json` declares its own `Json`; the prelude's `satisfies` bodies fill its list tables. */
     "examples/04_json" -> 10,

@@ -1,0 +1,32 @@
+// The `checked…` members of `Numeric` (spec/stdlib.md §4.9): the value, or `none` where the
+// operation would perform `Overflow` or `DivideByZero`, directly and through a table; a float
+// performs neither, so its result is always `some` (`1.5 / 0.0` is `inf`).
+use std.io.Console
+
+fn g(a: N is Numeric, b: N) -> bool = a.checkedMul(b).fold((_) -> true, () -> false)
+
+fn s8(o: is Optional of i8) -> String = o.fold((v) -> v.show(), () -> "none")
+
+fn sf(o: is Optional of f64) -> String = o.fold((v) -> v.show(), () -> "none")
+
+fn f(a: i8, b: i8, x: f64) -> () with Console =
+    Console.printLine(s8(a.checkedAdd(b)))
+    Console.printLine(s8(a.checkedSub(b)))
+    Console.printLine(s8(a.checkedMul(b)))
+    Console.printLine(s8(a.checkedNegate()))
+    Console.printLine(s8(a.checkedDiv(b)))
+    Console.printLine(s8(a.checkedRem(b)))
+    Console.printLine(g(a, b).show())
+    Console.printLine(sf(x.checkedDiv(0.0)))
+    Console.printLine(g(x, x).show())
+
+fn unsigned(a: u8, b: u8) -> () with Console =
+    Console.printLine(a.checkedNegate().fold((v) -> v.show(), () -> "none"))
+    Console.printLine(b.checkedNegate().fold((v) -> v.show(), () -> "none"))
+    Console.printLine(a.checkedSub(b).fold((v) -> v.show(), () -> "none"))
+
+fn main() -> () with Console =
+    f(100, 50, 1.5)
+    f(-128, -1, 2.0)
+    f(7, 0, 3.0)
+    unsigned(0, 5)

@@ -159,8 +159,7 @@ cap Numeric:
     fn rem(other: Self) -> Self with Arithmetic
     fn negate -> Self with Overflow
     // Members without `Overflow` (spec/effects.md Rule E3.6.i); the compiler provides them on the
-    // primitive types. The `checked…` members wait for the backend to compile default bodies;
-    // `arithmeticOrNone` gives the same value.
+    // primitive types.
     fn wrappingAdd(other: Self) -> Self
     fn wrappingSub(other: Self) -> Self
     fn wrappingMul(other: Self) -> Self
@@ -172,6 +171,14 @@ cap Numeric:
     fn saturatingMul(other: Self) -> Self
     fn saturatingNegate -> Self
     fn saturatingDiv(other: Self) -> Self with DivideByZero
+    // The operation's value, or `none` where it would perform `Overflow` or `DivideByZero`
+    // (spec/stdlib.md §4.9): the prelude's bodies on the primitive types below.
+    fn checkedAdd(other: Self) -> is Optional of Self
+    fn checkedSub(other: Self) -> is Optional of Self
+    fn checkedMul(other: Self) -> is Optional of Self
+    fn checkedNegate -> is Optional of Self
+    fn checkedDiv(other: Self) -> is Optional of Self
+    fn checkedRem(other: Self) -> is Optional of Self
 
 // The IEEE 754 comparisons of `f32` and `f64` (spec/stdlib.md Rule S4.9.f): members without laws,
 // since a float has no `Eq` and no order (owner's decision of 2026-11-27, "Equality", item 8). The
@@ -394,6 +401,76 @@ bool satisfies Substitutive
 char satisfies Substitutive
 String satisfies Substitutive
 Ordered satisfies Substitutive
+i8 satisfies Numeric:
+    fn checkedAdd(other: i8) = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: i8) = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: i8) = arithmeticOrNone(() -> self.mul(other))
+    fn checkedNegate = arithmeticOrNone(() -> self.negate)
+    fn checkedDiv(other: i8) = arithmeticOrNone(() -> self.div(other))
+    fn checkedRem(other: i8) = arithmeticOrNone(() -> self.rem(other))
+i16 satisfies Numeric:
+    fn checkedAdd(other: i16) = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: i16) = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: i16) = arithmeticOrNone(() -> self.mul(other))
+    fn checkedNegate = arithmeticOrNone(() -> self.negate)
+    fn checkedDiv(other: i16) = arithmeticOrNone(() -> self.div(other))
+    fn checkedRem(other: i16) = arithmeticOrNone(() -> self.rem(other))
+i32 satisfies Numeric:
+    fn checkedAdd(other: i32) = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: i32) = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: i32) = arithmeticOrNone(() -> self.mul(other))
+    fn checkedNegate = arithmeticOrNone(() -> self.negate)
+    fn checkedDiv(other: i32) = arithmeticOrNone(() -> self.div(other))
+    fn checkedRem(other: i32) = arithmeticOrNone(() -> self.rem(other))
+i64 satisfies Numeric:
+    fn checkedAdd(other: i64) = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: i64) = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: i64) = arithmeticOrNone(() -> self.mul(other))
+    fn checkedNegate = arithmeticOrNone(() -> self.negate)
+    fn checkedDiv(other: i64) = arithmeticOrNone(() -> self.div(other))
+    fn checkedRem(other: i64) = arithmeticOrNone(() -> self.rem(other))
+u8 satisfies Numeric:
+    fn checkedAdd(other: u8) = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: u8) = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: u8) = arithmeticOrNone(() -> self.mul(other))
+    fn checkedNegate = arithmeticOrNone(() -> self.negate)
+    fn checkedDiv(other: u8) = arithmeticOrNone(() -> self.div(other))
+    fn checkedRem(other: u8) = arithmeticOrNone(() -> self.rem(other))
+u16 satisfies Numeric:
+    fn checkedAdd(other: u16) = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: u16) = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: u16) = arithmeticOrNone(() -> self.mul(other))
+    fn checkedNegate = arithmeticOrNone(() -> self.negate)
+    fn checkedDiv(other: u16) = arithmeticOrNone(() -> self.div(other))
+    fn checkedRem(other: u16) = arithmeticOrNone(() -> self.rem(other))
+u32 satisfies Numeric:
+    fn checkedAdd(other: u32) = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: u32) = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: u32) = arithmeticOrNone(() -> self.mul(other))
+    fn checkedNegate = arithmeticOrNone(() -> self.negate)
+    fn checkedDiv(other: u32) = arithmeticOrNone(() -> self.div(other))
+    fn checkedRem(other: u32) = arithmeticOrNone(() -> self.rem(other))
+u64 satisfies Numeric:
+    fn checkedAdd(other: u64) = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: u64) = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: u64) = arithmeticOrNone(() -> self.mul(other))
+    fn checkedNegate = arithmeticOrNone(() -> self.negate)
+    fn checkedDiv(other: u64) = arithmeticOrNone(() -> self.div(other))
+    fn checkedRem(other: u64) = arithmeticOrNone(() -> self.rem(other))
+f32 satisfies Numeric:
+    fn checkedAdd(other: f32) = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: f32) = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: f32) = arithmeticOrNone(() -> self.mul(other))
+    fn checkedNegate = arithmeticOrNone(() -> self.negate)
+    fn checkedDiv(other: f32) = arithmeticOrNone(() -> self.div(other))
+    fn checkedRem(other: f32) = arithmeticOrNone(() -> self.rem(other))
+f64 satisfies Numeric:
+    fn checkedAdd(other: f64) = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: f64) = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: f64) = arithmeticOrNone(() -> self.mul(other))
+    fn checkedNegate = arithmeticOrNone(() -> self.negate)
+    fn checkedDiv(other: f64) = arithmeticOrNone(() -> self.div(other))
+    fn checkedRem(other: f64) = arithmeticOrNone(() -> self.rem(other))
 i8 satisfies Limits
 i16 satisfies Limits
 i32 satisfies Limits
