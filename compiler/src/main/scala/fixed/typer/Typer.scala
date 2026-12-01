@@ -71,7 +71,8 @@ final case class TyperState(
     needs: List[Merges.Need] = Nil,
     equivalences: List[Merges.Equivalence] = Nil,
     mergesUsed: Set[Span] = Set.empty,
-    declaredEq: Set[Type] = Set.empty
+    declaredEq: Set[Type] = Set.empty,
+    invariants: Map[SymbolId, List[Trees.PropDecl]] = Map.empty
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 

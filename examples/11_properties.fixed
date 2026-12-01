@@ -57,10 +57,14 @@ cap Stack extends Sequencing + Sized:
 // A bounded integer — value is always within [lo, hi].
 // `lo` and `hi` are `of` value-params (type-level indices, interpretation B):
 // different bound values give different `Bounded` types.
+// The invariant is checked where a value is built (spec/properties.md Rule
+// P3.2.a); the prover does not read the `of` parameters `lo` and `hi`, so
+// the program states its trust with `assume`: every `Bounded.Bounded(…)`
+// below is in range by its branch.
 data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
     Bounded(value: N)
 
-    prop inRange: forall (b: Self) ->
+    assume prop inRange: forall (b: Self) ->
         b.lo <= b.value && b.value <= b.hi
 
 // =========================================================================

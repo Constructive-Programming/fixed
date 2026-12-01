@@ -54,8 +54,13 @@ object Props extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     val lock = PropsLock.recorded(unit)
     val homes = Premises.homes(unit) ++ Premises.discharges(unit)
-    val props =
-      homes.flatMap(h => h.props.map(p => Pending(s"${h.name}.${p.name}", p, obligation(unit, h, p, homes), h.law)))
+    val props = homes.flatMap { h =>
+      val data = h.declares.exists(PropData.isData(unit, _))
+      h.props.map { p =>
+        val invariant = data && fixed.typer.Invariants.ofValue(p, h.name)
+        Pending(s"${h.name}.${p.name}", p, obligation(unit, h, p, homes), h.law, invariant)
+      }
+    }
     val keys = lockKeys(props)
     val known = complete(lock, keys)
     val decided = rounds(unit, props, props.map(pp => first(unit, known.get(pp.name), keys, pp)))
@@ -85,10 +90,24 @@ object Props extends Phase:
       at => verdict(at).map(v => s"prop ${v.name} is ${v.status.word}")
     ))
 
-  /** A prop on its way to the prover: its qualified name, its declaration, its obligation, and whether it is a law a
-    * satisfaction discharges ([[Premises.discharges]]), written `assume` by the compiler.
+  /** A prop on its way to the prover: its qualified name, its declaration, its obligation, whether it is a law a
+    * satisfaction discharges ([[Premises.discharges]]), written `assume` by the compiler, and whether it is the invariant
+    * of a data type.
     */
-  final private case class Pending(name: String, decl: Trees.PropDecl, ob: Either[String, Lowered], law: Boolean)
+  final private case class Pending(
+      name: String,
+      decl: Trees.PropDecl,
+      ob: Either[String, Lowered],
+      law: Boolean,
+      invariant: Boolean
+  ):
+    /** The result of the prop's first attempt: a data invariant that is not written with `assume` and that the prover
+      * neither proves nor refutes alone is `proved` at its sites, every one of which the typer proved, or the package
+      * would not compile (Rule P3.2; `fixed.typer.Invariants`).
+      */
+    def atSites(r: Result): Result = r match
+      case Result.Open(_, n) if invariant && !decl.assumed => Result.Proved(n)
+      case other                                           => other
 
   /** A prop's obligation without premises and its candidate premises (Rule P7.2). */
   final private case class Lowered(plain: Obligation, premises: List[Premises.Premise]):
@@ -120,7 +139,7 @@ object Props extends Phase:
     */
   private def lockKeys(props: List[Pending]): Map[String, String] =
     val all = props.map(pp => s"${pp.name} ${pp.decl.assumed} ${pp.ob.fold(identity, _.key)}").mkString("\n")
-    props.collect { case Pending(n, _, Right(_), _) => n -> PropsLock.hash(s"$n\n$all") }.toMap
+    props.collect { case Pending(n, _, Right(_), _, _) => n -> PropsLock.hash(s"$n\n$all") }.toMap
 
   /** The lock's lines where every prop in the fragment has one under its key and none is `failed`, else none: a result
     * read from the lock is final, so a prop proved again beside it, a failed one included, would see its premises
@@ -134,13 +153,13 @@ object Props extends Phase:
     */
   private def first(unit: CompilationUnit, known: Option[PropsLock.Entry], keys: Map[String, String], pp: Pending) =
     pp.ob match
-      case Left(why) => Decided("-", false, Result.Open(why, 0), Nil)
+      case Left(why) => Decided("-", false, pp.atSites(Result.Open(why, 0)), Nil)
       case Right(l)  =>
         val key = keys(pp.name)
         known.fold(Decided(
           key,
           false,
-          unit.prover(l.plain, unit.proverSteps),
+          pp.atSites(unit.prover(l.plain, unit.proverSteps)),
           Nil
         ))(k =>
           Decided(key, true, k.result, k.used)

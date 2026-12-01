@@ -11,13 +11,13 @@ enum Severity:
   * effect performed in a prop body or a prop outside a prop's home; `E103`, an integer operation of a prop body not
   * proved free of `Overflow` or `DivideByZero`; `E102`, a prop the static prover refutes; `E106`, an
   * assumed or open prop under `--require-proved`; `E107`, an integer refinement not proved where it is established;
-  * `E110`); `P*`:
+  * `E111`, a data invariant not proved where a value is built; `E110`); `P*`:
   * syntactic (parser); `T*`: typer; `B*`: backend; `W*`: the warnings, and only they (`spec/reports.md` Rule RP5.5)
   * (`docs/plans/phase-4.0-backend-slice.md` §5).
   */
 enum DiagCode:
   case E001, E002, E003, E004, E005, E006, E007, E008, E009, E066, E067, E068, E069, E072, E080, E098, E100, E102, E103,
-    E106, E107, E108, E109, E110
+    E106, E107, E108, E109, E110, E111
   case P001, P002, P003, P004, P005, P006, P007, P008, P010, P011, P012, P013, P014, P016, P017, P018, P019, P099
   case T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T014, T016, T018, T019, T020,
     T022, T023, T025, T027, T028, T029, T031, T032, T033
@@ -38,7 +38,7 @@ enum DiagCode:
     case T009 | E080 | T016 | T018 | T019                                    => 8
     case T020 | E098                                                         => 9
     case E100 | E103                                                         => 10
-    case E102 | E107 | E108 | E109                                           => 11
+    case E102 | E107 | E108 | E109 | E111                                    => 11
     case E072                                                                => 12
     case E110                                                                => 14
     case B004                                                                => 18

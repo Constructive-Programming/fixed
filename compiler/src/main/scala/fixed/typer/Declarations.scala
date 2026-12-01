@@ -91,7 +91,16 @@ object Declarations:
       else
         val si1 = m match
           case c: Trees.ConstructorMapping =>
-            constructor(Floats.built(si, c.span, si.symbols.dataNamed(d.typeName)), d.typeName, c, requirements(name))
+            Invariants.mapping(
+              constructor(
+                Floats.built(si, c.span, si.symbols.dataNamed(d.typeName)),
+                d.typeName,
+                c,
+                requirements(name)
+              ),
+              d.typeName,
+              c
+            )
           case _ => si
         (si1, seen + name)
     }

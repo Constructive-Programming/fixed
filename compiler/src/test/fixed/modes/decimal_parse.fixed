@@ -46,10 +46,11 @@ fn main() -> () with Console =
     Console.printLine(line(["123.456e-2", "-0.5", "1e20", "1e21", "123456789012345678901", "1234567890123456789012"]))
     Console.printLine(line(["0.000001", "0.0000001", "-0.0000012345", "1.25e-10", "12345678901234567890123.456", "123456789012345678901.5"]))
     Console.printLine(line(["-1.5e-7", "-1e21", "-1.5e9223372036854775808", "-1e20"]))
-    // A program's own variants show and compare by the value they stand for.
-    let built = [BigDecimal.Split(150, -2), BigDecimal.Large(false, [0, 1, 5, 0], -2), BigDecimal.Large(true, [], 7)]
+    // A program's own variants show and compare by the value they stand for; a `Split` against its invariant,
+    // `BigDecimal.Split(150, -2)`, is `E111` (spec/properties.md Rule P3.2.a).
+    let built = [BigDecimal.Split(15, -1), BigDecimal.Large(false, [0, 1, 5, 0], -2), BigDecimal.Large(true, [], 7)]
     Console.printLine(join(built.map((d) -> d.show()), " "))
-    Console.printLine(BigDecimal.Split(150, -2).compare(dec("1.5")).fold(() -> "<", () -> "=", () -> ">"))
+    Console.printLine(BigDecimal.Split(15, -1).compare(dec("1.5")).fold(() -> "<", () -> "=", () -> ">"))
     Console.printLine(BigDecimal.Large(false, [1, 0], 9223372036854775807).show())
     Console.printLine((BigDecimal.Large(false, [1, 0], 9223372036854775807) > BigDecimal.fromI64(1)).show())
     // Hostile text: a long digit run, an exponent that leaves i64 only once a trailing zero is shifted

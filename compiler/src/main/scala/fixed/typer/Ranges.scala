@@ -265,7 +265,8 @@ object Ranges:
   /** `List.Cons(h, _)`, as a layer an `unfold` step returns, gives the element `h`;
     * `List.unfold(seed, step)` has the elements of the one layer its step's results build.
     */
-  def built(s: TyperState, owner: SymbolId, t: Trees.StaticCall)(using ctx: Context): TyperState =
+  def built(s0: TyperState, owner: SymbolId, t: Trees.StaticCall)(using ctx: Context): TyperState =
+    val s = Invariants.site(s0, owner, t)
     val byName = EffectTables.arithmetic.exists(s.symbols.prelude.get(_).contains(owner))
     (t.method, t.args) match
       case _ if byName => EffectTables.enter(s, t.span, owner, Goal(s, ctx, None, t.span).unreachable().toList)
@@ -333,27 +334,37 @@ object Ranges:
         .map(cs => Obligation(Nil, Nil, cs.reduce(Formula.And(_, _))))
     ).map((r, args, ob) => (r, args, ob.hypotheses))
     val why = known match
-      case Left(reason)                                       => Some(reason -> Nil)
-      case Right((Result.Proved(_), _, _))                    => None
-      case Right((Result.Refuted(vs, _), args, used))         => Some(counterexample(vs, args) -> used)
-      case Right((Result.Open(Prover.exhausted, _), _, used)) =>
-        Some(s"not proved within the budget of ${s.goals.budget} steps" -> used)
-      case Right((Result.Open(reason, _), _, used)) => Some(reason -> used)
+      case Left(reason)                               => Some(reason -> Nil)
+      case Right((Result.Proved(_), _, _))            => None
+      case Right((Result.Refuted(vs, _), args, used)) => Some(counterexample(vs, args) -> used)
+      case Right((Result.Open(reason, _), _, used))   => Some(openReason(s, reason) -> used)
     why.fold(s) { (w, used) =>
       val rendered = rs.map(s.symbols.render).mkString(" + ")
-      val facts = Refinements.shown(used).map(f => s"known here: $f; ").getOrElse("")
+      val facts = Refinements.knownHere(used)
       val hint = s"${facts}test the argument with an `if` whose condition the prover reads"
       unproved(s, arg.span, s"refinement $rendered on ${s.symbols.render(ty)} is not proved here: $w", Some(hint))
     }
+
+  /** Why a goal is open, as a diagnostic says it: the budget where it ran out. */
+  private[typer] def openReason(s: TyperState, reason: String): String =
+    if reason == Prover.exhausted then s"not proved within the budget of ${s.goals.budget} steps" else reason
 
   /** The value of the argument in the prover's countermodel, where it gives one. */
   private def counterexample(values: Map[String, BigInt], args: List[Term]): String =
     args.flatMap(Obligation.evalTerm(_, values)).headOption
       .fold("refuted")(v => s"counterexample: the argument may be $v")
 
-  /** `E107` at `span`, counted apart from the errors that make a candidate member wrong ([[TyperState.typeErrors]]). */
-  private def unproved(s: TyperState, span: Span, message: String, hint: Option[String] = None): TyperState =
-    val reported = s.error(DiagCode.E107, span, message, hint)
+  /** `E107` (or `code`) at `span`, counted apart from the errors that make a candidate member wrong
+    * ([[TyperState.typeErrors]]).
+    */
+  private[typer] def unproved(
+      s: TyperState,
+      span: Span,
+      message: String,
+      hint: Option[String] = None,
+      code: DiagCode = DiagCode.E107
+  ): TyperState =
+    val reported = s.error(code, span, message, hint)
     reported.copy(unproved = reported.unproved + reported.errors - s.errors)
 
   /** The seam where a call meets what its caller knows (a refinement of `E107`, an entry of an effect summary table,
@@ -364,16 +375,39 @@ object Ranges:
     */
   def callerKnows(s: TyperState, site: Span, args: List[Tree], label: String)(
       claim: List[Term] => Either[String, Obligation]
-  )(using ctx: Context): Either[String, (Result, List[Term], Obligation)] =
-    val g = Goal(s, ctx, None, site)
-    for
-      terms <- Prover.all(args.map(a => g.term(a, ctx.local).toRight("an argument is not an integer the prover reads")))
-      claimed <- claim(terms)
-    yield
+  )(using Context): Either[String, (Result, List[Term], Obligation)] =
+    known(s, Seam(site, args, label)) { values =>
+      val terms = Prover.all(values.map {
+        case Invariants.Value.Num(t) => Right(t)
+        case _                       => Left("an argument is not an integer the prover reads")
+      })
+      terms.flatMap(ts => claim(ts).map(_ -> ts))
+    }.map((r, ob, terms) => (r, terms, ob))
+
+  /** [[callerKnows]] for the arguments of constructor call `t` (`spec/properties.md` Rule P3.2.a), recorded as `E111`:
+    * each an integer term, a `bool` formula, or unknown.
+    */
+  def siteKnows[A](s: TyperState, t: Trees.StaticCall)(
+      claim: List[Invariants.Value] => Either[String, (Obligation, A)]
+  )(using Context): Either[String, (Result, Obligation, A)] =
+    known(s, Seam(t.span, t.args.getOrElse(Nil), "E111"))(claim)
+
+  /** Where a call meets what its caller knows: the site, the caller's expressions, and the label of the goal. */
+  final private case class Seam(site: Span, args: List[Tree], label: String)
+
+  /** [[callerKnows]] over `seam`'s arguments read as values: the result, the obligation given to the prover and what
+    * `claim` gave beside its obligation, `Left` where the claim is outside.
+    */
+  private def known[A](s: TyperState, seam: Seam)(
+      claim: List[Invariants.Value] => Either[String, (Obligation, A)]
+  )(using ctx: Context): Either[String, (Result, Obligation, A)] =
+    val g = Goal(s, ctx, None, seam.site)
+    claim(seam.args.map(g.value(_, ctx.local))).map { (claimed, a) =>
       val goal = g.adopted(claimed)
       g.assumeFacts()
-      val (r, ob) = g.decide(goal, label)
-      (r, terms, ob)
+      val (r, ob) = g.decide(goal, seam.label)
+      (r, ob, a)
+    }
 
   /** `fn` `id`, named at `span`: one with a refined parameter is named only as the function of a call, where the call
     * establishes the refinement; named as a value, its calls would not (`E107`).
@@ -533,6 +567,12 @@ object Ranges:
 
   private val zeroC = Term.Const(0)
 
+  /** A goal without a variable, evaluated. */
+  private[typer] def closed(goal: Formula): Result = Obligation.evalFormula(goal, Map.empty) match
+    case Some(true)  => Result.Proved(0)
+    case Some(false) => Result.Refuted(Map.empty, 0)
+    case None        => Result.Open("an operation without a value", 0)
+
   /** One range goal under construction: its variables (a binding by its symbol, any other integer
     * expression as a fresh variable of its type) and premises.
     */
@@ -653,6 +693,12 @@ object Ranges:
             if scope.get(p).orElse(ctx.global.get(p)).isEmpty =>
           bounded(p).map(vt => Term.Const(if m == "max" then vt.hi else vt.lo))
         case _ => intType(t).map(rangeOnly(t, scope, _))
+
+    /** `t` as what a constructor's field reads of it ([[siteKnows]]). */
+    def value(t: Tree, scope: Map[String, SymbolId]): Invariants.Value =
+      val bool = s.types.get(t).flatMap(typed).contains(VarType.Bool)
+      if bool then formula(t, scope, true, true).fold(Invariants.Value.Unknown)(Invariants.Value.Bool(_))
+      else term(t, scope).fold(Invariants.Value.Unknown)(Invariants.Value.Num(_))
 
     /** The terms of the calls that [[callName]] names, so that each is one term wherever it is written. */
     private val calls = scala.collection.mutable.Map.empty[String, Term]
@@ -801,13 +847,9 @@ object Ranges:
 
     /** What the prover finds of `goal`, and the obligation it was given ([[entry]], or the goal alone). */
     def decide(goal: Formula, effect: String): (Result, Obligation) =
-      entry(goal).fold {
-        val result = Obligation.evalFormula(goal, Map.empty) match
-          case Some(true)  => Result.Proved(0)
-          case Some(false) => Result.Refuted(Map.empty, 0)
-          case None        => Result.Open("an operation without a value", 0)
-        (result, Obligation(Nil, Nil, goal))
-      }(ob => (s.goals.decide(ob, site, effect, s.inPrelude), ob))
+      entry(goal).fold((closed(goal), Obligation(Nil, Nil, goal)))(ob =>
+        (s.goals.decide(ob, site, effect, s.inPrelude), ob)
+      )
 
     /** `None` where `goal`, which removes `effect`, is proved; else the obligation left, an entry of a table. */
     def left(goal: Formula, effect: String): Option[Obligation] = decide(goal, effect) match

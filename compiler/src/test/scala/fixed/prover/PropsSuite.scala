@@ -516,6 +516,7 @@ class PropsSuite extends munit.FunSuite:
       """data D:
         |    A(x: u8)
         |    B(y: u8)
+        |cap DP:
         |    prop exhaustive: forall (d: D) ->
         |        match d:
         |            D.A(_) => true
@@ -555,6 +556,7 @@ class PropsSuite extends munit.FunSuite:
         |data L:
         |    Nil
         |    Cons(h: u8, t: L)
+        |cap LP:
         |    prop nested: forall (l: L) ->
         |        match l:
         |            L.Cons(a, L.Cons(b, _)) => a / 2 + b / 2 <= 254
@@ -576,20 +578,20 @@ class PropsSuite extends munit.FunSuite:
         |""".stripMargin
     val vs = verdictsOf(code)
     val st = statusOf(vs)
-    List("D.exhaustive", "D.guarded", "D.orPat", "D.numMatch", "L.nested").foreach(n =>
+    List("DP.exhaustive", "DP.guarded", "DP.orPat", "DP.numMatch", "LP.nested").foreach(n =>
       assertEquals(st(n), PropStatus.Proved, n -> vs(n))
     )
-    List("D.falseMatch", "D.guardedWrong", "D.numWrong", "L.nestedWrong", "L.recWrong").foreach(n =>
+    List("DP.falseMatch", "DP.guardedWrong", "DP.numWrong", "LP.nestedWrong", "LP.recWrong").foreach(n =>
       assertEquals(vs(n).result.productPrefix, "Open", n -> vs(n))
     )
-    assertEquals(vs("D.orBinder").result, Result.Open("an or-pattern that binds a name is outside the fragment", 0))
+    assertEquals(vs("DP.orBinder").result, Result.Open("an or-pattern that binds a name is outside the fragment", 0))
     assertEquals(
-      (st("D.dataEq"), vs("D.dataEq").premises.toSet),
+      (st("DP.dataEq"), vs("DP.dataEq").premises.toSet),
       (PropStatus.Proved, Set("PartialOrd.antisymmetric[D]", "Ord.total[D]")),
       "a data type's `==` is an uninterpreted predicate; D's derived order gives it the laws (stdlib.md Rule S4.8.a)"
     )
-    assertEquals(st("D.dataEqTaut"), PropStatus.Proved, "a comparison of data values is in the fragment")
-    assertEquals(vs("L.called").result, Result.Open("a call that returns a value of L is outside the fragment", 0))
+    assertEquals(st("DP.dataEqTaut"), PropStatus.Proved, "a comparison of data values is in the fragment")
+    assertEquals(vs("LP.called").result, Result.Open("a call that returns a value of L is outside the fragment", 0))
 
   test("Rule P4.2: arithmetic over call results with no typed binder is in the fragment"):
     val code =
@@ -598,6 +600,7 @@ class PropsSuite extends munit.FunSuite:
         |fn size(d: E) -> u64 = 1
         |data E:
         |    E(k: u8)
+        |cap EP:
         |    prop plusZero: forall (d: E) -> g(d) + 0 == g(d)
         |    prop plusOne: forall (d: E) -> g(d) + 1 == g(d)
         |    prop mulDiv: forall (d: E) -> g(d) * 2 / 2 == g(d)
@@ -614,24 +617,34 @@ class PropsSuite extends munit.FunSuite:
     val vs = verdictsOf(code)
     val st = statusOf(vs)
     val proved =
-      List("E.plusZero", "E.mulDiv", "E.minusSelf", "E.noWrap", "E.field", "E.ctorField", "E.fieldRange", "E.boolCall")
+      List(
+        "EP.plusZero",
+        "EP.mulDiv",
+        "EP.minusSelf",
+        "EP.noWrap",
+        "EP.field",
+        "EP.ctorField",
+        "EP.fieldRange",
+        "EP.boolCall"
+      )
     assertEquals(proved.map(st), proved.map(_ => PropStatus.Proved), vs)
-    assert(st("E.plusOne") != PropStatus.Proved, vs("E.plusOne"))
-    assertEquals((st("E.usesBig"), vs("E.usesBig").premises.contains("E.bigSize")), (PropStatus.Assumed, true))
+    assert(st("EP.plusOne") != PropStatus.Proved, vs("EP.plusOne"))
+    assertEquals((st("EP.usesBig"), vs("EP.usesBig").premises.contains("EP.bigSize")), (PropStatus.Assumed, true))
     assertEquals(
-      (st("E.usesBigArith"), vs("E.usesBigArith").premises.contains("E.bigSize")),
+      (st("EP.usesBigArith"), vs("EP.usesBigArith").premises.contains("EP.bigSize")),
       (PropStatus.Assumed, true)
     )
-    assertEquals(vs("E.bigSize").premises, Nil, "never from `usesBigArith`, which rests on it")
+    assertEquals(vs("EP.bigSize").premises, Nil, "never from `usesBigArith`, which rests on it")
     val pair = verdictsOf(
       """fn size(d: E) -> u64 = 1
         |data E:
         |    E(k: u8)
+        |cap EP:
         |    assume prop sa: forall (d: E) -> size(d) > 200
         |    assume prop sb: forall (d: E) -> size(d) > 199 + 1
         |""".stripMargin
     )
-    assertEquals((pair("E.sa").premises, pair("E.sb").premises), (List("E.sb"), Nil), "never from each other")
+    assertEquals((pair("EP.sa").premises, pair("EP.sb").premises), (List("EP.sb"), Nil), "never from each other")
 
   test("Rule P4.2: a call's result has the range of the integer type its callee declares, wherever the call stands"):
     val code =
@@ -645,6 +658,7 @@ class PropsSuite extends munit.FunSuite:
         |    prop memberWrong: forall (s: Self) -> s.small < 255
         |data E:
         |    E(k: u8)
+        |cap EP:
         |    prop top: forall (d: E) -> g(d) <= 255
         |    prop below: forall (d: E) -> g(d) < 255
         |    prop nonNegative: forall (d: E) -> g(d) >= 0
@@ -661,13 +675,14 @@ class PropsSuite extends munit.FunSuite:
         |""".stripMargin
     val vs = verdictsOf(code)
     val st = statusOf(vs)
-    val proved = List("Sized.member", "E.top", "E.nonNegative", "E.signedRange", "E.sum", "E.inLet", "E.inArgument")
+    val proved =
+      List("Sized.member", "EP.top", "EP.nonNegative", "EP.signedRange", "EP.sum", "EP.inLet", "EP.inArgument")
     assertEquals(proved.map(st), proved.map(_ => PropStatus.Proved), proved.map(vs))
-    val unproved = List("Sized.memberWrong", "E.below", "E.signed", "E.sumWrong")
+    val unproved = List("Sized.memberWrong", "EP.below", "EP.signed", "EP.sumWrong")
     assert(unproved.forall(n => st(n) != PropStatus.Proved), unproved.map(vs))
     assertEquals(
-      (st("E.viaLink"), vs("E.viaLink").premises),
-      (PropStatus.Assumed, List("E.link")),
+      (st("EP.viaLink"), vs("EP.viaLink").premises),
+      (PropStatus.Assumed, List("EP.link")),
       "the range of `m(d)`, named only in the premise's instance"
     )
     val hidden =
@@ -700,6 +715,7 @@ class PropsSuite extends munit.FunSuite:
         |fn size(d: E) -> u64 = 1
         |data E:
         |    E(k: u8)
+        |cap EP:
         |    assume prop bigSize: forall (d: E) -> size(d) > 100
         |    prop usesBig: forall (d: E) -> size(d) > 50
         |    prop c1: forall (d: E) -> g(d) == 7
@@ -710,14 +726,16 @@ class PropsSuite extends munit.FunSuite:
         |""".stripMargin
     val vs = verdictsOf(code)
     val st = statusOf(vs)
-    assertEquals(st("E.usesBig"), PropStatus.Assumed)
-    assertEquals(vs("E.bigSize").premises, Nil, "a prop is never its own premise")
-    assert(vs("E.usesBig").premises.contains("E.bigSize"), vs("E.usesBig"))
-    assertEquals((st("E.c1"), st("E.c2"), st("E.fromRng")), (PropStatus.Open, PropStatus.Open, PropStatus.Open))
-    assertEquals((st("E.selfProof"), vs("E.selfProof").premises), (PropStatus.Proved, Nil))
-    assertEquals((st("E.rng"), vs("E.rng").premises), (PropStatus.Proved, Nil))
+    assertEquals(st("EP.usesBig"), PropStatus.Assumed)
+    assertEquals(vs("EP.bigSize").premises, Nil, "a prop is never its own premise")
+    assert(vs("EP.usesBig").premises.contains("EP.bigSize"), vs("EP.usesBig"))
+    assertEquals((st("EP.c1"), st("EP.c2"), st("EP.fromRng")), (PropStatus.Open, PropStatus.Open, PropStatus.Open))
+    assertEquals((st("EP.selfProof"), vs("EP.selfProof").premises), (PropStatus.Proved, Nil))
+    assertEquals((st("EP.rng"), vs("EP.rng").premises), (PropStatus.Proved, Nil))
 
-  test("Rule P7.2: an inherited capability's prop and a data invariant are premises; their status bounds the proof"):
+  test(
+    "Rules P7.2, P3.2: an inherited capability's prop and a data invariant are premises; their status bounds the proof"
+  ):
     def code(assume: String) =
       s"""cap Sized:
          |    fn size -> u64
@@ -741,17 +759,20 @@ class PropsSuite extends munit.FunSuite:
     val open = verdictsOf(code(""))
     assertEquals(statusOf(open)("NonEmpty.nonEmpty"), PropStatus.Open, "an open premise is never offered")
     assertEquals(open("NonEmpty.nonEmpty").premises, Nil)
-    assertEquals(statusOf(open)("Bounded.Small.small"), PropStatus.Open)
+    assertEquals(statusOf(open)("Bounded.inRange"), PropStatus.Proved, "an invariant is proved at its sites")
+    assertEquals(statusOf(open)("Bounded.Small.small"), PropStatus.Proved)
+    assertEquals(open("Bounded.Small.small").premises, List("Bounded.inRange"))
     val byBinder = verdictsOf(code("assume ") + "cap K:\n    prop p: forall (b: Bounded) -> b.value <= 30\n")
     assertEquals((byBinder("K.p").status, byBinder("K.p").premises), (PropStatus.Assumed, List("Bounded.inRange")))
 
-  test("soundness: two data sorts, another data type's invariant, a bool premise binder, an out-of-range constructor"):
+  test("soundness: two data sorts, a prop over another data type, a bool premise binder, an out-of-range constructor"):
     val code =
       """fn hash(d: D) -> i64 = 0
         |fn h(b: bool) -> i64 = if b: 1 else: 0
         |data D:
         |    V
         |    W
+        |cap DP:
         |    prop cover: forall (x: D) ->
         |        match x:
         |            D.V => true
@@ -764,6 +785,7 @@ class PropsSuite extends munit.FunSuite:
         |    V
         |    W
         |    X
+        |cap EP:
         |    prop xFalse: forall (e: E, d: D) ->
         |        match e:
         |            E.V => true
@@ -780,15 +802,18 @@ class PropsSuite extends munit.FunSuite:
         |            E.X => false
         |data R:
         |    R(x: u8)
+        |cap RP:
         |    prop ctorGood: forall (a: u8) ->
         |        match R.R(a):
         |            R.R(y) => y <= 255
         |""".stripMargin
     val vs = verdictsOf(code)
-    List("E.xFalse", "E.boxBad", "D.boolBad").foreach(n =>
+    List("EP.xFalse", "EP.boxBad", "DP.boolBad").foreach(n =>
       assertEquals(vs(n).status, PropStatus.Open, n -> vs(n))
     )
-    List("E.dTrue", "D.cover", "D.lemma", "R.ctorGood").foreach(n => assertEquals(vs(n).status, PropStatus.Proved, n))
+    List("EP.dTrue", "DP.cover", "DP.lemma", "RP.ctorGood").foreach(n =>
+      assertEquals(vs(n).status, PropStatus.Proved, n)
+    )
 
   test("Rule P7.7: an assume and a prop proved from each other are both assumed; an open premise is never offered"):
     val code =
@@ -796,6 +821,7 @@ class PropsSuite extends munit.FunSuite:
         |fn size(d: E) -> u64 = 1
         |data E:
         |    E(k: u8)
+        |cap EP:
         |    assume prop a: forall (d: E) -> g(d) == 7
         |    prop b: forall (d: E) -> g(d) == 7
         |    prop o: forall (d: E) -> size(d) > 5
@@ -804,10 +830,10 @@ class PropsSuite extends munit.FunSuite:
         |    prop useLem: forall (a: bool) -> a implies size(E.E(0)) == 1
         |""".stripMargin
     val vs = verdictsOf(code)
-    assertEquals((vs("E.a").status, vs("E.b").status), (PropStatus.Assumed, PropStatus.Assumed))
-    assert(vs("E.b").premises.contains("E.a") && !vs("E.a").premises.contains("E.a"), vs)
-    assertEquals((vs("E.fromOpen").premises, vs("E.fromOpen").result.productPrefix), (Nil, "Open"))
-    assertEquals((vs("E.useLem").status, vs("E.useLem").premises.contains("E.lem")), (PropStatus.Assumed, true))
+    assertEquals((vs("EP.a").status, vs("EP.b").status), (PropStatus.Assumed, PropStatus.Assumed))
+    assert(vs("EP.b").premises.contains("EP.a") && !vs("EP.a").premises.contains("EP.a"), vs)
+    assertEquals((vs("EP.fromOpen").premises, vs("EP.fromOpen").result.productPrefix), (Nil, "Open"))
+    assertEquals((vs("EP.useLem").status, vs("EP.useLem").premises.contains("EP.lem")), (PropStatus.Assumed, true))
 
   test("Rule P7.2: a status rests on the premises the proof used, a minimal set found in source order"):
     val code =
@@ -820,6 +846,7 @@ class PropsSuite extends munit.FunSuite:
         |fn size(d: E) -> u64 = 1
         |data E:
         |    E(k: u8)
+        |cap EP:
         |    assume prop big: forall (d: E) -> size(d) > 100
         |    prop small: forall (d: E) -> lemma(d) + 1 > lemma(d)
         |    assume prop alt: forall (d: E) -> alt(d) > 3
@@ -847,22 +874,23 @@ class PropsSuite extends munit.FunSuite:
         fixed.CompilationUnit(fixed.util.SourceFile.fromString("<unit>", code), prover = needsSmall)
       )
       assert(unit.props.nonEmpty, unit.diagnostics)
-      unit.props.map(v => v.name.stripPrefix("E.") -> v).toMap
+      unit.props.map(v => v.name.stripPrefix("EP.") -> v).toMap
     val vs = verdicts()
     assertEquals(verdicts(), vs, "two compiles give equal verdicts and steps")
     val seen = vs.view.mapValues(v => (v.status, v.premises)).toMap
     assertEquals(seen("small"), (PropStatus.Proved, Nil))
-    assertEquals(seen("fromSmall"), (PropStatus.Proved, List("E.small")), "the assumed `big` was not needed")
-    assertEquals(seen("fromBig"), (PropStatus.Assumed, List("E.big")), "`small` was dropped")
-    assertEquals(seen("fromBoth"), (PropStatus.Assumed, List("E.big", "E.small")), "both are needed")
-    assertEquals(seen("fromEither"), (PropStatus.Proved, List("E.small")), "the `proved` premises are tried first")
-    assertEquals(seen("fromLater"), (PropStatus.Proved, List("E.small2")), "premises are dropped in source order")
+    assertEquals(seen("fromSmall"), (PropStatus.Proved, List("EP.small")), "the assumed `big` was not needed")
+    assertEquals(seen("fromBig"), (PropStatus.Assumed, List("EP.big")), "`small` was dropped")
+    assertEquals(seen("fromBoth"), (PropStatus.Assumed, List("EP.big", "EP.small")), "both are needed")
+    assertEquals(seen("fromEither"), (PropStatus.Proved, List("EP.small")), "the `proved` premises are tried first")
+    assertEquals(seen("fromLater"), (PropStatus.Proved, List("EP.small2")), "premises are dropped in source order")
 
   test("§4.5: integer and bool scrutinees, literal patterns, the value of an integer match, guards evaluated in place"):
     val code =
       """data D:
         |    A(x: u8)
         |    B(y: u8)
+        |cap DP:
         |    prop lit: forall (x: u8) ->
         |        match x:
         |            0 => x == 0
@@ -893,6 +921,7 @@ class PropsSuite extends munit.FunSuite:
         |data L:
         |    Nil
         |    Cons(h: u8, t: L)
+        |cap LP:
         |    prop inner: forall (l: L) ->
         |        match l:
         |            L.Cons(_, L.Nil) =>
@@ -902,11 +931,11 @@ class PropsSuite extends munit.FunSuite:
         |            _ => true
         |""".stripMargin
     val vs = verdictsOf(code)
-    List("D.lit", "D.boolMatch", "D.value", "D.inPlace", "L.inner").foreach(n =>
+    List("DP.lit", "DP.boolMatch", "DP.value", "DP.inPlace", "LP.inner").foreach(n =>
       assertEquals(vs(n).status, PropStatus.Proved, n -> vs(n))
     )
-    assertEquals(vs("D.litWrong").result, Result.Refuted(Map("x" -> BigInt(0)), vs("D.litWrong").result.steps))
-    List("D.valueWrong", "D.eqNotNeq").foreach(n =>
+    assertEquals(vs("DP.litWrong").result, Result.Refuted(Map("x" -> BigInt(0)), vs("DP.litWrong").result.steps))
+    List("DP.valueWrong", "DP.eqNotNeq").foreach(n =>
       assertEquals(vs(n).status, PropStatus.Open, n -> vs(n))
     )
 
@@ -914,6 +943,7 @@ class PropsSuite extends munit.FunSuite:
     val code =
       """data R:
         |    R(x: u8, flag: bool)
+        |cap RP:
         |    prop sum: forall (r: R, v: u8) -> r.x / 2 + v / 2 <= 254
         |    prop sumWrong: forall (r: R, v: u8) -> r.x / 2 + v / 2 < 254
         |    prop condAgrees: forall (r: R) ->
@@ -924,5 +954,5 @@ class PropsSuite extends munit.FunSuite:
         |            R.R(a, _) => a / 2 + v / 2 == r.x / 2 + v / 2
         |""".stripMargin
     val vs = verdictsOf(code)
-    List("R.sum", "R.condAgrees", "R.agrees").foreach(n => assertEquals(vs(n).status, PropStatus.Proved, n -> vs(n)))
-    assertEquals(vs("R.sumWrong").status, PropStatus.Open)
+    List("RP.sum", "RP.condAgrees", "RP.agrees").foreach(n => assertEquals(vs(n).status, PropStatus.Proved, n -> vs(n)))
+    assertEquals(vs("RP.sumWrong").status, PropStatus.Open)

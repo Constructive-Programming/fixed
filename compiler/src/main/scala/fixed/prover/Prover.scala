@@ -62,10 +62,10 @@ import ap.util.{Debug, LRUCache, Timeout}
   * A premise is instantiated at the goal's ground terms ([[premise]]).
   */
 object Prover:
-  /** The library's version and this translation's (`+6`; raise it when the translation changes); part of the key of a
-    * recorded status (Rule P7.1.b).
+  /** The library's version and this translation's (`+7`; raise it when the translation or what a status means
+    * changes); part of the key of a recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2025-06-25+6"
+  val version: String = "princess-2025-06-25+7"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000

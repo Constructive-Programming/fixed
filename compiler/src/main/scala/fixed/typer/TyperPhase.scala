@@ -64,7 +64,8 @@ object TyperPhase extends Phase:
       val learnt = Ranges.facts(typed)
       val clean = !typed.consulted.exists(_.cyclic(learnt)) && typed.consulted.forall(_.tableHeld(learnt))
       val more = if clean then typed.unused.reverse.groupMap(_._1)(_._2) else Map.empty
-      val untyped = typed.diags.exists(d => d.isError && !Set(DiagCode.E080, DiagCode.E103, DiagCode.E107)(d.code))
+      val untyped =
+        typed.diags.exists(d => d.isError && !Set(DiagCode.E080, DiagCode.E103, DiagCode.E107, DiagCode.E111)(d.code))
       val solved = Ranges.floats(typed)
       val settled = typed.consulted.forall(c => start.summaries.contains(c.callee) || c.held(learnt))
       if (clean && more.isEmpty && solved == floats && settled) || untyped
@@ -105,7 +106,10 @@ object TyperPhase extends Phase:
       case Trees.CompilationUnit(items, _) => items
       case _                               => Nil
     val eq = declaredEq(start.symbols, items, preludeSatisfactions)
-    val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(start.copy(declaredEq = eq))(typeFnBody)
+    val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(start.copy(
+      declaredEq = eq,
+      invariants = Invariants.of(start.symbols, items)
+    ))(typeFnBody)
     val withPrelude = inPrelude(bodies) { s =>
       val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }.foldLeft(s)(typeFnBody)
       preludeLaws.foldLeft(Declarations.check(fns, preludeSatisfactions))(PropTyper.capProps)

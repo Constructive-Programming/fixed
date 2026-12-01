@@ -1,0 +1,118 @@
+package fixed.typer
+
+import fixed.compileCode
+import fixed.prover.PropStatus
+import fixed.util.DiagCode
+
+/** The invariants of a data type (`spec/properties.md` Rule P3.2): checked where a value is built, `E111` where the
+  * prover refutes one or does not show it (unless written with `assume`), and `proved` once every site is.
+  */
+class InvariantsSuite extends munit.FunSuite:
+  private val pos = "data Pos:\n    Pos(k: u8)\n    prop pos: self.k > 0\n"
+  private val positive = "fn positive() -> cap of (N is Numeric + Ord) =\n    prop positive: Self > 0\n"
+
+  /** The `E111`s of `code` with `fn main`, each as the text of its site and its message; no other error is expected. */
+  private def errors(code: String): List[(String, String)] =
+    val src = code + "fn main() -> () = ()\n"
+    val found = compileCode(src).diagnostics.filter(_.isError)
+    assert(found.forall(_.code == DiagCode.E111), found)
+    found.map(d => (src.substring(d.span.start, d.span.end).trim, d.message))
+
+  private def statuses(code: String): Map[String, PropStatus] =
+    val unit = compileCode(code + "fn main() -> () = ()\n")
+    assert(!unit.hasErrors, unit.diagnostics)
+    unit.props.map(v => v.name -> v.status).toMap
+
+  test("a constructor call against the invariant is E111 with the fields of the counterexample"):
+    assertEquals(
+      errors(pos + "fn bad() -> Pos = Pos.Pos(0)\nfn any(n: u8) -> Pos = Pos.Pos(n)\n"),
+      List(
+        "Pos.Pos(0)" -> "prop Pos.pos does not hold for this value: counterexample: k = 0",
+        "Pos.Pos(n)" -> "prop Pos.pos does not hold for this value: counterexample: k = 0"
+      )
+    )
+
+  test("a branch, a refinement of the parameter, or a constant proves the invariant at the call"):
+    val code = pos + positive +
+      "fn branch(n: u8) -> Pos = if n > 0: Pos.Pos(n) else: Pos.Pos(1)\n" +
+      "fn refined(n: u8 is positive()) -> Pos = Pos.Pos(n)\n" +
+      "fn guarded(n: u8) -> Pos = match n:\n    0 => Pos.Pos(7)\n    m => Pos.Pos(m)\n"
+    assertEquals(errors(code), Nil)
+    assertEquals(statuses(code)("Pos.pos"), PropStatus.Proved, "every site is proved, so the invariant is")
+
+  test("the `forall` form over variants: a variant whose case holds at once is fine, a guard is read in place"):
+    val two = "data Two:\n    A(x: i32, ok: bool)\n    B(y: u8)\n    prop ax: forall (d: Self) -> match d:\n" +
+      "        Two.A(x, ok) if ok => x > 0\n        Two.A(x, _) => x < 0\n        _ => true\n"
+    val code = two + "fn f(n: i32) -> Two = if n < 0: Two.A(n, false) else: Two.B(3)\n" +
+      "fn g(n: i32) -> Two = if n > 0: Two.A(n, true) else: Two.A(-1, false)\n"
+    assertEquals(errors(code), Nil)
+    assertEquals(
+      errors(two + "fn h(n: i32) -> Two = Two.A(n, true)\n"),
+      List("Two.A(n, true)" -> "prop Two.ax does not hold for this value: counterexample: x = 0, ok = true")
+    )
+
+  test(
+    "a prop the prover does not reach is E111 with the three ways out; `assume prop` takes it, but not a refutation"
+  ):
+    val opaque = (a: String) =>
+      s"fn g(k: u8) -> u8 = k\ndata Q:\n    Q(k: u8)\n    ${a}prop q: forall (d: Self) -> g(d.k) > 0\n"
+    val site = "fn mk(n: u8) -> Q = Q.Q(n)\n"
+    errors(opaque("") + site) match
+      case List(("Q.Q(n)", msg)) =>
+        assert(msg.startsWith("the prover does not show that `Q.q` holds for this value: a call"), msg)
+      case other => fail(s"one E111 expected: $other")
+    val hint = compileCode(opaque("") + site + "fn main() -> () = ()\n").diagnostics.flatMap(_.suggestion)
+    assert(hint.exists(h => h.contains("`if`") && h.contains("refine") && h.contains("`assume prop q`")), hint)
+    assertEquals(errors(opaque("assume ") + site), Nil)
+    assertEquals(statuses(opaque("assume ") + site)("Q.q"), PropStatus.Assumed)
+    val refuted = "data P:\n    P(k: u8)\n    assume prop p: self.k > 0\nfn z() -> P = P.P(0)\n"
+    assertEquals(errors(refuted).map(_._2), List("prop P.p does not hold for this value: counterexample: k = 0"))
+
+  test("a further binder stays quantified at the site; a constructor in a prop body is a site too"):
+    val code = (body: String) =>
+      s"data W:\n    W(k: u8)\n    prop w: forall (d: Self, x: u8) -> $body\n" +
+        "fn mk() -> W = W.W(255)\n"
+    assertEquals(errors(code("d.k / 2 + x / 2 <= 255")), Nil)
+    assertEquals(errors(code("x <= d.k")), Nil, "every u8 is at most 255")
+    assertEquals(errors(code("x < d.k")).map(_._1), List("W.W(255)"), "x is any u8 at the site, 255 included")
+    val inProp = (cond: String) => pos + s"cap C:\n    prop c: forall (n: u8)$cond -> Pos.Pos(n).k == n\n"
+    val inPropSites = errors(inProp("")).map(_._1.stripSuffix("."))
+    assertEquals(inPropSites, List("Pos.Pos(n)"), "else `pos` of `Pos.Pos(0)` would be a premise")
+    assertEquals(errors(inProp(" suchThat n > 0")), Nil)
+    assertEquals(
+      errors(pos + "cap Q:\n    prop bad: Pos.Pos(0).k > 5\n").map(_._1.stripSuffix(".")),
+      List("Pos.Pos(0)")
+    )
+
+  test("a variant without fields is a site, written without parentheses"):
+    val code =
+      "data E:\n    V\n    X\n    prop noX: forall (d: Self) -> match d:\n        E.X => false\n        _ => true\n"
+    assertEquals(errors(code + "fn f() -> E = E.X\nfn g() -> E = E.V\n").map(_._1), List("E.X"))
+
+  test("the prelude's invariant: a program's `BigDecimal.Split` against `splitCanonical` is E111, a canonical one not"):
+    assertEquals(
+      errors("fn bad() -> BigDecimal = BigDecimal.Split(150, -2)\nfn ok() -> BigDecimal = BigDecimal.Split(15, -1)\n"),
+      List(
+        "BigDecimal.Split(150, -2)" ->
+          "prop BigDecimal.splitCanonical does not hold for this value: counterexample: coefficient = 150, exponent = -2"
+      )
+    )
+
+  test("`Variant as ctor` is a site: the invariant must hold of every value of the fields"):
+    val code = (a: String, body: String) =>
+      "fn g(k: u8) -> u8 = k\ncap Make:\n    Self.fn make(k: u8) -> Self\ndata M:\n    M(k: u8)\n" +
+        s"    ${a}prop m: forall (d: Self) -> $body\nM satisfies Make:\n    M as make\n"
+    assertEquals(errors(code("", "d.k > 0")).map(_._1), List("M as make"))
+    assertEquals(errors(code("", "d.k <= 255")), Nil)
+    assertEquals(errors(code("", "g(d.k) > 0")).map(_._1), List("M as make"))
+    assertEquals(errors(code("assume ", "g(d.k) > 0")), Nil)
+    assertEquals(errors(code("assume ", "d.k > 0")).map(_._1), List("M as make"), "a refutation is an error still")
+    val fieldless = "cap Unit:\n    Self.fn unit -> Self\ndata N:\n    N\n    prop never: forall (d: Self) -> false\n" +
+      "N satisfies Unit:\n    N as unit\n"
+    assertEquals(errors(fieldless).map(_._2), List("prop N.never does not hold for this value: refuted"))
+
+  test("a prop of a data body that names no value of the type is an ordinary prop, checked at no site"):
+    val code = "fn g(x: u8) -> u8 = x\ndata O:\n    O(k: u8)\n    prop plain: forall (x: u8) -> g(x) > 0\n" +
+      "fn mk() -> O = O.O(0)\n"
+    assertEquals(errors(code), Nil)
+    assertEquals(statuses(code)("O.plain"), PropStatus.Open)

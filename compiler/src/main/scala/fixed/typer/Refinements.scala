@@ -29,22 +29,21 @@ object Refinements:
     yield fs.reduce(Formula.And(_, _))
 
   private def formula(t: Tree, env: Map[String, Term], gen: String): Either[String, Formula] =
-    def both(a: Tree, b: Tree)(f: (Formula, Formula) => Formula) =
-      formula(a, env, gen).flatMap(x => formula(b, env, gen).map(f(x, _)))
-    t match
-      case Trees.UnaryOp(Trees.UnaryOperator.Not, a, _)              => formula(a, env, gen).map(Formula.Not(_))
-      case Props.Connective(a, b, f)                                 => both(a, b)(f)
-      case Trees.BoolLit(b, _)                                       => Right(Formula.Lit(b))
+    Invariants.logical(t) {
       case Trees.BinOp(op, a, b, _) if Props.comparison.contains(op) =>
         term(a, env, gen).flatMap(x => term(b, env, gen).map(Formula.Cmp(Props.comparison(op), x, _)))
       case other => Left(s"a prop of $gen is outside the fragment (${other.getClass.getSimpleName})")
+    }
 
   private def term(t: Tree, env: Map[String, Term], gen: String): Either[String, Term] =
     Props.leaf(t)(n => env.get(n).toRight(s"`$n` in a prop of $gen is outside the fragment"))
       .getOrElse(Left(s"a prop of $gen is outside the fragment (${t.getClass.getSimpleName})"))
 
+  /** `known here: <premises>; ` for the premises `used` that [[shown]] keeps, or nothing. */
+  def knownHere(used: List[Formula]): String = shown(used).map(f => s"known here: $f; ").getOrElse("")
+
   /** The premises `used` as Fixed-like text, but those that only state a value's type's range; `None` if none is left. */
-  def shown(used: List[Formula]): Option[String] =
+  private def shown(used: List[Formula]): Option[String] =
     val ranges = VarType.values.map(t => (t.lo, t.hi)).toSet
     val kept = used.filter {
       case Formula.And(Formula.Cmp(CmpOp.Ge, _, Term.Const(lo)), Formula.Cmp(CmpOp.Le, _, Term.Const(hi))) =>

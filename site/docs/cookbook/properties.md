@@ -165,7 +165,7 @@ Angle satisfies Substitutive:
     assume prop turn: forall (a: Angle, b: Angle) -> a == b implies turn(a) == turn(b)
 ```
 
-A reader without its prop is `error[E109]`
+A reader without its prop is `error[E111]`
 ([`stdlib.md`](../stdlib.md) Rule S4.7.b).
 The prover proves `turn`'s prop from the written `eq`, so `assume` is
 not needed there, and uses it as a premise of other props
@@ -219,12 +219,39 @@ bounds then give different types:
 data Bounded of (N is Numeric + Ord, lo: N = 16, hi: N = 24):
     Bounded(value: N)
 
-    prop inRange: forall (b: Self) ->
+    assume prop inRange: forall (b: Self) ->
         b.lo <= b.value && b.value <= b.hi
 ```
 
 `Bounded of (i64, 0, 10)` and `Bounded of (i64, 16, 24)` are distinct
 types. Unlike a refinement, `Bounded` wraps its value in a variant.
+
+## Data invariants
+
+**Built.** A prop of a `data` body that speaks of a value of the type
+(`self`, or a `forall` binder of type `Self`) is an invariant, checked
+wherever a value is built ([`properties.md`](../properties.md) Rule
+P3.2.a): at each constructor call, from what the caller knows, as a
+refinement is at a call.
+
+```fixed
+data Pos:
+    Pos(k: u8)
+    prop pos: self.k > 0
+
+fn make(n: u8) -> Pos = if n > 0: Pos.Pos(n) else: Pos.Pos(1)
+// Pos.Pos(0) is error[E111]: prop Pos.pos does not hold for this value:
+//     counterexample: k = 0
+```
+
+A site the prover neither proves nor refutes is `E111` too, with a hint
+that names the three ways out: a branch that states the condition, a
+refinement of the parameter, or `assume prop` on the data type. Above,
+`Bounded` takes the third: the prover does not read its `of` parameters.
+An `assume prop` is still an error where the prover refutes it. Once the
+package compiles, an invariant is `proved` (or `assumed`), and a premise
+of the props that name the type. A `Variant as ctor` mapping is a site
+too: the invariant must hold there for every value of the fields.
 
 ## Refined integer parameters
 
