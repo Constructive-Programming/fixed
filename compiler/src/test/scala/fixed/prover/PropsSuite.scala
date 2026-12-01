@@ -319,7 +319,7 @@ class PropsSuite extends munit.FunSuite:
     assertEquals(unit.props.find(_.name == "C.viaAlias").map(_.premises), Some(List("Sized.small")))
     val excluded = compileCode(code.replace("{Sized size -> count}", "{Sized -size}").replace("x.count", "x.size"))
     assertEquals(
-      excluded.diagnostics.map(d => (d.code, d.message)),
+      excluded.diagnostics.filter(_.isError).map(d => (d.code, d.message)),
       List((DiagCode.T001, "not found: member size of is C"))
     )
 
@@ -330,7 +330,7 @@ class PropsSuite extends munit.FunSuite:
       "cap C extends Pa + Pb:\n    prop both: forall (x: Self) -> x.size <= 10 && x.size >= 5\n" +
       "fn main() -> () = ()\n"
     val unit = compileCode(code)
-    assertEquals(unit.diagnostics, Nil, "no E104: props never conflict")
+    assertEquals(unit.diagnostics.map(_.code), List(DiagCode.W060), "no E104: props never conflict; `Sized` hides")
     assert(unit.props.find(_.name == "C.both").exists(v => isProved(v.result)), unit.props)
     assertEquals(unit.props.find(_.name == "C.both").map(_.premises.sorted), Some(List("Pa.p", "Pb.p")))
 

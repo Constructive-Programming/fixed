@@ -77,7 +77,7 @@ class PropCallsSuite extends munit.FunSuite:
       "    prop t: forall (x: u8) -> x < 128 implies dbl(x) >= x\nfn small() -> cap of u8 =\n" +
       "    prop r: dbl(Self) >= Self\nfn main() -> () = ()\n"
     assertEquals(
-      spanned(homes, "dbl(x) >= x", "dbl(Self)").map(e => (e._1, e._2)).sortBy(_._1),
+      spanned(homes, "dbl(x) >= x", "dbl(Self)").map(e => (e._1, e._2)).filter(_._2 != DiagCode.W060).sortBy(_._1),
       List("dbl(Self)" -> DiagCode.E103, "dbl(x) >= x" -> DiagCode.E103)
     )
 

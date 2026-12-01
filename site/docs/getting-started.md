@@ -35,7 +35,10 @@ sbt "run -- examples/01_basics.fixed"
 ```
 
 Exit code `0` means no errors. A parse error is `4`, a type error `6`; the
-full table is in [Reports](reports.md).
+full table is in [Reports](reports.md). A warning sets no exit code: an
+example that declares a name the prelude declares (`cap Optional` in
+`02_collections`) gets `warning[W060]`, since its declaration hides the
+prelude's in that package.
 
 ## Your first program
 

@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.16
+**Status:** Draft v0.5.17
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
 **Last revised:** 2026-11-30
+
+**Changes from v0.5.16.** Rule 4.3.a, as built: the compiler gives `W060` at each top-level declaration that takes a prelude name; the help line waits for `use std.prelude.<Name> as …` (Rule 4.3.e), which is not built.
 
 **Changes from v0.5.15.** Rule 6.2.f (owner's decision of 2026-11-30, item 5): the one-member short form `{Foo -> bar}` counts instance methods only, the capability's own and those it inherits through `extends`; static members are not counted.
 
@@ -131,9 +133,11 @@ Decided by the owner (`docs/decisions/P6-resolution-round-2026-11-20.md`, fourth
 
 ```text
 warning[W060]: `List` hides the prelude's data type `std.prelude.List` in this package
-  --> shapes.fixed:3:6
+  --> shapes.fixed:3:1
    = help: the prelude's stays reachable: `use std.prelude.List as PreludeList`
 ```
+
+As built (`docs/plans/implementation-plan.md`, Phase 4.2, item 23), the warning is given at the declaration, whose span begins at its keyword, for a data type, a capability, an effect, a type alias or a function, and the help line is left out until `use std.prelude.<Name> as …` (Rule 4.3.e) is built; the `W060` of Rule 4.3.b waits for `use` of another package's names.
 
 A warning sets no exit code (`spec/reports.md` Rule RP5.5). The declaration is valid, `pub` or private.
 

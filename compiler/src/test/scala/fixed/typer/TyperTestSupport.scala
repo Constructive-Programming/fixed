@@ -22,9 +22,12 @@ trait TyperTestSupport:
     assertEquals(namerDiags, Nil)
     (tree, table)
 
-  /** Index and body-type a whole unit, as `TyperPhase` does. */
+  /** Index and body-type a whole unit, as `TyperPhase` does, without `W060`: many of these programs declare names the
+    * prelude declares (`cap Sized`, `cap Show`), which is not what they test; `PreludeScopeSuite` tests `W060`.
+    */
   protected def typedUnit(code: String): TyperState =
     val (tree, table) = indexed(code)
-    TyperPhase.typeBodies(tree, table)
+    val s = TyperPhase.typeBodies(tree, table)
+    s.copy(diags = s.diags.filterNot(_.code == DiagCode.W060))
 
   protected def codes(s: TyperState): List[DiagCode] = s.diags.map(_.code)

@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.21
+**Status:** Draft v0.2.22
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-11-30
+
+**Changes from v0.2.21.** Rule RP5.5: the compiler reports `W060`, a declaration that hides a prelude name (`spec/type_system.md` Rule 4.3.a); the number has that one meaning.
 
 **Changes from v0.2.20.** Rule RP5.5: `W062`, a qualified call of a member the receiver's bound excludes (`spec/type_system.md` Rule 6.2.e, owner's decision of 2026-11-30, item 3), joins the warning codes.
 
@@ -335,6 +337,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 |---|---|---|---|
 | `W021` | a binder never used, unless its name starts with `_` | `T021` | `spec/quantities.md` Rule Q5.1 |
 | `W081` | an unused declared effect | `E081` | `spec/effects.md` Rule E3.6.e.3 |
+| `W060` | a top-level declaration that takes a name the prelude declares, and hides it in its package | — | `spec/type_system.md` Rule 4.3.a |
 | `W061` | a merge item that no use takes | — | `spec/type_system.md` Rule 6.2.g |
 | `W062` | a qualified call of a member that the receiver's bound excludes | — | `spec/type_system.md` Rule 6.2.e |
 | `W069` | a child capability's member that takes the parameter types of a parent's member of its name with another result: no argument tells them apart | — | `spec/type_system.md` Rule 6.2.c |
@@ -343,7 +346,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W109` | *retired* (2026-11-26): a counterexample to an `assume prop` is `E102`; the number is never reused | — | `spec/properties.md` Rule P7.1, step 4 |
 | `W111` | a `clone` not needed | — | `spec/memory_management.md` Rule MM5.5.a |
 
-The specs name further `W` codes that the compiler does not report yet: `W060`, `W087`, `W106`, `W110`, `W120`.
+The specs name further `W` codes that the compiler does not report yet: `W087`, `W106`, `W110`, `W120`.
 
 ## 6. Open questions
 

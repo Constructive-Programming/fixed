@@ -22,7 +22,7 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
   private def resolved(code: String): List[String] =
     val (tree, table) = indexed(code)
     val s = TyperPhase.typeBodies(tree, table)
-    assertEquals(s.diags, Nil)
+    assertEquals(s.diags.filterNot(_.code == DiagCode.W060), Nil)
     val calls = Trees.subtrees(tree).collect {
       case m: Trees.MethodCall => m
       case q: Trees.StaticCall => s.types.qualified(q).getOrElse(q)

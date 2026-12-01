@@ -174,10 +174,18 @@ class ExcludedFormsSuite extends munit.FunSuite:
         (DiagCode.E066, code.indexOf("bool satisfies"), e066("bool", "Boolean")),
         (DiagCode.E066, code.indexOf("i64 satisfies"), e066("i64", "Eq")),
         (DiagCode.E066, code.indexOf("String satisfies Ord"), e066("String", "Ord")),
-        (DiagCode.E066, code.indexOf("List satisfies"), e066("List", "Folding"))
+        (DiagCode.E066, code.indexOf("List satisfies"), e066("List", "Folding")),
+        (
+          DiagCode.W060,
+          code.indexOf("data Maybe"),
+          "`Maybe` hides the prelude's data type `std.prelude.Maybe` in this package"
+        )
       )
     )
-    assertEquals(diags("cap Show:\n    fn show -> String\ni64 satisfies Show:\n    fn show = \"mine\"\n"), Nil)
+    assertEquals(
+      diags("cap Show:\n    fn show -> String\ni64 satisfies Show:\n    fn show = \"mine\"\n").map(_._1),
+      List(DiagCode.W060)
+    )
 
   test("§5.6: a body under a written `-> !` must be of type `!`; an erroneous result type or body adds no error"):
     val bad = "fn f() -> ! = \"five\"\nfn g(c: bool) -> ! = if c: unreachable else: 3\n"

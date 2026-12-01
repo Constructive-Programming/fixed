@@ -102,7 +102,7 @@ class MergeSuite extends munit.FunSuite, TyperTestSupport:
       val code = caps + s"fn total(x: is $sum) -> u64 = x.size\n"
       val (tree, table) = indexed(code)
       val s = TyperPhase.typeBodies(tree, table)
-      assertEquals(s.diags, Nil, sum)
+      assertEquals(s.diags.map(_.code), List(DiagCode.W060), sum)
       val call = Trees.subtrees(tree).collect { case m: Trees.MethodCall => m }.maxBy(_.span.start)
       val picked = s.types.resolution(call).collect { case Resolution.CapMember(c, _) => s.symbols(c).name }
       assertEquals(picked, Some("Sized"), sum)
@@ -114,7 +114,7 @@ class MergeSuite extends munit.FunSuite, TyperTestSupport:
       List((DiagCode.W061, code.indexOf("size =="), "merge item `size == Sized.size` is never used"))
     )
     val used = ring("self.n", "self.n", "prop size == Sized.size") + merging
-    assertEquals(compileCode(used).diagnostics.map(_.code), Nil)
+    assertEquals(compileCode(used).diagnostics.map(_.code), List(DiagCode.W060), "`cap Sized` hides the prelude's")
 
   test("E069: different signatures, a result that is not structural, a member not in the bound"):
     def at(code: String) = typedUnit(code).diags.filter(_.isError).map(d => (d.code, d.message))
