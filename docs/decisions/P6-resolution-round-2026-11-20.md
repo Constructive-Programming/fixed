@@ -1192,3 +1192,41 @@ Faults found, open. A qualified call of a member that a summand's `extends` bloc
 excludes is `T001`, against Rule 6.2.e. The short form counts member names, not members: the
 same name from two parents counts once. Prop literals are not checked at instantiations made
 by inference.
+
+### Built (2026-12-01, commits `94658ce` to `6268312`): `Decimal`, `BigDecimal`, `Json.Number`
+
+Verified by the coordinator: `sbt check test` 917 tests, 903 pass, 0 fail, 14 skipped (8 GPU,
+6 wasm); CodeScene 10 on every touched source; own probes under valgrind (a run of 200 000
+digits, exponents of 5000 digits, malformed texts, variants a program builds against the
+invariants), all clean.
+
+- `cap Decimal` (`parse`, `fromI64`, `fromU64`, `fromF64`, `toI64`, `toU64`, `toF64`,
+  `isInteger`) and `data BigDecimal` with the owner's three variants are in the prelude.
+  `Json`'s field is `Number(value: is Decimal + Show + Eq)`, a choice point that the backend
+  represents by `BigDecimal`, as the survey found it could with what was built.
+- *The members are provided by the compiler and the runtime* (`fx_dec_*` in `fixed_rt.c`,
+  `backend/Decimals.scala`), not written in Fixed: the prelude cannot read the bytes of a
+  `String` (`Bytes`, Rule S3.7.a, is not built), and the backend compiles no static bodies of a
+  satisfaction. The spec says so (§4.15); the surface is the contract, and a version in Fixed
+  replaces the inside later.
+- *The digits* are `is Sequencing of u8 + Eq`: a refinement cannot be a type argument yet
+  (`E107`), so `between(0, 9)` is not in the type.
+- *Invariants.* `Split`'s is the prop `splitCanonical`; `Large`'s are kept by the constructors
+  the runtime provides, since the prover does not reach the elements of a sequence. No prop of
+  a data type is checked where a program builds a value (plan item 22), and none is used as a
+  premise (probed).
+- *Author's choices, in the spec.* `show` takes the plain form where ECMAScript's
+  `Number::toString` does (`1e20` prints its 21 digits, `1e21` and `1e-7` the exponent form),
+  without `+` in the exponent. Zero is zero at any exponent. The limit is the `i64` exponent of
+  the last significant digit.
+- *A rule made general* (`spec/stdlib.md` §5, "Bare bounds"): a prelude data type with variants
+  is never a candidate for a choice point through `Show`, `Eq` or `Ord`, however it satisfies
+  them; a satisfaction of another capability counts. It replaces an exemption for derived
+  satisfactions only.
+
+Open, and for the owner. A program can build a variant against the invariants, since nothing
+is private and construction sites are unchecked: `BigDecimal.Split(150, -2)` shows `1.5` and
+is `=` to `1.5` by `compare`, and is not `==` to it. Until construction sites check the props
+of a data type, `Ord` and `Eq` disagree on such values, and `Substitutive` does not hold for
+them. Not built: `Ord` and `Substitutive` in the bound of `Number` (with the equality work); a
+JSON reader (the prelude has none); the device port of the runtime has compiled and never run.
