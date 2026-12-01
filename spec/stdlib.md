@@ -4,6 +4,8 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-01
 
+**Changes from v0.3.7, fifth part.** Rule S4.7.c (item 5 of the equality decision): the prop of a function's substitution and the definition of a written `eq` are premises.
+
 **Changes from v0.3.7, fourth part.** §4.7.a, Rule S4.7.b (owner's decision of 2026-11-27, "Equality", items 3 to 5): `Substitutive`.
 
 **Changes from v0.3.7, third part.** Rule S4.9.g (owner's decision of 2026-11-27, "Equality", items 2, 6 and 8): the subset of floats with `Eq` and `Ord`, the prelude's `Ordered`, entered by `ordered()` (`T033` otherwise); `==` and `<` on a plain float are type errors that name the members to use.
@@ -282,6 +284,8 @@ fn turn(a: Angle) -> u16 = if a.clockwise: (360 - a.degrees % 360) % 360 else: a
 ```
 
 `pub` is not built, so every reader counts *(author's choice)*: a satisfaction of any capability that reaches `Substitutive` declares it; a top-level function with a parameter whose type names the type, at any depth, that matches on it, binds a pattern of it, reads a field or folds it; a member a `satisfies` block of the type writes that does so (its `eq` aside); and its derived `show`. A function that reads no structure and calls only readers needs nothing. The prop is `forall (a: T, b: T) -> a == b implies f(a) == f(b)`, or `a.f() == b.f()` for a member, in any prop's home. A reader without it, or whose row performs an effect, is `error[E109]: T is not Substitutive: f reads the structure of T without a proved or assumed prop of its substitution`, reported after the prover. A prop states one argument's substitution, so a type with an order, derived or written, whose `compare` takes two, is `E109` too *(author's choice; open for the owner)*. A view, a function into a type with a derived `Eq`, is a reader like any other and carries its prop once.
+
+**Rule S4.7.c (The substitution of one function).** For a declared `Eq` the prop of item 3 states substitution for one function, `proved` or `assumed`, and is a premise (`spec/properties.md` Rule P7.2) of every prop with a binder of the type, as every prop of a `satisfies` block of the type is. The prover proves it from the written `eq`: the definition `forall (self: T, other: T) -> (self == other) == <eq's body>`, named `T.eq#body`, is a premise wherever a binder has a type whose one written `eq` is in a `satisfies Eq` block and in the fragment (true: that body is what `==` runs, and its row is empty). A type that writes another member named `eq` (a capability's own, or a restated one with a second body, Rule 6.2.c) gets no definition, and neither does a type with arguments (`Box of u8`): its sort is spelled with them, the body's without *(a limit of the prover)*. For `Angle` above, `turn` is proved, and `a == b implies a.degrees == b.degrees` stays open (`Angle(0, false) == Angle(360, false)`). For a derived `Eq` substitution is automatic: the premise `Substitutive[T]` of §4.7.a.
 
 ### 4.8 `cap PartialOrd` and `cap Ord`
 

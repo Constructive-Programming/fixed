@@ -100,6 +100,23 @@ private[prover] object PropBody:
       shapes <- PropData.shapes(env.unit, code, env.ambient)
     yield (Formula.All(names.zip(sorts), value), shapes.values.toList)
 
+  /** `a == b` on values of an opaque or data sort: the sort's uninterpreted predicate `==` on `args`. */
+  def equal(sort: Sort, args: List[Term]): Formula =
+    Formula.Cmp(CmpOp.Eq, Term.App(s"${sort.spelling}.${CmpOp.Eq}", args), Term.Const(1))
+
+  /** The definition of a written `eq` of a type of sort `sort` (`spec/properties.md` Rule P7.2): `forall (self: T,
+    * other: T) -> (self == other) == <the body>`. `==` on the type is its `eq` and `eq`'s row is empty, so it is true.
+    */
+  def eqDefinition(unit: CompilationUnit, f: Trees.InstanceMethod, sort: Sort): Either[String, Formula] =
+    val names = "self" :: f.params.map(_.name)
+    val env = Env(names.map(_ -> sort), Map.empty, Map.empty, Map.empty, unit, Ambient(None, None))
+    val same = equal(sort, names.map(Term.Var(_)))
+    for
+      code <- f.body.toRight("no body")
+      _ <- Either.cond(names.size == 2, (), "an eq of other parameters")
+      value <- cond(code, env)
+    yield Formula.All(names.map(_ -> sort), Formula.Iff(same, value))
+
   private def prop(e: Tree, env: Env): Either[String, Prop] = e match
     case Trees.Block(stmts, _)                        => block(stmts, env)
     case Trees.ForallExpr(binders, suchThat, body, _) =>

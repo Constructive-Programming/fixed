@@ -167,6 +167,9 @@ Angle satisfies Substitutive:
 
 A reader without its prop is `error[E109]`
 ([`stdlib.md`](../stdlib.md) Rule S4.7.b).
+The prover proves `turn`'s prop from the written `eq`, so `assume` is
+not needed there, and uses it as a premise of other props
+(Rule S4.7.c).
 
 ## Impossible cases
 

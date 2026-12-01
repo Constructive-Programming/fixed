@@ -105,3 +105,31 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
     val code = "fn f(j: Json, k: Json) -> bool = match j:\n    Json.Number(a) => match k:\n" +
       "        Json.Number(b) => a < b && a == b\n        _ => false\n    _ => false\n"
     assertEquals(typedUnit(code).diags, Nil)
+
+  private def angle(eq: String, prop: String) =
+    "data Angle:\n    Angle(degrees: u16, clockwise: bool)\n" +
+      s"Angle satisfies Eq:\n    fn eq(other: Angle) = $eq\n" +
+      "Angle satisfies Show:\n    fn show = turn(self).show()\nAngle satisfies Substitutive:\n" +
+      s"    $prop turn: forall (a: Angle, b: Angle) -> a == b implies turn(a) == turn(b)\n" +
+      "fn turn(a: Angle) -> u16 = if a.clockwise: (360 - a.degrees % 360) % 360 else: a.degrees % 360\n" +
+      "cap Uses:\n    fn u -> Angle\n    prop same: forall (a: Angle, b: Angle) -> a == b implies turn(a) <= turn(b)\n" +
+      "    prop raw: forall (a: Angle, b: Angle) -> a == b implies a.degrees == b.degrees\n"
+
+  test("item 5: a function's substitution is proved from the written eq, or assumed, and is a premise"):
+    val proved = statuses(angle("turn(self) == turn(other)", "prop"))
+    assertEquals(proved("Angle.Substitutive.turn"), (PropStatus.Proved, List("Angle.eq#body")))
+    assertEquals(proved("Uses.same")._1, PropStatus.Proved)
+    assertEquals(proved("Uses.raw")._1, PropStatus.Open, "Angle(0, false) == Angle(360, false)")
+    val opaque = "match self:\n        Angle.Angle(d, c) => turn(Angle.Angle(d, c)) == turn(other)"
+    val assumed = statuses(angle(opaque, "assume prop"))
+    assertEquals(assumed("Uses.same"), (PropStatus.Assumed, List("Angle.Substitutive.turn")))
+    assertEquals(assumed("Uses.raw")._1, PropStatus.Open)
+
+  test("item 5: no definition of eq where another member named eq exists: a capability's own, or a second body"):
+    val uses = "cap Uses:\n    fn u -> T\n    prop all: forall (a: T, b: T) -> a == b\n"
+    val own =
+      "data T:\n    T(x: u8)\ncap Foo extends Eq:\n    fn eq(n: u8) -> bool\nT satisfies Foo:\n    fn eq(n: u8) = true\n"
+    val two = "data T:\n    T(x: u8)\nT satisfies Eq:\n    fn eq(other: T) = self.x == other.x\n" +
+      "T satisfies PartialOrd:\n    fn eq(other: T) = true\n    fn lt(other: T) = false\n    fn le(other: T) = true\n" +
+      "    assume prop eq == Eq.eq\n"
+    List(own, two).foreach(c => assertEquals(statuses(c + uses)("Uses.all")._1, PropStatus.Open, c))

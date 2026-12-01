@@ -63,6 +63,49 @@ private[prover] object Premises:
         case _ => None
     }
 
+  /** Whether `d` satisfies a capability that reaches `Eq` (`Ord`, a program's capability that extends it). */
+  private def reachesEq(unit: CompilationUnit, d: Trees.SatisfiesDecl): Boolean =
+    unit.typing.zip(unit.symbols.prelude.get("Eq")).exists((s, eq) =>
+      fixed.typer.Merges.capOf(s, d).exists(c => s.members.closure(c).contains(eq.toInt))
+    )
+
+  /** The definition of the written `eq` of each data type among `p`'s `Self` and binders (`PropBody.eqDefinition`),
+    * named `T.eq#body`, `proved`: with it the prop of a function's substitution can be proved, not only assumed
+    * (owner's decision of 2026-11-27, "Equality", item 3).
+    */
+  private def equalities(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
+    val eq = unit.symbols.prelude.get("Eq")
+    val written = unit.items.collect { case d: Trees.SatisfiesDecl if reachesEq(unit, d) => d }.flatMap(d =>
+      d.mappings.collect { case f: Trees.InstanceMethod if f.name == "eq" && f.body.isDefined => (d, f) }
+    )
+
+    /** The one `eq` a type writes, in a block of `Eq` itself: with another member named `eq` (a capability's own, or a
+      * restated one with a second body) it is not known to be `==`, and no definition is given.
+      */
+    val eqs = written.groupBy(_._1.typeName).collect {
+      case (t, List((d, f))) if unit.typing.exists(s => fixed.typer.Merges.capOf(s, d) == eq) => t -> f
+    }
+    for
+      t <- (own.self.toList ++ binderTypes(unit, p)).distinct
+      id <- t match
+        case Type.TypeRef(id, _) if PropData.isData(unit, id) => List(id)
+        case _                                                => Nil
+      f <- eqs.get(unit.symbols(id).name).toList
+      sort <- PropData.sortOf(unit, t).toOption.toList
+      formula <- PropBody.eqDefinition(unit, f, sort).toOption.toList
+      data = PropData.shapes(unit, f.body.get, Ambient(None, None)).toOption.toList.flatMap(_.values)
+      if Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data)).isRight
+    yield Premise(s"${unit.symbols(id).name}.eq#body", formula, data, law = true)
+
+  /** Whether `h` is a `satisfies` block of a data type among `named`: its props, the substitution of a function among
+    * them (`spec/stdlib.md` Rule S4.7.b; owner's decision of 2026-11-27, "Equality", item 3), are premises where a
+    * binder has that type (Rule P7.2). A satisfaction's laws ([[discharges]]) are not.
+    */
+  private def ofNamed(h: Home, named: Set[SymbolId]): Boolean = h.declares.isEmpty && !h.law && h.self.exists {
+    case Type.TypeRef(id, _) => named(id)
+    case _                   => false
+  }
+
   /** A candidate premise: the qualified name of the prop, its body as a hypothesis, and the shapes of its data types; a
     * law of a bound ([[laws]]) counts as `proved`: a satisfaction that declares its order discharges it ([[discharges]]),
     * one the compiler provides or derives holds it by construction.
@@ -97,10 +140,7 @@ private[prover] object Premises:
       case f: Trees.InstanceMethod => f.body.isDefined && members(f.name)
       case _                       => false
     }
-    def reachesEq(d: Trees.SatisfiesDecl) = unit.typing.zip(unit.symbols.prelude.get("Eq")).exists((s, eq) =>
-      fixed.typer.Merges.capOf(s, d).exists(c => s.members.closure(c).contains(eq.toInt))
-    )
-    unit.items.collect { case d: Trees.SatisfiesDecl if writes(d) && reachesEq(d) => d }
+    unit.items.collect { case d: Trees.SatisfiesDecl if writes(d) && reachesEq(unit, d) => d }
       .flatMap(d => unit.symbols.dataNamed(d.typeName).map(_ -> d)).distinctBy(_._1)
 
   /** Whether the order of `t` rests on a declared one: a data type it names, at any depth of its arguments and fields,
@@ -172,8 +212,11 @@ private[prover] object Premises:
       sort <- PropData.sortOf(unit, t).toOption.toList if opaque(sort)
     yield
       val (a, b) = (Term.Var("a"), Term.Var("b"))
-      val same = Formula.Cmp(CmpOp.Eq, Term.App(s"${sort.spelling}.${CmpOp.Eq}", List(a, b)), Term.Const(1))
-      val formula = Formula.All(List("a" -> sort, "b" -> sort), Formula.Implies(same, Formula.Cmp(CmpOp.Eq, a, b)))
+      val formula =
+        Formula.All(
+          List("a" -> sort, "b" -> sort),
+          Formula.Implies(PropBody.equal(sort, List(a, b)), Formula.Cmp(CmpOp.Eq, a, b))
+        )
       Premise(s"Substitutive[${sort.spelling}]", formula, Nil, law = true)
 
   /** The data types whose order the compiler provides (`BigDecimal`, `spec/stdlib.md` §4.15): a value a program builds
@@ -222,11 +265,12 @@ private[prover] object Premises:
       p: Trees.PropDecl,
       all: List[Home]
   ): List[Premise] =
-    val bound = if own.law then Nil else laws(unit, own, p) ++ substitution(unit, own, p)
+    val bound = if own.law then Nil else laws(unit, own, p) ++ substitution(unit, own, p) ++ equalities(unit, own, p)
     if !useful(unit, p) then bound
     else
       val named = (own.self.toList ++ binderTypes(unit, p)).flatMap(PropData.dataTypesOf(unit, _)).toSet
-      val related = all.filter(h => h.declares.exists(d => own.caps.contains(d) || named.contains(d)))
+      val related =
+        all.filter(h => h.declares.exists(d => own.caps.contains(d) || named.contains(d)) || ofNamed(h, named))
       (related :+ own).distinct.flatMap(h => h.props.map(h -> _)).filter((_, q) =>
         !(q eq p) && useful(unit, q)
       ).flatMap {
