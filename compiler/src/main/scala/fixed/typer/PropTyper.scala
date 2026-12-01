@@ -221,32 +221,63 @@ object PropTyper:
             noEffects(s2, forall, row).record(p, Type.UnitType)
           }
         )
-      case l: Trees.LawRef => lawOf(s, l, cap)
-      case _               => clash(typedProp(s, p, Proto.Wildcard)._1, p, cap)
+      case l: Trees.LawRef => lawOf(s, l, cap, self)
+      case _               => clash(typedProp(s, p, Proto.Wildcard)._1, p, cap, self)
 
-  /** `T001` unless `l` names a law of `PartialOrd` or `Ord` that `cap` reaches (`spec/stdlib.md` Rule S4.8.a). */
-  private def lawOf(s: TyperState, l: Trees.LawRef, cap: SymbolId): TyperState =
-    val reached = lawsReached(s, cap)
-    if reached.exists(d => Props.declaredIn(d.body).exists(_.name == l.name)) then s
-    else
-      val laws = reached.map(_.name).mkString(" or ")
-      val where =
-        if laws.isEmpty then s"${s.symbols(cap).name} reaches no law" else s"no law of $laws is named ${l.name}"
-      s.error(DiagCode.T001, l.span, s"`assume prop ${l.name}`: $where", Some("write `assume prop` with a law's name"))
+  /** `T001` or `E067` unless `l` names one law that a satisfaction of `cap` by `self` discharges ([[law]]). */
+  private def lawOf(s: TyperState, l: Trees.LawRef, cap: SymbolId, self: Type): TyperState =
+    law(s, l, cap, self).fold(
+      (code, msg) => s.error(code, l.span, msg, Some("write `assume prop` with a law's name")),
+      _ => s
+    )
 
-  /** The prelude's capabilities with laws (`PartialOrd`, `Ord`) that `cap` reaches. */
+  /** The laws a satisfaction of `cap` by `self` discharges (`spec/stdlib.md` §4.7, Rule S4.8.a), as capability and law
+    * names: those of `PartialOrd` and `Ord` that `cap` reaches, and `Eq`'s where `self` declares its `eq`.
+    */
+  def discharged(s: TyperState, cap: SymbolId, self: Type): List[(String, String)] =
+    lawsReached(s, cap).filter(d => d.name != "Eq" || declaresEq(s, self)).flatMap(d =>
+      Props.declaredIn(d.body).map(d.name -> _.name)
+    )
+
+  /** Whether the data type `self` declares its `eq` (whatever its arguments). */
+  def declaresEq(s: TyperState, self: Type): Boolean = self match
+    case Type.TypeRef(id, _) => s.declaredEq.exists { case Type.TypeRef(d, _) => d == id; case _ => false }
+    case _                   => false
+
+  /** The one law of [[discharged]] that `l` names, by its name and, where written, its capability's; else the code and
+    * the message: none (`T001`), or two capabilities that name it alike (`E067`).
+    */
+  def law(s: TyperState, l: Trees.LawRef, cap: SymbolId, self: Type): Either[(DiagCode, String), (String, String)] =
+    val all = discharged(s, cap, self)
+    all.filter((c, n) => n == l.name && l.cap.forall(_ == c)) match
+      case List(one) => Right(one)
+      case Nil       =>
+        val laws = all.map((c, n) => s"$c.$n").mkString(", ")
+        val where = if laws.isEmpty then "the satisfaction discharges no law" else s"it discharges $laws"
+        Left((DiagCode.T001, s"`assume prop ${l.cap.fold("")(_ + ".")}${l.name}`: no such law; $where"))
+      case many =>
+        val named = many.map((c, n) => s"`assume prop $c.$n`").mkString(" or ")
+        Left((DiagCode.E067, s"`assume prop ${l.name}` names a law of several capabilities: write $named"))
+
+  /** The prelude's capabilities with laws (`Eq`, `PartialOrd`, `Ord`) that `cap` reaches. */
   private def lawsReached(s: TyperState, cap: SymbolId): List[Trees.CapDecl] =
     TyperPhase.preludeLaws.filter(d =>
       s.symbols.prelude.get(d.name).exists(c => s.members.closure(cap).contains(c.toInt))
     )
 
-  /** `T003` for a prop of a satisfaction of `cap` named as a law `cap` reaches: the type discharges that law under the
-    * same qualified name (`Rev.PartialOrd.transitive`, `spec/stdlib.md` Rule S4.8.a), which names one prop.
+  /** `T003` for a prop of a satisfaction of `cap` by `self` with the qualified name of a law the type discharges
+    * (`Rev satisfies PartialOrd` with `prop transitive` is `Rev.PartialOrd.transitive`, `spec/stdlib.md` Rule S4.8.a),
+    * which names one prop.
     */
-  private def clash(s: TyperState, p: Trees.PropDecl, cap: SymbolId): TyperState =
-    lawsReached(s, cap).find(d => Props.declaredIn(d.body).exists(_.name == p.name)).fold(s) { d =>
-      s.error(DiagCode.T003, p.span, s"prop ${p.name} takes the name of a law of ${d.name}", Some("rename the prop"))
-    }
+  private def clash(s: TyperState, p: Trees.PropDecl, cap: SymbolId, self: Type): TyperState =
+    if !discharged(s, cap, self).contains((s.symbols(cap).name, p.name)) then s
+    else
+      s.error(
+        DiagCode.T003,
+        p.span,
+        s"prop ${p.name} takes the name of a law of ${s.symbols(cap).name}",
+        Some("rename the prop")
+      )
 
   /** `E100` for each effect of a prop body's `row` but an integer operation's own, and `E103` for each call of `body`
     * whose row keeps one of those (Rule P4.2): nothing in a prop may abort.

@@ -3,7 +3,7 @@ package fixed.prover
 import fixed.CompilationUnit
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type}
-import fixed.typer.Members
+import fixed.typer.{Members, PropTyper}
 
 /** The premises of a prop (`spec/properties.md` Rule P7.2) and the weakening of statuses (Rule P7.7).
   *
@@ -186,22 +186,41 @@ private[prover] object Premises:
     case _               => false
 
   /** The laws each data type of `unit` with a declared `eq`, `lt`, `le` or `compare` discharges (`spec/stdlib.md`
-    * Rule S4.8.a): a home `T.PartialOrd` or `T.Ord` per capability it satisfies, whose props are the laws read with
-    * `Self` as `T`, at the first such `satisfies` block. A law is `assumed` only where a satisfaction of `T` writes
-    * `assume prop <law>`, reported there; the prover decides every other one, and the compiler never assumes one.
+    * §4.7, Rule S4.8.a): a home `T.Eq`, `T.PartialOrd` or `T.Ord` per capability it satisfies (`Eq` where it declares
+    * its `eq`), whose props are the laws read with `Self` as `T`, at the first such `satisfies` block. A law is
+    * `assumed` only where a satisfaction of `T` writes `assume prop <law>`, reported there; the prover decides every
+    * other one, and the compiler never assumes one.
     */
   def discharges(unit: CompilationUnit): List[Home] =
     val laws = lawHomes(unit)
-    declaredOrders(unit).flatMap { (data, at) =>
-      val self = Members.declaredSelf(unit.symbols, data)
-      val assumed = unit.items.collect { case d: Trees.SatisfiesDecl if d.typeName == at.typeName => d }
-        .flatMap(d => Props.declaredIn(d.mappings).filter(isLawRef)).map(p => p.name -> p.span).toMap
-      laws.filter(l => l.declares.exists(satisfies(unit, self, _))).map { l =>
-        val props =
-          l.props.map(q => q.copy(span = assumed.getOrElse(q.name, at.span), assumed = assumed.contains(q.name)))
-        Home(s"${at.typeName}.${l.name}", props, Some(self), Nil, None, l.self)
+    for
+      s <- unit.typing.toList
+      (data, at) <- declaredOrders(unit)
+      self = Members.declaredSelf(unit.symbols, data)
+      assumed = assumptions(unit, s, at.typeName, self)
+      l <- laws if l.declares.exists(satisfies(unit, self, _)) && (l.name != "Eq" || PropTyper.declaresEq(s, self))
+    yield
+      val props = l.props.map { q =>
+        val written = assumed.get((l.name, q.name))
+        q.copy(span = written.getOrElse(at.span), assumed = written.nonEmpty)
       }
-    }
+      Home(s"${at.typeName}.${l.name}", props, Some(self), Nil, None, l.self)
+
+  /** The laws the satisfactions of `typeName` assume (`assume prop transitive`), by capability and law, with the span
+    * of each assumption.
+    */
+  private def assumptions(unit: CompilationUnit, s: fixed.typer.TyperState, typeName: String, self: Type)
+      : Map[(String, String), fixed.util.Span] =
+    val written =
+      for
+        d <- unit.items.collect { case d: Trees.SatisfiesDecl if d.typeName == typeName => d }
+        cap <- fixed.typer.Merges.capOf(s, d).toList
+        p <- Props.declaredIn(d.mappings)
+        law <- p.body match
+          case l: Trees.LawRef => PropTyper.law(s, l, cap, self).toOption.toList
+          case _               => Nil
+      yield law -> p.span
+    written.toMap
 
   /** The laws of the bounds of `p`'s `Self` and binders as premises (`spec/properties.md` Rule P7.2): for each such
     * type that satisfies `PartialOrd` or `Ord` and has no `eq`, `lt`, `le` or `compare` of its own (a type parameter, a
@@ -213,14 +232,18 @@ private[prover] object Premises:
   private def laws(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
     val declared = declaredOrders(unit).map(_._1).toSet
 
-    def lawful(t: Type) = named(own, t) && !restsOnDeclared(unit, t, declared ++ provided(unit)) &&
+    /** Whether `t`'s laws hold by construction: all of them, or `Eq`'s alone where only its order is declared. */
+    def lawful(t: Type, rest: Set[SymbolId]) = named(own, t) && !restsOnDeclared(unit, t, rest ++ provided(unit)) &&
       PropData.sortOf(unit, t).exists(opaque)
     val types = (own.self.toList ++ binderTypes(unit, p)).distinct
     val bound =
       for
-        t <- types.filter(lawful)
+        t <- types
+        all = lawful(t, declared)
+        if all || lawful(t, declaredEqs(unit))
         sort <- PropData.sortOf(unit, t).toOption.toList
         premise <- lawsAt(unit, t)((home, q) => s"${home.name}.${q.name}[${sort.spelling}]")
+        if all || premise.name.startsWith("Eq.")
       yield premise.copy(law = true)
     bound ++ types.flatMap(declaredLaws(unit, declared, _))
 
@@ -238,7 +261,9 @@ private[prover] object Premises:
     */
   private def declaredLaws(unit: CompilationUnit, declared: Set[SymbolId], t: Type): List[Premise] = t match
     case Type.TypeRef(id, _) if declared(id) && !provided(unit)(id) =>
+      val eq = unit.typing.exists(PropTyper.declaresEq(_, t))
       lawsAt(unit, t)((home, q) => s"${unit.symbols(id).name}.${home.name}.${q.name}")
+        .filter(q => eq || !q.name.startsWith(s"${unit.symbols(id).name}.Eq."))
     case _ => Nil
 
   /** The substitution of each `Substitutive` type among `p`'s `Self` and binders as a premise (`spec/stdlib.md`

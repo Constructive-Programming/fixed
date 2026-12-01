@@ -3197,6 +3197,16 @@
     "type": "prop_decl",
     "named": true,
     "fields": {
+      "capability": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,

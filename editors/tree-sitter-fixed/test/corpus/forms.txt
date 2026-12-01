@@ -255,6 +255,7 @@ An assumed law of a satisfied capability
 
 Rev satisfies Ord:
     assume prop transitive
+    assume prop Eq.reflexive
 
 ---
 
@@ -266,4 +267,7 @@ Rev satisfies Ord:
     (decl_block
       (block
         (prop_decl
+          (identifier))
+        (prop_decl
+          (type_identifier)
           (identifier))))))

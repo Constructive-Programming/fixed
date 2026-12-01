@@ -124,8 +124,13 @@ cap Boolean:
     Self.fn no -> Self
     fn fold(onYes: () -> R, onNo: () -> R) -> R
 
+// The laws of an equivalence (spec/stdlib.md §4.7): a type that declares its `eq` discharges them
+// as `PartialOrd`'s and `Ord`'s are; a derived `Eq` holds them by construction.
 cap Eq:
     fn eq(other: Self) -> bool
+    prop reflexive: forall (a: Self) -> a == a
+    prop symmetric: forall (a: Self, b: Self) -> a == b implies b == a
+    prop transitive: forall (a: Self, b: Self, c: Self) -> a == b && b == c implies a == c
 
 // The ladder of equality and order (spec/stdlib.md §4.7, §4.8): `<` and `<=` are `lt` and `le`,
 // `>` and `>=` the same with the operands swapped. The laws are props of the capability: a data type

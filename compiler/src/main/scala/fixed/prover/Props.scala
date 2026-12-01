@@ -80,11 +80,12 @@ object Props extends Phase:
     unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)) ++ open ++
       merged(unit, verdicts) ++ substituted)
 
-  /** `E112` at a law of a declared order that the prover neither proves nor refutes and no `assume` names
+  /** `E112` at a law of a declared `eq` or order that the prover neither proves nor refutes and no `assume` names
     * (`spec/stdlib.md` Rule S4.8.a): trust is written by the program, never recorded for it.
     */
   private def undecided(v: PropVerdict): Diagnostic =
-    val law = v.name.split('.').last
+    val (cap, law) = (v.name.split('.').init.last, v.name.split('.').last)
+    val alike = fixed.typer.TyperPhase.preludeLaws.count(d => declaredIn(d.body).exists(_.name == law)) > 1
     val why = v.result match
       case Result.Open(reason, _) => s": $reason"
       case _                      => ""
@@ -93,8 +94,10 @@ object Props extends Phase:
       DiagCode.E112,
       v.span,
       s"the prover does not show that `${v.name}` holds$why",
-      Some("bring the order's body into the prover's fragment (integer fields, `if`, `Order`'s variants), " +
-        s"or write `assume prop $law` in the satisfaction")
+      Some("bring the body of `eq`, `lt`, `le` or `compare` into the prover's fragment (integer fields, `if`, " +
+        s"`match`, `Order`'s variants), or write `assume prop ${
+            if alike then s"$cap." else ""
+          }$law` in the satisfaction")
     )
 
   /** The merges and bodies whose equivalence a prop states that is neither `proved` nor `assumed`

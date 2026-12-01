@@ -477,34 +477,46 @@ private[parsing] object DeclParsers:
     s.current.kind == TokenKind.LowerIdent && s.current.lexeme == "assume" && s.peek(1).kind == TokenKind.KwProp
 
   /** PropDecl ::= "assume"? "prop" LOWER_IDENT ":" PropExpr | "assume"? "prop" LOWER_IDENT "==" UPPER_IDENT "." LOWER_IDENT
-    * | "assume" "prop" LOWER_IDENT
+    * | "assume" "prop" (UPPER_IDENT ".")? LOWER_IDENT
     * The second is the short form of an equivalence (`spec/type_system.md` Rule 6.2.h); its name is `m==Other.n`. The
-    * third assumes a law of the satisfied capability (`spec/stdlib.md` Rule S4.8.a).
+    * third assumes a law of the satisfied capability, named by its capability where two name it alike
+    * (`spec/stdlib.md` Rule S4.8.a); its name is `Eq.transitive` so.
     */
   private[parsing] def parsePropDecl(s0: ParserState)(using Reporter): Parsed[Trees.PropDecl] =
     val assumed = assumes(s0)
     (if assumed then s0.advance else s0).afterKeyword(TokenKind.KwProp, "`prop`") { (s1, _) =>
-      val (s2, nameTok) = expect(s1, TokenKind.LowerIdent, "prop name")
-      if s2.current.kind == TokenKind.EqEq then
-        val (s3, (cap, other)) = TypeParsers.parseMemberRef(s2.advance)
-        val at = span(s0.current.span, s3.current.span)
-        val body = Trees.Equivalence(nameTok.lexeme, cap, other, span(nameTok.span, s3.current.span))
-        (s3, Trees.PropDecl(s"${nameTok.lexeme}==$cap.$other", body, at, assumed))
-      else if assumed && s2.current.kind != TokenKind.Colon then
-        (
-          s2,
-          Trees.PropDecl(
-            nameTok.lexeme,
-            Trees.LawRef(nameTok.lexeme, nameTok.span),
-            span(s0.current.span, nameTok.span),
-            assumed
-          )
-        )
-      else
-        val (s3, _) = expect(s2, TokenKind.Colon, "`:` or `==` after prop name")
-        val (s4, body) = parsePropExpr(s3)
-        (s4, Trees.PropDecl(nameTok.lexeme, body, span(s0.current.span, body.span), assumed))
+      if assumed && s1.current.kind == TokenKind.UpperIdent then qualifiedLaw(s0, s1)
+      else propNamed(s0, s1, assumed)
     }
+
+  /** `assume prop Eq.transitive`: a law named with its capability. */
+  private def qualifiedLaw(s0: ParserState, s1: ParserState)(using Reporter): Parsed[Trees.PropDecl] =
+    val (s2, (cap, law)) = TypeParsers.parseMemberRef(s1)
+    val (at, end) = (span(s0.current.span, s2.peek(-1).span), span(s1.current.span, s2.peek(-1).span))
+    (s2, Trees.PropDecl(s"$cap.$law", Trees.LawRef(Some(cap), law, end), at, true))
+
+  /** The rest of a `PropDecl` after `prop`, its name first. */
+  private def propNamed(s0: ParserState, s1: ParserState, assumed: Boolean)(using Reporter): Parsed[Trees.PropDecl] =
+    val (s2, nameTok) = expect(s1, TokenKind.LowerIdent, "prop name")
+    if s2.current.kind == TokenKind.EqEq then
+      val (s3, (cap, other)) = TypeParsers.parseMemberRef(s2.advance)
+      val at = span(s0.current.span, s3.current.span)
+      val body = Trees.Equivalence(nameTok.lexeme, cap, other, span(nameTok.span, s3.current.span))
+      (s3, Trees.PropDecl(s"${nameTok.lexeme}==$cap.$other", body, at, assumed))
+    else if assumed && s2.current.kind != TokenKind.Colon then
+      (
+        s2,
+        Trees.PropDecl(
+          nameTok.lexeme,
+          Trees.LawRef(None, nameTok.lexeme, nameTok.span),
+          span(s0.current.span, nameTok.span),
+          assumed
+        )
+      )
+    else
+      val (s3, _) = expect(s2, TokenKind.Colon, "`:` or `==` after prop name")
+      val (s4, body) = parsePropExpr(s3)
+      (s4, Trees.PropDecl(nameTok.lexeme, body, span(s0.current.span, body.span), assumed))
 
   /** TypeAlias ::= "type" UPPER_IDENT ValueParams? "=" CapBoundChain
     *   ValueParams ::= "(" FnParam ("," FnParam)* ","? ")"

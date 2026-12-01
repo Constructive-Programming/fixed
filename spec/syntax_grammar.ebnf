@@ -9,11 +9,12 @@
 
    Refinements in v0.4.20
    ----------------------
-   `PropDecl` gains `"assume" "prop" LOWER_IDENT`, without `:` or a
-   body: in a satisfaction, it assumes the law of that name of
-   `PartialOrd` or `Ord` that the satisfied capability reaches
-   (spec/stdlib.md Rule S4.8.a; owner's decision of 2026-12-01,
-   evening, item 1; the form is the author's choice).
+   `PropDecl` gains `"assume" "prop" (UPPER_IDENT ".")? LOWER_IDENT`,
+   without `:` or a body: in a satisfaction, it assumes the law of that
+   name of `Eq`, `PartialOrd` or `Ord` that the type discharges, named
+   with its capability where two name it alike (spec/stdlib.md §4.7,
+   Rule S4.8.a; owner's decision of 2026-12-01, evening, items 1 and
+   3; the form is the author's choice).
 
    Refinements in v0.4.19
    ----------------------
@@ -995,7 +996,7 @@ ValueParam
 PropDecl
     = "assume"? "prop" LOWER_IDENT ":" PropExpr
     | "assume"? "prop" LOWER_IDENT "==" MemberRef
-    | "assume" "prop" LOWER_IDENT
+    | "assume" "prop" (UPPER_IDENT ".")? LOWER_IDENT
     ;
 
 PropExpr

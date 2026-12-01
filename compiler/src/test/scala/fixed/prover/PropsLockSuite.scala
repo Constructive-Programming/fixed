@@ -134,7 +134,7 @@ class PropsLockSuite extends munit.FunSuite:
     val file = dir("arith").resolve("a.fixed")
     val _ = compile(file, List(fits, small))
     val before = Files.readString(file.resolveSibling("props.lock"))
-    assert(before.contains(" princess-2025-06-25+8 "), before)
+    assert(before.contains(" princess-2025-06-25+9 "), before)
     val broken = compile(file, List(fits, small, "prop grows: forall (x: u8) -> x + 1 > x"))
     assertEquals((broken.diagnostics.map(_.code), broken.props), (List(DiagCode.E103), Nil))
     assertEquals(Files.readString(file.resolveSibling("props.lock")), before, "the lock is not written")

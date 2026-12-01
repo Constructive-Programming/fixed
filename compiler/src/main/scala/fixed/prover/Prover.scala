@@ -65,7 +65,7 @@ object Prover:
   /** The library's version and this translation's (`+7`; raise it when the translation or what a status means
     * changes); part of the key of a recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2025-06-25+8"
+  val version: String = "princess-2025-06-25+9"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
@@ -101,7 +101,8 @@ object Prover:
 
   /** Proves `ob` within `budget` steps. A budget that runs out, an obligation outside the fragment (a product of two
     * variables, a variable not declared or declared twice, a data type without a representable shape) and a failure of
-    * the library are all `Open`, never an exception. What the solver leaves open over a small finite domain,
+    * the library are all `Open`, never an exception. A counterexample of data values is searched for first
+    * ([[witness]]). What the solver leaves open over a small finite domain,
     * enumeration decides within the rest of the budget, or leaves open as out of budget, never as outside the
     * fragment, so that `props.lock` does not keep it (Rule P7.3). One call at a time: Princess's simplifier cache is
     * global.
@@ -111,10 +112,13 @@ object Prover:
     failSafe(prepare(ob, safe)) {
       case Left(reason) => Result.Open(reason, 0)
       case Right(g)     =>
-        solve(g, theory = !Obligation.theoryFree(ob)) match
-          case open @ Result.Open(_, spent) =>
-            enumerate(ob, safe - spent).orElse(witness(ob, safe - spent, open.reason)).fold(open)(after(spent))
-          case other => other
+        witness(ob, safe) match
+          case Some(refuted: Result.Refuted) => refuted
+          case tried                         =>
+            val first = tried.fold(0L)(_.steps)
+            after(first)(solve(g.copy(budget = safe - first), theory = !Obligation.theoryFree(ob)) match
+              case open @ Result.Open(_, spent) => enumerate(ob, safe - first - spent).fold(open)(after(spent))
+              case other                        => other)
     }
   }
 
@@ -159,9 +163,11 @@ object Prover:
     case Formula.All(_, _) => true
     case _                 => false
 
-  /** A counterexample with data values or calls that the solver's countermodel cannot show ([[Witness]]). */
-  private def witness(ob: Obligation, budget: Long, reason: String): Option[Result] =
-    if ob.free && Obligation.hasUninterpreted(ob) then Witness.search(ob, budget, reason) else None
+  /** A counterexample with data values or calls that the solver's countermodel cannot show ([[Witness]]), tried
+    * before the solver, whose search may spend the budget: its cases count against the budget either way.
+    */
+  private def witness(ob: Obligation, budget: Long): Option[Result] =
+    if ob.free && Obligation.hasUninterpreted(ob) then Witness.search(ob, budget) else None
 
   /** `r` with `spent` steps more. */
   private[prover] def after(spent: Long)(r: Result): Result = r match

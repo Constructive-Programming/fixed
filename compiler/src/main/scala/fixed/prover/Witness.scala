@@ -39,10 +39,10 @@ private[prover] object Witness:
   final private case class Definition(binders: List[String], body: Either[Term, Formula])
 
   /** The search on `ob` within `budget` steps: `Refuted` with the integer values and the data values shown, at the
-    * first case that confirms; else `Open` with `reason` and a step per case tried. `None` where the cases would exceed
+    * first case that confirms; else `Open` with a step per case tried. `None` where the cases would exceed
     * the budget or [[maxCases]], or where the obligation binds an opaque value.
     */
-  def search(ob: Obligation, budget: Long, reason: String): Option[Result] =
+  def search(ob: Obligation, budget: Long): Option[Result] =
     val defs = definitions(ob.hypotheses, ob.defined)
     val conditions = ob.hypotheses.filter {
       case _: Formula.All => false
@@ -56,7 +56,7 @@ private[prover] object Witness:
             val nums = env.collect { case (n, Value.Num(v, _)) => n -> v }
             val data = env.collect { case (n, d: Value.Data) => n -> d.shown }
             Result.Refuted(nums, i + 1, data)
-        }.getOrElse(Result.Open(reason, total.toLong))
+        }.getOrElse(Result.Open("no counterexample among the values tried", total.toLong))
       }
     }
 

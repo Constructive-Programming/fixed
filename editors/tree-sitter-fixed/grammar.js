@@ -205,8 +205,8 @@ const declarations = {
       // The short form of an equivalence: `prop size == Sized.size` (v0.4.19).
       choice(seq(':', $._expression), seq('==', $.member_ref))
     ),
-    // A law of the satisfied capability, assumed: `assume prop transitive` (v0.4.20).
-    seq('assume', 'prop', field('name', $.identifier))
+    // A law of the satisfied capability, assumed: `assume prop transitive`, `assume prop Eq.transitive` (v0.4.20).
+    seq('assume', 'prop', optional(seq(field('capability', $.type_identifier), '.')), field('name', $.identifier))
   ),
 };
 

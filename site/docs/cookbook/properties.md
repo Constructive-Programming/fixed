@@ -122,9 +122,15 @@ fn sort(collection: C is Sequencing + Sized of (A is Ord)) -> C is Sorted =
 
 ## Laws of equality and order
 
-`PartialOrd` and `Ord` carry their laws as props:
+`Eq`, `PartialOrd` and `Ord` carry their laws as props:
 
 ```fixed
+cap Eq:
+    fn eq(other: Self) -> bool
+    prop reflexive: forall (a: Self) -> a == a
+    prop symmetric: forall (a: Self, b: Self) -> a == b implies b == a
+    prop transitive: forall (a: Self, b: Self, c: Self) -> a == b && b == c implies a == c
+
 cap PartialOrd extends Eq:
     fn lt(other: Self) -> bool
     fn le(other: Self) -> bool
@@ -162,7 +168,11 @@ Rev satisfies Ord:
 is `error[E102]: prop failed: Rev.PartialOrd.antisymmetric;
 counterexample: a = Rev(0), b = Rev(1)`. A law the prover can neither
 prove nor refute is `error[E112]` until the satisfaction writes
-`assume prop transitive` for it. Once proved or assumed, the laws
+`assume prop transitive` for it (`assume prop PartialOrd.transitive`
+where the type discharges the laws of `Eq` too, whose `reflexive` and
+`transitive` have the same names). A written `eq` discharges the laws
+of `Eq` the same way: `fn eq(other: Odd) = self.n < other.n` is
+refuted as neither reflexive nor symmetric. Once proved or assumed, the laws
 of `Rev` are premises of a prop whose `Self` or binder is a `Rev`, and a
 proof that rests on an assumed one is itself `assumed`.
 

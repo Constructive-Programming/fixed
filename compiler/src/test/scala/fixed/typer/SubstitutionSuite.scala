@@ -21,8 +21,12 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
     List("f64", "f32", "F", "Q", "W").foreach(t => assert(!holds(data, t), t))
     assert(holds(data + "Q satisfies Substitutive\n", "W"), "a field with a declared one")
 
+  /** The laws of an equivalence, assumed: `Mod`'s field of a function type is outside the prover's reach. */
+  private val eqLaws = List("reflexive", "symmetric", "transitive").map(l => s"    assume prop $l\n").mkString
+
   private val mod = "data Mod:\n    Mod(n: u8, tag: Tag)\ndata Tag:\n    Tag(f: () -> u8)\n" +
-    "Mod satisfies Eq:\n    fn eq(other: Mod) = self.n % 10 == other.n % 10\nMod satisfies Show:\n    fn show = \"mod\"\n"
+    "Mod satisfies Eq:\n    fn eq(other: Mod) = self.n % 10 == other.n % 10\n" + eqLaws +
+    "Mod satisfies Show:\n    fn show = \"mod\"\n"
 
   private def errors(code: String) =
     compileCode(code + "fn main() -> () = ()\n").diagnostics.filter(_.isError).map(d => (d.code, d.message))

@@ -12,8 +12,12 @@ data Pt:
 Pt satisfies Show:
     fn show = "pt"
 
+// Its laws are assumed: a `String` field is outside the prover's reach (spec/stdlib.md §4.7).
 Pt satisfies Eq:
     fn eq(other: Pt) = self.x == other.x
+    assume prop reflexive
+    assume prop symmetric
+    assume prop transitive
 
 data Tagged:
     Tagged(p: Pt, ok: bool, f: f64, c: char)

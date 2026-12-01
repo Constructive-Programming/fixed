@@ -36,11 +36,17 @@ class LawsSuite extends munit.FunSuite:
     assertEquals(v("Ranked.strict")._1, PropStatus.Open, "no law relates `<` to `<=`")
     assertEquals(v("Ranked.gt"), (PropStatus.Proved, Nil), "`a > b` is `b < a` without a law")
 
-  test("a bound of PartialOrd has no totality, and a bound of Eq no law"):
+  test("a bound of PartialOrd has no totality, and a bound of Eq the laws of an equivalence"):
     val partial = verdicts(ranked("PartialOrd", "prop total: forall (a: N, b: N) -> a <= b || b <= a"))
     assertEquals(partial("Ranked.total")._1, PropStatus.Open)
     val eq = verdicts(ranked("Eq", "prop refl: forall (a: N) -> a == a"))
-    assertEquals(eq("Ranked.refl"), (PropStatus.Open, Nil))
+    assertEquals(eq("Ranked.refl"), (PropStatus.Proved, List("Eq.reflexive[N]")))
+    val order = ranked("Eq", "prop trans: forall (a: N, b: N, c: N) -> a == b && c == b implies a == c")
+    assertEquals(verdicts(order)("Ranked.trans")._1, PropStatus.Proved, "symmetry and transitivity of the bound")
+    val pt = "data Pt:\n    Pt(x: u8)\n" + up + "cap Q:\n    fn q -> Pt\n    prop r: forall (a: Up) -> a == a\n"
+    val v = verdicts(pt)
+    assert(!v.keySet.exists(_.contains(".Eq.")), "a derived Eq discharges nothing")
+    assertEquals(v("Q.r")._1, PropStatus.Proved, "Up's derived Eq holds its laws, though its order is declared")
 
   /** The errors of `code`, as code and message. */
   private def errors(code: String): List[(DiagCode, String)] =
@@ -113,7 +119,10 @@ class LawsSuite extends munit.FunSuite:
     )
     val first = compileCode(call + "fn main() -> () = ()\n").diagnostics.find(_.code == DiagCode.E112).get
     assert(first.message.startsWith("the prover does not show that `Opq.PartialOrd.reflexive` holds"), first)
-    assert(first.suggestion.exists(_.endsWith("or write `assume prop reflexive` in the satisfaction")), first)
+    assert(
+      first.suggestion.exists(_.endsWith("or write `assume prop PartialOrd.reflexive` in the satisfaction")),
+      first
+    )
     val assumed = call + laws.map(l => s"    assume prop ${l.split('.').last}\n").mkString
     assertEquals(errors(assumed), Nil)
     assertEquals(laws.map(l => statuses(assumed)(s"Opq.$l")).distinct, List(PropStatus.Assumed))
@@ -128,7 +137,11 @@ class LawsSuite extends munit.FunSuite:
   test("`assume prop` without a body names a law of the satisfied capability, in a satisfaction"):
     assertEquals(
       errors(up + "    assume prop symmetric\n"),
-      List((DiagCode.T001, "`assume prop symmetric`: no law of PartialOrd or Ord is named symmetric"))
+      List((
+        DiagCode.T001,
+        "`assume prop symmetric`: no such law; it discharges PartialOrd.reflexive, PartialOrd.transitive, " +
+          "PartialOrd.antisymmetric, Ord.total"
+      ))
     )
     val eq = "data M:\n    M(n: u8)\nM satisfies Eq:\n    fn eq(other: M) = true\n    assume prop total\n"
     assertEquals(errors(eq).map(_._1), List(DiagCode.T001), "Eq reaches no law of order")
@@ -166,8 +179,13 @@ class LawsSuite extends munit.FunSuite:
     val g = "data G:\n    G(n: u8)\nG satisfies Eq:\n    fn eq(other: G) = true\n" +
       "G satisfies PartialOrd:\n    fn lt(other: G) = false\n    fn le(other: G) = true\n"
     val v = verdicts(e + g)
-    assertEquals(v.keySet.filter(_.startsWith("E.")), Set.empty[String], "E declares its Eq and derives no order")
-    assertEquals(v.keySet.filter(_.startsWith("G.")), laws.init.map("G." + _).toSet, "G has no Ord")
+    val eqLaws = Set("reflexive", "symmetric", "transitive").map("E.Eq." + _)
+    assertEquals(v.keySet.filter(_.startsWith("E.")), eqLaws, "E declares its Eq: its laws, and no order")
+    assertEquals(
+      v.keySet.filter(_.startsWith("G.")),
+      laws.init.map("G." + _).toSet ++ eqLaws.map(_.replace("E.", "G.")),
+      "G has no Ord"
+    )
     assert(v.filter(_._1.startsWith("G.")).values.forall(_._1 == PropStatus.Proved), v)
 
   test("a derived order over a field with a declared one offers no laws"):
@@ -213,5 +231,74 @@ class LawsSuite extends munit.FunSuite:
     val (st, used) = verdicts(up + upTrans)("U.t")
     assertEquals(st, PropStatus.Proved, "a proved law, or the definitions it was proved from")
     assert(used.nonEmpty && used.toSet.subsetOf(Set("Up.le#body", "Up.PartialOrd.transitive")), used)
-    val named = ord("Nm", "Order.Equal", "prop transitive: forall (a: Nm) -> a <= a")
+    val named = "data Nm:\n    Nm(n: u8)\nNm satisfies PartialOrd:\n    fn lt(other: Nm) = self.n < other.n\n" +
+      "    fn le(other: Nm) = self.n <= other.n\n    prop transitive: forall (a: Nm) -> a <= a\n"
     assertEquals(errors(named).map(_._1), List(DiagCode.T003), "a satisfaction's prop may not take a law's name")
+
+  test("a declared eq discharges the laws of an equivalence: each refuted on its own, or E112 until assumed"):
+    def eq(t: String, body: String) = s"data $t:\n    $t(n: u8)\n$t satisfies Eq:\n    fn eq(other: $t) = $body\n"
+    def failed(code: String) = errors(code).map(e => (e._1, e._2.takeWhile(_ != ';')))
+    assertEquals(
+      failed(eq("Odd", "self.n < other.n")),
+      List((DiagCode.E102, "prop failed: Odd.Eq.reflexive"), (DiagCode.E102, "prop failed: Odd.Eq.symmetric"))
+    )
+    assertEquals(
+      failed(eq("Le", "self.n <= other.n")),
+      List((DiagCode.E102, "prop failed: Le.Eq.symmetric"))
+    )
+    assertEquals(
+      failed(eq("Ne", "self.n != other.n")),
+      List(
+        (DiagCode.E102, "prop failed: Ne.Eq.reflexive"),
+        (DiagCode.E102, "prop failed: Ne.Eq.transitive")
+      )
+    )
+    val union = "self.n / 2 == other.n / 2 || self.n / 3 == other.n / 3"
+    assertEquals(
+      failed(eq("Near", union)),
+      List((DiagCode.E102, "prop failed: Near.Eq.transitive")),
+      "2 and 3 alike by halves, 3 and 4 by thirds, 2 and 4 by neither"
+    )
+    val mod = eq("Mod", "self.n % 10 == other.n % 10")
+    assertEquals(errors(mod), Nil)
+    assertEquals(
+      Set("reflexive", "symmetric", "transitive").map(l => statuses(mod)(s"Mod.Eq.$l")),
+      Set(PropStatus.Proved)
+    )
+    val opaque = "fn same(a: Op, b: Op) -> bool = true\n" + eq("Op", "same(self, other)")
+    assertEquals(errors(opaque).map(_._1), List.fill(3)(DiagCode.E112))
+    val hint = compileCode(opaque + "fn main() -> () = ()\n").diagnostics.head.suggestion
+    assert(hint.exists(_.endsWith("write `assume prop Eq.reflexive` in the satisfaction")), hint)
+    val assumed = opaque + "    assume prop reflexive\n    assume prop symmetric\n    assume prop transitive\n"
+    assertEquals(errors(assumed), Nil, "in a block of Eq alone, the short names are not ambiguous")
+    val both = "fn same(a: Op, b: Op) -> bool = true\n" +
+      "data Op:\n    Op(n: u8)\nOp satisfies Eq:\n    fn eq(other: Op) = same(self, other)\n" +
+      "Op satisfies PartialOrd:\n    fn lt(other: Op) = false\n    fn le(other: Op) = true\n    assume prop transitive\n"
+    assertEquals(
+      errors(both).map(_._1).filter(_ != DiagCode.E112),
+      List(DiagCode.E067),
+      "Op discharges the transitive laws of Eq and of PartialOrd"
+    )
+    val qualified = both.replace("assume prop transitive", "assume prop Eq.transitive")
+    assertEquals(statuses(qualified)("Op.Eq.transitive"), PropStatus.Assumed)
+    assertEquals(statuses(qualified)("Op.PartialOrd.transitive"), PropStatus.Proved, "le is true")
+
+  test("the laws of a declared eq are premises with their status; a refuted one is none"):
+    val mod = "data Mod:\n    Mod(n: u8)\nMod satisfies Eq:\n    fn eq(other: Mod) = self.n % 10 == other.n % 10\n"
+    val use = "fn h(m: Mod) -> u8 = 0\ncap U:\n    fn u -> Mod\n" +
+      "    prop sym: forall (a: Mod, b: Mod) -> a == b implies b == a\n" +
+      "    prop wrong: forall (a: Mod, b: Mod) -> a == b implies h(a) == h(b)\n"
+    val v = verdicts(mod + use)
+    assertEquals(v("U.sym")._1, PropStatus.Proved)
+    assertEquals(v("U.wrong")._1, PropStatus.Open, "a declared eq gives no substitution")
+    val opaque = "fn same(a: Op, b: Op) -> bool = true\ndata Op:\n    Op(n: u8)\nOp satisfies Eq:\n" +
+      "    fn eq(other: Op) = same(self, other)\n    assume prop reflexive\n    assume prop symmetric\n" +
+      "    assume prop transitive\ncap V:\n    fn v -> Op\n    prop t: forall (a: Op, b: Op, c: Op) -> a == b && c == b implies a == c\n"
+    val (st, used) = verdicts(opaque)("V.t")
+    assertEquals(st, PropStatus.Assumed)
+    assertEquals(used.toSet, Set("Op.Eq.symmetric", "Op.Eq.transitive"), "rests on the assumed laws")
+    val odd =
+      "fn f(x: Odd) -> u8 = 0\ndata Odd:\n    Odd(n: u8)\nOdd satisfies Eq:\n    fn eq(other: Odd) = self.n < other.n\n" +
+        "cap W:\n    fn w -> Odd\n    prop s: forall (a: Odd, b: Odd) -> a == b implies b == a || f(a) == 0\n"
+    val s = compileCode(odd + "fn main() -> () = ()\n").props.find(_.name == "W.s").get
+    assertEquals((s.status, s.premises), (PropStatus.Open, Nil), "the refuted symmetry proves nothing")
