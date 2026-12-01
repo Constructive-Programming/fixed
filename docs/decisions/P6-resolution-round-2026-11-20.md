@@ -1230,3 +1230,16 @@ is `=` to `1.5` by `compare`, and is not `==` to it. Until construction sites ch
 of a data type, `Ord` and `Eq` disagree on such values, and `Substitutive` does not hold for
 them. Not built: `Ord` and `Substitutive` in the bound of `Number` (with the equality work); a
 JSON reader (the prelude has none); the device port of the runtime has compiled and never run.
+
+## 2026-12-01: the invariants of a data type are checked where a value is built (decided, not built)
+
+The owner on the open fault of `BigDecimal` ("A"): build the check that `spec/properties.md`
+Rule P3.2 already states. The props of a data type are verified at every constructor call
+site; `BigDecimal.Split(150, -2)` is then a compile error, and `Ord`, `Eq` and `Substitutive`
+agree on every value that a program can build. The choices not taken: an order on the
+structure for values against the invariant, and the fault left as the spec states it.
+
+As found before the build: a prop of a data type that names `self` is `open` today ("`self` is
+outside the fragment") and is no premise of any goal, so no proof rests on an unchecked
+invariant. Open with the owner: what a constructor call is whose invariant the prover neither
+proves nor refutes.
