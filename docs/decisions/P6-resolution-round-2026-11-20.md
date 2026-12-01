@@ -1294,3 +1294,13 @@ declared `Substitutive` on a type with an order is refused; (4) `Eq` has no laws
 relates `<` to `<=`; (6) the laws at `BigDecimal` after the constructor checks. Found by the
 coordinator: a type that declares its `Eq` still derives its order from its structure
 (`Mod.Ord.total` is in the lock of a program that wrote no order).
+
+## 2026-12-01, evening: the open choices of the equality work
+
+1. *A declared order whose laws the prover does not decide* ("A") is a compile error at the
+   satisfaction until the law is proved or the program writes `assume` for it, as for the
+   invariant of a data type: trust is stated by the program, never recorded for it. The owner
+   on the example (`fn compare(other: Rev) = Order.Less`): such an order must be decided by
+   the prover, not assumed. So the bodies of `lt`, `le` and `compare` are given to the prover
+   as the body of `eq` is, a law they prove is `proved`, and a law they refute is `E102`, with
+   a counterexample of data values. `assume` is for what the prover cannot reach. Not built.
