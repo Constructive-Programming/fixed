@@ -1310,6 +1310,11 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    `Ratio(1, 2) < Ratio(2, 4)` both hold, and the lock carries `Ratio.Ord.total` for an order
    nobody wrote. With it the `E109` "it has an order" no longer meets every declared
    `Substitutive`. Not built.
+3. *`Eq` carries the laws of an equivalence* ("A"): reflexive, symmetric, transitive, as props
+   of the capability, under the regime of item 1: proved from the body of a declared `eq`,
+   `E102` where refuted, a compile error where undecided until the program writes `assume`.
+   A derived `Eq` holds them by construction. They are premises at a bound of `Eq`. The
+   choices not taken: no laws, and reflexive and symmetric only. Not built.
 
 ### Built (2026-12-01, commits `057108b` to `0d2375a`): invariants checked where a value is built
 
