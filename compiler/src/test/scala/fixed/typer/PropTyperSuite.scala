@@ -192,6 +192,13 @@ class PropTyperSuite extends munit.FunSuite with TyperTestSupport:
     val negation = "cap Neg of (N is Numeric):\n    fn n -> N\n    prop q: forall (a: N) -> -a != a\n"
     assertEquals(codesOf(negation), List(DiagCode.E103), "a negation that is not of a literal stays E103")
 
+  test("Rule P10.3 is retired: a child's prop named as a parent's need not imply it, and is a prop of its own"):
+    val code = "cap Parent:\n    fn n -> u8\n    prop p: n > 0\ncap Child extends Parent:\n    prop p: n < 200\n" +
+      "fn main() -> () = ()\n"
+    val unit = fixed.compileCode(code)
+    assertEquals(unit.diagnostics, Nil)
+    assertEquals(unit.props.map(_.name), List("Parent.p", "Child.p"))
+
   test("an effect performed in a prop body is E100 (Rule P4.2)"):
     val code =
       """use std.io.Console

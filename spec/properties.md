@@ -1,8 +1,10 @@
 # Fixed Properties
 
-**Status:** Draft v0.4.16
+**Status:** Draft v0.4.17
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-11-30
+
+**Changes from v0.4.16.** Rule P10.3 is retired (owner's decision of 2026-11-30, item 2): a child's prop with the name of a parent's is a prop of its own, and nothing checks that it implies the parent's, which holds for every satisfaction anyway. `E105`, the override that does not imply its parent, is retired with it (the compiler never emitted it); neither number is reused. Rule P7.7.a loses its sentence about overrides.
 
 **Changes from v0.4.15.** Rule P4.2 (owner's decision of 2026-11-30, item 8): an earlier `match` case's guard is a premise of a later case's range goals in a prop, as in code (`spec/effects.md` Rule E3.6.d, item 2). The prover's reading of a `match` (a chain of tests in case order) already held it.
 
@@ -417,7 +419,7 @@ A prop that fails (Rule P7.1) is an error (`E102` or `E120`) and has no status. 
 
 A status answers two separate questions. **May the compiler rely on the prop?** Yes for `proved` and `assumed`; no for an open prop (Rule P7.8). **What evidence is there?** A proof, or none (a refuted prop, written with `assume` or not, is `failed` and has no status, Rule P7.1, step 4). **The status of a prop is the weakest of everything it rests on**: its own check, and every premise the prover used (Rule P7.2). The order is open < `assumed` < `proved`: a proof whose premises are `proved` and `assumed` gives `assumed`; a proof resting on an open premise leaves the prop open. A proof never makes a prop stronger than its premises.
 
-**Rule P7.7.a (inheritance and satisfactions).** A prop inherited through `extends` (§10) is verified per satisfaction (`spec/type_system.md` Rule 8.4), so its status is recorded per `(prop, satisfaction)` pair. A link unit may hold several satisfactions of one `(type, capability)`; each is its own pair. An override (Rule P10.3) has its own status; proving the override proves the parent's version, because the override implies it.
+**Rule P7.7.a (inheritance and satisfactions).** A prop inherited through `extends` (§10) is verified per satisfaction (`spec/type_system.md` Rule 8.4), so its status is recorded per `(prop, satisfaction)` pair. A link unit may hold several satisfactions of one `(type, capability)`; each is its own pair. A child's prop with the name of a parent's is a prop of its own (§10.2) and has its own status; the parent's prop is verified for the same satisfaction as any other.
 
 The pair is verified in the package that declares the satisfaction, which may not be the package that declares the capability. The status is recorded in that package's interface (`spec/compilation_model.md` Rule CM7.1). An importer takes a recorded status as it stands and does not verify the prop again.
 
@@ -598,21 +600,9 @@ A prop is identified by the capability (or data type, satisfaction or refinement
 
 (`E104`, the error a diamond of two same-named props used to be, is retired with the rule that required a redeclaration; its number is never reused.)
 
-### 10.3 Override semantics (Rule P10.3)
+### 10.3 Retired (Rule P10.3)
 
-A child cap may redeclare a prop already present in a parent. By Rule P10.2 the redeclaration is a prop of its own (`StrictlyEq.eqReflexive` beside `Eq.eqReflexive`), and the parent's stays an obligation and a premise. The redeclaration must imply the parent's version (the child's body, conjuncted with the parent's body, must equal the child's body — i.e., the child strengthens):
-
-```fixed
-cap Eq:
-    prop eqReflexive: forall (a: Self) -> a == a
-
-cap StrictlyEq extends Eq:
-    prop eqReflexive: forall (a: Self, b: Self) ->
-        a == a && (a == b implies hash(a) == hash(b))
-    // Override implies parent: its first conjunct is the parent's body
-```
-
-The static prover verifies that the override implies the parent. Failure is `error[E105]: prop <name> override does not imply parent`.
+Rule P10.3, which required a child's prop with the name of a parent's to imply the parent's, is retired (owner's decision of 2026-11-30, item 2). Such a prop is a prop of its own (Rule P10.2): `StrictlyEq.eqReflexive` beside `Eq.eqReflexive`, each an obligation on every satisfaction and a premise. No check relates the two: the parent's prop holds for every satisfaction anyway. `E105`, the error of that check, is retired with it; the rule number and the code are never reused.
 
 ## 11. Worked examples
 

@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.19
+**Status:** Draft v0.2.20
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-11-30
+
+**Changes from v0.2.19.** Rule RP5.5: `E105` is retired (owner's decision of 2026-11-30, item 2; `spec/properties.md` Rule P10.3); its number is never reused.
 
 **Changes from v0.2.18.** Rule RP5.5: `E103` also covers a call in a prop body that keeps `Overflow` or `DivideByZero` (`spec/properties.md` Rule P4.2, owner's decision of 2026-11-30, item 6).
 
@@ -303,7 +305,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `7` | ambiguous satisfaction | package compile: typer (`spec/type_system.md` Rule 8.4.b) | `E061`; `T011` |
 | `8` | effect error | package compile: typer (effect inference) | `E080`, `E084`, `E093`; `T009`, `T016`, `T018`, `T019` |
 | `9` | pattern error | package compile: typer | `E090`, `E091`, `E094`, `E095`; `T020` |
-| `10` | malformed prop | package compile: typer and static prover | `E100`, `E103` (an integer operation or a call of a prop body not shown free of `Overflow` or `DivideByZero`, `spec/properties.md` Rule P4.2), `E105`. `E104` is retired (2026-11-27): props never conflict (`spec/properties.md` Rule P10.2); the number is never reused |
+| `10` | malformed prop | package compile: typer and static prover | `E100`, `E103` (an integer operation or a call of a prop body not shown free of `Overflow` or `DivideByZero`, `spec/properties.md` Rule P4.2). `E105`, an override that does not imply its parent, is retired (2026-11-30, `spec/properties.md` Rule P10.3); the number is never reused. `E104` is retired (2026-11-27): props never conflict (`spec/properties.md` Rule P10.2); the number is never reused |
 | `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established); `E108` (a type passed to a merging bound without a proved or assumed equivalence, `spec/type_system.md` Rule 6.2.g) |
 | `12` | quantity error | package compile: quantity inference | `E070`, `E072`, `E083` |
 | `14` | `fip` contract or confinement violated | package compile and the clones of a release link: demand and memory inference | `E071`, `E110`, `E085` |
