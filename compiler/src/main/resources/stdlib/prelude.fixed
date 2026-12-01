@@ -232,11 +232,15 @@ cap Decimal:
     fn toF64 -> is Optional of f64
     fn isInteger -> bool
 
+// Whether a `Large` of these fields is canonical: its digits are 0 to 9, the first and the last not 0,
+// and its value is one the other variants cannot hold (spec/stdlib.md Rule S4.15.a). It has no body and
+// never runs: the prover takes it as an uninterpreted function, so no program shows it of a value it
+// builds (`E109`, spec/properties.md Rule P3.2.a), while the runtime's builders are trusted.
+fn largeCanonical(negative: bool, digits: is Sequencing of u8 + Eq, exponent: i64) -> bool
+
 // The value of a `Large` is its digits read as an integer, times ten to its exponent, as for `Split`.
 // A value takes the first variant that can hold it, so each value has one representation and the
-// derived `Eq` is equality of values (spec/stdlib.md §4.15). The prover's fragment does not reach
-// the digits of a sequence, so `Large`'s invariants (digits 0 to 9, the first and the last not 0, a
-// value the other variants cannot hold) are not props.
+// derived `Eq` is equality of values (spec/stdlib.md §4.15).
 data BigDecimal:
     SimpleInt(value: i64)
     Split(coefficient: i64, exponent: i32)
@@ -266,6 +270,11 @@ data BigDecimal:
             17 => c > 92 || c < -92
             18 => c > 9 || c < -9
             _ => e < 0 || e >= 19
+        _ => true
+
+    // `Large`'s invariants, through `largeCanonical`: a program cannot build a `Large`.
+    prop largeCanonical: forall (d: Self) -> match d:
+        BigDecimal.Large(n, ds, e) => largeCanonical(n, ds, e)
         _ => true
 
 cap Clone:

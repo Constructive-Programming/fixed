@@ -77,7 +77,8 @@ object Invariants:
     s.symbols.variantsOf(b.data).find(_.name == b.variant).zip(s.invariants.get(b.data)).fold(s) { (v, props) =>
       props.filter(ofValue(_, name)).foldLeft(s) { (si, p) =>
         val (k, fields) = known(si, p, v, Fresh())
-        reported(si, Checked(b.span, s"$name.${p.name}", p, fields), k)
+        val prelude = si.symbols(b.data).owner == SymbolId.Prelude
+        reported(si, Checked(b.span, s"$name.${p.name}", p, fields, prelude), k)
       }
     }
 
@@ -95,8 +96,10 @@ object Invariants:
     /** The obligation that `f` holds for every value of these variables. */
     def claim(f: Formula): Obligation = Obligation(vars.toList, Nil, f)
 
-  /** A site or mapping being checked: where, the prop's qualified name, the prop, and the fields of the value. */
-  final private case class Checked(span: Span, name: String, prop: PropDecl, fields: Fields)
+  /** A site or mapping being checked: where, the prop's qualified name, the prop, the fields of the value, and whether
+    * the data type is the prelude's, whose props a program cannot assume.
+    */
+  final private case class Checked(span: Span, name: String, prop: PropDecl, fields: Fields, prelude: Boolean)
 
   /** The fields of variant `v` given `args`: an argument where the field's declared type is an integer, `bool` or a
     * type parameter (a layer's recursive field holds a seed, not the field's value), a fresh value for a missing
@@ -126,8 +129,11 @@ object Invariants:
       case Left(reason)                          => Some((false, reason, Nil))
       case Right((Result.Open(reason, _), used)) => Some((false, Ranges.openReason(s, reason), used))
     why.fold(s) { (refuted, w, used) =>
-      val hint = s"${Refinements.knownHere(used)}state the condition in an enclosing `if` or `match` guard, refine " +
-        s"the parameter the value comes from, or write `assume prop ${c.prop.name}` on the data type"
+      val hint =
+        if c.prelude then "build the prelude's value with the members the compiler provides (`parse`, the conversions)"
+        else
+          s"${Refinements.knownHere(used)}state the condition in an enclosing `if` or `match` guard, refine the " +
+            s"parameter the value comes from, or write `assume prop ${c.prop.name}` on the data type"
       val message =
         if refuted then s"prop ${c.name} does not hold for this value: $w"
         else s"the prover does not show that `${c.name}` holds for this value: $w"

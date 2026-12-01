@@ -4,6 +4,8 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-01
 
+**Changes from v0.3.7, sixth part.** Rule S4.15.a (owner's decision of 2026-12-01, "the invariants of a data type are checked where a value is built"): `Large`'s invariants are the prop `largeCanonical`, through an uninterpreted function; a program cannot build a `BigDecimal` against an invariant (`E111`).
+
 **Changes from v0.3.7, fifth part.** Rule S4.7.c (item 5 of the equality decision): the prop of a function's substitution and the definition of a written `eq` are premises.
 
 **Changes from v0.3.7, fourth part.** §4.7.a, Rule S4.7.b (owner's decision of 2026-11-27, "Equality", items 3 to 5): `Substitutive`.
@@ -629,15 +631,20 @@ first and the last not zero. `1`, `1.0`, `10e-1` and `0.1e1` are `SimpleInt(1)`;
 `1e2147483648` are `Large`. So the derived `Eq`, field by field, is equality of values. The
 invariant of `Split` is a prop of the data type, `splitCanonical` (the coefficient has no trailing
 zero, and for an exponent from 1 to 18 the coefficient times ten to it leaves `i64`). Those of
-`Large` (its digits, and a value the other variants cannot hold) are not props, since a prop cannot yet speak of the elements of a sequence: they are kept by
-the constructors the compiler and runtime provide (`parse`, `fromU64`, `fromF64`), which build
-every `BigDecimal` they return in its canonical variant. The
+`Large` (its digits, and a value the other variants cannot hold) are the prop `largeCanonical`,
+stated through the prelude's function `largeCanonical(negative, digits, exponent) -> bool`, which
+has no body and an empty row: the prover takes it as an uninterpreted function, since a prop cannot
+yet speak of the elements of a sequence *(author's choice)*. The constructors the compiler and runtime
+provide (`parse`, `fromI64`, `fromU64`, `fromF64`) build every `BigDecimal` they return in its
+canonical variant and are trusted (`spec/properties.md` Rule P3.2.a). The
 owner's bound `u8 + between(0, 9)` on the digits is not built: a refinement is not yet a type
 argument (`E107`), so the digits are `u8` and their range is part of the invariant. The digits carry
 `+ Eq + Substitutive` so that `Eq` and `Substitutive` are derived *(author's choice, as `Json`'s fields carry `Show + Eq`, §3.2)*. Every
-`BigDecimal` that `parse` and the conversions build is canonical; a program that builds a variant
-itself is not checked against the invariant (data invariants at construction sites are not built,
-`spec/properties.md` §4), and its `show` and `compare` read the value it stands for (`Split(150, -2)` shows `1.5` and equals `1.5` by `compare`, not by `==`); one whose value leaves the limit of Rule S4.15.b shows that value, which `parse` reads as `OutOfRange`, and compares as at the limit *(author's choice)*.
+`BigDecimal` that `parse` and the conversions build is canonical, and so is every one a program
+builds: each invariant is checked where a value is built (`spec/properties.md` Rule P3.2.a), so a
+program's `BigDecimal.Split(150, -2)` is `E111` (refuted), and a program cannot build a `Large` at
+all (`E111`: the prover does not show `largeCanonical`); its own `Split(15, -1)` is `1.5`. So `Ord`,
+`Eq` and `Substitutive` agree on every value a program can build (owner's decision of 2026-12-01).
 
 **Rule S4.15.b (`parse`).** `BigDecimal.parse(text)` (or `Decimal.parse`) reads the whole string as
 an ECMA-404 number and nothing more: `-?`, then `0` or a digit 1-9 and digits, then optionally `.`
