@@ -205,22 +205,41 @@ private[prover] object Premises:
 
   /** The laws of the bounds of `p`'s `Self` and binders as premises (`spec/properties.md` Rule P7.2): for each such
     * type that satisfies `PartialOrd` or `Ord` and has no `eq`, `lt`, `le` or `compare` of its own (a type parameter, a
-    * bound, a data type whose order is derived), the laws read with `Self` as that type, named after it. A data type
-    * with a declared one discharges its laws as props of its own ([[discharges]]) and offers none.
+    * bound, a data type whose order is derived), the laws read with `Self` as that type, named after it, `proved`. A
+    * data type with a declared one discharges its laws as props of its own ([[discharges]]) and offers those, by their
+    * names (`T.PartialOrd.transitive`), with the status each has ([[declaredLaws]]); a type whose derived order rests on
+    * a declared or provided one offers none.
     */
   private def laws(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
     val declared = declaredOrders(unit).map(_._1).toSet
 
     def lawful(t: Type) = named(own, t) && !restsOnDeclared(unit, t, declared ++ provided(unit)) &&
       PropData.sortOf(unit, t).exists(opaque)
-    val types = (own.self.toList ++ binderTypes(unit, p)).distinct.filter(lawful)
+    val types = (own.self.toList ++ binderTypes(unit, p)).distinct
+    val bound =
+      for
+        t <- types.filter(lawful)
+        sort <- PropData.sortOf(unit, t).toOption.toList
+        premise <- lawsAt(unit, t)((home, q) => s"${home.name}.${q.name}[${sort.spelling}]")
+      yield premise.copy(law = true)
+    bound ++ types.flatMap(declaredLaws(unit, declared, _))
+
+  /** The laws of the capabilities `t` satisfies, read with `Self` as `t`, each named by `name`. */
+  private def lawsAt(unit: CompilationUnit, t: Type)(name: (Home, Trees.PropDecl) => String): List[Premise] =
     for
-      t <- types
-      sort <- PropData.sortOf(unit, t).toOption.toList
       home <- lawHomes(unit) if home.declares.exists(satisfies(unit, t, _))
       q <- home.props
-      premise <- translated(unit, s"${home.name}.${q.name}[${sort.spelling}]", q, Ambient(home.self, Some(t)))
-    yield premise.copy(law = true)
+      premise <- translated(unit, name(home, q), q, Ambient(home.self, Some(t)))
+    yield premise
+
+  /** The laws `t` discharges where it is a data type with a declared order, not one the compiler provides: each read
+    * with `Self` as `t` and named as its prop, so that it is offered with that prop's status (Rule P7.2) and a proof
+    * that uses an `assumed` one is `assumed`.
+    */
+  private def declaredLaws(unit: CompilationUnit, declared: Set[SymbolId], t: Type): List[Premise] = t match
+    case Type.TypeRef(id, _) if declared(id) && !provided(unit)(id) =>
+      lawsAt(unit, t)((home, q) => s"${unit.symbols(id).name}.${home.name}.${q.name}")
+    case _ => Nil
 
   /** The substitution of each `Substitutive` type among `p`'s `Self` and binders as a premise (`spec/stdlib.md`
     * §4.7.a; owner's decision of 2026-11-27, "Equality", items 3 to 5): `forall (a: T, b: T) -> a == b implies` `a`

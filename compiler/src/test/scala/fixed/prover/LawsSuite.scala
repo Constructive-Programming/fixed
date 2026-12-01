@@ -183,3 +183,35 @@ class LawsSuite extends munit.FunSuite:
     assertEquals(v("C.d")._1, PropStatus.Open, "Pos(0) is no value of Pos, so no case is tried")
     val free = pos.replace("    prop pos: forall (p: Pos) -> p.k > 0\n", "")
     assertEquals(statuses(free)("C.d"), PropStatus.Failed, "without the invariant, Pos(3) refutes it")
+
+  test("a declared order's laws, proved or assumed, are premises at the type with their status"):
+    val opq = "fn opq(a: Opq, b: Opq) -> Order = Order.Equal\n" + ord("Opq", "opq(self, other)") +
+      laws.map(l => s"    assume prop ${l.split('.').last}\n").mkString
+    val holds = "cap Holds:\n    fn h -> Opq\n" +
+      "    prop trans: forall (a: Opq, b: Opq, c: Opq) -> a <= b && b <= c implies a <= c\n" +
+      "    prop total: forall (a: Opq, b: Opq) -> a <= b || b <= a\n" +
+      "    prop wrong: forall (a: Opq, b: Opq) -> a <= b\n"
+    val v = verdicts(opq + holds)
+    assertEquals(v("Holds.trans"), (PropStatus.Assumed, List("Opq.PartialOrd.transitive")), "rests on an assumed law")
+    assertEquals(v("Holds.total"), (PropStatus.Assumed, List("Opq.Ord.total")))
+    assertEquals(v("Holds.wrong")._1, PropStatus.Open, "the laws do not imply it")
+    val undecided = opq.replace("    assume prop transitive\n", "") + holds
+    assertEquals(statuses(undecided)("Holds.trans"), PropStatus.Open, "an undecided law is no premise")
+    val antisym = "fn f(r: Rev) -> u8 = 0\ncap Anti:\n    fn r -> Rev\n" +
+      "    prop anti: forall (a: Rev, b: Rev) -> a <= b && b <= a implies f(a) == f(b)\n"
+    val anti = compileCode(rev + antisym + "fn main() -> () = ()\n").props.find(_.name == "Anti.anti").get
+    assertEquals((anti.status, anti.premises), (PropStatus.Open, Nil), "a refuted law is no premise")
+    val bounded = "data Box:\n    Box(o: Opq)\ncap Boxed:\n    fn b -> Box\n" +
+      "    prop w: forall (a: Box, b: Box) -> a <= b || b <= a\n"
+    assertEquals(
+      verdicts(opq + bounded)("Boxed.w"),
+      (PropStatus.Open, Nil),
+      "a derived order over a declared one: none"
+    )
+    val upTrans =
+      "cap U:\n    fn u -> Up\n    prop t: forall (a: Up, b: Up, c: Up) -> a <= b && b <= c implies a <= c\n"
+    val (st, used) = verdicts(up + upTrans)("U.t")
+    assertEquals(st, PropStatus.Proved, "a proved law, or the definitions it was proved from")
+    assert(used.nonEmpty && used.toSet.subsetOf(Set("Up.le#body", "Up.PartialOrd.transitive")), used)
+    val named = ord("Nm", "Order.Equal", "prop transitive: forall (a: Nm) -> a <= a")
+    assertEquals(errors(named).map(_._1), List(DiagCode.T003), "a satisfaction's prop may not take a law's name")

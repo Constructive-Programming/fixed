@@ -222,19 +222,31 @@ object PropTyper:
           }
         )
       case l: Trees.LawRef => lawOf(s, l, cap)
-      case _               => typedProp(s, p, Proto.Wildcard)._1
+      case _               => clash(typedProp(s, p, Proto.Wildcard)._1, p, cap)
 
   /** `T001` unless `l` names a law of `PartialOrd` or `Ord` that `cap` reaches (`spec/stdlib.md` Rule S4.8.a). */
   private def lawOf(s: TyperState, l: Trees.LawRef, cap: SymbolId): TyperState =
-    val reached = TyperPhase.preludeLaws.filter(d =>
-      s.symbols.prelude.get(d.name).exists(c => s.members.closure(cap).contains(c.toInt))
-    )
+    val reached = lawsReached(s, cap)
     if reached.exists(d => Props.declaredIn(d.body).exists(_.name == l.name)) then s
     else
       val laws = reached.map(_.name).mkString(" or ")
       val where =
         if laws.isEmpty then s"${s.symbols(cap).name} reaches no law" else s"no law of $laws is named ${l.name}"
       s.error(DiagCode.T001, l.span, s"`assume prop ${l.name}`: $where", Some("write `assume prop` with a law's name"))
+
+  /** The prelude's capabilities with laws (`PartialOrd`, `Ord`) that `cap` reaches. */
+  private def lawsReached(s: TyperState, cap: SymbolId): List[Trees.CapDecl] =
+    TyperPhase.preludeLaws.filter(d =>
+      s.symbols.prelude.get(d.name).exists(c => s.members.closure(cap).contains(c.toInt))
+    )
+
+  /** `T003` for a prop of a satisfaction of `cap` named as a law `cap` reaches: the type discharges that law under the
+    * same qualified name (`Rev.PartialOrd.transitive`, `spec/stdlib.md` Rule S4.8.a), which names one prop.
+    */
+  private def clash(s: TyperState, p: Trees.PropDecl, cap: SymbolId): TyperState =
+    lawsReached(s, cap).find(d => Props.declaredIn(d.body).exists(_.name == p.name)).fold(s) { d =>
+      s.error(DiagCode.T003, p.span, s"prop ${p.name} takes the name of a law of ${d.name}", Some("rename the prop"))
+    }
 
   /** `E100` for each effect of a prop body's `row` but an integer operation's own, and `E103` for each call of `body`
     * whose row keeps one of those (Rule P4.2): nothing in a prop may abort.

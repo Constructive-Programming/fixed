@@ -162,7 +162,9 @@ Rev satisfies Ord:
 is `error[E102]: prop failed: Rev.PartialOrd.antisymmetric;
 counterexample: a = Rev(0), b = Rev(1)`. A law the prover can neither
 prove nor refute is `error[E112]` until the satisfaction writes
-`assume prop transitive` for it.
+`assume prop transitive` for it. Once proved or assumed, the laws
+of `Rev` are premises of a prop whose `Self` or binder is a `Rev`, and a
+proof that rests on an assumed one is itself `assumed`.
 
 A type that writes its own `eq` derives no order, nor does a type
 with such a field: an order stands beside the `==` it was written
