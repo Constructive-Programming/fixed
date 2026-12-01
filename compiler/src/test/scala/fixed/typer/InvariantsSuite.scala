@@ -16,7 +16,7 @@ class InvariantsSuite extends munit.FunSuite:
     val src = code + "fn main() -> () = ()\n"
     val found = compileCode(src).diagnostics.filter(_.isError)
     assert(found.forall(_.code == DiagCode.E111), found)
-    found.map(d => (src.substring(d.span.start, d.span.end).trim, d.message))
+    found.map(d => (src.substring(d.span.start, d.span.end), d.message))
 
   private def statuses(code: String): Map[String, PropStatus] =
     val unit = compileCode(code + "fn main() -> () = ()\n")
@@ -76,11 +76,11 @@ class InvariantsSuite extends munit.FunSuite:
     assertEquals(errors(code("x <= d.k")), Nil, "every u8 is at most 255")
     assertEquals(errors(code("x < d.k")).map(_._1), List("W.W(255)"), "x is any u8 at the site, 255 included")
     val inProp = (cond: String) => pos + s"cap C:\n    prop c: forall (n: u8)$cond -> Pos.Pos(n).k == n\n"
-    val inPropSites = errors(inProp("")).map(_._1.stripSuffix("."))
+    val inPropSites = errors(inProp("")).map(_._1)
     assertEquals(inPropSites, List("Pos.Pos(n)"), "else `pos` of `Pos.Pos(0)` would be a premise")
     assertEquals(errors(inProp(" suchThat n > 0")), Nil)
     assertEquals(
-      errors(pos + "cap Q:\n    prop bad: Pos.Pos(0).k > 5\n").map(_._1.stripSuffix(".")),
+      errors(pos + "cap Q:\n    prop bad: Pos.Pos(0).k > 5\n").map(_._1),
       List("Pos.Pos(0)")
     )
 

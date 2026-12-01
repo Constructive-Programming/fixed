@@ -121,7 +121,7 @@ private[parsing] object ExprParsers:
       st.current.kind match
         case TokenKind.LParen =>
           val (st1, args) = parseArgList(st)
-          loop(st1, Trees.Apply(receiver, args, span(receiver.span, st1.current.span)))
+          loop(st1, Trees.Apply(receiver, args, span(receiver.span, st1.lastSpan)))
         case TokenKind.Dot =>
           val st1 = st.advance
           val (st2, nameTok) = st1.current.kind match
@@ -140,9 +140,9 @@ private[parsing] object ExprParsers:
               * (`args` = None); the typer disambiguates.
               */
             case Trees.Ident(qual, qspan) if qual.nonEmpty && qual.charAt(0).isUpper =>
-              Trees.StaticCall(qual, selection, span(qspan, st3.current.span))
+              Trees.StaticCall(qual, selection, span(qspan, st3.lastSpan))
             case _ =>
-              Trees.MethodCall(receiver, selection, span(receiver.span, st3.current.span))
+              Trees.MethodCall(receiver, selection, span(receiver.span, st3.lastSpan))
           loop(st3, next)
         case _ => (st, receiver)
     loop(s1, recv)
