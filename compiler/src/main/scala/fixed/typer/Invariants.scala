@@ -42,7 +42,7 @@ object Invariants:
       each(s, Built(data, t.method, t.span)) { (si, p, v, fresh) =>
         val known = Ranges.siteKnows(si, t) { vals =>
           val fields = fieldValues(si.symbols, v.id, vals, fresh)
-          formula(p, si.symbols(data).name, Value.Data(v.name, fields), fresh).map(f => (fresh.claim(f), fields))
+          formula(p, si.symbols(data).name, Value.Data(v.name, fields), Some(fresh)).map(f => (fresh.claim(f), fields))
         }
         (known.map((r, ob, _) => (r, ob.hypotheses)), known.toOption.fold(Nil)(_._3))
       }
@@ -56,7 +56,7 @@ object Invariants:
     s.symbols.dataNamed(typeName).fold(s) { data =>
       each(s, Built(data, m.variant, m.span)) { (si, p, v, fresh) =>
         val fields = fieldValues(si.symbols, v.id, Nil, fresh)
-        val known = formula(p, typeName, Value.Data(v.name, fields), fresh).map { f =>
+        val known = formula(p, typeName, Value.Data(v.name, fields), Some(fresh)).map { f =>
           val ob = fresh.claim(f)
           (if ob.vars.isEmpty then Ranges.closed(f) else si.goals.decide(ob, m.span, "E111", si.inPrelude), Nil)
         }
@@ -90,7 +90,7 @@ object Invariants:
     def of(vt: VarType): Value =
       val n = s"inv~${vars.size + 1}"
       vars += n -> vt
-      if vt == VarType.Bool then Value.Bool(Formula.BoolVar(n)) else Value.Num(Term.Var(n))
+      valueOf(n, vt)
 
     /** The obligation that `f` holds for every value of these variables. */
     def claim(f: Formula): Obligation = Obligation(vars.toList, Nil, f)
@@ -154,10 +154,41 @@ object Invariants:
         case _                      => false
       }
 
-  /** Prop `p` of the data type `dataName`, read of the value `v` as a site's goal: a further binder of an integer type
-    * or `bool` is a `fresh` value (the goal holds for every one); `Left` with why it is outside the fragment.
+  /** The invariants of the data value whose variable is `prefix`, of type `t`, as facts of a range goal (`spec/effects.md`
+    * Rule E3.6.d, item 2): read where the goal names a field of it, `prefix` with `suffix` (`d.k` of a type of one
+    * variant, `d/V.k` in a case of variant `V`, as `Guards` names them), over the variables of its fields of integer
+    * types and `bool`; with those variables and their types. Each fact is the formula a site proved of the value; an
+    * invariant outside the reading, or with a further binder, gives none *(author's choice)*.
     */
-  private def formula(p: PropDecl, dataName: String, v: Value.Data, fresh: Fresh): Either[String, Formula] =
+  def facts(s: TyperState, t: Type, prefix: String, suffix: String): (List[(String, VarType)], List[Formula]) =
+    s.unifier.zonk(t) match
+      case Type.TypeRef(data, args) if s.invariants.contains(data) =>
+        val variants = s.symbols.variantsOf(data).toList
+        val within = if variants.size == 1 then "" else suffix.takeWhile(_ != '.')
+        variants.find(v => variants.size == 1 || within == s"/${v.name}").fold((Nil, Nil)) { v =>
+          val sigma = s.symbols.typeParamsOf(data).zip(args).toMap
+          val typed = s.symbols.fieldsOf(v.id).toList.map { f =>
+            val vt = s.unifier.zonk(f.info.substituted(sigma)) match
+              case Type.PrimType(p) => VarType.named(p)
+              case _                => None
+            f.name -> vt.map(s"$prefix$within.${f.name}" -> _)
+          }
+          val fields = typed.map((f, nv) => f -> nv.fold(Value.Unknown)(valueOf))
+          val name = s.symbols(data).name
+          val props = s.invariants(data).filter(ofValue(_, name))
+          (typed.flatMap(_._2), props.flatMap(formula(_, name, Value.Data(v.name, fields), None).toOption))
+        }
+      case _ => (Nil, Nil)
+
+  /** The variable `n` of type `vt` as a value. */
+  private def valueOf(n: String, vt: VarType): Value =
+    if vt == VarType.Bool then Value.Bool(Formula.BoolVar(n)) else Value.Num(Term.Var(n))
+
+  /** Prop `p` of the data type `dataName`, read of the value `v`: with `fresh`, a further binder of an integer type or
+    * `bool` is a fresh value (a site's goal holds for every one); without, such a binder is outside. `Left` with why it
+    * is outside the fragment.
+    */
+  private def formula(p: PropDecl, dataName: String, v: Value.Data, fresh: Option[Fresh]): Either[String, Formula] =
     p.body match
       case Trees.ForallExpr(binders, suchThat, body, _) =>
         val (self, others) = binders.span(b => !isSelf(b.typeAnn, dataName)) match
@@ -176,11 +207,11 @@ object Invariants:
     case Trees.TypeRef(n, None, _) => n == dataName
     case _                         => false
 
-  private def binder(b: Trees.FnParam, fresh: Fresh): Either[String, Value] =
+  private def binder(b: Trees.FnParam, fresh: Option[Fresh]): Either[String, Value] =
     val vt = b.typeAnn match
       case Trees.PrimitiveType(n, _) => VarType.named(n)
       case _                         => None
-    vt.map(fresh.of).toRight(s"the binder `${b.name}` is outside the fragment")
+    vt.zip(fresh).map((t, f) => f.of(t)).toRight(s"the binder `${b.name}` is outside the fragment")
 
   /** `t`'s connectives (`!`, `&&`, `||`, `implies`) and `bool` literals as a formula's, every other form as `leaf`
     * reads it: the skeleton of a prop body that [[Refinements]] reads too.
@@ -191,7 +222,9 @@ object Invariants:
     case Props.Connective(a, b, f)                    => logical(a)(leaf).flatMap(x => logical(b)(leaf).map(f(x, _)))
     case other                                        => leaf(other)
 
-  /** The reading of a prop body. A `match` none of whose cases is taken, which totality excludes (`T020`), is false. */
+  /** The reading of a prop body. A `match` none of whose cases is taken, which totality excludes (`T020`), is false;
+    * a fact is the very formula a site proved, so it is never stronger than what was proved.
+    */
   private object Reading:
     type Env = Map[String, Value]
 

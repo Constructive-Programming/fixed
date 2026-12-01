@@ -586,7 +586,22 @@ object Ranges:
       * code that produced it are that element's own: renamed apart, once per premise.
       */
     private val naming = scala.collection.mutable.Stack[SymbolId => String](id => s"${s.symbols(id).name}#${id.toInt}")
-    private def name(id: SymbolId): String = ctx.paths.get(id).fold(naming.top(id))((d, suffix) => name(d) + suffix)
+    private def name(id: SymbolId): String = ctx.paths.get(id).fold(naming.top(id)) { (d, suffix) =>
+      val root = name(d)
+      invariants(root, s.symbols(d).info, suffix)
+      root + suffix
+    }
+
+    private val invariantsOf = scala.collection.mutable.Set.empty[String]
+
+    /** The invariants of the data value `root` of type `t`, whose field `suffix` names, as premises (Rule E3.6.d, item 2;
+      * [[Invariants.facts]]): once for each value and variant.
+      */
+    private def invariants(root: String, t: Type, suffix: String): Unit =
+      if suffix.nonEmpty && invariantsOf.add(root + suffix.takeWhile(_ != '.')) then
+        val (vs, fs) = Invariants.facts(s, t, root, suffix)
+        vars ++= vs
+        hyps ++= fs
 
     def inRange(v: Term, vt: VarType): Formula =
       Formula.And(Formula.Cmp(CmpOp.Ge, v, Term.Const(vt.lo)), Formula.Cmp(CmpOp.Le, v, Term.Const(vt.hi)))
@@ -749,7 +764,10 @@ object Ranges:
       case Trees.Ident(n, _)                          => scope.get(n).orElse(ctx.global.get(n)).map(name(_))
       case m @ Trees.MethodCall(recv, field, None, _) =>
         s.types.resolution(m).collect { case _: Resolution.Field => field }.flatMap(f =>
-          path(recv, scope).map(_ + "." + f)
+          path(recv, scope).map { p =>
+            s.typeOf(recv).foreach(invariants(p, _, "." + f))
+            p + "." + f
+          }
         )
       case _ => None
 

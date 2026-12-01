@@ -116,3 +116,52 @@ class InvariantsSuite extends munit.FunSuite:
       "fn mk() -> O = O.O(0)\n"
     assertEquals(errors(code), Nil)
     assertEquals(statuses(code)("O.plain"), PropStatus.Open)
+
+  /** The effects `code` leaves undeclared (`E080`), each as its message; no other error is expected. */
+  private def undeclared(code: String): List[String] =
+    val found = compileCode(code + "fn main() -> () = ()\n").diagnostics.filter(_.isError)
+    assert(found.forall(_.code == DiagCode.E080), found)
+    found.map(_.message)
+
+  private val zero = "effect DivideByZero is not declared by f"
+
+  test("Rule E3.6.d: an invariant is a premise wherever a field of a value of the type is read"):
+    assertEquals(undeclared(pos + "fn f(d: Pos) -> u8 = 10 / d.k\n"), Nil, "a parameter")
+    val mk = "fn mk() -> Pos = Pos.Pos(3)\n"
+    assertEquals(undeclared(pos + mk + "fn f() -> u8 =\n    let p = mk()\n    10 / p.k\n"), Nil, "a function's result")
+    assertEquals(undeclared(pos + mk + "fn f() -> u8 = 10 / mk().k\n"), List(zero), "not built: a read of a call")
+    assertEquals(undeclared(pos + "fn f(d: Pos) -> u8 = match d:\n    e => 10 / e.k\n"), Nil, "a binder of the value")
+    assertEquals(undeclared(pos + "fn f(d: Pos) -> u8 = match d:\n    Pos.Pos(k) => 10 / k\n"), Nil, "a match binder")
+    val bd = "fn f(b: BigDecimal) -> i64 = match b:\n    BigDecimal.Split(c, _) => 100 / c\n    _ => 0\n"
+    assertEquals(undeclared(bd), Nil, "the prelude's `splitCanonical`: a coefficient is not zero")
+
+  test("soundness of the premise: another type with the same field, another variant, a shadowing binder"):
+    val q = "data Q:\n    Q(k: u8)\n"
+    assertEquals(undeclared(pos + q + "fn f(d: Q) -> u8 = 10 / d.k\n"), List(zero), "Q has no invariant")
+    val two = "data Two:\n    A(x: u8)\n    B(x: u8)\n    prop a: forall (d: Self) -> match d:\n" +
+      "        Two.A(x) => x > 0\n        _ => true\n"
+    assertEquals(undeclared(two + "fn f(t: Two) -> u8 = match t:\n    Two.A(x) => 10 / x\n    Two.B(_) => 0\n"), Nil)
+    assertEquals(
+      undeclared(two + "fn f(t: Two) -> u8 = match t:\n    Two.A(_) => 0\n    Two.B(x) => 10 / x\n"),
+      List(zero),
+      "the invariant of A says nothing of B"
+    )
+    val shadow = pos + q + "fn f(d: Pos, e: Q) -> u8 = match e:\n    Q.Q(d) => 10 / d\n"
+    assertEquals(undeclared(shadow), List(zero), "the binder `d` is Q's field, not the parameter")
+    val shadowLet = pos + q + "fn f(d: Pos, e: Q) -> u8 =\n    let d = e\n    10 / d.k\n"
+    assertEquals(undeclared(shadowLet), List(zero), "the `let` `d` is a Q")
+
+  test("a generic data type: the invariant holds at each instantiation, and its sites are checked at each"):
+    val w = "data W of A:\n    W(a: A, n: u8)\n    prop w: self.n > 0\n"
+    assertEquals(undeclared(w + "fn f(x: W of u8) -> u8 = 10 / x.n\nfn g(y: W of bool) -> u8 = 10 / y.n\n"), Nil)
+    assertEquals(errors(w + "fn mk() -> W of bool = W.W(true, 0)\n").map(_._1), List("W.W(true, 0)"))
+    val v = "data V of (N is Numeric + Ord):\n    V(a: N)\n    prop v: self.a > 0\n"
+    assertEquals(undeclared(v + "fn f(x: V of u8) -> u8 = 10 / x.a\nfn g(y: V of i64) -> i64 = 10 / y.a\n"), Nil)
+    assertEquals(errors(v + "fn mk() -> V of u8 = V.V(0)\n").map(_._1), List("V.V(0)"))
+
+  test("an assumed invariant is a premise; one outside the reading is none"):
+    val g = "fn g(k: u8) -> u8 = k\n"
+    val assumed = "data P:\n    P(k: u8)\n    assume prop p: self.k > 0\n"
+    assertEquals(undeclared(assumed + "fn f(d: P) -> u8 = 10 / d.k\n"), Nil)
+    val opaque = "data P:\n    P(k: u8)\n    assume prop p: g(self.k) > 0 && self.k > 0\n"
+    assertEquals(undeclared(g + opaque + "fn f(d: P) -> u8 = 10 / d.k\n"), List(zero))
