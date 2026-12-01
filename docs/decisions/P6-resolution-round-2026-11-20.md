@@ -1153,3 +1153,42 @@ representation, and the derived `Eq` is equality of values. The limit of the typ
 exponent of `Large`, for every value: `1e3000000000` is `Large(false, [1], 3000000000)`, and a
 text beyond the limit is `ParseError.OutOfRange`. The invariants are props of the data type;
 the digits are `u8 + between(0, 9)`.
+
+### Built (2026-12-01, commits `a0f6ba0` to `7619efb`): the choices of 2026-11-30
+
+Items 2 and 5 to 8 of the list of 2026-11-30, and the warning `W060`. Verified by the
+coordinator: `sbt check test` 914 tests, 900 pass, 0 fail, 14 skipped (8 GPU, 6 wasm); CodeScene
+10 on every touched source; own probes, among them guards under shadowing (a later binder that
+takes a name the earlier guard reads, an inner `match` that rebinds the scrutinee's name).
+
+- *Item 6, a call in a prop* (`a0f6ba0`). A call whose row keeps `Overflow` or `DivideByZero`
+  after the prover's removals is `E103` at the call. `Numeric`'s `add`, `sub`, `mul`, `div`,
+  `rem` and `negate` in a prop take the range goals of their operators; `wrappingDiv`,
+  `wrappingRem` and `saturatingDiv` those of `DivideByZero`. Another effect stays `E100`, one
+  diagnostic per site *(author's choice)*. `E103` no longer ends the typing rounds, so a callee
+  declared later has its final table.
+- *Item 7, a literal at a type parameter* (`9a2b2c3`). `T023` at each written instantiation that
+  gives the parameter an integer type the literal does not fit: a capability or data type
+  applied to arguments, through an alias, a satisfaction's capability, a refinement. Not built:
+  instantiations made by inference, and a literal at a capability's `Self` (`T010` today).
+- *Item 8, an earlier guard* (`11157d9`). `!guard` is a premise of a later case where the earlier
+  pattern covers it: a wildcard, a binder, or a variant of binders and wildcards against the
+  same variant or a type of one variant; a literal case's guard joins the literal it excludes.
+  Nested, tuple, or- and struct patterns give no premise. A fault corrected with it: a premise
+  of the scrutinee's `let` or refinement was dropped where a binder took the scrutinee's name.
+- *Item 2, `E105`* (`3f72785`). It was never emitted; Rule P10.3 is retired in the spec.
+- *Item 3, the warning* (`52290ef`). `W062` for a qualified call of a member that every summand
+  of the receiver's bound that reaches it excludes; a renamed member gives none.
+- *Item 5, the short form* (`0592a07`). `{Foo -> bar}` counts instance methods, own and inherited.
+- *`W060`* (`7619efb`) is given at each top-level declaration that takes a prelude name, without
+  the help line, which names `use std.prelude.X as Y` and waits for it.
+
+Not built, and why. The `checked…` members of `Numeric`: the typer accepts them with default
+bodies, but the capability tables need every member on each primitive type and the backend
+compiles no default bodies of capabilities; they go to the equality work, which adds members to
+the primitives anyway.
+
+Faults found, open. A qualified call of a member that a summand's `extends` block renames or
+excludes is `T001`, against Rule 6.2.e. The short form counts member names, not members: the
+same name from two parents counts once. Prop literals are not checked at instantiations made
+by inference.
