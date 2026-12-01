@@ -137,6 +137,12 @@ cap PartialOrd extends Eq:
     prop transitive: forall (a: Self, b: Self, c: Self) -> a <= b && b <= c implies a <= c
     prop antisymmetric: forall (a: Self, b: Self) -> a <= b && b <= a implies a == b
 
+// Equal values give equal results and perform the same effects under every function (spec/stdlib.md
+// §4.7.a): derived where `Eq` is derived and every field type is `Substitutive`; a type that declares
+// its `Eq` may satisfy it in its own package, where each reader of its structure carries the prop of
+// its substitution. The prover takes `a == b` as identity on a type that has it.
+cap Substitutive extends Eq
+
 // `lt` and `le` of a satisfaction of `Ord` are its `compare` read as `Less` and as not `Greater`.
 cap Ord extends PartialOrd:
     fn compare(other: Self) -> is Ordering
@@ -376,6 +382,18 @@ u8 satisfies Ord
 u16 satisfies Ord
 u32 satisfies Ord
 u64 satisfies Ord
+i8 satisfies Substitutive
+i16 satisfies Substitutive
+i32 satisfies Substitutive
+i64 satisfies Substitutive
+u8 satisfies Substitutive
+u16 satisfies Substitutive
+u32 satisfies Substitutive
+u64 satisfies Substitutive
+bool satisfies Substitutive
+char satisfies Substitutive
+String satisfies Substitutive
+Ordered satisfies Substitutive
 i8 satisfies Limits
 i16 satisfies Limits
 i32 satisfies Limits

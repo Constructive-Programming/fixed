@@ -152,6 +152,22 @@ its own `compare` gets them as props of its own (`Rev.Ord.total`),
 recorded as `assumed` in `props.lock` when the prover cannot prove
 them ([`stdlib.md`](../stdlib.md) Rule S4.8.a).
 
+## Substitution
+
+`Substitutive` says that equal values cannot be told apart. A type
+whose `Eq` is derived has it; the prover then reads `a == b` as one
+value, so `a == b implies a.x == b.x` is proved for `data Pt(x: u8,
+y: u8)`. A type that declares its own `Eq` may satisfy it, with a prop
+for each function that reads its structure:
+
+```fixed
+Angle satisfies Substitutive:
+    assume prop turn: forall (a: Angle, b: Angle) -> a == b implies turn(a) == turn(b)
+```
+
+A reader without its prop is `error[E109]`
+([`stdlib.md`](../stdlib.md) Rule S4.7.b).
+
 ## Impossible cases
 
 A satisfaction can mark a constructor of the capability `impossible`:

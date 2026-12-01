@@ -116,14 +116,16 @@ object TyperPhase extends Phase:
       items
     )
 
-  /** The types whose `Eq` a satisfaction declares with a body, among the program's `items` and the prelude's: not
-    * structural ([[Merges.structural]]).
+  /** The types whose `eq` a satisfaction of a capability that reaches `Eq` writes, among the program's `items` and the
+    * prelude's: not `Substitutive` by derivation (`spec/stdlib.md` §4.7.a).
     */
   private def declaredEq(symbols: SymbolTable, items: List[Tree], prelude: List[Trees.SatisfiesDecl]): Set[Type] =
     val eq = symbols.prelude.get("Eq")
+    def reachesEq(cap: fixed.core.SymbolId) =
+      MemberTables.reached(symbols, cap, None, scala.collection.immutable.BitSet.empty).exists((c, _) => eq.contains(c))
     def withBody(in: SymbolTable)(d: Trees.SatisfiesDecl) = d.capRef match
-      case r: Trees.CapRef if eq.nonEmpty && in.scope.get(r.name) == eq =>
-        d.mappings.exists { case f: Trees.InstanceMethod => f.body.isDefined; case _ => false }
+      case r: Trees.CapRef if in.scope.get(r.name).exists(reachesEq) =>
+        d.mappings.exists { case f: Trees.InstanceMethod => f.body.isDefined && f.name == "eq"; case _ => false }
       case _ => false
     val inPrelude = symbols.copy(scope = symbols.prelude)
     val own = items.collect { case d: Trees.SatisfiesDecl if withBody(symbols)(d) => Merges.named(symbols, d.typeName) }

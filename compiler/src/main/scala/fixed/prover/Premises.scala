@@ -140,15 +140,8 @@ private[prover] object Premises:
   private def laws(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
     val declared = declaredOrders(unit).map(_._1).toSet
 
-    /** `Self` and the binders of a type parameter or a data type: an anonymous bound's sort is `Self` too. */
-    def named(t: Type) = own.self.contains(t) ||
-      (t match
-        case _: Type.TypeRef => true
-        case _               => false)
-    def lawful(t: Type) = named(t) && !restsOnDeclared(unit, t, declared) && PropData.sortOf(unit, t).exists {
-      case _: VarType => false
-      case _          => true
-    }
+    def lawful(t: Type) = named(own, t) && !restsOnDeclared(unit, t, declared) &&
+      PropData.sortOf(unit, t).exists(opaque)
     val types = (own.self.toList ++ binderTypes(unit, p)).distinct.filter(lawful)
     for
       t <- types
@@ -157,6 +150,47 @@ private[prover] object Premises:
       q <- home.props
       premise <- translated(unit, s"${home.name}.${q.name}[${sort.spelling}]", q, Ambient(home.self, Some(t)))
     yield premise.copy(law = true)
+
+  /** The substitution of each `Substitutive` type among `p`'s `Self` and binders as a premise (`spec/stdlib.md`
+    * §4.7.a; owner's decision of 2026-11-27, "Equality", items 3 to 5): `forall (a: T, b: T) -> a == b implies` `a`
+    * and `b` are one value, so that every function agrees on them. Offered at a data type whose `Substitutive` is
+    * derived and rests on no declared `Eq`, at any depth: a declared one holds for the functions that carry its prop,
+    * not for a field read in the package (item 5). At a type parameter or bound that has it only where no type of the
+    * unit declares its `Eq` and satisfies `Substitutive` (the prelude's `Ordered` aside, whose `==` is identity): the
+    * check of the readers (`E109`) sees only what a reader writes, while generic code reaches a type's derived members
+    * too *(author's choice: sound, weaker)*.
+    */
+  private def substitution(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
+    val declared = unit.typing.toList.flatMap(_.declaredEq).collect { case Type.TypeRef(id, _) => id }.toSet
+    val ordered = unit.symbols.prelude.get("Ordered")
+    for
+      cap <- unit.symbols.prelude.get("Substitutive").toList
+      generic = !declared.exists(d => !ordered.contains(d) && satisfies(unit, Type.TypeRef(d, Nil), cap))
+      t <- (own.self.toList ++ binderTypes(unit, p)).distinct
+      if named(own, t) && satisfies(unit, t, cap) && !restsOnDeclared(unit, t, declared) &&
+        (generic || concrete(unit, t))
+      sort <- PropData.sortOf(unit, t).toOption.toList if opaque(sort)
+    yield
+      val (a, b) = (Term.Var("a"), Term.Var("b"))
+      val same = Formula.Cmp(CmpOp.Eq, Term.App(s"${sort.spelling}.${CmpOp.Eq}", List(a, b)), Term.Const(1))
+      val formula = Formula.All(List("a" -> sort, "b" -> sort), Formula.Implies(same, Formula.Cmp(CmpOp.Eq, a, b)))
+      Premise(s"Substitutive[${sort.spelling}]", formula, Nil, law = true)
+
+  /** Whether `t` is a data type, not a type parameter or a bound. */
+  private def concrete(unit: CompilationUnit, t: Type): Boolean = t match
+    case Type.TypeRef(id, _) => PropData.isData(unit, id)
+    case _                   => false
+
+  /** A sort of values compared by a predicate: not an integer or `bool`. */
+  private def opaque(sort: Sort): Boolean = sort match
+    case _: VarType => false
+    case _          => true
+
+  /** Whether `t` is the prop's `Self` or a named type: an anonymous bound's sort is `Self` too. */
+  private def named(own: Home, t: Type): Boolean = own.self.contains(t) ||
+    (t match
+      case _: Type.TypeRef => true
+      case _               => false)
 
   /** `q` read under `ambient` as a hypothesis named `name`, where the prover can translate it. */
   private def translated(unit: CompilationUnit, name: String, q: Trees.PropDecl, ambient: Ambient): Option[Premise] =
@@ -178,7 +212,7 @@ private[prover] object Premises:
       p: Trees.PropDecl,
       all: List[Home]
   ): List[Premise] =
-    val bound = if own.law then Nil else laws(unit, own, p)
+    val bound = if own.law then Nil else laws(unit, own, p) ++ substitution(unit, own, p)
     if !useful(unit, p) then bound
     else
       val named = (own.self.toList ++ binderTypes(unit, p)).flatMap(PropData.dataTypesOf(unit, _)).toSet

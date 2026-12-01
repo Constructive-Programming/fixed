@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.23
+**Status:** Draft v0.2.24
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-01
+
+**Changes from v0.2.23.** Rule RP5.5: `E109` (class 11), a declared `Substitutive` whose reader of the structure performs effects or lacks a proved or assumed prop of its substitution, or whose type has an order (`spec/stdlib.md` Rule S4.7.b).
 
 **Changes from v0.2.22.** Rule RP5.5: `T033` (class 6), a value of the float subset `Ordered` built other than by `ordered()`, and `E098` (class 9), a float literal pattern on a plain float (`spec/stdlib.md` Rule S4.9.g, `spec/pattern_matching.md` §3).
 
@@ -312,7 +314,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `8` | effect error | package compile: typer (effect inference) | `E080`, `E084`, `E093`; `T009`, `T016`, `T018`, `T019` |
 | `9` | pattern error | package compile: typer | `E090`, `E091`, `E094`, `E095`, `E098` (a float literal pattern on a plain float, `spec/pattern_matching.md` §3); `T020` |
 | `10` | malformed prop | package compile: typer and static prover | `E100`, `E103` (an integer operation or a call of a prop body not shown free of `Overflow` or `DivideByZero`, `spec/properties.md` Rule P4.2). `E105`, an override that does not imply its parent, is retired (2026-11-30, `spec/properties.md` Rule P10.3); the number is never reused. `E104` is retired (2026-11-27): props never conflict (`spec/properties.md` Rule P10.2); the number is never reused |
-| `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established); `E108` (a type passed to a merging bound without a proved or assumed equivalence, `spec/type_system.md` Rule 6.2.g) |
+| `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established); `E108` (a type passed to a merging bound without a proved or assumed equivalence, `spec/type_system.md` Rule 6.2.g); `E109` (a declared `Substitutive` not met, `spec/stdlib.md` Rule S4.7.b) |
 | `12` | quantity error | package compile: quantity inference | `E070`, `E072`, `E083` |
 | `14` | `fip` contract or confinement violated | package compile and the clones of a release link: demand and memory inference | `E071`, `E110`, `E085` |
 | `15` | cost bound not met | package compile: cost checker | `E120` |

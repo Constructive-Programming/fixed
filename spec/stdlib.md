@@ -4,6 +4,8 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-01
 
+**Changes from v0.3.7, fourth part.** §4.7.a, Rule S4.7.b (owner's decision of 2026-11-27, "Equality", items 3 to 5): `Substitutive`.
+
 **Changes from v0.3.7, third part.** Rule S4.9.g (owner's decision of 2026-11-27, "Equality", items 2, 6 and 8): the subset of floats with `Eq` and `Ord`, the prelude's `Ordered`, entered by `ordered()` (`T033` otherwise); `==` and `<` on a plain float are type errors that name the members to use.
 
 **Changes from v0.3.7, second part.** §4.9 (owner's decision of 2026-11-27, "Equality", items 7 and 8): `Numeric` extends nothing; the integer types satisfy `Ord`, the float types `Numeric` and the new `Float` only (Rule S4.9.f).
@@ -49,6 +51,7 @@ It does **not** specify:
 | `PartialOrd`  | cap  | `<`/`<=`/`>`/`>=` operator support and the laws of a partial order, extends `Eq` (§4.8) |
 | `Ord`         | cap  | `compare` and totality, extends `PartialOrd` (§4.8)                     |
 | `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support; arithmetic only, extends nothing (§4.9) |
+| `Substitutive`| cap  | Equal values cannot be told apart; derived with `Eq`, declared with the props of its readers (§4.7.a) |
 | `Ordered`     | data | The subset of `f32` or `f64` with `Eq` and `Ord`: no NaN, no `-0.0`; built by `ordered()` (Rule S4.9.g) |
 | `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f) |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
@@ -254,6 +257,31 @@ a != b     ≡   !a.eq(b)          // ≡ a.eq(b).not; `!` applies to the whole 
 ```
 
 Auto-derived for any `data` whose every field type satisfies `Eq` (compiler-generated component-wise equality). `Eq` has no laws of its own; the laws of order speak of it (§4.8).
+
+#### 4.7.a `cap Substitutive`
+
+```fixed
+pub cap Substitutive extends Eq
+```
+
+No members (owner's decision of 2026-11-27, "Equality", item 4): equal values give equal results and perform the same effects under every function. It is derived where `Eq` is derived and every field type is `Substitutive`; the integer types, `bool`, `char` and `String` have it, compiler-provided (the prelude writes `u64 satisfies Substitutive`), and so does the prelude's `Ordered` (Rule S4.9.g); a float has no `Eq` and so none. The capability checks; it does not normalise. A merge item of a sum requires its result type to be `Substitutive` (`spec/type_system.md` Rule 6.2.g). The static prover takes `a == b` as the identity of `a` and `b` (the premise `Substitutive[T]`, `spec/properties.md` Rule P7.2) at a data type whose `Substitutive` is derived and rests on no declared `Eq` at any depth of its fields; never at a declared one, whose fields the package's props may read. At a type parameter or bound that has it, the premise is offered only where no type of the unit declares its `Eq` and satisfies `Substitutive` (the prelude's `Ordered` aside, whose `==` is identity) *(author's choice: the check of Rule S4.7.b sees what a reader writes, while generic code also reaches a type's derived members, its field accessors, `fold` and `map`; sound and weaker than the decision's item 5, open for the owner)*. A site that selects another `Eq` by `using` has none: `using` is not built (`docs/plans/implementation-plan.md`, item 4), so no site can.
+
+**Rule S4.7.b (A declared `Substitutive`).** A type whose `eq` a satisfaction writes may satisfy `Substitutive` in its own package only (item 4). Then everything the package makes public about the type that reads its structure has an empty row and carries the prop of its substitution, `proved` or `assumed` (item 3):
+
+```fixed
+data Angle:
+    Angle(degrees: u16, clockwise: bool)        // a bool field: no derived order
+Angle satisfies Eq:
+    fn eq(other: Angle) = turn(self) == turn(other)
+Angle satisfies Show:
+    fn show = turn(self).show()
+Angle satisfies Substitutive:
+    assume prop turn: forall (a: Angle, b: Angle) -> a == b implies turn(a) == turn(b)
+
+fn turn(a: Angle) -> u16 = if a.clockwise: (360 - a.degrees % 360) % 360 else: a.degrees % 360
+```
+
+`pub` is not built, so every reader counts *(author's choice)*: a satisfaction of any capability that reaches `Substitutive` declares it; a top-level function with a parameter whose type names the type, at any depth, that matches on it, binds a pattern of it, reads a field or folds it; a member a `satisfies` block of the type writes that does so (its `eq` aside); and its derived `show`. A function that reads no structure and calls only readers needs nothing. The prop is `forall (a: T, b: T) -> a == b implies f(a) == f(b)`, or `a.f() == b.f()` for a member, in any prop's home. A reader without it, or whose row performs an effect, is `error[E109]: T is not Substitutive: f reads the structure of T without a proved or assumed prop of its substitution`, reported after the prover. A prop states one argument's substitution, so a type with an order, derived or written, whose `compare` takes two, is `E109` too *(author's choice; open for the owner)*. A view, a function into a type with a derived `Eq`, is a reader like any other and carries its prop once.
 
 ### 4.8 `cap PartialOrd` and `cap Ord`
 

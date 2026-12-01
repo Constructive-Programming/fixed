@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.18
+**Status:** Draft v0.5.19
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
 **Last revised:** 2026-12-01
+
+**Changes from v0.5.18.** Rule 6.2.g: the merge item requires a `Substitutive` result type (`spec/stdlib.md` §4.7.a), which replaces the stand-in.
 
 **Changes from v0.5.17.** §4.3, Rule 5.1.3: the comparison operators are members of `PartialOrd` (`spec/stdlib.md` §4.8, the ladder of equality and order); `T is PartialOrd` is the bound `<` needs.
 
@@ -623,7 +625,7 @@ error[E068]: R gets 2 bodies for Sized.size: the body in `R satisfies Sized`, th
 
 - they are one member already;
 - their signatures differ, parameters or result, read at the bound's arguments, the members' own type parameters matched by position (item 5);
-- the result type is not structural: picking either body is unobservable only where equal values cannot be told apart (decision of 2026-11-27, "Equality", items 3 and 4). The capability `Substitutive` will say this; until it is built a stand-in does *(the stand-in, `Merges.structural` in the typer, which the next round replaces by the capability)*: the integer types, `bool`, `char`, `String`, `()`, a tuple of structural types, and a data type whose `Eq` is derived and whose every field type and type argument is structural are structural; a float, a type parameter, a bound (`Self`), and a type whose `Eq` a satisfaction declares with a body are not.
+- the result type is not structural: picking either body is unobservable only where equal values cannot be told apart (decision of 2026-11-27, "Equality", items 3 and 4). The result type must satisfy `Substitutive` (`spec/stdlib.md` §4.7.a): the integer types, `bool`, `char`, `String`, `()`, a tuple of them, a data type whose `Eq` is derived and whose every field type is `Substitutive`, a type with a declared `Eq` that satisfies it in its package (Rule S4.7.b), and a type parameter or bound that has it; a float, a type not solved yet, and a type whose `Eq` a satisfaction declares without `Substitutive` are not (`E069`: "… is not Substitutive").
 
 An item that no use takes is `warning[W061]`; passing a value of the bound to another merging bound is a use. A type passed to the bound must carry the proof (Rule 6.2.h) for each item: a concrete type without it is rejected where it is passed, `error[E108]` (class `11`), whose message names the missing proof and, where a prop states it, its status; a value of a type parameter or of a bound is accepted where its own bound carries the same item, and is `E108` otherwise. At a choice point (§6.5) a candidate without the proof is not viable. A merge item is written in a bound or a `type` alias of capabilities, not in `extends` (`T005`) *(author's choice: the decision states it on the function)*.
 

@@ -116,7 +116,7 @@ class MergeSuite extends munit.FunSuite, TyperTestSupport:
     val used = ring("self.n", "self.n", "prop size == Sized.size") + merging
     assertEquals(compileCode(used).diagnostics.map(_.code), List(DiagCode.W060), "`cap Sized` hides the prelude's")
 
-  test("E069: different signatures, a result that is not structural, a member not in the bound"):
+  test("E069: different signatures, a result that is not Substitutive, a member not in the bound"):
     def at(code: String) = typedUnit(code).diags.filter(_.isError).map(d => (d.code, d.message))
     val sig =
       "cap A:\n    fn m(v: u8) -> u64\ncap B:\n    fn m(v: u16) -> u64\nfn f(x: is A + {B m == A.m}) -> u64 = 0\n"
@@ -124,16 +124,21 @@ class MergeSuite extends munit.FunSuite, TyperTestSupport:
     assert(at(sig).head._2.contains("differ in their signatures here: u16 -> u64 and u8 -> u64"), at(sig))
     def result(t: String, extra: String = "") =
       at(extra + s"cap A:\n    fn m -> $t\ncap B:\n    fn m -> $t\nfn f(x: is A + {B m == A.m}) -> u64 = 0\n")
-    assert(result("f64").head._2.endsWith("f64 has no structural equality"), result("f64"))
-    assert(result("Self").head._2.endsWith("is not a concrete type"), result("Self"))
+    assert(result("f64").head._2.endsWith("f64 is not Substitutive"), result("f64"))
+    assert(result("Self").head._2.endsWith("is not Substitutive"), result("Self"))
     val declared = "data Q:\n    Q(a: u8)\nQ satisfies Eq:\n    fn eq(other: Q) = true\n"
-    assert(result("Q", declared).head._2.endsWith("Q declares its Eq"), result("Q", declared))
+    assert(result("Q", declared).head._2.endsWith("Q is not Substitutive"), result("Q", declared))
+    val unordered = declared.replace("Q(a: u8)", "Q(a: bool)") + "Q satisfies Substitutive\n"
+    assertEquals(result("Q", unordered), Nil, "declared in its package")
     assertEquals(result("P", "data P:\n    P(a: u8, b: String)\n"), Nil)
     val boxed = result("Box of f64", "data Box of A:\n    Box(a: A)\n")
-    assert(boxed.head._2.endsWith("Box of f64 has no Eq"), boxed)
-    val generic = at("cap A of T:\n    fn m -> T\ncap B of T:\n    fn m -> T\n" +
-      "fn f(x: is A of V + {B of V m == A.m}) -> u64 = 0\n")
-    assert(generic.headOption.exists(_._2.endsWith("V is not a concrete type")), generic)
+    assert(boxed.head._2.endsWith("Box of f64 is not Substitutive"), boxed)
+    val generic = (bound: String) =>
+      at(
+        s"cap A of T:\n    fn m -> T\ncap B of T:\n    fn m -> T\nfn f(x: is A of (V$bound) + {B of V m == A.m}) -> u64 = 0\n"
+      )
+    assert(generic("").headOption.exists(_._2.endsWith("V is not Substitutive")), generic(""))
+    assertEquals(generic(" is Substitutive"), Nil, "a type parameter bounded by Substitutive")
     val outside = "cap A:\n    fn m -> u64\ncap B:\n    fn m -> u64\ncap C:\n    fn m -> u64\n" +
       "fn f(x: is A + {B m == C.m}) -> u64 = 0\n"
     assertEquals(at(outside), List((DiagCode.E069, "C.m is not a member of this bound: C is not in it")))

@@ -66,7 +66,13 @@ object Props extends Phase:
       val assumed = pp.decl.assumed && !pp.law
       PropVerdict(pp.name, pp.decl.span, result, d.key, d.recorded, assumed, statuses(pp.name), d.used, shown)
     }
-    unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)) ++ merged(unit, verdicts))
+    val substituted = unit.typing.fold(Nil)(fixed.typer.Substitution.unproved(
+      _,
+      unit.items,
+      at => verdicts.exists(v => v.span == at && v.status.counts)
+    ))
+    unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)) ++ merged(unit, verdicts) ++
+      substituted)
 
   /** The merges and bodies whose equivalence a prop states that is neither `proved` nor `assumed`
     * (`spec/type_system.md` Rules 6.2.c, 6.2.g): read after the prover, so that no merge rests on a status not known.

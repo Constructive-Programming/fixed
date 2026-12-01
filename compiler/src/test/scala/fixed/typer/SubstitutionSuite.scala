@@ -1,0 +1,97 @@
+package fixed.typer
+
+import fixed.compileCode
+import fixed.prover.PropStatus
+import fixed.util.DiagCode
+
+/** `Substitutive` (`spec/stdlib.md` §4.7.a, Rule S4.7.b): derived where `Eq` is, declared with the props of its
+  * readers, and a premise of the prover where it holds by derivation or a bound has it.
+  */
+class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
+
+  private def holds(code: String, t: String): Boolean =
+    val s = typedUnit(code + "fn main() -> () = ()\n")
+    val ty = s.symbols.dataNamed(t).fold(fixed.core.Type.PrimType(t))(fixed.core.Type.TypeRef(_, Nil))
+    Satisfaction.holds(s, ty, s.symbols.prelude("Substitutive"), Nil).isDefined
+
+  test("derived where Eq is derived and every field is Substitutive; a primitive but a float has it"):
+    val data = "data Pt:\n    Pt(x: u8, s: String)\ndata F:\n    F(x: f64)\ndata Q:\n    Q(a: u8)\n" +
+      "Q satisfies Eq:\n    fn eq(other: Q) = true\ndata W:\n    W(q: Q)\n"
+    List("u8", "i64", "bool", "char", "Pt").foreach(t => assert(holds(data, t), t))
+    List("f64", "f32", "F", "Q", "W").foreach(t => assert(!holds(data, t), t))
+    assert(holds(data + "Q satisfies Substitutive\n", "W"), "a field with a declared one")
+
+  private val mod = "data Mod:\n    Mod(n: u8, tag: Tag)\ndata Tag:\n    Tag(f: () -> u8)\n" +
+    "Mod satisfies Eq:\n    fn eq(other: Mod) = self.n % 10 == other.n % 10\nMod satisfies Show:\n    fn show = \"mod\"\n"
+
+  private def errors(code: String) =
+    compileCode(code + "fn main() -> () = ()\n").diagnostics.filter(_.isError).map(d => (d.code, d.message))
+
+  test("a declared one: each reader of the structure carries a proved or assumed prop and has an empty row (E109)"):
+    val digit = "fn lastDigit(m: Mod) -> u8 = m.n % 10\n"
+    val prop = "    prop digit: forall (a: Mod, b: Mod) -> a == b implies lastDigit(a) == lastDigit(b)\n"
+    val block = (p: String) => mod + digit + "Mod satisfies Substitutive:\n" + p
+    assertEquals(errors(block("    assume" + prop.drop(3))), Nil)
+    assertEquals(
+      errors(block(prop)),
+      List((
+        DiagCode.E109,
+        "Mod is not Substitutive: lastDigit reads the structure of Mod without a proved or " +
+          "assumed prop of its substitution"
+      )),
+      "an open prop does not count"
+    )
+    val more = block("    assume" + prop.drop(3)) + "fn noisy(m: Mod) -> u8 with Overflow = m.n + 1\n" +
+      "fn label(m: Mod) -> String = m.show()\n"
+    assertEquals(
+      errors(more).map(_._2),
+      List("Mod is not Substitutive: noisy reads the structure of Mod and performs effects"),
+      "a function that reads no structure and calls only readers needs nothing"
+    )
+    val derivedShow = mod.replace("Mod satisfies Show:\n    fn show = \"mod\"\n", "")
+      .replace("tag: Tag", "flag: bool") + digit + "Mod satisfies Substitutive:\n    assume" + prop.drop(3)
+    assertEquals(
+      errors(derivedShow).map(_._2),
+      List(
+        "Mod is not Substitutive: show reads the structure of Mod without a proved or assumed prop of its substitution"
+      ),
+      "the derived show reads it (a bool field has no order)"
+    )
+
+  test("a declared one on a type with an order is E109: no prop states the substitution of compare"):
+    val code = "data R:\n    R(n: u8)\nR satisfies Eq:\n    fn eq(other: R) = true\nR satisfies Substitutive\n"
+    assertEquals(
+      errors(code).headOption,
+      Some((DiagCode.E109, "R is not Substitutive: it has an order, whose substitution no prop states"))
+    )
+
+  private def statuses(code: String) =
+    compileCode(code + "fn main() -> () = ()\n").props.map(v => v.name -> (v.status, v.premises)).toMap
+
+  private val generic =
+    "fn h(x: N is Eq) -> u8 = 1\ndata Pt:\n    Pt(x: u8, y: u8)\n" +
+      "cap S of (N is Substitutive):\n    fn s -> N\n    prop sub: forall (a: N, b: N) -> a == b implies h(a) == h(b)\n" +
+      "cap E of (N is Eq):\n    fn e -> N\n    prop sub: forall (a: N, b: N) -> a == b implies h(a) == h(b)\n" +
+      "cap D:\n    fn d -> Pt\n    prop pt: forall (a: Pt, b: Pt) -> a == b implies a.x == b.x\n"
+
+  test("the prover takes `a == b` as identity at a bound or a derived Substitutive"):
+    val v = statuses(generic)
+    assertEquals(v("S.sub"), (PropStatus.Proved, List("Substitutive[N]")))
+    assertEquals(v("E.sub")._1, PropStatus.Open, "Eq alone gives no substitution")
+    assertEquals(v("D.pt"), (PropStatus.Proved, List("Substitutive[Pt]")))
+
+  test("never at a declared one, a type resting on one, nor at a bound where the unit declares one"):
+    val declared = "data Wrap:\n    Wrap(m: Mod)\ndata Mod:\n    Mod(n: u8, flag: bool)\n" +
+      "Mod satisfies Eq:\n    fn eq(other: Mod) = self.n % 10 == other.n % 10\ncap HasN:\n    fn n -> u8\n" +
+      "Mod satisfies HasN\ncap Sub2 extends Substitutive\nMod satisfies Sub2\n" +
+      "cap M:\n    fn m -> Mod\n    prop modulo: forall (a: Mod, b: Mod) -> a == b implies a.n == b.n\n" +
+      "    prop wrap: forall (a: Wrap, b: Wrap) -> a == b implies a.m.n == b.m.n\n" +
+      "cap G of (N is Substitutive + HasN):\n    fn g -> N\n    prop n: forall (a: N, b: N) -> a == b implies a.n() == b.n()\n"
+    val v = statuses(generic + declared)
+    List("M.modulo", "M.wrap", "G.n", "S.sub").foreach(n => assertEquals(v(n)._1, PropStatus.Open, n))
+    assertEquals(v("D.pt"), (PropStatus.Proved, List("Substitutive[Pt]")), "a concrete derived one stays")
+    assertEquals(
+      errors(declared + "fn peek(t: (Mod, u8)) -> u8 = match t:\n    (m, _) => m.n\n").map(_._2.split(" ")(4)),
+      List("peek", "show"),
+      "through a capability that extends it, a reader of a tuple holding it"
+    )

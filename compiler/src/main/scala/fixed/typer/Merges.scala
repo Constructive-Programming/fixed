@@ -64,36 +64,19 @@ object Merges:
       if next == reached then reached else grow(next)
     wanted.nonEmpty && grow(Set(wanted.head)) == wanted
 
-  /** The stand-in for the capability `Substitutive` (owner's decision of 2026-11-27, "Equality", item 4), which the
-    * next round builds and whose test replaces this body: whether equal values of `t` cannot be told apart, so that a
-    * merge may pick either body. `None` where they cannot; else why they can. Structural: the integer types, `bool`,
-    * `char`, `String` and `()`; a tuple of structural types; a data type whose `Eq` is derived and whose every field
-    * type, at the type's arguments, is structural, and so is every argument. A float, a type parameter, a bound and a
-    * type whose `Eq` a satisfaction declares with a body are not.
+  /** Whether equal values of `t` cannot be told apart, so that a merge may pick either body: `t` is `Substitutive`
+    * (`spec/stdlib.md` §4.7.a). `None` where it is; else why not. A type not solved yet is not.
     */
-  def structural(s: TyperState, t: Type): Option[String] = notStructural(s, s.unifier.zonk(t), Set.empty)
-
-  private val plain = Set("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "char", "String")
-
-  private def notStructural(s: TyperState, t: Type, seen: Set[SymbolId]): Option[String] = t match
-    case Type.PrimType(n) if plain(n)                => None
-    case Type.UnitType                               => None
-    case Type.TupleType(ts)                          => ts.flatMap(notStructural(s, _, seen)).headOption
-    case Type.TypeRef(id, _) if seen(id)             => None
-    case r @ Type.TypeRef(id, args) if isData(s, id) => dataNotStructural(s, r, seen + id)
-    case Type.PrimType(n)                            => Some(s"$n has no structural equality")
-    case other                                       => Some(s"${s.symbols.render(other)} is not a concrete type")
-
   private def isData(s: TyperState, id: SymbolId) = s.symbols(id).kind == SymKind.Data
 
-  private def dataNotStructural(s: TyperState, t: Type.TypeRef, seen: Set[SymbolId]): Option[String] =
-    val name = s.symbols(t.sym).name
-    val eq = s.symbols.prelude.get("Eq")
-    if s.declaredEq(Type.TypeRef(t.sym, Nil)) then Some(s"$name declares its Eq")
-    else if eq.forall(Satisfaction.holds(s, t, _, Nil).isEmpty) then Some(s"${s.symbols.render(t)} has no Eq")
-    else
-      val fields = s.symbols.variantsOf(t.sym).toList.flatMap(v => Members.fieldTypes(s, t.sym, t.args, v.id)._2)
-      (t.args ++ fields).flatMap(notStructural(s, _, seen)).headOption
+  def structural(s: TyperState, t: Type): Option[String] =
+    val z = s.unifier.zonk(t)
+    def unsolved(t: Type): Boolean = t match
+      case _: Type.TypeVar | _: Type.AppliedVar => true
+      case other                                => other.children.exists(unsolved)
+    val solved = !unsolved(z)
+    val substitutive = s.symbols.prelude.get("Substitutive").exists(Satisfaction.holds(s, z, _, Nil).isDefined)
+    Option.when(!(solved && substitutive))(s"${s.symbols.render(z)} is not Substitutive")
 
   /** Each merge item of the sum `bounds` as written (Rule 6.2.g): `E069` where its two members cannot be one (the
     * other is not in the bound, they are one member already, their signatures differ at the bound's arguments, or the

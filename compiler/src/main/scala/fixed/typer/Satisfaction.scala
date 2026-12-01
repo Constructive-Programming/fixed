@@ -27,7 +27,7 @@ object Satisfaction:
     data.exists(symbols.prelude.get("BigDecimal").contains) && Set("Decimal", "Show", "Ord")(cap)
 
   /** Capabilities `Rule 7.4` derives from a data type's fields. */
-  private val fieldDerived = Set("Show", "Eq", "Clone", "Ord")
+  private val fieldDerived = Set("Show", "Eq", "Clone", "Ord", "Substitutive")
 
   /** The capabilities `Rule 7.4` derives from fields without a request. */
   val fromFields = Set("Show", "Eq", "PartialOrd", "Ord")
@@ -318,8 +318,11 @@ object Satisfaction:
       case "Functor" => Members.functor(s.symbols, data)
 
       /** The derived `lt` and `le` are the derived `compare`'s (Rule 7.4). */
-      case "PartialOrd"               => s.symbols.prelude.get("Ord").exists(derived(s, t, _, assumed))
-      case name if fieldDerived(name) =>
+      case "PartialOrd" => s.symbols.prelude.get("Ord").exists(derived(s, t, _, assumed))
+
+      /** Only where `Eq` is derived too (`spec/stdlib.md` §4.7.a). */
+      case "Substitutive" if s.declaredEq(Type.TypeRef(data, Nil)) => false
+      case name if fieldDerived(name)                              =>
         variants.forall { v =>
           val (s1, types) = Members.fieldTypes(s, data, args, v.id)
           types.forall(holds(s1, _, cap, Nil, assumed + data).isDefined)
