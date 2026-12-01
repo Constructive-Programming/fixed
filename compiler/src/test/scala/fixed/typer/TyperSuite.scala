@@ -422,6 +422,12 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(own + "D satisfies Z\n").diags.map(_.message), List("D does not satisfy Z: missing zero, m"))
     assertEquals(typedUnit(own + "D satisfies Z:\n    Self.fn zero -> Self = D.E\n    fn m = 1\n").diags, Nil)
 
+  test("stdlib §4.15: the compiler provides Decimal's members on the prelude's BigDecimal only"):
+    assertEquals(typedUnit("fn f(d: BigDecimal) -> bool = d.isInteger() && d < d\n").diags, Nil)
+    val missing = (src: String) => typedUnit(src).diags.map(_.message).filter(_.contains("does not satisfy Decimal"))
+    assertEquals(missing("data D:\n    A\nD satisfies Decimal\n").size, 1)
+    assertEquals(missing("data BigDecimal:\n    A\nBigDecimal satisfies Decimal\n").size, 1)
+
   test("P6 D17: what derivation does not define"):
     val ab = "data AB:\n    A\n    B\n"
     assertEquals(

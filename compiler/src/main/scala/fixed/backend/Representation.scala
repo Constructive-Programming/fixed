@@ -69,15 +69,18 @@ final class Representation(unit: CompilationUnit):
     unit.typing.exists(Satisfaction.holds(_, t, cap, args).isDefined)
 
   /** `d` declares `cap` (or a capability extending it), except where the declaration only names a
-    * derivation of the prelude's: `Json satisfies Show`, which would otherwise make a bare `is Show`
-    * ambiguous with `String`. A program's declarations all count, as do `Clone` (on request only)
-    * and a type without variants, for which `derived` holds vacuously.
+    * derivation of the prelude's, or a member the compiler provides on a prelude type that is not
+    * `cap`'s own: `Json satisfies Show` and `BigDecimal satisfies Show`, which would otherwise make a
+    * bare `is Show` ambiguous with `String`. A program's declarations all count, as do `Clone` (on
+    * request only) and a type without variants, for which `derived` holds vacuously.
     */
   private def declares(t: Type.TypeRef, cap: SymbolId): Boolean =
     val d = symbols(t.sym)
+    val name = symbols.preludeName(cap)
     satisfies(d, cap) &&
     !(d.owner == SymbolId.Prelude && symbols.variantsOf(d.id).nonEmpty &&
-      unit.typing.exists(s => !Satisfaction.onRequest(s, cap) && Satisfaction.derived(s, t, cap, Set.empty)))
+      (unit.typing.exists(s => !Satisfaction.onRequest(s, cap) && Satisfaction.derived(s, t, cap, Set.empty)) ||
+        name != "Decimal" && Satisfaction.providedOnData(symbols, Some(d.id), name)))
 
   /** A product capability's one constructor requirement, when no data type satisfies the capability. */
   def constructor(cap: SymbolId): Option[Denotation] =

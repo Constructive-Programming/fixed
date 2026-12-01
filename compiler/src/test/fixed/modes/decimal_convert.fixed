@@ -1,0 +1,52 @@
+// `Decimal`'s conversions and order on the prelude's `BigDecimal` (spec/stdlib.md §4.15): exact
+// from integers, the shortest digits of a float, `some` only where the target holds the value, the
+// nearest float as `f64.parse` of the text gives it, and the order of values across variants.
+use std.io.Console
+
+fn dec(text: String) -> BigDecimal = match BigDecimal.parse(text):
+    Parsed.Ok(d) => d
+    Parsed.Err(_) => BigDecimal.fromI64(-1)
+
+fn float(text: String) -> f64 = match f64.parse(text):
+    Parsed.Ok(v) => v
+    Parsed.Err(_) => 0.0
+
+fn fromFloat(text: String) -> String = BigDecimal.fromF64(float(text)).fold((d) -> d.show(), () -> "none")
+
+fn toFloat(text: String) -> String = dec(text).toF64().fold((v) -> v.show(), () -> "none")
+
+fn toI64(text: String) -> String = dec(text).toI64().fold((v) -> v.show(), () -> "none")
+
+fn toU64(text: String) -> String = dec(text).toU64().fold((v) -> v.show(), () -> "none")
+
+fn order(a: String, b: String) -> String = dec(a).compare(dec(b)).fold(() -> "<", () -> "=", () -> ">")
+
+// A choice point bounded by `Decimal`, represented by `BigDecimal`.
+fn seven() -> is Decimal = Decimal.fromU64(7)
+
+fn line(parts: List of String) -> String = join(parts, " ")
+
+fn main() -> () with Console =
+    Console.printLine(line([BigDecimal.fromI64(-9223372036854775807 - 1).show(), BigDecimal.fromI64(0).show()]))
+    Console.printLine(line([BigDecimal.fromU64(18446744073709551615).show(), BigDecimal.fromU64(10000000000000000000).show()]))
+    Console.printLine((BigDecimal.fromU64(42) == BigDecimal.fromI64(42)).show())
+    Console.printLine(line([fromFloat("0.1"), fromFloat("5e-324"), fromFloat("1.7976931348623157e308"), fromFloat("-0")]))
+    Console.printLine(line([fromFloat("100"), fromFloat("-2.5"), fromFloat("1e21"), fromFloat("123456789.125")]))
+    let (nan, inf) = (float("0") / float("0"), float("1") / float("0"))
+    Console.printLine(line([nan, inf, -inf].map((x) -> BigDecimal.fromF64(x).fold((d) -> d.show(), () -> "none"))))
+    Console.printLine(line([toFloat("0.1"), toFloat("5e-324"), toFloat("1.7976931348623157e308"), toFloat("1e400"), toFloat("-1e400")]))
+    Console.printLine(line([toFloat("-0"), toFloat("1e-400"), toFloat("-1e-400"), toFloat("2.4e-324"), toFloat("1.7976931348623159e308")]))
+    Console.printLine(line([toI64("9223372036854775807"), toI64("-9223372036854775808"), toI64("9223372036854775808"), toI64("1.5"), toI64("1e2")]))
+    Console.printLine(line([toU64("18446744073709551615"), toU64("18446744073709551616"), toU64("-1"), toU64("1e19"), toU64("0")]))
+    Console.printLine(line([dec("1e19").isInteger().show(), dec("1.5").isInteger().show(), dec("1e-30").isInteger().show(), dec("0").isInteger().show()]))
+    Console.printLine(line([order("1", "1.0"), order("1.5", "1.25"), order("-1e30", "-1e29"), order("0", "-0.1"), order("1e19", "9223372036854775807")]))
+    Console.printLine(line([order("12345678901234567890123", "1.2345678901234567890124e22"), order("1e-9223372036854775808", "0")]))
+    Console.printLine(line([(dec("2") < dec("10")).show(), (dec("-2") > dec("-10")).show(), (dec("0.30") <= dec("0.3")).show()]))
+    Console.printLine(line([order("1.2", "1.25"), order("-1.2", "-1.25"), order("1e9223372036854775807", "1e-9223372036854775808")]))
+    Console.printLine(line([toFloat("2.5e-324"), toFloat("1.7976931348623158e308"), toFloat("0.30000000000000004")]))
+    let big = dec("12345678901234567890123")
+    Console.printLine(line([big.isInteger().show(), toI64("12345678901234567890123"), toU64("12345678901234567890123"), toU64("9223372036854775808")]))
+    Console.printLine(dec("1.5e9223372036854775808").isInteger().show())
+    let same = (a: BigDecimal, b: String) -> (a == dec(b)).show()
+    Console.printLine(line([same(BigDecimal.fromU64(9223372036854775808), "9223372036854775808"), same(BigDecimal.fromU64(9223372036854775807), "9223372036854775807")]))
+    Console.printLine(seven().isInteger().show())

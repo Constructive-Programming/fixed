@@ -1,0 +1,30 @@
+1 1 1 1 1 1 1
+true
+0 0 0 0 0
+SimpleInt(9223372036854775807)
+SimpleInt(-9223372036854775808)
+Large(false, 0)
+Large(true, 0)
+Split(1, 19)
+SimpleInt(1000000000000000000)
+Split(15, -1)
+Split(-9223372036854775808, -2)
+Split(1, 2147483647)
+Large(false, 2147483648)
+Split(1, -2147483648)
+Large(false, -2147483649)
+Large(false, 0)
+true
+false
+1e9223372036854775807 out of range 1e-9223372036854775808
+out of range out of range 1.5e9223372036854775808
+1.5e9223372036854775808 out of range
+not a number not a number not a number not a number not a number not a number not a number not a number not a number not a number not a number
+not a number not a number not a number not a number not a number not a number not a number not a number not a number
+1.23456 -0.5 100000000000000000000 1e21 123456789012345678901 1.234567890123456789012e21
+0.000001 1e-7 -0.0000012345 1.25e-10 1.2345678901234567890123456e22 123456789012345678901.5
+-1.5e-7 -1e21 -1.5e9223372036854775808 -100000000000000000000
+1.5 1.5 0
+=
+1e9223372036854775808
+true

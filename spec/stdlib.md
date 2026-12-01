@@ -31,6 +31,7 @@ It does **not** specify:
 | `ParseError`  | data | Closed sum (`Invalid` + `OutOfRange`); the error of `parse` (Rule S4.9.e) |
 | `Order`       | data | Closed sum (`Less` + `Equal` + `Greater`); the prelude's satisfier of `Ordering` (§3.6) |
 | `ArithmeticError` | data | Closed sum (`Overflowed` + `DividedByZero`); the error of `arithmeticOrError` (§4.13) |
+| `BigDecimal`  | data | `SimpleInt` + `Split` + `Large`, one variant per value; the prelude's satisfier of `Decimal` (§4.15) |
 | `Optional`    | cap  | Abstract presence-or-absence; representation chosen per use            |
 | `Result`      | cap  | Abstract success-or-failure; representation chosen per use             |
 | `Pair`        | cap  | Abstract two-projection container; `Tuple` is the prelude's satisfier |
@@ -46,6 +47,7 @@ It does **not** specify:
 | `Text`        | cap  | Members of `String` that are not operators: `trim`, `trimAscii` (§3.7)   |
 | `Show`        | cap  | `.show -> String` (§4.10)                                                |
 | `Clone`       | cap  | Explicit `.clone()`: an equal value on the heap, for a value the program knows is long-lived (§4.11) |
+| `Decimal`     | cap  | A decimal number of any precision, read and shown as ECMA-404 text; no arithmetic (§4.15) |
 
 > **Update from prior drafts.** Earlier drafts of `docs/plans/implementation-plan.md` listed `Pair` and `Ordering` as data types. The classification above supersedes that — they are caps, with `Tuple` (new) as the canonical concrete satisfier of `Pair`. See §6 for migration guidance.
 
@@ -489,6 +491,98 @@ pub cap Sequencing:
 
 An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). The requirement `length` declares `Overflow` (owner's decision of 2026-11-21), because the prelude's body counts with `n + 1` on `u64` in a `fold`; the prover removes the effect at a call where it shows the count fits (`spec/effects.md` Rule E3.6.e.1). The other requirements declare no row. A call of a `List`'s `length` is taken as the generated member of `spec/effects.md` Rule E3.6.g and performs nothing, as a stand-in until Rule E3.6.e.1 exists (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 4).
 
+### 4.15 `cap Decimal` and `data BigDecimal`
+
+A decimal number of any precision, the number of JSON (owner's decisions of 2026-12-01,
+`docs/decisions/P6-resolution-round-2026-11-20.md`, "`Json` numbers and the capability `Decimal`"
+and "`Decimal`: names and the prelude's candidate"). ECMA-404 gives a notation and no limits; the
+capability reads it, shows it, compares and converts values, and has no arithmetic: a later version
+with exact arithmetic replaces its inside without changing its surface.
+
+```fixed
+pub cap Decimal:
+    Self.fn parse(text: String) -> is Result of (ParseError, Self)
+    Self.fn fromI64(n: i64) -> Self
+    Self.fn fromU64(n: u64) -> Self
+    Self.fn fromF64(x: f64) -> is Optional of Self
+    fn toI64 -> is Optional of i64
+    fn toU64 -> is Optional of u64
+    fn toF64 -> is Optional of f64
+    fn isInteger -> bool
+
+pub data BigDecimal:
+    SimpleInt(value: i64)
+    Split(coefficient: i64, exponent: i32)
+    Large(negative: bool, digits: is Sequencing of u8 + Eq, exponent: i64)
+
+pub BigDecimal satisfies Decimal    // the compiler provides every member
+pub BigDecimal satisfies Show       // the compiler provides `show`: the canonical text
+pub BigDecimal satisfies Eq         // derived: equality of values, by Rule S4.15.a
+pub BigDecimal satisfies Ord        // the compiler provides `compare`: by value
+```
+
+No member performs an effect. `BigDecimal` is the prelude's one satisfier of `Decimal`, so a choice
+point bounded by `Decimal` (`Json.Number`, §3.2) is represented by it.
+
+**Rule S4.15.a (One value, one representation).** A `Split` or `Large` stands for its coefficient
+(`coefficient`, or `digits` read as an integer, most significant first, and negated where `negative`)
+times ten to its `exponent`. A value takes the first variant that can hold it: `SimpleInt` for every
+integer in `i64`, zero among them (zero has no sign); `Split` for a value that is not such an integer
+and whose coefficient without trailing zeros fits `i64` and whose exponent fits `i32`; `Large` for
+everything else, a coefficient beyond `i64` or an exponent beyond `i32`, the digits from 0 to 9, the
+first and the last not zero. `1`, `1.0`, `10e-1` and `0.1e1` are `SimpleInt(1)`; `1.5` is
+`Split(15, -1)`; `1e19` is `Split(1, 19)`; `9223372036854775808` (one beyond `i64`) and
+`1e2147483648` are `Large`. So the derived `Eq`, field by field, is equality of values. The
+invariant of `Split` is a prop of the data type, `splitCanonical` (the coefficient has no trailing
+zero, and for an exponent from 1 to 18 the coefficient times ten to it leaves `i64`); those of
+`Large` are not props, since the prover's fragment does not reach the digits of a sequence. The
+owner's bound `u8 + between(0, 9)` on the digits is not built: a refinement is not yet a type
+argument (`E107`), so the digits are `u8` and their range is part of the invariant. The digits carry
+`+ Eq` so that `Eq` is derived *(author's choice, as `Json`'s fields carry `Show + Eq`, §3.2)*. Every
+`BigDecimal` that `parse` and the conversions build is canonical; a program that builds a variant
+itself is not checked against the invariant (data invariants at construction sites are not built,
+`spec/properties.md` §4), and its `show` and `compare` read the value it stands for (`Split(150, -2)` shows `1.5` and equals `1.5` by `compare`, not by `==`); one whose value leaves the limit of Rule S4.15.b shows that value, which `parse` reads as `OutOfRange`, and compares as at the limit *(author's choice)*.
+
+**Rule S4.15.b (`parse`).** `BigDecimal.parse(text)` (or `Decimal.parse`) reads the whole string as
+an ECMA-404 number and nothing more: `-?`, then `0` or a digit 1-9 and digits, then optionally `.`
+and digits, then optionally `e` or `E`, an optional `+` or `-`, and digits. A leading `+`, a leading
+zero (`01`), `.5`, `5.`, `1.e5`, `Infinity`, `NaN`, white space, `_` and any other byte are
+`ParseError.Invalid`. A text whose value needs an exponent of its last significant digit beyond
+`i64` is `ParseError.OutOfRange` (`1e9223372036854775808`, `0.1e-9223372036854775808`), whatever
+the length of its digits; zero is zero whatever its exponent (`0e99999999999999999999` is `0`). The
+exponent is never expanded into digits: `1e999999999999` takes the room of its one digit. The limit
+of the type is the `i64` exponent of `Large`, for every value (it replaces the `i32` limit of item 4
+of the decision).
+
+**Rule S4.15.c (`show`).** The canonical text of the value, which `parse` reads back to the same
+value and `f64.parse` reads (Rule S4.9.c): a `-` for a negative value, then, with `k` significant
+digits and the point after the first `n` of them, ECMAScript's choice of form (`Number::toString`)
+applied to the exact digits *(author's choice for the threshold)*: where `k <= n <= 21`, the digits
+and `n - k` zeros (`100000000000000000000`); where `0 < n <= 21`, the digits with the point inside
+(`1.25`); where `-6 < n <= 0`, `0.`, `-n` zeros and the digits (`0.000001`); else the first digit,
+a point and the others if any, `e`, a `-` if negative, and `n - 1` (`1e21`, `1.5e-7`), never a
+`+`. The notation is not kept: `1.0` and `10e-1` print as `1`. Every `i64` prints as its `show`.
+
+**Rule S4.15.d (Order).** `compare` is by value: `-1e30 < -1e29`, `1.25 < 1.5`, `1` equals `1.0`.
+
+**Rule S4.15.e (Conversions).** `fromI64` is `SimpleInt`, and `fromU64` is exact and total.
+`fromF64(x)` is the shortest decimal that reads back to `x`, the digits `x.show()` prints (§4.10):
+`fromF64(0.1)` is `0.1`, not the binary value; `none` for NaN and the infinities, zero for negative
+zero. `toI64` and `toU64` are `some` only for an integer in the type's range (`1e2` is `100`, `1.5`
+and `-1` as `u64` are `none`). `toF64` is `f64.parse(d.show())` (Rule S4.9.c): the nearest `f64`,
+ties to even, `none` above the largest finite value, zero (of the value's sign) below half the least
+subnormal. `isInteger` holds for an integer, zero among them.
+
+**As built.** The compiler provides the members on the prelude's `BigDecimal` (`backend/Decimals.scala`;
+runtime `fx_dec_…`): the backend moves a value into the runtime's decimal register, field by field
+and digit by digit, and builds one from it in the variant Rule S4.15.a gives; `show` is the
+runtime's text of the register, and `compare`, `toF64` (`fx_parse_f64`), `toI64` and `toU64`
+(`fx_parse_int`: an integer that fits 64 bits shows as its digits) and `isInteger` read that text, `fromU64` and `fromF64` parse the text of the number. A program's own data type that satisfies
+`Decimal` writes its bodies, as for any capability. Not built: `Decimal` through a capability table
+(a value of a type parameter bounded by `Decimal`), and `Ord` and `Substitutive` in `Json.Number`'s
+bound, which wait for the equality work. State: `docs/plans/implementation-plan.md`, Phase 4.2,
+item 39.
+
 ## 5. Prelude satisfactions
 
 The prelude declares these satisfactions, all `pub`. A satisfaction must define every member of its capability that has no default body, by a mapping, a method, auto-derivation (`spec/type_system.md` §7.4) or a built-in. The typer rejects one that leaves a member out (`spec/type_system.md` Rule 6.1.1, P6 D17). The comments say where each member comes from.
@@ -508,6 +602,11 @@ pub List satisfies Filtering:           // not auto-derived: §7.4 derives no `F
 
 pub Json satisfies Show                 // auto-derived (§4.10): every field satisfies Show (§3.2)
 pub Json satisfies Eq                   // auto-derived (§4.7): every field satisfies Eq (§3.2)
+
+pub BigDecimal satisfies Decimal        // built in (§4.15): the compiler provides every member,
+pub BigDecimal satisfies Show           // `show` (the canonical text)
+pub BigDecimal satisfies Eq             // and `compare`; `eq` is auto-derived (Rule S4.15.a)
+pub BigDecimal satisfies Ord
 
 pub Tuple satisfies Pair:
     Tuple as pair                       // `first` and `second` are the accessors of Rule 7.4.d

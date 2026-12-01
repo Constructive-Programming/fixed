@@ -174,6 +174,55 @@ cap Text:
 cap Show:
     fn show -> String
 
+// A decimal number of any precision, read from and shown as ECMA-404 text (spec/stdlib.md §4.15):
+// no arithmetic and no effects, a value equal only to itself. `BigDecimal` is the prelude's one
+// satisfier, whose members the compiler provides.
+cap Decimal:
+    Self.fn parse(text: String) -> is Result of (ParseError, Self)
+    Self.fn fromI64(n: i64) -> Self
+    Self.fn fromU64(n: u64) -> Self
+    Self.fn fromF64(x: f64) -> is Optional of Self
+    fn toI64 -> is Optional of i64
+    fn toU64 -> is Optional of u64
+    fn toF64 -> is Optional of f64
+    fn isInteger -> bool
+
+// The value of a `Large` is its digits read as an integer, times ten to its exponent, as for `Split`.
+// A value takes the first variant that can hold it, so each value has one representation and the
+// derived `Eq` is equality of values (spec/stdlib.md §4.15). The prover's fragment does not reach
+// the digits of a sequence, so `Large`'s invariants (digits 0 to 9, the first and the last not 0, a
+// value the other variants cannot hold) are not props.
+data BigDecimal:
+    SimpleInt(value: i64)
+    Split(coefficient: i64, exponent: i32)
+    Large(negative: bool, digits: is Sequencing of u8 + Eq, exponent: i64)
+
+    // `Split`'s coefficient has no trailing zero (so it is not zero), and its value is not an `i64`:
+    // for an exponent from 1 to 18, the coefficient is beyond `i64`'s bound divided by ten to it.
+    prop splitCanonical: forall (d: Self) -> match d:
+        BigDecimal.Split(c, _) if c % 10 == 0 => false
+        BigDecimal.Split(c, e) => match e:
+            1 => c > 922337203685477580 || c < -922337203685477580
+            2 => c > 92233720368547758 || c < -92233720368547758
+            3 => c > 9223372036854775 || c < -9223372036854775
+            4 => c > 922337203685477 || c < -922337203685477
+            5 => c > 92233720368547 || c < -92233720368547
+            6 => c > 9223372036854 || c < -9223372036854
+            7 => c > 922337203685 || c < -922337203685
+            8 => c > 92233720368 || c < -92233720368
+            9 => c > 9223372036 || c < -9223372036
+            10 => c > 922337203 || c < -922337203
+            11 => c > 92233720 || c < -92233720
+            12 => c > 9223372 || c < -9223372
+            13 => c > 922337 || c < -922337
+            14 => c > 92233 || c < -92233
+            15 => c > 9223 || c < -9223
+            16 => c > 922 || c < -922
+            17 => c > 92 || c < -92
+            18 => c > 9 || c < -9
+            _ => e < 0 || e >= 19
+        _ => true
+
 cap Clone:
     fn clone -> Self
 
@@ -245,6 +294,10 @@ Maybe satisfies Folding:
         Maybe.Nothing => self
 Json satisfies Show
 Json satisfies Eq
+BigDecimal satisfies Decimal
+BigDecimal satisfies Show
+BigDecimal satisfies Eq
+BigDecimal satisfies Ord
 String satisfies Clone
 List satisfies Clone
 Maybe satisfies Clone

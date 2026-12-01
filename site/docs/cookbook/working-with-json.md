@@ -125,6 +125,26 @@ let user = Json.Object([
 }
 ```
 
+## Numbers of any precision
+
+JSON gives numbers a notation and no limits. The prelude's
+`BigDecimal` (the satisfier of `cap Decimal`,
+[`stdlib.md` §4.15](../stdlib.md)) reads that notation exactly and
+keeps one representation per value, so `==` compares values:
+
+```fixed
+match BigDecimal.parse("10e-1"):
+    Parsed.Ok(d) => Console.printLine(d.show())   // prints 1
+    Parsed.Err(e) => Console.printLine(e.show())
+```
+
+`parse` accepts the ECMA-404 grammar and nothing more (`+1`, `01` and
+`.5` are `not a number`); an exponent is never expanded, and one
+beyond `i64` is `out of range`. `show` prints the canonical text
+(`1.0` prints as `1`, `1e21` stays `1e21`). `toF64`, `toI64` and
+`toU64` give `some` only where the value fits; `fromF64(0.1)` is the
+decimal `0.1`, the shortest digits of the float.
+
 For parsing, pair the type with the `Fail` effect: a parser is a
 function `with Fail of String`, and the caller converts to the error
 type it wants at the boundary; see

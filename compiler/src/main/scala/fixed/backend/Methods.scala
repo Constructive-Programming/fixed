@@ -68,6 +68,7 @@ private[backend] trait Methods:
             expr(m.receiver, sc)(r =>
               expr(arg, sc)(a => bind(Rhs.Call("fx_str_concat", List(r, a), runtime = true), m, sc)(k))
             )
+          case ("Decimal", name, _) if dataOf(recvType).exists((d, _) => isDecimal(d)) => decimalMember(m, name, sc)(k)
           case ("Show", "show", Nil) if known         => expr(m.receiver, sc)(r => showValue(recvType, r)(k))
           case ("Clone", "clone", Nil) if known       => expr(m.receiver, sc)(k)
           case ("Ord", "compare", List(arg)) if known =>
@@ -206,7 +207,7 @@ private[backend] trait Methods:
       case _ => unsupported(m.span, s"`${m.method}` with this result", k)
 
   /** `k` given the prelude's `ParseError` that the runtime reports for the failed parse (Rule S4.9.e). */
-  private def parseError(k: K): Expr =
+  protected def parseError(k: K): Expr =
     val data = symbols.prelude("ParseError")
     val t = ctype(Type.TypeRef(data, Nil), Span.NoSpan)
     val tag = (v: String) => symbols.variantsOf(data).indexWhere(_.name == v)
@@ -288,7 +289,7 @@ private[backend] trait Methods:
             val tag = symbols.variantsOf(data).indexWhere(_.name == variant)
             construct(tag, s, sc)(k)
           case _ =>
-            owner.map(symbols(_)) match
+            decimalStatic(s, sc)(k).getOrElse(owner.map(symbols(_)) match
               case Some(cap) if cap.kind == SymKind.Cap && isTypeParam(result) =>
                 all(args, sc)(as => tableCall(TableCall(result, cap.id, s.method, as), s, sc)(k))
               case Some(cap) if cap.kind == SymKind.Cap && capVariant(cap.id, s.method, result).isDefined =>
@@ -306,7 +307,7 @@ private[backend] trait Methods:
                     case _: CType.Float      => bind(Rhs.Prim(PrimOp.Convert, List(n)), s, sc)(k)
                     case _ => tableCall(TableCall(result, symbols.prelude("Numeric"), "fromI64", List(n)), s, sc)(k)
                 )
-              case _ => unsupported(s.span, s"`${s.qualifier}.${s.method}`", k)
+              case _ => unsupported(s.span, s"`${s.qualifier}.${s.method}`", k))
 
   /** Variant `tag` built from the arguments of `s`. */
   private def construct(tag: Int, s: Trees.StaticCall, sc: Scope)(k: K): Expr =

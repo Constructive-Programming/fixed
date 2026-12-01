@@ -32,7 +32,7 @@ final class Lower(
     chosen: Set[(String, String)] = Set.empty,
     fusion: Boolean = true,
     scalar: Boolean = true
-) extends Cases, Immediates, Accessors, Methods, Handlers, Fusion, Arith, ScalarReplace:
+) extends Cases, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, ScalarReplace:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
 

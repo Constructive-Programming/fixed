@@ -358,9 +358,13 @@ private[backend] trait Generated:
     * parameters it takes their hidden parameters, their `Show` tables among them, which its name
     * lists: they depend on the bound sets in scope (`Tables.assumed`).
     * ponytail: each concatenation copies the string so far, quadratic in the size of the value;
-    * collect the parts and join them once if large values are shown.
+    * collect the parts and join them once if large values are shown. The prelude's `BigDecimal`
+    * has the compiler's `show` instead (`Decimals`).
     */
   protected def derivedShow(data: SymbolId, args: List[Type]): String =
+    if isDecimal(data) then decimalShow else derivedShowOf(data, args)
+
+  private def derivedShowOf(data: SymbolId, args: List[Type]): String =
     val concat = (a: Atom, b: Atom) => bound(Rhs.Call("fx_str_concat", List(a, b), runtime = true), CType.Boxed)
     def fields(fs: List[(Type, Var)], acc: Atom, first: Boolean): Expr =
       fs match
@@ -408,9 +412,13 @@ private[backend] trait Generated:
   /** Rule 7.4 derived `compare` (`spec/stdlib.md` §4.8): variants in the order declared, then the
     * fields of one variant left to right, the first that differs deciding ([[compareValues]]); the
     * last field's comparison is the result, so a list compares in a loop. The result is the
-    * prelude's `Order`. Hidden parameters as for [[derivedShow]].
+    * prelude's `Order`. Hidden parameters as for [[derivedShow]]. The prelude's `BigDecimal` has the
+    * compiler's `compare` by value instead (`Decimals`).
     */
   protected def derivedCompare(data: SymbolId, args: List[Type]): String =
+    if isDecimal(data) then decimalCompare else derivedCompareOf(data, args)
+
+  private def derivedCompareOf(data: SymbolId, args: List[Type]): String =
     def fields(pairs: List[((Type, Var), (Type, Var))]): Expr =
       pairs match
         case Nil                       => order("Equal")(Expr.Ret(_))

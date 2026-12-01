@@ -95,7 +95,8 @@ object Declarations:
         (si1, seen + name)
     }
     val written = d.mappings.collect { case fn: Trees.StaticMethod if fn.body.isDefined => fn.name }
-    val builtIn = Satisfaction.primitives(d.typeName) && provided(d.typeName, s.symbols.preludeName(cap))
+    val builtIn = Satisfaction.primitives(d.typeName) && provided(d.typeName, s.symbols.preludeName(cap)) ||
+      Satisfaction.providedOnData(s.symbols, s.symbols.dataNamed(d.typeName), s.symbols.preludeName(cap))
     val unmapped = requirements.values.filterNot(m =>
       builtIn || mapped.exists(_.capCtor == m.name) || written.contains(m.name) || s.symbols.hasDefault(m.id)
     )
@@ -134,7 +135,8 @@ object Declarations:
     val self = Merges.named(s.symbols, d.typeName)
     val own = s.symbols.satisfactionsOf(self).collect { case Type.CapRef(c, _) => c }.toSet
     val builtin = data.isEmpty || data == s.symbols.prelude.get("String")
-    def needed(k: SymbolId) = (k == cap || !own(k)) && !(builtin && provided(d.typeName, s.symbols.preludeName(k)))
+    def needed(k: SymbolId) = (k == cap || !own(k)) && !(builtin && provided(d.typeName, s.symbols.preludeName(k))) &&
+      !Satisfaction.providedOnData(s.symbols, data, s.symbols.preludeName(k))
 
     /** A member that restates one of a capability the type satisfies elsewhere is defined there. */
     def restatedElsewhere(m: Denotation) =

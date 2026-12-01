@@ -1,0 +1,54 @@
+// The prelude's `BigDecimal` read from and shown as ECMA-404 text (spec/stdlib.md §4.15): one value,
+// one representation, whatever the notation; the variant each value takes; the grammar; the limit of
+// the exponent, never expanded; the canonical text.
+use std.io.Console
+
+fn dec(text: String) -> BigDecimal = match BigDecimal.parse(text):
+    Parsed.Ok(d) => d
+    Parsed.Err(_) => BigDecimal.fromI64(-1)
+
+fn read(text: String) -> String = match BigDecimal.parse(text):
+    Parsed.Ok(d) => d.show()
+    Parsed.Err(e) => e.show()
+
+// The variant that holds the value of `text`.
+fn variant(text: String) -> String = match dec(text):
+    BigDecimal.SimpleInt(v) => "SimpleInt(".concat(v.show()).concat(")")
+    BigDecimal.Split(c, e) => "Split(".concat(c.show()).concat(", ").concat(e.show()).concat(")")
+    BigDecimal.Large(n, _, e) => "Large(".concat(n.show()).concat(", ").concat(e.show()).concat(")")
+
+fn line(texts: List of String) -> String = join(texts.map((t) -> read(t)), " ")
+
+fn main() -> () with Console =
+    Console.printLine(line(["1", "1.0", "10e-1", "0.1e1", "1E0", "1e+0", "100e-2"]))
+    Console.printLine(((dec("1") == dec("1.0")) && (dec("10e-1") == dec("0.1e1"))).show())
+    Console.printLine(line(["0", "-0", "0.000", "0e999999999999999999999", "-0.0e-5"]))
+    Console.printLine(variant("9223372036854775807"))
+    Console.printLine(variant("-9223372036854775808"))
+    Console.printLine(variant("9223372036854775808"))
+    Console.printLine(variant("-9223372036854775809"))
+    Console.printLine(variant("1e19"))
+    Console.printLine(variant("1e18"))
+    Console.printLine(variant("1.5"))
+    Console.printLine(variant("-92233720368547758.08"))
+    Console.printLine(variant("1e2147483647"))
+    Console.printLine(variant("1e2147483648"))
+    Console.printLine(variant("1e-2147483648"))
+    Console.printLine(variant("1e-2147483649"))
+    Console.printLine(variant("12345678901234567890123"))
+    Console.printLine((dec("12345678901234567890123") == dec("1.2345678901234567890123e22")).show())
+    Console.printLine((dec("12345678901234567890123") == dec("12345678901234567890124")).show())
+    Console.printLine(line(["1e9223372036854775807", "1e9223372036854775808", "1e-9223372036854775808"]))
+    Console.printLine(line(["1e-9223372036854775809", "1e999999999999999999999", "15e9223372036854775807"]))
+    Console.printLine(line(["1.5e9223372036854775808", "0.1e-9223372036854775808"]))
+    Console.printLine(line(["", "-", "+1", "01", "-01", ".5", "5.", "1.e5", "1e", "1e+", "0x10"]))
+    Console.printLine(line(["Infinity", "NaN", " 1", "1 ", "1_000", "1,5", "--1", "1e5.0", "١"]))
+    Console.printLine(line(["123.456e-2", "-0.5", "1e20", "1e21", "123456789012345678901", "1234567890123456789012"]))
+    Console.printLine(line(["0.000001", "0.0000001", "-0.0000012345", "1.25e-10", "12345678901234567890123.456", "123456789012345678901.5"]))
+    Console.printLine(line(["-1.5e-7", "-1e21", "-1.5e9223372036854775808", "-1e20"]))
+    // A program's own variants show and compare by the value they stand for.
+    let built = [BigDecimal.Split(150, -2), BigDecimal.Large(false, [0, 1, 5, 0], -2), BigDecimal.Large(true, [], 7)]
+    Console.printLine(join(built.map((d) -> d.show()), " "))
+    Console.printLine(BigDecimal.Split(150, -2).compare(dec("1.5")).fold(() -> "<", () -> "=", () -> ">"))
+    Console.printLine(BigDecimal.Large(false, [1, 0], 9223372036854775807).show())
+    Console.printLine((BigDecimal.Large(false, [1, 0], 9223372036854775807) > BigDecimal.fromI64(1)).show())
