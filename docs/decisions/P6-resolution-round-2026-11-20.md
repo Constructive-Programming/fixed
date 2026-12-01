@@ -1132,3 +1132,24 @@ Affected by the equality work, surveyed: in the prelude, `Eq`, `Ord extends Eq` 
 extends Eq + Ord`, where `f32` and `f64` reach `Eq` and `Ord` through `Numeric` alone; three
 comparisons of floats in the examples (`06_functor_monad.fixed:106`, `09_interpreter.fixed:100`
 and `:133`); no test program or benchmark compares floats with an operator.
+
+### `Decimal`: names and the prelude's candidate (owner, 2026-12-01)
+
+The capability is `Decimal` and the prelude's data type is `BigDecimal` ("A"). The owner set its
+three variants, which replace the two of item 3 above, and the exponent of `Large` ("B"), which
+replaces item 4:
+
+    data BigDecimal:
+        SimpleInt(value: i64)
+        Split(coefficient: i64, exponent: i32)
+        Large(negative: bool, digits: is Sequencing of u8, exponent: i64)
+
+*(Author's reading, put to the owner.)* A value has the first variant that can hold it:
+`SimpleInt` for every integer in `i64`, zero among them; `Split` for a value whose coefficient
+without trailing zeros fits `i64` and whose exponent fits `i32`, and that is not such an integer
+(`coefficient != 0`, `coefficient % 10 != 0`); `Large` for everything else, a coefficient beyond
+`i64` or an exponent beyond `i32`, its first and last digit not zero. So one value has one
+representation, and the derived `Eq` is equality of values. The limit of the type is the `i64`
+exponent of `Large`, for every value: `1e3000000000` is `Large(false, [1], 3000000000)`, and a
+text beyond the limit is `ParseError.OutOfRange`. The invariants are props of the data type;
+the digits are `u8 + between(0, 9)`.
