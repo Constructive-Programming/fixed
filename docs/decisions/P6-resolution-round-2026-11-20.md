@@ -1241,5 +1241,14 @@ structure for values against the invariant, and the fault left as the spec state
 
 As found before the build: a prop of a data type that names `self` is `open` today ("`self` is
 outside the fragment") and is no premise of any goal, so no proof rests on an unchecked
-invariant. Open with the owner: what a constructor call is whose invariant the prover neither
-proves nor refutes.
+invariant.
+
+*A constructor call whose invariant the prover neither proves nor refutes* ("A") is a compile
+error at the call, as a refuted one is. The program proves the invariant by a branch
+(`if n > 0: Optional.some(Pos.Pos(n)) else: Optional.none`), by a refinement of a parameter,
+or states its trust with `assume prop` on the data type: then no site is an error unless it is
+refuted, and the lock says `assumed`. So the invariant is a fact for every value of the type in
+every package, without knowledge of the whole program. The choices not taken: the site leaves
+the prop `open` (one unproved site in any package would void the invariant for all), and a
+runtime check with an effect in the row (props have quantity 0 and may quantify, so many
+cannot run).
