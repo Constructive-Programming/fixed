@@ -1345,6 +1345,15 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    the guard is removed and the lock says `assumed` for these laws, with the runtime as the
    reason. The choices not taken: the guard as built, and its removal without a test. Not
    built.
+8. *A law between `compare` and `<=`* ("A", 2026-12-02): the prop `consistent` of `Ord`:
+   `compare(a, b)` is `Less` exactly where `a < b`, `Equal` exactly where `a == b`, and
+   `Greater` exactly where `b < a`, under the regime of item 1. Found by the coordinator's
+   probe: a correct `le` beside `compare = Order.Less` proved every law, so that `max` by `>`
+   and a sort by `compare` disagree. A type that writes only `compare` holds the law by
+   construction, since its `lt` and `le` are read from `compare`. The law is on `Ord` alone:
+   no law of `PartialOrd` forces totality. It is a premise at a bound of `Ord`. The choices
+   not taken: one source (a type writes `compare` or `lt` and `le`, never both, the other
+   side derived), and no law. Not built.
 
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
