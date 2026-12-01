@@ -1335,6 +1335,16 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    written reader does, and the guard is removed: the bound is an honest premise at every
    type, as item 5 of the decision of 2026-11-27 intends. The choices not taken: the guard as
    built, and a check of public members only once `pub` exists. Not built.
+7. *The laws of the order of `BigDecimal`* ("A") are premises once a test stands behind them.
+   `Premises.provided` withholds them today, for a reason that the check of invariants at
+   construction has removed: no program builds a value that is not canonical. The values that
+   remain are the runtime's (`parse`, `fromI64`, `fromU64`, `fromF64`), trusted and not
+   proved. So first a test over hostile texts (`1`, `1.0`, `10e-1`, `0.1e1`, the limits of
+   `i64`, `1e19`, an exponent past `i32`, long digit strings): for every pair, `a == b`
+   exactly where `compare` gives `Equal`, and `compare` antisymmetric and transitive. Then
+   the guard is removed and the lock says `assumed` for these laws, with the runtime as the
+   reason. The choices not taken: the guard as built, and its removal without a test. Not
+   built.
 
 ### Built (2026-12-01, commits `057108b` to `0d2375a`): invariants checked where a value is built
 
