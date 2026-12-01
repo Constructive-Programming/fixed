@@ -54,9 +54,6 @@ object Parser:
     def pushAnchors(a: BitSet): ParserState =
       copy(anchors = a :: anchors)
 
-    /** The span of the token consumed last: where a production that ends with it ends. */
-    def lastSpan: Span = tokens(math.max(idx - 1, 0)).span
-
     /** Pop the innermost anchor frame on production exit. */
     def popAnchors: ParserState = anchors match
       case _ :: rest => copy(anchors = rest)

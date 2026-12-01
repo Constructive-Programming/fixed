@@ -114,6 +114,9 @@ private[parsing] object ExprParsers:
       (s2, Trees.UnaryOp(op, operand, span(tok.span, operand.span)))
     case _ => parseAppExpr(s)
 
+  /** An application or a member call; each call's span ends at its last token, the one before the cursor
+    * (`peek(-1)`).
+    */
   private[parsing] def parseAppExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
     val (s1, recv) = parseAtomExpr(s0)
     @tailrec
@@ -121,7 +124,7 @@ private[parsing] object ExprParsers:
       st.current.kind match
         case TokenKind.LParen =>
           val (st1, args) = parseArgList(st)
-          loop(st1, Trees.Apply(receiver, args, span(receiver.span, st1.lastSpan)))
+          loop(st1, Trees.Apply(receiver, args, span(receiver.span, st1.peek(-1).span)))
         case TokenKind.Dot =>
           val st1 = st.advance
           val (st2, nameTok) = st1.current.kind match
@@ -140,9 +143,9 @@ private[parsing] object ExprParsers:
               * (`args` = None); the typer disambiguates.
               */
             case Trees.Ident(qual, qspan) if qual.nonEmpty && qual.charAt(0).isUpper =>
-              Trees.StaticCall(qual, selection, span(qspan, st3.lastSpan))
+              Trees.StaticCall(qual, selection, span(qspan, st3.peek(-1).span))
             case _ =>
-              Trees.MethodCall(receiver, selection, span(receiver.span, st3.lastSpan))
+              Trees.MethodCall(receiver, selection, span(receiver.span, st3.peek(-1).span))
           loop(st3, next)
         case _ => (st, receiver)
     loop(s1, recv)
