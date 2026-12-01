@@ -37,7 +37,7 @@ data Json:
     Null
     Bool(value: bool)
     // A number of any precision (spec/stdlib.md §3.2, §4.15): a choice point, `BigDecimal` here.
-    Number(value: is Decimal + Show + Eq)
+    Number(value: is Decimal + Show + Eq + Ord + Substitutive)
     String(value: String)
     // The derived `Json satisfies Show` and `Eq` call `show` and `eq` on these fields (stdlib.md 3.2).
     Array(elements: is Sequencing of Json + Show + Eq)
@@ -233,7 +233,7 @@ cap Decimal:
 data BigDecimal:
     SimpleInt(value: i64)
     Split(coefficient: i64, exponent: i32)
-    Large(negative: bool, digits: is Sequencing of u8 + Eq, exponent: i64)
+    Large(negative: bool, digits: is Sequencing of u8 + Eq + Substitutive, exponent: i64)
 
     // `Split`'s coefficient has no trailing zero (so it is not zero), and its value is not an `i64`:
     // for an exponent from 1 to 18, the coefficient is beyond `i64`'s bound divided by ten to it.

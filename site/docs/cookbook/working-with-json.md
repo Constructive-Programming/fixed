@@ -145,6 +145,9 @@ beyond `i64` is `out of range`. `show` prints the canonical text
 `toU64` give `some` only where the value fits; `fromF64(0.1)` is the
 decimal `0.1`, the shortest digits of the float.
 
+Numbers compare too: `BigDecimal` satisfies `Ord` (`<`, `<=`) and
+`Substitutive`, so a `Json.Number` holds a value with both.
+
 For parsing, pair the type with the `Fail` effect: a parser is a
 function `with Fail of String`, and the caller converts to the error
 type it wants at the boundary; see

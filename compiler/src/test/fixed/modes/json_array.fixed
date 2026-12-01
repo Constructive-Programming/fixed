@@ -1,7 +1,7 @@
 // The prelude's Json array holds `is Sequencing of Json + Show + Eq`: `List` represents it, since it
 // declares `Sequencing` and derives `Show` and `Eq`. `Json satisfies Show` and `Eq` name
 // derivations, so a bare `is Show` or `is Eq` is still represented by `String`. A number is the
-// choice point `is Decimal + Show + Eq`, represented by `BigDecimal`; the test reads it back from
+// choice point `is Decimal + Show + Eq + Ord + Substitutive`, represented by `BigDecimal`; the test reads it back from
 // an array, since the derived `Json.show` and `==` reach `Object`'s field, which is `B005`.
 use std.io.Console
 

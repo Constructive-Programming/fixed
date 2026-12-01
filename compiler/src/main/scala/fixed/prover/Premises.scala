@@ -140,7 +140,7 @@ private[prover] object Premises:
   private def laws(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
     val declared = declaredOrders(unit).map(_._1).toSet
 
-    def lawful(t: Type) = named(own, t) && !restsOnDeclared(unit, t, declared) &&
+    def lawful(t: Type) = named(own, t) && !restsOnDeclared(unit, t, declared ++ provided(unit)) &&
       PropData.sortOf(unit, t).exists(opaque)
     val types = (own.self.toList ++ binderTypes(unit, p)).distinct.filter(lawful)
     for
@@ -153,8 +153,8 @@ private[prover] object Premises:
 
   /** The substitution of each `Substitutive` type among `p`'s `Self` and binders as a premise (`spec/stdlib.md`
     * §4.7.a; owner's decision of 2026-11-27, "Equality", items 3 to 5): `forall (a: T, b: T) -> a == b implies` `a`
-    * and `b` are one value, so that every function agrees on them. Offered at a data type whose `Substitutive` is
-    * derived and rests on no declared `Eq`, at any depth: a declared one holds for the functions that carry its prop,
+    * and `b` are one value, so that every function agrees on them. Offered at a data type that has it and rests on no
+    * declared `Eq`, at any depth: a declared one holds for the functions that carry its prop,
     * not for a field read in the package (item 5). At a type parameter or bound that has it only where no type of the
     * unit declares its `Eq` and satisfies `Substitutive` (the prelude's `Ordered` aside, whose `==` is identity): the
     * check of the readers (`E109`) sees only what a reader writes, while generic code reaches a type's derived members
@@ -175,6 +175,16 @@ private[prover] object Premises:
       val same = Formula.Cmp(CmpOp.Eq, Term.App(s"${sort.spelling}.${CmpOp.Eq}", List(a, b)), Term.Const(1))
       val formula = Formula.All(List("a" -> sort, "b" -> sort), Formula.Implies(same, Formula.Cmp(CmpOp.Eq, a, b)))
       Premise(s"Substitutive[${sort.spelling}]", formula, Nil, law = true)
+
+  /** The data types whose order the compiler provides (`BigDecimal`, `spec/stdlib.md` §4.15): a value a program builds
+    * with their constructors (`Split(150, -2)`) breaks antisymmetry against the derived `==` until the props of a data
+    * type are checked at its constructor calls, so they, and a type whose order rests on them, offer no laws
+    * *(author's choice)*.
+    */
+  private def provided(unit: CompilationUnit): Set[SymbolId] =
+    unit.symbols.prelude.values.filter(id =>
+      fixed.typer.Satisfaction.providedOnData(unit.symbols, Some(id), "Ord")
+    ).toSet
 
   /** Whether `t` is a data type, not a type parameter or a bound. */
   private def concrete(unit: CompilationUnit, t: Type): Boolean = t match

@@ -1,0 +1,18 @@
+// `BigDecimal`'s order (spec/stdlib.md §4.15): `<` and `<=` are its provided `compare`, directly and
+// through a parameter bounded by `PartialOrd`; it is `Substitutive`, so `==` is identity of values.
+use std.io.Console
+
+fn lo(a: T is PartialOrd, b: T) -> bool = a < b
+
+fn same(a: T is Substitutive, b: T) -> bool = a == b
+
+fn main() -> () with Console =
+    let a = BigDecimal.fromI64(3)
+    let b = BigDecimal.fromU64(18446744073709551615)
+    Console.printLine((a < b).show())
+    Console.printLine((b <= a).show())
+    Console.printLine((a >= a).show())
+    Console.printLine(lo(a, b).show())
+    Console.printLine(lo(b, a).show())
+    Console.printLine(same(a, a).show())
+    Console.printLine(same(a, b).show())

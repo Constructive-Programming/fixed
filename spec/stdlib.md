@@ -81,7 +81,7 @@ pub data List of A:
 pub data Json:
     Null
     Bool(value: bool)
-    Number(value: is Decimal + Show + Eq)
+    Number(value: is Decimal + Show + Eq + Ord + Substitutive)
     String(value: String)
     Array(elements: is Sequencing of Json + Show + Eq)
     Object(fields: is Map of (String, Json) + Show + Eq)
@@ -89,7 +89,7 @@ pub data Json:
 
 The three anonymous bounds are choice points (`spec/type_system.md` Rule 4.1.a, P6 D3): one representation for every `Json` number, one for the elements of every array, and one for the fields of every object, chosen when the application is linked. They carry `Show + Eq` because the derived `Json satisfies Show` and `Json satisfies Eq` (§5) call `show` and `eq` on them (`spec/type_system.md` Rule 5.1.3).
 
-A number is a decimal of any precision (owner's decision of 2026-12-01, §4.15), not an `f64`: ECMA-404 gives no limits. The prelude's `BigDecimal` is the one candidate for `Number`'s choice point, so a number is built with its members (`Json.Number(BigDecimal.fromI64(30))`, `BigDecimal.parse(text)`), equal by value where built by `parse` or a conversion (`1.0` and `1` are one number, Rule S4.15.a) and shown in its canonical text (Rule S4.15.c). The prelude has no JSON reader yet. As built, the derived `Json.show` and `==` of the prelude's `Json` are not compiled: `Object`'s field has no representation in the slice, since no data type satisfies `Map` (`B005`).
+A number is a decimal of any precision (owner's decision of 2026-12-01, §4.15), not an `f64`: ECMA-404 gives no limits. Its bound carries `Ord` and `Substitutive` too (the same decision): numbers compare, and two equal numbers cannot be told apart. The prelude's `BigDecimal` is the one candidate for `Number`'s choice point, so a number is built with its members (`Json.Number(BigDecimal.fromI64(30))`, `BigDecimal.parse(text)`), equal by value where built by `parse` or a conversion (`1.0` and `1` are one number, Rule S4.15.a) and shown in its canonical text (Rule S4.15.c). The prelude has no JSON reader yet. As built, the derived `Json.show` and `==` of the prelude's `Json` are not compiled: `Object`'s field has no representation in the slice, since no data type satisfies `Map` (`B005`).
 
 ### 3.3 `data Tuple`
 
@@ -601,13 +601,15 @@ pub cap Decimal:
 pub data BigDecimal:
     SimpleInt(value: i64)
     Split(coefficient: i64, exponent: i32)
-    Large(negative: bool, digits: is Sequencing of u8 + Eq, exponent: i64)
+    Large(negative: bool, digits: is Sequencing of u8 + Eq + Substitutive, exponent: i64)
 
 pub BigDecimal satisfies Decimal    // the compiler provides every member
 pub BigDecimal satisfies Show       // the compiler provides `show`: the canonical text
 pub BigDecimal satisfies Eq         // derived: equality of values, by Rule S4.15.a
-pub BigDecimal satisfies Ord        // the compiler provides `compare`: by value
+pub BigDecimal satisfies Ord        // the compiler provides `compare`: by value; `lt` and `le` from it
 ```
+
+`BigDecimal` satisfies `PartialOrd` through `Ord`: `<` and `<=` are `compare` read as `Less` and as not `Greater` (§4.8). Its `Eq` is derived, field by field, so `a == b` is identity of representations, and so is `Substitutive` (the digits carry it, so that a representation of them with a declared `Eq` cannot be chosen): it holds for every value a program can build: the prover may take it as identity (§4.7.a). The laws of §4.8 hold for canonical values; antisymmetry against `==` fails for a value a program builds in another variant (`Split(150, -2)` is `1.5` by `compare`, not `==` to `Split(15, -1)`) until the props of a data type are checked at every constructor call (the owner's decision, built by another work in progress), which makes such a value a compile error. Until then the prover is given no law at `BigDecimal` *(author's choice)*; today a `BigDecimal` binder is outside its fragment anyway, since `Large`'s digits are a choice point.
 
 No member performs an effect. `BigDecimal` is the prelude's one satisfier of `Decimal`, so a choice
 point bounded by `Decimal` (`Json.Number`, §3.2) is represented by it.
@@ -628,7 +630,7 @@ the constructors the compiler and runtime provide (`parse`, `fromU64`, `fromF64`
 every `BigDecimal` they return in its canonical variant. The
 owner's bound `u8 + between(0, 9)` on the digits is not built: a refinement is not yet a type
 argument (`E107`), so the digits are `u8` and their range is part of the invariant. The digits carry
-`+ Eq` so that `Eq` is derived *(author's choice, as `Json`'s fields carry `Show + Eq`, §3.2)*. Every
+`+ Eq + Substitutive` so that `Eq` and `Substitutive` are derived *(author's choice, as `Json`'s fields carry `Show + Eq`, §3.2)*. Every
 `BigDecimal` that `parse` and the conversions build is canonical; a program that builds a variant
 itself is not checked against the invariant (data invariants at construction sites are not built,
 `spec/properties.md` §4), and its `show` and `compare` read the value it stands for (`Split(150, -2)` shows `1.5` and equals `1.5` by `compare`, not by `==`); one whose value leaves the limit of Rule S4.15.b shows that value, which `parse` reads as `OutOfRange`, and compares as at the limit *(author's choice)*.
@@ -750,7 +752,7 @@ its satisfaction of a capability that Rule 7.4 derives from fields, `Show`, `Eq`
 the satisfaction is derived, written, or provided by the compiler (`Json satisfies Show`,
 `ParseError satisfies Show`, `BigDecimal satisfies Ord`): a bare `is Show` or `is Ord` is not made
 ambiguous by them, and is `String`. A satisfaction of another capability counts (`BigDecimal
-satisfies Decimal` makes `BigDecimal` the candidate for `is Decimal + Show + Eq`), as does `Clone`,
+satisfies Decimal` makes `BigDecimal` the candidate for `is Decimal + Show + Eq + Ord + Substitutive`), as does `Clone`,
 which is derived only on request *(author's choice)*.
 
 **Canonical satisfaction.** A satisfaction is *canonical* when it is declared in its capability's own package. The term means exactly rule 5 of the disambiguation in `spec/type_system.md` Rule 6.5.5 (rule 4 puts a data type of the program's own before it): when representation selection finds two candidates of different data types with equal scores, neither of them the program's own, the canonical one wins. It gives no other preference. A program that declares its own satisfying type competes with the canonical one on score, and wins a tie (rule 4). In the prelude, `Maybe` is canonical for `Optional`, `Order` for `Ordering` and `Tuple` for `Pair`. `Parsed` is the prelude's satisfaction of `Result of (ParseError, A)` (Rule S4.9.d); for a `Result` with another error type there is none, and a program that constructs one through the capability declares a satisfying data type (`examples/03_option_result.fixed` shows the pattern), or the choice point has no viable candidate (`spec/type_system.md` §6.5.3). Until representation selection is built, a type the program declares comes before `Parsed` (Rule S4.9.d); for `Optional`, `Ordering` and `Pair` a program's own satisfying type and the prelude's are both candidates, which the slice does not compile (`B005`).

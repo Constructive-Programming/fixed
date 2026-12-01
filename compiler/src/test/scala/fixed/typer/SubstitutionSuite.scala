@@ -95,3 +95,13 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       List("peek", "show"),
       "through a capability that extends it, a reader of a tuple holding it"
     )
+
+  test("BigDecimal is PartialOrd, Ord and Substitutive, and so is a Json number"):
+    List("PartialOrd", "Ord", "Substitutive").foreach { c =>
+      val s = typedUnit("fn main() -> () = ()\n")
+      val big = fixed.core.Type.TypeRef(s.symbols.prelude("BigDecimal"), Nil)
+      assert(Satisfaction.holds(s, big, s.symbols.prelude(c), Nil).isDefined, c)
+    }
+    val code = "fn f(j: Json, k: Json) -> bool = match j:\n    Json.Number(a) => match k:\n" +
+      "        Json.Number(b) => a < b && a == b\n        _ => false\n    _ => false\n"
+    assertEquals(typedUnit(code).diags, Nil)
