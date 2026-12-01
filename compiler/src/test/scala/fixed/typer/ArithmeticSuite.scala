@@ -292,3 +292,53 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     val small = fixed.compileCode(code, proverSteps = 100)
     assertEquals(small.diagnostics.map(_.code), List(DiagCode.E080), "256 cases exceed a budget of 100 steps")
     assert(small.goals.exists(_._2 == fixed.prover.Result.Open(fixed.prover.Prover.exhausted, 100)), small.goals)
+
+  test("item 8 of 2026-11-30: an earlier case's guard is a premise of a later case, where its pattern covers it"):
+    val decls = "data E:\n    E(k: u8)\ndata M:\n    A(k: u8)\n    B(k: u8)\nfn h(x: u8) -> u8 =\n" +
+      "    if x > 5:\n        x\n    else:\n        1\n"
+
+    /** Whether `f`'s one division performs DivideByZero. */
+    val zero = (s: String) => diags(decls + s).contains(undeclared("DivideByZero", "f"))
+    def body(params: String, scrut: String, cases: String*) =
+      s"fn f($params) -> u8 =\n    match $scrut:\n" + cases.map("        " + _ + "\n").mkString
+    assert(!zero(body("d: E", "d", "E(v) if v == 0 => 0", "E(v) => 10 / v")), "the variant of one variant")
+    assert(!zero(body("d: E", "d", "E(v) if v == 0 => 0", "_ => 10 / d.k")), "a field read is the binder")
+    assert(!zero(body("n: u8", "n", "k if k == 0 => 1", "m => 10 / m")), "a binder is the scrutinee")
+    assert(!zero(body("n: u8", "n", "0 if n < 9 => 1", "m => 10 / m")), "a literal's guard: n != 0 || n >= 9")
+    assert(!zero(body("d: E", "d.k", "0 if d.k < 9 => 1", "m => 10 / m")), "the same, the scrutinee no binding")
+    assert(!zero(body("d: E, b: bool", "d", "E(v) if v == 0 || b => 0", "E(v) => 10 / v")), "!(v == 0 || b)")
+    assert(zero(body("d: E, b: bool", "d", "E(v) if v == 0 && b => 0", "E(v) => 10 / v")), "v == 0 where b is false")
+    assert(zero(body("d: E, b: bool", "d", "E(v) if b && v == 0 => 0", "E(v) => 10 / v")), "the same, swapped")
+    assert(!zero(body("d: M", "d", "A(v) if v == 0 => 0", "B(_) => 1", "A(v) => 10 / v")), "the same variant")
+    assert(zero(body("d: M", "d", "A(v) if v == 0 => 0", "B(v) => 10 / v", "A(v) => 1")), "another variant")
+    assert(zero(body("d: M, n: u8", "d", "A(_) if n == 0 => 0", "_ => 10 / n")), "d may be B where n is 0")
+    assert(zero(body("d: E, v: u8", "d", "E(v) if v == 0 => 0", "E(w) => 10 / v")), "the parameter v is not E's")
+    assert(zero(body("n: u8, b: bool", "n", "0 if b => 1", "m => 10 / m")), "n == 0 where b is false")
+    assert(zero(body("d: E", "d", "E(v) if h(v) > 1 => 0", "E(v) => 10 / v")), "h(0) is 1: v == 0 reaches the second")
+    val pair = "data Q:\n    Q(a: u8, b: u8)\n" + body("q: Q", "q", "Q(a, 0) if a == 0 => 1", "Q(a, _) => 10 / a")
+    assert(zero(pair), "Q(0, 1) skips the first case: a pattern with a literal field gives no premise")
+    val g = "data G of A:\n    X(k: A)\n    Y(k: A)\n"
+    assert(!zero(g + body("d: G of u8", "d", "X(v) if v == 0 => 0", "Y(_) => 1", "X(v) => 10 / v")), "generic, X")
+    assert(zero(g + body("d: G of u8", "d", "X(v) if v == 0 => 0", "Y(v) => 10 / v", "X(_) => 1")), "generic, Y")
+    val let = "fn f(x: u8) -> u8 =\n    let y = x / 2 + 1\n    match y:\n"
+    assert(!zero(let + "        m => 10 / m\n"), "a let-bound scrutinee keeps its initialiser through a binder")
+    assert(!zero(let + "        k if k == 3 => 0\n        m => 10 / m\n"), "the same, after a guarded case")
+    val inner = "fn f(n: u8) -> u8 =\n    match n:\n        k if k == 0 => 1\n        _ =>\n"
+    assert(!zero(inner + "            match n:\n                m => 10 / m\n"), "an inner match on n knows n != 0")
+    assert(
+      zero(inner + "            let n = 0\n            match n:\n                j => 10 / j\n"),
+      "a shadowing n is another variable"
+    )
+    assert(zero(body("n: u8, k: u8", "n", "k if k == 0 => 1", "m => 10 / k")), "the guard's k is n, the body's k not")
+    val nested = "data P:\n    P(e: E, w: u8)\n" +
+      body("p: P", "p", "P(E(v), _) if v == 0 => 0", "P(E(v), _) => 10 / v")
+    assert(zero(nested), "a nested pattern gives no premise")
+    val prop = decls +
+      "cap C:\n    prop p: forall (d: M) ->\n        let r = match d:\n            A(v) if v == 0 => 0\n" +
+      "            A(v) => 10 / v\n            B(v) => 10 / v\n        r <= 10\n"
+    assertEquals(
+      typedUnit(prop).diags.map(d => (d.code, prop.substring(d.span.start, d.span.end))),
+      List(DiagCode.E103 -> "10 / v"),
+      "in a prop, the case of A is accepted and the case of B is E103"
+    )
+    assertEquals(prop.lastIndexOf("10 / v"), typedUnit(prop).diags.head.span.start)

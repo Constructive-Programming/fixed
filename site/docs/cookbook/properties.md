@@ -32,7 +32,9 @@ runs, but its arithmetic has its type's meaning, as in code: every
 `+`, `-`, `*`, `/`, `%` and unary `-` in it must be shown free of
 `Overflow` and `DivideByZero` from what holds where it stands (the
 left side of an `implies`, a `suchThat`, an `if` condition, a `match`
-case, the ranges of binders, fields and calls), or the prop is
+case, the guard of an earlier case that did not hold (`E(v) if v == 0
+=> 0` then `E(v) => 10 / v`), the ranges of binders, fields and
+calls), or the prop is
 `error[E103]` and reaches no verdict. `forall (x: u8) -> x + 1 > x`
 is `E103`; `forall (x: u8) -> x < 255 implies x + 1 > x` is proved.
 Arithmetic on a type parameter (`a + b` with `N is Numeric`) is

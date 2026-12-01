@@ -546,7 +546,7 @@ object Ranges:
       * code that produced it are that element's own: renamed apart, once per premise.
       */
     private val naming = scala.collection.mutable.Stack[SymbolId => String](id => s"${s.symbols(id).name}#${id.toInt}")
-    private def name(id: SymbolId): String = naming.top(id)
+    private def name(id: SymbolId): String = ctx.paths.get(id).fold(naming.top(id))((d, suffix) => name(d) + suffix)
 
     def inRange(v: Term, vt: VarType): Formula =
       Formula.And(Formula.Cmp(CmpOp.Ge, v, Term.Const(vt.lo)), Formula.Cmp(CmpOp.Le, v, Term.Const(vt.hi)))
@@ -567,13 +567,13 @@ object Ranges:
         Term.Var(name(id))
       }
 
-    private val premised = scala.collection.mutable.Set.empty[String]
+    private val premised = scala.collection.mutable.Set.empty[(SymbolId, String)]
 
     /** The refinements of parameter `id`, true of its value in its `fn` (Rule E3.6.d, item 3), and the term of the
       * initialiser of a `let` binding `id`, which it equals wherever it is in scope (Rule E3.6.e.4), as premises.
       */
     private def premise(id: SymbolId): Unit =
-      if premised.add(name(id)) then
+      if premised.add(id -> name(id)) then
         s.symbols.refinementsOf(id).foreach(r => Refinements.claim(s.symbols, r, Term.Var(name(id))).foreach(hyps += _))
         s.lets.get(id).flatMap((init, scope) => term(init, scope)).foreach(v =>
           hyps += Formula.Cmp(CmpOp.Eq, Term.Var(name(id)), v)

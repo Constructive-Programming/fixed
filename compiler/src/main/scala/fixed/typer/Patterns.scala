@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Proto, SymKind, Type}
+import fixed.core.{Context, Proto, SymKind, SymbolId, Type}
 import fixed.util.{DiagCode, Span}
 
 /** Pattern binding and `match` typing (`spec/pattern_matching.md` §3–§6), with the exhaustiveness check of §6.1;
@@ -63,15 +63,17 @@ object Patterns:
       case _: Trees.Error => (s, ctx)
       case other          => (s.unsupported(other.span, "this pattern"), ctx)
 
+  /** The data type `t` is, if it is one. */
+  private[typer] def dataOf(s: TyperState, t: Type): Option[SymbolId] = s.unifier.resolve(t) match
+    case Type.TypeRef(id, _) if s.symbols(id).kind == SymKind.Data => Some(id)
+    case _                                                         => None
+
   private def bindAll(s: TyperState, pairs: List[(Tree, Type)])(using ctx: Context): (TyperState, Context) =
     pairs.foldLeft((s, ctx)) { case ((si, ci), (p, ty)) => bind(si, p, ty)(using ci) }
 
   /** `D.V(p1, ...)` / `V(...)` / `D.V`: the variant's fields bind against its instantiated field types. */
   private def variant(s: TyperState, p: Trees.DataVariantPat, t: Type)(using ctx: Context): (TyperState, Context) =
-    val fromScrutinee = s.unifier.resolve(t) match
-      case Type.TypeRef(id, _) if s.symbols(id).kind == SymKind.Data => Some(id)
-      case _                                                         => None
-    val data = p.qualifier.flatMap(ctx.lookup).filter(s.symbols(_).kind == SymKind.Data).orElse(fromScrutinee)
+    val data = p.qualifier.flatMap(ctx.lookup).filter(s.symbols(_).kind == SymKind.Data).orElse(dataOf(s, t))
     data.flatMap(d =>
       s.symbols.variantsOf(d).find(_.name == p.variant).map(d -> _)
     ) match
@@ -96,16 +98,22 @@ object Patterns:
     */
   def typedMatch(s: TyperState, m: Trees.MatchExpr, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val (s1, scrutinee) = Typer.typedExpr(s, m.scrutinee, Proto.Wildcard)
-    val (s2, result, wrong, _) = m.cases.foldLeft((s1, Option.empty[Type], false, List.empty[Trees.BinOp])) {
-      case ((si, first, wrong, excluded), c) =>
-        val (si1, ci0) = bind(si, c.pattern, scrutinee)
-        val (ci, literal) = premises(c.pattern, m.scrutinee, excluded, ci0)
+    val sc = Guards.Scrutinee.of(s1, m.scrutinee, scrutinee)
+    val start = (s1, Option.empty[Type], false, (List.empty[Trees.BinOp], List.empty[Guards.Earlier], ctx.paths))
+    val (s2, result, wrong, _) = m.cases.foldLeft(start) {
+      case ((si, first, wrong, (excluded, guarded, paths)), c) =>
+        val (si1, bound) = bind(si, c.pattern, scrutinee)
+        val ci0 = Guards.paths(si1, sc, c.pattern, bound.copy(paths = paths))
+        val earlier = Guards.premises(si1, guarded, c.pattern, scrutinee)
+        val (ci, literal) = premises(c.pattern, m.scrutinee, excluded, ci0.copy(facts = earlier ++ ci0.facts))
         val si2 = c.guard.fold(si1)(g => Typer.typedExpr(si1, g, Proto.ExpectedType(Typer.bool))(using ci)._1)
         val expect = pt.orExpect(first)
         val (si3, bodyType) = Typer.typedExpr(si2, c.body, expect)(using c.guard.fold(ci)(ci.knowing))
         val decided = first.orElse(Some(bodyType).filter(si3.unifier.resolve(_) != Type.NeverType))
-        val next = if c.guard.isEmpty then literal.toList ++ excluded else excluded
-        (si3.record(c, bodyType), decided, wrong || si1.errors > si.errors, next)
+        val next = literal.toList.map(eq => c.guard.fold(eq)(Trees.BinOp(Trees.BinOperator.And, eq, _, eq.span))) ++
+          excluded
+        val more = c.guard.map(Guards.Earlier(c.pattern, _, ci.local)).toList
+        (si3.record(c, bodyType), decided, wrong || si1.errors > si.errors, (next, guarded ++ more, ci.paths))
     }
 
     /** Bodies were checked against an expected type already; report each mismatch once. A pattern in
@@ -115,7 +123,7 @@ object Patterns:
     (if wrong then s2 else exhaustive(s2, m, scrutinee), typed)
 
   /** The premises of a case's body for its range goals (`spec/effects.md` Rule E3.6.d): the
-    * scrutinee differs from the literal of every earlier unguarded case, equals this case's
+    * scrutinee differs from the literal of every earlier case or its guard was false, equals this case's
     * literal, or equals the name this case binds; read in the scope of the `match` (`outer`). The
     * equality with this case's literal, to exclude from later cases.
     */
