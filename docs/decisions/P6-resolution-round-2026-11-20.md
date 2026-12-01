@@ -1303,18 +1303,18 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    on the example (`fn compare(other: Rev) = Order.Less`): such an order must be decided by
    the prover, not assumed. So the bodies of `lt`, `le` and `compare` are given to the prover
    as the body of `eq` is, a law they prove is `proved`, and a law they refute is `E102`, with
-   a counterexample of data values. `assume` is for what the prover cannot reach. Not built.
+   a counterexample of data values. `assume` is for what the prover cannot reach. Built (below).
 2. *A type that declares its `Eq` derives no order* ("A"). `<` on it is a type error until the
    program writes its `PartialOrd` or `Ord`, whose laws fall under item 1. An order is always
    the one written for the `==` it stands beside: today `Ratio(1, 2) == Ratio(2, 4)` and
    `Ratio(1, 2) < Ratio(2, 4)` both hold, and the lock carries `Ratio.Ord.total` for an order
    nobody wrote. With it the `E109` "it has an order" no longer meets every declared
-   `Substitutive`. Not built.
+   `Substitutive`. Built (below).
 3. *`Eq` carries the laws of an equivalence* ("A"): reflexive, symmetric, transitive, as props
    of the capability, under the regime of item 1: proved from the body of a declared `eq`,
    `E102` where refuted, a compile error where undecided until the program writes `assume`.
    A derived `Eq` holds them by construction. They are premises at a bound of `Eq`. The
-   choices not taken: no laws, and reflexive and symmetric only. Not built.
+   choices not taken: no laws, and reflexive and symmetric only. Built (below).
 4. *A law between `<` and `<=`* ("A"): the prop `strict` of `PartialOrd`,
    `a < b == (a <= b && !(a == b))`, under the regime of item 1. A satisfaction whose `lt` and
    `le` disagree is refuted. The choices not taken: `le` as the one member with `lt` derived
@@ -1345,6 +1345,45 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    the guard is removed and the lock says `assumed` for these laws, with the runtime as the
    reason. The choices not taken: the guard as built, and its removal without a test. Not
    built.
+
+### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
+
+Items 1 to 3 of the list above. Verified by the coordinator: `sbt check test` 966 tests, 952
+pass, 0 fail, 14 skipped (8 GPU, 6 wasm); CodeScene 10 on every touched Scala source; own
+probes (fifteen programs), no false proof among them.
+
+- *No derived order beside a declared `Eq`.* `<` on such a type, or on a type with such a
+  field, is `T010` with a hint that names `satisfies PartialOrd` and `satisfies Ord`.
+- *The bodies are the prover's definitions.* `T.eq#body`, `T.lt#body`, `T.le#body`; the last
+  two from a written `lt`/`le`, or from `compare` read as `Less` and as not `Greater`. A law is
+  `proved`, or `E102` with a counterexample of data values (`a = Rev(0), b = Rev(1)`), found
+  by a search over candidate values (`prover/Witness.scala`) that runs before the solver. A
+  law the prover does not decide is `E112` (class 11). The compiler records `assumed` for no
+  law by itself. Prover version `+9`.
+- *`assume` in a satisfaction block* *(the author's syntax)*: `assume prop transitive`, or
+  `assume prop Eq.transitive` where two capabilities share the name. An `assume` of a law the
+  prover refutes is `E102`; of a law it proves, `W108`.
+- *Premises at the type.* A declared order's laws are offered under their own names with
+  their status: a proof that rests on an assumed law is `assumed`. A satisfaction's prop named
+  as a law of its capability is `T003` (found in review: the two shared a lock name).
+- *`Eq`* has `reflexive`, `symmetric`, `transitive`, same regime; a derived `Eq` holds them by
+  construction.
+- *A partial order stays partial.* The componentwise order of a pair under `PartialOrd` alone
+  proves its three laws, has no `total` line, `compare` on it is `T010`, and
+  `x <= y || y <= x` is refuted at `x = P(0, 1), y = P(1, 0)`.
+
+Faults and limits found, sent back to the agent or kept for the owner:
+
+- `lt`, `le` and `compare` written together in one `satisfies Ord` block: accepted by the
+  typer, every order law `E112`, since a definition is read only from the block of the
+  capability that declares the member. Sound, but a correct order is refused. Sent back.
+- `modes/bounded_bodies` assumes a law that is false of its type. Sent back.
+- A declared `eq` or order that reads a field whose type is a type parameter, a `String` or a
+  function is `E112` on every law until assumed. Reading the bound's `==` with the bound's
+  laws as premises is a later item.
+- Nothing ties `compare` to `<=` where both are written (`compare = Order.Less` beside a
+  correct `le` proves every law). With the owner as a choice.
+- Witness first (the agent's question): kept as built.
 
 ### Built (2026-12-01, commits `057108b` to `0d2375a`): invariants checked where a value is built
 
