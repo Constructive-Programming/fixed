@@ -1056,7 +1056,7 @@ A `data` declaration automatically satisfies certain capabilities based on its v
 data Json:
     Null
     Bool(value: bool)
-    Number(value: f64)
+    Number(value: BigDecimal)
     String(value: String)
     Array(elements: List of Json)                          // List satisfies Functor
     Object(fields: List of (Tuple of (String, Json)))      // List ∘ (Tuple of (String, _)) — both Functors
@@ -1065,7 +1065,7 @@ data Json:
 //   fn fold<R>(
 //       onNull:   () -> R,
 //       onBool:   (b: bool) -> R,
-//       onNumber: (n: f64) -> R,
+//       onNumber: (n: BigDecimal) -> R,
 //       onString: (s: String) -> R,
 //       onArray:  (elements: List of R) -> R,
 //       onObject: (fields:   List of (Tuple of (String, R))) -> R,

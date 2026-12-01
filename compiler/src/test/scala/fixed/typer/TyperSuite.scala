@@ -427,6 +427,9 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val missing = (src: String) => typedUnit(src).diags.map(_.message).filter(_.contains("does not satisfy Decimal"))
     assertEquals(missing("data D:\n    A\nD satisfies Decimal\n").size, 1)
     assertEquals(missing("data BigDecimal:\n    A\nBigDecimal satisfies Decimal\n").size, 1)
+    val number = (arg: String) => typedUnit(s"fn n() -> Json = Json.Number($arg)\n").diags.map(_.code)
+    assertEquals(number("BigDecimal.fromI64(1)"), Nil)
+    assert(number("1.5").nonEmpty, "an f64 is not a Json number (stdlib §3.2)")
 
   test("P6 D17: what derivation does not define"):
     val ab = "data AB:\n    A\n    B\n"

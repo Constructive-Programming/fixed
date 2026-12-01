@@ -1,6 +1,8 @@
 // The prelude's Json array holds `is Sequencing of Json + Show + Eq`: `List` represents it, since it
 // declares `Sequencing` and derives `Show` and `Eq`. `Json satisfies Show` and `Eq` name
-// derivations, so a bare `is Show` or `is Eq` is still represented by `String`.
+// derivations, so a bare `is Show` or `is Eq` is still represented by `String`. A number is the
+// choice point `is Decimal + Show + Eq`, represented by `BigDecimal`; the test reads it back from
+// an array, since the derived `Json.show` and `==` reach `Object`'s field, which is `B005`.
 use std.io.Console
 
 fn count(j: Json) -> u64 with Overflow = match j:
@@ -11,8 +13,15 @@ fn greeting() -> is Show = "hi"
 
 fn word() -> is Eq = "a"
 
+// A number's canonical text, whether it equals 1 and 2, and its nearest float.
+fn number(j: Json) -> String = match j:
+    Json.Number(n) =>
+        let eqs = (n == BigDecimal.fromI64(1)).show().concat("/").concat((n == BigDecimal.fromI64(2)).show())
+        n.show().concat(":").concat(eqs).concat(":").concat(n.toF64().fold((v) -> v.show(), () -> "none"))
+    _ => "other"
+
 fn main() -> () with Console + Overflow =
-    let a = Json.Array([Json.Number(1.0), Json.Null])
+    let a = Json.Array([Json.Number(BigDecimal.fromI64(1)), Json.Null])
     Console.printLine(count(a).show())
     match a:
         Json.Array(es) => es.head().fold((h) -> Console.printLine("has head"), () -> Console.printLine("none"))
@@ -20,3 +29,8 @@ fn main() -> () with Console + Overflow =
     Console.printLine(greeting().show())
     let w = word()
     Console.printLine((w == w).show())
+    let one = match BigDecimal.parse("10e-1"):
+        Parsed.Ok(d) => d
+        Parsed.Err(_) => BigDecimal.fromI64(0)
+    let nums = [Json.Number(one), Json.Number(BigDecimal.fromU64(18446744073709551615))]
+    Console.printLine(join(nums.map((j) -> number(j)), " "))

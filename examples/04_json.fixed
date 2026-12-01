@@ -20,7 +20,7 @@ use std.io.Console
 data Json:
     Null
     Bool(value: bool)
-    Number(value: f64)
+    Number(value: BigDecimal)
     String(value: String)
     Array(elements: List of Json)
     Object(fields: List of (Tuple of (String, Json)))
@@ -98,7 +98,7 @@ fn main() -> () with Console + Overflow =
     // Build a JSON value
     let user = Json.Object([
         ("name", Json.String("Alice")),
-        ("age", Json.Number(30.0)),
+        ("age", Json.Number(BigDecimal.fromI64(30))),
         ("active", Json.Bool(true)),
         ("tags", Json.Array([
             Json.String("admin"),

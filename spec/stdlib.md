@@ -69,13 +69,15 @@ pub data List of A:
 pub data Json:
     Null
     Bool(value: bool)
-    Number(value: f64)
+    Number(value: is Decimal + Show + Eq)
     String(value: String)
     Array(elements: is Sequencing of Json + Show + Eq)
     Object(fields: is Map of (String, Json) + Show + Eq)
 ```
 
-The two anonymous bounds are choice points (`spec/type_system.md` Rule 4.1.a): one representation for the elements of every `Json` array, and one for the fields of every object, chosen when the application is linked. They carry `Show + Eq` because the derived `Json satisfies Show` and `Json satisfies Eq` (§5) call `show` and `eq` on them (`spec/type_system.md` Rule 5.1.3).
+The three anonymous bounds are choice points (`spec/type_system.md` Rule 4.1.a, P6 D3): one representation for every `Json` number, one for the elements of every array, and one for the fields of every object, chosen when the application is linked. They carry `Show + Eq` because the derived `Json satisfies Show` and `Json satisfies Eq` (§5) call `show` and `eq` on them (`spec/type_system.md` Rule 5.1.3).
+
+A number is a decimal of any precision (owner's decision of 2026-12-01, §4.15), not an `f64`: ECMA-404 gives no limits. The prelude's `BigDecimal` is the one candidate for `Number`'s choice point, so a number is built with its members (`Json.Number(BigDecimal.fromI64(30))`, `BigDecimal.parse(text)`), equal by value where built by `parse` or a conversion (`1.0` and `1` are one number, Rule S4.15.a) and shown in its canonical text (Rule S4.15.c). The prelude has no JSON reader yet. As built, the derived `Json.show` and `==` of the prelude's `Json` are not compiled: `Object`'s field has no representation in the slice, since no data type satisfies `Map` (`B005`).
 
 ### 3.3 `data Tuple`
 

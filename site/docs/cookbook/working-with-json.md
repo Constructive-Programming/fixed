@@ -17,7 +17,7 @@ so the derived `fold` folds through them: the array function receives
 data Json:
     Null
     Bool(value: bool)
-    Number(value: f64)
+    Number(value: BigDecimal)
     String(value: String)
     Array(elements: List of Json)
     Object(fields: List of (Tuple of (String, Json)))
@@ -100,7 +100,7 @@ Building a value reads like the data it produces:
 ```fixed
 let user = Json.Object([
     ("name", Json.String("Alice")),
-    ("age", Json.Number(30.0)),
+    ("age", Json.Number(BigDecimal.fromI64(30))),
     ("active", Json.Bool(true)),
     ("tags", Json.Array([
         Json.String("admin"),
@@ -115,7 +115,7 @@ let user = Json.Object([
 ```json
 {
   "name": "Alice",
-  "age": 30.0,
+  "age": 30,
   "active": true,
   "tags": [
     "admin",
