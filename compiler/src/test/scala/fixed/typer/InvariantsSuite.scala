@@ -212,12 +212,27 @@ class InvariantsSuite extends munit.FunSuite:
     val opaque = "data P:\n    P(k: u8)\n    assume prop p: g(self.k) > 0 && self.k > 0\n"
     assertEquals(undeclared(g + opaque + "fn f(d: P) -> u8 = 10 / d.k\n"), List(zero))
 
-  test("item 4b: an invariant of a program's type is a premise of its own props, with its status"):
-    val cap = "cap C:\n    fn c -> Pos\n    prop q: forall (d: Pos) -> d.k > 0\n"
-    def verdict(code: String) =
+  test("an invariant written with `self` is the same premise as its `forall` form"):
+    val cap = "data Other:\n    Other(k: u8)\ncap C:\n    fn c -> Pos\n    prop q: forall (d: Pos) -> d.k >= 1\n" +
+      "    prop far: forall (d: Pos) -> d.k >= 2\n    prop other: forall (p: Pos, d: Other) -> d.k >= 1\n"
+    def verdicts(code: String) =
       val unit = fixed.compileCode(code + cap + "fn main() -> () = ()\n")
-      unit.props.find(_.name == "C.q").map(v => (v.status, v.premises)).get
-    val pos = "data Pos:\n    Pos(k: u8)\n    prop pos: forall (d: Pos) -> d.k > 0\n"
-    assertEquals(verdict(pos), (fixed.prover.PropStatus.Proved, List("Pos.pos")))
-    val assumed = pos.replace("    prop pos", "    assume prop pos")
-    assertEquals(verdict(assumed), (fixed.prover.PropStatus.Assumed, List("Pos.pos")), "an assumed invariant")
+      assert(!unit.hasErrors, unit.diagnostics)
+      unit.props.map(v => v.name -> (v.status, v.premises)).toMap
+    val forms = List("self.k > 0", "forall (d: Self) -> d.k > 0")
+    forms.foreach { form =>
+      val v = verdicts(s"data Pos:\n    Pos(k: u8)\n    prop pos: $form\n")
+      assertEquals(v("C.q"), (PropStatus.Proved, List("Pos.pos")), form)
+      assertEquals(v("C.far")._1, PropStatus.Open, s"$form: k = 1 satisfies it")
+      assertEquals(v("C.other")._1, PropStatus.Open, s"$form: Pos's invariant says nothing of Other's field")
+      val assumed = verdicts(s"data Pos:\n    Pos(k: u8)\n    assume prop pos: $form\n")
+      assertEquals(assumed("C.q"), (PropStatus.Assumed, List("Pos.pos")), s"$form, assumed")
+    }
+
+  test("an invariant written with `self` over several variants is a premise for the variant it speaks of"):
+    val two = "data Two:\n    A(x: u8)\n    B\n    prop a: match self:\n        Two.A(x) => x > 0\n        _ => true\n"
+    val cap = "cap C:\n    fn c -> Two\n    prop q: forall (t: Two) -> match t:\n        Two.A(x) => x >= 1\n" +
+      "        _ => true\n    prop far: forall (t: Two) -> match t:\n        Two.A(x) => x >= 2\n        _ => true\n"
+    val v = statuses(two + cap)
+    assertEquals(v("C.q"), PropStatus.Proved)
+    assertEquals(v("C.far"), PropStatus.Open)

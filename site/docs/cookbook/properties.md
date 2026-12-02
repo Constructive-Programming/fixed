@@ -297,7 +297,8 @@ Under `assume prop` a site is an error only where no value of it can
 satisfy the prop (`Pos.Pos(0)`, or `Pos.Pos(n)` under `if n == 0`);
 `Pos.Pos(n)` with an unknown `n` passes on the program's word. Once the
 package compiles, an invariant is `proved` (or `assumed`), a premise of
-the props that name the type, and a fact wherever a field of a value is
+the props that name the type (in either form, `self` or `forall`), and
+a fact wherever a field of a value is
 read: `fn f(d: Pos) -> u8 = 10 / d.k` performs no `DivideByZero`. A `Variant as ctor` mapping is a site
 too: the invariant must hold there for every value of the fields.
 

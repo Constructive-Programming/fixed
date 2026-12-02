@@ -54,8 +54,14 @@ private[prover] object PropBody:
   /** `body` read in `unit`, with `Self` as `ambient` says; `Left` with the reason outside the fragment. In the prop of
     * an equivalence (`bodies`), a qualified call names the body its qualifier labels ([[bodyName]]).
     */
-  def lowered(unit: CompilationUnit, body: Tree, ambient: Ambient, bodies: Boolean = false): Either[String, Prop] =
-    prop(body, Env(Nil, Map.empty, Map.empty, Map.empty, unit, ambient, bodies))
+  def lowered(
+      unit: CompilationUnit,
+      body: Tree,
+      ambient: Ambient,
+      bodies: Boolean = false,
+      free: List[(String, Sort)] = Nil
+  ): Either[String, Prop] =
+    prop(body, Env(free, Map.empty, Map.empty, Map.empty, unit, ambient, bodies))
 
   /** The function of the body that `C.m(…)` names in the prop of an equivalence (`spec/type_system.md` Rule 6.2.h):
     * apart from the member's own function, since a type may give one member two bodies (Rule 6.2.c), and the prop

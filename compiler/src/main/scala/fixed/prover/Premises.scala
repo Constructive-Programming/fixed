@@ -345,18 +345,36 @@ private[prover] object Premises:
       case _: Type.TypeRef => true
       case _               => false)
 
-  /** `q` read under `ambient` as a hypothesis named `name`, where the prover can translate it. */
-  private def translated(unit: CompilationUnit, name: String, q: Trees.PropDecl, ambient: Ambient): Option[Premise] =
+  /** `q` read under `ambient` as a hypothesis named `name`, where the prover can translate it; a free `self` of sort
+    * `self`, where given, is quantified with the body's binders.
+    */
+  private def translated(
+      unit: CompilationUnit,
+      name: String,
+      q: Trees.PropDecl,
+      ambient: Ambient,
+      self: Option[Sort] = None
+  ): Option[Premise] =
     val tree = Props.body(unit, q)
     val premise =
       for
-        body <- PropBody.lowered(unit, tree, ambient)
+        body <- PropBody.lowered(unit, tree, ambient, free = self.map("self" -> _).toList)
         shapes <- PropData.shapes(unit, tree, ambient)
         formula = Formula.All(body.vars, body.value)
         data = shapes.values.toList.sortBy(_.name)
         _ <- Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data))
       yield Premise(name, formula, data)
     premise.toOption
+
+  /** The sort of `self` where `q` is an invariant of the data type `h` declares, written with `self` (`prop pos:
+    * self.k > 0`): it holds of every value of the type, as `forall (d: Self) -> d.k > 0` does (Rule P3.2), so `self`
+    * is quantified in the premise.
+    */
+  private def invariantSelf(unit: CompilationUnit, h: Home, q: Trees.PropDecl): Option[Sort] = q.body match
+    case _: Trees.ForallExpr                                                                           => None
+    case _ if h.declares.exists(PropData.isData(unit, _)) && fixed.typer.Invariants.ofValue(q, h.name) =>
+      h.self.flatMap(PropData.sortOf(unit, _).toOption)
+    case _ => None
 
   /** The premises `p` of `own` may use, each translated. */
   def of(
@@ -376,7 +394,7 @@ private[prover] object Premises:
       ).flatMap {
         (h, q) =>
           val ambient = Ambient(h.self, if h.declares.exists(own.caps.contains) then own.self else h.self)
-          translated(unit, s"${h.name}.${q.name}", q, ambient)
+          translated(unit, s"${h.name}.${q.name}", q, ambient, invariantSelf(unit, h, q))
       } ++ bound
 
   /** The types of the binders of every `forall` in `p`'s body. */
