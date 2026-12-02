@@ -1318,13 +1318,13 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
 4. *A law between `<` and `<=`* ("A"): the prop `strict` of `PartialOrd`,
    `a < b == (a <= b && !(a == b))`, under the regime of item 1. A satisfaction whose `lt` and
    `le` disagree is refuted. The choices not taken: `le` as the one member with `lt` derived
-   from it, and no law. Not built.
+   from it, and no law. Replaced by item 9 before it was merged.
 5. *`Substitutive` on a type that declares its `Eq` and writes an order* ("A") needs no prop
    of its own for the order: it follows from the laws. `PartialOrd` gets the prop `compatible`,
    `a == b implies a <= b`, the direction that antisymmetry does not give; with it and
    transitivity, `a == b implies (a <= c) == (b <= c)` is a theorem. The `E109` "it has an
    order" is removed. The choices not taken: a prop written per member of the order, and the
-   refusal as built. Not built.
+   refusal as built. Replaced by item 9 before it was merged.
 6. *`Substitutive` of a bound, where the program declares a `Substitutive` type* ("A"): the
    check of the readers is extended, and then the premise is always offered. Today the premise
    `a == b implies f(a) == f(b)` at a bound `N is Substitutive` is withheld in every unit in
@@ -1354,6 +1354,47 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    no law of `PartialOrd` forces totality. It is a premise at a bound of `Ord`. The choices
    not taken: one source (a type writes `compare` or `lt` and `le`, never both, the other
    side derived), and no law. Not built.
+9. *The ladder of order has three tiers* (2026-12-02; the owner's text, after the question
+   whether every partial order was being made total, and after the cost of an `le` that only
+   the compiler derives was measured). It replaces the shape of items 4 and 5; item 8 stands.
+
+       cap StrictPartialOrd:                       // no Eq
+           fn lt(other: Self) -> bool
+           prop irreflexive: forall (a: Self) -> !(a < a)
+           prop transitive:  forall (a: Self, b: Self, c: Self) -> a < b && b < c implies a < c
+
+       cap PartialOrd extends StrictPartialOrd + Eq:
+           fn le(other: Self) -> bool
+           prop nonStrict:  (a <= b) == (a < b || a == b)
+           prop congruent:  a == b && b < c implies a < c      // and its mirror
+
+       cap Ord extends PartialOrd:
+           fn compare(other: Self) -> is Ordering
+           prop total, consistent
+
+   - `StrictPartialOrd` does not extend `Eq`: a type without a lawful `==` can have a lawful
+     `<`. `<` and `>` ask for it; `<=` and `>=` ask for `PartialOrd`.
+   - `nonStrict` takes the place of `strict` (item 4), `congruent` that of `compatible`
+     (item 5). Reflexivity, antisymmetry and transitivity of `<=` are no longer stated: they
+     follow from the laws above and those of `Eq`, and a test shows that the prover derives
+     each at a bound of `PartialOrd`. The substitution of an order (item 5) follows from
+     `congruent` and `nonStrict`.
+   - `le` stays a member a program may write, so that an order over a large value can answer
+     `<=` in one pass; `nonStrict` is the price. Measured with `clang -O2` on the C analogue:
+     LLVM folds `lt || eq` into one comparison for one scalar field, nearly for two fields
+     compared in sequence, not for a componentwise order (6 comparisons for 2) and not for a
+     list (two loops). *(Coordinator's reading, to be confirmed: where a type writes `lt` and
+     no `le`, `le` is derived as `lt || eq` and `nonStrict` holds by construction; where it
+     writes only `compare`, `lt` and `le` are read from it as today.)*
+   - No law of `StrictPartialOrd` or `PartialOrd` forces totality; `total` and `consistent`
+     are on `Ord` alone.
+   - Open: whether `f32` and `f64` satisfy `StrictPartialOrd` (IEEE `<` is irreflexive and
+     transitive, NaN included), which would amend item 3 of the equality decision of
+     2026-11-27. Until decided they do not.
+   The choices not taken: two tiers with both members and the laws `strict` and `consistent`
+   (as decided before), and one written member for each order with every other derived (no
+   law between `lt` and `le`, at the cost of a second pass for `<=`). Not built; the commit
+   `03db47a` on the agent's branch, which built `strict` and `compatible`, is reworked.
 
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
