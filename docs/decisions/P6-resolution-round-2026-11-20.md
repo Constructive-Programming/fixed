@@ -1334,9 +1334,9 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    `map`, `show`, a pattern match) needs the substitution prop or goes through a view, as a
    written reader does, and the guard is removed: the bound is an honest premise at every
    type, as item 5 of the decision of 2026-11-27 intends. The choices not taken: the guard as
-   built, and a check of public members only once `pub` exists. Not built.
+   built, and a check of public members only once `pub` exists. Built (below, third build).
 
-   Two builds exist and neither is merged. The first checked a function by the types of its
+   Two builds came before the one merged. The first checked a function by the types of its
    parameters and let two false proofs through (a read on a call's result in generic code, a
    read inside a lambda). The second (commit `15d9d04` on a side branch) finds a read where
    it stands: a read is allowed in the type's `eq` and order members, or in a reader that
@@ -1346,7 +1346,7 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    program that compiles: two members of one name in two capabilities share a key, so an
    honest `assume` about one covers a read in the other; and a reader may return a type
    whose declared `==` is not substitutive, so that its prop holds while another function
-   takes the result apart. The rule is tightened accordingly before the merge: a prop covers
+   takes the result apart. The rule is tightened accordingly in the third build: a prop covers
    the member its call resolves to and no other, and the result type of a reader is itself
    `Substitutive`. Known limit, not a fault of soundness: the prover has the bodies of `eq`,
    `lt` and `le` only, so the prop of a reader that is a plain function is proved only where
@@ -1458,6 +1458,38 @@ Faults and limits found, sent back to the agent or kept for the owner:
 - Nothing ties `compare` to `<=` where both are written (`compare = Order.Less` beside a
   correct `le` proves every law). With the owner as a choice.
 - Witness first (the agent's question): kept as built.
+
+### Built (2026-12-02, commits `09ecca4` to `b538afb`): `Substitutive` at a bound is always a premise
+
+Item 6 of the list above. Verified by the coordinator: `sbt check test` 989 tests, 975 pass, 0
+fail, 14 skipped (8 GPU, 6 wasm); CodeScene 10 on every touched Scala source; own probes
+(thirty-three programs over the three builds) and one independent review, no false proof left
+among them.
+
+- *The rule* (`spec/stdlib.md` Rule S4.7.b). On a type that declares its `Eq` and satisfies
+  `Substitutive`, a read of the structure (a field read, a `match`, a pattern, a destructuring
+  `let`, a derived `fold`) is found where it stands (`typer/ReadSites.scala`). It is allowed in
+  the type's `eq` and order members, and in a reader: a function or a member of the type with
+  an empty row that reads one parameter of its own outside any lambda, nested function and
+  default, and has the prop `forall (a: T, b: T) -> a == b implies f(a) == f(b)` (or
+  `a.f() == b.f()`), proved without the `Substitutive` premise or written `assume prop`. Every
+  other read is `E109` at the read.
+- *What a prop covers.* The member its call resolves to and no other (readers and props are
+  keyed by the member's identity, `spec/type_system.md` Rule 6.2.a, a derived accessor by its
+  field). A prop of another shape (a second argument, swapped binders, a weaker conclusion, a
+  stronger hypothesis, the reader inside another call) covers nothing.
+- *The compared type.* The type the prop's `==` compares is itself `Substitutive`; otherwise
+  `E109`: "the prop of f's substitution compares values of U, which is not Substitutive". A
+  tuple or a data type that holds such a type is refused the same way.
+- *Where the premise stays withheld* (`Substitution.unchecked`): a unit in which a declared
+  `Substitutive` type has type arguments or serves a derived `fold` or `map`.
+- *Conservative, by choice of the builder:* a read through an alias (`let q = p`, then `q.n`)
+  and a read of a parameter whose name a binder of the body reuses are `E109`.
+- *Residual, not reachable today:* the key leaves out the instantiation of the capability
+  (Rule 6.2.d); the prop is `E067` there and the backend refuses such a type (`B005`).
+- The agent `s-laws` built the first two builds and stopped three times between a green test
+  run and its commit; the coordinator committed its tree and the agent `s-ladder` built the
+  third.
 
 ### Built (2026-12-02, commits `80ef27a` to `65bd600`): four items that do not wait for the ladder
 
