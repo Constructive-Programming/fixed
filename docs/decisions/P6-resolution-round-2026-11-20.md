@@ -1383,9 +1383,10 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
      `<=` in one pass; `nonStrict` is the price. Measured with `clang -O2` on the C analogue:
      LLVM folds `lt || eq` into one comparison for one scalar field, nearly for two fields
      compared in sequence, not for a componentwise order (6 comparisons for 2) and not for a
-     list (two loops). *(Coordinator's reading, to be confirmed: where a type writes `lt` and
-     no `le`, `le` is derived as `lt || eq` and `nonStrict` holds by construction; where it
-     writes only `compare`, `lt` and `le` are read from it as today.)*
+     list (two loops). Where a type writes `lt` and no `le`, `le` is derived as `lt || eq`
+     and `nonStrict` holds by construction, so the law is an obligation only for a type that
+     writes its `le` ("A", 2026-12-02; the choice not taken: `le` always written). Where a
+     type writes only `compare`, `lt` and `le` are read from it as today.
    - No law of `StrictPartialOrd` or `PartialOrd` forces totality; `total` and `consistent`
      are on `Ord` alone.
    - *`f32` and `f64` satisfy `StrictPartialOrd`* ("A", 2026-12-02): IEEE `<` is irreflexive
