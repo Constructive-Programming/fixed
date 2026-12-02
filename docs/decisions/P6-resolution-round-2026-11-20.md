@@ -1335,6 +1335,24 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    written reader does, and the guard is removed: the bound is an honest premise at every
    type, as item 5 of the decision of 2026-11-27 intends. The choices not taken: the guard as
    built, and a check of public members only once `pub` exists. Not built.
+
+   Two builds exist and neither is merged. The first checked a function by the types of its
+   parameters and let two false proofs through (a read on a call's result in generic code, a
+   read inside a lambda). The second (commit `15d9d04` on a side branch) finds a read where
+   it stands: a read is allowed in the type's `eq` and order members, or in a reader that
+   reads one parameter of its own, has an empty row and a substitution prop proved without
+   the `Substitutive` premise or assumed; every other read is `E109`. Eighteen programs of
+   the coordinator found no false proof in it; a review then found two, both confirmed by a
+   program that compiles: two members of one name in two capabilities share a key, so an
+   honest `assume` about one covers a read in the other; and a reader may return a type
+   whose declared `==` is not substitutive, so that its prop holds while another function
+   takes the result apart. The rule is tightened accordingly before the merge: a prop covers
+   the member its call resolves to and no other, and the result type of a reader is itself
+   `Substitutive`. Known limit, not a fault of soundness: the prover has the bodies of `eq`,
+   `lt` and `le` only, so the prop of a reader that is a plain function is proved only where
+   `eq` is written through that reader, and otherwise needs `assume prop`; a false one is
+   then `open`, not refuted. Open: whether the body of a function with an empty row that
+   does not recur becomes a definition of the prover.
 7. *The laws of the order of `BigDecimal`* ("A") are premises once a test stands behind them.
    `Premises.provided` withholds them today, for a reason that the check of invariants at
    construction has removed: no program builds a value that is not canonical. The values that
