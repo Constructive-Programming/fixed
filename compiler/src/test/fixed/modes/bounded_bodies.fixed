@@ -6,9 +6,9 @@
 // so a derived member taken in their place would print otherwise.
 // `deep` and `least` count down a `u64`, which is not structural recursion: they have `Diverge`
 // (Rule 7.4.h), and so does `main`.
-// The laws of the two orders read fields of a parameter's type, outside the prover's reach, so
-// they are assumed (`spec/stdlib.md` Rule S4.8.a); `Pair`'s antisymmetry is false where `b` differs,
-// which nothing here relies on.
+// `Pair` compares its `a` alone, so its `==` is the one its order stands beside: `a`'s. The laws
+// of both read fields of a parameter's type, outside the prover's reach, so they are assumed
+// (`spec/stdlib.md` §4.7, Rule S4.8.a); each holds, since `A`'s order and `==` keep their own laws.
 use std.io.Console
 
 data Box of (A is Show):
@@ -20,10 +20,16 @@ Box satisfies Show:
 data Pair of (A is Ord, B):
     Pair(a: A, b: B)
 
+Pair satisfies Eq:
+    fn eq(other: Pair of (A, B)) = self.a == other.a
+    assume prop reflexive
+    assume prop symmetric
+    assume prop transitive
+
 Pair satisfies Ord:
     fn compare(other: Pair of (A, B)) = other.a.compare(self.a)
-    assume prop reflexive
-    assume prop transitive
+    assume prop PartialOrd.reflexive
+    assume prop PartialOrd.transitive
     assume prop antisymmetric
     assume prop total
 
