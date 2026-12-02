@@ -253,23 +253,24 @@ private[backend] trait Satisfied extends Generated:
         case None    => derived(t, derivedCompare)
     )
 
-  /** `l op r` for a comparison operator `op` on values of data type `t` by its `satisfies PartialOrd` body of `lt` or
-    * `le`, else by its `compare` ([[comparison]]): `>` and `>=` are `lt` and `le` with the operands swapped.
+  /** `l op r` for a comparison operator `op` on values of data type `t` by its written body of `lt`
+    * (`StrictPartialOrd`'s) or `le` (`PartialOrd`'s), else by its `compare` ([[comparison]]): `>` and `>=` are `lt` and
+    * `le` with the operands swapped.
     */
   protected def ordered(t: Type, op: Trees.BinOperator, l: Atom, r: Atom): Option[Rhs] =
     import Trees.BinOperator.*
     val chosen = op match
-      case Lt => Some(("lt", l, r))
-      case Le => Some(("le", l, r))
-      case Gt => Some(("lt", r, l))
-      case Ge => Some(("le", r, l))
+      case Lt => Some(("StrictPartialOrd", "lt", l, r))
+      case Le => Some(("PartialOrd", "le", l, r))
+      case Gt => Some(("StrictPartialOrd", "lt", r, l))
+      case Ge => Some(("PartialOrd", "le", r, l))
       case _  => None
     for
-      (entry, a, b) <- chosen
-      (f, ws) <- bodyOf(t, "PartialOrd", entry).orElse(comparison(t, entry))
+      (cap, entry, a, b) <- chosen
+      (f, ws) <- bodyOf(t, cap, entry).orElse(comparison(t, entry))
     yield Rhs.Call(f, ws ++ List(a, b), runtime = false)
 
-  /** `lt` or `le` (`op`) on values of data type `t` (`PartialOrd`'s members, which a satisfaction of `Ord` takes from
+  /** `lt` or `le` (`op`) on values of data type `t` (`StrictPartialOrd`'s and `PartialOrd`'s members, which a satisfaction of `Ord` takes from
     * `compare`, `spec/stdlib.md` §4.8) by its `compare` ([[compareOf]]), read as `Less` for `lt` and as not `Greater` for `le`; with
     * the hidden arguments to call it with, which its name lists.
     */
@@ -308,7 +309,7 @@ private[backend] trait Satisfied extends Generated:
     else if isStringType(t) then
       stringOrder(a, b)(c => byTests(Rhs.Prim(PrimOp.Lt, List(c, zeroOrder)), Rhs.Prim(PrimOp.Le, List(c, zeroOrder))))
     else
-      (boundTable(t, "PartialOrd", "lt"), boundTable(t, "PartialOrd", "le")) match
+      (boundTable(t, "StrictPartialOrd", "lt"), boundTable(t, "PartialOrd", "le")) match
         case (Some((tb, lt)), Some((_, le))) =>
           byTests(Rhs.CallTable(tb, lt, List(a, b)), Rhs.CallTable(tb, le, List(a, b)))
         case _ =>

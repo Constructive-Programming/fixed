@@ -122,17 +122,17 @@ object Declarations:
       )
 
   /** Whether the compiler provides capability `cap` for the primitive type or `String` named `t`
-    * (`spec/stdlib.md` §4): `Show` and `Clone` for all of them, `Eq`, `PartialOrd` and `Ord` for all but `f32` and
+    * (`spec/stdlib.md` §4): `Show` and `Clone` for all of them, `Eq` and the three orders for all but `f32` and
     * `f64` (§4.9), `Numeric` for the numeric types, `Parseable` for them too, `Concat` for `String`, `Boolean` for
     * `bool`, `Limits` for the integer types, `Float` for `f32` and `f64`.
     */
   private def provided(t: String, cap: String): Boolean =
     cap match
-      case "Show" | "Clone"                             => true
-      case "Eq" | "PartialOrd" | "Ord" | "Substitutive" => t != "f32" && t != "f64"
-      case "Numeric" | "Parseable"                      => !Set("String", "bool", "char")(t)
-      case "Concat"                                     => t == "String"
-      case "Boolean"                                    => t == "bool"
+      case "Show" | "Clone"                                                  => true
+      case "Eq" | "StrictPartialOrd" | "PartialOrd" | "Ord" | "Substitutive" => t != "f32" && t != "f64"
+      case "Numeric" | "Parseable"                                           => !Set("String", "bool", "char")(t)
+      case "Concat"                                                          => t == "String"
+      case "Boolean"                                                         => t == "bool"
       case "Limits" => fixed.prover.VarType.named(t).exists(_ != fixed.prover.VarType.Bool)
       case "Text"   => t == "String"
       case "Float"  => t == "f32" || t == "f64"
@@ -160,7 +160,7 @@ object Declarations:
       data.exists(Satisfaction.derives(s, _, m)) || fromCompare(m)
 
     /** `lt` and `le` of a satisfaction of `Ord` are its `compare`'s (`spec/stdlib.md` §4.8). */
-    def fromCompare(m: Denotation) = s.symbols.preludeName(m.owner) == "PartialOrd" &&
+    def fromCompare(m: Denotation) = Set("StrictPartialOrd", "PartialOrd")(s.symbols.preludeName(m.owner)) &&
       s.symbols.prelude.get("Ord").exists(ord => s.members.closure(cap).contains(ord.toInt))
 
     /** A member by the name `cap` gives it, else, where a block excludes it there, as `Cap.member`. */

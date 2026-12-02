@@ -65,7 +65,7 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
   test("Numeric holds arithmetic only: an integer type is Ord besides, a float Numeric and Float only"):
     val floats = List("f32", "f64").map(Type.PrimType(_))
     val ints = List("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64").map(Type.PrimType(_))
-    List("Eq", "PartialOrd", "Ord").foreach { c =>
+    List("Eq", "StrictPartialOrd", "PartialOrd", "Ord").foreach { c =>
       ints.foreach(t => assert(holds(t, c), (t, c)))
       floats.foreach(t => assert(!holds(t, c), (t, c)))
     }
@@ -76,7 +76,7 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(
       typedUnit(code).diags.map(d => (d.code, d.message)),
       List(
-        (DiagCode.T022, "`<` on a value of type N needs the bound `PartialOrd`"),
+        (DiagCode.T022, "`<` on a value of type N needs the bound `StrictPartialOrd`"),
         (DiagCode.T010, "`==` on f64: f64 does not satisfy Eq"),
         (DiagCode.T010, "`<=` on f32: f32 does not satisfy PartialOrd"),
         (DiagCode.T010, "W does not satisfy Eq")
@@ -244,25 +244,33 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
     val mod = "data Mod:\n    Mod(n: u8)\nMod satisfies Eq:\n    fn eq(other: Mod) = self.n % 2 == other.n % 2\n" +
       "data W:\n    W(m: Mod)\ndata Box of A:\n    Box(a: A)\ndata L:\n    Nil\n    Cons(h: Mod, t: L)\n" +
       "data F:\n    F(g: Mod -> u8)\nfn srt(a: N is Ord) -> N = a\nfn psrt(a: N is PartialOrd) -> N = a\n"
-    val partial = List(
+    val strict = List(
       "fn lt(a: Mod, b: Mod) -> bool = a < b",
+      "fn bl(a: Box of Mod, b: Box of Mod) -> bool = a < b",
+      "fn ll(a: L, b: L) -> bool = a < b"
+    )
+    val partial = List(
       "fn ge(a: Mod, b: Mod) -> bool = a >= b",
       "fn wl(a: W, b: W) -> bool = a <= b",
-      "fn bl(a: Box of Mod, b: Box of Mod) -> bool = a < b",
-      "fn ll(a: L, b: L) -> bool = a < b",
       "fn pbound(m: Mod) -> Mod = psrt(m)"
     )
     val total = List("fn cmp(a: Mod, b: Mod) = a.compare(b)", "fn bound(m: Mod) -> Mod = srt(m)")
     def errors(code: String) = typedUnit(mod + code + "\n").diags.filter(_.isError).map(d => (d.code, d.suggestion))
     val hint = "Mod declares its `Eq`, so it derives no order: write "
-    partial.foreach(use =>
-      assertEquals(errors(use), List((DiagCode.T010, Some(hint + "`Mod satisfies PartialOrd` or `Mod satisfies Ord`"))))
+    def written(caps: String*) = Some(hint + caps.map(c => s"`Mod satisfies $c`").mkString(" or "))
+    strict.foreach(use =>
+      assertEquals(errors(use), List((DiagCode.T010, written("StrictPartialOrd", "PartialOrd", "Ord"))), use)
     )
+    partial.foreach(use => assertEquals(errors(use), List((DiagCode.T010, written("PartialOrd", "Ord"))), use))
     total.foreach(use => assertEquals(errors(use), List((DiagCode.T010, Some(hint + "`Mod satisfies Ord`"))), use))
     assertEquals(errors("fn fl(a: F, b: F) -> bool = a < b"), List((DiagCode.T010, None)), "a function has no order")
     val lt = "Mod satisfies PartialOrd:\n    fn lt(other: Mod) = false\n    fn le(other: Mod) = true\n"
-    assertEquals(errors(lt + partial.mkString("\n")).size, 3, "a written PartialOrd serves Mod, not W, Box or L")
-    assertEquals(errors(lt + List(partial(0), partial(1), partial(5)).mkString("\n")), Nil)
+    assertEquals(
+      errors(lt + (strict ++ partial).mkString("\n")).size,
+      3,
+      "a written PartialOrd serves Mod, not W, Box or L"
+    )
+    assertEquals(errors(lt + List(strict(0), partial(0), partial(2)).mkString("\n")), Nil)
     val noOrd = List.fill(2)(Some(hint + "`Mod satisfies Ord`"))
     assertEquals(errors(lt + total.mkString("\n")).map(_._2), noOrd, "a PartialOrd alone is no Ord")
     val ord = "Mod satisfies Ord:\n    fn compare(other: Mod) = Order.Equal\n"

@@ -232,7 +232,7 @@ object PropTyper:
     )
 
   /** The laws a satisfaction of `cap` by `self` discharges (`spec/stdlib.md` §4.7, Rule S4.8.a), as capability and law
-    * names: those of `PartialOrd` and `Ord` that `cap` reaches, and `Eq`'s where `self` declares its `eq`.
+    * names: those of `StrictPartialOrd`, `PartialOrd` and `Ord` that `cap` reaches, and `Eq`'s where `self` declares its `eq`.
     */
   def discharged(s: TyperState, cap: SymbolId, self: Type): List[(String, String)] =
     lawsReached(s, cap).filter(d => d.name != "Eq" || declaresEq(s, self)).flatMap(d =>
@@ -259,7 +259,7 @@ object PropTyper:
         val named = many.map((c, n) => s"`assume prop $c.$n`").mkString(" or ")
         Left((DiagCode.E067, s"`assume prop ${l.name}` names a law of several capabilities: write $named"))
 
-  /** The prelude's capabilities with laws (`Eq`, `PartialOrd`, `Ord`) that `cap` reaches. */
+  /** The prelude's capabilities with laws (`Eq`, `StrictPartialOrd`, `PartialOrd`, `Ord`) that `cap` reaches. */
   private def lawsReached(s: TyperState, cap: SymbolId): List[Trees.CapDecl] =
     TyperPhase.preludeLaws.filter(d =>
       s.symbols.prelude.get(d.name).exists(c => s.members.closure(cap).contains(c.toInt))

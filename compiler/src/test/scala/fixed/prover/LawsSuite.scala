@@ -3,7 +3,7 @@ package fixed.prover
 import fixed.compileCode
 import fixed.util.DiagCode
 
-/** The laws of `PartialOrd` and `Ord` (`spec/stdlib.md` §4.8): premises where a bound has them (`spec/properties.md`
+/** The laws of `StrictPartialOrd`, `PartialOrd` and `Ord` (`spec/stdlib.md` §4.8): premises where a bound has them (`spec/properties.md`
   * Rule P7.2), and discharged by each satisfaction that declares an order of its own.
   */
 class LawsSuite extends munit.FunSuite:
@@ -21,19 +21,23 @@ class LawsSuite extends munit.FunSuite:
     val v = verdicts(
       ranked(
         "Ord",
-        "prop trans: forall (a: N, b: N, c: N) -> a <= b && b <= c implies a <= c",
+        "prop trans: forall (a: N, b: N, c: N) -> a < b && b < c implies a < c",
         "prop total: forall (a: N, b: N) -> a <= b || a >= b",
-        "prop antisym: forall (a: N, b: N) -> a != b implies !(a <= b && b <= a)",
+        "prop irr: forall (a: N) -> !(a < a)",
         "prop wrong: forall (a: N, b: N) -> a <= b implies b <= a",
         "prop strict: forall (a: N, b: N) -> a < b || b <= a",
         "prop gt: forall (a: N, b: N) -> a > b implies b < a"
       )
     )
-    assertEquals(v("Ranked.trans"), (PropStatus.Proved, List("PartialOrd.transitive[N]")))
+    assertEquals(v("Ranked.trans"), (PropStatus.Proved, List("StrictPartialOrd.transitive[N]")))
     assertEquals(v("Ranked.total"), (PropStatus.Proved, List("Ord.total[N]")), "`a >= b` is `b <= a`")
-    assertEquals(v("Ranked.antisym"), (PropStatus.Proved, List("PartialOrd.antisymmetric[N]")), "`!=` is not `==`")
+    assertEquals(v("Ranked.irr"), (PropStatus.Proved, List("StrictPartialOrd.irreflexive[N]")))
     assertEquals(v("Ranked.wrong")._1, PropStatus.Open)
-    assertEquals(v("Ranked.strict")._1, PropStatus.Open, "no law relates `<` to `<=`")
+    assertEquals(
+      v("Ranked.strict"),
+      (PropStatus.Proved, List("Eq.symmetric[N]", "PartialOrd.nonStrict[N]", "Ord.total[N]")),
+      "nonStrict relates `<` to `<=`"
+    )
     assertEquals(v("Ranked.gt"), (PropStatus.Proved, Nil), "`a > b` is `b < a` without a law")
 
   test("a bound of PartialOrd has no totality, and a bound of Eq the laws of an equivalence"):
@@ -56,7 +60,14 @@ class LawsSuite extends munit.FunSuite:
   private def statuses(code: String): Map[String, PropStatus] =
     compileCode(code + "fn main() -> () = ()\n").props.map(v => v.name -> v.status).toMap
 
-  private val laws = List("PartialOrd.reflexive", "PartialOrd.transitive", "PartialOrd.antisymmetric", "Ord.total")
+  private val laws = List(
+    "StrictPartialOrd.irreflexive",
+    "StrictPartialOrd.transitive",
+    "PartialOrd.nonStrict",
+    "PartialOrd.congruent",
+    "PartialOrd.congruentRight",
+    "Ord.total"
+  )
 
   /** `T satisfies Ord` with `compare`'s body `body` on `data T: T(n: u8)`, and `more` in the block. */
   private def ord(t: String, body: String, more: String*): String =
@@ -72,13 +83,10 @@ class LawsSuite extends munit.FunSuite:
   test("a declared order's laws are decided: proved, or refuted with a counterexample of data values (E102)"):
     assertEquals(
       errors(rev),
-      List((DiagCode.E102, "prop failed: Rev.PartialOrd.antisymmetric; counterexample: a = Rev(0), b = Rev(1)"))
+      List((DiagCode.E102, "prop failed: Rev.StrictPartialOrd.irreflexive; counterexample: a = Rev(0)"))
     )
     val st = statuses(rev)
-    assertEquals(
-      laws.map(l => st(s"Rev.$l")),
-      List(PropStatus.Proved, PropStatus.Proved, PropStatus.Failed, PropStatus.Proved)
-    )
+    assertEquals(laws.map(l => st(s"Rev.$l")), PropStatus.Failed :: List.fill(5)(PropStatus.Proved))
     assertEquals(errors(up), Nil)
     assertEquals(laws.map(l => statuses(up)(s"Up.$l")).distinct, List(PropStatus.Proved), "a lawful order on one field")
     val prim = ord("Pr", "self.n.compare(other.n)")
@@ -89,25 +97,37 @@ class LawsSuite extends munit.FunSuite:
     )
     assertEquals(errors(reversed), Nil, "a match in the body")
 
-  test("each law refuted on its own: not reflexive, not transitive, not antisymmetric, not total"):
+  test("each law refuted on its own: irreflexive, transitive, nonStrict, congruent, total"):
     def failed(code: String) =
       val found = errors(code)
       assert(found.forall(_._1 == DiagCode.E102), found)
       found.map(_._2.takeWhile(_ != ';'))
-    val le = (t: String, body: String) =>
-      s"data $t:\n    $t(n: u8)\n$t satisfies PartialOrd:\n    fn lt(other: $t) = false\n    fn le(other: $t) = $body\n"
+    val strict = (t: String, body: String) =>
+      s"data $t:\n    $t(n: u8)\n$t satisfies StrictPartialOrd:\n    fn lt(other: $t) = $body\n"
+    assertEquals(failed(strict("I", "self.n <= other.n")), List("prop failed: I.StrictPartialOrd.irreflexive"))
+    val hop = "self.n == 0 && other.n == 1 || self.n == 1 && other.n == 2"
+    assertEquals(failed(strict("H", hop)), List("prop failed: H.StrictPartialOrd.transitive"))
+    val partial = (t: String, eq: String, lt: String, le: String) =>
+      s"data $t:\n    $t(n: u8)\n$t satisfies Eq:\n    fn eq(other: $t) = $eq\n" +
+        s"$t satisfies PartialOrd:\n    fn lt(other: $t) = $lt\n    fn le(other: $t) = $le\n"
+    val same = "self.n == other.n"
     assertEquals(
-      failed(le("A", "self.n < other.n")),
-      List("prop failed: A.PartialOrd.reflexive", "prop failed: A.Ord.total")
+      failed(partial("A", same, "self.n < other.n", "self.n < other.n")),
+      List("prop failed: A.PartialOrd.nonStrict"),
+      "A has no Ord: it declares PartialOrd, and derives no higher tier"
     )
-    val hop = "self.n == other.n || self.n == 0 && other.n == 1 || self.n == 1 && other.n == 2"
-    assertEquals(failed(le("B", hop)), List("prop failed: B.PartialOrd.transitive", "prop failed: B.Ord.total"))
-    assertEquals(failed(le("C", "self.n % 2 <= other.n % 2")), List("prop failed: C.PartialOrd.antisymmetric"))
-    assertEquals(failed(le("D", "self.n == other.n")), List("prop failed: D.Ord.total"), "D derives its Ord")
+    val parity = "self.n % 2 == other.n % 2"
     assertEquals(
-      failed(ord("E", "Order.Greater")),
-      List("prop failed: E.PartialOrd.reflexive", "prop failed: E.Ord.total")
+      failed(partial("C", parity, "self.n < other.n", "self.n < other.n || self == other")),
+      List("prop failed: C.PartialOrd.congruent", "prop failed: C.PartialOrd.congruentRight"),
+      "0 == 2 by parity, 0 < 1 and not 2 < 1"
     )
+    assertEquals(
+      errors(partial("C", parity, "self.n < other.n", "self.n < other.n || self == other")).head._2,
+      "prop failed: C.PartialOrd.congruent; counterexample: a = C(2), b = C(0), c = C(1)"
+    )
+    val apart = "if self.n == other.n: Order.Equal else: Order.Greater"
+    assertEquals(failed(ord("E", apart)), List("prop failed: E.Ord.total"))
 
   test("a law the prover does not decide is E112 until the program writes `assume prop`"):
     val call = "fn pick(a: Opq, b: Opq) -> Order = Order.Equal\n" +
@@ -115,19 +135,25 @@ class LawsSuite extends munit.FunSuite:
     assertEquals(
       errors(call).map(_._1).distinct -> errors(call).size,
       List(DiagCode.E112) -> 4,
-      "a call that returns a data value is outside the fragment"
+      "a call that returns a data value is outside the fragment; congruent holds by the derived =="
     )
     val first = compileCode(call + "fn main() -> () = ()\n").diagnostics.find(_.code == DiagCode.E112).get
-    assert(first.message.startsWith("the prover does not show that `Opq.PartialOrd.reflexive` holds"), first)
+    assert(first.message.startsWith("the prover does not show that `Opq.StrictPartialOrd.irreflexive` holds"), first)
     assert(
-      first.suggestion.exists(_.endsWith("or write `assume prop PartialOrd.reflexive` in the satisfaction")),
+      first.suggestion.exists(_.endsWith("or write `assume prop irreflexive` in the satisfaction")),
       first
     )
-    val assumed = call + laws.map(l => s"    assume prop ${l.split('.').last}\n").mkString
-    assertEquals(errors(assumed), Nil)
-    assertEquals(laws.map(l => statuses(assumed)(s"Opq.$l")).distinct, List(PropStatus.Assumed))
+    val open = laws.filterNot(_.contains("congruent"))
     assertEquals(
-      errors(rev + "    assume prop antisymmetric\n").map(_._1),
+      laws.filter(_.contains("congruent")).map(l => statuses(call)(s"Opq.$l")).distinct,
+      List(PropStatus.Proved),
+      "congruent holds where == is the derived identity"
+    )
+    val assumed = call + open.map(l => s"    assume prop ${l.split('.').last}\n").mkString
+    assertEquals(errors(assumed), Nil)
+    assertEquals(open.map(l => statuses(assumed)(s"Opq.$l")).distinct, List(PropStatus.Assumed))
+    assertEquals(
+      errors(rev + "    assume prop irreflexive\n").map(_._1),
       List(DiagCode.E102),
       "`assume` does not cover a refutation"
     )
@@ -139,8 +165,8 @@ class LawsSuite extends munit.FunSuite:
       errors(up + "    assume prop symmetric\n"),
       List((
         DiagCode.T001,
-        "`assume prop symmetric`: no such law; it discharges PartialOrd.reflexive, PartialOrd.transitive, " +
-          "PartialOrd.antisymmetric, Ord.total"
+        "`assume prop symmetric`: no such law; it discharges StrictPartialOrd.irreflexive, " +
+          "StrictPartialOrd.transitive, PartialOrd.nonStrict, PartialOrd.congruent, PartialOrd.congruentRight, Ord.total"
       ))
     )
     val eq = "data M:\n    M(n: u8)\nM satisfies Eq:\n    fn eq(other: M) = true\n    assume prop total\n"
@@ -150,14 +176,18 @@ class LawsSuite extends munit.FunSuite:
   test("no false premise: a member of another name, lt and le apart, a call outside the fragment, a generic prop"):
     val other = "cap Cmp extends Eq:\n    fn compare(other: Self) -> Order\n" + ord("Two", "Order.Less") +
       "Two satisfies Cmp:\n    fn compare(other: Two) = if self.n < other.n: Order.Less else: if self.n == other.n: Order.Equal else: Order.Greater\n"
-    assertEquals(statuses(other)("Two.PartialOrd.antisymmetric"), PropStatus.Open, "no definition: Cmp's or Ord's?")
+    assertEquals(statuses(other)("Two.StrictPartialOrd.irreflexive"), PropStatus.Open, "no definition: Cmp's or Ord's?")
     val apart = "data L:\n    L(n: u8)\nL satisfies PartialOrd:\n    fn lt(other: L) = true\n" +
       "    fn le(other: L) = self.n <= other.n\ncap P:\n    fn l -> L\n" +
       "    prop strict: forall (a: L, b: L) -> a < b implies a <= b\n"
     assertEquals(
       errors(apart).map(_._2.takeWhile(_ != ';')),
-      List("prop failed: P.strict"),
-      "lt is not read through le"
+      List(
+        "prop failed: P.strict",
+        "prop failed: L.StrictPartialOrd.irreflexive",
+        "prop failed: L.PartialOrd.nonStrict"
+      ),
+      "lt is not read through le; L's own laws fail"
     )
     val generic = ranked("Ord", "prop trans: forall (a: N, b: N, c: N) -> a <= b && b <= c implies a <= c") +
       "fn opq(a: Opq, b: Opq) -> Order = Order.Equal\n" + ord("Opq", "opq(self, other)") +
@@ -206,19 +236,23 @@ class LawsSuite extends munit.FunSuite:
     val opq = "fn opq(a: Opq, b: Opq) -> Order = Order.Equal\n" + ord("Opq", "opq(self, other)") +
       laws.map(l => s"    assume prop ${l.split('.').last}\n").mkString
     val holds = "cap Holds:\n    fn h -> Opq\n" +
-      "    prop trans: forall (a: Opq, b: Opq, c: Opq) -> a <= b && b <= c implies a <= c\n" +
+      "    prop trans: forall (a: Opq, b: Opq, c: Opq) -> a < b && b < c implies a < c\n" +
       "    prop total: forall (a: Opq, b: Opq) -> a <= b || b <= a\n" +
       "    prop wrong: forall (a: Opq, b: Opq) -> a <= b\n"
     val v = verdicts(opq + holds)
-    assertEquals(v("Holds.trans"), (PropStatus.Assumed, List("Opq.PartialOrd.transitive")), "rests on an assumed law")
+    assertEquals(
+      v("Holds.trans"),
+      (PropStatus.Assumed, List("Opq.StrictPartialOrd.transitive")),
+      "rests on an assumed law"
+    )
     assertEquals(v("Holds.total"), (PropStatus.Assumed, List("Opq.Ord.total")))
     assertEquals(v("Holds.wrong")._1, PropStatus.Open, "the laws do not imply it")
     val undecided = opq.replace("    assume prop transitive\n", "") + holds
     assertEquals(statuses(undecided)("Holds.trans"), PropStatus.Open, "an undecided law is no premise")
-    val antisym = "fn f(r: Rev) -> u8 = 0\ncap Anti:\n    fn r -> Rev\n" +
-      "    prop anti: forall (a: Rev, b: Rev) -> a <= b && b <= a implies f(a) == f(b)\n"
-    val anti = compileCode(rev + antisym + "fn main() -> () = ()\n").props.find(_.name == "Anti.anti").get
-    assertEquals((anti.status, anti.premises), (PropStatus.Open, Nil), "a refuted law is no premise")
+    val irr = "cap Irr:\n    fn r -> Rev\n    prop irr: forall (a: Rev) -> !(a < a)\n"
+    val anti = compileCode(rev + irr + "fn main() -> () = ()\n").props.find(_.name == "Irr.irr").get
+    assertEquals(anti.status, PropStatus.Failed, "refuted from Rev.lt#body, not proved from the refuted law")
+    assert(!anti.premises.contains("Rev.StrictPartialOrd.irreflexive"), "a refuted law is no premise")
     val bounded = "data Box:\n    Box(o: Opq)\ncap Boxed:\n    fn b -> Box\n" +
       "    prop w: forall (a: Box, b: Box) -> a <= b || b <= a\n"
     assertEquals(
@@ -227,12 +261,12 @@ class LawsSuite extends munit.FunSuite:
       "a derived order over a declared one: none"
     )
     val upTrans =
-      "cap U:\n    fn u -> Up\n    prop t: forall (a: Up, b: Up, c: Up) -> a <= b && b <= c implies a <= c\n"
+      "cap U:\n    fn u -> Up\n    prop t: forall (a: Up, b: Up, c: Up) -> a < b && b < c implies a < c\n"
     val (st, used) = verdicts(up + upTrans)("U.t")
     assertEquals(st, PropStatus.Proved, "a proved law, or the definitions it was proved from")
-    assert(used.nonEmpty && used.toSet.subsetOf(Set("Up.le#body", "Up.PartialOrd.transitive")), used)
+    assert(used.nonEmpty && used.toSet.subsetOf(Set("Up.lt#body", "Up.StrictPartialOrd.transitive")), used)
     val named = "data Nm:\n    Nm(n: u8)\nNm satisfies PartialOrd:\n    fn lt(other: Nm) = self.n < other.n\n" +
-      "    fn le(other: Nm) = self.n <= other.n\n    prop transitive: forall (a: Nm) -> a <= a\n"
+      "    fn le(other: Nm) = self.n <= other.n\n    prop nonStrict: forall (a: Nm) -> a <= a\n"
     assertEquals(errors(named).map(_._1), List(DiagCode.T003), "a satisfaction's prop may not take a law's name")
 
   test("a declared eq discharges the laws of an equivalence: each refuted on its own, or E112 until assumed"):
@@ -268,7 +302,7 @@ class LawsSuite extends munit.FunSuite:
     val opaque = "fn same(a: Op, b: Op) -> bool = true\n" + eq("Op", "same(self, other)")
     assertEquals(errors(opaque).map(_._1), List.fill(3)(DiagCode.E112))
     val hint = compileCode(opaque + "fn main() -> () = ()\n").diagnostics.head.suggestion
-    assert(hint.exists(_.endsWith("write `assume prop Eq.reflexive` in the satisfaction")), hint)
+    assert(hint.exists(_.endsWith("write `assume prop reflexive` in the satisfaction")), hint)
     val assumed = opaque + "    assume prop reflexive\n    assume prop symmetric\n    assume prop transitive\n"
     assertEquals(errors(assumed), Nil, "in a block of Eq alone, the short names are not ambiguous")
     val both = "fn same(a: Op, b: Op) -> bool = true\n" +
@@ -277,11 +311,11 @@ class LawsSuite extends munit.FunSuite:
     assertEquals(
       errors(both).map(_._1).filter(_ != DiagCode.E112),
       List(DiagCode.E067),
-      "Op discharges the transitive laws of Eq and of PartialOrd"
+      "Op discharges the transitive laws of Eq and of StrictPartialOrd"
     )
     val qualified = both.replace("assume prop transitive", "assume prop Eq.transitive")
     assertEquals(statuses(qualified)("Op.Eq.transitive"), PropStatus.Assumed)
-    assertEquals(statuses(qualified)("Op.PartialOrd.transitive"), PropStatus.Proved, "le is true")
+    assertEquals(statuses(qualified)("Op.StrictPartialOrd.transitive"), PropStatus.Proved, "lt is false")
 
   test("the laws of a declared eq are premises with their status; a refuted one is none"):
     val mod = "data Mod:\n    Mod(n: u8)\nMod satisfies Eq:\n    fn eq(other: Mod) = self.n % 10 == other.n % 10\n"
@@ -310,9 +344,11 @@ class LawsSuite extends munit.FunSuite:
       "    fn compare(other: Rev) -> is Ordering = other.n.compare(self.n)\n"
     assertEquals(errors(rev), Nil, "the coordinator's probe: a correct reversed order")
     val v = verdicts(rev)
-    assert(v.filter(_._1.startsWith("Rev.")).values.forall(_._1 == PropStatus.Proved), v)
+    val own = v.filter(_._1.startsWith("Rev."))
+    assertEquals(own.size, laws.size + 3, "the order's laws and Eq's")
+    assert(own.values.forall(_._1 == PropStatus.Proved), v)
     val wrong = rev.replace("fn le(other: Rev) -> bool = other.n <= self.n", "fn le(other: Rev) -> bool = false")
-    assertEquals(errors(wrong).map(_._2.takeWhile(_ != ';')).head, "prop failed: Rev.PartialOrd.reflexive")
+    assertEquals(errors(wrong).map(_._2.takeWhile(_ != ';')).head, "prop failed: Rev.PartialOrd.nonStrict")
 
   test("a componentwise order under PartialOrd alone: its laws proved, totality none and false"):
     val pair =
@@ -326,8 +362,17 @@ class LawsSuite extends munit.FunSuite:
       List("prop failed: T.total; counterexample: a = P(0, 1), b = P(1, 0)")
     )
     val st = unit.props.map(v => v.name -> v.status).toMap
-    assert(!st.contains("P.Ord.total"), "no Ord, no totality")
-    assert(st.filter(_._1.startsWith("P.")).values.forall(_ == PropStatus.Proved), st)
+    val own = st.filter(_._1.startsWith("P."))
+    assertEquals(
+      own.keySet,
+      (laws.init.map("P." + _) ++ List("reflexive", "symmetric", "transitive").map("P.Eq." + _)).toSet
+    )
+    assert(own.values.forall(_ == PropStatus.Proved), st)
+    assertEquals(
+      errors(pair + "fn f(a: P, b: P) -> Order = a.compare(b)\n").map(_._2).filter(_.contains("satisfy")),
+      List("P does not satisfy Ord"),
+      "no Ord, no compare"
+    )
 
   test("BigDecimal's laws are premises, assumed and trusted from the runtime"):
     val code = "cap D:\n    fn d -> BigDecimal\n" +
@@ -337,9 +382,9 @@ class LawsSuite extends munit.FunSuite:
     assertEquals(unit.diagnostics.filter(_.isError), Nil)
     val v = unit.props.map(p => p.name -> p).toMap
     assertEquals(v("D.t").status, PropStatus.Assumed)
-    assert(v("D.t").premises.contains("BigDecimal.PartialOrd.transitive"), v("D.t").premises)
+    assert(v("D.t").premises.contains("BigDecimal.StrictPartialOrd.transitive"), v("D.t").premises)
     assertEquals(v("D.wrong").status, PropStatus.Open)
-    val law = v("BigDecimal.PartialOrd.transitive")
+    val law = v("BigDecimal.StrictPartialOrd.transitive")
     assertEquals((law.status, law.result), (PropStatus.Assumed, Result.Open(Premises.runtimeReason, 0)))
     assert(!compileCode("fn main() -> () = ()\n").props.exists(_.name.startsWith("BigDecimal.")), "only where named")
     val wrap =
@@ -348,3 +393,25 @@ class LawsSuite extends munit.FunSuite:
     val eq =
       "cap F:\n    fn f -> BigDecimal\n    prop s: forall (a: BigDecimal, b: BigDecimal) -> a == b implies b == a\n"
     assertEquals(verdicts(eq)("F.s")._1, PropStatus.Proved, "its derived Eq: identity, its laws by construction")
+
+  test("three tiers: < asks StrictPartialOrd, <= PartialOrd, compare Ord; a lower tier written derives no higher"):
+    val strict = "data S:\n    S(n: u8)\nS satisfies StrictPartialOrd:\n    fn lt(other: S) = self.n < other.n\n"
+    assertEquals(errors(strict + "fn f(a: S, b: S) -> bool = a < b && b > a\n"), Nil)
+    assertEquals(
+      errors(strict + "fn f(a: S, b: S) -> bool = a <= b\n"),
+      List((DiagCode.T010, "S does not satisfy PartialOrd")),
+      "S's derived Eq does not lift its written lt to PartialOrd"
+    )
+    assertEquals(errors(strict + "fn f(a: S, b: S) -> Order = a.compare(b)\n").map(_._1), List(DiagCode.T010))
+    val st = statuses(strict)
+    assertEquals(st.keySet.filter(_.startsWith("S.")), laws.take(2).map("S." + _).toSet, "S discharges two laws")
+    val bound = "fn g(a: N is StrictPartialOrd, b: N) -> bool = a <= b\n"
+    assertEquals(errors(bound).map(_._1), List(DiagCode.T022))
+    val all = "fn h(a: N is Ord, b: N) -> bool = a < b && a <= b\n" +
+      "fn i(a: u8, b: String, c: String) -> bool = h(a, a) && b < c && b <= c && b.compare(c).fold(() -> true, () -> false, () -> false)\n"
+    assertEquals(errors(all), Nil, "integers and String keep all three tiers")
+
+  test("a written PartialOrd beside a bare `satisfies Ord` derives no compare: it must be written"):
+    val code = "data Q:\n    Q(x: u8, y: u8)\nQ satisfies PartialOrd:\n    fn lt(other: Q) = self.y < other.y\n" +
+      "    fn le(other: Q) = self.y <= other.y\nQ satisfies Ord\n"
+    assertEquals(errors(code).map(_._2), List("Q does not satisfy Ord: missing compare"))

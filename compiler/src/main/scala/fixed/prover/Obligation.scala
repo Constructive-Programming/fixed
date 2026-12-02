@@ -120,8 +120,8 @@ final case class DataVariant(name: String, fields: List[(String, Sort)])
 /** A proof obligation: for every value of `vars` in its sort's range, the `hypotheses` imply the `goal`. `data` gives
   * the shape of every data sort the obligation mentions, by spelling; a premise (`Formula.All`) is a hypothesis.
   * `free`: every value of its data sorts is one a program can build (no invariant restricts one), so a counterexample
-  * of data values may be confirmed (`Witness`); `defined`: the functions the hypotheses define by the program's own
-  * bodies (`T.Le`), which that confirmation evaluates.
+  * of data values may be confirmed (`Witness`); `definitions`: the hypotheses that define a function by the program's
+  * own body (`T.Le`), which that confirmation evaluates; a law of the same shape (`nonStrict`) is none.
   */
 final case class Obligation(
     vars: List[(String, Sort)],
@@ -129,7 +129,7 @@ final case class Obligation(
     goal: Formula,
     data: List[DataSort] = Nil,
     free: Boolean = false,
-    defined: Set[String] = Set.empty
+    definitions: List[Formula] = Nil
 ):
 
   /** The variant `v` of the data sort `d`, by its shape. */

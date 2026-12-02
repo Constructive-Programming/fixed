@@ -132,15 +132,21 @@ cap Eq:
     prop symmetric: forall (a: Self, b: Self) -> a == b implies b == a
     prop transitive: forall (a: Self, b: Self, c: Self) -> a == b && b == c implies a == c
 
-// The ladder of equality and order (spec/stdlib.md §4.7, §4.8): `<` and `<=` are `lt` and `le`,
-// `>` and `>=` the same with the operands swapped. The laws are props of the capability: a data type
-// that declares its order discharges them, and the prover uses them as premises where a bound has them.
-cap PartialOrd extends Eq:
+// The ladder of order (spec/stdlib.md §4.8), three tiers: `<` and `>` ask for `StrictPartialOrd`,
+// which needs no `Eq`; `<=` and `>=` for `PartialOrd`; `compare` for `Ord`. `>` and `>=` are `lt`
+// and `le` with the operands swapped. The laws are props of the capability: a data type that declares
+// its order discharges them, and the prover uses them as premises where a bound has them. No law below
+// `Ord` forces totality.
+cap StrictPartialOrd:
     fn lt(other: Self) -> bool
+    prop irreflexive: forall (a: Self) -> !(a < a)
+    prop transitive: forall (a: Self, b: Self, c: Self) -> a < b && b < c implies a < c
+
+cap PartialOrd extends StrictPartialOrd + Eq:
     fn le(other: Self) -> bool
-    prop reflexive: forall (a: Self) -> a <= a
-    prop transitive: forall (a: Self, b: Self, c: Self) -> a <= b && b <= c implies a <= c
-    prop antisymmetric: forall (a: Self, b: Self) -> a <= b && b <= a implies a == b
+    prop nonStrict: forall (a: Self, b: Self) -> (a <= b) == (a < b || a == b)
+    prop congruent: forall (a: Self, b: Self, c: Self) -> a == b && b < c implies a < c
+    prop congruentRight: forall (a: Self, b: Self, c: Self) -> a == b && c < a implies c < b
 
 // Equal values give equal results and perform the same effects under every function (spec/stdlib.md
 // §4.7.a): derived where `Eq` is derived and every field type is `Substitutive`; a type that declares

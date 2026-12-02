@@ -43,7 +43,7 @@ private[prover] object Witness:
     * the budget or [[maxCases]], or where the obligation binds an opaque value.
     */
   def search(ob: Obligation, budget: Long): Option[Result] =
-    val defs = definitions(ob.hypotheses, ob.defined)
+    val defs = definitions(ob.definitions)
     val conditions = ob.hypotheses.filter {
       case _: Formula.All => false
       case _              => true
@@ -64,11 +64,9 @@ private[prover] object Witness:
   private def counter(ob: Obligation, conditions: List[Formula], eval: Eval, env: Map[String, Value]): Boolean =
     conditions.forall(eval.formula(_, env, fuel).contains(true)) && eval.formula(ob.goal, env, fuel).contains(false)
 
-  /** The definitions among `hypotheses` of the functions `defined`, by function and arity; one defined twice has
-    * none.
-    */
-  private def definitions(hypotheses: List[Formula], defined: Set[String]): Map[(String, Int), Definition] =
-    hypotheses.flatMap(definition).filter(d => defined(d._1._1)).groupBy(_._1).collect {
+  /** The functions `formulas` define (the program's own bodies), by function and arity; one defined twice has none. */
+  private def definitions(formulas: List[Formula]): Map[(String, Int), Definition] =
+    formulas.flatMap(definition).groupBy(_._1).collect {
       case (k, List((_, d))) => k -> d
     }
 

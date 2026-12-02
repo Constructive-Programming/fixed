@@ -200,7 +200,7 @@ object Members:
     * (`Typer.requireBound`, which for `Clone` gives the hint of `notCloned`). On an abstract receiver they are
     * not found, and [[lackedBound]] names the bound it lacks.
     */
-  private val autoDerived = List("Show", "Eq", "PartialOrd", "Ord", "Clone")
+  private val autoDerived = List("Show", "Eq", "StrictPartialOrd", "PartialOrd", "Ord", "Clone")
 
   /** A value of type `t` is used through a witness and its bound set only (a type parameter, or an
     * anonymous `is ...` bound), so it has no auto-derived member (P6 D10, `spec/type_system.md` Rule 5.1.3).

@@ -1,8 +1,7 @@
 // A satisfaction of `PartialOrd` alone (spec/stdlib.md §4.8): its written `lt` and `le` are `<` and
 // `<=`, and `>` and `>=` are them with the operands swapped, directly and through a table of a type
 // parameter bounded by `PartialOrd`. `Grid` orders points componentwise, a partial order: neither of
-// (1, 2) and (2, 1) is below the other. `Odd` writes `compare` and an `lt` that disagrees with it:
-// `<` runs the written `lt`, `<=` the one `compare` gives.
+// (1, 2) and (2, 1) is below the other. `Odd` writes `compare` alone: `<` and `<=` are read from it.
 use std.io.Console
 
 data Grid:
@@ -20,7 +19,6 @@ data Odd:
 
 Odd satisfies Ord:
     fn compare(other: Odd) = self.n.compare(other.n)
-    fn lt(other: Odd) = false
 
 fn below(a: T is PartialOrd, b: T) -> bool = a < b
 

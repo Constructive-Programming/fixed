@@ -202,8 +202,8 @@ class TotalitySuite extends munit.FunSuite:
     val structural = compileCode(loop.replace("l > self", "self > l")).diagnostics.filter(_.isError)
     assertEquals(
       structural.map(_.message).headOption,
-      Some("prop failed: T.PartialOrd.reflexive; counterexample: a = N(Leaf)"),
-      "the call is structural; the order is not reflexive (Rule S4.8.a)"
+      Some("prop failed: T.PartialOrd.nonStrict; counterexample: a = Leaf, b = N(Leaf)"),
+      "the call is structural; the order breaks a law (Rule S4.8.a)"
     )
     assert(!structural.exists(d => d.code == DiagCode.T027 || d.code == DiagCode.T028), structural)
 

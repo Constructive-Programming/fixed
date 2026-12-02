@@ -122,7 +122,9 @@ fn sort(collection: C is Sequencing + Sized of (A is Ord)) -> C is Sorted =
 
 ## Laws of equality and order
 
-`Eq`, `PartialOrd` and `Ord` carry their laws as props:
+`Eq` and the three tiers of order, `StrictPartialOrd` (`<`, `>`),
+`PartialOrd` (`<=`, `>=`) and `Ord` (`compare`), carry their laws as
+props:
 
 ```fixed
 cap Eq:
@@ -131,12 +133,16 @@ cap Eq:
     prop symmetric: forall (a: Self, b: Self) -> a == b implies b == a
     prop transitive: forall (a: Self, b: Self, c: Self) -> a == b && b == c implies a == c
 
-cap PartialOrd extends Eq:
+cap StrictPartialOrd:
     fn lt(other: Self) -> bool
+    prop irreflexive: forall (a: Self) -> !(a < a)
+    prop transitive: forall (a: Self, b: Self, c: Self) -> a < b && b < c implies a < c
+
+cap PartialOrd extends StrictPartialOrd + Eq:
     fn le(other: Self) -> bool
-    prop reflexive: forall (a: Self) -> a <= a
-    prop transitive: forall (a: Self, b: Self, c: Self) -> a <= b && b <= c implies a <= c
-    prop antisymmetric: forall (a: Self, b: Self) -> a <= b && b <= a implies a == b
+    prop nonStrict: forall (a: Self, b: Self) -> (a <= b) == (a < b || a == b)
+    prop congruent: forall (a: Self, b: Self, c: Self) -> a == b && b < c implies a < c
+    prop congruentRight: forall (a: Self, b: Self, c: Self) -> a == b && c < a implies c < b
 
 cap Ord extends PartialOrd:
     fn compare(other: Self) -> is Ordering
@@ -145,13 +151,19 @@ cap Ord extends PartialOrd:
 
 **Built.** Where a prop speaks of a type parameter bounded by `Ord`,
 the prover uses the laws as premises, so this prop is proved and
-rests on `PartialOrd.transitive[N]`:
+rests on `StrictPartialOrd.transitive[N]`:
 
 ```fixed
 cap Ranked of (N is Ord):
     fn rank -> N
-    prop trans: forall (a: N, b: N, c: N) -> a <= b && b <= c implies a <= c
+    prop trans: forall (a: N, b: N, c: N) -> a < b && b < c implies a < c
 ```
+
+The reflexivity, antisymmetry and transitivity of `<=` are not laws of
+their own: the prover derives them from these. No law below `Ord`
+forces totality, so a componentwise order on a pair is a `PartialOrd`
+whose laws are all proved, while `a <= b || b <= a` is refuted at
+`P(0, 1)` and `P(1, 0)`.
 
 Each satisfaction discharges the laws once. A data type that writes
 its own `compare` gets them as props of its own (`Rev.Ord.total`),
@@ -165,12 +177,12 @@ Rev satisfies Ord:
     fn compare(other: Rev) = Order.Less
 ```
 
-is `error[E102]: prop failed: Rev.PartialOrd.antisymmetric;
-counterexample: a = Rev(0), b = Rev(1)`. A law the prover can neither
+is `error[E102]: prop failed: Rev.StrictPartialOrd.irreflexive;
+counterexample: a = Rev(0)`. A law the prover can neither
 prove nor refute is `error[E112]` until the satisfaction writes
-`assume prop transitive` for it (`assume prop PartialOrd.transitive`
-where the type discharges the laws of `Eq` too, whose `reflexive` and
-`transitive` have the same names). A written `eq` discharges the laws
+`assume prop transitive` for it (`assume prop StrictPartialOrd.transitive`
+where the type discharges the laws of `Eq` too, whose `transitive` has
+the same name). A written `eq` discharges the laws
 of `Eq` the same way: `fn eq(other: Odd) = self.n < other.n` is
 refuted as neither reflexive nor symmetric. Once proved or assumed, the laws
 of `Rev` are premises of a prop whose `Self` or binder is a `Rev`, and a
@@ -180,7 +192,9 @@ A type that writes its own `eq` derives no order, nor does a type
 with such a field: an order stands beside the `==` it was written
 for. `a < b` on it is `error[T010]`, with the hint to write its
 `PartialOrd` or `Ord`
-([`stdlib.md`](../stdlib.md) §4.8).
+([`stdlib.md`](../stdlib.md) §4.8). A type that writes `lt` alone, in
+`satisfies StrictPartialOrd`, has `<` and `>` and no `<=`: its derived
+`le` and `compare` would not be its `lt`'s.
 
 The laws of `BigDecimal`'s order, which the runtime computes, are
 premises too, recorded `assumed` with the runtime as their reason

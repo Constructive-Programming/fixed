@@ -71,7 +71,7 @@ object Substitution:
     */
   private def ordered(s: TyperState, data: SymbolId, at: Span): Option[Diagnostic] =
     val name = s.symbols(data).name
-    Option.when(has(s, data, "PartialOrd"))(
+    Option.when(has(s, data, "StrictPartialOrd"))(
       Diagnostic(
         Severity.Error,
         DiagCode.E109,

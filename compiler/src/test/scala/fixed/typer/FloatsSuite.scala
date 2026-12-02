@@ -20,7 +20,7 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
         (DiagCode.T010, "`==` on f64: f64 does not satisfy Eq"),
         (DiagCode.T010, "`>=` on f32: f32 does not satisfy PartialOrd"),
         (DiagCode.T010, "`!=` on f64: f64 does not satisfy Eq"),
-        (DiagCode.T010, "`<` on f64: f64 does not satisfy PartialOrd")
+        (DiagCode.T010, "`<` on f64: f64 does not satisfy StrictPartialOrd")
       )
     )
     assert(ds.forall(_.suggestion.exists(h => h.contains("ieeeEq") && h.contains("ordered()"))), ds)

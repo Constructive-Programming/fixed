@@ -374,8 +374,13 @@ object Typer:
         val (s1, l) = typedExpr(s, t.lhs, Proto.Wildcard)
         val (s2, _) = typedExpr(s1, t.rhs, Proto.ExpectedType(l))
 
-        /** `==` and `!=` are `Eq.eq`; `<`, `<=`, `>` and `>=` are `PartialOrd`'s (`spec/stdlib.md` §4.7, §4.8). */
-        val cap = s2.symbols.prelude.get(if t.op == Eq || t.op == Neq then "Eq" else "PartialOrd")
+        /** `==` and `!=` are `Eq.eq`; `<` and `>` are `StrictPartialOrd`'s, `<=` and `>=` `PartialOrd`'s (`spec/stdlib.md`
+          * §4.7, §4.8).
+          */
+        val cap = s2.symbols.prelude.get(t.op match
+          case Eq | Neq => "Eq"
+          case Lt | Gt  => "StrictPartialOrd"
+          case _        => "PartialOrd")
         s2.unifier.resolve(l) match
           case Type.PrimType(f @ ("f32" | "f64")) => (Floats.byName(s2, t, f, cap.fold("Eq")(s2.symbols(_).name)), bool)
           case _ => (cap.fold(s2)(c => requireBound(s2, BoundCheck(l, c, t.op.symbol, t.span, ctx.owner))), bool)

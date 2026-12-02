@@ -71,10 +71,10 @@ object ReadSites:
     case fixed.core.Type.ArrowType(_, _, fx) => fx.effects.nonEmpty
     case _                                   => false
 
-  /** Whether `m` is the type's `eq` in a block of `Eq`, `PartialOrd` or `Ord`: what `==` runs. */
+  /** Whether `m` is the type's `eq` in a block of `Eq` or an order: what `==` runs. */
   private def eqOf(s: TyperState, d: Trees.SatisfiesDecl, m: Trees.FnLike, name: String): Boolean =
     d.typeName == name && m.name == "eq" &&
-      Merges.capOf(s, d).exists(c => Set("Eq", "PartialOrd", "Ord")(s.symbols.preludeName(c)))
+      Merges.capOf(s, d).exists(c => Set("Eq", "StrictPartialOrd", "PartialOrd", "Ord")(s.symbols.preludeName(c)))
 
   /** `names` without those a binder of `body` (a pattern, a lambda's or a nested function's parameter) takes. */
   private def shadowed(names: Set[String], body: Tree): Set[String] =

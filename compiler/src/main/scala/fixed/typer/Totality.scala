@@ -300,10 +300,10 @@ object Totality:
         case b @ Trees.BinOp(op, lhs, rhs, _) =>
           import Trees.BinOperator.*
 
-          /** A comparison is `PartialOrd`'s member, which a satisfaction of `Ord` takes from `compare`. */
+          /** A comparison is `StrictPartialOrd`'s or `PartialOrd`'s member, which a satisfaction of `Ord` takes from `compare`. */
           val name = op match
             case Eq | Neq => List("Eq" -> "eq")
-            case Lt | Gt  => List("PartialOrd" -> "lt", "Ord" -> "compare")
+            case Lt | Gt  => List("StrictPartialOrd" -> "lt", "Ord" -> "compare")
             case Le | Ge  => List("PartialOrd" -> "le", "Ord" -> "compare")
             case _        => Nil
 

@@ -135,7 +135,7 @@ object TyperPhase extends Phase:
     val own = items.collect { case d: Trees.SatisfiesDecl if withBody(symbols)(d) => Merges.named(symbols, d.typeName) }
     (own ++ prelude.filter(withBody(inPrelude)).map(d => Merges.named(inPrelude, d.typeName))).toSet
 
-  /** The prelude's capabilities with props: the laws of `PartialOrd` and `Ord` (`spec/stdlib.md` §4.8), typed in every
+  /** The prelude's capabilities with props: the laws of `Eq` and the order (`spec/stdlib.md` §4.7, §4.8), typed in every
     * unit, since the prover offers them as premises (`spec/properties.md` Rule P7.2).
     */
   lazy val preludeLaws: List[Trees.CapDecl] =

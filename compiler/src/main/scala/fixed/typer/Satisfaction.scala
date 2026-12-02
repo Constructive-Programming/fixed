@@ -30,7 +30,7 @@ object Satisfaction:
   private val fieldDerived = Set("Show", "Eq", "Clone", "Ord", "Substitutive")
 
   /** The capabilities `Rule 7.4` derives from fields without a request. */
-  val fromFields = Set("Show", "Eq", "PartialOrd", "Ord")
+  val fromFields = Set("Show", "Eq", "StrictPartialOrd", "PartialOrd", "Ord")
 
   /** `Clone` is derived only on request: a data type has it only through `T satisfies Clone`. */
   def onRequest(s: TyperState, cap: SymbolId): Boolean = s.symbols.preludeName(cap) == "Clone"
@@ -275,7 +275,7 @@ object Satisfaction:
   /** Data type `data` provides capability member `m` without a body: the derived `fold` (Rule
     * 7.4.a), for a `fold` that takes one function per variant; the accessor of a single-variant
     * data type's field (Rule 7.4.d), for a parameterless member whose result type the field has; a
-    * member of `Functor`, `Show`, `Eq`, `Clone`, `PartialOrd` or `Ord` when Rule 7.4 derives that capability.
+    * member of `Functor`, `Show`, `Eq`, `Clone` or an order when Rule 7.4 derives that capability.
     */
   def derives(s: TyperState, data: SymbolId, m: Denotation): Boolean =
     val variants = s.symbols.variantsOf(data).toList
@@ -318,8 +318,15 @@ object Satisfaction:
       case "Folding" => variants.nonEmpty
       case "Functor" => Members.functor(s.symbols, data)
 
+      /** A type that declares a lower tier of its order apart from `Ord` derives no `compare`, nor a `PartialOrd` it
+        * does not declare (`spec/stdlib.md` §4.8): the derived `le` and `compare` would not be its `lt`'s.
+        */
+      case "PartialOrd" | "Ord"
+          if lowerTier(s, data) && (capName == "Ord" || !declared(s, Type.TypeRef(data, Nil), cap)) =>
+        false
+
       /** The derived `lt` and `le` are the derived `compare`'s (Rule 7.4). */
-      case "PartialOrd" => s.symbols.prelude.get("Ord").exists(derived(s, t, _, assumed))
+      case "StrictPartialOrd" | "PartialOrd" => s.symbols.prelude.get("Ord").exists(derived(s, t, _, assumed))
 
       /** Only where `Eq` is derived too (`spec/stdlib.md` §4.7.a, §4.8): an order stands beside the `==` it is
         * written for.
@@ -332,7 +339,17 @@ object Satisfaction:
         }
       case _ => false
 
-  /** Why `t` lacks the order `cap` (`PartialOrd` or `Ord`, `spec/stdlib.md` §4.8): a data type in it, itself, an
+  /** Whether `data` declares `StrictPartialOrd` or `PartialOrd` through a capability that does not reach `Ord`: it
+    * writes its `lt` (and `le`) itself.
+    */
+  private def lowerTier(s: TyperState, data: SymbolId): Boolean =
+    val Seq(strict, ord) = Seq("StrictPartialOrd", "Ord").map(s.symbols.prelude.get(_).fold(-1)(_.toInt))
+    s.symbols.satisfactionsOf(Type.TypeRef(data, Nil)).exists {
+      case Type.CapRef(c, _) => s.members.closure(c).contains(strict) && !s.members.closure(c).contains(ord)
+      case _                 => false
+    }
+
+  /** Why `t` lacks the order `cap` (`StrictPartialOrd`, `PartialOrd` or `Ord`, `spec/stdlib.md` §4.8): a data type in it, itself, an
     * argument or a field at any depth (a function's types aside), declares its `Eq` and writes no `cap`, so derives none.
     */
   def noOrder(s: TyperState, t: Type, cap: SymbolId): Option[String] =
@@ -347,9 +364,9 @@ object Satisfaction:
         reach(args ++ fields(d) ++ rest, seen + d)
       case other :: rest => reach(other.children ++ rest, seen)
     val order = s.symbols.preludeName(cap)
-    Option.when(order == "PartialOrd" || order == "Ord")(reach(List(t), Set.empty)).flatten.map { d =>
+    Option.when(Set("StrictPartialOrd", "PartialOrd", "Ord")(order))(reach(List(t), Set.empty)).flatten.map { d =>
       val name = s.symbols(d).name
-      val written = (if order == "Ord" then Nil else List("PartialOrd")) :+ "Ord"
+      val written = List("StrictPartialOrd", "PartialOrd", "Ord").dropWhile(_ != order)
       s"$name declares its `Eq`, so it derives no order: write " +
         written.map(c => s"`$name satisfies $c`").mkString(" or ")
     }

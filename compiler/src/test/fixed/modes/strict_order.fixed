@@ -1,0 +1,23 @@
+// The lowest tier of order (spec/stdlib.md §4.8): `S` writes `lt` alone, in a satisfaction of
+// `StrictPartialOrd`, and has `<` and `>` and no `<=`. `below` and `above` take any type with
+// `StrictPartialOrd` and run `<` and `>` through its table: on `S`, on `u64` and on `String`, which
+// hold every tier.
+use std.io.Console
+
+data S:
+    S(n: u64)
+
+S satisfies StrictPartialOrd:
+    fn lt(other: S) = self.n > other.n
+
+fn below(a: T is StrictPartialOrd, b: T) -> bool = a < b
+
+fn above(a: T is StrictPartialOrd, b: T) -> bool = a > b
+
+fn main() -> () with Console =
+    Console.printLine((S.S(2) < S.S(1)).show())
+    Console.printLine((S.S(2) > S.S(1)).show())
+    Console.printLine(below(S.S(5), S.S(3)).show())
+    Console.printLine(above(S.S(5), S.S(3)).show())
+    Console.printLine(below(3, 5).show())
+    Console.printLine(above("a", "b").show())

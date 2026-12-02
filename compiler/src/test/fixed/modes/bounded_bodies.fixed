@@ -28,9 +28,11 @@ Pair satisfies Eq:
 
 Pair satisfies Ord:
     fn compare(other: Pair of (A, B)) = other.a.compare(self.a)
-    assume prop PartialOrd.reflexive
-    assume prop PartialOrd.transitive
-    assume prop antisymmetric
+    assume prop irreflexive
+    assume prop StrictPartialOrd.transitive
+    assume prop nonStrict
+    assume prop congruent
+    assume prop congruentRight
     assume prop total
 
 data Rev of (A is Ord):
@@ -38,9 +40,11 @@ data Rev of (A is Ord):
 
 Rev satisfies Ord:
     fn compare(other: Rev of A) = other.v.compare(self.v)
-    assume prop reflexive
+    assume prop irreflexive
     assume prop transitive
-    assume prop antisymmetric
+    assume prop nonStrict
+    assume prop congruent
+    assume prop congruentRight
     assume prop total
 
 fn say(x: T is Show) -> String = x.show()

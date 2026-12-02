@@ -65,10 +65,13 @@ private[prover] object Premises:
         case _ => None
     }
 
-  /** Whether `d` satisfies a capability that reaches `Eq` (`Ord`, a program's capability that extends it). */
-  private def reachesEq(unit: CompilationUnit, d: Trees.SatisfiesDecl): Boolean =
-    unit.typing.zip(unit.symbols.prelude.get("Eq")).exists((s, eq) =>
-      fixed.typer.Merges.capOf(s, d).exists(c => s.members.closure(c).contains(eq.toInt))
+  /** Whether `d` satisfies a capability that reaches `Eq` or `StrictPartialOrd` (`Ord`, a program's capability that
+    * extends one).
+    */
+  private def reachesLaws(unit: CompilationUnit, d: Trees.SatisfiesDecl): Boolean =
+    val roots = List("Eq", "StrictPartialOrd").flatMap(unit.symbols.prelude.get)
+    unit.typing.exists(s =>
+      fixed.typer.Merges.capOf(s, d).exists(c => roots.exists(r => s.members.closure(c).contains(r.toInt)))
     )
 
   /** The definitions of the written `eq`, `lt` and `le` of each data type among `p`'s `Self` and binders
@@ -82,7 +85,7 @@ private[prover] object Premises:
     * P7.2; `spec/stdlib.md` §4.8): `forall (self: T, other: T) -> (self == other) == <the body>` for its written
     * `eq`, and the same for `<` and `<=` by its written `lt` and `le`, or, where it writes none of these, by its
     * written `compare` read as `Less` and as not `Greater` (`PropBody.bodyDefinition`). A body is given only where the
-    * type writes one member of that name, in a block of the prelude's capability that declares it (`Eq`; `PartialOrd`
+    * type writes one member of that name, in a block of the prelude's capability that declares it (`Eq`; `StrictPartialOrd`, `PartialOrd`
     * or `Ord` for `lt` and `le`; `Ord`): with another member of the name (a capability's own, or a restated one with a second body)
     * it is not known to be the operator's. Only a body in the fragment: true, since it is what the operator runs and
     * its row is empty.
@@ -102,7 +105,7 @@ private[prover] object Premises:
   private def bodies(unit: CompilationUnit, typeName: String, sort: Sort)
       : List[(String, Trees.InstanceMethod, Formula)] =
     val written =
-      unit.items.collect { case d: Trees.SatisfiesDecl if d.typeName == typeName && reachesEq(unit, d) => d }
+      unit.items.collect { case d: Trees.SatisfiesDecl if d.typeName == typeName && reachesLaws(unit, d) => d }
         .flatMap(d => d.mappings.collect { case f: Trees.InstanceMethod if f.body.isDefined => (d, f) })
     def one(member: String, caps: String*) = written.filter(_._2.name == member) match
       case List((d, f))
@@ -110,7 +113,8 @@ private[prover] object Premises:
         Some(f)
       case _ => None
     def order(member: String, op: CmpOp) =
-      val g = if written.exists(_._2.name == member) then one(member, "PartialOrd", "Ord") else one("compare", "Ord")
+      val g = if written.exists(_._2.name == member) then one(member, "StrictPartialOrd", "PartialOrd", "Ord")
+      else one("compare", "Ord")
       g.map(f => (member, f, PropBody.bodyDefinition(unit, f, sort, op)))
     val all = one("eq", "Eq").map(f => ("eq", f, PropBody.bodyDefinition(unit, f, sort, CmpOp.Eq))).toList ++
       order("lt", CmpOp.Lt) ++ order("le", CmpOp.Le)
@@ -137,7 +141,7 @@ private[prover] object Premises:
       defines: Option[String] = None
   )
 
-  /** The laws of the prelude's capabilities (`PartialOrd`, `Ord`, `spec/stdlib.md` §4.8), each with `Self` its
+  /** The laws of the prelude's capabilities (`Eq`, `StrictPartialOrd`, `PartialOrd`, `Ord`, `spec/stdlib.md` §4.8), each with `Self` its
     * capability's bound, as the typer typed them.
     */
   private def lawHomes(unit: CompilationUnit): List[Home] =
@@ -165,7 +169,7 @@ private[prover] object Premises:
       case f: Trees.InstanceMethod => f.body.isDefined && members(f.name)
       case _                       => false
     }
-    unit.items.collect { case d: Trees.SatisfiesDecl if writes(d) && reachesEq(unit, d) => d }
+    unit.items.collect { case d: Trees.SatisfiesDecl if writes(d) && reachesLaws(unit, d) => d }
       .flatMap(d => unit.symbols.dataNamed(d.typeName).map(_ -> d)).distinctBy(_._1)
 
   /** Whether the order of `t` rests on a declared one: a data type it names, at any depth of its arguments and fields,
@@ -180,7 +184,7 @@ private[prover] object Premises:
     case _               => false
 
   /** The laws each data type of `unit` with a declared `eq`, `lt`, `le` or `compare` discharges (`spec/stdlib.md`
-    * §4.7, Rule S4.8.a): a home `T.Eq`, `T.PartialOrd` or `T.Ord` per capability it satisfies (`Eq` where it declares
+    * §4.7, Rule S4.8.a): a home `T.Eq`, `T.StrictPartialOrd`, `T.PartialOrd` or `T.Ord` per capability it satisfies (`Eq` where it declares
     * its `eq`), whose props are the laws read with `Self` as `T`, at the first such `satisfies` block. A law is
     * `assumed` only where a satisfaction of `T` writes `assume prop <law>`, reported there; the prover decides every
     * other one, and the compiler never assumes one.
@@ -217,10 +221,10 @@ private[prover] object Premises:
     written.toMap
 
   /** The laws of the bounds of `p`'s `Self` and binders as premises (`spec/properties.md` Rule P7.2): for each such
-    * type that satisfies `PartialOrd` or `Ord` and has no `eq`, `lt`, `le` or `compare` of its own (a type parameter, a
+    * type that satisfies an order and has no `eq`, `lt`, `le` or `compare` of its own (a type parameter, a
     * bound, a data type whose order is derived), the laws read with `Self` as that type, named after it, `proved`. A
     * data type with a declared one discharges its laws as props of its own ([[discharges]]) and offers those, by their
-    * names (`T.PartialOrd.transitive`), with the status each has ([[declaredLaws]]), and so does a type whose order
+    * names (`T.StrictPartialOrd.transitive`), with the status each has ([[declaredLaws]]), and so does a type whose order
     * the runtime provides ([[trusted]]); a type whose derived order rests on such a type offers none.
     */
   private def laws(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
@@ -312,7 +316,7 @@ private[prover] object Premises:
     ).toSet
 
   /** The laws of each type whose order the runtime provides, where a prop of `unit` names the type: a home
-    * `BigDecimal.PartialOrd` or `BigDecimal.Ord` whose laws are `assumed`, the reason naming the runtime, and never sent
+    * `BigDecimal.StrictPartialOrd`, `BigDecimal.PartialOrd` or `BigDecimal.Ord` whose laws are `assumed`, the reason naming the runtime, and never sent
     * to the prover, which does not see the runtime's `compare` (`spec/stdlib.md` Rule S4.15.d).
     */
   def trusted(unit: CompilationUnit): List[Home] =

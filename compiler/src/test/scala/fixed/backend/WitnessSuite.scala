@@ -517,7 +517,9 @@ class WitnessSuite extends munit.FunSuite:
         List("Add", "Sub", "Mul", "Negate", "Div").map("saturating" + _) ++
         List("Add", "Sub", "Mul", "Negate", "Div", "Rem").map("checked" + _)
     )
-    assertEquals(order("Ord"), List("compare", "lt", "le", "eq"))
+    assertEquals(order("Ord"), List("compare", "le", "lt", "eq"))
+    assertEquals(order("PartialOrd"), List("le", "lt", "eq"))
+    assertEquals(order("StrictPartialOrd"), List("lt"))
     assertEquals(order("Optional"), List("some", "none", "fold", "map", "foldRight", "find"))
     assertEquals(order("Folding"), List("fold", "foldRight", "find"))
     assertEquals(order("Show"), List("show"))

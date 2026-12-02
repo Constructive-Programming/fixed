@@ -4,6 +4,8 @@
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
 **Last revised:** 2026-12-01
 
+**Changes from v0.5.18, second part.** §4.3, Rule 5.1.3: `<` and `>` are members of `StrictPartialOrd`, `<=` and `>=` of `PartialOrd` (`spec/stdlib.md` §4.8, three tiers); `T is StrictPartialOrd` is the bound `<` needs.
+
 **Changes from v0.5.18.** Rule 6.2.g: the merge item requires a `Substitutive` result type (`spec/stdlib.md` §4.7.a), which replaces the stand-in.
 
 **Changes from v0.5.17.** §4.3, Rule 5.1.3: the comparison operators are members of `PartialOrd` (`spec/stdlib.md` §4.8, the ladder of equality and order); `T is PartialOrd` is the bound `<` needs.
@@ -180,7 +182,7 @@ error[T022]: `show` needs the bound std.prelude.Show on T
 **Rule 4.3.g (Syntax means the prelude).** There is no rebindable syntax. Whatever is in scope:
 
 - a list literal is built through `std.prelude.Sequencing` (Rule 5.10); a string literal is a `String`, a character literal a `char`, `true` and `false` are `bool`, a tuple is the prelude's tuple, `()` is the unit, and an integer or float literal takes a primitive type or goes through `std.prelude.Numeric`'s `fromI64` (Rule 5.7);
-- `==` and `!=` call `std.prelude.Eq`; `<`, `<=`, `>` and `>=` call `std.prelude.PartialOrd`, which a satisfaction of `std.prelude.Ord` takes from its `compare` and `std.prelude.Ordering` (`spec/stdlib.md` §4.8); `+`, `-`, `*`, `/`, `%` and prefix `-` call `std.prelude.Numeric`; prefix `!` calls `std.prelude.Boolean` (`spec/stdlib.md` §4.5–§4.9); arithmetic performs `std.prelude.Overflow` and `std.prelude.DivideByZero` (`spec/effects.md` Rule E3.6);
+- `==` and `!=` call `std.prelude.Eq`; `<` and `>` call `std.prelude.StrictPartialOrd`, `<=` and `>=` `std.prelude.PartialOrd`, which a satisfaction of `std.prelude.Ord` takes from its `compare` and `std.prelude.Ordering` (`spec/stdlib.md` §4.8); `+`, `-`, `*`, `/`, `%` and prefix `-` call `std.prelude.Numeric`; prefix `!` calls `std.prelude.Boolean` (`spec/stdlib.md` §4.5–§4.9); arithmetic performs `std.prelude.Overflow` and `std.prelude.DivideByZero` (`spec/effects.md` Rule E3.6);
 - the built-in `show` of the primitive types is `std.prelude.Show`, and the derivation rules (§7.4; `spec/stdlib.md` §4.7, §4.8, §4.10, §4.11) derive the prelude's capabilities (`Folding`, `Functor`, `Show`, `Eq`, `Ord`, `Clone`) and nothing else;
 - the diagnostic sinks are the prelude's `inspect` and `trace` (`spec/diagnostics.md` Rule DG3.1); a package's own `inspect` is an ordinary function.
 
@@ -254,7 +256,7 @@ Reason: if the convention followed from the body, a change to a body could chang
 
 #### 5.1.3 Operations on a type parameter (Rule 5.1.3)
 
-A value whose type is a type parameter or a choice point has the members of its bounds and nothing else. `show`, `==`, `!=`, `<`, `<=`, `>`, `>=` and `clone` are members of `Show`, `Eq`, `PartialOrd` and `Clone` (`spec/stdlib.md` §4). On a value of an unbounded type parameter, each of them is a type error, `error[T022]`; the compiler prints "`==` on a value of type T needs the bound `Eq`" with the hint "write the bound: `T is Eq`". Write `T is Show`, `T is Eq`, `T is PartialOrd` (or `T is Ord`) or `T is Clone`. The same holds inside a type: `show` on a `List of T` needs `T is Show`, because the derived `Show` of `List` calls the `Show` of its element.
+A value whose type is a type parameter or a choice point has the members of its bounds and nothing else. `show`, `==`, `!=`, `<`, `<=`, `>`, `>=` and `clone` are members of `Show`, `Eq`, `StrictPartialOrd` (`<`, `>`), `PartialOrd` (`<=`, `>=`) and `Clone` (`spec/stdlib.md` §4). On a value of an unbounded type parameter, each of them is a type error, `error[T022]`; the compiler prints "`==` on a value of type T needs the bound `Eq`" with the hint "write the bound: `T is Eq`". Write `T is Show`, `T is Eq`, `T is StrictPartialOrd` for `<` and `>`, `T is PartialOrd` for `<=` and `>=` (or `T is Ord`) or `T is Clone`. The same holds inside a type: `show` on a `List of T` needs `T is Show`, because the derived `Show` of `List` calls the `Show` of its element.
 
 A value of an unbounded type parameter can only be moved: bound to a name, passed, returned, stored in a field or captured. Nothing else may be done with it, except to hand it to a diagnostic sink (below).
 

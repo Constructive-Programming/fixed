@@ -150,8 +150,8 @@ object Props extends Phase:
     def withPremises(names: Set[String]): Obligation =
       val taken = premises.filter(q => names.contains(q.name))
       val data = (plain.data ++ taken.flatMap(_.data)).distinctBy(_.name).sortBy(_.name)
-      val defined = plain.defined ++ taken.flatMap(_.defines)
-      plain.copy(hypotheses = plain.hypotheses ++ taken.map(_.formula), data = data, defined = defined)
+      val definitions = plain.definitions ++ taken.filter(_.defines.nonEmpty).map(_.formula)
+      plain.copy(hypotheses = plain.hypotheses ++ taken.map(_.formula), data = data, definitions = definitions)
 
     /** The hash of its obligation with every candidate. */
     def key: String = PropsLock.key(withPremises(premises.map(_.name).toSet))
@@ -301,7 +301,7 @@ object Props extends Phase:
         lowered.value,
         data,
         !named.exists(guarded(unit)),
-        defs.flatMap(d => Witness.defined(d._1)).toSet
+        defs.map(_._1).filter(Witness.defined(_).nonEmpty)
       ),
       premises
     )

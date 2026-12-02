@@ -391,9 +391,9 @@ final class Lower(
       case Mod      => call("Numeric", "rem", args)(k)
       case Eq       => call("Eq", "eq", args)(k)
       case Neq      => call("Eq", "eq", args)(e => bind(Rhs.Prim(PrimOp.Not, List(e)), b, sc)(k))
-      case Lt       => call("PartialOrd", "lt", args)(k)
+      case Lt       => call("StrictPartialOrd", "lt", args)(k)
       case Le       => call("PartialOrd", "le", args)(k)
-      case Gt       => call("PartialOrd", "lt", args.reverse)(k)
+      case Gt       => call("StrictPartialOrd", "lt", args.reverse)(k)
       case Ge       => call("PartialOrd", "le", args.reverse)(k)
       case And | Or => unsupported(b.span, s"`${b.op.symbol}` on a value of parameter type", k)
 
