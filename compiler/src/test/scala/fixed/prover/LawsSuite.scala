@@ -415,3 +415,23 @@ class LawsSuite extends munit.FunSuite:
     val code = "data Q:\n    Q(x: u8, y: u8)\nQ satisfies PartialOrd:\n    fn lt(other: Q) = self.y < other.y\n" +
       "    fn le(other: Q) = self.y <= other.y\nQ satisfies Ord\n"
     assertEquals(errors(code).map(_._2), List("Q does not satisfy Ord: missing compare"))
+
+  test("item 9's theorems: at a bound of PartialOrd the prover derives the laws of <= and the order's substitution"):
+    val theorems = List(
+      "refl: forall (a: N) -> a <= a",
+      "anti: forall (a: N, b: N) -> a <= b && b <= a implies a == b",
+      "trans: forall (a: N, b: N, c: N) -> a <= b && b <= c implies a <= c",
+      "subLt: forall (a: N, b: N, c: N) -> a == b implies (a < c) == (b < c)",
+      "subLtRight: forall (a: N, b: N, c: N) -> a == b implies (c < a) == (c < b)",
+      "subLe: forall (a: N, b: N, c: N) -> a == b implies (a <= c) == (b <= c)",
+      "subLeRight: forall (a: N, b: N, c: N) -> a == b implies (c <= a) == (c <= b)"
+    )
+    val v = verdicts(ranked("PartialOrd", theorems.map("prop " + _)*))
+    val allowed = Set("Eq.reflexive", "Eq.symmetric", "Eq.transitive") ++ laws.init
+    theorems.map(_.takeWhile(_ != ':')).foreach { t =>
+      val (status, premises) = v(s"Ranked.$t")
+      assertEquals(status, PropStatus.Proved, t)
+      assert(premises.nonEmpty && premises.forall(p => allowed(p.stripSuffix("[N]"))), (t, premises))
+    }
+    assertEquals(v("Ranked.subLt")._2, List("Eq.symmetric[N]", "PartialOrd.congruent[N]"))
+    assertEquals(v("Ranked.subLtRight")._2, List("Eq.symmetric[N]", "PartialOrd.congruentRight[N]"))
