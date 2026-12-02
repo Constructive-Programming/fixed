@@ -1343,8 +1343,8 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    `i64`, `1e19`, an exponent past `i32`, long digit strings): for every pair, `a == b`
    exactly where `compare` gives `Equal`, and `compare` antisymmetric and transitive. Then
    the guard is removed and the lock says `assumed` for these laws, with the runtime as the
-   reason. The choices not taken: the guard as built, and its removal without a test. Not
-   built.
+   reason. The choices not taken: the guard as built, and its removal without a test. Built
+   (below).
 8. *A law between `compare` and `<=`* ("A", 2026-12-02): the prop `consistent` of `Ord`:
    `compare(a, b)` is `Less` exactly where `a < b`, `Equal` exactly where `a == b`, and
    `Greater` exactly where `b < a`, under the regime of item 1. Found by the coordinator's
@@ -1440,6 +1440,28 @@ Faults and limits found, sent back to the agent or kept for the owner:
 - Nothing ties `compare` to `<=` where both are written (`compare = Order.Less` beside a
   correct `le` proves every law). With the owner as a choice.
 - Witness first (the agent's question): kept as built.
+
+### Built (2026-12-02, commits `80ef27a` to `65bd600`): four items that do not wait for the ladder
+
+Verified by the coordinator: `sbt check test` 971 tests, 957 pass, 0 fail, 14 skipped (8 GPU,
+6 wasm); CodeScene 10 on every touched source; own probes.
+
+- `lt` and `le` written in an `Ord` block are read by the prover, as the backend runs them
+  (the fault of the section before).
+- `modes/bounded_bodies` assumes only true laws: `Pair` declares the `eq` its order stands
+  beside.
+- A test that an invariant written `forall (d: Pos) -> d.k > 0` is a premise of the program's
+  props, `proved` or `assumed` as the invariant is. Found by probe, not built: the form
+  `self.k > 0` is a premise of range goals only. Sent back.
+- Item 7: `modes/decimal_laws` checks, over 56 hostile texts, every pair (`==` against
+  `compare`, the opposite of `compare`, `<` and `<=` against `compare`) and every triple
+  (transitivity); the guard in `Premises.provided` is gone, and the lock says `assumed` with
+  the reason "trusted: the runtime's compare and == (fixed_rt.c), checked".
+
+Not merged: the laws `strict` and `compatible` (replaced by item 9 before the merge), and the
+first build of item 6, in which the coordinator's probes found two false proofs (a read of a
+field of a value that a capability member returns, in a generic function; a read inside a
+lambda): the check looked at parameter types, and is rebuilt on read sites.
 
 ### Built (2026-12-01, commits `057108b` to `0d2375a`): invariants checked where a value is built
 
