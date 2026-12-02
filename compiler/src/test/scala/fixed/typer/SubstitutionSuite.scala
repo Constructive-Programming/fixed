@@ -92,7 +92,7 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(v("E.sub")._1, PropStatus.Open, "Eq alone gives no substitution")
     assertEquals(v("D.pt"), (PropStatus.Proved, List("Substitutive[Pt]")))
 
-  test("never at a declared one, a type resting on one, nor at a bound where the unit declares one"):
+  test("never at a declared one or a type resting on one; at a bound unless a declared one is unchecked"):
     val declared = "data Wrap:\n    Wrap(m: Mod)\ndata Mod:\n    Mod(n: u8, flag: bool)\n" +
       "Mod satisfies Eq:\n    fn eq(other: Mod) = self.n % 10 == other.n % 10\ncap HasN:\n    fn n -> u8\n" +
       "Mod satisfies HasN\ncap Sub2 extends Substitutive\nMod satisfies Sub2\n" +
@@ -100,14 +100,15 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "    prop wrap: forall (a: Wrap, b: Wrap) -> a == b implies a.m.n == b.m.n\n" +
       "cap G of (N is Substitutive + HasN):\n    fn g -> N\n    prop n: forall (a: N, b: N) -> a == b implies a.n() == b.n()\n"
     val v = statuses(generic + declared)
-    List("M.wrap", "G.n", "S.sub").foreach(n => assertEquals(v(n)._1, PropStatus.Open, n))
+    assertEquals(v("M.wrap")._1, PropStatus.Open)
+    List("G.n", "S.sub").foreach(n => assertEquals(v(n), (PropStatus.Proved, List("Substitutive[N]")), n))
     assertEquals(v("M.modulo")._1, PropStatus.Failed, "Mod(0, false) == Mod(10, false), refuted by the written eq")
     assertEquals(v("D.pt"), (PropStatus.Proved, List("Substitutive[Pt]")), "a concrete derived one stays")
     assertEquals(
       errors(declared + "fn peek(t: (Mod, u8)) -> u8 = match t:\n    (m, _) => m.n\n").filter(_._1 == DiagCode.E109)
         .map(_._2.split(" ")(4)),
-      List("peek", "show"),
-      "through a capability that extends it, a reader of a tuple holding it"
+      List("peek", "show", "n"),
+      "through a capability that extends it, a reader of a tuple holding it, and HasN's n served by the field"
     )
 
   test("BigDecimal is PartialOrd, Ord and Substitutive, and so is a Json number"):
@@ -160,3 +161,60 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "fn ordered(o: Ordered of f64) -> bool = match o:\n    Ordered.Ordered(1.5) => true\n    _ => false\n"
     val ws = typedUnit(code).diags.map(d => (d.code, code.take(d.span.start).count(_ == '\n') + 1))
     assertEquals(ws, List(8, 14, 17, 17, 24).map(DiagCode.W063 -> _))
+
+  /** `Ratio`, whose `eq` compares parities, a declared `Substitutive`, with `more`. */
+  private def ratio(more: String) =
+    "data Ratio:\n    Ratio(num: u8, den: u8)\nRatio satisfies Eq:\n    fn eq(other: Ratio) = self.num % 2 == other.num % 2\n" +
+      "Ratio satisfies Show:\n    fn show = \"r\"\nRatio satisfies Substitutive\n" + more
+
+  private val key = "cap HasNum:\n    fn num -> u8\ncap H of (N is Substitutive + HasNum):\n    fn h -> N\n" +
+    "    prop s: forall (a: N, b: N) -> a == b implies a.num() == b.num()\n"
+
+  test("item 6: a derived accessor that serves a capability is a reader; with it checked, the bound is a premise"):
+    val served = ratio("Ratio satisfies HasNum\n" + key)
+    assertEquals(statuses(served)("H.s"), (PropStatus.Proved, List("Substitutive[N]")), "the premise at the bound")
+    assertEquals(
+      errors(served),
+      List((
+        DiagCode.E109,
+        "Ratio is not Substitutive: num reads the structure of Ratio without a proved or assumed prop of its substitution"
+      )),
+      "Ratio(0, 1) == Ratio(2, 1), and num tells them apart: the unit does not compile"
+    )
+    val written = ratio(
+      "cap HasPar:\n    fn par -> u8\nRatio satisfies HasPar:\n    fn par = self.num % 2\n" +
+        "cap K:\n    fn k -> Ratio\n    assume prop par: forall (a: Ratio, b: Ratio) -> a == b implies a.par() == b.par()\n"
+    )
+    assertEquals(errors(written), Nil, "a written member with its assumed prop")
+
+  test("item 6: a declared one with arguments or a served fold keeps the premise withheld at a bound"):
+    val boxed = "data Box of A:\n    Box(a: A)\nBox satisfies Eq:\n    fn eq(other: Box of A) = true\n" +
+      "    assume prop reflexive\n    assume prop symmetric\n    assume prop transitive\nBox satisfies Show:\n" +
+      "    fn show = \"b\"\nBox satisfies Substitutive\n" + key
+    assertEquals(statuses(boxed)("H.s")._1, PropStatus.Open, "Box has arguments: its derived Functor and Folding")
+    val mapped = ratio("cap Opt:\n    fn fold(f: u8 -> u8) -> u8\nRatio satisfies Opt\n" + key)
+    assertEquals(statuses(mapped)("H.s")._1, PropStatus.Open, "a capability's fold served by the derived fold")
+    val writtenFold =
+      ratio("cap Opt:\n    fn fold(f: u8 -> u8) -> u8\nRatio satisfies Opt:\n    fn fold(f: u8 -> u8) = f(0)\n" + key)
+    assertEquals(statuses(writtenFold)("H.s")._1, PropStatus.Proved, "a written fold is checked as a reader instead")
+    assertEquals(statuses(ratio(key))("H.s")._1, PropStatus.Proved, "the control: no trigger")
+
+  test("item 6: a reader through another type, a nested pattern, a function over a holder are E109"):
+    val k = "cap HasK:\n    fn k -> u8\ncap G of (N is Substitutive + HasK):\n    fn g -> N\n" +
+      "    prop kk: forall (a: N, b: N) -> a == b implies a.k() == b.k()\n"
+    def e109(more: String) = errors(ratio(k + more)).filter(_._1 == DiagCode.E109).map(_._2.split(':').last.trim)
+    val wrap = "data Wrap:\n    Wrap(r: Ratio)\nWrap satisfies HasK:\n    fn k = self.r.num\n"
+    assertEquals(
+      e109(wrap),
+      List("Wrap.k reads the structure of Ratio without a proved or assumed prop of its substitution")
+    )
+    val nested = "Ratio satisfies HasK:\n    fn k = match (self, 0):\n        (Ratio.Ratio(n, _), _) => n\n"
+    assertEquals(
+      e109(nested),
+      List("k reads the structure of Ratio without a proved or assumed prop of its substitution")
+    )
+    val holder = "data Wrap:\n    Wrap(r: Ratio)\nfn peek(w: Wrap) -> u8 = w.r.num\n"
+    assertEquals(
+      e109(holder),
+      List("peek reads the structure of Ratio without a proved or assumed prop of its substitution")
+    )

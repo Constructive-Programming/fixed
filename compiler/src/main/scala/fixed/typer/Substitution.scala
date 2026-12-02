@@ -8,8 +8,10 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * items 3 and 4): a data type whose `eq` a satisfaction writes may satisfy `Substitutive` in its own package, where
   * every reader of its structure has an empty row and carries the prop of its substitution, `forall (a: T, b: T) -> a
   * == b implies f(a) == f(b)`, `proved` or `assumed`. `pub` is not built, so every reader counts *(author's choice)*:
-  * a function with a parameter of the type that matches on it or reads a field, a member a satisfaction of the type
-  * writes that does so (its `eq` aside), and its derived `show`. A prop states one argument's substitution, so an
+  * a function with a parameter whose type holds the type, at any depth, that matches on it, binds a pattern of it or
+  * reads a field, a member any satisfaction writes that does so (the type's `eq` aside), its derived `show`, and a
+  * member of a capability it satisfies that a derived field accessor serves (owner's decision of 2026-12-01, evening,
+  * item 6). A prop states one argument's substitution, so an
   * order, whose `compare` takes two, is refused on such a type *(author's choice)*; such a type derives none, so the
   * order is one it writes. Read after the prover (`E109`).
   */
@@ -60,17 +62,77 @@ object Substitution:
     val name = s.symbols(data).name
     val fns = items.collect { case f: Trees.FnDecl if f.body.exists(reads(s, _, data)) => f.name }.flatMap { f =>
       s.symbols.scope.get(f).map(s.symbols(_).info)
-        .filter(info =>
-          Members.paramTypes(info).exists(t => fixed.core.Cardinality.dataRefs(s.symbols, t).contains(data))
-        )
+        .filter(info => Members.paramTypes(info).exists(holds(s, _, data)))
         .map(info => f -> effects(info))
     }
-    val written = items.collect { case d: Trees.SatisfiesDecl if d.typeName == name => d }.flatMap(_.mappings).collect {
-      case m: Trees.InstanceMethod if m.body.isDefined => m
-    }
+    val (blocks, written) = writtenOf(items, name)
     val members = written.collect { case m if m.name != "eq" && m.body.exists(reads(s, _, data)) => m.name -> false }
     val derived = Option.when(has(s, data, "Show") && !written.exists(_.name == "show"))("show" -> false).toList
-    (fns ++ members ++ derived).distinctBy(_._1)
+    val others = items.collect { case d: Trees.SatisfiesDecl if d.typeName != name => d }.flatMap(d =>
+      d.mappings.collect {
+        case m: Trees.InstanceMethod if m.body.exists(reads(s, _, data)) => s"${d.typeName}.${m.name}" -> false
+      }
+    )
+    (fns ++ members ++ derived ++ accessors(s, blocks, data, written).map(_ -> false) ++ others).distinctBy(_._1)
+
+  /** Whether a value of `t` holds one of `data`: `t` names it, at any depth of its arguments and fields
+    * (`Wrap(m: Mod)` holds a `Mod`).
+    */
+  private def holds(s: TyperState, t: Type, data: SymbolId): Boolean = holdsAny(s.symbols, t, Set(data))
+
+  /** Whether `t` names a data type of `set`, at any depth of its arguments and fields. */
+  def holdsAny(symbols: fixed.core.SymbolTable, t: Type, set: Set[SymbolId]): Boolean =
+    @annotation.tailrec
+    def reach(todo: List[SymbolId], seen: Set[SymbolId]): Boolean = todo match
+      case Nil                  => false
+      case d :: _ if set(d)     => true
+      case d :: rest if seen(d) => reach(rest, seen)
+      case d :: rest            =>
+        val fields = symbols.variantsOf(d).toList.flatMap(v => symbols.fieldsOf(v.id).toList)
+        reach(fields.flatMap(f => fixed.core.Cardinality.dataRefs(symbols, f.info)) ++ rest, seen + d)
+    reach(fixed.core.Cardinality.dataRefs(symbols, t), Set.empty)
+
+  /** The members of the capabilities `data`'s satisfactions reach that a derived field accessor serves (Rule 7.4.d):
+    * generic code with that capability in its bound reads the field through them.
+    */
+  private def accessors(
+      s: TyperState,
+      blocks: List[Trees.SatisfiesDecl],
+      data: SymbolId,
+      written: List[Trees.InstanceMethod]
+  )
+      : List[String] =
+    val fields = s.symbols.variantsOf(data).toList match
+      case List(v) => s.symbols.fieldsOf(v.id).map(_.name).toSet
+      case _       => Set.empty[String]
+    reached(s, blocks).filter(n => fields(n) && !written.exists(_.name == n))
+
+  /** The names of the members of every capability `blocks` satisfy, through `extends`. */
+  private def reached(s: TyperState, blocks: List[Trees.SatisfiesDecl]): List[String] =
+    blocks.flatMap(d => Merges.capOf(s, d).toList).flatMap(c => s.members.closure(c).toList.map(SymbolId(_)))
+      .flatMap(s.symbols.membersOf(_)).map(_.name).distinct
+
+  /** The derived members whose substitution no prop of the fragment can state, since they take a function: `fold`,
+    * `foldRight`, `find`, `map`, `para` and `unfold` (`Folding`, `Functor`, a capability's member served by a derived
+    * one).
+    */
+  private val unstateable = Set("fold", "foldRight", "find", "map", "para", "unfold")
+
+  /** Whether some type of `items` that declares its `Eq` and satisfies `Substitutive` lets generic code read its
+    * structure through a derived member the check cannot see ([[unstateable]]): a type with arguments, whose derived
+    * `Folding` and `Functor` read them, or a satisfaction whose capability such a member serves. The premise
+    * `Substitutive[N]` at a bound is withheld in such a unit (`spec/stdlib.md` §4.7.a).
+    */
+  def unchecked(s: TyperState, items: List[Tree]): Boolean = declared(s, items).exists { (data, _) =>
+    val (blocks, written) = writtenOf(items, s.symbols(data).name)
+    s.symbols.typeParamsOf(data).nonEmpty ||
+    reached(s, blocks).exists(n => unstateable(n) && !written.exists(_.name == n))
+  }
+
+  /** The `satisfies` blocks of the type named `name` and the members with a body they write. */
+  private def writtenOf(items: List[Tree], name: String): (List[Trees.SatisfiesDecl], List[Trees.InstanceMethod]) =
+    val blocks = items.collect { case d: Trees.SatisfiesDecl if d.typeName == name => d }
+    (blocks, blocks.flatMap(_.mappings).collect { case m: Trees.InstanceMethod if m.body.isDefined => m })
 
   /** Whether `data` has the prelude capability `cap`, derived or declared. */
   private def has(s: TyperState, data: SymbolId, cap: String): Boolean =
@@ -91,6 +153,8 @@ object Substitution:
     */
   private def reads(s: TyperState, body: Tree, data: SymbolId): Boolean = Trees.subtrees(body).exists {
     case m: Trees.MatchExpr                      => isData(s, m.scrutinee, data)
+    case p: Trees.DataVariantPat                 => isData(s, p, data)
+    case p: Trees.StructDestructurePat           => isData(s, p, data)
     case Trees.LetExpr(_: Trees.BinderPat, _, _) => false
     case l: Trees.LetExpr                        => isData(s, l.init, data)
     case c: Trees.MethodCall                     =>

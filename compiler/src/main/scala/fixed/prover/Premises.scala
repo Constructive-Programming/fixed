@@ -172,15 +172,7 @@ private[prover] object Premises:
     * declares its `eq`, `lt`, `le` or `compare` (`Wrap(r: Rev)` compares by `Rev`'s).
     */
   private def restsOnDeclared(unit: CompilationUnit, t: Type, declared: Set[SymbolId]): Boolean =
-    @annotation.tailrec
-    def reach(todo: List[SymbolId], seen: Set[SymbolId]): Boolean = todo match
-      case Nil                   => false
-      case d :: _ if declared(d) => true
-      case d :: rest if seen(d)  => reach(rest, seen)
-      case d :: rest             =>
-        val fields = unit.symbols.variantsOf(d).toList.flatMap(v => unit.symbols.fieldsOf(v.id).toList)
-        reach(fields.flatMap(f => PropData.dataTypesOf(unit, f.info)) ++ rest, seen + d)
-    reach(PropData.dataTypesOf(unit, t), Set.empty)
+    fixed.typer.Substitution.holdsAny(unit.symbols, t, declared)
 
   /** Whether `p` is `assume prop transitive`, which assumes a law ([[discharges]]) and is no prop of its own. */
   private def isLawRef(p: Trees.PropDecl): Boolean = p.body match
@@ -272,17 +264,14 @@ private[prover] object Premises:
     * §4.7.a; owner's decision of 2026-11-27, "Equality", items 3 to 5): `forall (a: T, b: T) -> a == b implies` `a`
     * and `b` are one value, so that every function agrees on them. Offered at a data type that has it and rests on no
     * declared `Eq`, at any depth: a declared one holds for the functions that carry its prop,
-    * not for a field read in the package (item 5). At a type parameter or bound that has it only where no type of the
-    * unit declares its `Eq` and satisfies `Substitutive` (the prelude's `Ordered` aside, whose `==` is identity): the
-    * check of the readers (`E109`) sees only what a reader writes, while generic code reaches a type's derived members
-    * too *(author's choice: sound, weaker)*.
+    * not for a field read in the package (item 5). At every type parameter or bound that has it (owner's decision of
+    * 2026-12-01, evening, item 6): the check of the readers (`E109`) covers the derived ones too, but for a unit where
+    * a declared one lets generic code reach its structure through a derived member taking a function, which no prop
+    * states (`Substitution.unchecked`); there the premise is withheld *(author's choice)*.
     */
   private def substitution(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
-    val declared = declaredEqs(unit)
-    val ordered = unit.symbols.prelude.get("Ordered")
+    val generic = !unit.typing.exists(fixed.typer.Substitution.unchecked(_, unit.items))
     for
-      cap <- unit.symbols.prelude.get("Substitutive").toList
-      generic = !declared.exists(d => !ordered.contains(d) && satisfies(unit, Type.TypeRef(d, Nil), cap))
       t <- (own.self.toList ++ binderTypes(unit, p)).distinct
       if named(own, t) && (generic || concrete(unit, t))
       premise <- substitutive(unit, t)

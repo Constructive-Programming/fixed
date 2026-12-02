@@ -200,7 +200,10 @@ Angle satisfies Substitutive:
     assume prop turn: forall (a: Angle, b: Angle) -> a == b implies turn(a) == turn(b)
 ```
 
-A reader without its prop is `error[E111]`
+A member of a capability that a field serves without a body
+(`Ratio satisfies HasNum` with a field `num`) is a reader too, since
+generic code reads the field through it. A reader without its prop is
+`error[E109]`
 ([`stdlib.md`](../stdlib.md) Rule S4.7.b).
 The prover proves `turn`'s prop from the written `eq`, so `assume` is
 not needed there, and uses it as a premise of other props

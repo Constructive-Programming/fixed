@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.27
+**Status:** Draft v0.2.28
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-01
+
+**Changes from v0.2.27.** Rule RP5.5: `E109` also names a member that a derived field accessor serves, a member of another type that reads the structure, and a function over a holder (`spec/stdlib.md` Rule S4.7.b).
 
 **Changes from v0.2.26.** Rule RP5.5: `E112`, a law of a declared order that the prover neither proves nor refutes and that no `assume prop` names (`spec/stdlib.md` Rule S4.8.a), is class `11`, the next free number: no code had this meaning.
 
