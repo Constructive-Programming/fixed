@@ -3,7 +3,7 @@ package fixed.prover
 import fixed.CompilationUnit
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type}
-import fixed.typer.{Members, PropTyper}
+import fixed.typer.{Members, Merges, PropTyper}
 
 /** The premises of a prop (`spec/properties.md` Rule P7.2) and the weakening of statuses (Rule P7.7).
   *
@@ -81,8 +81,8 @@ private[prover] object Premises:
     * P7.2; `spec/stdlib.md` §4.8): `forall (self: T, other: T) -> (self == other) == <the body>` for its written
     * `eq`, and the same for `<` and `<=` by its written `lt` and `le`, or, where it writes none of these, by its
     * written `compare` read as `Less` and as not `Greater` (`PropBody.bodyDefinition`). A body is given only where the
-    * type writes one member of that name, in a block of the prelude's capability that declares it (`Eq`,
-    * `PartialOrd`, `Ord`): with another member of the name (a capability's own, or a restated one with a second body)
+    * type writes one member of that name, in a block of the prelude's capability that declares it (`Eq`; `PartialOrd`
+    * or `Ord` for `lt` and `le`; `Ord`): with another member of the name (a capability's own, or a restated one with a second body)
     * it is not known to be the operator's. Only a body in the fragment: true, since it is what the operator runs and
     * its row is empty.
     */
@@ -103,12 +103,13 @@ private[prover] object Premises:
     val written =
       unit.items.collect { case d: Trees.SatisfiesDecl if d.typeName == typeName && reachesEq(unit, d) => d }
         .flatMap(d => d.mappings.collect { case f: Trees.InstanceMethod if f.body.isDefined => (d, f) })
-    def one(member: String, cap: String) = written.filter(_._2.name == member) match
-      case List((d, f)) if unit.typing.exists(s => fixed.typer.Merges.capOf(s, d) == unit.symbols.prelude.get(cap)) =>
+    def one(member: String, caps: String*) = written.filter(_._2.name == member) match
+      case List((d, f))
+          if unit.typing.exists(s => caps.exists(c => Merges.capOf(s, d) == unit.symbols.prelude.get(c))) =>
         Some(f)
       case _ => None
     def order(member: String, op: CmpOp) =
-      val g = if written.exists(_._2.name == member) then one(member, "PartialOrd") else one("compare", "Ord")
+      val g = if written.exists(_._2.name == member) then one(member, "PartialOrd", "Ord") else one("compare", "Ord")
       g.map(f => (member, f, PropBody.bodyDefinition(unit, f, sort, op)))
     val all = one("eq", "Eq").map(f => ("eq", f, PropBody.bodyDefinition(unit, f, sort, CmpOp.Eq))).toList ++
       order("lt", CmpOp.Lt) ++ order("le", CmpOp.Le)

@@ -302,3 +302,29 @@ class LawsSuite extends munit.FunSuite:
         "cap W:\n    fn w -> Odd\n    prop s: forall (a: Odd, b: Odd) -> a == b implies b == a || f(a) == 0\n"
     val s = compileCode(odd + "fn main() -> () = ()\n").props.find(_.name == "W.s").get
     assertEquals((s.status, s.premises), (PropStatus.Open, Nil), "the refuted symmetry proves nothing")
+
+  test("lt, le and compare written in one Ord block are read as the code runs them"):
+    val rev = "data Rev:\n    Rev(n: u8)\nRev satisfies Eq:\n    fn eq(other: Rev) -> bool = self.n == other.n\n" +
+      "Rev satisfies Ord:\n    fn lt(other: Rev) -> bool = other.n < self.n\n" +
+      "    fn le(other: Rev) -> bool = other.n <= self.n\n" +
+      "    fn compare(other: Rev) -> is Ordering = other.n.compare(self.n)\n"
+    assertEquals(errors(rev), Nil, "the coordinator's probe: a correct reversed order")
+    val v = verdicts(rev)
+    assert(v.filter(_._1.startsWith("Rev.")).values.forall(_._1 == PropStatus.Proved), v)
+    val wrong = rev.replace("fn le(other: Rev) -> bool = other.n <= self.n", "fn le(other: Rev) -> bool = false")
+    assertEquals(errors(wrong).map(_._2.takeWhile(_ != ';')).head, "prop failed: Rev.PartialOrd.reflexive")
+
+  test("a componentwise order under PartialOrd alone: its laws proved, totality none and false"):
+    val pair =
+      "data P:\n    P(x: u8, y: u8)\nP satisfies Eq:\n    fn eq(other: P) = self.x == other.x && self.y == other.y\n" +
+        "P satisfies PartialOrd:\n    fn lt(other: P) = self.x <= other.x && self.y <= other.y && !(self.x == other.x && " +
+        "self.y == other.y)\n    fn le(other: P) = self.x <= other.x && self.y <= other.y\n" +
+        "cap T:\n    fn t -> P\n    prop total: forall (a: P, b: P) -> a <= b || b <= a\n"
+    val unit = compileCode(pair + "fn main() -> () = ()\n")
+    assertEquals(
+      unit.diagnostics.filter(_.isError).map(_.message),
+      List("prop failed: T.total; counterexample: a = P(0, 1), b = P(1, 0)")
+    )
+    val st = unit.props.map(v => v.name -> v.status).toMap
+    assert(!st.contains("P.Ord.total"), "no Ord, no totality")
+    assert(st.filter(_._1.startsWith("P.")).values.forall(_ == PropStatus.Proved), st)
