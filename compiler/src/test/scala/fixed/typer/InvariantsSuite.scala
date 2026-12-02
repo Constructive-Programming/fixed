@@ -211,3 +211,13 @@ class InvariantsSuite extends munit.FunSuite:
     assertEquals(undeclared(assumed + "fn f(d: P) -> u8 = 10 / d.k\n"), Nil)
     val opaque = "data P:\n    P(k: u8)\n    assume prop p: g(self.k) > 0 && self.k > 0\n"
     assertEquals(undeclared(g + opaque + "fn f(d: P) -> u8 = 10 / d.k\n"), List(zero))
+
+  test("item 4b: an invariant of a program's type is a premise of its own props, with its status"):
+    val cap = "cap C:\n    fn c -> Pos\n    prop q: forall (d: Pos) -> d.k > 0\n"
+    def verdict(code: String) =
+      val unit = fixed.compileCode(code + cap + "fn main() -> () = ()\n")
+      unit.props.find(_.name == "C.q").map(v => (v.status, v.premises)).get
+    val pos = "data Pos:\n    Pos(k: u8)\n    prop pos: forall (d: Pos) -> d.k > 0\n"
+    assertEquals(verdict(pos), (fixed.prover.PropStatus.Proved, List("Pos.pos")))
+    val assumed = pos.replace("    prop pos", "    assume prop pos")
+    assertEquals(verdict(assumed), (fixed.prover.PropStatus.Assumed, List("Pos.pos")), "an assumed invariant")
