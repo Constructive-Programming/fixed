@@ -1491,6 +1491,19 @@ among them.
   run and its commit; the coordinator committed its tree and the agent `s-ladder` built the
   third.
 
+### Built (2026-12-02, commit `4155255`): an invariant written with `self` is a premise of props
+
+Found by the coordinator's probe: `prop pos: self.k > 0` on a data type was `proved` at the
+constructor sites and a premise of range goals, but not of a program's props; only the form
+`forall (d: Self) -> …` was. The cause: `self` was free in the premise, its translation failed
+and the premise was dropped without a word. Now `self` is quantified at the type's sort, and
+both forms are one premise. Prover version `+12`. Verified by the coordinator: 990 tests, 976
+pass, 0 fail, 14 skipped; CodeScene 10; four probes (a prop that needs the invariant is
+`proved`, or `assumed` under `assume prop`; a stronger prop stays `open`; an invariant of one
+variant gives nothing for the other, nor for another type with the same field name; a value
+that breaks it is `E111` at the constructor). Not built: the invariant of a generic data type
+is offered at `Box of A` and so is not used by a prop over `Box of u8` (sound; both forms).
+
 ### Built (2026-12-02, commits `80ef27a` to `65bd600`): four items that do not wait for the ladder
 
 Verified by the coordinator: `sbt check test` 971 tests, 957 pass, 0 fail, 14 skipped (8 GPU,
