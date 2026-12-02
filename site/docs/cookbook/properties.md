@@ -147,7 +147,13 @@ cap PartialOrd extends StrictPartialOrd + Eq:
 cap Ord extends PartialOrd:
     fn compare(other: Self) -> is Ordering
     prop total: forall (a: Self, b: Self) -> a <= b || b <= a
+    prop consistent: forall (a: Self, b: Self) -> a.compare(b).fold(() -> a < b, () -> a == b, () -> b < a)
 ```
+
+`consistent` ties `compare` to `<` and `==`: a type that writes a
+correct `lt` and `le` beside `compare = Order.Less` is
+`error[E102]: prop failed: R.Ord.consistent`, so what `compare` says
+and what `<` says agree on every type whose laws hold.
 
 **Built.** Where a prop speaks of a type parameter bounded by `Ord`,
 the prover uses the laws as premises, so this prop is proved and

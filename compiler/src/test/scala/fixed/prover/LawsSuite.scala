@@ -35,8 +35,8 @@ class LawsSuite extends munit.FunSuite:
     assertEquals(v("Ranked.wrong")._1, PropStatus.Open)
     assertEquals(
       v("Ranked.strict"),
-      (PropStatus.Proved, List("Eq.symmetric[N]", "PartialOrd.nonStrict[N]", "Ord.total[N]")),
-      "nonStrict relates `<` to `<=`"
+      (PropStatus.Proved, List("PartialOrd.nonStrict[N]", "Ord.consistent[N]")),
+      "nonStrict relates `<` to `<=`, consistent makes the three cases cover all"
     )
     assertEquals(v("Ranked.gt"), (PropStatus.Proved, Nil), "`a > b` is `b < a` without a law")
 
@@ -166,7 +166,8 @@ class LawsSuite extends munit.FunSuite:
       List((
         DiagCode.T001,
         "`assume prop symmetric`: no such law; it discharges StrictPartialOrd.irreflexive, " +
-          "StrictPartialOrd.transitive, PartialOrd.nonStrict, PartialOrd.congruent, PartialOrd.congruentRight, Ord.total"
+          "StrictPartialOrd.transitive, PartialOrd.nonStrict, PartialOrd.congruent, PartialOrd.congruentRight, Ord.total, " +
+          "Ord.consistent"
       ))
     )
     val eq = "data M:\n    M(n: u8)\nM satisfies Eq:\n    fn eq(other: M) = true\n    assume prop total\n"
@@ -345,7 +346,7 @@ class LawsSuite extends munit.FunSuite:
     assertEquals(errors(rev), Nil, "the coordinator's probe: a correct reversed order")
     val v = verdicts(rev)
     val own = v.filter(_._1.startsWith("Rev."))
-    assertEquals(own.size, laws.size + 3, "the order's laws and Eq's")
+    assertEquals(own.size, laws.size + 4, "the order's laws with consistent, and Eq's")
     assert(own.values.forall(_._1 == PropStatus.Proved), v)
     val wrong = rev.replace("fn le(other: Rev) -> bool = other.n <= self.n", "fn le(other: Rev) -> bool = false")
     assertEquals(errors(wrong).map(_._2.takeWhile(_ != ';')).head, "prop failed: Rev.PartialOrd.nonStrict")
@@ -435,3 +436,49 @@ class LawsSuite extends munit.FunSuite:
     }
     assertEquals(v("Ranked.subLt")._2, List("Eq.symmetric[N]", "PartialOrd.congruent[N]"))
     assertEquals(v("Ranked.subLtRight")._2, List("Eq.symmetric[N]", "PartialOrd.congruentRight[N]"))
+
+  test("consistent: compare gives Less, Equal, Greater exactly where <, == and > hold; a premise at a bound of Ord"):
+    val beside = (t: String, compare: String) =>
+      s"data $t:\n    $t(n: u8)\n$t satisfies Ord:\n    fn lt(other: $t) = self.n < other.n\n" +
+        s"    fn le(other: $t) = self.n <= other.n\n    fn compare(other: $t) = $compare\n"
+    assertEquals(
+      errors(beside("R", "Order.Less")).map(_._2),
+      List("prop failed: R.Ord.consistent; counterexample: a = R(0), b = R(0)"),
+      "the coordinator's probe: a correct lt and le beside compare = Order.Less"
+    )
+    val good = beside("G", "self.n.compare(other.n)")
+    assertEquals(errors(good), Nil)
+    assertEquals(statuses(good)("G.Ord.consistent"), PropStatus.Proved)
+    val greaterAtEqual = "if self.n < other.n: Order.Less else: Order.Greater"
+    assertEquals(
+      errors(beside("Q", greaterAtEqual)).map(_._2),
+      List("prop failed: Q.Ord.consistent; counterexample: a = Q(0), b = Q(0)"),
+      "compare gives Greater where the values are equal"
+    )
+    val leOnly = "data L:\n    L(n: u8)\nL satisfies Ord:\n    fn le(other: L) = self.n <= other.n\n" +
+      "    fn compare(other: L) = Order.Less\n"
+    assert(statuses(leOnly).contains("L.Ord.consistent"), "le written beside compare: an obligation")
+    assertEquals(errors(up), Nil)
+    assert(statuses(up).contains("Up.Ord.total") && !statuses(up).contains("Up.Ord.consistent"), "compare alone")
+    val restated = "cap MyOrd extends Ord:\n    fn lt(other: Self) -> bool = false\ndata M:\n    M(n: u8)\n" +
+      "M satisfies MyOrd:\n    fn compare(other: M) = self.n.compare(other.n)\n"
+    assert(statuses(restated).contains("M.Ord.consistent"), "a program's capability may restate lt: an obligation")
+    val bound = ranked(
+      "Ord",
+      "prop less: forall (a: N, b: N) -> a.compare(b).fold(() -> true, () -> false, () -> false) implies a < b",
+      "prop equal: forall (a: N, b: N) -> a.compare(b).fold(() -> false, () -> true, () -> false) implies a == b",
+      "prop greater: forall (a: N, b: N) -> a.compare(b).fold(() -> false, () -> false, () -> true) implies b < a",
+      "prop wrong: forall (a: N, b: N) -> a.compare(b).fold(() -> true, () -> false, () -> false)"
+    )
+    val v = verdicts(bound)
+    assertEquals(v("Ranked.greater"), (PropStatus.Proved, List("Ord.consistent[N]")))
+    assertEquals(v("Ranked.less"), (PropStatus.Proved, List("Ord.consistent[N]")))
+    assertEquals(v("Ranked.equal"), (PropStatus.Proved, List("Ord.consistent[N]")))
+    assertEquals(v("Ranked.wrong")._1, PropStatus.Open)
+    val ints = "cap I:\n    fn i -> u8\n" +
+      "    prop lt: forall (a: u8, b: u8) -> a.compare(b).fold(() -> a < b, () -> a == b, () -> a > b)\n" +
+      "    prop no: forall (a: u8, b: u8) -> a.compare(b).fold(() -> a > b, () -> true, () -> true)\n"
+    val iv = statuses(ints)
+    assertEquals((iv("I.lt"), iv("I.no")), (PropStatus.Proved, PropStatus.Failed), "an integer's compare, by its order")
+    val partial = ranked("PartialOrd", "prop t: forall (a: N, b: N) -> a < b || b < a || a == b")
+    assertEquals(verdicts(partial)("Ranked.t")._1, PropStatus.Open, "no law below Ord forces totality")

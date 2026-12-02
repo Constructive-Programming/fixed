@@ -95,18 +95,19 @@ private[prover] object Premises:
       case Type.TypeRef(id, _) <- List(t) if PropData.isData(unit, id)
       sort <- PropData.sortOf(unit, t).toOption.toList
       name = unit.symbols(id).name
-      (member, f, formula) <- bodies(unit, name, sort)
-      op = Map("eq" -> CmpOp.Eq, "lt" -> CmpOp.Lt, "le" -> CmpOp.Le)(member)
+      Body(member, f, formula, defines) <- bodies(unit, name, sort)
       data = PropData.shapes(unit, f.body.get, Ambient(None, None)).toOption.toList.flatMap(_.values)
       if Prover.translates(Obligation(Nil, List(formula), Formula.Lit(true), data)).isRight
-    yield Premise(s"$name.$member#body", formula, data, law = true, Some(PropBody.operator(sort, op)))
+    yield Premise(s"$name.$member#body", formula, data, law = true, Some(defines))
 
-  /** Each member among `eq`, `lt` and `le` that `typeName` gives a body in the fragment, with the body it is read from. */
-  private def bodies(unit: CompilationUnit, typeName: String, sort: Sort)
-      : List[(String, Trees.InstanceMethod, Formula)] =
-    val written =
-      unit.items.collect { case d: Trees.SatisfiesDecl if d.typeName == typeName && reachesLaws(unit, d) => d }
-        .flatMap(d => d.mappings.collect { case f: Trees.InstanceMethod if f.body.isDefined => (d, f) })
+  /** A definition by a body: its name's member part, the body, the formula, and the predicate it defines. */
+  final private case class Body(member: String, f: Trees.InstanceMethod, formula: Formula, defines: String)
+
+  /** Each member among `eq`, `lt` and `le` that `typeName` gives a body in the fragment, with the body it is read from,
+    * and the variants `Less` and `Equal` of its written `compare` (`compareLess`, `compareEqual`).
+    */
+  private def bodies(unit: CompilationUnit, typeName: String, sort: Sort): List[Body] =
+    val written = lawBlocks(unit, typeName).flatMap(d => this.written(d).map(d -> _))
     def one(member: String, caps: String*) = written.filter(_._2.name == member) match
       case List((d, f))
           if unit.typing.exists(s => caps.exists(c => Merges.capOf(s, d) == unit.symbols.prelude.get(c))) =>
@@ -115,10 +116,18 @@ private[prover] object Premises:
     def order(member: String, op: CmpOp) =
       val g = if written.exists(_._2.name == member) then one(member, "StrictPartialOrd", "PartialOrd", "Ord")
       else one("compare", "Ord")
-      g.map(f => (member, f, PropBody.bodyDefinition(unit, f, sort, op)))
-    val all = one("eq", "Eq").map(f => ("eq", f, PropBody.bodyDefinition(unit, f, sort, CmpOp.Eq))).toList ++
-      order("lt", CmpOp.Lt) ++ order("le", CmpOp.Le)
-    all.collect { case (m, f, Right(formula)) => (m, f, formula) }
+      g.map(f => (member, f, PropBody.bodyDefinition(unit, f, sort, op), PropBody.operator(sort, op)))
+    val compares = one("compare", "Ord").toList.flatMap(f =>
+      List("Less", "Equal").map(v =>
+        (s"compare$v", f, PropBody.compareDefinition(unit, f, sort, v), PropBody.ordering(sort, v))
+      )
+    )
+    val eq = one("eq", "Eq").map(f =>
+      ("eq", f, PropBody.bodyDefinition(unit, f, sort, CmpOp.Eq), PropBody.operator(sort, CmpOp.Eq))
+    )
+    (eq.toList ++ order("lt", CmpOp.Lt) ++ order("le", CmpOp.Le) ++ compares).collect {
+      case (m, f, Right(formula), defines) => Body(m, f, formula, defines)
+    }
 
   /** Whether `h` is a `satisfies` block of a data type among `named`: its props, the substitution of a function among
     * them (`spec/stdlib.md` Rule S4.7.b; owner's decision of 2026-11-27, "Equality", item 3), are premises where a
@@ -198,11 +207,29 @@ private[prover] object Premises:
       assumed = assumptions(unit, s, at.typeName, self)
       l <- laws if l.declares.exists(satisfies(unit, self, _)) && (l.name != "Eq" || PropTyper.declaresEq(s, self))
     yield
-      val props = l.props.map { q =>
+      val props = l.props.filterNot(q => q.name == "consistent" && fromCompare(unit, at.typeName)).map { q =>
         val written = assumed.get((l.name, q.name))
         q.copy(span = written.getOrElse(at.span), assumed = written.nonEmpty)
       }
       Home(s"${at.typeName}.${l.name}", props, Some(self), Nil, None, l.self)
+
+  /** Whether `typeName`'s `lt` and `le` are read from its `compare`: it writes neither, and every satisfaction of it
+    * that reaches the laws is of a prelude capability (a program's capability may restate `lt` with a default body).
+    * Then `Ord`'s law `consistent` follows from the others (`spec/stdlib.md` §4.8).
+    */
+  private def fromCompare(unit: CompilationUnit, typeName: String): Boolean =
+    val prelude = List("Eq", "StrictPartialOrd", "PartialOrd", "Ord").flatMap(unit.symbols.prelude.get).toSet
+    val blocks = lawBlocks(unit, typeName)
+    unit.typing.exists(s => blocks.forall(d => Merges.capOf(s, d).exists(prelude))) &&
+    !blocks.flatMap(written).exists(f => f.name == "lt" || f.name == "le")
+
+  /** The `satisfies` blocks of `typeName` whose capability reaches the laws ([[reachesLaws]]). */
+  private def lawBlocks(unit: CompilationUnit, typeName: String): List[Trees.SatisfiesDecl] =
+    unit.items.collect { case d: Trees.SatisfiesDecl if d.typeName == typeName && reachesLaws(unit, d) => d }
+
+  /** The members `d` writes with a body. */
+  private def written(d: Trees.SatisfiesDecl): List[Trees.InstanceMethod] =
+    d.mappings.collect { case f: Trees.InstanceMethod if f.body.isDefined => f }
 
   /** The laws the satisfactions of `typeName` assume (`assume prop transitive`), by capability and law, with the span
     * of each assumption.

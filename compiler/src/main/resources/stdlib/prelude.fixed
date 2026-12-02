@@ -158,6 +158,7 @@ cap Substitutive extends Eq
 cap Ord extends PartialOrd:
     fn compare(other: Self) -> is Ordering
     prop total: forall (a: Self, b: Self) -> a <= b || b <= a
+    prop consistent: forall (a: Self, b: Self) -> a.compare(b).fold(() -> a < b, () -> a == b, () -> b < a)
 
 // Arithmetic only (owner's decision of 2026-11-27, "Equality", item 7): it extends nothing. The
 // integer types satisfy `Ord` besides (below); `f32` and `f64` satisfy `Numeric` only.
