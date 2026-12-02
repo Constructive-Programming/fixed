@@ -328,3 +328,23 @@ class LawsSuite extends munit.FunSuite:
     val st = unit.props.map(v => v.name -> v.status).toMap
     assert(!st.contains("P.Ord.total"), "no Ord, no totality")
     assert(st.filter(_._1.startsWith("P.")).values.forall(_ == PropStatus.Proved), st)
+
+  test("BigDecimal's laws are premises, assumed and trusted from the runtime"):
+    val code = "cap D:\n    fn d -> BigDecimal\n" +
+      "    prop t: forall (a: BigDecimal, b: BigDecimal, c: BigDecimal) -> a <= b && b <= c implies a <= c\n" +
+      "    prop wrong: forall (a: BigDecimal, b: BigDecimal) -> a <= b\n"
+    val unit = compileCode(code + "fn main() -> () = ()\n")
+    assertEquals(unit.diagnostics.filter(_.isError), Nil)
+    val v = unit.props.map(p => p.name -> p).toMap
+    assertEquals(v("D.t").status, PropStatus.Assumed)
+    assert(v("D.t").premises.contains("BigDecimal.PartialOrd.transitive"), v("D.t").premises)
+    assertEquals(v("D.wrong").status, PropStatus.Open)
+    val law = v("BigDecimal.PartialOrd.transitive")
+    assertEquals((law.status, law.result), (PropStatus.Assumed, Result.Open(Premises.runtimeReason, 0)))
+    assert(!compileCode("fn main() -> () = ()\n").props.exists(_.name.startsWith("BigDecimal.")), "only where named")
+    val wrap =
+      "data W:\n    W(d: BigDecimal)\ncap E:\n    fn e -> W\n    prop w: forall (a: W, b: W) -> a <= b || b <= a\n"
+    assertEquals(verdicts(wrap)("E.w"), (PropStatus.Open, Nil), "a derived order over the runtime's offers none")
+    val eq =
+      "cap F:\n    fn f -> BigDecimal\n    prop s: forall (a: BigDecimal, b: BigDecimal) -> a == b implies b == a\n"
+    assertEquals(verdicts(eq)("F.s")._1, PropStatus.Proved, "its derived Eq: identity, its laws by construction")

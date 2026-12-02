@@ -2,9 +2,11 @@
 
 **Status:** Draft v0.3.10
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-01
+**Last revised:** 2026-12-02
 
 **Changes from v0.3.9.** Rule S4.8.a (owner's decision of 2026-12-01, evening, items 1 and 3): `Eq` carries the laws of an equivalence (§4.7); the laws of a declared order or `eq`, proved or assumed, are premises at the type; the laws of a declared order are decided from the bodies of `eq`, `lt`, `le` and `compare`; a law not decided is `E112` until the program writes `assume prop <law>` in the satisfaction.
+
+**Changes from v0.3.8, third part.** Rule S4.15.d (owner's decision of 2026-12-01, evening, item 7): the laws of `BigDecimal`'s order are premises, `assumed` and trusted from the runtime, after a test over hostile texts.
 
 **Changes from v0.3.8.** §4.8 (owner's decision of 2026-12-01, evening, "the open choices of the equality work", item 2): a type that declares its `Eq` derives no order, nor does a type with a field without an order for that reason; `<` on it is `T010` with a hint. Rule S4.7.b: the order that makes a declared `Substitutive` `E109` is one the type writes.
 
@@ -622,7 +624,7 @@ pub BigDecimal satisfies Eq         // derived: equality of values, by Rule S4.1
 pub BigDecimal satisfies Ord        // the compiler provides `compare`: by value; `lt` and `le` from it
 ```
 
-`BigDecimal` satisfies `PartialOrd` through `Ord`: `<` and `<=` are `compare` read as `Less` and as not `Greater` (§4.8). Its `Eq` is derived, field by field, so `a == b` is identity of representations, and so is `Substitutive` (the digits carry it, so that a representation of them with a declared `Eq` cannot be chosen): it holds for every value a program can build: the prover may take it as identity (§4.7.a). The laws of §4.8 hold for canonical values; antisymmetry against `==` fails for a value a program builds in another variant (`Split(150, -2)` is `1.5` by `compare`, not `==` to `Split(15, -1)`) until the props of a data type are checked at every constructor call (the owner's decision, built by another work in progress), which makes such a value a compile error. Until then the prover is given no law at `BigDecimal` *(author's choice)*; today a `BigDecimal` binder is outside its fragment anyway, since `Large`'s digits are a choice point.
+`BigDecimal` satisfies `PartialOrd` through `Ord`: `<` and `<=` are `compare` read as `Less` and as not `Greater` (§4.8). Its `Eq` is derived, field by field, so `a == b` is identity of representations, and so is `Substitutive` (the digits carry it, so that a representation of them with a declared `Eq` cannot be chosen): it holds for every value a program can build: the prover may take it as identity (§4.7.a). The laws of §4.8 hold for canonical values, the only ones a program can build (Rule S4.15.a, `E111` otherwise); Rule S4.15.d makes them premises.
 
 No member performs an effect. `BigDecimal` is the prelude's one satisfier of `Decimal`, so a choice
 point bounded by `Decimal` (`Json.Number`, §3.2) is represented by it.
@@ -673,7 +675,7 @@ and `n - k` zeros (`100000000000000000000`); where `0 < n <= 21`, the digits wit
 a point and the others if any, `e`, a `-` if negative, and `n - 1` (`1e21`, `1.5e-7`), never a
 `+`. The notation is not kept: `1.0` and `10e-1` print as `1`. Every `i64` prints as its `show`.
 
-**Rule S4.15.d (Order).** `compare` is by value: `-1e30 < -1e29`, `1.25 < 1.5`, `1` equals `1.0`.
+**Rule S4.15.d (Order).** `compare` is by value: `-1e30 < -1e29`, `1.25 < 1.5`, `1` equals `1.0`. Its laws (§4.8) are premises wherever a prop names `BigDecimal`, as `BigDecimal.PartialOrd.transitive` and the rest, `assumed` without an `assume` in the program (the one exception to Rule S4.8.a's `E112`), trusted from the runtime: `props.lock` writes them `assumed` with the reason `trusted: the runtime's compare and == (fixed_rt.c), checked by modes/decimal_laws` (owner's decision of 2026-12-01, evening, item 7). The test `modes/decimal_laws` checks, over hostile texts (`1`, `1.0`, `10e-1`, `-0`, the ends of `i64` and one past each, `1e19`, exponents past `i32`, long digit runs differing in the last digit, one value as `Split` and as `Large` candidates), that `a == b` exactly where `compare` gives `Equal`, that `compare` is antisymmetric in sign, and transitivity over every triple. For the prover a `BigDecimal` is an opaque value, its comparisons uninterpreted, since its shape holds a choice point; a type whose derived order rests on it offers no laws.
 
 **Rule S4.15.e (Conversions).** `fromI64` is `SimpleInt`, and `fromU64` is exact and total.
 `fromF64(x)` is the shortest decimal that reads back to `x`, the digits `x.show()` prints (§4.10):

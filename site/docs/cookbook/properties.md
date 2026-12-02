@@ -182,6 +182,11 @@ for. `a < b` on it is `error[T010]`, with the hint to write its
 `PartialOrd` or `Ord`
 ([`stdlib.md`](../stdlib.md) §4.8).
 
+The laws of `BigDecimal`'s order, which the runtime computes, are
+premises too, recorded `assumed` with the runtime as their reason
+after a test over hostile texts (`modes/decimal_laws`;
+[`stdlib.md`](../stdlib.md) Rule S4.15.d).
+
 ## Substitution
 
 `Substitutive` says that equal values cannot be told apart. A type

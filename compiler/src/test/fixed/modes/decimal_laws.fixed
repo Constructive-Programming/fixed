@@ -1,0 +1,54 @@
+// The order of `BigDecimal` (spec/stdlib.md Rule S4.15.d) against its `==` over hostile texts: for
+// every pair, `a == b` exactly where `compare` gives `Equal`, and `compare(a, b)` is the opposite of
+// `compare(b, a)`, `<` and `<=` are `compare` read as `Less` and as not `Greater`, and `compare(a, a)`
+// is `Equal`; for every triple, `a <= b` and `b <= c` give `a <= c`. The first line lists the texts
+// that do not parse, the others the pairs and triples that break a law: each is empty when none
+// does. The laws are then premises, trusted from the runtime (Rule S4.15.d).
+use std.io.Console
+
+fn dec(text: String) -> BigDecimal = match BigDecimal.parse(text):
+    Parsed.Ok(d) => d
+    Parsed.Err(_) => BigDecimal.fromI64(-77)
+
+fn parses(text: String) -> bool = match BigDecimal.parse(text):
+    Parsed.Ok(_) => true
+    Parsed.Err(_) => false
+
+fn sign(a: BigDecimal, b: BigDecimal) -> i64 = a.compare(b).fold(() -> -1, () -> 0, () -> 1)
+
+fn opposite(x: i64, y: i64) -> bool = x == 0 && y == 0 || x == 1 && y == -1 || x == -1 && y == 1
+
+fn pairBad(a: String, b: String) -> bool =
+    let (x, y) = (dec(a), dec(b))
+    (x == y) != (sign(x, y) == 0) || !opposite(sign(x, y), sign(y, x)) || (x < y) != (sign(x, y) < 0) ||
+        (x <= y) != (sign(x, y) <= 0) || sign(x, x) != 0
+
+fn tripleBad(a: String, b: String, c: String) -> bool =
+    sign(dec(a), dec(b)) <= 0 && sign(dec(b), dec(c)) <= 0 && sign(dec(a), dec(c)) > 0
+
+fn withEach(xs: List of String, a: String) -> String =
+    xs.fold("", (acc, b) -> if pairBad(a, b): acc.concat(a).concat("~").concat(b).concat(" ") else: acc)
+
+fn withPairs(xs: List of String, a: String, b: String) -> String =
+    xs.fold("", (acc, c) -> if tripleBad(a, b, c): acc.concat(a).concat("<=").concat(b).concat("<=").concat(c).concat(" ") else: acc)
+
+fn texts() -> List of String =
+    ["1", "1.0", "10e-1", "0.1e1", "-0", "0.0", "0", "2", "-0.5", "-5e-1", "1.5", "15e-1",
+     "9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809",
+     "1e19", "1e2147483648", "-1e2147483648", "1e-2147483649", "-1e-2147483649",
+     "12345678901234567890123", "12345678901234567890124", "1.2345678901234567890123e22",
+     "123456789012345678901.5", "1234567890123456789015e-1", "0.000001", "1e-6",
+     "10000000000000000000", "1000000000000000000e1", "92233720368547758080e-1", "20e-1", "-0.0", "-0e5",
+     "-92233720368547758080e-1", "1e2147483647", "1e-2147483648", "1e9223372036854775807",
+     "1e-9223372036854775808", "1.5e9223372036854775808", "15e9223372036854775807",
+     "-15e-9223372036854775808", "-1.5e-9223372036854775807", "92233720368547758079",
+     "922337203685477580790e-1", "922337203685477580.7", "9223372036854775807e-1",
+     "-922337203685477580.8", "-9223372036854775808e-1", "-92233720368547758080",
+     "-9223372036854775808e1", "0e9999999999999999999", "1E+1", "1e-0", "-77"]
+
+fn main() -> () with Console =
+    let xs = texts()
+    Console.printLine("unparsed: [".concat(xs.fold("", (acc, t) -> if parses(t): acc else: acc.concat(t).concat(" "))).concat("]"))
+    Console.printLine("pairs: [".concat(xs.fold("", (acc, a) -> acc.concat(withEach(xs, a)))).concat("]"))
+    let triples = xs.fold("", (acc, a) -> xs.fold(acc, (acc2, b) -> acc2.concat(withPairs(xs, a, b))))
+    Console.printLine("triples: [".concat(triples).concat("]"))

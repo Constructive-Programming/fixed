@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.4.20
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
-**Last revised:** 2026-12-01
+**Last revised:** 2026-12-02
+
+**Changes from v0.4.19, fourth part.** Rule P7.2 (item 7 of the same decision): the laws of a type whose order the runtime provides (`BigDecimal`) are candidates where a prop names it, `assumed` with the runtime as reason, and its values are an opaque sort (`spec/stdlib.md` Rule S4.15.d). The prover's version is `+11`.
 
 **Changes from v0.4.19, third part.** Rule P7.2: a written `lt` or `le` in a `satisfies Ord` block is read as the definition of `<` or `<=`, as the running code calls it. The prover's version is `+10`.
 

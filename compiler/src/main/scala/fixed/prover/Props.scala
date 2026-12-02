@@ -53,12 +53,13 @@ final case class PropVerdict(
 object Props extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     val lock = PropsLock.recorded(unit)
-    val homes = Premises.homes(unit) ++ Premises.discharges(unit)
+    val homes = Premises.homes(unit) ++ Premises.discharges(unit) ++ Premises.trusted(unit)
     val props = homes.flatMap { h =>
       val data = h.declares.exists(PropData.isData(unit, _))
       h.props.map { p =>
         val invariant = data && fixed.typer.Invariants.ofValue(p, h.name)
-        Pending(s"${h.name}.${p.name}", p, obligation(unit, h, p, homes), h.law, invariant)
+        val ob = h.runtime.fold(obligation(unit, h, p, homes))(Left(_))
+        Pending(s"${h.name}.${p.name}", p, ob, h.law, invariant)
       }
     }
     val keys = lockKeys(props)

@@ -26,7 +26,8 @@ private[prover] object Premises:
       self: Option[Type],
       caps: List[SymbolId],
       declares: Option[SymbolId],
-      typed: Option[Type] = None
+      typed: Option[Type] = None,
+      runtime: Option[String] = None
   ):
     /** What `Self` is in its props' typed trees. */
     def typedSelf: Option[Type] = typed.orElse(self)
@@ -227,14 +228,14 @@ private[prover] object Premises:
     * type that satisfies `PartialOrd` or `Ord` and has no `eq`, `lt`, `le` or `compare` of its own (a type parameter, a
     * bound, a data type whose order is derived), the laws read with `Self` as that type, named after it, `proved`. A
     * data type with a declared one discharges its laws as props of its own ([[discharges]]) and offers those, by their
-    * names (`T.PartialOrd.transitive`), with the status each has ([[declaredLaws]]); a type whose derived order rests on
-    * a declared or provided one offers none.
+    * names (`T.PartialOrd.transitive`), with the status each has ([[declaredLaws]]), and so does a type whose order
+    * the runtime provides ([[trusted]]); a type whose derived order rests on such a type offers none.
     */
   private def laws(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
-    val declared = declaredOrders(unit).map(_._1).toSet
+    val declared = declaredOrders(unit).map(_._1).toSet ++ provided(unit)
 
     /** Whether `t`'s laws hold by construction: all of them, or `Eq`'s alone where only its order is declared. */
-    def lawful(t: Type, rest: Set[SymbolId]) = named(own, t) && !restsOnDeclared(unit, t, rest ++ provided(unit)) &&
+    def lawful(t: Type, rest: Set[SymbolId]) = named(own, t) && !restsOnDeclared(unit, t, rest) &&
       PropData.sortOf(unit, t).exists(opaque)
     val types = (own.self.toList ++ binderTypes(unit, p)).distinct
     val bound =
@@ -256,12 +257,12 @@ private[prover] object Premises:
       premise <- translated(unit, name(home, q), q, Ambient(home.self, Some(t)))
     yield premise
 
-  /** The laws `t` discharges where it is a data type with a declared order, not one the compiler provides: each read
+  /** The laws `t` discharges where it is a data type with a declared order or one the runtime provides: each read
     * with `Self` as `t` and named as its prop, so that it is offered with that prop's status (Rule P7.2) and a proof
     * that uses an `assumed` one is `assumed`.
     */
   private def declaredLaws(unit: CompilationUnit, declared: Set[SymbolId], t: Type): List[Premise] = t match
-    case Type.TypeRef(id, _) if declared(id) && !provided(unit)(id) =>
+    case Type.TypeRef(id, _) if declared(id) =>
       val eq = unit.typing.exists(PropTyper.declaresEq(_, t))
       lawsAt(unit, t)((home, q) => s"${unit.symbols(id).name}.${home.name}.${q.name}")
         .filter(q => eq || !q.name.startsWith(s"${unit.symbols(id).name}.Eq."))
@@ -312,15 +313,32 @@ private[prover] object Premises:
   def ofLaw(unit: CompilationUnit, self: Type): List[Premise] =
     definitions(unit, self) ++ substitutive(unit, self)
 
-  /** The data types whose order the compiler provides (`BigDecimal`, `spec/stdlib.md` §4.15): a value a program builds
-    * with their constructors (`Split(150, -2)`) breaks antisymmetry against the derived `==` until the props of a data
-    * type are checked at its constructor calls, so they, and a type whose order rests on them, offer no laws
-    * *(author's choice)*.
+  /** The data types whose order the runtime provides (`BigDecimal`, `spec/stdlib.md` Rule S4.15.d): their laws are
+    * trusted ([[trusted]]), checked against `==` over hostile texts by `modes/decimal_laws` (owner's decision of
+    * 2026-12-01, evening, item 7); a value a program builds is checked against the invariants at its constructor.
     */
   private def provided(unit: CompilationUnit): Set[SymbolId] =
     unit.symbols.prelude.values.filter(id =>
       fixed.typer.Satisfaction.providedOnData(unit.symbols, Some(id), "Ord")
     ).toSet
+
+  /** The laws of each type whose order the runtime provides, where a prop of `unit` names the type: a home
+    * `BigDecimal.PartialOrd` or `BigDecimal.Ord` whose laws are `assumed`, the reason naming the runtime, and never sent
+    * to the prover, which does not see the runtime's `compare` (`spec/stdlib.md` Rule S4.15.d).
+    */
+  def trusted(unit: CompilationUnit): List[Home] =
+    val named = Props.homes(unit.items).flatMap(_._3).flatMap(p => Trees.subtrees(Props.body(unit, p)))
+      .flatMap(unit.typeOf).flatMap(PropData.dataTypesOf(unit, _)).toSet
+    for
+      id <- provided(unit).toList.filter(named).sortBy(_.toInt)
+      self = Members.declaredSelf(unit.symbols, id)
+      l <- lawHomes(unit) if l.name != "Eq" && l.declares.exists(satisfies(unit, self, _))
+    yield
+      val name = unit.symbols(id).name
+      Home(s"$name.${l.name}", l.props.map(_.copy(assumed = true)), Some(self), Nil, None, l.self, Some(runtimeReason))
+
+  /** Why the laws of a type the runtime orders are `assumed`. */
+  val runtimeReason = "trusted: the runtime's compare and == (fixed_rt.c), checked by modes/decimal_laws"
 
   /** Whether `t` is a data type, not a type parameter or a bound. */
   private def concrete(unit: CompilationUnit, t: Type): Boolean = t match
