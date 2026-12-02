@@ -200,7 +200,11 @@ Angle satisfies Substitutive:
     assume prop turn: forall (a: Angle, b: Angle) -> a == b implies turn(a) == turn(b)
 ```
 
-A member of a capability that a field serves without a body
+Every read of the structure counts, wherever it stands: one that is
+not on a parameter of the function it is in (a call's result, a value
+inside a lambda, a field of a holder) is `error[E109]` at the read,
+with the hint to write a reader with its prop and call it. A member
+of a capability that a field serves without a body
 (`Ratio satisfies HasNum` with a field `num`) is a reader too, since
 generic code reads the field through it. A reader without its prop is
 `error[E109]`

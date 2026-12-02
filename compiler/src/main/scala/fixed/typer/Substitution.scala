@@ -8,31 +8,55 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * items 3 and 4): a data type whose `eq` a satisfaction writes may satisfy `Substitutive` in its own package, where
   * every reader of its structure has an empty row and carries the prop of its substitution, `forall (a: T, b: T) -> a
   * == b implies f(a) == f(b)`, `proved` or `assumed`. `pub` is not built, so every reader counts *(author's choice)*:
-  * a function with a parameter whose type holds the type, at any depth, that matches on it, binds a pattern of it or
-  * reads a field, a member any satisfaction writes that does so (the type's `eq` aside), its derived `show`, and a
-  * member of a capability it satisfies that a derived field accessor serves (owner's decision of 2026-12-01, evening,
-  * item 6). A prop states one argument's substitution, so an
+  * every read of the structure, found by its site ([[ReadSites]]): a read on a parameter of the function or member of
+  * the type it stands in, outside lambdas, is a reader that carries the prop; any other read is `E109` at the site; and
+  * its derived `show` and a member of a capability it satisfies that a derived field accessor serves are readers too
+  * (owner's decision of 2026-12-01, evening, item 6). A prop states one argument's substitution, so an
   * order, whose `compare` takes two, is refused on such a type *(author's choice)*; such a type derives none, so the
   * order is one it writes. Read after the prover (`E109`).
   */
 object Substitution:
 
-  /** `E109` for each reader of a declared `Substitutive` type without an empty row or a counted prop. */
+  /** `E109` for each read of a declared `Substitutive` type's structure that is not through a checked reader
+    * ([[ReadSites]]): a read on anything but a parameter of the type of the function or member it stands in, inside a
+    * lambda or a nested function, is `E109` at the site; a function or member that reads its own parameter needs an
+    * empty row and the prop of its substitution, proved or assumed without resting on `Substitutive` (`counts`); so
+    * do the derived readers (`show`, a member a field serves).
+    */
   def unproved(s: TyperState, items: List[Tree], counts: Span => Boolean): List[Diagnostic] =
     declared(s, items).flatMap { (data, at) =>
-      val props = congruences(s, items, data)
-      ordered(s, data, at).toList ++ readers(s, items, data).flatMap { (name, effects) =>
-        lazy val typeName = s.symbols(data).name
-        val form =
-          s"`prop …: forall (a: $typeName, b: $typeName) -> a == b implies $name(a) == $name(b)` (or `a.$name()`)"
-        val why =
-          if effects then Some(s"$name reads the structure of $typeName and performs effects")
-          else if !props.get(name).exists(_.exists(counts)) then
-            Some(s"$name reads the structure of $typeName without a proved or assumed prop of its substitution")
-          else None
-        why.map(w => Diagnostic(Severity.Error, DiagCode.E109, at, s"$typeName is not Substitutive: $w", Some(form)))
+      val typeName = s.symbols(data).name
+      val sites = ReadSites.of(s, items, data)
+      val loose = sites.filter(_.param.isEmpty).map { site =>
+        val msg = s"$typeName is not Substitutive: ${shown(site.owner)} reads the structure of $typeName here, not " +
+          "through a parameter of its own"
+        val hint = s"write a reader `fn f(p: $typeName)` with its prop and call it"
+        Diagnostic(Severity.Error, DiagCode.E109, site.span, msg, Some(hint))
       }
+      val through = sites.filter(_.param.nonEmpty).groupBy(_.owner).toList.sortBy(_._2.head.span.start).map((o, ss) =>
+        Reader(o, ss.exists(_.effects), ss.flatMap(_.param).distinct.sizeIs > 1)
+      )
+      val named = (through ++ derivedReaders(s, items, data).map(Reader(_, false, false))).distinctBy(_.key)
+      ordered(s, data, at).toList ++ loose ++
+        named.flatMap(_.diagnostic(typeName, congruences(s, items, data), counts, at))
     }
+
+  /** A reader by owner (`fn:f`, `member:m`), whether it performs an effect, and whether it reads two parameters. */
+  final private case class Reader(key: String, effects: Boolean, two: Boolean):
+    def diagnostic(typeName: String, props: Map[String, List[Span]], counts: Span => Boolean, at: Span)
+        : Option[Diagnostic] =
+      val name = shown(key)
+      val form =
+        s"`prop …: forall (a: $typeName, b: $typeName) -> a == b implies $name(a) == $name(b)` (or `a.$name()`)"
+      val why =
+        if effects then Some(s"$name reads the structure of $typeName and performs effects")
+        else if two then Some(s"$name reads the structure of two values of $typeName; a prop states one")
+        else if !props.get(key).exists(_.exists(counts)) then
+          Some(s"$name reads the structure of $typeName without a proved or assumed prop of its substitution")
+        else None
+      why.map(w => Diagnostic(Severity.Error, DiagCode.E109, at, s"$typeName is not Substitutive: $w", Some(form)))
+
+  private def shown(key: String): String = key.stripPrefix("fn:").stripPrefix("member:")
 
   /** `E109` where `data` has an order, which it writes (a type that declares its `Eq` derives none): the substitution
     * of `compare` is not stated by a prop.
@@ -57,28 +81,13 @@ object Substitution:
       s.symbols.dataNamed(d.typeName).filter(id => s.declaredEq(Type.TypeRef(id, Nil))).map(_ -> d.span)
     }
 
-  /** The readers of `data`'s structure by name, each with whether its row performs an effect. */
-  private def readers(s: TyperState, items: List[Tree], data: SymbolId): List[(String, Boolean)] =
-    val name = s.symbols(data).name
-    val fns = items.collect { case f: Trees.FnDecl if f.body.exists(reads(s, _, data)) => f.name }.flatMap { f =>
-      s.symbols.scope.get(f).map(s.symbols(_).info)
-        .filter(info => Members.paramTypes(info).exists(holds(s, _, data)))
-        .map(info => f -> effects(info))
-    }
-    val (blocks, written) = writtenOf(items, name)
-    val members = written.collect { case m if m.name != "eq" && m.body.exists(reads(s, _, data)) => m.name -> false }
-    val derived = Option.when(has(s, data, "Show") && !written.exists(_.name == "show"))("show" -> false).toList
-    val others = items.collect { case d: Trees.SatisfiesDecl if d.typeName != name => d }.flatMap(d =>
-      d.mappings.collect {
-        case m: Trees.InstanceMethod if m.body.exists(reads(s, _, data)) => s"${d.typeName}.${m.name}" -> false
-      }
-    )
-    (fns ++ members ++ derived ++ accessors(s, blocks, data, written).map(_ -> false) ++ others).distinctBy(_._1)
-
-  /** Whether a value of `t` holds one of `data`: `t` names it, at any depth of its arguments and fields
-    * (`Wrap(m: Mod)` holds a `Mod`).
+  /** The derived readers of `data`'s structure, as members: its derived `show`, and
+    * a member of a capability it satisfies that a derived field accessor serves.
     */
-  private def holds(s: TyperState, t: Type, data: SymbolId): Boolean = holdsAny(s.symbols, t, Set(data))
+  private def derivedReaders(s: TyperState, items: List[Tree], data: SymbolId): List[String] =
+    val (blocks, written) = writtenOf(items, s.symbols(data).name)
+    val derived = Option.when(has(s, data, "Show") && !written.exists(_.name == "show"))("show").toList
+    (derived ++ accessors(s, blocks, data, written)).map("member:" + _)
 
   /** Whether `t` names a data type of `set`, at any depth of its arguments and fields. */
   def holdsAny(symbols: fixed.core.SymbolTable, t: Type, set: Set[SymbolId]): Boolean =
@@ -109,8 +118,10 @@ object Substitution:
 
   /** The names of the members of every capability `blocks` satisfy, through `extends`. */
   private def reached(s: TyperState, blocks: List[Trees.SatisfiesDecl]): List[String] =
-    blocks.flatMap(d => Merges.capOf(s, d).toList).flatMap(c => s.members.closure(c).toList.map(SymbolId(_)))
-      .flatMap(s.symbols.membersOf(_)).map(_.name).distinct
+    blocks.flatMap(membersOf(s, _)).map(_.name).distinct
+
+  private[typer] def membersOf(s: TyperState, d: Trees.SatisfiesDecl): List[fixed.core.Denotation] =
+    Merges.capOf(s, d).toList.flatMap(c => s.members.closure(c).toList.map(SymbolId(_))).flatMap(s.symbols.membersOf(_))
 
   /** The derived members whose substitution no prop of the fragment can state, since they take a function: `fold`,
     * `foldRight`, `find`, `map`, `para` and `unfold` (`Folding`, `Functor`, a capability's member served by a derived
@@ -138,32 +149,11 @@ object Substitution:
   private def has(s: TyperState, data: SymbolId, cap: String): Boolean =
     s.symbols.prelude.get(cap).exists(c => Satisfaction.holds(s, Type.TypeRef(data, Nil), c, Nil).isDefined)
 
-  private def effects(info: Type): Boolean = info match
-    case Type.ArrowType(_, _, fx) => fx.effects.nonEmpty
-    case _                        => false
-
   private def isData(s: TyperState, t: Tree, data: SymbolId): Boolean = s.typeOf(t).exists(isData(_, data))
 
-  private def isData(t: Type, data: SymbolId): Boolean = t match
+  private[typer] def isData(t: Type, data: SymbolId): Boolean = t match
     case Type.TypeRef(id, _) => id == data
     case _                   => false
-
-  /** Whether `body` reads the structure of a value of `data`: matches on it, binds a pattern of it, reads a field or
-    * folds it by its derived `fold`.
-    */
-  private def reads(s: TyperState, body: Tree, data: SymbolId): Boolean = Trees.subtrees(body).exists {
-    case m: Trees.MatchExpr                      => isData(s, m.scrutinee, data)
-    case p: Trees.DataVariantPat                 => isData(s, p, data)
-    case p: Trees.StructDestructurePat           => isData(s, p, data)
-    case Trees.LetExpr(_: Trees.BinderPat, _, _) => false
-    case l: Trees.LetExpr                        => isData(s, l.init, data)
-    case c: Trees.MethodCall                     =>
-      isData(s, c.receiver, data) && s.types.resolution(c).exists {
-        case _: Resolution.Field | _: Resolution.DerivedFold => true
-        case _                                               => false
-      }
-    case _ => false
-  }
 
   /** The props of `items` that state the substitution of one function on `data`, by that function's name: their spans.
     */
@@ -186,6 +176,6 @@ object Substitution:
 
   /** The function `t` applies to the binder `arg` alone: `f(arg)` or `arg.f()`. */
   private def applied(t: Tree, arg: String): Option[String] = t match
-    case Trees.Apply(Trees.Ident(f, _), List(a), _) if named(a, arg)                => Some(f)
-    case Trees.MethodCall(r, m, args, _) if named(r, arg) && args.forall(_.isEmpty) => Some(m)
+    case Trees.Apply(Trees.Ident(f, _), List(a), _) if named(a, arg)                => Some(s"fn:$f")
+    case Trees.MethodCall(r, m, args, _) if named(r, arg) && args.forall(_.isEmpty) => Some(s"member:$m")
     case _                                                                          => None

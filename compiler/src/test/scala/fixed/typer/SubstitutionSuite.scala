@@ -199,22 +199,138 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(statuses(writtenFold)("H.s")._1, PropStatus.Proved, "a written fold is checked as a reader instead")
     assertEquals(statuses(ratio(key))("H.s")._1, PropStatus.Proved, "the control: no trigger")
 
-  test("item 6: a reader through another type, a nested pattern, a function over a holder are E109"):
+  test("item 6: a read through another type, a nested pattern, a holder are E109 at the site"):
     val k = "cap HasK:\n    fn k -> u8\ncap G of (N is Substitutive + HasK):\n    fn g -> N\n" +
       "    prop kk: forall (a: N, b: N) -> a == b implies a.k() == b.k()\n"
-    def e109(more: String) = errors(ratio(k + more)).filter(_._1 == DiagCode.E109).map(_._2.split(':').last.trim)
+    def ratioE109(more: String) = errors(ratio(k + more)).filter(_._1 == DiagCode.E109).map(_._2.split(':').last.trim)
     val wrap = "data Wrap:\n    Wrap(r: Ratio)\nWrap satisfies HasK:\n    fn k = self.r.num\n"
     assertEquals(
-      e109(wrap),
-      List("Wrap.k reads the structure of Ratio without a proved or assumed prop of its substitution")
+      ratioE109(wrap),
+      List("Wrap.k reads the structure of Ratio here, not through a parameter of its own")
     )
     val nested = "Ratio satisfies HasK:\n    fn k = match (self, 0):\n        (Ratio.Ratio(n, _), _) => n\n"
     assertEquals(
-      e109(nested),
-      List("k reads the structure of Ratio without a proved or assumed prop of its substitution")
+      ratioE109(nested),
+      List("k reads the structure of Ratio here, not through a parameter of its own")
     )
     val holder = "data Wrap:\n    Wrap(r: Ratio)\nfn peek(w: Wrap) -> u8 = w.r.num\n"
     assertEquals(
-      e109(holder),
-      List("peek reads the structure of Ratio without a proved or assumed prop of its substitution")
+      ratioE109(holder),
+      List("peek reads the structure of Ratio here, not through a parameter of its own")
+    )
+
+  /** The coordinator's `Mod`, a declared `Substitutive` whose `eq` compares residues mod 4. */
+  private val mod4 =
+    "data Mod:\n    Mod(n: u8)\nMod satisfies Eq:\n    fn eq(other: Mod) -> bool = self.n % 4 == other.n % 4\n" +
+      "Mod satisfies Substitutive\nMod satisfies Show:\n    fn show() -> String = \"m\"\n"
+
+  /** The `E109` messages of the whole program `code`, which writes its own `main`; it has no other error. */
+  private def e109(code: String): List[String] =
+    val errors = compileCode(code).diagnostics.filter(_.isError)
+    assertEquals(errors.map(_.code).filterNot(_ == DiagCode.E109), Nil, code)
+    errors.map(_.message)
+
+  private val loose = (owner: String) =>
+    s"Mod is not Substitutive: $owner reads the structure of Mod here, not through a parameter of its own"
+
+  test("item 6, by read sites: a read on a call result in generic code is E109 (coordinator's program 1)"):
+    val program1 = mod4 + "cap Conv:\n    fn toMod() -> Mod\nMod satisfies Conv:\n    fn toMod() -> Mod = self\n" +
+      "fn viaCap(x: N is Substitutive + Conv) -> u8 = x.toMod().n\ncap Holder of (N is Substitutive + Conv):\n" +
+      "    fn h() -> u8\n    prop s: forall (a: N, b: N) -> a == b implies viaCap(a) == viaCap(b)\n" +
+      "fn main() -> u8 = viaCap(Mod.Mod(5))\n"
+    assertEquals(e109(program1), List(loose("viaCap")))
+
+  test("item 6, by read sites: a read inside a lambda is E109 (coordinator's program 2, and app)"):
+    val program2 = mod4 + "cap HasK:\n    fn k() -> u8\nfn mkReader() -> (Mod) -> u8 = (m) -> m.n\n" +
+      "fn rdr(m: Mod) -> u8 = mkReader()(m)\nMod satisfies HasK:\n    fn k() -> u8 = rdr(self)\n" +
+      "cap Holder of (N is Substitutive + HasK):\n    fn h() -> u8\n" +
+      "    prop s: forall (a: N, b: N) -> a == b implies a.k() == b.k()\nfn main() -> u8 = Mod.Mod(1).k()\n"
+    assertEquals(e109(program2), List(loose("mkReader")))
+    val app = mod4 + "fn app(x: A, f: A -> u8) -> u8 = f(x)\nfn main() -> u8 = app(Mod.Mod(1), (m) -> m.n)\n"
+    assertEquals(e109(app), List(loose("main")))
+
+  test("item 6, by read sites: a reader's other T value, and a prop proved only through the premise, do not count"):
+    val other = mod4 + "fn mk(x: u8) -> Mod = Mod.Mod(x)\nfn r(p: Mod) -> u8 = p.n % 4 + mk(p.n % 4).n % 4\n" +
+      "cap K:\n    fn k -> Mod\n    prop r: forall (a: Mod, b: Mod) -> a == b implies r(a) == r(b)\nfn main() -> u8 = 0\n"
+    assertEquals(
+      e109(other),
+      List(
+        loose("r"),
+        "Mod is not Substitutive: r reads the structure of Mod without a proved or assumed prop of its substitution"
+      ),
+      "the read of mk's result is loose; the read of p needs r's prop, which is open"
+    )
+    val viaPremise = mod4.replace("Mod satisfies Substitutive\n", "") +
+      "cap X extends Substitutive:\n    fn key -> u8\n" +
+      "    prop sub: forall (a: Self, b: Self) -> a == b implies a.key() == b.key()\nMod satisfies X:\n" +
+      "    fn key = self.n\n    prop keyed: forall (a: Mod, b: Mod) -> a == b implies a.key() == b.key()\n" +
+      "fn main() -> u8 = 0\n"
+    val proved = compileCode(viaPremise).props.find(_.name == "Mod.X.keyed").map(v => (v.status, v.premises))
+    assertEquals(proved, Some((fixed.prover.PropStatus.Proved, List("X.sub"))), "X.sub rests on Substitutive[Self]")
+    assertEquals(
+      e109(viaPremise),
+      List(
+        "Mod is not Substitutive: key reads the structure of Mod without a proved or assumed prop of its substitution"
+      ),
+      "a prop proved through the premise is no evidence: the circle"
+    )
+    val honest = mod4 + "fn r(p: Mod) -> u8 = p.n % 4\ncap L:\n    fn l -> Mod\n" +
+      "    assume prop r: forall (a: Mod, b: Mod) -> a == b implies r(a) == r(b)\nfn main() -> u8 = 0\n"
+    assertEquals(e109(honest), Nil, "a reader of its parameter, its prop assumed without the premise")
+
+  test("item 6, adversarial: an effect, a tuple from a member, a let from a match"):
+    val printing = mod4 + "use std.io.Console\nfn say(p: Mod) -> () with Console = Console.printLine(p.n.show())\n" +
+      "fn main() -> u8 = 0\n"
+    assertEquals(
+      e109(printing),
+      List("Mod is not Substitutive: say reads the structure of Mod and performs effects")
+    )
+    val tupled = mod4 + "cap Pairs:\n    fn pair() -> (Mod, u8)\nMod satisfies Pairs:\n    fn pair() = (self, 0)\n" +
+      "fn first(x: N is Pairs) -> u8 = match x.pair():\n    (m, _) => m.n\nfn main() -> u8 = 0\n"
+    assertEquals(e109(tupled), List(loose("first")))
+    val fromMatch = mod4 + "data Box:\n    Box(m: Mod)\nfn get(b: Box) -> u8 =\n    let m = match b:\n" +
+      "        Box.Box(x) => x\n    m.n\nfn main() -> u8 = 0\n"
+    assertEquals(e109(fromMatch), List(loose("get")))
+
+  test("item 6, adversarial: a static member, a capability's default, two parameters, a same-named function"):
+    val static = mod4 +
+      "cap Mk:\n    Self.fn pick(m: Mod) -> u8\nMod satisfies Mk:\n    Self.fn pick(m: Mod) -> u8 = m.n\n" +
+      "fn main() -> u8 = 0\n"
+    assertEquals(e109(static), List(loose("Mod.pick")))
+    val default = mod4 + "cap Pk:\n    fn pk(m: Mod) -> u8 = m.n\nMod satisfies Pk\nfn main() -> u8 = 0\n"
+    assertEquals(e109(default), List(loose("Pk.pk")))
+    val two = mod4 + "fn d(a: Mod, b: Mod) -> u8 = a.n % 4 + b.n % 4\nfn main() -> u8 = 0\n"
+    assertEquals(
+      e109(two),
+      List("Mod is not Substitutive: d reads the structure of two values of Mod; a prop states one")
+    )
+    val clash = mod4 +
+      "fn k(p: Mod) -> u8 = 0\ncap HasK:\n    fn k() -> u8\nMod satisfies HasK:\n    fn k() -> u8 = self.n\n" +
+      "cap L:\n    fn l -> Mod\n    prop kk: forall (a: Mod, b: Mod) -> a == b implies k(a) == k(b)\nfn main() -> u8 = 0\n"
+    assertEquals(
+      e109(clash),
+      List(
+        "Mod is not Substitutive: k reads the structure of Mod without a proved or assumed prop of its substitution"
+      ),
+      "the prop of the function k is not the member's"
+    )
+
+  test("item 6: a destructuring let on a parameter is a reader; a nested function's read is not"):
+    val let = mod4 + "fn r(p: Mod) -> u8 =\n    let Mod.Mod(n) = p\n    n % 4\ncap L:\n    fn l -> Mod\n" +
+      "    assume prop r: forall (a: Mod, b: Mod) -> a == b implies r(a) == r(b)\nfn main() -> u8 = 0\n"
+    assertEquals(e109(let), Nil)
+    val nested = mod4 + "fn outer(p: Mod) -> u8 =\n    fn g() -> u8 = p.n\n    g()\nfn main() -> u8 = 0\n"
+    assertEquals(e109(nested), List(loose("outer")))
+
+  test("item 6: a member reading self with its assumed prop is a reader; without its prop it is E109"):
+    val member = mod4 + "cap HasR:\n    fn r() -> u8\nMod satisfies HasR:\n    fn r() -> u8 = self.n % 4\n" +
+      "cap L:\n    fn l -> Mod\n    assume prop r: forall (a: Mod, b: Mod) -> a == b implies a.r() == b.r()\n" +
+      "fn main() -> u8 = 0\n"
+    assertEquals(e109(member), Nil, "a member reading self with its assumed prop")
+    assertEquals(
+      e109(member.replace("    assume prop r", "    prop q: forall (a: Mod) -> a == a\n    prop r0")),
+      List(
+        "Mod is not Substitutive: r reads the structure of Mod without a proved or assumed prop of its substitution"
+      ),
+      "without its prop"
     )

@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.2.28
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-12-01
+**Last revised:** 2026-12-02
+
+**Changes from v0.2.27, second part.** Rule RP5.5: `E109` at the site of a read of a declared `Substitutive` type's structure that is not through a parameter of its owner (`spec/stdlib.md` Rule S4.7.b).
 
 **Changes from v0.2.27.** Rule RP5.5: `E109` also names a member that a derived field accessor serves, a member of another type that reads the structure, and a function over a holder (`spec/stdlib.md` Rule S4.7.b).
 

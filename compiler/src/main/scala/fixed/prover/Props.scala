@@ -75,7 +75,7 @@ object Props extends Phase:
     val substituted = unit.typing.fold(Nil)(fixed.typer.Substitution.unproved(
       _,
       unit.items,
-      at => verdicts.exists(v => v.span == at && v.status.counts)
+      at => verdicts.exists(v => v.span == at && v.status.counts && unaided(verdicts)(v.name))
     ))
     val open = props.zip(verdicts).collect { case (pp, v) if pp.law && v.status == PropStatus.Open => undecided(v) }
     unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)) ++ open ++
@@ -100,6 +100,19 @@ object Props extends Phase:
             if alike then s"$cap." else ""
           }$law` in the satisfaction")
     )
+
+  /** Whether the proof of the prop `name` rests, through the premises of its premises, on no premise `Substitutive`:
+    * the substitution of a reader proved from it is no evidence of it (`spec/stdlib.md` Rule S4.7.b).
+    */
+  private def unaided(verdicts: List[PropVerdict])(name: String): Boolean =
+    val byName = verdicts.map(v => v.name -> v.premises).toMap
+    @annotation.tailrec
+    def clean(todo: List[String], seen: Set[String]): Boolean = todo match
+      case Nil                                     => true
+      case p :: _ if p.startsWith("Substitutive[") => false
+      case p :: rest if seen(p)                    => clean(rest, seen)
+      case p :: rest                               => clean(byName.getOrElse(p, Nil) ++ rest, seen + p)
+    clean(byName.getOrElse(name, Nil), Set(name))
 
   /** The merges and bodies whose equivalence a prop states that is neither `proved` nor `assumed`
     * (`spec/type_system.md` Rules 6.2.c, 6.2.g): read after the prover, so that no merge rests on a status not known.
