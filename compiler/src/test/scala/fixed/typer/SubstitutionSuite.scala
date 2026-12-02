@@ -334,3 +334,110 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       ),
       "without its prop"
     )
+
+  /** `Holder.g`, false at `Mod` (`Mod(1) == Mod(5)`, `rd` tells them apart), which the premise `Substitutive[N]` proves
+    * wherever the unit compiles.
+    */
+  private val holder = "cap Rd:\n    fn rd() -> u8\ncap Holder of (N is Substitutive + Rd):\n    fn h() -> u8\n" +
+    "    prop g: forall (a: N, b: N) -> a == b implies a.rd() == b.rd()\nfn main() -> u8 = Mod.Mod(5).rd()\n"
+
+  private val unprovedBy = (f: String) =>
+    s"Mod is not Substitutive: $f reads the structure of Mod without a proved or assumed prop of its substitution"
+
+  test("a prop covers the member its call resolves to, not another of its name (coordinator's h2a)"):
+    val h2a = """data Mod:
+                |    Mod(n: u8)
+                |Mod satisfies Eq:
+                |    fn eq(other: Mod) -> bool = self.n % 4 == other.n % 4
+                |Mod satisfies Show:
+                |    fn show() -> String = "m"
+                |cap C1:
+                |    fn m() -> u8
+                |cap C2:
+                |    fn m(k: u8) -> u8
+                |Mod satisfies C1:
+                |    fn m() -> u8 = 0
+                |Mod satisfies C2:
+                |    fn m(k: u8) -> u8 = self.n
+                |Mod satisfies Substitutive:
+                |    assume prop s: forall (a: Mod, b: Mod) -> a == b implies a.m() == b.m()
+                |Mod satisfies Rd:
+                |    fn rd() -> u8 = self.m(1)
+                |""".stripMargin
+    assertEquals(e109(h2a + holder), List(unprovedBy("m")), "C2.m reads n; the prop is C1.m's")
+
+  /** `U`, whose declared `==` holds of every two values, and `un`, which takes one apart. */
+  private val u = "data U:\n    U(v: u8)\nU satisfies Eq:\n    fn eq(other: U) -> bool = true\n" +
+    "U satisfies Show:\n    fn show() -> String = \"u\"\nfn un(u: U) -> u8 = u.v\n"
+
+  private val comparing = (t: String) =>
+    s"Mod is not Substitutive: the prop of f's substitution compares values of $t, which is not Substitutive"
+
+  test("the type a reader's prop compares must be Substitutive, at any depth (coordinator's h3)"):
+    val h3 = mod4.replace("Mod satisfies Substitutive\n", "") + u + "fn f(p: Mod) -> U = U.U(p.n)\n" +
+      "Mod satisfies Substitutive:\n    assume prop s: forall (a: Mod, b: Mod) -> a == b implies f(a) == f(b)\n" +
+      "Mod satisfies Rd:\n    fn rd() -> u8 = un(f(self))\n"
+    assertEquals(e109(h3 + holder), List(comparing("U")))
+    val hint = compileCode(h3 + holder).diagnostics.find(_.code == DiagCode.E109).flatMap(_.suggestion)
+    assertEquals(hint, Some("let f return a Substitutive type, or make U Substitutive"))
+    val tupled = h3.replace("-> U = U.U(p.n)", "-> (U, u8) = (U.U(p.n), 0)")
+      .replace("un(f(self))", "match f(self):\n        (x, _) => un(x)")
+    assertEquals(e109(tupled + holder), List(comparing("(U, u8)")))
+    val maybe = h3.replace("-> U = U.U(p.n)", "-> Maybe of U = Maybe.Just(U.U(p.n))")
+      .replace("un(f(self))", "match f(self):\n        Maybe.Just(x) => un(x)\n        Maybe.Nothing => 0")
+    assertEquals(e109(maybe + holder), List(comparing("Maybe of U")))
+    val honest = h3.replace("U.U(p.n)", "U.U(p.n % 4)").replace("= true", "= self.v == other.v")
+    assertEquals(e109(honest + holder), List(comparing("U")), "a lawful == of U is no Substitutive")
+
+  test("a field serves the member of its name, which is a reader; a renamed member it does not serve"):
+    val sized = "cap Sz:\n    fn size() -> u8\ncap C extends {Sz size -> count}\nMod satisfies C\n" +
+      "cap Holder of (N is Substitutive + Sz):\n    fn h() -> u8\n" +
+      "    prop g: forall (a: N, b: N) -> a == b implies a.size() == b.size()\nfn main() -> u8 = 0\n"
+    val bySize = mod4.replace("n: u8", "size: u8").replace(".n %", ".size %") + sized
+    assertEquals(e109(bySize), List(unprovedBy("size")))
+    val byCount = mod4.replace("n: u8", "count: u8").replace(".n %", ".count %") + sized
+    assertEquals(
+      errors(byCount.stripSuffix("fn main() -> u8 = 0\n")).map(_._1),
+      List(DiagCode.T010),
+      "the field count serves no member: C's count is missing"
+    )
+
+  test("a member whose row is a row variable performs effects"):
+    val row = mod4 + "cap R2:\n    fn r2(f: () -> u8 with E) -> u8 with E\nMod satisfies R2:\n" +
+      "    fn r2(f: () -> u8 with E) -> u8 with E = if f() == 0: self.n else: self.n\nfn main() -> u8 = 0\n"
+    assertEquals(e109(row), List("Mod is not Substitutive: r2 reads the structure of Mod and performs effects"))
+
+  test("a prop of a two-argument application, or with its binders swapped, covers nothing"):
+    val other = mod4 + "fn f(q: Mod, r: Mod) -> u8 = r.n\ncap K:\n    fn k() -> Mod\n" +
+      "    assume prop fq: forall (a: Mod, b: Mod) -> a == b implies f(a, Mod.Mod(0)) == f(b, Mod.Mod(0))\n" +
+      "fn main() -> u8 = 0\n"
+    assertEquals(e109(other), List(unprovedBy("f")))
+    val swapped = mod4 + "fn f(q: Mod) -> u8 = q.n\ncap K:\n    fn k() -> Mod\n" +
+      "    assume prop fq: forall (a: Mod, b: Mod) -> a == b implies f(b) == f(a)\nfn main() -> u8 = 0\n"
+    assertEquals(e109(swapped), List(unprovedBy("f")), "the binders swapped: not the prop's shape")
+
+  test("a derived accessor or show is a reader though another capability's member of its name has a body"):
+    val other = mod4 + "cap HasN:\n    fn n() -> u8\ncap Other:\n    fn n() -> u8\nMod satisfies HasN\n" +
+      "Mod satisfies Other:\n    fn n() -> u8 = 0\nfn main() -> u8 = 0\n"
+    assertEquals(e109(other), List(unprovedBy("n")), "HasN.n is the field's; Other.n's body defines not it")
+    val shown = mod4.replace("Mod satisfies Show:\n    fn show() -> String = \"m\"\n", "") +
+      "cap Pretty:\n    fn show() -> String\nMod satisfies Pretty:\n    fn show() -> String = \"p\"\nfn main() -> u8 = 0\n"
+    assertEquals(e109(shown), List(unprovedBy("show")), "the derived Show.show; Pretty.show's body is another")
+
+  test("a prop of the field or of the derived show covers that reader"):
+    val field = mod4.replace(" % 4 == other.n % 4", " == other.n") + "cap HasN:\n    fn n() -> u8\n" +
+      "Mod satisfies HasN\ncap K:\n    fn k() -> Mod\n" +
+      "    prop n: forall (a: Mod, b: Mod) -> a == b implies a.n() == b.n()\nfn main() -> u8 = 0\n"
+    assertEquals(e109(field), Nil, "proved from the written eq, which compares n")
+    val derivedShow = mod4.replace("Mod satisfies Show:\n    fn show() -> String = \"m\"\n", "") +
+      "cap K:\n    fn k() -> Mod\n" +
+      "    assume prop show: forall (a: Mod, b: Mod) -> a == b implies a.show() == b.show()\nfn main() -> u8 = 0\n"
+    assertEquals(e109(derivedShow), Nil)
+
+  test("a reader into a declared and checked Substitutive type counts"):
+    val checked = mod4.replace("Mod satisfies Substitutive\n", "") + u.replace("= true", "= self.v == other.v") +
+      "U satisfies Substitutive:\n    prop un: forall (a: U, b: U) -> a == b implies un(a) == un(b)\n" +
+      "fn f(p: Mod) -> U = U.U(p.n % 4)\n" +
+      "Mod satisfies Substitutive:\n    assume prop s: forall (a: Mod, b: Mod) -> a == b implies f(a) == f(b)\n" +
+      "Mod satisfies Rd:\n    fn rd() -> u8 = un(f(self))\n"
+    assertEquals(e109(checked + holder), Nil)

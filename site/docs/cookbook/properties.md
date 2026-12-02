@@ -207,7 +207,10 @@ with the hint to write a reader with its prop and call it. A member
 of a capability that a field serves without a body
 (`Ratio satisfies HasNum` with a field `num`) is a reader too, since
 generic code reads the field through it. A reader without its prop is
-`error[E109]`
+`error[E109]`. A prop covers the one member its call resolves to, not
+another member of the same name, and the reader's result must itself
+be `Substitutive`: a reader into a type that is not (a declared `Eq`
+alone is not enough) says nothing, and is `E109` with the type named
 ([`stdlib.md`](../stdlib.md) Rule S4.7.b).
 The prover proves `turn`'s prop from the written `eq`, so `assume` is
 not needed there, and uses it as a premise of other props

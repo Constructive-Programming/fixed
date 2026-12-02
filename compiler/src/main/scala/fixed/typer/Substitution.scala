@@ -28,35 +28,43 @@ object Substitution:
       val typeName = s.symbols(data).name
       val sites = ReadSites.of(s, items, data)
       val loose = sites.filter(_.param.isEmpty).map { site =>
-        val msg = s"$typeName is not Substitutive: ${shown(site.owner)} reads the structure of $typeName here, not " +
+        val msg = s"$typeName is not Substitutive: ${site.owner} reads the structure of $typeName here, not " +
           "through a parameter of its own"
         val hint = s"write a reader `fn f(p: $typeName)` with its prop and call it"
         Diagnostic(Severity.Error, DiagCode.E109, site.span, msg, Some(hint))
       }
-      val through = sites.filter(_.param.nonEmpty).groupBy(_.owner).toList.sortBy(_._2.head.span.start).map((o, ss) =>
-        Reader(o, ss.exists(_.effects), ss.flatMap(_.param).distinct.sizeIs > 1)
+      val through = sites.filter(_.param.nonEmpty).groupBy(_.key).toList.sortBy(_._2.head.span.start).map((k, ss) =>
+        Reader(k, ss.head.owner, ss.exists(_.effects), ss.flatMap(_.param).distinct.sizeIs > 1)
       )
-      val named = (through ++ derivedReaders(s, items, data).map(Reader(_, false, false))).distinctBy(_.key)
+      val named = (through ++ derivedReaders(s, items, data)).distinctBy(_.key)
       ordered(s, data, at).toList ++ loose ++
         named.flatMap(_.diagnostic(typeName, congruences(s, items, data), counts, at))
     }
 
-  /** A reader by owner (`fn:f`, `member:m`), whether it performs an effect, and whether it reads two parameters. */
-  final private case class Reader(key: String, effects: Boolean, two: Boolean):
-    def diagnostic(typeName: String, props: Map[String, List[Span]], counts: Span => Boolean, at: Span)
+  /** A reader by key (`fn:f`, `member:<id>`, `field:n`) and name, whether it performs an effect, and whether it reads
+    * two parameters.
+    */
+  final private case class Reader(key: String, name: String, effects: Boolean = false, two: Boolean = false):
+    def diagnostic(typeName: String, props: Map[String, List[Congruence]], counts: Span => Boolean, at: Span)
         : Option[Diagnostic] =
-      val name = shown(key)
       val form =
         s"`prop …: forall (a: $typeName, b: $typeName) -> a == b implies $name(a) == $name(b)` (or `a.$name()`)"
+      val counted = props.getOrElse(key, Nil).filter(c => counts(c.span))
+      val unfit = Option.when(counted.nonEmpty && counted.forall(_.compares.nonEmpty))(counted.head.compares).flatten
       val why =
         if effects then Some(s"$name reads the structure of $typeName and performs effects")
         else if two then Some(s"$name reads the structure of two values of $typeName; a prop states one")
-        else if !props.get(key).exists(_.exists(counts)) then
+        else if counted.isEmpty then
           Some(s"$name reads the structure of $typeName without a proved or assumed prop of its substitution")
-        else None
-      why.map(w => Diagnostic(Severity.Error, DiagCode.E109, at, s"$typeName is not Substitutive: $w", Some(form)))
+        else unfit.map(t => s"the prop of $name's substitution compares values of $t, which is not Substitutive")
+      val hint = unfit.filter(_ => !effects && !two)
+        .fold(form)(t => s"let $name return a Substitutive type, or make $t Substitutive")
+      why.map(w => Diagnostic(Severity.Error, DiagCode.E109, at, s"$typeName is not Substitutive: $w", Some(hint)))
 
-  private def shown(key: String): String = key.stripPrefix("fn:").stripPrefix("member:")
+  /** A prop of one reader's substitution: where it is, and the type its `==` compares where that type is not
+    * `Substitutive`, so that equal results say nothing.
+    */
+  final private case class Congruence(span: Span, compares: Option[String])
 
   /** `E109` where `data` has an order, which it writes (a type that declares its `Eq` derives none): the substitution
     * of `compare` is not stated by a prop.
@@ -81,13 +89,19 @@ object Substitution:
       s.symbols.dataNamed(d.typeName).filter(id => s.declaredEq(Type.TypeRef(id, Nil))).map(_ -> d.span)
     }
 
-  /** The derived readers of `data`'s structure, as members: its derived `show`, and
-    * a member of a capability it satisfies that a derived field accessor serves.
-    */
-  private def derivedReaders(s: TyperState, items: List[Tree], data: SymbolId): List[String] =
-    val (blocks, written) = writtenOf(items, s.symbols(data).name)
-    val derived = Option.when(has(s, data, "Show") && !written.exists(_.name == "show"))("show").toList
-    (derived ++ accessors(s, blocks, data, written)).map("member:" + _)
+  /** The derived readers of `data`: its derived `show`, and a member a field serves, keyed as the field. */
+  private def derivedReaders(s: TyperState, items: List[Tree], data: SymbolId): List[Reader] =
+    val (blocks, written) = writtenOf(s, items, s.symbols(data).name)
+    val show = s.symbols.prelude.get("Show").flatMap(c => s.symbols.membersOf(c).find(_.name == "show"))
+      .map(m => s.members.identity(m.id)).filter(id => has(s, data, "Show") && !written(id))
+      .map(id => Reader(s"member:$id", "show"))
+    show.toList ++ accessors(s, blocks, data, written).map(n => Reader(s"field:$n", n))
+
+  /** The member, by identity (Rule 6.2.a), that the body named `name` in `d` defines, where it is one. */
+  private[typer] def defined(s: TyperState, d: Trees.SatisfiesDecl, name: String): Option[fixed.core.Denotation] =
+    Merges.capOf(s, d).toList.flatMap(s.members.definedBy(_, fixed.core.SymKind.Method, name)) match
+      case List(e) => Some(s.symbols(s.members.identity(e.member.id)))
+      case _       => None
 
   /** Whether `t` names a data type of `set`, at any depth of its arguments and fields. */
   def holdsAny(symbols: fixed.core.SymbolTable, t: Type, set: Set[SymbolId]): Boolean =
@@ -108,19 +122,19 @@ object Substitution:
       s: TyperState,
       blocks: List[Trees.SatisfiesDecl],
       data: SymbolId,
-      written: List[Trees.InstanceMethod]
+      written: Set[SymbolId]
   )
       : List[String] =
     val fields = s.symbols.variantsOf(data).toList match
       case List(v) => s.symbols.fieldsOf(v.id).map(_.name).toSet
       case _       => Set.empty[String]
-    reached(s, blocks).filter(n => fields(n) && !written.exists(_.name == n))
+    derivedNames(s, blocks, written).filter(fields)
 
-  /** The names of the members of every capability `blocks` satisfy, through `extends`. */
-  private def reached(s: TyperState, blocks: List[Trees.SatisfiesDecl]): List[String] =
-    blocks.flatMap(membersOf(s, _)).map(_.name).distinct
+  /** The names of the members `blocks`' capabilities reach that no body of theirs defines, by identity. */
+  private def derivedNames(s: TyperState, blocks: List[Trees.SatisfiesDecl], written: Set[SymbolId]): List[String] =
+    blocks.flatMap(membersOf(s, _)).filterNot(m => written(s.members.identity(m.id))).map(_.name).distinct
 
-  private[typer] def membersOf(s: TyperState, d: Trees.SatisfiesDecl): List[fixed.core.Denotation] =
+  private def membersOf(s: TyperState, d: Trees.SatisfiesDecl): List[fixed.core.Denotation] =
     Merges.capOf(s, d).toList.flatMap(c => s.members.closure(c).toList.map(SymbolId(_))).flatMap(s.symbols.membersOf(_))
 
   /** The derived members whose substitution no prop of the fragment can state, since they take a function: `fold`,
@@ -135,15 +149,19 @@ object Substitution:
     * `Substitutive[N]` at a bound is withheld in such a unit (`spec/stdlib.md` §4.7.a).
     */
   def unchecked(s: TyperState, items: List[Tree]): Boolean = declared(s, items).exists { (data, _) =>
-    val (blocks, written) = writtenOf(items, s.symbols(data).name)
+    val (blocks, written) = writtenOf(s, items, s.symbols(data).name)
     s.symbols.typeParamsOf(data).nonEmpty ||
-    reached(s, blocks).exists(n => unstateable(n) && !written.exists(_.name == n))
+    derivedNames(s, blocks, written).exists(unstateable)
   }
 
-  /** The `satisfies` blocks of the type named `name` and the members with a body they write. */
-  private def writtenOf(items: List[Tree], name: String): (List[Trees.SatisfiesDecl], List[Trees.InstanceMethod]) =
+  /** The `satisfies` blocks of the type named `name` and the members their bodies define, by identity. */
+  private def writtenOf(s: TyperState, items: List[Tree], name: String)
+      : (List[Trees.SatisfiesDecl], Set[SymbolId]) =
     val blocks = items.collect { case d: Trees.SatisfiesDecl if d.typeName == name => d }
-    (blocks, blocks.flatMap(_.mappings).collect { case m: Trees.InstanceMethod if m.body.isDefined => m })
+    val bodies = blocks.flatMap(d =>
+      d.mappings.collect { case m: Trees.InstanceMethod if m.body.isDefined => defined(s, d, m.name) }.flatten
+    )
+    (blocks, bodies.map(_.id).toSet)
 
   /** Whether `data` has the prelude capability `cap`, derived or declared. */
   private def has(s: TyperState, data: SymbolId, cap: String): Boolean =
@@ -155,27 +173,39 @@ object Substitution:
     case Type.TypeRef(id, _) => id == data
     case _                   => false
 
-  /** The props of `items` that state the substitution of one function on `data`, by that function's name: their spans.
-    */
-  private def congruences(s: TyperState, items: List[Tree], data: SymbolId): Map[String, List[Span]] =
-    fixed.prover.Props.declared(items).flatMap((_, p) => congruence(s, p, data).map(_ -> p.span))
-      .groupMap(_._1)(_._2)
+  /** The props of `items` that state the substitution of one function on `data`, by that function's key. */
+  private def congruences(s: TyperState, items: List[Tree], data: SymbolId): Map[String, List[Congruence]] =
+    fixed.prover.Props.declared(items).flatMap((_, p) => congruence(s, p, data)).groupMap(_._1)(_._2)
 
-  /** `f` where `p` is `forall (a: T, b: T) -> a == b implies f(a) == f(b)` (or `a.f() == b.f()`), `T` being `data`. */
-  private def congruence(s: TyperState, p: Trees.PropDecl, data: SymbolId): Option[String] =
+  /** `f` where `p` is `forall (a: T, b: T) -> a == b implies f(a) == f(b)` (or `a.f() == b.f()`), `T` being `data`,
+    * with the type the conclusion compares where it is not `Substitutive`.
+    */
+  private def congruence(s: TyperState, p: Trees.PropDecl, data: SymbolId): Option[(String, Congruence)] =
     import Trees.BinOperator.Eq
     p.body match
       case Trees.ForallExpr(List(x, y), None, Trees.Implies(Trees.BinOp(Eq, l, r, _), Trees.BinOp(Eq, fa, fb, _), _), _)
           if List(x, y).forall(isData(s, _, data)) && named(l, x.name) && named(r, y.name) =>
-        applied(fa, x.name).filter(f => applied(fb, y.name).contains(f))
+        applied(s, fa, x.name).filter(f => applied(s, fb, y.name).contains(f)).map(_ ->
+          Congruence(p.span, unsubstitutive(s, fa)))
       case _ => None
+
+  /** `t`'s type, rendered, where it is not `Substitutive` ([[Merges.structural]]). */
+  private def unsubstitutive(s: TyperState, t: Tree): Option[String] =
+    import fixed.core.render
+    s.typeOf(t).fold(Some("?"))(ty => Merges.structural(s, ty).map(_ => s.symbols.render(ty)))
 
   private def named(t: Tree, name: String): Boolean = t match
     case Trees.Ident(n, _) => n == name
     case _                 => false
 
-  /** The function `t` applies to the binder `arg` alone: `f(arg)` or `arg.f()`. */
-  private def applied(t: Tree, arg: String): Option[String] = t match
-    case Trees.Apply(Trees.Ident(f, _), List(a), _) if named(a, arg)                => Some(s"fn:$f")
-    case Trees.MethodCall(r, m, args, _) if named(r, arg) && args.forall(_.isEmpty) => Some(s"member:$m")
-    case _                                                                          => None
+  /** The key of what `t` applies to the binder `arg` alone: `f(arg)`, or `arg.f()` by what the call resolves to (a
+    * field, or a member by identity, Rule 6.2.a), so that a prop covers that member and no other of its name.
+    */
+  private def applied(s: TyperState, t: Tree, arg: String): Option[String] = t match
+    case Trees.Apply(Trees.Ident(f, _), List(a), _) if named(a, arg)                    => Some(s"fn:$f")
+    case c @ Trees.MethodCall(r, m, args, _) if named(r, arg) && args.forall(_.isEmpty) =>
+      s.types.resolution(c).collect {
+        case _: Resolution.Field             => s"field:$m"
+        case Resolution.CapMember(_, member) => s"member:${s.members.identity(member)}"
+      }
+    case _ => None

@@ -11,11 +11,18 @@ import fixed.core.SymbolId
   */
 object ReadSites:
 
-  /** A read: the function or member it stands in (`fn:f`, `member:m` of the type, or another owner, whose reads are
-    * all loose), where, the parameter of that owner it reads, if it reads one of the owner's own parameters outside
-    * any lambda, nested function and default, and whether the owner's row performs an effect.
+  /** A read: the key of the function or member it stands in (`fn:f`, or `member:<id>` for the member of a capability
+    * that a body of the type defines, by its identity, Rule 6.2.a; another owner's reads are all loose) and its name,
+    * where, the parameter of that owner it reads, if it reads one of the owner's own parameters outside any lambda,
+    * nested function and default, and whether the owner's row performs an effect.
     */
-  final case class Site(owner: String, span: fixed.util.Span, param: Option[String], effects: Boolean = false)
+  final case class Site(
+      key: String,
+      owner: String,
+      span: fixed.util.Span,
+      param: Option[String],
+      effects: Boolean = false
+  )
 
   /** Every read of `data`'s structure in `items` but in the type's own `eq` (the one `==` runs): in a top-level
     * function, a member of any satisfaction (instance or static), and a capability's default body.
@@ -23,14 +30,17 @@ object ReadSites:
   def of(s: TyperState, items: List[Tree], data: SymbolId): List[Site] =
     val name = s.symbols(data).name
     val walked = Walked(s, data)
-    def loose(owner: String, m: Trees.FnLike) = walked(Owner(owner, Set.empty, false), m)
+    def loose(owner: String, m: Trees.FnLike) = walked(Owner(owner, owner, Set.empty, false), m)
     items.flatMap {
       case f: Trees.FnDecl =>
-        walked(Owner(s"fn:${f.name}", f.params.map(_.name).toSet, rowOf(s, f.name)), f)
+        walked(Owner(s"fn:${f.name}", f.name, f.params.map(_.name).toSet, rowOf(s, f.name)), f)
       case d: Trees.SatisfiesDecl =>
         d.mappings.collect { case m: Trees.FnLike if m.body.isDefined => m }.filterNot(eqOf(s, d, _, name)).flatMap {
           case m: Trees.InstanceMethod if d.typeName == name =>
-            walked(Owner(s"member:${m.name}", m.params.map(_.name).toSet + "self", memberRow(s, d, m.name)), m)
+            Substitution.defined(s, d, m.name).fold(loose(s"${d.typeName}.${m.name}", m)) { member =>
+              val params = m.params.map(_.name).toSet + "self"
+              walked(Owner(s"member:${member.id}", m.name, params, performs(member.info)), m)
+            }
           case m => loose(s"${d.typeName}.${m.name}", m)
         }
       case c: Trees.CapDecl =>
@@ -38,8 +48,9 @@ object ReadSites:
       case _ => Nil
     }
 
-  /** An owner of reads: its key, the parameters it may read through, and whether its row performs an effect. */
-  final private case class Owner(key: String, params: Set[String], effects: Boolean)
+  /** An owner of reads: its key, its name, the parameters it may read through, and whether its row performs an effect.
+    */
+  final private case class Owner(key: String, name: String, params: Set[String], effects: Boolean)
 
   /** The reads of a member's body and its parameters' defaults (always loose), through the owner's parameters that no
     * binder of its body hides.
@@ -47,7 +58,7 @@ object ReadSites:
   final private case class Walked(s: TyperState, data: SymbolId):
     def apply(o: Owner, m: Trees.FnLike): List[Site] =
       val body = m.body.toList
-      val walk = Walk(s, data, o.key, body.foldLeft(o.params)((ps, b) => shadowed(ps, b)))
+      val walk = Walk(s, data, o, body.foldLeft(o.params)((ps, b) => shadowed(ps, b)))
       (body.flatMap(walk.sites(_, inner = false)) ++ m.params.flatMap(_.default).flatMap(walk.sites(_, inner = true)))
         .map(_.copy(effects = o.effects))
 
@@ -55,10 +66,7 @@ object ReadSites:
   private def rowOf(s: TyperState, name: String): Boolean =
     s.symbols.scope.get(name).map(s.symbols(_)).exists(d => d.kind == fixed.core.SymKind.Fn && performs(d.info))
 
-  /** Whether the member `name` of the capability `d` satisfies, through `extends`, performs an effect. */
-  private def memberRow(s: TyperState, d: Trees.SatisfiesDecl, name: String): Boolean =
-    Substitution.membersOf(s, d).filter(_.name == name).exists(m => performs(m.info))
-
+  /** Whether a row performs an effect; a row variable counts as one. */
   private def performs(info: fixed.core.Type): Boolean = info match
     case fixed.core.Type.ArrowType(_, _, fx) => fx.effects.nonEmpty
     case _                                   => false
@@ -79,7 +87,8 @@ object ReadSites:
     }
 
   /** The walk of one owner's body, with the parameters it may read through. */
-  final private case class Walk(s: TyperState, data: SymbolId, owner: String, params: Set[String]):
+  final private case class Walk(s: TyperState, data: SymbolId, o: Owner, params: Set[String]):
+    private def site(span: fixed.util.Span, param: Option[String]) = Site(o.key, o.name, span, param)
 
     private def typed(t: Tree) = s.typeOf(t).exists(Substitution.isData(_, data))
 
@@ -93,17 +102,17 @@ object ReadSites:
       */
     def sites(t: Tree, inner: Boolean): List[Site] = t match
       case l: Trees.LambdaExpr =>
-        l.params.flatMap(_.default).map(d => Site(owner, d.span, None)) ++ sites(l.body, inner = true)
+        l.params.flatMap(_.default).map(d => site(d.span, None)) ++ sites(l.body, inner = true)
       case f: Trees.FnDecl => (f.params.flatMap(_.default) ++ f.body.toList).flatMap(sites(_, inner = true))
       case c: Trees.MethodCall if typed(c.receiver) && structural(c) =>
-        Site(owner, c.span, param(c.receiver, inner)) :: Trees.children(t).flatMap(sites(_, inner))
+        site(c.span, param(c.receiver, inner)) :: Trees.children(t).flatMap(sites(_, inner))
       case m: Trees.MatchExpr if typed(m.scrutinee) =>
-        val here = Site(owner, m.span, param(m.scrutinee, inner))
+        val here = site(m.span, param(m.scrutinee, inner))
         here :: sites(m.scrutinee, inner) ++ m.cases.flatMap(k => taken(k.pattern) ++ caseRest(k, inner))
       case l @ Trees.LetExpr(_: Trees.BinderPat, _, _) => Trees.children(l).flatMap(sites(_, inner))
       case l: Trees.LetExpr if typed(l.init)           =>
-        Site(owner, l.span, param(l.init, inner)) :: sites(l.init, inner) ++ taken(l.pattern)
-      case p if pattern(p) => List(Site(owner, p.span, None))
+        site(l.span, param(l.init, inner)) :: sites(l.init, inner) ++ taken(l.pattern)
+      case p if pattern(p) => List(site(p.span, None))
       case _               => Trees.children(t).flatMap(sites(_, inner))
 
     /** A case of a `match` on the type: its guard and body. */
@@ -119,7 +128,7 @@ object ReadSites:
       case _                    => patterns(p)
 
     private def patterns(p: Tree): List[Site] =
-      Trees.subtrees(p).filter(pattern).map(q => Site(owner, q.span, None))
+      Trees.subtrees(p).filter(pattern).map(q => site(q.span, None))
 
     private def pattern(p: Tree): Boolean = p match
       case _: Trees.DataVariantPat | _: Trees.StructDestructurePat => typed(p)
