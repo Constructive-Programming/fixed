@@ -1388,9 +1388,14 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
      writes only `compare`, `lt` and `le` are read from it as today.)*
    - No law of `StrictPartialOrd` or `PartialOrd` forces totality; `total` and `consistent`
      are on `Ord` alone.
-   - Open: whether `f32` and `f64` satisfy `StrictPartialOrd` (IEEE `<` is irreflexive and
-     transitive, NaN included), which would amend item 3 of the equality decision of
-     2026-11-27. Until decided they do not.
+   - *`f32` and `f64` satisfy `StrictPartialOrd`* ("A", 2026-12-02): IEEE `<` is irreflexive
+     and transitive, NaN and negative zero included, so `a < b` and `a > b` are legal on a
+     plain float and mean what `ieeeLt` means. This amends item 3 of the equality decision of
+     2026-11-27 for `<` and `>` only: `==`, `!=`, `<=` and `>=` on a plain float stay type
+     errors with the hints they have (`ieeeEq`, `ieeeLe`, `ordered`), a float has no `Eq`,
+     `PartialOrd` or `Ord`, and so no generic equality and no sort. The risk taken:
+     `!(b < a)` written for `a <= b`, which is wrong at NaN. The choice not taken: floats in
+     no tier.
    The choices not taken: two tiers with both members and the laws `strict` and `consistent`
    (as decided before), and one written member for each order with every other derived (no
    law between `lt` and `le`, at the cost of a second pass for `<=`). Not built; the commit
