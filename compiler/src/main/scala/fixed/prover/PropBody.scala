@@ -226,6 +226,10 @@ private[prover] object PropBody:
   /** The relation of two integers that the prelude's `compare` gives each variant of `Order` for. */
   private val sign = Map("Less" -> CmpOp.Lt, "Equal" -> CmpOp.Eq, "Greater" -> CmpOp.Gt)
 
+  /** Whether the typer recorded `e` as a float (`spec/stdlib.md` Rule S4.9.f). */
+  private def isFloat(e: Tree, env: Env): Boolean =
+    env.unit.typeOf(e).map(env.ambient.resolve).exists(fixed.typer.Unifier.isFloat)
+
   /** Whether `c` builds a value of the prelude's `Order`, not a static call. */
   private def isOrder(c: Trees.StaticCall, env: Env): Boolean =
     val order = env.unit.symbols.prelude.get("Order")
@@ -371,6 +375,8 @@ private[prover] object PropBody:
       case Props.Connective(a, b, f)                    => join(a, b)(f)
       case Trees.BinOp(op @ (B.Eq | B.Neq), a, b, _) if isBool(a, env) || isBool(b, env) =>
         join(a, b)((p, q) => if op == B.Eq then Formula.Iff(p, q) else Formula.Not(Formula.Iff(p, q)))
+      case Trees.BinOp(op, a, b, _) if comparison.contains(op) && List(a, b).exists(isFloat(_, env)) =>
+        Left("a comparison of floats: the compiler's or the program's members, which the prover does not model")
       case Trees.BinOp(op, a, b, _) if comparison.contains(op) => compare(op, a, b, env)
       case m: Trees.MatchExpr                                  => PropMatch.cond(m, env)()
       case Folded(a, b, cases) if preludeOrdering(e, env)      => folded(a, b, cases, env)

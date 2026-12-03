@@ -1,0 +1,49 @@
+// A program's own `f64 satisfies PartialOrd` (spec/stdlib.md Rule S4.9.f, decision item 11) that makes NaN
+// equal to itself and reverses the order: `==`, `!=`, `<=` and `>=` on plain floats, variables, literals, call results
+// and fields, run the program's `eq` and `le`, in functions above the block too.
+use std.io.Console
+
+fn same(a: f64, b: f64) -> bool = a == b
+
+fn atMost(a: f64, b: f64) -> bool = a <= b
+
+data H:
+    H(x: f64)
+
+fn fieldEq(h: H, k: f64) -> bool = h.x == k
+
+fn fieldGe(h: H, k: f64) -> bool = h.x >= k
+
+fn two() -> f64 = 2.0
+
+f64 satisfies PartialOrd:
+    fn eq(other: f64) -> bool = self.ieeeEq(other) || (self.isNaN() && other.isNaN())
+    fn lt(other: f64) -> bool = other.ieeeLt(self)
+    fn le(other: f64) -> bool = other.ieeeLe(self)
+    assume prop reflexive
+    assume prop symmetric
+    assume prop Eq.transitive
+    assume prop irreflexive
+    assume prop StrictPartialOrd.transitive
+    assume prop nonStrict
+    assume prop congruent
+    assume prop congruentRight
+
+fn main() -> () with Console =
+    let nan = 0.0 / 0.0
+    Console.printLine(same(nan, nan).show())
+    Console.printLine((1.0 == 2.0).show())
+    Console.printLine((nan != nan).show())
+    Console.printLine(atMost(1.0, 2.0).show())
+    Console.printLine((1.0 <= 2.0).show())
+    Console.printLine((1.0 >= 2.0).show())
+    Console.printLine((two() >= 1.0).show())
+    Console.printLine((1.0 < 2.0).show())
+    Console.printLine(fieldEq(H.H(nan), nan).show())
+    Console.printLine(fieldGe(H.H(1.0), 2.0).show())
+    let a = 1.0
+    let b = 2.0
+    Console.printLine((a >= b).show())
+    Console.printLine((a <= b).show())
+    Console.printLine((nan == nan).show())
+    Console.printLine((1.0 != 1.0).show())

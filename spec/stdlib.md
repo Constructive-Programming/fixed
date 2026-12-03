@@ -4,6 +4,8 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-03
 
+**Changes from v0.3.10, fourteenth part.** Rule S4.9.f (item 11): `==` and `!=` on a float that a satisfaction of the program gives `Eq` are legal and run its `eq`; `<=` and `>=` on one given `PartialOrd` run its `le`; without one they are `T010`, literals included.
+
 **Changes from v0.3.10, thirteenth part.** Rule S4.8.a: a satisfaction declares an `eq` or order by the members it gives a body, matched by identity, a program's capability's default among them (`B005` in the backend); Rule S4.9.f: such a default on an integer, `char`, `String` or `bool` is `E066`, on a float its laws are owed.
 
 **Changes from v0.3.10, twelfth part.** Rule S4.9.f: a float's block that reaches `Substitutive` is `E109` alone, without `W112`; the `E066` of a restated `eq`, `lt`, `le` or `compare` on another primitive matches the member by identity.
@@ -457,7 +459,7 @@ pub cap Float:
     fn isNaN -> bool
 ```
 
-The capability's name `Float` is the author's *(author's choice)*. `f32` and `f64` satisfy `StrictPartialOrd` (§4.8) and nothing above it (owner's decision of 2026-12-01, evening, item 9, which amends item 3 of 2026-11-27 for `<` and `>` only): IEEE `<` is irreflexive and transitive, NaN and negative zero included, so `a < b` and `a > b` are legal on a plain float and mean what `ieeeLt` means: `false` where either side is NaN, `-0.0 < 0.0` is `false`, and the infinities bound every finite value (`modes/float_order`). A float has no `Eq`, `PartialOrd` or `Ord`, so no generic equality and no sort; `==`, `!=`, `<=` and `>=` on a plain `f32` or `f64` are type errors that name these members. *The risk taken:* `!(b < a)` written for `a <= b` is wrong at NaN, where both are `false`; at a bound of `StrictPartialOrd` no totality follows (`!(a < b) implies b < a` stays open):
+The capability's name `Float` is the author's *(author's choice)*. `f32` and `f64` satisfy `StrictPartialOrd` (§4.8) and nothing above it (owner's decision of 2026-12-01, evening, item 9, which amends item 3 of 2026-11-27 for `<` and `>` only): IEEE `<` is irreflexive and transitive, NaN and negative zero included, so `a < b` and `a > b` are legal on a plain float and mean what `ieeeLt` means: `false` where either side is NaN, `-0.0 < 0.0` is `false`, and the infinities bound every finite value (`modes/float_order`). A float has no `Eq`, `PartialOrd` or `Ord`, so no generic equality and no sort; `==`, `!=`, `<=` and `>=` on a plain `f32` or `f64` are type errors that name these members, on variables and literals alike (`1.0 == 2.0`), unless a satisfaction of the program gives the float `Eq` or `PartialOrd` (below). *The risk taken:* `!(b < a)` written for `a <= b` is wrong at NaN, where both are `false`; at a bound of `StrictPartialOrd` no totality follows (`!(a < b) implies b < a` stays open):
 
 ```text
 error[T010]: `==` on f64: f64 does not satisfy Eq
@@ -484,7 +486,7 @@ warning[W112]: f64 satisfies Eq in the whole program, not only where this block 
 ```
 
 - A block that reaches `Substitutive` (`f64 satisfies Substitutive` beside such an `Eq`) is `E109` in place of `W112`, the block being refused *(author's choice, kept by the coordinator 2026-12-03)*: the prelude's operations read a float's structure (`1.0 / -0.0` and `1.0 / 0.0` differ, though `-0.0 ieeeEq 0.0`) and none carries the prop of its substitution that Rule S4.7.b asks of a reader. Without an `Eq` it is `T010` (`missing eq`).
-- `==`, `!=`, `<=` and `>=` written on an operand typed `f32` or `f64` stay `T010` as above *(as built)*: those are reached through a bound and through a data type's derived members.
+- *The operators are the members' short form* (owner's decision of 2026-12-01, evening, item 11, "A"): once a satisfaction of the program gives the float `Eq`, `==` and `!=` on values of that type are legal and run its `eq`; once one gives it `PartialOrd`, `<=` and `>=` are legal and run its `le`. The rule is the same in every position: operands that are variables, literals, results of calls or fields, in a function's body, in `main`, in a prop's body and in a `match` guard; and the satisfaction is seen in the whole program, so an operator in a function above the block is legal too (`modes/primitive_operators`). In a prop, `a == b` on such a float is the program's `eq`, which the prover does not model: the prop is `open`, never proved as the equality of reals. A float literal pattern stays `E098` (Rule S4.9.g): a program's `Eq` does not widen the subset rule. A comparison of floats in a prop, by any operator, is outside the prover's fragment, whatever runs it.
 
 A member on a float literal whose type is not yet known (`(1.5).isNaN()`) is not found: the literal has `Numeric`'s members until its type is solved *(a limit of the typer)*.
 

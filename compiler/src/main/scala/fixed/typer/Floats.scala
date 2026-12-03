@@ -12,9 +12,14 @@ object Floats:
   private val members = "compare a float by name: `a.ieeeEq(b)`, `a.ieeeLt(b)`, `a.ieeeLe(b)`, `a.isNaN()`; " +
     "`a.ordered()` enters the subset that has `Eq` and `Ord`"
 
-  /** `T010` at the comparison `t` on the float type `f`, which `cap` would give, with the members to use. */
-  def byName(s: TyperState, t: Trees.BinOp, f: String, cap: String): TyperState =
-    s.error(DiagCode.T010, t.span, s"`${t.op.symbol}` on $f: $f does not satisfy $cap", Some(members))
+  /** The operators a float has only from a program's `Eq` or `PartialOrd` (`spec/stdlib.md` Rule S4.9.f). */
+  val operators = Set("==", "!=", "<=", ">=")
+
+  /** `T010` at the comparison `c` on the float type `f`, which no satisfaction of the program gives its capability,
+    * with the members to use.
+    */
+  def byName(s: TyperState, c: BoundCheck, f: String): TyperState =
+    s.error(DiagCode.T010, c.span, s"`${c.op}` on $f: $f does not satisfy ${s.symbols(c.cap).name}", Some(members))
 
   /** `T033` at a use of `Ordered`'s constructor outside the prelude: a call, a value, a `satisfies` mapping. */
   def built(s: TyperState, at: fixed.util.Span, data: Option[SymbolId]): TyperState =

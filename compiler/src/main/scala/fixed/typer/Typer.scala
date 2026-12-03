@@ -381,10 +381,7 @@ object Typer:
           case Eq | Neq => "Eq"
           case Lt | Gt  => "StrictPartialOrd"
           case _        => "PartialOrd")
-        s2.unifier.resolve(l) match
-          case Type.PrimType(f @ ("f32" | "f64")) if t.op != Lt && t.op != Gt =>
-            (Floats.byName(s2, t, f, cap.fold("Eq")(s2.symbols(_).name)), bool)
-          case _ => (cap.fold(s2)(c => requireBound(s2, BoundCheck(l, c, t.op.symbol, t.span, ctx.owner))), bool)
+        (cap.fold(s2)(c => requireBound(s2, BoundCheck(l, c, t.op.symbol, t.span, ctx.owner))), bool)
       case And | Or =>
         val (s1, _) = typedExpr(s, t.lhs, Proto.ExpectedType(bool))
         val (s2, _) = typedExpr(s1, t.rhs, Proto.ExpectedType(bool))(using PropTyper.rightOperand(t))
@@ -708,6 +705,7 @@ object Typer:
           val needed = ps.find(p => lacks(assuming(ps.filterNot(_ == p))(t))).getOrElse(ps.head)
           missingBound(s, c.copy(value = t), needed)
         else if Satisfaction.onRequest(s, c.cap) then notCloned(s, t, c.cap, c.span)
+        else if Unifier.isFloat(t) && Floats.operators(c.op) then Floats.byName(s, c, show(s, t))
         else
           val hint = Satisfaction.noOrder(s, t, c.cap)
           s.error(DiagCode.T010, c.span, s"${show(s, t)} does not satisfy ${s.symbols(c.cap).name}", hint)

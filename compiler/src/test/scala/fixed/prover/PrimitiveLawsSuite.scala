@@ -244,6 +244,52 @@ class PrimitiveLawsSuite extends munit.FunSuite:
       "    fn compare(other: Self) -> is Ordering = Order.Equal\ndata A:\n    A(n: u8)\nfn main() -> () = ()\n"
     assert(compileCode(code).props.exists(_.name == "A.Ord.total"), "A's order laws are owed")
 
+  test("item 11: ==, !=, <=, >= on a float are T010 without a program's Eq or PartialOrd, legal with it"):
+    val ops = "fn ab(a: f64, b: f64) -> bool = a == b\nfn ne(a: f64, b: f64) -> bool = a != b\n" +
+      "fn le(a: f64, b: f64) -> bool = a <= b\nfn ge(a: f64, b: f64) -> bool = a >= b\n" +
+      "fn lits() -> bool = 1.0 == 2.0 || 1.0 != 2.0 || 1.0 <= 2.0 || 1.0 >= 2.0\n" +
+      "data H:\n    H(x: f64)\nfn two() -> f64 = 2.0\n" +
+      "fn mixed(h: H) -> bool = h.x == two() && two() >= h.x\n" +
+      "fn guard(v: f64) -> u8 = match v:\n    w if w == 1.0 => 1\n    _ => 0\n" +
+      "fn main() -> bool = 1.0 <= 2.0\n"
+    val none = compileCode(ops).diagnostics
+    assertEquals(
+      none.map(_.message).distinct.sorted,
+      List(
+        "`!=` on f64: f64 does not satisfy Eq",
+        "`<=` on f64: f64 does not satisfy PartialOrd",
+        "`==` on f64: f64 does not satisfy Eq",
+        "`>=` on f64: f64 does not satisfy PartialOrd"
+      ),
+      "variables and literals alike"
+    )
+    assertEquals(none.map(_.code), List.fill(12)(DiagCode.T010))
+    assert(none.forall(_.suggestion.exists(_.startsWith("compare a float by name"))), none)
+    val eqOnly = compileCode(ops + assuming(eqBlock + "\n", List("reflexive", "symmetric", "transitive"))).diagnostics
+    assertEquals(eqOnly.groupMapReduce(_.code)(_ => 1)(_ + _), Map(DiagCode.T010 -> 6))
+    assertEquals(eqOnly.filter(_.code == DiagCode.T010).map(_.message.take(4)).distinct.sorted, List("`<=`", "`>=`"))
+    val block = assuming(second.split("\nfn atMost")(0) + "\n", partialNames)
+    assertEquals(codes(ops + block), List(DiagCode.W112), "above the block, every position")
+    assertEquals(codes("fn f(a: f32) -> bool = a == 1.0\n" + block), List(DiagCode.T010), "f64's block is not f32's")
+
+  test("item 11: a prop's comparison of floats is T010 without a program's Eq, and open with one, never proved"):
+    val q = "cap Q:\n    fn q() -> u8\n    prop own: forall (a: f64) -> a == a\n    prop lit: 1.0 == 1.0\n" +
+      "    prop call: nan() == nan()\n    prop tri: nan() < one() || one() < nan() || nan() == one()\n" +
+      "fn nan() -> f64 = 0.0 / 0.0\nfn one() -> f64 = 1.0\nfn main() -> () = ()\n"
+    assertEquals(codes(q), List.fill(4)(DiagCode.T010))
+    val unit = compileCode(assuming(eqBlock + "\n", List("reflexive", "symmetric", "transitive")) + q)
+    assertEquals(unit.diagnostics.map(_.code), List(DiagCode.W112))
+    val props = unit.props.map(v => v.name -> v.status).toMap
+    for p <- List("own", "lit", "call", "tri") do assertEquals(props.get(s"Q.$p"), Some(PropStatus.Open), p)
+    val strict =
+      "cap S:\n    fn s() -> u8\n    prop neg: !(one() < nan()) && !(nan() < two()) implies !(one() < two())\n" +
+        "fn nan() -> f64 = 0.0 / 0.0\nfn one() -> f64 = 1.0\nfn two() -> f64 = 2.0\nfn main() -> () = ()\n"
+    assertEquals(
+      compileCode(strict).props.map(v => v.name -> v.status),
+      List("S.neg" -> PropStatus.Open),
+      "false at NaN: not integer order"
+    )
+
   /** The backend's problems of `unit`, each cut at its first colon. */
   private def backendProblems(unit: CompilationUnit): List[String] =
     fixed.backend.Backend.compile(unit).left.toOption.toList.flatten.map(_.message.takeWhile(_ != ':'))
