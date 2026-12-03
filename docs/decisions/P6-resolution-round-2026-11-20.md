@@ -1463,7 +1463,8 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     and the orders, the arithmetic of the numeric capabilities): the prover models integer
     `==`, `<` and `+` as what they are, so a replacement there would make its proofs false;
     those stay `E066`. The choices not taken: `E066` for every prelude capability a type
-    already satisfies (the coordinator's recommendation), and the state as built. Not built.
+    already satisfies (the coordinator's recommendation), and the state as built. Built
+    (below).
 
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
@@ -1651,6 +1652,37 @@ CodeScene 10 on the touched Scala sources; a build in both modes.
 - Also queued, from the same review: a satisfier without an element (`u8 satisfies Pick`)
   of a capability that uses `Part` passes the typer and is `B005`; and
   `Box satisfies Holds of A` with `fn held -> E` is typed `A`, not `u8`, at a call.
+
+### Built (2026-12-03, commit `5fd78eb`): a program's member replaces a built-in one
+
+Item 12 of the list above. Verified by the coordinator: `sbt check test` 1031 tests, 1017
+pass, 0 fail, 14 skipped; CodeScene 10 on every touched Scala source; one program built and
+run in both modes, four more compiled.
+
+- The program's member runs on every path. With `cap Loud extends Show: fn show() -> String
+  = "loud"` and `u8 satisfies Loud`, a `u8` prints `loud` by a direct call, through a bound
+  `N is Show`, inside the derived `show` of a data type (`P(loud)`, `Box(loud)`) and of a
+  list (`Cons(loud, Nil)`), specialised and with `--no-specialise`; an `i64` still prints
+  itself. `String`'s program bodies run too (they never did). Order of bodies: a written
+  body of the program, then a program capability's default, then the prelude's.
+- The warning `W113`, one for each block: "u8 gets `Show.show` of this block in the whole
+  program, in place of the prelude's", with the hint to wrap the type in a `data` type.
+- The `E066` side, as agreed: `eq` and the orders on integers, `char`, `bool`, `String`;
+  new, `Numeric` and `Limits` on every primitive ("`Numeric.add` is read by its built-in
+  meaning"; `u8 + u8` ran the built-in while `.add` ran the program's) and the members of
+  `Float` (a replaced `ieeeEq` let the prover prove a law of `Ordered` that ran false).
+  Replaced: `Show`, `Clone`, `Text` and `Concat` (`String`), the instance members of
+  `Boolean`; on a prelude data type every member, `eq` and the orders too, their laws then
+  owed as on a program's data type.
+- Two written bodies for one member in two blocks are `E068` (checked by the coordinator).
+- Faults left, queued: a block whose default loses against another block's written body
+  still gets a `W113` that claims the member; a replaced static member (`u8.parse`,
+  `Boolean.yes`) is `B005`.
+- Open, with the owner (E14): the arithmetic of `Numeric` on a float restated by a
+  program's capability is `E066` as built (the builder's choice); the other choice lets `+`
+  on that float call the program's `add`.
+- `inspect` and `trace` print a value's form, not its `show` (`spec/diagnostics.md` §4): a
+  replaced `show` does not change them, and the spec says so.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
