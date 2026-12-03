@@ -22,6 +22,10 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * member call or a comparison on a receiver of the capability's `Self` is an edge to that member's
   * default body, if it has one: a *table edge*. A cycle with a table edge is `T028` whatever its
   * arguments or row: neither structural recursion nor `Diverge` admits it.
+  *
+  * A program's `satisfies` block also runs, for each member it does not write, the capability's default body at its type:
+  * that body is walked again as the type's, `Self` and `self` there the type, so that a cycle between a written body
+  * and a default is the type's cycle (`T027`). A cycle of those copies alone is the defaults' own, reported by them.
   */
 object Totality:
 
@@ -78,6 +82,7 @@ object Totality:
       case _                               => Nil
     graph.declare(items, prelude = false)
     graph.declare(Stdlib.prelude, prelude = true)
+    graph.inherit()
 
     /** The declared functions first: walking one appends its nested `fn`s to `codes`, and
       * `sequence` walks those itself.
@@ -89,6 +94,9 @@ object Totality:
   final private class Graph(s: TyperState):
     private val symbols = s.symbols
     val codes = mutable.ArrayBuffer.empty[Code]
+
+    /** The program's `satisfies` blocks: the type and the capability. */
+    private val satisfied = mutable.ArrayBuffer.empty[(Type, SymbolId)]
     private val edges = mutable.Map.empty[Node, Vector[Edge]].withDefaultValue(Vector.empty)
 
     /** The declared functions once [[declare]] has run; nested ones are never looked up in it. */
@@ -104,8 +112,10 @@ object Totality:
           )
         case Trees.SatisfiesDecl(typeName, Trees.CapRef(capName, _, _), methods, _) =>
           val head = dataType(visible, typeName).getOrElse(Type.PrimType(typeName))
+          val caps = visible.get(capName).filter(symbols(_).kind == SymKind.Cap).toList
+          if !prelude then satisfied ++= caps.map(head -> _)
           for
-            cap <- visible.get(capName).filter(symbols(_).kind == SymKind.Cap).toList
+            cap <- caps
             case fn: Trees.FnLike <- methods if fn.body.isDefined
             entry <-
             (s.members.definedBy(cap, SymKind.Method, fn.name) ++
@@ -121,6 +131,25 @@ object Totality:
           do codes += Code(Node.Default(m.id), s"$name.${fn.name}", fn, prelude, Some(cap))
         case _ => ()
       }
+
+    /** For each of the program's `satisfies` blocks, the default bodies of its capability's members it does not write,
+      * as the type's own bodies: a copy keeps the capability as its `self`, and its node is the type's.
+      */
+    def inherit(): Unit =
+      val defaults = codes.collect { case c @ Code(Node.Default(m), _, _, _, Some(_)) => m -> c }.toList
+      for
+        (head, cap) <- satisfied.toList.distinct
+        (m, c) <- defaults
+        if s.members.lookup(cap, symbols(m).kind, symbols(m).name).exists(_.member.id == m)
+        node = Node.Body(head, s.members.identity(m))
+        if !codes.exists(_.node == node)
+      do codes += c.copy(node = node, name = s"${symbols.render(head)}.${symbols(m).name}")
+
+    /** The type whose body `c` is, if `c` is a copy [[inherit]] made: a type's body with a capability as its `self`. */
+    private def copied(c: Code): Option[Type] =
+      c.node match
+        case Node.Body(head, _) if c.self.isDefined => Some(head)
+        case _                                      => None
 
     def walkCode(c: Code): Unit =
       c.fn.body.foreach(walk(_, c, arguments(c), Map.empty))
@@ -238,14 +267,26 @@ object Totality:
     /** The body a call of capability member `member` on a value of type `t` runs, if `t` is known: a body is keyed
       * by the member's identity, so that one written for a member a child restates is found (Rule 6.2.c).
       */
-    private def reached(t: Type, member: SymbolId): Option[Node] =
+    private def reached(t: Type, member: SymbolId, typed: Boolean = false): Option[Node] =
       t match
-        case Type.TypeRef(id, _) if symbols(id).kind == SymKind.Data => body(Type.TypeRef(id, Nil), member)
-        case p: Type.PrimType                                        => body(p, member)
+        case Type.TypeRef(id, _) if symbols(id).kind == SymKind.Data => body(Type.TypeRef(id, Nil), member, typed)
+        case p: Type.PrimType                                        => body(p, member, typed)
         case _                                                       => None
 
-    private def body(head: Type, member: SymbolId): Option[Node] =
-      List(Node.Body(head, s.members.identity(member)), Node.Default(member)).find(known)
+    private def body(head: Type, member: SymbolId, typed: Boolean): Option[Node] =
+      List(Node.Body(head, s.members.identity(member)), Node.Default(member)).find(seen(typed))
+
+    /** The copies [[inherit]] made. */
+    private lazy val copies = codes.filter(copied(_).isDefined).map(_.node).toSet
+
+    /** Whether a call reaches `n`: a copy only from a type's body, written or copied, the default itself from elsewhere. */
+    private def seen(typed: Boolean)(n: Node): Boolean = known(n) && (typed || !copies(n))
+
+    /** Whether `c` is a type's body, so that its calls on the type reach the defaults it runs as its own. */
+    private def typed(c: Code): Boolean =
+      c.node match
+        case _: Node.Body => true
+        case _            => false
 
     /** The types whose body for `member` a call of it on a value of type `t` runs: `t`, or, where `t` derives the member
       * from its fields (`show`, `==` and the order, Rule 7.4) and writes no body for it, those of its fields and a tuple's
@@ -298,15 +339,17 @@ object Totality:
       * type, else the capability's default body.
       */
     private def static(c: Code, qualifier: String, method: String): Option[Node] =
+      val ownName = copied(c).isDefined && c.self.exists(symbols.scopeFor(c.prelude).get(qualifier).contains)
       val head = (qualifier, c.node) match
-        case ("Self", Node.Body(h, _)) => Some(h)
-        case _                         => dataType(symbols.scopeFor(c.prelude), qualifier)
+        case ("Self", Node.Body(h, _))       => Some(h)
+        case (_, Node.Body(h, _)) if ownName => Some(h)
+        case _                               => dataType(symbols.scopeFor(c.prelude), qualifier)
       head.flatMap { h =>
         Members.statics(
           s,
           h,
           method
-        ).flatMap(m => List(Node.Body(h, s.members.identity(m)), Node.Default(m))).find(known)
+        ).flatMap(m => List(Node.Body(h, s.members.identity(m)), Node.Default(m))).find(seen(typed(c)))
       }
 
     /** In a default body of capability `C`, the default body of the static member `C.method` or `Self.method`
@@ -316,7 +359,7 @@ object Totality:
       */
     private def ownStatic(c: Code, qualifier: String, method: String): List[Node] =
       c.self.filter(cap =>
-        qualifier == "Self" || symbols.scopeFor(c.prelude).get(qualifier).contains(cap)
+        copied(c).isEmpty && (qualifier == "Self" || symbols.scopeFor(c.prelude).get(qualifier).contains(cap))
       ).toList.flatMap {
         cap =>
           s.members.lookup(cap, SymKind.StaticMethod, method).flatMap(e => throughTable(e.member.id)).distinct
@@ -372,8 +415,11 @@ object Totality:
         val unread = unreadable(args.head)
         val heads = s.typeOf(args.head).toList.flatMap(through(_, member)) ++ (if unread then bodiesOf(member) else Nil)
         heads.distinct.foreach { t =>
-          if onSelf(c, t) then selfDefaults(c, member).foreach(edge(c, _, span, args, env, table = true))
-          else reached(t, member).foreach(edge(c, _, span, args, env, derived = Some(t -> member)))
+          if onSelf(c, t) then
+            copied(c).fold(selfDefaults(c, member).foreach(edge(c, _, span, args, env, table = true)))(h =>
+              reached(h, member, typed = true).foreach(edge(c, _, span, args, env))
+            )
+          else reached(t, member, typed(c)).foreach(edge(c, _, span, args, env, derived = Some(t -> member)))
         }
         if unread && known(Node.Default(member)) then edge(c, Node.Default(member), span, args, env)
       t match
@@ -449,12 +495,15 @@ object Totality:
               case Some(Resolution.NestedFn(id)) =>
                 val inner = Code(Node.Fn(id), f.name, f, c.prelude, c.self)
                 val (e1, n1) = (e - f.name, n + (f.name -> inner.node))
-                codes += inner
                 edge(c, inner.node, f.span, Nil, e, call = false)
 
-                /** The enclosing function's parameters are plain captures here. */
-                val captured = e1.view.mapValues(_ => Origin.Local).toMap
-                f.body.foreach(walk(_, inner, captured ++ arguments(inner), n1))
+                /** Once: a default's nested function is the same in each copy of the default. */
+                if !codes.exists(_.node == inner.node) then
+                  codes += inner
+
+                  /** The enclosing function's parameters are plain captures here. */
+                  val captured = e1.view.mapValues(_ => Origin.Local).toMap
+                  f.body.foreach(walk(_, inner, captured ++ arguments(inner), n1))
                 (e1, n1)
               case _ => (e, n)
           case other =>
@@ -506,7 +555,8 @@ object Totality:
           val inCycle = cycle.map(_.node).toSet
           val throughSelf = cycle.exists(o => edges(o.node).exists(e => e.table && inCycle(e.to)))
           lazy val decreases = structural(cycle)
-          if throughSelf then Some(selfCycle(cycle, inCycle))
+          if cycle.forall(copied(_).isDefined) then None
+          else if throughSelf then Some(selfCycle(cycle, inCycle))
           else if cycle.forall(diverges) || decreases.contains(true) then None
           else if decreases.isEmpty then
             val msg =

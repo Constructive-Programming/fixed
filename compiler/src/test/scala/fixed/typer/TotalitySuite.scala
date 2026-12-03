@@ -248,6 +248,43 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(rejected(body).map(_.message), List("`K.a` calls itself"))
     accepted("cap C:\n    Self.fn a -> Self\n    Self.fn b -> Self = Self.a()\n")
 
+  test("a written body and a default it runs at its type that call each other are the type's cycle, T027"):
+    val data = "data K:\n    K(n: u8)\n"
+    val statics = "cap C:\n    Self.fn a -> Self\n    Self.fn b -> Self = Self.a()\n" + data +
+      "K satisfies C:\n    Self.fn a -> Self = Self.b()\n"
+    assertEquals(
+      rejected(statics).map(d => (d.code, d.message)),
+      List((DiagCode.T027, "`K.a` and `K.b` call each other"))
+    )
+    val instance = "cap C:\n    fn a -> u8\n    fn b -> u8 = self.a()\n" + data +
+      "K satisfies C:\n    fn a = self.b()\n"
+    assertEquals(
+      rejected(instance).map(d => (d.code, d.message)),
+      List((DiagCode.T027, "`K.a` and `K.b` call each other"))
+    )
+    accepted("cap C:\n    fn a -> u8\n    fn b -> u8 = self.a()\n" + data + "K satisfies C:\n    fn a = self.n\n")
+    val byName = statics.replace("= Self.a()", "= C.a()")
+    assertEquals(rejected(byName).map(_.message), List("`K.a` and `K.b` call each other"))
+    val two = instance + "data J:\n    J(n: u8)\nJ satisfies C:\n    fn a = self.b()\n"
+    assertEquals(
+      rejected(two).map(_.message),
+      List("`K.a` and `K.b` call each other", "`J.a` and `J.b` call each other")
+    )
+    accepted("cap C:\n    fn a -> u8\n    fn b -> u8 = self.a()\n" + data +
+      "K satisfies C:\n    fn a = self.b()\n    fn b = self.n\n")
+
+  test("the defaults a type runs add no report of their own: a default's cycle is reported once, as the default's"):
+    val data = "data K:\n    K(n: u8)\nK satisfies C\ndata J:\n    J(n: u8)\nJ satisfies C\n"
+    val concrete = "cap C:\n    fn a -> u8 = Box.B(0).a()\ndata Box:\n    B(v: u8)\nBox satisfies C\n"
+    assertEquals(rejected(concrete).map(_.message), List("`C.a` calls itself"))
+    val nested = "cap C:\n    fn b -> u8 =\n        fn g(n: u8) -> u8 = g(n)\n        g(0)\n" + data
+    assertEquals(rejected(nested).map(_.message), List("`g` calls itself"))
+    val table = "cap C:\n    fn a() -> u64 = self.b()\n    fn b() -> u64 = self.a()\n" + data
+    assertEquals(
+      throughSelf(table).map(d => (d.code, d.message)),
+      List((DiagCode.T028, "`C.a` and `C.b` call each other through `self`"))
+    )
+
   test("a cycle through the default body of an extended capability is T028"):
     val src = "cap Base:\n    fn a() -> u64\n    fn c() -> u64 = self.a()\n\n" +
       "cap Sz extends Base:\n    fn a() -> u64 = self.c()\n"
