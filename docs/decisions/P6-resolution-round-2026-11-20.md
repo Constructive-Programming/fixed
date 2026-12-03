@@ -1858,6 +1858,19 @@ modes.
   `error[B005]: values of type ?11 are not supported yet` at 1:1.
 - On the open list already: a cycle through a bound function (plan row 24).
 
+### Built (2026-12-03, commit `8168ade`): a cycle through a default a type runs
+
+Verified by the coordinator: `sbt check test` 1051 tests, 1037 pass, 0 fail, 14 skipped;
+CodeScene 10 on the touched Scala sources; a cyclic and an acyclic program.
+
+- For each member a `satisfies` block does not write, the check of recursion walks the
+  capability's default again as the type's own body. `K satisfies C` with
+  `Self.fn a -> Self = Self.b()` and the default `Self.fn b -> Self = Self.a()` is `T027`
+  ("`K.a` and `K.b` call each other"), the instance form too (`K.x` and `K.y`); two types
+  that use each other's members through defaults without a cycle compile.
+- Gap left, in plan row 24, queued: a cycle through a function nested in a default the type
+  runs is not seen (the nested function is one node shared by every type).
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
