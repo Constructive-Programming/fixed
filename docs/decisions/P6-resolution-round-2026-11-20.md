@@ -1420,6 +1420,22 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    law between `lt` and `le`, at the cost of a second pass for `<=`). Built (below); the
    commit `03db47a` on an agent's branch, which built `strict` and `compatible`, was dropped.
 
+10. *A program's own satisfaction of `Eq`, `PartialOrd`, `Ord` or `Substitutive` on a
+    primitive type* ("B, with a warning", 2026-12-03) is allowed, its laws are obligations as
+    on a data type, and the satisfaction is a warning. Found by an agent and confirmed by the
+    coordinator's probe: `f64 satisfies Eq` with `eq` through `ieeeEq` compiled with no law
+    obligation, the float then passed every bound of `Eq`, and `forall (a: N) -> a == a` was
+    `proved` at the bound although it is false at NaN. Only the floats are reached today: the
+    other primitives satisfy these capabilities already, so a second satisfaction is `E066`.
+    With the choice, each law of such a satisfaction is under the regime of item 1: proved,
+    `E102` where refuted, `E112` where the prover does not decide (it does not model floats,
+    so every law of a float is `E112`) until the program writes `assume prop`, and then
+    `assumed` in the lock. The warning stands at the satisfaction, whatever the state of its
+    laws *(the coordinator's reading of "emit a warning")*: it says that the primitive gets
+    the capability in the whole program, that for a float the laws fail at NaN, and names
+    `ordered()` and a wrapper `data` type. The choices not taken: a type error for such a
+    satisfaction (the coordinator's recommendation), and the state as built. Not built.
+
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
 Items 1 to 3 of the list above. Verified by the coordinator: `sbt check test` 966 tests, 952
@@ -1518,11 +1534,9 @@ among them. Prover version `+14`.
   prover version, as since `+5`. Found by the sweep and older than it: `examples/09_interpreter`
   and `examples/10_geometry` do not type-check (`T001 not found: map`; `T002 expected f64, got
   N`), with the same diagnostics before and after.
-- Open, with the owner (E11): a program may write `f64 satisfies Eq` or `PartialOrd` itself;
-  it compiles with no law obligation, the float then passes every bound of `Eq`, and
-  `forall (a: N) -> a == a` is `proved` there although it is false at NaN. Older than this
-  work. A wrapper `data` type over a float is handled rightly (`E112` on each law until
-  `assume prop`).
+- Decided since (item 10 above): a program's own satisfaction of `Eq` or an order on a
+  primitive type discharges the laws and is a warning. A wrapper `data` type over a float was
+  handled rightly already (`E112` on each law until `assume prop`).
 - The first agent of this work ended with a restart of the session in the middle of the
   floats; a second agent took over its tree.
 
