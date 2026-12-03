@@ -4,12 +4,11 @@ import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type}
 import fixed.util.DiagCode
 
-/** The type variables inference leaves unsolved as a data type's arguments in the types it records. One that carries
-  * bound that builds a value is `()`: no value of it is built, as a phantom type parameter is erased (Rule 5.9.a). `P.P(3)` for
-  * `data P of A: P(n: u8)` is a `P of ()`, and so is `Mb.Nothing` for `data Mb of A`. One whose bound has a static
-  * member, which code may call without a value (`A.zero()`), is `T029` where it is first recorded: nothing says which
-  * type meets it. An empty list's element type stays open for
-  * its own `T029` (Rule 5.10).
+/** The type variables inference leaves unsolved as a data type's arguments in the types it records. One whose bound
+  * has no static member is `()`: no value of it is built, as a phantom type parameter is erased (Rule 5.9.a).
+  * `P.P(3)` for `data P of A: P(n: u8)` is a `P of ()`, and so is `Mb.Nothing` for `data Mb of A`. One whose bound
+  * has a static member, which code may call without a value (`A.zero()`), is `T029` where it is first recorded:
+  * nothing says which type meets it. An empty list's element type stays open for its own `T029` (Rule 5.10).
   */
 private[typer] object Unsolved:
 

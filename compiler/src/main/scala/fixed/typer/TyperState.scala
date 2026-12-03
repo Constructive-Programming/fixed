@@ -1,0 +1,177 @@
+package fixed.typer
+
+import scala.collection.immutable.IntMap
+
+import dev.constructive.eo.generics.lens
+import fixed.ast.{Tree, Trees}
+import fixed.core.{Context, EffectBound, SymKind, SymbolId, SymbolTable, Type}
+import fixed.prover.Obligation
+import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
+
+/** Threaded typer state (`docs/plans/phase-3-typer.md` §3.4): the type side table, the symbol table (local bindings join
+  * it), the unifier and the diagnostics so far (newest first). `rigidBounds` are the bounds of a capability member's own
+  * type parameters while one of its bodies is typed, with `Self`, `Part` and the capability's arguments substituted
+  * (`Declarations.memberBody`); the unifier's `paramBounds` reads them too. Member bodies do not nest, so the map is
+  * empty outside one. `inPrelude` holds while the prelude's own code is typed (`TyperPhase.inPrelude`). `constants`: the
+  * values of constant `let` bindings by symbol; `lets`: the initialiser of each `let` binding by symbol, with its scope;
+  * `folded`: each constant operation with its value; `assumed`: each operation or literal decided before its type was
+  * known, and whether it divides ([[Ranges]]); `propOps`: such operations of prop bodies. `unused`: each effect a `fn`
+  * at a span declares and its body cannot perform; `removed`: those the compiler removed from the rows of the `fn`s at
+  * those spans (`spec/effects.md` Rule E3.6.e.3, [[TyperPhase.typeBodies]]). `metRows`: the row variables a callback met
+  * and left empty; `unjoined`: those no callback can extend (`Effects.unjoined`). `goals`: the unit's range goals,
+  * decided once across rounds; `known`: what the previous round learnt about builders, and the summaries of builders
+  * this round typed before a call needed them; `calls`: each call of a `fn` by name this round, caller first;
+  * `consulted`: each call that may take a premise, with the summary and the effect summary table it took
+  * ([[TyperPhase.typeBodies]]); `entries`: the entries of the sites of this round that perform an arithmetic effect, by
+  * site and effect; `tables`: the effect summary table of each `fn` this round typed ([[EffectTables]]). `lateFloats`:
+  * the operations and `Numeric` member calls the round before found to be on `f32` or `f64` although their type was a
+  * variable when typed; `openOps`: each one of this round whose type was a variable when typed, with that type
+  * ([[Ranges.floats]]). `unproved`: how many of the errors are `E107` ([[typeErrors]]).
+  */
+final case class TyperState(
+    types: TypeTable,
+    symbols: SymbolTable,
+    unifier: Unifier,
+    diags: List[Diagnostic],
+    errors: Int,
+    members: MemberTables,
+    obligations: List[(Type, Type, Span)],
+    constructors: List[(Trees.StaticCall, SymbolId, String)],
+    row: List[(EffectBound, Span)],
+    rowChecks: List[RowCheck],
+    boundChecks: List[BoundCheck],
+    rigidBounds: IntMap[List[Type]] = IntMap.empty,
+    inPrelude: Boolean = false,
+    constants: IntMap[BigInt] = IntMap.empty,
+    lets: Map[SymbolId, (Tree, Map[String, SymbolId])] = Map.empty,
+    folded: List[(Tree, Either[String, BigInt])] = Nil,
+    assumed: List[(Tree, Boolean)] = Nil,
+    propOps: List[(Tree, Boolean)] = Nil,
+    unused: List[(Span, EffectBound)] = Nil,
+    removed: Map[Span, List[EffectBound]] = Map.empty,
+    metRows: Set[Int] = Set.empty,
+    unjoined: Set[Int] = Set.empty,
+    goals: RangeGoals = RangeGoals(),
+    known: BuilderFacts = BuilderFacts.empty,
+    calls: Set[(SymbolId, SymbolId)] = Set.empty,
+    consulted: Set[Took] = Set.empty,
+    entries: Map[(Span, SymbolId), List[Obligation]] = Map.empty,
+    tables: Map[SymbolId, EffectTable] = Map.empty,
+    lateFloats: Set[Span] = Set.empty,
+    openOps: List[(Span, Type)] = Nil,
+    unproved: Int = 0,
+    needs: List[Merges.Need] = Nil,
+    equivalences: List[Merges.Equivalence] = Nil,
+    mergesUsed: Set[Span] = Set.empty,
+    declaredEq: Set[Type] = Set.empty,
+    invariants: Map[SymbolId, List[Trees.PropDecl]] = Map.empty
+):
+  def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
+
+  /** The errors but the `unproved` refinements (`E107`): a refinement a member's arguments do not prove does not
+    * make that member the wrong candidate.
+    */
+  def typeErrors: Int = errors - unproved
+
+  /** A fresh unconstrained unification variable. */
+  def fresh: (TyperState, Type) =
+    val (u, v) = unifier.fresh(numeric = false, default = None)
+    (copy(unifier = u), v)
+
+  /** `n` fresh unconstrained variables. */
+  def freshVars(n: Int): (TyperState, List[Type]) = mapAccum(this, List.fill(n)(()))((si, _) => si.fresh)
+
+  /** Unify `expected` with `actual` without reporting: the extended state, if they unify and every
+    * type the unification gave a bounded variable satisfies its bound. A bound with a merge item stays an obligation,
+    * so that the type's equivalence is required (`spec/type_system.md` Rule 6.2.g).
+    */
+  def tryUnify(expected: Type, actual: Type): Option[TyperState] =
+    unifier.unify(expected, actual, Members.isNumeric(this, _)).toOption.flatMap { u =>
+      val merging = u.obligations.filter((_, bound) => Merges.merging(this, bound)).map((v, b) => (v, b, Span.NoSpan))
+      val solved = copy(unifier = u.copy(obligations = Nil), obligations = merging ++ obligations)
+      Option.when(u.obligations.forall((value, bound) => Satisfaction.satisfies(solved, value, bound)))(solved)
+    }
+
+  /** The recorded type of `tree`, with every solved variable substituted. */
+  def typeOf(tree: Tree): Option[Type] = types.get(tree).map(unifier.zonk)
+
+  /** The type whose static member the call `tree` resolved to, solved. */
+  def staticSelf(tree: Tree): Option[Type] = types.staticSelf(tree).map(unifier.zonk)
+
+  /** Enter `name` as a `Local` of type `t`, bound in `ctx`: the state and the extended context. */
+  def local(ctx: Context, name: String, t: Type, span: Span): (TyperState, Context) =
+    val (table, id) = symbols.enter(name, ctx.owner, SymKind.Local, t, span)
+    (copy(symbols = table), ctx.bind(name, id))
+
+  /** Enter each `(name, type)` of `entries` as a `Local` of `ctx`, in order. */
+  def enterLocals(ctx: Context, entries: List[(String, Type)], span: Span): (TyperState, Context) =
+    entries.foldLeft((this, ctx)) { case ((si, ci), (name, t)) => si.local(ci, name, t, span) }
+
+  /** Report an error once: a prototype re-checked by an enclosing node repeats the same finding. */
+  def error(code: DiagCode, span: Span, message: String, hint: Option[String] = None): TyperState =
+    val d = Diagnostic(Severity.Error, code, span, message, hint)
+    if diags.contains(d) then this else copy(diags = d :: diags, errors = errors + 1)
+
+  /** Merge diagnostics produced outside the typer (the Namer's), in source order. */
+  def report(more: List[Diagnostic]): TyperState =
+    copy(diags = more.reverse ++ diags, errors = errors + more.count(_.isError))
+
+  /** `T032` where `name`, declared at `span`, is reserved. */
+  def reservedName(name: String, span: Span): TyperState =
+    Namer.reserved(name).fold(this)(error(DiagCode.T032, span, _))
+
+  def warn(code: DiagCode, span: Span, message: String): TyperState =
+    copy(diags = Diagnostic(Severity.Warning, code, span, message) :: diags)
+
+  /** A construct the typer does not handle yet (`T005`): a gap in the typer, not in the program. */
+  def unsupported(span: Span, what: String): TyperState =
+    warn(DiagCode.T005, span, s"$what is not supported by the typer yet")
+
+  /** Check a body's effect row when the unit finishes. */
+  def checkRow(c: RowCheck): TyperState = copy(rowChecks = c :: rowChecks)
+
+  /** Give an operation or literal decided before its type was known, whose type is a type parameter or capability, the
+    * requirement's row ([[Ranges.settle]]); check the arguments of every applied type the program writes against the
+    * bounds of the type's parameters; check the effect rows recorded while typing (their arguments may solve literal
+    * variables); let the obligations that hold solve the capability arguments they meet; default unsolved literal
+    * variables; discharge the capability obligations; re-check the deferred bound checks; check integer literals against
+    * the ranges of their types and constant arithmetic against its type (`T025`); report empty lists whose element type
+    * nothing fixed (`T029`); and order the diagnostics. Recorded types stay as typed; `typeOf` substitutes on read.
+    */
+  def finish: TyperState =
+    val wellFormed = symbols.written.reverse.foldLeft(Ranges.settle(this)) { case (si, (t, span)) =>
+      Declarations.block(Satisfaction.checkWritten(si, t, span), t)
+    }
+    val rows = wellFormed.rowChecks.reverse.foldLeft(wellFormed)(Effects.discharge)
+    val adopted = obligations.reverse.foldLeft(rows) { case (si, (value, bound, _)) =>
+      Satisfaction.adopt(si, value, bound)
+    }
+    val defaulted = Unsolved.erase(adopted.copy(unifier = adopted.unifier.applyDefaults))
+    val checked = obligations.reverse.foldLeft(defaulted) { case (si, (value, bound, span)) =>
+      Satisfaction.discharge(si, value, bound, span)
+    }
+    val bounded = boundChecks.reverse.foldLeft(checked.copy(boundChecks = Nil))(Typer.requireBound(_, _, last = true))
+    val ranged = LiteralChecks.emptyLists(Ranges.checkFolded(LiteralChecks.literalRanges(bounded)))
+    ranged.copy(diags = ranged.diags.reverse)
+
+object TyperState:
+  /** Lenses to the unifier's fields (see [[Unifier.lenses]]). */
+  object lenses:
+    private val unifier = lens[TyperState](_.unifier)
+    val varBounds = unifier.andThen(Unifier.lenses.varBounds)
+    val diverging = unifier.andThen(Unifier.lenses.diverging)
+
+  def apply(symbols: SymbolTable): TyperState =
+    TyperState(
+      TypeTable.empty,
+      symbols,
+      Unifier.empty.copy(tuple = symbols.prelude.get("Tuple"), paramBounds = Members.boundsOf(symbols, _)),
+      Nil,
+      0,
+      MemberTables(symbols),
+      Nil,
+      Nil,
+      Nil,
+      Nil,
+      Nil
+    )

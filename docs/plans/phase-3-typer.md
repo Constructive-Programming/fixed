@@ -100,7 +100,10 @@ compiler/src/main/scala/fixed/
   typer/
     TyperPhase.scala                — Namer + Typer subphases (M1 stub)
     Namer.scala                     — signature pass (M2)
-    Typer.scala                     — bidirectional typer + TyperState (M3)
+    Typer.scala                     — bidirectional typer (M3)
+    TyperState.scala                — the typer's state and `finish` (moved out of Typer.scala, 2026-12-04)
+    LiteralChecks.scala             — integer ranges (T023) and empty lists (T029) once types are solved
+    Unsolved.scala                  — a data type's argument nothing fixes (Rule 5.9.a)
     Unifier.scala                   — persistent substitution over TypeVars (M3)
     Members.scala                   — member lookup, instantiation, derived fold / unfold (M4)
     Stdlib.scala                    — loads the signature-only stdlib resources (M4)
@@ -128,6 +131,7 @@ compiler/src/test/scala/fixed/
   typer/
     NamerSuite.scala                — index pass per example
     TyperSuite.scala                — per-feature type-checking tests
+    SatisfiesSuite.scala            — a satisfaction's coverage (P6 D17), moved out of TyperSuite
     ExampleTypeCheckSuite.scala     — types every examples/*.fixed end-to-end
   caps/
     CapClosureSuite.scala

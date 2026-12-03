@@ -28,7 +28,7 @@ object PropLiterals:
   /** The integer literals of the props of `items` whose type is a type parameter. */
   private def literals(s: TyperState, items: List[Tree]): List[Lit] =
     Props.declared(items).flatMap { (name, p) =>
-      Typer.signedLiterals(Trees.subtrees(p.body)).flatMap((_, v, l) =>
+      LiteralChecks.signedLiterals(Trees.subtrees(p.body)).flatMap((_, v, l) =>
         s.typeOf(l).collect { case Type.TypeRef(id, _) if s.symbols(id).kind == SymKind.TypeParam => Lit(v, id, name) }
       )
     }
