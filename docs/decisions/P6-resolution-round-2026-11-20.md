@@ -1466,6 +1466,16 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     already satisfies (the coordinator's recommendation), and the state as built. Built
     (below).
 
+13. *The arithmetic of `Numeric` on a float restated by a program's capability* ("A is good
+    enough for now", 2026-12-03) is `E066`, as on an integer: `+`, `-`, `*`, `/` and the
+    literals of a float mean the compiler's IEEE arithmetic, and a program that wants another
+    wraps the float in a `data` type and satisfies `Numeric` there. Not needed for soundness
+    (no proof rests on float arithmetic; every comparison of floats in a prop is open): a
+    choice of reach and cost, and one that can be widened later without breaking a program.
+    The choice not taken: allowed with `W113`, every `+` on that float calling the program's
+    `add`. For now, in the owner's words; it may be opened again. Built in `5fd78eb` (the
+    builder's choice there, now the decision).
+
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
 Items 1 to 3 of the list above. Verified by the coordinator: `sbt check test` 966 tests, 952
@@ -1678,9 +1688,8 @@ run in both modes, four more compiled.
 - Faults left, queued: a block whose default loses against another block's written body
   still gets a `W113` that claims the member; a replaced static member (`u8.parse`,
   `Boolean.yes`) is `B005`.
-- Open, with the owner (E14): the arithmetic of `Numeric` on a float restated by a
-  program's capability is `E066` as built (the builder's choice); the other choice lets `+`
-  on that float call the program's `add`.
+- Decided since (item 13 above): the arithmetic of `Numeric` on a float restated by a
+  program's capability is `E066`, as built here.
 - `inspect` and `trace` print a value's form, not its `show` (`spec/diagnostics.md` §4): a
   replaced `show` does not change them, and the spec says so.
 
