@@ -444,6 +444,20 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(res).diags, Nil)
     val wrong = typedUnit(res.replace("Res.Bad(e) => 0", "Res.Bad(e) => e")).diags.filter(_.isError)
     assertEquals(wrong.map(d => (d.code, d.message)), List((DiagCode.T002, "expected u8, got String")))
+    val twice = res.replace(
+      "data Res of (E, A):\n    Good(v: A)\n    Bad(e: E)\n",
+      "data Res of (A, E):\n    Good(v: A)\n    Bad(e: E)\n"
+    )
+      .replace(
+        "Res satisfies Result of (E, A):\n    Good as ok\n    Bad as err\n",
+        "Res satisfies Result of (E, A):\n    Good as ok\n    Bad as err\nRes satisfies Result of (A, E):\n    Good as err\n    Bad as ok\n"
+      )
+    val ambiguous = typedUnit(twice).diags.filter(_.isError).map(d => (d.code, d.message, d.suggestion))
+    val message =
+      "ambiguous satisfaction for is Result of (String, T): the pattern's type may be Res of (T, String) or Res of (String, T)"
+    assertEquals(ambiguous, List.fill(2)((DiagCode.T011, message, Some("declare `Res satisfies Result` once"))))
+    val one = twice.replace("Result of (A, E):", "Result of (ParseError, E):")
+    assertEquals(typedUnit(one).diags, Nil, "a second satisfaction that does not fit the bound is no ambiguity")
 
   test("stdlib §4.15: the compiler provides Decimal's members on the prelude's BigDecimal only"):
     assertEquals(typedUnit("fn f(d: BigDecimal) -> bool = d.isInteger() && d < d\n").diags, Nil)

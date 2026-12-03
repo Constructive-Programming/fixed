@@ -4,6 +4,8 @@
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-03
 
+**Changes from v0.2.27, twelfth part.** `T011` also for a variant pattern on a value typed only by a bound, where the data type satisfies the bound in two ways that give the pattern different types (`spec/stdlib.md` Rule S4.9.d).
+
 **Changes from v0.2.27, eleventh part.** `T034`: a capability with one type parameter is not `Part`-less; the report has a hint.
 
 **Changes from v0.2.27, tenth part.** `W113`: at a block whose body runs only, a replaced static member's too, which was `B005`.

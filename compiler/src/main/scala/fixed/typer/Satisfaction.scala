@@ -413,8 +413,11 @@ object Satisfaction:
     * through one of them.
     */
   private def withDeclared(s: TyperState, t: Type, cap: SymbolId, capArgs: List[Type]): Option[TyperState] =
-    if capArgs.isEmpty then Some(s)
-    else provided(s, t, cap).flatMap((si, args) => withArgs(si, args, capArgs)).nextOption()
+    if capArgs.isEmpty then Some(s) else fits(s, t, cap, capArgs).nextOption()
+
+  /** The states in which a declared satisfaction of `t` reaches `cap of capArgs`, one for each that does. */
+  def fits(s: TyperState, t: Type, cap: SymbolId, capArgs: List[Type]): Iterator[TyperState] =
+    provided(s, t, cap).flatMap((si, args) => withArgs(si, args, capArgs))
 
   /** The arguments each declared satisfaction of `t` that reaches `cap` provides it, as [[withDeclared]] reads them. */
   def provided(s: TyperState, t: Type, cap: SymbolId): Iterator[(TyperState, List[Type])] =

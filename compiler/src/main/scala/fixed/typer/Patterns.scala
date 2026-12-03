@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Proto, SymKind, SymbolId, Type}
+import fixed.core.{Context, Proto, SymKind, SymbolId, Type, render}
 import fixed.util.{DiagCode, Span}
 
 /** Pattern binding and `match` typing (`spec/pattern_matching.md` §3–§6), with the exhaustiveness check of §6.1;
@@ -81,8 +81,8 @@ object Patterns:
         (s.error(DiagCode.T001, p.span, s"not found: variant ${p.qualifier.fold("")(_ + ".")}${p.variant}"), ctx)
       case Some((d, v)) =>
         val (s1, args) = Members.freshArgs(s, d)
-        val at = Type.TypeRef(d, args)
-        val s2 = atBounds(Typer.unify(s1, p.span, t, at).record(p, t), t, at)
+        val at: Type.TypeRef = Type.TypeRef(d, args)
+        val s2 = atBounds(Typer.unify(s1, p.span, t, at).record(p, t), t, at, p.span)
         val (s3, fieldTypes) = Members.fieldTypes(s2, d, args, v.id)
         val pats = p.fields.getOrElse(Nil)
 
@@ -95,14 +95,25 @@ object Patterns:
         bindAll(s5, pats.zip(fieldTypes ++ extra))
 
   /** A variant pattern of `data` on a value typed only by capability bounds (`is Result of (String, K)`, Rule S4.9.d)
-    * takes the bounds' arguments where `data`'s satisfactions give them: `Res.Good(k)` binds `k` to a `K`.
+    * takes the bounds' arguments where `data`'s satisfactions give them: `Res.Good(k)` binds `k` to a `K`. Where two
+    * of its satisfactions of one bound give `data` different arguments, the fields' types are not known: `T011`.
     */
-  private def atBounds(s: TyperState, t: Type, data: Type): TyperState =
+  private def atBounds(s: TyperState, t: Type, data: Type.TypeRef, at: Span): TyperState =
     s.unifier.resolve(t) match
       case Type.IsBound(bs) =>
         Members.expandAliases(s.symbols, bs).foldLeft(s) {
-          case (si, Type.CapRef(c, cargs)) => Satisfaction.holds(si, data, c, cargs).getOrElse(si)
-          case (si, _)                     => si
+          case (si, Type.CapRef(c, cargs)) =>
+            val ways = Satisfaction.fits(si, data, c, cargs).map(_.unifier.zonk(data)).toList.distinct
+            if ways.sizeIs < 2 then Satisfaction.holds(si, data, c, cargs).getOrElse(si)
+            else
+              val shown = ways.map(si.symbols.render).mkString(" or ")
+              si.error(
+                DiagCode.T011,
+                at,
+                s"ambiguous satisfaction for ${si.symbols.render(si.unifier.zonk(t))}: the pattern's type may be $shown",
+                Some(s"declare `${si.symbols(data.sym).name} satisfies ${si.symbols(c).name}` once")
+              )
+          case (si, _) => si
         }
       case _ => s
 
