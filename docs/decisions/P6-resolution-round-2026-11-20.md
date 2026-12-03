@@ -1436,6 +1436,17 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     `ordered()` and a wrapper `data` type. The choices not taken: a type error for such a
     satisfaction (the coordinator's recommendation), and the state as built. Built (below).
 
+11. *The operators on a float to which the program gave `Eq` or an order* ("A", 2026-12-03)
+    are legal: an operator is the short form of the capability's member. Once a program's
+    satisfaction gives `f64` (or `f32`) an `Eq`, with the warning and the owed laws of item
+    10, `==` and `!=` on values of that type are legal and run the program's `eq`; once it
+    gives `PartialOrd`, `<=` and `>=` are legal and run its `le`. Without such a
+    satisfaction they stay `T010` with the hints they have, literals included. Found by an
+    agent: as built, `a == b` on `f64` variables stayed `T010`, the literal `1.0 == 2.0`
+    compiled, and a call through a bound `N is Eq` worked. The choices not taken: `==` on a
+    float a type error always, so that only generic code reaches the program's `eq`; and
+    the state as built. Not built.
+
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
 Items 1 to 3 of the list above. Verified by the coordinator: `sbt check test` 966 tests, 952
@@ -1504,9 +1515,9 @@ probes.
 - *A data type with a float field* derives its `Eq` from the program's members. No assumed
   law of the float is a premise for it (`forall (a: W) -> a == a` stays `open`), today
   because the prover does not model floats; the spec says so.
-- Open, with the owner (E12): once the program gives `f64` an `Eq`, the operator `==` on
-  float values is still `T010`, the literal `1.0 == 2.0` compiles, and a call through a bound
-  `N is Eq` works.
+- Decided since (item 11 above): once the program gives `f64` an `Eq`, the operator `==` on
+  float values is legal; as built here it is still `T010`, while the literal `1.0 == 2.0`
+  compiles and a call through a bound `N is Eq` works.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
