@@ -1431,7 +1431,7 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     `E102` where refuted, `E112` where the prover does not decide (it does not model floats,
     so every law of a float is `E112`) until the program writes `assume prop`, and then
     `assumed` in the lock. The warning stands at the satisfaction, whatever the state of its
-    laws *(the coordinator's reading of "emit a warning")*: it says that the primitive gets
+    laws (the coordinator's reading of "emit a warning", agreed by the owner): it says that the primitive gets
     the capability in the whole program, that for a float the laws fail at NaN, and names
     `ordered()` and a wrapper `data` type. The choices not taken: a type error for such a
     satisfaction (the coordinator's recommendation), and the state as built. Not built.
