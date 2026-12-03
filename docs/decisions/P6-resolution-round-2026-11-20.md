@@ -1716,8 +1716,8 @@ sources; three probes.
   and a default's values of the parameter have none. Closed without a change; the related
   incompleteness (`Box satisfies K of u8` reads `self.k()` at `A`, laws `E112`) goes with
   the `Part` item.
-- Found, older, queued: `Satisfaction.derived` takes exponential time on a data type with
-  two fields of one type nested deep (38 s to type `a == a`).
+- Found, older, fixed since (`363d1ac`): `Satisfaction.derived` took exponential time on a
+  data type with two fields of one type nested deep (38 s to type `a == a`).
 
 ### Built (2026-12-03, commit `2762418`): `Part` in a capability with an `of` clause
 
@@ -1785,6 +1785,19 @@ CodeScene 10 on every touched Scala source; one program built and run in both mo
   so for the compiler's own members too; a static member on a generic data type; a static
   member of a data type with an anonymous result (`-> is Result of (E, Self)`). A static
   default that calls another static of its capability (`Self.fromN(9)`) is `T001`.
+
+### Built (2026-12-03, commit `363d1ac`): a derived capability decided once per type
+
+Verified by the coordinator: `sbt check test` 1043 tests, 1029 pass, 0 fail, 14 skipped;
+CodeScene 10 on the touched Scala sources; two timed programs.
+
+- `Satisfaction.derived` remembers each answer within one top-level check (the settled type,
+  the capability, the assumed set); a type with an unsolved variable is decided every time.
+  A chain of 26 data types with two fields of the previous type types `a == a` in seconds
+  with the compiler's start included (38 s before); the skip-level form
+  (`A_i(a: A_{i-1}, b: A_{i-2})`), which the builder had not covered, is as fast (checked).
+  No answer changes; the first version changed one (two variants with the same variable
+  ids), caught by review and held by a regression test.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
