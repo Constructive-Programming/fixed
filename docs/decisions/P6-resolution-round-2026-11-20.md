@@ -1507,10 +1507,17 @@ among them. Prover version `+14`.
 - *A partial order that is not total* (`318f7ee`): the componentwise order on a pair, as a
   test and as the example of `spec/stdlib.md` §4.8 and the site: every law `proved`, no
   `Ord`, and `a <= b || b <= a` refuted at `a = P(0, 1), b = P(1, 0)`.
-- Not built, in work: the check that a law standing in for a substitution is not proved
-  through `Substitutive` of its own type (no premise makes that circle today), and the last
-  sweep of spec, site, examples and benchmarks. `examples/props.lock` and
-  `bench/runtime/props.lock` are not regenerated for the prover version, as since `+5`.
+- *The sweep and the last check* (`0309013`, `7d40125`; 1006 tests, 992 pass, 0 fail, 14
+  skipped). Spec, plans and examples speak of three tiers and of the float rule; examples 09
+  and 10 use `<` on floats and the bound `Numeric + StrictPartialOrd`. A law on which the
+  free read of `eq`, `lt`, `le` or `compare` rests (the three of `Eq` always; with
+  `PartialOrd` also `irreflexive`, `transitive`, `nonStrict`, `congruent`, `congruentRight`
+  and `consistent`) is `E109` where its proof goes through `Substitutive`, the rule a
+  reader's prop follows; no premise makes that circle today, so the test is on the function.
+- Not built: `examples/props.lock` and `bench/runtime/props.lock` are not regenerated for the
+  prover version, as since `+5`. Found by the sweep and older than it: `examples/09_interpreter`
+  and `examples/10_geometry` do not type-check (`T001 not found: map`; `T002 expected f64, got
+  N`), with the same diagnostics before and after.
 - Open, with the owner (E11): a program may write `f64 satisfies Eq` or `PartialOrd` itself;
   it compiles with no law obligation, the float then passes every bound of `Eq`, and
   `forall (a: N) -> a == a` is `proved` there although it is false at NaN. Older than this
