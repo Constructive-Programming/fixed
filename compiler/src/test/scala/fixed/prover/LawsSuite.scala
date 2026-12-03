@@ -370,8 +370,8 @@ class LawsSuite extends munit.FunSuite:
     )
     assert(own.values.forall(_ == PropStatus.Proved), st)
     assertEquals(
-      errors(pair + "fn f(a: P, b: P) -> Order = a.compare(b)\n").map(_._2).filter(_.contains("satisfy")),
-      List("P does not satisfy Ord"),
+      errors(pair + "fn f(a: P, b: P) -> Order = a.compare(b)\n").filter(_._2.contains("satisfy")),
+      List((DiagCode.T010, "P does not satisfy Ord")),
       "no Ord, no compare"
     )
 

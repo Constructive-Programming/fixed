@@ -168,8 +168,23 @@ cap Ranked of (N is Ord):
 The reflexivity, antisymmetry and transitivity of `<=` are not laws of
 their own: the prover derives them from these. No law below `Ord`
 forces totality, so a componentwise order on a pair is a `PartialOrd`
-whose laws are all proved, while `a <= b || b <= a` is refuted at
-`P(0, 1)` and `P(1, 0)`.
+whose laws are all proved:
+
+```fixed
+data P:
+    P(x: u8, y: u8)
+
+P satisfies Eq:
+    fn eq(other: P) = self.x == other.x && self.y == other.y
+
+P satisfies PartialOrd:
+    fn lt(other: P) = self.x <= other.x && self.y <= other.y && !(self.x == other.x && self.y == other.y)
+    fn le(other: P) = self.x <= other.x && self.y <= other.y
+```
+
+It has no `Ord`, so `compare` on it is `error[T010]`, and
+`forall (a: P, b: P) -> a <= b || b <= a` is refuted at `P(0, 1)` and
+`P(1, 0)` ([`stdlib.md`](../stdlib.md) §4.8).
 
 Each satisfaction discharges the laws once. A data type that writes
 its own `compare` gets them as props of its own (`Rev.Ord.total`),
