@@ -197,42 +197,46 @@ private[prover] object Premises:
     unit.symbols.dataNamed(typeName).map(Members.declaredSelf(unit.symbols, _))
       .orElse(Option.when(fixed.typer.Satisfaction.primitives(typeName))(Type.PrimType(typeName)))
 
-  /** `W112` at each program's satisfaction of a capability that reaches `Eq` or `StrictPartialOrd` on a primitive
-    * type, one per block, whatever its laws' state (owner's decision of 2026-12-01, evening, item 10): the type gets
-    * the capability in the whole program, and a float's laws fail at NaN. Where the block reaches `Substitutive`, also
-    * `E109`: the prelude's operations read the primitive's structure and carry no prop of their substitution
-    * (`spec/stdlib.md` Rule S4.7.b) *(author's choice)*.
+  /** The diagnostics of each program's satisfaction of a capability that reaches `Eq` or `StrictPartialOrd` on a
+    * primitive type (`spec/stdlib.md` Rule S4.9.f; owner's decision of 2026-12-01, evening, item 10). On a float,
+    * `W112`, one per block, whatever its laws' state: the type gets the capability in the whole program, and its laws
+    * fail at NaN; and where the block reaches `Substitutive`, `E109`, since the prelude's operations read a float's
+    * structure and carry no prop of their substitution *(author's choice)*. On another primitive, which has `Eq` and
+    * `Ord` already, a written `eq`, `lt`, `le` or `compare` is `E066`.
     */
   def primitive(unit: CompilationUnit): List[Diagnostic] =
     unit.items.collect {
       case d: Trees.SatisfiesDecl if fixed.typer.Satisfaction.primitives(d.typeName) && reachesLaws(unit, d) =>
-        Diagnostic(Severity.Warning, DiagCode.W112, d.span, primitiveMessage(d), Some(primitiveHint(d.typeName))) ::
-          Option.when(reaches(unit, d, "Substitutive"))(Diagnostic(
-            Severity.Error,
-            DiagCode.E109,
-            d.span,
-            s"${d.typeName} is not Substitutive: the prelude's operations read its structure without a prop of " +
-              "their substitution",
-            Some(primitiveHint(d.typeName))
-          )).toList
+        val restated = written(d).map(_.name).find(Set("eq", "lt", "le", "compare"))
+        if !float(d.typeName) then
+          restated.map(m => error(DiagCode.E066, d, s"${d.typeName} already satisfies ${ordered(m)}; add `as X`"))
+            .toList
+        else
+          val hint = s"for a lawful order use `x.ordered()`, or wrap ${d.typeName} in a `data` type"
+          val substitutive = s"${d.typeName} is not Substitutive: the prelude's operations read its structure " +
+            "without a prop of their substitution"
+          Diagnostic(Severity.Warning, DiagCode.W112, d.span, primitiveMessage(d), Some(hint)) ::
+            Option.when(reaches(unit, d, "Substitutive"))(error(DiagCode.E109, d, substitutive, Some(hint))).toList
     }.flatten
+
+  /** The prelude's capability that declares the member `name` of `==` or an order. */
+  private val ordered =
+    Map("eq" -> "Eq", "lt" -> "StrictPartialOrd", "le" -> "PartialOrd", "compare" -> "Ord")
+
+  /** An error at the satisfaction `d`. */
+  private def error(code: DiagCode, d: Trees.SatisfiesDecl, msg: String, hint: Option[String] = None) =
+    Diagnostic(Severity.Error, code, d.span, msg, hint)
 
   /** The text of `W112`. */
   private def primitiveMessage(d: Trees.SatisfiesDecl): String =
     val cap = d.capRef match
       case r: Trees.NamedRef => r.name
       case _                 => "the capability"
-    val nan =
-      if float(d.typeName) then "; IEEE comparison breaks these laws at NaN, where an assumed one is false" else ""
-    s"${d.typeName} satisfies $cap in the whole program, not only where this block is seen$nan"
+    s"${d.typeName} satisfies $cap in the whole program, not only where this block is seen; IEEE comparison " +
+      "breaks these laws at NaN, where an assumed one is false"
 
   /** Whether `typeName` is `f32` or `f64`. */
-  private def float(typeName: String): Boolean = typeName == "f32" || typeName == "f64"
-
-  /** The hint of `W112`: the lawful ways. */
-  private def primitiveHint(typeName: String): String =
-    if float(typeName) then s"for a lawful order use `x.ordered()`, or wrap $typeName in a `data` type"
-    else s"wrap $typeName in a `data` type"
+  private def float(typeName: String): Boolean = fixed.typer.Unifier.isFloat(Type.PrimType(typeName))
 
   /** Whether the order of `t` rests on a declared one: a data type it names, at any depth of its arguments and fields,
     * declares its `eq`, `lt`, `le` or `compare` (`Wrap(r: Rev)` compares by `Rev`'s).
@@ -289,11 +293,17 @@ private[prover] object Premises:
       Diagnostic(Severity.Warning, DiagCode.W108, span, msg)
 
   /** The laws of `typeName` that hold by construction, by capability and name: `Ord.consistent` where its `lt` and
-    * `le` are read from its `compare`, `PartialOrd.nonStrict` where its `le` is derived from its `lt`.
+    * `le` are read from its `compare`, `PartialOrd.nonStrict` where its `le` is derived from its `lt`. None on a
+    * primitive type, whose unwritten `lt` and `le` are the compiler's comparisons (`spec/stdlib.md` Rule S4.9.f).
     */
   private def byConstruction(unit: CompilationUnit, typeName: String): Set[(String, String)] =
-    Set(("Ord", "consistent") -> fromCompare(unit, typeName), ("PartialOrd", "nonStrict") -> derivesLe(unit, typeName))
-      .collect { case (law, true) => law }
+    if fixed.typer.Satisfaction.primitives(typeName) then Set.empty
+    else
+      Set(
+        ("Ord", "consistent") -> fromCompare(unit, typeName),
+        ("PartialOrd", "nonStrict") -> derivesLe(unit, typeName)
+      )
+        .collect { case (law, true) => law }
 
   /** Whether `typeName`'s `lt` and `le` are read from its `compare` ([[preludeBlocks]]), so that `consistent` follows. */
   private def fromCompare(unit: CompilationUnit, typeName: String): Boolean =
@@ -345,7 +355,7 @@ private[prover] object Premises:
     * the runtime provides ([[trusted]]); a type whose derived order rests on such a type offers none.
     */
   private def laws(unit: CompilationUnit, own: Home, p: Trees.PropDecl): List[Premise] =
-    val declared = declaredOrders(unit).map(_._1).collect { case Type.TypeRef(id, _) => id }.toSet ++ provided(unit)
+    val declared = declaredOrders(unit).collect { case (Type.TypeRef(id, _), _) => id }.toSet ++ provided(unit)
 
     /** Whether `t`'s laws hold by construction: all of them, or `Eq`'s alone where only its order is declared. */
     def lawful(t: Type, rest: Set[SymbolId]) = named(own, t) && !restsOnDeclared(unit, t, rest) &&

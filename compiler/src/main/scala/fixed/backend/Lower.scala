@@ -371,7 +371,10 @@ final class Lower(
                 ordered(typeOf(b.lhs, sc), op, l, r)
                   .fold(unsupported(b.span, s"`${op.symbol}` on boxed values", k))(bind(_, b, sc)(k))
               case (_, CType.Boxed | _: CType.Imm) => unsupported(b.span, s"`${op.symbol}` on data values", k)
-              case _ => bind(Rhs.Prim(checked(PrimOp.of(op), b, List(l, r)), List(l, r)), b, sc)(k)
+              case _                               =>
+                ownOp(b, List(l, r), sc)(k).getOrElse(
+                  bind(Rhs.Prim(checked(PrimOp.of(op), b, List(l, r)), List(l, r)), b, sc)(k)
+                )
           )
         )
 
@@ -384,18 +387,41 @@ final class Lower(
     val call = (cap: String, member: String, args: List[Atom]) =>
       tableCall(TableCall(typeOf(b.lhs, sc), symbols.prelude(cap), member, args), b, sc)
     b.op match
-      case Add      => call("Numeric", "add", args)(k)
-      case Sub      => call("Numeric", "sub", args)(k)
-      case Mul      => call("Numeric", "mul", args)(k)
-      case Div      => call("Numeric", "div", args)(k)
-      case Mod      => call("Numeric", "rem", args)(k)
-      case Eq       => call("Eq", "eq", args)(k)
-      case Neq      => call("Eq", "eq", args)(e => bind(Rhs.Prim(PrimOp.Not, List(e)), b, sc)(k))
-      case Lt       => call("StrictPartialOrd", "lt", args)(k)
-      case Le       => call("PartialOrd", "le", args)(k)
-      case Gt       => call("StrictPartialOrd", "lt", args.reverse)(k)
-      case Ge       => call("PartialOrd", "le", args.reverse)(k)
-      case And | Or => unsupported(b.span, s"`${b.op.symbol}` on a value of parameter type", k)
+      case Add => call("Numeric", "add", args)(k)
+      case Sub => call("Numeric", "sub", args)(k)
+      case Mul => call("Numeric", "mul", args)(k)
+      case Div => call("Numeric", "div", args)(k)
+      case Mod => call("Numeric", "rem", args)(k)
+      case _   =>
+        compared(b.op, args).fold(unsupported(b.span, s"`${b.op.symbol}` on a value of parameter type", k)) {
+          (cap, member, operands, negate) => call(cap, member, operands)(negated(negate, b, sc)(k))
+        }
+
+  /** The member a comparison `op` calls, its operands, and whether its result is negated: `!=` is `eq` negated, `>`
+    * and `>=` are `lt` and `le` with the operands swapped; `None` for another operator.
+    */
+  private def compared(op: Trees.BinOperator, args: List[Atom]): Option[(String, String, List[Atom], Boolean)] =
+    import Trees.BinOperator.*
+    op match
+      case Eq  => Some(("Eq", "eq", args, false))
+      case Neq => Some(("Eq", "eq", args, true))
+      case Lt  => Some(("StrictPartialOrd", "lt", args, false))
+      case Le  => Some(("PartialOrd", "le", args, false))
+      case Gt  => Some(("StrictPartialOrd", "lt", args.reverse, false))
+      case Ge  => Some(("PartialOrd", "le", args.reverse, false))
+      case _   => None
+
+  /** `k` after `!` where `negate`. */
+  private def negated(negate: Boolean, b: Trees.BinOp, sc: Scope)(k: K): K =
+    if negate then e => bind(Rhs.Prim(PrimOp.Not, List(e)), b, sc)(k) else k
+
+  /** Comparison `b` on two scalars by the program's own body of its member (`spec/stdlib.md` Rule S4.9.f,
+    * [[ownScalar]]); `None` for an arithmetic operator or where the program writes no such body.
+    */
+  private def ownOp(b: Trees.BinOp, args: List[Atom], sc: Scope)(k: K): Option[Expr] =
+    compared(b.op, args).flatMap((_, member, operands, negate) =>
+      ownScalar(typeOf(b.lhs, sc), member).map(f => bind(f(operands), b, sc)(negated(negate, b, sc)(k)))
+    )
 
   /** `call` through its table; the result is bound as the value of `tree`. A table that holds another
     * member under this name (Optional's `fold` shadows Folding's) does not serve the call ([[declares]]).

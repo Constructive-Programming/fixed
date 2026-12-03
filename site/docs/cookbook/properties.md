@@ -232,9 +232,11 @@ A float has no `Eq` and no order above `<`. A program may give it one,
 and then its laws are obligations as for a data type: the prover does
 not model floats, so each is `error[E112]` until the block writes
 `assume prop` for it, and an assumed law of a float is false at NaN.
-The block is always `warning[W112]`: the float has the capability in
-the whole program, every bound and every data type with a float field
-included. `x.ordered()` or a wrapper `data` type is the lawful way
+What the block writes is what `<` and `>` run on the float, what every
+comparison through a bound runs, and what a data type with a float
+field compares by. The block
+is always `warning[W112]`: the float has the capability in the whole
+program. `x.ordered()` or a wrapper `data` type is the lawful way
 ([`stdlib.md`](../stdlib.md) Rule S4.9.f).
 
 ## Substitution

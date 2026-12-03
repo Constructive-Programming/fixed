@@ -125,7 +125,7 @@ private[backend] trait Satisfied extends Generated:
     */
   protected def hasBody(t: Type, member: SymbolId, fromPrelude: Boolean): Boolean =
     satisfier(t).exists(s => bodyOf(s, member).exists(_.prelude == fromPrelude)) &&
-      !builtIn(t, member)
+      (!fromPrelude || !builtIn(t, member))
 
   /** A call of `member`'s body on a value of type `t` that does not go through a generated member
     * ([[member]]): on a scalar type, or for a member with several type parameters of its own, which
@@ -143,6 +143,20 @@ private[backend] trait Satisfied extends Generated:
       val rs = own.map(ownTypeArgs(member, argTypes, result).getOrElse(_, Type.UnitType))
       val args = dataOf(t).fold(Nil)(_._2)
       satisfier(t).flatMap(satisfactionBody(_, member, args, rs)).map(_ -> bodyHidden(args ++ rs))
+
+  /** The program's own `eq`, `lt` or `le` on scalar `t`, which `==`, `<` and `<=` run there (Rule S4.9.f). */
+  protected def ownScalar(t: Type, name: String): Option[List[Atom] => Rhs] =
+    for
+      c <- comparisons.get(name).flatMap(symbols.prelude.get)
+      m <- symbols.membersOf(c).find(_.name == name) if hasBody(t, m.id, fromPrelude = false)
+      (f, ws) <- directBody(t, m.id, List(t, t), Type.PrimType("bool"))
+    yield args => Rhs.Call(f, ws ++ args, runtime = false)
+
+  private val comparisons = Map("eq" -> "Eq", "lt" -> "StrictPartialOrd", "le" -> "PartialOrd")
+
+  /** `op` on two scalars of type `t`: by [[ownScalar]], else the compiler's. */
+  protected def scalarTest(t: Type, name: String, op: PrimOp, args: List[Atom]): Rhs =
+    ownScalar(t, name).fold(Rhs.Prim(op, args))(_(args))
 
   /** Whether `t` is the built-in `String`, which `==` compares in the runtime. */
   protected def isStringType(t: Type): Boolean =
@@ -211,7 +225,7 @@ private[backend] trait Satisfied extends Generated:
   private[backend] def equalValues(t: Type, a: Atom, b: Atom)(k: K): Expr =
     val r = fresh("eq", CType.Bool)
     if a.tpe == CType.Unit then k(Atom.BoolC(true))
-    else if scalar(a) then Expr.Let(r, Rhs.Prim(PrimOp.Eq, List(a, b)), k(r))
+    else if scalar(a) then Expr.Let(r, scalarTest(t, "eq", PrimOp.Eq, List(a, b)), k(r))
     else
       equality(t, a, b) match
         case Some(rhs) => Expr.Let(r, rhs, k(r))
@@ -331,7 +345,10 @@ private[backend] trait Satisfied extends Generated:
       choose(lt, returned("Less"), choose(le, returned("Equal"), returned("Greater"))(Expr.Ret(_)))(k)
     if a.tpe == CType.Unit then order("Equal")(k)
     else if scalar(a) then
-      byTests(Rhs.Prim(PrimOp.Lt, List(a, b)), Rhs.Prim(PrimOp.Le, List(a, b)))
+      byTests(
+        scalarTest(t, "lt", PrimOp.Lt, List(a, b)),
+        scalarTest(t, "le", PrimOp.Le, List(a, b))
+      )
     else if isStringType(t) then
       stringOrder(a, b)(c => byTests(Rhs.Prim(PrimOp.Lt, List(c, zeroOrder)), Rhs.Prim(PrimOp.Le, List(c, zeroOrder))))
     else

@@ -1,0 +1,53 @@
+// A program's own `f64 satisfies Ord` (spec/stdlib.md Rule S4.9.f, W112) that reverses the order and
+// makes NaN equal to itself: `<` and `>` on a plain float, a member call, every comparison through a
+// bound, and a data type's derived `==` and order all run the program's `eq`, `lt` and `le`.
+use std.io.Console
+
+f64 satisfies Ord:
+    fn eq(other: f64) -> bool = self.ieeeEq(other) || (self.isNaN() && other.isNaN())
+    fn lt(other: f64) -> bool = other.ieeeLt(self)
+    fn le(other: f64) -> bool = other.ieeeLe(self)
+    fn compare(other: f64) -> Order = if other.ieeeLt(self): Order.Less else: if self.ieeeEq(other): Order.Equal else: Order.Greater
+    assume prop reflexive
+    assume prop symmetric
+    assume prop Eq.transitive
+    assume prop irreflexive
+    assume prop StrictPartialOrd.transitive
+    assume prop nonStrict
+    assume prop congruent
+    assume prop congruentRight
+    assume prop total
+    assume prop consistent
+
+fn same(a: N is Eq, b: N) -> bool = a == b
+
+fn differ(a: N is Eq, b: N) -> bool = a != b
+
+fn less(a: N is Ord, b: N) -> bool = a < b
+
+fn atMost(a: N is Ord, b: N) -> bool = a <= b
+
+fn atLeast(a: N is Ord, b: N) -> bool = a >= b
+
+data P:
+    P(x: f64)
+
+fn one() -> f64 = 1.0
+
+fn two() -> f64 = 2.0
+
+fn main() -> () with Console =
+    let nan = 0.0 / 0.0
+    Console.printLine((one() < two()).show())
+    Console.printLine((two() > one()).show())
+    Console.printLine(one().lt(two()).show())
+    Console.printLine(same(nan, nan).show())
+    Console.printLine(differ(nan, nan).show())
+    Console.printLine(less(two(), one()).show())
+    Console.printLine(atMost(two(), one()).show())
+    Console.printLine(atLeast(one(), two()).show())
+    Console.printLine(atLeast(two(), one()).show())
+    Console.printLine((P.P(nan) == P.P(nan)).show())
+    Console.printLine((P.P(2.0) < P.P(1.0)).show())
+    Console.printLine((P.P(1.0) <= P.P(2.0)).show())
+    Console.printLine(one().compare(two()).fold(() -> "Less", () -> "Equal", () -> "Greater"))
