@@ -1445,7 +1445,7 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     agent: as built, `a == b` on `f64` variables stayed `T010`, the literal `1.0 == 2.0`
     compiled, and a call through a bound `N is Eq` worked. The choices not taken: `==` on a
     float a type error always, so that only generic code reaches the program's `eq`; and
-    the state as built. Not built.
+    the state as built. Built (below).
 
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
@@ -1547,6 +1547,28 @@ Scala source; seven probes.
   capability that extends `Ord` are `E112`, where the same `compare` in a block of `Ord`
   itself proves all seven; the prover reads the unwritten `lt` and `le` only in blocks of
   the prelude's capabilities. Queued.
+
+### Built (2026-12-03, commit `5a06f39`): the operators on a float given an `Eq` or order
+
+Item 11 of the list above. Verified by the coordinator: `sbt check test` 1023 tests, 1009
+pass, 0 fail, 14 skipped; CodeScene 10 on every touched Scala source; four probes.
+
+- The typer has no special case for floats at an operator: it asks for the bound as for any
+  type. A program's `f64 satisfies Eq` makes `==` and `!=` legal and they run its `eq`; its
+  `PartialOrd` makes `<=` and `>=` legal and they run its `le`. On variables, literals,
+  results of calls and fields, in a function above the block too. A block for `f64` gives
+  `f32` nothing.
+- Without such a satisfaction the four operators are `T010` with the hint to compare a float
+  by name, literals included (the literal that compiled was not found again; in `main` it
+  lacked the hint, and has it now).
+- *A fault of the prover, found by the builder's review and fixed here:* a call's float
+  result was read as an integer term. With an IEEE `f64 satisfies PartialOrd` the prover
+  proved `nan() == nan()`; with no satisfaction at all it proved the negative transitivity
+  of `<` on results of calls, false at NaN (since the floats came into `StrictPartialOrd`).
+  Every comparison of floats in a prop is outside the prover's fragment now and comes out
+  `open`. Prover version `+15`.
+- Unchanged: a float literal pattern stays `E098`; a `match` guard is type-checked only, the
+  backend refuses guards (`B005`).
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
