@@ -406,14 +406,18 @@ private[backend] trait Satisfied extends Generated:
   protected val zeroOrder: Atom = Atom.IntC(0, CType.Int(32, signed = true))
 
   /** A default body's scope beside `sigma`: the capability's parameters at the arguments the satisfaction gives them,
-    * and the capability's own bound, the `Self` the body was typed with, as the satisfying type `at`.
+    * and the capability's own bound, the `Self` the body was typed with, as the satisfying type `at`; a capability
+    * without parameters, its `Part` as `at`'s last argument.
     */
   private def defaultScope(b: Body, sigma: Map[SymbolId, Type], at: Type): (Map[SymbolId, Type], Map[Type, Type]) =
     if !b.default then (Map.empty, Map.empty)
     else
       val params = symbols.typeParamsOf(b.cap)
-      val self = Type.IsBound(List(Type.CapRef(b.cap, params.map(Type.TypeRef(_, Nil)))))
-      (params.zip(b.capArgs.map(_.substituted(sigma))).toMap, Map(self -> at))
+      val self = fixed.typer.Declarations.defaultSelf(b.cap, params)
+      val part = at match
+        case Type.TypeRef(_, args) if params.isEmpty => args.lastOption.map(Type.PartType -> _)
+        case _                                       => None
+      (params.zip(b.capArgs.map(_.substituted(sigma))).toMap, Map(self -> at) ++ part)
 
   /** The function of the `satisfies` body that defines capability member `member` for satisfying
     * type `head` (a data type at no arguments, or a scalar type), built at the data type's

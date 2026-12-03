@@ -245,14 +245,25 @@ object Declarations:
     */
   private def capBodies(s: TyperState, cap: SymbolId, d: Trees.CapDecl): TyperState =
     val params = s.symbols.typeParamsOf(cap)
-    val self = Type.IsBound(List(Type.CapRef(cap, params.map(Type.TypeRef(_, Nil)))))
+    val self = defaultSelf(cap, params)
     withBodies(s, d.body) { (si, fn, kind) =>
       si.symbols.membersOf(cap).find(m => m.kind == kind && m.name == fn.name).fold(si) { m =>
-        val sub = Members.Subst(Members.Subst.of(Nil, Nil), Set.empty, Some(self), None)
+        val sub =
+          Members.Subst(Members.Subst.of(Nil, Nil), Set.empty, Some(self), Option.when(params.isEmpty)(Type.PartType))
         given Context = scope(si, cap, params ++ si.symbols.typeParamsOf(m.id))
         memberBody(si, m, sub)(method(_, fn, _, Option.when(kind == SymKind.Method)(self)))
       }
     }
+
+  /** The `Self` a default body of `cap` is typed with: its bound, at its parameters, or at a rigid `Part` where it has
+    * none (§5.3: `Part` is then its implicit element type), so that `Part` is one type in the body and on its
+    * members' receivers; the backend maps it to the satisfying type's last argument.
+    */
+  def defaultSelf(cap: SymbolId, params: List[SymbolId]): Type =
+    Type.IsBound(List(Type.CapRef(
+      cap,
+      if params.isEmpty then List(Type.PartType) else params.map(Type.TypeRef(_, Nil))
+    )))
 
   /** `satisfies` method bodies (§8.3): each is typed against the capability member it implements,
     * with `Self` the satisfying type and `Part` its element type.

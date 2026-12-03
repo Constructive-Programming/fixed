@@ -1,0 +1,55 @@
+// A capability's default body that uses `Part` (Rule 5.3), compiled once per satisfying type with `Part` that
+// type's element: on the prelude's `List` and on a program's generic `Box`, directly and through a bound.
+use std.io.Console
+
+cap Counting extends Folding:
+    fn any(pred: Part -> bool) -> bool = self.fold(false, (b, x) -> b || pred(x))
+    fn isEmpty -> bool = self.fold(true, (b, x) -> false)
+    fn none(pred: Part -> bool) -> bool = !self.any(pred)
+
+cap Firsts extends Sequencing:
+    fn firstOr(d: Part) -> Part = self.head().fold((x) -> x, () -> d)
+
+cap Pick:
+    fn pick -> Part
+    fn test(p: Part -> bool) -> bool = p(self.pick())
+
+data Box of A:
+    Box(a: A)
+
+Box satisfies Pick:
+    fn pick = self.a
+
+data Two of (A, B):
+    Two(a: A, b: B)
+
+Two satisfies Pick:
+    fn pick = self.b
+
+List satisfies Counting
+
+List satisfies Firsts
+
+fn anyIn(c: C is Counting of A, p: A -> bool) -> bool = c.any(p)
+
+fn noneIn(c: C is Counting of A, p: A -> bool) -> bool = c.none(p)
+
+fn firstIn(c: C is Firsts of A, d: A) -> A = c.firstOr(d)
+
+fn tested(b: B is Pick of A, p: A -> bool) -> bool = b.test(p)
+
+fn main() -> () with Console =
+    Console.printLine([1, 2, 3].any((x) -> x > 2).show())
+    Console.printLine([1, 2, 3].any((x) -> x > 5).show())
+    Console.printLine(anyIn(["a", "b"], (x) -> x == "b").show())
+    Console.printLine(["x", "y"].isEmpty().show())
+    Console.printLine([1, 2].none((x) -> x > 5).show())
+    Console.printLine(noneIn([1, 2], (x) -> x > 1).show())
+    Console.printLine([7, 8].firstOr(9).show())
+    Console.printLine(firstIn(["a"], "z"))
+    Console.printLine(firstIn([], "z"))
+    Console.printLine(Box.Box(7).test((x) -> x == 7).show())
+    Console.printLine(Box.Box("s").test((x) -> x == "t").show())
+    Console.printLine(tested(Box.Box(3), (x) -> x < 4).show())
+    Console.printLine(Two.Two(1, "x").test((s) -> s == "x").show())
+    Console.printLine(tested(Two.Two("y", 2), (n) -> n > 2).show())

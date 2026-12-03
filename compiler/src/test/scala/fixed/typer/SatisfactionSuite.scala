@@ -200,6 +200,12 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(box).diags, Nil)
     assertEquals(typedUnit(box + mappy).diags, Nil)
 
+  test("Rule 6.1: Part in a default body of a capability without `of` is one rigid type, not any type"):
+    val ok = "cap Firsts extends Sequencing:\n    fn firstOr(d: Part) -> Part = self.head().fold((x) -> x, () -> d)\n"
+    assertEquals(typedUnit(ok).diags, Nil)
+    val bad = "cap Bad extends Folding:\n    fn first0 -> Part = 0\n"
+    assertEquals(typedUnit(bad).diags.map(_.code), List(DiagCode.T002), "Part is no integer")
+
   test("Rule 6.1.1: the types a satisfies body writes are resolved and must fit the requirement's"):
     val d =
       "data D:\n    D(n: u64)\ncap Greet:\n    fn greet(t: T, n: u64) -> u64\ncap Shout:\n    fn shout(t: T is Show) -> u64\n" +

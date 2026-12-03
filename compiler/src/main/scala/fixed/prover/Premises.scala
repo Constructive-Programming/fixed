@@ -148,7 +148,11 @@ private[prover] object Premises:
         val identity =
           (n: String) => s.members.definedBy(c, SymKind.Method, n).map(e => s.members.identity(e.member.id))
         val own = written(d).find(f => identity(f.name).contains(m.id)).map(MemberBody(_, m.name, Ambient(None, None)))
-        val ambient = (dm: Denotation) => Ambient(Some(capSelf(unit, dm.owner)), selfOf(unit, typeName))
+        val ambient = (dm: Denotation) =>
+          Ambient(
+            Some(fixed.typer.Declarations.defaultSelf(dm.owner, unit.symbols.typeParamsOf(dm.owner))),
+            selfOf(unit, typeName)
+          )
         m.name ->
           from.fold(own)(dm => defaultOf(unit, dm).map(MemberBody(_, m.name, ambient(dm)))).map(_ -> from.isEmpty)
     found.groupMap(_._1)(_._2).view.mapValues { bodies =>
