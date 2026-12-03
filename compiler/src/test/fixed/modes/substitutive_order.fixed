@@ -1,0 +1,44 @@
+// A type that declares its `Eq`, satisfies `Substitutive` and writes its order (spec/stdlib.md Rule S4.7.b):
+// `compare` reads both values, and its substitution follows from the laws congruent, congruentRight and
+// consistent, proved here. The props of `Laws` rest on `Substitutive[N]`; at `Mod` they are true, shown on two
+// equal values that differ in their structure (`flag`).
+use std.io.Console
+
+data Mod:
+    Mod(n: u8, flag: bool)
+
+Mod satisfies Eq:
+    fn eq(other: Mod) = self.n == other.n
+
+Mod satisfies Show:
+    fn show = "mod"
+
+Mod satisfies Ord:
+    fn compare(other: Mod) = if self.n < other.n: Order.Less else: if self.n == other.n: Order.Equal else: Order.Greater
+
+Mod satisfies Substitutive
+
+fn lt(x: N is Substitutive + Ord, c: N) -> bool = x < c
+
+fn le(x: N is Substitutive + Ord, c: N) -> bool = c <= x
+
+fn less(x: N is Substitutive + Ord, c: N) -> bool = x.compare(c).fold(() -> true, () -> false, () -> false)
+
+cap Laws of (N is Substitutive + Ord):
+    fn pick -> N
+    prop lt: forall (a: N, b: N, c: N) -> a == b implies lt(a, c) == lt(b, c)
+    prop le: forall (a: N, b: N, c: N) -> a == b implies le(a, c) == le(b, c)
+    prop less: forall (a: N, b: N, c: N) -> a == b implies less(a, c) == less(b, c)
+
+fn report(a: Mod, b: Mod, c: Mod) -> () with Console =
+    Console.printLine((a == b).show())
+    Console.printLine(lt(a, c).show())
+    Console.printLine(lt(b, c).show())
+    Console.printLine(le(a, c).show())
+    Console.printLine(le(b, c).show())
+    Console.printLine(less(a, c).show())
+    Console.printLine(less(b, c).show())
+
+fn main() -> () with Console =
+    report(Mod.Mod(3, false), Mod.Mod(3, true), Mod.Mod(5, false))
+    report(Mod.Mod(5, true), Mod.Mod(5, false), Mod.Mod(5, true))

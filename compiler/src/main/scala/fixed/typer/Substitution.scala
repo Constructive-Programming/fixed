@@ -11,9 +11,9 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * every read of the structure, found by its site ([[ReadSites]]): a read on a parameter of the function or member of
   * the type it stands in, outside lambdas, is a reader that carries the prop; any other read is `E109` at the site; and
   * its derived `show` and a member of a capability it satisfies that a derived field accessor serves are readers too
-  * (owner's decision of 2026-12-01, evening, item 6). A prop states one argument's substitution, so an
-  * order, whose `compare` takes two, is refused on such a type *(author's choice)*; such a type derives none, so the
-  * order is one it writes. Read after the prover (`E109`).
+  * (owner's decision of 2026-12-01, evening, item 6). Its written `lt`, `le` and `compare`, where it satisfies
+  * `PartialOrd`, read freely as `eq` does: their substitution follows from the laws of the order it discharges
+  * (items 5 and 9 of that decision). Read after the prover (`E109`).
   */
 object Substitution:
 
@@ -37,7 +37,7 @@ object Substitution:
         Reader(k, ss.head.owner, ss.exists(_.effects), ss.flatMap(_.param).distinct.sizeIs > 1)
       )
       val named = (through ++ derivedReaders(s, items, data)).distinctBy(_.key)
-      ordered(s, data, at).toList ++ loose ++
+      loose ++
         named.flatMap(_.diagnostic(typeName, congruences(s, items, data), counts, at))
     }
 
@@ -65,21 +65,6 @@ object Substitution:
     * `Substitutive`, so that equal results say nothing.
     */
   final private case class Congruence(span: Span, compares: Option[String])
-
-  /** `E109` where `data` has an order, which it writes (a type that declares its `Eq` derives none): the substitution
-    * of `compare` is not stated by a prop.
-    */
-  private def ordered(s: TyperState, data: SymbolId, at: Span): Option[Diagnostic] =
-    val name = s.symbols(data).name
-    Option.when(has(s, data, "StrictPartialOrd"))(
-      Diagnostic(
-        Severity.Error,
-        DiagCode.E109,
-        at,
-        s"$name is not Substitutive: it has an order, whose substitution no prop states",
-        Some(s"drop the satisfaction of PartialOrd or Ord of $name, or keep its Eq derived")
-      )
-    )
 
   /** The data types with a declared `eq` that a `satisfies Substitutive` of `items` names, with that block's span. */
   private def declared(s: TyperState, items: List[Tree]): List[(SymbolId, Span)] =
@@ -164,7 +149,7 @@ object Substitution:
     (blocks, bodies.map(_.id).toSet)
 
   /** Whether `data` has the prelude capability `cap`, derived or declared. */
-  private def has(s: TyperState, data: SymbolId, cap: String): Boolean =
+  private[typer] def has(s: TyperState, data: SymbolId, cap: String): Boolean =
     s.symbols.prelude.get(cap).exists(c => Satisfaction.holds(s, Type.TypeRef(data, Nil), c, Nil).isDefined)
 
   private def isData(s: TyperState, t: Tree, data: SymbolId): Boolean = s.typeOf(t).exists(isData(_, data))

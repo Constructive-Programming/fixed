@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.2.28
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-12-02
+**Last revised:** 2026-12-03
+
+**Changes from v0.2.27, third part.** Rule RP5.5: `E109` no longer refuses a declared `Substitutive` for its order; `W108` also for an `assume prop` of a law that holds by construction (`spec/stdlib.md` Rules S4.7.b, S4.8.a).
 
 **Changes from v0.2.27, second part.** Rule RP5.5: `E109` at the site of a read of a declared `Substitutive` type's structure that is not through a parameter of its owner (`spec/stdlib.md` Rule S4.7.b).
 
@@ -357,7 +359,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W063` | a constructor pattern with a literal field against a type whose `Eq` is declared: it compares structure, not `==` | — | `spec/pattern_matching.md` Rule M3.4.d |
 | `W069` | a child capability's member that takes the parameter types of a parent's member of its name with another result: no argument tells them apart | — | `spec/type_system.md` Rule 6.2.c |
 | `W092` | an unreachable `match` case, handler clause or `return(…)` clause | `E092` | `spec/pattern_matching.md` Rule M7.1, `spec/effects.md` §5.3 |
-| `W108` | an `assume prop` the static prover proves, so `assume` is unnecessary | — | `spec/properties.md` Rule P7.1, step 4 |
+| `W108` | an `assume prop` the static prover proves, or of a law that holds by construction (`spec/stdlib.md` Rule S4.8.a), so `assume` is unnecessary | — | `spec/properties.md` Rule P7.1, step 4 |
 | `W109` | *retired* (2026-11-26): a counterexample to an `assume prop` is `E102`; the number is never reused | — | `spec/properties.md` Rule P7.1, step 4 |
 | `W111` | a `clone` not needed | — | `spec/memory_management.md` Rule MM5.5.a |
 

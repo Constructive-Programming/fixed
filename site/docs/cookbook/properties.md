@@ -237,6 +237,11 @@ another member of the same name, and the reader's result must itself
 be `Substitutive`: a reader into a type that is not (a declared `Eq`
 alone is not enough) says nothing, and is `E109` with the type named
 ([`stdlib.md`](../stdlib.md) Rule S4.7.b).
+Its own `eq`, and its `lt`, `le` and `compare` where it satisfies
+`PartialOrd`, read the structure freely: the laws of the order it
+discharges (`congruent`, `nonStrict`, `consistent`) give their
+substitution, so an `lt` that tells apart values its `eq` equates is
+refuted there, not here.
 The prover proves `turn`'s prop from the written `eq`, so `assume` is
 not needed there, and uses it as a premise of other props
 (Rule S4.7.c).

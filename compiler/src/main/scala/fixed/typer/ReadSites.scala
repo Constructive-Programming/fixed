@@ -24,18 +24,21 @@ object ReadSites:
       effects: Boolean = false
   )
 
-  /** Every read of `data`'s structure in `items` but in the type's own `eq` (the one `==` runs): in a top-level
-    * function, a member of any satisfaction (instance or static), and a capability's default body.
+  /** Every read of `data`'s structure in `items` but in the type's own `eq` (the one `==` runs) and, where it
+    * satisfies `PartialOrd`, its own `lt`, `le` and `compare` ([[Substitution]]): in a top-level function, a member of
+    * any satisfaction (instance or static), and a capability's default body.
     */
   def of(s: TyperState, items: List[Tree], data: SymbolId): List[Site] =
     val name = s.symbols(data).name
     val walked = Walked(s, data)
+    val lawful = if Substitution.has(s, data, "PartialOrd") then Set("eq", "lt", "le", "compare") else Set("eq")
     def loose(owner: String, m: Trees.FnLike) = walked(Owner(owner, owner, Set.empty, false), m)
     items.flatMap {
       case f: Trees.FnDecl =>
         walked(Owner(s"fn:${f.name}", f.name, f.params.map(_.name).toSet, rowOf(s, f.name)), f)
       case d: Trees.SatisfiesDecl =>
-        d.mappings.collect { case m: Trees.FnLike if m.body.isDefined => m }.filterNot(eqOf(s, d, _, name)).flatMap {
+        val own = if d.typeName == name && ofLadder(s, d) then lawful else Set.empty[String]
+        d.mappings.collect { case m: Trees.FnLike if m.body.isDefined && !own(m.name) => m }.flatMap {
           case m: Trees.InstanceMethod if d.typeName == name =>
             Substitution.defined(s, d, m.name).fold(loose(s"${d.typeName}.${m.name}", m)) { member =>
               val params = m.params.map(_.name).toSet + "self"
@@ -71,10 +74,11 @@ object ReadSites:
     case fixed.core.Type.ArrowType(_, _, fx) => fx.effects.nonEmpty
     case _                                   => false
 
-  /** Whether `m` is the type's `eq` in a block of `Eq` or an order: what `==` runs. */
-  private def eqOf(s: TyperState, d: Trees.SatisfiesDecl, m: Trees.FnLike, name: String): Boolean =
-    d.typeName == name && m.name == "eq" &&
-      Merges.capOf(s, d).exists(c => Set("Eq", "StrictPartialOrd", "PartialOrd", "Ord")(s.symbols.preludeName(c)))
+  /** Whether `d` is a block of `Eq` or an order of the prelude, whose `eq`, `lt`, `le` and `compare` are what the
+    * operators run.
+    */
+  private def ofLadder(s: TyperState, d: Trees.SatisfiesDecl): Boolean =
+    Merges.capOf(s, d).exists(c => Set("Eq", "StrictPartialOrd", "PartialOrd", "Ord")(s.symbols.preludeName(c)))
 
   /** `names` without those a binder of `body` (a pattern, a lambda's or a nested function's parameter) takes. */
   private def shadowed(names: Set[String], body: Tree): Set[String] =

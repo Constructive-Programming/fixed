@@ -62,20 +62,78 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "the derived show reads it (a bool field has no order)"
     )
 
-  test("a declared one on a type that writes an order is E109; a declared Eq alone derives none"):
+  /** `R` declares its `Eq` by `n` alone and satisfies `Substitutive`; `flag` is never compared. */
+  private val unordered =
+    "data R:\n    R(n: u8, flag: bool)\nR satisfies Eq:\n    fn eq(other: R) = self.n == other.n\n" +
+      "R satisfies Show:\n    fn show = \"r\"\nR satisfies Substitutive\n"
+
+  /** `R` with a written `compare` by `n`. */
+  private val ordered = unordered + "R satisfies Ord:\n    fn compare(other: R) = if self.n < other.n: Order.Less " +
+    "else: if self.n == other.n: Order.Equal else: Order.Greater\n"
+
+  test("a declared one beside a written order: lt, le, compare read freely, their laws stand for them (item 4b)"):
     val code = "data R:\n    R(n: u8)\nR satisfies Eq:\n    fn eq(other: R) = true\nR satisfies Substitutive\n"
-    val order = "R is not Substitutive: it has an order, whose substitution no prop states"
     val show = (
       DiagCode.E109,
       "R is not Substitutive: show reads the structure of R without a proved or assumed prop " +
         "of its substitution"
     )
     assertEquals(errors(code), List(show), "R derives no order beside its declared Eq; its derived show reads it")
-    val written = code + "R satisfies Ord:\n    fn compare(other: R) = Order.Equal\n"
-    assertEquals(errors(written), List((DiagCode.E109, order), show))
-    val hint =
-      compileCode(written + "fn main() -> () = ()\n").diagnostics.find(_.message == order).flatMap(_.suggestion)
-    assertEquals(hint, Some("drop the satisfaction of PartialOrd or Ord of R, or keep its Eq derived"))
+    assertEquals(errors(ordered), Nil, "compare reads both values; congruent, congruentRight, consistent proved")
+    val partial = unordered + "R satisfies PartialOrd:\n    fn lt(other: R) = self.n < other.n\n" +
+      "    fn le(other: R) = self.n <= other.n\n"
+    assertEquals(errors(partial), Nil, "a written lt and le")
+    val looseLe = partial.replace("self.n <= other.n\n", "self.n < other.n || (self.n == other.n && self.flag)\n")
+    assertEquals(
+      errors(looseLe).map(_._2.takeWhile(_ != ';')),
+      List("prop failed: R.PartialOrd.nonStrict"),
+      "an le that reads more than eq equates refutes nonStrict"
+    )
+    val leaky =
+      ordered.replace("if self.n < other.n:", "if self.n < other.n || (self.n == other.n && !self.flag && other.flag):")
+    assertEquals(
+      errors(leaky).map(_._2.takeWhile(_ != ';')),
+      List("prop failed: R.PartialOrd.congruent", "prop failed: R.PartialOrd.congruentRight"),
+      "an order that reads more than eq equates refutes congruent"
+    )
+    val strict = unordered + "R satisfies StrictPartialOrd:\n    fn lt(other: R) = self.n < other.n\n"
+    assertEquals(
+      errors(strict).map(_._2),
+      List("R is not Substitutive: lt reads the structure of two values of R; a prop states one"),
+      "StrictPartialOrd has no congruent: its lt stays a reader"
+    )
+
+  test("item 4b: a member that is not lt, le or compare is still a reader and E109 without its prop"):
+    val max = ordered + "cap Maxed:\n    fn max(other: Self) -> Self\n" +
+      "R satisfies Maxed:\n    fn max(other: R) = if self.n < other.n: other else: self\n"
+    val bigger = ordered + "cap Bigger:\n    fn bigger(other: Self) -> bool\n" +
+      "R satisfies Bigger:\n    fn bigger(other: R) = self.flag && !other.flag\n"
+    assertEquals(
+      errors(max).map(_._2),
+      List("R is not Substitutive: max reads the structure of two values of R; a prop states one")
+    )
+    assertEquals(
+      errors(bigger).map(_._2),
+      List("R is not Substitutive: bigger reads the structure of two values of R; a prop states one")
+    )
+    val restated = unordered + "cap MyP extends PartialOrd:\n    fn rank -> u8\n" +
+      "R satisfies MyP:\n    fn lt(other: R) = self.n < other.n\n    fn rank = 0\n"
+    assert(
+      errors(restated).contains((
+        DiagCode.E109,
+        "R is not Substitutive: lt reads the structure of two values of R; a prop states one"
+      )),
+      "an lt in a block of a program's capability stays a reader"
+    )
+
+  test("item 4b: generic props resting on Substitutive[N] over <, <= and compare are proved"):
+    val src = java.nio.file.Files.readString(
+      java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", "substitutive_order.fixed")
+    )
+    val v = statuses(src.replace("fn main() -> () with Console =", "fn unused() -> () with Console ="))
+    List("Laws.lt", "Laws.le", "Laws.less").foreach(p =>
+      assertEquals(v(p), (PropStatus.Proved, List("Substitutive[N]")), p)
+    )
 
   private def statuses(code: String) =
     compileCode(code + "fn main() -> () = ()\n").props.map(v => v.name -> (v.status, v.premises)).toMap

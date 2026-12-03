@@ -268,9 +268,9 @@ class WitnessSuite extends munit.FunSuite:
   private def code(name: String, params: List[Var])(lets: (Var, Rhs)*)(result: Atom): Fn =
     Fn(name, v("env", CType.Boxed) :: params, result.tpe, block(lets*)(result))
 
-  /** Emit, ship and run `main` with the closure code `extra` and everything `lower` built. */
-  private def runWith(name: String, lower: Lower, extra: List[Fn], lets: (Var, Rhs)*) =
-    run(name, main(witnesses ++ lets*) :: extra ++ lower.functions)
+  /** `main` from `lets`, with the closure code `extra` and everything `lower` built. */
+  private def program(lower: Lower, extra: List[Fn], lets: (Var, Rhs)*): List[Fn] =
+    main(witnesses ++ lets*) :: extra ++ lower.functions
 
   /** The sums fit `u8`: a table entry's overflow check is ArithmeticRunSuite's `generic_add`. */
   test("Numeric.add and Show.show through tables at u8, i64 and f64, as the direct one does"):
@@ -293,7 +293,7 @@ class WitnessSuite extends munit.FunSuite:
         print(s2)
       )
     }
-    val (out, counts, ir) = runWith("numeric", lower, Nil, lets*)
+    val (out, counts, ir) = run("numeric", program(lower, Nil, lets*))
     assertEquals(out, "250\n250\n-4\n-4\n1.75\n1.75\n")
     leakFree(counts)
     assert("call \\S+ @\"fx_u_u8\\.add\"".r.findFirstIn(ir).isEmpty, ir)
@@ -368,7 +368,7 @@ class WitnessSuite extends munit.FunSuite:
       cds -> strings("Show").call("show", cd),
       print(cds)
     )
-    val (out, counts, _) = runWith("compare", lower, Nil, lets ++ text*)
+    val (out, counts, _) = run("compare", program(lower, Nil, lets ++ text*))
     assertEquals(out, "true\nfalse\ntrue\ntrue\n255\n-7\nfalse\nfalse\nfalse\ntrue\nfalse\nabcd\n")
     leakFree(counts)
 
@@ -433,7 +433,7 @@ class WitnessSuite extends munit.FunSuite:
         optional.call("fold", wr, v("missing", CType.Boxed), v("k.some", CType.Boxed), v("k.none", CType.Boxed)),
       print(v("missingLabel", CType.Boxed))
     ) ++ shown(total) ++ shown(n) ++ shown(v("total2", u64))
-    val (out, counts, ir) = runWith("lists", lower, closures, lets*)
+    val (out, counts, ir) = run("lists", program(lower, closures, lets*))
     assertEquals(out, ">123\n2\nnone\n6\n3\n12\n")
     leakFree(counts)
     assertEquals(Native.definitions(ir).get("@\"fx_u_List of A.foldLeft[R]\"").map(_._1), Some("i64"), ir)
@@ -447,10 +447,7 @@ class WitnessSuite extends munit.FunSuite:
       code("join", List(acc, x))(v("r", CType.Boxed) -> rt("fx_str_concat", acc, x))(v("r", CType.Boxed))
     val (a, b, xs, nil, text) =
       (v("a", CType.Boxed), v("b", CType.Boxed), v("xs", CType.Boxed), v("nil", CType.Boxed), v("text", CType.Boxed))
-    val (out, counts, ir) = runWith(
-      "strings",
-      lower,
-      List(join),
+    val lets = List(
       nil -> Rhs.Con(1, Nil),
       a -> fresh("de"),
       v("c1", CType.Boxed) -> Rhs.Con(0, List(a, nil)),
@@ -460,6 +457,7 @@ class WitnessSuite extends munit.FunSuite:
       text -> folding.call("fold", wr, xs, Atom.StrC("a"), v("k", CType.Boxed)),
       print(text)
     )
+    val (out, counts, ir) = run("strings", program(lower, List(join), lets*))
     assertEquals(out, "abcde\n")
     leakFree(counts)
     assert(ir.contains("call i64 @\"fx_u_List of A.foldLeft[R]\"(ptr @fx_w_ref, ptr %"), ir)
@@ -487,7 +485,7 @@ class WitnessSuite extends munit.FunSuite:
       e -> fresh("oops"),
       bad -> res.call("err", e)
     ) ++ folded(good) ++ folded(bad)
-    val (out, counts, _) = runWith("reorder", lower, closures, lets*)
+    val (out, counts, _) = run("reorder", program(lower, closures, lets*))
     assertEquals(out, "5\noops\n")
     leakFree(counts)
 
@@ -504,7 +502,7 @@ class WitnessSuite extends munit.FunSuite:
         print(said)
       )
     }
-    val (out, counts, _) = runWith("cycle", lower, closures, lets*)
+    val (out, counts, _) = run("cycle", program(lower, closures, lets*))
     assertEquals(out, "lt\neq\ngt\n")
     leakFree(counts)
 

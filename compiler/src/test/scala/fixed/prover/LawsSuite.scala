@@ -511,6 +511,28 @@ class LawsSuite extends munit.FunSuite:
       "M satisfies MyP:\n    fn lt(other: M) = self.n < other.n\n"
     assert(statuses(restated).contains("M.PartialOrd.nonStrict"), "a program's capability gives le a body")
 
+  test("`assume prop` of a law that holds by construction is W108: consistent beside compare alone, nonStrict"):
+    def warned(code: String) = compileCode(code + "fn main() -> () = ()\n").diagnostics.map(d => (d.code, d.message))
+    val compareOnly = "data C:\n    C(n: u8)\nC satisfies Ord:\n    fn compare(other: C) = self.n.compare(other.n)\n"
+    assertEquals(
+      warned(compareOnly + "    assume prop consistent\n"),
+      List((DiagCode.W108, "prop C.Ord.consistent holds by construction; `assume` is unnecessary"))
+    )
+    val ltOnly = "data P:\n    P(n: u8)\nP satisfies PartialOrd:\n    fn lt(other: P) = self.n < other.n\n"
+    assertEquals(
+      warned(ltOnly + "    assume prop nonStrict\n"),
+      List((DiagCode.W108, "prop P.PartialOrd.nonStrict holds by construction; `assume` is unnecessary"))
+    )
+    val both = ltOnly + "    fn le(other: P) = self.n <= other.n\n    assume prop nonStrict\n"
+    val proved = warned(both)
+    assertEquals(proved.map(_._1), List(DiagCode.W108), "a written le: the law is proved, the usual W108")
+    assert(proved.head._2.endsWith("is proved; `assume` is unnecessary"), proved)
+
+  test("a program's capability that restates le gives the prover no derived le: lt in a block of its own"):
+    val code = "cap MyP extends PartialOrd:\n    fn le(other: Self) -> bool = true\ndata M:\n    M(n: u8)\n" +
+      "M satisfies StrictPartialOrd:\n    fn lt(other: M) = self.n < other.n\nM satisfies MyP\n"
+    assertNotEquals(statuses(code).get("M.PartialOrd.nonStrict"), Some(PropStatus.Proved), "le runs MyP's `true`")
+
   test("a bound of StrictPartialOrd: its laws are premises, and no totality follows (a float's tier)"):
     val v = verdicts(
       ranked(
