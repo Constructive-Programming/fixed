@@ -1871,6 +1871,20 @@ CodeScene 10 on the touched Scala sources; a cyclic and an acyclic program.
 - Gap left, in plan row 24, queued: a cycle through a function nested in a default the type
   runs is not seen (the nested function is one node shared by every type).
 
+### Built (2026-12-03, commit `99c7187`): `Self.m(…)` in a primitive's `satisfies` block
+
+A fault against §5.4 (`Self` in a `satisfies` block is the satisfying type). Verified by the
+coordinator: `sbt check test` 1052 tests, 1038 pass, 0 fail, 14 skipped; CodeScene 10 on the
+touched Scala sources; one program built and run, the same in both modes.
+
+- `Self.m(…)` and `Self.max` in a block of a primitive are typed as the primitive's member
+  and dispatched to the body the primitive runs: the program's where it writes one, a
+  default of the capability, the compiler's otherwise; directly and through a bound
+  (`viaBound(1)` on an `i64` whose `again` is `Self.max` prints `9223372036854775807`).
+- Found on the way, queued: a `match` with a variant pattern on a parameter typed
+  `is Result of (ParseError, i8)` is `T002` ("got Parsed of ?1"); on a call's result it
+  works.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
