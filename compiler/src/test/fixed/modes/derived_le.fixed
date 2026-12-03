@@ -1,0 +1,53 @@
+// A derived `le` (spec/stdlib.md §4.8): `P` writes `lt` (the strict part of a componentwise order)
+// and no `le`, `S` writes `lt` in a satisfaction of `StrictPartialOrd` and satisfies `PartialOrd`
+// without a body; `<=` and `>=` run `a == b || a < b`, directly and through the table of a bound.
+// `Box` is generic: its derived `le` takes the table of its argument's order. Its laws read a field
+// of a type parameter, outside the prover's reach, so they are assumed; each holds, since `A`'s
+// order keeps its own laws.
+use std.io.Console
+
+data P:
+    P(x: u64, y: u64)
+
+P satisfies Eq:
+    fn eq(other: P) = self.x == other.x && self.y == other.y
+
+P satisfies PartialOrd:
+    fn lt(other: P) = self.x <= other.x && self.y <= other.y && self != other
+
+data S:
+    S(n: u64)
+
+S satisfies StrictPartialOrd:
+    fn lt(other: S) = self.n < other.n
+
+S satisfies PartialOrd
+
+data Box of (A is PartialOrd):
+    Box(a: A)
+
+Box satisfies Eq:
+    fn eq(other: Box of A) = self.a == other.a
+    assume prop reflexive
+    assume prop symmetric
+    assume prop transitive
+
+Box satisfies PartialOrd:
+    fn lt(other: Box of A) = self.a < other.a
+    assume prop irreflexive
+    assume prop StrictPartialOrd.transitive
+    assume prop congruent
+    assume prop congruentRight
+
+fn atMost(a: T is PartialOrd, b: T) -> bool = a <= b
+
+fn main() -> () with Console =
+    Console.printLine((P.P(1, 1) <= P.P(1, 2)).show())
+    Console.printLine((P.P(1, 2) <= P.P(2, 1)).show())
+    Console.printLine((P.P(2, 2) >= P.P(2, 2)).show())
+    Console.printLine(atMost(P.P(1, 1), P.P(1, 1)).show())
+    Console.printLine((S.S(3) <= S.S(3)).show())
+    Console.printLine(atMost(S.S(4), S.S(3)).show())
+    Console.printLine(atMost(P.P(1, 1), P.P(1, 2)).show())
+    Console.printLine((Box.Box(2) <= Box.Box(1)).show())
+    Console.printLine(atMost(Box.Box(Box.Box(3)), Box.Box(Box.Box(3))).show())

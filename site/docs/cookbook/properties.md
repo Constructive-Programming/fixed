@@ -200,7 +200,12 @@ for. `a < b` on it is `error[T010]`, with the hint to write its
 `PartialOrd` or `Ord`
 ([`stdlib.md`](../stdlib.md) §4.8). A type that writes `lt` alone, in
 `satisfies StrictPartialOrd`, has `<` and `>` and no `<=`: its derived
-`le` and `compare` would not be its `lt`'s.
+`le` and `compare` would not be its `lt`'s. A type that writes `lt` and
+no `le` (in `satisfies PartialOrd`, beside `compare` in `satisfies
+Ord`, or in a `satisfies StrictPartialOrd` of its own with an empty
+`satisfies PartialOrd`) gets `le` as `a == b || a < b`, the equality
+first; writing `le` too is allowed, for a value compared in one pass,
+and then `nonStrict` is checked.
 
 The laws of `BigDecimal`'s order, which the runtime computes, are
 premises too, recorded `assumed` with the runtime as their reason

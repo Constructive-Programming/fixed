@@ -267,8 +267,39 @@ private[backend] trait Satisfied extends Generated:
       case _  => None
     for
       (cap, entry, a, b) <- chosen
-      (f, ws) <- bodyOf(t, cap, entry).orElse(comparison(t, entry))
+      (f, ws) <- bodyOf(t, cap, entry).orElse(unwritten(t, entry))
     yield Rhs.Call(f, ws ++ List(a, b), runtime = false)
+
+  /** `lt` or `le` (`entry`) of data type `t` that writes no body for it: `le` derived from a written `lt`
+    * ([[derivedLe]]), else read from `compare` ([[comparison]]).
+    */
+  protected def unwritten(t: Type, entry: String): Option[(String, List[Atom.Var])] =
+    (if entry == "le" then derivedLe(t) else None).orElse(comparison(t, entry))
+
+  /** The `le` of data type `t` that writes `lt` and no `le` (`spec/stdlib.md` §4.8): `a == b || a < b`, the equality
+    * first, with the hidden arguments to call it with.
+    */
+  protected def derivedLe(t: Type): Option[(String, List[Atom.Var])] =
+    val lt = symbols.prelude.get("StrictPartialOrd").flatMap(symbols.membersOf(_).find(_.name == "lt")).map(_.id)
+    for
+      (data, args) <- dataOf(t)
+      m <- lt.filter(hasBody(t, _, fromPrelude = false))
+      f <- satisfactionBody(Type.TypeRef(data, Nil), m, args, Nil)
+    yield
+      val ws = bodyHidden(args)
+      relation(t, "le[lt]", ws) { (a, b) =>
+        val (less, le) = (fresh("lt", CType.Bool), fresh("le", CType.Bool))
+        val strict = Expr.Let(less, Rhs.Call(f, ws ++ List(a, b), runtime = false), Expr.Ret(less))
+        equalValues(t, a, b)(eq => Expr.Let(le, Rhs.If(eq, Expr.Ret(Atom.BoolC(true)), strict), Expr.Ret(le)))
+      } -> ws
+
+  /** The function `T.<kind>[<ws>]` of `ws` and two values `a`, `b` of data type `t` to `bool`, with the body `body`. */
+  private def relation(t: Type, kind: String, ws: List[Atom.Var])(body: (Atom.Var, Atom.Var) => Expr): String =
+    val name = s"${symbols.render(t)}.$kind[${ws.map(_.name).mkString(", ")}]"
+    instance(name) {
+      val (a, b) = (fresh("a", ctype(t, Span.NoSpan)), fresh("b", ctype(t, Span.NoSpan)))
+      Fn(name, ws ++ List(a, b), CType.Bool, body(a, b))
+    }
 
   /** `lt` or `le` (`op`) on values of data type `t` (`StrictPartialOrd`'s and `PartialOrd`'s members, which a satisfaction of `Ord` takes from
     * `compare`, `spec/stdlib.md` §4.8) by its `compare` ([[compareOf]]), read as `Less` for `lt` and as not `Greater` for `le`; with
@@ -276,17 +307,12 @@ private[backend] trait Satisfied extends Generated:
     */
   protected def comparison(t: Type, op: String): Option[(String, List[Atom.Var])] =
     compareOf(t).map { (f, ws) =>
-      val name = s"${symbols.render(t)}.$op[compare][${ws.map(_.name).mkString(", ")}]"
-      instance(name) {
-        val (a, b, got) = (
-          fresh("a", ctype(t, Span.NoSpan)),
-          fresh("b", ctype(t, Span.NoSpan)),
-          fresh("order", orderType)
-        )
+      relation(t, s"$op[compare]", ws) { (a, b) =>
+        val got = fresh("order", orderType)
         val (res, holds) = (fresh("holds", CType.Bool), (v: String) => v == "Less" || (op == "le" && v == "Equal"))
         val cases = orderVariants.zipWithIndex.map((v, tag) => tag -> Expr.Ret(Atom.BoolC(holds(v))))
         val body = Expr.Let(res, Rhs.Switch(got, cases), Expr.Ret(res))
-        Fn(name, ws ++ List(a, b), CType.Bool, Expr.Let(got, Rhs.Call(f, ws ++ List(a, b), runtime = false), body))
+        Expr.Let(got, Rhs.Call(f, ws ++ List(a, b), runtime = false), body)
       } -> ws
     }
 

@@ -482,3 +482,31 @@ class LawsSuite extends munit.FunSuite:
     assertEquals((iv("I.lt"), iv("I.no")), (PropStatus.Proved, PropStatus.Failed), "an integer's compare, by its order")
     val partial = ranked("PartialOrd", "prop t: forall (a: N, b: N) -> a < b || b < a || a == b")
     assertEquals(verdicts(partial)("Ranked.t")._1, PropStatus.Open, "no law below Ord forces totality")
+
+  test("a derived le: lt written and no le, nonStrict by construction; both written, an obligation"):
+    val ltOnly = "data P:\n    P(n: u8)\nP satisfies PartialOrd:\n    fn lt(other: P) = self.n < other.n\n" +
+      "cap Q:\n    fn q -> P\n    prop refl: forall (a: P) -> a <= a\n    prop far: forall (a: P, b: P) -> a <= b\n"
+    val v = statuses(ltOnly)
+    assert(!v.contains("P.PartialOrd.nonStrict"), "le is a == b || a < b")
+    assertEquals(v("Q.refl"), PropStatus.Proved, "from the derived le's definition")
+    assertEquals(v("Q.far"), PropStatus.Failed)
+    assertEquals(errors(ltOnly).map(_._2.takeWhile(_ != ';')), List("prop failed: Q.far"), "P's laws hold")
+    val both = ltOnly.replace("self.n < other.n\n", "self.n < other.n\n    fn le(other: P) = self.n < other.n\n")
+    assertEquals(
+      errors(both).map(_._2.takeWhile(_ != ';')),
+      List("prop failed: Q.refl", "prop failed: Q.far", "prop failed: P.PartialOrd.nonStrict"),
+      "a written le that is lt: nonStrict is an obligation, refuted"
+    )
+    val lawful = ltOnly.replace("self.n < other.n\n", "self.n < other.n\n    fn le(other: P) = self.n <= other.n\n")
+    assertEquals(statuses(lawful)("P.PartialOrd.nonStrict"), PropStatus.Proved)
+    val apart = "data S:\n    S(n: u8)\nS satisfies StrictPartialOrd:\n    fn lt(other: S) = self.n < other.n\n" +
+      "S satisfies PartialOrd\n"
+    assertEquals(errors(apart), Nil)
+    assert(!statuses(apart).contains("S.PartialOrd.nonStrict"), "lt in a block of its own, le derived from it")
+    val beside = "data T:\n    T(n: u8)\nT satisfies Ord:\n    fn lt(other: T) = self.n < other.n\n" +
+      "    fn compare(other: T) = self.n.compare(other.n)\n"
+    val bv = statuses(beside)
+    assert(!bv.contains("T.PartialOrd.nonStrict") && bv.get("T.Ord.consistent").contains(PropStatus.Proved), bv)
+    val restated = "cap MyP extends PartialOrd:\n    fn le(other: Self) -> bool = true\ndata M:\n    M(n: u8)\n" +
+      "M satisfies MyP:\n    fn lt(other: M) = self.n < other.n\n"
+    assert(statuses(restated).contains("M.PartialOrd.nonStrict"), "a program's capability gives le a body")

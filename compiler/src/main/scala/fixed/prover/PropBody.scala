@@ -131,6 +131,17 @@ private[prover] object PropBody:
       else ordered(code, "Greater", env).map(Formula.Not(_))
     }
 
+  /** The derived `le` of a type of sort `sort` that writes `lt` and no `le` (`spec/stdlib.md` §4.8): `forall (self: T,
+    * other: T) -> (self <= other) == (self == other || self < other)`, what the code runs.
+    */
+  def derivedLe(sort: Sort): Formula =
+    val args = List(Term.Var("self"), Term.Var("other"))
+    val is = (op: CmpOp) => holds(operator(sort, op), args)
+    Formula.All(
+      List("self" -> sort, "other" -> sort),
+      Formula.Iff(is(CmpOp.Le), Formula.Or(is(CmpOp.Eq), is(CmpOp.Lt)))
+    )
+
   /** The definition of `compare`'s giving the variant `v` (`Less` or `Equal`) on a type of sort `sort` by its written
     * `compare` `f`: `forall (self: T, other: T) -> T.compare.v(self, other) == <the body gives v>`.
     */

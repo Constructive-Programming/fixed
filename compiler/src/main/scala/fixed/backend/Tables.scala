@@ -277,7 +277,7 @@ private[backend] trait Tables extends Satisfied:
           Fn(name, List(table, self), self.ctype, Expr.Ret(self))
         })
       case (Some("StrictPartialOrd"), "lt", _) | (Some("PartialOrd"), "le", _) =>
-        body(fromPrelude = true).orElse(comparison(t, member).map((g, _) => adapter(name, g, args, own)))
+        body(fromPrelude = true).orElse(unwritten(t, member).map((g, _) => adapter(name, g, args, own)))
       case (Some(c), m, _) if derivers.contains((c, m)) =>
         body(fromPrelude = true).orElse(derived(t, derivers((c, m))).map(_._1).map(adapter(name, _, args, own)))
       case _ => body(fromPrelude = true))

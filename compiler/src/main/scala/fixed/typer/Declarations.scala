@@ -157,7 +157,12 @@ object Declarations:
       root != cap && own(root)
     val written = writtenEntries(s, d, cap).map(e => s.members.identity(e.member.id)).toSet
     def defined(m: Denotation) = written(s.members.identity(m.id)) || s.symbols.hasDefault(m.id) ||
-      data.exists(Satisfaction.derives(s, _, m)) || fromCompare(m)
+      data.exists(Satisfaction.derives(s, _, m)) || fromCompare(m) || fromLt(m)
+
+    /** `le` of `PartialOrd`, which a type that writes no `le` takes from its `lt` as `a == b || a < b` (`spec/stdlib.md`
+      * §4.8); a missing `lt` is reported as such.
+      */
+    def fromLt(m: Denotation) = s.symbols.preludeName(m.owner) == "PartialOrd" && m.name == "le"
 
     /** `lt` and `le` of a satisfaction of `Ord` are its `compare`'s (`spec/stdlib.md` §4.8). */
     def fromCompare(m: Denotation) = Set("StrictPartialOrd", "PartialOrd")(s.symbols.preludeName(m.owner)) &&
