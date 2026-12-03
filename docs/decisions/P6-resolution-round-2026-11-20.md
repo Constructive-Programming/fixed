@@ -1782,10 +1782,10 @@ CodeScene 10 on every touched Scala source; one program built and run in both mo
 - The `E066` of `Numeric` on a float cites item 13 in the spec.
 - Found by the review and fixed: a static and an instance member of one name stopped the
   backend (one function name for both).
-- Not built, each `B005` and tested: a static member through a bound (`T.parse`), which was
-  so for the compiler's own members too; a static member on a generic data type; a static
-  member of a data type with an anonymous result (`-> is Result of (E, Self)`). A static
-  default that calls another static of its capability (`Self.fromN(9)`) is `T001`.
+- Not built there, built since (`aaef4db`, below): a static member through a bound
+  (`T.parse`), on a generic data type, with an anonymous result
+  (`-> is Result of (E, Self)`), and a static default that calls another static of its
+  capability (`Self.fromN(9)`).
 
 ### Built (2026-12-03, commit `363d1ac`): a derived capability decided once per type
 
@@ -1836,6 +1836,27 @@ CodeScene 10 on the touched Scala sources; three probes.
   is not derived called on a literal.
 - Over-approximation, the builder's choice, kept: `let w = W { a: t }` then `w.show()` is
   `T027`; no such program can be built today (`B005`).
+
+### Built (2026-12-03, commit `aaef4db`): static members through a bound, generic, anonymous
+
+Verified by the coordinator: `sbt check test` 1049 tests, 1035 pass, 0 fail, 14 skipped;
+CodeScene 10 on every touched Scala source; one program built and run, the same in both
+modes.
+
+- A static member runs through a bound (`T.zero()`, `T.parse(s)`, `T.max`, for a program's
+  capabilities and the prelude's, a replaced `u8.parse` too), on a generic data type, with
+  an anonymous result (a variant pattern binds at the bound's arguments), and `Self.m(…)`
+  in a default or a `satisfies` body; a cycle of `Self.fn` defaults is `T028`. The typer
+  records the type a static call's qualifier names; the backend dispatches on it.
+- Found on the way, queued as faults: a cycle from a `satisfies` body through a `Self`
+  default is accepted and loops at run time; `Self.m(…)` in a primitive's `satisfies` block
+  is `T001` (§5.4 says `Self` is the satisfying type); a decimal's static member through a
+  bound is `B005`; `Patterns.atBounds` binds through the first declared satisfaction only
+  (to be probed); `Typer.scala` and `TyperSuite.scala` are over the 800-line limit.
+- From the coordinator's probe, queued: a constructor of a data type with a phantom type
+  parameter that nothing solves, passed to a generic function, is
+  `error[B005]: values of type ?11 are not supported yet` at 1:1.
+- On the open list already: a cycle through a bound function (plan row 24).
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
