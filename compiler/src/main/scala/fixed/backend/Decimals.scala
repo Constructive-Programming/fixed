@@ -55,7 +55,11 @@ private[backend] trait Decimals:
     */
   protected def decimalStatic(s: Trees.StaticCall, sc: Scope)(k: K): Option[Expr] =
     val owner = globals.get(s.qualifier)
-    val ours = owner.exists(o => isDecimal(o) || symbols.prelude.get("Decimal").contains(o))
+
+    /** Through a bound, the type the qualifier names here: `D.parse(s)` in a clone at `BigDecimal`. */
+    val at = unit.typing.flatMap(_.staticSelf(s)).map(t => typeAt(t, sc))
+    val ours = owner.exists(o => isDecimal(o) || symbols.prelude.get("Decimal").contains(o)) ||
+      at.flatMap(dataOf).exists((d, _) => isDecimal(d))
     Option.when(ours && holdsDecimal(typeOf(s, sc)))((s.method, s.args.getOrElse(Nil))).collect {
       case ("fromI64", List(n)) => expr(n, sc)(v => bind(Rhs.Con(tagOf("SimpleInt"), List(v)), s, sc)(k))
       case ("fromU64", List(n)) =>

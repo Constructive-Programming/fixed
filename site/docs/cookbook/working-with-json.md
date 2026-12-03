@@ -143,7 +143,9 @@ match BigDecimal.parse("10e-1"):
 beyond `i64` is `out of range`. `show` prints the canonical text
 (`1.0` prints as `1`, `1e21` stays `1e21`). `toF64`, `toI64` and
 `toU64` give `some` only where the value fits; `fromF64(0.1)` is the
-decimal `0.1`, the shortest digits of the float.
+decimal `0.1`, the shortest digits of the float. Generic code over
+`D is Decimal` calls the same members as `D.parse(text)` or
+`D.fromI64(n)`.
 
 Numbers compare too: `BigDecimal` satisfies `Ord` (`<`, `<=`) and
 `Substitutive`, so a `Json.Number` holds a value with both.

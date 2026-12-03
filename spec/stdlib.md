@@ -4,6 +4,8 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-03
 
+**Changes from v0.3.10, twentieth part.** Rule S4.15.b: `D.parse(text)` and `Decimal`'s other static members through a bound (`D is Decimal`) run as on `BigDecimal` (coordinator's queue, item 14).
+
 **Changes from v0.3.10, nineteenth part.** §5: a static member through a bound (`T.parse(s)`) is built; it was `B005`. Rule S4.9.d: a variant pattern of the chosen type on any value typed `is Result of (E, A)`, a static member's anonymous result too, binds at those arguments.
 
 **Changes from v0.3.10, eighteenth part.** §5: a replaced static member (`Parseable.parse`, `Boolean.yes`) is built, `W113` in place of `B005`; a block whose default loses to another block's written body is not `W113`; the `E066` of `Numeric` on a float is the owner's decision of 2026-12-03, item 13.
@@ -747,7 +749,7 @@ program's `BigDecimal.Split(150, -2)` is `E111` (refuted), and a program cannot 
 all (`E111`: the prover does not show `largeCanonical`); its own `Split(15, -1)` is `1.5`. So `Ord`,
 `Eq` and `Substitutive` agree on every value a program can build (owner's decision of 2026-12-01).
 
-**Rule S4.15.b (`parse`).** `BigDecimal.parse(text)` (or `Decimal.parse`) reads the whole string as
+**Rule S4.15.b (`parse`).** `BigDecimal.parse(text)` (or `Decimal.parse`, or `D.parse` for `D is Decimal`) reads the whole string as
 an ECMA-404 number and nothing more: `-?`, then `0` or a digit 1-9 and digits, then optionally `.`
 and digits, then optionally `e` or `E`, an optional `+` or `-`, and digits. A leading `+`, a leading
 zero (`01`), `.5`, `5.`, `1.e5`, `Infinity`, `NaN`, white space, `_` and any other byte are
