@@ -112,7 +112,7 @@ object Declarations:
       builtIn || mapped.exists(_.capCtor == m.name) || written.contains(m.name) || s.symbols.hasDefault(m.id)
     )
     val missing = unmapped.map(_.name).toList.sorted ++ undefined(s1, d, cap)
-    if missing.isEmpty then s1
+    if missing.isEmpty then elementless(s1, d, cap)
     else
       s1.error(
         DiagCode.T010,
@@ -120,6 +120,45 @@ object Declarations:
         s"${d.typeName} does not satisfy $capName: missing ${missing.mkString(", ")}",
         s.symbols.dataNamed(d.typeName).flatMap(id => Members.notFunctor(s.symbols, Type.TypeRef(id, Nil), cap))
       )
+
+  /** The capability block `d`'s clause names, with the arguments it writes in terms of `params`, the satisfying data
+    * type's parameters, read as the Namer read it.
+    */
+  def clauseOf(symbols: fixed.core.SymbolTable, d: Trees.SatisfiesDecl, params: List[Type])
+      : (fixed.core.SymbolTable, Option[Type.CapRef]) =
+    val own = params.collect { case Type.TypeRef(id, Nil) => symbols(id).name -> id }.toMap
+    val (table, clause) = Namer.clause(symbols, own, d.capRef)
+    (table, clause.collect { case c: Type.CapRef => c })
+
+  /** Whether `t` names a capability's parameter: an argument a `satisfies` clause does not write. */
+  private def open(s: TyperState, t: Type): Boolean = t match
+    case Type.TypeRef(id, _)
+        if s.symbols(id).kind == SymKind.TypeParam && s.symbols(s.symbols(id).owner).kind == SymKind.Cap =>
+      true
+    case other => other.children.exists(open(s, _))
+
+  /** Rule 5.3: a capability without an `of` clause whose members use `Part` takes it from the satisfying type's last
+    * argument, so a type without arguments cannot satisfy it (`T010`), unless an `extends` clause on the way from
+    * `clause` writes it.
+    */
+  private def elementless(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): TyperState =
+    lazy val clause = clauseOf(s.symbols, d, Nil)._2
+    val bare = s.symbols.dataNamed(d.typeName).forall(s.symbols.typeParamsOf(_).isEmpty)
+    def ofless(c: SymbolId) =
+      !s.symbols.membersOf(c).exists(m => m.kind == SymKind.TypeParam || m.kind == SymKind.ValueParam)
+    val parted = s.members.closure(cap).iterator.map(SymbolId(_)).filter(_ => bare).find(c =>
+      ofless(c) && s.symbols.membersOf(c).exists(m => Members.mentions(m.info, Type.PartType)) &&
+        Members.argumentsAt(s, clause, c, Nil)._2.isEmpty
+    )
+    parted.fold(s)(c =>
+      s.error(
+        DiagCode.T010,
+        d.span,
+        s"${d.typeName} does not satisfy ${s.symbols(cap).name}: ${s.symbols(c).name} uses `Part`, the element type a " +
+          s"type takes from its last argument, and ${d.typeName} has none (Rule 5.3)",
+        Some(s"give `${s.symbols(c).name}` an `of` clause that names the element type")
+      )
+    )
 
   /** Whether the compiler provides capability `cap` for the primitive type or `String` named `t`
     * (`spec/stdlib.md` §4): `Show`, `Clone` and `StrictPartialOrd` for all of them, `Eq`, `PartialOrd`,
@@ -250,7 +289,7 @@ object Declarations:
       si.symbols.membersOf(cap).find(m => m.kind == kind && m.name == fn.name).fold(si) { m =>
         val sub =
           Members.Subst(Members.Subst.of(Nil, Nil), Set.empty, Some(self), Option.when(params.isEmpty)(Type.PartType))
-        given Context = scope(si, cap, params ++ si.symbols.typeParamsOf(m.id))
+        given Context = scope(si, cap, params ++ si.symbols.typeParamsOf(m.id), Members.partParam(si.symbols, cap))
         memberBody(si, m, sub)(method(_, fn, _, Option.when(kind == SymKind.Method)(self)))
       }
     }
@@ -274,10 +313,11 @@ object Declarations:
       val self = s.symbols.dataNamed(d.typeName) match
         case Some(data) => Type.TypeRef(data, s.symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil)))
         case None       => Type.PrimType(d.typeName)
-      val part = self match
-        case Type.TypeRef(_, args) => args.lastOption
-        case _                     => None
-      withBodies(s, d.mappings) { (si, fn, kind) =>
+      val recvArgs = self match
+        case Type.TypeRef(_, args) => args
+        case _                     => Nil
+      val (table, clause) = clauseOf(s.symbols, d, recvArgs)
+      withBodies(s.copy(symbols = table), d.mappings) { (si, fn, kind) =>
         si.members.definedBy(cap, kind, fn.name) match
           case Nil => si.error(DiagCode.T014, fn.span, s"${si.symbols(cap).name} has no member ${fn.name}")
           case several @ (_ :: _ :: _) =>
@@ -289,7 +329,12 @@ object Declarations:
               Some("satisfy the capability that declares the member meant in a `satisfies` declaration of its own")
             )
           case List(e) =>
-            val sub = Members.Subst(Members.Subst.of(Nil, Nil), Set(e.cap), Some(self), part)
+            val (args, part) = Members.argumentsAt(si, clause, e.cap, recvArgs)
+
+            /** An argument the clause leaves open (`C satisfies Bytes`, a parameter of `Bytes`) stays fresh. */
+            val written = si.symbols.typeParamsOf(e.cap).zip(args).filterNot((_, a) => open(si, a))
+            val sub =
+              Members.Subst(Members.Subst.of(written.map(_._1), written.map(_._2)), Set(e.cap), Some(self), part)
             val si1 = fn.params.foldLeft(si)((sj, p) => sj.reservedName(p.name, p.span))
             given Context = scope(si1, cap, si1.symbols.typeParamsOf(e.member.id))
             memberBody(si1, e.member, sub) { (sj, sig) =>
@@ -377,10 +422,10 @@ object Declarations:
     done.copy(rigidBounds = rigid.empty, unifier = done.unifier.copy(paramBounds = declared))
 
   /** The scope of a body of a member of capability `cap`: the type variables `params` over the
-    * top-level scope.
+    * top-level scope, and `Part` as `part` where the capability's `of` clause gives it one (Rule 5.3).
     */
-  private def scope(s: TyperState, cap: SymbolId, params: List[SymbolId]): Context =
-    Context(params.map(p => s.symbols(p).name -> p).toMap, s.symbols.scope, cap)
+  private def scope(s: TyperState, cap: SymbolId, params: List[SymbolId], part: Option[SymbolId] = None): Context =
+    Context(params.map(p => s.symbols(p).name -> p).toMap ++ part.map("Part" -> _), s.symbols.scope, cap)
 
   /** Fold `f` over the methods in `items` that have a body, with their member kind. */
   private def withBodies(s: TyperState, items: List[Tree])(f: (TyperState, Trees.FnLike, SymKind) => TyperState)

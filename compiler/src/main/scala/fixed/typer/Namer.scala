@@ -73,6 +73,13 @@ object Namer:
     val (c, t) = typeOf(Ctx.at(table, frames, owner), tree)
     (c.table, t, c.diags.reverse)
 
+  /** The capability a `satisfies` clause names, with its arguments, read with the names `own` binds over the top
+    * level (no diagnostics: the Namer gave them where it read the clause first).
+    */
+  def clause(table: SymbolTable, own: Map[String, SymbolId], tree: Tree): (SymbolTable, Option[Type]) =
+    val (c, cap) = capBound(Ctx.at(table, List(own, table.scope), SymbolId.Root), tree)
+    (c.table, cap)
+
   /** Enter a `fn` declared inside a body and type its signature in `frames`. */
   def nestedFn(table: SymbolTable, frames: List[Map[String, SymbolId]], owner: SymbolId, fn: Trees.FnDecl)
       : (SymbolTable, SymbolId, List[Diagnostic]) =
@@ -295,13 +302,41 @@ object Namer:
     val (c1, _) = ofParams(c, cap.ofParams)
     val (c2, _) = mapAccum(c1, cap.valueParams)(valueParam(_, _))
     val (c3, supers) = capBounds(noMerge(c2, cap.extendsList), cap.extendsList.map(withoutMerges))
-    val c4 = cap.body.foldLeft(c3) { (ci, item) =>
+    val c4 = cap.body.foldLeft(c3.copy(table = c3.table.refine(c.owner, Type.IsBound(supers)))) { (ci, item) =>
       item match
         case m: Trees.InstanceMethod => withDefault(member(ci, m, SymKind.Method), m)
         case m: Trees.StaticMethod   => withDefault(member(ci, m, SymKind.StaticMethod), m)
         case _                       => ci
     }
-    (c4, Type.IsBound(supers))
+    val c5 = partOf(c4, cap)
+    (c5, c5.table(c.owner).info)
+
+  /** Rule 5.3: in a capability with an `of` clause, `Part` is its first type parameter its members' signatures or
+    * its `extends` clauses use, so each member's `Part` becomes that parameter; with none (only phantom or value
+    * parameters) the capability is `Part`-less and a `Part` in it is `T034`. A parameter named `Part` is itself.
+    */
+  private def partOf(c: Ctx, cap: Trees.CapDecl): Ctx =
+    if cap.ofParams.isEmpty || c.lookup("Part").isDefined then c
+    else
+      Members.partParam(c.table, c.owner) match
+        case Some(p) =>
+          val part = Map(Type.PartType -> Type.TypeRef(p, Nil))
+          (c.owner :: c.table.membersOf(c.owner).map(_.id).toList).foldLeft(c)((ci, id) =>
+            ci.copy(table = ci.table.refine(id, Members.replaced(ci.table(id).info, part)))
+          )
+        case None =>
+          val trees = Trees.subtrees(cap)
+          val results = trees.collect { case f: Trees.FnLike =>
+            f.sig.returnType.toList.flatMap(Trees.subtrees)
+          }.flatten
+          (trees ++ results).collect { case Trees.TypeRef("Part", _, span) => span }.sortBy(_.start).foldLeft(c)(
+            (ci, span) =>
+              ci.error(
+                DiagCode.T034,
+                span,
+                s"`Part` in `${cap.name}`, whose `of` clause has no type parameter its members use (Rule 5.3)"
+              )
+          )
 
   /** A capability member with a body is a default: a satisfaction need not define it (Rule 6.1). */
   private def withDefault(entered: (Ctx, SymbolId), m: Trees.FnLike): Ctx =

@@ -3,7 +3,7 @@ package fixed.prover
 import fixed.CompilationUnit
 import fixed.ast.Trees
 import fixed.core.{Denotation, SymKind, SymbolId, Type}
-import fixed.typer.{MemberTables, Members, Merges, PropTyper}
+import fixed.typer.{MemberTables, Members, Merges, PropTyper, TyperState}
 import fixed.util.{DiagCode, Diagnostic, Severity}
 
 /** The premises of a prop (`spec/properties.md` Rule P7.2) and the weakening of statuses (Rule P7.7).
@@ -151,7 +151,8 @@ private[prover] object Premises:
         val ambient = (dm: Denotation) =>
           Ambient(
             Some(fixed.typer.Declarations.defaultSelf(dm.owner, unit.symbols.typeParamsOf(dm.owner))),
-            selfOf(unit, typeName)
+            selfOf(unit, typeName),
+            capParams(unit, s, d, dm.owner)
           )
         m.name ->
           from.fold(own)(dm => defaultOf(unit, dm).map(MemberBody(_, m.name, ambient(dm)))).map(_ -> from.isEmpty)
@@ -161,6 +162,15 @@ private[prover] object Premises:
         case List(one) => one.map(_._1)
         case _         => None
     }.toMap
+
+  /** The parameters of `cap` at the arguments block `d` gives them, so that a default body reads them as those
+    * types (Rule 5.3): a capability's parameter is no sort shared by name with another's.
+    */
+  private def capParams(unit: CompilationUnit, s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId)
+      : Map[SymbolId, Type] =
+    val recvArgs = selfOf(unit, d.typeName).toList.flatMap(_.children)
+    val clause = fixed.typer.Declarations.clauseOf(s.symbols, d, recvArgs)._2
+    unit.symbols.typeParamsOf(cap).zip(Members.argumentsAt(s, clause, cap, recvArgs)._1).toMap
 
   /** The default body of the program's capability member `m`. */
   private def defaultOf(unit: CompilationUnit, m: Denotation): Option[Trees.InstanceMethod] =

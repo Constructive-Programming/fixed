@@ -222,7 +222,7 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
       "fn g() -> u64 =\n    let f = (t: Tag of Box) -> 1\n    1\n" -> "Tag of Box",
       "fn g() -> u64 =\n    fn h(t: Tag of Box) -> u64 = 1\n    1\n" -> "Tag of Box",
       "fn g(x: is Sized of (u8, String)) -> u64 = 1\n" -> "Sized of (u8, String)",
-      "Box satisfies Sized of (u8, String):\n    fn size = 1\n" -> "Sized of (u8, String)",
+      "Box satisfies Sized of (u8, String):\n    fn size = \"1\"\n" -> "Sized of (u8, String)",
       "fn g(t: List of Tag of Box) -> u64 = 1\n" -> "Tag of Box",
       "type SS = Sized + Show\nfn g(x: is SS of (u8, String)) -> u64 = 1\n" -> "SS of (u8, String)",
       "data V of (n: u64, A is Named):\n    V(a: A)\nfn g(v: V of (3, Box)) -> u64 = 1\n" -> "V of (3, Box)",

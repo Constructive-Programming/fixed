@@ -7,8 +7,8 @@ import fixed.core.{SymKind, SymbolId, Type, render}
 /** What `Self` stands for in a prop's body (`from`, as the typer recorded it) and in the obligation it serves (`to`): the
   * same for a prop's own obligation, the enclosing prop's when the prop is a premise of another (Rule P7.2).
   */
-final private[prover] case class Ambient(from: Option[Type], to: Option[Type]):
-  def resolve(t: Type): Type = if from.contains(t) then to.getOrElse(t) else t
+final private[prover] case class Ambient(from: Option[Type], to: Option[Type], params: Map[SymbolId, Type] = Map.empty):
+  def resolve(t: Type): Type = if from.contains(t) then to.getOrElse(t) else t.substituted(params)
 
 /** The body `f` of the prelude's member `member` of `==` or an order (by identity, whatever `f` is named), with how
   * `Self` reads in it: a written one as it is, a capability's default with its bound as the satisfying type.

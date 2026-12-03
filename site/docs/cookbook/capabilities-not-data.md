@@ -47,6 +47,14 @@ A call such as `Optional.some(x)` builds a value of a data type that
 provides the capability through `satisfies`; see
 [Error handling](error-handling.md).
 
+`Part` is the element type. In a capability without an `of` clause,
+such as these, it is the satisfying type's last argument, so a type
+without arguments cannot satisfy them. In a capability with an `of`
+clause, `Part` is the first parameter its members use: in
+`cap Coll of A: fn get -> A; fn same(d: Part) -> Part`, `Part` is `A`,
+and `Two satisfies Coll of u8` makes it `u8`. A capability whose `of`
+clause has no such parameter has no `Part` (`T034`).
+
 ## Bundle capabilities
 
 A `type` alias names a bundle of capabilities. It is an alias only:

@@ -1,0 +1,61 @@
+// `Part` in a capability with an `of` clause is its first parameter its members use (Rule 5.3), at the argument the
+// satisfaction gives: in a signature, a default body, a `satisfies` body and a call, directly and through a bound.
+use std.io.Console
+
+// Rule 5.3: in a capability with an `of` clause, `Part` is its first type parameter its members use.
+cap Coll of A:
+    fn get -> A
+    fn same(d: Part) -> Part = d
+    fn pair(d: Part) -> (Part, A) =
+        let keep = (x: Part) -> x
+        (keep(d), self.get())
+
+cap Tagged of (Tag, A):
+    fn item -> A
+    fn swap(d: Part) -> Part = d
+
+cap Sub of B extends Coll of B:
+    fn again(d: Part) -> Part = self.same(d)
+
+data Two of (P, Q):
+    Two(p: P, q: Q)
+
+Two satisfies Coll of u8:
+    fn get = 1
+
+data One:
+    One(n: u16)
+
+One satisfies Tagged of (bool, u16):
+    fn item = self.n
+    fn swap(d: Part) -> Part = self.n
+
+One satisfies Sub of u32:
+    fn get = 40
+    fn same(d: u32) -> u32 = 42
+
+// The satisfaction's argument at a call: `held` on a `Box of u8` is a `u8`.
+cap Holds of (E):
+    fn held -> E
+    fn twice -> (E, E) = (self.held(), self.held())
+
+data Box of A:
+    Box(a: A)
+
+Box satisfies Holds of A:
+    fn held = self.a
+
+fn through(c: T is Coll of u8) -> u8 = c.same(7)
+fn swapped(t: T is Tagged of (bool, u16)) -> u16 = t.swap(3)
+fn again(s: T is Sub of u32) -> u32 = s.again(5)
+
+fn main() -> () with Console =
+    Console.printLine(Two.Two("a", "b").same(5).show())
+    Console.printLine(through(Two.Two(true, 3)).show())
+    Console.printLine(Two.Two("a", "b").pair(9).show())
+    Console.printLine(One.One(4).swap(10).show())
+    Console.printLine(swapped(One.One(4)).show())
+    Console.printLine(One.One(4).again(1).show())
+    Console.printLine(again(One.One(4)).show())
+    Console.printLine(Box.Box(4).held().show())
+    Console.printLine(Box.Box("s").twice().show())

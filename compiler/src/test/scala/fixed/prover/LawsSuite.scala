@@ -574,6 +574,28 @@ class LawsSuite extends munit.FunSuite:
     assertEquals(statuses(less).get("T.StrictPartialOrd.irreflexive"), Some(PropStatus.Failed), "a default compare")
     assertEquals(statuses(less).get("T.Ord.consistent"), None, "lt and le read from it")
 
+  test("a default body reads its capability's parameters as the arguments the satisfaction gives them"):
+    val eq = "cap K of (A is Eq) extends Eq:\n    fn k -> A\n    fn eq(other: Self) -> bool = self.k() == other.k()\n" +
+      "data T:\n    T(n: u8)\nT satisfies K of u8:\n    fn k = self.n\n"
+    val laws = List("T.Eq.reflexive", "T.Eq.symmetric", "T.Eq.transitive")
+    assertEquals(
+      laws.map(statuses(eq).get),
+      laws.map(_ => Some(PropStatus.Proved)),
+      "A is u8 here, not a sort of its own"
+    )
+    val lt = eq.replace("(A is Eq) extends Eq", "(A is StrictPartialOrd) extends StrictPartialOrd")
+      .replace(
+        "fn eq(other: Self) -> bool = self.k() == other.k()",
+        "fn lt(other: Self) -> bool = self.k() < other.k()"
+      )
+    val order = List("T.StrictPartialOrd.irreflexive", "T.StrictPartialOrd.transitive")
+    assertEquals(order.map(statuses(lt).get), order.map(_ => Some(PropStatus.Proved)))
+    val through = eq.replace(
+      "T satisfies K of u8:",
+      "cap K2 of (B is Eq) extends K of B:\n    fn z -> u8\nT satisfies K2 of u8:\n    fn z = 0"
+    )
+    assertEquals(laws.map(statuses(through).get), laws.map(_ => Some(PropStatus.Proved)), "through extends")
+
   test("an order is declared by member identity: a capability's own compare is none; Ord's, through one, is"):
     val own = "cap MyEq extends Eq:\n    fn tag -> u8\n    fn compare(other: Self) -> u8\ndata A:\n    A(n: u8)\n" +
       "A satisfies MyEq:\n    fn tag = 0\n    fn compare(other: A) -> u8 = 1\n" +

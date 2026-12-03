@@ -4,6 +4,8 @@
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
 **Last revised:** 2026-12-03
 
+**Changes from v0.5.18, sixth part.** Rule 5.3: its opening paragraph and the rule are one statement, `Part` being the first non-phantom type parameter of the `of` clause; `Part` in a `Part`-less capability is `T034` at each use, and a type without arguments does not satisfy a capability without an `of` clause whose members use `Part` (`T010`). Rule 6.1: built (*as built*), and a `satisfies` body and a call read a capability's parameters at the arguments the satisfaction gives them.
+
 **Changes from v0.5.18, fifth part.** Rule 6.1: a default or written body that replaces a built-in member of a primitive or prelude type is that type's member on every path, with `W113` (`spec/stdlib.md` §5).
 
 **Changes from v0.5.18, fourth part.** Rule 6.1: a default body that uses `Part` is built (*as built*); before, the typer left `Part` unsolved in it and the backend refused it (`B005`).
@@ -293,7 +295,7 @@ fn sizeOf(c: is Sized of (i64, u64)) -> u64    // applies both
 
 ### 5.3 The `Part` pseudo-parameter
 
-Inside a `cap` body, the bare identifier `Part` refers to the cap's element-type parameter — the *first* parameter of the cap's `of` clause. If the cap declares no `of` clause, `Part` is the cap's single implicit element-type parameter.
+Inside a `cap` body, the bare identifier `Part` refers to the cap's element-type parameter: the first non-phantom type parameter of the cap's `of` clause (Rule 5.3). If the cap declares no `of` clause, `Part` is the cap's single implicit element-type parameter.
 
 ```fixed
 cap Folding:                                   // no `of` — Part is the implicit element type
@@ -303,7 +305,9 @@ cap Sized of (Part, Size is Numeric):          // Part named explicitly in `of`
     fn size -> Size
 ```
 
-**Rule 5.3.** For a `cap` declaration, `Part` resolves to the **first non-phantom type parameter** in the cap's `of` clause. If no such parameter exists, the cap is **`Part`-less**: using `Part` inside its body is a compile error.
+**Rule 5.3.** For a `cap` declaration with an `of` clause, `Part` resolves to the **first non-phantom type parameter** in that clause, everywhere in the cap: in its members' signatures, in its default bodies, and in a `satisfies` block of it, where it is the argument the block's clause gives that parameter (`T satisfies Coll of u8`: `u8`); a call reads it at the argument the satisfaction or the bound gives (`c: T is Coll of u8`). If no such parameter exists (the clause has only phantom or value parameters), the cap is **`Part`-less**: each use of `Part` inside it is `error[T034]`. A parameter the `of` clause itself names `Part` is that parameter. In a cap without an `of` clause, `Part` is the satisfying type's last argument, so a type without arguments (a primitive, or a data type without parameters) does not satisfy a cap whose members use `Part`, directly or through `extends`: `T010` at the `satisfies` declaration.
+
+*As built:* a parameter is non-phantom where a member's signature or an `extends` clause of the cap uses it (`Members.partParam`); the inference of Rule 5.9 is not built, and a parameter used only in a `prop` or in another parameter's bound does not count. A cap without an `of` clause that an `extends` clause gives its element type (`cap Bytes extends Pick of u8`) has that `Part`, so a type without arguments may satisfy it. A `satisfies` clause that names an alias of several caps reads their parameters fresh in its bodies.
 
 ### 5.4 `Self` and `Self of B`
 
@@ -545,7 +549,7 @@ cap Optional:
 
 **Rule 6.1 (Default method bodies / extension methods).** A cap method's optional body acts as both a *default implementation* — used when the satisfying type does not provide its own — and an *extension method*: every type satisfying the cap automatically gets the method as a callable, even without writing one in `satisfies`. Bodies may use `self` (the receiver value, lowercase — see Rule 5.4.c), `Self` (the receiver's type), `Part`, and other in-scope cap members (including the cap's `Self.fn` constructor *requirements* and abstract method *requirements*, which are guaranteed to be provided by the satisfying type).
 
-*As built:* the backend compiles a default body once per satisfying type, with `Self` that type and the capability's parameters at the arguments the satisfaction gives it, through `extends` too; a member a satisfaction of the type writes, in any of its blocks, replaces the default. It runs on a data type and on a primitive, called directly and through a bound, specialised and through a table (`modes/default_bodies`). A default that uses `Part` of a capability without an `of` clause, its implicit element type (§5.3), is typed with `Part` one rigid type, in its signature and in its members' calls on `self`, and is compiled with it the satisfying type's last argument (`modes/default_part`: the prelude's `List` and a program's generic data type, directly and through a bound). A default, or a body written in a block of a program's capability, that gives a built-in member of a primitive, `String` or a prelude data type a body is that type's member on every path, with `W113`; the members the prover or constant folding read by their built-in meaning stay `E066` (`spec/stdlib.md` §5; `modes/replaced_members`). Not built: `Part` in a capability with an `of` clause, in a default or in a member's signature, where a call reads it as the capability's last argument and a `satisfies` body as the satisfying type's last argument (Rule 5.3 says the first parameter); the backend can stop on such a program (an open question).
+*As built:* the backend compiles a default body once per satisfying type, with `Self` that type and the capability's parameters at the arguments the satisfaction gives it, through `extends` too; a member a satisfaction of the type writes, in any of its blocks, replaces the default. It runs on a data type and on a primitive, called directly and through a bound, specialised and through a table (`modes/default_bodies`). A default that uses `Part` of a capability without an `of` clause, its implicit element type (§5.3), is typed with `Part` one rigid type, in its signature and in its members' calls on `self`, and is compiled with it the satisfying type's last argument (`modes/default_part`: the prelude's `List` and a program's generic data type, directly and through a bound). A default, or a body written in a block of a program's capability, that gives a built-in member of a primitive, `String` or a prelude data type a body is that type's member on every path, with `W113`; the members the prover or constant folding read by their built-in meaning stay `E066` (`spec/stdlib.md` §5; `modes/replaced_members`). `Part` in a capability with an `of` clause is its first parameter its members use (Rule 5.3), in a member's signature, a default body, a `satisfies` body and a call, directly and through a bound (`modes/part_of`). A `satisfies` body reads the capability's parameters, through `extends` too, at the arguments the block's clause gives them, and a call on a data type whose clause names the type's own parameter (`Box satisfies Holds of A`) reads it at the receiver's argument; the prover reads a default body's parameters at the satisfaction's arguments too.
 
 #### 6.1.1 Default body typing (Rule 6.1.1) — resolves X5
 

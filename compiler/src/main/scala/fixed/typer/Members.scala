@@ -304,7 +304,14 @@ object Members:
     val recvArgs = recv match
       case Type.TypeRef(_, as) => as
       case _                   => Nil
-    val summands = expandAliases(s.symbols, caps).collect { case r: Type.CapRef => r }
+
+    /** A data type's `satisfies` clause names its parameters (`Box satisfies Holds of A`): here, the receiver's. */
+    val own = recv match
+      case Type.TypeRef(d, as) if s.symbols(d).kind == SymKind.Data => s.symbols.typeParamsOf(d).zip(as).toMap
+      case _                                                        => Map.empty
+    val summands = expandAliases(s.symbols, caps).collect { case r: Type.CapRef =>
+      r.copy(args = r.args.map(_.substituted(own)))(using r.names)
+    }
 
     /** A block on the summand renames or excludes what its members are called here (Rule 6.2.f). */
     val found = summands.flatMap { r =>
@@ -354,15 +361,34 @@ object Members:
       : (List[Type], Option[Type], List[Type]) =
     val params = s.symbols.typeParamsOf(r.cap)
     val rootParams = s.symbols.typeParamsOf(r.root)
-    val outer = rootParams.zip(r.rootArgs).toMap
-    val capArgs = r.written.getOrElse(r.rootArgs)
+    val rootArgs = typeArgs(s.symbols, r.root, r.rootArgs)
+    val outer = rootParams.zip(rootArgs).toMap
+    val capArgs = r.written.map(typeArgs(s.symbols, r.cap, _)).getOrElse(rootArgs)
     val args = (if capArgs.nonEmpty then capArgs else recvArgs.takeRight(params.size)).map(_.substituted(outer))
 
     /** A capability without parameters, extended without arguments, has its root's `Part`. */
-    val inherited = r.rootArgs.lastOption.filter(_ => r.written.contains(Nil) && params.isEmpty && rootParams.isEmpty)
+    val inherited = rootArgs.lastOption.filter(_ => r.written.contains(Nil) && params.isEmpty && rootParams.isEmpty)
     val part =
       partOverride.orElse(capArgs.lastOption).orElse(inherited).orElse(recvArgs.lastOption).map(_.substituted(outer))
     (args, part, (if params.isEmpty then part.toList else args.take(params.size)).map(s.unifier.zonk))
+
+  /** The arguments of `cap` that a satisfaction of `clause` gives a receiver whose type has arguments `recvArgs`, and
+    * its `Part`: through the `extends` clauses from `clause`'s capability to `cap`.
+    */
+  def argumentsAt(s: TyperState, clause: Option[Type.CapRef], cap: SymbolId, recvArgs: List[Type])
+      : (List[Type], Option[Type]) =
+    clause.flatMap(c =>
+      MemberTables.reached(s.symbols, c.sym, None, BitSet.empty).collectFirst { case (`cap`, w) =>
+        val (args, part, _) = arguments(s, Reach(cap, w, c.sym, c.args), recvArgs, None)
+        (args, partParam(s.symbols, cap).flatMap(p => args.lift(s.symbols.typeParamsOf(cap).indexOf(p))).orElse(part))
+      }
+    ).getOrElse((Nil, recvArgs.lastOption))
+
+  /** Of `args`, written for `cap`'s `of` clause, those at its type parameters: a value parameter's is no type. */
+  private def typeArgs(symbols: SymbolTable, cap: SymbolId, args: List[Type]): List[Type] =
+    val of = symbols.membersOf(cap).filter(m => m.kind == SymKind.TypeParam || m.kind == SymKind.ValueParam).toList
+    if of.size != args.size || of.forall(_.kind == SymKind.TypeParam) then args
+    else of.zip(args).collect { case (m, a) if m.kind == SymKind.TypeParam => a }
 
   /** Replace type-alias references in a bound chain by their constituents; arguments given to
     * the alias pass to constituents that take none (`ArrayLike of A` is `Sequencing of A + ...`).
@@ -570,6 +596,21 @@ object Members:
     symbols.typeParamsOf(data).lastOption.filter(boundsOf(symbols, _).nonEmpty)
 
   def mentions(t: Type, part: Type): Boolean = t == part || t.children.exists(mentions(_, part))
+
+  /** `t` with each type `by` maps replaced. */
+  def replaced(t: Type, by: Map[Type, Type]): Type =
+    if by.isEmpty then t else by.getOrElse(t, t.mapChildren(replaced(_, by)))
+
+  /** Rule 5.3: the parameter `Part` is in capability `cap` with an `of` clause, its first type parameter that its
+    * members' signatures or its `extends` clauses use; none for a capability without one, or a `Part`-less one.
+    */
+  def partParam(symbols: SymbolTable, cap: SymbolId): Option[SymbolId] =
+    lazy val used = symbols(cap).info :: MemberTables.methods(symbols, cap).map(_.info).toList
+    symbols.typeParamsOf(cap).find(p => used.exists(uses(_, p)))
+
+  private def uses(t: Type, p: SymbolId): Boolean = t match
+    case Type.TypeRef(`p`, _) => true
+    case other                => other.children.exists(uses(_, p))
 
   /** The first field of `data` that holds its rightmost type parameter where a derived `map` cannot
     * rebuild it, followed by the field of the nested data type that blocks it, if any. Each

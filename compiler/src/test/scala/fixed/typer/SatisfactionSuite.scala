@@ -1,5 +1,6 @@
 package fixed.typer
 
+import fixed.compileCode
 import fixed.core.{SymbolId, Type}
 import fixed.util.DiagCode
 
@@ -206,6 +207,88 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
     val bad = "cap Bad extends Folding:\n    fn first0 -> Part = 0\n"
     assertEquals(typedUnit(bad).diags.map(_.code), List(DiagCode.T002), "Part is no integer")
 
+  test("Rule 5.3: Part in a capability with `of` is its first used parameter, at the satisfaction's argument"):
+    val coll = "cap Coll of (T, A):\n    fn get -> A\n    fn same(d: Part) -> Part = d\n" +
+      "data Two of (P, Q):\n    Two(p: P, q: Q)\n"
+    def codes(src: String) = typedUnit(coll + src).diags.filter(_.isError).map(d => (d.code, d.message))
+    val block = "Two satisfies Coll of (bool, u8):\n    fn get = "
+    assertEquals(codes(block + "1\nfn f(t: Two of (String, bool)) -> u8 = t.same(t.get())\n"), Nil)
+    assertEquals(
+      codes(block + "\"x\"\n"),
+      List((DiagCode.T002, "expected u8, got String")),
+      "the argument, not any type"
+    )
+    val written = block + "1\n    fn same(d: u8) -> u8 = d\n"
+    assertEquals(codes(written), Nil, "a block writes Part as the argument")
+    assertEquals(codes(written.replace("(d: u8)", "(d: bool)")).map(_._1), List(DiagCode.T002))
+    assertEquals(codes(block + "1\nfn f(t: Two of (bool, bool)) -> bool = t.same(1)\n").map(_._1), List(DiagCode.T002))
+    val bound = "fn f(c: T is Coll of (bool, u16)) -> u16 = c.same(c.get())\n"
+    assertEquals(typedUnit(coll + bound).diags.filter(_.isError), Nil, "through a bound")
+    val default = coll.replace("= d", "= \"s\"")
+    assertEquals(
+      typedUnit(default).diags.filter(_.isError).map(d => (d.code, d.message)),
+      List((DiagCode.T002, "expected A, got String")),
+      "rigid A in the default"
+    )
+    val sub = "cap Sub of (B) extends Coll of (u8, B):\n    fn b -> B\nTwo satisfies Sub of u32:\n    fn b = 1\n"
+    assertEquals(codes(sub + "    fn get = 2\n"), Nil)
+    assertEquals(
+      codes(sub + "    fn get = \"x\"\n"),
+      List((DiagCode.T002, "expected u32, got String")),
+      "through extends"
+    )
+    val named = "cap Coll of A:\n    fn get -> A\ncap Sub of B extends Coll of Part:\n    fn b -> B\n" +
+      "data One:\n    One(n: u8)\nOne satisfies Sub of u8:\n    fn b = self.n\n    fn get = self.n\n" +
+      "fn f(s: T is Sub of u8) -> u8 = s.get()\n"
+    assertEquals(typedUnit(named).diags.filter(_.isError), Nil, "Part in an extends clause is Sub's")
+    val phantom = "cap Mk of (Tag, A is Coll of Tag):\n    fn get -> A\n    fn same(d: Part) -> Part = d\n"
+    assertEquals(typedUnit(phantom.replace("Coll of Tag", "Eq")).diags.filter(_.isError), Nil)
+    val value =
+      "cap Fix of (n: u64, A):\n    fn get -> A\ndata B:\n    B(x: u8)\nB satisfies Fix of (3, u8):\n    fn get = self.x\n" +
+        "fn f(b: T is Fix of (3, u8)) -> u8 = b.get()\nfn g() -> u8 = f(B.B(1))\n"
+    assertEquals(typedUnit(value).diags.filter(_.isError), Nil, "a value parameter takes no type argument")
+
+  test("Rule 5.3: `Part` in a capability whose `of` clause has only phantom or value parameters is T034"):
+    val door =
+      "cap Door of (State):\n    fn name -> String\n    fn f(p: Part) -> Part =\n        let k = (x: Part) -> x\n        k(p)\n"
+    val ds = compileCode(door).diagnostics.filter(_.isError)
+    val at = Iterator.iterate(door.indexOf("Part"))(i => door.indexOf("Part", i + 1)).takeWhile(_ >= 0).toList
+    assertEquals(ds.map(d => (d.code, d.span.start)), at.map((DiagCode.T034, _)), "each use, the result's too")
+    val value = "cap Lim of (n: u64):\n    fn at(p: Part) -> u64\n"
+    assertEquals(compileCode(value).diagnostics.filter(_.isError).map(_.code), List(DiagCode.T034))
+    val noPart = door.replace("Part", "u8")
+    assertEquals(compileCode(noPart).diagnostics.filter(_.isError), Nil)
+
+  test("Rule 5.3: a type without arguments does not satisfy a capability that takes `Part` from them (T010)"):
+    val pick = "cap Pick:\n    fn pick -> Part\n"
+    val ds = typedUnit(pick + "u8 satisfies Pick:\n    fn pick = self\n").diags.filter(_.isError)
+    assertEquals(ds.map(_.code), List(DiagCode.T010))
+    assert(ds.head.message.contains("Pick uses `Part`"), ds)
+    val data = pick + "data T:\n    T(n: u8)\ncap Sub extends Pick\nT satisfies Sub:\n    fn pick = 1\n"
+    assertEquals(typedUnit(data).diags.filter(_.isError).map(_.code), List(DiagCode.T010), "through extends")
+    val box = pick + "data B of A:\n    B(a: A)\nB satisfies Pick:\n    fn pick = self.a\n"
+    assertEquals(typedUnit(box).diags.filter(_.isError), Nil)
+    val written = pick + "cap Bytes extends Pick of u8:\n    fn raw -> u8\ndata Buf:\n    Buf(n: u8)\n" +
+      "Buf satisfies Bytes:\n    fn raw = 0\n    fn pick = self.n\n"
+    assertEquals(typedUnit(written).diags.filter(_.isError), Nil, "an extends clause writes the element type")
+    val open = pick +
+      "cap K of A extends Pick:\n    fn k -> A\ndata T:\n    T(n: u8)\nT satisfies K of u8:\n    fn k = 1\n    fn pick = 1\n"
+    assertEquals(typedUnit(open).diags.filter(_.isError).map(_.code), List(DiagCode.T010), "Pick extended bare")
+
+  test("a call of a member a data type's clause gives at its own parameter is typed at the receiver's argument"):
+    val holds =
+      "cap Holds of (E):\n    fn held -> E\ndata Box of A:\n    Box(a: A)\nBox satisfies Holds of A:\n    fn held = self.a\n"
+    assertEquals(typedUnit(holds + "fn f(b: Box of u8) -> u8 = b.held()\n").diags.filter(_.isError), Nil)
+    val wrong = typedUnit(holds + "fn f(b: Box of u8) -> String = b.held()\n").diags.filter(_.isError)
+    assertEquals(wrong.map(d => (d.code, d.message)), List((DiagCode.T002, "expected String, got u8")))
+    val first = holds.replace("data Box of A:\n    Box(a: A)", "data Box of (A, B):\n    Box(a: A, b: B)")
+    val pair = typedUnit(first + "fn f(b: Box of (u8, String)) -> String = b.held()\n").diags.filter(_.isError)
+    assertEquals(
+      pair.map(d => (d.code, d.message)),
+      List((DiagCode.T002, "expected String, got u8")),
+      "A, not the last"
+    )
+
   test("Rule 6.1.1: the types a satisfies body writes are resolved and must fit the requirement's"):
     val d =
       "data D:\n    D(n: u64)\ncap Greet:\n    fn greet(t: T, n: u64) -> u64\ncap Shout:\n    fn shout(t: T is Show) -> u64\n" +
@@ -224,7 +307,7 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
       "D satisfies Greet:\n    fn greet(t: X, n: X) = 1\n" -> ("X) =", DiagCode.T002, "expected u64, got T"),
       "P satisfies Ord:\n    fn compare(other: P of A) = Order.Equal\n" ->
         ("P of A", DiagCode.T006, "P takes 2 argument(s), given 1"),
-      "D satisfies Fold2:\n    fn fold2(init: S is Show, f: (S, u64) -> S) = init\n" ->
+      "P satisfies Fold2:\n    fn fold2(init: S is Show, f: (S, B) -> S) = init\n" ->
         ("S is Show", DiagCode.T010, "R does not satisfy Show")
     )
 

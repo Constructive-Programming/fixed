@@ -441,8 +441,8 @@ private[backend] trait Satisfied extends Generated:
     * arguments `args` and at `types`, one per type parameter of the member's own: it takes the
     * witnesses and tables of the type parameters these mention ([[bodyHidden]]), `self`, then the
     * member's parameters. The
-    * capability's own parameters are the arguments the declaration writes, where the member is the
-    * capability's own rather than inherited.
+    * parameters of the member's capability are the arguments the declaration writes, through the `extends` clauses
+    * where the member is inherited.
     */
   protected def satisfactionBody(head: Type, member: SymbolId, args: List[Type], types: List[Type]): Option[String] =
     bodyOf(head, member).map { b =>
@@ -460,10 +460,11 @@ private[backend] trait Satisfied extends Generated:
       instance(name) {
         val own = ownIds.map(Type.TypeRef(_, Nil))
         val self = data.fold(head)(Type.TypeRef(_, own))
-        val capParams = if m.owner == b.cap then symbols.typeParamsOf(b.cap) else Nil
-        val mapping = Members.Subst.of(capParams.takeRight(b.capArgs.size), b.capArgs)
-        val sub = Members.Subst(mapping, Set(m.owner), Some(self), own.lastOption)
-        val (declared, ret) = TypeOps.signature(Members.instantiate(unit.typing.get, m.info, sub)._2)
+        val typing = unit.typing.get
+        val (capArgs, part) = Members.argumentsAt(typing, Some(Type.CapRef(b.cap, b.capArgs)), m.owner, own)
+        val mapping = Members.Subst.of(symbols.typeParamsOf(m.owner), capArgs)
+        val sub = Members.Subst(mapping, Set(m.owner), Some(self), part)
+        val (declared, ret) = TypeOps.signature(Members.instantiate(typing, m.info, sub)._2)
         val params = Param("self", fn.span, self) :: fn.params.zip(declared).map((p, t) => Param(p.name, p.span, t))
         val sig = Signature(bodyHidden(args ++ rs.map(_._2)), params, ret)
         val sigma = ownIds.zip(args).toMap ++ rs
