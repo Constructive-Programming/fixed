@@ -1458,7 +1458,7 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     the satisfaction gets a warning of the kind of `W112`, one for each block, that says the
     type gets the member in the whole program in place of the prelude's. The laws of the
     capability are obligations of the block as for any declared satisfaction. *Coordinator's
-    reading, to be corrected by the owner if wrong:* this does not reach the members the
+    reading, agreed by the owner:* this does not reach the members the
     prover and the compiler read by their built-in meaning on a non-float primitive (`eq`
     and the orders, the arithmetic of the numeric capabilities): the prover models integer
     `==`, `<` and `+` as what they are, so a replacement there would make its proofs false;
