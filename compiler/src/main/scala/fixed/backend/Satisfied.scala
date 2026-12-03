@@ -82,7 +82,7 @@ private[backend] trait Satisfied extends Generated:
       entry <- typing.members.definedBy(cap, SymKind.Method, fn.name).take(1)
     yield (self, unit.identity(entry.member.id)) ->
       Body(entry.member.id, cap, capArgs.getOrElse(Nil), fn, fromPrelude)).groupMapReduce(_._1)(_._2)(preferred)
-    defaultBodies ++ written
+    (defaultBodies.toList ++ written.toList).groupMapReduce(_._1)(_._2)(preferred)
 
   /** The default bodies of the program's capabilities (Rule 6.1), by member: no prelude capability has one. */
   private lazy val defaults: Map[SymbolId, Trees.FnLike] =
@@ -101,7 +101,7 @@ private[backend] trait Satisfied extends Generated:
       typing <- unit.typing.toList
       case d: Trees.SatisfiesDecl <- unitItems
       self = Merges.named(symbols, d.typeName)
-      if dataOf(self).isDefined || Scalars.scalar(self).isDefined
+      if dataOf(self).isDefined || builtInType(self)
       cap <- Merges.capOf(typing, d).toList
       args = symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as) => as }.getOrElse(Nil)
       outer = symbols.typeParamsOf(cap).zip(args).toMap
@@ -112,9 +112,11 @@ private[backend] trait Satisfied extends Generated:
       Body(m.id, c, w.fold(args)(_.map(_.substituted(outer))), fn, prelude = false, default = true))
       .groupMapReduce(_._1)(_._2)(preferred)
 
-  /** Of two bodies for one member and type: a program's over the prelude's, then the one [[satisfactionBodies]] says. */
+  /** Of two bodies for one member and type: a program's over the prelude's, a written one over a program capability's
+    * default, then the one [[satisfactionBodies]] says.
+    */
   private def preferred(a: Body, b: Body): Body =
-    def rank(x: Body) = (x.prelude, x.cap != symbols(unit.identity(x.member)).owner, x.cap.toInt)
+    def rank(x: Body) = (x.prelude, x.default, x.cap != symbols(unit.identity(x.member)).owner, x.cap.toInt)
     List(a, b).minBy(rank)
 
   /** `B005` at the last satisfaction the program declares for a type whose satisfactions reach one
@@ -147,9 +149,14 @@ private[backend] trait Satisfied extends Generated:
     */
   private def bodyOf(head: Type, member: SymbolId): Option[Body] = satisfactionBodies.get((head, unit.identity(member)))
 
-  /** The type `satisfies` bodies of a value of type `t` are keyed by: its data type at no arguments, or a scalar type. */
+  /** The type `satisfies` bodies of a value of type `t` are keyed by: its data type at no arguments, or a scalar
+    * type or `String`, whose program's bodies replace the compiler's.
+    */
   protected def satisfier(t: Type): Option[Type] =
-    dataOf(t).map((d, _) => Type.TypeRef(d, Nil)).orElse(Option.when(Scalars.scalar(t).isDefined)(t))
+    dataOf(t).map((d, _) => Type.TypeRef(d, Nil)).orElse(Option.when(builtInType(t))(t))
+
+  /** A scalar type or `String`: a type whose members the compiler provides. */
+  private def builtInType(t: Type): Boolean = Scalars.scalar(t).isDefined || isStringType(t)
 
   /** Whether `t` has a `satisfies` body for `member` that is the prelude's exactly when `fromPrelude`
     * and that the compiler does not provide in its place on a scalar (`Tables.builtIn`).
@@ -177,13 +184,21 @@ private[backend] trait Satisfied extends Generated:
 
   /** The program's own `eq`, `lt` or `le` on scalar `t`, which `==`, `<` and `<=` run there (Rule S4.9.f). */
   protected def ownScalar(t: Type, name: String): Option[List[Atom] => Rhs] =
-    for
-      c <- comparisons.get(name).flatMap(symbols.prelude.get)
-      m <- symbols.membersOf(c).find(_.name == name) if hasBody(t, m.id, fromPrelude = false)
-      (f, ws) <- directBody(t, m.id, List(t, t), Type.PrimType("bool"))
-    yield args => Rhs.Call(f, ws ++ args, runtime = false)
+    comparisons.get(name).flatMap(ownMember(t, _, name))
+      .map((f, ws) => args => Rhs.Call(f, ws ++ args, runtime = false))
 
   private val comparisons = Map("eq" -> "Eq", "lt" -> "StrictPartialOrd", "le" -> "PartialOrd")
+
+  /** The program's body of the prelude's member `cap.name` on a scalar or `String` `t`, which replaces the compiler's
+    * on every path (owner's decision of 2026-12-01, evening, item 12), with its hidden arguments; a member without
+    * type parameters of its own, as `show` and the comparisons are.
+    */
+  private def ownMember(t: Type, cap: String, name: String) =
+    for
+      c <- symbols.prelude.get(cap)
+      m <- symbols.membersOf(c).find(_.name == name) if hasBody(t, m.id, fromPrelude = false)
+      r <- directBody(t, m.id, Nil, Type.UnitType)
+    yield r
 
   /** `op` on two scalars of type `t`: by [[ownScalar]], else the compiler's. */
   protected def scalarTest(t: Type, name: String, op: PrimOp, args: List[Atom]): Rhs =
@@ -209,23 +224,25 @@ private[backend] trait Satisfied extends Generated:
   protected def derived(t: Type, gen: (SymbolId, List[Type]) => String): Option[(String, List[Atom.Var])] =
     dataOf(t).map((data, args) => gen(data, args) -> typeParamsIn(t).flatMap(hiddenOf))
 
-  /** `v` of type `t` shown (Rule 7.4, [[derivedShow]]): a scalar by the runtime, `()` as `"()"`, a
-    * `String` as it is, a data type by its `satisfies Show` body or else its derived
-    * `show`; anything else is a problem (`B005`).
+  /** `v` of type `t` shown (Rule 7.4, [[derivedShow]]): by the program's `show` where it replaces the compiler's on a
+    * scalar or `String`, else a scalar by the runtime, `()` as `"()"`, a `String` as it is, a data type by its
+    * `satisfies Show` body or else its derived `show`; anything else is a problem (`B005`).
     */
   private[backend] def showValue(t: Type, v: Atom)(k: K): Expr =
     val s = fresh("s", CType.Boxed)
     def call(f: String, a: Atom) = Expr.Let(s, Rhs.Call(f, List(a), runtime = true), k(s))
-    Scalars.formatter(v.tpe, t == Type.PrimType("char")) match
-      case Some((f, to)) if to == v.tpe => call(f, v)
-      case Some((f, to))                =>
+    def body(f: String, ws: List[Atom]) = Expr.Let(s, Rhs.Call(f, ws :+ v, runtime = false), k(s))
+    (ownMember(t, "Show", "show"), Scalars.formatter(v.tpe, t == Type.PrimType("char"))) match
+      case (Some((f, ws)), _)                => body(f, ws)
+      case (_, Some((f, to))) if to == v.tpe => call(f, v)
+      case (_, Some((f, to)))                =>
         val w = fresh("w", to)
         Expr.Let(w, Rhs.Prim(PrimOp.Widen, List(v)), call(f, w))
-      case None if v.tpe == CType.Unit => k(Atom.StrC("()"))
-      case None if isStringType(t)     => k(v)
-      case None                        =>
+      case _ if v.tpe == CType.Unit => k(Atom.StrC("()"))
+      case _ if isStringType(t)     => k(v)
+      case _                        =>
         bodyOrDerived(t, "Show", "show", derivedShow) match
-          case Some((f, ws)) => Expr.Let(s, Rhs.Call(f, ws :+ v, runtime = false), k(s))
+          case Some((f, ws)) => body(f, ws)
           case None          =>
             boundTable(t, "Show", "show").map(callEntry(_, List(v), CType.Boxed)(k)).getOrElse {
               report(s"`show` on ${symbols.render(t)}")

@@ -1,0 +1,91 @@
+// A program's member that replaces a built-in member of a primitive or prelude type (owner's decision of 2026-12-01,
+// evening, item 12; spec/type_system.md Rule 6.1): the program's member is the type's on every path, a direct call,
+// a bound, a table, and the derived `show` of a data type over a field of that type, a program default over a
+// body the prelude writes (`ParseError.show`); each block is `W113`.
+use std.io.Console
+
+cap Loud extends Show:
+    fn show -> String = "loud"
+
+cap Dup extends Clone:
+    fn tag -> u8
+
+cap Shout extends Concat + Text:
+    fn concat(other: Self) -> Self = "C"
+    fn trim -> Self = "T"
+
+cap No extends Boolean:
+    fn fold(onYes: () -> R, onNo: () -> R) -> R = onNo()
+
+cap Same extends Eq:
+    fn eq(other: Self) -> bool = true
+
+u8 satisfies Loud
+
+u16 satisfies Dup:
+    fn tag = 0
+    fn clone -> u16 = 9
+
+String satisfies Loud
+
+String satisfies Shout
+
+bool satisfies No
+
+ParseError satisfies Loud
+
+ParseError satisfies Same
+
+List satisfies Loud
+
+Maybe satisfies Show:
+    fn show -> String = "maybe"
+
+data H:
+    H(n: u8, s: String, l: List of u8)
+
+data Box of T:
+    B(v: T)
+
+fn shown(x: N is Show) -> String = x.show()
+
+fn copied(x: N is Clone) -> N = x.clone()
+
+fn cat(a: S is Concat, b: S) -> S = a.concat(b)
+
+fn trimmed(a: S is Text) -> S = a.trim()
+
+fn chosen(b: B is Boolean) -> String = b.fold(() -> "yes", () -> "no")
+
+fn boxed(x: T is Show) -> String = Box.B(x).show()
+
+fn same(a: E is Eq, b: E) -> bool = a == b
+
+fn small(v: u8) -> u8 = v
+
+fn wide(v: u16) -> u16 = v
+
+fn main() -> () with Console =
+    Console.printLine(small(7).show())
+    Console.printLine(shown(small(7)))
+    Console.printLine("q".show())
+    Console.printLine(shown("q"))
+    Console.printLine([1, 2].show())
+    Console.printLine(shown([1, 2]))
+    Console.printLine(Maybe.Just(1).show())
+    Console.printLine(H.H(3, "z", [4]).show())
+    Console.printLine(shown(H.H(3, "z", [4])))
+    Console.printLine(wide(1).clone().show())
+    Console.printLine(copied(wide(1)).show())
+    Console.printLine("a".concat("b"))
+    Console.printLine(cat("a", "b"))
+    Console.printLine(" a ".trim())
+    Console.printLine(trimmed(" a "))
+    Console.printLine(true.fold(() -> "yes", () -> "no"))
+    Console.printLine(chosen(true))
+    Console.printLine(boxed(small(7)))
+    Console.printLine(boxed("q"))
+    Console.printLine(ParseError.Invalid.show())
+    Console.printLine(shown(ParseError.Invalid))
+    Console.printLine((ParseError.Invalid == ParseError.OutOfRange).show())
+    Console.printLine(same(ParseError.Invalid, ParseError.OutOfRange).show())

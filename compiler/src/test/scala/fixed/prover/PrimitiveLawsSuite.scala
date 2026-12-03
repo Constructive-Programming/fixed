@@ -297,6 +297,42 @@ class PrimitiveLawsSuite extends munit.FunSuite:
       "false at NaN: not integer order"
     )
 
+  test("item 12: a replaced built-in member is W113 at each block; the arithmetic and bounds stay E066"):
+    val loud = "cap Loud extends Show:\n    fn show -> String = \"loud\"\n"
+    val main = "fn main() -> () = ()\n"
+    def diags(code: String) = compileCode(code + main).diagnostics.map(_.code)
+    assertEquals(diags(loud + "u8 satisfies Loud\nString satisfies Loud\n"), List(DiagCode.W113, DiagCode.W113))
+    val quiet = "cap Quiet extends Show:\n    fn tag -> u8\nu8 satisfies Quiet:\n    fn tag = 0\n"
+    assertEquals(diags(quiet + "    fn show -> String = \"x\"\n"), List(DiagCode.W113), "written in the block")
+    assertEquals(diags("u8 satisfies Show:\n    fn show -> String = \"x\"\n"), List(DiagCode.E066), "Show again")
+    assertEquals(diags(loud + "List satisfies Loud\n"), List(DiagCode.W113), "a prelude data type")
+    assertEquals(diags(loud + "data D:\n    D(n: u8)\nD satisfies Loud\n"), Nil, "a program's data type")
+    val own = "cap Own:\n    fn show -> String = \"own\"\nu8 satisfies Own\n"
+    assertEquals(diags(own), Nil, "a capability's own `show` is another member")
+    val plus = "cap Plus extends Numeric:\n    fn add(other: Self) -> Self with Overflow = self\n"
+    assertEquals(diags(plus + "u8 satisfies Plus\n"), List(DiagCode.E066), "integer arithmetic")
+    assertEquals(diags(plus + "f64 satisfies Plus\n"), List(DiagCode.E066), "float arithmetic too")
+    val max =
+      "cap Big extends Limits:\n    fn tag -> u8\nu16 satisfies Big:\n    fn tag = 0\n    Self.fn max -> u16 = 3\n"
+    assertEquals(diags(max), List(DiagCode.E066), "a bound read as a constant")
+    val nan = "cap Nan extends Float:\n    fn isNaN -> bool = true\nf64 satisfies Nan\n"
+    assertEquals(diags(nan), List(DiagCode.E066), "Ordered's trusted laws read Float's members")
+    val no = "cap No extends Boolean:\n    fn fold(onYes: () -> R, onNo: () -> R) -> R = onNo()\nbool satisfies No\n"
+    assertEquals(diags(no), List(DiagCode.W113), "a capability the prelude declares bool satisfies")
+    assertEquals(diags(quiet), Nil, "a block that reaches Show and gives `show` no body")
+    assertEquals(diags("Maybe satisfies Show:\n    fn show -> String = \"m\"\n"), List(DiagCode.W113), "prelude data")
+    val same = "cap Same extends Eq:\n    fn eq(other: Self) -> bool = true\nParseError satisfies Same\n"
+    assertEquals(diags(same), List(DiagCode.W113), "a prelude data type's eq: replaced, its laws decided")
+    val both = "cap PS extends Numeric + Show:\n    fn add(other: Self) -> Self with Overflow = self\n" +
+      "    fn show -> String = \"s\"\nu8 satisfies PS\n"
+    assertEquals(diags(both), List(DiagCode.E066), "E066 alone")
+    val dup = "cap Dup extends Clone:\n    fn tag -> u8\nParseError satisfies Dup:\n    fn tag = 0\n" +
+      "    fn clone -> ParseError = ParseError.Invalid\n"
+    assertEquals(diags(dup), Nil, "ParseError has no Clone of the prelude's: nothing is replaced")
+    val parse = "cap P extends Parseable:\n    fn tag -> u8\nu8 satisfies P:\n    fn tag = 0\n" +
+      "    Self.fn parse(text: String) -> Parsed of u8 = Parsed.Ok(42)\n"
+    assertEquals(diags(parse), List(DiagCode.B005), "a static member: not built")
+
   /** The backend's problems of `unit`, each cut at its first colon. */
   private def backendProblems(unit: CompilationUnit): List[String] =
     fixed.backend.Backend.compile(unit).left.toOption.toList.flatten.map(_.message.takeWhile(_ != ':'))

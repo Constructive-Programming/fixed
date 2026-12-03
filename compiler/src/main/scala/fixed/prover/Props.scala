@@ -80,7 +80,8 @@ object Props extends Phase:
     ))
     val open = props.zip(verdicts).collect { case (pp, v) if pp.law && v.status == PropStatus.Open => undecided(v) }
     unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)) ++ open ++
-      merged(unit, verdicts) ++ substituted ++ Premises.needless(unit) ++ Premises.primitive(unit))
+      merged(unit, verdicts) ++ substituted ++ Premises.needless(unit) ++ Premises.primitive(unit) ++
+      fixed.typer.Replacements.diagnostics(unit))
 
   /** `E112` at a law of a declared `eq` or order that the prover neither proves nor refutes and no `assume` names
     * (`spec/stdlib.md` Rule S4.8.a): trust is written by the program, never recorded for it.

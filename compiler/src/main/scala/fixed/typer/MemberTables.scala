@@ -66,18 +66,25 @@ object MemberTables:
     * default of a program's capability it is read from where `d` writes none: each such default, where its chain
     * gives the member more than one.
     */
-  def orderedBodies(symbols: SymbolTable, members: MemberTables, cap: SymbolId, d: Trees.SatisfiesDecl)
-      : List[(Denotation, Option[Denotation])] =
+  def orderedBodies(symbols: SymbolTable, members: MemberTables, cap: SymbolId, d: Trees.SatisfiesDecl) =
     val targets = ordered(symbols).map(_.id).toSet
-    val own = d.mappings.collect { case f: Trees.InstanceMethod if f.body.isDefined => f.name }
-      .flatMap(n => members.definedBy(cap, SymKind.Method, n).map(e => members.identity(e.member.id) -> None))
+    givenBodies(symbols, members)(cap, d).filter((m, _) => targets(m.id))
+
+  /** Each member, instance or static, that the satisfaction `d` of `cap` gives a body, by identity (Rule 6.2.a), with
+    * the default of a program's capability it is read from where `d` writes none: each such default, where its chain
+    * gives the member more than one.
+    */
+  def givenBodies(symbols: SymbolTable, members: MemberTables)(cap: SymbolId, d: Trees.SatisfiesDecl)
+      : List[(Denotation, Option[Denotation])] =
+    val own = d.mappings.collect {
+      case f: Trees.InstanceMethod if f.body.isDefined => SymKind.Method -> f.name
+      case f: Trees.StaticMethod if f.body.isDefined   => SymKind.StaticMethod -> f.name
+    }.flatMap((k, n) => members.definedBy(cap, k, n).map(e => members.identity(e.member.id) -> None))
     val defaults =
       entries(symbols, cap).filter(e => symbols.hasDefault(e.member.id) && symbols.preludeName(e.cap).isEmpty)
         .map(e => members.identity(e.member.id) -> Some(e.member))
     val written = own.map(_._1).toSet
-    (own.distinct ++ defaults.filterNot(e => written(e._1)).distinct).collect {
-      case (id, from) if targets(id) => symbols(id) -> from
-    }
+    (own.distinct ++ defaults.filterNot(e => written(e._1)).distinct).map((id, from) => symbols(id) -> from)
 
   /** Stdlib capabilities have the same ids and signatures in every unit (indexed once). */
   private val stdlib = scala.collection.concurrent.TrieMap.empty[Int, Map[SymKind, Map[String, List[MemberEntry]]]]
