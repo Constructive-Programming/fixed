@@ -4,6 +4,8 @@
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-02
 
+**Changes from v0.4.19, tenth part.** Rule P7.2: the definitions of what the operators run on a data type (`T.eq#body`, `T.lt#body`, `T.le#body`, `T.compareLess#body`, `T.compareEqual#body`) are found by the member's identity in a block of any capability, a program's capability's default included (`spec/stdlib.md` Rule S4.8.a). The prover's version is `+16`.
+
 **Changes from v0.4.19, ninth part.** Rule P4.2: a comparison of floats is outside the fragment, a call's float result included (it was read as an integer term, so `nan() == nan()` was proved). The prover's version is `+15`.
 
 **Changes from v0.4.19, eighth part.** Rule P7.2.a: `a.compare(b).fold(() -> x, () -> y, () -> z)` is in the fragment: on an integer type by its order, on any other sort by two uninterpreted predicates, `compare` giving `Less` and giving `Equal`, defined by a written `compare` as `T.compareLess#body` and `T.compareEqual#body` (`spec/stdlib.md` §4.8, the law `consistent`). The prover's version is `+14`.

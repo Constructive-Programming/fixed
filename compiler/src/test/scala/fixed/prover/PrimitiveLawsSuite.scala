@@ -210,14 +210,18 @@ class PrimitiveLawsSuite extends munit.FunSuite:
     assertEquals(assumed.diagnostics.map(_.code), List(DiagCode.W112))
     assertEquals(backendProblems(assumed), Nil, "the default runs (modes/default_orders)")
 
-  test("a data type's eq by a program capability's default: declared, its laws owed, built"):
+  test("a data type's eq by a program capability's default: declared, its laws decided from the default, built"):
     val code = "A satisfies MyEq:\n    fn tag = 0\n\ncap MyEq extends Eq:\n    fn tag -> u8\n" +
       "    fn eq(other: Self) -> bool = true\ndata A:\n    A(n: u8)\nfn main() -> bool = A.A(1) == A.A(2)\n"
-    val open = compileCode(code).diagnostics
-    assertEquals(open.map(_.code), List.fill(3)(DiagCode.E112), "derived identity no longer stands for A's ==")
-    assert(open.head.message.startsWith("the prover does not show that `A.Eq.reflexive` holds"), open.head)
-    val unit = compileCode(assuming(code, List("reflexive", "symmetric", "transitive")))
+    val unit = compileCode(code)
     assertEquals(unit.diagnostics, Nil)
+    assertEquals(
+      unit.props.filter(_.name.startsWith("A.")).map(v => v.name -> v.status),
+      List("reflexive", "symmetric", "transitive").map(l => s"A.Eq.$l" -> PropStatus.Proved),
+      "the default `true` is read: an equivalence"
+    )
+    val refuted = compileCode(code.replace("bool = true", "bool = false")).diagnostics
+    assertEquals(refuted.map(_.code), List(DiagCode.E102), "a default `false` is not reflexive")
     assertEquals(backendProblems(unit), Nil, "the default runs (modes/default_orders)")
     val ord = code.replace(
       "fn main() -> bool = A.A(1) == A.A(2)",
@@ -225,15 +229,21 @@ class PrimitiveLawsSuite extends munit.FunSuite:
         "fn main() -> bool = lo(A.A(1), A.A(2))"
     )
     assertEquals(
-      compileCode(assuming(ord, List("reflexive", "symmetric", "transitive"))).diagnostics.map(_.code),
+      compileCode(ord).diagnostics.map(_.code),
       List(DiagCode.T010),
       "A declares its Eq: no derived Ord"
     )
     val elsewhere = code + "A satisfies Eq:\n    fn eq(other: A) -> bool = true\n"
     assertEquals(
-      backendProblems(compileCode(assuming(elsewhere, List("reflexive", "symmetric", "transitive")))),
+      backendProblems(compileCode(elsewhere)),
       Nil,
       "a body written in another block of A replaces the default"
+    )
+    val wins = code.replace("bool = true", "bool = false") + "A satisfies Eq:\n    fn eq(other: A) -> bool = true\n"
+    assertEquals(
+      compileCode(wins).props.find(_.name == "A.Eq.reflexive").map(_.status),
+      Some(PropStatus.Proved),
+      "the prover reads the written `true`, not the default `false`"
     )
 
   test("a data type's compare by a program capability's default declares its order: laws owed"):

@@ -124,9 +124,9 @@ private[prover] object PropBody:
     * written member `f`; where `f` is its `compare`, `<` is its being `Less` and `<=` its not being `Greater`. That
     * body is what the operator runs, and its row is empty, so it is true.
     */
-  def bodyDefinition(unit: CompilationUnit, f: Trees.InstanceMethod, sort: Sort, op: CmpOp): Either[String, Formula] =
-    operatorDefinition(unit, f, sort, operator(sort, op)) { (code, env) =>
-      if f.name != "compare" then cond(code, env)
+  def bodyDefinition(unit: CompilationUnit, b: MemberBody, sort: Sort, op: CmpOp): Either[String, Formula] =
+    operatorDefinition(unit, b, sort, operator(sort, op)) { (code, env) =>
+      if b.member != "compare" then cond(code, env)
       else if op == CmpOp.Lt then ordered(code, "Less", env)
       else ordered(code, "Greater", env).map(Formula.Not(_))
     }
@@ -145,22 +145,18 @@ private[prover] object PropBody:
   /** The definition of `compare`'s giving the variant `v` (`Less` or `Equal`) on a type of sort `sort` by its written
     * `compare` `f`: `forall (self: T, other: T) -> T.compare.v(self, other) == <the body gives v>`.
     */
-  def compareDefinition(
-      unit: CompilationUnit,
-      f: Trees.InstanceMethod,
-      sort: Sort,
-      v: String
-  ): Either[String, Formula] =
-    operatorDefinition(unit, f, sort, ordering(sort, v))((code, env) => ordered(code, v, env))
+  def compareDefinition(unit: CompilationUnit, b: MemberBody, sort: Sort, v: String): Either[String, Formula] =
+    operatorDefinition(unit, b, sort, ordering(sort, v))((code, env) => ordered(code, v, env))
 
   /** `forall (self: T, other: T) -> name(self, other) == value`, where `value` reads `f`'s body with both of sort
-    * `sort`.
+    * `sort`, and `Self` as `b`'s ambient says (a capability's default body, typed with `Self` its bound).
     */
-  private def operatorDefinition(unit: CompilationUnit, f: Trees.InstanceMethod, sort: Sort, name: String)(
+  private def operatorDefinition(unit: CompilationUnit, b: MemberBody, sort: Sort, name: String)(
       value: (Tree, Env) => Either[String, Formula]
   ): Either[String, Formula] =
+    val f = b.f
     val names = "self" :: f.params.map(_.name)
-    val env = Env(names.map(_ -> sort), Map.empty, Map.empty, Map.empty, unit, Ambient(None, None))
+    val env = Env(names.map(_ -> sort), Map.empty, Map.empty, Map.empty, unit, b.ambient)
     for
       code <- f.body.toRight("no body")
       _ <- Either.cond(names.size == 2, (), s"an ${f.name} of other parameters")

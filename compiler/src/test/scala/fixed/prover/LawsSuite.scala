@@ -177,7 +177,11 @@ class LawsSuite extends munit.FunSuite:
   test("no false premise: a member of another name, lt and le apart, a call outside the fragment, a generic prop"):
     val other = "cap Cmp extends Eq:\n    fn compare(other: Self) -> Order\n" + ord("Two", "Order.Less") +
       "Two satisfies Cmp:\n    fn compare(other: Two) = if self.n < other.n: Order.Less else: if self.n == other.n: Order.Equal else: Order.Greater\n"
-    assertEquals(statuses(other)("Two.StrictPartialOrd.irreflexive"), PropStatus.Open, "no definition: Cmp's or Ord's?")
+    assertEquals(
+      statuses(other)("Two.StrictPartialOrd.irreflexive"),
+      PropStatus.Failed,
+      "by identity Ord's compare, `Order.Less`, is what `<` runs; Cmp's own is another member"
+    )
     val apart = "data L:\n    L(n: u8)\nL satisfies PartialOrd:\n    fn lt(other: L) = true\n" +
       "    fn le(other: L) = self.n <= other.n\ncap P:\n    fn l -> L\n" +
       "    prop strict: forall (a: L, b: L) -> a < b implies a <= b\n"
@@ -462,7 +466,7 @@ class LawsSuite extends munit.FunSuite:
     assert(statuses(up).contains("Up.Ord.total") && !statuses(up).contains("Up.Ord.consistent"), "compare alone")
     val restated = "cap MyOrd extends Ord:\n    fn lt(other: Self) -> bool = false\ndata M:\n    M(n: u8)\n" +
       "M satisfies MyOrd:\n    fn compare(other: M) = self.n.compare(other.n)\n"
-    assert(statuses(restated).contains("M.Ord.consistent"), "a program's capability may restate lt: an obligation")
+    assertEquals(statuses(restated).get("M.Ord.consistent"), Some(PropStatus.Failed), "the restated lt `false` is read")
     val bound = ranked(
       "Ord",
       "prop less: forall (a: N, b: N) -> a.compare(b).fold(() -> true, () -> false, () -> false) implies a < b",
@@ -509,7 +513,7 @@ class LawsSuite extends munit.FunSuite:
     assert(!bv.contains("T.PartialOrd.nonStrict") && bv.get("T.Ord.consistent").contains(PropStatus.Proved), bv)
     val restated = "cap MyP extends PartialOrd:\n    fn le(other: Self) -> bool = true\ndata M:\n    M(n: u8)\n" +
       "M satisfies MyP:\n    fn lt(other: M) = self.n < other.n\n"
-    assert(statuses(restated).contains("M.PartialOrd.nonStrict"), "a program's capability gives le a body")
+    assertEquals(statuses(restated).get("M.PartialOrd.nonStrict"), Some(PropStatus.Failed), "le runs MyP's `true`")
 
   test("`assume prop` of a law that holds by construction is W108: consistent beside compare alone, nonStrict"):
     def warned(code: String) = compileCode(code + "fn main() -> () = ()\n").diagnostics.map(d => (d.code, d.message))
@@ -531,7 +535,44 @@ class LawsSuite extends munit.FunSuite:
   test("a program's capability that restates le gives the prover no derived le: lt in a block of its own"):
     val code = "cap MyP extends PartialOrd:\n    fn le(other: Self) -> bool = true\ndata M:\n    M(n: u8)\n" +
       "M satisfies StrictPartialOrd:\n    fn lt(other: M) = self.n < other.n\nM satisfies MyP\n"
-    assertNotEquals(statuses(code).get("M.PartialOrd.nonStrict"), Some(PropStatus.Proved), "le runs MyP's `true`")
+    assertEquals(statuses(code).get("M.PartialOrd.nonStrict"), Some(PropStatus.Failed), "le runs MyP's `true`")
+    val written = code.replace("M satisfies MyP\n", "M satisfies MyP:\n    fn le(other: M) = self.n <= other.n\n")
+    assertEquals(statuses(written).get("M.PartialOrd.nonStrict"), Some(PropStatus.Proved), "the written le wins")
+    val two = "cap Bad extends PartialOrd:\n    fn le(other: Self) -> bool = true\ncap Good extends Bad:\n" +
+      "    fn le(other: Self) -> bool = self < other || self == other\ndata M:\n    M(n: u8)\n" +
+      "M satisfies StrictPartialOrd:\n    fn lt(other: M) = self.n < other.n\nM satisfies Good:\n" +
+      "    assume prop le == Bad.le\n"
+    assertEquals(statuses(two).get("M.PartialOrd.nonStrict"), Some(PropStatus.Open), "two defaults: which runs?")
+
+  test("a written Ord.compare in a block of a program's capability: lt and le read from it, by identity, prove"):
+    val compare = "    fn compare(other: T) -> Order = if self.n < other.n: Order.Less else: " +
+      "if self.n == other.n: Order.Equal else: Order.Greater\n"
+    def code(cap: String, block: String) =
+      s"cap MyOrd extends Ord:\n    fn tag -> u8\n$cap" + "data T:\n    T(n: u8)\n" +
+        s"T satisfies MyOrd:\n    fn tag = 0\n$block$compare"
+    val through = statuses(code("", ""))
+    for l <- laws do assertEquals(through.get(s"T.$l"), Some(PropStatus.Proved), l)
+    assertEquals(through.get("T.Ord.consistent"), None, "lt and le are compare's: by construction")
+    assertEquals(
+      statuses(code("    fn le(other: Self) -> bool = true\n", "")).get("T.PartialOrd.nonStrict"),
+      Some(PropStatus.Failed),
+      "default"
+    )
+    assertEquals(
+      statuses(code("", "    fn le(other: T) -> bool = true\n")).get("T.PartialOrd.nonStrict"),
+      Some(PropStatus.Failed),
+      "written in the block"
+    )
+    val right = statuses(code("    fn le(other: Self) -> bool = !(other < self)\n", ""))
+    assertEquals(right.get("T.PartialOrd.nonStrict"), Some(PropStatus.Proved), "a right default le is read and proves")
+    assertEquals(right.get("T.Ord.consistent"), Some(PropStatus.Proved), "owed beside a le of its own")
+    val renamed = code("", "").replace("MyOrd extends Ord", "MyOrd extends {Ord compare -> cmp}")
+      .replace("fn compare(other: T)", "fn cmp(other: T)")
+    assertEquals(statuses(renamed).get("T.StrictPartialOrd.irreflexive"), Some(PropStatus.Proved), "cmp is compare")
+    val less = "cap MyOrd extends Ord:\n    fn compare(other: Self) -> is Ordering = Order.Less\n" +
+      "data T:\n    T(n: u8)\nT satisfies MyOrd\n"
+    assertEquals(statuses(less).get("T.StrictPartialOrd.irreflexive"), Some(PropStatus.Failed), "a default compare")
+    assertEquals(statuses(less).get("T.Ord.consistent"), None, "lt and le read from it")
 
   test("an order is declared by member identity: a capability's own compare is none; Ord's, through one, is"):
     val own = "cap MyEq extends Eq:\n    fn tag -> u8\n    fn compare(other: Self) -> u8\ndata A:\n    A(n: u8)\n" +

@@ -16,9 +16,6 @@ data A:
 
 A satisfies Keyed:
     fn key = self.k
-    assume prop reflexive
-    assume prop symmetric
-    assume prop transitive
 
 data W:
     W(n: u8)
@@ -36,12 +33,8 @@ data R:
     R(n: u8)
 
 R satisfies Ranked:
-    fn rank = 10 - (self.n % 10)
-    assume prop irreflexive
-    assume prop StrictPartialOrd.transitive
+    fn rank = 255 - self.n
     assume prop nonStrict
-    assume prop total
-    assume prop consistent
 
 f64 satisfies Keyed:
     fn key = if self.isNaN(): 0 else: 1

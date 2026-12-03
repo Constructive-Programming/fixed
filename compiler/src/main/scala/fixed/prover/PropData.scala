@@ -10,6 +10,11 @@ import fixed.core.{SymKind, SymbolId, Type, render}
 final private[prover] case class Ambient(from: Option[Type], to: Option[Type]):
   def resolve(t: Type): Type = if from.contains(t) then to.getOrElse(t) else t
 
+/** The body `f` of the prelude's member `member` of `==` or an order (by identity, whatever `f` is named), with how
+  * `Self` reads in it: a written one as it is, a capability's default with its bound as the satisfying type.
+  */
+final private[prover] case class MemberBody(f: fixed.ast.Trees.InstanceMethod, member: String, ambient: Ambient)
+
 /** The sorts of the types the typer recorded for a prop body, and the shapes of its data types. */
 private[prover] object PropData:
 

@@ -209,6 +209,12 @@ refuted as neither reflexive nor symmetric. Once proved or assumed, the laws
 of `Rev` are premises of a prop whose `Self` or binder is a `Rev`, and a
 proof that rests on an assumed one is itself `assumed`.
 
+The prover reads the bodies by what each member is, not by the block
+it sits in: a `compare` written in a block of `cap MyOrd extends Ord`
+decides the same laws as in a block of `Ord`, with `<` and `<=` read
+from it, and a `le` that `MyOrd` gives a default body, or that the
+block writes, is read in place of the one derived from `compare`.
+
 A type that writes its own `eq` derives no order, nor does a type
 with such a field: an order stands beside the `==` it was written
 for. `a < b` on it is `error[T010]`, with the hint to write its

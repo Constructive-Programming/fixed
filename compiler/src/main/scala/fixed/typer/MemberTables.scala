@@ -63,7 +63,8 @@ object MemberTables:
     )
 
   /** Each member of [[ordered]] that the satisfaction `d` of `cap` gives a body, by identity (Rule 6.2.a), with the
-    * default of a program's capability it is read from where `d` writes none.
+    * default of a program's capability it is read from where `d` writes none: each such default, where its chain
+    * gives the member more than one.
     */
   def orderedBodies(symbols: SymbolTable, members: MemberTables, cap: SymbolId, d: Trees.SatisfiesDecl)
       : List[(Denotation, Option[Denotation])] =
@@ -73,7 +74,10 @@ object MemberTables:
     val defaults =
       entries(symbols, cap).filter(e => symbols.hasDefault(e.member.id) && symbols.preludeName(e.cap).isEmpty)
         .map(e => members.identity(e.member.id) -> Some(e.member))
-    (own ++ defaults).distinctBy(_._1).collect { case (id, from) if targets(id) => symbols(id) -> from }
+    val written = own.map(_._1).toSet
+    (own.distinct ++ defaults.filterNot(e => written(e._1)).distinct).collect {
+      case (id, from) if targets(id) => symbols(id) -> from
+    }
 
   /** Stdlib capabilities have the same ids and signatures in every unit (indexed once). */
   private val stdlib = scala.collection.concurrent.TrieMap.empty[Int, Map[SymKind, Map[String, List[MemberEntry]]]]
