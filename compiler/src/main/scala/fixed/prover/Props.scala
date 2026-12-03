@@ -75,7 +75,8 @@ object Props extends Phase:
     val substituted = unit.typing.fold(Nil)(fixed.typer.Substitution.unproved(
       _,
       unit.items,
-      at => verdicts.exists(v => v.span == at && v.status.counts && unaided(verdicts)(v.name))
+      at => verdicts.exists(v => v.span == at && v.status.counts && unaided(verdicts)(v.name)),
+      unaided(verdicts)
     ))
     val open = props.zip(verdicts).collect { case (pp, v) if pp.law && v.status == PropStatus.Open => undecided(v) }
     unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)) ++ open ++

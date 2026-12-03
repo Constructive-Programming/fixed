@@ -21,9 +21,11 @@ object Substitution:
     * ([[ReadSites]]): a read on anything but a parameter of the type of the function or member it stands in, inside a
     * lambda or a nested function, is `E109` at the site; a function or member that reads its own parameter needs an
     * empty row and the prop of its substitution, proved or assumed without resting on `Substitutive` (`counts`); so
-    * do the derived readers (`show`, a member a field serves).
+    * do the derived readers (`show`, a member a field serves). A law that stands for the substitution of its written
+    * order or of `==` must not rest on `Substitutive` either (`unaided`, by the law's qualified name).
     */
-  def unproved(s: TyperState, items: List[Tree], counts: Span => Boolean): List[Diagnostic] =
+  def unproved(s: TyperState, items: List[Tree], counts: Span => Boolean, unaided: String => Boolean)
+      : List[Diagnostic] =
     declared(s, items).flatMap { (data, at) =>
       val typeName = s.symbols(data).name
       val sites = ReadSites.of(s, items, data)
@@ -37,7 +39,7 @@ object Substitution:
         Reader(k, ss.head.owner, ss.exists(_.effects), ss.flatMap(_.param).distinct.sizeIs > 1)
       )
       val named = (through ++ derivedReaders(s, items, data)).distinctBy(_.key)
-      loose ++
+      circular(s, data, at, unaided) ++ loose ++
         named.flatMap(_.diagnostic(typeName, congruences(s, items, data), counts, at))
     }
 
@@ -65,6 +67,32 @@ object Substitution:
     * `Substitutive`, so that equal results say nothing.
     */
   final private case class Congruence(span: Span, compares: Option[String])
+
+  /** `E109` for each law that stands for the substitution of `data`'s `==` and, where it satisfies `PartialOrd`, of
+    * its written `lt`, `le` and `compare` ([[ReadSites]] reads them freely), and whose proof rests on `Substitutive`:
+    * the circle that a reader's prop may not close either (owner's answer of 2026-12-03).
+    */
+  private def circular(s: TyperState, data: SymbolId, at: Span, unaided: String => Boolean): List[Diagnostic] =
+    val name = s.symbols(data).name
+    val laws = standIns.filter(l => l.startsWith("Eq.") || has(s, data, "PartialOrd")).map(l => s"$name.$l")
+    laws.filterNot(unaided).map { law =>
+      val msg = s"$name is not Substitutive: the law $law, on which the substitution of its `==` or order rests, " +
+        "is proved through Substitutive"
+      Diagnostic(Severity.Error, DiagCode.E109, at, msg, Some("prove the law from the bodies of its members"))
+    }
+
+  /** The laws from which the substitution of `==` and of a written order follows. */
+  private[typer] val standIns = List(
+    "Eq.reflexive",
+    "Eq.symmetric",
+    "Eq.transitive",
+    "StrictPartialOrd.irreflexive",
+    "StrictPartialOrd.transitive",
+    "PartialOrd.nonStrict",
+    "PartialOrd.congruent",
+    "PartialOrd.congruentRight",
+    "Ord.consistent"
+  )
 
   /** The data types with a declared `eq` that a `satisfies Substitutive` of `items` names, with that block's span. */
   private def declared(s: TyperState, items: List[Tree]): List[(SymbolId, Span)] =

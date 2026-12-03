@@ -126,6 +126,33 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "an lt in a block of a program's capability stays a reader"
     )
 
+  test("a law that stands for the substitution of == or the order may not rest on Substitutive (unit test)"):
+    /** No program reaches the circle today (no law of a declared one is offered `Substitutive[T]`): the check is
+      * called with the prover's answer, whether a law rests on `Substitutive`, given by hand.
+      */
+    def flagged(code: String, aided: String => Boolean) =
+      val unit = compileCode(code + "fn main() -> () = ()\n")
+      val ds = Substitution.unproved(unit.typing.get, unit.items, _ => true, l => !aided(l))
+      (
+        unit.props.map(_.name).toSet,
+        ds.filter(_.message.contains("on which the substitution")).map(d => (d.code, d.message))
+      )
+    val (names, none) = flagged(ordered, _ => false)
+    assertEquals(none, Nil)
+    val laws = Substitution.standIns.map("R." + _)
+    assert(laws.filterNot(_ == "R.Ord.consistent").forall(names), (laws, names))
+    assertEquals(
+      flagged(ordered, _ == "R.PartialOrd.congruent")._2,
+      List((
+        DiagCode.E109,
+        "R is not Substitutive: the law R.PartialOrd.congruent, on which the substitution of its `==` or order " +
+          "rests, is proved through Substitutive"
+      ))
+    )
+    assertEquals(flagged(ordered, _ => true)._2.size, laws.size)
+    val strict = unordered + "R satisfies StrictPartialOrd:\n    fn lt(other: R) = self.n < other.n\n"
+    assertEquals(flagged(strict, _ => true)._2.size, 3, "lt is a reader there: Eq's laws alone stand in")
+
   test("item 4b: generic props resting on Substitutive[N] over <, <= and compare are proved"):
     val src = java.nio.file.Files.readString(
       java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", "substitutive_order.fixed")
