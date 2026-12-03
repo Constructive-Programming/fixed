@@ -1685,9 +1685,9 @@ run in both modes, four more compiled.
   `Boolean`; on a prelude data type every member, `eq` and the orders too, their laws then
   owed as on a program's data type.
 - Two written bodies for one member in two blocks are `E068` (checked by the coordinator).
-- Faults left, queued: a block whose default loses against another block's written body
-  still gets a `W113` that claims the member; a replaced static member (`u8.parse`,
-  `Boolean.yes`) is `B005`.
+- Faults left there, fixed since (below): a block whose default loses against another
+  block's written body still got a `W113` that claimed the member; a replaced static member
+  (`u8.parse`, `Boolean.yes`) was `B005`.
 - Decided since (item 13 above): the arithmetic of `Numeric` on a float restated by a
   program's capability is `E066`, as built here.
 - `inspect` and `trace` print a value's form, not its `show` (`spec/diagnostics.md` §4): a
@@ -1765,6 +1765,26 @@ CodeScene 10 on the touched Scala sources; one program built and run, one refuse
   tuple); an argument with unsolved type variables counts as reaching.
 - Found by the review, older, queued: a receiver that holds a struct literal gets no edge in
   the check of recursion; the builder is to show whether such a program compiles at all.
+
+### Built (2026-12-03, commit `8116165`): a program's static member runs
+
+Verified by the coordinator: `sbt check test` 1042 tests, 1028 pass, 0 fail, 14 skipped;
+CodeScene 10 on every touched Scala source; one program built and run in both modes.
+
+- A written `Self.fn` body, in a `satisfies` block or as a default of a program's capability,
+  is compiled and runs on a direct call on a primitive or on a data type without parameters
+  (every written `Self.fn` body was `B005` before, on any type). A replaced static member of
+  a primitive is `W113`: with `Self.fn yes -> Self = false` as a default and
+  `bool satisfies Yes`, `bool.yes()` prints `false` in both modes. The prover does not read
+  `bool.yes()` by a built-in meaning: props on it stay open (checked).
+- `W113` is reported only for the block whose body runs.
+- The `E066` of `Numeric` on a float cites item 13 in the spec.
+- Found by the review and fixed: a static and an instance member of one name stopped the
+  backend (one function name for both).
+- Not built, each `B005` and tested: a static member through a bound (`T.parse`), which was
+  so for the compiler's own members too; a static member on a generic data type; a static
+  member of a data type with an anonymous result (`-> is Result of (E, Self)`). A static
+  default that calls another static of its capability (`Self.fromN(9)`) is `T001`.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
