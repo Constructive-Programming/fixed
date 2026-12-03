@@ -1434,7 +1434,7 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     laws (the coordinator's reading of "emit a warning", agreed by the owner): it says that the primitive gets
     the capability in the whole program, that for a float the laws fail at NaN, and names
     `ordered()` and a wrapper `data` type. The choices not taken: a type error for such a
-    satisfaction (the coordinator's recommendation), and the state as built. Not built.
+    satisfaction (the coordinator's recommendation), and the state as built. Built (below).
 
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
@@ -1474,6 +1474,39 @@ Faults and limits found, sent back to the agent or kept for the owner:
 - Nothing ties `compare` to `<=` where both are written (`compare = Order.Less` beside a
   correct `le` proves every law). With the owner as a choice.
 - Witness first (the agent's question): kept as built.
+
+### Built (2026-12-03, commits `e80219b`, `02e402e`): a program's `Eq` or order on a float
+
+Item 10 of the list above. Verified by the coordinator: `sbt check test` 1015 tests, 1001
+pass, 0 fail, 14 skipped (8 GPU, 6 wasm); CodeScene 10 on every touched Scala source; six
+probes.
+
+- *The laws are owed.* `f64 satisfies Eq` without `assume` is three `E112`
+  (`f64.Eq.reflexive`, `symmetric`, `transitive`: "binder a of a type outside the fragment");
+  `f64 satisfies PartialOrd` is eight. With every law assumed the program compiles and the
+  lock says `assumed`. `f32` is the same, and so is a block of a program's capability that
+  extends `Eq`. No law of a primitive holds by construction: an unwritten `lt` or `le` of a
+  float is the IEEE one, so `nonStrict` and `consistent` are owed too.
+- *The warning* `W112`, one for each such block, whatever the state of its laws: "f64
+  satisfies Eq in the whole program, not only where this block is seen; IEEE comparison
+  breaks these laws at NaN, where an assumed one is false", with the hint that names
+  `x.ordered()` and a wrapper `data` type.
+- *What runs is what the laws describe* (found in review): `==`, `<` and `<=` on such a float
+  ran the IEEE comparison after specialisation, through tables and in the derived members of
+  a data type, and ignored the program's body. The program's `eq`, `lt` and `le` run on each
+  of these paths now (`modes/primitive_order`, with and without `--no-specialise`).
+- *`Substitutive` on a float is `E109`* (the builder's choice, kept by the coordinator):
+  `-0.0` and `0.0` are IEEE-equal while `1.0 / -0.0` and `1.0 / 0.0` differ, so the premise
+  would be false.
+- *A hole closed on the way:* a program's capability that writes `eq`, `lt`, `le` or
+  `compare` on an integer, `char`, `String` or `bool` slipped past `E066`; it is `E066` now.
+  In work: that check matches by name and is to match by the member's identity.
+- *A data type with a float field* derives its `Eq` from the program's members. No assumed
+  law of the float is a premise for it (`forall (a: W) -> a == a` stays `open`), today
+  because the prover does not model floats; the spec says so.
+- Open, with the owner (E12): once the program gives `f64` an `Eq`, the operator `==` on
+  float values is still `T010`, the literal `1.0 == 2.0` compiles, and a call through a bound
+  `N is Eq` works.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
