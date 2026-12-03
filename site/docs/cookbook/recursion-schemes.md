@@ -10,7 +10,10 @@ it is the error `T027`. A capability's default bodies may not recurse
 through `self` at all (`T028`). A member that a data type derives
 from its fields (`show`, `==`, the order) calls the member on each
 field, so `T.compare` written as `W.W(self) < W.W(other)`, with
-`data W: W(t: T)`, calls itself too.
+`data W: W(t: T)`, calls itself too. Wrapping a strict sub-value
+still descends: on a list's tail `t`, `W.W(t).show()` or
+`(t, t).show()` inside `show` is structural, but `(t, self).show()`
+is not.
 
 Every sample on this page compiles with the compiler at the head of
 `main`, except `countdown`, which shows the error. The `para` sample and the `factorial` sample come from

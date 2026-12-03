@@ -347,6 +347,26 @@ class TotalitySuite extends munit.FunSuite:
         "T satisfies StrictPartialOrd:\n    fn lt(other: T) -> bool = W.W(self) < W.W(other)"
     ).foreach(src => assert(!compileCode(src + "\n").diagnostics.exists(_.code == DiagCode.T027), src))
 
+  test("a derived call on a constructor or a tuple of strict sub-values descends; a mix is the cycle"):
+    val list = "data W of A:\n    W(a: A)\n\ndata L:\n    Nil\n    Cons(h: u8, t: L)\n\n" +
+      "L satisfies Show:\n    fn show -> String = match self:\n        L.Nil => \"n\"\n        L.Cons(h, t) => "
+    List("W.W(t).show()", "(t, t).show()", "W.W(W.W(t)).show()", "(W.W(t), h).show()").foreach(b =>
+      accepted(list + b + "\n")
+    )
+    List("(t, self).show()", "W.W(L.Cons(h, t)).show()", "L.Cons(h, t).show()", "W.W(self).show()").foreach(b =>
+      assertEquals(rejected(list + b + "\n").map(_.message), List("`L.show` calls itself"), b)
+    )
+    val ord = "data W of A:\n    W(a: A)\n\ndata L:\n    Nil\n    Cons(h: u8, t: L)\n\n" +
+      "L satisfies Ord:\n    fn compare(other: L) -> is Ordering = match self:\n        L.Nil => Order.Less\n" +
+      "        L.Cons(h, t) => match other:\n            L.Nil => Order.Greater\n            L.Cons(h2, t2) => if "
+    def typeErrors(cond: String) =
+      compileCode(ord + cond + ": Order.Less else: Order.Greater\n").diagnostics.filter(_.isError).map(_.code)
+        .filter(_.toString.startsWith("T"))
+    List("W.W(t) < W.W(t2)", "W.W(other) < W.W(t2)", "W.W(t2) > W.W(self)").foreach(c =>
+      assertEquals(typeErrors(c), Nil, c)
+    )
+    List("(t, t2) < (t2, t)", "W.W(self) > W.W(t2)").foreach(c => assertEquals(typeErrors(c), List(DiagCode.T027), c))
+
 object TotalitySuite:
 
   /** The T027 diagnostics of `source`, which has no other error. */

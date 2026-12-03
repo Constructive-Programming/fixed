@@ -135,13 +135,47 @@ object Totality:
         args: List[Tree],
         env: Env,
         call: Boolean = true,
-        table: Boolean = false
+        table: Boolean = false,
+        derived: Option[(Type, SymbolId)] = None
     ): Unit =
-      val descent = args.zipWithIndex.flatMap {
-        case (Trees.Ident(n, _), j) => env.get(n).collect { case Origin.Arg(i, true) => j -> i }
-        case _                      => None
-      }.toMap
+      val descent = args.zipWithIndex.flatMap((x, j) => strictOf(x, from, env, derived).map(j -> _)).toMap
       edges(from.node) = edges(from.node) :+ Edge(to, span, args, descent, call, table)
+
+    /** The parameter `x` is a strict sub-value of. Where a derived `member` reaches a body for `target` (`derived`),
+      * also a constructor or a tuple of a type that derives `member`, whose every argument a derived `member` runs
+      * `target`'s body on is one of the same parameter: the derived call descends as a direct call on those would.
+      */
+    private def strictOf(x: Tree, from: Code, env: Env, derived: Option[(Type, SymbolId)]): Option[Int] =
+      x match
+        case Trees.Ident(n, _) => env.get(n).collect { case Origin.Arg(i, true) => i }
+        case _                 =>
+          derived.flatMap { (target, member) =>
+            /** A value whose own body runs is no sub-value however it is built. */
+            val parts = x match
+              case _ if !s.typeOf(x).exists(inside(_, member).isDefined) => Nil
+              case Trees.TupleExpr(es, _)                                => es
+              case sc: Trees.StaticCall if constructor(from, sc)         => sc.args.getOrElse(Nil)
+              case _                                                     => Nil
+
+            /** An argument whose type is not known may reach the body. */
+            val reaching =
+              parts.filter(p => s.typeOf(p).forall(t => !settled(t) || through(t, member).contains(target)))
+            reaching.map(strictOf(_, from, env, derived)).distinct match
+              case List(i @ Some(_)) => i
+              case _                 => None
+          }
+
+    /** Whether `t` has no type variable the typer left unsolved. */
+    private def settled(t: Type): Boolean = t match
+      case _: Type.TypeVar | _: Type.AppliedVar => false
+      case other                                => other.children.forall(settled)
+
+    /** Whether `sc` builds a value of a data type in `from`'s scope: `W.W(a)`. */
+    private def constructor(from: Code, sc: Trees.StaticCall): Boolean =
+      dataType(symbols.scopeFor(from.prelude), sc.qualifier).exists {
+        case Type.TypeRef(d, _) => symbols.variantsOf(d).exists(_.name == sc.method)
+        case _                  => false
+      }
 
     /** The names pattern `p` binds when it matches a value of origin `of`: a binder inside a
       * variant, tuple or record pattern holds a strict sub-value of an argument, one at the top
@@ -217,9 +251,8 @@ object Totality:
     /** The types whose body for `member` a call of it on a value of type `t` runs: `t`, or, where `t` derives the member
       * from its fields (`show`, `==` and the order, Rule 7.4) and writes no body for it, those of its fields and a tuple's
       * elements, each type once: a call of a type's own member through a derived member of a type around it is a cycle
-      * as a direct one is.
-      * ponytail: a field's value is not a strict sub-value of an argument, so a structural recursion through a wrapper
-      * is T027; follow a constructor's arguments if a program needs it. At most [[around]] types are walked.
+      * as a direct one is, unless it descends on the constructor's arguments ([[strictOf]]). At most [[around]] types
+      * are walked.
       */
     private def through(t: Type, member: SymbolId): List[Type] =
       val walked = mutable.Set.empty[Type]
@@ -311,7 +344,7 @@ object Totality:
       def capMember(member: SymbolId, span: Span, args: List[Tree]): Unit =
         s.typeOf(args.head).toList.flatMap(through(_, member)).foreach { t =>
           if onSelf(c, t) then selfDefaults(c, member).foreach(edge(c, _, span, args, env, table = true))
-          else reached(t, member).foreach(edge(c, _, span, args, env))
+          else reached(t, member).foreach(edge(c, _, span, args, env, derived = Some(t -> member)))
         }
       t match
         case sc: Trees.StaticCall    => s.types.qualified(sc).fold(applied(t, Nil))(go)
