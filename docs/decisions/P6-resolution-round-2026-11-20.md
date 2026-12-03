@@ -1511,13 +1511,42 @@ probes.
   would be false.
 - *A hole closed on the way:* a program's capability that writes `eq`, `lt`, `le` or
   `compare` on an integer, `char`, `String` or `bool` slipped past `E066`; it is `E066` now.
-  In work: that check matches by name and is to match by the member's identity.
+  It matches by the member's identity since `f66e636` (below).
 - *A data type with a float field* derives its `Eq` from the program's members. No assumed
   law of the float is a premise for it (`forall (a: W) -> a == a` stays `open`), today
   because the prover does not model floats; the spec says so.
 - Decided since (item 11 above): once the program gives `f64` an `Eq`, the operator `==` on
   float values is legal; as built here it is still `T010`, while the literal `1.0 == 2.0`
   compiles and a call through a bound `N is Eq` works.
+
+### Built (2026-12-03, commits `f66e636`, `4e082ef`): the ordered members by identity
+
+Follow-ups of item 10, found by the builder's reviews. Verified by the coordinator:
+`sbt check test` 1020 tests, 1006 pass, 0 fail, 14 skipped; CodeScene 10 on every touched
+Scala source; seven probes.
+
+- `E066` for a restated `eq`, `lt`, `le` or `compare` on an integer, `char`, `String` or
+  `bool` matches by the member's identity (Rule 6.2.a): a program capability's own unrelated
+  `compare` on `u8` compiles. `String` was missing from the check and is in it now.
+- A float's block that reaches `Substitutive` is `E109` alone, without `W112`.
+- One list, `MemberTables.orderedBodies`, says which of `Eq.eq`, `lt`, `le`, `compare` a
+  satisfaction gives a body, by identity, a program capability's default included; the
+  declared orders, the `E066` check and the declared `Eq` all read it. A capability's own
+  `compare` or `eq` on a data type declares nothing: the type keeps its derived `==`, order
+  and `Substitutive`.
+- A default body of a program's capability that restates one of the four: `E066` at the
+  satisfaction on an integer, `char`, `String`, `bool` ("the default of `MyEq.eq` would
+  restate its `eq`"); on a float it counts as written (laws owed, `W112`); on a data type it
+  is the type's declared `Eq` or order.
+- Found on the way, older than this work, not fixed here: the backend compiles no default
+  body of a capability (`cap Tagged: fn tag() -> u8 = 7`, called on a data type, is `B005`),
+  although Rule 6.1 has them. Until it does, a satisfaction whose comparison comes from such
+  a default is `B005` at build time rather than a silent IEEE or derived comparison. Queued
+  as a fault.
+- Known limit, unchanged: the laws of a written `Ord.compare` in a block of a program's
+  capability that extends `Ord` are `E112`, where the same `compare` in a block of `Ord`
+  itself proves all seven; the prover reads the unwritten `lt` and `le` only in blocks of
+  the prelude's capabilities. Queued.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
