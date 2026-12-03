@@ -1764,8 +1764,8 @@ CodeScene 10 on the touched Scala sources; one program built and run, one refuse
   `(t, h) == (t2, h2)` compiles and runs (`true`, `false`). A mix stays `T027`
   (`(t, self) == (t, other)`, `W.W(L.Cons(h, t))`, sub-values of two parameters in one
   tuple); an argument with unsolved type variables counts as reaching.
-- Found by the review, older, queued: a receiver that holds a struct literal gets no edge in
-  the check of recursion; the builder is to show whether such a program compiles at all.
+- Found by the review, older, fixed since (`b36dc32`, below): a receiver that holds a struct
+  literal got no edge in the check of recursion.
 
 ### Built (2026-12-03, commit `8116165`): a program's static member runs
 
@@ -1818,6 +1818,24 @@ lines built and run, the same output in both modes.
   clause a type parameter. The `T010` for `cap K of A extends Pick` hints
   `extends Pick of A`.
 - The `require` in `EmitLLVM.direct` stays; no program found reaches it.
+
+### Built (2026-12-03, commit `b36dc32`): a cycle through a struct literal is seen
+
+Verified by the coordinator: `sbt check test` 1046 tests, 1032 pass, 0 fail, 14 skipped;
+CodeScene 10 on the touched Scala sources; three probes.
+
+- A struct literal is only `warning[T005]` in the typer (not typed yet), so the check stage
+  accepted `W { a: self }.show()` inside `L.show`, a cycle (a build stopped later at
+  `B005`). The check of recursion reads a struct literal as its constructor, its fields as
+  the parts; a value it cannot read (one that holds a struct literal, or left untyped or
+  `Never`) counts as reaching the body, and a call on it has edges to every body of the
+  member. `W { a: self }.show()` and `W { a: other } == W { a: self }` are `T027`;
+  `W { a: t }.show()` passes the check.
+- Four more holes of the kind found by the builder's review and closed: a `let` bound to a
+  literal, a call inside a literal's field, a part typed `Never` in a tuple, a member that
+  is not derived called on a literal.
+- Over-approximation, the builder's choice, kept: `let w = W { a: t }` then `w.show()` is
+  `T027`; no such program can be built today (`B005`).
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
