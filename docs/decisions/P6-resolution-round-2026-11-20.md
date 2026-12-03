@@ -1559,8 +1559,8 @@ Scala source; seven probes.
 - Found on the way, older than this work, not fixed here: the backend compiles no default
   body of a capability (`cap Tagged: fn tag() -> u8 = 7`, called on a data type, is `B005`),
   although Rule 6.1 has them. Until it does, a satisfaction whose comparison comes from such
-  a default is `B005` at build time rather than a silent IEEE or derived comparison. Queued
-  as a fault.
+  a default is `B005` at build time rather than a silent IEEE or derived comparison. Fixed
+  since (below).
 - Known limit, unchanged: the laws of a written `Ord.compare` in a block of a program's
   capability that extends `Ord` are `E112`, where the same `compare` in a block of `Ord`
   itself proves all seven; the prover reads the unwritten `lt` and `le` only in blocks of
@@ -1587,6 +1587,26 @@ pass, 0 fail, 14 skipped; CodeScene 10 on every touched Scala source; four probe
   `open`. Prover version `+15`.
 - Unchanged: a float literal pattern stays `E098`; a `match` guard is type-checked only, the
   backend refuses guards (`B005`).
+
+### Built (2026-12-03, commit `a461a68` on the builder's branch): default bodies in the backend
+
+A fault against Rule 6.1, found during item 10's follow-ups. Verified by the coordinator:
+`sbt check test` 1026 tests, 1012 pass, 0 fail, 14 skipped; CodeScene 10 on the touched Scala
+sources; five builds through `compile ... -o`, one in both modes.
+
+- The backend compiles a capability's default bodies (`Satisfied.defaultBodies`): a member a
+  satisfaction does not write runs the default with `Self` the satisfying type, on a data
+  type and on a primitive, directly and through a bound (specialised and through tables), a
+  default that calls a written member or another default, a default reached through
+  `extends`, a default of a generic capability. A body written for the member in any block
+  of the type replaces the default.
+- The `B005` for a comparison that comes from a default is gone: a default `eq`, `lt`, `le`
+  or `compare` runs on the operators, through bounds and inside a derived `==` over a field
+  (`modes/default_orders`, `modes/default_float_order`).
+- Left as `B005`, queued as a fault: a default body that uses `Part` (the typer leaves its
+  variable unsolved).
+- It brought item 12 above to light (a program's default that replaces a built-in member of
+  a primitive).
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
