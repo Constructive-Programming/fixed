@@ -1885,6 +1885,17 @@ touched Scala sources; one program built and run, the same in both modes.
   `is Result of (ParseError, i8)` is `T002` ("got Parsed of ?1"); on a call's result it
   works.
 
+### Built (2026-12-03, commit `9a8a6ea`): a decimal's static member through a bound
+
+Verified by the coordinator: `sbt check test` 1053 tests, 1039 pass, 0 fail, 14 skipped;
+CodeScene 10 on the touched Scala source; one program built and run, the same in both modes.
+
+- `D.parse(s)`, `D.fromI64(n)`, `D.fromU64(n)`, `D.fromF64(v)` with `D is Decimal + Show`
+  run in both modes, through a generic caller of a generic caller too (it was `B005`): the
+  backend reads the type the typer recorded for the qualifier, not only its name.
+- Not tested: a program's own type with a written `Decimal` satisfaction through the same
+  bound (traced as safe by the builder's review).
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
