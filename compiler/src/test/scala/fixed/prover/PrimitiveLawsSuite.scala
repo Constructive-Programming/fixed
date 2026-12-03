@@ -208,12 +208,9 @@ class PrimitiveLawsSuite extends munit.FunSuite:
     )
     val assumed = compileCode(assuming(float, List("reflexive", "symmetric", "transitive")))
     assertEquals(assumed.diagnostics.map(_.code), List(DiagCode.W112))
-    assertEquals(
-      backendProblems(assumed),
-      List("the default of MyEq.eq as f64's `eq` is not supported by the backend yet")
-    )
+    assertEquals(backendProblems(assumed), Nil, "the default runs (modes/default_orders)")
 
-  test("a data type's eq by a program capability's default: declared, its laws owed, B005 in the backend"):
+  test("a data type's eq by a program capability's default: declared, its laws owed, built"):
     val code = "A satisfies MyEq:\n    fn tag = 0\n\ncap MyEq extends Eq:\n    fn tag -> u8\n" +
       "    fn eq(other: Self) -> bool = true\ndata A:\n    A(n: u8)\nfn main() -> bool = A.A(1) == A.A(2)\n"
     val open = compileCode(code).diagnostics
@@ -221,7 +218,7 @@ class PrimitiveLawsSuite extends munit.FunSuite:
     assert(open.head.message.startsWith("the prover does not show that `A.Eq.reflexive` holds"), open.head)
     val unit = compileCode(assuming(code, List("reflexive", "symmetric", "transitive")))
     assertEquals(unit.diagnostics, Nil)
-    assertEquals(backendProblems(unit), List("the default of MyEq.eq as A's `eq` is not supported by the backend yet"))
+    assertEquals(backendProblems(unit), Nil, "the default runs (modes/default_orders)")
     val ord = code.replace(
       "fn main() -> bool = A.A(1) == A.A(2)",
       "fn lo(a: N is Ord, b: N) -> bool = a < b\n" +
@@ -236,10 +233,10 @@ class PrimitiveLawsSuite extends munit.FunSuite:
     assertEquals(
       backendProblems(compileCode(assuming(elsewhere, List("reflexive", "symmetric", "transitive")))),
       Nil,
-      "a body written in another block of A is what runs: no B005"
+      "a body written in another block of A replaces the default"
     )
 
-  test("a data type's compare by a program capability's default declares its order: laws owed, B005"):
+  test("a data type's compare by a program capability's default declares its order: laws owed"):
     val code = "A satisfies MyOrd:\n    fn tag = 0\n\ncap MyOrd extends Ord:\n    fn tag -> u8\n" +
       "    fn compare(other: Self) -> is Ordering = Order.Equal\ndata A:\n    A(n: u8)\nfn main() -> () = ()\n"
     assert(compileCode(code).props.exists(_.name == "A.Ord.total"), "A's order laws are owed")

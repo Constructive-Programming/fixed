@@ -147,7 +147,6 @@ final class Lower(
     if !decls.contains("main") then Left(List(problem(DiagCode.B003, Span.NoSpan, "no `main` function")))
     else
       twoInstantiations()
-      defaultOrders()
       val _ = instance("main")(function(decls("main"), Scope(Map.empty, Map.empty, Map.empty), "main", Nil))
       if fusion then fuse()
       fns.values.foreach(refMapLimit)

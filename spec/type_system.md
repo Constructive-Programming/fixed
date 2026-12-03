@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.5.19
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
-**Last revised:** 2026-12-01
+**Last revised:** 2026-12-03
+
+**Changes from v0.5.18, third part.** Rule 6.1: the backend compiles a capability's default bodies (*as built*).
 
 **Changes from v0.5.18, second part.** §4.3, Rule 5.1.3: `<` and `>` are members of `StrictPartialOrd`, `<=` and `>=` of `PartialOrd` (`spec/stdlib.md` §4.8, three tiers); `T is StrictPartialOrd` is the bound `<` needs.
 
@@ -538,6 +540,8 @@ cap Optional:
 ```
 
 **Rule 6.1 (Default method bodies / extension methods).** A cap method's optional body acts as both a *default implementation* — used when the satisfying type does not provide its own — and an *extension method*: every type satisfying the cap automatically gets the method as a callable, even without writing one in `satisfies`. Bodies may use `self` (the receiver value, lowercase — see Rule 5.4.c), `Self` (the receiver's type), `Part`, and other in-scope cap members (including the cap's `Self.fn` constructor *requirements* and abstract method *requirements*, which are guaranteed to be provided by the satisfying type).
+
+*As built:* the backend compiles a default body once per satisfying type, with `Self` that type and the capability's parameters at the arguments the satisfaction gives it, through `extends` too; a member a satisfaction of the type writes, in any of its blocks, replaces the default. It runs on a data type and on a primitive, called directly and through a bound, specialised and through a table (`modes/default_bodies`). Not built: a default that uses `Part`, which the typer leaves unsolved in it (`B005` on a type variable).
 
 #### 6.1.1 Default body typing (Rule 6.1.1) — resolves X5
 

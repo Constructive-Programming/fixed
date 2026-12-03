@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type, render}
-import fixed.typer.{MemberTables, Members, Merges, TyperPhase}
+import fixed.typer.{Members, Merges, TyperPhase}
 import fixed.util.{DiagCode, Span}
 
 /** The method bodies of `satisfies` declarations (`spec/type_system.md` §8.3), lowered as functions
@@ -48,14 +48,16 @@ private[backend] trait Satisfied extends Generated:
     unit.tree.toList.flatMap { case Trees.CompilationUnit(items, _) => items; case _ => Nil }
 
   /** A typed `satisfies` method body, the member it was written for, its capability's arguments as
-    * declared, and whether it is the prelude's.
+    * declared, and whether it is the prelude's; or the default body of a capability's member (Rule 6.1), typed with
+    * `Self` the capability's own bound, at the arguments the satisfaction gives that capability.
     */
   private case class Body(
       member: SymbolId,
       cap: SymbolId,
       capArgs: List[Type],
-      fn: Trees.InstanceMethod,
-      prelude: Boolean
+      fn: Trees.FnLike,
+      prelude: Boolean,
+      default: Boolean = false
   )
 
   /** The bodies by satisfying type (a data type at no arguments, or a scalar type) and the
@@ -67,7 +69,7 @@ private[backend] trait Satisfied extends Generated:
   private lazy val satisfactionBodies: Map[(Type, SymbolId), Body] =
     val own = unitItems
     val prelude = TyperPhase.preludeSatisfactions
-    (for
+    val written = (for
       typing <- unit.typing.toList
       case d @ Trees.SatisfiesDecl(typeName, Trees.CapRef(capName, _, _), methods, _) <- prelude ++ own
       fromPrelude = prelude.exists(_ eq d)
@@ -80,6 +82,35 @@ private[backend] trait Satisfied extends Generated:
       entry <- typing.members.definedBy(cap, SymKind.Method, fn.name).take(1)
     yield (self, unit.identity(entry.member.id)) ->
       Body(entry.member.id, cap, capArgs.getOrElse(Nil), fn, fromPrelude)).groupMapReduce(_._1)(_._2)(preferred)
+    defaultBodies ++ written
+
+  /** The default bodies of the program's capabilities (Rule 6.1), by member: no prelude capability has one. */
+  private lazy val defaults: Map[SymbolId, Trees.FnLike] =
+    (for
+      case d: Trees.CapDecl <- unitItems
+      cap <- symbols.scope.get(d.name).filter(symbols(_).kind == SymKind.Cap).toList
+      case fn: Trees.InstanceMethod <- d.body if fn.body.isDefined
+      m <- symbols.membersOf(cap).find(m => m.kind == SymKind.Method && m.name == fn.name)
+    yield m.id -> fn).toMap
+
+  /** For each program's satisfaction, the default of each member its capability reaches, at the arguments that
+    * capability has there; a written body of the same member, in any block of the type, replaces it.
+    */
+  private def defaultBodies: Map[(Type, SymbolId), Body] =
+    (for
+      typing <- unit.typing.toList
+      case d: Trees.SatisfiesDecl <- unitItems
+      self = Merges.named(symbols, d.typeName)
+      if dataOf(self).isDefined || Scalars.scalar(self).isDefined
+      cap <- Merges.capOf(typing, d).toList
+      args = symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as) => as }.getOrElse(Nil)
+      outer = symbols.typeParamsOf(cap).zip(args).toMap
+      (c, w) <- Tables.reachedWith(symbols, cap)
+      m <- symbols.membersOf(c)
+      fn <- defaults.get(m.id)
+    yield (self, unit.identity(m.id)) ->
+      Body(m.id, c, w.fold(args)(_.map(_.substituted(outer))), fn, prelude = false, default = true))
+      .groupMapReduce(_._1)(_._2)(preferred)
 
   /** Of two bodies for one member and type: a program's over the prelude's, then the one [[satisfactionBodies]] says. */
   private def preferred(a: Body, b: Body): Body =
@@ -110,22 +141,6 @@ private[backend] trait Satisfied extends Generated:
           )
         }
     }
-
-  /** `B005` at a program's satisfaction whose `eq`, `lt`, `le` or `compare` is a default of a program's capability
-    * that no satisfaction of the type writes (`spec/stdlib.md` Rule S4.8.a): `==` and the order would not run it, since
-    * the backend compiles no capability's default body yet.
-    */
-  protected def defaultOrders(): Unit =
-    for
-      typing <- unit.typing.toList
-      d <- unitItems.collect { case d: Trees.SatisfiesDecl => d }
-      cap <- Merges.capOf(typing, d).toList
-      case (m, Some(from)) <- MemberTables.orderedBodies(symbols, typing.members, cap, d)
-      if !satisfactionBodies.contains((Merges.named(symbols, d.typeName), m.id))
-    do
-      val msg = s"the default of ${symbols(from.owner).name}.${from.name} as ${d.typeName}'s `${m.name}` is not " +
-        "supported by the backend yet: a capability's default bodies are not compiled"
-      problems += problem(DiagCode.B005, d.span, msg)
 
   /** The body of `member` for the satisfying type `head`: by the member's identity, so that a body
     * written for a member that a child capability restates serves both (`spec/type_system.md` Rule 6.2.c).
@@ -390,6 +405,16 @@ private[backend] trait Satisfied extends Generated:
   /** Zero as the type of [[stringOrder]]'s result. */
   protected val zeroOrder: Atom = Atom.IntC(0, CType.Int(32, signed = true))
 
+  /** A default body's scope beside `sigma`: the capability's parameters at the arguments the satisfaction gives them,
+    * and the capability's own bound, the `Self` the body was typed with, as the satisfying type `at`.
+    */
+  private def defaultScope(b: Body, sigma: Map[SymbolId, Type], at: Type): (Map[SymbolId, Type], Map[Type, Type]) =
+    if !b.default then (Map.empty, Map.empty)
+    else
+      val params = symbols.typeParamsOf(b.cap)
+      val self = Type.IsBound(List(Type.CapRef(b.cap, params.map(Type.TypeRef(_, Nil)))))
+      (params.zip(b.capArgs.map(_.substituted(sigma))).toMap, Map(self -> at))
+
   /** The function of the `satisfies` body that defines capability member `member` for satisfying
     * type `head` (a data type at no arguments, or a scalar type), built at the data type's
     * arguments `args` and at `types`, one per type parameter of the member's own: it takes the
@@ -420,6 +445,8 @@ private[backend] trait Satisfied extends Generated:
         val (declared, ret) = TypeOps.signature(Members.instantiate(unit.typing.get, m.info, sub)._2)
         val params = Param("self", fn.span, self) :: fn.params.zip(declared).map((p, t) => Param(p.name, p.span, t))
         val sig = Signature(bodyHidden(args ++ rs.map(_._2)), params, ret)
-        inPrelude.withValue(b.prelude)(code(name, sig, fn, Scope(Map.empty, ownIds.zip(args).toMap ++ rs, Map.empty)))
+        val sigma = ownIds.zip(args).toMap ++ rs
+        val (caps, bounds) = defaultScope(b, sigma, at)
+        inPrelude.withValue(b.prelude)(code(name, sig, fn, Scope(Map.empty, sigma ++ caps, bounds)))
       }
     }

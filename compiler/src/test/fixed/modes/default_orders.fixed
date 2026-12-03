@@ -1,0 +1,76 @@
+// A program's capability whose default is `eq` or `compare` (spec/stdlib.md Rule S4.8.a): `==`, `<`, `<=` and
+// `compare` on a data type and on a float run the default, directly, through a bound and in a derived `==`; a body
+// of the member written in another block of the type replaces the default (`W`).
+use std.io.Console
+
+cap Keyed extends Eq:
+    fn key -> u8
+    fn eq(other: Self) -> bool = self.key() == other.key()
+
+cap Ranked extends Ord:
+    fn rank -> u8
+    fn compare(other: Self) -> is Ordering = if self.rank() < other.rank(): Order.Less else: if self.rank() == other.rank(): Order.Equal else: Order.Greater
+
+data A:
+    A(n: u8, k: u8)
+
+A satisfies Keyed:
+    fn key = self.k
+    assume prop reflexive
+    assume prop symmetric
+    assume prop transitive
+
+data W:
+    W(n: u8)
+
+W satisfies Keyed:
+    fn key = 0
+
+W satisfies Eq:
+    fn eq(other: W) -> bool = self.n == other.n
+
+data HA:
+    HA(a: A)
+
+data R:
+    R(n: u8)
+
+R satisfies Ranked:
+    fn rank = 10 - (self.n % 10)
+    assume prop irreflexive
+    assume prop StrictPartialOrd.transitive
+    assume prop nonStrict
+    assume prop total
+    assume prop consistent
+
+f64 satisfies Keyed:
+    fn key = if self.isNaN(): 0 else: 1
+    assume prop reflexive
+    assume prop symmetric
+    assume prop transitive
+
+fn same(a: N is Eq, b: N) -> bool = a == b
+
+fn less(a: N is Ord, b: N) -> bool = a < b
+
+fn atMost(a: N is Ord, b: N) -> bool = a <= b
+
+fn cmp(a: N is Ord, b: N) -> Order = a.compare(b)
+
+fn main() -> () with Console =
+    let nan = 0.0 / 0.0
+    Console.printLine((A.A(1, 5) == A.A(2, 5)).show())
+    Console.printLine(same(A.A(1, 5), A.A(2, 5)).show())
+    Console.printLine((A.A(1, 5) != A.A(2, 6)).show())
+    Console.printLine((HA.HA(A.A(1, 5)) == HA.HA(A.A(2, 5))).show())
+    Console.printLine((R.R(1) < R.R(2)).show())
+    Console.printLine(less(R.R(1), R.R(2)).show())
+    Console.printLine((R.R(2) <= R.R(1)).show())
+    Console.printLine(atMost(R.R(2), R.R(1)).show())
+    Console.printLine(cmp(R.R(2), R.R(1)).fold(() -> "Less", () -> "Equal", () -> "Greater"))
+    Console.printLine((nan == nan).show())
+    Console.printLine((1.0 == 2.0).show())
+    Console.printLine(same(1.0, 2.0).show())
+    Console.printLine(same(nan, 3.0).show())
+    Console.printLine((W.W(1) == W.W(2)).show())
+    Console.printLine(same(W.W(1), W.W(2)).show())

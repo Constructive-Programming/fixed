@@ -1,0 +1,81 @@
+// A capability's default bodies (spec/type_system.md Rule 6.1): on a data type and on a primitive, called
+// directly and through a bound, a default calling a written member and another default (or the body a satisfaction
+// writes for it), through `extends`, of a generic capability reached directly and by `extends`, and with a type
+// parameter of its own.
+use std.io.Console
+
+cap Tagged:
+    fn tag -> u8
+    fn base -> u8 = 7
+    fn twice -> u8 = if self.tag() == 0: self.base() else: self.tag()
+
+cap Holder of A:
+    fn get(a: A) -> A = a
+
+cap Pass:
+    fn pass(x: B) -> B = x
+    fn label -> String = "pass"
+
+cap Boxed of X extends Holder of X:
+    fn unit -> u8
+
+cap Sub extends Tagged:
+    fn sub -> u8
+
+data T:
+    T(n: u8)
+
+T satisfies Sub:
+    fn tag = self.n
+    fn sub = 1
+
+u8 satisfies Tagged:
+    fn tag = self
+
+T satisfies Holder of String
+
+data U:
+    U(n: u8)
+
+U satisfies Boxed of String:
+    fn unit = 0
+
+data V:
+    V(n: u8)
+
+V satisfies Sub:
+    fn tag = 0
+    fn sub = 1
+    fn base = 9
+
+fn hold(h: N is Holder of String) -> String = h.get("bound")
+
+fn zero() -> u8 = 0
+
+T satisfies Pass
+
+i64 satisfies Pass
+
+fn named(a: N is Pass) -> String = a.label()
+
+fn viaBound(x: N is Tagged) -> u8 = x.twice()
+
+fn five() -> u8 = 5
+
+fn main() -> () with Console =
+    Console.printLine(T.T(1).base().show())
+    Console.printLine(T.T(2).twice().show())
+    Console.printLine(viaBound(T.T(3)).show())
+    Console.printLine(five().twice().show())
+    Console.printLine(viaBound(five()).show())
+    Console.printLine(T.T(1).get("held"))
+    Console.printLine(T.T(0).twice().show())
+    Console.printLine(viaBound(T.T(0)).show())
+    Console.printLine(zero().twice().show())
+    Console.printLine(U.U(0).get("via extends"))
+    Console.printLine(hold(T.T(1)))
+    Console.printLine(V.V(0).twice().show())
+    Console.printLine(viaBound(V.V(0)).show())
+    Console.printLine(T.T(1).pass(42).show())
+    Console.printLine(named(T.T(1)))
+    Console.printLine(named(7))

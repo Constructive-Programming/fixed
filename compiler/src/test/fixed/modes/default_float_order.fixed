@@ -1,0 +1,33 @@
+// A program's capability whose defaults are `lt` and `le` (spec/stdlib.md Rule S4.8.a) on a float: `<` and
+// `<=`, `>` and `>=`, directly and through a bound, run them; the order is reversed.
+use std.io.Console
+
+cap Rev extends PartialOrd:
+    fn mark -> u8
+    fn lt(other: Self) -> bool = other.mark() < self.mark()
+    fn le(other: Self) -> bool = other.mark() <= self.mark()
+
+f64 satisfies Rev:
+    fn mark = if self.isNaN(): 0 else: if self.ieeeLt(1.5): 1 else: 2
+    fn eq(other: f64) -> bool = self.mark() == other.mark()
+    assume prop reflexive
+    assume prop symmetric
+    assume prop Eq.transitive
+    assume prop irreflexive
+    assume prop StrictPartialOrd.transitive
+    assume prop nonStrict
+    assume prop congruent
+    assume prop congruentRight
+
+fn atMost(a: N is PartialOrd, b: N) -> bool = a <= b
+
+fn below(a: N is PartialOrd, b: N) -> bool = a < b
+
+fn main() -> () with Console =
+    Console.printLine((1.0 < 2.0).show())
+    Console.printLine((2.0 < 1.0).show())
+    Console.printLine((1.0 <= 2.0).show())
+    Console.printLine(atMost(2.0, 1.0).show())
+    Console.printLine(below(2.0, 1.0).show())
+    Console.printLine((1.0 > 2.0).show())
+    Console.printLine((2.0 >= 1.0).show())
