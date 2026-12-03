@@ -311,7 +311,31 @@ object Satisfaction:
     * applies both).
     */
   def derived(s: TyperState, t: Type.TypeRef, cap: SymbolId, assumed: Set[SymbolId]): Boolean =
+    val key = (s.unifier.zonk(t), cap, assumed)
+    answers.value match
+      case _ if !Members.settled(key._1) => derivedOnce(s, t, key)
+      case Some(known)                   =>
+        known.getOrElse(
+          key, {
+            val answer = derivedOnce(s, t, key)
+            known(key) = answer
+            answer
+          }
+        )
+      case None =>
+        answers.withValue(Some(scala.collection.mutable.Map.empty))(derived(s, t, cap, assumed))
+
+  /** The answers of [[derived]] within one check, by type, capability and assumptions: a type reached by several paths
+    * (two fields of one type, nested) is decided once, so the walk is linear in the types. A type with a variable left
+    * open is decided each time: the variable's bounds are another state's.
+    */
+  private val answers = scala.util.DynamicVariable[Option[scala.collection.mutable.Map[Derivation, Boolean]]](None)
+
+  private type Derivation = (Type, SymbolId, Set[SymbolId])
+
+  private def derivedOnce(s: TyperState, t: Type.TypeRef, key: Derivation): Boolean =
     val Type.TypeRef(data, args) = t
+    val (_, cap, assumed) = key
     val capName = s.symbols.preludeName(cap)
     lazy val variants = s.symbols.variantsOf(data).toList
     capName match

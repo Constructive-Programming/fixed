@@ -159,16 +159,11 @@ object Totality:
 
             /** An argument whose type is not known may reach the body. */
             val reaching =
-              parts.filter(p => s.typeOf(p).forall(t => !settled(t) || through(t, member).contains(target)))
+              parts.filter(p => s.typeOf(p).forall(t => !Members.settled(t) || through(t, member).contains(target)))
             reaching.map(strictOf(_, from, env, derived)).distinct match
               case List(i @ Some(_)) => i
               case _                 => None
           }
-
-    /** Whether `t` has no type variable the typer left unsolved. */
-    private def settled(t: Type): Boolean = t match
-      case _: Type.TypeVar | _: Type.AppliedVar => false
-      case other                                => other.children.forall(settled)
 
     /** Whether `sc` builds a value of a data type in `from`'s scope: `W.W(a)`. */
     private def constructor(from: Code, sc: Trees.StaticCall): Boolean =

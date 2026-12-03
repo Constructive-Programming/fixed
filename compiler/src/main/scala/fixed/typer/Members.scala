@@ -390,6 +390,11 @@ object Members:
     if of.size != args.size || of.forall(_.kind == SymKind.TypeParam) then args
     else of.zip(args).collect { case (m, a) if m.kind == SymKind.TypeParam => a }
 
+  /** Whether `t` has no type variable the typer left unsolved. */
+  def settled(t: Type): Boolean = t match
+    case _: Type.TypeVar | _: Type.AppliedVar => false
+    case other                                => other.children.forall(settled)
+
   /** The static members named `method` of the capabilities type `t` satisfies. */
   def statics(s: TyperState, t: Type, method: String): List[SymbolId] =
     expandAliases(s.symbols, s.symbols.satisfactionsOf(t)).collect { case Type.CapRef(cap, _) =>

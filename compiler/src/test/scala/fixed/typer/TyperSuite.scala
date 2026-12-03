@@ -475,6 +475,26 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       Nil
     )
 
+  test("Rule 7.4: a type reached by several paths is derived once: two fields of one type, 26 deep, type at once"):
+    val levels = (1 to 26).map(i => s"data A$i:\n    A$i(a: A${i - 1}, b: A${i - 1})\n").mkString
+    val uses =
+      "fn f(a: A26) -> bool = a == a\nfn g(a: A26, b: A26) -> bool = a < b\nfn h(a: A26) -> String = a.show()\n"
+    val start = System.nanoTime()
+    assertEquals(typedUnit("data A0:\n    A0(n: u8)\n" + levels + uses).diags.filter(_.isError), Nil)
+    val seconds = (System.nanoTime() - start) / 1e9
+    assert(seconds < 10, s"$seconds s: each path walked again is 2^26 walks, 38 s before")
+    def lacking(a0: String) = typedUnit(a0 + levels + uses).diags.filter(_.isError).map(_.code)
+    val three = List(DiagCode.T010, DiagCode.T010, DiagCode.T010)
+    assertEquals(lacking("data A0:\n    A0(f: u8 -> u8)\n"), three, "the answer is unchanged where a field lacks it")
+    assertEquals(lacking("data A0:\n    Yes(n: u8)\n    No(f: u8 -> u8)\n"), three, "a variant after one that holds")
+    val open = "data Box of T:\n    Box(v: T)\n\ndata Tag of T:\n    Tag\n\n" +
+      "data W:\n    A(x: Box of N, a: N is Show)\n    B(y: Box of M, z: Tag of (M is Eq))\n\nfn h(w: W) -> String = w.show()\n"
+    assertEquals(
+      typedUnit(open).diags.filter(_.isError).map(_.code),
+      List(DiagCode.T010),
+      "a variable is not remembered"
+    )
+
   test("Clone is derived on request: only a data type that declares `satisfies Clone` has it"):
     val p = "data P:\n    P(a: u64)\n"
     val bare = typedUnit(p + "fn f(x: P) -> P = x.clone()\n").diags
