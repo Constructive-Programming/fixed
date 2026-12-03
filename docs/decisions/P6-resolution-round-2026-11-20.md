@@ -1684,6 +1684,32 @@ run in both modes, four more compiled.
 - `inspect` and `trace` print a value's form, not its `show` (`spec/diagnostics.md` §4): a
   replaced `show` does not change them, and the spec says so.
 
+### Built (2026-12-03, commit `17b92b3`): a cycle through a derived member is a cycle
+
+A fault found by the review of the prover item. Verified by the coordinator:
+`sbt check test` 1033 tests, 1019 pass, 0 fail, 14 skipped; CodeScene 10 on the touched Scala
+sources; three probes.
+
+- `T satisfies Ord` with `compare` written as `W.W(self) < W.W(other)` (`data W: W(t: T)`)
+  compiled, proved two props from the circular pair of definitions and overflowed the stack
+  at run time. The check of recursion now follows a derived member (`show`, `==`, `!=`, the
+  order) through the field types, and a tuple's through its elements, to the bodies those
+  types give: `T027` ("`T.compare` calls itself"; the same for `eq` and `show`), `T028` in
+  a default body. A type that writes the member stops the walk. Nothing reaches the prover.
+- Accepted as before (checked): a tuple of fields of other types, and the direct recursion
+  on a tail (`t == t2`).
+- Rejected by this commit although it terminates and compiled before: a recursion on strict
+  sub-values through a wrapper or a tuple (`W.W(t) == W.W(t2)`). The builder marked it as its
+  choice; the coordinator decided the other way (a program that compiled must not break):
+  queued as the next commit.
+- No false proof from the prover's sort for a capability's type parameter shared by name
+  (asked after the same review): a premise is instantiated only at ground terms of its sort
+  and a default's values of the parameter have none. Closed without a change; the related
+  incompleteness (`Box satisfies K of u8` reads `self.k()` at `A`, laws `E112`) goes with
+  the `Part` item.
+- Found, older, queued: `Satisfaction.derived` takes exponential time on a data type with
+  two fields of one type nested deep (38 s to type `a == a`).
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
