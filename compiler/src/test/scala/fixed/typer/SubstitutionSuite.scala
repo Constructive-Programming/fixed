@@ -232,7 +232,12 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
     val two = "data T:\n    T(x: u8)\nT satisfies Eq:\n    fn eq(other: T) = self.x == other.x\n" +
       "T satisfies PartialOrd:\n    fn eq(other: T) = true\n    fn lt(other: T) = false\n    fn le(other: T) = true\n" +
       "    assume prop eq == Eq.eq\n"
-    List(own, two).foreach(c => assertEquals(statuses(c + uses)("Uses.all")._1, PropStatus.Open, c))
+    assertEquals(statuses(two + uses)("Uses.all")._1, PropStatus.Open)
+    assertEquals(
+      statuses(own + uses)("Uses.all")._1,
+      PropStatus.Failed,
+      "Foo's own eq is not Eq.eq: T's == stays the derived one, and T(0) == T(1) is false"
+    )
 
   test("item 6: a constructor pattern with a literal field against a declared Eq is W063, at any depth"):
     val code = "data Ratio:\n    Ratio(num: u8, den: u8)\nRatio satisfies Eq:\n    fn eq(other: Ratio) = true\n" +

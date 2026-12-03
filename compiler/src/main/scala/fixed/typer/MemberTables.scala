@@ -2,6 +2,7 @@ package fixed.typer
 
 import scala.collection.immutable.BitSet
 
+import fixed.ast.Trees
 import fixed.core.{Denotation, SymKind, SymbolId, SymbolTable, Type}
 
 /** A member reached from a root capability: its declaring `cap`, the arguments `cap` had in the
@@ -54,6 +55,25 @@ final class MemberTables private (symbols: SymbolTable):
 
 object MemberTables:
   def apply(symbols: SymbolTable): MemberTables = new MemberTables(symbols)
+
+  /** The prelude's members of `==` and the order (`Eq.eq`, `StrictPartialOrd.lt`, `PartialOrd.le`, `Ord.compare`). */
+  private def ordered(symbols: SymbolTable): List[Denotation] =
+    List("Eq" -> "eq", "StrictPartialOrd" -> "lt", "PartialOrd" -> "le", "Ord" -> "compare").flatMap((c, n) =>
+      symbols.prelude.get(c).flatMap(symbols.membersOf(_).find(_.name == n))
+    )
+
+  /** Each member of [[ordered]] that the satisfaction `d` of `cap` gives a body, by identity (Rule 6.2.a), with the
+    * default of a program's capability it is read from where `d` writes none.
+    */
+  def orderedBodies(symbols: SymbolTable, members: MemberTables, cap: SymbolId, d: Trees.SatisfiesDecl)
+      : List[(Denotation, Option[Denotation])] =
+    val targets = ordered(symbols).map(_.id).toSet
+    val own = d.mappings.collect { case f: Trees.InstanceMethod if f.body.isDefined => f.name }
+      .flatMap(n => members.definedBy(cap, SymKind.Method, n).map(e => members.identity(e.member.id) -> None))
+    val defaults =
+      entries(symbols, cap).filter(e => symbols.hasDefault(e.member.id) && symbols.preludeName(e.cap).isEmpty)
+        .map(e => members.identity(e.member.id) -> Some(e.member))
+    (own ++ defaults).distinctBy(_._1).collect { case (id, from) if targets(id) => symbols(id) -> from }
 
   /** Stdlib capabilities have the same ids and signatures in every unit (indexed once). */
   private val stdlib = scala.collection.concurrent.TrieMap.empty[Int, Map[SymKind, Map[String, List[MemberEntry]]]]

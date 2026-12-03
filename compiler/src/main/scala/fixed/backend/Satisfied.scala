@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type, render}
-import fixed.typer.{Members, Merges, TyperPhase}
+import fixed.typer.{MemberTables, Members, Merges, TyperPhase}
 import fixed.util.{DiagCode, Span}
 
 /** The method bodies of `satisfies` declarations (`spec/type_system.md` §8.3), lowered as functions
@@ -110,6 +110,22 @@ private[backend] trait Satisfied extends Generated:
           )
         }
     }
+
+  /** `B005` at a program's satisfaction whose `eq`, `lt`, `le` or `compare` is a default of a program's capability
+    * that no satisfaction of the type writes (`spec/stdlib.md` Rule S4.8.a): `==` and the order would not run it, since
+    * the backend compiles no capability's default body yet.
+    */
+  protected def defaultOrders(): Unit =
+    for
+      typing <- unit.typing.toList
+      d <- unitItems.collect { case d: Trees.SatisfiesDecl => d }
+      cap <- Merges.capOf(typing, d).toList
+      case (m, Some(from)) <- MemberTables.orderedBodies(symbols, typing.members, cap, d)
+      if !satisfactionBodies.contains((Merges.named(symbols, d.typeName), m.id))
+    do
+      val msg = s"the default of ${symbols(from.owner).name}.${from.name} as ${d.typeName}'s `${m.name}` is not " +
+        "supported by the backend yet: a capability's default bodies are not compiled"
+      problems += problem(DiagCode.B005, d.span, msg)
 
   /** The body of `member` for the satisfying type `head`: by the member's identity, so that a body
     * written for a member that a child capability restates serves both (`spec/type_system.md` Rule 6.2.c).

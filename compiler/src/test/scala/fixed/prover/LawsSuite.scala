@@ -533,6 +533,17 @@ class LawsSuite extends munit.FunSuite:
       "M satisfies StrictPartialOrd:\n    fn lt(other: M) = self.n < other.n\nM satisfies MyP\n"
     assertNotEquals(statuses(code).get("M.PartialOrd.nonStrict"), Some(PropStatus.Proved), "le runs MyP's `true`")
 
+  test("an order is declared by member identity: a capability's own compare is none; Ord's, through one, is"):
+    val own = "cap MyEq extends Eq:\n    fn tag -> u8\n    fn compare(other: Self) -> u8\ndata A:\n    A(n: u8)\n" +
+      "A satisfies MyEq:\n    fn tag = 0\n    fn compare(other: A) -> u8 = 1\n" +
+      "fn lo(a: N is Ord, b: N) -> bool = a < b\nfn sub(a: N is Substitutive, b: N) -> bool = a == b\n" +
+      "fn both() -> bool = lo(A.A(1), A.A(2)) && sub(A.A(1), A.A(1))\n"
+    assertEquals(errors(own), Nil, "A keeps its derived order and its derived Substitutive")
+    assert(!statuses(own).keySet.exists(_.startsWith("A.")), "A discharges no law")
+    val ord = "cap MyOrd extends Ord:\n    fn tag -> u8\ndata A:\n    A(n: u8)\n" +
+      "A satisfies MyOrd:\n    fn tag = 0\n    fn compare(other: A) -> Order = Order.Equal\n"
+    assert(statuses(ord).contains("A.Ord.total"), "a written compare of Ord through a program's capability declares")
+
   test("a bound of StrictPartialOrd: its laws are premises, and no totality follows (a float's tier)"):
     val v = verdicts(
       ranked(

@@ -238,7 +238,9 @@ field compares by. The block
 is always `warning[W112]`: the float has the capability in the whole
 program. A block that gives a float `Substitutive` is `error[E109]`
 instead: `1.0 / -0.0` and `1.0 / 0.0` differ though the two zeros are
-equal. `x.ordered()` or a wrapper `data` type is the lawful way
+equal. A capability's default `eq` that would reach a float counts
+as written; on an integer or `String` it is `error[E066]`. `x.ordered()` or a
+wrapper `data` type is the lawful way
 ([`stdlib.md`](../stdlib.md) Rule S4.9.f).
 
 ## Substitution

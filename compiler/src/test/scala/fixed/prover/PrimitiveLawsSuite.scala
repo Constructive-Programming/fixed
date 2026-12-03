@@ -177,6 +177,77 @@ class PrimitiveLawsSuite extends munit.FunSuite:
       "a float is outside the prover's fragment: an assumed law of f64 is no premise at P"
     )
 
+  test("a program capability's default eq, lt, le or compare: E066 on an integer or String; on a float its laws"):
+    val eq = "cap MyEq extends Eq:\n    fn tag -> u8\n    fn eq(other: Self) -> bool = true\n"
+    assertEquals(
+      diagnostics(eq + "u8 satisfies MyEq:\n    fn tag = 0\nfn main() -> () = ()\n"),
+      List((DiagCode.E066, "u8 already satisfies Eq; the default of `MyEq.eq` would restate its `eq`; add `as X`"))
+    )
+    assertEquals(
+      codes(eq + "String satisfies MyEq:\n    fn tag = 0\nfn main() -> () = ()\n"),
+      List(DiagCode.E066),
+      "String's == is the compiler's too"
+    )
+    val written = eq + "u8 satisfies MyEq:\n    fn tag = 0\n    fn eq(other: u8) -> bool = true\nfn main() -> () = ()\n"
+    assertEquals(diagnostics(written), List((DiagCode.E066, "u8 already satisfies Eq; add `as X`")), "written wins")
+    val ord = "cap MyOrd extends Ord:\n    fn tag -> u8\n"
+    for (member, (signature, cap)) <- List(
+        "compare" -> ("(other: Self) -> is Ordering = Order.Equal", "Ord"),
+        "lt" -> ("(other: Self) -> bool = true", "StrictPartialOrd"),
+        "le" -> ("(other: Self) -> bool = true", "PartialOrd")
+      )
+    do
+      val code = ord + s"    fn $member$signature\ni64 satisfies MyOrd:\n    fn tag = 0\nfn main() -> () = ()\n"
+      val msg = s"i64 already satisfies $cap; the default of `MyOrd.$member` would restate its `$member`; add `as X`"
+      assertEquals(diagnostics(code), List((DiagCode.E066, msg)), member)
+    val float = "f64 satisfies MyEq:\n    fn tag = 0\n\n" + eq + "fn main() -> () = ()\n"
+    assertEquals(
+      codes(float),
+      List.fill(3)(DiagCode.E112) :+ DiagCode.W112,
+      "the default is f64's eq: its laws are owed"
+    )
+    val assumed = compileCode(assuming(float, List("reflexive", "symmetric", "transitive")))
+    assertEquals(assumed.diagnostics.map(_.code), List(DiagCode.W112))
+    assertEquals(
+      backendProblems(assumed),
+      List("the default of MyEq.eq as f64's `eq` is not supported by the backend yet")
+    )
+
+  test("a data type's eq by a program capability's default: declared, its laws owed, B005 in the backend"):
+    val code = "A satisfies MyEq:\n    fn tag = 0\n\ncap MyEq extends Eq:\n    fn tag -> u8\n" +
+      "    fn eq(other: Self) -> bool = true\ndata A:\n    A(n: u8)\nfn main() -> bool = A.A(1) == A.A(2)\n"
+    val open = compileCode(code).diagnostics
+    assertEquals(open.map(_.code), List.fill(3)(DiagCode.E112), "derived identity no longer stands for A's ==")
+    assert(open.head.message.startsWith("the prover does not show that `A.Eq.reflexive` holds"), open.head)
+    val unit = compileCode(assuming(code, List("reflexive", "symmetric", "transitive")))
+    assertEquals(unit.diagnostics, Nil)
+    assertEquals(backendProblems(unit), List("the default of MyEq.eq as A's `eq` is not supported by the backend yet"))
+    val ord = code.replace(
+      "fn main() -> bool = A.A(1) == A.A(2)",
+      "fn lo(a: N is Ord, b: N) -> bool = a < b\n" +
+        "fn main() -> bool = lo(A.A(1), A.A(2))"
+    )
+    assertEquals(
+      compileCode(assuming(ord, List("reflexive", "symmetric", "transitive"))).diagnostics.map(_.code),
+      List(DiagCode.T010),
+      "A declares its Eq: no derived Ord"
+    )
+    val elsewhere = code + "A satisfies Eq:\n    fn eq(other: A) -> bool = true\n"
+    assertEquals(
+      backendProblems(compileCode(assuming(elsewhere, List("reflexive", "symmetric", "transitive")))),
+      Nil,
+      "a body written in another block of A is what runs: no B005"
+    )
+
+  test("a data type's compare by a program capability's default declares its order: laws owed, B005"):
+    val code = "A satisfies MyOrd:\n    fn tag = 0\n\ncap MyOrd extends Ord:\n    fn tag -> u8\n" +
+      "    fn compare(other: Self) -> is Ordering = Order.Equal\ndata A:\n    A(n: u8)\nfn main() -> () = ()\n"
+    assert(compileCode(code).props.exists(_.name == "A.Ord.total"), "A's order laws are owed")
+
+  /** The backend's problems of `unit`, each cut at its first colon. */
+  private def backendProblems(unit: CompilationUnit): List[String] =
+    fixed.backend.Backend.compile(unit).left.toOption.toList.flatten.map(_.message.takeWhile(_ != ':'))
+
   private def codes(code: String) = compileCode(code).diagnostics.map(_.code)
 
   /** `code` compiled from a file of a fresh directory under the build's target, with its lock written. */

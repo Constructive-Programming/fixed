@@ -4,6 +4,8 @@
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-03
 
+**Changes from v0.2.27, sixth part.** Rule RP5.5: `B005` also for a satisfaction whose `eq`, `lt`, `le` or `compare` is a program's capability's default body, which the backend does not compile yet (`spec/stdlib.md` Rule S4.8.a).
+
 **Changes from v0.2.27, fifth part.** Rule RP5.5: a float's block that reaches `Substitutive` is `E109` alone, without `W112` (`spec/stdlib.md` Rule S4.9.f).
 
 **Changes from v0.2.27, fourth part.** Rule RP5.5: `W112`, a program's own satisfaction of `Eq`, `StrictPartialOrd`, `PartialOrd` or `Ord` on a primitive type, the next free number; `E109` also for such a satisfaction that reaches `Substitutive` (`spec/stdlib.md` Rule S4.9.f).

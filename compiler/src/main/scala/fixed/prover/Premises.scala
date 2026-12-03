@@ -2,8 +2,8 @@ package fixed.prover
 
 import fixed.CompilationUnit
 import fixed.ast.Trees
-import fixed.core.{SymKind, SymbolId, Type}
-import fixed.typer.{Members, Merges, PropTyper}
+import fixed.core.{Denotation, SymKind, SymbolId, Type}
+import fixed.typer.{MemberTables, Members, Merges, PropTyper}
 import fixed.util.{DiagCode, Diagnostic, Severity}
 
 /** The premises of a prop (`spec/properties.md` Rule P7.2) and the weakening of statuses (Rule P7.7).
@@ -184,9 +184,16 @@ private[prover] object Premises:
     * are obligations as a data type's are (owner's decision of 2026-12-01, evening, item 10).
     */
   private def declaredOrders(unit: CompilationUnit): List[(Type, Trees.SatisfiesDecl)] =
-    def writes(d: Trees.SatisfiesDecl) = written(d).exists(f => ordered.contains(f.name))
-    unit.items.collect { case d: Trees.SatisfiesDecl if writes(d) && reachesLaws(unit, d) => d }
+    unit.items.collect {
+      case d: Trees.SatisfiesDecl if !builtIn(d.typeName) && orderedOf(unit, d).nonEmpty && reachesLaws(unit, d) => d
+    }
       .flatMap(d => selfOf(unit, d.typeName).map(_ -> d)).distinctBy(_._1)
+
+  /** Whether the compiler provides `typeName`'s `==` and order, which a program may not restate: a primitive other
+    * than a float, or `String`.
+    */
+  private def builtIn(typeName: String) =
+    typeName == "String" || fixed.typer.Satisfaction.primitives(typeName) && !float(typeName)
 
   /** `Self` of a satisfaction of `typeName`: its data type at its own parameters, or the float it names. */
   private def selfOf(unit: CompilationUnit, typeName: String): Option[Type] =
@@ -198,9 +205,9 @@ private[prover] object Premises:
     */
   def primitive(unit: CompilationUnit): List[Diagnostic] =
     unit.items.collect {
-      case d: Trees.SatisfiesDecl if fixed.typer.Satisfaction.primitives(d.typeName) && reachesLaws(unit, d) =>
-        if !float(d.typeName) then
-          restated(unit, d).take(1).map(c => error(DiagCode.E066, d, s"${d.typeName} already satisfies $c; add `as X`"))
+      case d: Trees.SatisfiesDecl if (builtIn(d.typeName) || float(d.typeName)) && reachesLaws(unit, d) =>
+        if builtIn(d.typeName) then
+          orderedOf(unit, d).take(1).map((m, from) => error(DiagCode.E066, d, restatement(unit, d.typeName, m, from)))
         else
           val hint = s"for a lawful order use `x.ordered()`, or wrap ${d.typeName} in a `data` type"
           val substitutive = s"${d.typeName} is not Substitutive: the prelude's operations read its structure " +
@@ -209,18 +216,21 @@ private[prover] object Premises:
           else List(Diagnostic(Severity.Warning, DiagCode.W112, d.span, primitiveMessage(d), Some(hint)))
     }.flatten
 
-  /** The prelude's capabilities whose `eq`, `lt`, `le` or `compare` `d` writes, by member identity (Rule 6.2.a). */
-  private def restated(unit: CompilationUnit, d: Trees.SatisfiesDecl): List[String] =
+  /** The members of `==` and the order `d` gives a body, by identity, written or a program's capability's default
+    * ([[MemberTables.orderedBodies]]): the order `d` declares.
+    */
+  private def orderedOf(unit: CompilationUnit, d: Trees.SatisfiesDecl): List[(Denotation, Option[Denotation])] =
     for
       s <- unit.typing.toList
-      f <- written(d)
-      m <- fixed.typer.Substitution.defined(s, d, f.name).toList
-      cap <- ordered.get(m.name).toList if unit.symbols.prelude.get(cap).contains(m.owner)
-    yield cap
+      c <- Merges.capOf(s, d).toList
+      b <- MemberTables.orderedBodies(unit.symbols, s.members, c, d)
+    yield b
 
-  /** The prelude's capability that declares the member `name` of `==` or an order. */
-  private val ordered =
-    Map("eq" -> "Eq", "lt" -> "StrictPartialOrd", "le" -> "PartialOrd", "compare" -> "Ord")
+  /** The text of `E066` for a primitive given its own `m`, written or by the default `from`. */
+  private def restatement(unit: CompilationUnit, typeName: String, m: Denotation, from: Option[Denotation]) =
+    val by =
+      from.fold("")(f => s"; the default of `${unit.symbols(f.owner).name}.${f.name}` would restate its `${m.name}`")
+    s"$typeName already satisfies ${unit.symbols.preludeName(m.owner)}$by; add `as X`"
 
   /** An error at the satisfaction `d`. */
   private def error(code: DiagCode, d: Trees.SatisfiesDecl, msg: String, hint: Option[String] = None) =

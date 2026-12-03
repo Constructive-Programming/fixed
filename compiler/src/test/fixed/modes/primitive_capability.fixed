@@ -1,0 +1,22 @@
+// `u8` through a program's capability that extends `Eq` (spec/stdlib.md Rule S4.9.f): `==` on u8
+// directly and through a bound `N is MyEq` is one and the same equality, the compiler's.
+use std.io.Console
+
+cap MyEq extends Eq:
+    fn tag -> u8
+
+u8 satisfies MyEq:
+    fn tag = 7
+
+fn same(a: N is MyEq, b: N) -> bool = a == b
+
+fn differ(a: N is MyEq, b: N) -> bool = a != b
+
+fn id(v: u8) -> u8 = v
+
+fn main() -> () with Console =
+    Console.printLine((same(id(1), id(2)) == (id(1) == id(2))).show())
+    Console.printLine((same(id(3), id(3)) == (id(3) == id(3))).show())
+    Console.printLine(same(id(3), id(3)).show())
+    Console.printLine(differ(id(1), id(2)).show())
+    Console.printLine(id(1).tag().show())
