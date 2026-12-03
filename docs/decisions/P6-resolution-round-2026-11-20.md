@@ -1603,8 +1603,8 @@ sources; five builds through `compile ... -o`, one in both modes.
 - The `B005` for a comparison that comes from a default is gone: a default `eq`, `lt`, `le`
   or `compare` runs on the operators, through bounds and inside a derived `==` over a field
   (`modes/default_orders`, `modes/default_float_order`).
-- Left as `B005`, queued as a fault: a default body that uses `Part` (the typer leaves its
-  variable unsolved).
+- Left as `B005` there, fixed since (below): a default body that uses `Part` (the typer
+  left its variable unsolved).
 - It brought item 12 above to light (a program's default that replaces a built-in member of
   a primitive).
 
@@ -1631,6 +1631,26 @@ CodeScene 10 on every touched Scala source; four probes.
   by the coordinator: "`T.compare` calls itself"); the builder is asked for the program.
 - `match` guards (asked on the way): specified (Rule M5.6), typed and proved; the backend
   alone refuses them (`B005`, `backend/Cases.scala`). On the open list as a backend gap.
+
+### Built (2026-12-03, commit `33ea50d`): `Part` in a default body
+
+Verified by the coordinator: `sbt check test` 1029 tests, 1015 pass, 0 fail, 14 skipped;
+CodeScene 10 on the touched Scala sources; a build in both modes.
+
+- A default of a capability without an `of` clause is typed with `Part` one rigid type, in
+  its signature and in its members' calls on `self`, and compiled with `Part` the satisfying
+  type's last argument: on the prelude's `List` and on a program's generic data types,
+  directly and through a bound (`modes/default_part`).
+- *A fault found on the way, older, not fixed here:* in a capability with an `of` clause
+  three places read `Part` three ways: Rule 5.3 says the first non-phantom parameter of the
+  clause, a call takes the capability's last argument, a `satisfies` body takes the
+  satisfying type's last argument. `cap Coll of A: fn same(d: Part) -> Part = d` with
+  `Two satisfies Coll of u8` and `Two.Two("a", "b").same(5)` stops the compiler
+  (`requirement failed: ... same's parameter 0 is Boxed, given IntC(5,...)`; checked by the
+  coordinator). The rule is plain, so this is a fault of the compiler, not a choice: queued.
+- Also queued, from the same review: a satisfier without an element (`u8 satisfies Pick`)
+  of a capability that uses `Part` passes the typer and is `B005`; and
+  `Box satisfies Holds of A` with `fn held -> E` is typed `A`, not `u8`, at a call.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
