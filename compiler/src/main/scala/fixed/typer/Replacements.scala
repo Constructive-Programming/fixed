@@ -4,13 +4,14 @@ import scala.collection.immutable.BitSet
 
 import fixed.CompilationUnit
 import fixed.ast.Trees
-import fixed.core.{Denotation, SymKind, SymbolId, SymbolTable}
+import fixed.core.{Denotation, SymbolId, SymbolTable}
 import fixed.util.{DiagCode, Diagnostic, Severity}
 
 /** A program's satisfaction that replaces a built-in member of a primitive or prelude type (owner's decision of
   * 2026-12-01, evening, item 12; `spec/type_system.md` Rule 6.1): the program's member is the type's on every path,
   * with `W113` at each such block; a member read by its built-in meaning on a primitive, of `Numeric`, `Limits` or
-  * `Float`, is `E066` (`eq` and the orders: `Premises`); a static member is not built (`B005`).
+  * `Float`, is `E066` (`eq` and the orders: `Premises`). A block whose default of a member another block of the type
+  * writes claims nothing: the written body runs.
   */
 object Replacements:
   /** The prelude's capabilities whose members are read by their built-in meaning on a primitive: by the prover and
@@ -25,29 +26,33 @@ object Replacements:
   private val everywhere = ordered + "Show"
 
   def diagnostics(unit: CompilationUnit): List[Diagnostic] =
-    for
-      s <- unit.typing.toList
-      case d: Trees.SatisfiesDecl <- unit.items
-      if builtInType(s.symbols, d.typeName)
-      cap <- Merges.capOf(s, d).toList
-      replaced = MemberTables.givenBodies(s.symbols, s.members)(cap, d).map(_._1)
-        .filter(m => replaces(s.symbols, d.typeName, m))
-      if replaced.nonEmpty
-    yield report(s.symbols, d, replaced)
+    unit.typing.toList.flatMap { s =>
+      val blocks =
+        for
+          case d: Trees.SatisfiesDecl <- unit.items
+          if builtInType(s.symbols, d.typeName)
+          cap <- Merges.capOf(s, d).toList
+        yield d -> MemberTables.givenBodies(s.symbols, s.members)(cap, d)
+
+      /** The members a block of each type writes: a default another block gives them does not run (`preferred`). */
+      val written = blocks.flatMap((d, bodies) => bodies.collect { case (m, None) => d.typeName -> m.id }).toSet
+      for
+        (d, bodies) <- blocks
+        replaced = bodies.collect {
+          case (m, from) if replaces(s.symbols, d.typeName, m) && (from.isEmpty || !written(d.typeName -> m.id)) => m
+        }
+        if replaced.nonEmpty
+      yield report(s.symbols, d, replaced)
+    }
 
   private def report(symbols: SymbolTable, d: Trees.SatisfiesDecl, replaced: List[Denotation]): Diagnostic =
     def capName(m: Denotation) = symbols.preludeName(m.owner)
     def names(ms: List[Denotation]) = ms.map(m => s"`${capName(m)}.${m.name}`").mkString(", ")
     val fixedMeaning = replaced.filter(m => interpreted(capName(m)) && Satisfaction.primitives(d.typeName))
-    val static = replaced.filter(_.kind == SymKind.StaticMethod)
     if fixedMeaning.nonEmpty then
       val msg = s"${d.typeName} already satisfies ${capName(fixedMeaning.head)}: ${names(fixedMeaning)} " +
         "is read by its built-in meaning; add `as X`"
       Diagnostic(Severity.Error, DiagCode.E066, d.span, msg)
-    else if static.nonEmpty then
-      val msg = s"a program's body of the static member ${names(static)} of ${d.typeName}, in place of the " +
-        "prelude's, is not supported yet"
-      Diagnostic(Severity.Error, DiagCode.B005, d.span, msg)
     else
       Diagnostic(
         Severity.Warning,

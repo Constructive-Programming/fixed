@@ -331,7 +331,39 @@ class PrimitiveLawsSuite extends munit.FunSuite:
     assertEquals(diags(dup), Nil, "ParseError has no Clone of the prelude's: nothing is replaced")
     val parse = "cap P extends Parseable:\n    fn tag -> u8\nu8 satisfies P:\n    fn tag = 0\n" +
       "    Self.fn parse(text: String) -> Parsed of u8 = Parsed.Ok(42)\n"
-    assertEquals(diags(parse), List(DiagCode.B005), "a static member: not built")
+    assertEquals(diags(parse), List(DiagCode.W113), "a static member, replaced as an instance one")
+    val shout = "cap Shout extends Show:\n    fn loud -> u8\ncap Other extends Show:\n    fn quiet -> u8\n" +
+      "    fn show -> String = \"default\"\nString satisfies Shout:\n    fn loud = 1\n    fn show = \"written\"\n" +
+      "String satisfies Other:\n    fn quiet = 0\n"
+    val ds = compileCode(shout + main).diagnostics
+    assertEquals(ds.map(d => (d.code, d.span.start)), List((DiagCode.W113, shout.indexOf("String satisfies Shout"))))
+    assertEquals(diags(shout.replace("    fn show = \"written\"\n", "")), List(DiagCode.W113), "the default alone runs")
+    val yes =
+      "cap Yes extends Boolean:\n    fn mark -> u8\n    Self.fn yes -> Self = false\nbool satisfies Yes:\n    fn mark = 2\n"
+    assertEquals(diags(yes), List(DiagCode.W113), "a static default")
+    val beaten = yes + "cap Mine extends Boolean:\n    fn tag -> u8\nbool satisfies Mine:\n    fn tag = 0\n" +
+      "    Self.fn yes -> Self = true\n"
+    val at = compileCode(beaten + main).diagnostics.map(d => (d.code, d.span.start))
+    assertEquals(
+      at,
+      List((DiagCode.W113, beaten.indexOf("bool satisfies Mine"))),
+      "the losing static default claims nothing"
+    )
+
+  test("a written static member runs on a primitive and a plain data type; through a bound or generic it is B005"):
+    val mk = "cap Mk:\n    Self.fn make -> Self\n    fn n -> u8\n"
+    val d = mk + "data D:\n    D(v: u8)\nD satisfies Mk:\n    Self.fn make -> Self = D.D(5)\n    fn n = self.v\n"
+    assertEquals(backendProblems(compileCode(d + "fn main() -> u8 = D.make().n()\n")), Nil)
+    val bound = d + "fn f(x: T is Mk) -> u8 = T.make().n()\nfn main() -> u8 = f(D.D(1))\n"
+    assertEquals(backendProblems(compileCode(bound)), List("`T.make` is not supported by the backend slice yet"))
+    val generic = mk + "data B of A:\n    B(a: A)\nB satisfies Mk:\n    Self.fn make -> Self = B.B(1)\n" +
+      "    fn n = 0\nfn main() -> u8 = B.make().n()\n"
+    val problems = backendProblems(compileCode(generic))
+    assert(problems.contains("`B.make` is not supported by the backend slice yet"), problems)
+    val anon = "data E:\n    E(v: u8)\nE satisfies Parseable:\n" +
+      "    Self.fn parse(text: String) -> is Result of (ParseError, Self) = Parsed.Ok(E.E(3))\n" +
+      "fn main() -> u8 = match E.parse(\"a\"):\n    Parsed.Ok(e) => e.v\n    Parsed.Err(_) => 0\n"
+    assertEquals(backendProblems(compileCode(anon)), List("`E.parse` is not supported by the backend slice yet"))
 
   /** The backend's problems of `unit`, each cut at its first colon. */
   private def backendProblems(unit: CompilationUnit): List[String] =

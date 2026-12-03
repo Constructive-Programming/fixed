@@ -4,6 +4,8 @@
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-03
 
+**Changes from v0.2.27, tenth part.** `W113`: at a block whose body runs only, a replaced static member's too, which was `B005`.
+
 **Changes from v0.2.27, ninth part.** Rule RP5.5: `T034` (class 6), `Part` in a capability whose `of` clause has no non-phantom type parameter (`spec/type_system.md` Rule 5.3), the next free number.
 
 **Changes from v0.2.27, eighth part.** Rule RP5.5: `W113`, a program's satisfaction that replaces a built-in member of a primitive or prelude type, the next free number; `E066` also for a replaced member of `Numeric`, `Limits` or `Float` on a primitive, `B005` for a replaced static member (`spec/stdlib.md` §5).
@@ -375,7 +377,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W109` | *retired* (2026-11-26): a counterexample to an `assume prop` is `E102`; the number is never reused | — | `spec/properties.md` Rule P7.1, step 4 |
 | `W111` | a `clone` not needed | — | `spec/memory_management.md` Rule MM5.5.a |
 | `W112` | a program's own satisfaction of a capability that reaches `Eq` or `StrictPartialOrd` on a primitive type: the type has it in the whole program, and a float's laws fail at NaN; one per block, whatever the state of its laws, but not on a block refused by `E109` | — | `spec/stdlib.md` Rule S4.9.f |
-| `W113` | a program's satisfaction that gives a built-in member of a primitive, `String` or a data type of the prelude a body, written or by its capability's default (`cap Loud extends Show` with `u8 satisfies Loud`): the type gets the program's member in the whole program, in place of the prelude's; one per block, always; the hint names a wrapper `data` type | — | `spec/stdlib.md` §5 |
+| `W113` | a program's satisfaction that gives a built-in member of a primitive, `String` or a data type of the prelude a body, written or by its capability's default (`cap Loud extends Show` with `u8 satisfies Loud`): the type gets the program's member in the whole program, in place of the prelude's; one per block whose body runs (a default that another block's written body replaces is none), a static member's included; the hint names a wrapper `data` type | — | `spec/stdlib.md` §5 |
 
 The specs name further `W` codes that the compiler does not report yet: `W087`, `W106`, `W110`, `W120`.
 

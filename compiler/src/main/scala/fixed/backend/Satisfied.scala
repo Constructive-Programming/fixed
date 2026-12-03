@@ -78,8 +78,8 @@ private[backend] trait Satisfied extends Generated:
         .orElse(Some(Type.PrimType(typeName)).filter(Scalars.scalar(_).isDefined)).toList
       cap <- visible.get(capName).filter(symbols(_).kind == SymKind.Cap).toList
       capArgs = symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as) => as }
-      case fn: Trees.InstanceMethod <- methods if fn.body.isDefined
-      entry <- typing.members.definedBy(cap, SymKind.Method, fn.name).take(1)
+      case fn: Trees.FnLike <- methods if fn.body.isDefined
+      entry <- typing.members.definedBy(cap, kindOf(fn), fn.name).take(1)
     yield (self, unit.identity(entry.member.id)) ->
       Body(entry.member.id, cap, capArgs.getOrElse(Nil), fn, fromPrelude)).groupMapReduce(_._1)(_._2)(preferred)
     (defaultBodies.toList ++ written.toList).groupMapReduce(_._1)(_._2)(preferred)
@@ -88,9 +88,9 @@ private[backend] trait Satisfied extends Generated:
   private lazy val defaults: Map[SymbolId, Trees.FnLike] =
     (for
       case d: Trees.CapDecl <- unitItems
-      cap <- symbols.scope.get(d.name).filter(symbols(_).kind == SymKind.Cap).toList
-      case fn: Trees.InstanceMethod <- d.body if fn.body.isDefined
-      m <- symbols.membersOf(cap).find(m => m.kind == SymKind.Method && m.name == fn.name)
+      fn <- d.body.collect { case f: Trees.FnLike if f.body.isDefined => f }
+      cap <- symbols.scope.get(d.name).toList if symbols(cap).kind == SymKind.Cap
+      m <- symbols.membersOf(cap).find(m => m.kind == kindOf(fn) && m.name == fn.name)
     yield m.id -> fn).toMap
 
   /** For each program's satisfaction, the default of each member its capability reaches, at the arguments that
@@ -111,6 +111,11 @@ private[backend] trait Satisfied extends Generated:
     yield (self, unit.identity(m.id)) ->
       Body(m.id, c, w.fold(args)(_.map(_.substituted(outer))), fn, prelude = false, default = true))
       .groupMapReduce(_._1)(_._2)(preferred)
+
+  /** A `Self.fn` body defines a static member. */
+  private def kindOf(fn: Trees.FnLike): SymKind = fn match
+    case _: Trees.StaticMethod => SymKind.StaticMethod
+    case _                     => SymKind.Method
 
   /** Of two bodies for one member and type: a program's over the prelude's, a written one over a program capability's
     * default, then the one [[satisfactionBodies]] says.
@@ -166,7 +171,7 @@ private[backend] trait Satisfied extends Generated:
       (!fromPrelude || !builtIn(t, member))
 
   /** A call of `member`'s body on a value of type `t` that does not go through a generated member
-    * ([[member]]): on a scalar type, or for a member with several type parameters of its own, which
+    * ([[member]]): on a scalar type, of a static member, or for a member with several type parameters of its own, which
     * the call's argument and result types fix. Returns the function and its hidden arguments.
     */
   protected def directBody(
@@ -176,11 +181,15 @@ private[backend] trait Satisfied extends Generated:
       result: Type
   ): Option[(String, List[Atom])] =
     val own = symbols.typeParamsOf(member)
-    if dataOf(t).isDefined && own.sizeIs <= 1 then None
+    if dataOf(t).isDefined && own.sizeIs <= 1 && symbols(member).kind == SymKind.Method then None
     else
       val rs = own.map(ownTypeArgs(member, argTypes, result).getOrElse(_, Type.UnitType))
       val args = dataOf(t).fold(Nil)(_._2)
       satisfier(t).flatMap(satisfactionBody(_, member, args, rs)).map(_ -> bodyHidden(args ++ rs))
+
+  /** The static member `method` of `t` the program gives a body (`u8.parse`, `D.make`). */
+  protected def ownStatic(t: Type, method: String): Option[SymbolId] =
+    Members.statics(unit.typing.get, t, method).find(hasBody(t, _, fromPrelude = false))
 
   /** The program's own `eq`, `lt` or `le` on scalar `t`, which `==`, `<` and `<=` run there (Rule S4.9.f). */
   protected def ownScalar(t: Type, name: String): Option[List[Atom] => Rhs] =
@@ -454,7 +463,8 @@ private[backend] trait Satisfied extends Generated:
         case Type.TypeRef(d, _) => (Some(d), symbols.typeParamsOf(d))
         case _                  => (None, Nil)
       val at = data.fold(head)(Type.TypeRef(_, args))
-      val name = s"${symbols.render(at)} satisfies ${symbols(b.cap).name}: ${b.fn.name}" +
+      val static = if m.kind == SymKind.StaticMethod then "Self." else ""
+      val name = s"${symbols.render(at)} satisfies ${symbols(b.cap).name}: $static${b.fn.name}" +
         rs.map((_, t) => s"[${shown(t)}]").mkString
       val fn = b.fn
       instance(name) {
@@ -465,7 +475,8 @@ private[backend] trait Satisfied extends Generated:
         val mapping = Members.Subst.of(symbols.typeParamsOf(m.owner), capArgs)
         val sub = Members.Subst(mapping, Set(m.owner), Some(self), part)
         val (declared, ret) = TypeOps.signature(Members.instantiate(typing, m.info, sub)._2)
-        val params = Param("self", fn.span, self) :: fn.params.zip(declared).map((p, t) => Param(p.name, p.span, t))
+        val receiver = Option.when(m.kind == SymKind.Method)(Param("self", fn.span, self))
+        val params = receiver.toList ++ fn.params.zip(declared).map((p, t) => Param(p.name, p.span, t))
         val sig = Signature(bodyHidden(args ++ rs.map(_._2)), params, ret)
         val sigma = ownIds.zip(args).toMap ++ rs
         val (caps, bounds) = defaultScope(b, sigma, at)

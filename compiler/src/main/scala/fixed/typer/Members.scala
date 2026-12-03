@@ -390,6 +390,12 @@ object Members:
     if of.size != args.size || of.forall(_.kind == SymKind.TypeParam) then args
     else of.zip(args).collect { case (m, a) if m.kind == SymKind.TypeParam => a }
 
+  /** The static members named `method` of the capabilities type `t` satisfies. */
+  def statics(s: TyperState, t: Type, method: String): List[SymbolId] =
+    expandAliases(s.symbols, s.symbols.satisfactionsOf(t)).collect { case Type.CapRef(cap, _) =>
+      s.members.lookup(cap, SymKind.StaticMethod, method).map(_.member.id)
+    }.flatten
+
   /** Replace type-alias references in a bound chain by their constituents; arguments given to
     * the alias pass to constituents that take none (`ArrayLike of A` is `Sequencing of A + ...`).
     */

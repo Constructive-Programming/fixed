@@ -1,0 +1,49 @@
+// A program's body of a static member of a primitive or a data type (owner's decision of 2026-12-01, evening, item
+// 12; spec/stdlib.md §5): written in a block or by a default of a program's capability, it is the type's member.
+use std.io.Console
+
+cap MyParse extends Parseable:
+    fn tag -> u8
+
+u8 satisfies MyParse:
+    fn tag = 1
+    Self.fn parse(text: String) -> is Result of (ParseError, Self) =
+        if text == "x": Parsed.Err(ParseError.Invalid) else: Parsed.Ok(7)
+
+cap Yes extends Boolean:
+    fn mark -> u8
+    Self.fn yes -> Self = false
+
+bool satisfies Yes:
+    fn mark = 2
+
+// A static member and an instance member of one name are two functions.
+cap Mk:
+    Self.fn make(v: u8) -> Self
+    Self.fn n -> u8
+    fn n -> u8
+
+data D:
+    D(v: u8)
+
+D satisfies Mk:
+    Self.fn make(v: u8) -> Self = D.D(v)
+    Self.fn n -> u8 = 1
+    fn n = self.v
+
+fn parsed(text: String) -> String = match u8.parse(text):
+    Parsed.Ok(v) => v.show()
+    Parsed.Err(e) => e.show()
+
+fn main() -> () with Console =
+    Console.printLine(parsed("3"))
+    Console.printLine(parsed("x"))
+    Console.printLine(bool.yes().show())
+    Console.printLine(D.make(4).n().show())
+    Console.printLine(D.n().show())
+    Console.printLine(builtIn("-3"))
+
+// A type that does not replace `parse` keeps the compiler's.
+fn builtIn(text: String) -> String = match i8.parse(text):
+    Parsed.Ok(v) => v.show()
+    Parsed.Err(e) => e.show()

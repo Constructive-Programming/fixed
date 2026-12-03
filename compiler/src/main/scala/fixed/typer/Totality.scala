@@ -303,10 +303,11 @@ object Totality:
         case ("Self", Node.Body(h, _)) => Some(h)
         case _                         => dataType(symbols.scopeFor(c.prelude), qualifier)
       head.flatMap { h =>
-        val members = Members.expandAliases(symbols, symbols.satisfactionsOf(h)).collect { case Type.CapRef(cap, _) =>
-          s.members.lookup(cap, SymKind.StaticMethod, method).map(_.member.id)
-        }.flatten
-        members.flatMap(m => List(Node.Body(h, s.members.identity(m)), Node.Default(m))).find(known)
+        Members.statics(
+          s,
+          h,
+          method
+        ).flatMap(m => List(Node.Body(h, s.members.identity(m)), Node.Default(m))).find(known)
       }
 
     /** In a default body of capability `C`, the default body of the static member `C.method`
