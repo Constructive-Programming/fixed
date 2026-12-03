@@ -18,7 +18,8 @@ final class TypeTable private (
     expansions: java.util.IdentityHashMap[Tree, Tree],
     elements: java.util.IdentityHashMap[Tree, Elem],
     layers: java.util.IdentityHashMap[Tree, Elem],
-    boundElements: java.util.HashMap[Int, Elem]
+    boundElements: java.util.HashMap[Int, Elem],
+    selves: java.util.IdentityHashMap[Tree, Type]
 ):
   def updated(tree: Tree, t: Type): TypeTable =
     val _ = entries.put(tree, t)
@@ -42,6 +43,13 @@ final class TypeTable private (
     this
 
   def instanceOf(tree: Tree): Option[List[Type]] = Option(instances.get(tree))
+
+  /** Record the type whose static member the call `T.m(…)` resolved to, `T` read as a type (`Self`, a parameter). */
+  def staticOn(call: Tree, self: Type): TypeTable =
+    val _ = selves.put(call, self)
+    this
+
+  def staticSelf(call: Tree): Option[Type] = Option(selves.get(call))
 
   /** Record that the qualified call `call` (`Stack.push(x, v)`) is the member call `as` (`x.push(v)`). */
   def qualify(call: Trees.StaticCall, as: Trees.MethodCall): TypeTable =
@@ -95,5 +103,6 @@ object TypeTable:
       java.util.IdentityHashMap[Tree, Tree](),
       java.util.IdentityHashMap[Tree, Elem](),
       java.util.IdentityHashMap[Tree, Elem](),
-      java.util.HashMap[Int, Elem]()
+      java.util.HashMap[Int, Elem](),
+      java.util.IdentityHashMap[Tree, Type]()
     )

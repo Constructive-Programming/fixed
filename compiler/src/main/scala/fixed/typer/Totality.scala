@@ -309,14 +309,17 @@ object Totality:
         ).flatMap(m => List(Node.Body(h, s.members.identity(m)), Node.Default(m))).find(known)
       }
 
-    /** In a default body of capability `C`, the default body of the static member `C.method`
-      * (Rule 7.4.j): a call by the capability's own name, which goes through a table of `C`.
+    /** In a default body of capability `C`, the default body of the static member `C.method` or `Self.method`
+      * (Rule 7.4.j): a call by the capability's own name or `Self`, which goes through a table of `C`.
       * ponytail: taken as a call on `Self` whatever its expected type; narrow it to calls the typer
       * resolves through `Self` if a default body ever needs `C.m` at another type.
       */
     private def ownStatic(c: Code, qualifier: String, method: String): List[Node] =
-      c.self.filter(cap => symbols.scopeFor(c.prelude).get(qualifier).contains(cap)).toList.flatMap { cap =>
-        s.members.lookup(cap, SymKind.StaticMethod, method).flatMap(e => throughTable(e.member.id)).distinct
+      c.self.filter(cap =>
+        qualifier == "Self" || symbols.scopeFor(c.prelude).get(qualifier).contains(cap)
+      ).toList.flatMap {
+        cap =>
+          s.members.lookup(cap, SymKind.StaticMethod, method).flatMap(e => throughTable(e.member.id)).distinct
       }
 
     /** Whether the typer left `x` unread: untyped, or holding a struct literal, which it types `Never` (`T005`). A call

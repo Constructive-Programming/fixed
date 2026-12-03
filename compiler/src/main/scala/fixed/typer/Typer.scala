@@ -103,6 +103,9 @@ final case class TyperState(
   /** The recorded type of `tree`, with every solved variable substituted. */
   def typeOf(tree: Tree): Option[Type] = types.get(tree).map(unifier.zonk)
 
+  /** The type whose static member the call `tree` resolved to, solved. */
+  def staticSelf(tree: Tree): Option[Type] = types.staticSelf(tree).map(unifier.zonk)
+
   /** Enter `name` as a `Local` of type `t`, bound in `ctx`: the state and the extended context. */
   def local(ctx: Context, name: String, t: Type, span: Span): (TyperState, Context) =
     val (table, id) = symbols.enter(name, ctx.owner, SymKind.Local, t, span)
@@ -762,7 +765,8 @@ object Typer:
     * constructor, or a static member of a data type, type parameter or capability.
     */
   private def typedStaticCall(s0: TyperState, t: Trees.StaticCall, pt: Proto)(using ctx: Context): (TyperState, Type) =
-    ctx.lookup(t.qualifier) match
+    val self = ctx.self.filter(_ => t.qualifier == "Self")
+    self.map(_._1).orElse(ctx.lookup(t.qualifier)) match
       case None        => (s0.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}"), Type.NeverType)
       case Some(owner) =>
         val s = Floats.built(s0, t.span, Some(owner))
@@ -777,7 +781,13 @@ object Typer:
             val (si, member) = c()
             applyArgs(si, member, t.args, t.span)
           }
-          (Ranges.built(s2.copy(types = s2.types.resolved(t, winner.origin).instantiated(t, winner.at)), owner, t), ty)
+
+          /** `Self.m(…)` is on the body's own `Self`. */
+          val s3 = (winner.self, self) match
+            case (Some(recv), Some((_, own))) => unify(s2, t.span, recv, own)
+            case _                            => s2
+          val types = winner.self.foldLeft(s3.types.resolved(t, winner.origin))(_.staticOn(t, _))
+          (Ranges.built(s3.copy(types = types.instantiated(t, winner.at)), owner, t), ty)
         else staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, layer)))
 
   /** `T.m(args)` with `m` found (or not) as `found`. */

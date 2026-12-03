@@ -81,7 +81,8 @@ object Patterns:
         (s.error(DiagCode.T001, p.span, s"not found: variant ${p.qualifier.fold("")(_ + ".")}${p.variant}"), ctx)
       case Some((d, v)) =>
         val (s1, args) = Members.freshArgs(s, d)
-        val s2 = Typer.unify(s1, p.span, t, Type.TypeRef(d, args)).record(p, t)
+        val at = Type.TypeRef(d, args)
+        val s2 = atBounds(Typer.unify(s1, p.span, t, at).record(p, t), t, at)
         val (s3, fieldTypes) = Members.fieldTypes(s2, d, args, v.id)
         val pats = p.fields.getOrElse(Nil)
 
@@ -92,6 +93,18 @@ object Patterns:
             s4.error(DiagCode.T006, p.span, s"${v.name} has ${fieldTypes.size} field(s), the pattern ${pats.size}")
           else s4
         bindAll(s5, pats.zip(fieldTypes ++ extra))
+
+  /** A variant pattern of `data` on a value typed only by capability bounds (`is Result of (String, K)`, Rule S4.9.d)
+    * takes the bounds' arguments where `data`'s satisfactions give them: `Res.Good(k)` binds `k` to a `K`.
+    */
+  private def atBounds(s: TyperState, t: Type, data: Type): TyperState =
+    s.unifier.resolve(t) match
+      case Type.IsBound(bs) =>
+        Members.expandAliases(s.symbols, bs).foldLeft(s) {
+          case (si, Type.CapRef(c, cargs)) => Satisfaction.holds(si, data, c, cargs).getOrElse(si)
+          case (si, _)                     => si
+        }
+      case _ => s
 
   /** `match scrutinee: cases` — each case binds its pattern, checks its guard, and its body meets
     * the prototype (or the first body's type that is not `!`, which fits any and decides none).

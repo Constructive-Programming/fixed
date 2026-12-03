@@ -240,6 +240,14 @@ class TotalitySuite extends munit.FunSuite:
       "cap Two:\n    fn a() -> u64 with Overflow = self.b() + self.c()\n    fn b() -> u64 = self.c()\n    fn c() -> u64\n"
     )
 
+  test("two static default bodies that call each other through `Self` are T028; a body that calls itself is T027"):
+    val src = "cap C:\n    Self.fn a -> Self = Self.b()\n    Self.fn b -> Self = Self.a()\n"
+    assertEquals(throughSelf(src).map(_.message), List("`C.a` and `C.b` call each other through `self`"))
+    val body =
+      "cap C:\n    Self.fn a -> Self\ndata K:\n    K(n: u8)\nK satisfies C:\n    Self.fn a -> Self = Self.a()\n"
+    assertEquals(rejected(body).map(_.message), List("`K.a` calls itself"))
+    accepted("cap C:\n    Self.fn a -> Self\n    Self.fn b -> Self = Self.a()\n")
+
   test("a cycle through the default body of an extended capability is T028"):
     val src = "cap Base:\n    fn a() -> u64\n    fn c() -> u64 = self.a()\n\n" +
       "cap Sz extends Base:\n    fn a() -> u64 = self.c()\n"

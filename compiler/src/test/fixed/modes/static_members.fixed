@@ -1,0 +1,72 @@
+// Static members (`Self.fn`): through a bound, on a generic data type, with an anonymous result, and a default that
+// calls another static member through `Self`; at known types and through a bound's table, in both modes.
+use std.io.Console
+
+data Res of (E, A):
+    Good(v: A)
+    Bad(e: E)
+
+Res satisfies Result of (E, A):
+    Good as ok
+    Bad as err
+
+cap FromN:
+    Self.fn fromN(n: u8) -> Self
+    Self.fn nine -> Self = Self.fromN(9)
+    Self.fn nineVal -> u8 = Self.fromN(9).val()
+    Self.fn check(n: u8) -> is Result of (String, Self) = if n > 3: Res.Good(Self.fromN(n)) else: Res.Bad("small")
+    fn val -> u8
+
+data K:
+    K(n: u8)
+
+K satisfies FromN:
+    Self.fn fromN(n: u8) -> Self = K.K(n)
+    fn val = self.n
+
+u8 satisfies FromN:
+    Self.fn fromN(n: u8) -> Self = n
+    fn val = self
+
+cap Wrap of E:
+    Self.fn wrap(e: E) -> Self
+    Self.fn kind -> u8
+    fn first -> E
+
+data Box of A:
+    Box(a: A)
+
+Box satisfies Wrap of A:
+    Self.fn wrap(e: A) -> Self = Box.Box(e)
+    Self.fn kind -> u8 = 3
+    fn first = self.a
+
+fn made(x: T is FromN, n: u8) -> String = T.fromN(n).val().show().concat(T.nine().val().show())
+
+fn checked(x: T is FromN, n: u8) -> String = match T.check(n):
+    Res.Good(k) => k.val().show()
+    Res.Bad(e) => e
+
+fn wrapped(x: T is Wrap of u8) -> String = T.wrap(4).first().show().concat(T.kind().show())
+
+fn parsed(x: T is Parseable + Show, s: String) -> String = match T.parse(s):
+    Res.Good(v) => v.show()
+    Res.Bad(e) => e.show()
+
+fn one() -> u8 = 1
+
+fn top(x: T is Limits + Show) -> String = T.max.show()
+
+fn main() -> () with Console =
+    Console.printLine(K.nine().val().show())
+    Console.printLine(made(K.K(0), 2))
+    Console.printLine(checked(K.K(0), 5))
+    Console.printLine(checked(K.K(0), 1))
+    Console.printLine(Box.wrap("s").first())
+    Console.printLine(Box.kind().show())
+    Console.printLine(wrapped(Box.Box(1)))
+    Console.printLine(parsed(one(), "42"))
+    Console.printLine(parsed(one(), "x"))
+    Console.printLine(K.nineVal().show())
+    Console.printLine(made(one(), 2))
+    Console.printLine(top(one()))

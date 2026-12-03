@@ -350,20 +350,21 @@ class PrimitiveLawsSuite extends munit.FunSuite:
       "the losing static default claims nothing"
     )
 
-  test("a written static member runs on a primitive and a plain data type; through a bound or generic it is B005"):
+  test(
+    "a written static member builds on a data type, through a bound, on a generic type and with an anonymous result"
+  ):
     val mk = "cap Mk:\n    Self.fn make -> Self\n    fn n -> u8\n"
     val d = mk + "data D:\n    D(v: u8)\nD satisfies Mk:\n    Self.fn make -> Self = D.D(5)\n    fn n = self.v\n"
     assertEquals(backendProblems(compileCode(d + "fn main() -> u8 = D.make().n()\n")), Nil)
     val bound = d + "fn f(x: T is Mk) -> u8 = T.make().n()\nfn main() -> u8 = f(D.D(1))\n"
-    assertEquals(backendProblems(compileCode(bound)), List("`T.make` is not supported by the backend slice yet"))
-    val generic = mk + "data B of A:\n    B(a: A)\nB satisfies Mk:\n    Self.fn make -> Self = B.B(1)\n" +
-      "    fn n = 0\nfn main() -> u8 = B.make().n()\n"
-    val problems = backendProblems(compileCode(generic))
-    assert(problems.contains("`B.make` is not supported by the backend slice yet"), problems)
+    assertEquals(backendProblems(compileCode(bound)), Nil)
+    val generic = "cap Wr of E:\n    Self.fn wrap(e: E) -> Self\n    fn n -> u8\ndata B of A:\n    B(a: A)\n" +
+      "B satisfies Wr of A:\n    Self.fn wrap(e: A) -> Self = B.B(e)\n    fn n = 0\nfn main() -> u8 = B.wrap(true).n()\n"
+    assertEquals(backendProblems(compileCode(generic)), Nil)
     val anon = "data E:\n    E(v: u8)\nE satisfies Parseable:\n" +
       "    Self.fn parse(text: String) -> is Result of (ParseError, Self) = Parsed.Ok(E.E(3))\n" +
       "fn main() -> u8 = match E.parse(\"a\"):\n    Parsed.Ok(e) => e.v\n    Parsed.Err(_) => 0\n"
-    assertEquals(backendProblems(compileCode(anon)), List("`E.parse` is not supported by the backend slice yet"))
+    assertEquals(backendProblems(compileCode(anon)), Nil)
 
   /** The backend's problems of `unit`, each cut at its first colon. */
   private def backendProblems(unit: CompilationUnit): List[String] =

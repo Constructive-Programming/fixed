@@ -172,7 +172,7 @@ private[backend] trait Methods:
   /** A static member of a numeric type: `u64.max`, `i8.min` (`Limits`), the constant;
     * `u64.parse(text)`, `f64.parse(text)` (`Parseable`), the runtime parses.
     */
-  private def primStatic(p: String, m: Trees.MethodCall, sc: Scope)(k: K): Expr =
+  private def primStatic(p: String, m: Trees.MemberCall, sc: Scope)(k: K): Expr =
     ownStaticCall(Type.PrimType(p), m, sc)(k).getOrElse(builtInStatic(p, m, sc)(k))
 
   /** `at`, a call of a static member of `t`, by the program's body of it, if it has one. */
@@ -180,21 +180,27 @@ private[backend] trait Methods:
     val args = at.args.getOrElse(Nil)
     ownStatic(t, at.method).map { m =>
       directBody(t, m, args.map(typeOf(_, sc)), typeOf(at, sc)) match
-        case Some((f, ws)) if !anonymous(t, m) =>
+        case Some((f, ws)) =>
           all(args, sc)(as => bind(Rhs.Call(f, ws ++ as, runtime = false), at, sc)(k))
         case _ => unsupported(at.span, s"`${symbols.render(t)}.${at.method}`", k)
     }
 
-  /** ponytail: a data type's static member with an anonymous result (`-> is Result of (E, Self)`) leaves what a match
-    * on it binds untyped (`T005`), whose fields the backend would misread; B005 until the typer types it.
-    */
-  private def anonymous(t: Type, member: SymbolId): Boolean =
-    dataOf(t).isDefined &&
-      (symbols(member).info match
-        case Type.ArrowType(_, Type.IsBound(_), _) => true
-        case _                                     => false)
+  /** `s`, a static member of capability `cap`, through the table of `t`'s bound set. */
+  private def tableStatic(on: (Type, SymbolId), s: Trees.StaticCall, sc: Scope)(k: K): Expr =
+    val call = (as: List[Atom]) => TableCall(on._1, on._2, s.method, as)
+    all(s.args.getOrElse(Nil), sc)(as => tableCall(call(as), s, sc)(k))
 
-  private def builtInStatic(p: String, m: Trees.MethodCall, sc: Scope)(k: K): Expr =
+  /** `s`, a call of a static member of `t`, the type its qualifier names (`Self`, a type parameter, a data type): through
+    * the table of a type parameter, else by the program's body or, on a scalar, the compiler's.
+    */
+  private def staticOn(t: Type, s: Trees.StaticCall, sc: Scope)(k: K): Option[Expr] =
+    t match
+      case _ if isTypeParam(t) =>
+        unit.resolutionOf(s).collect { case Resolution.CapMember(cap, _) => tableStatic(t -> cap, s, sc)(k) }
+      case Type.PrimType(p) if Set("parse", "max", "min")(s.method) => Some(primStatic(p, s, sc)(k))
+      case _                                                        => ownStaticCall(t, s, sc)(k)
+
+  private def builtInStatic(p: String, m: Trees.MemberCall, sc: Scope)(k: K): Expr =
     (fixed.prover.VarType.named(p), m.method, m.args.getOrElse(Nil)) match
       case (Some(r), "max" | "min", Nil) =>
         val v = if m.method == "max" then r.hi else r.lo
@@ -206,7 +212,7 @@ private[backend] trait Methods:
     * `Result`) map to on the representing data type, from the runtime's bits and its success flag;
     * the error is the `ParseError` the runtime reports ([[parseError]]).
     */
-  private def parse(number: CType, m: Trees.MethodCall, sc: Scope)(k: K): Expr =
+  private def parse(number: CType, m: Trees.MemberCall, sc: Scope)(k: K): Expr =
     val result = typeOf(m, sc)
     (dataOf(result), capOf(m), number) match
       case (Some(_), Some(cap), CType.Int(_, _) | CType.Float(_)) =>
@@ -315,12 +321,13 @@ private[backend] trait Methods:
             val tag = symbols.variantsOf(data).indexWhere(_.name == variant)
             construct(tag, s, sc)(k)
           case _ =>
-            /** A static member of a data type without parameters, by the program's body. */
-            val written = owner.filter(d => symbols(d).kind == SymKind.Data && symbols.typeParamsOf(d).isEmpty)
-              .flatMap(d => ownStaticCall(Type.TypeRef(d, Nil), s, sc)(k))
+            /** By the capability's name (`Optional.some(x)`), a constructor or the table of the expected type instead. */
+            val byType = owner.forall(symbols(_).kind != SymKind.Cap)
+            val written =
+              unit.typing.flatMap(_.staticSelf(s)).filter(_ => byType).flatMap(t => staticOn(typeAt(t, sc), s, sc)(k))
             written.orElse(decimalStatic(s, sc)(k)).getOrElse(owner.map(symbols(_)) match
               case Some(cap) if cap.kind == SymKind.Cap && isTypeParam(result) =>
-                all(args, sc)(as => tableCall(TableCall(result, cap.id, s.method, as), s, sc)(k))
+                tableStatic(result -> cap.id, s, sc)(k)
               case Some(cap) if cap.kind == SymKind.Cap && capVariant(cap.id, s.method, result).isDefined =>
                 construct(capVariant(cap.id, s.method, result).getOrElse(0), s, sc)(k)
               case Some(cap) if represent.constructor(cap.id).exists(_.name == s.method) =>

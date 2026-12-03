@@ -421,6 +421,25 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(own + "D satisfies Z:\n    E as zero\n    fn m = 1\n").diags, Nil)
     assertEquals(typedUnit(own + "D satisfies Z\n").diags.map(_.message), List("D does not satisfy Z: missing zero, m"))
     assertEquals(typedUnit(own + "D satisfies Z:\n    Self.fn zero -> Self = D.E\n    fn m = 1\n").diags, Nil)
+    val viaSelf = own.replace("Self.fn one -> Self = Z.zero", "Self.fn one -> Self = Self.zero()")
+    assertEquals(typedUnit(viaSelf + "D satisfies Z:\n    Self.fn zero -> Self = D.E\n    fn m = 1\n").diags, Nil)
+    val inBody = viaSelf +
+      "D satisfies Z:\n    Self.fn zero -> Self = D.E\n    Self.fn one -> Self = Self.zero()\n    fn m = 1\n"
+    assertEquals(typedUnit(inBody).diags, Nil, "`Self` in a `satisfies` body is the data type")
+    val nil = own.replace("Z.zero", "Self.nil()") + "D satisfies Z:\n    E as zero\n    fn m = 1\n"
+    assertEquals(typedUnit(nil).diags.map(_.message), List("not found: Self.nil"))
+    val prim =
+      "cap P:\n    Self.fn zero -> Self\n    Self.fn one -> Self\nu8 satisfies P:\n    Self.fn zero -> Self = 0\n" +
+        "    Self.fn one -> Self = Self.zero()\n"
+    assertEquals(typedUnit(prim).diags.map(d => (d.code, d.message)), List((DiagCode.T001, "not found: Self")))
+
+  test("Rule S4.9.d: a variant pattern on a value typed only by `is Result of (E, A)` binds at the bound's arguments"):
+    val res = "data Res of (E, A):\n    Good(v: A)\n    Bad(e: E)\nRes satisfies Result of (E, A):\n    Good as ok\n" +
+      "    Bad as err\ncap Mk:\n    Self.fn mk(n: u8) -> is Result of (String, Self)\n    fn val -> u8\n" +
+      "fn f(x: T is Mk) -> u8 = match T.mk(1):\n    Res.Good(k) => k.val()\n    Res.Bad(e) => 0\n"
+    assertEquals(typedUnit(res).diags, Nil)
+    val wrong = typedUnit(res.replace("Res.Bad(e) => 0", "Res.Bad(e) => e")).diags.filter(_.isError)
+    assertEquals(wrong.map(d => (d.code, d.message)), List((DiagCode.T002, "expected u8, got String")))
 
   test("stdlib §4.15: the compiler provides Decimal's members on the prelude's BigDecimal only"):
     assertEquals(typedUnit("fn f(d: BigDecimal) -> bool = d.isInteger() && d < d\n").diags, Nil)

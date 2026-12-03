@@ -36,7 +36,8 @@ object Members:
       called: String = "",
       cap: String = "",
       member: String = "",
-      at: List[Type] = Nil
+      at: List[Type] = Nil,
+      self: Option[Type] = None
   ):
     def apply(): (TyperState, Type) = run()
 
@@ -343,7 +344,8 @@ object Members:
         name,
         s.symbols.render(Type.CapRef(e.cap, shown)),
         e.member.name,
-        if instances(e.cap).sizeIs > 1 then at else Nil
+        if instances(e.cap).sizeIs > 1 then at else Nil,
+        Option.when(kind == SymKind.StaticMethod)(recv)
       )
     }
     candidates.sortBy((e, _) => (e.member.id.toInt, e.cap.toInt)).map(_._2).distinctBy(_.identity)

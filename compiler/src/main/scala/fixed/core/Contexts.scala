@@ -6,7 +6,8 @@ package fixed.core
   * `elements`: enclosing lambda parameters that are elements ([[Elem]]), each with the scope
   * around its lambda; `elementLambda`: the next such lambda. `callee`: where the name a call applies is
   * written, the one place a `fn` with a refined parameter may be named (`Ranges.reference`). `erased`: inside a prop
-  * body, of quantity 0 (Rule P4.2). `paths`: `match` binders as paths of the scrutinee (`typer.Guards`).
+  * body, of quantity 0 (Rule P4.2). `paths`: `match` binders as paths of the scrutinee (`typer.Guards`). `self`: in a
+  * default or `satisfies` body, the symbol whose static members `Self.m(…)` calls, and the type `Self` is there.
   */
 final case class Context(
     local: Map[String, SymbolId],
@@ -18,7 +19,8 @@ final case class Context(
     elementLambda: Option[(fixed.ast.Tree, Elem)] = None,
     callee: Option[fixed.util.Span] = None,
     erased: Boolean = false,
-    paths: Map[SymbolId, (SymbolId, String)] = Map.empty
+    paths: Map[SymbolId, (SymbolId, String)] = Map.empty,
+    self: Option[(SymbolId, Type)] = None
 ):
   def bind(name: String, id: SymbolId): Context = copy(local = local.updated(name, id))
 

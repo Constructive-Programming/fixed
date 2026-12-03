@@ -773,8 +773,10 @@ final class Lower(
 
   private[backend] def fresh(base: String, t: CType): Var = Var(s"$base.${ids.next()}", t)
 
-  private[backend] def typeOf(t: Tree, sc: Scope): Type =
-    concrete(unit.typeOf(t).getOrElse(Type.NeverType), sc.sigma, sc.bounds)
+  private[backend] def typeOf(t: Tree, sc: Scope): Type = typeAt(unit.typeOf(t).getOrElse(Type.NeverType), sc)
+
+  /** A typer type `t` at the scope's concrete types. */
+  private[backend] def typeAt(t: Type, sc: Scope): Type = concrete(t, sc.sigma, sc.bounds)
 
   /** `t` at the instance's concrete types, with capability bounds replaced by their representation. */
   private def concrete(t: Type, sigma: Sigma, bounds: Map[Type, Type] = Map.empty): Type =

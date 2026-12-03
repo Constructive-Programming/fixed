@@ -42,8 +42,16 @@ fn main() -> () with Console =
     Console.printLine(D.make(4).n().show())
     Console.printLine(D.n().show())
     Console.printLine(builtIn("-3"))
+    Console.printLine(viaBound(one(), "5"))
 
 // A type that does not replace `parse` keeps the compiler's.
 fn builtIn(text: String) -> String = match i8.parse(text):
     Parsed.Ok(v) => v.show()
     Parsed.Err(e) => e.show()
+
+// Through a bound too, the program's `parse` is `u8`'s.
+fn viaBound(x: T is Parseable + Show, text: String) -> String = match T.parse(text):
+    Parsed.Ok(v) => v.show()
+    Parsed.Err(e) => e.show()
+
+fn one() -> u8 = 1
