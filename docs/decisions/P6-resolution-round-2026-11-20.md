@@ -1948,6 +1948,18 @@ The rule it adds went to the owner as a choice and is narrowed by item 14 of the
 - Remainder noted by the builder: an unsolved variable outside a data type's argument (a
   bare variable, a capability's argument) is not touched and can still reach `B005`.
 
+### Built (2026-12-04, commit `572203d`): `Typer.scala` and `TyperSuite.scala` split
+
+No change of behaviour. Verified by the coordinator: `sbt check test` 1055 tests, 1041 pass,
+0 fail, 14 skipped; CodeScene 10 on the seven touched Scala sources.
+
+- `typer/Typer.scala` 986 lines to 765: the typer's state to `TyperState.scala`, the checks
+  of literals to `LiteralChecks.scala`. `TyperSuite.scala` 856 to 605: the tests of what a
+  satisfaction must define to `SatisfiesSuite.scala`. The code lines and the test bodies
+  are moved as they were (the builder's review compared them line by line).
+- Noted, not queued: five files are still over 800 lines and all score 10 (`EmitSuite`
+  992, `PropsSuite` 958, `typer/Ranges` 941, `EmitLLVM` 909, `Generated` 819).
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
