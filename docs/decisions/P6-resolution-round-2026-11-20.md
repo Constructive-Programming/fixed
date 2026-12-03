@@ -1710,7 +1710,7 @@ sources; three probes.
 - Rejected by this commit although it terminates and compiled before: a recursion on strict
   sub-values through a wrapper or a tuple (`W.W(t) == W.W(t2)`). The builder marked it as its
   choice; the coordinator decided the other way (a program that compiled must not break):
-  queued as the next commit.
+  built since (below).
 - No false proof from the prover's sort for a capability's type parameter shared by name
   (asked after the same review): a premise is instantiated only at ground terms of its sort
   and a default's values of the parameter have none. Closed without a change; the related
@@ -1733,7 +1733,7 @@ and run in both modes. Merged with two faults of its own noted, both sent back.
   argument's place. A capability without a usable parameter: `T034` at each use of `Part`.
 - `u8 satisfies Pick` (a satisfier without an element, `Pick` using `Part`) is `T010` at the
   satisfaction, not `B005`; `Box satisfies Holds of A` is typed at the receiver's argument at
-  a call (`Box.Box(4).held()` is a `u8`... the literal's type; printed `4`, checked).
+  a call (`Box.Box(4).held().show()` prints `4`; it was `T022` on a value of type `A`).
 - The prover reads a default's capability parameters at the satisfaction's arguments:
   `T satisfies K of u8` with a default over `self.k()` proves its laws.
 - *Fault 1, coordinator's probe:* `cap Coll of A: fn same(d: Part) -> Part = d` alone is
@@ -1751,6 +1751,20 @@ and run in both modes. Merged with two faults of its own noted, both sent back.
   is to say so.
 - Not built, in the spec and the plan: a `satisfies` clause that names an alias of several
   capabilities reads their parameters fresh in its bodies.
+
+### Built (2026-12-03, commit `24e6c6c`): a recursion through a wrapper descends
+
+Verified by the coordinator: `sbt check test` 1040 tests, 1026 pass, 0 fail, 14 skipped;
+CodeScene 10 on the touched Scala sources; one program built and run, one refused.
+
+- A derived call (`show`, `==`, the order) on a constructor or a tuple is a descending call
+  where every argument that reaches the body being defined is a strict sub-value of one
+  parameter; nested wrappers count. An `eq` of a list written with `W.W(t) == W.W(t2)` and
+  `(t, h) == (t2, h2)` compiles and runs (`true`, `false`). A mix stays `T027`
+  (`(t, self) == (t, other)`, `W.W(L.Cons(h, t))`, sub-values of two parameters in one
+  tuple); an argument with unsolved type variables counts as reaching.
+- Found by the review, older, queued: a receiver that holds a struct literal gets no edge in
+  the check of recursion; the builder is to show whether such a program compiles at all.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
