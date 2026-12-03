@@ -1371,7 +1371,7 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
    construction, since its `lt` and `le` are read from `compare`. The law is on `Ord` alone:
    no law of `PartialOrd` forces totality. It is a premise at a bound of `Ord`. The choices
    not taken: one source (a type writes `compare` or `lt` and `le`, never both, the other
-   side derived), and no law. Not built.
+   side derived), and no law. Built (below).
 9. *The ladder of order has three tiers* (2026-12-02; the owner's text, after the question
    whether every partial order was being made total, and after the cost of an `le` that only
    the compiler derives was measured). It replaces the shape of items 4 and 5; item 8 stands.
@@ -1417,8 +1417,8 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
      no tier.
    The choices not taken: two tiers with both members and the laws `strict` and `consistent`
    (as decided before), and one written member for each order with every other derived (no
-   law between `lt` and `le`, at the cost of a second pass for `<=`). Not built; the commit
-   `03db47a` on the agent's branch, which built `strict` and `compatible`, is reworked.
+   law between `lt` and `le`, at the cost of a second pass for `<=`). Built (below); the
+   commit `03db47a` on an agent's branch, which built `strict` and `compatible`, was dropped.
 
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
@@ -1458,6 +1458,66 @@ Faults and limits found, sent back to the agent or kept for the owner:
 - Nothing ties `compare` to `<=` where both are written (`compare = Order.Less` beside a
   correct `le` proves every law). With the owner as a choice.
 - Witness first (the agent's question): kept as built.
+
+### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
+
+Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
+coordinator: `sbt check test` 1005 tests, 991 pass, 0 fail, 14 skipped (8 GPU, 6 wasm);
+CodeScene 10 on every touched Scala source; own probes (thirty-two programs), no false proof
+among them. Prover version `+14`.
+
+- *The capabilities* (`d603766`). `StrictPartialOrd` (`lt`; `irreflexive`, `transitive`; no
+  `Eq`), `PartialOrd extends StrictPartialOrd + Eq` (`le`; `nonStrict`, `congruent` and its
+  mirror `congruentRight`, a second prop by the builder's choice), `Ord extends PartialOrd`
+  (`compare`; `total`, `consistent`). `<` and `>` ask for `StrictPartialOrd`, `<=` and `>=` for
+  `PartialOrd`. The laws `reflexive`, `antisymmetric` and `transitive` of `<=` are gone.
+  Integers, `char`, `String`, `BigDecimal` and `Ordered` keep all three tiers. A type that
+  declares a lower tier derives no higher one from its fields (the builder's choice, after a
+  type with a written `lt` and a derived `Eq` got a derived `compare` that disagreed with it).
+  Found on the way: the search for a counterexample dropped a function with two definitions,
+  and `nonStrict` has the shape of a definition of `<=`, so the refutation of a componentwise
+  order came back `open`; the search now evaluates the bodies of the program only.
+- *The theorems* (`550b850`). At a bound `N is PartialOrd` the prover derives `a <= a`,
+  antisymmetry and transitivity of `<=`, and the substitution of `<` and `<=` on either side,
+  each from the laws of `Eq`, `StrictPartialOrd` and `PartialOrd` alone. Totality stays
+  `open` there, and at a bound of `StrictPartialOrd` asymmetry is proved while "not less
+  either way" is not transitive: no law below `Ord` forces a total or a weak order.
+- *`consistent`* (`67ea5fb`):
+  `a.compare(b).fold(() -> a < b, () -> a == b, () -> b < a)`. A reversed `compare` beside a
+  correct `lt` and `le` is `E102` (`a = R(0), b = R(1)`). A type that writes only `compare`
+  has no obligation: the law follows from `nonStrict`, `total`, `congruentRight`,
+  `irreflexive` and the laws of `Eq`, which it discharges (checked by the coordinator). It is
+  a premise at a bound of `Ord`.
+- *Derived `le`* (`9b00a28`). A type that writes `lt` and no `le` gets `a == b || a < b`,
+  the equality first, and no obligation for `nonStrict`; a written `le` has the obligation.
+  Where a type writes `lt` beside `compare`, `<` runs the written `lt` and `<=` the `le`
+  derived from it (the builder's choice), and `consistent` ties `compare` to both.
+- *Floats* (`c76eb32`). `f32` and `f64` satisfy `StrictPartialOrd` alone: `<` and `>` are
+  legal on a plain float, directly and at a bound, and mean `ieeeLt`; `<=`, `==`, `!=` stay
+  `T010` with their hints. Run-time tests at NaN, `-0.0` and the infinities.
+- *A `Substitutive` type may write its order* (`c8ef166`). The `E109` "it has an order" is
+  removed (item 5): the written `lt`, `le` and `compare` of a type that satisfies
+  `PartialOrd` read its structure as `eq` does, and their substitution rests on `congruent`,
+  `congruentRight`, `nonStrict` and `consistent`. With `StrictPartialOrd` alone there is no
+  `congruent`, so `lt` stays a reader (the builder's choice). `assume` of a law that holds by
+  construction is `W108`. Found in review and fixed: where a capability of the program
+  restated `le` with a default body, the prover read the derived `le` and proved `nonStrict`
+  while the program ran the default; an unwritten member is now read only in blocks of the
+  prelude's capabilities.
+- *A partial order that is not total* (`318f7ee`): the componentwise order on a pair, as a
+  test and as the example of `spec/stdlib.md` §4.8 and the site: every law `proved`, no
+  `Ord`, and `a <= b || b <= a` refuted at `a = P(0, 1), b = P(1, 0)`.
+- Not built, in work: the check that a law standing in for a substitution is not proved
+  through `Substitutive` of its own type (no premise makes that circle today), and the last
+  sweep of spec, site, examples and benchmarks. `examples/props.lock` and
+  `bench/runtime/props.lock` are not regenerated for the prover version, as since `+5`.
+- Open, with the owner (E11): a program may write `f64 satisfies Eq` or `PartialOrd` itself;
+  it compiles with no law obligation, the float then passes every bound of `Eq`, and
+  `forall (a: N) -> a == a` is `proved` there although it is false at NaN. Older than this
+  work. A wrapper `data` type over a float is handled rightly (`E112` on each law until
+  `assume prop`).
+- The first agent of this work ended with a restart of the session in the middle of the
+  floats; a second agent took over its tree.
 
 ### Built (2026-12-02, commits `09ecca4` to `b538afb`): `Substitutive` at a bound is always a premise
 
