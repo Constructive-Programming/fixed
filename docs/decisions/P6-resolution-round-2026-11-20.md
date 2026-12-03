@@ -1723,7 +1723,8 @@ sources; three probes.
 
 A fault against Rule 5.3. Verified by the coordinator: `sbt check test` 1039 tests, 1025
 pass, 0 fail, 14 skipped; CodeScene 10 on every touched Scala source; four probes, one built
-and run in both modes. Merged with two faults of its own noted, both sent back.
+and run in both modes. Merged with two faults of its own noted, both fixed since (`a313d6d`,
+below).
 
 - One reading of `Part` in a capability with an `of` clause: the first type parameter a
   member's signature or an `extends` clause uses, at the argument the satisfaction or the
@@ -1798,6 +1799,25 @@ CodeScene 10 on the touched Scala sources; two timed programs.
   (`A_i(a: A_{i-1}, b: A_{i-2})`), which the builder had not covered, is as fast (checked).
   No answer changes; the first version changed one (two variants with the same variable
   ids), caught by review and held by a regression test.
+
+### Built (2026-12-03, commit `a313d6d`): a generic bound's arguments, and `Part` alone
+
+The two faults of `2762418`. Verified by the coordinator: `sbt check test` 1045 tests, 1031
+pass, 0 fail, 14 skipped; CodeScene 10 on every touched Scala source; one program of seven
+lines built and run, the same output in both modes.
+
+- The specialiser and the lowering read the arguments of a bound `C is Coll of A` from the
+  satisfaction (`Satisfaction.provided`, shared with the typer), through `extends` too, and
+  fall back to the type's last arguments only where no satisfaction writes them. The
+  program that stopped the specialised build runs; so do a generic caller of a generic
+  caller, a satisfaction at the first or the middle parameter of the data type
+  (`Two satisfies First of X`, `Three satisfies First of Y`) and two bounds on one type.
+- `Part` alone is a use (the coordinator's ruling): `cap Coll of A: fn same(d: Part) -> Part
+  = d` types and runs. With two or more type parameters and none named, `T034` with the
+  hint to write one of them; with only value parameters, `T034` with the hint to give the
+  clause a type parameter. The `T010` for `cap K of A extends Pick` hints
+  `extends Pick of A`.
+- The `require` in `EmitLLVM.direct` stays; no program found reaches it.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
