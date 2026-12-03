@@ -27,6 +27,9 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
       "fn lt(x: f64, y: f64) -> bool = x < y && y > 1.5\nfn g(a: T is StrictPartialOrd, b: T) -> bool = a < b\n" +
         "fn h(x: f32, y: f32) -> bool = g(x, y)\n"
     assertEquals(diags(strict), Nil, "a plain float has < and >, and StrictPartialOrd")
+    val generic = "fn m(a: N is Numeric + StrictPartialOrd, b: N) -> N = if a < b: a else: b\n" +
+      "fn x(p: f64, q: f64) -> f64 = m(p, q)\nfn y(p: f32, q: f32) -> f32 = m(p, q)\n"
+    assertEquals(diags(generic), Nil, "the bound spec/stdlib.md §4.9 names for code that uses only < and >")
     val above = "fn s(a: T is PartialOrd, b: T) -> bool = a <= b\nfn h(x: f64, y: f64) -> bool = s(x, y)\n" +
       "fn o(a: T is Ord, b: T) -> bool = a < b\nfn k(x: f64, y: f64) -> bool = o(x, y)\n"
     assertEquals(diags(above).map(_._1), List(DiagCode.T010, DiagCode.T010), "no PartialOrd, no Ord")
