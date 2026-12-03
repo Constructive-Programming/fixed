@@ -495,13 +495,7 @@ object Typer:
     t.receiver match
       case Trees.Ident("builtin", _) if only.isEmpty && ctx.lookup("builtin").isEmpty               => intrinsic(s, t)
       case Trees.Ident(p, _) if only.isEmpty && ctx.lookup(p).isEmpty && Satisfaction.primitives(p) =>
-        Members.satisfied(s, Type.PrimType(p), t.method) match
-          case Nil => (s.error(DiagCode.T001, t.span, s"not found: member ${t.method} of $p"), Type.NeverType)
-          case cs  =>
-            choose(s, cs, t.span) { c =>
-              val (s1, member) = c()
-              applyArgs(s1, member, t.args, t.span)
-            }._2
+        primitiveMember(s, p, t)
       case receiver =>
         val (s1, recv) = typedExpr(s, receiver, Proto.Wildcard)
         s1.unifier.resolve(recv) match
@@ -510,6 +504,16 @@ object Typer:
             only.fold(Members.candidates(s1, resolved, t.method))(Members.qualified(s1, resolved, _, t.method)) match
               case Nil        => only.fold(missing(s1, t, resolved))(lacking(s1, t, resolved, _))
               case candidates => chosen(s1, t, resolved, candidates)
+
+  /** `p.m(args)`, a member of primitive `p` called by the type: `u8.max`, `u8.parse(s)`, or `Self.m(…)` in its block. */
+  private def primitiveMember(s: TyperState, p: String, t: Trees.MemberCall)(using Context): (TyperState, Type) =
+    Members.satisfied(s, Type.PrimType(p), t.method) match
+      case Nil => (s.error(DiagCode.T001, t.span, s"not found: member ${t.method} of $p"), Type.NeverType)
+      case cs  =>
+        choose(s, cs, t.span) { c =>
+          val (s1, member) = c()
+          applyArgs(s1, member, t.args, t.span)
+        }._2
 
   /** `x.m(args)` with `candidates` for `m`: the one [[choose]] takes, recorded for later phases. */
   private def chosen(s1: TyperState, t: Trees.MethodCall, resolved: Type, candidates: List[Members.Candidate])(using
@@ -766,9 +770,17 @@ object Typer:
     */
   private def typedStaticCall(s0: TyperState, t: Trees.StaticCall, pt: Proto)(using ctx: Context): (TyperState, Type) =
     val self = ctx.self.filter(_ => t.qualifier == "Self")
-    self.map(_._1).orElse(ctx.lookup(t.qualifier)) match
-      case None        => (s0.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}"), Type.NeverType)
-      case Some(owner) =>
+    val owner = self.fold(ctx.lookup(t.qualifier)) {
+      case Type.TypeRef(id, _)                  => Some(id)
+      case Type.IsBound(Type.CapRef(c, _) :: _) => Some(c)
+      case _                                    => None
+    }
+    (owner, self) match
+      case (None, Some(p @ Type.PrimType(n))) if Satisfaction.primitives(n) =>
+        val (s1, ty) = primitiveMember(s0, n, t)
+        (s1.copy(types = s1.types.staticOn(t, p)), ty)
+      case (None, _)        => (s0.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}"), Type.NeverType)
+      case (Some(owner), _) =>
         val s = Floats.built(s0, t.span, Some(owner))
         val layer = pt.expected.map(s.unifier.resolve).collect { case l: Type.Layer => l }
         val resolved = if s.symbols(owner).kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
@@ -784,8 +796,8 @@ object Typer:
 
           /** `Self.m(…)` is on the body's own `Self`. */
           val s3 = (winner.self, self) match
-            case (Some(recv), Some((_, own))) => unify(s2, t.span, recv, own)
-            case _                            => s2
+            case (Some(recv), Some(own)) => unify(s2, t.span, recv, own)
+            case _                       => s2
           val types = winner.self.foldLeft(s3.types.resolved(t, winner.origin))(_.staticOn(t, _))
           (Ranges.built(s3.copy(types = types.instantiated(t, winner.at)), owner, t), ty)
         else staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, layer)))

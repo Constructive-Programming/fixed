@@ -431,7 +431,11 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val prim =
       "cap P:\n    Self.fn zero -> Self\n    Self.fn one -> Self\nu8 satisfies P:\n    Self.fn zero -> Self = 0\n" +
         "    Self.fn one -> Self = Self.zero()\n"
-    assertEquals(typedUnit(prim).diags.map(d => (d.code, d.message)), List((DiagCode.T001, "not found: Self")))
+    assertEquals(typedUnit(prim).diags, Nil, "`Self` in a primitive's block is the primitive")
+    val nope = typedUnit(prim.replace("= Self.zero()", "= Self.nope()")).diags.map(d => (d.code, d.message))
+    assertEquals(nope, List((DiagCode.T001, "not found: member nope of u8")))
+    val text = typedUnit(prim.replace("u8 satisfies", "String satisfies").replace("= 0", "= \"\""))
+    assertEquals(text.diags, Nil, "`String` is the prelude's data type, its `Self` too")
 
   test("Rule S4.9.d: a variant pattern on a value typed only by `is Result of (E, A)` binds at the bound's arguments"):
     val res = "data Res of (E, A):\n    Good(v: A)\n    Bad(e: E)\nRes satisfies Result of (E, A):\n    Good as ok\n" +

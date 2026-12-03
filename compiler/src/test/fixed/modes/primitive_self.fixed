@@ -1,0 +1,42 @@
+use std.io.Console
+
+cap P:
+    Self.fn zero -> Self
+    Self.fn one -> Self
+    Self.fn two -> Self = Self.one()
+    Self.fn three -> Self
+
+// In a primitive's block, `Self.m(…)` is the primitive's member: its own body, the compiler's otherwise.
+u8 satisfies P:
+    Self.fn zero -> Self = 7
+    Self.fn one -> Self = Self.zero()
+    Self.fn three -> Self = Self.max
+
+cap Tagged extends Parseable:
+    fn tag -> u8
+
+i8 satisfies Tagged:
+    fn tag = match Self.parse("5"):
+        Parsed.Ok(v) => 9
+        Parsed.Err(_) => 0
+
+// A primitive that writes its own `parse`: `Self.parse` there is the program's.
+cap Own extends Parseable:
+    fn own -> u16
+
+u16 satisfies Own:
+    Self.fn parse(text: String) -> is Result of (ParseError, Self) = Parsed.Ok(42)
+    fn own = match Self.parse("not a number"):
+        Parsed.Ok(v) => v
+        Parsed.Err(_) => 0
+
+fn main() -> () with Console =
+    Console.printLine(u8.one().show())
+    Console.printLine(u8.two().show())
+    Console.printLine(u8.three().show())
+    Console.printLine(tagOf("1"))
+    Console.printLine(u16.max.own().show())
+
+fn tagOf(text: String) -> String = match i8.parse(text):
+    Parsed.Ok(v) => v.tag().show()
+    Parsed.Err(e) => e.show()

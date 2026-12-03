@@ -4,6 +4,8 @@
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
 **Last revised:** 2026-12-03
 
+**Changes from v0.5.18, twelfth part.** §5.4: `Self.m(…)` in a primitive's `satisfies` block is built: the primitive's member, the program's body where it writes one (coordinator's queue, item 13).
+
 **Changes from v0.5.18, eleventh part.** Rule 7.4.h: a default body a program's `satisfies` block runs is also that type's body, so a cycle between a written body and a default is `T027` (coordinator's queue, item 12).
 
 **Changes from v0.5.18, tenth part.** §5.4: `Self.m(…)` calls a static member of `Self`, in a `cap` body and in a `satisfies` block; before, it was `T001`. Rule 7.4.j counts it as `C.m(…)` is counted.
@@ -321,7 +323,7 @@ cap Sized of (Part, Size is Numeric):          // Part named explicitly in `of`
 
 ### 5.4 `Self` and `Self of B`
 
-Inside a `cap` body, `Self` refers to the type implementing this capability. Inside a `data` declaration, `Self` refers to the data type itself (with all its `of` arguments fixed). Inside a `satisfies` block, `Self` refers to the satisfying type. `Self.m(…)` calls the static member `m` of that type: in a `cap` body, the satisfying type's, through its table as `C.m(…)` does (`Self.fn nine -> Self = Self.fromN(9)`); in a `satisfies` block, the satisfying type's own. *As built:* a `satisfies` block of a primitive type does not take `Self.m(…)` yet (`T001`).
+Inside a `cap` body, `Self` refers to the type implementing this capability. Inside a `data` declaration, `Self` refers to the data type itself (with all its `of` arguments fixed). Inside a `satisfies` block, `Self` refers to the satisfying type. `Self.m(…)` calls the static member `m` of that type: in a `cap` body, the satisfying type's, through its table as `C.m(…)` does (`Self.fn nine -> Self = Self.fromN(9)`); in a `satisfies` block, the satisfying type's own, for a primitive too (`Self.parse(s)` in `i8 satisfies Tagged`: the program's `parse` where its block writes one, the compiler's otherwise).
 
 `Self of B` denotes "the same container shape as `Self`, but with element type `B`" — used for higher-kinded returns:
 

@@ -306,7 +306,7 @@ object Declarations:
           Members.Subst(Members.Subst.of(Nil, Nil), Set.empty, Some(self), Option.when(params.isEmpty)(Type.PartType))
         given Context =
           scope(si, cap, params ++ si.symbols.typeParamsOf(m.id), Members.partParam(si.symbols, cap))
-            .copy(self = Some(cap -> self))
+            .copy(self = Some(self))
         memberBody(si, m, sub)(method(_, fn, _, Option.when(kind == SymKind.Method)(self)))
       }
     }
@@ -353,9 +353,7 @@ object Declarations:
             val sub =
               Members.Subst(Members.Subst.of(written.map(_._1), written.map(_._2)), Set(e.cap), Some(self), part)
             val si1 = fn.params.foldLeft(si)((sj, p) => sj.reservedName(p.name, p.span))
-            given Context = scope(si1, cap, si1.symbols.typeParamsOf(e.member.id)).copy(self =
-              si1.symbols.dataNamed(d.typeName).map(_ -> self)
-            )
+            given Context = scope(si1, cap, si1.symbols.typeParamsOf(e.member.id)).copy(self = Some(self))
             memberBody(si1, e.member, sub) { (sj, sig) =>
               method(conform(sj, fn, sub, sig), fn, sig, Option.when(kind == SymKind.Method)(self))
             }

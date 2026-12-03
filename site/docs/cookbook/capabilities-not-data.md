@@ -47,7 +47,8 @@ A call such as `Optional.some(x)` builds a value of a data type that
 provides the capability through `satisfies`; see
 [Error handling](error-handling.md). Generic code calls a static
 member on a type parameter (`T.make()` for `x: T is Make`), and a
-default body calls another on `Self` (`Self.fromN(9)`).
+default body or a `satisfies` block, a primitive's too, calls another
+on `Self` (`Self.fromN(9)`, `Self.parse(s)`).
 
 `Part` is the element type. In a capability without an `of` clause,
 such as these, it is the satisfying type's last argument, so a type
