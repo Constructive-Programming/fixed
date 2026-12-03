@@ -1719,6 +1719,39 @@ sources; three probes.
 - Found, older, queued: `Satisfaction.derived` takes exponential time on a data type with
   two fields of one type nested deep (38 s to type `a == a`).
 
+### Built (2026-12-03, commit `2762418`): `Part` in a capability with an `of` clause
+
+A fault against Rule 5.3. Verified by the coordinator: `sbt check test` 1039 tests, 1025
+pass, 0 fail, 14 skipped; CodeScene 10 on every touched Scala source; four probes, one built
+and run in both modes. Merged with two faults of its own noted, both sent back.
+
+- One reading of `Part` in a capability with an `of` clause: the first type parameter a
+  member's signature or an `extends` clause uses, at the argument the satisfaction or the
+  bound gives, in signatures, default bodies, `satisfies` bodies, calls and the backend. A
+  `satisfies` body is checked against the clause's arguments (`fn get = "x"` for
+  `Coll of u8` is `T002`; it passed before). A value parameter no longer takes a type
+  argument's place. A capability without a usable parameter: `T034` at each use of `Part`.
+- `u8 satisfies Pick` (a satisfier without an element, `Pick` using `Part`) is `T010` at the
+  satisfaction, not `B005`; `Box satisfies Holds of A` is typed at the receiver's argument at
+  a call (`Box.Box(4).held()` is a `u8`... the literal's type; printed `4`, checked).
+- The prover reads a default's capability parameters at the satisfaction's arguments:
+  `T satisfies K of u8` with a default over `self.k()` proves its laws.
+- *Fault 1, coordinator's probe:* `cap Coll of A: fn same(d: Part) -> Part = d` alone is
+  `T034` ("no type parameter its members use"): Rules 5.3 and 5.9 are circular there, and
+  the builder took the fixpoint that refuses the plainest program. Coordinator's ruling: a
+  use of `Part` is a use of the parameter it resolves to; with one type parameter in the
+  clause `Part` is that parameter; with two or more and none named, `T034` with a hint.
+- *Fault 2, coordinator's probe:* a generic bound, `fn via(c: C is Coll of A, d: A) -> A =
+  c.same(d)` at `via(Two.Two("a", "b"), five())`, stops the specialised build
+  (`requirement failed: via[String,Two of (String, String)]'s parameter 0 is Boxed`): the
+  specialiser takes `A` from the type's last argument, not from the satisfaction. With
+  `--no-specialise` the program runs and prints `5`.
+- The builder's question, kept as built by the coordinator: `cap K of A extends Pick` with
+  `T satisfies K of u8` is `T010`; the form that works is `extends Pick of A`, and the hint
+  is to say so.
+- Not built, in the spec and the plan: a `satisfies` clause that names an alias of several
+  capabilities reads their parameters fresh in its bodies.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
