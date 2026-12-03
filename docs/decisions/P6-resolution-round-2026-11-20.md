@@ -1564,7 +1564,7 @@ Scala source; seven probes.
 - Known limit, unchanged: the laws of a written `Ord.compare` in a block of a program's
   capability that extends `Ord` are `E112`, where the same `compare` in a block of `Ord`
   itself proves all seven; the prover reads the unwritten `lt` and `le` only in blocks of
-  the prelude's capabilities. Queued.
+  the prelude's capabilities. Fixed since (below).
 
 ### Built (2026-12-03, commit `5a06f39`): the operators on a float given an `Eq` or order
 
@@ -1607,6 +1607,30 @@ sources; five builds through `compile ... -o`, one in both modes.
   variable unsolved).
 - It brought item 12 above to light (a program's default that replaces a built-in member of
   a primitive).
+
+### Built (2026-12-03, commit `cbf985d`): the prover reads the ordered bodies by identity
+
+Verified by the coordinator: `sbt check test` 1027 tests, 1013 pass, 0 fail, 14 skipped;
+CodeScene 10 on every touched Scala source; four probes.
+
+- The prover finds the body of `eq`, `lt`, `le` and `compare` by the member's identity, in a
+  block of any capability: the written body first, else a program capability's default. An
+  unwritten `le` is read from `lt`, and `lt` and `le` from `compare`, only where no block
+  gives that member a body. The rule by name (blocks of the prelude's capabilities) is gone.
+  A `compare` written in a block of `cap MyOrd extends Ord` proves its laws as in a block of
+  `Ord`; a default `le = true` of a program's capability is read and refutes `nonStrict`
+  (`E102`, `a = T(1), b = T(0)`). Prover version `+16`.
+- *Two faults found by the builder's review and fixed here:* a `compare` renamed in an
+  `extends` block was read by its written name as a `bool` body, so `irreflexive` was proved
+  while the program ran `M(2) < M(2)` as true; and with two defaults of one member in one
+  chain the prover read one and the backend ran the other (two distinct defaults give no
+  definition now, the prop stays open).
+- Open, from the review: a default that uses a capability's type parameter reads it as an
+  opaque sort shared by name; and a `compare` that reaches `<` on its own type while `lt`
+  is unwritten is said to loop at run time in some form (the plain form is `T027`, checked
+  by the coordinator: "`T.compare` calls itself"); the builder is asked for the program.
+- `match` guards (asked on the way): specified (Rule M5.6), typed and proved; the backend
+  alone refuses them (`B005`, `backend/Cases.scala`). On the open list as a backend gap.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
