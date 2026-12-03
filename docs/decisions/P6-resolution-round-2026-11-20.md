@@ -1476,6 +1476,19 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     `add`. For now, in the owner's words; it may be opened again. Built in `5fd78eb` (the
     builder's choice there, now the decision).
 
+14. *A data type's type argument that nothing fixes* ("M", 2026-12-04) is `()` only where
+    its parameter has no bound at all (a phantom parameter, Rule 5.9, or a plain one of
+    which no value is built: `count(Mb.Nothing)` with `fn count(x: Mb of A)`); no program
+    can observe the choice. Where the parameter has a bound, of any kind, and nothing fixes
+    the argument, it is `T029` with the hint to ascribe a type: the line Haskell draws
+    (an unconstrained variable is harmless, a constrained one is ambiguous), and the same
+    error as the empty list of Rule 5.10. The choices not taken: `()` also under a bound
+    with instance members only, with the calls no run reaches compiled as traps (built in
+    `b1d7a1d` without the traps, so that case did not build); and `T029` for every unfixed
+    argument that is not phantom, which refuses `examples/06`. Neither case built before
+    `b1d7a1d`, so nothing that ran is lost; widening later breaks no program. Not built:
+    `b1d7a1d` is to be narrowed, and the trap work is cancelled.
+
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
 Items 1 to 3 of the list above. Verified by the coordinator: `sbt check test` 966 tests, 952
@@ -1917,7 +1930,8 @@ CodeScene 10 on the touched Scala sources; an ambiguous and an unambiguous progr
 A fault from the coordinator's probe (an unsolved type variable reached the backend as
 `B005: values of type ?11` at 1:1). Verified by the coordinator: `sbt check test` 1055
 tests, 1041 pass, 0 fail, 14 skipped; CodeScene 10 on the touched Scala sources; two probes.
-The rule it adds is with the owner as a choice (E15); merged as built meanwhile.
+The rule it adds went to the owner as a choice and is narrowed by item 14 of the list above
+(a bounded parameter is `T029`); merged as built meanwhile.
 
 - New Rule 5.9.a (the builder's choice, against the coordinator's fallback, which refused
   programs that are accepted and tested today, `examples/06` among them): at the end of
