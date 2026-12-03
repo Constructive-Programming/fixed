@@ -1,0 +1,55 @@
+// A generic bound `C is Coll of A` takes `A` from the satisfaction, not the type's last argument: directly, through
+// `extends`, and through a generic caller, in both modes. `Part` alone is the only type parameter (Rule 5.3).
+use std.io.Console
+
+cap Coll of A:
+    fn same(d: Part) -> A = d
+
+data Two of (X, Y):
+    Two(a: X, b: Y)
+
+Two satisfies Coll of u8
+
+cap Holds of (E):
+    fn held -> E
+
+data Box of A:
+    Box(a: A)
+
+Box satisfies Holds of A:
+    fn held = self.a
+
+fn five() -> u8 = 5
+
+cap Sub of B extends Coll of B:
+    fn tag -> B
+
+data One of Z:
+    One(z: Z)
+
+One satisfies Sub of i32:
+    fn tag = 9
+
+fn via(c: C is Coll of A, d: A) -> A = c.same(d)
+
+fn deep(c: C is Coll of A, d: A) -> A = via(c, d)
+
+fn get(c: C is Holds of E) -> E = c.held()
+
+cap Bag of A:
+    fn peek(d: Part) -> A = d
+
+Box satisfies Bag
+
+fn pk(c: C is Bag of A, d: A) -> A = c.peek(d)
+
+fn main() -> () with Console =
+    Console.printLine(Two.Two("a", "b").same(five()).show())
+    Console.printLine(via(Two.Two("a", "b"), five()).show())
+    Console.printLine(Box.Box(4).held().show())
+    Console.printLine(Box.Box("s").held())
+    Console.printLine(deep(One.One("z"), -7).show())
+    Console.printLine(deep(Two.Two(1.5, "q"), 6).show())
+    Console.printLine(get(Box.Box(4)).show())
+    Console.printLine(get(Box.Box("t")))
+    Console.printLine(pk(Box.Box(1), 3).show())

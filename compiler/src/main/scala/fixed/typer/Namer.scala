@@ -122,8 +122,8 @@ object Namer:
     /** `t` as written at `span`, recorded for the bound check when it applies a type to arguments. */
     def wrote(t: Type, span: Span): Ctx = copy(table = table.recordWritten(t, span))
 
-    def error(code: DiagCode, span: Span, message: String): Ctx =
-      copy(diags = Diagnostic(Severity.Error, code, span, message) :: diags)
+    def error(code: DiagCode, at: Span, message: String, hint: Option[String] = None): Ctx =
+      copy(diags = Diagnostic(Severity.Error, code, at, message, hint) :: diags)
 
     def reservedName(name: String, span: Span): Ctx = reserved(name).fold(this)(error(DiagCode.T032, span, _))
 
@@ -312,8 +312,9 @@ object Namer:
     (c5, c5.table(c.owner).info)
 
   /** Rule 5.3: in a capability with an `of` clause, `Part` is its first type parameter its members' signatures or
-    * its `extends` clauses use, so each member's `Part` becomes that parameter; with none (only phantom or value
-    * parameters) the capability is `Part`-less and a `Part` in it is `T034`. A parameter named `Part` is itself.
+    * its `extends` clauses use, else its only one, so each member's `Part` becomes that parameter; with none (two
+    * or more unnamed, or only value parameters) the capability is `Part`-less and a `Part` in it is `T034`. A
+    * parameter named `Part` is itself.
     */
   private def partOf(c: Ctx, cap: Trees.CapDecl): Ctx =
     if cap.ofParams.isEmpty || c.lookup("Part").isDefined then c
@@ -329,13 +330,15 @@ object Namer:
           val results = trees.collect { case f: Trees.FnLike =>
             f.sig.returnType.toList.flatMap(Trees.subtrees)
           }.flatten
+          val names = c.table.typeParamsOf(c.owner).map(p => s"`${c.table(p).name}`")
+          val (why, hint) =
+            if names.isEmpty then
+              ("`of` clause has no type parameter", s"give `${cap.name}`'s `of` clause a type parameter")
+            else
+              val listed = names.mkString(", ")
+              (s"signatures name none of its type parameters $listed", s"write one of $listed in place of `Part`")
           (trees ++ results).collect { case Trees.TypeRef("Part", _, span) => span }.sortBy(_.start).foldLeft(c)(
-            (ci, span) =>
-              ci.error(
-                DiagCode.T034,
-                span,
-                s"`Part` in `${cap.name}`, whose `of` clause has no type parameter its members use (Rule 5.3)"
-              )
+            (ci, span) => ci.error(DiagCode.T034, span, s"`Part` in `${cap.name}`, whose $why (Rule 5.3)", Some(hint))
           )
 
   /** A capability member with a body is a default: a satisfaction need not define it (Rule 6.1). */

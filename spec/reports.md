@@ -4,6 +4,8 @@
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-03
 
+**Changes from v0.2.27, eleventh part.** `T034`: a capability with one type parameter is not `Part`-less; the report has a hint.
+
 **Changes from v0.2.27, tenth part.** `W113`: at a block whose body runs only, a replaced static member's too, which was `B005`.
 
 **Changes from v0.2.27, ninth part.** Rule RP5.5: `T034` (class 6), `Part` in a capability whose `of` clause has no non-phantom type parameter (`spec/type_system.md` Rule 5.3), the next free number.
@@ -335,7 +337,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `3` | scan error | package compile: scanner | `E001`–`E009` |
 | `4` | parse error | package compile: parser | `P001`–`P099` |
 | `5` | name error | package compile: namer and typer | `T001`, `T003`, `T004`; `E063`, `E067` (a name that several members answer to, and the arguments do not choose between them, `spec/type_system.md` Rule 6.2.b) |
-| `6` | type error | package compile: typer | `T002`, `T006`, `T007`, `T008`, `T010`, `T014`, `T022`, `T023`, `T024`, `T025`, `T027`, `T028`, `T029`, `T031`, `T032`, `T033` (an `Ordered` built other than by `ordered()`, `spec/stdlib.md` Rule S4.9.g), `T034` (`Part` in a `Part`-less capability, `spec/type_system.md` Rule 5.3); `E062`, `E065`, `E066`, `E068` (two bodies for one member of a type, whose equivalence is not proved, Rule 6.2.c), `E069` (a merge item or an equivalence that cannot hold, Rules 6.2.g, 6.2.h). `T013` is retired (2026-11-27) with the diamond rule; the number is never reused |
+| `6` | type error | package compile: typer | `T002`, `T006`, `T007`, `T008`, `T010`, `T014`, `T022`, `T023`, `T024`, `T025`, `T027`, `T028`, `T029`, `T031`, `T032`, `T033` (an `Ordered` built other than by `ordered()`, `spec/stdlib.md` Rule S4.9.g), `T034` (`Part` in a `Part`-less capability, `spec/type_system.md` Rule 5.3, with a hint that names its type parameters); `E062`, `E065`, `E066`, `E068` (two bodies for one member of a type, whose equivalence is not proved, Rule 6.2.c), `E069` (a merge item or an equivalence that cannot hold, Rules 6.2.g, 6.2.h). `T013` is retired (2026-11-27) with the diamond rule; the number is never reused |
 | `7` | ambiguous satisfaction | package compile: typer (`spec/type_system.md` Rule 8.4.b) | `E061`; `T011` |
 | `8` | effect error | package compile: typer (effect inference) | `E080`, `E084`, `E093`; `T009`, `T016`, `T018`, `T019` |
 | `9` | pattern error | package compile: typer | `E090`, `E091`, `E094`, `E095`, `E098` (a float literal pattern on a plain float, `spec/pattern_matching.md` §3); `T020` |

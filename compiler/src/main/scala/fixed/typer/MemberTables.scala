@@ -135,7 +135,7 @@ object MemberTables:
     walk(symbols, cap, written, seen)((c, w) => List(c -> w))((_, inner) => inner)
 
   /** The capabilities `cap` extends, aliases expanded. */
-  private def supers(symbols: SymbolTable, cap: SymbolId): List[Type] =
+  private[typer] def supers(symbols: SymbolTable, cap: SymbolId): List[Type] =
     symbols(cap).info match
       case Type.IsBound(bs) => Members.expandAliases(symbols, bs)
       case _                => Nil

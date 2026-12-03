@@ -27,15 +27,20 @@ object TypeOps:
       declared: Type,
       concrete: Type,
       acc: Map[SymbolId, Type],
-      boundsOf: SymbolId => List[Type] = _ => Nil
+      boundsOf: SymbolId => List[Type] = _ => Nil,
+      argsOf: (Type, SymbolId) => List[List[Type]] = (_, _) => Nil
   ): Map[SymbolId, Type] =
-    def step(a: Map[SymbolId, Type], dc: (Type, Type)) = solve(params, dc._1, dc._2, a, boundsOf)
+    def step(a: Map[SymbolId, Type], dc: (Type, Type)) = solve(params, dc._1, dc._2, a, boundsOf, argsOf)
     declared match
       case Type.TypeRef(p, Nil) if params(p) =>
-        /** A parameter's bound arguments (`C is Folding of A`) are the type's element arguments. */
+        /** A parameter's bound arguments (`C is Folding of A`) are those the first of the type's
+          * satisfactions that writes them all gives the capability (`argsOf`), else its element arguments.
+          */
         val elements = (boundsOf(p), concrete) match
-          case (List(Type.CapRef(_, as)), Type.TypeRef(_, cs)) if as.nonEmpty && cs.size >= as.size =>
-            as.zip(cs.takeRight(as.size))
+          case (List(Type.CapRef(cap, as)), Type.TypeRef(_, cs)) if as.nonEmpty =>
+            argsOf(concrete, cap).find(_.sizeIs == as.size)
+              .orElse(Option.when(cs.sizeIs >= as.size)(cs.takeRight(as.size)))
+              .fold(Nil)(as.zip)
           case _ => Nil
         val withP = if acc.contains(p) then acc else acc.updated(p, concrete)
         elements.foldLeft(withP)(step)

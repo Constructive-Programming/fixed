@@ -6,7 +6,7 @@ import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.backend.Atom.Var
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
-import fixed.typer.{Members, Resolution}
+import fixed.typer.{Members, Resolution, Satisfaction}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Typed tree to Core (slice §4.1–§4.4), in continuation-passing style: `expr(t, sc)(k)` lowers `t`
@@ -476,7 +476,8 @@ final class Lower(
     val (ref, args) = callParts(t)
     val id = decls(name)._1
     val params = symbols.typeParamsOf(id)
-    val solved = TypeOps.solve(params.toSet, symbols(id).info, typeOf(ref, sc), Map.empty, Members.boundsOf(symbols, _))
+    val solved =
+      TypeOps.solve(params.toSet, symbols(id).info, typeOf(ref, sc), Map.empty, Members.boundsOf(symbols, _), boundArgs)
     val sigma = params.map(p => p -> solved.getOrElse(p, Type.UnitType)).toMap
     val (declared, ret) = TypeOps.signature(symbols(id).info)
     val argTypes = args.map(typeOf(_, sc))
@@ -526,6 +527,12 @@ final class Lower(
           frame.withValue(inner)(instance(callee)(function(decls(name), Scope(Map.empty, sigma, b), callee, Nil)))
         )
         all(args, sc)(as => bind(Rhs.Call(callee, ws ++ as, runtime = false), t, sc)(k))
+
+  /** The arguments of `cap` that each declared satisfaction of `t` that writes them all gives. */
+  private def boundArgs(t: Type, cap: SymbolId): List[List[Type]] =
+    unit.typing.toList.flatMap(s =>
+      Satisfaction.provided(s, t, cap).map((si, as) => as.map(si.unifier.zonk)).filter(_.forall(Members.settled))
+    )
 
   /** The frame for a call of a function with type parameters `params` and signature `info`, whose type in
     * its caller is `written`, and whether the call recurses polymorphically, which would lower an endless chain of

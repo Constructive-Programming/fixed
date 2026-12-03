@@ -156,9 +156,24 @@ object Declarations:
         d.span,
         s"${d.typeName} does not satisfy ${s.symbols(cap).name}: ${s.symbols(c).name} uses `Part`, the element type a " +
           s"type takes from its last argument, and ${d.typeName} has none (Rule 5.3)",
-        Some(s"give `${s.symbols(c).name}` an `of` clause that names the element type")
+        Some(passOn(s, cap, c))
       )
     )
+
+  /** The hint for [[elementless]]: a capability with a `Part` of its own that extends `c` bare passes it on, else `c`
+    * needs an `of` clause.
+    */
+  private def passOn(s: TyperState, cap: SymbolId, c: SymbolId): String =
+    val name = s.symbols(c).name
+    s.members.closure(cap).iterator.map(SymbolId(_))
+      .filter(e => MemberTables.supers(s.symbols, e).contains(Type.CapRef(c, Nil)))
+      .flatMap(e =>
+        Members.partParam(s.symbols, e).map(p =>
+          s"write `extends $name of ${s.symbols(p).name}` in `${s.symbols(e).name}`"
+        )
+      )
+      .nextOption()
+      .getOrElse(s"give `$name` an `of` clause that names the element type")
 
   /** Whether the compiler provides capability `cap` for the primitive type or `String` named `t`
     * (`spec/stdlib.md` §4): `Show`, `Clone` and `StrictPartialOrd` for all of them, `Eq`, `PartialOrd`,

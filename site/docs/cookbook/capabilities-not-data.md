@@ -52,8 +52,10 @@ such as these, it is the satisfying type's last argument, so a type
 without arguments cannot satisfy them. In a capability with an `of`
 clause, `Part` is the first parameter its members use: in
 `cap Coll of A: fn get -> A; fn same(d: Part) -> Part`, `Part` is `A`,
-and `Two satisfies Coll of u8` makes it `u8`. A capability whose `of`
-clause has no such parameter has no `Part` (`T034`).
+and `Two satisfies Coll of u8` makes it `u8`, at a bound
+`C is Coll of A` too. With no parameter used, a clause's only type
+parameter is `Part`; one with two unused, or only value parameters,
+has no `Part` (`T034`).
 
 ## Bundle capabilities
 

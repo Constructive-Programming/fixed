@@ -413,6 +413,11 @@ object Satisfaction:
     * through one of them.
     */
   private def withDeclared(s: TyperState, t: Type, cap: SymbolId, capArgs: List[Type]): Option[TyperState] =
+    if capArgs.isEmpty then Some(s)
+    else provided(s, t, cap).flatMap((si, args) => withArgs(si, args, capArgs)).nextOption()
+
+  /** The arguments each declared satisfaction of `t` that reaches `cap` provides it, as [[withDeclared]] reads them. */
+  def provided(s: TyperState, t: Type, cap: SymbolId): Iterator[(TyperState, List[Type])] =
     val (dataParams, recvArgs) = t match
       case Type.TypeRef(d, args) => (s.symbols.typeParamsOf(d).map(s.symbols(_).name).zip(args).toMap, args)
       case _                     => (Map.empty[String, Type], Nil)
@@ -444,17 +449,13 @@ object Satisfaction:
     /** The Namer owns a `satisfies` clause's type variables at the root (or the prelude): each is
       * the data type's parameter of the same name, or else fresh.
       */
-    def provided(clause: Type.CapRef): (TyperState, List[Type]) =
+    def from(clause: Type.CapRef): (TyperState, List[Type]) =
       val named = introduced(clause).flatMap(p => dataParams.get(s.symbols(p).name).map(p.toInt -> _))
       val sub = Members.Subst(IntMap.from(named), Set(SymbolId.Root, SymbolId.Prelude), part = recvArgs.lastOption)
       val (s1, at) = Members.instantiate(s, clause, sub)
       reaching(s1, clause.sym, at.children, BitSet.empty).getOrElse((s, recvArgs))
-    if capArgs.isEmpty then Some(s)
-    else
-      Members.expandAliases(s.symbols, s.symbols.satisfactionsOf(t)).iterator
-        .collect { case clause @ Type.CapRef(c, _) if reaches(s, c, cap) => provided(clause) }
-        .flatMap((si, args) => withArgs(si, args, capArgs))
-        .nextOption()
+    Members.expandAliases(s.symbols, s.symbols.satisfactionsOf(t)).iterator
+      .collect { case clause @ Type.CapRef(c, _) if reaches(s, c, cap) => from(clause) }
 
   /** `c`'s `extends` closure contains `cap`. */
   private def reaches(s: TyperState, c: SymbolId, cap: SymbolId): Boolean = s.members.closure(c).contains(cap.toInt)

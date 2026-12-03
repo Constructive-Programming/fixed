@@ -248,16 +248,39 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
         "fn f(b: T is Fix of (3, u8)) -> u8 = b.get()\nfn g() -> u8 = f(B.B(1))\n"
     assertEquals(typedUnit(value).diags.filter(_.isError), Nil, "a value parameter takes no type argument")
 
-  test("Rule 5.3: `Part` in a capability whose `of` clause has only phantom or value parameters is T034"):
-    val door =
-      "cap Door of (State):\n    fn name -> String\n    fn f(p: Part) -> Part =\n        let k = (x: Part) -> x\n        k(p)\n"
+  test("Rule 5.3: `Part` in a capability with two type parameters none named, or only value parameters, is T034"):
+    val door = "cap Door of (State, Mode):\n    fn name -> String\n    fn f(p: Part) -> Part =\n" +
+      "        let k = (x: Part) -> x\n        k(p)\n"
     val ds = compileCode(door).diagnostics.filter(_.isError)
     val at = Iterator.iterate(door.indexOf("Part"))(i => door.indexOf("Part", i + 1)).takeWhile(_ >= 0).toList
     assertEquals(ds.map(d => (d.code, d.span.start)), at.map((DiagCode.T034, _)), "each use, the result's too")
-    val value = "cap Lim of (n: u64):\n    fn at(p: Part) -> u64\n"
-    assertEquals(compileCode(value).diagnostics.filter(_.isError).map(_.code), List(DiagCode.T034))
+    assertEquals(ds.flatMap(_.suggestion).distinct, List("write one of `State`, `Mode` in place of `Part`"))
+    assertEquals(
+      ds.head.message,
+      "`Part` in `Door`, whose signatures name none of its type parameters `State`, `Mode` (Rule 5.3)"
+    )
+    val value = compileCode("cap Lim of (n: u64):\n    fn at(p: Part) -> u64\n").diagnostics.filter(_.isError)
+    assertEquals(
+      value.map(d => (d.code, d.message, d.suggestion)),
+      List(
+        (
+          DiagCode.T034,
+          "`Part` in `Lim`, whose `of` clause has no type parameter (Rule 5.3)",
+          Some("give `Lim`'s `of` clause a type parameter")
+        )
+      )
+    )
     val noPart = door.replace("Part", "u8")
     assertEquals(compileCode(noPart).diagnostics.filter(_.isError), Nil)
+
+  test("Rule 5.3: `Part` alone in a capability with one type parameter is that parameter"):
+    val coll = "cap Coll of A:\n    fn same(d: Part) -> Part = d\ndata Two of (X, Y):\n    Two(a: X, b: Y)\n" +
+      "Two satisfies Coll of u8\nfn f(t: Two of (String, bool)) -> u8 = t.same(5)\n"
+    assertEquals(typedUnit(coll).diags.filter(_.isError), Nil)
+    val wrong = typedUnit(coll.replace("-> u8 = t.same(5)", "-> String = t.same(5)")).diags.filter(_.isError)
+    assertEquals(wrong.map(d => (d.code, d.message)), List((DiagCode.T002, "expected String, got u8")))
+    val mix = "cap Mix of (T, n: u64):\n    fn at(p: Part) -> T\n"
+    assertEquals(typedUnit(mix).diags.filter(_.isError), Nil, "a value parameter is not counted")
 
   test("Rule 5.3: a type without arguments does not satisfy a capability that takes `Part` from them (T010)"):
     val pick = "cap Pick:\n    fn pick -> Part\n"
@@ -273,7 +296,18 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(written).diags.filter(_.isError), Nil, "an extends clause writes the element type")
     val open = pick +
       "cap K of A extends Pick:\n    fn k -> A\ndata T:\n    T(n: u8)\nT satisfies K of u8:\n    fn k = 1\n    fn pick = 1\n"
-    assertEquals(typedUnit(open).diags.filter(_.isError).map(_.code), List(DiagCode.T010), "Pick extended bare")
+    val bare = typedUnit(open).diags.filter(_.isError)
+    assertEquals(bare.map(d => (d.code, d.suggestion)), List((DiagCode.T010, Some("write `extends Pick of A` in `K`"))))
+    assertEquals(typedUnit(open.replace("extends Pick:", "extends Pick of A:")).diags.filter(_.isError), Nil)
+    assertEquals(ds.flatMap(_.suggestion), List("give `Pick` an `of` clause that names the element type"))
+    val partless =
+      open.replace("cap K of A extends Pick:\n    fn k -> A", "cap K of (Q, R) extends Pick:\n    fn k -> u8")
+        .replace("K of u8", "K of (u8, u8)")
+    assertEquals(
+      typedUnit(partless).diags.filter(_.isError).flatMap(_.suggestion),
+      List("give `Pick` an `of` clause that names the element type"),
+      "K has no `Part` to pass on"
+    )
 
   test("a call of a member a data type's clause gives at its own parameter is typed at the receiver's argument"):
     val holds =

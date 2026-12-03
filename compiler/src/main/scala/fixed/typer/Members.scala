@@ -613,11 +613,13 @@ object Members:
     if by.isEmpty then t else by.getOrElse(t, t.mapChildren(replaced(_, by)))
 
   /** Rule 5.3: the parameter `Part` is in capability `cap` with an `of` clause, its first type parameter that its
-    * members' signatures or its `extends` clauses use; none for a capability without one, or a `Part`-less one.
+    * members' signatures or its `extends` clauses use, else its only one; none for a capability without one, or a
+    * `Part`-less one.
     */
   def partParam(symbols: SymbolTable, cap: SymbolId): Option[SymbolId] =
     lazy val used = symbols(cap).info :: MemberTables.methods(symbols, cap).map(_.info).toList
-    symbols.typeParamsOf(cap).find(p => used.exists(uses(_, p)))
+    val params = symbols.typeParamsOf(cap)
+    params.find(p => used.exists(uses(_, p))).orElse(Option.when(params.sizeIs == 1)(params.head))
 
   private def uses(t: Type, p: SymbolId): Boolean = t match
     case Type.TypeRef(`p`, _) => true
