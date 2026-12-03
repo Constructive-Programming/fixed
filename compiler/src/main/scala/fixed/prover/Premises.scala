@@ -180,44 +180,43 @@ private[prover] object Premises:
 
   /** The data types and primitive types of `unit` whose `eq`, `lt`, `le` or `compare` a `satisfies` block of a
     * capability that reaches `Eq` writes (`Ord`, a program's capability that extends them), each as `Self` with its
-    * first such block. A primitive type is reached only by a program's own satisfaction, which `W112` marks: its laws
+    * first such block. A float is reached only by a program's own satisfaction, which `W112` marks: its laws
     * are obligations as a data type's are (owner's decision of 2026-12-01, evening, item 10).
     */
   private def declaredOrders(unit: CompilationUnit): List[(Type, Trees.SatisfiesDecl)] =
-    val members = Set("eq", "lt", "le", "compare")
-    def writes(d: Trees.SatisfiesDecl) = d.mappings.exists {
-      case f: Trees.InstanceMethod => f.body.isDefined && members(f.name)
-      case _                       => false
-    }
+    def writes(d: Trees.SatisfiesDecl) = written(d).exists(f => ordered.contains(f.name))
     unit.items.collect { case d: Trees.SatisfiesDecl if writes(d) && reachesLaws(unit, d) => d }
       .flatMap(d => selfOf(unit, d.typeName).map(_ -> d)).distinctBy(_._1)
 
-  /** `Self` of a satisfaction of `typeName`: its data type at its own parameters, or the primitive type it names. */
+  /** `Self` of a satisfaction of `typeName`: its data type at its own parameters, or the float it names. */
   private def selfOf(unit: CompilationUnit, typeName: String): Option[Type] =
     unit.symbols.dataNamed(typeName).map(Members.declaredSelf(unit.symbols, _))
-      .orElse(Option.when(fixed.typer.Satisfaction.primitives(typeName))(Type.PrimType(typeName)))
+      .orElse(Option.when(float(typeName))(Type.PrimType(typeName)))
 
-  /** The diagnostics of each program's satisfaction of a capability that reaches `Eq` or `StrictPartialOrd` on a
-    * primitive type (`spec/stdlib.md` Rule S4.9.f; owner's decision of 2026-12-01, evening, item 10). On a float,
-    * `W112`, one per block, whatever its laws' state: the type gets the capability in the whole program, and its laws
-    * fail at NaN; and where the block reaches `Substitutive`, `E109`, since the prelude's operations read a float's
-    * structure and carry no prop of their substitution *(author's choice)*. On another primitive, which has `Eq` and
-    * `Ord` already, a written `eq`, `lt`, `le` or `compare` is `E066`.
+  /** Each program's block on a primitive that reaches the laws (`spec/stdlib.md` Rule S4.9.f): on a float `W112`, or
+    * `E109` where it reaches `Substitutive`; on another primitive `E066` for a restated `eq`, `lt`, `le` or `compare`.
     */
   def primitive(unit: CompilationUnit): List[Diagnostic] =
     unit.items.collect {
       case d: Trees.SatisfiesDecl if fixed.typer.Satisfaction.primitives(d.typeName) && reachesLaws(unit, d) =>
-        val restated = written(d).map(_.name).find(Set("eq", "lt", "le", "compare"))
         if !float(d.typeName) then
-          restated.map(m => error(DiagCode.E066, d, s"${d.typeName} already satisfies ${ordered(m)}; add `as X`"))
-            .toList
+          restated(unit, d).take(1).map(c => error(DiagCode.E066, d, s"${d.typeName} already satisfies $c; add `as X`"))
         else
           val hint = s"for a lawful order use `x.ordered()`, or wrap ${d.typeName} in a `data` type"
           val substitutive = s"${d.typeName} is not Substitutive: the prelude's operations read its structure " +
             "without a prop of their substitution"
-          Diagnostic(Severity.Warning, DiagCode.W112, d.span, primitiveMessage(d), Some(hint)) ::
-            Option.when(reaches(unit, d, "Substitutive"))(error(DiagCode.E109, d, substitutive, Some(hint))).toList
+          if reaches(unit, d, "Substitutive") then List(error(DiagCode.E109, d, substitutive, Some(hint)))
+          else List(Diagnostic(Severity.Warning, DiagCode.W112, d.span, primitiveMessage(d), Some(hint)))
     }.flatten
+
+  /** The prelude's capabilities whose `eq`, `lt`, `le` or `compare` `d` writes, by member identity (Rule 6.2.a). */
+  private def restated(unit: CompilationUnit, d: Trees.SatisfiesDecl): List[String] =
+    for
+      s <- unit.typing.toList
+      f <- written(d)
+      m <- fixed.typer.Substitution.defined(s, d, f.name).toList
+      cap <- ordered.get(m.name).toList if unit.symbols.prelude.get(cap).contains(m.owner)
+    yield cap
 
   /** The prelude's capability that declares the member `name` of `==` or an order. */
   private val ordered =

@@ -4,6 +4,8 @@
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-03
 
+**Changes from v0.2.27, fifth part.** Rule RP5.5: a float's block that reaches `Substitutive` is `E109` alone, without `W112` (`spec/stdlib.md` Rule S4.9.f).
+
 **Changes from v0.2.27, fourth part.** Rule RP5.5: `W112`, a program's own satisfaction of `Eq`, `StrictPartialOrd`, `PartialOrd` or `Ord` on a primitive type, the next free number; `E109` also for such a satisfaction that reaches `Substitutive` (`spec/stdlib.md` Rule S4.9.f).
 
 **Changes from v0.2.27, third part.** Rule RP5.5: `E109` no longer refuses a declared `Substitutive` for its order; `W108` also for an `assume prop` of a law that holds by construction (`spec/stdlib.md` Rules S4.7.b, S4.8.a).
@@ -364,7 +366,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W108` | an `assume prop` the static prover proves, or of a law that holds by construction (`spec/stdlib.md` Rule S4.8.a), so `assume` is unnecessary | — | `spec/properties.md` Rule P7.1, step 4 |
 | `W109` | *retired* (2026-11-26): a counterexample to an `assume prop` is `E102`; the number is never reused | — | `spec/properties.md` Rule P7.1, step 4 |
 | `W111` | a `clone` not needed | — | `spec/memory_management.md` Rule MM5.5.a |
-| `W112` | a program's own satisfaction of a capability that reaches `Eq` or `StrictPartialOrd` on a primitive type: the type has it in the whole program, and a float's laws fail at NaN; one per block, whatever the state of its laws | — | `spec/stdlib.md` Rule S4.9.f |
+| `W112` | a program's own satisfaction of a capability that reaches `Eq` or `StrictPartialOrd` on a primitive type: the type has it in the whole program, and a float's laws fail at NaN; one per block, whatever the state of its laws, but not on a block refused by `E109` | — | `spec/stdlib.md` Rule S4.9.f |
 
 The specs name further `W` codes that the compiler does not report yet: `W087`, `W106`, `W110`, `W120`.
 

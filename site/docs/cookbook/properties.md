@@ -236,7 +236,9 @@ What the block writes is what `<` and `>` run on the float, what every
 comparison through a bound runs, and what a data type with a float
 field compares by. The block
 is always `warning[W112]`: the float has the capability in the whole
-program. `x.ordered()` or a wrapper `data` type is the lawful way
+program. A block that gives a float `Substitutive` is `error[E109]`
+instead: `1.0 / -0.0` and `1.0 / 0.0` differ though the two zeros are
+equal. `x.ordered()` or a wrapper `data` type is the lawful way
 ([`stdlib.md`](../stdlib.md) Rule S4.9.f).
 
 ## Substitution

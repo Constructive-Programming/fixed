@@ -122,15 +122,18 @@ class PrimitiveLawsSuite extends munit.FunSuite:
     val lawless = "cap Tag:\n    fn tag() -> u8\nf64 satisfies Tag:\n    fn tag() -> u8 = 0\nfn main() -> () = ()\n"
     assertEquals(codes(lawless), Nil, "no W112 for a capability that reaches no law")
 
-  test("a float's Substitutive is E109 beside its W112; without an Eq, T010"):
+  test("a float's Substitutive is E109 in place of its W112; without an Eq, T010"):
     val sub = eqBlock + "f64 satisfies Substitutive\nfn main() -> () = ()\n"
-    assertEquals(codes(sub), List.fill(3)(DiagCode.E112) ++ List(DiagCode.W112, DiagCode.W112, DiagCode.E109))
+    assertEquals(codes(sub), List.fill(3)(DiagCode.E112) ++ List(DiagCode.W112, DiagCode.E109))
     assertEquals(
       diagnostics(sub).last._2,
       "f64 is not Substitutive: the prelude's operations read its structure without a prop of their substitution",
       "1.0 / -0.0 and 1.0 / 0.0 differ, though -0.0 ieeeEq 0.0"
     )
     assertEquals(codes("f64 satisfies Substitutive\nfn main() -> () = ()\n"), List(DiagCode.T010), "no eq")
+    val mine = "cap MySub extends Substitutive:\n    fn tag -> u8\nf64 satisfies MySub:\n" +
+      "    fn eq(other: f64) -> bool = self.ieeeEq(other)\n    fn tag = 0\nfn main() -> () = ()\n"
+    assertEquals(codes(mine), List.fill(3)(DiagCode.E112) :+ DiagCode.E109, "one block: E109 in place of W112")
 
   test("a second StrictPartialOrd of a float, and an eq on an integer, char, String or bool, keep E066"):
     val strict = "f64 satisfies StrictPartialOrd:\n    fn lt(other: f64) -> bool = self.ieeeLt(other)\n"
@@ -150,11 +153,18 @@ class PrimitiveLawsSuite extends munit.FunSuite:
       List((DiagCode.E066, "u8 already satisfies Eq; add `as X`")),
       "through a capability of its own, a program may not restate u8's eq"
     )
+    val unrelated = "cap MyEq extends Eq:\n    fn tag -> u8\n    fn compare(other: Self) -> u8\n" +
+      "u8 satisfies MyEq:\n    fn tag = 0\n    fn compare(other: u8) -> u8 = 1\nfn main() -> () = ()\n"
+    assertEquals(diagnostics(unrelated), Nil, "a capability's own compare is not Ord's: matched by identity")
     val ord = "cap MyOrd extends Ord:\n    fn tag -> u8\ni64 satisfies MyOrd:\n    fn tag = 0\n"
     for (member, cap) <- List("compare" -> "Ord", "lt" -> "StrictPartialOrd", "le" -> "PartialOrd") do
       val result = if member == "compare" then "Order = Order.Equal" else "bool = true"
       val code = ord + s"    fn $member(other: i64) -> $result\nfn main() -> () = ()\n"
-      assertEquals(diagnostics(code).map(_._2), List(s"i64 already satisfies $cap; add `as X`"), member)
+      val unit = compileCode(code)
+      assertEquals(unit.diagnostics.map(_.message), List(s"i64 already satisfies $cap; add `as X`"), member)
+      assertEquals(unit.props.filter(_.name.startsWith("i64.")), Nil, "an integer owes no law: it has them")
+    val both = ord + "    fn lt(other: i64) -> bool = true\n    fn compare(other: i64) -> Order = Order.Equal\n"
+    assertEquals(codes(both + "fn main() -> () = ()\n"), List(DiagCode.E066), "one E066 per block")
 
   test("a data type with a float field derives Eq from the program's; no prop over it is proved from assumed laws"):
     val code = assuming(first, List("reflexive", "symmetric", "transitive")) +

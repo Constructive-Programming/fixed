@@ -111,7 +111,7 @@ object Substitution:
     show.toList ++ accessors(s, blocks, data, written).map(n => Reader(s"field:$n", n))
 
   /** The member, by identity (Rule 6.2.a), that the body named `name` in `d` defines, where it is one. */
-  private[typer] def defined(s: TyperState, d: Trees.SatisfiesDecl, name: String): Option[fixed.core.Denotation] =
+  private[fixed] def defined(s: TyperState, d: Trees.SatisfiesDecl, name: String): Option[fixed.core.Denotation] =
     Merges.capOf(s, d).toList.flatMap(s.members.definedBy(_, fixed.core.SymKind.Method, name)) match
       case List(e) => Some(s.symbols(s.members.identity(e.member.id)))
       case _       => None
