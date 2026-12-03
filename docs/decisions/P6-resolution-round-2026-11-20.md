@@ -1912,6 +1912,28 @@ CodeScene 10 on the touched Scala sources; an ambiguous and an unambiguous progr
   can come out as one type and the ambiguity is missed (the first declared is taken, as
   before); it never adds a wrong error.
 
+### Built (2026-12-04, commit `b1d7a1d`): a data type's argument that nothing fixes
+
+A fault from the coordinator's probe (an unsolved type variable reached the backend as
+`B005: values of type ?11` at 1:1). Verified by the coordinator: `sbt check test` 1055
+tests, 1041 pass, 0 fail, 14 skipped; CodeScene 10 on the touched Scala sources; two probes.
+The rule it adds is with the owner as a choice (E15); merged as built meanwhile.
+
+- New Rule 5.9.a (the builder's choice, against the coordinator's fallback, which refused
+  programs that are accepted and tested today, `examples/06` among them): at the end of
+  inference a type variable left unsolved as a data type's argument is `()`: a phantom
+  parameter (Rule 5.9) and a field's parameter of which no value is built
+  (`count(Mb.Nothing)` with `fn count(x: Mb of A)`). No program can observe the choice.
+  The exception is a variable whose bound has a static member, which code can call without
+  a value: `T029` ("cannot infer the type argument of `Mb` here, which must satisfy Zero;
+  ascribe a type", with a hint; checked).
+- *Fault left, from the coordinator's probe, sent back:* a bound with an instance member
+  only (`data Mb of (A is Named)`, `need(Mb.Nothing)` whose other arm calls `a.name()`) is
+  accepted by the typer and is `error[B005]: member .name on () is not supported by the
+  backend slice yet` in both modes: the arm that can never run is still compiled at `()`.
+- Remainder noted by the builder: an unsolved variable outside a data type's argument (a
+  bare variable, a capability's argument) is not touched and can still reach `B005`.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
