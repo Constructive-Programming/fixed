@@ -227,6 +227,16 @@ premises too, recorded `assumed` with the runtime as their reason
 after a test over hostile texts (`modes/decimal_laws`;
 [`stdlib.md`](../stdlib.md) Rule S4.15.d).
 
+A float has no `Eq` and no order above `<`. A program may give it one,
+`f64 satisfies Eq` with `fn eq(other: f64) -> bool = self.ieeeEq(other)`,
+and then its laws are obligations as for a data type: the prover does
+not model floats, so each is `error[E112]` until the block writes
+`assume prop` for it, and an assumed law of a float is false at NaN.
+The block is always `warning[W112]`: the float has the capability in
+the whole program, every bound and every data type with a float field
+included. `x.ordered()` or a wrapper `data` type is the lawful way
+([`stdlib.md`](../stdlib.md) Rule S4.9.f).
+
 ## Substitution
 
 `Substitutive` says that equal values cannot be told apart. A type

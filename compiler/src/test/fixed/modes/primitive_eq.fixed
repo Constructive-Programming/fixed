@@ -1,0 +1,33 @@
+// A program's own `f64 satisfies PartialOrd` (spec/stdlib.md Rule S4.9.f, W112): its laws are
+// assumed, and the assumption is false at NaN. Generic `==` and `<=` and the derived `==` of a data
+// type with a float field all run the program's IEEE members.
+use std.io.Console
+
+f64 satisfies PartialOrd:
+    fn eq(other: f64) -> bool = self.ieeeEq(other)
+    fn lt(other: f64) -> bool = self.ieeeLt(other)
+    fn le(other: f64) -> bool = self.ieeeLe(other)
+    assume prop reflexive
+    assume prop symmetric
+    assume prop Eq.transitive
+    assume prop irreflexive
+    assume prop StrictPartialOrd.transitive
+    assume prop nonStrict
+    assume prop congruent
+    assume prop congruentRight
+
+fn same(a: N is Eq, b: N) -> bool = a == b
+
+fn atMost(a: N is PartialOrd, b: N) -> bool = a <= b
+
+data P:
+    P(x: f64)
+
+fn main() -> () with Console =
+    let nan = 0.0 / 0.0
+    Console.printLine(same(1.0, 1.0).show())
+    Console.printLine(same(nan, nan).show())
+    Console.printLine(same(0.0, -0.0).show())
+    Console.printLine(atMost(1.0, 2.0).show())
+    Console.printLine(atMost(nan, nan).show())
+    Console.printLine((P.P(nan) == P.P(nan)).show())

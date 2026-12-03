@@ -4,6 +4,8 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-03
 
+**Changes from v0.3.10, eleventh part.** Rule S4.9.f (owner's decision of 2026-12-01, evening, item 10): a program's own satisfaction of `Eq`, `PartialOrd`, `Ord` or `Substitutive` on a float is allowed; its laws are obligations under Rule S4.8.a, the block is `W112`, and a block that reaches `Substitutive` is `E109`.
+
 **Changes from v0.3.9.** Rule S4.8.a (owner's decision of 2026-12-01, evening, items 1 and 3): `Eq` carries the laws of an equivalence (§4.7); the laws of a declared order or `eq`, proved or assumed, are premises at the type; the laws of a declared order are decided from the bodies of `eq`, `lt`, `le` and `compare`; a law not decided is `E112` until the program writes `assume prop <law>` in the satisfaction.
 
 **Changes from v0.3.10, tenth part.** Rule S4.7.b: a law that stands for the substitution of `==` or a written order may not be proved through `Substitutive` (`E109`); the note on a `compare` whose `Ordering` carries more than the variant.
@@ -437,7 +439,7 @@ Per the v0.4.6 grammar (`UnaryExpr`), prefix `-` is single-arity: `--a` is not a
 
 Numeric-literal polymorphism (`type_system.md` §5.7) goes through `Self.fn fromI64`: an integer literal in a `Numeric`-bounded position is desugared to `Self.fromI64(LITERAL)`. Float literals desugar to a `fromF64` overload (forthcoming; deferred until float-spec lands).
 
-All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided). `Numeric` holds arithmetic only and extends nothing (owner's decision of 2026-11-27, "Equality", item 7). The integer types satisfy `Eq`, `PartialOrd` and `Ord` besides, compiler-provided (the prelude writes `u64 satisfies Ord`); `f32` and `f64` satisfy `Numeric` and `StrictPartialOrd`, not `Eq` or a higher order, and compare by name besides `<` and `>` (Rule S4.9.f). Generic code that compares writes the bound `N is Numeric + Ord` (or `+ Eq`). Code that uses only `<` and `>` writes `N is Numeric + StrictPartialOrd`, the one such bound a float satisfies.
+All built-in primitive numeric types — `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `f32`/`f64` — satisfy `Numeric` (compiler-provided). `Numeric` holds arithmetic only and extends nothing (owner's decision of 2026-11-27, "Equality", item 7). The integer types satisfy `Eq`, `PartialOrd` and `Ord` besides, compiler-provided (the prelude writes `u64 satisfies Ord`); `f32` and `f64` satisfy `Numeric` and `StrictPartialOrd`, not `Eq` or a higher order (a program may give them one, with `W112`, Rule S4.9.f), and compare by name besides `<` and `>` (Rule S4.9.f). Generic code that compares writes the bound `N is Numeric + Ord` (or `+ Eq`). Code that uses only `<` and `>` writes `N is Numeric + StrictPartialOrd`, the one such bound a float satisfies.
 
 **Rule S4.9.f (Comparing floats).** A plain float is compared by name (owner's decision of 2026-11-27, "Equality", item 8). The IEEE 754 comparisons are members without laws of a capability that `f32` and `f64` satisfy, the compiler providing them:
 
@@ -455,6 +457,28 @@ The capability's name `Float` is the author's *(author's choice)*. `f32` and `f6
 error[T010]: `==` on f64: f64 does not satisfy Eq
   hint: compare a float by name: `a.ieeeEq(b)`, `a.ieeeLt(b)`, `a.ieeeLe(b)`, `a.isNaN()`; `a.ordered()` enters the subset that has `Eq` and `Ord`
 ```
+
+*A program's own `Eq` or order on a primitive* (owner's decision of 2026-12-01, evening, item 10, "B, with a warning"). A program may write `f64 satisfies Eq`, `PartialOrd` or `Ord` (and `f32` alike), or a satisfaction of a capability of its own that extends one, with the members written as for a data type:
+
+```fixed
+f64 satisfies Eq:
+    fn eq(other: f64) -> bool = self.ieeeEq(other)
+    assume prop reflexive
+    assume prop symmetric
+    assume prop transitive
+```
+
+- The laws of the capabilities the block reaches are obligations under Rule S4.8.a, as on a data type: proved, `E102` with a counterexample where refuted, `E112` until the block writes `assume prop <law>`, then `assumed` in `props.lock`; `W108` for an `assume` of a law that holds by construction (`consistent` beside `compare` alone). The prover does not model floats, so every law of a float is `E112` until assumed. The laws of a float's own `StrictPartialOrd` are the prelude's, owed by no block of the program; a program's second `satisfies StrictPartialOrd` of a float is `E066`, and so is a satisfaction of any of these capabilities on an integer type, `bool`, `char` or `String`, which have them already.
+- *An assumed law of a float is false at NaN*, where `ieeeEq` is not reflexive, and the program takes that on itself: every bound of the capability then admits the float in the whole program, a prop proved at such a bound holds at the float only as far as the assumption does, and a data type with a float field derives `Eq` (and an order) from the program's members (`modes/primitive_eq`: `same(nan, nan)` is `false` through a bound of `Eq`, and so is `P(nan) == P(nan)`). No law of such a satisfaction is a premise at the float, or at a data type with a float field: a float is outside the prover's fragment, so no such premise is translated.
+- `warning[W112]` stands at each such block, one per block, whatever the state of its laws:
+
+```text
+warning[W112]: f64 satisfies Eq in the whole program, not only where this block is seen; IEEE comparison breaks these laws at NaN, where an assumed one is false
+  hint: for a lawful order use `x.ordered()`, or wrap f64 in a `data` type
+```
+
+- A block that reaches `Substitutive` (`f64 satisfies Substitutive` beside such an `Eq`) is `E109` besides *(author's choice)*: the prelude's operations read a float's structure (`1.0 / -0.0` and `1.0 / 0.0` differ, though `-0.0 ieeeEq 0.0`) and none carries the prop of its substitution that Rule S4.7.b asks of a reader. Without an `Eq` it is `T010` (`missing eq`).
+- `==`, `!=`, `<=` and `>=` on an operand typed `f32` or `f64` stay `T010` as above *(as built)*: the satisfaction is reached through a bound and through a data type's derived `Eq`.
 
 A member on a float literal whose type is not yet known (`(1.5).isNaN()`) is not found: the literal has `Numeric`'s members until its type is solved *(a limit of the typer)*.
 

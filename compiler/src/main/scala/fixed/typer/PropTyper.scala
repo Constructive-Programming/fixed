@@ -239,9 +239,12 @@ object PropTyper:
       Props.declaredIn(d.body).map(d.name -> _.name)
     )
 
-  /** Whether the data type `self` declares its `eq` (whatever its arguments). */
+  /** Whether the data type `self` declares its `eq` (whatever its arguments), or a program's satisfaction writes the
+    * `eq` of the primitive type `self`.
+    */
   def declaresEq(s: TyperState, self: Type): Boolean = self match
     case Type.TypeRef(id, _) => s.declaredEq.exists { case Type.TypeRef(d, _) => d == id; case _ => false }
+    case p: Type.PrimType    => s.declaredEq(p)
     case _                   => false
 
   /** The one law of [[discharged]] that `l` names, by its name and, where written, its capability's; else the code and

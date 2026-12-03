@@ -4,6 +4,8 @@
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
 **Last revised:** 2026-12-03
 
+**Changes from v0.2.27, fourth part.** Rule RP5.5: `W112`, a program's own satisfaction of `Eq`, `StrictPartialOrd`, `PartialOrd` or `Ord` on a primitive type, the next free number; `E109` also for such a satisfaction that reaches `Substitutive` (`spec/stdlib.md` Rule S4.9.f).
+
 **Changes from v0.2.27, third part.** Rule RP5.5: `E109` no longer refuses a declared `Substitutive` for its order; `W108` also for an `assume prop` of a law that holds by construction (`spec/stdlib.md` Rules S4.7.b, S4.8.a).
 
 **Changes from v0.2.27, second part.** Rule RP5.5: `E109` at the site of a read of a declared `Substitutive` type's structure that is not through a parameter of its owner (`spec/stdlib.md` Rule S4.7.b).
@@ -326,7 +328,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `8` | effect error | package compile: typer (effect inference) | `E080`, `E084`, `E093`; `T009`, `T016`, `T018`, `T019` |
 | `9` | pattern error | package compile: typer | `E090`, `E091`, `E094`, `E095`, `E098` (a float literal pattern on a plain float, `spec/pattern_matching.md` §3); `T020` |
 | `10` | malformed prop | package compile: typer and static prover | `E100`, `E103` (an integer operation or a call of a prop body not shown free of `Overflow` or `DivideByZero`, `spec/properties.md` Rule P4.2). `E105`, an override that does not imply its parent, is retired (2026-11-30, `spec/properties.md` Rule P10.3); the number is never reused. `E104` is retired (2026-11-27): props never conflict (`spec/properties.md` Rule P10.2); the number is never reused |
-| `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established); `E108` (a type passed to a merging bound without a proved or assumed equivalence, `spec/type_system.md` Rule 6.2.g); `E109` (a declared `Substitutive` not met, `spec/stdlib.md` Rule S4.7.b); `E111` (a data invariant refuted or not shown where a value is built, `spec/properties.md` Rule P3.2.a); `E112` (a law of a declared order neither proved nor refuted nor assumed, `spec/stdlib.md` Rule S4.8.a) |
+| `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established); `E108` (a type passed to a merging bound without a proved or assumed equivalence, `spec/type_system.md` Rule 6.2.g); `E109` (a declared `Substitutive` not met, `spec/stdlib.md` Rule S4.7.b, or declared on a primitive type, Rule S4.9.f); `E111` (a data invariant refuted or not shown where a value is built, `spec/properties.md` Rule P3.2.a); `E112` (a law of a declared order neither proved nor refuted nor assumed, `spec/stdlib.md` Rule S4.8.a) |
 | `12` | quantity error | package compile: quantity inference | `E070`, `E072`, `E083` |
 | `14` | `fip` contract or confinement violated | package compile and the clones of a release link: demand and memory inference | `E071`, `E110`, `E085` |
 | `15` | cost bound not met | package compile: cost checker | `E120` |
@@ -362,6 +364,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W108` | an `assume prop` the static prover proves, or of a law that holds by construction (`spec/stdlib.md` Rule S4.8.a), so `assume` is unnecessary | — | `spec/properties.md` Rule P7.1, step 4 |
 | `W109` | *retired* (2026-11-26): a counterexample to an `assume prop` is `E102`; the number is never reused | — | `spec/properties.md` Rule P7.1, step 4 |
 | `W111` | a `clone` not needed | — | `spec/memory_management.md` Rule MM5.5.a |
+| `W112` | a program's own satisfaction of a capability that reaches `Eq` or `StrictPartialOrd` on a primitive type: the type has it in the whole program, and a float's laws fail at NaN; one per block, whatever the state of its laws | — | `spec/stdlib.md` Rule S4.9.f |
 
 The specs name further `W` codes that the compiler does not report yet: `W087`, `W106`, `W110`, `W120`.
 
