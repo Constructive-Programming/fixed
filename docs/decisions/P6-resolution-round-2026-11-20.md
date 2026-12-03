@@ -1447,6 +1447,24 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     float a type error always, so that only generic code reaches the program's `eq`; and
     the state as built. Built (below).
 
+12. *A program's capability that replaces a built-in member of a primitive or prelude type*
+    ("B", 2026-12-03) is allowed, and the program's member wins everywhere, with a warning.
+    Found by an agent's review once the backend compiled default bodies:
+    `cap Loud extends Show: fn show() -> String = "loud"` with `u8 satisfies Loud` (or a
+    `show` written in the block) compiles, `1.show()` gives `"loud"`, and the derived `show`
+    of a data type with a `u8` field still prints the built-in form: two `show` for `u8` in
+    one program. Decided: the program's member is the type's member on every path (a direct
+    call, a bound, tables, the derived members of a data type over a field, both modes), and
+    the satisfaction gets a warning of the kind of `W112`, one for each block, that says the
+    type gets the member in the whole program in place of the prelude's. The laws of the
+    capability are obligations of the block as for any declared satisfaction. *Coordinator's
+    reading, to be corrected by the owner if wrong:* this does not reach the members the
+    prover and the compiler read by their built-in meaning on a non-float primitive (`eq`
+    and the orders, the arithmetic of the numeric capabilities): the prover models integer
+    `==`, `<` and `+` as what they are, so a replacement there would make its proofs false;
+    those stay `E066`. The choices not taken: `E066` for every prelude capability a type
+    already satisfies (the coordinator's recommendation), and the state as built. Not built.
+
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
 Items 1 to 3 of the list above. Verified by the coordinator: `sbt check test` 966 tests, 952
