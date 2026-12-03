@@ -97,12 +97,12 @@ fn defaultBuiltins() -> is Builtins =
         else if name == "abs":
             match args:
                 List.Cons(x, List.Nil) =>
-                    Optional.some(if x.ieeeLt(0.0): -x else: x)
+                    Optional.some(if x < 0.0: -x else: x)
                 _ => Optional.none
         else if name == "max":
             match args:
                 List.Cons(a, List.Cons(b, List.Nil)) =>
-                    Optional.some(if b.ieeeLt(a): a else: b)
+                    Optional.some(if b < a: a else: b)
                 _ => Optional.none
         else:
             Optional.none

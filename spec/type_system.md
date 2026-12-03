@@ -188,7 +188,7 @@ error[T022]: `show` needs the bound std.prelude.Show on T
 
 Consequences:
 
-- **`==` on a value of a package's type** finds the satisfaction of (`T`, `std.prelude.Eq`): derived for a data type whose fields satisfy it (§7.4), or declared. A package with its own `cap Eq` declares it as `T satisfies PreludeEq` after `use std.prelude.Eq as PreludeEq`. There, `T satisfies Eq` satisfies the package's own `Eq`, which `==` never calls. The same holds for `<` and `Ord`, arithmetic and `Numeric`, `show` and `Show`.
+- **`==` on a value of a package's type** finds the satisfaction of (`T`, `std.prelude.Eq`): derived for a data type whose fields satisfy it (§7.4), or declared. A package with its own `cap Eq` declares it as `T satisfies PreludeEq` after `use std.prelude.Eq as PreludeEq`. There, `T satisfies Eq` satisfies the package's own `Eq`, which `==` never calls. The same holds for `<` and `>` and `StrictPartialOrd`, `<=` and `>=` and `PartialOrd`, arithmetic and `Numeric`, `show` and `Show`.
 - **A package's own capability named like a prelude capability is never derived**, and never connects to syntax.
 - **A package's own `effect Overflow`** is not what arithmetic performs, and a clause for it handles no arithmetic.
 
