@@ -1896,6 +1896,22 @@ CodeScene 10 on the touched Scala source; one program built and run, the same in
 - Not tested: a program's own type with a written `Decimal` satisfaction through the same
   bound (traced as safe by the builder's review).
 
+### Built (2026-12-03, commit `1562e41`): two satisfactions that type a pattern apart
+
+Verified by the coordinator: `sbt check test` 1053 tests, 1039 pass, 0 fail, 14 skipped;
+CodeScene 10 on the touched Scala sources; an ambiguous and an unambiguous program.
+
+- The builder's probe showed the fault: a data type that satisfies `Result` twice with its
+  arguments swapped (`Res satisfies Result of (Q, P)` and `of (P, Q)`) gave a variant
+  pattern on `is Result of (String, K)` a field of type `K` or of type `String` by the
+  order of the two declarations. Both fit the bound, so nothing chooses: `T011` at the
+  pattern ("ambiguous satisfaction for is Result of (String, T): the pattern's type may be
+  Res of (T, String) or Res of (String, T)", hint "declare `Res satisfies Result` once");
+  the builder's choice, kept. With one satisfaction, or with only one that fits, no error.
+- Limit from the review: where the bound's own arguments are still unsolved the two ways
+  can come out as one type and the ambiguity is missed (the first declared is taken, as
+  before); it never adds a wrong error.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
