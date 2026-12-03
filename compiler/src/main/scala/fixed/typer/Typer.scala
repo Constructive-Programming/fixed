@@ -156,7 +156,7 @@ final case class TyperState(
     val adopted = obligations.reverse.foldLeft(rows) { case (si, (value, bound, _)) =>
       Satisfaction.adopt(si, value, bound)
     }
-    val defaulted = adopted.copy(unifier = adopted.unifier.applyDefaults)
+    val defaulted = Unsolved.erase(adopted.copy(unifier = adopted.unifier.applyDefaults))
     val checked = obligations.reverse.foldLeft(defaulted) { case (si, (value, bound, span)) =>
       Satisfaction.discharge(si, value, bound, span)
     }

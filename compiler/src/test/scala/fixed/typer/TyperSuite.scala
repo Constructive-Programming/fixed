@@ -437,6 +437,16 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val text = typedUnit(prim.replace("u8 satisfies", "String satisfies").replace("= 0", "= \"\""))
     assertEquals(text.diags, Nil, "`String` is the prelude's data type, its `Self` too")
 
+  test("Rule 5.9.a: a data type's argument nothing fixes is (), or T029 where it carries a bound"):
+    val mb = "data Mb of A:\n    Just(value: A)\n    Nothing\n"
+    assertEquals(typedUnit(mb + "fn count(x: Mb of A) -> u8 = 0\nfn g() -> u8 = count(Mb.Nothing)\n").diags, Nil)
+    val zero = "cap Zero:\n    Self.fn zero -> Self\n" + mb + "fn needs(x: Mb of (A is Zero)) -> u8 = 0\n"
+    val needs = typedUnit(zero + "fn g() -> u8 = needs(Mb.Nothing)\n").diags.map(d => (d.code, d.message))
+    val message = "cannot infer the type argument of `Mb` here, which must satisfy Zero; ascribe a type"
+    assertEquals(needs, List((DiagCode.T029, message)))
+    val numeric = typedUnit(mb + "fn total(x: Mb of (A is Numeric)) -> u8 = 0\nfn g() -> u8 = total(Mb.Nothing)\n")
+    assertEquals(numeric.diags.map(_.code), List(DiagCode.T029))
+
   test("Rule S4.9.d: a variant pattern on a value typed only by `is Result of (E, A)` binds at the bound's arguments"):
     val res = "data Res of (E, A):\n    Good(v: A)\n    Bad(e: E)\nRes satisfies Result of (E, A):\n    Good as ok\n" +
       "    Bad as err\ncap Mk:\n    Self.fn mk(n: u8) -> is Result of (String, Self)\n    fn val -> u8\n" +

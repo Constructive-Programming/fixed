@@ -4,6 +4,8 @@
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
 **Last revised:** 2026-12-03
 
+**Changes from v0.5.18, thirteenth part.** Rule 5.9.a: a data type's argument that inference leaves unsolved is `()`, or `T029` where its bound has a static member (coordinator's queue, item 16, *author's choice* for an argument a field holds).
+
 **Changes from v0.5.18, twelfth part.** §5.4: `Self.m(…)` in a primitive's `satisfies` block is built: the primitive's member, the program's body where it writes one (coordinator's queue, item 13).
 
 **Changes from v0.5.18, eleventh part.** Rule 7.4.h: a default body a program's `satisfies` block runs is also that type's body, so a cycle between a written body and a default is `T027` (coordinator's queue, item 12).
@@ -467,6 +469,8 @@ A type parameter declared in the `of` clause of a `data`, `cap`, or `effect` dec
 Phantom type parameters are erased at runtime (quantity 0). They serve only to distinguish instances at the type level — e.g., `Door of Locked` vs `Door of Unlocked`.
 
 **Rule 5.9 (Phantom inference).** Phantom-ness is **inferred by the typer**, not declared via syntax. The grammar carries no `phantom` keyword (removed in v0.4.1). A type parameter `X` is phantom iff none of (1)–(5) above transitively reference `X`.
+
+**Rule 5.9.a (An argument nothing fixes).** A data type's type argument that nothing in the program fixes once inference ends is `()`, before the obligations are discharged: for a phantom parameter by its erasure (`P.P(3)` for `data P of A: P(n: u8)` is a `P of ()`), and for a parameter a field holds because no value of it is built (`Mb.Nothing` passed to `fn count(x: Mb of A)`) *(coordinator's queue, item 16; the second case is the author's choice)*. An argument whose bound has a static member, which code may call with no value in hand (`Mb.Nothing` passed to `fn needs(x: Mb of (A is Zero))` with `Self.fn zero` in `Zero`, or a number's `Numeric`), is not taken: nothing says which type meets it, and it is `error[T029]` where it is first recorded, ``cannot infer the type argument of `Mb` here, which must satisfy Zero; ascribe a type``. An empty list's element type is not taken either: it stays `T029` (Rule 5.10).
 
 **Distinction from quantity-0 `of` value-params (§7.3.b).** Both phantom type parameters and `of` value-params are quantity 0 (erased at runtime), but they live at different levels:
 

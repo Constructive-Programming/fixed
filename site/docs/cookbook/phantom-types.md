@@ -12,7 +12,9 @@ Every sample on this page is taken from
 ## State machines in the type
 
 A `State` parameter that appears in the `of` clause but never in a
-field or member signature is inferred **phantom**. Transitions are
+field or member signature is inferred **phantom**. A phantom
+argument that nothing fixes (a `Door` built and never given a state)
+is `()`; it is erased either way. Transitions are
 functions between the phantom instantiations. The invalid ones do not
 exist, so they cannot be called:
 

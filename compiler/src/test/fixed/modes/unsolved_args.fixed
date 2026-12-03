@@ -1,0 +1,37 @@
+use std.io.Console
+
+// A data type's argument that nothing fixes is `()`: no value of it is built.
+cap Zero:
+    Self.fn zero -> Self
+    fn isZero -> bool
+
+// `A` is phantom: no field holds it (Rule 5.9).
+data P of A:
+    P(n: u8)
+
+P satisfies Zero:
+    Self.fn zero -> Self = P.P(0)
+    fn isZero = self.n == 0
+
+// `A` is held by a field, but `Maybe.Nothing` holds none.
+data Q of A:
+    Q(n: u8, m: Maybe of A)
+
+Q satisfies Zero:
+    Self.fn zero -> Self = Q.Q(5, Maybe.Nothing)
+    fn isZero = self.n == 0
+
+data Mb of A:
+    Just(value: A)
+    Nothing
+
+fn fresh(x: T is Zero) -> bool = T.zero().isZero()
+
+fn count(x: Mb of A) -> u8 = match x:
+    Mb.Just(_) => 1
+    Mb.Nothing => 0
+
+fn main() -> () with Console =
+    Console.printLine(fresh(P.P(3)).show())
+    Console.printLine(fresh(Q.Q(3, Maybe.Nothing)).show())
+    Console.printLine(count(Mb.Nothing).show())
