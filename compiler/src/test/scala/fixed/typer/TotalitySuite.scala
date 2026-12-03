@@ -367,6 +367,37 @@ class TotalitySuite extends munit.FunSuite:
     )
     List("(t, t2) < (t2, t)", "W.W(self) > W.W(t2)").foreach(c => assertEquals(typeErrors(c), List(DiagCode.T027), c))
 
+  test("a derived call on a struct literal, which the typer leaves untyped, is read as on a constructor"):
+    val list = "data W of A:\n    W(a: A)\n\ndata L:\n    Nil\n    Cons(h: u8, t: L)\n\n" +
+      "L satisfies Show:\n    fn show -> String = match self:\n        L.Nil => \"n\"\n        L.Cons(h, t) => "
+    List("W { a: t }.show()", "W { a: W { a: t } }.show()", "(W { a: t }, h).show()", "W.W(W { a: t }).show()")
+      .foreach(b => accepted(list + b + "\n"))
+    List(
+      "W { a: self }.show()",
+      "L { h: h, t: t }.show()",
+      "(W { a: self }, h).show()",
+      "W.W(W { a: self }).show()",
+      "W { a: self.show() }.a",
+      "\n            let w = W { a: self }\n            (t, w).show()"
+    ).foreach(b => assertEquals(rejected(list + b + "\n").map(_.message), List("`L.show` calls itself"), b))
+    val mutual = "data M:\n    M(l: L)\n\nM satisfies Show:\n    fn show -> String = self.l.show()\n\n" + list
+    assertEquals(
+      rejected(mutual + "M { l: self }.show()\n").map(_.message),
+      List("`M.show` and `L.show` call each other")
+    )
+    val ord = "data W of A:\n    W(a: A)\n\ndata L:\n    Nil\n    Cons(h: u8, t: L)\n\n" +
+      "L satisfies Ord:\n    fn compare(other: L) -> is Ordering = match self:\n        L.Nil => Order.Less\n" +
+      "        L.Cons(h, t) => match other:\n            L.Nil => Order.Greater\n            L.Cons(h2, t2) => if "
+    val t027 = (cond: String) =>
+      compileCode(ord + cond + ": Order.Less else: Order.Greater\n").diagnostics.count(_.code == DiagCode.T027)
+    assertEquals(List("W { a: t } < W { a: t2 }", "W { a: t } <= W { a: t2 }").map(t027), List(0, 0))
+    assertEquals(List("W { a: self } > W { a: t2 }", "W { a: self } >= W { a: t2 }").map(t027), List(1, 1))
+    val eq = "data W of A:\n    W(a: A)\n\ndata L:\n    Nil\n    Cons(h: u8, t: L)\n\n" +
+      "L satisfies Eq:\n    fn eq(other: L) -> bool = match self:\n        L.Nil => true\n        L.Cons(h, t) => "
+    val eqT027 = (b: String) => compileCode(eq + b + "\n").diagnostics.filter(_.code == DiagCode.T027).map(_.message)
+    assertEquals(eqT027("W { a: t } == W { a: t }"), Nil)
+    assertEquals(eqT027("W { a: self } == W { a: t }"), List("`L.eq` calls itself"))
+
 object TotalitySuite:
 
   /** The T027 diagnostics of `source`, which has no other error. */

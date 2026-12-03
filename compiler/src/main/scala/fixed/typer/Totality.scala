@@ -152,14 +152,18 @@ object Totality:
           derived.flatMap { (target, member) =>
             /** A value whose own body runs is no sub-value however it is built. */
             val parts = x match
+              case Trees.StructLit(n, fs, _)
+                  if dataType(symbols.scopeFor(from.prelude), n).exists(inside(_, member).isDefined) =>
+                fs.map(_._2)
               case _ if !s.typeOf(x).exists(inside(_, member).isDefined) => Nil
               case Trees.TupleExpr(es, _)                                => es
               case sc: Trees.StaticCall if constructor(from, sc)         => sc.args.getOrElse(Nil)
               case _                                                     => Nil
 
             /** An argument whose type is not known may reach the body. */
-            val reaching =
-              parts.filter(p => s.typeOf(p).forall(t => !Members.settled(t) || through(t, member).contains(target)))
+            val reaching = parts.filter(p =>
+              unreadable(p) || s.typeOf(p).forall(t => !Members.settled(t) || through(t, member).contains(target))
+            )
             reaching.map(strictOf(_, from, env, derived)).distinct match
               case List(i @ Some(_)) => i
               case _                 => None
@@ -281,7 +285,7 @@ object Totality:
       * that writes `compare` runs its `compare`.
       */
     private def writes(t: Type, member: SymbolId): Boolean =
-      val order = List("StrictPartialOrd" -> "lt", "PartialOrd" -> "le", "Ord" -> "compare").flatMap(preludeMember)
+      val order = derivedNamed("lt", "le", "compare")
       val family = if order.contains(member) then order else List(member)
       family.exists(m => reached(t, m).nonEmpty)
 
@@ -315,6 +319,30 @@ object Totality:
         s.members.lookup(cap, SymKind.StaticMethod, method).flatMap(e => throughTable(e.member.id)).distinct
       }
 
+    /** Whether the typer left `x` unread: untyped, or holding a struct literal, which it types `Never` (`T005`). A call
+      * on it may run any body of the member, and a part of it may reach the body being defined.
+      */
+    private def unreadable(x: Tree): Boolean =
+      s.typeOf(x).forall(Members.mentions(_, Type.NeverType)) ||
+        Trees.subtrees(x).exists { case _: Trees.StructLit => true; case _ => false }
+
+    /** The types that write a body for `member`. */
+    private def bodiesOf(member: SymbolId): List[Type] =
+      val id = s.members.identity(member)
+      codes.toList.collect { case Code(Node.Body(h, `id`), _, _, _, _) => h }
+
+    /** The members named `name` that a call the typer left unresolved may be: a derived one, or one with a body. */
+    private def membersNamed(name: String): List[SymbolId] =
+      derivedNamed(name) ++ codes.toList.collect {
+        case Code(Node.Body(_, m), _, _, _, _) if symbols(m).name == name => m
+        case Code(Node.Default(m), _, _, _, _) if symbols(m).name == name => m
+      }
+
+    /** The derived members (`show`, `eq` and the order's) named among `names`. */
+    private def derivedNamed(names: String*): List[SymbolId] =
+      List("Show" -> "show", "Eq" -> "eq", "StrictPartialOrd" -> "lt", "PartialOrd" -> "le", "Ord" -> "compare")
+        .filter(p => names.contains(p._2)).flatMap(preludeMember)
+
     private def preludeMember(cap: String, member: String): Option[SymbolId] =
       symbols.prelude.get(cap).flatMap(c => s.members.lookup(c, SymKind.Method, member).headOption).map(_.member.id)
 
@@ -338,10 +366,13 @@ object Totality:
         * whose default body `c` is in, to the member's default body through the table.
         */
       def capMember(member: SymbolId, span: Span, args: List[Tree]): Unit =
-        s.typeOf(args.head).toList.flatMap(through(_, member)).foreach { t =>
+        val unread = unreadable(args.head)
+        val heads = s.typeOf(args.head).toList.flatMap(through(_, member)) ++ (if unread then bodiesOf(member) else Nil)
+        heads.distinct.foreach { t =>
           if onSelf(c, t) then selfDefaults(c, member).foreach(edge(c, _, span, args, env, table = true))
           else reached(t, member).foreach(edge(c, _, span, args, env, derived = Some(t -> member)))
         }
+        if unread && known(Node.Default(member)) then edge(c, Node.Default(member), span, args, env)
       t match
         case sc: Trees.StaticCall    => s.types.qualified(sc).fold(applied(t, Nil))(go)
         case _: Trees.Ident          => applied(t, Nil)
@@ -374,26 +405,26 @@ object Totality:
         case Trees.OperationClause(_, _, ps, body, _) => walk(body, c, env ++ ps.flatMap(locals), nested)
         case Trees.ReturnClause(p, body, _)           => walk(body, c, env ++ locals(p), nested)
         case m: Trees.MethodCall                      =>
-          s.types.resolution(m).foreach {
-            case Resolution.CapMember(_, m1) =>
-              capMember(m1, m.span, m.receiver :: m.args.getOrElse(Nil))
-            case _ => ()
-          }
+          val args = m.receiver :: m.args.getOrElse(Nil)
+          (s.types.resolution(m), m.receiver) match
+            case (Some(Resolution.CapMember(_, m1)), _) => capMember(m1, m.span, args)
+            case (None, r) if unreadable(r) => membersNamed(m.method).distinct.foreach(capMember(_, m.span, args))
+            case _                          => ()
           Trees.children(m).foreach(go)
         case b @ Trees.BinOp(op, lhs, rhs, _) =>
           import Trees.BinOperator.*
 
           /** A comparison is `StrictPartialOrd`'s or `PartialOrd`'s member, which a satisfaction of `Ord` takes from `compare`. */
-          val name = op match
-            case Eq | Neq => List("Eq" -> "eq")
-            case Lt | Gt  => List("StrictPartialOrd" -> "lt", "Ord" -> "compare")
-            case Le | Ge  => List("PartialOrd" -> "le", "Ord" -> "compare")
+          val members = op match
+            case Eq | Neq => derivedNamed("eq")
+            case Lt | Gt  => derivedNamed("lt", "compare")
+            case Le | Ge  => derivedNamed("le", "compare")
             case _        => Nil
 
           /** `l > r` and `l >= r` compare `r` with `l`. */
           val operands = if op == Gt || op == Ge then List(rhs, lhs) else List(lhs, rhs)
 
-          name.flatMap(preludeMember).foreach(capMember(_, b.span, operands))
+          members.foreach(capMember(_, b.span, operands))
           go(lhs)
           go(rhs)
         case _ => Trees.children(t).foreach(go)
