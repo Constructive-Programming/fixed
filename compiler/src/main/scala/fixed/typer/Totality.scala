@@ -13,7 +13,8 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * is a name that refers to a function (a call or a value, also inside a lambda or a nested `fn`),
   * a member call or a comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`) on a receiver of a known type that reaches a body,
   * and the declaration of a nested `fn` by its enclosing function. A call through a capability
-  * table (a receiver of an abstract type) or through a closure value is not an edge. The derived
+  * table (a receiver of an abstract type) or through a closure value is not an edge. A call of a member a data type
+  * derives from its fields (`show`, `==`, the order) is an edge to the bodies its fields' types give it. The derived
   * members (`fold`, `para`, `unfold`, `map`, `show`, ...) are not named functions of the program:
   * their recursion is the data's own structure (Rule 7.4).
   *
@@ -175,17 +176,23 @@ object Totality:
         )
 
     /** Whether `t` is the `Self` of the capability whose default body `c` is in. */
-    private def onSelf(c: Code, t: Option[Type]): Boolean =
-      t.exists {
+    private def onSelf(c: Code, t: Type): Boolean =
+      t match
         case Type.IsBound(bs) => bs.exists { case Type.CapRef(cap, _) => c.self.contains(cap); case _ => false }
         case _                => false
-      }
 
     /** The default bodies a call of `member` through the table of `Self` may run: its own, and those
       * that extending capabilities restate it with.
       */
     private def throughTable(member: SymbolId): List[Node] =
       (Node.Default(member) :: restated.getOrElse(member, Nil)).filter(known)
+
+    /** The default bodies a call of `member` on the `Self` of `c`'s capability may run: also those of the member of
+      * that name the capability itself has, which a derived member of a type around `Self` calls.
+      */
+    private def selfDefaults(c: Code, member: SymbolId): List[Node] =
+      val own = c.self.toList.flatMap(s.members.lookup(_, symbols(member).kind, symbols(member).name).map(_.member.id))
+      (member :: own).distinct.flatMap(throughTable).distinct
 
     /** Each member to the default bodies that capabilities extending its own restate it with: a call
       * of it on `Self` in the base capability may run them (Rule 7.4.j).
@@ -198,11 +205,57 @@ object Totality:
     /** The body a call of capability member `member` on a value of type `t` runs, if `t` is known: a body is keyed
       * by the member's identity, so that one written for a member a child restates is found (Rule 6.2.c).
       */
-    private def reached(t: Option[Type], member: SymbolId): Option[Node] =
-      t.collect {
-        case Type.TypeRef(id, _) if symbols(id).kind == SymKind.Data => Type.TypeRef(id, Nil)
-        case p: Type.PrimType                                        => p
-      }.flatMap(head => List(Node.Body(head, s.members.identity(member)), Node.Default(member)).find(known))
+    private def reached(t: Type, member: SymbolId): Option[Node] =
+      t match
+        case Type.TypeRef(id, _) if symbols(id).kind == SymKind.Data => body(Type.TypeRef(id, Nil), member)
+        case p: Type.PrimType                                        => body(p, member)
+        case _                                                       => None
+
+    private def body(head: Type, member: SymbolId): Option[Node] =
+      List(Node.Body(head, s.members.identity(member)), Node.Default(member)).find(known)
+
+    /** The types whose body for `member` a call of it on a value of type `t` runs: `t`, or, where `t` derives the member
+      * from its fields (`show`, `==` and the order, Rule 7.4) and writes no body for it, those of its fields and a tuple's
+      * elements, each type once: a call of a type's own member through a derived member of a type around it is a cycle
+      * as a direct one is.
+      * ponytail: a field's value is not a strict sub-value of an argument, so a structural recursion through a wrapper
+      * is T027; follow a constructor's arguments if a program needs it. At most [[around]] types are walked.
+      */
+    private def through(t: Type, member: SymbolId): List[Type] =
+      val walked = mutable.Set.empty[Type]
+      val runs = mutable.LinkedHashSet.empty[Type]
+      def go(x: Type): Unit =
+        if walked.size < around && walked.add(x) then
+          inside(x, member) match
+            case Some(ts) => ts.foreach(go)
+            case None     => runs += x
+      go(t)
+      runs.toList
+
+    /** The types a derived `member` of `t` runs it on: a tuple's elements, or the fields of a data type that writes no
+      * body for it; `None` where `t`'s own body runs.
+      */
+    private def inside(t: Type, member: SymbolId): Option[List[Type]] =
+      t match
+        case _ if !derived(member)                                                            => None
+        case Type.TupleType(es)                                                               => Some(es)
+        case Type.TypeRef(id, args) if symbols(id).kind == SymKind.Data && !writes(t, member) =>
+          val sigma = symbols.typeParamsOf(id).zip(args).toMap
+          Some(symbols.variantsOf(id).toList.flatMap(v => symbols.fieldsOf(v.id).map(_.info.substituted(sigma))))
+        case _ => None
+
+    /** The most types [[through]] walks. */
+    private val around = 256
+
+    private def derived(member: SymbolId): Boolean = Satisfaction.fromFields(symbols.preludeName(symbols(member).owner))
+
+    /** Whether data type `t` writes a body for `member` or, for one of the order's members, any of them: `<` on a type
+      * that writes `compare` runs its `compare`.
+      */
+    private def writes(t: Type, member: SymbolId): Boolean =
+      val order = List("StrictPartialOrd" -> "lt", "PartialOrd" -> "le", "Ord" -> "compare").flatMap(preludeMember)
+      val family = if order.contains(member) then order else List(member)
+      family.exists(m => reached(t, m).nonEmpty)
 
     /** The data type `name` names in `visible`, at no arguments. */
     private def dataType(visible: Map[String, SymbolId], name: String): Option[Type] =
@@ -256,9 +309,10 @@ object Totality:
         * whose default body `c` is in, to the member's default body through the table.
         */
       def capMember(member: SymbolId, span: Span, args: List[Tree]): Unit =
-        val t = s.typeOf(args.head)
-        if onSelf(c, t) then throughTable(member).foreach(edge(c, _, span, args, env, table = true))
-        else reached(t, member).foreach(edge(c, _, span, args, env))
+        s.typeOf(args.head).toList.flatMap(through(_, member)).foreach { t =>
+          if onSelf(c, t) then selfDefaults(c, member).foreach(edge(c, _, span, args, env, table = true))
+          else reached(t, member).foreach(edge(c, _, span, args, env))
+        }
       t match
         case sc: Trees.StaticCall    => s.types.qualified(sc).fold(applied(t, Nil))(go)
         case _: Trees.Ident          => applied(t, Nil)
@@ -309,16 +363,8 @@ object Totality:
 
           /** `l > r` and `l >= r` compare `r` with `l`. */
           val operands = if op == Gt || op == Ge then List(rhs, lhs) else List(lhs, rhs)
-          val receiver = s.typeOf(operands.head)
 
-          /** The prelude's member, and on `Self` in a default body the one its capability restates. */
-          val called = name.flatMap { (cap, m) =>
-            preludeMember(cap, m).toList ++
-              c.self.filter(_ => onSelf(c, receiver)).toList.flatMap(
-                s.members.lookup(_, SymKind.Method, m).map(_.member.id)
-              )
-          }.distinct
-          called.foreach(capMember(_, b.span, operands))
+          name.flatMap(preludeMember).foreach(capMember(_, b.span, operands))
           go(lhs)
           go(rhs)
         case _ => Trees.children(t).foreach(go)

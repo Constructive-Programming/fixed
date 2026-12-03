@@ -300,6 +300,53 @@ class TotalitySuite extends munit.FunSuite:
     val scalar = q + "i64 satisfies Q:\n    fn q(o: Self) -> u64 = self.q(o)\n"
     assertEquals(rejected(scalar).map(_.message), List("`i64.q` calls itself"))
 
+  test("a call of a type's own member through a derived member of a type around it is the cycle a direct call is"):
+    val t = "data T:\n    T(n: u64)\n\n"
+    val w = "data W:\n    W(t: T)\n\n"
+    val ord =
+      "T satisfies Ord:\n    fn compare(other: T) -> is Ordering = if W.W(self) < W.W(other): Order.Less else: Order.Greater\n"
+    assertEquals(rejected(w + t + ord).map(_.message), List("`T.compare` calls itself"))
+    val generic = "data W of A:\n    W(a: A)\n\n" + t
+    assertEquals(rejected(generic + ord).map(_.message), List("`T.compare` calls itself"))
+    assertEquals(rejected(w + t + ord.replace(" < ", " <= ")).map(_.message), List("`T.compare` calls itself"))
+    val eq = "T satisfies Eq:\n    fn eq(other: T) -> bool = W.W(self) == W.W(other)\n"
+    assertEquals(rejected(w + t + eq).map(_.message), List("`T.eq` calls itself"))
+    val show = "T satisfies Show:\n    fn show -> String = W.W(self).show()\n"
+    assertEquals(rejected(w + t + show).map(_.message), List("`T.show` calls itself"))
+    val mine = "cap Mine extends Ord:\n    fn tag -> u64\n\n"
+    val block = ord.replace("Ord:", "Mine:\n    fn tag = 0")
+    assertEquals(rejected(mine + w + t + block).map(_.message), List("`T.compare` calls itself"))
+    val default = "cap Mine extends Ord:\n    fn tag -> u64\n" +
+      "    fn compare(other: Self) -> is Ordering = if W.W(self) < W.W(other): Order.Less else: Order.Greater\n\n"
+    assertEquals(
+      throughSelf(generic + default + "T satisfies Mine:\n    fn tag = 0\n").map(_.message),
+      List("`Mine.compare` calls itself through `self`")
+    )
+    accepted(generic + "T satisfies Show:\n    fn show -> String = W.W(self.n).show()\n")
+
+  test(
+    "the walk through derived members: tuples, nested and recursive wrappers, `!=` and `>`; a written body stops it"
+  ):
+    val t = "data T:\n    T(n: u64)\n\n"
+    val generic = "data W of A:\n    W(a: A)\n\n" + t
+    val list = t + "data L:\n    Nil\n    Cons(h: T, t: L)\n\n"
+    val eq = "T satisfies Eq:\n    fn eq(other: T) -> bool = "
+    List(
+      t -> "(self, 1) == (other, 1)",
+      generic -> "W.W(W.W(self)) == W.W(W.W(other))",
+      generic -> "!(W.W(self) != W.W(other))",
+      list -> "L.Cons(self, L.Nil) == L.Cons(other, L.Nil)"
+    ).foreach((decls, body) => assertEquals(rejected(decls + eq + body).map(_.message), List("`T.eq` calls itself")))
+    val gt =
+      "T satisfies Ord:\n    fn compare(other: T) -> is Ordering = if W.W(self) > W.W(other): Order.Less else: Order.Greater\n"
+    assertEquals(rejected(generic + gt).map(_.message), List("`T.compare` calls itself"))
+    val w = "data W:\n    W(t: T)\n\n" + t
+    List(
+      w + "W satisfies Eq:\n    fn eq(other: W) -> bool = true\n\n" + eq + "W.W(self) == W.W(other)",
+      w + "W satisfies Ord:\n    fn compare(other: W) -> is Ordering = Order.Equal\n\n" +
+        "T satisfies StrictPartialOrd:\n    fn lt(other: T) -> bool = W.W(self) < W.W(other)"
+    ).foreach(src => assert(!compileCode(src + "\n").diagnostics.exists(_.code == DiagCode.T027), src))
+
 object TotalitySuite:
 
   /** The T027 diagnostics of `source`, which has no other error. */
