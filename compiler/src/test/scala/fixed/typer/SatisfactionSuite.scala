@@ -62,12 +62,14 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
     assert(holds(u64, "Clone"))
     assert(!holds(Type.PrimType("bool"), "Numeric"))
 
-  test("Numeric holds arithmetic only: an integer type is Ord besides, a float Numeric and Float only"):
+  test(
+    "Numeric holds arithmetic only: an integer type is Ord besides, a float Numeric, Float and StrictPartialOrd only"
+  ):
     val floats = List("f32", "f64").map(Type.PrimType(_))
     val ints = List("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64").map(Type.PrimType(_))
     List("Eq", "StrictPartialOrd", "PartialOrd", "Ord").foreach { c =>
       ints.foreach(t => assert(holds(t, c), (t, c)))
-      floats.foreach(t => assert(!holds(t, c), (t, c)))
+      floats.foreach(t => assert(holds(t, c) == (c == "StrictPartialOrd"), (t, c)))
     }
     floats.foreach(t => assert(holds(t, "Numeric") && holds(t, "Float"), t))
     ints.foreach(t => assert(!holds(t, "Float"), t))

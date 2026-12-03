@@ -37,9 +37,11 @@ fn main() -> () with Console =
 ```
 
 It prints `0.75` and `error: division by zero`. A float has no `==`: it
-compares by name, `b.ieeeEq(0.0)` ([`stdlib.md`](../stdlib.md) Rule S4.9.f);
+compares by name, `b.ieeeEq(0.0)` ([`stdlib.md`](../stdlib.md) Rule S4.9.f).
+It has `<` and `>`, the IEEE ones (false where either side is NaN), and no
+`<=` or `>=`, since `!(b < a)` is not `a <= b` at NaN;
 `b.ordered()` gives a value of the subset without NaN and `-0.0`, which has
-`==` and `<` (Rule S4.9.g). `Fail` is declared in
+`==`, `<=` and `compare` (Rule S4.9.g). `Fail` is declared in
 the prelude. `fail` returns `!`, so the clause gives the value of the
 whole `handle`. An effect that is not handled before `main` is a
 compile error. The runtime handles a few effects at `main` itself,

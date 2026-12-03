@@ -10,9 +10,9 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
   private def diags(code: String) =
     typedUnit(code).diags.map(d => (d.code, code.take(d.span.start).count(_ == '\n') + 1))
 
-  test("== and < on a plain float are T010 with the members to use; on the subset they type"):
+  test("==, !=, <=, >= on a plain float are T010 with the members to use; < and > type; on the subset all type"):
     val code = "fn a(x: f64, y: f64) -> bool = x == y\nfn b(x: f32, y: f32) -> bool = x >= y\n" +
-      "fn c(x: f64, y: f64) -> bool = x != y\nfn d(x: f64) -> bool = 1.5 < x\n"
+      "fn c(x: f64, y: f64) -> bool = x != y\nfn d(x: f64) -> bool = 1.5 <= x\n"
     val ds = typedUnit(code).diags
     assertEquals(
       ds.map(d => (d.code, d.message)),
@@ -20,9 +20,16 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
         (DiagCode.T010, "`==` on f64: f64 does not satisfy Eq"),
         (DiagCode.T010, "`>=` on f32: f32 does not satisfy PartialOrd"),
         (DiagCode.T010, "`!=` on f64: f64 does not satisfy Eq"),
-        (DiagCode.T010, "`<` on f64: f64 does not satisfy StrictPartialOrd")
+        (DiagCode.T010, "`<=` on f64: f64 does not satisfy PartialOrd")
       )
     )
+    val strict =
+      "fn lt(x: f64, y: f64) -> bool = x < y && y > 1.5\nfn g(a: T is StrictPartialOrd, b: T) -> bool = a < b\n" +
+        "fn h(x: f32, y: f32) -> bool = g(x, y)\n"
+    assertEquals(diags(strict), Nil, "a plain float has < and >, and StrictPartialOrd")
+    val above = "fn s(a: T is PartialOrd, b: T) -> bool = a <= b\nfn h(x: f64, y: f64) -> bool = s(x, y)\n" +
+      "fn o(a: T is Ord, b: T) -> bool = a < b\nfn k(x: f64, y: f64) -> bool = o(x, y)\n"
+    assertEquals(diags(above).map(_._1), List(DiagCode.T010, DiagCode.T010), "no PartialOrd, no Ord")
     assert(ds.forall(_.suggestion.exists(h => h.contains("ieeeEq") && h.contains("ordered()"))), ds)
     val subset = "fn lt(a: Ordered of f64, b: Ordered of f64) -> bool = a < b && a != b\n" +
       "fn m(a: T is Ord, b: T) -> T = if a < b: b else: a\nfn n(a: Ordered of f32, b: Ordered of f32) -> Ordered of f32 = m(a, b)\n"

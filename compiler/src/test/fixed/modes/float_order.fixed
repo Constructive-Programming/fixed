@@ -1,0 +1,40 @@
+// A plain float has `<` and `>` and nothing above them (spec/stdlib.md Rule S4.9.f): IEEE `<` is
+// irreflexive and transitive, NaN and -0.0 included. NaN on either side gives false, -0.0 is not
+// below 0.0, the infinities bound every finite value; `below` and `above` run `<` and `>` through
+// the table of a bound, where equal operands and -0.0 tell `lt` from `le`.
+use std.io.Console
+
+fn below(a: T is StrictPartialOrd, b: T) -> bool = a < b
+
+fn above(a: T is StrictPartialOrd, b: T) -> bool = a > b
+
+fn report(nan: f64, nz: f64, inf: f64, ninf: f64, nan32: f32, nz32: f32) -> () with Console =
+    Console.printLine(nan.isNaN().show())
+    Console.printLine((1.0 / nz < 0.0).show())
+    Console.printLine((nan < 1.0).show())
+    Console.printLine((1.0 < nan).show())
+    Console.printLine((nan > 1.0).show())
+    Console.printLine((1.0 > nan).show())
+    Console.printLine((nan < nan).show())
+    Console.printLine((nz < 0.0).show())
+    Console.printLine((0.0 < nz).show())
+    Console.printLine((nz > 0.0).show())
+    Console.printLine((ninf < inf).show())
+    Console.printLine((1000000.0 < inf).show())
+    Console.printLine((inf > inf).show())
+    Console.printLine((ninf < -1000000.0).show())
+    Console.printLine(below(1.5, 2.5).show())
+    Console.printLine(below(nan, 2.5).show())
+    Console.printLine(below(nz, 0.0).show())
+    Console.printLine(below(2.5, 2.5).show())
+    Console.printLine(above(2.5, 1.5).show())
+    Console.printLine(above(0.0, nz).show())
+    Console.printLine(above(1.0, nan).show())
+    Console.printLine((nz32 < 0.0).show())
+    Console.printLine((nan32 < 1.0).show())
+    Console.printLine((1.0 > nan32).show())
+    Console.printLine((nz32 < 1.0).show())
+    Console.printLine(below(nz32, 0.0).show())
+    Console.printLine(above(nz32, nan32).show())
+
+fn main() -> () with Console = report(0.0 / 0.0, -0.0, 1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0, -0.0)

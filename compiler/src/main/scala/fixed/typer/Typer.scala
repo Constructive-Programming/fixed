@@ -382,7 +382,8 @@ object Typer:
           case Lt | Gt  => "StrictPartialOrd"
           case _        => "PartialOrd")
         s2.unifier.resolve(l) match
-          case Type.PrimType(f @ ("f32" | "f64")) => (Floats.byName(s2, t, f, cap.fold("Eq")(s2.symbols(_).name)), bool)
+          case Type.PrimType(f @ ("f32" | "f64")) if t.op != Lt && t.op != Gt =>
+            (Floats.byName(s2, t, f, cap.fold("Eq")(s2.symbols(_).name)), bool)
           case _ => (cap.fold(s2)(c => requireBound(s2, BoundCheck(l, c, t.op.symbol, t.span, ctx.owner))), bool)
       case And | Or =>
         val (s1, _) = typedExpr(s, t.lhs, Proto.ExpectedType(bool))

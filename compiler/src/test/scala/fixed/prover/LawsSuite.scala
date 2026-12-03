@@ -510,3 +510,19 @@ class LawsSuite extends munit.FunSuite:
     val restated = "cap MyP extends PartialOrd:\n    fn le(other: Self) -> bool = true\ndata M:\n    M(n: u8)\n" +
       "M satisfies MyP:\n    fn lt(other: M) = self.n < other.n\n"
     assert(statuses(restated).contains("M.PartialOrd.nonStrict"), "a program's capability gives le a body")
+
+  test("a bound of StrictPartialOrd: its laws are premises, and no totality follows (a float's tier)"):
+    val v = verdicts(
+      ranked(
+        "StrictPartialOrd",
+        "prop asym: forall (a: N, b: N) -> a < b implies !(b < a)",
+        "prop total: forall (a: N, b: N) -> !(a < b) implies b < a",
+        "prop incomparable: forall (a: N, b: N, c: N) -> !(a < b) && !(b < a) && !(b < c) && !(c < b) implies !(a < c)"
+      )
+    )
+    assertEquals(
+      v("Ranked.asym"),
+      (PropStatus.Proved, List("StrictPartialOrd.irreflexive[N]", "StrictPartialOrd.transitive[N]"))
+    )
+    assertEquals(v("Ranked.total")._1, PropStatus.Open, "NaN: neither a < b nor b < a")
+    assertEquals(v("Ranked.incomparable")._1, PropStatus.Open, "incomparability is not transitive")

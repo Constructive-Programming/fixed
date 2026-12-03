@@ -402,6 +402,10 @@ u32 satisfies Show
 u64 satisfies Show
 f32 satisfies Show
 f64 satisfies Show
+// IEEE `<` is irreflexive and transitive, NaN and -0.0 included (spec/stdlib.md Rule S4.9.f): a plain
+// float has `<` and `>` and nothing above them.
+f32 satisfies StrictPartialOrd
+f64 satisfies StrictPartialOrd
 i8 satisfies Ord
 i16 satisfies Ord
 i32 satisfies Ord
