@@ -2050,6 +2050,29 @@ modes, and four that are refused.
   the same for patterns that name two data types in one match and for or-patterns of
   variants.
 
+### Built (2026-12-04, commit `fea03db`): the type ascription `e is T`
+
+Rule 5.11 and the grammar's `AscribedExpr`, specified and not built until now (plan row 19;
+its other half, list literals as choice points, stays open). Verified by the coordinator:
+`sbt check test` 1065 tests, 1051 pass, 0 fail, 14 skipped; CodeScene 10 on the ten touched
+Scala sources; two programs built and run, the same in both modes, and one refused.
+
+- Parser: postfix, one per operand, between `*` and prefix `-` (`-128 is i8` ascribes the
+  negated literal). A `(` is a lambda only before `)` or a name followed by `,` `:` `=` or
+  `)`, so `suchThat (x is u8) -> P` parses as the grammar's note says.
+- Typer: `e` is checked against `T`. Run: `need(Mb.Nothing is Mb of String)`,
+  `[] is List of u8`, `[1, 2, 3] is List of u8`, `255 is u8`, `-128 is i8`, `1.5 is f32`,
+  `Optional.some(1) is Maybe of u64`, an ascription as a scrutinee and as an argument.
+  Refused: `256 is u8` and `-129 is i8` (`T023`), `"s" is u8` and a `u8` at `u16`
+  (`T002`), a bound, a capability or an alias of capabilities, nested in `T` too (`T024`).
+  A name that is no type in scope is `T001` (the builder's choice, in the spec).
+- The hint of the bounded argument's `T029` now gives the form
+  (``for example `Mb.Nothing is Mb of T` ``).
+- *Left, sound and imprecise, queued:* the recursion check, the origin of a scrutinee, the
+  quantity phase's callee and the prover's reading of a prop body do not see through an
+  ascription (`f(x.left is T)` can be a false `T027`; an ascription in a prop body is
+  outside the prover's fragment); `(g is A -> B)(x)` with a top-level `g` is `B005`.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
