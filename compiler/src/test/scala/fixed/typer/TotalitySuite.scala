@@ -273,6 +273,24 @@ class TotalitySuite extends munit.FunSuite:
     accepted("cap C:\n    fn a -> u8\n    fn b -> u8 = self.a()\n" + data +
       "K satisfies C:\n    fn a = self.b()\n    fn b = self.n\n")
 
+  test("a function nested in a default a type runs is the type's: a cycle through it is T027"):
+    val cap = "cap C:\n    fn a -> u8\n    fn b -> u8 =\n        fn g() -> u8 = self.a()\n        g()\n"
+    val data = "data L:\n    L(n: u8)\n"
+    assertEquals(
+      rejected(cap + data + "L satisfies C:\n    fn a = self.b()\n").map(d => (d.code, d.message)),
+      List((DiagCode.T027, "`L.a`, `L.b` and `g` call each other"))
+    )
+    accepted(cap + data + "L satisfies C:\n    fn a = self.n\n")
+    val two = cap + data +
+      "L satisfies C:\n    fn a = self.b()\ndata J:\n    J(n: u8)\nJ satisfies C:\n    fn a = self.n\n"
+    assertEquals(rejected(two).map(_.message), List("`L.a`, `L.b` and `g` call each other"))
+    val written = "cap C:\n    fn a -> u8\n    fn b -> u8 = self.a()\n" + data +
+      "L satisfies C:\n    fn a =\n        fn h() -> u8 = self.b()\n        h()\n"
+    assertEquals(rejected(written).map(_.message), List("`L.a`, `L.b` and `h` call each other"))
+    val deeper =
+      cap.replace("fn g() -> u8 = self.a()", "fn g() -> u8 =\n            fn k() -> u8 = self.a()\n            k()")
+    assertEquals(rejected(deeper + data + "L satisfies C:\n    fn a = self.b()\n").size, 1)
+
   test("the defaults a type runs add no report of their own: a default's cycle is reported once, as the default's"):
     val data = "data K:\n    K(n: u8)\nK satisfies C\ndata J:\n    J(n: u8)\nJ satisfies C\n"
     val concrete = "cap C:\n    fn a -> u8 = Box.B(0).a()\ndata Box:\n    B(v: u8)\nBox satisfies C\n"

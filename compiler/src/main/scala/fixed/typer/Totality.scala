@@ -99,7 +99,9 @@ object Totality:
     private val satisfied = mutable.ArrayBuffer.empty[(Type, SymbolId)]
     private val edges = mutable.Map.empty[Node, Vector[Edge]].withDefaultValue(Vector.empty)
 
-    /** The declared functions once [[declare]] has run; nested ones are never looked up in it. */
+    /** The declared functions once [[declare]] has run, and the copies [[inherit]] makes; nested ones are never looked
+      * up in it.
+      */
     private lazy val known = codes.map(_.node).toSet
 
     /** The functions `items` declare, in the program's scope or the prelude's. */
@@ -382,7 +384,7 @@ object Totality:
       derivedNamed(name) ++ codes.toList.collect {
         case Code(Node.Body(_, m), _, _, _, _) if symbols(m).name == name => m
         case Code(Node.Default(m), _, _, _, _) if symbols(m).name == name => m
-      }
+      }.filter(m => symbols(m).kind != SymKind.Fn)
 
     /** The derived members (`show`, `eq` and the order's) named among `names`. */
     private def derivedNamed(names: String*): List[SymbolId] =
@@ -493,11 +495,15 @@ object Totality:
           case f: Trees.FnDecl =>
             s.types.resolution(f) match
               case Some(Resolution.NestedFn(id)) =>
-                val inner = Code(Node.Fn(id), f.name, f, c.prelude, c.self)
+                /** In a type's body, written or a copy of a default it runs, the nested function is the type's too. */
+                val node = c.node match
+                  case Node.Body(head, _) => Node.Body(head, id)
+                  case _                  => Node.Fn(id)
+                val inner = Code(node, f.name, f, c.prelude, c.self)
                 val (e1, n1) = (e - f.name, n + (f.name -> inner.node))
                 edge(c, inner.node, f.span, Nil, e, call = false)
 
-                /** Once: a default's nested function is the same in each copy of the default. */
+                /** Once: a nested function is walked once for each function that runs it. */
                 if !codes.exists(_.node == inner.node) then
                   codes += inner
 
