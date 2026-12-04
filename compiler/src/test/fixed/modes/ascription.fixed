@@ -1,0 +1,33 @@
+use std.io.Console
+
+// `e is T` (Rule 5.11): it fixes a type and generates no code.
+
+cap Named:
+    fn name -> String
+
+String satisfies Named:
+    fn name = self
+
+data Mb of A:
+    Nothing
+    Just(a: A)
+
+// Nothing fixes `A` at `Mb.Nothing` but the ascription (T029 without it).
+fn need(m: Mb of (A is Named)) -> String = match m:
+    Mb.Nothing => "nothing"
+    Mb.Just(a) => a.name()
+
+fn len(xs: List of u8) -> u64 = xs.length()
+
+fn main() -> () with Console =
+    Console.printLine(len([] is List of u8).show())
+    Console.printLine(len([1, 2, 3] is List of u8).show())
+    Console.printLine((255 is u8).show())
+    Console.printLine((-128 is i8).show())
+    Console.printLine((1.5 is f32).show())
+    Console.printLine(need(Mb.Nothing is Mb of String))
+    Console.printLine(need(Mb.Just("named")))
+    Console.printLine(("s" is String).concat("!"))
+    Console.printLine((2 * 3 is u16).show())
+    // The literal is a float by the ascription, so the division is a float's.
+    Console.printLine(((7 is f64) / 2).show())

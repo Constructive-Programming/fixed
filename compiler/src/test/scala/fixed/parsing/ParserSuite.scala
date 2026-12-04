@@ -181,6 +181,38 @@ class ParserSuite extends FunSuite with ParserTestSupport:
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.Ident("x", _), _) => ()
       case other                                                          => fail(s"expected UnaryOp, got $other")
 
+  test("Rule 5.11: `e is T` binds tighter than `*` and looser than prefix `-`, one per operand"):
+    onlyFnBody(parseClean("fn f() -> i8 = -128 is i8\n")) match
+      case Trees.Ascribed(Trees.UnaryOp(Trees.UnaryOperator.Neg, IntValue(128), _), Trees.PrimitiveType("i8", _), _) =>
+        ()
+      case other => fail(s"expected (-128) is i8, got $other")
+    onlyFnBody(parseClean("fn f() -> u16 = 2 * 3 is u16 + 1\n")) match
+      case Trees.BinOp(
+            Trees.BinOperator.Add,
+            Trees.BinOp(Trees.BinOperator.Mul, IntValue(2), Trees.Ascribed(IntValue(3), _, _), _),
+            IntValue(1),
+            _
+          ) => ()
+      case other => fail(s"expected 2 * (3 is u16) + 1, got $other")
+    onlyFnBody(parseClean("fn f() -> u64 = len([] is List of u8)\n")) match
+      case Trees.Apply(_, List(Trees.Ascribed(Trees.ListExpr(Nil, _), Trees.TypeRef("List", Some(_), _), _)), _) => ()
+      case other => fail(s"expected len([] is List of u8), got $other")
+    onlyFnBody(parseClean("fn f(xs: List of u8) -> u8 = match xs is List of u8:\n    _ => 0\n")) match
+      case Trees.MatchExpr(_: Trees.Ascribed, _, _) => ()
+      case other                                    => fail(s"expected a match on an ascription, got $other")
+    onlyFnBody(parseClean("fn f() -> u64 = ([1] is List of u8).length()\n")) match
+      case Trees.MethodCall(_: Trees.Ascribed, "length", _, _) => ()
+      case other                                               => fail(s"expected a call on an ascription, got $other")
+
+  test("Rule 5.11: a parenthesised ascription before `->` ends a `suchThat` condition, not a lambda"):
+    val src = "cap H:\n    fn h -> u8\n    prop p: forall (x: u8) suchThat (x is u8) -> x == x\n"
+    single(parseClean(src)) match
+      case Trees.CapDecl("H", _, _, _, List(_, Trees.PropDecl("p", f: Trees.ForallExpr, _, _)), _) =>
+        f.suchThat match
+          case Some(Trees.Ascribed(Trees.Ident("x", _), _, _)) => ()
+          case other                                           => fail(s"expected (x is u8), got $other")
+      case other => fail(s"expected a prop with suchThat (x is u8), got $other")
+
   test("integer literal"):
     onlyFnBody(parseClean("fn f() -> u64 = 42\n")) match
       case IntValue(42) => ()

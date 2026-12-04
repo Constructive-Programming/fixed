@@ -94,12 +94,23 @@ private[parsing] object ExprParsers:
     }(Trees.BinOp.apply)
 
   private[parsing] def parseMulExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
-    parseLeftAssoc(s0)(parseUnaryExpr) {
+    parseLeftAssoc(s0)(parseAscribedExpr) {
       case TokenKind.Star    => Some(Trees.BinOperator.Mul)
       case TokenKind.Slash   => Some(Trees.BinOperator.Div)
       case TokenKind.Percent => Some(Trees.BinOperator.Mod)
       case _                 => None
     }(Trees.BinOp.apply)
+
+  /** AscribedExpr ::= UnaryExpr ("is" TypeExpr)?: one ascription per operand, so `-128 is i8` ascribes the negated
+    * literal (Rule 5.11).
+    */
+  private[parsing] def parseAscribedExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
+    val (s1, e) = parseUnaryExpr(s0)
+    accept(s1, TokenKind.KwIs) match
+      case (s2, Some(_)) =>
+        val (s3, t) = TypeParsers.parseTypeExpr(s2)
+        (s3, Trees.Ascribed(e, t, span(e.span, t.span)))
+      case (s2, None) => (s2, e)
 
   private[parsing] object UnaryPrefix:
     def unapply(k: TokenKind): Option[Trees.UnaryOperator] = k match
@@ -505,7 +516,7 @@ private[parsing] object ExprParsers:
         case TokenKind.Eof => -1
         case _             => loop(i + 1, depth)
     val found = loop(0, 0)
-    if found < 0 then false
+    if found < 0 || !paramsShaped(s) then false
     else
       /** Skip a NEWLINE between `)` and `->` (multi-line lambda). */
       val afterIdx = found + 1
@@ -513,6 +524,16 @@ private[parsing] object ExprParsers:
         if s.peek(afterIdx).kind == TokenKind.Newline then s.peek(afterIdx + 1).kind
         else s.peek(afterIdx).kind
       nextKind == TokenKind.Arrow
+
+  /** Whether `(` opens what can be a lambda's parameters: `)`, or a name followed by `,`, `:`, `=` or `)`. So
+    * `(x is u8) -> P` (a `suchThat` condition, Rule 5.11) is a parenthesised expression.
+    */
+  private def paramsShaped(s: ParserState): Boolean =
+    s.peek(1).kind match
+      case TokenKind.RParen                            => true
+      case TokenKind.LowerIdent | TokenKind.Underscore =>
+        Set(TokenKind.Comma, TokenKind.Colon, TokenKind.Eq, TokenKind.RParen)(s.peek(2).kind)
+      case _ => false
 
   private[parsing] def parseLambdaExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
     val (s1, (params, sp)) = bracketed(s0, Bracket.Paren)(parseLambdaParam)

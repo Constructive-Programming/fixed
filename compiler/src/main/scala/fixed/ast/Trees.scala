@@ -336,6 +336,9 @@ object Trees:
       span: Span
   ) extends Tree
 
+  /** `e is T` (Rule 5.11): `e` checked against the type `T`; no code of its own. */
+  final case class Ascribed(expr: Tree, tpe: Tree, span: Span) extends Tree
+
   final case class Pipe(lhs: Tree, rhs: Tree, span: Span) extends Tree
 
   final case class Ident(name: String, span: Span) extends Tree

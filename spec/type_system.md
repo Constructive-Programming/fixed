@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.5.19
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
-**Last revised:** 2026-12-03
+**Last revised:** 2026-12-04
+
+**Changes from v0.5.18, sixteenth part.** Rule 5.11 built: the ascription `e is T` parses (grammar §13) and is typed; `T001` for a type name not in scope *(author's choice)*; the `T029` hint of Rule 5.9.a gives the `is` form (coordinator's queue, item 21).
 
 **Changes from v0.5.18, fifteenth part.** Rule 7.4.h: a function nested in a default a type runs is the type's too, so a cycle through it is `T027` (coordinator's queue, item 18).
 
@@ -474,7 +476,7 @@ Phantom type parameters are erased at runtime (quantity 0). They serve only to d
 
 **Rule 5.9 (Phantom inference).** Phantom-ness is **inferred by the typer**, not declared via syntax. The grammar carries no `phantom` keyword (removed in v0.4.1). A type parameter `X` is phantom iff none of (1)–(5) above transitively reference `X`.
 
-**Rule 5.9.a (An argument nothing fixes).** A data type's type argument that nothing in the program fixes once inference ends is `()` where its parameter has no bound at all: a phantom parameter by its erasure (`P.P(3)` for `data P of A: P(n: u8)` is a `P of ()`), or a plain parameter of which no value is built (`Mb.Nothing` passed to `fn count(x: Mb of A)`); no program can observe the choice. Where the parameter has a bound of any kind (instance members only, a static member, a prelude capability such as `Numeric` or `Clone`, a law-only capability) it is `error[T029]` at the smallest expression whose type holds the variable (`Mb.Nothing`, not the function it is passed to), ``cannot infer the type argument of `Mb` here, which must satisfy Named; ascribe a type``, with the hint to give a parameter or result the type `Mb of T`; it is not reported where a failed satisfaction (`T010`) on that expression already explains why nothing fixes it. An unconstrained variable is harmless and a constrained one is ambiguous, the line Haskell draws, and this is the same error as the empty list of Rule 5.10. Neither case built before, and widening the rule later breaks no program *(owner's decision, 2026-12-04, item 14)*. An empty list's element type keeps its own `T029` (Rule 5.10).
+**Rule 5.9.a (An argument nothing fixes).** A data type's type argument that nothing in the program fixes once inference ends is `()` where its parameter has no bound at all: a phantom parameter by its erasure (`P.P(3)` for `data P of A: P(n: u8)` is a `P of ()`), or a plain parameter of which no value is built (`Mb.Nothing` passed to `fn count(x: Mb of A)`); no program can observe the choice. Where the parameter has a bound of any kind (instance members only, a static member, a prelude capability such as `Numeric` or `Clone`, a law-only capability) it is `error[T029]` at the smallest expression whose type holds the variable (`Mb.Nothing`, not the function it is passed to), ``cannot infer the type argument of `Mb` here, which must satisfy Named; ascribe a type``, with the hint ``for example `Mb.Nothing is Mb of T`, with a `T` that satisfies Named`` (the expression is written where it is a name or a constructor without arguments, `e` otherwise); it is not reported where a failed satisfaction (`T010`) on that expression already explains why nothing fixes it. An unconstrained variable is harmless and a constrained one is ambiguous, the line Haskell draws, and this is the same error as the empty list of Rule 5.10. Neither case built before, and widening the rule later breaks no program *(owner's decision, 2026-12-04, item 14)*. An empty list's element type keeps its own `T029` (Rule 5.10).
 
 **Distinction from quantity-0 `of` value-params (§7.3.b).** Both phantom type parameters and `of` value-params are quantity 0 (erased at runtime), but they live at different levels:
 
@@ -525,18 +527,19 @@ Reason: a list literal names no type, so the representation of its value has no 
 
 1. **Typing.** `e` is checked against `T` as its expected type (§10.2), and `e is T` has the type `T`. `T` must fit the context as the type of any expression must (§10.4): equal to a concrete expected type, a satisfier of an expected anonymous bound (`T010` otherwise), or, where the expected type is a type parameter `R`, `R` itself and nothing else (Rule 5.1.2: `[1] is List of u8` where `R is Sequencing of u8` is expected is `T002`).
 2. **Not a conversion.** An ascription generates no code and changes no value. It decides only what inference would otherwise leave open: the defaults of Rule 5.7, a choice point of the enclosing function that selection would decide (§6.5), and the `of` arguments of a constructor call, which come from the type it is constructed at (Rule 7.3.c). An `e` whose type is already another type is a mismatch (`T002`): `xs is Vec of u8`, where `xs` is a `List of u8`, is an error, not a copy. So is an opaque value of another function's choice point: `parse(s) is Maybe of u64`, where `parse` returns `-> is Optional of u64`, is `T002`, because only the link step chooses that representation (Rule 5.1.2).
-3. **`T` is a type, not a bound.** `T` is a data type or a primitive type with its `of` arguments, a tuple or function type, `!`, or a type parameter in scope. An anonymous bound (`is C`), a named bound (`A is C`), `cap …`, or the name of a capability or of a type alias of capabilities is `error[T024]: an ascription names a type, not a bound` *(author's choice: a requirement on a value is written in a signature, where it already has a meaning)*.
+3. **`T` is a type, not a bound.** `T` is a data type or a primitive type with its `of` arguments, a tuple or function type, `!`, or a type parameter in scope. An anonymous bound (`is C`), a named bound (`A is C`), `cap …`, or the name of a capability or of a type alias of capabilities, written as `T` or anywhere inside it (`List of (B is Show)`, `List of Show`), is `error[T024]: an ascription names a type, not a bound` *(author's choice: a requirement on a value is written in a signature, where it already has a meaning)*.
 4. **One rule for every expression.** The ascription is not a form for lists:
    - a list literal: `[1, 2, 3] is List of u8` is case 1 of Rule 5.10, and no choice point is made;
    - an integer or float literal: `255 is u8`, `1.5 is f32`; the type replaces the default of Rule 5.7, and the range check of `T023` applies at it; `-128 is i8` is valid, because the ascription applies to the negated literal (grammar §13);
    - a string, character or boolean literal: each has one type (`String`, `char`, `bool`), so an ascription can only restate it, and another type is `T002`;
    - an abstract constructor call: `Optional.some(1) is Maybe of u64` resolves by §8.5, case 1, instead of becoming a choice point;
    - any other expression: the ascription checks its type, and fixes the literals inside it that take their type from it (`(n + 1) is u8` needs `n` to be a `u8`).
+   - a type name that is not in scope (`1 is Nowhere`) is `error[T001]: not found: type Nowhere` *(author's choice: an ascription introduces no type parameter, as a signature does)*.
 5. **Ascriptions and pins.** An ascription fixes a type in the source and removes the choice point. A pin in the lock file (Rule 6.5.5, rule 1) fixes the choice of a choice point at link and leaves the source generic. A program that depends on a representation uses one or the other.
 
 A type annotation on a `let` (`let x: T = …`) is not admitted (P6 amendment M18).
 
-State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 19.
+State of the implementation: built, points 1 to 4 (`typer/Ascriptions.scala`; the phases after the typer read `e` through it); a choice point that an ascription removes waits for Rule 5.10's cases 2 and 3 (`docs/plans/implementation-plan.md`, Phase 4.2, item 19).
 
 ### 5.12 Tuples (Rule 5.12)
 

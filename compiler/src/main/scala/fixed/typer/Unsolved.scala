@@ -49,8 +49,14 @@ private[typer] object Unsolved:
         DiagCode.T029,
         tree.span,
         s"cannot infer the type argument of `$data` here, which must satisfy $need; ascribe a type",
-        Some(s"for example a parameter or result typed `$data of T`, with a `T` that satisfies $need")
+        Some(s"for example `${ascribed(tree)} is $data of T`, with a `T` that satisfies $need")
       )
     }
+
+  /** `tree` as the left of an ascription where it is a name or a constructor without arguments, `e` otherwise. */
+  private def ascribed(tree: fixed.ast.Tree): String = tree match
+    case Trees.Ident(name, _)                  => name
+    case Trees.StaticCall(q, variant, None, _) => s"$q.$variant"
+    case _                                     => "e"
 
   private def size(at: Span): (Int, Int) = (at.end - at.start, at.start)

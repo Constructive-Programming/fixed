@@ -51,6 +51,7 @@ object Typer:
       case Trees.Resume(value, span)  => typedResume(s, value, span)
       case _: Trees.Unreachable       => (s, Type.NeverType)
       case Trees.Pipe(lhs, rhs, span) => typedPipe(s, lhs, rhs, span)
+      case t: Trees.Ascribed          => Ascriptions.typed(s, t)
       case t: Trees.LambdaExpr        => typedLambda(s, t, pt)
       case t: Trees.MethodCall        => typedMethodCall(s, t)
       case t: Trees.StaticCall        => typedStaticCall(s, t, pt)

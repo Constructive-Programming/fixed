@@ -483,6 +483,7 @@ object Ranges:
   private def constant(s: TyperState, t: Tree)(using ctx: Context): Boolean = t match
     case _: Trees.IntLit                              => true
     case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) => constant(s, a)
+    case Trees.Ascribed(a, _, _)                      => constant(s, a)
     case Trees.BinOp(op, a, b, _) if isArith(op)      => constant(s, a) && constant(s, b)
     case Trees.Ident(n, _)                            => ctx.lookup(n).exists(id => s.constants.contains(id.toInt))
     case _                                            => false
@@ -493,6 +494,7 @@ object Ranges:
     t match
       case Trees.IntLit(v, _)                           => Right(v)
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) => value(s, a).map(-_)
+      case Trees.Ascribed(a, _, _)                      => value(s, a)
       case Trees.Ident(n, _)                            =>
         ctx.lookup(n).flatMap(id => s.constants.get(id.toInt)).toRight(s"$n is not a constant")
       case Trees.BinOp(op, a, b, _) =>
@@ -672,6 +674,7 @@ object Ranges:
             ranged(if op == Add then Term.Add(x, y) else if op == Sub then Term.Sub(x, y) else Term.Mul(x, y))
           }
         case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) => term(a, scope, sure).map(x => ranged(Term.Sub(zeroC, x)))
+        case Trees.Ascribed(a, _, _)                      => term(a, scope, sure)
         case Trees.BinOp(Div, a, Trees.IntLit(k, _), _) if k > 0 =>
           intType(t).map { vt =>
             val q = fresh(vt)

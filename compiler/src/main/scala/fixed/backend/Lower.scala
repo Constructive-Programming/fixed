@@ -249,6 +249,7 @@ final class Lower(
       case Trees.TupleExpr(elems, _) => all(elems, sc)(as => bind(Rhs.Con(0, as), t, sc)(k))
       case Trees.Block(stmts, _)     => block(stmts, sc)(k)
       case b: Trees.BinOp            => binOp(b, sc)(k)
+      case Trees.Ascribed(e, _, _)   => expr(e, sc)(k)
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, l: Trees.IntLit, _) if l.value != 0 => intLit(-l.value, l, sc)(k)
       case u: Trees.UnaryOp                                                           => unaryOp(u, sc)(k)
       case i: Trees.IfExpr                                                            =>
