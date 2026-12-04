@@ -1979,6 +1979,26 @@ program built and run, the same in both modes, and three that are refused or not
   empty list's `T029` recommends that form. Until it is built the new hint names a typed
   parameter or result.
 
+### Built (2026-12-04, commit `7e0da6f`): a cycle through a function nested in a type's body
+
+Verified by the coordinator: `sbt check test` 1056 tests, 1042 pass, 0 fail, 14 skipped;
+CodeScene 10 on the touched Scala sources; a refused program and one built and run.
+
+- A function nested in a body a type runs (a written body, or a copy of a default) is the
+  type's and is walked once per type: `fn b = fn g() -> u8 = self.a(); g()` as a default
+  with `D satisfies L: fn a = self.b()` is ``T027: `D.a`, `D.b` and `g` call each other``;
+  with `fn a = self.n` it runs. From the builder's review: the same for a nested function
+  of a written body; a call the typer left unresolved no longer takes a nested function
+  for a member.
+- *Held back, with the owner as a choice:* the cycle through a bound function
+  (`fn size(x: T is Sz) -> u64 = x.sz()` with `W satisfies Sz: fn sz = size(self)`, which
+  compiles and never returns). Edges from `size` to every `Sz` body would refuse
+  `V satisfies Sz: fn sz = size(self.w)` with `w` a `W`, which ends and prints `3`.
+- *Limit met by the coordinator's probe, not new:* a cycle is refused unless every call of
+  it passes a part of a parameter, so `fn via(t: Tr) -> u64` whose arm calls `l.left()`,
+  with `Tr satisfies Sized: fn left = via(self)`, is `T027` though it ends; the same for
+  `via` nested in `left`. Part of the same choice.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
