@@ -1486,8 +1486,8 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     with instance members only, with the calls no run reaches compiled as traps (built in
     `b1d7a1d` without the traps, so that case did not build); and `T029` for every unfixed
     argument that is not phantom, which refuses `examples/06`. Neither case built before
-    `b1d7a1d`, so nothing that ran is lost; widening later breaks no program. Not built:
-    `b1d7a1d` is to be narrowed, and the trap work is cancelled.
+    `b1d7a1d`, so nothing that ran is lost; widening later breaks no program.
+    Built in `9ffe9de`; the trap work is cancelled.
 
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
@@ -1959,6 +1959,25 @@ No change of behaviour. Verified by the coordinator: `sbt check test` 1055 tests
   are moved as they were (the builder's review compared them line by line).
 - Noted, not queued: five files are still over 800 lines and all score 10 (`EmitSuite`
   992, `PropsSuite` 958, `typer/Ranges` 941, `EmitLLVM` 909, `Generated` 819).
+
+### Built (2026-12-04, commit `9ffe9de`): a bounded argument that nothing fixes is `T029`
+
+Item 14 of the list of 2026-12-01, evening. Verified by the coordinator: `sbt check test`
+1055 tests, 1041 pass, 0 fail, 14 skipped; CodeScene 10 on the touched Scala sources; one
+program built and run, the same in both modes, and three that are refused or not.
+
+- An unsolved argument of a data type with no bound is `()`, as before (a phantom
+  parameter and `count(Pl.Empty)` run). With a bound of any kind (a capability with
+  instance members only, a prelude capability, a primitive, a refinement) it is `T029` at
+  the smallest expression whose type holds the variable: `need(Mb.Nothing)` with
+  `data Mb of (A is Named)` reports at `Mb.Nothing`, and through a `let` at the `let`'s
+  value; `need(none())` with `fn none() -> Mb of String` runs. The exception for static
+  members is gone, one rule. A `T010` on the same expression suppresses it; no other error
+  does. `examples/06` is unchanged and clean.
+- *Fault found, queued:* the ascription `e is T` of Rule 5.11 (grammar §13) does not
+  parse (`len([] is List of u8)` is `P012: unexpected KwIs in list`), and the hint of the
+  empty list's `T029` recommends that form. Until it is built the new hint names a typed
+  parameter or result.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
