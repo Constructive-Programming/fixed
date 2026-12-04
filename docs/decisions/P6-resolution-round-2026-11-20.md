@@ -2023,6 +2023,33 @@ CodeScene 10 on the touched Scala sources; a refused program and one built and r
   with `Tr satisfies Sized: fn left = via(self)`, is `T027` though it ends; the same for
   `via` nested in `left`. Part of the same choice.
 
+### Built (2026-12-04, commit `b9bf26b`): a variant pattern on a value typed by bounds
+
+Verified by the coordinator: `sbt check test` 1058 tests, 1044 pass, 0 fail, 14 skipped;
+CodeScene 10 on the touched Scala sources; one program built and run, the same in both
+modes, and four that are refused.
+
+- A `match` with `Parsed.Ok(v)` on a parameter typed `is Result of (ParseError, i8)`, or by
+  a named bound, binds at the bound's arguments (it was `T002`); the same on a `let`, a
+  field (`match b.r`), a call's result and a capability member's parameter. Where the
+  bounds do not fix the pattern type's arguments it stays `T002` (`R is Eq` with
+  `Maybe.Just(x)`).
+- *Soundness fault found by the builder, fixed by the coordinator's ruling (Rule M6.1,
+  no choice for the owner):* a `match` on a value typed by bounds counted as covered
+  whatever its arms, so `match i8.parse(s): Parsed.Ok(v) => v` compiled and `f("x")`
+  printed `0`, the `Err` cell read as an `Ok`. Coverage is now checked against the data
+  type the patterns name: `T020: missing case Parsed.Err(_)`, for a literal sub-pattern
+  too (`Parsed.Ok(0)` and `Parsed.Err(e)` is `missing case Parsed.Ok(_)`).
+- Two faults of the kept edits, found by the builder's review and fixed in the commit: a
+  field typed at a fresh variable (`f(Maybe.Just("s"))` read a `String` as a `u8`), and
+  the literal case above.
+- *Left, queued:* a variant pattern in a nested position typed by bounds (a tuple's
+  component, `(Parsed.Ok(v), n)`; a constructor's field, `Box.Box(Parsed.Ok(v))`) is not
+  checked for coverage and is `B005: pattern DataVariantPat is not supported by the
+  backend slice yet` in both modes (checked: no wrong value, the backend refuses it);
+  the same for patterns that name two data types in one match and for or-patterns of
+  variants.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
