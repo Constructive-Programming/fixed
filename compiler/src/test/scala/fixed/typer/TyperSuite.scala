@@ -355,7 +355,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     )
     assertEquals(typedUnit(optionalCap + "Maybe satisfies Opt:\n    Just as some\n    impossible as none\n").diags, Nil)
 
-  test("Rule 5.9.a: a data type's argument nothing fixes is (), or T029 where it carries a bound"):
+  test("Rule 5.9.a: a data type's argument nothing fixes is () without a bound, T029 with one of any kind"):
     val mb = "data Mb of A:\n    Just(value: A)\n    Nothing\n"
     assertEquals(typedUnit(mb + "fn count(x: Mb of A) -> u8 = 0\nfn g() -> u8 = count(Mb.Nothing)\n").diags, Nil)
     val zero = "cap Zero:\n    Self.fn zero -> Self\n" + mb + "fn needs(x: Mb of (A is Zero)) -> u8 = 0\n"
@@ -364,6 +364,15 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(needs, List((DiagCode.T029, message)))
     val numeric = typedUnit(mb + "fn total(x: Mb of (A is Numeric)) -> u8 = 0\nfn g() -> u8 = total(Mb.Nothing)\n")
     assertEquals(numeric.diags.map(_.code), List(DiagCode.T029))
+    val named = "cap Named:\n    fn name -> String\n" + mb + "fn need(x: Mb of (A is Named)) -> u8 = 0\n"
+    val nothing = named + "fn g() -> u8 = need(Mb.Nothing)\n"
+    val at = typedUnit(nothing).diags.map(d => (d.code, nothing.substring(d.span.start, d.span.end)))
+    assertEquals(at, List((DiagCode.T029, "Mb.Nothing")), "at the value whose type holds the variable")
+    val unrelated = typedUnit(named + "fn g() -> u8 =\n    let b = 1 + true\n    need(Mb.Nothing)\n").diags.map(_.code)
+    assert(unrelated.contains(DiagCode.T029), s"an unrelated error does not hide it: $unrelated")
+    val ascribed = named +
+      "String satisfies Named:\n    fn name = self\nfn none() -> Mb of String = Mb.Nothing\nfn g() -> u8 = need(none())\n"
+    assertEquals(typedUnit(ascribed).diags, Nil)
 
   test("Rule S4.9.d: a variant pattern on a value typed only by `is Result of (E, A)` binds at the bound's arguments"):
     val res = "data Res of (E, A):\n    Good(v: A)\n    Bad(e: E)\nRes satisfies Result of (E, A):\n    Good as ok\n" +

@@ -14,7 +14,8 @@ Every sample on this page is taken from
 A `State` parameter that appears in the `of` clause but never in a
 field or member signature is inferred **phantom**. A phantom
 argument that nothing fixes (a `Door` built and never given a state)
-is `()`; it is erased either way. Transitions are
+is `()`; it is erased either way. A parameter with a bound is not
+filled in: `T029` asks for a type to be given. Transitions are
 functions between the phantom instantiations. The invalid ones do not
 exist, so they cannot be called:
 

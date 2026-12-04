@@ -146,9 +146,10 @@ final case class TyperState(
     val adopted = obligations.reverse.foldLeft(rows) { case (si, (value, bound, _)) =>
       Satisfaction.adopt(si, value, bound)
     }
-    val defaulted = Unsolved.erase(adopted.copy(unifier = adopted.unifier.applyDefaults))
-    val checked = obligations.reverse.foldLeft(defaulted) { case (si, (value, bound, span)) =>
-      Satisfaction.discharge(si, value, bound, span)
+    val checked = Unsolved.erase(adopted.copy(unifier = adopted.unifier.applyDefaults)) {
+      obligations.reverse.foldLeft(_) { case (si, (value, bound, span)) =>
+        Satisfaction.discharge(si, value, bound, span)
+      }
     }
     val bounded = boundChecks.reverse.foldLeft(checked.copy(boundChecks = Nil))(Typer.requireBound(_, _, last = true))
     val ranged = LiteralChecks.emptyLists(Ranges.checkFolded(LiteralChecks.literalRanges(bounded)))

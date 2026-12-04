@@ -1,6 +1,7 @@
 use std.io.Console
 
-// A data type's argument that nothing fixes is `()`: no value of it is built.
+// A data type's argument that nothing fixes is `()` where its parameter has no bound: no value of
+// it is built. Under a bound it is T029, and an ascription fixes it (Rule 5.9.a).
 cap Zero:
     Self.fn zero -> Self
     fn isZero -> bool
@@ -31,7 +32,29 @@ fn count(x: Mb of A) -> u8 = match x:
     Mb.Just(_) => 1
     Mb.Nothing => 0
 
+cap Named:
+    fn name -> String
+
+String satisfies Named:
+    fn name = self
+
+data Nb of (A is Named):
+    None
+    Some(a: A)
+
+fn need(x: Nb of (A is Named)) -> String = match x:
+    Nb.None => "none"
+    Nb.Some(a) => a.name()
+
+// A result type fixes the argument that `Nb.None` alone leaves open.
+fn none() -> Nb of String = Nb.None
+
+fn twice(x: Nb of (A is Named)) -> String = need(x).concat(need(x))
+
 fn main() -> () with Console =
     Console.printLine(fresh(P.P(3)).show())
     Console.printLine(fresh(Q.Q(3, Maybe.Nothing)).show())
     Console.printLine(count(Mb.Nothing).show())
+    Console.printLine(need(none()))
+    Console.printLine(need(Nb.Some("j")))
+    Console.printLine(twice(none()))

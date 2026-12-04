@@ -254,13 +254,16 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
       "data P of (A, u8: u64 = 0):\n    P(a: A, b: u8)\nfn g() -> P of u64 = P.P(1, 2)\n"
     ).foreach(code => assertEquals(typedUnit(named + code).diags.filter(_.isError), Nil, code))
 
-  test("Rule 5.1.1: a literal meeting a named bound is checked once; a bounded argument not solved yet is Clone"):
+  test("Rule 5.1.1: a literal meeting a named bound is checked once; a bounded argument nothing fixes is T029"):
     val nn = "cap Named:\n    fn name -> String\nfn nn(x: T is Numeric + Named) -> T = x\n" +
       "fn num(x: U is Numeric) -> U = x\nfn g() -> u8 = nn(num(5))\n"
     assertEquals(codes(typedUnit(nn)), List(DiagCode.T010))
     val clone = "cap Named:\n    fn name -> String\ndata Mb of (A is Named):\n    Just(value: A)\n    Nothing\n" +
       "Mb satisfies Clone\nfn need(x: is Clone) -> () = ()\nfn f() -> () = need(Mb.Nothing)\n"
-    assertEquals(typedUnit(clone).diags, Nil)
+    assertEquals(codes(typedUnit(clone)), List(DiagCode.T029), "Rule 5.9.a")
+    val ascribed = clone.replace("need(Mb.Nothing)", "need(none())") + "fn none() -> Mb of String = Mb.Nothing\n" +
+      "String satisfies Named:\n    fn name = self\n"
+    assertEquals(typedUnit(ascribed).diags, Nil)
 
   test("spec 5.1: anonymous bounds in member parameters are distinct type parameters"):
     /** `if c: a else: rhs` needs `a` and `rhs` to have one type. Each program types it in another
