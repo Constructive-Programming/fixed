@@ -3,8 +3,12 @@
 Functions in Fixed are **total** unless they declare `Diverge`.
 Recursion goes through the data type's derived `fold`, `unfold` and
 `para` ([`type_system.md` §7.4](../type_system.md)), or it is
-structural: each recursive call passes, in the same parameter
-position, a strict sub-value bound by a `match` on that parameter.
+structural: along one parameter position of each function, every call
+around the cycle passes a strict sub-value bound by a `match` on that
+parameter, or the parameter whole, and every way round has at least
+one call of the first kind. So `fn left = via(self)` in a satisfaction,
+with `via` matching its tree and calling `l.left()` on a branch, is
+structural.
 Other recursion between functions needs `with Diverge`; without it,
 it is the error `T027`. A capability's default bodies may not recurse
 through `self` at all (`T028`). A default body that a type runs

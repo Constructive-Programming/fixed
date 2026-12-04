@@ -62,7 +62,8 @@ object Totality:
   private type Env = Map[String, Origin]
 
   /** A use of function `to` at `span`; `args` are the trees passed to it (the receiver first), and
-    * `descent` maps an argument position to the caller's parameter it is a strict sub-value of.
+    * `descent` maps an argument position to the caller's parameter it is a strict sub-value of, `same` to the
+    * caller's parameter it passes whole.
     * `call` is false only for the declaration of a nested `fn` by its enclosing function; `table` is
     * true for a call through the table of `Self` in a default body (Rule 7.4.j).
     */
@@ -71,6 +72,7 @@ object Totality:
       span: Span,
       args: List[Tree],
       descent: Map[Int, Int],
+      same: Map[Int, Int],
       call: Boolean,
       table: Boolean
   )
@@ -170,7 +172,9 @@ object Totality:
         derived: Option[(Type, SymbolId)] = None
     ): Unit =
       val descent = args.zipWithIndex.flatMap((x, j) => strictOf(x, from, env, derived).map(j -> _)).toMap
-      edges(from.node) = edges(from.node) :+ Edge(to, span, args, descent, call, table)
+      val same = args.zipWithIndex.collect { case (Trees.Ident(n, _), j) => env.get(n).map(j -> _) }.flatten
+        .collect { case (j, Origin.Arg(i, false)) => j -> i }.toMap
+      edges(from.node) = edges(from.node) :+ Edge(to, span, args, descent, same, call, table)
 
     /** The parameter `x` is a strict sub-value of. Where a derived `member` reaches a body for `target` (`derived`),
       * also a constructor or a tuple of a type that derives `member`, whose every argument a derived `member` runs
@@ -402,7 +406,8 @@ object Totality:
         f match
           case Trees.Ident(name, span) => named(name, c, env, nested).foreach(edge(c, _, span, args, env))
           case sc: Trees.StaticCall    =>
-            val all = args ++ sc.args.getOrElse(Nil)
+            /** `T.n(a)(b)` and `b |> T.n(a)` call `T.n(a)`, then its result on `b`; `b |> T.n` calls `T.n(b)`. */
+            val all = sc.args.getOrElse(args)
             ownStatic(c, sc.qualifier, sc.method) match
               case Nil => static(c, sc.qualifier, sc.method).foreach(edge(c, _, sc.span, all, env))
               case ds  => ds.foreach(edge(c, _, sc.span, all, env, table = true))
@@ -529,22 +534,35 @@ object Totality:
         case Type.ArrowType(_, _, row) => row.effects.exists(e => symbols.prelude.get("Diverge").contains(e.sym))
         case _                         => false
 
-    /** Whether a position of each function of `cycle` decreases along every edge between them: each
-      * call passes, in the callee's position, a strict sub-value of the caller's position; `None` where
-      * the assignments of positions are more than [[assignments]], a limit of the compiler.
+    /** Whether a position of each function of `cycle` decreases around it (size-change termination along one line of
+      * parameters): each call passes, in the callee's position, a strict sub-value of the caller's position (smaller)
+      * or that position whole (equal), and the equal calls alone close no cycle, so every way round has a smaller
+      * call. The declaration of a nested `fn` runs nothing, so it is not one of the calls: each use of the nested `fn` is
+      * its own edge. `None` where the assignments of
+      * positions are more than [[assignments]], a limit of the compiler.
       * ponytail: tries every assignment of positions; a search that prunes would lift the limit.
       */
     private def structural(cycle: List[Code]): Option[Boolean] =
       val inCycle = cycle.map(_.node).toSet
+      val calls = cycle.flatMap(c => edges(c.node).filter(e => e.call && inCycle(e.to)).map(c.node -> _))
       def ok(pos: Map[Node, Int]): Boolean =
-        cycle.forall(c =>
-          edges(c.node).filter(e => inCycle(e.to)).forall(e => e.descent.get(pos(e.to)).contains(pos(c.node)))
-        )
+        def smaller(from: Node, e: Edge) = e.descent.get(pos(e.to)).contains(pos(from))
+        def equal(from: Node, e: Edge) = e.same.get(pos(e.to)).contains(pos(from))
+        calls.forall((from, e) => smaller(from, e) || equal(from, e)) &&
+        acyclic(calls.collect { case (from, e) if !smaller(from, e) => from -> e.to })
       Option.when(cycle.map(c => BigInt(c.params.size)).product <= assignments) {
         cycle.foldLeft(List(Map.empty[Node, Int]))((acc, c) =>
           acc.flatMap(m => c.params.indices.map(i => m + (c.node -> i)))
         )
           .exists(ok)
+      }
+
+    /** Whether the arcs close no cycle: removing every node no arc enters, again and again, removes them all. */
+    private def acyclic(arcs: List[(Node, Node)]): Boolean =
+      arcs.isEmpty || {
+        val entered = arcs.map(_._2).toSet
+        val rest = arcs.filter((from, _) => entered(from))
+        rest.size < arcs.size && acyclic(rest)
       }
 
     /** The most assignments of positions [[structural]] tries. */

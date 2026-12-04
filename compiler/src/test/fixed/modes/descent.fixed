@@ -1,0 +1,49 @@
+use std.io.Console
+
+// Rule 7.4.h: a cycle descends when every way round has a smaller call (a strict sub-value of
+// a parameter) and no unknown one, along one line of parameters; a call that passes the
+// parameter whole is equal.
+
+data Tr:
+    Leaf
+    Node(l: Tr, r: Tr)
+
+cap Leftmost:
+    fn left -> u64
+
+cap Rightmost:
+    fn right -> u64
+
+// `left` passes `self` whole to `via`; `via` calls `left` on a strict sub-value.
+fn via(t: Tr) -> u64 = match t:
+    Tr.Leaf => 7
+    Tr.Node(l, _r) => l.left()
+
+Tr satisfies Leftmost:
+    fn left = via(self)
+
+// The same with the helper nested in the member.
+Tr satisfies Rightmost:
+    fn right =
+        fn down(t: Tr) -> u64 = match t:
+            Tr.Leaf => 3
+            Tr.Node(_l, r) => r.right()
+        down(self)
+
+data L:
+    E
+    C(h: u64, t: L)
+
+// Two functions: `f` passes its list whole, `g` passes the tail.
+fn f(xs: L) -> u64 = g(xs)
+
+fn g(xs: L) -> u64 = match xs:
+    L.C(h, t) => if h == 0: f(t) else: h
+    L.E => 9
+
+fn main() -> () with Console =
+    let t = Tr.Node(Tr.Node(Tr.Leaf, Tr.Leaf), Tr.Node(Tr.Leaf, Tr.Node(Tr.Leaf, Tr.Leaf)))
+    Console.printLine(t.left().show())
+    Console.printLine(t.right().show())
+    Console.printLine(f(L.C(0, L.C(0, L.C(5, L.E)))).show())
+    Console.printLine(f(L.C(0, L.E)).show())

@@ -90,6 +90,36 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(d.span.start, at(src, "loop(xs)"))
     assert(first(d).startsWith(divergeFirst("loop")), d)
 
+  test("Rule 7.4.h: a cycle descends when every way round has a smaller call and no unknown one, along one line"):
+    val tr = "data Tr:\n    Leaf\n    Node(l: Tr, r: Tr)\n\ncap Leftmost:\n    fn left -> u64\n\n"
+    val via = "fn via(t: Tr) -> u64 = match t:\n    Tr.Leaf => 7\n    Tr.Node(l, _r) => l.left()\n"
+    accepted(tr + via + "Tr satisfies Leftmost:\n    fn left = via(self)\n")
+    val nested = "Tr satisfies Leftmost:\n    fn left =\n        " + via.replace("\n", "\n        ") + "via(self)\n"
+    accepted(tr + nested)
+    val whole = tr + via.replace("l.left()", "t.left()") + "Tr satisfies Leftmost:\n    fn left = via(self)\n"
+    assertEquals(rejected(whole).map(_.code), List(DiagCode.T027), "equal calls all the way round")
+    val unknown = tr + via + "Tr satisfies Leftmost:\n    fn left = via(Tr.Node(self, self))\n"
+    assertEquals(rejected(unknown).map(_.code), List(DiagCode.T027), "an unknown call on the way round")
+    val inner =
+      "fn f(xs: L) -> u64 = g(xs)\nfn g(xs: L) -> u64 = match xs:\n    L.C(_, t) => if f(t) == 0: h(xs) else: 1\n" +
+        "    L.E => 0\nfn h(xs: L) -> u64 = g(xs)\n"
+    assertEquals(rejected(list + inner).map(_.code), List(DiagCode.T027), "a way round of equal calls alone")
+    val lines = "fn p(a: L, b: L) -> u64 = match a:\n    L.C(_, t) => q(b, t)\n    L.E => 0\n" +
+      "fn q(a: L, b: L) -> u64 = match a:\n    L.C(_, t) => p(t, b)\n    L.E => 0\n"
+    assertEquals(rejected(list + lines).map(_.code), List(DiagCode.T027), "sizes that swap lines are not one line")
+
+  test("Rule 7.4.h: `T.n(a)(b)` and `b |> T.n(a)` call `T.n(a)`; a nested fn called on a sub-value descends"):
+    val walk = "cap Walk:\n    Self.fn m(x: L) -> u64\n    Self.fn n(z: L) -> L -> u64\n\ndata D:\n    D\n\n" +
+      "D satisfies Walk:\n    Self.fn m(x: L) -> u64 = D.n(L.C(0, x))(x)\n" +
+      "    Self.fn n(z: L) -> L -> u64 = (_w) -> match z:\n        L.C(_, t) => D.m(t)\n        L.E => 0\n"
+    assertEquals(rejected(list + walk).map(_.code), List(DiagCode.T027), "m(x) calls n(C(0, x)), which calls m(x)")
+    val piped = walk.replace("D.n(L.C(0, x))(x)", "x |> D.n(L.C(0, x))")
+    assertEquals(rejected(list + piped).map(_.code), List(DiagCode.T027), "the pipe's left side is the result's")
+    val inner = "fn f(xs: L) -> u64 = match xs:\n    L.C(_, t) =>\n        fn go(ys: L) -> u64 = f(ys)\n" +
+      "        go(t)\n    L.E => 0\n"
+    accepted(list + inner)
+    assertEquals(rejected(list + inner.replace("go(t)", "go(xs)")).map(_.code), List(DiagCode.T027))
+
   test("sub-values in different positions in two calls are not structural"):
     val src = list +
       "fn zip(a: L, b: L) -> u64 with Overflow =\n    match a:\n        L.C(h, t) =>\n            match b:\n" +
@@ -98,11 +128,12 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(d.span.start, at(src, "zip(t, b)"))
     accepted(src.replace("zip(t, b) + zip(a, u)", "zip(t, u) + zip(t, u)"))
 
-  test("a cycle that does not decrease on every call is T027, naming the functions"):
+  test("a cycle with no smaller call on some way round is T027, naming the functions"):
     val src = list +
-      "fn f(xs: L) -> u64 = g(xs)\n\nfn g(xs: L) -> u64 =\n    match xs:\n        L.C(_, t) => f(t)\n        L.E => 0\n"
+      "fn f(xs: L) -> u64 = g(xs)\n\nfn g(xs: L) -> u64 =\n    match xs:\n        L.C(_, t) => f(xs)\n        L.E => 0\n"
     val List(d) = rejected(src): @unchecked
     assertEquals((d.message, d.span.start), ("`f` and `g` call each other", at(src, "g(xs)")))
+    accepted(src.replace("f(xs)", "f(t)"))
     val three = "fn f(n: u64) -> u64 = if n == 0: 0 else: g(n - 1)\n" +
       "fn g(n: u64) -> u64 = h(n)\nfn h(n: u64) -> u64 = f(n)\nfn k(n: u64) -> u64 = f(n)\n"
     assertEquals(rejected(three).map(_.message), List("`f`, `g` and `h` call each other"))
