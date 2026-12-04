@@ -1,0 +1,49 @@
+use std.io.Console
+
+// A variant pattern of the chosen type binds at the bound's arguments wherever the value is
+// typed `is Result of (ParseError, i8)` (Rule S4.9.d).
+data Box:
+    B(r: is Result of (ParseError, i8))
+
+fn shown(v: i8) -> String = v.show()
+
+// A parameter: an anonymous bound, and a named one.
+fn byParam(r: is Result of (ParseError, i8)) -> String = match r:
+    Parsed.Ok(v) => shown(v)
+    Parsed.Err(e) => e.show()
+
+fn byNamed(r: R is Result of (ParseError, i8)) -> String = match r:
+    Parsed.Ok(v) => shown(v)
+    Parsed.Err(e) => e.show()
+
+// Arms that bind nothing: each caller's type tells the variants apart.
+fn kind(r: is Result of (ParseError, i8)) -> String = match r:
+    Parsed.Ok(_) => "ok"
+    Parsed.Err(_) => "err"
+
+// A generic caller one level up.
+fn twice(r: is Result of (ParseError, i8)) -> String = byParam(r).concat(byNamed(r))
+
+fn byLet(s: String) -> String =
+    let r = i8.parse(s)
+    match r:
+        Parsed.Ok(v) => shown(v)
+        Parsed.Err(e) => e.show()
+
+fn byField(b: Box) -> String = match b.r:
+    Parsed.Ok(v) => shown(v)
+    Parsed.Err(e) => e.show()
+
+fn byCall(s: String) -> String = match i8.parse(s):
+    Parsed.Ok(v) => shown(v)
+    Parsed.Err(e) => e.show()
+
+fn main() -> () with Console =
+    Console.printLine(byParam(i8.parse("12")))
+    Console.printLine(byParam(i8.parse("x")))
+    Console.printLine(byNamed(i8.parse("300")))
+    Console.printLine(twice(i8.parse("-5")))
+    Console.printLine(byLet("7"))
+    Console.printLine(byField(Box.B(i8.parse("8"))))
+    Console.printLine(byCall("9"))
+    Console.printLine(kind(i8.parse("1")).concat(kind(i8.parse("y"))))

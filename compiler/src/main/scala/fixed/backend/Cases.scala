@@ -54,9 +54,17 @@ private[backend] trait Cases extends Tables:
               tag -> tryCases(m.cases.filter(c => covers(c.pattern, v.name)), s, variant)
             }
             bind(Rhs.Switch(a, branches), m, sc)(k)
+          case None if m.cases.exists(c => variantPattern(c.pattern)) =>
+            /** A variant pattern on a type not known here (a function's bounded parameter in its baseline): only an
+              * instance at a known type can tell the variants apart.
+              */
+            unsupported(m.span, s"a variant pattern on a value of type ${symbols.render(t)}", k)
           case None =>
             bind(Rhs.If(Atom.BoolC(true), tryCases(m.cases, s, Nil), Expr.Ret(Atom.UnitC)), m, sc)(k)
       }
+
+  private def variantPattern(p: Tree): Boolean =
+    Trees.subtrees(p).exists { case _: Trees.DataVariantPat => true; case _ => false }
 
   /** Whether case pattern `p` (or a side of it) is a variant pattern that is not of `data`: a value
     * typed only by capabilities is represented by one type ([[Representation]]), and a pattern of

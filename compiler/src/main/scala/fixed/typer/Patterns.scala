@@ -80,10 +80,10 @@ object Patterns:
       case None =>
         (s.error(DiagCode.T001, p.span, s"not found: variant ${p.qualifier.fold("")(_ + ".")}${p.variant}"), ctx)
       case Some((d, v)) =>
-        val (s1, args) = Members.freshArgs(s, d)
-        val at: Type.TypeRef = Type.TypeRef(d, args)
-        val s2 = atBounds(Typer.unify(s1, p.span, t, at).record(p, t), t, at, p.span)
-        val (s3, fieldTypes) = Members.fieldTypes(s2, d, args, v.id)
+        val (s1, at) = fresh(s, d)
+        val typed = boundOf(s1, t).filter(decides(s1, _, at, p.span)).getOrElse(t)
+        val s2 = atBounds(Typer.unify(s1, p.span, typed, at).record(p, t), typed, at, p.span)
+        val (s3, fieldTypes) = Members.fieldTypes(s2, d, at.args, v.id)
         val pats = p.fields.getOrElse(Nil)
 
         /** On an arity mismatch, extra sub-patterns still bind (to fresh types) so their names resolve. */
@@ -93,6 +93,37 @@ object Patterns:
             s4.error(DiagCode.T006, p.span, s"${v.name} has ${fieldTypes.size} field(s), the pattern ${pats.size}")
           else s4
         bindAll(s5, pats.zip(fieldTypes ++ extra))
+
+  /** Data type `d` at fresh arguments. */
+  private def fresh(s: TyperState, d: SymbolId): (TyperState, Type.TypeRef) =
+    val (s1, args) = Members.freshArgs(s, d)
+    (s1, Type.TypeRef(d, args))
+
+  /** The bounds of `t` where it is a bounded type parameter of a function (`r: is Result of (ParseError, i8)`), which a
+    * variant pattern of a type that satisfies them reads as `atBounds` reads a value typed by them: each caller's
+    * type is the one the backend compiles the pattern at. A capability's, a data type's or `Self` is not one.
+    */
+  private def boundOf(s: TyperState, t: Type): Option[Type] =
+    Option(s.unifier.resolve(t)).collect { case Type.TypeRef(id, Nil) if ofFn(s, id) => id }
+      .map(Members.boundsOf(s, _)).filter(_.nonEmpty).map(Type.IsBound(_))
+
+  /** Whether `bound` fixes the arguments of `data`, a pattern's type. Where it leaves one open (`r: R is Eq` matched with
+    * `Maybe.Just(x)`), or `data` does not meet it, the body could fix it to a type no caller passes: the parameter
+    * takes no pattern of `data` (`T002`).
+    */
+  private def decides(s: TyperState, bound: Type, data: Type.TypeRef, at: Span): Boolean =
+    def open(t: Type): Boolean = t match
+      case _: Type.TypeVar => true
+      case _               => t.children.exists(open)
+    !open(atBounds(s, bound, data, at).unifier.zonk(data))
+
+  /** Whether `id` is a function's type parameter, not a capability's, a data type's or an effect's (`Self` among
+    * them). A function's own are entered before it is, with no owner.
+    */
+  private def ofFn(s: TyperState, id: SymbolId): Boolean =
+    val owner = s.symbols(id).owner
+    s.symbols(id).kind == SymKind.TypeParam &&
+    !(owner.toInt >= 0 && Set(SymKind.Cap, SymKind.Data, SymKind.Effect)(s.symbols(owner).kind))
 
   /** A variant pattern of `data` on a value typed only by capability bounds (`is Result of (String, K)`, Rule S4.9.d)
     * takes the bounds' arguments where `data`'s satisfactions give them: `Res.Good(k)` binds `k` to a `K`. Where two
@@ -145,7 +176,12 @@ object Patterns:
       * error is not checked for coverage.
       */
     val typed = pt.orElse(result.getOrElse(Type.NeverType))
-    (if wrong then s2 else exhaustive(s2, m, scrutinee), typed)
+    val checked =
+      if wrong then s2
+      else
+        val (s3, covered) = matched(s2, m, scrutinee)
+        exhaustive(s3, m, covered)
+    (checked, typed)
 
   /** The premises of a case's body for its range goals (`spec/effects.md` Rule E3.6.d): the
     * scrutinee differs from the literal of every earlier case or its guard was false, equals this case's
@@ -171,11 +207,25 @@ object Patterns:
 
   /** Rule M6.1 by the pattern matrix (Maranget 2008) over §6.1's table: `bool`, `()`, tuples and data
     * types have finitely many constructors; any other type is covered only by `_` or a binder; a type
-    * not known here (a variable, a bound, `!`) counts as covered. Cases with a guard do not count.
+    * not known here (a variable, a bound no variant pattern names, `!`) counts as covered. Cases with a guard do not count.
     */
   private def exhaustive(s: TyperState, m: Trees.MatchExpr, scrutinee: Type): TyperState =
     val rows = m.cases.filter(_.guard.isEmpty).map(c => List(c.pattern))
     uncovered(s, rows, List(scrutinee)).fold(s)(w => s.error(DiagCode.T020, m.span, s"missing case ${w.head}"))
+
+  /** The type whose cases a `match` on a value typed only by bounds must cover: the data type its variant patterns
+    * name (Rule S4.9.d), at the arguments the bounds give it (a literal field is not all of an `i8`), as each value
+    * that reaches it is one; else the scrutinee's own.
+    */
+  private def matched(s: TyperState, m: Trees.MatchExpr, scrutinee: Type)(using ctx: Context): (TyperState, Type) =
+    val bounded = s.unifier.resolve(scrutinee) match
+      case _: Type.IsBound => true
+      case t               => boundOf(s, t).isDefined
+    val named = m.cases.map(_.pattern).collectFirst { case Trees.DataVariantPat(Some(q), _, _, _) => ctx.lookup(q) }
+    named.flatten.filter(d => bounded && s.symbols(d).kind == SymKind.Data).fold((s, scrutinee)) { d =>
+      val (s1, at) = fresh(s, d)
+      (atBounds(s1, boundOf(s1, scrutinee).getOrElse(scrutinee), at, m.span), at)
+    }
 
   /** A constructor: its name as a value shows it, its field types, and a pattern's fields if the pattern is it. */
   final private case class Ctor(name: String, fields: List[Type], of: Tree => Option[List[Tree]]):

@@ -396,6 +396,30 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val one = twice.replace("Result of (A, E):", "Result of (ParseError, E):")
     assertEquals(typedUnit(one).diags, Nil, "a second satisfaction that does not fit the bound is no ambiguity")
 
+  test("Rule S4.9.d: a variant pattern binds at the bound's arguments on a parameter typed by the bound"):
+    val byParam =
+      "fn f(r: is Result of (ParseError, i8)) -> i8 = match r:\n    Parsed.Ok(v) => v\n    Parsed.Err(_) => 0\n"
+    assertEquals(typedUnit(byParam).diags, Nil)
+    assertEquals(typedUnit(byParam.replace("r: is Result", "r: R is Result")).diags, Nil, "a named bound too")
+    val wrong = typedUnit(byParam.replace("=> v", "=> \"v\"")).diags.filter(_.isError).map(_.code)
+    assertEquals(wrong, List(DiagCode.T002), "the field is an i8")
+    val other =
+      "cap Zero:\n    fn isZero -> bool\nfn f(r: is Zero) -> u8 = match r:\n    Parsed.Ok(_) => 1\n    _ => 0\n"
+    assertEquals(typedUnit(other).diags.filter(_.isError).map(_.code), List(DiagCode.T002), "Parsed is not a Zero")
+    val half = byParam.replace("    Parsed.Err(_) => 0\n", "")
+    val missing = typedUnit(half).diags.map(d => (d.code, d.message))
+    assertEquals(missing, List((DiagCode.T020, "missing case Parsed.Err(_)")), "the variants of the pattern's type")
+    val named = typedUnit(half.replace("r: is Result", "r: R is Result")).diags.map(_.code)
+    assertEquals(named, List(DiagCode.T020), "a named bound's too")
+    val literal =
+      typedUnit(byParam.replace("Parsed.Ok(v) => v", "Parsed.Ok(0) => 0")).diags.map(d => (d.code, d.message))
+    assertEquals(literal, List((DiagCode.T020, "missing case Parsed.Ok(_)")), "a literal field is not every i8")
+    val open = "fn f(r: R is Eq) -> u8 = match r:\n    Maybe.Just(x) => x\n    Maybe.Nothing => 0\n"
+    val unfixed = typedUnit(open).diags.filter(_.isError).map(_.code)
+    assertEquals(unfixed, List(DiagCode.T002, DiagCode.T002), "a bound that does not fix the pattern's arguments")
+    val call = "fn f(s: String) -> i8 = match i8.parse(s):\n    Parsed.Ok(v) => v\n"
+    assertEquals(typedUnit(call).diags.map(_.code), List(DiagCode.T020), "a call's result too")
+
   test("3.1.M3: a mapped variant's fields must fit the requirement's parameters"):
     val swapped = optionalCap + "Maybe satisfies Opt:\n    Nothing as some\n    Just as none\n"
     assertEquals(

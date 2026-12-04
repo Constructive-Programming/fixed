@@ -27,7 +27,8 @@ cap Optional extends Functor + Folding:
 `cap Result of (E, A)`, with `ok`, `err` and `fold`, is the prelude's: `u64.parse(s)` and
 `f64.parse(s)` return one (`spec/stdlib.md` Rules S4.9.b, S4.9.c). With no type of its own, a
 program matches the prelude's `Parsed`: `match u64.parse(s): Parsed.Ok(n) => … Parsed.Err(e) => …`
-(Rule S4.9.d). The error is a `ParseError` (Rule S4.9.e): `ParseError.Invalid` where the text
+(Rule S4.9.d), and so does a function that takes the result as a parameter typed
+`is Result of (ParseError, u64)`; such a `match` must cover both variants, or it is `T020`. The error is a `ParseError` (Rule S4.9.e): `ParseError.Invalid` where the text
 is not a number of the type's grammar, `ParseError.OutOfRange` where it is and its value does not
 fit (`"256"` as `u8`); `e.show()` is `"not a number"` or `"out of range"`, and `==` compares
 them. A program that declares a `cap Result` of its own cannot take that result as its own

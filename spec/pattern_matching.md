@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.3.6
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
-**Last revised:** 2026-12-01
+**Last revised:** 2026-12-04
+
+**Changes from v0.3.5, second part.** Rule M6.1: a scrutinee typed only by bounds has the variants of the data type its variant patterns name (coordinator's queue, item 19).
 
 **Changes from v0.3.5.** Rule M3.4.d (item 6 of the equality decision): a pattern is structural; `W063` for a constructor pattern with a literal field against a type with a declared `Eq`.
 
@@ -269,6 +271,8 @@ Cases are matched **in declaration order**. The first case whose pattern matches
 **Rule M6.1 (Exhaustiveness).** A match expression's set of case patterns must cover every possible value of the scrutinee type. A match that is not exhaustive is a compile error: `error[E091]: non-exhaustive match` with at least one counterexample value (a value of the scrutinee type not matched by any case).
 
 The typer uses a standard *pattern-matrix algorithm* (Maranget 2008): the residual *uncovered space* after each case is the complement of the case's pattern within the previous uncovered space; if the final uncovered space is non-empty, the match is non-exhaustive and the algorithm constructs a witness.
+
+A scrutinee typed only by capability bounds (`is Result of (ParseError, A)`, a call's anonymous result, or a function's parameter typed by the bound) has the variants of the data type its variant patterns name (`spec/stdlib.md` Rule S4.9.d): at the arguments the bounds give it: `match i8.parse(s): Parsed.Ok(v) => v` is non-exhaustive, with the witness `Parsed.Err(_)`, and so is `Parsed.Ok(0) => … Parsed.Err(_) => …`, with the witness `Parsed.Ok(_)` (coordinator's queue, item 19). Not checked yet: a match whose patterns name two data types (the backend refuses it at each instance, `B005`), or-patterns of variants, and a nested field typed by bounds, each counted as covered.
 
 ### 6.1 Type-specific exhaustiveness
 
