@@ -1489,6 +1489,30 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     `b1d7a1d`, so nothing that ran is lost; widening later breaks no program.
     Built in `9ffe9de`; the trap work is cancelled.
 
+15. *Recursion between functions: descent around the cycle, and calls through a bound*
+    ("A and B together", 2026-12-04). Two changes to Rule 7.4.h, built in this order so
+    that no program that runs is refused at either step.
+    - *First, how descent is measured.* Each call of a cycle is read as smaller (it passes
+      a strict sub-value of a parameter), equal (it passes a parameter whole) or unknown
+      (anything else). A cycle is structural when every way round it has at least one
+      smaller call and no unknown one, along one line of parameters (size-change
+      termination), in place of "every call passes a strict sub-value". It accepts
+      `Tr satisfies Sized: fn left = via(self)` with `via`'s arm calling `l.left()`, which
+      is `T027` today though it ends; it refuses nothing that is accepted today.
+    - *Then, who is called.* A call of a capability's member through a bound
+      (`x.sz()` with `x: T is Sz`) is an edge of the call graph, to the bodies of the
+      types the callers pass at that position, carried through generic callers; Rule
+      7.4.h said that a call through a capability table is not an edge. It refuses
+      `W satisfies Sz: fn sz = size(self)` with `fn size(x: T is Sz) -> u64 = x.sz()`,
+      which compiles and never returns today.
+    - Programs that must keep running, each to be pinned as a test: `V.sz = size(self.w)`
+      with `w` a `W`; a recursive type through a generic helper
+      (`Tr.Node(l, r) => size(l)`); a helper called on a value that is no part of `self`
+      and of another type (`fn show = bracket(self.title.length())`).
+    - The choices not taken: either change alone (the edges alone refuse the recursive
+      type through a helper; the measure alone, with edges to every satisfier, refuses
+      the helper on an unrelated value), and leaving the loop as a known gap. Not built.
+
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
 Items 1 to 3 of the list above. Verified by the coordinator: `sbt check test` 966 tests, 952
