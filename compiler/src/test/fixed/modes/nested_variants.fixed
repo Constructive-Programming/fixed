@@ -50,6 +50,27 @@ fn tagged(p: (A, u8)) -> u8 = match p:
     (A.X(_), n) | (A.Z, n) => n
     (A.Y(t), _) => t
 
+data Q:
+    X(t: u8)
+    W(s: String, t: u8)
+    Z
+
+// Each alternative binds `t` and `u` from other elements and other slots; a nested variant's fields
+// are read only in the branch of its variant.
+fn pair(p: (Q, Q)) -> u8 = match p:
+    (Q.W(_, t), Q.X(u)) | (Q.X(u), Q.W(_, t)) => if t < u: t else: u
+    (Q.Z, _) | (_, Q.Z) => 99
+    (_, _) => 50
+
+data R:
+    S(q: Q)
+    N
+
+// Two levels of several variants each, under a tuple and in both alternatives.
+fn twice(p: (R, R)) -> u8 = match p:
+    (R.S(Q.W(_, t)), _) | (_, R.S(Q.X(t))) => t
+    (_, _) => 0
+
 fn main() -> () with Console + Overflow =
     Console.printLine(first("12").show())
     Console.printLine(first("x").show())
@@ -70,3 +91,10 @@ fn main() -> () with Console + Overflow =
     Console.printLine(tagged((A.Z, 9)).show())
     Console.printLine(tagged((A.Y(2), 9)).show())
     Console.printLine(tagged((A.X(2), 8)).show())
+    Console.printLine(pair((Q.W("a", 3), Q.X(4))).show())
+    Console.printLine(pair((Q.X(2), Q.W("a", 6))).show())
+    Console.printLine(pair((Q.X(2), Q.Z)).show())
+    Console.printLine(pair((Q.X(2), Q.X(1))).show())
+    Console.printLine(twice((R.S(Q.W("b", 5)), R.N)).show())
+    Console.printLine(twice((R.N, R.S(Q.X(6)))).show())
+    Console.printLine(twice((R.S(Q.X(1)), R.S(Q.Z))).show())

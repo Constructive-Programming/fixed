@@ -35,9 +35,9 @@ private[backend] trait Cases extends Tables:
               val parts = fieldPats(pats.getOrElse(Nil), variant, t, c.span)
               (
                 allOf(parts.map(field(s.value, _, sc))),
-                () => fields(s.value, parts.map(f => f.copy(pat = tested(f.pat))), sc, checked = true)(tail(c.body, _))
+                () => fields(s.value, parts.map(f => f.copy(pat = tested(f.pat))), sc, Some(rt))(tail(c.body, _))
               )
-            case p => (matches(p, s, sc), () => bindPattern(tested(p), s, sc, checked = true)(tail(c.body, _)))
+            case p => (matches(p, s, sc), () => bindPattern(tested(p), s, sc, Some(rt))(tail(c.body, _)))
           test {
             case Atom.BoolC(true) => body()
             case flag             =>
@@ -65,7 +65,10 @@ private[backend] trait Cases extends Tables:
       }
 
   /** A `Switch` branch per variant of `data` at `dargs`: its tag, and `branch` of its name and field types. */
-  private def byVariant(data: SymbolId, dargs: List[Type])(branch: (String, List[Type]) => Expr): List[(Int, Expr)] =
+  private[backend] def byVariant(
+      data: SymbolId,
+      dargs: List[Type]
+  )(branch: (String, List[Type]) => Expr): List[(Int, Expr)] =
     symbols.variantsOf(data).toList.zipWithIndex.map((v, tag) => tag -> branch(v.name, fieldTypes(data, dargs, v.id)))
 
   private def represented(t: Type): String =
