@@ -1,0 +1,51 @@
+use std.io.Console
+
+// Rule 7.4.h: a call of a capability's member through a bound is an edge to the bodies of the
+// types the callers pass at that position, followed through generic callers. None of these
+// closes a cycle that does not descend, so each runs.
+
+cap Sz:
+    fn sz -> u64 with Overflow
+
+// `size` and `measure` are generic; `measure` passes its parameter on to `size`.
+fn size(x: T is Sz) -> u64 with Overflow = x.sz()
+
+fn measure(y: U is Sz) -> u64 with Overflow = size(y)
+
+data W:
+    W(n: u64)
+
+W satisfies Sz:
+    fn sz = self.n
+
+// `V.sz` calls `size` on a `W`: the bound call there runs `W.sz`, not `V.sz`.
+data V:
+    V(w: W)
+
+V satisfies Sz:
+    fn sz = size(self.w)
+
+// A recursive type through the helpers: `size` runs `Tr.sz` on a strict sub-value.
+data Tr:
+    Leaf
+    Node(l: Tr, r: Tr)
+
+Tr satisfies Sz:
+    fn sz = match self:
+        Tr.Leaf => 1
+        Tr.Node(l, r) => measure(l) + size(r)
+
+// A helper called on a value of another type that is no part of `self`.
+data Doc:
+    Doc(title: String)
+
+Doc satisfies Show:
+    fn show = bracket(self.title.trim())
+
+fn bracket(x: T is Show) -> String = "[".concat(x.show()).concat("]")
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(V.V(W.W(4)).sz().show())
+    Console.printLine(Tr.Node(Tr.Leaf, Tr.Node(Tr.Leaf, Tr.Leaf)).sz().show())
+    Console.printLine(Doc.Doc(" abc ").show())
+    Console.printLine(measure(W.W(9)).show())

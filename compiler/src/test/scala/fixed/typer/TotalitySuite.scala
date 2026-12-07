@@ -119,6 +119,81 @@ class TotalitySuite extends munit.FunSuite:
       "fn q(a: L, b: L) -> u64 = match a:\n    L.C(_, t) => p(t, b)\n    L.E => 0\n"
     assertEquals(rejected(list + lines).map(_.code), List(DiagCode.T027), "sizes that swap lines are not one line")
 
+  private val box =
+    "data Box of (A is Sz):\n    Box(a: A)\n\nBox satisfies Sz:\n    fn sz = match self:\n        Box.Box(a) => a.sz()\n\n"
+
+  private val sz = "cap Sz:\n    fn sz -> u64\n\ndata W:\n    W(n: u64)\n\nfn size(x: T is Sz) -> u64 = x.sz()\n\n"
+
+  test(
+    "Rule 7.4.h: a call through a bound is an edge to the bodies of the types the callers pass, through generic ones"
+  ):
+    val messages = (b: String) => rejected(sz + b).map(_.message)
+    assertEquals(messages("W satisfies Sz:\n    fn sz = size(self)\n"), List("`size` and `W.sz` call each other"))
+    val generic = "fn outer(y: U is Sz) -> u64 = size(y)\n\nW satisfies Sz:\n    fn sz = outer(self)\n"
+    assertEquals(messages(generic), List("`size`, `outer` and `W.sz` call each other"))
+    val anonymous = generic.replace("y: U is Sz", "y: is Sz")
+    assertEquals(messages(anonymous), List("`size`, `outer` and `W.sz` call each other"))
+    val v = "data V:\n    V(w: W)\n\nV satisfies Sz:\n    fn sz = "
+    val w = "W satisfies Sz:\n    fn sz = self.n\n\n"
+    accepted(sz + w + v + "size(self.w)\n")
+    accepted(sz + w + "fn outer(y: is Sz) -> u64 = size(y)\n\n" + v + "outer(self.w)\n")
+
+    /** Accepted by the types the calls pass, not by descent: `W.W(1)` is no sub-value. */
+    accepted(sz + w + "fn outer(y: is Sz) -> u64 = size(y)\n\n" + v + "outer(W.W(1))\n")
+    val bag =
+      "data Bag of A:\n    Bag(a: A)\n\nfn inner(b: Bag of T is Sz) -> u64 = match b:\n    Bag.Bag(a) => a.sz()\n\n"
+    accepted(sz + w + bag + v + "inner(Bag.Bag(self.w))\n")
+    val union =
+      "W satisfies Sz:\n    fn sz = size(self)\n\ndata K:\n    K(n: u64)\n\nK satisfies Sz:\n    fn sz = self.n\n\n" +
+        "fn main() -> u64 = size(K.K(1))\n"
+    assertEquals(messages(union), List("`size` and `W.sz` call each other"), "the types of every call, together")
+    val shown = "data T:\n    Leaf\n    N(l: T)\n\nT satisfies Show:\n    fn show() = shown(self)\n\n" +
+      "fn shown(x: X is Show) -> String = x.show()\n"
+
+    /** Accepted before: `T.show` calls `shown(self)`, whose `x.show()` is `T.show` again on the same value. */
+    assertEquals(rejected(shown).map(_.message), List("`T.show` and `shown` call each other"), "a member types derive")
+
+  test("Rule 7.4.h: where the type at a bound is not known, a call through it reaches every body of the member"):
+    val apply = "fn apply(f: W -> u64, w: W) -> u64 = f(w)\n\nW satisfies Sz:\n    fn sz = apply(size, self)\n"
+    assertEquals(
+      rejected(sz + apply).map(_.message),
+      List("`size` and `W.sz` call each other"),
+      "a function as a value"
+    )
+    accepted(sz + box + "W satisfies Sz:\n    fn sz = self.n\n")
+
+    /** The known gap of Rule 7.4.h: a data type's or a capability's parameter gives no edge, so `W.sz` runs
+      * `Box.sz`, whose `a.sz()` runs `W.sz` again, and the program never returns. A fix flips this test to T027.
+      */
+    accepted(sz + box + "W satisfies Sz:\n    fn sz = Box.Box(self).sz()\n")
+
+    /** The same gap one call on: `A` passed to `size` is dropped there, so `W.sz` reaching itself is not seen. */
+    val passed = box.replace("a.sz()", "size(a)")
+    accepted(sz + passed + "W satisfies Sz:\n    fn sz = size(Box.Box(self))\n")
+    val (piped, bound) = ("fn sz = self |> size\n", "fn sz =\n        let g = size\n        g(self)\n")
+    List(piped, bound).foreach(b =>
+      assertEquals(
+        rejected(sz + "W satisfies Sz:\n    " + b).map(_.message),
+        List("`size` and `W.sz` call each other"),
+        b
+      )
+    )
+    val mk = "cap Mk:\n    Self.fn mk -> u64\n\ndata W:\n    W(n: u64)\n\nfn make(x: T is Mk) -> u64 = T.mk()\n\n" +
+      "W satisfies Mk:\n    Self.fn mk -> u64 = make(W.W(0))\n"
+    assertEquals(rejected(mk).map(_.message), List("`make` and `W.mk` call each other"), "a static member on `T`")
+
+  test("Rule 7.4.h: the types at a bound are followed through calls that wrap them or pass them round, and end"):
+    val deep = list + "fn deep(x: T is Sz, n: L) -> u64 = match n:\n    L.C(_, t) => deep(Box.Box(x), t)\n" +
+      "    L.E => x.sz()\n\nfn main() -> u64 = deep(W.W(1), L.C(0, L.E))\n"
+    accepted(sz + box + "W satisfies Sz:\n    fn sz = self.n\n" + deep)
+    val round = list + "fn f(x: T is Sz, n: L) -> u64 = match n:\n    L.C(_, t) => g(x, t)\n    L.E => x.sz()\n\n" +
+      "fn g(y: U is Sz, n: L) -> u64 = f(y, n)\n\n"
+    accepted(sz + round + "W satisfies Sz:\n    fn sz = self.n\n\nfn main() -> u64 = g(W.W(1), L.E)\n")
+    assertEquals(
+      rejected(sz + round + "W satisfies Sz:\n    fn sz = g(self, L.E)\n").map(_.message),
+      List("`f`, `g` and `W.sz` call each other")
+    )
+
   test("Rule 7.4.h: `T.n(a)(b)` and `b |> T.n(a)` call `T.n(a)`; a nested fn called on a sub-value descends"):
     val walk = "cap Walk:\n    Self.fn m(x: L) -> u64\n    Self.fn n(z: L) -> L -> u64\n\ndata D:\n    D\n\n" +
       "D satisfies Walk:\n    Self.fn m(x: L) -> u64 = D.n(L.C(0, x))(x)\n" +
@@ -204,11 +279,8 @@ class TotalitySuite extends munit.FunSuite:
       "Box satisfies Sz\n\nfn count(b: Box) -> u64 = b.sz()\n"
     assertEquals(rejected(default).map(_.message), List("`Sz.sz` and `count` call each other"))
 
-  test("a call through a capability table, a closure received, or a local of the same name is no edge"):
-    accepted(
-      "data T:\n    Leaf\n    N(l: T)\n\nT satisfies Show:\n    fn show() = shown(self)\n\n" +
-        "fn shown(x: X is Show) -> String = x.show()\n\nfn twice(twice: u64 -> u64, x: u64) -> u64 = twice(twice(x))\n"
-    )
+  test("a closure received, or a local of the same name, is no edge"):
+    accepted("fn twice(twice: u64 -> u64, x: u64) -> u64 = twice(twice(x))\n")
     accepted("fn f(n: u64) -> u64 with Overflow =\n    let f = (i: u64) -> i + 1\n    f(n)\n")
 
   test("a pipe passes its left side first; an or-pattern binds a sub-value only if both sides do"):
@@ -391,10 +463,17 @@ class TotalitySuite extends munit.FunSuite:
       "B satisfies Sz:\n    fn sz() -> u64 = 0\n"
     assertEquals(throughSelf(src).map(_.message), List("`Sz.sz` calls itself through `self`"))
 
-  test("a call on another value bounded by the capability is not through `self`"):
+  test("a call on another value bounded by the capability is not through `self`: it reaches every body, T027"):
     accepted("cap Sz:\n    fn sz() -> u64\n    fn plus(x: T is Sz) -> u64 with Overflow = x.sz() + self.sz()\n")
-    accepted("cap Sz:\n    fn sz() -> u64 = 1\n    fn plus(x: T is Sz) -> u64 = x.plus(x)\n")
-    accepted("cap Sz:\n    fn sz() -> u64 = 1\n    fn plus(x: is Sz) -> u64 = x.plus(x)\n")
+
+    /** Accepted before: `x.plus(x)` runs `plus` again with `x` as `self` and as `x`, the same value, without end. */
+    List("x: T is Sz", "x: is Sz").foreach(x =>
+      assertEquals(
+        rejected(s"cap Sz:\n    fn sz() -> u64 = 1\n    fn plus($x) -> u64 = x.plus(x)\n").map(_.message),
+        List("`Sz.plus` calls itself"),
+        x
+      )
+    )
 
   test("a satisfies body calling its own member on a `Self` value is T027 (data, generic data, scalars)"):
     val q = "cap Q:\n    fn q(o: Self) -> u64\n\n"

@@ -11,7 +11,15 @@ with `via` matching its tree and calling `l.left()` on a branch, is
 structural.
 Other recursion between functions needs `with Diverge`; without it,
 it is the error `T027`. A capability's default bodies may not recurse
-through `self` at all (`T028`). A default body that a type runs
+through `self` at all (`T028`). A call through a bound, `x.sz()`
+with `x: T is Sz`, runs the body of each type that callers pass for
+`T`, through generic callers too: `W satisfies Sz: fn sz = size(self)`
+with `fn size(x: T is Sz) -> u64 = x.sz()` is `T027`, while
+`fn sz = size(self.w)` on a `W` field is fine. Where the type is not
+known (a function passed as a value), the call may run every body of
+the member. A call on a field whose type is the data type's own
+parameter is not followed yet: `Box.Box(self).sz()`, where `Box.sz`
+calls `sz` on its field, compiles and does not return. A default body that a type runs
 is that type's body too, so a written body that calls a default
 that calls it back is `T027`, and so is one through a function
 nested in that default. A member that a data type derives

@@ -12,8 +12,10 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * the `satisfies` bodies and the default bodies of capabilities, the prelude's among them. An edge
   * is a name that refers to a function (a call or a value, also inside a lambda or a nested `fn`),
   * a member call or a comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`) on a receiver of a known type that reaches a body,
-  * and the declaration of a nested `fn` by its enclosing function. A call through a capability
-  * table (a receiver of an abstract type) or through a closure value is not an edge. A call of a member a data type
+  * and the declaration of a nested `fn` by its enclosing function. A call through a bound (a receiver of a type
+  * parameter or a bound) is an edge to the bodies of the types the calls of its function pass there, followed through
+  * generic callers, or to every body of the member where they are not known. A call through a closure value is not an
+  * edge. A call of a member a data type
   * derives from its fields (`show`, `==`, the order) is an edge to the bodies its fields' types give it. The derived
   * members (`fold`, `para`, `unfold`, `map`, `show`, ...) are not named functions of the program:
   * their recursion is the data's own structure (Rule 7.4).
@@ -91,6 +93,7 @@ object Totality:
       */
     val declared = graph.codes.toList
     declared.foreach(graph.walkCode)
+    graph.throughBounds()
     graph.report
 
   final private class Graph(s: TyperState):
@@ -158,6 +161,91 @@ object Totality:
     def walkCode(c: Code): Unit =
       c.fn.body.foreach(walk(_, c, arguments(c), Map.empty))
 
+    /** The calls of a member through a bound, each adding its edges once every call has been walked
+      * ([[throughBounds]]).
+      */
+    private val bounded = mutable.ArrayBuffer.empty[() => Unit]
+
+    /** The types the calls of a function pass for each of its type parameters; `None` once a use of the function does
+      * not say (a reference to it as a value, an argument whose type is not read).
+      */
+    private val instances = mutable.Map.empty[SymbolId, Option[Set[Type]]]
+
+    /** The type parameters of the named functions' parameter types: those whose instances [[bind]] follows. */
+    private lazy val followed: Set[SymbolId] =
+      codes.toList.collect { case Code(Node.Fn(id), _, _, _, _) => id }.flatMap(f =>
+        Members.paramTypes(symbols(f).info).flatMap(typeParams)
+      ).toSet
+
+    /** A type parameter applied to no arguments. */
+    private object Param:
+      def unapply(t: Type): Option[SymbolId] =
+        t match
+          case Type.TypeRef(q, Nil) if symbols(q).kind == SymKind.TypeParam => Some(q)
+          case _                                                            => None
+
+    /** Whether type parameter `q` is a data type's or a capability's, whose types this check does not follow. */
+    private def ofType(q: SymbolId): Boolean =
+      Set(SymKind.Data, SymKind.Cap).contains(symbols(symbols(q).owner).kind)
+
+    /** A data type at any arguments. */
+    private object Data:
+      def unapply(t: Type): Boolean =
+        t match
+          case Type.TypeRef(id, _) => symbols(id).kind == SymKind.Data
+          case _                   => false
+
+    private def typeParams(t: Type): List[SymbolId] =
+      t match
+        case Param(q) => List(q)
+        case _        => t.children.flatMap(typeParams)
+
+    /** Whether a call on a value of type `t` goes through a capability table: a type parameter or `is C`. */
+    private def abstractType(t: Type): Boolean =
+      t match
+        case Type.TypeRef(q, _) => symbols(q).kind == SymKind.TypeParam
+        case _: Type.IsBound    => true
+        case _                  => false
+
+    /** The instances of function `f`'s type parameters at a use of it with `args`. */
+    private def bind(f: SymbolId, args: List[Tree]): Unit =
+      Members.paramTypes(symbols(f).info).zipWithIndex.foreach { (p, j) =>
+        val found = args.lift(j).flatMap(s.typeOf).map(matching(p, _))
+        typeParams(p).foreach { q =>
+          val at = found.map(_.collect { case (`q`, a) => a }.toSet).filter(_.nonEmpty)
+          instances(q) = instances.getOrElse(q, Some(Set.empty)).zip(at).map(_ ++ _)
+        }
+      }
+
+    /** The type each type parameter of parameter type `p` stands for in argument type `a`, where their shapes agree. */
+    private def matching(p: Type, a: Type): List[(SymbolId, Type)] =
+      (p, a) match
+        case (Param(q), _)                                                                   => List(q -> a)
+        case (Type.TypeRef(x, _), Type.TypeRef(y, _)) if x != y                              => Nil
+        case _ if p.productPrefix == a.productPrefix && p.children.sizeIs == a.children.size =>
+          p.children.zip(a.children).flatMap(matching(_, _))
+        case _ => Nil
+
+    /** Rule 7.4.h: a call through a bound is an edge to the body of each type its callers pass there, followed through
+      * generic callers; where that is not known, to every body of the member.
+      */
+    def throughBounds(): Unit = bounded.foreach(_())
+
+    /** The bodies a call of `member` on a value of type `t` may run; `seen`, the type parameters already followed. */
+    private def runs(t: Type, member: SymbolId, seen: mutable.Set[SymbolId]): List[Node] =
+      through(t, member).flatMap {
+        case Param(q) if !seen.add(q) => Nil
+        case Param(q) if ofType(q)    => Nil
+        case Param(q) if followed(q)  =>
+          instances.getOrElse(q, Some(Set.empty)).fold(every(member))(_.toList.flatMap(runs(_, member, seen)))
+        case x @ (_: Type.PrimType | Data()) => reached(x, member, typed = true).toList
+        case _                               => every(member)
+      }.distinct
+
+    /** Every body a call of `member` may run: each type's, and the defaults. */
+    private def every(member: SymbolId): List[Node] =
+      bodiesOf(member).flatMap(reached(_, member, typed = true)) ++ throughTable(member)
+
     private def arguments(c: Code): Env =
       c.params.zipWithIndex.map((p, i) => p -> Origin.Arg(i, strict = false)).toMap
 
@@ -171,6 +259,9 @@ object Totality:
         table: Boolean = false,
         derived: Option[(Type, SymbolId)] = None
     ): Unit =
+      to match
+        case Node.Fn(f) if call => bind(f, args)
+        case _                  => ()
       val descent = args.zipWithIndex.flatMap((x, j) => strictOf(x, from, env, derived).map(j -> _)).toMap
       val same = args.map(Trees.bare).zipWithIndex.collect { case (Trees.Ident(n, _), j) =>
         env.get(n).map(j -> _)
@@ -411,10 +502,22 @@ object Totality:
             /** `T.n(a)(b)` and `b |> T.n(a)` call `T.n(a)`, then its result on `b`; `b |> T.n` calls `T.n(b)`. */
             val all = sc.args.getOrElse(args)
             ownStatic(c, sc.qualifier, sc.method) match
-              case Nil => static(c, sc.qualifier, sc.method).foreach(edge(c, _, sc.span, all, env))
-              case ds  => ds.foreach(edge(c, _, sc.span, all, env, table = true))
+              case Nil =>
+                static(c, sc.qualifier, sc.method).fold(staticThroughBound(sc, all))(edge(c, _, sc.span, all, env))
+              case ds => ds.foreach(edge(c, _, sc.span, all, env, table = true))
             sc.args.toList.flatten.foreach(go)
           case other => go(other)
+
+      /** `T.m(…)` that the typer resolved to a capability's static member where no body is found by name: a call
+        * through a bound on the type `T` stands for, or on any type where the typer does not say.
+        */
+      def staticThroughBound(sc: Trees.StaticCall, all: List[Tree]): Unit =
+        s.types.resolution(sc).collect { case Resolution.CapMember(_, m) => m }.foreach { m =>
+          bounded +=
+            (() =>
+              s.staticSelf(sc).fold(every(m))(runs(_, m, mutable.Set.empty)).foreach(edge(c, _, sc.span, all, env))
+            )
+        }
 
       /** The edge for a call at `span` of capability member `member` on `args` (the receiver first):
         * to the body it runs if the receiver's type is known, or, on the `Self` of the capability
@@ -428,7 +531,10 @@ object Totality:
             copied(c).fold(selfDefaults(c, member).foreach(edge(c, _, span, args, env, table = true)))(h =>
               reached(h, member, typed = true).foreach(edge(c, _, span, args, env))
             )
-          else reached(t, member, typed(c)).foreach(edge(c, _, span, args, env, derived = Some(t -> member)))
+          else
+            val to = (n: Node) => edge(c, n, span, args, env, derived = Some(t -> member))
+            if abstractType(t) then bounded += (() => runs(t, member, mutable.Set.empty).foreach(to))
+            else reached(t, member, typed(c)).foreach(to)
         }
         if unread && known(Node.Default(member)) then edge(c, Node.Default(member), span, args, env)
       t match
