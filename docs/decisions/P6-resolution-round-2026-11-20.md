@@ -2096,6 +2096,42 @@ sources; one program built and run, the same in both modes, and six loops refuse
   `fn swap(x: Tr, y: Tr)`, which ends, is `T027`): the measure follows one line of
   positions.
 
+### Built (2026-12-08, commits `cdf0c5f`, `f83272e`, `4f61469`): nested variant patterns, or-patterns, ascriptions read through
+
+Verified by the coordinator on the three together: `sbt check test` 1076 tests, 1062 pass,
+0 fail, 14 skipped; CodeScene 10 on the touched Scala sources (the new `LetPatternSuite` is
+too small for a score); four programs built and run, the same in both modes, and two refused.
+
+- *Nested variant patterns* (`cdf0c5f`). A variant pattern below the top of a `match` is
+  checked for coverage and built: in a tuple's component and in a field, on a value typed
+  by bounds (`(Parsed.Ok(v), n)`, `Box.Box(Parsed.Ok(v))`) and on plain data
+  (`Tr.Node(Tr.Node(Tr.Leaf, _), Tr.Leaf)`, with arms that overlap: the first that fits
+  is taken). A missing case is `T020` naming it (`missing case Box.Box(Parsed.Err(_))`).
+  It was `B005`, with no coverage check.
+- *Or-patterns of variants* are built, one case per alternative; alternatives that bind
+  different names are the new `E095`; variant patterns of two data types at one place of
+  a value typed by bounds are the new `E097`, in the typer and no longer in the backend.
+  A refutable variant pattern in a `let` stays `B005` (it bound its fields without a
+  test before).
+- *A crash found by the coordinator's probe, fixed in `4f61469`:* a nested variant pattern
+  on a type whose variants differ in their number of fields
+  (`(A.W(_, t), A.X(u)) => …` with `A.X(t: u8)`, `A.W(s: String, t: u8)`) threw
+  `IndexOutOfBoundsException` in `ScalarReplace`. The new lowering read the nested
+  fields under a flag, outside a switch on the nested value; with variants of one field
+  each the same read took another variant's slot in a branch never taken. The fields are
+  now bound inside the switch's branch for their variant. Cost noted by the builder: a
+  caller's cell that reaches such a branch is kept and not replaced (correct, it
+  allocates).
+- *Ascriptions read through* (`f83272e`). One helper, `Trees.bare`, strips `e is T` for
+  every reader of an expression's shape: the recursion check (`last(t is L, h)`,
+  `match xs is L:` and an ascribed callee descend; `loop(xs is L)` stays `T027`), the
+  guards' scrutinee, the quantity phase, the prover's prop body, the backend's callee
+  (`(g is A -> B)(x)` and the pipe build and run).
+- Not tested (the builder's list): guards with nested variants (a match with a guard is
+  `B005` as a whole); the quantity of an ascribed argument; an ascribed `compare` body in
+  the prover; an ascribed local closure as callee. Left: a `Parsed` pattern on a value
+  that the program's own `Result` type represents is `B005`.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
