@@ -1511,7 +1511,8 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
       and of another type (`fn show = bracket(self.title.length())`).
     - The choices not taken: either change alone (the edges alone refuse the recursive
       type through a helper; the measure alone, with edges to every satisfier, refuses
-      the helper on an unrelated value), and leaving the loop as a known gap. Not built.
+      the helper on an unrelated value), and leaving the loop as a known gap. The first
+      change is built (`d699b93`); the second is not.
 
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
@@ -2072,6 +2073,28 @@ Scala sources; two programs built and run, the same in both modes, and one refus
   quantity phase's callee and the prover's reading of a prop body do not see through an
   ascription (`f(x.left is T)` can be a false `T027`; an ascription in a prop body is
   outside the prover's fragment); `(g is A -> B)(x)` with a top-level `g` is `B005`.
+
+### Built (2026-12-07, commit `d699b93`): the measure of descent around a cycle
+
+The first change of item 15 of the list of 2026-12-01, evening. The builder ended on a usage
+limit after the commit and before its report, so the gates are the coordinator's alone:
+`sbt check test` 1068 tests, 1054 pass, 0 fail, 14 skipped; CodeScene 10 on the touched Scala
+sources; one program built and run, the same in both modes, and six loops refused.
+
+- Each call of a cycle is smaller, equal or unknown; a cycle is structural when, along one
+  line of positions, no call is unknown and the equal calls alone close no cycle (Rule
+  7.4.h restated). Run: `Tr satisfies Sized: fn left = via(self)` with `via`'s arm calling
+  `l.left()`, with `via` top-level and nested; `ping(t) = pong(t)` with `pong`'s arm
+  calling `ping(l)`. The one test that flips to accepted is that shape and it ends.
+- Refused as before (`T027`), checked by the coordinator: a cycle of equal calls alone; a
+  rebuilt value on the way round (`p2(Tr.Node(l, r))`); a branch that descends beside one
+  that does not; a loop reached from a descending call; two parameters that reset each
+  other in turn.
+- A fault fixed in the commit: `T.n(a)(b)` and `b |> T.n(a)` were read as `T.n(b, a)`,
+  which misread the descent and let a loop through.
+- Sound and still refused: sizes that move between positions (`swap(y, l)` on
+  `fn swap(x: Tr, y: Tr)`, which ends, is `T027`): the measure follows one line of
+  positions.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
