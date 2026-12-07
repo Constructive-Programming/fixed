@@ -19,6 +19,9 @@ private[backend] trait Cases extends Tables:
     val t = typeOf(m.scrutinee, sc)
     val rt = ctype(typeOf(m, sc), m.span)
 
+    /** An or-pattern (only at the top of a case) is its alternatives, each a case with the same body (Rule M5.5). */
+    val cases = m.cases.flatMap(c => Patterns.alternatives(c.pattern).map(p => c.copy(pattern = p)))
+
     /** Take the first of `cases` whose pattern matches `s`; `variant` holds the field types of the
       * variant a variant pattern meets. The `Nil` arm follows the last case, which the typer's
       * exhaustiveness check makes unreachable.
@@ -32,38 +35,43 @@ private[backend] trait Cases extends Tables:
               val parts = fieldPats(pats.getOrElse(Nil), variant, t, c.span)
               (
                 allOf(parts.map(field(s.value, _, sc))),
-                () => fields(s.value, parts.map(f => f.copy(pat = tested(f.pat))), sc)(tail(c.body, _))
+                () => fields(s.value, parts.map(f => f.copy(pat = tested(f.pat))), sc, checked = true)(tail(c.body, _))
               )
-            case p => (matches(p, s, sc), () => bindPattern(tested(p), s, sc)(tail(c.body, _)))
+            case p => (matches(p, s, sc), () => bindPattern(tested(p), s, sc, checked = true)(tail(c.body, _)))
           test {
             case Atom.BoolC(true) => body()
             case flag             =>
               val out = fresh("case", rt)
               Expr.Let(out, Rhs.If(flag, body(), tryCases(rest, s, variant)), Expr.Ret(out))
           }
-    if m.cases.exists(_.guard.isDefined) then unsupported(m.span, "`match` with guards", k)
+    if cases.exists(_.guard.isDefined) then unsupported(m.span, "`match` with guards", k)
     else
       expr(m.scrutinee, sc) { a =>
         val s = Scrutinee(a, t)
         dataOf(t) match
-          case Some((data, _)) if m.cases.exists(c => foreign(c.pattern, data)) =>
-            unsupported(m.span, s"a variant pattern of another type on a value represented by ${symbols.render(t)}", k)
+          case Some((data, _)) if cases.exists(c => foreign(c.pattern, data)) =>
+            unsupported(m.span, represented(t), k)
           case Some((data, dargs)) =>
-            val branches = symbols.variantsOf(data).toList.zipWithIndex.map { (v, tag) =>
-              val variant = fieldTypes(data, dargs, v.id)
-              tag -> tryCases(m.cases.filter(c => covers(c.pattern, v.name)), s, variant)
-            }
+            val branches =
+              byVariant(data, dargs)((v, variant) => tryCases(cases.filter(c => covers(c.pattern, v)), s, variant))
             bind(Rhs.Switch(a, branches), m, sc)(k)
-          case None if m.cases.exists(c => variantPattern(c.pattern)) =>
+          case None if cases.exists(c => variantPattern(c.pattern)) =>
             /** A variant pattern on a type not known here (a function's bounded parameter in its baseline): only an
               * instance at a known type can tell the variants apart.
               */
             unsupported(m.span, s"a variant pattern on a value of type ${symbols.render(t)}", k)
           case None =>
-            bind(Rhs.If(Atom.BoolC(true), tryCases(m.cases, s, Nil), Expr.Ret(Atom.UnitC)), m, sc)(k)
+            bind(Rhs.If(Atom.BoolC(true), tryCases(cases, s, Nil), Expr.Ret(Atom.UnitC)), m, sc)(k)
       }
 
-  private def variantPattern(p: Tree): Boolean =
+  /** A `Switch` branch per variant of `data` at `dargs`: its tag, and `branch` of its name and field types. */
+  private def byVariant(data: SymbolId, dargs: List[Type])(branch: (String, List[Type]) => Expr): List[(Int, Expr)] =
+    symbols.variantsOf(data).toList.zipWithIndex.map((v, tag) => tag -> branch(v.name, fieldTypes(data, dargs, v.id)))
+
+  private def represented(t: Type): String =
+    s"a variant pattern of another type on a value represented by ${symbols.render(t)}"
+
+  private[backend] def variantPattern(p: Tree): Boolean =
     Trees.subtrees(p).exists { case _: Trees.DataVariantPat => true; case _ => false }
 
   /** Whether case pattern `p` (or a side of it) is a variant pattern that is not of `data`: a value
@@ -103,13 +111,16 @@ private[backend] trait Cases extends Tables:
   /** `p` with its literals, which [[matches]] has tested, replaced by `_` for [[bindPattern]]. */
   private def tested(p: Tree): Tree =
     p match
-      case Trees.LiteralPat(_, span) => Trees.WildcardPat(span)
-      case Trees.TuplePat(ps, span)  => Trees.TuplePat(ps.map(tested), span)
-      case other                     => other
+      case Trees.LiteralPat(_, span)                  => Trees.WildcardPat(span)
+      case Trees.TuplePat(ps, span)                   => Trees.TuplePat(ps.map(tested), span)
+      case Trees.DataVariantPat(q, v, ps, span)       => Trees.DataVariantPat(q, v, ps.map(_.map(tested)), span)
+      case Trees.StructDestructurePat(n, fs, r, span) =>
+        Trees.StructDestructurePat(n, fs.map((f, q) => f -> tested(q)), r, span)
+      case other => other
 
-  /** `k` given whether `s` equals the literals of `p` at its top or in its tuples:
-    * `true` without a test where there are none. A literal under an or-pattern or a nested variant
-    * pattern is not tested here: [[bindPattern]] reports those patterns as `B005`.
+  /** `k` given whether `s` matches the refutable parts of `p`: the literals at its top, in its tuples and in its
+    * nested variant and struct patterns, and the variant of each nested variant pattern; `true` without a test where
+    * there are none. An or-pattern is only at the top of a case, which [[matchExpr]] splits.
     */
   private def matches(p: Tree, s: Scrutinee, sc: Scope)(k: K): Expr =
     val Scrutinee(a, t) = s
@@ -118,11 +129,30 @@ private[backend] trait Cases extends Tables:
       case Trees.LiteralPat(l, _)                 => expr(l, sc)(v => equalValues(t, a, v)(k))
       case Trees.TuplePat(ps, _)                  =>
         allOf(fieldPats(ps, dataOf(t).fold(Nil)(_._2), t, p.span).map(field(a, _, sc)))(k)
+      case v: Trees.DataVariantPat       => variantOf(v, s, sc)(k)
+      case v: Trees.StructDestructurePat =>
+        positional(v, t) match
+          case d: Trees.DataVariantPat => variantOf(d, s, sc)(k)
+          case _                       => k(Atom.BoolC(true))
       case _ => k(Atom.BoolC(true))
 
-  /** [[matches]] for the field of `obj` that `f` meets; loaded only if its pattern holds a literal. */
+  /** `k` given whether `s`, a field, is of the variant `p` names and its fields match `p`'s: a `Switch` on the variant. */
+  private def variantOf(p: Trees.DataVariantPat, s: Scrutinee, sc: Scope)(k: K): Expr =
+    dataOf(s.tpe) match
+      case Some((data, _)) if foreign(p, data) =>
+        unsupported(p.span, represented(s.tpe), k)
+      case Some((data, dargs)) =>
+        val branches = byVariant(data, dargs) { (v, types) =>
+          val parts = fieldPats(p.fields.getOrElse(Nil), types, s.tpe, p.span)
+          if v == p.variant then allOf(parts.map(field(s.value, _, sc)))(Expr.Ret(_)) else Expr.Ret(Atom.BoolC(false))
+        }
+        val r = fresh("is", CType.Bool)
+        Expr.Let(r, Rhs.Switch(s.value, branches), k(r))
+      case None => unsupported(p.span, s"a variant pattern on a value of type ${symbols.render(s.tpe)}", k)
+
+  /** [[matches]] for the field of `obj` that `f` meets; loaded only if its pattern holds a literal or a variant. */
   private def field(obj: Atom, f: FieldPat, sc: Scope)(k: K): Expr =
-    if !Patterns.hasLiteral(f.pat) then k(Atom.BoolC(true))
+    if !Patterns.hasLiteral(f.pat) && !variantPattern(f.pat) then k(Atom.BoolC(true))
     else loadField(obj, f)(matches(f.pat, _, sc)(k))
 
   /** `body` given the field of `obj` that `f` meets, loaded into a fresh variable. */

@@ -312,8 +312,12 @@ final class Lower(
       case last :: Nil               => expr(last, sc)(k)
       case e :: rest                 => expr(e, sc)(_ => block(rest, sc)(k))
 
-  /** Bind `pat` to `s`: binders, `_` and tuple patterns of those. */
-  private[backend] def bindPattern(pat: Tree, s: Scrutinee, sc: Scope)(k: Scope => Expr): Expr =
+  /** Bind `pat` to `s`: binders, `_`, tuple, struct and variant patterns of those. A variant pattern binds only where
+    * its variant is known to be the value's: the type's only one, or tested by [[matches]] (`checked`, in a `match`).
+    */
+  private[backend] def bindPattern(pat: Tree, s: Scrutinee, sc: Scope, checked: Boolean = false)(
+      k: Scope => Expr
+  ): Expr =
     val Scrutinee(a, t) = s
     pat match
       case Trees.BinderPat(name, _) =>
@@ -325,13 +329,19 @@ final class Lower(
       case Trees.WildcardPat(_)     => k(sc)
       case Trees.TuplePat(elems, _) =>
         /** `(A, B)` or `Tuple of (A, B)`; the typer has checked the arity. */
-        fields(a, fieldPats(elems, dataOf(t).fold(Nil)(_._2), t, pat.span), sc)(k)
+        fields(a, fieldPats(elems, dataOf(t).fold(Nil)(_._2), t, pat.span), sc, checked)(k)
       case p: Trees.StructDestructurePat =>
-        (positional(p, t), dataOf(t)) match
-          case (Trees.DataVariantPat(_, _, Some(pats), _), Some((data, dargs))) =>
-            val types = fieldTypes(data, dargs, symbols.variantsOf(data).next().id)
-            fields(a, fieldPats(pats, types, t, pat.span), sc)(k)
-          case _ => unsupportedThen(p.span, "this struct pattern", k(sc))
+        positional(p, t) match
+          case v: Trees.DataVariantPat => bindPattern(v, s, sc, checked)(k)
+          case _                       => unsupportedThen(p.span, "this struct pattern", k(sc))
+      case p: Trees.DataVariantPat =>
+        val variant = dataOf(t).flatMap { (data, dargs) =>
+          val vs = symbols.variantsOf(data).toList
+          vs.find(_.name == p.variant).filter(_ => checked || vs.sizeIs == 1).map(v => fieldTypes(data, dargs, v.id))
+        }
+        variant.fold(unsupportedThen(p.span, "pattern DataVariantPat", k(sc)))(types =>
+          fields(a, fieldPats(p.fields.getOrElse(Nil), types, t, pat.span), sc, checked)(k)
+        )
       case other => unsupportedThen(other.span, s"pattern ${other.getClass.getSimpleName}", k(sc))
 
   /** Each of `pats` with the type and slot of the field of a `t` it meets, the fields of types `types`. */
@@ -340,13 +350,16 @@ final class Lower(
     pats.zip(types).zip(slots).map { case ((p, ft), slot) => FieldPat(p, ft, slot) }
 
   /** Load the fields `pats` bind from `obj`. */
-  private[backend] def fields(obj: Atom, pats: List[FieldPat], sc: Scope)(k: Scope => Expr): Expr =
+  private[backend] def fields(obj: Atom, pats: List[FieldPat], sc: Scope, checked: Boolean = false)(
+      k: Scope => Expr
+  ): Expr =
     pats match
       case Nil       => k(sc)
       case f :: rest =>
         f.pat match
-          case Trees.WildcardPat(_) => fields(obj, rest, sc)(k)
-          case _                    => loadField(obj, f)(bindPattern(f.pat, _, sc)(fields(obj, rest, _)(k)))
+          case Trees.WildcardPat(_) => fields(obj, rest, sc, checked)(k)
+          case _                    =>
+            loadField(obj, f)(bindPattern(f.pat, _, sc, checked)(fields(obj, rest, _, checked)(k)))
 
   private def binOp(b: Trees.BinOp, sc: Scope)(k: K): Expr =
     import Trees.BinOperator.*

@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.3.6
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
-**Last revised:** 2026-12-04
+**Last revised:** 2026-12-07
+
+**Changes from v0.3.5, third part.** Rule M6.1: a variant pattern below the top of a case, on a value typed only by bounds, is checked for its cases as at the top; variant patterns of two data types at one such place are `E097`; Rule M5.5.a (`E095`) is built (coordinator's queue, item 24).
 
 **Changes from v0.3.5, second part.** Rule M6.1: a scrutinee typed only by bounds has the variants of the data type its variant patterns name (coordinator's queue, item 19).
 
@@ -211,7 +213,7 @@ match status:
     _ => false
 ```
 
-**Rule M5.5.a (Binder agreement).** Every alternative in an or-pattern must bind exactly the same set of names at exactly the same types. Otherwise: `error[E095]: or-pattern alternatives bind different names`. Bodies may reference any of the common binders.
+**Rule M5.5.a (Binder agreement).** Every alternative in an or-pattern must bind exactly the same set of names at exactly the same types. Otherwise: `error[E095]: or-pattern alternatives bind different names` (the compiler names them: `…: t`); a name bound at two types is `T002` *(as built)*. Bodies may reference any of the common binders. The case runs as one case per alternative, in order, each with the body.
 
 ```fixed
 // VALID — both bind `r: f64`:
@@ -272,7 +274,7 @@ Cases are matched **in declaration order**. The first case whose pattern matches
 
 The typer uses a standard *pattern-matrix algorithm* (Maranget 2008): the residual *uncovered space* after each case is the complement of the case's pattern within the previous uncovered space; if the final uncovered space is non-empty, the match is non-exhaustive and the algorithm constructs a witness.
 
-A scrutinee typed only by capability bounds (`is Result of (ParseError, A)`, a call's anonymous result, or a function's parameter typed by the bound) has the variants of the data type its variant patterns name (`spec/stdlib.md` Rule S4.9.d): at the arguments the bounds give it: `match i8.parse(s): Parsed.Ok(v) => v` is non-exhaustive, with the witness `Parsed.Err(_)`, and so is `Parsed.Ok(0) => … Parsed.Err(_) => …`, with the witness `Parsed.Ok(_)` (coordinator's queue, item 19). Not checked yet: a match whose patterns name two data types (the backend refuses it at each instance, `B005`), or-patterns of variants, and a nested field typed by bounds, each counted as covered.
+A scrutinee typed only by capability bounds (`is Result of (ParseError, A)`, a call's anonymous result, or a function's parameter typed by the bound) has the variants of the data type its variant patterns name (`spec/stdlib.md` Rule S4.9.d): at the arguments the bounds give it: `match i8.parse(s): Parsed.Ok(v) => v` is non-exhaustive, with the witness `Parsed.Err(_)`, and so is `Parsed.Ok(0) => … Parsed.Err(_) => …`, with the witness `Parsed.Ok(_)` (coordinator's queue, item 19). The same holds below the top, at every place of the patterns: a tuple's element (`match (i8.parse(s), 1): (Parsed.Ok(v), _) => v` is non-exhaustive, with the witness `(Parsed.Err(_), _)`) and a field typed by bounds (`Box.Box(Parsed.Ok(v)) => v` on `data Box: Box(r: is Result of (ParseError, i8))`, with the witness `Box.Box(Parsed.Err(_))`); an or-pattern counts its alternatives. One data type represents such a value, so the variant patterns at one place of a `match`'s patterns that meet a value typed only by bounds name one data type: `Parsed.Ok(v)` and `Res.Bad(_)` there is `error[E097]: variant patterns of `Parsed` and `Res` on one value typed by bounds` *(author's choice of the code)*; two places may name two types (coordinator's queue, item 24).
 
 ### 6.1 Type-specific exhaustiveness
 

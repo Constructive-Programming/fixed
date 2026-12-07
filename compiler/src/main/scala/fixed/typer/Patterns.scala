@@ -56,12 +56,34 @@ object Patterns:
                   s"not found: $typeName.$typeName as the one variant of $typeName, which a struct pattern needs"
                 val (s3, vars) = s2.error(DiagCode.T001, span, msg).freshVars(fields.size)
                 bindAll(s3.record(pat, t), fields.map(_._2).zip(vars))
-      case Trees.OrPat(left, right, _) =>
-        /** ponytail: both alternatives must bind the same names (Rule M5.5.a, `E095`); not checked yet. */
+      case or @ Trees.OrPat(left, right, _) =>
         val (s1, c1) = bind(s, left, t)
-        (bind(s1, right, t)._1.record(pat, t), c1)
+        val (s2, c2) = bind(s1, right, t)
+
+        /** The body sees the names of the alternative that binds more, so a name E095 reports is not also T001. */
+        (agree(s2, or, c1, c2).record(pat, t), if binders(right).size > binders(left).size then c2 else c1)
       case _: Trees.Error => (s, ctx)
       case other          => (s.unsupported(other.span, "this pattern"), ctx)
+
+  /** The names pattern `p` binds. */
+  private def binders(p: Tree): Set[String] = Trees.subtrees(p).collect { case Trees.BinderPat(n, _) => n }.toSet
+
+  /** Rule M5.5.a: the alternatives of `or` bind the same names (`E095`), each at one type; `left` and `right` are the
+    * contexts they bind in.
+    */
+  private def agree(s: TyperState, or: Trees.OrPat, left: Context, right: Context): TyperState =
+    val (l, r) = (binders(or.left), binders(or.right))
+    if l != r then
+      val missing = (l diff r) ++ (r diff l)
+      s.error(
+        DiagCode.E095,
+        or.span,
+        s"or-pattern alternatives bind different names: ${missing.toList.sorted.mkString(", ")}"
+      )
+    else
+      l.toList.flatMap(n => left.lookup(n).zip(right.lookup(n))).foldLeft(s) { case (si, (a, b)) =>
+        Typer.unify(si, or.span, si.symbols(a).info, si.symbols(b).info)
+      }
 
   /** The data type `t` is, if it is one. */
   private[typer] def dataOf(s: TyperState, t: Type): Option[SymbolId] = s.unifier.resolve(t) match
@@ -176,12 +198,7 @@ object Patterns:
       * error is not checked for coverage.
       */
     val typed = pt.orElse(result.getOrElse(Type.NeverType))
-    val checked =
-      if wrong then s2
-      else
-        val (s3, covered) = matched(s2, m, scrutinee)
-        exhaustive(s3, m, covered)
-    (checked, typed)
+    (if wrong then s2 else exhaustive(mixed(s2, m), m, scrutinee), typed)
 
   /** The premises of a case's body for its range goals (`spec/effects.md` Rule E3.6.d): the
     * scrutinee differs from the literal of every earlier case or its guard was false, equals this case's
@@ -209,23 +226,62 @@ object Patterns:
     * types have finitely many constructors; any other type is covered only by `_` or a binder; a type
     * not known here (a variable, a bound no variant pattern names, `!`) counts as covered. Cases with a guard do not count.
     */
-  private def exhaustive(s: TyperState, m: Trees.MatchExpr, scrutinee: Type): TyperState =
+  private def exhaustive(s: TyperState, m: Trees.MatchExpr, scrutinee: Type)(using Context): TyperState =
     val rows = m.cases.filter(_.guard.isEmpty).map(c => List(c.pattern))
-    uncovered(s, rows, List(scrutinee)).fold(s)(w => s.error(DiagCode.T020, m.span, s"missing case ${w.head}"))
+    uncovered(s, rows, List(scrutinee), m.span).fold(s)(w => s.error(DiagCode.T020, m.span, s"missing case ${w.head}"))
 
-  /** The type whose cases a `match` on a value typed only by bounds must cover: the data type its variant patterns
-    * name (Rule S4.9.d), at the arguments the bounds give it (a literal field is not all of an `i8`), as each value
-    * that reaches it is one; else the scrutinee's own.
+  /** The type a column of patterns `heads` must cover, at a value of type `t`: where `t` is typed only by bounds, the
+    * data type its variant patterns name (Rule S4.9.d), at the arguments the bounds give it (a literal field is not all
+    * of an `i8`), as each value that reaches it is one; else `t`. At the top of a `match` or at any depth.
     */
-  private def matched(s: TyperState, m: Trees.MatchExpr, scrutinee: Type)(using ctx: Context): (TyperState, Type) =
-    val bounded = s.unifier.resolve(scrutinee) match
-      case _: Type.IsBound => true
-      case t               => boundOf(s, t).isDefined
-    val named = m.cases.map(_.pattern).collectFirst { case Trees.DataVariantPat(Some(q), _, _, _) => ctx.lookup(q) }
-    named.flatten.filter(d => bounded && s.symbols(d).kind == SymKind.Data).fold((s, scrutinee)) { d =>
-      val (s1, at) = fresh(s, d)
-      (atBounds(s1, boundOf(s1, scrutinee).getOrElse(scrutinee), at, m.span), at)
+  private def column(s: TyperState, heads: List[Tree], t: Type, at: Span)(using ctx: Context): (TyperState, Type) =
+    named(s, heads, t).headOption.fold((s, t)) { (d, _) =>
+      val (s1, data) = fresh(s, d)
+      (atBounds(s1, boundOf(s1, t).getOrElse(t), data, at), data)
     }
+
+  /** The data types the variant patterns among `pats` name, each with its first pattern, where they meet a value of
+    * type `t` typed only by bounds.
+    */
+  private def named(s: TyperState, pats: List[Tree], t: Type)(using ctx: Context): List[(SymbolId, Tree)] =
+    val bounded = s.unifier.resolve(t) match
+      case _: Type.IsBound => true
+      case r               => boundOf(s, r).isDefined
+    val all = pats.collect { case p @ Trees.DataVariantPat(Some(q), _, _, _) => ctx.lookup(q).map(_ -> p) }.flatten
+    if bounded then all.filter(d => s.symbols(d._1).kind == SymKind.Data).distinctBy(_._1) else Nil
+
+  /** `E097` where the variant patterns at one place of a `match`'s patterns, a value typed only by bounds, name two data
+    * types: one type represents the value (Rule S4.9.d), and a pattern of the other would read it as its own.
+    */
+  private def mixed(s: TyperState, m: Trees.MatchExpr)(using ctx: Context): TyperState =
+    m.cases.flatMap(c => places(s, c.pattern, Nil)).groupMap(_._1)(_._2).values.foldLeft(s) { (si, pats) =>
+      named(si, pats, pats.flatMap(si.typeOf).headOption.getOrElse(Type.NeverType)) match
+        case (d, _) :: (e, p) :: _ =>
+          val (a, b) = (si.symbols(d).name, si.symbols(e).name)
+          si.error(
+            DiagCode.E097,
+            p.span,
+            s"variant patterns of `$a` and `$b` on one value typed by bounds",
+            Some("one data type represents such a value: name the variants of one of them here")
+          )
+        case _ => si
+    }
+
+  /** Each pattern within `p` with its place, the path of variant fields and tuple elements to it from `path`: a struct
+    * pattern's field is at its variant's field of that name, as a variant pattern's.
+    */
+  private def places(s: TyperState, p: Tree, path: List[String])(using ctx: Context): List[(List[String], Tree)] =
+    def inside(v: String, ps: List[Tree]) = ps.zipWithIndex.flatMap((q, i) => places(s, q, s"$v.$i" :: path))
+    val here = (path -> p) :: Nil
+    p match
+      case Trees.OrPat(l, r, _)              => places(s, l, path) ++ places(s, r, path)
+      case Trees.TuplePat(ps, _)             => here ++ ps.zipWithIndex.flatMap((q, i) => places(s, q, s"$i" :: path))
+      case Trees.DataVariantPat(_, v, ps, _) => here ++ inside(v, ps.toList.flatten)
+      case Trees.StructDestructurePat(n, fs, _, _) =>
+        val names = ctx.lookup(n).toList.flatMap(s.symbols.variantsOf(_).take(1)).flatMap(v => s.symbols.fieldsOf(v.id))
+        here ++
+          inside(n, names.map(f => fs.collectFirst { case (f.name, q) => q }.getOrElse(Trees.WildcardPat(p.span))))
+      case _ => here
 
   /** A constructor: its name as a value shows it, its field types, and a pattern's fields if the pattern is it. */
   final private case class Ctor(name: String, fields: List[Type], of: Tree => Option[List[Tree]]):
@@ -234,17 +290,20 @@ object Patterns:
       else if ws.isEmpty then name else ws.mkString(s"$name(", ", ", ")")
 
   /** One value per column of `ts` that no row of patterns matches, as shown, if there is one. */
-  private def uncovered(s: TyperState, matrix: List[List[Tree]], ts: List[Type]): Option[List[String]] =
+  private def uncovered(s: TyperState, matrix: List[List[Tree]], ts: List[Type], at: Span)(
+      using Context
+  ): Option[List[String]] =
     ts match
-      case Nil       => Option.when(matrix.isEmpty)(Nil)
-      case t :: rest =>
-        val rows = matrix.flatMap(r => flatten(r.head).map(_ :: r.tail))
+      case Nil        => Option.when(matrix.isEmpty)(Nil)
+      case t0 :: rest =>
+        val rows = matrix.flatMap(r => alternatives(r.head).map(_ :: r.tail))
+        val (s0, t) = column(s, rows.map(_.head), t0, at)
         def wild(p: Tree) = p match
           case _: Trees.WildcardPat | _: Trees.BinderPat | _: Trees.Error => true
           case _                                                          => false
-        def default = uncovered(s, rows.filter(r => wild(r.head)).map(_.tail), rest)
-        constructors(s, t) match
-          case None           => uncovered(s, rows.map(_.tail), rest).map("_" :: _)
+        def default = uncovered(s0, rows.filter(r => wild(r.head)).map(_.tail), rest, at)
+        constructors(s0, t) match
+          case None           => uncovered(s0, rows.map(_.tail), rest, at).map("_" :: _)
           case Some((s1, cs)) =>
             cs.filterNot(c => rows.exists(r => c.of(r.head).isDefined)) match
               case missing :: _ => default.map(missing.show(missing.fields.map(_ => "_")) :: _)
@@ -253,7 +312,7 @@ object Patterns:
                   val n = c.fields.size
                   val fill = List.fill(n)(Trees.WildcardPat(Span.NoSpan))
                   val special = rows.flatMap(r => (if wild(r.head) then Some(fill) else c.of(r.head)).map(_ ++ r.tail))
-                  uncovered(s1, special, c.fields ++ rest).map(w => c.show(w.take(n)) :: w.drop(n))
+                  uncovered(s1, special, c.fields ++ rest, at).map(w => c.show(w.take(n)) :: w.drop(n))
                 }.nextOption()
 
   /** The constructors of `t`; a type of too many values (a number, also a literal's, `String`) has one
@@ -304,7 +363,7 @@ object Patterns:
     val identity = s.symbols.prelude.get("Ordered")
     val declared = dataOf(s, s.typeOf(pat).getOrElse(Type.NeverType))
       .filter(d => s.declaredEq(Type.TypeRef(d, Nil)) && !identity.contains(d))
-    val here = declared.filter(_ => fields.flatMap(flatten).exists(hasLiteral)).fold(s)(d =>
+    val here = declared.filter(_ => fields.flatMap(alternatives).exists(hasLiteral)).fold(s)(d =>
       val name = s.symbols(d).name
       s.warn(
         DiagCode.W063,
@@ -323,9 +382,10 @@ object Patterns:
       case Trees.DataVariantPat(_, _, ps, _)       => ps.exists(_.exists(hasLiteral))
       case _                                       => false
 
-  private def flatten(p: Tree): List[Tree] =
+  /** The alternatives of an or-pattern, or the pattern itself. */
+  def alternatives(p: Tree): List[Tree] =
     p match
-      case Trees.OrPat(l, r, _) => flatten(l) ++ flatten(r)
+      case Trees.OrPat(l, r, _) => alternatives(l) ++ alternatives(r)
       case other                => List(other)
 
   /** Type a nested `fn` declaration met in a block: signature via the Namer, then its body. */

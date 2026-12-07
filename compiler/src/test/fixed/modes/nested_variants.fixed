@@ -1,0 +1,72 @@
+use std.io.Console
+
+// Variant patterns below the top of a `match` (spec/pattern_matching.md Rule M6.1): on values typed
+// by bounds, as a tuple's element and as a field, and on plain data; with literals inside them, and
+// or-patterns of variants at the top of a case.
+
+data Box:
+    Box(r: is Result of (ParseError, i8))
+
+data Mb:
+    No
+    Yes(v: i8)
+
+data A:
+    X(t: u8)
+    Y(t: u8)
+    Z
+
+fn first(s: String) -> i8 = match (i8.parse(s), 1):
+    (Parsed.Ok(v), _n) => v
+    (Parsed.Err(_e), n) => n
+
+fn inside(b: Box) -> i8 = match b:
+    Box.Box(Parsed.Ok(0)) => 100
+    Box.Box(Parsed.Ok(v)) => v
+    Box.Box(Parsed.Err(_e)) => -1
+
+fn why(b: Box) -> String = match b:
+    Box.Box(Parsed.Err(e)) => e.show()
+    Box.Box(Parsed.Ok(v)) => v.show()
+
+data P(m: Mb, n: i8)
+
+// A struct pattern nested in a tuple, with a variant pattern and a literal inside it.
+fn field(p: (P, i8)) -> i8 = match p:
+    (P { m: Mb.Yes(v), n: 0 }, _) => v
+    (P { m: Mb.No, .. }, k) => k
+    (_, _) => -2
+
+fn deep(p: (Mb, Box)) -> i8 = match p:
+    (Mb.Yes(v), Box.Box(Parsed.Ok(w))) => if v < w: v else: w
+    (Mb.Yes(v), _) => v
+    (Mb.No, _) => 0
+
+fn either(a: A, xs: List of u8) -> u8 with Overflow = match a:
+    A.X(t) | A.Y(t) => xs.fold(t, (acc, x) -> acc + x)
+    A.Z => 0
+
+fn tagged(p: (A, u8)) -> u8 = match p:
+    (A.X(_), n) | (A.Z, n) => n
+    (A.Y(t), _) => t
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(first("12").show())
+    Console.printLine(first("x").show())
+    Console.printLine(inside(Box.Box(i8.parse("7"))).show())
+    Console.printLine(inside(Box.Box(i8.parse("0"))).show())
+    Console.printLine(inside(Box.Box(i8.parse("z"))).show())
+    Console.printLine(why(Box.Box(i8.parse("z"))))
+    Console.printLine(why(Box.Box(i8.parse("4"))))
+    Console.printLine(field((P.P(Mb.Yes(6), 0), 1)).show())
+    Console.printLine(field((P.P(Mb.No, 0), 1)).show())
+    Console.printLine(field((P.P(Mb.Yes(6), 3), 1)).show())
+    Console.printLine(deep((Mb.Yes(5), Box.Box(i8.parse("3")))).show())
+    Console.printLine(deep((Mb.Yes(5), Box.Box(i8.parse("q")))).show())
+    Console.printLine(deep((Mb.No, Box.Box(i8.parse("3")))).show())
+    Console.printLine(either(A.Y(4), [1, 2]).show())
+    Console.printLine(either(A.X(5), [1]).show())
+    Console.printLine(either(A.Z, [1]).show())
+    Console.printLine(tagged((A.Z, 9)).show())
+    Console.printLine(tagged((A.Y(2), 9)).show())
+    Console.printLine(tagged((A.X(2), 8)).show())

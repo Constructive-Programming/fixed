@@ -420,6 +420,60 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val call = "fn f(s: String) -> i8 = match i8.parse(s):\n    Parsed.Ok(v) => v\n"
     assertEquals(typedUnit(call).diags.map(_.code), List(DiagCode.T020), "a call's result too")
 
+  test("Rule M6.1: a variant pattern below the top, on a value typed by bounds, is checked for its cases"):
+    val tuple = "fn f(s: String) -> i8 = match (i8.parse(s), 1):\n    (Parsed.Ok(v), _n) => v\n"
+    assertEquals(
+      typedUnit(tuple).diags.map(d => (d.code, d.message)),
+      List((DiagCode.T020, "missing case (Parsed.Err(_), _)"))
+    )
+    assertEquals(typedUnit(tuple + "    (Parsed.Err(_), n) => n\n").diags, Nil)
+    val box = "data Box:\n    Box(r: is Result of (ParseError, i8))\n\nfn f(b: Box) -> i8 = match b:\n" +
+      "    Box.Box(Parsed.Ok(v)) => v\n"
+    assertEquals(
+      typedUnit(box).diags.map(d => (d.code, d.message)),
+      List((DiagCode.T020, "missing case Box.Box(Parsed.Err(_))"))
+    )
+    val literal = box.replace("Ok(v)) => v", "Ok(0)) => 0") + "    Box.Box(Parsed.Err(_)) => 1\n"
+    assertEquals(typedUnit(literal).diags.map(_.message), List("missing case Box.Box(Parsed.Ok(_))"))
+    assertEquals(typedUnit(box + "    Box.Box(Parsed.Err(_)) => 0\n").diags, Nil)
+    val or = "fn f(s: String) -> i8 = match i8.parse(s):\n    Parsed.Ok(_) | Parsed.Ok(0) => 1\n"
+    assertEquals(typedUnit(or).diags.map(_.message), List("missing case Parsed.Err(_)"), "an or-pattern's alternatives")
+    assertEquals(typedUnit(or.replace("Parsed.Ok(0)", "Parsed.Err(_)")).diags, Nil)
+
+  test("Rule M6.1: variant patterns of two data types at one place of a value typed by bounds are E097"):
+    val res = "data Res of A:\n    Good(v: A)\n    Bad(e: ParseError)\n\nRes satisfies Result of (ParseError, A):\n" +
+      "    Good as ok\n    Bad as err\n\n"
+    val top = res + "fn f(s: String) -> i8 = match i8.parse(s):\n    Parsed.Ok(v) => v\n    Parsed.Err(_) => 1\n" +
+      "    Res.Bad(_) => 0\n"
+    val List(d) = typedUnit(top).diags: @unchecked
+    assertEquals(
+      (d.code, d.span.start, d.message),
+      (DiagCode.E097, top.indexOf("Res.Bad"), "variant patterns of `Parsed` and `Res` on one value typed by bounds")
+    )
+    val nested = res + "fn f(s: String) -> i8 = match (i8.parse(s), i8.parse(s)):\n    (Res.Good(v), _) => v\n" +
+      "    (Parsed.Err(_), _) => 0\n    _ => 1\n"
+    assertEquals(typedUnit(nested).diags.map(_.code), List(DiagCode.E097))
+    val apart = res +
+      "fn f(s: String) -> i8 = match (i8.parse(s), i8.parse(s)):\n    (Res.Good(v), Parsed.Ok(_)) => v\n" +
+      "    _ => 1\n"
+    assertEquals(typedUnit(apart).diags, Nil, "two places, one type each")
+    val or = res +
+      "fn f(s: String) -> i8 = match i8.parse(s):\n    Parsed.Ok(v) => v\n    Parsed.Err(_) | Res.Bad(_) => 0\n"
+    assertEquals(typedUnit(or).diags.map(_.code), List(DiagCode.E097), "in an or-pattern")
+    val box = res + "data Box(r: is Result of (ParseError, i8), n: i8)\n\nfn f(b: Box) -> i8 = match b:\n" +
+      "    Box { r: Res.Good(v), .. } => v\n    Box.Box(Parsed.Err(_), _) => 0\n    _ => 1\n"
+    assertEquals(typedUnit(box).diags.map(_.code), List(DiagCode.E097), "a struct pattern's field is the variant's")
+
+  test("Rule M5.5.a: the alternatives of an or-pattern bind the same names, E095"):
+    val a = "data A:\n    X(t: u8)\n    Y(t: u8)\n    Z\n\nfn f(a: A) -> u8 = match a:\n"
+    assertEquals(typedUnit(a + "    A.X(t) | A.Y(t) => t\n    A.Z => 0\n").diags, Nil)
+    val List(d) = typedUnit(a + "    A.X(t) | A.Z => t\n    A.Y(t) => t\n").diags: @unchecked
+    assertEquals((d.code, d.message), (DiagCode.E095, "or-pattern alternatives bind different names: t"))
+    val right = typedUnit(a + "    A.Z | A.X(t) => t\n    A.Y(t) => t\n").diags.map(_.code)
+    assertEquals(right, List(DiagCode.E095), "a name only the right alternative binds")
+    val types = "data B:\n    X(t: u8)\n    Y(t: String)\n\nfn f(b: B) -> u8 = match b:\n    B.X(t) | B.Y(t) => 0\n"
+    assertEquals(typedUnit(types).diags.map(_.code), List(DiagCode.T002), "at one type")
+
   test("3.1.M3: a mapped variant's fields must fit the requirement's parameters"):
     val swapped = optionalCap + "Maybe satisfies Opt:\n    Nothing as some\n    Just as none\n"
     assertEquals(
