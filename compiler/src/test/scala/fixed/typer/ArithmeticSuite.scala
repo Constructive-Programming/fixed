@@ -325,6 +325,8 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assert(!zero(let + "        k if k == 3 => 0\n        m => 10 / m\n"), "the same, after a guarded case")
     val inner = "fn f(n: u8) -> u8 =\n    match n:\n        k if k == 0 => 1\n        _ =>\n"
     assert(!zero(inner + "            match n:\n                m => 10 / m\n"), "an inner match on n knows n != 0")
+    val ascribed = inner.replace("match n:\n        k", "match n is u8:\n        k")
+    assert(!zero(ascribed + "            match n:\n                m => 10 / m\n"), "an ascribed scrutinee is n")
     assert(
       zero(inner + "            let n = 0\n            match n:\n                j => 10 / j\n"),
       "a shadowing n is another variable"

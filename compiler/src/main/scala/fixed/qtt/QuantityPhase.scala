@@ -196,7 +196,7 @@ final private class Quantities(unit: CompilationUnit):
       case (l: Trees.LetExpr) :: rest =>
         val bs = binderPats(l.pattern)
         val after = block(rest, env ++ locals(bs))
-        val init = (l.init, bs) match
+        val init = (Trees.bare(l.init), bs) match
           case (lam: Trees.LambdaExpr, List(b)) => lambda(lam, env).scale(after(id(b)))
           case (e, _)                           => expr(e, env)
         init + record(bs, after)
@@ -259,7 +259,7 @@ final private class Quantities(unit: CompilationUnit):
     * else (a closure, a function without a body) may use its arguments any number of times.
     */
   private def application(f: Tree, args: List[Tree], env: Env): Usage =
-    val callee = f match
+    val callee = Trees.bare(f) match
       case Trees.Ident(n, _) =>
         env.get(n) match
           case Some(Bound.LocalFn(d)) => Some(signature(d, isTop = false))
@@ -276,7 +276,7 @@ final private class Quantities(unit: CompilationUnit):
     * scaled. Quantity 0 erases the argument whatever its form.
     */
   private def arg(a: Tree, q: Quantity, env: Env): Usage =
-    a match
+    Trees.bare(a) match
       case _ if q == Zero        => Usage.none
       case _: Trees.Ident        => expr(a, env).scale(q)
       case lam: Trees.LambdaExpr => lambda(lam, env).scale(q)

@@ -37,6 +37,17 @@ class TotalitySuite extends munit.FunSuite:
     accepted("fn deep(p: T is Show, n: Nat) -> String =\n    match n:\n        Nat.Zero => p.show()\n" +
       "        Nat.Succ(k) => deep(Tuple.Tuple(p, p), k)\n")
 
+  test("Rule 5.11: an ascribed argument or callee descends as the plain one does"):
+    val total =
+      "fn total(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + total(t)\n        L.E => 0\n"
+    accepted(list + total.replace("total(t)", "total(t is L)"))
+    accepted(list + total.replace("total(t)", "(total is L -> u64)(t)"))
+    val whole = list + total.replace("total(t)", "(total is L -> u64)(xs)")
+    assertEquals(rejected(whole).map(_.code), List(DiagCode.T027), "an ascribed callee on the whole value")
+    accepted(list + total.replace("match xs:", "match xs is L:"))
+    accepted(list + "fn f(xs: L) -> u64 with Overflow = g(xs is L)\n" +
+      total.replace("total", "g").replace("g(t)", "f(t)"))
+
   test("a structural cycle, and a satisfies body that recurses on a field of self, are accepted"):
     accepted(
       "data A:\n    End\n    A1(x: u64, b: B)\n\ndata B:\n    B1(y: u64, a: A)\n\n" +

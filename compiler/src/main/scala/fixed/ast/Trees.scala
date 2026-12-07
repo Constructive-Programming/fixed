@@ -37,6 +37,14 @@ object Trees:
   /** `t` and every tree below it, `t` first. */
   def subtrees(t: Tree): List[Tree] = t :: children(t).flatMap(subtrees)
 
+  /** `t` without the ascriptions around it: `e is T` generates no code, so a reader of an expression's shape reads `e`
+    * (`spec/type_system.md` Rule 5.11).
+    */
+  def bare(t: Tree): Tree =
+    t match
+      case Ascribed(e, _, _) => bare(e)
+      case _                 => t
+
   /** A production that began but could not complete. `recovered` holds
     * whatever subtrees were built before the parser bailed; often empty.
     * The matching diagnostic carries the human-readable explanation.

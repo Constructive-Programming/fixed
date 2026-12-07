@@ -19,6 +19,10 @@ fn need(m: Mb of (A is Named)) -> String = match m:
 
 fn len(xs: List of u8) -> u64 = xs.length()
 
+fn half(x: u8) -> u8 = x / 2
+
+fn same(x: A) -> A = x
+
 fn main() -> () with Console =
     Console.printLine(len([] is List of u8).show())
     Console.printLine(len([1, 2, 3] is List of u8).show())
@@ -31,3 +35,7 @@ fn main() -> () with Console =
     Console.printLine((2 * 3 is u16).show())
     // The literal is a float by the ascription, so the division is a float's.
     Console.printLine(((7 is f64) / 2).show())
+    // An ascribed top-level function is called as the function itself.
+    Console.printLine((half is u8 -> u8)(9).show())
+    Console.printLine((9 |> (half is u8 -> u8)).show())
+    Console.printLine((same is u8 -> u8)(7).show())

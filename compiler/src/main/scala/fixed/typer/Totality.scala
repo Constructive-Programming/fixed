@@ -172,7 +172,9 @@ object Totality:
         derived: Option[(Type, SymbolId)] = None
     ): Unit =
       val descent = args.zipWithIndex.flatMap((x, j) => strictOf(x, from, env, derived).map(j -> _)).toMap
-      val same = args.zipWithIndex.collect { case (Trees.Ident(n, _), j) => env.get(n).map(j -> _) }.flatten
+      val same = args.map(Trees.bare).zipWithIndex.collect { case (Trees.Ident(n, _), j) =>
+        env.get(n).map(j -> _)
+      }.flatten
         .collect { case (j, Origin.Arg(i, false)) => j -> i }.toMap
       edges(from.node) = edges(from.node) :+ Edge(to, span, args, descent, same, call, table)
 
@@ -181,12 +183,12 @@ object Totality:
       * `target`'s body on is one of the same parameter: the derived call descends as a direct call on those would.
       */
     private def strictOf(x: Tree, from: Code, env: Env, derived: Option[(Type, SymbolId)]): Option[Int] =
-      x match
+      Trees.bare(x) match
         case Trees.Ident(n, _) => env.get(n).collect { case Origin.Arg(i, true) => i }
         case _                 =>
           derived.flatMap { (target, member) =>
             /** A value whose own body runs is no sub-value however it is built. */
-            val parts = x match
+            val parts = Trees.bare(x) match
               case Trees.StructLit(n, fs, _)
                   if dataType(symbols.scopeFor(from.prelude), n).exists(inside(_, member).isDefined) =>
                 fs.map(_._2)
@@ -403,7 +405,7 @@ object Totality:
 
       /** `f` applied to `args` (before its own, for a static call): an edge when `f` names a function. */
       def applied(f: Tree, args: List[Tree]): Unit =
-        f match
+        Trees.bare(f) match
           case Trees.Ident(name, span) => named(name, c, env, nested).foreach(edge(c, _, span, args, env))
           case sc: Trees.StaticCall    =>
             /** `T.n(a)(b)` and `b |> T.n(a)` call `T.n(a)`, then its result on `b`; `b |> T.n` calls `T.n(b)`. */
@@ -450,7 +452,7 @@ object Totality:
           walk(body, c, env ++ ps.map(_.name -> Origin.Local), nested)
         case Trees.MatchExpr(scrutinee, cases, _) =>
           go(scrutinee)
-          val of = scrutinee match
+          val of = Trees.bare(scrutinee) match
             case Trees.Ident(n, _) => env.getOrElse(n, Origin.Local)
             case _                 => Origin.Local
           cases.foreach { k =>
@@ -659,7 +661,7 @@ object Totality:
       Option.when(calls.nonEmpty && on.forall(_.isDefined))(on.flatten.toList)
 
     private def scrutinee(m: Trees.MatchExpr): Option[String] =
-      m.scrutinee match
+      Trees.bare(m.scrutinee) match
         case Trees.Ident(p, _) => Some(p)
         case _                 => None
 

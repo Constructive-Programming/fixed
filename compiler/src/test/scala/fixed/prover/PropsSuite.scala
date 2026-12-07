@@ -235,6 +235,21 @@ class PropsSuite extends munit.FunSuite:
     val unguarded = compile(List("prop unguarded: forall (x: u8, d: u8) -> x <= 255 implies x / d <= x")).diagnostics
     assertEquals(unguarded.map(d => (d.code, d.message)), List((DiagCode.E103, zeroOn("/", "u8"))))
 
+  test("Rule 5.11: an ascription in a prop body is in the fragment where its expression is"):
+    val r = results(
+      "prop fits: forall (x: u8) suchThat (x is u8) <= 150 -> (x + 100 is u8) <= 255",
+      "prop either: forall (a: bool) -> (a is bool) || !a",
+      "prop tooMuch: forall (x: u8) suchThat x <= 140 -> (x is u8) + 100 < 240"
+    )
+    List("fits", "either").foreach(n => assert(isProved(r(n)), n -> r(n)))
+    assertEquals(r("tooMuch"), Result.Refuted(Map("x" -> BigInt(140)), r("tooMuch").steps))
+    assert(isProved(results("prop flip: forall (a: bool) -> (a is bool) != (!a is bool)")("flip")))
+    val calls =
+      List("prop arg: forall (d: E) -> g(d is E) == g(d)", "prop callee: forall (d: E) -> (g is E -> u8)(d) <= 255")
+    val unit = compileCode(withG(calls*))
+    assertEquals(unit.diagnostics, Nil)
+    unit.props.foreach(p => assert(isProved(p.result), p))
+
   test("bool binders, bool equality, constants, and u64 at its top"):
     val r = results(
       "prop excluded: forall (a: bool, b: bool) -> (a == b) == (b == a) && (a || !a)",

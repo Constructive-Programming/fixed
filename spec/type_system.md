@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.5.19
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
-**Last revised:** 2026-12-04
+**Last revised:** 2026-12-07
+
+**Changes from v0.5.18, eighteenth part.** Rule 5.11, item 6: every later phase reads `e` through `e is T`: the totality check of Rule 7.4.h, the premises of guards, the quantities, the static prover's fragment and the backend's calls (coordinator's queue, item 25).
 
 **Changes from v0.5.18, seventeenth part.** Rule 7.4.h, the measure of descent (owner's decision of 2026-12-04, item 15, first change): each call of a cycle is smaller, equal or unknown, and a cycle is structural when every way round it has a smaller call and no unknown one, along one line of parameters (size-change termination); it replaces "every call passes a strict sub-value" and refuses nothing that was accepted (coordinator's queue, item 22).
 
@@ -538,6 +540,7 @@ Reason: a list literal names no type, so the representation of its value has no 
    - any other expression: the ascription checks its type, and fixes the literals inside it that take their type from it (`(n + 1) is u8` needs `n` to be a `u8`).
    - a type name that is not in scope (`1 is Nowhere`) is `error[T001]: not found: type Nowhere` *(author's choice: an ascription introduces no type parameter, as a signature does)*.
 5. **Ascriptions and pins.** An ascription fixes a type in the source and removes the choice point. A pin in the lock file (Rule 6.5.5, rule 1) fixes the choice of a choice point at link and leaves the source generic. A program that depends on a representation uses one or the other.
+6. **Transparent to later phases.** Since `e is T` is `e` at a type fixed in the source, every phase that reads the shape of an expression reads `e` through it: an ascribed argument descends as `e` does and an ascribed callee is the function it names (Rule 7.4.h), so `total(t is L)` and `(total is L -> u64)(t)` recurse structurally; an ascribed scrutinee is the binding `e` names, for the premises of guards (`spec/pattern_matching.md`); an ascribed callee and an ascribed `let`-bound lambda are counted as `e` is (`spec/quantities.md` §9, Rule Q5.7); an ascription in a prop body is inside the static prover's fragment where `e` is (`spec/properties.md` Rule P4.2); and `(g is A -> B)(x)`, with `g` a top-level function, calls `g`.
 
 A type annotation on a `let` (`let x: T = …`) is not admitted (P6 amendment M18).
 

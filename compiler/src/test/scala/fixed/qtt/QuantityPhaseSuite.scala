@@ -27,6 +27,12 @@ class QuantityPhaseSuite extends munit.FunSuite:
     assertEquals(unused(code), List(code.indexOf("z:")))
     assertEquals(unused(code.replace("k(1, z)", "k(z, 1)")), Nil)
 
+  test("Rule 5.11: an ascribed callee and an ascribed let-bound lambda are counted as the plain ones"):
+    val code = "fn k(x: i64, _y: i64) -> i64 = x\nfn c(z: i64) -> i64 = (k is (i64, i64) -> i64)(1, z)\n"
+    assertEquals(unused(code), List(code.indexOf("z:")), "the callee's 0 parameter")
+    val lambda = "fn f(y: i64) -> i64 with Overflow =\n    let _g = ((x: i64) -> x + y) is i64 -> i64\n    1\n"
+    assertEquals(unused(lambda), List(lambda.indexOf("y:")), "the unused closure's capture")
+
   test("Rule Q5.2 and §9: a parameter a recursive local fn only passes to itself is unused"):
     val code =
       "fn f(n: i64) -> i64 with Diverge + Overflow =\n    fn go(i: i64, a: i64) -> i64 with Diverge + Overflow =\n" +

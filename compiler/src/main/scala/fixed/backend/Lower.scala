@@ -281,9 +281,9 @@ final class Lower(
   /** The function and the arguments of call `t`; a pipe passes its left side first. */
   private def callParts(t: Trees.Apply | Trees.Pipe): (Tree, List[Tree]) =
     t match
-      case Trees.Apply(fn, args, _)                     => (fn, args)
-      case Trees.Pipe(lhs, Trees.Apply(fn, args, _), _) => (fn, lhs :: args)
-      case Trees.Pipe(lhs, fn, _)                       => (fn, List(lhs))
+      case Trees.Apply(fn, args, _)                     => (Trees.bare(fn), args)
+      case Trees.Pipe(lhs, Trees.Apply(fn, args, _), _) => (Trees.bare(fn), lhs :: args)
+      case Trees.Pipe(lhs, fn, _)                       => (Trees.bare(fn), List(lhs))
 
   /** A list literal: `Cons` cells built from the last element back, ending in the static `Nil`. */
   private def listOf(elems: List[Atom], listType: Type, t: Tree)(k: K): Expr =

@@ -167,7 +167,7 @@ private[prover] object PropBody:
     * or the prelude's `compare` of two integers (`Less` where the first is less, as the code runs it).
     */
   private def ordered(e: Tree, v: String, env: Env): Either[String, Formula] =
-    e match
+    Trees.bare(e) match
       case Trees.Block(List(only), _) => ordered(only, v, env)
       case i: Trees.IfExpr            =>
         ifElse(i, env)(ordered(_, v, env))(choice)
@@ -292,7 +292,7 @@ private[prover] object PropBody:
     case Trees.Ident(n, _) => s"`$n` is outside the fragment"
     case _                 => s"${e.getClass.getSimpleName} is outside the fragment"
 
-  private def isBool(e: Tree, env: Env): Boolean = e match
+  private def isBool(e: Tree, env: Env): Boolean = Trees.bare(e) match
     case _: Trees.BoolLit | _: Trees.Implies => true
     case Trees.Ident(n, _)                   => env.conds.contains(n) || sortOf(n, env).contains(VarType.Bool)
     case Trees.UnaryOp(op, _, _)             => op == Trees.UnaryOperator.Not
@@ -309,13 +309,19 @@ private[prover] object PropBody:
 
   /** The sort of `e` when it is a data or opaque value: compared only through an uninterpreted predicate. */
   private def abstractSort(e: Tree, env: Env): Option[Sort] =
-    val sort = e match
+    val sort = Trees.bare(e) match
       case Trees.Ident(n, _) => sortOf(n, env)
       case _                 => env.sortOfTree(e)
     sort.filter {
       case _: VarType => false
       case _          => true
     }
+
+  /** The function a plain call names, through an ascription: `f` in `f(x)` and in `(f is A -> B)(x)`. */
+  private object Callee:
+    def unapply(f: Tree): Option[String] = Trees.bare(f) match
+      case Trees.Ident(fn, _) => Some(fn)
+      case _                  => None
 
   /** A call: a plain, member or static call ([[uninterpreted]]). */
   private object Call:
@@ -327,7 +333,7 @@ private[prover] object PropBody:
     * uninterpreted terms. A `match`'s or a call's type is the one the typer recorded; a call's range is set apart
     * ([[declaredRange]], Rule P4.2).
     */
-  private def intType(e: Tree, env: Env): Either[String, Option[VarType]] = e match
+  private def intType(e: Tree, env: Env): Either[String, Option[VarType]] = Trees.bare(e) match
     case Trees.Ident(n, _) if env.nums.contains(n) => Right(Some(env.nums(n).t))
     case Trees.Ident(n, _)                         =>
       sortOf(n, env) match
@@ -361,7 +367,7 @@ private[prover] object PropBody:
     def join(a: Tree, b: Tree)(value: (Formula, Formula) => Formula) =
       for x <- cond(a, env); y <- cond(b, env) yield value(x, y)
 
-    e match
+    Trees.bare(e) match
       case Trees.BoolLit(b, _) => Right(Formula.Lit(b))
       case Trees.Ident(n, _)   =>
         env.conds.get(n) match
@@ -373,11 +379,11 @@ private[prover] object PropBody:
         join(a, b)((p, q) => if op == B.Eq then Formula.Iff(p, q) else Formula.Not(Formula.Iff(p, q)))
       case Trees.BinOp(op, a, b, _) if comparison.contains(op) && List(a, b).exists(isFloat(_, env)) =>
         Left("a comparison of floats: the compiler's or the program's members, which the prover does not model")
-      case Trees.BinOp(op, a, b, _) if comparison.contains(op) => compare(op, a, b, env)
-      case m: Trees.MatchExpr                                  => PropMatch.cond(m, env)()
-      case Folded(a, b, cases) if preludeOrdering(e, env)      => folded(a, b, cases, env)
-      case Trees.Block(List(only), _)                          => cond(only, env)
-      case i: Trees.IfExpr                                     =>
+      case Trees.BinOp(op, a, b, _) if comparison.contains(op)        => compare(op, a, b, env)
+      case m: Trees.MatchExpr                                         => PropMatch.cond(m, env)()
+      case Folded(a, b, cases) if preludeOrdering(Trees.bare(e), env) => folded(a, b, cases, env)
+      case Trees.Block(List(only), _)                                 => cond(only, env)
+      case i: Trees.IfExpr                                            =>
         ifElse(i, env)(cond(_, env))(choice)
       case Call(app) => uninterpreted(app, env).map(v => Formula.Cmp(CmpOp.Eq, v, Term.Const(1)))
       case _         => Left(outside(e))
@@ -442,7 +448,8 @@ private[prover] object PropBody:
       case _                =>
         if env.conds.contains(n) then Left(outside(e))
         else Either.cond(sortOf(n, env).isDefined, Term.Var(n), outside(e))
-    leaf(e)(named).getOrElse(e match
+    val b = Trees.bare(e)
+    leaf(b)(named).getOrElse(b match
       case Call(app) => uninterpreted(app, env)
       case _         => Left(outside(e)))
 
@@ -465,7 +472,7 @@ private[prover] object PropBody:
       case Some(Sort.Data(d)) => Left(s"a call that returns a value of $d is outside the fragment")
       case _                  =>
         e match
-          case Trees.Apply(Trees.Ident(fn, _), args, _) =>
+          case Trees.Apply(Callee(fn), args, _) =>
             for xs <- Prover.all(args.map(raw(_, env))) yield Term.App(fn, xs, declaredRange(e, env))
           case Trees.MethodCall(receiver, method, args, _) =>
             for
@@ -499,7 +506,7 @@ private[prover] object PropBody:
     */
   private def declaredRange(e: Tree, env: Env): Option[VarType] =
     val callee = e match
-      case Trees.Apply(Trees.Ident(fn, _), _, _) =>
+      case Trees.Apply(Callee(fn), _, _) =>
         env.unit.symbols.scopeFor(prelude = false).get(fn).filter(env.unit.symbols(_).kind == SymKind.Fn)
       case m: Trees.MethodCall => env.unit.resolutionOf(m).collect { case Resolution.CapMember(_, member) => member }
       case _                   => None
@@ -520,7 +527,7 @@ private[prover] object PropBody:
       yield
         val v = f(x, y)
         Obligation.constant(v).fold(v)(Term.Const(_))
-    e match
+    Trees.bare(e) match
       case IntLiteral(v)                             => literal(v, t)
       case Trees.Ident(n, _) if env.nums.contains(n) =>
         val local = env.nums(n)

@@ -23,7 +23,7 @@ object Guards:
   object Scrutinee:
     /** `scrutinee` of type `t`, read in `outer`. */
     def of(s: TyperState, scrutinee: Tree, t: Type)(using outer: Context): Scrutinee =
-      val root = scrutinee match
+      val root = Trees.bare(scrutinee) match
         case Trees.Ident(n, _) =>
           outer.lookup(n).filter(id => Set(SymKind.Local, SymKind.ValueParam)(s.symbols(id).kind))
         case _ => None

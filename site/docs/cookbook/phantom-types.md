@@ -16,7 +16,9 @@ field or member signature is inferred **phantom**. A phantom
 argument that nothing fixes (a `Door` built and never given a state)
 is `()`; it is erased either way. A parameter with a bound is not
 filled in: `T029` asks for a type to be given, which an ascription
-`e is T` does (`spec/type_system.md` Rule 5.11). Transitions are
+`e is T` does (`spec/type_system.md` Rule 5.11). The ascription
+generates no code, and the compiler reads `e` through it: an ascribed
+function is called as the function itself. Transitions are
 functions between the phantom instantiations. The invalid ones do not
 exist, so they cannot be called:
 
