@@ -2206,6 +2206,16 @@ both modes.
   `Numeric` must write the six `checked…` members or is `T010`, because the backend
   compiles no default body for them (stdlib §4.9 says so).
 
+### Built (2026-12-08, commit `12cc880`): `Totality.scala` split
+
+No change of behaviour. Verified by the coordinator: `sbt check test` 1087 tests, 1073 pass,
+0 fail, 14 skipped; CodeScene 10 on both files.
+
+- `typer/Totality.scala` 994 lines to 761 (the graph: nodes, edges, the walk); the report,
+  the descent measure and the hint of `T027` to `TotalityReport.scala` (265 lines), moved
+  as they were (the builder's diff of the moved ranges is empty). `Node`, `Code` and
+  `Edge` go from `private` to `private[typer]`, because the report reads them.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
