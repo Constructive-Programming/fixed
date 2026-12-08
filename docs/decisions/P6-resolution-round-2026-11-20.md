@@ -2242,7 +2242,7 @@ same in both modes.
   `Numeric`. *Fault left, queued:* the block must write the six `checked…` members or is
   `T010`.
 - Noted: `backend/Lower.scala` (889 lines) and `ParserSuite.scala` (838) crossed 800 lines
-  in this round; queued for a split.
+  in this round; split in `61b27c0`.
 
 ### Built (2026-12-08, commit `0421d74`): default bodies of `Numeric`'s `checked…` members
 
@@ -2263,6 +2263,34 @@ modes.
   the primitive; division by zero and an overflow are `none`; a `checkedSub` the block
   writes wins beside five defaults; and the builder's untested shape, a type that reaches
   `Numeric` through `cap Bar extends Numeric` with `M satisfies Bar`, runs the defaults.
+
+### Built (2026-12-08, commit `61b27c0`): `Lower.scala` and `ParserSuite.scala` split
+
+No change of behaviour. Verified by the coordinator: `sbt check test` 1090 tests, 1076 pass,
+0 fail, 14 skipped; CodeScene 10 on `Lower`, `Operators` and `ParserSuite`
+(`ParserTriageSuite` holds no function to score).
+
+- `backend/Lower.scala` 889 lines to 784: the operators and the integer literal to the
+  trait `Operators` (118 lines), mixed in as `Arith` is; three entry points go from
+  `private` to `private[backend]`. `ParserSuite.scala` 838 to 690: the six triage tests to
+  `ParserTriageSuite` (155). The moved lines match the originals.
+
+### Open after the round of 2026-12-08 (the builder's list, checked against the records above)
+
+Queued: a `match` with a guard is `B005` as a whole (Rule M5.6 is specified, typed and
+proved); a refutable variant pattern in a `let` is `B005`; a `Parsed` pattern on a value
+that the program's own `Result` type represents is `B005`; the quantity phase counts the
+binders of an or-pattern's left alternative only (safe while `E095` holds); a call through
+an anonymous bound reaches every body of the member (a false `T027` for a program's `add`
+that calls a `sum(a: is Numeric)` only primitives reach).
+
+Not queued: the gap of the recursion check through a data type's own type parameter
+(pinned as accepted; a later item for the owner); a generic nested function used as a
+value is `B005`; a float literal at a program's `Numeric` type is `B005` until `fromF64`
+exists; `Ranges.scala` (949 lines), `EmitSuite`, `PropsSuite`, `EmitLLVM` and `Generated`
+are over 800 lines. Never run: nested variant patterns in the GPU modes; a program's
+`Numeric` type stored as an immediate, and a generic one; the quantity of an ascribed
+argument; an ascribed `compare` body in the prover.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
