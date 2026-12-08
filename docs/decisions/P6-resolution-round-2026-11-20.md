@@ -2380,6 +2380,21 @@ modes (one `W021` for an unused binder of two alternatives, one for an inner `le
 for a used one); `sbt check test` 1099 tests, 1085 pass, 0 fail, 14 skipped; CodeScene 10
 on `QuantityPhase` and `QuantityPhaseSuite`.
 
+### Built (2026-12-08, commit `e242f54`): an anonymous bound's node is per instantiation (pinned)
+
+No compiler change. The open list named a false `T027` for a program type's `add` that
+calls a `sum(a: is Numeric)` only primitives reach; it was out of date: the namer makes an
+anonymous bound of a top-level function a type parameter (Rule 5.1.1), so its calls take
+the node per instantiation since `bb34983`. A test pins it with an argument that is no
+part of `self` (`sum(7 is u8)`), and Rule 7.4.h, plan row 24 and the recursion-schemes page
+say so. Verified by the coordinator: a program whose `M.add` calls `sq(7 is u8)` runs in
+both modes and prints the right sums; with `sq(self)` it is `T027`; `sbt check test
+docs/tlSite` 1100 tests, 1086 pass, 0 fail, 14 skipped; CodeScene 10 on `TotalitySuite`.
+
+- Open: a nested function with a bound is not a node per instantiation (a likely false
+  `T027`; queued as item 40); a bound inside a function-typed parameter reaches every body
+  (sound, coarse; not queued).
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
