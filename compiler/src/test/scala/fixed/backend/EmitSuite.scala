@@ -954,11 +954,6 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val ds = lowered("float_literal", src).fold(identity, _ => fail("lowered"))
     assertEquals(ds.map(d => (d.code, d.span.start)), List((DiagCode.B005, src.indexOf("0.5)"))))
 
-  test("a literal in a `let` pattern is B005, not a binding that ignores it"):
-    val src = "fn f(p: (u64, u64)) -> u64 =\n    let (0, b) = p\n    b\nfn main() -> u64 = f((7, 3))\n"
-    val ds = lowered("let_literal", src).fold(identity, _ => fail("lowered"))
-    assertEquals(ds.map(_.code), List(DiagCode.B005))
-
   test("a reference beyond the reference map is B005, not a leak (4.1.M2)"):
     List(wide(bits + 1) -> "wide_over", captures(bits - Layout.closureCode + 1) -> "captures_over").foreach {
       (src, name) =>

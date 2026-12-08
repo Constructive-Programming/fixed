@@ -225,6 +225,30 @@ object Patterns:
         (named.fold(withKnown)(scope => withKnown.copy(facts = (eq -> scope) :: withKnown.facts)), None)
       case _ => (withKnown, None)
 
+  /** Rule M4.3: `E090` where `let`'s pattern `pat` is refutable at a value of type `t`, a value it does not match left
+    * uncovered by the pattern matrix of its one row, as for a `match` of one case. A number's other values show as
+    * `_`, so a literal is named.
+    */
+  def irrefutable(s: TyperState, pat: Tree, t: Type)(using Context): TyperState =
+    val literal = Trees.subtrees(pat).collectFirst { case Trees.LiteralPat(l, _) => l }
+    uncovered(s, List(List(pat)), List(t), pat.span).fold(s) { w =>
+      val why = literal.fold("")(l => s", as its literal ${shown(l)} matches one value only")
+      s.error(
+        DiagCode.E090,
+        pat.span,
+        s"refutable pattern in let binding: it does not match ${w.head}$why; use `match`"
+      )
+    }
+
+  /** Literal `l` as written. */
+  private def shown(l: Tree): String =
+    l match
+      case Trees.IntLit(v, _)    => v.toString
+      case Trees.StringLit(v, _) => s"\"$v\""
+      case Trees.CharLit(v, _)   => s"'$v'"
+      case Trees.BoolLit(v, _)   => v.toString
+      case _                     => "here"
+
   /** Rule M6.1 by the pattern matrix (Maranget 2008) over §6.1's table: `bool`, `()`, tuples and data
     * types have finitely many constructors; any other type is covered only by `_` or a binder; a type
     * not known here (a variable, a bound no variant pattern names, `!`) counts as covered. Cases with a guard do not count.

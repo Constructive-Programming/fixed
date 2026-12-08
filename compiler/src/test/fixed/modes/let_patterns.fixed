@@ -1,0 +1,28 @@
+use std.io.Console
+
+// Irrefutable patterns in `let` (spec/pattern_matching.md Rules M4.2, M4.3): a binder, `_`, a tuple of
+// irrefutable patterns, the variant of a type with one variant, a struct pattern, nested.
+
+data W:
+    W(a: u64, b: (u64, String))
+
+data P(w: W, n: u64)
+
+fn sum(p: P) -> u64 with Overflow =
+    let P { w: W.W(a, (b, _)), n } = p
+    let (x, (y, _z)) = (a, (b, n))
+    x + y + n
+
+fn swap(t: (String, (u64, bool))) -> (bool, String) =
+    let (s, (_, flag)) = t
+    (flag, s)
+
+fn generic(t: (A, B)) -> B =
+    let (_, b) = t
+    b
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(sum(P.P(W.W(1, (2, "x")), 3)).show())
+    let (f, s) = swap(("hi", (4, true)))
+    Console.printLine(s.concat(f.show()))
+    Console.printLine(generic((1, "two")))

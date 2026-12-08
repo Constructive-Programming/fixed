@@ -625,10 +625,13 @@ object Typer:
   private def typedLet(s: TyperState, let: Trees.LetExpr)(using ctx: Context): (TyperState, Context) =
     val (s1, t) = typedExpr(s, let.init, Proto.Wildcard)
     val (s2, ctx1) = Patterns.bind(s1, let.pattern, t)
+
+    /** A pattern the typer has refused is not also `E090`. */
+    val s3 = if s2.errors > s1.errors then s2 else Patterns.irrefutable(s2, let.pattern, t)
     val bound = let.pattern match
       case Trees.BinderPat(name, _) => ctx1.lookup(name)
       case _                        => None
-    (Ranges.let(s2, let.init, bound), ctx1)
+    (Ranges.let(s3, let.init, bound), ctx1)
 
   /** A `fn` body against its declared return type, its parameters and type variables in scope. */
   def typedFnBody(s: TyperState, id: SymbolId, fn: Trees.FnLike)(using ctx: Context): TyperState =

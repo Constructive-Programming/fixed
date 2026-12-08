@@ -4,6 +4,8 @@
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
 **Last revised:** 2026-12-08
 
+**Changes from v0.3.5, fifth part.** Rule M4.3: `E090` is built, by the pattern matrix of Rule M6.1 on the `let`'s one pattern; its message names a value the pattern does not match; Rule M4.2 says that a variant or struct pattern with a refutable field pattern is refutable (coordinator's queue, item 33).
+
 **Changes from v0.3.5, fourth part.** §5.7: the guard of an or-pattern is evaluated once, under the binders of the first alternative that matches; when it is false the match goes on with the next case, not with the case's later alternatives; Rule M5.5.a's "one case per alternative" is for a case without a guard. Guards are built in the backend (coordinator's queue, item 32).
 
 **Changes from v0.3.5, third part.** Rule M6.1: a variant pattern below the top of a case, on a value typed only by bounds, is checked for its cases as at the top; variant patterns of two data types at one such place are `E097`; Rule M5.5.a (`E095`) is built (coordinator's queue, item 24).
@@ -156,11 +158,11 @@ Every pattern has a **pattern type** equal to the scrutinee position's type. The
 - Wildcard `_` — irrefutable.
 - Binder — irrefutable (the binder binds whatever value is matched).
 - Literal pattern — refutable.
-- Variant pattern — refutable iff the type has more than one variant.
+- Variant pattern — refutable iff the type has more than one variant or one of its field patterns is refutable.
 - Tuple pattern — irrefutable iff every element pattern is irrefutable.
-- Struct-destructure pattern — irrefutable (single-variant data, all fields named).
+- Struct-destructure pattern (single-variant data, every field named or `..`) — irrefutable iff every field pattern is irrefutable.
 
-**Rule M4.3 (Irrefutability obligation in `let`).** A `let Pat = Expr` binding requires `Pat` to be irrefutable. Refutable patterns in `let` are a compile error: `error[E090]: refutable pattern in let binding`. To handle refutable bindings, use `match`.
+**Rule M4.3 (Irrefutability obligation in `let`).** A `let Pat = Expr` binding requires `Pat` to be irrefutable. Refutable patterns in `let` are a compile error: `error[E090]: refutable pattern in let binding`, which names a value the pattern does not match, found as for a `match` of one case (Rule M6.1; on a value typed only by bounds, the data type its variant patterns name). To handle refutable bindings, use `match`.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 40.
 
