@@ -2346,6 +2346,28 @@ the result of a nested function); `sbt check test` 1095 tests, 1081 pass, 0 fail
   (`p <- m`) passes the typer and ends as `B005`; it is to be `E090` too. Queued as
   item 39, with `E097` for a `let` that names two data types at one place.
 
+### Built (2026-12-08, commit `73d358d`): a `Parsed` pattern on the program's own `Result` type
+
+Where a program declares its own data type that satisfies `Result`, that type represents
+every value typed `is Result of (E, A)`, and a `Parsed.Ok(v)` pattern on such a value was
+`B005` (Rule S4.9.d called it a limit of the slice). It now runs: the pattern is read as
+the variant of the representing type that implements the same constructor requirement
+(`Ok as ok`, `Good as ok`). Nothing that ran is refused. Verified by the coordinator: own
+probes in both modes with a type whose variants are in the other order and have other
+names (top of a `match` with a guard and a nested `ParseError` variant, two fields typed
+by the bound in one pattern with an or-pattern, a parameter typed by the anonymous bound
+and by a named one, values built by `i8.parse` and by the program's constructors, the
+program's own patterns, `fold`); the refusals (`E097` for patterns of both types on one
+value, `T020` for a missing case, `E090` in a `let`); `sbt check test` 1097 tests, 1083
+pass, 0 fail, 14 skipped; CodeScene 10 on `Cases`, `Lower`, `Symbols`, `TextSuite`.
+
+- `SymbolTable.counterparts` pairs the variants of the two types. It holds only where one
+  capability pairs every variant of each type with one of the other at equal field
+  counts, and every capability that pairs them pairs them alike; otherwise the match
+  stays `B005` (pinned for a type with a variant that implements no requirement).
+- Open: a struct pattern is not read across types; the prover's view of a `Parsed`
+  pattern on such a value has no test.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
