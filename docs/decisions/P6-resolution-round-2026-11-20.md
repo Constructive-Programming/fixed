@@ -2465,6 +2465,40 @@ The specification names `T002` at the guard, `spec/reports.md` retires `E094` as
 `T013`, and a test pins the diagnostic. No compiler change. `sbt check test docs/tlSite`
 1105 tests, 1091 pass, 0 fail, 14 skipped; CodeScene 10 on `TyperSuite`.
 
+### Built (2026-12-08, commits `37fe7d0` and `73fa626`): a nested function per instantiation; a looping default refused; `E086`
+
+- **A false `T027`, fixed.** A nested function with a bound, declared in a type's body, was
+  one node for every instantiation: `M.add` declaring `fn h(a: is Numeric)` and calling
+  `h(7 is u8)` was "`M.add` and `h` call each other". A nested function is now a node per
+  instantiation as a top-level one is (Rule 7.4.h); `h(self)` and `h` used as a value stay
+  `T027`. The existing test of top-level functions is made precise (`twice(7 is u8)`).
+- **A loop that was accepted, fixed (soundness).** A capability's default body that
+  declares `fn h(a: is C) = a.foo()` and calls `h(M.M(0))`, with `M satisfies C` taking the
+  default, passed the check and never ended at run time. The cycle is made of the type's
+  copy of the default and an instance of the nested function; it is now `T027`, reported
+  once. It refuses only a program that never ends.
+- Verified by the coordinator: `M.add` with a nested `h` at an anonymous and at a named
+  bound runs in both modes; both with `h(self)` are `T027`; a default with a nested
+  function that calls another member runs for two satisfying types, one of which gives
+  its own body; a nested generic function that recurses on a list, one that calls its
+  enclosing function on a smaller list, and one called at two types of a bound run in
+  both modes; the looping default is `T027`. `sbt check test docs/tlSite` 1106 tests, 1092
+  pass, 0 fail, 14 skipped; CodeScene 10 on `Totality` and `TotalitySuite`.
+- **`E086`.** `E097` named two things. It stays the code of variant patterns of two data
+  types at one place (built); a clause that names an alias of several effects (Rule
+  E4.5.c.1, not built) is `E086`. Specification and plan only.
+- **Item 41, closed without a change.** A struct pattern of one type on a value another
+  type represents cannot reach the backend: on a parameter typed by a bound a struct
+  pattern is `T002`; a field or result typed by a bound other than `Result` is `B005` as a
+  value; the types that represent `Result` have two variants, where a struct pattern
+  needs one.
+- **Open with the owner.** The `fip` check (E17): a survey shows that to count every
+  `dup` and `drop` would refuse the canonical examples, because a field read is
+  duplicated and then released when its cell is reused; the choice put to the owner is to
+  move such fields first and to enforce after. A struct pattern that names a field twice
+  (E18): `One { a: 3, a: 1, t: _ }` matches a value whose `a` is 3, and three more forms
+  run today; to refuse them is the owner's choice.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
