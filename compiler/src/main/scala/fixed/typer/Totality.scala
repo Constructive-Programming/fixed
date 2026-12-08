@@ -33,11 +33,12 @@ import fixed.util.{Diagnostic, Span}
 object Totality:
 
   /** A function's node; a generic function's also at an instantiation of its type parameters (`at`), for the calls that
-    * give each a closed type (Rule 7.4.h): its calls through a bound then reach the one body each type gives.
+    * give each a closed type (Rule 7.4.h): its calls through a bound then reach the one body each type gives. A nested
+    * function in a type's body is a `Body` of the type, its instantiations too.
     */
   private[typer] enum Node:
     case Fn(id: SymbolId, at: Map[SymbolId, Type] = Map.empty)
-    case Body(head: Type, member: SymbolId)
+    case Body(head: Type, member: SymbolId, at: Map[SymbolId, Type] = Map.empty)
     case Default(member: SymbolId)
 
   /** A function's code: its node, the name the diagnostic shows, its declaration, and whether it is
@@ -59,15 +60,16 @@ object Totality:
     /** The types its type parameters stand for: an instantiation's, else none. */
     def at: Map[SymbolId, Type] =
       node match
-        case Node.Fn(_, at) => at
-        case _              => Map.empty
+        case Node.Fn(_, at)      => at
+        case Node.Body(_, _, at) => at
+        case _                   => Map.empty
 
     /** The symbol whose signature gives its row. */
     def sig: SymbolId =
       node match
-        case Node.Fn(id, _)  => id
-        case Node.Body(_, m) => m
-        case Node.Default(m) => m
+        case Node.Fn(id, _)     => id
+        case Node.Body(_, m, _) => m
+        case Node.Default(m)    => m
 
   /** What a local name holds: parameter `i` of the function being walked, or a strict sub-value of
     * it (a variable a pattern binds inside a `match` on one of those), or anything else.
@@ -173,11 +175,20 @@ object Totality:
     /** The type whose body `c` is, if `c` is a copy [[inherit]] made: a type's body with a capability as its `self`. */
     private def copied(c: Code): Option[Type] =
       c.node match
-        case Node.Body(head, _) if c.self.isDefined => Some(head)
-        case _                                      => None
+        case Node.Body(head, _, _) if c.self.isDefined => Some(head)
+        case _                                         => None
 
     def walkCode(c: Code): Unit =
-      c.fn.body.foreach(walk(_, c, arguments(c), Map.empty))
+      val (env, nested) = scopes.getOrElse(c.node, (Map.empty, Map.empty))
+      c.fn.body.foreach(walk(_, c, env ++ arguments(c), nested))
+
+    /** What a nested function's body sees of its enclosing one, by its node and its instantiations': the enclosing
+      * function's names, captured, and the nested functions in scope.
+      */
+    private val scopes = mutable.Map.empty[Node, (Env, Map[String, Node])]
+
+    /** The nested functions. */
+    private val nestedFns = mutable.Set.empty[SymbolId]
 
     /** The calls of a member through a bound, each adding its edges once every call has been walked
       * ([[throughBounds]]).
@@ -191,7 +202,7 @@ object Totality:
 
     /** The type parameters of the named functions' parameter types: those whose instances [[bind]] follows. */
     private lazy val followed: Set[SymbolId] =
-      codes.toList.collect { case Code(Node.Fn(id, _), _, _, _, _) => id }.distinct.flatMap(f =>
+      (codes.toList.collect { case Code(Node.Fn(id, _), _, _, _, _) => id } ++ nestedFns).distinct.flatMap(f =>
         Members.paramTypes(symbols(f).info).flatMap(typeParams)
       ).toSet
 
@@ -243,37 +254,48 @@ object Totality:
       * if each has one, of at most [[depth]] levels, and `f` has fewer than [[widest]] instantiations already: the
       * instantiations of a polymorphic recursion end there, at the node for every caller.
       */
-    private def instantiation(f: SymbolId, args: List[Tree], from: Code): Option[Map[SymbolId, Type]] =
+    private def instantiation(f: SymbolId, args: List[Tree], from: Code, base: Node): Option[Map[SymbolId, Type]] =
       val ps = Members.paramTypes(symbols(f).info)
       val found =
         ps.zipWithIndex.flatMap((p, j) => args.lift(j).flatMap(typeAt(from, _)).toList.flatMap(matching(p, _)))
           .groupMap(_._1)(_._2).view.mapValues(_.distinct).toMap
       val qs = ps.flatMap(typeParams).distinct
       val one = (q: SymbolId) => found.get(q).collect { case List(t) if closed(t) && levels(t) <= depth => t }
-      Option.when(qs.nonEmpty && qs.forall(one(_).isDefined) && generic(f).exists(_ => instantiations(f) < widest))(
+      Option.when(qs.nonEmpty && qs.forall(one(_).isDefined) && made(base) && instantiations(f) < widest)(
         qs.map(q => q -> one(q).get).toMap
       )
 
-    /** The node of `f` at `at`, its code made and queued to walk the first time. */
-    private def instance(f: SymbolId, at: Map[SymbolId, Type]): Node =
-      val node = Node.Fn(f, at)
-      if !codes.exists(_.node == node) then
-        generic(f).foreach { c =>
+    /** The node of the function whose node for every caller is `base`, at `own`, its code made and queued to walk the
+      * first time.
+      */
+    private def instance(base: Node, own: Map[SymbolId, Type]): Node =
+      val node = base match
+        case Node.Fn(f, at)      => Node.Fn(f, at ++ own)
+        case Node.Body(h, m, at) => Node.Body(h, m, at ++ own)
+        case other               => other
+      if !made(node) then
+        codes.find(_.node == base).foreach { c =>
           val made = c.copy(node = node)
           codes += made
+          scopes.get(base).foreach(scopes(node) = _)
           pending += made
         }
       node
 
-    /** The code of named function `f` for every caller. */
-    private def generic(f: SymbolId): Option[Code] = codes.find(_.node == Node.Fn(f))
+    /** Whether `n`'s code is made already. */
+    private def made(n: Node): Boolean = codes.exists(_.node == n)
 
-    private def instantiations(f: SymbolId): Int = codes.count {
-      case Code(Node.Fn(`f`, at), _, _, _, _) => at.nonEmpty
-      case _                                  => false
-    }
+    private def instantiations(f: SymbolId): Int = codes.count(c => c.sig == f && c.at.nonEmpty)
 
-    /** The top-level functions: only those are taken per instantiation, a nested one being walked in its scope. */
+    /** The function a call of `to` calls where `to` is its node for every caller: a top-level one, or a nested one. */
+    private def callee(to: Node): Option[SymbolId] =
+      to match
+        case Node.Fn(f, at) if at.isEmpty && topLevel(f) => Some(f)
+        case Node.Fn(f, _) if nestedFns(f)               => Some(f)
+        case Node.Body(_, f, _) if nestedFns(f)          => Some(f)
+        case _                                           => None
+
+    /** The top-level functions. */
     private val topLevel = mutable.Set.empty[SymbolId]
 
     /** The instantiations made but not walked yet. */
@@ -341,16 +363,12 @@ object Totality:
         table: Boolean = false,
         derived: Option[(Type, SymbolId)] = None
     ): Unit =
-      val target = to match
-        case Node.Fn(f, at) if call && at.isEmpty && topLevel(f) =>
-          instantiation(f, args, from).fold {
-            bind(f, args, from)
-            to
-          }(instance(f, _))
-        case Node.Fn(f, _) if call =>
+      val target = callee(to).filter(_ => call).fold(to) { f =>
+        instantiation(f, args, from, to).fold {
           bind(f, args, from)
           to
-        case _ => to
+        }(instance(to, _))
+      }
       val descent = args.zipWithIndex.flatMap((x, j) => strictOf(x, from, env, derived).map(j -> _)).toMap
       val same = args.map(Trees.bare).zipWithIndex.collect { case (Trees.Ident(n, _), j) =>
         env.get(n).map(j -> _)
@@ -549,9 +567,9 @@ object Totality:
     private def static(c: Code, qualifier: String, method: String): Option[Node] =
       val ownName = copied(c).isDefined && c.self.exists(symbols.scopeFor(c.prelude).get(qualifier).contains)
       val head = (qualifier, c.node) match
-        case ("Self", Node.Body(h, _))       => Some(h)
-        case (_, Node.Body(h, _)) if ownName => Some(h)
-        case _                               => dataType(symbols.scopeFor(c.prelude), qualifier)
+        case ("Self", Node.Body(h, _, _))       => Some(h)
+        case (_, Node.Body(h, _, _)) if ownName => Some(h)
+        case _                                  => dataType(symbols.scopeFor(c.prelude), qualifier)
       head.flatMap { h =>
         Members.statics(
           s,
@@ -583,13 +601,13 @@ object Totality:
     /** The types that write a body for `member`. */
     private def bodiesOf(member: SymbolId): List[Type] =
       val id = s.members.identity(member)
-      codes.toList.collect { case Code(Node.Body(h, `id`), _, _, _, _) => h }
+      codes.toList.collect { case Code(Node.Body(h, `id`, _), _, _, _, _) => h }
 
     /** The members named `name` that a call the typer left unresolved may be: a derived one, or one with a body. */
     private def membersNamed(name: String): List[SymbolId] =
       derivedNamed(name) ++ codes.toList.collect {
-        case Code(Node.Body(_, m), _, _, _, _) if symbols(m).name == name => m
-        case Code(Node.Default(m), _, _, _, _) if symbols(m).name == name => m
+        case Code(Node.Body(_, m, _), _, _, _, _) if symbols(m).name == name => m
+        case Code(Node.Default(m), _, _, _, _) if symbols(m).name == name    => m
       }.filter(m => symbols(m).kind != SymKind.Fn)
 
     /** The derived members (`show`, `eq` and the order's) named among `names`. */
@@ -746,19 +764,22 @@ object Totality:
               case Some(Resolution.NestedFn(id)) =>
                 /** In a type's body, written or a copy of a default it runs, the nested function is the type's too. */
                 val node = c.node match
-                  case Node.Body(head, _) => Node.Body(head, id)
-                  case _                  => Node.Fn(id, c.at)
+                  case Node.Body(head, _, _) => Node.Body(head, id, c.at)
+                  case _                     => Node.Fn(id, c.at)
                 val inner = Code(node, f.name, f, c.prelude, c.self)
                 val (e1, n1) = (e - f.name, n + (f.name -> inner.node))
+                nestedFns += id
                 edge(c, inner.node, f.span, Nil, e, call = false)
 
-                /** Once: a nested function is walked once for each function that runs it. */
-                if !codes.exists(_.node == inner.node) then
+                /** Once: a nested function is walked once for each function that runs it, and once for each
+                  * instantiation its calls make (Rule 7.4.h), as a top-level one.
+                  */
+                if !made(inner.node) then
                   codes += inner
 
                   /** The enclosing function's parameters are plain captures here. */
-                  val captured = e1.view.mapValues(_ => Origin.Local).toMap
-                  f.body.foreach(walk(_, inner, captured ++ arguments(inner), n1))
+                  scopes(inner.node) = (e1.view.mapValues(_ => Origin.Local).toMap, n1)
+                  walkCode(inner)
                 (e1, n1)
               case _ => (e, n)
           case other =>
@@ -767,4 +788,9 @@ object Totality:
       }
 
     /** The cycles of the graph and their diagnostics ([[TotalityReport]]). */
-    def report: List[Diagnostic] = TotalityReport(s, codes.toList, edges, copied).report
+    def report: List[Diagnostic] = TotalityReport(s, codes.toList, edges, inherited).report
+
+    /** The type whose body `c` is, if [[inherit]] copied it: not an instantiation of a nested function there, which
+      * the default it is copied from need not reach, so that a cycle through it is the type's.
+      */
+    private def inherited(c: Code): Option[Type] = copied(c).filterNot(_ => nestedFns(c.sig) && c.at.nonEmpty)

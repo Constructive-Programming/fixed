@@ -256,7 +256,9 @@ class TotalitySuite extends munit.FunSuite:
     val twice = "fn twice(a: T is Numeric) -> T with Arithmetic = a + a\n"
     val add = "fn add(other: M) -> M = self"
     val sub = numeric.replace("fn sub(other: M) -> M = self", "fn sub(other: M) -> M with Arithmetic = twice(self)")
-    accepted(sub.replace(add, "fn add(other: M) -> M with Arithmetic = M.M(twice(self.n))") + twice)
+
+    /** `7 is u8` is no part of `self` (`self.n` would pass by descent): only the node at `u8` accepts it. */
+    accepted(sub.replace(add, "fn add(other: M) -> M with Arithmetic = M.M(twice(7 is u8))") + twice)
     val loop = numeric.replace(add, "fn add(other: M) -> M with Arithmetic = twice(self)") + twice
     assertEquals(rejected(loop).map(_.message), List("`M.add` and `twice` call each other"))
     val lit = "fn lit(a: T is Numeric) -> T with Arithmetic = a + 1\n"
@@ -280,6 +282,28 @@ class TotalitySuite extends munit.FunSuite:
     val mul =
       numeric.replace("fn mul(other: M) -> M = self", "fn mul(other: M) -> M with Arithmetic = M.M(twice(7 is u8))")
     accepted(mul + returned + "fn main() -> u8 with Arithmetic = twice(M.M(2))\n")
+
+  test("Rule 7.4.h: a nested function with a bound is a node per instantiation, as a top-level one"):
+    val add = "fn add(other: M) -> M = self"
+    val nested = (bound: String, arg: String) =>
+      numeric.replace(
+        add,
+        s"fn add(other: M) -> M with Arithmetic =\n        fn h(a: $bound) -> u8 with Arithmetic =\n" +
+          s"            let _b = a + a\n            1\n        M.M(h($arg))"
+      )
+    accepted(nested("is Numeric", "7 is u8"))
+    accepted(nested("T is Numeric", "7 is u8"))
+    assertEquals(rejected(nested("is Numeric", "self")).map(_.message), List("`M.add` and `h` call each other"))
+    assertEquals(rejected(nested("T is Numeric", "self")).map(_.message), List("`M.add` and `h` call each other"))
+
+    /** As a value, its type at the call is not known: every body of the member, as for a top-level function. */
+    val value = nested("is Numeric", "7 is u8").replace("M.M(h(7 is u8))", "let g = h\n        M.M(g(7 is u8))")
+    assertEquals(rejected(value).map(_.message), List("`M.add` and `h` call each other"))
+
+    /** In a default a type runs, the nested function runs at that type: a loop no copy of a default alone shows. */
+    val default = "cap C:\n    fn foo -> u8 =\n        fn h(a: is C) -> u8 = a.foo()\n        h(M.M(0))\n" +
+      "    fn bar -> u8 = 0\n\ndata M:\n    M(n: u8)\n\nM satisfies C:\n    fn bar -> u8 = 1\n"
+    assertEquals(rejected(default).map(_.message), List("`M.foo` and `h` call each other"))
 
   test("Rule 7.4.h: the types at a bound are followed through calls that wrap them or pass them round, and end"):
     val deep = list + "fn deep(x: T is Sz, n: L) -> u64 = match n:\n    L.C(_, t) => deep(Box.Box(x), t)\n" +
