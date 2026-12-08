@@ -15,7 +15,11 @@ through `self` at all (`T028`). A call through a bound, `x.sz()`
 with `x: T is Sz`, runs the body of each type that callers pass for
 `T`, through generic callers too: `W satisfies Sz: fn sz = size(self)`
 with `fn size(x: T is Sz) -> u64 = x.sz()` is `T027`, while
-`fn sz = size(self.w)` on a `W` field is fine. Where the type is not
+`fn sz = size(self.w)` on a `W` field is fine: a field read is a
+part of `self`, as a variable a pattern binds is. One helper used at
+several levels of your types, `bracket(self.body)` in one type's
+`show` and `bracket(self.first)` in another's, is fine too: each type
+the helper is called at is checked on its own. Where the type is not
 known (a function passed as a value), the call may run every body of
 the member. A call on a field whose type is the data type's own
 parameter is not followed yet: `Box.Box(self).sz()`, where `Box.sz`

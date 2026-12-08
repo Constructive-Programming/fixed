@@ -1,0 +1,80 @@
+use std.io.Console
+
+// Calls through a bound reach the body of the type each call passes, a generic function's node taken per
+// instantiation (spec/type_system.md Rule 7.4.h): one helper used at several levels of a program's types runs,
+// on a field read of `self` (a strict sub-value) or on a fresh value, and a recursive type through a helper.
+
+data Para:
+    Para(text: String)
+
+data Section:
+    Section(title: String, body: Para)
+
+data Doc:
+    Doc(name: String, first: Section)
+
+fn bracket(x: T is Show) -> String = "[".concat(x.show()).concat("]")
+
+Para satisfies Show:
+    fn show = self.text
+
+Section satisfies Show:
+    fn show = self.title.concat(bracket(self.body))
+
+Doc satisfies Show:
+    fn show = self.name.concat(bracket(self.first))
+
+cap Sz:
+    fn sz -> u64
+
+data K:
+    K(n: u64)
+
+data W:
+    W(k: K)
+
+data V:
+    V(w: W)
+
+fn size(x: T is Sz) -> u64 = x.sz()
+
+K satisfies Sz:
+    fn sz = self.n
+
+W satisfies Sz:
+    fn sz = size(self.k)
+
+V satisfies Sz:
+    fn sz = size(self.w)
+
+data A:
+    A(n: u64)
+
+data B:
+    B(n: u64)
+
+data C:
+    C(n: u64)
+
+A satisfies Show:
+    fn show = bracket(B.B(1))
+
+B satisfies Show:
+    fn show = bracket(C.C(2))
+
+C satisfies Show:
+    fn show = "c"
+
+data N:
+    N(v: u64, next: Maybe of N)
+
+N satisfies Sz:
+    fn sz = match self.next:
+        Maybe.Just(n) => size(n)
+        Maybe.Nothing => self.v
+
+fn main() -> () with Console =
+    Console.printLine(Doc.Doc("d", Section.Section("s", Para.Para("p"))).show())
+    Console.printLine(V.V(W.W(K.K(3))).sz().show())
+    Console.printLine(A.A(0).show())
+    Console.printLine(N.N(1, Maybe.Just(N.N(2, Maybe.Nothing))).sz().show())

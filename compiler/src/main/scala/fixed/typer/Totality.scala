@@ -32,8 +32,11 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   */
 object Totality:
 
+  /** A function's node; a generic function's also at an instantiation of its type parameters (`at`), for the calls that
+    * give each a closed type (Rule 7.4.h): its calls through a bound then reach the one body each type gives.
+    */
   private enum Node:
-    case Fn(id: SymbolId)
+    case Fn(id: SymbolId, at: Map[SymbolId, Type] = Map.empty)
     case Body(head: Type, member: SymbolId)
     case Default(member: SymbolId)
 
@@ -47,10 +50,16 @@ object Totality:
         case _: Trees.InstanceMethod => "self" :: fn.params.map(_.name)
         case _                       => fn.params.map(_.name)
 
+    /** The types its type parameters stand for: an instantiation's, else none. */
+    def at: Map[SymbolId, Type] =
+      node match
+        case Node.Fn(_, at) => at
+        case _              => Map.empty
+
     /** The symbol whose signature gives its row. */
     def sig: SymbolId =
       node match
-        case Node.Fn(id)     => id
+        case Node.Fn(id, _)  => id
         case Node.Body(_, m) => m
         case Node.Default(m) => m
 
@@ -94,6 +103,7 @@ object Totality:
       */
     val declared = graph.codes.toList
     declared.foreach(graph.walkCode)
+    graph.walkInstances()
     graph.throughBounds()
     graph.report
 
@@ -115,9 +125,10 @@ object Totality:
       val visible = symbols.scopeFor(prelude)
       items.foreach {
         case f: Trees.FnDecl if f.body.isDefined =>
-          visible.get(f.name).filter(symbols(_).kind == SymKind.Fn).foreach(id =>
+          visible.get(f.name).filter(symbols(_).kind == SymKind.Fn).foreach { id =>
             codes += Code(Node.Fn(id), f.name, f, prelude, None)
-          )
+            topLevel += id
+          }
         case Trees.SatisfiesDecl(typeName, Trees.CapRef(capName, _, _), methods, _) =>
           val head = dataType(visible, typeName).getOrElse(Type.PrimType(typeName))
           val caps = visible.get(capName).filter(symbols(_).kind == SymKind.Cap).toList
@@ -174,7 +185,7 @@ object Totality:
 
     /** The type parameters of the named functions' parameter types: those whose instances [[bind]] follows. */
     private lazy val followed: Set[SymbolId] =
-      codes.toList.collect { case Code(Node.Fn(id), _, _, _, _) => id }.flatMap(f =>
+      codes.toList.collect { case Code(Node.Fn(id, _), _, _, _, _) => id }.distinct.flatMap(f =>
         Members.paramTypes(symbols(f).info).flatMap(typeParams)
       ).toSet
 
@@ -209,14 +220,78 @@ object Totality:
         case _                  => false
 
     /** The instances of function `f`'s type parameters at a use of it with `args`. */
-    private def bind(f: SymbolId, args: List[Tree]): Unit =
+    private def bind(f: SymbolId, args: List[Tree], from: Code): Unit =
       Members.paramTypes(symbols(f).info).zipWithIndex.foreach { (p, j) =>
-        val found = args.lift(j).flatMap(s.typeOf).map(matching(p, _))
+        val found = args.lift(j).flatMap(typeAt(from, _)).map(matching(p, _))
         typeParams(p).foreach { q =>
           val at = found.map(_.collect { case (`q`, a) => a }.toSet).filter(_.nonEmpty)
           instances(q) = instances.getOrElse(q, Some(Set.empty)).zip(at).map(_ ++ _)
         }
       }
+
+    /** The type of `x` in `c`, with the types `c`'s instantiation gives its type parameters. */
+    private def typeAt(c: Code, x: Tree): Option[Type] =
+      s.typeOf(x).map(t => if c.at.isEmpty then t else t.substituted(c.at))
+
+    /** The closed type each type parameter of generic function `f` stands for at a call of it from `from` with `args`,
+      * if each has one, of at most [[depth]] levels, and `f` has fewer than [[widest]] instantiations already: the
+      * instantiations of a polymorphic recursion end there, at the node for every caller.
+      */
+    private def instantiation(f: SymbolId, args: List[Tree], from: Code): Option[Map[SymbolId, Type]] =
+      val ps = Members.paramTypes(symbols(f).info)
+      val found =
+        ps.zipWithIndex.flatMap((p, j) => args.lift(j).flatMap(typeAt(from, _)).toList.flatMap(matching(p, _)))
+          .groupMap(_._1)(_._2).view.mapValues(_.distinct).toMap
+      val qs = ps.flatMap(typeParams).distinct
+      val one = (q: SymbolId) => found.get(q).collect { case List(t) if closed(t) && levels(t) <= depth => t }
+      Option.when(qs.nonEmpty && qs.forall(one(_).isDefined) && generic(f).exists(_ => instantiations(f) < widest))(
+        qs.map(q => q -> one(q).get).toMap
+      )
+
+    /** The node of `f` at `at`, its code made and queued to walk the first time. */
+    private def instance(f: SymbolId, at: Map[SymbolId, Type]): Node =
+      val node = Node.Fn(f, at)
+      if !codes.exists(_.node == node) then
+        generic(f).foreach { c =>
+          val made = c.copy(node = node)
+          codes += made
+          pending += made
+        }
+      node
+
+    /** The code of named function `f` for every caller. */
+    private def generic(f: SymbolId): Option[Code] = codes.find(_.node == Node.Fn(f))
+
+    private def instantiations(f: SymbolId): Int = codes.count {
+      case Code(Node.Fn(`f`, at), _, _, _, _) => at.nonEmpty
+      case _                                  => false
+    }
+
+    /** The top-level functions: only those are taken per instantiation, a nested one being walked in its scope. */
+    private val topLevel = mutable.Set.empty[SymbolId]
+
+    /** The instantiations made but not walked yet. */
+    private val pending = mutable.Queue.empty[Code]
+
+    /** Walk the instantiations the calls make, and those their calls make. */
+    @annotation.tailrec
+    def walkInstances(): Unit =
+      if pending.nonEmpty then
+        walkCode(pending.dequeue())
+        walkInstances()
+
+    /** Whether `t` names no type parameter, unsolved variable or bound. */
+    private def closed(t: Type): Boolean =
+      t match
+        case Type.TypeRef(q, _) if symbols(q).kind == SymKind.TypeParam                      => false
+        case _: (Type.TypeVar | Type.AppliedVar | Type.IsBound | Type.CapRef | Type.CapType) => false
+        case Type.NeverType                                                                  => false
+        case _ => t.children.forall(closed)
+
+    private def levels(t: Type): Int = 1 + t.children.map(levels).maxOption.getOrElse(0)
+
+    /** The most levels of a type an instantiation takes, and the most instantiations of one function. */
+    private val (depth, widest) = (4, 32)
 
     /** The type each type parameter of parameter type `p` stands for in argument type `a`, where their shapes agree. */
     private def matching(p: Type, a: Type): List[(SymbolId, Type)] =
@@ -260,15 +335,22 @@ object Totality:
         table: Boolean = false,
         derived: Option[(Type, SymbolId)] = None
     ): Unit =
-      to match
-        case Node.Fn(f) if call => bind(f, args)
-        case _                  => ()
+      val target = to match
+        case Node.Fn(f, at) if call && at.isEmpty && topLevel(f) =>
+          instantiation(f, args, from).fold {
+            bind(f, args, from)
+            to
+          }(instance(f, _))
+        case Node.Fn(f, _) if call =>
+          bind(f, args, from)
+          to
+        case _ => to
       val descent = args.zipWithIndex.flatMap((x, j) => strictOf(x, from, env, derived).map(j -> _)).toMap
       val same = args.map(Trees.bare).zipWithIndex.collect { case (Trees.Ident(n, _), j) =>
         env.get(n).map(j -> _)
       }.flatten
         .collect { case (j, Origin.Arg(i, false)) => j -> i }.toMap
-      edges(from.node) = edges(from.node) :+ Edge(to, span, args, descent, same, call, table)
+      edges(from.node) = edges(from.node) :+ Edge(target, span, args, descent, same, call, table)
 
     /** The parameter `x` is a strict sub-value of. Where a derived `member` reaches a body for `target` (`derived`),
       * also a constructor or a tuple of a type that derives `member`, whose every argument a derived `member` runs
@@ -276,27 +358,47 @@ object Totality:
       */
     private def strictOf(x: Tree, from: Code, env: Env, derived: Option[(Type, SymbolId)]): Option[Int] =
       Trees.bare(x) match
-        case Trees.Ident(n, _) => env.get(n).collect { case Origin.Arg(i, true) => i }
-        case _                 =>
+        case read @ (_: Trees.Ident | _: Trees.MethodCall) if fieldOf(read, env).isDefined =>
+          fieldOf(read, env).collect { case Origin.Arg(i, true) => i }
+        case _ =>
           derived.flatMap { (target, member) =>
             /** A value whose own body runs is no sub-value however it is built. */
             val parts = Trees.bare(x) match
               case Trees.StructLit(n, fs, _)
                   if dataType(symbols.scopeFor(from.prelude), n).exists(inside(_, member).isDefined) =>
                 fs.map(_._2)
-              case _ if !s.typeOf(x).exists(inside(_, member).isDefined) => Nil
-              case Trees.TupleExpr(es, _)                                => es
-              case sc: Trees.StaticCall if constructor(from, sc)         => sc.args.getOrElse(Nil)
-              case _                                                     => Nil
+              case _ if !typeAt(from, x).exists(inside(_, member).isDefined) => Nil
+              case Trees.TupleExpr(es, _)                                    => es
+              case sc: Trees.StaticCall if constructor(from, sc)             => sc.args.getOrElse(Nil)
+              case _                                                         => Nil
 
             /** An argument whose type is not known may reach the body. */
             val reaching = parts.filter(p =>
-              unreadable(p) || s.typeOf(p).forall(t => !Members.settled(t) || through(t, member).contains(target))
+              unreadable(p) || typeAt(from, p).forall(t => !Members.settled(t) || through(t, member).contains(target))
             )
             reaching.map(strictOf(_, from, env, derived)).distinct match
               case List(i @ Some(_)) => i
               case _                 => None
           }
+
+    /** What `x` holds where it is a local name or a field read (`self.k`, `self.k.n`): a field of a single-variant data
+      * value (the typer's `Resolution.Field`) is a part of it, so a field of a parameter, or of a strict sub-value of
+      * one, is a strict sub-value; `None` for any other expression (Rule 7.4.h, point 1).
+      */
+    private def fieldOf(x: Tree, env: Env): Option[Origin] =
+      Trees.bare(x) match
+        case Trees.Ident(n, _)                                                            => env.get(n)
+        case m @ Trees.MethodCall(r, _, None, _) if s.types.resolution(m).exists(isField) =>
+          fieldOf(r, env).map {
+            case a: Origin.Arg => a.copy(strict = true)
+            case Origin.Local  => Origin.Local
+          }
+        case _ => None
+
+    private def isField(r: Resolution): Boolean =
+      r match
+        case _: Resolution.Field => true
+        case _                   => false
 
     /** Whether `sc` builds a value of a data type in `from`'s scope: `W.W(a)`. */
     private def constructor(from: Code, sc: Trees.StaticCall): Boolean =
@@ -516,7 +618,11 @@ object Totality:
         s.types.resolution(sc).collect { case Resolution.CapMember(_, m) => m }.foreach { m =>
           bounded +=
             (() =>
-              s.staticSelf(sc).fold(every(m))(runs(_, m, mutable.Set.empty)).foreach(edge(c, _, sc.span, all, env))
+              s.staticSelf(sc).map(_.substituted(c.at)).fold(every(m))(runs(
+                _,
+                m,
+                mutable.Set.empty
+              )).foreach(edge(c, _, sc.span, all, env))
             )
         }
 
@@ -526,7 +632,8 @@ object Totality:
         */
       def capMember(member: SymbolId, span: Span, args: List[Tree]): Unit =
         val unread = unreadable(args.head)
-        val heads = s.typeOf(args.head).toList.flatMap(through(_, member)) ++ (if unread then bodiesOf(member) else Nil)
+        val heads = typeAt(c, args.head).toList.flatMap(through(_, member)) ++
+          (if unread then bodiesOf(member) else Nil)
         heads.distinct.foreach { t =>
           if onSelf(c, t) then
             copied(c).fold(selfDefaults(c, member).foreach(edge(c, _, span, args, env, table = true)))(h =>
@@ -535,7 +642,7 @@ object Totality:
           else
             val to = (n: Node) => edge(c, n, span, args, env, derived = Some(t -> member))
             if abstractType(t) then bounded += (() => runs(t, member, mutable.Set.empty).foreach(to))
-            else reached(t, member, typed(c)).foreach(to)
+            else reached(t, member, typed(c) || c.at.nonEmpty).foreach(to)
         }
         if unread && known(Node.Default(member)) then edge(c, Node.Default(member), span, args, env)
       t match
@@ -559,9 +666,7 @@ object Totality:
           walk(body, c, env ++ ps.map(_.name -> Origin.Local), nested)
         case Trees.MatchExpr(scrutinee, cases, _) =>
           go(scrutinee)
-          val of = Trees.bare(scrutinee) match
-            case Trees.Ident(n, _) => env.getOrElse(n, Origin.Local)
-            case _                 => Origin.Local
+          val of = fieldOf(scrutinee, env).getOrElse(Origin.Local)
           cases.foreach { k =>
             val inner = env ++ bindings(k.pattern, of)
             k.guard.foreach(walk(_, c, inner, nested))
@@ -627,7 +732,7 @@ object Totality:
                 /** In a type's body, written or a copy of a default it runs, the nested function is the type's too. */
                 val node = c.node match
                   case Node.Body(head, _) => Node.Body(head, id)
-                  case _                  => Node.Fn(id)
+                  case _                  => Node.Fn(id, c.at)
                 val inner = Code(node, f.name, f, c.prelude, c.self)
                 val (e1, n1) = (e - f.name, n + (f.name -> inner.node))
                 edge(c, inner.node, f.span, Nil, e, call = false)
@@ -695,10 +800,13 @@ object Totality:
     def report: List[Diagnostic] =
       val reaches = codes.map(c => c.node -> reach(c.node)).toMap
       val done = mutable.Set.empty[Node]
-      codes.toList.flatMap { c =>
+
+      /** An instantiation in its function's place, so that a cycle is named and reported as the declarations go. */
+      val ordered = codes.toList.sortBy(c => codes.indexWhere(o => (o.fn eq c.fn) && o.name == c.name))
+      ordered.flatMap { c =>
         if done(c.node) || !reaches(c.node)(c.node) then None
         else
-          val cycle = codes.filter(o => reaches(c.node)(o.node) && reaches(o.node)(c.node)).toList
+          val cycle = ordered.filter(o => reaches(c.node)(o.node) && reaches(o.node)(c.node))
           done ++= cycle.map(_.node)
           val inCycle = cycle.map(_.node).toSet
           val throughSelf = cycle.exists(o => edges(o.node).exists(e => e.table && inCycle(e.to)))
@@ -721,12 +829,12 @@ object Totality:
             val calls = edges(c.node).filter(e => inCycle(e.to))
             val at = calls.find(_.call).getOrElse(calls.head).span
             Some(Diagnostic(Severity.Error, DiagCode.T027, at, naming(cycle, ""), Some(Shape(s, c, calls).hint)))
-      }
+      }.distinct
 
     /** "`f` calls itself", or "`f` and `g` call each other", then `how`. */
     private def naming(cycle: List[Code], how: String): String =
-      val names = cycle.map(o => s"`${o.name}`")
-      if cycle.sizeIs == 1 then s"${names.head} calls itself$how"
+      val names = cycle.map(o => s"`${o.name}`").distinct
+      if names.sizeIs == 1 then s"${names.head} calls itself$how"
       else s"${names.init.mkString(", ")} and ${names.last} call each other$how"
 
     /** `T028` (Rule 7.4.j) for a cycle through the table of `Self`, at the first table call on it. */
@@ -821,8 +929,8 @@ object Totality:
               )
             case None =>
               val where = c.node match
-                case Node.Fn(_) => "in its row (and its callers')"
-                case _          =>
+                case Node.Fn(_, _) => "in its row (and its callers')"
+                case _             =>
                   "in the row of a function that does the recursion (a capability member's row is the capability's)"
               (
                 diverge,

@@ -153,6 +153,47 @@ class TotalitySuite extends munit.FunSuite:
     /** Accepted before: `T.show` calls `shown(self)`, whose `x.show()` is `T.show` again on the same value. */
     assertEquals(rejected(shown).map(_.message), List("`T.show` and `shown` call each other"), "a member types derive")
 
+  test("Rule 7.4.h: a generic function is a node per instantiation; a field read of a parameter is a sub-value"):
+    val bracket = "fn bracket(x: T is Show) -> String = \"[\".concat(x.show()).concat(\"]\")\n\n"
+    val doc = "data Para:\n    Para(text: String)\n\ndata Section:\n    Section(title: String, body: Para)\n\n" +
+      "data Doc:\n    Doc(name: String, first: Section)\n\n" + bracket +
+      "Para satisfies Show:\n    fn show = self.text\n\n" +
+      "Section satisfies Show:\n    fn show = self.title.concat(bracket(self.body))\n\n" +
+      "Doc satisfies Show:\n    fn show = self.name.concat(bracket(self.first))\n"
+    accepted(doc)
+    val kwv = "data K:\n    K(n: u64)\n\ndata X:\n    X(k: K)\n\ndata Y:\n    Y(x: X)\n\n" +
+      "K satisfies Sz:\n    fn sz = self.n\n\nX satisfies Sz:\n    fn sz = size(self.k)\n\n" +
+      "Y satisfies Sz:\n    fn sz = size(self.x)\n"
+    accepted(sz + kwv)
+
+    /** Fresh values, no field read: only the node per instantiation tells `bracket` at `B` from `bracket` at `C`. */
+    val fresh = "data A:\n    A(n: u64)\n\ndata B:\n    B(n: u64)\n\ndata C:\n    C(n: u64)\n\n" + bracket +
+      "A satisfies Show:\n    fn show = bracket(B.B(1))\n\nB satisfies Show:\n    fn show = bracket(C.C(2))\n\n" +
+      "C satisfies Show:\n    fn show = \"c\"\n"
+    accepted(fresh)
+    val rec = "data N:\n    N(v: u64, next: Maybe of N)\n\nN satisfies Sz:\n    fn sz = match self.next:\n" +
+      "        Maybe.Just(n) => size(n)\n        Maybe.Nothing => self.v\n"
+    accepted(sz + rec)
+    val both = "fn outer(y: Q is Sz) -> u64 = size(y)\n\ndata U:\n    U(n: u64)\n\n" +
+      "W satisfies Sz:\n    fn sz = size(self)\n\nU satisfies Sz:\n    fn sz = outer(self)\n"
+    assertEquals(
+      rejected(sz + both).map(_.message),
+      List("`size` and `W.sz` call each other", "`size`, `outer` and `U.sz` call each other")
+    )
+    val rebuilt = "W satisfies Sz:\n    fn sz = size(W.W(self.n))\n"
+    assertEquals(rejected(sz + rebuilt).map(_.message), List("`size` and `W.sz` call each other"), "no descent")
+
+    /** A nested generic function's parameter takes the types its enclosing instantiation passes. */
+    val nested = "data L:\n    L(n: u64)\n\nfn outer(v: T is Show) -> String =\n" +
+      "    fn inner(u: U is Show) -> String = u.show()\n    inner(v)\n\nL satisfies Show:\n    fn show = outer(self)\n"
+    assertEquals(rejected(nested).map(_.message), List("`outer`, `L.show` and `inner` call each other"))
+
+    /** A derived call in an instantiation reads its parts at the instantiation's types: `a` reaches `Nat.show`. */
+    val parts = "data Nat:\n    Z\n    S(n: Nat)\n\nfn wrap(a: T is Show, m: Nat) -> String = match m:\n" +
+      "    Nat.Z => \"z\"\n    Nat.S(k) => (a, k).show()\n\nNat satisfies Show:\n    fn show = match self:\n" +
+      "        Nat.Z => \"z\"\n        Nat.S(m) => wrap(self, m)\n"
+    assertEquals(rejected(parts).map(_.message), List("`wrap` and `Nat.show` call each other"))
+
   test("Rule 7.4.h: where the type at a bound is not known, a call through it reaches every body of the member"):
     val apply = "fn apply(f: W -> u64, w: W) -> u64 = f(w)\n\nW satisfies Sz:\n    fn sz = apply(size, self)\n"
     assertEquals(
