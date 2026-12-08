@@ -2438,6 +2438,24 @@ CodeScene 10 on `Patterns`, `Typer`, `LetPatternSuite`.
   `spec/effects.md` (not built; to move to a free code, item 43).
 - Open: the grammar names `LOWER_IDENT` in `DoBindStmt` where the parser takes a pattern.
 
+### Pinned (2026-12-08, commit `2da42b5`): a guard in a `fip fn` at a type parameter; an open fault of the `fip` check
+
+A test only. A `fip fn` that rebuilds a value of a generic type is `E110` ("duplicates or
+drops a value of type `A`") with or without a guard: the compiler never borrows, so a
+field read duplicates through the witness. Rule CM4.7 and §18.5 let a `fip fn` move values
+of parameter type, so this is a shortfall of the compiler, not of the rule; the test says
+so. A guard adds one reason more (the scrutinee is duplicated before the guard and dropped
+in it). `sbt check test` 1104 tests, 1090 pass, 0 fail, 14 skipped; CodeScene 10 on
+`FipSuite`.
+
+- **A fault of the check, open with the owner.** `FipCheck` reports a `dup` or a `drop`
+  only where it goes through a witness (a value of parameter type). Rule MM18.1(2) allows
+  none at any type. The coordinator's probe: `fip fn twin(xs: L) -> Q = Q.Q(xs, xs)`,
+  `fip fn head(xs: L) -> u64` (reads the head, drops the list) and
+  `fip fn forget(xs: L, n: u64) -> u64 = n` all pass, and the program's counters show the
+  dups and drops. To count them refuses programs that compile today, so it is the owner's
+  choice. No `.fixed` file of the repository declares a `fip fn`; only test programs do.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
