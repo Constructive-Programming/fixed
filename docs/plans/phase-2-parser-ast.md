@@ -77,6 +77,7 @@ compiler/
     parsing/
       ScannerSuite.scala
       ParserSuite.scala
+      ParserTriageSuite.scala  — corpus-triage regressions (split out, 2026-12-08)
       ExampleParseRoundTripSuite.scala  — parses every examples/*.fixed
     util/
       TestSourceFile.scala  — helpers

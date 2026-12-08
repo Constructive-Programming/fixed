@@ -22,17 +22,17 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * built is lowered per instance. Constructs beyond the current milestone are `B005`, and so is a
   * cell with a reference beyond its header's reference map (`refMapLimit`). Calls with a receiver
   * or a qualifier are in [[Methods]], abortive operations and `handle` in [[Handlers]], `match` in
-  * [[Cases]]. An instance of a parameterised type at known arguments may be an immediate, and one
-  * whose arguments mention a type parameter is laid out by its arguments' witnesses at run time
-  * ([[Immediates]], [[Accessors]]). With `scalar`, a cell that is only read is not built, after
-  * fusion ([[ScalarReplace]]).
+  * [[Cases]], operators and integer literals in [[Operators]]. An instance of a parameterised type
+  * at known arguments may be an immediate, and one whose arguments mention a type parameter is laid
+  * out by its arguments' witnesses at run time ([[Immediates]], [[Accessors]]). With `scalar`, a
+  * cell that is only read is not built, after fusion ([[ScalarReplace]]).
   */
 final class Lower(
     private[backend] val unit: CompilationUnit,
     chosen: Set[(String, String)] = Set.empty,
     fusion: Boolean = true,
     scalar: Boolean = true
-) extends Cases, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, ScalarReplace:
+) extends Cases, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators, ScalarReplace:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
 
@@ -375,83 +375,6 @@ final class Lower(
           case _                    =>
             loadField(obj, f)(bindPattern(f.pat, _, sc, joined)(fields(obj, rest, _, joined)(k)))
 
-  private def binOp(b: Trees.BinOp, sc: Scope)(k: K): Expr =
-    import Trees.BinOperator.*
-    b.op match
-      case And =>
-        expr(b.lhs, sc)(l => bind(Rhs.If(l, tail(b.rhs, sc), Expr.Ret(Atom.BoolC(false))), b, sc)(k))
-      case Or =>
-        expr(b.lhs, sc)(l => bind(Rhs.If(l, Expr.Ret(Atom.BoolC(true)), tail(b.rhs, sc)), b, sc)(k))
-      case op =>
-        expr(b.lhs, sc)(l =>
-          expr(b.rhs, sc)(r =>
-            (op, l.tpe) match
-              case (_, _: CType.Slot)                                        => slotOp(b, List(l, r), sc)(k)
-              case (Add | Sub | Mul | Div | Mod, CType.Boxed | _: CType.Imm) => slotOp(b, List(l, r), sc)(k)
-              case (Eq | Neq, CType.Boxed | _: CType.Imm)                    =>
-                val (v, t) = (fresh("eq", CType.Bool), typeOf(b.lhs, sc))
-                def result = if op == Eq then k(v) else bind(Rhs.Prim(PrimOp.Not, List(v)), b, sc)(k)
-                equality(t, l, r).fold(unsupported(b.span, s"`${op.symbol}` on ${symbols.render(t)}", k))(
-                  Expr.Let(v, _, result)
-                )
-              case (Lt | Le | Gt | Ge, CType.Boxed) if isStringType(typeOf(b.lhs, sc)) =>
-                stringOrder(l, r)(c => bind(Rhs.Prim(PrimOp.of(op), List(c, zeroOrder)), b, sc)(k))
-              case (Lt | Le | Gt | Ge, CType.Boxed | _: CType.Imm) =>
-                ordered(typeOf(b.lhs, sc), op, l, r)
-                  .fold(unsupported(b.span, s"`${op.symbol}` on boxed values", k))(bind(_, b, sc)(k))
-              case (_, CType.Boxed | _: CType.Imm) => unsupported(b.span, s"`${op.symbol}` on data values", k)
-              case _                               =>
-                ownOp(b, List(l, r), sc)(k).getOrElse(
-                  bind(Rhs.Prim(checked(PrimOp.of(op), b, List(l, r)), List(l, r)), b, sc)(k)
-                )
-          )
-        )
-
-  /** `b` on its two operands' values `args`, of a type parameter, through the tables of its bound set (Rule CM4.1):
-    * `>` and `>=` are `lt` and `le` with the operands swapped
-    * (`docs/plans/phase-4.1-baseline-specialiser.md` §2), `!=` is `eq` negated.
-    */
-  private def slotOp(b: Trees.BinOp, args: List[Atom], sc: Scope)(k: K): Expr =
-    import Trees.BinOperator.*
-    val call = (cap: String, member: String, args: List[Atom]) =>
-      tableCall(TableCall(typeOf(b.lhs, sc), symbols.prelude(cap), member, args), b, sc)
-    b.op match
-      case Add => call("Numeric", "add", args)(k)
-      case Sub => call("Numeric", "sub", args)(k)
-      case Mul => call("Numeric", "mul", args)(k)
-      case Div => call("Numeric", "div", args)(k)
-      case Mod => call("Numeric", "rem", args)(k)
-      case _   =>
-        compared(b.op, args).fold(unsupported(b.span, s"`${b.op.symbol}` on a value of parameter type", k)) {
-          (cap, member, operands, negate) => call(cap, member, operands)(negated(negate, b, sc)(k))
-        }
-
-  /** The member a comparison `op` calls, its operands, and whether its result is negated: `!=` is `eq` negated, `>`
-    * and `>=` are `lt` and `le` with the operands swapped; `None` for another operator.
-    */
-  private def compared(op: Trees.BinOperator, args: List[Atom]): Option[(String, String, List[Atom], Boolean)] =
-    import Trees.BinOperator.*
-    op match
-      case Eq  => Some(("Eq", "eq", args, false))
-      case Neq => Some(("Eq", "eq", args, true))
-      case Lt  => Some(("StrictPartialOrd", "lt", args, false))
-      case Le  => Some(("PartialOrd", "le", args, false))
-      case Gt  => Some(("StrictPartialOrd", "lt", args.reverse, false))
-      case Ge  => Some(("PartialOrd", "le", args.reverse, false))
-      case _   => None
-
-  /** `k` after `!` where `negate`. */
-  private def negated(negate: Boolean, b: Trees.BinOp, sc: Scope)(k: K): K =
-    if negate then e => bind(Rhs.Prim(PrimOp.Not, List(e)), b, sc)(k) else k
-
-  /** Comparison `b` on two scalars by the program's own body of its member (`spec/stdlib.md` Rule S4.9.f,
-    * [[ownScalar]]); `None` for an arithmetic operator or where the program writes no such body.
-    */
-  private def ownOp(b: Trees.BinOp, args: List[Atom], sc: Scope)(k: K): Option[Expr] =
-    compared(b.op, args).flatMap((_, member, operands, negate) =>
-      ownScalar(typeOf(b.lhs, sc), member).map(f => bind(f(operands), b, sc)(negated(negate, b, sc)(k)))
-    )
-
   /** `call` through its table; the result is bound as the value of `tree`. A table that holds another
     * member under this name (Optional's `fold` shadows Folding's) does not serve the call ([[declares]]).
     * A member whose entries take a position ([[positioned]]) is passed `tree`'s, last (Rule CM4.6).
@@ -484,34 +407,6 @@ final class Lower(
       (data, dargs) <- dataOf(on)
       f <- satisfactionBody(Type.TypeRef(data, Nil), m.id, dargs, Nil)
     yield f -> bodyHidden(dargs)
-
-  /** Integer literal `l` lowered with value `v`, which includes a leading `-` (but not on `0`, whose
-    * negation is a float's `-0.0`), so that at a type parameter `-9223372036854775808` reaches
-    * `fromI64` as the most negative `i64` instead of wrapping before it is negated.
-    */
-  private def intLit(v: BigInt, l: Trees.IntLit, sc: Scope)(k: K): Expr =
-    val t = typeOf(l, sc)
-    ctype(t, l.span) match
-      case f: CType.Float                             => k(Atom.FloatC(BigDecimal(v), f))
-      case _: CType.Slot | CType.Boxed | _: CType.Imm =>
-        val n = Atom.IntC(v, CType.Int(64, signed = true))
-        tableCall(TableCall(t, symbols.prelude("Numeric"), "fromI64", List(n)), l, sc)(k)
-
-      /** In a clone, a literal of a type parameter that does not fit the instance's type: `fromI64` overflows. */
-      case CType.Int(bits, signed) if !Arith.fits(v, bits, signed) =>
-        val n = Atom.IntC(v, CType.Int(64, signed = true))
-        bind(Rhs.Prim(PrimOp.Checked(PrimOp.Convert, position(l.span), true, false), List(n)), l, sc)(k)
-      case c => k(Atom.IntC(v, c))
-
-  private def unaryOp(u: Trees.UnaryOp, sc: Scope)(k: K): Expr =
-    val op = u.op match
-      case Trees.UnaryOperator.Neg => PrimOp.Neg
-      case Trees.UnaryOperator.Not => PrimOp.Not
-    expr(u.operand, sc)(a =>
-      if op == PrimOp.Neg && (a.tpe.slot || dataOf(typeOf(u.operand, sc)).isDefined) then
-        tableCall(TableCall(typeOf(u.operand, sc), symbols.prelude("Numeric"), "negate", List(a)), u, sc)(k)
-      else bind(Rhs.Prim(checked(op, u, List(a)), List(a)), u, sc)(k)
-    )
 
   /** A call of function `ref` at its type, or of the baseline under polymorphic recursion ([[recursionFrame]]). */
   private def call(name: String, t: Trees.Apply | Trees.Pipe, sc: Scope)(k: K): Expr =
