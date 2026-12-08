@@ -96,9 +96,15 @@ object Patterns:
   private def bindAll(s: TyperState, pairs: List[(Tree, Type)])(using ctx: Context): (TyperState, Context) =
     pairs.foldLeft((s, ctx)) { case ((si, ci), (p, ty)) => bind(si, p, ty)(using ci) }
 
+  /** The data type variant pattern `p` is read as at a value of type `t`: the one it names, else `t`'s. */
+  private[typer] def patternData(s: TyperState, p: Trees.DataVariantPat, t: Type)(using
+      ctx: Context
+  ): Option[SymbolId] =
+    p.qualifier.flatMap(ctx.lookup).filter(s.symbols(_).kind == SymKind.Data).orElse(dataOf(s, t))
+
   /** `D.V(p1, ...)` / `V(...)` / `D.V`: the variant's fields bind against its instantiated field types. */
   private def variant(s: TyperState, p: Trees.DataVariantPat, t: Type)(using ctx: Context): (TyperState, Context) =
-    val data = p.qualifier.flatMap(ctx.lookup).filter(s.symbols(_).kind == SymKind.Data).orElse(dataOf(s, t))
+    val data = patternData(s, p, t)
     data.flatMap(d =>
       s.symbols.variantsOf(d).find(_.name == p.variant).map(d -> _)
     ) match

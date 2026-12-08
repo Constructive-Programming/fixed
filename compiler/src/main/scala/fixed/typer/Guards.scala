@@ -35,7 +35,7 @@ object Guards:
       pat match
         case Trees.BinderPat(n, _)   => ci.lookup(n).map(_ -> (d, "")).toList
         case p: Trees.DataVariantPat =>
-          variant(s, p, sc.t).toList.flatMap { v =>
+          variant(s, p, sc.t)(using ci).toList.flatMap { v =>
             val within = if only(s, sc.t) then "" else s"/${v.name}"
             p.fields.getOrElse(Nil).zip(s.symbols.fieldsOf(v.id).toList).collect {
               case (Trees.BinderPat(n, _), f) => ci.lookup(n).map(_ -> (d, s"$within.${f.name}"))
@@ -46,19 +46,21 @@ object Guards:
     ci.copy(paths = ci.paths ++ named)
 
   /** The premises `earlier` gives a case with pattern `pat` on a scrutinee of type `t`, each with its scope. */
-  def premises(s: TyperState, earlier: List[Earlier], pat: Tree, t: Type): List[(Tree, Map[String, SymbolId])] =
+  def premises(s: TyperState, earlier: List[Earlier], pat: Tree, t: Type)(using
+      Context
+  ): List[(Tree, Map[String, SymbolId])] =
     earlier.filter(e => covers(s, e.pattern, pat, t)).map(e =>
       Trees.UnaryOp(Trees.UnaryOperator.Not, e.guard, e.guard.span) -> e.scope
     )
 
   /** Whether earlier pattern `p` matches every value that later pattern `q` matches, binding only names. */
-  private def covers(s: TyperState, p: Tree, q: Tree, t: Type): Boolean = p match
+  private def covers(s: TyperState, p: Tree, q: Tree, t: Type)(using Context): Boolean = p match
     case _: Trees.WildcardPat | _: Trees.BinderPat => true
     case vp: Trees.DataVariantPat if flat(vp)      =>
       variant(s, vp, t).isDefined &&
       (only(s, t) ||
         (q match
-          case vq: Trees.DataVariantPat => vq.variant == vp.variant
+          case vq: Trees.DataVariantPat => variant(s, vq, t).map(_.id) == variant(s, vp, t).map(_.id)
           case _                        => false))
     case _ => false
 
@@ -68,9 +70,11 @@ object Guards:
     case _                                         => false
   }
 
-  /** The variant `p` names, of the data type `t`. */
-  private def variant(s: TyperState, p: Trees.DataVariantPat, t: Type): Option[fixed.core.Denotation] =
-    Patterns.dataOf(s, t).flatMap(s.symbols.variantsOf(_).find(_.name == p.variant))
+  /** The variant `p` names, of the data type it is read as: on a value typed by bounds (`u8.parse(s)`), the one its
+    * qualifier names.
+    */
+  private def variant(s: TyperState, p: Trees.DataVariantPat, t: Type)(using Context): Option[fixed.core.Denotation] =
+    Patterns.patternData(s, p, t).flatMap(s.symbols.variantsOf(_).find(_.name == p.variant))
 
   /** Whether `t` is a data type of one variant, whose field a field read names (`d.k`). */
   private def only(s: TyperState, t: Type): Boolean = Patterns.dataOf(s, t).exists(s.symbols.variantsOf(_).size == 1)

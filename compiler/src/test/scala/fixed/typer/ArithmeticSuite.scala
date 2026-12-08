@@ -344,3 +344,15 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
       "in a prop, the case of A is accepted and the case of B is E103"
     )
     assertEquals(prop.lastIndexOf("10 / v"), typedUnit(prop).diags.head.span.start)
+
+  test("Rule E3.6.d: on a let typed by bounds, an earlier guard is a premise, each pattern read as the type it names"):
+    val zero = (s: String) => diags(s).contains(undeclared("DivideByZero", "f"))
+    def parse(scrutinee: String, cases: String*) =
+      s"fn f(s: String) -> u8 =\n    let r = u8.parse(s)\n    match $scrutinee:\n" +
+        cases.map("        " + _ + "\n").mkString
+    val cases = List("Parsed.Err(_) => 0", "Parsed.Ok(v) if v == 0 => 0", "Parsed.Ok(v) => 10 / v")
+    assert(!zero(parse("r", cases*)), "r is a binding: v is its Ok's value in both cases")
+    val outcome = "data Outcome of (E, A):\n    Failure(error: E)\n    Success(value: A)\n" +
+      "Outcome satisfies Result:\n    Success as ok\n    Failure as err\n"
+    assert(!zero(outcome + parse("r", cases*)), "the program's own Result type represents r")
+    assert(zero(parse("u8.parse(s)", cases*)), "a call's result is no binding: no premise")
