@@ -2524,6 +2524,41 @@ The specification names `T002` at the guard, `spec/reports.md` retires `E094` as
   (E18): `One { a: 3, a: 1, t: _ }` matches a value whose `a` is 3, and three more forms
   run today; to refuse them is the owner's choice.
 
+### Built (2026-12-08, commits `bdcac57`, `65032e4`, `f0caad2`): the shapes never run; two faults fixed
+
+The shapes the open list named as never run were written as programs. Two showed faults,
+each fixed in its own commit; the rest are pinned in both modes. Verified by the
+coordinator: own probes (below), `sbt check test docs/tlSite` 1112 tests, 1098 pass,
+0 fail, 14 skipped; CodeScene 10 on every touched Scala source (`BranchKeepSuite` holds no
+function to score).
+
+- **A false `DivideByZero` (`bdcac57`).** `let r = u8.parse(s)` matched with
+  `Parsed.Ok(v) if v == 0 => 0` and then `Parsed.Ok(w) => 10 / w` was refused: `Guards`
+  looked the variant up in the scrutinee's type, a bound, and made no premise. The
+  pattern is now read as the data type it names; the later pattern must name the same
+  variant of the same type. Coordinator's probes: the proof is taken; five that must not
+  be are refused (the guard tests another value; the guard is a conjunction with another
+  condition; the later case is another variant; the division is on another scrutinee;
+  the guard is at another place of a tuple). A guard that is a disjunction is not proved,
+  which is safe.
+- **A false `T027` (`65032e4`).** A type parameter that only the result names
+  (`fn lift(n: i64) -> T is Numeric = T.fromI64(n)`) was never followed, so `T.fromI64`
+  reached every type's body. The type the call's context expects now instantiates it.
+  Coordinator's probes: `M.fromI64 = M.M(lift(n))` runs; five loops stay `T027`
+  (`lift(n)`, `lift(n) is M`, through a generic caller, as an argument of a function
+  that takes `M`, as an argument of a generic function whose result is `M`).
+- **Pinned (`f0caad2`):** a program's `Numeric` type stored as an immediate; a generic one;
+  an ascribed argument used once and twice (same output, same counters); an ascribed
+  `compare` body in the prover; guards that use the operators of a program's type.
+- `Totality.scala` is 819 lines (over 800, score 10).
+- Open, reported by the builder: a `match` inside the parentheses of a call, followed by
+  another statement of the same body, is `P001` (grammar A.3 says the `)` ends the block);
+  queued. The examples `09_interpreter` and `10_geometry`: every typer error is a fault of
+  the example (a free `map`, a constructor written without its type, `f64` results from
+  a `Numeric` bound, missing `with Overflow`); what remains after that is not built
+  (`do` in the backend, a struct literal, a lambda parameter typed late) or not specified
+  (`builtin.pi`, `builtin.sqrt`, `builtin.abs`).
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
