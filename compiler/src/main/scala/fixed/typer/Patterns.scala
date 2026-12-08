@@ -225,19 +225,23 @@ object Patterns:
         (named.fold(withKnown)(scope => withKnown.copy(facts = (eq -> scope) :: withKnown.facts)), None)
       case _ => (withKnown, None)
 
-  /** Rule M4.3: `E090` where `let`'s pattern `pat` is refutable at a value of type `t`, a value it does not match left
-    * uncovered by the pattern matrix of its one row, as for a `match` of one case. A number's other values show as
-    * `_`, so a literal is named.
+  /** `pat` bound at a value of type `t` where it must match every value (Rule M4.3): a `let`, and by ruling A a
+    * handler's operation or `return` clause and a do-bind, `where` naming the place in the message. A pattern the
+    * typer refuses is not also `E090`. No `E097` here: without an or-pattern one pattern stands at each place, but
+    * for a struct pattern that names a field twice, which nothing refuses yet (nor in a `match`).
     */
-  def irrefutable(s: TyperState, pat: Tree, t: Type)(using Context): TyperState =
+  def bindIrrefutable(s: TyperState, pat: Tree, t: Type, where: String)(using Context): (TyperState, Context) =
+    val (s1, ctx1) = bind(s, pat, t)
+    (if s1.errors > s.errors then s1 else irrefutable(s1, pat, t, where), ctx1)
+
+  /** `E090` where `pat` is refutable at a value of type `t`, a value it does not match left uncovered by the pattern
+    * matrix of its one row, as for a `match` of one case. A number's other values show as `_`, so a literal is named.
+    */
+  private def irrefutable(s: TyperState, pat: Tree, t: Type, where: String)(using Context): TyperState =
     val literal = Trees.subtrees(pat).collectFirst { case Trees.LiteralPat(l, _) => l }
     uncovered(s, List(List(pat)), List(t), pat.span).fold(s) { w =>
       val why = literal.fold("")(l => s", as its literal ${shown(l)} matches one value only")
-      s.error(
-        DiagCode.E090,
-        pat.span,
-        s"refutable pattern in let binding: it does not match ${w.head}$why; use `match`"
-      )
+      s.error(DiagCode.E090, pat.span, s"refutable pattern in $where: it does not match ${w.head}$why; use `match`")
     }
 
   /** Literal `l` as written. */

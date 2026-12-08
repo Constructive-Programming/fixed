@@ -2,8 +2,9 @@ package fixed.typer
 
 import fixed.util.DiagCode
 
-/** Patterns in a `let` (`spec/pattern_matching.md` Rules M4.2, M4.3): a refutable one is `E090`, before the
-  * backend; an irrefutable one binds without a test. `modes/let_patterns` runs the irrefutable forms.
+/** Patterns in a `let` (`spec/pattern_matching.md` Rules M4.2, M4.3), a handler clause and a do-bind (Rule M10.1): a
+  * refutable one is `E090`, before the backend; an irrefutable one binds without a test. `modes/let_patterns` and
+  * `modes/clause_patterns` run the irrefutable forms.
   */
 class LetPatternSuite extends munit.FunSuite:
 
@@ -35,3 +36,29 @@ class LetPatternSuite extends munit.FunSuite:
   test("Rule M4.3: a pattern the typer refuses is not also E090; `let () = ()` is irrefutable"):
     assertEquals(refused("fn f(p: P) -> u64 =\n    let P { q: Mb.No, .. } = p\n    1\n").map(_._1), List(DiagCode.T001))
     assertEquals(refused("fn f() -> u64 =\n    let () = ()\n    1\n"), Nil)
+
+  test("Rule M10.1: a refutable pattern in an operation clause, a return clause or a do-bind is E090 there"):
+    val src = decls + "fn thrower(m: Mb) -> u64 with Fail of Mb = Fail.fail(m)\n\n" +
+      "fn op(m: Mb) -> u64 =\n    handle thrower(m):\n        Fail.fail(Mb.Yes(a)) => a\n        return(v) => v\n\n" +
+      "fn ret(m: Mb) -> u64 =\n    handle thrower(m):\n        Fail.fail(_) => 0\n        return(7) => 1\n\n" +
+      "fn bind(m: Mb) -> is Optional of u64 =\n    do:\n        Mb.Yes(a) <- Optional.some(m)\n        Optional.some(a)\n\n" +
+      "fn main() -> () = ()\n"
+    val at = (p: String) => src.indexOf(p)
+    val e090 = (p: String, where: String, missing: String) =>
+      (DiagCode.E090, at(p), s"refutable pattern in $where: it does not match $missing; use `match`")
+    assertEquals(
+      fixed.compileCode(src).diagnostics.map(d => (d.code, d.span.start, d.message)),
+      List(
+        e090("Mb.Yes(a)) =>", "a handler clause", "Mb.No"),
+        e090("7) => 1", "a `return` clause", "_, as its literal 7 matches one value only"),
+        e090("Mb.Yes(a) <-", "a bind", "Mb.No")
+      )
+    )
+    val unknown =
+      src.replace("Fail.fail(Mb.Yes(a))", "Fail.fail(Mb.Nope(a))").replace("<- Optional.some(m)", "<- nowhere")
+    val codes = fixed.compileCode(unknown).diagnostics.map(_.code)
+    assertEquals(
+      codes.filter(_ == DiagCode.E090),
+      List(DiagCode.E090),
+      "only the return clause's: no E090 after a T001"
+    )

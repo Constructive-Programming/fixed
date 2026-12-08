@@ -605,8 +605,13 @@ object Typer:
       stmt match
         case b @ Trees.DoBind(pat, expr, _) =>
           val (si1, m) = typedExpr(si, expr, Proto.Wildcard)(using ci)
-          val (si2, elem) = Members.elementOf(si1, m).fold(si1.fresh)((si1, _))
-          val (si3, ci1) = Patterns.bind(si2.record(b, m), pat, elem)(using ci)
+          val known = Members.elementOf(si1, m)
+          val (si2, elem) = known.fold(si1.fresh)((si1, _))
+
+          /** An unknown element type is the pattern's own: no `E090` on top of the error that left it unknown. */
+          val (si3, ci1) =
+            if known.isEmpty then Patterns.bind(si2.record(b, m), pat, elem)(using ci)
+            else Patterns.bindIrrefutable(si2.record(b, m), pat, elem, "a bind")(using ci)
           (si3, ci1, m)
         case let: Trees.LetExpr =>
           val (si1, ci1) = typedLet(si, let)(using ci)
@@ -624,10 +629,7 @@ object Typer:
   /** `let pat = init`: types `init` and binds the pattern's names. */
   private def typedLet(s: TyperState, let: Trees.LetExpr)(using ctx: Context): (TyperState, Context) =
     val (s1, t) = typedExpr(s, let.init, Proto.Wildcard)
-    val (s2, ctx1) = Patterns.bind(s1, let.pattern, t)
-
-    /** A pattern the typer has refused is not also `E090`. */
-    val s3 = if s2.errors > s1.errors then s2 else Patterns.irrefutable(s2, let.pattern, t)
+    val (s3, ctx1) = Patterns.bindIrrefutable(s1, let.pattern, t, "let binding")
     val bound = let.pattern match
       case Trees.BinderPat(name, _) => ctx1.lookup(name)
       case _                        => None
@@ -707,7 +709,7 @@ object Typer:
       case (_, Proto.ExpectedType(e))             => (s1, e)
       case (_, Proto.Wildcard)                    => s1.fresh
     val s3 = h.returnClause.fold(s2) { rc =>
-      val (si, ci) = Patterns.bind(s2, rc.param, subject)
+      val (si, ci) = Patterns.bindIrrefutable(s2, rc.param, subject, "a `return` clause")
       typedExpr(si, rc.body, Proto.ExpectedType(result))(using ci)._1
     }
     val (typed, handled) = mapAccum(s3, h.operationClauses)(typedClause(_, _, result, performed))
@@ -746,7 +748,7 @@ object Typer:
                 )
               else
                 val (si, inner) = c.params.zip(params).foldLeft((s2, ctx)) { case ((sj, cj), (p, t)) =>
-                  Patterns.bind(sj, p, t)(using cj)
+                  Patterns.bindIrrefutable(sj, p, t, "a handler clause")(using cj)
                 }
                 typedExpr(si, c.body, Proto.ExpectedType(result))(using
                   inner.copy(resume = Some((opResult, result)))

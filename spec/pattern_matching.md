@@ -4,6 +4,8 @@
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
 **Last revised:** 2026-12-08
 
+**Changes from v0.3.5, seventh part.** §10: a refutable pattern in a handler's operation clause, its `return` clause or a do-bind is `E090`, found as in Rule M4.3, its message naming the place (ruling A, coordinator's queue, item 39).
+
 **Changes from v0.3.5, sixth part.** Rule M5.5.b: the quantities are counted per alternative, the guard and body read under that alternative's binders, and joined; a name an alternative does not bind is the enclosing one there (coordinator's queue, item 35).
 
 **Changes from v0.3.5, fifth part.** Rule M4.3: `E090` is built, by the pattern matrix of Rule M6.1 on the `let`'s one pattern; its message names a value the pattern does not match; Rule M4.2 says that a variant or struct pattern with a refutable field pattern is refutable (coordinator's queue, item 33).
@@ -415,7 +417,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 `let Pat = Expr` introduces the binders of `Pat` into the rest of the enclosing block.
 
-**Rule M9.1.** `Pat` must be irrefutable per Rule M4.3. Common irrefutable patterns:
+**Rule M9.1.** `Pat` must be irrefutable per Rule M4.3, else `E090`. Common irrefutable patterns:
 
 - Binder: `let x = expr`
 - Tuple: `let (a, b) = pair`
@@ -452,6 +454,8 @@ The `(p1, p2, ...)` parameter list of an effect-operation clause uses the same p
 - The patterns must be **irrefutable** — handler clauses intercept *every* call to the operation, so refutable patterns make no semantic sense. (`Eff.op(0)` as a handler clause matching only when the arg is `0` is not supported in v0.4.2 — see OQ-M2.)
 
 The `return(Pat) => ...` clause's `Pat` is similarly irrefutable, matching the SUBJECT's normal-completion value.
+
+**Rule M10.1.** A refutable pattern in an operation clause is `error[E090]: refutable pattern in a handler clause`, in a `return` clause ``error[E090]: refutable pattern in a `return` clause``, and in a do-bind `pat <- m` (the pattern matched against `m`'s element type) `error[E090]: refutable pattern in a bind`; each names a value the pattern does not match and is found as in Rule M4.3. As built, `do` is `B005` in the backend, so only the check runs for a do-bind; the parser takes a pattern there where `DoBindStmt` names a `LOWER_IDENT`.
 
 ## 11. Open questions
 

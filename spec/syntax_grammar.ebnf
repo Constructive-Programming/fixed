@@ -5,7 +5,7 @@
 
    Status:        DRAFT v0.4.20
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-01
+   Last revised:  2026-12-08
 
    Refinements in v0.4.20
    ----------------------
@@ -1375,6 +1375,7 @@ DoBody
     | NEWLINE INDENT ( DoBindStmt NEWLINE )* DoFinalExpr NEWLINE? DEDENT
     ;
 
+(* As built, the parser takes a Pattern before `<-`, held irrefutable (`spec/pattern_matching.md` Rule M10.1). *)
 DoBindStmt
     = LOWER_IDENT "<-" Expr
     ;

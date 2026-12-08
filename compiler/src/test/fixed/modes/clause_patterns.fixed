@@ -1,0 +1,32 @@
+// Irrefutable patterns in handler clauses (spec/effects.md section 9, spec/pattern_matching.md Rule M4.3, ruling A):
+// a struct pattern and a one-variant type's variant in an operation clause and a `return` clause, a tuple
+// in a `return` clause. A refutable one is E090; a do-bind's pattern is checked the same way, and `do` is B005.
+use std.io.Console
+
+data Pr(a: u64, s: u64)
+
+fn thrower(p: Pr) -> u64 with Fail of Pr = Fail.fail(p)
+
+fn viaHandler(p: Pr) -> u64 with Overflow =
+    handle thrower(p):
+        Fail.fail(Pr.Pr(a, s)) => a * 10 + s
+        return(v) => v
+
+fn viaTuple(p: Pr) -> u64 =
+    handle tthrow(p):
+        Fail.fail(_) => 0
+        return((x, _)) => x
+
+fn tthrow(p: Pr) -> (u64, bool) with Fail of Pr =
+    if p.a == 0: Fail.fail(p) else: (p.a, true)
+
+fn ident(p: Pr) -> Pr = p
+
+fn viaReturn(p: Pr) -> u64 with Overflow =
+    handle ident(p):
+        return(Pr { a, s }) => a + s
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(viaHandler(Pr.Pr(1, 2)).show())
+    Console.printLine(viaReturn(Pr.Pr(3, 4)).show())
+    Console.printLine(viaTuple(Pr.Pr(9, 4)).show())
