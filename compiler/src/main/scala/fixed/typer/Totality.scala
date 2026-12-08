@@ -203,7 +203,7 @@ object Totality:
     /** The type parameters of the named functions' parameter types: those whose instances [[bind]] follows. */
     private lazy val followed: Set[SymbolId] =
       (codes.toList.collect { case Code(Node.Fn(id, _), _, _, _, _) => id } ++ nestedFns).distinct.flatMap(f =>
-        Members.paramTypes(symbols(f).info).flatMap(typeParams)
+        (Members.paramTypes(symbols(f).info) ++ returned(f)).flatMap(typeParams)
       ).toSet
 
     /** A type parameter applied to no arguments. */
@@ -236,10 +236,23 @@ object Totality:
         case _: Type.IsBound    => true
         case _                  => false
 
-    /** The instances of function `f`'s type parameters at a use of it with `args`. */
-    private def bind(f: SymbolId, args: List[Tree], from: Code): Unit =
-      Members.paramTypes(symbols(f).info).zipWithIndex.foreach { (p, j) =>
-        val found = args.lift(j).flatMap(typeAt(from, _)).map(matching(p, _))
+    /** Function `f`'s parameter types, each with the trees at a use of it that pass a type there: the argument at its
+      * position, and for its result the call itself (`result`), whose type is the one its context expects.
+      */
+    private def passing(f: SymbolId, args: List[Tree], result: Option[Tree]): List[(Type, Option[Tree])] =
+      Members.paramTypes(symbols(f).info).zipWithIndex.map((p, j) => p -> args.lift(j)) ++
+        returned(f).map(_ -> result)
+
+    /** Function `f`'s result type. */
+    private def returned(f: SymbolId): Option[Type] =
+      symbols(f).info match
+        case Type.ArrowType(_, r, _) => Some(r)
+        case _                       => None
+
+    /** The instances of a function's type parameters at a use of it that passes `ps` ([[passing]]). */
+    private def bind(ps: List[(Type, Option[Tree])], from: Code): Unit =
+      ps.foreach { (p, x) =>
+        val found = x.flatMap(typeAt(from, _)).map(matching(p, _))
         typeParams(p).foreach { q =>
           val at = found.map(_.collect { case (`q`, a) => a }.toSet).filter(_.nonEmpty)
           instances(q) = instances.getOrElse(q, Some(Set.empty)).zip(at).map(_ ++ _)
@@ -250,16 +263,20 @@ object Totality:
     private def typeAt(c: Code, x: Tree): Option[Type] =
       s.typeOf(x).map(t => if c.at.isEmpty then t else t.substituted(c.at))
 
-    /** The closed type each type parameter of generic function `f` stands for at a call of it from `from` with `args`,
+    /** The closed type each type parameter of generic function `f` stands for at a call of it from `from` passing `ps`,
       * if each has one, of at most [[depth]] levels, and `f` has fewer than [[widest]] instantiations already: the
       * instantiations of a polymorphic recursion end there, at the node for every caller.
       */
-    private def instantiation(f: SymbolId, args: List[Tree], from: Code, base: Node): Option[Map[SymbolId, Type]] =
-      val ps = Members.paramTypes(symbols(f).info)
+    private def instantiation(
+        f: SymbolId,
+        ps: List[(Type, Option[Tree])],
+        from: Code,
+        base: Node
+    ): Option[Map[SymbolId, Type]] =
       val found =
-        ps.zipWithIndex.flatMap((p, j) => args.lift(j).flatMap(typeAt(from, _)).toList.flatMap(matching(p, _)))
+        ps.flatMap((p, x) => x.flatMap(typeAt(from, _)).toList.flatMap(matching(p, _)))
           .groupMap(_._1)(_._2).view.mapValues(_.distinct).toMap
-      val qs = ps.flatMap(typeParams).distinct
+      val qs = ps.flatMap((p, _) => typeParams(p)).distinct
       val one = (q: SymbolId) => found.get(q).collect { case List(t) if closed(t) && levels(t) <= depth => t }
       Option.when(qs.nonEmpty && qs.forall(one(_).isDefined) && made(base) && instantiations(f) < widest)(
         qs.map(q => q -> one(q).get).toMap
@@ -361,11 +378,13 @@ object Totality:
         env: Env,
         call: Boolean = true,
         table: Boolean = false,
-        derived: Option[(Type, SymbolId)] = None
+        derived: Option[(Type, SymbolId)] = None,
+        result: Option[Tree] = None
     ): Unit =
       val target = callee(to).filter(_ => call).fold(to) { f =>
-        instantiation(f, args, from, to).fold {
-          bind(f, args, from)
+        val ps = passing(f, args, result)
+        instantiation(f, ps, from, to).fold {
+          bind(ps, from)
           to
         }(instance(to, _))
       }
@@ -626,17 +645,21 @@ object Totality:
     private def walk(t: Tree, c: Code, env: Env, nested: Map[String, Node]): Unit =
       def go(x: Tree) = walk(x, c, env, nested)
 
-      /** `f` applied to `args` (before its own, for a static call): an edge when `f` names a function. */
-      def applied(f: Tree, args: List[Tree]): Unit =
+      /** `f` applied to `args` (before its own, for a static call) in `call`: an edge when `f` names a function. */
+      def applied(f: Tree, args: List[Tree], call: Option[Tree]): Unit =
         Trees.bare(f) match
-          case Trees.Ident(name, span) => named(name, c, env, nested).foreach(edge(c, _, span, args, env))
-          case sc: Trees.StaticCall    =>
+          case Trees.Ident(name, span) =>
+            named(name, c, env, nested).foreach(edge(c, _, span, args, env, result = call))
+          case sc: Trees.StaticCall =>
             /** `T.n(a)(b)` and `b |> T.n(a)` call `T.n(a)`, then its result on `b`; `b |> T.n` calls `T.n(b)`. */
             val all = sc.args.getOrElse(args)
+            val result = if sc.args.isDefined then Some(sc) else call
             ownStatic(c, sc.qualifier, sc.method) match
               case Nil =>
-                static(c, sc.qualifier, sc.method).fold(staticThroughBound(sc, all))(edge(c, _, sc.span, all, env))
-              case ds => ds.foreach(edge(c, _, sc.span, all, env, table = true))
+                static(c, sc.qualifier, sc.method).fold(staticThroughBound(sc, all))(
+                  edge(c, _, sc.span, all, env, result = result)
+                )
+              case ds => ds.foreach(edge(c, _, sc.span, all, env, table = true, result = result))
             sc.args.toList.flatten.foreach(go)
           case other => go(other)
 
@@ -675,18 +698,18 @@ object Totality:
         }
         if unread && known(Node.Default(member)) then edge(c, Node.Default(member), span, args, env)
       t match
-        case sc: Trees.StaticCall    => s.types.qualified(sc).fold(applied(t, Nil))(go)
-        case _: Trees.Ident          => applied(t, Nil)
+        case sc: Trees.StaticCall    => s.types.qualified(sc).fold(applied(t, Nil, None))(go)
+        case _: Trees.Ident          => applied(t, Nil, None)
         case Trees.Apply(f, args, _) =>
-          applied(f, args)
+          applied(f, args, Some(t))
           args.foreach(go)
         case Trees.Pipe(lhs, rhs, _) =>
           /** `x |> f(a)` is `f(x, a)`, and `x |> f` is `f(x)`. */
           rhs match
             case Trees.Apply(f, args, _) =>
-              applied(f, lhs :: args)
+              applied(f, lhs :: args, Some(t))
               args.foreach(go)
-            case other => applied(other, List(lhs))
+            case other => applied(other, List(lhs), Some(t))
           go(lhs)
         case Trees.Block(stmts, _)         => sequence(stmts, c, env, nested)
         case Trees.DoExpr(stmts, _)        => sequence(stmts, c, env, nested)

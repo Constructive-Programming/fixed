@@ -705,6 +705,28 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(eqT027("W { a: t } == W { a: t }"), Nil)
     assertEquals(eqT027("W { a: self } == W { a: t }"), List("`L.eq` calls itself"))
 
+  test("Rule 7.4.h: a type parameter only the result names is the type the call's context expects"):
+    val lift = "fn lift(n: i64) -> T is Numeric with Overflow = T.fromI64(n)\n\n"
+    val own = numeric.replace(
+      "Self.fn fromI64(n: i64) -> Self = M.M(0)",
+      "Self.fn fromI64(n: i64) -> Self with Overflow = lift(n)"
+    )
+    assertEquals(rejected(lift + own).map(_.message), List("`lift` and `M.fromI64` call each other"))
+    val through = lift + "fn via(n: i64) -> U is Numeric with Overflow = lift(n)\n\n" +
+      own.replace("= lift(n)", "= via(n)")
+    assertEquals(rejected(through).size, 1, "through a generic caller that passes its own result's parameter")
+    val generic = numeric
+      .replace("data M:\n    M(n: u8)", "data M of (A is Numeric):\n    M(a: A)")
+      .replace(
+        "Self.fn fromI64(n: i64) -> Self = M.M(0)",
+        "Self.fn fromI64(n: i64) -> Self with Overflow = M.M(lift(n))"
+      )
+      .replace(
+        "Maybe of M",
+        "Maybe of Self"
+      ).replace("(other: M)", "(other: Self)").replace("-> M = self", "-> Self = self")
+    accepted(lift + generic + "fn main() -> () with Overflow =\n    let _m = 7 is M of u8\n    ()\n")
+
 object TotalitySuite:
 
   /** The T027 diagnostics of `source`, which has no other error. */
