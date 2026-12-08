@@ -160,7 +160,11 @@ final class Demands(
       case Rhs.Move(v: Atom.Var) => (ctx.path(v.name), ctx.keys.get(v.name))
       case _                     => (Path(x.name, Nil), typeKey(x.name))
 
-    /** A counted `If` or `Switch` result may be any value its branches use, or a part of one. */
+    /** A counted `If` or `Switch` result may be any value its branches use, or a part of one. A keep
+      * inside a branch reaches past it only through such a result: a heap cell it builds that is not
+      * the result dies in the branch (`Rc`; a frame cell holds no heap reference), an abort does not
+      * return, and a `Fill` ([[Generated]]) is only in a branch whose result is `Boxed` (`BranchKeepSuite`).
+      */
     val used = Core.branches(rhs).flatMap(names)
     val aliased = if x.ctype.counted then used else Nil
     val keeps = (owned(rhs) ++ aliased).filter(v => live.exists(l => ctx.path(l).overlaps(ctx.path(v)))).map(ctx.path)
