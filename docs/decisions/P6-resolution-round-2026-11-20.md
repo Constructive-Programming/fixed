@@ -2368,6 +2368,18 @@ pass, 0 fail, 14 skipped; CodeScene 10 on `Cases`, `Lower`, `Symbols`, `TextSuit
 - Open: a struct pattern is not read across types; the prover's view of a `Parsed`
   pattern on such a value has no test.
 
+### Built (2026-12-08, commit `61e165c`): an or-pattern's quantities, per alternative
+
+The quantity phase read a case's guard and body under the binders of the left alternative
+only. No program that compiles changes: `E095` makes every alternative bind the same
+names, and then the first alternative stands for the rest as before. The walk is now
+right on its own terms (Rule M5.5.b, stated in the specification): where the name sets
+differ, each alternative is walked, the uses of enclosing binders are joined as for
+branches, and a diagnostic is reported once. Verified by the coordinator: a probe in both
+modes (one `W021` for an unused binder of two alternatives, one for an inner `let`, none
+for a used one); `sbt check test` 1099 tests, 1085 pass, 0 fail, 14 skipped; CodeScene 10
+on `QuantityPhase` and `QuantityPhaseSuite`.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
