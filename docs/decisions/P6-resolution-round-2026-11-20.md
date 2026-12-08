@@ -2244,6 +2244,26 @@ same in both modes.
 - Noted: `backend/Lower.scala` (889 lines) and `ParserSuite.scala` (838) crossed 800 lines
   in this round; queued for a split.
 
+### Built (2026-12-08, commit `0421d74`): default bodies of `Numeric`'s `checked…` members
+
+Verified by the coordinator: `sbt check test` 1090 tests, 1076 pass, 0 fail, 14 skipped;
+CodeScene 10 on the touched Scala sources; two programs built and run, the same in both
+modes.
+
+- stdlib §4.9 gave the six `checked…` members defaults and said that a program's block
+  must write them all the same, "because the backend compiles no default body". That
+  reason fell with `0b5722b`, so the builder built the defaults (its call, asked for):
+  the prelude's `Numeric` holds `arithmeticOrNone(() -> self.add(other))` and the like,
+  the typer types a prelude capability's default bodies (for capabilities with no props),
+  the backend compiles them at the program's type, and a body the program writes ranks
+  first. A program capability that restates one with its own default replaces the
+  prelude's (it would have been `E068`).
+- Run by the coordinator on a type whose `add` differs from integer addition:
+  `checkedAdd` is the program's sum directly, through a named bound and (for `i64`) at
+  the primitive; division by zero and an overflow are `none`; a `checkedSub` the block
+  writes wins beside five defaults; and the builder's untested shape, a type that reaches
+  `Numeric` through `cap Bar extends Numeric` with `M satisfies Bar`, runs the defaults.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
