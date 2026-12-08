@@ -22,7 +22,8 @@ private[backend] trait Cases extends Tables:
     /** An or-pattern (only at the top of a case) is its alternatives, each a case with the same body (Rule M5.5);
       * a guarded one stays one case, as its guard is evaluated once, for the first alternative that matches (§5.7).
       */
-    val tried = m.cases.flatMap { c =>
+    val cases = dataOf(t).fold(m.cases)((data, _) => m.cases.map(c => c.copy(pattern = retarget(c.pattern, data))))
+    val tried = cases.flatMap { c =>
       val alts = Patterns.alternatives(c.pattern)
       if c.guard.isEmpty then alts.map(p => Tried(List(p), c)) else List(Tried(alts, c))
     }
@@ -91,7 +92,7 @@ private[backend] trait Cases extends Tables:
     expr(m.scrutinee, sc) { a =>
       val s = Scrutinee(a, t)
       dataOf(t) match
-        case Some((data, _)) if m.cases.exists(c => foreign(c.pattern, data)) =>
+        case Some((data, _)) if cases.exists(c => foreign(c.pattern, data)) =>
           unsupported(m.span, represented(t), k)
         case Some((data, dargs)) =>
           val branches = byVariant(data, dargs)((v, variant) => tryCases(covering(tried, v), s, variant))
@@ -129,6 +130,25 @@ private[backend] trait Cases extends Tables:
 
   private[backend] def variantPattern(p: Tree): Boolean =
     Trees.subtrees(p).exists { case _: Trees.DataVariantPat => true; case _ => false }
+
+  /** Pattern `p` at a value of data type `data`, with a variant pattern of another type that satisfies a capability
+    * `data` satisfies (`Parsed.Ok` where the program's own `Result` type represents the value, `spec/stdlib.md` Rule
+    * S4.9.d) read as the variant of `data` that implements the same constructor requirement (`ok`), where the
+    * capability pairs all the variants of the two types ([[fixed.core.SymbolTable.counterparts]]).
+    */
+  private def retarget(p: Tree, data: SymbolId): Tree =
+    p match
+      case v: Trees.DataVariantPat => retargeted(v, data)
+      case Trees.OrPat(l, r, span) => Trees.OrPat(retarget(l, data), retarget(r, data), span)
+      case other                   => other
+
+  private[backend] def retargeted(p: Trees.DataVariantPat, data: SymbolId): Trees.DataVariantPat =
+    val name = symbols(data).name
+    p.qualifier
+      .filter(_ != name)
+      .flatMap(q => globals.get(q).orElse(symbols.prelude.get(q)))
+      .flatMap(from => symbols.counterparts(from, data).flatMap(_.get(p.variant)))
+      .fold(p)(w => p.copy(qualifier = Some(name), variant = w))
 
   /** Whether case pattern `p` (or a side of it) is a variant pattern that is not of `data`: a value
     * typed only by capabilities is represented by one type ([[Representation]]), and a pattern of
@@ -193,7 +213,8 @@ private[backend] trait Cases extends Tables:
       case _ => k(Atom.BoolC(true))
 
   /** `k` given whether `s`, a field, is of the variant `p` names and its fields match `p`'s: a `Switch` on the variant. */
-  private def variantOf(p: Trees.DataVariantPat, s: Scrutinee, sc: Scope)(k: K): Expr =
+  private def variantOf(q: Trees.DataVariantPat, s: Scrutinee, sc: Scope)(k: K): Expr =
+    val p = dataOf(s.tpe).fold(q)((data, _) => retargeted(q, data))
     dataOf(s.tpe) match
       case Some((data, _)) if foreign(p, data) =>
         unsupported(p.span, represented(s.tpe), k)

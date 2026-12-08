@@ -90,22 +90,26 @@ class TextSuite extends munit.FunSuite with EmitHarness:
         t
       )
 
-  test("a pattern of Parsed where the program's own Result type represents the value is B005, not a misread cell"):
+  test("a pattern of Parsed where the program's own Result type represents the value matches its variant of `ok`"):
     val src = header + "data Outcome of (E, A):\n    Success(value: A)\n    Failure(error: E)\n\n" +
       "Outcome satisfies Result:\n    Success as ok\n    Failure as err\n\n" +
       "fn whole(s: String) -> u64 =\n    match u64.parse(s):\n        Parsed.Ok(v) => v\n        Parsed.Err(_) => 0\n\n" +
-      "fn main() -> () with Console = Console.printLine(whole(\"42\").show())\n"
-    assertEquals(
-      lowered("foreign_pattern", src).left.toOption.toList.flatten.map(d => (d.code, d.message)),
-      List((
-        DiagCode.B005,
-        "a variant pattern of another type on a value represented by Outcome of (ParseError, u64) is not supported by the backend slice yet"
-      ))
-    )
+      "fn main() -> () with Console =\n    Console.printLine(whole(\"42\").show())\n" +
+      "    Console.printLine(whole(\"x\").show())\n"
+    check("foreign_pattern", src, "42\n0\n")
 
   /** The codes of the backend's diagnostics for `src`, none where it lowers. */
   private def backendCodes(name: String, src: String): List[DiagCode] =
     lowered(name, src).left.toOption.toList.flatten.map(_.code).distinct
+
+  test("a pattern of Parsed stays B005 where the program's Result type has a variant no constructor maps"):
+    val src = header + "data Outcome of (E, A):\n    Good(v: A)\n    Bad(e: E)\n    Pending\n\n" +
+      "Outcome satisfies Result of (E, A):\n    Good as ok\n    Bad as err\n" +
+      "    fn fold(onOk: A -> R, onErr: E -> R) -> R = match self:\n        Outcome.Good(v) => onOk(v)\n" +
+      "        Outcome.Bad(e) => onErr(e)\n        Outcome.Pending => unreachable\n\n" +
+      "fn param(r: is Result of (ParseError, i8)) -> i8 = match r:\n    Parsed.Ok(v) => v\n    Parsed.Err(_) => 1\n\n" +
+      "fn main() -> () with Console = Console.printLine(param(i8.parse(\"3\")).show())\n"
+    assertEquals(backendCodes("pending_pattern", src), List(DiagCode.B005))
 
   test("only Parsed gives way to a program's type: an own Optional or Ordering type is still B005, not a misread cell"):
     val optional = header + "data Opt of A:\n    No\n    Yes(v: A)\n\nOpt satisfies Optional:\n    Yes as some\n" +

@@ -153,6 +153,23 @@ final case class SymbolTable(
   def constructorsOf(cap: SymbolId, ctor: String): List[(SymbolId, String)] =
     constructors.getOrElse((cap.toInt, ctor), Nil)
 
+  /** The variants of `from` paired with those of `to` that implement the same constructor requirement of one
+    * capability, where that capability's constructors pair every variant of each with one of the other, at the same
+    * number of fields, and every such capability pairs them alike.
+    */
+  def counterparts(from: SymbolId, to: SymbolId): Option[Map[String, String]] =
+    def names(d: SymbolId) = variantsOf(d).map(v => v.name -> fieldsOf(v.id).size).toMap
+    val (ours, theirs) = (names(from), names(to))
+    val pairings = constructors.toList.groupMap(_._1._1)(_._2).values.toList.map { ctors =>
+      ctors.flatMap(m => m.find(_._1 == from).zip(m.find(_._1 == to)).map((f, t) => f._2 -> t._2))
+    }
+    pairings.filter { ps =>
+      ps.map(_._1).toSet == ours.keySet && ps.map(_._2).toSet == theirs.keySet && ps.size == ours.size &&
+      ps.size == theirs.size && ps.forall((v, w) => ours(v) == theirs(w))
+    }.map(_.toMap).distinct match
+      case List(m) => Some(m)
+      case _       => None
+
   /** Record `t satisfies cap`. A data type is keyed by its symbol, its arguments ignored; any other
     * type (a primitive, or the Namer's `PrimType` for a name that resolves to no data type) by itself.
     */

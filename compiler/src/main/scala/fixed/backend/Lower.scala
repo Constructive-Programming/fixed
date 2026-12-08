@@ -344,7 +344,8 @@ final class Lower(
         positional(p, t) match
           case v: Trees.DataVariantPat => bindPattern(v, s, sc, joined)(k)
           case _                       => unsupportedThen(p.span, "this struct pattern", k(sc))
-      case p: Trees.DataVariantPat =>
+      case q: Trees.DataVariantPat =>
+        val p = dataOf(t).fold(q)((data, _) => retargeted(q, data))
         val bound =
           (types: List[Type]) => fields(a, fieldPats(p.fields.getOrElse(Nil), types, t, pat.span), sc, joined)(k)
         dataOf(t).filter((data, _) => symbols.variantsOf(data).exists(_.name == p.variant)) match

@@ -1,0 +1,47 @@
+use std.io.Console
+
+// A pattern of the prelude's `Parsed` on a value that the program's own `Result` type represents
+// (spec/stdlib.md Rule S4.9.d): `Parsed.Ok` matches the variant of `Outcome` that implements `ok`.
+
+data Outcome of (E, A):
+    Good(v: A)
+    Bad(e: E)
+
+Outcome satisfies Result of (E, A):
+    Good as ok
+    Bad as err
+
+data Box:
+    Box(r: is Result of (ParseError, i8))
+
+fn top(s: String) -> String = match i8.parse(s):
+    Parsed.Ok(0) => "zero"
+    Parsed.Ok(v) => v.show()
+    Parsed.Err(e) => e.show()
+
+fn param(r: is Result of (ParseError, i8)) -> i8 = match r:
+    Parsed.Ok(v) if v > 5 => v
+    Parsed.Ok(_) | Parsed.Err(ParseError.Invalid) => 1
+    Parsed.Err(ParseError.OutOfRange) => 2
+
+fn nested(p: (Box, i8)) -> i8 = match p:
+    (Box.Box(Parsed.Ok(v)), _) => v
+    (Box.Box(Parsed.Err(_)), n) => n
+
+fn own(s: String) -> i8 = match i8.parse(s):
+    Outcome.Good(v) => v
+    Outcome.Bad(_) => -1
+
+fn main() -> () with Console =
+    Console.printLine(top("0"))
+    Console.printLine(top("42"))
+    Console.printLine(top("x"))
+    Console.printLine(top("300"))
+    Console.printLine(param(i8.parse("9")).show())
+    Console.printLine(param(i8.parse("3")).show())
+    Console.printLine(param(i8.parse("q")).show())
+    Console.printLine(param(i8.parse("999")).show())
+    Console.printLine(nested((Box.Box(i8.parse("7")), 4)).show())
+    Console.printLine(nested((Box.Box(i8.parse("?")), 4)).show())
+    Console.printLine(own("5").show())
+    Console.printLine(own("-").show())
