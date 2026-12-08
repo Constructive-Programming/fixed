@@ -97,6 +97,14 @@ class LawsSuite extends munit.FunSuite:
     )
     assertEquals(errors(reversed), Nil, "a match in the body")
 
+  test("an ascribed body of compare is read as the body (Rule 5.11)"):
+    assertEquals(
+      errors(ord("Ra", "(Order.Less is Order)")).map(_._2.takeWhile(_ != ';')),
+      List("prop failed: Ra.StrictPartialOrd.irreflexive")
+    )
+    val prim = ord("Pa", "self.n.compare(other.n) is Order")
+    assertEquals(laws.map(l => statuses(prim)(s"Pa.$l")).distinct, List(PropStatus.Proved))
+
   test("each law refuted on its own: irreflexive, transitive, nonStrict, congruent, total"):
     def failed(code: String) =
       val found = errors(code)

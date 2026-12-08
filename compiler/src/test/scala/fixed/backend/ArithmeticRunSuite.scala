@@ -425,3 +425,58 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       "5\n",
       Panic("integer division by zero", "DivideByZero.divideByZero()")
     )
+
+  /** A program type's `Numeric` block over the field `n` of `data M: M(n: i64)`; [[generic]] makes it `W of A`'s. */
+  private val numeric =
+    val binary = List("add", "sub", "mul").map(m => s"fn $m(other: M) -> M with Overflow = M.M(self.n.$m(other.n))") ++
+      List("div", "rem").map(m => s"fn $m(other: M) -> M with Arithmetic = M.M(self.n.$m(other.n))") ++
+      List("Add", "Sub", "Mul").flatMap(m =>
+        List("wrapping", "saturating").map(k => s"fn $k$m(other: M) -> M = M.M(self.n.$k$m(other.n))")
+      ) ++ List("wrappingDiv", "wrappingRem", "saturatingDiv")
+        .map(m => s"fn $m(other: M) -> M with DivideByZero = M.M(self.n.$m(other.n))")
+    val unary = List("negate -> M with Overflow", "wrappingNegate -> M", "saturatingNegate -> M")
+      .map(m => s"fn $m = M.M(self.n.${m.takeWhile(_ != ' ')}())")
+    "M satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)\n" +
+      (binary ++ unary).map("    " + _ + "\n").mkString + "\n"
+
+  private val generic = numeric.replace("M satisfies", "W satisfies").replace("other: M", "other: Self")
+    .replace("-> M", "-> Self").replace(
+      "M.M(n)",
+      "W.W(lift(n))"
+    ).replace("M.M(", "W.W(").replace("self.n.", "self.a.").replace("other.n)", "other.a)")
+
+  test("§4.9: a program's Numeric type runs: an immediate, a generic one, in generic code and in guards"):
+    val use = "fn twice(a: T is Numeric) -> T with Overflow = a + a * 2\n\n"
+    val m = header + "data M:\n    M(n: i64)\n\n" + numeric + use +
+      "fn f(m: M) -> u8 with Overflow =\n    match m:\n        x if x - 1 == (3 is M) => 2\n" +
+      "        x if (x + x * 2).n > 10 => 1\n        M.M(k) if -m == M.M(k) => 3\n        _ => 0\n\n" +
+      "fn main() -> () with Console + Overflow + Arithmetic =\n    let x = 5 is M\n" +
+      "    Console.printLine((twice(x) - -x / (3 is M) % x).n.show())\n" +
+      "    let c = match x.checkedAdd(M.M(9223372036854775807)):\n" +
+      "        Maybe.Just(v) => v.n.show()\n        Maybe.Nothing => \"none\"\n    Console.printLine(c)\n" +
+      "    Console.printLine(f(5 is M).show().concat(f(4 is M).show()).concat(f(0 is M).show()))\n" +
+      "    Console.printLine(f(M.M(1)).show())\n"
+    val _ = check("numeric_immediate", m, "16\nnone\n123\n0\n")
+    assert(ir("numeric_immediate", m, Mode.Default).contains("@\"fx_u_M satisfies Numeric: add\"(i64"), "M is an i64")
+    val w = header + "data W of (A is Numeric):\n    W(a: A)\n\n" + generic + use +
+      "fn lift(n: i64) -> T is Numeric with Overflow = T.fromI64(n)\n\n" +
+      "fn main() -> () with Console + Overflow + Arithmetic =\n    let x = W.W(5 is i32)\n" +
+      "    Console.printLine((twice(x) - -x / W.W(3) % x).a.show())\n    let u = (7 is W of u8) + 1\n" +
+      "    Console.printLine(u.a.show())\n    let c = match u.checkedMul(W.W(200)):\n" +
+      "        Maybe.Just(v) => v.a.show()\n        Maybe.Nothing => \"none\"\n    Console.printLine(c)\n"
+    val _ = check("numeric_generic", w, "16\n8\nnone\n")
+    aborts(
+      "numeric_guard",
+      m.replace("f(M.M(1))", "f(M.M(4611686018427387904))"),
+      "16\nnone\n123\n",
+      overflow("self.n.mul")
+    )
+
+  test("Rule E3.6.d: a Parsed pattern's premise on a let the program's own Result type represents, as run"):
+    val src = header + "data Outcome of (E, A):\n    Failure(error: E)\n    Success(value: A)\n\n" +
+      "Outcome satisfies Result:\n    Success as ok\n    Failure as err\n\n" +
+      "fn h(s: String) -> u8 =\n    let r = u8.parse(s)\n    match r:\n        Parsed.Err(_) => 0\n" +
+      "        Parsed.Ok(v) if v > 250 => v - 251\n        Parsed.Ok(v) => v + 5\n\n" +
+      "fn main() -> () with Console =\n    Console.printLine(h(\"255\").show())\n" +
+      "    Console.printLine(h(\"7\").show())\n    Console.printLine(h(\"x\").show())\n"
+    val _ = check("parsed_premise", src, "4\n12\n0\n")

@@ -2,7 +2,7 @@ package fixed.backend
 
 /** A keep inside one branch of an `if` or a guard ends with the branch (`Demands.forward`): the
   * value is exclusive after it, and the test build's `FX_CHECK_EXCL` verifies `rc` is 1 at each
-  * reuse taken without a test.
+  * reuse taken without a test. An ascribed argument is owned as the plain one.
   */
 class BranchKeepSuite extends munit.FunSuite, EmitHarness:
 
@@ -34,3 +34,14 @@ class BranchKeepSuite extends munit.FunSuite, EmitHarness:
     val sites = (m: Mode) => List("reuse_excl", "reuse_test_pass", "reuse_test_fail").map(counts(m)(_))
     assertEquals(sites(cellDefault), List(3L, 1L, 3L), "viaIf's, viaGuard's and a fresh list's untested")
     assertEquals(sites(cellPlain), List(0L, 4L, 3L), "--no-specialise: every reuse tested")
+
+  test("an argument ascribed once or twice is counted as the plain one (Rule 5.11)"):
+    val src = Native.list + "fn both(a: L, b: L) -> u64 with Overflow = first(bump(a)) + first(b)\n\n" +
+      "fn main() -> () with Console + Overflow =\n    let a = L.C(1, L.C(2, L.E))\n" +
+      "    Console.printLine(first(bump(a is L)).show())\n    let b = L.C(5, L.E)\n" +
+      "    Console.printLine(both(b is L, b is L).show())\n    let c = L.C(7, L.E)\n" +
+      "    Console.printLine(both(c is L, c).show())\n    Console.printLine(first(c).show())\n"
+    val ascribed = check("ascribed_args", src, "2\n11\n15\n7\n")
+    val plain = check("plain_args", src.replace(" is L", ""), "2\n11\n15\n7\n")
+    val ops = (c: Map[Mode, Map[String, Long]]) => c.view.mapValues(_.removed("wall_ns").removed("peak_rss_kb")).toMap
+    assertEquals(ops(ascribed), ops(plain))

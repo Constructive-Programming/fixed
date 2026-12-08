@@ -32,6 +32,9 @@ class QuantityPhaseSuite extends munit.FunSuite:
     assertEquals(unused(code), List(code.indexOf("z:")), "the callee's 0 parameter")
     val lambda = "fn f(y: i64) -> i64 with Overflow =\n    let _g = ((x: i64) -> x + y) is i64 -> i64\n    1\n"
     assertEquals(unused(lambda), List(lambda.indexOf("y:")), "the unused closure's capture")
+    val arg = "fn k(x: i64, _y: i64) -> i64 = x\nfn c(z: i64) -> i64 = k(1, z is i64)\n"
+    assertEquals(unused(arg), List(arg.indexOf("z:")), "an ascribed argument the 0 parameter takes")
+    assertEquals(unused(arg.replace("k(1, z is i64)", "k(z is i64, z is i64)")), Nil, "once to x, once to the 0")
 
   test("Rule Q5.2 and §9: a parameter a recursive local fn only passes to itself is unused"):
     val code =
