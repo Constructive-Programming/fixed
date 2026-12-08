@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.3.6
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
-**Last revised:** 2026-12-07
+**Last revised:** 2026-12-08
+
+**Changes from v0.3.5, fourth part.** §5.7: the guard of an or-pattern is evaluated once, under the binders of the first alternative that matches; when it is false the match goes on with the next case, not with the case's later alternatives; Rule M5.5.a's "one case per alternative" is for a case without a guard. Guards are built in the backend (coordinator's queue, item 32).
 
 **Changes from v0.3.5, third part.** Rule M6.1: a variant pattern below the top of a case, on a value typed only by bounds, is checked for its cases as at the top; variant patterns of two data types at one such place are `E097`; Rule M5.5.a (`E095`) is built (coordinator's queue, item 24).
 
@@ -213,7 +215,7 @@ match status:
     _ => false
 ```
 
-**Rule M5.5.a (Binder agreement).** Every alternative in an or-pattern must bind exactly the same set of names at exactly the same types. Otherwise: `error[E095]: or-pattern alternatives bind different names` (the compiler names them: `…: t`); a name bound at two types is `T002` *(as built)*. Bodies may reference any of the common binders. The case runs as one case per alternative, in order, each with the body.
+**Rule M5.5.a (Binder agreement).** Every alternative in an or-pattern must bind exactly the same set of names at exactly the same types. Otherwise: `error[E095]: or-pattern alternatives bind different names` (the compiler names them: `…: t`); a name bound at two types is `T002` *(as built)*. Bodies may reference any of the common binders. Without a guard, the case runs as one case per alternative, in order, each with the body; with one, as §5.7 says.
 
 ```fixed
 // VALID — both bind `r: f64`:
@@ -263,6 +265,8 @@ match pair:
     (a, 0) | (0, a) if a > 0 => a       // a is the common binder; guard fires after either alt matches
     (a, b) => a + b
 ```
+
+The alternatives are tried in order, and the first that matches binds the names the guard and the body see. If the guard is then `false`, the match goes on with the next case (Rule M5.6.c); the case's later alternatives are not tried, so the guard runs at most once per case. On `(0, 5)` in `(a, _) | (_, a) if a > 0 => a`, `a` is `0` and the case does not fire.
 
 ### 5.8 Cases match in declaration order (informational)
 

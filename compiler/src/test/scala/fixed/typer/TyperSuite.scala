@@ -214,6 +214,19 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       List(DiagCode.T006)
     )
 
+  test("Rule M5.6.e: a guarded case covers nothing; a later case must cover its pattern"):
+    val decls = "data A:\n    X(t: u8)\n    Y(t: u8)\n"
+    def missing(body: String) = typedUnit(decls + body).diags.map(d => (d.code, d.message))
+    assertEquals(
+      missing("fn f(a: A) -> u8 = match a:\n    A.X(t) if t > 3 => 1\n"),
+      List((DiagCode.T020, "missing case A.X(_)"))
+    )
+    assertEquals(
+      missing("fn f(a: A) -> u8 = match a:\n    A.X(t) | A.Y(t) if t > 3 => 1\n    A.Y(_) => 2\n"),
+      List((DiagCode.T020, "missing case A.X(_)"))
+    )
+    assertEquals(missing("fn f(a: A) -> u8 = match a:\n    A.X(t) if t > 3 => 1\n    A.X(_) | A.Y(_) => 2\n"), Nil)
+
   test("M5: matches on bool and numbers need full coverage or a catch-all"):
     assertEquals(typedUnit("fn f(b: bool) -> u64 =\n    match b:\n        true => 1\n        false => 0\n").diags, Nil)
     assertEquals(

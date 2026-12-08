@@ -1,0 +1,126 @@
+use std.io.Console
+
+// Guarded cases (spec/pattern_matching.md Rule M5.6): a guard that is false falls through to the
+// next case, and sees its pattern's binders; on literals, variants, nested variants, tuples and
+// or-patterns, whose guard is evaluated once, for the first alternative that matches (§5.7).
+
+data A:
+    X(t: u8)
+    Y(t: u8)
+    Z
+
+data R:
+    S(a: A)
+    N
+
+fn sign(n: i64) -> String = match n:
+    k if k > 0 => "positive"
+    0 => "zero"
+    _ => "negative"
+
+fn lit(n: i64) -> i64 = match n:
+    3 if n > 5 => 0
+    3 => 30
+    k if k % 2 == 0 => k / 2
+    k => k
+
+fn variant(a: A) -> u8 = match a:
+    A.X(t) if t > 3 => 1
+    A.X(t) if t > 1 => 2
+    A.Y(t) if t == 0 => 3
+    A.X(_) | A.Y(_) => 4
+    A.Z => 5
+
+fn nested(r: R) -> u8 with Overflow = match r:
+    R.S(A.X(t)) if t > 3 => t
+    R.S(A.Y(t)) if t > 3 => t + 100
+    R.S(_) => 1
+    R.N => 0
+
+fn tuple(p: (u8, u8)) -> u8 with Overflow = match p:
+    (a, 0) | (0, a) if a > 2 => a
+    (a, b) if a == b => 77
+    (a, b) => a + b
+
+// The first alternative that matches decides: on (0, 5) `a` is 0, the guard is false, and the
+// second alternative, under which the guard would hold, is not tried.
+fn once(p: (u8, u8)) -> u8 = match p:
+    (a, _) | (_, a) if a > 0 => a
+    _ => 99
+
+fn noisy(n: u8) -> bool with Console =
+    Console.printLine("guard ".concat(n.show()))
+    n > 1
+
+fn effectful(a: A) -> u8 with Console + Overflow = match a:
+    A.X(t) if noisy(t) => t
+    A.X(t) | A.Y(t) if noisy(t + 10) => 50
+    _ => 0
+
+fn word(s: String, n: u8) -> u8 = match s:
+    "a" | "b" if n > 1 => 1
+    "b" => 2
+    _ => 3
+
+data L:
+    Cons(h: u8, t: L)
+    Nil
+
+// The body rebuilds the scrutinee's cell after a guard that read it.
+fn bump(l: L) -> L with Overflow = match l:
+    L.Cons(h, t) if h > 2 => L.Cons(h + 1, t)
+    L.Cons(h, t) => L.Cons(h, bump(t))
+    L.Nil => L.Nil
+
+fn sum(l: L) -> u8 with Overflow = match l:
+    L.Cons(h, t) => h + sum(t)
+    L.Nil => 0
+
+// A guard on a value of a type parameter, which the baseline version reads through its witness.
+fn pick(x: T is Show, n: u8) -> String = match x:
+    v if n > 3 => v.show()
+    _ => "small"
+
+// An or-pattern of variants with a nested variant: the guard is false under the first alternative
+// that matches, so the case does not fire though it would under the second.
+fn alt(p: (R, A)) -> u8 = match p:
+    (R.S(A.X(t)), _) | (_, A.X(t)) if t > 3 => t
+    (_, _) => 0
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(sign(4))
+    Console.printLine(sign(0))
+    Console.printLine(sign(-2))
+    Console.printLine(lit(3).show())
+    Console.printLine(lit(8).show())
+    Console.printLine(lit(7).show())
+    Console.printLine(variant(A.X(5)).show())
+    Console.printLine(variant(A.X(2)).show())
+    Console.printLine(variant(A.X(1)).show())
+    Console.printLine(variant(A.Y(0)).show())
+    Console.printLine(variant(A.Y(1)).show())
+    Console.printLine(variant(A.Z).show())
+    Console.printLine(nested(R.S(A.X(9))).show())
+    Console.printLine(nested(R.S(A.X(2))).show())
+    Console.printLine(nested(R.S(A.Y(4))).show())
+    Console.printLine(nested(R.S(A.Z)).show())
+    Console.printLine(nested(R.N).show())
+    Console.printLine(tuple((5, 0)).show())
+    Console.printLine(tuple((0, 6)).show())
+    Console.printLine(tuple((1, 0)).show())
+    Console.printLine(tuple((4, 4)).show())
+    Console.printLine(tuple((2, 3)).show())
+    Console.printLine(once((0, 5)).show())
+    Console.printLine(once((4, 5)).show())
+    Console.printLine(effectful(A.X(1)).show())
+    Console.printLine(effectful(A.Y(2)).show())
+    Console.printLine(effectful(A.X(3)).show())
+    Console.printLine(word("a", 2).show())
+    Console.printLine(word("b", 1).show())
+    Console.printLine(word("a", 1).show())
+    Console.printLine(sum(bump(L.Cons(1, L.Cons(5, L.Cons(9, L.Nil))))).show())
+    Console.printLine(pick(7, 4))
+    Console.printLine(pick(7, 2))
+    Console.printLine(alt((R.S(A.X(1)), A.X(9))).show())
+    Console.printLine(alt((R.N, A.X(9))).show())
+    Console.printLine(alt((R.S(A.X(5)), A.Z)).show())
