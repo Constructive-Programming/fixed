@@ -512,7 +512,7 @@ object Declarations:
   /** The bodies satisfaction `d` gives the members of its capability, each by its identity and its
     * capability's arguments there (one capability at two instantiations is two members, Rule 6.2.d),
     * with the capability that labels it: the ones it writes, and the default bodies of the members its capability's
-    * chain reaches.
+    * chain reaches, a program capability's in place of the prelude's (`Numeric`'s `checked…`) that it restates.
     */
   private def bodiesOf(
       s: TyperState,
@@ -526,7 +526,9 @@ object Declarations:
       val here = s"the body in `${d.typeName} satisfies ${s.symbols(c).name}`" -> c
       val defaults = MemberTables.entries(s.symbols, c)
         .filter(e => s.symbols.hasDefault(e.member.id)).groupBy(key)
-        .view.mapValues(_.map(e => s"the default of ${s.symbols(e.cap).name}.${e.member.name}" -> e.cap).distinct).toMap
+        .view.mapValues(_.map(e => s"the default of ${s.symbols(e.cap).name}.${e.member.name}" -> e.cap).distinct)
+        .mapValues(ds => Some(ds.filter(d => s.symbols.preludeName(d._2).isEmpty)).filter(_.nonEmpty).getOrElse(ds))
+        .toMap
       (writtenEntries(s, d, c).map(key(_) -> here).toMap, defaults)
     }
 

@@ -303,6 +303,24 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val m = "data M:\n    M(n: i64)\n\n"
     val satisfied = m + "M satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)\n\n" + use
     assertEquals(codes(typedUnit(satisfied)), List(DiagCode.T010), "only the members the block does not write")
+
+    /** A program capability's default restating a `checked…` member replaces the prelude's: no second body (`E068`). */
+    val members = List("add", "sub", "mul").map(n => s"    fn $n(other: M) -> M with Overflow = self\n").mkString +
+      List("div", "rem").map(n => s"    fn $n(other: M) -> M with Arithmetic = self\n").mkString +
+      "    fn negate -> M with Overflow = self\n" +
+      List("wrappingAdd", "wrappingSub", "wrappingMul", "saturatingAdd", "saturatingSub", "saturatingMul")
+        .map(n => s"    fn $n(other: M) -> M = self\n").mkString +
+      List("wrappingDiv", "wrappingRem", "saturatingDiv")
+        .map(n => s"    fn $n(other: M) -> M with DivideByZero = self\n").mkString +
+      List("wrappingNegate", "saturatingNegate").map(n => s"    fn $n -> M = self\n").mkString
+    val fancy = "cap Fancy extends Numeric:\n    fn checkedAdd(other: Self) -> is Optional of Self = Maybe.Nothing\n\n"
+    val block = "M satisfies Fancy:\n    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)\n" + members
+    assertEquals(typedUnit(m + fancy + block).diags.filter(_.isError), Nil)
+    val mixed = "M satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)\n" + members +
+      "    fn checkedSub(other: M) -> is Optional of M = Maybe.Nothing\n"
+    assertEquals(typedUnit(m + mixed).diags.filter(_.isError), Nil, "one written, five defaults")
+    val missing = typedUnit(satisfied).diags.map(_.message).mkString
+    assert(missing.contains("wrappingAdd") && !missing.contains("checked"), s"the defaults are not missing: $missing")
     val big = satisfied + "fn g() -> M with Overflow = 9223372036854775808 is M\n"
     assertEquals(codes(typedUnit(big)), List(DiagCode.T010, DiagCode.T023), "the range of `fromI64`'s i64")
     val rows = List("fn g() -> M = 5 is M\n", "fn g() -> M =\n    let a = 2 + 3\n    a + (1 is M)\n")

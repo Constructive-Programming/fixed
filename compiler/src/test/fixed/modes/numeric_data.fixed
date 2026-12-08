@@ -2,7 +2,7 @@ use std.io.Console
 
 // A program's data type that satisfies `Numeric` (spec/stdlib.md §4.9): its operators, its literals (through
 // `fromI64`) and its named and anonymous bounds run the members its block writes, called directly, through a clone
-// and through a table.
+// and through a table; its `checked…` members, which it does not write, are the prelude's default bodies.
 
 data M:
     M(v: i64)
@@ -26,12 +26,6 @@ M satisfies Numeric:
     fn saturatingMul(other: M) -> M = M.M(self.v.saturatingMul(other.v))
     fn saturatingNegate -> M = M.M(self.v.saturatingNegate())
     fn saturatingDiv(other: M) -> M with DivideByZero = M.M(self.v.saturatingDiv(other.v))
-    fn checkedAdd(other: M) -> is Optional of M = arithmeticOrNone(() -> self.add(other))
-    fn checkedSub(other: M) -> is Optional of M = arithmeticOrNone(() -> self.sub(other))
-    fn checkedMul(other: M) -> is Optional of M = arithmeticOrNone(() -> self.mul(other))
-    fn checkedDiv(other: M) -> is Optional of M = arithmeticOrNone(() -> self.div(other))
-    fn checkedRem(other: M) -> is Optional of M = arithmeticOrNone(() -> self.rem(other))
-    fn checkedNegate -> is Optional of M = arithmeticOrNone(() -> self.negate())
 
 M satisfies Show:
     fn show = "M".concat(self.v.show())
@@ -39,6 +33,9 @@ M satisfies Show:
 fn named(a: T is Numeric, b: T) -> T with Overflow + Arithmetic = a + b * 2 - (a / b) % 5 + -a
 
 fn anon(a: is Numeric + Show) -> String with Overflow = (a * a + 1).show()
+
+fn through(a: T is Numeric + Show, b: T) -> String =
+    a.checkedSub(b).fold((v) -> v.show(), () -> "none")
 
 fn main() -> () with Console + Overflow + Arithmetic =
     let x = M.M(3)
@@ -52,3 +49,9 @@ fn main() -> () with Console + Overflow + Arithmetic =
     let z = 5 is M
     Console.printLine((z - 7).show())
     Console.printLine(x.add(y).show())
+    Console.printLine(x.checkedAdd(y).fold((v) -> v.show(), () -> "none"))
+    Console.printLine(x.checkedDiv(M.M(0)).fold((v) -> v.show(), () -> "none"))
+    Console.printLine(through(x, y))
+    Console.printLine(x.checkedNegate().fold((v) -> v.show(), () -> "none"))
+    Console.printLine(x.checkedMul(y).fold((v) -> v.show(), () -> "none"))
+    Console.printLine(y.checkedRem(x).fold((v) -> v.show(), () -> "none"))

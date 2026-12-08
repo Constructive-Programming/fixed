@@ -184,13 +184,14 @@ cap Numeric:
     fn saturatingNegate -> Self
     fn saturatingDiv(other: Self) -> Self with DivideByZero
     // The operation's value, or `none` where it would perform `Overflow` or `DivideByZero`
-    // (spec/stdlib.md §4.9): the prelude's bodies on the primitive types below.
-    fn checkedAdd(other: Self) -> is Optional of Self
-    fn checkedSub(other: Self) -> is Optional of Self
-    fn checkedMul(other: Self) -> is Optional of Self
-    fn checkedNegate -> is Optional of Self
-    fn checkedDiv(other: Self) -> is Optional of Self
-    fn checkedRem(other: Self) -> is Optional of Self
+    // (spec/stdlib.md §4.9): a default body for a program's type; the primitive types below
+    // write the same bodies.
+    fn checkedAdd(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.mul(other))
+    fn checkedNegate -> is Optional of Self = arithmeticOrNone(() -> self.negate())
+    fn checkedDiv(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.div(other))
+    fn checkedRem(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.rem(other))
 
 // The IEEE 754 comparisons of `f32` and `f64` (spec/stdlib.md Rule S4.9.f): members without laws,
 // since a float has no `Eq` and no order (owner's decision of 2026-11-27, "Equality", item 8). The

@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type, render}
-import fixed.typer.{Members, Merges, TyperPhase}
+import fixed.typer.{Members, Merges, Stdlib, TyperPhase}
 import fixed.util.{DiagCode, Span}
 
 /** The method bodies of `satisfies` declarations (`spec/type_system.md` §8.3), lowered as functions
@@ -84,14 +84,17 @@ private[backend] trait Satisfied extends Generated:
       Body(entry.member.id, cap, capArgs.getOrElse(Nil), fn, fromPrelude)).groupMapReduce(_._1)(_._2)(preferred)
     (defaultBodies.toList ++ written.toList).groupMapReduce(_._1)(_._2)(preferred)
 
-  /** The default bodies of the program's capabilities (Rule 6.1), by member: no prelude capability has one. */
-  private lazy val defaults: Map[SymbolId, Trees.FnLike] =
+  /** The default bodies of the capabilities (Rule 6.1), by member, and whether the capability is the prelude's
+    * (`Numeric`'s `checked…`, `spec/stdlib.md` §4.9).
+    */
+  private lazy val defaults: Map[SymbolId, (Trees.FnLike, Boolean)] =
     (for
-      case d: Trees.CapDecl <- unitItems
+      (items, prelude) <- List(unitItems -> false, Stdlib.prelude -> true)
+      case d: Trees.CapDecl <- items
       fn <- d.body.collect { case f: Trees.FnLike if f.body.isDefined => f }
-      cap <- symbols.scope.get(d.name).toList if symbols(cap).kind == SymKind.Cap
+      cap <- symbols.scopeFor(prelude).get(d.name).toList if symbols(cap).kind == SymKind.Cap
       m <- symbols.membersOf(cap).find(m => m.kind == kindOf(fn) && m.name == fn.name)
-    yield m.id -> fn).toMap
+    yield m.id -> (fn, prelude)).toMap
 
   /** For each program's satisfaction, the default of each member its capability reaches, at the arguments that
     * capability has there; a written body of the same member, in any block of the type, replaces it.
@@ -107,9 +110,9 @@ private[backend] trait Satisfied extends Generated:
       outer = symbols.typeParamsOf(cap).zip(args).toMap
       (c, w) <- Tables.reachedWith(symbols, cap)
       m <- symbols.membersOf(c)
-      fn <- defaults.get(m.id)
+      (fn, prelude) <- defaults.get(m.id)
     yield (self, unit.identity(m.id)) ->
-      Body(m.id, c, w.fold(args)(_.map(_.substituted(outer))), fn, prelude = false, default = true))
+      Body(m.id, c, w.fold(args)(_.map(_.substituted(outer))), fn, prelude, default = true))
       .groupMapReduce(_._1)(_._2)(preferred)
 
   /** A `Self.fn` body defines a static member. */

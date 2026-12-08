@@ -112,7 +112,7 @@ object TyperPhase extends Phase:
     ))(typeFnBody)
     val withPrelude = inPrelude(bodies) { s =>
       val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }.foldLeft(s)(typeFnBody)
-      preludeLaws.foldLeft(Declarations.check(fns, preludeSatisfactions))(PropTyper.capProps)
+      preludeLaws.foldLeft(Declarations.check(fns, preludeSatisfactions ++ preludeDefaults))(PropTyper.capProps)
     }
     val (s1, others) = Declarations.restated(withPrelude, items, preludeSatisfactions)
     Hiding.check(
@@ -138,6 +138,17 @@ object TyperPhase extends Phase:
     */
   lazy val preludeLaws: List[Trees.CapDecl] =
     Stdlib.prelude.collect { case d: Trees.CapDecl if fixed.prover.Props.declaredIn(d.body).nonEmpty => d }
+
+  /** The prelude's capabilities with a default body and no prop, whose bodies are typed as a program capability's are
+    * (`Numeric`'s `checked…`, `spec/stdlib.md` §4.9); one with props would be checked twice, so none may have both.
+    */
+  lazy val preludeDefaults: List[Trees.CapDecl] =
+    Stdlib.prelude.collect {
+      case d: Trees.CapDecl if !preludeLaws.contains(d) && d.body.exists {
+            case f: Trees.FnLike => f.body.isDefined
+            case _               => false
+          } => d
+    }
 
   /** The prelude's `satisfies` declarations; the backend lowers their bodies too. */
   lazy val preludeSatisfactions: List[Trees.SatisfiesDecl] =
