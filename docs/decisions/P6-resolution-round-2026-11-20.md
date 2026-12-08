@@ -2559,6 +2559,24 @@ function to score).
   (`do` in the backend, a struct literal, a lambda parameter typed late) or not specified
   (`builtin.pi`, `builtin.sqrt`, `builtin.abs`).
 
+### Built (2026-12-08, commits `78c9c8f` and `3505546`): the examples `09_interpreter` and `10_geometry` type-check
+
+Every typer error of the two examples was a fault of the example against the
+specification; no compiler change. `09`: a free `map(argFns, f)` is the method
+`argFns.map(f)`; an unused `env`. `10`: `area`, `perimeter` and `distance` took a
+`Numeric` bound and returned `f64` (there is no conversion), and now take `f64`; a
+constructor written without its type; a missing `with Overflow`; two unused `let`s; the
+header comments said things the language does not do. Verified by the coordinator: both
+files give only `T005` warnings (`09`: a lambda parameter typed late; `10`: a struct
+literal); `sbt check test` 1113 tests, 1099 pass, 0 fail, 14 skipped; CodeScene 10 on
+`CompilerSuite` and `QuantityPhaseSuite`. `examples/props.lock` holds their goals.
+
+- What still stops them is not built or not specified: `do` in the backend (`09`), a
+  struct literal (`10`), and `builtin.pi`, `builtin.sqrt`, `builtin.abs`, which no
+  specification defines (the typer lets `builtin.` through at a fresh type). **Open with
+  the owner:** whether the standard library gets `f64` `sqrt`, `abs` and `pi`, or the
+  examples drop them.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
