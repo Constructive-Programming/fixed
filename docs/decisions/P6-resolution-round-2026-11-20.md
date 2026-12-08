@@ -2456,6 +2456,15 @@ in it). `sbt check test` 1104 tests, 1090 pass, 0 fail, 14 skipped; CodeScene 10
   dups and drops. To count them refuses programs that compile today, so it is the owner's
   choice. No `.fixed` file of the repository declares a `fip fn`; only test programs do.
 
+### Ruled (2026-12-08, commit `067f163`): a guard that is not `bool` is `T002`; `E094` is retired
+
+Rule M5.6.a named `E094`, which the compiler never gave: every condition that is not
+`bool` (an `if`, a guard, an operand of `&&`) is `T002` from the one check. Ruled by the
+coordinator (a diagnostic code, no semantics): `T002` stays, one code for one mistake.
+The specification names `T002` at the guard, `spec/reports.md` retires `E094` as it did
+`T013`, and a test pins the diagnostic. No compiler change. `sbt check test docs/tlSite`
+1105 tests, 1091 pass, 0 fail, 14 skipped; CodeScene 10 on `TyperSuite`.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
