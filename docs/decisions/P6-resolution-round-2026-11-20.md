@@ -2323,6 +2323,29 @@ reads a local of the outer one), the refusals (`T020` for a guarded case with no
   found; queued as item 37). Not run: a guard in a `fip` function; the GPU and wasm modes.
   A guard that is not `bool` is `T002`, where the specification names `E094`.
 
+### Built (2026-12-08, commit `2e52c6d`): `E090`, a refutable pattern in a `let`
+
+Rule M4.3 named `E090` and the compiler never gave it: a refutable pattern in a `let`
+passed the typer and ended as `B005`. A fault against the specification, fixed without a
+choice; no program that runs is refused. Verified by the coordinator: six refutable shapes
+are `E090` with a right witness (a variant of several, a literal in a tuple, a refutable
+field of a one-variant type, `Parsed.Ok(v)` on the result of `i8.parse`, a string literal, a
+variant two levels down in a tuple); irrefutable ones run in both modes (a struct pattern
+over one-variant types and a tuple, `let () = ()`, `let _`, a pattern at type parameters,
+the result of a nested function); `sbt check test` 1095 tests, 1081 pass, 0 fail,
+14 skipped; CodeScene 10 on `Patterns`, `Typer`, `Reporter`, `EmitSuite`,
+`LetPatternSuite`.
+
+- `Patterns.irrefutable` runs the pattern matrix of Rule M6.1 on the one pattern; on a
+  value typed by bounds it takes the data type the variant patterns name. The message
+  names a value the pattern does not match. Rule M4.2 now says a variant or struct pattern
+  with a refutable field pattern is refutable (the text called every struct pattern
+  irrefutable).
+- **Ruled by the coordinator (a fault against Rule M9.1 and §10, not a choice):** a
+  refutable pattern in a handler clause (`Eff.op(p)`, `return(p)`) and in a bind
+  (`p <- m`) passes the typer and ends as `B005`; it is to be `E090` too. Queued as
+  item 39, with `E097` for a `let` that names two data types at one place.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
