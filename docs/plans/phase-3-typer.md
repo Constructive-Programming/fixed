@@ -104,6 +104,8 @@ compiler/src/main/scala/fixed/
     TyperState.scala                — the typer's state and `finish` (moved out of Typer.scala, 2026-12-04)
     LiteralChecks.scala             — integer ranges (T023) and empty lists (T029) once types are solved
     Unsolved.scala                  — a data type's argument nothing fixes (Rule 5.9.a)
+    Totality.scala                  — the call graph of Rules 7.4.h and 7.4.j: its nodes and edges
+    TotalityReport.scala            — its cycles, the descent measure and T027 / T028 with their hints (split out, 2026-12-08)
     Unifier.scala                   — persistent substitution over TypeVars (M3)
     Members.scala                   — member lookup, instantiation, derived fold / unfold (M4)
     Stdlib.scala                    — loads the signature-only stdlib resources (M4)
