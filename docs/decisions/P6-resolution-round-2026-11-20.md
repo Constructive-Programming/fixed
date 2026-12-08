@@ -2216,6 +2216,34 @@ No change of behaviour. Verified by the coordinator: `sbt check test` 1087 tests
   as they were (the builder's diff of the moved ranges is empty). `Node`, `Code` and
   `Edge` go from `private` to `private[typer]`, because the report reads them.
 
+### Built (2026-12-08, commit `edb3bbe`): a program's data type that satisfies `Numeric`
+
+Two faults found with the operator edges: the named bound refused such a type and the
+backend built no operator on it. stdlib §4.9 allows it (item 13 of the list of 2026-12-01
+names it as the lawful way round a float's arithmetic); a primitive that restates `Numeric`
+stays `E066`. Verified by the coordinator: `sbt check test` 1090 tests, 1076 pass, 0 fail,
+14 skipped; CodeScene 10 on the eight touched Scala sources; one program built and run, the
+same in both modes.
+
+- A named bound `T is Numeric` takes the type, as `is Numeric` did (it was `T002`). The
+  operators run the bodies its block writes, on the type, through a clone and through a
+  table (they were `B005`). A literal at the type goes through its `fromI64`, `5 is M`
+  too. The coordinator's program gives `add` and `fromI64` bodies that differ from
+  integer arithmetic, so the output shows whose body ran: `x + y` is `M1007`, `inc(x)`
+  with `a + 1` at `T` is `M1104` and `4` at `i64`, `5 is M` is `M105`, the least `i64`
+  literal at `M` is right.
+- The recursion check: an integer literal at such a type is an edge to its `fromI64`
+  (`fromI64 = lit(M.M(n))` is `T027`); the operator edges take the node per instantiation.
+- The builder's choices, in stdlib §4.9: an operator on the type performs the
+  requirement's row (`x + x` performs `Overflow` though `M.add` declares none; `x.add(x)`
+  has `M`'s row); an integer literal pattern on the type is `T002` (the recursion check
+  walks no pattern); a float literal at it is `B005` until `fromF64` exists.
+- Not tested: such a type stored as an immediate; a generic data type that satisfies
+  `Numeric`. *Fault left, queued:* the block must write the six `checked…` members or is
+  `T010`.
+- Noted: `backend/Lower.scala` (889 lines) and `ParserSuite.scala` (838) crossed 800 lines
+  in this round; queued for a split.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
