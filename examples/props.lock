@@ -99,6 +99,15 @@ goal 09_interpreter.fixed 9310018662ad0a5534400356d0a5d4e4 refuted 11 princess-2
 goal 09_interpreter.fixed ae0921750a6fe97ca88108d9669e4a72 refuted 11 princess-2025-06-25+16
 goal 09_interpreter.fixed d5a4a25605e06c0b5f874be53867bbe8 proved 2 princess-2025-06-25+16
 goal 09_interpreter.fixed f24e8550b95580a50a5f88717cc30c17 refuted 11 princess-2025-06-25+16
+goal 10_geometry.fixed 04ed19a3f6e415db3a63ed74f1f8bb72 refuted 11 princess-2025-06-25+16
+goal 10_geometry.fixed 0577438b59b6485385bc9366fec86a89 refuted 11 princess-2025-06-25+16
+goal 10_geometry.fixed 18155eee443900c3330b4d56063ef953 refuted 11 princess-2025-06-25+16
+goal 10_geometry.fixed 1f9d1136acf2e82bcb83d9b127748df9 refuted 11 princess-2025-06-25+16
+goal 10_geometry.fixed 6f78ee1d4b4b8dd3f7afca84e2966536 refuted 11 princess-2025-06-25+16
+goal 10_geometry.fixed 7454cd60303898b31ec3292e8aad4658 refuted 11 princess-2025-06-25+16
+goal 10_geometry.fixed a9322e574bfd6fce243f8307abc30f7b refuted 11 princess-2025-06-25+16
+goal 10_geometry.fixed bd39d8b0cfca5396b03bf6677d03385d proved 2 princess-2025-06-25+16
+goal 10_geometry.fixed c6cff7dbfe1ac028d412280264cf69d7 refuted 11 princess-2025-06-25+16
 # budgets: budget file steps (spec/properties.md Rule P7.1.a)
 budget 01_basics.fixed 100000
 budget 02_collections.fixed 100000
@@ -107,3 +116,4 @@ budget 04_json.fixed 100000
 budget 05_phantom_types.fixed 100000
 budget 06_functor_monad.fixed 100000
 budget 09_interpreter.fixed 100000
+budget 10_geometry.fixed 100000

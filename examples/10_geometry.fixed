@@ -4,13 +4,14 @@
 // Demonstrates:
 //   - `data` for closed sets of variants (Shape)
 //   - `type` aliases for naming cap bundles (Point)
-//   - `data` with cap-constrained fields (N is Numeric)
+//   - functions over data with cap-constrained type parameters (N is Numeric)
 //   - Functions over data types with pattern matching
 //   - Mixing data types with caps (Show, Numeric)
 //   - Three geometry operations: area, perimeter, bounding box
 //
-// This example does not compile yet: the compiler reports errors on type
-// mismatches (T002) and a `data` type used as a value (T008) (README,
+// This example type-checks; the typer does not type a struct literal yet
+// (T005), and the backend builds neither a struct literal nor the
+// `builtin.pi`, `builtin.sqrt` and `builtin.abs` it calls (B005) (README,
 // "Status").
 
 use std.io.Console
@@ -20,7 +21,7 @@ use std.io.Console
 // =========================================================================
 
 // A Point is a 2D coordinate. Single-constructor data declaration —
-// the variant name equals the type name, so `Point(x, y)` constructs
+// the variant name equals the type name, so `Point.Point(x, y)` constructs
 // a value and `Point { x: x, y: y }` is the struct-literal form.
 data Point of N(x: N, y: N)
 
@@ -41,7 +42,7 @@ data BoundingBox of N (min: Point of N, max: Point of N)
 fn point(x: N, y: N) -> Point of N =
     Point { x: x, y: y }
 
-fn distance(p1: Point of (N is Numeric), p2: Point of N) -> f64 with Overflow =
+fn distance(p1: Point of f64, p2: Point of f64) -> f64 =
     let dx = p1.x - p2.x
     let dy = p1.y - p2.y
     builtin.sqrt(dx * dx + dy * dy)
@@ -62,7 +63,7 @@ fn max3(a: N is Numeric + StrictPartialOrd, b: N, c: N) -> N =
 // Operation 1: Area
 // =========================================================================
 
-fn area(shape: Shape of (N is Numeric)) -> f64 with Overflow =
+fn area(shape: Shape of f64) -> f64 =
     match shape:
         Shape.Circle(_, r) =>
             builtin.pi * r * r
@@ -79,7 +80,7 @@ fn area(shape: Shape of (N is Numeric)) -> f64 with Overflow =
 // Operation 2: Perimeter
 // =========================================================================
 
-fn perimeter(shape: Shape of (N is Numeric)) -> f64 with Overflow =
+fn perimeter(shape: Shape of f64) -> f64 =
     match shape:
         Shape.Circle(_, r) =>
             2.0 * builtin.pi * r
@@ -92,20 +93,20 @@ fn perimeter(shape: Shape of (N is Numeric)) -> f64 with Overflow =
 // Operation 3: Bounding box
 // =========================================================================
 
-fn boundingBox(shape: Shape of (N is Numeric + StrictPartialOrd)) -> BoundingBox of N =
+fn boundingBox(shape: Shape of (N is Numeric + StrictPartialOrd)) -> BoundingBox of N with Overflow =
     match shape:
         Shape.Circle(center, r) =>
-            BoundingBox(
+            BoundingBox.BoundingBox(
                 point(center.x - r, center.y - r),
                 point(center.x + r, center.y + r),
             )
         Shape.Rectangle(tl, w, h) =>
-            BoundingBox(
+            BoundingBox.BoundingBox(
                 tl,
                 point(tl.x + w, tl.y + h),
             )
         Shape.Triangle(a, b, c) =>
-            BoundingBox(
+            BoundingBox.BoundingBox(
                 point(min3(a.x, b.x, c.x), min3(a.y, b.y, c.y)),
                 point(max3(a.x, b.x, c.x), max3(a.y, b.y, c.y)),
             )
@@ -131,9 +132,6 @@ fn main() -> () with Console + Overflow =
         point(4.0, 0.0),
         point(2.0, 3.0),
     )
-
-    let shapes = [circle, rectangle, triangle]
-    let names  = ["Circle", "Rectangle", "Triangle"]
 
     fn printShape(name: String, shape: Shape of f64) -> () with Console + Overflow =
         Console.printLine(name.concat(":"))
