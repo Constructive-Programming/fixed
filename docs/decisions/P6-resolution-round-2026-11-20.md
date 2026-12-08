@@ -1538,6 +1538,17 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     decision refuses four forms that run today, two of which give a wrong answer. The
     choices not taken: to refuse only a later occurrence that binds or tests; to read the
     occurrences as a conjunction (a change of the language).
+18. *`f64` square root, absolute value and pi* (the owner, 2026-12-08: "add f64 sqrt,
+    abs, pi to standard library spec and build them; examples then run further"). The
+    examples `09_interpreter` and `10_geometry` call `builtin.sqrt`, `builtin.abs` and
+    `builtin.pi`, which no specification defines (the typer lets `builtin.` through at a
+    fresh type and the backend gives `B005`). Decided: the standard library specifies
+    them for `f64` and the compiler builds them; the examples use the specified forms.
+    The surface follows the library's conventions (the coordinator's ruling, no choice of
+    semantics): members of the value, `x.sqrt()` and `x.abs()`, and a static of the type,
+    `f64.pi`, as `i8.parse` and `x.show()` are. `sqrt` of a negative number is NaN, as
+    IEEE 754 gives it, with no effect. The choice not taken: to remove the calls from the
+    examples.
 
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
