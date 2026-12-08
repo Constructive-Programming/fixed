@@ -247,12 +247,11 @@ object Namer:
     val (c2, ret) = fn.returnType.fold((c1, Type.UnitType))(typeOf(c1, _))
     arrow(c2, Type.TupleType(params), ret, fn.withClause)
 
-  /** Each anonymous bound `is C` in a parameter type of a top-level `fn`, a capability method, a
-    * static method or an effect operation becomes a type parameter of its own, named as written
-    * (`spec/type_system.md` §5.1). Two places keep the bound as written for now. A nested `fn`
-    * would become generic, and the backend cannot compile a generic nested function. A bound
-    * inside a function-typed parameter (`f: (is C) -> u64`, not matched below) would be a type the
-    * caller picks, and when a lambda without annotations leaves it unsolved, nothing reports it.
+  /** Each anonymous bound `is C` in a parameter type of a `fn` (top-level or nested), a capability
+    * method, a static method or an effect operation becomes a type parameter of its own, named as
+    * written (`spec/type_system.md` §5.1). A bound inside a function-typed parameter
+    * (`f: (is C) -> u64`, not matched below) keeps the bound as written for now: it would be a type
+    * the caller picks, and when a lambda without annotations leaves it unsolved, nothing reports it.
     */
   private def anonymous(c: Ctx, t: Type, span: Span): (Ctx, Type) =
     t match
@@ -376,7 +375,7 @@ object Namer:
   /** Enter a method, operation or nested `fn` and type its signature in its own frame. */
   private def member(c: Ctx, fn: Trees.FnLike, kind: SymKind): (Ctx, SymbolId) =
     val (c1, id) = c.enter(fn.name, kind, Type.UnitType, fn.span)
-    val (c2, info) = c1.nested(id)(fnSignature(_, fn, anonymousBounds = kind != SymKind.Fn))
+    val (c2, info) = c1.nested(id)(fnSignature(_, fn, anonymousBounds = true))
     (c2.copy(table = c2.table.refine(id, info)), id)
 
   /** An `of (...)` declaration list: bare names and `N is C` introduce type variables, value

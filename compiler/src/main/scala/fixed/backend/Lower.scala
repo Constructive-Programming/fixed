@@ -37,7 +37,12 @@ final class Lower(
   private[backend] type Sigma = Map[SymbolId, Type]
 
   /** Lexical bindings and the type substitution of the instance being lowered. */
-  final private[backend] case class Scope(env: Env, sigma: Sigma, bounds: Map[Type, Type]):
+  final private[backend] case class Scope(
+      env: Env,
+      sigma: Sigma,
+      bounds: Map[Type, Type],
+      generic: Map[Var, SymbolId] = Map.empty
+  ):
     def bind(name: String, v: Var): Scope = copy(env = env.updated(name, v))
 
   /** What a function instance takes and returns: the witnesses and tables `hidden`, then `params`, and
@@ -241,11 +246,12 @@ final class Lower(
         ctype(typeOf(l, sc), l.span) match
           case c: CType.Float => k(Atom.FloatC(l.value, c))
           case _ => unsupported(l.span, "a float literal at a type other than `f32` or `f64` (no `fromF64`)", k)
-      case Trees.BoolLit(v, _)       => k(Atom.BoolC(v))
-      case Trees.CharLit(c, _)       => k(Atom.IntC(BigInt(c.toInt), CType.Int(32, signed = false)))
-      case Trees.StringLit(s, _)     => k(Atom.StrC(s))
-      case Trees.UnitLit(_)          => k(Atom.UnitC)
-      case Trees.Ident(name, span)   => sc.env.get(name).fold(unsupported(span, s"`$name` as a value", k))(k)
+      case Trees.BoolLit(v, _)     => k(Atom.BoolC(v))
+      case Trees.CharLit(c, _)     => k(Atom.IntC(BigInt(c.toInt), CType.Int(32, signed = false)))
+      case Trees.StringLit(s, _)   => k(Atom.StrC(s))
+      case Trees.UnitLit(_)        => k(Atom.UnitC)
+      case Trees.Ident(name, span) =>
+        sc.env.get(name).filterNot(sc.generic.contains).fold(unsupported(span, s"`$name` as a value", k))(k)
       case Trees.TupleExpr(elems, _) => all(elems, sc)(as => bind(Rhs.Con(0, as), t, sc)(k))
       case Trees.Block(stmts, _)     => block(stmts, sc)(k)
       case b: Trees.BinOp            => binOp(b, sc)(k)
@@ -272,6 +278,8 @@ final class Lower(
   private def application(t: Trees.Apply | Trees.Pipe, sc: Scope)(k: K): Expr =
     val (fn, args) = callParts(t)
     fn match
+      case Trees.Ident(name, _) if sc.env.get(name).exists(sc.generic.contains) =>
+        nestedCall(sc.env(name), t, sc)(k)
       case Trees.Ident(name, span) if !sc.env.contains(name) && fnNamed(name).isDefined =>
         fnNamed(name).map(symbols(_).name).filter(decls.contains) match
           case Some(key) => call(key, t, sc)(k)
@@ -308,7 +316,7 @@ final class Lower(
       case Nil                        => k(Atom.UnitC)
       case (l: Trees.LetExpr) :: rest =>
         expr(l.init, sc)(a => bindPattern(l.pattern, Scrutinee(a, typeOf(l.init, sc)), sc)(block(rest, _)(k)))
-      case (f: Trees.FnDecl) :: rest => nestedFn(f, sc)(c => block(rest, sc.bind(f.name, c))(k))
+      case (f: Trees.FnDecl) :: rest => nestedFn(f, sc)(block(rest, _)(k))
       case last :: Nil               => expr(last, sc)(k)
       case e :: rest                 => expr(e, sc)(_ => block(rest, sc)(k))
 
@@ -496,9 +504,7 @@ final class Lower(
     val (ref, args) = callParts(t)
     val id = decls(name)._1
     val params = symbols.typeParamsOf(id)
-    val solved =
-      TypeOps.solve(params.toSet, symbols(id).info, typeOf(ref, sc), Map.empty, Members.boundsOf(symbols, _), boundArgs)
-    val sigma = params.map(p => p -> solved.getOrElse(p, Type.UnitType)).toMap
+    val sigma = solvedAt(id, ref, sc)
     val (declared, ret) = TypeOps.signature(symbols(id).info)
     val argTypes = args.map(typeOf(_, sc))
     val bounds = declared.zip(argTypes).collect {
@@ -547,6 +553,13 @@ final class Lower(
           frame.withValue(inner)(instance(callee)(function(decls(name), Scope(Map.empty, sigma, b), callee, Nil)))
         )
         all(args, sc)(as => bind(Rhs.Call(callee, ws ++ as, runtime = false), t, sc)(k))
+
+  /** Each type parameter of function `id` at the type its reference `ref` has here; `()` where that does not fix it. */
+  private def solvedAt(id: SymbolId, ref: Tree, sc: Scope): Map[SymbolId, Type] =
+    val params = symbols.typeParamsOf(id)
+    val solved =
+      TypeOps.solve(params.toSet, symbols(id).info, typeOf(ref, sc), Map.empty, Members.boundsOf(symbols, _), boundArgs)
+    params.map(p => p -> solved.getOrElse(p, Type.UnitType)).toMap
 
   /** The arguments of `cap` that each declared satisfaction of `t` that writes them all gives. */
   private def boundArgs(t: Type, cap: SymbolId): List[List[Type]] =
@@ -696,14 +709,18 @@ final class Lower(
   /** A closure over `body`: a code function taking the closure first, then `params`. Its captures
     * ([[captures]]) are loaded from the closure on entry. With `pure`, its code is in `pureCode`.
     */
-  private[backend] def closure(params: List[Var], body: => Expr, ret: CType, pure: Boolean = false)(
-      k: Var => Expr
-  ): Expr =
+  private[backend] def closure(
+      params: List[Var],
+      body: => Expr,
+      ret: CType,
+      pure: Boolean = false,
+      self: Option[Var] = None
+  )(k: Var => Expr): Expr =
     val code = s"lambda.${ids.next()}"
     if pure then pureCode += code
     val lowered = owner.withValue(code)(body)
-    val captures = this.captures(lowered, params)
-    val env = fresh("env", CType.Boxed)
+    val captures = this.captures(lowered, self.toList ++ params)
+    val env = self.getOrElse(fresh("env", CType.Boxed))
     val slots = Layout.slots(captures.map(_.ctype), first = Layout.closureCode)
     val loaded = captures.zip(slots).foldRight(lowered)((cs, acc) => Expr.Let(cs._1, Rhs.Field(env, cs._2), acc))
     fns(code) = Fn(code, env :: params, ret, loaded)
@@ -722,18 +739,42 @@ final class Lower(
       (v.ctype != CType.Witness, v.name)
     )
 
-  /** A nested `fn` is a closure bound to its name. */
-  private def nestedFn(f: Trees.FnDecl, sc: Scope)(k: Var => Expr): Expr =
+  /** A nested `fn` is a closure bound to its name, also in its own body. A generic one takes the hidden parameters of
+    * its own type parameters before its declared ones, which each call passes ([[nestedCall]]); it is only called.
+    */
+  private def nestedFn(f: Trees.FnDecl, sc: Scope)(k: Scope => Expr): Expr =
     unit.resolutionOf(f).collect { case Resolution.NestedFn(id) => symbols(id) } match
       case Some(d) =>
         val ps = symbols.membersOf(d.id).filter(_.kind == SymKind.ValueParam).toList
         val ret = d.info match
           case Type.ArrowType(_, r, _) => concrete(r, sc.sigma, sc.bounds)
           case _                       => Type.UnitType
+        val hidden = symbols.typeParamsOf(d.id).flatMap(p => hiddenOf(Type.TypeRef(p, Nil)))
+
+        /** `f`'s name, bound to closure `c` in `in`; in its own body `c` is the closure the code receives. */
+        def named(c: Var, in: Scope) =
+          val bound = in.bind(f.name, c)
+          if hidden.isEmpty then bound else bound.copy(generic = bound.generic.updated(c, d.id))
+        val env = fresh("env", CType.Boxed)
         val (params, inner) =
-          withParams(ps.map(p => p.name -> ctype(concrete(p.info, sc.sigma, sc.bounds), f.span)), sc)
-        closure(params, f.body.fold(Expr.Ret(Atom.UnitC))(tail(_, inner)), ctype(ret, f.span))(k)
-      case None => unsupportedThen(f.span, s"nested fn `${f.name}`", k(fresh(f.name, CType.Boxed)))
+          withParams(ps.map(p => p.name -> ctype(concrete(p.info, sc.sigma, sc.bounds), f.span)), named(env, sc))
+        closure(
+          hidden ++ params,
+          f.body.fold(Expr.Ret(Atom.UnitC))(tail(_, inner)),
+          ctype(ret, f.span),
+          self = Some(env)
+        )(c => k(named(c, sc)))
+      case None => unsupportedThen(f.span, s"nested fn `${f.name}`", k(sc.bind(f.name, fresh(f.name, CType.Boxed))))
+
+  /** A call of generic nested function `c`: the hidden arguments of its type parameters at the call's types first. */
+  private def nestedCall(c: Var, t: Trees.Apply | Trees.Pipe, sc: Scope)(k: K): Expr =
+    val id = sc.generic(c)
+    val (ref, args) = callParts(t)
+    val sigma = solvedAt(id, ref, sc)
+    val pairs = symbols.typeParamsOf(id).map(p => Type.TypeRef(p, Nil) -> sigma(p))
+    checkEntries(pairs).flatMap(_ => hiddenArgs(pairs)) match
+      case Left(why) => unsupported(t.span, s"a call of nested fn `${symbols(id).name}` ($why)", k)
+      case Right(ws) => all(args, sc)(as => bind(Rhs.CallClosure(c, ws ++ as), t, sc)(k))
 
   /** The constructor and the fields of the auto-flat-struct `t` represents, if it is one. */
   protected def productFields(t: Type): Option[(String, List[(String, Type)])] =

@@ -214,6 +214,12 @@ class BaselineSuite extends munit.FunSuite:
     assertEquals(leaves, List("leaves", "leaves[i64]"))
     assert(Core.callees(fns.named("leaves[i64]").body)("leaves"), "the clone calls the baseline version")
 
+  test("a generic nested function as a value is B005, its calls are not"):
+    val src = "fn outer(v: u8) -> String =\n    fn inner(z: R is Show) -> String = z.show()\n" +
+      "    let g = inner\n    inner(v).concat(g(v))\n\nfn main() -> () =\n    let s = outer(1)\n    ()\n"
+    val ds = Lower(Program("nested", src).unit).program.fold(identity, fns => fail(s"lowered: ${fns.map(_.name)}"))
+    assertEquals(ds.map(d => (d.code, d.span.start)), List((DiagCode.B005, src.indexOf("inner\n"))))
+
   test("polymorphic recursion with no baseline version is B005, not an endless instance chain"):
     val src = "data N of A:\n    Leaf(a: A)\n    Deep(n: N of List of A)\n\n" +
       "fn half(n: N of A, x: X is Numeric) -> X with Overflow =\n    match n:\n        N.Leaf(_) => x * 0.5\n" +

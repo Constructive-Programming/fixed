@@ -309,6 +309,16 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
       List(DiagCode.T002)
     )
 
+  test("a nested function generic in its own bounded type parameters is typed (their bounds read in the new table)"):
+    val show = "data L:\n    L(n: u64)\n\nL satisfies Show:\n    fn show = \"l\"\n\n"
+    val src = show + "fn outer(v: L) -> String =\n    fn inner(z: R is Show) -> String = z.show()\n" +
+      "    fn pair(x: T is Show, y: S is Show) -> String = x.show().concat(y.show())\n" +
+      "    fn chain(w: Q is Show) -> String = inner(w).concat(pair(w, 7 is u8))\n    chain(v)\n"
+    assertEquals(typedUnit(src).diags, Nil)
+    val lambda = show + "fn help(y: U is Show) -> String = y.show()\nfn outer(v: u8) -> String =\n" +
+      "    fn inner(z: R is Show) -> String = z.show()\n    let f = (x: Q is Show) -> help(x)\n    inner(v).concat(f(v))\n"
+    assertEquals(codes(typedUnit(lambda)), List(DiagCode.T002), "a lambda's annotation entered after it: no crash")
+
   test("M5: cap statics, do-notation and higher-kinded type variables"):
     val s = typedUnit(
       "cap Box of A:\n    Self.fn wrap(value: A) -> Self\n    fn flatMap(f: A -> Self of B) -> Self of B\n" +

@@ -11,7 +11,7 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
 /** Threaded typer state (`docs/plans/phase-3-typer.md` §3.4): the type side table, the symbol table (local bindings join
   * it), the unifier and the diagnostics so far (newest first). `rigidBounds` are the bounds of a capability member's own
   * type parameters while one of its bodies is typed, with `Self`, `Part` and the capability's arguments substituted
-  * (`Declarations.memberBody`); the unifier's `paramBounds` reads them too. Member bodies do not nest, so the map is
+  * (`Declarations.memberBody`); the unifier reads them too ([[unifying]]). Member bodies do not nest, so the map is
   * empty outside one. `inPrelude` holds while the prelude's own code is typed (`TyperPhase.inPrelude`). `constants`: the
   * values of constant `let` bindings by symbol; `lets`: the initialiser of each `let` binding by symbol, with its scope;
   * `folded`: each constant operation with its value; `assumed`: each operation or literal decided before its type was
@@ -81,12 +81,16 @@ final case class TyperState(
   /** `n` fresh unconstrained variables. */
   def freshVars(n: Int): (TyperState, List[Type]) = mapAccum(this, List.fill(n)(()))((si, _) => si.fresh)
 
+  /** The unifier, reading bounds in the current table (it grows while bodies are typed), rigid bounds first. */
+  def unifying: Unifier =
+    unifier.copy(paramBounds = p => rigidBounds.getOrElse(p.toInt, Members.boundsOf(symbols, p)))
+
   /** Unify `expected` with `actual` without reporting: the extended state, if they unify and every
     * type the unification gave a bounded variable satisfies its bound. A bound with a merge item stays an obligation,
     * so that the type's equivalence is required (`spec/type_system.md` Rule 6.2.g).
     */
   def tryUnify(expected: Type, actual: Type): Option[TyperState] =
-    unifier.unify(expected, actual, Members.isNumeric(this, _)).toOption.flatMap { u =>
+    unifying.unify(expected, actual, Members.isNumeric(this, _)).toOption.flatMap { u =>
       val merging = u.obligations.filter((_, bound) => Merges.merging(this, bound)).map((v, b) => (v, b, Span.NoSpan))
       val solved = copy(unifier = u.copy(obligations = Nil), obligations = merging ++ obligations)
       Option.when(u.obligations.forall((value, bound) => Satisfaction.satisfies(solved, value, bound)))(solved)
@@ -166,7 +170,7 @@ object TyperState:
     TyperState(
       TypeTable.empty,
       symbols,
-      Unifier.empty.copy(tuple = symbols.prelude.get("Tuple"), paramBounds = Members.boundsOf(symbols, _)),
+      Unifier.empty.copy(tuple = symbols.prelude.get("Tuple")),
       Nil,
       0,
       MemberTables(symbols),

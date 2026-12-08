@@ -72,7 +72,7 @@ object Typer:
     solve(
       s,
       span,
-      s.unifier.unify(expected, actual, Members.isNumeric(s, _))
+      s.unifying.unify(expected, actual, Members.isNumeric(s, _))
     )(mismatch(s, expected, actual))
 
   /** `expected X, got Y`. Where both print the same (two anonymous bounds `is Show`), each

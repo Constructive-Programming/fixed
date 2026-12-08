@@ -279,7 +279,7 @@ object Declarations:
               )
             else
               params.zip(fields).foldLeft(s3) { case (si, (p, f)) =>
-                si.unifier.unify(p, f, Members.isNumeric(si, _)) match
+                si.unifying.unify(p, f, Members.isNumeric(si, _)) match
                   /** A field may refine an `is ...` parameter (Rule 8.1.a): it must satisfy the bound. */
                   case Right(u) =>
                     u.obligations.foldLeft(si.copy(unifier = u.copy(obligations = Nil))) { case (sj, (value, bound)) =>
@@ -419,7 +419,7 @@ object Declarations:
   /** A body of capability member `m`, typed by `typed` against `m`'s signature under `sub`. The
     * member's own type parameters stay rigid; their bounds, instantiated under the same `sub`
     * (`Self`, `Part`, the capability's arguments), hold while the body is typed: for member lookup
-    * and satisfaction (`TyperState.rigidBounds`) and for unification (`Unifier.paramBounds`). The
+    * and satisfaction (`TyperState.rigidBounds`) and for unification (`TyperState.unifying`). The
     * signature and the bounds are instantiated as one tuple so that both get the same fresh
     * variables. A `satisfies` body's `typed` first checks its written types against the signature
     * ([[conform]]).
@@ -433,10 +433,7 @@ object Declarations:
     val rigid = scala.collection.immutable.IntMap.from(params.zip(instantiated).collect { case (p, Type.IsBound(bs)) =>
       p.toInt -> bs
     })
-    val declared = s1.unifier.paramBounds
-    val inBody = s1.unifier.copy(paramBounds = p => rigid.getOrElse(p.toInt, declared(p)))
-    val done = typed(s1.copy(rigidBounds = rigid, unifier = inBody), sig)
-    done.copy(rigidBounds = rigid.empty, unifier = done.unifier.copy(paramBounds = declared))
+    typed(s1.copy(rigidBounds = rigid), sig).copy(rigidBounds = rigid.empty)
 
   /** The scope of a body of a member of capability `cap`: the type variables `params` over the
     * top-level scope, and `Part` as `part` where the capability's `of` clause gives it one (Rule 5.3).

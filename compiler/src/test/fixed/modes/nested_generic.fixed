@@ -1,0 +1,49 @@
+use std.io.Console
+
+// A nested function generic in its own type parameters takes their witnesses and tables at each call
+// (spec/compilation_model.md Rule CM4.3): one parameter, two, one calling another nested generic function, one
+// calling a top-level generic function, one inside a generic function using that function's type parameter, one
+// bounded by `Numeric`, one with an anonymous bound, and one that calls itself at another type, from a function
+// of the same name.
+
+data L:
+    L(n: u64)
+
+L satisfies Show:
+    fn show = "l"
+
+fn help(y: U is Show) -> String = "<".concat(y.show()).concat(">")
+
+fn two(a: A is Show, b: B is Show) -> String = a.show().concat(b.show())
+
+fn outer(v: L) -> String =
+    fn spin(x: T is Show) -> String = help(x)
+    fn pair(x: T is Show, y: S is Show) -> String = two(x, y).concat(help(y))
+    fn inner(z: R is Show) -> String = "(".concat(z.show()).concat(")")
+    fn chain(w: Q is Show) -> String = inner(w).concat(spin(w))
+    spin(v).concat(pair(v, 7 is u8)).concat(chain(v)).concat(chain(true))
+
+fn around(v: T is Show) -> String =
+    fn inner(z: R is Show, w: T) -> String = z.show().concat(w.show())
+    fn twice(n: N is Numeric) -> N = n.wrappingAdd(n)
+    fn anon(z: is Show) -> String = "a".concat(z.show())
+    inner(v, v).concat(inner(3 is u8, v)).concat(twice(4 is i32).show()).concat(anon(v))
+
+data Nat:
+    Zero
+    Succ(p: Nat)
+
+fn rep(x: u8, n: Nat) -> String = "top"
+
+fn deep(v: L) -> String =
+    fn rep(x: R is Show, n: Nat) -> String =
+        match n:
+            Nat.Zero => x.show()
+            Nat.Succ(m) => x.show().concat(rep(true, m))
+    rep(v, Nat.Succ(Nat.Succ(Nat.Zero)))
+
+fn main() -> () with Console =
+    Console.printLine(outer(L.L(1)))
+    Console.printLine(around(L.L(1)))
+    Console.printLine(around(true))
+    Console.printLine(deep(L.L(1)))

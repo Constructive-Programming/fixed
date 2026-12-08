@@ -1,0 +1,43 @@
+use std.io.Console
+
+// A nested function calls itself through the closure its code receives (spec/compilation_model.md Rule CM4.3): with
+// two calls that are not in tail position, generic at another type on each call, and passed as a value to `fold`.
+
+data Tree:
+    Leaf(n: u64)
+    Node(l: Tree, r: Tree)
+
+fn total(t: Tree) -> u64 with Overflow =
+    fn go(x: Tree) -> u64 with Overflow =
+        match x:
+            Tree.Leaf(n) => n
+            Tree.Node(l, r) => go(l) + go(r)
+    go(t)
+
+fn shown(t: Tree) -> String =
+    fn go(x: Tree, tag: R is Show) -> String =
+        match x:
+            Tree.Leaf(n) => tag.show().concat(n.show())
+            Tree.Node(l, r) => "(".concat(go(l, true)).concat(go(r, 7 is u8)).concat(")")
+    go(t, "t")
+
+fn sizes(xs: List of Tree) -> u64 with Overflow =
+    fn size(x: Tree) -> u64 with Overflow =
+        match x:
+            Tree.Leaf(_) => 1
+            Tree.Node(l, r) => size(l) + size(r) + 1
+    xs.fold(0, (acc, t) -> acc + size(t))
+
+fn leaves(xs: List of Tree) -> u64 with Overflow =
+    fn count(acc: u64, x: Tree) -> u64 with Overflow =
+        match x:
+            Tree.Leaf(_) => acc + 1
+            Tree.Node(l, r) => count(count(acc, l), r)
+    xs.fold(0, count)
+
+fn main() -> () with Console + Overflow =
+    let t = Tree.Node(Tree.Node(Tree.Leaf(1), Tree.Leaf(2)), Tree.Leaf(3))
+    Console.printLine(total(t).show())
+    Console.printLine(shown(t))
+    Console.printLine(sizes([t, Tree.Leaf(9)]).show())
+    Console.printLine(leaves([t, Tree.Leaf(9)]).show())

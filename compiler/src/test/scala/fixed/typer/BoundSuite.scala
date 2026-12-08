@@ -289,12 +289,14 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
     }
     programs("a: T is Show, rhs: T").foreach(code => assertEquals(typedUnit(code).diags, Nil, code))
 
-    /** Not yet: a nested `fn` and a bound inside a function-typed parameter keep the bound as written. */
-    val unchanged = List(
-      s"fn outer() -> u64 =\n    fn inner(c: bool, a: is Show, rhs: is Show) -> u64 =\n        let x = $pick\n        0\n    0\n",
-      s"fn hof(c: bool, a: (is Show) -> u64, rhs: (is Show) -> u64) -> u64 =\n    let x = $pick\n    0\n"
-    )
-    unchanged.foreach(code => assertEquals(typedUnit(code).diags, Nil, code))
+    /** A nested `fn`'s anonymous bounds are distinct type parameters too (coordinator's queue, item 27). */
+    val nested =
+      s"fn outer() -> u64 =\n    fn inner(c: bool, a: is Show, rhs: is Show) -> u64 =\n        let x = $pick\n        0\n    0\n"
+    assertEquals(typedUnit(nested).diags.map(_.code), List(DiagCode.T002))
+
+    /** Not yet: a bound inside a function-typed parameter keeps the bound as written. */
+    val hof = s"fn hof(c: bool, a: (is Show) -> u64, rhs: (is Show) -> u64) -> u64 =\n    let x = $pick\n    0\n"
+    assertEquals(typedUnit(hof).diags, Nil)
 
   test("spec 5.1: two anonymous bounds that print the same are named by their parameters in a mismatch"):
     val messages = List(
