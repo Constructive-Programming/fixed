@@ -4,6 +4,8 @@
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
 **Last revised:** 2026-12-08
 
+**Changes from v0.3.5, sixth part.** Rule M5.5.b: the quantities are counted per alternative, the guard and body read under that alternative's binders, and joined; a name an alternative does not bind is the enclosing one there (coordinator's queue, item 35).
+
 **Changes from v0.3.5, fifth part.** Rule M4.3: `E090` is built, by the pattern matrix of Rule M6.1 on the `let`'s one pattern; its message names a value the pattern does not match; Rule M4.2 says that a variant or struct pattern with a refutable field pattern is refutable (coordinator's queue, item 33).
 
 **Changes from v0.3.5, fourth part.** §5.7: the guard of an or-pattern is evaluated once, under the binders of the first alternative that matches; when it is false the match goes on with the next case, not with the case's later alternatives; Rule M5.5.a's "one case per alternative" is for a case without a guard. Guards are built in the backend (coordinator's queue, item 32).
@@ -229,7 +231,7 @@ match opt:
     Maybe.Just(x) | Maybe.Nothing => x       // E095: x not bound by all alternatives
 ```
 
-**Rule M5.5.b (Quantity composition).** Each binder's quantity in an or-pattern is the **join** (`⊔`, per `spec/quantities.md` §3.3) over the binder's quantities in each alternative. Since alternatives are mutually exclusive (only one matches per evaluation), the join is the correct combinator — same rule as for `if`/`match` branches (Q5.9).
+**Rule M5.5.b (Quantity composition).** Each binder's quantity in an or-pattern is the **join** (`⊔`, per `spec/quantities.md` §3.3) over the binder's quantities in each alternative. Since alternatives are mutually exclusive (only one matches per evaluation), the join is the correct combinator — same rule as for `if`/`match` branches (Q5.9). The guard and the body are counted once per alternative, under that alternative's binders: a binder's quantity in its alternative is its uses there, and what the case uses of an enclosing binder is the join over the alternatives. With Rule M5.5.a every alternative binds the same names, so each binder of a name has the same quantity and the first alternative stands for the others; no program that compiles sees a difference. The rule is stated per alternative so that it stays right if a name were bound in some alternatives only and referred to an enclosing binding in the others. An unused name is reported (`W021`) once, at its first alternative.
 
 **Rule M5.5.c (Arity).** Or-patterns are not patterns (they cannot appear in `let`, struct-destructure field positions, or handler clauses). They appear only at the top level of a `MatchCase` per the grammar.
 

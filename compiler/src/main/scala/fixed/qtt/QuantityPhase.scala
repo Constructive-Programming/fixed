@@ -5,7 +5,7 @@ import scala.collection.mutable
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Phase, SymKind, SymbolId}
-import fixed.typer.{Members, Resolution, Stdlib}
+import fixed.typer.{Members, Patterns, Resolution, Stdlib}
 import fixed.util.{DiagCode, Diagnostic, Severity}
 
 /** The kind of each `handle`, keyed by tree identity (`docs/plans/phase-3.4-qtt.md` 3.4.M1), for the
@@ -217,10 +217,35 @@ final private class Quantities(unit: CompilationUnit):
   private def lambda(l: Trees.LambdaExpr, env: Env): Usage =
     record(l.params, expr(l.body, env ++ locals(l.params)))
 
+  /** A case runs its guard and body under the binders of the one alternative of its pattern that matched, so what it
+    * uses of enclosing binders is the join over its alternatives (Rule M5.5.b, as for branches, Q5.9): a name an
+    * alternative does not bind is the enclosing one there. Where every alternative binds the same names (Rule M5.5.a)
+    * they all count alike, and the first stands for them; else each is walked, and what the walks report is reported
+    * once.
+    */
   private def matchCase(c: Trees.MatchCase, env: Env): Usage =
-    val bs = binderPats(c.pattern)
-    val inner = env ++ locals(bs)
-    record(bs, c.guard.fold(Usage.none)(expr(_, inner)) + expr(c.body, inner))
+    val alts = Patterns.alternatives(c.pattern)
+    val names = alts.map(a => binderPats(a).flatMap(name).toSet)
+    val reported = diags.size
+    val used = joined(if names.distinct.size == 1 then alts.take(1) else alts, c, env)
+    val added = diags.drop(reported).distinct
+    diags.dropRightInPlace(diags.size - reported)
+    diags ++= added
+    used
+
+  /** The join over alternatives `alts` of case `c` of what each uses, its binders recorded, a name unused in several
+    * reported once.
+    */
+  private def joined(alts: List[Tree], c: Trees.MatchCase, env: Env): Usage =
+    val (uses, _) = alts.foldLeft((List.empty[Usage], Set.empty[String])) {
+      case ((done, reported), alt) =>
+        val bs = binderPats(alt)
+        val inner = env ++ locals(bs)
+        val u = c.guard.fold(Usage.none)(expr(_, inner)) + expr(c.body, inner)
+        val fresh = bs.filterNot(b => name(b).exists(reported))
+        (record(fresh, u).without(bs.map(id)) :: done, reported ++ fresh.filter(b => u(id(b)) == Zero).flatMap(name))
+    }
+    Usage.joinAll(uses)
 
   /** Clauses that resume may run once per operation performed, so they scale by ω (Rules Q5.7,
     * Q7.4). Abortive clauses and the return clause are exclusive: at most one of them runs.
@@ -305,8 +330,8 @@ final private class Quantities(unit: CompilationUnit):
     val once = if construct then raw.size else if isData && s.method == "unfold" then 1 else 0
     Usage.sum(raw.zipWithIndex.map((a, i) => arg(a, if i < once then One else Many, env)))
 
-  /** The binders a pattern introduces. Both sides of an or-pattern bind the same names; the
-    * left side's binders stand for them.
+  /** The binders a pattern introduces; an or-pattern's are its left side's, where one is not split
+    * ([[matchCase]] splits it; Rule M5.5.c allows one only at the top of a case).
     */
   private def binderPats(p: Tree): List[Tree] =
     p match

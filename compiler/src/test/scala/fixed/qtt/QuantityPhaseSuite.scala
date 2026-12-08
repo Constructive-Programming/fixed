@@ -85,6 +85,30 @@ class QuantityPhaseSuite extends munit.FunSuite:
     assertEquals(codes(inBlock), List(DiagCode.E072))
     assertEquals(codes(inBlock.replace("resume(1)", "1")), Nil)
 
+  /** The binders the walk reports unused in `code`, run past the typer's errors, by their offset in `code`. */
+  private def unusedPast(code: String): List[Int] =
+    val typed =
+      Compiler.phases.takeWhile(_ != QuantityPhase).foldLeft(CompilationUnit(SourceFile.fromString("t.fixed", code))) {
+        (u, phase) => phase.run(u)
+      }
+    QuantityPhase.run(typed).diagnostics.drop(typed.diagnostics.size).filter(_.code == DiagCode.W021).map(_.span.start)
+
+  test("Rule M5.5.b: a case's or-pattern counts each alternative's binders, joined; an unused name is reported once"):
+    val data = "data A:\n    X(t: u64)\n    Y(t: u64)\n"
+    val both = data + "fn f(a: A) -> u64 = match a:\n    A.X(t) | A.Y(t) => 0\n"
+    assertEquals(unused(both), List(both.indexOf("t) |")))
+    assertEquals(unused(data + "fn f(a: A) -> u64 = match a:\n    A.X(t) | A.Y(t) => t\n"), Nil)
+
+  test("Rule M5.5.b where alternatives bind different names (E095): the walk would read each alternative alone"):
+    val data = "data A:\n    X(t: u64)\n    Y(u: u64)\n"
+    val shadowed = data + "fn f(a: A) -> u64 =\n    let t = 5\n    match a:\n        A.X(t) | A.Y(_) => t\n"
+    assert(codes(shadowed).contains(DiagCode.E095))
+    assertEquals(unusedPast(shadowed), Nil, "under A.Y the body's `t` is the `let`'s, which is used")
+    val other = data + "fn f(a: A) -> u64 = match a:\n    A.X(t) | A.Y(u) => t\n"
+    assertEquals(unusedPast(other), List(other.indexOf("u) =>")), "`u` is unused in its alternative")
+    val inner = other.replace("=> t\n", "=>\n        let z = 1\n        t\n")
+    assertEquals(unusedPast(inner).sorted, List(inner.indexOf("u) =>"), inner.indexOf("z =")), "each reported once")
+
   test("every example that reaches the walk gets quantities and no new errors"):
     val examples = Files.list(Path.of("examples")).toArray.map(_.toString).filter(_.endsWith(".fixed")).sorted
     val beforeWalk = Compiler.phases.takeWhile(_ != QuantityPhase)
