@@ -268,6 +268,19 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(rejected(from("lit(M.M(0))") + lit).map(_.message), List("`M.fromI64` and `lit` call each other"))
     accepted(from("M.M(lit(0 is u8))") + lit)
 
+  test("Rule 7.4.h: an anonymous bound is a type parameter (Rule 5.1.1), its node per instantiation as a named one's"):
+    val use = "fn sum(a: is Numeric) -> u8 with Arithmetic =\n    let _b = a + a\n    1\n"
+    val add = "fn add(other: M) -> M = self"
+
+    /** `7 is u8` is no part of `self`: only the node at `u8` accepts it, where `+` is `u8`'s. */
+    accepted(numeric.replace(add, "fn add(other: M) -> M with Arithmetic = M.M(sum(7 is u8))") + use)
+    val loop = numeric.replace(add, "fn add(other: M) -> M with Arithmetic = M.M(sum(self))") + use
+    assertEquals(rejected(loop).map(_.message), List("`M.add` and `sum` call each other"))
+    val returned = "fn twice(a: is Numeric) -> u8 with Arithmetic =\n    let _b = a * a\n    1\n"
+    val mul =
+      numeric.replace("fn mul(other: M) -> M = self", "fn mul(other: M) -> M with Arithmetic = M.M(twice(7 is u8))")
+    accepted(mul + returned + "fn main() -> u8 with Arithmetic = twice(M.M(2))\n")
+
   test("Rule 7.4.h: the types at a bound are followed through calls that wrap them or pass them round, and end"):
     val deep = list + "fn deep(x: T is Sz, n: L) -> u64 = match n:\n    L.C(_, t) => deep(Box.Box(x), t)\n" +
       "    L.E => x.sz()\n\nfn main() -> u64 = deep(W.W(1), L.C(0, L.E))\n"
