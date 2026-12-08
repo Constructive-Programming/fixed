@@ -2292,6 +2292,37 @@ are over 800 lines. Never run: nested variant patterns in the GPU modes; a progr
 `Numeric` type stored as an immediate, and a generic one; the quantity of an ascribed
 argument; an ascribed `compare` body in the prover.
 
+### Built (2026-12-08, commit `be0aecd`): `match` cases with guards run
+
+A `match` with a guard was `B005` as a whole; it now builds and runs in both modes
+(Rule M5.6.b and M5.6.c as written). Verified by the coordinator: own probes in both modes
+(a guard that passes the tail of a list to a function, with the body and the later cases
+using the tail again; a guard on a `String` binder the body then consumes; struct patterns;
+nested variants of a recursive type; literal alternatives; a `Parsed` pattern on the result
+of `i8.parse`; a value of a type parameter under `Ord`; a guard in a nested function that
+reads a local of the outer one), the refusals (`T020` for a guarded case with no fallback,
+`T002` for a guard that is not `bool`, `E080` for arithmetic in a guard without `Overflow`),
+`sbt check test` 1092 tests, 1078 pass, 0 fail, 14 skipped, CodeScene 10 on `Cases` and
+`TyperSuite`.
+
+- **A ruling on the specification (coordinator; the owner may reverse it).** The text held
+  two readings of a guard on an or-pattern. §5.7 said the guard "is evaluated once for
+  whichever alternative matched"; Rule M5.5.a said the case "runs as one case per
+  alternative", which would run the guard once per alternative. They differ on
+  `(a, _) | (_, a) if a > 0 => a` at `(0, 5)`. The explicit sentence of §5.7 is kept: the
+  first alternative that matches binds, the guard runs at most once per case, and when it
+  is false the match goes on with the next case; on `(0, 5)` the case does not fire. Rule
+  M5.5.a's sentence is now limited to a case without a guard. No program that ran before
+  changes, since every guard was `B005`. The other reading (the later alternatives are
+  tried when the guard is false, as in Rust) remains open to the owner.
+- In `Cases.matchExpr` a guarded case stays one case: the guard is evaluated under the
+  binders of the first alternative that matches, and the body tests and binds again. The
+  cases after it are lowered once. A case without a guard gives the same Core as before.
+- Open: a guard that keeps one of its binders through an effect, with a body that then
+  updates that binder in place (the reviewer's reading of `Demands.forward`; no program
+  found; queued as item 37). Not run: a guard in a `fip` function; the GPU and wasm modes.
+  A guard that is not `bool` is `T002`, where the specification names `E094`.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
