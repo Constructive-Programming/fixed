@@ -2588,6 +2588,21 @@ literal); `sbt check test` 1113 tests, 1099 pass, 0 fail, 14 skipped; CodeScene 
   the owner:** whether the standard library gets `f64` `sqrt`, `abs` and `pi`, or the
   examples drop them.
 
+### Built (2026-12-08, commit `1598780`): `E099`, a struct pattern that names a field twice
+
+Item 17 of the list above (E18, option A). The check is where struct patterns are bound,
+so `match`, `let`, a handler clause and a bind share it; new Rule M3.6.c; class 9. One
+error per field name, at the second occurrence. It refuses four forms that ran, two of
+which gave a wrong answer, as decided. Verified by the coordinator: one `E099` each for a
+duplicate inside a variant pattern, in a `let` in shorthand (`One { a, a, t }`) and in a
+handler clause; patterns that name each field once, with `..` and in a tuple, run in both
+modes; `sbt check test` 1114 tests, 1100 pass, 0 fail, 14 skipped; CodeScene 10 on
+`Patterns`, `Reporter`, `LetPatternSuite`.
+
+- Ruled by the coordinator on item 18 (the `f64` members): the prelude has `cap Float`,
+  which `f32` satisfies too; `sqrt`, `abs` and `pi` go there, so `f32` has them as well. A
+  capability for `f64` alone would be an abstraction for one type. Told to the owner.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
