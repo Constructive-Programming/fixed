@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.11
+**Status:** Draft v0.3.12
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
-**Last revised:** 2026-12-01
+**Last revised:** 2026-12-08
+
+**Changes from v0.3.11.** Rule E4.5.c.1: a clause that names an alias of several effects is `E086`, an effects code; it was numbered `E097`, which is the code of variant patterns of two data types at one place (`spec/pattern_matching.md` Rule M6.1). Not built (`docs/plans/implementation-plan.md` row 41).
 
 **Changes from v0.3.10.** Rule E3.6.d, item 2 (owner's decision of 2026-12-01, "the invariants of a data type are checked where a value is built"): the invariants of a data type are premises of a range goal wherever it names a field of a value of the type, as built; every site that builds a value is checked (`spec/properties.md` Rule P3.2.a).
 
@@ -384,7 +386,7 @@ handle parse(input):
     Fail.fail(code: i64) => 1       // the other one, by the type (Rule E6.1.a)
 ```
 
-The alias is a name and nothing more: `ParseFail` and `Fail of String` are the same effect in every row, and two aliases of one instance name the same effect. An alias that expands to several effects (`type IO = Console + FileSystem`) names no clause: `error[E097]: IO is an alias of 2 effects; name one of them`. This is also the way to pick an instance whose operation has no parameter that mentions the `of` argument (`State of S` with `fn get -> S`), which Rule E6.1.a cannot tell apart.
+The alias is a name and nothing more: `ParseFail` and `Fail of String` are the same effect in every row, and two aliases of one instance name the same effect. An alias that expands to several effects (`type IO = Console + FileSystem`) names no clause: `error[E086]: IO is an alias of 2 effects; name one of them`. This is also the way to pick an instance whose operation has no parameter that mentions the `of` argument (`State of S` with `fn get -> S`), which Rule E6.1.a cannot tell apart.
 
 **Rule E4.5.d (Composition).** Aliases compose freely:
 
