@@ -4,6 +4,8 @@
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
 **Last revised:** 2026-12-08
 
+**Changes from v0.3.5, ninth part.** Rule M3.6.c: a struct pattern that names a field twice is `E099`, in a `match`, a `let`, a handler clause and a do-bind alike (owner's decision E18, option A; coordinator's queue, item 42).
+
 **Changes from v0.3.5, eighth part.** Rule M5.6.a: a guard that is not `bool` is `T002`, the code of every other condition that is not `bool`; `E094` is retired (coordinator's ruling B, item 38).
 
 **Changes from v0.3.5, seventh part.** §10: a refutable pattern in a handler's operation clause, its `return` clause or a do-bind is `E090`, found as in Rule M4.3, its message naming the place (ruling A, coordinator's queue, item 39).
@@ -144,6 +146,8 @@ let Config { host, port, debug: d } = cfg     // shorthand: `host` ≡ `host: ho
 **Rule M3.6.a (Coverage):** every field of the data type's single variant must appear in the pattern, **or** the pattern must end with `..` to ignore unmentioned fields. The `..` may appear alone (`Foo { .. }` matches without binding any field) or after named patterns (`Foo { x, y, .. }` binds `x` and `y`, ignores the rest). Per the grammar `StructFieldList`, `..` always appears last. (v0.4.3.)
 
 **Rule M3.6.b (Type restriction):** struct-destructure patterns apply only to single-variant `data` types (declared either as `data T(field1, field2, ...)` or as `data T:` followed by a single-variant body with the same name as the type). Multi-variant data types require variant patterns (§3.4).
+
+**Rule M3.6.c (Each field once):** a struct-destructure pattern names each field at most once. A field named again (`One { a: x, a: _, t: _ }`) is `error[E099]: field a is named twice in a pattern of One` at its second pattern, wherever the pattern is bound: a `match` case, a `let`, a handler clause or a do-bind (owner's decision E18, option A, 2026-12-08). Before, such a pattern was accepted, and the backend tested and bound the first occurrence only. A field named three times is one `E099`; a name that is no field is `T001` at each occurrence.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 40.
 

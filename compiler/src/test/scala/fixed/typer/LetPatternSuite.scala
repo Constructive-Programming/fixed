@@ -62,3 +62,37 @@ class LetPatternSuite extends munit.FunSuite:
       List(DiagCode.E090),
       "only the return clause's: no E090 after a T001"
     )
+
+  test("Rule M3.6.c: a struct pattern that names a field twice is E099, once, in match, let, clause and bind alike"):
+    val one = "use std.io.Console\n\ndata One:\n    One(a: u64, t: u64)\n\n"
+    val main = (body: String) => one + "fn main() -> () with Console =\n    let o = One.One(3, 4)\n" + body
+    val shown = (pat: String, more: String) =>
+      main(s"    Console.printLine(match o:\n        $pat => $more)\n")
+    val probes = List(
+      shown("One { a: _, a: x, t: _ }", "x.show()"),
+      shown("One { a: 3, a: x, t: _ }", "x.show()\n        _ => \"no\""),
+      shown("One { a: x, a: _, t: _ }", "x.show()"),
+      main("    let One { a: _, a: x, t: _ } = o\n    Console.printLine(x.show())\n"),
+      shown("One { a: 1, a: 3, t: _ }", "\"both\"\n        _ => \"no\""),
+      shown("One { a: x, a: y, t: _ }", "x.show()"),
+      shown("One { a: 3, a: 1, t: _ }", "\"both\"\n        _ => \"no\""),
+      one + "fn thrower(o: One) -> u64 with Fail of One = Fail.fail(o)\n\n" +
+        "fn op(o: One) -> u64 =\n    handle thrower(o):\n        Fail.fail(One { a: x, a: _, t: _ }) => x\n" +
+        "        return(v) => v\n\nfn main() -> () = ()\n",
+      one + "fn bind(o: One) -> is Optional of u64 =\n    do:\n        One { a: x, a: _, t: _ } <- Optional.some(o)\n" +
+        "        Optional.some(x)\n\nfn main() -> () = ()\n"
+    )
+    probes.foreach { src =>
+      val at = src.indexOf(", a: ") + 2
+      assertEquals(
+        fixed.compileCode(src).diagnostics.map(d => (d.code, d.span.start, d.message)),
+        List((DiagCode.E099, at + 3, "field a is named twice in a pattern of One")),
+        src
+      )
+    }
+    val thrice = shown("One { a: x, a: _, a: _, t: _ }", "x.show()")
+    assertEquals(fixed.compileCode(thrice).diagnostics.map(_.code), List(DiagCode.E099), "one per name")
+    val unknown = shown("One { z: _, z: _, .. }", "\"z\"")
+    assertEquals(fixed.compileCode(unknown).diagnostics.map(_.code), List(DiagCode.T001, DiagCode.T001))
+    val once = shown("One { a: x, t: _ }", "x.show()")
+    assertEquals(fixed.compileCode(once).diagnostics, Nil)

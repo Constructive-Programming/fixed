@@ -48,7 +48,15 @@ object Patterns:
                       span,
                       missing.mkString("missing field(s) ", ", ", "; name them or end with `..`")
                     )
-                fields.foldLeft((s4.record(pat, t), ctx)) { case ((si, ci), (name, p)) =>
+
+                /** Rule M3.6.c: a field named again (`One { a: x, a: _ }`) is `E099` once, at its second pattern. */
+                val again = fields.zipWithIndex.collect {
+                  case ((n, p), i) if byName.contains(n) && fields.take(i).count(_._1 == n) == 1 => n -> p
+                }
+                val s5 = again.foldLeft(s4) { case (si, (n, p)) =>
+                  si.error(DiagCode.E099, p.span, s"field $n is named twice in a pattern of $typeName")
+                }
+                fields.foldLeft((s5.record(pat, t), ctx)) { case ((si, ci), (name, p)) =>
                   byName.get(name) match
                     case Some(ft) => bind(si, p, ft)(using ci)
                     case None     => (si.error(DiagCode.T001, p.span, s"not found: field $name of $typeName"), ci)
@@ -233,8 +241,8 @@ object Patterns:
 
   /** `pat` bound at a value of type `t` where it must match every value (Rule M4.3): a `let`, and by ruling A a
     * handler's operation or `return` clause and a do-bind, `where` naming the place in the message. A pattern the
-    * typer refuses is not also `E090`. No `E097` here: without an or-pattern one pattern stands at each place, but
-    * for a struct pattern that names a field twice, which nothing refuses yet (nor in a `match`).
+    * typer refuses is not also `E090`. No `E097` here: without an or-pattern one pattern stands at each place, a struct
+    * pattern naming a field once (Rule M3.6.c, `E099`).
     */
   def bindIrrefutable(s: TyperState, pat: Tree, t: Type, where: String)(using Context): (TyperState, Context) =
     val (s1, ctx1) = bind(s, pat, t)

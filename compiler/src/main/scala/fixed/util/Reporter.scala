@@ -18,6 +18,7 @@ enum Severity:
   */
 enum DiagCode:
   case E001, E002, E003, E004, E005, E006, E007, E008, E009, E066, E067, E068, E069, E072, E080, E090, E095, E097, E098,
+    E099,
     E100,
     E102, E103,
     E106, E107, E108, E109, E110, E111, E112
@@ -39,7 +40,7 @@ enum DiagCode:
         T032 | T033 | T034 | E066 | E068 | E069 => 6
     case T011                                                                              => 7
     case T009 | E080 | T016 | T018 | T019                                                  => 8
-    case T020 | E090 | E095 | E097 | E098                                                  => 9
+    case T020 | E090 | E095 | E097 | E098 | E099                                           => 9
     case E100 | E103                                                                       => 10
     case E102 | E107 | E108 | E109 | E111 | E112                                           => 11
     case E072                                                                              => 12
