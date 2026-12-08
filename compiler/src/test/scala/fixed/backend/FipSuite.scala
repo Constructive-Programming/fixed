@@ -68,6 +68,26 @@ class FipSuite extends munit.FunSuite:
       assert("\\b[a-z_][A-Za-z0-9_]*\\.[0-9]+\\b".r.findFirstIn(m).isEmpty, m)
     )
 
+  /** Pins a shortfall: at a type parameter a `dup` or `drop` goes through a witness and counts (Rule CM4.7), and since
+    * `Rc` does not borrow, a rebuild's field reads are `E110` with or without a guard, though Rule CM4.7 lets a `fip fn`
+    * move them. A guard adds the scrutinee, duplicated before the guard and dropped in it.
+    */
+  test("a guard in a fip function at a type parameter is E110, with one more reason than without it"):
+    val two = "use std.io.Console\n\ndata Two of A:\n    T(a: A, b: A)\n\n"
+    val guarded = "fip fn turn(p: Two of A, c: bool) -> Two of A =\n    match p:\n" +
+      "        Two.T(x, y) if c => Two.T(y, x)\n        Two.T(x, y) => Two.T(x, y)\n\n"
+    val plain = "fip fn turn(p: Two of A, c: bool) -> Two of A =\n    match p:\n" +
+      "        Two.T(x, y) => if c: Two.T(y, x) else: Two.T(x, y)\n\n"
+    val main = "fn main() -> () with Console =\n    match turn(Two.T(\"a\".concat(\"b\"), \"c\"), true):\n" +
+      "        Two.T(s, t) => Console.printLine(s.concat(t))\n"
+    val whys = (fn: String) =>
+      Backend.compile(unit(two + fn + main)).left.toOption.toList.flatten.map(_.message.replaceAll(".*: ", "")).distinct
+    assertEquals(whys(plain), List("`turn` duplicates or drops a value of type `A`"))
+    assertEquals(
+      whys(guarded),
+      List("`turn` duplicates or drops a value of type `Two of A`", "`turn` duplicates or drops a value of type `A`")
+    )
+
   test("a recursive function that allocates scratch on every call breaks fip; one that does not recurse meets it"):
     val walk = "fn walk(xs: L) -> u64 with Overflow =\n    match xs:\n" +
       "        L.C(h, t) =>\n            let p = P.P(h, h)\n            p.a + walk(t)\n        L.E => 0\n\n"
