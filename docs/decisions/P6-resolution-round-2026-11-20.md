@@ -2417,6 +2417,27 @@ specification is to drop the unused `E094` (item 38).
   tests, 1087 pass, 0 fail, 14 skipped; CodeScene 10 on `Demands` (`BranchKeepSuite` holds
   no function to score).
 
+### Built (2026-12-08, commit `fa86672`): `E090` in a handler clause, a `return` clause and a bind
+
+Rule M9.1 and §10 require these patterns to be irrefutable; a refutable one passed the
+typer and ended as `B005`. A fault against the specification, fixed without a choice; no
+program that runs is refused. Verified by the coordinator: four refusals (`E090` "in a
+handler clause" for a variant of several and for a literal, "in a `return` clause" for a
+variant and for a tuple that holds one), a positive probe in both modes (a one-variant
+type with a nested tuple in an operation clause, a tuple that holds a struct pattern in a
+`return` clause, a binder); `sbt check test` 1103 tests, 1089 pass, 0 fail, 14 skipped;
+CodeScene 10 on `Patterns`, `Typer`, `LetPatternSuite`.
+
+- `Patterns.bindIrrefutable` binds a pattern and runs the one-row matrix; `let`, an
+  operation clause, a `return` clause and a bind call it. New Rule M10.1 gives the three
+  messages. A bind gets the check and no run: `do` is `B005` in the backend as a whole.
+- **Ruled by the coordinator (faults, no choice):** a struct pattern that names a field
+  twice passes the typer and is `B005` (`y` as a value) in the backend; it is to be a
+  typer error (item 42; a form that runs today comes back as a choice). `E097` names two
+  things: mixed variant patterns (built, kept) and an alias of several effects in
+  `spec/effects.md` (not built; to move to a free code, item 43).
+- Open: the grammar names `LOWER_IDENT` in `DoBindStmt` where the parser takes a pattern.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
