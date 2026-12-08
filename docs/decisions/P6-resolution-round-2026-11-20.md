@@ -2175,6 +2175,37 @@ both modes, and two files of loops refused.
   bound `T is Numeric` refuses a program's type (`T002`) where `is Numeric` takes it, and
   operators on such a type are `B005`; `Totality.scala` is 994 lines.
 
+### Built (2026-12-08, commit `3e96419`): nested generic functions type, build and run
+
+A crash found by the builder of the edges through a bound, present before those commits.
+Verified by the coordinator: `sbt check test` 1087 tests, 1073 pass, 0 fail, 14 skipped;
+CodeScene 10 on the eight touched Scala sources; two programs built and run, the same in
+both modes.
+
+- *The crash.* A nested generic function that calls a generic function
+  (`fn spin(x: T is Show) -> String = help(x)` inside `outer`) threw
+  `IndexOutOfBoundsException` in the typer: the unifier read bounds through the symbol
+  table it was created with, and a type parameter entered later (a nested function's own,
+  a lambda annotation's) was out of its range. The bounds are now built from the current
+  table at each entry into unification.
+- *The backend.* A generic nested function's witnesses were taken for captures of the
+  outer function (`B004` from clang). They are hidden parameters of the closure now, each
+  call by name passes them at the call's types, and the function's name is bound to its
+  own environment in its body, so it recurses, at another type too. *A wrong result
+  closed:* a recursive call in a nested function went to a top-level function of the same
+  name. A generic nested function used as a value is `B005`. A nested function's
+  anonymous bounds are type parameters, as Rule 5.1.1 says (the namer had an exception).
+- Run by the coordinator, the builder's two untested shapes among them: a nested generic
+  function at two types calling a top-level generic one (`<7><s>`); a recursive nested
+  `count` beside a top-level `count` (`12`, and `top`); one inside a `satisfies` member's
+  body (`#t`); a pipe into one (`v |> inner`).
+- Cost, stated in CM4.3: the arguments of a recursive nested function's calls are
+  unbounded for the memory analysis, and a `fip fn` that holds one is refused by the fip
+  check.
+- *Fault found, queued with the program's `Numeric`:* a program's type that satisfies
+  `Numeric` must write the six `checked…` members or is `T010`, because the backend
+  compiles no default body for them (stdlib §4.9 says so).
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
