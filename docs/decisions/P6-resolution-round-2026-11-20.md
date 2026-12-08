@@ -1513,6 +1513,31 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
       type through a helper; the measure alone, with edges to every satisfier, refuses
       the helper on an unrelated value), and leaving the loop as a known gap. Both
       are built (`d699b93`; `524fc3f` to `bb34983`).
+16. *The `fip` contract at concrete types* ("E17. A", 2026-12-08). `FipCheck` counts a
+    `dup` or a `drop` only where it goes through a witness; Rule MM18.1(2) allows none at
+    any type, and `fip fn twin(xs: L) -> Q = Q.Q(xs, xs)`, a `head` that drops the list and
+    a `forget` that drops its argument pass today. Decided: the rule is enforced as
+    written, in two steps, so that no legitimate `fip fn` is refused on the way.
+    - *First, the compiler.* Where a `match` takes apart a cell that is then reused or
+      freed, its fields are moved, not duplicated and released again with the cell; a
+      static value (a nullary variant, a static closure) takes no count operation. This
+      is for every function, not only a `fip fn`.
+    - *Then, the check.* Every `dup` or `drop` of a counted value that remains in a
+      `fip fn` and in what it reaches is `E110`, at any type. Rule MM18.1 states what the
+      tests fix today: the free of the one cell a `match` took apart is allowed (bounded
+      work); the drop of a value that was not taken apart is not.
+    - To keep passing, each pinned: `bump` (reuse in place), the tree fold under plain
+      `fip`, the `fip` chain `outer` to `pass` to `bump`. To be refused: `twin`, `head`,
+      `forget`.
+    - The choices not taken: to weaken the rule to what the check does (the label would
+      allow sharing and unbounded frees at concrete types); a warning only.
+17. *A struct pattern that names a field twice* ("E18. A", 2026-12-08) is a typer error,
+    in `match`, `let`, a handler clause and a bind alike. Today the backend reads the
+    first occurrence only: `One { a: 3, a: 1, t: _ }` matches a value whose `a` is 3, and
+    `One { a: x, a: _, t: _ }` runs; a name bound by a later occurrence is `B005`. The
+    decision refuses four forms that run today, two of which give a wrong answer. The
+    choices not taken: to refuse only a later occurrence that binds or tests; to read the
+    occurrences as a conjunction (a change of the language).
 
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
