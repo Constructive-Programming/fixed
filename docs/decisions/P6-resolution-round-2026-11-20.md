@@ -1511,8 +1511,8 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
       and of another type (`fn show = bracket(self.title.length())`).
     - The choices not taken: either change alone (the edges alone refuse the recursive
       type through a helper; the measure alone, with edges to every satisfier, refuses
-      the helper on an unrelated value), and leaving the loop as a known gap. The first
-      change is built (`d699b93`); the second is not.
+      the helper on an unrelated value), and leaving the loop as a known gap. Both
+      are built (`d699b93`; `524fc3f` to `bb34983`).
 
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
@@ -2131,6 +2131,49 @@ too small for a score); four programs built and run, the same in both modes, and
   `B005` as a whole); the quantity of an ascribed argument; an ascribed `compare` body in
   the prover; an ascribed local closure as callee. Left: a `Parsed` pattern on a value
   that the program's own `Result` type represents is `B005`.
+
+### Built (2026-12-08, commits `524fc3f`, `852a2cc`, `bb34983`): calls through a bound are edges
+
+The second change of item 15 of the list of 2026-12-01, evening. Verified by the coordinator
+on the three together: `sbt check test` 1083 tests, 1069 pass, 0 fail, 14 skipped; CodeScene
+10 on `Totality.scala` and `TotalitySuite.scala`; three programs built and run, the same in
+both modes, and two files of loops refused.
+
+- A call of a capability's member on a value of a type parameter or of an `is C`
+  (`x.sz()`, `a < b`, a static `T.mk()`) is an edge of Rule 7.4.h to the bodies of the
+  types the callers pass. `W satisfies Sz: fn sz = size(self)` with
+  `fn size(x: T is Sz) -> u64 = x.sz()` is ``T027: `W.sz` and `size` call each other``;
+  the same through `outer`, a pipe and a `let`-bound function. Two acceptances of the
+  suite flip to `T027`, both loops (`T.show = shown(self)`; the default
+  `plus(x) = x.plus(x)`).
+- *The coordinator's ruling within the decision (choice A of the builder's three):* a type
+  parameter of a function is followed; a type parameter of a data type or of a capability
+  stays no edge, because reading it as every body refuses running programs
+  (`Box of A` with `fn eq = self.a == other.a`). The gap is named in Rule 7.4.h and pinned
+  as accepted: `W satisfies Sz: fn sz = Box.Box(self).sz()` with `Box.sz` calling
+  `a.sz()` on its field, and `size(Box.Box(self))` with `Box.sz` calling `size(a)`,
+  compile and never return. Closing it is a later item for the owner (it needs the
+  measure over composed graphs).
+- *Rejected once by the coordinator and rebuilt (`bb34983`):* the first build kept one set
+  of types per parameter for the whole program and refused ordinary programs that run:
+  `Section.show = ….concat(bracket(self.body))` with `Doc.show` calling
+  `bracket(self.first)` was ``T027: `bracket` and `Section.show` call each other``. Now a
+  top-level generic function is a node per instantiation (`bracket` at `Section`, at
+  `Para`), with the shared node as the fallback past 4 levels or 32 instantiations or for
+  a type that is not closed; and a field read on a parameter or on a strict sub-value of
+  it (a field of a single-variant data type, the only form the typer has) is a strict
+  sub-value, as a pattern's binder is. Run: the document program (`d[s[p]]`), a chain of
+  three wrappers, three levels of fresh values, a recursive type through two helpers on a
+  field. Refused, the coordinator's: a field of a call's result (`size(big().k)`), a
+  rebuilt value, a cycle over two types with one rebuilt, equal arguments swapped.
+- *Operators* (`852a2cc`). `+ - * / %` and prefix `-` are calls of the `Numeric` member
+  they stand for, so a loop through `a + a` on an `is Numeric` value that a program's
+  type reaches is `T027` (it passed the check before; the backend refused it, so nothing
+  hung). A prefix `-` on a literal is the literal.
+- *Faults found, queued:* a nested generic function that calls a top-level generic
+  function crashes the typer (`IndexOutOfBoundsException` in `Members.boundsOf`); a named
+  bound `T is Numeric` refuses a program's type (`T002`) where `is Numeric` takes it, and
+  operators on such a type are `B005`; `Totality.scala` is 994 lines.
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
