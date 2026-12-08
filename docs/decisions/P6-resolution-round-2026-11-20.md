@@ -2318,9 +2318,9 @@ reads a local of the outer one), the refusals (`T020` for a guarded case with no
 - In `Cases.matchExpr` a guarded case stays one case: the guard is evaluated under the
   binders of the first alternative that matches, and the body tests and binds again. The
   cases after it are lowered once. A case without a guard gives the same Core as before.
-- Open: a guard that keeps one of its binders through an effect, with a body that then
-  updates that binder in place (the reviewer's reading of `Demands.forward`; no program
-  found; queued as item 37). Not run: a guard in a `fip` function; the GPU and wasm modes.
+- A guard that keeps one of its binders, with a body that then updates that binder in
+  place (the reviewer's reading of `Demands.forward`): settled as sound in `8961f64`,
+  below. Not run: a guard in a `fip` function; the GPU and wasm modes.
   A guard that is not `bool` is `T002`, where the specification names `E094`.
 
 ### Built (2026-12-08, commit `2e52c6d`): `E090`, a refutable pattern in a `let`
@@ -2394,6 +2394,28 @@ docs/tlSite` 1100 tests, 1086 pass, 0 fail, 14 skipped; CodeScene 10 on `Totalit
 - Open: a nested function with a bound is not a node per instantiation (a likely false
   `T027`; queued as item 40); a bound inside a function-typed parameter reaches every body
   (sound, coarse; not queued).
+
+### Settled (2026-12-08, commit `8961f64`): a keep inside a branch ends with the branch
+
+The reviewer of the guards read `Demands.forward` as dropping a keep made inside one branch
+of an `If` (a guard, or `let ok = if c: holds(xs) else: false`), so that the code after it
+might update the kept value in place. No fault: a keep reaches past a branch only through
+the branch's result, and a counted result marks every name the branches use as kept. A
+cell a branch builds that is not its result dies in the branch; an abort does not return;
+a `Fill` is only in a branch whose result is boxed; a cell reused in a branch is not
+reused again after it. The comment in `forward` says so. No compiler change. Also ruled:
+a guard that is not `bool` stays `T002`, as every other condition that is not `bool`; the
+specification is to drop the unused `E094` (item 38).
+
+- `BranchKeepSuite` runs the shapes in both modes and with every cell built, under the
+  runtime's check that a cell reused without a test has a count of 1, and the leak check;
+  with the rule removed it stops with code 103.
+- Verified by the coordinator with own probes in both modes, each printing the kept value
+  after the update: an `if` result that is a tuple, a closure, a part of the value, a
+  nested `if`, a guarded `match` result, a guard that runs a closure over its binder, a
+  guard with an `if` of its own on a list the caller still holds. `sbt check test` 1101
+  tests, 1087 pass, 0 fail, 14 skipped; CodeScene 10 on `Demands` (`BranchKeepSuite` holds
+  no function to score).
 
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
