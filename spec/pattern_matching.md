@@ -4,6 +4,8 @@
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
 **Last revised:** 2026-12-08
 
+**Changes from v0.3.5, eighth part.** Rule M5.6.a: a guard that is not `bool` is `T002`, the code of every other condition that is not `bool`; `E094` is retired (coordinator's ruling B, item 38).
+
 **Changes from v0.3.5, seventh part.** §10: a refutable pattern in a handler's operation clause, its `return` clause or a do-bind is `E090`, found as in Rule M4.3, its message naming the place (ruling A, coordinator's queue, item 39).
 
 **Changes from v0.3.5, sixth part.** Rule M5.5.b: the quantities are counted per alternative, the guard and body read under that alternative's binders, and joined; a name an alternative does not bind is the enclosing one there (coordinator's queue, item 35).
@@ -250,7 +252,7 @@ match value:
     n if n < 0 => "negative"
 ```
 
-**Rule M5.6.a (Type).** A guard's expression has type `bool`. Any other type is `error[E094]: guard expression must be of type bool`.
+**Rule M5.6.a (Type).** A guard's expression has type `bool`. Any other type is `error[T002]: expected bool, got T` at the guard's expression, as for any other condition (`E094` is retired).
 
 **Rule M5.6.b (Scoping).** A guard sees the binders introduced by its case's pattern (and outer-scope bindings); it does not see binders from other cases. The guard is evaluated **after** the pattern matches and **before** the case body runs.
 

@@ -227,6 +227,11 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     )
     assertEquals(missing("fn f(a: A) -> u8 = match a:\n    A.X(t) if t > 3 => 1\n    A.X(_) | A.Y(_) => 2\n"), Nil)
 
+  test("Rule M5.6.a: a guard that is not bool is T002 at its expression, as any other condition"):
+    val src = "data A:\n    X(t: u8)\n\nfn f(a: A) -> u8 = match a:\n    A.X(t) if t => 1\n    _ => 0\n"
+    val List(d) = typedUnit(src).diags: @unchecked
+    assertEquals((d.code, d.span.start, d.message), (DiagCode.T002, src.indexOf("t =>"), "expected bool, got u8"))
+
   test("M5: matches on bool and numbers need full coverage or a catch-all"):
     assertEquals(typedUnit("fn f(b: bool) -> u64 =\n    match b:\n        true => 1\n        false => 0\n").diags, Nil)
     assertEquals(
