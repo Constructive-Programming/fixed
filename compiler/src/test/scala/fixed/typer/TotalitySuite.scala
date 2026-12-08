@@ -182,6 +182,35 @@ class TotalitySuite extends munit.FunSuite:
       "W satisfies Mk:\n    Self.fn mk -> u64 = make(W.W(0))\n"
     assertEquals(rejected(mk).map(_.message), List("`make` and `W.mk` call each other"), "a static member on `T`")
 
+  /** A program type's `Numeric`, every member returning `self`. */
+  private val numeric =
+    val binary = List("add", "sub", "mul", "div", "rem").flatMap(m =>
+      List(m, s"wrapping${m.capitalize}") ++ Option.when(m != "rem")(s"saturating${m.capitalize}")
+    )
+    val members = binary.map(m => s"fn $m(other: M) -> M = self") ++
+      List("negate", "wrappingNegate", "saturatingNegate").map(m => s"fn $m -> M = self") ++
+      List("Add", "Sub", "Mul", "Div", "Rem").map(m => s"fn checked$m(other: M) -> Maybe of M = Maybe.Just(self)") :+
+      "fn checkedNegate -> Maybe of M = Maybe.Just(self)"
+    "data M:\n    M(n: u8)\n\nM satisfies Numeric:\n    Self.fn fromI64(n: i64) -> Self = M.M(0)\n" +
+      members.map("    " + _ + "\n").mkString + "\n"
+
+  test("Rule 7.4.h: an arithmetic operator on a value of a bound is a call of `Numeric`'s member, an edge"):
+    val use = (e: String) => s"fn sum(a: is Numeric) -> u8 with Arithmetic =\n    let _b = $e\n    1\n"
+    accepted(numeric + use("a + a"))
+    val loop = numeric.replace("fn add(other: M) -> M = self", "fn add(other: M) -> M with Arithmetic = M.M(sum(self))")
+    assertEquals(rejected(loop + use("a + a")).map(_.message), List("`M.add` and `sum` call each other"))
+    List("sub" -> "-", "mul" -> "*", "div" -> "/", "rem" -> "%").foreach { (m, op) =>
+      val back =
+        numeric.replace(s"fn $m(other: M) -> M = self", s"fn $m(other: M) -> M with Arithmetic = M.M(sum(self))")
+      assertEquals(rejected(back + use(s"a $op a")).map(_.message), List(s"`M.$m` and `sum` call each other"), op)
+    }
+    val negated = numeric.replace("fn negate -> M = self", "fn negate -> M with Arithmetic = M.M(sum(self))")
+    assertEquals(rejected(negated + use("-a")).map(_.message), List("`M.negate` and `sum` call each other"))
+
+    /** `-1` is a literal, no negation; arithmetic on a primitive reaches no program body. */
+    accepted(negated + use("a + -1"))
+    accepted(loop + use("2 + 3"))
+
   test("Rule 7.4.h: the types at a bound are followed through calls that wrap them or pass them round, and end"):
     val deep = list + "fn deep(x: T is Sz, n: L) -> u64 = match n:\n    L.C(_, t) => deep(Box.Box(x), t)\n" +
       "    L.E => x.sz()\n\nfn main() -> u64 = deep(W.W(1), L.C(0, L.E))\n"

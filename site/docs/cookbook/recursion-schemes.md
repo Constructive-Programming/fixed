@@ -19,7 +19,9 @@ with `fn size(x: T is Sz) -> u64 = x.sz()` is `T027`, while
 known (a function passed as a value), the call may run every body of
 the member. A call on a field whose type is the data type's own
 parameter is not followed yet: `Box.Box(self).sz()`, where `Box.sz`
-calls `sz` on its field, compiles and does not return. A default body that a type runs
+calls `sz` on its field, compiles and does not return. An operator
+counts as the member it stands for: `a + b` on a value bounded by
+`Numeric` is a call of `add`. A default body that a type runs
 is that type's body too, so a written body that calls a default
 that calls it back is `T027`, and so is one through a function
 nested in that default. A member that a data type derives

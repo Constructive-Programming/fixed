@@ -11,7 +11,8 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * `Diverge` in its row; otherwise it is `T027`. The functions are the top-level and nested `fn`s,
   * the `satisfies` bodies and the default bodies of capabilities, the prelude's among them. An edge
   * is a name that refers to a function (a call or a value, also inside a lambda or a nested `fn`),
-  * a member call or a comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`) on a receiver of a known type that reaches a body,
+  * a member call, a comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`) or an arithmetic operator (`Numeric`'s member) on a
+  * receiver of a known type that reaches a body,
   * and the declaration of a nested `fn` by its enclosing function. A call through a bound (a receiver of a type
   * parameter or a bound) is an edge to the bodies of the types the calls of its function pass there, followed through
   * generic callers, or to every body of the member where they are not known. A call through a closure value is not an
@@ -21,7 +22,7 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * their recursion is the data's own structure (Rule 7.4).
   *
   * Rule 7.4.j: inside a capability's default body (and the nested functions and lambdas in it), a
-  * member call or a comparison on a receiver of the capability's `Self` is an edge to that member's
+  * member call, a comparison or an arithmetic operator on a receiver of the capability's `Self` is an edge to that member's
   * default body, if it has one: a *table edge*. A cycle with a table edge is `T028` whatever its
   * arguments or row: neither structural recursion nor `Diverge` admits it.
   *
@@ -578,12 +579,19 @@ object Totality:
         case b @ Trees.BinOp(op, lhs, rhs, _) =>
           import Trees.BinOperator.*
 
-          /** A comparison is `StrictPartialOrd`'s or `PartialOrd`'s member, which a satisfaction of `Ord` takes from `compare`. */
+          /** A comparison is `StrictPartialOrd`'s or `PartialOrd`'s member, which a satisfaction of `Ord` takes from `compare`;
+            * an arithmetic operator is `Numeric`'s member (Rule 7.4.h).
+            */
           val members = op match
             case Eq | Neq => derivedNamed("eq")
             case Lt | Gt  => derivedNamed("lt", "compare")
             case Le | Ge  => derivedNamed("le", "compare")
-            case _        => Nil
+            case Add      => preludeMember("Numeric", "add").toList
+            case Sub      => preludeMember("Numeric", "sub").toList
+            case Mul      => preludeMember("Numeric", "mul").toList
+            case Div      => preludeMember("Numeric", "div").toList
+            case Mod      => preludeMember("Numeric", "rem").toList
+            case And | Or => Nil
 
           /** `l > r` and `l >= r` compare `r` with `l`. */
           val operands = if op == Gt || op == Ge then List(rhs, lhs) else List(lhs, rhs)
@@ -591,6 +599,14 @@ object Totality:
           members.foreach(capMember(_, b.span, operands))
           go(lhs)
           go(rhs)
+
+        /** `-1` is a literal (`fromI64(-1)`), as the backend builds it, not a negation. */
+        case u @ Trees.UnaryOp(Trees.UnaryOperator.Neg, operand, _) if !operand.match
+              case l: Trees.IntLit => l.value != 0
+              case _               => false
+            =>
+          preludeMember("Numeric", "negate").foreach(capMember(_, u.span, List(operand)))
+          go(operand)
         case _ => Trees.children(t).foreach(go)
 
     /** The statements of a block in order: a `let` binds for the statements after it, and a
