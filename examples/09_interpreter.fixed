@@ -11,8 +11,9 @@
 //   - match only on data types (List), fold for capabilities (Expr, Optional)
 //   - A larger program that combines these
 //
-// This example does not compile yet: the compiler reports errors on a name
-// the prelude does not provide yet (`map`; T001) (README, "Status").
+// This example type-checks; the typer warns that it cannot read the type
+// of `env` in the lambdas `eval` returns from its fold (T005), and the
+// backend does not build a `do` block yet (B005) (README, "Status").
 
 use std.io.Console
 
@@ -118,7 +119,7 @@ effect EvalError:
 // allowing lazy evaluation (e.g., ifThen doesn't evaluate both branches).
 fn eval(expr: is Expr, env: is Env) -> f64 with EvalError =
     expr.fold(
-        (v) -> (env) -> v,
+        (v) -> (_env) -> v,
         (name) -> (env) -> env.lookup(name).fold(
             (v) -> v,
             () -> EvalError.evalError("undefined variable: ".concat(name)),
@@ -132,7 +133,7 @@ fn eval(expr: is Expr, env: is Env) -> f64 with EvalError =
         (condFn, thenFn, elseFn) -> (env) ->
             if !condFn(env).ieeeEq(0.0): thenFn(env) else: elseFn(env),
         (funcName, argFns) -> (env) ->
-            let args = map(argFns, (f) -> f(env))
+            let args = argFns.map((f) -> f(env))
             defaultBuiltins().evalBuiltin(funcName, args).fold(
                 (result) -> result,
                 () -> EvalError.evalError("unknown function: ".concat(funcName)),

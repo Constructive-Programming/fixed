@@ -90,6 +90,15 @@ goal 06_functor_monad.fixed afb278264cacdfd26ab04037082fce2a refuted 11 princess
 goal 06_functor_monad.fixed bad4ab52f056e6575ffc380eb715b8c1 proved 2 princess-2025-06-25+5
 goal 06_functor_monad.fixed e1f929d475fd788a6fa4f5a698add678 refuted 11 princess-2025-06-25+5
 goal 06_functor_monad.fixed e3cb8e99bd67d248ecfc21573550c04a refuted 11 princess-2025-06-25+5
+goal 09_interpreter.fixed 335735ec347a9b3bf5406127979cbab2 refuted 11 princess-2025-06-25+16
+goal 09_interpreter.fixed 4e729679471c020dad2093802b9e1b08 refuted 11 princess-2025-06-25+16
+goal 09_interpreter.fixed 6670306f2a9cad066becff4374d06339 refuted 11 princess-2025-06-25+16
+goal 09_interpreter.fixed 69c55cc7742a153119caba616865f88f refuted 11 princess-2025-06-25+16
+goal 09_interpreter.fixed 795a69e0b26a844228b6a72a9b0a0b04 refuted 11 princess-2025-06-25+16
+goal 09_interpreter.fixed 9310018662ad0a5534400356d0a5d4e4 refuted 11 princess-2025-06-25+16
+goal 09_interpreter.fixed ae0921750a6fe97ca88108d9669e4a72 refuted 11 princess-2025-06-25+16
+goal 09_interpreter.fixed d5a4a25605e06c0b5f874be53867bbe8 proved 2 princess-2025-06-25+16
+goal 09_interpreter.fixed f24e8550b95580a50a5f88717cc30c17 refuted 11 princess-2025-06-25+16
 # budgets: budget file steps (spec/properties.md Rule P7.1.a)
 budget 01_basics.fixed 100000
 budget 02_collections.fixed 100000
@@ -97,3 +106,4 @@ budget 03_option_result.fixed 100000
 budget 04_json.fixed 100000
 budget 05_phantom_types.fixed 100000
 budget 06_functor_monad.fixed 100000
+budget 09_interpreter.fixed 100000

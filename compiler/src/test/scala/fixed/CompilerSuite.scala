@@ -45,6 +45,12 @@ class CompilerSuite extends munit.FunSuite:
       assertEquals(ds.map(_.message.drop(1).takeWhile(_ != '`')), hidden.getOrElse(i, Nil), f.getName)
     }
 
+  test("item 46: example 09 has no typer error; its only warnings are T005, of features not built"):
+    List("09_").foreach { prefix =>
+      val f = new java.io.File("examples").listFiles(_.getName.startsWith(prefix)).head
+      assertEquals(compileFile(f.getPath).diagnostics.map(_.code).distinct, List(DiagCode.T005), f.getName)
+    }
+
   test("4.0.M1: the typer hands its recorded types to later phases"):
     val unit = compileFile("examples/01_basics.fixed")
     val main = unit.tree.toList
