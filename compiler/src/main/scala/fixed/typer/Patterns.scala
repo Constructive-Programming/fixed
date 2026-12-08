@@ -16,6 +16,9 @@ object Patterns:
       case Trees.BinderPat(name, span) =>
         val (table, id) = s.symbols.enter(name, ctx.owner, SymKind.Local, t, span)
         (s.reservedName(name, span).copy(symbols = table).record(pat, t), ctx.bind(name, id))
+      case Trees.LiteralPat(_, span) if Members.numericData(s, s.unifier.resolve(t)) =>
+        val shown = s.symbols.render(s.unifier.zonk(t))
+        (s.error(DiagCode.T002, span, s"an integer literal pattern on $shown, a data type: match its variants"), ctx)
       case Trees.LiteralPat(value, _)  => (Typer.typedExpr(s, value, Proto.ExpectedType(t))._1.record(pat, t), ctx)
       case Trees.TuplePat(elems, span) =>
         val (s1, vars) = s.freshVars(elems.size)

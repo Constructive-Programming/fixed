@@ -252,6 +252,22 @@ class TotalitySuite extends munit.FunSuite:
     accepted(negated + use("a + -1"))
     accepted(loop + use("2 + 3"))
 
+  test("Rule 7.4.h: on a program's `Numeric` type, a named bound's node is per instantiation, a literal `fromI64`"):
+    val twice = "fn twice(a: T is Numeric) -> T with Arithmetic = a + a\n"
+    val add = "fn add(other: M) -> M = self"
+    val sub = numeric.replace("fn sub(other: M) -> M = self", "fn sub(other: M) -> M with Arithmetic = twice(self)")
+    accepted(sub.replace(add, "fn add(other: M) -> M with Arithmetic = M.M(twice(self.n))") + twice)
+    val loop = numeric.replace(add, "fn add(other: M) -> M with Arithmetic = twice(self)") + twice
+    assertEquals(rejected(loop).map(_.message), List("`M.add` and `twice` call each other"))
+    val lit = "fn lit(a: T is Numeric) -> T with Arithmetic = a + 1\n"
+    val from = (body: String) =>
+      numeric.replace(
+        "Self.fn fromI64(n: i64) -> Self = M.M(0)",
+        s"Self.fn fromI64(n: i64) -> Self with Arithmetic = $body"
+      )
+    assertEquals(rejected(from("lit(M.M(0))") + lit).map(_.message), List("`M.fromI64` and `lit` call each other"))
+    accepted(from("M.M(lit(0 is u8))") + lit)
+
   test("Rule 7.4.h: the types at a bound are followed through calls that wrap them or pass them round, and end"):
     val deep = list + "fn deep(x: T is Sz, n: L) -> u64 = match n:\n    L.C(_, t) => deep(Box.Box(x), t)\n" +
       "    L.E => x.sz()\n\nfn main() -> u64 = deep(W.W(1), L.C(0, L.E))\n"

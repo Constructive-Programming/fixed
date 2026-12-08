@@ -93,15 +93,24 @@ object Members:
   def satisfied(s: TyperState, self: Type, name: String): List[Candidate] =
     capMember(s, s.symbols.satisfactionsOf(self), self, name, SymKind.StaticMethod)
 
-  /** A primitive numeric type, or a type variable whose bound reaches `Numeric` (directly or
-    * through `extends`).
+  /** A primitive numeric type, a type variable whose bound reaches `Numeric` (directly or through `extends`), or a
+    * data type of the program that declares a satisfaction reaching it (`spec/stdlib.md` §4.9).
     */
   def isNumeric(s: TyperState, t: Type): Boolean =
     t match
       case Type.PrimType(n)                                               => numericPrims(n)
       case Type.TypeRef(id, _) if s.symbols(id).kind == SymKind.TypeParam =>
-        s.symbols.prelude.get("Numeric").exists(numeric => Satisfaction.boundsReach(s, boundsOf(s, id), numeric))
-      case _ => false
+        s.symbols.prelude.get("Numeric").exists(Satisfaction.boundsReach(s, boundsOf(s, id), _))
+      case _ => numericData(s, t)
+
+  /** A data type of the program that declares a satisfaction reaching `Numeric` (`spec/stdlib.md` §4.9): its operators
+    * and literals run the members its block writes, with the requirement's row, as at a type parameter.
+    */
+  def numericData(s: TyperState, t: Type): Boolean =
+    val numeric = s.symbols.prelude.get("Numeric")
+    Some(t).collect { case Type.TypeRef(id, _) => id }.exists(id =>
+      s.symbols(id).kind == SymKind.Data && numeric.exists(Satisfaction.declared(s, t, _))
+    )
 
   /** How to rewrite a signature: explicit replacements, owners whose type variables become fresh,
     * and what `Self` / `Part` stand for.

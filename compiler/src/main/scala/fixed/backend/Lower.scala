@@ -386,8 +386,9 @@ final class Lower(
         expr(b.lhs, sc)(l =>
           expr(b.rhs, sc)(r =>
             (op, l.tpe) match
-              case (_, _: CType.Slot)                     => slotOp(b, List(l, r), sc)(k)
-              case (Eq | Neq, CType.Boxed | _: CType.Imm) =>
+              case (_, _: CType.Slot)                                        => slotOp(b, List(l, r), sc)(k)
+              case (Add | Sub | Mul | Div | Mod, CType.Boxed | _: CType.Imm) => slotOp(b, List(l, r), sc)(k)
+              case (Eq | Neq, CType.Boxed | _: CType.Imm)                    =>
                 val (v, t) = (fresh("eq", CType.Bool), typeOf(b.lhs, sc))
                 def result = if op == Eq then k(v) else bind(Rhs.Prim(PrimOp.Not, List(v)), b, sc)(k)
                 equality(t, l, r).fold(unsupported(b.span, s"`${op.symbol}` on ${symbols.render(t)}", k))(
@@ -468,8 +469,21 @@ final class Lower(
         val at = Option.when(positioned(cap, member))(Atom.StrC(position(tree.span)))
         bind(Rhs.CallTable(table, i, args ++ at), tree, sc)(k)
       case _ =>
-        val what = s"`${symbols(cap).name}.$member` on a value of type ${symbols.render(on)}"
-        unsupported(tree.span, s"$what without a bound whose table holds it", k)
+        written(on, cap, member) match
+          case Some((f, ws)) => bind(Rhs.Call(f, ws ++ args, runtime = false), tree, sc)(k)
+          case None          =>
+            val what = s"`${symbols(cap).name}.$member` on a value of type ${symbols.render(on)}"
+            unsupported(tree.span, s"$what without a bound whose table holds it", k)
+
+  /** The body of `cap`'s `member` that data type `on`'s `satisfies` block writes, with its hidden arguments: `a + b` on
+    * a program's type that satisfies `Numeric` runs its `add` (`spec/stdlib.md` §4.9).
+    */
+  private def written(on: Type, cap: SymbolId, member: String): Option[(String, List[Atom])] =
+    for
+      m <- symbols.membersOf(cap).find(_.name == member)
+      (data, dargs) <- dataOf(on)
+      f <- satisfactionBody(Type.TypeRef(data, Nil), m.id, dargs, Nil)
+    yield f -> bodyHidden(dargs)
 
   /** Integer literal `l` lowered with value `v`, which includes a leading `-` (but not on `0`, whose
     * negation is a float's `-0.0`), so that at a type parameter `-9223372036854775808` reaches
@@ -478,8 +492,8 @@ final class Lower(
   private def intLit(v: BigInt, l: Trees.IntLit, sc: Scope)(k: K): Expr =
     val t = typeOf(l, sc)
     ctype(t, l.span) match
-      case f: CType.Float => k(Atom.FloatC(BigDecimal(v), f))
-      case _: CType.Slot  =>
+      case f: CType.Float                             => k(Atom.FloatC(BigDecimal(v), f))
+      case _: CType.Slot | CType.Boxed | _: CType.Imm =>
         val n = Atom.IntC(v, CType.Int(64, signed = true))
         tableCall(TableCall(t, symbols.prelude("Numeric"), "fromI64", List(n)), l, sc)(k)
 
@@ -494,7 +508,7 @@ final class Lower(
       case Trees.UnaryOperator.Neg => PrimOp.Neg
       case Trees.UnaryOperator.Not => PrimOp.Not
     expr(u.operand, sc)(a =>
-      if a.tpe.slot && op == PrimOp.Neg then
+      if op == PrimOp.Neg && (a.tpe.slot || dataOf(typeOf(u.operand, sc)).isDefined) then
         tableCall(TableCall(typeOf(u.operand, sc), symbols.prelude("Numeric"), "negate", List(a)), u, sc)(k)
       else bind(Rhs.Prim(checked(op, u, List(a)), List(a)), u, sc)(k)
     )

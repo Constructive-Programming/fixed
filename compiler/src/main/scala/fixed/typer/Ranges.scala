@@ -97,10 +97,15 @@ object Ranges:
     */
   def literal(s: TyperState, lit: Tree, t: Type)(using ctx: Context): TyperState =
     s.unifier.resolve(t) match
-      case _ if ctx.erased                  => s
-      case Type.TypeVar(_)                  => s.copy(assumed = (lit, false) :: s.assumed)
-      case r if !Members.abstractType(s, r) => s
-      case _                                => perform(s, lit, true, false)
+      case _ if ctx.erased         => s
+      case Type.TypeVar(_)         => s.copy(assumed = (lit, false) :: s.assumed)
+      case r if !requirement(s, r) => s
+      case _                       => perform(s, lit, true, false)
+
+  /** Whether an operation or a literal at `t` performs the requirement's row: at a type parameter or a capability, and at
+    * a program's data type that satisfies `Numeric`, whose members the operation runs.
+    */
+  private def requirement(s: TyperState, t: Type): Boolean = Members.abstractType(s, t) || Members.numericData(s, t)
 
   /** Once types are solved and before rows are checked: an operation or literal decided before its
     * type was known whose type is a type parameter or a capability performs the requirement's row
@@ -110,12 +115,12 @@ object Ranges:
     */
   def settle(s: TyperState): TyperState =
     val props = s.propOps.foldLeft(s) { case (si, (t, div)) =>
-      si.typeOf(t).filter(Members.abstractType(si, _)).fold(si) { ty =>
+      si.typeOf(t).filter(requirement(si, _)).fold(si) { ty =>
         PropTyper.unprovedArithmetic(si, t, ty, Resolution.Arith(true, div))
       }
     }
     s.assumed.foldLeft(props) { case (si, (t, div)) =>
-      val generic = si.typeOf(t).exists(ty => Members.abstractType(si, ty))
+      val generic = si.typeOf(t).exists(requirement(si, _))
       val within = si.rowChecks.filter(_.span.encloses(t.span)).minByOption(_.span.length)
       within.filter(_ => generic).fold(si) { c =>
         val fx = (effect(si, "Overflow").toList ++ effect(si, "DivideByZero").filter(_ => div)).map(_ -> t.span)

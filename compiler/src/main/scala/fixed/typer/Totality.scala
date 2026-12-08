@@ -597,6 +597,11 @@ object Totality:
       List("Show" -> "show", "Eq" -> "eq", "StrictPartialOrd" -> "lt", "PartialOrd" -> "le", "Ord" -> "compare")
         .filter(p => names.contains(p._2)).flatMap(preludeMember)
 
+    /** `Numeric`'s static `fromI64`, which an integer literal calls at its type. */
+    private lazy val fromI64 =
+      symbols.prelude.get("Numeric").flatMap(s.members.lookup(_, SymKind.StaticMethod, "fromI64").headOption)
+        .map(_.member.id)
+
     private def preludeMember(cap: String, member: String): Option[SymbolId] =
       symbols.prelude.get(cap).flatMap(c => s.members.lookup(c, SymKind.Method, member).headOption).map(_.member.id)
 
@@ -718,6 +723,10 @@ object Totality:
             =>
           preludeMember("Numeric", "negate").foreach(capMember(_, u.span, List(operand)))
           go(operand)
+
+        /** An integer literal at a program's type that satisfies `Numeric`, or at a type parameter, is its `fromI64`. */
+        case l: Trees.IntLit if !typeAt(c, l).exists { case _: Type.PrimType => true; case _ => false } =>
+          fromI64.foreach(capMember(_, l.span, List(l)))
         case _ => Trees.children(t).foreach(go)
 
     /** The statements of a block in order: a `let` binds for the statements after it, and a

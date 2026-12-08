@@ -297,6 +297,21 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(codes(bad), List(DiagCode.T002))
     assertEquals(codes(typedUnit("fn f() -> u64 = resume(1)\n")), List(DiagCode.T009))
 
+  test("a program's type that satisfies Numeric takes a named bound, the operators and literals (stdlib §4.9)"):
+    val use = "fn twice(a: T is Numeric) -> T with Overflow = a + a * 2\n" +
+      "fn f(x: M) -> M with Overflow + Arithmetic = twice(x) - -x / (3 is M) % x\n"
+    val m = "data M:\n    M(n: i64)\n\n"
+    val satisfied = m + "M satisfies Numeric:\n    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)\n\n" + use
+    assertEquals(codes(typedUnit(satisfied)), List(DiagCode.T010), "only the members the block does not write")
+    val big = satisfied + "fn g() -> M with Overflow = 9223372036854775808 is M\n"
+    assertEquals(codes(typedUnit(big)), List(DiagCode.T010, DiagCode.T023), "the range of `fromI64`'s i64")
+    val rows = List("fn g() -> M = 5 is M\n", "fn g() -> M =\n    let a = 2 + 3\n    a + (1 is M)\n")
+    rows.foreach(g => assertEquals(codes(typedUnit(satisfied + g)).distinct, List(DiagCode.T010, DiagCode.E080), g))
+    val pattern = satisfied + "fn h(x: M) -> u8 =\n    match x:\n        0 => 1\n        _ => 2\n"
+    assertEquals(codes(typedUnit(pattern)), List(DiagCode.T002, DiagCode.T010), "match its variants")
+    val plain = codes(typedUnit(m + use))
+    assert(plain.nonEmpty && plain.forall(_ == DiagCode.T002), plain)
+
   test("M5: nested fns are typed and scoped to their block"):
     assertEquals(
       typedUnit(

@@ -1,0 +1,54 @@
+use std.io.Console
+
+// A program's data type that satisfies `Numeric` (spec/stdlib.md §4.9): its operators, its literals (through
+// `fromI64`) and its named and anonymous bounds run the members its block writes, called directly, through a clone
+// and through a table.
+
+data M:
+    M(v: i64)
+
+M satisfies Numeric:
+    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)
+    fn add(other: M) -> M with Overflow = M.M(self.v + other.v)
+    fn sub(other: M) -> M with Overflow = M.M(self.v - other.v)
+    fn mul(other: M) -> M with Overflow = M.M(self.v * other.v)
+    fn div(other: M) -> M with Arithmetic = M.M(self.v / other.v)
+    fn rem(other: M) -> M with Arithmetic = M.M(self.v % other.v)
+    fn negate -> M with Overflow = M.M(-self.v)
+    fn wrappingAdd(other: M) -> M = M.M(self.v.wrappingAdd(other.v))
+    fn wrappingSub(other: M) -> M = M.M(self.v.wrappingSub(other.v))
+    fn wrappingMul(other: M) -> M = M.M(self.v.wrappingMul(other.v))
+    fn wrappingNegate -> M = M.M(self.v.wrappingNegate())
+    fn wrappingDiv(other: M) -> M with DivideByZero = M.M(self.v.wrappingDiv(other.v))
+    fn wrappingRem(other: M) -> M with DivideByZero = M.M(self.v.wrappingRem(other.v))
+    fn saturatingAdd(other: M) -> M = M.M(self.v.saturatingAdd(other.v))
+    fn saturatingSub(other: M) -> M = M.M(self.v.saturatingSub(other.v))
+    fn saturatingMul(other: M) -> M = M.M(self.v.saturatingMul(other.v))
+    fn saturatingNegate -> M = M.M(self.v.saturatingNegate())
+    fn saturatingDiv(other: M) -> M with DivideByZero = M.M(self.v.saturatingDiv(other.v))
+    fn checkedAdd(other: M) -> is Optional of M = arithmeticOrNone(() -> self.add(other))
+    fn checkedSub(other: M) -> is Optional of M = arithmeticOrNone(() -> self.sub(other))
+    fn checkedMul(other: M) -> is Optional of M = arithmeticOrNone(() -> self.mul(other))
+    fn checkedDiv(other: M) -> is Optional of M = arithmeticOrNone(() -> self.div(other))
+    fn checkedRem(other: M) -> is Optional of M = arithmeticOrNone(() -> self.rem(other))
+    fn checkedNegate -> is Optional of M = arithmeticOrNone(() -> self.negate())
+
+M satisfies Show:
+    fn show = "M".concat(self.v.show())
+
+fn named(a: T is Numeric, b: T) -> T with Overflow + Arithmetic = a + b * 2 - (a / b) % 5 + -a
+
+fn anon(a: is Numeric + Show) -> String with Overflow = (a * a + 1).show()
+
+fn main() -> () with Console + Overflow + Arithmetic =
+    let x = M.M(3)
+    let y = M.M(4)
+    Console.printLine((x + y).show())
+    Console.printLine((x * y - y).show())
+    Console.printLine((-x).show())
+    Console.printLine(named(x, y).show())
+    Console.printLine(named(3, 4).show())
+    Console.printLine(anon(x))
+    let z = 5 is M
+    Console.printLine((z - 7).show())
+    Console.printLine(x.add(y).show())
