@@ -2626,6 +2626,16 @@ The scanner now closes the indent levels opened inside the innermost bracket at 
 
 Tests: `ParserSuite` has 19 cases, each a clean parse with the expected tree: a last case body that is an ascription `x is Pair of (A, B)`, a tuple, a two-argument call, a struct literal and a struct pattern of two fields, a lambda `(a, b) ->`, a handler clause `Eff.op(a, b)`, an `if`/`else` block, nested calls, two blocks in one call, the reported case, a `,` or `)` alone on a line, and the hint on one line and across two. The coordinator's own program (the reported case, two blocks in one call, an `if`/`else` block, a nested call, a nested `fn both<A, B>` in a lambda inside parentheses) prints the same six lines in both modes. Suite: 1116 tests, 1102 pass, 0 fail, 14 skipped. Grammar v0.4.21.
 
+### Built (2026-12-14, commit `ea68527`): `sqrt`, `abs` and `pi` of a float, in `Float`
+
+Items 18 and 19 of the list above (`spec/stdlib.md` Rule S4.9.h). `x.sqrt()`, `x.abs()` and `f64.pi` (and `f32`'s) are required members of the prelude's `cap Float`, provided by the compiler on `f32` and `f64`, with no effect. They compile to `llvm.sqrt`, `llvm.fabs` and a constant, directly, as a static, and as table entries, so a call through a bound `F is Float` gives the same in both modes. The two refusals of item 19 are stated in the rule and pinned (`FloatsSuite`): a `satisfies Float` with the five older members only is `T010` (missing `pi`, `abs`, `sqrt`); a program's own member of one of these names on a float makes the call `E067`, and a qualified call works. A program type that writes all eight runs in both modes (`modes/float_own`). The prover does not model floats; no fact was added.
+
+A fault fixed on the way, without a choice: `f64.pi` inside a program's `Self.fn pi` (and `u64.parse` inside a `Self.fn parse`) was a false `T027`, because a call on a primitive type's name reached every body of the member's name. It now reaches the primitive's own member only (`spec/type_system.md` Rule 7.4.h note). The coordinator's own programs confirm that the real loops are still refused: `Self.fn pi -> Fx = Fx.pi`, `sqrt` and `abs` that call each other, and `pi` that calls a generic function which calls `F.pi`.
+
+Examples 09 and 10 use the members in place of `builtin.sqrt`, `builtin.abs` and `builtin.pi`; `builtin.` remains only in example 08 (`stderrWrite`, `exit`, `stdoutWrite`, `stdinReadLine`). Verified by the coordinator: own program (direct, through a bound, in a lambda over a list, `f64.pi.sqrt()`) prints the same eight lines in both modes; `sbt check test docs/tlSite` 1121 tests, 1107 pass, 0 fail, 14 skipped; CodeScene 10 on the seven touched Scala sources.
+
+Found and left open (a fault against `spec/type_system.md` Rule 5.7, older than this change): a member call on a value bound to a bare literal does not apply the default type, so `let z = 2.0` followed by `z.sqrt()` or `z.isNaN()` is `T001` ("member … of a numeric literal"); `let z = 2.0 is f64` works. Queued as item 51.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
