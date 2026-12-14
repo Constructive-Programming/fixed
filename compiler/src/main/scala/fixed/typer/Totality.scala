@@ -729,6 +729,14 @@ object Totality:
         case m: Trees.MethodCall                      =>
           val args = m.receiver :: m.args.getOrElse(Nil)
           (s.types.resolution(m), m.receiver) match
+            /** `f64.pi`, `u64.parse(s)`: the static member of the primitive type the receiver names, not another type's. */
+            case (r, Trees.Ident(p, _)) if Satisfaction.primitives(p) && !env.contains(p) =>
+              val members = r.collect { case Resolution.CapMember(_, m1) => m1 }.fold(membersNamed(m.method))(List(_))
+              members.flatMap(reached(
+                Type.PrimType(p),
+                _,
+                typed = true
+              )).foreach(edge(c, _, m.span, m.args.getOrElse(Nil), env))
             case (Some(Resolution.CapMember(_, m1)), _) => capMember(m1, m.span, args)
             case (None, r) if unreadable(r) => membersNamed(m.method).distinct.foreach(capMember(_, m.span, args))
             case _                          => ()

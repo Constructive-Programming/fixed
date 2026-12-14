@@ -485,6 +485,21 @@ class TotalitySuite extends munit.FunSuite:
     assertEquals(rejected(body).map(_.message), List("`K.a` calls itself"))
     accepted("cap C:\n    Self.fn a -> Self\n    Self.fn b -> Self = Self.a()\n")
 
+  test("a static body that calls the same-named static of a primitive type calls the primitive's, not itself"):
+    val data = "data Px:\n    Px(v: u64)\n"
+    accepted(
+      data + "Px satisfies Parseable:\n    Self.fn parse(text: String) -> is Result of (ParseError, Px) =\n" +
+        "        match u64.parse(text):\n            Parsed.Ok(n) => Parsed.Ok(Px.Px(n))\n            Parsed.Err(e) => Parsed.Err(e)\n"
+    )
+    val replaced =
+      "cap MyParse extends Parseable\nu8 satisfies MyParse:\n" +
+        "    Self.fn parse(text: String) -> is Result of (ParseError, u8) = u8.parse(text)\n"
+    assertEquals(
+      rejected(replaced).map(_.message),
+      List("`u8.parse` calls itself"),
+      "a replacement is the type's own member"
+    )
+
   test("a written body and a default it runs at its type that call each other are the type's cycle, T027"):
     val data = "data K:\n    K(n: u8)\n"
     val statics = "cap C:\n    Self.fn a -> Self\n    Self.fn b -> Self = Self.a()\n" + data +

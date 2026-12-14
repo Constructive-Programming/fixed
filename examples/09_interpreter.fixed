@@ -93,7 +93,7 @@ fn defaultBuiltins() -> is Builtins =
     fn evalBuiltin(name: String, args: List of f64) -> is Optional of f64 =
         if name == "sqrt":
             match args:
-                List.Cons(x, List.Nil) => Optional.some(builtin.sqrt(x))
+                List.Cons(x, List.Nil) => Optional.some(x.sqrt())
                 _ => Optional.none
         else if name == "abs":
             match args:

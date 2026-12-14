@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.5.19
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
-**Last revised:** 2026-12-08
+**Last revised:** 2026-12-14
+
+**Changes from v0.5.18, twenty-sixth part.** Rule 7.4.h: a static member called on a primitive type's name (`f64.pi`, `u64.parse(s)`) is an edge to that type's member, the compiler's or a program's replacement of it; before, it reached every body of a member of that name, so a `satisfies` block whose static `pi` or `parse` called the primitive's (`Self.fn pi -> Fx = Fx.Fx(f64.pi)`) was `T027` (coordinator's queue, item 50).
 
 **Changes from v0.5.18, twenty-fifth part.** Rule 7.4.h: a type parameter that only a function's result names takes the type the call's context expects, where any other takes its argument's; before, a call through a bound on it reached every type's body, so `W.fromI64` of a generic `W` written as `W.W(lift(n))` was `T027` (coordinator's queue, item 45).
 

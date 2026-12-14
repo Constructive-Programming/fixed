@@ -613,7 +613,12 @@ final class EmitLLVM(
       case (PrimOp.Div | PrimOp.Rem, CType.Int(_, signed))         =>
         val name = if op == PrimOp.Div then "div" else "rem"
         emit(s"${if signed then "s" else "u"}$name $ty $ops")
-      case (PrimOp.Neg, CType.Float(_))   => emit(s"fneg $ty $ops")
+      case (PrimOp.Neg, CType.Float(_))                  => emit(s"fneg $ty $ops")
+      case (PrimOp.Sqrt | PrimOp.Abs, CType.Float(bits)) =>
+        /** LLVM's intrinsics, which every target lowers: a negative operand's root is NaN, `fabs` clears the sign bit. */
+        val name = s"${if op == PrimOp.Sqrt then "sqrt" else "fabs"}.f$bits"
+        declared(name) = s"declare $ty @llvm.$name($ty)"
+        emit(s"call $ty @llvm.$name($ty $ops)")
       case (PrimOp.Neg, _)                => emit(s"sub $ty 0, $ops")
       case (PrimOp.Not, _)                => emit(s"xor i1 $ops, true")
       case (PrimOp.Widen, CType.Float(_)) => emit(s"fpext $ty $ops to ${EmitLLVM.llType(x.ctype)}")

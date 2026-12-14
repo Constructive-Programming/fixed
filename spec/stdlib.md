@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.3.11
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-08
+**Last revised:** 2026-12-14
+
+**Changes from v0.3.10, twenty-fifth part.** Rule S4.9.h (owner's decision of 2026-12-01, evening, items 18 and 19; the coordinator's queue, item 50): `x.sqrt()`, `x.abs()` and `f64.pi` (and `f32`'s) are required members of `Float`, as IEEE 754 gives them, with no effect; the examples' `builtin.sqrt`, `builtin.abs` and `builtin.pi` become these. A program's `satisfies Float` without them is `T010`, and a program's own member of one of these names on a float makes the call `E067`.
 
 **Changes from v0.3.10, twenty-fourth part.** Rule S4.9.d: a variant pattern of another type than the one chosen (`Parsed.Ok` where the program's `Outcome` is chosen) matches the chosen type's variant that implements the same constructor requirement (`Ok as ok`, `Good as ok`), where one capability pairs all the variants of the two types; it was `B005` (coordinator's queue, item 34).
 
@@ -112,7 +114,7 @@ It does **not** specify:
 | `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support; arithmetic only, extends nothing (§4.9) |
 | `Substitutive`| cap  | Equal values cannot be told apart; derived with `Eq`, declared with the props of its readers (§4.7.a) |
 | `Ordered`     | data | The subset of `f32` or `f64` with `Eq` and `Ord`: no NaN, no `-0.0`; built by `ordered()` (Rule S4.9.g) |
-| `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f) |
+| `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f); `sqrt`, `abs`, `pi` (Rule S4.9.h) |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
 | `Text`        | cap  | Members of `String` that are not operators: `trim`, `trimAscii` (§3.7)   |
@@ -523,6 +525,21 @@ pub cap Float:
 
 `x.ordered()` is the checked conversion into it, the only way in: `Ordered.Ordered(v)` outside the prelude, called or named as a value, and a `satisfies` mapping `Ordered as c` of a program's capability are `error[T033]: an Ordered is built by ordered() alone, which excludes NaN and -0.0`, since a value built otherwise could break the laws the prover takes as premises. A pattern reads it (`Ordered.Ordered(v)`), and a float literal pattern is allowed there and nowhere else (`spec/pattern_matching.md` §3, `E098`). The subset is not closed under arithmetic: it has none of its own; arithmetic is on `value`, a plain float, which enters the subset again through `ordered()` *(author's choice: the decision's "a result is a plain float" read as no `Numeric` on the subset)*. The language's refinements (`spec/type_system.md` §6.3) carry no satisfactions and are built on integer parameters only, so the subset is a data type of one field, a box per value *(author's choice; the name `Ordered` is the author's)*. Its laws are offered as premises like those of a derived order (Rule S4.8.a): `T033` makes them hold by construction.
 
+**Rule S4.9.h (Square root, absolute value, pi).** `Float` (Rule S4.9.f) has three members more, which the compiler provides on `f32` and `f64` (owner's decision of 2026-12-01, evening, item 18; the members' place and form are the coordinator's ruling; required of every satisfier by item 19, "A"):
+
+```fixed
+pub cap Float:
+    …
+    fn sqrt -> Self          // IEEE 754 squareRoot, correctly rounded
+    fn abs -> Self           // the value with its sign bit cleared
+    Self.fn pi -> Self       // the value of the type nearest to π
+```
+
+`x.sqrt()` of a negative number, `-inf` included, is NaN; `(-0.0).sqrt()` is `-0.0`; of NaN, NaN. `x.abs()` clears the sign bit and changes nothing else: `(-0.0).abs()` is `0.0`, and the result of NaN is NaN. `f64.pi` is `3.141592653589793` (the nearest `f64` to π) and `f32.pi` the nearest `f32`, which `show` prints as `3.1415927410125732` (a `f32` is shown through `f64`). None of the three performs an effect, so none is in a row. A float's members are called as other members are: directly (`x.sqrt()`, `f64.pi`), and through a bound (`x.sqrt()` and `F.pi` on `F is Float`), the same in every mode (`modes/float_math`). They compile to LLVM's `llvm.sqrt` and `llvm.fabs` of the type and to a constant, which every target the backend builds for (native, `wasm32`, `amdgcn`) lowers without the runtime. On an integer type, `bool` or any type without `Float` they are not found (`T001`). They are required members (owner's decision of 2026-12-01, evening, item 19, "A"; `docs/decisions/P6-resolution-round-2026-11-20.md`): a program's data type that satisfies `Float` writes them, as it writes the other five, none having a default, since the capability has no arithmetic to give one. This refuses two forms that compiled before:
+
+- a `satisfies Float` block of a program's type that writes the five members of Rule S4.9.f only is `error[T010]: Fx does not satisfy Float: missing pi, abs, sqrt`; a block that writes all eight runs, directly and through a bound (`modes/float_own`; `Self.fn pi -> Fx = Fx.Fx(f64.pi)` calls `f64`'s `pi`, not itself);
+- a program's own capability with a member named `abs`, `sqrt` or `pi`, satisfied on a float (`cap Mag: fn abs -> Self` with `f64 satisfies Mag`), makes the call on the float name two members, `error[E067]` (`` `abs` names 2 members here ``, `spec/type_system.md` Rule 6.2.b). Its hint gives the ways out: qualify the call (`Mag.abs(n)` or `Float.abs(n)`, Rule 6.2.e), rename one in a block of the bound, or merge them in a block of the bound where they are equivalent. A call through a bound on the program's capability (`x.abs()` with `x: F is Mag`) names one member and is not affected. The prover does not model a float (Rule S4.9.f): a prop that reads one of the three, `!(x.abs() < 0.0)` or `0.0 < f64.pi`, is `open`, and no fact about them is a premise, since `x.abs()` and `x.sqrt()` are NaN at NaN *(author's choice: none added)*. Like the other members of `Float`, they cannot be replaced (`E066`, the replacement of a built-in member below).
+
 **Rule S4.9.a (Limits of an integer type).** The least and greatest value of each integer type are static members of a capability that the integer types satisfy, the compiler providing the values:
 
 ```fixed
@@ -852,7 +869,7 @@ pub Nat satisfies Folding               // auto-derived from Zero + Succ
 pub String satisfies Eq                 // built in, like the `Ord` of the integer types (§4.9)
 pub String satisfies Ord
 pub u64 satisfies Ord                   // and so `i8` … `i64`, `u8` … `u32`: built in (§4.9)
-pub f64 satisfies Float                 // and `f32`: built in (Rule S4.9.f)
+pub f64 satisfies Float                 // and `f32`: built in (Rules S4.9.f, S4.9.h)
 pub bool satisfies Eq
 pub char satisfies Eq
 pub char satisfies Ord

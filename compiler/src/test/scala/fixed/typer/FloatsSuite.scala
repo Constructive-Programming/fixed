@@ -2,8 +2,8 @@ package fixed.typer
 
 import fixed.util.DiagCode
 
-/** A plain float is compared by name; the subset `Ordered` has `Eq` and `Ord` (`spec/stdlib.md` Rules S4.9.f,
-  * S4.9.g).
+/** A plain float is compared by name; the subset `Ordered` has `Eq` and `Ord`; `sqrt`, `abs` and `pi` are members of
+  * `Float` (`spec/stdlib.md` Rules S4.9.f, S4.9.g, S4.9.h).
   */
 class FloatsSuite extends munit.FunSuite, TyperTestSupport:
 
@@ -55,3 +55,43 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
       "fn j(o: Ordered of f64) -> u8 = match o:\n    Ordered { value: 2.5 } => 1\n" +
       "    Ordered.Ordered(1.5) | Ordered.Ordered(3.5) => 2\n    _ => 0\n"
     assertEquals(diags(code), List((DiagCode.E098, 2), (DiagCode.E098, 5), (DiagCode.E098, 11), (DiagCode.E098, 14)))
+
+  test("Rule S4.9.h: sqrt and abs are members of a float at its own type, pi a static; none performs; T001 elsewhere"):
+    val members = "fn a(x: f64) -> f64 = x.sqrt()\nfn b(x: f32) -> f32 = x.abs()\nfn c() -> f64 = f64.pi\n" +
+      "fn d() -> f32 = f32.pi * 2.0\nfn e(x: F is Float) -> F = x.sqrt().abs()\nfn f(_x: F is Float) -> F = F.pi\n" +
+      "fn g(x: f64) -> f64 = e(x) + f(x)\n"
+    assertEquals(diags(members), Nil, "typed, with no effect in any row")
+    val wrong = "fn w(n: u64) -> u64 = n.sqrt()\nfn v() -> u64 = u64.pi\nfn e(x: f64) -> f32 = x.sqrt()\n" +
+      "fn s(x: bool) -> bool = x.abs()\n"
+    assertEquals(
+      typedUnit(wrong).diags.map(d => (d.code, d.message)),
+      List(
+        (DiagCode.T001, "not found: member sqrt of u64"),
+        (DiagCode.T001, "not found: member pi of u64"),
+        (DiagCode.T002, "expected f32, got f64"),
+        (DiagCode.T001, "not found: member abs of bool")
+      )
+    )
+
+  test(
+    "Rule S4.9.h (E19, A): a program's type that satisfies Float writes the three; a member of its own named so is E067"
+  ):
+    val fx =
+      "data Fx:\n    Fx(v: f64)\nFx satisfies Float:\n    fn ieeeEq(other: Fx) -> bool = self.v.ieeeEq(other.v)\n" +
+        "    fn ieeeLt(other: Fx) -> bool = self.v.ieeeLt(other.v)\n    fn ieeeLe(other: Fx) -> bool = self.v.ieeeLe(other.v)\n" +
+        "    fn isNaN -> bool = self.v.isNaN()\n    fn ordered -> is Optional of (Ordered of Fx) = Optional.none\n"
+    assertEquals(
+      typedUnit(fx).diags.map(d => (d.code, d.message)),
+      List((DiagCode.T010, "Fx does not satisfy Float: missing pi, abs, sqrt"))
+    )
+    val eight = fx + "    fn sqrt -> Fx = Fx.Fx(self.v.sqrt())\n    fn abs -> Fx = Fx.Fx(self.v.abs())\n" +
+      "    Self.fn pi -> Fx = Fx.Fx(f64.pi)\n"
+    assertEquals(diags(eight), Nil, "modes/float_own runs it")
+    val mag =
+      "cap Mag:\n    fn abs -> Self\nf64 satisfies Mag:\n    fn abs -> f64 = if self < 0.0: -self else: self\n" +
+        "fn twice(x: F is Mag) -> F = x.abs()\n"
+    val ambiguous = typedUnit(mag + "fn f(n: f64) -> f64 = n.abs()\n").diags
+    assertEquals(ambiguous.map(_.code), List(DiagCode.E067))
+    assert(ambiguous.head.message.contains("Float.abs, Mag.abs"), ambiguous)
+    assert(ambiguous.head.suggestion.exists(h => h.contains("Mag.abs(x, …)") && h.contains("rename")), ambiguous)
+    assertEquals(diags(mag + "fn f(n: f64) -> f64 = Mag.abs(n)\nfn g(n: f64) -> f64 = Float.abs(n) + twice(n)\n"), Nil)

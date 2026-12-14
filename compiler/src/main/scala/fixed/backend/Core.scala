@@ -108,10 +108,11 @@ extension (rhs: Rhs)
   * `Div`, `Rem` take a valid divisor: a proof established their range. `Checked` keeps the checks
   * of `spec/effects.md` Rule E3.6.b (`overflow`, `zero`), aborting at position `at`, or, empty, at
   * its last argument's (a table entry's position, [[Tables.at]]). `Saturating` gives the nearest
-  * bound instead of overflowing; on `Div` it checks the divisor.
+  * bound instead of overflowing; on `Div` it checks the divisor. `Sqrt` and `Abs` are on floats
+  * only, as IEEE 754 gives them (`spec/stdlib.md` Rule S4.9.h).
   */
 enum PrimOp:
-  case Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, Neg, Not, Widen, Convert
+  case Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, Neg, Not, Widen, Convert, Sqrt, Abs
   case Checked(op: PrimOp, at: String, overflow: Boolean, zero: Boolean)
   case Saturating(op: PrimOp, at: String)
 

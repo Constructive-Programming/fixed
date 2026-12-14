@@ -10,9 +10,9 @@
 //   - Three geometry operations: area, perimeter, bounding box
 //
 // This example type-checks; the typer does not type a struct literal yet
-// (T005), and the backend builds neither a struct literal nor the
-// `builtin.pi`, `builtin.sqrt` and `builtin.abs` it calls (B005) (README,
-// "Status").
+// (T005), and the backend does not build one (B005) (README, "Status").
+// `sqrt`, `abs` and `pi` are the standard library's (spec/stdlib.md
+// Rule S4.9.h).
 
 use std.io.Console
 
@@ -45,7 +45,7 @@ fn point(x: N, y: N) -> Point of N =
 fn distance(p1: Point of f64, p2: Point of f64) -> f64 =
     let dx = p1.x - p2.x
     let dy = p1.y - p2.y
-    builtin.sqrt(dx * dx + dy * dy)
+    (dx * dx + dy * dy).sqrt()
 
 fn min(a: N is Numeric + StrictPartialOrd, b: N) -> N =
     if a < b: a else: b
@@ -66,7 +66,7 @@ fn max3(a: N is Numeric + StrictPartialOrd, b: N, c: N) -> N =
 fn area(shape: Shape of f64) -> f64 =
     match shape:
         Shape.Circle(_, r) =>
-            builtin.pi * r * r
+            f64.pi * r * r
         Shape.Rectangle(_, w, h) =>
             w * h
         Shape.Triangle(a, b, c) =>
@@ -74,7 +74,7 @@ fn area(shape: Shape of f64) -> f64 =
             let doubleArea = a.x * (b.y - c.y)
                             + b.x * (c.y - a.y)
                             + c.x * (a.y - b.y)
-            builtin.abs(doubleArea) / 2.0
+            doubleArea.abs() / 2.0
 
 // =========================================================================
 // Operation 2: Perimeter
@@ -83,7 +83,7 @@ fn area(shape: Shape of f64) -> f64 =
 fn perimeter(shape: Shape of f64) -> f64 =
     match shape:
         Shape.Circle(_, r) =>
-            2.0 * builtin.pi * r
+            2.0 * f64.pi * r
         Shape.Rectangle(_, w, h) =>
             2.0 * (w + h)
         Shape.Triangle(a, b, c) =>

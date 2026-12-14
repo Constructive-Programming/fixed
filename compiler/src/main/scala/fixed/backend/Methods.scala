@@ -86,11 +86,14 @@ private[backend] trait Methods:
           case ("Numeric", name, _) if Scalars.scalar(recvType).flatMap(Arith.unchecked(name, _, "")).isDefined =>
             val op = Scalars.scalar(recvType).flatMap(Arith.unchecked(name, _, position(m.span))).get
             expr(m.receiver, sc)(r => all(args, sc)(as => bind(Rhs.Prim(op, r :: as), m, sc)(k)))
-          case ("Float", "isNaN", Nil) | ("Numeric", "negate", Nil) if Scalars.scalar(recvType).isDefined =>
+          case ("Float", "isNaN" | "sqrt" | "abs", Nil) | ("Numeric", "negate", Nil)
+              if Scalars.scalar(recvType).isDefined =>
             /** `isNaN` is `x != x` unordered (`fcmp une`, `spec/stdlib.md` Rule S4.9.f). */
-            def unary(r: Atom) =
-              if symbols(member).name == "isNaN" then Rhs.Prim(PrimOp.Ne, List(r, r))
-              else Rhs.Prim(checked(PrimOp.Neg, m, List(r)), List(r))
+            def unary(r: Atom) = symbols(member).name match
+              case "isNaN" => Rhs.Prim(PrimOp.Ne, List(r, r))
+              case "sqrt"  => Rhs.Prim(PrimOp.Sqrt, List(r))
+              case "abs"   => Rhs.Prim(PrimOp.Abs, List(r))
+              case _       => Rhs.Prim(checked(PrimOp.Neg, m, List(r)), List(r))
             expr(m.receiver, sc)(r => bind(unary(r), m, sc)(k))
           case (c, name, List(arg)) if Scalars.scalar(recvType).isDefined && Tables.scalarBinary.contains((c, name)) =>
             val op = Tables.scalarBinary((c, name))
@@ -197,16 +200,19 @@ private[backend] trait Methods:
     t match
       case _ if isTypeParam(t) =>
         unit.resolutionOf(s).collect { case Resolution.CapMember(cap, _) => tableStatic(t -> cap, s, sc)(k) }
-      case Type.PrimType(p) if Set("parse", "max", "min")(s.method) => Some(primStatic(p, s, sc)(k))
-      case _                                                        => ownStaticCall(t, s, sc)(k)
+      case Type.PrimType(p) if Set("parse", "max", "min", "pi")(s.method) => Some(primStatic(p, s, sc)(k))
+      case _                                                              => ownStaticCall(t, s, sc)(k)
 
   private def builtInStatic(p: String, m: Trees.MemberCall, sc: Scope)(k: K): Expr =
     (fixed.prover.VarType.named(p), m.method, m.args.getOrElse(Nil)) match
       case (Some(r), "max" | "min", Nil) =>
         val v = if m.method == "max" then r.hi else r.lo
         bind(Rhs.Move(Atom.IntC(v, ctype(typeOf(m, sc), m.span))), m, sc)(k)
-      case (_, "parse", List(_)) => parse(ctype(Type.PrimType(p), m.span), m, sc)(k)
-      case _                     => unsupported(m.span, s"`$p.${m.method}`", k)
+      case (_, "parse", List(_))                      => parse(ctype(Type.PrimType(p), m.span), m, sc)(k)
+      case (_, "pi", Nil) if p == "f32" || p == "f64" =>
+        val c = ctype(Type.PrimType(p), m.span)
+        bind(Rhs.Move(Atom.FloatC(Tables.pi, c)), m, sc)(k)
+      case _ => unsupported(m.span, s"`$p.${m.method}`", k)
 
   /** The result of `parse`, built with the constructors that `ok` and `err` of its capability (a
     * `Result`) map to on the representing data type, from the runtime's bits and its success flag;

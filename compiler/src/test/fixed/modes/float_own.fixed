@@ -1,0 +1,29 @@
+// A program's own type that satisfies `Float` (spec/stdlib.md Rule S4.9.h; owner's decision E19, "A"): it
+// writes all eight members, the three of Rule S4.9.h among them, and they run directly and through a bound.
+use std.io.Console
+
+data Fx:
+    Fx(v: f64)
+
+Fx satisfies Float:
+    fn ieeeEq(other: Fx) -> bool = self.v.ieeeEq(other.v)
+    fn ieeeLt(other: Fx) -> bool = self.v.ieeeLt(other.v)
+    fn ieeeLe(other: Fx) -> bool = self.v.ieeeLe(other.v)
+    fn isNaN -> bool = self.v.isNaN()
+    fn ordered -> is Optional of (Ordered of Fx) = Optional.none
+    fn sqrt -> Fx = Fx.Fx(self.v.sqrt())
+    fn abs -> Fx = Fx.Fx(self.v.abs())
+    Self.fn pi -> Fx = Fx.Fx(f64.pi)
+
+fn root(x: F is Float) -> F = x.sqrt()
+
+fn piOf(_x: F is Float) -> F = F.pi
+
+fn main() -> () with Console =
+    let a = Fx.Fx(-2.25)
+    Console.printLine(a.abs().v.show())
+    Console.printLine(a.abs().sqrt().v.show())
+    Console.printLine(a.sqrt().isNaN().show())
+    Console.printLine(Fx.pi.v.show())
+    Console.printLine(root(Fx.Fx(16.0)).v.show())
+    Console.printLine(piOf(a).v.show())

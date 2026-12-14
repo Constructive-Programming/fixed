@@ -194,14 +194,18 @@ cap Numeric:
     fn checkedRem(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.rem(other))
 
 // The IEEE 754 comparisons of `f32` and `f64` (spec/stdlib.md Rule S4.9.f): members without laws,
-// since a float has no `Eq` and no order (owner's decision of 2026-11-27, "Equality", item 8). The
-// compiler provides them on the float types.
+// since a float has no `Eq` and no order (owner's decision of 2026-11-27, "Equality", item 8); and
+// the square root, the absolute value and pi, as IEEE 754 gives them (Rule S4.9.h): `sqrt` of a
+// negative number is NaN, `abs` clears the sign bit. The compiler provides them on the float types.
 cap Float:
     fn ieeeEq(other: Self) -> bool
     fn ieeeLt(other: Self) -> bool
     fn ieeeLe(other: Self) -> bool
     fn isNaN -> bool
     fn ordered -> is Optional of (Ordered of Self)
+    fn sqrt -> Self
+    fn abs -> Self
+    Self.fn pi -> Self
 
 // The subset of a float type that has `Eq` and `Ord` (spec/stdlib.md Rule S4.9.g): no NaN, no
 // negative zero; the infinities stay. `x.ordered()` is the one way in; arithmetic is on `value`, a

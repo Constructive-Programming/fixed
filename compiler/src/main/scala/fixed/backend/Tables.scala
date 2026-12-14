@@ -430,6 +430,9 @@ private[backend] trait Tables extends Satisfied:
       case ("eq", _)                               => Some(binary(PrimOp.Eq, CType.Bool))
       case (name, _) if Tables.ieee.contains(name) => Some(binary(Tables.ieee(name), CType.Bool))
       case ("isNaN", _: CType.Float) => Some(of(List(self), Rhs.Prim(PrimOp.Ne, List(self, self)), CType.Bool))
+      case ("sqrt", _: CType.Float)  => Some(of(List(self), Rhs.Prim(PrimOp.Sqrt, List(self)), c))
+      case ("abs", _: CType.Float)   => Some(of(List(self), Rhs.Prim(PrimOp.Abs, List(self)), c))
+      case ("pi", _: CType.Float)    => Some(of(Nil, Rhs.Move(Atom.FloatC(Tables.pi, c)), c))
       case ("lt", _) if numeric || t == "char" => Some(binary(PrimOp.Lt, CType.Bool))
       case ("le", _) if numeric || t == "char" => Some(binary(PrimOp.Le, CType.Bool))
       case ("lt" | "le", _) if t == "String"   =>
@@ -479,6 +482,9 @@ object Tables:
     * them and nothing derives them (`find` only for list-shaped data).
     */
   private val unbuilt = Set("foldRight", "head", "tail", "find")
+
+  /** `pi` (`spec/stdlib.md` Rule S4.9.h): the nearest `f64`, which an `f32` constant rounds to the nearest `f32`. */
+  private[backend] val pi: BigDecimal = BigDecimal(math.Pi)
 
   /** The canonical, frozen member order of capability `cap`'s tables: its own members in
     * declaration order, then those of each capability its `extends` chain reaches, depth first in

@@ -1,0 +1,48 @@
+// The square root, the absolute value and pi of a float (spec/stdlib.md Rule S4.9.h), as IEEE 754 gives
+// them: `sqrt` of a negative number (`-inf` too) or of NaN is NaN and `sqrt(-0.0)` is `-0.0`; `abs` clears
+// the sign bit (NaN stays NaN, `-inf` is `inf`); `pi` is the nearest value of the type. Directly on `f64` and `f32`, and through a bound of `Float`, whose
+// members a table serves where the code is not specialised.
+use std.io.Console
+
+fn root(x: F is Float) -> F = x.sqrt()
+
+fn magnitude(x: F is Float) -> F = x.abs()
+
+fn piLike(_x: F is Float) -> F = F.pi
+
+fn main() -> () with Console =
+    let two = 2.0 is f64
+    let minusOne = -1.0 is f64
+    let neg = -3.5 is f64
+    let zero = 0.0 is f64
+    Console.printLine(two.sqrt().show())
+    Console.printLine(minusOne.sqrt().show())
+    Console.printLine(neg.abs().show())
+    Console.printLine((zero - zero).abs().show())
+    Console.printLine((-zero).abs().show())
+    Console.printLine((-zero).sqrt().show())
+    Console.printLine(f64.pi.show())
+    let twoS = 2.0 is f32
+    let minusOneS = -1.0 is f32
+    let negS = -3.5 is f32
+    let zeroS = 0.0 is f32
+    Console.printLine(twoS.sqrt().show())
+    Console.printLine(minusOneS.sqrt().show())
+    Console.printLine(negS.abs().show())
+    Console.printLine((zeroS - zeroS).abs().show())
+    Console.printLine(f32.pi.show())
+    Console.printLine(root(two).show())
+    Console.printLine(magnitude(negS).show())
+    Console.printLine(piLike(zeroS).show())
+    Console.printLine(piLike(zero).show())
+    Console.printLine(root(twoS).show())
+    Console.printLine(magnitude(neg).show())
+    let nan = minusOne.sqrt()
+    let big = 10000000000000000000000000000000000000000.0 is f64
+    let negInf = -(big * big * big * big * big * big * big * big)
+    Console.printLine(nan.sqrt().show())
+    Console.printLine(nan.abs().show())
+    Console.printLine(negInf.sqrt().show())
+    Console.printLine(negInf.abs().show())
+    Console.printLine((-zeroS).abs().show())
+    Console.printLine((-zeroS).sqrt().show())
