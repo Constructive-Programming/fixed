@@ -1549,6 +1549,21 @@ coordinator: a type that declares its `Eq` still derives its order from its stru
     `f64.pi`, as `i8.parse` and `x.show()` are. `sqrt` of a negative number is NaN, as
     IEEE 754 gives it, with no effect. The choice not taken: to remove the calls from the
     examples.
+19. *Where `sqrt`, `abs` and `pi` live* ("E19:A", 2026-12-14). They are required members
+    of the prelude's `cap Float`, so `f32` has them as `f64` does, and a program's own type
+    that satisfies `Float` writes the three (`Float` has no arithmetic and no way to build
+    a `Self`, so no default body is possible); until it does, it has the usual
+    missing-member error. This refuses a form that compiled before (`Fx satisfies Float`
+    with the five comparison members only); no program in the repository has it. The
+    choices not taken: a separate capability that `f32` and `f64` satisfy and `Float`
+    does not extend (refuses nothing, one more name, generic code needs both bounds); to
+    reserve `Float` for `f32` and `f64`. Stated with it, and accepted as a consequence of
+    item 18 itself under every choice: a program's own capability with a member named
+    `abs`, `sqrt` or `pi`, satisfied on a float, makes `x.abs()` on that float `E067` (two
+    candidates); the hint gives the ways out (qualify the call, rename, merge in a block),
+    and a call through a bound on the program's capability is not affected. To make member
+    lookup prefer the program's capability over the prelude's is a change of the language
+    and was not proposed.
 
 ### Built (2026-12-02, commits `0480431` to `e2dca7f`): declared orders decided, `Eq` laws
 
