@@ -3,9 +3,22 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.20
+   Status:        DRAFT v0.4.21
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-08
+   Last revised:  2026-12-14
+
+   Refinements in v0.4.21
+   ----------------------
+   A.3: at a `,` or a closing `)` / `]` / `}` the indent levels a body
+   opened inside the innermost bracket close before the token, so a
+   `match`, `if` or `handle` block that ends at the `)` of a call is
+   followed by the next statement of the same body, and a second block
+   after the `,` opens its own level; before, the DEDENT came at the next
+   shallower line and ended the enclosing body (`P001`; coordinator's
+   queue, item 49). The `,` between the names of a `TypeParamsHint`
+   closes nothing. The tree-sitter scanner has no such fault: it pops the
+   level with a zero-width DEDENT at that token while its grammar
+   expects one.
 
    Refinements in v0.4.20
    ----------------------
@@ -1586,9 +1599,24 @@ Whitespace       = (* space; tab is a v0.3 error *) ;
    block, handler-clause block) inside a paren-suppressed context is
    followed on the same indent by a token the enclosing bracketed
    production is waiting for — `,` / `)` / `]` / `}` — the body
-   terminates at that token. The DEDENT the scanner emits at the next
-   physically-shallower line is absorbed by the enclosing production
-   (typically the comma-separated list helper).
+   terminates at that token. The scanner closes the indent levels opened
+   inside the innermost bracket there: one DEDENT for each, before the
+   `,` or the closing token, so none is left for the next argument
+   (`f(match a:` … `_ => 2, match b:` … `)` opens a level for the second
+   block) or for the statements after the bracket (`f(match x:` …
+   `_ => 2)` followed by another statement of the same body). Every
+   other `,` a body may hold sits inside a bracket of its own (a tuple,
+   a call, a struct literal or pattern, a lambda's parameters, a handler
+   clause's parameters), which is the innermost and closes nothing; the
+   one exception is a `TypeParamsHint` (`fn id<A, B>` declared in the
+   body), whose `,` closes nothing either (the scanner knows it by
+   `fn name<` before it, with only names, `,` and spaces between). On
+   valid input no DEDENT is
+   left over. Only error recovery leaves a body at the waiter with its
+   DEDENT unemitted (a closing bracket that does not match the open one,
+   E005, closes no level; the skip after a malformed line stops at a
+   waiter inside a deeper block); that DEDENT is owed, and the enclosing
+   production (the comma-separated list helper) absorbs it.
 
    This makes idiomatic code like
 

@@ -281,7 +281,7 @@ object Scanner:
   ): (ScannerState, Token) =
     val next = peekChar(source, state.pos + 1)
     source.content.charAt(state.pos) match
-      case ',' => single(state, TokenKind.Comma)
+      case ',' => single(closeAtComma(state, source), TokenKind.Comma)
       case ';' => single(state, TokenKind.Semicolon)
       case '@' => single(state, TokenKind.At)
       case ':' => single(state, TokenKind.Colon)
@@ -360,7 +360,51 @@ object Scanner:
           s"unmatched closing bracket — expected to close `$expected` but bracket stack is $tag"
         )
         state.bracketStack
-    (state.copy(pos = start + 1, lastKind = kind, bracketStack = nextStack), Token(Span(start, start + 1), kind))
+
+    val inner = state.bracketStack match
+      case OpenBracket(top, _) :: _ if top == expected => closeInnerLevels(state)
+      case _                                           => state
+    (
+      inner.copy(pos = start + 1, lastKind = kind, bracketStack = nextStack),
+      Token(Span(start, start + 1), kind)
+    )
+
+  /** Grammar A.3 at a `,`: as [[closeInnerLevels]], except between the names of a `TypeParamsHint` (`fn id<A, B>`),
+    * the one `,` a body may hold outside a bracket of its own; it closes nothing.
+    */
+  private def closeAtComma(state: ScannerState, source: SourceFile): ScannerState =
+    if state.isInsideSuppressedBrackets || state.bracketStack.isEmpty || inTypeParamsHint(state, source)
+    then state
+    else closeInnerLevels(state)
+
+  /** Whether only names, `,` and spaces (line ends too) lie between the `,` at the cursor and a `<` after `fn name`. */
+  private def inTypeParamsHint(state: ScannerState, source: SourceFile): Boolean =
+    val content = source.content
+    @tailrec def back(i: Int): Int =
+      if i > 0 &&
+        (isIdentPart(content.charAt(i - 1)) || content.charAt(i - 1) == ',' || content.charAt(i - 1).isWhitespace)
+      then back(i - 1)
+      else i
+    val lt = back(state.pos) - 1
+    lt >= 0 && content.charAt(lt) == '<' &&
+    fnNameBefore.matcher(content).region(content.lastIndexOf('\n', lt) + 1, lt).find()
+
+  /** `fn name` at the end of the region (the line before a `TypeParamsHint`'s `<`). */
+  private val fnNameBefore = java.util.regex.Pattern.compile("""(?:^|\W)fn\s+[a-z_]\w*\s*$""")
+
+  /** Grammar A.3: a body opened inside the innermost bracket ends at the `,` or closing token the bracket waits for.
+    * Its indent levels close there, a DEDENT each before the token, so none is left for what follows.
+    */
+  private def closeInnerLevels(state: ScannerState): ScannerState =
+    val inner = state.bracketStack match
+      case OpenBracket(_, depth) :: _ => (state.indentStack.length - depth).max(0)
+      case Nil                        => 0
+    if inner == 0 then state
+    else
+      val closed = (1 to inner).foldLeft(state)((st, _) =>
+        st.enqueue(Token(Span(state.pos, state.pos), TokenKind.Dedent))
+      )
+      closed.copy(indentStack = state.indentStack.drop(inner))
 
   private def scanIdent(state: ScannerState, source: SourceFile): (ScannerState, Token) =
     val start = state.pos

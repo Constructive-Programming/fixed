@@ -663,12 +663,10 @@ class ParserSuite extends FunSuite with ParserTestSupport:
   test("MatchCaseList: the skip after a second case stops at the `,` the enclosing call waits for"):
     val pr = parseResult("fn f(x: u64) -> u64 = g(match x: 1 => 0 _ =>\n    2, 3)\nfn after() -> u64 = 0\n")
 
-    /** The DEDENT owed by the skipped block is reported at top level (P002), as after a
-      * multi-line lambda argument in the same place.
-      */
-    assertEquals(errorsAt(pr), List((DiagCode.P001, 40), (DiagCode.P002, 55)))
+    /** The skipped block's indent level closes at the call's `)` (grammar A.3), so nothing is owed at top level. */
+    assertEquals(errorsAt(pr), List((DiagCode.P001, 40)))
     topItems(pr) match
-      case List(Trees.FnDecl(_, _, _, _, _, Some(Trees.Apply(_, args, _)), _), _: Trees.Error, a: Trees.FnDecl) =>
+      case List(Trees.FnDecl(_, _, _, _, _, Some(Trees.Apply(_, args, _)), _), a: Trees.FnDecl) =>
         assertEquals((args.length, a.sig.name), (2, "after"))
       case other => fail(s"expected `f` calling `g` at two arguments, then `after`, got $other")
 
@@ -688,3 +686,60 @@ class ParserSuite extends FunSuite with ParserTestSupport:
       val keyword = src.indexOf(if src.contains("match") then "match" else "handle")
       assertEquals(errorsAt(parseResult(src)), List((DiagCode.P001, src.indexOf(":", keyword))), src)
     parseClean("fn f(x: bool) -> u64 = if match x: _ => true: 1 else: 2\n")
+
+  /** A short shape of `t`: calls by name and arguments, blocks by their parts, anything else by its class. */
+  private def shape(t: Tree): String = t match
+    case Trees.Apply(Trees.Ident(f, _), args, _) => args.map(shape).mkString(s"$f(", ", ", ")")
+    case Trees.MatchExpr(_, cases, _)            => cases.map(shape).mkString("match[", "; ", "]")
+    case Trees.MatchCase(p, _, body, _)          => s"${shape(p)} => ${shape(body)}"
+    case Trees.IfExpr(_, a, b, _)                => s"if[${shape(a)}; ${shape(b)}]"
+    case Trees.HandleExpr(_, ops, ret, _)        =>
+      (ops.map(o => s"${o.effect}.${o.op}/${o.params.length} => ${shape(o.body)}") ++
+        ret.map(r => s"return => ${shape(r.body)}"))
+        .mkString("handle[", "; ", "]")
+    case Trees.LambdaExpr(ps, body, _)           => s"(${ps.length}) -> ${shape(body)}"
+    case Trees.Block(stmts, _)                   => stmts.map(shape).mkString("{", "; ", "}")
+    case Trees.StructLit(n, fs, _)               => s"$n{${fs.map(_._1).mkString(",")}}"
+    case Trees.StructDestructurePat(n, fs, _, _) => s"$n{${fs.map(_._1).mkString(",")}}"
+    case Trees.TupleExpr(es, _)                  => s"tuple/${es.length}"
+    case d: Trees.FnDecl                         => s"fn ${d.sig.name}"
+    case other                                   => other.getClass.getSimpleName
+
+  /** Grammar A.3: each `stmt` (a block that ends at a `,` or closing bracket of a call) is followed by a second
+    * statement of the same body, and its call has the expected shape.
+    */
+  test("grammar A.3: a block that ends at a `,` or `)` of a call takes its indent levels along"):
+    val cases = List(
+      "    f(match x:\n        0 => x is Pair of (A, B)\n        _ => x is Pair of (A, B), y)\n" ->
+        "f(match[LiteralPat => Ascribed; WildcardPat => Ascribed], Ident)",
+      "    f(match x:\n        _ => (1, 2), y)\n" -> "f(match[WildcardPat => tuple/2], Ident)",
+      "    f(match x:\n        _ => h(1, 2), y)\n" -> "f(match[WildcardPat => h(IntLit, IntLit)], Ident)",
+      "    f(match x:\n        _ => P { a: 1, b: 2 }, y)\n" -> "f(match[WildcardPat => P{a,b}], Ident)",
+      "    f(match x:\n        0 => 1\n        P { a, b } => a, y)\n" ->
+        "f(match[LiteralPat => IntLit; P{a,b} => Ident], Ident)",
+      "    f(match x:\n        _ => (a, b) -> a, y)\n" -> "f(match[WildcardPat => (2) -> Ident], Ident)",
+      "    f(handle h(1):\n        return(v) => v\n        Eff.op(a, b) => a, y)\n" ->
+        "f(handle[Eff.op/2 => Ident; return => Ident], Ident)",
+      "    f(if c:\n        1\n    else:\n        2, y)\n" -> "f(if[{IntLit}; {IntLit}], Ident)",
+      "    f(g(match x:\n        _ => 1), y)\n" -> "f(g(match[WildcardPat => IntLit]), Ident)",
+      "    f(match g(1):\n        1 => \"one\"\n        _ => \"other\")\n" ->
+        "f(match[LiteralPat => StringLit; WildcardPat => StringLit])",
+      "    g(match x:\n        _ => 1, 2)\n" -> "g(match[WildcardPat => IntLit], IntLit)",
+      "    g(match x:\n        _ => 1\n    , 2)\n" -> "g(match[WildcardPat => IntLit], IntLit)",
+      "    f(match x:\n        0 => 1\n        _ => 2, match c:\n        true => 3\n        _ => 4)\n" ->
+        "f(match[LiteralPat => IntLit; WildcardPat => IntLit], match[LiteralPat => IntLit; WildcardPat => IntLit])",
+      "    f(h(match x:\n        _ => 1), [match x:\n        _ => 2])\n" ->
+        "f(h(match[WildcardPat => IntLit]), ListExpr)",
+      "    f(g((x) ->\n        match x:\n            _ => 1))\n" -> "f(g((1) -> {match[WildcardPat => IntLit]}))",
+      "    f(match x:\n        _ =>\n            fn id<A, B>(a: A, b: B) -> A = a\n            id(1, 2), y)\n" ->
+        "f(match[WildcardPat => {fn id; id(IntLit, IntLit)}], Ident)",
+      "    f(match x:\n        _ =>\n            fn id<A,\n                B, C>(a: A, b: B, c: C) -> A = a\n            id(1, 2, 3), y)\n" ->
+        "f(match[WildcardPat => {fn id; id(IntLit, IntLit, IntLit)}], Ident)",
+      "    f(match x:\n        _ => 1\n        , 2)\n" -> "f(match[WildcardPat => IntLit], IntLit)",
+      "    f((a) ->\n        match a:\n            _ => 1\n        )\n" -> "f((1) -> {match[WildcardPat => IntLit]})"
+    )
+    for (stmt, expected) <- cases do
+      onlyFnBody(parseClean("fn m(x: u8, c: bool) -> () =\n" + stmt + "    g(\"after\")\n")) match
+        case Trees.Block(List(first, second), _) =>
+          assertEquals((shape(first), shape(second)), (expected, "g(StringLit)"), stmt)
+        case other => fail(s"expected two statements for\n$stmt\ngot $other")

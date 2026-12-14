@@ -207,6 +207,12 @@ class ScannerSuite extends FunSuite:
       )
     )
 
+  test("grammar A.3: a block opened inside a bracket closes before its `)`, not at the next line"):
+    val ks = kinds("f(match z:\n  _ => 1)\ng\n")
+    val close = ks.indexOf(TokenKind.RParen)
+    assertEquals(ks(close - 1), TokenKind.Dedent)
+    assertEquals(ks.drop(close).count(_ == TokenKind.Dedent), 0)
+
   test("nested blocks"):
     val input =
       """fn f:
