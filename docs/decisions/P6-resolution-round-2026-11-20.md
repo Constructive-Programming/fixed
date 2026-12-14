@@ -2603,6 +2603,14 @@ modes; `sbt check test` 1114 tests, 1100 pass, 0 fail, 14 skipped; CodeScene 10 
   which `f32` satisfies too; `sqrt`, `abs` and `pi` go there, so `f32` has them as well. A
   capability for `f64` alone would be an abstraction for one type. Told to the owner.
 
+### Built (2026-12-14, commit `cc886c0`): a block inside a call's parentheses ends at the call's `,` or `)`
+
+A fault against the grammar (`spec/syntax_grammar.ebnf` A.3), fixed without a choice. A `match`, `if` or `handle` block that ended at the `)` of a call, followed by another statement of the same body, was `P001`: the scanner gave the block its DEDENT only at the next shallower line, where it ended the enclosing body. Two blocks in one call whose case lists sit in one column failed for the same reason: the first block's level was still open at the second.
+
+The scanner now closes the indent levels opened inside the innermost bracket at that bracket's matching closing token and at each of its `,`, one zero-width DEDENT for each level before the token. Every `,` a body may hold sits in a bracket of its own, which is innermost and closes nothing, with one exception: the names of a `TypeParamsHint` (`fn id<A, B>` declared in a body), since `<` is not a bracket to the scanner. The scanner recognises that `,` by the `fn name<` before it (across line ends too) and closes nothing there. The parser's owed-DEDENT path stays for error recovery only (`E005`, the skip in `expectLineEnd`), and A.3 says so. The tree-sitter scanner has no such fault: it emits its DEDENT at `,` or a closing bracket only where its grammar expects one.
+
+Tests: `ParserSuite` has 19 cases, each a clean parse with the expected tree: a last case body that is an ascription `x is Pair of (A, B)`, a tuple, a two-argument call, a struct literal and a struct pattern of two fields, a lambda `(a, b) ->`, a handler clause `Eff.op(a, b)`, an `if`/`else` block, nested calls, two blocks in one call, the reported case, a `,` or `)` alone on a line, and the hint on one line and across two. The coordinator's own program (the reported case, two blocks in one call, an `if`/`else` block, a nested call, a nested `fn both<A, B>` in a lambda inside parentheses) prints the same six lines in both modes. Suite: 1116 tests, 1102 pass, 0 fail, 14 skipped. Grammar v0.4.21.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
