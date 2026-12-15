@@ -114,6 +114,29 @@ now serves the left and the right side. It now runs 299.1 M
 instructions in the same cycles, so the cycle ratio it had then,
 1.63, still held.
 
+The latest run is round 7 (2026-12-15, commit `5caa42b`, 19 programs:
+[`docs/baselines/runtime-2026-12-15-round7.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/runtime-2026-12-15-round7.md)),
+after fields were moved out of a cell that a `match` takes apart
+(`memory_management.md` Rule PR6.1.a). Against the run before it
+(round 6, 2026-11-26), instructions in default mode:
+
+- 7 programs run a fifth to a third fewer: `rbset` −36%,
+  `scratch_tree` −26%, `points` −25%, `shared_map`, `bintrees` and
+  `tree_twice` −24%, `pairs` −20%. `bintrees`, `rbset` and
+  `scratch_tree` are left with no `dup`.
+- `inversions` runs 9% more, and `generic_sum` 10% more with
+  `--no-specialise`: a walk of a shared list now tests each cell's
+  count at its end.
+- The other programs keep their instructions (`strings` −2%).
+
+In cycles over C, default mode, that run has 9 programs under C
+(`points` 0.26 to `records` 0.93), 4 about the same (0.94 to 1.03) and
+6 above (`temps` 1.20 to `inversions` 1.44). The machine was loaded
+during the run, so the cycles carry noise. The first run of the round
+found two regressions, one from the moved fields and one from a
+handler in unused prelude code; the baseline's notes say what they
+were and how they were corrected.
+
 ## Front-end suite
 
 [`bench/src/main/scala/fixed/bench/FrontEndBench.scala`](https://github.com/Constructive-Programming/fixed/blob/main/bench/src/main/scala/fixed/bench/FrontEndBench.scala)
