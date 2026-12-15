@@ -16,7 +16,8 @@ object Aborts:
   def records(f: String): Boolean = f == "fx_abort" || f == "fx_abort_arith"
 
   /** `arithmetic`: a checked integer operation aborts too, to a `handle` of an arithmetic effect
-    * ([[Arith]]); without one, a failed check ends the program and needs no test.
+    * that code `main` reaches installs ([[Arith]], `Backend.handles`); without one, a failed check
+    * ends the program and needs no test.
     */
   def apply(fns: List[Fn], arithmetic: Boolean = false): List[Fn] =
     if !fns.exists(f => aborts(f.body, arithmetic)) then fns

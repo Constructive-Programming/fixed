@@ -112,6 +112,23 @@ object Backend:
         case problems => Left(problems)
     }
 
+  /** Whether code that `main` reaches installs a handler. A `handle` no such code runs handles nothing: the
+    * prelude's `arithmeticOrNone`, lowered for a table of `Numeric` that the clones of the type axis leave unused,
+    * must not put the program's arithmetic under [[Aborts]].
+    *
+    * ponytail: a reached handler of any effect counts; ask which effects it names if a program that handles
+    * another effect should keep its arithmetic outside [[Aborts]].
+    */
+  private def handles(fns: List[Fn]): Boolean =
+    val byName = fns.map(f => f.name -> f).toMap
+    val reached = if byName.contains("main") then Core.reach(Set("main"), byName).toList.flatMap(byName.get) else fns
+    reached.exists(f =>
+      Core.lets(f.body).exists {
+        case (_, _: Rhs.Catch) => true
+        case _                 => false
+      }
+    )
+
   /** The code the `fip` check reads: each `fip fn` owning its arguments (its callers drop one they lend it), with
     * frames placed whatever the build says (`placed`): the contract is the source's, not the build's.
     */
@@ -160,7 +177,7 @@ object Backend:
       val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
       val memory = Memory(all, table, spans).run()
       val id = (name: String) => unit.symbols.prelude(name).toInt.toLong
-      val arithmetic = Option.when(lower.arithHandled.nonEmpty)((id("Overflow"), id("DivideByZero")))
+      val arithmetic = Option.when(lower.arithHandled.nonEmpty && handles(all))((id("Overflow"), id("DivideByZero")))
       Analysed(
         all,
         candidates,

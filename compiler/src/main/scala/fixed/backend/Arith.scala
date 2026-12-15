@@ -9,8 +9,9 @@ import fixed.util.Span
 private[backend] trait Arith:
   this: Lower =>
 
-  /** The arithmetic effects a lowered `handle` names: with one, a failed check aborts to the
-    * handler ([[Aborts]]); else it ends the program, as `main`'s handler does (Rule E3.6.j). */
+  /** The arithmetic effects a lowered `handle` names: with one in code that `main` reaches
+    * (`Backend.handles`), a failed check aborts to the handler ([[Aborts]]); else it ends the
+    * program, as `main`'s handler does (Rule E3.6.j). */
   private[backend] val arithHandled: scala.collection.mutable.Set[String] = scala.collection.mutable.Set.empty
 
   /** `file:line:column` of `span`. */

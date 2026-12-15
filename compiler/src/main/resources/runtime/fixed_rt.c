@@ -286,9 +286,20 @@ static void drop_children_but(fx_header *h, uint32_t moved) {
 }
 
 /* The cell is shared after all (or static, or a frame cell): the moved references are duplicated,
-   as the code would have done, and the cell keeps its own. */
-static void dup_moved(fx_header *h, uint32_t moved) {
-    for (uint32_t refs = h->refs & moved; refs; refs &= refs - 1) fx_dup(slot_at(h, __builtin_ctz(refs)));
+   as the code would have done, and the cell keeps its own. The code read every slot `moved` names
+   as a reference and would have duplicated it whatever the cell's map says, so the map is not
+   read: where the call is inlined, its constant mask leaves one `fx_dup` per moved field. */
+static inline void dup_moved(fx_header *h, uint32_t moved) {
+    for (uint32_t refs = moved; refs; refs &= refs - 1) fx_dup(slot_at(h, __builtin_ctz(refs)));
+}
+
+/* One reference to `h` gone, where its count is not 1: never the last one, so no test for zero
+   and no free (a static or frame cell's negative count is left alone, as `release` leaves it). */
+static inline void release_shared(fx_header *h) {
+    if (h->rc > 1) {
+        STAT(n_drop++);
+        h->rc--;
+    }
 }
 
 static fx_header *reclaim_but(fx_header *h, uint32_t moved) {
@@ -297,19 +308,25 @@ static fx_header *reclaim_but(fx_header *h, uint32_t moved) {
     return h;
 }
 
+/* Out of line, like `free_cell`: inlined into `fx_drop_moved` it kept that call out of the loops
+   that walk a shared list (docs/baselines/runtime-2026-12-15-round7.md). */
+static __attribute__((noinline)) void free_moved(fx_header *h, uint32_t moved) {
+    drop_children_but(h, moved);
+    block_free(h);
+    STAT(n_free++);
+}
+
 /* The end of a cell taken apart: freed with its other children where it is uniquely held (a free,
    not a count operation); else the moved references are duplicated and the cell released. */
 void fx_drop_moved(fx_header *h, uint32_t moved) {
     check_filled(h);
     check_live(h);
     if (h->rc == 1) {
-        drop_children_but(h, moved);
-        block_free(h);
-        STAT(n_free++);
+        free_moved(h, moved);
         return;
     }
     dup_moved(h, moved);
-    fx_drop(h);
+    release_shared(h);
 }
 
 /* Exclusively owned: no test. FX_CHECK_EXCL (test builds) verifies the claim. */
@@ -345,7 +362,7 @@ void *fx_reuse_moved(fx_header *h, uint32_t moved) {
     }
     STAT(n_test_fail++);
     dup_moved(h, moved);
-    fx_drop(h);
+    release_shared(h);
     return NULL;
 }
 
@@ -451,8 +468,8 @@ void fx_drop(fx_header *h) {
    A failed check of an integer operation calls `fx_panic_arith` with its kind (0 `Overflow`, 1
    `DivideByZero`) and its position, a string constant `file:line:column`; a table entry, which has
    no position of its own, passes the one its caller gave it as a hidden argument (Rule CM4.6). Where
-   the program handles an arithmetic effect, the check calls `fx_abort_arith` instead, which aborts
-   like `fx_abort`; an abort that reaches the end of `main` ends the program the same way. */
+   code that `main` reaches installs a handler, the check calls `fx_abort_arith` instead, which
+   aborts like `fx_abort`; an abort that reaches the end of `main` ends the program the same way. */
 
 __attribute__((noreturn, cold)) void fx_panic_arith(int32_t kind, fx_string *at) {
     fflush(stdout);

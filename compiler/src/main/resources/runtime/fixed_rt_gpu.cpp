@@ -178,7 +178,12 @@ static void drop_children_but(fx_header *h, u32 moved) {
 extern "C" void fx_dup(fx_header *h);
 
 static void dup_moved(fx_header *h, u32 moved) {
-    for (u32 refs = h->refs & moved; refs; refs &= refs - 1) fx_dup(slot_at(h, __builtin_ctz(refs)));
+    for (u32 refs = moved; refs; refs &= refs - 1) fx_dup(slot_at(h, __builtin_ctz(refs)));
+}
+
+/* One reference to `h` gone, where its count is not 1: never the last one. */
+static void release_shared(fx_header *h) {
+    if (h->rc > 1) h->rc--;
 }
 
 static fx_header *reclaim_but(fx_header *h, u32 moved) {
@@ -192,7 +197,7 @@ extern "C" void *fx_reuse_excl_moved(fx_header *h, u32 moved) { return reclaim_b
 extern "C" void *fx_reuse_moved(fx_header *h, u32 moved) {
     if (h->rc == 1) return reclaim_but(h, moved);
     dup_moved(h, moved);
-    fx_drop(h);
+    release_shared(h);
     return 0;
 }
 
@@ -273,7 +278,7 @@ extern "C" void fx_drop_moved(fx_header *h, u32 moved) {
         return;
     }
     dup_moved(h, moved);
-    fx_drop(h);
+    release_shared(h);
 }
 
 /* ---- the data stack (Rules MM6.1, MM6.2), chunks from the arena ---- */

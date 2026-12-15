@@ -17,9 +17,9 @@ import fixed.backend.EmitLLVM.Label
   * 8 and 16. With `internal` off, every function keeps external linkage ([[linkage]]).
   *
   * A checked integer operation ([[PrimOp.Checked]]) branches to `fx_panic_arith` where a check
-  * fails, or, where `arithmetic` gives the ids of `Overflow` and `DivideByZero` (a `handle` names
-  * one), to `fx_abort_arith`, after which the operation's result is a wrapped value that the test
-  * [[Aborts]] put after it discards.
+  * fails, or, where `arithmetic` gives the ids of `Overflow` and `DivideByZero` (code that `main`
+  * reaches installs a handler of one), to `fx_abort_arith`, after which the operation's result is
+  * a wrapped value that the test [[Aborts]] put after it discards.
   *
   * A hole's marker is read only by a drop on the way out of an abort before the hole is filled
   * (`spec/memory_management.md` §7.1), so a function of `unmarked`, proved unable to abort

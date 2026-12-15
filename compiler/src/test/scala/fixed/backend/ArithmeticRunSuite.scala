@@ -99,6 +99,11 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(total([byte(100), byte(100)], byte(0)).show())\n" +
       "    Console.printLine(total([byte(200), byte(100)], byte(0)).show())\n"
     aborts("table_closure", closure, "200\n", overflow("a + b"))
+
+    /** A handler no reached code installs (the prelude's `arithmeticOrNone`, lowered for the table of `Numeric`
+      * that the clone leaves unused) keeps the checks out of [[Aborts]]: the failing path ends the program itself.
+      */
+    assert(!ir("table_closure", closure, Mode.Default).contains("call void @fx_abort_arith"))
     val members = header + "fn neg(x: N is Numeric) -> N with Overflow = -x\n\n" +
       "fn sat(x: N is Numeric, y: N) -> N with DivideByZero = x.saturatingDiv(y)\n\n" +
       "fn small(x: i8) -> i8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
