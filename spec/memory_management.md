@@ -4,7 +4,7 @@
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-15
 
-**Changes from v0.5.10.** The second step of the owner's decision "E17. A" (the coordinator's queue, item 48): Rule MM18.1(2) is enforced at every type. A `dup` or `drop` of a counted value left in a `fip fn`, or in a function it reaches, is `E110`, and so is the end of a cell a `match` took apart where it releases a counted field it did not move; the free of that cell is allowed. Rule PR3.2.a adds the closure that code without captures receives, which is always static.
+**Changes from v0.5.10.** The second step of the owner's decision "E17. A" (the coordinator's queue, item 48): Rule MM18.1(2) is enforced at every type. A `dup` or `drop` of a counted value left in a `fip fn`, or in a function it reaches, is `E110`, and so is the end of a cell a `match` took apart where it releases a counted field it did not move; the free of that cell is allowed. Rule PR3.2.a adds the closure that code without captures receives, which is always static. Rule PR5.4.a: a binding live after a branch is borrowed inside it, with the fields the branch reads from it, so a guard counts nothing of its own; a read-only parameter is borrowed where the value its argument was read from stays live (Rule PR8.2). The verdict of a `fip fn` does not depend on the build's flags for frame placement.
 
 **Changes from v0.5.9.** The first step of the owner's decision "E17. A" (2026-12-08; the coordinator's queue, item 47): Rule PR6.1.a, a cell a `match` takes apart and then reuses or frees moves its fields out where it is uniquely held at run time, and duplicates them only where it is shared; Rule PR3.2.a, a static value takes no count operation. Both hold in every function. The check that refuses the count operations left in a `fip fn` (Rule MM18.1(2) at every type) is the second step, not yet built.
 
@@ -480,6 +480,8 @@ A binding leaving the live set after its last use gets `drop`. A binding used in
 
 At a branch point, for each RC-tracked binding `x` in the live set: if a branch does not use `x`, insert `drop x` at branch entry; if it does, emit `dup`s within the branch as needed. Every branch exits with the same count budget.
 
+**Rule PR5.4.a (A branch borrows what lives after it).** A binding the branch uses and that is still live after the branch (a `match`'s guard reads the scrutinee that its case then takes apart) is borrowed inside the branch, as a borrowed parameter is (Rule PR8.2), and so are the fields the branch reads from it: no `dup` before the branch and no `drop` in it; a use inside the branch that consumes it, or a field of it, takes a `dup` there. A binding or field some `Reuse` in the branch names stays owned. A guard that only reads its pattern's fields therefore counts nothing, and each case then takes the cell apart as an unguarded case does (Rule PR6.1.a).
+
 ### 10.5 Function calls (Rule PR5.5)
 
 At a call `g(a, b, …)`, arguments evaluated left to right and moved when the call starts (`spec/quantities.md` Rule Q9.2):
@@ -658,6 +660,8 @@ Lean's heuristic also applies: a parameter that is the subject of a reuse token 
 
 ### 13.2 Borrow ABI (Rule PR8.2)
 
+A `read` parameter of a function called directly (not `main`, a closure's code or a table entry) is borrowed where some caller keeps its argument live after the call, or keeps live the value the argument is a field of (a guard's call on a field its case reads again); in a loop, only where each jump passes a borrowed value back.
+
 - At the call site: no `dup`.
 - In the callee: no `drop` at exit.
 - The calling convention is the same for every class (Rule MM7.2).
@@ -833,7 +837,7 @@ A function declared `fip fn` is rejected unless inference shows that the functio
 4. register nothing on a drop list;
 5. use **bounded** data-stack space: the number of bytes bumped per call has a static upper bound. Bumps inside a `fold` / `unfold` step count once, because they reset per step (Rule MM5.1).
 
-Allowed: the free of the one cell a `match` took apart when it moves every counted field of the variant taken, or that variant has none (bounded work, no count changed); a branch may so return one field of a cell whose other fields are not counted. Not allowed: the drop of a value that was not taken apart (an argument the body does not use, directly or through what it calls, which its caller drops; a `fip fn` is checked owning its arguments, whatever its callers lend it), a value used twice, and a counted field a pattern ignores with `_`. The contract is about the function's own operations given uniquely held arguments: where an argument is shared at run time, the end of a cell the function took apart duplicates the fields it moves and releases the cell instead of freeing it (Rule PR6.1.a), and that work is the sharing of the caller, which calls the shared entry when it holds a shared value (Rule MM18.3). Also allowed: writing into destinations supplied by the caller, `Frame` temporaries within the bound, and unconditional reuse of exclusively owned cells. Native stack use is bounded by the fold structure (a `fold` over a tree uses depth proportional to the tree's depth).
+Allowed: the free of the one cell a `match` took apart when it moves every counted field of the variant taken, or that variant has none (bounded work, no count changed); a branch may so return one field of a cell whose other fields are not counted. Not allowed: the drop of a value that was not taken apart (an argument the body does not use, directly or through what it calls, which its caller drops; a `fip fn` is checked owning its arguments, whatever its callers lend it, and with its frames placed, whatever the build's `--no-frames` says: the contract is the source's; the binary of such a build may count the cells frames would have placed), a value used twice, and a counted field a pattern ignores with `_`. A guard adds nothing (Rule PR5.4.a): one whose call consumes a field duplicates it, which is refused. The contract is about the function's own operations given uniquely held arguments: where an argument is shared at run time, the end of a cell the function took apart duplicates the fields it moves and releases the cell instead of freeing it (Rule PR6.1.a), and that work is the sharing of the caller, which calls the shared entry when it holds a shared value (Rule MM18.3). Also allowed: writing into destinations supplied by the caller, `Frame` temporaries within the bound, and unconditional reuse of exclusively owned cells. Native stack use is bounded by the fold structure (a `fold` over a tree uses depth proportional to the tree's depth).
 
 ### 18.2 `fip(strict) fn` (Rule MM18.2)
 

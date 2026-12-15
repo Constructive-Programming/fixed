@@ -125,12 +125,13 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "borrow_excl" -> ((18L, 31L), (18L, 31L)),
     "borrow_deep" -> ((4L, 1499012L), (4L, 1499012L)),
     "generic_sum" -> ((0L, 20411L), (16000001L, 16020814L)),
-    "rbset" -> ((4603985L, 7301970L), (4603985L, 7301971L)),
+    "rbset" -> ((0L, 2697985L), (0L, 2697986L)),
     "bintrees" -> ((0L, 5L), (0L, 6L)),
     "closures" -> ((3200000L, 3200036L), (3200016L, 3200054L)),
     "inversions" -> ((12497500L, 12502503L), (12497500L, 12502504L)),
     "known_steps" -> ((21L, 53L), (23L, 55L)),
-    "fip_moves" -> ((13L, 38L), (13L, 38L))
+    "fip_moves" -> ((11L, 36L), (11L, 36L)),
+    "match_guards" -> ((0L, 40L), (0L, 40L))
   )
 
   /** Allocations of each benchmark in every mode, heap and frame cells ([[placed]]) together, a

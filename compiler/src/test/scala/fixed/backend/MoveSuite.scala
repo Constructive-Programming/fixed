@@ -17,7 +17,6 @@ class MoveSuite extends munit.FunSuite, EmitHarness:
           .findAllMatchIn(body(f)).map(x => Option(x.group(2)).fold(x.group(1))(n => s"${x.group(1)} $n")).toList
       assertEquals(ops("bump"), List("fx_drop_moved 0", "fx_reuse_excl_moved 2"), s"$m: reused in place")
       assertEquals(ops("T.fold[u64]"), List("fx_drop_moved 0", "fx_drop_moved 5"), s"$m: freed, both subtrees moved")
-      assertEquals(ops("again").take(1), List("fx_dup"), s"$m: shared before the match")
-      assert(ops("again").contains("fx_drop_moved 2"), s"$m: shared: the count test duplicates the tail")
+      assertEquals(ops("again"), List("fx_drop"), s"$m: the match borrows a scrutinee live after it")
       assert(!"@fx_(?:dup|drop)\\(ptr @".r.findFirstIn(code).isDefined, s"$m: a count operation on a static object")
     }

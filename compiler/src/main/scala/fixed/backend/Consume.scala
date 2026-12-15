@@ -28,7 +28,7 @@ object Consume:
     /** Borrowed (original) indices, grown to a fixpoint from none. */
     @annotation.tailrec
     def grow(lent: Map[String, Set[Int]]): Map[String, Set[Int]] =
-      val kept = a.fns.flatMap(f => liveAfter(f.body, lentVars(f, lent(f.name)).map(_.name))).toSet
+      val kept = a.fns.flatMap(f => liveAfter(f.body, lentVars(f, lent(f.name)).map(_.name), owners(f))).toSet
       val next = a.fns.map(f => f.name -> inLoop(f, reads(f.name).filter(i => kept((f.name, i))))).toMap
       if next == lent then lent else grow(next)
     val lent = grow(a.fns.map(_.name -> Set.empty[Int]).toMap)
@@ -72,22 +72,30 @@ object Consume:
   /** A witness parameter is never erased: `Rc` adds `dup` and `drop` calls through it after demand inference. */
   private def witness(f: Fn, i: Int): Boolean = f.params(i).ctype == CType.Witness
 
-  /** The (callee, parameter index) pairs whose argument stays live after some direct call, or is in `after`. */
-  private def liveAfter(e: Expr, after: Set[String]): List[(String, Int)] =
+  /** The value each field read of `f` was read from: the field stays live while that value does. */
+  private def owners(f: Fn): Map[String, String] =
+    Core.lets(f.body).collect { case (x, Accessors.Read(o: Atom.Var, _)) => x.name -> o.name }.toMap
+
+  /** The (callee, parameter index) pairs whose argument stays live after some direct call, or is in
+    * `after`, itself or the value it was read from ([[owners]]): a guard's call on a field the case reads again.
+    */
+  private def liveAfter(e: Expr, after: Set[String], owner: Map[String, String]): List[(String, Int)] =
     e match
       case Expr.Let(x, rhs, body) =>
         val live = Core.freeVars(body).map(_.name) - x.name ++ after
+        val held =
+          (v: String) => Iterator.iterate(Option(v))(_.flatMap(owner.get)).takeWhile(_.isDefined).flatten.exists(live)
         val here = rhs match
-          case Rhs.Call(f, as, false) => kept(f, as, live)
-          case Rhs.Catch(f, as)       => kept(f, as, live)
-          case other                  => Core.branches(other).flatMap(liveAfter(_, live))
-        here ++ liveAfter(body, after)
-      case Expr.Dup(_, b)  => liveAfter(b, after)
-      case Expr.Drop(_, b) => liveAfter(b, after)
+          case Rhs.Call(f, as, false) => kept(f, as, held)
+          case Rhs.Catch(f, as)       => kept(f, as, held)
+          case other                  => Core.branches(other).flatMap(liveAfter(_, live, owner))
+        here ++ liveAfter(body, after, owner)
+      case Expr.Dup(_, b)  => liveAfter(b, after, owner)
+      case Expr.Drop(_, b) => liveAfter(b, after, owner)
       case Expr.Ret(_)     => Nil
 
-  private def kept(f: String, as: List[Atom], live: Set[String]): List[(String, Int)] =
-    as.zipWithIndex.flatMap((a, i) => Core.countedVar(a).filter(v => live(v.name)).map(_ => (f, i)))
+  private def kept(f: String, as: List[Atom], held: String => Boolean): List[(String, Int)] =
+    as.zipWithIndex.flatMap((a, i) => Core.countedVar(a).filter(v => held(v.name)).map(_ => (f, i)))
 
   private def calls(e: Expr, drop: (String, List[Atom]) => List[Atom]): Expr =
     Core.mapLets(e) {

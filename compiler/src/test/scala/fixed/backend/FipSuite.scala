@@ -69,10 +69,10 @@ class FipSuite extends munit.FunSuite:
     )
 
   /** Pins a shortfall: at a type parameter a `dup` or `drop` goes through a witness and counts (Rule CM4.7), and since
-    * `Rc` does not borrow, a rebuild's field reads are `E110` with or without a guard, though Rule CM4.7 lets a `fip fn`
-    * move them. A guard adds the scrutinee, duplicated before the guard and dropped in it.
+    * a rebuild's field reads outside a branch are owned, they are `E110` with or without a guard, though Rule CM4.7 lets a `fip fn`
+    * move them. A guard adds nothing: it borrows the scrutinee and the fields it reads.
     */
-  test("a guard in a fip function at a type parameter is E110, with one more reason than without it"):
+  test("a guard in a fip function at a type parameter is E110 for the same reason as without it"):
     val two = "use std.io.Console\n\ndata Two of A:\n    T(a: A, b: A)\n\n"
     val guarded = "fip fn turn(p: Two of A, c: bool) -> Two of A =\n    match p:\n" +
       "        Two.T(x, y) if c => Two.T(y, x)\n        Two.T(x, y) => Two.T(x, y)\n\n"
@@ -83,10 +83,7 @@ class FipSuite extends munit.FunSuite:
     val whys = (fn: String) =>
       Backend.compile(unit(two + fn + main)).left.toOption.toList.flatten.map(_.message.replaceAll(".*: ", "")).distinct
     assertEquals(whys(plain), List("`turn` duplicates or drops a value of type `A`"))
-    assertEquals(
-      whys(guarded),
-      List("`turn` duplicates or drops a value of type `Two of A`", "`turn` duplicates or drops a value of type `A`")
-    )
+    assertEquals(whys(guarded), whys(plain))
 
   test("a recursive function that allocates scratch on every call breaks fip; one that does not recurse meets it"):
     val walk = "fn walk(xs: L) -> u64 with Overflow =\n    match xs:\n" +
@@ -114,9 +111,9 @@ class FipSuite extends munit.FunSuite:
     assertEquals(violations(list + "fip " + bump + "fip " + twice, "twice(L.C(1, L.E))"), List("Rule MM18.1(3)"))
 
   /** The messages of the `E110`s of `code`, whose `main` prints `body`, after the rule. */
-  private def counted(code: String, body: String): List[String] =
+  private def counted(code: String, body: String, mode: Mode = Mode.Default): List[String] =
     val u = unit(code + s"fn main() -> () with Console + Overflow =\n    Console.printLine(($body).show())\n")
-    Backend.compile(u).left.toOption.toList.flatten.map(_.message.replaceAll(".*MM18\\.1\\(2\\)\\): ", ""))
+    Backend.compile(u, mode).left.toOption.toList.flatten.map(_.message.replaceAll(".*MM18\\.1\\(2\\)\\): ", ""))
 
   private val q = "data Q:\n    Q(a: L, b: L)\n\n"
 
@@ -162,6 +159,26 @@ class FipSuite extends munit.FunSuite:
       counted(list + q + chain, "first(outer(L.E).a)"),
       List("`outer` reaches `pass`, which duplicates `xs`, a value of type `L`: it is used more than once")
     )
+
+  test("the fip verdict is the source's: a build that keeps every cell on the heap does not change it"):
+    val once = "fip fn once(h: u64) -> u64 with Overflow =\n    let p = P.P(h, h)\n    p.a + p.b\n\n"
+    assertEquals(counted(list + once, "once(1)", Mode.Default.copy(frames = false)), Nil)
+
+  /** A guard borrows the scrutinee and the fields it reads; each case then takes the cell apart as an unguarded
+    * case does. A guard whose call consumes a field duplicates it: that `dup` is the program's.
+    */
+  test("a guarded match in a fip fn counts nothing of its own; a guard that consumes a field is E110"):
+    val empty = "fn isEmpty(xs: L) -> bool =\n    match xs:\n        L.E => true\n        L.C(_, _) => false\n\n"
+    val guarded = "fip fn big(xs: L) -> L with Overflow =\n    match xs:\n" +
+      "        L.C(h, t) if h > 10 => L.C(h + 1, big(t))\n        L.C(h, t) if isEmpty(t) => L.C(h, t)\n" +
+      "        L.C(h, L.C(k, t)) if k < h => L.C(k, L.C(h, t))\n        L.C(h, t) => L.C(h, big(t))\n        L.E => L.E\n\n"
+    assertEquals(counted(list + empty + guarded, "first(big(L.C(1, L.E)))"), Nil)
+    val eats = "fn id(xs: L) -> L = xs\n\nfip fn eats(xs: L) -> L =\n    match xs:\n" +
+      "        L.C(h, t) if isEmpty(id(t)) => L.C(h, t)\n        L.C(h, t) => L.C(h, t)\n        L.E => L.E\n\n"
+    assert(counted(
+      list + empty + eats,
+      "first(eats(L.E))"
+    ).contains("`eats` duplicates a value of type `L`: it is used more than once"))
 
   test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")

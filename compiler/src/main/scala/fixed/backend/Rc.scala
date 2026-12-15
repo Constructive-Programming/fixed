@@ -36,10 +36,13 @@ object Rc:
     * whose `dup` and `drop` go through the witness, and not a cell some `Reuse` names.
     */
   private def statics(e: Expr): Set[String] =
-    val cells = Core.lets(e).collect { case (_, Rhs.Reuse(c: Var, _, _, _)) => c.name }.toSet
+    val cells = reused(e).map(_.name)
     Core.lets(e).collect {
       case (x, Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _)) if x.ctype == CType.Boxed && !cells(x.name) => x.name
     }.toSet
+
+  /** The cells some `Reuse` in `e` names. */
+  private def reused(e: Expr): Set[Var] = Core.lets(e).collect { case (_, Rhs.Reuse(c: Var, _, _, _)) => c }.toSet
 
   /** Whether `p` is the closure of code `fn` without captures: always static (Rule PR3.2.a). */
   private def captureless(fn: Fn, p: Var): Boolean =
@@ -164,8 +167,14 @@ object Rc:
           val live = free(body)
           val handed = consumed(rhs).toSet -- lent
           val (dead, waiting) = ready(owned -- live -- handed, e)
-          val rest = Let(x, rhs.mapBranches(go(_, handed)), go(body, (owned & live) ++ waiting ++ tracked(x)))
-          drops(dead, handed.filter(live).foldLeft(rest: Expr)((acc, v) => Dup(v, acc)))
+
+          /** A variable live after a branch is lent to it, with the fields it reads there: a guard borrows. */
+          val kept = handed.filter(live) -- reused(Let(x, rhs, Ret(x)))
+          val inner =
+            if kept.isEmpty then this else Walk(borrowed, lentFields(Let(x, rhs, Ret(x)), lent ++ kept), frame)
+          val rest =
+            Let(x, rhs.mapBranches(inner.go(_, handed -- kept)), go(body, (owned & live) ++ waiting ++ tracked(x)))
+          drops(dead, (handed.filter(live) -- kept).foldLeft(rest: Expr)((acc, v) => Dup(v, acc)))
         case Let(x, rhs, body) =>
           val live = free(body)
           val uses = consumed(rhs).groupMapReduce(identity)(_ => 1)(_ + _)

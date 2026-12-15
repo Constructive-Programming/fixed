@@ -80,15 +80,15 @@ object Backend:
       FipCheck(a) match
         case Nil =>
           val (fns, borrowed) = Consume(a)
-          val placed = if frames then Frames(fns, a.memory) else Frames.none(fns)
-          val lent = (f: String) => borrowed.getOrElse(placed.clones.getOrElse(f, f), Set.empty)
-          val rc = (lend: String => Set[Int]) =>
-            Aborts(placed.fns, a.arithmetic.isDefined).map(f => Rc(f, lend, placed.frame.getOrElse(f.name, Set.empty)))
-          val counted = rc(lent)
+          lazy val framed = Frames(fns, a.memory)
+          val placed = if frames then framed else Frames.none(fns)
+          val counted = rc(a, borrowed, placed, _ => false)
           val unmarked = Aborts.total(placed.fns, a.arithmetic.isDefined)
 
-          /** A `fip fn` is checked owning its arguments: one its callers lend it is dropped by them. */
-          val owning = if a.fips.isEmpty then counted else rc(f => if a.fips.contains(f) then Set.empty else lent(f))
+          /** A `fip fn` is checked owning its arguments (its callers drop one they lend it), with its frames placed
+            * whatever `frames` says: the contract is the source's, not the build's.
+            */
+          val owning = if a.fips.isEmpty then Nil else rc(a, borrowed, framed, a.fips.contains)
           FipCheck.counts(a, owning) match
             case Nil =>
               Right(EmitLLVM(
@@ -102,6 +102,12 @@ object Backend:
             case problems => Left(problems)
         case problems => Left(problems)
     }
+
+  /** Reference-counted code of `placed`, borrowing as `borrowed` says except for the functions `owns`. */
+  private def rc(a: Analysed, borrowed: Map[String, Set[Int]], placed: Frames, owns: String => Boolean): List[Fn] =
+    val lent =
+      (f: String) => if owns(f) then Set.empty[Int] else borrowed.getOrElse(placed.clones.getOrElse(f, f), Set.empty)
+    Aborts(placed.fns, a.arithmetic.isDefined).map(f => Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty)))
 
   /** Versioned Core with its demands and memory facts (3.4.M2–M4): baseline versions, clones of the
     * type axis ([[Specialise]]), copies of loops for the closures they call ([[Steps]]), then shared
