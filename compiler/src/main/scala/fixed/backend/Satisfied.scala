@@ -269,7 +269,7 @@ private[backend] trait Satisfied extends Generated:
 
   /** The program's or the prelude's `satisfies` body of member `cap.name` for data type `t`, with its hidden arguments. */
   private def bodyOf(t: Type, cap: String, name: String): Option[(String, List[Atom])] =
-    val m = symbols.prelude.get(cap).flatMap(symbols.membersOf(_).find(_.name == name))
+    val m = symbols.preludeMember(cap, name)
     m.filter(m => List(false, true).exists(hasBody(t, m.id, _))).flatMap(m =>
       dataOf(t).map((data, args) => member(data, args, None)(dataBody(m.id)(data, _, _)))
     )
@@ -320,7 +320,7 @@ private[backend] trait Satisfied extends Generated:
     * Ord` body, else the derived one ([[derivedCompare]]). Its result is the prelude's `Order` (P6 D17).
     */
   protected def compareOf(t: Type): Option[(String, List[Atom.Var])] =
-    val compare = symbols.prelude.get("Ord").flatMap(symbols.membersOf(_).find(_.name == "compare")).map(_.id)
+    val compare = symbols.preludeMember("Ord", "compare").map(_.id)
     dataOf(t).flatMap((data, args) =>
       compare.filter(hasBody(t, _, fromPrelude = false)) match
         case Some(c) => satisfactionBody(Type.TypeRef(data, Nil), c, args, Nil).map(_ -> bodyHidden(args))
@@ -354,7 +354,7 @@ private[backend] trait Satisfied extends Generated:
     * first, with the hidden arguments to call it with.
     */
   protected def derivedLe(t: Type): Option[(String, List[Atom.Var])] =
-    val lt = symbols.prelude.get("StrictPartialOrd").flatMap(symbols.membersOf(_).find(_.name == "lt")).map(_.id)
+    val lt = symbols.preludeMember("StrictPartialOrd", "lt").map(_.id)
     for
       (data, args) <- dataOf(t)
       m <- lt.filter(hasBody(t, _, fromPrelude = false))

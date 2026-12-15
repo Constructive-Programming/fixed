@@ -115,7 +115,7 @@ private[backend] trait Methods:
               case Some(opt) =>
                 val dargs = dataOf(recvType).fold(Nil)(_._2)
                 generatedCall(recvType, m, sc)((d, a, _) =>
-                  find(Type.TypeRef(d, a), opt, TypeOps.replaceAll(typeOf(m, sc), dargs.zip(a).toMap), m.span)
+                  find(Type.TypeRef(d, a), opt, fixed.typer.Members.replaced(typeOf(m, sc), dargs.zip(a).toMap), m.span)
                 )(k)
               case None =>
                 unsupported(m.span, s"`find` returning ${symbols.render(unit.typeOf(m).getOrElse(Type.NeverType))}", k)

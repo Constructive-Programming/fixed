@@ -48,8 +48,5 @@ object TypeOps:
         declared.children.zip(concrete.children).foldLeft(acc)(step)
       case _ => acc
 
-  /** `t` with each type that is a key of `by` replaced by its value. */
-  def replaceAll(t: Type, by: Map[Type, Type]): Type = fixed.typer.Members.replaced(t, by)
-
   /** Whether `t` mentions type `self` anywhere. */
   def mentions(t: Type, self: Type): Boolean = t == self || t.children.exists(mentions(_, self))

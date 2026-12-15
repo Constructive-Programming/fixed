@@ -264,7 +264,7 @@ object Obligation:
     l.flatMap(v => (if v then whenTrue else whenFalse).orElse(r))
 
   /** The arithmetic `t` performs on its two operands. */
-  private def operation(t: Term): (BigInt, BigInt) => Option[BigInt] = t match
+  private[prover] def operation(t: Term): (BigInt, BigInt) => Option[BigInt] = t match
     case Term.Add(_, _) => (a, b) => Some(a + b)
     case Term.Sub(_, _) => (a, b) => Some(a - b)
     case Term.Mul(_, _) => (a, b) => Some(a * b)

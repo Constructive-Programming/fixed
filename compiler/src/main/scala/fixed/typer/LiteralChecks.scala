@@ -20,11 +20,9 @@ private[typer] object LiteralChecks:
           ("i64", s"i64, which `fromI64` takes for ${si.symbols(id).name}")
       }
       integer.filterNot(_ => si.diags.exists(_.span == lit.span)).fold(si) { (n, named) =>
-        val bits = n.drop(1).toInt
-        val (lo, hi) = if n.startsWith("i") then (-(BigInt(1) << (bits - 1)), (BigInt(1) << (bits - 1)) - 1)
-        else (BigInt(0), (BigInt(1) << bits) - 1)
-        if value >= lo && value <= hi then si
-        else si.error(DiagCode.T023, at, s"$value is out of the range of $named ($lo to $hi)")
+        fixed.prover.VarType.integer(n).filterNot(_.contains(value)).fold(si)(vt =>
+          si.error(DiagCode.T023, at, s"$value is out of the range of $named (${vt.lo} to ${vt.hi})")
+        )
       }
     }
 

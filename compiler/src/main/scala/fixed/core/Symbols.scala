@@ -95,6 +95,10 @@ final case class SymbolTable(
   def membersOf(owner: SymbolId): Iterator[Denotation] =
     children.getOrElse(owner.toInt, Vector.empty).iterator.map(apply)
 
+  /** The member `name` that the prelude's capability `cap` declares. */
+  def preludeMember(cap: String, name: String): Option[Denotation] =
+    prelude.get(cap).flatMap(membersOf(_).find(_.name == name))
+
   /** A data type's variants, in declaration order. */
   def variantsOf(data: SymbolId): Iterator[Denotation] = membersOf(data).filter(_.kind == SymKind.Variant)
 

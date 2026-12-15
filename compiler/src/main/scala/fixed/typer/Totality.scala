@@ -630,9 +630,8 @@ object Totality:
       }.filter(m => symbols(m).kind != SymKind.Fn)
 
     /** The derived members (`show`, `eq` and the order's) named among `names`. */
-    private def derivedNamed(names: String*): List[SymbolId] =
-      List("Show" -> "show", "Eq" -> "eq", "StrictPartialOrd" -> "lt", "PartialOrd" -> "le", "Ord" -> "compare")
-        .filter(p => names.contains(p._2)).flatMap(preludeMember)
+    private def derivedNamed(names: String*): List[SymbolId] = (("Show" -> "show") :: MemberTables.ladder)
+      .filter(p => names.contains(p._2)).flatMap(preludeMember)
 
     /** `Numeric`'s static `fromI64`, which an integer literal calls at its type. */
     private lazy val fromI64 =

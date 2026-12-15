@@ -264,23 +264,9 @@ static inline fx_header *slot_at(fx_header *h, uint32_t i) {
     return (fx_header *)(uintptr_t)v;
 }
 
-/* Drop every counted reference in `h`'s payload, as its reference map lists them. */
-static void drop_children(fx_header *h) {
-    for (uint32_t refs = h->refs; refs; refs &= refs - 1) fx_drop(slot_at(h, __builtin_ctz(refs)));
-}
-
-/* Reuse (spec/memory_management.md §11), drop guided: the token is taken where the cell would
-   have been dropped. The cell's children are dropped (lowering duplicated the ones it read, so
-   those return to the count they had), and the empty cell (refs 0) is the token: a constructor
-   fills it, or, if none does, it is dropped like any value. */
-static fx_header *reclaim(fx_header *h) {
-    drop_children(h);
-    h->refs = 0;
-    return h;
-}
-
-/* Fields moved out of a cell taken apart (spec/memory_management.md Rule PR6.1.a): `moved` marks
-   the payload slots whose references the code read without duplicating them. */
+/* Drop the counted references in `h`'s payload, as its reference map lists them, but the fields
+   moved out of a cell taken apart (spec/memory_management.md Rule PR6.1.a): `moved` marks the
+   payload slots whose references the code read without duplicating them. */
 static void drop_children_but(fx_header *h, uint32_t moved) {
     for (uint32_t refs = h->refs & ~moved; refs; refs &= refs - 1) fx_drop(slot_at(h, __builtin_ctz(refs)));
 }
@@ -302,6 +288,10 @@ static inline void release_shared(fx_header *h) {
     }
 }
 
+/* Reuse (spec/memory_management.md §11), drop guided: the token is taken where the cell would
+   have been dropped. The cell's children are dropped but the moved ones (lowering duplicated the
+   others it read, so those return to the count they had), and the empty cell (refs 0) is the
+   token: a constructor fills it, or, if none does, it is dropped like any value. */
 static fx_header *reclaim_but(fx_header *h, uint32_t moved) {
     drop_children_but(h, moved);
     h->refs = 0;
@@ -337,7 +327,7 @@ void *fx_reuse_excl(fx_header *h) {
     if (h->rc != 1) fx_die("internal error: reused a cell that is not exclusively owned", 103);
 #endif
     STAT(n_reuse_excl++);
-    return reclaim(h);
+    return reclaim_but(h, 0);
 }
 
 /* `fx_reuse_excl` of a cell whose `moved` references the code took over. */
@@ -372,7 +362,7 @@ void *fx_reuse(fx_header *h) {
     check_live(h);
     if (h->rc == 1) {
         STAT(n_test_pass++);
-        return reclaim(h);
+        return reclaim_but(h, 0);
     }
     STAT(n_test_fail++);
     fx_drop(h);

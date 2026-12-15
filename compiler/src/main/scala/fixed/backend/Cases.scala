@@ -75,12 +75,12 @@ private[backend] trait Cases extends Tables:
           def body(scope: Scope) = tail(c.c.body, scope)
           c.c.guard match
             case None    => first(c, rt)(body, next)
-            case Some(_) =>
+            case Some(g) =>
               val fired = fresh("guard", CType.Bool)
               val out = fresh("case", rt)
               val taken = Rhs.If(
                 Atom.BoolC(true),
-                first(c, CType.Bool)(guard(c.c, _), Expr.Ret(Atom.BoolC(false))),
+                first(c, CType.Bool)(tail(g, _), Expr.Ret(Atom.BoolC(false))),
                 Expr.Ret(Atom.BoolC(false))
               )
               val last = parts(c.alts.last, c.c, s, variant)._2(rt, body)
@@ -109,9 +109,6 @@ private[backend] trait Cases extends Tables:
   /** The cases of `tried` that may match variant `v`, each with the alternatives that may. */
   private def covering(tried: List[Tried], v: String): List[Tried] =
     tried.map(c => c.copy(alts = c.alts.filter(covers(_, v)))).filter(_.alts.nonEmpty)
-
-  /** The guard of case `c` in scope `sc`; `true` for a case without one. */
-  private def guard(c: Trees.MatchCase, sc: Scope): Expr = c.guard.fold(Expr.Ret(Atom.BoolC(true)))(tail(_, sc))
 
   /** A case of a `match` as it is tried: the alternatives of its pattern that may match, more than one only where it
     * has a guard, and the case.

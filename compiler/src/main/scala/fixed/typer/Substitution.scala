@@ -105,7 +105,7 @@ object Substitution:
   /** The derived readers of `data`: its derived `show`, and a member a field serves, keyed as the field. */
   private def derivedReaders(s: TyperState, items: List[Tree], data: SymbolId): List[Reader] =
     val (blocks, written) = writtenOf(s, items, s.symbols(data).name)
-    val show = s.symbols.prelude.get("Show").flatMap(c => s.symbols.membersOf(c).find(_.name == "show"))
+    val show = s.symbols.preludeMember("Show", "show")
       .map(m => s.members.identity(m.id)).filter(id => has(s, data, "Show") && !written(id))
       .map(id => Reader(s"member:$id", "show"))
     show.toList ++ accessors(s, blocks, data, written).map(n => Reader(s"field:$n", n))

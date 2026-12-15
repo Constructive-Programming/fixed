@@ -57,10 +57,11 @@ object MemberTables:
   def apply(symbols: SymbolTable): MemberTables = new MemberTables(symbols)
 
   /** The prelude's members of `==` and the order (`Eq.eq`, `StrictPartialOrd.lt`, `PartialOrd.le`, `Ord.compare`). */
-  private def ordered(symbols: SymbolTable): List[Denotation] =
-    List("Eq" -> "eq", "StrictPartialOrd" -> "lt", "PartialOrd" -> "le", "Ord" -> "compare").flatMap((c, n) =>
-      symbols.prelude.get(c).flatMap(symbols.membersOf(_).find(_.name == n))
-    )
+  private def ordered(symbols: SymbolTable): List[Denotation] = ladder.flatMap(symbols.preludeMember)
+
+  /** The capabilities of `==` and the order, each with its member. */
+  val ladder: List[(String, String)] =
+    List("Eq" -> "eq", "StrictPartialOrd" -> "lt", "PartialOrd" -> "le", "Ord" -> "compare")
 
   /** Each member of [[ordered]] that the satisfaction `d` of `cap` gives a body, by identity (Rule 6.2.a), with the
     * default of a program's capability it is read from where `d` writes none: each such default, where its chain

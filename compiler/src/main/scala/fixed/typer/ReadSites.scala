@@ -78,7 +78,7 @@ object ReadSites:
     * operators run.
     */
   private def ofLadder(s: TyperState, d: Trees.SatisfiesDecl): Boolean =
-    Merges.capOf(s, d).exists(c => Set("Eq", "StrictPartialOrd", "PartialOrd", "Ord")(s.symbols.preludeName(c)))
+    Merges.capOf(s, d).exists(c => MemberTables.ladder.exists(_._1 == s.symbols.preludeName(c)))
 
   /** `names` without those a binder of `body` (a pattern, a lambda's or a nested function's parameter) takes. */
   private def shadowed(names: Set[String], body: Tree): Set[String] =

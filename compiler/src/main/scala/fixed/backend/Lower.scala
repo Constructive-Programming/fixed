@@ -766,7 +766,7 @@ final class Lower(
 
   /** `t` at the instance's concrete types, with capability bounds replaced by their representation. */
   private def concrete(t: Type, sigma: Sigma, bounds: Map[Type, Type] = Map.empty): Type =
-    represent(TypeOps.subst(TypeOps.replaceAll(t, bounds), sigma))
+    represent(TypeOps.subst(fixed.typer.Members.replaced(t, bounds), sigma))
 
   /** The top-level function that `name` refers to in the scope of the code being lowered. */
   private def fnNamed(name: String): Option[SymbolId] = globals.get(name).filter(symbols(_).kind == SymKind.Fn)

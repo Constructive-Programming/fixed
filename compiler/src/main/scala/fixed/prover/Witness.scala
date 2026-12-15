@@ -142,7 +142,7 @@ private[prover] object Witness:
           (l, r) <- Obligation.operands(other)
           case Value.Num(x, _) <- term(l, env, fuel)
           case Value.Num(y, _) <- term(r, env, fuel)
-          v <- arithmetic(other, x, y)
+          v <- Obligation.operation(other)(x, y)
         yield Value.Num(v)
 
     private def terms(args: List[Term], env: Map[String, Value], fuel: Int): Option[List[Value]] =
@@ -162,14 +162,6 @@ private[prover] object Witness:
         inner = d.binders.zip(vs).toMap
         v <- d.body.fold(term(_, inner, fuel - 1), formula(_, inner, fuel - 1).map(b => Value.Num(if b then 1 else 0)))
       yield v
-
-    private def arithmetic(t: Term, x: BigInt, y: BigInt): Option[BigInt] = t match
-      case _: Term.Add           => Some(x + y)
-      case _: Term.Sub           => Some(x - y)
-      case _: Term.Mul           => Some(x * y)
-      case _: Term.Div if y != 0 => Some(x / y)
-      case _: Term.Mod if y != 0 => Some(x % y)
-      case _                     => None
 
     def formula(f: Formula, env: Map[String, Value], fuel: Int): Option[Boolean] = f match
       case Formula.Cmp(op, l, r) => term(l, env, fuel).zip(term(r, env, fuel)).flatMap(compared(op, _, _))

@@ -158,18 +158,6 @@ static inline fx_header *slot_at(fx_header *h, u32 i) { return (fx_header *)(usi
 
 extern "C" void fx_drop(fx_header *h);
 
-static void drop_children(fx_header *h) {
-    for (u32 refs = h->refs; refs; refs &= refs - 1) fx_drop(slot_at(h, __builtin_ctz(refs)));
-}
-
-static fx_header *reclaim(fx_header *h) {
-    drop_children(h);
-    h->refs = 0;
-    return h;
-}
-
-extern "C" void *fx_reuse_excl(fx_header *h) { return reclaim(h); }
-
 /* Fields moved out of a cell taken apart (Rule PR6.1.a), as `fixed_rt.c` does them. */
 static void drop_children_but(fx_header *h, u32 moved) {
     for (u32 refs = h->refs & ~moved; refs; refs &= refs - 1) fx_drop(slot_at(h, __builtin_ctz(refs)));
@@ -192,6 +180,8 @@ static fx_header *reclaim_but(fx_header *h, u32 moved) {
     return h;
 }
 
+extern "C" void *fx_reuse_excl(fx_header *h) { return reclaim_but(h, 0); }
+
 extern "C" void *fx_reuse_excl_moved(fx_header *h, u32 moved) { return reclaim_but(h, moved); }
 
 extern "C" void *fx_reuse_moved(fx_header *h, u32 moved) {
@@ -202,7 +192,7 @@ extern "C" void *fx_reuse_moved(fx_header *h, u32 moved) {
 }
 
 extern "C" void *fx_reuse(fx_header *h) {
-    if (h->rc == 1) return reclaim(h);
+    if (h->rc == 1) return reclaim_but(h, 0);
     fx_drop(h);
     return 0;
 }

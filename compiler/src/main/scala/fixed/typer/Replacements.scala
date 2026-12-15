@@ -20,7 +20,7 @@ object Replacements:
   private val interpreted = Set("Numeric", "Limits", "Float")
 
   /** The members of `==` and the order, which `Premises.primitive` reports on a primitive or `String`. */
-  private val ordered = Set("Eq", "StrictPartialOrd", "PartialOrd", "Ord")
+  private val ordered = MemberTables.ladder.map(_._1).toSet
 
   /** The prelude's capabilities every type has, built in or derived, where it can (Rule 7.4). */
   private val everywhere = ordered + "Show"
