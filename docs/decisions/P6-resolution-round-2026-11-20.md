@@ -2646,6 +2646,18 @@ One mechanism serves floats and integers (`Typer.literalMember`, `Members.declar
 
 Verified by the coordinator: own program (a program's `Twice` on `i64` and `u8` with different bodies, the literal later made `u8` runs `u8`'s body; `sqrt` before and after `takesF32`; a lambda over a list literal; a literal through a generic `id`) prints the same twelve lines in both modes; the four refusals (`T010`, `T001` at `u16` and at `i64`, `T002` for a float literal at `u8`) are reported; `sbt check test docs/tlSite` 1123 tests, 1109 pass, 0 fail, 14 skipped; CodeScene 10 on the six touched Scala sources.
 
+### Built (2026-12-15, commit `96fd73a`): fields move out of a cell a `match` takes apart (item 16, first step)
+
+The compiler's half of item 16 of the list above, for every function (`spec/memory_management.md` Rules PR3.2.a and PR6.1.a, v0.5.10). `FipCheck` is not changed; the check is the second step.
+
+- *Moves.* A field read whose `dup` is followed by the end of its cell (the cell's `drop`, or the reuse token taken from it) before any use of the field and before any branch loses that `dup`; the end names the moved slots in a mask: `fx_drop_moved`, `fx_reuse_moved`, `fx_reuse_excl_moved` (`Rc.moved`). The runtime tells unique from shared by the cell's count: at 1 the moved children pass to the fields, the others are released and the cell is freed (a free, not a count operation); at any other count (a shared cell, a static, a frame cell) each moved child is duplicated and the cell released, the operations of before. The GPU runtime source has the same three functions so that its builds link; nothing was run on a GPU.
+- *Statics.* A variable bound to a nullary variant or to a closure without captures gets no `dup` and no `drop`. The runtime's counters no longer count a `dup` or `drop` that reaches a static or frame cell, whose count it does not change; part of each fall in `drops` below is this change of what is counted, not of what runs.
+- *Counters* (`dups`/`drops`, the same in both modes; `allocs`, `frees` and output unchanged): `bump` 1/4 to 0/1, the tree fold under `fip` 0/4 to 0/1, the chain `outer` to `pass` to `bump` 1/4 to 0/1, `once` 0/1 to 0/1, `total` 2/6 to 0/1; the one `drop` left is the printed string. In the benchmarks' pinned traffic: `bintrees` 2097150/4194313 to 0/5, `rbset` 17473116/20571104 to 4603985/7301970, `borrow_deep` 1500003/5498513 to 4/1499012. No program's output moved; the pins that moved are the traffic map of `EmitSuite` and one IR text (`fx_reuse_moved` where `map` moves the tail).
+
+Verified by the coordinator: own program (a list, a list of strings and a tree of strings, each held twice and taken apart by both holders; a field used twice; a closure that captures a list and is called twice) prints the same twelve lines in both modes, with `allocs == frees` (63), the failing branch of the conditional reuse taken 8 times, and the runtime's checks (`FX_CHECK_EXCL`, `FX_CHECK_FRAME`, `FX_CHECK_FREE`) silent; `sbt check test docs/tlSite` 1125 tests, 1111 pass, 0 fail, 14 skipped; CodeScene 10 on `Rc.scala` and `EmitSuite.scala` (`MoveSuite.scala` has no function to score).
+
+For the second step, noted here: `fx_drop_moved` and the two reuse forms still release the children the mask does not name, so a `head` that takes the first field and lets the cell go still drops the tail inside the runtime call. The check has to read the mask against the cell's counted fields, not only the name of the call.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
