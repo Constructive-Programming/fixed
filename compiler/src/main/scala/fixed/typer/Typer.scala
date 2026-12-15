@@ -282,8 +282,41 @@ object Typer:
           case Type.NeverType => (s1, Type.NeverType)
           case resolved       =>
             only.fold(Members.candidates(s1, resolved, t.method))(Members.qualified(s1, resolved, _, t.method)) match
-              case Nil        => only.fold(missing(s1, t, resolved))(lacking(s1, t, resolved, _))
+              case Nil =>
+                literalMember(s1, t, resolved, only)
+                  .getOrElse(only.fold(missing(s1, t, resolved))(lacking(s1, t, resolved, _)))
               case candidates => chosen(s1, t, resolved, candidates)
+
+  /** `x.m(args)` (or `C.m(x, args)`, `only` being `C`) on a numeric literal not solved yet, whose
+    * `Numeric` lacks `m` (Rule 5.7): the capabilities of the literal's default type that declare `m`
+    * (or `C`, where the default type has it) become bounds of its variable, and the call is typed
+    * through them. A later use may still solve the variable; the type it is solved to, or the
+    * default, must satisfy them (a deferred [[BoundCheck]], `T010` at the call).
+    *
+    * ponytail: a capability with arguments is left out (`T001`): the deferred check compares the
+    * capability alone, so `i64 satisfies Conv of u8` would let a later `u8 satisfies Conv of u16`
+    * through. Admitting them needs the arguments checked at the solution.
+    */
+  private def literalMember(s1: TyperState, t: Trees.MethodCall, resolved: Type, only: Option[SymbolId])(using
+      ctx: Context
+  ): Option[(TyperState, Type)] =
+    def plain(c: SymbolId) = s1.symbols.typeParamsOf(c).isEmpty
+    for
+      case Type.TypeVar(id) <- Some(resolved)
+      default <- s1.unifier.defaults.get(id)
+      ids = only.fold(Members.declaring(s1, default, t.method))(c =>
+        List(c).filter(Satisfaction.holds(s1, default, _, Nil).nonEmpty)
+      )
+      caps = ids.filter(plain)
+      if caps.nonEmpty
+      bounded =
+        TyperState.lenses.varBounds.modify(_.updated(id, s1.unifier.boundsOf(id) ++ caps.map(Type.CapRef(_, Nil))))(s1)
+      checked = caps.map(memberBound(resolved, t, _)).foldLeft(bounded)(requireBound(_, _))
+      candidates = only.fold(Members.candidates(checked, resolved, t.method))(
+        Members.qualified(checked, resolved, _, t.method)
+      )
+      if candidates.nonEmpty
+    yield chosen(checked, t, resolved, candidates)
 
   /** `p.m(args)`, a member of primitive `p` called by the type: `u8.max`, `u8.parse(s)`, or `Self.m(…)` in its block. */
   private def primitiveMember(s: TyperState, p: String, t: Trees.MemberCall)(using Context): (TyperState, Type) =
@@ -435,11 +468,12 @@ object Typer:
       Some(hint)
     )
 
-  /** A receiver's type in a message: a numeric literal not solved yet is not `?3`. */
+  /** A receiver's type in a message: a numeric literal not solved yet is not `?3`, but its default. */
   private def shown(s: TyperState, t: Type): String =
     t match
-      case Type.TypeVar(id) if s.unifier.numericVars(id) => "a numeric literal"
-      case _                                             => show(s, t)
+      case Type.TypeVar(id) if s.unifier.numericVars(id) =>
+        s.unifier.defaults.get(id).fold("a numeric literal")(show(s, _))
+      case _ => show(s, t)
 
   /** `T010`: `clone` on a concrete type that is not `Clone`; a data type has it only on request, and
     * with it only where its arguments have it. The hint names the type to declare it for: the type

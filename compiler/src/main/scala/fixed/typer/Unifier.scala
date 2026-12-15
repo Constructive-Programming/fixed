@@ -198,11 +198,12 @@ final case class Unifier(
         case Type.TypeVar(other) =>
           /** A literal meeting a bounded variable is checked here against the bounds, so that a
             * literal solved only by its default is checked too; a later solution of the literal is
-            * not checked again (below).
+            * not checked again (below). The bounds a member call gave a literal (Rule 5.7) are the
+            * call's own deferred check, so a literal meeting a literal adds none.
             */
-          val literal = (varBounds.contains(id) && defaults.contains(other)) ||
-            (varBounds.contains(other) && defaults.contains(id))
-          val checked = if literal then bound.oblige(t, Type.IsBound(boundsOf(id) ++ boundsOf(other))) else bound
+          def param(p: Int, lit: Int) = varBounds.contains(p) && !defaults.contains(p) && defaults.contains(lit)
+          val params = List(id -> other, other -> id).collect { case (p, lit) if param(p, lit) => p }
+          val checked = params.headOption.fold(bound)(p => bound.oblige(t, Type.IsBound(boundsOf(p))))
           Right(
             checked.copy(
               numericVars = if numericVars.contains(id) then numericVars.incl(other) else numericVars,

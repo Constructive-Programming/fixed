@@ -1,0 +1,28 @@
+// Members of a literal's default type on a literal not solved yet (spec/type_system.md Rule 5.7): the
+// call bounds the literal by `Float`; a later use still fixes it (`f32`), in either order, else `f64`.
+use std.io.Console
+
+fn takesF32(x: f32) -> f32 = x
+fn takesU8(x: u8) -> u8 = x
+
+fn main() -> () with Console =
+    let z = 2.0
+    Console.printLine(z.sqrt().show())
+    Console.printLine(z.isNaN().show())
+    Console.printLine(z.abs().show())
+    Console.printLine(2.0.sqrt().show())
+    Console.printLine((0.0 - 9.0).abs().show())
+    Console.printLine((1.0 + 2.0).sqrt().show())
+    let a = 2.0
+    Console.printLine(a.sqrt().show())
+    Console.printLine(takesF32(a).show())
+    let b = 2.0
+    Console.printLine(takesF32(b).show())
+    Console.printLine(b.sqrt().show())
+    let c = 2.0
+    Console.printLine(c.show())
+    Console.printLine(c.add(1.0).show())
+    Console.printLine(takesF32(c).show())
+    let n = 4
+    Console.printLine((n + 2.5).sqrt().show())
+    Console.printLine(Float.sqrt(2.0).show())

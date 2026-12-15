@@ -193,7 +193,7 @@ class ExcludedFormsSuite extends munit.FunSuite:
       diags(bad),
       List(
         (DiagCode.T002, bad.indexOf("\"five\""), "expected !, got String; a `-> !` body must not return"),
-        (DiagCode.T002, bad.indexOf("if c"), "expected !, got a numeric literal; a `-> !` body must not return")
+        (DiagCode.T002, bad.indexOf("if c"), "expected !, got i64; a `-> !` body must not return")
       )
     )
     val methods = "cap Boom:\n    fn boom -> ! = \"five\"\ncap B2:\n    fn b -> !\nu64 satisfies B2:\n    fn b = 3\n"

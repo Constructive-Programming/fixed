@@ -43,7 +43,9 @@ It has `<` and `>`, the IEEE ones (false where either side is NaN), and no
 `b.ordered()` gives a value of the subset without NaN and `-0.0`, which has
 `==`, `<=` and `compare` (Rule S4.9.g). A float also has `b.sqrt()`,
 `b.abs()` and `f64.pi`, as IEEE 754 gives them, with no effect (Rule
-S4.9.h). `Fail` is declared in
+S4.9.h). A float literal has them too: `let z = 2.0` then `z.sqrt()`
+is an `f64`, unless a later use makes `z` an `f32` ([`type_system.md`](../type_system.md)
+Rule 5.7). `Fail` is declared in
 the prelude. `fail` returns `!`, so the clause gives the value of the
 whole `handle`. An effect that is not handled before `main` is a
 compile error. The runtime handles a few effects at `main` itself,

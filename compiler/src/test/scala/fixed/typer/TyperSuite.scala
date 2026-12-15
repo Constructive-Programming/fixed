@@ -300,7 +300,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val code = "fn f() -> u64 = 3.concat(4)\n"
     assertEquals(
       typedUnit(code).diags.map(d => (d.code, d.span.start, d.message)),
-      List((DiagCode.T001, code.indexOf("3.concat"), "not found: member concat of a numeric literal"))
+      List((DiagCode.T001, code.indexOf("3.concat"), "not found: member concat of i64"))
     )
 
   test("M5: handle binds operation parameters; resume takes the operation's result"):

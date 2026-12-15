@@ -95,3 +95,41 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
     assert(ambiguous.head.message.contains("Float.abs, Mag.abs"), ambiguous)
     assert(ambiguous.head.suggestion.exists(h => h.contains("Mag.abs(x, …)") && h.contains("rename")), ambiguous)
     assertEquals(diags(mag + "fn f(n: f64) -> f64 = Mag.abs(n)\nfn g(n: f64) -> f64 = Float.abs(n) + twice(n)\n"), Nil)
+
+  test(
+    "Rule 5.7: a member of a literal's default type bounds the literal; a later use still fixes it, else the default"
+  ):
+    val takes = "fn takesF32(x: f32) -> f32 = x\nfn takesU8(x: u8) -> u8 = x\nfn takesF64(x: f64) -> f64 = x\n"
+    val members = "fn a() -> bool =\n    let z = 2.0\n    let _ = z.sqrt().abs() + 2.0.sqrt() + (0.0 - 9.0).abs()\n" +
+      "    z.isNaN()\nfn b() -> f64 = (1.0 + 2.0).sqrt()\nfn c() -> f32 = (2.0 is f32).sqrt()\n"
+    assertEquals(diags(takes + members), Nil, "modes/literal_members runs them")
+    val orders = "fn d() -> f32 =\n    let z = 2.0\n    let r = z.sqrt()\n    let _ = takesF32(z)\n    r\n" +
+      "fn e() -> f32 =\n    let z = 2.0\n    let _ = takesF32(z)\n    z.sqrt()\n" +
+      "fn g() -> f32 =\n    let z = 2.0\n    let _ = z.show()\n    let _ = z.add(1.0)\n    takesF32(z)\n" +
+      "fn h() -> f64 =\n    let n = 4\n    (n + 2.5).sqrt()\n"
+    assertEquals(diags(takes + orders), Nil, "the call and the use fix f32 in either order")
+    val twice = "cap Twice:\n    fn twice -> Self\ni64 satisfies Twice:\n    fn twice -> i64 = self\n"
+    val refused = "fn i() -> u8 =\n    let n = 4\n    let _ = n.twice()\n    takesU8(n)\n" +
+      "fn j() -> f64 =\n    let m = 4\n    let _ = m.twice()\n    takesF64(m)\n" +
+      "fn k() -> i64 = 4.sqrt()\nfn l() -> u8 = takesU8(2.0.sqrt())\nfn m() -> u8 =\n    let w = 300\n    takesU8(w)\n"
+    val code = takes + twice + refused
+    assertEquals(
+      typedUnit(code).diags.map(d => (d.code, code.take(d.span.start).count(_ == '\n') + 1, d.message)).sortBy(_._2),
+      List(
+        (DiagCode.T010, 10, "u8 does not satisfy Twice"),
+        (DiagCode.T010, 14, "f64 does not satisfy Twice"),
+        (DiagCode.T001, 16, "not found: member sqrt of i64"),
+        (DiagCode.T002, 17, "expected u8, got f64"),
+        (DiagCode.T023, 19, "300 is out of the range of u8 (0 to 255)")
+      )
+    )
+    val mag = "cap Mag:\n    fn abs -> Self\nf64 satisfies Mag:\n    fn abs -> f64 = self\n"
+    assertEquals(typedUnit(mag + "fn f() -> f64 = 2.0.abs()\n").diags.map(_.code), List(DiagCode.E067), "as on f64")
+    val once = twice + "fn f() -> f64 =\n    let n = 4\n    let _ = n.twice()\n    n + 2.5\n"
+    assertEquals(diags(once), List((DiagCode.T010, 7)), "one T010, at the call")
+    val conv = "cap Conv of A:\n    fn conv -> A\ni64 satisfies Conv of u8:\n    fn conv -> u8 = 1\n" +
+      "fn f() -> u8 =\n    let n = 4\n    n.conv()\n"
+    assertEquals(typedUnit(conv).diags.map(_.code), List(DiagCode.T001), "a capability with arguments is not reached")
+    val qualified = "fn f() -> f64 = Float.sqrt(2.0)\nfn g() -> f32 =\n    let z = 2.0\n    let r = Float.abs(z)\n" +
+      "    let _ = takesF32(z)\n    r\n"
+    assertEquals(diags(takes + qualified), Nil, "the qualified form too")

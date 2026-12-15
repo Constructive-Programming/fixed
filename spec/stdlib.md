@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.3.11
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-14
+**Last revised:** 2026-12-15
+
+**Changes from v0.3.10, twenty-sixth part.** Rule S4.9.f: a member of `Float` on a float literal whose type is not yet known (`(1.5).isNaN()`, `z.sqrt()` with `let z = 2.0`) is found, and bounds the literal by `Float` (`spec/type_system.md` Rule 5.7); before, it was not found (coordinator's queue, item 51).
 
 **Changes from v0.3.10, twenty-fifth part.** Rule S4.9.h (owner's decision of 2026-12-01, evening, items 18 and 19; the coordinator's queue, item 50): `x.sqrt()`, `x.abs()` and `f64.pi` (and `f32`'s) are required members of `Float`, as IEEE 754 gives them, with no effect; the examples' `builtin.sqrt`, `builtin.abs` and `builtin.pi` become these. A program's `satisfies Float` without them is `T010`, and a program's own member of one of these names on a float makes the call `E067`.
 
@@ -510,7 +512,7 @@ warning[W112]: f64 satisfies Eq in the whole program, not only where this block 
 - A block that reaches `Substitutive` (`f64 satisfies Substitutive` beside such an `Eq`) is `E109` in place of `W112`, the block being refused *(author's choice, kept by the coordinator 2026-12-03)*: the prelude's operations read a float's structure (`1.0 / -0.0` and `1.0 / 0.0` differ, though `-0.0 ieeeEq 0.0`) and none carries the prop of its substitution that Rule S4.7.b asks of a reader. Without an `Eq` it is `T010` (`missing eq`).
 - *The operators are the members' short form* (owner's decision of 2026-12-01, evening, item 11, "A"): once a satisfaction of the program gives the float `Eq`, `==` and `!=` on values of that type are legal and run its `eq`; once one gives it `PartialOrd`, `<=` and `>=` are legal and run its `le`. The rule is the same in every position: operands that are variables, literals, results of calls or fields, in a function's body, in `main`, in a prop's body and in a `match` guard; and the satisfaction is seen in the whole program, so an operator in a function above the block is legal too (`modes/primitive_operators`). In a prop, `a == b` on such a float is the program's `eq`, which the prover does not model: the prop is `open`, never proved as the equality of reals. A float literal pattern stays `E098` (Rule S4.9.g): a program's `Eq` does not widen the subset rule. A comparison of floats in a prop, by any operator, is outside the prover's fragment, whatever runs it.
 
-A member on a float literal whose type is not yet known (`(1.5).isNaN()`) is not found: the literal has `Numeric`'s members until its type is solved *(a limit of the typer)*.
+A member on a float literal whose type is not yet known (`(1.5).isNaN()`) is found through `Float`, which then bounds the literal: a later use may still make it `f32`, and otherwise it is `f64` (`spec/type_system.md` Rule 5.7).
 
 **Rule S4.9.g (The subset with `Eq` and `Ord`).** The subset of `f32` and `f64` that has `Eq` excludes NaN and negative zero and keeps the infinities (owner's decision of 2026-11-27, "Equality", item 2). On it the IEEE comparisons are exact and total, so the laws of §4.8 hold and substitution holds. It is the prelude's data type `Ordered`, whose satisfactions of `Eq`, `PartialOrd` and `Ord` are the IEEE comparisons:
 

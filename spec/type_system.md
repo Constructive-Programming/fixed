@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.5.19
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
-**Last revised:** 2026-12-14
+**Last revised:** 2026-12-15
+
+**Changes from v0.5.18, twenty-seventh part.** Rule 5.7: a member call on a literal whose type is not yet solved looks the member up in the capabilities of the literal's default type; each that declares it becomes a bound of the literal, which a later use may still solve and the default otherwise solves. So `let z = 2.0` followed by `z.sqrt()` is typed, and `takesF32(z)` after it or before it makes `z` an `f32`; before, the call was `T001` ("member sqrt of a numeric literal"), and now a member that the default type lacks is `T001` naming it ("member sqrt of i64") (coordinator's queue, item 51).
 
 **Changes from v0.5.18, twenty-sixth part.** Rule 7.4.h: a static member called on a primitive type's name (`f64.pi`, `u64.parse(s)`) is an edge to that type's member, the compiler's or a program's replacement of it; before, it reached every body of a member of that name, so a `satisfies` block whose static `pi` or `parse` called the primitive's (`Self.fn pi -> Fx = Fx.Fx(f64.pi)`) was `T027` (coordinator's queue, item 50).
 
@@ -445,12 +447,13 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 ### 5.7 Numeric literal polymorphism (resolves Q10)
 
-`INT_LITERAL` carries the polymorphic type `is Numeric`. `FLOAT_LITERAL` likewise (further constrainable to a floating-point sub-cap if/when the standard library declares one).
+`INT_LITERAL` carries the polymorphic type `is Numeric`. `FLOAT_LITERAL` likewise, further constrainable to the floating-point sub-cap the standard library declares, `Float` (`spec/stdlib.md` Rule S4.9.f), by a member call (3 below).
 
 The typer resolves the concrete representation from context:
 
 1. The expected type at the literal's position (function parameter, return position, an ascription `e is T` (Rule 5.11), the element type of a list literal (Rule 5.10), comparison operand).
 2. Operand-unification: in `a + 1`, `1` resolves to whatever `a`'s type is.
+3. A member call on the literal (`z.sqrt()` with `let z = 2.0`, `2.0.sqrt()`, or qualified, `Float.sqrt(z)`, Rule 6.2.e), where the member is not `Numeric`'s: the member is looked up in the capabilities of the literal's default type (below), and each one that declares it becomes a bound of the literal (`Float` for `sqrt`; this is the floating-point sub-cap above). A capability that takes arguments is not looked up so *(a limit of the typer)*: its member on a literal not yet solved is `T001`. The call does not fix the type: a later use still may, in either order, so `z.sqrt()` with `takesF32(z)` makes `z` an `f32`; with nothing to fix it the default applies, which has the bound. A type a later use fixes that lacks the bound is `T010` at the call (`u8 does not satisfy …`). A member that the default type lacks is `T001` naming the default: `4.sqrt()` is "not found: member sqrt of i64".
 
 If still unresolved, **defaults** apply:
 

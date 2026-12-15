@@ -259,6 +259,10 @@ object Members:
     if own.nonEmpty || abstractType(s, resolved) then own
     else capMember(s, fallback.map(Type.CapRef(_, Nil)), resolved, name)
 
+  /** The capabilities of `t` that declare instance member `name`, themselves or through `extends`. */
+  def declaring(s: TyperState, t: Type, name: String): List[SymbolId] =
+    capabilities(s, t).collect { case Type.CapRef(id, _) if s.members.lookup(id, SymKind.Method, name).nonEmpty => id }
+
   /** The merge items a receiver of type `resolved` has through its bound (`spec/type_system.md` Rule 6.2.g). */
   def mergesOn(s: TyperState, resolved: Type): Merges.Items =
     Merges.items(s, capabilities(s, resolved))
