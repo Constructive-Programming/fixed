@@ -170,6 +170,32 @@ static fx_header *reclaim(fx_header *h) {
 
 extern "C" void *fx_reuse_excl(fx_header *h) { return reclaim(h); }
 
+/* Fields moved out of a cell taken apart (Rule PR6.1.a), as `fixed_rt.c` does them. */
+static void drop_children_but(fx_header *h, u32 moved) {
+    for (u32 refs = h->refs & ~moved; refs; refs &= refs - 1) fx_drop(slot_at(h, __builtin_ctz(refs)));
+}
+
+extern "C" void fx_dup(fx_header *h);
+
+static void dup_moved(fx_header *h, u32 moved) {
+    for (u32 refs = h->refs & moved; refs; refs &= refs - 1) fx_dup(slot_at(h, __builtin_ctz(refs)));
+}
+
+static fx_header *reclaim_but(fx_header *h, u32 moved) {
+    drop_children_but(h, moved);
+    h->refs = 0;
+    return h;
+}
+
+extern "C" void *fx_reuse_excl_moved(fx_header *h, u32 moved) { return reclaim_but(h, moved); }
+
+extern "C" void *fx_reuse_moved(fx_header *h, u32 moved) {
+    if (h->rc == 1) return reclaim_but(h, moved);
+    dup_moved(h, moved);
+    fx_drop(h);
+    return 0;
+}
+
 extern "C" void *fx_reuse(fx_header *h) {
     if (h->rc == 1) return reclaim(h);
     fx_drop(h);
@@ -237,6 +263,17 @@ static void free_cell(fx_header *h) {
 
 extern "C" void fx_drop(fx_header *h) {
     if (h && release(h)) free_cell(h);
+}
+
+/* The end of a cell taken apart (Rule PR6.1.a), as `fixed_rt.c`'s `fx_drop_moved`. */
+extern "C" void fx_drop_moved(fx_header *h, u32 moved) {
+    if (h->rc == 1) {
+        drop_children_but(h, moved);
+        block_free(h);
+        return;
+    }
+    dup_moved(h, moved);
+    fx_drop(h);
 }
 
 /* ---- the data stack (Rules MM6.1, MM6.2), chunks from the arena ---- */

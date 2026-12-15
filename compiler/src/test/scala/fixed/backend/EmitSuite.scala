@@ -109,8 +109,10 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * step counts the list's cells and the closure. `closures`: per value and function, a `dup` of
     * the function called, which its code drops. `inversions`: the rest `para` hands its step is
     * owned, so the fold over it counts each cell, 5,000 × 4,999 / 2 of the `dup`s. `bintrees`: the
-    * first fold borrows the tree; the second, its last use, owns it: a `dup` of each child of each
-    * of the 2^20 − 1 nodes. `borrow_excl`: `bumpSecond(build(1))` inlines both readers into `main`
+    * first fold borrows the tree; the second, its last use, owns it and frees each node with both
+    * children moved out (Rule PR6.1.a), so nothing is counted. Since that rule and Rule PR3.2.a,
+    * no `dup` or `drop` of a static or frame cell, or of a field moved out of a cell taken apart, is
+    * counted. `borrow_excl`: `bumpSecond(build(1))` inlines both readers into `main`
     * and builds of the list only its last cell, the first two being only read ([[ScalarReplace]]).
     * `borrow_deep`: its two `Chain`s of 500,000 come from `unfold`, whose
     * layers are frame cells by default ([[Steps]]) and dropped on the heap with `--no-specialise`:
@@ -119,15 +121,16 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `drop` fewer per line of input than with `--no-specialise`.
     */
   private val traffic = Map(
-    "borrow_loops" -> ((34L, 79L), (34L, 79L)),
-    "borrow_excl" -> ((46L, 86L), (46L, 86L)),
-    "borrow_deep" -> ((1500003L, 5498513L), (1500003L, 6498515L)),
-    "generic_sum" -> ((0L, 20819L), (16000801L, 16041624L)),
-    "rbset" -> ((17473116L, 20571104L), (17473116L, 20571105L)),
-    "bintrees" -> ((2097150L, 4194313L), (2097150L, 4194314L)),
-    "closures" -> ((3200016L, 3400074L), (3200016L, 3400076L)),
-    "inversions" -> ((12517500L, 12532509L), (12517500L, 12537511L)),
-    "known_steps" -> ((58L, 126L), (58L, 126L))
+    "borrow_loops" -> ((23L, 57L), (23L, 57L)),
+    "borrow_excl" -> ((18L, 31L), (18L, 31L)),
+    "borrow_deep" -> ((4L, 1499012L), (4L, 1499012L)),
+    "generic_sum" -> ((0L, 20411L), (16000001L, 16020814L)),
+    "rbset" -> ((4603985L, 7301970L), (4603985L, 7301971L)),
+    "bintrees" -> ((0L, 5L), (0L, 6L)),
+    "closures" -> ((3200000L, 3200036L), (3200016L, 3200054L)),
+    "inversions" -> ((12497500L, 12502503L), (12497500L, 12502504L)),
+    "known_steps" -> ((21L, 53L), (23L, 55L)),
+    "fip_moves" -> ((6L, 20L), (6L, 20L))
   )
 
   /** Allocations of each benchmark in every mode, heap and frame cells ([[placed]]) together, a
@@ -626,7 +629,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val (kept, keptPlain) = (unfused, Mode.NoSpecialise.copy(fusion = false))
     val (default, plain) = (ir("map_reuse", src, kept), ir("map_reuse", src, keptPlain))
     List(default, plain).foreach(code =>
-      assert(code.contains("call ptr @fx_reuse(") && !code.contains("fx_reuse_excl("), code)
+      assert(code.contains("call ptr @fx_reuse_moved(") && !code.contains("fx_reuse_excl"), code)
     )
 
     /** Two loops of four cells each, `unfold` and `map`, each building its list in order (F6). `map`

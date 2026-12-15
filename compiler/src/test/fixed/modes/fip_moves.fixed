@@ -1,0 +1,71 @@
+// A cell a `match` takes apart and then reuses or frees moves its fields out where it is uniquely
+// held, and duplicates them where it is shared (spec/memory_management.md Rule PR6.1.a); a static
+// value takes no count operation (Rule PR3.2.a). EmitSuite pins this program's `dup`s and `drop`s.
+use std.io.Console
+
+data L:
+    E
+    C(h: u64, t: L)
+
+data T:
+    Lf
+    Nd(l: T, v: u64, r: T)
+
+data P:
+    P(a: u64, b: u64)
+
+fn first(xs: L) -> u64 =
+    match xs:
+        L.C(h, _) => h
+        L.E => 0
+
+fip fn bump(xs: L) -> L with Overflow =
+    match xs:
+        L.C(h, t) => L.C(h + 1, t)
+        L.E => L.E
+
+fn pass(xs: L) -> L with Overflow = bump(xs)
+
+fip fn outer(xs: L) -> L with Overflow = pass(xs)
+
+fip fn total(t: T) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)
+
+fip fn once(h: u64) -> u64 with Overflow =
+    let p = P.P(h, h)
+    p.a + p.b
+
+fn rest(xs: L) -> L =
+    match xs:
+        L.C(_, t) => t
+        L.E => L.E
+
+fn sum(xs: L) -> u64 with Overflow =
+    match xs:
+        L.C(h, t) => h + sum(t)
+        L.E => 0
+
+// The scrutinee is used again after the `match`: shared there, so the field is duplicated.
+fn again(xs: L) -> u64 with Overflow =
+    let a = match xs:
+        L.C(_, t) => sum(t)
+        L.E => 0
+    a + sum(xs)
+
+// A list held twice and taken apart by both holders: the first finds it shared.
+fn both(xs: L) -> u64 with Overflow = sum(xs) + sum(xs)
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(first(bump(L.C(1, L.E))).show())
+    Console.printLine(first(outer(L.C(1, L.E))).show())
+    Console.printLine(total(T.Nd(T.Nd(T.Lf, 1, T.Lf), 2, T.Nd(T.Lf, 3, T.Lf))).show())
+    Console.printLine(once(1).show())
+    let ys = L.C(1, L.C(2, L.C(3, L.E)))
+    let zs = rest(ys)
+    Console.printLine(sum(zs).show())
+    Console.printLine(sum(rest(ys)).show())
+    Console.printLine(first(bump(ys)).show())
+    Console.printLine(sum(ys).show())
+    Console.printLine(again(ys).show())
+    let ws = L.C(4, L.C(5, L.E))
+    Console.printLine(both(ws).show())
+    Console.printLine(sum(ws).show())

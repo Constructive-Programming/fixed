@@ -27,8 +27,19 @@ object Rc:
   def apply(fn: Fn, borrowed: String => Set[Int] = _ => Set.empty, frame: Set[String] = Set.empty): Fn =
     val lent = fn.params.zipWithIndex.collect { case (p, i) if p.ctype.counted && borrowed(fn.name)(i) => p }.toSet
     val owned = fn.params.filter(p => p.ctype.counted && !frame(p.name)).toSet -- lent
-    val counted = Walk(borrowed, lentFields(fn.body, lent), frame).go(fn.body, owned)
-    fn.copy(body = tokens(counted, Iterator.from(1)))
+    val uncounted = frame ++ statics(fn.body)
+    val counted = Walk(borrowed, lentFields(fn.body, lent), uncounted).go(fn.body, owned)
+    fn.copy(body = moved(tokens(counted, Iterator.from(1)), Set.empty, Map.empty))
+
+  /** The variables bound to a static object, a nullary variant or a closure with no captures
+    * (Rule PR3.2.a): no count operation, as their count never changes. A reference, not a slot,
+    * whose `dup` and `drop` go through the witness, and not a cell some `Reuse` names.
+    */
+  private def statics(e: Expr): Set[String] =
+    val cells = Core.lets(e).collect { case (_, Rhs.Reuse(c: Var, _, _, _)) => c.name }.toSet
+    Core.lets(e).collect {
+      case (x, Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _)) if x.ctype == CType.Boxed && !cells(x.name) => x.name
+    }.toSet
 
   /** `lent` and the counted fields read from them, transitively: the caller keeps the borrowed
     * value, and so each part of it, alive for the whole call, and nothing here mutates it (a
@@ -67,6 +78,50 @@ object Rc:
       case Dup(v, rest)      => Dup(v, tokens(rest, ids))
       case Let(x, rhs, body) => Let(x, rhs.mapBranches(tokens(_, ids)), tokens(body, ids))
       case Ret(_)            => e
+
+  /** Fields moved out of a cell taken apart (Rule PR6.1.a): a field read `f` of cell `x` whose `dup`
+    * is followed by `x`'s end (its `drop`, or the reuse token taken from it) before any use of `f`
+    * loses that `dup`, and the end names `f`'s slot in a mask: `fx_drop_moved`,
+    * `fx_reuse_excl_moved` or `fx_reuse_moved`. Where `x` is uniquely held at run time (its count
+    * 1, which `fx_reuse_excl`'s exclusivity guarantees), the masked children pass to the fields
+    * and the others are released with the cell; where it is shared, a static or a frame cell, each
+    * masked child is duplicated and the cell released, as before. A `drop` of a cell a `Switch`
+    * took apart (`apart`) is `fx_drop_moved` with what it moved, possibly nothing, so that the cell
+    * is freed, not counted. References only: a slot's `dup` goes through its witness.
+    */
+  private def moved(e: Expr, apart: Set[Var], read: Map[Var, Map[Int, Var]]): Expr =
+    def ended(x: Var, end: Var, take: String, rest: Expr) =
+      val mask = Atom.IntC(read.getOrElse(x, Map.empty).keys.map(BigInt(1) << _).sum, CType.Int(32, false))
+      Let(end, Rhs.Call(take, List(x, mask), runtime = true), moved(rest, apart, read - x))
+    e match
+      case Let(f, rhs @ Rhs.Field(x: Var, slot), Dup(g, body))
+          if g == f && reference(f) && reference(x) && !read.get(x).exists(_.contains(slot)) && endsFirst(body, x, f) =>
+        Let(f, rhs, moved(body, apart, read.updated(x, read.getOrElse(x, Map.empty).updated(slot, f))))
+      case Drop(x, rest) if reference(x) && (apart(x) || read.contains(x)) =>
+        ended(x, Var(s"${x.name}.free", CType.Unit), "fx_drop_moved", rest)
+      case Let(tok, Rhs.Call(take @ ("fx_reuse_excl" | "fx_reuse"), List(x: Var), true), rest) if read.contains(x) =>
+        ended(x, tok, s"${take}_moved", rest)
+      case Let(x, Rhs.Switch(s: Var, cases), body) =>
+        Let(x, Rhs.Switch(s, cases.map((tag, c) => tag -> moved(c, apart + s, read))), moved(body, apart, read))
+      case Let(x, rhs, body) => Let(x, rhs.mapBranches(moved(_, apart, read)), moved(body, apart, read))
+      case Dup(v, rest)      => Dup(v, moved(rest, apart, read))
+      case Drop(v, rest)     => Drop(v, moved(rest, apart, read))
+      case Ret(_)            => e
+
+  private def reference(v: Var): Boolean = v.ctype == CType.Boxed
+
+  /** Whether the end of cell `x` (its `drop` or reuse token) comes on `e`'s straight path before
+    * any use of `f` and before any branch.
+    */
+  @annotation.tailrec
+  private def endsFirst(e: Expr, x: Var, f: Var): Boolean =
+    e match
+      case Drop(v, _) if v == x                                                       => true
+      case Let(_, Rhs.Call("fx_reuse_excl" | "fx_reuse", List(v), true), _) if v == x => true
+      case Let(_, rhs, b) => Core.branches(rhs).isEmpty && !Core.atoms(rhs).contains(f) && endsFirst(b, x, f)
+      case Dup(v, b)      => v != f && endsFirst(b, x, f)
+      case Drop(v, b)     => v != f && endsFirst(b, x, f)
+      case Ret(_)         => false
 
   /** The `unconditional` flags of the `Reuse`s of cell `v` in `e`. */
   private def reuses(e: Expr, v: Var): List[Boolean] =

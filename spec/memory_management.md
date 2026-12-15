@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.9
+**Status:** Draft v0.5.10
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-11-25
+**Last revised:** 2026-12-15
+
+**Changes from v0.5.9.** The first step of the owner's decision "E17. A" (2026-12-08; the coordinator's queue, item 47): Rule PR6.1.a, a cell a `match` takes apart and then reuses or frees moves its fields out where it is uniquely held at run time, and duplicates them only where it is shared; Rule PR3.2.a, a static value takes no count operation. Both hold in every function. The check that refuses the count operations left in a `fip fn` (Rule MM18.1(2) at every type) is the second step, not yet built.
 
 **Changes from v0.5.8.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: §20.3 has two core builds (package compile, application link) and the falsifier build of `fixed falsify`; the runners `fixed test` and `fixed bench` fill the profile file; the status `tested` is retired.
 
@@ -400,6 +402,8 @@ The v0.1 rules that tied stack allocation to quantity 1 and a size budget, and R
 
 `dup` and `drop` are emitted by the compiler (§10); they are not user-visible. Where the class is unknown they are witness calls (§7.3).
 
+**Rule PR3.2.a (Static values take no count operation).** A value the compiler knows to be a `Static` cell, a nullary variant or a closure with no captures, takes no `dup` and no `drop`: its count never changes. A value that is static only at run time (a parameter that holds a nullary variant) reaches `dup` and `drop`, which leave the sentinel alone and perform no count operation; the runtime's counters (`FIXED_RT_STATS`) count only operations that change a count.
+
 ### 8.3 Last-use semantics (Rule PR3.3)
 
 For every binding `x` introduced at program point P, the compiler emits exactly the `dup` / `drop` pairs needed to balance count changes between P and the end of `x`'s lifetime. The owning scope is responsible for dropping; passing `x` to an owned parameter transfers the drop obligation.
@@ -526,6 +530,13 @@ match list:
     List.Nil => List.Nil
 ```
 
+**Rule PR6.1.a (Fields moved out of a cell taken apart).** A field that a `match` reads out of the cell it takes apart, and that is not used before the cell's end (its `drop`, or the reuse token taken from it), is moved, not duplicated: the code takes no `dup` of it, and the cell's end names the slots moved. What the end does depends on the cell's count at run time:
+
+- count 1 (uniquely held; for an exclusively owned cell this is proved, Rule PR6.3): the moved references pass to the fields read, the cell's other counted children are released, and the cell is freed, or its memory becomes the reuse token. The free of a cell taken apart is not a count operation.
+- any other count (a shared `Heap` cell, a `Static` or a `Frame` cell): each moved reference is duplicated, as without the move, and the cell is released (its count decremented, or left alone where it has none).
+
+So `match list: List.Cons(h, t) => List.Cons(transform(h), recur(t))` takes no `dup` of `t` and no `drop` of it with the cell where `list` is uniquely held, and the same two operations as before where it is shared. A cell taken apart whose fields are not read (`List.Cons(h, _) => h`) ends the same way with nothing moved. The rule holds in every function, `fip` or not. A field of parameter type, whose `dup` goes through its witness, is not moved.
+
 For an exclusively owned `x`, `drop_to_reuse` returns the memory unconditionally. For a shared `Heap` `x`, it returns the memory if `rc == 1` and otherwise decrements and returns a null token, so the constructor allocates fresh. This dynamic path is Koka's technique; it catches values that were shared but whose other owners have died by the time of the reuse, which no static analysis can see in general.
 
 ### 11.2 Reuse fingerprints (Rule PR6.2)
@@ -565,7 +576,7 @@ Reuse can keep memory alive longer than Perceus would without it (Lorenzen and L
 
 ### 11.6 Cross-case reuse
 
-A match case may reuse the matched value's memory iff its body constructs a value of a matching fingerprint, subject to §11.4. Otherwise the matched value is dropped at case entry.
+A match case may reuse the matched value's memory iff its body constructs a value of a matching fingerprint, subject to §11.4. Otherwise the matched value is dropped at case entry. In both cases the fields the case reads are moved out of it (Rule PR6.1.a).
 
 ## 12. Drop specialization
 

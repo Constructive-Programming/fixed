@@ -249,6 +249,7 @@ void *fx_alloc(uint32_t tag, uint32_t refs, int64_t payload) {
 }
 
 void fx_drop(fx_header *h);
+void fx_dup(fx_header *h);
 
 /* The reference in payload slot `i`: every slot is 8 bytes wide, whatever the target's pointer
    size (Rule CM3.3), so the walk cannot index the payload as an array of pointers; the slot's 64
@@ -278,6 +279,39 @@ static fx_header *reclaim(fx_header *h) {
     return h;
 }
 
+/* Fields moved out of a cell taken apart (spec/memory_management.md Rule PR6.1.a): `moved` marks
+   the payload slots whose references the code read without duplicating them. */
+static void drop_children_but(fx_header *h, uint32_t moved) {
+    for (uint32_t refs = h->refs & ~moved; refs; refs &= refs - 1) fx_drop(slot_at(h, __builtin_ctz(refs)));
+}
+
+/* The cell is shared after all (or static, or a frame cell): the moved references are duplicated,
+   as the code would have done, and the cell keeps its own. */
+static void dup_moved(fx_header *h, uint32_t moved) {
+    for (uint32_t refs = h->refs & moved; refs; refs &= refs - 1) fx_dup(slot_at(h, __builtin_ctz(refs)));
+}
+
+static fx_header *reclaim_but(fx_header *h, uint32_t moved) {
+    drop_children_but(h, moved);
+    h->refs = 0;
+    return h;
+}
+
+/* The end of a cell taken apart: freed with its other children where it is uniquely held (a free,
+   not a count operation); else the moved references are duplicated and the cell released. */
+void fx_drop_moved(fx_header *h, uint32_t moved) {
+    check_filled(h);
+    check_live(h);
+    if (h->rc == 1) {
+        drop_children_but(h, moved);
+        block_free(h);
+        STAT(n_free++);
+        return;
+    }
+    dup_moved(h, moved);
+    fx_drop(h);
+}
+
 /* Exclusively owned: no test. FX_CHECK_EXCL (test builds) verifies the claim. */
 void *fx_reuse_excl(fx_header *h) {
     check_filled(h);
@@ -287,6 +321,32 @@ void *fx_reuse_excl(fx_header *h) {
 #endif
     STAT(n_reuse_excl++);
     return reclaim(h);
+}
+
+/* `fx_reuse_excl` of a cell whose `moved` references the code took over. */
+void *fx_reuse_excl_moved(fx_header *h, uint32_t moved) {
+    check_filled(h);
+    check_live(h);
+#ifdef FX_CHECK_EXCL
+    if (h->rc != 1) fx_die("internal error: reused a cell that is not exclusively owned", 103);
+#endif
+    STAT(n_reuse_excl++);
+    return reclaim_but(h, moved);
+}
+
+/* `fx_reuse` of a cell whose `moved` references the code took over: where the test fails, they are
+   duplicated before the cell is released. */
+void *fx_reuse_moved(fx_header *h, uint32_t moved) {
+    check_filled(h);
+    check_live(h);
+    if (h->rc == 1) {
+        STAT(n_test_pass++);
+        return reclaim_but(h, moved);
+    }
+    STAT(n_test_fail++);
+    dup_moved(h, moved);
+    fx_drop(h);
+    return NULL;
 }
 
 /* Shared: Koka's path. Reuse when the count says no one else holds it; else release our share. */
@@ -316,8 +376,10 @@ void fx_dup(fx_header *h) {
     if (!h) return; /* the zero result of an aborted call */
     check_filled(h);
     check_live(h);
-    STAT(n_dup++);
-    if (h->rc > 0) h->rc++;
+    if (h->rc > 0) {
+        STAT(n_dup++); /* a static or frame cell's count does not change: no count operation */
+        h->rc++;
+    }
 }
 
 /* `clone` of a cell (spec/memory_management.md Rule MM5.5.a): the cell itself, consumed and
@@ -335,8 +397,9 @@ void *fx_clone(void *p) {
    negative count is left alone, so it is never the last. */
 static inline bool release(fx_header *h) {
     check_live(h);
+    if (h->rc < 0) return false; /* static or frame: no count operation */
     STAT(n_drop++);
-    return h->rc >= 0 && --h->rc == 0;
+    return --h->rc == 0;
 }
 
 /* Cells whose count reached zero, waiting for free_cell, linked through their dead count words.

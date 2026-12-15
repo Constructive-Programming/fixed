@@ -44,6 +44,11 @@ What is measured:
 - Allocations, reuses, `dup`s, `drop`s and witness calls: from a build
   with `--stats`, run once. Since 2026-11-25 a witness call is counted
   only for a reference: an immediate's `dup` and `drop` are not called.
+  Since 2026-12-15 a `dup` or `drop` that reaches a static or frame
+  cell, whose count it does not change, is not counted, and a cell a
+  `match` took apart is freed with its fields moved out of it, which
+  counts a free and no `dup` or `drop` (`memory_management.md` Rules
+  PR3.2.a, PR6.1.a).
 
 Headline, default mode: the cycles of the Fixed program over the
 cycles of the C program.
