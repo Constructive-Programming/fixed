@@ -2636,6 +2636,16 @@ Examples 09 and 10 use the members in place of `builtin.sqrt`, `builtin.abs` and
 
 Found and left open (a fault against `spec/type_system.md` Rule 5.7, older than this change): a member call on a value bound to a bare literal does not apply the default type, so `let z = 2.0` followed by `z.sqrt()` or `z.isNaN()` is `T001` ("member … of a numeric literal"); `let z = 2.0 is f64` works. Queued as item 51.
 
+### Built (2026-12-15, commit `acce33f`): a member call on a literal whose type is still open
+
+A fault against `spec/type_system.md` Rule 5.7, fixed on the coordinator's ruling (no program that compiled is refused). `let z = 2.0` leaves `z` an open numeric variable with the default `f64`, which a later use may still fix (`takesF32(z)` makes it `f32`). Member lookup on that variable offered `Numeric`'s members only, so `z.sqrt()`, `z.isNaN()` and `2.0.sqrt()` were `T001` ("member … of a numeric literal").
+
+Ruled: the member call *bounds* the literal and does not fix it. The member is looked up in the capabilities of the default type (`f64` or `i64`); the capability that declares it becomes a bound of the variable and the call is typed through it. A later use still fixes the type, in either order of the statements, and with nothing to fix it the default applies and satisfies the bound. Rule 5.7 said as much already (a float literal is "constrainable to a floating-point sub-cap"); it now names `Float` and has the member call as its item 3. The choice not taken: to apply the default at the member call, which would make `z.sqrt()` before `takesF32(z)` an error and the same two lines in the other order valid.
+
+One mechanism serves floats and integers (`Typer.literalMember`, `Members.declaring`), so a program's own capability on `i64` is reached too (`let n = 4; n.twice()`). A later use that gives the literal a type without the capability is `T010` at the member call ("u16 does not satisfy Twice"). `T001` now names the default type ("member sqrt of i64"). The qualified form `Float.sqrt(z)` works the same way. Limit, marked in the code and stated in the spec: a capability with type arguments is not looked up this way; its member stays `T001`.
+
+Verified by the coordinator: own program (a program's `Twice` on `i64` and `u8` with different bodies, the literal later made `u8` runs `u8`'s body; `sqrt` before and after `takesF32`; a lambda over a list literal; a literal through a generic `id`) prints the same twelve lines in both modes; the four refusals (`T010`, `T001` at `u16` and at `i64`, `T002` for a float literal at `u8`) are reported; `sbt check test docs/tlSite` 1123 tests, 1109 pass, 0 fail, 14 skipped; CodeScene 10 on the six touched Scala sources.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
