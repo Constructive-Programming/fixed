@@ -94,5 +94,70 @@ object FipCheck:
         }
     heap ++ rc ++ witnessed ++ scratch ++ strict
 
+  /** The count operations left in the reference-counted code `fns` of each `fip fn` and of every
+    * function it reaches (Rule MM18.1(2), the owner's decision "E17. A"): a `dup` or `drop` of a
+    * reference, and the end of a cell a `match` took apart that releases a counted field it did not
+    * move ([[Rc]]'s `fx_drop_moved` and reuse tokens). The free of that cell is allowed; a static
+    * value takes none. A `dup` or `drop` through a witness is [[violations]]'.
+    */
+  def counts(a: Analysed, fns: List[Fn]): List[Diagnostic] =
+    val byName = fns.map(f => f.name -> f).toMap
+    a.fips.toList.sortBy(_._1).flatMap { (fip, _) =>
+      val reached = Core.reach(Set(fip), byName).toList.sorted.flatMap(byName.get)
+      Counted(a, fip, fip).erased(byName.get(fip)) ++
+        reached.flatMap(g => Counted(a, fip, g.name).ops(g.body, Map.empty))
+    }.distinct
+
+  private val ends = Set("fx_drop_moved", "fx_reuse_moved", "fx_reuse_excl_moved", "fx_reuse", "fx_reuse_excl")
+
+  /** The count operations of function `g`, which `fip fn` `fip` reaches. */
+  final private case class Counted(a: Analysed, fip: String, g: String):
+
+    /** The reference parameters of `fip` that erasure removed from its code `f`: its callers drop them. */
+    def erased(f: Option[Fn]): List[Diagnostic] =
+      val kept = f.fold(Set.empty[Atom.Var])(_.params.toSet)
+      a.fns.find(_.name == fip).toList.flatMap(_.params.filter(p => p.ctype == CType.Boxed && !kept(p)))
+        .map(p => error(p, s"drops ${name(p)}: it is not used"))
+
+    /** The count operations of `e`; `tags`: the variant each enclosing `Switch` took for its scrutinee. */
+    def ops(e: Expr, tags: Map[String, Int]): List[Diagnostic] =
+      e match
+        case Expr.Dup(v, b) if v.ctype == CType.Boxed =>
+          error(v, s"duplicates ${name(v)}: it is used more than once") :: ops(b, tags)
+        case Expr.Drop(v, b) if v.ctype == CType.Boxed && !v.name.contains(".tok") =>
+          error(v, s"drops ${name(v)}: it is not used") :: ops(b, tags)
+        case Expr.Dup(_, b)                                                          => ops(b, tags)
+        case Expr.Drop(_, b)                                                         => ops(b, tags)
+        case Expr.Ret(_)                                                             => Nil
+        case Expr.Let(_, Rhs.Call(end, (x: Atom.Var) :: rest, true), b) if ends(end) =>
+          val moved = rest.collectFirst { case Atom.IntC(m, _) => m.toInt }.getOrElse(0)
+          val dropped = a.fields(x.name, tags.get(x.name)).getOrElse(Nil).filter((slot, _) => (moved & 1 << slot) == 0)
+          dropped.map((_, f) =>
+            error(x, s"drops the field `$f` of ${name(x)}, which it took apart without using it")
+          ) ++
+            ops(b, tags)
+        case Expr.Let(_, Rhs.Switch(s: Atom.Var, cases), b) =>
+          cases.flatMap((tag, c) => ops(c, tags.updated(s.name, tag))) ++ ops(b, tags)
+        case Expr.Let(_, rhs, b) => Core.branches(rhs).flatMap(ops(_, tags)) ++ ops(b, tags)
+
+    /** `E110` for count operation `what` on `v`. */
+    private def error(v: Atom.Var, what: String) =
+      val where = if g == fip then s"`$fip`" else s"`$fip` reaches `$g`, which"
+      Diagnostic(
+        Severity.Error,
+        DiagCode.E110,
+        a.spans(v.name),
+        s"fip contract of `$fip` violated: reference-count operation (Rule MM18.1(2)): $where $what",
+        Some("use the value exactly once, take it apart with `match`, or drop `fip`")
+      )
+
+    /** `v` in a message: its name where the program wrote it, and what it is. */
+    private def name(v: Atom.Var): String =
+      val base = v.name.takeWhile(_ != '.')
+      a.described(v.name).fold(s"`$base`")(d => if compilerMade(base) then d else s"`$base`, $d")
+
+  /** The bases of the variables the compiler makes, which a message does not name. */
+  private val compilerMade = Set("t", "f", "copy", "cell", "case", "res", "r", "y", "env", "s")
+
   /** A derived loop: its recursion is structural, and its step's scratch resets per step. */
   private def loop(f: String): Boolean = Seq(".fold[", ".unfold[", ".foldLeft[", ".map[", ".copy[").exists(f.contains)

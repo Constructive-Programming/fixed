@@ -27,7 +27,8 @@ final case class Analysed(
     immediates: List[(String, String, String)] = Nil,
     arithmetic: Option[(Long, Long)] = None,
     unfused: Map[String, List[(String, String)]] = Map.empty,
-    described: String => Option[String] = _ => None
+    described: String => Option[String] = _ => None,
+    fields: (String, Option[Int]) => Option[List[(Int, String)]] = (_, _) => None
 )
 
 /** A build mode (`spec/compilation_model.md` Rule CM5.7), by the clone budget `B` it gives each
@@ -81,10 +82,24 @@ object Backend:
           val (fns, borrowed) = Consume(a)
           val placed = if frames then Frames(fns, a.memory) else Frames.none(fns)
           val lent = (f: String) => borrowed.getOrElse(placed.clones.getOrElse(f, f), Set.empty)
-          val counted =
-            Aborts(placed.fns, a.arithmetic.isDefined).map(f => Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty)))
+          val rc = (lend: String => Set[Int]) =>
+            Aborts(placed.fns, a.arithmetic.isDefined).map(f => Rc(f, lend, placed.frame.getOrElse(f.name, Set.empty)))
+          val counted = rc(lent)
           val unmarked = Aborts.total(placed.fns, a.arithmetic.isDefined)
-          Right(EmitLLVM(placed.bumped, placed.scoped, placed.bare, internal, a.arithmetic, unmarked).program(counted))
+
+          /** A `fip fn` is checked owning its arguments: one its callers lend it is dropped by them. */
+          val owning = if a.fips.isEmpty then counted else rc(f => if a.fips.contains(f) then Set.empty else lent(f))
+          FipCheck.counts(a, owning) match
+            case Nil =>
+              Right(EmitLLVM(
+                placed.bumped,
+                placed.scoped,
+                placed.bare,
+                internal,
+                a.arithmetic,
+                unmarked
+              ).program(counted))
+            case problems => Left(problems)
         case problems => Left(problems)
     }
 
@@ -136,7 +151,8 @@ object Backend:
         lower.immediates,
         arithmetic,
         lower.unfused.toMap,
-        lower.described(all)
+        lower.described(all),
+        lower.countedFields
       )
     }
   }

@@ -43,7 +43,11 @@ Representation selection is specified and not built yet.
   (FBIP) and the Perceus counts follow a separate inferred fact,
   ownership: a value owned exclusively is updated in place, a shared
   one only after a run-time `rc == 1` test. Using a binding once does
-  not make its value exclusively owned.
+  not make its value exclusively owned. A function declared `fip fn`
+  is refused (`E110`) unless it, and every function it calls,
+  allocates nothing on the heap and performs no `dup` or `drop` at any
+  type: each value it owns is used once, or taken apart by a `match`
+  that moves every counted field out of the cell it frees or reuses.
 - **Evidence passing**: effects compile to evidence-vector lookups,
   not full delimited continuations (specified; today only operations
   that abort are compiled, as direct calls and checked aborts).

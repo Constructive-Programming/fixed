@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.10
+**Status:** Draft v0.5.11
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-15
+
+**Changes from v0.5.10.** The second step of the owner's decision "E17. A" (the coordinator's queue, item 48): Rule MM18.1(2) is enforced at every type. A `dup` or `drop` of a counted value left in a `fip fn`, or in a function it reaches, is `E110`, and so is the end of a cell a `match` took apart where it releases a counted field it did not move; the free of that cell is allowed. Rule PR3.2.a adds the closure that code without captures receives, which is always static.
 
 **Changes from v0.5.9.** The first step of the owner's decision "E17. A" (2026-12-08; the coordinator's queue, item 47): Rule PR6.1.a, a cell a `match` takes apart and then reuses or frees moves its fields out where it is uniquely held at run time, and duplicates them only where it is shared; Rule PR3.2.a, a static value takes no count operation. Both hold in every function. The check that refuses the count operations left in a `fip fn` (Rule MM18.1(2) at every type) is the second step, not yet built.
 
@@ -402,7 +404,7 @@ The v0.1 rules that tied stack allocation to quantity 1 and a size budget, and R
 
 `dup` and `drop` are emitted by the compiler (§10); they are not user-visible. Where the class is unknown they are witness calls (§7.3).
 
-**Rule PR3.2.a (Static values take no count operation).** A value the compiler knows to be a `Static` cell, a nullary variant or a closure with no captures, takes no `dup` and no `drop`: its count never changes. A value that is static only at run time (a parameter that holds a nullary variant) reaches `dup` and `drop`, which leave the sentinel alone and perform no count operation; the runtime's counters (`FIXED_RT_STATS`) count only operations that change a count.
+**Rule PR3.2.a (Static values take no count operation).** A value the compiler knows to be a `Static` cell, a nullary variant or a closure with no captures, takes no `dup` and no `drop`: its count never changes. So does the closure that the code of a closure with no captures receives as its first argument: that closure is always static. A value that is static only at run time (a parameter that holds a nullary variant) reaches `dup` and `drop`, which leave the sentinel alone and perform no count operation; the runtime's counters (`FIXED_RT_STATS`) count only operations that change a count.
 
 ### 8.3 Last-use semantics (Rule PR3.3)
 
@@ -826,12 +828,12 @@ If unstructured concurrency is ever added, values that cross between threads nee
 A function declared `fip fn` is rejected unless inference shows that the function and everything it calls:
 
 1. perform no `Heap` or `Region` allocation;
-2. perform no RC operation (`dup`, `drop`, `reuse_test`, region count update). A witness call for any of these on a value of parameter type counts as one (`spec/compilation_model.md` Rule CM4.7);
+2. perform no RC operation (`dup`, `drop`, `reuse_test`, region count update), at any type. A `dup` or `drop` of a counted value (a reference, or a value of parameter type through its witness, `spec/compilation_model.md` Rule CM4.7) counts as one. The end of a cell a `match` took apart, its free or its reuse, counts as one for each counted field of the variant taken that it releases rather than moves (Rule PR6.1.a): a `head` that returns the first field of a list cell and lets the cell go drops the tail. A static value takes none (Rule PR3.2.a);
 3. insert no evacuation;
 4. register nothing on a drop list;
 5. use **bounded** data-stack space: the number of bytes bumped per call has a static upper bound. Bumps inside a `fold` / `unfold` step count once, because they reset per step (Rule MM5.1).
 
-Allowed: writing into destinations supplied by the caller, `Frame` temporaries within the bound, and unconditional reuse of exclusively owned cells. Native stack use is bounded by the fold structure (a `fold` over a tree uses depth proportional to the tree's depth).
+Allowed: the free of the one cell a `match` took apart when it moves every counted field of the variant taken, or that variant has none (bounded work, no count changed); a branch may so return one field of a cell whose other fields are not counted. Not allowed: the drop of a value that was not taken apart (an argument the body does not use, directly or through what it calls, which its caller drops; a `fip fn` is checked owning its arguments, whatever its callers lend it), a value used twice, and a counted field a pattern ignores with `_`. The contract is about the function's own operations given uniquely held arguments: where an argument is shared at run time, the end of a cell the function took apart duplicates the fields it moves and releases the cell instead of freeing it (Rule PR6.1.a), and that work is the sharing of the caller, which calls the shared entry when it holds a shared value (Rule MM18.3). Also allowed: writing into destinations supplied by the caller, `Frame` temporaries within the bound, and unconditional reuse of exclusively owned cells. Native stack use is bounded by the fold structure (a `fold` over a tree uses depth proportional to the tree's depth).
 
 ### 18.2 `fip(strict) fn` (Rule MM18.2)
 
@@ -865,6 +867,8 @@ fn main() -> () with Console =
 apply.fixed:3:46: error[E110]: fip contract of `apply` violated: reference-count operation (Rule MM18.1(2)): `apply` calls a closure the compiler cannot see
 apply.fixed: parsed 3 top-level items
 ```
+
+An RC operation at a concrete type names the value, and the operation and why: `` `twin` duplicates `xs`, a value of type `L`: it is used more than once``, `` `forget` drops `xs`, a value of type `L`: it is not used``, `` `head` drops the field `t` of `xs`, a value of type `L`, which it took apart without using it``. In a function the `fip fn` reaches, the message names the path: `` `outer` reaches `pass`, which duplicates `xs`, …``. The hint is `use the value exactly once, take it apart with `match`, or drop `fip``.
 
 ### 18.5 Polymorphic `fip`, `fip(n)` and `fip` on members (Rule MM18.5)
 

@@ -113,6 +113,56 @@ class FipSuite extends munit.FunSuite:
     assertEquals(fns.map(_.name).filter(_.startsWith("bump")).sorted, List("bump", "bump#shared"))
     assertEquals(violations(list + "fip " + bump + "fip " + twice, "twice(L.C(1, L.E))"), List("Rule MM18.1(3)"))
 
+  /** The messages of the `E110`s of `code`, whose `main` prints `body`, after the rule. */
+  private def counted(code: String, body: String): List[String] =
+    val u = unit(code + s"fn main() -> () with Console + Overflow =\n    Console.printLine(($body).show())\n")
+    Backend.compile(u).left.toOption.toList.flatten.map(_.message.replaceAll(".*MM18\\.1\\(2\\)\\): ", ""))
+
+  private val q = "data Q:\n    Q(a: L, b: L)\n\n"
+
+  /** Rule MM18.1(2) at a concrete type, the owner's decision "E17. A": a `dup` or `drop` of a counted value, or a
+    * counted field the end of a cell a `match` took apart releases, is `E110`; the free of that cell is not.
+    */
+  test("fip refuses a value used twice, a field or an argument let go, at a concrete type"):
+    assertEquals(
+      counted(list + q + "fip fn twin(xs: L) -> Q = Q.Q(xs, xs)\n\n", "first(twin(L.C(1, L.E)).a)"),
+      List("`twin` duplicates `xs`, a value of type `L`: it is used more than once")
+    )
+    assertEquals(
+      counted(
+        list + "fip fn head(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n",
+        "head(L.E)"
+      ),
+      List("`head` drops the field `t` of `xs`, a value of type `L`, which it took apart without using it")
+    )
+    assertEquals(
+      counted(list + "fip fn forget(xs: L) -> u64 = 0\n\n", "forget(L.E)"),
+      List("`forget` drops `xs`, a value of type `L`: it is not used")
+    )
+    val ignored = "fn zero(ys: L) -> u64 = 0\n\nfip fn pass(xs: L) -> u64 = zero(xs)\n\n"
+    assertEquals(counted(list + ignored, "pass(L.E)"), List("`pass` drops `xs`, a value of type `L`: it is not used"))
+    val head = "fip fn head(xs: L) -> u64 =\n    match xs:\n        L.C(h, _) => h\n        L.E => 0\n\n"
+    val lent = "fn keep(l: L) -> u64 with Overflow =\n    let a = head(l)\n    a + first(l)\n\n"
+    assertEquals(
+      counted(list + head + lent, "keep(L.C(1, L.E))"),
+      List("`head` drops the field `t` of `xs`, a value of type `L`, which it took apart without using it")
+    )
+    val ignore = "fip fn ignore(xs: L) -> L =\n    match xs:\n        L.C(_, _) => L.E\n        L.E => L.E\n\n"
+    assertEquals(
+      counted(list + ignore, "first(ignore(L.E))"),
+      List("`ignore` drops the field `t` of `xs`, a value of type `L`, which it took apart without using it")
+    )
+
+  test("fip lets a match free the cell it took apart, and checks what it reaches with the path"):
+    val tail = "fip fn tail(xs: L) -> L =\n    match xs:\n        L.C(_, t) => t\n        L.E => L.E\n\n"
+    val sumP = "fip fn sumP(p: P) -> u64 with Overflow =\n    match p:\n        P.P(a, b) => a + b\n\n"
+    assertEquals(counted(list + tail + sumP, "first(tail(L.E)) + sumP(P.P(1, 2))"), Nil)
+    val chain = "fn pass(xs: L) -> Q = Q.Q(xs, xs)\n\nfip fn outer(xs: L) -> Q = pass(xs)\n\n"
+    assertEquals(
+      counted(list + q + chain, "first(outer(L.E).a)"),
+      List("`outer` reaches `pass`, which duplicates `xs`, a value of type `L`: it is used more than once")
+    )
+
   test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")
     val u = unit(Files.readString(Path.of("examples", "01_basics.fixed")))

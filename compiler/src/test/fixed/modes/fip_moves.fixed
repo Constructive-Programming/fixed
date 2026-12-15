@@ -1,6 +1,8 @@
 // A cell a `match` takes apart and then reuses or frees moves its fields out where it is uniquely
 // held, and duplicates them where it is shared (spec/memory_management.md Rule PR6.1.a); a static
 // value takes no count operation (Rule PR3.2.a). EmitSuite pins this program's `dup`s and `drop`s.
+// The `fip fn`s pass the contract check (Rule MM18.1(2)). The last lines hold a list twice, the
+// first holder mapping it, and call twice a closure that captures a list of strings.
 use std.io.Console
 
 data L:
@@ -13,6 +15,10 @@ data T:
 
 data P:
     P(a: u64, b: u64)
+
+data S:
+    SE
+    SC(h: String, t: S)
 
 fn first(xs: L) -> u64 =
     match xs:
@@ -51,6 +57,21 @@ fn again(xs: L) -> u64 with Overflow =
         L.E => 0
     a + sum(xs)
 
+fn inc(xs: L) -> L with Overflow =
+    match xs:
+        L.C(h, t) => L.C(h + 1, inc(t))
+        L.E => L.E
+
+fn cat(xs: S) -> String =
+    match xs:
+        S.SC(h, t) => h.concat(cat(t))
+        S.SE => ""
+
+fn dupHead(xs: S) -> S =
+    match xs:
+        S.SC(h, t) => S.SC(h, S.SC(h, t))
+        S.SE => S.SE
+
 // A list held twice and taken apart by both holders: the first finds it shared.
 fn both(xs: L) -> u64 with Overflow = sum(xs) + sum(xs)
 
@@ -69,3 +90,11 @@ fn main() -> () with Console + Overflow =
     let ws = L.C(4, L.C(5, L.E))
     Console.printLine(both(ws).show())
     Console.printLine(sum(ws).show())
+    let vs = L.C(1, L.C(2, L.E))
+    let us = inc(vs)
+    Console.printLine(sum(vs).show())
+    Console.printLine(sum(us).show())
+    let ks = S.SC("k".concat("1"), S.SE)
+    let g = () -> cat(dupHead(ks))
+    Console.printLine(g())
+    Console.printLine(g())

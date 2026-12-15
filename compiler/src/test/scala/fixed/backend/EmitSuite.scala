@@ -130,7 +130,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "closures" -> ((3200000L, 3200036L), (3200016L, 3200054L)),
     "inversions" -> ((12497500L, 12502503L), (12497500L, 12502504L)),
     "known_steps" -> ((21L, 53L), (23L, 55L)),
-    "fip_moves" -> ((6L, 20L), (6L, 20L))
+    "fip_moves" -> ((13L, 38L), (13L, 38L))
   )
 
   /** Allocations of each benchmark in every mode, heap and frame cells ([[placed]]) together, a

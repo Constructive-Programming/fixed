@@ -26,7 +26,7 @@ object Rc:
 
   def apply(fn: Fn, borrowed: String => Set[Int] = _ => Set.empty, frame: Set[String] = Set.empty): Fn =
     val lent = fn.params.zipWithIndex.collect { case (p, i) if p.ctype.counted && borrowed(fn.name)(i) => p }.toSet
-    val owned = fn.params.filter(p => p.ctype.counted && !frame(p.name)).toSet -- lent
+    val owned = fn.params.filter(p => p.ctype.counted && !frame(p.name) && !captureless(fn, p)).toSet -- lent
     val uncounted = frame ++ statics(fn.body)
     val counted = Walk(borrowed, lentFields(fn.body, lent), uncounted).go(fn.body, owned)
     fn.copy(body = moved(tokens(counted, Iterator.from(1)), Set.empty, Map.empty))
@@ -40,6 +40,11 @@ object Rc:
     Core.lets(e).collect {
       case (x, Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _)) if x.ctype == CType.Boxed && !cells(x.name) => x.name
     }.toSet
+
+  /** Whether `p` is the closure of code `fn` without captures: always static (Rule PR3.2.a). */
+  private def captureless(fn: Fn, p: Var): Boolean =
+    fn.name.startsWith("lambda.") && fn.params.headOption.contains(p) && p.name.startsWith("env.") &&
+      !Core.operands(fn.body).contains(p)
 
   /** `lent` and the counted fields read from them, transitively: the caller keeps the borrowed
     * value, and so each part of it, alive for the whole call, and nothing here mutates it (a

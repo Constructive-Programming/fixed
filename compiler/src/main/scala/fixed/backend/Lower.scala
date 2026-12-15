@@ -144,6 +144,21 @@ final class Lower(
         ctor.getOrElse(s"a value of type `${symbols.render(t)}`")
       }
 
+  /** The counted fields, by payload slot and name, of the cell in Core variable `v`: of its variant
+    * `tag`, or of its one variant where `tag` is empty; none where its type is not a data type laid
+    * out in a cell. What the end of a cell a `match` takes apart must have moved (Rule MM18.1(2)).
+    */
+  def countedFields(v: String, tag: Option[Int]): Option[List[(Int, String)]] =
+    types.get(v).filter(immediate(_).isEmpty).flatMap(dataOf).flatMap { (data, args) =>
+      val variants = symbols.variantsOf(data).toList
+      tag.fold(Option.when(variants.sizeIs == 1)(variants.head))(variants.lift).map { variant =>
+        val cts = fieldTypes(data, args, variant.id).map(ctype(_, Span.NoSpan))
+        Layout.slots(cts).zip(cts).zip(symbols.fieldsOf(variant.id).map(_.name).toList).collect {
+          case ((slot, c), name) if c.counted => slot -> name
+        }
+      }
+    }
+
   /** Whether `t` mentions no type parameter: the part keys of its values are the same everywhere. */
   def known(t: Type): Boolean = typeParamsIn(t).isEmpty
 
