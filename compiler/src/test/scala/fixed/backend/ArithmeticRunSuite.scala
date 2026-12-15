@@ -136,6 +136,16 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     )
     List("wrappingAdd", "saturatingMul").foreach(m => assert(params(m).exists(!_.contains("%at")), m))
 
+  test("a handler reached only through a closure or a table entry catches"):
+    val src = header + "fn safe(x: u8) -> u8 =\n    handle x + x:\n        Overflow.overflow() => 0\n\n" +
+      "fn sum(a: N is Numeric, b: N) -> N = a.checkedAdd(b).fold((v) -> v, () -> a)\n\n" +
+      "fn byte(x: u8) -> u8 = x\n\nfn each(xs: List of u8) -> u8 = xs.fold(1, (_acc, x) -> safe(x))\n\n" +
+      "fn main() -> () with Console =\n    Console.printLine(each([200]).show())\n" +
+      "    Console.printLine(each([100]).show())\n    Console.printLine(sum(byte(200), byte(100)).show())\n" +
+      "    Console.printLine(sum(byte(20), byte(10)).show())\n"
+    val _ = check("arith_reached", src, "0\n200\n200\n30\n")
+    modes.foreach(m => assert(ir("arith_reached", src, m).contains("call void @fx_abort_arith"), m))
+
   test("a fused loop's fold function aborts with its position; the loop is fused"):
     val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
       "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +

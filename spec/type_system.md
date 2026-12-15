@@ -1,7 +1,7 @@
 # Fixed Type System
 
 **Status:** Draft v0.5.19
-**Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.19.
+**Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.21.
 **Last revised:** 2026-12-15
 
 **Changes from v0.5.18, twenty-seventh part.** Rule 5.7: a member call on a literal whose type is not yet solved looks the member up in the capabilities of the literal's default type; each that declares it becomes a bound of the literal, which a later use may still solve and the default otherwise solves. So `let z = 2.0` followed by `z.sqrt()` is typed, and `takesF32(z)` after it or before it makes `z` an `f32`; before, the call was `T001` ("member sqrt of a numeric literal"), and now a member that the default type lacks is `T001` naming it ("member sqrt of i64") (coordinator's queue, item 51).

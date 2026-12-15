@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.13
+**Status:** Draft v0.3.14
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
-**Last revised:** 2026-12-08
+**Last revised:** 2026-12-15
+
+**Changes from v0.3.13.** No rule changes. Two rules the compiler does not have yet say so, as the plan already did: Rule E4.5's `E084` (an alias that mixes capabilities and effects) and Rule E3.6.h's `widen` with `T026`.
 
 **Changes from v0.3.12.** Rule E3.6.d, item 2, as built: an earlier case's guard is also a premise where the scrutinee is a binding typed only by bounds (`let r = u8.parse(s)` matched with `Parsed.Ok(v)`), each variant pattern read as the data type it names; before, such a `match` had no premise and a later case's range goal stayed open (coordinator's queue, item 45).
 
@@ -276,7 +278,7 @@ At a call of a `fn` by name, outside a cycle, the prover tries each entry of the
 
 - `arithmeticOrNone(body)` runs `body` and returns `Optional.none` if it performs either effect, `Optional.some(v)` otherwise.
 - `arithmeticOrError(body)` returns `Result.err(e)` with `e` an `ArithmeticError` (`Overflowed` or `DividedByZero`), `Result.ok(v)` otherwise.
-- `widen(body)` raises the integer size. It is not a handler, because it changes the type of the arithmetic inside `body`; the compiler types and compiles it *(author's choice: a prelude function known to the compiler, like `inspect`, so the grammar does not change)*:
+- `widen(body)` raises the integer size (not built, with `T026`: `docs/plans/implementation-plan.md` row 22). It is not a handler, because it changes the type of the arithmetic inside `body`; the compiler types and compiles it *(author's choice: a prelude function known to the compiler, like `inspect`, so the grammar does not change)*:
   1. Inside `body`, an arithmetic operation whose result type is a bounded integer type `A` of at most 32 bits is computed at the next wider type `W` of the same signedness (`i8` to `i16`, `i16` to `i32`, `i32` to `i64`, and likewise from `u8` up to `u64`). Its operands of type `A` are widened, which is exact, and literals take `W`. An intermediate result has type `W` and performs `Overflow` only if it does not fit `W`; one `+`, `-` or `*` of two widened operands always fits.
   2. The result of `body`, of type `A`, is narrowed from `W` once, at the end, and performs `Overflow` if it does not fit `A`.
   3. A call inside `body` keeps its callee's signature: an argument computed at `W` and passed where `A` is expected is narrowed there, which may perform `Overflow`.
@@ -332,7 +334,7 @@ The `type` syntax (per `spec/syntax_grammar.ebnf` §7) extends to effect rows. T
 
 - If every `+` chain element resolves to an `effect` declaration → effect-row alias, usable in `with` clauses.
 - If every element resolves to a `cap` → cap alias, usable in `is` bounds.
-- Mixed kinds are a compile error: `error[E084]: type alias mixes capabilities and effects`.
+- Mixed kinds are a compile error: `error[E084]: type alias mixes capabilities and effects`. Not built: the compiler accepts such an alias (`docs/plans/implementation-plan.md` row 41).
 
 **Rule E4.5.a (Effect-alias expansion).** An effect alias `type X = E1 + E2 + ...` is expanded at every use site to its constituent effects:
 

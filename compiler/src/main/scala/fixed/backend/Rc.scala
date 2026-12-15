@@ -41,10 +41,16 @@ object Rc:
       case (x, Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _)) if x.ctype == CType.Boxed && !cells(x.name) => x.name
     }.toSet
 
-  /** The cells some `Reuse` in `e` names. */
-  private def reused(e: Expr): Set[Var] = Core.lets(e).collect { case (_, Rhs.Reuse(c: Var, _, _, _)) => c }.toSet
+  /** Whether `v` is a reuse token [[tokens]] made: the memory of a cell whose children are gone. */
+  private[backend] def token(v: Var): Boolean = v.name.contains(".tok")
 
-  /** Whether `p` is the closure of code `fn` without captures: always static (Rule PR3.2.a). */
+  /** The cells some `Reuse` in `e` names. */
+  private[backend] def reused(e: Expr): Set[Var] = Core.lets(e).collect { case (_, Rhs.Reuse(c: Var, _, _, _)) =>
+    c
+  }.toSet
+
+  /** Whether `p` is the closure of code `fn` without captures: always static (Rule PR3.2.a). Its code never reads it,
+    * which says so only while `Lower.closure` loads every capture from the closure and no pass removes a load. */
   private def captureless(fn: Fn, p: Var): Boolean =
     fn.name.startsWith("lambda.") && fn.params.headOption.contains(p) && p.name.startsWith("env.") &&
       !Core.operands(fn.body).contains(p)

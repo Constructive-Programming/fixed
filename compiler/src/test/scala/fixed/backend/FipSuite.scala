@@ -133,6 +133,14 @@ class FipSuite extends munit.FunSuite:
       List("`head` drops the field `t` of `xs`, a value of type `L`, which it took apart without using it")
     )
     assertEquals(
+      counted(
+        list + "fip fn head(xs: L) -> u64 =\n    match xs:\n        L.C(h, rest) => h\n        L.E => 0\n\n",
+        "head(L.E)"
+      ),
+      List("`head` drops the field `t` of `xs`, a value of type `L`, which it took apart without using it"),
+      "a field bound and not used reads as one not bound (Rule MM18.4)"
+    )
+    assertEquals(
       counted(list + "fip fn forget(xs: L) -> u64 = 0\n\n", "forget(L.E)"),
       List("`forget` drops `xs`, a value of type `L`: it is not used")
     )

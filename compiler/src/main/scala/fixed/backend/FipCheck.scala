@@ -126,26 +126,34 @@ object FipCheck:
       a.fns.find(_.name == fip).toList.flatMap(_.params.filter(p => p.ctype == CType.Boxed && !kept(p)))
         .map(p => error(p, s"drops ${name(p)}: it is not used"))
 
-    /** The count operations of `e`; `tags`: the variant each enclosing `Switch` took for its scrutinee. */
-    def ops(e: Expr, tags: Map[String, Int]): List[Diagnostic] =
+    /** The count operations of `e`; `tags`: the variant each enclosing `Switch` took for its scrutinee; `read`: the
+      * fields read so far that nothing after uses, each with its cell and slot.
+      */
+    def ops(e: Expr, tags: Map[String, Int], read: Map[Atom.Var, (Atom.Var, Int)] = Map.empty): List[Diagnostic] =
       e match
         case Expr.Dup(v, b) if v.ctype == CType.Boxed =>
-          error(v, s"duplicates ${name(v)}: it is used more than once") :: ops(b, tags)
-        case Expr.Drop(v, b) if v.ctype == CType.Boxed && !v.name.contains(".tok") =>
-          error(v, s"drops ${name(v)}: it is not used") :: ops(b, tags)
-        case Expr.Dup(_, b)                                                          => ops(b, tags)
-        case Expr.Drop(_, b)                                                         => ops(b, tags)
+          error(v, s"duplicates ${name(v)}: it is used more than once") :: ops(b, tags, read)
+        case Expr.Drop(v, b) if v.ctype == CType.Boxed && !Rc.token(v) =>
+          val unused = read.get(v).flatMap((x, slot) => field(x, tags, slot).map(error(x, _)))
+          unused.getOrElse(error(v, s"drops ${name(v)}: it is not used")) :: ops(b, tags, read)
+        case Expr.Dup(_, b)                                                          => ops(b, tags, read)
+        case Expr.Drop(_, b)                                                         => ops(b, tags, read)
         case Expr.Ret(_)                                                             => Nil
         case Expr.Let(_, Rhs.Call(end, (x: Atom.Var) :: rest, true), b) if ends(end) =>
           val moved = rest.collectFirst { case Atom.IntC(m, _) => m.toInt }.getOrElse(0)
           val dropped = a.fields(x.name, tags.get(x.name)).getOrElse(Nil).filter((slot, _) => (moved & 1 << slot) == 0)
-          dropped.map((_, f) =>
-            error(x, s"drops the field `$f` of ${name(x)}, which it took apart without using it")
-          ) ++
-            ops(b, tags)
+          dropped.flatMap((slot, _) => field(x, tags, slot)).map(error(x, _)) ++ ops(b, tags, read)
         case Expr.Let(_, Rhs.Switch(s: Atom.Var, cases), b) =>
-          cases.flatMap((tag, c) => ops(c, tags.updated(s.name, tag))) ++ ops(b, tags)
-        case Expr.Let(_, rhs, b) => Core.branches(rhs).flatMap(ops(_, tags)) ++ ops(b, tags)
+          cases.flatMap((tag, c) => ops(c, tags.updated(s.name, tag), read)) ++ ops(b, tags, read)
+        case Expr.Let(f, Rhs.Field(x: Atom.Var, slot), b) =>
+          ops(b, tags, if Core.operands(b).contains(f) then read else read.updated(f, (x, slot)))
+        case Expr.Let(_, rhs, b) => Core.branches(rhs).flatMap(ops(_, tags, read)) ++ ops(b, tags, read)
+
+    /** What is wrong with the counted field in `slot` of cell `x` being released with it; none for a slot not counted. */
+    private def field(x: Atom.Var, tags: Map[String, Int], slot: Int): Option[String] =
+      a.fields(x.name, tags.get(x.name)).flatMap(_.collectFirst { case (`slot`, f) =>
+        s"drops the field `$f` of ${name(x)}, which it took apart without using it"
+      })
 
     /** `E110` for count operation `what` on `v`. */
     private def error(v: Atom.Var, what: String) =

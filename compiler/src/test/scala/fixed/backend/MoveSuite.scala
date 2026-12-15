@@ -34,3 +34,20 @@ class MoveSuite extends munit.FunSuite, EmitHarness:
       assert(!cat.contains("@fx_dup("), s"$m: $cat")
       assert(cat.contains("@fx_drop_moved("), s"$m: $cat")
     }
+
+  /** A field used while its cell lives on is not moved (`Rc.endsFirst`): `both` reads the tail and then uses the whole
+    * list, so the tail keeps its `dup` and no end names it.
+    */
+  test("a field used before its cell ends keeps its dup"):
+    val src = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
+      "fn sum(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + sum(t)\n        L.E => 0\n\n" +
+      "fn both(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(_, t) => sum(t) + sum(xs)\n" +
+      "        L.E => 0\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(both(L.C(1, L.C(2, L.E))).show())\n"
+    val _ = check("both", src, "5\n")
+    modes.foreach { m =>
+      val both =
+        Native.definitions(ir("both", src, m)).collectFirst { case (n, d) if n == "@\"fx_u_both\"" => d._2 }.get
+      assert(both.contains("@fx_dup("), s"$m: $both")
+      assert(!"_moved\\(ptr %[^,]+, i32 [1-9]".r.findFirstIn(both).isDefined, s"$m: $both")
+    }

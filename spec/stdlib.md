@@ -4,6 +4,8 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-15
 
+**Changes from v0.3.10, twenty-seventh part.** §4.13: `widen` says it is not built, as `docs/plans/implementation-plan.md` row 22 did.
+
 **Changes from v0.3.10, twenty-sixth part.** Rule S4.9.f: a member of `Float` on a float literal whose type is not yet known (`(1.5).isNaN()`, `z.sqrt()` with `let z = 2.0`) is found, and bounds the literal by `Float` (`spec/type_system.md` Rule 5.7); before, it was not found (coordinator's queue, item 51).
 
 **Changes from v0.3.10, twenty-fifth part.** Rule S4.9.h (owner's decision of 2026-12-01, evening, items 18 and 19; the coordinator's queue, item 50): `x.sqrt()`, `x.abs()` and `f64.pi` (and `f32`'s) are required members of `Float`, as IEEE 754 gives them, with no effect; the examples' `builtin.sqrt`, `builtin.abs` and `builtin.pi` become these. A program's `satisfies Float` without them is `T010`, and a program's own member of one of these names on a float makes the call `E067`.
@@ -697,7 +699,7 @@ pub fn widen(body: () -> A with E) -> A with Overflow + E = ...   // typed and c
 - **Rows.** `E` is a row variable (`spec/effects.md` Rule E8.2): the other effects of `body` pass through. A `body` that performs only one of the two arithmetic effects is accepted, since its row is a sub-row of the parameter's (Rule E4.4).
 - **To an optional value.** The result of `arithmeticOrNone` is the function's choice point (`spec/type_system.md` Rule 5.1.2); `Maybe` is the prelude's canonical satisfier of `Optional` (§3.5).
 - **To a result.** The prelude has no data type named `Either`; the result capability it names is `Result` (§4.2). `Result` has no canonical satisfier, so a program that calls `arithmeticOrError` declares a data type with a `pub` satisfaction of `Result`: the result is the choice point of a prelude function, for which a private satisfaction is no candidate (`spec/type_system.md` Rule 8.6.a).
-- **`widen`** is a form, not a handler: it computes the arithmetic of `body` at the next wider integer type and narrows the result once (`spec/effects.md` Rule E3.6.h). Its body is supplied by the compiler, as `inspect`'s is (§5); at `i64` and `u64` it waits for OQ-CM7 (`T026`).
+- **`widen`** (not built: `docs/plans/implementation-plan.md` row 22) is a form, not a handler: it computes the arithmetic of `body` at the next wider integer type and narrows the result once (`spec/effects.md` Rule E3.6.h). Its body is supplied by the compiler, as `inspect`'s is (§5); at `i64` and `u64` it waits for OQ-CM7 (`T026`).
 - **At `main`** both effects are handled by the runtime, which ends the program with the position of the operation (`spec/effects.md` Rule E3.6.j).
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 22.
