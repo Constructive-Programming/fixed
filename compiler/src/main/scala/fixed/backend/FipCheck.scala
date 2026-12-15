@@ -34,17 +34,24 @@ object FipCheck:
     def error(item: String, at: Span, why: String) =
       Diagnostic(Severity.Error, DiagCode.E110, at, s"fip contract of `$fn` violated: $item: $why")
     val allocations = reached.toList.sorted.flatMap(f => a.memory.allocations.getOrElse(f, Nil).map(f -> _))
+    val calls = reached.toList.sorted.flatMap(f =>
+      byName.get(f).toList.flatMap(g => Core.lets(g.body).map((x, rhs) => f -> (x.name, rhs)))
+    )
+
+    /** A cell built unconditionally in the memory of a consumed one allocates nothing (Rule MM18.1(1)). */
+    val inPlace = calls.collect { case (f, (x, Rhs.Reuse(_, _, _, true))) => (f, x) }.toSet
     val heap = allocations.collect {
-      case (f, x) if x.cls match { case LifetimeClass.Heap | _: LifetimeClass.Region => true; case _ => false } =>
+      case (f, x)
+          if !inPlace((f, x.name)) &&
+            (x.cls match {
+              case LifetimeClass.Heap | _: LifetimeClass.Region => true; case _ => false
+            }) =>
         error(
           "heap allocation (Rule MM18.1(1))",
           x.span,
           s"${named(x.name)} in `$f` is ${x.cls.show}; ${x.reasons.mkString("; ")}"
         )
     }
-    val calls = reached.toList.sorted.flatMap(f =>
-      byName.get(f).toList.flatMap(g => Core.lets(g.body).map((x, rhs) => f -> (x.name, rhs)))
-    )
     val rc = calls.collect {
       case (f, (x, Rhs.Call(g, _, false))) if g.contains(".copy[") =>
         error("evacuation (Rule MM18.1(3))", a.spans(x), s"`$f` copies a shared value with `$g`")

@@ -28,7 +28,10 @@ object Consume:
     /** Borrowed (original) indices, grown to a fixpoint from none. */
     @annotation.tailrec
     def grow(lent: Map[String, Set[Int]]): Map[String, Set[Int]] =
-      val kept = a.fns.flatMap(f => liveAfter(f.body, lentVars(f, lent(f.name)).map(_.name), owners(f))).toSet
+      val kept = a.fns.flatMap { f =>
+        val lentHere = lentVars(f, lent(f.name))
+        liveAfter(f.body, lentHere.map(_.name), lentHere)
+      }.toSet
       val next = a.fns.map(f => f.name -> inLoop(f, reads(f.name).filter(i => kept((f.name, i))))).toMap
       if next == lent then lent else grow(next)
     val lent = grow(a.fns.map(_.name -> Set.empty[Int]).toMap)
@@ -72,30 +75,33 @@ object Consume:
   /** A witness parameter is never erased: `Rc` adds `dup` and `drop` calls through it after demand inference. */
   private def witness(f: Fn, i: Int): Boolean = f.params(i).ctype == CType.Witness
 
-  /** The value each field read of `f` was read from: the field stays live while that value does. */
-  private def owners(f: Fn): Map[String, String] =
-    Core.lets(f.body).collect { case (x, Accessors.Read(o: Atom.Var, _)) => x.name -> o.name }.toMap
-
   /** The (callee, parameter index) pairs whose argument stays live after some direct call, or is in
-    * `after`, itself or the value it was read from ([[owners]]): a guard's call on a field the case reads again.
+    * `after`, or is `lent` there: a borrowed parameter or a part of one, or, inside a branch, a variable
+    * live after it or a field the branch reads from one, as `Rc` lends them (Rule PR5.4.a), such as a
+    * guard's call on a field of the scrutinee its case reads again.
     */
-  private def liveAfter(e: Expr, after: Set[String], owner: Map[String, String]): List[(String, Int)] =
+  private def liveAfter(e: Expr, after: Set[String], lent: Set[Atom.Var]): List[(String, Int)] =
     e match
       case Expr.Let(x, rhs, body) =>
         val live = Core.freeVars(body).map(_.name) - x.name ++ after
-        val held =
-          (v: String) => Iterator.iterate(Option(v))(_.flatMap(owner.get)).takeWhile(_.isDefined).flatten.exists(live)
+        val held = (v: Atom.Var) => live(v.name) || lent(v)
         val here = rhs match
           case Rhs.Call(f, as, false) => kept(f, as, held)
           case Rhs.Catch(f, as)       => kept(f, as, held)
-          case other                  => Core.branches(other).flatMap(liveAfter(_, live, owner))
-        here ++ liveAfter(body, after, owner)
-      case Expr.Dup(_, b)  => liveAfter(b, after, owner)
-      case Expr.Drop(_, b) => liveAfter(b, after, owner)
+          case other                  =>
+            val inner = Expr.Let(x, other, Expr.Ret(x))
+            val reused = Core.lets(inner).collect { case (_, Rhs.Reuse(c: Atom.Var, _, _, _)) => c }
+            val used =
+              Core.freeVars(Expr.Let(x, other, Expr.Ret(Atom.UnitC))).filter(v => v.ctype.counted && live(v.name)) --
+                reused
+            Core.branches(other).flatMap(liveAfter(_, live, lent ++ Rc.lentFields(inner, lent ++ used)))
+        here ++ liveAfter(body, after, lent)
+      case Expr.Dup(_, b)  => liveAfter(b, after, lent)
+      case Expr.Drop(_, b) => liveAfter(b, after, lent)
       case Expr.Ret(_)     => Nil
 
-  private def kept(f: String, as: List[Atom], held: String => Boolean): List[(String, Int)] =
-    as.zipWithIndex.flatMap((a, i) => Core.countedVar(a).filter(v => held(v.name)).map(_ => (f, i)))
+  private def kept(f: String, as: List[Atom], held: Atom.Var => Boolean): List[(String, Int)] =
+    as.zipWithIndex.flatMap((a, i) => Core.countedVar(a).filter(held).map(_ => (f, i)))
 
   private def calls(e: Expr, drop: (String, List[Atom]) => List[Atom]): Expr =
     Core.mapLets(e) {

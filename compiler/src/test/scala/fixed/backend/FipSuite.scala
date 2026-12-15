@@ -46,7 +46,7 @@ class FipSuite extends munit.FunSuite:
     assertEquals(violations(code, "get(mk(1))", "Console"), List("Rule MM18.2(1)"))
 
   /** A violation names what the program wrote, never a variable the compiler made (`cell.51`).
-    * A generic rebuild in a baseline version (`--no-specialise`) reads its fields through
+    * A generic rebuild in its baseline version, which every mode builds and the check reads, reads its fields through
     * witnesses, which the contract counts; it reuses its argument's cell, so nothing more is reported.
     */
   test("fip violations name constructors and types, not compiler variables"):
@@ -179,6 +179,30 @@ class FipSuite extends munit.FunSuite:
       list + empty + eats,
       "first(eats(L.E))"
     ).contains("`eats` duplicates a value of type `L`: it is used more than once"))
+
+  /** A cell built in the memory of a consumed one allocates nothing (Rule MM18.1(1)), even when a tail call carries
+    * it; an accumulator that builds a second cell per step allocates; a reuse of a cell the function itself shares
+    * is refused for the `dup` that shares it.
+    */
+  test("fip accepts an accumulator built in reused cells and refuses one that allocates"):
+    val rev =
+      "fn rev(xs: L, acc: L) -> L =\n    match xs:\n        L.C(h, t) => rev(t, L.C(h, acc))\n        L.E => acc\n\n"
+    assertEquals(violations(list + "fip " + rev, "first(rev(L.C(1, L.E), L.E))"), Nil)
+    assertEquals(violations(list + "fip(strict) " + rev, "first(rev(L.C(1, L.E), L.E))"), Nil)
+    val two = "fip fn two(xs: L, acc: L) -> L =\n    match xs:\n" +
+      "        L.C(h, t) => two(t, L.C(h, L.C(h, acc)))\n        L.E => acc\n\n"
+    assertEquals(violations(list + two, "first(two(L.C(1, L.E), L.E))"), List("Rule MM18.1(1)"))
+    val shared =
+      "fip fn shared(xs: L) -> Q =\n    match xs:\n        L.C(h, t) => Q.Q(L.C(h, t), xs)\n        L.E => Q.Q(xs, xs)\n\n"
+    assert(violations(list + q + shared, "first(shared(L.E).a)").contains("Rule MM18.1(2)"))
+
+  test("the fip verdict does not change with the flags that shape the analysis"):
+    val tree = "data T:\n    Lf\n    Nd(l: T, v: u64, r: T)\n\n"
+    val total = "fip fn total(t: T) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)\n\n"
+    val body = "total(T.Nd(T.Lf, 1, T.Lf))"
+    List(Mode.Default.copy(steps = None), Mode.Default.copy(steps = Some(1)), Mode.NoSpecialise).foreach(m =>
+      assertEquals(counted(list + tree + total, body, m), Nil, m)
+    )
 
   test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")

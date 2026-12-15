@@ -64,32 +64,41 @@ object Mode:
   */
 object Backend:
 
-  /** LLVM IR for `unit`, which must have passed the typer without errors. */
+  /** LLVM IR for `unit`, which must have passed the typer without errors. The `fip` contract is
+    * judged on the analysis of the default mode, whatever `mode` builds: it is the source's.
+    */
   def compile(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], String] =
     Deep.run {
-      val analysed = analyse(unit, mode.budget, mode.ownership, mode.fusion, mode.scalar, mode.steps)
-      analysed.flatMap(emit(_, mode.frames, mode.internal))
+      val of = (m: Mode) => analyse(unit, m.budget, m.ownership, m.fusion, m.scalar, m.steps)
+      of(mode).flatMap { a =>
+        val other = mode.copy(frames = true, internal = true) != Mode.Default
+        if a.fips.nonEmpty && other then of(Mode.Default).flatMap(d => emit(a, mode.frames, mode.internal, Some(d)))
+        else emit(a, mode.frames, mode.internal)
+      }
     }
 
   /** LLVM IR for analysed Core: the `fip` check, erasure and borrowing, frame placement unless
     * `frames` is off, abort tests, reference counting, no hole marker in a function proved unable
     * to abort ([[Aborts.total]]); the functions but the entry `internal` unless `internal` is off.
+    * The `fip` check reads `judged`, the default mode's analysis, where it is not `a`.
     */
-  def emit(a: Analysed, frames: Boolean = true, internal: Boolean = true): Either[List[Diagnostic], String] =
+  def emit(
+      a: Analysed,
+      frames: Boolean = true,
+      internal: Boolean = true,
+      judged: Option[Analysed] = None
+  ): Either[List[Diagnostic], String] =
     Deep.run {
-      FipCheck(a) match
+      val j = judged.getOrElse(a)
+      FipCheck(j) match
         case Nil =>
           val (fns, borrowed) = Consume(a)
-          lazy val framed = Frames(fns, a.memory)
-          val placed = if frames then framed else Frames.none(fns)
+          val placed = if frames then Frames(fns, a.memory) else Frames.none(fns)
           val counted = rc(a, borrowed, placed, _ => false)
           val unmarked = Aborts.total(placed.fns, a.arithmetic.isDefined)
-
-          /** A `fip fn` is checked owning its arguments (its callers drop one they lend it), with its frames placed
-            * whatever `frames` says: the contract is the source's, not the build's.
-            */
-          val owning = if a.fips.isEmpty then Nil else rc(a, borrowed, framed, a.fips.contains)
-          FipCheck.counts(a, owning) match
+          lazy val consumed = judged.fold((fns, borrowed))(Consume(_))
+          lazy val checked = if judged.isEmpty && frames then placed else Frames(consumed._1, j.memory)
+          FipCheck.counts(j, owning(j, consumed._2, checked)) match
             case Nil =>
               Right(EmitLLVM(
                 placed.bumped,
@@ -102,6 +111,12 @@ object Backend:
             case problems => Left(problems)
         case problems => Left(problems)
     }
+
+  /** The code the `fip` check reads: each `fip fn` owning its arguments (its callers drop one they lend it), with
+    * frames placed whatever the build says (`placed`): the contract is the source's, not the build's.
+    */
+  private def owning(j: Analysed, borrowed: => Map[String, Set[Int]], placed: => Frames): List[Fn] =
+    if j.fips.isEmpty then Nil else rc(j, borrowed, placed, j.fips.contains)
 
   /** Reference-counted code of `placed`, borrowing as `borrowed` says except for the functions `owns`. */
   private def rc(a: Analysed, borrowed: Map[String, Set[Int]], placed: Frames, owns: String => Boolean): List[Fn] =

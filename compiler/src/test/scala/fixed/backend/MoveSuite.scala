@@ -20,3 +20,17 @@ class MoveSuite extends munit.FunSuite, EmitHarness:
       assertEquals(ops("again"), List("fx_drop"), s"$m: the match borrows a scrutinee live after it")
       assert(!"@fx_(?:dup|drop)\\(ptr @".r.findFirstIn(code).isDefined, s"$m: a count operation on a static object")
     }
+
+  /** A call on a field of a value live after it does not make the callee borrow (Rule PR8.2): `cat` keeps moving each
+    * head into the concatenation and freeing each cell as it goes, with no `dup`.
+    */
+  test("a callee that consumes stays owned where only the owner of its argument lives on"):
+    val src = "use std.io.Console\n\ndata S:\n    SE\n    SC(h: String, t: S)\n\n" +
+      "fn cat(xs: S) -> String =\n    match xs:\n        S.SC(h, t) => h.concat(cat(t))\n        S.SE => \"\"\n\n" +
+      "fn tailThenAll(xs: S) -> String =\n    match xs:\n        S.SC(_, t) => cat(t).concat(cat(xs))\n        S.SE => \"\"\n\n" +
+      "fn main() -> () with Console =\n    Console.printLine(tailThenAll(S.SC(\"a\".concat(\"b\"), S.SE)))\n"
+    modes.foreach { m =>
+      val cat = Native.definitions(ir("cat", src, m)).collectFirst { case (n, d) if n == "@\"fx_u_cat\"" => d._2 }.get
+      assert(!cat.contains("@fx_dup("), s"$m: $cat")
+      assert(cat.contains("@fx_drop_moved("), s"$m: $cat")
+    }
