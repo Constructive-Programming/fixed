@@ -20,6 +20,16 @@ class PreludeMemberSuite extends munit.FunSuite:
     assertEquals(unit(sw + flip + main("Sw.Off.not()")).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E067))
     assert(!unit(sw + flip + main("!Sw.Off")).hasErrors)
 
+  test("a sub-capability of Boolean with its own default `not` is E068 at a satisfaction that writes none"):
+    val myBool = "cap MyBool extends Boolean:\n    fn not -> Self = Self.yes\n\nSw satisfies MyBool\n\n"
+    val ds = unit(sw + myBool + "fn main() -> () = ()\n").diagnostics.filter(_.isError)
+    assertEquals(ds.map(_.code).distinct, List(DiagCode.E068))
+    assertEquals(
+      ds.head.message,
+      "Sw gets 2 bodies for Boolean.not: the default of Boolean.not, the default of MyBool.not; " +
+        "a proof that they are equivalent is required"
+    )
+
   test("`!` on bool stays the machine's negation: no call of `not`"):
     val src = "fn neg(b: bool) -> bool = !b\n\nfn main() -> () = if neg(false): () else: ()\n"
     val ir = Backend.compile(Native.compiled("neg", src)).fold(ds => fail(s"$ds"), identity)
