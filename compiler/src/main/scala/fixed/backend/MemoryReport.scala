@@ -192,7 +192,11 @@ object MemoryReport:
           case (k, nested @ (_: Value.Arr | _: Value.Obj)) => s"$pad$k:\n${render(nested, depth + 1)}"
           case (k, leaf)                                   => s"$pad$k: ${render(leaf, 0)}"
         }.mkString("\n")
-      case Value.Arr(vs) => vs.map(x => s"$pad-\n${render(x, depth + 1)}").mkString("\n")
+      case Value.Arr(vs) =>
+        vs.map {
+          case x @ (_: Value.Arr | _: Value.Obj) => s"$pad-\n${render(x, depth + 1)}"
+          case leaf                              => s"$pad- ${render(leaf, 0)}"
+        }.mkString("\n")
       case Value.Str(s)  => s
       case Value.Num(n)  => n.bigDecimal.stripTrailingZeros.toPlainString
       case Value.Bool(b) => if b then "yes" else "no"
