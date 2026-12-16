@@ -77,7 +77,9 @@ object FipHeap:
     private def fresh(g: Fn): List[Allocation] =
       val bumped = placed.bumped.getOrElse(g.name, Set.empty)
       val reused = Core.lets(g.body).collect { case (x, Rhs.Reuse(_, _, _, true)) => x.name }.toSet
-      a.memory.allocations.getOrElse(placed.origin(g.name), Nil).filterNot(x => bumped(x.name) || reused(x.name))
+      a.memory.allocations.getOrElse(Regions.origin(placed.origin(g.name)), Nil).filterNot(x =>
+        bumped(x.name) || reused(x.name)
+      )
 
     private def error(x: Allocation, why: String) =
       FipCheck.broken(

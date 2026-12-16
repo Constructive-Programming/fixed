@@ -50,7 +50,9 @@ object FipCalls:
       */
     private def owned(g: String, as: List[Atom]): List[Atom] =
       val closure =
-        Option.when(a.nested.contains(Steps.origin(g)))(a.fns.find(_.name == g).flatMap(_.params.headOption))
+        Option.when(
+          a.nested.contains(Steps.origin(g))
+        )(a.fns.find(_.name == Regions.origin(g)).flatMap(_.params.headOption))
       as.zip(byName.get(g).fold(Nil)(_.params)).collect { case (v, p) if !closure.flatten.contains(p) => v }
 
     private def refused(at: Atom.Var, g: String, v: Atom.Var): Diagnostic =

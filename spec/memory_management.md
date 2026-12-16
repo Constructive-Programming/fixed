@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.23
+**Status:** Draft v0.5.24
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-16
+
+**Changes from v0.5.23.** The owner's decision "compositional fip: A" (item 62, the region step), Rule MM18.1.b: a `fip fn` and what it reaches are compiled for it alone, a function of its region copied where the rest of the program would borrow differently, so that no function outside it changes its verdict. Rule MM18.3 quotes the "only borrows" wording of the call refusal beside the "still holds" one.
 
 **Changes from v0.5.22.** The owner's ruling on item 62-2 (the coordinator's queue, item 70), Rule MM18.3: a caller no longer duplicates a value to hand it to a `fip fn`; where it would have to (the value is used again, borrowed, or a field of a cell that stays), the program is refused at the call. This replaces v0.5.17's "a caller that keeps the value duplicates it before the call" (Rules MM18.1, PR8.2).
 
@@ -870,6 +872,8 @@ Allowed: the free of the one cell a `match` took apart when it moves every count
 - a nested one inside a function that is not lowered: "nothing calls `outer`"; or that is lowered only at its type parameters, in a generic function's baseline version, whose closure would capture witnesses (it is checked in each clone at known types): "`outer` is lowered only at its type parameters";
 - a generic nested one: "a generic nested function has no instance of its own".
 
+**A `fip fn` is judged on its region (Rule MM18.1.b; the owner's decision "compositional fip: A").** The region of a `fip fn` is the function and the functions it reaches by direct calls, up to another `fip fn`, whose own code a call of it runs (that callee owns its arguments, Rule MM18.3). What the compiler decides for a function from all its callers, which of its parameters it borrows (Rule PR8.2), is decided for each region from the region's calls alone: each function of the region is compiled for it, a copy named `h#b[<borrowed parameters>]` where the copy differs from the function the rest of the program calls, and merged with it, or with another region's copy, where it does not. So no function outside what a `fip fn` reaches changes its verdict or the code it runs: a helper `sz` that one caller elsewhere keeps borrowing is called by the region of `fip fn g(xs: L) -> u64 = sz(xs)` in a copy that owns. A closure's code and a table entry are not copied: their convention is fixed. The copies are not clones: they are built in every build mode and charged nothing (`spec/compilation_model.md` §5).
+
 ### 18.2 `fip(strict) fn` (Rule MM18.2)
 
 The FP² meaning. In addition to Rule MM18.1:
@@ -883,7 +887,7 @@ A parameter that a `fip` function reuses must be `exclusive` in its signature (`
 
 A `fip fn` has **one body**: the version in which every part it reuses is exclusively owned. It has no shared body. Its **shared entry** is an adapter that copies the demanded part of each shared argument (the witness operation `copy`, `spec/quantities.md` Rule Q9.3) and then calls the body (`spec/compilation_model.md` Rule CM5.5). A caller holding a shared value calls that entry; it does not copy at the call site. The adapter is not `fip`, so such a caller is not `fip` either, and the copy is reported (and warned in hot code, W110).
 
-**No duplicate for a `fip fn` (the owner's ruling on item 62-2).** A `fip fn` owns its parameters in the code built, and no caller duplicates a value to hand it one: where the caller, `fip` or not, `main` included, would need a `dup` to pass an argument (it uses the value again after the call, borrows it, or read it out of a cell that stays), the program is refused at the call: `` error[E110]: fip contract of `g` violated: duplication at a call (Rule MM18.3): `twice` still holds `l`, a value of type `L`, after it gives it to `g`, which owns it; a `fip fn` takes no duplicate: give it a value used here for the last time``. A value already shared before the caller got it, and moved in, takes no `dup` at the call and is not refused: the `fip fn` then counts on the runtime's shared path, the caller's sharing (§18.1). A parameter whose demand is exclusive goes to the shared entry, which copies, as above.
+**No duplicate for a `fip fn` (the owner's ruling on item 62-2).** A `fip fn` owns its parameters in the code built, and no caller duplicates a value to hand it one: where the caller, `fip` or not, `main` included, would need a `dup` to pass an argument (it uses the value again after the call, borrows it, or read it out of a cell that stays), the program is refused at the call: `` error[E110]: fip contract of `g` violated: duplication at a call (Rule MM18.3): `twice` still holds `l`, a value of type `L`, after it gives it to `g`, which owns it; a `fip fn` takes no duplicate: give it a value used here for the last time``. Where the caller only borrows the value (a parameter its own caller keeps, or a part of one), the message says why: `` `h` only borrows `l`, a value of type `L` (a caller of `h` keeps it), so it cannot give it to `g`, which owns it``. A value already shared before the caller got it, and moved in, takes no `dup` at the call and is not refused: the `fip fn` then counts on the runtime's shared path, the caller's sharing (§18.1). A parameter whose demand is exclusive goes to the shared entry, which copies, as above.
 
 ### 18.4 Diagnostics (Rule MM18.4)
 

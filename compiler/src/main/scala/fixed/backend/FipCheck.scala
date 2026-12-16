@@ -178,7 +178,8 @@ object FipCheck:
 
   /** Whether `c` is the closure that `f`, the code of a nested `fip fn` or its direct copy, receives. */
   private def receives(a: Analysed, f: String, c: Atom): Boolean =
-    a.shown(f) != f && a.fns.find(_.name == f).exists(_.params.headOption.contains(c))
+    a.nested.contains(Steps.origin(f)) &&
+      a.fns.find(_.name == Regions.origin(f)).exists(_.params.headOption.contains(c))
 
   /** The count operations left in the reference-counted code `fns` of each `fip fn` and of every
     * function it reaches (Rule MM18.1(2), the owner's decision "E17. A"): a `dup` or `drop` of a
@@ -263,7 +264,7 @@ object FipCheck:
         case Expr.Let(_, rhs, b) => Core.branches(rhs).flatMap(ops(_, tags, read)) ++ ops(b, tags, read)
 
     /** Where `g`'s body is, else `fip`'s, for a value the compiler made. */
-    private def body: Option[Span] = (a.fns.find(_.name == g).map(f => Steps.origin(f.instance)).toList :+ fip).map(
+    private def body: Option[Span] = (a.fns.find(_.name == code).map(f => Steps.origin(f.instance)).toList :+ fip).map(
       a.spans
     ).find(_ != Span.NoSpan)
 
@@ -276,7 +277,10 @@ object FipCheck:
         case (`v`, Rhs.Call(f, as, true)) if RuntimeCalls(f, as, v.ctype).fresh => RuntimeCalls(f, as, v.ctype).built
       }.getOrElse(name(v))
 
-    private lazy val lets = a.fns.find(_.name == g).toList.flatMap(f => Core.lets(f.body))
+    private lazy val lets = a.fns.find(_.name == code).toList.flatMap(f => Core.lets(f.body))
+
+    /** The function `g`'s code is, a copy [[Regions]] made of it included. */
+    private def code: String = Regions.origin(g)
 
     /** What is wrong with the counted field in `slot` of cell `x` being released with it; none for a slot not counted. */
     private def field(x: Atom.Var, tags: Map[String, Int], slot: Int): Option[String] =
@@ -309,7 +313,7 @@ object FipCheck:
 
     /** Whether `v` is a capture `g`, the code of a nested `fip fn`, loads from its closure. */
     private def captured(v: Atom.Var): Boolean =
-      a.fns.find(_.name == g).exists(f =>
+      a.fns.find(_.name == code).exists(f =>
         Core.lets(f.body).exists {
           case (x, Rhs.Field(e, _)) => x == v && receives(a, g, e)
           case _                    => false

@@ -231,6 +231,29 @@ class FipSuite extends munit.FunSuite:
     assertEquals(warnings, Nil)
     assert(!code(ir, "g").contains("fx_dup") && !code(ir, "once").contains("fx_dup"), ir)
 
+  /** The owner's decision "compositional fip: A" (item 62): what a `fip fn` reaches is compiled for it alone. */
+  test("a fip fn's verdict is its region's: no caller of a helper outside it changes it (Rule MM18.1.b)"):
+    val g = "fip fn g(xs: L) -> u64 with Overflow = sz(xs)\n\n"
+    val h = "fn h(l: L) -> u64 with Overflow = sz(l) + sz(l)\n\n"
+    val reached = built(Native.listData + sz + g + h, "(g(L.C(2, L.E)) + h(L.C(3, L.E))).show()")
+    assertEquals(reached._1, Nil, "`h` makes `sz` borrow; `g` calls its own owning copy")
+    assert(code(reached._2, "sz#b[]").nonEmpty && !code(reached._2, "g").contains("fx_drop("), reached._2)
+    val g2 = "fip fn g2(xs: L) -> L with Overflow =\n    let n = sz(xs)\n    match xs:\n        L.E => L.E\n" +
+      "        L.C(k, t) => L.C(k + n, t)\n\n"
+    assertEquals(built(Native.listData + sz + g + g2, "(g(L.C(2, L.E)) + sz(g2(L.C(2, L.E)))).show()")._1, Nil)
+    val f = "fip fn f(xs: L) -> u64 with Overflow = sz(xs)\n\n"
+    val nest = "fip fn n(xs: L) -> u64 with Overflow =\n    let k = sz(xs)\n    k + f(xs)\n\n"
+    assertEquals(built(Native.listData + sz + f + nest, "n(L.C(2, L.E)).show()")._1, Nil, "`f` runs its own code")
+    val nested =
+      "fn outer(ys: L) -> u64 with Overflow =\n    fip fn gn(xs: L) -> u64 with Overflow = sz(xs)\n    gn(ys)\n\n"
+    assertEquals(
+      built(Native.listData + sz + nested + h, "(outer(L.C(2, L.E)) + h(L.C(3, L.E))).show()")._1,
+      Nil,
+      "a nested fip fn's code is a root too"
+    )
+    val alone = built(Native.listData + sz + g, "g(L.C(2, L.E)).show()")._2
+    assert(!alone.contains("#b["), "a copy equal to its original is merged into it")
+
   test("the clones a function a fip fn reaches needs are mandatory: calls from outside do not take them (Rule CM5.5)"):
     val pad = (1 to 300).map(i => s"            let n$i = n${i - 1} + 1").mkString("\n")
     val ch = "data Ch of A:\n    End\n    Link(v: A, rest: Ch of A)\n\n"

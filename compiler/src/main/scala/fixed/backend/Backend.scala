@@ -35,7 +35,8 @@ final case class Analysed(
     named: String => Option[String] = _ => None
 ):
   /** Function `f` as a diagnostic names it: a nested `fip fn` by its name in the source. */
-  def shown(f: String): String =
+  def shown(fn: String): String =
+    val f = Regions.origin(fn)
     nested.collectFirst {
       case (c, (name, _)) if f.startsWith(c) && !f.lift(c.length).exists(_.isDigit) =>
         name + f.drop(c.length).replace("@direct", "")
@@ -128,8 +129,8 @@ object Backend:
       val j = judged.getOrElse(a)
       FipCheck(j) match
         case Nil =>
-          val (fns, borrowed) = Consume(a)
-          val placed = if frames then Frames(fns, a.memory) else Frames.none(fns)
+          val (fns, borrowed, memory) = Regions(a)
+          val placed = if frames then Frames(fns, memory) else Frames.none(fns)
           val counted = rc(a, borrowed, placed)
           val unmarked = Aborts.total(placed.fns, a.arithmetic.isDefined)
 
@@ -139,8 +140,8 @@ object Backend:
           lazy val read =
             if judged.isEmpty && frames then (placed, counted, borrowed)
             else
-              val (cf, cb) = judged.fold((fns, borrowed))(Consume(_))
-              val p = Frames(cf, j.memory)
+              val (cf, cb, cm) = judged.fold((fns, borrowed, memory))(Regions(_))
+              val p = Frames(cf, cm)
               (p, rc(j, cb, p), cb)
           lazy val lent = (f: String) => read._3.getOrElse(read._1.origin(f), Set.empty[Int])
           (if j.fips.isEmpty then Nil
