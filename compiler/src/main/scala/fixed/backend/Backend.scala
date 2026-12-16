@@ -129,11 +129,18 @@ object Backend:
         case Nil =>
           val (fns, borrowed) = Consume(a)
           val placed = if frames then Frames(fns, a.memory) else Frames.none(fns)
-          val counted = rc(a, borrowed, placed, _ => false)
+          val counted = rc(a, borrowed, placed)
           val unmarked = Aborts.total(placed.fns, a.arithmetic.isDefined)
-          lazy val consumed = judged.fold((fns, borrowed))(Consume(_))
-          lazy val checked = if judged.isEmpty && frames then placed else Frames(consumed._1, j.memory)
-          FipCheck.counts(j, owning(j, consumed._2, checked)) match
+
+          /** The code the check reads: the code built, or the default mode's analysis's (`judged`) with frames placed
+            * whatever the build says: the contract is the source's. A `fip fn` owns its parameters in both ([[Consume]]).
+            */
+          lazy val read =
+            if judged.isEmpty && frames then counted
+            else
+              val (cf, cb) = judged.fold((fns, borrowed))(Consume(_))
+              rc(j, cb, Frames(cf, j.memory))
+          FipCheck.counts(j, if j.fips.isEmpty then Nil else read) match
             case Nil =>
               Right(EmitLLVM(
                 placed.bumped,
@@ -164,16 +171,9 @@ object Backend:
       }
     )
 
-  /** The code the `fip` check reads: each `fip fn` owning its arguments (its callers drop one they lend it), with
-    * frames placed whatever the build says (`placed`): the contract is the source's, not the build's.
-    */
-  private def owning(j: Analysed, borrowed: => Map[String, Set[Int]], placed: => Frames): List[Fn] =
-    if j.fips.isEmpty then Nil else rc(j, borrowed, placed, j.fips.contains)
-
-  /** Reference-counted code of `placed`, borrowing as `borrowed` says except for the functions `owns`. */
-  private def rc(a: Analysed, borrowed: Map[String, Set[Int]], placed: Frames, owns: String => Boolean): List[Fn] =
-    val lent =
-      (f: String) => if owns(f) then Set.empty[Int] else borrowed.getOrElse(placed.clones.getOrElse(f, f), Set.empty)
+  /** Reference-counted code of `placed`, borrowing as `borrowed` says. */
+  private def rc(a: Analysed, borrowed: Map[String, Set[Int]], placed: Frames): List[Fn] =
+    val lent = (f: String) => borrowed.getOrElse(placed.clones.getOrElse(f, f), Set.empty)
     Aborts(placed.fns, a.arithmetic.isDefined).map(f => Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty)))
 
   /** Versioned Core with its demands and memory facts (3.4.M2–M4): baseline versions, clones of the

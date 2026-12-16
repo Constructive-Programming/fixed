@@ -168,6 +168,21 @@ class FipSuite extends munit.FunSuite:
       List("`outer` reaches `pass`, which duplicates `xs`, a value of type `L`: it is used more than once")
     )
 
+  private val sz =
+    "fn sz(xs: L) -> u64 with Overflow =\n    match xs:\n        L.E => 0\n        L.C(h, t) => h + sz(t)\n\n"
+
+  /** The code of function `f` in `ir`. */
+  private def code(ir: String, f: String): String =
+    ir.split("\ndefine ").find(_.takeWhile(_ != '(').endsWith(s"@\"fx_u_$f\"")).getOrElse(fail(s"no $f in $ir"))
+
+  test("a fip fn owns its parameters whatever its callers keep: a caller that keeps one duplicates it (Rule MM18.3)"):
+    val g = "fip fn g(xs: L) -> u64 with Overflow = sz(xs)\n\n"
+    val twice = "fn twice(l: L) -> u64 with Overflow = g(l) + g(l)\n\n"
+    val (warnings, ir) = built(Native.listData + sz + g + twice, "twice(L.C(1, L.E)).show()")
+    assertEquals(warnings, Nil)
+    assert(!code(ir, "g").contains("fx_dup") && !code(ir, "g").contains("fx_drop("), code(ir, "g"))
+    assert(code(ir, "twice").contains("fx_dup"), code(ir, "twice"))
+
   test("the fip verdict is the source's: a build that keeps every cell on the heap does not change it"):
     val once = "fip fn once(h: u64) -> u64 with Overflow =\n    let p = P.P(h, h)\n    p.a + p.b\n\n"
     assertEquals(counted(list + once, "once(1)", Mode.Default.copy(frames = false)), Nil)
@@ -296,12 +311,14 @@ class FipSuite extends munit.FunSuite:
       List(DiagCode.W114 -> "`same` is `fip` and was not checked: a generic nested function has no instance of its own")
     )
 
-  test("a nested fip fn builds the code it builds without fip; one in a generic function's baseline version is W114"):
+  test("a nested fip fn's direct copy owns its parameters; one in a generic function's baseline version is W114"):
     val swap = "fn main() -> () with Console + Overflow =\n    fip fn swap(p: Q) -> Q =\n        match p:\n" +
       "            Q.Q(a, b) => Q.Q(b, a)\n    let p = Q.Q(L.C(1, L.E), L.E)\n    let r = swap(p)\n" +
       "    Console.printLine((first(p.a) * 10 + first(r.a)).show())\n"
     val ir = (src: String) => Backend.compile(unit(list + q + src)).fold(ds => fail(s"$ds"), identity)
-    assertEquals(ir(swap), ir(swap.replace("fip fn", "fn")))
+    val direct = (src: String) => ir(src).split("\ndefine ").filter(_.takeWhile(_ != '(').contains("@direct\""))
+    assertEquals(direct(swap).map(_.contains("fx_dup")).toList, List(false), "the copy moves the fields of the cell")
+    assertEquals(direct(swap.replace("fip fn", "fn")).map(_.contains("fx_dup")).toList, List(true), "it borrows `p`")
     val generic = "fn outer(x: A) -> A =\n    fip fn id(y: A) -> A = y\n    id(x)\n\n"
     assertEquals(
       built(Native.listData + generic, "outer(3).show()")._1,

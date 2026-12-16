@@ -9,7 +9,8 @@ package fixed.backend
   * functions called directly: a closure's code is called through `CallClosure`, whose convention
   * is fixed, and `main` is called by the runtime. Arguments are atoms, already evaluated by
   * earlier `Let`s, so erasing one never removes an effect (Rule Q6.1.3). A table entry is called
-  * only through its table, so it is as indirect as a closure's code. A loop (a function calling
+  * only through its table, so it is as indirect as a closure's code. A `fip fn` never borrows: a caller that
+  * keeps the value duplicates it before the call (Rule MM18.3, one body). A loop (a function calling
   * itself in tail position) borrows a parameter only where it passes a borrowed value back to it
   * ([[inLoop]]): a traversal of a list its caller keeps then counts nothing per step.
   */
@@ -23,7 +24,10 @@ object Consume:
       a.fns.map(f =>
         f.name -> needs(f).zipWithIndex.collect { case (n, i) if n.root == Demand.Zero && !witness(f, i) => i }.toSet
       ).toMap
-    val reads = a.fns.map(f => f.name -> f.params.indices.filter(i => needs(f).lift(i).exists(readOnly)).toSet).toMap
+    val reads = a.fns.map(f =>
+      f.name ->
+        (if fip(a, f.name) then Set.empty else f.params.indices.filter(i => needs(f).lift(i).exists(readOnly)).toSet)
+    ).toMap
 
     /** Borrowed (original) indices, grown to a fixpoint from none. */
     @annotation.tailrec
@@ -45,6 +49,11 @@ object Consume:
       f.copy(params = drop(f.name, f.params).collect { case v: Atom.Var => v }, body = calls(f.body, drop))
     )
     (fns, borrowed)
+
+  /** Whether `f` is the one body of a `fip fn`, top-level or nested, or a direct copy of a nested one's code: it
+    * owns its parameters whatever its callers keep (Rule MM18.3), so that the code built is the code judged.
+    */
+  private def fip(a: Analysed, f: String): Boolean = a.fips.contains(f) || a.nested.contains(Steps.origin(f))
 
   /** The variables of `f` borrowed when its parameters at `lent` are ([[Rc.lentFields]]). */
   private def lentVars(f: Fn, lent: Set[Int]): Set[Atom.Var] =
