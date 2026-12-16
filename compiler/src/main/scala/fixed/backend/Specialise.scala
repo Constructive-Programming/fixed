@@ -15,8 +15,9 @@ final case class Request(owner: String, of: String, key: String)
   * lowers the whole program with the clones chosen so far: round 0 with none, so every request
   * comes from a baseline version. Each round ranks, per function in name order, the keys requested
   * and not yet chosen ([[Versions.rank]]); `weight` sums `8^d` over the requesting sites. The rounds
-  * stop after one that chooses nothing. Clones requested by a `fip fn` body, by the clones it
-  * forces and by their closures are mandatory (Rule CM5.5): chosen whatever the budget, uncharged.
+  * stop after one that chooses nothing. Clones requested by a `fip fn` body, by any function it reaches,
+  * by the clones it forces and by their closures are mandatory (Rule CM5.5): chosen whatever the budget,
+  * uncharged, so that no request from outside what a `fip fn` reaches changes the code it runs.
   * A closure that a clone builds is lowered with it, at its types, and is not charged.
   */
 object Specialise:
@@ -58,8 +59,9 @@ object Specialise:
         val depth = Versions.depths(fns)
         val creators = fns.flatMap(f => built(f).map(_ -> f.name)).groupMap(_._1)(_._2)
         val creator = creators.view.mapValues(_.head).toMap
+        val region = Core.reach(lower.fips.keySet.filter(byName.contains).toSet, byName)
         def mandatory(f: String): Boolean =
-          lower.fips.contains(f) || lower.typeClones.get(f).exists(forced) ||
+          region(f) || lower.typeClones.get(f).exists(forced) ||
             creators.getOrElse(f, Nil).exists(mandatory)
 
         /** The function whose clone `f`'s code is part of, if any. */

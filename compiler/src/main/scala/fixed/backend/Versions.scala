@@ -53,8 +53,8 @@ final case class Candidate(key: String, removed: Int, weight: Long, reason: Stri
   *
   * A `fip fn` has one body, its exclusive version, under its own name, and a shared entry
   * `f#shared` that copies the demanded part of each argument and calls the body (Rule CM5.5);
-  * neither is charged, nor are the clones the body requests: without them it would call versions
-  * that test counts, which a `fip fn` may not. Every closure's primary entry is the shared version of its code; its
+  * neither is charged, nor are the clones the body or any function it reaches requests: without them it
+  * would call versions that test counts, which a `fip fn` may not, and a request from outside would decide. Every closure's primary entry is the shared version of its code; its
   * exclusive entry is a clone, requested by the closure's construction (Rule PR5.6). A closure
   * call picks one statically.
   *
@@ -244,8 +244,8 @@ final class Versions(
     build(k._1, k._2, cloneName(k))
 
   /** Build `f` for `mask` as `name`. Its requests queue the versions they need and weigh their
-    * candidates; a `fip` body, or a clone it forced, forces the clones it requests instead, so
-    * that it never calls a version that tests counts (Rule CM5.5). A closure's code with a direct
+    * candidates; a `fip` body, the shared version of a function it reaches, or a clone it forced, forces the clones it
+    * requests instead, so that it never calls a version that tests counts (Rule CM5.5). A closure's code with a direct
     * copy ([[Steps]]) weighs nothing: the copy makes the same requests where the code runs.
     */
   private def build(f: String, mask: Mask, name: String): Unit =
@@ -257,7 +257,7 @@ final class Versions(
       ensure(g, if fip(g) then m else shared(g))
       val k = (g, m)
       if fip(g) || !m.exists(_.nonEmpty) then ()
-      else if fip(f) || forced((f, mask)) then
+      else if fip(f) || forced((f, mask)) || region(f) && name == f then
         forced += k
         if !clones(k) then build(k)
       else weights(k) = weights.getOrElse(k, 0L) + weight
@@ -282,6 +282,11 @@ final class Versions(
     ensure(f, full(f))
 
   private lazy val depths: Map[String, Int] = Versions.depths(fns)
+
+  /** Every function a `fip fn` reaches, itself included: its shared version forces the clones it requests (a clone
+    * the `fip fn` reaches is forced already; one only others call is an ordinary candidate).
+    */
+  private lazy val region: Set[String] = Core.reach(byName.keySet.filter(fip).toSet, byName)
 
   /** Per parameter, the parts its demand marks exclusive (`None` is the value's own cell). */
   private def full(f: String): Mask =

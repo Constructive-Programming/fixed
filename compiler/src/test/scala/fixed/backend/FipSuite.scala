@@ -183,6 +183,18 @@ class FipSuite extends munit.FunSuite:
     assert(!code(ir, "g").contains("fx_dup") && !code(ir, "g").contains("fx_drop("), code(ir, "g"))
     assert(code(ir, "twice").contains("fx_dup"), code(ir, "twice"))
 
+  test("the clones a function a fip fn reaches needs are mandatory: calls from outside do not take them (Rule CM5.5)"):
+    val pad = (1 to 300).map(i => s"            let n$i = n${i - 1} + 1").mkString("\n")
+    val ch = "data Ch of A:\n    End\n    Link(v: A, rest: Ch of A)\n\n"
+    val bump = "fn bump(xs: Ch of A, n0: u64) -> Ch of A with Overflow =\n    match xs:\n        Ch.End => Ch.End\n" +
+      s"        Ch.Link(v, r) =>\n$pad\n            Ch.Link(v, bump(r, n300 % 7))\n\n"
+    val g = "fn mid(xs: Ch of u64) -> Ch of u64 with Overflow = bump(xs, 0)\n\n" +
+      "fip fn g(xs: Ch of u64) -> Ch of u64 with Overflow = mid(xs)\n\n" +
+      "fn n(xs: Ch of A) -> u64 =\n    match xs:\n        Ch.End => 0\n        Ch.Link(_, _) => 1\n\n"
+    val outside = (1 to 3).map(i => s"n(bump(Ch.Link(true, Ch.End), $i))").mkString(" + ")
+    assertEquals(built(Native.listData + ch + bump + g, "n(g(Ch.Link(5, Ch.End))).show()")._1, Nil)
+    assertEquals(built(Native.listData + ch + bump + g, s"(n(g(Ch.Link(5, Ch.End))) + $outside).show()")._1, Nil)
+
   test("the fip verdict is the source's: a build that keeps every cell on the heap does not change it"):
     val once = "fip fn once(h: u64) -> u64 with Overflow =\n    let p = P.P(h, h)\n    p.a + p.b\n\n"
     assertEquals(counted(list + once, "once(1)", Mode.Default.copy(frames = false)), Nil)
