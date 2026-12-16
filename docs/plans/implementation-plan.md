@@ -181,8 +181,8 @@ Static methods are called via dot on the type alias: `C.empty`, `C.cons(x, acc)`
 
 ```
 cap Optional extends Functor + Folding:
-    fn isDefined -> Boolean
-    fn orElse(e: Part) -> Part
+    fn isDefined -> bool = self.fold((_) -> true, () -> false)
+    fn orElse(other: Self) -> Self = self.fold((_) -> self, () -> other)
 ```
 
 ### `satisfies` for type-provides-cap implementation
@@ -368,7 +368,7 @@ Rules:
 | Stdlib name | Kind | Notes |
 |---|---|---|
 | `List`, `Json`, `Tuple`, `Nat` | **data** | Matchable; `List.Cons`/`List.Nil`, `Json.Null`/…, `Tuple(a, b)`, `Nat.Zero`/`Nat.Succ` |
-| `Optional`, `Result`, `Pair`, `Ordering`, `Boolean`, `Empty` | **cap** | Destructure via `fold`; cap constructors lowercase (`Optional.some`, `Pair.pair`, `Ordering.lt`, …) |
+| `Optional`, `Result`, `Pair`, `Ordering`, `Boolean`, `Empty` | **cap** | Destructure via `fold`; cap constructors lowercase (`Optional.some`, `Pair.pair`, `Ordering.lt`, …); `Optional`'s `isDefined` and `orElse` and `Boolean`'s `not` have default bodies, built (item 54 of the coordinator's queue, 2026-12-16): the prelude's `Maybe` writes the same bodies, `bool`'s `not` is `!`, a program's satisfier gets the defaults (a capability's `Self.no` in a default body builds the variant it maps to), and `!a` on a type other than `bool` that satisfies `Boolean` is `a.not` (`spec/stdlib.md` §4.1, §4.5) |
 
 `Pair` is a cap (abstract two-projection container); `Tuple` is the canonical concrete `data` type that satisfies it. `Ordering` is a cap; its canonical satisfier is the prelude's `data Order: Less | Equal | Greater` (`spec/stdlib.md` §3.6).
 

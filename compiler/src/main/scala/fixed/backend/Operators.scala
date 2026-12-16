@@ -112,7 +112,8 @@ private[backend] trait Operators:
       case Trees.UnaryOperator.Neg => PrimOp.Neg
       case Trees.UnaryOperator.Not => PrimOp.Not
     expr(u.operand, sc)(a =>
-      if op == PrimOp.Neg && (a.tpe.slot || dataOf(typeOf(u.operand, sc)).isDefined) then
-        tableCall(TableCall(typeOf(u.operand, sc), symbols.prelude("Numeric"), "negate", List(a)), u, sc)(k)
+      if a.tpe.slot || dataOf(typeOf(u.operand, sc)).isDefined then
+        val (cap, member) = if op == PrimOp.Neg then ("Numeric", "negate") else ("Boolean", "not")
+        tableCall(TableCall(typeOf(u.operand, sc), symbols.prelude(cap), member, List(a)), u, sc)(k)
       else bind(Rhs.Prim(checked(op, u, List(a)), List(a)), u, sc)(k)
     )

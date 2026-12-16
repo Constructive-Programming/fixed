@@ -194,14 +194,18 @@ private[backend] trait Methods:
     all(s.args.getOrElse(Nil), sc)(as => tableCall(call(as), s, sc)(k))
 
   /** `s`, a call of a static member of `t`, the type its qualifier names (`Self`, a type parameter, a data type): through
-    * the table of a type parameter, else by the program's body or, on a scalar, the compiler's.
+    * the table of a type parameter, by the variant a capability's constructor maps to on a data type (`Self.no` in a
+    * default body), else by the program's body or, on a scalar, the compiler's.
     */
   private def staticOn(t: Type, s: Trees.StaticCall, sc: Scope)(k: K): Option[Expr] =
     t match
       case _ if isTypeParam(t) =>
         unit.resolutionOf(s).collect { case Resolution.CapMember(cap, _) => tableStatic(t -> cap, s, sc)(k) }
       case Type.PrimType(p) if Set("parse", "max", "min", "pi")(s.method) => Some(primStatic(p, s, sc)(k))
-      case _                                                              => ownStaticCall(t, s, sc)(k)
+      case _                                                              =>
+        val ctor = unit.resolutionOf(s).collect { case Resolution.CapMember(cap, _) => cap }
+          .flatMap(capVariant(_, s.method, t))
+        ctor.map(construct(_, s, sc)(k)).orElse(ownStaticCall(t, s, sc)(k))
 
   private def builtInStatic(p: String, m: Trees.MemberCall, sc: Scope)(k: K): Expr =
     (fixed.prover.VarType.named(p), m.method, m.args.getOrElse(Nil)) match

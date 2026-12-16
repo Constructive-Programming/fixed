@@ -20,9 +20,13 @@ cap Optional extends Functor + Folding:
     Self.fn some(value: Part) -> Self
     Self.fn none -> Self
     fn fold(onSome: Part -> R, onNone: () -> R) -> R
-    fn isDefined -> Boolean
-    fn orElse(e: Self) -> Self
+    fn isDefined -> bool = self.fold((_) -> true, () -> false)
+    fn orElse(other: Self) -> Self = self.fold((_) -> self, () -> other)
 ```
+
+`isDefined` and `orElse` have default bodies: `find(xs, 5).isDefined()` and
+`find(xs, 1).orElse(find(xs, 7))` work on the prelude's results and on a type of yours that
+satisfies `Optional` without writing them.
 
 `cap Result of (E, A)`, with `ok`, `err` and `fold`, is the prelude's: `u64.parse(s)` and
 `f64.parse(s)` return one (`spec/stdlib.md` Rules S4.9.b, S4.9.c). With no type of its own, a

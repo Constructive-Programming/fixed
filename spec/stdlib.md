@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.3.11
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-15
+**Last revised:** 2026-12-16
+
+**Changes from v0.3.10, twenty-eighth part.** §4.1, §4.5 (owner's decision of 2026-12-16, "point 2: B"; the coordinator's queue, item 54): `isDefined`, `orElse` and `not` are in the prelude with these default bodies and run on the prelude's types (`Maybe`, `bool`, whose `not` is the machine's), on a program's satisfier that writes none, and on one that writes its own; `!a` on a type other than `bool` that satisfies `Boolean` is `a.not`, of `a`'s type. A program's own member of one of these names on a type that also satisfies `Optional` or `Boolean` makes the call by name `E067`.
 
 **Changes from v0.3.10, twenty-seventh part.** §4.13: `widen` says it is not built, as `docs/plans/implementation-plan.md` row 22 did.
 
@@ -250,6 +252,8 @@ pub cap Optional extends Functor + Folding:
     fn orElse(other: Self) -> Self = self.fold((_) -> self, () -> other)
 ```
 
+`isDefined` and `orElse` are in the prelude with these bodies: `Maybe` (the type of `find`, `head` and `get` results) writes the same bodies in its satisfaction, and a program's satisfier gets the defaults unless it writes its own, which then runs. A program's own capability member named `isDefined` or `orElse` on a type that also satisfies `Optional` makes such a call `error[E067]` (two members answer to the name), as Rule S4.9.h does for `Float`'s `sqrt`, `abs` and `pi`: qualify the call or rename one in a block of the bound.
+
 ### 4.2 `cap Result`
 
 ```fixed
@@ -295,6 +299,8 @@ The primitive `bool` satisfies `Boolean` (the typer auto-bridges). Operator desu
 ```text
 !a         ≡   a.not
 ```
+
+On `bool`, `!` is the machine's negation, as `bool`'s own `not` is. On any other type the operand must satisfy `Boolean`, and `!a` is `a.not`, of `a`'s type: the satisfier's own body if it writes one, else the default above. An operand whose type nothing else fixes is `bool`. A program's own capability member named `not` on a type that also satisfies `Boolean` makes `a.not()` `error[E067]`, as for `Optional`'s members above; `!a` names `Boolean`'s `not` and is not ambiguous.
 
 Per the v0.4.6 grammar (`UnaryExpr`), prefix `!` is single-arity: `!!a` is not admitted; iterate via parens (`!(!a)`) or call methods directly.
 

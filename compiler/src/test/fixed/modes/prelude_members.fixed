@@ -1,0 +1,18 @@
+use std.io.Console
+
+// `Optional`'s `isDefined` and `orElse` and `Boolean`'s `not` on the prelude's types (spec/stdlib.md §4.1, §4.5): the
+// results of `find` (`Maybe`) and `bool`, whose `not` and `!` are the machine's negation.
+
+fn find(xs: List of u64, n: u64) -> is Optional of u64 = xs.find((x) -> x == n)
+
+fn shown(o: is Optional of u64) -> String = o.fold((v) -> v.show(), () -> "none")
+
+fn main() -> () with Console =
+    let xs = [1, 5, 9]
+    Console.printLine(find(xs, 5).isDefined().show())
+    Console.printLine(find(xs, 2).isDefined().show())
+    Console.printLine(shown(find(xs, 1).orElse(find(xs, 9))))
+    Console.printLine(shown(find(xs, 3).orElse(find(xs, 9))))
+    Console.printLine(shown(find(xs, 3).orElse(find(xs, 4))))
+    Console.printLine(true.not().show())
+    Console.printLine((!find(xs, 2).isDefined()).show())

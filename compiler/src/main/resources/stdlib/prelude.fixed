@@ -102,6 +102,8 @@ cap Optional extends Functor + Folding:
     Self.fn some(value: Part) -> Self
     Self.fn none -> Self
     fn fold(onSome: Part -> R, onNone: () -> R) -> R
+    fn isDefined -> bool = self.fold((_) -> true, () -> false)
+    fn orElse(other: Self) -> Self = self.fold((_) -> self, () -> other)
 
 cap Result of (E, A):
     Self.fn ok(value: A) -> Self
@@ -123,6 +125,7 @@ cap Boolean:
     Self.fn yes -> Self
     Self.fn no -> Self
     fn fold(onYes: () -> R, onNo: () -> R) -> R
+    fn not -> Self = self.fold(() -> Self.no, () -> Self.yes)
 
 // The laws of an equivalence (spec/stdlib.md §4.7): a type that declares its `eq` discharges them
 // as `PartialOrd`'s and `Ord`'s are; a derived `Eq` holds them by construction.
@@ -353,6 +356,8 @@ Parsed satisfies Result of (ParseError, A):
 Maybe satisfies Optional:
     Just as some
     Nothing as none
+    fn isDefined = self.fold((_) -> true, () -> false)
+    fn orElse(other: Self) = self.fold((_) -> self, () -> other)
 Maybe satisfies Folding:
     fn fold(init: R, f: (R, Part) -> R) = match self:
         Maybe.Just(v) => f(init, v)
@@ -392,6 +397,7 @@ Tuple satisfies Pair:
 bool satisfies Boolean:
     Self as yes
     Self as no
+    fn not = !self
 bool satisfies Show
 bool satisfies Eq
 char satisfies Show

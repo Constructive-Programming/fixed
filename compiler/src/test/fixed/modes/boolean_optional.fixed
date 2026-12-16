@@ -1,0 +1,64 @@
+use std.io.Console
+
+// `Optional`'s `isDefined` and `orElse` and `Boolean`'s `not` (spec/stdlib.md §4.1, §4.5): on a program's
+// satisfier by the default bodies, and by its own body where it writes one; `!` on a program's `Boolean`.
+
+data Sw:
+    On
+    Off
+
+Sw satisfies Boolean:
+    On as yes
+    Off as no
+
+data Lamp:
+    Lit
+    Dark
+
+Lamp satisfies Boolean:
+    Lit as yes
+    Dark as no
+    fn not = Lamp.Lit
+
+data Opt of A:
+    Yes(v: A)
+    No
+
+Opt satisfies Optional:
+    Yes as some
+    No as none
+
+Opt satisfies Folding:
+    fn fold(init: R, f: (R, Part) -> R) = init
+    fn foldRight(init: R, f: (Part, R) -> R) = init
+    fn find(pred: Part -> bool) = self
+
+data Own of A:
+    Here(v: A)
+    Nope
+
+Own satisfies Optional:
+    Here as some
+    Nope as none
+    fn isDefined = true
+
+Own satisfies Folding:
+    fn fold(init: R, f: (R, Part) -> R) = init
+    fn foldRight(init: R, f: (Part, R) -> R) = init
+    fn find(pred: Part -> bool) = self
+
+fn sw(s: Sw) -> String = s.fold(() -> "on", () -> "off")
+fn lamp(s: Lamp) -> String = s.fold(() -> "lit", () -> "dark")
+fn opt(o: Opt of u64) -> String = o.fold((v) -> v.show(), () -> "none")
+
+fn main() -> () with Console =
+    Console.printLine(sw(Sw.On.not()))
+    Console.printLine(sw(!Sw.Off))
+    Console.printLine(lamp(Lamp.Lit.not()))
+    Console.printLine(lamp(!Lamp.Lit))
+    Console.printLine(Opt.No.isDefined().show())
+    Console.printLine(Opt.Yes(3).isDefined().show())
+    Console.printLine(opt(Opt.No.orElse(Opt.Yes(4))))
+    Console.printLine(opt(Opt.Yes(2).orElse(Opt.Yes(4))))
+    Console.printLine(Own.Nope.isDefined().show())
+    Console.printLine((!true).show())

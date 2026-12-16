@@ -176,8 +176,7 @@ object Typer:
         val (s1, ty) = typedExpr(s, t.operand, pt)
         (Ranges.operation(numeric(s1, t.operand.span, ty), t, ty), ty)
       case Trees.UnaryOperator.Not =>
-        val (s1, _) = typedExpr(s, t.operand, Proto.ExpectedType(bool))
-        (s1, bool)
+        Negation(typedExpr(s, t.operand, Negation.proto(s, pt)), t, Negation.proto(s, pt))
 
   private def numeric(s: TyperState, span: Span, t: Type): TyperState =
     solve(
