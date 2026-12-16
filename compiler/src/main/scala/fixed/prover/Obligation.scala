@@ -150,35 +150,22 @@ final case class Obligation(
       Obligation.evalFormula(goal, values).contains(false)
 
 object Obligation:
-  /** The value of `t`, when every variable of `t` has a value and every operation is defined. */
-  def evalTerm(t: Term, values: Map[String, BigInt]): Option[BigInt] = t match
-    case Term.Var(n)       => values.get(n)
-    case Term.Const(v)     => Some(v)
-    case Term.Ite(c, a, b) => evalFormula(c, values).flatMap(v => evalTerm(if v then a else b, values))
-    case _: Term.App | _: Term.Ctor | _: Term.Field => None
-    case other                                      =>
-      for
-        (l, r) <- operands(other)
-        v <- evalPair(l, r, values)(operation(other))
-      yield v
+  /** The value of `t`, when every variable of `t` has a value and every operation is defined; a call and a data
+    * value have none.
+    */
+  def evalTerm(t: Term, values: Map[String, BigInt]): Option[BigInt] =
+    integers.term(t, env(values), 0).collect { case Witness.Value.Num(v, _) => v }
 
   /** The value of `f`, when every variable has a value and every operation is defined; `&&`, `||` and `implies`
-    * evaluate their right operand only when it decides.
+    * evaluate their right operand only when it decides. A premise and a variant test have none.
     */
-  def evalFormula(f: Formula, values: Map[String, BigInt]): Option[Boolean] = f match
-    case Formula.Lit(b)        => Some(b)
-    case Formula.BoolVar(n)    => values.get(n).map(_ == 1)
-    case Formula.Cmp(op, l, r) =>
-      for a <- evalTerm(l, values); b <- evalTerm(r, values) yield op.holds(a.compare(b))
-    case Formula.Not(g)    => evalFormula(g, values).map(!_)
-    case Formula.And(l, r) =>
-      lazyBinary(evalFormula(l, values), evalFormula(r, values))(None, Some(false))
-    case Formula.Or(l, r) =>
-      lazyBinary(evalFormula(l, values), evalFormula(r, values))(Some(true), None)
-    case Formula.Implies(l, r) => evalFormula(Formula.Or(Formula.Not(l), r), values)
-    case Formula.Iff(l, r)     =>
-      combine(evalFormula(l, values), evalFormula(r, values))((a, b) => Some(a == b))
-    case _: Formula.All | _: Formula.Test => None
+  def evalFormula(f: Formula, values: Map[String, BigInt]): Option[Boolean] = integers.formula(f, env(values), 0)
+
+  /** The evaluation without definitions or data shapes: a call and a data value are undefined. */
+  private val integers = Witness.Eval(Map.empty, None)
+
+  private def env(values: Map[String, BigInt]): String => Option[Witness.Value] =
+    values.get(_).map(Witness.Value.Num(_))
 
   /** The value of `f`, with an undefined operation or a missing variable read as false. */
   def eval(f: Formula, values: Map[String, BigInt]): Boolean = evalFormula(f, values).getOrElse(false)
@@ -253,16 +240,6 @@ object Obligation:
   /** The value of `t` when it has no variable and every operation is defined. */
   def constant(t: Term): Option[BigInt] = evalTerm(t, Map.empty)
 
-  private def combine[A](l: Option[A], r: Option[A])(f: (A, A) => Option[A]): Option[A] =
-    l.flatMap(a => r.flatMap(b => f(a, b)))
-
-  /** A short-circuiting connective: `whenTrue` or `whenFalse` decides, and `r` is evaluated only when neither does. */
-  private def lazyBinary(l: Option[Boolean], r: => Option[Boolean])(
-      whenTrue: Option[Boolean],
-      whenFalse: Option[Boolean]
-  ): Option[Boolean] =
-    l.flatMap(v => (if v then whenTrue else whenFalse).orElse(r))
-
   /** The arithmetic `t` performs on its two operands. */
   private[prover] def operation(t: Term): (BigInt, BigInt) => Option[BigInt] = t match
     case Term.Add(_, _) => (a, b) => Some(a + b)
@@ -271,13 +248,6 @@ object Obligation:
     case Term.Div(_, _) => (a, b) => if b == 0 then None else Some(a / b)
     case Term.Mod(_, _) => (a, b) => if b == 0 then None else Some(a % b)
     case _              => (_, _) => None
-
-  private def evalPair(
-      l: Term,
-      r: Term,
-      values: Map[String, BigInt]
-  )(f: (BigInt, BigInt) => Option[BigInt]): Option[BigInt] =
-    combine(evalTerm(l, values), evalTerm(r, values))(f)
 
   /** Every variable name `f` mentions freely. */
   def names(f: Formula): Set[String] = f match

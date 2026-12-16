@@ -120,6 +120,16 @@ class ProverSuite extends munit.FunSuite:
     assertEquals(Obligation.evalFormula(Or(Formula.Lit(true), undefined), Map.empty), Some(true))
     assertEquals(Obligation.evalFormula(And(Formula.Lit(false), undefined), Map.empty), Some(false))
 
+  test("safe evaluation: a data value and a variant test are undefined, where the witness search reads them"):
+    val nil = Term.Ctor("List", "Nil", Nil)
+    val same = Cmp(CmpOp.Eq, nil, nil)
+    assertEquals(Obligation.evalTerm(nil, Map.empty), None)
+    assertEquals(Obligation.evalFormula(same, Map.empty), None)
+    assertEquals(Obligation.evalFormula(Formula.Test("List", "Nil", nil), Map.empty), None)
+    val shaped = Witness.Eval(Map.empty, Some(Obligation(Nil, Nil, same)))
+    assertEquals(shaped.formula(same, _ => None, 0), Some(true))
+    assertEquals(shaped.formula(Formula.Test("List", "Nil", nil), _ => None, 0), Some(true))
+
   test("division and modulo truncate toward zero, as LLVM sdiv/srem and BigInt (Rule E3.6.d)"):
     val (x, d) = (Var("x"), Var("d"))
     val i64 = List("x" -> VarType.I64, "d" -> VarType.I64)

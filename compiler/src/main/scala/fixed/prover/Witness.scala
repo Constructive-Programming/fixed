@@ -36,7 +36,7 @@ private[prover] object Witness:
   private val fuel = 64
 
   /** A definition: its binders and its body, a term or a condition. */
-  final private case class Definition(binders: List[String], body: Either[Term, Formula])
+  final private[prover] case class Definition(binders: List[String], body: Either[Term, Formula])
 
   /** The search on `ob` within `budget` steps: `Refuted` with the integer values and the data values shown, at the
     * first case that confirms; else `Open` with a step per case tried. `None` where the cases would exceed
@@ -52,7 +52,7 @@ private[prover] object Witness:
       val total = doms.foldLeft(BigInt(1))(_ * _._2.size)
       Option.when(total <= budget.min(maxCases)) {
         cases(doms).zipWithIndex.collectFirst {
-          case (env, i) if counter(ob, conditions, Eval(defs, ob), env) =>
+          case (env, i) if counter(ob, conditions, Eval(defs, Some(ob)), env) =>
             val nums = env.collect { case (n, Value.Num(v, _)) => n -> v }
             val data = env.collect { case (n, d: Value.Data) => n -> d.shown }
             Result.Refuted(nums, i + 1, data)
@@ -62,7 +62,8 @@ private[prover] object Witness:
 
   /** Whether `env` is a counterexample: every condition true and the goal false. */
   private def counter(ob: Obligation, conditions: List[Formula], eval: Eval, env: Map[String, Value]): Boolean =
-    conditions.forall(eval.formula(_, env, fuel).contains(true)) && eval.formula(ob.goal, env, fuel).contains(false)
+    conditions.forall(eval.formula(_, env.get, fuel).contains(true)) &&
+      eval.formula(ob.goal, env.get, fuel).contains(false)
 
   /** The functions `formulas` define (the program's own bodies), by function and arity; one defined twice has none. */
   private def definitions(formulas: List[Formula]): Map[(String, Int), Definition] =
@@ -127,17 +128,21 @@ private[prover] object Witness:
   /** The integer constants `f` names. */
   private def constantsOf(f: Formula): List[BigInt] = Prover.formulaTerms(f).collect { case Term.Const(v) => v }
 
-  /** The evaluation of terms and formulas over values, with the definitions `defs` and the shapes `data`. */
-  final private case class Eval(defs: Map[(String, Int), Definition], ob: Obligation):
+  /** The evaluation of terms and formulas over values, with the definitions `defs` and the data shapes of `shapes`
+    * ([[Obligation.evalTerm]] has neither: there a call, a data value and a variant test are undefined). A division or
+    * modulo by zero, a missing variable and a call nested deeper than `fuel` are undefined too.
+    */
+  final private[prover] case class Eval(defs: Map[(String, Int), Definition], shapes: Option[Obligation]):
+    private type Env = String => Option[Value]
 
-    def term(t: Term, env: Map[String, Value], fuel: Int): Option[Value] = t match
-      case Term.Var(n)            => env.get(n)
-      case Term.Const(v)          => Some(Value.Num(v))
-      case Term.Ite(c, a, b)      => formula(c, env, fuel).flatMap(v => term(if v then a else b, env, fuel))
-      case Term.Ctor(_, v, args)  => terms(args, env, fuel).map(Value.Data(v, _))
-      case Term.Field(d, v, f, a) => term(a, env, fuel).flatMap(field(d, v, f, _))
-      case Term.App(fn, args, _)  => applied(fn, args, env, fuel)
-      case other                  =>
+    def term(t: Term, env: Env, fuel: Int): Option[Value] = t match
+      case Term.Var(n)       => env(n)
+      case Term.Const(v)     => Some(Value.Num(v))
+      case Term.Ite(c, a, b) => formula(c, env, fuel).flatMap(v => term(if v then a else b, env, fuel))
+      case Term.Ctor(_, v, args) if shapes.isDefined  => terms(args, env, fuel).map(Value.Data(v, _))
+      case Term.Field(d, v, f, a) if shapes.isDefined => term(a, env, fuel).flatMap(field(d, v, f, _))
+      case Term.App(fn, args, _)                      => applied(fn, args, env, fuel)
+      case other                                      =>
         for
           (l, r) <- Obligation.operands(other)
           case Value.Num(x, _) <- term(l, env, fuel)
@@ -145,35 +150,35 @@ private[prover] object Witness:
           v <- Obligation.operation(other)(x, y)
         yield Value.Num(v)
 
-    private def terms(args: List[Term], env: Map[String, Value], fuel: Int): Option[List[Value]] =
+    private def terms(args: List[Term], env: Env, fuel: Int): Option[List[Value]] =
       Prover.all(args.map(a => term(a, env, fuel).toRight(""))).toOption
 
     /** The field `f` of `value`, when `value` was built by the variant `v` of `d`. */
     private def field(d: String, v: String, f: String, value: Value): Option[Value] = value match
       case Value.Data(`v`, fields) =>
-        ob.variant(d, v).flatMap(s => fields.lift(s.fields.indexWhere(_._1 == f)))
+        shapes.flatMap(_.variant(d, v)).flatMap(s => fields.lift(s.fields.indexWhere(_._1 == f)))
       case _ => None
 
     /** A call, through its definition. */
-    private def applied(fn: String, args: List[Term], env: Map[String, Value], fuel: Int): Option[Value] =
+    private def applied(fn: String, args: List[Term], env: Env, fuel: Int): Option[Value] =
       for
         d <- defs.get((fn, args.size)) if fuel > 0
         vs <- terms(args, env, fuel)
-        inner = d.binders.zip(vs).toMap
+        inner = d.binders.zip(vs).toMap.get
         v <- d.body.fold(term(_, inner, fuel - 1), formula(_, inner, fuel - 1).map(b => Value.Num(if b then 1 else 0)))
       yield v
 
-    def formula(f: Formula, env: Map[String, Value], fuel: Int): Option[Boolean] = f match
+    def formula(f: Formula, env: Env, fuel: Int): Option[Boolean] = f match
       case Formula.Cmp(op, l, r) => term(l, env, fuel).zip(term(r, env, fuel)).flatMap(compared(op, _, _))
-      case Formula.BoolVar(n)    => env.get(n).collect { case Value.Num(v, _) => v == 1 }
+      case Formula.BoolVar(n)    => env(n).collect { case Value.Num(v, _) => v == 1 }
       case Formula.Lit(b)        => Some(b)
       case Formula.Not(g)        => formula(g, env, fuel).map(!_)
       case Formula.And(l, r)     => formula(l, env, fuel).flatMap(a => if a then formula(r, env, fuel) else Some(false))
       case Formula.Or(l, r)      => formula(l, env, fuel).flatMap(a => if a then Some(true) else formula(r, env, fuel))
       case Formula.Implies(l, r) => formula(Formula.Or(Formula.Not(l), r), env, fuel)
       case Formula.Iff(l, r)     => formula(l, env, fuel).zip(formula(r, env, fuel)).map(_ == _)
-      case Formula.Test(_, v, a) => term(a, env, fuel).collect { case Value.Data(w, _) => w == v }
-      case _: Formula.All        => None
+      case Formula.Test(_, v, a) if shapes.isDefined => term(a, env, fuel).collect { case Value.Data(w, _) => w == v }
+      case _: Formula.All | _: Formula.Test          => None
 
     /** `a op b`: integers by their order, data values by identity (`==` and `!=` only). */
     private def compared(op: CmpOp, a: Value, b: Value): Option[Boolean] = (a, b) match
