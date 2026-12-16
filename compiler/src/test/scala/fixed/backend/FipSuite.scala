@@ -334,6 +334,24 @@ class FipSuite extends munit.FunSuite:
     val moves = Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "fip_moves.fixed"))
     assert(Backend.compile(unit(moves)).isRight, "every fip fn of fip_moves passes")
 
+  /** Item 57b: the end of a product capability's auto-flat struct releases its counted fields as a data cell's does. */
+  test("a product capability's cell is checked like a data cell's: a field let go is E110, both moved pass"):
+    val two = "cap Two:\n    Self.fn two(a: L, b: L) -> Self\n    fn a -> L\n    fn b -> L\n\n"
+    val dropped = "drops the field `b` of the constructor `%s`, which it took apart without using it"
+    val first = "fip fn firstOf(a: L, b: L) -> L = Two.two(a, b).a()\n\n"
+    assertEquals(
+      counted(list + two + first, "first(firstOf(L.E, L.E))"),
+      List(s"`firstOf` ${dropped.format("Two.two")}")
+    )
+    val pair = "data PL:\n    PL(a: L, b: L)\n\nfip fn firstOf(a: L, b: L) -> L = PL.PL(a, b).a\n\n"
+    assertEquals(counted(list + pair, "first(firstOf(L.E, L.E))"), List(s"`firstOf` ${dropped.format("PL.PL")}"))
+    val bound = "cap Lst:\n    fn len -> u64\n\ndata D:\n    D(l: L)\n\nD satisfies Lst:\n    fn len -> u64 = 0\n\n" +
+      "cap Two:\n    Self.fn two(a: L, b: Lst) -> Self\n    fn a -> L\n    fn b -> Lst\n\n" +
+      "fip fn ta(x: L, y: D) -> L = Two.two(x, y).a()\n\n"
+    assertEquals(counted(list + bound, "first(ta(L.E, D.D(L.E)))"), List(s"`ta` ${dropped.format("Two.two")}"))
+    val swap = "fip fn sw(p: Two) -> Two = Two.two(p.b(), p.a())\n\n"
+    assertEquals(counted(list + two + swap, "first(sw(Two.two(L.E, L.E)).a())"), Nil)
+
   test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")
     val u = unit(Files.readString(Path.of("examples", "01_basics.fixed")))

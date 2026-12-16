@@ -62,31 +62,51 @@ private[backend] trait Immediates:
     val built = fns.flatMap(f => Core.lets(f.body).collect { case (x, Rhs.Con(tag, _)) => x.name -> tag }).toMap
     v =>
       types.get(v).orElse(fipTypes.get(v)).map { t =>
+        val product = (t, productFields(t)) match
+          case (Type.CapRef(c, _), Some((ctor, _))) if built.contains(v) =>
+            Some(s"the constructor `${symbols(c).name}.$ctor`")
+          case _ => None
         val ctor = built.get(v).zip(dataOf(t)).flatMap { case (tag, (d, _)) =>
           symbols.variantsOf(d).toList.lift(tag).map(c => s"the constructor `${symbols(d).name}.${c.name}`")
-        }
+        }.orElse(product)
         ctor.getOrElse(s"a value of type `${symbols.render(t)}`")
       }
 
   /** The counted fields, by payload slot and name, of the cell in Core variable `v`: of its variant `tag`, or of its
-    * one variant where `tag` is empty; of a closure that its code receives in `v`, the captures it holds; none where
-    * its type is not a data type laid out in a cell. What the end of a cell a `match` takes apart must have moved
-    * (Rule MM18.1(2)). Left, why they are not known: no type recorded for `v`, or no variant for a cell of several.
+    * one variant where `tag` is empty; of a product capability's auto-flat struct, its fields; of the closure that
+    * its code receives in `v`, the captures it holds; none for a value that is not a cell with fields (a scalar, an
+    * immediate, a string). What the end of a cell a `match` takes apart must have moved (Rule MM18.1(2)). Left, why
+    * they are not known: no type recorded for `v`, no variant for a cell of several, or a type with no known layout.
     */
   def countedFields(v: String, tag: Option[Int]): Either[String, List[(Int, String)]] =
     types.get(v).orElse(fipTypes.get(v)) match
       case None    => closureFields(v).toRight("no type recorded")
-      case Some(t) =>
-        dataOf(t).filter(_ => immediate(t).isEmpty).fold(Right(Nil)) { (data, args) =>
+      case Some(t) => cellFields(t, tag)
+
+  private def cellFields(t: Type, tag: Option[Int]): Either[String, List[(Int, String)]] =
+    def counted(types: List[Type], names: List[String]) =
+      val cts = types.map(ctype(_, Span.NoSpan))
+      Layout.slots(cts).zip(cts).zip(names).collect { case ((slot, c), name) if c.counted => slot -> name }
+    if immediate(t).isDefined || isStringType(t) || !ctype(t, Span.NoSpan).counted then Right(Nil)
+    else
+      (dataOf(t), productFields(t)) match
+        case (Some((data, args)), _) =>
           val variants = symbols.variantsOf(data).toList
           tag.fold(Option.when(variants.sizeIs == 1)(variants.head))(variants.lift).toRight("no variant known").map {
-            variant =>
-              val cts = fieldTypes(data, args, variant.id).map(ctype(_, Span.NoSpan))
-              Layout.slots(cts).zip(cts).zip(symbols.fieldsOf(variant.id).map(_.name).toList).collect {
-                case ((slot, c), name) if c.counted => slot -> name
-              }
+            variant => counted(fieldTypes(data, args, variant.id), symbols.fieldsOf(variant.id).map(_.name).toList)
           }
-        }
+        case (_, Some((_, fields))) =>
+          val types = fields.map((_, f) => represent(f))
+          types.find(unlaid).map(f => s"no cell layout known for a field of type `${symbols.render(f)}`")
+            .toLeft(counted(types, fields.map(_._1)))
+        case _ => Left(s"no cell layout known for a value of type `${symbols.render(t)}`")
+
+  /** A type a capability bound gives that no data type or auto-flat struct represents: its layout is not known here. */
+  private def unlaid(t: Type): Boolean =
+    t match
+      case _: Type.IsBound => true
+      case c: Type.CapRef  => productFields(c).isEmpty
+      case _               => false
 
   /** The counted captures, by slot and name, of the closure whose code receives it in `v`; none if `v` is not that. */
   private def closureFields(v: String): Option[List[(Int, String)]] =
