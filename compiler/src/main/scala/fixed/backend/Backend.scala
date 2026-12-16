@@ -236,9 +236,8 @@ object Backend:
         .flatMap { root =>
           val dir = outputDir(out)
           val ll = dir.resolve(s"${out.getFileName}.ll")
-          val rt = dir.resolve("fixed_rt.c")
+          val rt = writeRuntime(dir, "fixed_rt.c")
           val _ = Files.writeString(ll, ir)
-          val _ = Files.write(rt, runtimeSource)
           val bc = dir.resolve(s"${out.getFileName}.rt.bc")
           val log = new StringBuilder
           val cc = compilerFor(target, compiler)
@@ -296,7 +295,19 @@ object Backend:
           .map(Some(_))
       case None => Right(None)
 
-  private def runtimeSource: Array[Byte] = resource("fixed_rt.c")
+  /** The decimals both runtimes include (`#include "fixed_rt_decimal.h"`), written beside either. */
+  private val decimals = "fixed_rt_decimal.h"
+
+  /** Write the runtime source `name` and the file it includes into `dir`, so that the directory
+    * rebuilds it by hand; the path of the source.
+    */
+  private[backend] def writeRuntime(dir: Path, name: String): Path =
+    List(name, decimals).foreach(n => { val _ = Files.write(dir.resolve(n), resource(n)) })
+    dir.resolve(name)
+
+  /** The text of the runtime source `name` and of the file it includes, as [[Gpu.exports]] reads it. */
+  private[backend] def runtimeText(name: String): String =
+    List(name, decimals).map(n => String(resource(n), "UTF-8")).mkString("\n")
 
   /** The bytes of `runtime/<name>`, a runtime source shipped with the compiler. */
   private[backend] def resource(name: String): Array[Byte] =

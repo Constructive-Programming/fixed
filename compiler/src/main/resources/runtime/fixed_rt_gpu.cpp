@@ -30,6 +30,17 @@ typedef signed long i64;
 typedef unsigned long u64;
 typedef unsigned long usize;
 
+/* The standard names fixed_rt_decimal.h, shared with the host, writes. */
+typedef i64 int64_t;
+typedef u64 uint64_t;
+typedef i32 int32_t;
+typedef u8 uint8_t;
+#define INT64_MAX ((i64)(~(u64)0 >> 1))
+#define INT64_MIN (-INT64_MAX - 1)
+#define UINT64_MAX (~(u64)0)
+#define INT32_MAX 2147483647
+#define INT32_MIN (-INT32_MAX - 1)
+
 typedef struct fx_header {
     i64 rc;
     u16 tag;
@@ -611,21 +622,24 @@ extern "C" bool fx_parse_ok(void) { return parse_status == PARSE_OK; }
 
 extern "C" bool fx_parse_out_of_range(void) { return parse_status == PARSE_OUT_OF_RANGE; }
 
-/* ---- decimals (cap Decimal on data BigDecimal, spec/stdlib.md §4.15) ----
+/* ---- decimals (cap Decimal on data BigDecimal, spec/stdlib.md §4.15): fixed_rt_decimal.h, the
+   host's, and its hooks without libc. A digit buffer that grows takes a new block of the arena,
+   which is never returned. ---- */
 
-   The host's register and functions, ported: a value is ±(its ASCII digits, without a leading or a
-   trailing zero, read as an integer) × 10^exp. A digit buffer that grows takes a new block of the
-   arena, which is never returned. */
-#define BD_I64_MAX ((i64)(~(u64)0 >> 1))
+/* Whether `q`, which may be NULL, is before `end` at one of the bytes `cs`. */
+static bool next_is(const char *q, const char *end, const char *cs) {
+    if (q == 0 || q >= end) return false;
+    for (; *cs; cs++)
+        if (*q == *cs) return true;
+    return false;
+}
 
-typedef struct bigdec {
-    bool neg;
-    char *d;
-    i64 n, cap, exp;
-} bigdec;
+/* The end of the decimal digits at `q`, at least one, or NULL. */
+static const char *digits(const char *q, const char *end) { return q == 0 ? 0 : digits(text{q, end}).p; }
 
-static DEVICE bigdec bd, bd_other;
-static DEVICE u64 bd_magnitude;
+extern "C" {
+#include "fixed_rt_decimal.h"
+}
 
 static void bd_reserve(bigdec *x, i64 n) {
     if (n <= x->cap) return;
@@ -634,107 +648,6 @@ static void bd_reserve(bigdec *x, i64 n) {
     fx_copy(d, x->d, x->n);
     x->d = d;
     x->cap = cap;
-}
-
-static bool at(const char *q, const char *end, const char *cs) {
-    if (q == 0 || q >= end) return false;
-    for (; *cs; cs++)
-        if (*q == *cs) return true;
-    return false;
-}
-
-static const char *digits_end(const char *q, const char *end) { return q == 0 ? 0 : digits(text{q, end}).p; }
-
-static const char *integer_part(const char *q, const char *end) {
-    if (at(q, end, "0")) return q + 1;
-    return at(q, end, "123456789") ? digits_end(q, end) : 0;
-}
-
-static const char *exponent_part(const char *q, const char *end, u64 *m, bool *neg) {
-    if (!at(q, end, "eE")) return q;
-    q++;
-    *neg = at(q, end, "-");
-    q += at(q, end, "+-");
-    const char *e = digits_end(q, end);
-    for (const char *c = q; e != 0 && c < e; c++) *m = *m > (~(u64)0 - 9) / 10 ? ~(u64)0 : *m * 10 + (u64)(*c - '0');
-    return e;
-}
-
-static void append_digits(bigdec *x, const char *p, const char *q) {
-    for (; p < q; p++) {
-        if (x->n == 0 && *p == '0') continue;
-        x->d[x->n++] = *p;
-    }
-}
-
-static void drop_trailing(bigdec *x, i64 *exp) {
-    while (x->n > 0 && x->d[x->n - 1] == '0') {
-        x->n--;
-        (*exp)++;
-    }
-}
-
-/* `x`'s exponent: `base` plus or minus (`neg`) the written exponent `m`; PARSE_OUT_OF_RANGE, the
-   exponent at its limit, where that leaves int64. */
-static int scale(bigdec *x, i64 base, u64 m, bool neg) {
-    bool over = neg ? __builtin_sub_overflow(base, m, &x->exp) : __builtin_add_overflow(base, m, &x->exp);
-    if (over) x->exp = neg ? (-BD_I64_MAX - 1) : BD_I64_MAX;
-    return over ? PARSE_OUT_OF_RANGE : PARSE_OK;
-}
-
-static int bd_read(const char *p, i64 len, bigdec *x) {
-    const char *end = p + len;
-    bool neg = at(p, end, "-"), eneg = false;
-    const char *ip = p + neg, *iend = integer_part(ip, end);
-    const char *fp = iend, *fend = iend;
-    if (at(iend, end, ".")) fend = digits_end(fp = iend + 1, end);
-    u64 m = 0;
-    const char *q = fend == 0 ? 0 : exponent_part(fend, end, &m, &eneg);
-    if (q != end) return PARSE_INVALID;
-    i64 base = -(fend - fp);
-    bd_reserve(x, (iend - ip) + (fend - fp));
-    x->n = 0;
-    append_digits(x, ip, iend);
-    append_digits(x, fp, fend);
-    drop_trailing(x, &base);
-    x->neg = neg && x->n > 0;
-    x->exp = 0;
-    if (x->n == 0) return PARSE_OK;
-    return scale(x, base, m, eneg);
-}
-
-static bool push_digit(u64 *v, u64 digit, u64 limit) {
-    if (digit > limit) return false;
-    if (*v > (limit - digit) / 10) return false;
-    *v = *v * 10 + digit;
-    return true;
-}
-
-static bool bd_integer(const bigdec *x, u64 limit, u64 *out) {
-    if (x->n > 0 && x->exp < 0) return false;
-    u64 v = 0;
-    bool fits = true;
-    for (i64 i = 0; fits && i < x->n; i++) fits = push_digit(&v, (u64)(x->d[i] - '0'), limit);
-    for (i64 k = 0; fits && v > 0 && k < x->exp; k++) fits = push_digit(&v, 0, limit);
-    *out = v;
-    return fits;
-}
-
-static void bd_drop_leading(bigdec *x) {
-    i64 lead = 0;
-    while (lead < x->n && x->d[lead] == '0') lead++;
-    for (i64 i = lead; i < x->n; i++) x->d[i - lead] = x->d[i];
-    x->n -= lead;
-}
-
-static void bd_trim(bigdec *x) {
-    bd_drop_leading(x);
-    i64 zeros = 0;
-    while (zeros < x->n && x->d[x->n - 1 - zeros] == '0') zeros++;
-    if (x->exp > 0 && zeros > BD_I64_MAX - x->exp) zeros = BD_I64_MAX - x->exp;
-    x->n -= zeros;
-    x->exp += zeros;
-    if (x->n == 0) x->neg = false, x->exp = 0;
 }
 
 /* The decimal digits of `v` at the end of `buf[0..24)`; returns where they start. */
@@ -763,19 +676,20 @@ static void bd_set(bool neg, u64 mag, i64 exp) {
     bd_trim(&bd);
 }
 
-static u64 magnitude(i64 v) { return v < 0 ? 0 - (u64)v : (u64)v; }
+extern "C" void fx_dec_push(u8 digit) { bd_append(&bd, digit); }
 
-extern "C" void fx_dec_load_int(i64 v) { bd_set(v < 0, magnitude(v), 0); }
-
-extern "C" void fx_dec_load_split(i64 c, i32 e) { bd_set(c < 0, magnitude(c), e); }
-
-extern "C" void fx_dec_load_large(bool neg, i64 e) {
-    bd.neg = neg;
-    bd.n = 0;
-    bd.exp = e;
+static void bd_drop_leading(bigdec *x) {
+    i64 lead = 0;
+    while (lead < x->n && x->d[lead] == '0') lead++;
+    for (i64 i = lead; i < x->n; i++) x->d[i - lead] = x->d[i];
+    x->n -= lead;
 }
 
-extern "C" void fx_dec_push(u8 digit) { bd_append(&bd, digit); }
+static int digits_cmp(const char *a, const char *b, i64 n) {
+    for (i64 i = 0; i < n; i++)
+        if (a[i] != b[i]) return a[i] - b[i];
+    return 0;
+}
 
 static char *put(char *o, const char *src, i64 n, i64 zeros) {
     fx_copy(o, src, n);
@@ -783,7 +697,6 @@ static char *put(char *o, const char *src, i64 n, i64 zeros) {
     return o + n + zeros;
 }
 
-/* `e` + `k` - 1 as text after `e`, a `-` if negative; its length. */
 static int exponent_text(i64 e, i64 k, char *tail) {
     i64 first;
     bool over = __builtin_add_overflow(e, k - 1, &first);
@@ -794,103 +707,6 @@ static int exponent_text(i64 e, i64 k, char *tail) {
     tail[1] = '-';
     fx_copy(tail + 1 + neg, buf + from, 24 - from);
     return 1 + neg + 24 - from;
-}
-
-static i64 significant(i64 k) {
-    while (k > 1 && bd.d[k - 1] == '0') k--;
-    return k;
-}
-
-static fx_string *show_exponent(i64 k, i64 e) {
-    char tail[32];
-    i64 shown = significant(k), tl = exponent_text(e, k, tail), point = shown > 1;
-    fx_string *s = str_new(bd.neg + shown + point + tl);
-    char *o = put(s->bytes + bd.neg, bd.d, 1, 0);
-    o = put(o, ".", point, 0);
-    o = put(o, bd.d + 1, shown - 1, 0);
-    put(o, tail, tl, 0);
-    return s;
-}
-
-static fx_string *show_plain(i64 k, i64 n) {
-    i64 whole = n >= k ? k : n > 0 ? n : 0, lead = n > 0 ? 0 : 1 - n;
-    i64 len = bd.neg + k + (n > k ? n - k : 0) + (n < k) + lead;
-    fx_string *s = str_new(len);
-    char *o = put(s->bytes + bd.neg, bd.d, whole, n > k ? n - k : 0);
-    o = put(o, "0", n <= 0, 0);
-    o = put(o, ".", n < k, lead - 1 > 0 ? lead - 1 : 0);
-    put(o, bd.d + whole, k - whole, 0);
-    return s;
-}
-
-extern "C" fx_string *fx_dec_show(void) {
-    bd_trim(&bd);
-    if (bd.n == 0) return str_of("0", 1);
-    i64 k = bd.n, e = bd.exp;
-    bool plain = e <= 21 - k && e > -k - 6;
-    fx_string *s = plain ? show_plain(k, k + e) : show_exponent(k, e);
-    if (bd.neg) s->bytes[0] = '-';
-    return s;
-}
-
-extern "C" void fx_dec_parse(fx_string *s) {
-    parse_status = bd_read(s->bytes, s->len, &bd);
-    fx_drop(&s->h);
-}
-
-static bool in_int32(i64 v) { return v >= -2147483648L && v <= 2147483647L; }
-
-extern "C" i32 fx_dec_kind(void) {
-    u64 limit = bd.neg ? (u64)BD_I64_MAX + 1 : (u64)BD_I64_MAX;
-    if (bd_integer(&bd, limit, &bd_magnitude)) return 0;
-    bigdec coefficient = bd;
-    coefficient.exp = 0;
-    if (!in_int32(bd.exp)) return 2;
-    return bd_integer(&coefficient, limit, &bd_magnitude) ? 1 : 2;
-}
-
-extern "C" i64 fx_dec_value(void) { return bd.neg ? (i64)(0 - bd_magnitude) : (i64)bd_magnitude; }
-
-extern "C" i64 fx_dec_exponent(void) { return bd.exp; }
-
-extern "C" bool fx_dec_negative(void) { return bd.neg; }
-
-extern "C" i64 fx_dec_count(void) { return bd.n; }
-
-extern "C" u8 fx_dec_digit(i64 i) { return (u8)(bd.d[i] - '0'); }
-
-static int sign_of(const bigdec *x) { return x->n == 0 ? 0 : x->neg ? -1 : 1; }
-
-static int order_of(i64 a, i64 b) { return (a > b) - (a < b); }
-
-static int digits_order(const bigdec *x, const bigdec *y) {
-    i64 n = x->n < y->n ? x->n : y->n;
-    for (i64 i = 0; i < n; i++)
-        if (x->d[i] != y->d[i]) return order_of(x->d[i], y->d[i]);
-    return order_of(x->n, y->n);
-}
-
-static int magnitude_order(const bigdec *x, const bigdec *y) {
-    i64 d;
-    if (__builtin_sub_overflow(x->exp, y->exp, &d)) return order_of(x->exp, y->exp);
-    if (d != y->n - x->n) return order_of(d, y->n - x->n);
-    return digits_order(x, y);
-}
-
-extern "C" i32 fx_dec_compare(fx_string *a, fx_string *b) {
-    bd_read(a->bytes, a->len, &bd);
-    bd_read(b->bytes, b->len, &bd_other);
-    fx_drop(&a->h);
-    fx_drop(&b->h);
-    int sx = sign_of(&bd), sy = sign_of(&bd_other);
-    if (sx != sy) return order_of(sx, sy);
-    return sx * (sx == 0 ? 0 : magnitude_order(&bd, &bd_other));
-}
-
-extern "C" bool fx_dec_is_integer(fx_string *t) {
-    bd_read(t->bytes, t->len, &bd);
-    fx_drop(&t->h);
-    return bd.n == 0 || bd.exp >= 0;
 }
 
 /* ---- an exact decimal, for floats ----

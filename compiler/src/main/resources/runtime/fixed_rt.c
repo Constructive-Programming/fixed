@@ -1021,155 +1021,27 @@ bool fx_parse_ok(void) { return parse_status == PARSE_OK; }
 
 bool fx_parse_out_of_range(void) { return parse_status == PARSE_OUT_OF_RANGE; }
 
-/* ---- decimals (cap Decimal on data BigDecimal, spec/stdlib.md §4.15) ----
+/* ---- decimals (cap Decimal on data BigDecimal, spec/stdlib.md §4.15): fixed_rt_decimal.h, which
+   the device runtime shares, and its hooks over libc ---- */
+#define DEVICE
+#include "fixed_rt_decimal.h"
 
-   A decimal is ±(its digits read as an integer) × 10^exp, its digits ASCII, without a leading or a
-   trailing zero; no digits is zero, which has no sign. The backend moves a BigDecimal through the
-   register `dec`: out of one with fx_dec_load_int, fx_dec_load_split, or fx_dec_load_large and
-   fx_dec_push, then fx_dec_show; into one with fx_dec_parse, then fx_dec_kind and the readers.
-   The other members read the canonical text that fx_dec_show writes. */
-typedef struct {
-    bool neg;
-    char *d;
-    int64_t n, cap, exp;
-} fx_decimal;
-
-static fx_decimal dec, dec_other;
-
-/* The magnitude of the register's value where fx_dec_kind found it an integer (kind 0) or of its
-   coefficient (kind 1). */
-static uint64_t dec_magnitude;
-
-static void dec_reserve(fx_decimal *x, int64_t n) {
+static void bd_reserve(bigdec *x, int64_t n) {
     if (n <= x->cap) return;
     x->cap = n < 32 ? 32 : 2 * n;
     x->d = realloc(x->d, (size_t)x->cap);
     if (!x->d) fx_die("out of memory", 102);
 }
 
-/* The end of ECMA-404's integer part at `q` (`0`, or a digit 1-9 and digits), or NULL. */
-static const char *integer_part(const char *q, const char *end) {
-    if (next_is(q, end, "0")) return q + 1;
-    return next_is(q, end, "123456789") ? digits(q, end) : NULL;
-}
-
-/* The end of the exponent at `q` (`e` or `E`, `+` or `-`, digits), `q` where there is none, or
-   NULL; its magnitude in `m`, saturated, never expanded, and its sign in `neg`. */
-static const char *exponent_part(const char *q, const char *end, uint64_t *m, bool *neg) {
-    if (!next_is(q, end, "eE")) return q;
-    q++;
-    *neg = next_is(q, end, "-");
-    q += next_is(q, end, "+-");
-    const char *e = digits(q, end);
-    for (const char *c = q; e != NULL && c < e; c++) *m = *m > (UINT64_MAX - 9) / 10 ? UINT64_MAX : *m * 10 + (uint64_t)(*c - '0');
-    return e;
-}
-
-/* `x` holds the digits of `[p, q)`, without leading zeros. */
-static void append_digits(fx_decimal *x, const char *p, const char *q) {
-    for (; p < q; p++) {
-        if (x->n == 0 && *p == '0') continue;
-        x->d[x->n++] = *p;
-    }
-}
-
-/* `x`'s digits without trailing zeros, each one taken off raising `*exp`. */
-static void drop_trailing(fx_decimal *x, int64_t *exp) {
-    while (x->n > 0 && x->d[x->n - 1] == '0') {
-        x->n--;
-        (*exp)++;
-    }
-}
-
-/* `x`'s exponent: `base` plus or minus (`neg`) the written exponent `m`; PARSE_OUT_OF_RANGE, the
-   exponent at its limit, where that leaves int64. */
-static int scale(fx_decimal *x, int64_t base, uint64_t m, bool neg) {
-    bool over = neg ? __builtin_sub_overflow(base, m, &x->exp) : __builtin_add_overflow(base, m, &x->exp);
-    if (over) x->exp = neg ? INT64_MIN : INT64_MAX;
-    return over ? PARSE_OUT_OF_RANGE : PARSE_OK;
-}
-
-/* Read the ECMA-404 number `p[0..len)` into `x`, normalised: PARSE_INVALID outside the grammar
-   (`-`?, the integer part, `.` and digits?, the exponent?), PARSE_OUT_OF_RANGE where the exponent
-   of the last digit leaves int64. The exponent's digits are never expanded, so `1e999999999999`
-   allocates nothing by its exponent. Zero is zero whatever its exponent. */
-static int dec_read(const char *p, int64_t len, fx_decimal *x) {
-    const char *end = p + len;
-    bool neg = next_is(p, end, "-"), eneg = false;
-    const char *ip = p + neg, *iend = integer_part(ip, end);
-    const char *fp = iend, *fend = iend;
-    if (next_is(iend, end, ".")) fend = digits(fp = iend + 1, end);
-    uint64_t m = 0;
-    const char *q = fend == NULL ? NULL : exponent_part(fend, end, &m, &eneg);
-    if (q != end) return PARSE_INVALID;
-    int64_t base = -(fend - fp);
-    dec_reserve(x, (iend - ip) + (fend - fp));
-    x->n = 0;
-    append_digits(x, ip, iend);
-    append_digits(x, fp, fend);
-    drop_trailing(x, &base);
-    x->neg = neg && x->n > 0;
-    x->exp = 0;
-    if (x->n == 0) return PARSE_OK;
-    return scale(x, base, m, eneg);
-}
-
-/* `*v` times ten plus `digit`, where that is at most `limit`. */
-static bool push_digit(uint64_t *v, uint64_t digit, uint64_t limit) {
-    if (digit > limit) return false;
-    if (*v > (limit - digit) / 10) return false;
-    *v = *v * 10 + digit;
-    return true;
-}
-
-/* The magnitude of `x`'s value where it is an integer of at most `limit`. */
-static bool dec_integer(const fx_decimal *x, uint64_t limit, uint64_t *out) {
-    if (x->n > 0 && x->exp < 0) return false;
-    uint64_t v = 0;
-    bool fits = true;
-    for (int64_t i = 0; fits && i < x->n; i++) fits = push_digit(&v, (uint64_t)(x->d[i] - '0'), limit);
-    for (int64_t k = 0; fits && v > 0 && k < x->exp; k++) fits = push_digit(&v, 0, limit);
-    *out = v;
-    return fits;
-}
-
-/* `x` without leading zeros, and without trailing ones while its exponent can grow: a Large that a
-   program builds itself may break the invariant. */
-static void dec_trim(fx_decimal *x) {
-    int64_t lead = 0;
-    while (lead < x->n && x->d[lead] == '0') lead++;
-    memmove(x->d, x->d + lead, (size_t)(x->n - lead));
-    x->n -= lead;
-    int64_t zeros = 0;
-    while (zeros < x->n && x->d[x->n - 1 - zeros] == '0') zeros++;
-    if (x->exp > 0 && zeros > INT64_MAX - x->exp) zeros = INT64_MAX - x->exp;
-    x->n -= zeros;
-    x->exp += zeros;
-    if (x->n == 0) x->neg = false, x->exp = 0;
-}
-
-/* The register holds sign `neg`, magnitude `mag` and exponent `exp`, normalised. */
-static void dec_set(bool neg, uint64_t mag, int64_t exp) {
+static void bd_set(bool neg, uint64_t mag, int64_t exp) {
     char buf[24];
     int n = snprintf(buf, sizeof buf, "%" PRIu64, mag);
-    dec_reserve(&dec, n);
-    memcpy(dec.d, buf, (size_t)n);
-    dec.n = n;
-    dec.neg = neg;
-    dec.exp = exp;
-    dec_trim(&dec);
-}
-
-static uint64_t magnitude(int64_t v) { return v < 0 ? 0 - (uint64_t)v : (uint64_t)v; }
-
-void fx_dec_load_int(int64_t v) { dec_set(v < 0, magnitude(v), 0); }
-
-void fx_dec_load_split(int64_t c, int32_t e) { dec_set(c < 0, magnitude(c), e); }
-
-void fx_dec_load_large(bool neg, int64_t e) {
-    dec.neg = neg;
-    dec.n = 0;
-    dec.exp = e;
+    bd_reserve(&bd, n);
+    memcpy(bd.d, buf, (size_t)n);
+    bd.n = n;
+    bd.neg = neg;
+    bd.exp = exp;
+    bd_trim(&bd);
 }
 
 /* One digit of a Large, most significant first. A digit above 9, which only a program's own
@@ -1177,128 +1049,31 @@ void fx_dec_load_large(bool neg, int64_t e) {
 void fx_dec_push(uint8_t digit) {
     char buf[4];
     int n = snprintf(buf, sizeof buf, "%u", (unsigned)digit);
-    dec_reserve(&dec, dec.n + n);
-    memcpy(dec.d + dec.n, buf, (size_t)n);
-    dec.n += n;
+    bd_reserve(&bd, bd.n + n);
+    memcpy(bd.d + bd.n, buf, (size_t)n);
+    bd.n += n;
 }
 
-/* `n` bytes of `src`, then `zeros` zeros, at `o`; returns the end. */
+static void bd_drop_leading(bigdec *x) {
+    int64_t lead = 0;
+    while (lead < x->n && x->d[lead] == '0') lead++;
+    memmove(x->d, x->d + lead, (size_t)(x->n - lead));
+    x->n -= lead;
+}
+
+static int digits_cmp(const char *a, const char *b, int64_t n) { return memcmp(a, b, (size_t)n); }
+
 static char *put(char *o, const char *src, int64_t n, int64_t zeros) {
     memcpy(o, src, (size_t)n);
     memset(o + n, '0', (size_t)zeros);
     return o + n + zeros;
 }
 
-/* The register's first `k` digits without the trailing zeros that dec_trim keeps where the exponent
-   is at its largest. */
-static int64_t significant(int64_t k) {
-    while (k > 1 && dec.d[k - 1] == '0') k--;
-    return k;
-}
-
-/* The register's text in exponent form: the first digit, a point and the others if any, `e` and
-   the exponent of the first digit, which may exceed int64 by up to the digits' count. A program's
-   own Large beyond that limit shows its value, which `parse` reads as out of range. */
-static fx_string *show_exponent(int64_t k, int64_t e) {
-    char tail[32];
+static int exponent_text(int64_t e, int64_t k, char *tail) {
     int64_t first;
-    if (__builtin_add_overflow(e, k - 1, &first)) snprintf(tail, sizeof tail, "e%" PRIu64, (uint64_t)e + (uint64_t)(k - 1));
-    else snprintf(tail, sizeof tail, "e%" PRId64, first);
-    int64_t shown = significant(k), tl = (int64_t)strlen(tail), point = shown > 1;
-    fx_string *s = str_new(dec.neg + shown + point + tl);
-    char *o = put(s->bytes + dec.neg, dec.d, 1, 0);
-    o = put(o, ".", point, 0);
-    o = put(o, dec.d + 1, shown - 1, 0);
-    put(o, tail, tl, 0);
-    return s;
-}
-
-/* The register's text in plain form with the point after `n` of its `k` digits, `n` <= 21: the
-   digits and zeros where k <= n; with a point inside where 0 < n < k; `0.`, -n zeros and the
-   digits where n <= 0. */
-static fx_string *show_plain(int64_t k, int64_t n) {
-    int64_t whole = n >= k ? k : n > 0 ? n : 0, lead = n > 0 ? 0 : 1 - n;
-    int64_t len = dec.neg + k + (n > k ? n - k : 0) + (n < k) + lead;
-    fx_string *s = str_new(len);
-    char *o = put(s->bytes + dec.neg, dec.d, whole, n > k ? n - k : 0);
-    o = put(o, "0", n <= 0, 0);
-    o = put(o, ".", n < k, lead - 1 > 0 ? lead - 1 : 0);
-    put(o, dec.d + whole, k - whole, 0);
-    return s;
-}
-
-/* The canonical text of the register (spec/stdlib.md §4.15): with k digits and the point after the
-   first n of them (n = k + exp), ECMAScript's choice of form, without a `+` in the exponent: plain
-   where -6 < n <= 21, else the exponent form. */
-fx_string *fx_dec_show(void) {
-    dec_trim(&dec);
-    if (dec.n == 0) return str_of("0", 1);
-    int64_t k = dec.n, e = dec.exp;
-    bool plain = e <= 21 - k && e > -k - 6;
-    fx_string *s = plain ? show_plain(k, k + e) : show_exponent(k, e);
-    if (dec.neg) s->bytes[0] = '-';
-    return s;
-}
-
-/* Parse `s` into the register (Decimal.parse); fx_parse_ok tells whether it is a number. */
-void fx_dec_parse(fx_string *s) {
-    parse_status = dec_read(s->bytes, s->len, &dec);
-    fx_drop(&s->h);
-}
-
-static bool in_int32(int64_t v) { return v >= INT32_MIN && v <= INT32_MAX; }
-
-/* The variant of BigDecimal that holds the register's value: 0 SimpleInt, an integer in int64;
-   1 Split, a coefficient in int64 and an exponent in int32; 2 Large. */
-int32_t fx_dec_kind(void) {
-    uint64_t limit = dec.neg ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
-    if (dec_integer(&dec, limit, &dec_magnitude)) return 0;
-    fx_decimal coefficient = dec;
-    coefficient.exp = 0;
-    if (!in_int32(dec.exp)) return 2;
-    return dec_integer(&coefficient, limit, &dec_magnitude) ? 1 : 2;
-}
-
-int64_t fx_dec_value(void) { return dec.neg ? (int64_t)(0 - dec_magnitude) : (int64_t)dec_magnitude; }
-
-int64_t fx_dec_exponent(void) { return dec.exp; }
-
-bool fx_dec_negative(void) { return dec.neg; }
-
-int64_t fx_dec_count(void) { return dec.n; }
-
-uint8_t fx_dec_digit(int64_t i) { return (uint8_t)(dec.d[i] - '0'); }
-
-static int sign_of(const fx_decimal *x) { return x->n == 0 ? 0 : x->neg ? -1 : 1; }
-
-static int order_of(int64_t a, int64_t b) { return (a > b) - (a < b); }
-
-/* The order of the magnitudes of two nonzero decimals: the place of the first digit (exp + n),
-   then the digits from the first; of two with the same digits so far, the longer is larger. */
-static int magnitude_order(const fx_decimal *x, const fx_decimal *y) {
-    int64_t d;
-    if (__builtin_sub_overflow(x->exp, y->exp, &d)) return order_of(x->exp, y->exp);
-    if (d != y->n - x->n) return order_of(d, y->n - x->n);
-    int c = memcmp(x->d, y->d, (size_t)(x->n < y->n ? x->n : y->n));
-    return c != 0 ? order_of(c, 0) : order_of(x->n, y->n);
-}
-
-/* The order of the values of two canonical texts: negative, zero or positive. */
-int32_t fx_dec_compare(fx_string *a, fx_string *b) {
-    dec_read(a->bytes, a->len, &dec);
-    dec_read(b->bytes, b->len, &dec_other);
-    fx_drop(&a->h);
-    fx_drop(&b->h);
-    int sx = sign_of(&dec), sy = sign_of(&dec_other);
-    if (sx != sy) return order_of(sx, sy);
-    return sx * (sx == 0 ? 0 : magnitude_order(&dec, &dec_other));
-}
-
-/* Whether a canonical text is an integer. */
-bool fx_dec_is_integer(fx_string *t) {
-    dec_read(t->bytes, t->len, &dec);
-    fx_drop(&t->h);
-    return dec.n == 0 || dec.exp >= 0;
+    if (__builtin_add_overflow(e, k - 1, &first)) snprintf(tail, 32, "e%" PRIu64, (uint64_t)e + (uint64_t)(k - 1));
+    else snprintf(tail, 32, "e%" PRId64, first);
+    return (int)strlen(tail);
 }
 
 /* ---- scalar formatting ---- */

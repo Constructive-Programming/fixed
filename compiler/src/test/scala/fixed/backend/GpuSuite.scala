@@ -111,7 +111,7 @@ class GpuSuite extends munit.FunSuite:
     List("param_imm_reuse", "hole_aborts", "hole_total", "poly_recursion")
 
   test("every function and global the host runtime exports, the device runtime defines"):
-    val host = Gpu.exports(String(Backend.resource("fixed_rt.c"), "UTF-8"))
+    val host = Gpu.exports(Backend.runtimeText("fixed_rt.c"))
     val emitted =
       for
         name <- programs

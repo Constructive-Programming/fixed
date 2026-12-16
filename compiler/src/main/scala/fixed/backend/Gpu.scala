@@ -46,8 +46,8 @@ object Gpu:
       .flatMap(definition.findFirstMatchIn(_).map(_.group(1)))
       .toSet
 
-  /** What the device runtime defines for the program. */
-  lazy val runtime: Set[String] = exports(String(Backend.resource("fixed_rt_gpu.cpp"), "UTF-8"))
+  /** What the device runtime defines for the program, the decimals it includes among it. */
+  lazy val runtime: Set[String] = exports(Backend.runtimeText("fixed_rt_gpu.cpp"))
 
   /** Why `ir` cannot run on the device: the first runtime name it uses, in order, that the device
     * runtime lacks. A user function (`fx_u_`) and a static table (`fx_t_`) are the program's own.
@@ -72,9 +72,8 @@ object Gpu:
     val dir = Backend.outputDir(out)
     val file = (suffix: String) => dir.resolve(s"${out.getFileName}$suffix")
     val (rtll, prog, bc, obj, hsaco) = (file(".rt.ll"), file(".prog.ll"), file(".bc"), file(".o"), file(".hsaco"))
-    val rt = dir.resolve("fixed_rt_gpu.cpp")
+    val rt = Backend.writeRuntime(dir, "fixed_rt_gpu.cpp")
     val _ = Files.writeString(file(".ll"), ir)
-    val _ = Files.write(rt, Backend.resource("fixed_rt_gpu.cpp"))
     val log = new StringBuilder
     val run = (cmd: Seq[String]) =>
       try Backend.runner(log)(cmd) == 0
