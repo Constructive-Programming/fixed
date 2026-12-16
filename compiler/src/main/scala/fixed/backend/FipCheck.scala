@@ -160,6 +160,12 @@ object FipCheck:
     val where = if at == Span.NoSpan then a.nested.get(Steps.origin(fn)).map(_._2).getOrElse(at) else at
     Diagnostic(Severity.Error, DiagCode.E110, where, s"fip contract of `${a.shown(fn)}` violated: $what")
 
+  /** Where variable `x` of function `f` is bound, else where `f`'s body is, else `fip fn` `fip`'s: compiler-made
+    * variables and functions have no position.
+    */
+  private[backend] def at(a: Analysed, x: Atom.Var, f: Fn, fip: String): Span =
+    List(x.name, Steps.origin(f.instance), fip).map(a.spans).find(_ != Span.NoSpan).getOrElse(Span.NoSpan)
+
   /** Whether `c` is the closure that `f`, the code of a nested `fip fn` or its direct copy, receives. */
   private def receives(a: Analysed, f: String, c: Atom): Boolean =
     a.shown(f) != f && a.fns.find(_.name == f).exists(_.params.headOption.contains(c))
@@ -171,9 +177,10 @@ object FipCheck:
     * value takes none. A `dup` or `drop` through a witness is [[violations]]'.
     */
   def counts(a: Analysed, fns: List[Fn]): List[Diagnostic] =
+    val statics = StaticStrings(fns)
     eachFip(a, fns) { (fip, byName, reached) =>
       Counted(a, fip, fip).erased(byName.get(fip)) ++
-        reached.flatMap(g => Counted(a, fip, g.name).ops(g.body, Map.empty))
+        reached.flatMap(g => Counted(a, fip, g.name, statics).ops(g.body, Map.empty))
     }
 
   /** What `check` finds for each `fip fn` of `a`, given the functions `fns` by name and those the `fip fn` reaches. */
@@ -189,7 +196,7 @@ object FipCheck:
   private val ends = Set("fx_drop_moved", "fx_reuse_moved", "fx_reuse_excl_moved", "fx_reuse", "fx_reuse_excl")
 
   /** The count operations of function `g`, which `fip fn` `fip` reaches. */
-  final private case class Counted(a: Analysed, fip: String, g: String):
+  final private case class Counted(a: Analysed, fip: String, g: String, statics: Map[String, Set[String]] = Map.empty):
 
     /** The reference parameters of `fip` that erasure removed from its code `f`: its callers drop them. */
     def erased(f: Option[Fn]): List[Diagnostic] =
@@ -231,6 +238,12 @@ object FipCheck:
           val known = a.fields(x.name, tags.get(x.name)).left.map(why => fault(s"$why for the cell `${x.name}`"))
           val dropped = known.merge.filter((slot, _) => (moved & 1 << slot) == 0)
           dropped.flatMap((slot, _) => field(x, tags, slot)).map(error(x, _)) ++ ops(b, tags, read)
+        case Expr.Let(x, Rhs.Call(f, as, true), b) if !ends(f) && RuntimeCalls(f, as, x.ctype).consumes =>
+          val by = RuntimeCalls(f, as, x.ctype).by
+          as.flatMap(Core.countedVar).filterNot(literal).map(v =>
+            error(v, s"gives ${handed(v)} to $by, which drops it")
+          ) ++
+            ops(b, tags, read)
         case Expr.Let(flag, Rhs.Call(Aborts.test, Nil, true), Expr.Let(_, Rhs.If(c, _, rest), b)) if c == flag =>
           ops(rest, tags, read) ++ ops(b, tags, read)
         case Expr.Let(_, Rhs.Switch(s: Atom.Var, cases), b) =>
@@ -238,6 +251,22 @@ object FipCheck:
         case Expr.Let(f, Rhs.Field(x: Atom.Var, slot), b) =>
           ops(b, tags, if Core.operands(b).contains(f) then read else read.updated(f, (x, slot)))
         case Expr.Let(_, rhs, b) => Core.branches(rhs).flatMap(ops(_, tags, read)) ++ ops(b, tags, read)
+
+    /** Where `g`'s body is, else `fip`'s, for a value the compiler made. */
+    private def body: Option[Span] = (a.fns.find(_.name == g).map(f => Steps.origin(f.instance)).toList :+ fip).map(
+      a.spans
+    ).find(_ != Span.NoSpan)
+
+    /** Whether `v` always holds a string literal, a static value that takes no count operation (Rule PR3.2.a). */
+    private def literal(v: Atom.Var): Boolean = statics.getOrElse(g, Set.empty)(v.name)
+
+    /** `v` in a message: what the runtime built, if it did ("a string with `show`"), else as [[name]] has it. */
+    private def handed(v: Atom.Var): String =
+      lets.collectFirst {
+        case (`v`, Rhs.Call(f, as, true)) if RuntimeCalls(f, as, v.ctype).fresh => RuntimeCalls(f, as, v.ctype).built
+      }.getOrElse(name(v))
+
+    private lazy val lets = a.fns.find(_.name == g).toList.flatMap(f => Core.lets(f.body))
 
     /** What is wrong with the counted field in `slot` of cell `x` being released with it; none for a slot not counted. */
     private def field(x: Atom.Var, tags: Map[String, Int], slot: Int): Option[String] =
@@ -253,7 +282,7 @@ object FipCheck:
       val where =
         if a.shown(g) == a.shown(fip) then s"`${a.shown(fip)}`" else s"`${a.shown(fip)}` reaches `${a.shown(g)}`, which"
       val nested = List(g, fip).map(Steps.origin).flatMap(a.nested.get).headOption.map(_._2)
-      val at = Option(a.spans(v.name)).filter(_ != Span.NoSpan).orElse(nested)
+      val at = Option(a.spans(v.name)).filter(_ != Span.NoSpan).orElse(nested).orElse(body)
       Diagnostic(
         Severity.Error,
         DiagCode.E110,

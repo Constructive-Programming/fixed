@@ -235,6 +235,39 @@ class FipSuite extends munit.FunSuite:
     val mk2 = "fip fn mk2(x: u64) -> P = P.P(x, x)\n\nfip fn g(x: u64) -> u64 with Overflow = sumP(mk2(x))\n\n"
     assertEquals(built(mk2), Nil, "the cell of `mk2` is its caller's destination, and `g` keeps it on its frame")
 
+  /** The coordinator's queue, item 68: what the runtime builds or drops counts against `fip`. */
+  test("a string the runtime builds is a heap allocation; a string given to `==` or `printLine` is dropped"):
+    val show = "fip fn g(x: u64) -> bool = x.show() == \"3\"\n\n"
+    assertEquals(
+      built(Native.listData + show, "if g(3): \"y\" else: \"n\"")._1.map(_._2),
+      List(
+        "fip contract of `g` violated: heap allocation (Rule MM18.1(1)): `g` builds a string with `show`",
+        "fip contract of `g` violated: reference-count operation (Rule MM18.1(2)): `g` gives a string with `show` " +
+          "to `==` on strings, which drops it"
+      )
+    )
+    val pass = "fip fn idS(s: String) -> String = s\n\n"
+    assertEquals(built(Native.listData + pass, "idS(\"x\")")._1, Nil, "a string passed on takes nothing")
+    val lit = "data C:\n    A\n    B\n\nfip fn lit(c: bool) -> bool = (if c: \"a\" else: \"b\") == \"a\"\n\n" +
+      "fip fn sh(c: C) -> bool = c.show() == \"A\"\n\n"
+    assertEquals(
+      built(Native.listData + lit, "if lit(true) && sh(C.A): \"y\" else: \"n\"")._1,
+      Nil,
+      "literals are static"
+    )
+    val name = "fip fn name(x: u64) -> String = x.show()\n\n"
+    assertEquals(
+      built(Native.listData + name, "name(3)")._1.map(_._2),
+      List("fip contract of `name` violated: heap allocation (Rule MM18.1(1)): `name` builds a string with `show`"),
+      "never written into a caller's destination"
+    )
+
+  test("every function the runtime exports is classified for the fip check (RuntimeCalls)"):
+    val data = Set("fx_frame_top", "fx_w_imm1", "fx_w_imm2", "fx_w_imm4", "fx_w_imm8", "fx_w_ref")
+    val exported = Gpu.exports(Backend.runtimeText("fixed_rt.c")) -- data
+    assertEquals(exported -- RuntimeCalls.table.keySet, Set.empty[String])
+    assertEquals(RuntimeCalls.table.keySet -- exported, Set(Accessors.openGet), "only the accessor is emitted inline")
+
   test("the fip verdict is the source's: a build that keeps every cell on the heap does not change it"):
     val once = "fip fn once(h: u64) -> u64 with Overflow =\n    let p = P.P(h, h)\n    p.a + p.b\n\n"
     assertEquals(counted(list + once, "once(1)", Mode.Default.copy(frames = false)), Nil)

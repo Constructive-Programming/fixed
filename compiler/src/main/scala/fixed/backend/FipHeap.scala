@@ -9,7 +9,8 @@ import fixed.util.Diagnostic
   * caller's) or built unconditionally in the memory of a consumed one. A `Dest` cell that its function returns, or
   * stores in what it returns, is written into its caller's destination: the `fip fn`'s own is its caller's, and any
   * other is a fresh heap cell where a call reaches the function itself rather than its `#frame` clone. A `Dest`
-  * cell of which only a field, or nothing, leaves is a fresh cell like any other.
+  * cell of which only a field, or nothing, leaves is a fresh cell like any other. A value the runtime builds (a
+  * string, [[RuntimeCalls]]) is a fresh heap cell wherever it goes.
   */
 object FipHeap:
 
@@ -21,7 +22,21 @@ object FipHeap:
   /** Function `fn` of the placed code, which `fip fn` `fip` reaches. */
   final private case class Placed(a: Analysed, placed: Frames, byName: Map[String, Fn], fip: String, fn: Fn):
 
-    def heap: List[Diagnostic] = kept(fn).map((x, why) => error(x, why)) ++ calls
+    def heap: List[Diagnostic] = kept(fn).map((x, why) => error(x, why)) ++ calls ++ runtime
+
+    /** The fresh heap values the runtime builds for `fn` ([[RuntimeCalls]]): never written into a caller's frame or
+      * a consumed cell, so a fresh `Heap` cell, also where `fn` returns it.
+      */
+    private def runtime: List[Diagnostic] =
+      Core.lets(fn.body).collect {
+        case (x, Rhs.Call(f, as, true)) if RuntimeCalls(f, as, x.ctype).fresh =>
+          FipCheck.broken(
+            a,
+            fip,
+            at(x),
+            s"$item: ${shown(fn.name)} builds ${RuntimeCalls(f, as, x.ctype).built}"
+          )
+      }
 
     /** The `Frame` and `Dest` cells of `g` left on the heap, with why, but those it hands to its caller. */
     private def kept(g: Fn): List[(Allocation, String)] =
@@ -44,7 +59,7 @@ object FipHeap:
           FipCheck.broken(
             a,
             fip,
-            a.spans(y.name),
+            at(y),
             s"$item: ${shown(fn.name)} calls ${shown(g)}, which builds ${named(x)} on the heap for it: the call writes " +
               s"into a frame only where ${shown(fn.name)} keeps the result there"
           )
@@ -71,6 +86,9 @@ object FipHeap:
         x.span,
         s"$item: ${named(x)} in ${shown(fn.name)} is ${x.cls.show}; $why"
       )
+
+    /** Where `x` is bound, else `fn`'s body, else the `fip fn`'s. */
+    private def at(x: Atom.Var) = FipCheck.at(a, x, fn, fip)
 
     private def named(x: Allocation): String = a.described(x.name).getOrElse(s"`${x.name}`")
 
@@ -101,7 +119,7 @@ object FipHeap:
       case _                      => false
 
   /** The atoms `e` returns. */
-  private def tails(e: Expr): List[Atom] =
+  private[backend] def tails(e: Expr): List[Atom] =
     e match
       case Expr.Ret(a)       => List(a)
       case Expr.Let(_, _, b) => tails(b)
