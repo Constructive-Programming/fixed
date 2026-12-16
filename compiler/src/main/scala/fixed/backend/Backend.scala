@@ -136,12 +136,14 @@ object Backend:
             * whatever the build says: the contract is the source's. A `fip fn` owns its parameters in both ([[Consume]]).
             */
           lazy val read =
-            if judged.isEmpty && frames then (placed, counted)
+            if judged.isEmpty && frames then (placed, counted, borrowed)
             else
               val (cf, cb) = judged.fold((fns, borrowed))(Consume(_))
               val p = Frames(cf, j.memory)
-              (p, rc(j, cb, p))
-          (if j.fips.isEmpty then Nil else FipHeap(j, read._1) ++ FipCheck.counts(j, read._2)) match
+              (p, rc(j, cb, p), cb)
+          lazy val lent = (f: String) => read._3.getOrElse(read._1.origin(f), Set.empty[Int])
+          (if j.fips.isEmpty then Nil
+           else FipHeap(j, read._1) ++ FipCheck.counts(j, read._2) ++ FipCalls(j, read._2, lent)) match
             case Nil =>
               Right(EmitLLVM(
                 placed.bumped,

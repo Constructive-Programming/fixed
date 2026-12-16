@@ -53,7 +53,7 @@ object Consume:
   /** Whether `f` is the one body of a `fip fn`, top-level or nested, or a direct copy of a nested one's code: it
     * owns its parameters whatever its callers keep (Rule MM18.3), so that the code built is the code judged.
     */
-  private def fip(a: Analysed, f: String): Boolean = a.fips.contains(f) || a.nested.contains(Steps.origin(f))
+  private[backend] def fip(a: Analysed, f: String): Boolean = a.fips.contains(f) || a.nested.contains(Steps.origin(f))
 
   /** The variables of `f` borrowed when its parameters at `lent` are ([[Rc.lentFields]]). */
   private def lentVars(f: Fn, lent: Set[Int]): Set[Atom.Var] =

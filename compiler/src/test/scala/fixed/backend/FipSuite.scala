@@ -150,7 +150,12 @@ class FipSuite extends munit.FunSuite:
     val lent = "fn keep(l: L) -> u64 with Overflow =\n    let a = head(l)\n    a + first(l)\n\n"
     assertEquals(
       counted(list + head + lent, "keep(L.C(1, L.E))"),
-      List("`head` drops the field `t` of `xs`, a value of type `L`, which it took apart without using it")
+      List(
+        "`head` drops the field `t` of `xs`, a value of type `L`, which it took apart without using it",
+        "fip contract of `head` violated: duplication at a call (Rule MM18.3): `keep` still holds `l`, a value of type " +
+          "`L`, after it gives it to `head`, which owns it; a `fip fn` takes no duplicate: give it a value used here " +
+          "for the last time"
+      )
     )
     val ignore = "fip fn ignore(xs: L) -> L =\n    match xs:\n        L.C(_, _) => L.E\n        L.E => L.E\n\n"
     assertEquals(
@@ -179,13 +184,24 @@ class FipSuite extends munit.FunSuite:
   private def code(ir: String, f: String): String =
     ir.split("\ndefine ").find(_.takeWhile(_ != '(').endsWith(s"@\"fx_u_$f\"")).getOrElse(fail(s"no $f in $ir"))
 
-  test("a fip fn owns its parameters whatever its callers keep: a caller that keeps one duplicates it (Rule MM18.3)"):
+  /** The owner's ruling on item 62-2 (item 70): a `fip fn` owns its parameters, and no caller duplicates a value for
+    * it; where one would, the program is refused at the call.
+    */
+  test("a caller that would duplicate a value for a fip fn is refused at the call; a last use passes (Rule MM18.3)"):
     val g = "fip fn g(xs: L) -> u64 with Overflow = sz(xs)\n\n"
     val twice = "fn twice(l: L) -> u64 with Overflow = g(l) + g(l)\n\n"
-    val (warnings, ir) = built(Native.listData + sz + g + twice, "twice(L.C(1, L.E)).show()")
+    assertEquals(
+      built(Native.listData + sz + g + twice, "twice(L.C(1, L.E)).show()")._1.map(_._2),
+      List(
+        "fip contract of `g` violated: duplication at a call (Rule MM18.3): `twice` still holds `l`, a value of type " +
+          "`L`, after it gives it to `g`, which owns it; a `fip fn` takes no duplicate: give it a value used here for " +
+          "the last time"
+      )
+    )
+    val once = "fn once(l: L) -> u64 with Overflow = g(l)\n\n"
+    val (warnings, ir) = built(Native.listData + sz + g + once, "once(L.C(1, L.E)).show()")
     assertEquals(warnings, Nil)
-    assert(!code(ir, "g").contains("fx_dup") && !code(ir, "g").contains("fx_drop("), code(ir, "g"))
-    assert(code(ir, "twice").contains("fx_dup"), code(ir, "twice"))
+    assert(!code(ir, "g").contains("fx_dup") && !code(ir, "once").contains("fx_dup"), ir)
 
   test("the clones a function a fip fn reaches needs are mandatory: calls from outside do not take them (Rule CM5.5)"):
     val pad = (1 to 300).map(i => s"            let n$i = n${i - 1} + 1").mkString("\n")
@@ -427,8 +443,14 @@ class FipSuite extends munit.FunSuite:
       "    Console.printLine((first(p.a) * 10 + first(r.a)).show())\n"
     val ir = (src: String) => Backend.compile(unit(list + q + src)).fold(ds => fail(s"$ds"), identity)
     val direct = (src: String) => ir(src).split("\ndefine ").filter(_.takeWhile(_ != '(').contains("@direct\""))
-    assertEquals(direct(swap).map(_.contains("fx_dup")).toList, List(false), "the copy moves the fields of the cell")
     assertEquals(direct(swap.replace("fip fn", "fn")).map(_.contains("fx_dup")).toList, List(true), "it borrows `p`")
+    assertEquals(
+      Backend.compile(unit(list + q + swap)).left.toOption.toList.flatten.map(_.message.takeWhile(_ != ':')),
+      List("fip contract of `swap` violated"),
+      "`main` keeps `p`: refused at the call (Rule MM18.3)"
+    )
+    val last = swap.replace("first(p.a) * 10 + first(r.a)", "first(r.a)")
+    assertEquals(direct(last).map(_.contains("fx_dup")).toList, List(false), "the copy moves the fields of the cell")
     val generic = "fn outer(x: A) -> A =\n    fip fn id(y: A) -> A = y\n    id(x)\n\n"
     assertEquals(
       built(Native.listData + generic, "outer(3).show()")._1,

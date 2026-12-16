@@ -307,7 +307,7 @@ object FipCheck:
       )
 
   /** The bases of the variables the compiler makes, which a message does not name. */
-  private val compilerMade = Set("t", "f", "copy", "cell", "case", "res", "r", "y", "env", "s")
+  private[backend] val compilerMade = Set("t", "f", "copy", "cell", "case", "res", "r", "y", "env", "s")
 
   /** A derived loop: its recursion is structural, and its step's scratch resets per step. */
   private def loop(f: String): Boolean = Seq(".fold[", ".unfold[", ".foldLeft[", ".map[", ".copy[").exists(f.contains)
