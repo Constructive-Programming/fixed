@@ -2,9 +2,10 @@ package fixed.backend
 
 import scala.collection.mutable
 
+import fixed.ast.Tree
 import fixed.backend.Atom.Var
 import fixed.backend.Expr.{Let, Ret}
-import fixed.core.{SymbolId, Type}
+import fixed.core.{SymbolId, Type, render}
 
 /** Width witnesses and accessors (`spec/compilation_model.md` Rules CM3.7, CM4.1): how code that
   * does not know the arguments of an instance of a parameterised type whose layout they decide
@@ -216,6 +217,24 @@ private[backend] trait Accessors:
     defn match
       case Let(x, rhs, b) => Let(x, rhs, splice(b, rest))
       case _              => rest
+
+  /** A list literal: `Cons` cells built from the last element back, ending in the static `Nil`. */
+  private[backend] def listOf(elems: List[Atom], listType: Type, t: Tree)(k: K): Expr =
+    dataOf(listType) match
+      case Some((list, _)) =>
+        val cons = symbols.variantsOf(list).indexWhere(_.name == "Cons")
+        val nil = fresh("nil", CType.Boxed)
+        val cells = elems.foldRight((List.empty[(Var, Rhs)], nil: Atom)) { case (e, (lets, next)) =>
+          val cell = fresh("cell", CType.Boxed)
+          ((cell, Rhs.Con(cons, List(e, next))) :: lets, cell)
+        }
+        val (lets, head) = cells
+        Expr.Let(
+          nil,
+          Rhs.Con(symbols.variantsOf(list).indexWhere(_.name == "Nil"), Nil),
+          lets.reverse.foldRight(k(head))((l, acc) => Expr.Let(l._1, l._2, acc))
+        )
+      case None => unsupported(t.span, s"a list literal of type ${symbols.render(listType)}", k)
 
 private[backend] object Accessors:
 

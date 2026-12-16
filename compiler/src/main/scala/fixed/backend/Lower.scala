@@ -6,12 +6,13 @@ import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.backend.Atom.Var
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
-import fixed.typer.{Members, Resolution, Satisfaction}
+import fixed.typer.{Members, Satisfaction}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Typed tree to Core (slice §4.1–§4.4), in continuation-passing style: `expr(t, sc)(k)` lowers `t`
   * and hands its atom to `k`, which builds the rest of the function. Starts at `main`, then at each
-  * of `roots` (the unreached `fip fn`s the check lowers), and lowers each function it reaches. A polymorphic function is lowered once under its own name where it
+  * of `roots` (the unreached `fip fn`s the check lowers), and lowers each function it reaches; with `checking`,
+  * for the `fip` check alone, a nested `fip fn` is a `fip fn` to versioning too (one body, Rule MM18.3). A polymorphic function is lowered once under its own name where it
   * can be (Rule CM3.1, [[baselineOf]]): it takes a witness and the tables of the bound set per type
   * parameter, and a value of a type parameter is a slot named by its witness. Derived members
   * (`fold`, `unfold`, `Folding.fold`) are generated as Core functions ([[Generated.member]]). A call
@@ -32,8 +33,9 @@ final class Lower(
     chosen: Set[(String, String)] = Set.empty,
     fusion: Boolean = true,
     scalar: Boolean = true,
-    private[backend] val roots: List[String] = Nil
-) extends Cases, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators, ScalarReplace:
+    private[backend] val roots: List[String] = Nil,
+    private[backend] val checking: Boolean = false
+) extends Cases, Nested, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators, ScalarReplace:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
 
@@ -286,6 +288,7 @@ final class Lower(
     fn match
       case Trees.Ident(name, _) if sc.env.get(name).exists(sc.generic.contains) =>
         nestedCall(sc.env(name), t, sc)(k)
+      case Trees.Ident(name, _) if sc.env.get(name).exists(selfCalled) => selfCall(sc, sc.env(name))(t, k)
       case Trees.Ident(name, span) if !sc.env.contains(name) && fnNamed(name).isDefined =>
         fnNamed(name).map(symbols(_).name).filter(decls.contains) match
           case Some(key) => call(key, t, sc)(k)
@@ -293,29 +296,11 @@ final class Lower(
       case _ => expr(fn, sc)(c => all(args, sc)(as => bind(Rhs.CallClosure(c, as), t, sc)(k)))
 
   /** The function and the arguments of call `t`; a pipe passes its left side first. */
-  private def callParts(t: Trees.Apply | Trees.Pipe): (Tree, List[Tree]) =
+  private[backend] def callParts(t: Trees.Apply | Trees.Pipe): (Tree, List[Tree]) =
     t match
       case Trees.Apply(fn, args, _)                     => (Trees.bare(fn), args)
       case Trees.Pipe(lhs, Trees.Apply(fn, args, _), _) => (Trees.bare(fn), lhs :: args)
       case Trees.Pipe(lhs, fn, _)                       => (Trees.bare(fn), List(lhs))
-
-  /** A list literal: `Cons` cells built from the last element back, ending in the static `Nil`. */
-  private def listOf(elems: List[Atom], listType: Type, t: Tree)(k: K): Expr =
-    dataOf(listType) match
-      case Some((list, _)) =>
-        val cons = symbols.variantsOf(list).indexWhere(_.name == "Cons")
-        val nil = fresh("nil", CType.Boxed)
-        val cells = elems.foldRight((List.empty[(Var, Rhs)], nil: Atom)) { case (e, (lets, next)) =>
-          val cell = fresh("cell", CType.Boxed)
-          ((cell, Rhs.Con(cons, List(e, next))) :: lets, cell)
-        }
-        val (lets, head) = cells
-        Expr.Let(
-          nil,
-          Rhs.Con(symbols.variantsOf(list).indexWhere(_.name == "Nil"), Nil),
-          lets.reverse.foldRight(k(head))((l, acc) => Expr.Let(l._1, l._2, acc))
-        )
-      case None => unsupported(t.span, s"a list literal of type ${symbols.render(listType)}", k)
 
   private def block(stmts: List[Tree], sc: Scope)(k: K): Expr =
     stmts match
@@ -471,7 +456,7 @@ final class Lower(
         all(args, sc)(as => bind(Rhs.Call(callee, ws ++ as, runtime = false), t, sc)(k))
 
   /** Each type parameter of function `id` at the type its reference `ref` has here; `()` where that does not fix it. */
-  private def solvedAt(id: SymbolId, ref: Tree, sc: Scope): Map[SymbolId, Type] =
+  private[backend] def solvedAt(id: SymbolId, ref: Tree, sc: Scope): Map[SymbolId, Type] =
     val params = symbols.typeParamsOf(id)
     val solved =
       TypeOps.solve(params.toSet, symbols(id).info, typeOf(ref, sc), Map.empty, Members.boundsOf(symbols, _), boundArgs)
@@ -507,7 +492,7 @@ final class Lower(
   /** That no table among the hidden arguments `pairs` has a null entry ([[Tables.unbuilt]])
     * where the callee's code calls one, or why: such a call then goes to an instance.
     */
-  private def checkEntries(pairs: List[(Type, Type)]): Either[String, Unit] =
+  private[backend] def checkEntries(pairs: List[(Type, Type)]): Either[String, Unit] =
     pairs.foreach((p, t) => if isTypeParam(t) then calledEntries(t) ++= calledEntries(p))
     val missing =
       for
@@ -618,91 +603,9 @@ final class Lower(
     }
 
   /** Fresh variables for parameters `named`, and `sc` with them bound. */
-  private def withParams(named: List[(String, CType)], sc: Scope): (List[Var], Scope) =
+  private[backend] def withParams(named: List[(String, CType)], sc: Scope): (List[Var], Scope) =
     val params = named.map((n, t) => fresh(n, t))
     (params, named.map(_._1).zip(params).foldLeft(sc)((s, np) => s.bind(np._1, np._2)))
-
-  /** A closure over `body`: a code function taking the closure first, then `params`. Its captures
-    * ([[captures]]) are loaded from the closure on entry. With `pure`, its code is in `pureCode`; with `fip`, the
-    * contract, name and position of a nested `fip fn`, it is in `nestedFips`, unless it captures a witness or a
-    * table: code of a generic function's baseline version, which is checked through its clones.
-    */
-  private[backend] def closure(
-      params: List[Var],
-      body: => Expr,
-      ret: CType,
-      pure: Boolean = false,
-      self: Option[Var] = None,
-      fip: Option[(Trees.Fip, (String, Span))] = None
-  )(k: Var => Expr): Expr =
-    val code = s"lambda.${ids.next()}"
-    if pure then pureCode += code
-    val lowered = owner.withValue(code)(body)
-    val captures = this.captures(lowered, self.toList ++ params)
-    val witnessed = captures.exists(c => c.ctype == CType.Witness || c.ctype == CType.Table)
-    fip.filterNot(_ => witnessed).foreach { case (level, (name, at)) => nestedFips(code) = (level, name, at) }
-    val env = self.getOrElse(fresh("env", CType.Boxed))
-    val slots = Layout.slots(captures.map(_.ctype), first = Layout.closureCode)
-    val loaded = captures.zip(slots).foldRight(lowered)((cs, acc) => Expr.Let(cs._1, Rhs.Field(env, cs._2), acc))
-    fns(code) = Fn(code, env :: params, ret, loaded)
-    val x = fresh("closure", CType.Boxed)
-    Expr.Let(x, Rhs.Closure(code, captures), k(x))
-
-  /** What a function lifted out of `body`, with parameters `params`, takes from its creator: the
-    * variables `body` uses but does not bind, and the witnesses of the slots among `params` and the
-    * variables `body` binds, through which reference counting may drop them.
-    */
-  private[backend] def captures(body: Expr, params: List[Var]): List[Var] =
-    val bound = params ++ Core.lets(body).map(_._1)
-
-    /** Witnesses first: captures load in order, and copying a slot needs its witness loaded. */
-    (Core.freeVars(body) ++ bound.flatMap(Core.witnessOf) -- params).toList.sortBy(v =>
-      (v.ctype != CType.Witness, v.name)
-    )
-
-  /** A nested `fn` is a closure bound to its name, also in its own body. A generic one takes the hidden parameters of
-    * its own type parameters before its declared ones, which each call passes ([[nestedCall]]); it is only called.
-    * A `fip fn` one is checked as its code; a generic one is not, having no instance of its own (`W114`).
-    */
-  private def nestedFn(f: Trees.FnDecl, sc: Scope)(k: Scope => Expr): Expr =
-    unit.resolutionOf(f).collect { case Resolution.NestedFn(id) => symbols(id) } match
-      case Some(d) =>
-        val ps = symbols.membersOf(d.id).filter(_.kind == SymKind.ValueParam).toList
-        val ret = d.info match
-          case Type.ArrowType(_, r, _) => concrete(r, sc.sigma, sc.bounds)
-          case _                       => Type.UnitType
-        val hidden = symbols.typeParamsOf(d.id).flatMap(p => hiddenOf(Type.TypeRef(p, Nil)))
-
-        /** `f`'s name, bound to closure `c` in `in`; in its own body `c` is the closure the code receives. */
-        def named(c: Var, in: Scope) =
-          val bound = in.bind(f.name, c)
-          if hidden.isEmpty then bound else bound.copy(generic = bound.generic.updated(c, d.id))
-        val env = fresh("env", CType.Boxed)
-        val (params, inner) =
-          withParams(ps.map(p => p.name -> ctype(concrete(p.info, sc.sigma, sc.bounds), f.span)), named(env, sc))
-        if f.fip.isDefined then
-          params.zip(ps).zip(f.params).foreach { case ((v, p), q) =>
-            fipTypes(v.name) = concrete(p.info, sc.sigma, sc.bounds)
-            spans(v.name) = q.span
-          }
-        closure(
-          hidden ++ params,
-          f.body.fold(Expr.Ret(Atom.UnitC))(tail(_, inner)),
-          ctype(ret, f.span),
-          self = Some(env),
-          fip = f.fip.filter(_ => hidden.isEmpty).map(_ -> (f.name, f.span))
-        )(c => k(named(c, sc)))
-      case None => unsupportedThen(f.span, s"nested fn `${f.name}`", k(sc.bind(f.name, fresh(f.name, CType.Boxed))))
-
-  /** A call of generic nested function `c`: the hidden arguments of its type parameters at the call's types first. */
-  private def nestedCall(c: Var, t: Trees.Apply | Trees.Pipe, sc: Scope)(k: K): Expr =
-    val id = sc.generic(c)
-    val (ref, args) = callParts(t)
-    val sigma = solvedAt(id, ref, sc)
-    val pairs = symbols.typeParamsOf(id).map(p => Type.TypeRef(p, Nil) -> sigma(p))
-    checkEntries(pairs).flatMap(_ => hiddenArgs(pairs)) match
-      case Left(why) => unsupported(t.span, s"a call of nested fn `${symbols(id).name}` ($why)", k)
-      case Right(ws) => all(args, sc)(as => bind(Rhs.CallClosure(c, ws ++ as), t, sc)(k))
 
   /** The constructor and the fields of the auto-flat-struct `t` represents, if it is one. */
   protected def productFields(t: Type): Option[(String, List[(String, Type)])] =
@@ -768,7 +671,7 @@ final class Lower(
   private[backend] def typeAt(t: Type, sc: Scope): Type = concrete(t, sc.sigma, sc.bounds)
 
   /** `t` at the instance's concrete types, with capability bounds replaced by their representation. */
-  private def concrete(t: Type, sigma: Sigma, bounds: Map[Type, Type] = Map.empty): Type =
+  private[backend] def concrete(t: Type, sigma: Sigma, bounds: Map[Type, Type] = Map.empty): Type =
     represent(TypeOps.subst(fixed.typer.Members.replaced(t, bounds), sigma))
 
   /** The top-level function that `name` refers to in the scope of the code being lowered. */

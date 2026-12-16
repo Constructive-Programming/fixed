@@ -1,0 +1,120 @@
+package fixed.backend
+
+import scala.collection.mutable
+
+import fixed.ast.Trees
+import fixed.backend.Atom.Var
+import fixed.core.{SymKind, Type}
+import fixed.typer.Resolution
+import fixed.util.Span
+
+/** Closures and nested functions (`spec/compilation_model.md`): a closure's code takes the closure first and loads
+  * its captures from it; a nested `fn` is a closure bound to its name. In its own body, and in the functions nested
+  * in it, a call of it by name is a direct call of a copy of its code, `code@direct` ([[Steps.direct]]), with the
+  * closure that body already holds: a tail self-call is then a jump, and a `fip fn` gets the verdict of its
+  * top-level twin.
+  */
+private[backend] trait Nested:
+  this: Lower =>
+
+  /** The code of each nested function, by the variable that holds its closure in its own body. */
+  private val selfCode = mutable.Map.empty[String, String]
+
+  /** The codes a call by name reached: each gets its direct copy ([[closure]]). */
+  private val calledByName = mutable.Set.empty[String]
+
+  /** Whether `v` holds the closure of a nested function in its own body, or in one nested in it. */
+  private[backend] def selfCalled(v: Var): Boolean = selfCode.contains(v.name)
+
+  /** Call `t` of the nested function whose closure `env` holds: the direct copy of its code, with `env`. */
+  private[backend] def selfCall(sc: Scope, closure: Var)(t: Trees.Apply | Trees.Pipe, k: K): Expr =
+    val code = Steps.direct(selfCode(closure.name))
+    calledByName += selfCode(closure.name)
+    all(callParts(t)._2, sc)(as => bind(Rhs.Call(code, closure :: as, runtime = false), t, sc)(k))
+
+  /** A closure over `body`: a code function taking the closure first, then `params`. Its captures
+    * ([[captures]]) are loaded from the closure on entry. With `pure`, its code is in `pureCode`; with `fip`, the
+    * contract, name and position of a nested `fip fn`, it is in `nestedFips`, unless it captures a witness or a
+    * table: code of a generic function's baseline version, which is checked through its clones.
+    */
+  private[backend] def closure(
+      params: List[Var],
+      body: => Expr,
+      ret: CType,
+      pure: Boolean = false,
+      self: Option[Var] = None,
+      fip: Option[(Trees.Fip, (String, Span))] = None
+  )(k: Var => Expr): Expr =
+    val code = s"lambda.${ids.next()}"
+    if pure then pureCode += code
+    self.foreach(s => selfCode(s.name) = code)
+    val lowered = owner.withValue(code)(body)
+    val captures = this.captures(lowered, self.toList ++ params)
+    val witnessed = captures.exists(c => c.ctype == CType.Witness || c.ctype == CType.Table)
+    fip.filterNot(_ => witnessed).foreach { case (level, (name, at)) =>
+      nestedFips(code) = (level, name, at)
+      if checking then (code :: Option.when(calledByName(code))(Steps.direct(code)).toList).foreach(fips(_) = level)
+    }
+    val env = self.getOrElse(fresh("env", CType.Boxed))
+    val slots = Layout.slots(captures.map(_.ctype), first = Layout.closureCode)
+    val loaded = captures.zip(slots).foldRight(lowered)((cs, acc) => Expr.Let(cs._1, Rhs.Field(env, cs._2), acc))
+    fns(code) = Fn(code, env :: params, ret, loaded)
+    if calledByName(code) then fns(Steps.direct(code)) = Fn(Steps.direct(code), env :: params, ret, loaded)
+    val x = fresh("closure", CType.Boxed)
+    Expr.Let(x, Rhs.Closure(code, captures), k(x))
+
+  /** What a function lifted out of `body`, with parameters `params`, takes from its creator: the
+    * variables `body` uses but does not bind, and the witnesses of the slots among `params` and the
+    * variables `body` binds, through which reference counting may drop them.
+    */
+  private[backend] def captures(body: Expr, params: List[Var]): List[Var] =
+    val bound = params ++ Core.lets(body).map(_._1)
+
+    /** Witnesses first: captures load in order, and copying a slot needs its witness loaded. */
+    (Core.freeVars(body) ++ bound.flatMap(Core.witnessOf) -- params).toList.sortBy(v =>
+      (v.ctype != CType.Witness, v.name)
+    )
+
+  /** A nested `fn` is a closure bound to its name, also in its own body. A generic one takes the hidden parameters of
+    * its own type parameters before its declared ones, which each call passes ([[nestedCall]]); it is only called.
+    * A `fip fn` one is checked as its code; a generic one is not, having no instance of its own (`W114`).
+    */
+  private[backend] def nestedFn(f: Trees.FnDecl, sc: Scope)(k: Scope => Expr): Expr =
+    unit.resolutionOf(f).collect { case Resolution.NestedFn(id) => symbols(id) } match
+      case Some(d) =>
+        val ps = symbols.membersOf(d.id).filter(_.kind == SymKind.ValueParam).toList
+        val ret = d.info match
+          case Type.ArrowType(_, r, _) => concrete(r, sc.sigma, sc.bounds)
+          case _                       => Type.UnitType
+        val hidden = symbols.typeParamsOf(d.id).flatMap(p => hiddenOf(Type.TypeRef(p, Nil)))
+
+        /** `f`'s name, bound to closure `c` in `in`; in its own body `c` is the closure the code receives. */
+        def named(c: Var, in: Scope) =
+          val bound = in.bind(f.name, c)
+          if hidden.isEmpty then bound else bound.copy(generic = bound.generic.updated(c, d.id))
+        val env = fresh("env", CType.Boxed)
+        val (params, inner) =
+          withParams(ps.map(p => p.name -> ctype(concrete(p.info, sc.sigma, sc.bounds), f.span)), named(env, sc))
+        if f.fip.isDefined || checking then
+          params.zip(ps).zip(f.params).foreach { case ((v, p), q) =>
+            (if checking then types else fipTypes) (v.name) = concrete(p.info, sc.sigma, sc.bounds)
+            spans(v.name) = q.span
+          }
+        closure(
+          hidden ++ params,
+          f.body.fold(Expr.Ret(Atom.UnitC))(tail(_, inner)),
+          ctype(ret, f.span),
+          self = Some(env),
+          fip = f.fip.filter(_ => hidden.isEmpty).map(_ -> (f.name, f.span))
+        )(c => k(named(c, sc)))
+      case None => unsupportedThen(f.span, s"nested fn `${f.name}`", k(sc.bind(f.name, fresh(f.name, CType.Boxed))))
+
+  /** A call of generic nested function `c`: the hidden arguments of its type parameters at the call's types first. */
+  private[backend] def nestedCall(c: Var, t: Trees.Apply | Trees.Pipe, sc: Scope)(k: K): Expr =
+    val id = sc.generic(c)
+    val (ref, args) = callParts(t)
+    val sigma = solvedAt(id, ref, sc)
+    val pairs = symbols.typeParamsOf(id).map(p => Type.TypeRef(p, Nil) -> sigma(p))
+    checkEntries(pairs).flatMap(_ => hiddenArgs(pairs)) match
+      case Left(why) => unsupported(t.span, s"a call of nested fn `${symbols(id).name}` ($why)", k)
+      case Right(ws) => all(args, sc)(as => bind(Rhs.CallClosure(c, ws ++ as), t, sc)(k))

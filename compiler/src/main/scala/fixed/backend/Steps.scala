@@ -43,7 +43,10 @@ object Steps:
         made(name) = f.copy(name = name, body = body)
       name
 
-    def directCopy(code: Fn): String = once(direct(code.name), code)(rewrite(code.body, Map.empty))
+    /** The direct copy of `code`: the one lowering made for a nested function that calls itself, else made here. */
+    def directCopy(code: Fn): String =
+      if byName.contains(direct(code.name)) then direct(code.name)
+      else once(direct(code.name), code)(rewrite(code.body, Map.empty))
 
     def copy(g: String, spec: List[(Int, String)]): String =
       val f = byName(g)

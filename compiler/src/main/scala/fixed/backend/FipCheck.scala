@@ -76,8 +76,10 @@ object FipCheck:
     val reached = Core.reach(Set(fn), byName)
     val named = (v: String) => a.described(v).getOrElse(s"`$v`")
     val fnName = (f: String) => s"`${a.shown(f)}`"
+    val declaredAt = a.nested.get(Steps.origin(fn)).map(_._2)
     def error(item: String, at: Span, why: String) =
-      Diagnostic(Severity.Error, DiagCode.E110, at, s"fip contract of ${fnName(fn)} violated: $item: $why")
+      val where = if at == Span.NoSpan then declaredAt.getOrElse(at) else at
+      Diagnostic(Severity.Error, DiagCode.E110, where, s"fip contract of ${fnName(fn)} violated: $item: $why")
     val allocations = reached.toList.sorted.flatMap(f => a.memory.allocations.getOrElse(f, Nil).map(f -> _))
     val calls = reached.toList.sorted.flatMap(f =>
       byName.get(f).toList.flatMap(g => Core.lets(g.body).map((x, rhs) => f -> (x.name, rhs)))
@@ -106,7 +108,7 @@ object FipCheck:
           a.spans(x),
           s"${fnName(f)} calls ${fnName(g)}, which reuses only after a count test"
         )
-      case (f, (x, Rhs.CallClosure(c, _, _))) if !itself(a, f, c) =>
+      case (f, (x, _: Rhs.CallClosure)) =>
         error(
           "reference-count operation (Rule MM18.1(2))",
           a.spans(x),
@@ -154,8 +156,8 @@ object FipCheck:
         }
     heap ++ rc ++ witnessed ++ scratch ++ strict
 
-  /** Whether `c`, called in `f`, is the closure `f` receives: a nested `fip fn` calling itself, as a top-level one may. */
-  private def itself(a: Analysed, f: String, c: Atom): Boolean =
+  /** Whether `c` is the closure that `f`, the code of a nested `fip fn` or its direct copy, receives. */
+  private def receives(a: Analysed, f: String, c: Atom): Boolean =
     a.shown(f) != f && a.fns.find(_.name == f).exists(_.params.headOption.contains(c))
 
   /** The count operations left in the reference-counted code `fns` of each `fip fn` and of every
@@ -180,8 +182,20 @@ object FipCheck:
     /** The reference parameters of `fip` that erasure removed from its code `f`: its callers drop them. */
     def erased(f: Option[Fn]): List[Diagnostic] =
       val kept = f.fold(Set.empty[Atom.Var])(_.params.toSet)
-      a.fns.find(_.name == fip).toList.flatMap(_.params.filter(p => p.ctype == CType.Boxed && !kept(p)))
-        .map(p => error(p, s"drops ${name(p)}: it is not used"))
+      a.fns.find(_.name == fip).toList.flatMap(_.params.filter(p => p.ctype == CType.Boxed && !kept(p))).flatMap {
+        case p if receives(a, fip, p) =>
+          Option.when(holds(p))(error(p, "drops its closure, which holds what it captures"))
+        case p => Some(error(p, s"drops ${name(p)}: it is not used"))
+      }
+
+    /** Whether closure `env`, which `fip` receives, holds captures: one with none is static (Rule PR3.2.a). */
+    private def holds(env: Atom.Var): Boolean =
+      a.fns.find(_.name == fip).exists(f =>
+        Core.lets(f.body).exists {
+          case (_, Rhs.Field(`env`, _)) => true
+          case _                        => false
+        }
+      )
 
     /** The count operations of `e`; `tags`: the variant each enclosing `Switch` took for its scrutinee; `read`: the
       * fields read so far that nothing after uses, each with its cell and slot.
@@ -192,7 +206,7 @@ object FipCheck:
           error(v, s"duplicates ${name(v)}: it is used more than once") :: ops(b, tags, read)
         case Expr.Drop(v, b) if v.ctype == CType.Boxed && !Rc.token(v) =>
           val unused = read.get(v).flatMap((x, slot) => field(x, tags, slot).map(error(x, _)))
-          val closure = itself(a, g, v)
+          val closure = receives(a, g, v)
           val what =
             if closure then "drops its closure, which holds what it captures" else s"drops ${name(v)}: it is not used"
           unused.getOrElse(error(v, what)) :: ops(b, tags, read)
@@ -217,8 +231,10 @@ object FipCheck:
 
     /** `E110` for count operation `what` on `v`. */
     private def error(v: Atom.Var, what: String) =
-      val where = if g == fip then s"`${a.shown(fip)}`" else s"`${a.shown(fip)}` reaches `${a.shown(g)}`, which"
-      val at = Option(a.spans(v.name)).filter(_ != Span.NoSpan).orElse(a.nested.get(g).map(_._2))
+      val where =
+        if a.shown(g) == a.shown(fip) then s"`${a.shown(fip)}`" else s"`${a.shown(fip)}` reaches `${a.shown(g)}`, which"
+      val nested = List(g, fip).map(Steps.origin).flatMap(a.nested.get).headOption.map(_._2)
+      val at = Option(a.spans(v.name)).filter(_ != Span.NoSpan).orElse(nested)
       Diagnostic(
         Severity.Error,
         DiagCode.E110,
@@ -237,7 +253,7 @@ object FipCheck:
     private def captured(v: Atom.Var): Boolean =
       a.fns.find(_.name == g).exists(f =>
         Core.lets(f.body).exists {
-          case (x, Rhs.Field(e, _)) => x == v && itself(a, g, e)
+          case (x, Rhs.Field(e, _)) => x == v && receives(a, g, e)
           case _                    => false
         }
       )

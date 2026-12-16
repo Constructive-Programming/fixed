@@ -308,6 +308,18 @@ class FipSuite extends munit.FunSuite:
       List(DiagCode.W114 -> "`id` is `fip` and was not checked: `outer` is lowered only at its type parameters")
     )
 
+  /** The owner's decision of 2026-12-16 ("1c: A"): a nested function calls itself directly. */
+  test("a self-recursive nested fip fn gets its top-level twin's verdict, in every build mode"):
+    val go = (step: String) =>
+      "fn reverse(ys: L) -> L =\n    fip fn go(xs: L, acc: L) -> L =\n        match xs:\n" +
+        s"            L.E => acc\n            L.C(h, t) => go(t, $step)\n    go(ys, L.E)\n\n"
+    val body = "first(reverse(L.C(1, L.C(2, L.E)))).show()"
+    List(Mode.Default, Mode.NoSpecialise, Mode.Default.copy(frames = false), Mode.Default.copy(steps = None))
+      .foreach(m => assertEquals(built(list + go("L.C(h, acc)"), body, m)._1, Nil, m))
+    val twice = built(list + go("L.C(h, L.C(h, acc))"), body)._1
+    assertEquals(twice.map(_._1).distinct, List(DiagCode.E110))
+    assert(twice.forall(_._2.startsWith("fip contract of `go` violated: heap allocation (Rule MM18.1(1))")), twice)
+
   test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")
     val u = unit(Files.readString(Path.of("examples", "01_basics.fixed")))

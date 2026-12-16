@@ -1,6 +1,6 @@
 use std.io.Console
 
-// A nested function calls itself through the closure its code receives (spec/compilation_model.md Rule CM4.3): with
+// A nested function calls itself directly, a generic one through its closure (spec/compilation_model.md §4.3): with
 // two calls that are not in tail position, generic at another type on each call, and passed as a value to `fold`.
 
 data Tree:

@@ -37,7 +37,7 @@ final case class Analysed(
   def shown(f: String): String =
     nested.collectFirst {
       case (c, (name, _)) if f.startsWith(c) && !f.lift(c.length).exists(_.isDigit) =>
-        name + f.drop(c.length)
+        name + f.drop(c.length).replace("@direct", "")
     }.getOrElse(f)
 
 /** A build mode (`spec/compilation_model.md` Rule CM5.7), by the clone budget `B` it gives each
@@ -84,14 +84,15 @@ object Backend:
     */
   def build(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], (List[Diagnostic], String)] =
     Deep.run {
-      val of =
-        (m: Mode, roots: List[String]) => analyse(unit, m.budget, m.ownership, m.fusion, m.scalar, m.steps, roots)
+      val of = (m: Mode, roots: List[String], checking: Boolean) =>
+        analyse(unit, m.budget, m.ownership, m.fusion, m.scalar, m.steps, roots, checking)
       val declared = FipCheck.declared(unit)
-      of(mode, Nil).flatMap { a =>
+      of(mode, Nil, false).flatMap { a =>
         val roots = declared.collect { case FipCheck.Declared(f, _, false, None) if !a.fips.contains(f) => f }
         val other = mode.copy(frames = true, internal = true) != Mode.Default
         val judged =
-          if roots.nonEmpty || (a.fips.nonEmpty && other) then judge(of(Mode.Default, _), roots).map(Some(_))
+          if roots.nonEmpty || a.nested.nonEmpty || (a.fips.nonEmpty && other) then
+            judge(of(Mode.Default, _, true), roots).map(Some(_))
           else Right(None)
         judged.flatMap { j =>
           val warnings = FipCheck.unchecked(declared, j.getOrElse(a))
@@ -181,7 +182,7 @@ object Backend:
     * ([[Versions]]), within one clone budget `budget` per function (`spec/compilation_model.md`
     * Rule CM5.3). A clone of the type axis that no call reaches once the ownership axis is chosen is
     * reported as `unused`; one reached through its copies for known closures ([[Steps]]) is used.
-    * `roots` are lowered besides `main` ([[Lower]]).
+    * `roots` are lowered besides `main`, and `checking` makes nested `fip fn`s `fip` to versioning ([[Lower]]).
     */
   def analyse(
       unit: CompilationUnit,
@@ -190,9 +191,10 @@ object Backend:
       fusion: Boolean = true,
       scalar: Boolean = true,
       steps: Option[Int] = Some(Steps.defaultSize),
-      roots: List[String] = Nil
+      roots: List[String] = Nil,
+      checking: Boolean = false
   ): Either[List[Diagnostic], Analysed] = Deep.run {
-    Specialise(unit, budget, fusion, scalar, roots).map { s =>
+    Specialise(unit, budget, fusion, scalar, roots, checking).map { s =>
       val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains, steps))
       val render = (t: fixed.core.Type) => unit.symbols.render(t)
       val (demands, table, byKey) = Demands.analyse(lower, fns, render)
