@@ -281,7 +281,7 @@ object Invariants:
     private def other(t: Tree, env: Env): Either[String, Formula] = t match
       case Trees.Block(List(e), _)  => formula(e, env)
       case Trees.IfExpr(c, a, b, _) =>
-        formula(c, env).flatMap(x => both(formula(a, env), formula(b, env))((y, z) => choice(x, y, z)))
+        formula(c, env).flatMap(x => both(formula(a, env), formula(b, env))((y, z) => Props.choice(x, y, z)))
       case Trees.MatchExpr(sc, cases, _)                             => value(sc, env).flatMap(matched(_, cases, env))
       case Trees.BinOp(op, a, b, _) if Props.comparison.contains(op) =>
         both(value(a, env), value(b, env))((_, _)).flatMap {
@@ -342,7 +342,7 @@ object Invariants:
               for
                 g <- c.guard.fold(Right(Formula.Lit(true)))(formula(_, inner))
                 b <- formula(c.body, inner)
-              yield choice(Formula.And(cond, g), b, r)
+              yield Props.choice(Formula.And(cond, g), b, r)
           }
         }
       }
@@ -366,9 +366,6 @@ object Invariants:
             })
           }
       case _ => Left(outside(p))
-
-    private def choice(c: Formula, a: Formula, b: Formula): Formula =
-      Formula.Or(Formula.And(c, a), Formula.And(Formula.Not(c), b))
 
     private def both[A, B, C](a: Either[String, A], b: => Either[String, B])(f: (A, B) => C): Either[String, C] =
       a.flatMap(x => b.map(f(x, _)))

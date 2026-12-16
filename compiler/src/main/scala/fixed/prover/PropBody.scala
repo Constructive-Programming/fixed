@@ -4,7 +4,7 @@ import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.Type.{ArrowType, PrimType}
 import fixed.core.{SymKind, render}
-import fixed.prover.Props.{IntLiteral, comparison, leaf}
+import fixed.prover.Props.{IntLiteral, choice, comparison, leaf}
 import fixed.typer.Resolution
 
 /** A prop body as a formula (`spec/properties.md` Rules P4.2, P6.2): the fragment of the static prover, split from
@@ -426,10 +426,6 @@ private[prover] object PropBody:
   /** `a` and `b` as uninterpreted terms, related by `f`. */
   private def rawPair(a: Tree, b: Tree, env: Env)(f: (Term, Term) => Formula): Either[String, Formula] =
     for x <- raw(a, env); y <- raw(b, env) yield f(x, y)
-
-  /** `if c: x else: y` of conditions. */
-  private def choice(c: Formula, x: Formula, y: Formula): Formula =
-    Formula.Or(Formula.And(c, x), Formula.And(Formula.Not(c), y))
 
   /** An `if`: its condition and both branches, typed by `branch`, joined by `f`. */
   private def ifElse[A](i: Trees.IfExpr, env: Env)(branch: Tree => Either[String, A])(f: (Formula, A, A) => A)

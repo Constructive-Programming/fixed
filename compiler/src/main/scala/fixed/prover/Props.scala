@@ -368,6 +368,10 @@ object Props extends Phase:
       case _: Trees.UnitType           => "()"
       case _                           => "_"
 
+  /** `if c: x else: y` of conditions, as every reader of a prop body writes it. */
+  def choice(c: Formula, x: Formula, y: Formula): Formula =
+    Formula.Or(Formula.And(c, x), Formula.And(Formula.Not(c), y))
+
   /** The comparison operators of Fixed and the prover's. */
   val comparison: Map[Trees.BinOperator, CmpOp] =
     import Trees.BinOperator as B
