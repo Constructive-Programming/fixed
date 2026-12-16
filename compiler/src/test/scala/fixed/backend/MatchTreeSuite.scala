@@ -15,12 +15,12 @@ class MatchTreeSuite extends munit.FunSuite, EmitHarness:
   private def expected(name: String) =
     Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", s"$name.expected"))
 
-  test("both lowerings print the same and leak nothing, under the checked runtime"):
-    List("match_tree", "nested_variants", "match_guards", "literal_patterns", "tuple_patterns").foreach { name =>
+  List("match_tree", "nested_variants", "match_guards", "literal_patterns", "tuple_patterns").foreach { name =>
+    test(s"$name: both lowerings print the same and leak nothing, under the checked runtime"):
       val out = expected(name)
       check(s"$name-tree", source(name), out)
       Cases.budget.withValue(0)(check(s"$name-rows", source(name), out))
-    }
+  }
 
   test("a match just over the budget is lowered row by row, one just under by the tree"):
     val src = header + "data M:\n    J(v: u64)\n    N\n\ndata Q:\n    Q(a: M, b: M)\n\n" +

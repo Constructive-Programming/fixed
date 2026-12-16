@@ -1,6 +1,5 @@
 package fixed.backend
 
-import java.io.ByteArrayInputStream
 import java.nio.file.{Files, Path}
 
 import scala.sys.process.{Process, ProcessLogger}
@@ -72,18 +71,16 @@ class GpuSuite extends munit.FunSuite:
     * prints its time on the standard error of the suite.
     */
   private def run(exe: Path, stdin: String, limit: Int = limitSeconds): (Int, String, String) =
-    val (out, err) = (new StringBuilder, new StringBuilder)
-    val log = ProcessLogger(l => { val _ = out.append(l).append('\n') }, l => { val _ = err.append(l).append('\n') })
     val device = exe.toString.endsWith(".gpu")
     val start = System.nanoTime()
-    val cmd = Process(Seq("timeout", "-k", "5", limit.toString, exe.toString))
-    val code = (cmd #< ByteArrayInputStream(stdin.getBytes("UTF-8"))).!(log)
+    val (code, out, err) =
+      Native.exec(Seq("timeout", "-k", "5", limit.toString, exe.toString), stdin.getBytes("UTF-8"), exe)
     if device then Console.err.println(f"GpuSuite: ${exe.getFileName} ran ${(System.nanoTime() - start) / 1e9}%.2f s")
     if code == 124 || code == 137 then
       if device then held.set(true)
       fail(s"$exe did not end within $limit s" +
         (if device then ": the device did not answer and may still hold the kernel" else ""))
-    (code, out.toString, err.toString)
+    (code, String(out, "UTF-8"), String(err, "UTF-8"))
 
   /** `ir` built for the device (or the host, without `target`) at `out`. */
   private def ship(ir: String, out: Path, gpu: Boolean): Path =

@@ -1,9 +1,5 @@
 package fixed.backend
 
-import java.io.{ByteArrayInputStream, ByteArrayOutputStream}
-
-import scala.sys.process.{Process, ProcessLogger}
-
 import fixed.util.DiagCode
 
 /** `trim` and `trimAscii` on bytes that a test program cannot write as a literal: text that is not
@@ -22,14 +18,12 @@ class TextSuite extends munit.FunSuite with EmitHarness:
   private def run(name: String, source: String, input: Array[Byte]): (Array[Byte], Map[String, Long]) =
     val exe =
       Backend.ship(ir(name, source, Mode.Default), dir.resolve(name), true, true).fold(d => fail(d.message), identity)
-    val (out, err) = (ByteArrayOutputStream(), StringBuilder())
-    val code =
-      (Process(Seq(exe.toAbsolutePath.toString), None, "FIXED_RT_STATS" -> "1") #< ByteArrayInputStream(input) #> out)
-        .!(ProcessLogger(_ => (), l => { val _ = err.append(l).append('\n') }))
-    assertEquals(code, 0, err.toString)
-    val counts = Native.counters(err.toString)
+    val (code, out, stderr) = Native.exec(Seq(exe.toAbsolutePath.toString), input, exe, Map("FIXED_RT_STATS" -> "1"))
+    val err = String(stderr, "UTF-8")
+    assertEquals(code, 0, err)
+    val counts = Native.counters(err)
     assertEquals(counts.get("allocs"), counts.get("frees"), s"leak: $err")
-    (out.toByteArray, counts)
+    (out, counts)
 
   /** The bytes of `s`, where `<hh>` is the byte of hexadecimal value `hh` and any other character its own (ASCII) byte. */
   private def bytes(s: String): Array[Byte] =

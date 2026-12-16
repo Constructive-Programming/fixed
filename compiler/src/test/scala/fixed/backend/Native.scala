@@ -1,9 +1,6 @@
 package fixed.backend
 
-import java.io.ByteArrayInputStream
-import java.nio.file.Path
-
-import scala.sys.process.{Process, ProcessLogger}
+import java.nio.file.{Files, Path}
 
 import fixed.util.SourceFile
 import fixed.{CompilationUnit, Compiler}
@@ -30,15 +27,21 @@ object Native:
   /** [[listData]] with [[bump]] and [[first]]. */
   val list = listData + bump + first
 
-  /** Exit code, standard output, standard error of `exe` run with `stdin`. */
+  /** Exit code, standard output, standard error of `exe` run with `stdin`, its counters on. */
   def run(exe: Path, stdin: String = ""): (Int, String, String) =
-    val (out, err) = (new StringBuilder, new StringBuilder)
-    val code =
-      (Process(Seq(exe.toAbsolutePath.toString), None, "FIXED_RT_STATS" -> "1") #<
-        ByteArrayInputStream(stdin.getBytes("UTF-8"))).!(
-        ProcessLogger(l => { val _ = out.append(l).append('\n') }, l => { val _ = err.append(l).append('\n') })
-      )
-    (code, out.toString, err.toString)
+    val (code, out, err) =
+      exec(Seq(exe.toAbsolutePath.toString), stdin.getBytes("UTF-8"), exe, Map("FIXED_RT_STATS" -> "1"))
+    (code, String(out, "UTF-8"), String(err, "UTF-8"))
+
+  /** `command` run with `stdin` and `env` through files beside `at` (a `scala.sys.process` pipe loses streams under load). */
+  def exec(command: Seq[String], stdin: Array[Byte], at: Path, env: Map[String, String] = Map.empty) =
+    val beside = (suffix: String) => at.resolveSibling(s"${at.getFileName}.$suffix")
+    val (in, out, err) = (beside("stdin"), beside("stdout"), beside("stderr"))
+    val _ = Files.write(in, stdin)
+    val builder = ProcessBuilder(command*).redirectInput(in.toFile).redirectOutput(out.toFile).redirectError(err.toFile)
+    env.foreach((k, v) => builder.environment().put(k, v))
+    val code = builder.start().waitFor()
+    (code, Files.readAllBytes(out), Files.readAllBytes(err))
 
   /** The runtime benchmarks: `bench/runtime/<name>` (without `.fixed`), sorted. */
   def benchmarks: List[String] =

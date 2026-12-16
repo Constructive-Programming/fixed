@@ -1,6 +1,6 @@
 package fixed.backend
 
-import java.nio.file.{Files, Path}
+import java.nio.file.{Files, Path, StandardCopyOption}
 
 import scala.sys.process.{Process, ProcessLogger}
 
@@ -341,10 +341,21 @@ object Backend:
   private val decimals = "fixed_rt_decimal.h"
 
   /** Write the runtime source `name` and the file it includes into `dir`, so that the directory
-    * rebuilds it by hand; the path of the source.
+    * rebuilds it by hand; the path of the source. A build that reads them while another writes them
+    * into the same directory must never see a torn file: one whose bytes are already right is left
+    * alone, and another is written beside it and moved into place in one step.
     */
   private[backend] def writeRuntime(dir: Path, name: String): Path =
-    List(name, decimals).foreach(n => { val _ = Files.write(dir.resolve(n), resource(n)) })
+    List(name, decimals).foreach { n =>
+      val (target, bytes) = (dir.resolve(n), resource(n))
+      if !(Files.isRegularFile(target) && java.util.Arrays.equals(Files.readAllBytes(target), bytes)) then
+        val fresh = dir.resolve(s"$n.${ProcessHandle.current().pid()}.${Thread.currentThread().threadId()}.part")
+        try
+          val _ = Files.write(fresh, bytes)
+          val _ = Files.move(fresh, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        finally
+          val _ = Files.deleteIfExists(fresh)
+    }
     dir.resolve(name)
 
   /** The text of the runtime source `name` and of the file it includes, as [[Gpu.exports]] reads it. */

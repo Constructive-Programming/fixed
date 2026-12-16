@@ -1,6 +1,5 @@
 package fixed.backend
 
-import java.io.ByteArrayInputStream
 import java.nio.file.{Files, Path}
 
 import scala.sys.process.{Process, ProcessLogger}
@@ -64,14 +63,11 @@ class WasmSuite extends munit.FunSuite:
     * that WASI is experimental is not the program's and is left out.
     */
   private def exec(command: Seq[String], stdin: String): (Int, String, String) =
-    val (out, err) = (new StringBuilder, new StringBuilder)
     val noise = List("ExperimentalWarning: WASI", "node --trace-warnings")
-    val log = ProcessLogger(
-      l => { val _ = out.append(l).append('\n') },
-      l => if !noise.exists(l.contains) then { val _ = err.append(l).append('\n') }
-    )
-    val code = (Process(command) #< ByteArrayInputStream(stdin.getBytes("UTF-8"))).!(log)
-    (code, out.toString, err.toString)
+    val (code, out, err) =
+      Native.exec(command, stdin.getBytes("UTF-8"), dir.resolve(s"run-${command.mkString(" ").hashCode.abs}"))
+    val kept = String(err, "UTF-8").linesIterator.filterNot(l => noise.exists(l.contains)).map(_ + "\n").mkString
+    (code, String(out, "UTF-8"), kept)
 
   /** Exit code, standard output and standard error of the module `wasm` run with `stdin`. */
   private def run(wasm: Path, stdin: String): (Int, String, String) =
