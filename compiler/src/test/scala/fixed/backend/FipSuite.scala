@@ -429,6 +429,28 @@ class FipSuite extends munit.FunSuite:
     assert(!body.contains("fx_dup"), body)
     assert(!body.contains("fx_unreachable"), body)
 
+  /** Item 66's follow-up: a field the tree loads keeps a position, the case's `_` where it leaves the field unused. */
+  test("a nested pattern's messages keep their positions; a matched inner cell with no counted field is freed"):
+    val types =
+      "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\ndata Inner:\n    A(x: u64)\n    B(y: u64)\n\n" +
+        "data Bx:\n    Bx(r: Inner, l: L)\n\ndata Q2:\n    Q2(a: L, b: L)\n\n"
+    val bodies = "fip fn unused(b: Bx) -> L =\n    match b:\n        Bx.Bx(Inner.A(_), l) => l\n" +
+      "        Bx.Bx(Inner.B(_), _) => L.E\n\nfip fn twice(b: Bx) -> Q2 =\n    match b:\n" +
+      "        Bx.Bx(Inner.A(_), l) => Q2.Q2(l, l)\n        Bx.Bx(Inner.B(_), l) => Q2.Q2(l, L.E)\n\n" +
+      "fip fn freed(b: Bx) -> L =\n    match b:\n        Bx.Bx(Inner.A(_), l) => l\n        Bx.Bx(Inner.B(_), l) => l\n\n"
+    val src = types + bodies + "fn main() -> () = ()\n"
+    val ds = Backend.compile(unit(src)).left.toOption.toList.flatten
+    val at = ds.map(d =>
+      (fixed.util.SourceFile.fromString("t", src).lineColumn(d.span.start), d.message.replaceAll(".*: `", "`"))
+    )
+    assertEquals(
+      at.sortBy(_._1),
+      List(
+        (20, 27) -> "`unused` drops the field `l` of `b`, a value of type `L`: it is not used",
+        (24, 27) -> "`twice` duplicates a value of type `L`: it is used more than once"
+      ).map((p, m) => p -> m).sortBy(_._1)
+    )
+
   test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")
     val u = unit(Files.readString(Path.of("examples", "01_basics.fixed")))

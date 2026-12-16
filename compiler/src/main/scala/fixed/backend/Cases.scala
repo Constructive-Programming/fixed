@@ -97,12 +97,15 @@ private[backend] trait Cases extends Tables:
           Expr.Let(fired, taken, joined(out, Rhs.If(fired, bindRow(row, occs)(tail(row.c.body, _)), next)))
 
     /** `body` under the binders of `row`: those it met, and those of its irrefutable patterns left. A field loaded with
-      * its cell's other fields that the row does not use is let go here: a diagnostic names it as that field.
+      * its cell's other fields that the row does not use is let go here: a diagnostic names it as that field, at the
+      * row's `_` where it has one.
       */
     private def bindRow(row: Row, occs: List[Occ])(body: Scope => Expr): Expr =
       row.pats.zip(occs).foreach {
-        case (p, Occ.Here(Scrutinee(v: Atom.Var, _), Some(field))) if Cases.wildcard(p) => fieldOf(v.name) = field
-        case _                                                                          => ()
+        case (p, Occ.Here(Scrutinee(v: Atom.Var, _), Some(field))) if Cases.wildcard(p) =>
+          fieldOf(v.name) = field
+          if p.span != Span.NoSpan then spans(v.name) = p.span
+        case _ => ()
       }
       val pairs = row.bound.map((n, o) => (Trees.BinderPat(n, row.c.span): Tree) -> o) ++ row.pats.zip(occs)
       val binding = pairs.filter((p, _) => binds(p))
@@ -170,7 +173,13 @@ private[backend] trait Cases extends Tables:
             case Trees.BinderPat(n, _) => r.copy(pats = pats, bound = r.bound :+ (n -> Occ.Here(s)))
             case _                     => r.copy(pats = pats)
         }
-        val wilds = types.map(_ => Trees.WildcardPat(Span.NoSpan))
+
+        /** A field's position: its pattern's in the first row that writes one, else that row's pattern's. */
+        val known = (spans: List[Span]) => spans.find(_ != Span.NoSpan)
+        val at = rows.map(_.pats(i).span)
+        val wilds = types.indices.toList.map(j =>
+          Trees.WildcardPat(known(subs.flatten.flatMap(_.lift(j).map(_.span))).orElse(known(at)).getOrElse(Span.NoSpan))
+        )
         val fields = if width == 0 then Nil else fieldPats(wilds, types, s.tpe, Span.NoSpan)
         val names = symbols.variantsOf(data).find(_.name == v).toList.flatMap(d => symbols.fieldsOf(d.id).map(_.name))
         val pending = fields.zip(names.padTo(fields.size, "f")).map((f, n) => Occ.Pending(s, f, n))
