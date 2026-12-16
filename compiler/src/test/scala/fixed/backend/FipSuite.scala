@@ -379,7 +379,7 @@ class FipSuite extends munit.FunSuite:
       "fip fn inside(b: Bx) -> L = match b:\n    Bx.Bx(Parsed.Ok(_), _) => L.E\n    Bx.Bx(Parsed.Err(_), l) => l\n\n"
     assertEquals(
       counted(list + bx + lost, call),
-      List("`inside` drops the field `l` of `b`, a value of type `Bx`, which it took apart without using it")
+      List("`inside` drops the field `l` of `b`, a value of type `L`: it is not used")
     )
     val plain = Native.compiled(
       "inside",
@@ -388,8 +388,46 @@ class FipSuite extends munit.FunSuite:
     )
     val ir = Backend.compile(plain, Mode.Default.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
     val (_, body) = Native.definitions(ir)("@\"fx_u_inside\"")
-    assert(body.contains("call void @fx_unreachable()"), body)
+    assert(!body.contains("fx_unreachable"), "the decision tree has no excluded arm (item 66)")
     assert(!"fx_drop_moved\\(ptr %b\\.[0-9]+, i32 0\\)".r.findFirstIn(body).isDefined, body)
+
+  /** Item 66: a nested pattern binds while it tests; the lowering takes no count operation the source does not have. */
+  test("a nested variant pattern takes each cell apart once: moved fields, no dup to read a tag, guards borrow"):
+    val types = "data Inner:\n    A(x: u64)\n    B(y: u64)\n\ndata Bx:\n    Bx(r: Inner, l: L)\n\n"
+    val good = "fip fn inside(b: Bx) -> L =\n    match b:\n        Bx.Bx(Inner.A(x), l) => L.C(x, l)\n" +
+      "        Bx.Bx(Inner.B(y), l) => L.C(y, l)\n\n"
+    val call = "first(inside(Bx.Bx(Inner.A(1), L.E)))"
+    List(Mode.Default, Mode.NoSpecialise, Mode.Default.copy(frames = false), Mode.Default.copy(scalar = false))
+      .foreach(m => assertEquals(counted(list + types + good, call, m), Nil, m))
+    val guard =
+      "fip fn inside(b: Bx) -> L with Overflow =\n    match b:\n        Bx.Bx(Inner.A(x), l) if x > 3 => L.C(x, l)\n" +
+        "        Bx.Bx(Inner.A(x), l) => L.C(x + 1, l)\n        Bx.Bx(Inner.B(y), l) => L.C(y, l)\n\n"
+    assertEquals(counted(list + types + guard, call), Nil, "a guard that reads its binders")
+    val or =
+      "fip fn inside(b: Bx) -> L =\n    match b:\n        Bx.Bx(Inner.A(x), l) | Bx.Bx(Inner.B(x), l) if x > 3 => L.C(x, l)\n" +
+        "        Bx.Bx(Inner.A(x), l) => L.C(x, l)\n        Bx.Bx(Inner.B(y), l) => L.C(y, l)\n\n"
+    assertEquals(counted(list + types + or, call), Nil, "a guarded or-pattern")
+    val lost = "fip fn inside(b: Bx) -> L =\n    match b:\n        Bx.Bx(Inner.A(x), _) => L.C(x, L.E)\n" +
+      "        Bx.Bx(Inner.B(y), l) => L.C(y, l)\n\n"
+    assertEquals(
+      counted(list + types + lost, call),
+      List("`inside` drops the field `l` of `b`, a value of type `L`: it is not used")
+    )
+    val twice = "data Q2:\n    Q2(a: L, b: L)\n\nfip fn inside(b: Bx) -> Q2 =\n    match b:\n" +
+      "        Bx.Bx(Inner.A(_), l) => Q2.Q2(l, l)\n        Bx.Bx(Inner.B(_), l) => Q2.Q2(l, L.E)\n\n"
+    assert(counted(
+      list + types + twice,
+      "first(inside(Bx.Bx(Inner.A(1), L.E)).a)"
+    ).exists(_.contains("used more than once")))
+    val plain = Native.compiled(
+      "good",
+      list + types + good.stripPrefix("fip ") +
+        s"fn main() -> () with Console + Overflow =\n    Console.printLine(($call).show())\n"
+    )
+    val ir = Backend.compile(plain, Mode.Default.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
+    val (_, body) = Native.definitions(ir)("@\"fx_u_inside\"")
+    assert(!body.contains("fx_dup"), body)
+    assert(!body.contains("fx_unreachable"), body)
 
   test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")

@@ -1,0 +1,78 @@
+use std.io.Console
+
+// A `match` as a decision tree (spec/pattern_matching.md §5.8, §6; the coordinator's queue, item 66): guards that
+// print run in case order, each at most once and only after every earlier case failed; a guarded or-pattern runs its
+// guard under the first alternative that matches; nested variants, literals inside cells, chars and strings, `bool`
+// and unit; a `match` in a lambda and in a handler clause.
+
+data L:
+    E
+    C(h: u64, t: L)
+
+data M:
+    J(v: u64)
+    N
+
+data P:
+    P(a: M, b: M)
+
+data T:
+    T(c: char, s: String, n: u64)
+
+effect Stop:
+    fn fail(code: L) -> !
+
+fn say(tag: String, ok: bool) -> bool with Console =
+    Console.printLine(tag)
+    ok
+
+fn guarded(p: P) -> u64 with Console + Overflow =
+    match p:
+        P.P(M.J(x), M.J(y)) if say("both", x > y) => x
+        P.P(M.J(x), _) if say("left", x > 10) => x
+        P.P(_, M.J(y)) if say("right", y > 10) => y
+        P.P(M.J(x), M.N) | P.P(M.N, M.J(x)) if say("either", x > 0) => 100 + x
+        P.P(_, _) => 0
+
+fn literals(t: T) -> u64 with Overflow =
+    match t:
+        T.T('a', "x", 1) => 1
+        T.T('a', _, 2) => 2
+        T.T(_, "y", n) => 30 + n
+        T.T('b', s, _) => if s == "z": 4 else: 5
+        T.T(_, _, _) => 6
+
+fn flags(a: bool, b: bool) -> u64 =
+    match (a, b):
+        (true, true) => 3
+        (true, false) => 2
+        (false, true) => 1
+        (false, false) => 0
+
+fn heads(xs: List of L) -> u64 with Overflow =
+    xs.fold(0, (acc, l) -> acc + (match l:
+        L.C(h, L.C(_, _)) => h * 10
+        L.C(h, L.E) => h
+        L.E => 0))
+
+fn failing(n: u64) -> u64 with Stop = if n > 3: Stop.fail(L.E) else: if n > 2: Stop.fail(L.C(n, L.E)) else: n
+
+fn caught(n: u64) -> u64 with Overflow =
+    handle failing(n):
+        Stop.fail(code) => match code:
+            L.C(3, _) => 300
+            L.C(k, _) => k * 1000
+            L.E => 7
+        return(v) => v
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(guarded(P.P(M.J(1), M.J(5))).show())
+    Console.printLine(guarded(P.P(M.J(20), M.N)).show())
+    Console.printLine(guarded(P.P(M.N, M.J(7))).show())
+    Console.printLine(guarded(P.P(M.N, M.N)).show())
+    Console.printLine((literals(T.T('a', "x", 1)) + literals(T.T('a', "q", 2)) * 10).show())
+    Console.printLine((literals(T.T('c', "y", 3)) + literals(T.T('b', "z", 0)) * 100).show())
+    Console.printLine((literals(T.T('b', "w", 9)) + literals(T.T('d', "w", 9)) * 10).show())
+    Console.printLine((flags(true, true) * 1000 + flags(true, false) * 100 + flags(false, true) * 10).show())
+    Console.printLine(heads([L.C(1, L.C(2, L.E)), L.C(3, L.E), L.E]).show())
+    Console.printLine((caught(1) + caught(3) + caught(4)).show())

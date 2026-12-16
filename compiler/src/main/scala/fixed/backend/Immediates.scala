@@ -55,11 +55,24 @@ private[backend] trait Immediates:
           classify(d, at)._1
         }
 
-  /** A variable of `fns` as a diagnostic names it: the constructor that binds it (`Pair.P`), else a
-    * value of its typer type; none for a variable lowering did not type.
+  /** The field each variable a `match`'s decision tree loads holds: its name in the source, and the cell's variable. */
+  private[backend] val fieldOf = mutable.HashMap.empty[String, (String, Atom)]
+
+  /** A variable of `fns` as a diagnostic names it: the constructor that binds it (`Pair.P`), else, for a field a `match`
+    * loaded, the field of its cell (`the field `l` of `b``) with its type, else a value of its typer type; none for a
+    * variable lowering did not type.
     */
   def described(fns: List[Fn]): String => Option[String] =
     val built = fns.flatMap(f => Core.lets(f.body).collect { case (x, Rhs.Con(tag, _)) => x.name -> tag }).toMap
+    def cell(a: Atom): String =
+      a match
+        case Atom.Var(n, _) =>
+          val base = n.takeWhile(_ != '.')
+          fieldOf.get(n) match
+            case Some((f, of))            => s"the field `$f` of ${cell(of)}"
+            case None if Cases.made(base) => "a cell"
+            case None                     => s"`$base`"
+        case _ => "a cell"
     v =>
       types.get(v).orElse(fipTypes.get(v)).map { t =>
         val product = (t, productFields(t)) match
@@ -69,7 +82,8 @@ private[backend] trait Immediates:
         val ctor = built.get(v).zip(dataOf(t)).flatMap { case (tag, (d, _)) =>
           symbols.variantsOf(d).toList.lift(tag).map(c => s"the constructor `${symbols(d).name}.${c.name}`")
         }.orElse(product)
-        ctor.getOrElse(s"a value of type `${symbols.render(t)}`")
+        val field = fieldOf.get(v).map((f, of) => s"the field `$f` of ${cell(of)}, ")
+        ctor.getOrElse(field.getOrElse("") + s"a value of type `${symbols.render(t)}`")
       }
 
   /** The counted fields, by payload slot and name, of the cell in Core variable `v`: of its variant `tag`, or of its

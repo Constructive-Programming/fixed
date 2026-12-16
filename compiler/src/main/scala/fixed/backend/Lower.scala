@@ -35,7 +35,8 @@ final class Lower(
     scalar: Boolean = true,
     private[backend] val roots: List[String] = Nil,
     private[backend] val checking: Boolean = false
-) extends Cases, Nested, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators, ScalarReplace:
+) extends Cases, RowByRow, Nested, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators,
+      ScalarReplace:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
 
@@ -311,10 +312,10 @@ final class Lower(
       case last :: Nil               => expr(last, sc)(k)
       case e :: rest                 => expr(e, sc)(_ => block(rest, sc)(k))
 
-  /** Bind `pat` to `s`: binders, `_`, tuple, struct and variant patterns of those. A variant pattern binds the
-    * fields of the type's only variant; of a type with several, only in a `match` whose case [[matches]] has tested it
-    * (`joined`, the type the case's result has), and then in the branch of a `Switch` on its variant, so that a field
-    * is read only where the value is of the variant that has it. The other branches are never taken ([[never]]).
+  /** Bind `pat` to `s`: binders, `_`, tuple, struct and variant patterns of those. A variant pattern binds the fields of
+    * the type's only variant; of a type with several, only where a `match` has decided it: the tree's ([[Decision]])
+    * binds what is left, and a case lowered row by row ([[RowByRow]]) binds under `joined`, the type of the case's
+    * result, in the branch of a `Switch` on its variant, whose other branches are never taken ([[never]]).
     */
   private[backend] def bindPattern(pat: Tree, s: Scrutinee, sc: Scope, joined: Option[CType] = None)(
       k: Scope => Expr

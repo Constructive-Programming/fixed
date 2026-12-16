@@ -1,0 +1,176 @@
+package fixed.backend
+
+import fixed.ast.{Tree, Trees}
+import fixed.core.{Type, render}
+
+/** A `match` lowered case by case: each case's pattern tested as one boolean, then bound, with one continuation for the
+  * cases after it. The lowering of a `match` whose decision tree would pass [[Cases.budget]] ([[Cases.matchExpr]]): it
+  * never duplicates a body, but reads a nested variant's tag through a counted reference and binds after a second
+  * `Switch`, whose other branches are never taken ([[never]]).
+  */
+private[backend] trait RowByRow extends Tables:
+  this: Lower =>
+
+  private[backend] def rowByRow(
+      m: Trees.MatchExpr,
+      s: Scrutinee,
+      data: Option[(fixed.core.SymbolId, List[Type])],
+      sc: Scope
+  ): Rhs =
+    val t = s.tpe
+    val rt = ctype(typeOf(m, sc), m.span)
+
+    /** An or-pattern (only at the top of a case) is its alternatives, each a case with the same body (Rule M5.5);
+      * a guarded one stays one case, as its guard is evaluated once, for the first alternative that matches (§5.7).
+      */
+    val cases = data.fold(m.cases)((d, _) => m.cases.map(c => c.copy(pattern = retarget(c.pattern, d))))
+    val tried = cases.flatMap { c =>
+      val alts = fixed.typer.Patterns.alternatives(c.pattern)
+      if c.guard.isEmpty then alts.map(p => Tried(List(p), c)) else List(Tried(alts, c))
+    }
+
+    /** The test of pattern `p` on `s` and its binding: `variant` holds the field types of the variant a variant
+      * pattern meets, whose variant the `Switch` has decided; `j` is the type of what the binding's `bound` gives.
+      */
+    def parts(
+        p: Tree,
+        c: Trees.MatchCase,
+        s: Scrutinee,
+        variant: List[Type]
+    ): (K => Expr, (CType, Scope => Expr) => Expr) =
+      positional(p, t) match
+        case Trees.DataVariantPat(_, _, pats, _) =>
+          val fs = fieldPats(pats.getOrElse(Nil), variant, t, c.span)
+          (
+            allOf(fs.map(field(s.value, _, sc))),
+            (j, bound) => fields(s.value, fs.map(f => f.copy(pat = tested(f.pat))), sc, Some(j))(bound)
+          )
+        case q => (matches(q, s, sc), (j, bound) => bindPattern(tested(q), s, sc, Some(j))(bound))
+
+    /** `yes` if `test` holds, else `no`; no branch where the test is `true` without a test. */
+    def branch(test: K => Expr, j: CType)(yes: => Expr, no: => Expr): Expr =
+      test {
+        case Atom.BoolC(true) => yes
+        case flag             =>
+          val out = fresh("case", j)
+          Expr.Let(out, Rhs.If(flag, yes, no), Expr.Ret(out))
+      }
+
+    /** Take the first of `tried` whose pattern matches `s` and whose guard holds; a guard that is false falls through
+      * to the next case (Rule M5.6.c). The `Nil` case follows the last, which the typer's exhaustiveness check makes
+      * unreachable ([[never]]), a guarded case not counting for it. A guarded case evaluates its guard under the
+      * first of its alternatives that matches, and then binds that alternative again for its body.
+      */
+    def tryCases(tried: List[Tried], s: Scrutinee, variant: List[Type]): Expr =
+      /** `run` under the binders of the first alternative of `c` that matches, as a value of type `j`; else `none`. */
+      def first(c: Tried, j: CType)(run: Scope => Expr, none: => Expr): Expr =
+        c.alts match
+          case Nil        => none
+          case p :: other =>
+            val (test, bind) = parts(p, c.c, s, variant)
+            branch(test, j)(bind(j, run), first(c.copy(alts = other), j)(run, none))
+      tried match
+        case Nil       => never(rt)
+        case c :: rest =>
+          def next = tryCases(rest, s, variant)
+          def body(scope: Scope) = tail(c.c.body, scope)
+          c.c.guard match
+            case None    => first(c, rt)(body, next)
+            case Some(g) =>
+              val fired = fresh("guard", CType.Bool)
+              val out = fresh("case", rt)
+              val taken = Rhs.If(
+                Atom.BoolC(true),
+                first(c, CType.Bool)(tail(g, _), Expr.Ret(Atom.BoolC(false))),
+                Expr.Ret(Atom.BoolC(false))
+              )
+              val last = parts(c.alts.last, c.c, s, variant)._2(rt, body)
+              Expr.Let(
+                fired,
+                taken,
+                Expr.Let(out, Rhs.If(fired, first(c.copy(alts = c.alts.init), rt)(body, last), next), Expr.Ret(out))
+              )
+    data match
+      case Some((data, dargs)) =>
+        Rhs.Switch(s.value, byVariant(data, dargs)((v, vs) => tryCases(covering(tried, v), s, vs)))
+      case None => Rhs.If(Atom.BoolC(true), tryCases(tried, s, Nil), Expr.Ret(Atom.UnitC))
+
+  /** The cases of `tried` that may match variant `v`, each with the alternatives that may. */
+  private def covering(tried: List[Tried], v: String): List[Tried] =
+    tried.map(c => c.copy(alts = c.alts.filter(covers(_, v)))).filter(_.alts.nonEmpty)
+
+  /** A case of a `match` as it is tried: the alternatives of its pattern that may match, more than one only where it
+    * has a guard, and the case.
+    */
+  final private[backend] case class Tried(alts: List[Tree], c: Trees.MatchCase)
+
+  /** Whether case pattern `p` covers variant `variant`. A tuple pattern meets only a tuple (the
+    * typer reports any other scrutinee), so it covers the tuple's one variant. Like a variant
+    * pattern, it may still be refutable: [[tryCases]] tests the literals inside it.
+    */
+  private def covers(p: Tree, variant: String): Boolean =
+    p match
+      case Trees.DataVariantPat(_, v, _, _)                                                              => v == variant
+      case _: Trees.TuplePat | _: Trees.StructDestructurePat | _: Trees.WildcardPat | _: Trees.BinderPat => true
+      case Trees.OrPat(l, r, _) => covers(l, variant) || covers(r, variant)
+      case _                    => false
+
+  /** `p` with its literals, which [[matches]] has tested, replaced by `_` for [[bindPattern]]. */
+  private def tested(p: Tree): Tree =
+    p match
+      case Trees.LiteralPat(_, span)                  => Trees.WildcardPat(span)
+      case Trees.TuplePat(ps, span)                   => Trees.TuplePat(ps.map(tested), span)
+      case Trees.DataVariantPat(q, v, ps, span)       => Trees.DataVariantPat(q, v, ps.map(_.map(tested)), span)
+      case Trees.StructDestructurePat(n, fs, r, span) =>
+        Trees.StructDestructurePat(n, fs.map((f, q) => f -> tested(q)), r, span)
+      case other => other
+
+  /** `k` given whether `s` matches the refutable parts of `p`: the literals at its top, in its tuples and in its
+    * nested variant and struct patterns, and the variant of each nested variant pattern; `true` without a test where
+    * there are none. An or-pattern is only at the top of a case, which [[matchExpr]] splits.
+    */
+  private def matches(p: Tree, s: Scrutinee, sc: Scope)(k: K): Expr =
+    val Scrutinee(a, t) = s
+    p match
+      case Trees.LiteralPat(l: Trees.FloatLit, _) => unsupported(l.span, "a float literal pattern", k)
+      case Trees.LiteralPat(l, _)                 => expr(l, sc)(v => equalValues(t, a, v)(k))
+      case Trees.TuplePat(ps, _)                  =>
+        allOf(fieldPats(ps, dataOf(t).fold(Nil)(_._2), t, p.span).map(field(a, _, sc)))(k)
+      case v: Trees.DataVariantPat       => variantOf(v, s, sc)(k)
+      case v: Trees.StructDestructurePat =>
+        positional(v, t) match
+          case d: Trees.DataVariantPat => variantOf(d, s, sc)(k)
+          case _                       => k(Atom.BoolC(true))
+      case _ => k(Atom.BoolC(true))
+
+  /** `k` given whether `s`, a field, is of the variant `p` names and its fields match `p`'s: a `Switch` on the variant. */
+  private def variantOf(q: Trees.DataVariantPat, s: Scrutinee, sc: Scope)(k: K): Expr =
+    val p = dataOf(s.tpe).fold(q)((data, _) => retargeted(q, data))
+    dataOf(s.tpe) match
+      case Some((data, _)) if foreign(p, data) =>
+        unsupported(p.span, represented(s.tpe), k)
+      case Some((data, dargs)) =>
+        val branches = byVariant(data, dargs) { (v, types) =>
+          val parts = fieldPats(p.fields.getOrElse(Nil), types, s.tpe, p.span)
+          if v == p.variant then allOf(parts.map(field(s.value, _, sc)))(Expr.Ret(_)) else Expr.Ret(Atom.BoolC(false))
+        }
+        val r = fresh("is", CType.Bool)
+        Expr.Let(r, Rhs.Switch(s.value, branches), k(r))
+      case None => unsupported(p.span, s"a variant pattern on a value of type ${symbols.render(s.tpe)}", k)
+
+  /** [[matches]] for the field of `obj` that `f` meets; loaded only if its pattern holds a literal or a variant. */
+  private def field(obj: Atom, f: FieldPat, sc: Scope)(k: K): Expr =
+    if !fixed.typer.Patterns.hasLiteral(f.pat) && !variantPattern(f.pat) then k(Atom.BoolC(true))
+    else loadField(obj, f)(matches(f.pat, _, sc)(k))
+
+  /** `k` given the conjunction of `tests`, each tried only if those before it held. */
+  private def allOf(tests: List[K => Expr])(k: K): Expr =
+    tests match
+      case Nil          => k(Atom.BoolC(true))
+      case test :: rest =>
+        test {
+          case Atom.BoolC(true) => allOf(rest)(k)
+          case flag             =>
+            val r = fresh("all", CType.Bool)
+            Expr.Let(r, Rhs.If(flag, allOf(rest)(Expr.Ret(_)), Expr.Ret(Atom.BoolC(false))), k(r))
+        }

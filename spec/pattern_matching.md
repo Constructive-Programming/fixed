@@ -1,8 +1,10 @@
 # Fixed Pattern Matching
 
-**Status:** Draft v0.3.7
+**Status:** Draft v0.3.8
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
 **Last revised:** 2026-12-16
+
+**Changes from v0.3.7.** §8 (the coordinator's queue, item 66): as built, a `match` is a decision tree that takes each cell apart once per path and decides each nested variant once, binding a field where its test succeeds; a guard that fails leaves every cell whole for the cases after it. No rule changes.
 
 **Changes from v0.3.6.** Rules M6.1, M6.4.c (owner's decision of 2026-12-16, "point 3: A"; the coordinator's queue, item 55): the compiler numbers a `match` that is not exhaustive `E091`, which it numbered `T020`, and a handler that misses an operation `E093`, which it numbered `T018`; the `T` codes are retired. Each error carries its suggestion as built: the cases, or the clause heads, to paste.
 
@@ -424,7 +426,7 @@ For non-recursive data, the compiler is free to compile `match` via the auto-der
 
 ### 8.4 Compilation strategy (informative)
 
-The compiler's `MatchDesugar` pass (per `docs/plans/implementation-plan.md` Phase 4) compiles `match` via Maranget's decision-tree algorithm. For non-recursive `data`, this strategy is equivalent to a fold-based switch and the implementation may choose either lowering. For recursive data, the decision-tree compilation preserves raw subtree access (per §8.1) — `match` is **not** desugared to `fold` in that case. (The implementation plan's "match → fold" terminology is shorthand for this lowering; it does not imply catamorphic pre-folding.)
+The compiler's `MatchDesugar` pass (per `docs/plans/implementation-plan.md` Phase 4) compiles `match` via Maranget's decision-tree algorithm. For non-recursive `data`, this strategy is equivalent to a fold-based switch and the implementation may choose either lowering. For recursive data, the decision-tree compilation preserves raw subtree access (per §8.1) — `match` is **not** desugared to `fold` in that case. As built, the tree takes each cell apart once on each path, loading with a field the other fields of its cell that a case still tests or binds, decides each nested variant by one switch on the field, and binds a field where its test succeeds; a guard runs with what it reads borrowed, and when it is false the cases after it go on with every cell whole (`spec/memory_management.md` Rules PR5.4.a, PR6.1.a). A path that no case covers is unreachable, which the exhaustiveness check guarantees. A tree emits a body once per path that reaches it, so a `match` whose tree would have more than 64 leaves is lowered case by case instead, each case tested as a whole, with the same behaviour. (The implementation plan's "match → fold" terminology is shorthand for this lowering; it does not imply catamorphic pre-folding.)
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4, match desugarer row.
 
