@@ -19,6 +19,7 @@ private[parsing] object DeclParsers:
     case TokenKind.KwLinear   => parseEffectDecl(s)
     case TokenKind.KwType     => parseTypeAlias(s)
     case TokenKind.KwMod      => unsupported(s, "`mod` declaration")
+    case TokenKind.KwUsing    => (skipUsing(s, list = true), Trees.Error(Nil, s.current.span))
     case TokenKind.KwPub      => unsupported(s, "`pub` modifier")
     case TokenKind.UpperIdent => parseSatisfiesDecl(s)
 
@@ -56,6 +57,27 @@ private[parsing] object DeclParsers:
     )
     val (s1, tok) = consume(s)
     (s1, Trees.Error(Nil, tok.span))
+
+  /** A `using` declaration or clause (`spec/type_system.md` Rule 8.4), which is not built: `P099` at `using`, and the
+    * satisfaction names after it skipped, a comma list (`list`, the top-level declaration) or one name or a
+    * parenthesised list (the postfix clause of a call or a type).
+    */
+  private[parsing] def skipUsing(s: ParserState, list: Boolean)(using reporter: Reporter): ParserState =
+    reporter.error(
+      DiagCode.P099,
+      s.current.span,
+      "`using` (choosing a satisfaction, spec/type_system.md Rule 8.4) is not yet implemented",
+      Some("leave the `using` out: the program's one satisfaction of each pair is used")
+    )
+    val names = Tokens.kinds(TokenKind.UpperIdent, TokenKind.Comma)
+    val s1 = s.advance
+    def past(st: ParserState) = Iterator.iterate(st)(_.advance).dropWhile(x => names(x.current.kind.ordinal)).next()
+    if !list && s1.current.kind == TokenKind.LParen then
+      val s2 = past(s1.advance)
+      if s2.current.kind == TokenKind.RParen then s2.advance else s2
+    else if list then past(s1)
+    else if s1.current.kind == TokenKind.UpperIdent then s1.advance
+    else s1
 
   /** UseDecl ::= "use" Path ("satisfies" CapBound)?
     * Path     ::= Ident ("." Ident)* ("." "{" Ident ("," Ident)* ","? "}")?

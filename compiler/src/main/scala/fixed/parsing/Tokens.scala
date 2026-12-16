@@ -17,7 +17,7 @@ enum TokenKind:
     KwFip, KwFn, KwForall, KwHandle, KwIf, KwImplies, KwImpossible, KwIn, KwIs,
     KwLet, KwLinear, KwMatch, KwMod, KwOf, KwPart, KwProp, KwPub,
     KwResume, KwReturn, KwSatisfies, KwSelf, KwSelfLower, KwSuchThat,
-    KwTrue, KwType, KwUnreachable, KwUse, KwWith
+    KwTrue, KwType, KwUnreachable, KwUse, KwUsing, KwWith
 
   /** [a-z_][a-zA-Z_0-9]* */
   case LowerIdent
@@ -129,6 +129,7 @@ object Tokens:
     "type" -> TokenKind.KwType,
     "unreachable" -> TokenKind.KwUnreachable,
     "use" -> TokenKind.KwUse,
+    "using" -> TokenKind.KwUsing,
     "with" -> TokenKind.KwWith
   )
 

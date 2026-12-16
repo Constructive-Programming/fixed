@@ -12,6 +12,8 @@
 (unit) @constant.builtin
 (never_type) @type.builtin
 (self) @variable.special
+((identifier) @variable.special (#eq? @variable.special "self"))
+((type_identifier) @type.builtin (#eq? @type.builtin "Part"))
 (comment) @comment
 
 ; Keywords

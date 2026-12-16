@@ -98,7 +98,8 @@ private[parsing] object TypeParsers:
         (s2, Trees.NamedAlias(name, caps, span(tok.span, s2.current.span)))
       else
         val (s2, ofArg) = s1.optionally(TokenKind.KwOf)(parseOfArg)
-        (s2, Trees.TypeRef(name, ofArg, span(tok.span, s2.current.span)))
+        val s3 = if s2.current.kind == TokenKind.KwUsing then DeclParsers.skipUsing(s2, list = false) else s2
+        (s3, Trees.TypeRef(name, ofArg, span(tok.span, s2.current.span)))
     case TokenKind.LowerIdent =>
       val (s1, tok) = consume(s)
       val prim = Trees.PrimitiveType(tok.lexeme, tok.span)

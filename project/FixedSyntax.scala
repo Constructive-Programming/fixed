@@ -73,7 +73,9 @@ object FixedSyntax extends SyntaxHighlighter {
         "pub",
         "linear",
         "fip",
-        "Self"
+        "Self",
+        "self",
+        "Part"
       ) ++
       Keywords(CodeCategory.TypeName)(
         "u8",

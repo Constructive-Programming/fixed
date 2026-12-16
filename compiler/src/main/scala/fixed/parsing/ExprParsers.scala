@@ -158,7 +158,8 @@ private[parsing] object ExprParsers:
             case _ =>
               Trees.MethodCall(receiver, selection, span(receiver.span, st3.peek(-1).span))
           loop(st3, next)
-        case _ => (st, receiver)
+        case TokenKind.KwUsing => (DeclParsers.skipUsing(st, list = false), receiver)
+        case _                 => (st, receiver)
     loop(s1, recv)
 
   private[parsing] def parseArgList(s0: ParserState)(using Reporter): Parsed[List[Tree]] =

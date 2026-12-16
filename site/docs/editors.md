@@ -46,8 +46,8 @@ grammar and query set. The grammar parses every program of the repository
 with zero `ERROR`/`MISSING` nodes, and the Pygments lexer reads them without an
 error token (`editors/check.sh`).
 
-All highlighters colour the reserved words of the grammar as keywords and the
-primitive types (`u8` … `u64`, `i8` … `i64`, `f32`, `f64`, `bool`, `char`) as
+All highlighters colour the reserved words of the grammar as keywords (`Self`,
+`self` and `Part` as built-ins) and the primitive types (`u8` … `u64`, `i8` … `i64`, `f32`, `f64`, `bool`, `char`) as
 types.
 
 ## Pygments

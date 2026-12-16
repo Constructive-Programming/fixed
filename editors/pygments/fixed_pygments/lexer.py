@@ -177,7 +177,7 @@ class FixedLexer(RegexLexer):
                 Keyword,
             ),
             (r"\b(true|false)\b", Keyword.Constant),
-            (r"\bSelf\b", Name.Builtin.Pseudo),
+            (r"\b(Self|self|Part)\b", Name.Builtin.Pseudo),
 
             # Names.
             (

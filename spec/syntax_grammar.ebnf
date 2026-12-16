@@ -3,9 +3,23 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.21
+   Status:        DRAFT v0.4.22
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-14
+   Last revised:  2026-12-16
+
+   Refinements in v0.4.22
+   ----------------------
+   One keyword list (owner's decision of 2026-12-16, "point 4: A"; the
+   coordinator's queue, item 56): `KEYWORDS` gains `Part` and `self`,
+   which the compiler has always reserved, and the productions name them
+   where the parser accepts them: `self` is an `AtomExpr` (the receiver
+   in a member body, `self.fold(…)`), and `Part` stands where an
+   UPPER_IDENT names a type in `TypeRef` and `NamedAlias` (a capability's
+   element type, spec/type_system.md §5.3). The compiler now reserves
+   `using` too: as a name it is refused like any reserved word, and in
+   the three places this grammar gives it (`UsingDecl`, `UsingClause`
+   after a call, after a `TypeRef`) the parser reports that satisfaction
+   choice is not built (`P099`).
 
    Refinements in v0.4.21
    ----------------------
@@ -476,8 +490,9 @@ DEDENT          = (* synthetic token: closing of an indented block *) ;
      extends false       fip         fn          forall      handle
      if      implies     impossible  in          is          let
      linear  match       mod         of          prop        pub
-     resume  return      Self        satisfies   suchThat    true
-     type    unreachable use         using       with                      *)
+     Part    resume      return      Self        self        satisfies
+     suchThat true       type        unreachable use         using
+     with                                                                  *)
 (* `phantom` removed in v0.4.1 — phantom-ness is now inferred from usage.
    `linear` added in v0.4.2 — modifier on `effect` declarations.
    `suchThat` added in v0.4.4 — filter clause in `forall` quantifiers.
@@ -486,6 +501,8 @@ DEDENT          = (* synthetic token: closing of an indented block *) ;
    Rule 8.4). It is a separate token from `use`: the scanner takes the
    longest identifier, so `using` never lexes as `use` followed by `ing`.
    `mod` and `in` are reserved without productions.
+   `Part` and `self` listed in v0.4.22 — reserved by the compiler from the
+   start: `Part` a capability's element type, `self` a member's receiver.
    Contextual words, not reserved: `assume` (before `prop`), `strict` (inside
    `fip( … )`). `inspect` and `trace` are ordinary identifiers. *)
 
@@ -861,7 +878,7 @@ SelfOf
     ;
 
 NamedAlias
-    = UPPER_IDENT "is" CapBoundChain
+    = ( UPPER_IDENT | "Part" ) "is" CapBoundChain
     ;
 
 (* A refinement of a type that is already known: `u8 is between(0, 150)`,
@@ -957,7 +974,7 @@ PrimitiveType
    `Tuple of (Money using A, Money)` names one satisfaction and has two
    arguments. *)
 TypeRef
-    = UPPER_IDENT ( "of" OfArg )? UsingClause?
+    = ( UPPER_IDENT | "Part" ) ( "of" OfArg )? UsingClause?
     | PrimitiveType
     ;
 
@@ -1245,6 +1262,7 @@ AtomExpr
     = LiteralExpr
     | UNIT_LITERAL
     | "Self"
+    | "self"
     | "unreachable" ( "(" STRING_LITERAL ")" )?
     | "resume" "(" Expr? ")"
     | LOWER_IDENT

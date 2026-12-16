@@ -150,9 +150,13 @@ importable directly through `PYTHONPATH`.
 
 ## Known limits
 
-All five highlighters are lexical. Fixed's `is`, `of`, `with`, `as`, `extends`,
-`using` and `Self` are contextual; the TextMate, Pygments, highlight.js and
-Laika grammars scope them as keywords wherever the reserved token appears.
+All five highlighters are lexical. The reserved words are the grammar's
+`KEYWORDS` list (`spec/syntax_grammar.ebnf` v0.4.22, with `Part` and `self`);
+`self` and `Part` are coloured as built-ins, through a predicate on the
+identifier in the tree-sitter queries. Reserved words such as
+`is`, `of`, `with`, `as`, `extends`, `using` and `Self` take part only in some
+productions; the TextMate, Pygments, highlight.js and Laika grammars scope them
+as keywords wherever the reserved token appears.
 `assume` is recognized only before `prop`, and `strict` only inside
 `fip(...)`. The tree-sitter grammar encodes the contexts in the grammar, so
 those words remain identifiers outside them.

@@ -162,7 +162,7 @@
     },
     "self": {
       "patterns": [
-        { "name": "variable.language.self.fixed", "match": "\\bSelf\\b" }
+        { "name": "variable.language.self.fixed", "match": "\\b(?:Self|self|Part)\\b" }
       ]
     },
     "accessor": {
