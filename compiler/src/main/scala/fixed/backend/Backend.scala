@@ -175,7 +175,7 @@ object Backend:
     )
 
   /** Reference-counted code of `placed`, borrowing as `borrowed` says. */
-  private def rc(a: Analysed, borrowed: Map[String, Set[Int]], placed: Frames): List[Fn] =
+  private[backend] def rc(a: Analysed, borrowed: Map[String, Set[Int]], placed: Frames): List[Fn] =
     val lent = (f: String) => borrowed.getOrElse(placed.origin(f), Set.empty)
     Aborts(placed.fns, a.arithmetic.isDefined).map(f => Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty)))
 

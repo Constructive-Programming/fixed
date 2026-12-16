@@ -8,10 +8,11 @@ import fixed.util.Span
   * its `fip` contract, each parameter's demand and escape, each allocation's class with its escapes
   * and reasons and where the generated code places it ([[Frames]]; on the heap with `frames` off),
   * the calls whose result the callee's `#frame` clone builds in this function's frame, fork facts,
-  * copy sites and the folds of a fresh producer's structure left unfused, with why ([[Fusion]]);
+  * the copies its `fip` regions made of it ([[copies]]) and the folds of a fresh producer's structure left unfused,
+  * with why ([[Fusion]]);
   * then each `handle`'s kind. Positions are `line:column`,
   * after `path:` in a library file (the prelude's code).
-  * Every function except a clone and a `fip` shared entry also gives its baseline size and its
+  * Every function except a clone also gives its baseline size and its
   * clone candidates on both axes, built or not (`spec/compilation_model.md` Rule CM5.8). Last,
   * each data type lowered: `imm1` to `imm8` if it is an immediate of that width, else `cell`, and
   * why (Rule CM3.5).
@@ -28,12 +29,32 @@ object MemoryReport:
     case Arr(vs: List[Value])
     case Obj(fs: Fields)
 
+  /** The copies of function `f` the build made ([[Regions]], [[Lending]]): each a version of `f` (`h#b[...]` for a
+    * region, `F#lend` the borrowing copy of a `fip fn`), the parameters it borrows and the `fip fn`s whose regions run
+    * it (Rule MM18.1.b; the owner's ruling 62-5: B). They are not clones: no budget, no candidates.
+    */
+  private def copies(built: Regions.Built, f: String): List[Value] =
+    built.fns.map(_.name).filter(n => n != f && Regions.origin(n) == f).sorted.map { n =>
+      val regions = built.members.getOrElse(n, List(n)).flatMap(m =>
+        if m.contains("#in[") then Some(m.drop(m.indexOf("#in[") + 4).dropRight(1))
+        else Option.when(Consume.lending(m))(m)
+      ).distinct.sorted
+      Value.Obj(
+        List(
+          "version" -> Value.Str(n),
+          "borrows" -> Value.Arr(built.borrowed.getOrElse(n, Set.empty).toList.sorted.map(i => Value.Num(i))),
+          "regions" -> Value.Arr(regions.map(Value.Str(_)))
+        )
+      )
+    }
+
   def text(unit: CompilationUnit, a: Analysed, frames: Boolean = true): String = render(model(unit, a, frames), 0)
 
   def json(unit: CompilationUnit, a: Analysed, frames: Boolean = true): String = toJson(model(unit, a, frames))
 
   private def model(unit: CompilationUnit, a: Analysed, frames: Boolean): Value =
-    val placed = if frames then Frames(Consume(a)._1, a.memory) else Frames.none(Nil)
+    val prepared = Lending(a, frames, Backend.rc)
+    val placed = prepared.placed
     def where(f: String, x: String) =
       val clone = f + Frames.suffix
       val bare = (g: String) => if placed.bare.getOrElse(g, Set.empty)(x) then ", no count word" else ""
@@ -99,7 +120,7 @@ object MemoryReport:
           "allocations" -> Value.Arr(allocations),
           "frame_calls" -> Value.Arr(frameCalls),
           "forks" -> Value.Arr(forks),
-          "copies" -> Value.Arr(Nil),
+          "copies" -> Value.Arr(copies(prepared.built, f.name)),
           "unfused" -> Value.Arr(unfused)
         ) ++
           (if f.name == f.instance && !a.typeClones.contains(f.name) then

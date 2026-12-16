@@ -753,6 +753,16 @@ class FipSuite extends munit.FunSuite:
       ).map((p, m) => p -> m).sortBy(_._1)
     )
 
+  /** The owner's ruling 62-5: B: the memory report lists the copies the build made for `fip` code. */
+  test("the memory report lists a function's region and borrowing copies, with what they borrow and who runs them"):
+    val src = Native.listData + sz + "fip fn g(xs: L) -> u64 with Overflow = sz(xs)\n\n" +
+      "fn twice(l: L) -> u64 with Overflow = g(l) + g(l)\n\nfn main() -> () with Console + Overflow =\n" +
+      "    Console.printLine(twice(L.C(1, L.E)).show())\n"
+    val u = unit(src)
+    val report = MemoryReport.json(u, Backend.analyse(u, checking = true).fold(ds => fail(s"$ds"), identity))
+    assert(report.contains("\"version\":\"g#lend\",\"borrows\":[0],\"regions\":[\"g#lend\"]"), report)
+    assert(report.contains("\"version\":\"sz#b[0]\",\"borrows\":[0],\"regions\":[\"g#lend\"]"), report)
+
   test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")
     val u = unit(Files.readString(Path.of("examples", "01_basics.fixed")))

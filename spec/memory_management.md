@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.30
+**Status:** Draft v0.5.31
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-16
+
+**Changes from v0.5.30.** §19 (the owner's ruling 62-5: B): the memory report lists each function's copies the build made for `fip` code, region copies and borrowing copies, with what they borrow and the regions that run them.
 
 **Changes from v0.5.29.** The coordinator's queue, item 72c, Rule MM18.3: a function given a part of a value alone may pass the value whole to a function that gives the field to a `fip fn`.
 
@@ -940,6 +942,7 @@ An RC operation at a concrete type names the value, and the operation and why: `
 - evacuation sites, drop lists, counted regions and their roots;
 - per function: the signature facts of §20.2 and the verified `fip` level;
 - per function: the size of its baseline version, every clone built with its key, score and charge, and every candidate not built with the reason (`spec/compilation_model.md` Rule CM5.8);
+- per function: its **copies** (`copies`), each a version of it the build made for `fip` code, with the parameters it borrows and the `fip fn`s whose regions run it: a region copy `h#b[<borrowed>]` (Rule MM18.1.b) and the borrowing copy `F#lend` of a `fip fn` (Rule MM18.3); they are not clones, take no budget and have no candidates;
 - per function: the inferred `steps`, `constructs` and `releases`, and the status of each cost prop (`spec/cost.md` Rule CT6.4);
 - per `fold` / `unfold`: whether it is a fork site and, when it is not, the reason (`spec/quantities.md` Rule Q5.13.d);
 - per function: each fold left unfused whose structure a call builds for it (a derived fold, or a call of a function that folds on its spine, whose argument is the result of a call used once), at the fold or the call, with the reason (`spec/type_system.md` Rule 7.4.b.1): a step or `map` function with an effect in its row (condition 4, nothing is promised); a consumer that is a baseline version whose type arguments are not known there (nothing is promised in a baseline version, Rule 7.4.b.1); a producer that is not an `unfold`, a builder or a transformer fusion inlines, or a structure on the way that is used again (condition 2); a consumer that fusion does not inline; or no fused form built for the shape. The last two name where the compiler falls short of the rule, when the site meets its conditions. With `--no-fusion` nothing is listed.
