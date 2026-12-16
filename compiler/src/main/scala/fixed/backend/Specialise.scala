@@ -33,9 +33,10 @@ object Specialise:
       unit: CompilationUnit,
       budget: Int,
       fusion: Boolean = true,
-      scalar: Boolean = true
+      scalar: Boolean = true,
+      roots: List[String] = Nil
   ): Either[List[Diagnostic], Result] =
-    rounds(budget, Lower(unit, _, fusion, scalar))
+    rounds(budget, Lower(unit, _, fusion, scalar, roots))
 
   /** The rounds, from no key chosen to the first that chooses nothing new, each lowered by
     * `lowering` with the keys chosen so far.

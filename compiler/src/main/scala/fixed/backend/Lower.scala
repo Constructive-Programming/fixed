@@ -10,8 +10,8 @@ import fixed.typer.{Members, Resolution, Satisfaction}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Typed tree to Core (slice §4.1–§4.4), in continuation-passing style: `expr(t, sc)(k)` lowers `t`
-  * and hands its atom to `k`, which builds the rest of the function. Starts at `main` and lowers
-  * each function it reaches. A polymorphic function is lowered once under its own name where it
+  * and hands its atom to `k`, which builds the rest of the function. Starts at `main`, then at each
+  * of `roots` (the unreached `fip fn`s the check lowers), and lowers each function it reaches. A polymorphic function is lowered once under its own name where it
   * can be (Rule CM3.1, [[baselineOf]]): it takes a witness and the tables of the bound set per type
   * parameter, and a value of a type parameter is a slot named by its witness. Derived members
   * (`fold`, `unfold`, `Folding.fold`) are generated as Core functions ([[Generated.member]]). A call
@@ -31,7 +31,8 @@ final class Lower(
     private[backend] val unit: CompilationUnit,
     chosen: Set[(String, String)] = Set.empty,
     fusion: Boolean = true,
-    scalar: Boolean = true
+    scalar: Boolean = true,
+    private[backend] val roots: List[String] = Nil
 ) extends Cases, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators, ScalarReplace:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
@@ -76,12 +77,18 @@ final class Lower(
   val types: mutable.Map[String, Type] = mutable.HashMap.empty
   val spans: mutable.Map[String, Span] = mutable.HashMap.empty
 
-  /** The function instances declared `fip fn`, with their contract (3.4.M5). */
+  /** Types of nested `fip fn` parameters, for the check alone: in [[types]] they would change the program's demands. */
+  val fipTypes: mutable.Map[String, Type] = mutable.HashMap.empty
+
+  /** The function instances declared `fip fn`, with their contract (3.4.M5); apart, for the check alone, the code of
+    * each nested one with its contract, name and position; and each of [[roots]] that did not lower, with why.
+    */
   val fips: mutable.Map[String, Trees.Fip] = mutable.HashMap.empty
+  val nestedFips: mutable.Map[String, (Trees.Fip, String, Span)] = mutable.HashMap.empty
+  val unlowered: mutable.Map[String, String] = mutable.LinkedHashMap.empty
 
   /** Top-level functions with bodies, the prelude's and the unit's, by the name of their symbol. */
-  private val decls: Map[String, (SymbolId, Trees.FnDecl)] =
-    fixed.typer.Stdlib.functions(unit.tree, symbols).map((id, f) => symbols(id).name -> (id, f))
+  private val decls = fixed.typer.Stdlib.functions(unit.tree, symbols).map((id, f) => symbols(id).name -> (id, f))
 
   /** The baseline versions built: functions and generated members compiled once for all
     * instantiations of their type parameters (Rule CM3.1).
@@ -131,34 +138,6 @@ final class Lower(
   def copy(t: Type, parts: Set[(String, Int)]): Option[String] =
     cellData(t).map((d, args) => copyOf(d, args, parts))
 
-  /** A variable of `fns` as a diagnostic names it: the constructor that binds it (`Pair.P`), else a
-    * value of its typer type; none for a variable lowering did not type.
-    */
-  def described(fns: List[Fn]): String => Option[String] =
-    val built = fns.flatMap(f => Core.lets(f.body).collect { case (x, Rhs.Con(tag, _)) => x.name -> tag }).toMap
-    v =>
-      types.get(v).map { t =>
-        val ctor = built.get(v).zip(dataOf(t)).flatMap { case (tag, (d, _)) =>
-          symbols.variantsOf(d).toList.lift(tag).map(c => s"the constructor `${symbols(d).name}.${c.name}`")
-        }
-        ctor.getOrElse(s"a value of type `${symbols.render(t)}`")
-      }
-
-  /** The counted fields, by payload slot and name, of the cell in Core variable `v`: of its variant
-    * `tag`, or of its one variant where `tag` is empty; none where its type is not a data type laid
-    * out in a cell. What the end of a cell a `match` takes apart must have moved (Rule MM18.1(2)).
-    */
-  def countedFields(v: String, tag: Option[Int]): Option[List[(Int, String)]] =
-    types.get(v).filter(immediate(_).isEmpty).flatMap(dataOf).flatMap { (data, args) =>
-      val variants = symbols.variantsOf(data).toList
-      tag.fold(Option.when(variants.sizeIs == 1)(variants.head))(variants.lift).map { variant =>
-        val cts = fieldTypes(data, args, variant.id).map(ctype(_, Span.NoSpan))
-        Layout.slots(cts).zip(cts).zip(symbols.fieldsOf(variant.id).map(_.name).toList).collect {
-          case ((slot, c), name) if c.counted => slot -> name
-        }
-      }
-    }
-
   /** Whether `t` mentions no type parameter: the part keys of its values are the same everywhere. */
   def known(t: Type): Boolean = typeParamsIn(t).isEmpty
 
@@ -168,11 +147,20 @@ final class Lower(
     else
       twoInstantiations()
       val _ = instance("main")(function(decls("main"), Scope(Map.empty, Map.empty, Map.empty), "main", Nil))
+      roots.foreach(r => attempt(root(r)).left.foreach(unlowered(r) = _))
       if fusion then fuse()
       fns.values.foreach(refMapLimit)
       if scalar then scalarReplace()
       val all = functions
       if problems.isEmpty then Right(all) else Left(problems.toList)
+
+  /** Extra root `r` of the `fip` check, after `main`; what it adds meets the reference-map limit inside its [[attempt]],
+    * so that a construct lowering refuses skips `r` and refuses nothing else.
+    */
+  private def root(r: String): Unit =
+    val before = fns.keySet.toSet
+    val _ = instance(r)(function(decls(r), Scope(Map.empty, Map.empty, Map.empty), r, Nil))
+    fns.keys.filterNot(before).toList.foreach(n => refMapLimit(fns(n)))
 
   /** A cell of `f` with a reference in a slot its header's reference map cannot mark is `B005`. */
   private def refMapLimit(f: Fn): Unit =
@@ -210,6 +198,7 @@ final class Lower(
     val (before, count, seen) = (fns.keySet.toSet, problems.size, tried.keySet.toSet)
     val (built, instead, entries) = (baselines.toSet, instances.keySet.toSet, calledEntries.toMap)
     val (asked, cloned, recursing) = (requests.size, typeClones.keySet.toSet, recursed.toSet)
+    val (marked, nestedMarked) = (fips.keySet.toSet, nestedFips.keySet.toSet)
     val result = body
     if problems.size == count then Right(result)
     else
@@ -224,6 +213,8 @@ final class Lower(
       requests.dropRightInPlace(requests.size - asked)
       typeClones.filterInPlace((c, _) => cloned(c))
       recursed.filterInPlace(recursing)
+      fips.filterInPlace((f, _) => marked(f))
+      nestedFips.filterInPlace((f, _) => nestedMarked(f))
       Left(why)
 
   /** Instance `name` of `decl`, its body lowered in `outer`: its `sigma` for the type parameters, its
@@ -632,19 +623,24 @@ final class Lower(
     (params, named.map(_._1).zip(params).foldLeft(sc)((s, np) => s.bind(np._1, np._2)))
 
   /** A closure over `body`: a code function taking the closure first, then `params`. Its captures
-    * ([[captures]]) are loaded from the closure on entry. With `pure`, its code is in `pureCode`.
+    * ([[captures]]) are loaded from the closure on entry. With `pure`, its code is in `pureCode`; with `fip`, the
+    * contract, name and position of a nested `fip fn`, it is in `nestedFips`, unless it captures a witness or a
+    * table: code of a generic function's baseline version, which is checked through its clones.
     */
   private[backend] def closure(
       params: List[Var],
       body: => Expr,
       ret: CType,
       pure: Boolean = false,
-      self: Option[Var] = None
+      self: Option[Var] = None,
+      fip: Option[(Trees.Fip, (String, Span))] = None
   )(k: Var => Expr): Expr =
     val code = s"lambda.${ids.next()}"
     if pure then pureCode += code
     val lowered = owner.withValue(code)(body)
     val captures = this.captures(lowered, self.toList ++ params)
+    val witnessed = captures.exists(c => c.ctype == CType.Witness || c.ctype == CType.Table)
+    fip.filterNot(_ => witnessed).foreach { case (level, (name, at)) => nestedFips(code) = (level, name, at) }
     val env = self.getOrElse(fresh("env", CType.Boxed))
     val slots = Layout.slots(captures.map(_.ctype), first = Layout.closureCode)
     val loaded = captures.zip(slots).foldRight(lowered)((cs, acc) => Expr.Let(cs._1, Rhs.Field(env, cs._2), acc))
@@ -666,6 +662,7 @@ final class Lower(
 
   /** A nested `fn` is a closure bound to its name, also in its own body. A generic one takes the hidden parameters of
     * its own type parameters before its declared ones, which each call passes ([[nestedCall]]); it is only called.
+    * A `fip fn` one is checked as its code; a generic one is not, having no instance of its own (`W114`).
     */
   private def nestedFn(f: Trees.FnDecl, sc: Scope)(k: Scope => Expr): Expr =
     unit.resolutionOf(f).collect { case Resolution.NestedFn(id) => symbols(id) } match
@@ -683,11 +680,17 @@ final class Lower(
         val env = fresh("env", CType.Boxed)
         val (params, inner) =
           withParams(ps.map(p => p.name -> ctype(concrete(p.info, sc.sigma, sc.bounds), f.span)), named(env, sc))
+        if f.fip.isDefined then
+          params.zip(ps).zip(f.params).foreach { case ((v, p), q) =>
+            fipTypes(v.name) = concrete(p.info, sc.sigma, sc.bounds)
+            spans(v.name) = q.span
+          }
         closure(
           hidden ++ params,
           f.body.fold(Expr.Ret(Atom.UnitC))(tail(_, inner)),
           ctype(ret, f.span),
-          self = Some(env)
+          self = Some(env),
+          fip = f.fip.filter(_ => hidden.isEmpty).map(_ -> (f.name, f.span))
         )(c => k(named(c, sc)))
       case None => unsupportedThen(f.span, s"nested fn `${f.name}`", k(sc.bind(f.name, fresh(f.name, CType.Boxed))))
 
@@ -792,9 +795,7 @@ final class Lower(
 
   private[backend] def unsupported(span: Span, what: String, k: K): Expr = unsupportedThen(span, what, k(Atom.UnitC))
 
-  /** A problem in the prelude's code is at its span in the prelude's file; one with no span says
-    * where it is.
-    */
+  /** A problem in the prelude's code is at its span in the prelude's file; one with no span says where it is. */
   private[backend] def problem(code: DiagCode, span: Span, message: String): Diagnostic =
     val where = if inPrelude.value && span == Span.NoSpan then "in the prelude: " else ""
     Diagnostic(Severity.Error, code, span, where + message)

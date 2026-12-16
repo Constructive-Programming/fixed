@@ -14,7 +14,8 @@ import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
   * with its layout if it is an immediate, and why (`Immediates`). `arithmetic` holds the ids of
   * `Overflow` and `DivideByZero` where a `handle` names one, so that a failed check aborts to it
   * ([[Arith]]) instead of ending the program. `described` names a variable in a diagnostic, as the
-  * program wrote it ([[Lower.described]]).
+  * program wrote it ([[Lower.described]]). `nested` names the code of each nested `fip fn` and gives its position, and
+  * `unlowered` says why each extra root of the `fip` check did not lower ([[Lower.roots]]).
   */
 final case class Analysed(
     fns: List[Fn],
@@ -28,8 +29,16 @@ final case class Analysed(
     arithmetic: Option[(Long, Long)] = None,
     unfused: Map[String, List[(String, String)]] = Map.empty,
     described: String => Option[String] = _ => None,
-    fields: (String, Option[Int]) => Option[List[(Int, String)]] = (_, _) => None
-)
+    fields: (String, Option[Int]) => Option[List[(Int, String)]] = (_, _) => None,
+    nested: Map[String, (String, Span)] = Map.empty,
+    unlowered: Map[String, String] = Map.empty
+):
+  /** Function `f` as a diagnostic names it: a nested `fip fn` by its name in the source. */
+  def shown(f: String): String =
+    nested.collectFirst {
+      case (c, (name, _)) if f.startsWith(c) && !f.lift(c.length).exists(_.isDigit) =>
+        name + f.drop(c.length)
+    }.getOrElse(f)
 
 /** A build mode (`spec/compilation_model.md` Rule CM5.7), by the clone budget `B` it gives each
   * function (Rule CM5.3). Every mode builds baseline versions (Rule CM3.1) and the mandatory
@@ -64,17 +73,42 @@ object Mode:
   */
 object Backend:
 
-  /** LLVM IR for `unit`, which must have passed the typer without errors. The `fip` contract is
-    * judged on the analysis of the default mode, whatever `mode` builds: it is the source's.
-    */
+  /** LLVM IR for `unit`, which must have passed the typer without errors. */
   def compile(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], String] =
+    build(unit, mode).map(_._2)
+
+  /** The warnings of the build of `unit` and its LLVM IR, or its problems, warnings included. The `fip` contract
+    * is judged on the analysis of the default mode, whatever `mode` builds: it is the source's. A `fip fn` that
+    * `main` does not reach is judged too, lowered as an extra root of that analysis only, so that it adds nothing
+    * to the program built; one the check has no code for is `W114` ([[FipCheck.unchecked]]).
+    */
+  def build(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], (List[Diagnostic], String)] =
     Deep.run {
-      val of = (m: Mode) => analyse(unit, m.budget, m.ownership, m.fusion, m.scalar, m.steps)
-      of(mode).flatMap { a =>
+      val of =
+        (m: Mode, roots: List[String]) => analyse(unit, m.budget, m.ownership, m.fusion, m.scalar, m.steps, roots)
+      val declared = FipCheck.declared(unit)
+      of(mode, Nil).flatMap { a =>
+        val roots = declared.collect { case FipCheck.Declared(f, _, false, None) if !a.fips.contains(f) => f }
         val other = mode.copy(frames = true, internal = true) != Mode.Default
-        if a.fips.nonEmpty && other then of(Mode.Default).flatMap(d => emit(a, mode.frames, mode.internal, Some(d)))
-        else emit(a, mode.frames, mode.internal)
+        val judged =
+          if roots.nonEmpty || (a.fips.nonEmpty && other) then judge(of(Mode.Default, _), roots).map(Some(_))
+          else Right(None)
+        judged.flatMap { j =>
+          val warnings = FipCheck.unchecked(declared, j.getOrElse(a))
+          emit(a, mode.frames, mode.internal, j).map(warnings -> _).left.map(_ ++ warnings)
+        }
       }
+    }
+
+  /** The analysis `of` the extra roots `roots` gives. A root that fails outside its own lowering (in fusion, or in
+    * scalar replacement) fails it whole: each root that fails alone is then left out, as unlowered with its first
+    * problem, and the rest analysed again.
+    */
+  private def judge(of: List[String] => Either[List[Diagnostic], Analysed], roots: List[String]) =
+    of(roots).left.flatMap { ds =>
+      val failing = roots.flatMap(r => of(List(r)).left.toOption.map(ds => r -> ds.head.message)).toMap
+      if failing.isEmpty then Left(ds)
+      else of(roots.filterNot(failing.contains)).map(j => j.copy(unlowered = j.unlowered ++ failing))
     }
 
   /** LLVM IR for analysed Core: the `fip` check, erasure and borrowing, frame placement unless
@@ -147,6 +181,7 @@ object Backend:
     * ([[Versions]]), within one clone budget `budget` per function (`spec/compilation_model.md`
     * Rule CM5.3). A clone of the type axis that no call reaches once the ownership axis is chosen is
     * reported as `unused`; one reached through its copies for known closures ([[Steps]]) is used.
+    * `roots` are lowered besides `main` ([[Lower]]).
     */
   def analyse(
       unit: CompilationUnit,
@@ -154,17 +189,19 @@ object Backend:
       ownership: Boolean = true,
       fusion: Boolean = true,
       scalar: Boolean = true,
-      steps: Option[Int] = Some(Steps.defaultSize)
+      steps: Option[Int] = Some(Steps.defaultSize),
+      roots: List[String] = Nil
   ): Either[List[Diagnostic], Analysed] = Deep.run {
-    Specialise(unit, budget, fusion, scalar).map { s =>
+    Specialise(unit, budget, fusion, scalar, roots).map { s =>
       val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains, steps))
       val render = (t: fixed.core.Type) => unit.symbols.render(t)
       val (demands, table, byKey) = Demands.analyse(lower, fns, render)
       val copy = (k: String, parts: Set[Need.Part]) => byKey.get(k).flatMap(lower.copy(_, parts))
       val typeClones = lower.typeClones.toMap
       val known = (k: String) => byKey.get(k).exists(lower.known)
+      val lowered = roots.filterNot(lower.unlowered.contains)
       val versions =
-        Versions(demands, table, fns, copy, lower.fips.contains, budget, typeClones, s.spent, known, ownership)
+        Versions(demands, table, fns, copy, lower.fips.contains, budget, typeClones, s.spent, known, ownership, lowered)
       val all = versions.run() ++ lower.functions.filter(_.name.contains(".copy["))
       val present = all.map(f => Steps.origin(f.name)).toSet
       val cloneNamed = typeClones.map((c, k) => k -> c)
@@ -183,14 +220,16 @@ object Backend:
         candidates,
         table,
         memory,
-        lower.fips.toMap,
+        lower.fips.toMap ++ lower.nestedFips.view.mapValues(_._1),
         spans,
         typeClones,
         lower.immediates,
         arithmetic,
         lower.unfused.toMap,
         lower.described(all),
-        lower.countedFields
+        lower.countedFields,
+        lower.nestedFips.view.mapValues((_, name, at) => (name, at)).toMap,
+        lower.unlowered.toMap
       )
     }
   }

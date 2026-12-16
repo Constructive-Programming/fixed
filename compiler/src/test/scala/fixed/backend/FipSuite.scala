@@ -212,6 +212,102 @@ class FipSuite extends munit.FunSuite:
       assertEquals(counted(list + tree + total, body, m), Nil, m)
     )
 
+  /** The build of `code` with a `main` that prints `body`: its diagnostics, as code and message, or its IR. */
+  private def built(code: String, body: String = "\"x\"", mode: Mode = Mode.Default) =
+    val u = unit(code + s"fn main() -> () with Console + Overflow =\n    Console.printLine($body)\n")
+    Backend.build(u, mode) match
+      case Left(ds)        => (ds.map(d => (d.code, d.message)), "")
+      case Right((ws, ir)) => (ws.map(d => (d.code, d.message)), ir)
+
+  private val twin = "fip fn twin(xs: L) -> L =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h, xs)\n\n"
+  private val forget = "fip fn forget(xs: L) -> u64 = 7\n\n"
+
+  /** The owner's decision of 2026-12-16 ("point 1: A"): every `fip fn` is checked, reached or not. */
+  test("an unreached fip fn is refused with the message a reached one gets, under every build flag"):
+    val reachedTwin =
+      built(Native.listData + twin, "match twin(L.E):\n        L.E => \"e\"\n        L.C(_, _) => \"c\"")
+    assertEquals(reachedTwin._1.map(_._1), List(DiagCode.E110, DiagCode.E110))
+    List(Mode.Default, Mode.NoSpecialise, Mode.Default.copy(frames = false), Mode.Default.copy(fusion = false))
+      .foreach(m => assertEquals(built(Native.listData + twin, mode = m)._1, reachedTwin._1, m))
+    val reachedForget = built(Native.listData + forget, "forget(L.E).show()")._1
+    assertEquals(reachedForget.map(_._1), List(DiagCode.E110))
+    assertEquals(built(Native.listData + forget)._1, reachedForget)
+
+  test("an unreached fip fn that meets the contract is accepted and adds nothing to the program built"):
+    val rev = "fip fn rev(xs: L, acc: L) -> L =\n    match xs:\n" +
+      "        L.C(h, t) => rev(t, L.C(h, acc))\n        L.E => acc\n\n"
+    val (warnings, ir) = built(Native.listData + rev)
+    assertEquals(warnings, Nil)
+    assert(!ir.contains("rev"), ir)
+    assertEquals(ir, built(Native.listData)._2)
+
+  test("a generic fip fn with no instance is W114; one whose lowering fails is W114 with the reason, and B005 reached"):
+    val generic = "fip fn same(x: A) -> A = x\n\nfip fn ident(x: F is Float) -> F = x\n\n"
+    val noInstance = "is `fip` and was not checked: the program has no instance of it"
+    assertEquals(
+      built(Native.listData + generic)._1,
+      List(DiagCode.W114 -> s"`same` $noInstance", DiagCode.W114 -> s"`ident` $noInstance")
+    )
+    val float = "fip fn f(o: Ordered of f64) -> u64 = match o:\n    Ordered.Ordered(0.5) => 1\n    _ => 2\n\n"
+    val ws = built(Native.listData + float + forget)._1
+    assertEquals(ws.map(_._1), List(DiagCode.E110, DiagCode.W114), "the other unreached fip fn is still checked")
+    assertEquals(
+      ws(1)._2,
+      "`f` is `fip` and was not checked: a float literal pattern is not supported by the backend slice yet"
+    )
+    val alone = built(Native.listData + float)
+    assertEquals(alone._1.map(_._1), List(DiagCode.W114))
+    assert(alone._2.nonEmpty)
+    val reached = built(Native.listData + float, "0.5.ordered().fold((o) -> f(o), () -> 3).show()")
+    assertEquals(reached._1.map(_._1).distinct, List(DiagCode.B005), reached)
+
+  /** The owner's decision of 2026-12-16 ("1b: A"): a nested `fip fn` is checked when its enclosing function is lowered. */
+  test("a nested fip fn is checked like a top-level one; a capture reads as one; unchecked ones are W114"):
+    def outer(nested: String, call: String) = s"fn outer(ys: L) -> u64 with Overflow =\n    $nested\n    $call\n\n"
+    val main = "outer(L.E).show()"
+    assertEquals(
+      built(Native.listData + outer(forget.trim, "forget(L.E)"), main)._1,
+      built(Native.listData + forget, "forget(L.E).show()")._1
+    )
+    val q = "data Q:\n    Q(a: L, b: L)\n\n"
+    val two = outer("fip fn two(u: u64) -> Q = Q.Q(ys, ys)", "match two(1):\n        Q.Q(_, _) => 1")
+    assertEquals(
+      built(Native.listData + q + two, main)._1.map(_._2),
+      List("fip contract of `two` violated: reference-count operation (Rule MM18.1(2)): `two` duplicates `ys`, " +
+        "a value of type `L`, captured from its enclosing function: it is used more than once")
+    )
+    val inc = (by: String) =>
+      outer(s"fip fn inc(x: u64) -> u64 with Overflow = x + $by", "[1, 2].map(inc).fold(0, (a, b) -> a + b)")
+    assertEquals(built(Native.listData + inc("1"), main)._1, Nil, "passed to `map`, it captures nothing")
+    val capturing = "fn add(n: u64) -> u64 with Overflow =\n    fip fn inc(x: u64) -> u64 with Overflow = x + n\n" +
+      "    [1, 2].map(inc).fold(0, (a, b) -> a + b)\n\n"
+    assertEquals(
+      built(Native.listData + capturing, "add(1).show()")._1.map(_._2),
+      List("fip contract of `inc` violated: reference-count operation (Rule MM18.1(2)): `inc` drops its closure, " +
+        "which holds what it captures")
+    )
+    val unreached = "fn g(n: u64) -> u64 =\n    fip fn keep(xs: L) -> u64 = 7\n    n\n\n"
+    assertEquals(
+      built(Native.listData + unreached)._1,
+      List(DiagCode.W114 -> "`keep` is `fip` and was not checked: nothing calls `g`")
+    )
+    assertEquals(
+      built(Native.listData + outer("fip fn same(x: A) -> A = x", "same(1)"), main)._1,
+      List(DiagCode.W114 -> "`same` is `fip` and was not checked: a generic nested function has no instance of its own")
+    )
+
+  test("a nested fip fn builds the code it builds without fip; one in a generic function's baseline version is W114"):
+    val swap = "fn main() -> () with Console + Overflow =\n    fip fn swap(p: Q) -> Q =\n        match p:\n" +
+      "            Q.Q(a, b) => Q.Q(b, a)\n    let p = Q.Q(L.C(1, L.E), L.E)\n    let r = swap(p)\n" +
+      "    Console.printLine((first(p.a) * 10 + first(r.a)).show())\n"
+    val ir = (src: String) => Backend.compile(unit(list + q + src)).fold(ds => fail(s"$ds"), identity)
+    assertEquals(ir(swap), ir(swap.replace("fip fn", "fn")))
+    val generic = "fn outer(x: A) -> A =\n    fip fn id(y: A) -> A = y\n    id(x)\n\n"
+    assertEquals(
+      built(Native.listData + generic, "outer(3).show()")._1,
+      List(DiagCode.W114 -> "`id` is `fip` and was not checked: `outer` is lowered only at its type parameters")
+    )
+
   test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")
     val u = unit(Files.readString(Path.of("examples", "01_basics.fixed")))

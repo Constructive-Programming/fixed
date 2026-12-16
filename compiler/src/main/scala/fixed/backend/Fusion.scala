@@ -126,7 +126,7 @@ private[backend] trait Fusion:
     */
   private[backend] def fuse(): Unit =
     if fuseAll(found = fuseAll(found = false, lone = false), lone = true) then
-      val live = Core.reach(Set("main"), fns)
+      val live = Core.reach(roots.toSet + "main", fns)
       val moved = requests.toList.flatMap(r => (into(r.owner) + r.owner).toList.map(o => r.copy(owner = o)))
       requests.clear()
       requests ++= moved.filter(r =>

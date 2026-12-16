@@ -183,12 +183,12 @@ object Main:
       report(unit)
       exitCode(unit.diagnostics)
     else
-      Backend.compile(unit, mode) match
+      Backend.build(unit, mode) match
         case Left(ds) =>
           report(unit.report(ds))
           exitCode(ds)
-        case Right(ir) =>
-          diagnostics(unit)
+        case Right((warnings, ir)) =>
+          diagnostics(unit.report(warnings))
           val code =
             try use(ir)
             catch

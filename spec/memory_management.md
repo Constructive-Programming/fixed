@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.12
+**Status:** Draft v0.5.13
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-12-15
+**Last revised:** 2026-12-16
+
+**Changes from v0.5.12.** The owner's decisions of 2026-12-16 ("point 1: A", "1a: A", "1b: A"; the coordinator's queue, item 53): Rule MM18.1 is checked for every `fip fn` of the program, whether `main` reaches it or not, and for a nested `fip fn` wherever its enclosing function is lowered; a capture of a nested one reads as one in the message. A `fip fn` the check cannot lower (generic with no instance, refused by lowering for a reason that is not the contract, nested in a function nothing calls, generic and nested) is `W114`, not checked. §18.5: `fip` on members is not built (`P014`, `P016`).
 
 **Changes from v0.5.11.** The coordinator's queue, item 52: Rule MM18.1(1) does not count a cell built unconditionally in the memory of a consumed one as an allocation, so an accumulator rebuilt in the cells it consumes through a tail call is `fip`; the verdict of a `fip fn`, both halves, is that of the default mode's analysis whatever flags the build has (Rule MM18.1); a read-only parameter is borrowed for a field only where the value the field was read from is lent at the call (Rule PR8.2).
 
@@ -841,6 +843,13 @@ A function declared `fip fn` is rejected unless inference shows that the functio
 
 Allowed: the free of the one cell a `match` took apart when it moves every counted field of the variant taken, or that variant has none (bounded work, no count changed); a branch may so return one field of a cell whose other fields are not counted. Not allowed: the drop of a value that was not taken apart (an argument the body does not use, directly or through what it calls, which its caller drops; a `fip fn` is checked owning its arguments, whatever its callers lend it, on the default mode's analysis with its frames placed, whatever the build's flags say (`--no-specialise`, `--budget`, `--no-ownership-clones`, `--no-fusion`, `--no-scalar`, `--no-step-copies`, `--max-step-inline-size`, `--no-frames`), for both halves of the check: the contract is the source's; the binary of such a build may count what the default build does not, and the build fails if the default analysis does), a value used twice, and a counted field a pattern ignores with `_`. A guard adds nothing (Rule PR5.4.a): one whose call consumes a field duplicates it, which is refused. The contract is about the function's own operations given uniquely held arguments: where an argument is shared at run time, the end of a cell the function took apart duplicates the fields it moves and releases the cell instead of freeing it (Rule PR6.1.a), and that work is the sharing of the caller, which calls the shared entry when it holds a shared value (Rule MM18.3). Also allowed: writing into destinations supplied by the caller, `Frame` temporaries within the bound, and unconditional reuse of exclusively owned cells. Native stack use is bounded by the fold structure (a `fold` over a tree uses depth proportional to the tree's depth).
 
+**Which functions are checked (Rule MM18.1.a).** Every `fip fn` of the program is checked, whether `main` reaches it or not, by the same check and with the same messages: one `main` does not reach is lowered as an extra root of the default mode's analysis that judges the contract, and nothing of it reaches the program built (a program whose `fip fn`s are all reached builds exactly what it built before this rule). A nested `fip fn` is checked as its own function wherever its enclosing function is lowered, reached or as an extra root, and named by its source name; its `fip` changes nothing in the code built, as for a top-level one that is reached; it calls itself through the closure it receives, which is not a call of a closure the compiler cannot see; it receives its closure, so it owns it: a capture it duplicates reads as `` `ys`, a value of type `L`, captured from its enclosing function``, and a closure it lets go with what it captures is `` `inc` drops its closure, which holds what it captures``. A `fip fn` that the check has no code to read is not checked, and is `warning[W114]: `f` is `fip` and was not checked: <why>` at its declaration (`spec/reports.md` Rule RP5.5), never an error:
+
+- a generic one (with a type parameter or an anonymously bounded parameter) that nothing instantiates: "the program has no instance of it"; one that is instantiated is checked through its instances;
+- an unreached one whose lowering refuses a construct for a reason that is not the contract (a `B005` reached code would get): the reason, "a float literal pattern is not supported by the backend slice yet"; the other unreached ones are still checked, and once the function is called the `B005` is reported as for any reached code;
+- a nested one inside a function that is not lowered: "nothing calls `outer`"; or that is lowered only at its type parameters, in a generic function's baseline version, whose closure would capture witnesses (it is checked in each clone at known types): "`outer` is lowered only at its type parameters";
+- a generic nested one: "a generic nested function has no instance of its own".
+
 ### 18.2 `fip(strict) fn` (Rule MM18.2)
 
 The FP² meaning. In addition to Rule MM18.1:
@@ -880,7 +889,7 @@ An RC operation at a concrete type names the value, and the operation and why: `
 
 - **Polymorphic.** `fip` is checked on the function's one body, with every witness operation on a value of parameter type counted as an RC operation (Rule MM18.1(2)). A `fip fn` is therefore in place for every instantiation: it may move values of parameter type and may not duplicate or discard them. A call through a capability table is allowed only if the requirement is itself `fip`. Clones inherit the result.
 - **`fip(n) fn`.** As `fip fn`, except that item 1 of Rule MM18.1 allows at most `n` fresh `Heap` or `Region` cells per call, for a literal `n`. This is FP²'s `fip(n)`.
-- **On members.** The modifiers may be written on a capability method requirement, where they oblige every satisfying type, and on a `satisfies` method.
+- **On members.** The modifiers may be written on a capability method requirement, where they oblige every satisfying type, and on a `satisfies` method. *Not built:* the parser refuses `fip` in a capability body (`P014`) and in a `satisfies` block (`P016`).
 
 `fip` is the zero case of the allocation contract of `spec/cost.md` (Rule CT4.3), which also states bounds that depend on sizes. This resolves OQ-MM1.
 

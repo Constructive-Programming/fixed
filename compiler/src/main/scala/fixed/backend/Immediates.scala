@@ -3,6 +3,7 @@ package fixed.backend
 import scala.collection.mutable
 
 import fixed.core.{SymbolId, Type, render}
+import fixed.util.Span
 
 /** Which data types are immediates (`spec/compilation_model.md` Rule CM3.5, provisional): a type
   * whose fields hold no reference and whose tag (one byte when it has more than one variant) plus
@@ -53,6 +54,34 @@ private[backend] trait Immediates:
           val at = if parameterised(d) && known(t) then args.map(tuplesNamed) else Nil
           classify(d, at)._1
         }
+
+  /** A variable of `fns` as a diagnostic names it: the constructor that binds it (`Pair.P`), else a
+    * value of its typer type; none for a variable lowering did not type.
+    */
+  def described(fns: List[Fn]): String => Option[String] =
+    val built = fns.flatMap(f => Core.lets(f.body).collect { case (x, Rhs.Con(tag, _)) => x.name -> tag }).toMap
+    v =>
+      types.get(v).orElse(fipTypes.get(v)).map { t =>
+        val ctor = built.get(v).zip(dataOf(t)).flatMap { case (tag, (d, _)) =>
+          symbols.variantsOf(d).toList.lift(tag).map(c => s"the constructor `${symbols(d).name}.${c.name}`")
+        }
+        ctor.getOrElse(s"a value of type `${symbols.render(t)}`")
+      }
+
+  /** The counted fields, by payload slot and name, of the cell in Core variable `v`: of its variant
+    * `tag`, or of its one variant where `tag` is empty; none where its type is not a data type laid
+    * out in a cell. What the end of a cell a `match` takes apart must have moved (Rule MM18.1(2)).
+    */
+  def countedFields(v: String, tag: Option[Int]): Option[List[(Int, String)]] =
+    types.get(v).orElse(fipTypes.get(v)).filter(immediate(_).isEmpty).flatMap(dataOf).flatMap { (data, args) =>
+      val variants = symbols.variantsOf(data).toList
+      tag.fold(Option.when(variants.sizeIs == 1)(variants.head))(variants.lift).map { variant =>
+        val cts = fieldTypes(data, args, variant.id).map(ctype(_, Span.NoSpan))
+        Layout.slots(cts).zip(cts).zip(symbols.fieldsOf(variant.id).map(_.name).toList).collect {
+          case ((slot, c), name) if c.counted => slot -> name
+        }
+      }
+    }
 
   /** `t` as a data type with its arguments if its values are cells: not an immediate, nor an open instance. */
   protected def cellData(t: Type): Option[(SymbolId, List[Type])] =

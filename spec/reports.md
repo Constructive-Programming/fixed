@@ -2,7 +2,9 @@
 
 **Status:** Draft v0.2.28
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-12-15
+**Last revised:** 2026-12-16
+
+**Changes from v0.2.27, twenty-first part.** Rule RP5.5: `W114`, a `fip fn` the `fip` check could not lower and so did not check (`spec/memory_management.md` Rule MM18.1.a), the next free number.
 
 **Changes from v0.2.27, twentieth part.** Rule RP5.5, class 8: `E084` says it is not built.
 
@@ -398,6 +400,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W111` | a `clone` not needed | — | `spec/memory_management.md` Rule MM5.5.a |
 | `W112` | a program's own satisfaction of a capability that reaches `Eq` or `StrictPartialOrd` on a primitive type: the type has it in the whole program, and a float's laws fail at NaN; one per block, whatever the state of its laws, but not on a block refused by `E109` | — | `spec/stdlib.md` Rule S4.9.f |
 | `W113` | a program's satisfaction that gives a built-in member of a primitive, `String` or a data type of the prelude a body, written or by its capability's default (`cap Loud extends Show` with `u8 satisfies Loud`): the type gets the program's member in the whole program, in place of the prelude's; one per block whose body runs (a default that another block's written body replaces is none), a static member's included; the hint names a wrapper `data` type | — | `spec/stdlib.md` §5 |
+| `W114` | a `fip fn` the `fip` check has no code to read, so it is not checked: generic with no instance, refused by lowering for a reason that is not the contract (the reason is given), nested in a function nothing calls, or generic and nested; at its declaration, at build | — | `spec/memory_management.md` Rule MM18.1.a |
 
 The specs name further `W` codes that the compiler does not report yet: `W087`, `W106`, `W110`, `W120`.
 

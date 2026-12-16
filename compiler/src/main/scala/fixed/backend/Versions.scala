@@ -90,7 +90,8 @@ final class Versions(
     typeClones: Map[String, (String, String)] = Map.empty,
     spent: Map[String, Int] = Map.empty,
     known: String => Boolean = _ => false,
-    ownership: Boolean = true
+    ownership: Boolean = true,
+    roots: List[String] = Nil
 ):
   private type Mask = List[Set[Option[Need.Part]]]
   private type Key = (String, Mask)
@@ -126,7 +127,7 @@ final class Versions(
       requests: mutable.ListBuffer[Key] = mutable.ListBuffer.empty
   )
 
-  /** The functions of every version reachable from `main`. Each pass builds the shared versions
+  /** The functions of every version reachable from `main` and `roots`. Each pass builds the shared versions
     * and the clones chosen so far, then runs the rounds; passes repeat until neither the clones
     * nor any result summary changes. Within this, clones are never removed and summaries only
     * lose exclusivity (each is met with its previous value), so it terminates, and in the last
@@ -138,7 +139,7 @@ final class Versions(
   def run(): List[Fn] =
     val before = (results.toMap, clones.toSet)
     List(built, queued, forced, weights, removals, sharedSites, reasons).foreach(_.clear())
-    ("main" :: typeClones.values.map(_._1).toList.distinct.sorted).foreach(ensure(_, Nil))
+    ("main" :: roots ::: typeClones.values.map(_._1).toList.distinct.sorted).foreach(ensure(_, Nil))
     drain()
     clones.toList.foreach(build)
     drain()

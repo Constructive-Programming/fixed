@@ -1,6 +1,9 @@
 package fixed.backend
 
+import fixed.CompilationUnit
 import fixed.ast.Trees
+import fixed.core.SymbolId
+import fixed.typer.{Resolution, Stdlib}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** The `fip` contract (`spec/memory_management.md` §18; `docs/plans/phase-3.4-qtt.md` 3.4.M5),
@@ -24,6 +27,47 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   */
 object FipCheck:
 
+  /** A `fip fn` the program declares: its name, position, whether it is generic (with a type parameter or an
+    * anonymously bounded parameter, it has code only as an instance), and the top-level function it is nested in.
+    */
+  final case class Declared(name: String, at: Span, generic: Boolean, in: Option[String])
+
+  /** The `fip fn`s `unit` declares, at top level or nested, in source order. */
+  def declared(unit: CompilationUnit): List[Declared] =
+    val symbols = unit.symbols
+    def generic(id: SymbolId) =
+      symbols.typeParamsOf(id).nonEmpty || TypeOps.signature(symbols(id).info)._1.exists(TypeOps.anonymous)
+    Stdlib.functions(unit.tree, symbols).toList.flatMap { (id, d) =>
+      val outer = symbols(id).name
+      val nested = d.body.toList.flatMap(Trees.subtrees).collect {
+        case f: Trees.FnDecl if f.fip.isDefined =>
+          val ids = unit.resolutionOf(f).collect { case Resolution.NestedFn(n) => n }
+          Declared(f.name, f.span, ids.exists(generic), Some(outer))
+      }
+      Option.when(d.fip.isDefined)(Declared(outer, d.span, generic(id), None)).toList ++ nested
+    }.sortBy(_.at.start)
+
+  /** `W114` at each `fip fn` of `declared` that `a`, the analysis the check read, has no code of: a generic one with
+    * no instance, an extra root that did not lower ([[Analysed.unlowered]]), a nested one whose enclosing function
+    * was not lowered, or a generic nested one.
+    */
+  def unchecked(declared: List[Declared], a: Analysed): List[Diagnostic] =
+    declared.flatMap { d =>
+      val why = d match
+        case Declared(f, _, false, None) => a.unlowered.get(f)
+        case Declared(f, _, true, None)  =>
+          Option.unless(a.fips.keys.exists(k => k == f || k.startsWith(s"$f[")))("the program has no instance of it")
+        case Declared(_, at, _, Some(_)) if a.nested.values.exists(_._2 == at) => None
+        case Declared(_, _, true, Some(_))      => Some("a generic nested function has no instance of its own")
+        case Declared(_, _, false, Some(outer)) =>
+          val lowered = a.fns.exists(f => f.name == outer || f.name.startsWith(s"$outer["))
+          Some(a.unlowered.getOrElse(
+            outer,
+            if lowered then s"`$outer` is lowered only at its type parameters" else s"nothing calls `$outer`"
+          ))
+      why.map(w => Diagnostic(Severity.Warning, DiagCode.W114, d.at, s"`${d.name}` is `fip` and was not checked: $w"))
+    }
+
   def apply(a: Analysed): List[Diagnostic] =
     a.fips.toList.sortBy(_._1).flatMap((fn, level) => violations(a, fn, level)).distinct
 
@@ -31,8 +75,9 @@ object FipCheck:
     val byName = a.fns.map(f => f.name -> f).toMap
     val reached = Core.reach(Set(fn), byName)
     val named = (v: String) => a.described(v).getOrElse(s"`$v`")
+    val fnName = (f: String) => s"`${a.shown(f)}`"
     def error(item: String, at: Span, why: String) =
-      Diagnostic(Severity.Error, DiagCode.E110, at, s"fip contract of `$fn` violated: $item: $why")
+      Diagnostic(Severity.Error, DiagCode.E110, at, s"fip contract of ${fnName(fn)} violated: $item: $why")
     val allocations = reached.toList.sorted.flatMap(f => a.memory.allocations.getOrElse(f, Nil).map(f -> _))
     val calls = reached.toList.sorted.flatMap(f =>
       byName.get(f).toList.flatMap(g => Core.lets(g.body).map((x, rhs) => f -> (x.name, rhs)))
@@ -49,29 +94,37 @@ object FipCheck:
         error(
           "heap allocation (Rule MM18.1(1))",
           x.span,
-          s"${named(x.name)} in `$f` is ${x.cls.show}; ${x.reasons.mkString("; ")}"
+          s"${named(x.name)} in ${fnName(f)} is ${x.cls.show}; ${x.reasons.mkString("; ")}"
         )
     }
     val rc = calls.collect {
       case (f, (x, Rhs.Call(g, _, false))) if g.contains(".copy[") =>
-        error("evacuation (Rule MM18.1(3))", a.spans(x), s"`$f` copies a shared value with `$g`")
+        error("evacuation (Rule MM18.1(3))", a.spans(x), s"${fnName(f)} copies a shared value with ${fnName(g)}")
       case (f, (x, Rhs.Call(g, _, false))) if byName.get(g).flatMap(_.version).exists(_.conditional) =>
         error(
           "reference-count operation (Rule MM18.1(2))",
           a.spans(x),
-          s"`$f` calls `$g`, which reuses only after a count test"
+          s"${fnName(f)} calls ${fnName(g)}, which reuses only after a count test"
         )
-      case (f, (x, _: Rhs.CallClosure)) =>
-        error("reference-count operation (Rule MM18.1(2))", a.spans(x), s"`$f` calls a closure the compiler cannot see")
+      case (f, (x, Rhs.CallClosure(c, _, _))) if !itself(a, f, c) =>
+        error(
+          "reference-count operation (Rule MM18.1(2))",
+          a.spans(x),
+          s"${fnName(f)} calls a closure the compiler cannot see"
+        )
       case (f, (x, _: Rhs.CallTable)) =>
-        error("reference-count operation (Rule CM4.7)", a.spans(x), s"`$f` calls a member through a capability table")
+        error(
+          "reference-count operation (Rule CM4.7)",
+          a.spans(x),
+          s"${fnName(f)} calls a member through a capability table"
+        )
     }
     val witnessed = reached.toList.sorted.flatMap(f => byName.get(f).toList).flatMap { g =>
       Core.witnessOps(Rc(g).body).map(v =>
         error(
           "reference-count operation (Rule CM4.7)",
           a.spans(v.name),
-          s"`${g.name}` duplicates or drops ${named(v.name)}"
+          s"${fnName(g.name)} duplicates or drops ${named(v.name)}"
         )
       )
     }
@@ -81,7 +134,7 @@ object FipCheck:
         error(
           "unbounded scratch (Rule MM18.1(5))",
           x.span,
-          s"${named(x.name)} is allocated on every call of recursive `$f`"
+          s"${named(x.name)} is allocated on every call of recursive ${fnName(f)}"
         )
     }
     val strict =
@@ -93,13 +146,17 @@ object FipCheck:
             error(
               "allocation without reuse (Rule MM18.2(1))",
               x.span,
-              s"${named(x.name)} in `$f` reuses no consumed cell"
+              s"${named(x.name)} in ${fnName(f)} reuses no consumed cell"
             )
         } ++ reached.toList.sorted.flatMap(f => a.memory.forks.getOrElse(f, Nil)).collect {
           case k if k.tree =>
             error("not a loop (Rule MM18.2(2))", k.span, s"`${k.loop}` is a tree fold")
         }
     heap ++ rc ++ witnessed ++ scratch ++ strict
+
+  /** Whether `c`, called in `f`, is the closure `f` receives: a nested `fip fn` calling itself, as a top-level one may. */
+  private def itself(a: Analysed, f: String, c: Atom): Boolean =
+    a.shown(f) != f && a.fns.find(_.name == f).exists(_.params.headOption.contains(c))
 
   /** The count operations left in the reference-counted code `fns` of each `fip fn` and of every
     * function it reaches (Rule MM18.1(2), the owner's decision "E17. A"): a `dup` or `drop` of a
@@ -135,7 +192,10 @@ object FipCheck:
           error(v, s"duplicates ${name(v)}: it is used more than once") :: ops(b, tags, read)
         case Expr.Drop(v, b) if v.ctype == CType.Boxed && !Rc.token(v) =>
           val unused = read.get(v).flatMap((x, slot) => field(x, tags, slot).map(error(x, _)))
-          unused.getOrElse(error(v, s"drops ${name(v)}: it is not used")) :: ops(b, tags, read)
+          val closure = itself(a, g, v)
+          val what =
+            if closure then "drops its closure, which holds what it captures" else s"drops ${name(v)}: it is not used"
+          unused.getOrElse(error(v, what)) :: ops(b, tags, read)
         case Expr.Dup(_, b)                                                          => ops(b, tags, read)
         case Expr.Drop(_, b)                                                         => ops(b, tags, read)
         case Expr.Ret(_)                                                             => Nil
@@ -157,19 +217,30 @@ object FipCheck:
 
     /** `E110` for count operation `what` on `v`. */
     private def error(v: Atom.Var, what: String) =
-      val where = if g == fip then s"`$fip`" else s"`$fip` reaches `$g`, which"
+      val where = if g == fip then s"`${a.shown(fip)}`" else s"`${a.shown(fip)}` reaches `${a.shown(g)}`, which"
+      val at = Option(a.spans(v.name)).filter(_ != Span.NoSpan).orElse(a.nested.get(g).map(_._2))
       Diagnostic(
         Severity.Error,
         DiagCode.E110,
-        a.spans(v.name),
-        s"fip contract of `$fip` violated: reference-count operation (Rule MM18.1(2)): $where $what",
+        at.getOrElse(Span.NoSpan),
+        s"fip contract of `${a.shown(fip)}` violated: reference-count operation (Rule MM18.1(2)): $where $what",
         Some("use the value exactly once, take it apart with `match`, or drop `fip`")
       )
 
     /** `v` in a message: its name where the program wrote it, and what it is. */
     private def name(v: Atom.Var): String =
       val base = v.name.takeWhile(_ != '.')
-      a.described(v.name).fold(s"`$base`")(d => if compilerMade(base) then d else s"`$base`, $d")
+      val shown = a.described(v.name).fold(s"`$base`")(d => if compilerMade(base) then d else s"`$base`, $d")
+      if captured(v) then s"$shown, captured from its enclosing function" else shown
+
+    /** Whether `v` is a capture `g`, the code of a nested `fip fn`, loads from its closure. */
+    private def captured(v: Atom.Var): Boolean =
+      a.fns.find(_.name == g).exists(f =>
+        Core.lets(f.body).exists {
+          case (x, Rhs.Field(e, _)) => x == v && itself(a, g, e)
+          case _                    => false
+        }
+      )
 
   /** The bases of the variables the compiler makes, which a message does not name. */
   private val compilerMade = Set("t", "f", "copy", "cell", "case", "res", "r", "y", "env", "s")
