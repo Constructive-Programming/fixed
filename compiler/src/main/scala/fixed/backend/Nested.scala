@@ -95,11 +95,10 @@ private[backend] trait Nested:
         val env = fresh("env", CType.Boxed)
         val (params, inner) =
           withParams(ps.map(p => p.name -> ctype(concrete(p.info, sc.sigma, sc.bounds), f.span)), named(env, sc))
-        if f.fip.isDefined || checking then
-          params.zip(ps).zip(f.params).foreach { case ((v, p), q) =>
-            (if checking then types else fipTypes) (v.name) = concrete(p.info, sc.sigma, sc.bounds)
-            spans(v.name) = q.span
-          }
+        params.zip(ps).zip(f.params).foreach { case ((v, p), q) =>
+          (if checking then types else fipTypes) (v.name) = concrete(p.info, sc.sigma, sc.bounds)
+          if f.fip.isDefined || checking then spans(v.name) = q.span
+        }
         closure(
           hidden ++ params,
           f.body.fold(Expr.Ret(Atom.UnitC))(tail(_, inner)),

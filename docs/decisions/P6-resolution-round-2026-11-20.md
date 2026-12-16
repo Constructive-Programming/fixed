@@ -2739,6 +2739,12 @@ Checked before each merge: my own gate, `sbt check test docs/tlSite`, 1135 tests
 - Gates on the branch after each: 1154 and 1157 tests, 0 fail, 14 skipped; CodeScene 10 on the Scala files touched (`project/FixedSyntax.scala` has no function and no score).
 - **Two statements of mine corrected.** I reported that all eleven examples pass the checker and that `examples/props.lock` does not change; the command I had used printed its usage text and compiled nothing. Run properly: examples 07, 08 and 11 still have type errors (12, 12 and 29), as the open list says; and the tracked `examples/props.lock` was stale, 89 of its 108 lines carrying the prover version `+5` where the prover is at `+16`. It is regenerated in the commit of this record by checking every example: verdicts and step counts are the same line for line; keys and the version column change.
 
+### Fixed (2026-12-16): a compiler fault that item 57 let through
+
+Item 57 made a cell without a recorded type stop the build (point 5). I had measured that this never happens, over the six suites that hold a `fip fn`; none of them has a `fip fn` with a nested function that is not itself `fip`. For such a program (`fip fn g(xs) = go(xs)` with a nested recursive `fn go`), the compiler stopped with a stack trace, "internal: fip check: no type recorded for the cell `ys.6` that `lambda.7` ends", from the moment item 57 was merged and pushed. Found by a probe of the agent of item 62. The types of a nested function's parameters were recorded only for a nested `fip fn`; they are recorded for every nested function now, in the table only the check reads (four lines of `Nested.scala`, and a test). The program builds, prints its result, and frees what it allocates. Gate: 1159 tests, 1145 pass, 0 fail, 14 skipped; CodeScene 10 on both files.
+
+**What the fix exposes, and does not fix:** that program is accepted by the default build and `E110` under `--no-specialise` ("reuses only after a count test"). The analysis that judges under a flag types the nested parameters in another table, which gives the nested function a reuse with a test that the default build's code does not have. So "one verdict under every flag" does not hold for a `fip fn` with a nested helper that is not `fip`. Given to item 62, whose third step is to judge the code that is emitted.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the

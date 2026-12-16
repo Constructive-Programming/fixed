@@ -334,6 +334,19 @@ class FipSuite extends munit.FunSuite:
     val moves = Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "fip_moves.fixed"))
     assert(Backend.compile(unit(moves)).isRight, "every fip fn of fip_moves passes")
 
+  /** The cells of a nested function that is not `fip` have a recorded type too: before, the check stopped the build
+    * with its internal error ("no type recorded for the cell `ys` that `lambda.N` ends") for any `fip fn` with a
+    * recursive helper nested in it. The verdict under build flags differs still (the judged analysis types the
+    * helper's parameters in another table): that is the coordinator's queue, item 62.
+    */
+  test("a fip fn with a nested recursive helper that is not fip is checked, not a compiler fault"):
+    val nrec = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
+      "fip fn g(xs: L) -> L with Overflow =\n    fn go(ys: L) -> L with Overflow =\n        match ys:\n" +
+      "            L.E => L.E\n            L.C(h, t) => L.C(h + 1, go(t))\n    go(xs)\n\n" +
+      "fn first(xs: L) -> u64 =\n    match xs:\n        L.E => 0\n        L.C(h, _) => h\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(first(g(L.C(1, L.E))).show())\n"
+    assert(Backend.compile(unit(nrec)).isRight)
+
   /** Item 57b: the end of a product capability's auto-flat struct releases its counted fields as a data cell's does. */
   test("a product capability's cell is checked like a data cell's: a field let go is E110, both moved pass"):
     val two = "cap Two:\n    Self.fn two(a: L, b: L) -> Self\n    fn a -> L\n    fn b -> L\n\n"
