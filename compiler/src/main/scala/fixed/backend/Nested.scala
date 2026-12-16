@@ -43,9 +43,11 @@ private[backend] trait Nested:
       ret: CType,
       pure: Boolean = false,
       self: Option[Var] = None,
-      fip: Option[(Trees.Fip, (String, Span))] = None
+      fip: Option[(Trees.Fip, (String, Span))] = None,
+      name: Option[String] = None
   )(k: Var => Expr): Expr =
     val code = s"lambda.${ids.next()}"
+    name.foreach(nestedNames(code) = _)
     if pure then pureCode += code
     self.foreach(s => selfCode(s.name) = code)
     val lowered = owner.withValue(code)(body)
@@ -104,7 +106,8 @@ private[backend] trait Nested:
           f.body.fold(Expr.Ret(Atom.UnitC))(tail(_, inner)),
           ctype(ret, f.span),
           self = Some(env),
-          fip = f.fip.filter(_ => hidden.isEmpty).map(_ -> (f.name, f.span))
+          fip = f.fip.filter(_ => hidden.isEmpty).map(_ -> (f.name, f.span)),
+          name = Some(f.name)
         )(c => k(named(c, sc)))
       case None => unsupportedThen(f.span, s"nested fn `${f.name}`", k(sc.bind(f.name, fresh(f.name, CType.Boxed))))
 

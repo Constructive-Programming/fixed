@@ -171,6 +171,21 @@ class FipSuite extends munit.FunSuite:
       "once, by the source name"
     )
 
+  /** Item 62, S3: the build runs a nested `fip fn`'s one body, so one used as a value, called where its arguments may
+    * be shared, is refused; called by its name it is checked at each call.
+    */
+  test("a nested fip fn that reuses an argument is called by its name, not used as a value (Rule MM18.3)"):
+    val app = "fn app(f: (L) -> L, xs: L) -> u64 with Overflow =\n    let ys = f(xs)\n    first(ys) + first(xs)\n\n"
+    val outer = (use: String) =>
+      "fn outer(n: u64) -> u64 with Overflow =\n    fip fn bm(ys: L) -> L with Overflow =\n        match ys:\n" +
+        s"            L.C(h, t) => L.C(h + 1, t)\n            L.E => L.E\n    $use\n\n"
+    assertEquals(
+      built(list + app + outer("app(bm, L.C(n, L.E))"), "outer(1).show()")._1.map(_._2),
+      List("fip contract of `bm` violated: a value at a call (Rule MM18.3): `outer` uses `bm` as a value, and a call " +
+        "through it cannot give it its arguments alone; call it by its name")
+    )
+    assertEquals(built(list + outer("first(bm(L.C(n, L.E)))"), "outer(1).show()")._1, Nil)
+
   /** The messages of the `E110`s of `code`, whose `main` prints `body`, after the rule. */
   private def counted(code: String, body: String, mode: Mode = Mode.Default): List[String] =
     val u = unit(code + s"fn main() -> () with Console + Overflow =\n    Console.printLine(($body).show())\n")
@@ -593,9 +608,8 @@ class FipSuite extends munit.FunSuite:
 
   /** The cells of a nested function that is not `fip` have a recorded type too: before, the check stopped the build
     * with its internal error ("no type recorded for the cell `ys` that `lambda.N` ends") for any `fip fn` with a
-    * recursive helper nested in it. Untyped in the code built, the helper builds a fresh cell where it could reuse
-    * the one it takes apart, so `g` allocates at every call: `E110` since item 63. The messages under build flags
-    * differ still (the judged analysis types the helper's parameters in another table): item 62.
+    * recursive helper nested in it. Since S3 the helper is typed in the code built as in the code judged: it rebuilds
+    * in the cell it takes apart after a count test, which a `fip fn` may not reach, under every flag.
     */
   test("a fip fn with a nested recursive helper that is not fip is checked, not a compiler fault"):
     val nrec = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
@@ -604,7 +618,12 @@ class FipSuite extends munit.FunSuite:
       "fn first(xs: L) -> u64 =\n    match xs:\n        L.E => 0\n        L.C(h, _) => h\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(first(g(L.C(1, L.E))).show())\n"
     val built = Backend.compile(unit(nrec)).left.toOption.toList.flatten
-    assert(built.nonEmpty && built.forall(_.message.contains("heap allocation (Rule MM18.1(1))")), built)
+    assertEquals(
+      built.map(_.message),
+      List("fip contract of `g` violated: reference-count operation (Rule MM18.1(2)): `go` calls `go`, which reuses " +
+        "only after a count test"),
+      "typed in the code built, `go` rebuilds in the cell it takes apart, after a count test: one verdict, named `go`"
+    )
 
   /** Item 57b: the end of a product capability's auto-flat struct releases its counted fields as a data cell's does. */
   test("a product capability's cell is checked like a data cell's: a field let go is E110, both moved pass"):

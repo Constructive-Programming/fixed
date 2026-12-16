@@ -34,13 +34,14 @@ final case class Analysed(
     unlowered: Map[String, String] = Map.empty,
     named: String => Option[String] = _ => None,
     unowned: Set[(String, String)] = Set.empty,
-    valued: String => Option[String] = _ => None
+    valued: String => Option[String] = _ => None,
+    nestedNames: Map[String, String] = Map.empty
 ):
-  /** Function `f` as a diagnostic names it: a nested `fip fn` by its name in the source. */
+  /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
     val f = Regions.origin(fn)
-    nested.collectFirst {
-      case (c, (name, _)) if f.startsWith(c) && !f.lift(c.length).exists(_.isDigit) =>
+    nestedNames.collectFirst {
+      case (c, name) if f.startsWith(c) && !f.lift(c.length).exists(_.isDigit) =>
         name + f.drop(c.length).replace("@direct", "")
     }.getOrElse(f)
 
@@ -88,15 +89,14 @@ object Backend:
     */
   def build(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], (List[Diagnostic], String)] =
     Deep.run {
-      val of = (m: Mode, roots: List[String], checking: Boolean) =>
-        analyse(unit, m.budget, m.ownership, m.fusion, m.scalar, m.steps, roots, checking)
       val declared = FipCheck.declared(unit)
-      of(mode, Nil, false).flatMap { a =>
+      val of = (m: Mode, roots: List[String]) =>
+        analyse(unit, m.budget, m.ownership, m.fusion, m.scalar, m.steps, roots, checking = declared.nonEmpty)
+      of(mode, Nil).flatMap { a =>
         val roots = declared.collect { case FipCheck.Declared(f, _, false, None) if !a.fips.contains(f) => f }
         val other = mode.copy(frames = true, internal = true) != Mode.Default
         val judged =
-          if roots.nonEmpty || a.nested.nonEmpty || (a.fips.nonEmpty && other) then
-            judge(of(Mode.Default, _, true), roots).map(Some(_))
+          if roots.nonEmpty || (a.fips.nonEmpty && other) then judge(of(Mode.Default, _), roots).map(Some(_))
           else Right(None)
         judged.flatMap { j =>
           val warnings = FipCheck.unchecked(declared, j.getOrElse(a))
@@ -185,7 +185,8 @@ object Backend:
     * ([[Versions]]), within one clone budget `budget` per function (`spec/compilation_model.md`
     * Rule CM5.3). A clone of the type axis that no call reaches once the ownership axis is chosen is
     * reported as `unused`; one reached through its copies for known closures ([[Steps]]) is used.
-    * `roots` are lowered besides `main`, and `checking` makes nested `fip fn`s `fip` to versioning ([[Lower]]).
+    * `roots` are lowered besides `main`; with `checking`, for a program with a `fip fn`, nested `fip fn`s are `fip` to
+    * versioning and nested parameters are typed ([[Lower]]), in the analysis built as in the one judged.
     */
   def analyse(
       unit: CompilationUnit,
@@ -236,7 +237,8 @@ object Backend:
         lower.unlowered.toMap,
         lower.bound.toMap.get,
         versions.unowned,
-        lower.valued
+        lower.valued,
+        lower.nestedNames.toMap
       )
     }
   }

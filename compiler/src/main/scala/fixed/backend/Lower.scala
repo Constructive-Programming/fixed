@@ -93,6 +93,9 @@ final class Lower(
     */
   val fips: mutable.Map[String, Trees.Fip] = mutable.HashMap.empty
   val nestedFips: mutable.Map[String, (Trees.Fip, String, Span)] = mutable.HashMap.empty
+
+  /** The name in the source of each nested function's code, `fip` or not, for messages. */
+  val nestedNames: mutable.Map[String, String] = mutable.HashMap.empty
   val unlowered: mutable.Map[String, String] = mutable.LinkedHashMap.empty
 
   /** Top-level functions with bodies, the prelude's and the unit's, by the name of their symbol. */

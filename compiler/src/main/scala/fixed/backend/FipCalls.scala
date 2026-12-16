@@ -14,7 +14,7 @@ object FipCalls:
 
   /** The refusals in the reference-counted code of `p`. */
   def apply(p: Lending.Prepared): List[Diagnostic] =
-    callers(p.a, p).flatMap(c => c.calls(c.f.body, Set.empty)._1).distinct
+    callers(p.a, p).flatMap(c => c.calls(c.f.body, Set.empty)._1 ++ FipValues(c.a, c.f, c.caller)).distinct
 
   /** The calls of a `fip fn` the refusals of a duplication are at, as (caller, the call's variable, callee): where
     * a borrowing copy of the callee ([[Lending]]) would take the value with no `dup`.
@@ -105,7 +105,7 @@ object FipCalls:
           "else holds"
       )
 
-    private def caller =
+    def caller: String =
       if f.name.startsWith("handle.") then "the subject of a `handle`" else s"`${a.shown(Steps.origin(f.instance))}`"
 
     private def only(v: Atom.Var, g: String, reuses: Boolean) =
