@@ -204,7 +204,7 @@ final case class Fn(name: String, params: List[Atom.Var], ret: CType, body: Expr
   def instance: String = version.fold(name)(_.of)
 
 /** A version of `of`, `conditional` if built for less than every part `of` demands exclusive (it
-  * then reuses only after an `rc == 1` test; a `fip` shared entry copies instead and is not).
+  * then reuses only after an `rc == 1` test).
   */
 final case class Version(of: String, conditional: Boolean)
 

@@ -22,8 +22,8 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
   * which is not a loop (Rule MM18.2(2)).
   *
   * A reused parameter is `exclusive` by construction of demand inference, so Rule MM18.3's `E071`
-  * cannot arise from inference; a caller holding a shared value calls the `fip fn`'s shared entry
-  * (`spec/compilation_model.md` Rule CM5.5), whose copy is an evacuation reached from the caller.
+  * cannot arise from inference; a caller that cannot give the `fip fn` the value exclusively is
+  * refused at the call (Rule MM18.3, `FipCalls`).
   */
 object FipCheck:
 

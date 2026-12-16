@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.13
+**Status:** Draft v0.3.14
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-16
+
+**Changes from v0.3.13.** Rule CM5.5: the borrowing copy `F#lend` of a `fip fn` (`spec/memory_management.md` Rule MM18.3) is named beside the region copies: built in every mode, charged nothing (as built).
 
 **Changes from v0.3.12.** The owner's ruling on question 70-1 (item 71), Rule CM5.5 item 2: a `fip fn` has no shared entry; a call that would need one is refused.
 
@@ -419,7 +421,7 @@ These are built whenever their conditions hold. They are not charged to the budg
 2. **`fip fn`.** A `fip fn` has one body: the version in which every part it reuses is exclusively owned (`spec/memory_management.md` Rule MM18.3). That version takes the place of the baseline version of Rule CM3.1, and its entry is the function's **exclusive entry**. It has no shared entry: wherever these rules say a caller "calls the baseline version" because it cannot give the callee its arguments exclusively, a call of a `fip fn` is refused (`spec/memory_management.md` Rule MM18.3).
 3. **What a `fip fn` body calls.** A clone that a call site inside a `fip fn` body, or inside any function the body reaches, requests is built whatever the budget, and is not charged, on both axes, so that no call from outside what a `fip fn` reaches decides, by taking a callee's budget, which version the `fip fn` runs. Without it the body would call a baseline version, whose witness operations and count tests are reference-count operations (Rule CM4.7), and the function would fail its contract in `--no-specialise` mode or once a callee's budget is spent. This is bounded: a clone forced in this way requests further clones of its own function as an ordinary candidate, not as a forced one.
 
-The copies of the functions a `fip fn` reaches made for its region (`spec/memory_management.md` Rule MM18.1.b, `h#b[<borrowed parameters>]`) are not clones of either axis: they differ from their function only in which parameters they borrow, are built in every mode and are charged nothing.
+The copies of the functions a `fip fn` reaches made for its region (`spec/memory_management.md` Rule MM18.1.b, `h#b[<borrowed parameters>]`) and the borrowing copy `F#lend` of a `fip fn` (`spec/memory_management.md` Rule MM18.3) are not clones of either axis: they differ from their function only in which parameters they borrow, are built in every mode and are charged nothing.
 
 Two flags bound and turn off the copies of a loop for a known step (`spec/memory_management.md` §10.6), which are not charged to the budget: `--max-step-inline-size=N` and `--no-step-copies` (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 16).
 

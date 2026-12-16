@@ -10,7 +10,7 @@
 
 In scope, in the order of §C below:
 
-- the shared version keeps the function's name; exclusive versions are clones; one size budget replaces the cap of four; no caller copies; a `fip fn` gets a copying shared entry (Rules CM5.3, CM5.5, CM5.6);
+- the shared version keeps the function's name; exclusive versions are clones; one size budget replaces the cap of four; no caller copies; a `fip fn` gets a copying shared entry (Rules CM5.3, CM5.5, CM5.6; withdrawn 2026-12-16 by item 71: a `fip fn` has no shared entry, `spec/memory_management.md` Rule MM18.3);
 - a reference map in the cell header and fields in declaration order (Rule CM3.4, `spec/memory_management.md` Rule PR3.1);
 - 64-bit slots for closure arguments and results (Rule CM3.3);
 - build modes and `--no-specialise` (Rule CM5.7);

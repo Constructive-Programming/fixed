@@ -49,6 +49,17 @@ Representation selection is specified and not built yet.
   allocates nothing on the heap and performs no `dup` or `drop` at any
   type: each value it owns is used once, or taken apart by a `match`
   that moves every counted field out of the cell it frees or reuses.
+  A `fip fn` takes a value its caller gives up: a caller that uses
+  the value again after the call is refused at that call, for
+  instance `` error[E110]: fip contract of `bump` violated: shared
+  value at a call (Rule MM18.3): `twice` still holds `xs`, a value of
+  type `L`, after it gives it to `bump`, which reuses it in place; a
+  `fip fn` takes no copy: give it a value nothing else holds ``. A
+  caller that must keep the value gives `bump` a copy it makes with a
+  function that is not `fip`. The one exception is a top-level
+  `fip fn` that only reads the value: it has a borrowing copy, so
+  `g(l) + g(l)` compiles when `g` only reads `l`
+  ([`spec/memory_management.md` §18](memory_management.md)).
 - **Evidence passing**: effects compile to evidence-vector lookups,
   not full delimited continuations (specified; today only operations
   that abort are compiled, as direct calls and checked aborts).
