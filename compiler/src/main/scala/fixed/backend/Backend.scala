@@ -33,7 +33,8 @@ final case class Analysed(
     nested: Map[String, (String, Span)] = Map.empty,
     unlowered: Map[String, String] = Map.empty,
     named: String => Option[String] = _ => None,
-    unowned: Set[(String, String)] = Set.empty
+    unowned: Set[(String, String)] = Set.empty,
+    valued: String => Option[String] = _ => None
 ):
   /** Function `f` as a diagnostic names it: a nested `fip fn` by its name in the source. */
   def shown(fn: String): String =
@@ -234,7 +235,8 @@ object Backend:
         lower.nestedFips.view.mapValues((_, name, at) => (name, at)).toMap,
         lower.unlowered.toMap,
         lower.bound.toMap.get,
-        versions.unowned
+        versions.unowned,
+        lower.valued
       )
     }
   }

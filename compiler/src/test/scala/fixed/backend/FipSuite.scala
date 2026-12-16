@@ -118,6 +118,25 @@ class FipSuite extends munit.FunSuite:
     assertEquals(warnings, Nil)
     assert(code(ir, "twice").contains("@\"fx_u_bump\"(") && !ir.contains("#shared"), ir)
 
+  /** The coordinator's queue, item 72: a refusal names a value by its type, once per call. */
+  test("refusals read by type, once per call"):
+    val keep = "fn keep(n: u64) -> u64 with Overflow =\n    let l = L.C(n, L.E)\n    first(bump(l)) + first(l)\n\n"
+    assertEquals(
+      built(list + "fip " + bump + keep, "keep(1).show()")._1.map(_._2),
+      List(
+        "fip contract of `bump` violated: shared value at a call (Rule MM18.3): `keep` still holds `l`, a value of type " +
+          "`L`, after it gives it to `bump`, which reuses it in place; a `fip fn` takes no copy: give it a value nothing " +
+          "else holds"
+      )
+    )
+    val closure = "fn app(f: L -> L, x: L) -> L = f(x)\n\nfn twiceC(l: L) -> u64 with Overflow =\n" +
+      "    let k = (x: L) -> bump(x)\n    first(app(k, l)) + first(app(k, l))\n\n"
+    assertEquals(
+      built(list + "fip " + bump + closure, "twiceC(L.C(1, L.E)).show()")._1.size,
+      1,
+      "once, by the source name"
+    )
+
   /** The messages of the `E110`s of `code`, whose `main` prints `body`, after the rule. */
   private def counted(code: String, body: String, mode: Mode = Mode.Default): List[String] =
     val u = unit(code + s"fn main() -> () with Console + Overflow =\n    Console.printLine(($body).show())\n")

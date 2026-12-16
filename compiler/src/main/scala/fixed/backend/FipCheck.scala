@@ -164,7 +164,7 @@ object FipCheck:
   private[backend] def value(a: Analysed, v: Atom.Var): String =
     val base = v.name.takeWhile(_ != '.')
     val named = (if compilerMade(base) then a.named(v.name) else Some(base)).map(n => s"`$n`")
-    (named ++ a.described(v.name)).mkString(", ") match
+    (named ++ a.valued(v.name)).mkString(", ") match
       case "" => "a value"
       case s  => s
 

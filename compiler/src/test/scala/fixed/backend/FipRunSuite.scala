@@ -1,0 +1,25 @@
+package fixed.backend
+
+/** Runs of `fip` programs under the checked runtime (`spec/memory_management.md` §18): the borrowing copy of a `fip fn`
+  * and the closures around it.
+  */
+class FipRunSuite extends munit.FunSuite, EmitHarness:
+
+  /** Item 72's review: a closure's exclusive entry does not own the closure, which a call through it may share. */
+  test("a closure that consumes a capture, called twice, finds it shared each time"):
+    val src = Native.listData + Native.first + "fn sum(xs: L) -> u64 with Overflow =\n    match xs:\n" +
+      "        L.C(h, t) => h + sum(t)\n        L.E => 0\n\n" + "fn inc(xs: L) -> L with Overflow =\n    match xs:\n" +
+      "        L.E => L.E\n        L.C(h, t) => L.C(h + 1, inc(t))\n\n" +
+      "fn app(f: L -> u64, n: u64) -> u64 = f(L.C(n, L.E))\n\nfn main() -> () with Console + Overflow =\n" +
+      "    let l = L.C(1, L.C(2, L.E))\n    let k = (x: L) -> sum(inc(l)) + first(x)\n" +
+      "    Console.printLine(app(k, 10).show())\n    Console.printLine(app(k, 20).show())\n" +
+      "    Console.printLine(sum(l).show())\n"
+    val _ = check("closure_capture_twice", src, "15\n25\n3\n")
+
+  test("a value a caller keeps goes to the fip fn's borrowing copy with no dup; its last use to the owning body"):
+    val src = Native.listData + "fn sz(xs: L) -> u64 with Overflow =\n    match xs:\n        L.E => 0\n" +
+      "        L.C(h, t) => h + sz(t)\n\nfip fn g(xs: L) -> u64 with Overflow = sz(xs)\n\n" + Native.bump +
+      "fn main() -> () with Console + Overflow =\n    let l = bump(L.C(1, L.C(2, L.E)))\n" +
+      "    Console.printLine((g(l) + g(l)).show())\n"
+    val counts = check("fip_lend", src, "8\n")
+    assertEquals(counts(Mode.Default)("dups"), 0L, "no dup at either call")

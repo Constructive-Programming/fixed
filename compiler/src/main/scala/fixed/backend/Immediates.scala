@@ -86,6 +86,12 @@ private[backend] trait Immediates:
         ctor.getOrElse(field.getOrElse("") + s"a value of type `${symbols.render(t)}`")
       }
 
+  /** A variable as a message about the value it holds names it: "a value of type `T`"; none where lowering did not
+    * type it.
+    */
+  def valued(v: String): Option[String] =
+    types.get(v).orElse(fipTypes.get(v)).map(t => s"a value of type `${symbols.render(t)}`")
+
   /** The counted fields, by payload slot and name, of the cell in Core variable `v`: of its variant `tag`, or of its
     * one variant where `tag` is empty; of a product capability's auto-flat struct, its fields; of the closure that
     * its code receives in `v`, the captures it holds; none for a value that is not a cell with fields (a scalar, an

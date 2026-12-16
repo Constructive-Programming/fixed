@@ -513,14 +513,6 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     assertEquals(threes(Mode.Default), List(true, false, false, false, false))
     assertEquals(threes(tight), List(true, true, true, false, false))
 
-  test("a value a caller keeps goes to the fip fn's borrowing copy with no dup; its last use to the owning body"):
-    val src = Native.listData + "fn sz(xs: L) -> u64 with Overflow =\n    match xs:\n        L.E => 0\n" +
-      "        L.C(h, t) => h + sz(t)\n\nfip fn g(xs: L) -> u64 with Overflow = sz(xs)\n\n" + Native.bump +
-      "fn main() -> () with Console + Overflow =\n    let l = bump(L.C(1, L.C(2, L.E)))\n" +
-      "    Console.printLine((g(l) + g(l)).show())\n"
-    val counts = check("fip_lend", src, "8\n")
-    assertEquals(counts(Mode.Default)("dups"), 0L, "no dup at either call")
-
   test("a value a program keeps reaches a fip function as a copy it makes itself, and the copy is freed (Rule MM18.3)"):
     val cp = "fn cp(xs: L) -> L =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h, cp(t))\n\n"
     val src = Native.listData + "fip " + Native.bump + Native.first + cp +
