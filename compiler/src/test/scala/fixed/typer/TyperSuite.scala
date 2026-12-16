@@ -86,8 +86,8 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(
       typedUnit(partial).diags.map(d => (d.code, d.span.start, d.message)),
       List(
-        (DiagCode.T020, partial.indexOf("match s"), "missing case S.S(_, false)"),
-        (DiagCode.T020, partial.indexOf("match o"), "missing case O.Sm(S.S(_, false))")
+        (DiagCode.E091, partial.indexOf("match s"), "non-exhaustive match: missing case S.S(_, false)"),
+        (DiagCode.E091, partial.indexOf("match o"), "non-exhaustive match: missing case O.Sm(S.S(_, false))")
       )
     )
     val bad = data + "data V:\n    W(x: u64)\nfn f(s: S, t: Two, v: V) -> u64 =\n    let S { r } = s\n" +
@@ -196,7 +196,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
         decls +
           "fn area(s: Shape) -> u64 with Overflow =\n    match s:\n        Shape.Circle(r) => r * r\n        Shape.Dot => 0\n"
       )),
-      List(DiagCode.T020)
+      List(DiagCode.E091)
     )
     assertEquals(
       typedUnit(decls +
@@ -219,11 +219,11 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     def missing(body: String) = typedUnit(decls + body).diags.map(d => (d.code, d.message))
     assertEquals(
       missing("fn f(a: A) -> u8 = match a:\n    A.X(t) if t > 3 => 1\n"),
-      List((DiagCode.T020, "missing case A.X(_)"))
+      List((DiagCode.E091, "non-exhaustive match: missing case A.X(_)"))
     )
     assertEquals(
       missing("fn f(a: A) -> u8 = match a:\n    A.X(t) | A.Y(t) if t > 3 => 1\n    A.Y(_) => 2\n"),
-      List((DiagCode.T020, "missing case A.X(_)"))
+      List((DiagCode.E091, "non-exhaustive match: missing case A.X(_)"))
     )
     assertEquals(missing("fn f(a: A) -> u8 = match a:\n    A.X(t) if t > 3 => 1\n    A.X(_) | A.Y(_) => 2\n"), Nil)
 
@@ -236,7 +236,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit("fn f(b: bool) -> u64 =\n    match b:\n        true => 1\n        false => 0\n").diags, Nil)
     assertEquals(
       codes(typedUnit("fn f(n: u64) -> u64 =\n    match n:\n        0 => 1\n        1 => 0\n")),
-      List(DiagCode.T020)
+      List(DiagCode.E091)
     )
 
   test("Rule M6.1: literals of bool and variants inside variant and tuple patterns are covered jointly"):
@@ -246,20 +246,23 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(missing("fn f(o: O) -> u64 = match o:\n    S(T) => 1\n    S(F) => 2\n    N => 0\n"), Nil)
     assertEquals(
       missing("fn f(o: O) -> u64 = match o:\n    S(T) => 1\n    N => 0\n"),
-      List((DiagCode.T020, "missing case O.S(B.F)"))
+      List((DiagCode.E091, "non-exhaustive match: missing case O.S(B.F)"))
     )
     assertEquals(
       missing("fn h(w: W) -> u64 = match w:\n    W(n, true) => n\n"),
-      List((DiagCode.T020, "missing case W.W(_, false)"))
+      List((DiagCode.E091, "non-exhaustive match: missing case W.W(_, false)"))
     )
     assertEquals(
       missing("fn a(b: bool, c: bool) -> u64 = match (b, c):\n    (true, _) => 1\n    (_, true) => 2\n"),
-      List((DiagCode.T020, "missing case (false, false)"))
+      List((DiagCode.E091, "non-exhaustive match: missing case (false, false)"))
     )
     assertEquals(
       missing("fn a(x: u64) -> u64 = match (x, 2):\n    (_, 3) => 7\n") ++
         missing("fn s(o: Maybe of String) -> u64 = match o:\n    Maybe.Just(\"a\") => 1\n    Maybe.Nothing => 0\n"),
-      List((DiagCode.T020, "missing case (_, _)"), (DiagCode.T020, "missing case Maybe.Just(_)"))
+      List(
+        (DiagCode.E091, "non-exhaustive match: missing case (_, _)"),
+        (DiagCode.E091, "non-exhaustive match: missing case Maybe.Just(_)")
+      )
     )
     assertEquals(
       missing("fn f(o: O) -> u64 = match o:\n    O.Q(x) => 1\n    N => 0\n"),
@@ -277,7 +280,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val partial = f + "        ((a, true), z) => a + z\n"
     assertEquals(
       typedUnit(partial).diags.map(d => (d.code, d.span.start)),
-      List((DiagCode.T020, partial.indexOf("match")))
+      List((DiagCode.E091, partial.indexOf("match")))
     )
 
   test("spec 4.9: Numeric members on a numeric literal and N.fromI64 on a type parameter; no fromF64 yet"):
@@ -469,36 +472,51 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(typedUnit(other).diags.filter(_.isError).map(_.code), List(DiagCode.T002), "Parsed is not a Zero")
     val half = byParam.replace("    Parsed.Err(_) => 0\n", "")
     val missing = typedUnit(half).diags.map(d => (d.code, d.message))
-    assertEquals(missing, List((DiagCode.T020, "missing case Parsed.Err(_)")), "the variants of the pattern's type")
+    assertEquals(
+      missing,
+      List((DiagCode.E091, "non-exhaustive match: missing case Parsed.Err(_)")),
+      "the variants of the pattern's type"
+    )
     val named = typedUnit(half.replace("r: is Result", "r: R is Result")).diags.map(_.code)
-    assertEquals(named, List(DiagCode.T020), "a named bound's too")
+    assertEquals(named, List(DiagCode.E091), "a named bound's too")
     val literal =
       typedUnit(byParam.replace("Parsed.Ok(v) => v", "Parsed.Ok(0) => 0")).diags.map(d => (d.code, d.message))
-    assertEquals(literal, List((DiagCode.T020, "missing case Parsed.Ok(_)")), "a literal field is not every i8")
+    assertEquals(
+      literal,
+      List((DiagCode.E091, "non-exhaustive match: missing case Parsed.Ok(_)")),
+      "a literal field is not every i8"
+    )
     val open = "fn f(r: R is Eq) -> u8 = match r:\n    Maybe.Just(x) => x\n    Maybe.Nothing => 0\n"
     val unfixed = typedUnit(open).diags.filter(_.isError).map(_.code)
     assertEquals(unfixed, List(DiagCode.T002, DiagCode.T002), "a bound that does not fix the pattern's arguments")
     val call = "fn f(s: String) -> i8 = match i8.parse(s):\n    Parsed.Ok(v) => v\n"
-    assertEquals(typedUnit(call).diags.map(_.code), List(DiagCode.T020), "a call's result too")
+    assertEquals(typedUnit(call).diags.map(_.code), List(DiagCode.E091), "a call's result too")
 
   test("Rule M6.1: a variant pattern below the top, on a value typed by bounds, is checked for its cases"):
     val tuple = "fn f(s: String) -> i8 = match (i8.parse(s), 1):\n    (Parsed.Ok(v), _n) => v\n"
     assertEquals(
       typedUnit(tuple).diags.map(d => (d.code, d.message)),
-      List((DiagCode.T020, "missing case (Parsed.Err(_), _)"))
+      List((DiagCode.E091, "non-exhaustive match: missing case (Parsed.Err(_), _)"))
     )
     assertEquals(typedUnit(tuple + "    (Parsed.Err(_), n) => n\n").diags, Nil)
     val box = "data Box:\n    Box(r: is Result of (ParseError, i8))\n\nfn f(b: Box) -> i8 = match b:\n" +
       "    Box.Box(Parsed.Ok(v)) => v\n"
     assertEquals(
       typedUnit(box).diags.map(d => (d.code, d.message)),
-      List((DiagCode.T020, "missing case Box.Box(Parsed.Err(_))"))
+      List((DiagCode.E091, "non-exhaustive match: missing case Box.Box(Parsed.Err(_))"))
     )
     val literal = box.replace("Ok(v)) => v", "Ok(0)) => 0") + "    Box.Box(Parsed.Err(_)) => 1\n"
-    assertEquals(typedUnit(literal).diags.map(_.message), List("missing case Box.Box(Parsed.Ok(_))"))
+    assertEquals(
+      typedUnit(literal).diags.map(_.message),
+      List("non-exhaustive match: missing case Box.Box(Parsed.Ok(_))")
+    )
     assertEquals(typedUnit(box + "    Box.Box(Parsed.Err(_)) => 0\n").diags, Nil)
     val or = "fn f(s: String) -> i8 = match i8.parse(s):\n    Parsed.Ok(_) | Parsed.Ok(0) => 1\n"
-    assertEquals(typedUnit(or).diags.map(_.message), List("missing case Parsed.Err(_)"), "an or-pattern's alternatives")
+    assertEquals(
+      typedUnit(or).diags.map(_.message),
+      List("non-exhaustive match: missing case Parsed.Err(_)"),
+      "an or-pattern's alternatives"
+    )
     assertEquals(typedUnit(or.replace("Parsed.Ok(0)", "Parsed.Err(_)")).diags, Nil)
 
   test("Rule M6.1: variant patterns of two data types at one place of a value typed by bounds are E097"):

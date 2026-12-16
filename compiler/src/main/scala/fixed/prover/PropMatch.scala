@@ -9,7 +9,7 @@ import fixed.typer.Resolution
   * constructor `T.V(args)` is the ADT's constructor, a field `x.f` its selector, and a `match` a chain of tests in case
   * order. A case's pattern is a variant (its fields' patterns nested), a binder, a wildcard, an integer or `bool`
   * literal, or an or-pattern that binds nothing; a guard joins its case's test. Some case matches: the typer checks
-  * that the cases are exhaustive (`T020`).
+  * that the cases are exhaustive (`E091`).
   */
 private[prover] object PropMatch:
 
@@ -46,7 +46,7 @@ private[prover] object PropMatch:
     }
 
   /** A `match` at the integer type `t`: an `if` chain whose last case's body is the base, since some case matches
-    * (the typer checks that the cases are exhaustive, `T020`).
+    * (the typer checks that the cases are exhaustive, `E091`).
     */
   def num(m: Trees.MatchExpr, t: VarType, env: Env): Either[String, Term] =
     lowered(m, env)((c, inner) => PropBody.num(c.body, t, inner)).map { cases =>

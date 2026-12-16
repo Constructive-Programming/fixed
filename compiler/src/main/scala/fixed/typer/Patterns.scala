@@ -267,13 +267,31 @@ object Patterns:
       case Trees.BoolLit(v, _)   => v.toString
       case _                     => "here"
 
-  /** Rule M6.1 by the pattern matrix (Maranget 2008) over §6.1's table: `bool`, `()`, tuples and data
+  /** Rule M6.1 by the pattern matrix (Maranget 2008) over §6.1's table (`E091`, with the cases to add): `bool`, `()`, tuples and data
     * types have finitely many constructors; any other type is covered only by `_` or a binder; a type
     * not known here (a variable, a bound no variant pattern names, `!`) counts as covered. Cases with a guard do not count.
     */
   private def exhaustive(s: TyperState, m: Trees.MatchExpr, scrutinee: Type)(using Context): TyperState =
     val rows = m.cases.filter(_.guard.isEmpty).map(c => List(c.pattern))
-    uncovered(s, rows, List(scrutinee), m.span).fold(s)(w => s.error(DiagCode.T020, m.span, s"missing case ${w.head}"))
+    uncovered(s, rows, List(scrutinee), m.span).fold(s) { w =>
+      val cases = missingCtors(s, rows.map(_.head), scrutinee, m.span).filter(_.nonEmpty).getOrElse(List(w.head))
+      val paste = cases.map(c => s"$c => unreachable").mkString("\n")
+      s.error(DiagCode.E091, m.span, s"non-exhaustive match: missing case ${w.head}", Some(paste))
+    }
+
+  /** The constructors of the scrutinee's type that no case's pattern names, with their fields as `_`, where no case is
+    * `_` or a binder: one case each to add (Rule M6.4.c). None where the type has none the check can name.
+    */
+  private def missingCtors(s: TyperState, heads: List[Tree], t: Type, at: Span)(using Context): Option[List[String]] =
+    val pats = heads.flatMap(alternatives)
+    val (s0, ty) = column(s, pats, t, at)
+    val wild = pats.exists {
+      case _: Trees.WildcardPat | _: Trees.BinderPat => true
+      case _                                         => false
+    }
+    constructors(s0, ty).filterNot(_ => wild).map((_, cs) =>
+      cs.filterNot(c => pats.exists(c.of(_).isDefined)).map(c => c.show(c.fields.map(_ => "_")))
+    )
 
   /** The type a column of patterns `heads` must cover, at a value of type `t`: where `t` is typed only by bounds, the
     * data type its variant patterns name (Rule S4.9.d), at the arguments the bounds give it (a literal field is not all

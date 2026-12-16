@@ -1,8 +1,10 @@
 # Fixed Pattern Matching
 
-**Status:** Draft v0.3.6
+**Status:** Draft v0.3.7
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
-**Last revised:** 2026-12-08
+**Last revised:** 2026-12-16
+
+**Changes from v0.3.6.** Rules M6.1, M6.4.c (owner's decision of 2026-12-16, "point 3: A"; the coordinator's queue, item 55): the compiler numbers a `match` that is not exhaustive `E091`, which it numbered `T020`, and a handler that misses an operation `E093`, which it numbered `T018`; the `T` codes are retired. Each error carries its suggestion as built: the cases, or the clause heads, to paste.
 
 **Changes from v0.3.5, ninth part.** Rule M3.6.c: a struct pattern that names a field twice is `E099`, in a `match`, a `let`, a handler clause and a do-bind alike (owner's decision E18, option A; coordinator's queue, item 42).
 
@@ -286,7 +288,7 @@ Cases are matched **in declaration order**. The first case whose pattern matches
 
 ## 6. Exhaustiveness checking
 
-**Rule M6.1 (Exhaustiveness).** A match expression's set of case patterns must cover every possible value of the scrutinee type. A match that is not exhaustive is a compile error: `error[E091]: non-exhaustive match` with at least one counterexample value (a value of the scrutinee type not matched by any case).
+**Rule M6.1 (Exhaustiveness).** A match expression's set of case patterns must cover every possible value of the scrutinee type. A match that is not exhaustive is a compile error: `error[E091]: non-exhaustive match: missing case <value>`, naming one counterexample value (a value of the scrutinee type not matched by any case, written as a pattern: `L.C(_, _)`, `(false, L.D(_))`, `_` for a number's other values), with the suggestion of Rule M6.4.c.
 
 The typer uses a standard *pattern-matrix algorithm* (Maranget 2008): the residual *uncovered space* after each case is the complement of the case's pattern within the previous uncovered space; if the final uncovered space is non-empty, the match is non-exhaustive and the algorithm constructs a witness.
 
@@ -341,7 +343,18 @@ Both are checked by the same algorithm at the implementation level — the const
 
 **Rule M6.4.b (Refinement-aided coverage).** Refinement caps (§6.2 Rule M6.2) narrow the data discriminator's reachable variant set; the same narrowing applies in handler-clause coverage when the SUBJECT's type is refined (rare in practice; effect rows do not carry refinement caps in v0.4.5). The conformance requirement is the union of M6.2 + M6.4.
 
-**Rule M6.4.c (Error reporting parity).** A non-exhaustive match emits `error[E091]`; a handler block missing one or more operation clauses emits `error[E093]`. Both errors must include a copy-pasteable suggestion adding the missing case(s) or clause(s), per `docs/plans/implementation-plan.md` "Agent-Friendly CLI and Compiler Output".
+**Rule M6.4.c (Error reporting parity).** A non-exhaustive match emits `error[E091]`; a handler block missing one or more operation clauses emits `error[E093]`. Both errors must include a copy-pasteable suggestion adding the missing case(s) or clause(s), per `docs/plans/implementation-plan.md` "Agent-Friendly CLI and Compiler Output". As built, the suggestion (the diagnostic's hint) is one line per case or clause, its body `unreachable`, to replace:
+
+- `E091`: one case per constructor of the scrutinee's type that no case names, its fields `_` (`L.C(_, _) => unreachable`, `L.D(_) => unreachable`), where no case is `_` or a binder; else the counterexample itself, which is the one value the check names below the top (`(false, L.C(_, _)) => unreachable`), a number's other values as `_`. Pasted, the error moves to the next missing value, if any. A case with a guard does not count, so its constructor is suggested again.
+- `E093`: one clause head per missing operation, its parameters named as the operation's declaration names them (`Log.flush() => unreachable`, `Log.log(msg, level) => unreachable`); pasted, a parameter the body does not use is `W021` until the body is written.
+
+```text
+m.fixed:13:5: error[E091]: non-exhaustive match: missing case L.C(_, _)
+  hint: L.C(_, _) => unreachable
+        L.D(_) => unreachable
+m.fixed:26:5: error[E093]: handler does not cover operations Log.flush
+  hint: Log.flush() => unreachable
+```
 
 ## 7. Redundancy / reachability
 

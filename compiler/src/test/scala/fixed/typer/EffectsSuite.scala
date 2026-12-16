@@ -58,7 +58,7 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
     val two = "effect Two:\n    fn one -> u64\n    fn two -> u64\n"
     assertEquals(
       codes(two + "fn g() -> u64 =\n    handle Two.one:\n        Two.one() => resume(1)\n"),
-      List(DiagCode.T018)
+      List(DiagCode.E093)
     )
 
   test("a second clause of one operation is W092, at that clause; clauses of two operations, or unknown, are not"):

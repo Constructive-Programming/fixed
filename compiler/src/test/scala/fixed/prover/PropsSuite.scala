@@ -719,10 +719,10 @@ class PropsSuite extends munit.FunSuite:
     val names = List("r.param", "S.member", "E.S.satisfaction")
     assert(names.forall(n => hv(n).status != PropStatus.Proved), names.map(hv))
 
-  test("§4.5: a match that misses a case is T020 at the typer, and no prop reaches the prover"):
+  test("§4.5: a match that misses a case is E091 at the typer, and no prop reaches the prover"):
     val unit =
       compileCode("data D:\n    A\n    B\n    prop p: forall (d: D) ->\n        match d:\n            D.A => true\n")
-    assertEquals(unit.diagnostics.map(_.code), List(DiagCode.T020))
+    assertEquals(unit.diagnostics.map(_.code), List(DiagCode.E091))
     assertEquals(unit.props, Nil)
 
   test("Rules P7.2, P7.7: a proof from an assumed false premise is assumed; props never rest on each other"):

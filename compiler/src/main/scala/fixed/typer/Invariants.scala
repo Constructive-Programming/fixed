@@ -269,7 +269,7 @@ object Invariants:
     case Props.Connective(a, b, f)                    => logical(a)(leaf).flatMap(x => logical(b)(leaf).map(f(x, _)))
     case other                                        => leaf(other)
 
-  /** The reading of a prop body. A `match` none of whose cases is taken, which totality excludes (`T020`), is false;
+  /** The reading of a prop body. A `match` none of whose cases is taken, which totality excludes (`E091`), is false;
     * a fact is the very formula a site proved, so it is never stronger than what was proved.
     */
   private object Reading:

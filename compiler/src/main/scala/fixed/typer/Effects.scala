@@ -167,13 +167,23 @@ object Effects:
       case ((si, seen), (_, key)) => (si, seen ++ key)
     }._1
 
-  /** Rule E5.3: a handler names an effect only by covering every one of its operations (`T018`). */
+  /** Rule E5.3: a handler names an effect only by covering every one of its operations (`E093`), with the clause heads
+    * of the missing operations, their parameters named as declared, to paste (Rule M6.4.c).
+    */
   def coverage(s: TyperState, clauses: List[(SymbolId, String)], span: Span): TyperState =
     val missing = clauses.map(_._1).distinct.flatMap { effect =>
-      s.symbols.membersOf(effect).filter(_.kind == SymKind.Operation).map(_.name).filterNot(op =>
-        clauses.contains(effect -> op)
-      )
-        .map(op => s"${s.symbols(effect).name}.$op")
+      s.symbols.membersOf(effect).filter(op => op.kind == SymKind.Operation && !clauses.contains(effect -> op.name))
+        .map { op =>
+          val params = s.symbols.membersOf(op.id).filter(_.kind == SymKind.ValueParam).map(_.name).mkString(", ")
+          (s"${s.symbols(effect).name}.${op.name}", s"${s.symbols(effect).name}.${op.name}($params) => unreachable")
+        }
     }
     if missing.isEmpty then s
-    else s.error(DiagCode.T018, span, s"handler does not cover ${missing.mkString(", ")}")
+    else
+      val names = missing.map(_._1).mkString(", ")
+      s.error(
+        DiagCode.E093,
+        span,
+        s"handler does not cover operations $names",
+        Some(missing.map(_._2).mkString("\n"))
+      )

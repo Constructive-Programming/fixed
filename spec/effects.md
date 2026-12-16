@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.14
+**Status:** Draft v0.3.15
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
-**Last revised:** 2026-12-15
+**Last revised:** 2026-12-16
+
+**Changes from v0.3.14.** §5.3 (owner's decision of 2026-12-16, "point 3: A"; the coordinator's queue, item 55): a handler that misses an operation is `E093` in the compiler too (it was `T018`), with the clause heads to paste.
 
 **Changes from v0.3.13.** No rule changes. Two rules the compiler does not have yet say so, as the plan already did: Rule E4.5's `E084` (an alias that mixes capabilities and effects) and Rule E3.6.h's `widen` with `T026`.
 
@@ -450,7 +452,7 @@ Warning:
 
 Handler-clause coverage — that every operation of every handled effect appears in the handler's clause list — is one instance of the unified constructor-coverage obligation defined in `spec/pattern_matching.md` Rule M6.4. The discriminator is the set of handled effects, the constructors are operation names (plus optional `return`), and the algorithm reuses the pattern-matrix machinery from `pattern_matching.md` §6.
 
-A handler block with missing clauses emits `error[E093]: handler does not cover operations <list>` with a copy-pasteable suggestion adding the missing `Eff.op(args) => ...` clauses.
+A handler block with missing clauses emits `error[E093]: handler does not cover operations <list>` with a copy-pasteable suggestion adding the missing clauses, one per line, each `Eff.op(p1, …) => unreachable` with the operation's parameters named as declared (`spec/pattern_matching.md` Rule M6.4.c).
 
 A `handle SUBJECT: clauses` block subtracts effects from SUBJECT's inferred row. The subtraction set is the union of the effects mentioned by the clauses:
 

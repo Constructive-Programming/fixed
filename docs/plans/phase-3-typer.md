@@ -1,6 +1,6 @@
 # Fixed Compiler — Phase 3: Type Checker (Implementation Plan)
 
-**Status:** Part A functionally complete (M1–M5); M5 perf checkpoint open — see `docs/Phase3Conformance.md`. Part B: M6, M7 and M10 done (`phase-3.1-capability-closure.md`, `phase-3.2-effects.md`, `phase-3.4-qtt.md`); M9 in part (the static prover, `implementation-plan.md` Phase 4.2, item 29); M8' in part (nested-pattern exhaustiveness by the pattern matrix, `44b932a`; handler coverage as `T018`; not the refinement-aided check); M11 not started
+**Status:** Part A functionally complete (M1–M5); M5 perf checkpoint open — see `docs/Phase3Conformance.md`. Part B: M6, M7 and M10 done (`phase-3.1-capability-closure.md`, `phase-3.2-effects.md`, `phase-3.4-qtt.md`); M9 in part (the static prover, `implementation-plan.md` Phase 4.2, item 29); M8' in part (nested-pattern exhaustiveness by the pattern matrix, `44b932a`; handler coverage as `E093`; not the refinement-aided check); M11 not started
 **Scope:** Scala 3 implementation of the typer pipeline. Untyped AST (Phase 2 output) → typed AST → typed AST refined by capability closure / effect inference / quantity check / representation selection.
 **Prerequisite:** Phase 2 + 2.1 complete (parser produces a usable AST with diagnostics, gap nodes, and trivia for every `examples/*.fixed`, even on syntactically broken input).
 **Reference:** `docs/references/scala3-compiler-reference.md` §4 (typer pipeline) and §5.4 (recheck pattern). Read both end-to-end before starting M1.
@@ -447,7 +447,7 @@ The Scanner and Parser are hard-FP (zero `var`, zero `while`, zero `mutable.*`).
 ### 3.9 Expression and capability typing (M5)
 
 - **Arrow left-hand sides** are always parameter lists (`TupleType` of any arity): a single `()` parameter and no parameters differ, and a single tuple-typed parameter is `TupleType(List(TupleType(...)))`.
-- **`match`** types each case's pattern against the scrutinee, its guard as `bool`, and its body against the prototype (else the first body). Exhaustiveness is the v1 top-level check (§5.5.1), reported as `T020`.
+- **`match`** types each case's pattern against the scrutinee, its guard as `bool`, and its body against the prototype (else the first body). Exhaustiveness is the v1 top-level check (§5.5.1), reported as `E091`.
 - **`handle`**: operation clauses bind the operation's parameters; `Context.resume` carries (operation result, handler result) so `resume(v)` checks `v` and has the handler's type; `T009` outside a clause. The handler's type is the `return` clause's, else the subject's.
 - **`do:`** shares block typing; `pat <- m` binds the pattern to `m`'s element type (its last type argument, or its bound's).
 - **Nested `fn`** declarations get their signature from `Namer.nestedFn` and their body typed in the block's scope.
@@ -926,7 +926,7 @@ Minimum coverage:
 - Missing cap implementation (`error[T010]: type X does not satisfy Numeric: missing zero`).
 - Conflicting `satisfies` (`error[T011]: ambiguous satisfaction of Optional for Maybe`).
 - Unhandled effect (`error[T015]: unhandled effect Console`; now `E080`).
-- Non-exhaustive match (`error[T020]: missing case Json.Null`).
+- Non-exhaustive match (`error[E091]: non-exhaustive match: missing case Json.Null`).
 - False prop (`error[T030]: prop in_range: counterexample n=11`).
 - Linearity violation (`error[T041]: 1-quantity binding x used twice`).
 - Erasure violation (`error[T040]: 0-quantity binding y used at runtime`).

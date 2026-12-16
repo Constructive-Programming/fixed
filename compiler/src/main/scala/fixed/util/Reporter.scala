@@ -21,9 +21,10 @@ enum DiagCode:
     E099,
     E100,
     E102, E103,
+    E091, E093,
     E106, E107, E108, E109, E110, E111, E112
   case P001, P002, P003, P004, P005, P006, P007, P008, P010, P011, P012, P013, P014, P016, P017, P018, P019, P099
-  case T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T014, T016, T018, T019, T020,
+  case T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T014, T016, T019,
     T022, T023, T024, T025, T027, T028, T029, T031, T032, T033, T034
   case B002, B003, B004, B005
   case W021, W060, W061, W062, W063, W069, W081, W092, W108, W111, W112, W113, W114
@@ -39,8 +40,8 @@ enum DiagCode:
     case T002 | T006 | T007 | T008 | T010 | T014 | T022 | T023 | T024 | T025 | T027 | T028 | T029 | T031 |
         T032 | T033 | T034 | E066 | E068 | E069 => 6
     case T011                                                                                     => 7
-    case T009 | E080 | T016 | T018 | T019                                                         => 8
-    case T020 | E090 | E095 | E097 | E098 | E099                                                  => 9
+    case T009 | E080 | T016 | E093 | T019                                                         => 8
+    case E091 | E090 | E095 | E097 | E098 | E099                                                  => 9
     case E100 | E103                                                                              => 10
     case E102 | E107 | E108 | E109 | E111 | E112                                                  => 11
     case E072                                                                                     => 12
@@ -78,7 +79,7 @@ final class Reporter(val source: SourceFile):
 
   /** Format a diagnostic as a single multi-line block suitable for terminals, at its span's file
     * (`Span.file`, a library file) or else this unit's; a span past the end of that file, which
-    * only a fault makes, without a position.
+    * only a fault makes, without a position. Each line of a hint of several lines stands under the first.
     */
   def format(d: Diagnostic): String =
     val file = d.span.file.getOrElse(source)
@@ -92,7 +93,7 @@ final class Reporter(val source: SourceFile):
       case Severity.Warning => "warning"
     val head = s"${file.path}$at: $sevTag[${d.code}]: ${d.message}"
     d.suggestion match
-      case Some(s) => s"$head\n  hint: $s"
+      case Some(s) => s"$head\n  hint: ${s.replace("\n", "\n        ")}"
       case None    => head
 
   /** All diagnostics, formatted, joined by newlines. */
