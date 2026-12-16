@@ -114,6 +114,12 @@ final class Versions(
     * the walk decides at each site and requests of its callees.
     */
   private val current = scala.util.DynamicVariable("")
+
+  /** In the version walked, the parameters given parts without their cell, and the fields read out of one: such a
+    * field may go to a `fip fn` as its own (item 72b), its holder having given that part alone to this version.
+    */
+  private val parted = scala.util.DynamicVariable(Map.empty[String, Own])
+  private val fieldsOf = mutable.HashMap.empty[String, (String, Need.Part)]
   private val log = scala.util.DynamicVariable(Log())
 
   final private case class Log(
@@ -260,6 +266,14 @@ final class Versions(
 
   private lazy val depths: Map[String, Int] = Versions.depths(fns)
 
+  private lazy val closures: Set[String] = Core.indirectEntries(fns)
+
+  /** The parameter `v` is a field of, given that part alone ([[parted]]): the only reading of a part without its cell
+    * as owned, for a `fip fn` alone, and only with the parts the parameter was given.
+    */
+  private def givenPart(v: Atom.Var): Option[Own] =
+    fieldsOf.get(v.name).flatMap((p, key) => parted.value.get(p).filter(_.part(key)))
+
   /** Every function a `fip fn` reaches, itself included: its shared version forces the clones it requests (a clone
     * the `fip fn` reaches is forced already; one only others call is an ordinary candidate).
     */
@@ -279,7 +293,10 @@ final class Versions(
       p.name -> Own(m(None), m.flatten, rest = false)
     }.toMap
     Core.tableEntries(fn.body).filter(byName.contains).foreach(g => log.value.requests += ((g, shared(g))))
-    val (body, result) = current.withValue(f)(walk(fn.body, d.entry(fn), owns))
+    fieldsOf.clear()
+    val part =
+      owns.filter((p, o) => !o.root && o.listed.nonEmpty && !(fn.params.headOption.exists(_.name == p) && closures(f)))
+    val (body, result) = parted.withValue(part)(current.withValue(f)(walk(fn.body, d.entry(fn), owns)))
     (body, result, log.value)
 
   /** A program point: the variables live after it, the path facts and the ownership so far. */
@@ -347,6 +364,7 @@ final class Versions(
       case Rhs.Field(o, slot) =>
         val parent = at.own(o)
         val key = (Core.countedVar(o).flatMap(v => ctx.keys.get(v.name)).getOrElse("?"), slot)
+        Core.countedVar(o).filter(v => parted.value.contains(v.name)).foreach(v => fieldsOf(x.name) = (v.name, key))
         (rhs, if parent.root then parent.copy(root = parent.part(key)) else Own.shared)
       case Rhs.Closure(code, cs, _) =>
         val exclusive = target(code, full(code))
@@ -444,7 +462,9 @@ final class Versions(
       a match
         case v: Atom.Var if v.ctype.counted && w.nonEmpty =>
           val o = at.own(v)
-          if !o.root || !at.exclusive(v.name, args) then Set.empty[Option[Need.Part]]
+          if fip(f) && at.exclusive(v.name, args) && givenPart(v).nonEmpty then
+            givenPart(v).fold(Set.empty[Option[Need.Part]])(o => w.filter(_.forall(o.part)))
+          else if !o.root || !at.exclusive(v.name, args) then Set.empty[Option[Need.Part]]
           else w.filter(_.forall(k => o.part(k) && (known(k._1) || o.rest && o.listed.isEmpty)))
         case _ => w
     }

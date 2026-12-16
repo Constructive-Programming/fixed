@@ -106,7 +106,7 @@ object FipCalls:
       )
 
     private def caller =
-      if f.name.startsWith("handle.") then "the subject of a `handle`" else s"`${a.shown(Steps.origin(f.name))}`"
+      if f.name.startsWith("handle.") then "the subject of a `handle`" else s"`${a.shown(Steps.origin(f.instance))}`"
 
     private def only(v: Atom.Var, g: String, reuses: Boolean) =
       s"$caller only borrows ${FipCheck.value(a, v)} (a caller of $caller keeps it), so it cannot give it to " +

@@ -118,8 +118,42 @@ class FipSuite extends munit.FunSuite:
     assertEquals(warnings, Nil)
     assert(code(ir, "twice").contains("@\"fx_u_bump\"(") && !ir.contains("#shared"), ir)
 
-  /** The coordinator's queue, item 72: a refusal names a value by its type, once per call. */
-  test("refusals read by type, once per call"):
+  /** The coordinator's queue, item 72: a refusal names a value by its type, once per call; 72b: a field of a value held
+    * alone reaches a `fip fn`, and the same call on a value kept, or below a recursion that does not give the part, is
+    * refused.
+    */
+  test("refusals read by type, once per call; a field of a value held alone reaches a fip fn"):
+    val tl = "fn tl(xs: L) -> L with Overflow =\n    match xs:\n        L.C(_, t) => bump(t)\n        L.E => L.E\n\n"
+    val inc =
+      "fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h + 1, inc(t))\n\n"
+    assertEquals(built(list + "fip " + bump + tl + inc, "first(tl(inc(L.C(1, L.C(5, L.E))))).show()")._1, Nil)
+    val kept = "fn kept(l: L) -> u64 with Overflow = first(tl(l)) + first(l)\n\n"
+    val notAlone = (f: String, v: String) =>
+      s"fip contract of `bump` violated: shared value at a call (Rule MM18.3): `$f` gives `$v`, a value of type `L`, " +
+        "to `bump`, which reuses it in place, but does not hold it alone; a `fip fn` takes no copy: give it a value " +
+        "nothing else holds"
+    assertEquals(
+      built(list + "fip " + bump + tl + inc + kept, "kept(inc(L.C(1, L.E))).show()")._1.map(_._2),
+      List(notAlone("tl", "t"))
+    )
+    val walk = "data P2:\n    N\n    B(l: L, r: P2)\n\nfn walk(p: P2) -> u64 with Overflow =\n    match p:\n" +
+      "        P2.N => 0\n        P2.B(l, r) => first(bump(l)) + walk(r)\n\n"
+    assertEquals(
+      built(list + "fip " + bump + inc + walk, "walk(P2.B(inc(L.C(1, L.E)), P2.N)).show()")._1.map(_._2),
+      List(notAlone("walk", "l")),
+      "the recursion does not give `r`'s part: refused, never a version that reuses what it does not own"
+    )
+    val bl = "data B:\n    Z\n    B(n: u64, m: L)\n\ndata BL:\n    E\n    C(h: B, t: BL)\n\n" +
+      "fip fn g(xs: BL) -> BL with Overflow =\n    match xs:\n        BL.C(b, t) => match b:\n" +
+      "            B.B(n, m) => BL.C(B.B(n + 1, m), t)\n            B.Z => BL.C(B.Z, t)\n        BL.E => BL.E\n\n" +
+      "fn tb(xs: BL) -> BL with Overflow =\n    match xs:\n        BL.C(_, t) => g(t)\n        BL.E => BL.E\n\n" +
+      "fn two(n: u64) -> u64 with Overflow =\n    let b = B.B(n, L.E)\n    let xs = BL.C(B.Z, BL.C(b, BL.E))\n" +
+      "    match tb(xs):\n        BL.E => 0\n        BL.C(_, _) => match b:\n            B.B(k, _) => k\n            B.Z => 0\n\n"
+    assertEquals(
+      built(list + "fip " + bump + bl, "two(5).show()")._1.size,
+      1,
+      "`g` reuses the `B` cells of the tail, which `two` still holds: not given with the tail, so refused"
+    )
     val keep = "fn keep(n: u64) -> u64 with Overflow =\n    let l = L.C(n, L.E)\n    first(bump(l)) + first(l)\n\n"
     assertEquals(
       built(list + "fip " + bump + keep, "keep(1).show()")._1.map(_._2),

@@ -23,3 +23,11 @@ class FipRunSuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine((g(l) + g(l)).show())\n"
     val counts = check("fip_lend", src, "8\n")
     assertEquals(counts(Mode.Default)("dups"), 0L, "no dup at either call")
+
+  /** Item 72b: a function given a part of a value alone gives that field to a `fip fn` as its own. */
+  test("a field of a value held alone reaches a fip fn that reuses it, in every mode, the checked runtime silent"):
+    val src = Native.listData + Native.first + "fn inc(xs: L) -> L with Overflow =\n    match xs:\n" +
+      "        L.E => L.E\n        L.C(h, t) => L.C(h + 1, inc(t))\n\nfip " + Native.bump +
+      "fn tl(xs: L) -> L with Overflow =\n    match xs:\n        L.C(_, t) => bump(t)\n        L.E => L.E\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(first(tl(inc(L.C(1, L.C(5, L.E))))).show())\n"
+    val _ = check("field_to_fip", src, "7\n")
