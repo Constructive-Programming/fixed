@@ -90,10 +90,6 @@ object MemoryReport:
       val unfused = (if f.name == f.instance then a.unfused.getOrElse(f.name, Nil) else Nil).map { (x, why) =>
         Value.Obj(List("at" -> at(a.spans(x)), "reason" -> Value.Str(why)))
       }
-      val copies = Core.lets(f.body).collect {
-        case (x, Rhs.Call(g, _, false)) if g.contains(".copy[") =>
-          Value.Obj(List("copy" -> Value.Str(g), "into" -> Value.Str(x.name)))
-      }
       Value.Obj(
         List(
           "function" -> Value.Str(f.name),
@@ -103,7 +99,7 @@ object MemoryReport:
           "allocations" -> Value.Arr(allocations),
           "frame_calls" -> Value.Arr(frameCalls),
           "forks" -> Value.Arr(forks),
-          "copies" -> Value.Arr(copies),
+          "copies" -> Value.Arr(Nil),
           "unfused" -> Value.Arr(unfused)
         ) ++
           (if f.name == f.instance && !a.typeClones.contains(f.name) then

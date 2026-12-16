@@ -671,27 +671,6 @@ private[backend] trait Generated:
 
   private def listParam(t: Type.TypeRef, span: Span): Var = typed(fresh("xs", CType.Boxed), t, span)
 
-  /** A copy of a value of `data` at `args` (`spec/quantities.md` Rule Q9.3): the cell is copied,
-    * and so is every field at a part key in `parts` (keyed by the rendered owning type); the other
-    * fields are shared. Recursive fields share the copy function.
-    */
-  protected def copyOf(data: SymbolId, args: List[Type], parts: Set[(String, Int)]): String =
-    val t = Type.TypeRef(data, args)
-    val name = generatedName(data, args, "copy", parts.toList.sorted.map((k, s) => s"$k#$s").mkString(";"))
-    val span = Span.NoSpan
-    instance(name) {
-      val x = typed(fresh("x", CType.Boxed), t, span)
-      val branches = perVariant(data, args, x, span) { (tag, loaded) =>
-        val slots = Layout.slots(loaded.map((ft, _) => ctype(ft, span)))
-        val copyField = (ft: Type, v: Var) =>
-          dataOf(ft).filter(_ => parts((symbols.render(t), slots(loaded.indexWhere(_._2 == v))))).map((d, a) =>
-            bound(Rhs.Call(copyOf(d, a, parts), List(v), runtime = false), CType.Boxed)
-          )
-        construction(tag, loaded, copyField, t)
-      }
-      Fn(name, List(x), CType.Boxed, switch(x, branches, CType.Boxed))
-    }
-
   /** A list cell's element and rest. */
   final private case class Cell(elem: Var, rest: Var)
 

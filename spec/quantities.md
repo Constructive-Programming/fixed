@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.8
+**Status:** Draft v0.6.9
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-11-25
+
+**Changes from v0.6.8.** Rule Q9.3, **Copying**: a `fip fn` has no shared entry that copies (the owner's ruling on question 70-1, item 71); a call that cannot give it a shared argument exclusively is refused.
 
 **Changes from v0.6.7.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: the status `tested` is retired, the test build becomes the falsifier build of `fixed falsify`, and finite enumeration runs in the static prover at the package compile (§4, Rules Q5.5, Q5.13.a, Q5.13.d). Rule Q5.5: the typer reads a prop body as quantity 0 (no range goals, no effects).
 
@@ -369,7 +371,7 @@ If OQ-Q5 closes the other way (effect rows do not participate in QTT quantity), 
 
 ### 7.5 Demanding exclusivity: `fip fn`
 
-Quantities and demands are inferred, so most programs never state one. A function that must run in place states that with the `fip fn` contract (`spec/memory_management.md` §18). The compiler then rejects the function (`error[E110]`) if inference finds an allocation on the heap, a reference-count operation or an unbounded data-stack use. Every parameter such a function reuses must be `exclusive` (Rule MM18.3), which is where Rule Q7.1.1 gets a declared obligation to check. A `fip` function has one body and no shared body; a caller holding a shared value calls its shared entry, which copies the demanded part and then calls the body (§9.3). This resolves OQ-Q2.
+Quantities and demands are inferred, so most programs never state one. A function that must run in place states that with the `fip fn` contract (`spec/memory_management.md` §18). The compiler then rejects the function (`error[E110]`) if inference finds an allocation on the heap, a reference-count operation or an unbounded data-stack use. Every parameter such a function reuses must be `exclusive` (Rule MM18.3), which is where Rule Q7.1.1 gets a declared obligation to check. A `fip` function has one body and no shared body; a caller holding a shared value is refused, and copies the value itself where it must keep it (§9.3). This resolves OQ-Q2.
 
 ## 8. Shared values
 
@@ -435,7 +437,7 @@ Had `main` printed `a` before calling `bump`, the call would be `a`'s last use a
 
 **Which exclusive versions exist.** An exclusive version is one axis of a clone key, beside known types and classes (`spec/compilation_model.md` Rule CM5.1). Clones are built for the combinations that call sites request under Rule Q9.3.a, in the order of their score, while the function's clone budget lasts (Rules CM5.3, CM5.4). A package also exports the ownership combinations of its public functions within the same budget, for classes with no per-value count only (Rule CM6.4). A combination that was not built costs nothing but the opportunity: the caller calls the shared version. Earlier drafts capped the number of versions at four and made the caller copy beyond the cap; both are withdrawn.
 
-**Copying.** A `fip fn` has no shared body, because a body that tested counts or allocated would not be `fip`. Its shared entry **copies the demanded part** of a shared argument and calls the one body: the cells the demand covers are copied, the parts it does not cover are shared (`spec/compilation_model.md` Rule CM5.5). Copying is the strategy Neut applies to every share (`spec/memory_management.md` §7.3); Fixed applies it only here. Values are immutable, so a copy is never observable. Every copy is reported by `--explain-memory` (`spec/memory_management.md` §19).
+**Copying.** A `fip fn` has no shared body, because a body that tested counts or allocated would not be `fip`. It has no shared entry either (the owner's ruling on question 70-1): a call that cannot give it a shared argument exclusively is refused (`spec/memory_management.md` Rule MM18.3), and a program that keeps the value copies it itself, with a function that is not `fip`. Copying is the strategy Neut applies to every share (`spec/memory_management.md` §7.3); Fixed applies it nowhere implicitly.
 
 ### 9.4 Aliasing (Rule Q9.4)
 

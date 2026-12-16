@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.12
+**Status:** Draft v0.3.13
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-16
+
+**Changes from v0.3.12.** The owner's ruling on question 70-1 (item 71), Rule CM5.5 item 2: a `fip fn` has no shared entry; a call that would need one is refused.
 
 **Changes from v0.3.11.** Item 62, the region step, §5.5: the copies a `fip fn`'s region needs are not clones, built in every mode, uncharged.
 
@@ -197,7 +199,7 @@ witness(op, v, dest)    op ∈ { drop, dup, reuse_test, evacuate, copy, size, ki
 
 `drop`, `dup`, `reuse_test`, `evacuate` and `size` are as in Rule MM7.3. Three operations are added there for this document:
 
-- `copy` returns an exclusively owned copy of the value in `dest`. It is what the shared entry of a `fip fn` uses (Rule CM5.5); `evacuate` cannot serve, because it is the identity when the value already lives where `dest` is. For a cell it takes the size and field kinds from the link-time type table (Rule CM8.8).
+- `copy` returns an exclusively owned copy of the value in `dest`; `evacuate` cannot serve, because it is the identity when the value already lives where `dest` is. For a cell it takes the size and field kinds from the link-time type table (Rule CM8.8). No `fip fn` uses it: it has no shared entry (Rule CM5.5).
 - `kind` answers whether a slot of this type holds an immediate or a reference (Rule CM3.4). A `ref` witness always meets a cell with a descriptor: an `Inline` value that is not an immediate is copied out to a cell before it reaches one (`spec/memory_management.md` Rule MM3.1).
 - `width` is the rest width of Rule CM3.6. Baseline code reads it to lay out an open instance (Rule CM3.7); as built it is the record's fifth field, after `kind` and the code of `dup`, `drop` and `copy`.
 
@@ -414,7 +416,7 @@ With measured data (Rule CM8.6), `weight` is the measured number of calls that r
 These are built whenever their conditions hold. They are not charged to the budget and are built in every build mode (§5.7):
 
 1. **Fusion and step inlining.** `spec/type_system.md` Rules 7.4.b.1 and 7.4.b.2: an `unfold` consumed by one `fold`, and a `fold` / `unfold` whose step is a lambda or a statically known function, when the data type is statically known at the call site. In a baseline version whose data type is a type parameter, the conditions do not hold and nothing is required; in a clone for a known type they hold again. A generic consumer called at known type arguments with the result of a producer's call used once (an `unfold`, a derived `map`, a builder or a transformer), and a generic builder or transformer that such a fold consumes, have their clones for those types built whatever the budget, in every mode, uncharged; fusion inlines them where the site meets Rule 7.4.b.1, and a clone whose site does not (a `map` function with an effect) is still built. Such a clone requests further clones as an ordinary candidate, except those of the builders and transformers it hands to the same site.
-2. **`fip fn`.** A `fip fn` has one body: the version in which every part it reuses is exclusively owned (`spec/memory_management.md` Rule MM18.3). That version takes the place of the baseline version of Rule CM3.1, and its entry is the function's **exclusive entry**. Its **shared entry** is an adapter that copies the demanded part of each shared argument (`spec/quantities.md` Rule Q9.3) and then calls the body. Wherever these rules say a caller "calls the baseline version" because no clone fits, a caller of a `fip fn` calls the shared entry. The adapter is not `fip`; a caller that reaches a `fip fn` through its shared entry is not `fip` either, and the copy is reported (`spec/memory_management.md` §19) and warned in hot code (W110, Rule MM5.5).
+2. **`fip fn`.** A `fip fn` has one body: the version in which every part it reuses is exclusively owned (`spec/memory_management.md` Rule MM18.3). That version takes the place of the baseline version of Rule CM3.1, and its entry is the function's **exclusive entry**. It has no shared entry: wherever these rules say a caller "calls the baseline version" because it cannot give the callee its arguments exclusively, a call of a `fip fn` is refused (`spec/memory_management.md` Rule MM18.3).
 3. **What a `fip fn` body calls.** A clone that a call site inside a `fip fn` body, or inside any function the body reaches, requests is built whatever the budget, and is not charged, on both axes, so that no call from outside what a `fip fn` reaches decides, by taking a callee's budget, which version the `fip fn` runs. Without it the body would call a baseline version, whose witness operations and count tests are reference-count operations (Rule CM4.7), and the function would fail its contract in `--no-specialise` mode or once a callee's budget is spent. This is bounded: a clone forced in this way requests further clones of its own function as an ordinary candidate, not as a forced one.
 
 The copies of the functions a `fip fn` reaches made for its region (`spec/memory_management.md` Rule MM18.1.b, `h#b[<borrowed parameters>]`) are not clones of either axis: they differ from their function only in which parameters they borrow, are built in every mode and are charged nothing.
@@ -425,9 +427,9 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 ### 5.6 Beyond the budget (Rule CM5.6)
 
-A call site whose key was not built calls the baseline version (for a `fip fn`, its shared entry). Nothing is copied at the call site.
+A call site whose key was not built calls the baseline version (a `fip fn` has one body, which the call reaches only exclusively, Rule CM5.5). Nothing is copied at the call site.
 
-Copying the demanded part of a shared value remains only inside the shared entry of a `fip fn` (Rule CM5.5). The rule of earlier drafts, that a caller copies once a version cap is reached, is withdrawn.
+Nothing copies the demanded part of a shared value implicitly: the shared entry of a `fip fn` of earlier drafts is withdrawn (Rule CM5.5), and so is the rule that a caller copies once a version cap is reached.
 
 ### 5.7 Build modes (Rule CM5.7)
 
@@ -480,7 +482,7 @@ Every public function has a **floor entry**: one symbol, always present, with a 
 - Every owned parameter comes with a value witness (Rule CM4.1). The callee uses it to `drop` what it does not keep and to `evacuate` what it stores beyond the call (`spec/memory_management.md` Rule MM5.5). The caller need not know the parameter's escape.
 - Type parameters, effect evidence and the destination follow Rule CM4.3. Result witnesses follow Rule CM4.5.
 
-The floor entry is the baseline version when the baseline's inferred demands are already these, and otherwise an adapter over it. The floor entry of a public `fip fn` is its copying shared entry (Rule CM5.5); its body is always exported as well, as the all-exclusive version (Rule CM6.4), so that a `fip fn` of another package can call it in place. A closure's shared pointer has the same convention as the floor entry, so a public function can be stored as a closure without a second adapter. A capability table entry follows the requirement's convention instead (Rule CM4.6), and is an adapter where the two differ.
+The floor entry is the baseline version when the baseline's inferred demands are already these, and otherwise an adapter over it. A public `fip fn` exports its one body, the all-exclusive version (Rule CM6.4), so that a `fip fn` of another package can call it in place; a caller that cannot give it its arguments exclusively is refused (Rule CM5.5). A closure's shared pointer has the same convention as the floor entry, so a public function can be stored as a closure without a second adapter. A capability table entry follows the requirement's convention instead (Rule CM4.6), and is an adapter where the two differ.
 
 Because the convention is fixed, a change to a body can never break a caller that uses the floor entry: turning a `read` parameter into `own`, storing a parameter that used to be only read, or starting to ignore one changes only what the adapter does.
 

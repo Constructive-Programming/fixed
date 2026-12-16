@@ -32,7 +32,8 @@ final case class Analysed(
     fields: (String, Option[Int]) => Either[String, List[(Int, String)]] = (_, _) => Right(Nil),
     nested: Map[String, (String, Span)] = Map.empty,
     unlowered: Map[String, String] = Map.empty,
-    named: String => Option[String] = _ => None
+    named: String => Option[String] = _ => None,
+    unowned: Set[(String, String)] = Set.empty
 ):
   /** Function `f` as a diagnostic names it: a nested `fip fn` by its name in the source. */
   def shown(fn: String): String =
@@ -145,7 +146,10 @@ object Backend:
               (p, rc(j, cb, p), cb)
           lazy val lent = (f: String) => read._3.getOrElse(read._1.origin(f), Set.empty[Int])
           (if j.fips.isEmpty then Nil
-           else FipHeap(j, read._1) ++ FipCheck.counts(j, read._2) ++ FipCalls(j, read._2, lent)) match
+           else
+             FipHeap(j, read._1) ++ FipCheck.counts(j, read._2) ++
+               FipCalls(j, read._2, lent, f => Regions.origin(read._1.origin(f)))
+          ) match
             case Nil =>
               Right(EmitLLVM(
                 placed.bumped,
@@ -203,13 +207,12 @@ object Backend:
       val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains, steps))
       val render = (t: fixed.core.Type) => unit.symbols.render(t)
       val (demands, table, byKey) = Demands.analyse(lower, fns, render)
-      val copy = (k: String, parts: Set[Need.Part]) => byKey.get(k).flatMap(lower.copy(_, parts))
       val typeClones = lower.typeClones.toMap
       val known = (k: String) => byKey.get(k).exists(lower.known)
       val lowered = roots.filterNot(lower.unlowered.contains)
       val versions =
-        Versions(demands, table, fns, copy, lower.fips.contains, budget, typeClones, s.spent, known, ownership, lowered)
-      val all = versions.run() ++ lower.functions.filter(_.name.contains(".copy["))
+        Versions(demands, table, fns, lower.fips.contains, budget, typeClones, s.spent, known, ownership, lowered)
+      val all = versions.run()
       val present = all.map(f => Steps.origin(f.name)).toSet
       val cloneNamed = typeClones.map((c, k) => k -> c)
       val typeAxis = s.candidates.map((f, cs) =>
@@ -237,7 +240,8 @@ object Backend:
         lower.countedFields,
         lower.nestedFips.view.mapValues((_, name, at) => (name, at)).toMap,
         lower.unlowered.toMap,
-        lower.bound.toMap.get
+        lower.bound.toMap.get,
+        versions.unowned
       )
     }
   }
@@ -246,7 +250,7 @@ object Backend:
   def analyseCore(fns: List[Fn], fips: Map[String, fixed.ast.Trees.Fip] = Map.empty): Analysed = Deep.run {
     val demands = Demands(fns, _ => None, (_, _) => None, (_, _) => None)
     val table = demands.run()
-    val versions = Versions(demands, table, fns, (_, _) => None, fips.contains, Versions.budget)
+    val versions = Versions(demands, table, fns, fips.contains, Versions.budget)
     val all = versions.run()
     Analysed(all, versions.candidates, table, Memory(all, table, _ => Span.NoSpan).run(), fips, _ => Span.NoSpan)
   }

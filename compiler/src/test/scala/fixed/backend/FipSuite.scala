@@ -99,16 +99,24 @@ class FipSuite extends munit.FunSuite:
     assertEquals(violations(list + tree + "fip " + total, body), Nil)
     assertEquals(violations(list + tree + "fip(strict) " + total, body), List("Rule MM18.2(2)"))
 
-  test("a caller holding a shared value calls the fip function's copying shared entry; a fip caller may not"):
+  /** The owner's ruling on question 70-1 (item 71): a `fip fn` has no shared entry; a call that cannot give it the
+    * value it reuses exclusively is refused at the call, and a copy the program makes itself passes.
+    */
+  test("a caller that cannot give a fip fn the value it reuses alone is refused; its own copy passes (Rule MM18.3)"):
     val twice = "fn twice(xs: L) -> u64 with Overflow = first(bump(xs)) + first(xs)\n\n"
-    val fns = Backend.analyse(unit(list + "fip " + bump + twice + "fn main() -> () with Console + Overflow =\n" +
-      "    Console.printLine(twice(L.C(1, L.E)).show())\n")).fold(ds => fail(s"$ds"), _.fns)
-    val callees = (f: String) => fns.find(_.name == f).fold(Set.empty[String])(g => Core.callees(g.body))
-    assertEquals(callees("twice").filter(_.startsWith("bump")), Set("bump#shared"))
-    assert(callees("bump#shared").exists(_.contains(".copy[")), callees("bump#shared"))
-    assert(callees("bump#shared").contains("bump"), callees("bump#shared"))
-    assertEquals(fns.map(_.name).filter(_.startsWith("bump")).sorted, List("bump", "bump#shared"))
-    assertEquals(violations(list + "fip " + bump + "fip " + twice, "twice(L.C(1, L.E))"), List("Rule MM18.1(3)"))
+    assertEquals(
+      built(list + "fip " + bump + twice, "twice(L.C(1, L.E)).show()")._1.map(_._2),
+      List(
+        "fip contract of `bump` violated: shared value at a call (Rule MM18.3): `twice` still holds `xs`, a value of " +
+          "type `L`, after it gives it to `bump`, which reuses it in place; a `fip fn` takes no copy: give it a value " +
+          "nothing else holds"
+      )
+    )
+    val cp = "fn cp(xs: L) -> L =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h, cp(t))\n\n"
+    val copied = "fn twice(xs: L) -> u64 with Overflow = first(bump(cp(xs))) + first(xs)\n\n"
+    val (warnings, ir) = built(list + "fip " + bump + cp + copied, "twice(L.C(1, L.E)).show()")
+    assertEquals(warnings, Nil)
+    assert(code(ir, "twice").contains("@\"fx_u_bump\"(") && !ir.contains("#shared"), ir)
 
   /** The messages of the `E110`s of `code`, whose `main` prints `body`, after the rule. */
   private def counted(code: String, body: String, mode: Mode = Mode.Default): List[String] =

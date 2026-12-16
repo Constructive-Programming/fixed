@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.11
+**Status:** Draft v0.3.12
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-16
+
+**Changes from v0.3.11.** §4.11: nothing copies implicitly for a `fip fn`; a program that keeps a value copies it itself (item 71).
 
 **Changes from v0.3.10, twenty-eighth part.** §4.1, §4.5 (owner's decision of 2026-12-16, "point 2: B"; the coordinator's queue, item 54): `isDefined`, `orElse` and `not` are in the prelude with these default bodies and run on the prelude's types (`Maybe`, `bool`, whose `not` is the machine's), on a program's satisfier that writes none, and on one that writes its own; `!a` on a type other than `bool` that satisfies `Boolean` is `a.not`, of `a`'s type. A program's own member of one of these names on a type that also satisfies `Optional` or `Boolean` makes the call by name `E067`.
 
@@ -639,7 +641,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 `clone` on a value of a type parameter needs `T is Clone` (`spec/type_system.md` Rule 5.1.3).
 
-**Relationship with ownership inference.** `.clone()` is never needed to satisfy ownership. Demands (`spec/quantities.md` §4.1) decide what each call needs: a `read` parameter borrows, an `own` parameter takes a counted reference, and an `exclusive` parameter given a shared value makes the compiler call the callee's shared version (Rule Q9.3). Only the shared entry of a `fip fn` copies the demanded part. Values are immutable, so a copy is never observable and needs no `Clone`. `.clone()` remains for programs that want an independent value for their own reasons, for example a copying `clone` to bound how long a large structure is kept alive.
+**Relationship with ownership inference.** `.clone()` is never needed to satisfy ownership. Demands (`spec/quantities.md` §4.1) decide what each call needs: a `read` parameter borrows, an `own` parameter takes a counted reference, and an `exclusive` parameter given a shared value makes the compiler call the callee's shared version (Rule Q9.3). Nothing copies implicitly: a `fip fn` given a value its caller keeps refuses the call, and the program copies it itself with a function that is not `fip` (`spec/memory_management.md` Rule MM18.3); `.clone()` does not serve, as its result is shared. Values are immutable, so a copy is never observable and needs no `Clone`. `.clone()` remains for programs that want an independent value for their own reasons, for example a copying `clone` to bound how long a large structure is kept alive.
 
 In current example code, `.clone()` was used defensively in places where borrow inference is expected to handle the duplication implicitly; the v0.4.5 sweep removed those calls.
 

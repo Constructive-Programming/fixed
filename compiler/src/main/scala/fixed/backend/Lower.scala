@@ -142,10 +142,6 @@ final class Lower(
 
   private[backend] def functionNamed(name: String): Fn = fns(name)
 
-  /** A function copying a value of type `t`: cells at part keys `parts` copied, the rest shared. */
-  def copy(t: Type, parts: Set[(String, Int)]): Option[String] =
-    cellData(t).map((d, args) => copyOf(d, args, parts))
-
   /** Whether `t` mentions no type parameter: the part keys of its values are the same everywhere. */
   def known(t: Type): Boolean = typeParamsIn(t).isEmpty
 

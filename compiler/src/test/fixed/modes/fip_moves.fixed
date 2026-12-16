@@ -40,6 +40,13 @@ fip fn once(h: u64) -> u64 with Overflow =
     let p = P.P(h, h)
     p.a + p.b
 
+// A copy the program makes itself: a `fip fn` takes no value its caller still holds (Rule MM18.3), so `main`, which
+// keeps `ys`, gives `bump` a fresh copy, which `bump` reuses in place.
+fn cp(xs: L) -> L =
+    match xs:
+        L.E => L.E
+        L.C(h, t) => L.C(h, cp(t))
+
 fn rest(xs: L) -> L =
     match xs:
         L.C(_, t) => t
@@ -84,7 +91,7 @@ fn main() -> () with Console + Overflow =
     let zs = rest(ys)
     Console.printLine(sum(zs).show())
     Console.printLine(sum(rest(ys)).show())
-    Console.printLine(first(bump(ys)).show())
+    Console.printLine(first(bump(cp(ys))).show())
     Console.printLine(sum(ys).show())
     Console.printLine(again(ys).show())
     let ws = L.C(4, L.C(5, L.E))

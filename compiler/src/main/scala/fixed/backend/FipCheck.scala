@@ -97,8 +97,6 @@ object FipCheck:
         )
     }
     val rc = calls.collect {
-      case (f, (x, Rhs.Call(g, _, false))) if g.contains(".copy[") =>
-        error("evacuation (Rule MM18.1(3))", a.spans(x), s"${fnName(f)} copies a shared value with ${fnName(g)}")
       case (f, (x, Rhs.Call(g, _, false))) if byName.get(g).flatMap(_.version).exists(_.conditional) =>
         error(
           "reference-count operation (Rule MM18.1(2))",
@@ -324,4 +322,4 @@ object FipCheck:
   private[backend] val compilerMade = Set("t", "f", "copy", "cell", "case", "res", "r", "y", "env", "s")
 
   /** A derived loop: its recursion is structural, and its step's scratch resets per step. */
-  private def loop(f: String): Boolean = Seq(".fold[", ".unfold[", ".foldLeft[", ".map[", ".copy[").exists(f.contains)
+  private def loop(f: String): Boolean = Seq(".fold[", ".unfold[", ".foldLeft[", ".map[").exists(f.contains)

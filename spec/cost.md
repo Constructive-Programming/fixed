@@ -1,8 +1,10 @@
 # Fixed Cost Contracts
 
-**Status:** Draft v0.2.6
+**Status:** Draft v0.2.7
 **Specifies:** what a cost contract bounds (steps, constructions, releases), how one is written (cost props, `fip`), the size index, how cost is inferred and verified, when a change to a contract is an ABI change, and how representation selection uses contracts and measured costs.
 **Last revised:** 2026-11-25
+
+**Changes from v0.2.6.** A `fip` callee takes no shared input: such a call is refused (item 71).
 
 **Changes from v0.2.5.** Applies decision P8 (`docs/decisions/P8-pbt-repositioning.md`) as the owner amended it on 2026-11-25: the status `tested` is retired (Rules CT6.1, CT6.2, CT6.5, CT8.1); the falsifier `fixed falsify` may find a counterexample to an exact bound and gives no status; `fixed bench` measures growth against an asymptotic bound (`W120`); usage comes from a production profile, then benchmark and test runs, then static weights (Rule CT8.2).
 
@@ -77,7 +79,7 @@ A contract states `constructs` and `releases`. Neither depends on what the calle
 
 This is why no quantity or ownership appears in the surface syntax (`spec/quantities.md` OQ-Q2): the contract is about the callee, and the call site supplies the rest.
 
-A `fip` callee is a special case of the second and third rows: its shared entry first copies the demanded part of the shared input (`spec/compilation_model.md` Rule CM5.5), so the call takes the size of that part in addition to `constructs(m) − releases(m)`.
+A `fip` callee takes no shared input: a call that cannot give it exclusively refuses (`spec/memory_management.md` Rule MM18.3), so it costs `constructs(m) − releases(m)` only.
 
 An in-place bound (`constructs(m) − releases(m) ≤ 0`) holds only for callers that exclusively own the input. For the same reason an amortised argument is valid only there: a shared value can be used again after the expensive step.
 

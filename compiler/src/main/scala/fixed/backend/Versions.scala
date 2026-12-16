@@ -51,12 +51,9 @@ final case class Candidate(key: String, removed: Int, weight: Long, reason: Stri
   * sites, `d` being the number of loop steps enclosing the site ([[depths]]). A call whose clone
   * was not built calls the shared version; nothing is copied (Rule CM5.6).
   *
-  * A `fip fn` has one body, its exclusive version, under its own name, and a shared entry
-  * `f#shared` that copies the demanded part of each argument and calls the body (Rule CM5.5);
-  * neither is charged, nor are the clones the body or any function it reaches requests: without them it
-  * would call versions that test counts, which a `fip fn` may not, and a request from outside would decide. Every closure's primary entry is the shared version of its code; its
-  * exclusive entry is a clone, requested by the closure's construction (Rule PR5.6). A closure
-  * call picks one statically.
+  * A `fip fn` has one body, under its own name, and no shared entry ([[unowned]], Rule MM18.3); neither it nor the
+  * clones it or its reach requests are charged. A closure's primary entry is the shared version of its code, its
+  * exclusive entry a clone its construction requests (Rule PR5.6); a closure call picks one statically.
   *
   * A constructor paired with a dead cell by demand inference becomes a `Reuse`: unconditional where
   * this version owns the cell exclusively, else after a runtime `rc == 1` test (hybrid reuse, Rule
@@ -71,7 +68,6 @@ final case class Candidate(key: String, removed: Int, weight: Long, reason: Stri
   * baseline version is a root, like `main`, so that it is built even where every caller calls a
   * clone (Rule CM3.1).
   *
-  * @param copy the copy function of a type key for a set of parts, if the type is data
   * @param budget the clone budget `B` of each function, in Core `let`s
   * @param typeClones each clone of the type axis, with the function it is a clone of and its key;
   *   a copy for known closures ([[Steps]]) belongs to the family of what it copies
@@ -84,7 +80,6 @@ final class Versions(
     d: Demands,
     table: DemandTable,
     fns: List[Fn],
-    copy: (String, Set[Need.Part]) => Option[String],
     fip: String => Boolean,
     budget: Int,
     typeClones: Map[String, (String, String)] = Map.empty,
@@ -99,7 +94,7 @@ final class Versions(
   private val byName = fns.map(f => f.name -> f).toMap
   private val results = mutable.HashMap.empty[String, Own]
   private val built = mutable.LinkedHashMap.empty[String, Fn]
-  private val queue = mutable.Queue.empty[(String, Boolean)]
+  private val queue = mutable.Queue.empty[String]
   private val queued = mutable.HashSet.empty[String]
 
   /** The clones built, those among them a `fip` body needs (not charged), and those dropped. */
@@ -120,12 +115,17 @@ final class Versions(
     */
   private val current = scala.util.DynamicVariable("")
   private val log = scala.util.DynamicVariable(Log())
-  private val copies = Iterator.from(1)
 
   final private case class Log(
       sites: mutable.ListBuffer[String] = mutable.ListBuffer.empty,
-      requests: mutable.ListBuffer[Key] = mutable.ListBuffer.empty
+      requests: mutable.ListBuffer[Key] = mutable.ListBuffer.empty,
+      unowned: mutable.ListBuffer[String] = mutable.ListBuffer.empty
   )
+
+  private val unownedBy = mutable.HashMap.empty[String, List[String]]
+
+  /** Per version built, the arguments of its calls of a `fip fn` it cannot give exclusively: refused ([[FipCalls]]). */
+  def unowned: Set[(String, String)] = built.keys.flatMap(n => unownedBy.getOrElse(n, Nil).map(n -> _)).toSet
 
   /** The functions of every version reachable from `main` and `roots`. Each pass builds the shared versions
     * and the clones chosen so far, then runs the rounds; passes repeat until neither the clones
@@ -139,7 +139,7 @@ final class Versions(
   def run(): List[Fn] =
     val before = (results.toMap, clones.toSet)
     List(built, queued, forced, weights, removals, sharedSites, reasons).foreach(_.clear())
-    ("main" :: roots ::: typeClones.values.map(_._1).toList.distinct.sorted).foreach(ensure(_, Nil))
+    ("main" :: roots ::: typeClones.values.map(_._1).toList.distinct.sorted).foreach(ensure)
     drain()
     clones.toList.foreach(build)
     drain()
@@ -215,28 +215,22 @@ final class Versions(
         s"$i:" + parts.toList.map(_.fold("cell")((k, slot) => s"$k#$slot")).sorted.mkString(",")
     }.mkString(";")
 
-  /** What a call of `f` at `mask` resolves to (Rules CM5.5, CM5.6). */
+  /** What a call of `f` at `mask` resolves to (Rules CM5.5, CM5.6): a `fip fn`'s one body whatever the mask. */
   private def target(f: String, mask: Mask): String =
-    if fip(f) then if mask == full(f) then f else entryName(f)
+    if fip(f) then f
     else if clones((f, mask)) then cloneName((f, mask))
     else f
 
   /** A clone's symbol name: its function's name and its canonical key (Rule CM5.1). */
   private def cloneName(k: Key): String = s"${k._1}#x[${text(k._2)}]"
 
-  private def entryName(f: String): String = s"$f#shared"
-
-  /** Queue the version of `f` a call at `mask` needs whatever the budget: the shared version, or
-    * for a `fip fn` its body or its shared entry.
-    */
-  private def ensure(f: String, mask: Mask): Unit =
-    val adapter = fip(f) && mask != full(f)
-    if queued.add(if adapter then entryName(f) else f) then queue.enqueue((f, adapter))
+  private def ensure(f: String): Unit =
+    if queued.add(f) then queue.enqueue(f)
 
   private def drain(): Unit =
     if queue.nonEmpty then
-      val (f, adapter) = queue.dequeue()
-      if adapter then entry(f) else build(f, if fip(f) then full(f) else shared(f), f)
+      val f = queue.dequeue()
+      build(f, if fip(f) then full(f) else shared(f), f)
       drain()
 
   private def build(k: Key): Unit =
@@ -251,10 +245,11 @@ final class Versions(
   private def build(f: String, mask: Mask, name: String): Unit =
     val (body, result, made) = log.withValue(Log())(walkAt(f, mask))
     built(name) = byName(f).copy(name = name, body = body, version = Some(Version(f, mask != full(f))))
+    unownedBy(name) = made.unowned.toList
     results(name) = results.get(name).fold(result)(_ meet result)
     val weight = if byName.contains(Steps.direct(f)) then 0L else Versions.weight(depths.getOrElse(f, 0))
     made.requests.foreach { (g, m) =>
-      ensure(g, if fip(g) then m else shared(g))
+      ensure(g)
       val k = (g, m)
       if fip(g) || !m.exists(_.nonEmpty) then ()
       else if fip(f) || forced((f, mask)) || region(f) && name == f then
@@ -262,24 +257,6 @@ final class Versions(
         if !clones(k) then build(k)
       else weights(k) = weights.getOrElse(k, 0L) + weight
     }
-
-  /** The shared entry of `fip fn f`: copy the demanded part of each argument, then call the body. */
-  private def entry(f: String): Unit =
-    val fn = byName(f)
-    val keys = d.entry(fn).keys
-    val copied = fn.params.zip(full(f)).map { (p, want) =>
-      keys.get(p.name).filter(_ => want.nonEmpty).flatMap(copy(_, want.flatten)).map { cf =>
-        val c: Atom.Var = Atom.Var(s"copy.${copies.next()}", CType.Boxed)
-        (c, Rhs.Call(cf, List(p), runtime = false))
-      }
-    }
-    val r: Atom.Var = Atom.Var(s"copy.${copies.next()}", fn.ret)
-    val args = fn.params.zip(copied).map((p, c) => c.fold(p: Atom)(_._1))
-    val body = copied.flatten.foldRight(Let(r, Rhs.Call(f, args, runtime = false), Ret(r)): Expr)((c, acc) =>
-      Let(c._1, c._2, acc)
-    )
-    built(entryName(f)) = fn.copy(name = entryName(f), body = body, version = Some(Version(f, conditional = false)))
-    ensure(f, full(f))
 
   private lazy val depths: Map[String, Int] = Versions.depths(fns)
 
@@ -473,6 +450,10 @@ final class Versions(
     }
     log.value.sites += s"call ${text(mask)}"
     log.value.requests += ((f, mask))
+    if fip(f) then
+      as.zip(
+        mask.zip(want)
+      ).collect { case (v: Atom.Var, (m, w)) if m != w => v.name }.foreach(log.value.unowned += _)
     val r = results.getOrElse(if fip(f) then f else target(f, mask), Own.all)
     (make(target(f, mask), as), if r.listed.forall(k => known(k._1)) then r else Own(r.root, Set.empty, rest = false))
 

@@ -130,7 +130,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "closures" -> ((3200000L, 3200036L), (3200016L, 3200054L)),
     "inversions" -> ((12497500L, 12502503L), (12497500L, 12502504L)),
     "known_steps" -> ((21L, 53L), (23L, 55L)),
-    "fip_moves" -> ((11L, 36L), (11L, 36L)),
+    "fip_moves" -> ((12L, 39L), (12L, 39L)),
     "match_guards" -> ((0L, 40L), (0L, 40L))
   )
 
@@ -513,10 +513,11 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     assertEquals(threes(Mode.Default), List(true, false, false, false, false))
     assertEquals(threes(tight), List(true, true, true, false, false))
 
-  test("a shared value passed to a fip function is copied by its shared entry, and the copy freed (Rule CM5.5)"):
-    val src = Native.listData + "fip " + Native.bump + Native.first +
+  test("a value a program keeps reaches a fip function as a copy it makes itself, and the copy is freed (Rule MM18.3)"):
+    val cp = "fn cp(xs: L) -> L =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h, cp(t))\n\n"
+    val src = Native.listData + "fip " + Native.bump + Native.first + cp +
       "fn main() -> () with Console + Overflow =\n    let a = L.C(1, L.C(2, L.E))\n" +
-      "    Console.printLine(first(bump(a)).show())\n    Console.printLine(first(a).show())\n"
+      "    Console.printLine(first(bump(cp(a))).show())\n    Console.printLine(first(a).show())\n"
     check("fip_copy", src, "2\n1\n")
 
   private val cells = Native.list +
