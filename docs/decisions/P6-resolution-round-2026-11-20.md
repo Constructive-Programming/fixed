@@ -2863,6 +2863,27 @@ Item 57 made a cell without a recorded type stop the build (point 5). I had meas
 - An older fault the new listing makes visible, sent back: in the text form of the report, a list item that is a number or a string is printed on its own line without indentation.
 - **The loose end of item 72c, explained and checked:** the cell that "something else held" does not exist. `data B: Bx(v: u64)` is an immediate (one variant, one `u64` field), stored as 64 bits in the list's cell; what `main` kept was a copy of the bits, and the `fip fn` on it is an addition. With a `B` that needs a cell the same program is refused at the call, in two build modes (my runs of the agent's two programs). No hole.
 
+### Built (2026-12-16, commits `1ec323a`, `3e46475`): the report's text form, and the spec pass that ends item 62
+
+- `1ec323a`: in the text form of the memory report a list item that is a number, a string or yes/no is printed as `- 0` at its list's indentation (it was `-` and then the value at column 0). The JSON form and its golden file are unchanged; the text report of example 01 goes from 1538 to 1486 lines.
+- `3e46475`, no new design: Rule MM18.3 says a nested `fip fn` has no borrowing copy and loses a sentence it said twice; Rule CM5.5 names `F#lend` beside the region copies; the site's page that presents `fip` says that a `fip fn` takes a value its caller gives up, shows the refusal, the way out (a copy made by a function that is not `fip`) and the one exception (the borrowing copy of a top-level `fip fn` that only reads); the plan row no longer contradicts itself on the report's copies and holds the open limits as a list; two code comments that spoke of a shared entry are corrected.
+- The state merged to `main`. Gate on the branch: 1186 tests, 1172 pass, 0 fail, 14 skipped (the 14 need the WASI SDK). My last probes: thirteen programs of this day's rounds with the verdicts recorded above; the IR of all 19 benchmark programs identical to the builds of round 7's baseline, so the runtime numbers of `docs/baselines/runtime-2026-12-15-round7.md` stand. CodeScene 10 on the three Scala sources.
+
+### Open when the branch was merged (2026-12-16)
+
+Limits of the `fip` call rules, each a program that is refused or counts although a reader may expect otherwise; none was put to the owner as a question that blocks:
+
+- `let b = f(a); f(b)`, where `f` rebuilds a part through a `fip fn`: refused at the second call (what a function says of its result is computed for a version, not for a call).
+- A recursive wrapper that gives each head to a `fip fn` and recurses on the tail: refused.
+- A closure that gives its parameter to a `fip fn` that reuses it, and a nested `fip fn` that reuses an argument and is used as a value: refused; these follow from "70-1: B".
+- A nested `fip fn` has no borrowing copy: a caller that keeps its argument is refused.
+- Sharing made before a call and not at it (`let p = P.P(l, 1); let r = g(l)`; one list held twice in a cell; a capture; a field of a shared cell): not refused, and the `fip fn` counts on the runtime's shared path. A rule of three lines for the first shape exists and is not built.
+- Under a build flag that shapes the analysis, the copies and clones judged may differ from those emitted ("62-4: A").
+
+Smaller: the weight of a baseline still counts the drops of aborted `handle` subjects that are no longer placed (clone scores only); the historical steps of the phase 4.1 plan still describe the shared entry, with a note at its top; declaring a `fip fn` changes how the nested functions of the whole program are lowered.
+
+From before this day and still open: examples 07, 08 and 11 have type errors; `do` blocks and struct literals in the backend; `fip(n)` and `fip` on members; runtime string functions that borrow; the GPU device port and wasm32 were never run here; CI has not been watched after a push.
+
 ### Built (2026-12-03, commits `d603766` to `318f7ee`): the ladder of order in three tiers
 
 Items 8 and 9 of the list above, and the removal that item 5 decided. Verified by the
