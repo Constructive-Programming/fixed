@@ -12,6 +12,9 @@ import fixed.backend.Expr.Let
   */
 object Aborts:
 
+  /** The runtime call that tests, after a call that may abort, whether the program is aborting. */
+  val test = "fx_aborting"
+
   /** The runtime calls that record an abort: an operation's, and an arithmetic operation's performed by name. */
   def records(f: String): Boolean = f == "fx_abort" || f == "fx_abort_arith"
 
@@ -58,7 +61,7 @@ object Aborts:
     val out: Atom.Var = Atom.Var(s"exit.$n", rt)
     Let(
       flag,
-      Rhs.Call("fx_aborting", Nil, runtime = true),
+      Rhs.Call(test, Nil, runtime = true),
       Let(out, Rhs.If(flag, Expr.Ret(Atom.UnitC), rest), Expr.Ret(out))
     )
 

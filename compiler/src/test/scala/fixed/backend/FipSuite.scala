@@ -195,6 +195,17 @@ class FipSuite extends munit.FunSuite:
     assertEquals(built(Native.listData + ch + bump + g, "n(g(Ch.Link(5, Ch.End))).show()")._1, Nil)
     assertEquals(built(Native.listData + ch + bump + g, s"(n(g(Ch.Link(5, Ch.End))) + $outside).show()")._1, Nil)
 
+  test("what the way out of an abort releases is not counted: a handler elsewhere does not change the verdict"):
+    val inc = "fip fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.E => L.E\n" +
+      "        L.C(h, t) => L.C(h + 1, inc(t))\n\n"
+    val safe = "fn safe(n: u64) -> u64 =\n    handle n + 1:\n        Overflow.overflow() => 0\n\n"
+    val thrower = "fn thrower(xs: L) -> u64 with Fail of L = Fail.fail(xs)\n\n" +
+      "fn caught(n: u64) -> u64 =\n    handle thrower(L.C(n, L.E)):\n        Fail.fail(_) => 0\n        return(v) => v\n\n"
+    val body = "first(inc(L.C(5, L.E)))"
+    assertEquals(counted(list + inc, body), Nil)
+    assertEquals(counted(list + inc + safe, s"$body + safe(3)"), Nil)
+    assertEquals(counted(list + inc + thrower, s"$body + caught(3)"), Nil)
+
   test("the fip verdict is the source's: a build that keeps every cell on the heap does not change it"):
     val once = "fip fn once(h: u64) -> u64 with Overflow =\n    let p = P.P(h, h)\n    p.a + p.b\n\n"
     assertEquals(counted(list + once, "once(1)", Mode.Default.copy(frames = false)), Nil)

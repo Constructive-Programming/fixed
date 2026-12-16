@@ -197,7 +197,8 @@ object FipCheck:
         }
       )
 
-    /** The count operations of `e`; `tags`: the variant each enclosing `Switch` took for its scrutinee; `read`: the
+    /** The count operations of `e`, on the paths that return: what the way out of an abort ([[Aborts]]) releases is
+      * not counted (Rule MM18.1); `tags`: the variant each enclosing `Switch` took for its scrutinee; `read`: the
       * fields read so far that nothing after uses, each with its cell and slot.
       */
     def ops(e: Expr, tags: Map[String, Int], read: Map[Atom.Var, (Atom.Var, Int)] = Map.empty): List[Diagnostic] =
@@ -218,6 +219,8 @@ object FipCheck:
           val known = a.fields(x.name, tags.get(x.name)).left.map(why => fault(s"$why for the cell `${x.name}`"))
           val dropped = known.merge.filter((slot, _) => (moved & 1 << slot) == 0)
           dropped.flatMap((slot, _) => field(x, tags, slot)).map(error(x, _)) ++ ops(b, tags, read)
+        case Expr.Let(flag, Rhs.Call(Aborts.test, Nil, true), Expr.Let(_, Rhs.If(c, _, rest), b)) if c == flag =>
+          ops(rest, tags, read) ++ ops(b, tags, read)
         case Expr.Let(_, Rhs.Switch(s: Atom.Var, cases), b) =>
           cases.flatMap((tag, c) => ops(c, tags.updated(s.name, tag), read)) ++ ops(b, tags, read)
         case Expr.Let(f, Rhs.Field(x: Atom.Var, slot), b) =>
