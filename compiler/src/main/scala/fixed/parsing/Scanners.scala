@@ -285,8 +285,9 @@ object Scanner:
       case ';' => single(state, TokenKind.Semicolon)
       case '@' => single(state, TokenKind.At)
       case ':' => single(state, TokenKind.Colon)
-      case '.' => single(state, TokenKind.Dot)
-      case '=' =>
+      case '.' if next == '.' && peekChar(source, state.pos + 2) == '.' => emit(state, 3, TokenKind.Ellipsis)
+      case '.'                                                          => single(state, TokenKind.Dot)
+      case '='                                                          =>
         next match
           case '>' => double(state, TokenKind.FatArrow)
           case '=' => double(state, TokenKind.EqEq)

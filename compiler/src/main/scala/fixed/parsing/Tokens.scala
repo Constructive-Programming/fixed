@@ -35,6 +35,9 @@ enum TokenKind:
   case LParen, RParen, LBrace, RBrace, LBracket, RBracket
   case Comma, Colon, Semicolon, Dot
 
+  /** `...`: one token that no production accepts (the body of a pasted suggestion, not yet written). */
+  case Ellipsis
+
   /** = */
   case Eq
 

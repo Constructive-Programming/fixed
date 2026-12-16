@@ -225,6 +225,14 @@ private[parsing] object ExprParsers:
         */
       if s1.current.kind == TokenKind.LBrace then parseStructLit(s1, tok)
       else (s1, Trees.Ident(tok.lexeme, tok.span))
+    case TokenKind.Ellipsis =>
+      summon[Reporter].error(
+        DiagCode.P007,
+        s.current.span,
+        "expected an expression: write the body in place of `...`",
+        None
+      )
+      (s.advance, Trees.Error(Nil, s.current.span))
     case _ =>
       val (s1, sp) = s.errorSkip(DiagCode.P007, "an expression")
       (s1, Trees.Error(Nil, sp))

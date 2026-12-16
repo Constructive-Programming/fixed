@@ -275,7 +275,7 @@ object Patterns:
     val rows = m.cases.filter(_.guard.isEmpty).map(c => List(c.pattern))
     uncovered(s, rows, List(scrutinee), m.span).fold(s) { w =>
       val cases = missingCtors(s, rows.map(_.head), scrutinee, m.span).filter(_.nonEmpty).getOrElse(List(w.head))
-      val paste = cases.map(c => s"$c => unreachable").mkString("\n")
+      val paste = cases.map(c => s"$c => ...").mkString("\n")
       s.error(DiagCode.E091, m.span, s"non-exhaustive match: missing case ${w.head}", Some(paste))
     }
 

@@ -175,7 +175,7 @@ object Effects:
       s.symbols.membersOf(effect).filter(op => op.kind == SymKind.Operation && !clauses.contains(effect -> op.name))
         .map { op =>
           val params = s.symbols.membersOf(op.id).filter(_.kind == SymKind.ValueParam).map(_.name).mkString(", ")
-          (s"${s.symbols(effect).name}.${op.name}", s"${s.symbols(effect).name}.${op.name}($params) => unreachable")
+          (s"${s.symbols(effect).name}.${op.name}", s"${s.symbols(effect).name}.${op.name}($params) => ...")
         }
     }
     if missing.isEmpty then s

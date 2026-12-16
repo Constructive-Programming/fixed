@@ -1,8 +1,10 @@
 # Fixed Pattern Matching
 
-**Status:** Draft v0.3.8
+**Status:** Draft v0.3.9
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
 **Last revised:** 2026-12-16
+
+**Changes from v0.3.8.** Rule M6.4.c (owner's decision of 2026-12-16, "55-1: A"): the body of each suggested case or clause is `...`, not `unreachable`. `...` is not an expression, so a pasted line is `P007` until its body is written.
 
 **Changes from v0.3.7.** §8 (the coordinator's queue, item 66): as built, a `match` is a decision tree that takes each cell apart once per path and decides each nested variant once, binding a field where its test succeeds; a guard that fails leaves every cell whole for the cases after it. No rule changes.
 
@@ -345,17 +347,17 @@ Both are checked by the same algorithm at the implementation level — the const
 
 **Rule M6.4.b (Refinement-aided coverage).** Refinement caps (§6.2 Rule M6.2) narrow the data discriminator's reachable variant set; the same narrowing applies in handler-clause coverage when the SUBJECT's type is refined (rare in practice; effect rows do not carry refinement caps in v0.4.5). The conformance requirement is the union of M6.2 + M6.4.
 
-**Rule M6.4.c (Error reporting parity).** A non-exhaustive match emits `error[E091]`; a handler block missing one or more operation clauses emits `error[E093]`. Both errors must include a copy-pasteable suggestion adding the missing case(s) or clause(s), per `docs/plans/implementation-plan.md` "Agent-Friendly CLI and Compiler Output". As built, the suggestion (the diagnostic's hint) is one line per case or clause, its body `unreachable`, to replace:
+**Rule M6.4.c (Error reporting parity).** A non-exhaustive match emits `error[E091]`; a handler block missing one or more operation clauses emits `error[E093]`. Both errors must include a copy-pasteable suggestion adding the missing case(s) or clause(s), per `docs/plans/implementation-plan.md` "Agent-Friendly CLI and Compiler Output". As built, the suggestion (the diagnostic's hint) is one line per case or clause, its body `...`, which is not an expression: the pasted line does not parse (`error[P007]: expected an expression: write the body in place of `...``, one for each such line; `...` is scanned as one token that no production accepts) until its body is written, so a case that was pasted and forgotten cannot compile (owner's decision of 2026-12-16, "55-1: A"):
 
-- `E091`: one case per constructor of the scrutinee's type that no case names, its fields `_` (`L.C(_, _) => unreachable`, `L.D(_) => unreachable`), where no case is `_` or a binder; else the counterexample itself, which is the one value the check names below the top (`(false, L.C(_, _)) => unreachable`), a number's other values as `_`. Pasted, the error moves to the next missing value, if any. A case with a guard does not count, so its constructor is suggested again.
-- `E093`: one clause head per missing operation, its parameters named as the operation's declaration names them (`Log.flush() => unreachable`, `Log.log(msg, level) => unreachable`); pasted, a parameter the body does not use is `W021` until the body is written.
+- `E091`: one case per constructor of the scrutinee's type that no case names, its fields `_` (`L.C(_, _) => ...`, `L.D(_) => ...`), where no case is `_` or a binder; else the counterexample itself, which is the one value the check names below the top (`(false, L.C(_, _)) => ...`), a number's other values as `_`. Pasted and given a body, the error moves to the next missing value, if any. A case with a guard does not count, so its constructor is suggested again.
+- `E093`: one clause head per missing operation, its parameters named as the operation's declaration names them (`Log.flush() => ...`, `Log.log(msg, level) => ...`); a parameter the written body does not use is `W021`.
 
 ```text
 m.fixed:13:5: error[E091]: non-exhaustive match: missing case L.C(_, _)
-  hint: L.C(_, _) => unreachable
-        L.D(_) => unreachable
+  hint: L.C(_, _) => ...
+        L.D(_) => ...
 m.fixed:26:5: error[E093]: handler does not cover operations Log.flush
-  hint: Log.flush() => unreachable
+  hint: Log.flush() => ...
 ```
 
 ## 7. Redundancy / reachability
