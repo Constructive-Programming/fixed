@@ -268,6 +268,10 @@ final class Versions(
 
   private lazy val closures: Set[String] = Core.indirectEntries(fns)
 
+  /** The functions that call a `fip fn`, directly or through others: where a part given alone is passed on (72c). */
+  private lazy val toFip: Set[String] =
+    Core.fix(byName.keySet.filter(fip).toSet)(s => s ++ fns.filter(g => Core.callees(g.body).exists(s)).map(_.name))
+
   /** The parameter `v` is a field of, given that part alone ([[parted]]): the only reading of a part without its cell
     * as owned, for a `fip fn` alone, and only with the parts the parameter was given.
     */
@@ -464,6 +468,8 @@ final class Versions(
           val o = at.own(v)
           if fip(f) && at.exclusive(v.name, args) && givenPart(v).nonEmpty then
             givenPart(v).fold(Set.empty[Option[Need.Part]])(o => w.filter(_.forall(o.part)))
+          else if !fip(f) && toFip(f) && at.exclusive(v.name, args) && parted.value.contains(v.name) then
+            w.filter(_.exists(k => parted.value(v.name).part(k) && known(k._1)))
           else if !o.root || !at.exclusive(v.name, args) then Set.empty[Option[Need.Part]]
           else w.filter(_.forall(k => o.part(k) && (known(k._1) || o.rest && o.listed.isEmpty)))
         case _ => w

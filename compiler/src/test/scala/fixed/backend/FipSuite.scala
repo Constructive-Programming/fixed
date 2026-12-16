@@ -136,6 +136,21 @@ class FipSuite extends munit.FunSuite:
       built(list + "fip " + bump + tl + inc + kept, "kept(inc(L.C(1, L.E))).show()")._1.map(_._2),
       List(notAlone("tl", "t"))
     )
+    val tl2 = "fn tl2(xs: L) -> L with Overflow = tl(xs)\n\nfn tl3(xs: L) -> L with Overflow = tl2(xs)\n\n"
+    assertEquals(built(list + "fip " + bump + tl + inc + tl2, "first(tl3(inc(L.C(1, L.C(5, L.E))))).show()")._1, Nil)
+    val kept2 = "fn kept2(l: L) -> u64 with Overflow = first(tl2(l)) + first(l)\n\n"
+    assertEquals(
+      built(list + "fip " + bump + tl + inc + tl2 + kept2, "kept2(inc(L.C(1, L.E))).show()")._1.map(_._2),
+      List(notAlone("tl", "t"))
+    )
+    val shared = "fn sec(xs: L) -> u64 =\n    match xs:\n        L.C(_, t) => first(t)\n        L.E => 0\n\n" +
+      "fn sh(n: u64) -> u64 with Overflow =\n    let t = inc(L.C(n, L.E))\n    let a = L.C(1, t)\n" +
+      "    let b = L.C(2, t)\n    first(tl2(a)) + sec(b)\n\n"
+    assertEquals(
+      built(list + "fip " + bump + tl + inc + tl2 + shared, "sh(5).show()")._1.map(_._2),
+      List(notAlone("tl", "t")),
+      "a tail a second list holds"
+    )
     val walk = "data P2:\n    N\n    B(l: L, r: P2)\n\nfn walk(p: P2) -> u64 with Overflow =\n    match p:\n" +
       "        P2.N => 0\n        P2.B(l, r) => first(bump(l)) + walk(r)\n\n"
     assertEquals(

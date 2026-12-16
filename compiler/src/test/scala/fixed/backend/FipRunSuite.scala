@@ -31,3 +31,12 @@ class FipRunSuite extends munit.FunSuite, EmitHarness:
       "fn tl(xs: L) -> L with Overflow =\n    match xs:\n        L.C(_, t) => bump(t)\n        L.E => L.E\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(first(tl(inc(L.C(1, L.C(5, L.E))))).show())\n"
     val _ = check("field_to_fip", src, "7\n")
+
+  /** Item 72c: the part passes on whole through functions that are not `fip`. */
+  test("a value held alone reaches a fip fn through two functions that pass its part on, the checked runtime silent"):
+    val src = Native.listData + Native.first + "fn inc(xs: L) -> L with Overflow =\n    match xs:\n" +
+      "        L.E => L.E\n        L.C(h, t) => L.C(h + 1, inc(t))\n\nfip " + Native.bump +
+      "fn tl(xs: L) -> L with Overflow =\n    match xs:\n        L.C(_, t) => bump(t)\n        L.E => L.E\n\n" +
+      "fn tl2(xs: L) -> L with Overflow = tl(xs)\n\nfn tl3(xs: L) -> L with Overflow = tl2(xs)\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(first(tl3(inc(L.C(1, L.C(5, L.E))))).show())\n"
+    val _ = check("part_through_two", src, "7\n")
