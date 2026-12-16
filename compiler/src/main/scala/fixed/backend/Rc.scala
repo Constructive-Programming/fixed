@@ -24,12 +24,57 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   */
 object Rc:
 
-  def apply(fn: Fn, borrowed: String => Set[Int] = _ => Set.empty, frame: Set[String] = Set.empty): Fn =
+  /** `fn` reference-counted. With `built`, as the code generator receives it: the drops of a `handle` subject's result
+    * where the subject aborted are left out ([[caught]]); without, as [[Specialise]] weighs a baseline version.
+    */
+  def apply(
+      fn: Fn,
+      borrowed: String => Set[Int] = _ => Set.empty,
+      frame: Set[String] = Set.empty,
+      built: Boolean = true
+  )
+      : Fn =
     val lent = fn.params.zipWithIndex.collect { case (p, i) if p.ctype.counted && borrowed(fn.name)(i) => p }.toSet
     val owned = fn.params.filter(p => p.ctype.counted && !frame(p.name) && !captureless(fn, p)).toSet -- lent
     val uncounted = frame ++ statics(fn.body)
-    val counted = Walk(borrowed, lentFields(fn.body, lent), uncounted).go(fn.body, owned)
+    val walked = Walk(borrowed, lentFields(fn.body, lent), uncounted).go(fn.body, owned)
+    val counted = if built then caught(walked) else walked
     fn.copy(body = moved(tokens(counted, Iterator.from(1)), Set.empty, Map.empty))
+
+  /** `e` without the drop of a `handle` subject's result where its dispatch ([[Handlers.handle]]) found the subject
+    * aborted: a clause that caught the abort, or the way out of one it did not catch. The result there is the zero an
+    * aborted call returns ([[Aborts]]), null for a reference, so its drop does nothing and counts nothing.
+    */
+  private def caught(e: Expr): Expr =
+    e match
+      case Let(v, rhs: Rhs.Catch, body) => Let(v, rhs, dispatch(caught(body), v))
+      case Let(x, rhs, body)            => Let(x, rhs.mapBranches(caught), caught(body))
+      case Dup(x, b)                    => Dup(x, caught(b))
+      case Drop(x, b)                   => Drop(x, caught(b))
+      case Ret(_)                       => e
+
+  /** The dispatch after subject result `v` with its drops where the subject aborted taken out: the spine of tests of
+    * `fx_abort_catch` and the final `fx_aborting`, under the branch that `handle` wraps it in, whose other side never
+    * runs.
+    */
+  private def dispatch(e: Expr, v: Var): Expr =
+    e match
+      case Let(x, Rhs.If(Atom.BoolC(true), d, o), b) =>
+        Let(x, Rhs.If(Atom.BoolC(true), dispatch(d, v), undropped(o, v)), b)
+      case Let(flag, test @ Rhs.Call("fx_abort_catch" | Aborts.test, _, true), Let(out, Rhs.If(c, yes, no), b))
+          if c == flag =>
+        Let(flag, test, Let(out, Rhs.If(c, undropped(yes, v), dispatch(no, v)), b))
+      case Dup(x, b)  => Dup(x, dispatch(b, v))
+      case Drop(x, b) => Drop(x, dispatch(b, v))
+      case _          => e
+
+  /** `e` without the drop of `v` among the count operations it starts with. */
+  private def undropped(e: Expr, v: Var): Expr =
+    e match
+      case Drop(`v`, b) => b
+      case Drop(x, b)   => Drop(x, undropped(b, v))
+      case Dup(x, b)    => Dup(x, undropped(b, v))
+      case _            => e
 
   /** The variables bound to a static object, a nullary variant or a closure with no captures
     * (Rule PR3.2.a): no count operation, as their count never changes. A reference, not a slot,

@@ -268,6 +268,31 @@ class FipSuite extends munit.FunSuite:
     assertEquals(exported -- RuntimeCalls.table.keySet, Set.empty[String])
     assertEquals(RuntimeCalls.table.keySet -- exported, Set(Accessors.openGet), "only the accessor is emitted inline")
 
+  /** The coordinator's queue, item 67: a `handle` inside a `fip fn`. */
+  test("a handle in a fip fn drops nothing of a subject that aborted; a clause's own drops are E110, named"):
+    val pick = "fip fn pick(xs: L, ys: L) -> L with Fail of L =\n    match xs:\n        L.E => Fail.fail(ys)\n" +
+      "        L.C(h, t) => L.C(h, pick(t, ys))\n\n"
+    val keep = "fn keep(a: L, b: L) -> L =\n    match a:\n        L.E => b\n        L.C(h, t) => L.C(h, keep(t, b))\n\n"
+    val c = (arg: String, caught: String, ret: String) =>
+      s"fip fn c(xs: L, ys: L) -> L =\n    handle pick(xs, $arg):\n        Fail.fail(p) => $caught\n" +
+        s"        return(v) => $ret\n\n"
+    val run = (src: String) => counted(list + pick + keep + src, "first(c(L.C(1, L.E), L.C(2, L.E)))")
+    val drops = (v: String) => s"`c` drops `$v`, a value of type `L`: it is not used"
+    assertEquals(run(c("ys", "p", "v")), Nil)
+    assertEquals(run(c("L.E", "p", "keep(v, ys)")), List(drops("ys")))
+    assertEquals(run(c("ys", "L.E", "v")), List(drops("p")))
+    assertEquals(run(c("ys", "p", "L.E")), List(drops("v")))
+    val sub = "data Q2:\n    Q2(a: L, b: L)\n\nfip(strict) fn sub(q: Q2) -> Q2 with Fail of L =\n    match q:\n" +
+      "        Q2.Q2(a, b) =>\n            match a:\n                L.E => Fail.fail(b)\n" +
+      "                L.C(h, t) => Q2.Q2(L.C(h, t), b)\n\n"
+    val strict = "fip(strict) fn s(q: Q2) -> Q2 =\n    handle sub(q):\n        Fail.fail(p) => Q2.Q2(p, L.E)\n" +
+      "        return(v) => v\n\n"
+    assertEquals(
+      violations(list + sub + strict, "match s(Q2.Q2(L.E, L.E)):\n        Q2.Q2(a, _) => first(a)"),
+      List("Rule MM18.2(1)"),
+      "the cell of a subject that aborted is null: nothing reuses it"
+    )
+
   test("the fip verdict is the source's: a build that keeps every cell on the heap does not change it"):
     val once = "fip fn once(h: u64) -> u64 with Overflow =\n    let p = P.P(h, h)\n    p.a + p.b\n\n"
     assertEquals(counted(list + once, "once(1)", Mode.Default.copy(frames = false)), Nil)

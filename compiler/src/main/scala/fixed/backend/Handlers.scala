@@ -57,7 +57,7 @@ private[backend] trait Handlers:
     val body = owner.withValue(code)(tail(h.subject, sc))
     val captures = this.captures(body, Nil)
     fns(code) = Fn(code, captures, ctype(subjectType, h.span), body)
-    val v = fresh("subject", ctype(subjectType, h.span))
+    val v = named(h.returnClause.map(_.param), "subject", subjectType, h.span)
     val resultType = ctype(typeOf(h, sc), h.span)
     val returned =
       h.returnClause.fold(Expr.Ret(v): Expr)(rc =>
@@ -72,7 +72,10 @@ private[backend] trait Handlers:
             List(effectId(effect)),
             runtime = true
           )
-          val payload = fresh("payload", CType.Boxed)
+          val payload = c.params.headOption match
+            case Some(p @ Trees.BinderPat(_, _)) if ctype(typeOf(p, sc), p.span).boxed =>
+              named(Some(p), "payload", typeOf(p, sc), p.span)
+            case _ => fresh("payload", CType.Boxed)
 
           /** The payload at its type: a cell as it is, else from its 64 bits ([[operation]]). */
           def bound(p: Tree) =
@@ -90,6 +93,18 @@ private[backend] trait Handlers:
         case None => unsupportedThen(c.span, s"effect `${c.effect}`", otherwise)
     }
     Expr.Let(v, Rhs.Catch(code, captures), bind(Rhs.If(Atom.BoolC(true), dispatch, Expr.Ret(Atom.UnitC)), h, sc)(k))
+
+  /** A variable for a value a clause binds whole: named as its pattern names it, so that a message about it does, else
+    * `base`. Its type is for messages only (`fipTypes`): in `types`, demand inference would pair a constructor with the
+    * cell of a subject that aborted, which is null.
+    */
+  private def named(p: Option[Tree], base: String, t: fixed.core.Type, span: fixed.util.Span): Atom.Var =
+    p match
+      case Some(Trees.BinderPat(n, at)) =>
+        val x = fresh(n, ctype(t, at))
+        fipTypes(x.name) = t
+        x
+      case _ => fresh(base, ctype(t, span))
 
   private def guarded(test: String, yes: Expr, no: Expr, rt: CType): Expr =
     guardedBy(Rhs.Call(test, Nil, runtime = true), yes, no, rt)

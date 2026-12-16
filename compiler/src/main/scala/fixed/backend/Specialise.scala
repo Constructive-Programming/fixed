@@ -129,4 +129,4 @@ object Specialise:
       case (_, Rhs.Call(_, as, false))    => as.exists(hidden)
       case _                              => false
     }
-    sites + Core.witnessOps(Rc(f).body).size + built(f).flatMap(byName.get).map(removed(_, byName)).sum
+    sites + Core.witnessOps(Rc(f, built = false).body).size + built(f).flatMap(byName.get).map(removed(_, byName)).sum
