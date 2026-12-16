@@ -130,25 +130,18 @@ object Backend:
       val j = judged.getOrElse(a)
       FipCheck(j) match
         case Nil =>
-          val (fns, borrowed, memory) = Regions(a)
-          val placed = if frames then Frames(fns, memory) else Frames.none(fns)
-          val counted = rc(a, borrowed, placed)
+          val built = Lending(a, frames, rc)
+          val (placed, counted) = (built.placed, built.counted)
           val unmarked = Aborts.total(placed.fns, a.arithmetic.isDefined)
 
           /** The code the check reads: the code built, or the default mode's analysis's (`judged`) with frames placed
             * whatever the build says: the contract is the source's. A `fip fn` owns its parameters in both ([[Consume]]).
             */
-          lazy val read =
-            if judged.isEmpty && frames then (placed, counted, borrowed)
-            else
-              val (cf, cb, cm) = judged.fold((fns, borrowed, memory))(Regions(_))
-              val p = Frames(cf, cm)
-              (p, rc(j, cb, p), cb)
-          lazy val lent = (f: String) => read._3.getOrElse(read._1.origin(f), Set.empty[Int])
+          lazy val read = if judged.isEmpty && frames then built else Lending(j, frames = true, rc)
           (if j.fips.isEmpty then Nil
            else
-             FipHeap(j, read._1) ++ FipCheck.counts(j, read._2) ++
-               FipCalls(j, read._2, lent, f => Regions.origin(read._1.origin(f)))
+             FipHeap(read.a, read.placed) ++ FipCheck.counts(read.a, read.counted) ++
+               FipCalls(read)
           ) match
             case Nil =>
               Right(EmitLLVM(

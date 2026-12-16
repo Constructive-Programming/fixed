@@ -24,10 +24,8 @@ object Consume:
       a.fns.map(f =>
         f.name -> needs(f).zipWithIndex.collect { case (n, i) if n.root == Demand.Zero && !witness(f, i) => i }.toSet
       ).toMap
-    val reads = a.fns.map(f =>
-      f.name ->
-        (if fip(a, f.name) then Set.empty else f.params.indices.filter(i => needs(f).lift(i).exists(readOnly)).toSet)
-    ).toMap
+    val reading = (f: Fn) => f.params.indices.filter(i => needs(f).lift(i).exists(readOnly)).toSet
+    val reads = a.fns.map(f => f.name -> (if fip(a, f.name) && !lending(f.name) then Set.empty else reading(f))).toMap
 
     /** Borrowed (original) indices, grown to a fixpoint from none. */
     @annotation.tailrec
@@ -36,7 +34,9 @@ object Consume:
         val lentHere = lentVars(f, lent(f.name))
         liveAfter(f.body, lentHere.map(_.name), lentHere)
       }.toSet
-      val next = a.fns.map(f => f.name -> inLoop(f, reads(f.name).filter(i => kept((f.name, i))))).toMap
+      val next = a.fns.map(f =>
+        f.name -> (if lending(f.name) then reads(f.name) else inLoop(f, reads(f.name).filter(i => kept((f.name, i)))))
+      ).toMap
       if next == lent then lent else grow(next)
     val lent = grow(a.fns.map(_.name -> Set.empty[Int]).toMap)
     val borrowed = a.fns.map { f =>
@@ -54,6 +54,14 @@ object Consume:
     * owns its parameters whatever its callers keep (Rule MM18.3), so that the code built is the code judged.
     */
   private[backend] def fip(a: Analysed, f: String): Boolean = a.fips.contains(f) || a.nested.contains(Steps.origin(f))
+
+  /** Whether `f` is a `fip fn`'s borrowing copy ([[Lending]]): it borrows every parameter it only reads. */
+  private[backend] def lending(f: String): Boolean = f.endsWith(Regions.lend)
+
+  /** The counted parameters of `f` its demand only reads: those a borrowing copy borrows. */
+  private[backend] def read(a: Analysed, f: Fn): Set[Int] =
+    val needs = a.demands.params.getOrElse(f.instance, Nil)
+    f.params.indices.filter(i => f.params(i).ctype.counted && needs.lift(i).exists(readOnly)).toSet
 
   /** The variables of `f` borrowed when its parameters at `lent` are ([[Rc.lentFields]]). */
   private def lentVars(f: Fn, lent: Set[Int]): Set[Atom.Var] =

@@ -158,12 +158,8 @@ class FipSuite extends munit.FunSuite:
     val lent = "fn keep(l: L) -> u64 with Overflow =\n    let a = head(l)\n    a + first(l)\n\n"
     assertEquals(
       counted(list + head + lent, "keep(L.C(1, L.E))"),
-      List(
-        "`head` drops the field `t` of `xs`, a value of type `L`, which it took apart without using it",
-        "fip contract of `head` violated: duplication at a call (Rule MM18.3): `keep` still holds `l`, a value of type " +
-          "`L`, after it gives it to `head`, which owns it; a `fip fn` takes no duplicate: give it a value used here " +
-          "for the last time"
-      )
+      List("`head` drops the field `t` of `xs`, a value of type `L`, which it took apart without using it"),
+      "`keep` keeps `l`: it calls the borrowing copy of `head`, which counts nothing"
     )
     val ignore = "fip fn ignore(xs: L) -> L =\n    match xs:\n        L.C(_, _) => L.E\n        L.E => L.E\n\n"
     assertEquals(
@@ -195,42 +191,42 @@ class FipSuite extends munit.FunSuite:
   /** The owner's ruling on item 62-2 (item 70): a `fip fn` owns its parameters, and no caller duplicates a value for
     * it; where one would, the program is refused at the call.
     */
-  test("a caller that would duplicate a value for a fip fn is refused at the call; a last use passes (Rule MM18.3)"):
+  test("a caller that keeps a value calls the fip fn's borrowing copy; one that it cannot is refused (Rule MM18.3)"):
     val g = "fip fn g(xs: L) -> u64 with Overflow = sz(xs)\n\n"
     val twice = "fn twice(l: L) -> u64 with Overflow = g(l) + g(l)\n\n"
-    assertEquals(
-      built(Native.listData + sz + g + twice, "twice(L.C(1, L.E)).show()")._1.map(_._2),
-      List(
-        "fip contract of `g` violated: duplication at a call (Rule MM18.3): `twice` still holds `l`, a value of type " +
-          "`L`, after it gives it to `g`, which owns it; a `fip fn` takes no duplicate: give it a value used here for " +
-          "the last time"
-      )
+    val (warns, lent) = built(Native.listData + sz + g + twice, "twice(L.C(1, L.E)).show()")
+    assertEquals(warns, Nil)
+    assert(code(lent, "twice").contains("@\"fx_u_g#lend\"(") && !code(lent, "twice").contains("fx_dup"), lent)
+    assert(!code(lent, "g#lend").contains("fx_drop(") && !code(lent, "g#lend").contains("fx_dup"), lent)
+    val two = "fip fn two(a: L, b: L) -> u64 with Overflow = sz(a) + g(b)\n\n"
+    val keep2 = "fn keep2(l: L) -> u64 with Overflow = two(l, l) + 0\n\n"
+    assert(
+      built(Native.listData + sz + g + two + keep2, "keep2(L.C(1, L.E)).show()")._1.nonEmpty,
+      "`two` gives `b` to the owning `g`: its borrowing copy would duplicate, so there is none, and the call is refused"
     )
     val dup = "duplication at a call (Rule MM18.3): "
     val tail = "; a `fip fn` takes no duplicate: give it a value used here for the last time"
-    val h = "fn h(l: L) -> u64 with Overflow = g(l)\n\n"
-    assertEquals(
-      built(Native.listData + sz + g + h, "(h(L.C(1, L.E)) + 0).show()")._1.map(_._2),
-      Nil,
-      "a last use"
-    )
+    val tl2 = "fip fn tl2(xs: L) -> L =\n    match xs:\n        L.E => L.E\n        L.C(_, t) => t\n\n"
+    val h = "fn h(l: L) -> u64 with Overflow = sz(tl2(l))\n\n"
+    assertEquals(built(Native.listData + sz + tl2 + h, "h(L.C(1, L.E)).show()")._1, Nil, "a last use")
     val inc =
       "fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.E => L.E\n        L.C(n, t) => L.C(n + 1, inc(t))\n\n"
     val hh = "fn hh(l: L) -> u64 with Overflow = h(l) + h(l)\n\n"
     assertEquals(
-      built(Native.listData + sz + g + h + inc + hh, "hh(inc(L.C(1, L.E))).show()")._1.map(_._2),
+      built(Native.listData + sz + tl2 + h + inc + hh, "hh(inc(L.C(1, L.E))).show()")._1.map(_._2),
       List(
-        "fip contract of `g` violated: " + dup +
+        "fip contract of `tl2` violated: " + dup +
           "`h` only borrows `l`, a value of type `L` (a caller of `h` keeps it), " +
-          "so it cannot give it to `g`, which owns it" + tail
-      )
+          "so it cannot give it to `tl2`, which owns it" + tail
+      ),
+      "`tl2` returns a part of its argument: its borrowing copy would duplicate it, so it has none"
     )
-    val local = "fn loc(n: u64) -> u64 with Overflow =\n    let l = inc(L.C(n, L.E))\n    g(l) + g(l)\n\n"
+    val local = "fn loc(n: u64) -> u64 with Overflow =\n    let l = inc(L.C(n, L.E))\n    sz(tl2(l)) + sz(l)\n\n"
     assertEquals(
-      built(Native.listData + sz + g + inc + local, "loc(1).show()")._1.map(_._2),
+      built(Native.listData + sz + tl2 + inc + local, "loc(1).show()")._1.map(_._2),
       List(
-        "fip contract of `g` violated: " + dup + "`loc` still holds `l`, a value of type `L`, after it gives it to " +
-          "`g`, which owns it" + tail
+        "fip contract of `tl2` violated: " + dup + "`loc` still holds `l`, a value of type `L`, after it gives it to " +
+          "`tl2`, which owns it" + tail
       ),
       "a name a `let` gave a value lowering made"
     )

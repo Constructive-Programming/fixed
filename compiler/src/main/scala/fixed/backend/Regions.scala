@@ -11,14 +11,33 @@ package fixed.backend
   */
 object Regions:
 
-  /** The functions of `a`, with the copies its regions need, after [[Consume]]; their borrowed parameters; and `a`'s
-    * memory facts with each copy's taken from its original.
+  /** What [[apply]] builds: the functions with the copies, after [[Consume]]; their borrowed parameters; the memory
+    * facts, each copy's its original's; the `fip fn`s, borrowing copies included; and per function kept, the
+    * functions it stands for (before the merge), so that a call found in it can be found again in each of them.
     */
-  def apply(a: Analysed): (List[Fn], Map[String, Set[Int]], MemoryTable) =
-    val byName = a.fns.map(f => f.name -> f).toMap
-    val fip = (f: String) => Consume.fip(a, f)
+  final case class Built(
+      fns: List[Fn],
+      borrowed: Map[String, Set[Int]],
+      memory: MemoryTable,
+      fips: Map[String, fixed.ast.Trees.Fip],
+      members: Map[String, List[String]]
+  )
+
+  /** The functions of `a` with the copies its regions need, a borrowing copy `F#lend` of each `fip fn` of `lending`
+    * (the owner's ruling on 62-5; it borrows every parameter it only reads, [[Consume.lending]], and is judged as a
+    * `fip fn`), and the calls `routed` (function before the merge, the call's variable) going to the borrowing copy of
+    * their callee: those whose caller keeps the argument.
+    */
+  def apply(a: Analysed, lending: Set[String] = Set.empty, routed: Set[(String, String)] = Set.empty): Built =
+    val lendTo = (f: String) => if lending(f) then f + lend else f
+    val lenders =
+      a.fns.filter(f => lending(f.name)).map(f => f.copy(name = lendTo(f.name), body = retarget(f.body, lendTo)))
+    val fips = a.fips ++ lenders.map(c => c.name -> a.fips(origin(c.name)))
+    val withLenders = a.copy(fns = a.fns ++ lenders, fips = fips)
+    val byName = withLenders.fns.map(f => f.name -> f).toMap
+    val fip = (f: String) => Consume.fip(withLenders, f)
     val indirect = Core.indirectEntries(a.fns)
-    val roots = a.fns.map(_.name).filter(fip)
+    val roots = withLenders.fns.map(_.name).filter(fip)
     val copies = roots.flatMap { r =>
       val region = reach(Set(r), byName, g => !fip(g) && !indirect(g)) - r
       val to = (g: String) => if region(g) then s"$g#in[$r]" else g
@@ -28,18 +47,34 @@ object Regions:
     }
     val retargeted = copies.map((f, body) => f.copy(body = body))
     val rooted = retargeted.filter(f => byName.contains(f.name)).map(f => f.name -> f).toMap
-    val program = a.fns.map(f => rooted.getOrElse(f.name, f)) ++ retargeted.filterNot(f => byName.contains(f.name))
-    val (consumed, borrowed) = Consume(a.copy(fns = program))
+    val program =
+      (withLenders.fns.map(f => rooted.getOrElse(f.name, f)) ++
+        retargeted.filterNot(f => byName.contains(f.name))).map(route(_, routed, lendTo))
+    val (consumed, borrowed) = Consume(withLenders.copy(fns = program))
     val merged = Merge(consumed, borrowed, origin)
-    (merged.fns, merged.borrowed, memory(a.memory, merged.fns.map(_.name)))
+    Built(merged.fns, merged.borrowed, memory(a.memory, merged.fns.map(_.name)), fips, merged.members)
+
+  /** `f` with its calls at `routed` going to the borrowing copy of their callee. */
+  private def route(f: Fn, routed: Set[(String, String)], to: String => String): Fn =
+    if !routed.exists(_._1 == f.name) then f
+    else
+      f.copy(body = Core.mapLets(f.body) {
+        case (x, Rhs.Call(g, as, false)) if routed((f.name, x.name)) => Rhs.Call(to(g), as, runtime = false)
+        case (_, other)                                              => other
+      })
+
+  /** The suffix of a `fip fn`'s borrowing copy, `F#lend`. */
+  val lend = "#lend"
 
   /** The function a copy is a copy of, or `f`. */
   def origin(f: String): String =
-    f.indexOf("#in[") match
-      case -1 => f.indexOf("#b[") match
-          case -1 => f
-          case i  => f.take(i)
-      case i => f.take(i)
+    List("#in[", "#b[", lend).map(f.indexOf).filter(_ >= 0).minOption.fold(f)(f.take)
+
+  /** The `fip fn`s of `a` that may have a borrowing copy: called directly, with a counted parameter they only read. */
+  def lenders(a: Analysed): Set[String] =
+    val indirect = Core.indirectEntries(a.fns)
+    a.fns.filter(f => a.fips.contains(f.name) && !indirect(f.name) && !a.nested.contains(Steps.origin(f.name)))
+      .filter(f => Consume.read(a, f).nonEmpty).map(_.name).toSet
 
   /** The functions reachable from `from` by direct calls through functions `through` admits. */
   private def reach(from: Set[String], byName: Map[String, Fn], through: String => Boolean): Set[String] =
@@ -66,7 +101,7 @@ object Regions:
     MemoryTable(add(m.allocations), add(m.escapes), add(m.forks), add(m.framed))
 
 /** The merge of [[Regions]]' copies: the classes of functions that are the same code, refined until stable. */
-final private case class Merge(fns: List[Fn], borrowed: Map[String, Set[Int]])
+final private case class Merge(fns: List[Fn], borrowed: Map[String, Set[Int]], members: Map[String, List[String]])
 
 private object Merge:
 
@@ -78,7 +113,7 @@ private object Merge:
       val keep = members.find(m => origin(m) == m).getOrElse(members.min)
       members.map(_ -> keep)
     }.toMap
-    val survivors = names.values.toSet.filter(n => origin(n) != n).toList.sorted
+    val survivors = names.values.toSet.filter(n => origin(n) != n && !Consume.lending(n)).toList.sorted
     val renamed = survivors.groupBy(n => (origin(n), lent(n))).toList.flatMap { case ((o, b), ns) =>
       ns.zipWithIndex.map((n, i) => n -> s"$o#b[${b.toList.sorted.mkString(",")}${if i == 0 then "" else s";$i"}]")
     }.toMap
@@ -86,7 +121,8 @@ private object Merge:
     val kept = fns.filter(f => names.get(f.name).contains(f.name))
     Merge(
       kept.map(f => f.copy(name = to(f.name), body = Regions.retarget(f.body, to))),
-      kept.map(f => to(f.name) -> lent(f.name)).toMap
+      kept.map(f => to(f.name) -> lent(f.name)).toMap,
+      names.toList.groupMap((_, k) => to(k))(_._1)
     )
 
   /** Each key's class, numbered. */

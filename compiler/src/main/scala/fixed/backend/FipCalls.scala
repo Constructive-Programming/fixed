@@ -12,15 +12,33 @@ import fixed.util.Diagnostic
   */
 object FipCalls:
 
-  /** The refusals in the reference-counted code `fns`, whose functions borrow the parameters `lent` says. */
-  def apply(a: Analysed, fns: List[Fn], lent: String => Set[Int], version: String => String): List[Diagnostic] =
-    val callees = Map.from(fns.map(f => (f.name, f)))
+  /** The refusals in the reference-counted code of `p`. */
+  def apply(p: Lending.Prepared): List[Diagnostic] =
+    callers(p.a, p).flatMap(c => c.calls(c.f.body, Set.empty)._1).distinct
+
+  /** The calls of a `fip fn` the refusals of a duplication are at, as (caller, the call's variable, callee): where
+    * a borrowing copy of the callee ([[Lending]]) would take the value with no `dup`.
+    */
+  def kept(p: Lending.Prepared): Set[(String, String, String)] =
+    callers(p.a, p).flatMap { c =>
+      val _ = c.calls(c.f.body, Set.empty)
+      c.duplicated
+    }.toSet
+
+  /** The refusals, judged for the `fip fn`s of `a`, in the functions `root` reaches: whether a borrowing copy is free. */
+  def within(a: Analysed, p: Lending.Prepared, root: String): List[Diagnostic] =
+    val reached = Core.reach(Set(root), Map.from(p.counted.map(f => (f.name, f))))
+    callers(a, p).filter(c => reached(c.f.name)).flatMap(c => c.calls(c.f.body, Set.empty)._1)
+
+  private def callers(a: Analysed, p: Lending.Prepared) =
+    val callees = Map.from(p.counted.map(f => (f.name, f)))
     val run = Core.reach(a.fips.keySet.toSet + "main", callees)
-    fns.filter(f => run(f.name)).flatMap(f =>
-      Caller(a, f, callees, lent, version(f.name)).calls(f.body, Set.empty)._1
-    ).distinct
+    p.counted.filter(f => run(f.name)).map(f => Caller(a, f, callees, p.lent, p.version(f.name)))
 
   final private case class Caller(a: Analysed, f: Fn, byName: Map[String, Fn], lent: String => Set[Int], of: String):
+
+    /** The calls [[calls]] refused for a duplication, as (caller, the call's variable, callee). */
+    val duplicated = scala.collection.mutable.ListBuffer.empty[(String, String, String)]
 
     /** The calls of `e` that consume a value duplicated for them, and whether `e` returns one; `pending`: the values
       * duplicated, not yet consumed. A branch that returns one makes the variable its result is bound to one.
@@ -35,7 +53,9 @@ object FipCalls:
             case Rhs.Call(g, as, false) if Consume.fip(a, g) =>
               owned(g, as).collect {
                 case v: Atom.Var if a.unowned((of, v.name)) => shared(x, g, v, pending(v))
-                case v: Atom.Var if pending(v)              => refused(x, g, v)
+                case v: Atom.Var if pending(v)              =>
+                  duplicated += ((f.name, x.name, g))
+                  refused(x, g, v)
               }
             case _ => Nil
           val branches = Core.branches(rhs).map(calls(_, pending))
