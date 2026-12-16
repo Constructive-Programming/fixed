@@ -68,18 +68,31 @@ private[backend] trait Immediates:
         ctor.getOrElse(s"a value of type `${symbols.render(t)}`")
       }
 
-  /** The counted fields, by payload slot and name, of the cell in Core variable `v`: of its variant
-    * `tag`, or of its one variant where `tag` is empty; none where its type is not a data type laid
-    * out in a cell. What the end of a cell a `match` takes apart must have moved (Rule MM18.1(2)).
+  /** The counted fields, by payload slot and name, of the cell in Core variable `v`: of its variant `tag`, or of its
+    * one variant where `tag` is empty; of a closure that its code receives in `v`, the captures it holds; none where
+    * its type is not a data type laid out in a cell. What the end of a cell a `match` takes apart must have moved
+    * (Rule MM18.1(2)). Left, why they are not known: no type recorded for `v`, or no variant for a cell of several.
     */
-  def countedFields(v: String, tag: Option[Int]): Option[List[(Int, String)]] =
-    types.get(v).orElse(fipTypes.get(v)).filter(immediate(_).isEmpty).flatMap(dataOf).flatMap { (data, args) =>
-      val variants = symbols.variantsOf(data).toList
-      tag.fold(Option.when(variants.sizeIs == 1)(variants.head))(variants.lift).map { variant =>
-        val cts = fieldTypes(data, args, variant.id).map(ctype(_, Span.NoSpan))
-        Layout.slots(cts).zip(cts).zip(symbols.fieldsOf(variant.id).map(_.name).toList).collect {
-          case ((slot, c), name) if c.counted => slot -> name
+  def countedFields(v: String, tag: Option[Int]): Either[String, List[(Int, String)]] =
+    types.get(v).orElse(fipTypes.get(v)) match
+      case None    => closureFields(v).toRight("no type recorded")
+      case Some(t) =>
+        dataOf(t).filter(_ => immediate(t).isEmpty).fold(Right(Nil)) { (data, args) =>
+          val variants = symbols.variantsOf(data).toList
+          tag.fold(Option.when(variants.sizeIs == 1)(variants.head))(variants.lift).toRight("no variant known").map {
+            variant =>
+              val cts = fieldTypes(data, args, variant.id).map(ctype(_, Span.NoSpan))
+              Layout.slots(cts).zip(cts).zip(symbols.fieldsOf(variant.id).map(_.name).toList).collect {
+                case ((slot, c), name) if c.counted => slot -> name
+              }
+          }
         }
+
+  /** The counted captures, by slot and name, of the closure whose code receives it in `v`; none if `v` is not that. */
+  private def closureFields(v: String): Option[List[(Int, String)]] =
+    fns.values.find(f => f.name.startsWith("lambda.") && f.params.headOption.exists(_.name == v)).map { f =>
+      Core.lets(f.body).collect {
+        case (x, Rhs.Field(Atom.Var(`v`, _), slot)) if x.ctype.counted => slot -> x.name.takeWhile(_ != '.')
       }
     }
 

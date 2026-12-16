@@ -215,7 +215,8 @@ object FipCheck:
         case Expr.Ret(_)                                                             => Nil
         case Expr.Let(_, Rhs.Call(end, (x: Atom.Var) :: rest, true), b) if ends(end) =>
           val moved = rest.collectFirst { case Atom.IntC(m, _) => m.toInt }.getOrElse(0)
-          val dropped = a.fields(x.name, tags.get(x.name)).getOrElse(Nil).filter((slot, _) => (moved & 1 << slot) == 0)
+          val known = a.fields(x.name, tags.get(x.name)).left.map(why => fault(s"$why for the cell `${x.name}`"))
+          val dropped = known.merge.filter((slot, _) => (moved & 1 << slot) == 0)
           dropped.flatMap((slot, _) => field(x, tags, slot)).map(error(x, _)) ++ ops(b, tags, read)
         case Expr.Let(_, Rhs.Switch(s: Atom.Var, cases), b) =>
           cases.flatMap((tag, c) => ops(c, tags.updated(s.name, tag), read)) ++ ops(b, tags, read)
@@ -225,9 +226,12 @@ object FipCheck:
 
     /** What is wrong with the counted field in `slot` of cell `x` being released with it; none for a slot not counted. */
     private def field(x: Atom.Var, tags: Map[String, Int], slot: Int): Option[String] =
-      a.fields(x.name, tags.get(x.name)).flatMap(_.collectFirst { case (`slot`, f) =>
+      a.fields(x.name, tags.get(x.name)).toOption.flatMap(_.collectFirst { case (`slot`, f) =>
         s"drops the field `$f` of ${name(x)}, which it took apart without using it"
       })
+
+    /** A fault of the compiler, not of the program: the check cannot read what `g` does. */
+    private def fault(what: String): Nothing = sys.error(s"internal: fip check: $what that `$g` ends")
 
     /** `E110` for count operation `what` on `v`. */
     private def error(v: Atom.Var, what: String) =

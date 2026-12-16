@@ -29,7 +29,7 @@ final case class Analysed(
     arithmetic: Option[(Long, Long)] = None,
     unfused: Map[String, List[(String, String)]] = Map.empty,
     described: String => Option[String] = _ => None,
-    fields: (String, Option[Int]) => Option[List[(Int, String)]] = (_, _) => None,
+    fields: (String, Option[Int]) => Either[String, List[(Int, String)]] = (_, _) => Right(Nil),
     nested: Map[String, (String, Span)] = Map.empty,
     unlowered: Map[String, String] = Map.empty
 ):

@@ -320,6 +320,20 @@ class FipSuite extends munit.FunSuite:
     assertEquals(twice.map(_._1).distinct, List(DiagCode.E110))
     assert(twice.forall(_._2.startsWith("fip contract of `go` violated: heap allocation (Rule MM18.1(1))")), twice)
 
+  /** The owner's decision of 2026-12-16 ("point 5: A"): the field check fails closed. */
+  test("a cell ended in fip code with no type recorded is an internal error, not a pass"):
+    val x: Atom.Var = Atom.Var("x.1", CType.Boxed)
+    val end = Rhs.Call("fx_drop_moved", List(x, Atom.IntC(0, CType.Int(32, signed = false))), runtime = true)
+    val f = Fn("f", List(x), CType.Unit, Expr.Let(Atom.Var("u.2", CType.Unit), end, Expr.Ret(Atom.UnitC)))
+    val fns = List(f, Fn("main", Nil, CType.Unit, Expr.Ret(Atom.UnitC)))
+    val lower = Lower(unit(Native.listData + "fn main() -> () = ()\n"))
+    assertEquals(lower.countedFields("x.1", None), Left("no type recorded"))
+    val a = Backend.analyseCore(fns, Map("f" -> Trees.Fip.Plain)).copy(fields = lower.countedFields)
+    val thrown = intercept[RuntimeException](FipCheck.counts(a, fns))
+    assertEquals(thrown.getMessage, "internal: fip check: no type recorded for the cell `x.1` that `f` ends")
+    val moves = Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "fip_moves.fixed"))
+    assert(Backend.compile(unit(moves)).isRight, "every fip fn of fip_moves passes")
+
   test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")
     val u = unit(Files.readString(Path.of("examples", "01_basics.fixed")))
