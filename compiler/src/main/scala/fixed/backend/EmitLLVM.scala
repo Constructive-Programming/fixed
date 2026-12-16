@@ -165,9 +165,11 @@ final class EmitLLVM(
         line(s"  br i1 ${operand(c)}, label %then.$n, label %else.$n")
         join(x, Label(s"join.$n"), List(Label(s"then.$n") -> t, Label(s"else.$n") -> f), tail)
 
-      /** A type with no variant has no value (Rule 7.1.a): the switch is never reached. */
+      /** Never reached: a type with no variant (Rule 7.1.a), an arm a `match`'s tests exclude ([[Lower.never]]). */
       case Rhs.Switch(_, Nil) =>
         val n = ids.next()
+        declared("fx_unreachable") = "declare void @fx_unreachable()"
+        line("  call void @fx_unreachable()")
         line("  unreachable")
         line(s"dead.$n:")
         aliases(x.name) = "poison"

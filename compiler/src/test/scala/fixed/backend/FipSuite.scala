@@ -365,6 +365,32 @@ class FipSuite extends munit.FunSuite:
     val swap = "fip fn sw(p: Two) -> Two = Two.two(p.b(), p.a())\n\n"
     assertEquals(counted(list + two + swap, "first(sw(Two.two(L.E, L.E)).a())"), Nil)
 
+  /** Item 64: the arms a nested pattern's test excludes, and the fall-through of an exhaustive match, hold no code. */
+  test("a nested variant pattern counts nothing in the arms its test excludes; a field it lets go is still E110"):
+    val bx = "data Bx:\n    Bx(r: is Result of (ParseError, i8), l: L)\n\n"
+    val call = "first(inside(Bx.Bx(i8.parse(\"3\"), L.E)))"
+    val nested =
+      "fip fn inside(b: Bx) -> L = match b:\n    Bx.Bx(Parsed.Ok(_), l) => l\n    Bx.Bx(Parsed.Err(_), l) => l\n\n"
+    val split = "fip fn inside(b: Bx) -> L = match b:\n    Bx.Bx(r, l) => match r:\n        Parsed.Ok(_) => l\n" +
+      "        Parsed.Err(_) => l\n\n"
+    val wild = "fip fn inside(b: Bx) -> L = match b:\n    Bx.Bx(_, l) => l\n\n"
+    List(nested, split, wild).foreach(f => assertEquals(counted(list + bx + f, call), Nil, f))
+    val lost =
+      "fip fn inside(b: Bx) -> L = match b:\n    Bx.Bx(Parsed.Ok(_), _) => L.E\n    Bx.Bx(Parsed.Err(_), l) => l\n\n"
+    assertEquals(
+      counted(list + bx + lost, call),
+      List("`inside` drops the field `l` of `b`, a value of type `Bx`, which it took apart without using it")
+    )
+    val plain = Native.compiled(
+      "inside",
+      list + bx + nested.stripPrefix("fip ") +
+        s"fn main() -> () with Console + Overflow =\n    Console.printLine(($call).show())\n"
+    )
+    val ir = Backend.compile(plain, Mode.Default.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
+    val (_, body) = Native.definitions(ir)("@\"fx_u_inside\"")
+    assert(body.contains("call void @fx_unreachable()"), body)
+    assert(!"fx_drop_moved\\(ptr %b\\.[0-9]+, i32 0\\)".r.findFirstIn(body).isDefined, body)
+
   test("example 01's memory report matches its golden file (regenerate with FIXED_REGEN=1); keys are unique"):
     val path = Path.of("examples", "golden", "01_basics.memory.json")
     val u = unit(Files.readString(Path.of("examples", "01_basics.fixed")))

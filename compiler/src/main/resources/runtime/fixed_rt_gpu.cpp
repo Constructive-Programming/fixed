@@ -127,6 +127,9 @@ extern "C" void fx_panic_arith(i32 kind, fx_string *at) {
     stop(101);
 }
 
+/* Code the compiler proved unreachable (fixed_rt.c): no checked build here, so nothing to test. */
+extern "C" void fx_unreachable(void) {}
+
 /* ---- heap cells: a free list per size, over the arena ---- */
 
 static usize fx_arena(usize n) {

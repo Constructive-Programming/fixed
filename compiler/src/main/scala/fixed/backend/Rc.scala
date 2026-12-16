@@ -166,7 +166,8 @@ object Rc:
 
     def go(e: Expr, owned: Set[Var]): Expr =
       e match
-        case Ret(a) =>
+        case Let(_, Rhs.Switch(_, Nil), _) => e
+        case Ret(a)                        =>
           val out = drops(owned -- tracked(a), e)
           tracked(a).filter(lent).fold(out)(Dup(_, out))
         case Let(x, rhs @ (_: Rhs.If | _: Rhs.Switch), body) =>

@@ -319,6 +319,14 @@ void fx_drop_moved(fx_header *h, uint32_t moved) {
     release_shared(h);
 }
 
+/* Code the compiler proved unreachable (a `match`'s excluded arm, a type with no value): test builds stop
+   with an internal error where the proof was wrong; a plain build is followed by LLVM `unreachable`. */
+void fx_unreachable(void) {
+#ifdef FX_CHECK_EXCL
+    fx_die("internal error: code marked unreachable was entered", 103);
+#endif
+}
+
 /* Exclusively owned: no test. FX_CHECK_EXCL (test builds) verifies the claim. */
 void *fx_reuse_excl(fx_header *h) {
     check_filled(h);

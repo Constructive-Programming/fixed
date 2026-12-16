@@ -46,3 +46,9 @@ class NestedSuite extends munit.FunSuite, EmitHarness:
       assert(body.contains("br label %loop"), body)
       assert(!body.contains(s"call ptr $name"), body)
     }
+
+  test("a nested variant pattern's excluded arms are never entered under the checked runtime"):
+    val bx = "data Bx:\n    Bx(r: is Result of (ParseError, i8), l: L)\n\n" +
+      "fn inside(b: Bx) -> L = match b:\n    Bx.Bx(Parsed.Ok(_), l) => l\n    Bx.Bx(Parsed.Err(_), l) => l\n\n"
+    val call = "sum(inside(Bx.Bx(i8.parse(\"3\"), l))) + sum(inside(Bx.Bx(i8.parse(\"x\"), l)))"
+    check("nested_excluded", nested(bx, call), "12\n")

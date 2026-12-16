@@ -314,7 +314,7 @@ final class Lower(
   /** Bind `pat` to `s`: binders, `_`, tuple, struct and variant patterns of those. A variant pattern binds the
     * fields of the type's only variant; of a type with several, only in a `match` whose case [[matches]] has tested it
     * (`joined`, the type the case's result has), and then in the branch of a `Switch` on its variant, so that a field
-    * is read only where the value is of the variant that has it. The other branches are never taken.
+    * is read only where the value is of the variant that has it. The other branches are never taken ([[never]]).
     */
   private[backend] def bindPattern(pat: Tree, s: Scrutinee, sc: Scope, joined: Option[CType] = None)(
       k: Scope => Expr
@@ -345,10 +345,17 @@ final class Lower(
           case Some((data, dargs)) if joined.isDefined =>
             val out = fresh("variant", joined.get)
             val branches =
-              byVariant(data, dargs)((v, types) => if v == p.variant then bound(types) else Expr.Ret(Atom.UnitC))
+              byVariant(data, dargs)((v, types) => if v == p.variant then bound(types) else never(joined.get))
             Expr.Let(out, Rhs.Switch(a, branches), Expr.Ret(out))
           case _ => unsupportedThen(p.span, "pattern DataVariantPat", k(sc))
       case other => unsupportedThen(other.span, s"pattern ${other.getClass.getSimpleName}", k(sc))
+
+  /** Code of type `t` that the tests before it exclude: a `Switch` with no case, in which reference counting places
+    * nothing and the emitter writes `unreachable`, a test build's runtime stopping there.
+    */
+  private[backend] def never(t: CType): Expr =
+    val x = fresh("never", t)
+    Expr.Let(x, Rhs.Switch(Atom.UnitC, Nil), Expr.Ret(x))
 
   /** Each of `pats` with the type and slot of the field of a `t` it meets, the fields of types `types`. */
   private[backend] def fieldPats(pats: List[Tree], types: List[Type], t: Type, span: Span): List[FieldPat] =

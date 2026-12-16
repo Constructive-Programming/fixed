@@ -57,8 +57,8 @@ private[backend] trait Cases extends Tables:
 
     /** Take the first of `tried` whose pattern matches `s` and whose guard holds; a guard that is false falls through
       * to the next case (Rule M5.6.c). The `Nil` case follows the last, which the typer's exhaustiveness check makes
-      * unreachable. A guarded case evaluates its guard under the first of its alternatives that matches, and then
-      * binds that alternative again for its body.
+      * unreachable ([[never]]), a guarded case not counting for it. A guarded case evaluates its guard under the
+      * first of its alternatives that matches, and then binds that alternative again for its body.
       */
     def tryCases(tried: List[Tried], s: Scrutinee, variant: List[Type]): Expr =
       /** `run` under the binders of the first alternative of `c` that matches, as a value of type `j`; else `none`. */
@@ -69,7 +69,7 @@ private[backend] trait Cases extends Tables:
             val (test, bind) = parts(p, c.c, s, variant)
             branch(test, j)(bind(j, run), first(c.copy(alts = other), j)(run, none))
       tried match
-        case Nil       => Expr.Ret(Atom.UnitC)
+        case Nil       => never(rt)
         case c :: rest =>
           def next = tryCases(rest, s, variant)
           def body(scope: Scope) = tail(c.c.body, scope)
