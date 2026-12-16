@@ -76,10 +76,7 @@ object FipCheck:
     val reached = Core.reach(Set(fn), byName)
     val named = (v: String) => a.described(v).getOrElse(s"`$v`")
     val fnName = (f: String) => s"`${a.shown(f)}`"
-    val declaredAt = a.nested.get(Steps.origin(fn)).map(_._2)
-    def error(item: String, at: Span, why: String) =
-      val where = if at == Span.NoSpan then declaredAt.getOrElse(at) else at
-      Diagnostic(Severity.Error, DiagCode.E110, where, s"fip contract of ${fnName(fn)} violated: $item: $why")
+    def error(item: String, at: Span, why: String) = broken(a, fn, at, s"$item: $why")
     val allocations = reached.toList.sorted.flatMap(f => a.memory.allocations.getOrElse(f, Nil).map(f -> _))
     val calls = reached.toList.sorted.flatMap(f =>
       byName.get(f).toList.flatMap(g => Core.lets(g.body).map((x, rhs) => f -> (x.name, rhs)))
@@ -156,6 +153,13 @@ object FipCheck:
         }
     heap ++ rc ++ witnessed ++ scratch ++ strict
 
+  /** `E110` for `fip fn` `fn` at `at`, `what` naming the rule item and the reason; at the declaration of a nested one
+    * when the code has no position.
+    */
+  private[backend] def broken(a: Analysed, fn: String, at: Span, what: String): Diagnostic =
+    val where = if at == Span.NoSpan then a.nested.get(Steps.origin(fn)).map(_._2).getOrElse(at) else at
+    Diagnostic(Severity.Error, DiagCode.E110, where, s"fip contract of `${a.shown(fn)}` violated: $what")
+
   /** Whether `c` is the closure that `f`, the code of a nested `fip fn` or its direct copy, receives. */
   private def receives(a: Analysed, f: String, c: Atom): Boolean =
     a.shown(f) != f && a.fns.find(_.name == f).exists(_.params.headOption.contains(c))
@@ -167,12 +171,20 @@ object FipCheck:
     * value takes none. A `dup` or `drop` through a witness is [[violations]]'.
     */
   def counts(a: Analysed, fns: List[Fn]): List[Diagnostic] =
-    val byName = fns.map(f => f.name -> f).toMap
-    a.fips.toList.sortBy(_._1).flatMap { (fip, _) =>
-      val reached = Core.reach(Set(fip), byName).toList.sorted.flatMap(byName.get)
+    eachFip(a, fns) { (fip, byName, reached) =>
       Counted(a, fip, fip).erased(byName.get(fip)) ++
         reached.flatMap(g => Counted(a, fip, g.name).ops(g.body, Map.empty))
-    }.distinct
+    }
+
+  /** What `check` finds for each `fip fn` of `a`, given the functions `fns` by name and those the `fip fn` reaches. */
+  private[backend] def eachFip(a: Analysed, fns: List[Fn])(
+      check: (String, Map[String, Fn], List[Fn]) => List[Diagnostic]
+  ): List[Diagnostic] =
+    val byName = fns.map(f => f.name -> f).toMap
+    a.fips.keys.toList.sorted.flatMap(fip =>
+      check(fip, byName, Core.reach(Set(fip), byName).toList.sorted.flatMap(byName.get))
+    )
+      .distinct
 
   private val ends = Set("fx_drop_moved", "fx_reuse_moved", "fx_reuse_excl_moved", "fx_reuse", "fx_reuse_excl")
 

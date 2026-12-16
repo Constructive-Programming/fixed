@@ -165,7 +165,11 @@ class FipSuite extends munit.FunSuite:
     val chain = "fn pass(xs: L) -> Q = Q.Q(xs, xs)\n\nfip fn outer(xs: L) -> Q = pass(xs)\n\n"
     assertEquals(
       counted(list + q + chain, "first(outer(L.E).a)"),
-      List("`outer` reaches `pass`, which duplicates `xs`, a value of type `L`: it is used more than once")
+      List(
+        "fip contract of `outer` violated: heap allocation (Rule MM18.1(1)): `outer` calls `pass`, which builds the " +
+          "constructor `Q.Q` on the heap for it: the call writes into a frame only where `outer` keeps the result there",
+        "`outer` reaches `pass`, which duplicates `xs`, a value of type `L`: it is used more than once"
+      )
     )
 
   private val sz =
@@ -205,6 +209,31 @@ class FipSuite extends munit.FunSuite:
     assertEquals(counted(list + inc, body), Nil)
     assertEquals(counted(list + inc + safe, s"$body + safe(3)"), Nil)
     assertEquals(counted(list + inc + thrower, s"$body + caught(3)"), Nil)
+
+  /** The coordinator's queue, item 63: the heap half reads the placed code. */
+  test(
+    "a cell a fip fn gets on the heap is E110: a callee's result not written into its frame, a cell of which a part leaves"
+  ):
+    val heap = "fip contract of `g` violated: heap allocation (Rule MM18.1(1)): "
+    val mk = "fn mk(x: u64) -> P = P.P(x, x)\n\nfn sumP(p: P) -> u64 with Overflow =\n    match p:\n" +
+      "        P.P(a, b) => a + b\n\n"
+    val swap = "fn swap(p: P) -> P =\n    match p:\n        P.P(a, b) => P.P(b, a)\n\n"
+    val built = (src: String) => this.built(list + mk + swap + src, "g(3).show()")._1.map(_._2)
+    assertEquals(built("fip fn g(x: u64) -> u64 with Overflow = sumP(mk(x))\n\n"), Nil, "into its frame")
+    val viaMk = "`g` calls `mk`, which builds the constructor `P.P` on the heap for it: the call writes into a frame " +
+      "only where `g` keeps the result there"
+    assertEquals(built("fip fn g(x: u64) -> u64 with Overflow = sumP(swap(mk(x)))\n\n"), List(heap + viaMk))
+    val via = "fn via(x: u64) -> P = mk(x)\n\nfip fn g(x: u64) -> u64 with Overflow = sumP(via(x))\n\n"
+    assertEquals(built(via), List(heap + viaMk.replace("`g` calls", "`via` calls").replace("where `g`", "where `via`")))
+    val one = "data P1:\n    P1(n: u64, l: L)\n\nfip fn g(xs: L) -> L =\n    match P1.P1(3, xs):\n" +
+      "        P1.P1(_, l) => l\n\n"
+    assertEquals(
+      this.built(list + one, "first(g(L.E)).show()")._1.map(_._2),
+      List(heap + "the constructor `P1.P1` in `g` is Dest(result); `g` does not return it itself, so it is a fresh " +
+        "heap cell, not its caller's destination")
+    )
+    val mk2 = "fip fn mk2(x: u64) -> P = P.P(x, x)\n\nfip fn g(x: u64) -> u64 with Overflow = sumP(mk2(x))\n\n"
+    assertEquals(built(mk2), Nil, "the cell of `mk2` is its caller's destination, and `g` keeps it on its frame")
 
   test("the fip verdict is the source's: a build that keeps every cell on the heap does not change it"):
     val once = "fip fn once(h: u64) -> u64 with Overflow =\n    let p = P.P(h, h)\n    p.a + p.b\n\n"
@@ -376,8 +405,9 @@ class FipSuite extends munit.FunSuite:
 
   /** The cells of a nested function that is not `fip` have a recorded type too: before, the check stopped the build
     * with its internal error ("no type recorded for the cell `ys` that `lambda.N` ends") for any `fip fn` with a
-    * recursive helper nested in it. The verdict under build flags differs still (the judged analysis types the
-    * helper's parameters in another table): that is the coordinator's queue, item 62.
+    * recursive helper nested in it. Untyped in the code built, the helper builds a fresh cell where it could reuse
+    * the one it takes apart, so `g` allocates at every call: `E110` since item 63. The messages under build flags
+    * differ still (the judged analysis types the helper's parameters in another table): item 62.
     */
   test("a fip fn with a nested recursive helper that is not fip is checked, not a compiler fault"):
     val nrec = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
@@ -385,23 +415,33 @@ class FipSuite extends munit.FunSuite:
       "            L.E => L.E\n            L.C(h, t) => L.C(h + 1, go(t))\n    go(xs)\n\n" +
       "fn first(xs: L) -> u64 =\n    match xs:\n        L.E => 0\n        L.C(h, _) => h\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(first(g(L.C(1, L.E))).show())\n"
-    assert(Backend.compile(unit(nrec)).isRight)
+    val built = Backend.compile(unit(nrec)).left.toOption.toList.flatten
+    assert(built.nonEmpty && built.forall(_.message.contains("heap allocation (Rule MM18.1(1))")), built)
 
   /** Item 57b: the end of a product capability's auto-flat struct releases its counted fields as a data cell's does. */
   test("a product capability's cell is checked like a data cell's: a field let go is E110, both moved pass"):
     val two = "cap Two:\n    Self.fn two(a: L, b: L) -> Self\n    fn a -> L\n    fn b -> L\n\n"
     val dropped = "drops the field `b` of the constructor `%s`, which it took apart without using it"
+    val fresh = (f: String, c: String) =>
+      s"fip contract of `$f` violated: heap allocation (Rule MM18.1(1)): the constructor `$c` in `$f` is " +
+        s"Dest(result); `$f` does not return it itself, so it is a fresh heap cell, not its caller's destination"
     val first = "fip fn firstOf(a: L, b: L) -> L = Two.two(a, b).a()\n\n"
     assertEquals(
       counted(list + two + first, "first(firstOf(L.E, L.E))"),
-      List(s"`firstOf` ${dropped.format("Two.two")}")
+      List(fresh("firstOf", "Two.two"), s"`firstOf` ${dropped.format("Two.two")}")
     )
     val pair = "data PL:\n    PL(a: L, b: L)\n\nfip fn firstOf(a: L, b: L) -> L = PL.PL(a, b).a\n\n"
-    assertEquals(counted(list + pair, "first(firstOf(L.E, L.E))"), List(s"`firstOf` ${dropped.format("PL.PL")}"))
+    assertEquals(
+      counted(list + pair, "first(firstOf(L.E, L.E))"),
+      List(fresh("firstOf", "PL.PL"), s"`firstOf` ${dropped.format("PL.PL")}")
+    )
     val bound = "cap Lst:\n    fn len -> u64\n\ndata D:\n    D(l: L)\n\nD satisfies Lst:\n    fn len -> u64 = 0\n\n" +
       "cap Two:\n    Self.fn two(a: L, b: Lst) -> Self\n    fn a -> L\n    fn b -> Lst\n\n" +
       "fip fn ta(x: L, y: D) -> L = Two.two(x, y).a()\n\n"
-    assertEquals(counted(list + bound, "first(ta(L.E, D.D(L.E)))"), List(s"`ta` ${dropped.format("Two.two")}"))
+    assertEquals(
+      counted(list + bound, "first(ta(L.E, D.D(L.E)))"),
+      List(fresh("ta", "Two.two"), s"`ta` ${dropped.format("Two.two")}")
+    )
     val swap = "fip fn sw(p: Two) -> Two = Two.two(p.b(), p.a())\n\n"
     assertEquals(counted(list + two + swap, "first(sw(Two.two(L.E, L.E)).a())"), Nil)
 

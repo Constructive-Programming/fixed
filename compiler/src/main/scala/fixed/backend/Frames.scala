@@ -47,7 +47,9 @@ final case class Frames(
     scoped: Set[String],
     clones: Map[String, String],
     bare: Map[String, Set[String]]
-)
+):
+  /** The function whose code `f` is: the one a `#frame` or `#bare` clone is a clone of, else `f`. */
+  def origin(f: String): String = clones.getOrElse(f, f)
 
 object Frames:
   val suffix = "#frame"

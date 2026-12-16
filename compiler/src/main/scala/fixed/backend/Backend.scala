@@ -136,11 +136,12 @@ object Backend:
             * whatever the build says: the contract is the source's. A `fip fn` owns its parameters in both ([[Consume]]).
             */
           lazy val read =
-            if judged.isEmpty && frames then counted
+            if judged.isEmpty && frames then (placed, counted)
             else
               val (cf, cb) = judged.fold((fns, borrowed))(Consume(_))
-              rc(j, cb, Frames(cf, j.memory))
-          FipCheck.counts(j, if j.fips.isEmpty then Nil else read) match
+              val p = Frames(cf, j.memory)
+              (p, rc(j, cb, p))
+          (if j.fips.isEmpty then Nil else FipHeap(j, read._1) ++ FipCheck.counts(j, read._2)) match
             case Nil =>
               Right(EmitLLVM(
                 placed.bumped,
@@ -173,7 +174,7 @@ object Backend:
 
   /** Reference-counted code of `placed`, borrowing as `borrowed` says. */
   private def rc(a: Analysed, borrowed: Map[String, Set[Int]], placed: Frames): List[Fn] =
-    val lent = (f: String) => borrowed.getOrElse(placed.clones.getOrElse(f, f), Set.empty)
+    val lent = (f: String) => borrowed.getOrElse(placed.origin(f), Set.empty)
     Aborts(placed.fns, a.arithmetic.isDefined).map(f => Rc(f, lent, placed.frame.getOrElse(f.name, Set.empty)))
 
   /** Versioned Core with its demands and memory facts (3.4.M2–M4): baseline versions, clones of the

@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.19
+**Status:** Draft v0.5.20
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-16
+
+**Changes from v0.5.19.** The coordinator's queue, item 63: Rule MM18.1(1) is judged on the placed code. A `Frame` cell left on the heap, a `Dest(result)` cell of which only a part leaves its function, and a destination cell that a call hands back on the heap (not through the callee's `#frame` version) are fresh `Heap` cells; the `fip fn`'s own destination cell is still its caller's.
 
 **Changes from v0.5.18.** Item 62, third step ("compositional fip: A", Q3): Rule MM18.1 holds on every path that returns; what a path that aborts to a handler releases on its way out is not counted, so a `handle` elsewhere in the program (of `Overflow`, or of any abortive effect) no longer refuses a `fip fn`.
 
@@ -847,7 +849,7 @@ If unstructured concurrency is ever added, values that cross between threads nee
 
 A function declared `fip fn` is rejected unless inference shows that the function and everything it calls, on every path that returns:
 
-1. perform no `Heap` or `Region` allocation. A cell built unconditionally in the memory of a consumed, exclusively owned one (§11) allocates nothing, whatever the value then does (a tail call may carry it). A tested reuse (`reuse_test`) is not exempt: it allocates where its cell is shared, and it is itself an RC operation (item 2);
+1. perform no `Heap` or `Region` allocation. A cell built unconditionally in the memory of a consumed, exclusively owned one (§11) allocates nothing, whatever the value then does (a tail call may carry it). The check reads the placed code (§5.3): a `Frame` cell that frame placement leaves on the heap (one a callee reuses, say) is a fresh `Heap` cell. A `Dest(result)` cell is written into its caller's destination only if the cell itself is returned or stored in what is returned; one of which only a field, or nothing, leaves is a fresh cell (`P.P(a, b).a` builds one per call). The `fip fn`'s own destination cell is its caller's (`fip fn mk2(x: u64) -> P = P.P(x, x)` passes); a call, inside the `fip fn` or what it reaches, of a function that hands back such a cell allocates it on the heap unless it goes to the function's `#frame` version, which writes into the caller's frame where the caller keeps the result there (`sumP(mk2(x))` passes; `swap(mk2(x))`, a callee that reuses the cell, and returning `mk2(x)` do not). The message names the constructor, the function that builds it and the call: `` `g` calls `mk`, which builds the constructor `P.P` on the heap for it``. A tested reuse (`reuse_test`) is not exempt: it allocates where its cell is shared, and it is itself an RC operation (item 2);
 2. perform no RC operation (`dup`, `drop`, `reuse_test`, region count update), at any type. A `dup` or `drop` of a counted value (a reference, or a value of parameter type through its witness, `spec/compilation_model.md` Rule CM4.7) counts as one. The end of a cell a `match` took apart, its free or its reuse, counts as one for each counted field of the variant taken that it releases rather than moves (Rule PR6.1.a): a `head` that returns the first field of a list cell and lets the cell go drops the tail. A static value takes none (Rule PR3.2.a);
 3. insert no evacuation;
 4. register nothing on a drop list;
