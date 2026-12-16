@@ -83,6 +83,11 @@ final class Lower(
   /** Types of nested `fip fn` parameters, for the check alone: in [[types]] they would change the program's demands. */
   val fipTypes: mutable.Map[String, Type] = mutable.HashMap.empty
 
+  /** The name a `let` or a pattern first binds to a variable lowering made (`let l = inc(xs)` names `t.12` `l`), for
+    * messages.
+    */
+  val bound: mutable.Map[String, String] = mutable.HashMap.empty
+
   /** The function instances declared `fip fn`, with their contract (3.4.M5); apart, for the check alone, the code of
     * each nested one with its contract, name and position; and each of [[roots]] that did not lower, with why.
     */
@@ -324,8 +329,10 @@ final class Lower(
     pat match
       case Trees.BinderPat(name, _) =>
         a match
-          case v: Var => k(sc.bind(name, v))
-          case c      =>
+          case v: Var =>
+            val _ = bound.getOrElseUpdate(v.name, name)
+            k(sc.bind(name, v))
+          case c =>
             val x = fresh(name, c.tpe)
             Expr.Let(x, Rhs.Move(c), k(sc.bind(name, x)))
       case Trees.WildcardPat(_)     => k(sc)

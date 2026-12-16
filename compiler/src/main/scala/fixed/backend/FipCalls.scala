@@ -54,17 +54,23 @@ object FipCalls:
       as.zip(byName.get(g).fold(Nil)(_.params)).collect { case (v, p) if !closure.flatten.contains(p) => v }
 
     private def refused(at: Atom.Var, g: String, v: Atom.Var): Diagnostic =
-      val base = v.name.takeWhile(_ != '.')
-      val described = a.described(v.name)
-      val named = Option.unless(FipCheck.compilerMade(base))(s"`$base`")
-      val held = (named ++ described).mkString(", ") match
-        case "" => "a value"
-        case h  => if described.isDefined then s"$h," else h
       val caller = if f.name.startsWith("handle.") then "the subject of a `handle`" else s"`${a.shown(f.name)}`"
+      val held = FipCheck.value(a, v)
+      val why =
+        if borrowed(v) then
+          s"$caller only borrows $held (a caller of $caller keeps it), so it cannot give it to `${a.shown(g)}`, " +
+            "which owns it"
+        else
+          val comma = if held.contains(", ") then "," else ""
+          s"$caller still holds $held$comma after it gives it to `${a.shown(g)}`, which owns it"
       FipCheck.broken(
         a,
         g,
         FipCheck.at(a, at, f, g),
-        s"duplication at a call (Rule MM18.3): $caller still holds $held after it gives it to " +
-          s"`${a.shown(g)}`, which owns it; a `fip fn` takes no duplicate: give it a value used here for the last time"
+        s"duplication at a call (Rule MM18.3): $why; a `fip fn` takes no duplicate: give it a value used here for the " +
+          "last time"
       )
+
+    /** The values `f` borrows: its borrowed parameters and what it reads out of them ([[Rc.lentFields]]). */
+    private lazy val borrowed: Set[Atom.Var] =
+      Rc.lentFields(f.body, f.params.zipWithIndex.collect { case (p, i) if lent(f.name)(i) => p }.toSet)

@@ -198,6 +198,34 @@ class FipSuite extends munit.FunSuite:
           "the last time"
       )
     )
+    val dup = "duplication at a call (Rule MM18.3): "
+    val tail = "; a `fip fn` takes no duplicate: give it a value used here for the last time"
+    val h = "fn h(l: L) -> u64 with Overflow = g(l)\n\n"
+    assertEquals(
+      built(Native.listData + sz + g + h, "(h(L.C(1, L.E)) + 0).show()")._1.map(_._2),
+      Nil,
+      "a last use"
+    )
+    val inc =
+      "fn inc(xs: L) -> L with Overflow =\n    match xs:\n        L.E => L.E\n        L.C(n, t) => L.C(n + 1, inc(t))\n\n"
+    val hh = "fn hh(l: L) -> u64 with Overflow = h(l) + h(l)\n\n"
+    assertEquals(
+      built(Native.listData + sz + g + h + inc + hh, "hh(inc(L.C(1, L.E))).show()")._1.map(_._2),
+      List(
+        "fip contract of `g` violated: " + dup +
+          "`h` only borrows `l`, a value of type `L` (a caller of `h` keeps it), " +
+          "so it cannot give it to `g`, which owns it" + tail
+      )
+    )
+    val local = "fn loc(n: u64) -> u64 with Overflow =\n    let l = inc(L.C(n, L.E))\n    g(l) + g(l)\n\n"
+    assertEquals(
+      built(Native.listData + sz + g + inc + local, "loc(1).show()")._1.map(_._2),
+      List(
+        "fip contract of `g` violated: " + dup + "`loc` still holds `l`, a value of type `L`, after it gives it to " +
+          "`g`, which owns it" + tail
+      ),
+      "a name a `let` gave a value lowering made"
+    )
     val once = "fn once(l: L) -> u64 with Overflow = g(l)\n\n"
     val (warnings, ir) = built(Native.listData + sz + g + once, "once(L.C(1, L.E)).show()")
     assertEquals(warnings, Nil)

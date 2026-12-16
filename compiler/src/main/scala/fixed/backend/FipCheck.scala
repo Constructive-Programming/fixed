@@ -160,6 +160,16 @@ object FipCheck:
     val where = if at == Span.NoSpan then a.nested.get(Steps.origin(fn)).map(_._2).getOrElse(at) else at
     Diagnostic(Severity.Error, DiagCode.E110, where, s"fip contract of `${a.shown(fn)}` violated: $what")
 
+  /** Variable `v` in a message: its name where the program wrote it (a variable lowering made, by the name a `let` or
+    * a pattern gave it), and what it is ("`l`, a value of type `L`"); "a value" if neither is known.
+    */
+  private[backend] def value(a: Analysed, v: Atom.Var): String =
+    val base = v.name.takeWhile(_ != '.')
+    val named = (if compilerMade(base) then a.named(v.name) else Some(base)).map(n => s"`$n`")
+    (named ++ a.described(v.name)).mkString(", ") match
+      case "" => "a value"
+      case s  => s
+
   /** Where variable `x` of function `f` is bound, else where `f`'s body is, else `fip fn` `fip`'s: compiler-made
     * variables and functions have no position.
     */

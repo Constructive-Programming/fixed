@@ -31,7 +31,8 @@ final case class Analysed(
     described: String => Option[String] = _ => None,
     fields: (String, Option[Int]) => Either[String, List[(Int, String)]] = (_, _) => Right(Nil),
     nested: Map[String, (String, Span)] = Map.empty,
-    unlowered: Map[String, String] = Map.empty
+    unlowered: Map[String, String] = Map.empty,
+    named: String => Option[String] = _ => None
 ):
   /** Function `f` as a diagnostic names it: a nested `fip fn` by its name in the source. */
   def shown(f: String): String =
@@ -234,7 +235,8 @@ object Backend:
         lower.described(all),
         lower.countedFields,
         lower.nestedFips.view.mapValues((_, name, at) => (name, at)).toMap,
-        lower.unlowered.toMap
+        lower.unlowered.toMap,
+        lower.bound.toMap.get
       )
     }
   }
