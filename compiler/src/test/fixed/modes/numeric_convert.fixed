@@ -1,0 +1,46 @@
+// Conversions to a float and truncations to an integer (spec/stdlib.md Rule S4.9.j). `toF64` and
+// `toF32` give the nearest value of the float type, exact for an integer its significand holds;
+// `truncateToI64` and `truncateToU64` round toward zero and overflow on NaN and out of range, so a
+// handler sees each failure. Directly, and through bounds of `ToFloat` and `Float`.
+use std.io.Console
+
+fn wide(n: N is ToFloat) -> f64 = n.toF64()
+
+fn index(x: F is Float) -> u64 with Overflow = x.floor().truncateToU64()
+
+fn fits(x: f64) -> bool = arithmeticOrNone(() -> x.truncateToI64()).isDefined()
+
+fn fitsU(x: f64) -> bool = arithmeticOrNone(() -> x.truncateToU64()).isDefined()
+
+fn main() -> () with Console + Overflow =
+    Console.printLine((255 is u8).toF64().show())
+    Console.printLine((65535 is u16).toF64().show())
+    Console.printLine((-7 is i32).toF64().show())
+    Console.printLine(u64.max.toF64().show())
+    Console.printLine(i64.min.toF64().show())
+    Console.printLine((16777217 is u32).toF32().show())
+    Console.printLine((1.5 is f32).toF64().show())
+    Console.printLine((0.1 is f64).toF32().show())
+    Console.printLine((2.5 is f64).toF64().show())
+    Console.printLine(wide(40000 is u16).show())
+    Console.printLine(wide(-3 is i8).show())
+    Console.printLine(wide(0.25 is f32).show())
+    Console.printLine((2.75 is f64).truncateToU64().show())
+    Console.printLine((-2.75 is f64).truncateToI64().show())
+    Console.printLine((-0.75 is f64).truncateToU64().show())
+    Console.printLine((3.99 is f32).truncateToI64().show())
+    Console.printLine(index(5.5 is f64).show())
+    Console.printLine(index(5.5 is f32).show())
+    let big = (10000000000.0 is f64) * 10000000000.0
+    let nan = (0.0 is f64) / 0.0
+    Console.printLine(fits(big).show())
+    Console.printLine(fits(-big).show())
+    Console.printLine(fits(nan).show())
+    Console.printLine(fitsU(-1.0).show())
+    Console.printLine(fitsU(big).show())
+    Console.printLine(fitsU(nan).show())
+    Console.printLine(fits(9223372036854774784.0).show())
+    Console.printLine(fits(9223372036854775808.0).show())
+    Console.printLine(fits(-9223372036854775808.0).show())
+    Console.printLine(fitsU(18446744073709549568.0).show())
+    Console.printLine(fitsU(18446744073709551616.0).show())

@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.13
+**Status:** Draft v0.3.14
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.13.** Rules S4.9.i and S4.9.j (`docs/plans/phase-5.1-numeric-arrays.md`, slice S1; the names are the author's choice, decision D3 of that plan): `Float` gains `sin`, `cos`, `exp`, `log` and `floor`, with no effect, and `truncateToI64` and `truncateToU64`, which overflow on NaN and out of range; the new prelude capability `ToFloat` gives every numeric type `toF64` and `toF32`. A program's `satisfies Float` writes all fifteen members (`T010` lists the missing ones). The `amdgcn` target refuses `sin`, `cos`, `exp` and `log` of an `f64` (`B004`).
 
 **Changes from v0.3.12.** §4.12: the cost contracts are deferred to a future release with cost props (owner's decision of 2026-12-22).
 
@@ -124,7 +126,8 @@ It does **not** specify:
 | `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support; arithmetic only, extends nothing (§4.9) |
 | `Substitutive`| cap  | Equal values cannot be told apart; derived with `Eq`, declared with the props of its readers (§4.7.a) |
 | `Ordered`     | data | The subset of `f32` or `f64` with `Eq` and `Ord`: no NaN, no `-0.0`; built by `ordered()` (Rule S4.9.g) |
-| `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f); `sqrt`, `abs`, `pi` (Rule S4.9.h) |
+| `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f); `sqrt`, `abs`, `pi` (Rule S4.9.h); `sin`, `cos`, `exp`, `log`, `floor` (Rule S4.9.i); `truncateToI64`, `truncateToU64` (Rule S4.9.j) |
+| `ToFloat`     | cap  | A number as a float, `toF64`, `toF32` (Rule S4.9.j); every numeric type satisfies it |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
 | `Text`        | cap  | Members of `String` that are not operators: `trim`, `trimAscii` (§3.7)   |
@@ -551,8 +554,37 @@ pub cap Float:
 
 `x.sqrt()` of a negative number, `-inf` included, is NaN; `(-0.0).sqrt()` is `-0.0`; of NaN, NaN. `x.abs()` clears the sign bit and changes nothing else: `(-0.0).abs()` is `0.0`, and the result of NaN is NaN. `f64.pi` is `3.141592653589793` (the nearest `f64` to π) and `f32.pi` the nearest `f32`, which `show` prints as `3.1415927410125732` (a `f32` is shown through `f64`). None of the three performs an effect, so none is in a row. A float's members are called as other members are: directly (`x.sqrt()`, `f64.pi`), and through a bound (`x.sqrt()` and `F.pi` on `F is Float`), the same in every mode (`modes/float_math`). They compile to LLVM's `llvm.sqrt` and `llvm.fabs` of the type and to a constant, which every target the backend builds for (native, `wasm32`, `amdgcn`) lowers without the runtime. On an integer type, `bool` or any type without `Float` they are not found (`T001`). They are required members (owner's decision of 2026-12-01, evening, item 19, "A"; `docs/decisions/P6-resolution-round-2026-11-20.md`): a program's data type that satisfies `Float` writes them, as it writes the other five, none having a default, since the capability has no arithmetic to give one. This refuses two forms that compiled before:
 
-- a `satisfies Float` block of a program's type that writes the five members of Rule S4.9.f only is `error[T010]: Fx does not satisfy Float: missing pi, abs, sqrt`; a block that writes all eight runs, directly and through a bound (`modes/float_own`; `Self.fn pi -> Fx = Fx.Fx(f64.pi)` calls `f64`'s `pi`, not itself);
+- a `satisfies Float` block of a program's type that writes the five members of Rule S4.9.f only is `error[T010]: Fx does not satisfy Float: missing pi, abs, …`, the list naming every member of Rules S4.9.h to S4.9.j it lacks; a block that writes all fifteen runs, directly and through a bound (`modes/float_own`; `Self.fn pi -> Fx = Fx.Fx(f64.pi)` calls `f64`'s `pi`, not itself);
 - a program's own capability with a member named `abs`, `sqrt` or `pi`, satisfied on a float (`cap Mag: fn abs -> Self` with `f64 satisfies Mag`), makes the call on the float name two members, `error[E067]` (`` `abs` names 2 members here ``, `spec/type_system.md` Rule 6.2.b). Its hint gives the ways out: qualify the call (`Mag.abs(n)` or `Float.abs(n)`, Rule 6.2.e), rename one in a block of the bound, or merge them in a block of the bound where they are equivalent. A call through a bound on the program's capability (`x.abs()` with `x: F is Mag`) names one member and is not affected. The prover does not model a float (Rule S4.9.f): a prop that reads one of the three, `!(x.abs() < 0.0)` or `0.0 < f64.pi`, is `open`, and no fact about them is a premise, since `x.abs()` and `x.sqrt()` are NaN at NaN *(author's choice: none added)*. Like the other members of `Float`, they cannot be replaced (`E066`, the replacement of a built-in member below).
+
+**Rule S4.9.i (Sine, cosine, exponential, logarithm, floor).** `Float` has five members more, which the compiler provides on `f32` and `f64` and which every satisfier writes, as Rule S4.9.h's are written *(author's choice, following owner's decision of 2026-12-01, evening, item 19)*:
+
+```fixed
+pub cap Float:
+    …
+    fn sin -> Self           // radians
+    fn cos -> Self
+    fn exp -> Self           // e to the power of the value
+    fn log -> Self           // the natural logarithm
+    fn floor -> Self         // the greatest integral value not above the value
+```
+
+They are what the target's C maths library gives (`sin`, `cos`, `exp`, `log`; on `f32`, `sinf` and its kin), which IEEE 754 recommends and does not require to be correctly rounded: a result may differ from the nearest value in its last place between libraries. `floor` is exact. At the edges they follow C: `(0.0).log()` is `-inf`, a negative number's `log` is NaN, `exp` of a large value is `inf`, and NaN gives NaN; `(-0.0).floor()` is `-0.0`. None performs an effect. They compile to LLVM's `llvm.sin`, `llvm.cos`, `llvm.exp`, `llvm.log` and `llvm.floor` of the type; the first four become calls into the maths library, which every native and `wasm32` link has. The `amdgcn` backend selects `f32` forms as the device's own instructions (whose precision is the device's), and has no `f64` form without the device library, which is not linked: a program whose code has `sin`, `cos`, `exp` or `log` of an `f64` is `error[B004]: the amdgcn target does not build `cos` of an `f64` (the device library is not linked)` before any tool runs. `modes/float_transcendental` checks them directly and through a bound.
+
+**Rule S4.9.j (Conversions between numbers and floats).** A number becomes a float through a capability every numeric type satisfies, the compiler providing it; a float becomes an integer through two members of `Float` *(author's choice of names and form)*:
+
+```fixed
+pub cap ToFloat:
+    fn toF64 -> f64          // the nearest f64
+    fn toF32 -> f32          // the nearest f32
+
+pub cap Float:
+    …
+    fn truncateToI64 -> i64 with Overflow   // toward zero
+    fn truncateToU64 -> u64 with Overflow   // toward zero
+```
+
+`toF64` and `toF32` round to nearest, ties to even: exact for every integer the significand holds (all of `u8` to `u32` and `i8` to `i32` as `f64`), so `u64.max.toF64()` is `1.8446744073709552e+19` and `16777217.toF32()` is `16777216`. On a float, `toF64` of an `f32` is exact, `toF32` of an `f64` rounds, and the conversion to its own type is the value. `truncateToI64` and `truncateToU64` drop the fraction, rounding toward zero, and perform `Overflow` (`spec/effects.md` Rule E3.6) when the result does not fit: NaN, the infinities, and every value whose truncation is outside the integer type (`-0.75` truncates to `0` and fits a `u64`; `-1.0` does not). Nothing is cast silently: `x.floor().truncateToU64()` is the index of a sample, and a negative or NaN one overflows. The handlers of §4.13 see the failure. `modes/numeric_convert` checks both directions, the edges of both integer types among them.
 
 **Rule S4.9.a (Limits of an integer type).** The least and greatest value of each integer type are static members of a capability that the integer types satisfy, the compiler providing the values:
 

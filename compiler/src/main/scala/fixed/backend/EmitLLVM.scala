@@ -637,17 +637,27 @@ final class EmitLLVM(
       label
     (op, t) match
       case (c: (PrimOp.Checked | PrimOp.Saturating), _: CType.Int) => checkedOp(x, c, args, label)
+      case (c @ PrimOp.Checked(PrimOp.Truncate, _, true, _), _)    => checkedOp(x, c, args, label)
       case (PrimOp.Saturating(inner, _), _)                        => prim(x, inner, args, label)
       case (PrimOp.Checked(inner, _, _, _), _)                     => prim(x, inner, args, label)
       case (PrimOp.Div | PrimOp.Rem, CType.Int(_, signed))         =>
         val name = if op == PrimOp.Div then "div" else "rem"
         emit(s"${if signed then "s" else "u"}$name $ty $ops")
-      case (PrimOp.Neg, CType.Float(_))                  => emit(s"fneg $ty $ops")
-      case (PrimOp.Sqrt | PrimOp.Abs, CType.Float(bits)) =>
-        /** LLVM's intrinsics, which every target lowers: a negative operand's root is NaN, `fabs` clears the sign bit. */
-        val name = s"${if op == PrimOp.Sqrt then "sqrt" else "fabs"}.f$bits"
+      case (PrimOp.Neg, CType.Float(_))                                   => emit(s"fneg $ty $ops")
+      case (_, CType.Float(bits)) if EmitLLVM.floatIntrinsic.contains(op) =>
+        /** LLVM's intrinsics: `sqrt`, `fabs` and `floor` every target lowers to instructions; `sin`,
+          * `cos`, `exp` and `log` become calls into the maths library the link has (`-lm`).
+          */
+        val name = s"${EmitLLVM.floatIntrinsic(op)}.f$bits"
         declared(name) = s"declare $ty @llvm.$name($ty)"
         emit(s"call $ty @llvm.$name($ty $ops)")
+      case (PrimOp.ToFloat, _) =>
+        val to = EmitLLVM.llType(x.ctype)
+        (t, x.ctype) match
+          case (CType.Float(a), CType.Float(b)) if a == b => aliases(x.name) = ops; label
+          case (CType.Float(a), CType.Float(b)) => emit(s"${if a < b then "fpext" else "fptrunc"} $ty $ops to $to")
+          case (CType.Int(_, signed), _)        => emit(s"${if signed then "si" else "ui"}tofp $ty $ops to $to")
+          case _                                => emit(s"uitofp $ty $ops to $to")
       case (PrimOp.Neg, _)                => emit(s"sub $ty 0, $ops")
       case (PrimOp.Not, _)                => emit(s"xor i1 $ops, true")
       case (PrimOp.Widen, CType.Float(_)) => emit(s"fpext $ty $ops to ${EmitLLVM.llType(x.ctype)}")
@@ -674,7 +684,9 @@ final class EmitLLVM(
       case c: PrimOp.Checked            => (c, false)
       case PrimOp.Saturating(inner, at) => (PrimOp.Checked(inner, at, false, inner == PrimOp.Div), true)
     val (PrimOp.Checked(op, at, overflow, zero), saturate) = checked
-    val CType.Int(bits, signed) = args.head.tpe: @unchecked
+
+    /** The integer type checked: the operands', or the result's for a float truncated to it. */
+    val CType.Int(bits, signed) = (if op == PrimOp.Truncate then x.ctype else args.head.tpe): @unchecked
     val n = ids.next()
     val ty = s"i$bits"
     val (operands, where) =
@@ -698,6 +710,21 @@ final class EmitLLVM(
       blocks += Label(s"ok.$k")
 
     op match
+      case PrimOp.Truncate =>
+        /** In range when `lo < a < hi` before truncation toward zero: `lo` is `-1` for an unsigned
+          * type, `-2^(bits-1) - 1` for a signed one, as the nearest float above it (`>=` `-2^(bits-1)`);
+          * `hi` is `2^bits` or `2^(bits-1)`. Both are powers of two, exact in either float type. NaN
+          * compares false (`ordered`), so it overflows.
+          */
+        val fty = EmitLLVM.llType(args.head.tpe)
+        val hi = math.pow(2, if signed then bits - 1 else bits)
+        val (loCmp, lo) = if signed then ("oge", -hi) else ("ogt", -1.0)
+        line(s"  %lo.$n = fcmp $loCmp $fty $a, ${EmitLLVM.hexDouble(lo)}")
+        line(s"  %hi.$n = fcmp olt $fty $a, ${EmitLLVM.hexDouble(hi)}")
+        line(s"  %in.$n = and i1 %lo.$n, %hi.$n")
+        line(s"  %ovf.$n = xor i1 %in.$n, true")
+        guard(s"%ovf.$n", 0)
+        line(s"  %${x.name} = fpto${if signed then "si" else "ui"} $fty $a to $ty")
       case PrimOp.Add | PrimOp.Sub | PrimOp.Mul | PrimOp.Neg if saturate =>
         /** LLVM's saturating intrinsics; a negation is `0 - a`, a product a fixed-point one of scale 0. */
         val s = if signed then "s" else "u"
@@ -927,6 +954,17 @@ object EmitLLVM:
       case CType.Unit                                                              => "i8"
       case CType.Slot(_) | _: CType.Imm                                            => "i64"
       case CType.Boxed | CType.Witness | CType.Table | CType.Position | CType.Hole => "ptr"
+
+  /** The LLVM intrinsic of each float operation of one operand (`spec/stdlib.md` Rules S4.9.h, S4.9.i). */
+  private[backend] val floatIntrinsic: Map[PrimOp, String] = Map(
+    PrimOp.Sqrt -> "sqrt",
+    PrimOp.Abs -> "fabs",
+    PrimOp.Sin -> "sin",
+    PrimOp.Cos -> "cos",
+    PrimOp.Exp -> "exp",
+    PrimOp.Log -> "log",
+    PrimOp.Floor -> "floor"
+  )
 
   private def instruction(op: PrimOp, t: CType): String =
     (op, t) match

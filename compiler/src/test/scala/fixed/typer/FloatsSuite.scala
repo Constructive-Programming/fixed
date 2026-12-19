@@ -74,6 +74,26 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
     )
 
   test(
+    "Rules S4.9.i, S4.9.j: sin, cos, exp, log, floor perform nothing; truncations overflow; toF64, toF32 on numbers"
+  ):
+    val members = "fn a(x: f64) -> f64 = x.sin() + x.cos() + x.exp() + x.log() + x.floor()\n" +
+      "fn b(x: f32) -> f32 = x.sin().floor()\nfn c(x: F is Float) -> F = x.exp().log()\n" +
+      "fn d(x: f64) -> i64 with Overflow = x.truncateToI64()\nfn e(x: F is Float) -> u64 with Overflow = x.truncateToU64()\n" +
+      "fn f(n: u16) -> f64 = n.toF64()\nfn g(n: i64) -> f32 = n.toF32()\nfn h(x: f32) -> f64 = x.toF64()\n" +
+      "fn i(n: N is ToFloat) -> f64 = n.toF64()\n"
+    assertEquals(diags(members), Nil, "typed; only the truncations perform, Overflow")
+    val wrong = "fn w(n: u64) -> u64 = n.sin()\nfn s(x: bool) -> f64 = x.toF64()\n" +
+      "fn t(x: String) -> f64 = x.toF64()\n"
+    assertEquals(
+      typedUnit(wrong).diags.map(d => (d.code, d.message)),
+      List(
+        (DiagCode.T001, "not found: member sin of u64"),
+        (DiagCode.T001, "not found: member toF64 of bool"),
+        (DiagCode.T001, "not found: member toF64 of String")
+      )
+    )
+
+  test(
     "Rule S4.9.h (E19, A): a program's type that satisfies Float writes the three; a member of its own named so is E067"
   ):
     val fx =
@@ -82,10 +102,17 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
         "    fn isNaN -> bool = self.v.isNaN()\n    fn ordered -> is Optional of (Ordered of Fx) = Optional.none\n"
     assertEquals(
       typedUnit(fx).diags.map(d => (d.code, d.message)),
-      List((DiagCode.T010, "Fx does not satisfy Float: missing pi, abs, sqrt"))
+      List((
+        DiagCode.T010,
+        "Fx does not satisfy Float: missing pi, abs, cos, exp, floor, log, sin, sqrt, truncateToI64, truncateToU64"
+      ))
     )
     val eight = fx + "    fn sqrt -> Fx = Fx.Fx(self.v.sqrt())\n    fn abs -> Fx = Fx.Fx(self.v.abs())\n" +
-      "    Self.fn pi -> Fx = Fx.Fx(f64.pi)\n"
+      "    Self.fn pi -> Fx = Fx.Fx(f64.pi)\n    fn sin -> Fx = Fx.Fx(self.v.sin())\n" +
+      "    fn cos -> Fx = Fx.Fx(self.v.cos())\n    fn exp -> Fx = Fx.Fx(self.v.exp())\n" +
+      "    fn log -> Fx = Fx.Fx(self.v.log())\n    fn floor -> Fx = Fx.Fx(self.v.floor())\n" +
+      "    fn truncateToI64 -> i64 with Overflow = self.v.truncateToI64()\n" +
+      "    fn truncateToU64 -> u64 with Overflow = self.v.truncateToU64()\n"
     assertEquals(diags(eight), Nil, "modes/float_own runs it")
     val mag =
       "cap Mag:\n    fn abs -> Self\nf64 satisfies Mag:\n    fn abs -> f64 = if self < 0.0: -self else: self\n" +

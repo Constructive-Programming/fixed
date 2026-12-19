@@ -257,13 +257,13 @@ object Declarations:
     * (`spec/stdlib.md` §4): `Show`, `Clone` and `StrictPartialOrd` for all of them, `Eq`, `PartialOrd`,
     * `Ord` and `Substitutive` for all but `f32` and `f64` (§4.9), `Numeric` for the numeric types, `Parseable` for
     * them too, `Concat` for `String`, `Boolean` for `bool`, `Limits` for the integer types, `Float` for `f32` and
-    * `f64`.
+    * `f64`, `ToFloat` for the numeric types.
     */
   private def provided(t: String, cap: String): Boolean =
     cap match
       case "Show" | "Clone" | "StrictPartialOrd"        => true
       case "Eq" | "PartialOrd" | "Ord" | "Substitutive" => t != "f32" && t != "f64"
-      case "Numeric" | "Parseable"                      => !Set("String", "Bytes", "bool", "char")(t)
+      case "Numeric" | "Parseable" | "ToFloat"          => !Set("String", "Bytes", "bool", "char")(t)
       case "Concat"                                     => t == "String"
       case "Sequencing"                                 => t == "Bytes"
       case "Boolean"                                    => t == "bool"

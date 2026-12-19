@@ -106,9 +106,11 @@ class WasmSuite extends munit.FunSuite:
     val src = SourceFile.fromPath(s"$path.fixed")
     assertEquals(sameAsNative(src, mode), Files.readString(Path.of(s"$path.expected")), s"$name: native")
 
-  test("f64.parse and f32.parse, trim and trimAscii give on wasm32 what they give natively"):
+  test(
+    "f64.parse and f32.parse, trim and trimAscii, float maths and conversions give on wasm32 what they give natively"
+  ):
     needTools()
-    for name <- List("parse_float", "trim_text") do modes(name, Mode.Default)
+    for name <- List("parse_float", "trim_text", "float_transcendental", "numeric_convert") do modes(name, Mode.Default)
 
   test("a parameterised immediate in baseline versions, and a guarded reuse, on wasm32 as natively (--no-specialise)"):
     needTools()

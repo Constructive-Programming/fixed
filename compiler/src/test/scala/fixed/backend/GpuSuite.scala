@@ -127,6 +127,16 @@ class GpuSuite extends munit.FunSuite:
       case Left(d)  => assertEquals(d.message, "the amdgcn device runtime does not define `fx_nope`")
       case Right(_) => fail("expected a refusal")
 
+  test("an f64 sin, cos, exp or log is refused for amdgcn with B004, before any tool; f32 ones and floor are not"):
+    val tools = Gpu.Tools(Some("gfx1151"), Some("/nonexistent/clang++"), Some("/nonexistent/hipcc"))
+    val code =
+      ir(SourceFile.fromString("t.fixed", "fn main() -> f64 =\n    let h = 0.5 is f64\n    h.floor() + h.cos()\n"))
+    Gpu.ship(code, dir.resolve("cos.gpu"), tools) match
+      case Left(d) =>
+        assertEquals(d.message, "the amdgcn target does not build `cos` of an `f64` (the device library is not linked)")
+      case Right(_) => fail("expected a refusal")
+    assertEquals(Gpu.unsupported("call float @llvm.sin.f32(float %x)\ncall double @llvm.floor.f64(double %y)"), None)
+
   test("a build for amdgcn with counters or checks is refused with B004"):
     val code = ir(SourceFile.fromPath("examples/01_basics.fixed"))
     for (checks, stats) <- List((true, false), (false, true)) do

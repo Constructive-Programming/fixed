@@ -455,9 +455,14 @@ private[backend] trait Tables extends Satisfied:
       case ("eq", _)                               => Some(binary(PrimOp.Eq, CType.Bool))
       case (name, _) if Tables.ieee.contains(name) => Some(binary(Tables.ieee(name), CType.Bool))
       case ("isNaN", _: CType.Float) => Some(of(List(self), Rhs.Prim(PrimOp.Ne, List(self, self)), CType.Bool))
-      case ("sqrt", _: CType.Float)  => Some(of(List(self), Rhs.Prim(PrimOp.Sqrt, List(self)), c))
-      case ("abs", _: CType.Float)   => Some(of(List(self), Rhs.Prim(PrimOp.Abs, List(self)), c))
-      case ("pi", _: CType.Float)    => Some(of(Nil, Rhs.Move(Atom.FloatC(Tables.pi, c)), c))
+      case (name, _: CType.Float) if Tables.floatUnary.contains(name) =>
+        Some(of(List(self), Rhs.Prim(Tables.floatUnary(name), List(self)), c))
+      case ("truncateToI64" | "truncateToU64", _: CType.Float) =>
+        val to = CType.Int(64, signed = member == "truncateToI64")
+        Some(of(List(self), located(PrimOp.Checked(PrimOp.Truncate, "", true, false), List(self)), to))
+      case ("toF64" | "toF32", _) if numeric =>
+        Some(of(List(self), Rhs.Prim(PrimOp.ToFloat, List(self)), CType.Float(if member == "toF64" then 64 else 32)))
+      case ("pi", _: CType.Float)                            => Some(of(Nil, Rhs.Move(Atom.FloatC(Tables.pi, c)), c))
       case ("lt", _) if numeric || t == "char"               => Some(binary(PrimOp.Lt, CType.Bool))
       case ("le", _) if numeric || t == "char"               => Some(binary(PrimOp.Le, CType.Bool))
       case ("lt" | "le", _) if t == "String" || t == "Bytes" =>
@@ -518,6 +523,28 @@ object Tables:
   private[backend] val at: Atom.Var = Atom.Var("at", CType.Position)
 
   private val arithmeticEffects = Set("Overflow", "DivideByZero")
+
+  /** `Float`'s members of one operand that are one float operation (`spec/stdlib.md` Rules S4.9.h, S4.9.i). */
+  private[backend] val floatUnary: Map[String, PrimOp] = Map(
+    "sqrt" -> PrimOp.Sqrt,
+    "abs" -> PrimOp.Abs,
+    "sin" -> PrimOp.Sin,
+    "cos" -> PrimOp.Cos,
+    "exp" -> PrimOp.Exp,
+    "log" -> PrimOp.Log,
+    "floor" -> PrimOp.Floor
+  )
+
+  /** The operation of a scalar's member of one operand in `Float` or `ToFloat`, checked at `at`: the
+    * float operations above, the conversions to a float (Rule S4.9.j) and the truncations, whose
+    * range is checked (`Overflow`).
+    */
+  private[backend] def scalarUnary(cap: String, member: String, at: String): Option[PrimOp] =
+    (cap, member) match
+      case ("Float", name) if floatUnary.contains(name) => floatUnary.get(name)
+      case ("Float", "truncateToI64" | "truncateToU64") => Some(PrimOp.Checked(PrimOp.Truncate, at, true, false))
+      case ("ToFloat", "toF64" | "toF32")               => Some(PrimOp.ToFloat)
+      case _                                            => None
 
   /** `Float`'s comparisons: the IEEE ones, `fcmp oeq`, `olt`, `ole` (`spec/stdlib.md` Rule S4.9.f). */
   private[backend] val ieee = Map("ieeeEq" -> PrimOp.Eq, "ieeeLt" -> PrimOp.Lt, "ieeeLe" -> PrimOp.Le)

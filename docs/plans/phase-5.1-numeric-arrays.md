@@ -1,6 +1,6 @@
 # Phase 5.1 — Numeric arrays, binary input and float maths
 
-**Status:** planned (2026-12-19), reviewed the same day (coherence, feasibility, scope, adversarial and over-engineering passes; §9). No slice built.
+**Status:** S1 built (2026-12-19); S2–S5 planned. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9).
 **Parent:** `docs/plans/implementation-plan.md`, Phase 5 (Standard Library)
 **Spec:** `spec/stdlib.md` §3.7 (`Bytes`), §4.9 (`Numeric`, `Float`), §4.12 (cost contracts); `spec/type_system.md` §6.6 (the contiguous array as a candidate); `spec/effects.md` §3.6 (abortive effects and their handlers); `spec/compilation_model.md` Rule CM3.3 (cells describe themselves); `spec/memory_management.md` Rule PR3.1 (cell layout)
 **Driver:** medical imaging workloads (X-ray and CT reconstruction) as tests of the performance and usefulness of Fixed programs, and what the stdlib lacks to run them (research of 2026-12-19).
@@ -67,15 +67,13 @@ pub cap Updating extends RandomAccess:
     Self.fn tabulate(size: u64, f: u64 -> Part) -> Self
     fn set(index: u64, value: Part) -> Self with OutOfBounds
 
-pub fn upto(n: u64) -> List of u64 =
-    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
 ```
 
 - **Implicit `Part`, `u64` index.** `Folding`, `Functor` and `Sequencing` leave `Part` implicit, so `is RandomAccess of f32` has one argument. Representation selection fills a candidate's parameters from the rightmost arguments of a bound (`Representation.scala`, `at`). With `of (Part, Index)` it would pick `Array of u64` for `RandomAccess of (f32, u64)`. Every buffer is indexed by `u64`. This changes the form `spec/type_system.md` §6.6 writes, `RandomAccess of (T, u64)`.
 - **`size` in `RandomAccess`.** Indexing without a size cannot be checked. A separate `Sized` bound would add a second bound with explicit arguments, which the stand-in selection resolves by order.
 - **`get` is a prelude body over `at`,** as `checkedAdd` is over `arithmeticOrNone`. The compiler provides only `at`.
 - **Two capabilities, not one.** Read-only code asks for `RandomAccess` and receives a buffer it cannot change. A function that writes asks for `Updating`.
-- **`upto` moves into the prelude:** about twenty test programs write the same body.
+- **`upto` stays in each program for now.** 41 programs declare it, and a prelude one would make each warn `W060` (S1 row).
 
 Cost contracts join §4.12 (`n` is `size`): `size` and `at` take `O(1)` steps and construct 0. `set` held alone takes `O(1)` steps and constructs 0. `set` on a shared buffer takes `O(n)` steps and constructs one cell, the copy. `tabulate` takes `O(n · steps(f))` steps and constructs one cell.
 
@@ -143,7 +141,7 @@ Each slice ships its spec text, plan row, site page and tests in one change (`CL
 
 | Slice | Content | Done when |
 |---|---|---|
-| **S1** | Conversions (§4.3); `sin`, `cos`, `exp`, `log`, `floor` in `Float`; prelude `upto` | `modes/float_transcendental` and `modes/numeric_convert` pass; `FloatsSuite` pins the refusals (`T001` on an integer, `T010` for a program's `satisfies Float` without them); the IR builds for native and `wasm32`, and `amdgcn`'s behaviour is specified; programs that declared `upto` use the prelude's |
+| **S1** (built) | Conversions (§4.3); `sin`, `cos`, `exp`, `log`, `floor` in `Float` | Done: `spec/stdlib.md` Rules S4.9.i, S4.9.j. `modes/float_transcendental` and `modes/numeric_convert` pass in both modes; `FloatsSuite` pins `T001` on an integer, `bool` and `String` and the `T010` list of a program's `satisfies Float`; `modes/float_own` writes all fifteen members. `llc` builds the IR for `wasm32` (`WasmSuite` compares outputs where a WASI sysroot is present); for `amdgcn`, `f32` forms select device instructions and `f64` `sin`, `cos`, `exp`, `log` are `B004` (`GpuSuite`, D4). The prelude's `upto` is deferred: it would make 41 programs that declare their own warn `W060`, and moving it needs a check that fusion still sees through a prelude builder |
 | **S2** | `OutOfBounds`, `boundsOrNone`; `RandomAccess`, `Updating`; built-in `Array` of scalar elements; `fx_panic_bounds` | `modes/array_basic` (`tabulate`, `at`, `get`, `set`, `size`, through a bound and directly); `--stats` shows `set` in place on an exclusive buffer and one copy on a shared one; an index out of range aborts with index and size; `Array of String` is `B005`; `--explain-memory` lists the array layout; the full suite and the examples' golden output unchanged |
 | **S3** | `Bytes`, `Console.readBytes`, `u16Le`, `f32Le` | `modes/bytes_read` reads binary standard input (the harness's `.input` file) |
 | **S4** | `bench/imaging/`, three programs with C twins (§6), run by `run.sh`; baseline `docs/baselines/imaging-<date>.md` | each prints the same result as its C twin within its pinned tolerance in both modes; `--stats` shows no array copy in any kernel; the baseline records wall, RSS, instructions, reuses, and the bounds tests left in the hot loops |

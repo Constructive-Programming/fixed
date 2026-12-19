@@ -212,7 +212,10 @@ cap Numeric:
 // The IEEE 754 comparisons of `f32` and `f64` (spec/stdlib.md Rule S4.9.f): members without laws,
 // since a float has no `Eq` and no order (owner's decision of 2026-11-27, "Equality", item 8); and
 // the square root, the absolute value and pi, as IEEE 754 gives them (Rule S4.9.h): `sqrt` of a
-// negative number is NaN, `abs` clears the sign bit. The compiler provides them on the float types.
+// negative number is NaN, `abs` clears the sign bit; the sine, cosine, exponential, natural
+// logarithm and floor, as the C maths library gives them (Rule S4.9.i); and the truncations toward
+// zero to an `i64` or a `u64`, which overflow on NaN and out of range (Rule S4.9.j). The compiler
+// provides them on the float types.
 cap Float:
     fn ieeeEq(other: Self) -> bool
     fn ieeeLt(other: Self) -> bool
@@ -222,6 +225,20 @@ cap Float:
     fn sqrt -> Self
     fn abs -> Self
     Self.fn pi -> Self
+    fn sin -> Self
+    fn cos -> Self
+    fn exp -> Self
+    fn log -> Self
+    fn floor -> Self
+    fn truncateToI64 -> i64 with Overflow
+    fn truncateToU64 -> u64 with Overflow
+
+// A number as a float, the nearest value of the float type (spec/stdlib.md Rule S4.9.j): exact for
+// every integer that fits its significand, and for an `f32` as an `f64`. The compiler provides it
+// on the numeric types.
+cap ToFloat:
+    fn toF64 -> f64
+    fn toF32 -> f32
 
 // The subset of a float type that has `Eq` and `Ord` (spec/stdlib.md Rule S4.9.g): no NaN, no
 // negative zero; the infinities stay. `x.ordered()` is the one way in; arithmetic is on `value`, a
@@ -560,6 +577,16 @@ u8 satisfies Limits
 u16 satisfies Limits
 u32 satisfies Limits
 u64 satisfies Limits
+i8 satisfies ToFloat
+i16 satisfies ToFloat
+i32 satisfies ToFloat
+i64 satisfies ToFloat
+u8 satisfies ToFloat
+u16 satisfies ToFloat
+u32 satisfies ToFloat
+u64 satisfies ToFloat
+f32 satisfies ToFloat
+f64 satisfies ToFloat
 i8 satisfies Parseable
 i16 satisfies Parseable
 i32 satisfies Parseable

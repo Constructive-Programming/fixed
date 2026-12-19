@@ -1,0 +1,47 @@
+// The sine, cosine, exponential, natural logarithm and floor of a float (spec/stdlib.md Rule
+// S4.9.i), as the C maths library gives them. Exact values where the function has one; elsewhere
+// a distance from the correctly rounded value, so that a maths library that rounds the last place
+// differently prints the same. Directly on `f64` and `f32`, and through a bound of `Float`, whose
+// members a table serves where the code is not specialised.
+use std.io.Console
+
+fn near(x: f64, want: f64) -> bool = (x - want).abs() < 0.000000000000001
+
+fn nearS(x: f32, want: f32) -> bool = (x - want).abs() < 0.000001
+
+fn wave(x: F is Float + Numeric) -> F with Overflow = x.sin() * x.sin() + x.cos() * x.cos()
+
+fn roundTrip(x: F is Float) -> F = x.exp().log()
+
+fn down(x: F is Float) -> F = x.floor()
+
+fn main() -> () with Console + Overflow =
+    let zero = 0.0 is f64
+    let one = 1.0 is f64
+    let half = 0.5 is f64
+    Console.printLine(zero.sin().show())
+    Console.printLine(zero.cos().show())
+    Console.printLine(zero.exp().show())
+    Console.printLine(one.log().show())
+    Console.printLine(zero.log().show())
+    Console.printLine((zero - one).log().isNaN().show())
+    Console.printLine(near(half.sin(), 0.479425538604203).show())
+    Console.printLine(near(half.cos(), 0.8775825618903728).show())
+    Console.printLine(near(one.exp(), 2.718281828459045).show())
+    Console.printLine(near((2.0 is f64).log(), 0.6931471805599453).show())
+    Console.printLine(near((f64.pi / 2.0).sin(), 1.0).show())
+    Console.printLine((2.5 is f64).floor().show())
+    Console.printLine((-2.5 is f64).floor().show())
+    Console.printLine((-0.0 is f64).floor().show())
+    Console.printLine((7.0 is f64).floor().show())
+    let halfS = 0.5 is f32
+    Console.printLine(nearS(halfS.sin(), 0.47942555).show())
+    Console.printLine(nearS(halfS.cos(), 0.87758255).show())
+    Console.printLine(nearS(halfS.exp(), 1.6487212).show())
+    Console.printLine(nearS(halfS.log(), -0.6931472).show())
+    Console.printLine((-1.25 is f32).floor().show())
+    Console.printLine(near(wave(1.25 is f64), 1.0).show())
+    Console.printLine(nearS(wave(1.25 is f32), 1.0).show())
+    Console.printLine(near(roundTrip(3.0 is f64), 3.0).show())
+    Console.printLine(down(9.75 is f64).show())
+    Console.printLine(down(-9.75 is f32).show())

@@ -49,15 +49,22 @@ object Gpu:
   /** What the device runtime defines for the program, the decimals it includes among it. */
   lazy val runtime: Set[String] = exports(Backend.runtimeText("fixed_rt_gpu.cpp"))
 
-  /** Why `ir` cannot run on the device: the first runtime name it uses, in order, that the device
-    * runtime lacks. A user function (`fx_u_`) and a static table (`fx_t_`) are the program's own.
+  /** Why `ir` cannot run on the device: an `f64` `sin`, `cos`, `exp` or `log`, which the backend
+    * selects only through the device library, not linked (`spec/stdlib.md` Rule S4.9.i); or the
+    * first runtime name it uses, in order, that the device runtime lacks. A user function (`fx_u_`)
+    * and a static table (`fx_t_`) are the program's own.
     */
   def unsupported(ir: String): Option[String] =
-    "@(fx_\\w+)".r
-      .findAllMatchIn(ir)
-      .map(_.group(1))
-      .find(n => !n.startsWith("fx_u_") && !n.startsWith("fx_t_") && !runtime(n))
-      .map(n => s"the amdgcn device runtime does not define `$n`")
+    "@llvm\\.(sin|cos|exp|log)\\.f64\\b".r
+      .findFirstMatchIn(ir)
+      .map(m => s"the amdgcn target does not build `${m.group(1)}` of an `f64` (the device library is not linked)")
+      .orElse(
+        "@(fx_\\w+)".r
+          .findAllMatchIn(ir)
+          .map(_.group(1))
+          .find(n => !n.startsWith("fx_u_") && !n.startsWith("fx_t_") && !runtime(n))
+          .map(n => s"the amdgcn device runtime does not define `$n`")
+      )
 
   /** The ISA of the first GPU `rocminfo` reports within 30 s, if it reports one. */
   def detectArch: Option[String] =
