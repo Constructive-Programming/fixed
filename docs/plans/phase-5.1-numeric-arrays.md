@@ -1,8 +1,8 @@
 # Phase 5.1 — Numeric arrays, binary input and float maths
 
-**Status:** S1 built (2026-12-19); S2–S5 planned. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9).
+**Status:** S1 built (2026-12-19); S2–S5 planned. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
 **Parent:** `docs/plans/implementation-plan.md`, Phase 5 (Standard Library)
-**Spec:** `spec/stdlib.md` §3.7 (`Bytes`), §4.9 (`Numeric`, `Float`), §4.12 (cost contracts); `spec/type_system.md` §6.6 (the contiguous array as a candidate); `spec/effects.md` §3.6 (abortive effects and their handlers); `spec/compilation_model.md` Rule CM3.3 (cells describe themselves); `spec/memory_management.md` Rule PR3.1 (cell layout)
+**Spec:** `spec/stdlib.md` §3.7 (`Bytes`), §4.9 (`Numeric`, `Float`), §4.12 (cost contracts), Rule S4.16 (`DenseIndexed`); `spec/cost.md` Rule CT4.1 (cost props); `spec/type_system.md` §6.6 (the contiguous array as a candidate); `spec/effects.md` §3.6 (abortive effects and their handlers); `spec/compilation_model.md` Rule CM3.3 (cells describe themselves); `spec/memory_management.md` Rule PR3.1 (cell layout)
 **Driver:** medical imaging workloads (X-ray and CT reconstruction) as tests of the performance and usefulness of Fixed programs, and what the stdlib lacks to run them (research of 2026-12-19).
 
 ## 1. Goal
@@ -11,19 +11,19 @@ A Fixed program can read a radiograph or a sinogram from standard input, hold it
 
 The library grows by the language's rules, not around them:
 
-1. **Capabilities, not data.** A program asks for `is RandomAccess of f32`. The compiler picks the contiguous array, the one candidate that declares the capability. A program has no reason to name the array type.
+1. **Capabilities, not data.** A program asks for `is RandomAccess of (f32, u64)`. The compiler picks the contiguous array, the one candidate that declares the capability. A program has no reason to name the array type.
 2. **In place by ownership (FBIP).** `set` returns `Self`. It writes in place when the buffer is held alone, and copies once after a failed `rc == 1` test. No mutable type and no effect for mutation.
 3. **Failures are effects.** An index outside the buffer is the abortive effect `OutOfBounds`, built like `Overflow` (`spec/effects.md` §3.6). The ways out are the same: a handler turns it into an `Optional`, or `main` aborts with the index and the size. A later slice lets the prover remove the test (S5). Nothing is clamped or wrapped silently.
 4. **Cells describe themselves.** An array cell records the width of its elements. `drop` needs no type information (Rule CM3.3).
 5. **Members, not free functions.** Float maths joins `Float` as `sqrt` did (Rule S4.9.h). Conversions are members of the numeric types. Little-endian readers are members of `Bytes`.
+6. **Build on what is there.** `Indexed of (Index, Value)` is lookup, `DenseIndexed of (A, I)` adds `size` and the law that every position below it is present (Rule S4.16). This phase adds a cost law, writing and one built-in type, not a second lookup capability.
 
 ## 2. Non-goals
 
 Each is deferred with the condition that brings it back.
 
 - **Arrays of counted references, and elements wider than 8 bytes.** Imaging arrays hold `u8`, `u16`, `f32` or `f64`. `Array of A` with `A` a counted reference, or wider than 8 bytes, is `B005` in this phase. Comes back when a program needs an array of strings or of records. It then needs an array branch in every runtime drop and reuse path (`fixed_rt.c`: `free_cell`, `drop_children_but`, `reclaim_but`, `fx_reuse*`), all of which read only the `refs` bitmap today.
-- **`Folding`, `Functor`, `Sequencing`, `Sized`, `Empty`, `Eq`, `Show`, `Clone` on the array.** No benchmark needs them: loops are `upto(a.size()).fold(…)`, and results leave as numbers. They come back when a program needs them. That work must also say how a type that satisfies `Folding` without declaring it stays out of the candidates for `is Folding`, so `List` remains its representation. `spec/type_system.md` §6.6 lists all of them for the contiguous array; this phase builds part of that row and says so.
-- **`Decode`, `String.fromUtf8`, `readLine` on `readBytes`.** These are text work (plan, item 28) and stay in that item.
+- **`Folding`, `Functor`, `Sequencing`, `Empty`, `Eq`, `Show`, `Clone` on the array.** (`Sized` comes through `DenseIndexed`.) No benchmark needs them: loops are `upto(a.size()).fold(…)`, and results leave as numbers. They come back when a program needs them. That work must also say how a type that satisfies `Folding` without declaring it stays out of the candidates for `is Folding`, so `List` remains its representation. `spec/type_system.md` §6.6 lists all of them for the contiguous array; this phase builds part of that row and says so.
 - **Writing files and binary output.** Results leave as text (`printLine`). Comes back when a program must emit an image.
 - **`FileSystem` reads.** Standard input covers one input per program. Comes back with the first program that needs two inputs, among them the real-data benchmark (§6).
 - **A 2D or 3D image type.** A program declares its own `data Image(width: u64, pixels: is RandomAccess of f32)`. Comes back when two programs need the same shape.
@@ -34,12 +34,14 @@ Each is deferred with the condition that brings it back.
 | Needed | State at `b0dc7bf` |
 |---|---|
 | Contiguous array | Specified as a candidate (`spec/type_system.md` §6.6 table; plan, "LLVM IR representation mapping": `{len, cap, data}`). Not built. A list literal is a linked list |
-| `Bytes`, `Console.readBytes` | Specified and confirmed by the owner (Rules S3.7, S3.7.a). Not built (plan, item 28) |
+| Lookup by position | `Indexed of (Index, Value)` with `get -> is Optional of Value` (`type Map = Indexed`); `DenseIndexed of (A, I is DenseIndex)` extends it and `Sized of (A, I)` with law `validIndex` (Rule S4.16). No prelude type satisfies either; `modes/dense_indexed` writes its own |
+| `Bytes`, `Console.readBytes`, `Decode` | Built: a built-in data type beside `String` on the same cell (`fx_string`: header, `len`, bytes at offset 24); `Sequencing of u8`, `Eq`, `Ord`, `Clone`, `Substitutive`; `readBytes` reads all of standard input; `readLine` is `readBytes` then `fromUtf8` with `Decode` |
+| Representation selection | Fills a candidate's parameters from the rightmost arguments of a bound (`Representation.scala`, `at`): `Array of A` for `RandomAccess of (f32, u64)` would be `Array of u64`. `Bytes` gives way to any other candidate (the `fallback` set) |
 | Float maths | `sqrt`, `abs` and `pi` (Rule S4.9.h): PrimOps `Sqrt` and `Abs`, LLVM intrinsics |
 | Integer to float, float to integer | None. `Numeric.fromI64` gives a float from an `i64` literal's value. There is no `toF64` of `u64` (plan, "Examples": `07`, `10`), and no `floor` or truncation |
 | Counted loops | Each benchmark writes its own `fn upto(n: u64) -> List of u64` through `List.unfold`. Fusion removes the list, and a fold's step may perform effects (`backend/Fusion.scala`, condition 3: only the unfold step and `map` functions need an empty row) |
 | Maths library | Linked on every target, `wasm32` included (`backend/Backend.scala`, `-lm`) |
-| Cost props (`spec/cost.md` §3) | Not built: `prop getSteps: steps(get) <= O(1)` in a capability is `T001` (`not found: steps`, `not found: O`) |
+| Cost props (`spec/cost.md` Rule CT4.1) | In the grammar (`AsymptoticCost`, `CostTerm`), not in the parser: `prop getSteps: steps(get) is O(1)` is `P014` at the `(` after `O` |
 | Measurement | `bench/runtime/run.sh`: wall time, peak RSS, perf instructions and cycles, Perceus counts (`--stats`), a C twin per program; both built with `clang -O2` |
 
 ## 4. Design
@@ -50,44 +52,44 @@ Choices marked **(D*n*)** wait on the owner (§7). Until decided, the recommenda
 
 ```fixed
 pub effect OutOfBounds:
-    fn outOfBounds(index: u64, size: u64) -> !
+    fn outOfBounds -> !
 
 pub fn boundsOrNone(body: () -> A with OutOfBounds + E) -> is Optional of A with E =
     handle body():
-        OutOfBounds.outOfBounds(_, _) => Optional.none
+        OutOfBounds.outOfBounds() => Optional.none
         return(v) => Optional.some(v)
 
-// Access by position; `Part` is implicit, as in `Folding` and `Sequencing`.            (D1)
-pub cap Indexed:
-    fn size -> u64
-    fn at(index: u64) -> Part with OutOfBounds
-    fn get(index: u64) -> is Optional of Part = boundsOrNone(() -> self.at(index))
+// Added to Rule S4.16's capability: a present value or an abort, never a silent default.   (D6)
+cap DenseIndexed of (A, I is DenseIndex) extends Indexed of (I, A) + Sized of (A, I):
+    prop validIndex: ...                                   // unchanged
+    fn at(index: I) -> A with OutOfBounds = self.get(index).fold((v) -> v, () -> OutOfBounds.outOfBounds())
 
-// A tag and a law over `Indexed`: access takes constant time (spec/cost.md §3).        (D1)
-pub cap RandomAccess extends Indexed:
-    prop getSteps: steps(get) <= O(1)
+// A tag and a law over dense lookup: `get` takes constant time (Rule CT4.1).             (D1)
+pub cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I):
+    prop getSteps: steps(get) is O(1)
 
-// Building and replacing by position.                                                  (D2)
-pub cap Updating extends Indexed:
-    Self.fn tabulate(size: u64, f: u64 -> Part) -> Self
-    fn set(index: u64, value: Part) -> Self with OutOfBounds
-
+// Building and replacing by position.                                                   (D2)
+pub cap Updating of (A, I is DenseIndex) extends DenseIndexed of (A, I):
+    Self.fn tabulate(size: I, f: I -> A) -> Self
+    fn set(index: I, value: A) -> Self with OutOfBounds
 ```
 
-- **`RandomAccess` is a tag and a law, not the operations (owner, 2026-12-19).** The operations live in `Indexed`. `RandomAccess` adds no member: it states that `get` takes constant time, the cost prop `spec/cost.md` §3 already writes for it. A linked list could satisfy `Indexed` with `get` in `O(n)`, and never `RandomAccess`, so a bound of `RandomAccess` excludes it by its contract (`spec/cost.md` §8.1), not by its members. Kernels ask for `is RandomAccess of f32`; code that only needs positions asks for `is Indexed of f32`.
-- **Implicit `Part`, `u64` index.** `Folding`, `Functor` and `Sequencing` leave `Part` implicit, so `is Indexed of f32` has one argument. Representation selection fills a candidate's parameters from the rightmost arguments of a bound (`Representation.scala`, `at`). With `of (Part, Index)` it would pick `Array of u64` for `RandomAccess of (f32, u64)`. Every buffer is indexed by `u64`. This changes the form `spec/type_system.md` §6.6 and `spec/cost.md` §3 write, `RandomAccess of (T, u64)` with `get` as its member: S2 updates both.
-- **`size` in `Indexed`.** Indexing without a size cannot be checked. A separate `Sized` bound would add a second bound with explicit arguments, which the stand-in selection resolves by order.
-- **`get` is a prelude body over `at`,** as `checkedAdd` is over `arithmeticOrNone`. The compiler provides only `at`.
-- **Reading apart from writing.** Read-only code asks for `Indexed` or `RandomAccess` and receives a buffer it cannot change. A function that writes asks for `Updating` too (`is RandomAccess + Updating of f32`).
+- **`RandomAccess` is a tag and a law (owner, 2026-12-19).** It adds no member. Lookup is `Indexed`'s `get`, size and presence are `DenseIndexed`'s; `RandomAccess` states that `get` takes constant time, the cost prop `spec/cost.md` §4.1 writes for it. A linked list could satisfy `DenseIndexed` with `get` in `O(n)` and never `RandomAccess`, so the bound excludes it by its contract (`spec/cost.md` §8.1), not by its members. Kernels ask for `is RandomAccess of (f32, u64)`; code that only needs positions asks for `is DenseIndexed of (f32, u64)`.
+- **Over `DenseIndexed`, not bare `Indexed`.** Constant time means something only for positions, and a kernel needs the size to loop. `DenseIndexed` already pairs the two with one index type `I` and the presence law that S5's prover uses (`spec/properties.md` §9.2 cites `validIndex` for exactly this).
+- **`at` aborts where `get` gives `none`.** A kernel that writes `a.get(i).fold((v) -> v, () -> 0.0)` hides a wrong index behind a zero. `at` turns the absent branch into the abortive `OutOfBounds`, built like `Overflow` (`spec/effects.md` §3.6): `boundsOrNone` handles it, and at `main` it aborts. The array's provided `at` reports the index and the size in that message; the operation carries no payload, because `I` is generic. With `validIndex` and a range premise, S5 removes the test. `unreachable` would also abort but cannot be handled.
+- **Explicit arguments, Part first.** `RandomAccess of (A, I)` follows `DenseIndexed of (A, I)`, as `spec/cost.md` §4.1 already writes it. The index is any `DenseIndex`; every buffer here uses `u64`. Selection must then bind `Array`'s `A` from the satisfaction `Array satisfies RandomAccess of (A, u64)`, not by right alignment (§4.2).
+- **Reading apart from writing.** Read-only code asks for `RandomAccess` and receives a buffer it cannot change. A function that writes asks for `Updating` too (`is RandomAccess of (f32, u64) + Updating of (f32, u64)`).
 - **`upto` stays in each program for now.** 41 programs declare it, and a prelude one would make each warn `W060` (S1 row).
 
-Cost contracts join §4.12 (`n` is `size`): `RandomAccess`'s `get` takes `O(1)` steps, as the table already states; `Indexed` states none of its own. `set` held alone takes `O(1)` steps and constructs 0. `set` on a shared buffer takes `O(n)` steps and constructs one cell, the copy. `tabulate` takes `O(n · steps(f))` steps and constructs one cell.
+Cost contracts join §4.12 (`n` is `size`): `RandomAccess`'s `get` takes `O(1)` steps, as the table already states; `DenseIndexed` states none. `set` held alone takes `O(1)` steps and constructs 0. `set` on a shared buffer takes `O(n)` steps and constructs one cell, the copy. `tabulate` takes `O(n · steps(f))` steps and constructs one cell.
 
 ### 4.2 The built-in array
 
-The Namer gets a built-in data type `Array of A`, the second after `String`. Unlike `String` it has a type parameter. In the prelude, `Array satisfies RandomAccess` and `Array satisfies Updating` (and through them `Indexed`), members provided by the compiler, whose `get` meets the law. These are its only satisfactions, so it is the only candidate for those bounds and competes for no other.
+The Namer gets a built-in data type `Array of A`, the third after `String` and `Bytes`, and the first with a type parameter. In the prelude, `Array satisfies RandomAccess of (A, u64)` and `Array satisfies Updating of (A, u64)` (and through them `DenseIndexed`, `Indexed`, `Sized`), members provided by the compiler, whose `get` meets the law. These are its only satisfactions, so it competes for no other bound.
 
-S2 replaces each name check for `"String"` that the array also needs with one predicate for built-in data types. Today about ten sites name it: `Cardinality` (no variants would make the type uninhabited), `Patterns`, `Declarations` (`provided`, `undefined`), `Satisfied`, `Tables`, `Premises`, `Replacements`. A built-in data type derives nothing from its (absent) fields.
+S2 replaces each name check for `"String" || "Bytes"` that the array also needs with one predicate for built-in data types. Today about twelve sites name them: `Cardinality` (no variants would make the type uninhabited), `Patterns`, `Declarations` (`provided`, `undefined`), `Satisfied`, `Tables`, `Premises`, `Replacements`, `LinearCheck`. A built-in data type derives nothing from its (absent) fields.
+
+**Selection binds by the satisfaction.** `Representation.at` takes a candidate's arguments from the rightmost arguments of the first bound. S2 binds them instead by matching the bound's arguments against the arguments the candidate's satisfaction declares (`Array satisfies RandomAccess of (A, u64)` against `RandomAccess of (f32, u64)` gives `A = f32`), and keeps right alignment for a satisfaction that declares none. `Decoded satisfies Result of (DecodeError, A)` and `Parsed` select as before, since their parameter is already last.
 
 Runtime cell (`fixed_rt.c`), replacing the `{len, cap, data}` row of the representation mapping (an array is never resized, so it needs no capacity and keeps its data inline):
 
@@ -131,15 +133,14 @@ Unlike `sqrt`, these four are calls into the maths library on native and `wasm32
 
 ### 4.4 `Bytes`
 
-`Bytes` is the prelude's name for `Array of u8`, so it is the same cell with `width = 1` (D5). Its members, provided by the compiler:
+`Bytes` and `Console.readBytes` exist (§3), on the `fx_string` cell. `Bytes` stays its own built-in type (D5): it already has `Sequencing of u8`, `Eq` and `Ord`, which the array does not, and its cell holds no width. It gains `Bytes satisfies RandomAccess of (u8, u64)` (`get` and `size` read the cell, `O(1)`), and two members, provided by the compiler:
 
 ```fixed
 fn u16Le(at: u64) -> u16 with OutOfBounds   // two bytes from `at`, little-endian
 fn f32Le(at: u64) -> f32 with OutOfBounds   // four bytes from `at`, little-endian IEEE 754
-Console.readBytes -> Bytes with Console     // all of standard input
 ```
 
-Raw X-ray and CT data is `u16` or `f32` little-endian. Other widths and big-endian come with a dataset that needs them. `readBytes` reads to end of input, growing its buffer with `realloc`. Rule S3.7.a also gives `Bytes` `Sequencing of u8`, `Eq` and `Ord`. This phase builds none of them (§2), and the spec's state of implementation says so; the rule is not changed.
+Raw X-ray and CT data is `u16` or `f32` little-endian. Other widths and big-endian come with a dataset that needs them. `Bytes` is in the `fallback` set of selection, so a bound of `RandomAccess of (u8, u64)` selects `Array of u8`, and a `Bytes` comes only from `readBytes` or a literal at type `Bytes`.
 
 ## 5. Slices
 
@@ -148,9 +149,9 @@ Each slice ships its spec text, plan row, site page and tests in one change (`CL
 | Slice | Content | Done when |
 |---|---|---|
 | **S1** (built) | Conversions (§4.3); `sin`, `cos`, `exp`, `log`, `floor` in `Float` | Done: `spec/stdlib.md` Rules S4.9.i, S4.9.j. `modes/float_transcendental` and `modes/numeric_convert` pass in both modes; `FloatsSuite` pins `T001` on an integer, `bool` and `String` and the `T010` list of a program's `satisfies Float`; `modes/float_own` writes all fifteen members. `llc` builds the IR for `wasm32` (`WasmSuite` compares outputs where a WASI sysroot is present); for `amdgcn`, `f32` forms select device instructions and `f64` `sin`, `cos`, `exp`, `log` are `B004` (`GpuSuite`, D4). The prelude's `upto` is deferred: it would make 41 programs that declare their own warn `W060`, and moving it needs a check that fusion still sees through a prelude builder |
-| **S2.0** | Cost props accepted, not verified: a `prop` whose left side is a cost term (`steps`, `constructs`, `releases` of a member) types, with `O`, `size`, `log` and `max` in its bound, and is recorded `open` in `props.lock`; the selector does not read it yet | `RandomAccess`'s law compiles in the prelude; a cost term on a name that is not a member of the declaration is `T001`; `PropsLockSuite` pins the `open` status |
-| **S2** | `OutOfBounds`, `boundsOrNone`; `Indexed`, `RandomAccess` (the law only), `Updating`; built-in `Array` of scalar elements; `fx_panic_bounds` | `modes/array_basic` (`tabulate`, `at`, `get`, `set`, `size`, through a bound and directly); `--stats` shows `set` in place on an exclusive buffer and one copy on a shared one; an index out of range aborts with index and size; `Array of String` is `B005`; `--explain-memory` lists the array layout; the full suite and the examples' golden output unchanged |
-| **S3** | `Bytes`, `Console.readBytes`, `u16Le`, `f32Le` | `modes/bytes_read` reads binary standard input (the harness's `.input` file) |
+| **S2.0** | Cost props parsed and accepted, not verified: `AsymptoticCost` and the numerical form of Rule CT4.1 (`steps`, `constructs`, `releases` of a member) parse and type, with `O`, `size`, `log` and `max` in the bound, and are recorded `open` in `props.lock`; the selector does not read them yet | `RandomAccess`'s law compiles in the prelude; a cost term on a name that is not a member of the declaration is `T001`; `PropsLockSuite` pins the `open` status |
+| **S2** | `OutOfBounds`, `boundsOrNone`; `at` on `DenseIndexed`; `RandomAccess` (the law only), `Updating`; selection by satisfaction arguments; built-in `Array` of scalar elements; `fx_panic_bounds` | `modes/array_basic` (`tabulate`, `at`, `get`, `set`, `size`, through a bound and directly); `--stats` shows `set` in place on an exclusive buffer and one copy on a shared one; an index out of range aborts with index and size; `Array of String` is `B005`; `--explain-memory` lists the array layout; `modes/dense_indexed` and the examples' golden output unchanged |
+| **S3** | `Bytes satisfies RandomAccess of (u8, u64)`; `u16Le`, `f32Le` | `modes/bytes_read` reads binary standard input (the harness's `.input` file) |
 | **S4** | `bench/imaging/`, three programs with C twins (§6), run by `run.sh`; baseline `docs/baselines/imaging-<date>.md` | each prints the same result as its C twin within its pinned tolerance in both modes; `--stats` shows no array copy in any kernel; the baseline records wall, RSS, instructions, reuses, and the bounds tests left in the hot loops |
 | **S5** | The prover removes `OutOfBounds` where the index is shown in range, so no test is emitted | started only if S4 shows the tests cost more than 5% wall time |
 
@@ -170,11 +171,12 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 
 ## 7. Decisions for the owner
 
-- **D1 Form of `RandomAccess`.** Decided by the owner (2026-12-19): `RandomAccess` is a tag and a law over an indexed capability, that `get` takes constant time. Open within it, recommended: the operations capability is `Indexed`, with implicit `Part`, a `u64` index and `size` (§4.1). Alternative: `Indexed of (T, u64)` with `Sized`, which needs selection to bind by the `Part` parameter instead of by right alignment.
+- **D1 Form of `RandomAccess`.** Decided by the owner (2026-12-19): `RandomAccess` is a tag and a law over indexed lookup, that `get` takes constant time. Recommended within it: `RandomAccess of (A, I) extends DenseIndexed of (A, I)` (§4.1), with selection binding by satisfaction arguments. Alternative: over bare `Indexed of (I, A)`, which has no size for a kernel's loop.
 - **D2 `set` and `tabulate` in `Updating`, apart from `Indexed`.** Recommended, so that read-only code asks for less. Alternative: one capability until a second candidate exists.
 - **D3 Conversion names.** Recommended: `toF64`, `toF32`, `truncateToI64`, `truncateToU64`. Alternative: one conversion capability, more general, with no second user yet.
 - **D4 `f64` transcendental functions on `amdgcn`.** Recommended: `B005` until the device library is linked.
-- **D5 `Bytes` is `Array of u8`.** Recommended: one cell, one set of runtime code. Alternative: a distinct type with the same representation.
+- **D5 `Bytes` beside `Array of u8`.** Recommended: keep `Bytes` its own type on the `fx_string` cell, satisfying `RandomAccess of (u8, u64)`, since it is built and has capabilities the array lacks. Alternative: make `Bytes` a name for `Array of u8` and move its satisfactions, one cell and one set of runtime code.
+- **D6 `at` on `DenseIndexed`.** Recommended: a member with a body over `get`, the only way to read a position that neither hides a wrong index nor needs a handler-less `unreachable`. Alternative: on `RandomAccess`, which would then carry an operation, or no `at`, kernels writing `get(i).fold((v) -> v, () -> unreachable)` as `modes/dense_indexed` does.
 
 ## 8. Risks
 
@@ -190,10 +192,11 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 Five passes (coherence, feasibility, scope, adversarial, over-engineering). Changes from the first draft:
 
 - Dropping `Sequencing` was justified by a contract that §4.12 does not have. The plan no longer changes Rule S3.7.a: `Bytes`'s `Sequencing`, `Eq` and `Ord` are not built yet, and the spec says so.
-- `RandomAccess of (Part, Index)` would have selected `Array of u64` (right-aligned arguments in `Representation.at`). The operations now have an implicit `Part` and a `u64` index (D1).
-- The owner corrected D1: `RandomAccess` carried the operations in the reviewed draft. It is now a tag and a law (`steps(get) <= O(1)`) over `Indexed`, which carries them.
+- `RandomAccess of (Part, Index)` would have selected `Array of u64` (right-aligned arguments in `Representation.at`). The operations then got an implicit `Part` and a `u64` index; the rebase below replaces that with selection by satisfaction arguments.
+- The owner corrected D1: `RandomAccess` carried the operations in the reviewed draft. It is now a tag and a law (`steps(get) is O(1)`) over `DenseIndexed`.
 - "Declared but not declaring" satisfactions had no mechanism (`Satisfaction.holds`, `Representation.declares`). The array now satisfies only the two new capabilities.
 - Fusion already allows effects in a fold's step. The prover slice is therefore a performance step (S5), measured first, not a precondition of fusion.
 - The cell's data was at offset 26. Now 32.
+- Rebased onto the `Indexed of (Index, Value)` / `DenseIndexed` work, `Bytes`, `readBytes` and `Decode`. The plan's own `Indexed` (implicit `Part`, `u64` index, `size`) is gone: `RandomAccess` and `Updating` extend `DenseIndexed`, `at` moves onto it (D6), selection binds by satisfaction arguments instead of the implicit `Part`, S3 shrinks to `u16Le`, `f32Le` and `Bytes`'s `RandomAccess`, and D5 keeps `Bytes` apart.
 - Cut: arrays of counted references and generic witness work (old S2b), `Decode` and `fromUtf8` (stay in item 28), `Tabulating` as a third capability, `u32Le` and `f64Le`, the array's `Show`, `Clone`, `Eq` and `Empty`, and the real-data benchmark from S4.
 - Added: `truncateToU64` (indices are `u64`), two-case cost contract of `set`, `tabulate` lowered as a loop and not through fusion, the ramp filter's algorithm fixed on both sides, a zero-copy assertion, and recorded targets.
