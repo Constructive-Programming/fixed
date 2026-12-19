@@ -1,0 +1,191 @@
+# Phase 5.1 — Numeric arrays, binary input and float maths
+
+**Status:** planned (2026-12-19), reviewed the same day (coherence, feasibility, scope, adversarial and over-engineering passes; §9). No slice built.
+**Parent:** `docs/plans/implementation-plan.md`, Phase 5 (Standard Library)
+**Spec:** `spec/stdlib.md` §3.7 (`Bytes`), §4.9 (`Numeric`, `Float`), §4.12 (cost contracts); `spec/type_system.md` §6.6 (the contiguous array as a candidate); `spec/effects.md` §3.6 (abortive effects and their handlers); `spec/compilation_model.md` Rule CM3.3 (cells describe themselves); `spec/memory_management.md` Rule PR3.1 (cell layout)
+**Driver:** medical imaging workloads (X-ray and CT reconstruction) as tests of the performance and usefulness of Fixed programs, and what the stdlib lacks to run them (research of 2026-12-19).
+
+## 1. Goal
+
+A Fixed program can read a radiograph or a sinogram from standard input, hold it in a flat buffer, transform it with float maths, and report a result that a C twin checks.
+
+The library grows by the language's rules, not around them:
+
+1. **Capabilities, not data.** A program asks for `is RandomAccess of f32`. The compiler picks the contiguous array, the one candidate that declares the capability. A program has no reason to name the array type.
+2. **In place by ownership (FBIP).** `set` returns `Self`. It writes in place when the buffer is held alone, and copies once after a failed `rc == 1` test. No mutable type and no effect for mutation.
+3. **Failures are effects.** An index outside the buffer is the abortive effect `OutOfBounds`, built like `Overflow` (`spec/effects.md` §3.6). The ways out are the same: a handler turns it into an `Optional`, or `main` aborts with the index and the size. A later slice lets the prover remove the test (S5). Nothing is clamped or wrapped silently.
+4. **Cells describe themselves.** An array cell records the width of its elements. `drop` needs no type information (Rule CM3.3).
+5. **Members, not free functions.** Float maths joins `Float` as `sqrt` did (Rule S4.9.h). Conversions are members of the numeric types. Little-endian readers are members of `Bytes`.
+
+## 2. Non-goals
+
+Each is deferred with the condition that brings it back.
+
+- **Arrays of counted references, and elements wider than 8 bytes.** Imaging arrays hold `u8`, `u16`, `f32` or `f64`. `Array of A` with `A` a counted reference, or wider than 8 bytes, is `B005` in this phase. Comes back when a program needs an array of strings or of records. It then needs an array branch in every runtime drop and reuse path (`fixed_rt.c`: `free_cell`, `drop_children_but`, `reclaim_but`, `fx_reuse*`), all of which read only the `refs` bitmap today.
+- **`Folding`, `Functor`, `Sequencing`, `Sized`, `Empty`, `Eq`, `Show`, `Clone` on the array.** No benchmark needs them: loops are `upto(a.size()).fold(…)`, and results leave as numbers. They come back when a program needs them. That work must also say how a type that satisfies `Folding` without declaring it stays out of the candidates for `is Folding`, so `List` remains its representation. `spec/type_system.md` §6.6 lists all of them for the contiguous array; this phase builds part of that row and says so.
+- **`Decode`, `String.fromUtf8`, `readLine` on `readBytes`.** These are text work (plan, item 28) and stay in that item.
+- **Writing files and binary output.** Results leave as text (`printLine`). Comes back when a program must emit an image.
+- **`FileSystem` reads.** Standard input covers one input per program. Comes back with the first program that needs two inputs, among them the real-data benchmark (§6).
+- **A 2D or 3D image type.** A program declares its own `data Image(width: u64, pixels: is RandomAccess of f32)`. Comes back when two programs need the same shape.
+- **GPU kernels, SIMD, threads, region allocation.** Come after this phase measures the CPU baseline.
+
+## 3. What exists
+
+| Needed | State at `b0dc7bf` |
+|---|---|
+| Contiguous array | Specified as a candidate (`spec/type_system.md` §6.6 table; plan, "LLVM IR representation mapping": `{len, cap, data}`). Not built. A list literal is a linked list |
+| `Bytes`, `Console.readBytes` | Specified and confirmed by the owner (Rules S3.7, S3.7.a). Not built (plan, item 28) |
+| Float maths | `sqrt`, `abs` and `pi` (Rule S4.9.h): PrimOps `Sqrt` and `Abs`, LLVM intrinsics |
+| Integer to float, float to integer | None. `Numeric.fromI64` gives a float from an `i64` literal's value. There is no `toF64` of `u64` (plan, "Examples": `07`, `10`), and no `floor` or truncation |
+| Counted loops | Each benchmark writes its own `fn upto(n: u64) -> List of u64` through `List.unfold`. Fusion removes the list, and a fold's step may perform effects (`backend/Fusion.scala`, condition 3: only the unfold step and `map` functions need an empty row) |
+| Maths library | Linked on every target, `wasm32` included (`backend/Backend.scala`, `-lm`) |
+| Measurement | `bench/runtime/run.sh`: wall time, peak RSS, perf instructions and cycles, Perceus counts (`--stats`), a C twin per program; both built with `clang -O2` |
+
+## 4. Design
+
+Choices marked **(D*n*)** wait on the owner (§7). Until decided, the recommendation is the author's choice and the spec marks it so.
+
+### 4.1 Prelude declarations
+
+```fixed
+pub effect OutOfBounds:
+    fn outOfBounds(index: u64, size: u64) -> !
+
+pub fn boundsOrNone(body: () -> A with OutOfBounds + E) -> is Optional of A with E =
+    handle body():
+        OutOfBounds.outOfBounds(_, _) => Optional.none
+        return(v) => Optional.some(v)
+
+// Read-only access by position; `Part` is implicit, as in `Folding` and `Sequencing`.   (D1)
+pub cap RandomAccess:
+    fn size -> u64
+    fn at(index: u64) -> Part with OutOfBounds
+    fn get(index: u64) -> is Optional of Part = boundsOrNone(() -> self.at(index))
+
+// Building and replacing by position.                                                  (D2)
+pub cap Updating extends RandomAccess:
+    Self.fn tabulate(size: u64, f: u64 -> Part) -> Self
+    fn set(index: u64, value: Part) -> Self with OutOfBounds
+
+pub fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+```
+
+- **Implicit `Part`, `u64` index.** `Folding`, `Functor` and `Sequencing` leave `Part` implicit, so `is RandomAccess of f32` has one argument. Representation selection fills a candidate's parameters from the rightmost arguments of a bound (`Representation.scala`, `at`). With `of (Part, Index)` it would pick `Array of u64` for `RandomAccess of (f32, u64)`. Every buffer is indexed by `u64`. This changes the form `spec/type_system.md` §6.6 writes, `RandomAccess of (T, u64)`.
+- **`size` in `RandomAccess`.** Indexing without a size cannot be checked. A separate `Sized` bound would add a second bound with explicit arguments, which the stand-in selection resolves by order.
+- **`get` is a prelude body over `at`,** as `checkedAdd` is over `arithmeticOrNone`. The compiler provides only `at`.
+- **Two capabilities, not one.** Read-only code asks for `RandomAccess` and receives a buffer it cannot change. A function that writes asks for `Updating`.
+- **`upto` moves into the prelude:** about twenty test programs write the same body.
+
+Cost contracts join §4.12 (`n` is `size`): `size` and `at` take `O(1)` steps and construct 0. `set` held alone takes `O(1)` steps and constructs 0. `set` on a shared buffer takes `O(n)` steps and constructs one cell, the copy. `tabulate` takes `O(n · steps(f))` steps and constructs one cell.
+
+### 4.2 The built-in array
+
+The Namer gets a built-in data type `Array of A`, the second after `String`. Unlike `String` it has a type parameter. In the prelude, `Array satisfies RandomAccess` and `Array satisfies Updating`, members provided by the compiler. These two are its only satisfactions, so it is the only candidate for those bounds and competes for no other.
+
+S2 replaces each name check for `"String"` that the array also needs with one predicate for built-in data types. Today about ten sites name it: `Cardinality` (no variants would make the type uninhabited), `Patterns`, `Declarations` (`provided`, `undefined`), `Satisfied`, `Tables`, `Premises`, `Replacements`. A built-in data type derives nothing from its (absent) fields.
+
+Runtime cell (`fixed_rt.c`), replacing the `{len, cap, data}` row of the representation mapping (an array is never resized, so it needs no capacity and keeps its data inline):
+
+```c
+typedef struct fx_array {
+    fx_header h;        /* refs = 0: no child to drop */
+    int64_t len;
+    int64_t width;      /* 1, 2, 4 or 8 bytes */
+    char data[];        /* offset 32: len * width bytes, packed, little-endian */
+} fx_array;
+```
+
+- **Packed and aligned.** `data` starts at offset 32, aligned for every element type and for vector loads. A 512×512 `f32` image takes 1 MiB, against 2 MiB in 8-byte slots.
+- **Width from the cell.** A clone for a known `A` loads and stores at the fixed width. A baseline version reads `width` from the cell, so it needs no witness.
+- **`set`.** It writes in place when the cell is exclusive (statically) or passes the run-time `rc == 1` test. Otherwise `fx_array_copy` copies the bytes and the write goes to the copy. `--stats` counts both outcomes as it counts other reuses.
+- **`tabulate`.** A loop the backend emits inline, calling `f` directly where it is a known closure, as `backend/Steps.scala` does for a loop's closure. Fusion is not involved.
+- **Bounds.** `at` and `set` compare `index < len`. On failure they call the effect's operation, which aborts at `main` through a new runtime entry, `fx_panic_bounds(index, size, position)`.
+
+### 4.3 Conversions and float maths
+
+Conversions, as members of the numeric types (D3):
+
+```fixed
+fn toF64 -> f64                         // every integer type and f32: exact, or the nearest
+fn toF32 -> f32                         // every integer type and f64: the nearest
+fn truncateToI64 -> i64 with Overflow   // f32, f64: toward zero; NaN and out of range overflow
+fn truncateToU64 -> u64 with Overflow   // f32, f64: toward zero; NaN, negative and out of range overflow
+```
+
+`x.floor().truncateToU64()` is the index of a sample. A negative or NaN index overflows; it is never cast silently. Integer-to-integer conversion is out of scope, because indices are already `u64`.
+
+`Float` gains required members, provided on `f32` and `f64`, IEEE 754 as the C maths library gives them. They are new PrimOps beside `Sqrt` and `Abs`:
+
+| Member | Lowering | Imaging use |
+|---|---|---|
+| `sin`, `cos` | `llvm.sin`, `llvm.cos` | back-projection angles |
+| `exp`, `log` | `llvm.exp`, `llvm.log` | Gaussian kernels, Beer–Lambert `-log(I / I0)` |
+| `floor` | `llvm.floor` | linear interpolation |
+
+Unlike `sqrt`, these four are calls into the maths library on native and `wasm32`, which the link already has. On `amdgcn` the `f64` forms need the device library: `llc` decides, and what it refuses is `B005` (D4).
+
+### 4.4 `Bytes`
+
+`Bytes` is the prelude's name for `Array of u8`, so it is the same cell with `width = 1` (D5). Its members, provided by the compiler:
+
+```fixed
+fn u16Le(at: u64) -> u16 with OutOfBounds   // two bytes from `at`, little-endian
+fn f32Le(at: u64) -> f32 with OutOfBounds   // four bytes from `at`, little-endian IEEE 754
+Console.readBytes -> Bytes with Console     // all of standard input
+```
+
+Raw X-ray and CT data is `u16` or `f32` little-endian. Other widths and big-endian come with a dataset that needs them. `readBytes` reads to end of input, growing its buffer with `realloc`. Rule S3.7.a also gives `Bytes` `Sequencing of u8`, `Eq` and `Ord`. This phase builds none of them (§2), and the spec's state of implementation says so; the rule is not changed.
+
+## 5. Slices
+
+Each slice ships its spec text, plan row, site page and tests in one change (`CLAUDE.md`). A test is `compiler/src/test/fixed/modes/<name>.fixed` with `<name>.expected`, which `EmitSuite` runs in both of its modes (`EmitHarness.modes`: the default build and `--no-specialise`), plus a ScalaTest suite for each refusal.
+
+| Slice | Content | Done when |
+|---|---|---|
+| **S1** | Conversions (§4.3); `sin`, `cos`, `exp`, `log`, `floor` in `Float`; prelude `upto` | `modes/float_transcendental` and `modes/numeric_convert` pass; `FloatsSuite` pins the refusals (`T001` on an integer, `T010` for a program's `satisfies Float` without them); the IR builds for native and `wasm32`, and `amdgcn`'s behaviour is specified; programs that declared `upto` use the prelude's |
+| **S2** | `OutOfBounds`, `boundsOrNone`; `RandomAccess`, `Updating`; built-in `Array` of scalar elements; `fx_panic_bounds` | `modes/array_basic` (`tabulate`, `at`, `get`, `set`, `size`, through a bound and directly); `--stats` shows `set` in place on an exclusive buffer and one copy on a shared one; an index out of range aborts with index and size; `Array of String` is `B005`; `--explain-memory` lists the array layout; the full suite and the examples' golden output unchanged |
+| **S3** | `Bytes`, `Console.readBytes`, `u16Le`, `f32Le` | `modes/bytes_read` reads binary standard input (the harness's `.input` file) |
+| **S4** | `bench/imaging/`, three programs with C twins (§6), run by `run.sh`; baseline `docs/baselines/imaging-<date>.md` | each prints the same result as its C twin within its pinned tolerance in both modes; `--stats` shows no array copy in any kernel; the baseline records wall, RSS, instructions, reuses, and the bounds tests left in the hot loops |
+| **S5** | The prover removes `OutOfBounds` where the index is shown in range, so no test is emitted | started only if S4 shows the tests cost more than 5% wall time |
+
+S5 needs a rule of its own, not an extension of Rule E3.6.d, which covers integer operations only. It needs `a.size()` as a term the prover ties to the length that `at` tests, and a prop that `set` keeps the size, so that a bound proved on the input carries through a fold's accumulator. Interpolated reads have no such premise. They keep their test unless guarded by an `if`.
+
+## 6. Benchmarks and validation (S4)
+
+Both sides are built as the runtime baselines are (`clang -O2`). Both go through LLVM's auto-vectoriser, so neither side gets SIMD the other lacks. Targets, recorded and not enforced: wall ≤ 2× C at the largest size, peak RSS ≤ 1.25× C.
+
+| Program | Input | Kernel | Validates by |
+|---|---|---|---|
+| `phantom_fbp` | size `n` (128, 256) on stdin | Shepp–Logan phantom built in Fixed; Radon transform by line sampling; Ram-Lak ramp filter as a spatial convolution (no FFT, both sides); back-projection with linear interpolation | the C twin's RMSE against the phantom equal within 1e-6; the RMSE below a pinned bound |
+| `filter_chain` | size `n` (512, 1024) | synthetic gradient image; Gaussian 5×5, Sobel magnitude, histogram equalisation | checksum equal to the C twin's within a pinned tolerance |
+| `beer_lambert` | `n` `u16` counts, raw on stdin (written by a seeded generator in `run.sh`) | `-log(I / I0)` per pixel, through `readBytes` and `u16Le` | sum equal to the C twin's within 1e-9 relative |
+
+**Real data follows S4.** `lodopab_fbp` runs one LoDoPaB-CT sinogram (1000 angles × 513 detectors, Zenodo DOI 10.5281/zenodo.3384092, ODC-By) and compares PSNR with its ground truth. It needs a second input, which needs `FileSystem` reads (§2), or a pinned PSNR computed offline. A script outside the repository fetches and converts the data under `/var/tmp/fixed-imaging/`; no data is committed. The walnut cone-beam data, 2DeteCT and TomoBank wait for 3D work.
+
+## 7. Decisions for the owner
+
+- **D1 Form of `RandomAccess`.** Recommended: implicit `Part`, `u64` index, `size` in the capability (§4.1). Alternative: the spec's `RandomAccess of (T, u64)` with `Sized`, which needs selection to bind by the `Part` parameter instead of by right alignment.
+- **D2 `set` and `tabulate` in `Updating`, apart from `RandomAccess`.** Recommended, so that read-only code asks for less. Alternative: one capability until a second candidate exists.
+- **D3 Conversion names.** Recommended: `toF64`, `toF32`, `truncateToI64`, `truncateToU64`. Alternative: one conversion capability, more general, with no second user yet.
+- **D4 `f64` transcendental functions on `amdgcn`.** Recommended: `B005` until the device library is linked.
+- **D5 `Bytes` is `Array of u8`.** Recommended: one cell, one set of runtime code. Alternative: a distinct type with the same representation.
+
+## 8. Risks
+
+- **Representation selection is a stand-in.** M11 is not built. A new built-in candidate could change what existing bounds select. `Array` declares only the two new capabilities, and S2 runs the whole suite and the golden output to show nothing else moved. M11's scoring may later prefer the array for other bounds, which would be its own decision.
+- **Silent sharing.** A kernel that keeps its input alive while it writes a buffer derived from it pays an `O(n)` copy per `set`. S4 asserts zero copies in every kernel under `--stats`.
+- **Bounds tests in hot loops.** Measured in S4 before S5 is built.
+- **Element types reached only through a baseline version.** The width read from the cell makes them work. They are slower than clones, and S4 shows whether imaging code reaches any.
+
+## 9. Review record (2026-12-19)
+
+Five passes (coherence, feasibility, scope, adversarial, over-engineering). Changes from the first draft:
+
+- Dropping `Sequencing` was justified by a contract that §4.12 does not have. The plan no longer changes Rule S3.7.a: `Bytes`'s `Sequencing`, `Eq` and `Ord` are not built yet, and the spec says so.
+- `RandomAccess of (Part, Index)` would have selected `Array of u64` (right-aligned arguments in `Representation.at`). The capability now has an implicit `Part` and a `u64` index (D1).
+- "Declared but not declaring" satisfactions had no mechanism (`Satisfaction.holds`, `Representation.declares`). The array now satisfies only the two new capabilities.
+- Fusion already allows effects in a fold's step. The prover slice is therefore a performance step (S5), measured first, not a precondition of fusion.
+- The cell's data was at offset 26. Now 32.
+- Cut: arrays of counted references and generic witness work (old S2b), `Decode` and `fromUtf8` (stay in item 28), `Tabulating` as a third capability, `u32Le` and `f64Le`, the array's `Show`, `Clone`, `Eq` and `Empty`, and the real-data benchmark from S4.
+- Added: `truncateToU64` (indices are `u64`), two-case cost contract of `set`, `tabulate` lowered as a loop and not through fusion, the ramp filter's algorithm fixed on both sides, a zero-copy assertion, and recorded targets.
