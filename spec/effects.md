@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.20
+**Status:** Draft v0.3.21
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-21
+
+**Changes from v0.3.20.** Rule E5.4: `OutOfBounds` (`spec/stdlib.md` Rule S4.16.b) joins the effects `main` may leave unhandled; the runtime ends the program with status 101 and the position of the operation.
 
 **Changes from v0.3.19.** Rule E3.3.a specifies borrowed inspection and clause-exit cleanup of suppressed resource payloads. Rule E8.4.a covers mixed rows with an empty remainder.
 
@@ -466,7 +468,7 @@ Multiple clauses for the same effect are permitted (one per operation of that ef
 
 ### 5.4 Top-level handling (Rule E5.4)
 
-`fn main()` may declare any `with` clause. The compiler-installed runtime provides handlers for the **stdlib effect set**: `Console`, `FileSystem`, `Clock`, `Random`, `Async`, and the arithmetic effects `Overflow` and `DivideByZero`, whose handler ends the program with the position of the operation (Rule E3.6.j), `Decode` (`spec/stdlib.md` Rule S3.7.a), which ends the program in the same way, and `Diverge`, which has no operation and needs no handler (`spec/type_system.md` Rule 7.4.h) — exact set defined by stdlib. Effects in `main`'s row that are not in the stdlib set are compile errors.
+`fn main()` may declare any `with` clause. The compiler-installed runtime provides handlers for the **stdlib effect set**: `Console`, `FileSystem`, `Clock`, `Random`, `Async`, and the arithmetic effects `Overflow` and `DivideByZero`, whose handler ends the program with the position of the operation (Rule E3.6.j), `Decode` (`spec/stdlib.md` Rule S3.7.a) and `OutOfBounds` (`spec/stdlib.md` Rule S4.16.b), which end the program in the same way, and `Diverge`, which has no operation and needs no handler (`spec/type_system.md` Rule 7.4.h) — exact set defined by stdlib. Effects in `main`'s row that are not in the stdlib set are compile errors.
 
 Other top-level entry points (test mains, library entry points) may declare different sets, configurable at the runtime.
 

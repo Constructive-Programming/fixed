@@ -4,6 +4,8 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
 
+**Changes from v0.3.14, second part.** Rules S4.16.b and S4.16.c (`docs/plans/phase-5.1-numeric-arrays.md`, slice S2; owner's agreement of 2026-12-20, D6 of that plan): `DenseIndexed` gains `at`, which aborts with the new prelude effect `OutOfBounds` where `get` gives `none`, and `boundsOrNone` handles it; the new capability `Updating` declares `tabulate` and `set`. A prelude capability may now have both props and default bodies.
+
 **Changes from v0.3.14.** Rule S4.16.a (`docs/plans/phase-5.1-numeric-arrays.md`, slice S2.0; owner's decisions of 2026-12-19, D1 of that plan, and of 2026-12-22 on cost props): the prelude declares `RandomAccess of (A, I)`, which extends `DenseIndexed of (A, I)` and adds no member. Its cost law, `steps(get) is O(1)`, waits for cost props.
 
 **Changes from v0.3.13.** Rules S4.9.i and S4.9.j (`docs/plans/phase-5.1-numeric-arrays.md`, slice S1; the names are the author's choice, decision D3 of that plan): `Float` gains `sin`, `cos`, `exp`, `log` and `floor`, with no effect, and `truncateToI64` and `truncateToU64`, which overflow on NaN and out of range; the new prelude capability `ToFloat` gives every numeric type `toF64` and `toF32`. A program's `satisfies Float` writes all fifteen members (`T010` lists the missing ones). The `amdgcn` target refuses `sin`, `cos`, `exp` and `log` of an `f64` (`B004`).
@@ -914,6 +916,29 @@ cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
 ```
 
 A satisfaction supplies `get` and `size` through `DenseIndexed`. The law is the `RandomAccess` row of §4.12, the cost prop `steps(get) is O(1)`. The prelude does not write it, because cost props are deferred to a future release (`spec/cost.md` §1; owner's decision of 2026-12-22). Until then the law is the promise of whoever writes the satisfaction: a collection whose `get` walks its elements should satisfy `DenseIndexed` and not `RandomAccess`, and nothing reports one that claims it.
+
+**Rule S4.16.b (A present value or an abort).** `DenseIndexed` has one member with a body:
+
+```fixed
+effect OutOfBounds:
+    fn outOfBounds -> !
+
+fn boundsOrNone(body: () -> A with OutOfBounds + E) -> is Optional of A with E
+
+    fn at(index: I) -> A with OutOfBounds = self.get(index).fold((v) -> v, () -> OutOfBounds.outOfBounds())
+```
+
+`at` is `get` with its absent branch as an abort, so a wrong index is never read as a default value. `OutOfBounds` is abortive and built like `Overflow` (`spec/effects.md` §3.6). `boundsOrNone` gives the result back as an `Optional`. At `main` it ends the program with status 101 and `fixed: panic: index out of bounds at` the position of the operation; for the body above that position is the prelude's. The operation carries no payload, because the index type is generic. A satisfaction may write its own `at`, which must agree with `get`. Where a range premise and `validIndex` show the index present, the prover may remove the abort (Rule P9.2).
+
+**Rule S4.16.c (Building and replacing by position).**
+
+```fixed
+cap Updating of (A, I is DenseIndex) extends DenseIndexed of (A, I):
+    Self.fn tabulate(size: I, f: I -> A) -> Self
+    fn set(index: I, value: A) -> Self with OutOfBounds
+```
+
+`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. `set(i, v)` holds `v` at `i` and is otherwise its receiver; outside `[0, size())` it aborts with `OutOfBounds`. Its costs are those of §4.12. State of the implementation: declared; no prelude type satisfies it yet.
 
 ### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`
 

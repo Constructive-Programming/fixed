@@ -33,6 +33,15 @@ fn arithmeticOrError(body: () -> A with Arithmetic + E) -> is Result of (Arithme
         DivideByZero.divideByZero() => Result.err(ArithmeticError.DividedByZero)
         return(v) => Result.ok(v)
 
+// Rule S4.16.b: a position with no value, as an abort; `boundsOrNone` gives it back as a value.
+effect OutOfBounds:
+    fn outOfBounds -> !
+
+fn boundsOrNone(body: () -> A with OutOfBounds + E) -> is Optional of A with E =
+    handle body():
+        OutOfBounds.outOfBounds() => Optional.none
+        return(v) => Optional.some(v)
+
 data List of A:
     Cons(head: A, tail: List of A)
     Nil
@@ -110,10 +119,16 @@ type DenseIndex = Numeric + PartialOrd
 cap DenseIndexed of (A, I is DenseIndex) extends Indexed of (I, A) + Sized of (A, I):
     prop validIndex: forall (c: Self, i: I) ->
         0 <= i && i < c.size() implies c.get(i).fold((_) -> true, () -> false)
+    fn at(index: I) -> A with OutOfBounds = self.get(index).fold((v) -> v, () -> OutOfBounds.outOfBounds())
 
 // A tag over dense lookup that promises a constant-time `get`; nothing checks the promise until cost props exist
 // (spec/stdlib.md Rule S4.16.a).
 cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
+
+// Rule S4.16.c: building and replacing by position.
+cap Updating of (A, I is DenseIndex) extends DenseIndexed of (A, I):
+    Self.fn tabulate(size: I, f: I -> A) -> Self
+    fn set(index: I, value: A) -> Self with OutOfBounds
 
 cap Optional extends Functor + Folding:
     Self.fn some(value: Part) -> Self

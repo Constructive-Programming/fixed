@@ -143,7 +143,8 @@ object TyperPhase extends Phase:
     ))(typeFnBody)
     val withPrelude = inPrelude(bodies) { s =>
       val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }.foldLeft(s)(typeFnBody)
-      preludeLaws.foldLeft(Declarations.check(fns, preludeSatisfactions ++ preludeDefaults))(PropTyper.capProps)
+      val laws = preludeLaws.filterNot(preludeDefaults.contains)
+      laws.foldLeft(Declarations.check(fns, preludeSatisfactions ++ preludeDefaults))(PropTyper.capProps)
     }
     val (s0, others) = Declarations.restated(withPrelude, items, preludeSatisfactions)
     val s1 = Declarations.singular(s0, items)
@@ -177,12 +178,12 @@ object TyperPhase extends Phase:
   lazy val preludeLaws: List[Trees.CapDecl] =
     Stdlib.prelude.collect { case d: Trees.CapDecl if fixed.prover.Props.declaredIn(d.body).nonEmpty => d }
 
-  /** The prelude's capabilities with a default body and no prop, whose bodies are typed as a program capability's are
-    * (`Numeric`'s `checked…`, `spec/stdlib.md` §4.9); one with props would be checked twice, so none may have both.
+  /** The prelude's capabilities with a default body, whose bodies and props are typed as a program capability's are
+    * (`Numeric`'s `checked…`, `spec/stdlib.md` §4.9; `DenseIndexed`'s `at`, Rule S4.16.b).
     */
   lazy val preludeDefaults: List[Trees.CapDecl] =
     Stdlib.prelude.collect {
-      case d: Trees.CapDecl if !preludeLaws.contains(d) && d.body.exists {
+      case d: Trees.CapDecl if d.body.exists {
             case f: Trees.FnLike => f.body.isDefined
             case _               => false
           } => d

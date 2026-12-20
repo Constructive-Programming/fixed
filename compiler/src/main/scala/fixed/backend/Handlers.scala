@@ -97,7 +97,7 @@ private[backend] trait Handlers:
     */
   private[backend] def operation(s: Trees.StaticCall, effect: SymbolId, sc: Scope)(k: K): Expr =
     val name = symbols.preludeName(effect)
-    val arithKind = Map("Overflow" -> 0, "DivideByZero" -> 1).get(name)
+    val arithKind = Map("Overflow" -> 0, "DivideByZero" -> 1, "OutOfBounds" -> 2).get(name)
     if Members.abortive(symbols, effect, s.method) then
       if name == "Decode" && s.method == "invalidUtf8" then
         all(s.args.getOrElse(Nil), sc) { as =>
@@ -410,7 +410,7 @@ private[backend] trait Handlers:
   /** The body of `suppressed.effect`, once the program's failure ids are all known (after it is lowered). */
   private[backend] def finishSuppressed(): Unit =
     fns.get(effectNames).foreach { f =>
-      List("Overflow", "DivideByZero", "Decode").flatMap(symbols.prelude.get).foreach(effectId)
+      List("Overflow", "DivideByZero", "Decode", "OutOfBounds").flatMap(symbols.prelude.get).foreach(effectId)
       val id = f.params.head
       val body = failureNames.toList.foldRight(Expr.Ret(Atom.StrC("an effect of other code")): Expr) {
         case ((key, name), otherwise) =>

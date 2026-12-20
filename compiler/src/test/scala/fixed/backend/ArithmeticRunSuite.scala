@@ -53,6 +53,17 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(sum([200, 100]).show())\n"
     aborts("in_fold", folded, "200\n", overflow("a + x"))
 
+  test("Rule S4.16.b: an unhandled OutOfBounds from `at` ends the program with status 101"):
+    val src = header + "data One:\n    One(value: u64)\n\nOne satisfies DenseIndexed of (u64, u64):\n" +
+      "    fn size = 1\n    fn get(key: u64) = if key == 0: Optional.some(self.value) else: Optional.none\n\n" +
+      "fn main() -> () with Console + OutOfBounds =\n    Console.printLine(One.One(5).at(0).show())\n" +
+      "    Console.printLine(One.One(5).at(1).show())\n"
+    modes.foreach { mode =>
+      val (code, out, err) = run("bounds", src, "", mode, false)
+      assertEquals((code, out), (101, "5\n"), s"$mode: $err")
+      assert(err.contains("fixed: panic: index out of bounds at "), s"$mode: $err")
+    }
+
   test("in generic code the position is the generic operation's, through its table or in a clone"):
     val src = header + "fn twice(x: N is Numeric) -> N with Overflow = x + x\n\n" +
       "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +

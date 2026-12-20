@@ -464,14 +464,15 @@ void fx_drop(fx_header *h) {
 /* ---- arithmetic effects at `main` (spec/effects.md Rule E3.6.j) ----
 
    A failed check of an integer operation calls `fx_panic_arith` with its kind (0 `Overflow`, 1
-   `DivideByZero`) and its position, a string constant `file:line:column`; a table entry, which has
+   `DivideByZero`, 2 `OutOfBounds` of Rule S4.16.b) and its position, a string constant `file:line:column`; a table entry, which has
    no position of its own, passes the one its caller gave it as a hidden argument (Rule CM4.6). Where
    code that `main` reaches installs a handler, the check calls `fx_abort_arith` instead, which
    aborts like `fx_abort`; an abort that reaches the end of `main` ends the program the same way. */
 
 __attribute__((noreturn, cold)) void fx_panic_arith(int32_t kind, fx_string *at) {
     fflush(stdout);
-    fprintf(stderr, "fixed: panic: %s at %s\n", kind ? "integer division by zero" : "arithmetic overflow", at->bytes);
+    static const char *const what[] = {"arithmetic overflow", "integer division by zero", "index out of bounds"};
+    fprintf(stderr, "fixed: panic: %s at %s\n", what[kind], at->bytes);
     exit(101);
 }
 

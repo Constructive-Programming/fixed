@@ -1,0 +1,16 @@
+// Rule S4.16.b: `at` on DenseIndexed, through a bound and directly; boundsOrNone turns OutOfBounds into a value.
+use std.io.Console
+
+data Two:
+    Two(a: u64, b: u64)
+
+Two satisfies RandomAccess of (u64, u64):
+    fn size = 2
+    fn get(key: u64) = if key == 0: Optional.some(self.a) else: if key == 1: Optional.some(self.b) else: Optional.none
+
+fn sum(c: C is RandomAccess of (u64, u64)) -> u64 with OutOfBounds + Overflow = c.at(0) + c.at(1)
+
+fn main() -> () with Console + OutOfBounds + Overflow =
+    let t = Two.Two(3, 4)
+    Console.printLine(sum(t).show())
+    Console.printLine(boundsOrNone(() -> t.at(2)).fold((v) -> v.show(), () -> "none"))

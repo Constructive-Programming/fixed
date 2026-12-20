@@ -214,11 +214,11 @@ object Effects:
 
   /** The effects `main` may leave unhandled: those `std.io` declares, for which the runtime installs
     * handlers (Rule E5.4), the prelude's arithmetic effects, whose handler ends the program (Rule
-    * E3.6.j), and the prelude's `Diverge`, which has no operation (Rule 7.4.h).
+    * E3.6.j) and `OutOfBounds` (Rule S4.16.b), and the prelude's `Diverge`, which has no operation (Rule 7.4.h).
     */
   private def mainMayLeave(s: TyperState, effect: SymbolId): Boolean =
     s.symbols.stdIo(s.symbols(effect).name).contains(effect) ||
-      List("Diverge", "Overflow", "DivideByZero", "Decode").exists(s.symbols.prelude.get(_).contains(effect))
+      List("Diverge", "Overflow", "DivideByZero", "Decode", "OutOfBounds").exists(s.symbols.prelude.get(_).contains(effect))
 
   def show(s: TyperState, e: EffectBound): String = s.symbols.render(s.unifier.zonk(asType(s, e)))
 
