@@ -23,7 +23,7 @@ The library grows by the language's rules, not around them:
 Each is deferred with the condition that brings it back.
 
 - **Arrays of counted references, and elements wider than 8 bytes.** Imaging arrays hold `u8`, `u16`, `f32` or `f64`. `Array of A` with `A` a counted reference, or wider than 8 bytes, is `B005` in this phase. Comes back when a program needs an array of strings or of records. It then needs an array branch in every runtime drop and reuse path (`fixed_rt.c`: `free_cell`, `drop_children_but`, `reclaim_but`, `fx_reuse*`), all of which read only the `refs` bitmap today.
-- **`Folding`, `Functor`, `Sequencing`, `Empty`, `Eq`, `Show`, `Clone` on the array.** (`Sized` comes through `DenseIndexed`.) No benchmark needs them: loops are `upto(a.size()).fold(…)`, and results leave as numbers. They come back when a program needs them. That work must also say how a type that satisfies `Folding` without declaring it stays out of the candidates for `is Folding`, so `List` remains its representation. `spec/type_system.md` §6.6 lists all of them for the contiguous array; this phase builds part of that row and says so.
+- **`Folding`, `Functor`, `Empty`, `Show` on the array.** (`Sized` comes through `DenseIndexed`; `Sequencing`, `Eq`, `Ord`, `Clone` come in S3 with `Bytes`, §4.4.) No benchmark needs them: loops are `upto(a.size()).fold(…)`, and results leave as numbers. They come back when a program needs them. That work must also say how a type that satisfies `Folding` without declaring it stays out of the candidates for `is Folding`, so `List` remains its representation. `spec/type_system.md` §6.6 lists all of them for the contiguous array; this phase builds part of that row and says so.
 - **Writing files and binary output.** Results leave as text (`printLine`). Comes back when a program must emit an image.
 - **`FileSystem` reads.** Standard input covers one input per program. Comes back with the first program that needs two inputs, among them the real-data benchmark (§6).
 - **A 2D or 3D image type.** A program declares its own `data Image(width: u64, pixels: is RandomAccess of f32)`. Comes back when two programs need the same shape.
@@ -132,14 +132,21 @@ Unlike `sqrt`, these four are calls into the maths library on native and `wasm32
 
 ### 4.4 `Bytes`
 
-`Bytes` and `Console.readBytes` exist (§3), on the `fx_string` cell. `Bytes` stays its own built-in type (D5): it already has `Sequencing of u8`, `Eq` and `Ord`, which the array does not, and its cell holds no width. It gains `Bytes satisfies RandomAccess of (u8, u64)` (`get` and `size` read the cell, `O(1)`), and two members, provided by the compiler:
+`Bytes` stops being a built-in data type and becomes a prelude alias of capabilities (owner, 2026-12-20, D5):
 
 ```fixed
-fn u16Le(at: u64) -> u16 with OutOfBounds   // two bytes from `at`, little-endian
-fn f32Le(at: u64) -> f32 with OutOfBounds   // four bytes from `at`, little-endian IEEE 754
+// The bytes of a packed buffer, little-endian, from a byte offset.
+cap LittleEndian:
+    fn u16Le(at: u64) -> u16 with OutOfBounds
+    fn f32Le(at: u64) -> f32 with OutOfBounds
+
+type Bytes = RandomAccess of (u8, u64) + Sequencing of u8 + Eq + Ord + LittleEndian
 ```
 
-Raw X-ray and CT data is `u16` or `f32` little-endian. Other widths and big-endian come with a dataset that needs them. `Bytes` is in the `fallback` set of selection, so a bound of `RandomAccess of (u8, u64)` selects `Array of u8`, and a `Bytes` comes only from `readBytes` or a literal at type `Bytes`.
+- **Why an alias.** A program asks for bytes by what it does with them; the compiler picks `Array of u8`, the one candidate with all five. This is principle 1 applied to the type the prelude already names. `Console.readBytes -> is Bytes` and `String.fromUtf8(bytes: is Bytes)` keep their spelling.
+- **Why not a capability with the readers.** No satisfaction can be written for `Array of u8` alone (`Box of u8 satisfies …` is `P001`), so a `cap Bytes` that only the byte array satisfies cannot be declared. An alias needs none: `type Octets = RandomAccess of (u8, u64) + Show` compiles and selects today.
+- **`LittleEndian` on every array.** The array satisfies it for any element type, reading its packed storage at a byte offset. On `Array of u8` that is the file's bytes; on `Array of f32` it is the same little-endian layout the cell already has. Raw X-ray and CT data is `u16` or `f32` little-endian; other widths and big-endian come with a dataset that needs them.
+- **What moves.** The array gains `Sequencing of A`, `Eq`, `Ord`, `Clone` and `Substitutive`, the set `Bytes` has now (Rule S3.7.a), with `cons` and `tail` taking `O(n)` and constructing one cell. The array takes `Bytes`'s place in selection's `fallback` set, so `is Sequencing of u8` keeps selecting `List` and only a bound with `RandomAccess` selects the array. The `fx_string`-backed `Bytes` code (`Namer`, `Satisfaction`, `Tables`, `Methods`, `fx_bytes_*`, `fx_read_bytes`) moves to the array cell; `readLine` keeps its meaning. A static constructor call at expected type `Bytes` (`spec/stdlib.md` §4.4) becomes one at a bound, which selection resolves to the array.
 
 ## 5. Slices
 
@@ -150,7 +157,7 @@ Each slice ships its spec text, plan row, site page and tests in one change (`CL
 | **S1** (built) | Conversions (§4.3); `sin`, `cos`, `exp`, `log`, `floor` in `Float` | Done: `spec/stdlib.md` Rules S4.9.i, S4.9.j. `modes/float_transcendental` and `modes/numeric_convert` pass in both modes; `FloatsSuite` pins `T001` on an integer, `bool` and `String` and the `T010` list of a program's `satisfies Float`; `modes/float_own` writes all fifteen members. `llc` builds the IR for `wasm32` (`WasmSuite` compares outputs where a WASI sysroot is present); for `amdgcn`, `f32` forms select device instructions and `f64` `sin`, `cos`, `exp`, `log` are `B004` (`GpuSuite`, D4). The prelude's `upto` is deferred: it would make 41 programs that declare their own warn `W060`, and moving it needs a check that fusion still sees through a prelude builder |
 | **S2.0** (built) | `RandomAccess` in the prelude as a tag over `DenseIndexed` (Rule S4.16.a). It was first built with cost props parsed and recorded `open`; that part was taken out when the owner deferred cost props (2026-12-22): a bound nothing checks is not accepted | Done: `modes/random_access` satisfies it. Its law is prose until cost props exist |
 | **S2** | `OutOfBounds`, `boundsOrNone`; `at` on `DenseIndexed`; `Updating`; selection by satisfaction arguments; built-in `Array` of scalar elements; `fx_panic_bounds` | `modes/array_basic` (`tabulate`, `at`, `get`, `set`, `size`, through a bound and directly); `--stats` shows `set` in place on an exclusive buffer and one copy on a shared one; an index out of range aborts with index and size; `Array of String` is `B005`; `--explain-memory` lists the array layout; `modes/dense_indexed` and the examples' golden output unchanged |
-| **S3** | `Bytes satisfies RandomAccess of (u8, u64)`; `u16Le`, `f32Le` | `modes/bytes_read` reads binary standard input (the harness's `.input` file) |
+| **S3** | `LittleEndian`; `type Bytes` as an alias (§4.4); the array's `Sequencing`, `Eq`, `Ord`, `Clone`, `Substitutive`; built-in `Bytes` retired onto the array cell | `modes/bytes_read` reads binary standard input (the harness's `.input` file) through `u16Le` and `f32Le`; every existing `Bytes` and `readLine` test passes unchanged; `is Sequencing of u8` still selects `List` |
 | **S4** | `bench/imaging/`, three programs with C twins (§6), run by `run.sh`; baseline `docs/baselines/imaging-<date>.md` | each prints the same result as its C twin within its pinned tolerance in both modes; `--stats` shows no array copy in any kernel; the baseline records wall, RSS, instructions, reuses, and the bounds tests left in the hot loops |
 | **S5** | The prover removes `OutOfBounds` where the index is shown in range, so no test is emitted | started only if S4 shows the tests cost more than 5% wall time |
 
@@ -174,8 +181,8 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 - **D2 `set` and `tabulate` in `Updating`, apart from `Indexed`.** Recommended, so that read-only code asks for less. Alternative: one capability until a second candidate exists.
 - **D3 Conversion names.** Recommended: `toF64`, `toF32`, `truncateToI64`, `truncateToU64`. Alternative: one conversion capability, more general, with no second user yet.
 - **D4 `f64` transcendental functions on `amdgcn`.** Recommended: `B005` until the device library is linked.
-- **D5 `Bytes` beside `Array of u8`.** Recommended: keep `Bytes` its own type on the `fx_string` cell, satisfying `RandomAccess of (u8, u64)`, since it is built and has capabilities the array lacks. Alternative: make `Bytes` a name for `Array of u8` and move its satisfactions, one cell and one set of runtime code.
-- **D6 `at` on `DenseIndexed`.** Recommended: a member with a body over `get`, the only way to read a position that neither hides a wrong index nor needs a handler-less `unreachable`. Alternative: on `RandomAccess`, which would then carry an operation, or no `at`, kernels writing `get(i).fold((v) -> v, () -> unreachable)` as `modes/dense_indexed` does.
+- **D5 `Bytes`.** Decided by the owner (2026-12-20): a capability or a type alias in the prelude, not a built-in type. Chosen: the alias of §4.4 with `LittleEndian` for the readers, since a capability only the byte array satisfies cannot be declared.
+- **D6 `at` on `DenseIndexed`.** Agreed by the owner (2026-12-20): a member with a body over `get`, the only way to read a position that neither hides a wrong index nor needs a handler-less `unreachable`. Alternative: on `RandomAccess`, which would then carry an operation, or no `at`, kernels writing `get(i).fold((v) -> v, () -> unreachable)` as `modes/dense_indexed` does.
 
 ## 8. Risks
 
@@ -196,6 +203,7 @@ Five passes (coherence, feasibility, scope, adversarial, over-engineering). Chan
 - "Declared but not declaring" satisfactions had no mechanism (`Satisfaction.holds`, `Representation.declares`). The array now satisfies only the two new capabilities.
 - Fusion already allows effects in a fold's step. The prover slice is therefore a performance step (S5), measured first, not a precondition of fusion.
 - The cell's data was at offset 26. Now 32.
-- Rebased onto the `Indexed of (Index, Value)` / `DenseIndexed` work, `Bytes`, `readBytes` and `Decode`. The plan's own `Indexed` (implicit `Part`, `u64` index, `size`) is gone: `RandomAccess` and `Updating` extend `DenseIndexed`, `at` moves onto it (D6), selection binds by satisfaction arguments instead of the implicit `Part`, S3 shrinks to `u16Le`, `f32Le` and `Bytes`'s `RandomAccess`, and D5 keeps `Bytes` apart.
+- The owner decided D5 (`Bytes` an alias of capabilities, §4.4) and agreed D6 (`at` on `DenseIndexed`).
+- Rebased onto the `Indexed of (Index, Value)` / `DenseIndexed` work, `Bytes`, `readBytes` and `Decode`. The plan's own `Indexed` (implicit `Part`, `u64` index, `size`) is gone: `RandomAccess` and `Updating` extend `DenseIndexed`, `at` moves onto it (D6), and selection binds by satisfaction arguments instead of the implicit `Part`.
 - Cut: arrays of counted references and generic witness work (old S2b), `Decode` and `fromUtf8` (stay in item 28), `Tabulating` as a third capability, `u32Le` and `f64Le`, the array's `Show`, `Clone`, `Eq` and `Empty`, and the real-data benchmark from S4.
 - Added: `truncateToU64` (indices are `u64`), two-case cost contract of `set`, `tabulate` lowered as a loop and not through fusion, the ramp filter's algorithm fixed on both sides, a zero-copy assertion, and recorded targets.
