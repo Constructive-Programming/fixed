@@ -1,0 +1,18 @@
+// Phase 5.1 S2: selection binds Cell's A from `Cell satisfies Updating of (A, u64)`, not by right alignment.
+use std.io.Console
+
+data Cell of A:
+    Cell(value: A)
+
+Cell satisfies Updating of (A, u64):
+    fn size = 1
+    fn get(key: u64) = if key == 0: Optional.some(self.value) else: Optional.none
+    Self.fn tabulate(size: u64, f: u64 -> A) = Cell.Cell(f(0))
+    fn set(index: u64, value: A) = if index == 0: Cell.Cell(value) else: OutOfBounds.outOfBounds()
+
+fn make() -> is Updating of (f32, u64) = Updating.tabulate(1, (_) -> 2.5)
+
+fn main() -> () with Console + OutOfBounds =
+    let c = make()
+    Console.printLine(c.at(0).show())
+    Console.printLine(c.set(0, 1.5).at(0).show())

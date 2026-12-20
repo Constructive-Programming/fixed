@@ -35,11 +35,17 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
   private def caps(bounds: List[Type]): Option[Type] =
     val wanted = Members.expandAliases(symbols, bounds).collect { case Type.CapRef(c, args) => (c, args.map(apply)) }
 
-    /** `d` at the arguments the bounds give its rightmost parameters. */
+    /** `d` at the arguments its satisfactions bind from the bounds' ([[bound]]), else at the arguments the bounds give
+      * its rightmost parameters.
+      */
     def at(d: Denotation): Type.TypeRef =
-      val params = symbols.typeParamsOf(d.id).size
-      val args = wanted.map(_._2).find(_.nonEmpty).getOrElse(Nil).takeRight(params)
-      Type.TypeRef(d.id, List.fill(params - args.size)(Type.UnitType) ++ args)
+      val params = symbols.typeParamsOf(d.id)
+      val bySatisfaction =
+        wanted.flatMap((c, args) => bound(d, params, c, args)).foldLeft(Map.empty[SymbolId, Type])(_ ++ _)
+      if params.nonEmpty && params.forall(bySatisfaction.contains) then Type.TypeRef(d.id, params.map(bySatisfaction))
+      else
+        val args = wanted.map(_._2).find(_.nonEmpty).getOrElse(Nil).takeRight(params.size)
+        Type.TypeRef(d.id, List.fill(params.size - args.size)(Type.UnitType) ++ args)
     val found = topLevelData.filter(d =>
       wanted.exists((c, _) => declares(at(d), c)) && wanted.forall((c, args) => holds(at(d), c, args)) &&
         merged(bounds, Type.TypeRef(d.id, Nil))
@@ -62,6 +68,25 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
               case List((c, args)) if constructor(c).isDefined => Some(Type.CapRef(c, args))
               case _                                           => None
           case _ => None
+
+  /** The parameters of `d` that a satisfaction of `d` binds where it reaches `cap` at `args`: `Array satisfies
+    * RandomAccess of (A, u64)` against `RandomAccess of (f32, u64)` binds `A` to `f32`, also through `extends`
+    * (`DenseIndexed of (f32, u64)`). A satisfaction whose arguments name no parameter binds none.
+    */
+  private def bound(
+      d: Denotation,
+      params: List[SymbolId],
+      cap: SymbolId,
+      args: List[Type]
+  ): Option[Map[SymbolId, Type]] =
+    val declared = symbols.satisfactionsOf(Type.TypeRef(d.id, Nil)).collect { case Type.CapRef(c, as) => (c, as) }
+    declared.flatMap { (root, as) =>
+      val outer = symbols.typeParamsOf(root).zip(as).toMap
+      Tables.reachedWith(symbols, root).collect { case (`cap`, w) => w.fold(as)(_.map(_.substituted(outer))) }
+    }.collectFirst {
+      case written if written.size == args.size =>
+        written.zip(args).collect { case (Type.TypeRef(p, Nil), a) if params.contains(p) => p -> a }.toMap
+    }.filter(_.nonEmpty)
 
   /** Viable for merge items only with each equivalence counted (`spec/type_system.md` Rule 6.2.g). */
   private def merged(bounds: List[Type], self: Type): Boolean =

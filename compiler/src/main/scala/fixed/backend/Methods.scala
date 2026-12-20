@@ -443,6 +443,10 @@ private[backend] trait Methods:
                 construct(0, s, sc)(k)
               case Some(effect) if effect.kind == SymKind.Effect => operation(s, effect.id, sc)(k)
 
+              /** `Updating.tabulate(…)` at a bound whose representation is a data type: that type's body. */
+              case Some(cap) if cap.kind == SymKind.Cap && dataOf(result).isDefined && !byType =>
+                staticOn(result, s, sc)(k).getOrElse(unsupported(s.span, s"`${s.qualifier}.${s.method}`", k))
+
               /** `N.fromI64(n)`, `N is Numeric`: a new scalar (a `u64` is unsigned), a conversion, or its table. */
               case None if s.method == "fromI64" && unit.typeOf(s).exists(numericParam) =>
                 expr(args.head, sc)(n =>

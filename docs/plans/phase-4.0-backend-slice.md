@@ -107,7 +107,9 @@ Core. That is the reason to have an IR at all in a naive slice.
 - **A value typed only by a capability bound (`is C of ...`) is represented by the single data type
   in scope that satisfies `C`.** None in scope: `error[B001]`, which is exactly the `02` case.
   Several: `error[B001]` listing them. This rule is the slice's stand-in for M11 and is deleted
-  when M11 lands.
+  when M11 lands. The data type's parameters are bound from its satisfaction where that names them
+  (`Cell satisfies Updating of (A, u64)` against `Updating of (f32, u64)` gives `Cell of f32`), else
+  from the bound's rightmost arguments (phase 5.1, S2).
 
 **Settled in 4.0.M1** (what the typer hands over, `CompilationUnit.typing`):
 
