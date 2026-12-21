@@ -449,20 +449,18 @@ object Patterns:
         variants.forall(v => s.symbols.fieldsOf(v.id).exists(f => definitelyEmpty(s, f.info, seen + d)))
       case _ => false
 
-  /** Whether a type has a complete finite constructor set: `bool`, `()`, a tuple, or a data type other than the
-    * prelude's `String` and `Bytes`, as [[constructors]] reads them.
+  /** Whether a type has a complete finite constructor set: `bool`, `()`, a tuple, or a data type other than a
+    * built-in one (`String`, `Array`), as [[constructors]] reads them.
     */
   private def finiteType(s: TyperState, t: Type): Boolean = t match
     case Type.PrimType("bool") | Type.UnitType | Type.TupleType(_) => true
     case Type.TypeRef(d, _)                                        => finiteData(s, d)
     case _                                                         => false
 
-  /** Whether `d` is a data type whose constructors [[constructors]] enumerates (not the prelude's `String` or
-    * `Array`).
+  /** Whether `d` is a data type whose constructors [[constructors]] enumerates (not a built-in one).
     */
   private def finiteData(s: TyperState, d: SymbolId): Boolean =
-    s.symbols(d).kind == SymKind.Data &&
-      !s.symbols.prelude.get("String").contains(d) && !s.symbols.prelude.get("Array").contains(d)
+    s.symbols(d).kind == SymKind.Data && !s.symbols.builtinData(d)
 
   /** Specialize `rows` by constructor `c`: wildcard heads take its fields as wildcards, rows of `c` its field patterns,
     * and other rows drop out.

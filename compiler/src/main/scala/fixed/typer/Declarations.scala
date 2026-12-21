@@ -280,7 +280,7 @@ object Declarations:
     val data = s.symbols.dataNamed(d.typeName)
     val self = Merges.named(s.symbols, d.typeName)
     val own = s.symbols.satisfactionsOf(self).collect { case Type.CapRef(c, _) => c }.toSet
-    val builtin = data.isEmpty || List("String", "Array").exists(n => data == s.symbols.prelude.get(n))
+    val builtin = data.isEmpty || data.exists(s.symbols.builtinData)
     def needed(k: SymbolId) = (k == cap || !own(k)) && !(builtin && provided(d.typeName, s.symbols.preludeName(k))) &&
       !Satisfaction.providedOnData(s.symbols, data, s.symbols.preludeName(k))
 

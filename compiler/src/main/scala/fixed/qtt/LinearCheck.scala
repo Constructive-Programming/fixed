@@ -585,8 +585,7 @@ final private class LinearChecker(unit: CompilationUnit, symbols: SymbolTable, t
   private def isBuiltinType(t: Type): Boolean = zonk(t) match
     case Type.PrimType(n)    => Satisfaction.primitives(n)
     case Type.TypeRef(id, _) =>
-      symbols.prelude.get("String").contains(id) || symbols.prelude.get("Array").contains(id) ||
-      symbols.prelude.get("BigDecimal").contains(id)
+      symbols.builtinData(id) || symbols.prelude.get("BigDecimal").contains(id)
     case Type.UnitType => true
     case _             => false
 

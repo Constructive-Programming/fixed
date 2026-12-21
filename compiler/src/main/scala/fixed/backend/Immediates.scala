@@ -35,15 +35,16 @@ private[backend] trait Immediates:
   private val met = mutable.ArrayBuffer.empty[Int]
 
   /** The data types and instances classified, by name, each with its layout (`imm1` to `imm8`,
-    * `cell`, or `witness` for a type whose arguments' witnesses decide it, [[openData]]) and why.
+    * `cell`, or `witness` for a type whose arguments' witnesses decide it, [[openData]]) and why; and each built-in
+    * array type lowered, a `cell` with its fields' offsets ([[Arrays]]).
     */
   def immediates: List[(String, String, String)] =
-    classified.toList.map { case ((d, args), (imm, why)) =>
+    (classified.toList.map { case ((d, args), (imm, why)) =>
       val open = args.isEmpty && parameterised(d) &&
         least(d, symbols.typeParamsOf(d).toList.map(Type.TypeRef(_, Nil))).exists(_ <= 8)
       val layout = imm.fold(if open then "witness" else "cell")(i => s"imm${i.width}")
       (if args.isEmpty then symbols(d).name else symbols.render(Type.TypeRef(d, args)), layout, why)
-    }.sortBy(_._1)
+    } ++ arrayLayouts.map((t, why) => (t, "cell", why))).sortBy(_._1)
 
   /** The immediate layout of `t`, if `t` is a data type (a tuple too, not an unfold layer) that is an immediate. */
   protected def immediate(t: Type): Option[CType.Imm] =

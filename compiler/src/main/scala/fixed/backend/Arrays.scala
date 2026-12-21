@@ -1,5 +1,7 @@
 package fixed.backend
 
+import scala.collection.mutable
+
 import fixed.ast.Trees
 import fixed.core.{render, Type}
 import fixed.util.Span
@@ -12,6 +14,9 @@ import fixed.util.Span
   */
 private[backend] trait Arrays:
   this: Lower =>
+
+  /** Each array type lowered, by name, with its cell's layout: what `--explain-memory` reports for it ([[immediates]]). */
+  protected val arrayLayouts = mutable.LinkedHashMap.empty[String, String]
 
   /** The element type of `t`, where `t` is `Array of A`. */
   protected def arrayElement(t: Type): Option[Type] = t match
@@ -27,8 +32,12 @@ private[backend] trait Arrays:
         case CType.Int(b, _) if Set(8, 16, 32, 64)(b) => Some((b.toString, b / 8))
         case CType.Float(b)                           => Some((s"f$b", b / 8))
         case _                                        => None
-      if access.isEmpty then
-        problems += problem(fixed.util.DiagCode.B005, span, s"`Array of ${symbols.render(e)}` is not supported yet")
+      access match
+        case Some((_, w)) =>
+          arrayLayouts(symbols.render(t)) =
+            s"header 16 bytes, len at 16, packed data at offset 24, element width $w from the element type"
+        case None =>
+          problems += problem(fixed.util.DiagCode.B005, span, s"`Array of ${symbols.render(e)}` is not supported yet")
       access
     }
 

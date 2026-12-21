@@ -335,6 +335,21 @@ class MemorySuite extends munit.FunSuite:
       assert(report.contains(entry), s"$entry: ${report.drop(report.indexOf("\"data\""))}")
     }
 
+  /** The built-in array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2) is a cell whose layout the report spells out:
+    * the header, `len`, and the elements packed from offset 24 at the width of the element type.
+    */
+  test("the report gives each array type its cell: header, len, packed data at offset 24"):
+    val src = java.nio.file.Files.readString(java.nio.file.Path.of("compiler/src/test/fixed/modes/array_basic.fixed"))
+    val u = unit(src)
+    val report = MemoryReport.json(u, Backend.analyse(u).fold(ds => fail(s"lowering failed: $ds"), identity))
+    List("Array of f32" -> 4, "Array of u64" -> 8).foreach { (t, w) =>
+      val why = s"header 16 bytes, len at 16, packed data at offset 24, element width $w from the element type"
+      val entry = s"""{"type":"$t","layout":"cell","why":"$why"}"""
+      assert(report.contains(entry), s"$entry: ${report.drop(report.indexOf("\"data\""))}")
+    }
+    val text = MemoryReport.text(u, Backend.analyse(u).fold(ds => fail(s"lowering failed: $ds"), identity))
+    assert(text.contains("type: Array of f32\n    layout: cell\n"), text.drop(text.indexOf("data:")))
+
   /** An instance of a parameterised type at known arguments is laid out at them, one instance spelled
     * `(u8, u8)` or `Tuple of (u8, u8)` alike, whether or not the program reaches baseline versions
     * (`modes/param_imm_generic` does, in every mode): there the type is laid out by its arguments'

@@ -170,6 +170,11 @@ final case class SymbolTable(
     val name = apply(id).name.stripPrefix("prelude.")
     if prelude.get(name).contains(id) then name else ""
 
+  /** Whether `id` is one of the prelude's built-in data types, `String` and `Array` (entered by the Namer):
+    * data types with no declared variants, whose cells and members the compiler provides.
+    */
+  def builtinData(id: SymbolId): Boolean = SymbolTable.builtinDataNames.exists(prelude.get(_).contains(id))
+
   /** Record `data satisfies cap` mapping `variant as ctor` (for constructor resolution). */
   def mapConstructor(cap: SymbolId, ctor: String, data: SymbolId, variant: String): SymbolTable =
     val key = (cap.toInt, ctor)
@@ -235,6 +240,9 @@ object SymbolTable:
     * real symbols are dense from 2, so `entries` is indexed by `id - firstId`.
     */
   val firstId: Int = 2
+
+  /** The names of the prelude's built-in data types ([[SymbolTable#builtinData]]). */
+  val builtinDataNames: List[String] = List("String", "Array")
 
   /** The key of [[SymbolTable.satisfies]]: a data type without its arguments. */
   private def satisfier(t: Type): Type =

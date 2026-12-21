@@ -221,7 +221,7 @@ object Cardinality:
       case _                                           => Nil
 
   private[fixed] def isInfinitePrelude(symbols: SymbolTable, sym: SymbolId): Boolean =
-    List("String", "Array", "SuppressedFailure").exists(symbols.prelude.get(_).contains(sym))
+    symbols.builtinData(sym) || symbols.prelude.get("SuppressedFailure").contains(sym)
 
   private[fixed] def typeSubst(symbols: SymbolTable, sym: SymbolId, args: List[Type]): Map[SymbolId, Type] =
     symbols.typeParamsOf(sym).zip(args).toMap
