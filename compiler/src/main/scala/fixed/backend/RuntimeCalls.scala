@@ -31,6 +31,7 @@ object RuntimeCalls:
       Map(
         "fx_read_line" -> builds("string", "`readLine`"),
         "fx_read_bytes" -> builds("byte buffer", "`readBytes`"),
+        "fx_read_all" -> builds("byte buffer", "`readAll`"),
         "fx_str_from_utf8" -> Call(fresh = false, consumes = true, "", "`fromUtf8`"),
         "fx_bytes_empty" -> builds("byte buffer", "`Bytes.empty`"),
         "fx_bytes_cons" -> Call(fresh = true, consumes = true, "byte buffer", "`Bytes.cons`"),
@@ -58,7 +59,9 @@ object RuntimeCalls:
         "fx_suppressed_is" -> takes("`payload` of a suppressed failure"),
         "fx_suppressed_payload" -> takes("`payload` of a suppressed failure"),
         "fx_array_new" -> builds("array", "`tabulate`"),
-        "fx_array_len" -> neither
+        "fx_array_len" -> neither,
+        "fx_array_u16le" -> neither,
+        "fx_array_f32le" -> neither
       ) ++
       Arrays.suffixes.flatMap(s =>
         List(

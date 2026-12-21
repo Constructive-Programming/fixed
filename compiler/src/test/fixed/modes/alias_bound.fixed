@@ -1,0 +1,13 @@
+// A bare alias of capabilities is a bound (Rule 5.8.a), and Alias.m(…) a static call at that bound.
+use std.io.Console
+
+type Octets = RandomAccess of (u8, u64) + Updating of (u8, u64)
+
+fn make(n: u64) -> Octets = Updating.tabulate(n, (_i) -> 7)
+
+fn first(b: Octets) -> u8 with OutOfBounds = b.at(0)
+
+fn main() -> () with Console + OutOfBounds =
+    Console.printLine(first(make(3)).show())
+    let c = Octets.tabulate(2, (_i) -> 9)
+    Console.printLine(c.at(1).show())

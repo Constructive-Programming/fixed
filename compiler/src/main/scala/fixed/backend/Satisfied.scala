@@ -227,10 +227,10 @@ private[backend] trait Satisfied extends Generated:
   /** Whether `t` is the built-in `String`, which `==` compares in the runtime. */
   protected def isStringType(t: Type): Boolean = isPreludeData(t, "String")
 
-  /** Whether `t` is the built-in `Bytes` (flat buffer sharing `fx_string` layout, Rule S3.7.a). */
-  protected def isBytesType(t: Type): Boolean = isPreludeData(t, "Bytes")
+  /** Whether `t` is `Array of u8`, what `Bytes` selects (Rule S3.7.a): an array cell laid out as `fx_string`. */
+  protected def isBytesType(t: Type): Boolean = t == bytesType
 
-  /** Whether `t` is a built-in byte-buffer type (`String` or `Bytes`), backed by `fx_string`. */
+  /** Whether `t` is a byte buffer (`String` or `Array of u8`), an `fx_string` cell. */
   protected def isByteBuffer(t: Type): Boolean = isStringType(t) || isBytesType(t)
 
   /** `l == r` on boxed values of type `t`: the runtime's string comparison for `String`, the body of
@@ -450,7 +450,7 @@ private[backend] trait Satisfied extends Generated:
   private lazy val u8Type: Type = Type.PrimType("u8")
   private lazy val u64Type: Type = Type.PrimType("u64")
   private lazy val u64Core: CType = CType.Int(64, signed = false)
-  private lazy val bytesType: Type = Type.TypeRef(symbols.prelude("Bytes"), Nil)
+  protected lazy val bytesType: Type = Type.TypeRef(symbols.prelude("Array"), List(Type.PrimType("u8")))
   private lazy val listU8Type: Type = Type.TypeRef(symbols.prelude("List"), List(u8Type))
 
   /** The `Optional` of `u8` as the representation chooses it, else the prelude's `Maybe`. */

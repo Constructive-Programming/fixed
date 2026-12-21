@@ -634,7 +634,8 @@ object Typer:
   /** `T.m(args)` / `T.m`: an effect operation, a data constructor or derived `unfold`, a capability's
     * constructor, or a static member of a data type, type parameter or capability.
     */
-  private def typedStaticCall(s0: TyperState, t: Trees.StaticCall, pt: Proto)(using ctx: Context): (TyperState, Type) =
+  private def typedStaticCall(s: TyperState, t: Trees.StaticCall, pt: Proto)(using ctx: Context): (TyperState, Type) =
+    val s0 = s.copy(types = s.types.unstatic(t))
     val self = ctx.self.filter(_ => t.qualifier == "Self")
     val owner = self.fold(ctx.lookup(t.qualifier)) {
       case Type.TypeRef(id, _)                  => Some(id)
@@ -645,45 +646,82 @@ object Typer:
       case (None, Some(p @ Type.PrimType(n))) if Satisfaction.primitives(n) =>
         val (s1, ty) = primitiveMember(s0, n, t)
         (s1.copy(types = s1.types.staticOn(t, p)), ty)
-      case (None, _)     => (s0.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}"), Type.NeverType)
+      case (None, _) => (s0.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}"), Type.NeverType)
+      case (Some(id), _) if Members.aliasOwner(s0.symbols, id, t.method).isDefined =>
+        /** `Bytes.cons(…)`: the capability's static call at the alias's bound (Rule 5.8.a), a choice point of that bound
+          * that the expected type and the uses add to, never a constructor of one data type.
+          */
+        val bound = Type.IsBound(List(Type.TypeRef(id, Nil)))
+        val owner = Members.aliasOwner(s0.symbols, id, t.method).getOrElse(id)
+        val (s1, ty) = typedOwned(s0, t, owner, self, Proto.ExpectedType(bound))
+        choicePoint(s1, ty)
       case (Some(id), _) =>
         val owner = s0.symbols.capability(id).getOrElse(id)
-        val s = Floats.built(s0, t.span, Some(owner))
-        val layer = pt.expected.map(s.unifier.resolve).collect { case l: Type.Layer => l }
-        val resolved = if s.symbols(owner).kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
-        val several = if resolved.isEmpty then Members.staticCandidates(s, owner, t.method) else Nil
-        val instance = s.symbols(owner).kind == SymKind.Cap &&
-          s.members.lookup(owner, SymKind.Method, t.method).nonEmpty
-        if resolved.isEmpty && several.isEmpty && instance then qualified(s, t, owner)
-        else if several.nonEmpty then
-          val (winner, (s2, ty)) = choose(s, several, t.span) { c =>
-            val (si, member) = c()
-            applyArgs(si, member, t.args, t.span)
-          }
+        val (s1, ty) = typedOwned(s0, t, owner, self, pt)
+        if pt.expected.isEmpty && s1.symbols(owner).kind == SymKind.Cap then choicePoint(s1, ty) else (s1, ty)
 
-          /** `Self.m(…)` is on the body's own `Self`. */
-          val s3 = (winner.self, self) match
-            case (Some(recv), Some(own)) => unify(s2, t.span, recv, own)
-            case _                       => s2
-          val types = winner.self.foldLeft(s3.types.resolved(t, winner.origin))(_.staticOn(t, _))
-          val s4 = s3.copy(types = types.instantiated(t, winner.at))
+  /** A static constructor call at a bound that nothing expects is a choice point (`spec/type_system.md` §6.5): its type
+    * is a variable that carries the bound, so that the uses in the function add what they require (`let c =
+    * Updating.tabulate(…)` passed where `RandomAccess` is wanted), and selection reads the bound they leave.
+    */
+  private def choicePoint(s: TyperState, ty: Type): (TyperState, Type) =
+    s.unifier.resolve(ty) match
+      case Type.IsBound(bs) if bs.nonEmpty =>
+        val (u, v) = s.unifier.choice(Members.expandAliases(s.symbols, bs))
+        (s.copy(unifier = u), v)
+      case _ => (s, ty)
 
-          /** A capability's static constructor requirement returns its `Self` bound (`Sequencing.cons`,
+  /** `T.m(args)` where `T` is `owner`, a capability, data type, effect or primitive. */
+  private def typedOwned(s0: TyperState, t: Trees.StaticCall, owner: SymbolId, self: Option[Type], pt: Proto)(using
+      ctx: Context
+  ): (TyperState, Type) =
+    val s = Floats.built(s0, t.span, Some(owner))
+    val layer = pt.expected.map(s.unifier.resolve).collect { case l: Type.Layer => l }
+    val resolved = if s.symbols(owner).kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
+    val several = if resolved.isEmpty then Members.staticCandidates(s, owner, t.method) else Nil
+    val instance = s.symbols(owner).kind == SymKind.Cap &&
+      s.members.lookup(owner, SymKind.Method, t.method).nonEmpty
+    if resolved.isEmpty && several.isEmpty && instance then qualified(s, t, owner)
+    else if several.nonEmpty then
+      val (winner, (s2, ty)) = choose(s, several, t.span) { c =>
+        val (si, member) = c()
+        applyArgs(si, member, t.args, t.span)
+      }
+
+      /** `Self.m(…)` is on the body's own `Self`. */
+      val s3 = (winner.self, self) match
+        case (Some(recv), Some(own)) => unify(s2, t.span, recv, own)
+        case _                       => s2
+      val types = winner.self.foldLeft(s3.types.resolved(t, winner.origin))(_.staticOn(t, _))
+      val s4 = s3.copy(types = types.instantiated(t, winner.at))
+
+      /** A capability's static constructor requirement returns its `Self` bound (`Sequencing.cons`,
             * `Sequencing.empty`). Where the context expects a concrete type, keep that type as the call's
             * result, so later phases select its representation (`Bytes`, not a list for the same bound), while
             * `unify` still checks that the type satisfies the bound. Where it expects a bound that reaches the
             * capability (`is RandomAccess of (f32, u64) + Updating of (f32, u64)` for `Updating.tabulate`), the call is
             * that choice point's constructor and has the expected bound.
             */
-          val (s5, resultType) = (pt.expected.map(s4.unifier.resolve), s4.unifier.resolve(ty)) match
-            case (Some(expected), actual) if concrete(expected) && isBound(actual) =>
-              (unify(s4, t.span, expected, ty), expected)
-            case (Some(expected @ Type.IsBound(bs)), actual)
-                if isBound(actual) && bs.sizeIs > 1 && Satisfaction.boundsReach(s4, bs, owner) =>
-              (s4, expected)
-            case _ => (s4, ty)
-          (Ranges.built(s5, owner, t), resultType)
-        else staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, layer)))
+      val (s5, resultType) = (pt.expected.map(s4.unifier.resolve), s4.unifier.resolve(ty)) match
+        case (Some(expected), actual) if concrete(expected) && isBound(actual) =>
+          (unify(s4, t.span, expected, ty), expected)
+        case (Some(expected @ Type.IsBound(bs)), actual)
+            if isBound(actual) && Members.expandAliases(s4.symbols, bs).sizeIs > 1 &&
+              Satisfaction.boundsReach(s4, bs, owner) =>
+          /** The call's own capability takes the arguments the bound gives it (`A = u8` for `Updating.tabulate`). */
+          val wanted = Members.expandAliases(s4.symbols, bs).collect { case Type.CapRef(c, as) => c -> as }.toMap
+          val own = actual match
+            case Type.IsBound(own) => own
+            case other             => List(other)
+          val s4a = own.foldLeft(s4) {
+            case (si, Type.CapRef(c, as)) if wanted.get(c).exists(_.sizeIs == as.size) =>
+              as.zip(wanted(c)).foldLeft(si)((sj, ab) => unify(sj, t.span, ab._2, ab._1))
+            case (si, _) => si
+          }
+          (s4a, expected)
+        case _ => (s4, ty)
+      (Ranges.built(s5, owner, t), resultType)
+    else staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, layer)))
 
   /** `T.m(args)` with `m` found (or not) as `found`. */
   private def staticMember(s: TyperState, t: Trees.StaticCall, owner: SymbolId, found: Option[(TyperState, Type)])(

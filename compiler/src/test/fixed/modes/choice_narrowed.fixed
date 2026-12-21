@@ -1,0 +1,19 @@
+// The uses of a choice point narrow it (§6.5.1): Cell satisfies Updating, but first requires RandomAccess, so c is an Array.
+use std.io.Console
+
+type Octets = RandomAccess of (u8, u64) + Updating of (u8, u64)
+
+data Cell of A:
+    Cell(value: A)
+
+Cell satisfies Updating of (A, u64):
+    fn size = 1
+    fn get(key: u64) = if key == 0: Optional.some(self.value) else: Optional.none
+    Self.fn tabulate(size: u64, f: u64 -> A) = Cell.Cell(f(0))
+    fn set(index: u64, value: A) = if index == 0: Cell.Cell(value) else: OutOfBounds.outOfBounds()
+
+fn first(b: Octets) -> u8 with OutOfBounds = b.at(1)
+
+fn main() -> () with Console + OutOfBounds =
+    let c = Updating.tabulate(3, (_i) -> 9)
+    Console.printLine(first(c).show())

@@ -155,7 +155,7 @@ object Cardinality:
       case "char"                                   => Some(Count.finite(1112064))
       case "f32"                                    => Some(Count.finite(BigInt(1) << 32))
       case "f64"                                    => Some(Count.finite(BigInt(1) << 64))
-      case "String" | "Bytes" | "SuppressedFailure" => Some(Count.Omega)
+      case "String" | "Array" | "SuppressedFailure" => Some(Count.Omega)
       case _                                        => None
 
   private def foldCounts(counts: List[Option[Count]], seed: Count)(combine: (Count, Count) => Count): Option[Count] =
@@ -221,7 +221,7 @@ object Cardinality:
       case _                                           => Nil
 
   private[fixed] def isInfinitePrelude(symbols: SymbolTable, sym: SymbolId): Boolean =
-    List("String", "Bytes", "SuppressedFailure").exists(symbols.prelude.get(_).contains(sym))
+    List("String", "Array", "SuppressedFailure").exists(symbols.prelude.get(_).contains(sym))
 
   private[fixed] def typeSubst(symbols: SymbolTable, sym: SymbolId, args: List[Type]): Map[SymbolId, Type] =
     symbols.typeParamsOf(sym).zip(args).toMap

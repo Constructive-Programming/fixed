@@ -7,7 +7,7 @@ import fixed.typer.{Members, Merges, Satisfaction}
 /** The slice's stand-in for representation selection (M11; slice §4.3): a value typed only by
   * capability bounds is represented by the single data type that has all of them at their
   * arguments, declared or derived, and declares one of them ([[declares]]); the prelude's `Parsed`
-  * gives way to a type of the program's (`spec/stdlib.md` Rule S4.9.d), as do `Decoded`, `Bytes` and the built-in
+  * gives way to a type of the program's (`spec/stdlib.md` Rule S4.9.d), as do `Decoded` and the built-in
   * `Array` (rule 4 of `spec/type_system.md` Rule 6.5.5). No other prelude type does:
   * the prelude's own code builds `Maybe`, `Order` and `Tuple` values whatever the program declares. With no data type declaring it, a product
   * capability (one constructor requirement) is its own auto-flat-struct (`spec/type_system.md`
@@ -56,10 +56,10 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
     overridden match
       case Some(d) => Some(at(d))
       case None    =>
-        val fallback = Set("Parsed", "Decoded", "Bytes", "Array").flatMap(symbols.prelude.get)
+        val fallback = Set("Parsed", "Decoded", "Array").flatMap(symbols.prelude.get)
         val preferred = found.filterNot(d =>
           fallback(d.id) && found.exists(other =>
-            !fallback(other.id) || (d.name == "Bytes" && other.name == "List")
+            !fallback(other.id)
           )
         )
         preferred match

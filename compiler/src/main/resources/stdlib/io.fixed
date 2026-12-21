@@ -4,6 +4,7 @@ effect Console:
     fn printLine(line: String) -> ()
     fn readLine -> String with Decode
     fn readBytes -> Bytes
+    fn readAll -> Bytes
 
 effect FileSystem:
     fn readFile(path: String) -> String

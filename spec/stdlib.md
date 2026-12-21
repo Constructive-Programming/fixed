@@ -4,6 +4,8 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
 
+**Changes from v0.3.14.** Rules S3.7.a and S4.16.d (`docs/plans/phase-5.1-numeric-arrays.md` §4.4, slice S3; owner's decisions D5 of 2026-12-20 and D7 of 2026-12-21): `Bytes` is no longer a built-in type but the prelude alias `type Bytes = RandomAccess of (u8, u64) + Sequencing of u8 + Eq + Ord + LittleEndian`, which selects the built-in `Array of u8`; the spellings `b: Bytes` and `Bytes.cons(…)` keep working (`spec/type_system.md` Rule 5.8.a). The new capability `LittleEndian` reads a `u16` or an `f32` at a byte offset. `Console.readAll` reads the rest of standard input as `Bytes`.
+
 **Changes from v0.3.13, third part.** State of the implementation of Rules S4.16.a and S4.16.c (`docs/plans/phase-5.1-numeric-arrays.md` §4.2, slice S2): the prelude's built-in `Array of A`, for an integer or float `A`, satisfies `RandomAccess of (A, u64)` and `Updating of (A, u64)`, and a bound of those capabilities selects it.
 
 **Changes from v0.3.14, second part.** Rules S4.16.b and S4.16.c (`docs/plans/phase-5.1-numeric-arrays.md`, slice S2; owner's agreement of 2026-12-20, D6 of that plan): `DenseIndexed` gains `at`, which aborts with the new prelude effect `OutOfBounds` where `get` gives `none`, and `boundsOrNone` handles it; the new capability `Updating` declares `tabulate` and `set`. A prelude capability may now have both props and default bodies.
@@ -235,13 +237,16 @@ pub effect Decode:
     fn invalidUtf8(at: u64) -> !            // byte offset of the first invalid sequence
 
 Console.readLine  -> String with Console + Decode
-Console.readBytes -> Bytes  with Console    // the raw bytes; no check
+Console.readBytes -> Bytes  with Console    // the raw bytes of one line, without its end; no check
+Console.readAll   -> Bytes  with Console    // the rest of standard input, every byte; no check
 String.fromUtf8(bytes: Bytes) -> String with Decode
+
+type Bytes = RandomAccess of (u8, u64) + Sequencing of u8 + Eq + Ord + LittleEndian
 ```
 
 `Bytes` is a sequence of `u8` with no claim about its content. `readLine` is `readBytes` followed by `String.fromUtf8`. The handlers follow the arithmetic ones (`spec/effects.md` §3.6): one that turns `Decode` into an `Optional`, one that turns it into a `Result`. An unhandled `Decode` at `main` aborts with a message that gives the offset. Nothing substitutes replacement characters silently; a program that wants them calls a library function that says so.
 
-The effect is named `Decode` and has the one operation above; later decoders add operations to the same effect. `Bytes` is a named prelude type that satisfies `Sequencing of u8`, `Eq` and `Ord` (bytewise); the runtime may back it with a flat buffer, so `readBytes` builds no cell per byte. (Confirmed by the owner, fourth round of P6.)
+The effect is named `Decode` and has the one operation above; later decoders add operations to the same effect. `Bytes` is a prelude alias of capabilities (owner's decision D5 of 2026-12-20, `docs/plans/phase-5.1-numeric-arrays.md` §4.4): a sequence of `u8` with dense constant-time lookup, bytewise `Eq` and `Ord` (unsigned), and the little-endian readers of Rule S4.16.d. The prelude's one type with all of them is the built-in `Array of u8`, a flat buffer, so `readBytes` builds no cell per byte. Written bare, `Bytes` is its anonymous bound, and `Bytes.cons(h, t)` and `Bytes.empty()` are `Sequencing`'s static calls at that bound (`spec/type_system.md` Rule 5.8.a). `readAll` is for binary input; `readBytes` stops at a line end. (The flat buffer and the three capabilities were confirmed by the owner, fourth round of P6.)
 
 **Rule S3.7.b (`trim`, `trimAscii`).** Members of the prelude's `cap Text`, which `String` satisfies (owner's decisions of 2026-11-24, item 12, and of 2026-11-25, choice "C"):
 
@@ -767,7 +772,7 @@ pub cap Sequencing:
     Self.fn empty -> Self
 ```
 
-An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. At a concrete expected type, a static constructor requirement call takes that type as its result: `Sequencing.cons(65, List.Cons(66, List.Nil))` returning `Bytes` is a `Bytes`, not the list representation, and `Sequencing.empty()` returning `Bytes` is the empty flat buffer. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). The requirement `length` declares `Overflow` (owner's decision of 2026-11-21), because the prelude's body counts with `n + 1` on `u64` in a `fold`; the prover removes the effect at a call where it shows the count fits (`spec/effects.md` Rule E3.6.e.1). The other requirements declare no row. A call of a `List`'s `length` is taken as the generated member of `spec/effects.md` Rule E3.6.g and performs nothing, as a stand-in until Rule E3.6.e.1 exists (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 4).
+An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. At a concrete expected type, a static constructor requirement call takes that type as its result: `Sequencing.cons(65, List.Cons(66, List.Nil))` returning `Bytes` is a value of that bound, which selects the byte array, not the list representation, and `Sequencing.empty()` returning `Bytes` is the empty flat buffer. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). The requirement `length` declares `Overflow` (owner's decision of 2026-11-21), because the prelude's body counts with `n + 1` on `u64` in a `fold`; the prover removes the effect at a call where it shows the count fits (`spec/effects.md` Rule E3.6.e.1). The other requirements declare no row. A call of a `List`'s `length` is taken as the generated member of `spec/effects.md` Rule E3.6.g and performs nothing, as a stand-in until Rule E3.6.e.1 exists (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 4).
 
 ### 4.15 `cap Decimal` and `data BigDecimal`
 
@@ -941,6 +946,16 @@ cap Updating of (A, I is DenseIndex) extends DenseIndexed of (A, I):
 ```
 
 `tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. `set(i, v)` holds `v` at `i` and is otherwise its receiver; outside `[0, size())` it aborts with `OutOfBounds`. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for an integer or float `A` (another element is `B005`). A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed at their width; `set` writes in place when the array is held alone and copies it once otherwise.
+
+**Rule S4.16.d (Little-endian reads).** (`docs/plans/phase-5.1-numeric-arrays.md` §4.4.)
+
+```fixed
+cap LittleEndian:
+    fn u16Le(at: u64) -> u16 with OutOfBounds
+    fn f32Le(at: u64) -> f32 with OutOfBounds
+```
+
+`u16Le(at)` and `f32Le(at)` read the value whose little-endian bytes start `at` bytes into the receiver's storage. A read that does not end within the storage aborts with `OutOfBounds`. The built-in `Array of A` satisfies it for every element type it holds: on an `Array of u8` the storage is the bytes; on an `Array of f32` it is the elements' own little-endian layout, so `f32Le(4)` is element 1. Raw X-ray and CT data is `u16` or `f32` little-endian; other widths and big-endian are not specified yet.
 
 ### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`
 

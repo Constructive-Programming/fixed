@@ -192,7 +192,8 @@ private[backend] trait Tables extends Satisfied:
       case (Some(of), _)             => dataEntry(t, of, cap, member)
       case (_, Some((ctor, fields))) => productEntry(ctor, fields, member, entryName(t, cap, member))
       case _ if preludeMember        =>
-        bodyEntry(t, cap, member, fromPrelude = false).orElse(primitive(symbols.render(t), c, member))
+        bodyEntry(t, cap, member, fromPrelude = false)
+          .orElse(primitive(if isBytesType(t) then "Bytes" else symbols.render(t), c, member))
           .orElse(bodyEntry(t, cap, member, fromPrelude = true))
       case _ => bodyEntry(t, cap, member, fromPrelude = false)
     built.map(e => if positioned(cap, member) then withPosition(e) else e)
@@ -474,7 +475,9 @@ private[backend] trait Tables extends Satisfied:
         ))
       case ("compare", _) if numeric || t == "char" || t == "String" || t == "Bytes" =>
         val at =
-          if t == "String" || t == "Bytes" then Type.TypeRef(symbols.prelude(t), Nil) else Type.PrimType(t)
+          if t == "String" then Type.TypeRef(symbols.prelude(t), Nil)
+          else if t == "Bytes" then bytesType
+          else Type.PrimType(t)
         Some((List(self, other), orderType, compareValues(at, self, other)(Expr.Ret(_))))
       case ("concat", CType.Boxed)                 => Some(runtime("fx_str_concat", List(self, other)))
       case ("length", CType.Boxed) if t == "Bytes" =>

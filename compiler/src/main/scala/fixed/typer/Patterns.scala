@@ -458,11 +458,11 @@ object Patterns:
     case _                                                         => false
 
   /** Whether `d` is a data type whose constructors [[constructors]] enumerates (not the prelude's `String` or
-    * `Bytes`).
+    * `Array`).
     */
   private def finiteData(s: TyperState, d: SymbolId): Boolean =
     s.symbols(d).kind == SymKind.Data &&
-      !s.symbols.prelude.get("String").contains(d) && !s.symbols.prelude.get("Bytes").contains(d)
+      !s.symbols.prelude.get("String").contains(d) && !s.symbols.prelude.get("Array").contains(d)
 
   /** Specialize `rows` by constructor `c`: wildcard heads take its fields as wildcards, rows of `c` its field patterns,
     * and other rows drop out.

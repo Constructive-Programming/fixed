@@ -172,8 +172,10 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
       "    let _a = decodeOrNone(() -> Console.readLine())\n" +
       "    let _b = decodeOrError(() -> Console.readLine())\n    ()\n"
     assertEquals(codes(decodeHandlers), Nil)
+
+    /** Two values compared are of one type: `B is Bytes` names it (each bare `Bytes` is a bound of its own, Rule 5.8.a). */
     val bytesCaps =
-      "fn checkSeq(b: Bytes, c: Bytes) -> bool with Overflow =\n" +
+      "fn checkSeq(b: B is Bytes, c: B) -> bool with Overflow =\n" +
         "    let _n = b.length()\n    let _h = b.head()\n    let _t = b.tail()\n" +
         "    let _e = Bytes.empty()\n    let _k = Bytes.cons(65, b)\n" +
         "    b == c && b < c\n"

@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.*
-import fixed.typer.Resolution
+import fixed.typer.{Members, Resolution}
 import fixed.util.Span
 
 /** Calls with a receiver or a qualifier. `x.m(…)` ([[method]]) is a static member of an integer
@@ -65,7 +65,7 @@ private[backend] trait Methods:
       case Some(Resolution.CapMember(cap, member)) =>
         /** The member by its own name, whatever name the call uses (a block renames it, Rule 6.2.f). */
         (symbols.preludeName(cap), symbols(member).name, args) match
-          case (c, name, _) if arrayElement(recvType).isDefined =>
+          case (c, name, _) if arrayElement(recvType).isDefined && Arrays.positional(c) =>
             arrayMember(m, recvType, name, sc)(k)
               .getOrElse(unsupported(m.span, s"member $c.$name on ${symbols.render(recvType)}", k))
           case ("Text", trim @ ("trim" | "trimAscii"), Nil) =>
@@ -385,7 +385,7 @@ private[backend] trait Methods:
   private def unqualified(s: Trees.StaticCall, sc: Scope)(k: K): Expr =
     val args = s.args.getOrElse(Nil)
     lazy val result = typeOf(s, sc)
-    val owner = globals.get(s.qualifier)
+    val owner = globals.get(s.qualifier).map(id => Members.aliasOwner(symbols, id, s.method).getOrElse(id))
     val resolved = unit.typing.flatMap(_.constructors.find(_._1 eq s)).map((_, d, v) => (d, v))
     val decodeId = Atom.IntC(BigInt(symbols.prelude("Decode").toInt), CType.Int(64, signed = true))
     def sequencingMember(member: String): Boolean =
@@ -393,7 +393,6 @@ private[backend] trait Methods:
         case Resolution.CapMember(cap, m) => symbols.preludeName(cap) == "Sequencing" && symbols(m).name == member
         case _                            => false
       }
-    val bytesOwner = owner.exists(symbols.prelude.get("Bytes").contains)
     (owner.exists(symbols.stdIo("Console").contains), s.method, args) match
       case (true, "printLine", List(arg)) =>
         expr(arg, sc)(a => bind(Rhs.Call("fx_print_line", List(a), runtime = true), s, sc)(k))
@@ -401,13 +400,15 @@ private[backend] trait Methods:
         bind(Rhs.Call("fx_read_line", List(decodeId), runtime = true), s, sc)(k)
       case (true, "readBytes", Nil) =>
         bind(Rhs.Call("fx_read_bytes", Nil, runtime = true), s, sc)(k)
+      case (true, "readAll", Nil) =>
+        bind(Rhs.Call("fx_read_all", Nil, runtime = true), s, sc)(k)
       case (false, "fromUtf8", List(arg)) if owner.exists(symbols.prelude.get("String").contains) =>
         expr(arg, sc)(a => bind(Rhs.Call("fx_str_from_utf8", List(decodeId, a), runtime = true), s, sc)(k))
       case (false, "empty", Nil)
-          if bytesOwner || isBytesType(result) && sequencingMember("empty") =>
+          if isBytesType(result) && sequencingMember("empty") =>
         bind(Rhs.Call("fx_bytes_empty", Nil, runtime = true), s, sc)(k)
       case (false, "cons", List(h, t))
-          if bytesOwner || isBytesType(result) && sequencingMember("cons") =>
+          if isBytesType(result) && sequencingMember("cons") =>
         val tailType = typeOf(t, sc)
         expr(h, sc)(hv => expr(t, sc)(tv => bytesCons(hv, tv, tailType, s.span)(k)))
       case _ =>

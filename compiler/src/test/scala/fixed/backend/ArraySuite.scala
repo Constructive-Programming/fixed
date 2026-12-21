@@ -38,3 +38,29 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       "    Console.printLine(names(2).size().show())\n"
     val ds = lowered("array_string", src).fold(identity, _ => fail("lowered"))
     assert(ds.exists(d => d.code == DiagCode.B005 && d.message.contains("`Array of String` is not supported yet")), ds)
+
+  test("Console.readAll reads binary standard input as Bytes; LittleEndian reads u16 and f32 at a byte offset"):
+    val src = header +
+      "fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) + LittleEndian = " +
+      "Updating.tabulate(n, (i) -> i.toF32() * 0.5)\n\n" +
+      "fn main() -> () with Console + OutOfBounds =\n    let raw = Console.readAll()\n" +
+      "    Console.printLine(raw.size().show())\n    Console.printLine(raw.u16Le(0).show())\n" +
+      "    Console.printLine(raw.u16Le(2).show())\n    Console.printLine(raw.u16Le(4).show())\n" +
+      "    Console.printLine(raw.f32Le(6).show())\n" +
+      "    Console.printLine(boundsOrNone(() -> raw.f32Le(7)).fold((v) -> v.show(), () -> \"out\"))\n" +
+      "    Console.printLine(ramp(3).f32Le(8).show())\n"
+
+    /** 258 and 65535 as u16, a newline byte (`readAll` is not line by line), then 1.5 as f32, little-endian. */
+    val input = Array(0x02, 0x01, 0xff, 0xff, 0x0a, 0x00, 0x00, 0x00, 0xc0, 0x3f).map(_.toByte)
+    modes.foreach { mode =>
+      val exe = Backend.ship(ir("bytes_read", src, mode), dir.resolve(s"bytes_read-$mode"), true, true)
+        .fold(d => fail(d.message), identity)
+      val (code, out, err) = Native.exec(Seq(exe.toAbsolutePath.toString), input, exe, Map("FIXED_RT_STATS" -> "1"))
+      assertEquals(
+        (code, String(out, "UTF-8")),
+        (0, "10\n258\n65535\n10\n1.5\nout\n1.0\n"),
+        s"$mode: ${String(err, "UTF-8")}"
+      )
+      val counts = Native.counters(String(err, "UTF-8"))
+      assertEquals(counts.get("allocs"), counts.get("frees"), s"$mode: leak")
+    }

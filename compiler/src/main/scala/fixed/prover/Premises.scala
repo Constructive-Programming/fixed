@@ -271,7 +271,7 @@ private[prover] object Premises:
     * than a float, or `String`.
     */
   private def builtIn(typeName: String) =
-    typeName == "String" || typeName == "Bytes" || fixed.typer.Satisfaction.primitives(typeName) && !float(typeName)
+    typeName == "String" || typeName == "Array" || fixed.typer.Satisfaction.primitives(typeName) && !float(typeName)
 
   /** `Self` of a satisfaction of `typeName`: its data type at its own parameters, or the float it names. */
   private def selfOf(unit: CompilationUnit, typeName: String): Option[Type] =

@@ -419,6 +419,23 @@ object Members:
   /** Replace type-alias references in a bound chain by their constituents; arguments given to
     * the alias pass to constituents that take none (`ArrayLike of A` is `Sequencing of A + ...`).
     */
+  /** The capability that `Alias.m(…)` names, where `alias` is an alias of capabilities (Rule 5.8.a): the first of its
+    * capabilities whose `extends` chain declares the static member `m` (`Bytes.cons` is `Sequencing.cons`).
+    */
+  def aliasOwner(symbols: SymbolTable, alias: SymbolId, m: String): Option[SymbolId] =
+    def declares(cap: SymbolId, seen: Set[SymbolId]): Boolean =
+      !seen(cap) &&
+        (symbols.membersOf(cap).exists(d => d.kind == SymKind.StaticMethod && d.name == m) ||
+          (symbols(cap).info match
+            case Type.IsBound(supers) =>
+              supers.exists { case Type.CapRef(c, _) => declares(c, seen + cap); case _ => false }
+            case _ => false))
+    if symbols(alias).kind != SymKind.TypeAlias || symbols.capability(alias).isDefined then None
+    else
+      expandAliases(symbols, List(Type.TypeRef(alias, Nil))).collectFirst {
+        case Type.CapRef(c, _) if declares(c, Set.empty) => c
+      }
+
   def expandAliases(symbols: SymbolTable, bounds: List[Type]): List[Type] =
     bounds.flatMap {
       case Type.TypeRef(id, args) if symbols(id).kind == SymKind.TypeAlias =>
@@ -539,12 +556,18 @@ object Members:
     val (s2, fields) = fieldTypes(s1, data, args, variant, declared)
     (s2, if fields.isEmpty then result else Type.ArrowType(Type.TupleType(fields), result, EffectRow.empty))
 
-  /** Rule S3.7.a: `String.fromUtf8(bytes: Bytes) -> String with Decode`. */
+  /** Rule S3.7.a: `String.fromUtf8(bytes: Bytes) -> String with Decode`, `Bytes` the prelude's alias of capabilities
+    * (an anonymous bound, `spec/type_system.md` Rule 5.8.a): a fresh variable that carries it at each call.
+    */
   private def stringFromUtf8(s: TyperState): (TyperState, Type) =
-    val bytes = Type.TypeRef(s.symbols.prelude("Bytes"), Nil)
+    val (u, bytes) = s.unifier.fresh(numeric = false, default = None)
+    val bounds = expandAliases(s.symbols, List(Type.TypeRef(s.symbols.prelude("Bytes"), Nil)))
+    val s1 = bytes match
+      case Type.TypeVar(n) => TyperState.lenses.varBounds.modify(_.updated(n, bounds))(s.copy(unifier = u))
+      case _               => s.copy(unifier = u)
     val string = Type.TypeRef(s.symbols.prelude("String"), Nil)
     val decode = EffectRow(List(EffectBound(s.symbols.prelude("Decode"), Nil)))
-    (s, Type.ArrowType(Type.TupleType(List(bytes)), string, decode))
+    (s1, Type.ArrowType(Type.TupleType(List(bytes)), string, decode))
 
   /** `unfold(seed: S, step: S -> layer of D over S) -> D`, or with `bounded` (Rule 7.4.i.1)
     * `unfoldN(limit: u64, seed: S, step: S -> layer of D over S, end: D) -> D`.

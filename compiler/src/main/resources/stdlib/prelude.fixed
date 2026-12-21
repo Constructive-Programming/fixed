@@ -130,6 +130,11 @@ cap Updating of (A, I is DenseIndex) extends DenseIndexed of (A, I):
     Self.fn tabulate(size: I, f: I -> A) -> Self
     fn set(index: I, value: A) -> Self with OutOfBounds
 
+// The bytes of a packed buffer, little-endian, from a byte offset (docs/plans/phase-5.1-numeric-arrays.md §4.4).
+cap LittleEndian:
+    fn u16Le(at: u64) -> u16 with OutOfBounds
+    fn f32Le(at: u64) -> f32 with OutOfBounds
+
 cap Optional extends Functor + Folding:
     Self.fn some(value: Part) -> Self
     Self.fn none -> Self
@@ -374,6 +379,9 @@ fn join(parts: is Folding of String, separator: String) -> String =
 effect Fail of E:
     fn fail(error: E) -> !
 
+// Rule S3.7.a: bytes with no claim about their content; `Array of u8` is the one type with all five.
+type Bytes = RandomAccess of (u8, u64) + Sequencing of u8 + Eq + Ord + LittleEndian
+
 // Rule S3.7.a: decoding invalid bytes into text.
 effect Decode:
     fn invalidUtf8(at: u64) -> !
@@ -403,14 +411,15 @@ String satisfies Show
 String satisfies Concat
 String satisfies Eq
 String satisfies Ord
-Bytes satisfies Sequencing of u8
-Bytes satisfies Eq
-Bytes satisfies Ord
-Bytes satisfies Clone
-Bytes satisfies Substitutive
-// The packed array (docs/plans/phase-5.1-numeric-arrays.md §4.2): every member provided by the compiler.
+// The packed array (docs/plans/phase-5.1-numeric-arrays.md §4.2, §4.4): every member provided by the compiler.
 Array satisfies RandomAccess of (A, u64)
 Array satisfies Updating of (A, u64)
+Array satisfies LittleEndian
+Array satisfies Sequencing of A
+Array satisfies Eq
+Array satisfies Ord
+Array satisfies Clone
+Array satisfies Substitutive
 Decoded satisfies Result of (DecodeError, A):
     Ok as ok
     Err as err

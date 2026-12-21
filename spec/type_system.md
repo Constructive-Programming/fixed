@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.20
+**Status:** Draft v0.5.21
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.22.
 **Last revised:** 2026-12-21
+
+**Changes from v0.5.20.** Owner's decision of 2026-12-21 (`docs/plans/phase-5.1-numeric-arrays.md`, slice S3, decision D7): Rule 5.8.a, an alias of several capabilities written bare as a type is its anonymous bound (`b: Bytes` is `b: is Bytes`), and `Alias.m(…)` is the static member `m` of the first of its capabilities that declares it, at the alias's bound; §6.5.1, an abstract constructor call that nothing expects is a choice point whose bound set the uses in its enclosing function add to, as a list literal's (Rule 5.10, case 3).
 
 **Changes from v0.5.19.** Rule 7.4.h.1 extends totality checking to implicit cleanup dependencies, including resources carried by suppressed failures. Generic structural cleanup follows stored fields after substitution and ignores phantom arguments. Rule 7.4.h: a default a type's `satisfies` block runs reads the capability's parameters at the satisfaction's arguments, and is the type's body for a derived member too: `T satisfies K of u8` with `K`'s default `eq` comparing `self.k() == other.k()` is no longer `T027`, and `T satisfies K of T` is `` `T.eq` calls itself``.
 
@@ -493,6 +495,8 @@ If a constituent `Ci` declares more type parameters than the alias receives, the
 
 `of`-distribution applies before `extends`-flattening: an alias's `of` arguments are propagated to its constituent caps before those caps' inherited members are inlined into the obligation set.
 
+**Rule 5.8.a (An alias of capabilities written bare).** Where a type is written, the name of an alias of two or more capabilities, with or without `of` arguments, is its anonymous bound: `fn f(b: Bytes) -> Bytes` is `fn f(b: is Bytes) -> is Bytes` (owner's decision of 2026-12-21). Each occurrence is a bound of its own, as each `is` is (§5.1): in `fn f(b: Bytes, c: Bytes)`, `b` and `c` may have different types, and a function that compares them names one type, `fn f(b: B is Bytes, c: B)`. An alias of one capability (`type Map = Indexed`) is that capability, as above. A static call qualified by such an alias, `Bytes.cons(h, t)`, is the static member of that name of the first capability of the alias whose `extends` chain declares it (`Sequencing.cons`), and where nothing else is expected its result is a value of the alias's bound, so `Bytes.empty()` builds what `is Bytes` selects. *(As built: the alias must be declared with `type`; `T001` where none of its capabilities declares the member.)*
+
 ### 5.9 Phantom type parameters (inferred)
 
 A type parameter declared in the `of` clause of a `data`, `cap`, or `effect` declaration is **phantom** if it is unused at runtime — that is, if it does not appear in:
@@ -875,7 +879,7 @@ Selection is **staged**. A choice point whose values never leave the package is 
 
 For each choice point, the pass collects:
 
-- **Bound set.** The bounds declared at the choice point, closed under `extends` (§6.2) and alias distribution (§5.8). Its values are opaque to their users (Rule 5.1.2), so no use can add a bound. The one exception is a list literal that is a choice point of its own (Rule 5.10, case 3): it declares nothing, and its bound set is `Sequencing of E` together with what the uses in its enclosing function require.
+- **Bound set.** The bounds declared at the choice point, closed under `extends` (§6.2) and alias distribution (§5.8). The values of a function's anonymous result are opaque to their users (Rule 5.1.2), so no use outside the function can add a bound. Inside a function, a choice point that nothing expects takes what its uses require (owner's decision of 2026-12-21): a list literal that is a choice point of its own (Rule 5.10, case 3), whose bound set is `Sequencing of E` together with those requirements, and an abstract constructor call with no expected type (`let c = Updating.tabulate(n, f)`, `let b = Bytes.empty()`), whose bound set is its capability's, or its alias's (Rule 5.8.a), together with them. Passing `c` where `is RandomAccess of (u8, u64)` is wanted adds that bound, so a candidate that lacks it is not viable (§6.5.3). *(As built for the constructor call: the bounds of each parameter the value is passed to are added, a capability both name having its arguments unified; a member called on the value does not add its capability yet.)*
 - **Usage vector.** Which members of the bound set are called on its values, with what weight. At link, the usage vectors in the summaries are added along the edges "passed on to `g`, parameter `i`" (`spec/compilation_model.md` Rule CM8.3), so usage is whole-program, and no body is read. The weight is the first available of: a production profile, benchmark/test usage (`spec/properties.md` Rule P7.9), and the static weights of the summary.
 - **Cost contracts.** The cost props of the capabilities in the bound set, and the claims each candidate makes for its members (`spec/cost.md` §4.4).
 - **Measured costs.** Where they exist, the cost of each member per (satisfaction, size class, target), from the profile file of the target or the reference cost table a package ships in its interface (`spec/compilation_model.md` Rule CM8.6). These are measurements, so they enter only decisions among correct alternatives (`spec/properties.md` Rule P7.8).
@@ -1646,7 +1650,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 A call `Cap.ctor(args...)` resolves by the **expected type** at the call site: the function's return type, a field type, or the parameter type at a call.
 
-1. **A concrete data type** `T` (`fn f() -> Maybe of u64 = Optional.some(42)`). The call resolves to the variant that the satisfaction of (`T`, `Cap`) maps to `ctor`. Rule 8.4 picks the satisfaction. If no satisfaction of the pair is in scope, the call is a type error. Where the satisfaction is built in without a variant mapping (`Bytes satisfies Sequencing of u8`), a static constructor requirement call (`Sequencing.cons`, `Sequencing.empty`) takes the expected type `T` as its result, selecting `T`'s own representation (`Bytes`'s flat buffer, not a default sequence).
+1. **A concrete data type** `T` (`fn f() -> Maybe of u64 = Optional.some(42)`). The call resolves to the variant that the satisfaction of (`T`, `Cap`) maps to `ctor`. Rule 8.4 picks the satisfaction. If no satisfaction of the pair is in scope, the call is a type error. Where the satisfaction is built in without a variant mapping (`Array satisfies Sequencing of A`), a static constructor requirement call (`Sequencing.cons`, `Sequencing.empty`) takes the expected type `T` as its result, selecting `T`'s own representation (the array's flat buffer, not a default sequence); at an expected bound that reaches the capability (`Bytes`, Rule 5.8.a) it takes that bound.
 2. **A type parameter** `R` of the enclosing function (`-> R is Optional of u64`). The call stays abstract. It resolves at the caller, through the capability table in `R`'s witness (Rule 5.1.2).
 3. **An anonymous bound** (`-> is Optional of u64`, a field `xs: is Optional of u64`), a bound on a parameter of the function the call is passed to, or no requirement at all (Rule 5.1.1, item 2). The call is a choice point (Rule 5.1.1, item 2), and representation selection decides it (§6.5). If the body also constructs a data type directly for the same result, that type is the choice (Rule 5.1.2). Several satisfying types are not an ambiguity here: they are the candidates. The only failure is zero viable candidates (§6.5.3).
 

@@ -73,7 +73,7 @@ object Replacements:
   private def replaces(symbols: SymbolTable, typeName: String, m: Denotation): Boolean =
     val cap = symbols.preludeName(m.owner)
     val primitive = Satisfaction.primitives(typeName)
-    cap.nonEmpty && !(ordered(cap) && (primitive || typeName == "String" || typeName == "Bytes")) &&
+    cap.nonEmpty && !(ordered(cap) && (primitive || typeName == "String" || typeName == "Array")) &&
     (everywhere(cap) || cap == "Clone" && primitive || TyperPhase.preludeSatisfactions.exists(p =>
       p.typeName == typeName && p.capRef.match
         case r: Trees.CapRef => symbols.prelude.get(r.name).exists(reaches(symbols, _, m.owner))

@@ -97,6 +97,20 @@ fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =
 `ramp(4).at(1)` is `0.5`, and `ramp(4).set(1, 10.0)` writes in place
 when nothing else holds the array.
 
+The prelude's `Bytes` is such a bound with a name, not a type:
+
+```fixed
+type Bytes = RandomAccess of (u8, u64) + Sequencing of u8 + Eq + Ord + LittleEndian
+```
+
+Written bare it is its bound, so `fn first(b: Bytes) -> u16 with OutOfBounds =
+b.u16Le(0)` takes any value that has all five, and `Bytes.empty()` builds
+one ([`type_system.md` Rule 5.8.a](../type_system.md)). Only the packed
+array of `u8` has them all. A value built with no expected type, as in
+`let b = Bytes.empty()`, also takes the bounds its uses ask for, so a
+type that lacks one of them is never chosen for it
+([`type_system.md` §6.5.1](../type_system.md)).
+
 ## Two capabilities, one member name
 
 A sum of capabilities is symmetric: `Stack + TaskQueue` and

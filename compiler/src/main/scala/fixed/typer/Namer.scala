@@ -72,8 +72,7 @@ object Namer:
   /** The stdlib, indexed once: prelude names bound, modules recorded for `use`. Pure, so shared. */
   private lazy val stdlib: Ctx =
     val (builtin0, stringId) = Ctx.empty(SymbolId.Prelude).enter("String", SymKind.Data, Type.UnitType, Span.NoSpan)
-    val (builtin, bytesId) = builtin0.bind("String", stringId).enter("Bytes", SymKind.Data, Type.UnitType, Span.NoSpan)
-    val (builtin1, arrayId) = builtin.bind("Bytes", bytesId).enter("Array", SymKind.Data, Type.UnitType, Span.NoSpan)
+    val (builtin1, arrayId) = builtin0.bind("String", stringId).enter("Array", SymKind.Data, Type.UnitType, Span.NoSpan)
     val (withArray, _) = builtin1.nested(arrayId)(_.enter("A", SymKind.TypeParam, Type.UnitType, Span.NoSpan))
     val withBuiltins = withArray.bind("Array", arrayId)
     val (preluded, preludeDecls) = mapAccum(withBuiltins, Stdlib.prelude)(enterTopLevel)
@@ -112,8 +111,12 @@ object Namer:
     val (c, id) = member(Ctx.at(table, frames, owner), fn, SymKind.Fn)
     (c.table, id, c.diags.reverse)
 
+  /** Type aliases first, so that a signature reads an alias of capabilities written bare as its bound, wherever the
+    * alias is declared ([[typeOf]]).
+    */
   private def typeAll(c: Ctx, decls: List[(Tree, SymbolId)]): Ctx =
-    decls.foldLeft(c) { case (ci, (tree, id)) => typeDecl(ci, tree, id) }
+    val (aliases, rest) = decls.partition(_._1.isInstanceOf[Trees.TypeAlias])
+    (aliases ++ rest).foldLeft(c) { case (ci, (tree, id)) => typeDecl(ci, tree, id) }
 
   /** Threaded Namer state. `table` and `diags` (newest first) are global; `frames`, `owner` and
     * `sigLocals` (type variables introduced by the signature being typed) are lexical. `frames` is
@@ -442,6 +445,10 @@ object Namer:
       case Trees.SelfType(of, _) =>
         val (c1, args) = typeArgs(c, of)
         (c1, Type.SelfType(args.headOption))
+
+      /** An alias of capabilities written bare is its anonymous bound: `b: Bytes` is `b: is Bytes` (Rule 5.8.a). */
+      case Trees.TypeRef(name, ofArg, span) if c.lookup(name).exists(capabilityAlias(c, _)) =>
+        typeOf(c, Trees.IsBound(List(Trees.CapRef(name, ofArg, span)), span))
       case Trees.TypeRef(name, ofArg, span) =>
         val (c1, args) = typeArgs(c, ofArg)
         c1.lookup(name) match
@@ -523,6 +530,15 @@ object Namer:
         (c1, List(ty))
 
   /** A resolved name: a cap becomes `CapRef`, with the block `names` written on it, anything else `TypeRef`. */
+  /** Whether `id` is a type alias whose right side is a sum of capabilities (`type Bytes = RandomAccess of (u8, u64) +
+    * Eq`), not a refined or named type. An alias of one capability (`type Map = Indexed`) is that capability already.
+    */
+  private def capabilityAlias(c: Ctx, id: SymbolId): Boolean =
+    c.table(id).kind == SymKind.TypeAlias && c.table.capability(id).isEmpty &&
+      (c.table(id).info match
+        case Type.IsBound(bs) => bs.nonEmpty && bs.forall(_.isInstanceOf[Type.CapRef])
+        case _                => false)
+
   private def reference(c: Ctx, id: SymbolId, args: List[Type])(using names: Names): Type =
     c.table.capability(id).fold[Type](Type.TypeRef(id, args))(Type.CapRef(_, args))
 

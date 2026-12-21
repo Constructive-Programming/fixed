@@ -27,7 +27,8 @@ final case class Unifier(
     next: Int,
     obligations: List[(Type, Type)],
     paramBounds: SymbolId => List[Type] = _ => Nil,
-    diverging: BitSet = BitSet.empty
+    diverging: BitSet = BitSet.empty,
+    choices: BitSet = BitSet.empty
 ):
 
   def fresh(numeric: Boolean, default: Option[Type]): (Unifier, Type) =
@@ -67,12 +68,28 @@ final case class Unifier(
     * never leaves. Then every still-unbound `diverging` variable (the type of a `handle` its
     * clauses left unconstrained) is `!`.
     */
-  def applyDefaults: Unifier = (defaults.toList ++ diverging.toList.map(_ -> Type.NeverType)).foldLeft(this) {
-    case (u, (id, d)) =>
+  def applyDefaults: Unifier =
+    val defaulted = (defaults.toList ++ diverging.toList.map(_ -> Type.NeverType)).foldLeft(this) {
+      case (u, (id, d)) =>
+        u.resolve(Type.TypeVar(id)) match
+          case Type.TypeVar(free) => u.copy(bindings = u.bindings.updated(free, defaults.getOrElse(free, d)))
+          case _                  => u
+    }
+
+    /** A choice point still open is the bound its uses left it ([[choice]]). */
+    choices.foldLeft(defaulted) { (u, id) =>
       u.resolve(Type.TypeVar(id)) match
-        case Type.TypeVar(free) => u.copy(bindings = u.bindings.updated(free, defaults.getOrElse(free, d)))
-        case _                  => u
-  }
+        case Type.TypeVar(free) if u.boundsOf(free).nonEmpty =>
+          u.copy(bindings = u.bindings.updated(free, Type.IsBound(u.boundsOf(free).map(u.zonk).distinct)))
+        case _ => u
+    }
+
+  /** A fresh variable for a choice point of bound `bounds` (`spec/type_system.md` §6.5.1): the bounds of the variables
+    * it meets join its own, and [[applyDefaults]] solves it to the bound they leave.
+    */
+  def choice(bounds: List[Type]): (Unifier, Type) =
+    val (u, v) = fresh(numeric = false, default = None)
+    (u.copy(varBounds = u.varBounds.updated(next, bounds), choices = u.choices.incl(next)), v)
 
   /** Require `t` to be `Numeric`. */
   def requireNumeric(t: Type, numeric: Type => Boolean): Solved =
@@ -204,14 +221,22 @@ final case class Unifier(
           def param(p: Int, lit: Int) = varBounds.contains(p) && !defaults.contains(p) && defaults.contains(lit)
           val params = List(id -> other, other -> id).collect { case (p, lit) if param(p, lit) => p }
           val checked = params.headOption.fold(bound)(p => bound.oblige(t, Type.IsBound(boundsOf(p))))
-          Right(
-            checked.copy(
-              numericVars = if numericVars.contains(id) then numericVars.incl(other) else numericVars,
+
+          /** Two bounded variables become one, with both bounds: a capability both name has its arguments unified, as
+            * when one of them meets a value (below). This is how a use adds to a choice point's bound.
+            */
+          val shared =
+            if params.isEmpty then checked.unifyShared(boundsOf(other), boundsOf(id), numeric) else Right(checked)
+          shared.map(u =>
+            u.copy(
+              numericVars = if u.numericVars.contains(id) then u.numericVars.incl(other) else u.numericVars,
+              choices = if u.choices.contains(id) then u.choices.incl(other) else u.choices,
               varBounds =
-                if boundsOf(id).isEmpty then varBounds else varBounds.updated(other, boundsOf(other) ++ boundsOf(id)),
+                if u.boundsOf(id).isEmpty then u.varBounds
+                else u.varBounds.updated(other, u.boundsOf(other) ++ u.boundsOf(id)),
               /** A float literal's default wins over an integer literal's. */
-              defaults = defaults.get(id).filter(d => !defaults.contains(other) || Unifier.isFloat(d))
-                .fold(defaults)(defaults.updated(other, _))
+              defaults = u.defaults.get(id).filter(d => !u.defaults.contains(other) || Unifier.isFloat(d))
+                .fold(u.defaults)(u.defaults.updated(other, _))
             )
           )
         case _ if numericVars.contains(id) && !numeric(t) => Left(())

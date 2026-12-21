@@ -96,6 +96,13 @@ final class TypeTable private (
 
   def staticSelf(call: Tree): Option[Type] = Option(selves.get(call))
 
+  /** Forget what an earlier typing of `call` recorded through [[staticOn]]: the table outlives a trial typing that
+    * `choose` discards, and a branch that records no self must not read that trial's variables.
+    */
+  def unstatic(call: Tree): TypeTable =
+    val _ = selves.remove(call)
+    this
+
   /** Record that the qualified call `call` (`Stack.push(x, v)`) is the member call `as` (`x.push(v)`). */
   def qualify(call: Trees.StaticCall, as: Trees.MethodCall): TypeTable =
     val _ = qualifieds.put(call, as)
