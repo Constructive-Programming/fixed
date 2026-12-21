@@ -120,7 +120,8 @@ private[packages] object PackageOwnership:
   }.toMap
 
   private lazy val preludeView: View =
-    treeView(Stdlib.prelude) ++ List("String", "Bytes", "SuppressedFailure").map(_ -> Decl.Data(0))
+    treeView(Stdlib.prelude) ++
+      List("String" -> 0, "Array" -> 1, "SuppressedFailure" -> 0).map((n, arity) => n -> Decl.Data(arity))
 
   private def packageView(iface: InterfaceTier): View =
     iface.exports.dataTypes.map(d => d.name -> Decl.Data(d.typeParams.size)).toMap ++
