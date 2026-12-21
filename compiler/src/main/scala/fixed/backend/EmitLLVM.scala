@@ -36,7 +36,12 @@ final class EmitLLVM(
     bare: Map[String, Set[String]],
     internal: Boolean,
     arithmetic: Option[(Long, Long)] = None,
-    unmarked: Set[String] = Set.empty
+    unmarked: Set[String] = Set.empty,
+    diagWitnesses: Map[String, (String, CType)] = Map.empty,
+    diagNames: Map[String, String] = Map.empty,
+    diagActive: Boolean = false,
+    exports: Map[String, String] = Map.empty,
+    failureKeys: Map[BigInt, String] = Map.empty
 ):
   private val out = new StringBuilder
   private val ids = Iterator.from(1)
@@ -62,9 +67,18 @@ final class EmitLLVM(
     entries ++= Core.indirectEntries(fns)
     signatures ++= fns.map(f => f.name -> f)
     val bodies = fns.map(f => emitting.withValue(f.name)(function(f))).mkString("\n")
+    val diagEntries = if diagActive then fns.flatMap(f => displayOf(f.name).map(d => (f.name, d))) else Nil
+    if diagEntries.nonEmpty then
+      val entries = diagEntries.map { (fn, d) =>
+        val sn = strings.getOrElseUpdate(d, s"str.${strings.size + 1}")
+        s"%fx.diagfn { ptr ${EmitLLVM.user(fn)}, ptr @$sn }"
+      }.mkString(", ")
+      statics("fx_diag_fn_table") =
+        s"@fx_diag_fn_table = global [${diagEntries.size} x %fx.diagfn] [ $entries ]\n" +
+          s"@fx_diag_fn_count = global i64 ${diagEntries.size}\n"
     val globals = strings.map((s, name) => stringGlobal(name, s)).mkString + statics.values.mkString
     val decls = (EmitLLVM.always ++ declared.values).mkString("\n")
-    s"${EmitLLVM.types}$globals\n$decls\n\n$bodies"
+    s"${InstanceIds.lines(failureKeys)}${EmitLLVM.types}$globals\n$decls\n\n$bodies"
 
   /** Emit `fn`. When it is an indirect entry ([[Core.indirectEntries]]), a closure's code or a table entry, every parameter
     * after the closure or table, and the result, is an `i64` slot (Rule CM3.3(3)), so it narrows
@@ -100,7 +114,11 @@ final class EmitLLVM(
       s"  %${p.name} = phi ${EmitLLVM.llType(p.ctype)} [ %${p.name}.in, %entry ], $from\n"
     }
     if jumps.nonEmpty then out.insert(loopAt, phis.mkString)
-    s"define ${linkage(fn)}$retType ${EmitLLVM.user(fn.name)}(${params.mkString(", ")}) {\n$out}\n"
+    val exportAlias = exports.get(fn.name).fold("") { symbol =>
+      val types = fn.params.map(p => if inSlot(p) then "i64" else EmitLLVM.llType(p.ctype))
+      s"@\"$symbol\" = alias $retType (${types.mkString(", ")}), ptr ${EmitLLVM.user(fn.name)}\n"
+    }
+    s"${exportAlias}define ${linkage(fn)}$retType ${EmitLLVM.user(fn.name)}(${params.mkString(", ")}) {\n$out}\n"
 
   /** Emit `e`, starting in block `label`; its result operand and the block it ends in, none where it
     * ends in a jump back to `loop`. `tail`: the function, if `e`'s result is its result and its self
@@ -166,10 +184,16 @@ final class EmitLLVM(
         join(x, Label(s"join.$n"), List(Label(s"then.$n") -> t, Label(s"else.$n") -> f), tail)
 
       /** Never reached: a type with no variant (Rule 7.1.a), an arm a `match`'s tests exclude ([[Lower.never]]). */
-      case Rhs.Switch(_, Nil) =>
+      case rhs @ (Rhs.Switch(_, Nil) | Rhs.Panic(_, _)) =>
         val n = ids.next()
-        declared("fx_unreachable") = "declare void @fx_unreachable()"
-        line("  call void @fx_unreachable()")
+        rhs match
+          case Rhs.Switch(_, Nil) =>
+            declared("fx_unreachable") = "declare void @fx_unreachable()"
+            line("  call void @fx_unreachable()")
+          case Rhs.Panic(message, _) =>
+            declared("fx_panic_message") = "declare void @fx_panic_message(ptr) cold noreturn"
+            line(s"  call void @fx_panic_message(ptr ${operand(Atom.StrC(message))})")
+          case _ => ()
         line("  unreachable")
         line(s"dead.$n:")
         aliases(x.name) = "poison"
@@ -291,8 +315,8 @@ final class EmitLLVM(
     (x.ctype, a.tpe) match
       case (_: CType.Slot, _: CType.Slot) => aliases(x.name) = operand(a)
       case (_: CType.Slot, from) => aliases(x.name) = slotted(operand(a), from, s"mv.${ids.next()}").stripPrefix("i64 ")
-      case (_, _: CType.Slot) | (CType.Boxed, _: CType.Imm) => narrow(x, operand(a))
-      case (to, CType.Boxed) if to != CType.Boxed           =>
+      case (_, _: CType.Slot) | (CType.Boxed, _: CType.Imm) | (CType.Boxed, CType.Int(64, _)) => narrow(x, operand(a))
+      case (to, CType.Boxed) if to != CType.Boxed                                             =>
         narrow(x, slotted(operand(a), CType.Boxed, s"mv.${ids.next()}").stripPrefix("i64 "))
       case _ => aliases(x.name) = operand(a)
 
@@ -522,14 +546,17 @@ final class EmitLLVM(
     else if f == "fx_hole" && unmarked(emitting.value) then unset += operand(x)
     else
       val params = runtimeParams(f)
-      val argList = args.zip(params).map(argument).mkString(", ")
-      val ret = if x.ctype == CType.Unit then "void" else EmitLLVM.llType(x.ctype)
-      if !EmitLLVM.always.exists(_.contains(s" @$f(")) then
-        declared(f) = s"declare $ret @$f(${params.map(parameter).mkString(", ")})"
+      val imported = f.contains("::")
+      def abi(t: CType): String = if imported then EmitLLVM.llType(t) else parameter(t)
+      val argList = args.zip(params).map((a, t) => argument(a, t, abi)).mkString(", ")
+      val ret = if !imported && x.ctype == CType.Unit then "void" else EmitLLVM.llType(x.ctype)
+      val sym = if f.exists(c => c == ':' || c == '.' || c == '$') then s"\"$f\"" else f
+      if !EmitLLVM.always.exists(_.contains(s" @$sym(")) then
+        declared(f) = s"declare $ret @$sym(${params.map(abi).mkString(", ")})"
       if ret == "void" then
-        line(s"  call void @$f($argList)")
+        line(s"  call void @$sym($argList)")
         aliases(x.name) = "0"
-      else line(s"  %${x.name} = call $ret @$f($argList)")
+      else line(s"  %${x.name} = call $ret @$sym($argList)")
 
   /** `x = c`, a call of an accessor that takes slots ([[EmitLLVM.slotted]]), starting in block
     * `label`; the block emission continues in.
@@ -755,8 +782,8 @@ final class EmitLLVM(
     * an abort or a call of a `-> !` function, passed as the zero of `t`, as [[zeroIfUnit]] makes it
     * for a join or a return (whose unit operand is `0`, where an argument's is a variable).
     */
-  private def argument(a: Atom, t: CType): String =
-    s"${parameter(t)} ${if a.tpe == CType.Unit then zeroIfUnit("0", t) else operand(a)}"
+  private def argument(a: Atom, t: CType, abi: CType => String = parameter): String =
+    s"${abi(t)} ${if a.tpe == CType.Unit then zeroIfUnit("0", t) else operand(a)}"
 
   /** A parameter of type `t` as a runtime function declares it. The C ABI has the caller extend a
     * `bool` argument (`zeroext`); without it the callee may read the register's other bits, which
@@ -777,6 +804,16 @@ final class EmitLLVM(
       a.zip(b).map((x, y) => if x == CType.Unit then y else x)
     }
 
+  /** The `name @ file:line` of a function or closure code, following copies and clones to their origin. */
+  private def displayOf(fn: String): Option[String] =
+    diagNames.get(fn).orElse {
+      diagNames.collectFirst {
+        case (k, v)
+            if fn.startsWith(k) &&
+              fn.drop(k.length).headOption.exists(c => c == '[' || c == '#' || c == '@') => v
+      }
+    }
+
   private def operand(a: Atom): String =
     a match
       case Var(name, _)                     => aliases.getOrElse(name, s"%$name")
@@ -788,8 +825,23 @@ final class EmitLLVM(
       case Atom.UnitC                       => "0"
       case Atom.StrC(s)                     => "@" + strings.getOrElseUpdate(s, s"str.${strings.size + 1}")
       case Atom.StaticWitness(name)         =>
-        declared(s"fx_w_$name") = s"@fx_w_$name = external constant ${EmitLLVM.witnessRecord}"
-        s"@fx_w_$name"
+        diagWitnesses.get(name) match
+          case Some((printer, param)) =>
+            val wrap = s"fx_diag_wrap_$name"
+            val arg = EmitLLVM.llType(param) match
+              case "ptr" => "%p"
+              case _     => "%slot"
+            statics(s"w.$name") =
+              s"@fx_w_$name = private unnamed_addr constant ${EmitLLVM.witnessRecord} " +
+                s"{ i64 1, ptr @fx_ref_dup, ptr @fx_ref_drop, ptr @fx_ref_copy, i64 8, ptr @$wrap }\n" +
+                s"define internal void @$wrap(i64 %slot) {\n" +
+                "  %p = inttoptr i64 %slot to ptr\n" +
+                s"  %r = call ${EmitLLVM.llType(CType.Unit)} ${EmitLLVM.user(printer)}(${EmitLLVM.llType(param)} $arg)\n" +
+                "  ret void\n}\n"
+            s"@fx_w_$name"
+          case None =>
+            declared(s"fx_w_$name") = s"@fx_w_$name = external constant ${EmitLLVM.witnessRecord}"
+            s"@fx_w_$name"
       case Atom.StaticTable(key, es) =>
         val name = s"@\"fx_t_$key\""
         val code = (f: String) => if f.isEmpty then "null" else EmitLLVM.user(f)
@@ -830,7 +882,8 @@ object EmitLLVM:
   private val types =
     "%fx.codes = type { ptr, ptr }\n" +
       "%fx.code = type { ptr, [0 x i64] }\n" +
-      "%fx.witness = type { i64, ptr, ptr, ptr, i64 }\n"
+      "%fx.witness = type { i64, ptr, ptr, ptr, i64, ptr }\n" +
+      "%fx.diagfn = type { ptr, ptr }\n"
 
   /** The runtime's value witness record `fx_witness`: `kind`, then the `dup`, `drop` and `copy`
     * code pointers, which are pointer-width, and `width`.
@@ -843,6 +896,9 @@ object EmitLLVM:
     "declare void @fx_drop(ptr)",
     "declare void @fx_panic_arith(i32, ptr) cold noreturn",
     "declare void @fx_abort_arith(i64, i32, ptr) cold",
+    "declare void @fx_ref_dup(i64)",
+    "declare void @fx_ref_drop(i64)",
+    "declare i64 @fx_ref_copy(i64)",
     "declare ptr @fx_alloc(i32, i32, i64)",
     "declare ptr @fx_alloc_at(ptr, i32, i32, i64)",
     "declare ptr @fx_frame_alloc(i32, i32, i64)",

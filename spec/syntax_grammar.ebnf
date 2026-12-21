@@ -3,9 +3,14 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.22
+   Status:        DRAFT v0.4.23
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-16
+   Last revised:  2026-12-18
+
+   Refinements in v0.4.23
+   ----------------------
+   Asymptotic cost props use `is O(…)` in a PropDecl. Numerical
+   contracts use CmpOp as before (spec/cost.md Rule CT4.1).
 
    Refinements in v0.4.22
    ----------------------
@@ -163,7 +168,7 @@
      See spec/memory_management.md Rule MM18.5 and spec/cost.md Rule CT4.3.
    - **`fip(n)`** added: `fip(INT_LITERAL)` allows at most `n` fresh cells
      per call (FP²'s `fip(n)`).
-   - **Cost props need no production.** A cost contract is an ordinary
+   - **Numerical cost props need no production.** A cost contract is an ordinary
      `PropDecl` whose expression is a comparison with a cost term on the
      left (spec/cost.md Rule CT4.1). `steps`, `constructs`, `releases`,
      `size`, `O`, `log` and `max` are not reserved: they have their cost
@@ -271,7 +276,7 @@
    Refinements in v0.4.2
    ---------------------
    - **`linear` modifier on `effect` declarations** added. `linear effect E:`
-     declares a linear effect whose ops are used at most once per code path
+     requires exactly one tail resumption per operation invocation
      (see spec/effects.md §3.5). `linear` is now a reserved word.
 
    Refinements in v0.4.1
@@ -595,8 +600,10 @@ SatisfactionRef
    4. Capability declarations
    ============================================================ *)
 
+(* `singular` (contextual: an identifier elsewhere) gives the capability at most one
+   satisfaction per type, declared beside the type (spec/type_system.md Rule 8.4.e). *)
 CapDecl
-    = "cap" UPPER_IDENT CapValueParams? CapOfParams? CapExtends? CapBody?
+    = "singular"? "cap" UPPER_IDENT CapValueParams? CapOfParams? CapExtends? CapBody?
     ;
 
 CapValueParams
@@ -756,8 +763,10 @@ FnParamList
     = "(" ( FnParam ( "," FnParam )* ","? )? ")"
     ;
 
+(* `consume` (contextual: an identifier elsewhere) transfers ownership of the argument to
+   the callee (docs/plans/resource-ownership.md; spec/quantities.md §7). *)
 FnParam
-    = LOWER_IDENT ":" TypeExpr ( "=" Expr )?
+    = "consume"? LOWER_IDENT ":" TypeExpr ( "=" Expr )?
     ;
 
 FnReturnType
@@ -995,9 +1004,12 @@ OfArgList
      - otherwise            → TypeExpr.
    Phantom-ness of type parameters is inferred from usage (see
    spec/type_system.md §5.9), not declared via syntax. *)
+(* Inside the parentheses of an OfArgList, an effect row of two or more effects is one
+   argument (`Resource of (Console + Fail of IOError)`, spec/effects.md §8.4). *)
 OfArg
     = OfValueParam
     | LiteralExpr
+    | EffectBound "+" EffectBound ( "+" EffectBound )*
     | TypeExpr
     ;
 
@@ -1024,10 +1036,25 @@ ValueParam
 (* v0.4.20. The third form, written in a satisfaction, assumes a law of
    the satisfied capability (spec/stdlib.md Rule S4.8.a). *)
 PropDecl
-    = "assume"? "prop" LOWER_IDENT ":" PropExpr
+    = "assume"? "prop" LOWER_IDENT ":" ( AsymptoticCost | PropExpr )
     | "assume"? "prop" LOWER_IDENT "==" MemberRef
     | "assume" "prop" (UPPER_IDENT ".")? LOWER_IDENT
     ;
+
+(* Only in cap, data and satisfies blocks. The quoted names below
+   match identifier spellings in this context only. CT4.2 restricts
+   the AddExpr to a bound. Numerical cost props use CmpExpr in
+   PropExpr, with the same left-hand forms and bound restriction. *)
+AsymptoticCost
+    = CostTerm "is" "O" "(" AddExpr ")"
+    ;
+
+CostTerm
+    = "steps" "(" LOWER_IDENT ")"
+    | "constructs" "(" LOWER_IDENT ")" ( "-" "releases" "(" LOWER_IDENT ")" )?
+    | "releases" "(" LOWER_IDENT ")"
+    ;
+(* Both identifiers in a difference must name the same member. *)
 
 PropExpr
     = ImpliesExpr

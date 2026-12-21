@@ -1,0 +1,509 @@
+package fixed.qtt
+
+import java.util.concurrent.atomic.AtomicReference
+
+import scala.collection.mutable
+import scala.util.DynamicVariable
+
+import fixed.ast.{Tree, Trees}
+import fixed.core.{EffectBound, SymbolId, Type, render}
+import fixed.typer.{Members, Resolution}
+import fixed.util.{DiagCode, Diagnostic, Severity, Span}
+
+/** The dynamically scoped part of a walk, restored where the construct that set it ends: the effects handled around
+  * here, the enclosing `handle` subjects (the effects each handles, and the owners live where it was entered: an abort
+  * of a handled effect stops there, so those owners outlive it), the effects the enclosing lambdas' types declare,
+  * the collectors and raised instances of the handle subjects being walked (innermost first, the function's own
+  * last), the lambda depth of the body of the innermost abortive clause, the lambda depth, and the depth of the
+  * innermost function or lambda invocation. Clauses borrow like nested closures but execute inside the enclosing
+  * invocation: only a new function or lambda separates its aborts from that invocation's owners.
+  */
+final private[qtt] case class WalkScope(
+    handled: Set[SymbolId],
+    frames: List[(Set[SymbolId], Set[Tree])],
+    lambdaRow: Set[SymbolId],
+    collectors: List[mutable.LinkedHashMap[EffectBound, Type]],
+    raising: List[mutable.LinkedHashSet[EffectBound]],
+    receiving: Option[Int],
+    depth: Int,
+    invocation: Int
+)
+
+/** The state of one function body's walk and its cleanup bookkeeping: what is live, what an abort may clean, which
+  * effects cleanups perform, and which suppressed payloads they may meet. `owner` is the function's symbol (or the
+  * data type for `release`); the walk of a local function starts at lambda depth `startDepth`.
+  */
+abstract private[qtt] class WalkBase(
+    round: Round,
+    decl: Trees.FnLike,
+    owner: SymbolId,
+    inPrelude: Boolean,
+    startDepth: Int
+):
+  import fixed.core.SymKind
+
+  protected type Env = Map[String, Bound]
+
+  protected val analysis: Analysis = round.analysis
+  protected val unit: fixed.CompilationUnit = analysis.unit
+  protected val symbols: fixed.core.SymbolTable = analysis.symbols
+  protected val types: Types = analysis.types
+  protected val scope: Map[String, SymbolId] = symbols.scopeFor(inPrelude)
+  protected val tparams: List[SymbolId] = symbols.typeParamsOf(owner)
+  protected val (declared, writtenCleanup) = analysis.written(decl, scope, tparams)
+
+  /** A `release` declares its effects in the row of its `Resource` satisfaction: the cleanups in its body may
+    * perform them.
+    */
+  private val releaseDeclared: Set[SymbolId] = decl match
+    case m: Trees.InstanceMethod if m.name == "release" && symbols(owner).kind == SymKind.Data =>
+      types.releaseRow(owner, tparams.map(Type.TypeRef(_, Nil))).toList.flatten.map(_.sym).toSet
+    case _ => Set.empty
+
+  /** Live state: binder tree -> live. A binder absent from the map is out of scope. */
+  private val liveCell = AtomicReference(Map.empty[Tree, Boolean])
+
+  protected def live: Map[Tree, Boolean] = liveCell.get
+
+  protected def live_=(state: Map[Tree, Boolean]): Unit = liveCell.set(state)
+
+  protected val partial = mutable.Set.empty[Tree]
+  protected val dup = mutable.Set.empty[Tree]
+
+  /** Field paths moved out of a still-live owner (`pair.first`): binder -> paths. Once every field that needs
+    * cleanup is moved the owner counts as moved; an owner left with parts to clean is rejected where it ends.
+    */
+  private val fieldsCell = AtomicReference(Map.empty[Tree, Set[List[String]]])
+
+  protected def fields: Map[Tree, Set[List[String]]] = fieldsCell.get
+
+  protected def fields_=(state: Map[Tree, Set[List[String]]]): Unit = fieldsCell.set(state)
+
+  /** The binders whose obligations flowed into a `let` or pattern binder: duplicating the binder duplicates them. */
+  protected val origins = mutable.HashMap.empty[Tree, Set[Tree]]
+  protected val moveLog = mutable.ArrayBuffer.empty[Tree]
+  protected val movedSpan = mutable.HashMap.empty[Tree, Span]
+  protected val cleanupParams = mutable.LinkedHashSet.empty[SymbolId]
+  protected val cleanupFx = mutable.LinkedHashSet.empty[EffectBound]
+  protected val binders = mutable.HashMap.empty[Tree, Binder]
+
+  /** Owners live where something may abort ([[abortPoint]]), with the first such place: each needs its cleanup
+    * (settled in [[exposures]] once the parameter modes are known), unless it is cleaned there anyway.
+    */
+  private val exposed = mutable.LinkedHashMap.empty[Tree, Span]
+  protected val cleaned = mutable.Set.empty[Tree]
+
+  /** The handle subjects being walked: each collects the failure instances with a mandatory payload its subject can
+    * raise ([[noteRow]]), which its abortive clauses may find suppressed on the failure they catch.
+    */
+  protected val hidden = mutable.LinkedHashMap.empty[EffectBound, Type]
+
+  private val scoped = DynamicVariable(
+    WalkScope(
+      Set.empty,
+      Nil,
+      Set.empty,
+      List(hidden),
+      List(mutable.LinkedHashSet.empty[EffectBound]),
+      None,
+      startDepth,
+      startDepth
+    )
+  )
+
+  protected def current: WalkScope = scoped.value
+
+  /** Run `body` with the scoped state changed by `change`, restored after it. */
+  protected def within(change: WalkScope => WalkScope)(body: => Unit): Unit =
+    scoped.withValue(change(current))(body)
+
+  protected def depth: Int = current.depth
+
+  protected def nested(body: => Unit): Unit = within(s => s.copy(depth = s.depth + 1))(body)
+
+  protected def report(code: DiagCode, span: Span, msg: String): Unit =
+    if !inPrelude then round.diags += Diagnostic(Severity.Error, code, span, msg)
+
+  protected def arrow: Option[Type.ArrowType] = symbols(owner).info match
+    case a: Type.ArrowType => Some(a)
+    case _                 => None
+
+  protected def paramTypes(arity: Int, info: Option[Type]): List[Option[Type]] =
+    info match
+      case Some(Type.ArrowType(Type.TupleType(ts), _, _)) => ts.map(Some(_)).padTo(arity, None)
+      case Some(Type.ArrowType(t, _, _)) if arity == 1    => List(Some(t))
+      case _                                              => List.fill(arity)(None)
+
+  protected def bind(b: Binder, env: Env): Env =
+    live = live.updated(b.tree, true)
+    binders(b.tree) = b
+    env + (b.name -> Bound.Var(b))
+
+  protected def concrete(b: Binder): Boolean = types.concrete(b.tpe)
+
+  def needParam(p: SymbolId): Unit = cleanupParams += p
+
+  /** Whether the function's written row has an abortive operation (Rule E3.3). */
+  protected lazy val aborts: Boolean =
+    declared.exists(e => symbols.membersOf(e).exists(m => Members.abortive(symbols, e, m.name)))
+
+  protected def require(plan: TypeCleanup, span: Span, what: String): Unit =
+    val (fx, ps) = types.effects(plan)
+    val handled = current.handled
+    val lambdaRow = current.lambdaRow
+    noteRow(fx)
+    cleanupParams ++= ps
+    fx.foreach { e =>
+      if !handled(e.sym) && !lambdaRow(e.sym) then cleanupFx += e
+      if !declared(e.sym) && !releaseDeclared(e.sym) && !handled(e.sym) && !lambdaRow(e.sym) then
+        report(
+          DiagCode.E080,
+          span,
+          s"cleanup of $what performs effect ${symbols(e.sym).name}, which `${decl.name}` does not declare"
+        )
+    }
+
+  /** Whether effect `e` has an abortive operation (Rule E3.3). */
+  protected def abortive(e: SymbolId): Boolean =
+    symbols.membersOf(e).exists(m => Members.abortive(symbols, e, m.name))
+
+  protected def intrinsic(t: Tree): Option[String] =
+    unit.resolutionOf(Trees.bare(t)).collect { case Resolution.Intrinsic(n) => n }
+
+  protected def isBorrowed(name: String, env: Env): Boolean =
+    env.get(name).exists {
+      case _: Bound.Borrowed => true
+      case _                 => false
+    }
+
+  /** The tracked binder that `t` names, if it is a name bound to one. */
+  protected def varOf(t: Tree, env: Env): Option[Binder] = Trees.bare(t) match
+    case i: Trees.Ident => env.get(i.name).collect { case Bound.Var(b) => b }
+    case _              => None
+
+  /** The depth of the clause whose snapshot `t` is or is part of: `Fail.suppressed()` in a clause, or a name bound
+    * to (a part of) one.
+    */
+  protected def entrySource(t: Tree, env: Env): Option[Int] = Trees.bare(t) match
+    case s: Trees.StaticCall if intrinsic(s).contains("suppressed") => current.receiving
+    case Trees.Ident(n, _)                                          => env.get(n).collect { case Bound.Entry(d) => d }
+    case _                                                          => None
+
+  /** Whether `t` is a borrow of a suppressed payload: `e.payload()` at a type with an obligation, or a name bound to
+    * (a part of) one.
+    */
+  protected def borrowSource(t: Tree, env: Env): Boolean = Trees.bare(t) match
+    case Trees.Ident(n, _)   => isBorrowed(n, env)
+    case m: Trees.MethodCall => intrinsic(m).contains("payload") && typeOf(m).exists(types.concrete)
+    case _                   => false
+
+  /** `e.payload()` at a type with an obligation borrows the payload of a clause that is still running: `e` must be a
+    * name bound to an entry of the snapshot of an enclosing clause of this function, outside any lambda entered
+    * since (which could run after the clause ended). An escaped snapshot, a parameter or any other value gives no such
+    * proof (`E085`).
+    */
+  protected def projection(t: Tree, env: Env): Boolean = Trees.bare(t) match
+    case m: Trees.MethodCall =>
+      val running = Trees.bare(m.receiver) match
+        case Trees.Ident(n, _) =>
+          env.get(n).exists { case Bound.Entry(d) => d >= current.invocation; case _ => false }
+        case _ => false
+      if !running then
+        report(
+          DiagCode.E085,
+          m.span,
+          s"`payload()` at `${typeOf(m).fold("?")(symbols.render)}` borrows a payload its receiving clause releases: " +
+            "call it on an entry of `Fail.suppressed()` of a clause that is still running, outside any closure"
+        )
+      running
+    case _ => true
+
+  /** The type parameters of this function at which it projects a payload ([[FnSummary.projects]]). */
+  protected val projected = mutable.LinkedHashSet.empty[SymbolId]
+
+  /** `e.payload()` at a type that mentions a type parameter of the function and no concrete owner: record those
+    * parameters, for the instantiations to check (`E085` at an owner).
+    */
+  protected def genericProjection(m: Trees.MethodCall): Unit =
+    if intrinsic(m).contains("payload") then
+      typeOf(m).filter(t => types.tracked(t) && !types.concrete(t)).foreach { t =>
+        def params(t: Type): List[SymbolId] = t match
+          case Type.TypeRef(p, Nil) if tparams.contains(p) => List(p)
+          case _                                           => t.children.flatMap(params)
+        projected ++= params(t)
+      }
+
+  /** A call of a function that projects payloads at its type parameters ([[FnSummary.projects]]): `E085` where one
+    * is instantiated at a type with an obligation.
+    */
+  protected def projectingCall(sym: Option[SymbolId], s: FnSummary, inst: Option[Type], at: Tree): Unit =
+    s.projects.flatMap(instantiationAt(sym, inst).get).filter(types.concrete).foreach { t =>
+      report(
+        DiagCode.E085,
+        at.span,
+        s"`${s.name}` projects a suppressed payload at `${symbols.render(t)}`, which carries an obligation: the projection borrows from a receiving clause it cannot prove live"
+      )
+    }
+
+  /** Bind the binders of `p`, matched against `t`, as snapshot entries or as borrows when `t` is one. */
+  protected def provenance(p: Tree, t: Tree, env: Env): Option[Env] =
+    entrySource(t, env) match
+      case Some(d) =>
+        Some(patternBinders(p, typeOf(t)).foldLeft(env)((e, b) => e + (nameOf(b._1) -> Bound.Entry(d))))
+      case None if borrowSource(t, env) =>
+        projection(t, env)
+        Some(patternBinders(p, typeOf(t)).foldLeft(env) { (e, b) =>
+          val n = nameOf(b._1)
+          e + (n -> (if types.tracked(b._2) then Bound.Borrowed(n) else Bound.Plain))
+        })
+      case None => None
+
+  protected def borrowedUse(name: String, at: Tree): Unit =
+    report(
+      DiagCode.E072,
+      at.span,
+      s"`$name` borrows a suppressed payload, which its receiving clause releases: it can be read, not moved, released or kept"
+    )
+
+  /** The payload type of an abortive operation of instance `e` (`Fail of H`: `H`), when it is concrete and carries a
+    * mandatory obligation (Rule Q7.6.b); an affine-only or plain payload needs no release.
+    */
+  private def resourcePayload(e: EffectBound): Option[Type] =
+    val by = symbols.typeParamsOf(e.sym).zip(e.args.map(zonk)).toMap
+    fixed.typer.Resources.abortivePayload(symbols, e.sym).map(_.substituted(by)).filter(owes)
+
+  /** Whether a payload of type `t` needs a release: a concrete owner, or a type over the function's own type
+    * parameters that some instantiation makes one (kept symbolic, substituted at each call, [[noteCallee]]).
+    */
+  private def owes(t: Type): Boolean =
+    if mentionsParam(t) then types.needs(t) && nesting(t) <= maxNesting else types.mandatory(t)
+
+  private def nesting(t: Type): Int = t.children.foldLeft(0)((deepest, c) => deepest.max(nesting(c))) + 1
+
+  /** The deepest payload type a summary keeps: a polymorphic recursion that grows it (`f(Box.Box(x))`) stops here.
+    * A payload beyond it is not released by its clause; it is marked owned when raised (`fx_abort_owned`), so the
+    * program ends (status 105) rather than free it.
+    */
+  private val maxNesting = 6
+
+  protected def mentionsParam(t: Type): Boolean = t match
+    case Type.TypeRef(p, Nil) if symbols(p).kind == SymKind.TypeParam => true
+    case _                                                            => t.children.exists(mentionsParam)
+
+  /** Record the instances of `fx` whose failures carry a mandatory payload: in the program's set, and in each handle
+    * subject being walked.
+    */
+  protected def noteRow(fx: List[EffectBound]): Unit =
+    fx.foreach { e =>
+      val inst = EffectBound(e.sym, e.args.map(zonk))
+      if abortive(e.sym) then
+        val _ = current.raising.head.add(inst)
+      resourcePayload(e).foreach(t => note(inst, t))
+    }
+
+  /** A failure instance whose payload must be released, which may ride on a failure leaving the current scope. */
+  protected def note(inst: EffectBound, t: Type): Unit =
+    round.failing += inst
+    if !mentionsParam(t) then round.suppressible(inst) = t
+    current.collectors.head(inst) = t
+
+  /** A call of a function value the analysis cannot follow: any failure it lets out may carry any concrete owned
+    * payload of the program suppressed (conservative; a payload over a type parameter is not covered, and is caught
+    * at run time, `fx_abort_owned`).
+    */
+  protected def noteUnknown(): Unit =
+    round.known.foreach((e, t) => note(e, t))
+
+  /** A call of `s` (function `sym`, used at type `inst`): the payloads that may leave it suppressed
+    * ([[FnSummary.suppresses]]), its type parameters replaced by the types of this use.
+    */
+  protected def noteCallee(sym: Option[SymbolId], s: FnSummary, inst: Option[Type]): Unit =
+    if s.suppresses.nonEmpty then
+      val by = instantiationAt(sym, inst)
+      s.suppresses.foreach { (e, t) =>
+        val at = zonk(t.substituted(by))
+        if owes(at) then note(EffectBound(e.sym, e.args.map(a => zonk(a.substituted(by)))), at)
+      }
+
+  /** What may abort when a cleanup of plan `plan` runs: `Some(e)` an abortive effect of a `release`, `None` the
+    * cleanup of a type parameter, which some instantiation may make abortive.
+    */
+  protected def planAborts(plan: TypeCleanup): List[Option[SymbolId]] =
+    val (fx, ps) = types.effects(plan)
+    noteRow(fx)
+    fx.map(_.sym).filter(abortive).distinct.map(Some(_)) ++ (if ps.nonEmpty then List(None) else Nil)
+
+  /** What may abort in an (instantiated) effect row: its abortive effects, the cleanups its `Cleanup of X` entries
+    * stand for, and `None` for a row variable of this function's own signature, which a caller may instantiate to
+    * an abortive effect. An unsolved variable stands for no effect.
+    */
+  private def rowAborts(fx: List[EffectBound]): List[Option[SymbolId]] =
+    def arg(t: Type): List[Option[SymbolId]] = zonk(t) match
+      case Type.TupleType(items)                                        => items.flatMap(arg)
+      case Type.TypeRef(e, as) if symbols(e).kind == SymKind.Effect     => rowAborts(List(EffectBound(e, as)))
+      case Type.TypeRef(p, Nil) if symbols(p).kind == SymKind.TypeParam => List(None)
+      case _                                                            => Nil
+    fx.flatMap { e =>
+      if symbols.prelude.get("Cleanup").contains(e.sym) then e.args.flatMap(a => planAborts(types.cleanup(zonk(a))))
+      else if symbols(e.sym).kind == SymKind.TypeParam then e.args.flatMap(arg)
+      else if symbols(e.sym).kind == SymKind.Effect && abortive(e.sym) then List(Some(e.sym))
+      else Nil
+    }.distinct
+
+  protected def arrowAborts(t: Option[Type]): List[Option[SymbolId]] = t match
+    case Some(Type.ArrowType(_, _, fx)) => noteRow(fx.effects); rowAborts(fx.effects)
+    case _                              => Nil
+
+  /** Something here may abort for `sources` ([[planAborts]]): every owner of this body live now is cleaned by the
+    * abort (the backend's `untilMoved` and `scoped`), so it needs its cleanup, except where a `handle` that
+    * catches every source was entered after it.
+    */
+  protected def abortPoint(sources: List[Option[SymbolId]], span: Span): Unit =
+    if sources.nonEmpty then
+      val survivors = sources.map {
+        case Some(e) => current.frames.find(_._1(e)).fold(Set.empty[Tree])(_._2)
+        case None    => Set.empty[Tree]
+      }
+      live.foreach { (b, on) =>
+        if on && binders.get(b).exists(_.depth >= current.invocation) && survivors.exists(!_(b)) then
+          val _ = exposed.getOrElseUpdate(b, span)
+      }
+
+  /** Require the cleanup of each owner an abort may clean ([[abortPoint]]) that no scope end, arm or earlier rule
+    * already cleans, except `skip` (borrowed and duplicating parameters).
+    */
+  protected def exposures(skip: Set[Tree]): Unit =
+    exposed.foreach { (b, span) =>
+      if !cleaned(b) && !skip(b) then
+        binders.get(b).foreach { x =>
+          val it = item(x)
+          if it.plan != TypeCleanup.NoCleanup then require(it.plan, span, s"`${x.name}` on an abort before it moves")
+        }
+    }
+
+  protected def item(b: Binder): CleanupItem = CleanupItem(b.tree, b.name, b.tpe, types.cleanup(b.tpe))
+
+  protected def exitItem(scope: Tree, b: Binder, span: Span): Unit =
+    cleanupAt(round.exits, scope, b, span, valueOf(scope))
+
+  /** Table the cleanup of `b` under `key`, where its scope or arm ends at `span` yielding a value of type `value`. */
+  protected def cleanupAt(
+      table: java.util.IdentityHashMap[Tree, List[CleanupItem]],
+      key: Tree,
+      b: Binder,
+      span: Span,
+      value: => Option[Type]
+  ): Unit =
+    val it = item(b)
+    if it.plan != TypeCleanup.NoCleanup then
+      round.add(table, key, it)
+      cleaned += b.tree
+      require(it.plan, span, s"`${b.name}`")
+      val fails = planAborts(it.plan)
+      abortPoint(fails, span)
+      delivered(value, span, fails.nonEmpty)
+
+  /** The type of the value a scope yields. */
+  private def valueOf(scope: Tree): Option[Type] = scope match
+    case c: Trees.MatchCase       => typeOf(c.body)
+    case l: Trees.LambdaExpr      => typeOf(l.body)
+    case c: Trees.OperationClause => typeOf(c.body)
+    case r: Trees.ReturnClause    => typeOf(r.body)
+    case _ if scope eq decl       => arrow.map(_.rhs)
+    case _                        => typeOf(scope)
+
+  /** A scope whose cleanup aborts after it produced its owned value of type `value` cleans that value too, since its
+    * receiver never gets it (the backend's `Cleanups.delivering`): so the scope needs that cleanup as well when the
+    * row can abort.
+    */
+  protected def delivered(value: Option[Type], span: Span, fails: Boolean): Unit =
+    if aborts || fails then
+      value.filter(types.tracked).map(types.cleanup).filter(_ != TypeCleanup.NoCleanup).foreach(plan =>
+        require(plan, span, "the result on an abort before its delivery")
+      )
+
+  protected def discard(at: Tree, binder: Tree, name: String, t: Type): Unit =
+    val plan = types.cleanup(t)
+    if plan != TypeCleanup.NoCleanup then
+      round.add(round.discards, at, CleanupItem(binder, name, t, plan))
+      require(plan, at.span, if name.isEmpty then "a dropped value" else s"`$name`")
+      abortPoint(planAborts(plan), at.span)
+
+  protected def typeOf(t: Tree): Option[Type] = unit.typeOf(t).map(zonk)
+
+  protected def zonk(t: Type): Type = unit.typing.map(_.unifier.zonk(t)).getOrElse(t)
+
+  /** The instantiation of callee `sym`'s type parameters at a use of type `inst`, if the callee is known. */
+  protected def instantiationAt(sym: Option[SymbolId], inst: Option[Type]): Map[SymbolId, Type] =
+    sym.fold(Map.empty)(instantiation(_, inst))
+
+  /** The instantiation of callee `s`'s type parameters, from its declared and its recorded (instantiated) types. */
+  private def instantiation(s: SymbolId, inst: Option[Type]): Map[SymbolId, Type] =
+    val tps = symbols.typeParamsOf(s).toSet
+    val acc = mutable.HashMap.empty[SymbolId, Type]
+    def go(p: Type, a: Type): Unit = (p, a) match
+      case (Type.TypeRef(x, Nil), _) if tps(x)                    => if !acc.contains(x) then acc(x) = a
+      case (Type.ArrowType(pl, pr, _), Type.ArrowType(al, ar, _)) => pairwise(List(pl, pr), List(al, ar))
+      case (Type.TupleType(ps), Type.TupleType(as))               => pairwise(ps, as)
+      case (Type.TypeRef(x, ps), Type.TypeRef(y, as)) if y == x   => pairwise(ps, as)
+      case _                                                      => ()
+    def pairwise(ps: List[Type], as: List[Type]): Unit = if ps.size == as.size then ps.zip(as).foreach(go)
+    inst.foreach(go(symbols(s).info, _))
+    acc.toMap
+
+  protected def nameOf(b: Tree): String = b match
+    case Trees.BinderPat(n, _) => n
+    case _                     => ""
+
+  /** The binder and wildcard leaves of pattern `p` matched against a value of type `t`, each with its type where
+    * known; through ascriptions only where `ascribed`.
+    */
+  private def leaves(p: Tree, t: Option[Type], ascribed: Boolean): List[(Tree, Option[Type])] =
+    def go(p: Tree, t: Option[Type]): List[(Tree, Option[Type])] = p match
+      case _: Trees.BinderPat | _: Trees.WildcardPat => List(p -> t)
+      case Trees.TuplePat(es, _)                     => es.zip(tupleParts(t, es.size)).flatMap((e, et) => go(e, et))
+      case Trees.DataVariantPat(_, v, fs, _)         =>
+        val fts = fieldTypes(t, v)
+        fs.toList.flatten.zipWithIndex.flatMap((f, i) => go(f, fts.lift(i)))
+      case Trees.StructDestructurePat(_, fs, _, _) => fs.flatMap((n, f) => go(f, fieldTypeByName(t, n)))
+      case Trees.OrPat(l, _, _)                    => go(l, t)
+      case Trees.Ascribed(e, _, _) if ascribed     => go(e, t)
+      case _                                       => Nil
+    go(p, t)
+
+  /** The binders of pattern `p` matched against a value of type `t`, each with its type where known. */
+  protected def patternBinders(p: Tree, t: Option[Type]): List[(Trees.BinderPat, Type)] =
+    leaves(p, t, ascribed = true).collect { case (b: Trees.BinderPat, bt) =>
+      b -> bt.orElse(typeOf(b)).getOrElse(Type.UnitType)
+    }
+
+  private def tupleParts(t: Option[Type], n: Int): List[Option[Type]] = t match
+    case Some(Type.TypeRef(_, List(a, b))) if n == 2 => List(Some(a), Some(b))
+    case Some(Type.TypeRef(_, List(a, b))) if n > 2  => Some(a) :: tupleParts(Some(b), n - 1)
+    case Some(Type.TupleType(ts)) if ts.size == n    => ts.map(Some(_))
+    case _                                           => List.fill(n)(None)
+
+  /** The data type and arguments of `t`, when it is a data type. */
+  private def dataOf(t: Option[Type]): Option[(SymbolId, List[Type])] = t.collect {
+    case Type.TypeRef(d, args) if symbols(d).kind == SymKind.Data => (d, args)
+  }
+
+  private def fieldTypes(t: Option[Type], variant: String): List[Type] =
+    dataOf(t).fold(Nil)((d, args) => types.variants(d, args).find((v, _) => symbols(v).name == variant).fold(Nil)(_._2))
+
+  private def fieldTypeByName(t: Option[Type], name: String): Option[Type] =
+    dataOf(t).flatMap { (d, args) =>
+      val by = symbols.typeParamsOf(d).zip(args).toMap
+      symbols.variantsOf(d).flatMap(v => symbols.fieldsOf(v.id)).find(_.name == name).map(_.info.substituted(by))
+    }
+
+  /** Wildcards in a destructuring pattern drop the owned parts they match. */
+  protected def wildcards(p: Tree, t: Option[Type], at: Tree): Unit =
+    p match
+      case _: Trees.WildcardPat | _: Trees.BinderPat => ()
+      case _                                         =>
+        leaves(p, t, ascribed = false).foreach {
+          case (w: Trees.WildcardPat, wt) if w ne Trees.bare(at) =>
+            wt.filter(types.tracked).foreach(discard(w, w, "", _))
+          case _ => ()
+        }

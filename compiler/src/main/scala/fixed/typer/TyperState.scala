@@ -8,6 +8,29 @@ import fixed.core.{Context, EffectBound, SymKind, SymbolId, SymbolTable, Type}
 import fixed.prover.Obligation
 import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
 
+/** A handler installation whose evidence a closure can capture (Rule E7.8). */
+final case class HandlerScope(handle: Trees.HandleExpr, effects: List[SymbolId])
+
+/** A value that met a type not naming some effect of its row, capturing that handler's evidence. */
+final case class CaptureEvent(value: Tree, effect: EffectBound, handler: Trees.HandleExpr, expected: Type, span: Span)
+
+/** A capture of the enclosing definition's own evidence: no handler in scope names the effect. */
+final case class AmbientCapture(value: Tree, effect: EffectBound, expected: Type, span: Span)
+
+/** An effect operation call the typer resolved, with the operation's type at the call (Rule E5.5.b). */
+final case class OperationCall(call: Trees.StaticCall, effect: SymbolId, signature: Type)
+
+/** `picked` restricts a clause to its exact effect instance. `receives` requests a snapshot for Fail.suppressed(). */
+final case class ClauseInfo(
+    effect: SymbolId,
+    args: List[Type],
+    op: String,
+    paramTypes: List[Type],
+    result: Type,
+    picked: Boolean = false,
+    receives: Boolean = false
+)
+
 /** Threaded typer state (`docs/plans/phase-3-typer.md` §3.4): the type side table, the symbol table (local bindings join
   * it), the unifier and the diagnostics so far (newest first). `rigidBounds` are the bounds of a capability member's own
   * type parameters while one of its bodies is typed, with `Self`, `Part` and the capability's arguments substituted
@@ -64,7 +87,12 @@ final case class TyperState(
     equivalences: List[Merges.Equivalence] = Nil,
     mergesUsed: Set[Span] = Set.empty,
     declaredEq: Set[Type] = Set.empty,
-    invariants: Map[SymbolId, List[Trees.PropDecl]] = Map.empty
+    invariants: Map[SymbolId, List[Trees.PropDecl]] = Map.empty,
+    handlerScopes: List[HandlerScope] = Nil,
+    handlerEffects: List[(Trees.HandleExpr, List[SymbolId])] = Nil,
+    captures: List[CaptureEvent] = Nil,
+    operations: List[OperationCall] = Nil,
+    ambientCaptures: List[AmbientCapture] = Nil
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 
@@ -98,6 +126,8 @@ final case class TyperState(
 
   /** The recorded type of `tree`, with every solved variable substituted. */
   def typeOf(tree: Tree): Option[Type] = types.get(tree).map(unifier.zonk)
+
+  def contextOf(tree: Tree): Option[Context] = types.contextOf(tree)
 
   /** The type whose static member the call `tree` resolved to, solved. */
   def staticSelf(tree: Tree): Option[Type] = types.staticSelf(tree).map(unifier.zonk)

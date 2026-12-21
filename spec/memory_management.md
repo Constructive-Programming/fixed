@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.32
+**Status:** Draft v0.5.33
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-12-16
+**Last revised:** 2026-12-21
+
+**Changes from v0.5.32.** Section 10.6 explains how the compiler checks carried values and fork sites after callback specialisation.
 
 **Changes from v0.5.31.** The spec pass of item 62 (S6), Rule MM18.3: a nested `fip fn` has no borrowing copy, so a call of it that keeps its argument is refused, as built. The repeated sentence on a parameter whose demand is exclusive, at the end of §18.3, is removed. No other rule changes.
 
@@ -552,7 +554,9 @@ An exclusively owned capture stays exclusive only if the closure is called at mo
 
 Every entry of a capability table also carries two pointers (Rule CM4.2); what each assumes is Rule CM4.6. A closure created in a baseline version captures the witnesses its body uses, and the evidence of the effects its type does not mention (`spec/effects.md` Rule E7.8).
 
-**Direct calls of a loop's known closure.** Where a function passes a closure it builds to a parameter that the callee only calls or hands on, and the callee calls it in a loop, the call goes to a copy of the callee for that code (named `g@k:code`, one `k:code` per such parameter). In the copy each call of the closure is a direct call of a typed copy of the closure's body (`code@direct`): an ordinary function, whose parameters may be borrowed (§13.4) and which `clang` may inline. The closure is still built and passed, and the copy reads the captures from it. A slot passed where the copy takes a known type is converted first (Rule CM3.3). A `fip fn` is not copied. The copies are not charged to the clone budget (`spec/compilation_model.md` Rule CM5.3). Two flags bound and turn off the copies (owner's decision, round of 2026-11-24, item 16): `--max-step-inline-size=N` (a loop is copied for a known step only where its function has at most N Core `let`s; above N the step is called through its closure; the default, 32, is above the largest loop measured: 17 lets in the 18 benchmarks, `Tree.map` built node-first, and 21 in the test programs) and `--no-step-copies` (none is copied); `--no-specialise` keeps the copies.
+**Direct calls of known closures.** Where a function passes a closure it builds, or a statically known function, to a parameter that the callee only calls or hands on, the call goes to a copy of the callee for that code (named `g@k:code,…`, one `k:code` per such parameter). For an auto-derived `fold` (including the prelude `Folding` left fold), `unfold` or `unfoldN` of a statically known data type this specialisation is mandatory (Rule 7.4.b.2, Rule CM5.5): it is built in every build mode, and also through aliases, forwarded parameters that feed it, concrete clones and non-escaping wrapper lambdas that capture a known closure. A wrapper propagates a captured known closure through its body (which may be nontrivial, not just a call of the capture), and a captured closure's own captures propagate recursively while the nested closure codes stay bounded: a repeated code on the nested path or the finite depth bound (`Steps.maxCaptureDepth`, 8) passes that closure opaquely as a captured value and materialises it where used, so recursive wrapping terminates; a closure that escapes or is reached through a data structure is still an ordinary closure. The copy drops the known closure parameters and takes their captures as explicit parameters; each call of the known callback is a direct call of an ordinary helper (`code@explicit`, or `code@explicit({nested})` when a capture propagates) taking those captures explicitly, or of an inlined known body or named function, whose parameters may be borrowed (§13.4). No closure is allocated at a site that uses only the known callback, and no indirect call is made per step; a closure that escapes or is reached through a data structure is still built where it is used, and its dynamic call remains. A slot passed where a helper or copy takes a known type is converted first (Rule CM3.3). A `fip fn` is not copied, and a nested `fip fn` used as a value keeps the check of Rule MM18.3. The copies are not charged to the clone budget (`spec/compilation_model.md` Rule CM5.3). The two optional-copy flags (owner's decision, round of 2026-11-24, item 16) bound and turn off the general copies of other known closures: `--max-step-inline-size=N` (an optional copy is made only where its function has at most N Core `let`s; above N the callback stays a closure; the default, 32, is above the largest loop measured: 17 lets in the 18 benchmarks, `Tree.map` built node-first, and 21 in the test programs) and `--no-step-copies` (no optional copy is made); `--no-specialise` keeps the optional copies and all mandatory ones. `code@direct` remains the environment-taking copy used for nested functions and fallback direct dispatch of code whose environment is still read.
+
+When specialisation removes a callback parameter, the compiler follows the generated loop and its direct calls. For a carried value it checks how the corresponding parameter escapes and whether each step that receives it reuses or returns it (Rule MM5.2). For a tree traversal it checks the purity of the step helpers and of callees exposed by inlining (Rule Q5.13). Removing the closure alone proves neither property.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 37.
 
@@ -731,6 +735,8 @@ At each `handle` install site, the compiler classifies the handler from the shap
 | capturing, local | some clause resumes in non-tail position, and the continuation does not escape the `handle` expression | subject runs on fiber stacks (§14.3) |
 | capturing, escaping | some clause stores the continuation (for example, inside a closure) in a value that outlives the `handle` expression | as above, plus promotion of the reachable free `Frame` values (§14.3) |
 
+A clause that stores the continuation in a value that outlives the `handle` is rejected by Rule Q5.11.a (`E072`) unless the compiler establishes at most one invocation, so an accepted program's capturing handler is local. The escaping kind remains the classification of the clause's shape, and the treatment it names is what a later multi-shot relaxation would need.
+
 The kind is local to the install site. Effect-polymorphic code that performs the operation does not need to know it.
 
 The dynamic extent of a handler installation is also a region in the sense of Rule MM4.1, for one purpose: a closure that captured the handler's evidence must not outlive it (`spec/effects.md` Rules E5.5.b, E7.8). The check uses the escape sets of §20.1; it allocates nothing in that region.
@@ -753,7 +759,7 @@ The subject of a capturing handler runs on **fiber data stacks** owned by the ha
 - **Escaping capture.** A `Frame` value of an outer scope that the continuation can reach, and whose scope may end before the continuation is dropped, is long-lived by Rule MM5.2(a). It is promoted to its long-lived class, or evacuated into the fiber at install time.
 - The subject's result, and values flowing to the handler's result, are built in the handler's destination or evacuated there when the handler returns.
 
-Example: the scheduler in `examples/08_effects_handlers.fixed` runs `remaining.push(() -> resume(()))`. The continuation is stored in a queue that outlives the fold step, so the handler is capturing-escaping. The task closure comes from the queue (`Heap`), and the fiber holds the task's own temporaries.
+Example: the scheduler in `examples/08_effects_handlers.fixed` runs `remaining.push(() -> resume(()))`. The continuation is stored in a queue that outlives the fold step, so the handler is capturing-escaping; Rule Q5.11.a rejects it (`E072`), because the queue may invoke the stored closure any number of times. That example does not reach the quantity walk today (its header lists the earlier errors); if it did, this clause would be refused there. The task closure comes from the queue (`Heap`), and the fiber holds the task's own temporaries.
 
 Multi-shot resume (OQ-Q1) would break single ownership of the fiber stacks and require copying them. Keeping OQ-Q1 closed keeps this rule simple.
 
@@ -763,9 +769,9 @@ The continuation object (§14.3) has a header and is exclusively owned (it is re
 
 ### 14.5 Linear effect handlers (Rule PR9.2)
 
-A linear effect (`spec/effects.md` §3.5) allows at most one operation per code path. Its handler frame lives only during the subject's evaluation; linearity prevents a residual continuation from outliving the handler.
+For a declared or inferred linear operation (Rule E3.5), the clause computes the operation result and returns it directly to the call site. Do not allocate, save, restore or reference-count a continuation, switch fiber stacks or dispatch through general resumption machinery for this operation. A call through unknown linear evidence may use an ordinary indirect call. Other operations in the same handler retain their own requirements. Preserve evidence lifetimes and run the normal return clause only when the subject completes.
 
-**Exclusive captures across linear clause bodies (Rule PR9.2.a).** Per Rule Q7.4, a linear-effect clause body has quantity 1, so an exclusively owned outer value captured into it stays exclusive and generates no `dup`. Non-linear clause bodies remain quantity-ω closures (Rule Q5.7); an exclusive capture into one is downgraded to `own` and shared, which is not an error. Rules Q7.4 and PR9.2.a are contingent on OQ-Q5 and gated by the same flag as `linear effect`.
+**Exclusive captures across linear clause bodies (Rule PR9.2.a).** Apply Rule Q7.4. A clause can run repeatedly, so its captures require the ordinary ownership analysis. A direct return eliminates continuation traffic only. It does not eliminate ownership costs of arguments, results or captured data.
 
 ### 14.6 Tail-resume (Rule PR9.3)
 
@@ -884,7 +890,7 @@ Allowed: the free of the one cell a `match` took apart when it moves every count
 **Which functions are checked (Rule MM18.1.a).** Every `fip fn` of the program is checked, whether `main` reaches it or not, by the same check and with the same messages: one `main` does not reach is lowered as an extra root of the default mode's analysis that judges the contract, and nothing of it reaches the program built; the default build judges the analysis it builds, and a second analysis, of the default mode, is made only for such roots or for a build under a flag that shapes the analysis (a program whose `fip fn`s are all reached builds exactly what it built before this rule). A nested `fip fn` is checked as its own function wherever its enclosing function is lowered, reached or as an extra root, and named by its source name; in a program with a `fip fn` it is a `fip fn` to versioning in the code built as in the code judged, with one body (Rule MM18.3), and its parameters, like those of every nested function there, `fip` or not, are typed as a top-level function's (so a nested helper may rebuild in the cell it takes apart; a message names a nested function by its source name, `` `go` calls `go` ``); a program with no `fip fn` is compiled as before; its direct copy (`spec/compilation_model.md` §4.3) owns its parameters, as a `fip fn` does; it calls itself by name directly (`spec/compilation_model.md` §4.3), so a self-recursive one gets the verdict of its top-level twin (`go(t, L.C(h, acc))` reuses the cell it took apart); a closure with no captures is static and takes no count operation; it receives its closure, so it owns it: a capture it duplicates reads as `` `ys`, a value of type `L`, captured from its enclosing function``, and a closure it lets go with what it captures is `` `inc` drops its closure, which holds what it captures``. A `fip fn` that the check has no code to read is not checked, and is `warning[W114]: `f` is `fip` and was not checked: <why>` at its declaration (`spec/reports.md` Rule RP5.5), never an error:
 
 - a generic one (with a type parameter or an anonymously bounded parameter) that nothing instantiates: "the program has no instance of it"; one that is instantiated is checked through its instances;
-- an unreached one whose lowering refuses a construct for a reason that is not the contract (a `B005` reached code would get): the reason, "a float literal pattern is not supported by the backend slice yet"; the other unreached ones are still checked, and once the function is called the `B005` is reported as for any reached code;
+- an unreached one whose lowering refuses a construct for a reason that is not the contract (a `B005` reached code would get): the reason for the lowering failure; the other unreached ones are still checked, and once the function is called the `B005` is reported as for any reached code;
 - a nested one inside a function that is not lowered: "nothing calls `outer`"; or that is lowered only at its type parameters, in a generic function's baseline version, whose closure would capture witnesses (it is checked in each clone at known types): "`outer` is lowered only at its type parameters";
 - a generic nested one: "a generic nested function has no instance of its own".
 
@@ -947,11 +953,11 @@ An RC operation at a concrete type names the value, and the operation and why: `
 - per function: its **copies** (`copies`), each a version of it the build made for `fip` code, with the parameters it borrows and the `fip fn`s whose regions run it: a region copy `h#b[<borrowed>]` (Rule MM18.1.b) and the borrowing copy `F#lend` of a `fip fn` (Rule MM18.3); they are not clones, take no budget and have no candidates;
 - per function: the inferred `steps`, `constructs` and `releases`, and the status of each cost prop (`spec/cost.md` Rule CT6.4);
 - per `fold` / `unfold`: whether it is a fork site and, when it is not, the reason (`spec/quantities.md` Rule Q5.13.d);
-- per function: each fold left unfused whose structure a call builds for it (a derived fold, or a call of a function that folds on its spine, whose argument is the result of a call used once), at the fold or the call, with the reason (`spec/type_system.md` Rule 7.4.b.1): a step or `map` function with an effect in its row (condition 4, nothing is promised); a consumer that is a baseline version whose type arguments are not known there (nothing is promised in a baseline version, Rule 7.4.b.1); a producer that is not an `unfold`, a builder or a transformer fusion inlines, or a structure on the way that is used again (condition 2); a consumer that fusion does not inline; or no fused form built for the shape. The last two name where the compiler falls short of the rule, when the site meets its conditions. With `--no-fusion` nothing is listed.
+- per function: each fold left unfused whose structure a call builds for it (a derived fold, or a call of a function that folds on its spine, whose argument is the result of a call used once), at the fold or the call, with the reason (`spec/type_system.md` Rule 7.4.b.1): a step or `map` function with an effect in its row or that may reach a language panic (condition 4, nothing is promised); a consumer that is a baseline version whose type arguments are not known there (nothing is promised in a baseline version, Rule 7.4.b.1); a producer that is not an `unfold`, a builder or a transformer fusion inlines, or a structure on the way that is used again (condition 2); a consumer that fusion does not inline; or no fused form built for the shape. The last two name where the compiler falls short of the rule, when the site meets its conditions. With `--no-fusion` nothing is listed.
 
 `--format json` gives the same data machine-readably (implementation plan, "Agent-Friendly CLI"). An AI agent reads the reason chains directly instead of reverse-engineering placement from generated code.
 
-The key of a clone or candidate of a copy of a loop for a known step (§10.6) names its step, after the type key and before the ownership mask: `@2:lambda.77 3:cell` for the copy of a loop whose parameter 2 is the code `lambda.77` (several steps joined by `,`: `@2:lambda.109,3:lambda.118`), `@direct 1:cell` for the direct copy of a step's code, so that the keys of one function are unique (owner's decision, round of 2026-11-24, item 17). The ranking of Rule CM5.4 breaks ties by the key without its step.
+The key of a clone or candidate of a copy for a known closure (§10.6) names its known parameters, after the type key and before the ownership mask: `@2:lambda.77 3:cell` for the copy of a loop whose parameter 2 is the code `lambda.77` (several known parameters joined by `,`: `@2:lambda.109,3:lambda.118`; a known closure propagated through a nested capture adds its structure, `@2:lambda.77({lambda.5})`), `@direct 1:cell` for the direct copy of a code still taking its environment, and `@explicit 0:cell` (or `@explicit({lambda.5}) 0:cell` when a capture propagates) for the explicit-capture helper, so that the keys of one function are unique (owner's decision, round of 2026-11-24, item 17). The ranking of Rule CM5.4 breaks ties by the key without its step.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 38, and "The CLI" (flag `--explain-memory`).
 
@@ -994,7 +1000,7 @@ The work is split over two core builds and the falsifier build (P8 as the owner 
 |---|---|
 | Typer | Typed tree |
 | Static prover (`spec/properties.md` Rule P7.1), on the typed tree | `proved` props other than cost props, finite enumeration included (`spec/properties.md` Rule P7.3); the rest stay open |
-| Quantity inference (`spec/quantities.md` §4), on the typed tree | Occurrence quantities; `E072` (`resume`), `E083` (linear effect), `W021` |
+| Quantity inference (`spec/quantities.md` §4), on the typed tree | Occurrence quantities; `E072` (`resume`), `E083` (linear resumption contract), `W021` |
 | Lowering to Core, carrying source spans; match desugaring (`spec/pattern_matching.md` §8) | Polymorphic ANF with decision trees: one baseline version per function, witnesses explicit, every allocation and generated member visible |
 | Demand and memory inference, M10, on Core | Demands, ownership, escape sets, lifetime classes, signature facts (§20), for each baseline version; `E071` (`fip` parameter, `spec/quantities.md` Rule Q7.1), `E110` (Rule MM18.4), `E085` (confinement, `spec/effects.md` Rule E5.5.b) |
 | Cost checker (`spec/cost.md`), on Core | Statuses of cost props |
@@ -1071,24 +1077,16 @@ fn totalLen(words: List of String) -> u64 with Overflow =
 ### 22.4 Churn sent to the heap
 
 ```fixed
-fn index(lines: List of String) -> Map of (String, u64) =
-    lines.fold(Map.empty, (m, line) -> m.insert(keyOf(line), line.length()))
+// TreeMap is an example concrete type providing empty and insert.
+fn index(lines: List of String) -> TreeMap of (String, u64) =
+    lines.fold(TreeMap.empty, (m, line) -> m.insert(keyOf(line), line.length()))
 ```
 
 If `m` is exclusively owned and `insert` reuses the path it rebuilds, the step is garbage-free (Rule MM5.2(b)). `m` then lives in the caller's destination and is updated in place. If the old map version is shared elsewhere, the replaced path nodes become garbage each step, so `m` is long-lived and goes to `Heap`. The report states which.
 
 ### 22.5 Linear effect handler
 
-```fixed
-linear effect Lock:
-    fn release -> ()
-
-fn criticalSection(work: () -> () with Lock) -> () =
-    work()
-    Lock.release
-```
-
-The `Lock` handler is installed once and consumed by `Lock.release`. Its continuation is exclusively owned, with no `dup`, consumed by `resume`. The frame is freed right after `Lock.release` returns. No RC traffic.
+In Rule E3.5's `run`, the same `Tick` handler serves both operations. Each `resume(())` returns the unit value directly. The handler remains available through the second call. Neither call allocates a continuation.
 
 ## 23. Open questions
 

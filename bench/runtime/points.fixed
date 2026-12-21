@@ -15,7 +15,7 @@ Parsed satisfies Result:
     Ok as ok
     Err as err
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
-fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 data P:
     P(x: u32, y: u32)
@@ -52,6 +52,6 @@ fn narrow(n: u64) -> u32 with Overflow =
             Nat.Succ(k - 1)
     ).fold(() -> 0, (a) -> a + 1)
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Decode + Overflow =
     let ps = points(narrow(readSize()))
     Console.printLine(upto(readSize()).fold(0, (acc, _) -> (acc + round(ps)) % 1000003).show())

@@ -6,7 +6,8 @@ import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.backend.Atom.Var
 import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
-import fixed.typer.{Members, Satisfaction}
+import fixed.qtt.LinearEffects
+import fixed.typer.{Members, OperationCall}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Typed tree to Core (slice §4.1–§4.4), in continuation-passing style: `expr(t, sc)(k)` lowers `t`
@@ -34,9 +35,10 @@ final class Lower(
     fusion: Boolean = true,
     scalar: Boolean = true,
     private[backend] val roots: List[String] = Nil,
-    private[backend] val checking: Boolean = false
+    private[backend] val checking: Boolean = false,
+    selections: Map[List[SymbolId], SymbolId] = Map.empty
 ) extends Cases, RowByRow, Nested, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators,
-      ScalarReplace:
+      ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
 
@@ -45,9 +47,24 @@ final class Lower(
       env: Env,
       sigma: Sigma,
       bounds: Map[Type, Type],
-      generic: Map[Var, SymbolId] = Map.empty
+      generic: Map[Var, SymbolId] = Map.empty,
+      evidence: Map[String, Var] = Map.empty,
+      pending: List[Cleanups.Pending] = Nil,
+      atCall: Option[Cleanups.AtCall] = None
   ):
     def bind(name: String, v: Var): Scope = copy(env = env.updated(name, v))
+
+  /** The operation's effect arguments at the call, concretized in `sc`. */
+  private[backend] def operationArgs(s: Trees.StaticCall, effect: SymbolId, sc: Scope): List[Type] =
+    concreteTypes(optionOperation(s).toList.flatMap(o => LinearEffects.effectArgsOf(o.signature, effect)), sc)
+
+  private lazy val operationTable: java.util.IdentityHashMap[Trees.StaticCall, OperationCall] =
+    val m = java.util.IdentityHashMap[Trees.StaticCall, OperationCall]()
+    unit.typing.foreach(_.operations.foreach(o => m.put(o.call, o): Unit))
+    m
+
+  private[backend] def optionOperation(s: Trees.StaticCall): Option[OperationCall] =
+    Option(operationTable.get(s))
 
   /** What a function instance takes and returns: the witnesses and tables `hidden`, then `params`, and
     * the declared result type `ret`.
@@ -70,9 +87,20 @@ final class Lower(
 
   private[backend] val ids = Iterator.from(1)
   private[backend] val problems = mutable.ArrayBuffer.empty[Diagnostic]
+
+  /** Hidden evidence parameters created for functions and closures: known handler specialisation
+    * treats these as mandatory (Rule CM5.5 item 4). */
+  val evidenceVars: mutable.Set[String] = mutable.HashSet.empty
+
+  /** The evidence parameters among [[evidenceVars]] for a `Cleanup of T`: a cleanup closure, not a handler, so
+    * they do not make the specialisation of known closures mandatory ([[Steps]]).
+    */
+  val cleanupEvidenceVars: mutable.Set[String] = mutable.HashSet.empty
+  val handlerCodes: mutable.Set[String] = mutable.HashSet.empty
+
   private[backend] val symbols: SymbolTable = unit.symbols
   private[backend] val fns = mutable.LinkedHashMap.empty[String, Fn]
-  private[backend] val represent = Representation(unit)
+  private[backend] val represent = Representation(unit, selections)
 
   /** Concrete typer type of each Core variable lowering could type (by variable name), and the
     * source span of each variable and function. Read by `Demands` (3.4.M2).
@@ -96,10 +124,51 @@ final class Lower(
 
   /** The name in the source of each nested function's code, `fip` or not, for messages. */
   val nestedNames: mutable.Map[String, String] = mutable.HashMap.empty
+
+  /** The `name @ file:line` a function or closure prints as (Rule DG3.4), by code name. */
+  private[backend] val diagNames: mutable.Map[String, String] = mutable.HashMap.empty
+  private[backend] def diagnosticNames: Map[String, String] = diagNames.toMap
+  private[backend] def diagLocation(span: Span): String =
+    val p = position(span)
+    val at = p.lastIndexOf(':')
+    if at >= 0 then p.substring(0, at) else p
   val unlowered: mutable.Map[String, String] = mutable.LinkedHashMap.empty
 
+  /** The facts-lane props: proved or explicitly assumed ones (`spec/properties.md` Rule P7.8), by span. */
+  private lazy val factsLane: Span => Boolean =
+    at => unit.props.exists(v => v.span == at && v.status.counts)
+
+  /** Whether the path to each panic site is excluded by its context and relevant facts-lane props. */
+  private val excludedPanics = new java.util.IdentityHashMap[Tree, java.lang.Boolean]()
+  private[backend] def pathExcluded(tree: Tree): Boolean =
+    Option(excludedPanics.get(tree)).fold {
+      val excluded = unit.typing.exists(s =>
+        s.contextOf(tree).exists(ctx => fixed.typer.Ranges.pathUnreachable(unit, s, ctx, tree.span, factsLane))
+      )
+      excludedPanics.put(tree, excluded)
+      excluded
+    }(_.booleanValue)
+
+  /** An internal language panic (`unreachable`, an impossible constructor mapping), with whether a
+    * proved or assumed fact excludes the path. */
+  private[backend] def panic(message: String, tree: Tree, sc: Scope)(k: K): Expr =
+    val x = typed(fresh("panic", CType.Unit), typeOf(tree, sc), tree.span)
+    Expr.Let(x, Rhs.Panic(message, pathExcluded(tree)), k(x))
+
+  private lazy val impossibleConstructors: Map[(SymbolId, SymbolId, String), String] =
+    LinearEffects.impossibleConstructors(unit, symbols)
+
+  /** The panic message for an impossible capability constructor `ctor` of `cap` at `t`, if `t`'s
+    * satisfaction maps it `impossible`.
+    */
+  private[backend] def impossibleConstructor(cap: SymbolId, ctor: String, t: Type): Option[String] =
+    dataOf(t).flatMap((d, _) =>
+      impossibleConstructors.get((d, cap, ctor)).map(name => s"impossible constructor '$ctor' invoked on $name")
+    )
+
   /** Top-level functions with bodies, the prelude's and the unit's, by the name of their symbol. */
-  private val decls = fixed.typer.Stdlib.functions(unit.tree, symbols).map((id, f) => symbols(id).name -> (id, f))
+  private[backend] val decls =
+    fixed.typer.Stdlib.functions(unit.tree, symbols).map((id, f) => symbols(id).name -> (id, f))
 
   /** The baseline versions built: functions and generated members compiled once for all
     * instantiations of their type parameters (Rule CM3.1).
@@ -112,7 +181,7 @@ final class Lower(
   val instances: mutable.Map[String, String] = mutable.LinkedHashMap.empty
 
   /** Whether each polymorphic function tried has a baseline version, or why not. */
-  private val tried = mutable.Map.empty[String, Either[String, List[(Type, Type)]]]
+  private[backend] val tried = mutable.Map.empty[String, Either[String, List[(Type, Type)]]]
 
   /** The anonymous bound each implicit type parameter stands for ([[baselineOf]]). */
   private[backend] val implicitBounds: mutable.Map[Type, Type] = mutable.HashMap.empty
@@ -120,11 +189,11 @@ final class Lower(
   /** The type parameters, each with its key ([[baselineOf]]), of each baseline version being built:
     * what a recursive call passes; a finished version drops its phantom ones unless one reached it ([[recursed]]).
     */
-  private val building = mutable.Map.empty[String, List[(Type, Type)]]
-  private val recursed = mutable.Set.empty[String]
+  private[backend] val building = mutable.Map.empty[String, List[(Type, Type)]]
+  private[backend] val recursed = mutable.Set.empty[String]
 
   /** The entries of its tables each type parameter's code calls, directly or by passing the table on. */
-  private val calledEntries = mutable.Map.empty[Type, Set[String]].withDefaultValue(Set.empty)
+  private[backend] val calledEntries = mutable.Map.empty[Type, Set[String]].withDefaultValue(Set.empty)
 
   /** The call sites that request a clone (Rule CM5.4), in the order lowered; and each clone built,
     * with the baseline version it specialises and its key.
@@ -136,7 +205,7 @@ final class Lower(
   private[backend] val owner = scala.util.DynamicVariable("")
 
   /** Each type parameter of the clones and instances being lowered, as what it derives from ([[recursionFrame]]). */
-  private val frame = scala.util.DynamicVariable(Map.empty[SymbolId, Type])
+  private[backend] val frame = scala.util.DynamicVariable(Map.empty[SymbolId, Type])
 
   /** Every function instance built so far, including copies and table entries requested after [[program]]. */
   def functions: List[Fn] =
@@ -148,13 +217,16 @@ final class Lower(
   /** Whether `t` mentions no type parameter: the part keys of its values are the same everywhere. */
   def known(t: Type): Boolean = typeParamsIn(t).isEmpty
 
-  /** Every function instance reachable from `main`, or the problems found. */
+  /** Every function instance reachable from `main` (or from `roots` in a library package), or the problems found. */
   def program: Either[List[Diagnostic], List[Fn]] =
-    if !decls.contains("main") then Left(List(problem(DiagCode.B003, Span.NoSpan, "no `main` function")))
+    if !decls.contains("main") && roots.isEmpty then
+      Left(List(problem(DiagCode.B003, Span.NoSpan, "no `main` function")))
     else
       twoInstantiations()
-      val _ = instance("main")(function(decls("main"), Scope(Map.empty, Map.empty, Map.empty), "main", Nil))
-      roots.foreach(r => attempt(root(r)).left.foreach(unlowered(r) = _))
+      if decls.contains("main") then
+        val _ = instance("main")(function(decls("main"), Scope(Map.empty, Map.empty, Map.empty), "main", Nil))
+      roots.filterNot(_ == "main").foreach(r => attempt(root(r)).left.foreach(unlowered(r) = _))
+      finishSuppressed()
       if fusion then fuse()
       fns.values.foreach(refMapLimit)
       if scalar then scalarReplace()
@@ -165,9 +237,26 @@ final class Lower(
     * so that a construct lowering refuses skips `r` and refuses nothing else.
     */
   private def root(r: String): Unit =
-    val before = fns.keySet.toSet
-    val _ = instance(r)(function(decls(r), Scope(Map.empty, Map.empty, Map.empty), r, Nil))
-    fns.keys.filterNot(before).toList.foreach(n => refMapLimit(fns(n)))
+    if r.startsWith(Cleanups.releasePrefix) then releaseRoot(r)
+    else
+      val before = fns.keySet.toSet
+      attempt {
+        val _ = instance(r)(function(decls(r), Scope(Map.empty, Map.empty, Map.empty), r, Nil))
+
+        /** Reports here, not after `program`, layout witnesses the root does not bind. */
+        val _ = opened(fns(r))
+      }.left.foreach { why =>
+        /** Code that needs the witnesses of its type parameters (a generic result's layout, Rule CM3.7) takes them:
+          * the root is its baseline version (Rules CM3.1, CM3.2), under its own name.
+          */
+        val id = decls(r)._1
+        val (declared, ret) = TypeOps.signature(symbols(id).info)
+        baselineOf(r, symbols.typeParamsOf(id), declared, ret) match
+          case Some(Right(_)) => ()
+          case Some(Left(no)) => report(s"`$r` has no baseline version ($no)")
+          case None           => report(why)
+      }
+      fns.keys.filterNot(before).toList.foreach(n => refMapLimit(fns(n)))
 
   /** A cell of `f` with a reference in a slot its header's reference map cannot mark is `B005`. */
   private def refMapLimit(f: Fn): Unit =
@@ -229,12 +318,17 @@ final class Lower(
     * or in a baseline version by its implicit type parameter); the witnesses and tables `hidden` come
     * before the declared parameters.
     */
-  private def function(fn: (SymbolId, Trees.FnDecl), outer: Scope, name: String, hidden: List[Var]): Fn =
+  private[backend] def function(fn: (SymbolId, Trees.FnDecl), outer: Scope, name: String, hidden: List[Var]): Fn =
     val (id, decl) = fn
     val (paramTypes, ret) = TypeOps.signature(symbols(id).info)
     decl.fip.foreach(fips(name) = _)
-    val sig = Signature(hidden, decl.params.zip(paramTypes).map((p, t) => Param(p.name, p.span, t)), ret)
-    inPrelude.withValue(symbols(id).owner == SymbolId.Prelude)(code(name, sig, decl, outer))
+    diagNames(name) = s"${symbols(id).name} @ ${diagLocation(decl.span)}"
+    val fx = inferredRow(effectRow(symbols(id).info), id)
+    val evidence = evidenceSlots(fx, outer).map(slot => slot.key -> evidenceVar(slot))
+    val outerEv = outer.copy(evidence = (outer.evidence -- evidence.map(_._1)) ++ evidence)
+    val sig =
+      Signature(hidden ++ evidence.map(_._2), decl.params.zip(paramTypes).map((p, t) => Param(p.name, p.span, t)), ret)
+    inPrelude.withValue(symbols(id).owner == SymbolId.Prelude)(code(name, sig, decl, outerEv))
 
   /** Function `name` of signature `sig` over `body`, lowered in `outer` with its parameters bound, its
     * types made concrete by `outer`'s substitution. Run inside `instance(name)`, it records the signature in `fns` before lowering the
@@ -247,12 +341,26 @@ final class Lower(
       typed(fresh(p.name, ctype(pt, p.span)), pt, p.span)
     }
     spans(name) = body.span
-    val sc = sig.params.map(_.name).zip(vars).foldLeft(outer)((s, b) => s.bind(b._1, b._2))
+    val bound = sig.params.map(_.name).zip(vars).foldLeft(outer.copy(pending = Nil))((s, b) => s.bind(b._1, b._2))
+    val exiting = exitCleanupParams(body)
+    val sc = withPending(body.params.filterNot(p => exiting(p.name)).map(p => p -> p.name), body.body.toList, bound)
     val rt = ctype(concrete(sig.ret, outer.sigma, outer.bounds), body.span)
     fns(name) = Fn(name, sig.hidden ++ vars, rt, Expr.Ret(Atom.UnitC))
-    Fn(name, sig.hidden ++ vars, rt, body.body.fold(Expr.Ret(Atom.UnitC))(tail(_, sc)))
+    val owned = sig.params.zip(vars).collect {
+      case (p, v) if exiting(p.name) =>
+        (body.params.find(_.name == p.name).getOrElse(body), v, concrete(p.tpe, outer.sigma, outer.bounds))
+    }
+    val lowered = body.body.fold(Expr.Ret(Atom.UnitC): Expr)(b =>
+      withExitCleanup(owned, sc, body.span, rt, concrete(sig.ret, outer.sigma, outer.bounds))((s, ret) =>
+        expr(b, s)(ret)
+      )
+    )
+    Fn(name, sig.hidden ++ vars, rt, lowered)
 
   private[backend] def expr(t: Tree, sc: Scope)(k: K): Expr =
+    untilMoved(t, sc)((s, k1) => rawExpr(t, s)(a => wrapCapture(t, a, s, k1)))(k)
+
+  private def rawExpr(t: Tree, sc: Scope)(k: K): Expr =
     t match
       case l: Trees.IntLit   => intLit(l.value, l, sc)(k)
       case l: Trees.FloatLit =>
@@ -264,41 +372,100 @@ final class Lower(
       case Trees.StringLit(s, _)   => k(Atom.StrC(s))
       case Trees.UnitLit(_)        => k(Atom.UnitC)
       case Trees.Ident(name, span) =>
-        sc.env.get(name).filterNot(sc.generic.contains).fold(unsupported(span, s"`$name` as a value", k))(k)
+        sc.env.get(name).filterNot(sc.generic.contains) match
+          case Some(v)                                                                                        => k(v)
+          case None if !sc.env.contains(name) && fnNamed(name).exists(id => decls.contains(symbols(id).name)) =>
+            namedValue(symbols(fnNamed(name).get).name, t, sc)(k)
+          case None => unsupported(span, s"`$name` as a value", k)
       case Trees.TupleExpr(elems, _) => all(elems, sc)(as => bind(Rhs.Con(0, as), t, sc)(k))
-      case Trees.Block(stmts, _)     => block(stmts, sc)(k)
+      case b @ Trees.Block(stmts, _) => block(stmts, sc, Some(b))(k)
       case b: Trees.BinOp            => binOp(b, sc)(k)
       case Trees.Ascribed(e, _, _)   => expr(e, sc)(k)
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, l: Trees.IntLit, _) if l.value != 0 => intLit(-l.value, l, sc)(k)
       case u: Trees.UnaryOp                                                           => unaryOp(u, sc)(k)
       case i: Trees.IfExpr                                                            =>
-        expr(i.cond, sc)(c => bind(Rhs.If(c, tail(i.thenBranch, sc), tail(i.elseBranch, sc)), i, sc)(k))
+        expr(i.cond, sc)(c =>
+          val rt = ctype(typeOf(i, sc), i.span)
+          bind(
+            Rhs.If(
+              c,
+              tailCleaned(i.thenBranch, sc, None, Some(i.thenBranch), rt),
+              tailCleaned(i.elseBranch, sc, None, Some(i.elseBranch), rt)
+            ),
+            i,
+            sc
+          )(k)
+        )
       case a: Trees.Apply           => application(a, sc)(k)
       case Trees.ListExpr(elems, _) =>
         val listType = typeOf(t, sc)
         all(elems, sc)(as => listOf(as, listType, t)(k))
-      case p: Trees.Pipe       => application(p, sc)(k)
-      case l: Trees.LambdaExpr => lambda(l, sc)(k)
-      case m: Trees.MethodCall => method(m, sc)(k)
-      case s: Trees.StaticCall => static(s, sc)(k)
-      case m: Trees.MatchExpr  => matchExpr(m, sc)(k)
-      case h: Trees.HandleExpr => handle(h, sc)(k)
-      case other               => unsupported(other.span, other.getClass.getSimpleName, k)
+      case p: Trees.Pipe                                           => application(p, sc)(k)
+      case l: Trees.LambdaExpr                                     => lambda(l, sc)(k)
+      case m: Trees.MethodCall if suppressedIntrinsic(m).isDefined =>
+        suppressedEntry(m, suppressedIntrinsic(m).get, sc)(k)
+      case s: Trees.StaticCall if suppressedIntrinsic(s).isDefined => suppressedLookup(s, sc)(k)
+      case m: Trees.MethodCall                                     => method(m, sc)(k)
+      case s: Trees.StaticCall                                     => static(s, sc)(k)
+      case m: Trees.MatchExpr                                      => matchExpr(m, sc)(k)
+      case h: Trees.HandleExpr                                     => handle(h, sc)(k)
+      case u: Trees.Unreachable                                    =>
+        u.message match
+          case Some(lit) => interpolatedPanic(u, lit, sc)(k)
+          case None      => panic(s"unreachable at ${position(u.span)}", u, sc)(k)
+      case Trees.Resume(v, span) =>
+        if inLinearClause.value then expr(v.getOrElse(Trees.UnitLit(span)), sc)(k)
+        else unsupported(span, "`resume` outside a verified linear clause", k)
+      case other => unsupported(other.span, other.getClass.getSimpleName, k)
+
+  /** Whether lowering a verified linear clause body, where a direct tail `resume(v)` yields v. */
+  private[backend] val inLinearClause = scala.util.DynamicVariable(false)
+
+  private[backend] def arrowOfType(t: Type): Type.ArrowType =
+    t match
+      case a: Type.ArrowType => a
+      case _                 => Type.ArrowType(Type.TupleType(Nil), Type.UnitType, fixed.core.EffectRow.empty)
 
   private[backend] def tail(t: Tree, sc: Scope): Expr = expr(t, sc)(Expr.Ret(_))
 
   /** Call `t`: of a top-level function instance, or of a closure. */
   private def application(t: Trees.Apply | Trees.Pipe, sc: Scope)(k: K): Expr =
     val (fn, args) = callParts(t)
-    fn match
-      case Trees.Ident(name, _) if sc.env.get(name).exists(sc.generic.contains) =>
-        nestedCall(sc.env(name), t, sc)(k)
-      case Trees.Ident(name, _) if sc.env.get(name).exists(selfCalled) => selfCall(sc, sc.env(name))(t, k)
-      case Trees.Ident(name, span) if !sc.env.contains(name) && fnNamed(name).isDefined =>
-        fnNamed(name).map(symbols(_).name).filter(decls.contains) match
-          case Some(key) => call(key, t, sc)(k)
-          case None      => unsupported(span, s"call of `$name`, which has no body", k)
-      case _ => expr(fn, sc)(c => all(args, sc)(as => bind(Rhs.CallClosure(c, as), t, sc)(k)))
+    val sink = fn match
+      case Trees.Ident(name, _) if !sc.env.contains(name) => preludeSink(name)
+      case _                                              => None
+    sink match
+      case Some("inspect") =>
+        args match
+          case List(arg) => inspectCall(arg, sc)(k)
+          case _         => unsupported(t.span, "`inspect` without one argument", k)
+      case Some("trace") =>
+        args match
+          case List(arg) => traceCall(arg, sc)(k)
+          case _         => unsupported(t.span, "`trace` without one message", k)
+      case _ =>
+        fn match
+          case Trees.Ident(name, _) if sc.env.get(name).exists(sc.generic.contains) =>
+            nestedCall(sc.env(name), t, sc)(k)
+          case Trees.Ident(name, _) if sc.env.get(name).exists(selfCalled) => selfCall(sc, sc.env(name))(t, k)
+          case Trees.Ident(name, span) if !sc.env.contains(name) && fnNamed(name).isDefined =>
+            fnNamed(name).map(symbols(_).name).filter(decls.contains) match
+              case Some(key) => call(key, t, sc)(k)
+              case None      =>
+                fnNamed(name).flatMap(id => symbols.ownerPackage(id).map(pkg => s"$pkg::${symbols(id).name}")) match
+                  case Some(extSym) =>
+                    all(args, sc)(as => bind(Rhs.Call(extSym, as, runtime = true), t, sc)(k))
+                  case None =>
+                    unsupported(span, s"call of `$name`, which has no body", k)
+          case _ =>
+            expr(fn, sc)(c =>
+              all(args, sc) { as =>
+                withCleanupEvidence(callRow(arrowOfType(typeOf(fn, sc)).fx, t, sc), sc, t.span) { scc =>
+                  val evs = callEvidence(fn, scc, t)
+                  callThenClean(Rhs.CallClosure(c, evs ++ as), t, args, as, sc)(k)
+                }
+              }
+            )
 
   /** The function and the arguments of call `t`; a pipe passes its left side first. */
   private[backend] def callParts(t: Trees.Apply | Trees.Pipe): (Tree, List[Tree]) =
@@ -307,23 +474,50 @@ final class Lower(
       case Trees.Pipe(lhs, Trees.Apply(fn, args, _), _) => (Trees.bare(fn), lhs :: args)
       case Trees.Pipe(lhs, fn, _)                       => (Trees.bare(fn), List(lhs))
 
-  private def block(stmts: List[Tree], sc: Scope)(k: K): Expr =
+  private def block(stmts: List[Tree], sc: Scope, of: Option[Tree])(k: K): Expr =
     stmts match
       case Nil                        => k(Atom.UnitC)
       case (l: Trees.LetExpr) :: rest =>
-        expr(l.init, sc)(a => bindPattern(l.pattern, Scrutinee(a, typeOf(l.init, sc)), sc)(block(rest, _)(k)))
-      case (f: Trees.FnDecl) :: rest => nestedFn(f, sc)(block(rest, _)(k))
-      case last :: Nil               => expr(last, sc)(k)
-      case e :: rest                 => expr(e, sc)(_ => block(rest, sc)(k))
+        val tt = typeOf(l.init, sc)
+        def bound(body: Scope => Expr) = expr(l.init, sc)(a => bindPattern(l.pattern, Scrutinee(a, tt), sc)(body))
+        letCleanup(l, rest, of, sc) match
+          case Left(true)   => expr(l.init, sc)(a => droppedValue(a, tt, sc, l.span)(block(rest, sc, of)(k)))
+          case Right(owned) =>
+            /** The block's value: its last statement's, or unit after a `let` or a nested `fn`. */
+            val (rt, result) = rest.lastOption match
+              case Some(_: Trees.LetExpr | _: Trees.FnDecl) | None => (CType.Unit, None)
+              case Some(e)                                         =>
+                /** The owned value the block yields is protected until delivered (`CleanupPlacement.delivering`). */
+                (ctype(typeOf(e, sc), e.span), Option.when(ownedArgument(e, sc))(typeOf(e, sc)))
+            bound { b =>
+              val inner = withPending(patternBinders(l.pattern), rest, b)
+              val vars = owned.flatMap((n, t) =>
+                inner.env.get(n).map(v =>
+                  Cleanups.Pending(patternBinders(l.pattern).find(_._2 == n).fold(l.pattern)(_._1), Nil, v, t)
+                )
+              )
+              exitScoped(vars, rt, inner, l.span, result)((s, ret) => block(rest, s, of)(ret))(k)
+            }
+          case Left(false) => bound(b => block(rest, withPending(patternBinders(l.pattern), rest, b), of)(k))
+      case (f: Trees.FnDecl) :: rest                       => nestedFn(f, sc)(block(rest, _, of)(k))
+      case last :: Nil                                     => expr(last, sc)(k)
+      case e :: rest if discarded(e, sc, statement = true) =>
+        expr(e, sc)(a => droppedValue(a, typeOf(e, sc), sc, e.span)(block(rest, sc, of)(k)))
+      case e :: rest => expr(e, sc)(_ => block(rest, sc, of)(k))
 
   /** Bind `pat` to `s`: binders, `_`, tuple, struct and variant patterns of those. A variant pattern binds the fields of
     * the type's only variant; of a type with several, only where a `match` has decided it: the tree's ([[Decision]])
     * binds what is left, and a case lowered row by row ([[RowByRow]]) binds under `joined`, the type of the case's
     * result, in the branch of a `Switch` on its variant, whose other branches are never taken ([[never]]).
     */
-  private[backend] def bindPattern(pat: Tree, s: Scrutinee, sc: Scope, joined: Option[CType] = None)(
-      k: Scope => Expr
-  ): Expr =
+  private[backend] def bindPattern(
+      pat: Tree,
+      s: Scrutinee,
+      sc: Scope,
+      joined: Option[CType] = None,
+      held: List[Cleanups.Pending] = Nil,
+      drops: Boolean = true
+  )(k: Scope => Expr): Expr =
     val Scrutinee(a, t) = s
     pat match
       case Trees.BinderPat(name, _) =>
@@ -334,18 +528,19 @@ final class Lower(
           case c =>
             val x = fresh(name, c.tpe)
             Expr.Let(x, Rhs.Move(c), k(sc.bind(name, x)))
-      case Trees.WildcardPat(_)     => k(sc)
+      case w: Trees.WildcardPat     => if drops then droppedPart(w, a, t, holding(sc, held))(k(sc)) else k(sc)
       case Trees.TuplePat(elems, _) =>
         /** `(A, B)` or `Tuple of (A, B)`; the typer has checked the arity. */
-        fields(a, fieldPats(elems, dataOf(t).fold(Nil)(_._2), t, pat.span), sc, joined)(k)
+        fields(a, fieldPats(elems, dataOf(t).fold(Nil)(_._2), t, pat.span), sc, joined, held, drops)(k)
       case p: Trees.StructDestructurePat =>
         positional(p, t) match
-          case v: Trees.DataVariantPat => bindPattern(v, s, sc, joined)(k)
+          case v: Trees.DataVariantPat => bindPattern(v, s, sc, joined, held, drops)(k)
           case _                       => unsupportedThen(p.span, "this struct pattern", k(sc))
       case q: Trees.DataVariantPat =>
         val p = dataOf(t).fold(q)((data, _) => retargeted(q, data))
         val bound =
-          (types: List[Type]) => fields(a, fieldPats(p.fields.getOrElse(Nil), types, t, pat.span), sc, joined)(k)
+          (types: List[Type]) =>
+            fields(a, fieldPats(p.fields.getOrElse(Nil), types, t, pat.span), sc, joined, held, drops)(k)
         dataOf(t).filter((data, _) => symbols.variantsOf(data).exists(_.name == p.variant)) match
           case Some((data, dargs)) if symbols.variantsOf(data).size == 1 =>
             bound(fieldTypes(data, dargs, symbols.variantsOf(data).next().id))
@@ -369,242 +564,88 @@ final class Lower(
     val slots = Layout.fieldsOf(ctype(t, span), types.map(ctype(_, span)))
     pats.zip(types).zip(slots).map { case ((p, ft), slot) => FieldPat(p, ft, slot) }
 
-  /** Load the fields `pats` bind from `obj`. */
-  private[backend] def fields(obj: Atom, pats: List[FieldPat], sc: Scope, joined: Option[CType] = None)(
-      k: Scope => Expr
-  ): Expr =
-    pats match
-      case Nil       => k(sc)
-      case f :: rest =>
-        f.pat match
-          case Trees.WildcardPat(_) => fields(obj, rest, sc, joined)(k)
-          case _                    =>
-            loadField(obj, f)(bindPattern(f.pat, _, sc, joined)(fields(obj, rest, _, joined)(k)))
-
-  /** `call` through its table; the result is bound as the value of `tree`. A table that holds another
-    * member under this name (Optional's `fold` shadows Folding's) does not serve the call ([[declares]]).
-    * A member whose entries take a position ([[positioned]]) is passed `tree`'s, last (Rule CM4.6).
+  /** Load the fields `pats` bind from `obj`. `held`: the owners still owned besides the pending ones, which a part
+    * dropped here protects ([[droppedValue]]). Where a wildcard drops an owned part, every field bound or dropped is
+    * loaded first, so that the drop's cleanup also protects its siblings still owned: those bound before it (their
+    * binders) and those not yet bound ([[siblings]]). `drops`: false where a pattern is bound again for a guard, whose
+    * case, if taken, binds it once more with its drops.
     */
-  private[backend] def tableCall(call: TableCall, tree: Tree, sc: Scope)(k: K): Expr =
-    val TableCall(on, cap, member, args) = call
-    val found =
-      if isTypeParam(on) then
-        boundCaps(on).find(c => Tables.reached(symbols, c).contains(cap) && declares(c, cap, member))
-          .map(c => (tableOf(on, c), Tables.members(symbols, c).indexOf(member)))
-      else None
-    found match
-      case Some((table, i)) if i >= 0 =>
-        calledEntries(on) += member
-        val at = Option.when(positioned(cap, member))(Atom.StrC(position(tree.span)))
-        bind(Rhs.CallTable(table, i, args ++ at), tree, sc)(k)
-      case _ =>
-        written(on, cap, member) match
-          case Some((f, ws)) => bind(Rhs.Call(f, ws ++ args, runtime = false), tree, sc)(k)
-          case None          =>
-            val what = s"`${symbols(cap).name}.$member` on a value of type ${symbols.render(on)}"
-            unsupported(tree.span, s"$what without a bound whose table holds it", k)
-
-  /** The body of `cap`'s `member` that data type `on`'s `satisfies` block writes, with its hidden arguments: `a + b` on
-    * a program's type that satisfies `Numeric` runs its `add` (`spec/stdlib.md` §4.9).
-    */
-  private def written(on: Type, cap: SymbolId, member: String): Option[(String, List[Atom])] =
-    for
-      m <- symbols.membersOf(cap).find(_.name == member)
-      (data, dargs) <- dataOf(on)
-      f <- satisfactionBody(Type.TypeRef(data, Nil), m.id, dargs, Nil)
-    yield f -> bodyHidden(dargs)
-
-  /** A call of function `ref` at its type, or of the baseline under polymorphic recursion ([[recursionFrame]]). */
-  private def call(name: String, t: Trees.Apply | Trees.Pipe, sc: Scope)(k: K): Expr =
-    val (ref, args) = callParts(t)
-    val id = decls(name)._1
-    val params = symbols.typeParamsOf(id)
-    val sigma = solvedAt(id, ref, sc)
-    val (declared, ret) = TypeOps.signature(symbols(id).info)
-    val argTypes = args.map(typeOf(_, sc))
-    val bounds = declared.zip(argTypes).collect {
-      case (d, actual: Type.CapRef) if TypeOps.anonymous(d)                => d -> actual
-      case (d, actual) if TypeOps.anonymous(d) && dataOf(actual).isDefined => d -> actual
-    }.toMap
-    val typeArgs = params.map(sigma) ++ declared.flatMap(bounds.get)
-    if building.contains(name) then recursed += name
-    val version = baselineOf(name, params, declared, ret).map(_.flatMap { typeParams =>
-      /** A declared type parameter is keyed by itself; an implicit one by the bound it stands for. */
-      val actuals = typeParams.map { (key, p) =>
-        if key == p then p -> List(TypeOps.subst(p, sigma))
-        else
-          val at = declared.zip(argTypes).collect { case (`key`, a) => a } ++ Option.when(key == ret)(typeOf(t, sc))
-          p -> at.distinct
-      }
-      actuals.collectFirst { case (p, as) if as.size > 1 => p } match
-        case Some(p) => Left(s"positions bounded by `${symbols.render(implicitBounds(p))}` at different types")
-        case None    =>
-          val pairs = actuals.map((p, as) => p -> as.head)
-          checkEntries(pairs).flatMap(_ => hiddenArgs(pairs)).map(ws => (typeParams.map(_._1).zip(pairs.map(_._2)), ws))
-    })
-    val (inner, deeper) = recursionFrame(params, symbols(id).info, unit.typeOf(ref))
-    version match
-      case Some(Left(why)) if typeArgs.exists(typeParamsIn(_).nonEmpty) =>
-        unsupported(t.span, s"a call of `$name` at a type parameter, which has no baseline version ($why)", k)
-      case Some(Left(why)) if deeper =>
-        unsupported(t.span, s"polymorphic recursion of `$name`, which has no baseline version ($why)", k)
-      case _ =>
-        /** The callee, its hidden arguments, and the bounds to build it at if it is an instance. */
-        val (callee, ws, at) = version match
-          case Some(Right((keyed, ws))) =>
-            (if deeper then None else specialised(name, keyed.map(_._2))) match
-              case Some(key) =>
-                /** The clone: this function lowered again at the key's types (Rule CM5.1). */
-                typeClones(s"$name[$key]") = (name, key)
-                (s"$name[$key]", Nil, Some(bounds ++ keyed.filter((d, _) => TypeOps.anonymous(d))))
-              case None => (name, ws, None)
-          case other =>
-            val anonymousArgs = declared.zip(argTypes).collect { case (d, a) if TypeOps.anonymous(d) => a }
-            val shown = if typeArgs.isEmpty && other.isDefined then anonymousArgs else typeArgs
-            val inst = if shown.isEmpty then name else shown.map(symbols.render(_)).mkString(s"$name[", ",", "]")
-            other.foreach(_.left.foreach(instances(inst) = _))
-            (inst, Nil, Some(bounds))
-        at.foreach(b =>
-          frame.withValue(inner)(instance(callee)(function(decls(name), Scope(Map.empty, sigma, b), callee, Nil)))
-        )
-        all(args, sc)(as => bind(Rhs.Call(callee, ws ++ as, runtime = false), t, sc)(k))
-
-  /** Each type parameter of function `id` at the type its reference `ref` has here; `()` where that does not fix it. */
-  private[backend] def solvedAt(id: SymbolId, ref: Tree, sc: Scope): Map[SymbolId, Type] =
-    val params = symbols.typeParamsOf(id)
-    val solved =
-      TypeOps.solve(params.toSet, symbols(id).info, typeOf(ref, sc), Map.empty, Members.boundsOf(symbols, _), boundArgs)
-    params.map(p => p -> solved.getOrElse(p, Type.UnitType)).toMap
-
-  /** The arguments of `cap` that each declared satisfaction of `t` that writes them all gives. */
-  private def boundArgs(t: Type, cap: SymbolId): List[List[Type]] =
-    unit.typing.toList.flatMap(s =>
-      Satisfaction.provided(s, t, cap).map((si, as) => as.map(si.unifier.zonk)).filter(_.forall(Members.settled))
-    )
-
-  /** The frame for a call of a function with type parameters `params` and signature `info`, whose type in
-    * its caller is `written`, and whether the call recurses polymorphically, which would lower an endless chain of
-    * clones or instances. [[frame]] holds each type parameter of the enclosing clones and instances as the type
-    * it derives from; the result adds each of `params` as the type it derives from, or as itself where its
-    * argument mentions no type parameter. The call recurses if one of them, as derived or as written, nests a
-    * parameter of `params` (`N of A` calling itself at `List of A`). A chain that passes known types (`f`
-    * calling `g(7)`, `g` calling `f([b])`) ends, and is not taken for one.
-    */
-  private def recursionFrame(
-      params: List[SymbolId],
-      info: Type,
-      written: Option[Type]
-  ): (Map[SymbolId, Type], Boolean) =
-    val source = written.fold(Map.empty[SymbolId, Type])(TypeOps.solve(params.toSet, info, _, Map.empty))
-    val own = params.map(Type.TypeRef(_, Nil))
-    val types = params.zip(own).map((p, self) =>
-      p -> source.get(p).map(TypeOps.subst(_, frame.value)).filter(typeParamsIn(_).nonEmpty).getOrElse(self)
-    )
-    val nests = (t: Type) => own.exists(q => t != q && TypeOps.mentions(t, q))
-    (frame.value ++ types, types.exists((_, t) => nests(t)) || source.values.exists(nests))
-
-  /** That no table among the hidden arguments `pairs` has a null entry ([[Tables.unbuilt]])
-    * where the callee's code calls one, or why: such a call then goes to an instance.
-    */
-  private[backend] def checkEntries(pairs: List[(Type, Type)]): Either[String, Unit] =
-    pairs.foreach((p, t) => if isTypeParam(t) then calledEntries(t) ++= calledEntries(p))
-    val missing =
-      for
-        (p, t) <- pairs if !isTypeParam(t)
-        cap <- boundCaps(p)
-        table <- layoutOf(t, cap).toList
-        (m, e) <- Tables.members(symbols, cap).zip(table.entries) if e._1.isEmpty && calledEntries(p)(m)
-      yield s"`${symbols.render(t)}` has no `${symbols(cap).name}.$m` the backend builds"
-    missing.headOption.toLeft(())
+  private[backend] def fields(
+      obj: Atom,
+      pats: List[FieldPat],
+      sc: Scope,
+      joined: Option[CType],
+      held: List[Cleanups.Pending] = Nil,
+      drops: Boolean
+  )(k: Scope => Expr): Expr =
+    def skipped(f: FieldPat) = f.pat match
+      case w: Trees.WildcardPat => !drops || !dropsPart(w, f.tpe, sc)
+      case _                    => false
+    if !drops || !pats.exists(f => dropsWithin(f.pat)) then
+      pats match
+        case Nil       => k(sc)
+        case f :: rest =>
+          if skipped(f) then fields(obj, rest, sc, joined, drops = drops)(k)
+          else
+            loadField(obj, f)(
+              bindPattern(f.pat, _, sc, joined, drops = drops)(fields(obj, rest, _, joined, drops = drops)(k))
+            )
+    else
+      val used = pats.filterNot(skipped)
+      def loadAll(
+          fs: List[FieldPat],
+          acc: List[(FieldPat, Scrutinee)]
+      )(body: List[(FieldPat, Scrutinee)] => Expr): Expr =
+        fs match
+          case Nil       => body(acc.reverse)
+          case f :: more => loadField(obj, f)(x => loadAll(more, (f, x) :: acc)(body))
+      def bindEach(fs: List[(FieldPat, Scrutinee)], done: List[Cleanups.Pending], s: Scope): Expr =
+        fs match
+          case Nil            => k(s)
+          case (f, x) :: more =>
+            val later = more.map((g, y) => Cleanups.Pending(g.pat, Nil, y.value, y.tpe))
+            bindPattern(f.pat, x, s, joined, siblings(held ++ done ++ later, s)) { bound =>
+              bindEach(more, done ++ boundOwners(f.pat, bound), bound)
+            }
+      loadAll(used, Nil)(bindEach(_, Nil, sc))
 
   /** Whether a call site of the code being lowered, which asks for baseline version `of` at the
     * type arguments `types`, calls the clone for them: if they are all known, the site requests
     * the clone (Rule CM5.4), and it calls it if the key is chosen. The key is the types' text.
     */
-  private[backend] def specialised(of: String, types: List[Type]): Option[String] =
+  private[backend] def specialised(of: String, types: List[Type], force: Boolean = false): Option[String] =
     Option.when(types.nonEmpty && types.forall(typeParamsIn(_).isEmpty))(types.map(symbols.render(_)).mkString(","))
       .flatMap { key =>
         requests += Request(owner.value, of, key)
+        if force then needed += ((of, key))
         Option.when(chosen((of, key)))(key)
       }
-
-  /** For a polymorphic function `name` with type parameters `params`, declared parameter types
-    * `declared` and result type `ret`: its baseline version (Rule CM3.1), built once under its own
-    * name, or why it has none; `None` for a monomorphic function. With the version come its type
-    * parameters that are not phantom, each keyed by itself, or, for an implicit one, by the
-    * anonymous bound it stands for.
-    *
-    * An implicit type parameter stands for each distinct anonymous bound among `declared` and
-    * `ret` (`is Folding of String`): a reserved type variable, substituted for the bound as the
-    * instance path substitutes the argument type. One for the result makes the result chosen by
-    * the caller (Rule CM4.5): a constructor requirement of its bound becomes a call through the
-    * table the caller passes. That holds only if every value the function returns has the
-    * result's slot form; where one does not (`Optional.none`, which the typer types apart), the
-    * version is built again with the result chosen by `Representation`, as in the callee.
-    *
-    * The version takes a witness per type parameter, each followed by a table per capability of
-    * its bound set, the implicit ones after the declared ones ([[Tables.hiddenOf]], Rule CM4.3),
-    * except for a phantom type parameter, whose witness and tables the code never uses; a
-    * recursive call, made while the version is being built, passes them all ([[building]]). A call
-    * whose type arguments have no full table of a bound (an entry the backend does not build) calls
-    * an instance.
-    */
-  private def baselineOf(
-      name: String,
-      params: List[SymbolId],
-      declared: List[Type],
-      ret: Type
-  ): Option[Either[String, List[(Type, Type)]]] =
-    val resultImplicit = TypeOps.anonymous(ret) && !declared.contains(ret)
-    def build(callerChosen: Boolean): Either[String, List[(Type, Type)]] =
-      val anonymous = (declared ++ Option.when(callerChosen)(ret)).filter(TypeOps.anonymous).distinct
-      val implicits = anonymous.map { d =>
-        val p = Type.TypeVar(-2 - implicitBounds.size)
-        implicitBounds(p) = d
-        d -> p
-      }
-      val all = params.map(p => Type.TypeRef(p, Nil)).map(p => p -> p) ++ implicits
-      val hidden = all.flatMap((_, p) => hiddenOf(p))
-      val before = fns.keySet.toSet
-      building(name) = all
-      val built = attempt {
-        val _ = instance(name)(function(decls(name), Scope(Map.empty, Map.empty, implicits.toMap), name, hidden))
-        if callerChosen then
-          fns.values.filterNot(f => before(f.name)).find(f => !Core.returnsAs(f.body, f.ret)).foreach { f =>
-            report(s"`${f.name}` returns a value whose slot form differs from its result's")
-          }
-      }
-      val _ = building.remove(name)
-      built.map { _ =>
-        baselines += name
-        val f = fns(name)
-        val used = openDeps(
-          Core.freeVars(f.body) ++ (f.params ++ Core.lets(f.body).map(_._1)).flatMap(Core.witnessOf) ++
-            Core.witnessOf(Atom.Var("result", f.ret))
-        )
-        val kept = if recursed(name) then all else all.filter((_, p) => hiddenOf(p).exists(used))
-        fns(name) = f.copy(params = kept.flatMap((_, p) => hiddenOf(p)) ++ f.params.drop(hidden.size))
-        kept
-      }
-    val polymorphic = params.nonEmpty || declared.exists(TypeOps.anonymous)
-    def version = if resultImplicit then build(true).orElse(build(false)) else build(false)
-    Option.when(polymorphic)(building.get(name).fold(tried.getOrElseUpdate(name, version))(Right(_)))
 
   /** A lambda becomes a code function taking the closure first; its captures ([[closure]]) are
     * loaded from the closure on entry. The code of one whose row is empty is in `pureCode`.
     */
   private def lambda(l: Trees.LambdaExpr, sc: Scope)(k: K): Expr =
-    val (paramTypes, ret, pure) = typeOf(l, sc) match
-      case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, fx.effects.forall(emptyRowVariable))
-      case _                          => (Nil, Type.UnitType, false)
-    val (params, inner) = withParams(l.params.map(_.name).zip(paramTypes.map(ctype(_, l.span))), sc)
+    val (paramTypes, ret, pure, fx) = typeOf(l, sc) match
+      case Type.ArrowType(lhs, r, fx) => (Members.params(lhs), r, fx.effects.forall(emptyRowVariable), fx)
+      case _                          => (Nil, Type.UnitType, false, fixed.core.EffectRow.empty)
+    val captured = capturedEffects(l)
+    val evidence = evidenceSlots(fx, sc)
+    val hidden = evidence.filterNot(slot => captured.contains(slot.effect)).map(slot => slot.key -> evidenceVar(slot))
+    val (params, inner0) = withParams(l.params.map(_.name).zip(paramTypes.map(ctype(_, l.span))), sc)
     params.zip(paramTypes).foreach((p, t) => typed(p, t, l.span))
-    closure(params, tail(l.body, inner), ctype(ret, l.span), pure)(k)
+    val inner = inner0.copy(evidence = (sc.evidence -- hidden.map(_._1)) ++ hidden, pending = Nil)
+    closure(
+      hidden.map(_._2) ++ params,
+      tailCleaned(l.body, inner, Some(l), None, ctype(ret, l.span)),
+      ctype(ret, l.span),
+      pure,
+      diag = Some(s"lambda @ ${diagLocation(l.span)}")
+    )(k)
 
   /** A row variable of a call (`E` in `arithmeticOrNone`'s `with E`) that a callback met and left
     * empty, and that nothing else could extend: no effect.
     */
-  private def emptyRowVariable(e: fixed.core.EffectBound): Boolean =
+  private[backend] def emptyRowVariable(e: fixed.core.EffectBound): Boolean =
     val empty = (t: Type) =>
       (t, unit.typing) match
         case (Type.TypeVar(id), Some(s)) =>
@@ -630,20 +671,24 @@ final class Lower(
   /** A data type and its arguments: a data reference, a tuple (the prelude's `Tuple`) or an unfold layer. */
   private[backend] def dataOf(t: Type): Option[(SymbolId, List[Type])] =
     t match
-      case Type.TypeRef(id, args) if symbols(id).kind == SymKind.Data && !isStringType(t) => Some(id -> args)
+      case Type.TypeRef(id, args) if symbols(id).kind == SymKind.Data && !isByteBuffer(t) && !isSuppressedEntry(t) =>
+        Some(id -> args)
       case Type.TupleType(ts)     => symbols.prelude.get("Tuple").map(_ -> ts)
       case Type.Layer(d, args, _) => Some(d -> args)
       case _                      => None
+
+  /** A `SuppressedFailure`: an opaque cell the runtime builds and reads (`fx_suppressed_entry`), no data type. */
+  private[backend] def isSuppressedEntry(t: Type): Boolean = t match
+    case Type.TypeRef(id, Nil) => symbols.prelude.get("SuppressedFailure").contains(id)
+    case _                     => false
 
   /** A variant's field types for data arguments `args`; inside a layer, recursive fields hold the seed. */
   private[backend] def fieldTypes(data: SymbolId, args: List[Type], variant: SymbolId): List[Type] =
     val sigma = symbols.typeParamsOf(data).zip(args).toMap
     symbols.fieldsOf(variant).map(f => concrete(f.info, sigma)).toList
 
-  private[backend] def all(ts: List[Tree], sc: Scope)(k: List[Atom] => Expr): Expr =
-    ts match
-      case Nil       => k(Nil)
-      case t :: rest => expr(t, sc)(a => all(rest, sc)(as => k(a :: as)))
+  /** Evaluate `ts` left to right, owned values among them cleaned if a later one aborts ([[protectedArgs]]). */
+  private[backend] def all(ts: List[Tree], sc: Scope)(k: List[Atom] => Expr): Expr = protectedArgs(ts, sc)(k)
 
   /** Bind `rhs` to a fresh variable of `t`'s type and continue with it. */
   private[backend] def bind(rhs: Rhs, t: Tree, sc: Scope)(k: K): Expr =
@@ -684,20 +729,39 @@ final class Lower(
   /** A typer type `t` at the scope's concrete types. */
   private[backend] def typeAt(t: Type, sc: Scope): Type = concrete(t, sc.sigma, sc.bounds)
 
-  /** `t` at the instance's concrete types, with capability bounds replaced by their representation. */
+  /** `t` at the instance's concrete types, with capability bounds replaced by their representation. A
+    * type parameter written with arguments (`T of u8`, from a capability member that mentions `Part`)
+    * is substituted as the parameter itself, with the arguments only when the substituted type takes them.
+    */
   private[backend] def concrete(t: Type, sigma: Sigma, bounds: Map[Type, Type] = Map.empty): Type =
-    represent(TypeOps.subst(fixed.typer.Members.replaced(t, bounds), sigma))
+    def subst(x: Type, seen: Set[SymbolId]): Type =
+      x match
+        case Type.TypeRef(p, args) if sigma.contains(p) && !seen(p) =>
+          val s = sigma(p)
+          if s == x then x
+          else
+            val replaced = subst(s, seen + p)
+            if args.isEmpty then replaced
+            else
+              replaced match
+                case Type.TypeRef(d, dargs)
+                    if dargs.isEmpty && symbols(d).kind == SymKind.Data && symbols.typeParamsOf(d).size == args.size =>
+                  Type.TypeRef(d, args.map(subst(_, seen)))
+                case other => other
+        case other => other.mapChildren(subst(_, seen))
+    represent(subst(fixed.typer.Members.replaced(t, bounds), Set.empty))
 
   /** The top-level function that `name` refers to in the scope of the code being lowered. */
-  private def fnNamed(name: String): Option[SymbolId] = globals.get(name).filter(symbols(_).kind == SymKind.Fn)
+  private[backend] def fnNamed(name: String): Option[SymbolId] = globals.get(name).filter(symbols(_).kind == SymKind.Fn)
 
   private[backend] def ctype(t: Type, span: Span): CType =
     Scalars.scalar(t).getOrElse(t match
       /** Pointer or immediate: Rule CM3.5 as [[Immediates]] applies it to the data type. */
-      case _ if isStringType(t) || dataOf(t).isDefined =>
+      case _ if isByteBuffer(t) || dataOf(t).isDefined =>
         immediate(t).orElse(openData(t).map(_ => CType.Slot(instanceWitness(t).name))).getOrElse(CType.Boxed)
       case _ if isTypeParam(t)                                     => CType.Slot(witnessVar(t).name)
       case _: Type.ArrowType                                       => CType.Boxed
+      case _ if isSuppressedEntry(t)                               => CType.Boxed
       case Type.CapRef(c, _) if represent.constructor(c).isDefined => CType.Boxed
       case _                                                       =>
         problems += problem(DiagCode.B005, span, s"values of type ${symbols.render(t)} are not supported yet")

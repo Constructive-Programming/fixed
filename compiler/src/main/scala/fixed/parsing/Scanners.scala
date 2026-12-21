@@ -548,8 +548,8 @@ final class Scanner(val source: SourceFile, val reporter: Reporter):
       .foreach(buf.addOne)
     val scanned = buf.result()
 
-    /** A library file's tokens carry it in their spans, so its diagnostics are placed in it. */
-    if source.library then
+    /** A library or tagged multi-file package source's tokens carry it in their spans. */
+    if source.library || source.tagged then
       val file = Some(source)
       scanned.mapInPlace(t => t.copy(span = t.span.copy(file = file)))
     else scanned

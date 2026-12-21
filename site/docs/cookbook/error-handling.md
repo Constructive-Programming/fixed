@@ -99,6 +99,27 @@ a value again. `Overflow` stays in the row of `compute`, because
 `n * 2` may leave the range of `u64` and nothing handles it here.
 `compute("42")` is `Result.ok(28)`.
 
+## Two kinds of failure in one row
+
+`Fail of DBError` and `Fail of IOError` are two effects, even when the
+two types look alike. A call picks its instance by the type of its
+argument, and a clause picks one by the type written on its parameter:
+
+```fixed
+fn choose(db: bool) -> () with Fail of DBError + Fail of IOError =
+    if db: Fail.fail(DBError.Timeout("database")) else: Fail.fail(IOError.Closed("io"))
+
+fn report(db: bool) -> () with Console =
+    handle choose(db):
+        Fail.fail(err: DBError) => Console.printLine("db")
+        Fail.fail(err: IOError) => Console.printLine("io")
+```
+
+Without the types, each clause fits both instances: `error[E096]`. A
+`handle` may handle one instance and leave the other in its row. Naming
+an instance by an alias (`type ParseFail = Fail of String`) is specified
+and not built.
+
 ## Optional as the "soft" failure
 
 Keep `Optional` for absence that is not an error, and convert to

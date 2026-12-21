@@ -1,5 +1,7 @@
 package fixed.typer
 
+import scala.collection.immutable.BitSet
+
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, Denotation, SymKind, SymbolId, Type, render}
 import fixed.util.{DiagCode, Diagnostic, Severity}
@@ -58,13 +60,88 @@ object Declarations:
         val (t, c) = (d.typeName, capName(d))
         val primitive = Satisfaction.primitives(t)
         preludes(c) && (primitive || preludes(t)) &&
-        ((primitive || t == "String") && provided(t, c) || prelude.exists(p => p.typeName == t && capName(p) == c))
+        ((primitive || t == "String" || t == "Bytes") && provided(t, c) ||
+          prelude.exists(p => p.typeName == t && capName(p) == c))
       case _ => false
     }
     val reported = again.collect { case d: Trees.SatisfiesDecl =>
       Diagnostic(Severity.Error, DiagCode.E066, d.span, s"${d.typeName} already satisfies ${capName(d)}; add `as X`")
     }
     (s.report(reported), others)
+
+  /** A `singular cap` (`docs/plans/resource-ownership.md`, "Singular capabilities"): a type has at most one
+    * satisfaction of it, whatever its `of` arguments, declared beside the type's own `data` declaration (`E066`).
+    * A satisfaction of a capability that extends a singular one reaches it too (Rule 8.4.e): it is foreign where the
+    * singular capability's own would be, and every path to the singular capability must agree on its arguments and
+    * give each of its members at most one body, so `H satisfies Resource of E` beside `H satisfies Closeable`
+    * (`cap Closeable extends Resource of E`, adding only its own members) is one satisfaction of `Resource`.
+    * Named satisfactions and `using` are not built (`P099`), so neither can select or replace one.
+    */
+  def singular(s: TyperState, items: List[Tree]): TyperState =
+    val symbols = s.symbols
+    val names = (Stdlib.prelude ++ items).collect { case c: Trees.CapDecl if c.isSingular => c.name }.toSet
+    def isSingular(c: SymbolId) = names(symbols(c).name)
+    val own = items.collect { case d: Trees.DataDecl => d.name }.toSet
+    def error(d: Trees.SatisfiesDecl, text: String) = Diagnostic(Severity.Error, DiagCode.E066, d.span, text)
+
+    /** Each satisfaction with its written capability and the singular capabilities that capability's chain reaches. */
+    val sats = items.collect {
+      case d @ Trees.SatisfiesDecl(_, r: Trees.CapRef, _, _) =>
+        val cap = symbols.scope.get(r.name).flatMap(symbols.capability)
+        val reached = cap.toList.flatMap(c => MemberTables.reached(symbols, c, None, BitSet.empty).map(_._1))
+        (d, r.name, cap, reached.distinct.filter(isSingular))
+    }.filter(_._4.nonEmpty)
+    def through(name: String, sing: SymbolId) =
+      if symbols(sing).name == name then "" else s" (through $name)"
+    val foreign = sats.collect {
+      case (d, name, _, sing :: _) if !own(d.typeName) =>
+        error(
+          d,
+          s"${d.typeName} cannot satisfy singular capability ${symbols(sing).name}${through(name, sing)} here: " +
+            s"only the declaration of ${d.typeName} may"
+        )
+    }
+    val repeated = sats.filter((_, _, cap, _) => cap.exists(isSingular))
+      .groupBy((d, name, _, _) => (d.typeName, name)).values.flatMap(_.sortBy(_._1.span.start).drop(1)).map {
+        (d, name, _, _) =>
+          error(
+            d,
+            s"${d.typeName} already satisfies singular capability $name; a singular capability has one satisfaction per type"
+          )
+      }
+
+    /** Per data type: the paths to each singular capability must agree on its arguments, and at most one satisfaction gives each of its members a body. */
+    val byType = sats.groupBy(_._1.typeName).toList.flatMap { (typeName, here) =>
+      symbols.scope.get(typeName).filter(symbols(_).kind == SymKind.Data).toList.flatMap { data =>
+        val paths = Resources.reached(symbols, Type.TypeRef(data, Nil))
+        val ordered = here.sortBy(_._1.span.start)
+        val disagree = paths.groupBy(_._1).toList.collect {
+          case (sing, ps) if isSingular(sing) && ps.map(_._2).distinct.size > 1 =>
+            ordered.filter(_._4.contains(sing)).drop(1).map { (d, name, _, _) =>
+              val capability = symbols(sing).name
+              error(
+                d,
+                s"${d.typeName} already satisfies singular capability $capability with other arguments" +
+                  s"${through(name, sing)}; a singular capability has one satisfaction per type"
+              )
+            }
+        }.flatten
+        val bodies = ordered.flatMap { (d, name, cap, _) =>
+          cap.toList.flatMap(c => MemberTables.givenBodies(symbols, s.members)(c, d)).collect {
+            case (m, _) if isSingular(m.owner) => (m, d, name)
+          }
+        }
+        val twice = bodies.groupBy(_._1.id).values.toList.flatMap(_.drop(1)).map { (m, d, name) =>
+          error(
+            d,
+            s"${d.typeName} already gives `${m.name}` of singular capability ${symbols(m.owner).name} a body" +
+              s"${through(name, m.owner)}; a singular capability has one satisfaction per type"
+          )
+        }
+        disagree ++ twice
+      }
+    }
+    s.report((foreign ++ repeated ++ byType).distinctBy(_.span))
 
   /** `T satisfies C`: every mapping names a constructor requirement `C` itself declares (Rule
     * 8.1.a) at most once, a constructor mapping's variant fields fit the requirement's
@@ -74,7 +151,7 @@ object Declarations:
   private def satisfies(s: TyperState, d: Trees.SatisfiesDecl): TyperState =
     d.capRef match
       case Trees.CapRef(capName, _, _) =>
-        s.symbols.scope.get(capName).filter(s.symbols(_).kind == SymKind.Cap) match
+        s.symbols.scope.get(capName).flatMap(s.symbols.capability) match
           case None      => s
           case Some(cap) => mappings(s, d, cap)
       case _ => s
@@ -133,7 +210,8 @@ object Declarations:
   /** Whether `t` names a capability's parameter: an argument a `satisfies` clause does not write. */
   private def open(s: TyperState, t: Type): Boolean = t match
     case Type.TypeRef(id, _)
-        if s.symbols(id).kind == SymKind.TypeParam && s.symbols(s.symbols(id).owner).kind == SymKind.Cap =>
+        if s.symbols(id).kind == SymKind.TypeParam && s.symbols(id).owner != SymbolId.Root &&
+          s.symbols(s.symbols(id).owner).kind == SymKind.Cap =>
       true
     case other => other.children.exists(open(s, _))
 
@@ -185,8 +263,9 @@ object Declarations:
     cap match
       case "Show" | "Clone" | "StrictPartialOrd"        => true
       case "Eq" | "PartialOrd" | "Ord" | "Substitutive" => t != "f32" && t != "f64"
-      case "Numeric" | "Parseable"                      => !Set("String", "bool", "char")(t)
+      case "Numeric" | "Parseable"                      => !Set("String", "Bytes", "bool", "char")(t)
       case "Concat"                                     => t == "String"
+      case "Sequencing"                                 => t == "Bytes"
       case "Boolean"                                    => t == "bool"
       case "Limits" => fixed.prover.VarType.named(t).exists(_ != fixed.prover.VarType.Bool)
       case "Text"   => t == "String"
@@ -202,7 +281,7 @@ object Declarations:
     val data = s.symbols.dataNamed(d.typeName)
     val self = Merges.named(s.symbols, d.typeName)
     val own = s.symbols.satisfactionsOf(self).collect { case Type.CapRef(c, _) => c }.toSet
-    val builtin = data.isEmpty || data == s.symbols.prelude.get("String")
+    val builtin = data.isEmpty || data == s.symbols.prelude.get("String") || data == s.symbols.prelude.get("Bytes")
     def needed(k: SymbolId) = (k == cap || !own(k)) && !(builtin && provided(d.typeName, s.symbols.preludeName(k))) &&
       !Satisfaction.providedOnData(s.symbols, data, s.symbols.preludeName(k))
 

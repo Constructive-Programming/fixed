@@ -4,9 +4,9 @@ Public install page:
 [fixed.constructive.dev/editors.html](https://fixed.constructive.dev/editors.html).
 
 Six artifacts, each scoped to one ecosystem. They share the lexical surface of
-`spec/syntax_grammar.ebnf` (v0.4.17): `//` comments, `"…"` strings, `'…'` chars,
+`spec/syntax_grammar.ebnf` (v0.4.23): `//` comments, `"…"` strings, `'…'` chars,
 decimal integers/floats with `_` separators, 35 reserved words, the
-contextual words `assume` and `strict`, and the primitive types (`u8` … `u64`,
+contextual words `assume`, `strict`, `singular` and `consume`, and the primitive types (`u8` … `u64`,
 `i8` … `i64`, `f32`, `f64`, `bool`, `char`), coloured as types.
 
 All of `editors/` is under the Apache License 2.0 (`LICENSE` in each artifact),
@@ -151,14 +151,15 @@ importable directly through `PYTHONPATH`.
 ## Known limits
 
 All five highlighters are lexical. The reserved words are the grammar's
-`KEYWORDS` list (`spec/syntax_grammar.ebnf` v0.4.22, with `Part` and `self`);
+`KEYWORDS` list (`spec/syntax_grammar.ebnf` v0.4.23, with `Part` and `self`);
 `self` and `Part` are coloured as built-ins, through a predicate on the
 identifier in the tree-sitter queries. Reserved words such as
 `is`, `of`, `with`, `as`, `extends`, `using` and `Self` take part only in some
 productions; the TextMate, Pygments, highlight.js and Laika grammars scope them
 as keywords wherever the reserved token appears.
 `assume` is recognized only before `prop`, and `strict` only inside
-`fip(...)`. The tree-sitter grammar encodes the contexts in the grammar, so
+`fip(...)`, `singular` only before `cap`, and `consume` only before a
+parameter. The tree-sitter grammar encodes the contexts in the grammar, so
 those words remain identifiers outside them.
 
 The tree-sitter grammar is tuned for highlighting, not conformance. Every

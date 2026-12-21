@@ -56,6 +56,20 @@
           }
         },
         {
+          "match": "\\b(singular)\\s+(cap)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.modifier.fixed" },
+            "2": { "name": "storage.type.fixed" },
+            "3": { "name": "entity.name.type.fixed" }
+          }
+        },
+        {
+          "match": "\\b(consume)\\s+(?=[a-z_][A-Za-z0-9_]*\\s*:)",
+          "captures": {
+            "1": { "name": "storage.modifier.fixed" }
+          }
+        },
+        {
           "match": "\\b(assume)\\s+(prop)\\b",
           "captures": {
             "1": { "name": "storage.modifier.fixed" },

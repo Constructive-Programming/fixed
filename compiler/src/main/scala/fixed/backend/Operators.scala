@@ -20,29 +20,31 @@ private[backend] trait Operators:
       case Or =>
         expr(b.lhs, sc)(l => bind(Rhs.If(l, Expr.Ret(Atom.BoolC(true)), tail(b.rhs, sc)), b, sc)(k))
       case op =>
-        expr(b.lhs, sc)(l =>
-          expr(b.rhs, sc)(r =>
-            (op, l.tpe) match
-              case (_, _: CType.Slot)                                        => slotOp(b, List(l, r), sc)(k)
-              case (Add | Sub | Mul | Div | Mod, CType.Boxed | _: CType.Imm) => slotOp(b, List(l, r), sc)(k)
-              case (Eq | Neq, CType.Boxed | _: CType.Imm)                    =>
-                val (v, t) = (fresh("eq", CType.Bool), typeOf(b.lhs, sc))
-                def result = if op == Eq then k(v) else bind(Rhs.Prim(PrimOp.Not, List(v)), b, sc)(k)
-                equality(t, l, r).fold(unsupported(b.span, s"`${op.symbol}` on ${symbols.render(t)}", k))(
-                  Expr.Let(v, _, result)
-                )
-              case (Lt | Le | Gt | Ge, CType.Boxed) if isStringType(typeOf(b.lhs, sc)) =>
-                stringOrder(l, r)(c => bind(Rhs.Prim(PrimOp.of(op), List(c, zeroOrder)), b, sc)(k))
-              case (Lt | Le | Gt | Ge, CType.Boxed | _: CType.Imm) =>
-                ordered(typeOf(b.lhs, sc), op, l, r)
-                  .fold(unsupported(b.span, s"`${op.symbol}` on boxed values", k))(bind(_, b, sc)(k))
-              case (_, CType.Boxed | _: CType.Imm) => unsupported(b.span, s"`${op.symbol}` on data values", k)
-              case _                               =>
-                ownOp(b, List(l, r), sc)(k).getOrElse(
-                  bind(Rhs.Prim(checked(PrimOp.of(op), b, List(l, r)), List(l, r)), b, sc)(k)
-                )
-          )
-        )
+        /** An operator that moves an owner while a later one is live takes its operands through `all`, as a call's arguments, for the call boundary of [[Cleanups.untilMoved]]; any other evaluates them in order. */
+        def operands(k2: (Atom, Atom) => Expr): Expr =
+          if sc.atCall.isEmpty then expr(b.lhs, sc)(l => expr(b.rhs, sc)(r => k2(l, r)))
+          else all(List(b.lhs, b.rhs), sc)(lr => k2(lr.head, lr(1)))
+        operands { (l, r) =>
+          (op, l.tpe) match
+            case (_, _: CType.Slot)                                        => slotOp(b, List(l, r), sc)(k)
+            case (Add | Sub | Mul | Div | Mod, CType.Boxed | _: CType.Imm) => slotOp(b, List(l, r), sc)(k)
+            case (Eq | Neq, CType.Boxed | _: CType.Imm)                    =>
+              val (v, t) = (fresh("eq", CType.Bool), typeOf(b.lhs, sc))
+              def result = if op == Eq then k(v) else bind(Rhs.Prim(PrimOp.Not, List(v)), b, sc)(k)
+              equality(t, l, r).fold(unsupported(b.span, s"`${op.symbol}` on ${symbols.render(t)}", k))(
+                Expr.Let(v, _, result)
+              )
+            case (Lt | Le | Gt | Ge, CType.Boxed) if isByteBuffer(typeOf(b.lhs, sc)) =>
+              stringOrder(l, r)(c => bind(Rhs.Prim(PrimOp.of(op), List(c, zeroOrder)), b, sc)(k))
+            case (Lt | Le | Gt | Ge, CType.Boxed | _: CType.Imm) =>
+              ordered(typeOf(b.lhs, sc), op, l, r)
+                .fold(unsupported(b.span, s"`${op.symbol}` on boxed values", k))(bind(_, b, sc)(k))
+            case (_, CType.Boxed | _: CType.Imm) => unsupported(b.span, s"`${op.symbol}` on data values", k)
+            case _                               =>
+              ownOp(b, List(l, r), sc)(k).getOrElse(
+                bind(Rhs.Prim(checked(PrimOp.of(op), b, List(l, r)), List(l, r)), b, sc)(k)
+              )
+        }
 
   /** `b` on its two operands' values `args`, of a type parameter, through the tables of its bound set (Rule CM4.1):
     * `>` and `>=` are `lt` and `le` with the operands swapped

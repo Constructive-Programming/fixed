@@ -216,7 +216,7 @@ object Merges:
     )
 
   private def capNamed(s: TyperState, name: String): Option[SymbolId] =
-    s.symbols.scope.get(name).filter(s.symbols(_).kind == SymKind.Cap)
+    s.symbols.scope.get(name).flatMap(s.symbols.capability)
 
   /** The type a satisfaction's `Self` is: its data type at its own parameters, or the primitive type. */
   private def expectedSelf(s: TyperState, self: Type): Type = self match

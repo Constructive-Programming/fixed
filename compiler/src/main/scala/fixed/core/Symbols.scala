@@ -60,7 +60,9 @@ final case class SymbolTable(
     modules: Map[String, Map[String, SymbolId]] = Map.empty,
     arities: IntMap[(Int, Int)] = IntMap.empty,
     refinements: IntMap[List[Type.RefinementType]] = IntMap.empty,
-    generators: IntMap[List[fixed.ast.Tree]] = IntMap.empty
+    generators: IntMap[List[fixed.ast.Trees.PropDecl]] = IntMap.empty,
+    publicSymbols: BitSet = BitSet.empty,
+    packageOf: IntMap[String] = IntMap.empty
 ):
 
   def apply(id: SymbolId): Denotation = entries(id.toInt - SymbolTable.firstId)
@@ -115,6 +117,18 @@ final case class SymbolTable(
   /** The fewest and most arguments declaration `id`'s `of` clause takes, if it is a data type, effect or capability. */
   def arityOf(id: SymbolId): Option[(Int, Int)] = arities.get(id.toInt)
 
+  /** Record that symbol `id` is marked `pub` (`spec/compilation_model.md` Rule CM6.2). */
+  def markPublic(id: SymbolId): SymbolTable = copy(publicSymbols = publicSymbols.incl(id.toInt))
+
+  /** Whether symbol `id` is marked `pub`. */
+  def isPublic(id: SymbolId): Boolean = publicSymbols.contains(id.toInt)
+
+  /** Record that symbol `id` belongs to dependency package `pkg`. */
+  def withPackage(id: SymbolId, pkg: String): SymbolTable = copy(packageOf = packageOf.updated(id.toInt, pkg))
+
+  /** The dependency package that owns symbol `id`, if imported from a compiled package. */
+  def ownerPackage(id: SymbolId): Option[String] = packageOf.get(id.toInt)
+
   /** Record that field (or parameter) `id` declares a default value. */
   def markDefaulted(id: SymbolId): SymbolTable = copy(defaulted = defaulted.incl(id.toInt))
 
@@ -128,11 +142,19 @@ final case class SymbolTable(
 
   def refinementsOf(id: SymbolId): List[Type.RefinementType] = refinements.getOrElse(id.toInt, Nil)
 
-  /** Record the `prop` bodies of the cap-generating function `id` (`fn between(lo, hi) -> cap of N = prop …`). */
-  def generator(id: SymbolId, props: List[fixed.ast.Tree]): SymbolTable =
+  /** Record the `prop` declarations of the cap-generating function `id` (`fn between(lo, hi) -> cap of N = prop …`). */
+  def generator(id: SymbolId, props: List[fixed.ast.Trees.PropDecl]): SymbolTable =
     copy(generators = generators.updated(id.toInt, props))
 
-  def propsOf(generator: SymbolId): List[fixed.ast.Tree] = generators.getOrElse(generator.toInt, Nil)
+  def propsOf(generator: SymbolId): List[fixed.ast.Trees.PropDecl] = generators.getOrElse(generator.toInt, Nil)
+
+  /** A direct capability alias (type Map = Indexed) preserves the member identities and argument order. */
+  def capability(id: SymbolId): Option[SymbolId] = apply(id).kind match
+    case SymKind.Cap       => Some(id)
+    case SymKind.TypeAlias => apply(id).info match
+        case Type.IsBound(List(r @ Type.CapRef(cap, Nil))) if r.names.isEmpty => Some(cap)
+        case _                                                                => None
+    case _ => None
 
   /** The top-level data type called `name`, if any. */
   def dataNamed(name: String): Option[SymbolId] = scope.get(name).filter(apply(_).kind == SymKind.Data)
@@ -183,6 +205,13 @@ final case class SymbolTable(
 
   /** The capabilities `t`'s `satisfies` declarations name, in declaration order. */
   def satisfactionsOf(t: Type): List[Type] = satisfies.getOrElse(SymbolTable.satisfier(t), Nil)
+
+  /** Whether any registered satisfaction names this capability, including primitive satisfiers. */
+  def hasSatisfaction(cap: SymbolId): Boolean =
+    satisfies.valuesIterator.exists(_.exists {
+      case Type.CapRef(id, _) => id == cap
+      case _                  => false
+    })
 
   /** The symbol `std.io` declares as `name`, if any; a program's own declaration of that name is
     * another symbol.

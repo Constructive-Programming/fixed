@@ -475,6 +475,33 @@ __attribute__((noreturn, cold)) void fx_panic_arith(int32_t kind, fx_string *at)
     exit(101);
 }
 
+__attribute__((noreturn, cold)) void fx_panic_decode(uint64_t offset) {
+    fflush(stdout);
+    fprintf(stderr, "fixed: panic: invalid UTF-8 at byte offset %" PRIu64 "\n", offset);
+    exit(101);
+}
+
+/** A language panic (`unreachable`, an impossible constructor mapping): `message` is the text after
+ *  `fixed: panic: `, a static string. */
+__attribute__((noreturn, cold)) void fx_panic_message(fx_string *message) {
+    fflush(stdout);
+    fprintf(stderr, "fixed: panic: %.*s\n", (int)message->len, message->bytes);
+    exit(101);
+}
+
+/* A formatted panic message (an interpolated `unreachable`): the sink prints the prefix and the
+   pieces, then `fx_panic_end` finishes the line and exits with the same status as any panic. */
+void fx_panic_begin(void) {
+    fflush(stdout);
+    fputs("fixed: panic: ", stderr);
+}
+
+__attribute__((noreturn, cold)) void fx_panic_end(void) {
+    fputc('\n', stderr);
+    fflush(stderr);
+    exit(101);
+}
+
 /* ---- the data stack (spec/memory_management.md Rules MM6.1, MM6.2) ----
 
    The `Frame` cells of a function activation are bumped above the mark it takes on entry and are
@@ -652,6 +679,7 @@ typedef struct fx_witness {
     void (*drop)(int64_t);
     int64_t (*copy)(int64_t);
     int64_t width;
+    void (*diag)(int64_t); /* diagnostic printer of a concrete cell type (spec/diagnostics.md DG3.6) */
 } fx_witness;
 
 /* An immediate's `dup` and `drop`: emitted code tests `kind` first and does not call it; were it
@@ -661,11 +689,11 @@ static void imm_keep(int64_t v) {
     STAT(n_wop++);
 }
 static int64_t imm_copy(int64_t v) { return v; }
-static void ref_dup(int64_t v) {
+void fx_ref_dup(int64_t v) {
     STAT(n_wop++);
     fx_dup((fx_header *)(intptr_t)v);
 }
-static void ref_drop(int64_t v) {
+void fx_ref_drop(int64_t v) {
     STAT(n_wop++);
     fx_drop((fx_header *)(intptr_t)v);
 }
@@ -674,17 +702,17 @@ static void ref_drop(int64_t v) {
    type cannot copy one. Copying needs a witness per type, whose `copy` is that type's copy
    function; nothing asks for a copy of a value of parameter type yet
    (docs/plans/phase-4.1-baseline-specialiser.md, 4.1.M5). */
-static int64_t ref_copy(int64_t v) {
+int64_t fx_ref_copy(int64_t v) {
     (void)v;
     fx_die("internal error: no copy of a reference of unknown type", 103);
     return 0;
 }
 
-const fx_witness fx_w_imm1 = {0, imm_keep, imm_keep, imm_copy, 1};
-const fx_witness fx_w_imm2 = {0, imm_keep, imm_keep, imm_copy, 2};
-const fx_witness fx_w_imm4 = {0, imm_keep, imm_keep, imm_copy, 4};
-const fx_witness fx_w_imm8 = {0, imm_keep, imm_keep, imm_copy, 8};
-const fx_witness fx_w_ref = {1, ref_dup, ref_drop, ref_copy, 8};
+const fx_witness fx_w_imm1 = {0, imm_keep, imm_keep, imm_copy, 1, NULL};
+const fx_witness fx_w_imm2 = {0, imm_keep, imm_keep, imm_copy, 2, NULL};
+const fx_witness fx_w_imm4 = {0, imm_keep, imm_keep, imm_copy, 4, NULL};
+const fx_witness fx_w_imm8 = {0, imm_keep, imm_keep, imm_copy, 8, NULL};
+const fx_witness fx_w_ref = {1, fx_ref_dup, fx_ref_drop, fx_ref_copy, 8, NULL};
 
 /* ---- width witnesses and accessors (spec/compilation_model.md Rules CM3.5, CM3.7) ----
 
@@ -798,41 +826,312 @@ void *fx_table(const void *layout, int64_t entries, int64_t n, ...) {
     return t;
 }
 
-/* ---- checked abort for abortive effect operations (slice §4.6) ---- */
+/* ---- checked abort for abortive effect operations (slice §4.6) ----
+
+   A failure is an effect, its payload and how to release the payload: `w`, the payload's value witness (`fx_w_ref`
+   for a heap reference, the witness of a value of parameter type, an immediate witness or NULL for bits that are
+   not a reference: an immediate, a `u64`, a `Decode` offset, an arithmetic failure's NULL). The runtime owns a
+   payload until a handler clause takes it (`fx_abort_payload`) and releases one nobody takes, through `w`. */
+
+typedef struct fx_failure fx_failure;
+typedef struct {
+    fx_failure *items;
+    int64_t len, cap;
+} fx_failures;
+struct fx_failure {
+    bool aborting, is_decode;
+    bool owned; /* the payload has a release (`fx_abort_owned`): only that release, never a free, discharges it */
+    int64_t effect;
+    void *payload;
+    const fx_witness *w;
+    int32_t kind;
+    fx_string *at;
+    uint64_t offset;
+    fx_failures suppressed; /* later failures attached to this one, in occurrence order (flat) */
+};
 
 static bool aborting;
 static int64_t abort_effect;
 static void *abort_payload;
+static const fx_witness *abort_w;
+static int32_t abort_kind;
+static fx_string *abort_at;
+static bool abort_is_decode;
+static bool abort_owned;
+static uint64_t abort_offset;
+static fx_failures abort_suppressed;
 
-void fx_abort(int64_t effect, void *payload) {
+static void payload_release(void *p, const fx_witness *w) {
+    if (w && w->kind) w->drop((int64_t)(intptr_t)p);
+}
+
+static void failures_push(fx_failures *l, fx_failure f) {
+    if (l->len == l->cap) {
+        l->cap = l->cap ? 2 * l->cap : 4;
+        l->items = realloc(l->items, (size_t)l->cap * sizeof *l->items);
+        if (!l->items) fx_die("out of memory", 102);
+    }
+    l->items[l->len++] = f;
+}
+
+/* A payload with a release that no clause took on to run (Rule Q7.6.b): freeing it would count a free as a
+   release, and keeping it would leak it, so the program ends. */
+static void owned_orphan(void) {
+    fx_die("a suppressed failure's payload needs a release that its receiving clause cannot run", 105);
+}
+
+static void failures_release(fx_failures *l) {
+    for (int64_t i = 0; i < l->len; i++) {
+        if (l->items[i].owned) owned_orphan();
+        payload_release(l->items[i].payload, l->items[i].w);
+    }
+    free(l->items);
+    *l = (fx_failures){NULL, 0, 0};
+}
+
+/* The current failure, taken out: the runtime no longer holds it. */
+static fx_failure failure_take(void) {
+    fx_failure f = {.aborting = aborting,     .is_decode = abort_is_decode, .owned = abort_owned,
+                    .effect = abort_effect,   .payload = abort_payload,     .w = abort_w,
+                    .kind = abort_kind,       .at = abort_at,               .offset = abort_offset,
+                    .suppressed = abort_suppressed};
+    aborting = false;
+    abort_owned = false;
+    abort_payload = NULL;
+    abort_w = NULL;
+    abort_suppressed = (fx_failures){NULL, 0, 0};
+    return f;
+}
+
+static void failure_put(fx_failure f) {
+    aborting = f.aborting;
+    abort_is_decode = f.is_decode;
+    abort_owned = f.owned;
+    abort_effect = f.effect;
+    abort_payload = f.payload;
+    abort_w = f.w;
+    abort_kind = f.kind;
+    abort_at = f.at;
+    abort_offset = f.offset;
+    abort_suppressed = f.suppressed;
+}
+
+void fx_abort(int64_t effect, void *payload, const fx_witness *w) {
     aborting = true;
+    abort_is_decode = false;
+    abort_owned = false;
     abort_effect = effect;
     abort_payload = payload;
+    abort_w = w;
+}
+
+/* `fx_abort` with a payload whose type has a release (Rule Q7.6.b): suppressed, it must reach a clause that runs it. */
+void fx_abort_owned(int64_t effect, void *payload, const fx_witness *w) {
+    fx_abort(effect, payload, w);
+    abort_owned = true;
 }
 
 bool fx_aborting(void) { return aborting; }
 
-static int32_t abort_kind;
-static fx_string *abort_at;
-
 void fx_abort_arith(int64_t effect, int32_t kind, fx_string *at) {
-    fx_abort(effect, NULL);
+    fx_abort(effect, NULL, NULL);
     abort_kind = kind;
     abort_at = at; /* the position now: unwinding may run other checks */
 }
 
-/* True, and the abort cleared, if the program is aborting with `effect`. */
-bool fx_abort_catch(int64_t effect) {
-    if (!aborting || abort_effect != effect) return false;
-    aborting = false;
+void fx_abort_decode(int64_t effect, uint64_t offset) {
+    fx_abort(effect, (void *)(uintptr_t)offset, NULL);
+    abort_is_decode = true;
+    abort_offset = offset;
+}
+
+/* Cleanup under a pending abort (resource ownership, docs/plans/resource-ownership.md): `fx_abort_suspend` keeps
+   the pending failure aside and clears it, so that one cleanup runs in full; `fx_abort_resume` brings it back. The
+   first failure wins: a failure the cleanup let escape is attached to the pending one, after the failures already
+   attached to it, followed by those attached to it in turn; with none pending it stays. `fx_abort_rejoin` does
+   nothing; the code generator tests for an abort after it, as after a call. */
+static fx_failure *abort_kept;
+static int64_t abort_kept_len, abort_kept_cap;
+
+void fx_abort_suspend(void) {
+    if (abort_kept_len == abort_kept_cap) {
+        abort_kept_cap = abort_kept_cap ? 2 * abort_kept_cap : 16;
+        abort_kept = realloc(abort_kept, (size_t)abort_kept_cap * sizeof *abort_kept);
+        if (!abort_kept) fx_die("out of memory", 102);
+    }
+    abort_kept[abort_kept_len++] = failure_take();
+}
+
+void fx_abort_resume(void) {
+    fx_failure kept = abort_kept[--abort_kept_len];
+    if (!kept.aborting) return;
+    if (aborting) {
+        fx_failure later = failure_take();
+        fx_failures inner = later.suppressed;
+        later.suppressed = (fx_failures){NULL, 0, 0};
+        failures_push(&kept.suppressed, later);
+        for (int64_t i = 0; i < inner.len; i++) failures_push(&kept.suppressed, inner.items[i]);
+        free(inner.items);
+    }
+    failure_put(kept);
+}
+
+void fx_abort_rejoin(void) {}
+
+/* The failures handler clauses caught and are running, innermost last. A `handle` reads the depth on entry
+   (`fx_abort_caught_depth`); its catch, and its clause once done with the caught failure (`fx_abort_caught_end`),
+   release every caught failure above that depth: those of clauses inside its subject an abort left. */
+static fx_failure *caught;
+static int64_t caught_len, caught_cap;
+
+int64_t fx_abort_caught_depth(void) { return caught_len; }
+
+void fx_abort_caught_end(int64_t depth) {
+    while (caught_len > depth) {
+        fx_failure *f = &caught[--caught_len];
+        payload_release(f->payload, f->w);
+        failures_release(&f->suppressed);
+    }
+}
+
+/* Whether a catch of `effect` takes a failure of `failed`. An effect id holds the effect's symbol in its low 32 bits
+   and its instance's tag in the high 32 (`spec/effects.md` Rule E4.2), 0 where the code generator did not know the
+   instance. An untagged catch takes every instance of its effect; a tagged one its own instance only, and it ends the
+   program on an untagged failure of its effect rather than guess which instance that failure is of. */
+static bool effect_matches(int64_t failed, int64_t effect) {
+    if (((uint64_t)effect >> 32) == 0) return (failed & 0xffffffff) == effect;
+    if (failed == effect) return true;
+    if (((uint64_t)failed >> 32) == 0 && failed == (effect & 0xffffffff))
+        fx_die("a failure whose effect instance is not known reached a handler that tells instances apart", 104);
+    return false;
+}
+
+/* True, and the failure moved to the caught failures, if the program is aborting with `effect`. */
+bool fx_abort_catch(int64_t effect, int64_t depth) {
+    fx_abort_caught_end(depth);
+    if (!aborting || !effect_matches(abort_effect, effect)) return false;
+    if (caught_len == caught_cap) {
+        caught_cap = caught_cap ? 2 * caught_cap : 16;
+        caught = realloc(caught, (size_t)caught_cap * sizeof *caught);
+        if (!caught) fx_die("out of memory", 102);
+    }
+    caught[caught_len++] = failure_take();
     return true;
 }
 
 /* The caught payload; ownership passes to the handler clause. */
 void *fx_abort_payload(void) {
-    void *p = abort_payload;
-    abort_payload = NULL;
+    fx_failure *f = &caught[caught_len - 1];
+    void *p = f->payload;
+    f->payload = NULL;
+    f->w = NULL;
     return p;
+}
+
+/* The failures attached to the one the innermost running clause caught, for `Fail.suppressed()`: their number,
+   and the effect, payload (borrowed: the runtime keeps it until the clause ends; dup it through the witness to keep
+   it) and payload witness of the `i`th, in occurrence order. None outside a clause. */
+int64_t fx_abort_suppressed_count(void) { return caught_len ? caught[caught_len - 1].suppressed.len : 0; }
+
+static fx_failure *suppressed_at(int64_t i) {
+    if (i < 0 || i >= fx_abort_suppressed_count()) fx_die("internal error: no such suppressed failure", 103);
+    return &caught[caught_len - 1].suppressed.items[i];
+}
+
+int64_t fx_abort_suppressed_effect(int64_t i) { return suppressed_at(i)->effect; }
+void *fx_abort_suppressed_payload(int64_t i) { return suppressed_at(i)->payload; }
+const fx_witness *fx_abort_suppressed_witness(int64_t i) { return suppressed_at(i)->w; }
+
+/* `Fail.suppressed()` (docs/plans/resource-ownership.md): the `i`th suppressed failure of the innermost caught record
+   as a cell of its own, an ordinary owned value the clause may keep past its end. Slot 0 holds the payload, shared
+   through its witness (a reference-map bit where the witness is a reference: `ref`, or a slot's own), slot 1 the
+   tagged effect id. Its cell is freed as any cell is, releasing the payload; the record keeps its own share until the
+   clause end releases it. The compiler never reads the cell's slots: only these functions do. */
+void *fx_suppressed_entry(int64_t i) {
+    fx_failure *f = suppressed_at(i);
+    bool ref = f->w && f->w->kind;
+    fx_header *h = fx_alloc(0, ref ? 1u : 0u, 2 * sizeof(int64_t));
+    int64_t *slots = (int64_t *)(h + 1);
+    slots[0] = (int64_t)(intptr_t)f->payload;
+    slots[1] = f->effect;
+    if (ref) f->w->dup(slots[0]);
+    return h;
+}
+
+/* The entry's effect id; consumes the entry. */
+int64_t fx_suppressed_effect(fx_header *e) {
+    int64_t id = ((int64_t *)(e + 1))[1];
+    fx_drop(e);
+    return id;
+}
+
+/* Whether the entry is a failure of the instance `effect` (a tagged id, `e.payload()`): as a tagged catch decides
+   (`effect_matches`), so an entry whose instance is not known ends the program (status 104) rather than answer
+   `Nothing` for a failure that may be of that instance. Consumes the entry. */
+bool fx_suppressed_is(fx_header *e, int64_t effect) {
+    bool is = effect_matches(((int64_t *)(e + 1))[1], effect);
+    fx_drop(e);
+    return is;
+}
+
+/* The entry's payload, shared (a reference is counted once more before the entry is released); consumes the entry. */
+void *fx_suppressed_payload(fx_header *e) {
+    int64_t p = ((int64_t *)(e + 1))[0];
+    if (e->refs & 1u) fx_dup((fx_header *)(intptr_t)p);
+    fx_drop(e);
+    return (void *)(intptr_t)p;
+}
+
+/* Suppressed payloads a receiving clause owns (resource ownership, Rule Q7.6.b): on entry the clause moves every
+   suppressed failure of its caught record onto this stack (`fx_abort_obligations`, which returns the stack's height
+   below them), so that releasing the record frees none of them; on exit, normal or by an abort, its generated cleanup
+   pops them, last occurrence first: `fx_obligation_is` tests the top entry's instance as a tagged catch does,
+   `fx_obligation_take` pops it and hands its payload to the caller, which runs its release, and `fx_obligation_drop`
+   pops one that has no release, freeing its payload through its witness. Clauses end in the order they began, so the
+   stack is theirs in turn. */
+static fx_failure *obligations;
+static int64_t obligations_len, obligations_cap;
+
+int64_t fx_abort_obligations(void) {
+    int64_t base = obligations_len;
+    if (!caught_len) return base;
+    fx_failures *l = &caught[caught_len - 1].suppressed;
+    for (int64_t i = 0; i < l->len; i++) {
+        if (obligations_len == obligations_cap) {
+            obligations_cap = obligations_cap ? 2 * obligations_cap : 16;
+            obligations = realloc(obligations, (size_t)obligations_cap * sizeof *obligations);
+            if (!obligations) fx_die("out of memory", 102);
+        }
+        obligations[obligations_len++] = l->items[i];
+    }
+    free(l->items);
+    *l = (fx_failures){NULL, 0, 0};
+    return base;
+}
+
+bool fx_obligation_more(int64_t base) { return obligations_len > base; }
+
+bool fx_obligation_is(int64_t effect) {
+    if (!obligations_len) fx_die("internal error: no suppressed payload to release", 103);
+    return effect_matches(obligations[obligations_len - 1].effect, effect);
+}
+
+void *fx_obligation_take(void) {
+    if (!obligations_len) fx_die("internal error: no suppressed payload to release", 103);
+    return obligations[--obligations_len].payload;
+}
+
+void fx_obligation_drop(void) {
+    if (!obligations_len) fx_die("internal error: no suppressed payload to release", 103);
+    fx_failure *f = &obligations[--obligations_len];
+    if (f->owned) owned_orphan();
+    payload_release(f->payload, f->w);
+}
+
+/* A suppressed payload with a release that the clause receiving it cannot run (its instance is not one the clause's
+   subject can raise): ending the program is the only outcome that neither leaks it nor counts a free as a release. */
+void fx_obligation_orphan(void) {
+    fx_die("a suppressed failure's payload needs a release that its receiving clause cannot run", 105);
 }
 
 /* ---- strings ---- */
@@ -887,7 +1186,50 @@ void fx_print_line(fx_string *s) {
 
 static bool is_line_end(char c) { return c == '\n' || c == '\r'; }
 
-fx_string *fx_read_line(void) {
+/* Validate UTF-8 per RFC 3629 (Unicode scalar values only: no overlongs, no surrogates U+D800..U+DFFF,
+   no values > U+10FFFF, no truncated sequences, no stray continuations; embedded NUL U+0000 is valid).
+   Returns -1 when valid, or the byte offset of the first invalid sequence. */
+static int64_t utf8_first_invalid(const unsigned char *b, int64_t len) {
+    int64_t i = 0;
+    while (i < len) {
+        unsigned char c = b[i];
+        if (c <= 0x7F) {
+            i += 1;
+        } else if (c >= 0xC2 && c <= 0xDF) {
+            if (i + 1 >= len || (b[i + 1] & 0xC0) != 0x80) return i;
+            i += 2;
+        } else if (c == 0xE0) {
+            if (i + 2 >= len || b[i + 1] < 0xA0 || b[i + 1] > 0xBF || (b[i + 2] & 0xC0) != 0x80) return i;
+            i += 3;
+        } else if ((c >= 0xE1 && c <= 0xEC) || (c >= 0xEE && c <= 0xEF)) {
+            if (i + 2 >= len || (b[i + 1] & 0xC0) != 0x80 || (b[i + 2] & 0xC0) != 0x80) return i;
+            i += 3;
+        } else if (c == 0xED) {
+            if (i + 2 >= len || b[i + 1] < 0x80 || b[i + 1] > 0x9F || (b[i + 2] & 0xC0) != 0x80) return i;
+            i += 3;
+        } else if (c == 0xF0) {
+            if (i + 3 >= len || b[i + 1] < 0x90 || b[i + 1] > 0xBF || (b[i + 2] & 0xC0) != 0x80 ||
+                (b[i + 3] & 0xC0) != 0x80)
+                return i;
+            i += 4;
+        } else if (c >= 0xF1 && c <= 0xF3) {
+            if (i + 3 >= len || (b[i + 1] & 0xC0) != 0x80 || (b[i + 2] & 0xC0) != 0x80 ||
+                (b[i + 3] & 0xC0) != 0x80)
+                return i;
+            i += 4;
+        } else if (c == 0xF4) {
+            if (i + 3 >= len || b[i + 1] < 0x80 || b[i + 1] > 0x8F || (b[i + 2] & 0xC0) != 0x80 ||
+                (b[i + 3] & 0xC0) != 0x80)
+                return i;
+            i += 4;
+        } else {
+            return i;
+        }
+    }
+    return -1;
+}
+
+fx_string *fx_read_bytes(void) {
     char *line = NULL;
     size_t cap = 0;
     ssize_t n = getline(&line, &cap, stdin);
@@ -895,6 +1237,60 @@ fx_string *fx_read_line(void) {
     while (n > 0 && is_line_end(line[n - 1])) n--;
     fx_string *s = str_of(line ? line : "", n);
     free(line);
+    return s;
+}
+
+fx_string *fx_str_from_utf8(int64_t decode_effect, fx_string *b) {
+    int64_t bad = utf8_first_invalid((const unsigned char *)b->bytes, b->len);
+    if (bad >= 0) {
+        fx_drop(&b->h);
+        fx_abort_decode(decode_effect, (uint64_t)bad);
+        return NULL;
+    }
+    return b;
+}
+
+fx_string *fx_read_line(int64_t decode_effect) {
+    return fx_str_from_utf8(decode_effect, fx_read_bytes());
+}
+
+/* ---- Bytes sequencing (Rule S3.7.a: flat buffer backing `Bytes satisfies Sequencing of u8`) ---- */
+
+uint64_t fx_bytes_len(fx_string *b) {
+    uint64_t n = (uint64_t)b->len;
+    fx_drop(&b->h);
+    return n;
+}
+
+bool fx_bytes_is_empty(fx_string *b) {
+    bool e = b->len == 0;
+    fx_drop(&b->h);
+    return e;
+}
+
+uint8_t fx_bytes_head(fx_string *b) {
+    uint8_t c = b->len > 0 ? (uint8_t)b->bytes[0] : 0;
+    fx_drop(&b->h);
+    return c;
+}
+
+fx_string *fx_bytes_tail(fx_string *b) {
+    if (b->len <= 1) {
+        fx_drop(&b->h);
+        return str_new(0);
+    }
+    fx_string *t = str_of(b->bytes + 1, b->len - 1);
+    fx_drop(&b->h);
+    return t;
+}
+
+fx_string *fx_bytes_empty(void) { return str_new(0); }
+
+fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
+    fx_string *s = str_new(t->len + 1);
+    s->bytes[0] = (char)h;
+    if (t->len > 0) memcpy(s->bytes + 1, t->bytes, (size_t)t->len);
+    fx_drop(&t->h);
     return s;
 }
 
@@ -1146,6 +1542,122 @@ fx_string *fx_show_char(uint32_t c) {
     return str_of(b, n);
 }
 
+/* ---- diagnostic channel (spec/diagnostics.md) ---- */
+
+static void diag_write(const char *p, size_t n) {
+    fflush(stdout);
+    fwrite(p, 1, n, stderr);
+}
+
+void fx_diag_text(fx_string *s) {
+    diag_write(s->bytes, (size_t)s->len);
+}
+
+void fx_diag_string(fx_string *s) {
+    diag_write("\"", 1);
+    for (int64_t i = 0; i < s->len; i++) {
+        unsigned char c = (unsigned char)s->bytes[i];
+        switch (c) {
+            case '\n': diag_write("\\n", 2); break;
+            case '\r': diag_write("\\r", 2); break;
+            case '\t': diag_write("\\t", 2); break;
+            case '\\': diag_write("\\\\", 2); break;
+            case '"': diag_write("\\\"", 2); break;
+            default: diag_write((const char *)&c, 1); break;
+        }
+    }
+    diag_write("\"", 1);
+}
+
+void fx_diag_int(int64_t v, int32_t bits, int32_t signed_value) {
+    (void)bits;
+    char buf[32];
+    int n = signed_value ? snprintf(buf, sizeof buf, "%" PRId64, v)
+                         : snprintf(buf, sizeof buf, "%" PRIu64, (uint64_t)v);
+    diag_write(buf, (size_t)n);
+}
+
+void fx_diag_bool(bool v) {
+    if (v) diag_write("true", 4);
+    else diag_write("false", 5);
+}
+
+void fx_diag_char(uint32_t c) {
+    diag_write("'", 1);
+    if (c == '\n') diag_write("\\n", 2);
+    else if (c == '\r') diag_write("\\r", 2);
+    else if (c == '\t') diag_write("\\t", 2);
+    else if (c == '\\') diag_write("\\\\", 2);
+    else if (c == '\'') diag_write("\\'", 2);
+    else {
+        char b[4];
+        int n;
+        if (c < 0x80) { b[0] = (char)c; n = 1; }
+        else if (c < 0x800) { b[0] = (char)(0xC0 | c >> 6); b[1] = (char)(0x80 | (c & 0x3F)); n = 2; }
+        else if (c < 0x10000) {
+            b[0] = (char)(0xE0 | c >> 12); b[1] = (char)(0x80 | (c >> 6 & 0x3F)); b[2] = (char)(0x80 | (c & 0x3F)); n = 3;
+        } else {
+            b[0] = (char)(0xF0 | c >> 18); b[1] = (char)(0x80 | (c >> 12 & 0x3F));
+            b[2] = (char)(0x80 | (c >> 6 & 0x3F)); b[3] = (char)(0x80 | (c & 0x3F)); n = 4;
+        }
+        diag_write(b, (size_t)n);
+    }
+    diag_write("'", 1);
+}
+
+void fx_diag_f64(double v) {
+    if (isnan(v)) { diag_write("NaN", 3); return; }
+    if (isinf(v)) { diag_write(v > 0 ? "inf" : "-inf", v > 0 ? 3 : 4); return; }
+    char buf[64];
+    int prec = shortest_e(v, buf, sizeof buf);
+    int exp10 = (int)strtol(strchr(buf, 'e') + 1, NULL, 10);
+    if (exp10 < -4 || exp10 > 15) { diag_write(buf, strlen(buf)); return; }
+    int decimals = prec - 1 - exp10 < 1 ? 1 : prec - 1 - exp10;
+    int n = snprintf(buf, sizeof buf, "%.*f", decimals, v);
+    diag_write(buf, (size_t)n);
+}
+
+void fx_diag_raw(int64_t v) {
+    char buf[32];
+    int n = snprintf(buf, sizeof buf, "0x%" PRIx64, (uint64_t)v);
+    diag_write(buf, (size_t)n);
+}
+
+void fx_diag_witness(int64_t v, const fx_witness *w) {
+    if (!w || w->kind == 0 || !w->diag) fx_diag_raw(v);
+    else w->diag(v);
+}
+
+typedef struct fx_diag_fn_entry {
+    void *code;
+    const fx_string *name;
+} fx_diag_fn_entry;
+/* Weak fallbacks: a program with no diagnostics does not emit a function table (Rule DG3.6),
+   and a program that does overrides both symbols with its own strong definitions. */
+__attribute__((weak)) const fx_diag_fn_entry fx_diag_fn_table[1] = {{ (void *)0, (const fx_string *)0 }};
+__attribute__((weak)) const int64_t fx_diag_fn_count = 0;
+void fx_diag_closure(fx_header *h) {
+    if (!h) {
+        diag_write("<fn>", 4);
+        return;
+    }
+    const uint16_t *d = (const uint16_t *)h;
+    int off = (d[0] == 0xffffu && d[1] == 0u) ? 8 : 16;
+    void *c0 = *(void **)((char *)h + off);
+    void *c1 = *(void **)((char *)h + off + 8);
+    const fx_string *shown = NULL;
+    for (int64_t i = 0; i < fx_diag_fn_count; i++) {
+        if (fx_diag_fn_table[i].code == c0 || fx_diag_fn_table[i].code == c1) {
+            shown = fx_diag_fn_table[i].name;
+            break;
+        }
+    }
+    diag_write("<fn ", 4);
+    if (shown) diag_write(shown->bytes, (size_t)shown->len);
+    else diag_write("?", 1);
+    diag_write(">", 1);
+}
+
 /* ---- entry point and counters ---- */
 
 extern int8_t fx_u_main(void);
@@ -1157,7 +1669,10 @@ int main(void) {
     char *bottom = fx_frame_top;
 #endif
     fx_u_main();
-    if (aborting) fx_panic_arith(abort_kind, abort_at);
+    if (aborting) {
+        if (abort_is_decode) fx_panic_decode(abort_offset);
+        fx_panic_arith(abort_kind, abort_at);
+    }
     fflush(stdout);
 #if defined(FX_STATS) && !defined(FX_CHECK_FRAME)
     /* Unchecked, a reset does not count cells: every one was released if the stack is back at its bottom. */

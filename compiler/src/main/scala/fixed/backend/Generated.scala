@@ -38,6 +38,7 @@ private[backend] trait Generated:
     val name = generatedName(data, args, if para then "para" else "fold", shown(r))
     val ws = hidden(args :+ r)
     if !para then derivedKinds(name) = (Fusion.Kind.Fold, data)
+    if !para && args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived += name
     instance(name) {
       val x = typed(fresh("x", ctype(Type.TypeRef(data, args), span)), Type.TypeRef(data, args), span)
       val callbacks = foldCallbacks(data)
@@ -88,6 +89,7 @@ private[backend] trait Generated:
     val member = if para then "para" else "fold"
     val (down, up) =
       (generatedName(data, args, s"${member}Down", shown(r)), generatedName(data, args, s"${member}Up", shown(r)))
+    if member == "fold" && args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived ++= List(down, up)
     val bottom = emptyTag(data)
 
     /** A frame's tag differs from that of the empty cell `enterLoop` passes, the bottom of the
@@ -157,32 +159,83 @@ private[backend] trait Generated:
     val at = shown(seed)
     val name = generatedName(data, args, "unfold", at)
     val ws = hidden(args :+ seed)
-    derivedKinds(name) = (Fusion.Kind.Unfold, data)
+    val known = markDerived(name, Fusion.Kind.Unfold, data, args.forall(typeParamsIn(_).isEmpty))
     instance(name) {
       val s = fresh("seed", seedType)
       val step = fresh("step", CType.Boxed)
       val layer = fresh("layer", CType.Boxed)
-      val recurse =
-        recursive(
-          data,
-          t => Part(seed, t, v => bound(Rhs.Call(name, ws ++ List(v, step), runtime = false), CType.Boxed))
-        )
+      val recurse = unfoldRecurse(data, seed, name, CType.Boxed, v => ws ++ List(v, step))
 
       /** One branch per variant of the layer `step` returns, whose recursive fields hold seeds. */
       def layerBranches(body: (Int, List[(Type, Var)]) => Expr) =
         perVariant(data, args, layer, span, Some(seedType))(body)
       if linear(data) then
-        val loop = Loop(generatedName(data, args, "unfoldLoop", at), ws ++ List(s, step))
-        val building = Building(data, args, noLeaf, span, loop)
+        val loopName = generatedName(data, args, "unfoldLoop", at)
+        if known then mandatoryDerived += loopName
+        val building = Building(data, args, noLeaf, span, Loop(loopName, ws ++ List(s, step)))
         inOrderMember(name, building) { into =>
-          val branches = layerBranches((tag, loaded) => inOrder(building, tag, loaded, into))
-          Expr.Let(layer, Rhs.CallClosure(step, List(s)), switch(layer, branches, CType.Boxed))
+          Expr.Let(
+            layer,
+            Rhs.CallClosure(step, List(s)),
+            switch(layer, layerBranches((tag, loaded) => inOrder(building, tag, loaded, into)), CType.Boxed)
+          )
         }
       else
         val branches = layerBranches(rebuilt(data, recurse, Type.TypeRef(data, args), span))
         val rt = ctype(Type.TypeRef(data, args), span)
         Fn(name, ws ++ List(s, step), rt, Expr.Let(layer, Rhs.CallClosure(step, List(s)), switch(layer, branches, rt)))
     }
+
+  /** Record a generated member's kind and, for a statically known data type, its mandatory callback
+    * specialisation; returns whether the data type is known.
+    */
+  private def markDerived(name: String, kind: Fusion.Kind, data: SymbolId, known: Boolean): Boolean =
+    derivedKinds(name) = (kind, data)
+    if known then mandatoryDerived += name
+    known
+
+  /** Rule 7.4.i.1: `D.unfoldN(limit, seed, step, end)`. Like `unfold`, but at `limit == 0` it
+    * returns `end` without calling `step`; each recursive level decrements `limit` by 1.
+    */
+  protected def derivedUnfoldN(data: SymbolId, args: List[Type], seed: Type, span: Span): String =
+    val (seedType, u64) = (ctype(seed, span), CType.Int(64, signed = false))
+    val (at, rt) = (shown(seed), ctype(Type.TypeRef(data, args), span))
+    val name = generatedName(data, args, "unfoldN", at)
+    val ws = hidden(args :+ seed)
+    val known = markDerived(name, Fusion.Kind.UnfoldN, data, args.forall(typeParamsIn(_).isEmpty))
+    instance(name) {
+      val (lim, s, step) = (fresh("limit", u64), fresh("seed", seedType), fresh("step", CType.Boxed))
+      val endVal = typed(fresh("end", rt), Type.TypeRef(data, args), span)
+      val (rem, layer) = (fresh("rem", u64), fresh("layer", CType.Boxed))
+      def stepWith(atZero: Expr, body: => Expr, out: CType): Expr =
+        depthGuard(lim, rem, atZero, Expr.Let(layer, Rhs.CallClosure(step, List(s)), body), out)
+      if linear(data) then
+        val loopName = generatedName(data, args, "unfoldNLoop", at)
+        if known then mandatoryDerived += loopName
+        val loop = Loop(loopName, ws ++ List(lim, s, step, endVal), Some(rem))
+        val building = Building(data, args, noLeaf, span, loop)
+        inOrderMember(name, building) { into =>
+          val atZero = fillEnd(into, endVal)
+          val branches = perVariant(data, args, layer, span, Some(seedType))(inOrder(building, _, _, into))
+          stepWith(atZero, switch(layer, branches, CType.Boxed), CType.Boxed)
+        }
+      else
+        val recurse = unfoldRecurse(data, seed, name, rt, v => ws ++ List(rem, v, step, endVal))
+        val branches = perVariant(data, args, layer, span, Some(seedType))(
+          rebuilt(data, recurse, Type.TypeRef(data, args), span)
+        )
+        Fn(name, ws ++ List(lim, s, step, endVal), rt, stepWith(Expr.Ret(endVal), switch(layer, branches, rt), rt))
+    }
+
+  /** Branch on `lim == 0`: return `atZero`, otherwise bind `rem = lim - 1` and run `stepBody`. */
+  protected def depthGuard(lim: Var, rem: Var, atZero: => Expr, stepBody: => Expr, out: CType): Expr =
+    val u64 = CType.Int(64, signed = false)
+    val zero = fresh("done", CType.Bool)
+    val run = Expr.Let(rem, Rhs.Prim(PrimOp.Sub, List(lim, Atom.IntC(1, u64))), stepBody)
+    Expr.Let(zero, Rhs.Prim(PrimOp.Eq, List(lim, Atom.IntC(0, u64))), result(Rhs.If(zero, atZero, run), out))
+
+  private def unfoldRecurse(data: SymbolId, seed: Type, name: String, rt: CType, argsOf: Atom => List[Atom]): Leaf =
+    recursive(data, t => Part(seed, t, v => bound(Rhs.Call(name, argsOf(v), runtime = false), rt)))
 
   /** Rule 7.4.c: `x.map(f)` over the rightmost type parameter. Elements and recursive fields are
     * mapped, also inside the last argument of a data type (`List of A`, `List of Self`).
@@ -250,18 +303,20 @@ private[backend] trait Generated:
   /** Loop `go` of a linear member whose parameters are `params`: the hidden ones, the value it reads
     * (a seed or a list), and its closure.
     */
-  final private case class Loop(go: String, params: List[Var]):
+  final private case class Loop(go: String, params: List[Var], limitNext: Option[Var] = None):
 
-    /** How the loop goes on after a cell ([[inOrder]]): `go(ws, rest, closure, head, hole)`. */
+    /** How the loop goes on after a cell ([[inOrder]]): `go(ws, [rem,] rest, closure, [end,] head, hole)`. */
     def next(rest: Var, into: Into): Expr =
-      val args = params.dropRight(2) ++ List(rest, params.last, into.head, into.hole)
-      result(Rhs.Call(go, args, runtime = false), CType.Boxed)
+      val core = limitNext match
+        case Some(rem) => params.dropRight(4) ++ List(rem, rest, params(params.size - 2), params.last)
+        case None      => params.dropRight(2) ++ List(rest, params.last)
+      result(Rhs.Call(go, core ++ List(into.head, into.hole), runtime = false), CType.Boxed)
 
   /** Linear member `name`, built in order ([[inOrder]]): its entry, `body(None)`, builds the first
     * cell, and `b.loop`, `body` of the first cell and the hole, each next one.
     */
   private def inOrderMember(name: String, b: Building)(body: Option[Into] => Expr): Fn =
-    val Loop(go, params) = b.loop
+    val Loop(go, params, _) = b.loop
     instance(go) {
       val into = intoParams(b)
       Fn(go, params ++ List(into.head, into.hole), CType.Boxed, body(Some(into)))
@@ -276,7 +331,7 @@ private[backend] trait Generated:
     Expr.Let(empty, Rhs.Con(emptyTag(data), Nil), result(Rhs.Call(go, args :+ empty, runtime = false), rt))
 
   /** The tag of `data`'s first variant without fields. */
-  private def emptyTag(data: SymbolId): Int =
+  protected def emptyTag(data: SymbolId): Int =
     symbols.variantsOf(data).toList.indexWhere(v => symbols.fieldsOf(v.id).isEmpty)
 
   /** What [[inOrder]] needs to build a cell of linear data `data` at `args`: its fields transformed
@@ -290,6 +345,11 @@ private[backend] trait Generated:
   /** The parameters `head` and `hole` of a loop that builds linear data in order. */
   private def intoParams(b: Building): Into =
     Into(typed(fresh("head", CType.Boxed), Type.TypeRef(b.data, b.args), b.span), fresh("hole", CType.Hole))
+
+  private def fillEnd(into: Option[Into], value: Atom): Expr =
+    into match
+      case Some(i) => Expr.Let(fresh("u", CType.Unit), Rhs.Fill(i.hole, value), Expr.Ret(i.head))
+      case None    => Expr.Ret(value)
 
   /** One step of a loop that builds linear data in order (`spec/memory_management.md` §7.1, F6):
     * variant `tag` rebuilt from `loaded` as a new cell, written into the hole of the cell before
@@ -522,6 +582,7 @@ private[backend] trait Generated:
     val name = generatedName(data, args, "foldLeft", shown(accType))
     val ws = hidden(args :+ accType)
     derivedKinds(name) = (Fusion.Kind.FoldLeft, data)
+    if args.forall(typeParamsIn(_).isEmpty) then mandatoryDerived += name
     val t: Type.TypeRef = Type.TypeRef(data, args)
     instance(name) {
       val rt = ctype(accType, span)
@@ -603,7 +664,7 @@ private[backend] trait Generated:
   /** The witness parameter of a type parameter: a declared one, [[Generated.R]] or an implicit one. */
   protected def witnessVar(t: Type): Var =
     t match
-      case Type.TypeRef(p, Nil)                          => witnessOf(p)
+      case Type.TypeRef(p, _)                            => witnessOf(p)
       case Type.TypeVar(n) if implicitBounds.contains(t) => Var(s"w.is.${-n}", CType.Witness)
       case _                                             => Var("w.R", CType.Witness)
 
@@ -618,8 +679,10 @@ private[backend] trait Generated:
     if isTypeParam(t) then witnessVar(t)
     else if openData(t).isDefined then instanceWitness(t)
     else
-      val c = ctype(t, Span.NoSpan)
-      Atom.StaticWitness(if c.counted then "ref" else s"imm${Layout.width(c).getOrElse(8)}")
+      diagnosticWitness(t).getOrElse {
+        val c = ctype(t, Span.NoSpan)
+        Atom.StaticWitness(if c.counted then "ref" else s"imm${Layout.width(c).getOrElse(8)}")
+      }
 
   /** The hidden witness parameters of a generated member at `types`: one per type parameter they
     * mention, in order of first occurrence. Empty for a member at concrete types.
@@ -633,8 +696,8 @@ private[backend] trait Generated:
   /** Whether `t` is a type parameter: a declared one, [[Generated.R]] or an implicit one. */
   protected def isTypeParam(t: Type): Boolean =
     t match
-      case Type.TypeRef(p, Nil) => symbols(p).kind == fixed.core.SymKind.TypeParam
-      case _                    => t == Generated.R || implicitBounds.contains(t)
+      case Type.TypeRef(p, _) => symbols(p).kind == fixed.core.SymKind.TypeParam
+      case _                  => t == Generated.R || implicitBounds.contains(t)
 
   /** Generated member `gen(args, r)` of `data`, with the hidden arguments to call it with. Its
     * baseline version is built once, at `data`'s own parameters and [[Generated.R]], and takes the
@@ -643,7 +706,7 @@ private[backend] trait Generated:
     * built, are built at `args` and `r` and take the hidden parameters of the type parameters they
     * mention, which the caller has under the same names.
     */
-  protected def member(data: SymbolId, args: List[Type], r: Option[Type])(
+  protected def member(data: SymbolId, args: List[Type], r: Option[Type], force: Boolean = false)(
       gen: (List[Type], Type) => String
   ): (String, List[Atom]) =
     lazy val perInstance =
@@ -659,7 +722,7 @@ private[backend] trait Generated:
       attempt(gen(own, Generated.R)) match
         case Right(name) =>
           baselines += name
-          (if nonRegular(data) then None else specialised(name, args ++ r)) match
+          (if nonRegular(data) then None else specialised(name, args ++ r, force)) match
             case Some(key) =>
               typeClones(perInstance._1) = (name, key)
               perInstance

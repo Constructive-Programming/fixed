@@ -49,7 +49,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * benchmark whose values of parameter type are all immediates.
     *
     * Fused sites ([[Fusion]], Rule 7.4.b.1) build no list, and their loops
-    * are built at the site's types in every mode, so they call no witness. A consumer (a function
+    * are built at the site's types in every mode, so they call no witness. Known callbacks passed
+    * to `readSize`'s `Parsed.fold` are explicit captures from `Steps` in both modes, so the parsed
+    * value stays a frame cell and its fold calls no witness in `--no-specialise` either. A consumer (a function
     * folding its parameter once) called with a fresh `unfold` is inlined and its fold fused:
     * `records`' and `fail_chain`'s `total`, `fresh_map`'s `checksum`, and `generic_chain`'s generic
     * ones in their clones. So `nat_loop`, `list_pipeline`, `temps`, `fail_chain` (its abort's
@@ -79,25 +81,25 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * of which n − 1 are taken without a test by default.
     */
   private val reuseSites = Map(
-    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
-    "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "records" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "shared_map" -> (List(0L, 0L, 200L * 10000, 0L), List(0L, 0L, 200L * 10000, 2L)),
-    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "generic_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 1L)),
-    "points" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 2L)),
-    "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
-    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "closures" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2 + 16L + 200000L * 16)),
-    "generic_sum" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 2L)),
-    "inversions" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 1L)),
-    "pairs" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 2L)),
-    "rbset" -> (List(199999L, 6083040L, 0L, 0L), List(0L, 6283039L, 0L, 1L)),
-    "strings" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 1L)),
-    "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 1L))
+    "bintrees" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "nat_loop" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "records" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "shared_map" -> (List(0L, 0L, 200L * 10000, 0L), List(0L, 0L, 200L * 10000, 0L)),
+    "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "generic_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 0L)),
+    "points" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 0L)),
+    "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "closures" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 16L + 200000L * 16)),
+    "generic_sum" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "inversions" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
+    "pairs" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 0L)),
+    "rbset" -> (List(199999L, 6083040L, 0L, 0L), List(0L, 6283039L, 0L, 0L)),
+    "strings" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 0L)),
+    "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 0L))
   )
 
   /** `dup`s and `drop`s, in the default mode and with `--no-specialise`, of the programs whose
@@ -106,7 +108,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `generic_sum`: the folds call their steps directly ([[Steps]]) and count nothing per element;
     * the lists are built in order, with no reversal and no count per cell; with `--no-specialise` the fold is called through
     * the `Folding` table, whose entry owns the list and calls its step through its closure, so each
-    * step counts the list's cells and the closure. `closures`: per value and function, a `dup` of
+    * step counts the list's cells and the closure; the known `Parsed.fold` callbacks in `readSize`
+    * need no witness call in either mode. `closures`: per value and function, a `dup` of
     * the function called, which its code drops. `inversions`: the rest `para` hands its step is
     * owned, so the fold over it counts each cell, 5,000 × 4,999 / 2 of the `dup`s. `bintrees`: the
     * first fold borrows the tree; the second, its last use, owns it and frees each node with both
@@ -121,16 +124,16 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `drop` fewer per line of input than with `--no-specialise`.
     */
   private val traffic = Map(
-    "borrow_loops" -> ((23L, 57L), (23L, 57L)),
+    "borrow_loops" -> ((20L, 53L), (20L, 53L)),
     "borrow_excl" -> ((18L, 31L), (18L, 31L)),
-    "borrow_deep" -> ((4L, 1499012L), (4L, 1499012L)),
-    "generic_sum" -> ((0L, 20411L), (16000001L, 16020814L)),
-    "rbset" -> ((0L, 2697985L), (0L, 2697986L)),
-    "bintrees" -> ((0L, 5L), (0L, 6L)),
-    "closures" -> ((3200000L, 3200036L), (3200016L, 3200054L)),
-    "inversions" -> ((12497500L, 12502503L), (12497500L, 12502504L)),
-    "known_steps" -> ((21L, 53L), (23L, 55L)),
-    "fip_moves" -> ((12L, 39L), (12L, 39L)),
+    "borrow_deep" -> ((4L, 1499010L), (4L, 1499010L)),
+    "generic_sum" -> ((0L, 20009L), (16000001L, 16020810L)),
+    "rbset" -> ((0L, 2697985L), (0L, 2697985L)),
+    "bintrees" -> ((0L, 5L), (0L, 5L)),
+    "closures" -> ((3200000L, 3200035L), (3200016L, 3200051L)),
+    "inversions" -> ((12497500L, 12497502L), (12497500L, 12497502L)),
+    "known_steps" -> ((17L, 47L), (19L, 49L)),
+    "fip_moves" -> ((11L, 38L), (11L, 38L)),
     "match_guards" -> ((0L, 40L), (0L, 40L))
   )
 
@@ -142,17 +145,19 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `temps`, whose records are only read, none ([[ScalarReplace]]): no list, no layer, no closure,
     * no `Order`, no `Box3`. A tree that is kept costs one cell per `Node` (a `Leaf` is static): its
     * `unfold`'s step is inlined and builds no layer ([[Fusion]]): `bintrees` 2^20 − 1, and its line
-    * of two numbers, 2 `show`s and 2 `concat`s; `scratch_tree` 20,000 × 63. A list built by `upto(n)` and kept costs per
-    * element the `Cons` layer and the cell, and once `upto`'s closure, 2n + 1: `shared_map`'s
-    * `base`, 20,001, and its 200 maps, shared so never reused, 200 × 10,000. `points`: its list,
-    * 2 × 5,000 + 1, and per round the fresh list of `map`, 200 × 5,000 (a `P` of two `u32` is an
+    * of two numbers, 2 `show`s and 2 `concat`s; `scratch_tree` 20,000 × 63. A list built by
+    * `upto(n)` and kept costs per element the `Cons` layer and the cell, 2n (the known step passes
+    * its capture explicitly): `shared_map`'s `base`, 20,000, and its 200 maps, shared so never
+    * reused, 200 × 10,000. `points`: its list,
+    * 2 × 5,000, and per round the fresh list of `map`, 200 × 5,000 (a `P` of two `u32` is an
     * immediate, Rule CM3.5: no cell of its own).
-    * `closures`: per function a layer, a cell and the closure, and `ops`' closure, 3 × 16 + 1.
-    * `generic_sum`: two lists, 2 × 20,001, the closure of `above`, which captures `lim`, in each of
-    * its 400 calls, and the printed line, 7 strings; with `--no-specialise` also `total`'s closure,
-    * which captures its witness, in each of its 400 calls ([[noSpecialiseExtra]]). `inversions`: the
-    * keys, 10,001, and per key a frame of `para`'s stack and the closure of the fold, which captures
-    * the key, 2 × 5,000. `pairs`: its list, 2 × 5,000 + 1, and per round the fresh list of `map`,
+    * `closures`: per function a layer, a cell and the closure, 3 × 16, and five other cells
+    * (the known `ops` step passes its capture explicitly). `generic_sum`: two lists, 2 × 20,001,
+    * and nine other cells; 400 closures of `above`, which captures `lim`, in each of its 400
+    * calls, are passed as explicit captures in the clone; with `--no-specialise` 400 more
+    * closures (two sets of 400; [[noSpecialiseExtra]]). `inversions`: the keys, 10,001, and per key
+    * a frame of `para`'s stack, 5,000, plus two cells; the fold's closure of the key is explicit.
+    * `pairs`: its list, 2 × 5,000, and per round the fresh list of `map`,
     * 200 × 5,000: by default a `Tuple of (u32, u32)` and a `Maybe of u32` are immediates
     * ([[Immediates]]: no function `main` reaches takes a witness), as `points`' `P` is. `rbset`: per key its new
     * cell, and a cell for each black node an insertion passes (`balL` and `balR` build theirs after
@@ -164,33 +169,34 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   private val allocations = Map(
     "nat_loop" -> 5L,
     "list_pipeline" -> 5L,
-    "points" -> (2L * 5000 + 1 + 200L * 5000 + 5),
+    "points" -> (2L * 5000 + 200L * 5000 + 5),
     "acc_loop" -> 4L,
     "bintrees" -> (((1L << 20) - 1) + 4 + 2),
     "scratch_tree" -> (20000L * 63 + 5),
     "records" -> 5L,
     "fail_chain" -> 5L,
-    "shared_map" -> (2L * 10000 + 1 + 200L * 10000 + 5),
+    "shared_map" -> (2L * 10000 + 200L * 10000 + 5),
     "fresh_map" -> 5L,
     "generic_chain" -> 5L,
-    "closures" -> (3L * 16 + 1 + 5),
-    "generic_sum" -> (2L * 20001 + 400 + 7 + 4),
-    "inversions" -> (10001L + 2 * 5000 + 3),
-    "pairs" -> (2L * 5000 + 1 + 200L * 5000 + 5),
+    "closures" -> (3L * 16 + 5),
+    "generic_sum" -> 40011L,
+    "inversions" -> (10001L + 5000L + 2L),
+    "pairs" -> (2L * 5000 + 200L * 5000 + 5),
     "rbset" -> (200000L + 2497983 + 3),
     "strings" -> (2L * 1000000 + 1 + 3),
     "tree_twice" -> (1000000L + 1000000 + 4 + 2),
     "temps" -> 3L
   )
 
-  /** Allocations a benchmark adds with `--no-specialise`: closures that capture a witness
-    * (`generic_sum`, `total`'s in each of its 400 calls). `pairs` adds none: its tuples and
-    * `Maybe`s are immediates in the baseline versions too, laid out by their witnesses ([[Accessors]]).
+  /** Allocations a benchmark adds with `--no-specialise`: the callbacks of `generic_sum`'s
+    * baseline `above` and `total`, in each of their 400 calls, capture their witness or limit.
+    * `pairs` adds none: its tuples and `Maybe`s are immediates in the baseline versions too, laid
+    * out by their witnesses ([[Accessors]]).
     */
-  private val noSpecialiseExtra = Map("generic_sum" -> 400L)
+  private val noSpecialiseExtra = Map("generic_sum" -> 800L)
 
-  /** Frame cells ([[Frames]]) of the benchmarks that place some, in the default mode and with
-    * `--no-specialise`; every other benchmark places none (`temps`' `Box3`s, which it placed
+  /** Extra frame cells ([[Frames]]) of the benchmarks that place some, in the default mode and with `--no-specialise`;
+    * every other benchmark places no extra cells beyond the input `Parsed` (`temps`' `Box3`s, which it placed
     * on the fused loop's frame through `make#frame`, are no longer built: [[ScalarReplace]]). A list's derived `unfold` calls the
     * direct copy of its step ([[Steps]]), which bumps the layer it returns in the loop's frame,
     * through `#frame`: one frame cell per element of each list of scalars or immediates kept
@@ -199,9 +205,10 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * results hold no reference). With `--no-specialise` the
     * layer holds an element of parameter type and stays on the heap: the baseline loop stores the
     * element, a slot that may be a reference, into the cell it builds. A tree's `unfold` has no
-    * layer: its step is inlined ([[Fusion]]). By default every benchmark also places, per line of its
-    * input, the `Parsed` that `readSize`'s `parse` returns (`parse#frame`): a `Parsed of (ParseError,
-    * u64)` holds no reference; with `--no-specialise` it stays on the heap.
+    * layer: its step is inlined ([[Fusion]]). Every benchmark also places, per line of its input,
+    * the `Parsed` that `readSize`'s `parse` returns (`parse#frame`): a `Parsed of (ParseError, u64)`
+    * holds no reference; Steps gives `Parsed.fold`'s known callbacks explicit captures in both
+    * modes, so this cell is placed on the frame in `--no-specialise` too.
     */
   private val placed = Map(
     "generic_sum" -> (2L * 10000, 0L),
@@ -222,7 +229,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
         val frames = placed.getOrElse(name, (0L, 0L))
         val sizes = input.linesIterator.size.toLong
         assertEquals(counts(Mode.Default)("frame_allocs"), frames._1 + sizes, "default")
-        assertEquals(counts(Mode.NoSpecialise)("frame_allocs"), frames._2, "--no-specialise")
+        assertEquals(counts(Mode.NoSpecialise)("frame_allocs"), frames._2 + sizes, "--no-specialise")
       }
       traffic.get(name).foreach { (default, plain) =>
         val counted = (m: Mode) => (counts(m)("dups"), counts(m)("drops"))
@@ -236,29 +243,30 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       }
   }
 
-  /** [[Steps]]: a loop given a known closure is copied for its code and calls the code's direct
-    * copy, with no call through a code pointer; one that also keeps the closure is not copied.
+  /** [[Steps]]: a loop or other closure-only callee given a known closure is copied for its code
+    * and calls the code's explicit-capture helper directly, with no call through a code pointer;
+    * one that also keeps the closure is not copied.
     */
   test("a loop's known step is a direct call; a loop that keeps its closure is not copied"):
     val src = java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "known_steps.fixed"))
     modes.foreach { m =>
       val fns = Native.definitions(ir("known_steps", src, m))
       val copied = (f: String) => fns.filter((n, _) => n.startsWith(s"@\"fx_u_$f@") || n.startsWith(s"@\"fx_u_$f["))
-      val copies = List("each", "twice", "swap", "gfold").flatMap(copied).filter(_._1.drop(1).contains("@"))
-      assertEquals(copies.size, 5 + 1 + 2 + 5, s"$m: ${fns.keys}")
+      val copies = List("each", "twice", "swap", "gfold", "once").flatMap(copied).filter(_._1.drop(1).contains("@"))
+      assertEquals(copies.size, 5 + 1 + 2 + 5 + 1, s"$m: ${fns.keys}")
       copies.foreach { (n, d) =>
         val onward = "@\"fx_u_[^\"]*@".r.findFirstIn(d._2).isDefined
-        assert(!d._2.contains("%code.") && onward, s"$m: $n calls neither its step's direct copy nor a copy")
+        assert(!d._2.contains("%code.") && onward, s"$m: $n calls neither its step's explicit helper nor a copy")
       }
-      List("kept", "once").foreach(f => assert(!fns.keys.exists(_.startsWith(s"@\"fx_u_$f@")), s"$m: $f copied"))
+      List("kept").foreach(f => assert(!fns.keys.exists(_.startsWith(s"@\"fx_u_$f@")), s"$m: $f copied"))
     }
 
   /** `modes/lone_unfold`: its trees are kept, so built, each node one cell: 1,023 + 3 + 100 + 20,
     * and 18 before the step of node 13 fails (a node's cell is built before its subtrees: nodes 0,
     * 2 and 6 on the path to 13, and the subtrees of nodes 1 and 5); 28 strings. Unfused, each step
-    * that returns a node also allocates its layer, one per node built; and the closures of `heap`
-    * and of `checked`'s two calls are built. Those layers are frame cells: the step's direct copy
-    * bumps them in the loop's frame ([[Steps]]).
+    * that returns a node also allocates its layer, one per node built; the known step's captures
+    * are explicit, so no closure is built. Those layers are frame cells: the step's copy bumps
+    * them in the loop's frame ([[Steps]]).
     */
   test("a tree's unfold that no fold consumes builds no layer cells"):
     val src = java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "lone_unfold.fixed"))
@@ -268,7 +276,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val nodes = 1023L + 3 + 100 + 20 + 18
     modes.foreach(m => assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (nodes + 28, 0L), m))
     val frames = counts(unfused)("frame_allocs")
-    assertEquals((counts(unfused)("allocs") + frames, frames), (2 * nodes + 28 + 3, nodes))
+    assertEquals((counts(unfused)("allocs") + frames, frames), (2 * nodes + 28, nodes))
 
   test("a record accumulator of an inlined consumer is rebuilt in place (Rule 7.4.b.1)"):
     val src = header + "data B:\n    B(a: u64, b: u64)\n\nfn upto(n: u64) -> List of u64 =\n" +
@@ -399,7 +407,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       """|fn greet(name: String) -> () with Console =
          |    Console.printLine("Hello, ".concat(name).concat("!"))
          |
-         |fn main() -> () with Console =
+         |fn main() -> () with Console + Decode =
          |    let name = Console.readLine()
          |    greet(name)
          |""".stripMargin
@@ -673,8 +681,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       "fn main() -> () with Console =\n    Console.printLine(pick([\"a\".concat(\"b\")], \"c\"))\n" +
       "    Console.printLine([1, 2].fold(0, (s, i) -> pick([i], s)).show())\n"
     val unit = Native.compiled("one_clone.fixed", src)
-    val fns = Backend.analyse(unit).fold(ds => fail(s"$ds"), _.fns)
-    val one = Mode(fns.find(_.name == "pick").fold(0)(f => Core.lets(f.body).size))
+    val pre = Specialise(unit, Versions.budget).fold(ds => fail(s"$ds"), _.fns)
+    val one = Mode(pre.find(_.name == "pick").fold(0)(f => Core.lets(f.body).size))
     val (code, out, err) = run("one_clone", src, "", one)
     assertEquals((code, out), (0, "ab\n2\n"), err)
     val counts = Native.counters(err)
@@ -871,7 +879,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val calls =
       "call (\\S+) %code\\.\\d+\\(([^)]*)\\)".r.findAllMatchIn(ir).map(m => (m.group(1), m.group(2), m.matched))
     val defs = Native.definitions(ir).collect {
-      case (n, (ret, f)) if n.startsWith("@\"fx_u_lambda") && !n.contains("@direct") =>
+      case (n, (ret, f)) if n.startsWith("@\"fx_u_lambda") && !n.contains("@direct") && !n.contains("@explicit") =>
         (ret, f.drop(1).takeWhile(_ != ')'), n)
     }
     assert(calls.nonEmpty && defs.nonEmpty, ir)
@@ -952,12 +960,12 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     assert(shown.exists(_.startsWith(s"stdlib/prelude.fixed:$line:5: error[B005]: values of type is Optional")), shown)
 
   test(
-    "a float literal pattern in Ordered.Ordered is B005 at the literal: the backend does not build it"
+    "a float literal pattern in Ordered.Ordered compares the f64 field directly"
   ):
     val src = "fn f(o: Ordered of f64) -> u64 = match o:\n    Ordered.Ordered(0.5) => 1\n    _ => 2\n" +
       "fn g(x: f64) -> u64 = x.ordered().fold((o) -> f(o), () -> 3)\nfn main() -> u64 = g(0.5)\n"
-    val ds = lowered("float_literal", src).fold(identity, _ => fail("lowered"))
-    assertEquals(ds.map(d => (d.code, d.span.start)), List((DiagCode.B005, src.indexOf("0.5)"))))
+    val ir = lowered("float_literal", src).fold(ds => fail(ds.toString), identity)
+    assert(ir.contains("fcmp oeq double"), ir)
 
   test("a reference beyond the reference map is B005, not a leak (4.1.M2)"):
     List(wide(bits + 1) -> "wide_over", captures(bits - Layout.closureCode + 1) -> "captures_over").foreach {

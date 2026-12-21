@@ -5,7 +5,7 @@ use std.io.Console
 data Box of A:
     Box(n: u64, v: A)
 
-fn fromString(s: String) -> List of u64 =
+fn fromString(s: String) -> List of u64 with Diverge =
     List.unfold(s, (t) -> if t == "": List.Nil else: List.Cons(1, ""))
 
 fn fromBox(x: T, n: u64) -> List of u64 =
@@ -13,6 +13,6 @@ fn fromBox(x: T, n: u64) -> List of u64 =
         Box.Box(k, y) => if k == 0: List.Nil else: List.Cons(k, Box.Box(k - 1, y))
     )
 
-fn main() -> () with Console =
+fn main() -> () with Console + Diverge =
     Console.printLine(fromString("ab").length().show())
     Console.printLine(fromBox(7, 2).length().show())

@@ -12,10 +12,10 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 object TyperPhase extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     unit.tree.fold(unit) { tree =>
-      val (symbols, namerDiags) = Namer.index(tree)
+      val (symbols, namerDiags) = Namer.index(tree, unit.externalModules)
       val recorded = PropsLock.recordedGoals(unit.source)
       val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit.source))
-      val typed = typeBodies(tree, symbols, goals)
+      val typed = rounds(tree, symbols, goals, preludeFacts, Some(unit))
       val recursion = if typed.errors == 0 then Totality.check(tree, typed) else Nil
       unit.copy(typing = Some(typed), goals = goals.decided).report(namerDiags ++ typed.diags ++ recursion)
     }
@@ -50,8 +50,16 @@ object TyperPhase extends Phase:
   /** The rounds of `tree` from the facts `start`; the last state. A round whose call took a premise in a cycle, or a
     * table the round did not find, removes no effect: a table [[Ranges.settle]] made weaker could have removed it.
     */
-  private def rounds(tree: Tree, symbols: SymbolTable, goals: RangeGoals, start: BuilderFacts): TyperState =
+  private def rounds(
+      tree: Tree,
+      symbols: SymbolTable,
+      goals: RangeGoals,
+      start: BuilderFacts,
+      source: Option[CompilationUnit] = None
+  ): TyperState =
     val fns = symbols.denotations.filter(_.kind == SymKind.Fn).toList
+    val resourceUnit = source.filter(_ => Resources.resourceCap(symbols).exists(Resources.hasSatisfaction(symbols, _)))
+    val publicFnSpans = fns.filter(d => symbols.isPublic(d.id)).map(_.span).toSet
     val effects = fns.map(_.info).collect { case Type.ArrowType(_, _, fx) => fx.effects.size }.sum
     val bound = (fns.size + 2) * (effects + 2) + 1
     @scala.annotation.tailrec
@@ -60,10 +68,16 @@ object TyperPhase extends Phase:
       goals.start()
       val table = symbols.denotations.foldLeft(symbols)(without(removed))
       val typed =
-        typeOnce(tree, TyperState(table).copy(removed = removed, known = known, goals = goals, lateFloats = floats))
+        typeOnce(
+          tree,
+          TyperState(table).copy(removed = removed, known = known, goals = goals, lateFloats = floats),
+          resourceUnit
+        )
       val learnt = Ranges.facts(typed)
       val clean = !typed.consulted.exists(_.cyclic(learnt)) && typed.consulted.forall(_.tableHeld(learnt))
-      val more = if clean then typed.unused.reverse.groupMap(_._1)(_._2) else Map.empty
+      val more =
+        if clean then typed.unused.reverse.filterNot((at, _) => publicFnSpans(at)).groupMap(_._1)(_._2)
+        else Map.empty
       val untyped =
         typed.diags.exists(d => d.isError && !Set(DiagCode.E080, DiagCode.E103, DiagCode.E107, DiagCode.E111)(d.code))
       val solved = Ranges.floats(typed)
@@ -93,15 +107,32 @@ object TyperPhase extends Phase:
     }
     typed.copy(diags = goals.noted(typed.diags) ++ warnings)
 
-  /** `table` where the `fn` declared as `d` loses the effects `removed` lists at its span. */
+  /** `table` where the `fn` declared as `d` loses the effects `removed` lists at its span.
+    * Public functions keep their declared effect row (`spec/effects.md` Rule E3.6.e.3, Rule CM6.7).
+    */
   def without(removed: Map[Span, List[EffectBound]])(table: SymbolTable, d: Denotation): SymbolTable =
     (removed.get(d.span), d.info) match
-      case (Some(es), Type.ArrowType(l, r, fx)) if d.kind == SymKind.Fn =>
+      case (Some(es), Type.ArrowType(l, r, fx)) if d.kind == SymKind.Fn && !table.isPublic(d.id) =>
         table.refine(d.id, Type.ArrowType(l, r, EffectRow(fx.effects.filterNot(es.contains))))
       case _ => table
 
   /** One round: every body typed from `start`, which holds what the round before learnt. */
-  private def typeOnce(tree: Tree, start: TyperState): TyperState =
+  /** Generated releases count as performed effects before W081 can erase a private function's row.
+    * Only feed matching declarations into discharge. Ownership reports a missing declaration at
+    * its precise cleanup site after typing. Do not change the ordinary unused-effect rule.
+    */
+  private def cleanupRows(state: TyperState, source: Option[CompilationUnit]): TyperState =
+    source match
+      case Some(unit) if state.errors == 0 && state.rowChecks.exists(c => c.unused && c.declared.effects.nonEmpty) =>
+        val (ownership, _) = fixed.qtt.Ownership.run(unit.copy(typing = Some(state)))
+        val performed = ownership.summaries.map((id, summary) => state.symbols(id).span -> summary.cleanupEffects)
+        state.copy(rowChecks = state.rowChecks.map { c =>
+          val extra = performed.getOrElse(c.span, Nil).filter(e => c.declared.effects.exists(_.sym == e.sym))
+          if !c.unused || extra.isEmpty then c else c.copy(performed = extra.map(_ -> c.span) ++ c.performed)
+        })
+      case _ => state
+
+  private def typeOnce(tree: Tree, start: TyperState, source: Option[CompilationUnit]): TyperState =
     val items = tree match
       case Trees.CompilationUnit(items, _) => items
       case _                               => Nil
@@ -114,9 +145,16 @@ object TyperPhase extends Phase:
       val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }.foldLeft(s)(typeFnBody)
       preludeLaws.foldLeft(Declarations.check(fns, preludeSatisfactions ++ preludeDefaults))(PropTyper.capProps)
     }
-    val (s1, others) = Declarations.restated(withPrelude, items, preludeSatisfactions)
-    Hiding.check(
-      PropLiterals.check(Merges.finish(PropTyper.misplaced(Declarations.check(s1, others), items).finish), items),
+    val (s0, others) = Declarations.restated(withPrelude, items, preludeSatisfactions)
+    val s1 = Declarations.singular(s0, items)
+    Visibility.check(
+      Hiding.check(
+        PropLiterals.check(
+          Merges.finish(cleanupRows(PropTyper.misplaced(Declarations.check(s1, others), items), source).finish),
+          items
+        ),
+        items
+      ),
       items
     )
 

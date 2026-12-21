@@ -80,7 +80,12 @@ class PrimitiveLawsSuite extends munit.FunSuite:
       List(Some(PropStatus.Assumed))
     )
     val lock = Files.readString(Path.of("compiler/target/primitive-laws-test/partial/props.lock"))
-    assert(partialLaws.forall(l => lock.contains(s"prog.fixed:f64.$l assumed ")), lock)
+    assert(
+      partialLaws.forall(l =>
+        lock.contains(s""""file":"prog.fixed","name":"f64.$l","status":"assumed"""")
+      ),
+      lock
+    )
 
   test("f64 satisfies Eq with its laws assumed: compiles with W112 alone; the generic prop rests on the bound"):
     val assumed = assuming(first, List("reflexive", "symmetric", "transitive"))

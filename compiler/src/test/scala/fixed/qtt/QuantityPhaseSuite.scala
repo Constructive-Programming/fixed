@@ -78,6 +78,43 @@ class QuantityPhaseSuite extends munit.FunSuite:
     assert(branched.quantities.isDefined)
     assertEquals(branched.diagnostics, Nil)
 
+  test("Rule Q5.9.a: a false guard falls through, so its resume and the next case's are two on one path (E072)"):
+    val code = "effect Ask:\n    fn ask -> bool\nfn f() -> bool =\n    handle Ask.ask:\n        Ask.ask =>\n" +
+      "            match true:\n                _ if resume(false) => true\n                _ => resume(true)\n"
+    assertEquals(codes(code), List(DiagCode.E072))
+
+  test("Rule Q5.9.a: a resume in a guard and one in its body are two on one path (E072)"):
+    val code = "effect Ask:\n    fn ask -> bool\nfn f() -> bool =\n    handle Ask.ask:\n        Ask.ask =>\n" +
+      "            match true:\n                _ if resume(false) => resume(true)\n                _ => true\n"
+    assertEquals(codes(code), List(DiagCode.E072))
+
+  test("Rule Q5.9.a: a guard that does not resume leaves the body and the suffix mutually exclusive"):
+    val code = ask + "fn f(c: bool) -> u64 with Overflow =\n    handle Ask.ask + 1:\n        Ask.ask =>\n" +
+      "            match c:\n                true if c => resume(1)\n                _ => resume(2)\n"
+    assertEquals(codes(code), Nil)
+
+  test("Rule Q5.9.a: a guard's and a later case's uses of an outer binder are both counted, in their scopes"):
+    val data = "data S:\n    A(n: i64)\n    B\n"
+    val used = data + "fn f(s: S, x: i64) -> i64 =\n    match s:\n" +
+      "        S.A(n) if n > 0 => 0\n        _ => x\n"
+    assertEquals(unused(used), Nil, "the guard uses the case binder; the suffix uses the parameter")
+    val nUnused = data + "fn f(s: S, x: i64) -> i64 =\n    match s:\n" +
+      "        S.A(n) if true => 0\n        _ => x\n"
+    assertEquals(unused(nUnused), List(nUnused.indexOf("n) if")), "a case binder the guard does not use")
+    val xUnused = data + "fn f(s: S, x: i64) -> i64 =\n    match s:\n" +
+      "        S.A(n) if n > 0 => 0\n        _ => 1\n"
+    assertEquals(unused(xUnused), List(xUnused.indexOf("x:")), "an outer binder no case uses")
+
+  test("Rule M5.5.b with Rule Q5.9.a: an or-pattern's guard carries the suffix"):
+    val data = "data A:\n    X(t: u64)\n    Y(t: u64)\n"
+    val positive = data + "fn f(a: A, u: u64) -> u64 =\n    match a:\n" +
+      "        A.X(t) | A.Y(t) if t > 0 => 0\n        _ => u\n"
+    assertEquals(unused(positive), Nil, "the guard uses each alternative's binder; the suffix uses u")
+    val negative = ask + data + "fn f(a: A) -> u64 with Overflow =\n    handle Ask.ask + 1:\n        Ask.ask =>\n" +
+      "            match a:\n                A.X(t) | A.Y(t) if t > 0 && resume(1) == 1 => 0\n" +
+      "                _ => resume(2)\n"
+    assertEquals(codes(negative), List(DiagCode.E072), "the guard resumes and so does the suffix")
+
   test("Rules Q5.9 and Q5.10 in the resume count of Rule Q5.11: match cases join, block statements sum"):
     val head = ask +
       "data S:\n    A\n    B\nfn f(s: S) -> u64 with Overflow =\n    handle Ask.ask + 1:\n        Ask.ask =>\n"
@@ -87,6 +124,88 @@ class QuantityPhaseSuite extends munit.FunSuite:
     val inBlock = head.replace("(s: S)", "()") + "            let v = resume(1)\n            resume(v)\n"
     assertEquals(codes(inBlock), List(DiagCode.E072))
     assertEquals(codes(inBlock.replace("resume(1)", "1")), Nil)
+
+  /** `code` with a `bool` `Ask` handler whose clause body is `lines`, each at the clause's indent. */
+  private def captured(params: String = "")(lines: String*): String =
+    "effect Ask:\n    fn ask -> bool\n" + s"fn f($params) -> bool =\n    handle Ask.ask:\n        Ask.ask =>\n" +
+      lines.map("            " + _ + "\n").mkString
+
+  test("Rule Q5.11.a: a capture called twice resumes the continuation twice (E072)"):
+    val code = captured()(
+      "let r = () -> resume(true)",
+      "let x = r()",
+      "r()"
+    )
+    assert(codes(code).contains(DiagCode.E072), "the review's reproducer")
+    assert(codes(code).contains(DiagCode.W021), "x is unused; the warning does not hide the error")
+
+  test("Rule Q5.11.a: one delayed call is allowed, and so are mutually exclusive calls"):
+    assertEquals(codes(captured()("let r = () -> resume(true)", "r()")), Nil)
+    val branches =
+      "effect Ask:\n    fn ask -> bool\nfn f(c: bool) -> bool =\n    handle Ask.ask:\n        Ask.ask =>\n" +
+        "            let r = () -> resume(true)\n            if c:\n                r()\n            else:\n                r()\n"
+    assertEquals(codes(branches), Nil)
+
+  test("Rule Q5.11.a: sequential uses sum, so two calls or a call plus a direct resume are E072"):
+    assertEquals(codes(captured()("let r = () -> resume(true)", "r()", "r()")), List(DiagCode.E072))
+    assertEquals(codes(captured()("let r = () -> resume(true)", "resume(false)", "r()")), List(DiagCode.E072))
+
+  test("Rule Q5.11.a: an alias denotes the same capture, so calls through either name count"):
+    assertEquals(codes(captured()("let r = () -> resume(true)", "let s = r", "s()")), Nil)
+    assertEquals(codes(captured()("let r = () -> resume(true)", "let s = r", "r()", "s()")), List(DiagCode.E072))
+
+  test("Rule Q5.11.a: a nested closure carries the capture; one call is fine, two are E072"):
+    assertEquals(codes(captured()("let r = () -> resume(true)", "let s = () -> r()", "s()")), Nil)
+    assertEquals(
+      codes(captured()("let r = () -> resume(true)", "let s = () -> r()", "s()", "s()")),
+      List(DiagCode.E072)
+    )
+
+  test("Rule Q5.11.a: a local function that calls a capture is a capture; one call is fine, two are E072"):
+    assertEquals(codes(captured()("let r = () -> resume(true)", "fn g() -> bool = r()", "g()")), Nil)
+    assertEquals(
+      codes(captured()("let r = () -> resume(true)", "fn g() -> bool = r()", "g()", "g()")),
+      List(DiagCode.E072)
+    )
+
+  test("Rule Q5.11.a: a capture passed to a callback or stored in a value escapes (E072)"):
+    val callback = "effect Ask:\n    fn ask -> bool\nfn apply(g: () -> bool) -> bool = g()\n" +
+      "fn f() -> bool =\n    handle Ask.ask:\n        Ask.ask =>\n" +
+      "            let r = () -> resume(true)\n            apply(r)\n"
+    assertEquals(codes(callback), List(DiagCode.E072))
+    val stored = captured()("let r = () -> resume(true)", "let p = (r, 1)", "resume(true)")
+    assert(codes(stored).contains(DiagCode.E072), "a capture stored in a tuple")
+
+  test("Rule Q5.11.a with Rule Q5.9.a: a guard's capture and the next case's are two on one path"):
+    val fallThrough =
+      "effect Ask:\n    fn ask -> bool\nfn f(c: bool) -> bool =\n    handle Ask.ask:\n        Ask.ask =>\n" +
+        "            let r = () -> resume(true)\n            match c:\n" +
+        "                true if r() => true\n                _ => r()\n"
+    assertEquals(codes(fallThrough), List(DiagCode.E072))
+    val exclusive =
+      "effect Ask:\n    fn ask -> bool\nfn f(c: bool) -> bool =\n    handle Ask.ask:\n        Ask.ask =>\n" +
+        "            let r = () -> resume(true)\n            match c:\n" +
+        "                true if c => r()\n                _ => true\n"
+    assertEquals(codes(exclusive), Nil)
+
+  test("Rule Q5.11.a: a nested handler's resume is its own; an outer capture in its clause is unbounded"):
+    val own = "effect Ask:\n    fn ask -> bool\nfn f() -> bool =\n    handle Ask.ask:\n        Ask.ask =>\n" +
+      "            handle Ask.ask:\n                Ask.ask => resume(true)\n"
+    assertEquals(codes(own), Nil)
+    assertEquals(
+      codes(captured()("let r = () -> resume(true)", "handle Ask.ask:", "    Ask.ask => r()")),
+      List(DiagCode.E072)
+    )
+
+  test("Rule Q5.11.a: creating and calling an ordinary closure is not a continuation use"):
+    val plain = "effect Ask:\n    fn ask -> bool\nfn apply(g: (i64) -> i64) -> i64 = g(1)\n" +
+      "fn f() -> bool with Overflow =\n    handle Ask.ask:\n        Ask.ask =>\n" +
+      "            let g = (x: i64) -> x + 1\n            apply(g) == 2\n"
+    assertEquals(codes(plain), Nil)
+
+  test("Rule Q5.11.a: a capture created but never called uses the continuation zero times"):
+    assertEquals(codes(captured()("let r = () -> resume(true)", "true")), List(DiagCode.W021))
+    assertEquals(codes(captured()("let _ = () -> resume(true)", "true")), Nil)
 
   /** The binders the walk reports unused in `code`, run past the typer's errors, by their offset in `code`. */
   private def unusedPast(code: String): List[Int] =

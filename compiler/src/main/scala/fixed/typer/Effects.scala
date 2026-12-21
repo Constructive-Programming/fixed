@@ -1,6 +1,6 @@
 package fixed.typer
 
-import fixed.ast.Trees
+import fixed.ast.{Tree, Trees}
 import fixed.core.{EffectBound, EffectRow, SymKind, SymbolId, Type, render}
 import fixed.util.{DiagCode, Span}
 
@@ -38,20 +38,36 @@ object Effects:
 
   /** A value of function type `actual` meets `expected` (Rule E5.5.a, plan §3.2). An expected
     * function type with a `with` clause bounds the value's row; anything else lets the row pass
-    * through to the enclosing body, which must declare or handle it.
+    * through to the enclosing body, which must declare or handle it. Where it passes through an
+    * effect an enclosing `handle` handles, the value captures that handler's evidence (Rule E7.8).
     */
-  def meet(s: TyperState, span: Span, expected: Type, actual: Type): TyperState =
+  def meet(s: TyperState, span: Span, met: Type, actual: Type, value: Tree): TyperState =
     actual match
       case Type.ArrowType(_, _, fx) if fx.effects.nonEmpty =>
-        s.unifier.resolve(expected) match
+        s.unifier.resolve(met) match
           case Type.ArrowType(_, _, bound) if bound.effects.nonEmpty =>
             absorb(
               s,
               fx,
               bound
             ).checkRow(RowCheck(fx.effects.map(_ -> span), bound, "the expected function type", span, false, false))
-          case _ => perform(s, fx, span)
+          case _ => capture(perform(s, fx, span), fx, met, value, span)
       case _ => s
+
+  /** Rule E7.8: each effect of `fx` whose innermost enclosing handler is in scope is evidence the
+    * value captures. The type it met, `expected`, is kept for the `E085` hint.
+    */
+  private def capture(s: TyperState, fx: EffectRow, expected: Type, value: Tree, span: Span): TyperState =
+    val effects = expand(s, fx.effects)
+    val (handled, ambient) = effects.partition(e => s.handlerScopes.exists(_.effects.contains(e.sym)))
+    val events = handled.flatMap { e =>
+      s.handlerScopes.collectFirst {
+        case HandlerScope(h, effects) if effects.contains(e.sym) => CaptureEvent(value, e, h, expected, span)
+      }
+    }
+    val own = if s.inPrelude then Nil else ambient.map(e => AmbientCapture(value, e, expected, span))
+    if events.isEmpty && own.isEmpty then s
+    else s.copy(captures = events ++ s.captures, ambientCaptures = own ++ s.ambientCaptures)
 
   /** A row variable (§8.1): an entry whose symbol is a type variable, its argument the variable
     * itself (rigid inside its own signature's body) or the unification variable instantiating it.
@@ -67,7 +83,15 @@ object Effects:
       else
         s.unifier.resolve(e.args.head) match
           case Type.TupleType(items) => expand(s, items.map(entry(s, e.sym, _)))
-          case other                 => List(EffectBound(e.sym, List(other)))
+          case Type.UnitType         => Nil
+
+          /** A row variable a capability's `of` list or a call instantiates to one effect (`Resource of Console`). */
+          case t @ Type.TypeRef(sym, _) if s.symbols(sym).kind == SymKind.Effect => List(entry(s, e.sym, t))
+
+          /** A row variable instantiated to another rigid row variable (`Resource of E` at a function's own `E`) is that variable, in the identity its declaring row gives it (`EffectBound(E, List(E))`). */
+          case t @ Type.TypeRef(sym, Nil) if sym != e.sym && s.symbols(sym).kind == SymKind.TypeParam =>
+            List(EffectBound(sym, List(t)))
+          case other => List(EffectBound(e.sym, List(other)))
     }
 
   private def entry(s: TyperState, rowVar: SymbolId, t: Type): EffectBound =
@@ -118,13 +142,27 @@ object Effects:
   def discharge(s: TyperState, c: RowCheck): TyperState =
     val declared = expand(s, c.declared.effects)
     val performed =
-      c.performed.flatMap((e, span) => expand(s, List(e)).filter(e1 => openTail(s, List(e1)).isEmpty).map(_ -> span))
+      c.performed.flatMap((e, span) =>
+        expand(s, List(e)).flatMap(cleanup(s, _)).filter(e1 => openTail(s, List(e1)).isEmpty).map(_ -> span)
+      )
     val checked = performed.reverse.foldLeft(s) { case (si, (e, span)) =>
-      declared.iterator.flatMap(d => if d.sym == e.sym then unifyArgs(si, d, e) else None).nextOption().getOrElse {
-        si.error(DiagCode.E080, span, s"effect ${show(si, e)} is not declared by ${c.owner}")
+      ambiguous(si, declared, e, span).getOrElse {
+        declared.iterator.flatMap(d => if d.sym == e.sym then unifyArgs(si, d, e) else None).nextOption().getOrElse {
+
+          /** A `Cleanup of T` left undeclared is inferred after typing (`fixed.qtt.Ownership`); a `Cleanup of X` of a
+            * concrete `X` left unexpanded ([[Resources.cleanupRow]] gave up) is checked like any other effect.
+            */
+          if Resources.isCleanup(si.symbols, e) && abstractCleanup(si, e) then si
+          else si.error(DiagCode.E080, span, s"effect ${show(si, e)} is not declared by ${c.owner}")
+        }
       }
     }
-    val unused = if c.unused then declared.filterNot(d => performed.exists(_._1.sym == d.sym)) else Nil
+
+    /** A declared `Cleanup of T` is a requirement on callers, not an effect the body performs. */
+    val unused =
+      if c.unused then
+        declared.filterNot(d => Resources.isCleanup(s.symbols, d) || performed.exists(_._1.sym == d.sym))
+      else Nil
     val warned = unused.foldLeft(checked) { (si, d) =>
       val recorded = if isRowVar(si, d) || c.runtime then si else si.copy(unused = (c.span, d) :: si.unused)
       recorded.warn(DiagCode.W081, c.span, s"unused declared effect ${show(si, d)}")
@@ -133,6 +171,43 @@ object Effects:
     foreign.foldLeft(warned) { (si, d) =>
       si.error(DiagCode.T016, c.span, s"main performs ${show(si, d)}, which the runtime does not handle")
     }
+
+  /** Rule E6.1.b.3: a performed effect that fits several distinct instances of the declared row names none of them
+    * (`E096`), as an integer literal alone between two integer instances.
+    */
+  private def ambiguous(s: TyperState, declared: List[EffectBound], e: EffectBound, span: Span): Option[TyperState] =
+    val fits = declared.filter(d => d.sym == e.sym && unifyArgs(s, d, e).isDefined).distinct
+    val distinct = fits.combinations(2).exists {
+      case List(a, b) => unifyArgs(s, a, b).isEmpty
+      case _          => false
+    }
+    Option.when(distinct) {
+      val shown = fits.map(show(s, _))
+      s.error(
+        DiagCode.E096,
+        span,
+        s"${s.symbols(e.sym).name} matches ${shown.init.mkString(", ")} and ${shown.last}",
+        Some("write the type of an argument (`e is T`, `spec/type_system.md` Rule 5.11)")
+      )
+    }
+
+  /** A performed `Cleanup of X` as the effects cleaning up an `X` performs ([[Resources.cleanupRow]]): `Cleanup of T`
+    * for a type parameter `T` stays; an `X` not known yet stays as written.
+    */
+  private def cleanup(s: TyperState, e: EffectBound): List[EffectBound] =
+    if !Resources.isCleanup(s.symbols, e) then List(e)
+    else
+      e.args.map(s.unifier.resolve) match
+        case List(_: Type.TypeVar) => List(e)
+        case List(t)               => Resources.cleanupRow(s.symbols, t, s.unifier.resolve)
+        case _                     => List(e)
+
+  /** Whether `Cleanup of X` is about a type not known here: a type parameter or an unsolved variable. */
+  private def abstractCleanup(s: TyperState, e: EffectBound): Boolean =
+    e.args.map(s.unifier.resolve) match
+      case List(_: Type.TypeVar)                                                => true
+      case List(Type.TypeRef(p, Nil)) if s.symbols(p).kind == SymKind.TypeParam => true
+      case _                                                                    => false
 
   private def unifyArgs(s: TyperState, d: EffectBound, e: EffectBound): Option[TyperState] =
     s.tryUnify(Type.TupleType(d.args), Type.TupleType(e.args))
@@ -143,7 +218,7 @@ object Effects:
     */
   private def mainMayLeave(s: TyperState, effect: SymbolId): Boolean =
     s.symbols.stdIo(s.symbols(effect).name).contains(effect) ||
-      List("Diverge", "Overflow", "DivideByZero").exists(s.symbols.prelude.get(_).contains(effect))
+      List("Diverge", "Overflow", "DivideByZero", "Decode").exists(s.symbols.prelude.get(_).contains(effect))
 
   def show(s: TyperState, e: EffectBound): String = s.symbols.render(s.unifier.zonk(asType(s, e)))
 
@@ -151,16 +226,39 @@ object Effects:
   private def asType(s: TyperState, e: EffectBound): Type =
     if isRowVar(s, e) then e.args.head else Type.TypeRef(e.sym, e.args)
 
-  /** A second clause of one operation of one effect is unreachable: `warning[W092]`, the first one
-    * wins (`spec/effects.md` §5.3). ponytail: the key is the effect, not its instance, since clauses
-    * cannot pick an instance yet (Rule E6.1.a, not built); add the instance with that rule.
+  /** What a handler clause handles: an operation of `effect`, at the instance `instance` when the clause picked one of
+    * several (Rule E6.1.a), else at every instance of the effect the subject performs. `failed`: the clause fits several
+    * instances or none, which is reported; it then handles every instance, and is no duplicate (`W092`).
+    */
+  final case class Handled(effect: SymbolId, instance: Option[List[Type]], op: String, failed: Boolean = false):
+    def key: (SymbolId, Option[List[Type]]) = (effect, instance)
+
+  /** The instances of `effect` among `performed`, solved, when two of them do not unify (Rule E4.2: the subject performs
+    * distinct effects); else none, and a clause handles every instance as one.
+    */
+  def instances(s: TyperState, effect: SymbolId, performed: List[(EffectBound, Span)]): List[List[Type]] =
+    val all = performed.collect { case (e, _) if e.sym == effect => e.args.map(s.unifier.zonk) }.distinct
+    val distinct = all.combinations(2).exists {
+      case List(a, b) => s.tryUnify(Type.TupleType(a), Type.TupleType(b)).isEmpty
+      case _          => false
+    }
+    if distinct then all else Nil
+
+  /** Whether a clause that handles `h` takes the performed effect `e` out of the subject's row. */
+  def handles(s: TyperState, h: Handled, e: EffectBound): Boolean =
+    h.effect == e.sym && h.instance.forall(_ == e.args.map(s.unifier.zonk))
+
+  /** A second clause of one operation of one effect instance is unreachable: `warning[W092]`, the
+    * first one wins (`spec/effects.md` §5.3). Clauses that pick different instances (Rule E6.1.a)
+    * are not duplicates.
     */
   def unreachableClauses(
       s: TyperState,
-      clauses: List[(Trees.OperationClause, Option[(SymbolId, String)])]
+      clauses: List[(Trees.OperationClause, Option[Handled])]
   ): TyperState =
-    clauses.foldLeft((s, Set.empty[(SymbolId, String)])) {
-      case ((si, seen), (c, Some(key))) if seen(key) =>
+    clauses.foldLeft((s, Set.empty[Handled])) {
+      case ((si, seen), (_, Some(key))) if key.failed => (si, seen)
+      case ((si, seen), (c, Some(key))) if seen(key)  =>
         val warned =
           si.warn(DiagCode.W092, c.span, s"unreachable handler clause: an earlier clause handles ${c.effect}.${c.op}")
         (warned, seen)
@@ -170,12 +268,15 @@ object Effects:
   /** Rule E5.3: a handler names an effect only by covering every one of its operations (`E093`), with the clause heads
     * of the missing operations, their parameters named as declared, to paste (Rule M6.4.c).
     */
-  def coverage(s: TyperState, clauses: List[(SymbolId, String)], span: Span): TyperState =
-    val missing = clauses.map(_._1).distinct.flatMap { effect =>
-      s.symbols.membersOf(effect).filter(op => op.kind == SymKind.Operation && !clauses.contains(effect -> op.name))
+  def coverage(s: TyperState, clauses: List[Handled], span: Span): TyperState =
+    val missing = clauses.map(_.key).distinct.flatMap { case key @ (effect, instance) =>
+      s.symbols.membersOf(effect).filter(op =>
+        op.kind == SymKind.Operation && !clauses.exists(h => h.key == key && h.op == op.name)
+      )
         .map { op =>
           val params = s.symbols.membersOf(op.id).filter(_.kind == SymKind.ValueParam).map(_.name).mkString(", ")
-          (s"${s.symbols(effect).name}.${op.name}", s"${s.symbols(effect).name}.${op.name}($params) => ...")
+          val of = instance.fold("")(i => s" (instance ${show(s, EffectBound(effect, i))})")
+          (s"${s.symbols(effect).name}.${op.name}$of", s"${s.symbols(effect).name}.${op.name}($params) => ...")
         }
     }
     if missing.isEmpty then s

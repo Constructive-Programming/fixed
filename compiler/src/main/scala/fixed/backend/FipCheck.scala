@@ -73,7 +73,7 @@ object FipCheck:
 
   private def violations(a: Analysed, fn: String, level: Trees.Fip): List[Diagnostic] =
     val byName = a.fns.map(f => f.name -> f).toMap
-    val reached = Core.reach(Set(fn), byName)
+    val reached = Core.reach(Set(fn), byName).filterNot(DiagnosticRuntime.isPrinter)
     val named = (v: String) => a.described(v).getOrElse(s"`$v`")
     val fnName = (f: String) => s"`${a.shown(f)}`"
     def error(item: String, at: Span, why: String) = broken(a, fn, at, s"$item: $why")
@@ -198,7 +198,11 @@ object FipCheck:
   ): List[Diagnostic] =
     val byName = fns.map(f => f.name -> f).toMap
     a.fips.keys.toList.sorted.flatMap(fip =>
-      check(fip, byName, Core.reach(Set(fip), byName).toList.sorted.flatMap(byName.get))
+      check(
+        fip,
+        byName,
+        Core.reach(Set(fip), byName).filterNot(DiagnosticRuntime.isPrinter).toList.sorted.flatMap(byName.get)
+      )
     )
       .distinct
 
@@ -322,4 +326,5 @@ object FipCheck:
   private[backend] val compilerMade = Set("t", "f", "copy", "cell", "case", "res", "r", "y", "env", "s")
 
   /** A derived loop: its recursion is structural, and its step's scratch resets per step. */
-  private def loop(f: String): Boolean = Seq(".fold[", ".unfold[", ".foldLeft[", ".map[").exists(f.contains)
+  private def loop(f: String): Boolean =
+    Seq(".fold[", ".unfold[", ".unfoldN[", ".foldLeft[", ".map[").exists(f.contains)

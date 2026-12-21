@@ -1,6 +1,7 @@
 package fixed.backend
 
 import fixed.CompilationUnit
+import fixed.core.SymbolId
 import fixed.util.Diagnostic
 
 /** A call site's request for a clone (Rule CM5.4): the function holding the site, the baseline
@@ -36,9 +37,10 @@ object Specialise:
       fusion: Boolean = true,
       scalar: Boolean = true,
       roots: List[String] = Nil,
-      checking: Boolean = false
+      checking: Boolean = false,
+      overrides: Map[List[SymbolId], SymbolId] = Map.empty
   ): Either[List[Diagnostic], Result] =
-    rounds(budget, Lower(unit, _, fusion, scalar, roots, checking))
+    rounds(budget, Lower(unit, _, fusion, scalar, roots, checking, overrides))
 
   /** The rounds, from no key chosen to the first that chooses nothing new, each lowered by
     * `lowering` with the keys chosen so far.

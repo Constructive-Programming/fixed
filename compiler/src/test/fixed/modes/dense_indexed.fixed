@@ -1,0 +1,23 @@
+use std.io.Console
+
+cap NonEmpty of (A, I is DenseIndex) extends Sized of (A, I):
+    prop nonEmpty: forall (c: Self) -> c.size() > 0
+
+cap SortedIndexed of (A is Ord, I is DenseIndex) extends Indexed of (I, A):
+    prop sorted: forall (c: Self, i: I, j: I) ->
+        i < j implies c.get(i).fold((x) -> c.get(j).fold((y) -> x <= y, () -> true), () -> true)
+
+cap SortedNonEmpty of (A is Ord, I is DenseIndex) extends SortedIndexed of (A, I) + NonEmpty of (A, I) + DenseIndexed of (A, I)
+
+fn median(collection: C is SortedNonEmpty of (N is Ord, I is DenseIndex)) -> N with Arithmetic =
+    let mid = collection.size() / 2
+    collection.get(mid).fold((v) -> v, () -> unreachable)
+
+data One:
+    One(value: u64)
+
+One satisfies SortedNonEmpty of (u64, i32):
+    fn size = 1
+    fn get(key: i32) = if key == 0: Optional.some(self.value) else: Optional.none
+
+fn main() -> () with Console + Arithmetic = Console.printLine(median(One.One(42)).show())

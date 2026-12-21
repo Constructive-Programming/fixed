@@ -43,30 +43,34 @@ final case class Count(eps0: BigInt, omegaN: BigInt, omega: BigInt, finite: BigI
 
   /** Exponentiation over the tier table (`Rule RP4.1.b`): `x^0 = 1`, `x^1 = x`, `0^x = 0`,
     * `1^x = 1`, an infinite base to an infinite exponent is `ε₀`, and a finite base above one to an
-    * infinite exponent is `ω`. A finite power is multiplied out by repeated squaring, so a mixed sum
-    * is never replaced by its highest tier.
+    * infinite exponent is `ω`. A finite power is multiplied out by repeated squaring while every
+    * coefficient stays within [[Count.maxExactBits]].
     */
   def pow(exp: Count): Count =
-    if exp == Count.Zero then Count.One
-    else if exp == Count.One then this
-    else if this == Count.Zero then Count.Zero
-    else if this == Count.One then Count.One
+    tryPow(exp).getOrElse(if eps0 > 0 then Count.Eps0 else Count.OmegaN)
+
+  /** Exact exponentiation in the carrier (`Rule RP4.1.b`), returning `None` when a mixed or
+    * infinite count raised to a huge finite exponent would overflow [[Count.maxExactBits]].
+    */
+  def tryPow(exp: Count): Option[Count] =
+    if exp == Count.Zero then Some(Count.One)
+    else if exp == Count.One then Some(this)
+    else if this == Count.Zero then Some(Count.Zero)
+    else if this == Count.One then Some(Count.One)
     else
       exp.asFinite match
         case Some(k) => finitePower(k)
-        case None    => if isFinite then Count.Omega else Count.Eps0
+        case None    => Some(if isFinite then Count.Omega else Count.Eps0)
 
-  private def finitePower(k: BigInt): Count =
+  private def finitePower(k: BigInt): Option[Count] =
     if isFinite then
-      if finite == 0 then Count.Zero
-      else if finite == 1 then Count.One
-      else exactPower(finite, k, BigInt(1)).fold(Count.Omega)(Count.finite)
-    else
-      @tailrec
-      def loop(base: Count, e: BigInt, acc: Count): Count =
-        if e == 0 then acc
-        else loop(base * base, e >> 1, if e.testBit(0) then acc * base else acc)
-      loop(this, k, Count.One)
+      if finite == 0 then Some(Count.Zero)
+      else if finite == 1 then Some(Count.One)
+      else Some(exactPower(finite, k, BigInt(1)).fold(Count.Omega)(Count.finite))
+    else if this == Count.Omega then Some(Count.OmegaN)
+    else if this == Count.OmegaN then Some(Count.OmegaN)
+    else if this == Count.Eps0 then Some(Count.Eps0)
+    else exactCountPower(this, k, Count.One)
 
   /** `base^exponent` exactly while its bit length stays within [[Count.maxExactBits]], else `None`.
     * Repeated squaring abandons the value as soon as an intermediate passes the cap: the remaining
@@ -75,11 +79,21 @@ final case class Count(eps0: BigInt, omegaN: BigInt, omega: BigInt, finite: BigI
   @tailrec
   private def exactPower(base: BigInt, exponent: BigInt, acc: BigInt): Option[BigInt] =
     if exponent == 0 then Some(acc)
-    else if base.bitLength > Count.maxExactBits || acc.bitLength > Count.maxExactBits then None
+    else if exponent >= Count.maxExactBits || base.bitLength > Count.maxExactBits || acc.bitLength > Count.maxExactBits
+    then None
     else if exponent == 1 then
       val product = acc * base
       Option.when(product.bitLength <= Count.maxExactBits)(product)
     else exactPower(base * base, exponent >> 1, if exponent.testBit(0) then acc * base else acc)
+
+  @tailrec
+  private def exactCountPower(base: Count, exponent: BigInt, acc: Count): Option[Count] =
+    if exponent == 0 then Some(acc)
+    else if exponent >= Count.maxExactBits + 2 || !Count.fitsExact(base) || !Count.fitsExact(acc) then None
+    else if exponent == 1 then
+      val product = acc * base
+      Option.when(Count.fitsExact(product))(product)
+    else exactCountPower(base * base, exponent >> 1, if exponent.testBit(0) then acc * base else acc)
 
   /** Descending tier order, omitting zero terms and a coefficient of one (`Rule RP4.1.a.2`); a
     * finite count prints as its decimal value.
@@ -100,7 +114,11 @@ object Count:
     * least tier above every finite count, because the report is a structural scale and cannot print
     * a number no reviewer can read.
     */
-  private val maxExactBits: Int = 200000
+  private[fixed] val maxExactBits: Int = 200000
+
+  private[core] def fitsExact(c: Count): Boolean =
+    c.eps0.bitLength <= maxExactBits && c.omegaN.bitLength <= maxExactBits &&
+      c.omega.bitLength <= maxExactBits && c.finite.bitLength <= maxExactBits
 
   val Zero: Count = Count(0, 0, 0, 0)
   val One: Count = Count(0, 0, 0, 1)
@@ -127,18 +145,18 @@ object Cardinality:
       case Type.TypeRef(sym, args)  => refCount(symbols, sym, args)
       case _                        => None
 
-  private def primitive(name: String): Option[Count] =
+  private[fixed] def primitive(name: String): Option[Count] =
     name match
-      case "bool"        => Some(Count.finite(2))
-      case "u8" | "i8"   => Some(Count.finite(256))
-      case "u16" | "i16" => Some(Count.finite(65536))
-      case "u32" | "i32" => Some(Count.finite(BigInt(1) << 32))
-      case "u64" | "i64" => Some(Count.finite(BigInt(1) << 64))
-      case "char"        => Some(Count.finite(1112064))
-      case "f32"         => Some(Count.finite(BigInt(1) << 32))
-      case "f64"         => Some(Count.finite(BigInt(1) << 64))
-      case "String"      => Some(Count.Omega)
-      case _             => None
+      case "bool"                                   => Some(Count.finite(2))
+      case "u8" | "i8"                              => Some(Count.finite(256))
+      case "u16" | "i16"                            => Some(Count.finite(65536))
+      case "u32" | "i32"                            => Some(Count.finite(BigInt(1) << 32))
+      case "u64" | "i64"                            => Some(Count.finite(BigInt(1) << 64))
+      case "char"                                   => Some(Count.finite(1112064))
+      case "f32"                                    => Some(Count.finite(BigInt(1) << 32))
+      case "f64"                                    => Some(Count.finite(BigInt(1) << 64))
+      case "String" | "Bytes" | "SuppressedFailure" => Some(Count.Omega)
+      case _                                        => None
 
   private def foldCounts(counts: List[Option[Count]], seed: Count)(combine: (Count, Count) => Count): Option[Count] =
     counts.foldLeft(Option(seed)) { (acc, count) =>
@@ -161,7 +179,9 @@ object Cardinality:
         outcomes <- outcomeSum(symbols, fx.effects)
       yield
         val raised = (result + outcomes).pow(domain)
-        if fx.effects.exists(e => resumable(symbols, e)) then raised * Count.Eps0 else raised
+        if fx.effects.exists(e => resumable(symbols, e)) then
+          if raised.isFinite then raised * Count.Eps0 else Count.Eps0
+        else raised
 
   private def outcomeSum(symbols: SymbolTable, row: List[EffectBound]): Option[Count] =
     row.foldLeft(Option(Count.Zero)) { (acc, effect) =>
@@ -176,10 +196,10 @@ object Cardinality:
   /** An effect with an operation that returns is resumable, and contributes `ε₀` rather than an
     * outcome; an effect with no operation (or only operations returning `!`) aborts.
     */
-  private def operationsOf(symbols: SymbolTable, effect: EffectBound): List[Denotation] =
+  private[fixed] def operationsOf(symbols: SymbolTable, effect: EffectBound): List[Denotation] =
     symbols.membersOf(effect.sym).filter(_.kind == SymKind.Operation).toList
 
-  private def resumable(symbols: SymbolTable, effect: EffectBound): Boolean =
+  private[fixed] def resumable(symbols: SymbolTable, effect: EffectBound): Boolean =
     operationsOf(symbols, effect).exists(op => !returnsNever(op.info))
 
   private def returnsNever(info: Type): Boolean =
@@ -194,15 +214,21 @@ object Cardinality:
       val sigma = symbols.typeParamsOf(effect.sym).zip(effect.args).toMap
       sum(operations.map(op => product(operands(substitute(op.info, sigma)).map(ofType(symbols, _)))))
 
-  private def operands(info: Type): List[Type] =
+  private[fixed] def operands(info: Type): List[Type] =
     info match
       case Type.ArrowType(Type.TupleType(elems), _, _) => elems
       case Type.ArrowType(other, _, _)                 => List(other)
       case _                                           => Nil
 
+  private[fixed] def isInfinitePrelude(symbols: SymbolTable, sym: SymbolId): Boolean =
+    List("String", "Bytes", "SuppressedFailure").exists(symbols.prelude.get(_).contains(sym))
+
+  private[fixed] def typeSubst(symbols: SymbolTable, sym: SymbolId, args: List[Type]): Map[SymbolId, Type] =
+    symbols.typeParamsOf(sym).zip(args).toMap
+
   private def refCount(symbols: SymbolTable, sym: SymbolId, args: List[Type]): Option[Count] =
     val denotation = symbols(sym)
-    if symbols.prelude.get("String").contains(sym) then Some(Count.Omega)
+    if isInfinitePrelude(symbols, sym) then Some(Count.Omega)
     else
       denotation.kind match
         case SymKind.Data      => countData(symbols, sym, args)
@@ -214,7 +240,7 @@ object Cardinality:
 
   private def countData(symbols: SymbolTable, sym: SymbolId, args: List[Type]): Option[Count] =
     val variants = symbols.variantsOf(sym).toList
-    val sigma = symbols.typeParamsOf(sym).zip(args).toMap
+    val sigma = typeSubst(symbols, sym, args)
     if variants.isEmpty then Some(Count.Zero)
     else
       val cycle = recursiveCycle(symbols, sym)
@@ -228,7 +254,7 @@ object Cardinality:
   ): Option[Count] =
     sum(variants.map(variant => fieldsCount(symbols, variant, sigma)))
 
-  private def fieldTypes(symbols: SymbolTable, variant: Denotation, sigma: Map[SymbolId, Type]): List[Type] =
+  private[fixed] def fieldTypes(symbols: SymbolTable, variant: Denotation, sigma: Map[SymbolId, Type]): List[Type] =
     symbols.fieldsOf(variant.id).map(field => substitute(field.info, sigma)).toList
 
   private def fieldsCount(symbols: SymbolTable, variant: Denotation, sigma: Map[SymbolId, Type]): Option[Count] =
@@ -277,7 +303,7 @@ object Cardinality:
         case Type.ArrowType(_, _, _)                     => Some(Count.Eps0)
         case _                                           => Some(Count.One)
 
-  private def mentionsCycle(symbols: SymbolTable, t: Type, cycle: Set[SymbolId]): Boolean =
+  private[fixed] def mentionsCycle(symbols: SymbolTable, t: Type, cycle: Set[SymbolId]): Boolean =
     dataRefs(symbols, t).exists(cycle.contains)
 
   /** The data types `t` names, at any depth. */
@@ -287,7 +313,7 @@ object Cardinality:
         (if symbols(sym).kind == SymKind.Data then List(sym) else Nil) ::: args.flatMap(dataRefs(symbols, _))
       case other => other.children.flatMap(dataRefs(symbols, _))
 
-  private def recursiveCycle(symbols: SymbolTable, sym: SymbolId): Set[SymbolId] =
+  private[fixed] def recursiveCycle(symbols: SymbolTable, sym: SymbolId): Set[SymbolId] =
     reachableData(symbols, sym).filter(s => reachesThrough(symbols, s, sym))
 
   private def reachableData(symbols: SymbolTable, start: SymbolId): Set[SymbolId] =

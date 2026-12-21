@@ -271,7 +271,7 @@ object Rc:
         case Rhs.Prim(_, as)                       => counted(as)
         case Rhs.Call(f, as, false)                => args(f, as)._1
         case Rhs.Call(Accessors.openGet, as, true) => counted(as.drop(1))
-        case Rhs.Call(_, as, true)                 => counted(as)
+        case Rhs.Call(f, as, true)                 => if DiagnosticRuntime.isRuntime(f) then Nil else counted(as)
         case Rhs.Con(_, fs)                        => counted(fs)
         case Rhs.Closure(_, cs, _)                 => counted(cs)
         case Rhs.CallClosure(c, as, _)             => counted(c :: as)
@@ -282,16 +282,18 @@ object Rc:
         case Rhs.Fill(_, v)                        => counted(List(v))
         case Rhs.If(c, t, f)                       => (counted(List(c)).toSet ++ free(t) ++ free(f)).toList
         case Rhs.Switch(s, cases) => (counted(List(s)).toSet ++ cases.flatMap((_, c) => free(c))).toList
+        case _: Rhs.Panic         => Nil
 
     /** Counted variables `rhs` only borrows. */
     private def reads(rhs: Rhs): Set[Var] =
       rhs match
-        case Rhs.Field(o, _)                           => tracked(o).toSet
-        case Rhs.Call(Accessors.openGet, o :: _, true) => tracked(o).toSet
-        case Rhs.Hole(c, _)                            => tracked(c).toSet
-        case Rhs.Call(f, as, false)                    => args(f, as)._2.toSet
-        case Rhs.Catch(f, as)                          => args(f, as)._2.toSet
-        case _                                         => Set.empty
+        case Rhs.Field(o, _)                                         => tracked(o).toSet
+        case Rhs.Call(Accessors.openGet, o :: _, true)               => tracked(o).toSet
+        case Rhs.Call(f, as, true) if DiagnosticRuntime.isRuntime(f) => counted(as).toSet
+        case Rhs.Hole(c, _)                                          => tracked(c).toSet
+        case Rhs.Call(f, as, false)                                  => args(f, as)._2.toSet
+        case Rhs.Catch(f, as)                                        => args(f, as)._2.toSet
+        case _                                                       => Set.empty
 
     private def free(e: Expr): Set[Var] =
       e match

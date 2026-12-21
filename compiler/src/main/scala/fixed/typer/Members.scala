@@ -479,9 +479,11 @@ object Members:
         }
       case SymKind.Data =>
         s.symbols.variantsOf(owner).find(_.name == name) match
-          case Some(v)                  => Some(construct(s, owner, v.id, layer))
-          case None if name == "unfold" => Some(derivedUnfold(s, owner))
-          case None                     => staticCandidates(s, owner, name).headOption.map(_())
+          case Some(v) => Some(construct(s, owner, v.id, layer))
+          case None if name == "fromUtf8" && s.symbols.prelude.get("String").contains(owner) => Some(stringFromUtf8(s))
+          case None if name == "unfold"  => Some(derivedUnfold(s, owner))
+          case None if name == "unfoldN" => Some(derivedUnfold(s, owner, bounded = true))
+          case None                      => staticCandidates(s, owner, name).headOption.map(_())
       case _ => staticCandidates(s, owner, name).headOption.map(_())
 
   /** The capability members `name` answers to as a static member of `owner`: through a data type's
@@ -490,7 +492,8 @@ object Members:
     */
   def staticCandidates(s: TyperState, owner: SymbolId, name: String): List[Candidate] =
     s.symbols(owner).kind match
-      case SymKind.Data if !s.symbols.variantsOf(owner).exists(_.name == name) && name != "unfold" =>
+      case SymKind.Data
+          if !s.symbols.variantsOf(owner).exists(_.name == name) && name != "unfold" && name != "unfoldN" =>
         val (s1, args) = freshArgs(s, owner)
         val self = Type.TypeRef(owner, args)
         capMember(s1, s1.symbols.satisfactionsOf(self), self, name, SymKind.StaticMethod)
@@ -536,12 +539,23 @@ object Members:
     val (s2, fields) = fieldTypes(s1, data, args, variant, declared)
     (s2, if fields.isEmpty then result else Type.ArrowType(Type.TupleType(fields), result, EffectRow.empty))
 
-  /** `unfold(seed: S, step: S -> layer of D over S) -> D`, derived from the variants (an anamorphism). */
-  private def derivedUnfold(s: TyperState, data: SymbolId): (TyperState, Type) =
+  /** Rule S3.7.a: `String.fromUtf8(bytes: Bytes) -> String with Decode`. */
+  private def stringFromUtf8(s: TyperState): (TyperState, Type) =
+    val bytes = Type.TypeRef(s.symbols.prelude("Bytes"), Nil)
+    val string = Type.TypeRef(s.symbols.prelude("String"), Nil)
+    val decode = EffectRow(List(EffectBound(s.symbols.prelude("Decode"), Nil)))
+    (s, Type.ArrowType(Type.TupleType(List(bytes)), string, decode))
+
+  /** `unfold(seed: S, step: S -> layer of D over S) -> D`, or with `bounded` (Rule 7.4.i.1)
+    * `unfoldN(limit: u64, seed: S, step: S -> layer of D over S, end: D) -> D`.
+    */
+  private def derivedUnfold(s: TyperState, data: SymbolId, bounded: Boolean = false): (TyperState, Type) =
     val (withParams, params) = freshArgs(s, data)
     val (done, seed) = withParams.fresh
+    val target = Type.TypeRef(data, params)
     val step = Type.ArrowType(Type.TupleType(List(seed)), Type.Layer(data, params, seed), EffectRow.empty)
-    (done, Type.ArrowType(Type.TupleType(List(seed, step)), Type.TypeRef(data, params), EffectRow.empty))
+    val args = if bounded then List(Type.PrimType("u64"), seed, step, target) else List(seed, step)
+    (done, Type.ArrowType(Type.TupleType(args), target, EffectRow.empty))
 
   /** An effect operation's signature, instantiated. Its row also names the effect itself, with the
     * fresh `of` arguments, so calling the operation performs the effect (`spec/effects.md` §3.2).

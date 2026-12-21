@@ -39,7 +39,7 @@ After M10, every binding and every function of a checked unit has the record of
   destinations that would place values there are Phase 4 region lowering. The backend still
   allocates every boxed value on the heap.
 - **Forking.** Fork sites are recorded (Rule Q5.13.d); no lane runs in parallel before Phase 4.
-- **Linear effects** (Rule Q7.4). Contingent on OQ-Q5.
+- **Linear effects** (Rule Q7.4). Tail resumption is checked independently of clause invocation counts (`LinearCheck`/`E083`, item 51).
 - **Separate compilation.** Signature facts live in the unit, not in an interface file.
 
 ## 3. Design

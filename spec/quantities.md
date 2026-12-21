@@ -1,8 +1,12 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.9
+**Status:** Draft v0.6.11
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
-**Last revised:** 2026-11-25
+**Last revised:** 2026-12-21
+
+**Changes from v0.6.10.** Rule Q7.6.b assigns suppressed payloads to the receiving clause’s cleanup scope and permits borrowed inspection.
+
+**Changes from v0.6.9.** Rule Q7.6.a (item 52): an abortive operation takes its payload, and the clause that catches it owns it: cleaned where the clause ends unless moved, moved once (`E072`), its release effects declared around the clause (`E080`).
 
 **Changes from v0.6.8.** Rule Q9.3, **Copying**: a `fip fn` has no shared entry that copies (the owner's ruling on question 70-1, item 71); a call that cannot give it a shared argument exclusively is refused.
 
@@ -107,7 +111,7 @@ The rest of this section describes the **quantity** analysis. Quantity inference
 | Lowering to Core | Erased bindings (quantity 0) excluded; closure call counts (Rule Q5.7) |
 | Demand inference on Core (§4.1) | Occurrence counts; the demands, not the quantities, then drive representation selection, reuse and `dup` / `drop` placement (`spec/memory_management.md` §9) |
 
-State of the implementation: neither consumer reads quantities yet (lowering reads none; erasure, borrowing and reuse follow demands, §4.1). Only `W021` (0 against non-zero), `E072` (Rule Q5.11) and the memory report's handler kinds are read, so whether a binding is 1 or ω (Rules Q5.9, Q5.10, §10.1) is read by nothing: `docs/plans/phase-3.4-qtt.md` §3.1.
+The quantity phase reports `W021`, `E072` and `E083` and records handler kinds for the memory report. Lowering reads the verification result for each clause to select direct-style calls (Rule PR9.2). Erasure, borrowing and reuse still follow demands (§4.1). See `docs/plans/phase-3.4-qtt.md` §3.1 and implementation-plan item 51.
 
 The pass is **bidirectional**: the typer carries an *expected quantity* (a prototype) down the tree, and synthesises an *actual quantity* up. A binding's quantity is the actual quantity at the point of declaration. Mismatches between expected and actual yield typed errors per §6.1 and, for declared obligations, §7.1.
 
@@ -158,7 +162,7 @@ let y = x + 1          // x used once → contributes 1
 y * 2                  // y used once → y has quantity 1
 ```
 
-If `x` is used 0 times: quantity 0, with a "dead binding" warning unless the name begins with `_`.
+If `x` is used 0 times: quantity 0, with a "dead binding" warning unless the name begins with `_`. A `consume` parameter (Rule Q7.6) that the body never uses gets no warning: disposing of it is its purpose.
 
 ### 5.2 Function parameters (Rule Q5.2)
 
@@ -223,7 +227,7 @@ For match cases specifically: a binding's quantity within the case body follows 
 
 ### 5.9 Branching: `if`, `match`, `handle` (Rule Q5.9)
 
-For an expression with **mutually exclusive branches** — `if c: A else: B`, or `match e: pat1 => a1 | pat2 => a2 | …`, or handler clauses in a `handle` — a free binding's contribution is the **join** (`⊔`, §3.3) over all branches, *not* the sum.
+For an expression with **mutually exclusive branches** — `if c: A else: B`, or `match e: pat1 => a1 | pat2 => a2 | …` (unguarded cases; Rule Q5.9.a for a guard that fails), or handler clauses in a `handle` — a free binding's contribution is the **join** (`⊔`, §3.3) over all branches, *not* the sum.
 
 ```fixed
 fn f(x: i64, c: bool) -> i64 with Overflow =
@@ -235,6 +239,18 @@ fn f(x: i64, c: bool) -> i64 with Overflow =
 ```
 
 Rationale: at runtime exactly one branch executes, so the worst-case usage across branches is the safe over-approximation. Using `+` would over-count.
+
+**Rule Q5.9.a (a false guard falls through).** A guarded `match` case is not exclusive with the cases after it. When its pattern matches but the guard is false, control runs the next case (Rule M5.6.c of `spec/pattern_matching.md`). Count the cases from the last to the first, writing `U` for what the cases after the current one use. The scrutinee is counted once. A miss runs `U` alone. A hit evaluates the guard and then, if the guard is true, the body; if it is false, the suffix. So a case `pat if g => b` contributes `g + (b ⊔ U)` on a hit, and the case and its suffix contribute `g + (b ⊔ U) ⊔ U`; an unguarded case contributes `b ⊔ U`, since its hit runs only the body. The guard is never counted on a miss.
+
+```fixed
+fn f(c: bool, x: i64) -> i64 with Overflow =
+    match c:
+        true if x > 0 => 0    // x used once, in the guard
+        _ => x                // the false guard falls through to this case
+// x's quantity = 1 + (0 ⊔ 1) = ω, not 1 ⊔ 0 ⊔ 1 = 1
+```
+
+The same fold counts the `resume` calls of Rule Q5.11: a guard that resumes and a case after it that resumes are two on one path, so the clause is `E072`.
 
 ### 5.10 Sequencing (Rule Q5.10)
 
@@ -250,7 +266,7 @@ fn g(x: i64) -> i64 with Overflow =
 
 ### 5.11 `resume` in handlers (Rule Q5.11)
 
-`resume(v)` inside a handler clause body is **always quantity 1** (single-shot). The clause body must contain `resume(...)` exactly zero or one time on every code path; two or more `resume` calls reachable on a single path is a compile error (`E072`, Rule Q7.1).
+`resume(v)` inside a handler clause body is **always quantity 1** (single-shot). The clause body must use the continuation exactly zero or one time on every code path, counting a direct `resume` and a call of a capturing closure alike (Rule Q5.11.a); two or more uses reachable on a single path is a compile error (`E072`, Rule Q7.1). The paths are counted by Rules Q5.9, Q5.9.a and Q5.10, so a false guard falls through to the cases after it.
 
 ```fixed
 handle action():
@@ -260,6 +276,30 @@ handle action():
     Eff.fail(e) =>
         Result.err(e)          // zero resumes → OK; clause produces a final value
 ```
+
+**Rule Q5.11.a (Continuation capture).** A closure that uses the clause's continuation captures it: a lambda whose body calls `resume`, directly or through another capture, or a local function that calls a capture. A capture is allowed only where the compiler establishes **at most one invocation** of it on every path; otherwise the clause is `E072`.
+
+- Creating a capture uses the continuation zero times. Calling it uses it once per call. Calls are counted as `resume` is: sequential calls sum (Rule Q5.10), calls in mutually exclusive branches join (Rule Q5.9), and a guarded case's false guard falls through to the cases after it (Rule Q5.9.a). Two calls on one path, or a call plus a direct `resume` on one path, are `E072`.
+- An alias (`let s = r`) denotes the same capture, so a call through either name counts.
+- A capture used in any other way — passed as an argument, returned, stored in a value, or captured by a closure that is itself used so — **escapes** the clause. Its invocation count cannot be established, so it is `E072`. A local function that calls a capture is itself a capture.
+- A `resume` inside a nested handler's clause belongs to that handler, not to the enclosing continuation. An outer capture used inside a nested clause may run once per operation the nested handler intercepts, so its use is unbounded and it is `E072`.
+
+```fixed
+handle Ask.ask:
+    Ask.ask =>
+        let r = () -> resume(true)
+        r()                    // one delayed resume → OK
+```
+
+```fixed
+handle Ask.ask:
+    Ask.ask =>
+        let r = () -> resume(true)
+        r()
+        r()                    // E072: two on one path
+```
+
+State of the implementation: the walk follows captures through `let` aliases, nested closures and local functions, and counts their calls under Rules Q5.9, Q5.9.a and Q5.10. It establishes single use only for a capture created, aliased and called in the clause body; every escape is `E072`, including a call through a known function whose parameter is used once, which the walk does not follow into.
 
 Multi-shot handlers (where `resume` may be called any number of times) are not supported in v0.4.1. Adding them would require relaxing this rule to allow `resume` at quantity ω, with corresponding changes in the runtime continuation representation. Tracked as **OQ-Q1** below.
 
@@ -334,7 +374,7 @@ Inference alone cannot be violated: a binding used twice simply has quantity ω 
 
 1. a `fip fn` parameter that the function reuses must be `exclusive` (§7.5, `spec/memory_management.md` Rule MM18.3);
 2. `resume` runs at most once on every path (Rule Q5.11, `E072`);
-3. a linear effect is performed at most once (Rule Q7.4, contingent on OQ-Q5).
+3. a declared linear operation must resume exactly once in tail position on every path through its clause (Rule Q7.4).
 
 Capturing an exclusively owned value in a closure that may run several times is not an error. The capture is downgraded to `own` (Rule Q5.7), and the value is shared from then on.
 
@@ -348,30 +388,37 @@ An exclusively owned value's memory may be **reused in place** at its last use r
 
 An exclusively owned value needs no `dup` or count-aware `drop`. Its last use moves it, and its final owner frees or reuses it without testing a count (`spec/memory_management.md` Rule PR3.5).
 
-### 7.4 Linear-effect handler clauses (Rule Q7.4) — **Proposal, contingent on OQ-Q5; resolves L6**
+### 7.4 Linear-effect handler clauses (Rule Q7.4)
 
-> **Status note.** Like `spec/effects.md` §3.5, this rule is a proposal contingent on OQ-Q5 closing in favor of effect rows participating in QTT quantity. Implementations should treat Rule Q7.4 as opt-in behind the same flag that gates §3.5.
+Track three separate quantities. A clause may be invoked repeatedly. Each invocation has its own continuation. Each captured outer binding incurs the uses of every invocation. Rule E3.5 constrains the second of these only. A path with zero resumptions joined with a path with one can have upper bound 1, so the usual single-shot upper bound cannot establish the required lower bound. Check all paths and tail position separately.
 
-A handler clause body for a `linear effect` (per `spec/effects.md` §3.5) is itself a **quantity-1 closure**. The clause runs at most once per `handle` block (Rule E3.5.c — at-most-once semantics), so the body's quantity inherits from the effect's linearity rather than defaulting to ω as a regular closure body would.
-
-Consequence: an exclusively owned outer value captured by a linear-effect clause body **stays exclusive** there, because the clause runs at most once (Rule Q5.7 with `q' = 1`). The capture's contribution to the outer scope's usage of that binding is the join of (clause-body usage) and (other-paths usage), bounded above by 1.
-
-```fixed
-let lockToken = makeToken()        // quantity 1
-handle (do: ... Lock.release):
-    Lock.release =>
-        consume(lockToken)          // captured from outer scope — OK under Rule Q7.4
-        resume(())
-// total quantity of lockToken across the handle block: 1 (consumed in the clause)
-```
-
-A non-linear clause body may run once per operation performed, so the same capture there is downgraded to `own` (Rule Q5.7): `lockToken` becomes shared and `consume` gets the shared version. This is not an error (Rule Q7.1); it costs the in-place reuse.
-
-If OQ-Q5 closes the other way (effect rows do not participate in QTT quantity), Rule Q7.4 is withdrawn and every handler clause downgrades its exclusive captures.
+Apply Rule Q5.7 to the clause as a closure. Unless an independent analysis bounds its invocations by one, assume ω for repeated use of captured bindings. In particular, two calls to `Tick.tick()` in Rule E3.5 can each reach a clause that reads the same outer value. Its linear declaration never justifies consuming that value exclusively twice. Even when invoked once, exclusivity still requires the ordinary ownership checks (Rule Q4.1.d).
 
 ### 7.5 Demanding exclusivity: `fip fn`
 
 Quantities and demands are inferred, so most programs never state one. A function that must run in place states that with the `fip fn` contract (`spec/memory_management.md` §18). The compiler then rejects the function (`error[E110]`) if inference finds an allocation on the heap, a reference-count operation or an unbounded data-stack use. Every parameter such a function reuses must be `exclusive` (Rule MM18.3), which is where Rule Q7.1.1 gets a declared obligation to check. A `fip` function has one body and no shared body; a caller holding a shared value is refused, and copies the value itself where it must keep it (§9.3). This resolves OQ-Q2.
+
+### 7.6 Resource ownership modes (Rule Q7.6)
+
+**Rule Q7.6 (Ownership of resources).** An `AffineResource` may be moved at most once. A `Resource of E` also requires a terminal cleanup attempt unless ownership transfers. An explicit `release` of a value of a type parameter whose `Resource of E` bound has a row variable in `E` infers `Cleanup of T`: the release runs through it, because a row variable takes no evidence (`spec/compilation_model.md`, cleanup evidence). These obligations follow stored fields and type arguments, including an unconstrained `T` that stores a resource. A phantom argument carries no obligation. Each parameter of a function with a body has a mode, inferred from the body: **borrow** when no path moves it (the caller keeps the obligation; no cleanup), **transfer** when every path moves it exactly once (into the result, a container, or another owner), **dispose** when it is `consume` and some path leaves it live, or when only some paths move it (the callee cleans it on the others), and **duplicate** when a path moves it twice. A value moves where it is returned, bound by `let`, stored by a constructor, tuple, list or record, passed to a transfer, dispose or duplicate parameter, passed to a `consume` parameter of an effect operation or to an abortive operation (Rule Q7.6.a), released, or dropped as a statement. A concrete owner used after it moved, or passed to a duplicate parameter, is `error[E072]`. Cleaning a disposed value of type `X` needs `Cleanup of X`, expanded structurally (Rule E8.4.b); `Cleanup of T` for the function's own type parameter is inferred, and a concrete effect of the expansion must be in the function's row or handled around the cleanup, else `error[E080]`. An owner is also cleaned when an abortive effect (Rule E3.3) leaves its scope after its acquisition and before it moves; once it moves, its receiver alone cleans it, also when the receiver aborts. So a function whose written row has an abortive operation needs the cleanup of each owner it moves, as of one it disposes: `fn forward(consume x: T) -> () with Fail of String`, which can fail before passing `x` on, infers `Cleanup of T`, while `identity` and `exchange`, which cannot abort, need none *(author's choice: for a written abortive row, decided on the row, not on where the abort is)*. Generic code can also abort with no abortive effect written, and there the place decides: an owner of the function (not a borrowed parameter) needs its cleanup when it is live where a call runs whose instantiated row has an abortive effect or a row variable of the function's own signature (`f()` of `f: () -> () with E`), or a `Cleanup of X` (written or inferred) whose expansion can abort, or where the cleanup of a type parameter, or a release with an abortive effect, runs (a cleanup of `U` may abort for some `U`). An abort of a concrete effect that a `handle` entered after the owner's acquisition catches leaves it live, so it needs nothing for that abort. `fn hold(consume x: T, f: () -> () with E) -> T with E` (`f()`, then `x`) and its wrappers infer `Cleanup of T`; `fn apply(consume x: T, f: (T) -> U with E) -> U with E = f(x)`, which moves `x` before `f` runs, a borrowed parameter, and a callback of a row without an abortive effect (`with Console`) need none. The analysis is a fixed point over the call graph, so declaration order does not change it, and the inferred `Cleanup of T` is part of an exported contract. A result is protected until delivered: when a scope (a function body, block, `match` case, lambda or branch arm) has produced its owned value and one of its own exit cleanups aborts, or a call has returned and the cleanup of a borrowed temporary argument aborts, nobody receives that value, so it is cleaned there too, once, after those cleanups; the first failure goes on, and a failure of the result's cleanup is suppressed on it. An abort cleans the owners live where it occurs last acquired first: an abort in an argument of a call or an operand of an operator that moves an earlier owner cleans a later live owner before the earlier one, and an abort in the callee leaves the moved owner to the callee, which cleans it, and then cleans the later one. A dropped value (a statement whose owned value is discarded, `let _ = e`, or a wildcard that drops an owned part) whose cleanup aborts leaves no owner behind: the owners still live there are cleaned after it, last acquired first, and its failure stays the first. For a wildcard these include the other parts of the same pattern, in a `let` or a `match` case, nested patterns included: the parts bound before it, and the parts not yet bound, other dropped parts among them, each cleaned once; a part already dropped is not cleaned again. A guard binds its case without its drops; the case taken drops them, once. A delivered result and the placeholder of a scope whose body aborted are never cleaned. Such a scope therefore needs the cleanup of its result type when its written row has an abortive operation, or when one of those cleanups can abort (the cleanup of a type parameter, or a release with an abortive effect): `fn keep(consume x: T, consume y: U) -> T = x` needs `Cleanup of U` and `Cleanup of T`. Tuple parameters and results follow the same structural rule. Clean the second component before the first, recursing into nested pairs. Include each concrete cleanup effect in the row unless handled locally (`error[E080]`). An `AffineResource` bound never removes a cleanup: a mandatory resource instantiating it is cleaned with its own release. *(Item 52, `docs/plans/resource-ownership.md`.)*
+
+**Rule Q7.6.a (Owned failure payloads).** An abortive operation (Rule E3.3) takes its payload: `Fail.fail(H.H(9))` transfers the new `H` to the failure, so the performing function has no cleanup of it and needs none of its effects. The clause that catches the failure owns the payload as a binder of the clause scope. A binder still owning it where the clause ends, normally or by an abort in the clause, is cleaned there, so the enclosing function's row (or an enclosing `handle`) provides the release effects, else `error[E080]`; a wildcard parameter (`Fail.fail(_)`) drops it at once, and a wildcard inside a destructuring parameter drops the part it skips. A move (`err.release()`, `Fail.fail(err)`, returning it, passing it to a taking parameter) hands it on once, and a second consuming use is `error[E072]`. A clause that moves it under an abortive written row needs its cleanup as any moved owner does. Linear operation clauses retain their existing borrowing rules.
+
+An explicit `return(p)` clause takes ownership of the successful subject result. Wildcards drop their parts when the pattern binds. Each named part must transfer at most once (`E072`), and the clause cleans any mandatory parts it still owns on normal or abortive exit. The enclosing row must provide the cleanup effects (`E080`). Returning a binder transfers it to the caller. A borrowed temporary result belongs to the caller until the borrowing call finishes. Without an explicit return clause the subject result passes through unchanged.
+
+**Rule Q7.6.b (Suppressed payload ownership).** Suppression transfers a payload's outstanding obligations to the compiler-managed scope of the receiving clause. The scope exists even when the payload is never inspected. The primary payload follows Rule Q7.6.a independently. Each occurrence owns its own obligations, including those in stored fields, tuples and generic containers. A reference-count drop alone cannot discharge a mandatory obligation.
+
+A matching `payload()` projection of an owned type permits only a borrow. The borrow lasts at most until the receiving clause begins exit cleanup. Pattern matching, aliases, field selection, generic calls and closure captures preserve this restriction. Repeated inspection and copying ordinary data out of a borrow are legal. Reject release, transfer, rethrow, duplication of ownership or any other consuming use of the borrow with `E072`. Reject an escaping borrow or a resource projection without proof of a live originating clause with `E085`. A snapshot can outlive that clause under Rule E3.3.a without extending a borrow.
+
+On each supported exit, end borrows and run the remaining cleanup plan, including on an abort before the first lookup. Each mandatory obligation gets one terminal attempt. An affine-only payload requires no release of its own. Preserve nested obligations and continue after failures under Rule E3.3.a. Require the cleanup effects at the receiving boundary even for an ignored list (`E080` if missing). A release body may use its satisfaction row to discharge local cleanup obligations.
+
+The current checker conservatively includes potential resource payloads from the subject’s effect row even when suppression cannot occur. It rejects a closure capturing a borrowed projection and a generic projection helper instantiated at a resource type when it cannot establish the originating clause (`E085`).
+
+Moving a field moves just that field. Siblings remain available. Once a field moves, using the whole owner or moving the field again is `error[E072]`. The current compiler also rejects leaving owned parts behind, splitting an owner differently across branches or moving a part needed by the owner's own `release`. A release body may discharge its own fields individually. For a polymorphic owner, an unsafe split makes its originating parameters duplicating, preventing resource instantiations.
+
+A reusable closure that escapes the function cannot retain a borrowed resource parameter (`error[E085]`). If the captured parameter is polymorphic, infer a duplicate mode for its source. This permits ordinary instantiations and rejects callers that supply a resource (`error[E072]`).
+
+When a named function becomes a value, check its contract at instantiation, including through aliases. Reject a duplicating parameter that may receive an owner, a borrowing parameter whose argument requires cleanup under the function-value calling convention, or an affine-only parameter receiving a mandatory resource. If the instantiation needs inferred cleanup evidence that the function type omits, report `error[E072]`. Plain instantiations remain valid.
 
 ## 8. Shared values
 
@@ -519,7 +566,7 @@ let result = x.value + x.lo                     // x.value: runtime read; x.lo: 
 - **OQ-Q4 — Quantity polymorphism.** A truly generic `id : T -> T` could be quantity-polymorphic — the parameter's quantity equals the call site's. Idris 2 has limited quantity polymorphism; Fixed has so far inferred everything. The shared baseline with exclusive clones (Rule Q9.3) gives ownership polymorphism without syntax; whether anything beyond that is needed waits for benchmark code.
 - ~~**OQ-Q7 — Version cap.**~~ Closed in v0.5. There is no version cap: exclusive versions are clones under the one size budget of `spec/compilation_model.md` Rule CM5.3, and a function larger than the budget has only its shared version. The budget's value is to be measured (OQ-CM3).
 
-- **OQ-Q5 — Effect operations and quantities.** Effect ops (e.g., `Console.printLine`) currently follow Rule Q5.2. Whether *effect rows* themselves participate in quantity (e.g., a "linear effect" that may be performed at most once) is a separate research question, related to OQ-Q1. The proposed semantics live in `spec/effects.md` §3.5 (re-opened OQ-E5 in v0.2.1) and stand non-normative pending closure of this question.
+- **OQ-Q5 — Resolved 2026-12-18.** Effect rows carry no usage quantities. The declaration constrains control flow per invocation (Rule E3.5). QTT tracks continuations, handler captures and values independently (Rule Q7.4).
 
 - **OQ-Q6 — Where associativity props live.** Fork site 3 (Rule Q5.13.a) needs `proved` or `assumed` props that an operation is associative and has an identity. `spec/stdlib.md` has no capability carrying such props today: `Numeric` declares none. Until one exists (a monoid-like capability, or props on `Numeric.add` for the integer types), only tree folds and tree unfolds fork. Even then such props hold per satisfaction, so they serve site 3 only where the satisfaction is known (code at a concrete type, or a clone), not in baseline code over `T is Numeric` (`spec/properties.md` Rule P7.8.c; author's ruling). Whether the static prover can discharge associativity for fixed-width integer arithmetic also depends on OQ-P1.
 

@@ -11,7 +11,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
 
   /** A program that prints `n` lines of its input, `member` applied to each, between brackets. */
   private def echo(member: String, n: Int) =
-    header + "fn main() -> () with Console =\n" +
+    header + "fn main() -> () with Console + Decode =\n" +
       s"    Console.printLine(\"[\".concat(Console.readLine().$member()).concat(\"]\"))\n" * n
 
   /** Standard output (bytes) and the runtime's counters of the checked test build of `source` run on `input`. */
@@ -37,24 +37,18 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       "ISO-8859-1"
     ).linesIterator.map(_.flatMap(c => if c >= 0x20 && c < 0x80 then c.toString else f"<${c.toInt}%02X>")).toList
 
-  test("trim stops at a byte that is not valid UTF-8, or at a NUL, which stays, at either end"):
+  test("trim stops at a NUL or non-whitespace Unicode code point, which stays, at either end"):
     val cases = List(
-      "<E3><80><80><FF>x<FF><E3><80><80>" -> "[<FF>x<FF>]",
-      "<80> x <80>" -> "[<80> x <80>]",
-      " x<E3><80>" -> "[x<E3><80>]",
-      "<E3><80> x" -> "[<E3><80> x]",
-      "<C0><A0>x<C0><A0>" -> "[<C0><A0>x<C0><A0>]",
-      " x<E3><80><80><80>" -> "[x<E3><80><80><80>]",
-      "<85>x<A0>" -> "[<85>x<A0>]",
-      "<ED><A0><80> <E3><80><80>" -> "[<ED><A0><80>]",
-      "x<E2><C2><85>" -> "[x<E2>]",
+      "<E3><80><80>x<E3><80><80>" -> "[x]",
+      " <E2><80><8B> x <EF><BB><BF> " -> "[<E2><80><8B> x <EF><BB><BF>]",
+      "<C2><85>x<C2><A0>" -> "[x]",
       "<00>x <00>" -> "[<00>x <00>]"
     )
     assertEquals(lines("trim", cases.map(_._1)), cases.map(_._2), "trim")
 
-  test("trimAscii takes off ASCII white space only, whatever the bytes between"):
+  test("trimAscii takes off ASCII white space only, leaving Unicode whitespace and NUL intact"):
     val cases = List(
-      " <FF> x <FF>\t" -> "[<FF> x <FF>]",
+      " x \t" -> "[x]",
       "<00> x<00>" -> "[<00> x<00>]",
       "<E3><80><80> x<C2><85>" -> "[<E3><80><80> x<C2><85>]"
     )
@@ -66,7 +60,7 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       assertEquals(allocs(" abc"), allocs("abc") + 1, member)
 
   test("a string trim returns unchanged is still the caller's, used after it and freed once"):
-    val src = header + "fn main() -> () with Console =\n    let l = Console.readLine()\n" +
+    val src = header + "fn main() -> () with Console + Decode =\n    let l = Console.readLine()\n" +
       "    Console.printLine(l.trim())\n    Console.printLine(l)\n" +
       "    Console.printLine(l.trimAscii())\n    Console.printLine(l)\n"
     assertEquals(String(run("trim_kept", src, bytes("abc\n"))._1, "ISO-8859-1"), "abc\n" * 4)
@@ -134,3 +128,176 @@ class TextSuite extends munit.FunSuite with EmitHarness:
       "fn main() -> () with Console =\n" +
       "    Console.printLine(arithmeticOrError(() -> div(1, 0)).fold((v) -> v.show(), (e) -> e.show()))\n"
     assertEquals(backendCodes("arith_result", src), List(DiagCode.B005))
+
+  /** Execute the checked test build of `source` on `input`, returning `(exitCode, stdoutBytes, stderr)`. */
+  private def execChecked(name: String, source: String, input: Array[Byte]): (Int, Array[Byte], String) =
+    val exe =
+      Backend.ship(ir(name, source, Mode.Default), dir.resolve(name), true, true).fold(d => fail(d.message), identity)
+    val (code, out, stderr) = Native.exec(Seq(exe.toAbsolutePath.toString), input, exe)
+    (code, out, String(stderr, "UTF-8"))
+
+  test("Rules S3.7 & S3.7.a: unhandled Decode at main panics with status 101 and first invalid byte offset"):
+    val src = header + "fn main() -> () with Console + Decode = Console.printLine(Console.readLine())\n"
+    val (code, out, err) = execChecked("decode_unhandled", src, bytes("<FF>\n"))
+    assertEquals(code, 101, err)
+    assertEquals(out.toList, Nil)
+    assertEquals(err, "fixed: panic: invalid UTF-8 at byte offset 0\n")
+
+    val (code2, out2, err2) = execChecked("decode_unhandled_offset", src, bytes("abc<FF>z\n"))
+    assertEquals(code2, 101, err2)
+    assertEquals(out2.toList, Nil)
+    assertEquals(err2, "fixed: panic: invalid UTF-8 at byte offset 3\n")
+
+  test("Rules S3.7 & S3.7.a: valid multilingual UTF-8 and embedded NUL are preserved without normalization"):
+    val src = header + "fn main() -> () with Console + Decode =\n" +
+      "    Console.printLine(Console.readLine())\n" * 4
+    val input = bytes("hello\n<C3><A9> <E6><97><A5><E6><9C><AC><E8><AA><9E> <F0><9F><8C><8D>\na<00>b\ne<CC><81>\n")
+    val (out, _) = run("decode_valid", src, input)
+    assertEquals(out.toList, input.toList)
+
+  test(
+    "Rule S3.7.a: String.fromUtf8 and Console.readLine report exact first invalid byte offset across all UTF-8 error classes"
+  ):
+    val cases = List(
+      "leading_ff" -> ("<FF>", 0),
+      "leading_fe" -> ("a<FE>b", 1),
+      "stray_cont" -> ("ab<80>c", 2),
+      "bad_cont_2byte" -> ("<C2>a", 0),
+      "overlong_2byte_c0" -> ("x<C0><AF>", 1),
+      "overlong_2byte_c1" -> ("x<C1><BF>", 1),
+      "overlong_3byte_e0" -> ("<E0><9F><BF>", 0),
+      "overlong_4byte_f0" -> ("<F0><8F><BF><BF>", 0),
+      "surrogate_low" -> ("<ED><A0><80>", 0),
+      "surrogate_high" -> ("hi<ED><BF><BF>", 2),
+      "out_of_range_f4" -> ("<F4><90><80><80>", 0),
+      "out_of_range_f5" -> ("<F5><80><80><80>", 0),
+      "truncated_2byte" -> ("ab<C2>", 2),
+      "truncated_3byte_1" -> ("a<E2>", 1),
+      "truncated_3byte_2" -> ("a<E2><82>", 1),
+      "truncated_4byte_2" -> ("<F0><9F>", 0),
+      "truncated_4byte_3" -> ("<F0><9F><8C>", 0),
+      "after_multibyte" -> ("<C3><A9><E2><82><AC><F0><9F><8C><8D><FF>", 9)
+    )
+    val src = header +
+      "fn readChecked() -> String with Console =\n" +
+      "    decodeOrError(() -> Console.readLine()).fold((s) -> \"ok:\".concat(s), (e) -> match e:\n" +
+      "        DecodeError.InvalidUtf8(at) => \"err:\".concat(at.show())\n" +
+      "    )\n\n" +
+      "fn main() -> () with Console =\n" +
+      "    Console.printLine(readChecked())\n" * cases.size
+    val input = bytes(cases.map(_._2._1).mkString("", "\n", "\n"))
+    val (out, _) = run("decode_error_classes", src, input)
+    val actual = String(out, "UTF-8").linesIterator.toList
+    val expected = cases.map { case (_, (_, off)) => s"err:$off" }
+    assertEquals(actual, expected)
+
+  test(
+    "Rule S3.7.a: Console.readBytes preserves raw bytes including invalid UTF-8 and NUL, with Bytes Sequencing/Eq/Ord and decodeOrNone"
+  ):
+    val src = header +
+      "fn byteAt(b: Bytes, i: u64) -> u8 with Overflow =\n" +
+      "    Nat.unfold(i, (k: u64) -> if k == 0: Nat.Zero else: Nat.Succ(k - 1))\n" +
+      "        .fold(() -> b, (cur) -> cur.tail()).head().fold((v) -> v, () -> 0)\n\n" +
+      "fn main() -> () with Console + Overflow =\n" +
+      "    let raw = Console.readBytes()\n" +
+      "    Console.printLine(raw.length().show())\n" +
+      "    Console.printLine(byteAt(raw, 0).show())\n" +
+      "    Console.printLine(byteAt(raw, 1).show())\n" +
+      "    Console.printLine(byteAt(raw, 2).show())\n" +
+      "    Console.printLine(decodeOrNone(() -> String.fromUtf8(raw)).fold((s) -> s, () -> \"none\"))\n" +
+      "    let built = Bytes.cons(65, Bytes.cons(66, Bytes.empty()))\n" +
+      "    let ok = decodeOrNone(() -> String.fromUtf8(built)).fold((s) -> s, () -> \"none\")\n" +
+      "    Console.printLine(ok)\n" +
+      "    Console.printLine((built == built).show())\n" +
+      "    Console.printLine((built < Bytes.cons(65, Bytes.cons(67, Bytes.empty()))).show())\n"
+    val (out, _) = run("decode_bytes_raw", src, bytes("<FF><00><80>\n"))
+    assertEquals(String(out, "UTF-8"), "3\n255\n0\n128\nnone\nAB\ntrue\ntrue\n")
+
+  test(
+    "Rule S3.7.a: Bytes.cons converts typed List tails, non-ASCII bytes and generic table tails; checked memory in both modes"
+  ):
+    val src = header +
+      "fn prepend(xs: is Sequencing of u8, h: u8) -> Bytes = Bytes.cons(h, xs)\n" +
+      "fn build(x: T is Sequencing of u8, h: u8, ys: List of u8) -> T = T.cons(h, ys)\n" +
+      "fn main() -> () with Console + Overflow + Decode =\n" +
+      "    let empty = Bytes.cons(65, List.Nil)\n" +
+      "    let nonEmpty = Bytes.cons(65, List.Cons(66, List.Nil))\n" +
+      "    Console.printLine(String.fromUtf8(empty))\n" +
+      "    Console.printLine(String.fromUtf8(nonEmpty))\n" +
+      "    let utf8 = Bytes.cons(195, List.Cons(169, List.Nil))\n" +
+      "    Console.printLine(String.fromUtf8(utf8))\n" +
+      "    let raw = Bytes.cons(200, List.Nil)\n" +
+      "    Console.printLine(raw.length().show())\n" +
+      "    Console.printLine(raw.head().fold((b) -> b, () -> 0).show())\n" +
+      "    Console.printLine((raw > Bytes.cons(127, List.Nil)).show())\n" +
+      "    Console.printLine((raw == Bytes.cons(200, List.Nil)).show())\n" +
+      "    let viaAnon = prepend(List.Cons(66, List.Nil), 65)\n" +
+      "    Console.printLine(String.fromUtf8(viaAnon))\n" +
+      "    let viaGeneric = build(Bytes.empty(), 65, List.Cons(66, List.Nil))\n" +
+      "    Console.printLine(String.fromUtf8(viaGeneric))\n"
+    val counts = check("bytes_cons_tails", src, "A\nAB\né\n1\n200\ntrue\ntrue\nAB\nAB\n")
+    assert(counts(Mode.Default)("allocs") > 0)
+
+  test(
+    "Rule S3.7.a: Sequencing.cons and empty select expected Bytes; direct, generic and anonymous-bound calls convert list tails"
+  ):
+    val src = header +
+      "fn make() -> Bytes = Sequencing.cons(65, List.Cons(66, List.Nil))\n" +
+      "fn empty() -> Bytes = Sequencing.empty()\n" +
+      "fn prepend(xs: is Sequencing of u8, h: u8) -> Bytes = Sequencing.cons(h, xs)\n" +
+      "fn prependBytes(xs: is Sequencing of u8, h: u8) -> Bytes = Bytes.cons(h, xs)\n" +
+      "fn generic(x: T is Sequencing of u8, h: u8, ys: List of u8) -> T = T.cons(h, ys)\n" +
+      "fn genericEmpty(x: T is Sequencing of u8) -> T = T.empty()\n" +
+      "fn main() -> () with Console + Overflow + Decode =\n" +
+      "    Console.printLine(String.fromUtf8(make()))\n" +
+      "    Console.printLine(String.fromUtf8(empty()).concat(\"!\"))\n" +
+      "    Console.printLine(String.fromUtf8(prepend(List.Cons(66, List.Nil), 65)))\n" +
+      "    Console.printLine(String.fromUtf8(prependBytes(List.Cons(66, List.Nil), 65)))\n" +
+      "    Console.printLine(String.fromUtf8(generic(Bytes.empty(), 65, List.Cons(66, List.Nil))))\n" +
+      "    Console.printLine(genericEmpty(Bytes.empty()).length().show())\n"
+    val counts = check("bytes_sequencing", src, "AB\n!\nAB\nAB\nAB\n0\n")
+    assert(counts(Mode.Default)("allocs") > 0)
+
+  test("Rule S3.7.a: Bytes head/tail/empty/length, bytewise Eq/Ord and generic tables keep unsigned order and memory"):
+    val src = header +
+      "data MySeq:\n    More(head: u8, tail: MySeq)\n    Empty\n" +
+      "MySeq satisfies Sequencing of u8:\n    More as cons\n    Empty as empty\n" +
+      "    fn length = match self:\n        MySeq.Empty => 0\n        MySeq.More(_, t) => 1 + t.length()\n" +
+      "    fn head = match self:\n        MySeq.Empty => Optional.none\n        MySeq.More(h, _) => Optional.some(h)\n" +
+      "    fn tail = match self:\n        MySeq.Empty => MySeq.Empty\n        MySeq.More(_, t) => t\n" +
+      "fn eqT(a: T is Eq, b: T) -> bool = a == b\n" +
+      "fn ltT(a: T is Ord, b: T) -> bool = a < b\n" +
+      "fn leT(a: T is Ord, b: T) -> bool = a <= b\n" +
+      "fn cmpT(a: T is Ord, b: T) -> Order = a.compare(b)\n" +
+      "fn lenT(xs: T is Sequencing of u8) -> u64 with Overflow = xs.length()\n" +
+      "fn headT(xs: T is Sequencing of u8) -> u8 with Overflow = xs.head().fold((v) -> v, () -> 0)\n" +
+      "fn tailT(xs: T is Sequencing of u8) -> T = xs.tail()\n" +
+      "fn main() -> () with Console + Overflow + Decode =\n" +
+      "    let e = Bytes.empty()\n" +
+      "    let b = Bytes.cons(195, Bytes.cons(169, Bytes.empty()))\n" +
+      "    Console.printLine(e.length().show())\n" +
+      "    Console.printLine(b.length().show())\n" +
+      "    Console.printLine(b.head().fold((x) -> x, () -> 99).show())\n" +
+      "    Console.printLine(b.tail().head().fold((x) -> x, () -> 99).show())\n" +
+      "    Console.printLine(e.head().fold((x) -> x, () -> 99).show())\n" +
+      "    Console.printLine(e.tail().length().show())\n" +
+      "    Console.printLine((Bytes.cons(128, Bytes.empty()) > Bytes.cons(127, Bytes.empty())).show())\n" +
+      "    Console.printLine((Bytes.cons(128, Bytes.empty()) < Bytes.cons(127, Bytes.empty())).show())\n" +
+      "    Console.printLine((Bytes.cons(255, Bytes.empty()) == Bytes.cons(255, Bytes.empty())).show())\n" +
+      "    Console.printLine(eqT(b, Bytes.cons(195, Bytes.cons(169, Bytes.empty()))).show())\n" +
+      "    Console.printLine(ltT(Bytes.cons(127, Bytes.empty()), Bytes.cons(128, Bytes.empty())).show())\n" +
+      "    Console.printLine(ltT(Bytes.cons(128, Bytes.empty()), Bytes.cons(127, Bytes.empty())).show())\n" +
+      "    Console.printLine(leT(b, b).show())\n" +
+      "    Console.printLine(cmpT(b, Bytes.cons(195, Bytes.cons(170, Bytes.empty()))).fold(() -> \"lt\", () -> \"eq\", () -> \"gt\"))\n" +
+      "    Console.printLine(lenT(b).show())\n" +
+      "    Console.printLine(headT(b).show())\n" +
+      "    Console.printLine(tailT(b).head().fold((x) -> x, () -> 99).show())\n" +
+      "    let custom = Bytes.cons(65, MySeq.More(66, MySeq.More(67, MySeq.Empty)))\n" +
+      "    Console.printLine(custom.length().show())\n" +
+      "    Console.printLine(custom.head().fold((x) -> x, () -> 0).show())\n" +
+      "    Console.printLine(String.fromUtf8(custom).concat(\"|\").concat(decodeOrNone(() -> String.fromUtf8(b)).fold((s) -> s, () -> \"none\")))\n"
+    check(
+      "bytes_ops_tables",
+      src,
+      "0\n2\n195\n169\n99\n0\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\nlt\n2\n195\n169\n3\n65\nABC|é\n"
+    )

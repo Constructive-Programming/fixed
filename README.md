@@ -40,7 +40,7 @@ Where Koka still has `struct`, `enum`, and named data types, Fixed pushes the la
 
 The programmer writes **capabilities** — what values can do — and the compiler decides how to lay them out in memory. Request `Sequencing + Folding`? The compiler might choose a linked list. Add `RandomAccess + Sized`? Now it *should* use a contiguous array. The capability set narrows the representation space.
 
-The choice is made late. A package is compiled once, to code that works for every representation; where a representation depends on how the rest of the program uses a type, it is chosen when the application is linked, from usage summaries, and recorded in a lock file. Nothing is recompiled when a choice changes. Declarations are private unless marked `pub`. Several satisfactions of one capability by one type may coexist (`Money satisfies Ord as ByAmount`), and `using` chooses between them (`sort(xs) using ByAmount`); an ambiguity that no `using` settles is an error where it occurs. (Specified in `spec/compilation_model.md` §8 and `spec/type_system.md` Rules 8.4 and 8.6; the link step, `pub`, `as` names for satisfactions and `using` are not built yet.)
+The choice is made late. A package is compiled once, to code that works for every representation; where a representation depends on how the rest of the program uses a type, it is chosen when the application is linked, from usage summaries, and recorded in a lock file. Nothing is recompiled when a choice changes. Declarations are private unless marked `pub`. Several satisfactions of one capability by one type may coexist (`Money satisfies Ord as ByAmount`), and `using` chooses between them (`sort(xs) using ByAmount`); an ambiguity that no `using` settles is an error where it occurs. (Specified in `spec/compilation_model.md` §8 and `spec/type_system.md` Rules 8.4 and 8.6; linking is partial, and named satisfactions and `using` remain planned.)
 
 This is the tagless final encoding applied to an entire language: programs are written against abstract interfaces, and the "interpreter" (the compiler) chooses the concrete semantics.
 
@@ -280,6 +280,61 @@ site has an [editor support page](https://fixed.constructive.dev/editors.html).
 
 ## Running the compiler
 
+### Available commands and reports
+
+The current compiler checks each input independently. Building or requesting a report takes one source file. The examples below use `sbt "run -- …"` to pass arguments to `fixed`.
+
+| Command | Standard output on success |
+|---|---|
+| `fixed <file>...` | One summary per file, including property counts |
+| `fixed compile <package-dir> -o <out-dir>` | Compile the sources listed in `fixed.json` and write a package directory. |
+| `fixed compile <file> -o <out.ll>` | Property counts. Writes LLVM IR to the output file. |
+| `fixed link <app-dir> [<dependency-dir>...] -o <out>` | Link compiled package directories into a native executable. |
+| `fixed compile <file> --explain-selection [--format json]` | Report representation choices and update the application lock. |
+| `fixed ship <file> -o <out>` | Property counts. Builds the executable or target module. |
+| `fixed compile <file> --explain-memory` | Memory and specialization report in text |
+| `fixed compile <file> --explain-memory --format json` | One JSON document containing the memory report |
+| `fixed compile <file> --explain-cardinality [--format json]` | State counts for data declarations and implementation counts for function signatures |
+| `fixed compile <file> --explain-effects` | Effect summaries in text. The file summary goes to standard error. |
+
+Diagnostics go to standard error. Check the exit code before consuming a report. Use `--format json` or `--format=json` for [property verdicts and effect summaries](docs/json-reports.md) or the memory and cardinality reports. A check emits one verdict document across all input files, including when a property fails. Failed builds, usage errors and input/output errors leave standard output empty. Selection and coverage reports are still planned.
+
+Run `fixed --help` for usage. A planned command such as `fixed falsify` exits with code 2. To check a file named `link`, pass `./link`.
+
+When a check or build reaches the prover, it updates `props.lock` beside the source. This JSON Lines file records proof results, range goals and per-file budgets. The application linker records representation choices separately in `fixed.lock`. The compiler takes the budget from `--prover-steps=N`, then the manifest’s `prover-steps` for packages, then the recorded budget, then the default of 100,000 steps. Use `--require-proved` to reject open or assumed properties.
+
+### Compiling packages
+
+Pass a directory or its `fixed.json` to `fixed compile`. The provisional v1 manifest resolves paths relative to its directory.
+
+```json
+{
+  "format": "fixed-package-manifest",
+  "version": 1,
+  "name": "math.core",
+  "sources": ["types.fixed", "ops.fixed"],
+  "ship-bodies": false
+}
+```
+
+Compile dependencies first. For example, after `fixed compile lib -o out/lib`, an application in `app/` can declare `"dependencies": {"math.core": "../out/lib"}` and import public functions with `use math.core.{get}`. Declarations are private by default. The output contains `interface.json`, LLVM code in `package.ll` when emitted, and by default a `body.json` file with Core bodies. Setting `ship-bodies` to false omits the Core file and keeps the compiled public entry points.
+
+### Linking and representation selection
+
+```sh
+fixed compile lib -o out/lib
+fixed compile app -o out/app
+fixed link out/app out/lib -o out/program --explain-selection --format json
+```
+
+List the application first, followed by its compiled dependencies. The default `fixed.lock` lives in the first input directory or beside a source input. Use `--lock <path>` to override it. Native linking uses Clang. Combining multiple modules into a single `.ll` file requires `llvm-link`.
+
+For a single source, try `fixed ship app.fixed -o app --profile profile.json --objective energy --explain-selection`. The built-in objectives are `cycles` (default), `elapsed-time`, `energy` and `average-power`. Use `--cost-fn <file.json>` for a declarative objective. The [linker tests](compiler/src/test/scala/fixed/linker/LinkerSuite.scala) include a complete example that divides total energy by elapsed time. The v1 profile, objective and lock formats are provisional.
+
+Source builds can apply the chosen representation during lowering. Compiled packages support ordinary public calls. Full representation rebinding in precompiled code, link-time type tables, release clones and source-level cost inference remain open. The compiler can analyze usage for some abstract results that it cannot lower yet. A package build reports B005 if a public LLVM definition would be missing.
+
+### Examples
+
 ```
 sbt "run -- examples/01_basics.fixed"                          # check; prints diagnostics, exit code by error class
 sbt "run -- compile examples/01_basics.fixed -o 01.ll"         # LLVM IR
@@ -287,15 +342,19 @@ sbt "run -- ship examples/01_basics.fixed -o 01"               # native executab
 sbt "run -- ship examples/01_basics.fixed -o 01.wasm --target=wasm32-wasip1" # WASI module
 sbt "run -- ship examples/01_basics.fixed -o 01.gpu --target=amdgcn --gpu-arch=gfx1151" # AMD GPU executable
 sbt "run -- compile examples/01_basics.fixed --explain-memory" # memory and clone report
+sbt "run -- compile examples/01_basics.fixed --explain-memory --format json"
+sbt "run -- compile examples/01_basics.fixed --explain-effects --format json"
+sbt "run -- compile examples/01_basics.fixed --explain-cardinality --format json"
+sbt "run -- examples/01_basics.fixed --format json"
 ```
 
 A WebAssembly target needs [wasi-sdk](https://github.com/WebAssembly/wasi-sdk): set `WASI_SDK_PATH`, or pass `--sysroot=<dir>` and `--clang=<path>`. Run the module with `wasmtime 01.wasm` or Node's `node:wasi`.
 
 A GPU target needs ROCm (`hipcc`, `llvm-link`, `llc`, `ld.lld`) and a `gfx` target; `--gpu-arch` names it (`rocminfo` supplies the first one when absent) and `--hipcc` overrides the host compiler. The program runs as one work item with a device arena and gives the output and exit status of its native build; `--stats` and checked builds are refused with `error[B004]`. See [Compilation targets](https://fixed.constructive.dev/compiler/compilation-targets.html).
 
-`--no-specialise` builds no clones beyond the mandatory ones. `--prover-steps=N` sets the static prover's budget per prop. `ship --stats` builds the runtime's counters into the executable (`FIXED_RT_STATS=1` prints them). `--format json` after `--explain-memory` prints the report as JSON. `--budget <n>`, `--no-ownership-clones`, `--no-frames`, `--no-fusion` and `--no-scalar` are for measurement. `--max-step-inline-size=N` copies a loop for a known step only where its function has at most N Core lets (32 by default), and `--no-step-copies` copies none. There is one package and no link step yet.
+`--no-specialise` builds no clones beyond the mandatory ones. `--prover-steps=N` sets the static prover's budget per prop. `ship --stats` builds the runtime's counters into the executable (`FIXED_RT_STATS=1` prints them). `--format json` after `--explain-memory` prints the report as JSON. `--budget <n>`, `--no-ownership-clones`, `--no-frames`, `--no-fusion` and `--no-scalar` are for measurement. `--max-step-inline-size=N` bounds optional copies for known closures to functions of at most N Core lets (32 by default), and `--no-step-copies` turns those optional copies off; known callbacks on derived `fold`, `unfold` and `unfoldN` of a statically known data type are still specialised without a closure or indirect call in every mode. The compiler has no separate application link step yet.
 
-Specified and not built: `fixed link` (the application link and its lock file), `fixed release` (the release executable: clones built at link, `inspect` and `trace` stripped unless `--keep-diagnostics`; `fixed ship` stays the development build, and there is no `--release` flag), the runners `fixed falsify` (property-based testing: derived and composed generators, `suchThat` hints, shrinking), `fixed test` (effectful tests and coverage), and `fixed bench` (size-sweep measurement into the profile file), and composed commands `a + b`. The exit code is the smallest error class among the errors of the run (`spec/reports.md` Rule RP5.5): `4` for a parse error, `6` for a type error, `18` when `clang` fails, `99` for a form the compiler does not support yet, and so on; `2` is a usage error.
+Remaining planned commands include `fixed release` (the release executable: clones built at link, `inspect` and `trace` stripped unless `--keep-diagnostics`; `fixed ship` stays the development build, and there is no `--release` flag), the runners `fixed falsify` (property-based testing: derived and composed generators, `suchThat` hints, shrinking), `fixed test` (effectful tests and coverage), and `fixed bench` (size-sweep measurement into the profile file), and composed commands `a + b`. The exit code is the smallest error class among the errors of the run (`spec/reports.md` Rule RP5.5): `4` for a parse error, `6` for a type error, `18` when `clang` fails, `99` for a form the compiler does not support yet, and so on; `2` is a usage error.
 
 ## Quality checks
 

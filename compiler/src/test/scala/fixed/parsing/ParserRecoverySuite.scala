@@ -18,6 +18,16 @@ class ParserRecoverySuite extends FunSuite with ParserTestSupport:
     case List(IntValue(1), _: Trees.Error, IntValue(3)) => ()
     case other                                          => fail(s"expected 1, Error, 3; got $other")
 
+  test("a stray closer in an effect row preserves the function body and following declaration"):
+    val pr =
+      parseResult("fn run() -> () with Console +} Diverge =\n    Console.printLine(\"ok\")\nfn next() -> () = ()\n")
+    assertEquals(errorsAt(pr).map(_._1), List(DiagCode.E005, DiagCode.P001))
+    topItems(pr) match
+      case List(run: Trees.FnDecl, next: Trees.FnDecl) =>
+        assert(run.body.isDefined)
+        assertEquals(next.name, "next")
+      case other => fail(s"expected two functions, got $other")
+
   test("M3.4: malformed param type leaves param shape and body intact"):
     val pr = parseResult("fn f(x: @ @ @) -> u64 = 0\n")
     assertEquals(errorsAt(pr), List((DiagCode.P004, 8)))

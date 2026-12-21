@@ -14,7 +14,7 @@ Parsed satisfies Result:
     Ok as ok
     Err as err
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
-fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 fn upto(n: u64) -> List of u64 =
     List.unfold(0, (i) ->
@@ -33,6 +33,6 @@ fn pipeline(n: u64, start: u64) -> u64 with Overflow =
     else:
         upto(n).map((x) -> x * 3).map((x) -> x + 1).fold(start, (acc, x) -> (acc * 31 + x) % 1000003)
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Decode + Overflow =
     let n = readSize()
     Console.printLine(upto(readSize()).fold(0, (acc, i) -> acc + pipeline(n, i)).show())

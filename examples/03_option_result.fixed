@@ -118,14 +118,12 @@ fn compute(input: String) -> is Result of (String, u64) with Overflow =
 
 // --- Optional as a "soft" failure ---
 
-cap Map of (K, V):
-    Self.fn empty -> Self
-    fn insert(key: K, value: V) -> Self
-    fn get(key: K) -> is Optional of V
+// The prelude defines type Map = Indexed. A String key looks up a u64 value.
 
 fn lookupUserAge(users: is Map of (String, u64), name: String)
     -> is Optional of u64 =
-    users.get(name)
+    // Convert the prelude Optional returned by get to this example’s local Optional.
+    users.get(name).fold((age) -> Optional.some(age), () -> Optional.none)
 
 // Combine Optional and Fail: convert "not found" to an error
 fn requireUserAge(users: is Map of (String, u64), name: String)

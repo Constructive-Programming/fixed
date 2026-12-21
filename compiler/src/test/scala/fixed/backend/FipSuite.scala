@@ -527,18 +527,22 @@ class FipSuite extends munit.FunSuite:
       built(Native.listData + generic)._1,
       List(DiagCode.W114 -> s"`same` $noInstance", DiagCode.W114 -> s"`ident` $noInstance")
     )
-    val float = "fip fn f(o: Ordered of f64) -> u64 = match o:\n    Ordered.Ordered(0.5) => 1\n    _ => 2\n\n"
-    val ws = built(Native.listData + float + forget)._1
+    val unsupported =
+      "fn h(x: N is Numeric) -> N with Overflow = x + 2.5\nfip fn f(x: u64) -> u64 with Overflow = h(x)\n\n"
+    val ws = built(Native.listData + unsupported + forget)._1
     assertEquals(ws.map(_._1), List(DiagCode.E110, DiagCode.W114), "the other unreached fip fn is still checked")
-    assertEquals(
-      ws(1)._2,
-      "`f` is `fip` and was not checked: a float literal pattern is not supported by the backend slice yet"
-    )
-    val alone = built(Native.listData + float)
+    assert(ws(1)._2.contains("a float literal at a type other than"), ws)
+    val alone = built(Native.listData + unsupported)
     assertEquals(alone._1.map(_._1), List(DiagCode.W114))
     assert(alone._2.nonEmpty)
-    val reached = built(Native.listData + float, "0.5.ordered().fold((o) -> f(o), () -> 3).show()")
+    val reached = built(Native.listData + unsupported, "f(1).show()")
     assertEquals(reached._1.map(_._1).distinct, List(DiagCode.B005), reached)
+
+  test("Ordered float patterns are checked in both reached and unreached fip functions"):
+    val code = Native.listData +
+      "fip fn f(o: Ordered of f64) -> u64 = match o:\n    Ordered.Ordered(0.5) => 1\n    _ => 2\n\n"
+    assertEquals(built(code)._1, Nil)
+    assertEquals(built(code, "0.5.ordered().fold((o) -> f(o), () -> 3).show()")._1, Nil)
 
   /** The owner's decision of 2026-12-16 ("1b: A"): a nested `fip fn` is checked when its enclosing function is lowered. */
   test("a nested fip fn is checked like a top-level one; a capture reads as one; unchecked ones are W114"):
@@ -768,7 +772,10 @@ class FipSuite extends munit.FunSuite:
     val u = unit(Files.readString(Path.of("examples", "01_basics.fixed")))
     val analysed = Backend.analyse(u).fold(ds => fail(s"$ds"), identity)
     analysed.candidates.foreach((f, cs) => assertEquals(cs.map(_.key).distinct, cs.map(_.key), f))
-    assert(analysed.candidates.values.flatten.exists(_.key.startsWith("@direct ")), analysed.candidates)
+    assert(
+      analysed.candidates.values.flatten.exists(c => c.key.startsWith("@direct ") || c.key.startsWith("@explicit ")),
+      analysed.candidates
+    )
     val report = MemoryReport.json(u, analysed) + "\n"
     if sys.env.contains("FIXED_REGEN") then
       val _ = Files.writeString(path, report)

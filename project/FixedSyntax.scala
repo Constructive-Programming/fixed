@@ -16,8 +16,9 @@ import laika.parse.text.CharGroup
   *
   * This is lexical, not a parser: `is`, `of`, `with`, `as`, `using` are
   * contextual in Fixed, so they are scoped as keywords wherever they appear.
-  * The contextual words `assume` and `strict` are deliberately not in the
-  * keyword set; only `assume prop` is recognised.
+  * The contextual words `assume`, `strict`, `singular` and `consume` are
+  * deliberately not in the keyword set; only `assume prop`, `singular cap`
+  * and `consume` before a parameter are recognised.
   */
 object FixedSyntax extends SyntaxHighlighter {
 
@@ -124,6 +125,21 @@ object FixedSyntax extends SyntaxHighlighter {
       .map { case a ~ b ~ c ~ d ~ e => Seq(a, b, c, d, e) }
   }
 
+  private val singularCap: CodeSpanParser = CodeSpanParser {
+    val singular = literal("singular").asCode(CodeCategory.Keyword)
+    val cap = literal("cap").asCode(CodeCategory.Keyword)
+    val name = identifier.withCategory(CodeCategory.TypeName)
+    (singular ~ ws.asCode() ~ cap ~ ws.asCode() ~ name)
+      .map { case a ~ b ~ c ~ d ~ e => Seq(a, b, c, d, e) }
+  }
+
+  private val consumeParameter: CodeSpanParser = CodeSpanParser {
+    val consume = literal("consume").asCode(CodeCategory.Keyword)
+    val name = identifier.withCategory(CodeCategory.Identifier)
+    (consume ~ ws.asCode() ~ name ~ literal(":").asCode())
+      .map { case a ~ b ~ c ~ d => Seq(a, b, c, d) }
+  }
+
   private val satisfies: CodeSpanParser = CodeSpanParser {
     val subject = identifier.withCategory(CodeCategory.TypeName)
     val kw = literal("satisfies").asCode(CodeCategory.Keyword)
@@ -145,6 +161,8 @@ object FixedSyntax extends SyntaxHighlighter {
     charLiteral,
     stringLiteral,
     assumeProp,
+    singularCap,
+    consumeParameter,
     declaration,
     typeDeclaration,
     propDeclaration,

@@ -56,12 +56,12 @@ item are in `docs/plans/phase-3-typer.md` §3.6–§3.9.
 | ~~Capability satisfaction for values flowing into an `is ...` bound~~ — enforced since 3.1.M2 (`T010`). Still lenient: an abstract `is ...` value used where a concrete type is expected | M6 (3.1.M5 constructor resolution) |
 | ~~`Numeric` reached through `extends`~~ — done in 3.1.M1 | — |
 | ~~`satisfies` mappings and bodies, cap default bodies~~ — checked since 3.1.M3 / 3.1.M4. Still open: effect operation bodies (none in the corpus) and abstract-method coverage | M6 follow-up |
-| ~~Effect rows~~ — checked since M7 (`E080`, `T016`–`T019`, `docs/plans/phase-3.2-effects.md`). Row variables since 3.2.M4. Still open: row-polymorphic data (OQ-E8), effect aliases (§4.5), linear effects (§3.5) | follow-up |
+| ~~Effect rows~~ — checked since M7 (`E080`, `T016`–`T019`, `docs/plans/phase-3.2-effects.md`). Row variables since 3.2.M4. Linear effects (§3.5) are enforced via E083 and lowered direct-style (item 51). Still open: row-polymorphic data (OQ-E8), effect aliases (§4.5) | follow-up |
 | `prop` bodies, `forall`, `implies` (the typer reports a `prop` as a `T005` warning; the static prover checks the props in its fragment, `docs/plans/implementation-plan.md` Phase 4.2, item 29) | M9 property verifier |
 | ~~Quantities (linearity, erasure)~~ — done in M10 (`docs/plans/phase-3.4-qtt.md`) | — |
 | ~~Representation: `Show`, `Eq` and `Clone` are assumed derivable for every type~~ — `show`, `==` and `clone` on an unbounded type parameter are `T022` (P6 D10), and `clone` needs `T satisfies Clone` | M11 representation selection, for the rest |
 | ~~Nested-pattern exhaustiveness~~ — done (`44b932a`). Still open: refinement-aided coverage (Rule M6.2), handler-clause coverage as one algorithm with `match` (Rule M6.4; a handler that misses an operation is `E093`) | Phase 3.x exhaustiveness |
-| Reachability of match cases (Rule M7.1) and binder agreement across or-pattern alternatives (Rule M5.5.b) | Phase 3.x exhaustiveness |
+| ~~Reachability of match cases (Rule M7.1)~~ — done in `typer/Patterns.scala` (`Patterns.reachable`, usefulness against earlier unconditional cases); binder agreement across or-pattern alternatives (Rule M5.5.b) | Phase 3.x exhaustiveness |
 | Struct literals (`T005` warning) | follow-up |
 | `mod` declarations are not indexed; cyclic type aliases are not reported (`T050`) | follow-up |
 

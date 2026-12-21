@@ -107,7 +107,7 @@ private[backend] trait Immediates:
     def counted(types: List[Type], names: List[String]) =
       val cts = types.map(ctype(_, Span.NoSpan))
       Layout.slots(cts).zip(cts).zip(names).collect { case ((slot, c), name) if c.counted => slot -> name }
-    if immediate(t).isDefined || isStringType(t) || !ctype(t, Span.NoSpan).counted then Right(Nil)
+    if immediate(t).isDefined || isByteBuffer(t) || !ctype(t, Span.NoSpan).counted then Right(Nil)
     else
       (dataOf(t), productFields(t)) match
         case (Some((data, args)), _) =>

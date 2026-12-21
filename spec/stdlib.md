@@ -660,11 +660,13 @@ The core capabilities carry cost props (`spec/cost.md` §4). Every satisfaction 
 | `Eq`, `Ord` | `eq`, `compare` | `O(n)` | 0 | — |
 | `Show` | `show` | `O(n)` | `O(n)` | no |
 | `Clone` | `clone` | at most `O(n)` plus the cost of cloning each element | at most `O(n)` plus what cloning each element builds; a sharing satisfier states `0` | no |
-| `Folding` | `fold` | `O(n * steps(f))` | `n * constructs(f)` | — |
+| `Folding` | `fold` | `O(1 + n * steps(f))` | `n * constructs(f)` | — |
 | `Functor` | `map` | `O(n * steps(f))` | at most `n + n * constructs(f)` | yes: `constructs(map) − releases(map) <= n * constructs(f)` |
 | `Filtering` | `filter` | `O(n * steps(f))` | at most `n` | yes |
 | `Sized` | `size` | `O(1)` | 0 | — |
 | `RandomAccess` | `get` | `O(1)` | at most 1 | — |
+
+The constant in `Folding.fold` covers the call on an empty receiver. The initial accumulator can be arbitrarily large even when `n = 0`, so the total-size threshold of Rule CT4.2 still applies. The callback runs zero times in this case.
 
 Consequences already visible in `spec/type_system.md` §6.6: the built-in linked list does not satisfy `Sized` or `RandomAccess`, because it cannot meet these bounds, and the contiguous array does. `Clone` states the bound of a copying satisfier. A sharing satisfier is within it and says so with `constructs(clone) <= 0` (§4.11). `Map` and `Set` have no contracts yet (OQ-S2); a hash map needs a decision between its expected and its worst case (`spec/cost.md` OQ-CT4).
 
@@ -723,7 +725,7 @@ pub cap Sequencing:
     Self.fn empty -> Self
 ```
 
-An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). The requirement `length` declares `Overflow` (owner's decision of 2026-11-21), because the prelude's body counts with `n + 1` on `u64` in a `fold`; the prover removes the effect at a call where it shows the count fits (`spec/effects.md` Rule E3.6.e.1). The other requirements declare no row. A call of a `List`'s `length` is taken as the generated member of `spec/effects.md` Rule E3.6.g and performs nothing, as a stand-in until Rule E3.6.e.1 exists (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 4).
+An ordered sequence of `Part`s. `cons` and `empty` are its constructor requirements, so `Sequencing` is the least prelude capability that can build a sequence: a list literal `[e1, …, en]` is `S.cons(e1, … S.cons(en, S.empty))` through it (`spec/type_system.md` Rule 5.10), and its choice point is bounded by `Sequencing of E` at least. At a concrete expected type, a static constructor requirement call takes that type as its result: `Sequencing.cons(65, List.Cons(66, List.Nil))` returning `Bytes` is a `Bytes`, not the list representation, and `Sequencing.empty()` returning `Bytes` is the empty flat buffer. `head` of an empty sequence is `Optional.none`, and `tail` of an empty sequence is the empty sequence, as the prelude's `List` satisfaction gives them (§5). `Empty` (§4.6) declares only `empty`. The shape is the one in `compiler/src/main/resources/stdlib/prelude.fixed`; cost contracts for it are not stated yet (§4.12). The requirement `length` declares `Overflow` (owner's decision of 2026-11-21), because the prelude's body counts with `n + 1` on `u64` in a `fold`; the prover removes the effect at a call where it shows the count fits (`spec/effects.md` Rule E3.6.e.1). The other requirements declare no row. A call of a `List`'s `length` is taken as the generated member of `spec/effects.md` Rule E3.6.g and performs nothing, as a stand-in until Rule E3.6.e.1 exists (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 4).
 
 ### 4.15 `cap Decimal` and `data BigDecimal`
 
@@ -832,6 +834,55 @@ runtime's text of the register, and `compare`, `toF64` (`fx_parse_f64`), `toI64`
 (a value of a type parameter bounded by `Decimal`), and `Ord` and `Substitutive` in `Json.Number`'s
 bound, which wait for the equality work. State: `docs/plans/implementation-plan.md`, Phase 4.2,
 item 39.
+
+### 4.16 `cap Indexed` and `type Map`
+
+```fixed
+cap Indexed of (Index, Value):
+    fn get(key: Index) -> is Optional of Value
+
+type Map = Indexed
+```
+
+`Map of (K, V)` and `Indexed of (K, V)` name the same capability with the same arguments (Rule 5.8).
+A satisfaction written under either name supplies the same `get` member. The key can have any type.
+Lookup returns `some` for a present key and `none` for an absent one. Neither name requires a size,
+dense keys, construction, insertion or a particular lookup cost. A separate law must connect lookup
+to `Sized` before an optimiser can use a size bound to rule out `none`.
+
+**Rule S4.16 (Dense lookup).** A collection opts into zero-based dense lookup by satisfying the following capability directly or through `extends`.
+
+```fixed
+type DenseIndex = Numeric + PartialOrd
+
+cap DenseIndexed of (A, I is DenseIndex) extends Indexed of (I, A) + Sized of (A, I):
+    prop validIndex: forall (c: Self, i: I) ->
+        0 <= i && i < c.size() implies c.get(i).fold((_) -> true, () -> false)
+```
+
+The index and size share type `I`. `Sized` requires `Numeric`, which also provides the zero literal.
+`PartialOrd` provides both comparisons. Every position in the half-open interval from zero to
+`size()` has a value. The law says nothing about negative, incomparable or out-of-range keys.
+It imposes no lookup cost and assumes no particular division semantics.
+The law observes the present branch of `Optional.fold` directly because a satisfaction can override `isDefined` (§4.1).
+A compiler eliminating a fallback must establish that the actual fold cannot invoke it (Rule P9.2).
+
+The compiler records `validIndex` per satisfaction. Its callbacks currently leave the obligation open unless the satisfaction explicitly writes `assume prop validIndex`. The compiler never supplies this assumption from the two parent bounds.
+
+### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`
+
+The prelude declares the compiler-recognized resource capabilities and the cleanup row entry of `docs/plans/resource-ownership.md` (implementation plan, item 52). They follow the prelude's other declarations, so earlier prelude spans do not move.
+
+```fixed
+singular cap AffineResource
+singular cap Resource of E extends AffineResource:
+    fn release -> () with E
+effect Cleanup of T
+```
+
+- Both capabilities are singular (`spec/type_system.md` Rule 8.4.e). `AffineResource` alone permits disposal without cleanup. `Resource of E` requires a `release` whose row is the effect row `E`; a type satisfying it also satisfies `AffineResource` through `extends`. A program capability that extends either one passes it on: a type satisfying `cap Closeable extends Resource of Console` owns, releases and cleans up exactly as with `Resource of Console`, under the coherence of Rule 8.4.e. Ownership never weakens through the affine bound: cleaning up a value passed at `T is AffineResource` performs `Cleanup of T`, which for a mandatory resource is its `E`.
+- `E` is an effect row given as an `of` argument: one effect (`Resource of Console`), several in parentheses (`Resource of (File of FileHandle + Fail of IOError)`, `spec/effects.md` §8.4), or `()`.
+- `Cleanup of T` is a row entry, not an operation. It stands for the effects of cleaning up a value of type `T` and is written (`fn discard(consume x: T) -> () with Cleanup of T`) or inferred after typing. Where `T` is known it is the structural cleanup row of `T` (`spec/effects.md` §8.4). A written one is never an unused effect (`W081`).
 
 ## 5. Prelude satisfactions
 
@@ -965,5 +1016,5 @@ Earlier drafts (`docs/plans/implementation-plan.md` line 352) classified `List`,
 ## 8. Open questions
 
 - **OQ-S1 — Built-in `Show`.** Closed: every primitive type satisfies `Show` (§4, and in the compiler).
-- **OQ-S2 — Map/Set.** `cap Map of (K, V)` and `cap Set of A` are mentioned in examples but not yet specified here. Defer to a Phase-5 stdlib doc.
+- **OQ-S2 — Map/Set.** Lookup is specified in §4.16. Construction, updates, concrete map implementations, their cost contracts and `Set` remain open.
 - **OQ-S3 — `String`.** Settled by the owner (fourth round of P6): `String` is a type, and a refinement of it is written `String is minLength(3)` or, with the same meaning, `String + minLength(3)` (`spec/type_system.md` Rule 6.3.0). No capability `Stringlike` is introduced.

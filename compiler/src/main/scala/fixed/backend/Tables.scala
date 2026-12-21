@@ -51,7 +51,7 @@ private[backend] trait Tables extends Satisfied:
 
   /** The table of `cap` at `t` with an entry per member, or why there is none. */
   private def entries(t: Type, cap: SymbolId): Either[String, Atom.StaticTable] =
-    val known = Scalars.scalar(t).isDefined || dataOf(t).isDefined || isStringType(t) || productFields(t).isDefined
+    val known = Scalars.scalar(t).isDefined || dataOf(t).isDefined || isByteBuffer(t) || productFields(t).isDefined
     val name = symbols(cap).name
     Option.when(known)(ctype(t, Span.NoSpan)) match
       case Some(c) =>
@@ -101,19 +101,25 @@ private[backend] trait Tables extends Satisfied:
   protected def layoutOf(t: Type, cap: SymbolId): Option[Atom.StaticTable] =
     if typeParamsIn(t).nonEmpty then dynamicTable(t, cap).toOption.map(_.layout) else table(t, cap).toOption
 
+  /** The bounds of type parameter `p` (declared, or implicit for an anonymously bound parameter type), aliases
+    * expanded, in the order written.
+    */
+  protected def boundRefs(p: Type): List[Type] =
+    val bounds = p match
+      case Type.TypeRef(id, _) if symbols(id).kind == fixed.core.SymKind.TypeParam => symbols(id).info
+      case _ => implicitBounds.getOrElse(p, Type.IsBound(Nil))
+    match
+      case Type.IsBound(bs) => bs
+      case c                => List(c)
+    Members.expandAliases(symbols, bounds)
+
   /** The capabilities of type parameter `p`'s bound set that get a table (Rule CM4.3): aliases
     * expanded, in the order written; a capability without members has none, and neither has one
     * that another capability of the set extends, whose table already holds its members.
     */
   protected def boundCaps(p: Type): List[SymbolId] =
-    val bounds = p match
-      case Type.TypeRef(id, Nil) => symbols(id).info
-      case _                     => implicitBounds.getOrElse(p, Type.IsBound(Nil))
-    match
-      case Type.IsBound(bs) => bs
-      case c                => List(c)
     val caps =
-      (Members.expandAliases(symbols, bounds).collect { case Type.CapRef(c, _) => c } ++
+      (boundRefs(p).collect { case Type.CapRef(c, _) => c } ++
         assumed.value.get(p)).distinct
     val tabled = caps.filter(Tables.members(symbols, _).nonEmpty)
     tabled.filterNot(c => tabled.exists(d => d != c && Tables.reached(symbols, d).contains(c)))
@@ -145,7 +151,7 @@ private[backend] trait Tables extends Satisfied:
     (witnessVar(p) -> (() => Right(witnessAtom(a)))) :: boundCaps(p).map(c => tableOf(p, c) -> (() => tableAtom(a, c)))
 
   /** The arguments for hidden parameters `params` of a function built at `own`, called at `args`. */
-  private def hiddenAt(params: List[Atom.Var], own: List[Type], args: List[Type]): List[Atom] =
+  private[backend] def hiddenAt(params: List[Atom.Var], own: List[Type], args: List[Type]): List[Atom] =
     val at = own.zip(args).flatMap(hiddenFor).toMap
     params.map(p => at(p)().fold(why => { report(why); Atom.UnitC }, identity))
 
@@ -251,7 +257,16 @@ private[backend] trait Tables extends Satisfied:
             fieldTypes(data, args, symbols.variantsOf(data).toList(tag).id),
             ctype(t, Span.NoSpan)
           )
-        )
+        ).orElse(impossibleConstructor(cap, ctor, t).map { message =>
+          val params = decl.toList.flatMap(_.info match
+            case Type.ArrowType(lhs, _, _) => Members.params(lhs)
+            case _                         => Nil)
+          val capArgs = symbols.satisfactionsOf(Type.TypeRef(data, args)).collectFirst {
+            case Type.CapRef(`cap`, as) if as.size == args.size => as
+          }.getOrElse(args)
+          val outer = symbols.typeParamsOf(cap).zip(capArgs).toMap
+          panickingEntry(name, params.map(_.substituted(outer)), ctype(t, Span.NoSpan), message)
+        })
       case (_, "fold", Some(r)) if mappedFold(cap, t, arity).isDefined =>
         mappedFold(cap, t, arity).map(order =>
           adapter(name, derivedFold(data, own, r, Span.NoSpan), args, own, order)
@@ -349,10 +364,20 @@ private[backend] trait Tables extends Satisfied:
     * variant built from the arguments, a value of Core type `rt`.
     */
   private def constructor(name: String, tag: Int, fields: List[Type], rt: CType): String =
+    entryFunction(name, fields, rt)((_, vs) => Rhs.Con(tag, vs))
+
+  /** An `impossible as ctor` entry (`spec/type_system.md` Rule 8.2): panics at the call. */
+  private def panickingEntry(name: String, params: List[Type], rt: CType, message: String): String =
+    entryFunction(name, params, rt)((_, _) => Rhs.Panic(message))
+
+  /** An entry function taking the table and `params`, returning `rt` after `make`. */
+  private def entryFunction(name: String, params: List[Type], rt: CType)(
+      make: (Atom.Var, List[Atom.Var]) => Rhs
+  ): String =
     instance(name) {
-      val vs = fields.zipWithIndex.map((ft, i) => Atom.Var(s"a$i", ctype(ft, Span.NoSpan)): Atom.Var)
+      val vs = params.zipWithIndex.map((pt, i) => Atom.Var(s"a$i", ctype(pt, Span.NoSpan)): Atom.Var)
       val result: Atom.Var = Atom.Var("r", rt)
-      Fn(name, table :: vs, rt, Expr.Let(result, Rhs.Con(tag, vs), Expr.Ret(result)))
+      Fn(name, table :: vs, rt, Expr.Let(result, make(result, vs), Expr.Ret(result)))
     }
 
   private def table: Atom.Var = Atom.Var("table", CType.Table)
@@ -433,22 +458,48 @@ private[backend] trait Tables extends Satisfied:
       case ("sqrt", _: CType.Float)  => Some(of(List(self), Rhs.Prim(PrimOp.Sqrt, List(self)), c))
       case ("abs", _: CType.Float)   => Some(of(List(self), Rhs.Prim(PrimOp.Abs, List(self)), c))
       case ("pi", _: CType.Float)    => Some(of(Nil, Rhs.Move(Atom.FloatC(Tables.pi, c)), c))
-      case ("lt", _) if numeric || t == "char" => Some(binary(PrimOp.Lt, CType.Bool))
-      case ("le", _) if numeric || t == "char" => Some(binary(PrimOp.Le, CType.Bool))
-      case ("lt" | "le", _) if t == "String"   =>
+      case ("lt", _) if numeric || t == "char"               => Some(binary(PrimOp.Lt, CType.Bool))
+      case ("le", _) if numeric || t == "char"               => Some(binary(PrimOp.Le, CType.Bool))
+      case ("lt" | "le", _) if t == "String" || t == "Bytes" =>
         val op = if member == "lt" then PrimOp.Lt else PrimOp.Le
         Some((
           List(self, other),
           CType.Bool,
           stringOrder(self, other)(c => of(Nil, Rhs.Prim(op, List(c, zeroOrder)), CType.Bool)._3)
         ))
-      case ("compare", _) if numeric || t == "char" || t == "String" =>
-        val at = if t == "String" then Type.TypeRef(symbols.prelude("String"), Nil) else Type.PrimType(t)
+      case ("compare", _) if numeric || t == "char" || t == "String" || t == "Bytes" =>
+        val at =
+          if t == "String" || t == "Bytes" then Type.TypeRef(symbols.prelude(t), Nil) else Type.PrimType(t)
         Some((List(self, other), orderType, compareValues(at, self, other)(Expr.Ret(_))))
-      case ("concat", CType.Boxed) => Some(runtime("fx_str_concat", List(self, other)))
-      case ("show", CType.Boxed)   => Some((List(self), c, Expr.Ret(self)))
-      case ("clone", _)            => Some((List(self), c, Expr.Ret(self)))
-      case ("show", _)             =>
+      case ("concat", CType.Boxed)                 => Some(runtime("fx_str_concat", List(self, other)))
+      case ("length", CType.Boxed) if t == "Bytes" =>
+        Some(of(List(self), Rhs.Call("fx_bytes_len", List(self), runtime = true), CType.Int(64, signed = false)))
+      case ("tail", CType.Boxed) if t == "Bytes" =>
+        Some(runtime("fx_bytes_tail", List(self)))
+      case ("head", CType.Boxed) if t == "Bytes" =>
+        val maybe = optionalU8Type
+        val mt = ctype(maybe, Span.NoSpan)
+        val opt = symbols.prelude("Optional")
+        val out = fresh("out", mt)
+        val body = bytesHead(
+          self,
+          mt,
+          capVariant(opt, "some", maybe).getOrElse(0),
+          capVariant(opt, "none", maybe).getOrElse(1),
+          rhs => Expr.Let(out, rhs, Expr.Ret(out))
+        )
+        Some((List(self), mt, body))
+      case ("empty", CType.Boxed) if t == "Bytes" =>
+        Some(of(Nil, Rhs.Call("fx_bytes_empty", Nil, runtime = true), CType.Boxed))
+      case ("cons", CType.Boxed) if t == "Bytes" =>
+        /** Entries receive the tail converted to this table's own type (`Lower.tableCall`,
+          * `Methods.bytesCons`), so `other` is a flat buffer, not a list or another sequence.
+          */
+        val h: Atom.Var = Atom.Var("h", CType.Int(8, signed = false))
+        Some(of(List(h, other), Rhs.Call("fx_bytes_cons", List(h, other), runtime = true), CType.Boxed))
+      case ("show", CType.Boxed) => Some((List(self), c, Expr.Ret(self)))
+      case ("clone", _)          => Some((List(self), c, Expr.Ret(self)))
+      case ("show", _)           =>
         Scalars.formatter(c, t == "char").map { (f, to) =>
           if to == c then runtime(f, List(self))
           else

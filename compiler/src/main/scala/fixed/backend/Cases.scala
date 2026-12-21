@@ -21,7 +21,7 @@ private[backend] trait Cases extends Tables:
     val rows =
       m.cases.zipWithIndex.flatMap((c, i) => Patterns.alternatives(c.pattern).map(p => Row(List(p), Nil, c, i)))
     val shapes = rows.map(r => Cases.Shape(r.pats, r.c.guard.isDefined, r.id))
-    val byRows = Cases.leaves(shapes, Cases.budget.value, read) > Cases.budget.value
+    val byRows = Cases.leaves(shapes, Cases.budget.value, read, literalKey(_, sc)) > Cases.budget.value
     expr(m.scrutinee, sc) { a =>
       val s = Scrutinee(a, t)
       dataOf(t) match
@@ -41,6 +41,26 @@ private[backend] trait Cases extends Tables:
           )
           bind(rhs, m, sc)(k)
     }
+
+  /** Match the literal at the field's precision. A program's own Eq on a raw float cannot
+    * change structural matching inside Ordered (Rule M3.4.d).
+    */
+  private[backend] def testLiteral(l: Tree, s: Scrutinee, sc: Scope)(k: K): Expr =
+    (l, s.value.tpe) match
+      case (f: Trees.FloatLit, t: CType.Float) =>
+        val flag = fresh("eq", CType.Bool)
+        Expr.Let(flag, Rhs.Prim(PrimOp.Eq, List(s.value, Atom.FloatC(f.value, t))), k(flag))
+      case (f: Trees.FloatLit, _) => unsupported(f.span, "a float literal pattern outside f32 or f64", k)
+      case _                      => expr(l, sc)(v => equalValues(s.tpe, s.value, v)(k))
+
+  /** Group rows using the same rounding as EmitLLVM, including when a guard falls through. */
+  private def literalKey(l: Tree, sc: Scope): Option[Any] = l match
+    case f: Trees.FloatLit =>
+      ctype(typeOf(f, sc), f.span) match
+        case CType.Float(32) => Some(f.value.toFloat)
+        case CType.Float(64) => Some(f.value.toDouble)
+        case _               => None
+    case _ => Cases.key(l)
 
   /** Pattern `p` as [[Cases.leaves]] reads it: a struct pattern in its fields' declared order, and the number of variants
     * of the type a variant pattern names (2 where it names none the program or the prelude declares).
@@ -89,18 +109,20 @@ private[backend] trait Cases extends Tables:
     /** The row `row` taken, its guard first if it has one; `rest` the rows after it. */
     private def leaf(row: Row, rest: List[Row], occs: List[Occ]): Expr =
       row.c.guard match
-        case None    => bindRow(row, occs)(tail(row.c.body, _))
+        case None    => bindRow(row, occs)(caseTail(row.c, _, rt))
         case Some(g) =>
           val (fired, out) = (fresh("guard", CType.Bool), fresh("case", rt))
-          val taken = Rhs.If(Atom.BoolC(true), bindRow(row, occs)(tail(g, _)), Expr.Ret(Atom.BoolC(false)))
+          val taken =
+            Rhs.If(Atom.BoolC(true), bindRow(row, occs, drops = false)(tail(g, _)), Expr.Ret(Atom.BoolC(false)))
           val next = apply(rest.filterNot(_.id == row.id), occs)
-          Expr.Let(fired, taken, joined(out, Rhs.If(fired, bindRow(row, occs)(tail(row.c.body, _)), next)))
+          Expr.Let(fired, taken, joined(out, Rhs.If(fired, bindRow(row, occs)(caseTail(row.c, _, rt)), next)))
 
     /** `body` under the binders of `row`: those it met, and those of its irrefutable patterns left. A field loaded with
       * its cell's other fields that the row does not use is let go here: a diagnostic names it as that field, at the
-      * row's `_` where it has one.
+      * row's `_` where it has one. Where the row is taken (`drops`; not for its guard), a `_` that drops an owned part
+      * releases it, with the row's other owned parts protected ([[Lower.fields]]): all are loaded first.
       */
-    private def bindRow(row: Row, occs: List[Occ])(body: Scope => Expr): Expr =
+    private def bindRow(row: Row, occs: List[Occ], drops: Boolean = true)(body: Scope => Expr): Expr =
       row.pats.zip(occs).foreach {
         case (p, Occ.Here(Scrutinee(v: Atom.Var, _), Some(field))) if Cases.wildcard(p) =>
           fieldOf(v.name) = field
@@ -108,8 +130,24 @@ private[backend] trait Cases extends Tables:
         case _ => ()
       }
       val pairs = row.bound.map((n, o) => (Trees.BinderPat(n, row.c.span): Tree) -> o) ++ row.pats.zip(occs)
-      val binding = pairs.filter((p, _) => binds(p))
-      binding.foldRight(body)((po, inner) => scope => force(po._2)(x => bindPattern(po._1, x, scope)(inner)))(sc)
+      if !drops || !pairs.exists((p, _) => dropsWithin(p)) then
+        val binding = pairs.filter((p, _) => binds(p))
+        binding.foldRight(body)((po, inner) =>
+          scope => force(po._2)(x => bindPattern(po._1, x, scope, drops = drops)(inner))
+        )(sc)
+      else
+        val binding = pairs.filter((p, _) => binds(p) || dropsWithin(p))
+        def loadAll(ps: List[(Tree, Occ)], acc: List[(Tree, Scrutinee)]): Expr = ps match
+          case Nil            => bindEach(acc.reverse, Nil, sc)
+          case (p, o) :: more => force(o)(x => loadAll(more, (p, x) :: acc))
+        def bindEach(ps: List[(Tree, Scrutinee)], done: List[Cleanups.Pending], scope: Scope): Expr = ps match
+          case Nil            => body(scope)
+          case (p, x) :: more =>
+            val later = more.map((q, y) => Cleanups.Pending(q, Nil, y.value, y.tpe))
+            bindPattern(p, x, scope, held = siblings(done ++ later, scope))(bound =>
+              bindEach(more, done ++ boundOwners(p, bound), bound)
+            )
+        loadAll(binding, Nil)
 
     /** Decide occurrence `i`, which the first row's pattern tests. A field is loaded with every field of its cell that
       * a row left still tests or binds, so that the cell, taken apart before the test branches, moves them all.
@@ -192,7 +230,7 @@ private[backend] trait Cases extends Tables:
       val head = rows.head.pats(i)
       val same = (p: Tree) =>
         p match
-          case Trees.LiteralPat(q, _) => (p eq head) || Cases.key(q).exists(Cases.key(l).contains)
+          case Trees.LiteralPat(q, _) => (p eq head) || literalKey(q, sc).exists(literalKey(l, sc).contains)
           case _                      => false
       val wild = Trees.WildcardPat(Span.NoSpan)
       val yes = rows.flatMap { r =>
@@ -204,15 +242,10 @@ private[backend] trait Cases extends Tables:
           case _ => Some(r)
       }
       val no = rows.filterNot(r => same(r.pats(i)))
-      l match
-        case f: Trees.FloatLit => unsupportedThen(f.span, "a float literal pattern", never(rt))
-        case _                 =>
-          expr(l, sc)(v =>
-            equalValues(s.tpe, s.value, v) {
-              case Atom.BoolC(true) => apply(yes, occs)
-              case flag             => joined(fresh("case", rt), Rhs.If(flag, apply(yes, occs), apply(no, occs)))
-            }
-          )
+      testLiteral(l, s, sc) {
+        case Atom.BoolC(true) => apply(yes, occs)
+        case flag             => joined(fresh("case", rt), Rhs.If(flag, apply(yes, occs), apply(no, occs)))
+      }
 
     /** `x` bound to `rhs`, a branch, and returned. */
     private def joined(x: Atom.Var, rhs: Rhs): Expr = Expr.Let(x, rhs, Expr.Ret(x))
@@ -326,20 +359,25 @@ private[backend] object Cases:
     * `cap`; `read` gives a pattern in declared order and the number of variants of its type, each variant its patterns
     * do not name a branch of the rows that do not name one.
     */
-  def leaves(rows: List[Shape], cap: Int, read: Tree => (Tree, Int)): Int =
+  def leaves(rows: List[Shape], cap: Int, read: Tree => (Tree, Int), literalKey: Tree => Option[Any] = key): Int =
     rows match
       case Nil         => 1
       case row :: rest =>
         row.pats.indexWhere(p => Patterns.hasLiteral(p) || nested(p)) match
-          case -1 => if row.guarded then 1 + leaves(rest.filterNot(_.id == row.id), cap - 1, read) else 1
-          case i  => sum(branches(i, rows, read), cap, read)
+          case -1 => if row.guarded then 1 + leaves(rest.filterNot(_.id == row.id), cap - 1, read, literalKey) else 1
+          case i  => sum(branches(i, rows, read, literalKey), cap, read, literalKey)
 
   /** The rows of each branch of the decision of column `i`, as [[Cases.Decision]] specialises them. */
-  private def branches(i: Int, rows: List[Shape], read: Tree => (Tree, Int)): List[List[Shape]] =
+  private def branches(
+      i: Int,
+      rows: List[Shape],
+      read: Tree => (Tree, Int),
+      literalKey: Tree => Option[Any]
+  ): List[List[Shape]] =
     rows.head.pats(i) match
       case Trees.LiteralPat(l, _) =>
         def at(r: Shape) = r.pats(i) match
-          case Trees.LiteralPat(q, _) => Some((q eq l) || (key(q).nonEmpty && key(q) == key(l)))
+          case Trees.LiteralPat(q, _) => Some((q eq l) || literalKey(q).exists(literalKey(l).contains))
           case _                      => None
         val matching = rows.filter(r => at(r).forall(identity))
         val yes = matching.map(r =>
@@ -372,8 +410,13 @@ private[backend] object Cases:
       case _                                       => None
 
   /** The leaves of the trees of `branches`, counted until they pass `cap`. */
-  private def sum(branches: List[List[Shape]], cap: Int, read: Tree => (Tree, Int)): Int =
-    branches.foldLeft(0)((n, b) => if n > cap then n else n + leaves(b, cap - n, read))
+  private def sum(
+      branches: List[List[Shape]],
+      cap: Int,
+      read: Tree => (Tree, Int),
+      literalKey: Tree => Option[Any]
+  ): Int =
+    branches.foldLeft(0)((n, b) => if n > cap then n else n + leaves(b, cap - n, read, literalKey))
 
   /** `pats` with the pattern at `i` replaced by `width` field patterns, `ps` padded with `_`. */
   private[backend] def spread(pats: List[Tree], i: Int, ps: List[Tree], width: Int): List[Tree] =

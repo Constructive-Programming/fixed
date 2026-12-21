@@ -28,7 +28,8 @@ private[prover] object Premises:
       caps: List[SymbolId],
       declares: Option[SymbolId],
       typed: Option[Type] = None,
-      runtime: Option[String] = None
+      runtime: Option[String] = None,
+      requireDischarge: Boolean = true
   ):
     /** What `Self` is in its props' typed trees. */
     def typedSelf: Option[Type] = typed.orElse(self)
@@ -42,7 +43,7 @@ private[prover] object Premises:
     def closure(cap: SymbolId) = unit.typing.fold(List(cap))(_.members.closure(cap).toList.map(SymbolId(_)))
     def selfOf(data: SymbolId) = Members.declaredSelf(symbols, data)
     def capsOf(t: Type) = symbols.satisfactionsOf(t).collect { case Type.CapRef(c, _) => c }.flatMap(closure)
-    def capNamed(name: String) = symbols.scope.get(name).filter(symbols(_).kind == SymKind.Cap)
+    def capNamed(name: String) = symbols.scope.get(name).flatMap(symbols.capability)
     Props.homes(unit.items).flatMap { (owner, name, written) =>
       val props = written.filterNot(isLawRef)
       owner match
@@ -65,6 +66,42 @@ private[prover] object Premises:
           Some(Home(name, props, self, caps, None))
         case _ => None
     }
+
+  /** Density is an ordinary obligation per satisfaction, including through extends. It may stay open.
+    * Keep it out of the order laws, which are offered as proved on abstract bounds.
+    */
+  def density(unit: CompilationUnit): List[Home] =
+    val symbols = unit.symbols
+    val blocks = unit.items.collect { case d: Trees.SatisfiesDecl if reaches(unit, d, "DenseIndexed") => d }
+    for
+      d <- blocks
+      s <- unit.typing.toList
+      cap <- symbols.prelude.get("DenseIndexed").toList
+      decl <- fixed.typer.TyperPhase.preludeLaws.find(_.name == "DenseIndexed").toList
+      owner <- Merges.capOf(s, d).toList
+    yield
+      val self =
+        symbols.dataNamed(d.typeName).map(Members.declaredSelf(symbols, _)).getOrElse(Type.PrimType(d.typeName))
+      val props = Props.declaredIn(decl.body).map { q =>
+        val assumed = Props.declaredIn(d.mappings).collectFirst {
+          case p @ Trees.PropDecl(_, l: Trees.LawRef, _, _)
+              if PropTyper.law(s, l, owner, self).contains(decl.name -> q.name) => p.span
+        }
+        q.copy(span = assumed.getOrElse(d.span), assumed = assumed.nonEmpty)
+      }
+      val home =
+        if blocks.count(_.typeName == d.typeName) == 1 then decl.name
+        else if owner == cap then Props.written(d.capRef)
+        else s"${Props.written(d.capRef)}.${decl.name}"
+      Home(
+        s"${d.typeName}.$home",
+        props,
+        Some(self),
+        Nil,
+        None,
+        Some(capSelf(unit, cap)),
+        requireDischarge = false
+      )
 
   /** Whether `d` satisfies a capability that reaches `Eq` or `StrictPartialOrd` (`Ord`, a program's capability that
     * extends one).
@@ -205,7 +242,7 @@ private[prover] object Premises:
     */
   private def lawHomes(unit: CompilationUnit): List[Home] =
     val symbols = unit.symbols
-    fixed.typer.TyperPhase.preludeLaws.flatMap(d =>
+    fixed.typer.TyperPhase.preludeLaws.filterNot(_.name == "DenseIndexed").flatMap(d =>
       symbols.prelude.get(d.name).map(cap =>
         Home(d.name, Props.declaredIn(d.body), Some(capSelf(unit, cap)), Nil, Some(cap))
       )
@@ -234,7 +271,7 @@ private[prover] object Premises:
     * than a float, or `String`.
     */
   private def builtIn(typeName: String) =
-    typeName == "String" || fixed.typer.Satisfaction.primitives(typeName) && !float(typeName)
+    typeName == "String" || typeName == "Bytes" || fixed.typer.Satisfaction.primitives(typeName) && !float(typeName)
 
   /** `Self` of a satisfaction of `typeName`: its data type at its own parameters, or the float it names. */
   private def selfOf(unit: CompilationUnit, typeName: String): Option[Type] =

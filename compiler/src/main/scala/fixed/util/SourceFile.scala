@@ -11,7 +11,8 @@ final class SourceFile(
     val path: String,
     val content: String,
     val library: Boolean = false,
-    val invalid: List[Int] = Nil
+    val invalid: List[Int] = Nil,
+    val tagged: Boolean = false
 ):
 
   /** Offsets of the first character of each line. Line N (1-indexed) starts

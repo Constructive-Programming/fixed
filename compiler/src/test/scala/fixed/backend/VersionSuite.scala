@@ -171,12 +171,15 @@ class VersionSuite extends munit.FunSuite:
     )
 
   test("every closure's primary entry is its shared code; an exclusive entry is a built clone"):
-    val code = "use std.io.Console\n\nfn apply(f: u64 -> u64, x: u64) -> u64 = f(x)\n\n"
-    val fns = core(code, "apply((x) -> x + 1, 2)")
+    val code =
+      "use std.io.Console\n\ndata Callback:\n    Wrap(f: u64 -> u64)\n\nfn apply(c: Callback, x: u64) -> u64 =\n    let f = c.f\n    f(x)\n\n"
+    val fns = core(code, "apply(Callback.Wrap((x) -> x + 1), 2)")
     val closures = fns.flatMap(f => closuresIn(f.body))
     assert(closures.nonEmpty)
     assert(closures.forall(c => fns.exists(_.name == c.code) && c.exclusive.isEmpty), closures)
-    val excl = core(list, "[L.C(1, L.E)].map((xs) -> bump(xs)).fold(0, (a, x) -> a + first(x))")
+    val mapper = list + "data Mapper:\n    Wrap(f: L -> L with Overflow)\n\n" +
+      "fn run(m: Mapper, xs: L) -> L with Overflow =\n    let f = m.f\n    f(xs)\n\n"
+    val excl = core(mapper, "first(run(Mapper.Wrap((xs) -> bump(xs)), L.C(1, L.E)))")
     val built = excl.flatMap(f => closuresIn(f.body)).map(_.exclusive).filter(_.nonEmpty)
     assert(built.nonEmpty && built.forall(e => excl.exists(_.name == e)), excl.map(_.name))
 

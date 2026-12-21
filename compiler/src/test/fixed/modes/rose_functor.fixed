@@ -41,9 +41,9 @@ fn rg(r: Rg of u64) -> u64 with Overflow = r.fold((v, kss) -> kss.fold(mb(v), (n
 
 fn gm2(r: Rg of A, f: A -> B, g: B -> C) -> Rg of C = r.map(f).map(g)
 
-fn rgu(s: S, x: A, step: S -> List of Maybe of S) -> Rg of A = Rg.unfold(s, (k) -> Rg.G(Maybe.Just(x), step(k)))
+fn rgu(s: S, x: A, step: S -> List of Maybe of S) -> Rg of A with Diverge = Rg.unfold(s, (k) -> Rg.G(Maybe.Just(x), step(k)))
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Overflow + Diverge =
     let t = Rose.Node(1, [Rose.Node(2, []), Rose.Node(3, [Rose.Node(4, [])])])
     Console.printLine(sum(t.map((v) -> v * 10)).show())
     Console.printLine(sum(gmap(t, (v) -> v + 100)).show())

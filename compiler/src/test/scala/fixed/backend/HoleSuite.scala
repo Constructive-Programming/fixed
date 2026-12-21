@@ -45,10 +45,14 @@ class HoleSuite extends munit.FunSuite, EmitHarness:
       val fns = definitions("hole_total", m)
       val code = (n: String) => ":(lambda\\.\\d+)".r.findFirstMatchIn(n).map(_.group(1))
       val abortive = List("check", "partly").map(g => s"@\"fx_u_$g\"")
-      val aborting = fns.collect { case (n, f) if n.endsWith("@direct\"") && abortive.exists(f.contains) => n }
+      val aborting = fns.collect {
+        case (n, f) if (n.endsWith("@direct\"") || n.endsWith("@explicit\"")) && abortive.exists(f.contains) => n
+      }
       val maps = fns.filter((n, _) => n.contains(".map") && code(n).nonEmpty)
       val marked = (f: String) => f.contains("@fx_hole(") || f.contains("@fx_fill(")
-      val steps = maps.map((n, f) => (n, aborting.exists(_.contains(s"_${code(n).get}@")), marked(f)))
+      val steps = maps.map((n, f) =>
+        (n, abortive.exists(f.contains) || aborting.exists(_.contains(s"_${code(n).get}@")), marked(f))
+      )
       steps.foreach((n, aborts, kept) => assertEquals(kept, aborts, s"$m: $n"))
       List("List of", "Tree of").foreach(t => assert(steps.exists((n, a, _) => n.contains(t) && !a), s"$m: $t"))
       assert(steps.exists(_._2), s"$m: no step that aborts: ${maps.keys}")

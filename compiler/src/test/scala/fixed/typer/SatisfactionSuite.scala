@@ -45,6 +45,24 @@ class SatisfactionSuite extends munit.FunSuite, TyperTestSupport:
 
   private val u64 = Type.PrimType("u64")
 
+  test("Map and Indexed share one satisfaction and preserve key and value order"):
+    def program(declared: String, required: String) =
+      s"""|data Store:
+          |    Store(v: u64)
+          |Store satisfies $declared of (String, u64):
+          |    fn get(key: String) = Optional.some(self.v)
+          |fn read(m: is $required of (String, u64)) -> is Optional of u64 = m.get("x")
+          |fn check() -> is Optional of u64 = read(Store.Store(7))
+          |""".stripMargin
+    val code = program("Map", "Indexed")
+    assertEquals(typedUnit(code).diags, Nil)
+    assertEquals(typedUnit(program("Indexed", "Map")).diags, Nil)
+    assert(codes(typedUnit(code.replace("key: String", "key: u64"))).nonEmpty)
+    assert(codes(typedUnit(code.replace(
+      "Indexed of (String, u64)",
+      "Indexed of (u64, String)"
+    ))).contains(DiagCode.T010))
+
   test("declared satisfactions, through the capability's extends closure"):
     assert(holds(tref("List", u64), "Folding"))
     assert(holds(tref("String"), "Concat"))

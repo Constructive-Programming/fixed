@@ -238,6 +238,7 @@ class ParserSuite extends FunSuite with ParserTestSupport:
                 "fail",
                 List(Trees.BinderPat("e", _)),
                 Trees.StaticCall("Result", "err", Some(List(Trees.Ident("e", _))), _),
+                _,
                 _
               )
             ),
@@ -262,7 +263,7 @@ class ParserSuite extends FunSuite with ParserTestSupport:
     onlyFnBody(parseClean(src)) match
       case Trees.HandleExpr(_, clauses, None, _) =>
         assertEquals(
-          clauses.map { case Trees.OperationClause(e, op, ps, _, _) => (e, op, ps.length) },
+          clauses.map { case Trees.OperationClause(e, op, ps, _, _, _) => (e, op, ps.length) },
           List(("Async", "spawn", 1), ("Async", "yieldNow", 0), ("Async", "tick", 0))
         )
       case other => fail(s"expected HandleExpr, got $other")
@@ -611,6 +612,7 @@ class ParserSuite extends FunSuite with ParserTestSupport:
                 "op",
                 List(Trees.BinderPat("x", _)),
                 Trees.Resume(Some(_: Trees.UnitLit), _),
+                _,
                 _
               ) =>
             ()

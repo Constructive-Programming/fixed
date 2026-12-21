@@ -88,7 +88,13 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
       "fx_show_u64",
       "fx_str_cmp",
       "fx_str_concat",
-      "fx_str_eq"
+      "fx_str_eq",
+      "fx_bytes_empty",
+      "fx_bytes_cons",
+      "fx_bytes_tail",
+      "fx_bytes_len",
+      "fx_bytes_is_empty",
+      "fx_bytes_head"
     ) ++ Accessors.runtime
 
   def run(): MemoryTable =
@@ -162,8 +168,8 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
           merge(flows(List(c), ex), flows(as, Set(unseen)))
         case Rhs.CallTable(_, _, as, _) =>
           flows(as, Set(Escape.Unbounded(s"passed through a capability table, at ${where.start}")))
-        case Rhs.Fill(_, v)                           => flows(List(v), Set(Escape.Unbounded("stored into a hole")))
-        case Rhs.Call(f, as, true) if f == "fx_abort" =>
+        case Rhs.Fill(_, v) => flows(List(v), Set(Escape.Unbounded("stored into a hole")))
+        case Rhs.Call(f, as, true) if f == "fx_abort" || f == "fx_abort_owned" =>
           flows(as, Set(Escape.Unbounded(s"an abort payload, at ${where.start}")))
         case Rhs.Call(Methods.cloneCell, as, true) =>
           flows(as, Set(Escape.Unbounded(s"cloned, at ${where.start} (Rule MM5.5.a)")))
@@ -178,7 +184,8 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     /** A call's arguments escape as `f`'s parameters do. A loop's carried value instead escapes as
       * its step's parameter does, when the step is a closure built here: the loop itself only hands
       * it to the step and returns what the step returns, or, a left fold on an empty input, the
-      * initial value itself.
+      * initial value itself. A loop [[Steps]] compiled for its step takes no closure: its own
+      * signature already holds the step's.
       */
     private def call(f: String, as: List[Atom], ex: Set[Escape], where: Span): Map[String, Set[Escape]] =
       def by(e: ParamEscape, who: String) = e match
@@ -192,7 +199,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
           else
             val step = as.drop(i + 1).flatMap(Core.countedVar).flatMap(s => closureMap(fn).get(s.name)).headOption
             val returned = if f.contains(".foldLeft[") then ex else Set.empty
-            val viaStep = step.fold(by(ParamEscape.Unbounded, f))(code => by(param(code, 1), code))
+            val viaStep = step.fold(by(param(f, i), f))(code => by(param(code, 1), code))
             Map(v.name -> (viaStep ++ returned + Escape.Carried(f)))
       }.foldLeft(Map.empty[String, Set[Escape]])(merge)
 
@@ -207,7 +214,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
 
   /** The seed of a derived `unfold` and the accumulator of a left fold are carried by the loop. */
   private def carried(f: String, i: Int): Boolean =
-    (f.contains(".unfold[") && i == 0) || (f.contains(".foldLeft[") && i == 1)
+    (f.contains(".unfold[") && i == 0) || (f.contains(".unfoldN[") && i == 1) || (f.contains(".foldLeft[") && i == 1)
 
   private def classes(f: Fn): List[Allocation] =
     val all = Core.lets(f.body)
@@ -256,16 +263,35 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     )
 
   /** A step is garbage-free for its carried value (its parameter 1, after the closure itself) if
-    * it reuses it (`exclusive`) or keeps it in its result; an unknown step is not.
+    * it reuses it (`exclusive`) or keeps it in its result; an unknown step is not. A loop
+    * [[Steps]] compiled for its step calls that step's explicit helpers instead, each of which
+    * must keep the carried parameter where it passes it.
     */
   private def garbageFree(loop: String, x: String, f: Fn): Boolean =
     val calls = Core.lets(f.body).collect { case (_, Rhs.Call(g, as, false)) => (g, as) }
     calls.find((g, as) => g == loop && as.exists(Core.countedVar(_).exists(_.name == x))).exists { (_, as) =>
-      as.flatMap(Core.countedVar).flatMap(v => closureMap(f).get(v.name)).exists { code =>
-        demands.params.get(code).flatMap(_.lift(1)).exists(_.root == Demand.Excl) ||
-        signatures.get(code).flatMap(_.lift(1)).contains(ParamEscape.IntoResult)
-      }
+      val i = as.indexWhere(Core.countedVar(_).exists(_.name == x))
+      val viaSteps = byName.get(loop).flatMap(_.params.lift(i)).toList.flatMap(p => stepUses(byName(loop), p.name))
+      as.flatMap(Core.countedVar).flatMap(v => closureMap(f).get(v.name)).map(_ -> 1).exists(keeps) ||
+      viaSteps.nonEmpty && viaSteps.forall(keeps)
     }
+
+  /** Whether function `code` reuses or returns its parameter `i`. A version (`code#…`) has the
+    * demands of the code it is a version of.
+    */
+  private def keeps(code: String, i: Int): Boolean =
+    demands.params.get(code).orElse(demands.params.get(code.takeWhile(_ != '#'))).flatMap(_.lift(i))
+      .exists(_.root == Demand.Excl) ||
+      signatures.get(code).flatMap(_.lift(i)).contains(ParamEscape.IntoResult)
+
+  /** The explicit step helpers `loop` passes variable `v` to, with its position in each. */
+  private def stepUses(loop: Fn, v: String): List[(String, Int)] =
+    Core.lets(loop.body).collect {
+      case (_, Rhs.Call(h, as, false)) if Steps.isExplicit(h) =>
+        as.zipWithIndex.collect {
+          case (a, j) if Core.countedVar(a).exists(_.name == v) => (h, j)
+        }
+    }.flatten
 
   /** Cohesive groups (Rule MM5.4) among this function's long-lived allocations: a root stored in
     * nothing, and the allocations stored only into the group. Groups of one are not regions. An
@@ -291,7 +317,8 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     val closures = closureMap(f)
     Core.lets(f.body).collect {
       case (x, Rhs.Call(g, as, false))
-          if g != f.name && (g.contains(".fold[") || g.contains(".unfold[") || g.contains(".foldLeft[")) =>
+          if g != f.name &&
+            (g.contains(".fold[") || g.contains(".unfold[") || g.contains(".unfoldN[") || g.contains(".foldLeft[")) =>
         val steps = as.drop(1).flatMap(Core.countedVar)
         val isTree = !g.contains(".foldLeft[") && byName.get(g).exists(tree)
         val (ok, why) =
@@ -299,11 +326,24 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
             (false, "a sequence fold: needs a proved associative operation (Rule Q5.13.a.3, M9)")
           else if !isTree then (false, "one recursive position: not a tree")
           else
-            steps.find(v => !closures.get(v.name).flatMap(byName.get).exists(pure(_, Set.empty))) match
-              case Some(v) => (false, s"`${v.name}` may perform an effect or is not known")
+            impureStep(byName(g), steps, closures) match
+              case Some(v) => (false, s"`$v` may perform an effect or is not known")
               case None    => (true, "tree with pure steps")
         ForkFact(x.name, g, isTree, ok, why, spans(x.name))
     }
+
+  /** A step of `loop` that may not be pure: a closure argument whose code is not pure, or, for a
+    * loop [[Steps]] compiled for its steps (one that calls no closure), a function other than
+    * itself that it calls, a step's explicit helper or the callee a named step was inlined to,
+    * that is not.
+    */
+  private def impureStep(loop: Fn, steps: List[Atom.Var], closures: Map[String, String]): Option[String] =
+    val lets = Core.lets(loop.body)
+    if lets.exists { case (_, _: Rhs.CallClosure) => true; case _ => false } then
+      steps.find(v => !closures.get(v.name).flatMap(byName.get).exists(pure(_, Set.empty))).map(_.name)
+    else
+      lets.collect { case (_, Rhs.Call(h, _, false)) if h != loop.name => h; case (_, Rhs.Catch(h, _)) => h }
+        .find(h => !byName.get(h).exists(pure(_, Set.empty)))
 
   /** Some branch of `loop` calls it twice or more. */
   private def tree(loop: Fn): Boolean =

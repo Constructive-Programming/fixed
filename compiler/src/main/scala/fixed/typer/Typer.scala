@@ -37,36 +37,47 @@ object Typer:
         Namer.tupleArity(ts.size) match
           case Some(m) => (s2.error(DiagCode.T031, tree.span, m), Type.NeverType)
           case None    => (s2, Type.TupleType(ts))
-      case t: Trees.BinOp             => typedBinOp(s, t, pt)
-      case t: Trees.UnaryOp           => typedUnaryOp(s, t, pt)
-      case t: Trees.Apply             => typedApply(s, t)
-      case Trees.Block(stmts, _)      => typedBlock(s, stmts, pt)
-      case t: Trees.LetExpr           => (typedLet(s, t)._1, Type.UnitType)
-      case _: Trees.Error             => (s, Type.NeverType)
-      case Trees.ListExpr(elems, _)   => typedList(s, elems)
-      case t: Trees.IfExpr            => typedIf(s, t, pt)
-      case Trees.DoExpr(stmts, _)     => typedBlock(s, stmts, pt)
-      case t: Trees.MatchExpr         => Patterns.typedMatch(s, t, pt)
-      case t: Trees.HandleExpr        => typedHandle(s, t, pt)
-      case Trees.Resume(value, span)  => typedResume(s, value, span)
-      case _: Trees.Unreachable       => (s, Type.NeverType)
-      case Trees.Pipe(lhs, rhs, span) => typedPipe(s, lhs, rhs, span)
-      case t: Trees.Ascribed          => Ascriptions.typed(s, t)
-      case t: Trees.LambdaExpr        => typedLambda(s, t, pt)
-      case t: Trees.MethodCall        => typedMethodCall(s, t)
-      case t: Trees.StaticCall        => typedStaticCall(s, t, pt)
-      case t: Trees.ForallExpr        => PropTyper.typedForall(s, t)
-      case t: Trees.Implies           => PropTyper.typedImplies(s, t)
-      case t: Trees.PropDecl          => PropTyper.typedProp(s, t, pt)
-      case other                      => (s.unsupported(other.span, other.getClass.getSimpleName), Type.NeverType)
-    val checked = check(s1, tree.span, t, pt).record(tree, t)
+      case t: Trees.BinOp            => typedBinOp(s, t, pt)
+      case t: Trees.UnaryOp          => typedUnaryOp(s, t, pt)
+      case t: Trees.Apply            => typedApply(s, t)
+      case Trees.Block(stmts, _)     => typedBlock(s, stmts, pt)
+      case t: Trees.LetExpr          => (typedLet(s, t)._1, Type.UnitType)
+      case _: Trees.Error            => (s, Type.NeverType)
+      case Trees.ListExpr(elems, _)  => typedList(s, elems)
+      case t: Trees.IfExpr           => typedIf(s, t, pt)
+      case Trees.DoExpr(stmts, _)    => typedBlock(s, stmts, pt)
+      case t: Trees.MatchExpr        => Patterns.typedMatch(s, t, pt)
+      case t: Trees.HandleExpr       => typedHandle(s, t, pt)
+      case Trees.Resume(value, span) => typedResume(s, value, span)
+      case u: Trees.Unreachable      =>
+        val s1 = u.message.fold(s)(lit => Interpolation.check(s, lit))
+        (s1, Type.NeverType)
+      case Trees.Pipe(lhs, rhs, span)                     => typedPipe(s, lhs, rhs, span)
+      case t: Trees.Ascribed                              => Ascriptions.typed(s, t)
+      case t: Trees.LambdaExpr                            => typedLambda(s, t, pt)
+      case t: Trees.MethodCall                            => typedMethodCall(s, t, pt = pt)
+      case t: Trees.StaticCall if Suppressed.lookup(s, t) => Suppressed.typedLookup(s, t)
+      case t: Trees.StaticCall                            => typedStaticCall(s, t, pt)
+      case t: Trees.ForallExpr                            => PropTyper.typedForall(s, t)
+      case t: Trees.Implies                               => PropTyper.typedImplies(s, t)
+      case t: Trees.PropDecl                              => PropTyper.typedProp(s, t, pt)
+      case other => (s.unsupported(other.span, other.getClass.getSimpleName), Type.NeverType)
+    val recorded = check(s1, tree.span, t, pt, tree).record(tree, t)
+    val checked = recorded.copy(types = recorded.types.withContext(tree, ctx))
     tree match
       case _: Trees.IntLit => (Ranges.literal(checked, tree, t), t)
       case _               => (checked, t)
 
   /** Reconcile an inferred type with the prototype; a function value's row meets the expected one. */
-  private def check(s: TyperState, span: Span, t: Type, pt: Proto): TyperState =
-    pt.expected.fold(s)(e => Effects.meet(unify(s, span, e, t), span, e, t))
+  private def check(s: TyperState, span: Span, t: Type, pt: Proto, tree: Tree): TyperState =
+    t match
+      case Type.ArrowType(_, _, fx) if fx.effects.exists(Resources.isCleanup(s.symbols, _)) =>
+        s.types.recordCallback(tree, pt.expected.map(s.unifier.resolve))
+      case _ => ()
+    pt.expected.fold(s) { e =>
+      val met = s.unifier.resolve(e)
+      Effects.meet(unify(s, span, e, t), span, met, t, tree)
+    }
 
   private[typer] def unify(s: TyperState, span: Span, expected: Type, actual: Type): TyperState =
     solve(
@@ -118,10 +129,11 @@ object Typer:
       u =>
         if u.obligations.isEmpty then s.copy(unifier = u)
         else
-          s.copy(
+          val pending = s.copy(
             unifier = u.copy(obligations = Nil),
             obligations = u.obligations.map((v, b) => (v, b, span)) ++ s.obligations
           )
+          u.obligations.foldLeft(pending) { case (si, (value, bound)) => Satisfaction.adoptRows(si, value, bound) }
     )
 
   private def show(s: TyperState, t: Type): String = s.symbols.render(s.unifier.zonk(t))
@@ -185,13 +197,35 @@ object Typer:
       s.unifier.requireNumeric(t, Members.isNumeric(s, _))
     )(s"expected a Numeric operand, got ${show(s, t)}")
 
+  private def sinkName(s: TyperState, fn: Tree)(using ctx: Context): Option[String] =
+    fn match
+      case Trees.Ident(name, _) =>
+        ctx.lookup(name).filter(id =>
+          s.symbols(id).owner == SymbolId.Prelude && s.symbols.prelude.get(name).contains(id)
+        )
+          .map(_ => name)
+      case _ => None
+
+  private def checkTrace(s: TyperState, before: Int, sink: Option[String], arg: Tree)(using ctx: Context): TyperState =
+    if !sink.contains("trace") then s
+    else
+      arg match
+        case lit: Trees.StringLit        => Interpolation.check(s, lit)
+        case other if s.errors == before =>
+          s.error(DiagCode.T002, other.span, "the message of `trace` must be a string literal")
+        case _ => s
+
   private def typedApply(s: TyperState, t: Trees.Apply)(using ctx: Context): (TyperState, Type) =
     val named = t.fn match
       case n: Trees.Ident => Some(n.span)
       case _              => None
+    val sink = sinkName(s, t.fn)
     val (s1, fnType) = typedExpr(s, t.fn, Proto.Wildcard)(using ctx.copy(callee = named))
     val (s2, ty) = applyArgs(s1, fnType, Some(t.args), t.span)
-    (Ranges.established(Ranges.builderCall(s2, t), t), ty)
+    val s3 = t.args match
+      case List(a) => checkTrace(s2, s1.errors, sink, a)
+      case _       => s2
+    (Ranges.established(Ranges.builderCall(s3, t), t), ty)
 
   /** Apply a function type to `args`; `None` is a member selected without `(...)`, which reads a
     * zero-parameter member.
@@ -268,9 +302,12 @@ object Typer:
   /** `recv.m(args)` / `recv.m`: an instance member of the receiver's type, chosen by [[choose]];
     * `only`: among the members of that capability's chain (a qualified call).
     */
-  private def typedMethodCall(s: TyperState, t: Trees.MethodCall, only: Option[SymbolId] = None)(using
-      ctx: Context
-  ): (TyperState, Type) =
+  private def typedMethodCall(
+      s: TyperState,
+      t: Trees.MethodCall,
+      only: Option[SymbolId] = None,
+      pt: Proto = Proto.Wildcard
+  )(using ctx: Context): (TyperState, Type) =
     t.receiver match
       case Trees.Ident("builtin", _) if only.isEmpty && ctx.lookup("builtin").isEmpty               => intrinsic(s, t)
       case Trees.Ident(p, _) if only.isEmpty && ctx.lookup(p).isEmpty && Satisfaction.primitives(p) =>
@@ -281,7 +318,8 @@ object Typer:
           case Type.NeverType => (s1, Type.NeverType)
           case resolved       =>
             only.fold(Members.candidates(s1, resolved, t.method))(Members.qualified(s1, resolved, _, t.method)) match
-              case Nil =>
+              case Nil if only.isEmpty && Suppressed.entryMethod(s1, resolved, t) => Suppressed.typedEntry(s1, t, pt)
+              case Nil                                                            =>
                 literalMember(s1, t, resolved, only)
                   .getOrElse(only.fold(missing(s1, t, resolved))(lacking(s1, t, resolved, _)))
               case candidates => chosen(s1, t, resolved, candidates)
@@ -333,6 +371,7 @@ object Typer:
   ): (TyperState, Type) =
     def attempt(c: Members.Candidate) =
       val (sj, member) = c()
+      sj.types.recordMethod(t, member)
       applyArgs(sj, member, t.args, t.span)(using Ranges.elementArg(sj, resolved, c.origin, t))
     val (winner, (s2, result)) = choose(s1, candidates, t.span, Members.mergesOn(s1, resolved))(attempt)
     val s3 = winner.origin match
@@ -564,12 +603,15 @@ object Typer:
   /** `x |> f(a, ...)` is `f(x, a, ...)`; `x |> f` is `f(x)`. The spec gives `|>` only a grammar
     * (`spec/syntax_grammar.ebnf` PipeExpr); first-argument insertion is the typer's reading.
     */
-  private def typedPipe(s: TyperState, lhs: Tree, rhs: Tree, span: Span)(using Context): (TyperState, Type) =
+  private def typedPipe(s: TyperState, lhs: Tree, rhs: Tree, span: Span)(using ctx: Context): (TyperState, Type) =
     val (fn, args) = rhs match
       case Trees.Apply(f, as, _) => (f, as)
       case other                 => (other, Nil)
+    val sink = sinkName(s, fn)
     val (s1, fnType) = typedExpr(s, fn, Proto.Wildcard)
-    applyArgs(s1, fnType, Some(lhs :: args), span)
+    val (s2, ty) = applyArgs(s1, fnType, Some(lhs :: args), span)
+    val s3 = if args.isEmpty then checkTrace(s2, s1.errors, sink, lhs) else s2
+    (s3, ty)
 
   /** `builtin.f(args)`: a host intrinsic placeholder used by the examples; its arguments are typed,
     * its result is left to inference.
@@ -577,6 +619,17 @@ object Typer:
   private def intrinsic(s: TyperState, t: Trees.MethodCall)(using Context): (TyperState, Type) =
     val (s1, _) = typedAll(s, t.args.getOrElse(Nil))
     s1.fresh
+
+  /** A type with no unresolved variable, bound or capability. */
+  private def concrete(t: Type): Boolean =
+    t match
+      case _: (Type.IsBound | Type.CapRef | Type.TypeVar | Type.AppliedVar) | Type.NeverType => false
+      case other => other.children.forall(concrete)
+
+  /** A bound a concrete type may satisfy, rather than a type of its own. */
+  private def isBound(t: Type): Boolean = t match
+    case _: (Type.IsBound | Type.CapRef) => true
+    case _                               => false
 
   /** `T.m(args)` / `T.m`: an effect operation, a data constructor or derived `unfold`, a capability's
     * constructor, or a static member of a data type, type parameter or capability.
@@ -592,8 +645,9 @@ object Typer:
       case (None, Some(p @ Type.PrimType(n))) if Satisfaction.primitives(n) =>
         val (s1, ty) = primitiveMember(s0, n, t)
         (s1.copy(types = s1.types.staticOn(t, p)), ty)
-      case (None, _)        => (s0.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}"), Type.NeverType)
-      case (Some(owner), _) =>
+      case (None, _)     => (s0.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}"), Type.NeverType)
+      case (Some(id), _) =>
+        val owner = s0.symbols.capability(id).getOrElse(id)
         val s = Floats.built(s0, t.span, Some(owner))
         val layer = pt.expected.map(s.unifier.resolve).collect { case l: Type.Layer => l }
         val resolved = if s.symbols(owner).kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None
@@ -612,7 +666,18 @@ object Typer:
             case (Some(recv), Some(own)) => unify(s2, t.span, recv, own)
             case _                       => s2
           val types = winner.self.foldLeft(s3.types.resolved(t, winner.origin))(_.staticOn(t, _))
-          (Ranges.built(s3.copy(types = types.instantiated(t, winner.at)), owner, t), ty)
+          val s4 = s3.copy(types = types.instantiated(t, winner.at))
+
+          /** A capability's static constructor requirement returns its `Self` bound (`Sequencing.cons`,
+            * `Sequencing.empty`). Where the context expects a concrete type, keep that type as the call's
+            * result, so later phases select its representation (`Bytes`, not a list for the same bound), while
+            * `unify` still checks that the type satisfies the bound.
+            */
+          val (s5, resultType) = (pt.expected.map(s4.unifier.resolve), s4.unifier.resolve(ty)) match
+            case (Some(expected), actual) if concrete(expected) && isBound(actual) =>
+              (unify(s4, t.span, expected, ty), expected)
+            case _ => (s4, ty)
+          (Ranges.built(s5, owner, t), resultType)
         else staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, layer)))
 
   /** `T.m(args)` with `m` found (or not) as `found`. */
@@ -622,7 +687,14 @@ object Typer:
     found match
       case Some((s1, member)) =>
         val (s2, ty) = applyArgs(s1, member, t.args, t.span)
-        (Ranges.built(s2, owner, t), ty)
+        val s3 =
+          if s1.symbols(owner).kind == SymKind.Effect then
+            s2.copy(operations = OperationCall(t, owner, member) :: s2.operations)
+          else if s1.symbols(owner).kind == SymKind.Data && t.method == "unfold" &&
+            !s1.symbols.variantsOf(owner).exists(_.name == "unfold") && s2.errors == s1.errors
+          then UnfoldTermination.check(s2, owner, t)
+          else s2
+        (Ranges.built(s3, owner, t), ty)
       case None if s.symbols(owner).info == Type.NeverType => (s, Type.NeverType)
       case None if s.symbols(owner).kind != SymKind.Import =>
         (s.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}.${t.method}"), Type.NeverType)
@@ -733,7 +805,14 @@ object Typer:
     * clause bodies' rows (Rule E6.6).
     */
   private def typedHandle(s: TyperState, h: Trees.HandleExpr, pt: Proto)(using ctx: Context): (TyperState, Type) =
-    val (s1, subject, raw) = Effects.isolated(s)(typedExpr(_, h.subject, Proto.Wildcard))
+    val effects = h.operationClauses.flatMap(c => ctx.lookup(c.effect).filter(s.symbols(_).kind == SymKind.Effect))
+    val scope = HandlerScope(h, effects)
+    val scoped = s.copy(
+      handlerScopes = scope :: s.handlerScopes,
+      handlerEffects = (h, effects) :: s.handlerEffects
+    )
+    val (scopedDone, subject, raw) = Effects.isolated(scoped)(typedExpr(_, h.subject, Proto.Wildcard))
+    val s1 = scopedDone.copy(handlerScopes = scopedDone.handlerScopes.drop(1))
 
     /** ponytail: row variables solved after the subject (by a later callback) bypass this handler. */
     val performed = raw.flatMap((e, span) => Effects.expand(s1, List(e)).map(_ -> span))
@@ -743,12 +822,14 @@ object Typer:
       case (_, Proto.Wildcard)                    => s1.fresh
     val s3 = h.returnClause.fold(s2) { rc =>
       val (si, ci) = Patterns.bindIrrefutable(s2, rc.param, subject, "a `return` clause")
-      typedExpr(si, rc.body, Proto.ExpectedType(result))(using ci)._1
+      val returned = si.copy(handlerScopes = scope :: si.handlerScopes)
+      val (sir, _) = typedExpr(returned, rc.body, Proto.ExpectedType(result))(using ci)
+      sir.copy(handlerScopes = sir.handlerScopes.drop(1))
     }
     val (typed, handled) = mapAccum(s3, h.operationClauses)(typedClause(_, _, result, performed))
     val names = handled.flatten
     val s4 = Effects.unreachableClauses(typed, h.operationClauses.zip(handled))
-    val passed = performed.filterNot((e, _) => names.exists(_._1 == e.sym))
+    val passed = performed.filterNot((e, _) => names.exists(Effects.handles(typed, _, e)))
     val fresh = pt == Proto.Wildcard && result != subject
     val s5 = s4.unifier.resolve(result) match
       case Type.TypeVar(id) if fresh && s4.unifier.boundsOf(id).isEmpty && !s4.unifier.numericVars(id) =>
@@ -757,21 +838,46 @@ object Typer:
     (Effects.coverage(s5.copy(row = passed ++ s5.row), names, h.span), result)
 
   /** An operation clause, its parameters bound to the operation's arguments for each instance of
-    * the effect the subject performs; the (effect, operation) it handles.
+    * the effect the subject performs; the (effect, instance, operation) it handles. Where the subject
+    * performs the effect at several `of` arguments that do not unify, the clause handles the one
+    * instance its parameters fit, with the types written on them (Rule E6.1.a): the instance is
+    * then part of what it handles; a clause that fits several is `E096`. Otherwise the instance is
+    * `None`: the clause handles every instance of the effect, unified with its own, as before.
     */
   private def typedClause(s: TyperState, c: Trees.OperationClause, result: Type, performed: List[(EffectBound, Span)])(
       using ctx: Context
-  ): (TyperState, Option[(SymbolId, String)]) =
+  ): (TyperState, Option[Effects.Handled]) =
     ctx.lookup(c.effect).filter(s.symbols(_).kind == SymKind.Effect) match
       case None         => (s.error(DiagCode.T001, c.span, s"not found: effect ${c.effect}"), None)
       case Some(effect) =>
         Members.static(s, effect, c.op, None) match
-          case Some((s1, Type.ArrowType(lhs, opResult, fx))) =>
+          case Some((s0, Type.ArrowType(lhs, opResult, fx))) =>
             val params = Members.params(lhs)
             val instance = Type.TupleType(fx.effects.lastOption.fold(Nil)(_.args))
-            val s2 = performed.foldLeft(s1) { case (si, (e, _)) =>
-              if e.sym == effect then unify(si, c.span, Type.TupleType(e.args), instance) else si
-            }
+            val (s1, written) = writtenTypes(s0, c)
+            val fitted = params.zip(written).collect { case (t, Some(w)) => (t, w) }
+            def fit(si: TyperState): Option[TyperState] =
+              fitted.foldLeft(Option(si)) { case (acc, (t, w)) => acc.flatMap(_.tryUnify(w, t)) }
+            val instances = Effects.instances(s1, effect, performed)
+            val (s2, picked) =
+              if instances.size < 2 then
+                val si = performed.foldLeft(s1) { case (sj, (e, _)) =>
+                  if e.sym == effect then unify(sj, c.span, Type.TupleType(e.args), instance) else sj
+                }
+                (fitted.foldLeft(si) { case (sj, (t, w)) => unify(sj, c.span, w, t) }, None)
+              else
+                val fits = instances.filter(i => s1.tryUnify(instance, Type.TupleType(i)).flatMap(fit).isDefined)
+                fits match
+                  case List(one) => (fit(s1.tryUnify(instance, Type.TupleType(one)).get).get, Some(one))
+                  case _         =>
+                    val shown =
+                      (if fits.isEmpty then instances else fits).map(i => Effects.show(s1, EffectBound(effect, i)))
+                    val msg =
+                      if fits.isEmpty then s"${c.effect}.${c.op} matches none of ${shown.mkString(", ")}"
+                      else
+                        s"${c.effect}.${c.op} matches ${shown.init.mkString(", ")} and ${shown.last}; write the type of a parameter"
+                    val code = if fits.isEmpty then DiagCode.T002 else DiagCode.E096
+                    (s1.error(code, c.span, msg), None)
             val s3 =
               if params.size != c.params.size then
                 s2.error(
@@ -783,11 +889,42 @@ object Typer:
                 val (si, inner) = c.params.zip(params).foldLeft((s2, ctx)) { case ((sj, cj), (p, t)) =>
                   Patterns.bindIrrefutable(sj, p, t, "a handler clause")(using cj)
                 }
+                val failFail = Suppressed.failClause(s, effect, c.op)
                 typedExpr(si, c.body, Proto.ExpectedType(result))(using
-                  inner.copy(resume = Some((opResult, result)))
+                  inner.copy(resume = Some((opResult, result)), receiving = Some((c, failFail)))
                 )._1
-            (s3, Some(effect -> c.op))
+            val info = ClauseInfo(
+              effect,
+              zonk(s3, instance),
+              c.op,
+              c.params.map(p => s3.typeOf(p).getOrElse(Type.UnitType)),
+              s3.unifier.zonk(opResult),
+              picked.isDefined,
+              s3.types.resolution(c).contains(Resolution.Intrinsic(Suppressed.receiver))
+            )
+
+            /** A clause in error (`E096`, or no instance fits) handles every instance, so that the row reports nothing more. */
+            val handled =
+              Effects.Handled(effect, picked.map(_.map(s3.unifier.zonk)), c.op, instances.size >= 2 && picked.isEmpty)
+            (s3.copy(types = s3.types.withClause(c, info)), Some(handled))
           case _ => (s.error(DiagCode.T001, c.span, s"not found: operation ${c.effect}.${c.op}"), None)
+
+  /** The types written on a clause's parameters (`HandlerParam`), translated in the clause's scope. */
+  private def writtenTypes(s: TyperState, c: Trees.OperationClause)(using
+      ctx: Context
+  ): (TyperState, List[Option[Type]]) =
+    if c.paramTypes.isEmpty then (s, c.params.map(_ => None))
+    else
+      mapAccum(s, c.paramTypes) {
+        case (si, None)    => (si, None)
+        case (si, Some(t)) =>
+          val (table, ty, diags) = Namer.translate(si.symbols, ctx.frames, ctx.owner, t)
+          (si.copy(symbols = table).report(diags), Some(ty))
+      }
+
+  private def zonk(s: TyperState, t: Type): List[Type] = s.unifier.zonk(t) match
+    case Type.TupleType(items) => items
+    case other                 => List(other)
 
   /** `resume(v)` inside an operation clause; an abortive operation (`-> !`) has nothing to resume. */
   private def typedResume(s: TyperState, value: Option[Tree], span: Span)(using ctx: Context): (TyperState, Type) =

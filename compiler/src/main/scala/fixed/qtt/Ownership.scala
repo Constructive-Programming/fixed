@@ -1,0 +1,293 @@
+package fixed.qtt
+
+import java.util.concurrent.atomic.AtomicReference
+
+import scala.collection.mutable
+
+import fixed.ast.{Tree, Trees}
+import fixed.core.{EffectBound, SymbolId, SymbolTable, Type}
+import fixed.typer.Stdlib
+import fixed.util.Diagnostic
+
+/** The analysis results, keyed by tree identity. */
+final class OwnershipTable private[qtt] (
+    val summaries: Map[SymbolId, FnSummary],
+    bySymbol: Map[SymbolId, FnSummary],
+    byTree: java.util.IdentityHashMap[Tree, FnSummary],
+    exits: java.util.IdentityHashMap[Tree, List[CleanupItem]],
+    discards: java.util.IdentityHashMap[Tree, List[CleanupItem]],
+    branches: java.util.IdentityHashMap[Tree, List[CleanupItem]],
+    calls: java.util.IdentityHashMap[Tree, List[(SymbolId, Type, TypeCleanup)]],
+    moves: java.util.IdentityHashMap[Tree, Tree],
+    transfers: java.util.IdentityHashMap[Tree, Tree],
+    plans: Type => TypeCleanup,
+    suppressedAt: java.util.IdentityHashMap[Tree, List[(EffectBound, Type)]] = java.util.IdentityHashMap(),
+    val suppressible: List[(EffectBound, Type)] = Nil,
+    /** Whether some failure may carry a payload that needs a release ([[suppressible]] holds the concrete ones). */
+    val resourceFailures: Boolean = false,
+    /** Functions whose clauses own suppressed payloads at their type parameters: built per instance in every mode. */
+    val genericReceivers: Set[SymbolId] = Set.empty
+):
+  def summaryOf(fn: SymbolId): Option[FnSummary] = bySymbol.get(fn)
+
+  def summaryOfTree(t: Tree): Option[FnSummary] = Option(byTree.get(t))
+
+  /** Owned binders introduced by `scope` that are still live at its normal end, in acquisition order (clean them in
+    * reverse): a function's (or `release`'s) parameters, a block's `let`s, a case's pattern binders, a lambda's
+    * parameters.
+    */
+  def exitCleanups(scope: Tree): List[CleanupItem] = Option(exits.get(scope)).getOrElse(Nil)
+
+  /** Owned values dropped at `t`: a non-final block statement, a `let _ = e`, a wildcard in a pattern that destructures
+    * an owner, or an owned temporary in a borrowing position (clean it once the enclosing call or operator is done).
+    */
+  def discardCleanups(t: Tree): List[CleanupItem] = Option(discards.get(t)).getOrElse(Nil)
+
+  /** Outer owners that a sibling arm moves and arm `branch` (an `if` branch or a case body) does not: clean at its end.
+    */
+  def branchCleanups(branch: Tree): List[CleanupItem] = Option(branches.get(branch)).getOrElse(Nil)
+
+  /** The `Cleanup of T` evidence a call passes: callee type parameter, its instantiation, and how to clean it. */
+  def callCleanup(call: Tree): List[(SymbolId, Type, TypeCleanup)] = Option(calls.get(call)).getOrElse(Nil)
+
+  /** The binder whose obligation moves, whole or in part, where `use` is evaluated: an identifier moves the whole
+    * owner, a field selection (`p.h`) only that part of it.
+    */
+  def movedAt(use: Tree): Option[Tree] = Option(moves.get(use))
+
+  /** Whether `t` yields a value whose obligation passes to its receiver (a callee's owning parameter, a built value,
+    * a binder): a fresh owner, a moved binder or field, or a block, `if` or `match` yielding one. A borrowed selection
+    * or alias, and a temporary only borrowed ([[discardCleanups]]), do not.
+    */
+  def transfers(t: Tree): Boolean = transfers.containsKey(t)
+
+  def typeCleanup(t: Type): TypeCleanup = plans(t)
+
+  /** The failure instances with a mandatory payload that an abortive clause `clause` may find suppressed on the
+    * failure it catches (those its handle's subject can raise), with their payload types: the clause owns them and
+    * releases them where it ends (Rule Q7.6.b). [[suppressible]] holds every such instance of the program.
+    */
+  def suppressedCleanups(clause: Tree): List[(EffectBound, Type)] = Option(suppressedAt.get(clause)).getOrElse(Nil)
+
+object OwnershipTable:
+  val empty: OwnershipTable =
+    OwnershipTable(Map.empty, Map.empty, none, none, none, none, none, none, none, _ => TypeCleanup.NoCleanup)
+
+  /** A fresh, empty identity table. */
+  private def none[A]: java.util.IdentityHashMap[Tree, A] = java.util.IdentityHashMap()
+
+  def of(unit: fixed.CompilationUnit): OwnershipTable = unit.quantities.fold(empty)(_.ownership)
+
+/** Resource ownership on typed trees (`docs/plans/resource-ownership.md`): infers each function's contract, checks
+  * moves, duplication and cleanup effects, and tables the cleanup the backend must run.
+  */
+object Ownership:
+  private val imported = scala.util.DynamicVariable(Map.empty[(String, String), ImportedContract])
+
+  /** Run `body` with dependency contracts visible to the analysis, keyed by (package, function name). */
+  def withImported[A](contracts: Map[(String, String), ImportedContract])(body: => A): A =
+    imported.withValue(contracts)(body)
+
+  /** Share finite declaration summaries across all cleanup queries in a lowering run. */
+  private[fixed] def cleanupRequired(symbols: SymbolTable): Type => Boolean = Types(symbols).needs
+
+  /** Whether a value of a concrete type carries an ownership obligation (affine or mandatory release). */
+  private[fixed] def ownershipTracked(symbols: SymbolTable): Type => Boolean = Types(symbols).concrete
+
+  def typeCleanup(t: Type, symbols: SymbolTable): TypeCleanup = Types(symbols).cleanup(t)
+
+  /** What `Cleanup of t` stands for: the concrete effects of the releases it runs, and the type parameters whose own
+    * `Cleanup of T` it still needs.
+    */
+  def cleanupRow(t: Type, symbols: SymbolTable): (List[EffectBound], List[SymbolId]) =
+    val types = Types(symbols)
+    types.effects(types.cleanup(t))
+
+  def run(unit: fixed.CompilationUnit): (OwnershipTable, List[Diagnostic]) =
+    if unit.typing.isEmpty then (OwnershipTable.empty, Nil) else Analysis(unit, imported.value).run()
+
+/** One analysis of a unit: rounds over every function until the summaries stop changing (recursion), then the
+  * diagnostics and tables of the last round.
+  */
+final private[qtt] class Analysis(
+    val unit: fixed.CompilationUnit,
+    val imports: Map[(String, String), ImportedContract]
+):
+  val symbols = unit.symbols
+  val types = Types(symbols)
+  val tops: Map[SymbolId, Trees.FnDecl] = Stdlib.functions(unit.tree, symbols)
+  val preludeTrees = java.util.IdentityHashMap[Tree, Unit]()
+  Stdlib.prelude.foreach(t => preludeTrees.put(t, ()))
+
+  /** Every effect operation's `consume` flags, by effect and operation name. */
+  val opConsumes: Map[(String, String), List[Boolean]] =
+    (Stdlib.prelude ++ Stdlib.modules.values.flatten ++ unit.externalModules.values.flatten ++ unit.items).collect {
+      case e: Trees.EffectDecl =>
+        e.members.collect { case m: Trees.FnLike => (e.name, m.name) -> m.params.map(_.binding.isConsume) }
+    }.flatten.toMap
+
+  /** The `release` implementations of the unit: method, satisfying data type. */
+  val releases: List[(Trees.InstanceMethod, SymbolId)] =
+    unit.items.collect {
+      case s: Trees.SatisfiesDecl if releasing(s) =>
+        symbols.scope.get(s.typeName).toList.flatMap(d =>
+          s.mappings.collect { case m: Trees.InstanceMethod if m.name == "release" && m.body.isDefined => m -> d }
+        )
+    }.flatten
+
+  /** Whether satisfaction `s` is of `Resource` or of a capability extending it (`cap Closeable extends Resource of E`). */
+  private def releasing(s: Trees.SatisfiesDecl): Boolean =
+    (capName(s.capRef).flatMap(symbols.scope.get) zip fixed.typer.Resources.resourceCap(symbols)).exists(
+      fixed.typer.Resources.reaches(symbols, _, _)
+    )
+
+  private def capName(t: Tree): Option[String] = t match
+    case r: Trees.NamedRef         => Some(r.name)
+    case Trees.AdaptedCap(c, _, _) => capName(c)
+    case _                         => None
+
+  /** The summaries of local functions, by declaration, kept across rounds. */
+  val localSummaries = java.util.IdentityHashMap[Tree, FnSummary]()
+
+  /** At most 12 rounds; each sees the previous round's summaries and the concrete failure instances with an owned
+    * payload it found: what a call of an unknown function value may leave suppressed ([[WalkBase.noteUnknown]]).
+    */
+  def run(): (OwnershipTable, List[Diagnostic]) =
+    @scala.annotation.tailrec
+    def rounds(previous: Map[SymbolId, FnSummary], known: List[(EffectBound, Type)], left: Int): Round =
+      val round = Round(this, previous, known)
+      round.all()
+      val found = round.suppressibleNow
+      val changed = round.summaries != previous || round.localChanged || found != known
+      if changed && left > 1 then rounds(round.summaries, found, left - 1) else round
+    val last = rounds(Map.empty, Nil, 12)
+    (last.table, last.diags.toList.distinct)
+
+  /** The written `with` row of a function: effect symbols, and the type parameters of `Cleanup of T` entries. */
+  def written(
+      d: Trees.FnLike,
+      scope: Map[String, SymbolId],
+      tparams: List[SymbolId]
+  ): (Set[SymbolId], Set[SymbolId]) =
+    def bounds(t: Tree): List[Trees.EffectBound] = t match
+      case Trees.WithClause(r, _) => bounds(r)
+      case Trees.EffectRow(es, _) => es.flatMap(bounds)
+      case b: Trees.EffectBound   => List(b)
+      case _                      => Nil
+    val bs = d.withClause.toList.flatMap(bounds)
+    val cleanup = bs.filter(_.name == "Cleanup").flatMap(_.ofArg).collect {
+      case Trees.TypeRef(n, None, _) => tparams.find(symbols(_).name == n)
+    }.flatten
+    (bs.flatMap(b => scope.get(b.name)).toSet, cleanup.toSet)
+
+/** A tracked binder: the tree that introduced it, its name, type, and the lambda depth it lives at. */
+final private[qtt] case class Binder(tree: Tree, name: String, tpe: Type, depth: Int)
+
+/** How a use treats the value it reads. */
+private[qtt] enum Pos:
+  case Borrow, Move, Escape, Dup
+
+/** What a name in scope denotes to the walk. */
+private[qtt] enum Bound:
+  case Var(b: Binder)
+  case Plain
+  case LocalFn(d: Trees.FnDecl, sym: Option[SymbolId])
+
+  /** A value of the snapshot `Fail.suppressed()` of a clause entered at lambda depth `depth` (the list, an entry). */
+  case Entry(depth: Int)
+
+  /** A borrow of a suppressed payload (`e.payload()` at a type with an obligation, Rule Q7.6.b): readable, never
+    * moved, released or kept past its clause.
+    */
+  case Borrowed(name: String)
+
+/** One round's walk of every function. `previous` holds the last round's summaries (for recursion), `known` the
+  * suppressible failure instances it found.
+  */
+final private[qtt] class Round(
+    val analysis: Analysis,
+    previous: Map[SymbolId, FnSummary],
+    val known: List[(EffectBound, Type)]
+):
+  import analysis.{preludeTrees, tops, types}
+
+  val diags = mutable.ArrayBuffer.empty[Diagnostic]
+  private val current = AtomicReference(Map.empty[SymbolId, FnSummary])
+
+  /** The summaries of the top-level functions walked this round. */
+  def summaries: Map[SymbolId, FnSummary] = current.get
+
+  /** The local functions whose summary changed this round. */
+  val changedLocals = mutable.Set.empty[Tree]
+
+  def localChanged: Boolean = changedLocals.nonEmpty
+
+  val byTree = java.util.IdentityHashMap[Tree, FnSummary]()
+  val exits = java.util.IdentityHashMap[Tree, List[CleanupItem]]()
+  val discards = java.util.IdentityHashMap[Tree, List[CleanupItem]]()
+  val branches = java.util.IdentityHashMap[Tree, List[CleanupItem]]()
+  val calls = java.util.IdentityHashMap[Tree, List[(SymbolId, Type, TypeCleanup)]]()
+  val moves = java.util.IdentityHashMap[Tree, Tree]()
+  val transfers = java.util.IdentityHashMap[Tree, Tree]()
+  val suppressedAt = java.util.IdentityHashMap[Tree, List[(EffectBound, Type)]]()
+
+  /** Every failure instance with a mandatory payload this round met in a row or a cleanup ([[WalkBase.noteRow]]). */
+  val suppressible = mutable.LinkedHashMap.empty[EffectBound, Type]
+
+  def suppressibleNow: List[(EffectBound, Type)] = suppressible.toList
+
+  /** The failure instances whose payload needs a release, concrete or not: some failure of the program may carry
+    * such a payload when there is one.
+    */
+  val failing = mutable.Set.empty[EffectBound]
+
+  /** The functions with a clause that owns suppressed payloads of a type over their type parameters. */
+  val genericReceivers = mutable.LinkedHashSet.empty[SymbolId]
+
+  def table: OwnershipTable =
+    val own = summaries.filter((s, _) => tops.get(s).exists(d => !preludeTrees.containsKey(d)))
+    OwnershipTable(
+      own,
+      summaries,
+      byTree,
+      exits,
+      discards,
+      branches,
+      calls,
+      moves,
+      transfers,
+      types.cleanup,
+      suppressedAt,
+      suppressible.toList,
+      failing.nonEmpty,
+      genericReceivers.toSet
+    )
+
+  def all(): Unit =
+    tops.foreach((s, d) => if !summaries.contains(s) then fnTop(s, d))
+    analysis.releases.foreach((m, d) => release(m, d))
+
+  def add[A](m: java.util.IdentityHashMap[Tree, List[A]], k: Tree, a: A): Unit =
+    val _ = m.put(k, Option(m.get(k)).getOrElse(Nil) :+ a)
+
+  /** The current summary of a top-level function: this round's if walked, else the previous round's (recursion). */
+  def summaryOf(s: SymbolId): Option[FnSummary] =
+    summaries.get(s).orElse {
+      tops.get(s) match
+        case Some(d) if !progress(s) => fnTop(s, d); summaries.get(s)
+        case Some(_)                 => previous.get(s)
+        case None                    => None
+    }
+
+  private val progress = mutable.Set.empty[SymbolId]
+
+  private def fnTop(s: SymbolId, d: Trees.FnDecl): Unit =
+    progress += s
+    val summary = Walk(this, d, s, preludeTrees.containsKey(d), Map.empty, None, 0).fn()
+    current.set(summaries.updated(s, summary))
+    val _ = byTree.put(d, summary)
+    progress -= s
+
+  private def release(m: Trees.InstanceMethod, data: SymbolId): Unit =
+    val summary = Walk(this, m, data, inPrelude = false, Map.empty, None, 0).release(data)
+    val _ = byTree.put(m, summary)

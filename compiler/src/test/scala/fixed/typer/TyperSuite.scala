@@ -594,9 +594,12 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     )
     assertEquals(s.diags, Nil)
 
-    /** The prelude's own `satisfies` bodies resolve `Optional.some` and `none` to `Maybe`. */
+    /** The prelude's own `satisfies` bodies resolve `Optional.some`/`none` to `Maybe` and `decodeOrError` to `Decoded`. */
     assertEquals(
-      s.constructors.map((_, d, v) => s"${s.symbols(d).name}.$v").filterNot(Set("Maybe.Just", "Maybe.Nothing")).sorted,
+      s.constructors
+        .map((_, d, v) => s"${s.symbols(d).name}.$v")
+        .filterNot(Set("Maybe.Just", "Maybe.Nothing", "Decoded.Ok", "Decoded.Err"))
+        .sorted,
       List("Order.Equal", "Order.Greater", "Order.Less")
     )
 
@@ -605,7 +608,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(codes(typedUnit(cmp + "fn f() -> is Ordering = Ordering.gt\n")), List(DiagCode.T011))
     val c = typedUnit(cmp + "fn g() -> Cmp = Ordering.gt\n")
     assertEquals(
-      (c.diags, c.constructors.collect { case (_, d, v) if c.symbols(d).name != "Maybe" => v }),
+      (c.diags, c.constructors.collect { case (_, d, v) if !Set("Maybe", "Decoded")(c.symbols(d).name) => v }),
       (Nil, List("Hi"))
     )
 
@@ -720,7 +723,7 @@ class TyperSuite extends munit.FunSuite, TyperTestSupport:
     val resolved = typedUnit(withDefault + "fn make() -> Simple = Queue.empty\n")
     assertEquals(resolved.diags, Nil)
     assertEquals(
-      resolved.constructors.collect { case (_, d, v) if resolved.symbols(d).name != "Maybe" => v },
+      resolved.constructors.collect { case (_, d, v) if !Set("Maybe", "Decoded")(resolved.symbols(d).name) => v },
       List("Simple")
     )
     val noDefault = cap +

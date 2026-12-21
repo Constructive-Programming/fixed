@@ -2,6 +2,9 @@
 target/
 *.o
 *.out
+# Runtime sibling lock and atomic-write temporaries for props.lock
+props.lock.lock
+props.lock.*.tmp
 # Golden outputs of the examples are test inputs, not build artifacts.
 !examples/golden/*.out
 

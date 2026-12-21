@@ -22,10 +22,19 @@ several levels of your types, `bracket(self.body)` in one type's
 the helper is called at is checked on its own, and so is each type
 passed to a function's anonymous bound (`a: is Numeric`), a nested
 function's as a top-level one's. Where the type is not
-known (a function passed as a value), the call may run every body of
+known (a function passed as a value, or a forwarding chain past the
+compiler's finite inference bound), the call may run every body of
 the member. A call on a field whose type is the data type's own
-parameter is not followed yet: `Box.Box(self).sz()`, where `Box.sz`
-calls `sz` on its field, compiles and does not return. An operator
+parameter is followed through the concrete type arguments calls pass
+and constructors build: `Box.Box(self).sz()`, where `Box.sz` calls
+`sz` on its field, is `T027` when `self` is a `W` whose `sz` loops,
+and so is `hide(self).read()` behind a nested `hide` or a chain of
+forwarding calls. Limits: a generic construction whose type argument
+is not yet known stays unknown and reaches every body of the member,
+and inference through forwarding calls is depth-bounded; a cycle
+across a package boundary where only a downstream package instantiates
+the generic body, or through a data type that holds a function of
+itself, is not seen. An operator
 counts as the member it stands for: `a + b` on a value bounded by
 `Numeric` is a call of `add`. A default body that a type runs
 is that type's body too, so a written body that calls a default
@@ -117,14 +126,18 @@ result leaves `u64`, so `factorial` declares it.
 What the backend builds today (`--no-fusion` turns fusion off, for
 measurement):
 
-- A derived `unfold`, possibly followed by derived `map`s, whose
-  result one derived `fold` or list left fold consumes, is fused into
-  loops over the seed that build no structure. Fusion needs each
-  intermediate value to occur once in the function, and the step and
-  `map` functions to have an empty effect row; integer arithmetic in
-  the step performs `Overflow` and blocks fusion unless the static
-  prover removes the effect. A right fold of a list, `para`, and
-  effectful steps are not fused.
+- A derived `unfold` or `unfoldN`, possibly followed by derived
+  `map`s, whose result one derived `fold` or list left fold consumes,
+  is fused into loops over the seed that build no structure. Fusion
+  needs each intermediate value to occur once in the function, and the
+  step and `map` functions to have an empty effect row; integer
+  arithmetic in the step performs `Overflow` and blocks fusion unless
+  the static prover removes the effect, and an `unfold` whose
+  termination is not established performs `Diverge` and is not fused.
+  `unfoldN(limit, seed, step, end)` bounds the unfolding depth without
+  adding `Diverge` of its own (while preserving any effects `step`
+  performs). A right fold of a list, `para`, and effectful steps are
+  not fused.
 - The fold may be in another function the structure is passed to (a
   consumer, `fn total(xs: List of N is Numeric, z: N) -> N`), and the
   `map`s in functions between (transformers, `fn twice(xs) =
@@ -138,6 +151,20 @@ measurement):
 - An unfused `unfold` of a tree whose step is a closure built in view
   has its step inlined, so it builds each node directly, with no layer
   cell in between.
+- Known lambdas and statically known functions passed to a derived
+  `fold` (including a list's `fold`), `unfold` or `unfoldN` of a
+  statically known data type never allocate a callback closure or make
+  an indirect callback call at the site: captures are passed explicitly
+  to a specialised direct helper, including through aliases, forwarded
+  arguments, recursive copies, concrete clones, and non-escaping
+  wrapper lambdas that capture a known closure (including a wrapper
+  body beyond a plain call and a captured closure with known captures
+  of its own), in every build mode and with fusion on or off. Nested
+  capture propagation stops at a repeated closure code or
+  `Steps.maxCaptureDepth` levels, where the nested closure is passed as
+  a value, so recursive wrapping terminates; a closure that escapes or
+  is loaded from data remains a real closure and its call remains
+  dynamic.
 
 ## Para (paramorphism)
 

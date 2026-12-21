@@ -36,16 +36,18 @@ private[backend] trait RowByRow extends Tables:
         p: Tree,
         c: Trees.MatchCase,
         s: Scrutinee,
-        variant: List[Type]
+        variant: List[Type],
+        drops: Boolean = true
     ): (K => Expr, (CType, Scope => Expr) => Expr) =
       positional(p, t) match
         case Trees.DataVariantPat(_, _, pats, _) =>
           val fs = fieldPats(pats.getOrElse(Nil), variant, t, c.span)
           (
             allOf(fs.map(field(s.value, _, sc))),
-            (j, bound) => fields(s.value, fs.map(f => f.copy(pat = tested(f.pat))), sc, Some(j))(bound)
+            (j, bound) =>
+              fields(s.value, fs.map(f => f.copy(pat = tested(f.pat))), sc, Some(j), drops = drops)(bound)
           )
-        case q => (matches(q, s, sc), (j, bound) => bindPattern(tested(q), s, sc, Some(j))(bound))
+        case q => (matches(q, s, sc), (j, bound) => bindPattern(tested(q), s, sc, Some(j), drops = drops)(bound))
 
     /** `yes` if `test` holds, else `no`; no branch where the test is `true` without a test. */
     def branch(test: K => Expr, j: CType)(yes: => Expr, no: => Expr): Expr =
@@ -59,21 +61,21 @@ private[backend] trait RowByRow extends Tables:
     /** Take the first of `tried` whose pattern matches `s` and whose guard holds; a guard that is false falls through
       * to the next case (Rule M5.6.c). The `Nil` case follows the last, which the typer's exhaustiveness check makes
       * unreachable ([[never]]), a guarded case not counting for it. A guarded case evaluates its guard under the
-      * first of its alternatives that matches, and then binds that alternative again for its body.
+      * first of its alternatives that matches, with no drop, and then binds that alternative again for its body.
       */
     def tryCases(tried: List[Tried], s: Scrutinee, variant: List[Type]): Expr =
       /** `run` under the binders of the first alternative of `c` that matches, as a value of type `j`; else `none`. */
-      def first(c: Tried, j: CType)(run: Scope => Expr, none: => Expr): Expr =
+      def first(c: Tried, j: CType, drops: Boolean = true)(run: Scope => Expr, none: => Expr): Expr =
         c.alts match
           case Nil        => none
           case p :: other =>
-            val (test, bind) = parts(p, c.c, s, variant)
-            branch(test, j)(bind(j, run), first(c.copy(alts = other), j)(run, none))
+            val (test, bind) = parts(p, c.c, s, variant, drops)
+            branch(test, j)(bind(j, run), first(c.copy(alts = other), j, drops)(run, none))
       tried match
         case Nil       => never(rt)
         case c :: rest =>
           def next = tryCases(rest, s, variant)
-          def body(scope: Scope) = tail(c.c.body, scope)
+          def body(scope: Scope) = caseTail(c.c, scope, rt)
           c.c.guard match
             case None    => first(c, rt)(body, next)
             case Some(g) =>
@@ -81,7 +83,7 @@ private[backend] trait RowByRow extends Tables:
               val out = fresh("case", rt)
               val taken = Rhs.If(
                 Atom.BoolC(true),
-                first(c, CType.Bool)(tail(g, _), Expr.Ret(Atom.BoolC(false))),
+                first(c, CType.Bool, drops = false)(tail(g, _), Expr.Ret(Atom.BoolC(false))),
                 Expr.Ret(Atom.BoolC(false))
               )
               val last = parts(c.alts.last, c.c, s, variant)._2(rt, body)
@@ -132,9 +134,8 @@ private[backend] trait RowByRow extends Tables:
   private def matches(p: Tree, s: Scrutinee, sc: Scope)(k: K): Expr =
     val Scrutinee(a, t) = s
     p match
-      case Trees.LiteralPat(l: Trees.FloatLit, _) => unsupported(l.span, "a float literal pattern", k)
-      case Trees.LiteralPat(l, _)                 => expr(l, sc)(v => equalValues(t, a, v)(k))
-      case Trees.TuplePat(ps, _)                  =>
+      case Trees.LiteralPat(l, _) => testLiteral(l, s, sc)(k)
+      case Trees.TuplePat(ps, _)  =>
         allOf(fieldPats(ps, dataOf(t).fold(Nil)(_._2), t, p.span).map(field(a, _, sc)))(k)
       case v: Trees.DataVariantPat       => variantOf(v, s, sc)(k)
       case v: Trees.StructDestructurePat =>

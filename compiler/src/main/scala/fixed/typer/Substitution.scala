@@ -154,7 +154,7 @@ object Substitution:
     * `foldRight`, `find`, `map`, `para` and `unfold` (`Folding`, `Functor`, a capability's member served by a derived
     * one).
     */
-  private val unstateable = Set("fold", "foldRight", "find", "map", "para", "unfold")
+  private val unstateable = Set("fold", "foldRight", "find", "map", "para", "unfold", "unfoldN")
 
   /** Whether some type of `items` that declares its `Eq` and satisfies `Substitutive` lets generic code read its
     * structure through a derived member the check cannot see ([[unstateable]]): a type with arguments, whose derived

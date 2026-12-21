@@ -271,3 +271,56 @@ Rev satisfies Ord:
         (prop_decl
           (type_identifier)
           (identifier))))))
+
+==================
+Contextual ownership words and asymptotic props
+==================
+
+singular cap Resource of E extends AffineResource:
+    prop once: steps(release) is O(size(self))
+
+fn drop(consume h: H, consume: u64) -> u64 = singular
+
+---
+
+(source_file
+  (cap_decl
+    (type_identifier)
+    (of_args
+      (of_simple_arg
+        (type_identifier)))
+    (cap_bound_chain
+      (cap_bound
+        (type_identifier)))
+    (decl_block
+      (block
+        (prop_decl
+          (identifier)
+          (ascription_expression
+            (postfix_expression
+              (identifier)
+              (call_suffix
+                (postfix_expression
+                  (identifier))))
+            (cost_bound
+              (type_identifier)
+              (postfix_expression
+                (identifier)
+                (call_suffix
+                  (postfix_expression
+                    (identifier))))))))))
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (type_identifier))
+      (fn_param
+        (identifier)
+        (primitive_type
+          (identifier))))
+    (primitive_type
+      (identifier))
+    (block_tail
+      (postfix_expression
+        (identifier)))))

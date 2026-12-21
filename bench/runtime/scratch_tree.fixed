@@ -13,7 +13,7 @@ Parsed satisfies Result:
     Ok as ok
     Err as err
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
-fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 data Tree:
     Leaf
@@ -44,6 +44,6 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Decode + Overflow =
     let d = readSize()
     Console.printLine(upto(readSize()).fold(0, (acc, _) -> acc + weigh(make(d))).show())

@@ -32,9 +32,8 @@ use std.io.Console
 cap Sorted of (Part is Ord) extends Sequencing:
     prop sorted: fold(true, (acc, prev, curr) -> acc && prev <= curr)
 
-// A NonEmpty collection guarantees at least one element.
-cap NonEmpty extends Sequencing + Sized:
-    prop nonEmpty: size > 0
+cap NonEmpty of (A, I is DenseIndex) extends Sized of (A, I):
+    prop nonEmpty: forall (c: Self) -> c.size() > 0
 
 // A Stack with properties relating push/pop to size.
 cap Stack extends Sequencing + Sized:
@@ -158,16 +157,19 @@ fn clampUnit(value: N is Numeric + Ord) -> Bounded of (N, 0, 10) with Overflow =
 // Part 5: Properties composing through `extends`
 // =========================================================================
 
-// SortedNonEmpty combines both invariants
-cap SortedNonEmpty of (Part is Ord) extends Sorted + NonEmpty
-    // Both `sorted` and `nonEmpty` props are inherited
+// State ordering over the same lookups median uses. A sequence may enumerate in a different order.
+cap SortedIndexed of (A is Ord, I is DenseIndex) extends Indexed of (I, A):
+    prop sorted: forall (c: Self, i: I, j: I) ->
+        i < j implies c.get(i).fold((x) -> c.get(j).fold((y) -> x <= y, () -> true), () -> true)
 
-fn median(collection: C is SortedNonEmpty of (N is Numeric)) -> N =
-    let mid = collection.size / 2
-    collection.get(mid).fold(
-        (v) -> v,
-        () -> unreachable  // compiler knows this via `nonEmpty`
-    )
+cap SortedNonEmpty of (A is Ord, I is DenseIndex) extends SortedIndexed of (A, I) + NonEmpty of (A, I) + DenseIndexed of (A, I)
+
+// For ordinary integer positions, positive size puts mid in range (upper median for even sizes).
+// Other index types need their own justification for division by two.
+// The fallback stays unless the compiler can prove this fold cannot call it (Rule P9.2).
+fn median(collection: C is SortedNonEmpty of (N is Ord, I is DenseIndex)) -> N with Arithmetic =
+    let mid = collection.size() / 2
+    collection.get(mid).fold((v) -> v, () -> unreachable)
 
 // =========================================================================
 // Part 6: Refinement types — functions that generate capabilities
@@ -244,7 +246,7 @@ fn parsePort(s: String) -> N is PortRange(1024, 49151) with Fail of String =
     else if n > 49151: Fail.fail("port too high")
     else: n
 
-fn readUsername() -> S is BoundedString(32) with Console + Fail of String =
+fn readUsername() -> S is BoundedString(32) with Console + Decode + Fail of String =
     let name = Console.readLine()
     if name.size > 32: Fail.fail("too long")
     else: name

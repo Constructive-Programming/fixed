@@ -317,7 +317,7 @@ object PropTyper:
 
   /** `f` on the capability `name`, or the state unchanged when the scope has no such capability. */
   private def capNamed(s: TyperState, name: String)(f: SymbolId => TyperState): TyperState =
-    s.symbols.scope.get(name).filter(id => s.symbols(id).kind == SymKind.Cap).fold(s)(f)
+    s.symbols.scope.get(name).flatMap(s.symbols.capability).fold(s)(f)
 
   /** Type the props `ps` in the ambient `a`, over the scope `ctx`. */
   private def props(s: TyperState, ps: List[Trees.PropDecl], a: Ambient, ctx: Context): TyperState =

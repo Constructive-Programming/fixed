@@ -10,6 +10,11 @@ private[parsing] object DeclParsers:
   import TypeParsers.*
 
   private[parsing] def parseTopItem(s: ParserState)(using reporter: Reporter): Parsed[Tree] = s.current.kind match
+    case TokenKind.LowerIdent if s.current.lexeme == "singular" && s.peek(1).kind == TokenKind.KwCap =>
+      val (next, tree) = parseTopItem(consume(s)._1)
+      tree match
+        case c: Trees.CapDecl => (next, c.copy(isSingular = true, span = span(s.current.span, c.span)))
+        case _                => (next, tree)
     case TokenKind.KwUse      => parseUseDecl(s)
     case TokenKind.KwFn       => parseFnLike(s, FnKind.Free)
     case TokenKind.KwFip      => parseFipFn(s)
@@ -20,7 +25,7 @@ private[parsing] object DeclParsers:
     case TokenKind.KwType     => parseTypeAlias(s)
     case TokenKind.KwMod      => unsupported(s, "`mod` declaration")
     case TokenKind.KwUsing    => (skipUsing(s, list = true), Trees.Error(Nil, s.current.span))
-    case TokenKind.KwPub      => unsupported(s, "`pub` modifier")
+    case TokenKind.KwPub      => parsePubDecl(s)
     case TokenKind.UpperIdent => parseSatisfiesDecl(s)
 
     /** A primitive (LowerIdent) followed by `satisfies` is also a
@@ -47,6 +52,42 @@ private[parsing] object DeclParsers:
         */
       val s1 = syncToAnchors(s)
       (s1, Trees.Error(Nil, span(startSpan, s1.current.span)))
+
+  private def parsePubDecl(s0: ParserState)(using reporter: Reporter): Parsed[Tree] =
+    val (s1, pubTok) = consume(s0)
+    def mark(res: Parsed[Tree]): Parsed[Tree] =
+      val (st, tree) = res
+      val sp = span(pubTok.span, tree.span)
+      val marked = tree match
+        case d: Trees.FnDecl        => d.copy(span = sp, isPublic = true)
+        case d: Trees.CapDecl       => d.copy(span = sp, isPublic = true)
+        case d: Trees.DataDecl      => d.copy(span = sp, isPublic = true)
+        case d: Trees.EffectDecl    => d.copy(span = sp, isPublic = true)
+        case d: Trees.TypeAlias     => d.copy(span = sp, isPublic = true)
+        case d: Trees.SatisfiesDecl => d.copy(span = sp, isPublic = true)
+        case other                  => other
+      (st, marked)
+    s1.current.kind match
+      case TokenKind.LowerIdent if s1.current.lexeme == "singular" && s1.peek(1).kind == TokenKind.KwCap =>
+        mark(parseTopItem(s1))
+      case TokenKind.KwFn                          => mark(parseFnLike(s1, FnKind.Free))
+      case TokenKind.KwFip                         => mark(parseFipFn(s1))
+      case TokenKind.KwCap                         => mark(s1.afterKeyword(TokenKind.KwCap, "`cap`")(parseCapDeclRest))
+      case TokenKind.KwData                        => mark(parseDataDecl(s1))
+      case TokenKind.KwEffect | TokenKind.KwLinear => mark(parseEffectDecl(s1))
+      case TokenKind.KwType                        => mark(parseTypeAlias(s1))
+      case TokenKind.UpperIdent                    => mark(parseSatisfiesDecl(s1))
+      case TokenKind.LowerIdent if s1.peek(1).kind == TokenKind.KwSatisfies => mark(parseSatisfiesDecl(s1))
+      case _                                                                =>
+        reporter.error(
+          DiagCode.P002,
+          pubTok.span,
+          s"`pub` cannot precede ${s1.current.kind}${describeLexeme(s1.current)}",
+          Some(
+            "`pub` may precede `fn`, `fip fn`, `data`, `cap`, `effect`, `linear effect`, `type`, or `<Type> satisfies`"
+          )
+        )
+        (s1, Trees.Error(Nil, pubTok.span))
 
   private[parsing] def unsupported(s: ParserState, what: String)(using reporter: Reporter): Parsed[Tree] =
     reporter.error(
@@ -179,7 +220,9 @@ private[parsing] object DeclParsers:
     (s1, fields)
 
   private[parsing] def parseFnParam(s0: ParserState)(using Reporter): Parsed[Trees.FnParam] =
-    parseBinder(s0, "parameter name")(Trees.FnParam.apply)
+    val owns = s0.current.lexeme == "consume" && s0.peek(1).kind == TokenKind.LowerIdent
+    val start = if owns then consume(s0)._1 else s0
+    parseBinder(start, "parameter name")((b, sp) => Trees.FnParam(b.copy(isConsume = owns), sp))
 
   /** `name : Type (= default)?` */
   private[parsing] def parseBinder[B <: Trees.Binder](s0: ParserState, what: String)(
@@ -387,7 +430,12 @@ private[parsing] object DeclParsers:
         case LiteralStart() =>
           parseAtomExpr(s)
         case _ =>
-          parseTypeExpr(s)
+          parseTypeExpr(s) match
+            /** An effect row as one `of` argument (`Resource of (Console + Log)`): `TypeRef + EffectBound...`. */
+            case (s1, Trees.TypeRef(name, ofArg, sp)) if s1.current.kind == TokenKind.Plus =>
+              val (s2, rest) = parseSepBy1(s1.advance, TokenKind.Plus)(parseEffectBound)
+              (s2, Trees.EffectRow(Trees.EffectBound(name, ofArg, sp) :: rest.toList, span(sp, rest.last.span)))
+            case other => other
 
   /** Internal accumulator for data-body parsing: variants and props are
     * partitioned at dispatch time so consumers never need to re-classify.

@@ -34,8 +34,9 @@ class CompilerSuite extends munit.FunSuite:
   ):
     val hidden = Map(
       2 -> List("Sequencing", "Folding", "Filtering", "Empty", "Optional", "Sized"),
-      3 -> List("Optional", "Fail", "Map"),
+      3 -> List("Optional", "Fail"),
       4 -> List("Json"),
+      5 -> List("inspect"),
       6 -> List("Optional")
     )
     (1 to 6).foreach { i =>

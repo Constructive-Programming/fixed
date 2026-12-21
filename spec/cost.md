@@ -1,8 +1,12 @@
 # Fixed Cost Contracts
 
-**Status:** Draft v0.2.7
+**Status:** Draft v0.2.9
 **Specifies:** what a cost contract bounds (steps, constructions, releases), how one is written (cost props, `fip`), the size index, how cost is inferred and verified, when a change to a contract is an ABI change, and how representation selection uses contracts and measured costs.
-**Last revised:** 2026-11-25
+**Last revised:** 2026-12-18
+
+**Changes from v0.2.8.** Rules CT4.1 and CT4.2 retain named props, use `is O(…)` for asymptotic bounds and ordinary comparisons for numerical contracts. Rule CT6.2 specifies the evidence each comparison needs. This resolves OQ-CT1.
+
+**Changes from v0.2.7.** Rule CT4.2 uses one total-size threshold for all feasible input combinations and defines integer logarithms. Rule CT8.2 specifies measured objectives, fallback and the scope of score stability.
 
 **Changes from v0.2.6.** A `fip` callee takes no shared input: such a call is refused (item 71).
 
@@ -94,7 +98,10 @@ Witness operations (`spec/compilation_model.md` §4), reference-count operations
 A **cost prop** is a `prop` (`spec/properties.md` §3) whose body is a comparison with a cost term on the left:
 
 ```ebnf
-prop <name>: <cost term> <= <bound>
+prop <name>: <cost term> is O(<bound>)
+prop <name>: <cost term> <comparison> <bound>
+
+<comparison> ::= "==" | "!=" | "<" | "<=" | ">" | ">="
 
 <cost term> ::= steps(<member>)
               | constructs(<member>)
@@ -108,17 +115,19 @@ prop <name>: <cost term> <= <bound>
 cap RandomAccess of (Part, Index is Numeric):
     fn get(index: Index) -> is Optional of Part
 
-    prop getSteps: steps(get) <= O(1)
+    prop getSteps: steps(get) is O(1)
 
 cap Functor:
     fn map(f: Part -> B) -> Self of B
 
-    prop mapSteps:    steps(map) <= O(size(self) * steps(f))
+    prop mapSteps:    steps(map) is O(size(self) * steps(f))
     prop mapCells:    constructs(map) <= size(self) + size(self) * constructs(f)
     prop mapInPlace: constructs(map) - releases(map) <= size(self) * constructs(f)
 ```
 
-Cost props need no grammar change: `steps(get)` is an application and `<=` a comparison (`spec/syntax_grammar.ebnf`, `AppExpr`). The names `steps`, `constructs`, `releases`, `size`, `O`, `log` and `max` have their cost meaning only in a prop whose left side is a cost term; elsewhere they are ordinary identifiers. This surface is provisional (OQ-CT1).
+The asymptotic form uses `is O(…)` only as the whole body of a cost prop. It asserts an upper bound on growth, so a constant-time implementation also meets a linear-time contract. The numerical form uses the ordinary comparison operators. `O(…)` is a class and cannot serve as a numerical operand.
+
+The names `steps`, `constructs`, `releases`, `size`, `O`, `log` and `max` have their cost meaning only in these forms. Elsewhere they are ordinary identifiers. The grammar gives `is` no new meaning in ordinary expressions.
 
 ### 4.2 Bounds (Rule CT4.2)
 
@@ -129,9 +138,21 @@ A **bound** is built from:
 - latent cost terms `steps(f)` and `constructs(f)` for a function-typed parameter `f` (§5.2);
 - `+`, `*`, `log(e)` and `max(e1, e2)`.
 
-A bound is **exact** when written bare (`<= size(self) + 1`) and **asymptotic** when wrapped (`<= O(size(self))`). `c <= O(e)` means there are constants `k` and `n0` such that `c ≤ k · e` whenever every size term is at least `n0`.
+A numerical comparison such as `c <= size(self) + 1` or `constructs(get) == 0` is **exact**. The stated relation must hold on every feasible call, including calls on empty inputs. Bound expressions use mathematical integers. For a nonnegative argument `x`, `log(x)` is the least nonnegative integer `b` such that `2^b ≥ x + 1`, equivalently `⌈log₂(x + 1)⌉`. Thus `log(0) = 0`, `log(1) = 1` and `log(2) = 2`.
 
-The **class** of a bound is the first of these that contains it: `O(1)`, `O(log n)`, `O(n)`, `O(n log n)`, `O(n²)`, *other*. With several size terms, `n` stands for their sum. Latent cost terms count as constants for the class: they are the caller's to bound.
+**Total input size.** For a call `a`, let `N(a)` be the sum of the sizes (Rule CT5.1) of the receiver, if present, and all input parameters. Count each argument position once, even if its size appears several times in the bound or is omitted entirely. Two parameters supplied the same value still occupy two positions. An empty sum is zero. Feasible calls are those admitted by the member's types and established preconditions.
+
+**Asymptotic bounds.** A bound written `c is O(e)` holds if there are constants `k > 0` and `N₀ ≥ 0` such that
+
+```text
+for every feasible call a with N(a) ≥ N₀,  c(a) ≤ k × e(a).
+```
+
+The same constants must work for every distribution of the total size among the inputs. Individual sizes may be zero or remain fixed while others grow. Evaluate `e` with the actual sizes of the arguments it names. The sum governs only the threshold. When total size is bounded over all feasible calls, use `N₀ = 0` so that a threshold beyond the entire domain cannot establish the contract.
+
+For example, suppose two collections have sizes `n` and `m`. An operation costing `n²` when `m = 1` and `n + m` otherwise fails `O(n + m)` if arbitrarily large `n` are feasible with `m = 1`. The ratio `n² / (n + 1)` is unbounded on that family alone.
+
+The **class** of a bound is the first of these that contains it under the same uniform comparison: `O(1)`, `O(log N)`, `O(N)`, `O(N log N)`, `O(N²)`, *other*. Latent cost terms count as constants for classification. They remain symbolic in the contract (Rule CT5.2).
 
 ### 4.3 `fip` is a contract (Rule CT4.3)
 
@@ -156,7 +177,7 @@ A member with no contract has an inferred cost (§6.1), which is reported and is
 ```fixed
 Rope satisfies Clone:
     fn clone -> Self = self                       // shares
-    prop cloneCells: constructs(clone) <= 0
+    prop cloneCells: constructs(clone) == 0
 
 Buffer satisfies Clone:
     fn clone -> Self = …                          // copies
@@ -206,10 +227,11 @@ The size of a result is known where the member that built it says so (a `map` ke
 
 A cost prop is verified like any prop (`spec/properties.md` §7) and gets a status (Rule P7.7):
 
-1. **Static.** The cost checker, on Core, compares the inferred cost with the declared bound symbolically; if that does not decide, it passes the comparison to the solver in a call of its own. Cost props do not go through the static prover of `spec/properties.md` Rule P7.1.
-   - The inferred cost is within the bound: `proved`.
-   - The inferred cost is known and exceeds the bound: the prop **fails**, `error[E120]: cost bound not met`, with the inferred cost and the construct that produced the excess. The inferred cost is an upper bound, so this can reject an implementation whose real cost is within the bound; the author then restructures it or states a weaker bound.
-   - The inferred cost is unknown (`?`, Rule CT6.1): continue with step 2.
+1. **Static.** The cost checker, on Core, compares the inferred cost with the declared bound symbolically; if that does not decide, it passes the comparison to the solver in a call of its own. For an asymptotic comparison, apply the single threshold of Rule CT4.2. A proof restricted to inputs that all grow together is insufficient unless the established preconditions imply that restriction. Cost props do not go through the static prover of `spec/properties.md` Rule P7.1.
+   - For `is O(e)`, `<=` and `<`, check the inferred upper bound against the stated relation. A successful check gives `proved`. A known excess (including equality for `<`) gives `error[E120]: cost bound not met`, naming the inferred cost and the construct responsible. A conservative upper bound can cause rejection even when the real cost meets the contract.
+   - For `>=` and `>`, proof requires a sufficient lower bound. For `==`, prove both inequalities. For `!=`, exclude equality on every feasible call. A demonstrated violation on a feasible call gives `E120`. For example, an upper bound of one construction alone cannot prove exactly one construction. An upper bound of zero proves exactly zero because counts are nonnegative.
+   - Use bounds in the direction required by the expression. For example, an upper bound on net constructions needs a lower bound on releases or a direct bound on the difference. Subtracting two independent upper bounds is unsound. A callee contract supplies only the information its relation guarantees.
+   - If the available bounds or the solver leave the comparison undecided, continue with step 2.
 2. **Otherwise** the prop is open (`spec/properties.md` Rule P7.1). Its status is `assumed` only if the programmer wrote it with `assume` (`spec/properties.md` Rule P7.7).
 
 A cost prop is therefore `proved`, failed by step 1 (`E120`), open, or `assumed` by the programmer; the status `tested` is retired (`docs/decisions/P8-pbt-repositioning.md`). The falsifier (`fixed falsify`, `spec/properties.md` §8) may count steps and constructions around a call and report a counterexample to an exact bound (`E102`, printed by Rule P8.4); it gives no status, and a bound written with `O(…)` cannot be refuted by a finite sample. For an open or `assumed` asymptotic bound, `fixed bench` (`spec/properties.md` Rule P7.9.a) measures the member at doubling sizes and reports **W120** when measured growth exceeds the declared class. W120 is a warning, because a finite benchmark proves nothing.
@@ -259,24 +281,38 @@ Viability is decided where the choice is made:
 
 Zero viable candidates at a choice point bound at link is a **link error** that names the choice point, the bound set and, per candidate, the cost prop it failed. It is the only error selection can produce (`spec/type_system.md` Rule 6.5.5).
 
-This is where contracts decide. If `RandomAccess` promises `steps(get) <= O(1)`, a linked list never competes for a value bounded by `RandomAccess`: its `get` is a `fold` over the list, its inferred cost is `O(n)`, and the prop fails.
+This is where contracts decide. If `RandomAccess` promises `steps(get) is O(1)`, a linked list never competes for a value bounded by `RandomAccess`: its `get` is a `fold` over the list, its inferred cost is `O(n)`, and the prop fails.
 
-### 8.2 The score is usage × cost (Rule CT8.2)
+### 8.2 Measured objectives and static fallback (Rule CT8.2)
 
-Among viable candidates, the selector ranks by **expected cost** (`spec/type_system.md` Rule 6.5.4):
+The selector minimises one cost per viable representation `r` at choice point `p`. The default objective is expected **target CPU cycles**. For each member with positive usage, multiply its cycles per call by its usage and sum. Cache misses, allocations and other counters remain available for diagnostics and custom objectives. They have no implicit conversion into cycles.
 
-```text
-expected(p, r) = Σ_m usage(p, m) × unit(m, r)
-```
+- **Demand.** Use the first available usage vector for `p` in order of production profile, benchmark/test usage (Rule P7.9.b), then static summary weights (Rule CM5.4). An observed all-zero vector is present. Do not replace it with a lower-priority source.
+- **Supply.** For each used member and candidate, take the first complete, compatible record for the objective from the application's target profile, then the package's target-labelled reference table (Rule CM8.6). Match the target, size class, units and measurement scope. Keep paired measurements from the same observation together. Ignore zero-usage members, even when their measurements are missing.
 
-over the capability methods `m` called on values of the choice point `p`. Lower is better.
+**Application-supplied cost function (Rule CT8.2.a).** An application may supply one cost function to the linker (Rule CM8.4). It declares the measurements it needs, their units and scope, and one output unit common to all candidates. The linker evaluates it separately for each viable candidate with the same configuration. Its input is the build target and the candidate's rows in canonical member order, each containing the member identity, size class, usage and requested per-call measurements. The function receives the whole vector so it can compute ratios as well as sums. It returns one finite nonnegative cost, lower being better, or `unavailable`.
 
-- `usage(p, m)` is how often `m` is called on values of `p`. The link step adds the usage vectors of the summaries along the edges of `spec/compilation_model.md` Rule CM8.3. Its source is the first that exists, in this order: a **production profile**; **benchmark/test usage** recorded by `spec/properties.md` Rule P7.9.b; the **static weights** of the summaries (the `W^d` weights of Rule CM5.4).
-- `unit(m, r)` is the cost of one call of `r`'s member `m` at the size class the profile shows for `p`. Its source is the first that exists: a measurement of the application on its own target (the profile file, Rule CM8.6); the **reference cost table** that `r`'s package ships in its interface, if its target label matches; otherwise none, and the static fallback below applies.
+The function must be pure, total and deterministic. It may read only those inputs and its explicit configuration. It cannot measure during the build, consult the host clock or environment, or alter candidate viability, pins, proof status or clone budgets. Evaluation uses reproducible arithmetic and comparisons across build hosts. The linker accepts only an explicitly supplied function. Profiles, reference tables and lock files supply data and cannot request execution of code. The function's encoding and command-line spelling remain open under OQ-CM2.
 
-Measured and static numbers are never mixed in one comparison. When some viable candidate at `p` has no measured `unit` for a method `p` uses, every candidate at `p` is scored by the **static fallback**: the derived dimensions below, combined with the other dimensions of Rule 6.5.4.
+For usage `u`, elapsed seconds per call `t` and joules per call `e`, examples include the following.
 
-**Static fallback.** Let the **written bounds** be the capabilities of the bound set as the program states them, before `extends`-closure. For a candidate `r` and a written bound `c`, let `steps_fit(c, r)` be the usage-weighted mean, over the members of `c` (inherited ones included) that `p` calls, of the table value (Rule CT8.3) of `r`'s bound on `steps` of that member; if `p` calls no member of `c`, the lowest such value over all members of `c`. `cells_fit(c, r)` is the same for the bounds on `constructs − releases`. A member with no bound counts as *other*. A written bound with no members (a refinement capability) is skipped.
+| Objective | Candidate cost |
+|---|---|
+| Elapsed time for serial work | `Σ(u × t)` seconds |
+| Energy consumed | `Σ(u × e)` joules |
+| Average power over the measured work | `Σ(u × e) / Σ(u × t)` watts, or `unavailable` if total elapsed time is zero |
+
+Elapsed time summed across overlapping calls does not predict end-to-end wall time. Average power requires matching energy and time windows and a common measurement scope, such as the same device. Minimising watts can favour a slower candidate that consumes more joules.
+
+**Comparison (Rule CT8.2.b).** Apply these rules in order at each choice point.
+
+1. If usage is absent or no member has positive usage, use the static fallback for every candidate.
+2. If any required measurement is missing or incompatible, or any result is `unavailable`, use the static fallback for every candidate. A missing measurement is never zero. No candidate switches to a different objective within a comparison.
+3. Otherwise let `b` be the minimum cost. If `b = 0`, all zero-cost candidates score 10 and all others score 0. If `b > 0`, each candidate scores `10 × b / cost`. Compare before display rounding. Apply Rule 6.5.5 to ties and pins as usual.
+
+For example, costs `[0, 0, 4]` score `[10, 10, 0]` and `[2, 4]` score `[10, 5]`. With no usage, even a complete table of zero costs goes through step 1. A malformed function or an invalid result (negative, non-finite or a failed evaluation) is a link configuration error, class 17, distinct from missing data. Report the objective and offending input. Do not silently substitute cycles.
+
+**Static fallback.** Let the **written bounds** be the capabilities of the bound set as the program states them, before `extends`-closure. For a candidate `r` and a written bound `c`, let `steps_fit(c, r)` be the usage-weighted mean, over the members of `c` (inherited ones included) with positive usage, of the table value (Rule CT8.3) of `r`'s bound on `steps` of that member; if none has positive usage, the lowest such value over all members of `c`. `cells_fit(c, r)` is the same for the bounds on `constructs − releases`. A member with no bound counts as *other*. A written bound with no members (a refinement capability) is skipped.
 
 ```text
 access_fit(r)      = max(0, 10 − 0.6 × Σ_c (10 − steps_fit(c, r)) / 10)
@@ -286,19 +322,19 @@ allocation_cost(r) = min(class_score(r), contract_cells(r))
 
 `class_score(r)` is the placement score of the value's lifetime class (`spec/memory_management.md` §3.1). Provisional values: `Inline` 10, `Static` 9, `Frame` and stack `Dest` 8, `Region` 5, `Heap` 3, less the charge for expected copy-out of a packed candidate (§16.2).
 
-`steps_fit` and `cells_fit` are means of values in `[0, 10]`, so each written bound still moves each derived dimension by at most 0.6 raw points, whatever the usage, the other candidates and the capabilities the bound inherits. With the weights of Rule 6.5.4 (0.30 each), adding one bound moves a candidate's total by at most `0.36`, which keeps `K < ε`.
+**Marginal score stability.** Compare two static fallback scores for a candidate viable before and after adding one written capability bound. Hold all existing scoring inputs fixed, including the usage weights and costs of existing members, placement, layout and scoring weights. Each new `steps_fit` and `cells_fit` lies in `[0, 10]`, so the added bound, including its inherited members, contributes at most 0.6 points of penalty to each derived dimension. Clamping at zero and taking the minimum with a fixed placement score cannot increase that change. With the current weights the total change is at most `K = 0.30 × 0.6 + 0.30 × 0.6 = 0.36`.
 
-**Stability.** `K < ε` holds for the static fallback, and says that one added bound cannot turn a clear winner into a clear loser. It can turn a clear winner into a tie; a tie does not halt, and the choice recorded in the lock file stays while its score is within `ε` of the best (`spec/type_system.md` Rule 6.5.5; `spec/compilation_model.md` Rule CM8.5). Measured scores have no Lipschitz bound: a new profile can move them by any amount. The lock file's hysteresis is the only thing that keeps them from flipping a choice on noise, and a build that reads the lock file and no new profile makes the same choices (`spec/reports.md` Rule RP5.3).
+This bound covers only the additional term. Changes to existing inputs, candidate viability or measurement availability fall outside it. Rule 6.5.4 of `spec/type_system.md` gives the conditions for retaining a recorded choice. The lock file's tie preference (Rule 6.5.5) also applies to measured scores, which have no such bound.
 
 ### 8.3 Table of classes (Rule CT8.3)
 
 | Class | Raw value |
 |---|---:|
 | `O(1)` | 10 |
-| `O(log n)` | 8 |
-| `O(n)` | 5 |
-| `O(n log n)` | 3 |
-| `O(n²)` | 1 |
+| `O(log N)` | 8 |
+| `O(N)` | 5 |
+| `O(N log N)` | 3 |
+| `O(N²)` | 1 |
 | other, or no bound | 0 |
 
 The table is the static fallback of Rule CT8.2; measured costs replace it where they exist. The values are provisional, like the weights of Rule 6.5.4. Rule CT8.2's factor `0.6` must be lowered if the weights of the two derived dimensions are raised, so that `K < ε` survives.
@@ -313,12 +349,12 @@ A package cannot see how an importer uses a value it returns, nor how a dependen
 
 ## 10. Open questions
 
-- **OQ-CT1 — Surface.** Cost props reuse the `prop` form and seven contextual names. A dedicated clause on the member (`fn get(…) -> … cost steps O(1)`) would bind a contract to its member syntactically. Wait for use.
+- **OQ-CT1 — Resolved 2026-12-18.** Keep named `prop` declarations with `is O(…)` for asymptotic bounds and ordinary comparisons for numerical contracts (Rule CT4.1).
 - **OQ-CT2 — Size relations.** Rule CT6.1 knows the size of a result only for derived members. A way to state `size(result)` in terms of the inputs (it is a postcondition, `spec/properties.md` §3.3) would let more bounds be `proved`.
 - **OQ-CT3 — Peak memory.** A bound on live cells composes by maximum and needs liveness. Not specified.
-- **OQ-CT4 — Expected versus worst case.** A hash map's lookup is constant in expectation and linear in the worst case. A contract states one bound; which one `Map` should state is open (`spec/stdlib.md` OQ-S2).
+- **OQ-CT4 — Expected versus worst case.** A hash map's lookup is constant in expectation and linear in the worst case. A contract states one bound; which one a hash map implementation should state is open (`spec/stdlib.md` OQ-S2).
 - **OQ-CT5 — Contracts on functions.** Needs function-level props.
-- **OQ-CT7 — Unit of a measured cost.** Rule CT8.2 compares measured costs of one call; whether the unit is cycles, or a weighted sum of cycles, cache misses and allocations, is not fixed. Cycles alone hide the cost a candidate imposes on the rest of the program through the cache.
+- **OQ-CT7 — Resolved.** Target CPU cycles by default, with an application-supplied cost function at link (Rule CT8.2.a).
 - **OQ-CT6 — How often `?` appears.** If most inferred costs are unknown, the static path of Rule CT6.2 proves little. To be measured on the examples once inference exists.
 
 ## 11. Cross-references

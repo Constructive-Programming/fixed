@@ -32,7 +32,7 @@ fn greet(name: String) -> () with Console =
 // All parameters typed `N` must share the same concrete type.
 // The return type `N` is also constrained — the caller gets back
 // whatever numeric type they passed in.
-fn fibIter(n: N is Numeric + Eq) -> N with Overflow =
+fn fibIter(n: N is Numeric + Eq) -> N with Overflow + Diverge =
     // Build a Nat of depth n (anamorphism), then fold it with a (prev, curr)
     // accumulator. After n steps, the .first projection holds fib(n).
     Nat.unfold(n, (k: N) ->
@@ -49,7 +49,7 @@ fn fibIter(n: N is Numeric + Eq) -> N with Overflow =
 
 // Print the first `count` Fibonacci numbers.
 // `count` is a concrete `u64` — concrete types are just well-known capabilities.
-fn printFibs(count: u64) -> () with Console + Overflow =
+fn printFibs(count: u64) -> () with Console + Overflow + Diverge =
     // To print in 0..count-1 order, build the index list with List.unfold,
     // then fold it left: each step is one print at one index.
     List.unfold(0, (i) ->
@@ -64,7 +64,7 @@ fn printFibs(count: u64) -> () with Console + Overflow =
             Console.printLine("fib(".concat(i.show()).concat(") = ").concat(val.show()))
     )
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Decode + Overflow + Diverge =
     Console.printLine("What is your name?")
     let name = Console.readLine()
     greet(name)

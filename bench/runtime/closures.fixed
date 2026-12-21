@@ -14,7 +14,7 @@ Parsed satisfies Result:
     Ok as ok
     Err as err
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
-fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
 
@@ -28,7 +28,7 @@ fn ops(k: u64) -> List of (u64 -> u64) =
 
 fn apply(fs: List of (u64 -> u64), x: u64) -> u64 = fs.fold(x, (v, f) -> f(v))
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Decode + Overflow =
     let n = readSize()
     let fs = ops(readSize())
     Console.printLine(upto(n).fold(0, (acc, x) -> (acc + apply(fs, x)) % 1000003).show())

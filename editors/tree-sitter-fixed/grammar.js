@@ -1,5 +1,5 @@
 /**
- * Tree-sitter grammar for Fixed (spec/syntax_grammar.ebnf v0.4.17).
+ * Tree-sitter grammar for Fixed (spec/syntax_grammar.ebnf v0.4.23).
  *
  * This grammar is tuned for highlighting, not for conformance: it accepts
  * the shapes the spec allows without trying to be the reference parser. The
@@ -75,6 +75,7 @@ const imports = {
 const declarations = {
   cap_decl: $ => seq(
     optional('pub'),
+    optional('singular'),
     'cap',
     field('name', $.type_identifier),
     optional($.value_params),
@@ -169,7 +170,8 @@ const declarations = {
   fip_modifier: $ => seq('fip', optional(seq('(', choice('strict', $.number), ')'))),
   type_params: $ => seq('<', commaSep1($.type_identifier), optional(','), '>'),
   fn_params: $ => seq('(', optional(commaSep1($.fn_param)), optional(','), ')'),
-  fn_param: $ => seq(field('name', $.identifier), ':', field('type', $._type), optional($.with_clause), optional(seq('=', $._expression))),
+  // `consume` and `singular` are contextual: identifiers wherever the modifier does not fit.
+  fn_param: $ => seq(optional('consume'), field('name', choice($.identifier, alias('consume', $.identifier))), ':', field('type', $._type), optional($.with_clause), optional(seq('=', $._expression))),
   _return_type: $ => choice(
     $._type,
     seq('cap', optional(choice(seq('of', $.of_args), seq('extends', $.cap_bound_chain))))
@@ -183,7 +185,7 @@ const declarations = {
     field('subject', $.satisfies_subject),
     'satisfies',
     field('cap', $.type_identifier),
-    optional(seq('of', $.of_arg)),
+    optional(seq('of', $.of_args)),
     optional(seq('as', $.type_identifier)),
     optional($.decl_block)
   ),
@@ -260,7 +262,9 @@ const expressions = {
   unary_expression: $ =>
     prec(PREC.unary, seq(choice('-', '!'), choice($.postfix_expression, $._open_expression))),
   ascription_expression: $ =>
-    prec.left(PREC.ascription, seq($._expression, 'is', $._type)),
+    prec.left(PREC.ascription, seq($._expression, 'is', choice($._type, $.cost_bound))),
+  // The bound of an asymptotic cost prop: `steps(get) is O(1)` (v0.4.23).
+  cost_bound: $ => prec(1, seq($.type_identifier, token.immediate('('), $._expression, ')')),
 
   postfix_expression: $ =>
     prec.right(
@@ -284,6 +288,8 @@ const expressions = {
 
   _atom: $ => choice(
     $.identifier,
+    // Statements are not separated here, so `singular cap` must win over an expression.
+    prec(-1, alias('singular', $.identifier)),
     $.type_identifier,
     $.number,
     $.string,

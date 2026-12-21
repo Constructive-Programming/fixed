@@ -123,7 +123,7 @@ ChatMessage satisfies Message:
 // admit truly unbounded conversational loops without an iteration cap.)
 
 fn participant(name: String, maxMessages: u64) -> ()
-    with Console + Channel of (is Message) + Async =
+    with Console + Decode + Channel of (is Message) + Async =
     Console.printLine(name.concat(" joined the chat"))
 
     Nat.unfold(maxMessages, (k) ->
@@ -245,7 +245,7 @@ fn runWithChannel(task: () -> () with Channel of A + E, maxSteps: u64) -> () wit
 // Part 4: Nested handlers — putting it all together
 // =========================================================================
 
-fn main() -> () with FileSystem =
+fn main() -> () with FileSystem + Decode =
     // Example 1: I/O effects with nested handlers
     // Each `handle` removes one effect from the row.
     handle (do:

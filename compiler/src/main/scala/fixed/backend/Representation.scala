@@ -13,20 +13,22 @@ import fixed.typer.{Members, Merges, Satisfaction}
   * §6.6): one field per constructor parameter, read by the method of the same name. Both rules are
   * deleted when M11 lands.
   */
-final class Representation(unit: CompilationUnit):
+final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId], SymbolId] = Map.empty):
   private val symbols = unit.symbols
 
   /** Every data type of the program, the prelude and the stdlib modules, whether in scope or not:
     * a program's declaration of the same name hides a prelude type's name, not its satisfactions.
     */
-  private val topLevelData: List[Denotation] =
-    symbols.denotations.filter(d => d.kind == SymKind.Data && (d.owner == SymbolId.Root || d.owner == SymbolId.Prelude))
+  private val topLevelData: List[Denotation] = Representation.topData(symbols)
 
   /** `t` with every capability bound replaced by its representation, where one exists. */
   def apply(t: Type): Type =
     t match
-      case Type.IsBound(bs)         => caps(bs).getOrElse(t)
-      case c: Type.CapRef           => caps(List(c)).getOrElse(t)
+      case Type.IsBound(bs)                                   => caps(bs).getOrElse(t)
+      case c: Type.CapRef                                     => caps(List(c)).getOrElse(t)
+      case Type.TypeVar(id) if id >= 0 && selections.nonEmpty =>
+        val bs = unit.typing.map(_.unifier.boundsOf(id)).getOrElse(Nil)
+        if bs.nonEmpty then caps(bs).getOrElse(t) else t
       case Type.ArrowType(l, r, fx) => Type.ArrowType(apply(l), apply(r), fx)
       case other                    => other.mapChildren(apply)
 
@@ -42,14 +44,24 @@ final class Representation(unit: CompilationUnit):
       wanted.exists((c, _) => declares(at(d), c)) && wanted.forall((c, args) => holds(at(d), c, args)) &&
         merged(bounds, Type.TypeRef(d.id, Nil))
     )
-    val parsed = symbols.prelude.get("Parsed")
-    found.filterNot(d => parsed.contains(d.id) && found.exists(_.owner == SymbolId.Root)) match
-      case List(d) => Some(at(d))
-      case Nil     =>
-        wanted match
-          case List((c, args)) if constructor(c).isDefined => Some(Type.CapRef(c, args))
-          case _                                           => None
-      case _ => None
+    val closedKey = Representation.closedBounds(unit, wanted.map(_._1))
+    val overridden = selections.get(closedKey).flatMap(id => found.find(_.id == id))
+    overridden match
+      case Some(d) => Some(at(d))
+      case None    =>
+        val fallback = Set("Parsed", "Decoded", "Bytes").flatMap(symbols.prelude.get)
+        val preferred = found.filterNot(d =>
+          fallback(d.id) && found.exists(other =>
+            !fallback(other.id) || (d.name == "Bytes" && other.name == "List")
+          )
+        )
+        preferred match
+          case List(d) => Some(at(d))
+          case Nil     =>
+            wanted match
+              case List((c, args)) if constructor(c).isDefined => Some(Type.CapRef(c, args))
+              case _                                           => None
+          case _ => None
 
   /** Viable for merge items only with each equivalence counted (`spec/type_system.md` Rule 6.2.g). */
   private def merged(bounds: List[Type], self: Type): Boolean =
@@ -73,9 +85,7 @@ final class Representation(unit: CompilationUnit):
     */
   private def declares(t: Type.TypeRef, cap: SymbolId): Boolean =
     val d = symbols(t.sym)
-    satisfies(d, cap) &&
-    !(d.owner == SymbolId.Prelude && symbols.variantsOf(d.id).nonEmpty &&
-      Satisfaction.fromFields(symbols.preludeName(cap)))
+    satisfies(d, cap) && !Representation.isBarePrelude(symbols, d, cap)
 
   /** A product capability's one constructor requirement, when no data type satisfies the capability. */
   def constructor(cap: SymbolId): Option[Denotation] =
@@ -89,3 +99,23 @@ final class Representation(unit: CompilationUnit):
     constructor(cap).toList.flatMap(ctor =>
       symbols.membersOf(ctor.id).filter(_.kind == SymKind.ValueParam).map(p => p.name -> TypeOps.subst(p.info, sigma))
     )
+
+object Representation:
+  /** Every top-level data type of the program, prelude, and stdlib. */
+  private[fixed] def topData(symbols: fixed.core.SymbolTable): List[Denotation] =
+    symbols.denotations
+      .filter(d => d.kind == SymKind.Data && (d.owner == SymbolId.Root || d.owner == SymbolId.Prelude))
+      .toList
+
+  /** True for a prelude data type with variants on a bare `Show`/`Eq`/`Ord` bound (`spec/stdlib.md` §5). */
+  private[fixed] def isBarePrelude(symbols: fixed.core.SymbolTable, d: Denotation, cap: SymbolId): Boolean =
+    d.owner == SymbolId.Prelude && symbols.variantsOf(d.id).nonEmpty &&
+      Satisfaction.fromFields(symbols.preludeName(cap))
+
+  /** Canonical sorted `extends`-closure of capability symbols `caps`. */
+  private[fixed] def closedBounds(unit: CompilationUnit, caps: List[SymbolId]): List[SymbolId] =
+    val members = unit.typing.map(_.members)
+    caps
+      .flatMap(c => c :: members.map(_.closure(c).toList.map(SymbolId(_))).getOrElse(Nil))
+      .distinct
+      .sortBy(_.toInt)

@@ -1,8 +1,10 @@
 # Fixed Pattern Matching
 
-**Status:** Draft v0.3.9
+**Status:** Draft v0.3.10
 **Specifies:** pattern syntax, type rules, exhaustiveness/redundancy checking, and match-expression semantics for Fixed v0.4.3 source.
-**Last revised:** 2026-12-16
+**Last revised:** 2026-12-17
+
+**Changes from v0.3.9.** Rule M7.1: reachability tests the intersection of the case's own pattern with the space left uncovered by earlier unconditional cases, not whether the whole remaining space is empty; an earlier guarded case removes coverage only where its guard is provably always true. Implementation: `Patterns.reachable`, the usefulness check of the same pattern matrix as §6.
 
 **Changes from v0.3.8.** Rule M6.4.c (owner's decision of 2026-12-16, "55-1: A"): the body of each suggested case or clause is `...`, not `unreachable`. `...` is not an expression, so a pasted line is `P007` until its body is written.
 
@@ -89,7 +91,7 @@ A binder shadows enclosing-scope names of the same identifier inside the case bo
 | Literal | Matches |
 |---|---|
 | `INT_LITERAL` | A numeric value equal to the literal. Type inferred from the scrutinee. |
-| `FLOAT_LITERAL` | Allowed on the subset of floats that has `Eq` only: the field of an `Ordered.Ordered(…)` or `Ordered { value: … }` pattern (`spec/stdlib.md` Rule S4.9.g), where it matches the value equal to the literal; the subset holds no NaN and no `-0.0`. On a plain `f32` or `f64`, in a `match` case, it is `error[E098]: a float literal pattern on a plain f64: match the value of ordered()` (owner's decision of 2026-11-27, "Equality", item 6); a literal in a `let` or other binding pattern is refused by the backend as before (`B005`). The backend does not compile a float literal pattern yet (`B005`). |
+| `FLOAT_LITERAL` | Allowed on the subset of floats that has `Eq` only: the field of an `Ordered.Ordered(…)` or `Ordered { value: … }` pattern (`spec/stdlib.md` Rule S4.9.g), where it matches the value equal to the literal; the subset holds no NaN and no `-0.0`. On a plain `f32` or `f64`, in a `match` case, it is `error[E098]: a float literal pattern on a plain f64: match the value of ordered()` (owner's decision of 2026-11-27, "Equality", item 6); a literal in a `let` or other binding pattern is refused by the backend as before (`B005`). Both match lowerings compare the field with the literal rounded to its precision (`f32` or `f64`), using IEEE equality. |
 | `STRING_LITERAL` | A string value equal to the literal. |
 | `CHAR_LITERAL` | A character value equal to the literal. |
 | `BOOL_LITERAL` | `true` or `false`. |
@@ -245,7 +247,7 @@ match opt:
     Maybe.Just(x) | Maybe.Nothing => x       // E095: x not bound by all alternatives
 ```
 
-**Rule M5.5.b (Quantity composition).** Each binder's quantity in an or-pattern is the **join** (`⊔`, per `spec/quantities.md` §3.3) over the binder's quantities in each alternative. Since alternatives are mutually exclusive (only one matches per evaluation), the join is the correct combinator — same rule as for `if`/`match` branches (Q5.9). The guard and the body are counted once per alternative, under that alternative's binders: a binder's quantity in its alternative is its uses there, and what the case uses of an enclosing binder is the join over the alternatives. With Rule M5.5.a every alternative binds the same names, so each binder of a name has the same quantity and the first alternative stands for the others; no program that compiles sees a difference. The rule is stated per alternative so that it stays right if a name were bound in some alternatives only and referred to an enclosing binding in the others. An unused name is reported (`W021`) once, at its first alternative.
+**Rule M5.5.b (Quantity composition).** Each binder's quantity in an or-pattern is the **join** (`⊔`, per `spec/quantities.md` §3.3) over the binder's quantities in each alternative. Since alternatives are mutually exclusive (only one matches per evaluation), the join is the correct combinator — same rule as for `if`/`match` branches (Q5.9). The guard and the body are counted once per alternative, under that alternative's binders: a binder's quantity in its alternative is its uses there, and what the case uses of an enclosing binder is the join over the alternatives. A guarded alternative also carries what the cases after it use, which its false guard falls through to (Rule Q5.9.a); an unguarded alternative does not, since a hit runs its body alone. With Rule M5.5.a every alternative binds the same names, so each binder of a name has the same quantity and the first alternative stands for the others; no program that compiles sees a difference. The rule is stated per alternative so that it stays right if a name were bound in some alternatives only and referred to an enclosing binding in the others. An unused name is reported (`W021`) once, at its first alternative.
 
 **Rule M5.5.c (Arity).** Or-patterns are not patterns (they cannot appear in `let`, struct-destructure field positions, or handler clauses). They appear only at the top level of a `MatchCase` per the grammar.
 
@@ -362,15 +364,20 @@ m.fixed:26:5: error[E093]: handler does not cover operations Log.flush
 
 ## 7. Redundancy / reachability
 
-**Rule M7.1 (Reachability).** Each case should be **reachable**: at least one value of the scrutinee type matches the case's pattern but no earlier case's pattern. An unreachable case is dead code, not an unsound program, so it is a warning and the build goes on (owner's decision of 2026-11-25; the same severity as an unreachable handler clause, `spec/effects.md` §5.3): `warning[W092]: unreachable match case`. The warning names the case's pattern and points to the earlier case(s) that subsume it.
+**Rule M7.1 (Reachability).** Each case should be **reachable**: at least one value of the scrutinee type matches the case's pattern and is not matched by an earlier case that covers unconditionally. An earlier case covers unconditionally when it has no guard or when its guard is provably always true; an earlier case with a guard that can fail (Rule M5.6.c) leaves the values matching its pattern available to later cases, so a preceding guarded wildcard does not subsume a later case. An unreachable case is dead code, not an unsound program, so it is a warning and the build goes on (owner's decision of 2026-11-25; the same severity as an unreachable handler clause, `spec/effects.md` §5.3): `warning[W092]: unreachable match case`. The warning names the case's pattern and points to the earlier case(s) whose patterns cover it, jointly where no one case covers it alone.
 
-The check is the dual of exhaustiveness: a case `K` is unreachable iff the *uncovered space before case K* (per the pattern-matrix algorithm) is empty. Implementation re-uses the matrix machinery from §6.
+A case `K` is unreachable iff its own pattern has an empty intersection with the space left uncovered by the earlier unconditional cases, tested by the pattern-matrix usefulness algorithm of §6 (Maranget 2008). It is not enough that the whole remaining space before `K` is empty: in a `match` on `bool` with `true => …`, `true => …`, `false => …`, `false` is still uncovered before the second `true`, yet that second case is unreachable because its pattern `true` is already covered, and `false` is reachable. An or-pattern case is unreachable only when every alternative is dead; duplicate literals and nested patterns are tested by the same matrix, and a wildcard or binder covers the values below it. Implementation re-uses the matrix machinery from §6.
 
 ```fixed
 match x:
     Maybe.Just(v) => v + 1
     _ => 0                        // wildcard
     Maybe.Nothing => -1           // warning[W092]: unreachable, _ above subsumes Nothing
+
+match b:
+    true => 1
+    true => 2                     // warning[W092]: unreachable, true above subsumes true
+    false => 3
 ```
 
 ## 8. `match` and `fold` — the relationship (Rule M8)

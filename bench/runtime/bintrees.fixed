@@ -15,7 +15,7 @@ Parsed satisfies Result:
     Ok as ok
     Err as err
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
-fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 data Tree:
     Leaf
@@ -35,6 +35,6 @@ fn count(t: Tree) -> u64 with Overflow =
 fn height(t: Tree) -> u64 with Overflow =
     t.fold(() -> 0, (l, r) -> (if l > r: l else: r) + 1)
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Decode + Overflow =
     let t = make(readSize())
     Console.printLine(count(t).show().concat(" ").concat(height(t).show()))

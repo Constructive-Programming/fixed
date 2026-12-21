@@ -5,7 +5,7 @@
 // twice (condition 2), and the fold of a list literal: the memory report names both calls.
 use std.io.Console
 
-fn names(n: u64) -> List of String = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons("s".concat(i.show()), i.wrappingAdd(1)))
+fn names(n: u64) -> List of String = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons("s".concat(i.show()), i + 1))
 
 fn bang(xs: List of String) -> List of String = xs.map((s) -> s.concat("!"))
 

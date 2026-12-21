@@ -1,8 +1,14 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.16
+**Status:** Draft v0.3.20
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
-**Last revised:** 2026-12-16
+**Last revised:** 2026-12-21
+
+**Changes from v0.3.19.** Rule E3.3.a specifies borrowed inspection and clause-exit cleanup of suppressed resource payloads. Rule E8.4.a covers mixed rows with an empty remainder.
+
+**Changes from v0.3.18.** Rule E3.3.a (item 52, `docs/plans/resource-ownership.md`): the `Fail.fail` clause that receives a failure reads the failures suppressed on it with `Fail.suppressed()`, a `List of SuppressedFailure` in occurrence order; an entry gives its instance's name (`effectName()`) and its payload at the `E` of an expected `Maybe of E` (`payload()`), `Just` only for an entry of exactly `Fail of E`. No syntax is added; a lookup outside such a clause is `T009`.
+
+**Changes from v0.3.16.** Rule E3.6.e: range goals are recorded as `goal` records of the versioned JSON Lines `props.lock` (`spec/properties.md` Rule P7.1.b), with lossless filenames and keys, reasons, deterministic order, legacy migration, strict malformed-input rejection, a stable sibling lock and atomic replacement.
 
 **Changes from v0.3.15.** §5.3 (owner's decision of 2026-12-16, "55-1: A"): the body of each suggested clause is `...`, to be written (`spec/pattern_matching.md` Rule M6.4.c).
 
@@ -47,7 +53,7 @@ It does **not** specify:
 
 - `spec/syntax_grammar.ebnf` v0.4.4 — `EffectDecl`, `EffectMember`, `WithClause`, `EffectRow`, `EffectBound`, `HandleExpr`, `HandlerClause`, `resume` keyword.
 - `spec/type_system.md` v0.4.x — Rule 4.1 (typevar introduction), §5.6 (`!` type), §9 (brief reference forwarding to this doc).
-- `spec/quantities.md` v0.6 — Rule Q5.11 (resume single-shot), OQ-Q5 (open: effect-row × quantity interaction).
+- `spec/quantities.md` v0.6 — Rule Q5.11 (resume single-shot), Rule Q7.4 (handler invocation and capture quantities).
 - `spec/compilation_model.md` — evidence as a hidden parameter (Rule CM4.3), clone keys (Rule CM5.1).
 - `spec/memory_management.md` v0.5 — Rule MM4.1 (regions), §14 (handler memory), §20.1 (escape sets).
 - `spec/diagnostics.md` — `inspect` and `trace`, which are not effects (Rule E4.6).
@@ -101,6 +107,18 @@ A handler clause for an abortive operation **must not** call `resume` — there 
 
 This is what makes `Fail` ergonomically usable as exceptions: throwing transfers control directly; the handler returns a final value without re-entering the failing path.
 
+**Rule E3.3.a (Suppressed failures).** While a cleanup runs for a pending failure, a failure that escapes it is suppressed on the pending one, in occurrence order, repeats included; the pending failure keeps its instance, payload and handler (`docs/plans/resource-ownership.md`, "Failure precedence and suppression"). The clause of the prelude's `Fail.fail` that receives a failure reads those with `Fail.suppressed()`, a compiler intrinsic, not an operation: it performs no effect, and existing handlers ignore it.
+
+1. `Fail.suppressed()` is typed only where `Fail` names the prelude's effect, inside the body of a `Fail.fail` clause, lambdas included; it reads the failure of the innermost such clause. Elsewhere it is `error[T009]`: in no clause, in the clause of another operation, or in a nested `fn` of a clause. A program's own effect named `Fail` has no such call (`T001`).
+2. The result is a `List of SuppressedFailure` in occurrence order, empty when nothing was suppressed. Entries are opaque. Repeated reads in a clause see the same snapshot. Nested clauses have independent snapshots. The list may escape and retains instance names and ordinary payloads. Keeping or copying an entry never transfers ownership of a resource. The primary payload belongs to the receiving clause parameter (Rule Q7.6.a).
+3. `e.effectName()` is the name of the entry's effect instance (`Fail of IOError`); `Fail` alone where the instance was not known where the failure was raised.
+4. `e.payload()` requires an expected `Maybe of E` with `E` known, else `T002`. It yields `Just` only for the exact instance `Fail of E` (Rule E4.2), and `Nothing` for a different instance. Unknown instance identity follows Rule E6.1.a. An ordinary payload is shared. If `E` carries an ownership obligation, the projection is a borrow under Rule Q7.6.b, including through the `Maybe` wrapper. A program's own members with these names remain ordinary members.
+5. The compiler retains each suppressed ownership obligation until the receiving clause exits, even when the clause never calls `Fail.suppressed()`. Inspection does not perform cleanup. A resource projection requires proof that the entry belongs to a still-active receiving clause. An escaped snapshot alone supplies no such proof. The compiler must preserve exact instance identity through generic calls and specialization.
+6. Run pending payload cleanups on normal and abortive clause exit, while their handler evidence is available. Release each still-owned mandatory payload once in reverse acquisition order. Keep the order of the failure log independent of the order of cleanup. A failure escaping cleanup joins the pending failure in occurrence order, including repeats. Its own payload is subject to the same rule. Never restart a release already attempted or re-enter the clause that is leaving.
+7. Apply first-failure precedence to the outcome leaving the clause. If the clause is already aborting, append subsequent failures to that abort. If it has recovered and produced a result, the first failure of exit cleanup becomes the outgoing primary and subsequent failures are suppressed on it. Protect an undelivered owned result under Rule Q7.6. A previously returned snapshot is unchanged. The enclosing effect row must account for the cleanup effects, including transitive ones and any required `Diverge` (Rule 7.4.h.1).
+
+A handler selects a clause using the primary failure alone. If that failure passes through a handler, its suppressed failures and their cleanup obligations travel with it, even when that handler covers their instances. For example, a clause for `Fail of H` cannot intercept an `H` suppressed on a primary `Fail of String`. The clause that receives the string must still arrange cleanup of `H`. A residual effect row alone may therefore omit information needed for cleanup. Preserve that information across calls without adding a catchable primary instance.
+
 ### 3.4 Parametrized effects
 
 Effects may carry `of` type arguments (per `CapOfParams` in the grammar):
@@ -116,57 +134,34 @@ effect Channel of A:
 
 `Fail of String` and `Fail of i64` are **distinct effects** for inference and handling purposes. Identity is by name × `of` arguments (§4.2).
 
-### 3.5 Linear effects (Rule E3.5) — **Proposal, contingent on OQ-Q5**
+### 3.5 Linear effects (Rule E3.5)
 
-> **Status note.** This section describes the *proposed* semantics for `linear effect`. Whether an effect row carries a QTT quantity at all (and therefore whether "quantity 1 in the row" is a meaningful claim) is the subject of OQ-Q5 in `spec/quantities.md`, which is open. The rules below stand as the design Fixed expects to adopt once OQ-Q5 is resolved; they are not yet normative. Implementations should treat §3.5 as an opt-in feature behind a flag until OQ-Q5 closes.
-
-An effect declared with the `linear` modifier is a **linear effect** — its operations are subject to a usage constraint enforced by the typer:
+A `linear effect` promises that each invocation of each operation resumes its caller exactly once in tail position. A computation may invoke an operation zero, one or many times. Effect rows remain sets (Rule E4.1). Two occurrences of the same effect in a sequence require just one row entry.
 
 ```fixed
-linear effect FileHandle:
-    fn readAll -> Bytes
+linear effect Tick:
+    fn tick -> ()
 
-linear effect Lock:
-    fn release -> ()
+fn twice() -> () with Tick =
+    Tick.tick()
+    Tick.tick()
+
+fn run() -> () =
+    handle twice():
+        Tick.tick() => resume(())
 ```
 
-A linear effect's row entry carries quantity 1 (per `spec/quantities.md` §3 semiring). In any function body where a linear effect E appears in the inferred row, the total usage of E across all reachable code paths is constrained to ≤ 1, computed using QTT's join (`⊔`, Rule Q5.9) across mutually exclusive branches and sum (`+`, Rule Q5.10) across sequenced expressions.
+The clause runs twice, each time with a fresh continuation. The contract starts at dispatch, after the operation's arguments have been evaluated, and ends when control returns to that call site. It imposes no termination requirement on the remaining subject. The normal-completion `return` clause has its own row (Rule E6.6) and no resumption obligation. In a mixed handler, check each operation against its own declaration.
 
-**Rule E3.5.a (Linearity check).** For each linear effect E in a function's inferred row (after handler subtraction per Rule E5.3), the typer verifies:
+**Rule E3.5.a (Checking a declaration and its handlers).** Every operation of a declared linear effect must return a value. An abortive result (`!`) is `E083`. Check every handler, even if the operation is never called. On every feasible path the last action of its clause must be a direct `resume(v)` targeting that invocation. Check both arms of an `if`, all reachable `match` bodies and guard fall-through, and the final expression of a block. Earlier expressions, conditions, guards and the evaluation of `v` must satisfy Rule E3.5.b and must not resume this invocation. A nested handler's resume belongs to its own clause. Returning without resuming, doing work after resuming, or capturing the continuation even in a locally called closure violates this contract. Ordinary single-shot errors still use `E072` (Rule Q5.11.a). Report `E083` for the additional contract failures, without duplicating an `E072` for the same use.
 
-- Sequential ops on E in the same code path → usage `1 + 1 = ω` → **error\[E083\]: linear effect used multiple times in <fn>** with location of each call.
-- Ops on E in mutually exclusive branches → usage `1 ⊔ 1 = 1` → OK.
-- A function call whose body uses E propagates that callee's usage; if the caller is already at usage 1 for E, the call is rejected.
+**Rule E3.5.b (Control before resumption).** The compiler must establish that evaluation reaches the tail resume without suspending, transferring control out of the clause, diverging or panicking. Check the transitive computation, including calls, operations' own additional effects, invoked callbacks and implicit checks. Pure total work and operations with verified linear contracts qualify. Reject residual abortive effects, `Diverge`, possible language panics and unresolved general effects. Only established facts may exclude a path or discharge a check. A locally handled computation qualifies only when its whole evaluation is proved to return normally without capturing or suspending control. Row subtraction alone proves neither property.
 
-**Rule E3.5.b (Handler scoping).** Each `handle` block for a linear effect installs **one** usage permission for E within its SUBJECT. Nested handlers provide fresh permissions. After a `handle` block subtracts E from its scope (Rule E5.3), E is no longer in the row and the linearity counter resets for any outer scope that re-installs E.
+Use instantiated rows and verified summaries at calls. An unknown callback or open row needs evidence sufficient for this guarantee. A latent effect of a returned function counts when invoked. Creating the function still obeys the continuation-capture restriction. Compute recursive summaries conservatively, with independent termination evidence. Failure to establish the guarantee for a required clause is `E083`. The usual language assumptions about trusted declarations and the host apply.
 
-**Rule E3.5.c (Semantics — at-most-once).** Fixed's `linear effect` is **at-most-once** in the standard linear-typing sense (technically *affine* — zero usage is also allowed). A function whose inferred row contains a linear effect E but whose body never calls any operation of E is valid (usage 0). This matches the common pattern where a linear capability is acquired but conditionally not exercised.
+**Rule E3.5.c (Inference and scope).** Infer the same property for ordinary clauses wherever the evidence permits, including known handler installations and specialized callbacks. Failure to infer it leaves an ordinary clause general and carries no diagnostic. The inferred fact applies only to the implementation and evidence checked. A caller that cannot see the handler may rely on a declared linear effect across package boundaries (Rule CM7.1). An inferred fact never strengthens an ordinary effect's public contract. Handler classification alone (Rule MM14.1) is insufficient.
 
-**Use case.** Linear effects encode resource lifecycles where double-use is a bug. For multi-step lifecycles (acquire + use* + release), the canonical approach is to **split each linear operation into its own `linear effect`**: each effect carries its own usage budget, tracked independently. This is intentional — keeping linearity at the *effect* granularity (not per-op within a multi-op effect) preserves the simplicity of Rule E3.5 and the QTT-row semantics of §4.1. Examples:
-
-```fixed
-// One-shot lock release:
-linear effect Lock:
-    fn release -> ()
-
-// Resource handle that must be closed exactly along one path:
-linear effect Handle of R:
-    fn close(resource: R) -> ()
-```
-
-**Compatibility.** A non-linear handler does not satisfy a linear-effect contract; declaring `linear effect E` requires every handler that handles E to be a `handle` block (handlers do not need to be marked `linear` — linearity is a property of the effect, not the handler).
-
-**Exclusive captures across linear clause bodies (resolves L6).** Because a linear effect's clause body runs at most once per `handle` block, the clause body itself has quantity 1 — see `spec/quantities.md` Rule Q7.4. An exclusively owned outer value captured into a linear-effect clause body therefore stays exclusive:
-
-```fixed
-let lockToken = makeToken()        // quantity 1
-handle (do: ... Lock.release):
-    Lock.release =>
-        consume(lockToken)          // exclusive: clause body is quantity 1, see Rule Q7.4
-        resume(())
-```
-
-The same capture into a *non-linear* clause body (e.g. `Console.printLine`) is downgraded to `own`: the value is shared from then on (`spec/quantities.md` Rule Q5.7). It is not an error.
+Verified invocations use direct-style lowering (Rule PR9.2). They retain the effect's observable ordering, handler selection and evidence confinement. Linearity grants no permission to erase, duplicate, reorder, fuse or parallelize an effectful operation. Resource ownership and clause invocation counts are independent (Rule Q7.4).
 
 ### 3.6 Arithmetic effects (Rule E3.6)
 
@@ -236,7 +231,7 @@ fn percent(part: u64 is between(0, 1000000), whole: u64 is positive()) -> u64 =
 
 **Rule E3.6.e (A facts-lane decision).** Removing the effect is wrong if the claim is false, since the operation then runs without a check. It is therefore a facts-lane decision (`spec/properties.md` Rule P7.8.a): it takes only `proved` and `assumed` statuses, and the removal has the weakest status of everything the proof rests on (Rule P7.7).
 
-- **When the prover runs** (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, items 1, 2 and 7; as built). Typing and proving repeat in rounds. A round types every body, and the static prover decides each range goal the round meets; a goal is decided once per compile, whichever round meets it first, or taken from `props.lock`, which records the range goals in a section of their own (`spec/properties.md` Rule P7.1.b). A round reads what the round before learnt: for each builder that a body calls, the facts of its elements stated over its parameters (Rule E3.6.d, item 4; the facts of a result of the effect summary table, item 9 of the same round), for each function that a body calls, its effect summary table (Rule E3.6.e.4), and the effects removed by Rule E3.6.e.3; a call of a function that the round has already typed takes the facts and the table the round found for it. The rounds end with the first in which every call took the facts and the table the round found for its callee, no effect was removed, and the operations typed as float operations are exactly those whose type the round solved to `f32` or `f64` (Rule E3.6.b): typing again would change nothing. The prelude calls no program's code, so the facts of its builders are the same for every program and are found once *(author's choice, an economy that changes no row)*. The diagnostics are those of the last round alone: an undeclared effect (`E080`) that a later round removes is never reported. The facts of a builder depend only on those of the builders it calls outside a cycle (item 4), never on a proof, and the removed effects only grow, and the float operations are known after one round (no row changes how a numeric variable is solved); the table of a function depends on those and on the tables of the functions it calls outside a cycle, so between two removals the tables are stable after one round more than there are functions. A round removes an effect by Rule E3.6.e.3 only if every call took the table the round found, since a table a round found can be weaker at its end than when a call took it (Rule E3.6.c, item 2, settles a generic operation last). The number of rounds is therefore at most (functions + 2) × (declared effects + 2) + 1; the compiler checks this bound. A function whose body performs no arithmetic effect has no table, so only a call of one that does, before its declaration, can add a round. A row therefore does not depend on the order of declarations. A range goal is an obligation of the function body, not of a prop: its premises are those of Rule E3.6.d, item 2, which go beyond what Rule P7.2 gives a prop. Its budget is the package's, the one of the props (Rule P7.1.a): a deterministic count of the prover's steps, not a time, so a row never depends on the machine; a goal that exceeds it is open and the effect stays. Where the lock recorded a larger budget than the one used, the undeclared effect says so: `hint: the range goal was not proved within the budget of <N> steps; props.lock recorded a budget of <M>`. The goals of the prelude's own bodies have the default budget, so that the prelude's rows do not depend on a package's budget (confirmed by the owner, 2026-11-25). (State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 30.)
+- **When the prover runs** (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, items 1, 2 and 7; as built). Typing and proving repeat in rounds. A round types every body, and the static prover decides each range goal the round meets; a goal is decided once per compile, whichever round meets it first, or taken from `props.lock`, which records the range goals as `goal` records of their own kind (`spec/properties.md` Rule P7.1.b). A round reads what the round before learnt: for each builder that a body calls, the facts of its elements stated over its parameters (Rule E3.6.d, item 4; the facts of a result of the effect summary table, item 9 of the same round), for each function that a body calls, its effect summary table (Rule E3.6.e.4), and the effects removed by Rule E3.6.e.3; a call of a function that the round has already typed takes the facts and the table the round found for it. The rounds end with the first in which every call took the facts and the table the round found for its callee, no effect was removed, and the operations typed as float operations are exactly those whose type the round solved to `f32` or `f64` (Rule E3.6.b): typing again would change nothing. The prelude calls no program's code, so the facts of its builders are the same for every program and are found once *(author's choice, an economy that changes no row)*. The diagnostics are those of the last round alone: an undeclared effect (`E080`) that a later round removes is never reported. The facts of a builder depend only on those of the builders it calls outside a cycle (item 4), never on a proof, and the removed effects only grow, and the float operations are known after one round (no row changes how a numeric variable is solved); the table of a function depends on those and on the tables of the functions it calls outside a cycle, so between two removals the tables are stable after one round more than there are functions. A round removes an effect by Rule E3.6.e.3 only if every call took the table the round found, since a table a round found can be weaker at its end than when a call took it (Rule E3.6.c, item 2, settles a generic operation last). The number of rounds is therefore at most (functions + 2) × (declared effects + 2) + 1; the compiler checks this bound. A function whose body performs no arithmetic effect has no table, so only a call of one that does, before its declaration, can add a round. A row therefore does not depend on the order of declarations. A range goal is an obligation of the function body, not of a prop: its premises are those of Rule E3.6.d, item 2, which go beyond what Rule P7.2 gives a prop. Its budget is the package's, the one of the props (Rule P7.1.a): a deterministic count of the prover's steps, not a time, so a row never depends on the machine; a goal that exceeds it is open and the effect stays. Where the lock recorded a larger budget than the one used, the undeclared effect says so: `hint: the range goal was not proved within the budget of <N> steps; props.lock recorded a budget of <M>`. The goals of the prelude's own bodies have the default budget, so that the prelude's rows do not depend on a package's budget (confirmed by the owner, 2026-11-25). (State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 30.)
 - **An open premise removes nothing.** The operation keeps the effect in its type, and the function declares or handles it. The compiler adds a note that names the prop whose status was too weak *(author's choice)*; the programmer may prove it, strengthen it, or write `assume prop`.
 - **Rows are fixed at the package compile.** The decision uses the statuses the package compile can see (Rule P7.8.c): `proved` from its own static prover (finite enumeration included, `spec/properties.md` Rule P7.3), `assumed` as written in its own source, and the statuses in the interfaces of dependencies. A run of `fixed falsify`, `fixed test` or `fixed bench`, the verification cache and a profile never change a row of a package already compiled: a row is part of a signature.
 - **Capability props.** In baseline code a premise taken from a capability's prop counts only where the satisfaction is known (Rule P7.8.c).
@@ -322,6 +317,8 @@ Two effect bounds `E of (X1, ..., Xn)` and `E of (Y1, ..., Yn)` are the **same e
 
 `Fail of String` and `Fail of i64` are distinct. A `Fail` declared in package `a` and a `Fail` declared separately in package `b` give two distinct `Fail of String` effects — effect identity is nominal, not structural.
 
+This identity must survive separate compilation, linking and suppression. For example, the prelude's `Fail` applied to `H` from package `a` differs from the same `Fail` applied to `H` from package `b`, even when the two types have identical layouts. Every importer of the same declaration must agree on its identity regardless of declaration or encounter order. If a runtime encoding assigns one identifier to distinct instances, the compiler or linker must reject the conflict before execution.
+
 ### 4.3 The empty row
 
 The empty row `with `(written by omitting the `with` clause entirely) is the identity for `+`. A function with no `with` clause is **pure** — it cannot call any effect operation directly.
@@ -404,7 +401,7 @@ type RuntimeEffects = IO + Clock + Log
 // expanded RuntimeEffects: Console + FileSystem + Clock + Log
 ```
 
-A linear effect appearing inside an alias retains its linearity (Rule E3.5) when the alias is expanded — `type IO = Console + FileSystem` containing a linear `FileSystem` would propagate the linearity check to every use site of `IO`.
+Expanding an alias preserves each constituent effect’s declaration (Rule E3.5). A linear constituent confers no guarantee on the others.
 
 **Rule E4.5.e (No `extends` in effect aliases) — resolves X4.** Effect aliases are **pure aliases** — textual expansion to a `+`-combined row of effects. The `extends` keyword is **not** valid in an `EffectAliasDecl`; an alias declaration of the form
 
@@ -434,7 +431,7 @@ For each function definition `fn f(args) -> T with R = body`, the typer computes
 2. Walk the body's typed AST. For each:
    - Direct effect-operation call `E.op(args)`: add `E` (with its `of` args resolved at this call site) to the row.
    - Function call `g(args)` where `g`'s declared signature has `with R_g`: add `R_g` to the row.
-   - `handle SUBJECT: clauses` block: compute SUBJECT's row, then **remove** every effect handled by the clauses.
+   - `handle SUBJECT: clauses` block: let `R_S` be SUBJECT's evaluation row, `H` the effect instances the clauses handle (Rule E5.3), `R_op` the union of the operation-clause bodies' evaluation rows, and `R_ret` the explicit `return` clause body's evaluation row, or the empty row if there is no `return` clause. Add `(R_S − H) ∪ R_op ∪ R_ret` to the row (Rule E6.6). Omitting the `return` clause behaves as the identity `return(v) => v`, which performs no effect. Returning a function with an explicit latent row does not invoke it, so that row is not part of the evaluation row; invoking the returned value adds its type's row at the call site (Rule E5.5).
    - Lambda body: the lambda's body has its own row; if the lambda is invoked at this position, its row is added.
 3. The result is `R_inferred`.
 
@@ -593,7 +590,7 @@ fn parse(s: String) -> u64 with ParseFail + Fail of i64 =
 
 With one instance of the effect in the row nothing changes.
 
-State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 41.
+State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 41 (in part: clauses and calls pick an instance by type, and `E096`; not by alias).
 
 ### 6.2 Operational semantics (Rule E6.2)
 
@@ -601,7 +598,7 @@ Evaluating `handle SUBJECT: clauses` proceeds:
 
 1. Evaluate SUBJECT.
 2. While SUBJECT runs, every `E.op(args)` call (where `E` is handled here) is **intercepted**:
-   - The current continuation up to this `handle` block is captured.
+   - The continuation up to this `handle` is available to the clause. Verified linear calls implement it by ordinary return (§7.5).
    - Control transfers to the matching clause `E.op(p1, ..., pn) => body` with `p_i = args[i]`.
    - The clause body executes.
    - Inside the clause body, `resume(v)` resumes the captured continuation with value `v`. The operation's call site receives `v` as its result.
@@ -626,7 +623,7 @@ Without a `return` clause, normal completion passes through unchanged.
 
 `resume(v)` resumes the captured continuation with value `v`, where `v: T` and `T` is the declared return type of the matching operation.
 
-Per Rule Q5.11 in `spec/quantities.md`, `resume` is **always quantity 1** in v0.4.1 — exactly zero or one call per clause-body code path. Multi-shot resume is deferred (OQ-Q1 there, OQ-E1 here).
+For an ordinary resumable operation, Rule Q5.11 permits zero or one resumption per path. A closure capturing it is allowed only where the compiler establishes at most one local invocation (Rule Q5.11.a). Escape or a second use is `E072`. Declared linear operations additionally require a direct tail resume on every path (Rule E3.5). Multi-shot resume is deferred (OQ-Q1 and OQ-E1).
 
 For abortive operations (`-> !`), `resume` is never present in the clause — the typer rejects it as a compile error.
 
@@ -651,13 +648,13 @@ If `outerSubject` is itself `handle innerSubject: InnerEff.op() => ...`, then `I
 
 All of these must be the same type (or unifiable).
 
-**Result effect row.** The effect row of a `handle` block is the union of three sources, parallel to the type rule:
+**Result effect row.** The **evaluation row** of a `handle` block is the union of three sources, parallel to the type rule:
 
-- The `return` clause's body row (if present), or SUBJECT's value type's row (if absent) — the *happy-path* row contributed when SUBJECT completes normally.
-- Each clause body's row — effects performed by clause bodies running in the outer scope.
-- SUBJECT's declared row **minus the effects handled here** (Rule E5.3) — SUBJECT's unhandled effects that pass through to the outer scope.
+- SUBJECT's evaluation row **minus the effect instances handled here** (Rules E5.3 and E6.1.a) — SUBJECT's unhandled effects that pass through to the outer scope.
+- Each operation-clause body's evaluation row — effects performed by clause bodies running in the outer scope.
+- The explicit `return` clause body's evaluation row, or the empty row if there is no `return` clause. Omitting the clause behaves as the identity `return(v) => v`, which performs no effect.
 
-The first source mirrors the type rule's first bullet. The third source ensures effects performed *during* SUBJECT's evaluation that aren't intercepted by any clause still appear in the outer row.
+SUBJECT's value type is not a source. Returning a function with an explicit latent row does not invoke it: the latent row stays in the function's type and is not added to the handle's evaluation row; invoking the returned value adds its type's row at the call site (Rule E5.5). Rules E5.5.a and E5.5.b continue to govern ambient pass-through, when a function value's row joins an enclosing body, and confinement of captured handler evidence. Operation-clause and return-clause bodies evaluate in the outer scope, so their own effects join the handle's evaluation row rather than being intercepted by its clauses; nested handlers follow the same rule recursively.
 
 ## 7. Evidence-passing compilation
 
@@ -691,13 +688,13 @@ A call `E.op(args)` compiles to:
 
 ### 7.4 Continuation capture (Rule E7.4)
 
-For non-abortive operations, the continuation up to the handler frame is captured **lazily**: the runtime preserves the stack between the operation call and the handler frame, and `resume(v)` restarts execution from the suspended point.
+For non-abortive operations that require capture, the continuation up to the handler frame is captured **lazily**: the runtime preserves the stack between the operation call and the handler frame, and `resume(v)` restarts execution from the suspended point.
 
-Quantity-1 resume (Rule Q5.11) means each captured continuation is consumed exactly once. The runtime may free continuation memory at the consumption point. Multi-shot would require copying or refcounting continuations.
+Rules Q5.11 and Q5.11.a permit at most one use of a captured continuation. Release it after use or on discard. Verified linear operations never allocate a continuation.
 
 ### 7.5 Tail resume optimization (Rule E7.5)
 
-When a clause body's only use of `resume` is a tail call — `resume(expr)` as the final expression of the body — the compiler may emit a *tail-resume* that avoids capturing and restoring the stack:
+Verified linear operations must use direct-style calls under Rule PR9.2. For other operations, when a clause body's only use of `resume` is a tail call — `resume(expr)` as the final expression of the body — the compiler may emit a *tail-resume* that avoids capturing and restoring the stack:
 
 ```fixed
 handle f():
@@ -755,7 +752,7 @@ Here `E` is a row variable: any concrete row may be supplied. The function's row
 
 Row variables are bound by the function and follow the same scoping as type variables (Rule 4.1 in `spec/type_system.md`). Like type variables, row variables are introduced at first use: an upper-case name in a `with` row that names no effect is a row variable. A row variable takes no `of` arguments.
 
-**Rule E8.1.a (Solving row variables).** Inside the function's own body a row variable is rigid. It is an effect of its own, performed by calling anything whose row names it, and the body's `with` clause must name it too. At a call site each row variable is instantiated afresh. A callback whose row meets an expected row containing the variable adds the effects that the rest of the expected row does not name to the variable's solution. The solution is the union of what every such callback adds. A variable that no callback extends stands for the empty row.
+**Rule E8.1.a (Solving row variables).** Inside the function's own body a row variable is rigid. It is an effect of its own, performed by calling anything whose row names it, and the body's `with` clause must name it too. At a call site each row variable is instantiated afresh. A callback whose row meets an expected row containing the variable adds the effects that the rest of the expected row does not name to the variable's solution. For a variable constrained solely by callbacks, the solution is the union of those additions, empty when there are none. A capability bound can also determine the row (Rule E8.4.a).
 
 ### 8.2 Concrete-plus-row composition (Rule E8.2)
 
@@ -778,6 +775,16 @@ fn each<E>(list: is List of A, f: A -> () with E) -> () with E =
 
 `each` itself performs no direct effects but inherits whatever the caller's `f` does.
 
+### 8.4 Rows as `of` arguments and `Cleanup of T` (Rule E8.4)
+
+For a capability bound with one unknown row remainder, the supplied row must contain every fixed effect instance. Match instances by Rule E4.2 and bind the remainder to the set difference before checking the call's effects. The same rule applies through `extends` and through a forwarding parameter with its own rigid row variable.
+
+For example, `T is Resource of (Console + E)` accepts `Resource of Console` with `E = ()`. Given `Resource of (Log + Console + Fail of String)`, it determines `E = Log + Fail of String`. A satisfaction providing only `Log` lacks the required `Console` and gives `T010`. This differs from a callback's sub-row check under Rule E8.2, where the callback may omit a named effect.
+
+**Rule E8.4.a (A row as an argument).** A capability's `of` parameter may stand for an effect row, as `E` does in `cap Resource of E` whose member declares `with E` (`spec/stdlib.md` §4.17). The argument is one effect (`Resource of Console`), several joined by `+` inside the parentheses of the `of` list (`Resource of (Console + Log)`), or `()` for the empty row. A member body of the satisfaction is checked against the row with the argument substituted, and a call of the member performs that row: `Handle satisfies Resource of Console` makes `Handle.Handle(1).release()` perform `Console`. A row argument that is a row variable of the enclosing function (`T is Resource of E` in `fn close(consume x: T is Resource of E) -> () with E`) is that variable, so `x.release()` performs the function's own `E`. An effect alias names its effects (`type IOs = Console + Log` makes `Resource of IOs` the row `Console + Log`), and an effect may carry its own arguments (`Resource of (State of u64)`). Any other argument at such a parameter, in a satisfaction or in a bound, is `T010` (`Handle satisfies Resource of u64`, `Resource of (Console + Handle)`, an alias of a non-effect type); a name that is neither an effect nor a type parameter in scope is `T001` (`Resource of Consol`), in a satisfaction a row variable being one of the satisfying type's parameters (`G of E satisfies Resource of E`). The parameters that stand for rows are those a member's `with` clause names as a row variable, and those a capability passes at such a position of a capability it extends.
+
+**Rule E8.4.b (`Cleanup of T`).** The prelude's `effect Cleanup of T` has no operations. A row entry `Cleanup of X` stands for the effects of cleaning up a value of type `X`. Performed with `X` known, it is the structural cleanup row of `X`: for a type satisfying `Resource of E`, the entries of `E` (its `release` accounts for its fields); for a data type or tuple without such a satisfaction, the cleanup rows of its fields, with the data type's parameters substituted; for a type parameter `T`, `Cleanup of T`; for anything else, nothing. Recursion is followed to a fixpoint over the data types involved, each summarized once over its own parameters, so nested, recursive, swapped (`S(a: A, rest: S of (B, A))`) and growing (`G(next: G of (Box of A))`) shapes lose no effect: `Box of Box of Handle` is `Handle`'s row. A row that does not settle, which only a release row whose effect arguments grow with the recursion gives, stays `Cleanup of X` as written, declared only by a written `Cleanup of X`. Those effects are then checked like any other (`E080`). A `Cleanup of T` for a type parameter that the body's row does not name is not `E080` in the typer: ownership analysis infers it (`docs/plans/resource-ownership.md`, "Generic code and abstraction"). A written `Cleanup of T` is a requirement on callers and is never `W081`.
+
 ## 9. Open questions
 
 **Resolved in v0.2:**
@@ -786,7 +793,7 @@ fn each<E>(list: is List of A, f: A -> () with E) -> () with E =
 
 **Deferred decisions (revisit when motivated by examples):**
 
-- **OQ-E5 — Linear effects (re-opened in v0.2.1).** §3.5 sketches the proposed semantics: `linear effect E:` declares an effect whose ops are quantity 1 in the row. Closure depends on `spec/quantities.md` OQ-Q5 (whether effect rows participate in QTT quantity at all). Until OQ-Q5 closes, §3.5 is non-normative.
+- **OQ-E5 — Resolved 2026-12-18.** Rule E3.5 guarantees exactly one tail resumption per invocation. OQ-Q5 is closed.
 - **OQ-E1 — Multi-shot handlers (deferred to v0.5+).** Linked to `spec/quantities.md` OQ-Q1. v0.4.4 keeps `resume` at quantity 1 per Rule Q5.11 and Rule E6.4. Multi-shot would require continuation copying or persistent continuation representation, both with significant memory overhead.
 - **OQ-E3 — Effect inheritance (deferred).** No `extends` for effects in v0.4.4. Adding `effect MyConsole extends Console: ...` is straightforward if stdlib needs it.
 - **OQ-E8 — Row-polymorphic data (deferred).** A data type cannot take a row variable, so a structure that stores callbacks (a task queue) fixes their row: `List of (() -> () with Async)`. A callback with an extra rigid row variable cannot be stored in it. `examples/08_effects_handlers.fixed`'s `runScheduler` hits this case and keeps one `E080` until it is resolved.
@@ -799,7 +806,7 @@ fn each<E>(list: is List of A, f: A -> () with E) -> () with E =
 **Closed (decided not to add):**
 
 - **OQ-E2 — Wildcard handler clauses.** v0.4 specs no `_ => body` clause in `HandlerClause`. Decision: explicit per-op coverage is required; sandboxes/proxies that need wildcard catch-all should be expressed via effect aliasing (§4.5) or by an explicit list of clauses. Closed in v0.2.
-- **OQ-E7 — Per-op linearity within a multi-op effect.** Decision: linearity stays at *effect* granularity. Multi-step resource lifecycles are expressed by splitting each linear operation into its own `linear effect`, each with its own usage budget. This keeps Rule E3.5 simple, preserves QTT-row semantics (§4.1), and makes the linearity contract visible in every signature that uses the resource. Closed in v0.2 — see §3.5's Use case for examples.
+- **OQ-E7 — Superseded 2026-12-18.** The declaration covers all operations. Each invocation is checked separately. No operation or effect has a usage budget.
 
 ## 10. Worked examples
 

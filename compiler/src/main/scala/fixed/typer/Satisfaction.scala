@@ -21,10 +21,12 @@ object Satisfaction:
     Set("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool", "char")
 
   /** Whether the compiler provides the prelude capability named `cap` on data type `data`: `Decimal`,
-    * `Show` and `Ord` on the prelude's `BigDecimal` (`spec/stdlib.md` §4.15).
+    * `Show` and `Ord` on the prelude's `BigDecimal` (`spec/stdlib.md` §4.15), and `Sequencing` on the
+    * prelude's `Bytes` (`spec/stdlib.md` Rule S3.7.a).
     */
   def providedOnData(symbols: fixed.core.SymbolTable, data: Option[SymbolId], cap: String): Boolean =
-    data.exists(symbols.prelude.get("BigDecimal").contains) && Set("Decimal", "Show", "Ord")(cap)
+    data.exists(symbols.prelude.get("BigDecimal").contains) && Set("Decimal", "Show", "Ord")(cap) ||
+      data.exists(symbols.prelude.get("Bytes").contains) && Set("Sequencing", "Eq", "Ord", "Clone", "Substitutive")(cap)
 
   /** Capabilities `Rule 7.4` derives from a data type's fields. */
   private val fieldDerived = Set("Show", "Eq", "Clone", "Ord", "Substitutive")
@@ -58,7 +60,7 @@ object Satisfaction:
       case r @ Type.TypeRef(id, recvArgs)     =>
         val d = s.symbols(id)
         d.kind match
-          case SymKind.TypeParam => Option.when(boundsReach(s, Members.boundsOf(s, id), cap))(s)
+          case SymKind.TypeParam => throughBounds(s, Members.boundsOf(s, id), cap, args)
           case SymKind.Data      =>
             /** A requested `Clone` holds at an instance whose arguments are `Clone` too. An argument
               * not solved yet is not refused for the bound it was instantiated with, which lists
@@ -78,8 +80,8 @@ object Satisfaction:
         if numeric || clone then Some(s)
         else if declared(s, p, cap) then withDeclared(s, p, cap, args)
         else None
-      case Type.IsBound(bs)       => Option.when(boundsReach(s, bs, cap))(s)
-      case c @ Type.CapRef(_, _)  => Option.when(boundsReach(s, List(c), cap))(s)
+      case Type.IsBound(bs)       => throughBounds(s, bs, cap, args)
+      case c @ Type.CapRef(_, _)  => throughBounds(s, List(c), cap, args)
       case Type.TypeVar(id)       => unsolved(s, id, cap)
       case Type.AppliedVar(id, _) => unsolved(s, id, cap)
       case _: Type.ArrowType      => None
@@ -105,9 +107,19 @@ object Satisfaction:
     * `u64`, not an `i64`.
     */
   def adopt(s: TyperState, value: Type, bound: Type): TyperState =
+    adoptMatching(s, value, bound, rowsOnly = false)
+
+  /** Resolve row arguments before a surrounding handler computes its residual effects. Keep the obligation for
+    * ordinary discharge and diagnostics after inference.
+    */
+  def adoptRows(s: TyperState, value: Type, bound: Type): TyperState =
+    adoptMatching(s, value, bound, true)
+
+  private def adoptMatching(s: TyperState, value: Type, bound: Type, rowsOnly: Boolean): TyperState =
     entries(s, bound).foldLeft(s) {
-      case (si, Type.CapRef(c, args)) => holds(si, value, c, args).getOrElse(si)
-      case (si, _)                    => si
+      case (si, Type.CapRef(c, args)) if !rowsOnly || (args.nonEmpty && Resources.rowParams(si.symbols, c).nonEmpty) =>
+        holds(si, value, c, args).getOrElse(si)
+      case (si, _) => si
     }
 
   /** [[discharge]] as a test, which reports nothing and keeps no binding. */
@@ -131,7 +143,40 @@ object Satisfaction:
       case Type.TypeRef(head, _) if s.symbols(head).kind == SymKind.TypeAlias =>
         Members.expandAliases(s.symbols, List(t)).foldLeft(s)(arguments(_, _, span))
       case Applied(head, args) =>
-        arity(s, head, args.size).fold(arguments(s, t, span))(s.error(DiagCode.T006, span, _))
+        arity(s, head, args.size).fold(rowArguments(arguments(s, t, span), t, span))(s.error(DiagCode.T006, span, _))
+      case _ => s
+
+  /** Rule E8.4.a: an argument at a capability parameter that stands for an effect row ([[Resources.rowParams]]) is a
+    * row: one effect (`Console`, `State of u64`), several (`(Console + Log)`), `()`, or a row variable. Anything else
+    * is `T010` (`Resource of u64`); a name that is no effect, which the Namer took for a new row variable outside
+    * any signature, is `T001`.
+    */
+  private def rowArguments(s: TyperState, t: Type, span: Span): TyperState =
+    t match
+      case Type.CapRef(head, args) =>
+        val rows = Resources.rowParams(s.symbols, head)
+        val r = s.symbols.render
+        def entry(si: TyperState, a: Type, p: SymbolId, single: Boolean): TyperState = a match
+          case Type.UnitType if single                                         => si
+          case Type.NeverType | _: Type.TypeVar                                => si
+          case Type.TypeRef(e, _) if si.symbols(e).kind == SymKind.Effect      => si
+          case Type.TypeRef(v, Nil) if si.symbols(v).kind == SymKind.TypeParam =>
+            val d = si.symbols(v)
+            if d.owner == SymbolId.Root then si.error(DiagCode.T001, span, s"not found: effect ${d.name}")
+            else if primitives(d.name) then notRow(si, a, p)
+            else si
+          case Type.TupleType(items) if single && items.nonEmpty => items.foldLeft(si)(entry(_, _, p, single = false))
+          case _                                                 => notRow(si, a, p)
+        def notRow(si: TyperState, a: Type, p: SymbolId): TyperState =
+          si.error(
+            DiagCode.T010,
+            span,
+            s"${r(t)}: ${r(a)} is not an effect row, which ${s.symbols(head).name}'s parameter ${s.symbols(p).name} " +
+              "stands for (an effect, `(A + B)` or `()`)"
+          )
+        s.symbols.typeParamsOf(head).zip(typeArgs(args)).foldLeft(s) { case (si, (p, a)) =>
+          if rows(p) then entry(si, a, p, single = true) else si
+        }
       case _ => s
 
   /** The type arguments among `args`, its value arguments left out. */
@@ -395,15 +440,61 @@ object Satisfaction:
         written.map(c => s"`$name satisfies $c`").mkString(" or ")
     }
 
+  /** A forwarding parameter can supply a rigid row, including a fixed prefix, through an inherited bound. */
+  private def throughBounds(s: TyperState, bs: List[Type], cap: SymbolId, args: List[Type]): Option[TyperState] =
+    if args.isEmpty || Resources.rowParams(s.symbols, cap).isEmpty then Option.when(boundsReach(s, bs, cap))(s)
+    else
+      Members.expandAliases(s.symbols, bs).iterator.flatMap {
+        case Type.CapRef(c, as) => MemberTables.reached(s.symbols, c, Some(as), BitSet.empty)
+        case _                  => Nil
+      }.collect { case (`cap`, Some(as)) => as }.flatMap(withArgs(s, _, args, Some(cap))).nextOption()
+
+  /** The fixed entries of a row must all occur in the provided row. The open tail receives the set difference,
+    * including the empty row. A type variable inside an effect argument is not a row tail.
+    */
+  private def matchRow(s: TyperState, required: Type, supplied: Type): Option[TyperState] =
+    def entriesOf(t: Type): List[Type] = s.unifier.resolve(t) match
+      case Type.UnitType         => Nil
+      case Type.TupleType(items) => items.flatMap(entriesOf)
+      case other                 => List(s.unifier.zonk(other))
+    val (tails, fixed) = entriesOf(required).distinct.partition { case Type.TypeVar(_) => true; case _ => false }
+    val available = entriesOf(supplied).distinct
+    val common = fixed.toSet.intersect(available.toSet)
+    val unmatched = fixed.filterNot(common)
+    val remaining = available.filterNot(common)
+    val matched = unmatched.foldLeft(Option(s -> remaining)) { (state, need) =>
+      state.flatMap { (si, rest) =>
+        val choices = rest.flatMap(p => si.tryUnify(need, p).map(_ -> p))
+        choices match
+          case List((next, p)) => Some(next -> rest.filterNot(_ == p))
+          case _               => None
+      }
+    }
+    matched.flatMap { (si, rest) =>
+      tails match
+        case Nil     => Option.when(rest.isEmpty)(si)
+        case List(v) =>
+          val row = rest match
+            case Nil       => Type.UnitType
+            case List(one) => one
+            case many      => Type.TupleType(many)
+          si.tryUnify(v, row)
+        case _ => None
+    }
+
   /** Unify the obligation's capability arguments with the satisfying type's element arguments. */
-  private def withArgs(s: TyperState, recvArgs: List[Type], capArgs: List[Type]): Option[TyperState] =
+  private def withArgs(s: TyperState, recvArgs: List[Type], capArgs: List[Type], cap: Option[SymbolId] = None)
+      : Option[TyperState] =
     if capArgs.isEmpty then Some(s)
     else
       val provided = recvArgs.takeRight(capArgs.size)
       if provided.size < capArgs.size then Some(s)
       else
-        provided.zip(capArgs).foldLeft(Option(s)) { case (acc, (p, a)) =>
-          acc.flatMap(_.tryUnify(a, p))
+        val rows = cap.toList.flatMap(Resources.rowParams(s.symbols, _)).toSet
+        val params = cap.toList.flatMap(s.symbols.typeParamsOf)
+        provided.zip(capArgs).zipWithIndex.foldLeft(Option(s)) { case (acc, ((p, a), i)) =>
+          if params.lift(i).exists(rows) then acc.flatMap(matchRow(_, a, p))
+          else acc.flatMap(_.tryUnify(a, p))
         }
 
   /** [[withArgs]] through the declared satisfactions of `t` that reach `cap`. One that writes `cap`'s
@@ -417,7 +508,7 @@ object Satisfaction:
 
   /** The states in which a declared satisfaction of `t` reaches `cap of capArgs`, one for each that does. */
   def fits(s: TyperState, t: Type, cap: SymbolId, capArgs: List[Type]): Iterator[TyperState] =
-    provided(s, t, cap).flatMap((si, args) => withArgs(si, args, capArgs))
+    provided(s, t, cap).flatMap((si, args) => withArgs(si, args, capArgs, Some(cap)))
 
   /** The arguments each declared satisfaction of `t` that reaches `cap` provides it, as [[withDeclared]] reads them. */
   def provided(s: TyperState, t: Type, cap: SymbolId): Iterator[(TyperState, List[Type])] =

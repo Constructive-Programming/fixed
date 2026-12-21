@@ -47,7 +47,16 @@ def test_names_and_primitive_types():
     assert tokens("u64x")[0] == (Name, "u64x")
 
 
+def test_contextual_modifiers():
+    declaration = Keyword.Declaration
+    assert tokens("singular cap Resource")[0] == (declaration, "singular")
+    assert (declaration, "consume") in tokens("fn drop(consume h: H) -> ()")
+    assert tokens("consume + singular") == [(Name, "consume"), (Operator, "+"), (Name, "singular")]
+    assert (Name.Variable, "consume") in tokens("fn f(consume: u64)")
+
+
 if __name__ == "__main__":
     test_corpus_has_no_error_tokens()
     test_names_and_primitive_types()
+    test_contextual_modifiers()
     print(f"pygments: {len(corpus())} files, no Error token")

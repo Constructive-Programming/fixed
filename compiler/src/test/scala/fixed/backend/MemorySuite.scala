@@ -42,9 +42,12 @@ class MemorySuite extends munit.FunSuite:
     assertEquals(inner.escapes, Set(Escape.Result, Escape.Field(outer.name)))
     assertEquals(outer.escapes, Set(Escape.Result))
 
+  /** A callback chosen at run time: [[Steps]] compiles a callee for each statically known one. */
+  private val chosen = (l: String, r: String) => s"if 1 > 0: $l else: $r"
+
   test("a value passed to a closure the compiler cannot see is Heap, with the reason"):
     val code = header + "fn apply(f: P -> u64, x: u64) -> u64 = f(P.P(x, x))\n\n"
-    val a = analysed(code, "apply((p) -> p.a, 1)", "Console")
+    val a = analysed(code, s"apply(${chosen("(p) -> p.a", "(p) -> p.b")}, 1)", "Console")
     val alloc = a.memory.allocations("apply").head
     assertEquals(alloc.cls, LifetimeClass.Heap)
     assert(alloc.reasons.exists(_.contains("closure")), alloc.reasons)
@@ -52,7 +55,7 @@ class MemorySuite extends munit.FunSuite:
 
   test("a list literal kept beyond the call is one cohesive group: Region of its root"):
     val code = "use std.io.Console\n\nfn keep(f: (List of u64) -> u64) -> u64 = f([1, 2, 3])\n\n"
-    val a = analysed(code, "keep((xs) -> xs.length())", "Console")
+    val a = analysed(code, s"keep(${chosen("(xs) -> xs.length()", "(xs) -> 0")})", "Console")
     val cls = a.memory.allocations("keep").map(_.cls)
     assert(cls.nonEmpty && cls.forall { case _: LifetimeClass.Region => true; case _ => false }, cls)
     assertEquals(cls.distinct.size, 1)
@@ -111,6 +114,11 @@ class MemorySuite extends munit.FunSuite:
     assertEquals(kinds("Ask.ask => resume(1)"), List(HandlerKind.TailResumptive))
     assertEquals(kinds("Ask.ask => resume(1) + 1"), List(HandlerKind.CapturingLocal))
     assertEquals(kinds("Ask.ask => if c: resume(1) else: 7"), List(HandlerKind.TailResumptive))
+    assertEquals(
+      kinds("Ask.ask =>\n            let r = () -> resume(1)\n            r()"),
+      List(HandlerKind.CapturingLocal),
+      "a capture the clause calls itself does not escape (Rule Q5.11.a)"
+    )
     val stop = unit(ask + "fn g() -> u64 =\n    handle Stop.stop:\n        Stop.stop => 0\n")
     assertEquals(
       Trees.subtrees(stop.tree.get).collect { case h: Trees.HandleExpr => stop.quantities.get.handler(h) }.flatten,
@@ -201,18 +209,18 @@ class MemorySuite extends munit.FunSuite:
   test("a closure's call may return what it captured"):
     val code = "use std.io.Console\n\n" + boxes +
       "fn viaClos(i: u64) -> Box3 =\n    let h = Holder.Holder(Box3.Box3(i, i, i), Box3.Box3(i, i, i))\n" +
-      "    let p = h.first\n    let f = (n) -> p\n    f(0)\n\n"
+      s"    let p = h.first\n    let f = ${chosen("(n) -> p", "(n) -> Box3.Box3(n, n, n)")}\n    f(0)\n\n"
     val a = analysed(code, "sum(viaClos(1))")
 
-    /** `f(0)` returns the captured `p`, a part of `h`, and `viaClos` returns it: the closure, the
-      * holder and its boxes reach the result. */
+    /** `f(0)` may return the captured `p`, a part of `h`, and `viaClos` returns it: the closure, the
+      * holder and its boxes reach the result. The other closure captures nothing: no allocation. */
     assertEquals(classesOf(a, "viaClos"), List.fill(4)("Dest(result)"))
 
   test("a closure whose code aborts with what it captured keeps it beyond any call"):
     val code = "use std.io.Console\n\n" + boxes +
       "fn apply(f: u64 -> u64 with Fail of Box3, n: u64) -> u64 with Fail of Box3 = f(n)\n\n" +
       "fn viaClosAbort(i: u64) -> u64 with Fail of Box3 =\n    let b = Box3.Box3(i, i, i)\n" +
-      "    let f = (n) -> if n > 0: Fail.fail(b) else: n\n    apply(f, i)\n\n" +
+      s"    let f = ${chosen("(n) -> if n > 0: Fail.fail(b) else: n", "(n) -> n")}\n    apply(f, i)\n\n" +
       "fn caught(i: u64) -> Box3 =\n    handle viaClosAbort(i):\n        Fail.fail(b) => b\n" +
       "        return(v) => Box3.Box3(v, v, v)\n\n"
     val a = analysed(code, "sum(caught(0)) + sum(caught(2))")

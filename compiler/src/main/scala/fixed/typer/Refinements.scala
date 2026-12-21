@@ -11,21 +11,28 @@ import fixed.prover.{CmpOp, Formula, Obligation, Props, Prover, Term, VarType}
   */
 object Refinements:
 
-  /** The claim of `r` on the value `self`: every prop of its generator; `Left` with why it is outside the fragment. */
-  def claim(symbols: SymbolTable, r: Type.RefinementType, self: Term): Either[String, Formula] =
+  /** The claim of `r` on the value `self`: every prop of its generator; `Left` with why it is outside the fragment.
+    * `accepted` keeps only the props a facts-lane decision may use (`spec/properties.md` Rule P7.8).
+    */
+  def claim(
+      symbols: SymbolTable,
+      r: Type.RefinementType,
+      self: Term,
+      accepted: fixed.util.Span => Boolean = _ => true
+  ): Either[String, Formula] =
     val name = symbols(r.generator).name
     val params = symbols.membersOf(r.generator).filter(_.kind == SymKind.ValueParam).map(_.name).toList
     val args = r.valueArgs.map {
       case SymbolicTerm.LitInt(v) => Right(Term.Const(v))
       case _                      => Left(s"an argument of $name is not an integer literal")
     }
-    val props = symbols.propsOf(r.generator)
+    val props = symbols.propsOf(r.generator).filter(p => accepted(p.span))
     for
       _ <- Either.cond(props.nonEmpty, (), s"$name is not a cap-generating function with a prop")
       _ <- Either.cond(params.size == args.size, (), s"$name takes ${params.size} argument(s)")
       values <- Prover.all(args)
       env = params.zip(values).toMap + ("Self" -> self)
-      fs <- Prover.all(props.map(formula(_, env, name)))
+      fs <- Prover.all(props.map(p => formula(p.body, env, name)))
     yield fs.reduce(Formula.And(_, _))
 
   private def formula(t: Tree, env: Map[String, Term], gen: String): Either[String, Formula] =

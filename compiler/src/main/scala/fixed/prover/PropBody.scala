@@ -3,7 +3,7 @@ package fixed.prover
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.Type.{ArrowType, PrimType}
-import fixed.core.{SymKind, render}
+import fixed.core.{SymKind, SymbolId, render}
 import fixed.prover.Props.{IntLiteral, choice, comparison, leaf}
 import fixed.typer.Resolution
 
@@ -256,13 +256,31 @@ private[prover] object PropBody:
   /** `forall (…) suchThat c -> body` as `c implies body` (Rule P5.4.b). */
   private def antecedent(c: Formula, p: Prop): Prop = Prop(p.vars, Formula.Implies(c, p.value))
 
+  /** The argument of a prelude sink `name` (`inspect` or `trace`) applied to one argument, unless
+    * the program shadowed the prelude name. The static prover reads `inspect(e)` as `e` and
+    * `trace(…)` as `()` (OQ-DG3, Rule DG3.3). */
+  private def sinkArg(e: Tree, env: Env, name: String): Option[Tree] =
+    e match
+      case Trees.Apply(Trees.Ident(n, _), List(arg), _) if n == name =>
+        env.unit.symbols.scope.get(n).flatMap { id =>
+          Option.when(
+            env.unit.symbols.prelude.get(n).contains(id) &&
+              env.unit.symbols(id).owner == SymbolId.Prelude
+          )(arg)
+        }
+      case _ => None
+
+  private def inspectArg(e: Tree, env: Env): Option[Tree] = sinkArg(e, env, "inspect")
+  private def traceCall(e: Tree, env: Env): Boolean = sinkArg(e, env, "trace").isDefined
+
   /** A block of `let` statements around a final expression. */
   private def block(stmts: List[Tree], env: Env): Either[String, Prop] =
     stmts match
       case Nil                                                        => Left("an empty block")
       case (Trees.LetExpr(Trees.BinderPat(name, _), init, _)) :: rest => let(name, init, env).flatMap(block(rest, _))
       case last :: Nil                                                => prop(last, env)
-      case stmt :: _                                                  => Left(outside(stmt))
+      case stmt :: rest if traceCall(stmt, env) || inspectArg(stmt, env).isDefined => block(rest, env)
+      case stmt :: _                                                               => Left(outside(stmt))
 
   /** The local binding of `let name = init`. */
   private def let(name: String, init: Tree, env: Env): Either[String, Env] =
@@ -292,7 +310,10 @@ private[prover] object PropBody:
     case Trees.Ident(n, _) => s"`$n` is outside the fragment"
     case _                 => s"${e.getClass.getSimpleName} is outside the fragment"
 
-  private def isBool(e: Tree, env: Env): Boolean = Trees.bare(e) match
+  private def isBool(e: Tree, env: Env): Boolean =
+    inspectArg(e, env).fold(isBoolBare(e, env))(isBool(_, env))
+
+  private def isBoolBare(e: Tree, env: Env): Boolean = Trees.bare(e) match
     case _: Trees.BoolLit | _: Trees.Implies => true
     case Trees.Ident(n, _)                   => env.conds.contains(n) || sortOf(n, env).contains(VarType.Bool)
     case Trees.UnaryOp(op, _, _)             => op == Trees.UnaryOperator.Not
@@ -309,6 +330,9 @@ private[prover] object PropBody:
 
   /** The sort of `e` when it is a data or opaque value: compared only through an uninterpreted predicate. */
   private def abstractSort(e: Tree, env: Env): Option[Sort] =
+    inspectArg(e, env).fold(abstractSortBare(e, env))(abstractSort(_, env))
+
+  private def abstractSortBare(e: Tree, env: Env): Option[Sort] =
     val sort = Trees.bare(e) match
       case Trees.Ident(n, _) => sortOf(n, env)
       case _                 => env.sortOfTree(e)
@@ -333,7 +357,10 @@ private[prover] object PropBody:
     * uninterpreted terms. A `match`'s or a call's type is the one the typer recorded; a call's range is set apart
     * ([[declaredRange]], Rule P4.2).
     */
-  private def intType(e: Tree, env: Env): Either[String, Option[VarType]] = Trees.bare(e) match
+  private def intType(e: Tree, env: Env): Either[String, Option[VarType]] =
+    inspectArg(e, env).fold(intTypeBare(e, env))(intType(_, env))
+
+  private def intTypeBare(e: Tree, env: Env): Either[String, Option[VarType]] = Trees.bare(e) match
     case Trees.Ident(n, _) if env.nums.contains(n) => Right(Some(env.nums(n).t))
     case Trees.Ident(n, _)                         =>
       sortOf(n, env) match
@@ -363,6 +390,9 @@ private[prover] object PropBody:
     yield t
 
   private[prover] def cond(e: Tree, env: Env): Either[String, Formula] =
+    inspectArg(e, env).fold(condBare(e, env))(cond(_, env))
+
+  private def condBare(e: Tree, env: Env): Either[String, Formula] =
     import Trees.BinOperator as B
     def join(a: Tree, b: Tree)(value: (Formula, Formula) => Formula) =
       for x <- cond(a, env); y <- cond(b, env) yield value(x, y)
@@ -438,6 +468,9 @@ private[prover] object PropBody:
 
   /** An uninterpreted term: a binder, a `match` binder, a literal, a call, a data constructor or a field. */
   private[prover] def raw(e: Tree, env: Env): Either[String, Term] =
+    inspectArg(e, env).fold(rawBare(e, env))(raw(_, env))
+
+  private def rawBare(e: Tree, env: Env): Either[String, Term] =
     def named(n: String) = (env.nums.get(n), env.values.get(n)) match
       case (Some(local), _) => Right(local.num)
       case (_, Some(v))     => Right(v._2)
@@ -517,6 +550,9 @@ private[prover] object PropBody:
     bound.orElse(env.sortOfTree(receiver)).map(_.spelling).toRight(outside(receiver))
 
   private[prover] def num(e: Tree, t: VarType, env: Env): Either[String, Term] =
+    inspectArg(e, env).fold(numBare(e, t, env))(num(_, t, env))
+
+  private def numBare(e: Tree, t: VarType, env: Env): Either[String, Term] =
     import Trees.BinOperator as B
     def op(a: Tree, b: Tree)(f: (Term, Term) => Term) =
       for x <- num(a, t, env); y <- num(b, t, env)

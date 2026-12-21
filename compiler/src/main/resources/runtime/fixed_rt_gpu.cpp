@@ -127,6 +127,38 @@ extern "C" void fx_panic_arith(i32 kind, fx_string *at) {
     stop(101);
 }
 
+/* A language panic (`unreachable`, an impossible constructor mapping): `message` is the text after
+   `panic: `, a static string. */
+extern "C" void fx_panic_message(fx_string *message) {
+    err_add("panic: ", 7);
+    err_add(message->bytes, message->len);
+    stop(101);
+}
+
+extern "C" void fx_panic_begin(void) { err_add("panic: ", 7); }
+
+extern "C" void fx_panic_end(void) { stop(101); }
+
+extern "C" void fx_panic_decode(u64 offset) {
+    char buf[32];
+    int n = 0;
+    u64 v = offset;
+    if (v == 0) {
+        buf[n++] = '0';
+    } else {
+        char tmp[32];
+        int k = 0;
+        while (v > 0) {
+            tmp[k++] = (char)('0' + (v % 10));
+            v /= 10;
+        }
+        while (k > 0) buf[n++] = tmp[--k];
+    }
+    err_add("panic: invalid UTF-8 at byte offset ", 36);
+    err_add(buf, n);
+    stop(101);
+}
+
 /* Code the compiler proved unreachable (fixed_rt.c): no checked build here, so nothing to test. */
 extern "C" void fx_unreachable(void) {}
 
@@ -368,23 +400,24 @@ typedef struct fx_witness {
     void (*drop)(i64);
     i64 (*copy)(i64);
     i64 width;
+    void (*diag)(i64);
 } fx_witness;
 
 static void imm_keep(i64 v) { (void)v; }
 static i64 imm_copy(i64 v) { return v; }
-static void ref_dup(i64 v) { fx_dup((fx_header *)(usize)v); }
-static void ref_drop(i64 v) { fx_drop((fx_header *)(usize)v); }
-static i64 ref_copy(i64 v) {
+extern "C" void fx_ref_dup(i64 v) { fx_dup((fx_header *)(usize)v); }
+extern "C" void fx_ref_drop(i64 v) { fx_drop((fx_header *)(usize)v); }
+extern "C" i64 fx_ref_copy(i64 v) {
     (void)v;
     fx_die("internal error: no copy of a reference of unknown type", 103);
     return 0;
 }
 
-extern "C" DEVICE const fx_witness fx_w_imm1 = {0, imm_keep, imm_keep, imm_copy, 1};
-extern "C" DEVICE const fx_witness fx_w_imm2 = {0, imm_keep, imm_keep, imm_copy, 2};
-extern "C" DEVICE const fx_witness fx_w_imm4 = {0, imm_keep, imm_keep, imm_copy, 4};
-extern "C" DEVICE const fx_witness fx_w_imm8 = {0, imm_keep, imm_keep, imm_copy, 8};
-extern "C" DEVICE const fx_witness fx_w_ref = {1, ref_dup, ref_drop, ref_copy, 8};
+extern "C" DEVICE const fx_witness fx_w_imm1 = {0, imm_keep, imm_keep, imm_copy, 1, 0};
+extern "C" DEVICE const fx_witness fx_w_imm2 = {0, imm_keep, imm_keep, imm_copy, 2, 0};
+extern "C" DEVICE const fx_witness fx_w_imm4 = {0, imm_keep, imm_keep, imm_copy, 4, 0};
+extern "C" DEVICE const fx_witness fx_w_imm8 = {0, imm_keep, imm_keep, imm_copy, 8, 0};
+extern "C" DEVICE const fx_witness fx_w_ref = {1, fx_ref_dup, fx_ref_drop, fx_ref_copy, 8, 0};
 
 /* ---- width witnesses and accessors (Rules CM3.5, CM3.7) ---- */
 
@@ -407,6 +440,22 @@ extern "C" void *fx_reuse_excl_open(i64 v, const fx_witness *w) {
 extern "C" i64 fx_imm_put(i64 bits, i64 v, i64 at, i64 width) {
     return (i64)((u64)bits | (((u64)v & width_mask(width)) << (8 * at)));
 }
+
+/* ---- diagnostic channel (spec/diagnostics.md): the device runtime has no standard error; the
+   diagnostic sinks are accepted but write nothing on amdgcn (reported as a gap in the plan). ---- */
+extern "C" void fx_diag_text(fx_string *s) { (void)s; }
+extern "C" void fx_diag_string(fx_string *s) { (void)s; }
+extern "C" void fx_diag_int(i64 v, i32 bits, i32 signed_value) { (void)v; (void)bits; (void)signed_value; }
+extern "C" void fx_diag_bool(bool v) { (void)v; }
+extern "C" void fx_diag_char(u32 c) { (void)c; }
+extern "C" void fx_diag_f64(double v) { (void)v; }
+extern "C" void fx_diag_raw(i64 v) { (void)v; }
+extern "C" void fx_diag_witness(i64 v, const fx_witness *w) {
+    if (w && w->kind && w->diag) w->diag(v);
+    else fx_diag_raw(v);
+}
+extern "C" void fx_diag_closure(fx_header *h) { (void)h; }
+extern "C" DEVICE const int64_t fx_diag_fn_count = 0;
 
 /* ---- capability tables built at run time (Rule CM4.2), interned in the arena ---- */
 
@@ -474,38 +523,230 @@ extern "C" void *fx_table(const void *layout, i64 entries, i64 n, ...) {
     return t;
 }
 
-/* ---- abort (slice §4.6) ---- */
+/* ---- abort (slice §4.6), suppressed failures as on the host ----
+
+   As `fixed_rt.c`, with fixed capacities instead of `realloc`: 32 suspended cleanups, 32 running clauses and 8
+   failures attached to one (more ends the program, status 102).
+   ponytail: fixed device arrays; an arena-backed list if deeper nesting or more suppressed failures show up. */
+
+#define FX_SUPPRESSED 8
+#define FX_NESTED 32
+
+typedef struct {
+    bool is_decode;
+    bool owned; /* the payload has a release (`fx_abort_owned`), as in fixed_rt.c */
+    i64 effect;
+    void *payload;
+    const fx_witness *w;
+    i32 kind;
+    fx_string *at;
+    u64 offset;
+} fx_occurrence;
+
+typedef struct {
+    bool aborting;
+    fx_occurrence o;
+    fx_occurrence suppressed[FX_SUPPRESSED];
+    i64 suppressed_len;
+} fx_failure;
 
 static DEVICE bool aborting;
-static DEVICE i64 abort_effect;
-static DEVICE void *abort_payload;
-static DEVICE i32 abort_kind;
-static DEVICE fx_string *abort_at;
+static DEVICE fx_failure abort_now;
+#define abort_effect abort_now.o.effect
+#define abort_payload abort_now.o.payload
+#define abort_kind abort_now.o.kind
+#define abort_at abort_now.o.at
+#define abort_is_decode abort_now.o.is_decode
+#define abort_offset abort_now.o.offset
 
-extern "C" void fx_abort(i64 effect, void *payload) {
+static void payload_release(void *p, const fx_witness *w) {
+    if (w && w->kind) w->drop((i64)(usize)p);
+}
+
+static void suppress(fx_failure *f, fx_occurrence o) {
+    if (f->suppressed_len == FX_SUPPRESSED) fx_die("too many failures during cleanup", 102);
+    f->suppressed[f->suppressed_len++] = o;
+}
+
+static fx_failure failure_take(void) {
+    fx_failure f = abort_now;
+    f.aborting = aborting;
+    aborting = false;
+    abort_now = fx_failure{};
+    return f;
+}
+
+static void failure_put(const fx_failure &f) {
+    abort_now = f;
+    aborting = f.aborting;
+}
+
+extern "C" void fx_abort(i64 effect, void *payload, const fx_witness *w) {
     aborting = true;
-    abort_effect = effect;
-    abort_payload = payload;
+    abort_now.o = fx_occurrence{false, false, effect, payload, w, 0, 0, 0};
+}
+
+extern "C" void fx_abort_owned(i64 effect, void *payload, const fx_witness *w) {
+    fx_abort(effect, payload, w);
+    abort_now.o.owned = true;
 }
 
 extern "C" bool fx_aborting(void) { return aborting; }
 
 extern "C" void fx_abort_arith(i64 effect, i32 kind, fx_string *at) {
-    fx_abort(effect, 0);
+    fx_abort(effect, 0, 0);
     abort_kind = kind;
     abort_at = at;
 }
 
-extern "C" bool fx_abort_catch(i64 effect) {
-    if (!aborting || abort_effect != effect) return false;
-    aborting = false;
+extern "C" void fx_abort_decode(i64 effect, u64 offset) {
+    fx_abort(effect, (void *)(usize)offset, 0);
+    abort_is_decode = true;
+    abort_offset = offset;
+}
+
+static DEVICE fx_failure abort_kept[FX_NESTED];
+static DEVICE i64 abort_kept_len;
+
+extern "C" void fx_abort_suspend(void) {
+    if (abort_kept_len == FX_NESTED) fx_die("cleanup nested too deeply", 102);
+    abort_kept[abort_kept_len++] = failure_take();
+}
+
+extern "C" void fx_abort_resume(void) {
+    fx_failure kept = abort_kept[--abort_kept_len];
+    if (!kept.aborting) return;
+    if (aborting) {
+        fx_failure later = failure_take();
+        suppress(&kept, later.o);
+        for (i64 i = 0; i < later.suppressed_len; i++) suppress(&kept, later.suppressed[i]);
+    }
+    failure_put(kept);
+}
+
+extern "C" void fx_abort_rejoin(void) {}
+
+static DEVICE fx_failure caught[FX_NESTED];
+static DEVICE i64 caught_len;
+
+extern "C" i64 fx_abort_caught_depth(void) { return caught_len; }
+
+extern "C" void fx_abort_caught_end(i64 depth) {
+    while (caught_len > depth) {
+        fx_failure *f = &caught[--caught_len];
+        payload_release(f->o.payload, f->o.w);
+        for (i64 i = 0; i < f->suppressed_len; i++) {
+            if (f->suppressed[i].owned)
+                fx_die("a suppressed failure's payload needs a release that its receiving clause cannot run", 105);
+            payload_release(f->suppressed[i].payload, f->suppressed[i].w);
+        }
+    }
+}
+
+/* As in fixed_rt.c: the effect's symbol in the low 32 bits, the instance's tag (0: not known) in the high 32. */
+static bool effect_matches(i64 failed, i64 effect) {
+    if (((u64)effect >> 32) == 0) return (failed & 0xffffffff) == effect;
+    if (failed == effect) return true;
+    if (((u64)failed >> 32) == 0 && failed == (effect & 0xffffffff))
+        fx_die("a failure whose effect instance is not known reached a handler that tells instances apart", 104);
+    return false;
+}
+
+extern "C" bool fx_abort_catch(i64 effect, i64 depth) {
+    fx_abort_caught_end(depth);
+    if (!aborting || !effect_matches(abort_effect, effect)) return false;
+    if (caught_len == FX_NESTED) fx_die("handler clauses nested too deeply", 102);
+    caught[caught_len++] = failure_take();
     return true;
 }
 
 extern "C" void *fx_abort_payload(void) {
-    void *p = abort_payload;
-    abort_payload = 0;
+    fx_failure *f = &caught[caught_len - 1];
+    void *p = f->o.payload;
+    f->o.payload = 0;
+    f->o.w = 0;
     return p;
+}
+
+extern "C" i64 fx_abort_suppressed_count(void) { return caught_len ? caught[caught_len - 1].suppressed_len : 0; }
+
+static fx_occurrence *suppressed_at(i64 i) {
+    if (i < 0 || i >= fx_abort_suppressed_count()) fx_die("internal error: no such suppressed failure", 103);
+    return &caught[caught_len - 1].suppressed[i];
+}
+
+extern "C" i64 fx_abort_suppressed_effect(i64 i) { return suppressed_at(i)->effect; }
+extern "C" void *fx_abort_suppressed_payload(i64 i) { return suppressed_at(i)->payload; }
+extern "C" const fx_witness *fx_abort_suppressed_witness(i64 i) { return suppressed_at(i)->w; }
+
+/* `Fail.suppressed()` entries, as in fixed_rt.c. */
+extern "C" void *fx_suppressed_entry(i64 i) {
+    fx_occurrence *o = suppressed_at(i);
+    bool ref = o->w && o->w->kind;
+    fx_header *h = (fx_header *)fx_alloc(0, ref ? 1u : 0u, 2 * sizeof(i64));
+    i64 *slots = (i64 *)(h + 1);
+    slots[0] = (i64)(usize)o->payload;
+    slots[1] = o->effect;
+    if (ref) o->w->dup(slots[0]);
+    return h;
+}
+
+extern "C" i64 fx_suppressed_effect(fx_header *e) {
+    i64 id = ((i64 *)(e + 1))[1];
+    fx_drop(e);
+    return id;
+}
+
+extern "C" bool fx_suppressed_is(fx_header *e, i64 effect) {
+    bool is = effect_matches(((i64 *)(e + 1))[1], effect);
+    fx_drop(e);
+    return is;
+}
+
+extern "C" void *fx_suppressed_payload(fx_header *e) {
+    i64 p = ((i64 *)(e + 1))[0];
+    if (e->refs & 1u) fx_dup((fx_header *)(usize)p);
+    fx_drop(e);
+    return (void *)(usize)p;
+}
+
+/* Suppressed payloads a receiving clause owns, as in fixed_rt.c. */
+static DEVICE fx_occurrence obligations[FX_NESTED * FX_SUPPRESSED];
+static DEVICE i64 obligations_len;
+
+extern "C" i64 fx_abort_obligations(void) {
+    i64 base = obligations_len;
+    if (!caught_len) return base;
+    fx_failure *f = &caught[caught_len - 1];
+    for (i64 i = 0; i < f->suppressed_len; i++) {
+        if (obligations_len == FX_NESTED * FX_SUPPRESSED) fx_die("too many failures during cleanup", 102);
+        obligations[obligations_len++] = f->suppressed[i];
+    }
+    f->suppressed_len = 0;
+    return base;
+}
+
+extern "C" bool fx_obligation_more(i64 base) { return obligations_len > base; }
+
+extern "C" bool fx_obligation_is(i64 effect) {
+    if (!obligations_len) fx_die("internal error: no suppressed payload to release", 103);
+    return effect_matches(obligations[obligations_len - 1].effect, effect);
+}
+
+extern "C" void *fx_obligation_take(void) {
+    if (!obligations_len) fx_die("internal error: no suppressed payload to release", 103);
+    return obligations[--obligations_len].payload;
+}
+
+extern "C" void fx_obligation_drop(void) {
+    if (!obligations_len) fx_die("internal error: no suppressed payload to release", 103);
+    fx_occurrence *o = &obligations[--obligations_len];
+    if (o->owned) fx_die("a suppressed failure's payload needs a release that its receiving clause cannot run", 105);
+    payload_release(o->payload, o->w);
+}
+
+extern "C" void fx_obligation_orphan(void) {
+    fx_die("a suppressed failure's payload needs a release that its receiving clause cannot run", 105);
 }
 
 /* ---- strings ---- */
@@ -559,14 +800,105 @@ extern "C" void fx_print_line(fx_string *s) {
     fx_drop(&s->h);
 }
 
-/* The next line of standard input without its line feed and the carriage returns before it. */
-extern "C" fx_string *fx_read_line(void) {
+static i64 utf8_first_invalid(const u8 *b, i64 len) {
+    i64 i = 0;
+    while (i < len) {
+        u8 c = b[i];
+        if (c <= 0x7F) {
+            i += 1;
+        } else if (c >= 0xC2 && c <= 0xDF) {
+            if (i + 1 >= len || (b[i + 1] & 0xC0) != 0x80) return i;
+            i += 2;
+        } else if (c == 0xE0) {
+            if (i + 2 >= len || b[i + 1] < 0xA0 || b[i + 1] > 0xBF || (b[i + 2] & 0xC0) != 0x80) return i;
+            i += 3;
+        } else if ((c >= 0xE1 && c <= 0xEC) || (c >= 0xEE && c <= 0xEF)) {
+            if (i + 2 >= len || (b[i + 1] & 0xC0) != 0x80 || (b[i + 2] & 0xC0) != 0x80) return i;
+            i += 3;
+        } else if (c == 0xED) {
+            if (i + 2 >= len || b[i + 1] < 0x80 || b[i + 1] > 0x9F || (b[i + 2] & 0xC0) != 0x80) return i;
+            i += 3;
+        } else if (c == 0xF0) {
+            if (i + 3 >= len || b[i + 1] < 0x90 || b[i + 1] > 0xBF || (b[i + 2] & 0xC0) != 0x80 ||
+                (b[i + 3] & 0xC0) != 0x80)
+                return i;
+            i += 4;
+        } else if (c >= 0xF1 && c <= 0xF3) {
+            if (i + 3 >= len || (b[i + 1] & 0xC0) != 0x80 || (b[i + 2] & 0xC0) != 0x80 ||
+                (b[i + 3] & 0xC0) != 0x80)
+                return i;
+            i += 4;
+        } else if (c == 0xF4) {
+            if (i + 3 >= len || b[i + 1] < 0x80 || b[i + 1] > 0x8F || (b[i + 2] & 0xC0) != 0x80 ||
+                (b[i + 3] & 0xC0) != 0x80)
+                return i;
+            i += 4;
+        } else {
+            return i;
+        }
+    }
+    return -1;
+}
+
+extern "C" fx_string *fx_read_bytes(void) {
     i64 start = fx_in_pos;
     while (fx_in_pos < fx_in_len && fx_in[fx_in_pos] != '\n') fx_in_pos++;
     i64 end = fx_in_pos;
     if (fx_in_pos < fx_in_len) fx_in_pos++;
     while (end > start && fx_in[end - 1] == '\r') end--;
     return str_of(fx_in + start, end - start);
+}
+
+extern "C" fx_string *fx_str_from_utf8(i64 decode_effect, fx_string *b) {
+    i64 bad = utf8_first_invalid((const u8 *)b->bytes, b->len);
+    if (bad >= 0) {
+        fx_drop(&b->h);
+        fx_abort_decode(decode_effect, (u64)bad);
+        return 0;
+    }
+    return b;
+}
+
+extern "C" fx_string *fx_read_line(i64 decode_effect) {
+    return fx_str_from_utf8(decode_effect, fx_read_bytes());
+}
+
+extern "C" u64 fx_bytes_len(fx_string *b) {
+    u64 n = (u64)b->len;
+    fx_drop(&b->h);
+    return n;
+}
+
+extern "C" bool fx_bytes_is_empty(fx_string *b) {
+    bool e = b->len == 0;
+    fx_drop(&b->h);
+    return e;
+}
+
+extern "C" u8 fx_bytes_head(fx_string *b) {
+    u8 c = b->len > 0 ? (u8)b->bytes[0] : 0;
+    fx_drop(&b->h);
+    return c;
+}
+
+extern "C" fx_string *fx_bytes_tail(fx_string *b) {
+    if (b->len <= 1) {
+        fx_drop(&b->h);
+        return str_new(0);
+    }
+    fx_string *t = str_of(b->bytes + 1, b->len - 1);
+    fx_drop(&b->h);
+    return t;
+}
+
+extern "C" fx_string *fx_bytes_empty(void) { return str_new(0); }
+
+extern "C" fx_string *fx_bytes_cons(u8 h, fx_string *t) {
+    fx_string *s = str_new(t->len + 1);
+    s->bytes[0] = (char)h;
+    if (t->len > 0) fx_copy(s->bytes + 1, t->bytes, t->len);
+    fx_drop(&t->h);
+    return s;
 }
 
 /* ---- integer parsing (spec/stdlib.md Rule S4.9.b) ---- */
@@ -1137,6 +1469,9 @@ extern "C" __attribute__((global)) void fx_kernel(char *out, i64 out_cap, i64 *o
     fx_out_len_p = out_len;
     frame_next(0);
     fx_u_main();
-    if (aborting) fx_panic_arith(abort_kind, abort_at);
+    if (aborting) {
+        if (abort_is_decode) fx_panic_decode(abort_offset);
+        fx_panic_arith(abort_kind, abort_at);
+    }
     stop(0);
 }

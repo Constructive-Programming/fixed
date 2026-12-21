@@ -38,3 +38,34 @@ class MatchTreeSuite extends munit.FunSuite, EmitHarness:
       Native.definitions(ir.fold(ds => fail(s"$ds"), identity))("@\"fx_u_pick\"")._2
     assert(!pick(n).contains("%is."), pick(n))
     assert(pick(n - 1).contains("%is."), pick(n - 1))
+
+  test("Ordered literals use the field precision and preserve guard fall-through in both lowerings"):
+    val code = header + List(32, 64).map { width =>
+      s"""fn pick$width(o: Ordered of f$width, take: bool) -> String = match o:
+         |    Ordered.Ordered(1.0) if take => "guard"
+         |    Ordered { value: 1.00000001 } => "round"
+         |    Ordered.Ordered(2.5) | Ordered.Ordered(3.5) if take => "either"
+         |    Ordered.Ordered(3.5) => "later"
+         |    _ => "miss"
+         |
+         |fn run$width(x: f$width, take: bool) -> () with Console =
+         |    Console.printLine(x.ordered().fold((o) -> pick$width(o, take), () -> "none"))
+         |
+         |""".stripMargin
+    }.mkString + "fn main() -> () with Console =\n" + List(32, 64).map { width =>
+      List(
+        "1.0, true",
+        "1.0, false",
+        "1.00000001, false",
+        "2.5, true",
+        "3.5, true",
+        "3.5, false",
+        "4.5, false",
+        "-0.0, true"
+      )
+        .map(args => s"    run$width($args)\n").mkString
+    }.mkString
+    val out =
+      "guard\nround\nround\neither\neither\nlater\nmiss\nnone\nguard\nmiss\nround\neither\neither\nlater\nmiss\nnone\n"
+    check("ordered-tree", code, out)
+    Cases.budget.withValue(0)(check("ordered-rows", code, out))

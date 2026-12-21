@@ -27,21 +27,38 @@ object Namer:
   private[typer] def reserved(name: String): Option[String] =
     Option.when(name == "i128" || name == "u128")(s"$name is reserved; the widest integer type is i64")
 
-  /** Index a compilation unit against the stdlib: its symbol table (with the final top-level
-    * scope) and the Namer's diagnostics, in source order. The prelude's declarations are in scope
-    * everywhere; a stdlib module's (`std.io`) only through `use`.
+  /** Index a compilation unit against the stdlib and any imported dependency modules: its symbol table
+    * (with the final top-level scope) and the Namer's diagnostics, in source order. The prelude's
+    * declarations are in scope everywhere; a stdlib or dependency module's only through `use`.
     */
-  def index(unit: Tree): (SymbolTable, List[Diagnostic]) =
+  def index(unit: Tree, externalModules: Map[String, List[Tree]] = Map.empty): (SymbolTable, List[Diagnostic]) =
     val items = unit match
       case Trees.CompilationUnit(items, _) => items
       case other                           => List(other)
 
-    /** The prelude's written types are not checked again with each program's. */
-    val program = stdlib.copy(owner = SymbolId.Root, table = stdlib.table.copy(written = Nil))
+    /** Enter and type any compiled dependency modules before the package's own items. */
+    val base =
+      if externalModules.isEmpty then stdlib
+      else
+        externalModules.toList.foldLeft(stdlib) { case (c, (pkg, decls)) =>
+          val (c1, names) = c.nested(SymbolId.Prelude) { ci =>
+            val (ci1, entered) = mapAccum(ci, decls)(enterTopLevel)
+            val flat = entered.flatten
+            val ids = flat.collect { case (_, id) if id != SymbolId.Root => id }
+            val tagged = ids.foldLeft(ci1.table)((t, id) => t.withPackage(id, pkg).markPublic(id))
+            val typedDep = typeAll(ci1.copy(table = tagged), flat)
+            val exported = ids.map(id => typedDep.table(id).name -> id).toMap
+            (typedDep.copy(diags = Nil), exported)
+          }
+          c1.copy(modules = c1.modules.updated(pkg, names))
+        }
+
+    /** The prelude's and dependencies' written types are not checked again with each program's. */
+    val program = base.copy(owner = SymbolId.Root, table = base.table.copy(written = Nil))
     val (entered, decls) = mapAccum(program, items)(enterTopLevel)
     val typed = typeAll(entered, decls.flatten)
     val table = unshadowed(typed.table, typed.global)
-    (table.copy(scope = typed.global, prelude = stdlib.global, modules = stdlib.modules), typed.diags.reverse)
+    (table.copy(scope = typed.global, prelude = stdlib.global, modules = base.modules), typed.diags.reverse)
 
   /** A prelude declaration whose name a top-level declaration of the program takes is renamed
     * `prelude.<name>`: the backend names functions, generated code and tables after it, and the two
@@ -54,15 +71,22 @@ object Namer:
 
   /** The stdlib, indexed once: prelude names bound, modules recorded for `use`. Pure, so shared. */
   private lazy val stdlib: Ctx =
-    val (builtin, stringId) = Ctx.empty(SymbolId.Prelude).enter("String", SymKind.Data, Type.UnitType, Span.NoSpan)
-    val withString = builtin.bind("String", stringId)
-    val (preluded, preludeDecls) = mapAccum(withString, Stdlib.prelude)(enterTopLevel)
+    val (builtin0, stringId) = Ctx.empty(SymbolId.Prelude).enter("String", SymKind.Data, Type.UnitType, Span.NoSpan)
+    val (builtin, bytesId) = builtin0.bind("String", stringId).enter("Bytes", SymKind.Data, Type.UnitType, Span.NoSpan)
+    val withBuiltins = builtin.bind("Bytes", bytesId)
+    val (preluded, preludeDecls) = mapAccum(withBuiltins, Stdlib.prelude)(enterTopLevel)
     val (withModules, moduleDecls) = mapAccum(preluded, Stdlib.modules.toList) { case (c, (module, decls)) =>
       val (c1, entered) = c.nested(SymbolId.Prelude)(mapAccum(_, decls)(enterTopLevel))
       val names = entered.flatten.collect { case (_, id) if id != SymbolId.Root => c1.table(id).name -> id }.toMap
       (c1.copy(modules = c1.modules.updated(module, names)), entered.flatten)
     }
-    typeAll(withModules, preludeDecls.flatten ++ moduleDecls.flatten)
+    val typed = typeAll(withModules, preludeDecls.flatten ++ moduleDecls.flatten)
+
+    /** `SuppressedFailure` (`docs/plans/resource-ownership.md`): opaque, no variant a program could build; entered
+      * last, so that the stdlib's symbols keep their numbers.
+      */
+    val (suppressed, suppressedId) = typed.enter("SuppressedFailure", SymKind.Data, Type.UnitType, Span.NoSpan)
+    suppressed.bind("SuppressedFailure", suppressedId)
 
   /** Translate a type annotation met inside a body (a lambda parameter's), or the types a
     * `satisfies` body writes (`Declarations.conform`), in `frames`; type variables it introduces
@@ -175,7 +199,8 @@ object Namer:
       case Some(_) => c.error(DiagCode.T003, tree.span, s"duplicate definition: $name")
       case None    => c
     val (c2, id) = c1.enter(name, kind, Type.UnitType, tree.span)
-    (c2.bind(name, id), List(tree -> id))
+    val c3 = if Trees.isPublic(tree) then c2.copy(table = c2.table.markPublic(id)) else c2
+    (c3.bind(name, id), List(tree -> id))
 
   private def typeDecl(c: Ctx, tree: Tree, id: SymbolId): Ctx =
     val (c1, info) = c.nested(id) { ci =>
@@ -218,9 +243,10 @@ object Namer:
 
           /** An alias names a refined type without establishing it: `E107` is for the places a value meets it. */
           rhs match
-            case Trees.IsBound(caps, _) => bound(ci1, caps)
-            case a: Trees.AdaptedCap    => bound(ci1, List(a))
-            case _                      => typeOf(ci1, rhs)
+            case Trees.IsBound(caps, _)                                                        => bound(ci1, caps)
+            case a: Trees.AdaptedCap                                                           => bound(ci1, List(a))
+            case r: Trees.CapRef if ci1.lookup(r.name).flatMap(ci1.table.capability).isDefined => bound(ci1, List(r))
+            case _                                                                             => typeOf(ci1, rhs)
         case _ => (ci, Type.UnitType)
     }
     if id == SymbolId.Root then c1 else c1.copy(table = c1.table.refine(id, info))
@@ -232,7 +258,7 @@ object Namer:
     val (c1, t) = fnSignature(c, fn, anonymousBounds = true, refinable = true)
     fn.returnType match
       case Some(_: Trees.CapType) =>
-        (c1.copy(table = c1.table.generator(id, fixed.prover.Props.ofFn(fn).map(_.body))), t)
+        (c1.copy(table = c1.table.generator(id, fixed.prover.Props.ofFn(fn))), t)
       case _ => (c1, t)
 
   /** `(params) -> ret with fx`. Parameters become `ValueParam` symbols in scope for the rest of the
@@ -471,6 +497,11 @@ object Namer:
               _: Type.TypeRef | _: Type.CapRef =>
             (c2.error(DiagCode.T006, span, s"${c2.table.render(t)} takes no further type arguments"), t)
           case _ => (c2.error(DiagCode.T005, span, "type application to a non-name type"), t)
+
+      /** An effect row as an `of` argument (`Resource of (Console + Log)`). */
+      case row: Trees.EffectRow =>
+        val (c1, fx) = effects(c, row)
+        (c1, rowArgument(c1, fx.effects))
       case _: Trees.IntLit | _: Trees.FloatLit | _: Trees.StringLit | _: Trees.CharLit | _: Trees.BoolLit =>
         val (c1, term) = symbolicTerm(c, tree)
         (c1, term.fold(Type.NeverType)(Type.ValueArg(_)))
@@ -491,7 +522,7 @@ object Namer:
 
   /** A resolved name: a cap becomes `CapRef`, with the block `names` written on it, anything else `TypeRef`. */
   private def reference(c: Ctx, id: SymbolId, args: List[Type])(using names: Names): Type =
-    if c.table(id).kind == SymKind.Cap then Type.CapRef(id, args) else Type.TypeRef(id, args)
+    c.table.capability(id).fold[Type](Type.TypeRef(id, args))(Type.CapRef(_, args))
 
   /** One entry of an `is` / `extends` / alias chain: a capability, a refinement call, a primitive or
     * a named type. Returns `None` (after reporting) when unresolvable.
@@ -528,7 +559,8 @@ object Namer:
 
   /** `C of args` written with the block `names` (none outside one), recorded as written. */
   private def capRef(c: Ctx, ref: Trees.CapRef, names: Names): (Ctx, Option[Type]) =
-    val (c1, args) = typeArgs(c, ref.ofArg)
+    val (c1, args0) = typeArgs(c, ref.ofArg)
+    val args = args0.map(effectAlias(c1, _))
     val (c2, cap) = c1.resolve(ref.name, ref.span, "capability")(reference(c1, _, args)(using names))
     (cap.fold(c2)(c2.wrote(_, ref.span)), cap)
 
@@ -625,6 +657,29 @@ object Namer:
       case (ci, other) => (ci.error(DiagCode.T005, other.span, "not an effect"), None)
     }
     (c1, EffectRow(resolved.flatten.flatMap(aliased(c1, _))))
+
+  /** Rules E4.1 and E8.4.a. Only a row argument has set semantics. Keep ordinary tuple arguments positional.
+    * A singleton after deduplication has the same representation as a bare effect.
+    */
+  private def rowArgument(c: Ctx, effects: List[EffectBound]): Type =
+    val entries = effects.distinct.map { e =>
+      val args = if c.table(e.sym).kind == SymKind.TypeParam then Nil else e.args
+      Type.TypeRef(e.sym, args)
+    }
+    entries match
+      case Nil       => Type.UnitType
+      case List(one) => one
+      case many      => Type.TupleType(many.sortBy(t => (c.table.render(t), t.toString)))
+
+  /** Rule E8.4.a: an effect alias as a capability's argument (`Resource of IOs`, `type IOs = Console + Log`) is its
+    * effects, as a row in an `of` list is: one effect, or the tuple of several.
+    */
+  private def effectAlias(c: Ctx, t: Type): Type = t match
+    case Type.TypeRef(id, Nil) if c.table(id).kind == SymKind.TypeAlias =>
+      aliased(c, EffectBound(id, Nil)) match
+        case List(EffectBound(`id`, _)) => t
+        case es                         => rowArgument(c, es)
+    case _ => t
 
   /** Rules E4.5.a and E4.5.d: an effect alias (`type Arithmetic = Overflow + DivideByZero`) is its
     * effects, through aliases it names; one that names none is kept as written.

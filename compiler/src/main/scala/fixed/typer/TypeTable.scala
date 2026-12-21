@@ -12,6 +12,7 @@ import fixed.core.{Elem, SymbolId, Type}
   */
 final class TypeTable private (
     entries: java.util.IdentityHashMap[Tree, Type],
+    messages: java.util.IdentityHashMap[Tree, List[fixed.core.MessagePart]],
     resolutions: java.util.IdentityHashMap[Tree, Resolution],
     instances: java.util.IdentityHashMap[Tree, List[Type]],
     qualifieds: java.util.IdentityHashMap[Tree, Trees.MethodCall],
@@ -19,13 +20,39 @@ final class TypeTable private (
     elements: java.util.IdentityHashMap[Tree, Elem],
     layers: java.util.IdentityHashMap[Tree, Elem],
     boundElements: java.util.HashMap[Int, Elem],
-    selves: java.util.IdentityHashMap[Tree, Type]
+    selves: java.util.IdentityHashMap[Tree, Type],
+    contexts: java.util.IdentityHashMap[Tree, fixed.core.Context],
+    clauses: java.util.IdentityHashMap[Tree, ClauseInfo]
 ):
   def updated(tree: Tree, t: Type): TypeTable =
     val _ = entries.put(tree, t)
     this
 
   def get(tree: Tree): Option[Type] = Option(entries.get(tree))
+
+  /** Record the resolved message plan of a diagnostic sink's string literal. */
+  def withMessage(tree: Tree, parts: List[fixed.core.MessagePart]): TypeTable =
+    val _ = messages.put(tree, parts)
+    this
+
+  def messageOf(tree: Tree): Option[List[fixed.core.MessagePart]] = Option(messages.get(tree))
+
+  /** Record the lexical typing context of `tree`, for the path facts an internal analysis reads. */
+  def withContext(tree: Tree, ctx: fixed.core.Context): TypeTable =
+    val _ = contexts.put(tree, ctx)
+    this
+
+  def contextOf(tree: Tree): Option[fixed.core.Context] = Option(contexts.get(tree))
+
+  /** Record the resolved effect instance and signature of handler clause `tree`. */
+  def withClause(tree: Tree, info: ClauseInfo): TypeTable =
+    val _ = clauses.put(tree, info)
+    this
+
+  def clauseOf(tree: Tree): Option[ClauseInfo] = Option(clauses.get(tree))
+
+  /** Whether some handler clause's information satisfies `p`. */
+  def existsClause(p: ClauseInfo => Boolean): Boolean = clauses.values.stream.anyMatch(p(_))
 
   /** Record which member a call resolved to (the winner among candidates), or a nested `fn`'s symbol. */
   def resolved(tree: Tree, r: Resolution): TypeTable =
@@ -43,6 +70,24 @@ final class TypeTable private (
     this
 
   def instanceOf(tree: Tree): Option[List[Type]] = Option(instances.get(tree))
+
+  /** The selected method's arrow retains the instantiated row, unlike the call's result type. */
+  private val methodSignatures = java.util.IdentityHashMap[Trees.MethodCall, Type]()
+
+  def recordMethod(call: Trees.MethodCall, signature: Type): Unit =
+    val _ = methodSignatures.put(call, signature)
+
+  def methodSignature(call: Trees.MethodCall): Option[Type] = Option(methodSignatures.get(call))
+
+  /** A callback's consumer may use the expanded release effects where its producer takes Cleanup of T. */
+  private val callbackTypes = java.util.IdentityHashMap[Tree, Type]()
+
+  def recordCallback(tree: Tree, expected: Option[Type]): Unit =
+    val _ = expected match
+      case Some(t) => callbackTypes.put(tree, t)
+      case None    => callbackTypes.remove(tree)
+
+  def callbackType(tree: Tree): Option[Type] = Option(callbackTypes.get(tree))
 
   /** Record the type whose static member the call `T.m(…)` resolved to, `T` read as a type (`Self`, a parameter). */
   def staticOn(call: Tree, self: Type): TypeTable =
@@ -97,6 +142,7 @@ object TypeTable:
   def empty: TypeTable =
     TypeTable(
       java.util.IdentityHashMap[Tree, Type](1024),
+      java.util.IdentityHashMap[Tree, List[fixed.core.MessagePart]](),
       java.util.IdentityHashMap[Tree, Resolution](256),
       java.util.IdentityHashMap[Tree, List[Type]](),
       java.util.IdentityHashMap[Tree, Trees.MethodCall](),
@@ -104,5 +150,7 @@ object TypeTable:
       java.util.IdentityHashMap[Tree, Elem](),
       java.util.IdentityHashMap[Tree, Elem](),
       java.util.HashMap[Int, Elem](),
-      java.util.IdentityHashMap[Tree, Type]()
+      java.util.IdentityHashMap[Tree, Type](),
+      java.util.IdentityHashMap[Tree, fixed.core.Context](),
+      java.util.IdentityHashMap[Tree, ClauseInfo]()
     )

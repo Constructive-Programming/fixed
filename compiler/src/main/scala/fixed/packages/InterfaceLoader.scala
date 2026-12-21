@@ -1,0 +1,209 @@
+package fixed.packages
+
+import java.nio.file.Path
+
+import fixed.ast.{Tree, Trees}
+import fixed.parsing.Parser
+import fixed.util.SourceFile
+
+/** Loads compiled dependency interfaces, checks cycles and transitive staleness,
+  * and materializes each `InterfaceTier` into stub declarations for `Namer.index`.
+  */
+private[packages] object InterfaceLoader:
+
+  /** Load all direct dependencies of `manifest`, validate names/cycles/staleness, and order topologically. */
+  def loadDependencies(manifest: PackageManifest): Either[PackageError, List[InterfaceTier]] =
+    val loaded = manifest.dependencies.toList.sortBy(_._1).foldLeft[Either[PackageError, Map[String, InterfaceTier]]](
+      Right(Map.empty)
+    ) { case (acc, (depKey, depPath)) =>
+      acc.flatMap { m =>
+        PackageCodec.readInterface(depPath).flatMap(PackageOwnership.validateInterface(depPath, _)).flatMap { iface =>
+          if iface.name != depKey then
+            Left(
+              PackageError.StaleArtifact(
+                depPath,
+                s"dependency `$depKey` points to interface for `${iface.name}`"
+              )
+            )
+          else if iface.dependencyHashes.contains(manifest.name) then
+            Left(PackageError.CyclicDependency(List(manifest.name, depKey, manifest.name)))
+          else Right(m.updated(depKey, iface))
+        }
+      }
+    }
+    loaded.flatMap { byName =>
+      validateTransitiveHashes(manifest.manifestPath, byName)
+        .flatMap(_ =>
+          PackageOwnership.validateSuppressions(byName, n => manifest.dependencies.getOrElse(n, manifest.manifestPath))
+        )
+        .flatMap(_ => topoOrder(byName))
+    }
+
+  /** Detect stale dependency graphs: if dep B was compiled against an older hash of dep A (or two deps
+    * disagree on a shared transitive dependency's hash), fail deterministically with `StaleArtifact`.
+    */
+  private def validateTransitiveHashes(
+      at: Path,
+      byName: Map[String, InterfaceTier]
+  ): Either[PackageError, Unit] =
+    val directMismatch = byName.values.toList.sortBy(_.name).flatMap { iface =>
+      iface.dependencyHashes.toList.sortBy(_._1).flatMap { case (tName, recordedHash) =>
+        byName.get(tName).filter(_.contentHash != recordedHash).map { actual =>
+          PackageError.StaleArtifact(
+            at,
+            s"dependency `${iface.name}` was compiled against stale `$tName` ($recordedHash != ${actual.contentHash})"
+          )
+        }
+      }
+    }
+    directMismatch.headOption match
+      case Some(err) => Left(err)
+      case None      =>
+        val allTransitive = byName.values.toList.flatMap(i => i.dependencyHashes.toList.map((k, h) => (k, h, i.name)))
+        val conflict = allTransitive.groupBy(_._1).toList.sortBy(_._1).flatMap { case (tName, entries) =>
+          val distinct = entries.map(_._2).distinct
+          Option.when(distinct.size > 1) {
+            val owners = entries.map((_, h, o) => s"$o->$h").distinct.sorted.mkString(", ")
+            PackageError.StaleArtifact(at, s"conflicting transitive hashes for `$tName`: $owners")
+          }
+        }
+        conflict.headOption.toLeft(())
+
+  /** Topological sort of direct dependencies based on `dependencyHashes` edges among them. */
+  private def topoOrder(byName: Map[String, InterfaceTier]): Either[PackageError, List[InterfaceTier]] =
+    final case class State(visiting: Set[String], visited: Set[String], out: List[InterfaceTier])
+    def dfs(n: String, stack: List[String], st: State): Either[PackageError, State] =
+      if st.visited(n) then Right(st)
+      else if st.visiting(n) then
+        Left(PackageError.CyclicDependency((n :: stack.takeWhile(_ != n)).reverse :+ n))
+      else
+        val iface = byName(n)
+        val deps = iface.dependencyHashes.keys.toList.sorted.filter(byName.contains)
+        val st1 = st.copy(visiting = st.visiting + n)
+        deps
+          .foldLeft[Either[PackageError, State]](Right(st1))((acc, d) => acc.flatMap(dfs(d, n :: stack, _)))
+          .map(st2 => st2.copy(visiting = st2.visiting - n, visited = st2.visited + n, out = iface :: st2.out))
+
+    byName.keys.toList.sorted
+      .foldLeft[Either[PackageError, State]](Right(State(Set.empty, Set.empty, Nil)))((acc, n) =>
+        acc.flatMap(dfs(n, Nil, _))
+      )
+      .map(_.out.reverse)
+
+  /** Materialize an `InterfaceTier` into parsed Fixed stub declarations (`isPublic = true`, no fn bodies). */
+  def materialize(iface: InterfaceTier): Either[PackageError, List[Tree]] =
+    val src = renderStubs(iface)
+    val result = Parser.parse(new SourceFile(s"<interface:${iface.name}>", src, library = true))
+    if result.hasErrors then
+      Left(
+        PackageError.InvalidArtifact(
+          Path.of(iface.name),
+          s"failed to materialize interface `${iface.name}`: ${result.diagnostics.map(_.message).mkString("; ")}"
+        )
+      )
+    else
+      result.tree match
+        case Trees.CompilationUnit(items, span) =>
+          /** Resolve imported effects in the defining package's scope. Without the use, an effect such as Console in Resource of Console would be introduced as a fresh type parameter. */
+          val imports = iface.effectImports.toList.sorted.map { (name, module) =>
+            Trees.UseDecl(module.split('.').toList :+ name, Nil, None, span)
+          }
+          Right(imports ++ items)
+        case other => Right(List(other))
+
+  private def renderStubs(iface: InterfaceTier): String =
+    val sb = new StringBuilder
+    def emit(line: String): Unit = { sb.append(line).append('\n'); () }
+
+    iface.exports.dataTypes.foreach { d =>
+      val ofPart = renderOf(d.typeParams)
+      emit(s"pub data ${d.name}$ofPart:")
+      d.variants.foreach { v =>
+        val fs = if v.fields.isEmpty then "" else s"(${v.fields.map(renderParam).mkString(", ")})"
+        emit(s"  ${v.name}$fs")
+      }
+      emitProps(emit, d.props)
+    }
+
+    iface.exports.caps.foreach { c =>
+      val ofPart = renderOf(c.typeParams)
+      val extPart = if c.extendsCaps.isEmpty then "" else s" extends ${c.extendsCaps.mkString(" + ")}"
+      val singular = if c.singular then "singular " else ""
+      val colon = if c.members.isEmpty && c.props.isEmpty then "" else ":"
+      emit(s"pub ${singular}cap ${c.name}$ofPart$extPart$colon")
+      c.members.foreach { m =>
+        val ps = m.params.map(renderParam).mkString(", ")
+        val ret = if m.returnType == "()" then "" else s" -> ${m.returnType}"
+        val fx = if m.effects.isEmpty then "" else s" with ${m.effects.mkString(" + ")}"
+        emit(s"  fn ${m.name}($ps)$ret$fx")
+      }
+      emitProps(emit, c.props)
+    }
+
+    iface.exports.effects.foreach { e =>
+      val lin = if e.linear then "linear " else ""
+      val ofPart = renderOf(e.typeParams)
+      emit(s"pub ${lin}effect ${e.name}$ofPart:")
+      e.operations.foreach { op =>
+        val ps = op.params.map(renderParam).mkString(", ")
+        val ret = if op.returnType == "()" then "" else s" -> ${op.returnType}"
+        val fx = if op.effects.isEmpty then "" else s" with ${op.effects.mkString(" + ")}"
+        emit(s"  fn ${op.name}($ps)$ret$fx")
+      }
+    }
+
+    iface.exports.typeAliases.foreach { a =>
+      emit(s"pub type ${a.name} = ${a.rhs}")
+    }
+
+    iface.exports.fns.foreach { f =>
+      val fip = f.fip match
+        case "fip"         => "fip "
+        case "fip(strict)" => "fip(strict) "
+        case _             => ""
+      val ps = f.params.map(renderParam).mkString(", ")
+      val ret = if f.returnType == "()" then "" else s" -> ${f.returnType}"
+      val fx = if f.effects.isEmpty then "" else s" with ${f.effects.mkString(" + ")}"
+      emit(s"pub ${fip}fn ${f.name}($ps)$ret$fx")
+    }
+
+    iface.exports.satisfies.foreach { s =>
+      val args = renderOf(s.capArgs)
+      emit(s"pub ${s.typeName} satisfies ${s.capName}$args")
+    }
+
+    sb.result()
+
+  private def emitProps(emit: String => Unit, props: List[TypedProp]): Unit =
+    props.foreach { p =>
+      val prefix = if p.assumed then "assume prop" else "prop"
+      emit(s"  $prefix ${p.name}: ${renderPropExpr(p.expr)}")
+    }
+
+  private def renderOf(tps: List[String]): String = tps match
+    case Nil      => ""
+    case List(tp) => s" of $tp"
+    case many     => s" of (${many.mkString(", ")})"
+
+  private def renderParam(p: ParamSpec): String =
+    s"${if p.consume then "consume " else ""}${p.name}: ${p.tpe}"
+
+  private[packages] def renderPropExpr(e: TypedPropExpr): String = e match
+    case TypedPropExpr.IntLit(v, _)       => v
+    case TypedPropExpr.BoolLit(v, _)      => v.toString
+    case TypedPropExpr.StrLit(v, _)       => fixed.util.ArtifactJson.quote(v)
+    case TypedPropExpr.UnitLit(_)         => "()"
+    case TypedPropExpr.Var(n, _)          => n
+    case TypedPropExpr.BinOp(op, l, r, _) => s"(${renderPropExpr(l)} $op ${renderPropExpr(r)})"
+    case TypedPropExpr.UnaryOp(op, o, _)  => s"($op${renderPropExpr(o)})"
+    case TypedPropExpr.If(c, t, f, _)     =>
+      s"(if ${renderPropExpr(c)} then ${renderPropExpr(t)} else ${renderPropExpr(f)})"
+    case TypedPropExpr.Call(c, as, _)       => s"$c(${as.map(renderPropExpr).mkString(", ")})"
+    case TypedPropExpr.Method(r, m, as, _)  => s"${renderPropExpr(r)}.$m(${as.map(renderPropExpr).mkString(", ")})"
+    case TypedPropExpr.Field(r, f, _)       => s"${renderPropExpr(r)}.$f"
+    case TypedPropExpr.Forall(bs, st, b, _) =>
+      val bStr = bs.map(b => s"${b.name}: ${b.tpe}").mkString(", ")
+      val stStr = st.fold("")(s => s" suchThat ${renderPropExpr(s)}")
+      s"forall ($bStr)$stStr -> ${renderPropExpr(b)}"
+    case TypedPropExpr.Implies(a, c, _) => s"(${renderPropExpr(a)} implies ${renderPropExpr(c)})"
+    case TypedPropExpr.Raw(src, _)      => src

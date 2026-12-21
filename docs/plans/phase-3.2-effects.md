@@ -32,7 +32,7 @@ Make `with` clauses mean something. After M7:
 - **Explicit row variables** (§8.1–§8.2, `EffectRow.rest`). Neither the corpus nor the stdlib
   writes one. Section 3.2 covers the higher-order case they exist for.
 - **Effect aliases** (§4.5, `E084`). No example declares one.
-- **Linear effects** (§3.5). These are non-normative until OQ-Q5 closes.
+- **Linear effects** (§3.5). Rule E3.5 requires one direct tail resume per invocation; E083 enforcement and direct-style lowering are built (item 51).
 - **Evidence passing** (§7). That is Phase 4.
 - **One coverage algorithm for match cases and handler clauses** (Rule M6.4). That is M8'. M7
   checks handler coverage per effect.
@@ -128,8 +128,11 @@ Typing `handle subject: clauses`:
    error. Today it type-checks against `!`.
 5. **Compute the handle's row (E6.6).** The outer row gains the union of:
    - `R_s` minus every entry whose symbol a clause names;
-   - each clause body's row;
-   - the `return` clause body's row.
+   - each operation-clause body's row;
+   - the explicit `return` clause body's row, or the empty row if absent (omission is the identity
+     `return(v) => v`).
+   The subject's value type contributes to the result type, not to the evaluation row: returning a
+   function with an explicit latent row does not invoke it.
 
 ### 3.5 Bodies checked
 

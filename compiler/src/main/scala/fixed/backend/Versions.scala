@@ -145,7 +145,7 @@ final class Versions(
   def run(): List[Fn] =
     val before = (results.toMap, clones.toSet)
     List(built, queued, forced, weights, removals, sharedSites, reasons).foreach(_.clear())
-    ("main" :: roots ::: typeClones.values.map(_._1).toList.distinct.sorted).foreach(ensure)
+    ("main" :: roots ::: typeClones.values.map(_._1).toList.distinct.sorted).filter(byName.contains).foreach(ensure)
     drain()
     clones.toList.foreach(build)
     drain()
@@ -345,18 +345,18 @@ final class Versions(
       s"internal: no variable $v to reuse"
     ))
 
-  /** `rhs` rewritten to call versions, and its result's ownership (an abort's payload: shared). */
+  /** `rhs` rewritten to call versions, and its result's ownership (an abort's payload, or a suppressed one: shared). */
   private def right(x: Atom.Var, rhs: Rhs, at: At): (Rhs, Own) =
     val At(live, ctx, owns) = at
     rhs match
       case Rhs.Move(a)                                  => (rhs, at.own(a))
       case Rhs.Call(f, as, false) if byName.contains(f) => call(f, as, at)(Rhs.Call(_, _, runtime = false))
       case Rhs.Catch(f, as) if byName.contains(f)       => call(f, as, at)(Rhs.Catch(_, _))
-      case Rhs.Call("fx_abort_payload", _, true)        => (rhs, Own.shared)
-      case Rhs.Call(Methods.cloneCell, _, true)         => (rhs, Own.shared)
-      case Rhs.Call(Accessors.openGet, _, true)         => (rhs, Own.shared)
-      case Rhs.Call(_, _, true) | _: Rhs.Prim           => (rhs, Own.all)
-      case Rhs.Con(tag, fs)                             =>
+      case Rhs.Call("fx_abort_payload" | "fx_suppressed_payload" | "fx_obligation_take", _, true) => (rhs, Own.shared)
+      case Rhs.Call(Methods.cloneCell, _, true)                                                   => (rhs, Own.shared)
+      case Rhs.Call(Accessors.openGet, _, true)                                                   => (rhs, Own.shared)
+      case Rhs.Call(_, _, true) | _: Rhs.Prim                                                     => (rhs, Own.all)
+      case Rhs.Con(tag, fs)                                                                       =>
         val made = construct(x, fs, at)
         table.reuses.getOrElse(current.value, Map.empty).get(x.name) match
           case Some(v) =>
@@ -521,7 +521,19 @@ object Versions:
     * a closure's code ([[Steps]]) as deep as the code. Other functions are at depth 0.
     */
   def depths(fns: List[Fn]): Map[String, Int] =
-    val loops = Seq(".fold[", ".unfold[", ".foldLeft[", ".map[")
+    val loops =
+      Seq(
+        ".fold[",
+        ".unfold[",
+        ".unfoldN[",
+        ".foldLeft[",
+        ".map[",
+        ".foldDown[",
+        ".foldUp[",
+        ".unfoldLoop[",
+        ".unfoldNLoop[",
+        ".mapLoop["
+      )
     val all = fns.flatMap(f => Core.lets(f.body).map(f.name -> _))
     def from(f: String, k: Int, seen: Set[String]): Map[String, Int] =
       val lets = all.collect { case (`f`, l) => l }
@@ -531,6 +543,8 @@ object Versions:
       lets.collect {
         case (x, Rhs.Closure(code, _, _)) if !seen(code) =>
           from(code, k + (if steps(x.name) then 1 else 0), seen + code)
+        case (_, Rhs.Call(h, _, false)) if Steps.isExplicit(h) && !seen(h) =>
+          from(h, k + (if loops.exists(f.contains) then 1 else 0), seen + h)
         case (_, Rhs.Call(g, _, false)) if Fusion.loop(g, f) && !seen(g) =>
           from(g, if g.startsWith(s"$f.") then k else k + 1, seen + g)
       }.foldLeft(Map(f -> k))(_ ++ _)
@@ -538,7 +552,8 @@ object Versions:
       case (_, (_, Rhs.Closure(code, _, _)))                    => code
       case (f, (_, Rhs.Call(g, _, false))) if Fusion.loop(g, f) => g
     }.toSet
-    val copies = closures.map(c => Steps.direct(c) -> c).toMap
-    val code = fns.map(_.name).filterNot(f => closures(f) || copies.contains(f))
+    val explicit = fns.map(_.name).filter(Steps.isExplicit).toSet
+    val copies = (closures.map(c => Steps.direct(c) -> c) ++ explicit.map(h => h -> Steps.origin(h))).toMap
+    val code = fns.map(_.name).filterNot(f => closures(f) || copies.contains(f) || explicit(f))
       .foldLeft(Map.empty[String, Int])((m, f) => m ++ from(f, 0, Set(f)))
-    code ++ copies.flatMap((d, c) => code.get(c).map(d -> _))
+    copies.flatMap((d, c) => code.get(c).map(d -> _)) ++ code

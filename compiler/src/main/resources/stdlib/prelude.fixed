@@ -1,4 +1,8 @@
 // The standard prelude, in scope in every compilation unit (spec/stdlib.md):
+// The diagnostic sinks (spec/stdlib.md §5, spec/diagnostics.md): bodies supplied by the compiler.
+fn inspect(x: T) -> T
+fn trace(message: String) -> ()
+
 // declarations, and bodies for the members the compiler does not generate.
 // `String` itself is built into the Namer: it has no variants to declare.
 
@@ -32,6 +36,11 @@ fn arithmeticOrError(body: () -> A with Arithmetic + E) -> is Result of (Arithme
 data List of A:
     Cons(head: A, tail: List of A)
     Nil
+
+cap Indexed of (Index, Value):
+    fn get(key: Index) -> is Optional of Value
+
+type Map = Indexed
 
 data Json:
     Null
@@ -95,8 +104,12 @@ cap Empty:
 cap Sized of (Part, Size is Numeric):
     fn size -> Size
 
-cap Map of (K, V):
-    fn get(key: K) -> is Optional of V
+// Only an explicit satisfaction connects size to successful zero-based lookup (Rule S4.16).
+type DenseIndex = Numeric + PartialOrd
+
+cap DenseIndexed of (A, I is DenseIndex) extends Indexed of (I, A) + Sized of (A, I):
+    prop validIndex: forall (c: Self, i: I) ->
+        0 <= i && i < c.size() implies c.get(i).fold((_) -> true, () -> false)
 
 cap Optional extends Functor + Folding:
     Self.fn some(value: Part) -> Self
@@ -325,6 +338,27 @@ fn join(parts: is Folding of String, separator: String) -> String =
 effect Fail of E:
     fn fail(error: E) -> !
 
+// Rule S3.7.a: decoding invalid bytes into text.
+effect Decode:
+    fn invalidUtf8(at: u64) -> !
+
+data DecodeError:
+    InvalidUtf8(at: u64)
+
+data Decoded of A:
+    Ok(value: A)
+    Err(error: DecodeError)
+
+fn decodeOrNone(body: () -> A with Decode + E) -> is Optional of A with E =
+    handle body():
+        Decode.invalidUtf8(_) => Optional.none
+        return(v) => Optional.some(v)
+
+fn decodeOrError(body: () -> A with Decode + E) -> is Result of (DecodeError, A) with E =
+    handle body():
+        Decode.invalidUtf8(at) => Result.err(DecodeError.InvalidUtf8(at))
+        return(v) => Result.ok(v)
+
 // Rule 7.4.h: a function whose row has `Diverge` may recurse without restriction (it may not
 // return). It has no operations, and no handler removes it.
 effect Diverge
@@ -333,6 +367,17 @@ String satisfies Show
 String satisfies Concat
 String satisfies Eq
 String satisfies Ord
+Bytes satisfies Sequencing of u8
+Bytes satisfies Eq
+Bytes satisfies Ord
+Bytes satisfies Clone
+Bytes satisfies Substitutive
+Decoded satisfies Result of (DecodeError, A):
+    Ok as ok
+    Err as err
+DecodeError satisfies Eq
+DecodeError satisfies Show
+DecodeError satisfies Clone
 List satisfies Sequencing:
     Cons as cons
     Nil as empty
@@ -537,3 +582,8 @@ Ordered satisfies PartialOrd:
 Ordered satisfies Ord:
     fn compare(other: Ordered of F) = if self.value.ieeeLt(other.value): Order.Less else: if self.value.ieeeEq(other.value): Order.Equal else: Order.Greater
 String satisfies Text
+
+singular cap AffineResource
+singular cap Resource of E extends AffineResource:
+    fn release -> () with E
+effect Cleanup of T

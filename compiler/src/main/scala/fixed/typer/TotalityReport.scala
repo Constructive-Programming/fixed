@@ -28,9 +28,18 @@ final private[typer] class TotalityReport(
 
   /** Whether `c`'s row has the prelude's `Diverge`. */
   private def diverges(c: Code): Boolean =
-    symbols(c.sig).info match
-      case Type.ArrowType(_, _, row) => row.effects.exists(e => symbols.prelude.get("Diverge").contains(e.sym))
-      case _                         => false
+    val diverge = symbols.prelude.get("Diverge")
+
+    /** A release declares `Diverge` in the row of its `Resource` satisfaction (Rule 7.4.h.1). */
+    def releaseDiverges(d: SymbolId) = Resources.ownReleaseRow(symbols, d).exists(row =>
+      Resources.rowEntries(symbols, row).exists(e => diverge.contains(e.sym))
+    )
+    Totality.releasedData(symbols, c.node) match
+      case Some(d) => releaseDiverges(d)
+      case None    =>
+        symbols(c.sig).info match
+          case Type.ArrowType(_, _, row) => row.effects.exists(e => diverge.contains(e.sym))
+          case _                         => false
 
   /** Whether a position of each function of `cycle` decreases around it (size-change termination along one line of
     * parameters): each call passes, in the callee's position, a strict sub-value of the caller's position (smaller)
@@ -80,7 +89,7 @@ final private[typer] class TotalityReport(
         val inCycle = cycle.map(_.node).toSet
         val throughSelf = cycle.exists(o => edges(o.node).exists(e => e.table && inCycle(e.to)))
         lazy val decreases = structural(cycle)
-        if cycle.forall(copied(_).isDefined) then None
+        if cycle.forall(o => copied(o).isDefined && defaultOf(o).forall(d => reaches.get(d).exists(_(d)))) then None
         else if throughSelf then Some(selfCycle(cycle, inCycle))
         else if cycle.forall(diverges) || decreases.contains(true) then None
         else if decreases.isEmpty then
@@ -99,6 +108,13 @@ final private[typer] class TotalityReport(
           val at = calls.find(_.call).getOrElse(calls.head).span
           Some(Diagnostic(Severity.Error, DiagCode.T027, at, naming(cycle, ""), Some(Shape(s, c, calls).hint)))
     }.distinct
+
+  /** The default body `c` is a copy of: a cycle of copies alone is the defaults' own, reported by them, unless a
+    * default does not reach itself, as where a copy reads its capability's parameters as its satisfaction's
+    * arguments (`T satisfies K of T`).
+    */
+  private def defaultOf(c: Code): Option[Node] =
+    codes.collectFirst { case Code(d @ Node.Default(_), _, fn, _, _) if fn eq c.fn => d }
 
   /** "`f` calls itself", or "`f` and `g` call each other", then `how`. */
   private def naming(cycle: List[Code], how: String): String =

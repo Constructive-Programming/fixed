@@ -35,7 +35,11 @@ object Consume:
         liveAfter(f.body, lentHere.map(_.name), lentHere)
       }.toSet
       val next = a.fns.map(f =>
-        f.name -> (if lending(f.name) then reads(f.name) else inLoop(f, reads(f.name).filter(i => kept((f.name, i)))))
+        f.name -> (
+          if DiagnosticRuntime.isPrinter(f.name) then reads(f.name)
+          else if lending(f.name) then reads(f.name)
+          else inLoop(f, reads(f.name).filter(i => kept((f.name, i))))
+        )
       ).toMap
       if next == lent then lent else grow(next)
     val lent = grow(a.fns.map(_.name -> Set.empty[Int]).toMap)
@@ -45,9 +49,10 @@ object Consume:
     }.toMap
     val drop =
       (f: String, as: List[Atom]) => as.zipWithIndex.filterNot((_, i) => erased.getOrElse(f, Set.empty)(i)).map(_._1)
-    val fns = a.fns.map(f =>
-      f.copy(params = drop(f.name, f.params).collect { case v: Atom.Var => v }, body = calls(f.body, drop))
-    )
+    val fns = a.fns.map { f =>
+      val params = drop(f.name, f.params).collect { case v: Atom.Var => v }
+      f.copy(params = params, body = unread(calls(f.body, drop), f.params.toSet -- params))
+    }
     (fns, borrowed)
 
   /** Whether `f` is the one body of a `fip fn`, top-level or nested, or a direct copy of a nested one's code: it
@@ -118,6 +123,21 @@ object Consume:
 
   private def kept(f: String, as: List[Atom], held: Atom.Var => Boolean): List[(String, Int)] =
     as.zipWithIndex.flatMap((a, i) => Core.countedVar(a).filter(held).map(_ => (f, i)))
+
+  /** `e` without the moves of the erased parameters `gone` that nothing reads once the calls dropped them (a
+    * slot conversion `step = x` before a call of a known closure's helper whose parameter was erased too).
+    */
+  private def unread(e: Expr, gone: Set[Atom.Var]): Expr =
+    if gone.isEmpty then e
+    else
+      e match
+        case Expr.Let(x, Rhs.Move(v: Atom.Var), body) if gone(v) =>
+          val rest = unread(body, gone + x)
+          if Core.freeVars(rest).contains(x) then Expr.Let(x, Rhs.Move(v), rest) else rest
+        case Expr.Let(x, rhs, body) => Expr.Let(x, rhs.mapBranches(unread(_, gone)), unread(body, gone))
+        case Expr.Dup(x, b)         => Expr.Dup(x, unread(b, gone))
+        case Expr.Drop(x, b)        => Expr.Drop(x, unread(b, gone))
+        case r: Expr.Ret            => r
 
   private def calls(e: Expr, drop: (String, List[Atom]) => List[Atom]): Expr =
     Core.mapLets(e) {

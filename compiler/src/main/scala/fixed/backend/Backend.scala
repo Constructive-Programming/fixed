@@ -5,7 +5,7 @@ import java.nio.file.{Files, Path, StandardCopyOption}
 import scala.sys.process.{Process, ProcessLogger}
 
 import fixed.CompilationUnit
-import fixed.core.render
+import fixed.core.{SymbolId, render}
 import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
 
 /** Versioned Core and what M10 inferred about it; `fips` are the `fip fn` instances, `candidates`
@@ -35,7 +35,11 @@ final case class Analysed(
     named: String => Option[String] = _ => None,
     unowned: Set[(String, String)] = Set.empty,
     valued: String => Option[String] = _ => None,
-    nestedNames: Map[String, String] = Map.empty
+    nestedNames: Map[String, String] = Map.empty,
+    diagnosticWitnesses: Map[String, (String, CType)] = Map.empty,
+    diagnosticNames: Map[String, String] = Map.empty,
+    diagnosticActive: Boolean = false,
+    failureKeys: Map[BigInt, String] = Map.empty
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -65,7 +69,8 @@ final case class Mode(
     frames: Boolean = true,
     fusion: Boolean = true,
     internal: Boolean = true,
-    scalar: Boolean = true
+    scalar: Boolean = true,
+    selections: Map[List[SymbolId], SymbolId] = Map.empty
 )
 
 object Mode:
@@ -91,12 +96,23 @@ object Backend:
     Deep.run {
       val declared = FipCheck.declared(unit)
       val of = (m: Mode, roots: List[String]) =>
-        analyse(unit, m.budget, m.ownership, m.fusion, m.scalar, m.steps, roots, checking = declared.nonEmpty)
+        analyse(
+          unit,
+          m.budget,
+          m.ownership,
+          m.fusion,
+          m.scalar,
+          m.steps,
+          roots = roots,
+          checking = declared.nonEmpty,
+          selections = m.selections
+        )
       of(mode, Nil).flatMap { a =>
         val roots = declared.collect { case FipCheck.Declared(f, _, false, None) if !a.fips.contains(f) => f }
-        val other = mode.copy(frames = true, internal = true) != Mode.Default
+        val other = mode.copy(frames = true, internal = true, selections = Map.empty) != Mode.Default
         val judged =
-          if roots.nonEmpty || (a.fips.nonEmpty && other) then judge(of(Mode.Default, _), roots).map(Some(_))
+          if roots.nonEmpty || (a.fips.nonEmpty && other) then
+            judge(of(Mode.Default.copy(selections = mode.selections), _), roots).map(Some(_))
           else Right(None)
         judged.flatMap { j =>
           val warnings = FipCheck.unchecked(declared, j.getOrElse(a))
@@ -125,7 +141,8 @@ object Backend:
       a: Analysed,
       frames: Boolean = true,
       internal: Boolean = true,
-      judged: Option[Analysed] = None
+      judged: Option[Analysed] = None,
+      exports: Map[String, String] = Map.empty
   ): Either[List[Diagnostic], String] =
     Deep.run {
       val j = judged.getOrElse(a)
@@ -151,7 +168,12 @@ object Backend:
                 placed.bare,
                 internal,
                 a.arithmetic,
-                unmarked
+                unmarked,
+                a.diagnosticWitnesses,
+                a.diagnosticNames,
+                a.diagnosticActive,
+                exports,
+                a.failureKeys
               ).program(counted))
             case problems => Left(problems)
         case problems => Left(problems)
@@ -195,18 +217,20 @@ object Backend:
       fusion: Boolean = true,
       scalar: Boolean = true,
       steps: Option[Int] = Some(Steps.defaultSize),
+      selections: Map[List[SymbolId], SymbolId] = Map.empty,
       roots: List[String] = Nil,
       checking: Boolean = false
   ): Either[List[Diagnostic], Analysed] = Deep.run {
-    Specialise(unit, budget, fusion, scalar, roots, checking).map { s =>
-      val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains, steps))
+    Specialise(unit, budget, fusion, scalar, roots, checking, selections).map { s =>
+      val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains, steps, Some(s.lower)))
       val render = (t: fixed.core.Type) => unit.symbols.render(t)
       val (demands, table, byKey) = Demands.analyse(lower, fns, render)
       val typeClones = lower.typeClones.toMap
       val known = (k: String) => byKey.get(k).exists(lower.known)
       val lowered = roots.filterNot(lower.unlowered.contains)
+      val versionRoots = (lowered ++ lower.diagnosticRoots).distinct
       val versions =
-        Versions(demands, table, fns, lower.fips.contains, budget, typeClones, s.spent, known, ownership, lowered)
+        Versions(demands, table, fns, lower.fips.contains, budget, typeClones, s.spent, known, ownership, versionRoots)
       val all = versions.run()
       val present = all.map(f => Steps.origin(f.name)).toSet
       val cloneNamed = typeClones.map((c, k) => k -> c)
@@ -238,7 +262,11 @@ object Backend:
         lower.bound.toMap.get,
         versions.unowned,
         lower.valued,
-        lower.nestedNames.toMap
+        lower.nestedNames.toMap,
+        lower.diagnosticWitnesses,
+        lower.diagnosticNames,
+        lower.diagnosticActive,
+        lower.failureKeys.toMap
       )
     }
   }
@@ -308,13 +336,13 @@ object Backend:
         }
 
   /** The directory a build writes beside `out`, created. */
-  private[backend] def outputDir(out: Path): Path =
+  private[fixed] def outputDir(out: Path): Path =
     val dir = Option(out.toAbsolutePath.getParent).getOrElse(Path.of("."))
     val _ = Files.createDirectories(dir)
     dir
 
   /** A command runner that appends its output and error stream to `log`. */
-  private[backend] def runner(log: StringBuilder): Seq[String] => Int =
+  private[fixed] def runner(log: StringBuilder): Seq[String] => Int =
     (cmd: Seq[String]) => Process(cmd).!(ProcessLogger(l => { val _ = log.append(l).append('\n') }))
 
   /** The `clang` a build for `target` uses: `explicit`, else the wasi-sdk clang when the target is
@@ -351,7 +379,7 @@ object Backend:
     * into the same directory must never see a torn file: one whose bytes are already right is left
     * alone, and another is written beside it and moved into place in one step.
     */
-  private[backend] def writeRuntime(dir: Path, name: String): Path =
+  private[fixed] def writeRuntime(dir: Path, name: String): Path =
     List(name, decimals).foreach { n =>
       val (target, bytes) = (dir.resolve(n), resource(n))
       if !(Files.isRegularFile(target) && java.util.Arrays.equals(Files.readAllBytes(target), bytes)) then

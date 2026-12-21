@@ -40,13 +40,13 @@ fn noisy() -> u64 with Console + Overflow =
 // add past it, so the prover sees `i + stride` in range and the step is fused (Rule 7.4.b.1,
 // condition 4).
 fn range(lo: u64, hi: u64, by: u64) -> List of u64 =
-    let stride = by * 1
-    List.unfold(lo, (i) ->
+    let stride = if by == 0: 1 else: by * 1
+    List.unfoldN(hi, lo, (i) ->
         if i >= hi:
             List.Nil
         else:
             List.Cons(i, if hi - i <= stride: hi else: i + stride)
-    )
+    , List.Nil)
 
 // The same builder where its list is folded twice: it must be built.
 fn both(n: u64) -> u64 with Overflow =

@@ -54,6 +54,37 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(codes(decls + "fn g() -> u64 with Other =\n" + handled), Nil)
     assertEquals(codes(decls + "fn g() -> u64 =\n" + handled), List(DiagCode.E080))
 
+  test("Rules E5.1 & E6.6: returning a function keeps its latent row out of the handle's row"):
+    val keep =
+      "fn keep(f: () -> u64 with Ask) -> (() -> u64 with Ask) =\n" +
+        "    handle (do:\n        Ask.ask(\"q\")\n        f):\n        Ask.ask(p) => resume(0)\n" +
+        "fn keepIdentity(f: () -> u64 with Ask) -> (() -> u64 with Ask) =\n" +
+        "    handle (do:\n        Ask.ask(\"q\")\n        f):\n        Ask.ask(p) => resume(0)\n        return(v) => v\n"
+    assertEquals(codes(ask + keep), Nil)
+    val invoked = ask + keep + "fn run(f: () -> u64 with Ask) -> u64 with Ask = keep(f)()\n"
+    assertEquals(codes(invoked), Nil)
+    val bad = ask + keep + "fn run(f: () -> u64 with Ask) -> u64 = keepIdentity(f)()\n"
+    assertEquals(
+      diags(bad).map(d => (d.code, d.span.start, d.message)),
+      List((DiagCode.E080, bad.indexOf("keepIdentity(f)()"), "effect Ask is not declared by run"))
+    )
+
+  test("Rules E5.1 & E6.6: a handle's row includes residual subject and clause effects"):
+    val decls =
+      "effect Handled:\n    fn op -> u64\n" +
+        "effect SubjectRest:\n    fn op -> u64\n" +
+        "effect OpClause:\n    fn op -> u64\n" +
+        "effect ReturnClause:\n    fn op -> u64\n"
+    def inner(row: String) =
+      decls + s"fn inner() -> u64$row =\n" +
+        "    handle (do:\n        SubjectRest.op\n        Handled.op):\n" +
+        "        Handled.op() => resume(OpClause.op)\n" +
+        "        return(_v) => ReturnClause.op\n"
+    assertEquals(codes(inner(" with SubjectRest + OpClause + ReturnClause")), Nil)
+    assertEquals(codes(inner(" with SubjectRest + OpClause")), List(DiagCode.E080))
+    assertEquals(codes(inner(" with SubjectRest + ReturnClause")), List(DiagCode.E080))
+    assertEquals(codes(inner(" with OpClause + ReturnClause")), List(DiagCode.E080))
+
   test("a handler covers every operation of each effect it names"):
     val two = "effect Two:\n    fn one -> u64\n    fn two -> u64\n"
     assertEquals(
@@ -116,3 +147,34 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
       codes(ask + "fn leak(f: () -> u64 with E) -> u64 with E = Ask.ask(\"q\")\n"),
       List(DiagCode.E080, DiagCode.W081)
     )
+
+  test(
+    "Rules S3.7.a & E5.4: Console.readLine and String.fromUtf8 require Decode; Console.readBytes does not; main may leave Decode"
+  ):
+    val readLineNoDecode = "use std.io.Console\nfn main() -> () with Console = Console.printLine(Console.readLine())\n"
+    assertEquals(codes(readLineNoDecode), List(DiagCode.E080))
+    val readLineOk =
+      "use std.io.Console\nfn main() -> () with Console + Decode = Console.printLine(Console.readLine())\n"
+    assertEquals(codes(readLineOk), Nil)
+    val readBytesOk = "use std.io.Console\nfn f() -> Bytes with Console = Console.readBytes()\n"
+    assertEquals(codes(readBytesOk), Nil)
+    val fromUtf8NoDecode = "fn f(b: Bytes) -> String = String.fromUtf8(b)\n"
+    assertEquals(codes(fromUtf8NoDecode), List(DiagCode.E080))
+    val fromUtf8Ok = "fn f(b: Bytes) -> String with Decode = String.fromUtf8(b)\n"
+    assertEquals(codes(fromUtf8Ok), Nil)
+    val handled = "use std.io.Console\nfn f() -> String with Console =\n" +
+      "    handle Console.readLine():\n        Decode.invalidUtf8(at) => at.show()\n"
+    assertEquals(codes(handled), Nil)
+    val noResume = "fn f(b: Bytes) -> String =\n    handle String.fromUtf8(b):\n" +
+      "        Decode.invalidUtf8(_) => resume(\"x\")\n"
+    assertEquals(codes(noResume), List(DiagCode.T019))
+    val decodeHandlers = "use std.io.Console\nfn g() -> () with Console =\n" +
+      "    let _a = decodeOrNone(() -> Console.readLine())\n" +
+      "    let _b = decodeOrError(() -> Console.readLine())\n    ()\n"
+    assertEquals(codes(decodeHandlers), Nil)
+    val bytesCaps =
+      "fn checkSeq(b: Bytes, c: Bytes) -> bool with Overflow =\n" +
+        "    let _n = b.length()\n    let _h = b.head()\n    let _t = b.tail()\n" +
+        "    let _e = Bytes.empty()\n    let _k = Bytes.cons(65, b)\n" +
+        "    b == c && b < c\n"
+    assertEquals(codes(bytesCaps), Nil)

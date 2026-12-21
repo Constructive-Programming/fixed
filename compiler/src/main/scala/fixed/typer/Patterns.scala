@@ -215,7 +215,12 @@ object Patterns:
       * error is not checked for coverage.
       */
     val typed = pt.orElse(result.getOrElse(Type.NeverType))
-    (if wrong then s2 else exhaustive(mixed(s2, m), m, scrutinee), typed)
+    val checked =
+      if wrong then s2
+      else
+        val ex = exhaustive(mixed(s2, m), m, scrutinee)
+        reachable(ex, m, scrutinee)
+    (checked, typed)
 
   /** The premises of a case's body for its range goals (`spec/effects.md` Rule E3.6.d): the
     * scrutinee differs from the literal of every earlier case or its guard was false, equals this case's
@@ -261,11 +266,14 @@ object Patterns:
   /** Literal `l` as written. */
   private def shown(l: Tree): String =
     l match
-      case Trees.IntLit(v, _)    => v.toString
-      case Trees.StringLit(v, _) => s"\"$v\""
-      case Trees.CharLit(v, _)   => s"'$v'"
-      case Trees.BoolLit(v, _)   => v.toString
-      case _                     => "here"
+      case Trees.IntLit(v, _)                                            => v.toString
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(v, _), _) => s"-$v"
+      case Trees.FloatLit(v, _)                                          => v.toString
+      case Trees.StringLit(v, _)                                         => s"\"$v\""
+      case Trees.CharLit(v, _)                                           => s"'$v'"
+      case Trees.BoolLit(v, _)                                           => v.toString
+      case Trees.UnitLit(_)                                              => "()"
+      case _                                                             => "here"
 
   /** Rule M6.1 by the pattern matrix (Maranget 2008) over §6.1's table (`E091`, with the cases to add): `bool`, `()`, tuples and data
     * types have finitely many constructors; any other type is covered only by `_` or a binder; a type
@@ -278,6 +286,244 @@ object Patterns:
       val paste = cases.map(c => s"$c => ...").mkString("\n")
       s.error(DiagCode.E091, m.span, s"non-exhaustive match: missing case ${w.head}", Some(paste))
     }
+
+  /** A row of the pattern matrix, with the source case it came from. */
+  final private case class Row(id: Int, pats: List[Tree])
+
+  /** Whether a value matching the query can escape the matrix; if not, the cases whose rows cover it. */
+  final private case class Coverage(useful: Boolean, support: Set[Int])
+
+  /** `W092` for unreachable `match` cases (Rule M7.1): a case is dead when its own pattern has empty intersection with
+    * the space left after the earlier cases whose guard is absent or provably always true. The pattern-matrix
+    * usefulness check tests that intersection and names the earlier case(s) covering it.
+    */
+  private def reachable(s: TyperState, m: Trees.MatchExpr, scrutinee: Type)(using Context): TyperState =
+    m.cases.zipWithIndex.foldLeft((s, List.empty[(Int, Tree)])) { case ((si, earlier), (c, i)) =>
+      val rows = earlier.map((id, p) => Row(id, List(p)))
+      val (_, cov) = useful(s, rows, List(c.pattern), List(scrutinee), m.span)
+      val warned =
+        if cov.useful then si
+        else
+          val covers = cov.support.toList.sorted.map(id => renderPattern(s, m.cases(id).pattern))
+          val names = covers match
+            case one :: Nil => s"earlier case $one"
+            case many       => s"earlier cases ${many.mkString(", ")}"
+          si.warn(
+            DiagCode.W092,
+            c.pattern.span,
+            s"unreachable match case ${renderPattern(s, c.pattern)}: subsumed by $names"
+          )
+      val effective = c.guard.isEmpty || c.guard.exists(g => guardConst(g).contains(true))
+      (warned, if effective then earlier :+ (i -> c.pattern) else earlier)
+    }._1
+
+  /** Whether a pattern is a wildcard, binder or error: it matches every value of its column. */
+  private def wild(p: Tree): Boolean = p match
+    case _: Trees.WildcardPat | _: Trees.BinderPat | _: Trees.Error => true
+    case _                                                          => false
+
+  /** The constant truth of a guard, where it has one: a literal `true`, `false`, their boolean operations, or
+    * short-circuiting on such a literal. Conservatively `None` for anything else.
+    */
+  private def guardConst(g: Tree): Option[Boolean] = g match
+    case Trees.BoolLit(v, _)                          => Some(v)
+    case Trees.UnaryOp(Trees.UnaryOperator.Not, e, _) => guardConst(e).map(!_)
+    case Trees.BinOp(Trees.BinOperator.And, l, r, _)  =>
+      guardConst(l) match
+        case Some(false) => Some(false)
+        case Some(true)  => guardConst(r)
+        case None        => Option.when(guardConst(r).contains(false))(false)
+    case Trees.BinOp(Trees.BinOperator.Or, l, r, _) =>
+      guardConst(l) match
+        case Some(true)  => Some(true)
+        case Some(false) => guardConst(r)
+        case None        => Option.when(guardConst(r).contains(true))(true)
+    case Trees.BinOp(op @ (Trees.BinOperator.Eq | Trees.BinOperator.Neq), l, r, _) =>
+      constLit(l).zip(constLit(r)).map((a, b) => if op == Trees.BinOperator.Eq then a == b else a != b)
+    case _ => None
+
+  /** A literal expression's key, for constant equality in a guard: same kind and value. */
+  private def constLit(v: Tree): Option[String] = v match
+    case Trees.UnaryOp(Trees.UnaryOperator.Neg, Trees.IntLit(x, _), _) => Some(s"int:${-x}")
+    case _                                                             => litKey(v)
+
+  /** Whether pattern `q` is useful against `rows` (Maranget 2008): some value it matches is matched by no row. When
+    * it is not, `support` names the rows that cover it. A guarded earlier case is absent from `rows` unless its guard
+    * is provably always true. Or-patterns split lazily at the column being tested, so alternatives are only expanded
+    * where they occur, and the whole query is dead only when every alternative is dead.
+    */
+  private def useful(
+      s: TyperState,
+      rows: List[Row],
+      q: List[Tree],
+      ts: List[Type],
+      at: Span
+  )(using ctx: Context): (TyperState, Coverage) =
+    if q.isEmpty then
+      (s, if rows.isEmpty then Coverage(useful = true, Set.empty) else Coverage(useful = false, Set(rows.head.id)))
+    else if ts.exists(t => definitelyEmpty(s, t)) then (s, Coverage(useful = true, Set.empty))
+    else
+      q.head match
+        case Trees.OrPat(l, r, _) =>
+          val (s1, left) = useful(s, rows, l :: q.tail, ts, at)
+          if left.useful then (s1, left)
+          else
+            val (s2, right) = useful(s1, rows, r :: q.tail, ts, at)
+            if right.useful then (s2, right)
+            else (s2, Coverage(useful = false, left.support ++ right.support))
+        case _ if rows.isEmpty => (s, Coverage(useful = true, Set.empty))
+        case qhead             =>
+          val expanded = rows.flatMap(row =>
+            row.pats match
+              case p :: rest => alternatives(p).map(a => Row(row.id, a :: rest))
+              case Nil       => List(row)
+          )
+          val heads = qhead :: expanded.map(_.pats.head)
+          val (s0, t0) = column(s, heads, ts.head, at)
+          val rest = ts.tail
+          val resolved = s0.unifier.resolve(t0)
+          if finiteType(s0, resolved) then
+            constructors(s0, t0) match
+              case Some((s1, ctors)) =>
+                if ctors.isEmpty then (s1, Coverage(useful = true, Set.empty))
+                else if wild(qhead) then
+                  val covering = expanded.find(r => r.pats.length == q.length && r.pats.forall(wild))
+                  covering match
+                    case Some(r)                                => (s1, Coverage(useful = false, Set(r.id)))
+                    case None if completeHeads(ctors, expanded) =>
+                      checkAll(s1, ctors, expanded, q.tail, rest, qhead.span, at)
+                    case None => useful(s1, defaultRows(expanded), q.tail, rest, at)
+                else
+                  ctors.find(c => c.of(qhead).isDefined) match
+                    case Some(c) =>
+                      val fields = c.of(qhead).getOrElse(List.fill(c.fields.size)(Trees.WildcardPat(qhead.span)))
+                      val spec = specialize(expanded, c)
+                      useful(s1, spec, fields ++ q.tail, c.fields ++ rest, at)
+                    case None => (s1, Coverage(useful = true, Set.empty))
+              case None => (s0, Coverage(useful = true, Set.empty))
+          else
+            resolved match
+              case Type.TypeVar(id) if !s0.unifier.numericVars(id)   => (s0, Coverage(useful = true, Set.empty))
+              case _: Type.IsBound | _: Type.CapRef | Type.NeverType => (s0, Coverage(useful = true, Set.empty))
+              case _                                                 =>
+                if wild(qhead) then useful(s0, defaultRows(expanded), q.tail, rest, at)
+                else
+                  qhead match
+                    case Trees.LiteralPat(v, _) =>
+                      litKey(v) match
+                        case Some(k) =>
+                          val spec = expanded.flatMap { row =>
+                            row.pats.head match
+                              case p if wild(p)                                      => Some(Row(row.id, row.pats.tail))
+                              case Trees.LiteralPat(v2, _) if litKey(v2).contains(k) =>
+                                Some(Row(row.id, row.pats.tail))
+                              case _ => None
+                          }
+                          useful(s0, spec, q.tail, rest, at)
+                        case None => (s0, Coverage(useful = true, Set.empty))
+                    case _ => (s0, Coverage(useful = true, Set.empty))
+
+  /** Maranget's default matrix: the rows whose first column is a wildcard, with that column dropped, keeping the
+    * remaining columns.
+    */
+  private def defaultRows(rows: List[Row]): List[Row] =
+    rows.filter(r => wild(r.pats.head)).map(r => Row(r.id, r.pats.tail))
+
+  /** Whether every constructor of `ctors` is named explicitly by the first column of `rows` (wildcards name none),
+    * so the wildcard query must branch over `ctors` rather than use the default matrix.
+    */
+  private def completeHeads(ctors: List[Ctor], rows: List[Row]): Boolean =
+    ctors.forall(c => rows.exists(r => r.pats.headOption.exists(p => !wild(p) && c.of(p).isDefined)))
+
+  /** Whether the value type `t` has no values: an empty data type, a tuple with an uninhabited element, or a data type
+    * whose every variant has an uninhabited field (recursion without a base counts as empty). Opaque types count as
+    * inhabited.
+    */
+  private def definitelyEmpty(s: TyperState, t: Type, seen: Set[SymbolId] = Set.empty): Boolean =
+    s.unifier.resolve(t) match
+      case Type.TupleType(ts)                     => ts.exists(t => definitelyEmpty(s, t, seen))
+      case Type.UnitType | Type.PrimType(_)       => false
+      case Type.TypeRef(d, _) if finiteData(s, d) =>
+        val variants = s.symbols.variantsOf(d).toList
+        variants.isEmpty || seen(d) ||
+        variants.forall(v => s.symbols.fieldsOf(v.id).exists(f => definitelyEmpty(s, f.info, seen + d)))
+      case _ => false
+
+  /** Whether a type has a complete finite constructor set: `bool`, `()`, a tuple, or a data type other than the
+    * prelude's `String` and `Bytes`, as [[constructors]] reads them.
+    */
+  private def finiteType(s: TyperState, t: Type): Boolean = t match
+    case Type.PrimType("bool") | Type.UnitType | Type.TupleType(_) => true
+    case Type.TypeRef(d, _)                                        => finiteData(s, d)
+    case _                                                         => false
+
+  /** Whether `d` is a data type whose constructors [[constructors]] enumerates (not the prelude's `String` or
+    * `Bytes`).
+    */
+  private def finiteData(s: TyperState, d: SymbolId): Boolean =
+    s.symbols(d).kind == SymKind.Data &&
+      !s.symbols.prelude.get("String").contains(d) && !s.symbols.prelude.get("Bytes").contains(d)
+
+  /** Specialize `rows` by constructor `c`: wildcard heads take its fields as wildcards, rows of `c` its field patterns,
+    * and other rows drop out.
+    */
+  private def specialize(rows: List[Row], c: Ctor): List[Row] =
+    rows.flatMap { row =>
+      row.pats match
+        case p :: rest if wild(p) => Some(Row(row.id, List.fill(c.fields.size)(Trees.WildcardPat(p.span)) ++ rest))
+        case p :: rest            => c.of(p).map(fs => Row(row.id, fs ++ rest))
+        case Nil                  => None
+    }
+
+  /** A wildcard query on a finite type: every constructor must match, or the union of the branches' covering rows
+    * covers it.
+    */
+  private def checkAll(
+      s: TyperState,
+      ctors: List[Ctor],
+      rows: List[Row],
+      tail: List[Tree],
+      rest: List[Type],
+      span: Span,
+      at: Span
+  )(using Context): (TyperState, Coverage) =
+    def branch(state: TyperState, remaining: List[Ctor], support: Set[Int]): (TyperState, Coverage) =
+      remaining match
+        case Nil            => (state, Coverage(useful = false, support))
+        case c :: restCtors =>
+          val spec = specialize(rows, c)
+          val q = List.fill(c.fields.size)(Trees.WildcardPat(span)) ++ tail
+          val (s1, cov) = useful(state, spec, q, c.fields ++ rest, at)
+          if cov.useful then (s1, cov) else branch(s1, restCtors, support ++ cov.support)
+    branch(s, ctors, Set.empty)
+
+  /** A literal pattern's key, for equality of duplicate literals in one column. */
+  private def litKey(v: Tree): Option[String] = v match
+    case Trees.IntLit(x, _)   => Some(s"int:$x")
+    case Trees.FloatLit(x, _) =>
+      val z = x.bigDecimal.stripTrailingZeros
+      Some(s"float:${if z.signum == 0 then "0" else z.toPlainString}")
+    case Trees.StringLit(x, _) => Some(s"str:$x")
+    case Trees.CharLit(x, _)   => Some(s"char:$x")
+    case Trees.BoolLit(x, _)   => Some(s"bool:$x")
+    case Trees.UnitLit(_)      => Some("unit")
+    case _                     => None
+
+  /** Pattern `p` as written, for `W092`. */
+  private def renderPattern(s: TyperState, p: Tree): String = p match
+    case Trees.WildcardPat(_)   => "_"
+    case Trees.BinderPat(n, _)  => n
+    case Trees.LiteralPat(l, _) => shown(l)
+    case Trees.TuplePat(es, _)  => if es.isEmpty then "()" else es.map(renderPattern(s, _)).mkString("(", ", ", ")")
+    case Trees.DataVariantPat(q, v, fs, _) =>
+      val head = q.fold(v)(qq => s"$qq.$v")
+      fs.fold(head)(ps => s"$head(${ps.map(renderPattern(s, _)).mkString(", ")})")
+    case Trees.StructDestructurePat(n, fs, hasRest, _) =>
+      val parts = fs.map((f, q) => s"$f: ${renderPattern(s, q)}") ++ Option.when(hasRest)("..")
+      s"$n { ${parts.mkString(", ")} }"
+    case Trees.OrPat(l, r, _) => s"${renderPattern(s, l)} | ${renderPattern(s, r)}"
+    case Trees.Error(_, _)    => "<error>"
+    case _                    => "_"
 
   /** The constructors of the scrutinee's type that no case's pattern names, with their fields as `_`, where no case is
     * `_` or a binder: one case each to add (Rule M6.4.c). None where the type has none the check can name.
@@ -361,9 +607,6 @@ object Patterns:
       case t0 :: rest =>
         val rows = matrix.flatMap(r => alternatives(r.head).map(_ :: r.tail))
         val (s0, t) = column(s, rows.map(_.head), t0, at)
-        def wild(p: Tree) = p match
-          case _: Trees.WildcardPat | _: Trees.BinderPat | _: Trees.Error => true
-          case _                                                          => false
         def default = uncovered(s0, rows.filter(r => wild(r.head)).map(_.tail), rest, at)
         constructors(s0, t) match
           case None           => uncovered(s0, rows.map(_.tail), rest, at).map("_" :: _)
@@ -393,7 +636,7 @@ object Patterns:
       case Type.PrimType("bool") => Some((s, List(true, false).map(b => Ctor(b.toString, Nil, literal(b)))))
       case Type.UnitType         => Some((s, List(Ctor("()", Nil, tuple(0)))))
       case Type.TupleType(ts)    => Some((s, List(Ctor("", ts, tuple(ts.size)))))
-      case Type.TypeRef(d, args) if s.symbols(d).kind == SymKind.Data && !s.symbols.prelude.get("String").contains(d) =>
+      case Type.TypeRef(d, args) if finiteData(s, d) =>
         val variants = s.symbols.variantsOf(d).toList
         Some(variants.foldLeft((s, List.empty[Ctor])) { case ((si, cs), v) =>
           val (si1, fields) = Members.fieldTypes(si, d, args, v.id)
@@ -457,4 +700,4 @@ object Patterns:
     val table = TyperPhase.without(s.removed)(named, named(id))
     val s1 = s.copy(symbols = table, types = s.types.resolved(fn, Resolution.NestedFn(id))).report(diags)
     val inner = ctx.bind(fn.name, id)
-    (Typer.typedFnBody(s1, id, fn)(using inner), inner)
+    (Typer.typedFnBody(s1, id, fn)(using inner.copy(receiving = None)), inner)

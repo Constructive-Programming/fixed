@@ -49,6 +49,9 @@ class FixedLexer(RegexLexer):
                     Name.Function,
                 ),
             ),
+            # Contextual modifiers: identifiers anywhere else.
+            (r"\bsingular(?=\s+cap\b)", Keyword.Declaration),
+            (r"\bconsume(?=\s+[a-z_][A-Za-z0-9_]*\s*:)", Keyword.Declaration),
             (
                 r"\b(cap|data|effect|type)(\s+)([A-Z][A-Za-z0-9_]*)",
                 bygroups(Keyword.Declaration, Whitespace, Name.Class),
@@ -118,8 +121,8 @@ class FixedLexer(RegexLexer):
             ),
             (r"\b\d[\d_]*\b", Number.Integer),
 
-            # Reserved words. 35 in v0.4.17, plus the contextual
-            # ``assume``/``strict`` handled above.
+            # Reserved words. 35 in v0.4.23, plus the contextual
+            # ``assume``/``strict``/``singular``/``consume`` handled above.
             (
                 words(
                     (

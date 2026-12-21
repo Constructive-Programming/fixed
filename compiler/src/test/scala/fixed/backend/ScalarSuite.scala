@@ -11,15 +11,16 @@ class ScalarSuite extends munit.FunSuite, EmitHarness:
   private def cells(counts: Map[String, Long]): Long = counts("allocs") + counts("frame_allocs")
 
   /** Cells, heap and frame, by default and with `--no-specialise`: `scalar_gone` its 4 strings;
-    * `scalar_kept` 13 strings and 20 records (its two `Two`s only read go), and with
-    * `--no-specialise` the `Two` passed to the baseline `fstOf`, which is no reader.
+    * `scalar_kept` 13 strings and 19 other cells. The known closure becomes a direct call. Both read-only
+    * `Two`s disappear by default. With
+    * `--no-specialise` the `Two` passed to the baseline `fstOf` stays.
     */
-  private val built = Map("scalar_gone" -> (4L, 4L), "scalar_kept" -> (13L + 20, 13L + 20 + 1))
+  private val built = Map("scalar_gone" -> (4L, 4L), "scalar_kept" -> (13L + 19, 13L + 19 + 1))
 
   /** Cells with the pass off: `scalar_kept` its two `Two`s more; `scalar_gone` 8 records a step
     * of its 1,000, `label`'s `Tag`, the matched `Rect` and the 100 `Box3`s of its `map`.
     */
-  private val without = Map("scalar_gone" -> (4L + 1000 * 8 + 2 + 100), "scalar_kept" -> (13L + 20 + 2))
+  private val without = Map("scalar_gone" -> (4L + 1000 * 8 + 2 + 100), "scalar_kept" -> (13L + 19 + 2))
 
   built.foreach { case (name, (default, plain)) =>
     test(s"$name: the records only read are not built, the others are (Rule MM3.4)"):

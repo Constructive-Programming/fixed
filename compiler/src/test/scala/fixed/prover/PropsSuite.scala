@@ -33,6 +33,29 @@ class PropsSuite extends munit.FunSuite:
     case _: Result.Proved => true
     case _                => false
 
+  test("DenseIndexed.validIndex is per satisfaction, including through extends, and can stay open"):
+    val code =
+      """|cap Positions extends DenseIndexed of (u64, u64)
+         |data One:
+         |    One(value: u64)
+         |One satisfies Positions:
+         |    fn size = 1
+         |    fn get(key: u64) = if key == 0: Optional.some(self.value) else: Optional.none
+         |""".stripMargin
+    val unit = compileCode(code)
+    assertEquals(unit.diagnostics, Nil)
+    assertEquals(unit.props.map(p => p.name -> p.status), List("One.DenseIndexed.validIndex" -> PropStatus.Open))
+    val trusted = compileCode(code + "    assume prop validIndex\n")
+    assertEquals(trusted.props.map(_.status), List(PropStatus.Assumed))
+    val sparse = code.replace("One satisfies Positions:", "One satisfies Sized of (u64, u64):")
+      .replace("    fn get", "One satisfies Map of (u64, u64):\n    fn get").replace("key == 0", "key == 35")
+    val valid = compileCode(sparse)
+    assertEquals(valid.diagnostics, Nil)
+    assertEquals(valid.props, Nil)
+    val invalid =
+      compileCode(sparse + "fn need(_x: is DenseIndexed of (u64, u64)) -> () = ()\nfn f() -> () = need(One.One(7))\n")
+    assert(invalid.diagnostics.exists(_.code == DiagCode.T010))
+
   test("a prop in the fragment is proved, refuted with E102 and its counterexample, or left open by the budget"):
     val fits = "prop fits: forall (x: u8) suchThat x <= 150 -> x + 100 <= 255"
     val r = results(fits, "prop tooMuch: forall (x: u8) suchThat x <= 140 -> x + 100 < 240")

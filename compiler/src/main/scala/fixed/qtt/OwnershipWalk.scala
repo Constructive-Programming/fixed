@@ -1,0 +1,584 @@
+package fixed.qtt
+
+import scala.collection.mutable
+
+import fixed.ast.{Tree, Trees}
+import fixed.core.{SymbolId, render}
+import fixed.typer.{Members, Resolution}
+import fixed.util.DiagCode
+
+/** One function body's walk: its expressions and calls, and the contract read off its final state. `captured` holds
+  * the outer binders a local function sees.
+  */
+final private[qtt] class Walk(
+    round: Round,
+    decl: Trees.FnLike,
+    owner: SymbolId,
+    inPrelude: Boolean,
+    captured: Map[String, Bound],
+    outer: Option[Walk],
+    startDepth: Int
+) extends WalkMoves(round, decl, owner, inPrelude, outer, startDepth):
+  import fixed.core.{EffectBound, SymKind, Type}
+
+  /** The summary of a function body: walk, then read each parameter's mode off its final state. A disposing
+    * parameter still live at the end is cleaned on exit; a borrowed one never is. A borrowed parameter is the
+    * caller's to clean; a duplicating one carries no obligation.
+    */
+  def fn(): FnSummary =
+    val ps = decl.params
+    val pts = paramTypes(ps.size, arrow)
+    val pbs = ps.zip(pts).map((p, t) => t.filter(types.tracked).map(Binder(p, p.name, _, depth)))
+    val env0: Env = ps.zip(pbs).map((p, b) => p.name -> b.fold(Bound.Plain)(Bound.Var(_))).toMap
+    pbs.flatten.foreach(b => bind(b, Map.empty))
+    val env = captured ++ env0
+    decl.body.foreach(body => expr(body, Pos.Escape, env))
+    pbs.flatten.foreach(settle(_, decl.span))
+    val params = ps.zip(pbs).zipWithIndex.map { case ((p, b), i) =>
+      val consume = p.binding.isConsume
+      val mode = b match
+        case None                       => if consume then ParamMode.Dispose else ParamMode.Borrow
+        case Some(x) if dup(x.tree)     => ParamMode.Duplicate
+        case Some(x) if live(x.tree)    => if consume then ParamMode.Dispose else ParamMode.Borrow
+        case Some(x) if partial(x.tree) => ParamMode.Dispose
+        case Some(_)                    => ParamMode.Transfer
+      ParamSummary(i, p.name, consume, mode)
+    }
+    pbs.zip(params).foreach { (b, s) =>
+      b.filter(x => live(x.tree) && s.mode == ParamMode.Dispose).foreach(x => exitItem(decl, x, decl.span))
+    }
+    exposures(pbs.zip(params).collect {
+      case (Some(x), s) if s.mode == ParamMode.Borrow || s.mode == ParamMode.Duplicate => x.tree
+    }.toSet)
+    if decl.body.isEmpty then bodyless(params) else finish(params)
+
+  /** A function without a body (an imported stub): its written `consume` flags and row, or the package contract. */
+  private def bodyless(params: List[ParamSummary]): FnSummary =
+    val pkg = symbols.packageOf.get(owner.toInt)
+    val contract = pkg.flatMap(k => analysis.imports.get((k, decl.name)))
+    val ps = contract.fold(params) { c =>
+      params.map(p => c.modes.find(_._1 == p.name).fold(p)((_, m, a) => p.copy(mode = m, affineOnly = a)))
+    }
+    val extra = contract.toList.flatMap(_.cleanupTypeParams.flatMap(n => tparams.find(symbols(_).name == n)))
+    val cleanup = (writtenCleanup ++ extra).toList
+    FnSummary(
+      decl.name,
+      ps,
+      arrow.exists(a => types.tracked(a.rhs)),
+      tparams.filter(cleanup.contains),
+      Nil,
+      contract.toList.flatMap(ImportedContract.projected(symbols, tparams, _)),
+      (for k <- pkg; c <- contract yield ImportedContract.suppressed(symbols, k, tparams, c)).getOrElse(Nil)
+    )
+
+  private def finish(params: List[ParamSummary]): FnSummary =
+    val mine = (cleanupParams ++ writtenCleanup).toSet
+    outer.foreach(o => cleanupParams.filterNot(tparams.contains).foreach(o.needParam))
+    FnSummary(
+      decl.name,
+      params,
+      arrow.exists(a => types.tracked(a.rhs)),
+      tparams.filter(mine),
+      cleanupFx.toList,
+      projected.toList,
+      hidden.toList
+    )
+
+  /** `release` of data type `data`: `self` is owned and must be discharged; its own release never runs again, so
+    * what it still holds is the body's to discharge.
+    */
+  def release(data: SymbolId): FnSummary =
+    val args = symbols.typeParamsOf(data).map(Type.TypeRef(_, Nil))
+    val self = Binder(decl, "self", Type.TypeRef(data, args), 0)
+    val env = bind(self, Map.empty)
+    decl.body.foreach(body => expr(body, Pos.Escape, env))
+    if settle(self, decl.span) then
+      types.fieldsCleanup(data, args) match
+        case TypeCleanup.NoCleanup => ()
+        case _                     =>
+          report(
+            DiagCode.E072,
+            decl.span,
+            s"`release` of `${symbols(data).name}` leaves owned fields of `self` undischarged; move each to its terminal operation"
+          )
+    exposures(Set(self.tree))
+    finish(Nil)
+
+  /** A value in a taking position hands its obligation on (the backend protects it until the receiver has it). */
+  private def expr(t: Tree, pos: Pos, env: Env): Unit =
+    if pos != Pos.Borrow && typeOf(t).exists(types.tracked) then { val _ = round.transfers.put(t, t) }
+    t match
+      case i @ Trees.Ident(n, _) =>
+        env.get(n) match
+          case Some(Bound.Var(b))        => use(b, pos, i)
+          case Some(Bound.LocalFn(d, s)) => localSummary(d).foreach(fnValue(s, _, i))
+          case Some(Bound.Plain)         => ()
+          case Some(Bound.Entry(_))      => ()
+          case Some(Bound.Borrowed(b))   => if pos != Pos.Borrow then borrowedUse(b, i)
+          case None                      =>
+            scope.get(n).filter(s => symbols(s).kind == SymKind.Fn).foreach { s =>
+              round.summaryOf(s).orElse(stub(s)).foreach(fnValue(Some(s), _, i))
+            }
+      case Trees.Ascribed(e, _, _)  => expr(e, pos, env)
+      case Trees.Block(stmts, _)    => block(t, stmts, pos, env)
+      case Trees.DoExpr(stmts, _)   => block(t, stmts, pos, env)
+      case Trees.IfExpr(c, a, b, _) =>
+        expr(c, Pos.Borrow, env)
+        alternatives(List(a, b).map(branch => (branch, () => expr(branch, pos, env))))
+      case m: Trees.MatchExpr                      => matchExpr(m, pos, env)
+      case h: Trees.HandleExpr                     => handle(h, pos, env)
+      case l: Trees.LambdaExpr                     => lambda(l, pos, env)
+      case Trees.Apply(f, args, _)                 => applied(t, f, args, pos, env)
+      case Trees.Pipe(l, Trees.Apply(f, as, _), _) => applied(t, f, l :: as, pos, env)
+      case Trees.Pipe(l, f, _)                     => applied(t, f, List(l), pos, env)
+      case m: Trees.MethodCall                     => methodCall(m, pos, env)
+      case s: Trees.StaticCall                     =>
+        unit.qualified(s) match
+          case Some(m) => methodCall(m, pos, env)
+          case None    => staticCall(s, env); temp(t, pos)
+      case Trees.TupleExpr(es, _)                 => built(t, es, pos, env)
+      case Trees.ListExpr(es, _)                  => built(t, es, pos, env)
+      case Trees.StructLit(_, fs, _)              => built(t, fs.map(_._2), pos, env)
+      case Trees.Resume(v, _)                     => v.foreach(expr(_, Pos.Move, env))
+      case Trees.BinOp(_, l, r, _)                => expr(l, Pos.Borrow, env); expr(r, Pos.Borrow, env)
+      case Trees.UnaryOp(_, a, _)                 => expr(a, Pos.Borrow, env)
+      case _: Trees.ForallExpr | _: Trees.Implies => ()
+      case f: Trees.FnDecl                        => localFn(f, env)
+      case other                                  => Trees.children(other).foreach(expr(_, Pos.Borrow, env))
+
+  /** A call `t` of `f` with `args`, in position `pos`. */
+  private def applied(t: Tree, f: Tree, args: List[Tree], pos: Pos, env: Env): Unit =
+    call(t, f, args, env)
+    delivers(t, args)
+    temp(t, pos)
+
+  /** A built value `t` with elements `es`; elements of a value built in an escaping position escape too. */
+  private def built(t: Tree, es: List[Tree], pos: Pos, env: Env): Unit =
+    es.foreach(expr(_, if pos == Pos.Escape then Pos.Escape else Pos.Move, env))
+    temp(t, pos)
+
+  /** A block: statements in order, the last in `pos`; the others dropped. Live `let`s are cleaned at its end. */
+  private def block(scopeTree: Tree, stmts: List[Tree], pos: Pos, env0: Env): Unit =
+    val introduced = mutable.ArrayBuffer.empty[Binder]
+    stmts.zipWithIndex.foldLeft(env0) { case (env, (s, i)) =>
+      s match
+        case Trees.LetExpr(p, init, _) => provenance(p, init, env).getOrElse(let(s, p, init, env, introduced))
+        case Trees.DoBind(p, e, _)     =>
+          expr(e, Pos.Move, env)
+          patternBinders(p, typeOf(p)).foldLeft(env)((inner, b) => inner + (nameOf(b._1) -> Bound.Plain))
+        case f: Trees.FnDecl =>
+          val sym = unit.resolutionOf(f).collect { case Resolution.NestedFn(id) => id }
+          val inner = env + (f.name -> Bound.LocalFn(f, sym))
+          localFn(f, inner)
+          inner
+        case e if i == stmts.size - 1 => expr(e, pos, env); env
+        case e                        => dropped(s, e, env); env
+    }
+    closeScope(scopeTree, scopeTree.span, introduced)
+
+  /** A `let` binding `p` to `init`: its owned binders are introduced, its wildcards drop what they match. */
+  private def let(s: Tree, p: Tree, init: Tree, env: Env, introduced: mutable.ArrayBuffer[Binder]): Env =
+    val bs = patternBinders(p, typeOf(init).orElse(typeOf(p)))
+    val owned = bs.filter(b => types.tracked(b._2))
+    val mark = moveLog.size
+    val wildcard = Trees.bare(p) match
+      case _: Trees.WildcardPat => true
+      case _                    => false
+    if owned.isEmpty && wildcard then
+      expr(init, Pos.Move, env)
+      typeOf(init).filter(types.tracked).foreach(tp => discard(s, init, "", tp))
+    else
+      expr(init, if owned.nonEmpty || bs.isEmpty then Pos.Move else Pos.Borrow, env)
+      wildcards(p, typeOf(init), s)
+    val from = moveLog.drop(mark).toSet
+    bs.foldLeft(env) { case (inner, (b, tp)) =>
+      if types.tracked(tp) then
+        val x = Binder(b, nameOf(b), tp, depth)
+        origins(b) = from
+        introduced += x
+        bind(x, inner)
+      else inner + (nameOf(b) -> Bound.Plain)
+    }
+
+  /** A non-final statement `e` of a block: its owned value is dropped. */
+  private def dropped(s: Tree, e: Tree, env: Env): Unit =
+    expr(e, Pos.Move, env)
+    typeOf(e).filter(types.tracked).foreach { tp =>
+      val (binder, name) = varOf(e, env).fold((e, ""))(b => (b.tree, b.name))
+      discard(s, binder, name, tp)
+    }
+
+  /** A match case's guard and body, in an environment with its pattern bound. */
+  private def caseBody(c: Trees.MatchCase, pos: Pos, inner: Env): Unit =
+    c.guard.foreach(expr(_, Pos.Borrow, inner))
+    expr(c.body, pos, inner)
+
+  /** A match on a snapshot or on a borrowed payload binds entries or borrows; it moves nothing. */
+  private def matchExpr(m: Trees.MatchExpr, pos: Pos, env: Env): Unit =
+    if entrySource(m.scrutinee, env).isDefined || borrowSource(m.scrutinee, env) then
+      alternatives(m.cases.map { c =>
+        (c.body, () => caseBody(c, pos, provenance(c.pattern, m.scrutinee, env).getOrElse(env)))
+      })
+    else ownedMatch(m, pos, env)
+
+  private def ownedMatch(m: Trees.MatchExpr, pos: Pos, env: Env): Unit =
+    val st = typeOf(m.scrutinee)
+    val bindsOwned = m.cases.map(c => patternBinders(c.pattern, st).exists(b => types.tracked(b._2)))
+    val scrutBinder = varOf(m.scrutinee, env)
+    val tempOwned = scrutBinder.isEmpty && st.exists(types.tracked)
+    val mark = moveLog.size
+    if scrutBinder.isEmpty then expr(m.scrutinee, if bindsOwned.exists(identity) then Pos.Move else Pos.Borrow, env)
+    val from = moveLog.drop(mark).toSet ++ scrutBinder.map(_.tree)
+    alternatives(m.cases.zip(bindsOwned).map { (c, owned) =>
+      (
+        c.body,
+        () => {
+          if owned then
+            scrutBinder.foreach(b => use(b, Pos.Move, m.scrutinee))
+            wildcards(c.pattern, st, c)
+          else if tempOwned && bindsOwned.exists(identity) then
+            st.foreach(tp => branchItem(c.body, Binder(m.scrutinee, "", tp, depth)))
+          val (inner, introduced) = bindAll(patternBinders(c.pattern, st), env, Some(from))
+          caseBody(c, pos, inner)
+          closeScope(c, c.span, introduced)
+        }
+      )
+    })
+
+  /** Bind `bindings` in order over `env`: owned ones as tracked binders (whose obligations came from `from`, when
+    * given), the others as plain values.
+    */
+  private def bindAll(bindings: List[(Trees.BinderPat, Type)], env: Env, from: Option[Set[Tree]]): (Env, List[Binder]) =
+    val (inner, introduced) = bindings.foldLeft((env, List.empty[Binder])) { case ((acc, bs), (b, tp)) =>
+      if types.tracked(tp) then
+        val x = Binder(b, b.name, tp, depth)
+        val next = bind(x, acc)
+        from.foreach(origins(b) = _)
+        (next, x :: bs)
+      else (acc + (b.name -> Bound.Plain), bs)
+    }
+    (inner, introduced.reverse)
+
+  /** An explicit return pattern takes the subject even when the surrounding expression borrows the result. A failure
+    * the clauses do not catch leaves the handle with whatever was suppressed on it: those payloads are the enclosing
+    * scope's to account for, as the clause's own are when it catches (a partial, typed handler).
+    */
+  private def handle(h: Trees.HandleExpr, pos: Pos, env: Env): Unit =
+    val effects = h.operationClauses.flatMap(c => scope.get(c.effect)).toSet
+    val raised = mutable.LinkedHashMap.empty[EffectBound, Type]
+    val raising = mutable.LinkedHashSet.empty[EffectBound]
+    val entered = live.collect { case (b, true) => b }.toSet
+    within(s =>
+      s.copy(
+        handled = s.handled ++ effects,
+        frames = (effects, entered) :: s.frames,
+        collectors = raised :: s.collectors,
+        raising = raising :: s.raising
+      )
+    )(expr(h.subject, if h.returnClause.isDefined then Pos.Move else pos, env))
+    val caught = h.operationClauses.flatMap(c => unit.typing.flatMap(_.types.clauseOf(c))).collect {
+      case i if Members.abortive(symbols, i.effect, i.op) => EffectBound(i.effect, i.args.map(zonk))
+    }.toSet
+    val escaping = raising.filterNot(caught)
+    current.raising.head ++= escaping
+    if escaping.nonEmpty then raised.foreach((e, t) => note(e, t))
+    h.operationClauses.foreach { c =>
+      val abortiveOp = scope.get(c.effect).exists(e => Members.abortive(symbols, e, c.op))
+      clause(c, c.params, c.body, env, raised, abortiveOp, abortiveOp)
+    }
+    h.returnClause.foreach { r =>
+      clause(r, List(r.param), r.body, env, raised, owning = true, receiving = false)
+      temp(h, pos)
+    }
+
+  /** A clause of a handle. A caught payload and a successful subject result both transfer to the receiving clause;
+    * resumable operation parameters retain their existing borrowing rules. The payloads suppressed on the caught
+    * failure (`raised`) are a receiving clause's to release where it ends, after its body and before its own binders
+    * (Rule Q7.6.b), whether or not it reads them: their release effects are declared around the clause, and they are
+    * exposures of the owners live there, as any cleanup that may abort. Their tags and cleanups depend on the
+    * instantiation: every build mode builds a version per instance.
+    */
+  private def clause(
+      c: Tree,
+      params: List[Tree],
+      body: Tree,
+      env: Env,
+      raised: mutable.LinkedHashMap[EffectBound, Type],
+      owning: Boolean,
+      receiving: Boolean
+  ): Unit =
+    nested {
+      val bindings = params.flatMap(patternBinders(_, None))
+      val outerEnv = env -- bindings.map(_._1.name)
+      if owning then
+        params.foreach {
+          case w: Trees.WildcardPat => typeOf(w).filter(types.tracked).foreach(tp => discard(w, w, "", tp))
+          case p                    => wildcards(p, typeOf(p), c)
+        }
+      val (inner, introduced) =
+        if owning then bindAll(bindings.filter((_, tp) => types.tracked(tp)), outerEnv, None) else (outerEnv, Nil)
+      within(s => if receiving then s.copy(receiving = Some(depth)) else s)(expr(body, Pos.Move, inner))
+      if receiving && raised.nonEmpty then
+        val owed = raised.toList
+        val _ = round.suppressedAt.put(c, owed)
+        if owed.exists((_, t) => mentionsParam(t)) then round.genericReceivers += owner
+        val fails = owed.flatMap { (e, t) =>
+          val plan = types.cleanup(t)
+          require(
+            plan,
+            c.span,
+            s"a `${symbols.render(t)}` suppressed on the caught failure (`${symbols(e.sym).name} of ${e.args.map(symbols.render).mkString(", ")}`)"
+          )
+          planAborts(plan)
+        }
+        abortPoint(fails.distinct, c.span)
+        delivered(typeOf(body), c.span, fails.nonEmpty)
+      closeScope(c, c.span, introduced)
+    }
+
+  /** A closure value may be kept past the clause (a `let` keeps it as a plain value): no capture of a borrow.
+    * ponytail: rejects every capture, also of a closure only called in place; a non-escape proof would admit those.
+    *
+    * A reusable closure can read a captured parameter after its caller returns. A generic source can still be
+    * instantiated with plain data, just as for repeated moves.
+    */
+  private def lambda(l: Trees.LambdaExpr, pos: Pos, env: Env): Unit =
+    val pts = paramTypes(l.params.size, typeOf(l))
+    val row = typeOf(l) match
+      case Some(Type.ArrowType(_, _, fx)) => fx.effects.map(_.sym).toSet
+      case _                              => Set.empty[SymbolId]
+    val capturedBorrows = mutable.ArrayBuffer.empty[Binder]
+    within(s => s.copy(lambdaRow = s.lambdaRow ++ row, depth = s.depth + 1, invocation = s.depth + 1)) {
+      val (inner, ps) = bindParams(l.params.zip(pts).map((p, t) => (p, t.filter(types.tracked))), env)
+      Trees.subtrees(l.body).foreach {
+        case i @ Trees.Ident(n, _) if isBorrowed(n, env) =>
+          report(
+            DiagCode.E085,
+            i.span,
+            s"a closure that captures `$n`, a borrowed suppressed payload, may run after its clause ends"
+          )
+        case _ => ()
+      }
+      if pos == Pos.Escape then
+        Trees.subtrees(l.body).foreach {
+          case Trees.Ident(n, _) =>
+            inner.get(n).collect { case Bound.Var(b) if b.depth < depth && outer.isEmpty => b }
+              .foreach(capturedBorrows += _)
+          case _ => ()
+        }
+      expr(l.body, Pos.Escape, inner)
+      closeScope(l, l.span, ps)
+    }
+    capturedBorrows.distinct.filter(b => live.getOrElse(b.tree, false) && isParam(b.tree)).foreach { b =>
+      if concrete(b) || !markDup(b.tree) then
+        report(DiagCode.E085, l.span, s"a closure that captures borrowed `${b.name}` escapes its owner")
+    }
+    temp(l, pos)
+
+  /** Bind lambda parameters in order: tracked ones (with a type) as binders, the others as plain values. */
+  private def bindParams(params: List[(Trees.LambdaParam, Option[Type])], env: Env): (Env, List[Binder]) =
+    val (inner, bs) = params.foldLeft((env, List.empty[Binder])) {
+      case ((acc, bs), (p, Some(tp))) =>
+        val b = Binder(p, p.name, tp, depth)
+        (bind(b, acc), b :: bs)
+      case ((acc, bs), (p, None)) => (acc + (p.name -> Bound.Plain), bs)
+    }
+    (inner, bs.reverse)
+
+  private def isParam(t: Tree): Boolean = t match
+    case _: Trees.FnParam => true
+    case _                => false
+
+  /** A local function may run any number of times: it borrows outer owners. */
+  private def localFn(f: Trees.FnDecl, env: Env): Unit =
+    val sym = unit.resolutionOf(f).collect { case Resolution.NestedFn(id) => id }
+    val s = Walk(round, f, sym.getOrElse(owner), inPrelude, env, Some(this), depth + 1).fn()
+    if !localSummary(f).contains(s) then round.changedLocals += f
+    val _ = analysis.localSummaries.put(f, s)
+    val _ = round.byTree.put(f, s)
+
+  private def localSummary(d: Tree): Option[FnSummary] = Option(analysis.localSummaries.get(d))
+
+  private def calleeOf(f: Tree, env: Env): Option[(Option[SymbolId], FnSummary)] = Trees.bare(f) match
+    case i: Trees.Ident =>
+      env.get(i.name) match
+        case Some(Bound.LocalFn(d, s)) => localSummary(d).map(s -> _)
+        case Some(_)                   => None
+        case None => scope.get(i.name).flatMap(s => round.summaryOf(s).orElse(stub(s)).map(Some(s) -> _))
+    case _ => None
+
+  /** A function the unit sees without a body: its written contract, or an imported package contract. */
+  private def stub(s: SymbolId): Option[FnSummary] =
+    if symbols(s).kind != SymKind.Fn then None
+    else
+      val pkg = symbols.packageOf.get(s.toInt)
+      pkg.flatMap(k => analysis.imports.get((k, symbols(s).name)).map(k -> _)).map { (k, c) =>
+        val tps = symbols.typeParamsOf(s).toList
+        FnSummary(
+          symbols(s).name,
+          c.modes.zipWithIndex.map { case ((n, m, a), i) => ParamSummary(i, n, m == ParamMode.Dispose, m, a) },
+          returnsOwned = false,
+          tps.filter(t => c.cleanupTypeParams.contains(symbols(t).name)),
+          Nil,
+          ImportedContract.projected(symbols, tps, c),
+          ImportedContract.suppressed(symbols, k, tps, c)
+        )
+      }
+
+  /** A call: a closure or an unknown function takes its arguments. The callee runs once its arguments are in: it may
+    * abort by its row or by a cleanup it takes evidence for.
+    */
+  private def call(t: Tree, f: Tree, args: List[Tree], env: Env): Unit =
+    calleeOf(f, env) match
+      case None =>
+        expr(f, Pos.Borrow, env)
+        args.foreach(expr(_, Pos.Move, env))
+        noteUnknown()
+        abortPoint(arrowAborts(typeOf(Trees.bare(f))), t.span)
+      case Some((sym, s)) =>
+        val inst = typeOf(Trees.bare(f))
+        projectingCall(sym, s, inst, t)
+        noteCallee(sym, s, inst)
+        val instParams = paramTypes(args.size, inst)
+        args.zipWithIndex.foreach((a, i) => argument(s, s.params.lift(i), instParams.lift(i).flatten, a, env))
+        if s.cleanupTypeParams.nonEmpty then
+          val by = instantiationAt(sym, inst)
+          val ev = s.cleanupTypeParams.map { tp =>
+            val it = by.getOrElse(tp, Type.TypeRef(tp, Nil))
+            (tp, it, types.cleanup(it))
+          }
+          val _ = round.calls.put(t, ev)
+          ev.foreach((_, it, plan) => require(plan, t.span, s"`${symbols.render(it)}` in a call to `${s.name}`"))
+        val evidence = round.calls.getOrDefault(t, Nil).flatMap((_, _, plan) => planAborts(plan))
+        abortPoint((arrowAborts(inst) ++ evidence).distinct, t.span)
+
+  /** Argument `a` of a call of `s` for parameter `p`, instantiated at `instParam`. */
+  private def argument(s: FnSummary, p: Option[ParamSummary], instParam: Option[Type], a: Tree, env: Env): Unit =
+    val mode = p.fold(ParamMode.Transfer)(_.mode)
+    val at = instParam.orElse(typeOf(a))
+    val pname = p.fold("")(_.name)
+    if mode == ParamMode.Duplicate && at.exists(types.concrete) then
+      report(
+        DiagCode.E072,
+        a.span,
+        s"`${s.name}` duplicates (or partly drops) its parameter `$pname`, so it cannot take a value that carries an obligation"
+      )
+    if p.exists(_.affineOnly) && at.exists(types.mandatory) then
+      report(
+        DiagCode.E072,
+        a.span,
+        s"`${s.name}` drops `$pname` without cleanup, so it cannot take a resource that must be released"
+      )
+    val pos = mode match
+      case ParamMode.Borrow    => Pos.Borrow
+      case ParamMode.Duplicate => Pos.Dup
+      case _                   => Pos.Move
+    expr(a, pos, env)
+
+  /** A named function used as a value (`let twice = double`, an argument, a capture): the calls through it are
+    * unknown, so its contract is checked at the value's instantiation. A duplicating or affine-only parameter may not
+    * be instantiated to a type that may carry an obligation, and the `Cleanup of T` the analysis inferred, which the
+    * function's type does not show, may not be needed at all.
+    */
+  private def fnValue(sym: Option[SymbolId], s: FnSummary, at: Tree): Unit =
+    val inst = typeOf(at)
+    projectingCall(sym, s, inst, at)
+    noteCallee(sym, s, inst)
+    s.params.zip(paramTypes(s.params.size, inst)).foreach { (p, t) =>
+      t.toList.flatMap(valueMisuses(s.name, p, _)).foreach(report(DiagCode.E072, at.span, _))
+    }
+    val shown = sym.toList.flatMap(x => rowCleanups(symbols(x).info)).toSet
+    val by = instantiationAt(sym, inst)
+    s.cleanupTypeParams.filterNot(shown).foreach { tp =>
+      val it = by.getOrElse(tp, Type.TypeRef(tp, Nil))
+      if types.cleanup(it) != TypeCleanup.NoCleanup then
+        report(
+          DiagCode.E072,
+          at.span,
+          s"`${s.name}` cleans up its `${symbols(tp).name}` argument (`${symbols.render(it)}` here) without declaring it, so it cannot be used as a function value; write `with Cleanup of ${symbols(tp).name}` on `${s.name}`"
+        )
+    }
+
+  /** Why parameter `p` of function `name` cannot be instantiated at `tp` in a function value. A call through a
+    * function value hands its arguments over; a borrowing parameter would drop them uncleaned.
+    */
+  private def valueMisuses(name: String, p: ParamSummary, tp: Type): List[String] =
+    List(
+      Option.when(p.mode == ParamMode.Duplicate && types.tracked(tp))(
+        s"`$name` duplicates its parameter `${p.name}`, so it cannot be used as a function value at `${symbols.render(tp)}`, which may carry an obligation"
+      ),
+      Option.when(p.mode == ParamMode.Borrow && types.cleanup(tp) != TypeCleanup.NoCleanup)(
+        s"`$name` only borrows its parameter `${p.name}`, but a call through a function value hands it over, so a `${symbols.render(tp)}` would never be cleaned up; wrap it in a lambda that takes ownership, such as `(x) -> $name(x)`"
+      ),
+      Option.when(p.affineOnly && types.mandatory(tp))(
+        s"`$name` drops `${p.name}` without cleanup, so it cannot be used as a function value at `${symbols.render(tp)}`"
+      )
+    ).flatten
+
+  /** The type parameters `T` of the `Cleanup of T` entries a function type's row writes. */
+  private def rowCleanups(t: Type): List[SymbolId] = t match
+    case Type.ArrowType(_, _, row) =>
+      row.effects.filter(e => symbols.prelude.get("Cleanup").contains(e.sym)).flatMap(_.args).collect {
+        case Type.TypeRef(p, Nil) => p
+      }
+    case _ => Nil
+
+  private def methodCall(m: Trees.MethodCall, pos: Pos, env: Env): Unit =
+    if borrowSource(m, env) then
+      if projection(m, env) && pos != Pos.Borrow then borrowedUse("payload()", m)
+    else
+      genericProjection(m)
+      ownedMethodCall(m, pos, env)
+
+  /** A release of `self` inside `release` is rejected. An explicit release on `T is Resource of E` with an open `E`
+    * runs through `Cleanup of T` (the backend's `openRelease`): its release takes evidence a row variable cannot
+    * carry. Moving an owned field moves only that part of its owner; reading a field borrows.
+    */
+  private def ownedMethodCall(m: Trees.MethodCall, pos: Pos, env: Env): Unit =
+    val isRelease = unit.resolutionOf(m).exists {
+      case Resolution.CapMember(cap, member) =>
+        symbols.prelude.get("Resource").exists(fixed.typer.Resources.reaches(symbols, cap, _)) &&
+        symbols(member).name == "release"
+      case _ => false
+    } || (m.method == "release" && m.args.forall(_.isEmpty) && typeOf(m.receiver).exists(types.concrete))
+    val selects = isField(m)
+    if isRelease then
+      Trees.bare(m.receiver) match
+        case Trees.Ident("self", _) if decl.name == "release" && selfBound(env) && outer.isEmpty =>
+          report(DiagCode.E072, m.span, "`release` cannot release `self` again; discharge its parts instead")
+        case _ => ()
+      expr(m.receiver, Pos.Move, env)
+      typeOf(m.receiver).collect {
+        case Type.TypeRef(tp, Nil) if fixed.typer.Resources.openReleaseBound(symbols, tp) => tp
+      }.foreach(cleanupParams += _)
+    else if selects then
+      val owned = typeOf(m).exists(types.tracked)
+      val p = if owned && pos != Pos.Borrow then pos else Pos.Borrow
+      fieldPath(m, env) match
+        case Some((b, path)) => fieldUse(b, path, p, m)
+        case None            => expr(m.receiver, p, env)
+    else
+      expr(m.receiver, Pos.Borrow, env)
+      m.args.toList.flatten.foreach(expr(_, Pos.Borrow, env))
+      temp(m, pos)
+    if !selects then abortPoint(arrowAborts(unit.typing.flatMap(_.types.methodSignature(m))), m.span)
+
+  private def selfBound(env: Env): Boolean = env.get("self").exists {
+    case _: Bound.Var => true
+    case _            => false
+  }
+
+  /** An abortive operation hands its payload to the runtime and on to the catching clause (`fx_abort`): a transfer.
+    * Constructors store their arguments; other static members are abstract and take them.
+    */
+  private def staticCall(s: Trees.StaticCall, env: Env): Unit =
+    val args = s.args.getOrElse(Nil)
+    val isEffect = scope.get(s.qualifier).exists(q => symbols(q).kind == SymKind.Effect)
+    if isEffect then
+      val consumes = analysis.opConsumes.getOrElse((s.qualifier, s.method), Nil)
+      val abortive = scope.get(s.qualifier).filter(q => Members.abortive(symbols, q, s.method))
+      args.zipWithIndex.foreach((a, i) =>
+        expr(a, if abortive.isDefined || consumes.lift(i).contains(true) then Pos.Move else Pos.Borrow, env)
+      )
+      abortive.foreach(q => abortPoint(List(Some(q)), s.span))
+    else args.foreach(expr(_, Pos.Move, env))

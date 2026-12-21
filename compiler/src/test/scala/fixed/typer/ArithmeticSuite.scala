@@ -278,9 +278,9 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(checks(top + b3 + b2.replace("upto(n)", "b3(n)"), "z * 3"), (true, false), "a cycle: no premise")
     val self = "fn s(n: u64) -> List of u64 with Overflow = s(n).map((y) -> y + 1)\n"
     assertEquals(checks(self + top.replace("b3(m)", "s(m)"), "z * 3"), (true, false), "a builder that calls itself")
-    val f = "fn f(n: u64) -> List of u64 with Overflow =\n" +
+    val f = "fn f(n: u64) -> List of u64 with Overflow + Diverge =\n" +
       "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + g(i)))\n"
-    val g = "fn g(m: u64) -> u64 with Overflow = f(m).fold(0, (a, x) -> x + 1)\n"
+    val g = "fn g(m: u64) -> u64 with Overflow + Diverge = f(m).fold(0, (a, x) -> x + 1)\n"
     assertEquals(diags(f + g), Nil, "a premise taken in a cycle before the cycle is seen removes nothing")
     assertEquals(diags(g + f), Nil)
 

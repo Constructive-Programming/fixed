@@ -52,15 +52,20 @@ writes the capability at an integer type it must fit, so `Sum of u8`
 is `error[T023]` there.
 A small finite domain, at most 1 024 cases, may be decided by trying every case;
 each case is one step of the prover's budget. The statuses are written to `props.lock` beside the
-source, with the range goals of integer operations (whether an
+source as versioned JSON Lines (a header, then sorted `prop`, `goal` and `budget` records with
+separate JSON strings for the exact filename and qualified name, `dependencies` arrays and
+`reason` fields), with the range goals of integer operations (whether an
 operation stays in its type's range, so that it performs no
 `Overflow`) and the budget the compile used: `--prover-steps=N` sets
-it, else the lock's value is kept, else 100 000 steps. The compiler
-reads back every line of an unchanged file with no failed prop, so
+it, else the lock's value is kept (per exact filename), else 100 000 steps. The compiler
+reads back every record of an unchanged file with no failed prop, so
 it does not call the prover for it (a failed prop proves the file
-again, so its error is reported each time); it trusts the lock: keep it
+again, so its error is reported each time); malformed or duplicate
+records are never reused, valid older text-format records migrate on
+write, updates are serialized under a sibling `props.lock.lock` and
+written atomically. The compiler trusts the lock: keep it
 under version control and review its
-changes, since a line changed by hand to `proved` removes a check. There is no falsifier yet. Of
+changes, since a record changed by hand to `proved` removes a check. There is no falsifier yet. Of
 the refinements, only those on integer parameters of top-level
 functions are checked ([Refined integer parameters](#refined-integer-parameters)).
 

@@ -203,13 +203,13 @@ class FrameSuite extends munit.FunSuite:
         assertEquals((counts("frame_allocs"), counts("frame_bytes")), (6015L + layers, 128400L + 32 * layers), checks)
         val counted =
           Native.definitions(ir).collect { case (n, (_, f)) if f.contains("call ptr @fx_frame_alloc(") => n }
-        assert(counted.forall(_.contains("@direct#frame")), counted)
+        assert(counted.forall(n => n.contains("@explicit#frame") || n.contains("@direct#frame")), counted)
       }
 
-      /** `temps`'s 2,000,000 boxes: 32 bytes each instead of 40; by default also the `Parsed` of its
+      /** `temps`'s 2,000,000 boxes: 32 bytes each instead of 40; also the `Parsed` of its
         * one size, 16 bytes.
         */
-      val parsed = if mode == Mode.Default then 1L else 0L
+      val parsed = 1L
       val (_, temps, _) = ran("temps", mode, checks = false, dir = "bench/runtime")
       assertEquals((temps("frame_allocs"), temps("frame_bytes")), (2000000L + parsed, 64000000L + 16 * parsed))
 

@@ -15,7 +15,7 @@ Parsed satisfies Result:
     Ok as ok
     Err as err
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
-fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 data Order:
     Order(id: u64, price: f64, qty: u64, note: String)
@@ -45,6 +45,6 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
-fn main() -> () with Console =
+fn main() -> () with Console + Decode =
     let n = readSize()
     Console.printLine(upto(readSize()).fold(0.0, (acc, _) -> acc + round(n)).show())

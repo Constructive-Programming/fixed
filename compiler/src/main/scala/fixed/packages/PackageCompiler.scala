@@ -1,0 +1,162 @@
+package fixed.packages
+
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Path}
+
+import fixed.ast.{Tree, Trees}
+import fixed.backend.{Analysed, Backend, Cleanups, Mode}
+import fixed.parsing.Parser
+import fixed.prover.{PropsLock, Prover}
+import fixed.typer.Resources
+import fixed.util.{ArtifactJson, DiagCode, Diagnostic, Severity, SourceFile, Span}
+import fixed.{CompilationUnit, Compiler, Main}
+
+/** Result of a successful package compilation. */
+final case class CompiledPackage(
+    manifest: PackageManifest,
+    unit: CompilationUnit,
+    artifact: PackageArtifact,
+    warnings: List[Diagnostic],
+    effectiveBudget: Long
+)
+
+/** Multi-file package compiler (`spec/compilation_model.md` §6–§7, `spec/properties.md` Rule P7.1.a). */
+object PackageCompiler:
+
+  /** Compile the package described by `manifestPath` (file or directory containing `fixed.json`) into `outDir`. */
+  def compile(
+      manifestPath: Path,
+      outDir: Path,
+      cliProverSteps: Option[Long] = None,
+      requireProved: Boolean = false,
+      mode: Mode = Mode.Default,
+      emitLlvm: Boolean = true,
+      prover: (fixed.prover.Obligation, Long) => fixed.prover.Result = Prover.prove
+  ): Either[PackageError, CompiledPackage] =
+    for
+      manifest <- PackageCodec.readManifest(manifestPath)
+      deps <- InterfaceLoader.loadDependencies(manifest)
+      extModules <- materializeAll(deps)
+      parsed <- parseSources(manifest)
+      (primarySource, mergedTree, parseDiags, sourceHashes) = parsed
+      budget = PropsLock.budget(primarySource, cliProverSteps, manifest.proverSteps)
+      unit0 = CompilationUnit(
+        source = primarySource,
+        tree = Some(mergedTree),
+        diagnostics = parseDiags,
+        proverSteps = budget,
+        requireProved = requireProved,
+        prover = prover,
+        externalModules = extModules
+      )
+
+      /** Run phases after ParserPhase (sources are already parsed and merged). */
+      checked =
+        if unit0.hasErrors then unit0
+        else
+          val ran = PackageOwnership.withImports(deps) {
+            fixed.util.Deep.run {
+              Compiler.phases.tail.foldLeft(unit0)((u, phase) => if u.hasErrors then u else phase.run(u))
+            }
+          }
+          ran.report(
+            PackageOwnership.checkSingularSatisfactions(ran, deps) ++
+              (if ran.hasErrors then Nil else PackageOwnership.checkPortableSuppressions(ran, manifest.name))
+          )
+      recorded = PropsLock.record(checked)
+      _ <-
+        if recorded.hasErrors then
+          Left(PackageError.CompilationFailed(recorded.diagnostics, Main.exitCode(recorded.diagnostics)))
+        else Right(())
+      backendRes <- runBackend(recorded, manifest.name, mode, emitLlvm)
+      (analysed, llvmIr, backendWarnings) = backendRes
+      rawArtifact = PackageAnalysis.buildArtifact(manifest, recorded, analysed, llvmIr, deps, sourceHashes)
+      written <- PackageCodec.writePackage(outDir, rawArtifact)
+    yield CompiledPackage(manifest, recorded, written, recorded.diagnostics ++ backendWarnings, budget)
+
+  private def materializeAll(deps: List[InterfaceTier]): Either[PackageError, Map[String, List[Tree]]] =
+    deps.foldLeft[Either[PackageError, List[(String, List[Tree])]]](Right(Nil)) { (acc, dep) =>
+      for
+        prev <- acc
+        trees <- InterfaceLoader.materialize(dep)
+      yield prev :+ (dep.name -> trees)
+    }.map(entries => scala.collection.immutable.ListMap.from(entries))
+
+  private def parseSources(
+      manifest: PackageManifest
+  ): Either[PackageError, (SourceFile, Trees.CompilationUnit, List[Diagnostic], Map[String, String])] =
+    try
+      val loaded = manifest.sources.zip(manifest.sourceRelPaths).map { case (path, rel) =>
+        val content = Files.readString(path, StandardCharsets.UTF_8)
+        val sf = new SourceFile(path.toString, content, library = false, tagged = true)
+        (sf, rel, ArtifactJson.sha256(content))
+      }
+      val parsed = loaded.map { case (sf, _, _) => Parser.parse(sf) }
+      val allItems = parsed.flatMap { pr =>
+        pr.tree match
+          case Trees.CompilationUnit(items, _) => items
+          case other                           => List(other)
+      }
+      val allDiags = parsed.flatMap(_.diagnostics)
+      val sourceHashes = loaded.map { case (_, rel, h) => rel -> h }.toMap
+
+      /** Anchor `props.lock` at the package manifest path so one `props.lock` lives at the package root (Rule P7.1.b). */
+      val primary = loaded.head._1
+      val lockAnchor = new SourceFile(manifest.manifestPath.toString, primary.content, tagged = true)
+      val merged = Trees.CompilationUnit(allItems, Span.NoSpan)
+      Right((lockAnchor, merged, allDiags, sourceHashes))
+    catch
+      case e: java.io.IOException =>
+        Left(PackageError.IoError(manifest.manifestPath, Option(e.getMessage).getOrElse(e.toString)))
+
+  /** Run backend analysis (and optional LLVM IR emission) with all `pub fn`s and `main` as roots. */
+  private def runBackend(
+      unit: CompilationUnit,
+      pkg: String,
+      mode: Mode,
+      emitLlvm: Boolean
+  ): Either[PackageError, (Option[Analysed], Option[String], List[Diagnostic])] =
+    val pubFns = unit.items.collect { case f: Trees.FnDecl if f.isPublic && f.body.isDefined => f.name }
+    val hasMain =
+      unit.items.exists { case f: Trees.FnDecl if f.name == "main" && f.body.isDefined => true; case _ => false }
+    val symbols = unit.symbols
+    val releases =
+      for
+        case s: Trees.SatisfiesDecl <- unit.items if s.isPublic
+        case Trees.CapRef(cap, _, _) <- List(s.capRef)
+        id <- symbols.scopeFor(false).get(cap).toList
+        if Resources.resourceCap(symbols).exists(Resources.reaches(symbols, id, _))
+      yield Cleanups.releasePrefix + s.typeName
+    val roots = (pubFns ++ releases ++ Option.when(hasMain)("main")).distinct
+    if roots.isEmpty then Right((None, None, Nil))
+    else
+      Backend.analyse(
+        unit.copy(packageName = Some(pkg)),
+        budget = mode.budget,
+        ownership = mode.ownership,
+        fusion = mode.fusion,
+        scalar = mode.scalar,
+        steps = mode.steps,
+        roots = roots
+      ) match
+        case Left(ds) => Left(PackageError.CompilationFailed(ds, Main.exitCode(ds)))
+        case Right(a) =>
+          val missing = roots.filterNot(name => a.fns.exists(_.name == name)).map { name =>
+            Diagnostic(
+              Severity.Error,
+              DiagCode.B005,
+              Span.NoSpan,
+              s"cannot emit $pkg::$name: ${a.unlowered.getOrElse(name, "missing definition")}"
+            )
+          }
+          if emitLlvm && missing.nonEmpty then Left(PackageError.CompilationFailed(missing, Main.exitCode(missing)))
+          else if !emitLlvm then Right((Some(a), None, Nil))
+          else
+            val exports = a.fns.filter(f =>
+              releases.contains(f.name) || pubFns.contains(f.name) || pubFns.contains(f.instance)
+            ).map(f =>
+              f.name -> s"$pkg::${f.name}"
+            ).toMap
+            Backend.emit(a, mode.frames, mode.internal, exports = exports) match
+              case Right(ir) => Right((Some(a), Some(ir), Nil))
+              case Left(ds)  => Left(PackageError.CompilationFailed(ds, Main.exitCode(ds)))

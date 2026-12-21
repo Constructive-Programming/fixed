@@ -277,13 +277,17 @@ object Ranges:
       case _ if byName => EffectTables.enter(s, t.span, owner, Goal(s, ctx, None, t.span).unreachable().toList)
       case _ if !s.symbols.prelude.get("List").contains(owner) => s
       case ("Cons", Some(List(h, _)))                          => s.copy(types = s.types.withLayer(t, Elem(h, ctx)))
-      case ("unfold", Some(List(_, step: Trees.LambdaExpr)))   =>
-        val made = tails(step.body).filterNot {
-          case Trees.StaticCall(_, "Nil", None | Some(Nil), _) => true
-          case r                                               => s.typeOf(r).contains(Type.NeverType)
-        }
-        has(s, t, made match { case List(r) => s.types.layerOf(r); case _ => None })
+      case ("unfold", Some(List(_, step: Trees.LambdaExpr)))   => unfoldElements(s, t, step)
+      case ("unfoldN", Some(List(_, _, step: Trees.LambdaExpr, Trees.StaticCall(_, "Nil", None | Some(Nil), _)))) =>
+        unfoldElements(s, t, step)
       case _ => s
+
+  private def unfoldElements(s: TyperState, t: Tree, step: Trees.LambdaExpr): TyperState =
+    val made = tails(step.body).filterNot {
+      case Trees.StaticCall(_, "Nil", None | Some(Nil), _) => true
+      case r                                               => s.typeOf(r).contains(Type.NeverType)
+    }
+    has(s, t, made match { case List(r) => s.types.layerOf(r); case _ => None })
 
   /** A `fn` whose body's value has known elements is a builder: a call gives its parameters. */
   def builder(s: TyperState, id: SymbolId, body: Tree): Unit =
@@ -574,6 +578,25 @@ object Ranges:
 
   private val zeroC = Term.Const(0)
 
+  /** Whether the path at `at`, with the conditions and facts `ctx` holds, is excluded by the
+    * facts-lane props `accepted` allows (`spec/properties.md` Rules P7.8, P9.2). Used by the
+    * backend's internal may-panic analysis; the result is `false` where nothing contradicts the
+    * path or where the prover does not prove its negation.
+    */
+  def pathUnreachable(
+      unit: fixed.CompilationUnit,
+      s: TyperState,
+      ctx: Context,
+      at: Span,
+      accepted: Span => Boolean
+  ): Boolean =
+    Goal(s, ctx, None, at, accepted).unreachable().exists { ob =>
+      val result = if ob.vars.isEmpty then closed(ob.goal) else unit.prover(ob, unit.proverSteps)
+      result match
+        case _: Result.Proved => true
+        case _                => false
+    }
+
   /** A goal without a variable, evaluated. */
   private[typer] def closed(goal: Formula): Result = Obligation.evalFormula(goal, Map.empty) match
     case Some(true)  => Result.Proved(0)
@@ -581,9 +604,17 @@ object Ranges:
     case None        => Result.Open("an operation without a value", 0)
 
   /** One range goal under construction: its variables (a binding by its symbol, any other integer
-    * expression as a fresh variable of its type) and premises.
+    * expression as a fresh variable of its type) and premises. `accepted` keeps only the props a
+    * facts-lane decision may rely on (`spec/properties.md` Rule P7.8); the typer's own range goals
+    * accept every prop it recorded.
     */
-  final private class Goal(s: TyperState, ctx: Context, assumed: Option[(Int, VarType)], site: Span):
+  final private class Goal(
+      s: TyperState,
+      ctx: Context,
+      assumed: Option[(Int, VarType)],
+      site: Span,
+      accepted: Span => Boolean = _ => true
+  ):
     private val vars = scala.collection.mutable.LinkedHashMap.empty[String, VarType]
     private val hyps = scala.collection.mutable.ListBuffer.empty[Formula]
     private val opaque = Iterator.from(1)
@@ -606,7 +637,7 @@ object Ranges:
       */
     private def invariants(root: String, t: Type, suffix: String): Unit =
       if suffix.nonEmpty && invariantsOf.add(root + suffix.takeWhile(_ != '.')) then
-        val (vs, fs) = Invariants.facts(s, t, root, suffix)
+        val (vs, fs) = Invariants.facts(s, t, root, suffix, accepted)
         vars ++= vs
         hyps ++= fs
 
@@ -636,7 +667,9 @@ object Ranges:
       */
     private def premise(id: SymbolId): Unit =
       if premised.add(id -> name(id)) then
-        s.symbols.refinementsOf(id).foreach(r => Refinements.claim(s.symbols, r, Term.Var(name(id))).foreach(hyps += _))
+        s.symbols.refinementsOf(id).foreach(r =>
+          Refinements.claim(s.symbols, r, Term.Var(name(id)), accepted).foreach(hyps += _)
+        )
         s.lets.get(id).flatMap((init, scope) => term(init, scope)).foreach(v =>
           hyps += Formula.Cmp(CmpOp.Eq, Term.Var(name(id)), v)
         )

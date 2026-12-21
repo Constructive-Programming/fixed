@@ -6,10 +6,13 @@ tracked in the type, and handled with `handle` blocks
 type; there are no monad transformers.
 
 What is built: effects are declared, inferred and checked, and a
-handler of any operation type-checks. The backend compiles only
-operations that abort (they return `!`, like `Fail.fail`), as direct
-calls and checked aborts. An operation that returns to its caller
-through `resume` type-checks, but the backend rejects it.
+handler of any operation type-checks. Abortive operations (returning `!`,
+like `Fail.fail`) compile as direct calls and checked aborts. Resumable
+operations compile in direct style when the clause is a verified direct
+tail resume: declared `linear effect` clauses are checked by Rule E3.5
+(`E083`), and ordinary clauses are inferred locally where their
+implementation and evidence permit. A general resuming clause that
+cannot be verified is still rejected by the backend.
 
 ## Rows compose with `+`
 
@@ -74,18 +77,225 @@ fn main() -> () with Console =
     Console.printLine(n.show())
 ```
 
-`fixed ship` rejects it today, with exit status `99` and these errors on
-the standard error:
+This ordinary effect clause is not inferred linear because it performs
+`Console` before resuming, so `fixed ship` rejects it with `B002`
+(a handler clause that is not a verified linear tail resume). A clause
+whose body only evaluates the resume value and resumes in tail position
+is verified and lowered directly.
 
-```text
-error[B002]: `Log.log`: only abortive operations are supported
-error[B005]: `msg` as a value is not supported by the backend slice yet
-error[B005]: Resume is not supported by the backend slice yet
+Linear effects make that guarantee explicit:
+
+```fixed
+use std.io.Console
+
+linear effect Tick:
+    fn tick -> ()
+
+fn twice() -> () with Tick =
+    Tick.tick()
+    Tick.tick()
+
+fn main() -> () with Console =
+    handle twice():
+        Tick.tick() => resume(())
+    Console.printLine("done")
 ```
+
+Repeated operations are legal because each dispatch runs the clause
+with a fresh continuation result. Every path through a declared linear
+handler must end in a direct `resume(v)` after safe evaluation: no
+abortive effects (`Overflow`, `DivideByZero`, `Fail`, `Decode`), no
+`Diverge`, panics, unknown callbacks or unresolved general effects
+unless handled locally where proved to return normally. Continuation
+capture is rejected, including inside closures; the existing `E072`
+quantity errors are preserved. The checker resolves actual satisfaction
+methods, capability defaults, statics, derived fields, operators and
+invoked callback bodies, tracks recursive calls with bounded
+context-sensitive summaries (changed callbacks, nested captures,
+enclosing definitions, evidence contexts and mutual recursion) in a
+monotone fixpoint, and fails closed when it cannot prove a clause.
+Ordinary handler inference is local to the checked implementation and
+evidence rather than a global property of an operation. The backend
+lowers verified operations direct-style in every build mode,
+specializing known handler installations through helpers, callbacks and
+derived traversals to direct helpers; it allocates no
+continuation, preserves handler selection, ordering, scopes and captures,
+and leaves unknown declared evidence as an ordinary indirect evidence
+call. Resource ownership is tracked separately (item 52).
 
 Swapping a handler keeps the program: the same `work` can run under a
 handler that prints, one that collects the lines, or one that drops
 them.
+
+## Resources and cleanup rows
+
+A type that owns an external resource declares how to release it by
+satisfying the prelude's singular capability `Resource of E`, where `E`
+is the release's effect row. Several effects go in parentheses.
+
+```fixed
+use std.io.Console
+
+effect Log:
+    fn log(message: String) -> ()
+
+data Handle:
+    Handle(n: u64)
+
+Handle satisfies Resource of (Console + Log):
+    fn release =
+        Console.printLine(self.n.show())
+        Log.log("closed")
+```
+
+A singular capability has one satisfaction per type, declared beside the
+type. A capability that extends `Resource of E` passes it on: satisfying
+`cap Closeable extends Resource of Console` makes a type a resource that
+releases with `Console`, and it may not disagree with another satisfaction
+of the same type about the row or the `release` body. A `consume` parameter takes ownership, and `Cleanup of T` in a row
+stands for the effects of cleaning up a `T`:
+
+```fixed
+fn discard(consume x: T) -> () with Cleanup of T = ()
+
+fn work() -> () with Console + Log = discard(Handle.Handle(1))
+```
+
+At the call, `Cleanup of Handle` becomes `Console + Log`, and the caller
+must declare or handle them. A data type without its own `release` cleans
+up its fields, however deeply they nest: `Box of Box of Handle` needs
+`Console + Log` too. The argument of `Resource` must be an effect row: one
+effect, several in parentheses, an effect alias or `()`;
+`Handle satisfies Resource of u64` is an error.
+
+The compiler infers how each parameter treats ownership, so the row can
+be left out: `discard` above needs `Cleanup of T` even without the `with`
+clause. `fn identity(x: T) -> T = x` moves its argument on and needs no
+cleanup, a parameter that is only read is borrowed, and
+`fn duplicate(x: T) -> (T, T) = (x, x)` cannot take a `Handle`. Using a
+handle after it was released or moved is an error (Rule Q7.6).
+
+Package interfaces preserve these rules. If a library exports `discard`
+and a `Handle` whose release uses `Console + Log`, a caller must handle
+or declare both effects even when the library ships no function bodies.
+Moving one field leaves its siblings available. Discharge all owned
+parts before leaving scope, since automatic cleanup of leftover fields
+is still pending.
+
+A value still owned when its scope ends is
+released there, the last acquired first, also when an abortive effect
+such as `Fail` leaves the scope. Each release is attempted once,
+including every element of a list or field of a data value, the last
+first, even when an earlier one fails. If
+several fail, the first failure is the one handled; the later ones are
+kept with it in the order they occurred. The handler can retain a
+snapshot of those failures. Generic code cleans
+a `T` through its `Cleanup of T`, so a build with `--no-specialise`
+releases the same values in the same order. An explicit `x.release()`
+on a `T is Resource of (Console + Tag)` passes the caller's handler for
+`Tag` to the release in every build mode, and so does one on a
+`T is Resource of E` in a function `with E`: there the release runs
+through the `Cleanup of T` it infers. A capability extending `Resource of E`
+inherits this behavior. When you pass `discard` as a callback whose type
+names the release effects, its cleanup uses the handlers supplied when
+the callback runs.
+
+You can require one effect and let the caller supply the rest.
+
+```fixed
+fn closeLogged(consume x: T is Resource of (Console + E)) -> () with Console + E =
+    Console.printLine("closing")
+    x.release()
+```
+
+For a resource whose release uses only `Console`, the compiler infers
+`E = ()`. If release also uses `Fail of IOError`, the caller must handle
+or declare that failure. A resource whose release uses only `Fail of IOError`
+does not meet this bound because it lacks `Console`.
+
+Native abort protection
+currently covers function parameters, block locals, arguments, the
+binders of a `match` case, a lambda's parameters and the branch arms of
+`if` and `match`: if an argument aborts, the owned values already
+evaluated for the same call are released, and a value the callee took at
+the call is released once, by the callee. A value that is moved later,
+on every path or in one branch, is released if an abort comes first,
+before the branch or in the moving arm before the move, and only by its
+receiver after it. So a function that can fail before it passes a value
+on needs that value's cleanup effects: `fn forward(consume x: T) -> ()
+with Fail of String` infers `Cleanup of T`. Generic code can fail
+without writing `Fail`: in `fn hold(consume x: T, f: () -> () with E) ->
+T with E`, which calls `f()` and then returns `x`, the callback may fail
+while `x` is held, so `hold` infers `Cleanup of T` too, and so does a
+wrapper that calls it. A function that passes `x` on before calling the
+callback, or only reads `x`, needs none. A result is protected until
+it reaches its receiver: if a function, block, case or lambda has
+produced its value and one of its own releases then fails, that value is
+released too, once, and the first failure goes on. A scope that can fail
+therefore needs its result's cleanup effects as well, and so does generic
+code whose releases may fail: `fn keep(consume x: T, consume y: U) -> T =
+x` releases `y` after producing `x`, so it needs `Cleanup of T` as well as
+`Cleanup of U`. The order stays last acquired first when a call takes an
+older value: in `sink(check(), earlier)` with `later` acquired after
+`earlier`, a failure in `check()` releases `later`, then `earlier`, while
+a failure inside `sink` leaves `earlier` to `sink` and then releases
+`later`. A value dropped on the spot (a statement whose result is unused,
+`let _ = e`, or a `_` in a pattern) is released there; if that release
+fails, the values still held are released after it, and its failure is
+the one handled. Those include the other parts of the same pattern: in
+`let (_, h) = (H.H(1), H.H(2))`, a failing release of `H.H(1)` still
+releases `h`. A `match` guard binds its case without dropping anything;
+the case taken drops its parts once. Coverage of other exits is
+still in progress.
+
+A failure's payload is owned. `Fail.fail(H.H(9))` hands the new `H` to the
+failure, so the failing function releases nothing. The clause that catches
+it owns it: `Fail.fail(err) => Console.printLine("caught")` releases `err`
+when the clause ends, `Fail.fail(_)` releases it at once, and
+`err.release()`, `Fail.fail(err)` or returning `err` hand it on once.
+Releasing it twice is an error (Rule Q7.6.a). The function around the
+`handle` declares the release effects.
+
+A suppressed resource belongs to the receiving clause’s cleanup scope. If the body fails with handle 1 and cleanup fails with handle 2, the clause receives handle 1. On exit, the compiler releases handle 2 first, then handle 1 if the clause still owns it. Skipping `Fail.suppressed()` leaves the release order unchanged. Include the cleanup effects in the enclosing function’s row even if you ignore the list.
+
+On success, `return(h)` owns the subject result. Returning `h` passes it
+to the caller. Leaving it unused releases it at the end of the clause,
+while `return(_)` releases it before the clause body runs.
+
+The `Fail.fail` clause that receives the first failure reads the kept ones
+with `Fail.suppressed()`: a `List of SuppressedFailure` in the order they
+occurred, empty when there are none. It performs no effect, so existing
+handlers can ignore it, and it is an error outside such a clause. An entry
+names its effect instance with `effectName()`, and `payload()` gives its
+payload as a `Maybe of E`, where the expected type names `E`. The result is
+`Just` only for a failure of exactly `Fail of E`; two error types with the
+same layout stay apart:
+
+```fixed
+fn asIO(e: SuppressedFailure) -> Maybe of IOError = e.payload()
+
+fn report(db: Database, path: String) -> u64 with Console =
+    handle export(db, path):
+        Fail.fail(error: DBError) =>
+            Console.printLine("export failed: ".concat(error.message))
+            log(Fail.suppressed())      // the close failures, in close order
+            1
+        Fail.fail(error: IOError) => 2
+
+fn log(es: List of SuppressedFailure) -> () with Console =
+    match es:
+        Cons(e, rest) =>
+            match asIO(e):
+                Just(io) => Console.printLine("  also: ".concat(io.message))
+                Nothing => Console.printLine("  also: ".concat(e.effectName()))
+            log(rest)
+        Nil => ()
+```
+
+The list is an ordinary value, which the clause may keep or return. A
+nested handler's clause gets its own list, and the outer list is not
+changed. Inspect a resource directly in its receiving clause. A projection through a generic helper that cannot establish the origin of the entry gives `E085`.
+Rule Q7.6.b permits a borrow during the receiving clause. The borrow cannot escape, be released or be rethrown. If cleanup can keep producing fresh resource payloads, Rule 7.4.h.1 requires a termination proof or `Diverge`.
 
 ## Concurrency as effects
 
@@ -107,8 +317,10 @@ effect Async:
 
 A cooperative scheduler is a `handle` over `Async` whose clauses
 `resume` the tasks, and a channel is a `handle` over `send` and
-`receive` that threads a buffer. Both need `resume`, which the backend
-does not compile. `runScheduler` and `runWithChannel` in
+`receive` that threads a buffer. General resumption machinery is not
+built: only verified linear or locally inferred direct tail-resume
+clauses use direct-style lowering, so these general schedulers remain
+outside the compiled fragment. `runScheduler` and `runWithChannel` in
 `examples/08_effects_handlers.fixed` sketch them; that example still
 has type errors, one of them the open question OQ-E8 (row-polymorphic
 data, [`effects.md`](../effects.md)). The loops that drive the

@@ -203,17 +203,17 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
   test("Rule 7.4.b.1, condition 4: a step proved in range is fused, one that may overflow is not"):
     val src = header + "fn upto(n: u64) -> List of u64 =\n    List.unfold(0, (i) ->\n        if i >= n:\n" +
       "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
-      "fn doubling(n: u64) -> List of u64 with Overflow =\n    List.unfold(1, (i) ->\n        if i >= n:\n" +
+      "fn doubling(n: u64) -> List of u64 with Overflow + Diverge =\n    List.unfold(1, (i) ->\n        if i >= n:\n" +
       "            List.Nil\n        else:\n            List.Cons(i, i * 2)\n    )\n\n" +
       "fn proved(n: u64) -> u64 with Overflow = upto(n).fold(0, (a, x) -> a + x)\n\n" +
-      "fn unproved(n: u64) -> u64 with Overflow = doubling(n).fold(0, (a, x) -> a + x)\n\n" +
+      "fn unproved(n: u64) -> u64 with Overflow + Diverge = doubling(n).fold(0, (a, x) -> a + x)\n\n" +
       "fn halves(n: u64, k: u64) -> List of u64 with DivideByZero =\n    let m = n / k\n" +
       "    List.unfold(0, (i) -> if i >= m: List.Nil else: List.Cons(i, i + 1))\n\n" +
       "fn quarters(n: u64) -> List of u64 =\n    let m = n / 4\n" +
       "    List.unfold(0, (i) -> if i >= m: List.Nil else: List.Cons(i, i + 1))\n\n" +
       "fn checkedLet(n: u64) -> u64 with Arithmetic = halves(n, 4).fold(0, (a, x) -> a + x)\n\n" +
       "fn provedLet(n: u64) -> u64 with Overflow = quarters(n).fold(0, (a, x) -> a + x)\n\n" +
-      "fn main() -> () with Console + Arithmetic =\n    Console.printLine(proved(10).show())\n" +
+      "fn main() -> () with Console + Arithmetic + Diverge =\n    Console.printLine(proved(10).show())\n" +
       "    Console.printLine(unproved(100).show())\n" +
       "    Console.printLine(checkedLet(12).show())\n    Console.printLine(provedLet(12).show())\n"
 
@@ -279,47 +279,50 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
   /** The two ways a `map` function with arithmetic gets an empty row and fuses (Rule 7.4.b.1,
     * condition 4; owner's decision of 2026-11-23): the prover proves its range, or the function
     * handles the effect itself (`arithmeticOrNone`) or uses a member without it (`wrappingMul`).
-    * Fused, no list exists: the printed string, and for the handler per element the closure of its
-    * body and, with `--no-specialise`, the `Just` it returns (by default in a frame). Unfused, the
-    * list costs per element its `Cons` layer and cell, and `upto`'s closure once (`map` reuses);
+    * Fusion leaves the printed string and one `Just` per handled element (in a frame by default,
+    * on the heap with `--no-specialise`). Both modes specialize the handler callback. Unfused, the
+    * list costs one `Cons` layer and cell per element. The specialized step needs no closure and
     * by default the layer is a frame cell ([[Steps]]), so only the cell is on the heap.
     * `run`'s `n` has no bound, so `x * 3` is not proved, though each `x` is below `n`.
     */
-  test("a map function or step with arithmetic fuses where it is proved, handled or wrapping, else not"):
+  private def arithmeticFusionTests(): Unit =
     val n = 1000L
     val variants = List(
       "x % 1000 * 3" -> Map(Mode.Default -> 1L, Mode.NoSpecialise -> 1L),
       "arithmeticOrNone(() -> x * 3).fold((v) -> v, () -> 0)" ->
-        Map(Mode.Default -> (n + 1), Mode.NoSpecialise -> (2 * n + 1)),
+        Map(Mode.Default -> 1L, Mode.NoSpecialise -> (n + 1)),
       "x.wrappingMul(3)" -> Map(Mode.Default -> 1L, Mode.NoSpecialise -> 1L),
-      "x * 3" -> Map(Mode.Default -> (n + 2), Mode.NoSpecialise -> (2 * n + 2))
+      "x * 3" -> Map(Mode.Default -> (n + 1), Mode.NoSpecialise -> (2 * n + 1))
     )
     variants.zipWithIndex.foreach { case ((f, allocs), i) =>
-      val src = header + "fn upto(n: u64) -> List of u64 =\n" +
-        "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
-        s"fn run(n: u64) -> u64 with Overflow = upto(n).map((x) -> $f).fold(0, (a, x) -> a + x)\n\n" +
-        s"fn main() -> () with Console + Overflow =\n    Console.printLine(run($n).show())\n"
-      val counts = check(s"map_row_$i", src, "1498500\n")
-      val layers =
-        (m: Mode) => if (f == "x * 3" || f.startsWith("arithmeticOrNone")) && m == Mode.Default then n else 0L
-      modes.foreach(m =>
-        assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (allocs(m), layers(m)), s"$m: $f")
-      )
-
-      /** The same function as an `unfold`'s step, which fuses or not alike, at the same cost. */
-      val step = f.replace("x", "i")
-      val stepped = header + "fn count(n: u64) -> u64 with Overflow =\n    List.unfold(0, (i) -> " +
-        s"if i >= n: List.Nil else: List.Cons($step, i + 1)).fold(0, (a, x) -> a + x)\n\n" +
-        s"fn main() -> () with Console + Overflow =\n    Console.printLine(count($n).show())\n"
-      val stepCounts = check(s"step_row_$i", stepped, "1498500\n")
-      modes.foreach(m =>
-        assertEquals(
-          (stepCounts(m)("allocs"), stepCounts(m)("frame_allocs")),
-          (allocs(m), layers(m)),
-          s"$m: step $step"
+      test(s"a map function or step fuses only for proved, handled or wrapping arithmetic: $f"):
+        val src = header + "fn upto(n: u64) -> List of u64 =\n" +
+          "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+          s"fn run(n: u64) -> u64 with Overflow = upto(n).map((x) -> $f).fold(0, (a, x) -> a + x)\n\n" +
+          s"fn main() -> () with Console + Overflow =\n    Console.printLine(run($n).show())\n"
+        val counts = check(s"map_row_$i", src, "1498500\n")
+        val layers =
+          (m: Mode) => if (f == "x * 3" || f.startsWith("arithmeticOrNone")) && m == Mode.Default then n else 0L
+        modes.foreach(m =>
+          assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (allocs(m), layers(m)), s"$m: $f")
         )
-      )
+
+        /** The same function as an `unfold`'s step, which fuses or not alike, at the same cost. */
+        val step = f.replace("x", "i")
+        val stepped = header + "fn count(n: u64) -> u64 with Overflow =\n    List.unfold(0, (i) -> " +
+          s"if i >= n: List.Nil else: List.Cons($step, i + 1)).fold(0, (a, x) -> a + x)\n\n" +
+          s"fn main() -> () with Console + Overflow =\n    Console.printLine(count($n).show())\n"
+        val stepCounts = check(s"step_row_$i", stepped, "1498500\n")
+        modes.foreach(m =>
+          assertEquals(
+            (stepCounts(m)("allocs"), stepCounts(m)("frame_allocs")),
+            (allocs(m), layers(m)),
+            s"$m: step $step"
+          )
+        )
     }
+
+  arithmeticFusionTests()
 
   /** The element range as premise (`spec/effects.md` Rule E3.6.d): an element of `upto(n)` is below
     * `n`, so with `n` bounded by a guard `x * 3` is proved and the site fuses (1 allocation, the

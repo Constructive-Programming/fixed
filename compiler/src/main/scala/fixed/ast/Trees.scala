@@ -102,8 +102,8 @@ object Trees:
   enum Fip:
     case Plain, Strict
 
-  /** Top-level or block-local `fn`, with its `fip` contract if declared. */
-  final case class FnDecl(sig: FnSig, span: Span, fip: Option[Fip] = None) extends FnLike
+  /** Top-level or block-local `fn`, with its `fip` contract and visibility if declared. */
+  final case class FnDecl(sig: FnSig, span: Span, fip: Option[Fip] = None, isPublic: Boolean = false) extends FnLike
   object FnDecl extends FnLikeCompanion[FnDecl]
 
   /** A `cap` declaration. `valueParams` is the optional `(min: N, max: N)`
@@ -116,8 +116,13 @@ object Trees:
       ofParams: List[Tree],
       extendsList: List[Tree],
       body: List[Tree],
-      span: Span
+      span: Span,
+      isPublic: Boolean = false,
+      isSingular: Boolean = false
   ) extends Tree
+  object CapDecl:
+    def unapply(t: CapDecl): (String, List[FnParam], List[Tree], List[Tree], List[Tree], Span) =
+      (t.name, t.valueParams, t.ofParams, t.extendsList, t.body, t.span)
 
   /** A `data` declaration. Variants and props are stored separately —
     * the parser knows which is which at dispatch time, so the AST
@@ -128,30 +133,56 @@ object Trees:
       ofParams: List[Tree],
       variants: List[DataVariant],
       props: List[PropDecl],
-      span: Span
+      span: Span,
+      isPublic: Boolean = false
   ) extends Tree
+  object DataDecl:
+    def unapply(t: DataDecl): (String, List[Tree], List[DataVariant], List[PropDecl], Span) =
+      (t.name, t.ofParams, t.variants, t.props, t.span)
 
   final case class EffectDecl(
       isLinear: Boolean,
       name: String,
       ofParams: List[Tree],
       members: List[Tree],
-      span: Span
+      span: Span,
+      isPublic: Boolean = false
   ) extends Tree
+  object EffectDecl:
+    def unapply(t: EffectDecl): (Boolean, String, List[Tree], List[Tree], Span) =
+      (t.isLinear, t.name, t.ofParams, t.members, t.span)
 
   final case class TypeAlias(
       name: String,
       valueParams: List[FnParam],
       rhs: Tree,
-      span: Span
+      span: Span,
+      isPublic: Boolean = false
   ) extends Tree
+  object TypeAlias:
+    def unapply(t: TypeAlias): (String, List[FnParam], Tree, Span) =
+      (t.name, t.valueParams, t.rhs, t.span)
 
   final case class SatisfiesDecl(
       typeName: String,
       capRef: Tree,
       mappings: List[Tree],
-      span: Span
+      span: Span,
+      isPublic: Boolean = false
   ) extends Tree
+  object SatisfiesDecl:
+    def unapply(t: SatisfiesDecl): (String, Tree, List[Tree], Span) =
+      (t.typeName, t.capRef, t.mappings, t.span)
+
+  /** Whether top-level declaration `t` is marked `pub` (`spec/compilation_model.md` Rule CM6.2). */
+  def isPublic(t: Tree): Boolean = t match
+    case d: FnDecl        => d.isPublic
+    case d: CapDecl       => d.isPublic
+    case d: DataDecl      => d.isPublic
+    case d: EffectDecl    => d.isPublic
+    case d: TypeAlias     => d.isPublic
+    case d: SatisfiesDecl => d.isPublic
+    case _                => false
 
   /** `name : Type (= default)?` — the shape shared by parameters and fields. */
   sealed trait Binder extends Tree:
@@ -161,7 +192,7 @@ object Trees:
     def default: Option[Tree] = binding.default
 
   /** The fields every `Binder` shares. */
-  final case class Binding(name: String, typeAnn: Tree, default: Option[Tree])
+  final case class Binding(name: String, typeAnn: Tree, default: Option[Tree], isConsume: Boolean = false)
 
   /** Flat extractor over `Binding`: `case FnParam(name, typeAnn, default, span) =>`. */
   sealed abstract class BinderCompanion[T <: Binder]:
@@ -254,12 +285,15 @@ object Trees:
       span: Span
   ) extends Tree
 
+  /** `Effect.op(params) => body`. `paramTypes` holds, per parameter, the type written on it
+    * (`HandlerParam`, `spec/effects.md` Rule E6.1.a), or `None`; empty when no parameter has one. */
   final case class OperationClause(
       effect: String,
       op: String,
       params: List[Tree],
       body: Tree,
-      span: Span
+      span: Span,
+      paramTypes: List[Option[Tree]] = Nil
   ) extends Tree
 
   final case class ReturnClause(param: Tree, body: Tree, span: Span) extends Tree
@@ -369,7 +403,7 @@ object Trees:
 
   final case class Resume(value: Option[Tree], span: Span) extends Tree
 
-  final case class Unreachable(span: Span) extends Tree
+  final case class Unreachable(message: Option[StringLit], span: Span) extends Tree
 
   final case class ForallExpr(
       binders: List[FnParam],

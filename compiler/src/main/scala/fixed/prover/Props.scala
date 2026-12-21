@@ -53,13 +53,13 @@ final case class PropVerdict(
 object Props extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     val lock = PropsLock.recorded(unit)
-    val homes = Premises.homes(unit) ++ Premises.discharges(unit) ++ Premises.trusted(unit)
+    val homes = Premises.homes(unit) ++ Premises.density(unit) ++ Premises.discharges(unit) ++ Premises.trusted(unit)
     val props = homes.flatMap { h =>
       val data = h.declares.exists(PropData.isData(unit, _))
       h.props.map { p =>
         val invariant = data && fixed.typer.Invariants.ofValue(p, h.name)
         val ob = h.runtime.fold(obligation(unit, h, p, homes))(Left(_))
-        Pending(s"${h.name}.${p.name}", p, ob, h.law, invariant)
+        Pending(s"${h.name}.${p.name}", p, ob, h.law && h.requireDischarge, invariant)
       }
     }
     val keys = lockKeys(props)
@@ -357,7 +357,7 @@ object Props extends Phase:
   /** A capability with its arguments as written, without spaces (`Holder[u8]`, `Holder[(String,Box[u8])]`): where a
     * type satisfies one capability at two instantiations, its props are named apart by them (Rule P10.2).
     */
-  private def written(t: Tree): String =
+  private[prover] def written(t: Tree): String =
     def of(a: Option[Tree]) = a.fold("")(o => s"[${written(o)}]")
     t match
       case r: Trees.NamedRef           => r.name + of(r.ofArg)

@@ -15,7 +15,7 @@ Parsed satisfies Result:
     Ok as ok
     Err as err
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
-fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 fn upto(n: u64) -> List of u64 =
     List.unfold(0, (i) ->
@@ -46,6 +46,6 @@ fn attempt(n: u64, start: u64) -> u64 with Overflow =
         Fail.fail(s) => s.at
         return(v) => v
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Decode + Overflow =
     let n = readSize()
     Console.printLine(upto(readSize()).fold(0, (acc, i) -> acc + attempt(n, i)).show())

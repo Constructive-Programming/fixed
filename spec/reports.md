@@ -2,7 +2,7 @@
 
 **Status:** Draft v0.2.28
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-12-16
+**Last revised:** 2026-12-18
 
 **Changes from v0.2.27, twenty-second part.** Rule RP5.5, classes 8 and 9 (owner's decision of 2026-12-16, "point 3: A"; the coordinator's queue, item 55): the compiler's `T018` and `T020` are renumbered `E093` and `E091`, the specs' numbers, and retired; no error is numbered differently by the compiler and the specs any more, so the sentence that said so is gone.
 
@@ -90,7 +90,7 @@ This document specifies coverage (§3), cardinality (§4), and the tool interfac
 
 - `spec/properties.md` — §7 (verification, statuses), Rule P7.3 (finite enumeration), Rule P7.8 (lanes), Rule P7.9 (measurement and PGO), §8 (the falsifier and its generators), Rule P9.2 (`unreachable` discharge).
 - `spec/compilation_model.md` — clones (§5), the interface tier (Rule CM7.1), choice points (Rule CM8.1), usage summaries (Rule CM8.3), selection at link (Rule CM8.4), the lock file (Rule CM8.5), the profile file (Rule CM8.6).
-- `spec/cost.md` — Rule CT8.2 (the score is usage × cost).
+- `spec/cost.md` — Rule CT8.2 (measured objectives and static fallback).
 - `spec/pattern_matching.md` — §6 (exhaustiveness).
 - `spec/type_system.md` — §6.4 (refinement capabilities), §6.5 (representation selection), Rule 6.5.5 (disambiguation).
 - Implementation plan, Phase 6 (profile data).
@@ -298,6 +298,8 @@ Layout does not use the count. A type with more than one variant has a one-byte 
 
 ## 5. The tool interface
 
+**Implementation status.** This section and Rule RP4.4 describe the target interface. See [available commands and reports](../README.md#available-commands-and-reports) for the current CLI, including supported output formats and the distinction between `props.lock` and the application lock.
+
 ### 5.1 Tools read; they do not plug in (Rule RP5.1)
 
 The compiler has no plugin interface. An external tool reads:
@@ -317,14 +319,15 @@ A way for a library to add a checked discipline to the type system (a third grad
 
 ### 5.3 The lock file and the profile file (Rule RP5.3)
 
-Two files besides the sources are inputs of an application build:
+An application build reads the following selection inputs when supplied.
 
-- The **lock file** (`spec/compilation_model.md` Rule CM8.5) holds, per choice point bound at link, the satisfaction chosen, its score, and any pin the user wrote. It records no satisfaction site: every site is resolved at package compile (`spec/type_system.md` Rule 8.4.b). It is checked in.
+- The **lock file** (`spec/compilation_model.md` Rule CM8.5) holds, per choice point bound at link, the satisfaction chosen, its score, objective identity, measured or fallback mode and fallback reason, and any pin the user wrote. It records no satisfaction site: every site is resolved at package compile (`spec/type_system.md` Rule 8.4.b). It is checked in.
 - The **profile file** (Rule CM8.6), one per target, holds the measurements of `spec/properties.md` Rule P7.9: the supply side (`fixed bench`: cost of one call per capability method, satisfaction, size class and target; machine facts) and the demand side (PGO / `fixed bench` / `fixed test`: region, request and usage counters). Each record carries its source (`production`, `bench`, or `test`) and its target label.
+- The **cost function** and its configuration (Rule CT8.2.a) are explicit linker inputs when the application overrides the default target CPU cycle objective.
 
-A build **reads** these files; it never measures. Measurement is a separate step (`fixed bench`, `fixed test`, or a production run of an instrumented binary) that writes the profile file. A build is therefore a function of its sources, its dependencies, the lock file and the profile file: two machines with the same four inputs make the same choices and the same clones. A profile whose target label differs from the build's target is ignored, and the build uses static data (`spec/cost.md` Rule CT8.2). Continuous integration builds from the checked-in lock file and does not re-measure.
+Measurement happens separately in `fixed bench`, `fixed test` or an instrumented production run. Builds and continuous integration never re-measure. For a fixed toolchain and target, identical sources, dependencies, lock file, profile and cost function configuration (including function contents) give the same choices and clones. Ignore a profile for a different target. Without a matching profile use static demand weights and any compatible reference measurements under Rule CT8.2.
 
-The link step writes the lock file. A choice that changes is a diff in it, and a pin in it is how a user overrides the selector (`spec/type_system.md` Rule 6.5.5). Whether the profile file is checked in is the project's decision; a build without it is reproducible from the other three inputs, with static weights.
+The link step writes the lock file. A choice or objective change appears in its diff. A viable user pin takes precedence under Rule 6.5.5. Checking in the profile is optional.
 
 Tools read both files as they read the reports. A tool that rewrites the lock file (to pin a choice) changes a build input, as editing a source does; it does not plug into the compiler (Rule RP5.1).
 
@@ -333,8 +336,9 @@ Tools read both files as they read the reports. A tool that rewrites the lock fi
 `fixed link --explain-selection` (and the same flag on `fixed compile` and `fixed ship` of an application) prints, and with `--format json` emits, per choice point bound at link:
 
 - the choice point: its declaration, the bound set and the usage vector the link step summed (Rule CM8.3), with the source of each usage number (production profile, benchmark/test run, or static weight);
-- each candidate satisfaction: viable or not, and for a non-viable one the cost prop it failed (`spec/cost.md` Rule CT8.1); for a viable one its score and, per used method, the cost of one call, each marked **measured** (with the profile's target label) or **static** (from the bound-class table), and the satisfier's own cost claims beside the capability's contract (`spec/cost.md` Rule CT6.1);
-- the chosen satisfaction and the **disambiguation rule that decided** (`spec/type_system.md` Rule 6.5.5): a pin, the choice recorded in the lock file within `ε`, the highest score, the capability's own package, or declaration order;
+- the objective identity and output unit, the scoring mode for the whole choice point and the reason for any static fallback,
+- each candidate's viability, any failed contract, and its own cost claims alongside the capability's requirements (Rule CT6.1). For each viable candidate show its score and either the measured objective value with the per-member inputs, units and sources, or the static dimensions,
+- the chosen satisfaction and the deciding rule (Rule 6.5.5), including whether an objective change excluded the previous choice from the tie preference,
 - whether the choice differs from the one in the lock file before this link;
 - the cardinality of the chosen type (Rule RP4.2);
 - the facts-lane decisions that rest on `assumed` props (`spec/properties.md` Rule P7.8.a), with the props.
@@ -361,7 +365,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `5` | name error | package compile: namer and typer | `T001`, `T003`, `T004`; `E063`, `E067` (a name that several members answer to, and the arguments do not choose between them, `spec/type_system.md` Rule 6.2.b) |
 | `6` | type error | package compile: typer | `T002`, `T006`, `T007`, `T008`, `T010`, `T014`, `T022`, `T023`, `T024`, `T025`, `T027`, `T028`, `T029` (an empty list whose element type nothing fixes, Rule 5.10, or a data type's argument under a bound that nothing fixes, `spec/type_system.md` Rule 5.9.a), `T031`, `T032`, `T033` (an `Ordered` built other than by `ordered()`, `spec/stdlib.md` Rule S4.9.g), `T034` (`Part` in a `Part`-less capability, `spec/type_system.md` Rule 5.3, with a hint that names its type parameters); `E062`, `E065`, `E066`, `E068` (two bodies for one member of a type, whose equivalence is not proved, Rule 6.2.c), `E069` (a merge item or an equivalence that cannot hold, Rules 6.2.g, 6.2.h). `T013` is retired (2026-11-27) with the diamond rule; the number is never reused |
 | `7` | ambiguous satisfaction | package compile: typer (`spec/type_system.md` Rule 8.4.b) | `E061`; `T011` |
-| `8` | effect error | package compile: typer (effect inference) | `E080`, `E084` (an alias that mixes capabilities and effects, `spec/effects.md` Rule E4.5, not built), `E086` (a handler clause that names an alias of several effects, `spec/effects.md` Rule E4.5.c.1, not built), `E093` (a handler that misses an operation), `E096` (a handler clause or a call that fits several instances of one effect and names no alias, `spec/effects.md` Rules E6.1.a, E6.1.b, not built); `T009`, `T016`, `T019` |
+| `8` | effect error | package compile: typer (effect inference) | `E080`, `E084` (an alias that mixes capabilities and effects, `spec/effects.md` Rule E4.5, not built), `E086` (a handler clause that names an alias of several effects, `spec/effects.md` Rule E4.5.c.1, not built), `E093` (a handler that misses an operation), `E096` (a handler clause or a call that fits several instances of one effect and names no alias, `spec/effects.md` Rules E6.1.a, E6.1.b); `T009`, `T016`, `T019` |
 | `9` | pattern error | package compile: typer | `E090` (a refutable pattern in a `let`, a handler clause, a `return` clause or a do-bind, `spec/pattern_matching.md` Rules M4.3, M10.1), `E091` (a `match` that is not exhaustive), `E095` (or-pattern alternatives that bind different names, `spec/pattern_matching.md` Rule M5.5.a), `E097` (variant patterns of two data types at one place of a value typed by bounds, Rule M6.1), `E098` (a float literal pattern on a plain float, `spec/pattern_matching.md` §3), `E099` (a struct pattern that names a field twice, Rule M3.6.c). `E094` is retired (2026-12-08): a guard that is not `bool` is `T002`, class `6` (Rule M5.6.a); the number is never reused |
 | `10` | malformed prop | package compile: typer and static prover | `E100`, `E103` (an integer operation or a call of a prop body not shown free of `Overflow` or `DivideByZero`, `spec/properties.md` Rule P4.2). `E105`, an override that does not imply its parent, is retired (2026-11-30, `spec/properties.md` Rule P10.3); the number is never reused. `E104` is retired (2026-11-27): props never conflict (`spec/properties.md` Rule P10.2); the number is never reused |
 | `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established); `E108` (a type passed to a merging bound without a proved or assumed equivalence, `spec/type_system.md` Rule 6.2.g); `E109` (a declared `Substitutive` not met, `spec/stdlib.md` Rule S4.7.b, or declared on a primitive type, Rule S4.9.f); `E111` (a data invariant refuted or not shown where a value is built, `spec/properties.md` Rule P3.2.a); `E112` (a law of a declared order neither proved nor refuted nor assumed, `spec/stdlib.md` Rule S4.8.a) |
@@ -369,7 +373,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `14` | `fip` contract or confinement violated | package compile and the clones of a release link: demand and memory inference | `E071`, `E110`, `E085` |
 | `15` | cost bound not met | package compile: cost checker | `E120` |
 | `16` | no viable representation | selection, at package compile or application link | `E060` |
-| `17` | link error | application link | none yet: a package or symbol the link unit lacks, a lock file or profile file that cannot be read |
+| `17` | link error | application link | none yet: a package or symbol the link unit lacks, a lock file or profile file that cannot be read, or an invalid cost function or result |
 | `18` | toolchain failure | `ship`, `link`: the toolchain, native or cross (`fixed ship --target=<triple>`) | `B004` (`clang` or another tool of the target missing or failed; a runtime function the `amdgcn` device runtime does not define, or `--stats` or a checked build for `amdgcn`; no GPU ISA given or reported by `rocminfo`; or no WASI sysroot for a wasm target: none of `--sysroot=`, `WASI_SDK_PATH`, `WASI_SYSROOT`); an output file that cannot be written |
 | `19` | no generator | `fixed falsify` | `E101`, `E101a` |
 | `20` | prop not proved | after the verifiers, under `--require-proved` | `E106` |
@@ -382,6 +386,8 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 **Composed commands.** `a + b` runs `a`, then `b` only when `a` exited `0`. Its exit code is that of the first stage that did not exit `0`, or `0`. `fixed falsify + ship` with a falsified prop exits `11` and builds nothing.
 
 **Range.** Classes take the numbers `1` to `64`; `21` to `64` are free for classes added later, and `65` to `125` are not used. The shell reserves `126` and above (`126` cannot execute, `127` not found, `128 + n` killed by signal `n`), so a class never collides with them. A run killed by a signal shows the shell's code, not a class. The exit code of a program that `fixed ship` built is the program's own and is not covered here: a run-time abort, such as an unhandled `Overflow` at `main` (status `101`, `spec/effects.md` Rule E3.6.j), is not a class.
+
+**Linear effect contract (`E083`, class 12).** Name the effect and operation. Point to the abortive declaration, missing or non-tail resume, capture, or call that prevents verification. Identify the failing path or unresolved effect where available. Suggest a direct tail resume or an ordinary effect when general control is intended. Repeated operations are legal. Rule Q5.11 violations retain `E072` (Rule E3.5.a).
 
 **Classes and diagnostic codes.** A class is not computed from a code. Codes are grouped by origin: in the compiler, `E` for the scanner and a few later checks (`E066`, `E067`, `E068`, `E069`, `E072`, `E080`, `E090`, `E095`, `E097`, `E098`, `E099`, `E100`, `E102`, `E103`, `E106`, `E107`, `E108`, `E109`, `E110`, `E111`, `E112`), `P` for the parser, `T` for the typer, `B` for the backend, and `W` for the warnings, as the specs number them (`compiler/src/main/scala/fixed/util/Reporter.scala`); in the specs, `E` codes, and `W` codes for warnings, by decade per document (`E06x` and `W060` satisfactions, selection and scope, `E07x` quantities, `E08x` effects, `E09x` patterns, `E10x` props, `E11x` memory, `E12x` cost). A class gathers codes by what the user must fix, which cuts across both: the `T` family spans six classes, and the `B` family two. Every code that is an error belongs to exactly one class, and a new code is given its class in this table when it is introduced.
 

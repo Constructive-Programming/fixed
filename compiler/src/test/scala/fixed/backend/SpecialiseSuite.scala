@@ -49,8 +49,16 @@ class SpecialiseSuite extends munit.FunSuite:
       "    Console.printLine([1, 2].fold(0, (s, i) -> pick([i], s)).show())\n"
   )
 
+  /** The size of a baseline function before [[Steps]] rewrites local known closures; this is
+    * the size the type-axis specialiser charges (Rule CM5.3).
+    */
+  private def baseSize(src: Program, name: String): Int =
+    val fns = Specialise(src.unit, Versions.budget).fold(ds => fail(s"lowering failed: ${ds.map(_.message)}"), _.fns)
+    val f = fns.find(_.name == name).getOrElse(fail(s"no baseline $name"))
+    Core.lets(f.body).size
+
   /** The reference-budget size of `pick` in `hot`. */
-  private lazy val pickSize = Built(hot.analysed, "pick").size
+  private lazy val pickSize = baseSize(hot, "pick")
 
   test("with room for one clone, the request inside a fold step is the clone and the other calls the baseline"):
     val a = hot.at(pickSize)
@@ -58,8 +66,13 @@ class SpecialiseSuite extends munit.FunSuite:
     assertEquals(pick.outcome, List("String" -> "budget exhausted", "i64" -> ""))
     assertEquals(a.candidates("pick").map(c => c.key -> c.weight).toMap, Map("String" -> 1L, "i64" -> 8L))
     assertEquals(a.fns.map(_.name).filter(_.startsWith("pick")).sorted, List("pick", "pick[i64]"))
-    val step = main.closures.find(_.calls(Built(a, "pick[i64]")).nonEmpty)
-    assert(step.isDefined, s"no step of main calls the clone: ${main.closures.map(_.name)}")
+    val step = a.fns.find(f =>
+      f.name.startsWith("lambda.") && Core.lets(f.body).exists {
+        case (_, Rhs.Call("pick[i64]", _, false)) => true
+        case _                                    => false
+      }
+    )
+    assert(step.isDefined, s"no step code of main calls the clone (${main.closures.map(_.name)})")
     assertEquals(main.calls(pick).map(_.head), List(Atom.StaticWitness("ref")), "the baseline, with a witness")
 
   test("a function larger than B has no clone, reported as larger than B"):
@@ -72,7 +85,7 @@ class SpecialiseSuite extends munit.FunSuite:
       header + "fn main() -> () with Console =\n" +
         "    Console.printLine(pick([1, 2], 0).show())\n    Console.printLine(pick([\"a\"], \"b\"))\n"
     )
-    val a = src.at(Built(src.analysed, "pick").size)
+    val a = src.at(baseSize(src, "pick"))
     assertEquals(Built(a, "pick").outcome, List("String" -> "", "i64" -> "budget exhausted"))
 
   test("a function whose baseline version has nothing for a key to resolve is not cloned"):
@@ -134,6 +147,20 @@ class SpecialiseSuite extends munit.FunSuite:
     assertEquals(a.fns.map(_.name).filter(_.startsWith("grow[")), List("grow[L]"))
     assert(FipCheck(a).exists(_.message.contains("`grow`")), FipCheck(a))
 
+  test("in a program with a resource, a known Cleanup closure gets only optional copies, and each slot its argument"):
+    val src = Program(
+      "use std.io.Console\n\ndata Handle:\n    Handle(n: u64)\n\n" +
+        "Handle satisfies Resource of Console:\n    fn release = Console.printLine(self.n.show())\n\n" +
+        "fn both(consume a: A, consume b: B) -> () = ()\n\n" +
+        "fn main() -> () with Console =\n    both(Handle.Handle(1), Handle.Handle(2))\n    both(true, false)\n"
+    )
+    val noCopies = Backend.analyse(src.unit, 0, steps = None).fold(ds => fail(ds.map(_.message).mkString), identity)
+    assertEquals(noCopies.fns.map(_.name).filter(_.startsWith("both")), List("both"))
+    val both = Built(noCopies, "both")
+    val calls = Built(noCopies, "main").calls(both)
+    assertEquals(calls.size, 2)
+    calls.foreach(as => assertEquals(as.size, both.fn.params.size, "one evidence argument per Cleanup slot"))
+
   /** For each program and budget: the clones of the type axis the report lists as built are those
     * in the Core, each called, itself or through its copies for known closures (`@`, [[Steps]]);
     * and every function's clones in the Core, on both axes, are charged no more than the budget,
@@ -181,19 +208,22 @@ class SpecialiseSuite extends munit.FunSuite:
     val ir = (m: Mode) => Backend.compile(src.unit, m).fold(ds => fail(s"$ds"), identity)
     assertNotEquals(ir(mode), ir(Mode.Default))
 
-  test("decision 16: a loop is copied for its step only up to --max-step-inline-size lets; none with --no-step-copies"):
+  test("issue 12: fold and unfold copies are mandatory; optional general copies keep the size flags"):
     val unit = Native.compiled("tree_twice.fixed", Files.readString(Path.of("bench/runtime/tree_twice.fixed")))
     def copied(steps: Option[Int]) =
       Backend.analyse(unit, steps = steps).fold(ds => fail(s"$ds"), _.fns).map(_.name)
-        .filter(n => n.contains("@") && !n.endsWith("@direct")).map(Steps.origin).distinct.sorted
+        .filter(n => n.contains("@") && !n.contains("@direct") && !n.contains("@explicit"))
+        .map(Steps.origin).distinct.sorted
     val (map, fold) = ("Tree of u64.map[u64]", "Tree of u64.fold[u64]")
-    val sizes = Backend.analyse(unit, steps = None).fold(ds => fail(s"$ds"), _.fns)
+    val parsed = "Parsed of (ParseError, u64).fold[u64]"
+    val sizes = Specialise(unit, Versions.budget).fold(ds => fail(s"$ds"), _.fns)
       .filter(f => f.name == map || f.name == fold).map(f => f.name -> Core.lets(f.body).size).toMap
     assertEquals(sizes, Map(map -> 17, fold -> 8))
-    assertEquals(copied(Some(Steps.defaultSize)), List(fold, map))
-    assertEquals(copied(Some(17)), List(fold, map))
-    assertEquals(copied(Some(16)), List(fold), "map, of 17 lets, calls its step through the closure")
-    assertEquals(copied(None), Nil)
+    assertEquals(copied(Some(Steps.defaultSize)), List(parsed, fold, map))
+    assertEquals(copied(Some(17)), List(parsed, fold, map))
+    assertEquals(copied(Some(16)), List(parsed, fold), "map, of 17 lets, is optional; derived folds are mandatory")
+    assertEquals(copied(Some(0)), List(parsed, fold))
+    assertEquals(copied(None), List(parsed, fold))
 
   test("decision 16: at the default size every benchmark has the copies it has without a limit"):
     Native.benchmarks.foreach { b =>

@@ -138,6 +138,10 @@
           "named": true
         },
         {
+          "type": "cost_bound",
+          "named": true
+        },
+        {
           "type": "do_expr",
           "named": true
         },
@@ -670,6 +674,65 @@
         },
         {
           "type": "value_params",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "cost_bound",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "ascription_expression",
+          "named": true
+        },
+        {
+          "type": "binary_expression",
+          "named": true
+        },
+        {
+          "type": "do_expr",
+          "named": true
+        },
+        {
+          "type": "forall_expr",
+          "named": true
+        },
+        {
+          "type": "handle_expr",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "lambda",
+          "named": true
+        },
+        {
+          "type": "let_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
+          "named": true
+        },
+        {
+          "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "type_identifier",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
           "named": true
         }
       ]
@@ -3390,7 +3453,7 @@
           "named": true
         },
         {
-          "type": "of_arg",
+          "type": "of_args",
           "named": true
         },
         {
@@ -4435,6 +4498,10 @@
     "extra": true
   },
   {
+    "type": "consume",
+    "named": false
+  },
+  {
     "type": "data",
     "named": false
   },
@@ -4532,6 +4599,10 @@
   },
   {
     "type": "satisfies",
+    "named": false
+  },
+  {
+    "type": "singular",
     "named": false
   },
   {

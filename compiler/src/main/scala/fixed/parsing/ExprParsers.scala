@@ -187,7 +187,38 @@ private[parsing] object ExprParsers:
       (s1, Trees.BoolLit(false, tok.span))
     case TokenKind.KwUnreachable =>
       val (s1, tok) = consume(s)
-      (s1, Trees.Unreachable(tok.span))
+      if s1.current.kind != TokenKind.LParen then (s1, Trees.Unreachable(None, tok.span))
+      else
+        val (s2, _) = consume(s1)
+        if s2.current.kind == TokenKind.StringLit then
+          val (s3, lit) = consume(s2)
+          val (s4, close) = s3.current.kind match
+            case TokenKind.RParen => consume(s3)
+            case _                =>
+              reportExpected(s3, DiagCode.P006, "`)` after the message of `unreachable`", None)
+              (s3, Token(s3.current.span.copy(end = s3.current.span.start), TokenKind.RParen))
+          val msg = Trees.StringLit(lit.lexeme, lit.span)
+          (s4, Trees.Unreachable(Some(msg), span(tok.span, close.span)))
+        else
+          reportExpected(
+            s2,
+            DiagCode.P006,
+            "a string literal message or `)` after `unreachable(`",
+            Some("`unreachable` takes an optional single string literal message; bare `unreachable` has none")
+          )
+
+          /** Skip to the matching `)` (or line end) so `unreachable(123, false)` reports once. */
+          @scala.annotation.tailrec
+          def skip(st: ParserState, depth: Int): ParserState =
+            if st.current.kind == TokenKind.Eof || st.current.kind == TokenKind.Newline || depth <= 0 then st
+            else
+              val d =
+                if st.current.kind == TokenKind.LParen then depth + 1
+                else if st.current.kind == TokenKind.RParen then depth - 1
+                else depth
+              skip(st.advance, d)
+          val st = skip(s2, 1)
+          (st, Trees.Unreachable(None, span(tok.span, st.current.span)))
     case TokenKind.KwResume =>
       val (s1, tok) = consume(s)
       val (s2, arg) = accept(s1, TokenKind.LParen) match
@@ -394,7 +425,7 @@ private[parsing] object ExprParsers:
 
   /** HandleExpr ::= "handle" Expr ":" (HandlerClause | INDENT HandlerClause+ DEDENT)
     * HandlerClause ::= OperationClause | ReturnClause
-    *   OperationClause ::= UPPER_IDENT "." LOWER_IDENT ("(" PatternList ")")? "=>" Body
+    *   OperationClause ::= UPPER_IDENT "." LOWER_IDENT ("(" HandlerParamList ")")? "=>" Body
     *   ReturnClause ::= "return" "(" Pattern ")" "=>" Body
     * The optional return clause is partitioned out at parse time; multiple
     * return clauses are admitted by the grammar but only the last one
@@ -457,10 +488,21 @@ private[parsing] object ExprParsers:
         val (s1, effectTok) = consume(s)
         val (s2, _) = expect(s1, TokenKind.Dot, "`.`")
         val (s3, opTok) = expect(s2, TokenKind.LowerIdent, "effect op name")
-        val (s4, params) = s3.whenAtOrEmpty(TokenKind.LParen)(parseInnerPatternList)
+        val (s4, typed) = s3.whenAtOrEmpty(TokenKind.LParen)(parseHandlerParams)
         val (s5, _) = expect(s4, TokenKind.FatArrow, "`=>` after effect op")
         val (s6, body) = parseInlineOrBlockExpr(s5)
-        (s6, Trees.OperationClause(effectTok.lexeme, opTok.lexeme, params, body, span(startSpan, body.span)))
+        val types = if typed.exists(_._2.isDefined) then typed.map(_._2) else Nil
+        (
+          s6,
+          Trees.OperationClause(
+            effectTok.lexeme,
+            opTok.lexeme,
+            typed.map(_._1),
+            body,
+            span(startSpan, body.span),
+            types
+          )
+        )
       case _ =>
         s.errorSync(
           DiagCode.P019,
@@ -657,6 +699,17 @@ private[parsing] object ExprParsers:
     val (s1, (fields, sp)) = bracketed(s0, Bracket.Brace)(field)
     val named = fields.collect { case Right(f) => f }
     (s1, Trees.StructDestructurePat(nameTok.lexeme, named, fields.contains(Left(true)), span(nameTok.span, sp)))
+
+  /** HandlerParamList: each parameter a pattern, with the type written on it if any (Rule E6.1.a). */
+  private def parseHandlerParams(s0: ParserState)(using Reporter): Parsed[List[(Tree, Option[Tree])]] =
+    val (s1, (params, _)) =
+      bracketed(s0, Bracket.Paren, (p: (Tree, Option[Tree]), sp: Span) => (asError(p._1, sp), p._2)) {
+        st =>
+          val (st1, pat) = parsePattern(st)
+          val (st2, tpe) = st1.optionally(TokenKind.Colon)(parseTypeExpr)
+          (st2, (pat, tpe))
+      }
+    (s1, params)
 
   private[parsing] def parseInnerPatternList(s0: ParserState)(using Reporter): Parsed[List[Tree]] =
     val (s1, (pats, _)) = bracketed(s0, Bracket.Paren, asError)(parsePattern)

@@ -102,6 +102,7 @@ extension (rhs: Rhs)
       case Rhs.Reuse(c, tag, fs, u)       => Rhs.Reuse(f(c), tag, fs.map(f), u)
       case Rhs.Hole(c, slot)              => Rhs.Hole(f(c), slot)
       case Rhs.Fill(h, v)                 => Rhs.Fill(f(h), f(v))
+      case p: Rhs.Panic                   => p
 
 /** Scalar operations. `Widen` converts to the result's wider type of the same kind; `Convert`
   * converts an `i64` to the result's type (`Numeric.fromI64`). On integers, the operations wrap and
@@ -191,6 +192,8 @@ enum Rhs:
 
   /** Write `value` into `hole`, once, before anything reads it; consumes the value. */
   case Fill(hole: Atom, value: Atom)
+
+  case Panic(message: String, discharged: Boolean = false)
 
 /** `Dup` and `Drop` of a [[CType.Slot]] variable go through its value witness. */
 enum Expr:
@@ -285,6 +288,7 @@ object Core:
       case Rhs.Reuse(c, _, fs, _)     => c :: fs
       case Rhs.Hole(c, _)             => List(c)
       case Rhs.Fill(h, v)             => List(h, v)
+      case Rhs.Panic(_, _)            => Nil
 
   /** The code of the closures and table entries `fns` name: called only indirectly, with slots (Rule CM3.3(3)). */
   def indirectEntries(fns: List[Fn]): Set[String] =

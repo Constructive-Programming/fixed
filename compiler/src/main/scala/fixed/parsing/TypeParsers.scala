@@ -200,7 +200,15 @@ private[parsing] object TypeParsers:
     parseNamedRef(s0, "capability name")(Trees.CapRef.apply)
 
   private[parsing] def parseEffectBound(s0: ParserState)(using Reporter): Parsed[Tree] =
-    parseNamedRef(s0, "effect name")(Trees.EffectBound.apply)
+    /** A stray closer before an effect can otherwise turn the rest of the body into top-level items. Leave delimiters belonging to enclosing productions for those productions to consume. */
+    val k = s0.current.kind
+    val closer = k == TokenKind.RBrace || k == TokenKind.RParen || k == TokenKind.RBracket
+    val start =
+      if closer && s0.peek(1).kind == TokenKind.UpperIdent && !s0.anchors.exists(_.contains(k.ordinal)) then
+        reportExpected(s0, DiagCode.P001, "effect name", None)
+        s0.advance
+      else s0
+    parseNamedRef(start, "effect name")(Trees.EffectBound.apply)
 
   /** `Name (of OfArg)?`; `what` names the expected identifier in diagnostics. */
   private[parsing] def parseNamedRef(

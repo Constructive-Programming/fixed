@@ -5,11 +5,7 @@ import fixed.core.{SymbolTable, Type}
 import fixed.typer.TyperState
 import fixed.util.{Diagnostic, SourceFile}
 
-/** One source file moving through the phase pipeline: its tree (absent until `ParserPhase` runs),
-  * the typer's finished state (absent until `TyperPhase` runs; the backend reads types and symbols from it), the static prover's budget
-  * in steps, whether an assumed or open prop is an error (`--require-proved`) and its verdicts on the unit's props, the prover itself (`Prover.prove`; a test may count its calls), the
-  * results of the unit's range goals by key, and the diagnostics every phase so far has emitted, in emission order.
-  */
+/** Per-source phase results, prover settings and diagnostics in emission order. */
 final case class CompilationUnit(
     source: SourceFile,
     tree: Option[Tree] = None,
@@ -20,7 +16,12 @@ final case class CompilationUnit(
     requireProved: Boolean = false,
     props: List[fixed.prover.PropVerdict] = Nil,
     prover: (fixed.prover.Obligation, Long) => fixed.prover.Result = fixed.prover.Prover.prove,
-    goals: List[(String, fixed.prover.Result)] = Nil
+    goals: List[(String, fixed.prover.Result)] = Nil,
+    externalModules: Map[String, List[Tree]] = Map.empty,
+    /** The package being compiled, if it is one: it qualifies its own names where modules compiled apart must agree
+      * on them (`fixed.backend.InstanceIds`).
+      */
+    packageName: Option[String] = None
 ):
   def hasErrors: Boolean = diagnostics.exists(_.isError)
 

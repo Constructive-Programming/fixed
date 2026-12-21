@@ -14,7 +14,7 @@ Parsed satisfies Result:
     Ok as ok
     Err as err
 fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)
-fn readSize() -> u64 with Console = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+fn readSize() -> u64 with Console + Decode = parse(Console.readLine()).fold((n) -> n, (_) -> 0)
 
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
 
@@ -28,7 +28,7 @@ fn small(n: u32) -> List of u32 = List.unfold(0, (i) -> if i >= n: List.Nil else
 fn narrow(n: u64) -> u32 with Overflow =
     Nat.unfold(n, (k) -> if k == 0: Nat.Zero else: Nat.Succ(k - 1)).fold(() -> 0, (a) -> a + 1)
 
-fn main() -> () with Console + Overflow =
+fn main() -> () with Console + Decode + Overflow =
     let n = readSize()
     let wide = upto(n)
     let narrowed = small(narrow(n))

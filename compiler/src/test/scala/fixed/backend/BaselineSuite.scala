@@ -288,6 +288,20 @@ class BaselineSuite extends munit.FunSuite:
     val names = seeds.specialised().map(f => Steps.origin(f.name)).filter(_.startsWith("List of u64.unfold[")).distinct
     assertEquals(names.sorted, List("List of u64.unfold[Box of i64]", "List of u64.unfold[String]"))
 
+  /** A library root (Rule CM3.2) that builds an instance of a generic type whose layout its type parameters decide
+    * (Rule CM3.7) is its baseline version, taking their witnesses; one that does not still takes none.
+    */
+  test("a generic root that builds `Two of (B, A)` takes the witnesses of A and B"):
+    val src = "pub data Two of (A, B):\n  Two(first: A, second: B)\n" +
+      "pub fn exchange(a: A, b: B) -> Two of (B, A) = Two.Two(b, a)\npub fn identity(x: T) -> T = x\n"
+    val unit = Native.compiled("exchange.fixed", src)
+    val fns =
+      Backend.analyse(unit, roots = List("exchange", "identity")).fold(ds => fail(ds.map(_.message).toString), _.fns)
+    val params = fns.map(f => f.name -> f.params).toMap
+    assertEquals(params("exchange").map(_.ctype).take(2), List(CType.Witness, CType.Witness))
+    assertEquals(params("exchange").size, 4)
+    assertEquals(params("identity").size, 1)
+
 object BaselineSuite:
 
   /** A generic function at a reference type and at a narrow signed scalar. */

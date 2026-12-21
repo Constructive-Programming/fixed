@@ -1,13 +1,9 @@
 package fixed.core
 
-/** Lexical typing context: body bindings (`local`) over the top-level scope (`global`), so a
-  * binding copies only the small local map. `resume` is set inside a handler clause. `facts`: the
-  * conditions that hold here, each with the scope its names resolve in (`spec/effects.md` E3.6.d).
-  * `elements`: enclosing lambda parameters that are elements ([[Elem]]), each with the scope
-  * around its lambda; `elementLambda`: the next such lambda. `callee`: where the name a call applies is
-  * written, the one place a `fn` with a refined parameter may be named (`Ranges.reference`). `erased`: inside a prop
-  * body, of quantity 0 (Rule P4.2). `paths`: `match` binders as paths of the scrutinee (`typer.Guards`). `self`: in a
-  * default or `satisfies` body, the type `Self` is there, whose static members `Self.m(…)` calls.
+/** Local bindings overlay the global scope. Facts and enclosing lambda elements retain their defining scopes.
+  * `callee` allows references to refined functions in call position. `paths` traces pattern binders to the scrutinee.
+  * `receiving` identifies the enclosing operation clause and whether it handles the prelude's Fail.fail.
+  * A nested function starts outside that clause.
   */
 final case class Context(
     local: Map[String, SymbolId],
@@ -20,7 +16,8 @@ final case class Context(
     callee: Option[fixed.util.Span] = None,
     erased: Boolean = false,
     paths: Map[SymbolId, (SymbolId, String)] = Map.empty,
-    self: Option[Type] = None
+    self: Option[Type] = None,
+    receiving: Option[(fixed.ast.Tree, Boolean)] = None
 ):
   def bind(name: String, id: SymbolId): Context = copy(local = local.updated(name, id))
 

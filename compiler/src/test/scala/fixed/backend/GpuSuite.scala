@@ -187,7 +187,7 @@ class GpuSuite extends munit.FunSuite:
       "gpu_panic.fixed",
       """use std.io.Console
         |
-        |fn main() -> () with Console + Overflow =
+        |fn main() -> () with Console + Decode + Overflow =
         |    Console.printLine("before")
         |    let n = u64.parse(Console.readLine()).fold((v) -> v, (e) -> 0)
         |    Console.printLine((n + 18446744073709551615).show())

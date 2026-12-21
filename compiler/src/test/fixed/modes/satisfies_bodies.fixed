@@ -34,7 +34,7 @@ fn same(a: T is Eq, b: T) -> bool = a == b
 
 fn total(xs: is Folding of i64) -> i64 with Overflow = xs.fold(0, (a, x) -> a + x)
 
-fn look(m: is Map of (String, u64), k: String) -> u64 = m.get(k).fold((v) -> v, () -> 0)
+fn look(m: is Indexed of (String, u64), k: String) -> u64 = Map.get(m, k).fold((v) -> v, () -> 0)
 
 fn main() -> () with Console + Overflow =
     Console.printLine(Money.Money(5).show())

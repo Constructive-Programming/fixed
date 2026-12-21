@@ -207,7 +207,13 @@ object Invariants:
     * types and `bool`; with those variables and their types. Each fact is the formula a site proved of the value; an
     * invariant outside the reading, or with a further binder, gives none *(author's choice)*.
     */
-  def facts(s: TyperState, t: Type, prefix: String, suffix: String): (List[(String, VarType)], List[Formula]) =
+  def facts(
+      s: TyperState,
+      t: Type,
+      prefix: String,
+      suffix: String,
+      accepted: Span => Boolean = _ => true
+  ): (List[(String, VarType)], List[Formula]) =
     s.unifier.zonk(t) match
       case Type.TypeRef(data, args) if s.invariants.contains(data) =>
         val variants = s.symbols.variantsOf(data).toList
@@ -222,7 +228,7 @@ object Invariants:
           }
           val fields = typed.map((f, nv) => f -> nv.fold(Value.Unknown)(valueOf))
           val name = s.symbols(data).name
-          val props = s.invariants(data).filter(ofValue(_, name))
+          val props = s.invariants(data).filter(p => ofValue(p, name) && accepted(p.span))
           (typed.flatMap(_._2), props.flatMap(formula(_, name, Value.Data(v.name, fields), None).toOption))
         }
       case _ => (Nil, Nil)

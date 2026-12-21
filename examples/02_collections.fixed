@@ -177,7 +177,7 @@ data Search of R:
 fn binarySearch(
     sorted: C is ArrayLike of (A is Ord),
     target: A,
-) -> R is Optional of u64 + Empty with Overflow =
+) -> R is Optional of u64 + Empty with Overflow + Diverge =
     Nat.unfold(sorted.size, (k) ->
         if k == 0: Nat.Zero
         else: Nat.Succ(k - 1)
@@ -237,7 +237,7 @@ fn colorToRgb(c: Color) -> Color =
         Color.Blue  => Color.RGB(0, 0, 255)
         Color.RGB(r, g, b) => Color.RGB(r, g, b)
 
-fn main() -> () with Console + Arithmetic =
+fn main() -> () with Console + Arithmetic + Diverge =
     // `numbers` satisfies Sequencing + Functor + Folding + Filtering + Sized
     // The compiler is to choose a representation based on how `numbers` is
     // used below. binarySearch (which needs RandomAccess) is called on

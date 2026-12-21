@@ -45,8 +45,16 @@ private[backend] trait Fusion:
   /** The derived members built, by name: what each is, and of which data type. */
   private[backend] val derivedKinds = mutable.Map.empty[String, (Kind, SymbolId)]
 
+  /** Derived members of a statically known data type whose known callbacks are mandatory specialisations
+    * (Rule 7.4.b.2, Rule CM5.5): `fold`, `unfold`, `unfoldN` and their generated loops.
+    */
+  private[backend] val mandatoryDerived = mutable.Set.empty[String]
+
   /** The code of each lambda whose effect row is empty. */
   private[backend] val pureCode = mutable.Set.empty[String]
+
+  /** Variables bound to `D.unfold(...)` calls whose termination was not proved (Rule 7.4.i). */
+  private[backend] val unprovedUnfolds = mutable.Set.empty[String]
 
   /** The fused loops each closure's code is inlined into, and the callers each consumer is. */
   private val inlinedInto = mutable.Map.empty[String, Set[String]].withDefaultValue(Set.empty)
@@ -96,7 +104,8 @@ private[backend] trait Fusion:
       unfolded: Var,
       maps: List[(Atom, Var)],
       dropped: Set[String],
-      prefix: List[(Var, Rhs)]
+      prefix: List[(Var, Rhs)],
+      bound: Option[(Atom, Atom)] = None
   )
 
   final private case class Site(
@@ -110,6 +119,8 @@ private[backend] trait Fusion:
       stages: List[Bound],
       consumer: List[Bound],
       init: Atom,
+      bound: Option[(Atom, Atom)],
+      emptyEndTag: Option[Int],
       dropped: Set[String],
       prefix: List[(Var, Rhs)]
   ):
@@ -175,9 +186,13 @@ private[backend] trait Fusion:
   private def reason(xs: Var, data: SymbolId, view: View, consumer: Option[Fn]): String =
     val p = producer(xs, data, view)
     val all = view.defs ++ p.toList.flatMap(_.prefix.map((x, q) => x.name -> q))
-    val effect = p.exists(q => !(q.step :: q.maps.map(_._1)).forall(a => pure(bind(a, all, CType.Boxed))))
+    val effect = p.exists(q =>
+      unprovedUnfolds(q.unfolded.name) || !(q.step :: q.maps.map(_._1)).forall(a => pure(bind(a, all, CType.Boxed)))
+    )
     (consumer, p) match
-      case _ if effect                       => "a step or `map` function has an effect in its row (condition 4)"
+      case _ if effect                        => "a step or `map` function has an effect in its row (condition 4)"
+      case _ if p.exists(q => panics(q, all)) =>
+        "a step or `map` function may reach a language panic before the fold interleaves it"
       case (Some(c), _) if baselines(c.name) =>
         s"`${c.name}` is a baseline version: its type arguments are not known here"
       case (_, None) =>
@@ -331,12 +346,19 @@ private[backend] trait Fusion:
     val seedC = step.code.fold(p.seed.tpe)(_._1.params(1).ctype)
     val inlined = (step :: stages ++ consumer).filter(_.code.isDefined).map(_.arg).collect { case v: Var => v.name }
 
-    /** An unfold alone ([[alone]]) reorders nothing, so its step need not be pure. */
+    /** An unfold alone ([[alone]]) reorders nothing, so its step need not be pure. An unproved
+      * `unfold` carries traversal-induced `Diverge` (Rule 7.4.i) and is not fused with a `fold`.
+      */
+    val unproved = kind != Kind.Unfold && unprovedUnfolds(p.unfolded.name)
     val ok =
-      (kind == Kind.Unfold || pure(step)) && stages.forall(pure) && outs.forall(_.isDefined) &&
+      !unproved && !panics(p, all) &&
+        (kind == Kind.Unfold || pure(step)) && stages.forall(pure) && outs.forall(_.isDefined) &&
         shaped(kind, data, stages.nonEmpty) &&
         p.seed.tpe == seedC &&
         (kind != Kind.FoldLeft || init.tpe == r.ctype)
+    val emptyEnd = p.bound.flatMap((_, e) => emptyEndTagOf(e, all, data).map(tag => (e, tag)))
+    val emptyEndVar = emptyEnd.collect { case (v: Var, _) => v.name }
+    val dead = inlined ++ emptyEndVar
     types.get(p.unfolded.name).flatMap(dataOf).filter(_ => ok).collect { case (`data`, args) =>
       Site(
         r,
@@ -349,10 +371,22 @@ private[backend] trait Fusion:
         stages,
         consumer,
         init,
-        p.dropped ++ inlined.filter(n => view.uses.get(n).contains(1) && !p.prefix.exists((_, q) => reads(q, n))),
-        p.prefix.filterNot((x, _) => inlined.contains(x.name))
+        p.bound,
+        emptyEnd.map(_._2),
+        p.dropped ++ dead.filter(n => view.uses.get(n).contains(1) && !p.prefix.exists((_, q) => reads(q, n))),
+        p.prefix.filterNot((x, _) => dead.contains(x.name))
       )
     }
+
+  private def emptyEndTagOf(endAtom: Atom, defs: Map[String, Rhs], data: SymbolId): Option[Int] =
+    endAtom match
+      case v: Var =>
+        defs.get(v.name).collect {
+          case Rhs.Con(tag, Nil) if declaredFields(data).lift(tag).exists(_.isEmpty) => tag
+        }
+      case Atom.IntC(tag, _: CType.Imm) if declaredFields(data).lift(tag.toInt).exists(_.isEmpty) =>
+        Some(tag.toInt)
+      case _ => None
 
   /** The Core type of the elements of a `map`'s result type. */
   private def element(t: Type): Option[CType] = dataOf(t).flatMap(_._2.lastOption).map(ctype(_, Span.NoSpan))
@@ -369,12 +403,23 @@ private[backend] trait Fusion:
 
   private def producer(xs: Var, data: SymbolId, view: View): Option[Producer] =
     view.defs.get(xs.name).collect { case Rhs.Call(g, as, false) => (g, as) }.flatMap { (g, as) =>
-      (derivedKinds.get(g), as.takeRight(2)) match
-        case (Some((Kind.Unfold, `data`)), List(seed, step)) => Some(Producer(seed, step, xs, Nil, Set(xs.name), Nil))
-        case (Some((Kind.Map, `data`)), List(ys: Var, f)) if view.once(ys) =>
-          producer(ys, data, view).map(p => p.copy(maps = p.maps :+ (f, xs), dropped = p.dropped + xs.name))
-        case (Some(_), _) => None
-        case (None, _)    => builder(g, as, data, view).map(p => p.copy(dropped = p.dropped + xs.name))
+      derivedKinds.get(g) match
+        case Some((Kind.Unfold, `data`)) =>
+          as.takeRight(2) match
+            case List(seed, step) => Some(Producer(seed, step, xs, Nil, Set(xs.name), Nil))
+            case _                => None
+        case Some((Kind.UnfoldN, `data`)) =>
+          as.takeRight(4) match
+            case List(lim, seed, step, end) =>
+              Some(Producer(seed, step, xs, Nil, Set(xs.name), Nil, Some((lim, end))))
+            case _ => None
+        case Some((Kind.Map, `data`)) =>
+          as.takeRight(2) match
+            case List(ys: Var, f) if view.once(ys) =>
+              producer(ys, data, view).map(p => p.copy(maps = p.maps :+ (f, xs), dropped = p.dropped + xs.name))
+            case _ => None
+        case Some(_) => None
+        case None    => builder(g, as, data, view).map(p => p.copy(dropped = p.dropped + xs.name))
     }
 
   /** A builder: a known, monomorphic (else its clone is [[needed]]), non-recursive function `g`
@@ -424,7 +469,7 @@ private[backend] trait Fusion:
     */
   private def producing(g: String, seen: Set[String]): Boolean =
     derivedKinds.get(g) match
-      case Some((k, _)) => k == Kind.Unfold || k == Kind.Map
+      case Some((k, _)) => k == Kind.Unfold || k == Kind.UnfoldN || k == Kind.Map
       case None         =>
         !seen(g) && fns.get(g).exists(b =>
           calls(b.body, counts(b.body)).exists((cs, _, y) =>
@@ -457,24 +502,40 @@ private[backend] trait Fusion:
       case Rhs.Prim(_: PrimOp.Checked | PrimOp.Saturating(PrimOp.Div, _), _) => false
       case _: Rhs.Move | _: Rhs.Prim | _: Rhs.Con | _: Rhs.Field             => true
       case _: Rhs.Closure                                                    => closures
-      case _                                                                 => false
+      case Rhs.If(_, t, f) => plainBranch(t, closures) && plainBranch(f, closures)
+      case _               => false
+
+  /** A branch of a plain conditional let: plain lets ending in a return, no calls or effects. */
+  private def plainBranch(e: Expr, closures: Boolean): Boolean =
+    e match
+      case Expr.Let(_, q, b) => plain(q, closures) && plainBranch(b, closures)
+      case Expr.Ret(_)       => true
+      case _                 => false
 
   private def reads(rhs: Rhs, n: String): Boolean = Core.atoms(rhs).flatMap(Core.vars).exists(_.name == n)
 
   private def hidden(v: Var): Boolean = v.ctype == CType.Witness || v.ctype == CType.Table
 
-  /** `a` as a function argument of a site: inlined if it is a closure built in view whose code loads its captures first. */
-  private def bind(a: Atom, defs: Map[String, Rhs], own: CType): Bound =
+  /** `a` as a function argument of a site: inlined if it is a closure built in view whose code loads its captures first.
+    * `forAnalysis` keeps no fresh names: the may-panic analysis needs the closure's captures and body,
+    * not a rewritten parameter list, and must not shift the names of later code.
+    */
+  private def bind(a: Atom, defs: Map[String, Rhs], own: CType, forAnalysis: Boolean = false): Bound =
     val closure = a match
       case v: Var => defs.get(v.name).collect { case Rhs.Closure(c, cs, _) => (c, cs) }
       case _      => None
-    closure.flatMap((c, cs) =>
-      fns.get(c).flatMap(code =>
-        strip(code, cs.size).map((vs, body) =>
-          Bound(a, Some((code, vs, body)), vs.zip(cs).map((v, x) => (if hidden(v) then v else copyOf(v)) -> x), own)
+    closure
+      .flatMap((c, cs) =>
+        fns.get(c).flatMap(code =>
+          strip(code, cs.size).map((vs, body) =>
+            val params =
+              if forAnalysis then vs.zip(cs)
+              else vs.zip(cs).map((v, x) => (if hidden(v) then v else copyOf(v)) -> x)
+            Bound(a, Some((code, vs, body)), params, own)
+          )
         )
       )
-    ).getOrElse(Bound(a, None, List(fresh("fn", CType.Boxed) -> a), own))
+      .getOrElse(Bound(a, None, if forAnalysis then Nil else List(fresh("fn", CType.Boxed) -> a), own))
 
   /** The variables a closure's code loads its `n` captures into, and the body after the loads. */
   private def strip(code: Fn, n: Int): Option[(List[Var], Expr)] =
@@ -484,6 +545,28 @@ private[backend] trait Fusion:
         case Expr.Let(c, Rhs.Field(env, _), b) if env == code.params.head => go(b, left - 1, c :: got)
         case _                                                            => None
     code.params.headOption.flatMap(_ => go(code.body, n, Nil))
+
+  /** Whether the producer `p`, its builder's inlined lets, its step or a `map` function may
+    * reach a language panic, through known callbacks and transitive calls (`spec/type_system.md`
+    * Rule 7.4.b.1, condition 4): unknown callbacks and dispatch are possibly panicking.
+    */
+  private def panics(p: Producer, all: Map[String, Rhs]): Boolean =
+    val run = Panics.Run(fns.toMap)
+    val st = bind(p.step, all, CType.Boxed, forAnalysis = true)
+    val stages = p.maps.map((g, _) => bind(g, all, CType.Boxed, forAnalysis = true))
+    p.prefix.exists((_, rhs) => run.rhsMayPanic(rhs, Map.empty, all)) ||
+    (st :: stages).exists(b => !panicFree(b, all, run))
+
+  private def panicFree(b: Bound, all: Map[String, Rhs], run: Panics.Run): Boolean =
+    (b.code, b.arg) match
+      case (Some((_, vs, body)), _) =>
+        val captures = vs.zip(b.params.map(_._2)).map((v, a) => v.name -> Panics.opaque(run.resolve(a, all))).toMap
+        !run.closureMayPanic(body, captures)
+      case (None, v: Var) =>
+        run.resolve(v, all) match
+          case Panics.FnVal(code, caps) => !run.closureCallMayPanic(code, caps)
+          case _                        => false
+      case _ => false
 
   /** Condition 3 of [[Fusion]]. */
   private def pure(b: Bound): Boolean =
@@ -521,48 +604,91 @@ private[backend] trait Fusion:
   private def loops(s: Site, caps: List[(Var, Atom)]): Option[Rhs] =
     val seedOf = s.step.code.fold(s.seed)(_._1.params(1))
     val (name, seed, acc) = (s"fused.${ids.next()}", like("seed", s.seedC, seedOf), like("acc", s.rt, s.fold))
-    def again(to: String, ps: List[(Var, Atom)], next: Map[Var, Atom]): Expr =
-      result(Rhs.Call(to, ps.map((p, _) => next.getOrElse(p, p)), runtime = false), s.rt)
+    def callNext(to: String, ps: List[(Var, Atom)], next: Map[Var, Atom]): Rhs.Call =
+      Rhs.Call(to, ps.map((p, _) => next.getOrElse(p, p)), runtime = false)
+    def again(to: String, ps: List[(Var, Atom)])(next: Map[Var, Atom]): Expr =
+      result(callNext(to, ps, next), s.rt)
+    val u64 = CType.Int(64, signed = false)
+    val one = Atom.IntC(1, u64)
+    val limParam = s.bound.map((lim, _) => fresh("lim", u64) -> lim)
+    val endParam = Option.when(s.emptyEndTag.isEmpty)(s.bound.map(_._2)).flatten.map(e => like("end", e.tpe, e) -> e)
+    val emptyEndTag = s.emptyEndTag.getOrElse(emptyTag(s.data))
+    val boundParams = limParam.toList ++ endParam.toList
+    def nextMap(rem: Option[Var], updates: (Var, Atom)*): Map[Var, Atom] =
+      limParam.map(_._1).zip(rem).toMap ++ updates
+    def guarded(onZero: => Expr)(stepBody: Option[Var] => Expr): Expr =
+      limParam match
+        case None           => stepBody(None)
+        case Some((lim, _)) =>
+          val rem = fresh("rem", u64)
+          depthGuard(lim, rem, onZero, stepBody(Some(rem)), s.rt)
+
+    /** Build the optional `.end` helper function for a non-empty `unfoldN` end value. */
+    def withEnd(onEmpty: => Expr, extra: List[(Var, Atom)])(
+        branch: (String, List[(Var, Atom)], Var, Int, List[Atom]) => Expr
+    ): (List[(String, List[(Var, Atom)], Expr)], () => Expr) =
+      endParam match
+        case None            => (Nil, () => onEmpty)
+        case Some((endV, _)) =>
+          val endFn = s"$name.end"
+          val endXs = like("end", endV.ctype, endV)
+          val endPs = (endXs -> endV) :: extra ++ caps
+          val branches = perVariant(s.data, s.args, endXs, Span.NoSpan)((tag, ls) =>
+            branch(endFn, endPs, endXs, tag, ls.map(_._2))
+          )
+          val init = (endXs -> (endV: Atom)) :: extra
+          (List((endFn, endPs, switch(endXs, branches, s.rt))), () => again(endFn, endPs)(init.toMap))
     val parts = s.kind match
       case Kind.FoldLeft =>
-        val ps = (seed -> s.seed) :: (acc -> s.init) :: caps
-        val body = layer(s, seed) { (tag, fs) =>
+        val ps = boundParams ++ ((seed -> s.seed) :: (acc -> s.init) :: caps)
+        def stepFold(tag: Int, fs: List[Atom], curAcc: Var, cont: (Atom, Atom) => Expr): Expr =
           val rec = recursiveField(s.data, tag)
-          if rec < 0 then Expr.Ret(acc)
+          if rec < 0 then Expr.Ret(curAcc)
           else
             staged(s.stages, fs(1 - rec), s.rt) { y =>
-              apply(s.consumer.head, List(acc, y), s.rt)(value(_)(v =>
-                again(name, ps, Map(seed -> fs(rec), acc -> v))
-              ))
+              apply(s.consumer.head, List(curAcc, y), s.rt)(value(_)(v => cont(fs(rec), v)))
             }
-        }
-        List((name, ps, body))
+        val endAcc = like("acc", s.rt, s.fold)
+        val (endParts, onZero) = withEnd(Expr.Ret(acc), List(endAcc -> acc))((ef, eps, ex, tag, fs) =>
+          stepFold(tag, fs, endAcc, (nextXs, v) => again(ef, eps)(Map(ex -> nextXs, endAcc -> v)))
+        )
+        val body = guarded(onZero())(rem =>
+          layer(s, seed)((tag, fs) =>
+            stepFold(tag, fs, acc, (nextS, v) => again(name, ps)(nextMap(rem, seed -> nextS, acc -> v)))
+          )
+        )
+        (name, ps, body) :: endParts
       case _ if linear(s.data) =>
-        val u64 = CType.Int(64, signed = false)
-        val (n, m, up, one) = (fresh("n", u64), fresh("n", u64), s"$name.up", Atom.IntC(1, u64))
+        val (n, m, up) = (fresh("n", u64), fresh("n", u64), s"$name.up")
         val rec = symbols.variantsOf(s.data).toList.indices.find(recursiveField(s.data, _) >= 0).getOrElse(0)
-        val (downs, ups) = ((seed -> s.seed) :: (n -> Atom.IntC(0, u64)) :: caps, (m -> m) :: (acc -> acc) :: caps)
+        val (downs, ups) =
+          (boundParams ++ ((seed -> s.seed) :: (n -> Atom.IntC(0, u64)) :: caps), (m -> m) :: (acc -> acc) :: caps)
 
         /** The callback of variant `tag` on `args`, then `up` with `count` layers left. */
         def upward(tag: Int, args: List[Atom], count: Atom) =
-          apply(s.consumer(tag), args, s.rt)(value(_)(v => again(up, ups, Map(m -> count, acc -> v))))
-        val down = layer(s, seed) { (tag, fs) =>
-          if tag == rec then
-            bound(Rhs.Prim(PrimOp.Add, List(n, one)), u64)(k => again(name, downs, Map(seed -> fs.head, n -> k)))
-          else upward(tag, fs, n)
-        }
+          apply(s.consumer(tag), args, s.rt)(value(_)(v => again(up, ups)(Map(m -> count, acc -> v))))
+        def stepDown(tag: Int, fs: List[Atom], count: Var, cont: (Atom, Atom) => Expr): Expr =
+          if tag == rec then bound(Rhs.Prim(PrimOp.Add, List(count, one)), u64)(k => cont(fs.head, k))
+          else upward(tag, fs, count)
+        val endN = fresh("n", u64)
+        val (endParts, onZero) = withEnd(upward(emptyEndTag, Nil, n), List(endN -> n))((ef, eps, ex, tag, fs) =>
+          stepDown(tag, fs, endN, (nextXs, k) => again(ef, eps)(Map(ex -> nextXs, endN -> k)))
+        )
+        val down = guarded(onZero())(rem =>
+          layer(s, seed)((tag, fs) =>
+            stepDown(tag, fs, n, (nextS, k) => again(name, downs)(nextMap(rem, seed -> nextS, n -> k)))
+          )
+        )
         val more = bound(Rhs.Prim(PrimOp.Sub, List(m, one)), u64)(upward(rec, List(acc), _))
         val finished = bound(Rhs.Prim(PrimOp.Eq, List(m, Atom.IntC(0, u64))), CType.Bool)(z =>
           result(Rhs.If(z, Expr.Ret(acc), more), s.rt)
         )
-        List((name, downs, down), (up, ups, finished))
+        List((name, downs, down), (up, ups, finished)) ++ endParts
       case _ =>
-        val ps = (seed -> s.seed) :: caps
+        val ps = boundParams ++ ((seed -> s.seed) :: caps)
         val self = declaredSelf(s.data)
-        val body = layer(s, seed) { (tag, fs) =>
+        def foldBranch(tag: Int, fs: List[Atom], child: Atom => K => Expr): Expr =
           val declared = fs.zip(declaredFields(s.data)(tag))
-          val child =
-            (a: Atom) => bound(Rhs.Call(name, ps.map((p, _) => if p == seed then a else p), runtime = false), s.rt)
           def go(rest: List[(Atom, Type)], done: List[Atom]): Expr =
             rest match
               case Nil                 => apply(s.consumer(tag), done.reverse, s.rt)(value(_)(Expr.Ret(_)))
@@ -575,8 +701,15 @@ private[backend] trait Fusion:
               Type.TypeRef(s.data, s.args)
             )
           else go(declared, Nil)
-        }
-        List((name, ps, body))
+        def zeroBranch: Expr = apply(s.consumer(emptyEndTag), Nil, s.rt)(value(_)(Expr.Ret(_)))
+        val (endParts, onZero) = withEnd(zeroBranch, Nil)((ef, eps, ex, tag, fs) =>
+          foldBranch(tag, fs, a => bound(callNext(ef, eps, Map(ex -> a)), s.rt))
+        )
+        val stepCase = (rem: Option[Var]) =>
+          layer(s, seed)((tag, fs) =>
+            foldBranch(tag, fs, a => bound(callNext(name, ps, nextMap(rem, seed -> a)), s.rt))
+          )
+        (name, ps, guarded(onZero())(stepCase)) :: endParts
     Option.when(parts.forall((_, ps, body) => (Core.freeVars(body) -- ps.map(_._1)).isEmpty)) {
       parts.foreach((n, ps, body) => fns(n) = Fn(n, ps.map(_._1), s.rt, body))
       val codes = s.bounds.flatMap(_.code).map(_._1.name)
@@ -656,6 +789,7 @@ private[backend] trait Fusion:
     e match
       case Expr.Let(x, rhs, b) =>
         val y = if hidden(x) then x else copyOf(x)
+        if unprovedUnfolds(x.name) then unprovedUnfolds += y.name
         Expr.Let(y, rhs.mapAtoms(at).mapBranches(rename(_, sub)), rename(b, sub + (x -> y)))
       case Expr.Ret(a) => Expr.Ret(at(a))
       case _           => e
@@ -682,4 +816,4 @@ object Fusion:
 
   /** The derived members fusion recognises. */
   enum Kind:
-    case Unfold, Map, FoldLeft, Fold
+    case Unfold, UnfoldN, Map, FoldLeft, Fold

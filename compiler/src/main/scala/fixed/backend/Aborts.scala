@@ -2,21 +2,20 @@ package fixed.backend
 
 import fixed.backend.Expr.Let
 
-/** Checked abort for abortive effect operations (slice §4.6). `fx_abort` records the effect and
-  * its payload; after every call that may reach it, the caller tests `fx_aborting` and returns a
-  * zero of its result type, so drops still run on the way out. A `Catch` call (a `handle`
-  * subject) is not tested: the handler inspects the flag itself.
-  *
-  * ponytail: tests after every user call, closure call and branch once the program aborts anywhere;
-  * effect rows could limit the tests to calls whose row holds an abortive effect.
+/** After a potentially abortive call, test the failure flag and return a placeholder so drops still run.
+  * A handler inspects the flag itself after a `Catch`. Effect rows could narrow the tests further.
   */
 object Aborts:
 
   /** The runtime call that tests, after a call that may abort, whether the program is aborting. */
   val test = "fx_aborting"
 
-  /** The runtime calls that record an abort: an operation's, and an arithmetic operation's performed by name. */
-  def records(f: String): Boolean = f == "fx_abort" || f == "fx_abort_arith"
+  /** The runtime calls that record an abort (effect, arithmetic, or UTF-8 decode), or after which one recorded
+    * before a cleanup is pending again ([[Cleanups.rejoin]]).
+    */
+  def records(f: String): Boolean =
+    f.contains("::") || f == "fx_abort" || f == "fx_abort_owned" || f == Cleanups.rejoin || f == "fx_abort_arith" ||
+      f == "fx_abort_decode" || f == "fx_str_from_utf8" || f == "fx_read_line"
 
   /** `arithmetic`: a checked integer operation aborts too, to a `handle` of an arithmetic effect
     * that code `main` reaches installs ([[Arith]], `Backend.handles`); without one, a failed check
