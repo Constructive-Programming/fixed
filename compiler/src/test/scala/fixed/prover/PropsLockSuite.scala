@@ -158,6 +158,46 @@ class PropsLockSuite extends munit.FunSuite:
     assertEquals(unit.props.map(_.status), List(PropStatus.Failed))
     assertEquals(unit.props.map(_.result), List(Result.Refuted(Map("x" -> BigInt(7)), 8)), "the eighth case enumerated")
 
+  test("Rule P7.1.b: a counterexample of the falsifier fails every compile of the code it was found on, then is kept"):
+    val file = dir("falsified").resolve("a.fixed")
+    val lock = file.resolveSibling("props.lock")
+
+    /** `keep` is false at 7, which the prover cannot see: it knows no body. */
+    def run(body: String, prop: String = "assume prop same: forall (n: u64) -> keep(n) == n"): CompilationUnit =
+      val rest = "prop next: forall (n: u64) -> keep(n) <= n"
+      val _ = Files.writeString(file, s"fn keep(n: u64) -> u64 =\n    $body\n\ncap Checked:\n    $prop\n    $rest\n")
+      PropsLock.record(Compiler.compile(CompilationUnit(SourceFile.fromPath(file.toString))))
+    def statuses(unit: CompilationUnit) = unit.props.map(_.status)
+    val wrong = "if n == 7: 0\n    else: n"
+    val trusted = run(wrong)
+    assertEquals(statuses(trusted), List(PropStatus.Assumed, PropStatus.Assumed), trusted.diagnostics)
+
+    /** What the falsifier will write. */
+    val code = PropsLock.codeOf(trusted)
+    val found =
+      s"""{"kind":"counterexample","file":"a.fixed","name":"Checked.same","inputs":{"n":"7"},"code":"$code"}"""
+    val _ = Files.writeString(lock, Files.readString(lock) + found + "\n")
+    def kept = Files.readAllLines(lock).asScala.contains(found)
+
+    /** Refused on each compile, a comment added or not, and no premise of `next`, whose own line said `assumed`. */
+    for body <- List(wrong, wrong, s"$wrong // the same code") do
+      val unit = run(body)
+      assertEquals(
+        unit.diagnostics.map(d => (d.code, d.message)),
+        List((DiagCode.E102, "prop failed: Checked.same; counterexample: n = 7"))
+      )
+      assert(unit.diagnostics.head.suggestion.exists(_.contains("fixed falsify")), unit.diagnostics)
+      assertEquals(statuses(unit), List(PropStatus.Failed, PropStatus.Open))
+      assert(kept, Files.readString(lock))
+
+    /** The code changed: nothing blocks, and the input stays for the falsifier to try first. */
+    assertEquals(statuses(run("n")), List(PropStatus.Assumed, PropStatus.Assumed))
+    assert(kept, Files.readString(lock))
+
+    /** The prop is gone, and its record with it. */
+    val _ = run("n", "assume prop other: forall (n: u64) -> keep(n) >= n")
+    assert(!kept, Files.readString(lock))
+
   test("a unit with a failed prop records the range goals of its props, the same on every compile"):
     val file = dir("failedGoals").resolve("a.fixed")
     val props = List(fits, "prop bad: forall (x: u8) -> x < 10")

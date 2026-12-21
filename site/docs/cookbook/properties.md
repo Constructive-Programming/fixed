@@ -65,7 +65,12 @@ records are never reused, valid older text-format records migrate on
 write, updates are serialized under a sibling `props.lock.lock` and
 written atomically. The compiler trusts the lock: keep it
 under version control and review its
-changes, since a record changed by hand to `proved` removes a check. There is no falsifier yet. Of
+changes, since a record changed by hand to `proved` removes a check.
+
+There is no falsifier yet. The compiler is ready for it: a `counterexample` record holds the inputs
+with which `fixed falsify` broke a prop, and every compile of the same code then fails with
+`error[E102]`, `assume` or not. Changing the code lifts the error (a comment does not), and the
+record stays, so that the next `fixed falsify` tries those inputs first. Of
 the refinements, only those on integer parameters of top-level
 functions are checked ([Refined integer parameters](#refined-integer-parameters)).
 

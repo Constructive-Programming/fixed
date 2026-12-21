@@ -46,7 +46,8 @@ final case class PropVerdict(
 /** The static prover's place in the package compile (`spec/properties.md` Rule P7.1, step 1): right after the typer,
   * every prop of the unit whose body lies in the fragment ([[PropBody]]) goes to the prover with its premises
   * ([[Premises]]), unless `props.lock` has a line under its key ([[lockKeys]]), the prover's version and the budget
-  * for every prop of the unit and none is `failed` ([[complete]], Rule P7.1.b). A prop's status is then the weakest of its result and the statuses of the premises its proof
+  * for every prop of the unit and none is `failed` ([[complete]], Rule P7.1.b). A prop the falsifier broke on this very
+  * code is refuted by its `counterexample` record, unproved and never a premise ([[PropsLock.refuted]]). A prop's status is then the weakest of its result and the statuses of the premises its proof
   * kept (Rule P7.7). Cross-package
   * premises do not exist yet.
   */
@@ -63,12 +64,20 @@ object Props extends Phase:
       }
     }
     val keys = lockKeys(props)
-    val known = complete(lock, keys)
-    val decided = rounds(unit, props, props.map(pp => first(unit, known.get(pp.name), keys, pp)))
+    val broken = PropsLock.refuted(unit).filter((n, _) => props.exists(_.name == n))
+    val known = if broken.isEmpty then complete(lock, keys) else Map.empty
+    val decided = rounds(
+      unit,
+      props,
+      props.map { pp =>
+        if broken.contains(pp.name) then Decided(keys.getOrElse(pp.name, "-"), true, Result.Refuted(Map.empty, 0), Nil)
+        else first(unit, known.get(pp.name), keys, pp)
+      }
+    )
     val statuses = weaken(props, decided)
     val verdicts = props.zip(decided).map { (pp, d) =>
       val result = PropsLock.normalised(d.result)
-      val shown = pp.ob.toOption.flatMap(l => counterexample(result, l.plain))
+      val shown = broken.get(pp.name).orElse(pp.ob.toOption.flatMap(l => counterexample(result, l.plain)))
       val assumed = pp.decl.assumed
       PropVerdict(pp.name, pp.decl.span, result, d.key, d.recorded, assumed, statuses(pp.name), d.used, shown)
     }
@@ -79,7 +88,7 @@ object Props extends Phase:
       unaided(verdicts)
     ))
     val open = props.zip(verdicts).collect { case (pp, v) if pp.law && v.status == PropStatus.Open => undecided(v) }
-    unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved)) ++ open ++
+    unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved, broken.keySet)) ++ open ++
       merged(unit, verdicts) ++ substituted ++ Premises.needless(unit) ++ Premises.primitive(unit) ++
       fixed.typer.Replacements.diagnostics(unit))
 
@@ -401,7 +410,7 @@ object Props extends Phase:
   /** A prop's diagnostics (Rules P7.1, P7.6): its counterexample, `W108` for an `assume` the prover made unnecessary,
     * and `E106` under `--require-proved` for a prop that is assumed or open.
     */
-  private def diagnostics(requireProved: Boolean)(v: PropVerdict): List[Diagnostic] =
+  private def diagnostics(requireProved: Boolean, broken: Set[String])(v: PropVerdict): List[Diagnostic] =
     val unnecessary = Option.when(v.assumed && v.status == PropStatus.Proved) {
       Diagnostic(Severity.Warning, DiagCode.W108, v.span, s"prop ${v.name} is proved; `assume` is unnecessary")
     }
@@ -409,7 +418,15 @@ object Props extends Phase:
       Diagnostic(Severity.Error, DiagCode.E106, v.span, s"prop ${v.name} is not proved (status: ${v.status.word})")
     }
     val failed = v.counterexample.map(c =>
-      Diagnostic(Severity.Error, DiagCode.E102, v.span, s"prop failed: ${v.name}; counterexample: $c")
+      Diagnostic(
+        Severity.Error,
+        DiagCode.E102,
+        v.span,
+        s"prop failed: ${v.name}; counterexample: $c",
+        Option.when(broken(v.name))(
+          "`fixed falsify` found this input and `props.lock` records it: fix the prop or the code it calls"
+        )
+      )
     )
     failed.toList ++ unnecessary ++ unproved
 

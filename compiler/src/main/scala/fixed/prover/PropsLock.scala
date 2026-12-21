@@ -16,7 +16,8 @@ import scala.jdk.CollectionConverters.*
 import scala.util.control.NonFatal
 
 import fixed.CompilationUnit
-import fixed.util.SourceFile
+import fixed.parsing.Scanner
+import fixed.util.{Reporter, SourceFile}
 
 import PropsLockJson.Value
 
@@ -44,6 +45,12 @@ import PropsLockJson.Value
   * again, so a failed prop's `E102` is reported on each compile, in the same rounds as without the lock. Today a
   * package is one source file, and several may share a directory, so one `props.lock` holds the records of every file
   * beside it, each under its own exact `file`.
+  *
+  * A `counterexample` record keeps the inputs with which `fixed falsify` broke a prop, at most one per prop, sorted by
+  * file and name: `inputs`, an object from each binder to its value as Fixed source, and `code`, the hash of the
+  * file's tokens ([[codeOf]]) they were found on. The prover cannot find such an input again, so while `code` matches,
+  * the prop is refuted by the record itself; afterwards the record blocks nothing, and stays for the falsifier to try
+  * first. A compile never adds one, and drops one only with its prop.
   *
   * A valid older text-format lock is read and migrated on the next write: its `name` field (`file:qualified`, split at
   * its last colon), `rests on` dependencies, escaped reasons, `goal` lines and `budget` lines. A malformed record, a
@@ -99,6 +106,14 @@ object PropsLock:
 
   final private case class BudgetRecord(file: String, budget: Long) extends Record
 
+  /** Inputs that break the prop `name`, by binder, found by the falsifier on the code hashed `code`. */
+  final private case class CounterexampleRecord(
+      file: String,
+      name: String,
+      inputs: List[(String, String)],
+      code: String
+  ) extends Record
+
   final private case class Snapshot(records: List[Record], writable: Boolean)
 
   private val formatName = "fixed-props-lock"
@@ -130,6 +145,27 @@ object PropsLock:
           r.name -> entry(r)
       }.toMap
     }
+
+  /** The hash of what `unit` says: the tokens of each of its source files, so that a comment or the spacing inside a
+    * line does not change it. A dependency's code is not in it.
+    */
+  def codeOf(unit: CompilationUnit): String =
+    val sources = (unit.source :: unit.items.flatMap(_.span.file)).distinctBy(_.path).sortBy(_.path)
+    val tokens = sources.flatMap(s => Scanner(s, Reporter(s)).tokenize())
+    hash(tokens.map(t => s"${t.kind} ${t.lexeme.length} ${t.lexeme}").mkString("\n"))
+
+  /** The counterexamples the falsifier recorded on the code `unit` still has, by the prop's qualified name, each as
+    * `E102` shows it.
+    */
+  def refuted(unit: CompilationUnit): Map[String, String] =
+    val file = fileOf(unit.source)
+    val found = path(unit.source).toList.flatMap(readSnapshot(_).records).collect {
+      case c: CounterexampleRecord if c.file == file => c
+    }
+    if found.isEmpty then Map.empty
+    else
+      val code = codeOf(unit)
+      found.filter(_.code == code).map(c => c.name -> c.inputs.map((n, v) => s"$n = $v").mkString(", ")).toMap
 
   /** The results of `source`'s range goals the lock records and a compile may take, by key. */
   def recordedGoals(source: SourceFile): Map[String, Result] =
@@ -203,7 +239,11 @@ object PropsLock:
         withLock(target) {
           val snapshot = readSnapshot(target)
           if snapshot.writable then
-            val kept = snapshot.records.filterNot(_.file == file)
+            val names = props.map(_.name).toSet
+            val kept = snapshot.records.filter {
+              case c: CounterexampleRecord if c.file == file => names(c.name)
+              case r                                         => r.file != file
+            }
             val merged = (kept ++ props ++ goals ++ List(budget)).reverse.distinctBy(recordKey).reverse
             if props.nonEmpty || goals.nonEmpty || Files.exists(target) then
               atomicWrite(target, render(merged))
@@ -214,9 +254,10 @@ object PropsLock:
 
   /** The record's identity: kind, file and name, key or budget. */
   private def recordKey(r: Record): (String, String, String) = r match
-    case p: PropRecord   => ("prop", p.file, p.name)
-    case g: GoalRecord   => ("goal", g.file, g.key)
-    case b: BudgetRecord => ("budget", b.file, "")
+    case p: PropRecord           => ("prop", p.file, p.name)
+    case g: GoalRecord           => ("goal", g.file, g.key)
+    case b: BudgetRecord         => ("budget", b.file, "")
+    case c: CounterexampleRecord => ("counterexample", c.file, c.name)
 
   /** The lock beside `source`, when the source is a file. */
   private def path(source: SourceFile): Option[Path] =
@@ -285,7 +326,10 @@ object PropsLock:
       .collect { case g: GoalRecord => g }
       .sortBy(g => (g.file, g.key, g.status, g.steps, g.reason.getOrElse("")))
     val budgets = records.collect { case b: BudgetRecord => b }.sortBy(_.file)
-    val lines = headerLine :: (props.map(renderProp) ++ goals.map(renderGoal) ++ budgets.map(renderBudget))
+    val broken = records.collect { case c: CounterexampleRecord => c }.sortBy(c => (c.file, c.name))
+    val lines = headerLine ::
+      (props.map(renderProp) ++ goals.map(renderGoal) ++ budgets.map(renderBudget) ++
+        broken.map(renderCounterexample))
     lines.mkString("", "\n", "\n")
 
   private def renderProp(p: PropRecord): String =
@@ -326,6 +370,15 @@ object PropsLock:
       Value.Obj(List("kind" -> Value.Str("budget"), "file" -> Value.Str(b.file), "budget" -> Value.Num(b.budget)))
     )
 
+  private def renderCounterexample(c: CounterexampleRecord): String =
+    PropsLockJson.render(Value.Obj(List(
+      "kind" -> Value.Str("counterexample"),
+      "file" -> Value.Str(c.file),
+      "name" -> Value.Str(c.name),
+      "inputs" -> Value.Obj(c.inputs.map((n, v) => n -> Value.Str(v))),
+      "code" -> Value.Str(c.code)
+    )))
+
   /** The lock's snapshot: valid records, and whether a write may replace it. */
   private def readSnapshot(p: Path): Snapshot =
     try
@@ -358,10 +411,11 @@ object PropsLock:
       case Value.Obj(fields) =>
         val map = fields.toMap
         map.get("kind") match
-          case Some(Value.Str("prop"))   => parseProp(map)
-          case Some(Value.Str("goal"))   => parseGoal(map)
-          case Some(Value.Str("budget")) => parseBudget(map)
-          case _                         => None
+          case Some(Value.Str("prop"))           => parseProp(map)
+          case Some(Value.Str("goal"))           => parseGoal(map)
+          case Some(Value.Str("budget"))         => parseBudget(map)
+          case Some(Value.Str("counterexample")) => parseCounterexample(map)
+          case _                                 => None
       case _ => None
     }
 
@@ -460,6 +514,18 @@ object PropsLock:
         file <- nonEmpty(fields, "file")
         budget <- nonNegative(fields, "budget")
       yield BudgetRecord(file, budget)
+
+  private def parseCounterexample(fields: Map[String, Value]): Option[CounterexampleRecord] =
+    if !allowed(fields, Set("kind", "file", "name", "inputs", "code"), Set.empty) then None
+    else
+      for
+        file <- nonEmpty(fields, "file")
+        name <- nonEmpty(fields, "name")
+        inputs <- fields.get("inputs").collect { case Value.Obj(vs) => vs }
+        shown = inputs.collect { case (n, Value.Str(v)) if v.nonEmpty => n -> v }
+        if shown.size == inputs.size
+        code <- nonEmpty(fields, "code")
+      yield CounterexampleRecord(file, name, shown, code)
 
   /** Parse one older text-format record. Ambiguous names and malformed fields are rejected, so they are never reused
     * or attributed to the wrong file.

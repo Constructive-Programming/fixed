@@ -3101,3 +3101,16 @@ What is built from it, as I read it:
 
 **A limit, put to the owner:** the refusal sees a `dup` at a call. A value that was already shared when its holder received it, and is then moved into a `fip fn`, has no `dup` there, and the `fip fn` counts at run time on the shared path of the runtime (Rule PR6.1.a). The contract is on the code emitted, as it has been; no uniqueness of values is tracked.
 
+## 2026-12-22: the compiler remembers a counterexample of `fixed falsify` (decided; the compiler's side built)
+
+Found in the review of the specs, and reproduced: the decision of 2026-11-27 ("The lock") had the falsifier write a `failed` line for an `assume prop`, and Rule P7.1.b had every compile ignore `failed` lines and prove again, "so the error is reported each time". That holds for a refutation of the prover. An input only the falsifier finds is by definition one the prover does not, so the next compile wrote `assumed` over the line and trusted a prop known to be false.
+
+Two options: the compiler remembers, or the falsifier writes nothing and only fails its own run. The owner: "yes, make the compiler remember falsify counterexamples because it useful to speed up testing, it can always start by running the counterexamples first".
+
+What is built or specified from it, as I read it:
+
+- A `counterexample` record in `props.lock` with the inputs, for an open prop as for an `assumed` one. It refutes the prop in every compile while the code is the same (Rule P7.1.b; built).
+- The record outlives a change of the code, so that the falsifier can try its inputs first (Rule P8.3.a; not built, as `fixed falsify` is not).
+- "The same code" is the hash of the tokens of the package's sources. The props' keys could not serve: they cover no function's body, so a fix of the function a prop calls would have stayed refused.
+
+**A limit:** any change of the package's code lifts the refusal until `fixed falsify` runs again, an unrelated change included.
