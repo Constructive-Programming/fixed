@@ -17,7 +17,7 @@ The extension pins the grammar to the commit that contains it:
 ```toml
 [grammars.fixed]
 repository = "https://github.com/Constructive-Programming/fixed"
-commit = "0a66f41330a7511909e17e52ab34866093fe0f77"
+commit = "3ce37b777355769a55ffdfdfa07040e625172b5e"
 path = "editors/tree-sitter-fixed"
 ```
 
