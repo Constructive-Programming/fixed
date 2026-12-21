@@ -28,7 +28,8 @@ final case class Unifier(
     obligations: List[(Type, Type)],
     paramBounds: SymbolId => List[Type] = _ => Nil,
     diverging: BitSet = BitSet.empty,
-    choices: BitSet = BitSet.empty
+    choices: BitSet = BitSet.empty,
+    ancestors: Type => List[Type] = _ => Nil
 ):
 
   def fresh(numeric: Boolean, default: Option[Type]): (Unifier, Type) =
@@ -200,6 +201,19 @@ final case class Unifier(
       acc.flatMap(_.unifyAll(as, bs, numeric))
     }
 
+  /** Two bounds of one value that reach a capability through `extends` (`Updating of (A, I)` and `RandomAccess of
+    * (u8, u64)`, both `DenseIndexed`) have its arguments unified where they agree. Where they do not, they stay apart:
+    * a type may satisfy one capability at several arguments (`Indexed of (String, V)` and, by position, `of (u64, V)`).
+    */
+  private def unifyInherited(left: List[Type], right: List[Type], numeric: Type => Boolean): Unifier =
+    val pairs =
+      for
+        case Type.CapRef(c1, as) <- left.flatMap(ancestors)
+        case Type.CapRef(c2, bs) <- right.flatMap(ancestors)
+        if c1 == c2 && as.size == bs.size
+      yield (as, bs)
+    pairs.foldLeft(this) { case (u, (as, bs)) => u.unifyAll(as, bs, numeric).getOrElse(u) }
+
   private def unifyAll(xs: List[Type], ys: List[Type], numeric: Type => Boolean): Solved =
     pairwise(xs, ys)(_.unify(_, _, numeric))
 
@@ -226,7 +240,10 @@ final case class Unifier(
             * when one of them meets a value (below). This is how a use adds to a choice point's bound.
             */
           val shared =
-            if params.isEmpty then checked.unifyShared(boundsOf(other), boundsOf(id), numeric) else Right(checked)
+            if params.nonEmpty then Right(checked)
+            else
+              checked.unifyShared(boundsOf(other), boundsOf(id), numeric)
+                .map(_.unifyInherited(boundsOf(other), boundsOf(id), numeric))
           shared.map(u =>
             u.copy(
               numericVars = if u.numericVars.contains(id) then u.numericVars.incl(other) else u.numericVars,

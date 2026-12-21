@@ -263,6 +263,28 @@ object Members:
   def declaring(s: TyperState, t: Type, name: String): List[SymbolId] =
     capabilities(s, t).collect { case Type.CapRef(id, _) if s.members.lookup(id, SymKind.Method, name).nonEmpty => id }
 
+  /** The capabilities in scope that declare instance member `name` themselves, without those that only restate it: what a
+    * choice point may take as a bound when `name` is called on it (`spec/type_system.md` §6.5.1).
+    */
+  def introducing(s: TyperState, name: String): List[SymbolId] =
+    val caps = s.symbols.scopeFor(s.inPrelude).values.toList.distinct.filter(id =>
+      s.symbols(id).kind == SymKind.Cap &&
+        s.symbols.membersOf(id).exists(m => m.name == name && m.kind == SymKind.Method)
+    )
+    caps.filterNot(c => caps.exists(d => d != c && s.members.closure(c).contains(d.toInt))).sortBy(_.toInt)
+
+  /** `bound` and the capabilities its `extends` chain reaches, each at the arguments `bound` gives it. */
+  def ancestors(symbols: SymbolTable, bound: Type): List[Type] =
+    def reach(b: Type, seen: Set[SymbolId]): List[Type] = b match
+      case Type.CapRef(c, args) if !seen(c) =>
+        val at = symbols.typeParamsOf(c).zip(args).toMap
+        val supers = symbols(c).info match
+          case Type.IsBound(bs) if at.size == symbols.typeParamsOf(c).size => expandAliases(symbols, bs)
+          case _                                                           => Nil
+        b :: supers.flatMap(p => reach(p.substituted(at), seen + c))
+      case _ => Nil
+    expandAliases(symbols, List(bound)).flatMap(reach(_, Set.empty))
+
   /** The merge items a receiver of type `resolved` has through its bound (`spec/type_system.md` Rule 6.2.g). */
   def mergesOn(s: TyperState, resolved: Type): Merges.Items =
     Merges.items(s, capabilities(s, resolved))

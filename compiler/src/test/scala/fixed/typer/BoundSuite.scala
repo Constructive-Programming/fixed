@@ -16,6 +16,34 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
       List((DiagCode.T001, code.indexOf("x.size"), true))
     )
 
+  test("§6.5.1: a member called on a choice point adds the one capability that declares it"):
+    val make = "cap Make of A:\n    Self.fn make(a: A) -> Self\n    fn got -> A\n"
+    val a = "cap Lit:\n    fn lit -> u64\n"
+    val restated = "cap Lamp extends Lit:\n    fn lit -> u64\n"
+    val other = "cap Torch:\n    fn lit -> u64\n"
+    val use = "fn f() -> u64 =\n    let c = Make.make(1)\n    c.lit()\n"
+    assertEquals(codes(typedUnit(make + a + use)), Nil)
+    assertEquals(codes(typedUnit(make + a + restated + use)), Nil, "a capability that restates it is no second one")
+    assertEquals(codes(typedUnit(make + use)), List(DiagCode.T001), "no capability declares it")
+    assertEquals(
+      typedUnit(make + a + other + use).diags.map(d => (d.code, d.suggestion)),
+      List((
+        DiagCode.T001,
+        Some("`Lit`, `Torch` declare `lit`: name one in the bound the value is built at")
+      ))
+    )
+
+  test("§6.5.1: bounds that share a parent agree on its arguments, and disagreeing uses are a mismatch"):
+    val caps = "cap Holds of A:\n    fn got -> A\ncap Make of A extends Holds of A:\n    Self.fn make(a: A) -> Self\n" +
+      "cap Fast of A extends Holds of A:\n    fn quick -> A\n" +
+      "fn u(b: is Fast of u8) -> u8 = b.quick()\nfn g(b: is Fast of f32) -> f32 = b.quick()\n"
+    val s = typedUnit(caps + "fn f() -> u8 =\n    let c = Make.make(1)\n    let _r = u(c)\n    c.got()\n")
+    assertEquals(codes(s), Nil, "the literal is u8")
+    assertEquals(
+      codes(typedUnit(caps + "fn f() -> f32 =\n    let c = Make.make(1)\n    let _r = u(c)\n    g(c)\n")),
+      List(DiagCode.T002)
+    )
+
   test("P6 D10: show, ==, != and clone on a type parameter whose bounds lack Show, Eq or Clone are T022"):
     List(
       "fn f(x: T) -> String = x.show()\n",

@@ -111,7 +111,10 @@ final case class TyperState(
 
   /** The unifier, reading bounds in the current table (it grows while bodies are typed), rigid bounds first. */
   def unifying: Unifier =
-    unifier.copy(paramBounds = p => rigidBounds.getOrElse(p.toInt, Members.boundsOf(symbols, p)))
+    unifier.copy(
+      paramBounds = p => rigidBounds.getOrElse(p.toInt, Members.boundsOf(symbols, p)),
+      ancestors = Members.ancestors(symbols, _)
+    )
 
   /** Unify `expected` with `actual` without reporting: the extended state, if they unify and every
     * type the unification gave a bounded variable satisfies its bound. A bound with a merge item stays an obligation,

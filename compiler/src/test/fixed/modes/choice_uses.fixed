@@ -1,0 +1,23 @@
+// What a choice point takes from its uses (§6.5.1): the element and index types of a capability reached only through
+// `extends` (`RandomAccess` and `Updating` are both `DenseIndexed`), and the capability of a member called on it.
+use std.io.Console
+
+fn first(b: is RandomAccess of (u8, u64)) -> u8 with OutOfBounds = b.at(1)
+
+fn literals() -> u8 with OutOfBounds =
+    let c = Updating.tabulate(8, (_i) -> 9)
+    first(c)
+
+fn member(n: u64, v: u8) -> u16 with OutOfBounds =
+    let c = Updating.tabulate(n, (_i) -> v)
+    c.u16Le(0)
+
+fn both() -> f32 with OutOfBounds =
+    let c = Updating.tabulate(8, (_i) -> 0)
+    let d = c.set(3, 64)
+    if first(d) == 0: d.f32Le(0) else: 0.5
+
+fn main() -> () with Console + OutOfBounds =
+    Console.printLine(literals().show())
+    Console.printLine(member(4, 1).show())
+    Console.printLine(both().show())

@@ -108,7 +108,12 @@ b.u16Le(0)` takes any value that has all five, and `Bytes.empty()` builds
 one ([`type_system.md` Rule 5.8.a](../type_system.md)). Only the packed
 array of `u8` has them all. A value built with no expected type, as in
 `let b = Bytes.empty()`, also takes the bounds its uses ask for, so a
-type that lacks one of them is never chosen for it
+type that lacks one of them is never chosen for it. A use is a function
+it is passed to, or a member called on it: after
+`let c = Updating.tabulate(n, f)`, the call `c.u16Le(0)` adds
+`LittleEndian`. The uses fix the types of literals too:
+`Updating.tabulate(8, (_i) -> 9)` passed where
+`is RandomAccess of (u8, u64)` is wanted holds `u8`s
 ([`type_system.md` §6.5.1](../type_system.md)).
 
 ## Two capabilities, one member name

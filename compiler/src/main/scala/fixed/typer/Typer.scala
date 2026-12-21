@@ -318,11 +318,26 @@ object Typer:
           case Type.NeverType => (s1, Type.NeverType)
           case resolved       =>
             only.fold(Members.candidates(s1, resolved, t.method))(Members.qualified(s1, resolved, _, t.method)) match
+              case Nil if only.isEmpty && introduced(s1, t, resolved).isDefined =>
+                val s2 = introduced(s1, t, resolved).getOrElse(s1)
+                chosen(s2, t, resolved, Members.candidates(s2, s2.unifier.resolve(resolved), t.method))
               case Nil if only.isEmpty && Suppressed.entryMethod(s1, resolved, t) => Suppressed.typedEntry(s1, t, pt)
               case Nil                                                            =>
                 literalMember(s1, t, resolved, only)
                   .getOrElse(only.fold(missing(s1, t, resolved))(lacking(s1, t, resolved, _)))
               case candidates => chosen(s1, t, resolved, candidates)
+
+  /** `c.m(args)` on a choice point whose bound lacks `m` (`spec/type_system.md` §6.5.1): the one capability in scope that
+    * declares `m` joins the bound, as when `c` is passed where that capability is wanted.
+    */
+  private def introduced(s: TyperState, t: Trees.MethodCall, resolved: Type): Option[TyperState] =
+    (resolved, Members.introducing(s, t.method)) match
+      case (Type.TypeVar(id), List(cap)) if s.unifier.choices(id) =>
+        val at = Type.CapRef(cap, s.symbols.typeParamsOf(cap).map(Type.TypeRef(_, Nil)))
+        val (s1, bound) = Members.instantiate(s, at, Members.Subst(IntMap.empty, Set(cap)))
+        val (u, v) = s1.unifier.choice(List(bound))
+        s1.copy(unifier = u).tryUnify(resolved, v)
+      case _ => None
 
   /** `x.m(args)` (or `C.m(x, args)`, `only` being `C`) on a numeric literal not solved yet, whose
     * `Numeric` lacks `m` (Rule 5.7): the capabilities of the literal's default type that declare `m`
@@ -386,6 +401,15 @@ object Typer:
   private def memberBound(resolved: Type, t: Trees.MethodCall, cap: SymbolId)(using ctx: Context): BoundCheck =
     BoundCheck(resolved, cap, s".${t.method}", t.span, ctx.owner)
 
+  /** Several capabilities declare `m`, so a choice point does not take one of them by itself. */
+  private def severalIntroduce(s: TyperState, t: Trees.MethodCall, resolved: Type): Option[String] =
+    val caps = resolved match
+      case Type.TypeVar(id) if s.unifier.choices(id) => Members.introducing(s, t.method).map(s.symbols(_).name)
+      case _                                         => Nil
+    Option.when(caps.sizeIs > 1)(
+      s"${caps.map(c => s"`$c`").mkString(", ")} declare `${t.method}`: name one in the bound the value is built at"
+    )
+
   /** `x.m(args)` where nothing on `x`'s type is called `m`: a bound it lacks, or `T001`. */
   private def missing(s1: TyperState, t: Trees.MethodCall, resolved: Type)(using ctx: Context): (TyperState, Type) =
     val needs = memberBound(resolved, t, _)
@@ -407,6 +431,7 @@ object Typer:
                 s1.symbols.prelude.get("Functor")
                   .filter(s1.symbols.membersOf(_).exists(_.name == t.method))
                   .flatMap(Members.notFunctor(s1.symbols, resolved, _))
+                  .orElse(severalIntroduce(s1, t, resolved))
               ),
               Type.NeverType
             )
