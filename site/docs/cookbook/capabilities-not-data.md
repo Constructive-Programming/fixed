@@ -85,6 +85,18 @@ its cells should not claim it. The compiler does not check the promise:
 cost props are planned for a future release. The example above declares
 its own `RandomAccess`, which hides the prelude's.
 
+The prelude's built-in packed array satisfies `RandomAccess` and
+`Updating` for integer and float elements, so a bound of the two
+selects it ([`stdlib.md` Rule S4.16.c](../stdlib.md)):
+
+```fixed
+fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =
+    Updating.tabulate(n, (i) -> i.toF32() * 0.5)
+```
+
+`ramp(4).at(1)` is `0.5`, and `ramp(4).set(1, 10.0)` writes in place
+when nothing else holds the array.
+
 ## Two capabilities, one member name
 
 A sum of capabilities is symmetric: `Stack + TaskQueue` and

@@ -14,7 +14,7 @@ import fixed.util.DiagCode
 private[backend] trait Handlers:
   this: Lower =>
 
-  private def effectId(effect: SymbolId): Atom =
+  private[backend] def effectId(effect: SymbolId): Atom =
     failureId(BigInt(effectCode(effect)), symbols.render(Type.TypeRef(effect, Nil)))
 
   /** The name of each failure id this program raises or catches, for `e.effectName()` of a suppressed failure. */

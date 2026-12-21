@@ -271,7 +271,7 @@ object Rc:
         case Rhs.Prim(_, as)                       => counted(as)
         case Rhs.Call(f, as, false)                => args(f, as)._1
         case Rhs.Call(Accessors.openGet, as, true) => counted(as.drop(1))
-        case Rhs.Call(f, as, true)                 => if DiagnosticRuntime.isRuntime(f) then Nil else counted(as)
+        case Rhs.Call(f, as, true)                 => if RuntimeCalls.borrows(f) then Nil else counted(as)
         case Rhs.Con(_, fs)                        => counted(fs)
         case Rhs.Closure(_, cs, _)                 => counted(cs)
         case Rhs.CallClosure(c, as, _)             => counted(c :: as)
@@ -289,7 +289,7 @@ object Rc:
       rhs match
         case Rhs.Field(o, _)                                         => tracked(o).toSet
         case Rhs.Call(Accessors.openGet, o :: _, true)               => tracked(o).toSet
-        case Rhs.Call(f, as, true) if DiagnosticRuntime.isRuntime(f) => counted(as).toSet
+        case Rhs.Call(f, as, true) if RuntimeCalls.borrows(f) => counted(as).toSet
         case Rhs.Hole(c, _)                                          => tracked(c).toSet
         case Rhs.Call(f, as, false)                                  => args(f, as)._2.toSet
         case Rhs.Catch(f, as)                                        => args(f, as)._2.toSet

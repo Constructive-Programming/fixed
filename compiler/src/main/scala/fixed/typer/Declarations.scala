@@ -263,7 +263,7 @@ object Declarations:
     cap match
       case "Show" | "Clone" | "StrictPartialOrd"        => true
       case "Eq" | "PartialOrd" | "Ord" | "Substitutive" => t != "f32" && t != "f64"
-      case "Numeric" | "Parseable" | "ToFloat"          => !Set("String", "Bytes", "bool", "char")(t)
+      case "Numeric" | "Parseable" | "ToFloat"          => !Set("String", "Bytes", "Array", "bool", "char")(t)
       case "Concat"                                     => t == "String"
       case "Sequencing"                                 => t == "Bytes"
       case "Boolean"                                    => t == "bool"
@@ -281,7 +281,7 @@ object Declarations:
     val data = s.symbols.dataNamed(d.typeName)
     val self = Merges.named(s.symbols, d.typeName)
     val own = s.symbols.satisfactionsOf(self).collect { case Type.CapRef(c, _) => c }.toSet
-    val builtin = data.isEmpty || data == s.symbols.prelude.get("String") || data == s.symbols.prelude.get("Bytes")
+    val builtin = data.isEmpty || List("String", "Bytes", "Array").exists(n => data == s.symbols.prelude.get(n))
     def needed(k: SymbolId) = (k == cap || !own(k)) && !(builtin && provided(d.typeName, s.symbols.preludeName(k))) &&
       !Satisfaction.providedOnData(s.symbols, data, s.symbols.preludeName(k))
 

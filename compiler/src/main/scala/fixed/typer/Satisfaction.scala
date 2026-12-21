@@ -22,11 +22,15 @@ object Satisfaction:
 
   /** Whether the compiler provides the prelude capability named `cap` on data type `data`: `Decimal`,
     * `Show` and `Ord` on the prelude's `BigDecimal` (`spec/stdlib.md` §4.15), and `Sequencing` on the
-    * prelude's `Bytes` (`spec/stdlib.md` Rule S3.7.a).
+    * prelude's `Bytes` (`spec/stdlib.md` Rule S3.7.a), and positional access on the built-in `Array` (Rules S4.16.a,
+    * S4.16.c).
     */
   def providedOnData(symbols: fixed.core.SymbolTable, data: Option[SymbolId], cap: String): Boolean =
     data.exists(symbols.prelude.get("BigDecimal").contains) && Set("Decimal", "Show", "Ord")(cap) ||
-      data.exists(symbols.prelude.get("Bytes").contains) && Set("Sequencing", "Eq", "Ord", "Clone", "Substitutive")(cap)
+      data.exists(symbols.prelude.get("Bytes").contains) &&
+      Set("Sequencing", "Eq", "Ord", "Clone", "Substitutive")(cap) ||
+      data.exists(symbols.prelude.get("Array").contains) &&
+      Set("Indexed", "Sized", "DenseIndexed", "RandomAccess", "Updating")(cap)
 
   /** Capabilities `Rule 7.4` derives from a data type's fields. */
   private val fieldDerived = Set("Show", "Eq", "Clone", "Ord", "Substitutive")

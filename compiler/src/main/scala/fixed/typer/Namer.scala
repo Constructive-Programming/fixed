@@ -73,7 +73,9 @@ object Namer:
   private lazy val stdlib: Ctx =
     val (builtin0, stringId) = Ctx.empty(SymbolId.Prelude).enter("String", SymKind.Data, Type.UnitType, Span.NoSpan)
     val (builtin, bytesId) = builtin0.bind("String", stringId).enter("Bytes", SymKind.Data, Type.UnitType, Span.NoSpan)
-    val withBuiltins = builtin.bind("Bytes", bytesId)
+    val (builtin1, arrayId) = builtin.bind("Bytes", bytesId).enter("Array", SymKind.Data, Type.UnitType, Span.NoSpan)
+    val (withArray, _) = builtin1.nested(arrayId)(_.enter("A", SymKind.TypeParam, Type.UnitType, Span.NoSpan))
+    val withBuiltins = withArray.bind("Array", arrayId)
     val (preluded, preludeDecls) = mapAccum(withBuiltins, Stdlib.prelude)(enterTopLevel)
     val (withModules, moduleDecls) = mapAccum(preluded, Stdlib.modules.toList) { case (c, (module, decls)) =>
       val (c1, entered) = c.nested(SymbolId.Prelude)(mapAccum(_, decls)(enterTopLevel))

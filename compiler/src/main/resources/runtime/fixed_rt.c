@@ -26,6 +26,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1293,6 +1294,168 @@ fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
     if (t->len > 0) memcpy(s->bytes + 1, t->bytes, (size_t)t->len);
     fx_drop(&t->h);
     return s;
+}
+
+/* ---- the packed array (Array of A, docs/plans/phase-5.1-numeric-arrays.md §4.2) ----
+
+   A cell with no counted child: `len` elements of `width` bytes (1, 2, 4 or 8), packed and little-endian from offset
+   32, aligned for every element type (cells are 8-aligned). Reads borrow the array (`RuntimeCalls.borrows`); `fx_array_set_*` consumes it
+   and writes in place when its count is 1, else copies it once. The count test is counted as a reuse's is. An index
+   at or past `len` aborts with `OutOfBounds` (Rule S4.16.b), at the position the code passes. */
+
+typedef struct fx_array {
+    fx_header h;
+    int64_t len;
+    int64_t width;
+    char data[];
+} fx_array;
+
+_Static_assert(offsetof(fx_array, data) == 32, "array data at offset 32");
+
+fx_array *fx_array_new(int64_t len, int64_t width) {
+    fx_array *a = fx_alloc(0, 0, 16 + len * width);
+    memset(a->data, 0, (size_t)(len * width));
+    a->len = len;
+    a->width = width;
+    return a;
+}
+
+int64_t fx_array_len(fx_array *a) { return a->len; }
+
+/* Whether `i` is past the end: then the abort is pending (`fx_abort_arith`, kind 2) and the caller returns. */
+static bool fx_array_out(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
+    if ((uint64_t)i < (uint64_t)a->len) return false;
+    fx_abort_arith(effect, 2, at);
+    return true;
+}
+
+/* `a` held alone, for a write: itself where its count is 1, else a copy, the caller's share of `a` released. */
+static fx_array *fx_array_own(fx_array *a) {
+    if (a->h.rc == 1) {
+        STAT(n_test_pass++);
+        return a;
+    }
+    STAT(n_test_fail++);
+    fx_array *c = fx_array_new(a->len, a->width);
+    memcpy(c->data, a->data, (size_t)(a->len * a->width));
+    fx_drop(&a->h);
+    return c;
+}
+
+/* Element access at each width, written out so that `RuntimeCalls` and the device runtime can list them. */
+
+uint8_t fx_array_get_8(fx_array *a, int64_t i) {
+    uint8_t v;
+    memcpy(&v, a->data + i * (int64_t)sizeof v, sizeof v);
+    return v;
+}
+void fx_array_put_8(fx_array *a, int64_t i, uint8_t v) { memcpy(a->data + i * (int64_t)sizeof v, &v, sizeof v); }
+uint8_t fx_array_at_8(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
+    return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_8(a, i);
+}
+fx_array *fx_array_set_8(fx_array *a, int64_t i, uint8_t v, int64_t effect, fx_string *at) {
+    if (fx_array_out(a, i, effect, at)) {
+        fx_drop(&a->h);
+        return NULL;
+    }
+    a = fx_array_own(a);
+    fx_array_put_8(a, i, v);
+    return a;
+}
+
+uint16_t fx_array_get_16(fx_array *a, int64_t i) {
+    uint16_t v;
+    memcpy(&v, a->data + i * (int64_t)sizeof v, sizeof v);
+    return v;
+}
+void fx_array_put_16(fx_array *a, int64_t i, uint16_t v) { memcpy(a->data + i * (int64_t)sizeof v, &v, sizeof v); }
+uint16_t fx_array_at_16(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
+    return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_16(a, i);
+}
+fx_array *fx_array_set_16(fx_array *a, int64_t i, uint16_t v, int64_t effect, fx_string *at) {
+    if (fx_array_out(a, i, effect, at)) {
+        fx_drop(&a->h);
+        return NULL;
+    }
+    a = fx_array_own(a);
+    fx_array_put_16(a, i, v);
+    return a;
+}
+
+uint32_t fx_array_get_32(fx_array *a, int64_t i) {
+    uint32_t v;
+    memcpy(&v, a->data + i * (int64_t)sizeof v, sizeof v);
+    return v;
+}
+void fx_array_put_32(fx_array *a, int64_t i, uint32_t v) { memcpy(a->data + i * (int64_t)sizeof v, &v, sizeof v); }
+uint32_t fx_array_at_32(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
+    return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_32(a, i);
+}
+fx_array *fx_array_set_32(fx_array *a, int64_t i, uint32_t v, int64_t effect, fx_string *at) {
+    if (fx_array_out(a, i, effect, at)) {
+        fx_drop(&a->h);
+        return NULL;
+    }
+    a = fx_array_own(a);
+    fx_array_put_32(a, i, v);
+    return a;
+}
+
+uint64_t fx_array_get_64(fx_array *a, int64_t i) {
+    uint64_t v;
+    memcpy(&v, a->data + i * (int64_t)sizeof v, sizeof v);
+    return v;
+}
+void fx_array_put_64(fx_array *a, int64_t i, uint64_t v) { memcpy(a->data + i * (int64_t)sizeof v, &v, sizeof v); }
+uint64_t fx_array_at_64(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
+    return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_64(a, i);
+}
+fx_array *fx_array_set_64(fx_array *a, int64_t i, uint64_t v, int64_t effect, fx_string *at) {
+    if (fx_array_out(a, i, effect, at)) {
+        fx_drop(&a->h);
+        return NULL;
+    }
+    a = fx_array_own(a);
+    fx_array_put_64(a, i, v);
+    return a;
+}
+
+float fx_array_get_f32(fx_array *a, int64_t i) {
+    float v;
+    memcpy(&v, a->data + i * (int64_t)sizeof v, sizeof v);
+    return v;
+}
+void fx_array_put_f32(fx_array *a, int64_t i, float v) { memcpy(a->data + i * (int64_t)sizeof v, &v, sizeof v); }
+float fx_array_at_f32(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
+    return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_f32(a, i);
+}
+fx_array *fx_array_set_f32(fx_array *a, int64_t i, float v, int64_t effect, fx_string *at) {
+    if (fx_array_out(a, i, effect, at)) {
+        fx_drop(&a->h);
+        return NULL;
+    }
+    a = fx_array_own(a);
+    fx_array_put_f32(a, i, v);
+    return a;
+}
+
+double fx_array_get_f64(fx_array *a, int64_t i) {
+    double v;
+    memcpy(&v, a->data + i * (int64_t)sizeof v, sizeof v);
+    return v;
+}
+void fx_array_put_f64(fx_array *a, int64_t i, double v) { memcpy(a->data + i * (int64_t)sizeof v, &v, sizeof v); }
+double fx_array_at_f64(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
+    return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_f64(a, i);
+}
+fx_array *fx_array_set_f64(fx_array *a, int64_t i, double v, int64_t effect, fx_string *at) {
+    if (fx_array_out(a, i, effect, at)) {
+        fx_drop(&a->h);
+        return NULL;
+    }
+    a = fx_array_own(a);
+    fx_array_put_f64(a, i, v);
+    return a;
 }
 
 /* ---- parsing (Parseable, spec/stdlib.md Rule S4.9.b) and trim ---- */

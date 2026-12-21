@@ -38,7 +38,7 @@ final class Lower(
     private[backend] val checking: Boolean = false,
     selections: Map[List[SymbolId], SymbolId] = Map.empty
 ) extends Cases, RowByRow, Nested, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators,
-      ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees:
+      ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
 
@@ -756,6 +756,8 @@ final class Lower(
 
   private[backend] def ctype(t: Type, span: Span): CType =
     Scalars.scalar(t).getOrElse(t match
+      case _ if arrayElement(t).isDefined => CType.Boxed
+
       /** Pointer or immediate: Rule CM3.5 as [[Immediates]] applies it to the data type. */
       case _ if isByteBuffer(t) || dataOf(t).isDefined =>
         immediate(t).orElse(openData(t).map(_ => CType.Slot(instanceWitness(t).name))).getOrElse(CType.Boxed)

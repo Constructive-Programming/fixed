@@ -68,7 +68,7 @@ object FipCalls:
       rhs match
         case _: Rhs.Field | _: Rhs.Switch                           => Set.empty
         case Rhs.Call(Accessors.openGet, _ :: rest, true)           => rest.flatMap(Core.countedVar).toSet
-        case Rhs.Call(f, _, true) if DiagnosticRuntime.isRuntime(f) => Set.empty
+        case Rhs.Call(f, _, true) if RuntimeCalls.borrows(f) => Set.empty
         case Rhs.Call(g, as, false)                                 =>
           as.zipWithIndex.collect { case (v: Atom.Var, i) if v.ctype.counted && !lent(g)(i) => v }.toSet
         case other => Core.atoms(other).flatMap(Core.countedVar).toSet

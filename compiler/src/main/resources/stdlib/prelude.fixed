@@ -408,6 +408,9 @@ Bytes satisfies Eq
 Bytes satisfies Ord
 Bytes satisfies Clone
 Bytes satisfies Substitutive
+// The packed array (docs/plans/phase-5.1-numeric-arrays.md §4.2): every member provided by the compiler.
+Array satisfies RandomAccess of (A, u64)
+Array satisfies Updating of (A, u64)
 Decoded satisfies Result of (DecodeError, A):
     Ok as ok
     Err as err

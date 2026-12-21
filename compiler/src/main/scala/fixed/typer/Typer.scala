@@ -671,11 +671,16 @@ object Typer:
           /** A capability's static constructor requirement returns its `Self` bound (`Sequencing.cons`,
             * `Sequencing.empty`). Where the context expects a concrete type, keep that type as the call's
             * result, so later phases select its representation (`Bytes`, not a list for the same bound), while
-            * `unify` still checks that the type satisfies the bound.
+            * `unify` still checks that the type satisfies the bound. Where it expects a bound that reaches the
+            * capability (`is RandomAccess of (f32, u64) + Updating of (f32, u64)` for `Updating.tabulate`), the call is
+            * that choice point's constructor and has the expected bound.
             */
           val (s5, resultType) = (pt.expected.map(s4.unifier.resolve), s4.unifier.resolve(ty)) match
             case (Some(expected), actual) if concrete(expected) && isBound(actual) =>
               (unify(s4, t.span, expected, ty), expected)
+            case (Some(expected @ Type.IsBound(bs)), actual)
+                if isBound(actual) && bs.sizeIs > 1 && Satisfaction.boundsReach(s4, bs, owner) =>
+              (s4, expected)
             case _ => (s4, ty)
           (Ranges.built(s5, owner, t), resultType)
         else staticMember(s, t, owner, resolved.orElse(Members.static(s, owner, t.method, layer)))

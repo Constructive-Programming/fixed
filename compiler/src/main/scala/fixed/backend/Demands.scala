@@ -190,7 +190,7 @@ final class Demands(
       case Rhs.CallClosure(c, as, _)                              => vars(c :: as)
       case Rhs.CallTable(_, _, as, _)                             => vars(as)
       case Rhs.Call(Accessors.openGet, _, true)                   => Nil
-      case Rhs.Call(f, _, true) if DiagnosticRuntime.isRuntime(f) => Nil
+      case Rhs.Call(f, _, true) if RuntimeCalls.borrows(f) => Nil
       case Rhs.Call(f, as, _)                                     => keptBy(f, as)
       case Rhs.Catch(f, as)                                       => keptBy(f, as)
       case _                                                      => Nil
@@ -249,7 +249,7 @@ final class Demands(
       case Rhs.Call(f, as, false)                                  => call(f, as, ctx)
       case Rhs.Catch(f, as)                                        => call(f, as, ctx)
       case Rhs.Call(Accessors.openGet, as, true)                   => uses(as, Need.read)
-      case Rhs.Call(f, as, true) if DiagnosticRuntime.isRuntime(f) => uses(as, Need.read)
+      case Rhs.Call(f, as, true) if RuntimeCalls.borrows(f) => uses(as, Need.read)
       case Rhs.Call(_, as, true)                                   => uses(as, Need.own)
       case Rhs.Con(_, fs)                                          => uses(fs, Need.own)
       case Rhs.Reuse(c, _, fs, _)                                  => uses(c :: fs, Need.own)

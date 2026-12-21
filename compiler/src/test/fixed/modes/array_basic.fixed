@@ -1,0 +1,21 @@
+// The built-in packed array (docs/plans/phase-5.1-numeric-arrays.md §4.2), selected for a bound it satisfies:
+// tabulate, size, at, get and set, through a bound and on the array itself; boundsOrNone catches OutOfBounds.
+use std.io.Console
+
+fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32() * 0.5)
+
+fn total(xs: X is RandomAccess of (f32, u64)) -> f32 with OutOfBounds = xs.at(0) + xs.at(1) + xs.at(2)
+
+fn counts(n: u64) -> is RandomAccess of (u64, u64) + Updating of (u64, u64) = Updating.tabulate(n, (i) -> i)
+
+fn main() -> () with Console + OutOfBounds =
+    let xs = ramp(4)
+    Console.printLine(xs.size().show())
+    Console.printLine(total(xs).show())
+    let ys = xs.set(1, 10.0)
+    Console.printLine(ys.at(1).show())
+    Console.printLine(ys.get(9).fold((v) -> v.show(), () -> "none"))
+    Console.printLine(boundsOrNone(() -> ys.at(4)).fold((v) -> v.show(), () -> "caught"))
+    let cs = counts(5).set(0, 7)
+    Console.printLine(cs.at(0).show())
+    Console.printLine(cs.at(4).show())

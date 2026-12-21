@@ -65,6 +65,9 @@ private[backend] trait Methods:
       case Some(Resolution.CapMember(cap, member)) =>
         /** The member by its own name, whatever name the call uses (a block renames it, Rule 6.2.f). */
         (symbols.preludeName(cap), symbols(member).name, args) match
+          case (c, name, _) if arrayElement(recvType).isDefined =>
+            arrayMember(m, recvType, name, sc)(k)
+              .getOrElse(unsupported(m.span, s"member $c.$name on ${symbols.render(recvType)}", k))
           case ("Text", trim @ ("trim" | "trimAscii"), Nil) =>
             val f = if trim == "trim" then "fx_str_trim" else "fx_str_trim_ascii"
             expr(m.receiver, sc)(r => bind(Rhs.Call(f, List(r), runtime = true), m, sc)(k))
@@ -442,6 +445,10 @@ private[backend] trait Methods:
               case Some(cap) if represent.constructor(cap.id).exists(_.name == s.method) =>
                 construct(0, s, sc)(k)
               case Some(effect) if effect.kind == SymKind.Effect => operation(s, effect.id, sc)(k)
+
+              /** `Updating.tabulate(…)` at a bound whose representation is the built-in array: a generated loop. */
+              case Some(cap) if cap.kind == SymKind.Cap && arrayElement(result).isDefined && s.method == "tabulate" =>
+                arrayTabulate(s, result, sc)(k)
 
               /** `Updating.tabulate(…)` at a bound whose representation is a data type: that type's body. */
               case Some(cap) if cap.kind == SymKind.Cap && dataOf(result).isDefined && !byType =>

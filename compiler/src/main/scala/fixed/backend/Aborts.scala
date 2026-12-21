@@ -15,7 +15,7 @@ object Aborts:
     */
   def records(f: String): Boolean =
     f.contains("::") || f == "fx_abort" || f == "fx_abort_owned" || f == Cleanups.rejoin || f == "fx_abort_arith" ||
-      f == "fx_abort_decode" || f == "fx_str_from_utf8" || f == "fx_read_line"
+      f == "fx_abort_decode" || f == "fx_str_from_utf8" || f == "fx_read_line" || Arrays.aborts(f)
 
   /** `arithmetic`: a checked integer operation aborts too, to a `handle` of an arithmetic effect
     * that code `main` reaches installs ([[Arith]], `Backend.handles`); without one, a failed check

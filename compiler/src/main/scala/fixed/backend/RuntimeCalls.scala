@@ -9,6 +9,9 @@ package fixed.backend
   */
 object RuntimeCalls:
 
+  /** Runtime functions that borrow their counted arguments: they neither keep nor release them. */
+  def borrows(f: String): Boolean = DiagnosticRuntime.isRuntime(f) || Arrays.borrows(f)
+
   /** `what` the call builds, if `fresh`, and `by`, the operation as a program writes it. */
   final case class Call(fresh: Boolean, consumes: Boolean, what: String, by: String):
     /** The value it builds, as a message names it. */
@@ -53,7 +56,17 @@ object RuntimeCalls:
         "fx_suppressed_entry" -> builds("suppressed failure", "`Fail.suppressed()`"),
         "fx_suppressed_effect" -> takes("`effect` of a suppressed failure"),
         "fx_suppressed_is" -> takes("`payload` of a suppressed failure"),
-        "fx_suppressed_payload" -> takes("`payload` of a suppressed failure")
+        "fx_suppressed_payload" -> takes("`payload` of a suppressed failure"),
+        "fx_array_new" -> builds("array", "`tabulate`"),
+        "fx_array_len" -> neither
+      ) ++
+      Arrays.suffixes.flatMap(s =>
+        List(
+          s"fx_array_get_$s" -> neither,
+          s"fx_array_put_$s" -> neither,
+          s"fx_array_at_$s" -> neither,
+          s"fx_array_set_$s" -> Call(fresh = true, consumes = true, "array", "`set`")
+        )
       ) ++
       List(
         "fx_hole",

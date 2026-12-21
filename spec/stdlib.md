@@ -4,6 +4,8 @@
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
 
+**Changes from v0.3.13, third part.** State of the implementation of Rules S4.16.a and S4.16.c (`docs/plans/phase-5.1-numeric-arrays.md` §4.2, slice S2): the prelude's built-in `Array of A`, for an integer or float `A`, satisfies `RandomAccess of (A, u64)` and `Updating of (A, u64)`, and a bound of those capabilities selects it.
+
 **Changes from v0.3.14, second part.** Rules S4.16.b and S4.16.c (`docs/plans/phase-5.1-numeric-arrays.md`, slice S2; owner's agreement of 2026-12-20, D6 of that plan): `DenseIndexed` gains `at`, which aborts with the new prelude effect `OutOfBounds` where `get` gives `none`, and `boundsOrNone` handles it; the new capability `Updating` declares `tabulate` and `set`. A prelude capability may now have both props and default bodies.
 
 **Changes from v0.3.14.** Rule S4.16.a (`docs/plans/phase-5.1-numeric-arrays.md`, slice S2.0; owner's decisions of 2026-12-19, D1 of that plan, and of 2026-12-22 on cost props): the prelude declares `RandomAccess of (A, I)`, which extends `DenseIndexed of (A, I)` and adds no member. Its cost law, `steps(get) is O(1)`, waits for cost props.
@@ -938,7 +940,7 @@ cap Updating of (A, I is DenseIndex) extends DenseIndexed of (A, I):
     fn set(index: I, value: A) -> Self with OutOfBounds
 ```
 
-`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. `set(i, v)` holds `v` at `i` and is otherwise its receiver; outside `[0, size())` it aborts with `OutOfBounds`. Its costs are those of §4.12. State of the implementation: declared; no prelude type satisfies it yet.
+`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. `set(i, v)` holds `v` at `i` and is otherwise its receiver; outside `[0, size())` it aborts with `OutOfBounds`. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for an integer or float `A` (another element is `B005`). A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed at their width; `set` writes in place when the array is held alone and copies it once otherwise.
 
 ### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`
 
