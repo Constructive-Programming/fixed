@@ -66,8 +66,8 @@ wasmtime hello.wasm          # or Node's node:wasi
 
 A WebAssembly module's calls run on the engine's stack, not on the stack in linear memory, so the
 depth of a non-tail recursion is the runner's limit. Under Node's default (`--stack-size` of about
-984 KiB) a non-tail `sum` over a list runs at 10,000 cells and fails with `RangeError: Maximum call
-stack size exceeded` at 30,000 and at 100,000, which runs natively in an 8 MiB stack; `wasmtime`
+984 KiB) a non-tail `sum` over a list runs at 9,500 cells and fails with `RangeError: Maximum call
+stack size exceeded` at 10,000 (Node 24.19; the limit moves with its version) and at 100,000, which runs natively in an 8 MiB stack; `wasmtime`
 bounds it with `-W max-wasm-stack=<bytes>`. The linker's `-z stack-size` sizes only the stack in linear
 memory, which wasm-ld places after the static data and makes 64 KiB by default; the runtime's C
 functions use a few dozen bytes of it, inlined into Fixed functions too, and a Fixed recursion
@@ -110,7 +110,7 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
 `WasmSuite` builds and runs examples `01`, `03`, `04` and `05` for `wasm32-wasip1` under
 `wasmtime` or Node and compares their golden output. It also builds float parsing, `trim` and
 `trimAscii`, a `map` and an `unfold` that abort while they build, a parameterised immediate and a
-guarded reuse in baseline versions (`--no-specialise`), and a non-tail recursion 10,000 deep, for
+guarded reuse in baseline versions (`--no-specialise`), and a non-tail recursion 5,000 deep, for
 both the host and `wasm32-wasip1`, and requires the same exit code, standard output and standard
 error from both. A checked build for `wasm32-wasip1` frees a list of strings whose cells reuse the
 blocks of a list of large numbers; the checked runtime stops on a reference slot whose upper half

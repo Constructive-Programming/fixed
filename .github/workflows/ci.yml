@@ -50,6 +50,18 @@ jobs:
       - uses: coursier/cache-action@v9
       # The backend tests link with clang; fail here, not in a skipped test, if it is missing.
       - run: clang --version
+      # `fixed link -o x.ll` joins package modules with llvm-link (README.md), which the image
+      # does not put on PATH; take the one of clang's own version.
+      - name: llvm-link
+        run: |
+          version="$(clang -dumpversion | cut -d. -f1)"
+          bin="/usr/lib/llvm-$version/bin"
+          if [ ! -x "$bin/llvm-link" ]; then
+            sudo apt-get update
+            sudo apt-get install -y "llvm-$version"
+          fi
+          "$bin/llvm-link" --version
+          echo "$bin" >> "$GITHUB_PATH"
       # WasmSuite builds for wasm32-wasip1 with wasi-sdk and runs the modules under node; with
       # FIXED_REQUIRE_WASM set, a missing SDK or node fails the suite instead of skipping it.
       - uses: actions/setup-node@v4

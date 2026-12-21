@@ -119,10 +119,10 @@ class WasmSuite extends munit.FunSuite:
     modes("hole_aborts", Mode.Default)
     modes("hole_aborts", Mode.NoSpecialise)
 
-  /** A non-tail recursion as deep as `node`'s default stack allows; at 100,000 it exceeds that stack
-    * (`site/docs/compiler/compilation-targets.md`), which is the runner's, not the module's.
+  /** A non-tail recursion at half the depth `node`'s default stack allows (about 9,500 cells, less or more
+    * with its version; `site/docs/compiler/compilation-targets.md`): the limit is the runner's, not the module's.
     */
-  test("a non-tail sum over 10,000 list cells runs on wasm32 as natively"):
+  test("a non-tail sum over 5,000 list cells runs on wasm32 as natively"):
     needTools()
     val src = SourceFile.fromString(
       "deep_sum.fixed",
@@ -136,10 +136,10 @@ class WasmSuite extends munit.FunSuite:
         |        List.Nil => 0
         |
         |fn main() -> () with Console + Overflow =
-        |    Console.printLine(sum(upto(10000)).show())
+        |    Console.printLine(sum(upto(5000)).show())
         |""".stripMargin
     )
-    assertEquals(sameAsNative(src, Mode.Default), "49995000\n")
+    assertEquals(sameAsNative(src, Mode.Default), "12497500\n")
 
   /** A list of `u64` whose values have the upper half set is freed, and a list of strings takes its
     * blocks again from the runtime's free lists: each new cell's slot 0, a string, lies where a
