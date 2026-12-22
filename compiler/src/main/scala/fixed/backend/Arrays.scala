@@ -48,7 +48,9 @@ private[backend] trait Arrays:
     val args = m.args.getOrElse(Nil)
     arrayAccess(t, m.span).flatMap { (sfx, width) =>
       (name, args) match
-        case ("size", Nil)   => Some(expr(m.receiver, sc)(r => runtime("fx_array_len", List(r))))
+        case ("size", Nil)                     => Some(expr(m.receiver, sc)(r => runtime("fx_array_len", List(r))))
+        case ("at", List(i)) if inRange(m, sc) =>
+          Some(expr(m.receiver, sc)(r => expr(i, sc)(iv => runtime(s"fx_array_get_$sfx", List(r, iv)))))
         case ("at", List(i)) =>
           Some(expr(m.receiver, sc)(r => expr(i, sc)(iv => runtime(s"fx_array_at_$sfx", List(r, iv, outOfBounds, at)))))
         case ("set", List(i, v)) =>
@@ -63,6 +65,12 @@ private[backend] trait Arrays:
           ))
         case _ => None
     }
+
+  /** Whether read `m` needs no test: the prover showed its index in range, and the calls the proof relies on build the
+    * built-in array here (`spec/stdlib.md` Rule S4.16.e).
+    */
+  private def inRange(m: Trees.MethodCall, sc: Scope): Boolean =
+    unit.typing.flatMap(_.types.inRangeOf(m)).exists(_.forall(c => arrayElement(typeOf(c, sc)).isDefined))
 
   /** `get(i)`: `some` of the element where `i` is below the size, else `none`, built with the constructors the
     * result's representation maps them to.

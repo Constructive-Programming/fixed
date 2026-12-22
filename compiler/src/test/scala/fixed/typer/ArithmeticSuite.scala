@@ -209,6 +209,12 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
   private val upto = "fn upto(n: u64) -> List of u64 =\n" +
     "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n"
 
+  test("Rule S4.16.e: the size of a binding is one value of its index type"):
+    val f = (op: String) =>
+      s"fn f(v: is DenseIndexed of (u8, i64)) -> i64 = if v.size() < 10: $op else: 0\n"
+    assertEquals(diags(f("v.size() + 1")), Nil)
+    assertEquals(diags(f("0 - v.size()")), List(undeclared("Overflow", "f")), "an i64 size may be the least i64")
+
   test("Rule E3.6.d: a map function or fold step takes its element's range from the list's builder"):
     val guarded = upto + "fn g(n: u64) -> u64 with Overflow =\n    if n < 1000:\n" +
       "        let xs = upto(n).map((x) -> x * 3)\n        xs.map((y) -> y + 1).fold(0, (a, z) -> a + z * 2)\n" +

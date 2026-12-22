@@ -32,6 +32,16 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       }
     }
 
+  /** `total`, `double`, `guarded` and `local` read with no test; `past`, `shadowed`, `sized` and `through` keep it. */
+  test("Rule S4.16.e: a read whose index is proved in range has no test"):
+    val src = java.nio.file.Files.readString(
+      java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", "array_in_range.fixed")
+    )
+    val calls = ir("array_in_range", src, Mode.Default).linesIterator.filter(_.contains(" call ")).toList
+    val tested = calls.count(_.contains("@fx_array_at_64"))
+    val untested = calls.count(_.contains("@fx_array_get_64"))
+    assertEquals((untested, tested), (4, 4))
+
   test("an array of an element it does not hold is B005"):
     val src = header + "fn names(n: u64) -> is RandomAccess of (String, u64) + Updating of (String, u64) = " +
       "Updating.tabulate(n, (i) -> i.show())\n\nfn main() -> () with Console =\n" +

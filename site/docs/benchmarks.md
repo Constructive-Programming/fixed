@@ -163,7 +163,9 @@ mode, on a loaded machine (2026-12-22,
 | `filter_chain` | 1.88 | 1.01 |
 
 Every array read is tested against the array's size. Those tests are
-21% of `filter_chain`'s cycles and 5% of `phantom_fbp`'s.
+21% of `filter_chain`'s cycles and 5% of `phantom_fbp`'s. Since then
+the compiler removes a test where it proves the index in range, but not
+yet in the loops that take most of the time.
 
 ## Front-end suite
 

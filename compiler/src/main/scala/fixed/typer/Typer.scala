@@ -392,7 +392,7 @@ object Typer:
     val s3 = winner.origin match
       case Resolution.CapMember(cap, m) if Members.autoDerivedCap(s2, s2.symbols(m).name).contains(cap) =>
         requireBound(s2, memberBound(resolved, t, cap))
-      case Resolution.CapMember(_, m) => Ranges.member(s2, m, resolved, t)
+      case Resolution.CapMember(_, m) => Ranges.read(Ranges.member(s2, m, resolved, t), m, t)
       case _                          => s2
     val recorded = s3.types.resolved(t, winner.origin).instantiated(t, winner.at)
     (Ranges.mapped(s3.copy(types = recorded), resolved, winner.origin, t), result)
@@ -698,8 +698,9 @@ object Typer:
 
   /** `T.m(args)` where `T` is `owner`, a capability, data type, effect or primitive. */
   private def typedOwned(s0: TyperState, t: Trees.StaticCall, owner: SymbolId, self: Option[Type], pt: Proto)(using
-      ctx: Context
+      around: Context
   ): (TyperState, Type) =
+    given Context = Ranges.filling(s0, owner, t)
     val s = Floats.built(s0, t.span, Some(owner))
     val layer = pt.expected.map(s.unifier.resolve).collect { case l: Type.Layer => l }
     val resolved = if s.symbols(owner).kind == SymKind.Cap then Satisfaction.constructor(s, owner, t, pt) else None

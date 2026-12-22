@@ -97,6 +97,19 @@ fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =
 `ramp(4).at(1)` is `0.5`, and `ramp(4).set(1, 10.0)` writes in place
 when nothing else holds the array.
 
+`at` aborts with `OutOfBounds` when the position is outside the array.
+Where the compiler proves that it is inside, the packed array reads
+with no test ([`stdlib.md` Rule S4.16.e](../stdlib.md)):
+
+```fixed
+fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) with OutOfBounds =
+    Updating.tabulate(a.size(), (i) -> a.at(i) * 2.0)
+```
+
+The proof uses the conditions around the read, the size a `tabulate`
+was given, and the bounds of a list built in view, all within one
+function. A read like `img.at(y * n + x)` keeps its test.
+
 The prelude's `Bytes` is such a bound with a name, not a type:
 
 ```fixed

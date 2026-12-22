@@ -1,12 +1,14 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.15
+**Status:** Draft v0.3.17
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
 
-**Changes from v0.3.14.** Rules S3.7.a and S4.16.d (`docs/plans/phase-5.1-numeric-arrays.md` §4.4, slice S3; owner's decisions D5 of 2026-12-20 and D7 of 2026-12-21): `Bytes` is no longer a built-in type but the prelude alias `type Bytes = RandomAccess of (u8, u64) + Sequencing of u8 + Eq + Ord + LittleEndian`, which selects the built-in `Array of u8`; the spellings `b: Bytes` and `Bytes.cons(…)` keep working (`spec/type_system.md` Rule 5.8.a). The new capability `LittleEndian` reads a `u16` or an `f32` at a byte offset. `Console.readAll` reads the rest of standard input as `Bytes`.
+**Changes from v0.3.16.** Rule S4.16.e (`docs/plans/phase-5.1-numeric-arrays.md`, slice S5): a read of the built-in array whose index the prover shows in range compiles without a test. Its row keeps `OutOfBounds`.
 
-**Changes from v0.3.13, third part.** State of the implementation of Rules S4.16.a and S4.16.c (`docs/plans/phase-5.1-numeric-arrays.md` §4.2, slice S2): the prelude's built-in `Array of A`, for an integer or float `A`, satisfies `RandomAccess of (A, u64)` and `Updating of (A, u64)`, and a bound of those capabilities selects it.
+**Changes from v0.3.15.** Rules S3.7.a and S4.16.d (`docs/plans/phase-5.1-numeric-arrays.md` §4.4, slice S3; owner's decisions D5 of 2026-12-20 and D7 of 2026-12-21): `Bytes` is no longer a built-in type but the prelude alias `type Bytes = RandomAccess of (u8, u64) + Sequencing of u8 + Eq + Ord + LittleEndian`, which selects the built-in `Array of u8`; the spellings `b: Bytes` and `Bytes.cons(…)` keep working (`spec/type_system.md` Rule 5.8.a). The new capability `LittleEndian` reads a `u16` or an `f32` at a byte offset. `Console.readAll` reads the rest of standard input as `Bytes`.
+
+**Changes from v0.3.14, third part.** State of the implementation of Rules S4.16.a and S4.16.c (`docs/plans/phase-5.1-numeric-arrays.md` §4.2, slice S2): the prelude's built-in `Array of A`, for an integer or float `A`, satisfies `RandomAccess of (A, u64)` and `Updating of (A, u64)`, and a bound of those capabilities selects it.
 
 **Changes from v0.3.14, second part.** Rules S4.16.b and S4.16.c (`docs/plans/phase-5.1-numeric-arrays.md`, slice S2; owner's agreement of 2026-12-20, D6 of that plan): `DenseIndexed` gains `at`, which aborts with the new prelude effect `OutOfBounds` where `get` gives `none`, and `boundsOrNone` handles it; the new capability `Updating` declares `tabulate` and `set`. A prelude capability may now have both props and default bodies.
 
@@ -935,7 +937,7 @@ fn boundsOrNone(body: () -> A with OutOfBounds + E) -> is Optional of A with E
     fn at(index: I) -> A with OutOfBounds = self.get(index).fold((v) -> v, () -> OutOfBounds.outOfBounds())
 ```
 
-`at` is `get` with its absent branch as an abort, so a wrong index is never read as a default value. `OutOfBounds` is abortive and built like `Overflow` (`spec/effects.md` §3.6). `boundsOrNone` gives the result back as an `Optional`. At `main` it ends the program with status 101 and `fixed: panic: index out of bounds at` the position of the operation; for the body above that position is the prelude's. The operation carries no payload, because the index type is generic. A satisfaction may write its own `at`, which must agree with `get`. Where a range premise and `validIndex` show the index present, the prover may remove the abort (Rule P9.2).
+`at` is `get` with its absent branch as an abort, so a wrong index is never read as a default value. `OutOfBounds` is abortive and built like `Overflow` (`spec/effects.md` §3.6). `boundsOrNone` gives the result back as an `Optional`. At `main` it ends the program with status 101 and `fixed: panic: index out of bounds at` the position of the operation; for the body above that position is the prelude's. The operation carries no payload, because the index type is generic. A satisfaction may write its own `at`, which must agree with `get`. Where the prover shows the index in range, the built-in array reads it without a test (Rule S4.16.e).
 
 **Rule S4.16.c (Building and replacing by position).**
 
@@ -956,6 +958,21 @@ cap LittleEndian:
 ```
 
 `u16Le(at)` and `f32Le(at)` read the value whose little-endian bytes start `at` bytes into the receiver's storage. A read that does not end within the storage aborts with `OutOfBounds`. The built-in `Array of A` satisfies it for every element type it holds: on an `Array of u8` the storage is the bytes; on an `Array of f32` it is the elements' own little-endian layout, so `f32Le(4)` is element 1. Raw X-ray and CT data is `u16` or `f32` little-endian; other widths and big-endian are not specified yet.
+
+**Rule S4.16.e (A read in range has no test).** (`docs/plans/phase-5.1-numeric-arrays.md`, slice S5.) For `a.at(i)` with `a` a binding or a field read on one, the static prover is asked for `0 <= i && i < a.size()`, under the premises of `spec/effects.md` Rule E3.6.d, item 2, and these:
+
+- `a.size()` is one value wherever it is written, since a value never changes. This premise also holds for a range goal of an arithmetic operation.
+- Where a `let` binds `a` to `tabulate(n, f)`, its size is `n`; to `b.set(i, v)`, it is `b`'s size; to another binding, that binding's size.
+- In the lambda `f` of `tabulate(n, f)`, the position is below `n`.
+
+Where the goal is proved, the read on the built-in array compiles to a load with no test. The last two premises are true of the built-in array and unproved of a program's own type, which may break the laws of `Updating`. So the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
+
+The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. `set`, `u16Le` and `f32Le` keep their tests. The goal reads one body: a size or an index that the caller knows is no premise of it, and a product of two variables is outside what the prover decides, so `img.at(y * n + x)` keeps its test.
+
+```fixed
+fn total(a: Image) -> f64 with OutOfBounds = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))     // no test
+fn past(a: Image, i: u64) -> f64 with OutOfBounds = if i <= a.size(): a.at(i) else: 0.0          // tested
+```
 
 ### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`
 

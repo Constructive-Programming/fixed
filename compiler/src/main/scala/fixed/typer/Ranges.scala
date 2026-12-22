@@ -246,7 +246,31 @@ object Ranges:
   def lambda(t: Trees.LambdaExpr, inner: Context)(using ctx: Context): Context =
     val known =
       ctx.elementLambda.filter(_._1 eq t).map(_._2).zip(t.params.lastOption.flatMap(p => inner.local.get(p.name)))
+    val filled = ctx.filling.filter(_.args.exists(_.lift(1).exists(_ eq t))).zip(t.params.headOption)
+      .flatMap((c, p) => inner.local.get(p.name).map((_, c, ctx.local)))
     known.fold(inner)((e, p) => inner.copy(elements = (p, e, ctx.local) :: inner.elements))
+      .copy(filled = filled.toList ++ inner.filled)
+
+  /** The context of the arguments of static call `t` of a member of `owner`: the lambda of `Updating.tabulate(n, f)`
+    * takes the positions below `n`.
+    */
+  def filling(s: TyperState, owner: SymbolId, t: Trees.StaticCall)(using ctx: Context): Context =
+    val tabulate = t.method == "tabulate" && s.symbols.preludeName(owner) == "Updating"
+    s.types.recordTabulate(t, tabulate)
+    if tabulate then ctx.copy(filling = Some(t)) else ctx
+
+  /** `t`, a call of capability member `member`: for `a.at(i)` with `a` a binding, whether the prover shows
+    * `0 <= i < a.size()` (`spec/stdlib.md` Rule S4.16.e). The proof may take the size of what the built-in array's
+    * `tabulate` and `set` build, and the positions its `tabulate` passes, which nothing proves of a program's own
+    * type; so it is recorded with those calls, for the backend to read where every type is known. The row keeps
+    * `OutOfBounds`.
+    */
+  def read(s: TyperState, member: SymbolId, t: Trees.MethodCall)(using ctx: Context): TyperState =
+    val at = s.symbols(member).name == "at" && s.symbols.preludeName(s.symbols(member).owner) == "DenseIndexed"
+    if at && !ctx.erased then
+      val g = Goal(s, ctx, None, t.span, arrays = true)
+      s.types.recordInRange(t, t.args.flatMap(_.headOption).flatMap(g.positionIn(t.receiver, _)))
+    s
 
   /** `recv.map(f)` on a `List` with a lambda: its elements are values of the lambda's body. */
   def mapped(s: TyperState, recv: Type, origin: Resolution, t: Trees.MethodCall): TyperState =
@@ -606,14 +630,15 @@ object Ranges:
   /** One range goal under construction: its variables (a binding by its symbol, any other integer
     * expression as a fresh variable of its type) and premises. `accepted` keeps only the props a
     * facts-lane decision may rely on (`spec/properties.md` Rule P7.8); the typer's own range goals
-    * accept every prop it recorded.
+    * accept every prop it recorded. `arrays`: every array is the built-in one ([[read]]), so sizes are known.
     */
   final private class Goal(
       s: TyperState,
       ctx: Context,
       assumed: Option[(Int, VarType)],
       site: Span,
-      accepted: Span => Boolean = _ => true
+      accepted: Span => Boolean = _ => true,
+      arrays: Boolean = false
   ):
     private val vars = scala.collection.mutable.LinkedHashMap.empty[String, VarType]
     private val hyps = scala.collection.mutable.ListBuffer.empty[Formula]
@@ -744,11 +769,71 @@ object Ranges:
             )
             r
           }
-        case a: Trees.Apply if sure => called(a, scope)
+        case a: Trees.Apply if sure                                       => called(a, scope)
+        case m @ Trees.MethodCall(a, _, None | Some(Nil), _) if isSize(m) =>
+          intType(m).flatMap(vt => size(a, scope, vt).orElse(Some(rangeOnly(m, scope, vt))))
         case Trees.MethodCall(Trees.Ident(p, _), m @ ("max" | "min"), None, _)
             if scope.get(p).orElse(ctx.global.get(p)).isEmpty =>
           bounded(p).map(vt => Term.Const(if m == "max" then vt.hi else vt.lo))
         case _ => intType(t).map(rangeOnly(t, scope, _))
+
+    /** Whether `m` calls `Sized.size`. */
+    private def isSize(m: Trees.MethodCall): Boolean = member(m, "Sized", "size")
+
+    private def member(m: Trees.MethodCall, cap: String, name: String): Boolean =
+      s.types.resolution(m).exists {
+        case Resolution.CapMember(_, id) =>
+          s.symbols(id).name == name && s.symbols.preludeName(s.symbols(id).owner) == cap
+        case _ => false
+      }
+
+    /** The calls taken for members of the built-in array, where `arrays`. */
+    private val relied = scala.collection.mutable.ListBuffer.empty[Tree]
+
+    /** The size of `t`: of a binding or a field read on one, one variable wherever it is written, since a value never
+      * changes, of the receiver's index type `vt`; where `arrays`, that of what binds it, of `tabulate(n, f)` `n`, and
+      * of `a.set(i, v)` that of `a`.
+      */
+    private def size(t: Tree, scope: Map[String, SymbolId], vt: VarType): Option[Term] = t match
+      case c @ Trees.StaticCall(_, "tabulate", Some(List(n, _)), _) if arrays && s.types.isTabulate(c) =>
+        relied += c
+        term(n, scope)
+      case m @ Trees.MethodCall(a, _, Some(List(_, _)), _) if arrays && member(m, "Updating", "set") =>
+        relied += m
+        size(a, scope, vt)
+      case _ =>
+        path(t, scope).map { p =>
+          val v = p + ".size()"
+          if !vars.contains(v) then
+            vars(v) = vt
+            t match
+              case Trees.Ident(n, _) if arrays =>
+                scope.get(n).flatMap(s.lets.get).flatMap((init, at) => size(init, at, vt))
+                  .foreach(z => hyps += Formula.Cmp(CmpOp.Eq, Term.Var(v), z))
+              case _ => ()
+          Term.Var(v)
+        }
+
+    /** The calls the proof of `0 <= i < a.size()` relies on, where it is proved; the prover is not asked where nothing
+      * known bounds `a.size()` from below.
+      */
+    def positionIn(a: Tree, i: Tree): Option[List[Tree]] =
+      size(a, ctx.local, VarType.U64).zip(term(i, ctx.local)).flatMap { (n, x) =>
+        assumeFacts()
+        ctx.filled.foreach { (p, call, around) =>
+          for
+            count <- call.args.flatMap(_.headOption)
+            v <- variable(p)
+            c <- term(count, around)
+          do
+            relied += call
+            hyps += Formula.Cmp(CmpOp.Lt, v, c)
+        }
+        val known = hyps.toList.flatMap(h => Obligation.mentioned(Obligation(Nil, Nil, h))).toSet
+        val asked = Obligation.mentioned(Obligation(Nil, Nil, Formula.Cmp(CmpOp.Eq, n, zeroC))).exists(known)
+        val goal = Formula.And(Formula.Cmp(CmpOp.Ge, x, zeroC), Formula.Cmp(CmpOp.Lt, x, n))
+        Option.when((asked || n.isInstanceOf[Term.Const]) && proves(goal, "OutOfBounds"))(relied.toList)
+      }
 
     /** `t` as what a constructor's field reads of it ([[siteKnows]]). */
     def value(t: Tree, scope: Map[String, SymbolId]): Invariants.Value =

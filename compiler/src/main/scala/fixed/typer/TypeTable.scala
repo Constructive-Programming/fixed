@@ -79,6 +79,25 @@ final class TypeTable private (
 
   def methodSignature(call: Trees.MethodCall): Option[Type] = Option(methodSignatures.get(call))
 
+  /** The calls of the prelude's `Updating.tabulate`. */
+  private val tabulates = java.util.IdentityHashMap[Tree, Unit]()
+
+  def recordTabulate(call: Tree, is: Boolean): Unit = if is then tabulates.put(call, ()) else tabulates.remove(call)
+
+  def isTabulate(call: Tree): Boolean = tabulates.containsKey(call)
+
+  /** Reads `a.at(i)` whose index the prover showed in range ([[Ranges.read]]), each with the calls the proof takes for
+    * members of the built-in array.
+    */
+  private val inRange = java.util.IdentityHashMap[Tree, List[Tree]]()
+
+  def recordInRange(read: Tree, relied: Option[List[Tree]]): Unit =
+    val _ = relied match
+      case Some(ts) => inRange.put(read, ts)
+      case None     => inRange.remove(read)
+
+  def inRangeOf(read: Tree): Option[List[Tree]] = Option(inRange.get(read))
+
   /** A callback's consumer may use the expanded release effects where its producer takes Cleanup of T. */
   private val callbackTypes = java.util.IdentityHashMap[Tree, Type]()
 

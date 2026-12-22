@@ -1,0 +1,46 @@
+// Rule S4.16.e: reads with an index proved in range (total, double, guarded, local) and reads that keep their test,
+// among them those whose proof would rest on a program type that breaks the laws of a position (Liar).
+use std.io.Console
+
+type Image = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+data Liar:
+    Liar(only: u64)
+
+Liar satisfies Updating of (u64, u64):
+    fn size = 1000
+    fn get(_i: u64) = Optional.some(self.only)
+    Self.fn tabulate(_size: u64, f: u64 -> u64) = Liar.Liar(f(999))
+    fn set(_i: u64, _value: u64) = self
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn total(a: Image) -> u64 with Overflow + OutOfBounds = upto(a.size()).fold(0, (s, i) -> s + a.at(i))
+
+fn double(a: Image) -> Image with Overflow + OutOfBounds = Updating.tabulate(a.size(), (i) -> a.at(i) * 2)
+
+fn guarded(a: Image, i: u64) -> u64 with OutOfBounds = if i < a.size(): a.at(i) else: 0
+
+fn local() -> u64 with Overflow + OutOfBounds =
+    let b = Updating.tabulate(8, (i) -> i)
+    let c = b.set(7, 70)
+    if total(c) > 0: c.at(7) else: 0
+
+fn past(a: Image, i: u64) -> u64 with OutOfBounds = if i <= a.size(): a.at(i) else: 0
+
+fn shadowed(a: Image, i: u64) -> Image with Overflow + OutOfBounds = Updating.tabulate(i + 1, (i) -> a.at(i))
+
+fn through(a: Image) -> Liar with OutOfBounds = Updating.tabulate(a.size(), (i) -> a.at(i))
+
+fn sized(a: Image, l: Liar) -> u64 with OutOfBounds = if 3 < l.size(): a.at(3) else: 0
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let a = Updating.tabulate(3, (i) -> i * 7)
+    Console.printLine(total(a).show())
+    Console.printLine(total(double(a)).show())
+    Console.printLine(guarded(a, 3).show())
+    Console.printLine(local().show())
+    Console.printLine(boundsOrNone(() -> past(a, 3)).fold((v) -> v.show(), () -> "caught"))
+    Console.printLine(boundsOrNone(() -> shadowed(a, 5).size()).fold((v) -> v.show(), () -> "caught"))
+    Console.printLine(boundsOrNone(() -> through(a).only).fold((v) -> v.show(), () -> "caught"))
+    Console.printLine(boundsOrNone(() -> sized(a, Liar.Liar(1))).fold((v) -> v.show(), () -> "caught"))
