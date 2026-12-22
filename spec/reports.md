@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.28
+**Status:** Draft v0.2.29
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-12-18
+**Last revised:** 2026-12-22
+
+**Changes from v0.2.28.** Rule RP5.5: `W070`, a value a block drops (`spec/quantities.md` Rule Q5.10.a), joins the warning codes.
 
 **Changes from v0.2.27, twenty-second part.** Rule RP5.5, classes 8 and 9 (owner's decision of 2026-12-16, "point 3: A"; the coordinator's queue, item 55): the compiler's `T018` and `T020` are renumbered `E093` and `E091`, the specs' numbers, and retired; no error is numbered differently by the compiler and the specs any more, so the sentence that said so is gone.
 
@@ -402,6 +404,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `W062` | a qualified call of a member that the receiver's bound excludes | — | `spec/type_system.md` Rule 6.2.e |
 | `W063` | a constructor pattern with a literal field against a type whose `Eq` is declared: it compares structure, not `==` | — | `spec/pattern_matching.md` Rule M3.4.d |
 | `W069` | a child capability's member that takes the parameter types of a parent's member of its name with another result: no argument tells them apart | — | `spec/type_system.md` Rule 6.2.c |
+| `W070` | an expression of a block, not its last, whose value nothing uses | — | `spec/quantities.md` Rule Q5.10.a |
 | `W092` | an unreachable `match` case, handler clause or `return(…)` clause | `E092` | `spec/pattern_matching.md` Rule M7.1, `spec/effects.md` §5.3 |
 | `W108` | an `assume prop` the static prover proves, or of a law that holds by construction (`spec/stdlib.md` Rule S4.8.a), so `assume` is unnecessary | — | `spec/properties.md` Rule P7.1, step 4 |
 | `W109` | *retired* (2026-11-26): a counterexample to an `assume prop` is `E102`; the number is never reused | — | `spec/properties.md` Rule P7.1, step 4 |

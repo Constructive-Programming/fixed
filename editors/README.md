@@ -4,7 +4,7 @@ Public install page:
 [fixed.constructive.dev/editors.html](https://fixed.constructive.dev/editors.html).
 
 Six artifacts, each scoped to one ecosystem. They share the lexical surface of
-`spec/syntax_grammar.ebnf` (v0.4.23): `//` comments, `"…"` strings, `'…'` chars,
+`spec/syntax_grammar.ebnf` (v0.4.24): `//` comments, `"…"` strings, `'…'` chars,
 decimal integers/floats with `_` separators, 35 reserved words, the
 contextual words `assume`, `strict`, `singular` and `consume`, and the primitive types (`u8` … `u64`,
 `i8` … `i64`, `f32`, `f64`, `bool`, `char`), coloured as types.

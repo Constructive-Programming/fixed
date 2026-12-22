@@ -273,6 +273,12 @@ class ScannerSuite extends FunSuite:
       Seq(TokenKind.KwFn, TokenKind.LowerIdent, TokenKind.KwWith, TokenKind.UpperIdent, TokenKind.Eof)
     )
 
+  test("a deeper line that starts with `-` continues; one at the block's indent is a new statement"):
+    import TokenKind.*
+    assertEquals(kinds("a\n  - b\n  - c\n"), Seq(LowerIdent, Minus, LowerIdent, Minus, LowerIdent, Eof))
+    assertEquals(kinds("a\n- b\n"), Seq(LowerIdent, Newline, Minus, LowerIdent, Eof))
+    assertEquals(kinds("a =\n  - b\n"), Seq(LowerIdent, Eq, Indent, Minus, LowerIdent, Dedent, Eof))
+
   test("brackets suppress off-side rule"):
     val input =
       """f(

@@ -1,5 +1,5 @@
 /**
- * Tree-sitter grammar for Fixed (spec/syntax_grammar.ebnf v0.4.23).
+ * Tree-sitter grammar for Fixed (spec/syntax_grammar.ebnf v0.4.24).
  *
  * This grammar is tuned for highlighting, not for conformance: it accepts
  * the shapes the spec allows without trying to be the reference parser. The

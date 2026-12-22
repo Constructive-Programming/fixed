@@ -3,9 +3,16 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.23
+   Status:        DRAFT v0.4.24
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-18
+   Last revised:  2026-12-22
+
+   Refinements in v0.4.24
+   ----------------------
+   Leading continuation takes `-` where its line is indented more than
+   the block it is in (owner's decision of 2026-12-22): the line
+   continues the expression above it, as a line that starts with `+`
+   does. Before, it was a statement of its own whose value was dropped.
 
    Refinements in v0.4.23
    ----------------------
@@ -443,6 +450,19 @@
    start-of-line. Both shapes parse as a single logical line. (Cap
    composition `+` only appears in `is`-bound and `extends` positions,
    so leading `+` in expression context is unambiguous.)
+
+   `-` is also a prefix operator, so the indent decides. A line that
+   starts with `-` continues the logical line above it if it is indented
+   more than the enclosing block and does not open a block (the line
+   above does not end in `=`, `->`, `=>` or `:`). At the block's own
+   indent it is a new statement:
+
+       let g = a * 2
+           - 1            // g is a * 2 - 1
+       -g                 // a statement: the negation of g
+
+   If nothing uses the value of such a statement, it is reported
+   (`W070`, spec/quantities.md Rule Q5.10.a).
 
    The continuation rules apply when the next physical line is *not*
    indented more than the current line — that case engages the off-side

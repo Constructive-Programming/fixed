@@ -32,7 +32,7 @@ enum DiagCode:
   case T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T014, T016, T019,
     T022, T023, T024, T025, T027, T028, T029, T031, T032, T033, T034
   case B002, B003, B004, B005
-  case W021, W060, W061, W062, W063, W069, W081, W092, W108, W111, W112, W113, W114
+  case W021, W060, W061, W062, W063, W069, W070, W081, W092, W108, W111, W112, W113, W114
 
   /** The error class of `spec/reports.md` Rule RP5.5, which is the exit code of a run whose errors
     * have no smaller class. `0` for a `W` code.
@@ -44,19 +44,20 @@ enum DiagCode:
     case T001 | T003 | T004 | E063 | E067 => 5
     case T002 | T006 | T007 | T008 | T010 | T014 | T022 | T023 | T024 | T025 | T027 | T028 | T029 | T031 |
         T032 | T033 | T034 | E066 | E068 | E069 => 6
-    case T011                                                                                     => 7
-    case T009 | E080 | T016 | E093 | E096 | T019                                                  => 8
-    case E091 | E090 | E095 | E097 | E098 | E099                                                  => 9
-    case E100 | E103                                                                              => 10
-    case E102 | E107 | E108 | E109 | E111 | E112                                                  => 11
-    case E072 | E083                                                                              => 12
-    case E085 | E110                                                                              => 14
-    case E060                                                                                     => 16
-    case L001                                                                                     => 17
-    case B004                                                                                     => 18
-    case E106                                                                                     => 20
-    case T005 | B002 | B003 | B005                                                                => 99
-    case W021 | W060 | W061 | W062 | W063 | W069 | W081 | W092 | W108 | W111 | W112 | W113 | W114 => 0
+    case T011                                    => 7
+    case T009 | E080 | T016 | E093 | E096 | T019 => 8
+    case E091 | E090 | E095 | E097 | E098 | E099 => 9
+    case E100 | E103                             => 10
+    case E102 | E107 | E108 | E109 | E111 | E112 => 11
+    case E072 | E083                             => 12
+    case E085 | E110                             => 14
+    case E060                                    => 16
+    case L001                                    => 17
+    case B004                                    => 18
+    case E106                                    => 20
+    case T005 | B002 | B003 | B005               => 99
+    case W021 | W060 | W061 | W062 | W063 | W069 | W070 | W081 | W092 | W108 | W111 | W112 | W113 |
+        W114 => 0
 
 /** A diagnostic: code, source span, explanation and an optional copy-pasteable suggestion. */
 final case class Diagnostic(

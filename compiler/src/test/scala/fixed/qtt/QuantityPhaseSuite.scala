@@ -27,6 +27,16 @@ class QuantityPhaseSuite extends munit.FunSuite:
     assertEquals(unused(code), List(code.indexOf("z:")))
     assertEquals(unused(code.replace("k(1, z)", "k(z, 1)")), Nil)
 
+  test("Rule Q5.10.a: a value a block drops warns (W070); a unit, a diverging call, the last and a `let _` do not"):
+    def dropped(code: String): List[Int] =
+      val unit = compileCode(code)
+      assert(!unit.hasErrors, unit.diagnostics)
+      unit.diagnostics.filter(_.code == DiagCode.W070).map(_.span.start)
+    val code = "fn f(a: i64) -> i64 with Overflow =\n    let g = a * 2\n    - 1\n    a + 3\n    let _ = a + 4\n    g\n"
+    assertEquals(dropped(code), List(code.indexOf("- 1"), code.indexOf("a + 3")))
+    assertEquals(dropped("fn f(a: i64) -> i64 with Overflow =\n    let g = a * 2\n        - 1\n    g\n"), Nil)
+    assertEquals(dropped("fn u() -> () = ()\n\nfn f() -> i64 =\n    u()\n    1\n"), Nil)
+
   test("Rule 5.11: an ascribed callee and an ascribed let-bound lambda are counted as the plain ones"):
     val code = "fn k(x: i64, _y: i64) -> i64 = x\nfn c(z: i64) -> i64 = (k is (i64, i64) -> i64)(1, z)\n"
     assertEquals(unused(code), List(code.indexOf("z:")), "the callee's 0 parameter")

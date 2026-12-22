@@ -146,9 +146,11 @@ bool tree_sitter_fixed_external_scanner_scan(
   }
 
   if (valid_symbols[NEWLINE]) {
-    // Leading continuation tokens keep the logical line open.
+    // Leading continuation tokens keep the logical line open; `-` does so only
+    // on a line deeper than its block, where it is not a prefix operator.
     int32_t next = lexer->lookahead;
-    if (next == '.' || next == '|' || next == '+' || next == 'w' || next == 'e') {
+    if (next == '.' || next == '|' || next == '+' || next == 'w' || next == 'e' ||
+        (next == '-' && indent > current)) {
       return false;
     }
     lexer->result_symbol = NEWLINE;

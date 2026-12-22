@@ -47,6 +47,25 @@ If you start from a task rather than a feature:
 | state an invariant next to the type | [Declare a `prop`](properties.md#properties-on-capabilities) |
 | constrain values without wrapper types | [Refinement types](properties.md#refinement-types) |
 
+## Splitting a long expression
+
+End the line with the operator, or start the next line with `+` or `-`,
+indented more than the block:
+
+```fixed
+fn net(gross: i64, tax: i64, fees: i64) -> i64 with Overflow =
+    let total = gross
+        - tax
+        - fees
+    total
+```
+
+At the block's own indent, a line that starts with `-` is a new
+statement. If nothing uses its value, the compiler says so
+(`warning[W070]`), as it does for any value a block drops. Write
+`let _ = …` to drop one on purpose
+([`quantities.md` Rule Q5.10.a](../quantities.md)).
+
 These are worked examples, not a tutorial. For the semantics behind
 each feature, see the [specification](../type_system.md) section it
 cites.

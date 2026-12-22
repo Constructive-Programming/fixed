@@ -1,0 +1,22 @@
+// A line that starts with `-` and is deeper than its block continues the line above (syntax_grammar.ebnf, Leading continuation).
+use std.io.Console
+
+fn one(a: i64) -> i64 with Overflow =
+    let g = a * 2
+        - 1
+        - 1
+    g
+
+fn neg(a: i64) -> i64 with Overflow =
+    let b = a + 1
+    -b
+
+fn sign(a: i64) -> i64 =
+    match a:
+        1 => 10
+        _ => 0
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(one(5).show())
+    Console.printLine(neg(5).show())
+    Console.printLine(sign(-1).show())

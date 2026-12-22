@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.11
+**Status:** Draft v0.6.12
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
-**Last revised:** 2026-12-21
+**Last revised:** 2026-12-22
+
+**Changes from v0.6.11.** Rule Q5.10.a (owner's decision of 2026-12-22): a value that a block drops is `W070`.
 
 **Changes from v0.6.10.** Rule Q7.6.b assigns suppressed payloads to the receiving clause’s cleanup scope and permits borrowed inspection.
 
@@ -262,6 +264,16 @@ fn g(x: i64) -> i64 with Overflow =
     let b = x + 2     // x used once
     a + b
 // x's quantity = 1 + 1 = ω
+```
+
+**Rule Q5.10.a (A dropped value).** An expression of a block that is not its last and whose type is neither `()` nor `!` gives a value that nothing uses. It is `warning[W070]: the value of this expression is dropped` at the expression (owner's decision of 2026-12-22), whether or not evaluating it performs an effect *(author's choice)*. `let _ = e` drops a value without the warning. A `do:` block with a bind (`pat <- m`) sequences its statements and gives no warning.
+
+```fixed
+fn f(a: i64) -> i64 with Overflow =
+    let g = a * 2
+    a + 3             // warning[W070]
+    let _ = a + 4     // dropped on purpose
+    g
 ```
 
 ### 5.11 `resume` in handlers (Rule Q5.11)

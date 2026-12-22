@@ -154,7 +154,8 @@ object Scanner:
     *   1. dual-mode (= / -> / =>) + deeper indent  → push, INDENT (also
     *      re-engages off-side inside parens)
     *   2. inside un-engaged brackets               → suppressed, no token
-    *   3. next line starts with leading-cont       → continuation, no token
+    *   3. next line starts with leading-cont, or is
+    *      deeper and starts with `-`               → continuation, no token
     *   4. previous line ended with trailing-cont   → continuation, no token
     *   5. off-side: deeper + previous `:`          → push, INDENT
     *                shallower                      → pop levels, DEDENT(s)
@@ -184,7 +185,8 @@ object Scanner:
     else if state.isInsideSuppressedBrackets then
       state
     else if lastKind != TokenKind.NoStart && lastKind != TokenKind.Newline
-      && peekKindIsLeadingContinuation(source, state.pos)
+      && (peekKindIsLeadingContinuation(source, pos)
+        || newIndent > state.currentIndent && source.content.charAt(pos) == '-')
     then
       state
     else if Tokens.trailingContinuationKinds.contains(lastKind.ordinal) then

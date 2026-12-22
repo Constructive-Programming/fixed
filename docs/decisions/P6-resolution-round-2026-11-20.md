@@ -3145,3 +3145,17 @@ Put to the owner: accept these props now and report them as open, then decide ho
 - A cost prop stays an error. A bound that nothing checks is not accepted.
 - `--explain-selection` printed `steps=O(1), netCells=O(1), open` for every member of every candidate of a source build, a recursive walk of a linked list included. The value was a constant in the code. The owner agreed to remove it: no bound now counts as *other* (Rule CT8.3) for every candidate alike, so the scores printed are lower and the choices are the same.
 - `fip` on function declarations and selection by measured costs are not part of this.
+
+## 2026-12-22: a line that starts with `-`, and dropped values (decided)
+
+Found while the imaging benchmarks were written (`docs/plans/phase-5.1-numeric-arrays.md`, slice S4): `let g = a * 2` followed by a deeper line `- 1` gave 10 for `a = 5`, with no diagnostic. The second line was a statement of its own, and its value was dropped.
+
+The owner: "It should have been 9 AND it should warn about dropped expressions".
+
+- A line that starts with `-` and is indented more than its block continues the line above (`spec/syntax_grammar.ebnf`, Leading continuation).
+- A value that a block drops is `W070` (`spec/quantities.md` Rule Q5.10.a).
+
+What I chose in building it:
+
+- At the block's own indent, a line that starts with `-` stays a statement, so that `-g` can end a block. If its value is dropped, `W070` says how to continue the line above.
+- The warning does not depend on effects: `next()` called only for its effect is reported too if it returns a value. `let _ = next()` says that the value is not wanted.
