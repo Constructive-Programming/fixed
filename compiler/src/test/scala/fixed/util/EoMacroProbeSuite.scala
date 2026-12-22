@@ -3,7 +3,7 @@ package fixed.util
 import dev.constructive.eo.generics.{lens, plate, prism}
 import dev.constructive.eo.optics.Plated
 
-/** cats-eo-generics is built with Scala 3.9; this pins that its macros expand and run on ours. */
+/** eo-generics is built with Scala 3.9; this pins that its macros expand and run on ours. */
 class EoMacroProbeSuite extends munit.FunSuite:
   import EoMacroProbeSuite.*
 

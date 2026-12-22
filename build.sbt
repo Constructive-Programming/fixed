@@ -99,8 +99,8 @@ lazy val compiler = (project in file("compiler"))
   .settings(
     name := "fixed-compiler",
     libraryDependencies ++= Seq(
-      "dev.constructive" %% "cats-eo" % "1.3.0", // brings cats-core
-      "dev.constructive" %% "cats-eo-generics" % "1.3.0", // lens / prism / plate macros
+      "dev.constructive" %% "eo" % "2.1.1", // brings cats-core
+      "dev.constructive" %% "eo-generics" % "2.1.1", // lens / prism / plate macros
       ("io.github.uuverifiers" %% "princess" % "2026-05-20").cross(CrossVersion.for3Use2_13),
       "org.scalameta" %% "munit" % "1.3.7" % Test
     ),
