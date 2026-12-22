@@ -231,7 +231,7 @@ private[backend] trait Generated:
   protected def depthGuard(lim: Var, rem: Var, atZero: => Expr, stepBody: => Expr, out: CType): Expr =
     val u64 = CType.Int(64, signed = false)
     val zero = fresh("done", CType.Bool)
-    val run = Expr.Let(rem, Rhs.Prim(PrimOp.Sub, List(lim, Atom.IntC(1, u64))), stepBody)
+    val run = Expr.Let(rem, Rhs.Prim(PrimOp.Exact(PrimOp.Sub), List(lim, Atom.IntC(1, u64))), stepBody)
     Expr.Let(zero, Rhs.Prim(PrimOp.Eq, List(lim, Atom.IntC(0, u64))), result(Rhs.If(zero, atZero, run), out))
 
   private def unfoldRecurse(data: SymbolId, seed: Type, name: String, rt: CType, argsOf: Atom => List[Atom]): Leaf =

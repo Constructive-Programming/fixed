@@ -650,7 +650,9 @@ final class EmitLLVM(
       case (c @ PrimOp.Checked(PrimOp.Truncate, _, true, _), _)    => checkedOp(x, c, args, label)
       case (PrimOp.Saturating(inner, _), _)                        => prim(x, inner, args, label)
       case (PrimOp.Checked(inner, _, _, _), _)                     => prim(x, inner, args, label)
-      case (PrimOp.Div | PrimOp.Rem, CType.Int(_, signed))         =>
+      case (PrimOp.Exact(inner), CType.Int(_, signed))             =>
+        emit(s"${Instructions.instruction(inner, t)} ${if signed then "nsw" else "nuw"} $ty $ops")
+      case (PrimOp.Div | PrimOp.Rem, CType.Int(_, signed)) =>
         val name = if op == PrimOp.Div then "div" else "rem"
         emit(s"${if signed then "s" else "u"}$name $ty $ops")
       case (PrimOp.Neg, CType.Float(_))                                       => emit(s"fneg $ty $ops")

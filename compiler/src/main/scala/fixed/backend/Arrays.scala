@@ -151,7 +151,7 @@ private[backend] trait Arrays:
             (fresh("done", CType.Bool), fresh("v", elem), fresh("put", CType.Unit), fresh("i", u64))
           val again = Expr.Let(
             next,
-            Rhs.Prim(PrimOp.Add, List(i, Atom.IntC(1, u64))),
+            Rhs.Prim(PrimOp.Exact(PrimOp.Add), List(i, Atom.IntC(1, u64))),
             result(Rhs.Call(loop, List(a, next, n, f) ++ witness, runtime = false), CType.Boxed)
           )
           val step =

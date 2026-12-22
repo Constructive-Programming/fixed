@@ -106,7 +106,8 @@ extension (rhs: Rhs)
 
 /** Scalar operations. `Widen` converts to the result's wider type of the same kind; `Convert`
   * converts an `i64` to the result's type (`Numeric.fromI64`). On integers, the operations wrap and
-  * `Div`, `Rem` take a valid divisor: a proof established their range. `Checked` keeps the checks
+  * `Div`, `Rem` take a valid divisor. `Exact` is `Add`, `Sub` or `Mul` whose result a proof shows to fit its type, so
+  * that LLVM may rely on it: on any other operation its behaviour is undefined. `Checked` keeps the checks
   * of `spec/effects.md` Rule E3.6.b (`overflow`, `zero`), aborting at position `at`, or, empty, at
   * its last argument's (a table entry's position, [[Tables.at]]). `Saturating` gives the nearest
   * bound instead of overflowing; on `Div` it checks the divisor. `Sqrt` to `Floor` are on floats
@@ -116,6 +117,7 @@ enum PrimOp:
   case Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, Neg, Not, Widen, Convert, Sqrt, Abs
   case Sin, Cos, Exp, Log, Floor, ToFloat, Truncate
   case Checked(op: PrimOp, at: String, overflow: Boolean, zero: Boolean)
+  case Exact(op: PrimOp)
   case Saturating(op: PrimOp, at: String)
 
 object PrimOp:

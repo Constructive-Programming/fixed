@@ -1404,14 +1404,16 @@ float fx_array_f32le(fx_array *a, int64_t at, int64_t width, int64_t effect, fx_
     return v;
 }
 
-/* Element access at each width, written out so that `RuntimeCalls` and the device runtime can list them. */
+/* Element access at each width, written out so that `RuntimeCalls` and the device runtime can list them. An element's
+   address is counted in elements, not in bytes: LLVM then splits the index of a neighbourhood into its row and its
+   column. `bytes` is aligned to 8. */
 
 uint8_t fx_array_get_8(fx_array *a, int64_t i) {
     uint8_t v;
-    memcpy(&v, a->bytes + i * (int64_t)sizeof v, sizeof v);
+    memcpy(&v, (uint8_t *)(void *)a->bytes + i, sizeof v);
     return v;
 }
-void fx_array_put_8(fx_array *a, int64_t i, uint8_t v) { memcpy(a->bytes + i * (int64_t)sizeof v, &v, sizeof v); }
+void fx_array_put_8(fx_array *a, int64_t i, uint8_t v) { memcpy((uint8_t *)(void *)a->bytes + i, &v, sizeof v); }
 uint8_t fx_array_at_8(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
     return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_8(a, i);
 }
@@ -1427,10 +1429,10 @@ fx_array *fx_array_set_8(fx_array *a, int64_t i, uint8_t v, int64_t effect, fx_s
 
 uint16_t fx_array_get_16(fx_array *a, int64_t i) {
     uint16_t v;
-    memcpy(&v, a->bytes + i * (int64_t)sizeof v, sizeof v);
+    memcpy(&v, (uint16_t *)(void *)a->bytes + i, sizeof v);
     return v;
 }
-void fx_array_put_16(fx_array *a, int64_t i, uint16_t v) { memcpy(a->bytes + i * (int64_t)sizeof v, &v, sizeof v); }
+void fx_array_put_16(fx_array *a, int64_t i, uint16_t v) { memcpy((uint16_t *)(void *)a->bytes + i, &v, sizeof v); }
 uint16_t fx_array_at_16(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
     return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_16(a, i);
 }
@@ -1446,10 +1448,10 @@ fx_array *fx_array_set_16(fx_array *a, int64_t i, uint16_t v, int64_t effect, fx
 
 uint32_t fx_array_get_32(fx_array *a, int64_t i) {
     uint32_t v;
-    memcpy(&v, a->bytes + i * (int64_t)sizeof v, sizeof v);
+    memcpy(&v, (uint32_t *)(void *)a->bytes + i, sizeof v);
     return v;
 }
-void fx_array_put_32(fx_array *a, int64_t i, uint32_t v) { memcpy(a->bytes + i * (int64_t)sizeof v, &v, sizeof v); }
+void fx_array_put_32(fx_array *a, int64_t i, uint32_t v) { memcpy((uint32_t *)(void *)a->bytes + i, &v, sizeof v); }
 uint32_t fx_array_at_32(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
     return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_32(a, i);
 }
@@ -1465,10 +1467,10 @@ fx_array *fx_array_set_32(fx_array *a, int64_t i, uint32_t v, int64_t effect, fx
 
 uint64_t fx_array_get_64(fx_array *a, int64_t i) {
     uint64_t v;
-    memcpy(&v, a->bytes + i * (int64_t)sizeof v, sizeof v);
+    memcpy(&v, (uint64_t *)(void *)a->bytes + i, sizeof v);
     return v;
 }
-void fx_array_put_64(fx_array *a, int64_t i, uint64_t v) { memcpy(a->bytes + i * (int64_t)sizeof v, &v, sizeof v); }
+void fx_array_put_64(fx_array *a, int64_t i, uint64_t v) { memcpy((uint64_t *)(void *)a->bytes + i, &v, sizeof v); }
 uint64_t fx_array_at_64(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
     return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_64(a, i);
 }
@@ -1484,10 +1486,10 @@ fx_array *fx_array_set_64(fx_array *a, int64_t i, uint64_t v, int64_t effect, fx
 
 float fx_array_get_f32(fx_array *a, int64_t i) {
     float v;
-    memcpy(&v, a->bytes + i * (int64_t)sizeof v, sizeof v);
+    memcpy(&v, (float *)(void *)a->bytes + i, sizeof v);
     return v;
 }
-void fx_array_put_f32(fx_array *a, int64_t i, float v) { memcpy(a->bytes + i * (int64_t)sizeof v, &v, sizeof v); }
+void fx_array_put_f32(fx_array *a, int64_t i, float v) { memcpy((float *)(void *)a->bytes + i, &v, sizeof v); }
 float fx_array_at_f32(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
     return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_f32(a, i);
 }
@@ -1503,10 +1505,10 @@ fx_array *fx_array_set_f32(fx_array *a, int64_t i, float v, int64_t effect, fx_s
 
 double fx_array_get_f64(fx_array *a, int64_t i) {
     double v;
-    memcpy(&v, a->bytes + i * (int64_t)sizeof v, sizeof v);
+    memcpy(&v, (double *)(void *)a->bytes + i, sizeof v);
     return v;
 }
-void fx_array_put_f64(fx_array *a, int64_t i, double v) { memcpy(a->bytes + i * (int64_t)sizeof v, &v, sizeof v); }
+void fx_array_put_f64(fx_array *a, int64_t i, double v) { memcpy((double *)(void *)a->bytes + i, &v, sizeof v); }
 double fx_array_at_f64(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
     return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_f64(a, i);
 }

@@ -28,12 +28,17 @@ private[backend] trait Arith:
         val (overflow, zero) = unit.resolutionOf(tree) match
           case Some(Resolution.Arith(o, z)) => (o && !inRange(tree, sc), z)
           case _                            => (true, op == PrimOp.Div || op == PrimOp.Rem)
-        if overflow || zero then PrimOp.Checked(op, position(tree.span), overflow, zero) else op
+        if overflow || zero then PrimOp.Checked(op, position(tree.span), overflow, zero)
+        else if Arith.exact(op) then PrimOp.Exact(op)
+        else op
       case _ => op
 
 object Arith:
   /** The integer operations that may leave their type's range or divide by zero. */
   val ops: Set[PrimOp] = Set(PrimOp.Add, PrimOp.Sub, PrimOp.Mul, PrimOp.Div, PrimOp.Rem, PrimOp.Neg, PrimOp.Convert)
+
+  /** The operations that LLVM can be told not to leave their type's range. */
+  val exact: Set[PrimOp] = Set(PrimOp.Add, PrimOp.Sub, PrimOp.Mul)
 
   /** Whether `v` is in the range of an integer of `bits` bits. */
   def fits(v: BigInt, bits: Int, signed: Boolean): Boolean =

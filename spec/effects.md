@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.28
+**Status:** Draft v0.3.29
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.28.** Rule E3.6.e.8 (new; `docs/plans/phase-5.1-numeric-arrays.md`, slice S9): an operation proved to fit its type is compiled as one that cannot overflow, which the optimiser relies on.
 
 **Changes from v0.3.27.** Rule E3.6.e.7 (new; `docs/plans/phase-5.1-numeric-arrays.md`, slice S8): the truncation of a float that conditions bound has no check, and the integer is known to be below the one the float was compared with; its effect stays.
 
@@ -346,7 +348,9 @@ fn scale(a: u32, b: u32, c: u32) -> u32 with Arithmetic =
 
 **Rule E3.6.j (Unhandled at `main`).** `Overflow` and `DivideByZero` belong to the effects the runtime handles for `main` (Rule E5.4). Its handler prints `fixed: panic: arithmetic overflow at <file>:<line>:<column>`, or `fixed: panic: integer division by zero at <file>:<line>:<column>`, to the standard error, and ends the program with exit status `101`, the status of the runtime's panics today *(author's choice: the text and the status)*. The position is that of the operation, also of `Overflow.overflow()` or `DivideByZero.divideByZero()` performed by name (owner's decision of 2026-11-24, item 8). It travels as a hidden argument of the operation that a handler clause in the program does not see, so no value of the program depends on a source position, as for the diagnostic sinks (Rule E4.6) *(author's choice)*; through a capability table, as a hidden last argument of the entry, never a global the caller sets (owner's decision of 2026-11-25; the convention is `spec/compilation_model.md` Rule CM4.6). In generic code the position is that of the generic operation as written (`x + x` in a function, its lambda or a `satisfies` body), not that of a call of the generic function: a generic function that calls another reports the callee's operation where that fails *(author's choice)*. This is the exit status of the program that `fixed ship` built, not an exit code of the compiler: a run-time abort has no class in `spec/reports.md` Rule RP5.5, which covers the compiler's commands only.
 
-**Compilation.** An operation that performs an arithmetic effect compiles to the checked machine operation (`llvm.sadd.with.overflow` and its kin, a compare for the divisor) and a branch to the operation's call (Rule E7.2) on the failing path. Where a clone knows the handler (§7.6), the branch goes to the handler's code directly. An operation from which Rule E3.6.d removed the effect, or whose check Rule E3.6.e.6 or E3.6.e.7 removed, compiles to the unchecked machine operation.
+**Rule E3.6.e.8 (A proved operation cannot overflow).** (The same plan, slice S9.) A `+`, `-` or `*` on an integer type whose check a proof removed (Rules E3.6.d, E3.6.e.6) compiles to the machine operation that the optimiser may take not to overflow (LLVM's `nuw` on an unsigned type, `nsw` on a signed one), and so do the compiler's own counters. The optimiser can then simplify indices as it does those of a C program. Nothing is claimed of an operation that keeps its check, or of the `wrapping…` members (Rule E3.6.i), which leave the range by design: they compile to the plain operation. A proof may rest on an `assumed` claim (Rule E3.6.e). Where that claim is false and the operation does overflow, the behaviour of the program is undefined, as it is for a read whose test the same claim removed (`spec/properties.md` Rule P7.8.a).
+
+**Compilation.** An operation that performs an arithmetic effect compiles to the checked machine operation (`llvm.sadd.with.overflow` and its kin, a compare for the divisor) and a branch to the operation's call (Rule E7.2) on the failing path. Where a clone knows the handler (§7.6), the branch goes to the handler's code directly. An operation from which Rule E3.6.d removed the effect, or whose check Rule E3.6.e.6 or E3.6.e.7 removed, compiles to the unchecked machine operation (Rule E3.6.e.8).
 
 ## 4. Effect rows
 

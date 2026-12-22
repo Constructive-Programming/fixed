@@ -26,6 +26,13 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
     assertEquals(count("loops", "with.overflow"), 1, "`n - 1` is proved, `a + a` is not")
     assert(!fns.keys.exists(_.startsWith("loops!")), fns.keys)
 
+  test("Rule E3.6.e.8: LLVM is told of a proved operation that it fits, and nothing of one that wraps or is checked"):
+    def told(f: String) = "= (add|sub|mul)( nuw| nsw|) ".r.findAllMatchIn(fns(f)).map(_.group(2).trim).toSet
+    assertEquals(told("near!0,1"), Set("nuw"))
+    assertEquals(told("signed"), Set("nsw"))
+    assertEquals(told("wrapped"), Set(""))
+    assertEquals(told("loops"), Set("nuw"), "`n - 1`; `a + a` is checked")
+
   test("Rule E3.6.e.7: a float truncated where conditions bound it has no check, and reads below the bound no test"):
     val fns = code("truncation_proved.fixed").map((n, f) => n.takeWhile(c => c != '[' && c != '!') -> f)
     val kept = List("denied", "below", "closed", "crossed", "shadowed", "edge", "part")
