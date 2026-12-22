@@ -105,7 +105,7 @@ class GpuSuite extends munit.FunSuite:
 
   /** The programs the device tests run, under `modes`. */
   private val programs = List("parse_int", "parse_bare", "parse_float", "trim_text", "param_imm_generic") ++
-    List("param_imm_reuse", "hole_aborts", "hole_total", "poly_recursion")
+    List("param_imm_reuse", "hole_aborts", "hole_total", "poly_recursion", "growing_tables")
 
   test("every function and global the host runtime exports, the device runtime defines"):
     val host = Gpu.exports(Backend.runtimeText("fixed_rt.c"))
@@ -185,14 +185,22 @@ class GpuSuite extends munit.FunSuite:
     modes("hole_aborts", Mode.NoSpecialise)
     modes("hole_total", Mode.Default)
 
+  /** Here and below, what needs no device is checked before [[needDevice]], so that a run without one sees it fail.
+    * `named` recurses 1,000 levels here and not 100,000: the device build runs no optimiser, so its tail call takes 32
+    * bytes of the 64 KiB stack for each level, where the host's becomes a loop.
+    */
   test("a capability table built at run time (polymorphic recursion) on amdgcn as natively"):
+    val path = "compiler/src/test/fixed/modes/growing_tables"
+    val levels = "100000"
+    val content = Files.readString(Path.of(s"$path.fixed"))
+    assert(content.contains(levels), "the depth to cut")
+    val src = SourceFile.fromString("growing_tables.fixed", content.replace(levels, "1000"))
+    assert(ir(src).contains("@fx_table("), "the program builds a table at run time")
     needDevice()
-    val path = "compiler/src/test/fixed/modes/poly_recursion"
-    assert(ir(SourceFile.fromPath(s"$path.fixed")).contains("@fx_table("), "the program builds a table at run time")
+    assertEquals(sameAsNative(src, Mode.Default)._2, Files.readString(Path.of(s"$path.expected")))
     modes("poly_recursion", Mode.Default)
 
   test("an arithmetic panic on amdgcn: the output before it, its position on the standard error, status 101"):
-    needDevice()
     val src = SourceFile.fromString(
       "gpu_panic.fixed",
       """use std.io.Console
@@ -203,16 +211,23 @@ class GpuSuite extends munit.FunSuite:
         |    Console.printLine((n + 18446744073709551615).show())
         |""".stripMargin
     )
+    val div = SourceFile.fromString(
+      "gpu_div.fixed",
+      src.content.replace(
+        "(n + 18446744073709551615)",
+        "(7 / (n - 1))"
+      ).replace("Overflow =", "Overflow + DivideByZero =")
+    )
+    List(src, div).foreach(ir(_))
+    needDevice()
     val (code, out, err) = sameAsNative(src, Mode.Default, "1\n")
     assertEquals((code, out), (101, "before\n"))
     assert(err.matches("fixed: panic: arithmetic overflow at gpu_panic.fixed:6:\\d+\n"), err)
-    val div = SourceFile.fromString("gpu_div.fixed", src.content.replace("(n + 18446744073709551615)", "(7 / (n - 1))"))
     val (dcode, dout, derr) = sameAsNative(div, Mode.Default, "1\n")
     assertEquals((dcode, dout), (101, "before\n"))
     assert(derr.matches("fixed: panic: integer division by zero at gpu_div.fixed:6:\\d+\n"), derr)
 
   test("a program that outgrows the device arena stops with status 102 and says so"):
-    needDevice()
     val src = SourceFile.fromString(
       "gpu_oom.fixed",
       """use std.io.Console
@@ -226,6 +241,7 @@ class GpuSuite extends munit.FunSuite:
         |""".stripMargin
     )
     val code = ir(src)
+    needDevice()
     assertEquals(run(ship(code, dir.resolve("gpu_oom"), gpu = false), "")._1, 0, "the host build first ends")
     assertEquals(run(ship(code, dir.resolve("gpu_oom.gpu"), gpu = true), ""), (102, "", "fixed: out of memory\n"))
 
