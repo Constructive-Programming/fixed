@@ -77,7 +77,7 @@ object Props extends Phase:
     val statuses = weaken(props, decided)
     val verdicts = props.zip(decided).map { (pp, d) =>
       val result = PropsLock.normalised(d.result)
-      val shown = broken.get(pp.name).orElse(pp.ob.toOption.flatMap(l => counterexample(result, l.plain)))
+      val shown = broken.get(pp.name).map(_.inputs).orElse(pp.ob.toOption.flatMap(l => counterexample(result, l.plain)))
       val assumed = pp.decl.assumed
       PropVerdict(pp.name, pp.decl.span, result, d.key, d.recorded, assumed, statuses(pp.name), d.used, shown)
     }
@@ -88,7 +88,7 @@ object Props extends Phase:
       unaided(verdicts)
     ))
     val open = props.zip(verdicts).collect { case (pp, v) if pp.law && v.status == PropStatus.Open => undecided(v) }
-    unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved, broken.keySet)) ++ open ++
+    unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved, broken)) ++ open ++
       merged(unit, verdicts) ++ substituted ++ Premises.needless(unit) ++ Premises.primitive(unit) ++
       fixed.typer.Replacements.diagnostics(unit))
 
@@ -410,7 +410,10 @@ object Props extends Phase:
   /** A prop's diagnostics (Rules P7.1, P7.6): its counterexample, `W108` for an `assume` the prover made unnecessary,
     * and `E106` under `--require-proved` for a prop that is assumed or open.
     */
-  private def diagnostics(requireProved: Boolean, broken: Set[String])(v: PropVerdict): List[Diagnostic] =
+  private def diagnostics(
+      requireProved: Boolean,
+      broken: Map[String, PropsLock.Broken]
+  )(v: PropVerdict): List[Diagnostic] =
     val unnecessary = Option.when(v.assumed && v.status == PropStatus.Proved) {
       Diagnostic(Severity.Warning, DiagCode.W108, v.span, s"prop ${v.name} is proved; `assume` is unnecessary")
     }
@@ -423,9 +426,7 @@ object Props extends Phase:
         DiagCode.E102,
         v.span,
         s"prop failed: ${v.name}; counterexample: $c",
-        Option.when(broken(v.name))(
-          "`fixed falsify` found this input and `props.lock` records it: fix the prop or the code it calls"
-        )
+        broken.get(v.name).map(_.hint)
       )
     )
     failed.toList ++ unnecessary ++ unproved

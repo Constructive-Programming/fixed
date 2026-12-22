@@ -23,12 +23,18 @@ class PropsLockSuite extends munit.FunSuite:
       file: Path,
       props: List[String],
       prover: (Obligation, Long) => Result = Prover.prove,
-      steps: Long = Prover.defaultBudget
+      steps: Long = Prover.defaultBudget,
+      noPropCache: Boolean = false
   ): CompilationUnit =
     val code = ("cap Checked:" :: props.map("    " + _)).mkString("", "\n", "\nfn main() -> () = ()\n")
     val _ = Files.writeString(file, code)
     val unit =
-      Compiler.compile(CompilationUnit(SourceFile.fromPath(file.toString), proverSteps = steps, prover = prover))
+      Compiler.compile(CompilationUnit(
+        SourceFile.fromPath(file.toString),
+        proverSteps = steps,
+        prover = prover,
+        noPropCache = noPropCache
+      ))
     PropsLock.record(unit)
 
   private val fits = "prop fits: forall (x: u8) suchThat x <= 150 -> x + 100 <= 255"
@@ -63,6 +69,15 @@ class PropsLockSuite extends munit.FunSuite:
   private def num(fields: Map[String, PropsLockJson.Value], name: String): Option[Long] =
     fields.get(name).collect { case PropsLockJson.Value.Num(n) => n }
 
+  /** `line` with the `check` its other fields call for, as the compiler or a forger writes it. */
+  private def checked(line: String): String =
+    PropsLockJson.parse(line) match
+      case Some(PropsLockJson.Value.Obj(fs)) =>
+        val body = fs.filterNot(_._1 == "check")
+        val check = PropsLock.hash(PropsLockJson.render(PropsLockJson.Value.Obj(body)))
+        PropsLockJson.render(PropsLockJson.Value.Obj(body :+ ("check" -> PropsLockJson.Value.Str(check))))
+      case other => fail(s"not a JSON object line: $line ($other)")
+
   private def names(fields: Map[String, PropsLockJson.Value], name: String): List[String] =
     fields.get(name) match
       case Some(PropsLockJson.Value.Arr(xs)) => xs.collect { case PropsLockJson.Value.Str(s) => s }
@@ -79,7 +94,7 @@ class PropsLockSuite extends munit.FunSuite:
     assertEquals(recorded(first).map(_._2), List(false, false, false))
     val lock = file.resolveSibling("props.lock")
     val text = Files.readString(lock)
-    assert(text.startsWith("""{"kind":"header","format":"fixed-props-lock","version":1}"""), text)
+    assert(text.startsWith("""{"kind":"header","format":"fixed-props-lock","version":2}"""), text)
     assert(validJsonLines(lock))
     val props = records(lock, "prop")
     assertEquals(
@@ -104,10 +119,12 @@ class PropsLockSuite extends munit.FunSuite:
     /** A result planted in the lock under the right key is what the next compile reports: it was not proved again. */
     val planted = Files.readAllLines(lock).asScala.toList.map { line =>
       if line.contains(""""name":"Checked.small"""") then
-        line
-          .replace(""""status":"proved"""", """"status":"open"""")
-          .replaceAll(""""steps":[0-9]+""", """"steps":7""")
-          .replace(""","budget":100000}""", ""","budget":100000,"reason":"planted"}""")
+        checked(
+          line
+            .replace(""""status":"proved"""", """"status":"open"""")
+            .replaceAll(""""steps":[0-9]+""", """"steps":7""")
+            .replace(""","budget":100000,""", ""","budget":100000,"reason":"planted",""")
+        )
       else line
     }
     val _ = Files.writeString(lock, planted.mkString("", "\n", "\n"))
@@ -174,8 +191,9 @@ class PropsLockSuite extends munit.FunSuite:
 
     /** What the falsifier will write. */
     val code = PropsLock.codeOf(trusted)
-    val found =
-      s"""{"kind":"counterexample","file":"a.fixed","name":"Checked.same","inputs":{"n":"7"},"code":"$code"}"""
+    def example(inputs: String, code: String) =
+      checked(s"""{"kind":"counterexample","file":"a.fixed","name":"Checked.same","inputs":$inputs,"code":"$code"}""")
+    val found = example("""{"n":"7"}""", code)
     val _ = Files.writeString(lock, Files.readString(lock) + found + "\n")
     def kept = Files.readAllLines(lock).asScala.contains(found)
 
@@ -193,6 +211,23 @@ class PropsLockSuite extends munit.FunSuite:
     /** The code changed: nothing blocks, and the input stays for the falsifier to try first. */
     assertEquals(statuses(run("n")), List(PropStatus.Assumed, PropStatus.Assumed))
     assert(kept, Files.readString(lock))
+
+    /** A record changed by hand blocks whatever its `code`, and no compile gives it a `check` that fits. */
+    val good = Files.readString(lock)
+    val changed = found.replace(code, "0" * code.length)
+    val _ = Files.writeString(lock, good.replace(found, changed))
+    for _ <- 1 to 2 do
+      val unit = run("n")
+      assertEquals(unit.diagnostics.map(_.code), List(DiagCode.E102))
+      assert(unit.diagnostics.head.suggestion.exists(_.contains("restore it")), unit.diagnostics)
+      assert(Files.readAllLines(lock).asScala.contains(changed), Files.readString(lock))
+
+    /** Two branches each found one: after the merge both stay, and the one on this code blocks. */
+    val here = example("""{"n":"3"}""", PropsLock.codeOf(run("n")))
+    val _ = Files.writeString(lock, good + here + "\n")
+    assertEquals(run("n").diagnostics.map(_.message), List("prop failed: Checked.same; counterexample: n = 3"))
+    assert(kept && Files.readAllLines(lock).asScala.contains(here), Files.readString(lock))
+    val _ = Files.writeString(lock, good)
 
     /** The prop is gone, and its record with it. */
     val _ = run("n", "assume prop other: forall (n: u64) -> keep(n) >= n")
@@ -343,47 +378,104 @@ class PropsLockSuite extends munit.FunSuite:
     val again = compile(d.resolve("b.fixed"), List("prop bounded: forall (x: u8) -> x < 255", small))
     assertEquals(again.diagnostics.map(_.code), List(DiagCode.E102), "proved again, so reported again")
 
-  test("valid legacy text records are migrated to JSON Lines; malformed ones are not reused"):
-    val file = dir("foreign").resolve("a.fixed")
+  test("Rule P7.1.b: a lock without checks, version 1 or the older text, gives its budgets and no result"):
+    val v1 = List(
+      """{"kind":"header","format":"fixed-props-lock","version":1}""",
+      """{"kind":"goal","file":"y.fixed","key":"k","status":"proved","steps":3,"prover":"v"}""",
+      """{"kind":"budget","file":"a.fixed","budget":7000}""",
+      """{"kind":"budget","file":"y.fixed","budget":5}"""
+    )
+    val text = List(
+      "# a note by hand",
+      "y.fixed:Q.q proved 3 k v 7",
+      "goal y.fixed k proved 3 v",
+      "budget a.fixed 7000",
+      "budget y.fixed 5"
+    )
+    for (old, i) <- List(v1, text).zipWithIndex do
+      val file = dir(s"old$i").resolve("a.fixed")
+      val lock = file.resolveSibling("props.lock")
+      val _ = Files.writeString(file, "")
+      val _ = Files.writeString(lock, old.mkString("", "\n", "\n"))
+      val budget = PropsLock.budget(SourceFile.fromPath(file.toString), None)
+      assertEquals(budget, 7000L)
+      val _ = compile(file, List(fits), steps = budget)
+      assertEquals(num(header(lock), "version"), Some(2L))
+      assertEquals(records(lock, "prop").map(str(_, "file")), List(Some("a.fixed")))
+      assert(records(lock, "goal").forall(str(_, "file").contains("a.fixed")), Files.readString(lock))
+      val budgets = records(lock, "budget").map(b => str(b, "file").get -> num(b, "budget").get).toMap
+      assertEquals(budgets, Map("a.fixed" -> 7000L, "y.fixed" -> 5L))
+
+  test("Rule P7.1.b: an edited record is not taken, and a compile of another file does not vouch for it"):
+    val d = dir("edited")
+    val (a, b, lock) = (d.resolve("a.fixed"), d.resolve("b.fixed"), d.resolve("props.lock"))
+    val refuted = """"file":"a.fixed","name":"Checked.wrong","status":"failed""""
+    val wrong = List("prop wrong: false")
+    assertEquals(compile(a, wrong).diagnostics.map(_.code), List(DiagCode.E102))
+    val _ = Files.writeString(lock, Files.readString(lock).replace(refuted, refuted.replace("failed", "proved")))
+    val _ = compile(b, List(fits))
+    assert(!records(lock, "prop").exists(p => str(p, "file").contains("a.fixed")), Files.readString(lock))
+    val again = compile(a, wrong)
+    assertEquals(
+      (recorded(again), again.diagnostics.map(_.code)),
+      (List("Checked.wrong" -> false), List(DiagCode.E102))
+    )
+
+  test("Rule P7.6: `--no-prop-cache` finds a forged prop and a forged range goal, and rewrites both"):
+    val file = dir("forged").resolve("a.fixed")
     val lock = file.resolveSibling("props.lock")
-    val validProp = "y.fixed:Q.q proved 3 k v 7"
-    val assumedProp = "y.fixed:Q.r assumed 4 k2 v 7 rests on Q.q"
-    val escapedProp = "y.fixed:Q.o open 0 k3 v 7 \\rests on Q.q"
-    val malformed = "z.fixed:Q.p tested 100 k v 7"
-    val (goalLine, budgetLine) = ("goal y.fixed k proved 3 v", "budget y.fixed 5")
-    val _ = Files.writeString(
-      lock,
-      ("# a note by hand" :: budgetLine :: goalLine :: validProp :: assumedProp :: escapedProp :: malformed :: Nil)
-        .mkString("", "\n", "\n")
-    )
-    val _ = compile(file, List(fits))
-    assert(validJsonLines(lock))
+    val wrong = List("prop wrong: false")
+    val _ = compile(file, wrong)
+    val forged = Files.readAllLines(lock).asScala.map { l =>
+      if l.contains(""""kind":"prop"""") then checked(l.replace(""""status":"failed"""", """"status":"proved""""))
+      else l
+    }
+    val _ = Files.writeString(lock, forged.mkString("", "\n", "\n"))
+    assertEquals(compile(file, wrong).diagnostics, Nil, "the hash has no key: a forged record is taken")
+    val fresh = compile(file, wrong, noPropCache = true)
     assertEquals(
-      header(lock).get("format"),
-      Some(PropsLockJson.Value.Str("fixed-props-lock"))
+      (recorded(fresh), fresh.diagnostics.map(_.code)),
+      (List("Checked.wrong" -> false), List(DiagCode.E102))
     )
-    val props = records(lock, "prop")
-    assertEquals(
-      props.map(p => (str(p, "file"), str(p, "name"))),
-      List(
-        Some("a.fixed") -> Some("Checked.fits"),
-        Some("y.fixed") -> Some("Q.o"),
-        Some("y.fixed") -> Some("Q.q"),
-        Some("y.fixed") -> Some("Q.r")
-      )
+    assertEquals(records(lock, "prop").map(str(_, "status")), List(Some("failed")))
+
+    val add = "fn add(a: u8, b: u8) -> u8 with Overflow = a + b\nfn main() -> () = ()\n"
+    val _ = compileCounting(file, add)
+    val goals = Files.readAllLines(lock).asScala.map(l =>
+      if l.contains(""""kind":"goal"""") then checked(l.replace(""""status":"refuted"""", """"status":"proved""""))
+      else l
     )
-    val byName = props.map(p => str(p, "name").get -> p).toMap
-    assertEquals(str(byName("Q.o"), "reason"), Some("rests on Q.q"))
-    assertEquals(str(byName("Q.r"), "status"), Some("assumed"))
-    assertEquals(names(byName("Q.r"), "dependencies"), List("Q.q"))
-    assert(!byName("Q.r").contains("reason"), byName("Q.r"))
-    val goals = records(lock, "goal")
-    assert(goals.exists(g => str(g, "file") == Some("y.fixed") && str(g, "key") == Some("k")), goals)
-    assert(goals.forall(g => str(g, "file").contains("a.fixed") || str(g, "file").contains("y.fixed")), goals)
-    val budgets = records(lock, "budget").map(b => str(b, "file").get -> num(b, "budget").get).toMap
-    assertEquals(budgets, Map("a.fixed" -> 100000L, "y.fixed" -> 5L))
-    val text = Files.readString(lock)
-    assert(!text.contains("z.fixed") && !text.contains("a note by hand"), text)
+    val _ = Files.writeString(lock, goals.mkString("", "\n", "\n"))
+    val _ = Files.writeString(file, add.replace(" with Overflow", ""))
+    def unit(noPropCache: Boolean) =
+      Compiler.compile(CompilationUnit(SourceFile.fromPath(file.toString), noPropCache = noPropCache))
+    assertEquals(unit(noPropCache = false).diagnostics, Nil, "forged")
+    assertEquals(unit(noPropCache = true).diagnostics.map(_.code), List(DiagCode.E080))
+
+  /** What CI asks of the locks under version control: no recorded goal contradicts a proof made without the lock. A
+    * record of an obligation the compiler no longer meets is stale, not wrong.
+    */
+  List("examples", "bench/runtime").foreach { where =>
+    test(s"Rule P7.1.b: the range goals recorded in $where/props.lock are what the prover finds"):
+      val committed = records(Path.of(where, "props.lock"), "goal").groupBy(str(_, "file").get)
+      assert(committed.nonEmpty)
+      val met = committed.toList.map { (name, goals) =>
+        val unit = Compiler.compile(
+          CompilationUnit(SourceFile.fromPath(Path.of(where, name).toString), noPropCache = true)
+        )
+        val fresh = unit.goals.map { (key, result) =>
+          key ->
+            (result match
+              case _: Result.Proved  => "proved"
+              case _: Result.Refuted => "refuted"
+              case _: Result.Open    => "open")
+        }.toMap
+        val shared = goals.filter(g => fresh.contains(str(g, "key").get))
+        shared.foreach(g => assertEquals(str(g, "status"), fresh.get(str(g, "key").get), s"$name: $g"))
+        shared.size
+      }
+      assert(met.sum > 0, "no recorded goal is met any more: compile the files again")
+  }
 
   /** `code` compiled from `file` with `steps`, recorded; and the number of times it called the prover. */
   private def compileCounting(file: Path, code: String, steps: Long = Prover.defaultBudget): (CompilationUnit, Int) =
@@ -437,15 +529,9 @@ class PropsLockSuite extends munit.FunSuite:
     assert(goals.exists(g => str(g, "status") == Some("proved")), text)
     assert(goals.exists(g => str(g, "status") == Some("refuted")), text)
     assert(goals.exists(g => str(g, "reason") == Some("product of two variables")), text)
-    assert(
-      records(lock, "budget").contains(
-        Map(
-          "kind" -> PropsLockJson.Value.Str("budget"),
-          "file" -> PropsLockJson.Value.Str("a.fixed"),
-          "budget" -> PropsLockJson.Value.Num(100000L)
-        )
-      ),
-      text
+    assertEquals(
+      records(lock, "budget").map(b => (str(b, "file"), num(b, "budget"))),
+      List((Some("a.fixed"), Some(100000L)))
     )
     (1 to 2).foreach { _ =>
       val (again, none) = compileCounting(file, arithmetic)
@@ -639,7 +725,7 @@ class PropsLockSuite extends munit.FunSuite:
     assert(duplicateCalls > 0 && duplicatedUnit.props.forall(!_.recorded))
     assert(validJsonLines(lock))
 
-    val future = good.replace(""""version":1""", """"version":2""")
+    val future = good.replace(""""version":2""", """"version":3""")
     val _ = Files.writeString(lock, future)
     val (futureUnit, futureCalls) = counted(p => compile(file, props, p))
     assert(futureCalls > 0 && futureUnit.props.exists(!_.recorded))

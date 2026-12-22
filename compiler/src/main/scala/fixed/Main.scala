@@ -35,7 +35,7 @@ object Main:
 
   private def runLink(args: List[String], opts: CommonOptions, stats: Boolean): Int =
     val format = if opts.format == OutputFormat.Json then List("--format", "json") else Nil
-    linker.LinkCli.run(args ++ opts.selectionArgs ++ format, opts.mode, stats, opts.proverSteps, opts.requireProved)
+    linker.LinkCli.run(args ++ opts.selectionArgs ++ format, opts, stats)
 
   /** The command `args` asks for, its output printed; its exit code. */
   private[fixed] def run(args: Array[String]): Int = runWith(args, defaultHandlers)
@@ -127,7 +127,8 @@ object Main:
     val unit = CompilationUnit(
       src,
       proverSteps = PropsLock.budget(src, opts.proverSteps),
-      requireProved = opts.requireProved
+      requireProved = opts.requireProved,
+      noPropCache = opts.noPropCache
     )
     PropsLock.record(Compiler.compile(unit))
 

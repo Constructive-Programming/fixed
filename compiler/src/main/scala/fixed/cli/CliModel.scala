@@ -23,6 +23,7 @@ final case class CommonOptions(
     mode: Mode = Mode.Default,
     proverSteps: Option[Long] = None,
     requireProved: Boolean = false,
+    noPropCache: Boolean = false,
     format: OutputFormat = OutputFormat.Text,
     selectionArgs: List[String] = Nil
 )

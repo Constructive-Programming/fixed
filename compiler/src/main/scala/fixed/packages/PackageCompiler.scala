@@ -29,6 +29,7 @@ object PackageCompiler:
       outDir: Path,
       cliProverSteps: Option[Long] = None,
       requireProved: Boolean = false,
+      noPropCache: Boolean = false,
       mode: Mode = Mode.Default,
       emitLlvm: Boolean = true,
       prover: (fixed.prover.Obligation, Long) => fixed.prover.Result = Prover.prove
@@ -46,6 +47,7 @@ object PackageCompiler:
         diagnostics = parseDiags,
         proverSteps = budget,
         requireProved = requireProved,
+        noPropCache = noPropCache,
         prover = prover,
         externalModules = extModules
       )

@@ -14,6 +14,7 @@ final case class CompilationUnit(
     quantities: Option[fixed.qtt.QuantityTable] = None,
     proverSteps: Long = fixed.prover.Prover.defaultBudget,
     requireProved: Boolean = false,
+    noPropCache: Boolean = false,
     props: List[fixed.prover.PropVerdict] = Nil,
     prover: (fixed.prover.Obligation, Long) => fixed.prover.Result = fixed.prover.Prover.prove,
     goals: List[(String, fixed.prover.Result)] = Nil,

@@ -215,6 +215,30 @@ class PackageCompilationSuite extends munit.FunSuite:
       assert(loadedB.llvmIr.exists(_.contains("@\"math.core::addOne\"")))
     }
 
+  test("Rule P7.6: `--no-prop-cache` proves a package's range goals without the lock that came with it"):
+    withTempDir("fixed-pkg-forged") { dir =>
+      def source(row: String) = writeFile(dir.resolve("src/add.fixed"), s"pub fn add(a: u8, b: u8) -> u8$row = a + b\n")
+      val mf = writeFile(dir.resolve("fixed.json"), manifestJson("forged.pkg", List("src/add.fixed")))
+      val out = dir.resolve("out")
+      val _ = source(" with Overflow")
+      assert(PackageCompiler.compile(mf, out).isRight)
+      val lock = scala.util.Using.resource(Files.walk(dir))(_.filter(_.endsWith("props.lock")).findFirst.get)
+      val forged = Files.readString(lock).linesIterator.map { l =>
+        val body = l.replace(""""status":"refuted"""", """"status":"proved"""").replaceFirst(""","check":.*""", "}")
+        if body.contains(""""kind":"goal"""") then
+          body.dropRight(1) + s""","check":"${fixed.prover.PropsLock.hash(body)}"}"""
+        else l
+      }.mkString("", "\n", "\n")
+      val _ = Files.writeString(lock, forged)
+      val _ = source("")
+      assert(PackageCompiler.compile(mf, out).isRight, "the forged lock removes the check")
+      val _ = Files.writeString(lock, forged)
+      PackageCompiler.compile(mf, out, noPropCache = true) match
+        case Left(PackageError.CompilationFailed(ds, code)) =>
+          assertEquals((ds.map(_.code), code), (List(fixed.util.DiagCode.E080), 8))
+        case other => fail(s"expected E080, got $other")
+    }
+
   test("visibility: private declarations cannot be imported (T001) and cannot leak in pub signatures (E063)"):
     withTempDir("fixed-pkg-vis") { dir =>
       /** Package with private type exposed in pub fn -> E063. */

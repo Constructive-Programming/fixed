@@ -6,6 +6,7 @@ import java.nio.file.{Files, Path}
 import scala.annotation.tailrec
 
 import fixed.backend.{Backend, InstanceIds, Mode}
+import fixed.cli.CommonOptions
 import fixed.linker.LinkModel.PackageArtifact
 import fixed.prover.PropsLock
 import fixed.util.{DiagCode, Diagnostic, Reporter, Severity, SourceFile, Span}
@@ -29,7 +30,8 @@ object LinkCli:
       mode: Mode,
       stats: Boolean,
       proverSteps: Option[Long],
-      requireProved: Boolean
+      requireProved: Boolean,
+      noPropCache: Boolean
   )
 
   final private case class ShipCfg(
@@ -96,12 +98,10 @@ object LinkCli:
   /** Execute a linker-handled command; returns Rule RP5.5 exit code. */
   def run(
       args: List[String],
-      mode: Mode,
-      stats: Boolean,
-      proverSteps: Option[Long],
-      requireProved: Boolean
+      common: CommonOptions,
+      stats: Boolean
   ): Int =
-    val ctx = RunCtx(mode, stats, proverSteps, requireProved)
+    val ctx = RunCtx(common.mode, stats, common.proverSteps, common.requireProved, common.noPropCache)
     args match
       case "link" :: tail    => runLink(tail, ctx)
       case "compile" :: tail =>
@@ -256,7 +256,12 @@ object LinkCli:
     src.flatMap { sf =>
       val budget = PropsLock.budget(sf, ctx.proverSteps)
       val unit = PropsLock.record(
-        Compiler.compile(CompilationUnit(sf, proverSteps = budget, requireProved = ctx.requireProved))
+        Compiler.compile(CompilationUnit(
+          sf,
+          proverSteps = budget,
+          requireProved = ctx.requireProved,
+          noPropCache = ctx.noPropCache
+        ))
       )
       emitDiags(unit.source, unit.diagnostics)
       if unit.hasErrors then Left(unit.diagnostics.filter(_.isError).map(_.code.errorClass).minOption.getOrElse(1))

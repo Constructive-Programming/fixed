@@ -537,7 +537,7 @@ the owner chose a real consumer in the backend, with no new pass ("B1"):
 - Order of work: first a benchmark with hot closures that are called once (folds of `Maybe` and
   `Result`), measured; then the change; after the round of four agents. Not built.
 
-**`props.lock` is trusted input (2026-11-25).** The compiler takes a `proved` line from the lock
+**`props.lock` is trusted input (2026-11-25; revised 2026-12-22, at the end of this file).** The compiler takes a `proved` line from the lock
 without calling the prover, so a line edited by hand from `refuted` to `proved` removes the check
 it guards: a `u8` sum of 100 and 200 then prints 44 and exits 0 (probe of the coordinator on
 `af6f267`). The owner accepts this for now: the lock is under version control, and a changed line
@@ -3114,3 +3114,23 @@ What is built or specified from it, as I read it:
 - "The same code" is the hash of the tokens of the package's sources. The props' keys could not serve: they cover no function's body, so a fix of the function a prop calls would have stayed refused.
 
 **A limit:** any change of the package's code lifts the refusal until `fixed falsify` runs again, an unrelated change included.
+
+## 2026-12-22: `props.lock`: proving without it, and a hash per record (decided and built)
+
+Issue 01 of the review of the specs. The decision of 2026-11-25 ("`props.lock` is trusted input") accepted that a record edited to `proved` removes a check, until packages from other authors are compiled with their locks. Packages are now compiled, each with the lock beside its sources. Reproduced on `6d3bcbfa`: `prop wrong: false` with its record edited passes `--require-proved`, and `fn add(a: u8, b: u8) -> u8 = a + b` with its range goals edited compiles without `Overflow` and prints 44 for 200 and 100.
+
+The design of 2026-12-16 (plan item 50) was a hash of the sources and one of the whole lock, with an optional signature. The owner agreed to this instead:
+
+- `--no-prop-cache` (Rule P7.6) takes no result from the lock, for range goals as for props. It is the answer to a forged lock, and needs no key. Measured on 12 small files with props: 30.0 s without a lock, 25.5 s with one, so about 0.4 s a file.
+- A hash in each record, not one over the file: a hash over the file changes on every write, so that parallel branches always conflict, and a mismatch would throw away the counterexamples with the results.
+- No hash of the sources: a record's key is already the hash of what was proved.
+- Signing stays open; it is needed only to take another's results without proving them again.
+
+What I chose in building it:
+
+- A counterexample whose hash does not fit blocks its prop, whatever code it was found on, until the record is restored. It only ever refuses, so this is the safe reading of a record nobody can vouch for. No compile writes a fitting hash into it.
+- Two counterexamples for one prop, as a merge of two branches leaves them, both stay. They were dropped as duplicates, which let the prop pass.
+- A version 1 lock and the older text format have no hashes, so only their budgets are taken, and the code that read results from the text format is gone. The first compile after the change proves again and writes version 2.
+- With the flag, the recorded budget and the counterexamples still apply: neither can admit what a proof would refuse.
+
+**Limits:** the hash has no secret, so it finds an accident and not a forgery. A counterexample record that cannot be read at all, or whose prop name was changed, blocks nothing. A dependency's compiled artifact is not proved again.

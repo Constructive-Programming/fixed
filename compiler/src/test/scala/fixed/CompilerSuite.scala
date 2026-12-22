@@ -198,6 +198,33 @@ class CompilerSuite extends munit.FunSuite:
         assert(err.contains("error[E106]: prop C.p is not proved (status: assumed)"), err)
       }
 
+  test("Rule P7.6: `--no-prop-cache`, in any position, takes no result of a forged props.lock, on every command"):
+    val src = driverFile("forged.fixed", "cap C:\n    prop p: false\nfn main() -> () = ()\n")
+    val lock = java.nio.file.Path.of(src).resolveSibling("props.lock")
+    assertEquals(runMain(src)._1, 11)
+    val (props, others) = java.nio.file.Files.readString(lock).linesIterator.toList.partition(l =>
+      l.contains(""""kind":"prop"""") && l.contains("forged.fixed")
+    )
+    val body = props.head.replace(""""status":"failed"""", """"status":"proved"""").replaceFirst(""","check":.*""", "}")
+    val line = body.dropRight(1) + s""","check":"${prover.PropsLock.hash(body)}"}"""
+    def forge() = java.nio.file.Files.writeString(lock, (others :+ line).mkString("", "\n", "\n"))
+    val _ = forge()
+    val (taken, out, _) = runMain("--require-proved", src)
+    assertEquals(taken, 0)
+    assert(out.contains("1 proved"), out)
+    List(
+      List("--no-prop-cache", src),
+      List(src, "--no-prop-cache"),
+      List("compile", src, "--no-prop-cache", "-o", src.replace(".fixed", ".ll")),
+      List("compile", src, "--explain-selection", "--no-prop-cache"),
+      List("link", src, "--no-prop-cache")
+    ).foreach { args =>
+      val _ = forge()
+      val (code, _, err) = runMain(args*)
+      assertEquals(code, 11, s"$args: $err")
+      assert(err.contains("error[E102]: prop failed: C.p"), err)
+    }
+
   test("a build that succeeds prints its warnings on the standard error and exits 0 (`fixed compile -o`, as `ship`)"):
     val src = driverFile("warn.fixed", "fn f(x: u64) -> u64 = 0\nfn main() -> () = ()\n")
     val (code, out, err) = runMain("compile", src, "-o", src.replace(".fixed", ".ll"))

@@ -37,7 +37,7 @@ object CliParser:
     Set("--explain-memory", "--explain-effects", "--explain-cardinality", "--explain-selection")
 
   private val knownBoolFlags: Set[String] =
-    boolModeFlags ++ explainFlags ++ Set("--require-proved", "--stats", "--help", "-h")
+    boolModeFlags ++ explainFlags ++ Set("--require-proved", "--no-prop-cache", "--stats", "--help", "-h")
 
   private val knownEqualsFlags: Set[String] =
     equalsShipFlags ++ Set("--prover-steps", "--max-step-inline-size", "--format", "--budget")
@@ -55,6 +55,7 @@ object CliParser:
       budget: Option[Int] = None,
       proverSteps: Option[Long] = None,
       requireProved: Boolean = false,
+      noPropCache: Boolean = false,
       format: Option[OutputFormat] = None,
       out: Option[Path] = None,
       explainMemory: Boolean = false,
@@ -81,6 +82,7 @@ object CliParser:
         mode = mode,
         proverSteps = proverSteps,
         requireProved = requireProved,
+        noPropCache = noPropCache,
         format = format.getOrElse(OutputFormat.Text),
         selectionArgs = selectionArgs
       )
@@ -127,6 +129,7 @@ object CliParser:
           |  --format <text|json>    Output format (also --format=<text|json>)
           |  --prover-steps=<n>      Static prover step budget per prop
           |  --require-proved        Treat open or assumed props as error E106
+          |  --no-prop-cache         Prove again; take no result from props.lock
           |  --no-specialise         Build only mandatory versions
           |  --budget <n>            Clone budget (also --budget=<n>)
           |  --no-ownership-clones   Disable non-fip ownership clones
@@ -153,6 +156,7 @@ object CliParser:
           |  --format <text|json>    Output format (also --format=<text|json>)
           |  --prover-steps=<n>      Static prover step budget per prop
           |  --require-proved        Treat open or assumed props as error E106
+          |  --no-prop-cache         Prove again; take no result from props.lock
           |  --no-specialise, --budget <n>, --no-ownership-clones, --no-frames,
           |  --no-fusion, --no-scalar, --max-step-inline-size=<n>, --no-step-copies
           |  -h, --help              Show this help message""".stripMargin
@@ -184,6 +188,7 @@ object CliParser:
           |  --format <text|json>    Output format (also --format=<text|json>)
           |  --prover-steps=<n>      Static prover step budget per prop
           |  --require-proved        Treat open or assumed props as error E106
+          |  --no-prop-cache         Prove again; take no result from props.lock
           |  --no-specialise         Build only mandatory versions
           |  --budget <n>            Clone budget (also --budget=<n>)
           |  --no-ownership-clones, --no-frames, --no-fusion, --no-scalar,
@@ -258,6 +263,7 @@ object CliParser:
   private def parseShared(rem: List[String], flags: RawFlags): Option[Either[CliError, (RawFlags, List[String])]] =
     rem match
       case "--require-proved" :: tail => Some(Right((flags.copy(requireProved = true), tail)))
+      case "--no-prop-cache" :: tail  => Some(Right((flags.copy(noPropCache = true), tail)))
       case "--format" :: Nil          => Some(Left(CliError("flag '--format' requires a value ('text' or 'json')")))
       case "--format" :: v :: tail    => Some(parseFormat(v, flags).map(_ -> tail))
       case h :: tail if h.startsWith("--format=") =>
@@ -270,7 +276,7 @@ object CliParser:
         )
       case _ => None
 
-  /** Parse `fixed link ...`, extracting common `--format` / `--prover-steps` / `--require-proved` and forwarding the
+  /** Parse `fixed link ...`, extracting the common flags of [[parseShared]] and forwarding the
     * rest to the linker handler.
     */
   private def parseLink(beforeDash: List[String], literal: List[String]): Either[CliError, Command] =

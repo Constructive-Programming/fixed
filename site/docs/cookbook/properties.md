@@ -61,16 +61,24 @@ it, else the lock's value is kept (per exact filename), else 100 000 steps. The 
 reads back every record of an unchanged file with no failed prop, so
 it does not call the prover for it (a failed prop proves the file
 again, so its error is reported each time); malformed or duplicate
-records are never reused, valid older text-format records migrate on
-write, updates are serialized under a sibling `props.lock.lock` and
-written atomically. The compiler trusts the lock: keep it
-under version control and review its
-changes, since a record changed by hand to `proved` removes a check.
+records are never reused, updates are serialized under a sibling
+`props.lock.lock` and written atomically.
+
+Each record ends with `check`, a hash of its other fields. A record
+edited by hand or damaged by a merge no longer fits its hash, and is
+proved again. The hash is no secret, so it does not stop someone who
+forges a record on purpose, and a forged `proved` removes a check from
+the program. Keep the lock under version control and review its
+changes, and use `--no-prop-cache` in CI and for code you did not
+write: it proves every prop and range goal without the lock, then
+rewrites it. A package you depend on is not proved again with yours;
+compile it with the flag too.
 
 There is no falsifier yet. The compiler is ready for it: a `counterexample` record holds the inputs
 with which `fixed falsify` broke a prop, and every compile of the same code then fails with
 `error[E102]`, `assume` or not. Changing the code lifts the error (a comment does not), and the
-record stays, so that the next `fixed falsify` tries those inputs first. Of
+record stays, so that the next `fixed falsify` tries those inputs first. A `counterexample` record
+that was edited blocks its prop until you restore it. Of
 the refinements, only those on integer parameters of top-level
 functions are checked ([Refined integer parameters](#refined-integer-parameters)).
 

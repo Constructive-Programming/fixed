@@ -301,7 +301,7 @@ Diagnostics go to standard error. Check the exit code before consuming a report.
 
 Run `fixed --help` for usage. A planned command such as `fixed falsify` exits with code 2. To check a file named `link`, pass `./link`.
 
-When a check or build reaches the prover, it updates `props.lock` beside the source. This JSON Lines file records proof results, range goals and per-file budgets. It will also hold the counterexamples `fixed falsify` finds; the compiler already rejects a property with a recorded counterexample until the code changes. The application linker records representation choices separately in `fixed.lock`. The compiler takes the budget from `--prover-steps=N`, then the manifest’s `prover-steps` for packages, then the recorded budget, then the default of 100,000 steps. Use `--require-proved` to reject open or assumed properties.
+When a check or build reaches the prover, it updates `props.lock` beside the source. This JSON Lines file records proof results, range goals and per-file budgets. It will also hold the counterexamples `fixed falsify` finds; the compiler already rejects a property with a recorded counterexample until the code changes. The application linker records representation choices separately in `fixed.lock`. The compiler takes the budget from `--prover-steps=N`, then the manifest’s `prover-steps` for packages, then the recorded budget, then the default of 100,000 steps. Use `--require-proved` to reject open or assumed properties. Each record carries a hash, so the compiler finds a record edited or merged by accident and proves it again. A deliberate forgery can include the right hash: compile code you did not write, and CI builds, with `--no-prop-cache`, which proves everything without the lock.
 
 ### Compiling packages
 

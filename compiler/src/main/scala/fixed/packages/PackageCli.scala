@@ -12,7 +12,15 @@ import fixed.util.{Diagnostic, Reporter, SourceFile}
 object PackageCli:
 
   def run(target: Path, out: Path, opts: CommonOptions): Int =
-    compile(target.toString, out.toString, opts.proverSteps, opts.requireProved, opts.mode, opts.format)
+    compile(
+      target.toString,
+      out.toString,
+      opts.proverSteps,
+      opts.requireProved,
+      opts.mode,
+      opts.format,
+      opts.noPropCache
+    )
 
   /** True if `arg` refers to a `fixed.json` manifest file or a directory containing `fixed.json`. */
   def isPackageTarget(arg: String): Boolean =
@@ -27,13 +35,15 @@ object PackageCli:
       cliProverSteps: Option[Long],
       requireProved: Boolean,
       mode: Mode,
-      format: OutputFormat = OutputFormat.Text
+      format: OutputFormat = OutputFormat.Text,
+      noPropCache: Boolean = false
   ): Int =
     PackageCompiler.compile(
       manifestPath = Path.of(target),
       outDir = Path.of(outDir),
       cliProverSteps = cliProverSteps,
       requireProved = requireProved,
+      noPropCache = noPropCache,
       mode = mode
     ) match
       case Right(res) =>

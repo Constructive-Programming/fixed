@@ -13,7 +13,7 @@ object TyperPhase extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     unit.tree.fold(unit) { tree =>
       val (symbols, namerDiags) = Namer.index(tree, unit.externalModules)
-      val recorded = PropsLock.recordedGoals(unit.source)
+      val recorded = PropsLock.recordedGoals(unit)
       val goals = RangeGoals(unit.prover, unit.proverSteps, recorded, PropsLock.recordedBudget(unit.source))
       val typed = rounds(tree, symbols, goals, preludeFacts, Some(unit))
       val recursion = if typed.errors == 0 then Totality.check(tree, typed) else Nil
