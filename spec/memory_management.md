@@ -856,13 +856,13 @@ The reason: an array of `u8` or of a two-byte enumeration should take one or two
 - **Refused builds:** `--stats` and the checked build of the tests (`FX_CHECK_*`): the device runtime keeps no counters and makes no checks. Both are refused with `B004` *(author's choice)*.
 - The heap is a 64 MiB arena in device memory. A block of a listed size returns to its free list; a larger block (a long string), a chunk of the data stack the program has left and a table built at run time are never returned. Running out stops the program with status 102, as on the host. There is no system allocator and no address-space reservation, as §6 requires.
 - The data stack uses the same chunks as §6, drawn from the arena; a reset rewinds it as on the host, and a chunk kept above the top is used again.
-- The native stack of the work item is 64 KiB: a non-tail recursion the program writes is bounded by it (a few thousand frames), where the host has 8 MiB. The library's builders and folds run as loops (Rule PR7.3) and are not bounded by it.
+- The native stack of the work item is 64 KiB: a non-tail recursion the program writes is bounded by it (a few thousand frames), where the host has 8 MiB. The build optimises the program and the runtime as one module, so a self tail call runs as a loop, as on the host. The library's builders and folds run as loops (Rule PR7.3) and are not bounded by it.
 - Reference counts are non-atomic: one lane runs, so §17.2's rule holds trivially.
 - `Console.printLine` appends to a device buffer of 64 MiB that the host writes to standard output after the kernel; `Console.readLine` reads a buffer the host filled from standard input. Writes keep the program's order. A program that prints more stops with status 102.
 - **A stop on the device** (an arithmetic panic, an abort that reaches the end of `main`, an internal error, out of memory) writes its message and status to a buffer the host passed, and ends the wave. The host then writes the output printed so far, then `fixed: <message>` on the standard error, and exits with the status: `fixed: panic: arithmetic overflow at <file>:<line>:<column>` and status 101, as the host runtime does.
 - Parallel lanes (§17) are not emitted on any target yet; the GPU target runs the sequential program.
 
-*Note (not a rule):* the device runtime as specified here has not run on a device since it was ported; its device tests (`GpuSuite`, enabled by `FIXED_GPU_TESTS=1`) are listed in `docs/plans/phase-4.0-backend-slice.md` §4.8. A kernel that does not end cannot be stopped from the host and may hold the GPU until it is reset, so a program is run on the device only after its host build has ended on the same input.
+*Note (not a rule):* the device tests of this runtime (`GpuSuite`, enabled by `FIXED_GPU_TESTS=1`) last passed on 2026-12-23 on a `gfx1151`; they are listed in `docs/plans/phase-4.0-backend-slice.md` §4.8. A kernel that does not end cannot be stopped from the host and may hold the GPU until it is reset, so a program is run on the device only after its host build has ended on the same input.
 
 ## 17. Structured parallelism
 

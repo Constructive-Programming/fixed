@@ -8,7 +8,7 @@ import fixed.util.SourceFile
 import fixed.{CompilationUnit, Compiler}
 
 /** `fixed ship --target=amdgcn`: the emitted IR and the device runtime through `clang++ -x hip`,
-  * `llvm-link`, `llc`, `ld.lld` and `hipcc`, run by the HIP runtime on the machine's GPU, one test
+  * `llvm-link`, `opt`, `llc`, `ld.lld` and `hipcc`, run by the HIP runtime on the machine's GPU, one test
   * at a time, and only when `FIXED_GPU_TESTS=1` asks for them: by default `sbt test` starts no
   * kernel, and each device test is skipped with a line that says how to enable it. A program runs
   * on the device only after its host build has ended on the same input: a kernel that does not end
@@ -32,7 +32,7 @@ class GpuSuite extends munit.FunSuite:
 
   private lazy val missing: List[String] =
     Option.when(arch.isEmpty)("a GPU `rocminfo` reports (or FIXED_GPU_ARCH)").toList ++
-      List("clang++", "hipcc", "llvm-link", "llc", "ld.lld").filterNot(present).map(t => s"`$t` on PATH")
+      List("clang++", "hipcc", "llvm-link", "opt", "llc", "ld.lld").filterNot(present).map(t => s"`$t` on PATH")
 
   /** Skip the test unless `FIXED_GPU_TESTS=1` asks for device runs, saying how to enable them; then
     * skip it, saying why, without a GPU or a tool, or fail instead under `FIXED_REQUIRE_GPU`. Nothing
@@ -186,19 +186,14 @@ class GpuSuite extends munit.FunSuite:
     modes("hole_total", Mode.Default)
 
   /** Here and below, what needs no device is checked before [[needDevice]], so that a run without one sees it fail.
-    * `named` recurses 1,000 levels here and not 100,000: the device build runs no optimiser, so its tail call takes 32
-    * bytes of the 64 KiB stack for each level, where the host's becomes a loop.
+    * `named` in `growing_tables` is a self tail call 100,000 deep, which overflows the 64 KiB stack unless the build
+    * makes it a loop.
     */
   test("a capability table built at run time (polymorphic recursion) on amdgcn as natively"):
-    val path = "compiler/src/test/fixed/modes/growing_tables"
-    val levels = "100000"
-    val content = Files.readString(Path.of(s"$path.fixed"))
-    assert(content.contains(levels), "the depth to cut")
-    val src = SourceFile.fromString("growing_tables.fixed", content.replace(levels, "1000"))
+    val src = SourceFile.fromPath("compiler/src/test/fixed/modes/growing_tables.fixed")
     assert(ir(src).contains("@fx_table("), "the program builds a table at run time")
     needDevice()
-    assertEquals(sameAsNative(src, Mode.Default)._2, Files.readString(Path.of(s"$path.expected")))
-    modes("poly_recursion", Mode.Default)
+    for name <- List("growing_tables", "poly_recursion") do modes(name, Mode.Default)
 
   test("an arithmetic panic on amdgcn: the output before it, its position on the standard error, status 101"):
     val src = SourceFile.fromString(

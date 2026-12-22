@@ -83,7 +83,8 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
 ```
 
 - The program IR and the device runtime (`runtime/fixed_rt_gpu.cpp`) are compiled to device IR
-  with `clang++ -x hip --cuda-device-only -fgpu-rdc`, linked with `llvm-link`, lowered by
+  with `clang++ -x hip --cuda-device-only -fgpu-rdc`, linked with `llvm-link`, optimised as one
+  module by `opt` (`-O2`, so a self tail call runs as a loop), lowered by
   `llc -march=amdgcn -mcpu=<arch>` to an AMDGPU object, and linked into a code object with
   `ld.lld`. A host launcher embeds the code object and is built with `hipcc`.
 - `--gpu-arch` names the ISA; without it the first `gfx` target `rocminfo` reports is used.
@@ -103,7 +104,7 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
   rebuilds the runtime by hand.
 - Parallel lanes (`spec/quantities.md` Rule Q5.13) are not emitted yet on any target; the GPU
   target runs the sequential program.
-- A build needs ROCm (`clang++ -x hip`, `llvm-link`, `llc`, `ld.lld`, `hipcc`) and a GPU.
+- A build needs ROCm (`clang++ -x hip`, `llvm-link`, `opt`, `llc`, `ld.lld`, `hipcc`) and a GPU.
 
 ## Tested targets
 

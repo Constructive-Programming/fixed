@@ -8,7 +8,7 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** The build for the AMD GPU (`fixed ship --target=amdgcn`, `spec/memory_management.md` Rule
   * MM16.4): the program's IR and the device runtime (`runtime/fixed_rt_gpu.cpp`) through
-  * `clang++ -x hip`, `llvm-link`, `llc` and `ld.lld` into a code object, and a host launcher that
+  * `clang++ -x hip`, `llvm-link`, `opt`, `llc` and `ld.lld` into a code object, and a host launcher that
   * embeds it and runs one work item, built with `hipcc`. The IR is the text every target gets.
   */
 object Gpu:
@@ -73,12 +73,15 @@ object Gpu:
 
   /** The steps of the build beside `out` for the ISA `arch`, each a command, or a file written
     * between two. The device runtime becomes device IR whose definitions are kept for the program
-    * (`-fgpu-rdc`), and the program's IR takes its `target` lines.
+    * (`-fgpu-rdc`), and the program's IR takes its `target` lines. `opt` sees both as one module where
+    * only the kernel is visible outside, so it inlines the runtime, turns self tail calls into loops
+    * and drops what the program does not use; `llc` alone does none of that.
     */
   private def build(ir: String, out: Path, arch: String, tools: Tools): Either[Diagnostic, Path] =
     val dir = Backend.outputDir(out)
     val file = (suffix: String) => dir.resolve(s"${out.getFileName}$suffix")
-    val (rtll, prog, bc, obj, hsaco) = (file(".rt.ll"), file(".prog.ll"), file(".bc"), file(".o"), file(".hsaco"))
+    val (rtll, prog, bc, opt) = (file(".rt.ll"), file(".prog.ll"), file(".bc"), file(".opt.bc"))
+    val (obj, hsaco) = (file(".o"), file(".hsaco"))
     val rt = Backend.writeRuntime(dir, "fixed_rt_gpu.cpp")
     val _ = Files.writeString(file(".ll"), ir)
     val log = new StringBuilder
@@ -93,13 +96,18 @@ object Gpu:
         ),
       () => { val _ = Files.writeString(prog, targetLines(rtll) + ir); true },
       () => run(Seq("llvm-link", rtll.toString, prog.toString, "-o", bc.toString)),
-      () => run(Seq("llc", "-march=amdgcn", s"-mcpu=$arch", "-filetype=obj", "-o", obj.toString, bc.toString)),
+      () =>
+        run(
+          Seq("opt", "-passes=internalize,default<O2>", "-internalize-public-api-list=fx_kernel", s"-mcpu=$arch") ++
+            Seq("-o", opt.toString, bc.toString)
+        ),
+      () => run(Seq("llc", "-march=amdgcn", s"-mcpu=$arch", "-filetype=obj", "-o", obj.toString, opt.toString)),
       () => run(Seq("ld.lld", "-shared", "-o", hsaco.toString, obj.toString)),
       () => { val _ = Files.writeString(file(".host.cpp"), hostSource(Files.readAllBytes(hsaco))); true },
       () => run(Seq(tools.hipcc.getOrElse("hipcc"), "-O2", "-o", out.toString, file(".host.cpp").toString))
     )
     if steps.forall(_()) then
-      List(rtll, prog, bc, obj).foreach(p => { val _ = Files.deleteIfExists(p) })
+      List(rtll, prog, bc, opt, obj).foreach(p => { val _ = Files.deleteIfExists(p) })
       Right(out)
     else
       Left(fail(if log.toString.contains("not found on PATH") then log.toString else s"the amdgcn build failed:\n$log"))

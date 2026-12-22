@@ -219,7 +219,7 @@ device address spaces, and `llvm-link` casts the references (`spec/compilation_m
   `wasmtime` is on `PATH`, and is skipped otherwise, each test saying on the standard error what
   is missing, because wasi-sdk is not part of the host toolchain; CI installs both and makes a
   missing tool fail the suite (`FIXED_REQUIRE_WASM`).
-  The GPU target needs ROCm: `clang++ -x hip`, `llvm-link`, `llc`, `ld.lld` and `hipcc`, plus a
+  The GPU target needs ROCm: `clang++ -x hip`, `llvm-link`, `opt`, `llc`, `ld.lld` and `hipcc`, plus a
   GPU `rocminfo` reports; the development machine has ROCm 7.15 and a Radeon 8060S (`gfx1151`).
 - **Tests:**
   - `EmitSuite`: one small program per Core construct, compared on standard output.
@@ -275,8 +275,13 @@ AMD GPU through HIP, like Bend's CUDA artifact but for the machine's GPU:
 
 - The device runtime `runtime/fixed_rt_gpu.cpp` is compiled to device IR with
   `clang++ -x hip --cuda-device-only -fgpu-rdc -nogpuinc -nogpulib`, the program IR is prefixed
-  with the runtime's `target` lines, and `llvm-link`, `llc -march=amdgcn -mcpu=<arch>` and
-  `ld.lld -shared` produce a code object. `-fgpu-rdc` keeps the runtime's definitions (they are
+  with the runtime's `target` lines, and `llvm-link`, `opt`, `llc -march=amdgcn -mcpu=<arch>` and
+  `ld.lld -shared` produce a code object. `opt -passes='internalize,default<O2>'` keeps only
+  `fx_kernel` visible, so the runtime is inlined into the program, a self tail call becomes a loop
+  (`llc` alone leaves a call that takes stack for each level) and unused runtime code is dropped:
+  the kernels of 13 programs take from 0.11 to 1.04 of their time without `opt`, `growing_tables`
+  overflows the stack without it, and the code objects shrink from about 390 KB to between 48 and
+  154 KB (`growing_tables`: 430 to 297 KB). `-fgpu-rdc` keeps the runtime's definitions (they are
   `hidden`, and the program's declarations resolve); without it the device pass drops functions
   the kernel does not call and the linker leaves the program's calls undefined.
 - The host launcher is generated with the code object embedded as a byte array, compiled by
