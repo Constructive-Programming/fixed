@@ -1,0 +1,93 @@
+// The filters of `filter_chain`, over the prelude's `Grid`: a pixel is read by column and row, `img.at(x, y)`, and each
+// image but the last is built by `Grid.tabulate`. Same result, same C twin; the difference in cycles is what `Grid`
+// costs over a flat array. The last two steps read the image by position (`pixels`).
+// Size: side n; input: n (1024)
+use std.io.Console
+
+type Line = RandomAccess of (f32, u64) + Updating of (f32, u64)
+type Image = Grid of f32
+type Counts = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+// The size: the first line of standard input (0 if it is not a number).
+fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(i, i + 1)
+    )
+
+// The coordinate `x + d - 2`, held inside 0 .. n - 1.
+fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
+    if x + d < 2: 0
+    else if x + d - 2 >= n: n - 1
+    else: x + d - 2
+
+fn gradient(n: u64) -> Image with Overflow =
+    Grid.tabulate(n, n, (x, y) -> ((x * 3 + y * 5 + x * y / 64) % 256).toF32())
+
+// The sum of the 5×5 neighbourhood of pixel (x, y), each weighed by `w` at its place.
+fn weighed(img: Image, w: Line, x: u64, y: u64) -> f32 with Overflow + OutOfBounds =
+    upto(5).fold(0.0, (acc, dy) ->
+        let row = near(y, dy, img.height)
+        upto(5).fold(acc, (a, dx) -> a + img.at(near(x, dx, img.width), row) * w.at(dy * 5 + dx))
+    )
+
+// The Gaussian's 5×5 weights: products of 1 4 6 4 1, over 256.
+fn gaussian() -> Line with OutOfBounds =
+    let one = line(1.0, 4.0, 6.0)
+    Updating.tabulate(25, (i) -> one.at(i / 5) * one.at(i % 5) / 256.0)
+
+fn line(a: f32, b: f32, c: f32) -> Line =
+    Updating.tabulate(5, (i) -> if i == 2: c else if i == 1 || i == 3: b else: a)
+
+fn blur(img: Image) -> Image with Overflow + OutOfBounds =
+    let w = gaussian()
+    Grid.tabulate(img.width, img.height, (x, y) -> weighed(img, w, x, y))
+
+fn sobel(img: Image) -> Image with Overflow + OutOfBounds =
+    Grid.tabulate(img.width, img.height, (x, y) ->
+        let (l, r) = (near(x, 1, img.width), near(x, 3, img.width))
+        let (up, down) = (near(y, 1, img.height), near(y, 3, img.height))
+        let gx = img.at(r, up) + img.at(r, y) * 2.0 + img.at(r, down) -
+            img.at(l, up) - img.at(l, y) * 2.0 - img.at(l, down)
+        let gy = img.at(l, down) + img.at(x, down) * 2.0 + img.at(r, down) -
+            img.at(l, up) - img.at(x, up) * 2.0 - img.at(r, up)
+        (gx * gx + gy * gy).sqrt()
+    )
+
+fn greatest(img: RandomAccess of (f32, u64)) -> f32 with OutOfBounds =
+    upto(img.size()).fold(0.0, (m, i) -> if m.ieeeLt(img.at(i)): img.at(i) else: m)
+
+fn level(v: f32, scale: f32) -> u64 with Overflow = (v * scale).truncateToU64()
+
+fn histogram(img: RandomAccess of (f32, u64), scale: f32) -> Counts with Overflow + OutOfBounds =
+    upto(img.size()).fold(zeros(), (h, i) ->
+        let b = level(img.at(i), scale)
+        let c = h.at(b)
+        h.set(b, c + 1)
+    )
+
+fn zeros() -> Counts = Updating.tabulate(256, (_i) -> 0)
+
+// Each count replaced by the sum of those up to it.
+fn cumulative(h: Counts) -> Counts with Overflow + OutOfBounds =
+    upto(255).fold(h, (c, i) ->
+        let next = c.at(i) + c.at(i + 1)
+        c.set(i + 1, next)
+    )
+
+fn equalised(img: RandomAccess of (f32, u64)) -> Line with Overflow + OutOfBounds =
+    let scale = 255.0 / greatest(img)
+    let cdf = cumulative(histogram(img, scale))
+    let total = img.size().toF32()
+    Updating.tabulate(img.size(), (i) -> cdf.at(level(img.at(i), scale)).toF32() * 255.0 / total)
+
+fn checksum(img: Line) -> f64 with OutOfBounds =
+    upto(img.size()).fold(0.0, (acc, i) -> acc + img.at(i).toF64() * (i % 7 + 1).toF64())
+
+fn main() -> () with Console + Decode + Overflow + OutOfBounds =
+    let n = readSize()
+    Console.printLine(checksum(equalised(sobel(blur(gradient(n))).pixels)).show())

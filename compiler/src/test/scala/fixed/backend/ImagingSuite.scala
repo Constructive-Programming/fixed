@@ -40,6 +40,11 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
   test("filter_chain: Gaussian, Sobel and histogram equalisation"):
     results("filter_chain", "48\n".getBytes)
 
+  test("filter_grid: the same filters over a `Grid`, no pixel's neighbour with an overflow check (Rule S4.16.f)"):
+    results("filter_grid", "48\n".getBytes)
+    val text = ir("filter_grid", Files.readString(Path.of("bench/imaging/filter_grid.fixed")), Mode.Default)
+    assertEquals("@\"fx_u_(near[^\"]*)".r.findAllMatchIn(text).map(_.group(1)).toSet, Set("near!0,1"))
+
   test("phantom_fbp: the reconstruction is near the phantom"):
     val errors = results("phantom_fbp", "64\n".getBytes, shared = 1)
     assert(errors.forall(_ < 0.1), errors)

@@ -270,6 +270,7 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 |---|---|---|---|
 | `phantom_fbp` | size `n` (256) on stdin | Shepp–Logan phantom built in Fixed; Radon transform by line sampling; Ram-Lak ramp filter as a spatial convolution (no FFT, both sides); back-projection with linear interpolation | the RMSE against the phantom equal to the C twin's within 1e-9 relative, 0.0447 at `n` = 256; below 0.1 at `n` = 64 (`ImagingSuite`) |
 | `filter_chain` | size `n` (1024) | synthetic gradient image; Gaussian 5×5, Sobel magnitude, histogram equalisation | checksum equal to the C twin's within 1e-9 relative |
+| `filter_grid` | size `n` (1024) | `filter_chain` written over the prelude's `Grid` (added after S10): what `Grid` costs over a flat array | checksum as `filter_chain`'s; its C twin is `filter_chain.c` |
 | `beer_lambert` | `n` `u16` counts, raw on stdin (4,194,304, written by the seeded `c/beer_lambert.gen.c`) | `-log(I / I0)` per pixel, through `readAll` and `u16Le` | sum equal to the C twin's within 1e-9 relative |
 | `lodopab_fbp` | one measured sinogram and its ground truth, raw `f32` on stdin (below) | the reconstruction half of `phantom_fbp` at 1000 angles × 513 detectors, to 362 × 362 | PSNR equal to the C twin's within 1e-9 relative |
 
