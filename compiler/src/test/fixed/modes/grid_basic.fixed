@@ -1,0 +1,40 @@
+// Rule S4.16.f: `Grid` by column and row, on the prelude's `Raster`: each coordinate is tested against its own side, `set`
+// is seen only in its result, `pixels` runs row after row. `corner` and `Track` are generic over the element, which
+// `--no-specialise` reads and writes in a slot at the width of its witness: a negative `i8`, an `i16`, an `f32`.
+use std.io.Console
+
+data Track of A:
+    Track(cells: is RandomAccess of (A, u64) + Updating of (A, u64))
+
+fn track(n: u64, f: u64 -> A) -> Track of A = Track.Track(Updating.tabulate(n, f))
+
+fn swapped(t: Track of A) -> Track of A with OutOfBounds =
+    let first = t.cells.at(0)
+    let second = t.cells.at(1)
+    Track.Track(t.cells.set(0, second).set(1, first))
+
+fn third(t: Track of A) -> is Optional of A = t.cells.get(2)
+
+fn corner(g: is Grid of A) -> A with Overflow + OutOfBounds = g.at(g.width - 1, g.height - 1)
+
+fn table(w: u64, h: u64) -> is Grid of u64 with Overflow = Grid.tabulate(w, h, (x, y) -> y * 10 + x)
+
+fn signs() -> is Grid of i8 with Overflow = Grid.tabulate(2, 2, (x, y) -> if x == y: -1 else: 1)
+
+fn short(i: u64) -> i16 = if i == 0: -300 else: 7
+
+fn halves() -> is Grid of f32 with Overflow = Grid.tabulate(3, 2, (x, y) -> x.toF32() + y.toF32() / 2.0)
+
+fn seen(body: () -> u64 with OutOfBounds) -> String = boundsOrNone(body).fold((v) -> v.show(), () -> "outside")
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let g = table(4, 3)
+    Console.printLine(join([g.width.show(), g.height.show(), g.at(3, 2).show(), g.at(0, 1).show()], " "))
+    let marked = g.set(1, 2, 99)
+    Console.printLine(join([g.at(1, 2).show(), marked.at(1, 2).show(), marked.at(2, 2).show(), marked.pixels.at(9).show()], " "))
+    Console.printLine(join([seen(() -> g.at(4, 0)), seen(() -> g.at(0, 3)), seen(() -> g.set(4, 0, 1).at(0, 0)), seen(() -> g.at(3, 0))], " "))
+    Console.printLine(join([corner(g).show(), corner(signs()).show(), corner(signs().set(1, 1, -128)).show(), corner(halves()).show()], " "))
+    Console.printLine(join([table(0, 5).pixels.size().show(), table(5, 0).height.show()], " "))
+    let shorts = swapped(track(3, short))
+    Console.printLine(join([shorts.cells.at(0).show(), shorts.cells.at(1).show(), third(shorts).isDefined.show()], " "))
+    Console.printLine(third(track(2, (i) -> i)).fold((v) -> v.show(), () -> "none"))

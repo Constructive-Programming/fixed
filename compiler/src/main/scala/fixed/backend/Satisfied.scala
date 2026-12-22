@@ -193,9 +193,12 @@ private[backend] trait Satisfied extends Generated:
       val args = dataOf(t).fold(Nil)(_._2)
       satisfier(t).flatMap(satisfactionBody(_, member, args, rs)).map(_ -> bodyHidden(args ++ rs))
 
-  /** The static member `method` of `t` the program gives a body (`u8.parse`, `D.make`). */
+  /** The static member `method` of `t` with a body, the program's (`u8.parse`, `D.make`) or the prelude's
+    * (`Raster`'s `tabulate`).
+    */
   protected def ownStatic(t: Type, method: String): Option[SymbolId] =
-    Members.statics(unit.typing.get, t, method).find(hasBody(t, _, fromPrelude = false))
+    val members = Members.statics(unit.typing.get, t, method)
+    members.find(hasBody(t, _, fromPrelude = false)).orElse(members.find(hasBody(t, _, fromPrelude = true)))
 
   /** The program's own `eq`, `lt` or `le` on scalar `t`, which `==`, `<` and `<=` run there (Rule S4.9.f). */
   protected def ownScalar(t: Type, name: String): Option[List[Atom] => Rhs] =

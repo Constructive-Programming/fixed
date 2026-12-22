@@ -1317,8 +1317,8 @@ fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
 
 /* ---- the packed array (Array of A, docs/plans/phase-5.1-numeric-arrays.md §4.2) ----
 
-   A cell with no counted child: `len` elements, packed at their width (1, 2, 4 or 8 bytes, which the code knows from
-   the element type) and little-endian from offset 24, followed by a zero byte. It is laid out as `fx_string` is, so an
+   A cell with no counted child: `len` elements, packed at their width (1, 2, 4 or 8 bytes, from the
+   element type, or from its witness where the code does not know it) and little-endian from offset 24, followed by a zero byte. It is laid out as `fx_string` is, so an
    `Array of u8` is a byte string: `Bytes` (spec/stdlib.md Rule S3.7.a), `fx_bytes_*`, `fx_str_eq`, `fx_str_cmp` and
    `fx_str_from_utf8` take it as it is. Reads borrow the array (`RuntimeCalls.borrows`); `fx_array_set_*` consumes it
    and writes in place when its count is 1, else copies it once. The count test is counted as a reuse's is. An index
@@ -1327,6 +1327,8 @@ fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
 typedef fx_string fx_array;
 
 fx_array *fx_array_new(int64_t len, int64_t width) {
+    if (width > 8) fx_die("an array of references is not supported yet", 103);
+    if ((uint64_t)len > (uint64_t)(INT64_MAX - 64) / (uint64_t)width) fx_die("out of memory", 102);
     fx_array *a = fx_alloc(0, 0, 8 + len * width + 1);
     memset(a->bytes, 0, (size_t)(len * width + 1));
     a->len = len;
@@ -1489,6 +1491,30 @@ fx_array *fx_array_set_f64(fx_array *a, int64_t i, double v, int64_t effect, fx_
     }
     a = fx_array_own(a, (int64_t)sizeof v);
     fx_array_put_f64(a, i, v);
+    return a;
+}
+
+/* An element whose type the code does not know, in its slot, at the width its witness gives (`fx_w_size`): zero-extended,
+   as a slot of unknown type is (spec/compilation_model.md Rule CM3.3). */
+
+uint64_t fx_array_get_slot(fx_array *a, int64_t i, int64_t width) {
+    uint64_t v = 0;
+    memcpy(&v, a->bytes + i * width, (size_t)width);
+    return v;
+}
+void fx_array_put_slot(fx_array *a, int64_t i, uint64_t v, int64_t width) {
+    memcpy(a->bytes + i * width, &v, (size_t)width);
+}
+uint64_t fx_array_at_slot(fx_array *a, int64_t i, int64_t effect, fx_string *at, int64_t width) {
+    return fx_array_out(a, i, effect, at) ? 0 : fx_array_get_slot(a, i, width);
+}
+fx_array *fx_array_set_slot(fx_array *a, int64_t i, uint64_t v, int64_t effect, fx_string *at, int64_t width) {
+    if (fx_array_out(a, i, effect, at)) {
+        fx_drop(&a->h);
+        return NULL;
+    }
+    a = fx_array_own(a, width);
+    fx_array_put_slot(a, i, v, width);
     return a;
 }
 

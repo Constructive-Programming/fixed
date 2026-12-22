@@ -331,7 +331,8 @@ object Invariants:
               case Div => Term.Div(x, y)
               case _   => Term.Mod(x, y)
           }.map(Value.Num(_))
-        case _ => formula(t, env).map(Value.Bool(_))
+        case m: Trees.MethodCall => Left(outside(m))
+        case _                   => formula(t, env).map(Value.Bool(_))
 
     private def known(v: Option[Value], t: Tree): Either[String, Value] = v match
       case Some(Value.Unknown) | None => Left(outside(t))

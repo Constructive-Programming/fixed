@@ -42,6 +42,48 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     val untested = calls.count(_.contains("@fx_array_get_64"))
     assertEquals((untested, tested), (4, 4))
 
+  test("Rule S4.16.f: a grid's set writes in place held alone, and copies a shared one's cells once"):
+    val src = header + "fn grid() -> is Grid of f32 with Overflow = Grid.tabulate(9, 9, (x, _y) -> x.toF32())\n\n" +
+      "fn main() -> () with Console + Overflow + OutOfBounds =\n    let g = grid().set(1, 1, 5.0).set(2, 1, 6.0)\n" +
+      "    Console.printLine(g.at(2, 1).show())\n" +
+      "    let h = g.set(2, 1, 7.0)\n    Console.printLine(g.at(2, 1).show())\n    Console.printLine(h.at(2, 1).show())\n"
+    val counts = check("grid_share", src, "6.0\n6.0\n7.0\n")
+    counts.foreach { (m, c) =>
+      assertEquals(c("allocs"), c("frees"), m)
+      assertEquals(c("reuse_test_fail"), 2L, s"$m: the shared raster's cell and its array, once each")
+    }
+
+  test("an array too large for the address space is out of memory, not a short cell"):
+    val src = ramp + "fn main() -> () with Console + OutOfBounds =\n" +
+      "    Console.printLine(ramp(2305843009213693952).at(0).show())\n"
+    modes.foreach { mode =>
+      val (code, out, err) = run("array_huge", src, "", mode)
+      assertEquals((code, out), (102, ""), s"$mode: $err")
+    }
+
+  test("a branch in which nothing can abort is followed by no abort test"):
+    val src = header + "fn inside(x: u64, y: u64) -> u64 with OutOfBounds =\n" +
+      "    if x < 3 && y < 4: x else: OutOfBounds.outOfBounds()\n\n" +
+      "fn main() -> () with Console + OutOfBounds = Console.printLine(inside(1, 2).show())\n"
+    val code = ir("pure_branch", src, Mode.Default).linesIterator.dropWhile(!_.matches("define .*fx_u_inside.*"))
+      .takeWhile(_ != "}").toList
+    assertEquals(code.count(_.contains("call i1 @fx_aborting()")), 1, code.mkString("\n"))
+
+  test("a data type over an array of an element the array does not hold is B005, found through generic code"):
+    val grid = "fn names() -> is Grid of String with Overflow = Grid.tabulate(2, 2, (x, _y) -> x.show())\n\n" +
+      "fn main() -> () with Console + Overflow + OutOfBounds = Console.printLine(names().at(0, 0))\n"
+    val hidden =
+      "fn many(x: A) -> is RandomAccess of (A, u64) + Updating of (A, u64) = Updating.tabulate(3, (_i) -> x)\n\n" +
+        "fn first(x: A) -> A with OutOfBounds =\n    let t = many(x)\n    t.at(0)\n\n" +
+        "fn main() -> () with Console + OutOfBounds = Console.printLine(first(\"a\"))\n"
+    List(grid, hidden).foreach { src =>
+      val ds = lowered("array_strings", header + src).fold(identity, _ => fail("lowered"))
+      assert(
+        ds.exists(d => d.code == DiagCode.B005 && d.message.contains("`Array of String` is not supported yet")),
+        ds
+      )
+    }
+
   test("an array of an element it does not hold is B005"):
     val src = header + "fn names(n: u64) -> is RandomAccess of (String, u64) + Updating of (String, u64) = " +
       "Updating.tabulate(n, (i) -> i.show())\n\nfn main() -> () with Console =\n" +

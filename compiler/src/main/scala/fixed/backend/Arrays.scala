@@ -23,45 +23,82 @@ private[backend] trait Arrays:
     case Type.TypeRef(id, List(a)) if symbols.prelude.get("Array").contains(id) => Some(a)
     case _                                                                      => None
 
-  /** The runtime's name for the element type of array type `t` and the element's width in bytes, or `B005` for an
-    * element the array does not hold (`bool`, `char`, a counted value).
+  /** The runtime's name for the element type of array type `t` and what gives the element's width in bytes, or `B005`
+    * for an element the array does not hold (`bool`, `char`, a counted value). Where the element is a type parameter,
+    * a baseline version reads and writes it in a slot, at the width its witness gives (`spec/compilation_model.md`
+    * Rule CM3.6).
     */
-  protected def arrayAccess(t: Type, span: Span): Option[(String, Int)] =
+  protected def arrayAccess(t: Type, span: Span): Option[Access] =
     arrayElement(t).flatMap { e =>
       val access = ctype(e, span) match
-        case CType.Int(b, _) if Set(8, 16, 32, 64)(b) => Some((b.toString, b / 8))
-        case CType.Float(b)                           => Some((s"f$b", b / 8))
+        case CType.Int(b, _) if Set(8, 16, 32, 64)(b) => Some(Access(b.toString, Right(b / 8)))
+        case CType.Float(b)                           => Some(Access(s"f$b", Right(b / 8)))
+        case CType.Slot(w) if isTypeParam(e)          => Some(Access(Arrays.slot, Left(Atom.Var(w, CType.Witness))))
         case _                                        => None
       access match
-        case Some((_, w)) =>
+        case Some(Access(_, width)) =>
+          val (n, from) =
+            width.fold(_ => ("given", "by the element's witness"), w => (w.toString, "from the element type"))
           arrayLayouts(symbols.render(t)) =
-            s"header 16 bytes, len at 16, packed data at offset 24, element width $w from the element type"
+            s"header 16 bytes, len at 16, packed data at offset 24, element width $n $from"
         case None =>
           problems += problem(fixed.util.DiagCode.B005, span, s"`Array of ${symbols.render(e)}` is not supported yet")
       access
     }
+
+  /** `t`, a data type at known arguments, holds in a field an array of an element the array does not hold: `B005`. The
+    * generic code of the type would build it unseen.
+    */
+  protected def arrayFields(t: Type, span: Span): Unit =
+    for
+      (data, args) <- dataOf(t).toList if args.nonEmpty
+      v <- symbols.variantsOf(data)
+      f <- fieldTypes(data, args, v.id)
+      if arrayElement(f).isDefined
+    do arrayAccess(f, span)
+
+  /** The access functions' suffix, and the element's width in bytes or the witness that gives it. */
+  final protected case class Access(sfx: String, width: Either[Atom.Var, Int]):
+
+    /** `k` with the element's width. */
+    def sized(k: Atom => Expr): Expr =
+      width.fold(
+        w =>
+          val sz = fresh("sz", i64)
+          Expr.Let(sz, Rhs.Call("fx_w_size", List(w), runtime = true), k(sz))
+        ,
+        n => k(Atom.IntC(n, i64))
+      )
+
+    /** The call of access function `f` with `as`, then the width if the function takes it. */
+    def call(f: String, as: List[Atom])(k: Rhs => Expr): Expr =
+      def rhs(as: List[Atom]) = Rhs.Call(s"fx_array_${f}_$sfx", as, runtime = true)
+      if width.isLeft then sized(w => k(rhs(as :+ w))) else k(rhs(as))
+
+  private val i64 = CType.Int(64, signed = true)
 
   /** `m`, a member of `RandomAccess` or `Updating` on an array of type `t`, if `name` is one. */
   protected def arrayMember(m: Trees.MethodCall, t: Type, name: String, sc: Scope)(k: K): Option[Expr] =
     lazy val at = Atom.StrC(position(m.span))
     def runtime(f: String, as: List[Atom]) = bind(Rhs.Call(f, as, runtime = true), m, sc)(k)
     val args = m.args.getOrElse(Nil)
-    arrayAccess(t, m.span).flatMap { (sfx, width) =>
+    arrayAccess(t, m.span).flatMap { access =>
+      def element(f: String, as: List[Atom]) = access.call(f, as)(bind(_, m, sc)(k))
       (name, args) match
         case ("size", Nil)                     => Some(expr(m.receiver, sc)(r => runtime("fx_array_len", List(r))))
         case ("at", List(i)) if inRange(m, sc) =>
-          Some(expr(m.receiver, sc)(r => expr(i, sc)(iv => runtime(s"fx_array_get_$sfx", List(r, iv)))))
+          Some(expr(m.receiver, sc)(r => expr(i, sc)(iv => element("get", List(r, iv)))))
         case ("at", List(i)) =>
-          Some(expr(m.receiver, sc)(r => expr(i, sc)(iv => runtime(s"fx_array_at_$sfx", List(r, iv, outOfBounds, at)))))
+          Some(expr(m.receiver, sc)(r => expr(i, sc)(iv => element("at", List(r, iv, outOfBounds, at)))))
         case ("set", List(i, v)) =>
           Some(expr(m.receiver, sc)(r =>
-            expr(i, sc)(iv => expr(v, sc)(vv => runtime(s"fx_array_set_$sfx", List(r, iv, vv, outOfBounds, at))))
+            expr(i, sc)(iv => expr(v, sc)(vv => element("set", List(r, iv, vv, outOfBounds, at))))
           ))
-        case ("get", List(i)) => Some(expr(m.receiver, sc)(r => expr(i, sc)(iv => arrayGet(m, r, iv, sfx, sc)(k))))
+        case ("get", List(i)) => Some(expr(m.receiver, sc)(r => expr(i, sc)(iv => arrayGet(m, r, iv, access, sc)(k))))
         case (le @ ("u16Le" | "f32Le"), List(i)) =>
           val f = if le == "u16Le" then "fx_array_u16le" else "fx_array_f32le"
           Some(expr(m.receiver, sc)(r =>
-            expr(i, sc)(iv => runtime(f, List(r, iv, Atom.IntC(width, CType.Int(64, signed = true)), outOfBounds, at)))
+            expr(i, sc)(iv => access.sized(w => runtime(f, List(r, iv, w, outOfBounds, at))))
           ))
         case _ => None
     }
@@ -75,7 +112,7 @@ private[backend] trait Arrays:
   /** `get(i)`: `some` of the element where `i` is below the size, else `none`, built with the constructors the
     * result's representation maps them to.
     */
-  private def arrayGet(m: Trees.MethodCall, r: Atom, i: Atom, sfx: String, sc: Scope)(k: K): Expr =
+  private def arrayGet(m: Trees.MethodCall, r: Atom, i: Atom, access: Access, sc: Scope)(k: K): Expr =
     val result = typeOf(m, sc)
     val optional = capOf(m).orElse(symbols.prelude.get("Optional"))
     (optional.flatMap(capVariant(_, "some", result)), optional.flatMap(capVariant(_, "none", result))) match
@@ -93,10 +130,8 @@ private[backend] trait Arrays:
             bind(
               Rhs.If(
                 in,
-                Expr.Let(
-                  v,
-                  Rhs.Call(s"fx_array_get_$sfx", List(r, i), runtime = true),
-                  Expr.Let(yes, Rhs.Con(some, List(v)), Expr.Ret(yes))
+                access.call("get", List(r, i))(got =>
+                  Expr.Let(v, got, Expr.Let(yes, Rhs.Con(some, List(v)), Expr.Ret(yes)))
                 ),
                 Expr.Let(no, Rhs.Con(none, Nil), Expr.Ret(no))
               ),
@@ -112,40 +147,36 @@ private[backend] trait Arrays:
     */
   protected def arrayTabulate(s: Trees.StaticCall, t: Type, sc: Scope)(k: K): Expr =
     arrayAccess(t, s.span) match
-      case None               => unsupported(s.span, s"`${s.qualifier}.${s.method}` at ${symbols.render(t)}", k)
-      case Some((sfx, width)) =>
+      case None         => unsupported(s.span, s"`${s.qualifier}.${s.method}` at ${symbols.render(t)}", k)
+      case Some(access) =>
         val elem = arrayElement(t).fold(CType.Unit)(ctype(_, s.span))
         val u64 = CType.Int(64, signed = false)
-        val name = s"${symbols.render(t)}.tabulate"
-        val loop = s"${symbols.render(t)}.tabulateLoop"
+        val witness = access.width.left.toOption.toList
+        val array = if witness.isEmpty then symbols.render(t) else "Array of _"
+        val name = s"$array.tabulate"
+        val loop = s"$array.tabulateLoop"
         instance(loop) {
           val (a, i, n, f) = (fresh("a", CType.Boxed), fresh("i", u64), fresh("n", u64), fresh("f", CType.Boxed))
           val (done, v, put, next) =
             (fresh("done", CType.Bool), fresh("v", elem), fresh("put", CType.Unit), fresh("i", u64))
-          val step = Expr.Let(
-            v,
-            Rhs.CallClosure(f, List(i)),
-            Expr.Let(
-              put,
-              Rhs.Call(s"fx_array_put_$sfx", List(a, i, v), runtime = true),
-              Expr.Let(
-                next,
-                Rhs.Prim(PrimOp.Add, List(i, Atom.IntC(1, u64))),
-                result(Rhs.Call(loop, List(a, next, n, f), runtime = false), CType.Boxed)
-              )
-            )
+          val again = Expr.Let(
+            next,
+            Rhs.Prim(PrimOp.Add, List(i, Atom.IntC(1, u64))),
+            result(Rhs.Call(loop, List(a, next, n, f) ++ witness, runtime = false), CType.Boxed)
           )
+          val step =
+            Expr.Let(v, Rhs.CallClosure(f, List(i)), access.call("put", List(a, i, v))(Expr.Let(put, _, again)))
           val body =
             Expr.Let(done, Rhs.Prim(PrimOp.Ge, List(i, n)), result(Rhs.If(done, Expr.Ret(a), step), CType.Boxed))
-          Fn(loop, List(a, i, n, f), CType.Boxed, body)
+          Fn(loop, List(a, i, n, f) ++ witness, CType.Boxed, body)
         }
         instance(name) {
           val (n, f, a) = (fresh("n", u64), fresh("f", CType.Boxed), fresh("a", CType.Boxed))
-          val fill = result(Rhs.Call(loop, List(a, Atom.IntC(0, u64), n, f), runtime = false), CType.Boxed)
-          val alloc = Rhs.Call("fx_array_new", List(n, Atom.IntC(width, CType.Int(64, signed = true))), runtime = true)
-          Fn(name, List(n, f), CType.Boxed, Expr.Let(a, alloc, fill))
+          val fill = result(Rhs.Call(loop, List(a, Atom.IntC(0, u64), n, f) ++ witness, runtime = false), CType.Boxed)
+          val body = access.sized(w => Expr.Let(a, Rhs.Call("fx_array_new", List(n, w), runtime = true), fill))
+          Fn(name, List(n, f) ++ witness, CType.Boxed, body)
         }
-        all(s.args.getOrElse(Nil), sc)(as => bind(Rhs.Call(name, as, runtime = false), s, sc)(k))
+        all(s.args.getOrElse(Nil), sc)(as => bind(Rhs.Call(name, as ++ witness, runtime = false), s, sc)(k))
 
   /** The failure id of `OutOfBounds`. */
   private def outOfBounds: Atom = effectId(symbols.prelude("OutOfBounds"))
@@ -166,5 +197,11 @@ private[backend] object Arrays:
   def aborts(f: String): Boolean =
     f.startsWith("fx_array_at_") || f.startsWith("fx_array_set_") || f == "fx_array_u16le" || f == "fx_array_f32le"
 
+  /** The suffix of the access functions for an element in a slot, whose width they take last. */
+  val slot: String = "slot"
+
+  /** Whether `f` reads or writes an array's element in a slot, at a width taken from its witness. */
+  def inSlot(f: String): Boolean = f.startsWith("fx_array_") && f.endsWith(s"_$slot")
+
   /** Element suffixes of the runtime's access functions. */
-  val suffixes: List[String] = List("8", "16", "32", "64", "f32", "f64")
+  val suffixes: List[String] = List("8", "16", "32", "64", "f32", "f64", slot)

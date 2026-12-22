@@ -46,14 +46,29 @@ object Aborts:
 
   private def go(e: Expr, rt: CType, ids: Iterator[Int], arithmetic: Boolean): Expr =
     e match
+      /** A cleanup under a flag it read itself: the abort was pending before the branch, and its test comes after. */
+      case Let(flag, read @ Rhs.Call(`test`, _, true), Let(x, rhs @ Rhs.If(c, _, _), body)) if c == flag =>
+        val inner = rhs.mapBranches(go(_, x.ctype, ids, arithmetic))
+        Let(flag, read, Let(x, inner, tested(rhs, x, body, rt, ids, arithmetic, pending = true)))
       case Let(x, rhs, body) =>
         val inner = rhs.mapBranches(go(_, x.ctype, ids, arithmetic))
-        val rest = go(body, rt, ids, arithmetic)
-        val test = mayAbort(rhs, arithmetic) && !passesThrough(rhs, x, body)
-        Let(x, inner, if test then check(rt, rest, ids.next()) else rest)
+        Let(x, inner, tested(rhs, x, body, rt, ids, arithmetic, pending = mayAbort(rhs, arithmetic)))
       case Expr.Dup(x, b)  => Expr.Dup(x, go(b, rt, ids, arithmetic))
       case Expr.Drop(x, b) => Expr.Drop(x, go(b, rt, ids, arithmetic))
       case Expr.Ret(_)     => e
+
+  /** `body` after `x = rhs`, behind an abort test where one may be `pending`. */
+  private def tested(
+      rhs: Rhs,
+      x: Atom.Var,
+      body: Expr,
+      rt: CType,
+      ids: Iterator[Int],
+      arithmetic: Boolean,
+      pending: Boolean
+  ): Expr =
+    val rest = go(body, rt, ids, arithmetic)
+    if pending && !passesThrough(rhs, x, body) then check(rt, rest, ids.next()) else rest
 
   private def check(rt: CType, rest: Expr, n: Int): Expr =
     val flag: Atom.Var = Atom.Var(s"aborting.$n", CType.Bool)
@@ -75,12 +90,30 @@ object Aborts:
         case Rhs.Call(_, _, runtime) => !runtime
         case _                       => true)
 
+  /** Whether an abort may be pending after `rhs`; after a branch, whether one may be after a binding inside it. */
   private def mayAbort(rhs: Rhs, arithmetic: Boolean): Boolean =
     rhs match
-      case Rhs.Call(f, _, runtime)                                           => !runtime || Aborts.records(f)
-      case _: Rhs.CallClosure | _: Rhs.CallTable | _: Rhs.If | _: Rhs.Switch => true
-      case Rhs.Prim(op, _)                                                   => arithmetic && checks(op)
-      case _                                                                 => false
+      case Rhs.Call(f, _, runtime)               => !runtime || Aborts.records(f)
+      case _: Rhs.CallClosure | _: Rhs.CallTable => true
+      case _: Rhs.If | _: Rhs.Switch             =>
+        Core.branches(rhs).exists(inside(_, r => reads(r) || mayAbort(r, arithmetic)))
+      case Rhs.Prim(op, _) => arithmetic && checks(op)
+      case _               => false
+
+  /** Whether `rhs` deals with a pending abort itself: a handler's subject, or a read of the flag. */
+  private def reads(rhs: Rhs): Boolean =
+    rhs match
+      case _: Rhs.Catch              => true
+      case Rhs.Call(`test`, _, true) => true
+      case _                         => false
+
+  /** Whether `p` holds of a binding of `e`, those inside its branches left to `p`. */
+  private def inside(e: Expr, p: Rhs => Boolean): Boolean =
+    e match
+      case Let(_, rhs, b)  => p(rhs) || inside(b, p)
+      case Expr.Dup(_, b)  => inside(b, p)
+      case Expr.Drop(_, b) => inside(b, p)
+      case Expr.Ret(_)     => false
 
   /** Whether `op` checks its operands at run time: a check that fails aborts to a handler. */
   private def checks(op: PrimOp): Boolean =

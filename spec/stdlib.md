@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.17
+**Status:** Draft v0.3.18
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.17.** Rule S4.16.f (`docs/plans/phase-5.1-numeric-arrays.md` §4.5; owner's choice of 2026-12-22): the prelude's `Grid of A`, values by column and row, and its satisfier `Raster of A`, written in Fixed over the packed array. Rule S4.16.c: the built-in array works in code that does not know its element type.
 
 **Changes from v0.3.16.** Rule S4.16.e (`docs/plans/phase-5.1-numeric-arrays.md`, slice S5): a read of the built-in array whose index the prover shows in range compiles without a test. Its row keeps `OutOfBounds`.
 
@@ -947,7 +949,7 @@ cap Updating of (A, I is DenseIndex) extends DenseIndexed of (A, I):
     fn set(index: I, value: A) -> Self with OutOfBounds
 ```
 
-`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. `set(i, v)` holds `v` at `i` and is otherwise its receiver; outside `[0, size())` it aborts with `OutOfBounds`. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for an integer or float `A` (another element is `B005`). A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed at their width; `set` writes in place when the array is held alone and copies it once otherwise.
+`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. `set(i, v)` holds `v` at `i` and is otherwise its receiver; outside `[0, size())` it aborts with `OutOfBounds`. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for an integer or float `A` (another element is `B005`, also where a type parameter or the field of a data type gives it). Code generic over `A` may hold, read and build such an array: its elements are at the width of `A`'s witness (`spec/compilation_model.md` Rule CM3.6). A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed at their width; `set` writes in place when the array is held alone and copies it once otherwise.
 
 **Rule S4.16.d (Little-endian reads).** (`docs/plans/phase-5.1-numeric-arrays.md` §4.4.)
 
@@ -972,6 +974,38 @@ The read's row keeps `OutOfBounds`: on a type that is not known, only an establi
 ```fixed
 fn total(a: Image) -> f64 with OutOfBounds = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))     // no test
 fn past(a: Image, i: u64) -> f64 with OutOfBounds = if i <= a.size(): a.at(i) else: 0.0          // tested
+```
+
+**Rule S4.16.f (Values by column and row).** (`docs/plans/phase-5.1-numeric-arrays.md` §4.5.)
+
+```fixed
+cap Grid of A:
+    Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) -> Self with Overflow
+    fn width -> u64
+    fn height -> u64
+    fn at(x: u64, y: u64) -> A with OutOfBounds
+    fn set(x: u64, y: u64, value: A) -> Self with OutOfBounds
+    fn pixels -> is RandomAccess of (A, u64)
+```
+
+`x` is the column, below `width`, and `y` the row, below `height`. `tabulate(w, h, f)` holds `f(x, y)` at each position; it performs `Overflow` where `w * h` is not a `u64`. `at` and `set` test each coordinate against its own side and abort with `OutOfBounds`, so a column past the edge is never read from the next row, as `a.at(y * w + x)` on a flat array would. `set(x, y, v)` holds `v` there and is otherwise its receiver. `pixels()` is the same values by position, row after row: its size is `width * height` and `(x, y)` is at `y * width + x`. It copies nothing.
+
+A grid is not a `DenseIndexed`: that capability has one index, and a grid read by one is `pixels()`. Its costs are those of `RandomAccess` and `Updating` (§4.12).
+
+The prelude satisfies it with a data type written in Fixed:
+
+```fixed
+data Raster of A:
+    Raster(width: u64, height: u64, cells: Array of A)
+```
+
+A bound of `Grid` selects `Raster` unless the program declares a type of its own that satisfies it (rule 4 of `spec/type_system.md` Rule 6.5.5). `set` writes in place where the raster and its cells are held alone, and copies the cells once otherwise. The element types are the built-in array's. A `Raster` a program builds by its constructor with too few cells still reads within them: the array keeps its own test. State of the implementation: the tests of `at` and the one of the array under it are both made; Rule S4.16.e removes neither yet.
+
+```fixed
+type Image = Grid of f32
+
+fn mirrored(img: Image) -> Image with Overflow + OutOfBounds =
+    Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))
 ```
 
 ### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`

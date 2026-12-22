@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.15
+**Status:** Draft v0.3.16
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-21
+**Last revised:** 2026-12-22
+
+**Changes from v0.3.15.** Rule CM3.6 states what is built of it: the packed array takes its stride from the element's witness in baseline code. Rule CM5.4: such a read or write of an element counts in `removed`.
 
 **Changes from v0.3.14.** Rule CM4.3 covers cleanup evidence for suppressed resources. Rule CM7.1 requires release entry points and portable suppression and projection contracts.
 
@@ -162,6 +164,8 @@ The **rest form** of a value is how it is stored inside a flat container or insi
 - Every value witness has a **width**: 1, 2, 4 or 8 bytes. The width of a primitive type is its size (`bool`, `i8`, `u8` and `()` 1; `i16`, `u16` 2; `char`, `i32`, `u32`, `f32` 4; 64-bit types 8). The width of an immediate data type instance is given by Rule CM3.5. The width of a reference is 8 (the pointer).
 - A **flat container** (for example a packed array, a satisfier of `Sequencing`) stores each element at its width. The stride comes from the element's witness in baseline code and is a constant in a clone.
 - Storing an element narrows its slot to its width; loading it widens it again (Rule CM3.3).
+
+As built, for the prelude's packed array (`spec/stdlib.md` Rule S4.16.c): baseline code reads and writes an element through `fx_array_get_slot`, `fx_array_at_slot`, `fx_array_put_slot` and `fx_array_set_slot`, which take the width as an argument and load by zero extension; a clone uses the functions of its element type. An array of references is not built (`B005`); the runtime ends the program with status 103 if baseline code ever asks for one.
 
 A data cell is not a flat container: its payload fields are slots (`spec/memory_management.md` Rule PR3.1).
 
@@ -398,7 +402,7 @@ Every call site inside the package whose arguments determine a key for the calle
 score(f, key) = removed(f, key) × weight(f, key) ÷ size(f)
 ```
 
-- `removed(f, key)` — the number of sites in `f`'s baseline version that the key resolves: witness calls for `dup`, `drop`, `reuse_test`, `evacuate`, `copy`; calls through a capability table; accessor calls (Rule CM3.7); `rc == 1` tests that the ownership mask makes unconditional; evidence lookups and indirect operation calls that a known handler makes direct; **and** call sites in `f` at which the key lets the call request a clone of its callee or take an exclusive pointer. The last item is what gives a forwarding function its exclusive version: it removes nothing itself, but without it the function it forwards to could never be asked for one. `removed` is a count over the baseline's Core.
+- `removed(f, key)` — the number of sites in `f`'s baseline version that the key resolves: witness calls for `dup`, `drop`, `reuse_test`, `evacuate`, `copy`; calls through a capability table; accessor calls (Rule CM3.7); reads and writes of an array's element at its witness's width (Rule CM3.6); `rc == 1` tests that the ownership mask makes unconditional; evidence lookups and indirect operation calls that a known handler makes direct; **and** call sites in `f` at which the key lets the call request a clone of its callee or take an exclusive pointer. The last item is what gives a forwarding function its exclusive version: it removes nothing itself, but without it the function it forwards to could never be asked for one. `removed` is a count over the baseline's Core.
 - `weight(f, key)` — the sum, over the call sites `s` that request the key, of `W^d(s) × heat(g)`, where `g` is the function that contains `s`, and `d(s)` is the number of `fold` / `unfold` steps (and handler clauses running inside one) that enclose `s` in `g`. The **heat** of a function carries the weight of its own call sites along call edges: `heat(g)` is the sum, over the direct call sites `t` of `g` in the package, of `W^d(t) × heat(g')` for the function `g'` that contains `t`; a function with no such call site has heat 1. Functions do not recurse, so the call graph is acyclic and `heat` is well defined. This is the notion of "hot" that Warning W110 already uses without a profile (`spec/memory_management.md` Rule MM5.5), extended across calls. The **reference value is `W = 8`**, provisional.
 - `size(f)` — the size of the baseline version, as in Rule CM5.3. Within one function the divisor is the same for every candidate, so it does not change their order; it makes scores of different functions comparable, in the report (Rule CM5.8) and for the hot-function multiplier of Rule CM5.3.
 

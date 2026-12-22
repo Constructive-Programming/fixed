@@ -904,6 +904,8 @@ extern "C" fx_string *fx_bytes_empty(void) { return str_new(0); }
 typedef fx_string fx_array;
 
 extern "C" fx_array *fx_array_new(i64 len, i64 width) {
+    if (width > 8) fx_die("an array of references is not supported yet", 103);
+    if ((u64)len > (u64)HEAP_BYTES / (u64)width) fx_die("out of memory", 102);
     fx_array *a = (fx_array *)fx_alloc(0, 0, 8 + len * width + 1);
     for (i64 k = 0; k < len * width + 1; k++) a->bytes[k] = 0;
     a->len = len;
@@ -1032,6 +1034,27 @@ extern "C" fx_array *fx_array_set_f64(fx_array *a, i64 i, double v, i64 effect, 
     }
     a = array_own(a, (i64)sizeof(double));
     ((double *)a->bytes)[i] = v;
+    return a;
+}
+
+extern "C" u64 fx_array_get_slot(fx_array *a, i64 i, i64 width) {
+    u64 v = 0;
+    for (i64 k = 0; k < width; k++) v |= (u64)(u8)a->bytes[i * width + k] << (8 * k);
+    return v;
+}
+extern "C" void fx_array_put_slot(fx_array *a, i64 i, u64 v, i64 width) {
+    for (i64 k = 0; k < width; k++) a->bytes[i * width + k] = (char)(v >> (8 * k));
+}
+extern "C" u64 fx_array_at_slot(fx_array *a, i64 i, i64 effect, fx_string *at, i64 width) {
+    return array_out(a, i, effect, at) ? 0 : fx_array_get_slot(a, i, width);
+}
+extern "C" fx_array *fx_array_set_slot(fx_array *a, i64 i, u64 v, i64 effect, fx_string *at, i64 width) {
+    if (array_out(a, i, effect, at)) {
+        fx_drop(&a->h);
+        return 0;
+    }
+    a = array_own(a, width);
+    fx_array_put_slot(a, i, v, width);
     return a;
 }
 

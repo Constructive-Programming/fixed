@@ -760,6 +760,7 @@ final class Lower(
 
       /** Pointer or immediate: Rule CM3.5 as [[Immediates]] applies it to the data type. */
       case _ if isByteBuffer(t) || dataOf(t).isDefined =>
+        arrayFields(t, span)
         immediate(t).orElse(openData(t).map(_ => CType.Slot(instanceWitness(t).name))).getOrElse(CType.Boxed)
       case _ if isTypeParam(t)                                     => CType.Slot(witnessVar(t).name)
       case _: Type.ArrowType                                       => CType.Boxed

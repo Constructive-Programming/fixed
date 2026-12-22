@@ -6,7 +6,8 @@
 // Size: side n; input: n (256)
 use std.io.Console
 
-type Image = RandomAccess of (f64, u64) + Updating of (f64, u64)
+type Image = Grid of f64
+type Line = RandomAccess of (f64, u64) + Updating of (f64, u64)
 
 // The size: the first line of standard input (0 if it is not a number).
 fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
@@ -52,47 +53,45 @@ fn valueAt(e: Ellipse, px: f64, py: f64) -> f64 =
 // The centre of cell `i` of `n` across [-1, 1].
 fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
 
-fn phantom(n: u64) -> Image with Arithmetic =
+fn phantom(n: u64) -> Image with Overflow =
     let es = sheppLogan()
-    Updating.tabulate(n * n, (i) ->
-        let px = centre(i % n, n)
-        let py = centre(i / n, n)
+    Grid.tabulate(n, n, (x, y) ->
+        let (px, py) = (centre(x, n), centre(y, n))
         es.fold(0.0, (acc, e) -> acc + valueAt(e, px, py))
     )
 
-fn cosines(n: u64) -> Image = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).cos())
+fn cosines(n: u64) -> Line = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).cos())
 
-fn sines(n: u64) -> Image = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).sin())
+fn sines(n: u64) -> Line = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).sin())
 
 // The image at column `u`, row `w` (in pixels), between its four neighbours; 0 past the edge.
-fn bilinear(img: Image, n: u64, u: f64, w: f64) -> f64 with Overflow + OutOfBounds =
-    let last = (n - 1).toF64()
+fn bilinear(img: Image, u: f64, w: f64) -> f64 with Overflow + OutOfBounds =
+    let last = (img.width - 1).toF64()
     if (0.0).ieeeLe(u) && u.ieeeLt(last) && (0.0).ieeeLe(w) && w.ieeeLt(last):
         let (x, y) = (u.truncateToU64(), w.truncateToU64())
         let (fx, fy) = (u - x.toF64(), w - y.toF64())
-        let i = y * n + x
-        (img.at(i) * (1.0 - fx) + img.at(i + 1) * fx) * (1.0 - fy) + (img.at(i + n) * (1.0 - fx) + img.at(i + n + 1) * fx) * fy
+        (img.at(x, y) * (1.0 - fx) + img.at(x + 1, y) * fx) * (1.0 - fy) + (img.at(x, y + 1) * (1.0 - fx) + img.at(x + 1, y + 1) * fx) * fy
     else:
         0.0
 
 // Row k, column d: the integral along the line at distance `centre(d, n)` from the centre, at angle k.
-fn radon(img: Image, cs: Image, sn: Image, n: u64) -> Image with Arithmetic + OutOfBounds =
+fn radon(img: Image, cs: Line, sn: Line) -> Image with Overflow + OutOfBounds =
+    let n = img.width
     let half = n.toF64() / 2.0
     let step = 2.0 / n.toF64()
-    Updating.tabulate(n * n, (i) ->
-        let t = centre(i % n, n)
-        let c = cs.at(i / n)
-        let s = sn.at(i / n)
+    Grid.tabulate(n, n, (d, k) ->
+        let t = centre(d, n)
+        let (c, s) = (cs.at(k), sn.at(k))
         upto(n).fold(0.0, (acc, j) ->
             let r = centre(j, n)
             let u = (t * c - r * s + 1.0) * half - 0.5
             let w = (t * s + r * c + 1.0) * half - 0.5
-            acc + bilinear(img, n, u, w)
+            acc + bilinear(img, u, w)
         ) * step
     )
 
 // The Ram-Lak filter in space, for detectors `step` apart, at distance k: 1/4 at 0, 0 at the even ones.
-fn ramLak(n: u64) -> Image =
+fn ramLak(n: u64) -> Line =
     let step = 2.0 / n.toF64()
     Updating.tabulate(n, (k) ->
         if k == 0: 0.25 / step
@@ -100,43 +99,41 @@ fn ramLak(n: u64) -> Image =
         else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
     )
 
-fn filtered(sino: Image, n: u64) -> Image with Arithmetic + OutOfBounds =
+fn filtered(sino: Image) -> Image with Overflow + OutOfBounds =
+    let n = sino.width
     let h = ramLak(n)
-    Updating.tabulate(n * n, (i) ->
-        let d = i % n
-        let row = i - d
-        upto(n).fold(0.0, (acc, j) -> acc + sino.at(row + j) * h.at(if j < d: d - j else: j - d))
+    Grid.tabulate(n, sino.height, (d, k) ->
+        upto(n).fold(0.0, (acc, j) -> acc + sino.at(j, k) * h.at(if j < d: d - j else: j - d))
     )
 
-fn backProjected(q: Image, cs: Image, sn: Image, n: u64) -> Image with Arithmetic + OutOfBounds =
+fn backProjected(q: Image, cs: Line, sn: Line) -> Image with Overflow + OutOfBounds =
+    let n = q.width
     let half = n.toF64() / 2.0
     let last = (n - 1).toF64()
     let scale = f64.pi / n.toF64()
-    Updating.tabulate(n * n, (i) ->
-        let px = centre(i % n, n)
-        let py = centre(i / n, n)
-        upto(n).fold(0.0, (acc, k) ->
+    Grid.tabulate(n, n, (x, y) ->
+        let (px, py) = (centre(x, n), centre(y, n))
+        upto(q.height).fold(0.0, (acc, k) ->
             let u = (px * cs.at(k) + py * sn.at(k) + 1.0) * half - 0.5
             if (0.0).ieeeLe(u) && u.ieeeLt(last):
                 let d = u.truncateToU64()
                 let f = u - d.toF64()
-                let j = k * n + d
-                acc + q.at(j) * (1.0 - f) + q.at(j + 1) * f
+                acc + q.at(d, k) * (1.0 - f) + q.at(d + 1, k) * f
             else:
                 acc
         ) * scale
     )
 
-fn rmse(a: Image, b: Image) -> f64 with OutOfBounds =
+fn rmse(a: RandomAccess of (f64, u64), b: RandomAccess of (f64, u64)) -> f64 with OutOfBounds =
     let sum = upto(a.size()).fold(0.0, (acc, i) ->
         let d = a.at(i) - b.at(i)
         acc + d * d
     )
     (sum / a.size().toF64()).sqrt()
 
-fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
+fn main() -> () with Console + Decode + Overflow + OutOfBounds =
     let n = readSize()
     let img = phantom(n)
     let (cs, sn) = (cosines(n), sines(n))
-    let back = backProjected(filtered(radon(img, cs, sn, n), n), cs, sn, n)
-    Console.printLine(rmse(back, img).show())
+    let back = backProjected(filtered(radon(img, cs, sn)), cs, sn)
+    Console.printLine(rmse(back.pixels, img.pixels).show())

@@ -1,6 +1,6 @@
 # Phase 5.1 — Numeric arrays, binary input and float maths
 
-**Status:** S1 built (2026-12-19), S2.0 built (2026-12-20); S2 built (2026-12-21; the built-in `Array` of integer and float elements); S3 built (2026-12-21; `Bytes` an alias over the array, `LittleEndian`, `readAll`); S4 built (2026-12-22; `bench/imaging`); S5 built in part (2026-12-22; reads proved in range within one body, Rule S4.16.e). Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
+**Status:** S1 built (2026-12-19), S2.0 built (2026-12-20); S2 built (2026-12-21; the built-in `Array` of integer and float elements); S3 built (2026-12-21; `Bytes` an alias over the array, `LittleEndian`, `readAll`); S4 built (2026-12-22; `bench/imaging`); S5 built in part (2026-12-22; reads proved in range within one body, Rule S4.16.e); S6 built (2026-12-22; `Grid` and `Raster`, Rule S4.16.f). Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
 **Parent:** `docs/plans/implementation-plan.md`, Phase 5 (Standard Library)
 **Spec:** `spec/stdlib.md` §3.7 (`Bytes`), §4.9 (`Numeric`, `Float`), §4.12 (cost contracts), Rule S4.16 (`DenseIndexed`); `spec/cost.md` Rule CT4.1 (cost props); `spec/type_system.md` §6.6 (the contiguous array as a candidate); `spec/effects.md` §3.6 (abortive effects and their handlers); `spec/compilation_model.md` Rule CM3.3 (cells describe themselves); `spec/memory_management.md` Rule PR3.1 (cell layout)
 **Driver:** medical imaging workloads (X-ray and CT reconstruction) as tests of the performance and usefulness of Fixed programs, and what the stdlib lacks to run them (research of 2026-12-19).
@@ -26,7 +26,7 @@ Each is deferred with the condition that brings it back.
 - **`Folding`, `Functor`, `Empty`, `Show` on the array.** (`Sized` comes through `DenseIndexed`; `Sequencing`, `Eq`, `Ord`, `Clone` come in S3 with `Bytes`, §4.4.) No benchmark needs them: loops are `upto(a.size()).fold(…)`, and results leave as numbers. They come back when a program needs them. That work must also say how a type that satisfies `Folding` without declaring it stays out of the candidates for `is Folding`, so `List` remains its representation. `spec/type_system.md` §6.6 lists all of them for the contiguous array; this phase builds part of that row and says so.
 - **Writing files and binary output.** Results leave as text (`printLine`). Comes back when a program must emit an image.
 - **`FileSystem` reads.** Standard input covers one input per program. Comes back with the first program that needs two inputs, among them the real-data benchmark (§6).
-- **A 2D or 3D image type.** A program declares its own `data Image(width: u64, pixels: is RandomAccess of f32)`. Comes back when two programs need the same shape.
+- **A 3D image type.** Values by column and row are `Grid` (§4.5), added when two programs needed the shape. A volume is an array of planes a program declares itself.
 - **GPU kernels, SIMD, threads, region allocation.** Come after this phase measures the CPU baseline.
 
 ## 3. What exists
@@ -146,6 +146,25 @@ type Bytes = RandomAccess of (u8, u64) + Sequencing of u8 + Eq + Ord + LittleEnd
 - **What moves.** The array gains `Sequencing of A`, `Eq`, `Ord`, `Clone` and `Substitutive`, the set `Bytes` had (Rule S3.7.a), with `cons` and `tail` taking `O(n)` and constructing one cell. The array takes `Bytes`'s place in selection's `fallback` set, so `is Sequencing of u8` keeps selecting `List` and only a bound with `RandomAccess` selects the array. The built-in `Bytes` data type is gone from the `Namer`; the array cell is the string cell, so the `fx_string`-backed byte code (`fx_bytes_*`, `fx_str_eq`, `fx_str_cmp`, `fx_str_from_utf8`, `fx_read_bytes`, the `Tables` and `Methods` entries) serves `Array of u8` unchanged, through `Satisfied.isBytesType`. Those members are lowered for `Array of u8` only; on another element type they are `B005`.
 - **Binary input.** `Console.readBytes` keeps its meaning, the bytes of one line without its end (`readLine` is `readBytes` then `fromUtf8`). The new `Console.readAll -> Bytes` reads the rest of standard input, every byte as it is, for binary data (`fx_read_all`).
 
+### 4.5 `Grid` and `Raster`
+
+The owner chose a capability for two-dimensional positions (2026-12-22). `Grid of A` has `tabulate(w, h, f)`, `width`, `height`, `at(x, y)`, `set(x, y, v)` and `pixels` (`spec/stdlib.md` Rule S4.16.f).
+
+- **A library type, not a second built-in cell.** `Raster of A` is a data type of the prelude written in Fixed over `Array of A`. A built-in type would need its own cell and twelve more access functions in each of two runtimes, and would do the same loads. The library form needed one thing of the compiler, which every program gains: an array in code that does not know its element type (`spec/compilation_model.md` Rule CM3.6). The backend refused it before (`B005`), so no library type could hold one.
+- **`pixels` for work by position.** A sum, a histogram or a checksum folds over positions and does not care about rows. It takes a `RandomAccess` and works on both shapes.
+- **The size comes from the image.** A kernel reads `img.width` instead of a separate `n`. A read then needs no fact of the caller about `n * n`.
+- **No clamped read yet.** Both filters of `filter_chain` clamp to the edge through their own `near`. It comes back with a second program that needs it.
+- **Two tests a read, until the prover removes them.** `at` tests the two coordinates and the array tests the index. The inner one follows from the outer pair and `cells.size() == width * height`, an invariant of `Raster` that the prover cannot use yet (a product of two variables; a `size()` in an invariant). The outer pair needs the result of `near` and a version of `at` without its test (§5, S5b).
+
+Measured on the kernels rewritten over `Grid`, user cycles in millions, least of 15 runs:
+
+| Program | C | Flat | `Grid` | `Grid`, both tests left out by a private build |
+|---|---:|---:|---:|---:|
+| `filter_chain` | 62 | 114 | 243 | 143 |
+| `phantom_fbp` | 855 | 932 | 921 | not measured |
+
+`phantom_fbp` in `bench/imaging` is the `Grid` form. `filter_chain` stays flat until the prover removes the tests that the table shows.
+
 ## 5. Slices
 
 Each slice ships its spec text, plan row, site page and tests in one change (`CLAUDE.md`). A test is `compiler/src/test/fixed/modes/<name>.fixed` with `<name>.expected`, which `EmitSuite` runs in both of its modes (`EmitHarness.modes`: the default build and `--no-specialise`), plus a ScalaTest suite for each refusal.
@@ -158,6 +177,7 @@ Each slice ships its spec text, plan row, site page and tests in one change (`CL
 | **S3** (built) | `LittleEndian`; `type Bytes` as an alias (§4.4); the array's `Sequencing`, `Eq`, `Ord`, `Clone`, `Substitutive`; built-in `Bytes` retired onto the array cell; `Console.readAll`; a bare alias of capabilities and `Alias.m(…)`; choice points that take their uses (D7) | Done: `ArraySuite` reads binary standard input with a newline byte in it through `readAll`, `u16Le` and `f32Le`, in both modes, with no leak, and an offset past the end is `OutOfBounds`; every existing `Bytes` and `readLine` test passes unchanged but one, which compares two `Bytes` and now names their type (`B is Bytes`, `EffectsSuite`); `Bytes.cons` and `Bytes.empty` select the array; `let c = Updating.tabulate(…)` passed where `RandomAccess` is wanted selects the array over a type without it. `Sequencing`, `Eq`, `Ord` and `Clone` on an array of another element than `u8` are `B005`. `modes/choice_uses`: a use fixes the literals' types through a shared `DenseIndexed`, and `c.u16Le(0)` adds `LittleEndian`. A literal no use constrains is still `i64`, and no array has an `i64` index: `Updating.tabulate(8, …)` used only through its own members is `B005`. `modes/alias_bound`: a bare alias as a bound, and a static call at it; `modes/choice_narrowed`: the uses of a choice point rule out a type that lacks `RandomAccess` |
 | **S4** (built) | `bench/imaging/`, three programs with C twins (§6), run by `SUITE=imaging bench/runtime/run.sh`; baseline `docs/baselines/imaging-2026-12-22-s4.md` | Done: each program prints its C twin's result within 1e-9 relative in both modes, and copies no array (`ImagingSuite` checks both on small inputs, with no leak). Cycles over C, default mode: `beer_lambert` 1.10, `phantom_fbp` 1.09, `filter_chain` 1.88; peak RSS within 6% of C. The bounds tests cost 21% of `filter_chain`'s cycles, 5% of `phantom_fbp`'s and nothing measurable in `beer_lambert` |
 | **S5** (in part) | A read whose index the prover shows in range has no test (`spec/stdlib.md` Rule S4.16.e). S5a, built: the proof within one body. S5b, open: the reads of the image kernels, whose proof needs facts of the caller | S5a done: `ArraySuite` counts tested and untested reads of `modes/array_in_range`, which also runs a program type that breaks the laws of `Updating`. S5b: the bounds tests cost `filter_chain` less than 5% of its cycles |
+| **S6** (built) | `Grid` and `Raster` (§4.5); the built-in array at an unknown element type; an array too large for the address space is out of memory | Done: Rule S4.16.f; `modes/grid_basic` (both modes, with a generic program type over the array and signed elements); `ArraySuite`: `set` in place and one copy when shared, `Grid of String` is `B005`, no abort test after a branch that cannot abort |
 
 S5a removes the test and not the effect: on an unknown type the effect could go only by an established `validIndex`, which is open for every satisfaction. Six reads of the benchmarks lose their test: five in `filter_chain` (two in `greatest`, one each in `checksum`, `histogram` and `equalised`) and one in `phantom_fbp` (`rmse`). They are not the hot ones, so the gain is small: 0.4% of `filter_chain`'s instructions, out of the 28% that all its tests take.
 
@@ -167,7 +187,7 @@ S5b is the hot reads, `img.at(row + near(x, dx, n))` in `weighed` and `sobel`. T
 2. The result of `near`, a function whose body is an `if`, as a fact at its call (Rule E3.6.e.4 states only a result that is one expression).
 3. `a < n && b < n implies a * n + b < n * n`, and `i < n * n implies i / n < n`: products and divisions by a variable, which the prover's fragment excludes.
 
-The other way is a capability of the library for two-dimensional positions, whose `at(x, y)` tests each coordinate against its side; the prover then needs neither item 1's product nor item 3. Which way is the owner's decision.
+The owner chose both ways (2026-12-22): the stronger prover, and the capability for two-dimensional positions of §4.5.
 
 ## 6. Benchmarks and validation (S4)
 

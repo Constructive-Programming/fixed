@@ -110,6 +110,23 @@ The proof uses the conditions around the read, the size a `tabulate`
 was given, and the bounds of a list built in view, all within one
 function. A read like `img.at(y * n + x)` keeps its test.
 
+For values by column and row, the prelude has `Grid`
+([`stdlib.md` Rule S4.16.f](../stdlib.md)):
+
+```fixed
+type Image = Grid of f32
+
+fn mirrored(img: Image) -> Image with Overflow + OutOfBounds =
+    Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))
+```
+
+`at(x, y)` tests the column against the width and the row against the
+height. On a flat array, a column past the edge reads the next row
+instead. `img.pixels` is the same values as a flat `RandomAccess`, row
+after row, without a copy. The prelude's `Raster`, the type a `Grid`
+bound selects, is an ordinary data type over the packed array: a
+program can write its own the same way, generic over the element.
+
 The prelude's `Bytes` is such a bound with a name, not a type:
 
 ```fixed

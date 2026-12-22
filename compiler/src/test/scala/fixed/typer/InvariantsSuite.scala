@@ -212,6 +212,10 @@ class InvariantsSuite extends munit.FunSuite:
     val opaque = "data P:\n    P(k: u8)\n    assume prop p: g(self.k) > 0 && self.k > 0\n"
     assertEquals(undeclared(g + opaque + "fn f(d: P) -> u8 = 10 / d.k\n"), List(zero))
 
+  test("a member call with arguments in an invariant is outside the reading"):
+    val opaque = "data P:\n    P(k: u8)\n    prop p: self.k.wrappingAdd(1) > 0\n"
+    assertEquals(errors(opaque + "fn mk() -> P = P.P(1)\n").map(_._1), List("P.P(1)"))
+
   test("an invariant written with `self` is the same premise as its `forall` form"):
     val cap = "data Other:\n    Other(k: u8)\ncap C:\n    fn c -> Pos\n    prop q: forall (d: Pos) -> d.k >= 1\n" +
       "    prop far: forall (d: Pos) -> d.k >= 2\n    prop other: forall (p: Pos, d: Other) -> d.k >= 1\n"

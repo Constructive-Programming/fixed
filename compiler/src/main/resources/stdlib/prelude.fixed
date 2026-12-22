@@ -135,6 +135,16 @@ cap LittleEndian:
     fn u16Le(at: u64) -> u16 with OutOfBounds
     fn f32Le(at: u64) -> f32 with OutOfBounds
 
+// Rule S4.16.f: values by column and row, each tested against its own side; `pixels` is the same storage by position,
+// row after row.
+cap Grid of A:
+    Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) -> Self with Overflow
+    fn width -> u64
+    fn height -> u64
+    fn at(x: u64, y: u64) -> A with OutOfBounds
+    fn set(x: u64, y: u64, value: A) -> Self with OutOfBounds
+    fn pixels -> is RandomAccess of (A, u64)
+
 cap Optional extends Functor + Folding:
     Self.fn some(value: Part) -> Self
     Self.fn none -> Self
@@ -403,6 +413,10 @@ fn decodeOrError(body: () -> A with Decode + E) -> is Result of (DecodeError, A)
         Decode.invalidUtf8(at) => Result.err(DecodeError.InvalidUtf8(at))
         return(v) => Result.ok(v)
 
+// Rule S4.16.f: `height` rows of `width` cells in one packed array.
+data Raster of A:
+    Raster(width: u64, height: u64, cells: Array of A)
+
 // Rule 7.4.h: a function whose row has `Diverge` may recurse without restriction (it may not
 // return). It has no operations, and no handler removes it.
 effect Diverge
@@ -420,6 +434,20 @@ Array satisfies Eq
 Array satisfies Ord
 Array satisfies Clone
 Array satisfies Substitutive
+// The index wraps nowhere: `tabulate` has shown that `width * height` fits, and `y * width + x` is below it.
+Raster satisfies Grid of A:
+    Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) =
+        Raster.Raster(width, height, Updating.tabulate(width * height, (i) -> if width == 0: f(0, 0) else: f(i % width, i / width)))
+    fn width = self.width
+    fn height = self.height
+    fn at(x: u64, y: u64) =
+        if x < self.width && y < self.height: self.cells.at(y.wrappingMul(self.width).wrappingAdd(x))
+        else: OutOfBounds.outOfBounds()
+    fn set(x: u64, y: u64, value: A) = match self:
+        Raster.Raster(w, h, cells) =>
+            if x < w && y < h: Raster.Raster(w, h, cells.set(y.wrappingMul(w).wrappingAdd(x), value))
+            else: OutOfBounds.outOfBounds()
+    fn pixels = self.cells
 Decoded satisfies Result of (DecodeError, A):
     Ok as ok
     Err as err
