@@ -48,7 +48,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     assertEquals(reads("array_branches"), (3, 4))
 
   test("Rule S4.16.e: a position in rows, and the quotient and remainder of one"):
-    assertEquals(reads("array_products"), (6, 5))
+    assertEquals(reads("array_products"), (7, 6))
 
   test("Rule S4.16.f: a grid's set writes in place held alone, and copies a shared one's cells once"):
     val src = header + "fn grid() -> is Grid of f32 with Overflow = Grid.tabulate(9, 9, (x, _y) -> x.toF32())\n\n" +

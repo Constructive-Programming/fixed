@@ -86,17 +86,21 @@ final class TypeTable private (
 
   def isTabulate(call: Tree): Boolean = tabulates.containsKey(call)
 
-  /** Reads `a.at(i)` whose index the prover showed in range ([[Ranges.read]]), each with the calls the proof takes for
-    * members of the built-in array.
-    */
-  private val inRange = java.util.IdentityHashMap[Tree, List[Tree]]()
+  /** What the prover found of each read `a.at(i)` ([[Ranges.read]]). */
+  private val reads = java.util.IdentityHashMap[Tree, ReadGoal]()
 
-  def recordInRange(read: Tree, relied: Option[List[Tree]]): Unit =
-    val _ = relied match
-      case Some(ts) => inRange.put(read, ts)
-      case None     => inRange.remove(read)
+  def recordRead(read: Tree, goal: Option[ReadGoal]): Unit =
+    val _ = goal.fold(reads.remove(read))(reads.put(read, _))
 
-  def inRangeOf(read: Tree): Option[List[Tree]] = Option(inRange.get(read))
+  def readOf(read: Tree): Option[ReadGoal] = Option(reads.get(read))
+
+  /** What the prover found of each entry for reads of the callee's table at a call ([[ReadTables]]). */
+  private val callee = java.util.IdentityHashMap[Tree, List[ReadGoal]]()
+
+  def recordCallReads(call: Tree, goals: List[ReadGoal]): Unit =
+    val _ = if goals.isEmpty then callee.remove(call) else callee.put(call, goals)
+
+  def callReads(call: Tree): List[ReadGoal] = Option(callee.get(call)).getOrElse(Nil)
 
   /** A callback's consumer may use the expanded release effects where its producer takes Cleanup of T. */
   private val callbackTypes = java.util.IdentityHashMap[Tree, Type]()

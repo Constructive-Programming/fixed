@@ -259,6 +259,18 @@ object Ranges:
     s.types.recordTabulate(t, tabulate)
     if tabulate then ctx.copy(filling = Some(t)) else ctx
 
+  /** `let (x, y) = (a, b)`: each binder equals its component's term, as the binder of a plain `let` its
+    * initialiser's ([[let]]).
+    */
+  def components(s: TyperState, let: Trees.LetExpr, bound: Context)(using ctx: Context): TyperState =
+    (let.pattern, let.init) match
+      case (Trees.TuplePat(ps, _), Trees.TupleExpr(es, _)) if ps.size == es.size =>
+        s.copy(lets = s.lets ++ ps.zip(es).flatMap {
+          case (Trees.BinderPat(n, _), e) => bound.lookup(n).map(_ -> (e -> ctx.local))
+          case _                          => None
+        })
+      case _ => s
+
   /** `t`, a call of capability member `member`: for `a.at(i)` with `a` a binding, whether the prover shows
     * `0 <= i < a.size()` (`spec/stdlib.md` Rule S4.16.e). The proof may take the size of what the built-in array's
     * `tabulate` and `set` build, and the positions its `tabulate` passes, which nothing proves of a program's own
@@ -269,8 +281,12 @@ object Ranges:
     val at = s.symbols(member).name == "at" && s.symbols.preludeName(s.symbols(member).owner) == "DenseIndexed"
     if at && !ctx.erased then
       val g = Goal(s, ctx, None, t.span, arrays = true, branches = true)
-      s.types.recordInRange(t, t.args.flatMap(_.headOption).flatMap(g.positionIn(t.receiver, _)))
+      s.types.recordRead(t, t.args.flatMap(_.headOption).flatMap(g.positionIn(t.receiver, _)))
     s
+
+  /** Entry `ob` for a read of the callee's table at `call`: what the prover finds of it from what the caller knows. */
+  def readAt(s: TyperState, call: EffectTables.Call, ob: Obligation)(using ctx: Context): ReadGoal =
+    Goal(s, ctx, None, call.at, arrays = true, branches = true).readAt(call, ob)
 
   /** `recv.map(f)` on a `List` with a lambda: its elements are values of the lambda's body. */
   def mapped(s: TyperState, recv: Type, origin: Resolution, t: Trees.MethodCall): TyperState =
@@ -340,7 +356,9 @@ object Ranges:
         consulted = if fits then s.consulted + Took(ctx.owner, id, taken, table) else s.consulted,
         known = taken.fold(s.known)(sm => s.known.copy(summaries = s.known.summaries + (id -> sm)))
       )
-      val called = EffectTables.call(noted, table.map(EffectTables.Call(t.span, _, args)))
+      val site = table.map(EffectTables.Call(t.span, _, args))
+      val called = EffectTables.call(noted, site)
+      ReadTables.call(called, t, site)
       has(called, t, taken.map(_ => Elem(t, ctx, args, Some(id))))
     }
 
@@ -495,7 +513,17 @@ object Ranges:
   private def summaryOf(s: TyperState, id: SymbolId, e: Elem): Option[Summary] =
     Goal(s, e.at, None, e.head.span).summary(e, valueParams(s, id))
 
-  private def valueParams(s: TyperState, fn: SymbolId): List[SymbolId] =
+  /** The size of the array `fn` returns, whose body is `body`, as a term over its parameters and their sizes. */
+  def resultSize(s: TyperState, fn: SymbolId, body: Tree)(using ctx: Context): Option[Returned] =
+    s.symbols(fn).info match
+      case Type.ArrowType(_, ret, _) if !ret.isInstanceOf[Type.PrimType] =>
+        Goal(s, ctx, None, body.span, arrays = true, branches = true).resultSize(body, ret)
+      case _ => None
+
+  /** The variable of binding `id` in a goal and in a table. */
+  private[typer] def spelled(s: TyperState, id: SymbolId): String = s"${s.symbols(id).name}#${id.toInt}"
+
+  private[typer] def valueParams(s: TyperState, fn: SymbolId): List[SymbolId] =
     s.symbols.membersOf(fn).filter(_.kind == SymKind.ValueParam).map(_.id).toList
 
   private def bounded(n: String): Option[VarType] = VarType.integer(n)
@@ -602,6 +630,9 @@ object Ranges:
 
   private val zeroC = Term.Const(0)
 
+  /** The label of the range goal of a read. */
+  private val reading = "OutOfBounds"
+
   /** The most branches of one `if` or `match` whose values are premises, and the most of them in one goal: the premises
     * of a branch are read anew for each.
     */
@@ -656,7 +687,7 @@ object Ranges:
     /** A binding's variable. Inside the premise of an element ([[element]]), the bindings of the
       * code that produced it are that element's own: renamed apart, once per premise.
       */
-    private val naming = scala.collection.mutable.Stack[SymbolId => String](id => s"${s.symbols(id).name}#${id.toInt}")
+    private val naming = scala.collection.mutable.Stack[SymbolId => String](spelled(s, _))
     private def name(id: SymbolId): String = ctx.paths.get(id).fold(naming.top(id)) { (d, suffix) =>
       val root = name(d)
       invariants(root, s.symbols(d).info, suffix)
@@ -877,8 +908,8 @@ object Ranges:
     private val relied = scala.collection.mutable.ListBuffer.empty[Tree]
 
     /** The size of `t`: of a binding or a field read on one, one variable wherever it is written, since a value never
-      * changes, of the receiver's index type `vt`; where `arrays`, that of what binds it, of `tabulate(n, f)` `n`, and
-      * of `a.set(i, v)` that of `a`.
+      * changes, of the receiver's index type `vt`; where `arrays`, that of what binds it, of `tabulate(n, f)` `n`, of
+      * `a.set(i, v)` that of `a`, and of a call the size its callee's table states.
       */
     private def size(t: Tree, scope: Map[String, SymbolId], vt: VarType): Option[Term] = t match
       case c @ Trees.StaticCall(_, "tabulate", Some(List(n, _)), _) if arrays && s.types.isTabulate(c) =>
@@ -887,6 +918,16 @@ object Ranges:
       case m @ Trees.MethodCall(a, _, Some(List(_, _)), _) if arrays && member(m, "Updating", "set") =>
         relied += m
         size(a, scope, vt)
+      case c: Trees.Apply if arrays =>
+        tableAt(c, scope).flatMap((tb, args) =>
+          tb.size.map { z =>
+            relied += c
+            val r = adopt(z.vars, tb.params, terms(args))
+            sized(z.vars, args, r)
+            hyps ++= z.hyps.map(Obligation.renamed(_, r))
+            Obligation.renamed(z.value, r)
+          }
+        )
       case _ =>
         path(t, scope).map { p =>
           val v = p + ".size()"
@@ -900,26 +941,67 @@ object Ranges:
           Term.Var(v)
         }
 
-    /** The calls the proof of `0 <= i < a.size()` relies on, where it is proved; the prover is not asked where nothing
-      * known bounds `a.size()` from below.
+    /** The size of each array argument of `args` whose parameter's size is among the callee's variables `vs`, which `r`
+      * renames, equals that size; the renamed sizes, each with its argument's.
       */
-    def positionIn(a: Tree, i: Tree): Option[List[Tree]] =
-      size(a, ctx.local, VarType.U64).zip(term(i, ctx.local)).flatMap { (n, x) =>
-        assumeFacts()
-        ctx.filled.foreach { (p, call, around) =>
-          for
-            count <- call.args.flatMap(_.headOption)
-            v <- variable(p)
-            c <- term(count, around)
-          do
-            relied += call
-            hyps += Formula.Cmp(CmpOp.Lt, v, c)
-        }
-        val known = hyps.toList.flatMap(h => Obligation.mentioned(Obligation(Nil, Nil, h))).toSet
-        val asked = Obligation.mentioned(Obligation(Nil, Nil, Formula.Cmp(CmpOp.Eq, n, zeroC))).exists(known)
-        val goal = Formula.And(Formula.Cmp(CmpOp.Ge, x, zeroC), Formula.Cmp(CmpOp.Lt, x, n))
-        Option.when((asked || n.isInstanceOf[Term.Const]) && proves(goal, "OutOfBounds"))(relied.toList)
+    private def sized(
+        vs: List[(String, VarType)],
+        args: List[(SymbolId, Tree, Map[String, SymbolId])],
+        r: String => String
+    ): List[(String, Term)] =
+      val declared = vs.map(_._1).toSet
+      val sizes = args.flatMap { (q, a, scope) =>
+        Some(spelled(s, q) + ".size()").filter(declared).flatMap(v => size(a, scope, VarType.U64).map(r(v) -> _))
       }
+      hyps ++= sizes.map((v, z) => Formula.Cmp(CmpOp.Eq, Term.Var(v), z))
+      sizes
+
+    /** What the prover finds of `0 <= i < a.size()`; it is not asked where nothing known bounds `a.size()` from below. */
+    def positionIn(a: Tree, i: Tree): Option[ReadGoal] =
+      size(a, ctx.local, VarType.U64).zip(term(i, ctx.local)).map { (n, x) =>
+        assumeFacts()
+        positions()
+        val known = spoken(n, hyps.toList)
+        val goal = Formula.And(Formula.Cmp(CmpOp.Ge, x, zeroC), Formula.Cmp(CmpOp.Lt, x, n))
+        ReadGoal(if known then left(goal, reading) else unasked(goal), relied.toList)
+      }
+
+    /** Whether the size `n` is a constant or one of `premises` speaks of it. */
+    private def spoken(n: Term, premises: List[Formula]): Boolean =
+      val vs = Obligation.names(Formula.Cmp(CmpOp.Eq, n, zeroC))
+      vs.isEmpty || premises.exists(h => vs.exists(Obligation.names(h)))
+
+    /** The obligation left of a read's `goal` that nothing here can prove. */
+    private def unasked(goal: Formula): Option[Obligation] = entry(goal).orElse(Some(Obligation(Nil, Nil, goal)))
+
+    /** The positions that the `tabulate`s around this site pass are below their counts. */
+    private def positions(): Unit = ctx.filled.foreach { (p, call, around) =>
+      for
+        count <- call.args.flatMap(_.headOption)
+        v <- variable(p)
+        c <- term(count, around)
+      do
+        relied += call
+        hyps += Formula.Cmp(CmpOp.Lt, v, c)
+    }
+
+    /** Entry `e` for a read of the table of `call`'s callee, its variables renamed apart, its integer parameters equal
+      * to their arguments and the sizes of its array parameters to theirs; the prover is not asked where nothing here
+      * bounds the size it reads.
+      */
+    def readAt(call: EffectTables.Call, e: Obligation): ReadGoal =
+      val vs = e.vars.collect { case (n, vt: VarType) => n -> vt }
+      val r = adopt(vs, call.table.params, terms(call.args))
+      hyps ++= e.hypotheses.map(Obligation.renamed(_, r))
+      assumeFacts()
+      positions()
+      val goal = Obligation.renamed(e.goal, r)
+      val read = Obligation.names(goal)
+      val open = sized(vs, call.args, r).exists { (v, z) =>
+        val others = hyps.filterNot(_ == Formula.Cmp(CmpOp.Eq, Term.Var(v), z)).toList
+        read(v) && !spoken(Term.Var(v), others) && !spoken(z, others)
+      }
+      ReadGoal(if open then unasked(goal) else left(goal, reading), relied.toList)
 
     /** `t` as what a constructor's field reads of it ([[siteKnows]]). */
     def value(t: Tree, scope: Map[String, SymbolId]): Invariants.Value =
@@ -1084,17 +1166,21 @@ object Ranges:
 
     /** What the prover finds of `goal`, and the obligation it was given ([[entry]], or the goal alone). One with
       * products of variables is decided without the premises that have them, whose counterexample then says nothing, and
-      * where that does not settle it, with the lemmas for products ([[Products]]).
+      * where that does not settle it, with the lemmas for products ([[Products]]); that of a read, which no message
+      * explains, with the lemmas alone.
       */
     def decide(goal: Formula, effect: String): (Result, Obligation) =
       def asked(ob: Obligation) = s.goals.decide(ob, site, effect, s.inPrelude)
       entry(goal).fold((closed(goal), Obligation(Nil, Nil, goal))) { ob =>
-        val plain = Products.without(ob)
-        val result = asked(plain) match
-          case proved: Result.Proved                  => proved
-          case refuted: Result.Refuted if plain == ob => refuted
-          case _ if Products.in(ob)                   => asked(Products.linear(ob))
-          case open                                   => open
+        val (plain, products) = (Products.without(ob), Products.in(ob))
+        val result =
+          if products && effect == reading then asked(Products.linear(ob))
+          else
+            asked(plain) match
+              case proved: Result.Proved                  => proved
+              case refuted: Result.Refuted if plain == ob => refuted
+              case _ if products                          => asked(Products.linear(ob))
+              case open                                   => open
         (result, ob)
       }
 
@@ -1134,21 +1220,46 @@ object Ranges:
       * its term, the callee's variables renamed apart and its parameters equal to the arguments.
       */
     private def returned(t: Trees.Apply, scope: Map[String, SymbolId]): Option[Term] =
+      tableAt(t, scope).flatMap((tb, args) =>
+        tb.returned.map { rt =>
+          val r = adopt(rt.vars, tb.params, terms(args))
+          hyps ++= rt.hyps.map(Obligation.renamed(_, r))
+          Obligation.renamed(rt.value, r)
+        }
+      )
+
+    /** The table of the `fn` call `t` names, outside a cycle, and its parameters with their arguments. */
+    private def tableAt(t: Trees.Apply, scope: Map[String, SymbolId]) =
       for
         id <- callee(s, t)(using ctx.copy(local = scope)).filterNot(s.known.reaches(_, ctx.owner))
         tb <- s.known.tables.get(id).orElse(s.tables.get(id))
-        rt <- tb.returned
         params = valueParams(s, id) if params.size == t.args.size
-      yield
-        val r = adopt(rt.vars, tb.params, terms(params.zip(t.args).map((p, a) => (p, a, scope))))
-        hyps ++= rt.hyps.map(Obligation.renamed(_, r))
-        Obligation.renamed(rt.value, r)
+      yield tb -> params.zip(t.args).map((p, a) => (p, a, scope))
 
     /** The term of `body`, a `fn`'s body in this goal's scope, where it is one integer expression after `let`
       * bindings, or an `if` or a `match` of them ([[branched]]): with the variables and premises true where the body
       * returns.
       */
     def result(body: Tree): Option[Returned] =
+      returning(body).flatMap((scope, last) => term(last, scope)).filterNot(unknown)
+        .map(Returned(vars.toList, hyps.toList, _))
+
+    /** The size of the array `body`, a `fn`'s body in this goal's scope, returns at type `ret`, as [[result]] its value.
+      * The calls it takes for members of the built-in array have the result's own type: they are where the result is.
+      */
+    def resultSize(body: Tree, ret: Type): Option[Returned] =
+      returning(body).flatMap((scope, last) => size(last, scope, VarType.U64))
+        .filter(_ => relied.forall(c => s.typeOf(c).contains(s.unifier.resolve(ret))))
+        .filterNot(unknown)
+        .map(Returned(vars.toList, hyps.toList, _))
+
+    /** A variable no premise says anything of. */
+    private def unknown(v: Term): Boolean = v match
+      case Term.Var(n) => n.startsWith("#") && !hyps.exists(Obligation.names(_)(n))
+      case _           => false
+
+    /** The last expression of `body`, and its scope: `body`'s own `let`s of one name each come before it. */
+    private def returning(body: Tree): Option[(Map[String, SymbolId], Tree)] =
       val (stmts, last) = body match
         case Trees.Block(ss, _) if ss.nonEmpty => (ss.init, ss.last)
         case other                             => (Nil, other)
@@ -1157,12 +1268,7 @@ object Ranges:
           s.lets.collectFirst { case (b, (i, _)) if i eq init => n -> b }
         case _ => None
       }
-      val unknown = (v: Term) =>
-        v match
-          case Term.Var(n) => n.startsWith("#") && !hyps.exists(Obligation.names(_)(n))
-          case _           => false
-      Option.when(bound.forall(_.isDefined))(ctx.local ++ bound.flatten).flatMap(term(last, _)).filterNot(unknown)
-        .map(Returned(vars.toList, hyps.toList, _))
+      Option.when(bound.forall(_.isDefined))((ctx.local ++ bound.flatten) -> last)
 
     /** The variables and premises of `ob` join this goal's; its goal. */
     def adopted(ob: Obligation): Formula =

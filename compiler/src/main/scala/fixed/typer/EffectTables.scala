@@ -22,12 +22,14 @@ final case class Took(caller: SymbolId, callee: SymbolId, summary: Option[Summar
   def cyclic(learnt: BuilderFacts): Boolean = (summary.isDefined || table.isDefined) && !outside(learnt)
 
 /** A `fn`'s effect summary table ([[EffectTables]]): entries per effect (`None`: never removable), parameters' names,
-  * and the result where it is known.
+  * the result where it is known, the entries for reads ([[ReadTables]]), and the size of a result that is an array.
   */
 final case class EffectTable(
     params: Map[SymbolId, String],
     entries: Map[SymbolId, Option[List[Entry]]],
-    returned: Option[Returned]
+    returned: Option[Returned],
+    reads: List[ReadEntry] = Nil,
+    size: Option[Returned] = None
 )
 
 /** The result of a `fn` as the term `value` over its parameters, with the variables and premises true at its return. */
@@ -73,7 +75,7 @@ object EffectTables:
     }
 
   /** `s` with the table of `fn`, whose body `body` performs `row` (row variables expanded), and its result; none
-    * without an arithmetic effect or a known result.
+    * without an arithmetic effect, a known result or an entry for a read.
     */
   def found(s: TyperState, fn: SymbolId, row: List[(EffectBound, Span)], body: Tree)(using Context): TyperState =
     val performed = row.flatMap((e, at) => Effects.expand(s, List(e)).map(_.sym -> at)).distinct
@@ -83,8 +85,12 @@ object EffectTables:
       e -> Option.when(sites.forall(_.isDefined))(sites.flatten.flatten).filter(_.size <= limit)
     }
     val returned = Ranges.result(s, body).filter(short)
-    if entries.isEmpty && returned.isEmpty then s
-    else s.copy(tables = s.tables.updated(fn, EffectTable(Ranges.paramVars(s, fn), entries.toMap, returned)))
+    val reads = if ofUnit(s, fn) then ReadTables.found(s, fn, body) else Nil
+    val size = Ranges.resultSize(s, fn, body).filter(short)
+    if entries.isEmpty && returned.isEmpty && reads.isEmpty && size.isEmpty then s
+    else
+      val table = EffectTable(Ranges.paramVars(s, fn), entries.toMap, returned, reads, size)
+      s.copy(tables = s.tables.updated(fn, table))
 
   /** The tables of `s`, effects `fx` of the `fn`s around `at` (a site found late) never removable. */
   def unstated(s: TyperState, at: Span, fx: List[SymbolId]): Map[SymbolId, EffectTable] =
@@ -113,5 +119,9 @@ object EffectTables:
       val result = tb.returned.map(r =>
         s"  result: ${Obligation.show(Obligation(Nil, r.hyps, Formula.Cmp(CmpOp.Eq, Term.Var("result"), r.value)))}"
       )
-      s"fn ${s.symbols(fn).name}" :: effects ++ result
+      val reads = tb.reads.map(r => s"    ${at(r.at)}: ${Obligation.show(r.ob)}")
+      val size = tb.size.map(r =>
+        s"  size: ${Obligation.show(Obligation(Nil, r.hyps, Formula.Cmp(CmpOp.Eq, Term.Var("result.size()"), r.value)))}"
+      )
+      s"fn ${s.symbols(fn).name}" :: effects ++ result ++ (if reads.isEmpty then Nil else "  reads:" :: reads) ++ size
     }.mkString("\n")

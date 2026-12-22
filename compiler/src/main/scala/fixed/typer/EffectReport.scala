@@ -48,7 +48,14 @@ object EffectReport:
       val shown = Obligation.show(Obligation(Nil, ret.hyps, Formula.Cmp(CmpOp.Eq, Term.Var("result"), ret.value)))
       "result" -> Json.str(shown)
     }.toList
-    Json.objList(base ++ result)
+    val reads = Option.when(table.reads.nonEmpty)("reads" -> Json.arr(table.reads.map { r =>
+      Json.obj("location" -> Json.location(source, r.at), "obligation" -> Json.str(Obligation.show(r.ob)))
+    })).toList
+    val size = table.size.map { z =>
+      val eq = Formula.Cmp(CmpOp.Eq, Term.Var("result.size()"), z.value)
+      "size" -> Json.str(Obligation.show(Obligation(Nil, z.hyps, eq)))
+    }.toList
+    Json.objList(base ++ result ++ reads ++ size)
 
   private def effectEntry(
       state: TyperState,

@@ -129,6 +129,32 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val both = List.fill(2)(undeclared("Overflow", "c"))
     assertEquals(diags(shadow + guarded), both, "a call that may not run gives no result")
 
+  test("Rule E3.6.e.5: a read the body does not prove is an entry, passed on by a call that does not prove it"):
+    val code = "type Image = RandomAccess of (u64, u64) + Updating of (u64, u64)\n" +
+      "fn cell(a: Image, n: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds = a.at(y * n + x)\n" +
+      "fn ramp(n: u64) -> Image with Overflow = Updating.tabulate(n * n, (i) -> i)\n" +
+      "fn first(a: Image) -> u64 with Overflow + OutOfBounds = if a.size() > 0: cell(a, 1, 0, 0) else: 0\n" +
+      "fn corner(n: u64) -> u64 with Overflow + OutOfBounds = if n > 0: cell(ramp(n), n, n - 1, n - 1) else: 0\n" +
+      "fn past(n: u64) -> u64 with Overflow + OutOfBounds = if n > 0: cell(ramp(n), n, n, n - 1) else: 0\n" +
+      "fn on(b: Image, i: u64) -> u64 with Overflow + OutOfBounds = cell(b, 1, i, 0)\n" +
+      "fn loop(a: Image, i: u64) -> u64 with Overflow + OutOfBounds + Diverge = a.at(i) + loop(a, i + 1)\n" +
+      "fn main() -> () = ()\n"
+    val unit = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString("t.fixed", code)))
+    assertEquals(unit.diagnostics.filter(_.isError), Nil)
+    val s = unit.typing.get
+    val tables = s.tables.collect { case (f, t) if s.symbols(f).span.file.isEmpty => s.symbols(f).name -> t }
+    val reads = tables.view.mapValues(_.reads.size).toMap.filter(_._2 > 0)
+    assertEquals(reads, Map("cell" -> 1, "past" -> 1, "on" -> 1, "loop" -> 1), "`first` and `corner` prove theirs")
+    assert(tables("ramp").size.isDefined, "the size of what `ramp` returns")
+
+  test("Rule E3.6.d, item 2: the names of a tuple pattern equal the components of a tuple"):
+    assertEquals(
+      diags("fn f(x: u8) -> u8 =\n    if x < 100:\n        let (a, b) = (x + 1, x)\n        a + b\n    else: 0\n"),
+      Nil
+    )
+    val swapped = "fn f(x: u8, y: u8) -> u8 =\n    if x < 9:\n        let (x, y) = (y, x)\n        x + 9\n    else: 0\n"
+    assert(diags(swapped).contains(undeclared("Overflow", "f")))
+
   test("Rule E3.6.d, item 2: products, and the quotient and remainder of a division by a variable"):
     assertEquals(diags("fn f(a: u8, b: u8) -> u8 with DivideByZero = a / b * b\n"), Nil)
     assertEquals(diags("fn f(a: u8, b: u8) -> u8 with DivideByZero = a / b * b + a % b\n"), Nil)

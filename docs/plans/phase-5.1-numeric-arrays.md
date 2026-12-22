@@ -183,7 +183,7 @@ S5a removes the test and not the effect: on an unknown type the effect could go 
 
 S5b is the hot reads, `img.at(row + near(x, dx, n))` in `weighed` and `sobel`. Their proof needs, in this order:
 
-1. `img.size() == n * n`, known only to the caller: the entries of an effect summary table (`spec/effects.md` Rule E3.6.e.4) for reads, their proof at the call, and a version of the callee without the tests for the calls that prove them.
+1. `img.size() == n * n`, known only to the caller: the entries of an effect summary table (`spec/effects.md` Rule E3.6.e.4) for reads and the size of a result, and their proof at the call. Built (Rule E3.6.e.5, `typer/ReadTables.scala`). Open: a version of the callee without the tests for the calls that prove them.
 2. Built: the result of `near`, a function whose body is an `if`, as a fact at its call (Rule E3.6.e.4). `modes/array_branches` reads through such an index, and `EffectTableSuite` has the arithmetic goals.
 3. Built: `a < n && b < n implies a * n + b < n * n`, and `i < n * n implies i / n < n`: lemmas for the products a goal names, and the quotient and remainder of a division by a variable (Rule E3.6.d, item 2). `modes/array_products` reads at such positions; `ProductsSuite` evaluates the lemmas on random integers.
 

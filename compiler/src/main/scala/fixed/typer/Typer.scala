@@ -815,7 +815,7 @@ object Typer:
     val bound = let.pattern match
       case Trees.BinderPat(name, _) => ctx1.lookup(name)
       case _                        => None
-    (Ranges.let(s3, let.init, bound), ctx1)
+    (Ranges.components(Ranges.let(s3, let.init, bound), let, ctx1), ctx1)
 
   /** A `fn` body against its declared return type, its parameters and type variables in scope. */
   def typedFnBody(s: TyperState, id: SymbolId, fn: Trees.FnLike)(using ctx: Context): TyperState =
