@@ -66,10 +66,10 @@ object FipCalls:
     /** The counted values `rhs` consumes: not a field read, a `match`, an accessor's read or a borrowed argument. */
     private def consumed(rhs: Rhs): Set[Atom.Var] =
       rhs match
-        case _: Rhs.Field | _: Rhs.Switch                           => Set.empty
-        case Rhs.Call(Accessors.openGet, _ :: rest, true)           => rest.flatMap(Core.countedVar).toSet
+        case _: Rhs.Field | _: Rhs.Switch                    => Set.empty
+        case Rhs.Call(Accessors.openGet, _ :: rest, true)    => rest.flatMap(Core.countedVar).toSet
         case Rhs.Call(f, _, true) if RuntimeCalls.borrows(f) => Set.empty
-        case Rhs.Call(g, as, false)                                 =>
+        case Rhs.Call(g, as, false)                          =>
           as.zipWithIndex.collect { case (v: Atom.Var, i) if v.ctype.counted && !lent(g)(i) => v }.toSet
         case other => Core.atoms(other).flatMap(Core.countedVar).toSet
 

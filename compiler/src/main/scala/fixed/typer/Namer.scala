@@ -115,7 +115,10 @@ object Namer:
     * alias is declared ([[typeOf]]).
     */
   private def typeAll(c: Ctx, decls: List[(Tree, SymbolId)]): Ctx =
-    val (aliases, rest) = decls.partition(_._1.isInstanceOf[Trees.TypeAlias])
+    val (aliases, rest) = decls.partition {
+      case (_: Trees.TypeAlias, _) => true
+      case _                       => false
+    }
     (aliases ++ rest).foldLeft(c) { case (ci, (tree, id)) => typeDecl(ci, tree, id) }
 
   /** Threaded Namer state. `table` and `diags` (newest first) are global; `frames`, `owner` and
@@ -529,16 +532,16 @@ object Namer:
         val (c1, ty) = typeOf(c, t)
         (c1, List(ty))
 
-  /** A resolved name: a cap becomes `CapRef`, with the block `names` written on it, anything else `TypeRef`. */
   /** Whether `id` is a type alias whose right side is a sum of capabilities (`type Bytes = RandomAccess of (u8, u64) +
     * Eq`), not a refined or named type. An alias of one capability (`type Map = Indexed`) is that capability already.
     */
   private def capabilityAlias(c: Ctx, id: SymbolId): Boolean =
     c.table(id).kind == SymKind.TypeAlias && c.table.capability(id).isEmpty &&
       (c.table(id).info match
-        case Type.IsBound(bs) => bs.nonEmpty && bs.forall(_.isInstanceOf[Type.CapRef])
+        case Type.IsBound(bs) => bs.nonEmpty && bs.forall { case _: Type.CapRef => true; case _ => false }
         case _                => false)
 
+  /** A resolved name: a cap becomes `CapRef`, with the block `names` written on it, anything else `TypeRef`. */
   private def reference(c: Ctx, id: SymbolId, args: List[Type])(using names: Names): Type =
     c.table.capability(id).fold[Type](Type.TypeRef(id, args))(Type.CapRef(_, args))
 

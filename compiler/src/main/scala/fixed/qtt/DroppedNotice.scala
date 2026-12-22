@@ -11,7 +11,7 @@ import fixed.util.{DiagCode, Diagnostic, Severity}
   */
 object DroppedNotice extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
-    unit.tree.fold(unit)(t => unit.report(Trees.subtrees(t).flatMap(dropped(unit, _)).sortBy(_.span.start)))
+    unit.report(unit.tree.toList.flatMap(Trees.subtrees).flatMap(dropped(unit, _)).sortBy(_.span.start))
 
   private def dropped(unit: CompilationUnit, t: fixed.ast.Tree): List[Diagnostic] =
     val stmts = t match
@@ -20,7 +20,7 @@ object DroppedNotice extends Phase:
       case _                                                                                   => Nil
     for
       e <- stmts
-      if !e.isInstanceOf[Trees.LetExpr] && !e.isInstanceOf[Trees.FnDecl]
+      if e match { case _: Trees.LetExpr | _: Trees.FnDecl => false; case _ => true }
       ty <- unit.typeOf(e).toList
       if ty match { case Type.UnitType | Type.NeverType | _: Type.TypeVar => false; case _ => true }
     yield Diagnostic(

@@ -208,24 +208,20 @@ private[backend] trait Callees:
       case Some(Left(why)) if deeper =>
         Left(s"polymorphic recursion of `$name`, which has no baseline version ($why)")
       case _ =>
-        var cloneKey = Option.empty[String]
-
-        /** The callee, its hidden arguments, and the bounds to build it at if it is an instance. */
-        val (built, ws, at) = version match
+        /** The callee, its hidden arguments, the bounds to build it at if it is an instance, and its key if a clone. */
+        val (built, ws, at, cloneKey) = version match
           case Some(Right((keyed, ws))) =>
             (if deeper then None else specialised(name, keyed.map(_._2), abortiveAtTypeParam(id))) match
               case Some(key) =>
-                cloneKey = Some(key)
-
                 /** The clone: this function lowered again at the key's types (Rule CM5.1). */
-                (s"$name[$key]", Nil, Some(bounds ++ keyed.filter((d, _) => TypeOps.anonymous(d))))
-              case None => (name, ws, None)
+                (s"$name[$key]", Nil, Some(bounds ++ keyed.filter((d, _) => TypeOps.anonymous(d))), Some(key))
+              case None => (name, ws, None, None)
           case other =>
             val anonymousArgs = declared.zip(argTypes).collect { case (d, a) if TypeOps.anonymous(d) => a }
             val shown = if typeArgs.isEmpty && other.isDefined then anonymousArgs else typeArgs
             val inst = if shown.isEmpty then name else shown.map(symbols.render(_)).mkString(s"$name[", ",", "]")
             other.foreach(_.left.foreach(instances(inst) = _))
-            (inst, Nil, Some(bounds))
+            (inst, Nil, Some(bounds), None)
         val (callee, entries) = versionFor(built, if at.isDefined then reads else Nil)
         cloneKey.foreach(key => typeClones(callee) = (name, key))
         at.foreach(b =>

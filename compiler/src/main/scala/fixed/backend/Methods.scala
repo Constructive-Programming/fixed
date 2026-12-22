@@ -67,7 +67,7 @@ private[backend] trait Methods:
         (symbols.preludeName(cap), symbols(member).name, args) match
           case (c, name, _) if arrayElement(recvType).isDefined && Arrays.positional(c) =>
             arrayMember(m, recvType, name, sc)(k)
-              .getOrElse(unsupported(m.span, s"member $c.$name on ${symbols.render(recvType)}", k))
+              .getOrElse(noMember(m, s"$c.$name", recvType, k))
           case ("Text", trim @ ("trim" | "trimAscii"), Nil) =>
             val f = if trim == "trim" then "fx_str_trim" else "fx_str_trim_ascii"
             expr(m.receiver, sc)(r => bind(Rhs.Call(f, List(r), runtime = true), m, sc)(k))
@@ -149,7 +149,7 @@ private[backend] trait Methods:
           case (_, name, Nil) if productField(recvType, name).isDefined => fieldRead(recvType, m, sc)(k)
           case _ if hasBody(recvType, member, fromPrelude = true)       => bodyCall(m, member, sc)(k)
           case (c, name, _)                                             =>
-            unsupported(m.span, s"member $c.$name on ${symbols.render(recvType)}", k)
+            noMember(m, s"$c.$name", recvType, k)
       case None | Some(
             _: Resolution.NestedFn | _: Resolution.Arith | Resolution.UnprovedUnfold | _: Resolution.Intrinsic
           ) =>
@@ -453,7 +453,7 @@ private[backend] trait Methods:
 
               /** `Updating.tabulate(…)` at a bound whose representation is a data type: that type's body. */
               case Some(cap) if cap.kind == SymKind.Cap && dataOf(result).isDefined && !byType =>
-                staticOn(result, s, sc)(k).getOrElse(unsupported(s.span, s"`${s.qualifier}.${s.method}`", k))
+                staticOn(result, s, sc)(k).getOrElse(noStatic(s, k))
 
               /** `N.fromI64(n)`, `N is Numeric`: a new scalar (a `u64` is unsigned), a conversion, or its table. */
               case None if s.method == "fromI64" && unit.typeOf(s).exists(numericParam) =>
@@ -464,7 +464,12 @@ private[backend] trait Methods:
                     case _: CType.Float      => bind(Rhs.Prim(PrimOp.Convert, List(n)), s, sc)(k)
                     case _ => tableCall(TableCall(result, symbols.prelude("Numeric"), "fromI64", List(n)), s, sc)(k)
                 )
-              case _ => unsupported(s.span, s"`${s.qualifier}.${s.method}`", k))
+              case _ => noStatic(s, k))
+
+  private def noMember(m: Trees.MethodCall, member: String, recvType: Type, k: K): Expr =
+    unsupported(m.span, s"member $member on ${symbols.render(recvType)}", k)
+
+  private def noStatic(s: Trees.StaticCall, k: K): Expr = unsupported(s.span, s"`${s.qualifier}.${s.method}`", k)
 
   /** Variant `tag` built from the arguments of `s`. */
   private def construct(tag: Int, s: Trees.StaticCall, sc: Scope)(k: K): Expr =

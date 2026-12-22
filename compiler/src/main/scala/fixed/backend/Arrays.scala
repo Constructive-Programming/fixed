@@ -3,7 +3,7 @@ package fixed.backend
 import scala.collection.mutable
 
 import fixed.ast.Trees
-import fixed.core.{render, Type}
+import fixed.core.{Type, render}
 import fixed.util.Span
 
 /** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `Array of A` for an integer or float
@@ -84,22 +84,18 @@ private[backend] trait Arrays:
     val args = m.args.getOrElse(Nil)
     arrayAccess(t, m.span).flatMap { access =>
       def element(f: String, as: List[Atom]) = access.call(f, as)(bind(_, m, sc)(k))
+      def indexed(i: fixed.ast.Tree)(use: (Atom, Atom) => Expr) =
+        Some(expr(m.receiver, sc)(r => expr(i, sc)(use(r, _))))
       (name, args) match
         case ("size", Nil)                     => Some(expr(m.receiver, sc)(r => runtime("fx_array_len", List(r))))
-        case ("at", List(i)) if inRange(m, sc) =>
-          Some(expr(m.receiver, sc)(r => expr(i, sc)(iv => element("get", List(r, iv)))))
-        case ("at", List(i)) =>
-          Some(expr(m.receiver, sc)(r => expr(i, sc)(iv => element("at", List(r, iv, outOfBounds, at)))))
-        case ("set", List(i, v)) =>
-          Some(expr(m.receiver, sc)(r =>
-            expr(i, sc)(iv => expr(v, sc)(vv => element("set", List(r, iv, vv, outOfBounds, at))))
-          ))
-        case ("get", List(i)) => Some(expr(m.receiver, sc)(r => expr(i, sc)(iv => arrayGet(m, r, iv, access, sc)(k))))
+        case ("at", List(i)) if inRange(m, sc) => indexed(i)((r, iv) => element("get", List(r, iv)))
+        case ("at", List(i))                   => indexed(i)((r, iv) => element("at", List(r, iv, outOfBounds, at)))
+        case ("set", List(i, v))               =>
+          indexed(i)((r, iv) => expr(v, sc)(vv => element("set", List(r, iv, vv, outOfBounds, at))))
+        case ("get", List(i))                    => indexed(i)(arrayGet(m, _, _, access, sc)(k))
         case (le @ ("u16Le" | "f32Le"), List(i)) =>
           val f = if le == "u16Le" then "fx_array_u16le" else "fx_array_f32le"
-          Some(expr(m.receiver, sc)(r =>
-            expr(i, sc)(iv => access.sized(w => runtime(f, List(r, iv, w, outOfBounds, at))))
-          ))
+          indexed(i)((r, iv) => access.sized(w => runtime(f, List(r, iv, w, outOfBounds, at))))
         case _ => None
     }
 

@@ -34,7 +34,11 @@ final case class EffectTable(
 )
 
 /** The result of a `fn` as the term `value` over its parameters, with the variables and premises true at its return. */
-final case class Returned(vars: List[(String, VarType)], hyps: List[Formula], value: Term)
+final case class Returned(vars: List[(String, VarType)], hyps: List[Formula], value: Term):
+
+  /** That variable `name` is this result, as a message shows it. */
+  def shown(name: String): String =
+    Obligation.show(Obligation(Nil, hyps, Formula.Cmp(CmpOp.Eq, Term.Var(name), value)))
 
 /** The effect summary table (`spec/effects.md` Rule E3.6.e.4): for each `fn` and arithmetic effect its body performs,
   * an entry per site, over the `fn`'s parameters; a site without one (a closure, a capability member, a cycle, a
@@ -117,13 +121,8 @@ object EffectTables:
             es.map(en => s"    ${at(en.at)}: ${Obligation.show(en.ob)}")
         }
       }
-      val result = tb.returned.map(r =>
-        s"  result: ${Obligation.show(Obligation(Nil, r.hyps, Formula.Cmp(CmpOp.Eq, Term.Var("result"), r.value)))}"
-      )
+      val result = tb.returned.map(r => s"  result: ${r.shown("result")}")
       val reads = tb.reads.map(r => s"    ${at(r.at)}: ${Obligation.show(r.ob)}")
-      val size = tb.sizes.map { (m, r) =>
-        val eq = Formula.Cmp(CmpOp.Eq, Term.Var(s"result.$m"), r.value)
-        s"  ${m.stripSuffix("()")}: ${Obligation.show(Obligation(Nil, r.hyps, eq))}"
-      }
+      val size = tb.sizes.map((m, r) => s"  ${m.stripSuffix("()")}: ${r.shown(s"result.$m")}")
       s"fn ${s.symbols(fn).name}" :: effects ++ result ++ (if reads.isEmpty then Nil else "  reads:" :: reads) ++ size
     }.mkString("\n")

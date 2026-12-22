@@ -287,13 +287,13 @@ object Rc:
     /** Counted variables `rhs` only borrows. */
     private def reads(rhs: Rhs): Set[Var] =
       rhs match
-        case Rhs.Field(o, _)                                         => tracked(o).toSet
-        case Rhs.Call(Accessors.openGet, o :: _, true)               => tracked(o).toSet
+        case Rhs.Field(o, _)                                  => tracked(o).toSet
+        case Rhs.Call(Accessors.openGet, o :: _, true)        => tracked(o).toSet
         case Rhs.Call(f, as, true) if RuntimeCalls.borrows(f) => counted(as).toSet
-        case Rhs.Hole(c, _)                                          => tracked(c).toSet
-        case Rhs.Call(f, as, false)                                  => args(f, as)._2.toSet
-        case Rhs.Catch(f, as)                                        => args(f, as)._2.toSet
-        case _                                                       => Set.empty
+        case Rhs.Hole(c, _)                                   => tracked(c).toSet
+        case Rhs.Call(f, as, false)                           => args(f, as)._2.toSet
+        case Rhs.Catch(f, as)                                 => args(f, as)._2.toSet
+        case _                                                => Set.empty
 
     private def free(e: Expr): Set[Var] =
       e match

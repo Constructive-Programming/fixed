@@ -184,16 +184,16 @@ final class Demands(
   private def owned(rhs: Rhs): List[String] =
     def vars(as: List[Atom]) = as.flatMap(Core.countedVar).map(_.name)
     rhs match
-      case Rhs.Con(_, fs)                                         => vars(fs)
-      case Rhs.Fill(_, v)                                         => vars(List(v))
-      case Rhs.Closure(_, cs, _)                                  => vars(cs)
-      case Rhs.CallClosure(c, as, _)                              => vars(c :: as)
-      case Rhs.CallTable(_, _, as, _)                             => vars(as)
-      case Rhs.Call(Accessors.openGet, _, true)                   => Nil
+      case Rhs.Con(_, fs)                                  => vars(fs)
+      case Rhs.Fill(_, v)                                  => vars(List(v))
+      case Rhs.Closure(_, cs, _)                           => vars(cs)
+      case Rhs.CallClosure(c, as, _)                       => vars(c :: as)
+      case Rhs.CallTable(_, _, as, _)                      => vars(as)
+      case Rhs.Call(Accessors.openGet, _, true)            => Nil
       case Rhs.Call(f, _, true) if RuntimeCalls.borrows(f) => Nil
-      case Rhs.Call(f, as, _)                                     => keptBy(f, as)
-      case Rhs.Catch(f, as)                                       => keptBy(f, as)
-      case _                                                      => Nil
+      case Rhs.Call(f, as, _)                              => keptBy(f, as)
+      case Rhs.Catch(f, as)                                => keptBy(f, as)
+      case _                                               => Nil
 
   /** The counted arguments of a call of `f` whose parameters keep them, or a part of them ([[keeps]]). */
   private def keptBy(f: String, as: List[Atom]): List[String] =
@@ -243,20 +243,20 @@ final class Demands(
     */
   private def right(rhs: Rhs, xNeed: Need, ctx: Ctx, fn: String): Map[String, Need] =
     rhs match
-      case Rhs.Move(v: Atom.Var)                                   => Map(v.name -> xNeed)
-      case Rhs.Move(_)                                             => Map.empty
-      case Rhs.Prim(_, as)                                         => uses(as, Need.read)
-      case Rhs.Call(f, as, false)                                  => call(f, as, ctx)
-      case Rhs.Catch(f, as)                                        => call(f, as, ctx)
-      case Rhs.Call(Accessors.openGet, as, true)                   => uses(as, Need.read)
+      case Rhs.Move(v: Atom.Var)                            => Map(v.name -> xNeed)
+      case Rhs.Move(_)                                      => Map.empty
+      case Rhs.Prim(_, as)                                  => uses(as, Need.read)
+      case Rhs.Call(f, as, false)                           => call(f, as, ctx)
+      case Rhs.Catch(f, as)                                 => call(f, as, ctx)
+      case Rhs.Call(Accessors.openGet, as, true)            => uses(as, Need.read)
       case Rhs.Call(f, as, true) if RuntimeCalls.borrows(f) => uses(as, Need.read)
-      case Rhs.Call(_, as, true)                                   => uses(as, Need.own)
-      case Rhs.Con(_, fs)                                          => uses(fs, Need.own)
-      case Rhs.Reuse(c, _, fs, _)                                  => uses(c :: fs, Need.own)
-      case Rhs.Closure(_, cs, _)                                   => uses(cs, Need.own)
-      case Rhs.CallClosure(c, as, _)                               => uses(c :: as, Need.own)
-      case Rhs.CallTable(t, _, as, _)                              => join(uses(List(t), Need.read), uses(as, Need.own))
-      case Rhs.Field(o: Atom.Var, slot)                            =>
+      case Rhs.Call(_, as, true)                            => uses(as, Need.own)
+      case Rhs.Con(_, fs)                                   => uses(fs, Need.own)
+      case Rhs.Reuse(c, _, fs, _)                           => uses(c :: fs, Need.own)
+      case Rhs.Closure(_, cs, _)                            => uses(cs, Need.own)
+      case Rhs.CallClosure(c, as, _)                        => uses(c :: as, Need.own)
+      case Rhs.CallTable(t, _, as, _)                       => join(uses(List(t), Need.read), uses(as, Need.own))
+      case Rhs.Field(o: Atom.Var, slot)                     =>
         val key = ctx.keys.getOrElse(o.name, "?")
         Map(o.name -> Need(Demand.Read, xNeed.parts.updated((key, slot), xNeed.root join xNeed.part((key, slot)))))
       case Rhs.Field(_, _)      => Map.empty

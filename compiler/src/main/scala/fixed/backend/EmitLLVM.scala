@@ -643,12 +643,12 @@ final class EmitLLVM(
       case (PrimOp.Div | PrimOp.Rem, CType.Int(_, signed))         =>
         val name = if op == PrimOp.Div then "div" else "rem"
         emit(s"${if signed then "s" else "u"}$name $ty $ops")
-      case (PrimOp.Neg, CType.Float(_))                                   => emit(s"fneg $ty $ops")
-      case (_, CType.Float(bits)) if EmitLLVM.floatIntrinsic.contains(op) =>
+      case (PrimOp.Neg, CType.Float(_))                                       => emit(s"fneg $ty $ops")
+      case (_, CType.Float(bits)) if Instructions.floatIntrinsic.contains(op) =>
         /** LLVM's intrinsics: `sqrt`, `fabs` and `floor` every target lowers to instructions; `sin`,
           * `cos`, `exp` and `log` become calls into the maths library the link has (`-lm`).
           */
-        val name = s"${EmitLLVM.floatIntrinsic(op)}.f$bits"
+        val name = s"${Instructions.floatIntrinsic(op)}.f$bits"
         declared(name) = s"declare $ty @llvm.$name($ty)"
         emit(s"call $ty @llvm.$name($ty $ops)")
       case (PrimOp.ToFloat, _) =>
@@ -670,7 +670,7 @@ final class EmitLLVM(
       case (PrimOp.Widen, CType.Int(_, s)) =>
         emit(s"${if s then "sext" else "zext"} $ty $ops to ${EmitLLVM.llType(x.ctype)}")
       case (PrimOp.Eq | PrimOp.Ne, CType.Unit) => emit(s"icmp ${if op == PrimOp.Eq then "eq" else "ne"} i8 0, 0")
-      case _                                   => emit(s"${EmitLLVM.instruction(op, t)} $ty $ops")
+      case _                                   => emit(s"${Instructions.instruction(op, t)} $ty $ops")
 
   /** `x = c(args)` on integers, starting in block `label`; the block emission continues in. A checked
     * operation has the checks `overflow` (Rule E3.6.b: the result is out of range, `MIN / -1`, a narrowing
@@ -954,52 +954,6 @@ object EmitLLVM:
       case CType.Unit                                                              => "i8"
       case CType.Slot(_) | _: CType.Imm                                            => "i64"
       case CType.Boxed | CType.Witness | CType.Table | CType.Position | CType.Hole => "ptr"
-
-  /** The LLVM intrinsic of each float operation of one operand (`spec/stdlib.md` Rules S4.9.h, S4.9.i). */
-  private[backend] val floatIntrinsic: Map[PrimOp, String] = Map(
-    PrimOp.Sqrt -> "sqrt",
-    PrimOp.Abs -> "fabs",
-    PrimOp.Sin -> "sin",
-    PrimOp.Cos -> "cos",
-    PrimOp.Exp -> "exp",
-    PrimOp.Log -> "log",
-    PrimOp.Floor -> "floor"
-  )
-
-  private def instruction(op: PrimOp, t: CType): String =
-    (op, t) match
-      case (PrimOp.Add, CType.Float(_)) => "fadd"
-      case (PrimOp.Sub, CType.Float(_)) => "fsub"
-      case (PrimOp.Mul, CType.Float(_)) => "fmul"
-      case (PrimOp.Div, CType.Float(_)) => "fdiv"
-      case (PrimOp.Rem, CType.Float(_)) => "frem"
-      case (PrimOp.Add, _)              => "add"
-      case (PrimOp.Sub, _)              => "sub"
-      case (PrimOp.Mul, _)              => "mul"
-      case (cmp, CType.Float(_))        => "fcmp " + floatCmp(cmp)
-      case (cmp, _)                     => "icmp " + intCmp(cmp, t)
-
-  private def floatCmp(op: PrimOp): String =
-    op match
-      case PrimOp.Eq => "oeq"
-      case PrimOp.Ne => "une"
-      case PrimOp.Lt => "olt"
-      case PrimOp.Le => "ole"
-      case PrimOp.Gt => "ogt"
-      case _         => "oge"
-
-  /** Comparison `op` on integers of Core type `t`: signed or unsigned as `t` is; any other type unsigned. */
-  private def intCmp(op: PrimOp, t: CType): String =
-    val s = t match
-      case CType.Int(_, true) => "s"
-      case _                  => "u"
-    op match
-      case PrimOp.Eq => "eq"
-      case PrimOp.Ne => "ne"
-      case PrimOp.Lt => s + "lt"
-      case PrimOp.Le => s + "le"
-      case PrimOp.Gt => s + "gt"
-      case _         => s + "ge"
 
   /** `v` as the signed decimal LLVM expects for an `i<bits>` constant (wrapping, slice §7.6). */
   private def twosComplement(v: BigInt, bits: Int): BigInt =

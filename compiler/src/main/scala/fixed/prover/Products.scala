@@ -155,13 +155,15 @@ object Products:
     (for (m, j) <- a.toList; (n, k) <- b.toList yield Map((m ++ n).sorted -> j * k)).foldLeft[Poly](Map.empty)(plus)
 
   /** `t` as a sum of products, the variables of `names` as their sums; none where it is not one of `+`, `-` and `*`. */
-  private def poly(t: Term, names: Map[String, Poly]): Option[Poly] = t match
-    case Term.Var(n)    => Some(names.getOrElse(n, Map(List(n) -> BigInt(1))))
-    case Term.Const(k)  => Some(if k == 0 then Map.empty else Map(Nil -> k))
-    case Term.Add(l, r) => poly(l, names).zip(poly(r, names)).map(plus)
-    case Term.Sub(l, r) => poly(l, names).zip(poly(r, names)).map((a, b) => plus(a, b.view.mapValues(-_).toMap))
-    case Term.Mul(l, r) => poly(l, names).zip(poly(r, names)).filter((a, b) => a.size * b.size <= maxTerms).map(times)
-    case _              => None
+  private def poly(t: Term, names: Map[String, Poly]): Option[Poly] =
+    def both(l: Term, r: Term) = poly(l, names).zip(poly(r, names))
+    t match
+      case Term.Var(n)    => Some(names.getOrElse(n, Map(List(n) -> BigInt(1))))
+      case Term.Const(k)  => Some(if k == 0 then Map.empty else Map(Nil -> k))
+      case Term.Add(l, r) => both(l, r).map(plus)
+      case Term.Sub(l, r) => both(l, r).map((a, b) => plus(a, b.view.mapValues(-_).toMap))
+      case Term.Mul(l, r) => both(l, r).filter((a, b) => a.size * b.size <= maxTerms).map(times)
+      case _              => None
 
   /** `f` with each operand `t` of its comparisons, outside a premise's binders, as `term(t)`. */
   private def replaced(f: Formula, term: Term => Term): Formula =

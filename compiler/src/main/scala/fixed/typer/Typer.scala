@@ -138,7 +138,7 @@ object Typer:
           u.obligations.foldLeft(pending) { case (si, (value, bound)) => Satisfaction.adoptRows(si, value, bound) }
     )
 
-  private def show(s: TyperState, t: Type): String = s.symbols.render(s.unifier.zonk(t))
+  private[typer] def show(s: TyperState, t: Type): String = s.symbols.render(s.unifier.zonk(t))
 
   /** Numeric literals are polymorphic (`spec/type_system.md`): a fresh `Numeric` variable defaulting to `default`. */
   private def literal(s: TyperState, default: Type): (TyperState, Type) =
@@ -540,30 +540,6 @@ object Typer:
         s.unifier.defaults.get(id).fold("a numeric literal")(show(s, _))
       case _ => show(s, t)
 
-  /** `T010`: `clone` on a concrete type that is not `Clone`; a data type has it only on request, and
-    * with it only where its arguments have it. The hint names the type to declare it for: the type
-    * itself, or the first argument, going inward through types that declare it, that lacks it.
-    */
-  private def notCloned(s: TyperState, t: Type, cap: SymbolId, span: Span): TyperState =
-    def declares(u: Type) = u match
-      case Type.TypeRef(id, _) => Satisfaction.declared(s, Type.TypeRef(id, Nil), cap)
-      case _: Type.TupleType   => true
-      case _                   => false
-    def solved(u: Type) = s.unifier.resolve(u) match
-      case Type.TypeVar(_) | Type.AppliedVar(_, _) => false
-      case _                                       => true
-    def lacking(u: Type): Type =
-      if !declares(u) then u
-      else u.children.filter(solved).find(Satisfaction.holds(s, _, cap, Nil).isEmpty).fold(u)(lacking)
-    val zonked = s.unifier.zonk(t)
-    val culprit = lacking(zonked)
-    val hint = culprit match
-      case Type.TypeRef(id, _) if !declares(culprit) && s.symbols.dataNamed(s.symbols(id).name).contains(id) =>
-        val where = if culprit == zonked then "declare it: " else s"${show(s, culprit)} inside it does not; declare "
-        Some(s"$where`${s.symbols(id).name} satisfies Clone`")
-      case _ => None
-    s.error(DiagCode.T010, span, s"${show(s, t)} does not satisfy Clone", hint)
-
   /** P6 D10: `c.op` needs `c.cap` of `c.value`. A type that still holds unsolved variables is
     * checked again when the unit finishes; then a variable never solved is left alone. A type that
     * lacks the capability is `T022` when bounds on abstract types inside it would give it the
@@ -589,43 +565,12 @@ object Typer:
         if ps.nonEmpty && !lacks(assuming(ps)(t)) then
           /** The parameter that, alone without the bound, still makes the type lack it. */
           val needed = ps.find(p => lacks(assuming(ps.filterNot(_ == p))(t))).getOrElse(ps.head)
-          missingBound(s, c.copy(value = t), needed)
-        else if Satisfaction.onRequest(s, c.cap) then notCloned(s, t, c.cap, c.span)
+          MissingBounds.missingBound(s, c.copy(value = t), needed)
+        else if Satisfaction.onRequest(s, c.cap) then MissingBounds.notCloned(s, t, c.cap, c.span)
         else if Unifier.isFloat(t) && Floats.operators(c.op) then Floats.byName(s, c, show(s, t))
         else
           val hint = Satisfaction.noOrder(s, t, c.cap)
           s.error(DiagCode.T010, c.span, s"${show(s, t)} does not satisfy ${s.symbols(c.cap).name}", hint)
-
-  /** `T022`, with the bound written out as the hint: on `param` (the type parameter or anonymous
-    * bound that lacks it, `c.value` itself or a type inside it), or, for `self` in a capability's
-    * own default body, on the capability's `extends` clause.
-    */
-  private def missingBound(s: TyperState, c: BoundCheck, param: Type): TyperState =
-    val r = s.symbols.render
-    def written(bounds: List[Type]) = (bounds :+ Type.CapRef(c.cap, Nil)).map(r).mkString(" + ")
-    def declared(id: SymbolId) = s.symbols(id).info match
-      case Type.IsBound(bs) => bs
-      case _                => Nil
-    val hint = param match
-      case Type.TypeRef(id, _) if Members.anonymousParam(s, id) => s"`is ${written(declared(id))}`"
-      case Type.TypeRef(id, _)                                  =>
-        val (param, owner) = (s"${s.symbols(id).name} is ${written(declared(id))}", s.symbols(s.symbols(id).owner))
-        owner.kind match
-          case SymKind.Data                          => s"`data ${owner.name} of ($param)`"
-          case SymKind.Method | SymKind.StaticMethod =>
-            s"`$param` in the signature of `${s.symbols(owner.owner).name}.${owner.name}`"
-          case _ => s"`$param`"
-      case Type.IsBound(List(Type.CapRef(cap, _))) if cap == c.owner =>
-        s"`cap ${s.symbols(cap).name} extends ${written(declared(cap))}`"
-      case Type.IsBound(bs) => s"`is ${written(bs)}`"
-      case other            => s"`is ${written(List(other))}`"
-    s.error(
-      DiagCode.T022,
-      c.span,
-      s"`${c.op}` on a value of type ${show(s, c.value)} needs the bound `${s.symbols(c.cap).name}`" +
-        (if param == c.value then "" else s" on ${show(s, param)}"),
-      Some(s"write the bound: $hint")
-    )
 
   /** `x |> f(a, ...)` is `f(x, a, ...)`; `x |> f` is `f(x)`. The spec gives `|>` only a grammar
     * (`spec/syntax_grammar.ebnf` PipeExpr); first-argument insertion is the typer's reading.
@@ -654,6 +599,10 @@ object Typer:
       case other => other.children.forall(concrete)
 
   /** A bound a concrete type may satisfy, rather than a type of its own. */
+  private def isData(s: TyperState, t: Type): Boolean = t match
+    case Type.TypeRef(d, _) if s.symbols(d).kind == SymKind.Data => true
+    case _                                                       => false
+
   private def isBound(t: Type): Boolean = t match
     case _: (Type.IsBound | Type.CapRef) => true
     case _                               => false
@@ -737,11 +686,8 @@ object Typer:
             * that choice point's constructor and has the expected bound.
             */
       val (s5, resultType) = (pt.expected.map(s4.unifier.resolve), s4.unifier.resolve(ty)) match
-        case (Some(expected), actual) if concrete(expected) && isBound(actual) =>
-          (unify(s4, t.span, expected, ty), expected)
-
         /** `Array of ?A`, a constructor's field: the call builds that data type, its arguments solved later. */
-        case (Some(expected @ Type.TypeRef(d, _)), actual) if isBound(actual) && s4.symbols(d).kind == SymKind.Data =>
+        case (Some(expected), actual) if isBound(actual) && (concrete(expected) || isData(s4, expected)) =>
           (unify(s4, t.span, expected, ty), expected)
         case (Some(expected @ Type.IsBound(bs)), actual)
             if isBound(actual) && Members.expandAliases(s4.symbols, bs).sizeIs > 1 &&

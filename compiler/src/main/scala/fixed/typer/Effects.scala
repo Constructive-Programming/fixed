@@ -218,7 +218,13 @@ object Effects:
     */
   private def mainMayLeave(s: TyperState, effect: SymbolId): Boolean =
     s.symbols.stdIo(s.symbols(effect).name).contains(effect) ||
-      List("Diverge", "Overflow", "DivideByZero", "Decode", "OutOfBounds").exists(s.symbols.prelude.get(_).contains(effect))
+      List(
+        "Diverge",
+        "Overflow",
+        "DivideByZero",
+        "Decode",
+        "OutOfBounds"
+      ).exists(s.symbols.prelude.get(_).contains(effect))
 
   def show(s: TyperState, e: EffectBound): String = s.symbols.render(s.unifier.zonk(asType(s, e)))
 

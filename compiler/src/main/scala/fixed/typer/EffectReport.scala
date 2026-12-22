@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.CompilationUnit
 import fixed.core.SymbolId
-import fixed.prover.{CmpOp, Formula, Obligation, Term}
+import fixed.prover.Obligation
 import fixed.util.{Json, SourceFile}
 
 /** JSON effect summary table report (`spec/effects.md` Rule E3.6.e.4).
@@ -44,17 +44,11 @@ object EffectReport:
       "location" -> Json.location(source, sym.span),
       "effects" -> Json.arr(effects)
     )
-    val result = table.returned.map { ret =>
-      val shown = Obligation.show(Obligation(Nil, ret.hyps, Formula.Cmp(CmpOp.Eq, Term.Var("result"), ret.value)))
-      "result" -> Json.str(shown)
-    }.toList
+    val result = table.returned.map(r => "result" -> Json.str(r.shown("result"))).toList
     val reads = Option.when(table.reads.nonEmpty)("reads" -> Json.arr(table.reads.map { r =>
       Json.obj("location" -> Json.location(source, r.at), "obligation" -> Json.str(Obligation.show(r.ob)))
     })).toList
-    val sizes = table.sizes.map { (m, z) =>
-      val eq = Formula.Cmp(CmpOp.Eq, Term.Var(s"result.$m"), z.value)
-      m.stripSuffix("()") -> Json.str(Obligation.show(Obligation(Nil, z.hyps, eq)))
-    }
+    val sizes = table.sizes.map((m, r) => m.stripSuffix("()") -> Json.str(r.shown(s"result.$m")))
     Json.objList(base ++ result ++ reads ++ sizes)
 
   private def effectEntry(
