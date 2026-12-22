@@ -1006,7 +1006,7 @@ data Raster of A:
     Raster(width: u64, height: u64, cells: Array of A)
 ```
 
-A bound of `Grid` selects `Raster` unless the program declares a type of its own that satisfies it (rule 4 of `spec/type_system.md` Rule 6.5.5). `set` writes in place where the raster and its cells are held alone, and copies the cells once otherwise. The element types are the built-in array's. A `Raster` a program builds by its constructor with too few cells still reads within them: the array keeps its own test. State of the implementation: the tests of `at` and the one of the array under it are both made; Rule S4.16.e removes neither yet.
+A bound of `Grid` selects `Raster` unless the program declares a type of its own that satisfies it (rule 4 of `spec/type_system.md` Rule 6.5.5). `set` writes in place where the raster and its cells are held alone, and copies the cells once otherwise. The element types are the built-in array's. A `Raster` a program builds by its constructor with too few cells still reads within them: the array keeps its own test. State of the implementation: the tests of `at` and the one of the array under it are both made; Rules S4.16.e and S4.16.g remove neither yet.
 
 ```fixed
 type Image = Grid of f32

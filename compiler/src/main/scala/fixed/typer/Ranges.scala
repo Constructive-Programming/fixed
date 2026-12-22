@@ -1173,13 +1173,18 @@ object Ranges:
       def asked(ob: Obligation) = s.goals.decide(ob, site, effect, s.inPrelude)
       entry(goal).fold((closed(goal), Obligation(Nil, Nil, goal))) { ob =>
         val (plain, products) = (Products.without(ob), Products.in(ob))
+
+        /** [[Products.linear]] leaves out a premise it cannot read, so a counterexample of its result is none of `ob`. */
+        def linear = asked(Products.linear(ob)) match
+          case Result.Refuted(_, steps, _) => Result.Open(Prover.unchecked, steps)
+          case other                       => other
         val result =
-          if products && effect == reading then asked(Products.linear(ob))
+          if products && effect == reading then linear
           else
             asked(plain) match
               case proved: Result.Proved                  => proved
               case refuted: Result.Refuted if plain == ob => refuted
-              case _ if products                          => asked(Products.linear(ob))
+              case _ if products                          => linear
               case open                                   => open
         (result, ob)
       }

@@ -73,13 +73,14 @@ final class RangeGoals(
       case _                                => ()
     result
 
-  /** Whether `found`, a result within a budget, is the one the prover gives within `steps`: a proof or a refutation
-    * within its steps, an obligation outside the fragment (no step) always, any other open result within its budget.
+  /** Whether `found`, a result within a budget, is the one the prover gives within `steps`: a proof, a
+    * refutation or a search that ended open within its steps, an obligation outside the fragment (no step) always, any
+    * other open result within its budget.
     */
   private def holds(found: (Result, Long), steps: Long): Boolean = found match
     case (Result.Proved(n), _)        => n <= steps
     case (Result.Refuted(_, n, _), _) => n <= steps
-    case (Result.Open(_, n), b)       => n == 0 || b == steps
+    case (Result.Open(reason, n), b)  => n == 0 || b == steps || (reason == Prover.unchecked && n <= steps)
 
   /** A new round: the goals met so far are not its goals. */
   def start(): Unit =

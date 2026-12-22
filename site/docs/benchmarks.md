@@ -166,8 +166,9 @@ When these were measured, every array read was tested against the
 array's size, at 21% of `filter_chain`'s cycles and 5% of
 `phantom_fbp`'s. Since then the compiler removes a test where it proves
 the index in range, also from what a caller knows. `filter_chain` runs
-25% fewer instructions for it, and `phantom_fbp` 10% fewer, with no
-measurable change in the cycles of `phantom_fbp`.
+25% fewer instructions for it and takes 1.4 times the cycles of C.
+`phantom_fbp` reads its images through `Grid`, whose tests stay, and
+does not change.
 
 ## Front-end suite
 
