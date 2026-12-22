@@ -158,14 +158,14 @@ Four programs over the packed array of numbers, each with a C version
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on
 a loaded machine (2026-12-22,
-[`docs/baselines/imaging-2026-12-22-s8.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s8.md)):
+[`docs/baselines/imaging-2026-12-22-s9.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s9.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `phantom_fbp` | 1.00 | 1.03 | 0.98 |
-| `lodopab_fbp` | 1.04 | 1.17 | 1.04 |
-| `beer_lambert` | 1.08 | 1.14 | 1.01 |
-| `filter_chain` | 1.15 | 1.24 | 1.01 |
+| `phantom_fbp` | 0.98 | 1.02 | 0.93 |
+| `lodopab_fbp` | 1.02 | 1.12 | 1.02 |
+| `beer_lambert` | 1.09 | 1.14 | 1.01 |
+| `filter_chain` | 1.00 | 1.06 | 0.98 |
 
 The compiler removes the bounds test of an array read where it proves
 the index in range, also from what a caller knows. Before it did
@@ -178,8 +178,13 @@ range is unrolled: that took `filter_chain` from 1.45 to 1.15.
 The two reconstructions compute a pixel position as a float, compare it
 with the first and the last position, and truncate it to an index. Those
 comparisons prove the truncation, the index and its neighbour in range,
-so none of them is checked: that took both programs from 1.07 to the
-numbers above.
+so none of them is checked: that took `phantom_fbp` from 1.07 to 1.00 and
+`lodopab_fbp` from 1.07 to 1.04.
+
+LLVM is also told which operations are proved not to overflow, and an
+element's address is counted in elements. It then simplifies the indices
+of a neighbourhood as it does in C, which took `filter_chain` from 1.15
+to 1.00.
 
 ## Front-end suite
 
