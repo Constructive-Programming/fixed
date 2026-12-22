@@ -94,6 +94,15 @@ object Backend:
     * to the program built; one the check has no code for is `W114` ([[FipCheck.unchecked]]).
     */
   def build(unit: CompilationUnit, mode: Mode = Mode.Default): Either[List[Diagnostic], (List[Diagnostic], String)] =
+    linkages(unit, mode).map((warnings, ir) => warnings -> ir(mode.internal))
+
+  /** [[build]] with the LLVM IR for either linkage of the program's functions ([[Mode.internal]], not read here): the
+    * tests build both from one analysis.
+    */
+  private[backend] def linkages(
+      unit: CompilationUnit,
+      mode: Mode
+  ): Either[List[Diagnostic], (List[Diagnostic], Boolean => String)] =
     Deep.run {
       val declared = FipCheck.declared(unit)
       val of = (m: Mode, roots: List[String]) =>
@@ -117,7 +126,7 @@ object Backend:
           else Right(None)
         judged.flatMap { j =>
           val warnings = FipCheck.unchecked(declared, j.getOrElse(a))
-          emit(a, mode.frames, mode.internal, j).map(warnings -> _).left.map(_ ++ warnings)
+          emitted(a, mode.frames, j).map(warnings -> _).left.map(_ ++ warnings)
         }
       }
     }
@@ -145,6 +154,15 @@ object Backend:
       judged: Option[Analysed] = None,
       exports: Map[String, String] = Map.empty
   ): Either[List[Diagnostic], String] =
+    emitted(a, frames, judged, exports).map(_(internal))
+
+  /** [[emit]] for either value of its `internal`. */
+  private def emitted(
+      a: Analysed,
+      frames: Boolean,
+      judged: Option[Analysed],
+      exports: Map[String, String] = Map.empty
+  ): Either[List[Diagnostic], Boolean => String] =
     Deep.run {
       val j = judged.getOrElse(a)
       FipCheck(j) match
@@ -163,19 +181,21 @@ object Backend:
                FipCalls(read)
           ) match
             case Nil =>
-              Right(EmitLLVM(
-                placed.bumped,
-                placed.scoped,
-                placed.bare,
-                internal,
-                a.arithmetic,
-                unmarked,
-                a.diagnosticWitnesses,
-                a.diagnosticNames,
-                a.diagnosticActive,
-                exports,
-                a.failureKeys
-              ).program(counted))
+              Right(internal =>
+                Deep.run(EmitLLVM(
+                  placed.bumped,
+                  placed.scoped,
+                  placed.bare,
+                  internal,
+                  a.arithmetic,
+                  unmarked,
+                  a.diagnosticWitnesses,
+                  a.diagnosticNames,
+                  a.diagnosticActive,
+                  exports,
+                  a.failureKeys
+                ).program(counted))
+              )
             case problems => Left(problems)
         case problems => Left(problems)
     }

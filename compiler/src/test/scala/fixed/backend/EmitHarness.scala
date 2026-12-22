@@ -38,11 +38,15 @@ trait EmitHarness:
   protected def run(name: String, source: String, stdin: String, mode: Mode, plain: Boolean = false) =
     runs(name, source, stdin, List(mode -> plain)).head
 
-  /** [[run]] for each mode and kind of `builds`, in their order. Builds with the same IR and flags are one executable,
-    * built and run once; different ones are built and run side by side.
+  /** [[run]] for each mode and kind of `builds`, in their order. Each mode is analysed once for both kinds. Builds with
+    * the same IR and flags are one executable, built and run once; different ones are built and run side by side.
     */
   protected def runs(name: String, source: String, stdin: String, builds: List[(Mode, Boolean)]) =
-    val irs = builds.map((mode, plain) => (ir(name, source, mode.copy(internal = plain)), plain))
+    val analysed = builds.map(_._1).distinct.map(mode =>
+      mode -> Backend.linkages(Native.compiled(s"$name.fixed", source), mode)
+        .fold(ds => fail(s"lowering failed: $ds"), _._2)
+    ).toMap
+    val irs = builds.map((mode, plain) => (analysed(mode)(plain), plain))
     val results = irs.zip(builds).distinctBy(_._1).map { case (key @ (built, plain), (mode, _)) =>
       Future {
         val exe =
