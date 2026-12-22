@@ -45,6 +45,14 @@ object EffectTables:
   /** ponytail: more entries for one effect make it never removable, as composed tables grow; raise where needed. */
   private val limit = 32
 
+  /** ponytail: a longer result is not stated, since each caller's result repeats its callees' (twice in each of its
+    * branches, so without a bound it doubles at each level of calls); raise it where a program needs it.
+    */
+  private val longest = 200
+
+  private def short(r: Returned): Boolean =
+    r.hyps.sizeIs <= limit && r.hyps.map(Obligation.comparisons).sum <= longest
+
   /** `s` where the site at `at` has the entries `obs` of effect `e`; none: no entry. */
   def enter(s: TyperState, at: Span, e: SymbolId, obs: List[Obligation]): TyperState =
     if obs.isEmpty then s else s.copy(entries = s.entries.updated(at -> e, obs))
@@ -74,7 +82,7 @@ object EffectTables:
       val sites = performed.collect { case (`e`, at) => s.entries.get(at -> e).map(_.map(Entry(at, _))) }
       e -> Option.when(sites.forall(_.isDefined))(sites.flatten.flatten).filter(_.size <= limit)
     }
-    val returned = Ranges.result(s, body).filter(_.hyps.size <= limit)
+    val returned = Ranges.result(s, body).filter(short)
     if entries.isEmpty && returned.isEmpty then s
     else s.copy(tables = s.tables.updated(fn, EffectTable(Ranges.paramVars(s, fn), entries.toMap, returned)))
 

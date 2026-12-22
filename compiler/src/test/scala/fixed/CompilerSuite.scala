@@ -269,6 +269,8 @@ class CompilerSuite extends munit.FunSuite:
         s"    $src:1:$b: b != 0",
         "  Overflow: 1 entry",
         s"    $src:1:$b: (a != -9223372036854775808 || b != -1)",
+        "  result: b != 0; a == ( * b + ); (0 < b implies  < b && (0 - b) < ); (b < 0 implies b <  &&  < (0 - b)); " +
+          "(0 <= a implies 0 <= ); (a <= 0 implies  <= 0) => result == ",
         "fn ap",
         "  Overflow: never removable",
         "fn pure",
@@ -284,7 +286,8 @@ class CompilerSuite extends munit.FunSuite:
         "  result: (n + 1) >= 0 && (n + 1) <= 255; n~1 == (n + 1); n~1 * 3 >= 0 && n~1 * 3 <= 255 => result == n~1 * 3",
         "fn gd",
         "  Overflow: 1 entry",
-        s"    $src:6:46: !(n > 9)"
+        s"    $src:6:46: !(n > 9)",
+        "  result: !(n > 9) => result == n"
       ).mkString("\n")
     )
 

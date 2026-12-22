@@ -249,6 +249,11 @@ object Obligation:
     case Term.Mod(_, _) => (a, b) => if b == 0 then None else Some(a % b)
     case _              => (_, _) => None
 
+  /** The number of comparisons in `f`, its size. */
+  def comparisons(f: Formula): Int = f match
+    case Formula.Not(g) => comparisons(g)
+    case other          => operands(other).fold(1)((l, r) => comparisons(l) + comparisons(r))
+
   /** Every variable name `f` mentions freely. */
   def names(f: Formula): Set[String] = f match
     case Formula.Lit(_)        => Set.empty

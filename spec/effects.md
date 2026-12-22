@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.23
+**Status:** Draft v0.3.24
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.23.** Rule E3.6.e.4: a result of more than 200 comparisons is not stated.
 
 **Changes from v0.3.22.** Rule E3.6.d, item 2 (the same slice): products of variables have lemmas, and the quotient and the remainder of a division by a variable are premises. Rule E3.6.e.4 follows.
 
@@ -254,7 +256,7 @@ fn percent(part: u64 is between(0, 1000000), whole: u64 is positive()) -> u64 =
 The premises of an entry, as of any range goal of Rule E3.6.d, item 2, include two facts that hold wherever control reaches the site *(author's rule, after the coordinator's probe of 2026-11-25)*:
 
 - **A `let` binding** `let m = e` of an integer type: `m` equals the term of `e` wherever `m` is in scope, with the ranges of the operations of `e` (they ran, and an operation that fails does not continue). Only what is exactly true is a term: `+`, `-`, `*`, unary `-`, `/` and `%`, a constant, a binding, a field read; a wrapping or saturating member, an `if` or `match` (but see the result of a call, next), and any other call give a value known only by its type's range. A binding shadowed by another is another variable; one bound in one branch is in scope only there.
-- **The result of a call** of a `fn` by name, outside a cycle with the caller, whose body is one integer expression over its parameters after `let` bindings: the call's value equals that term, the callee's variables renamed apart and its parameters equal to the arguments, with the premises true where the callee returns (`shadow(x) + 1`). Where the body is an `if` or a `match` of such expressions, the value is, for the branch taken, that branch's term, under that branch's conditions; a branch of type `!` did not return. So with `fn clamp(x: u8, n: u8) -> u8 = if x < n: x else if n == 0: 0 else: n - 1`, `if n <= 200: clamp(x, n) + 56 else: 0` performs nothing. At most 8 branches are read for one value and 16 values with branches for one goal *(author's choice)*. An `if` or a `match` that is itself an operand, in the goal's own body, is known only by its type's range. The table records the result with its entries; a generic body and more than 32 premises give none. A call that may not have run (the right operand of `&&` or `||`) gives none.
+- **The result of a call** of a `fn` by name, outside a cycle with the caller, whose body is one integer expression over its parameters after `let` bindings: the call's value equals that term, the callee's variables renamed apart and its parameters equal to the arguments, with the premises true where the callee returns (`shadow(x) + 1`). Where the body is an `if` or a `match` of such expressions, the value is, for the branch taken, that branch's term, under that branch's conditions; a branch of type `!` did not return. So with `fn clamp(x: u8, n: u8) -> u8 = if x < n: x else if n == 0: 0 else: n - 1`, `if n <= 200: clamp(x, n) + 56 else: 0` performs nothing. At most 8 branches are read for one value and 16 values with branches for one goal, and a result of more than 200 comparisons is not stated *(author's choice)*. An `if` or a `match` that is itself an operand, in the goal's own body, is known only by its type's range. The table records the result with its entries; a generic body and more than 32 premises give none. A call that may not have run (the right operand of `&&` or `||`) gives none.
 
 So `fn shadow(n: u8) -> u8 with Overflow = (let m = n + 100; m + 100)` called as `if x <= 55: shadow(x) else: 0` performs nothing, and so does `if x <= 54: shadow(x) + 1 else: 0`; with `x <= 56`, or `55` and `+ 1`, the call performs `Overflow`.
 
