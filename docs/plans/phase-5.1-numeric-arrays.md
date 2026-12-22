@@ -1,6 +1,6 @@
 # Phase 5.1 — Numeric arrays, binary input and float maths
 
-**Status:** S1 built (2026-12-19); S2–S5 planned. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
+**Status:** S1 built (2026-12-19), S2.0 built (2026-12-20); S2–S5 planned. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
 **Parent:** `docs/plans/implementation-plan.md`, Phase 5 (Standard Library)
 **Spec:** `spec/stdlib.md` §3.7 (`Bytes`), §4.9 (`Numeric`, `Float`), §4.12 (cost contracts), Rule S4.16 (`DenseIndexed`); `spec/cost.md` Rule CT4.1 (cost props); `spec/type_system.md` §6.6 (the contiguous array as a candidate); `spec/effects.md` §3.6 (abortive effects and their handlers); `spec/compilation_model.md` Rule CM3.3 (cells describe themselves); `spec/memory_management.md` Rule PR3.1 (cell layout)
 **Driver:** medical imaging workloads (X-ray and CT reconstruction) as tests of the performance and usefulness of Fixed programs, and what the stdlib lacks to run them (research of 2026-12-19).
@@ -41,7 +41,7 @@ Each is deferred with the condition that brings it back.
 | Integer to float, float to integer | None. `Numeric.fromI64` gives a float from an `i64` literal's value. There is no `toF64` of `u64` (plan, "Examples": `07`, `10`), and no `floor` or truncation |
 | Counted loops | Each benchmark writes its own `fn upto(n: u64) -> List of u64` through `List.unfold`. Fusion removes the list, and a fold's step may perform effects (`backend/Fusion.scala`, condition 3: only the unfold step and `map` functions need an empty row) |
 | Maths library | Linked on every target, `wasm32` included (`backend/Backend.scala`, `-lm`) |
-| Cost props (`spec/cost.md` Rule CT4.1) | In the grammar (`AsymptoticCost`, `CostTerm`), not in the parser: `prop getSteps: steps(get) is O(1)` is `P014` at the `(` after `O` |
+| Cost props (`spec/cost.md` Rule CT4.1) | In the grammar, not in the compiler: `prop getSteps: steps(get) is O(1)` is an error. Deferred to a future release (owner, 2026-12-22) |
 | Measurement | `bench/runtime/run.sh`: wall time, peak RSS, perf instructions and cycles, Perceus counts (`--stats`), a C twin per program; both built with `clang -O2` |
 
 ## 4. Design
@@ -64,9 +64,8 @@ cap DenseIndexed of (A, I is DenseIndex) extends Indexed of (I, A) + Sized of (A
     prop validIndex: ...                                   // unchanged
     fn at(index: I) -> A with OutOfBounds = self.get(index).fold((v) -> v, () -> OutOfBounds.outOfBounds())
 
-// A tag and a law over dense lookup: `get` takes constant time (Rule CT4.1).             (D1)
-pub cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I):
-    prop getSteps: steps(get) is O(1)
+// A tag over dense lookup; its law, a constant-time `get`, waits for cost props.          (D1)
+pub cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
 
 // Building and replacing by position.                                                   (D2)
 pub cap Updating of (A, I is DenseIndex) extends DenseIndexed of (A, I):
@@ -74,7 +73,7 @@ pub cap Updating of (A, I is DenseIndex) extends DenseIndexed of (A, I):
     fn set(index: I, value: A) -> Self with OutOfBounds
 ```
 
-- **`RandomAccess` is a tag and a law (owner, 2026-12-19).** It adds no member. Lookup is `Indexed`'s `get`, size and presence are `DenseIndexed`'s; `RandomAccess` states that `get` takes constant time, the cost prop `spec/cost.md` §4.1 writes for it. A linked list could satisfy `DenseIndexed` with `get` in `O(n)` and never `RandomAccess`, so the bound excludes it by its contract (`spec/cost.md` §8.1), not by its members. Kernels ask for `is RandomAccess of (f32, u64)`; code that only needs positions asks for `is DenseIndexed of (f32, u64)`.
+- **`RandomAccess` is a tag and a law (owner, 2026-12-19).** It adds no member. Lookup is `Indexed`'s `get`, size and presence are `DenseIndexed`'s; `RandomAccess` states that `get` takes constant time, the cost prop `spec/cost.md` §4.1 writes for it (deferred to a future release, so today the law is prose). A linked list could satisfy `DenseIndexed` with `get` in `O(n)` and never `RandomAccess`, so the bound is to exclude it by its contract (`spec/cost.md` §8.1), not by its members. Kernels ask for `is RandomAccess of (f32, u64)`; code that only needs positions asks for `is DenseIndexed of (f32, u64)`.
 - **Over `DenseIndexed`, not bare `Indexed`.** Constant time means something only for positions, and a kernel needs the size to loop. `DenseIndexed` already pairs the two with one index type `I` and the presence law that S5's prover uses (`spec/properties.md` §9.2 cites `validIndex` for exactly this).
 - **`at` aborts where `get` gives `none`.** A kernel that writes `a.get(i).fold((v) -> v, () -> 0.0)` hides a wrong index behind a zero. `at` turns the absent branch into the abortive `OutOfBounds`, built like `Overflow` (`spec/effects.md` §3.6): `boundsOrNone` handles it, and at `main` it aborts. The array's provided `at` reports the index and the size in that message; the operation carries no payload, because `I` is generic. With `validIndex` and a range premise, S5 removes the test. `unreachable` would also abort but cannot be handled.
 - **Explicit arguments, Part first.** `RandomAccess of (A, I)` follows `DenseIndexed of (A, I)`, as `spec/cost.md` §4.1 already writes it. The index is any `DenseIndex`; every buffer here uses `u64`. Selection must then bind `Array`'s `A` from the satisfaction `Array satisfies RandomAccess of (A, u64)`, not by right alignment (§4.2).
@@ -149,8 +148,8 @@ Each slice ships its spec text, plan row, site page and tests in one change (`CL
 | Slice | Content | Done when |
 |---|---|---|
 | **S1** (built) | Conversions (§4.3); `sin`, `cos`, `exp`, `log`, `floor` in `Float` | Done: `spec/stdlib.md` Rules S4.9.i, S4.9.j. `modes/float_transcendental` and `modes/numeric_convert` pass in both modes; `FloatsSuite` pins `T001` on an integer, `bool` and `String` and the `T010` list of a program's `satisfies Float`; `modes/float_own` writes all fifteen members. `llc` builds the IR for `wasm32` (`WasmSuite` compares outputs where a WASI sysroot is present); for `amdgcn`, `f32` forms select device instructions and `f64` `sin`, `cos`, `exp`, `log` are `B004` (`GpuSuite`, D4). The prelude's `upto` is deferred: it would make 41 programs that declare their own warn `W060`, and moving it needs a check that fusion still sees through a prelude builder |
-| **S2.0** | Cost props parsed and accepted, not verified: `AsymptoticCost` and the numerical form of Rule CT4.1 (`steps`, `constructs`, `releases` of a member) parse and type, with `O`, `size`, `log` and `max` in the bound, and are recorded `open` in `props.lock`; the selector does not read them yet | `RandomAccess`'s law compiles in the prelude; a cost term on a name that is not a member of the declaration is `T001`; `PropsLockSuite` pins the `open` status |
-| **S2** | `OutOfBounds`, `boundsOrNone`; `at` on `DenseIndexed`; `RandomAccess` (the law only), `Updating`; selection by satisfaction arguments; built-in `Array` of scalar elements; `fx_panic_bounds` | `modes/array_basic` (`tabulate`, `at`, `get`, `set`, `size`, through a bound and directly); `--stats` shows `set` in place on an exclusive buffer and one copy on a shared one; an index out of range aborts with index and size; `Array of String` is `B005`; `--explain-memory` lists the array layout; `modes/dense_indexed` and the examples' golden output unchanged |
+| **S2.0** (built) | `RandomAccess` in the prelude as a tag over `DenseIndexed` (Rule S4.16.a). It was first built with cost props parsed and recorded `open`; that part was taken out when the owner deferred cost props (2026-12-22): a bound nothing checks is not accepted | Done: `modes/random_access` satisfies it. Its law is prose until cost props exist |
+| **S2** | `OutOfBounds`, `boundsOrNone`; `at` on `DenseIndexed`; `Updating`; selection by satisfaction arguments; built-in `Array` of scalar elements; `fx_panic_bounds` | `modes/array_basic` (`tabulate`, `at`, `get`, `set`, `size`, through a bound and directly); `--stats` shows `set` in place on an exclusive buffer and one copy on a shared one; an index out of range aborts with index and size; `Array of String` is `B005`; `--explain-memory` lists the array layout; `modes/dense_indexed` and the examples' golden output unchanged |
 | **S3** | `Bytes satisfies RandomAccess of (u8, u64)`; `u16Le`, `f32Le` | `modes/bytes_read` reads binary standard input (the harness's `.input` file) |
 | **S4** | `bench/imaging/`, three programs with C twins (§6), run by `run.sh`; baseline `docs/baselines/imaging-<date>.md` | each prints the same result as its C twin within its pinned tolerance in both modes; `--stats` shows no array copy in any kernel; the baseline records wall, RSS, instructions, reuses, and the bounds tests left in the hot loops |
 | **S5** | The prover removes `OutOfBounds` where the index is shown in range, so no test is emitted | started only if S4 shows the tests cost more than 5% wall time |
@@ -180,7 +179,7 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 
 ## 8. Risks
 
-- **The law is not checked yet.** With cost props only accepted (S2.0), `RandomAccess` excludes nothing by its contract: the stand-in selection excludes a list only because no list satisfies it. Verifying cost props (`spec/cost.md` §6) is its own work, outside this phase.
+- **The law is not checked.** Cost props wait for a future release (owner, 2026-12-22), so `RandomAccess` excludes nothing by its contract: selection excludes a list only because no list satisfies it, and a program's own slow collection can claim it.
 
 - **Representation selection is a stand-in.** M11 is not built. A new built-in candidate could change what existing bounds select. `Array` declares only the two new capabilities, and S2 runs the whole suite and the golden output to show nothing else moved. M11's scoring may later prefer the array for other bounds, which would be its own decision.
 - **Silent sharing.** A kernel that keeps its input alive while it writes a buffer derived from it pays an `O(n)` copy per `set`. S4 asserts zero copies in every kernel under `--stats`.

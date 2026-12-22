@@ -33,7 +33,7 @@ class CompilerSuite extends munit.FunSuite:
     "M4/M5: examples 01 through 06 compile with no error; their only warnings are W060 for the prelude names they take"
   ):
     val hidden = Map(
-      2 -> List("Sequencing", "Folding", "Filtering", "Empty", "Optional", "Sized"),
+      2 -> List("Sequencing", "Folding", "Filtering", "Empty", "Optional", "Sized", "RandomAccess"),
       3 -> List("Optional", "Fail"),
       4 -> List("Json"),
       5 -> List("inspect"),

@@ -111,6 +111,10 @@ cap DenseIndexed of (A, I is DenseIndex) extends Indexed of (I, A) + Sized of (A
     prop validIndex: forall (c: Self, i: I) ->
         0 <= i && i < c.size() implies c.get(i).fold((_) -> true, () -> false)
 
+// A tag over dense lookup that promises a constant-time `get`; nothing checks the promise until cost props exist
+// (spec/stdlib.md Rule S4.16.a).
+cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
+
 cap Optional extends Functor + Folding:
     Self.fn some(value: Part) -> Self
     Self.fn none -> Self

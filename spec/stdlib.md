@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.14
+**Status:** Draft v0.3.15
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.14.** Rule S4.16.a (`docs/plans/phase-5.1-numeric-arrays.md`, slice S2.0; owner's decisions of 2026-12-19, D1 of that plan, and of 2026-12-22 on cost props): the prelude declares `RandomAccess of (A, I)`, which extends `DenseIndexed of (A, I)` and adds no member. Its cost law, `steps(get) is O(1)`, waits for cost props.
 
 **Changes from v0.3.13.** Rules S4.9.i and S4.9.j (`docs/plans/phase-5.1-numeric-arrays.md`, slice S1; the names are the author's choice, decision D3 of that plan): `Float` gains `sin`, `cos`, `exp`, `log` and `floor`, with no effect, and `truncateToI64` and `truncateToU64`, which overflow on NaN and out of range; the new prelude capability `ToFloat` gives every numeric type `toF64` and `toF32`. A program's `satisfies Float` writes all fifteen members (`T010` lists the missing ones). The `amdgcn` target refuses `sin`, `cos`, `exp` and `log` of an `f64` (`B004`).
 
@@ -904,6 +906,14 @@ The law observes the present branch of `Optional.fold` directly because a satisf
 A compiler eliminating a fallback must establish that the actual fold cannot invoke it (Rule P9.2).
 
 The compiler records `validIndex` per satisfaction. Its callbacks currently leave the obligation open unless the satisfaction explicitly writes `assume prop validIndex`. The compiler never supplies this assumption from the two parent bounds.
+
+**Rule S4.16.a (Constant-time lookup).** `RandomAccess` is a tag over dense lookup, with one law: `get` takes constant time. It adds no member.
+
+```fixed
+cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
+```
+
+A satisfaction supplies `get` and `size` through `DenseIndexed`. The law is the `RandomAccess` row of §4.12, the cost prop `steps(get) is O(1)`. The prelude does not write it, because cost props are deferred to a future release (`spec/cost.md` §1; owner's decision of 2026-12-22). Until then the law is the promise of whoever writes the satisfaction: a collection whose `get` walks its elements should satisfy `DenseIndexed` and not `RandomAccess`, and nothing reports one that claims it.
 
 ### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`
 

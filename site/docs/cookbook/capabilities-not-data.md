@@ -78,6 +78,13 @@ with `RandomAccess + Sized` it should choose a contiguous array
 ([`type_system.md` §6.5](../type_system.md)). This is specified and
 not built. The weakest bound admits the most representations.
 
+The prelude's `RandomAccess of (A, I)` adds no member to
+`DenseIndexed of (A, I)`. It is a promise that `get` takes constant time
+([`stdlib.md` Rule S4.16.a](../stdlib.md)), so a list whose `get` walks
+its cells should not claim it. The compiler does not check the promise:
+cost props are planned for a future release. The example above declares
+its own `RandomAccess`, which hides the prelude's.
+
 ## Two capabilities, one member name
 
 A sum of capabilities is symmetric: `Stack + TaskQueue` and

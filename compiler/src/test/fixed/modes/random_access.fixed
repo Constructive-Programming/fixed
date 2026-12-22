@@ -1,0 +1,13 @@
+// Rule S4.16.a: RandomAccess is a tag over DenseIndexed and adds no member.
+use std.io.Console
+
+data One:
+    One(value: u64)
+
+One satisfies RandomAccess of (u64, u64):
+    fn size = 1
+    fn get(key: u64) = if key == 0: Optional.some(self.value) else: Optional.none
+
+fn first(c: C is RandomAccess of (N is Show, I is DenseIndex)) -> String with Overflow = c.get(0).fold((v) -> v.show(), () -> "none")
+
+fn main() -> () with Console + Overflow = Console.printLine(first(One.One(42)))
