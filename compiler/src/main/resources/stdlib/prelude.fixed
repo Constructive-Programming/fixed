@@ -442,7 +442,8 @@ Array satisfies Substitutive
 // The index wraps nowhere: by `Raster.full`, `width * height` is a `u64`, and `y * width + x` is below it.
 Raster satisfies Grid of A:
     Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) =
-        Raster.Raster(width, height, Updating.tabulate(width * height, (i) -> if width == 0: f(0, 0) else: f(i % width, i / width)))
+        if width == 0: Raster.Raster(width, height, Updating.tabulate(0, (_i) -> f(0, 0)))
+        else: Raster.Raster(width, height, Updating.tabulate(width * height, (i) -> f(i % width, i / width)))
     fn width = self.width
     fn height = self.height
     fn at(x: u64, y: u64) =

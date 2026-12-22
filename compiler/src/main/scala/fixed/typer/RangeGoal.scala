@@ -382,14 +382,16 @@ final private[typer] class RangeGoal(
   /** The obligation left of a read's `goal` that nothing here can prove. */
   private def unasked(goal: Formula): Option[Obligation] = entry(goal).orElse(Some(Obligation(Nil, Nil, goal)))
 
-  /** The positions that the `tabulate`s around this site pass are below their counts. */
+  /** The positions that the `tabulate`s around this site pass are below their counts, and below 2^63: the array is
+    * allocated before the first one, and the runtime refuses a longer one.
+    */
   private def positions(): Unit = ctx.filled.foreach { (p, count, call, around) =>
     for
       v <- variable(p)
       c <- term(count, around)
     do
       relied += call
-      hyps += Formula.Cmp(CmpOp.Lt, v, c)
+      hyps ++= List(Formula.Cmp(CmpOp.Lt, v, c), Formula.Cmp(CmpOp.Le, v, Term.Const(VarType.I64.hi)))
   }
 
   /** Entry `e` for a read of the table of `call`'s callee, its variables renamed apart, its integer parameters equal

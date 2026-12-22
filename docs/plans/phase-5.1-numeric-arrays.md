@@ -1,6 +1,6 @@
 # Phase 5.1 — Numeric arrays, binary input and float maths
 
-**Status:** S1 built (2026-12-19), S2.0 built (2026-12-20); S2 built (2026-12-21; the built-in `Array` of integer and float elements); S3 built (2026-12-21; `Bytes` an alias over the array, `LittleEndian`, `readAll`); S4 built (2026-12-22; `bench/imaging`); S5 built (2026-12-22; reads proved in range, within one body and at a call, Rules S4.16.e and S4.16.g); S6 built (2026-12-22; `Grid` and `Raster`, Rule S4.16.f); S7 built (2026-12-22; redundant checks, Rules E3.6.e.6 and S4.16.h); S8 built (2026-12-22; truncated floats, Rule E3.6.e.7); S9 built (2026-12-22; what LLVM is told, Rule E3.6.e.8); one measured CT slice added to the benchmarks (2026-12-22, §6). Newest baseline: `docs/baselines/imaging-2026-12-22-s9.md`. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
+**Status:** S1 built (2026-12-19), S2.0 built (2026-12-20); S2 built (2026-12-21; the built-in `Array` of integer and float elements); S3 built (2026-12-21; `Bytes` an alias over the array, `LittleEndian`, `readAll`); S4 built (2026-12-22; `bench/imaging`); S5 built (2026-12-22; reads proved in range, within one body and at a call, Rules S4.16.e and S4.16.g); S6 built (2026-12-22; `Grid` and `Raster`, Rule S4.16.f); S7 built (2026-12-22; redundant checks, Rules E3.6.e.6 and S4.16.h); S8 built (2026-12-22; truncated floats, Rule E3.6.e.7); S9 built (2026-12-22; what LLVM is told, Rule E3.6.e.8); S10 built (2026-12-22; `Grid.tabulate` and the limit of positions, Rules S4.16.e and S4.16.f); one measured CT slice added to the benchmarks (2026-12-22, §6). Newest baseline: `docs/baselines/imaging-2026-12-22-s9.md`. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
 **Parent:** `docs/plans/implementation-plan.md`, Phase 5 (Standard Library)
 **Spec:** `spec/stdlib.md` §3.7 (`Bytes`), §4.9 (`Numeric`, `Float`), §4.12 (cost contracts), Rule S4.16 (`DenseIndexed`); `spec/cost.md` Rule CT4.1 (cost props); `spec/type_system.md` §6.6 (the contiguous array as a candidate); `spec/effects.md` §3.6 (abortive effects and their handlers); `spec/compilation_model.md` Rule CM3.3 (cells describe themselves); `spec/memory_management.md` Rule PR3.1 (cell layout)
 **Driver:** medical imaging workloads (X-ray and CT reconstruction) as tests of the performance and usefulness of Fixed programs, and what the stdlib lacks to run them (research of 2026-12-19).
@@ -181,6 +181,7 @@ Each slice ships its spec text, plan row, site page and tests in one change (`CL
 | **S7** (built) | What the profile of `filter_chain` left: overflow checks that a proof makes redundant (`spec/effects.md` Rule E3.6.e.6), one test for an index read and then written (`spec/stdlib.md` Rule S4.16.h), short constant folds unrolled, and a new array marked `noalias` | Done: `ChecksSuite` pins the checks, tests and loop hints in the code; `modes/overflow_proved` runs the near misses, which still abort; over the 188 programs of the corpus that compile, 1211 overflow checks became 1034, the code shrank by 0.8%, and no diagnostic changed |
 | **S8** (built) | What the profile of the reconstruction kernels left: the range check of a truncated float that conditions bound, and the overflow checks and tests of the indices made from it (`spec/effects.md` Rule E3.6.e.7) | Done: `ChecksSuite` pins which functions of `modes/truncation_proved` keep a check or a test; the program runs the near misses (NaN after a false condition, one side only, `<=` against a bound that rounds up, an unsigned bound for an `i64`, a shadowed float), which still abort |
 | **S9** (built) | What LLVM did not know in the blur: the address of an element counted in elements, and that a proved operation cannot overflow (`spec/effects.md` Rule E3.6.e.8) | Done: `ChecksSuite` pins which operations of `modes/overflow_proved` have the mark, and that `wrapping…` ones and checked ones have none; every one of the 654 marked operations in the 188 programs of the corpus that compile, and those of the three kernels here, was replaced by a checked one that stops the program: none stopped |
+| **S10** (built) | What kept `filter_chain` over `Grid` behind its flat form: a branch in each cell of `Grid.tabulate`, and the limit of the positions that `tabulate` passes (`spec/stdlib.md` Rules S4.16.e, S4.16.f) | Done: `ChecksSuite` pins that `i * 2 + 1` has no check for a position `i` and `i * 2 + 2` has one, and that a program's own `tabulate` gives no limit; the 670 marked operations of the corpus were run with checks again: none stopped |
 
 S5a removes the test and not the effect: on an unknown type the effect could go only by an established `validIndex`, which is open for every satisfaction. Six reads of the benchmarks lose their test: five in `filter_chain` (two in `greatest`, one each in `checksum`, `histogram` and `equalised`) and one in `phantom_fbp` (`rmse`). They are not the hot ones, so the gain is small: 0.4% of `filter_chain`'s instructions, out of the 28% that all its tests take.
 
@@ -246,6 +247,20 @@ User cycles in millions, each change alone by hand-edited code, then both as bui
 | `lodopab_fbp` | 2220.6 | 2302.8 | 2272.1 | 2303.3 | 2276.2 |
 
 The checks left in `filter_chain` (the histogram's test and count, the truncations, the zero divisor) take 3.7 of its 60 million cycles together. They need facts of a fold's accumulator, so they stay.
+
+**The same program over `Grid`** (S10, built 2026-12-22). `filter_chain` written with `Grid.tabulate` and `img.at(x, y)` took 76.8 million cycles, 1.28 times C, against 58.7 for the flat form of `bench/imaging`. Two checks in the pixel loop explain it. Either one makes LLVM load the 25 weights of the blur again for each pixel, so the two changes gain more together:
+
+1. **`Grid.tabulate`** tested `width == 0` in each cell, to divide by `width` safely. It now tests once, before the loop.
+2. **Positions are below 2^63**, because the array is allocated before the first call of `f` and the runtime refuses a longer one. With this premise (`positions` in `typer/RangeGoal.scala`) `x + d` in `near` has no overflow check.
+
+| `filter_chain` over `Grid` | Cycles (M) | ×C |
+|---|---:|---:|
+| Before | 76.8 | 1.28 |
+| 1 only | 72.2 | 1.21 |
+| 2 only | 71.8 | 1.20 |
+| Both, as built | 61.4 | 1.01 |
+
+The least of 12 to 20 runs at `n` = 1024; C took 59.8 to 60.5. Output is the same to the last digit. The rows for one change are of hand-edited code or a changed prelude. Tried without gain (2% or less): the sides of the grid loaded once, the row product moved out of the inner loop, a mark on the arithmetic of `Raster.at`, and the premises of a version given to LLVM. The five overflow checks of the gradient stay (at most 1 million cycles): `x * 3` fits for no reason that holds for every width.
 
 ## 6. Benchmarks and validation (S4)
 

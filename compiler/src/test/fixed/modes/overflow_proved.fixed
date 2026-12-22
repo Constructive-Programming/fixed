@@ -1,6 +1,7 @@
 // Rule E3.6.e.6: arithmetic proved in range by more than its row reads has no check (near, square, small), and near
 // misses keep theirs and overflow (far, wide, loops). Rule S4.16.h: the second read and the write at an index already
-// tested have no test (bump), those at another index or of another array keep it (other, apart).
+// tested have no test (bump), those at another index or of another array keep it (other, apart). Rule S4.16.e: a position
+// of `tabulate` is below 2^63 (most), not lower (past); a program type that breaks the laws of `Grid` passes any (Far).
 use std.io.Console
 
 type Counts = RandomAccess of (u64, u64) + Updating of (u64, u64)
@@ -41,8 +42,29 @@ fn apart(h: Counts, g: Counts, i: u64) -> Counts with OutOfBounds =
     let c = h.at(i)
     g.set(i, c)
 
+fn most(i: u64) -> u64 with Overflow = i * 2 + 1
+
+fn past(i: u64) -> u64 with Overflow = i * 2 + 2
+
+fn filled(n: u64) -> Counts with Overflow = Updating.tabulate(n, (i) -> most(i) + past(i))
+
+data Far:
+    Far(only: u64)
+
+Far satisfies Grid of u64:
+    Self.fn tabulate(_w: u64, _h: u64, f: (u64, u64) -> u64) = Far.Far(f(u64.max, 0))
+    fn width = 1
+    fn height = 1
+    fn at(_x: u64, _y: u64) = self.only
+    fn set(_x: u64, _y: u64, _value: u64) = self
+    fn pixels = zeros()
+
+fn next(x: u64) -> u64 with Overflow = x + 1
+
+fn beyond() -> Far with Overflow = Grid.tabulate(1, 1, (x, _y) -> next(x))
+
 fn tried(which: u64, n: u64) -> u64 with Diverge =
-    handle (if which == 0: far(n) else: if which == 1: wide(n) else: loops(n, 1)):
+    handle (if which == 0: far(n) else: if which == 1: wide(n) else: if which == 2: loops(n, 1) else: beyond().only):
         Overflow.overflow() => 777
         return(v) => v
 
@@ -56,3 +78,4 @@ fn main() -> () with Console + Overflow + OutOfBounds + Diverge =
     Console.printLine([square(5), small(7), tried(0, 7), tried(0, 6148914691236517205), tried(1, 6148914691236517205), tried(1, 5), tried(2, 63), tried(2, 64)].fold("", (s, v) -> s.concat(v.show()).concat(" ")))
     Console.printLine([bounded(0, 3), bounded(0, 4), bounded(1, 2), bounded(1, 3), bounded(2, 1), bounded(2, 2)].fold("", (s, v) -> s.concat(v.show()).concat(" ")))
     Console.printLine(wrapped(0).show().concat(" ").concat(wrapped(u64.max).show()).concat(" ").concat(signed(-99).show()).concat(" ").concat(signed(99).show()))
+    Console.printLine(filled(3.saturatingAdd(0)).at(2).show().concat(" ").concat(tried(3, 0).show()))

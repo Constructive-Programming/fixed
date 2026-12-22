@@ -23,6 +23,9 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
   test("Rule E3.6.e.6: an operation proved at a call has no check in that call's version, one of a loop keeps it"):
     List("near!0,1", "small!0,1", "far!0,1").foreach(f => assertEquals(count(f, "with.overflow"), 0, f))
     assertEquals(count("far!1", "with.overflow"), 1, "`wide` proves the sum's operand, not the sum")
+    assertEquals(count("most!0", "with.overflow"), 0, "a position of `tabulate` is below 2^63")
+    assertEquals(count("past!1", "with.overflow"), 1, "the sum may be 2^64")
+    assertEquals(count("next", "with.overflow"), 1, "a program's own `tabulate` passes any position")
     assertEquals(count("loops", "with.overflow"), 1, "`n - 1` is proved, `a + a` is not")
     assert(!fns.keys.exists(_.startsWith("loops!")), fns.keys)
 
