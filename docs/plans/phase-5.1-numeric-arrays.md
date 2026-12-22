@@ -167,7 +167,7 @@ Measured on the kernels rewritten over `Grid` before those proofs, user cycles i
 
 ## 5. Slices
 
-Each slice ships its spec text, plan row, site page and tests in one change (`CLAUDE.md`). A test is `compiler/src/test/fixed/modes/<name>.fixed` with `<name>.expected`, which `EmitSuite` runs in both of its modes (`EmitHarness.modes`: the default build and `--no-specialise`), plus a ScalaTest suite for each refusal.
+Each slice ships its spec text, plan row, site page and tests in one change (`CLAUDE.md`). A test is `compiler/src/test/fixed/modes/<name>.fixed` with `<name>.expected`, which `ModesCorpus` runs in both of its modes (`EmitHarness.modes`: the default build and `--no-specialise`), plus a ScalaTest suite for each refusal.
 
 | Slice | Content | Done when |
 |---|---|---|

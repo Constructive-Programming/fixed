@@ -4,8 +4,8 @@ import java.nio.file.Path
 
 import fixed.util.{DiagCode, SourceFile}
 
-/** Programs (examples, benchmarks and small inline ones) through the whole slice pipeline: check, lower, emit, `clang`, run. Each run
-  * compares standard output and checks the runtime's counters: every allocation is freed
+/** Programs (examples, benchmarks and small inline ones; [[ModesCorpus]] has those of `modes`) through the whole slice
+  * pipeline: check, lower, emit, `clang`, run. Each run compares standard output and checks the runtime's counters: every allocation is freed
   * (slice §4.8), and every frame cell released by a reset of its scope. These tests need `clang`
   * and fail, not skip, without it.
   */
@@ -20,17 +20,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       check(name, java.nio.file.Files.readString(Path.of("examples", s"$name.fixed")), golden("out"), golden("in"))
   }
 
-  /** Every runtime benchmark in `bench/runtime`, and every generic program in
-    * `compiler/src/test/fixed/modes` (a default build must compute what the baseline computes), each
-    * against its committed result.
-    */
-  private val programs =
-    List(Path.of("bench", "runtime"), Path.of("compiler", "src", "test", "fixed", "modes")).flatMap {
-      dir =>
-        java.nio.file.Files.list(dir).toArray.toList.map(_.toString).collect {
-          case p if p.endsWith(".fixed") => dir -> Path.of(p).getFileName.toString.stripSuffix(".fixed")
-        }.sorted
-    }
+  /** Every runtime benchmark in `bench/runtime`, each against its committed result. */
+  private val runtime = Path.of("bench", "runtime")
 
   /** Reuses without a test, `rc == 1` tests passed, tests failed, and witness calls. */
   private def sites(counts: Map[String, Long]): List[Long] =
@@ -102,7 +93,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 0L))
   )
 
-  /** `dup`s and `drop`s, in the default mode and with `--no-specialise`, of the programs whose
+  /** `dup`s and `drop`s, in the default mode and with `--no-specialise`, of the benchmarks whose
     * traversals borrow ([[Consume]], [[Rc.lentFields]]): measured, pinned exactly so that a
     * borrowing lost (more) or a count missing (fewer, which the checks may not see) fails here.
     * `generic_sum`: the folds call their steps directly ([[Steps]]) and count nothing per element;
@@ -115,26 +106,16 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * first fold borrows the tree; the second, its last use, owns it and frees each node with both
     * children moved out (Rule PR6.1.a), so nothing is counted. Since that rule and Rule PR3.2.a,
     * no `dup` or `drop` of a static or frame cell, or of a field moved out of a cell taken apart, is
-    * counted. `borrow_excl`: `bumpSecond(build(1))` inlines both readers into `main`
-    * and builds of the list only its last cell, the first two being only read ([[ScalarReplace]]).
-    * `borrow_deep`: its two `Chain`s of 500,000 come from `unfold`, whose
-    * layers are frame cells by default ([[Steps]]) and dropped on the heap with `--no-specialise`:
-    * 1,000,002 `drop`s more. No list is reversed, so building one counts nothing per cell (F6).
+    * counted. No list is reversed, so building one counts nothing per cell (F6).
     * By default the `Parsed` of each size is a frame cell ([[placed]]), which is not dropped: one
     * `drop` fewer per line of input than with `--no-specialise`.
     */
   private val traffic = Map(
-    "borrow_loops" -> ((20L, 53L), (20L, 53L)),
-    "borrow_excl" -> ((18L, 31L), (18L, 31L)),
-    "borrow_deep" -> ((4L, 1499010L), (4L, 1499010L)),
     "generic_sum" -> ((0L, 20009L), (16000001L, 16020810L)),
     "rbset" -> ((0L, 2697985L), (0L, 2697985L)),
     "bintrees" -> ((0L, 5L), (0L, 5L)),
     "closures" -> ((3200000L, 3200035L), (3200016L, 3200051L)),
-    "inversions" -> ((12497500L, 12497502L), (12497500L, 12497502L)),
-    "known_steps" -> ((17L, 47L), (19L, 49L)),
-    "fip_moves" -> ((11L, 38L), (11L, 38L)),
-    "match_guards" -> ((0L, 40L), (0L, 40L))
+    "inversions" -> ((12497500L, 12497502L), (12497500L, 12497502L))
   )
 
   /** Allocations of each benchmark in every mode, heap and frame cells ([[placed]]) together, a
@@ -218,29 +199,25 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "shared_map" -> (10000L, 0L)
   )
 
-  programs.foreach { (dir, name) =>
-    test(s"$dir/$name prints its expected result"):
-      val read = (ext: String) => java.nio.file.Files.readString(dir.resolve(s"$name.$ext"))
-      val input = if dir.endsWith("runtime") then read("input") else ""
-      val counts = check(name, read("fixed"), read("expected"), input, modes :+ unfused)
-      reuseSites.get(name).foreach { (default, plain) =>
-        assertEquals(sites(counts(Mode.Default)), default, "default")
-        assertEquals(sites(counts(Mode.NoSpecialise)), plain, "--no-specialise")
-        val frames = placed.getOrElse(name, (0L, 0L))
-        val sizes = input.linesIterator.size.toLong
-        assertEquals(counts(Mode.Default)("frame_allocs"), frames._1 + sizes, "default")
-        assertEquals(counts(Mode.NoSpecialise)("frame_allocs"), frames._2 + sizes, "--no-specialise")
-      }
-      traffic.get(name).foreach { (default, plain) =>
-        val counted = (m: Mode) => (counts(m)("dups"), counts(m)("drops"))
-        assertEquals(counted(Mode.Default), default, "default")
-        assertEquals(counted(Mode.NoSpecialise), plain, "--no-specialise")
-      }
-      allocations.get(name).foreach { n =>
-        val cells = (m: Mode) => counts(m)("allocs") + counts(m)("frame_allocs")
-        assertEquals(cells(Mode.Default), n, Mode.Default)
-        assertEquals(cells(Mode.NoSpecialise), n + noSpecialiseExtra.getOrElse(name, 0L), Mode.NoSpecialise)
-      }
+  corpus(runtime).foreach { name =>
+    test(s"$runtime/$name prints its expected result"):
+      val input = java.nio.file.Files.readString(runtime.resolve(s"$name.input"))
+      val counts = checkFile(runtime, name, input)
+      val (default, plain) = reuseSites(name)
+      assertEquals(sites(counts(Mode.Default)), default, "default")
+      assertEquals(sites(counts(Mode.NoSpecialise)), plain, "--no-specialise")
+      val frames = placed.getOrElse(name, (0L, 0L))
+      val sizes = input.linesIterator.size.toLong
+      assertEquals(counts(Mode.Default)("frame_allocs"), frames._1 + sizes, "default")
+      assertEquals(counts(Mode.NoSpecialise)("frame_allocs"), frames._2 + sizes, "--no-specialise")
+      traffic.get(name).foreach(assertEquals(countOps(counts), _))
+      val cells = (m: Mode) => counts(m)("allocs") + counts(m)("frame_allocs")
+      assertEquals(cells(Mode.Default), allocations(name), Mode.Default)
+      assertEquals(
+        cells(Mode.NoSpecialise),
+        allocations(name) + noSpecialiseExtra.getOrElse(name, 0L),
+        Mode.NoSpecialise
+      )
   }
 
   /** [[Steps]]: a loop or other closure-only callee given a known closure is copied for its code
@@ -338,7 +315,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   }
 
   test("every benchmark has its reuse sites and allocations pinned"):
-    val bench = programs.collect { case (d, n) if d.endsWith("runtime") => n }.toSet
+    val bench = corpus(runtime).toSet
     assertEquals(bench, reuseSites.keySet)
     assertEquals(bench, allocations.keySet ++ placed.keySet)
 

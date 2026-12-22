@@ -1,6 +1,6 @@
 package fixed.backend
 
-import java.nio.file.Path
+import java.nio.file.{Files, Path}
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.duration.Duration
@@ -80,5 +80,20 @@ trait EmitHarness:
       assertEquals((plainCode, plainOut), (0, expected), s"$mode, plain build")
       mode -> counts
     }.toMap
+
+  /** The programs kept as files in `dir`, each beside its committed result, by name. */
+  protected def corpus(dir: Path): List[String] =
+    scala.util.Using.resource(Files.list(dir))(_.toArray.toList).map(_.toString)
+      .collect { case p if p.endsWith(".fixed") => Path.of(p).getFileName.toString.stripSuffix(".fixed") }.sorted
+
+  /** [[check]] of program `name` of the corpus in `dir`, in every mode and unfused. */
+  protected def checkFile(dir: Path, name: String, input: String = ""): Map[Mode, Map[String, Long]] =
+    val read = (ext: String) => Files.readString(dir.resolve(s"$name.$ext"))
+    check(name, read("fixed"), read("expected"), input, modes :+ unfused)
+
+  /** `dup`s and `drop`s of [[check]]'s `counts`, in the default mode and with `--no-specialise`. */
+  protected def countOps(counts: Map[Mode, Map[String, Long]]): ((Long, Long), (Long, Long)) =
+    val in = (m: Mode) => (counts(m)("dups"), counts(m)("drops"))
+    (in(Mode.Default), in(Mode.NoSpecialise))
 
   protected val header = "use std.io.Console\n\n"

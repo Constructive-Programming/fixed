@@ -32,7 +32,7 @@ Announce: "Using improve-test-leverage (phase: <phase>)."
 |---|---|---|
 | 0 | example | one source string, one assertion |
 | 1 | property | exhaustive over small values, or seeded random (`CorruptionResilienceSuite`) |
-| 2 | row | one more row in a table, or a `compiler/src/test/fixed/modes/<name>.fixed` + `.expected`, which `EmitSuite` runs in both modes |
+| 2 | row | one more row in a table, or a `compiler/src/test/fixed/modes/<name>.fixed` + `.expected`, which `ModesSuite.scala` runs in both modes |
 
 A second axis, for time: **ship and run -> LLVM text -> typer**. Put a test at the cheapest level that still
 fails under the bug. Several programs that only print can be one program with several lines.

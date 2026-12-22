@@ -1,6 +1,6 @@
 // A cell a `match` takes apart and then reuses or frees moves its fields out where it is uniquely
 // held, and duplicates them where it is shared (spec/memory_management.md Rule PR6.1.a); a static
-// value takes no count operation (Rule PR3.2.a). EmitSuite pins this program's `dup`s and `drop`s.
+// value takes no count operation (Rule PR3.2.a). ModesCorpus pins this program's `dup`s and `drop`s.
 // The `fip fn`s pass the contract check (Rule MM18.1(2)). The last lines hold a list twice, the
 // first holder mapping it, and call twice a closure that captures a list of strings.
 use std.io.Console
