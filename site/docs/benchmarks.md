@@ -11,7 +11,7 @@ Three suites, all reproducible from the repository:
    in C. The report of each run gives, per program, wall time, peak
    RSS, instructions, cycles, and the runtime's allocation, reuse,
    `dup` and `drop` counters. This page summarises the latest one.
-2. **[Imaging kernels](#imaging-kernels)**: four programs over numeric
+2. **[Imaging kernels](#imaging-kernels)**: five programs over numeric
    arrays under `bench/imaging`, measured the same way.
 3. **[Front-end suite](#front-end-suite)**: JMH over the compiler's
    own scanner, parser, namer and typer, one op = one pass over the
@@ -141,13 +141,15 @@ were and how they were corrected.
 
 ## Imaging kernels
 
-Four programs over the packed array of numbers, each with a C version
+Five programs over the packed array of numbers, each with a C version
 (`bench/imaging/c`), built and measured as the runtime programs are:
 
 - `phantom_fbp`: the Shepp-Logan phantom at 256 × 256, its Radon
   transform, the Ram-Lak filter as a convolution, and back-projection.
 - `filter_chain`: a Gaussian 5×5, the Sobel magnitude and histogram
   equalisation on a 1024 × 1024 image of `f32`.
+- `filter_grid`: `filter_chain` written over the prelude's `Grid`, with
+  `img.at(x, y)` where `filter_chain` indexes a flat array.
 - `beer_lambert`: 4,194,304 raw `u16` detector counts from standard
   input to line integrals.
 - `lodopab_fbp`: one measured CT slice of
@@ -158,14 +160,15 @@ Four programs over the packed array of numbers, each with a C version
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on
 a loaded machine (2026-12-22,
-[`docs/baselines/imaging-2026-12-22-s10.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s10.md)):
+[`docs/baselines/imaging-2026-12-22-grid.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-grid.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `phantom_fbp` | 0.98 | 1.03 | 1.06 |
-| `lodopab_fbp` | 1.04 | 1.12 | 1.01 |
-| `beer_lambert` | 1.09 | 1.14 | 1.01 |
-| `filter_chain` | 0.99 | 1.06 | 1.01 |
+| `phantom_fbp` | 0.98 | 1.03 | 1.08 |
+| `lodopab_fbp` | 1.04 | 1.12 | 0.92 |
+| `beer_lambert` | 1.15 | 1.14 | 1.01 |
+| `filter_chain` | 0.99 | 1.06 | 1.02 |
+| `filter_grid` | 1.03 | 1.07 | 1.01 |
 
 The compiler removes the bounds test of an array read where it proves
 the index in range, also from what a caller knows. Before it did
@@ -186,11 +189,10 @@ element's address is counted in elements. It then simplifies the indices
 of a neighbourhood as it does in C, which took `filter_chain` from 1.15
 to 1.00.
 
-`filter_chain` reads a flat array by `y * n + x`. Written over the
-prelude's `Grid`, with `img.at(x, y)`, it takes 1.01 times the cycles of
-C, and took 1.28 before the compiler knew that a position `tabulate`
-passes is below 2^63, the limit of an array's size. That version is not
-in the table.
+`filter_grid` took 1.28 times the cycles of C before two changes: the
+prelude's `Grid.tabulate` tests its width once and not for each cell, and
+the compiler knows that a position `tabulate` passes is below 2^63, the
+limit of an array's size.
 
 ## Front-end suite
 
