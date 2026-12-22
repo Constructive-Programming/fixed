@@ -107,8 +107,10 @@ fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is Rand
 ```
 
 The proof uses the conditions around the read, the size a `tabulate`
-was given, and the bounds of a list built in view, all within one
-function. A read like `img.at(y * n + x)` keeps its test.
+was given, and the bounds of a list built in view. It may also use
+what a caller knows: if a call shows that `x < n`, `y < n` and
+`img.size() == n * n`, that call runs a version of the function where
+`img.at(y * n + x)` has no test. Any other call keeps the test.
 
 For values by column and row, the prelude has `Grid`
 ([`stdlib.md` Rule S4.16.f](../stdlib.md)):

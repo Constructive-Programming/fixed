@@ -1,0 +1,114 @@
+// Rules E3.6.e.5 and S4.16.g: a read whose caller knows its index in range has no test in the version that caller
+// runs (cell through sum, inner, chain, last), and every other call aborts past the end: the same callee without a proof,
+// a shadowed name, a recursive call, two functions that call each other, a function value, and a program type (Liar)
+// that breaks the laws of a position.
+use std.io.Console
+
+type Image = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+data Liar:
+    Liar(only: u64)
+
+Liar satisfies Updating of (u64, u64):
+    fn size = 1000
+    fn get(_i: u64) = Optional.some(self.only)
+    Self.fn tabulate(_size: u64, f: u64 -> u64) = Liar.Liar(f(999))
+    fn set(_i: u64, _value: u64) = self
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn ramp(n: u64) -> Image with Overflow = Updating.tabulate(n * n, (i) -> i)
+
+// A square image's cell: in range where the caller knows the size and both coordinates.
+fn cell(a: Image, n: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds = a.at(y * n + x)
+
+fn sum(n: u64) -> u64 with Overflow + OutOfBounds =
+    let a = ramp(n)
+    upto(n).fold(0, (s, y) -> upto(n).fold(s, (t, x) -> t + cell(a, n, x, y)))
+
+// Two calls down, and through the size of `ramp`'s and `mirror`'s results.
+fn mirror(a: Image, n: u64) -> Image with Arithmetic + OutOfBounds =
+    Updating.tabulate(n * n, (i) -> cell(a, n, i / n, i % n))
+
+fn chain(n: u64) -> u64 with Arithmetic + OutOfBounds = mirror(mirror(ramp(n), n), n).at(1)
+
+fn last(a: Image, i: u64) -> u64 with OutOfBounds = a.at(i)
+
+fn inner(a: Image) -> u64 with Overflow + OutOfBounds = upto(a.size()).fold(0, (s, i) -> s + last(a, i))
+
+// The caller's `n` is not the callee's side.
+fn narrow(n: u64) -> u64 with Overflow + OutOfBounds =
+    let a = ramp(n)
+    let n = n + 1
+    if n > 1: cell(a, n, n - 1, n - 1) else: 0
+
+fn shadowed(_a: Image, i: u64) -> u64 with OutOfBounds =
+    let b = Updating.tabulate(1, (_i) -> 5)
+    let a = b
+    if i < 3: last(a, i) else: 0
+
+// In range at the first call only.
+fn down(a: Image, i: u64) -> u64 with Overflow + OutOfBounds + Diverge = if i > 9: a.at(i) else: a.at(i) + down(a, i + 1)
+
+fn even(a: Image, i: u64) -> u64 with Overflow + OutOfBounds + Diverge = if i > 9: 0 else: a.at(i) + odd(a, i + 1)
+fn odd(a: Image, i: u64) -> u64 with Overflow + OutOfBounds + Diverge = a.at(i) + even(a, i + 1)
+
+// `b` is a Liar here, since no use asks for `RandomAccess`: its reads are its own.
+fn lone(i: u64) -> u64 with OutOfBounds =
+    let b = Updating.tabulate(3, (j) -> j)
+    b.at(i)
+
+fn pick(i: u64) -> u64 with OutOfBounds =
+    let b = ramp(2)
+    b.at(i)
+
+fn apply(f: u64 -> u64 with Overflow + OutOfBounds, i: u64) -> u64 with Overflow + OutOfBounds = f(i)
+
+fn through(a: Image) -> Liar with OutOfBounds = Updating.tabulate(a.size(), (i) -> last(a, i))
+
+// `grown`'s size is that of what it builds only for a type that keeps the law.
+fn grown(l: Liar) -> Liar with OutOfBounds = l.set(0, 1)
+fn sized(a: Image, l: Liar) -> u64 with OutOfBounds = if 3 < grown(l).size(): last(a, 3) else: 0
+fn lied() -> Liar = Updating.tabulate(2, (i) -> i)
+fn by(a: Image, l: Liar, i: u64) -> u64 with OutOfBounds = if i < l.size(): last(a, i) else: 0
+
+// `l` is a Liar, of size 1000 whatever it was built with; so is the array built from it.
+fn short() -> Image =
+    let l = Updating.tabulate(2000, (i) -> i)
+    Updating.tabulate(l.size(), (i) -> i)
+
+// One read proved at one call, the other at another.
+fn pair(a: Image, i: u64, j: u64) -> u64 with Overflow + OutOfBounds = a.at(i) + a.at(j)
+
+// The read is that of a `fn` declared inside, whose calls `main` does not see.
+fn nested(a: Image, i: u64) -> u64 with OutOfBounds =
+    fn read(j: u64) -> u64 with OutOfBounds = a.at(j)
+    read(i)
+
+fn caught(read: () -> u64 with Arithmetic + Diverge + OutOfBounds) -> String with Arithmetic + Diverge =
+    boundsOrNone(read).fold((v) -> v.show(), () -> "caught")
+
+fn main() -> () with Console + Arithmetic + Diverge + OutOfBounds =
+    let a = Updating.tabulate(3, (i) -> i * 7)
+    Console.printLine((sum(4) + chain(3) + pick(3)).show())
+    Console.printLine((inner(a) + last(a, 2)).show())
+    Console.printLine(caught(() -> last(a, 3)))
+    Console.printLine(caught(() -> cell(ramp(3), 3, 3, 2)))
+    Console.printLine(caught(() -> cell(ramp(3), 4, 2, 2)))
+    Console.printLine(caught(() -> narrow(3)))
+    Console.printLine(caught(() -> shadowed(a, 2)))
+    Console.printLine(caught(() -> down(a, 0)))
+    Console.printLine(caught(() -> even(a, 0)))
+    Console.printLine(caught(() -> apply(pick, 4)))
+    Console.printLine(lone(2).show())
+    Console.printLine(caught(() -> apply((i) -> last(a, i), 3)))
+    Console.printLine(caught(() -> through(a).only))
+    Console.printLine(caught(() -> sized(a, Liar.Liar(1))))
+    Console.printLine(caught(() -> by(a, lied(), 5)))
+    Console.printLine(caught(() -> mirror(a, 2).at(0)))
+    Console.printLine(caught(() -> last(short(), 1500)))
+    Console.printLine((last(short(), 999) + pair(a, 0, 1) + pair(a, 2, 2)).show())
+    Console.printLine(caught(() -> pair(a, 0, 3)))
+    Console.printLine(caught(() -> pair(a, 3, 0)))
+    Console.printLine(caught(() -> pair(a, 3, 3)))
+    Console.printLine(caught(() -> nested(a, 3)))

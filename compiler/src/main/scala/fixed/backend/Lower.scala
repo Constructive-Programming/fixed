@@ -38,7 +38,7 @@ final class Lower(
     private[backend] val checking: Boolean = false,
     selections: Map[List[SymbolId], SymbolId] = Map.empty
 ) extends Cases, RowByRow, Nested, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators,
-      ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays:
+      ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
 
@@ -316,9 +316,15 @@ final class Lower(
   /** Instance `name` of `decl`, its body lowered in `outer`: its `sigma` for the type parameters, its
     * `bounds` for the anonymously bound parameter types (each replaced by the argument type at the call,
     * or in a baseline version by its implicit type parameter); the witnesses and tables `hidden` come
-    * before the declared parameters.
+    * before the declared parameters, and `reads` are the reads its callers prove in range ([[ReadVersions]]).
     */
-  private[backend] def function(fn: (SymbolId, Trees.FnDecl), outer: Scope, name: String, hidden: List[Var]): Fn =
+  private[backend] def function(
+      fn: (SymbolId, Trees.FnDecl),
+      outer: Scope,
+      name: String,
+      hidden: List[Var],
+      reads: List[fixed.typer.ReadEntry] = Nil
+  ): Fn =
     val (id, decl) = fn
     val (paramTypes, ret) = TypeOps.signature(symbols(id).info)
     decl.fip.foreach(fips(name) = _)
@@ -328,7 +334,7 @@ final class Lower(
     val outerEv = outer.copy(evidence = (outer.evidence -- evidence.map(_._1)) ++ evidence)
     val sig =
       Signature(hidden ++ evidence.map(_._2), decl.params.zip(paramTypes).map((p, t) => Param(p.name, p.span, t)), ret)
-    inPrelude.withValue(symbols(id).owner == SymbolId.Prelude)(code(name, sig, decl, outerEv))
+    inPrelude.withValue(symbols(id).owner == SymbolId.Prelude)(granting(reads)(code(name, sig, decl, outerEv)))
 
   /** Function `name` of signature `sig` over `body`, lowered in `outer` with its parameters bound, its
     * types made concrete by `outer`'s substitution. Run inside `instance(name)`, it records the signature in `fns` before lowering the

@@ -50,6 +50,40 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
   test("Rule S4.16.e: a position in rows, and the quotient and remainder of one"):
     assertEquals(reads("array_products"), (7, 6))
 
+  /** `cell`, `last`, `down`, `even`, `mirror` and `pick` have a version each for the calls that prove their reads, `pair` two for
+    * its three calls that prove some; the others run the versions with every test.
+    */
+  test("Rule S4.16.g: a read proved at a call has no test in the version that call runs"):
+    val defined = """define [^"]*"fx_u_(\w+)(?:\[[^"]*\])?(![0-9,]+)?"""".r
+    val src = java.nio.file.Files.readString(
+      java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", "array_callers.fixed")
+    )
+    val versions =
+      defined.findAllMatchIn(ir("array_callers", src, Mode.Default)).map(m =>
+        m.group(1) -> Option(m.group(2)).getOrElse("")
+      )
+        .filter((f, _) => Set("cell", "last", "down", "even", "odd", "pick", "pair", "nested", "mirror")(f)).toSet
+    assertEquals(
+      versions.toList.filter(_._2.nonEmpty).sorted,
+      List(
+        "cell" -> "!0",
+        "down" -> "!0,1",
+        "even" -> "!0",
+        "last" -> "!0",
+        "mirror" -> "!0",
+        "pair" -> "!0",
+        "pair" -> "!0,1",
+        "pick" -> "!0"
+      )
+    )
+    assert(List("cell", "last", "down", "even", "pick", "pair").forall(f => versions(f -> "")), "tested")
+
+  test("Rule S4.16.g: the kernels' reads in the neighbourhood of a pixel have no test"):
+    def tested(name: String) =
+      val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "imaging", s"$name.fixed"))
+      ir(name, src, Mode.Default).linesIterator.count(l => l.contains(" call ") && l.contains("@fx_array_at_"))
+    assertEquals(List("filter_chain", "phantom_fbp").map(tested), List(4, 6))
+
   test("Rule S4.16.f: a grid's set writes in place held alone, and copies a shared one's cells once"):
     val src = header + "fn grid() -> is Grid of f32 with Overflow = Grid.tabulate(9, 9, (x, _y) -> x.toF32())\n\n" +
       "fn main() -> () with Console + Overflow + OutOfBounds =\n    let g = grid().set(1, 1, 5.0).set(2, 1, 6.0)\n" +

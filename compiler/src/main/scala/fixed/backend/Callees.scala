@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{EffectBound, SymKind, SymbolId, Type, render}
-import fixed.typer.{Members, Resources, Satisfaction}
+import fixed.typer.{Members, ReadEntry, Resources, Satisfaction}
 
 /** Calls to top-level functions and through capability tables ([[Lower]]): the callee a call resolves to, an instance
   * or a clone built at its types, or the baseline version (Rule CM3.1, [[baselineOf]]) with its witnesses and tables;
@@ -99,7 +99,8 @@ private[backend] trait Callees:
       sc: Scope,
       atCall: Boolean
   )(k: K)(f: (String, List[Atom]) => Expr): Expr =
-    resolveCallee(name, ref, argTypes, resultType, sc, atCall) match
+    val reads = if atCall then grants(name, out, sc) else Nil
+    resolveCallee(name, ref, argTypes, resultType, sc, atCall, reads) match
       case Left(why)           => unsupported(out.span, why, k)
       case Right((callee, ws)) => f(callee, ws)
 
@@ -163,7 +164,8 @@ private[backend] trait Callees:
       case _ => unsupported(t.span, s"`$name` as a value", k)
 
   /** The callee for `name` at the types `argTypes` give its parameters and `resultType` its result,
-    * its hidden arguments, after building the instance or clone if needed.
+    * its hidden arguments, after building the instance or clone if needed, in its version for the `reads` the call
+    * proves in range ([[ReadVersions]]).
     */
   private def resolveCallee(
       name: String,
@@ -171,7 +173,8 @@ private[backend] trait Callees:
       argTypes: List[Type],
       resultType: Type,
       sc: Scope,
-      atCall: Boolean
+      atCall: Boolean,
+      reads: List[(ReadEntry, Int)]
   ): Either[String, (String, List[Atom])] =
     val id = decls(name)._1
     val params = symbols.typeParamsOf(id)
@@ -205,13 +208,16 @@ private[backend] trait Callees:
       case Some(Left(why)) if deeper =>
         Left(s"polymorphic recursion of `$name`, which has no baseline version ($why)")
       case _ =>
+        var cloneKey = Option.empty[String]
+
         /** The callee, its hidden arguments, and the bounds to build it at if it is an instance. */
-        val (callee, ws, at) = version match
+        val (built, ws, at) = version match
           case Some(Right((keyed, ws))) =>
             (if deeper then None else specialised(name, keyed.map(_._2), abortiveAtTypeParam(id))) match
               case Some(key) =>
+                cloneKey = Some(key)
+
                 /** The clone: this function lowered again at the key's types (Rule CM5.1). */
-                typeClones(s"$name[$key]") = (name, key)
                 (s"$name[$key]", Nil, Some(bounds ++ keyed.filter((d, _) => TypeOps.anonymous(d))))
               case None => (name, ws, None)
           case other =>
@@ -220,8 +226,12 @@ private[backend] trait Callees:
             val inst = if shown.isEmpty then name else shown.map(symbols.render(_)).mkString(s"$name[", ",", "]")
             other.foreach(_.left.foreach(instances(inst) = _))
             (inst, Nil, Some(bounds))
+        val (callee, entries) = versionFor(built, if at.isDefined then reads else Nil)
+        cloneKey.foreach(key => typeClones(callee) = (name, key))
         at.foreach(b =>
-          frame.withValue(inner)(instance(callee)(function(decls(name), Scope(Map.empty, sigma, b), callee, Nil)))
+          frame.withValue(inner)(
+            instance(callee)(function(decls(name), Scope(Map.empty, sigma, b), callee, Nil, entries))
+          )
         )
         Right((callee, ws))
 

@@ -181,8 +181,12 @@ final class Versions(
     val step = k._1.dropWhile(_ != '@')
     typeKey(k) + (if step.isEmpty then "" else step + " ") + text(k._2)
 
-  /** The type key of a clone of the type axis, with its space, or nothing. */
-  private def typeKey(k: Key): String = typeClones.get(Steps.origin(k._1)).fold("")(_._2 + " ")
+  /** The type key of a clone of the type axis, with its space, or nothing; that of a version without the tests its calls
+    * proved ([[ReadVersions]]) with the version's suffix.
+    */
+  private def typeKey(k: Key): String =
+    val f = Steps.origin(k._1)
+    typeClones.get(f).fold("")((_, key) => key + ReadVersions.suffix(f) + " ")
 
   /** Rule CM5.4's rounds: rank and choose per function, then build what was chosen. */
   private def rounds(): Unit =

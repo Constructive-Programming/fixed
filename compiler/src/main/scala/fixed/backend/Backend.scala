@@ -233,10 +233,11 @@ object Backend:
         Versions(demands, table, fns, lower.fips.contains, budget, typeClones, s.spent, known, ownership, versionRoots)
       val all = versions.run()
       val present = all.map(f => Steps.origin(f.name)).toSet
-      val cloneNamed = typeClones.map((c, k) => k -> c)
+      val cloneNamed = typeClones.toList.groupMap(_._2)(_._1)
       val typeAxis = s.candidates.map((f, cs) =>
         f -> cs.map(c =>
-          if c.reason.isEmpty && !cloneNamed.get((f, c.key)).exists(present) then c.copy(reason = "unused") else c
+          if c.reason.isEmpty && !cloneNamed.get((f, c.key)).exists(_.exists(present)) then c.copy(reason = "unused")
+          else c
         )
       )
       val candidates = Core.merge(typeAxis, versions.candidates, Nil)(_ ++ _).view.mapValues(_.sortBy(_.key)).toMap

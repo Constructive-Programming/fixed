@@ -19,7 +19,8 @@ final case class ReadEntry(at: Span, of: Int, ob: Obligation)(val site: Tree)
 
 /** The entries for reads of the effect summary tables ([[EffectTables]]). A `fn`'s table has one for each read of the
   * built-in array its body does not prove in range, and for each entry a call in it leaves, where the obligation says
-  * something of a parameter. The row keeps `OutOfBounds`, and the read its test.
+  * something of a parameter. The calls that prove an entry may call a version of the `fn` without that test
+  * ([[fixed.backend.ReadVersions]]); the row keeps `OutOfBounds` and every other call keeps the test.
   */
 object ReadTables:
   /** [[ReadEntry.of]] of a read. */

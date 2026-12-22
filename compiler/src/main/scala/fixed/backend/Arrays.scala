@@ -103,13 +103,6 @@ private[backend] trait Arrays:
         case _ => None
     }
 
-  /** Whether read `m` needs no test: the prover showed its index in range, and the calls the proof relies on build the
-    * built-in array here (`spec/stdlib.md` Rule S4.16.e).
-    */
-  private def inRange(m: Trees.MethodCall, sc: Scope): Boolean =
-    unit.typing.flatMap(_.types.readOf(m))
-      .exists(g => g.left.isEmpty && g.relied.forall(c => arrayElement(typeOf(c, sc)).isDefined))
-
   /** `get(i)`: `some` of the element where `i` is below the size, else `none`, built with the constructors the
     * result's representation maps them to.
     */

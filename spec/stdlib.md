@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.20
+**Status:** Draft v0.3.21
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.20.** Rule S4.16.g (new; the same slice): a read proved at a call has no test in the version of the callee that call runs.
 
 **Changes from v0.3.19.** Rule S4.16.e (the same slice): a position in rows, `y * n + x`, is in what the prover decides.
 
@@ -974,7 +976,7 @@ cap LittleEndian:
 
 Where the goal is proved, the read on the built-in array compiles to a load with no test. The second and third premises are true of the built-in array and unproved of a program's own type, which may break the laws of `Updating`. So the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
 
-The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. `set`, `u16Le` and `f32Le` keep their tests. The goal reads one body: a size or an index that the caller knows is no premise of it. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test; with `img` a parameter, it keeps it.
+The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. `set`, `u16Le` and `f32Le` keep their tests. The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
 
 ```fixed
 fn total(a: Image) -> f64 with OutOfBounds = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))     // no test
@@ -1011,6 +1013,15 @@ type Image = Grid of f32
 
 fn mirrored(img: Image) -> Image with Overflow + OutOfBounds =
     Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))
+```
+
+**Rule S4.16.g (A read proved at a call).** (The same plan, slice S5b.) A read whose index the body does not prove in range may be proved at a call (`spec/effects.md` Rule E3.6.e.5). The compiler builds a version of the callee without the tests that the call proves, and that call runs it; a proof that rests on the caller's own caller holds in the caller's version for that one. Every other call keeps the version with the tests: a call that proves nothing, a call in a cycle, a function used as a value, a call of a baseline version, which reads through a capability table, a `fip fn`. A callee has at most two such versions, one for each set of entries proved, in the order the calls are lowered; a further set runs the tested version *(author's choice)*. As in Rule S4.16.e, a proof counts only where the calls it takes for ones of the built-in array build that array, in the caller and in the callee.
+
+```fixed
+fn cell(img: Image, n: u64, x: u64, y: u64) -> f64 with Overflow + OutOfBounds = img.at(y * n + x)
+fn corner(n: u64) -> f64 with Overflow + OutOfBounds =
+    let img = Updating.tabulate(n * n, f)
+    if n > 0: cell(img, n, n - 1, n - 1) else: 0.0       // runs the version of `cell` without the test
 ```
 
 ### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`
