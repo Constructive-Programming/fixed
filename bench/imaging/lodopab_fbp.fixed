@@ -1,0 +1,92 @@
+// Filtered back-projection of a measured CT slice: one sinogram of LoDoPaB-CT, 1000 angles over half a turn by 513
+// detectors in parallel, to the 362 × 362 image of the 26 cm square, with the Ram-Lak filter in space (no FFT, on both
+// sides) and linear interpolation. The result is the peak signal-to-noise ratio in decibels against the ground truth,
+// the peak being the truth's largest value less its least, in `f64` throughout.
+// Size: fixed by the data set; input: the sinogram, one angle after another, then the ground truth, one row after
+// another, all little-endian `f32` (docs/plans/phase-5.1-numeric-arrays.md §6 says where they come from)
+use std.io.Console
+
+type Image = Grid of f64
+type Line = RandomAccess of (f64, u64) + Updating of (f64, u64)
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(i, i + 1)
+    )
+
+// The `f32` values of `raw` from the one at `start`, as an image.
+fn readImage(raw: Bytes, start: u64, width: u64, height: u64) -> Image with Overflow + OutOfBounds =
+    Grid.tabulate(width, height, (x, y) -> raw.f32Le((start + y * width + x) * 4).toF64())
+
+// Half the side of the image and half the length of the detector, its diagonal, in metres.
+fn halfSide() -> f64 = 0.13
+
+fn halfDetector() -> f64 = halfSide() * (2.0).sqrt()
+
+// The centre of cell `i` of `n` across [-half, half].
+fn centre(i: u64, n: u64, half: f64) -> f64 = (i.toF64() + 0.5) * 2.0 * half / n.toF64() - half
+
+// The Ram-Lak filter in space, for detectors `step` apart, at distance k: 1/4 at 0, 0 at the even ones.
+fn ramLak(n: u64, step: f64) -> Line =
+    Updating.tabulate(n, (k) ->
+        if k == 0: 0.25 / step
+        else if k % 2 == 0: 0.0
+        else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
+    )
+
+fn filtered(sino: Image, step: f64) -> Image with Overflow + OutOfBounds =
+    let n = sino.width
+    let h = ramLak(n, step)
+    Grid.tabulate(n, sino.height, (d, k) ->
+        upto(n).fold(0.0, (acc, j) -> acc + sino.at(j, k) * h.at(if j < d: d - j else: j - d))
+    )
+
+// The angle of row `k` of `n`, at the middle of its share of the half turn.
+fn angle(k: u64, n: u64) -> f64 = (k.toF64() + 0.5) * f64.pi / n.toF64()
+
+fn cosines(n: u64) -> Line = Updating.tabulate(n, (k) -> angle(k, n).cos())
+
+fn sines(n: u64) -> Line = Updating.tabulate(n, (k) -> angle(k, n).sin())
+
+// The image of side n; the data set's first axis, the row here, is the one the cosine goes with.
+fn backProjected(q: Image, n: u64, step: f64) -> Image with Overflow + OutOfBounds =
+    let angles = q.height
+    let (cs, sn) = (cosines(angles), sines(angles))
+    let last = (q.width - 1).toF64()
+    let scale = f64.pi / angles.toF64()
+    Grid.tabulate(n, n, (x, y) ->
+        let (px, py) = (centre(y, n, halfSide()), centre(x, n, halfSide()))
+        upto(angles).fold(0.0, (acc, k) ->
+            let u = (px * cs.at(k) + py * sn.at(k) + halfDetector()) / step - 0.5
+            if (0.0).ieeeLe(u) && u.ieeeLt(last):
+                let d = u.truncateToU64()
+                let f = u - d.toF64()
+                acc + q.at(d, k) * (1.0 - f) + q.at(d + 1, k) * f
+            else:
+                acc
+        ) * scale
+    )
+
+// The peak signal-to-noise ratio of `a` against `truth`, in decibels.
+fn psnr(a: RandomAccess of (f64, u64), truth: RandomAccess of (f64, u64)) -> f64 with OutOfBounds =
+    let n = truth.size()
+    let most = upto(n).fold(truth.at(0), (m, i) -> if m.ieeeLt(truth.at(i)): truth.at(i) else: m)
+    let least = upto(n).fold(truth.at(0), (m, i) -> if truth.at(i).ieeeLt(m): truth.at(i) else: m)
+    let sum = upto(n).fold(0.0, (acc, i) ->
+        let d = a.at(i) - truth.at(i)
+        acc + d * d
+    )
+    10.0 * ((most - least) * (most - least) * n.toF64() / sum).log() / (10.0).log()
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let raw = Console.readAll()
+    let (angles, detectors) = (1000, 513)
+    let side = 362
+    let step = 2.0 * halfDetector() / detectors.toF64()
+    let sino = readImage(raw, 0, detectors, angles)
+    let truth = readImage(raw, angles * detectors, side, side)
+    let image = backProjected(filtered(sino, step), side, step)
+    Console.printLine(psnr(image.pixels, truth.pixels).show())

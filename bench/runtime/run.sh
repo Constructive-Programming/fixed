@@ -22,8 +22,9 @@
 # SUITE names the directory under bench with the programs, default runtime. SUITE=imaging
 # (docs/plans/phase-5.1-numeric-arrays.md §6) runs the kernels over numeric arrays: a result may differ
 # from the expected one by 1e-9 of it (the C maths library is not the same everywhere), and a program
-# without a <program>.input reads what bench/imaging/c/<program>.gen.c writes.
-# Usage: [SUITE=...] [MODES=...] [B=...] [NAME=...] [NOTE=...] [REPORT_DIR=...] [WASM=0|1] bench/runtime/run.sh [RUNS]
+# without a <program>.input reads what bench/imaging/c/<program>.gen.c writes. One with neither reads measured data,
+# $DATA/<program>.input (default /var/tmp/fixed-imaging, never committed); without that file it is left out.
+# Usage: [SUITE=...] [DATA=...] [MODES=...] [B=...] [NAME=...] [NOTE=...] [REPORT_DIR=...] [WASM=0|1] bench/runtime/run.sh [RUNS]
 # (RUNS: default 5).
 # Needs sbt, clang and bc on PATH; the wasm lane also wasi-sdk (WASI_SDK_PATH) and node.
 set -euo pipefail
@@ -37,7 +38,12 @@ src=bench/$suite
 out=target/bench-$suite
 mkdir -p "$out"
 progs=()
-for f in $src/*.fixed; do progs+=("$(basename "$f" .fixed)"); done
+data=${DATA:-/var/tmp/fixed-imaging}
+for f in $src/*.fixed; do
+  p=$(basename "$f" .fixed)
+  if [ -f "$src/$p.input" ] || [ -f "$src/c/$p.gen.c" ] || [ -f "$data/$p.input" ]; then progs+=("$p")
+  else echo "left out: $p, no $data/$p.input" >&2; fi
+done
 read -ra modes <<< "${MODES:-default no-specialise}"
 [ ${#modes[@]} -gt 0 ] || { echo "MODES is empty" >&2; exit 2; }
 suffix=""
@@ -73,11 +79,15 @@ for m in "${modes[@]}"; do
   done
 done
 sbt -warn "${cmds[@]}"
-# The input of program `$1`: committed, or written below by its generator.
-input() { if [ -f "$src/$1.input" ]; then echo "$src/$1.input"; else echo "$out/$1.input"; fi; }
+# The input of program `$1`: committed, written below by its generator, or measured data.
+input() {
+  if [ -f "$src/$1.input" ]; then echo "$src/$1.input"
+  elif [ -f "$src/c/$1.gen.c" ]; then echo "$out/$1.input"
+  else echo "$data/$1.input"; fi
+}
 for p in "${progs[@]}"; do
   clang -O2 -std=c11 -o "$out/$p-c" "$src/c/$p.c" -lm
-  if [ ! -f "$src/$p.input" ]; then
+  if [ -f "$src/c/$p.gen.c" ]; then
     clang -O2 -std=c11 -o "$out/$p-gen" "$src/c/$p.gen.c"
     "$out/$p-gen" > "$out/$p.input"
   fi
@@ -90,7 +100,7 @@ expected() {
   awk 'NR == FNR { want = $1; next } { d = $1 - want; if (d < 0) d = -d; m = want < 0 ? -want : want; ok = FNR == 1 && d <= 1e-9 * m }
        END { exit !ok }' "$src/$2.expected" "$1"
 }
-shown_input() { if [ -f "$src/$1.input" ]; then paste -sd' ' "$src/$1.input"; else echo "$(stat -c %s "$out/$1.input") bytes"; fi; }
+shown_input() { if [ -f "$src/$1.input" ]; then paste -sd' ' "$src/$1.input"; else echo "$(stat -c %s "$(input "$1")") bytes"; fi; }
 
 pc=${PC:-/var/tmp/fixed-hdr/tools/pc}
 if perf stat -x, -e instructions:u,cycles:u true >/dev/null 2>&1; then counter=perf

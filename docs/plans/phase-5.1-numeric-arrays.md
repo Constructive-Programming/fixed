@@ -25,7 +25,7 @@ Each is deferred with the condition that brings it back.
 - **Arrays of counted references, and elements wider than 8 bytes.** Imaging arrays hold `u8`, `u16`, `f32` or `f64`. `Array of A` with `A` a counted reference, or wider than 8 bytes, is `B005` in this phase. Comes back when a program needs an array of strings or of records. It then needs an array branch in every runtime drop and reuse path (`fixed_rt.c`: `free_cell`, `drop_children_but`, `reclaim_but`, `fx_reuse*`), all of which read only the `refs` bitmap today.
 - **`Folding`, `Functor`, `Empty`, `Show` on the array.** (`Sized` comes through `DenseIndexed`; `Sequencing`, `Eq`, `Ord`, `Clone` come in S3 with `Bytes`, §4.4.) No benchmark needs them: loops are `upto(a.size()).fold(…)`, and results leave as numbers. They come back when a program needs them. That work must also say how a type that satisfies `Folding` without declaring it stays out of the candidates for `is Folding`, so `List` remains its representation. `spec/type_system.md` §6.6 lists all of them for the contiguous array; this phase builds part of that row and says so.
 - **Writing files and binary output.** Results leave as text (`printLine`). Comes back when a program must emit an image.
-- **`FileSystem` reads.** Standard input covers one input per program. Comes back with the first program that needs two inputs, among them the real-data benchmark (§6).
+- **`FileSystem` reads.** Standard input covers one input per program. Comes back with the first program that needs two inputs.
 - **A 3D image type.** Values by column and row are `Grid` (§4.5), added when two programs needed the shape. A volume is an array of planes a program declares itself.
 - **GPU kernels, SIMD, threads, region allocation.** Come after this phase measures the CPU baseline.
 
@@ -220,8 +220,17 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 | `phantom_fbp` | size `n` (256) on stdin | Shepp–Logan phantom built in Fixed; Radon transform by line sampling; Ram-Lak ramp filter as a spatial convolution (no FFT, both sides); back-projection with linear interpolation | the RMSE against the phantom equal to the C twin's within 1e-9 relative, 0.0447 at `n` = 256; below 0.1 at `n` = 64 (`ImagingSuite`) |
 | `filter_chain` | size `n` (1024) | synthetic gradient image; Gaussian 5×5, Sobel magnitude, histogram equalisation | checksum equal to the C twin's within 1e-9 relative |
 | `beer_lambert` | `n` `u16` counts, raw on stdin (4,194,304, written by the seeded `c/beer_lambert.gen.c`) | `-log(I / I0)` per pixel, through `readAll` and `u16Le` | sum equal to the C twin's within 1e-9 relative |
+| `lodopab_fbp` | one measured sinogram and its ground truth, raw `f32` on stdin (below) | the reconstruction half of `phantom_fbp` at 1000 angles × 513 detectors, to 362 × 362 | PSNR equal to the C twin's within 1e-9 relative |
 
-**Real data follows S4.** `lodopab_fbp` runs one LoDoPaB-CT sinogram (1000 angles × 513 detectors, Zenodo DOI 10.5281/zenodo.3384092, ODC-By) and compares PSNR with its ground truth. It needs a second input, which needs `FileSystem` reads (§2), or a pinned PSNR computed offline. A script outside the repository fetches and converts the data under `/var/tmp/fixed-imaging/`; no data is committed. The walnut cone-beam data, 2DeteCT and TomoBank wait for 3D work.
+**Real data** (built, 2026-12-22). `lodopab_fbp` reconstructs one measured slice of LoDoPaB-CT (Zenodo DOI 10.5281/zenodo.3384092, CC-BY-4.0): 1000 angles × 513 detectors to 362 × 362 pixels, by the filter and interpolation of `phantom_fbp`, and prints the PSNR against the slice's ground truth.
+
+- **One input, no `FileSystem`.** The ground truth follows the sinogram on standard input, so the program computes the PSNR itself. `FileSystem` reads stay a non-goal (§2).
+- **Input.** `lodopab_fbp.input`, 2,576,176 bytes: row 1 of `observation_test_000.hdf5` (513,000 values), then row 1 of `ground_truth_test_000.hdf5` (131,044 values), both as little-endian `f32`. SHA-256 `f755f4504c5f43c4f2be1ea2be8ea9ec286d265c3ddd99d400974e0f122f3166`. A script outside the repository fetches and converts it to `/var/tmp/fixed-imaging/` (`DATA` names another directory); no data is committed. Without the file the runner says so and leaves the program out.
+- **Geometry.** The image is a square of 26 cm, the detector as long as its diagonal, and angle `k` is `(k + 0.5) π / 1000`. The first axis of the ground truth goes with the cosine.
+- **Result.** 28.644 dB in Fixed, in C and in a separate NumPy reconstruction used to find the geometry. The value depends on the slice: with the same method row 0 gives 15.98 dB and row 64 gives 23.13 dB. The filter has no window against noise, so the number checks the kernel and does not rate the method.
+- **Without the data**, `ImagingSuite` runs the program on the exact sinogram of a disc in the same shape: above 25 dB, equal to C, no array copied.
+
+The walnut cone-beam data, 2DeteCT and TomoBank wait for 3D work.
 
 ## 7. Decisions for the owner
 

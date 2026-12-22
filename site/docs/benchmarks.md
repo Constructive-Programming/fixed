@@ -11,7 +11,7 @@ Three suites, all reproducible from the repository:
    in C. The report of each run gives, per program, wall time, peak
    RSS, instructions, cycles, and the runtime's allocation, reuse,
    `dup` and `drop` counters. This page summarises the latest one.
-2. **[Imaging kernels](#imaging-kernels)**: three programs over numeric
+2. **[Imaging kernels](#imaging-kernels)**: four programs over numeric
    arrays under `bench/imaging`, measured the same way.
 3. **[Front-end suite](#front-end-suite)**: JMH over the compiler's
    own scanner, parser, namer and typer, one op = one pass over the
@@ -141,7 +141,7 @@ were and how they were corrected.
 
 ## Imaging kernels
 
-Three programs over the packed array of numbers, each with a C version
+Four programs over the packed array of numbers, each with a C version
 (`bench/imaging/c`), built and measured as the runtime programs are:
 
 - `phantom_fbp`: the Shepp-Logan phantom at 256 × 256, its Radon
@@ -150,6 +150,10 @@ Three programs over the packed array of numbers, each with a C version
   equalisation on a 1024 × 1024 image of `f32`.
 - `beer_lambert`: 4,194,304 raw `u16` detector counts from standard
   input to line integrals.
+- `lodopab_fbp`: one measured CT slice of
+  [LoDoPaB-CT](https://doi.org/10.5281/zenodo.3384092) (CC-BY-4.0),
+  1000 angles × 513 detectors, back to its 362 × 362 image, and the
+  signal-to-noise ratio against the ground truth.
 
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Cycles over C in default
@@ -224,3 +228,9 @@ names a wasi-sdk, each program is also built with `--stats` for
 reuses, `dup`s, `drop`s, witness calls and frame cells must equal the
 native build's, or the run fails naming the program and the counter
 (no times on wasm).
+
+`lodopab_fbp` reads measured data that is not in the repository. Without
+`/var/tmp/fixed-imaging/lodopab_fbp.input` (`DATA` names another
+directory) the runner says so and leaves the program out. The plan
+`docs/plans/phase-5.1-numeric-arrays.md` §6 gives the file's layout and
+checksum.

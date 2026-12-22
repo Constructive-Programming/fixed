@@ -43,3 +43,18 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
   test("phantom_fbp: the reconstruction is near the phantom"):
     val errors = results("phantom_fbp", "64\n".getBytes, shared = 1)
     assert(errors.forall(_ < 0.1), errors)
+
+  /** The input has the data set's shape, but holds a disc of radius 0.1 m and value 1, whose line integrals are the
+    * chords `2 √(r² - t²)`. The disc is off the centre, 2 cm down the rows, so that a turned image fails.
+    */
+  test("lodopab_fbp: a sinogram of the data set's shape gives back its disc"):
+    val (r, off, half) = (0.1, 0.02, 0.13)
+    def centre(i: Int, n: Int, half: Double) = (i + 0.5) * 2 * half / n - half
+    val bytes = java.nio.ByteBuffer.allocate((1000 * 513 + 362 * 362) * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    for k <- 0 until 1000; d <- 0 until 513 do
+      val t = centre(d, 513, half * math.sqrt(2)) - off * math.cos((k + 0.5) * math.Pi / 1000)
+      bytes.putFloat((2 * math.sqrt((r * r - t * t).max(0))).toFloat)
+    for row <- 0 until 362; col <- 0 until 362 do
+      bytes.putFloat(if math.hypot(centre(row, 362, half) - off, centre(col, 362, half)) <= r then 1f else 0f)
+    val decibels = results("lodopab_fbp", bytes.array)
+    assert(decibels.forall(_ > 25), decibels)
