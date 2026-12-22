@@ -568,15 +568,20 @@ final private[typer] class RangeGoal(
     * variable.
     */
   def entry(goal: Formula): Option[Obligation] =
-    val vs = (f: Formula) => Obligation.mentioned(Obligation(Nil, Nil, f))
+    val all = hyps.toVector
+    val names = all.map(Obligation.names)
+    val mentions = names.indices.flatMap(i => names(i).map(_ -> i)).groupMap(_._1)(_._2)
+
+    /** The premises in the order they are reached, those reached together in their own order. */
     @scala.annotation.tailrec
-    def close(seen: Set[String], kept: List[Formula], rest: List[Formula]): (Set[String], List[Formula]) =
-      val (linked, other) = rest.partition(h => vs(h).exists(seen))
-      if linked.isEmpty then (seen, kept)
-      else close(seen ++ linked.flatMap(vs), kept ++ linked, other)
-    Option.when(vs(goal).nonEmpty) {
-      val (used, premises) = close(vs(goal), Nil, hyps.toList)
-      Obligation(vars.toList.filter((n, _) => used(n)), premises, goal)
+    def close(seen: Set[String], kept: Vector[Int], had: Set[Int], last: Set[String]): (Set[String], Vector[Int]) =
+      val linked = last.flatMap(mentions.getOrElse(_, Nil)).filterNot(had).toVector.sorted
+      val found = linked.flatMap(names).toSet -- seen
+      if linked.isEmpty then (seen, kept) else close(seen ++ found, kept ++ linked, had ++ linked, found)
+    val goalNames = Obligation.names(goal)
+    Option.when(goalNames.nonEmpty) {
+      val (used, premises) = close(goalNames, Vector.empty, Set.empty, goalNames)
+      Obligation(vars.toList.filter((n, _) => used(n)), premises.map(all).toList, goal)
     }
 
   /** The entry of a site reached under this goal's premises: their negation, none without a premise. */

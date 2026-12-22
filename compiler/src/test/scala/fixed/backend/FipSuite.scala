@@ -12,7 +12,7 @@ import fixed.util.DiagCode
   */
 class FipSuite extends munit.FunSuite:
 
-  /** The clones test compiles a body of 300 `let`s four times: 6 s alone, 43 s once beside other suites on CI. */
+  /** The clones test compiles a body of 300 `let`s four times: 3.5 s alone, and 43 s once on CI when it took 6. */
   override val munitTimeout = scala.concurrent.duration.Duration(120, "s")
 
   private val list = Native.listData + "data P:\n    P(a: u64, b: u64)\n\n" + Native.first

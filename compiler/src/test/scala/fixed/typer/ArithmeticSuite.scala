@@ -28,6 +28,14 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
 
   private def undeclared(effect: String, fn: String) = (DiagCode.E080, s"effect $effect is not declared by $fn")
 
+  test("Rule E3.6.d: a premise reaches a goal through a chain of `let`s, exactly"):
+    def chain(limit: Int) = diags(
+      s"fn f(x: u8) -> u8 =\n    if x < $limit:\n        let a = x + 1\n        let b = a + 1\n        let c = b + 1\n" +
+        "        c + 1\n    else: 0\n"
+    )
+    assertEquals(chain(252), Nil)
+    assertEquals(chain(253), List(undeclared("Overflow", "f")))
+
   test("Rule E3.6.b: integer arithmetic on unproved operands performs Overflow; / and % also DivideByZero"):
     assertEquals(diags("fn f(x: u64, y: u64) -> u64 = x + y\n"), List(undeclared("Overflow", "f")))
     assertEquals(diags("fn f(x: u64, y: u64) -> u64 with Overflow = x * y\n"), Nil)
