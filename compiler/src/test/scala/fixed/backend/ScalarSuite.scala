@@ -36,7 +36,7 @@ class ScalarSuite extends munit.FunSuite, EmitHarness:
       val defs = Native.definitions(ir(name, source(name, "fixed"), Mode.Default))
       val bodies = defs.collect { case (n, (_, b)) if n.startsWith(s"@\"fx_u_$in") => b }
       assert(bodies.nonEmpty, s"no function $in in $name")
-      bodies.exists(s"""call \\S+ @"fx_u_$f[#"]""".r.findFirstIn(_).nonEmpty)
+      bodies.exists(s"""call \\S+ @"fx_u_$f[!#"]""".r.findFirstIn(_).nonEmpty)
 
     assert(calls("scalar_kept", "viaReader", "pair") && calls("scalar_kept", "viaReader", "sum"))
     assert(calls("scalar_kept", "main", "viaResult") && calls("scalar_gone", "fused", "local"))

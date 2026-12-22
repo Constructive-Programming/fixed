@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.22
+**Status:** Draft v0.3.23
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.22.** Rule S4.16.h (new; `docs/plans/phase-5.1-numeric-arrays.md`, slice S7): a read or a `set` at an index already read has no test. Rule S4.16.g: a version leaves out arithmetic checks too (`spec/effects.md` Rule E3.6.e.6), and a call past the second version runs the nearest one.
 
 **Changes from v0.3.21.** Rule S4.16.f (`docs/plans/phase-5.1-numeric-arrays.md` §4.5): `Raster` has the invariant `full`, so its constructor is checked where a program calls it, and a `Raster` read makes no test that the compiler proves. Rules S4.16.e and S4.16.g hold for a grid's reads.
 
@@ -978,7 +980,7 @@ cap LittleEndian:
 
 Where the goal is proved, the read on the built-in array compiles to a load with no test. The second and third premises are true of the built-in array and unproved of a program's own type, which may break the laws of `Updating`. So the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
 
-The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. `set`, `u16Le` and `f32Le` keep their tests. The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
+The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. `u16Le` and `f32Le` keep their tests, and `set` keeps its own except under Rule S4.16.h. The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
 
 ```fixed
 fn total(a: Image) -> f64 with OutOfBounds = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))     // no test
@@ -1031,7 +1033,7 @@ fn mirrored(img: Image) -> Image with Overflow + OutOfBounds =
     Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))      // no test
 ```
 
-**Rule S4.16.g (A read proved at a call).** (The same plan, slice S5b.) A read whose index the body does not prove in range may be proved at a call (`spec/effects.md` Rule E3.6.e.5). The compiler builds a version of the callee without the tests that the call proves, and that call runs it; a proof that rests on the caller's own caller holds in the caller's version for that one. Every other call keeps the version with the tests: a call that proves nothing, a call in a cycle, a function used as a value, a call of a baseline version, which reads through a capability table, a `fip fn`. A callee has at most two such versions, one for each set of entries proved, in the order the calls are lowered; a further set runs the tested version *(author's choice)*. As in Rule S4.16.e, a proof counts only where the calls it takes for ones of the built-in array build that array, in the caller and in the callee.
+**Rule S4.16.g (A read proved at a call).** (The same plan, slice S5b.) A read whose index the body does not prove in range may be proved at a call (`spec/effects.md` Rule E3.6.e.5). The compiler builds a version of the callee without the tests that the call proves, and that call runs it; a proof that rests on the caller's own caller holds in the caller's version for that one. Every other call keeps the version with the tests: a call that proves nothing, a call in a cycle, a function used as a value, a call of a baseline version, which reads through a capability table, a `fip fn`. The same version leaves out the checks of the operations that the call proves (`spec/effects.md` Rule E3.6.e.6). A callee has at most two such versions, one for each set of entries proved, in the order the calls are lowered; a call that proves a further set runs the version that leaves out the most tests of those it proves, or the tested one *(author's choice)*. As in Rule S4.16.e, a proof counts only where the calls it takes for ones of the built-in array build that array, in the caller and in the callee.
 
 ```fixed
 fn cell(img: Image, n: u64, x: u64, y: u64) -> f64 with Overflow + OutOfBounds = img.at(y * n + x)
@@ -1039,6 +1041,8 @@ fn corner(n: u64) -> f64 with Overflow + OutOfBounds =
     let img = Updating.tabulate(n * n, f)
     if n > 0: cell(img, n, n - 1, n - 1) else: 0.0       // runs the version of `cell` without the test
 ```
+
+**Rule S4.16.h (An index already read).** (The same plan, slice S7.) On the built-in array, `a.at(i)` and `a.set(i, v)` have no bounds test where, in the same function and on every path to them, an earlier `a.at(i)` read the same value `a` at the same value `i`. That read had its own test or was proved in range; one that fails does not continue, and the size of an array value does not change. So `let c = h.at(b)` and then `h.set(b, c + 1)` test `b` once. The array that a `set` returns is another value, whose first read tests again. The row keeps `OutOfBounds`.
 
 ### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`
 

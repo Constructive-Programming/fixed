@@ -2,7 +2,7 @@ package fixed.prover
 
 /** Products of variables in range goals (`spec/effects.md` Rule E3.6.d, item 2). The prover decides linear arithmetic, so
   * each product of variables becomes one unknown integer, and what multiplication makes true of it is stated as
-  * instances of a lemma ([[order]], [[sign]]) for the products the obligation names, at most [[maxLemmas]]. Every premise
+  * instances of a lemma ([[order]], [[sign]], [[square]]) for the products the obligation names, at most [[maxLemmas]]. Every premise
   * added is true of all integers, so a proof of the result is a proof of the obligation; the search is the same linear
   * one, with the same budget. A counterexample of the result says nothing: an unknown need not be a product.
   */
@@ -101,8 +101,15 @@ object Products:
     */
   private def sign(m: Monomial): List[(String, Formula)] = m match
     case List(a, b) =>
-      List(compared(Side(Some(a), m), Side(None, Nil), b), compared(Side(Some(b), m), Side(None, Nil), a))
+      List(compared(Side(Some(a), m), Side(None, Nil), b), compared(Side(Some(b), m), Side(None, Nil), a)) ++
+        Option.when(a == b)(a -> square(a, m))
     case _ => Nil
+
+  /** For `m = a * a`: `a < 2`, or `2 * a <= m`, so that where a square fits a type, what is near `a` does too. */
+  private def square(a: String, m: Monomial): Formula = Formula.Or(
+    Formula.Cmp(CmpOp.Lt, Term.Var(a), Term.Const(2)),
+    Formula.Cmp(CmpOp.Le, Term.Mul(Term.Const(2), Term.Var(a)), Term.Var(product(m)))
+  )
 
   /** For `a * c` and `b * c` with `c >= 0`: they are ordered as `a` and `b`, `c` apart at least where those differ. */
   private def order(p: Monomial, q: Monomial): List[(String, Formula)] =

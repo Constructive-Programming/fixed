@@ -234,12 +234,17 @@ class FrameSuite extends munit.FunSuite:
       .fold(ds => fail(s"$ds"), identity)
     Frames(Consume(a)._1, a.memory)
 
+  /** `f`, or its version for what a call of it proves ([[ReadVersions]]), whose cells are the same. */
+  private def version(p: Frames, f: String): String =
+    p.fns.map(_.name).find(n => n.replaceFirst("![0-9,]+", "") == f && n != f).getOrElse(f)
+
   /** Whether `f` places anything on a frame: a constructor, or a call of a `#frame` clone. */
-  private def places(p: Frames, f: String): Boolean =
+  private def places(p: Frames, name: String): Boolean =
+    val f = version(p, name)
     p.bumped.getOrElse(f, Set.empty).nonEmpty ||
-      p.fns.find(_.name == f).exists(g =>
-        Core.lets(g.body).exists { case (_, Rhs.Call(c, _, false)) => c.endsWith(Frames.suffix); case _ => false }
-      )
+    p.fns.find(_.name == f).exists(g =>
+      Core.lets(g.body).exists { case (_, Rhs.Call(c, _, false)) => c.endsWith(Frames.suffix); case _ => false }
+    )
 
   List(Mode.Default, Mode.NoSpecialise).foreach { mode =>
     test(s"values that leave their scope are not placed on its frame ($mode)"):
@@ -257,11 +262,14 @@ class FrameSuite extends munit.FunSuite:
     test(s"temporaries that stay in their scope are placed on its frame ($mode)"):
       assert(places(placed("frame_escapes", mode), "main"))
       val more = placed("frame_more", mode)
-      List("local", "spin", "main").foreach(f => assert(places(more, f) && more.scoped(f), f))
-      assertEquals(more.bumped.get("make#frame").map(_.size), Some(1))
+      List("local", "spin", "main").foreach(f => assert(places(more, f) && more.scoped(version(more, f)), f))
+      assertEquals(more.bumped.get(version(more, "make#frame")).map(_.size), Some(1))
       val imm = placed("frame_imm", mode)
-      assert(imm.scoped("extract") && imm.bumped.get("mkBig#frame").exists(_.nonEmpty), imm.bumped)
-      assert(!more.scoped("make#frame"))
+      assert(
+        imm.scoped(version(imm, "extract")) && imm.bumped.get(version(imm, "mkBig#frame")).exists(_.nonEmpty),
+        imm.bumped
+      )
+      assert(!more.scoped(version(more, "make#frame")))
   }
 
   /** A cell a function only reads goes on its frame; the same cell with a hole (`Rhs.Hole`,
@@ -310,12 +318,13 @@ class FrameSuite extends munit.FunSuite:
   test("the memory report gives where the code places each allocation, and the calls of #frame clones"):
     val more = unit(Path.of("compiler", "src", "test", "fixed", "modes", "frame_more.fixed"))
     val a = Backend.analyse(more, scalar = false).fold(ds => fail(s"$ds"), identity)
-    val report = MemoryReport.text(more, a)
+    val report = MemoryReport.text(more, a).replaceAll("![0-9,]+", "")
     assert(report.contains("placed: Frame(local)"), report)
     assert(report.contains("placed: Heap; in the caller's frame through `make#frame`"), report)
     assert(report.contains("call: make#frame"), report)
     val bare = unit(Path.of("compiler", "src", "test", "fixed", "modes", "frame_bare.fixed"))
     val bareReport = MemoryReport.text(bare, Backend.analyse(bare, scalar = false).fold(ds => fail(s"$ds"), identity))
+      .replaceAll("![0-9,]+", "")
     assert(bareReport.contains("placed: Frame(local), no count word"), bareReport)
     assert(bareReport.contains("in the caller's frame through `make#frame`, no count word"), bareReport)
     assert(!MemoryReport.text(more, a, frames = false).contains("placed: Frame("))

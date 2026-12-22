@@ -97,7 +97,7 @@ private[backend] trait Methods:
             /** `isNaN` is `x != x` unordered (`fcmp une`, `spec/stdlib.md` Rule S4.9.f). */
             def unary(r: Atom) = symbols(member).name match
               case "isNaN" => Rhs.Prim(PrimOp.Ne, List(r, r))
-              case _       => Rhs.Prim(checked(PrimOp.Neg, m, List(r)), List(r))
+              case _       => Rhs.Prim(checked(PrimOp.Neg, m, List(r), sc), List(r))
             expr(m.receiver, sc)(r => bind(unary(r), m, sc)(k))
           case (c @ ("Float" | "ToFloat"), name, Nil)
               if Scalars.scalar(recvType).isDefined && Tables.scalarUnary(c, name, position(m.span)).isDefined =>
@@ -106,7 +106,7 @@ private[backend] trait Methods:
           case (c, name, List(arg)) if Scalars.scalar(recvType).isDefined && Tables.scalarBinary.contains((c, name)) =>
             val op = Tables.scalarBinary((c, name))
             expr(m.receiver, sc)(r =>
-              expr(arg, sc)(a => bind(Rhs.Prim(checked(op, m, List(r, a)), List(r, a)), m, sc)(k))
+              expr(arg, sc)(a => bind(Rhs.Prim(checked(op, m, List(r, a), sc), List(r, a)), m, sc)(k))
             )
           case ("Folding", "fold", List(_, _)) if listLike =>
             generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(foldLeft(_, _, _, m.span))(k)
@@ -460,8 +460,8 @@ private[backend] trait Methods:
                 expr(args.head, sc)(n =>
                   ctype(result, s.span) match
                     case CType.Int(64, true) => bind(Rhs.Move(n), s, sc)(k)
-                    case _: CType.Int        => bind(Rhs.Prim(checked(PrimOp.Convert, s, List(n)), List(n)), s, sc)(k)
-                    case _: CType.Float      => bind(Rhs.Prim(PrimOp.Convert, List(n)), s, sc)(k)
+                    case _: CType.Int   => bind(Rhs.Prim(checked(PrimOp.Convert, s, List(n), sc), List(n)), s, sc)(k)
+                    case _: CType.Float => bind(Rhs.Prim(PrimOp.Convert, List(n)), s, sc)(k)
                     case _ => tableCall(TableCall(result, symbols.prelude("Numeric"), "fromI64", List(n)), s, sc)(k)
                 )
               case _ => noStatic(s, k))

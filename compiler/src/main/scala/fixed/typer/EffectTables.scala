@@ -124,5 +124,5 @@ object EffectTables:
       val result = tb.returned.map(r => s"  result: ${r.shown("result")}")
       val reads = tb.reads.map(r => s"    ${at(r.at)}: ${Obligation.show(r.ob)}")
       val size = tb.sizes.map((m, r) => s"  ${m.stripSuffix("()")}: ${r.shown(s"result.$m")}")
-      s"fn ${s.symbols(fn).name}" :: effects ++ result ++ (if reads.isEmpty then Nil else "  reads:" :: reads) ++ size
+      s"fn ${s.symbols(fn).name}" :: effects ++ result ++ (if reads.isEmpty then Nil else "  tests:" :: reads) ++ size
     }.mkString("\n")

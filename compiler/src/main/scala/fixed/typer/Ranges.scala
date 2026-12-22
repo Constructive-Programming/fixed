@@ -58,6 +58,7 @@ object Ranges:
           if constant(s, t) then folded(s, t, unsolved = false)
           else
             val (overflow, zero, left) = decide(s, t, vt, None)
+            if !ctx.erased then s.types.recordRead(t, left.toMap.get("Overflow").flatMap(unneeded(s, t, vt, _)))
             left.foldLeft(kept(s, t, resolved, Resolution.Arith(!overflow, div && !zero))) { case (si, (e, ob)) =>
               effect(si, e).fold(si)(b => EffectTables.enter(si, t.span, b.sym, List(ob)))
             }
@@ -635,10 +636,35 @@ object Ranges:
   private def decide(s: TyperState, t: Tree, vt: VarType, assumed: Option[Int])(using
       ctx: Context
   ): (Boolean, Boolean, List[(String, Obligation)]) =
-    import Trees.BinOperator.*
     val g = RangeGoal(s, ctx, assumed.map(_ -> vt), t.span)
+    val (overflow, zero) = goals(g, t, vt)
+    g.assumeFacts()
+    val (o, z) = (overflow.map(g.left(_, "Overflow")), zero.map(g.left(_, "DivideByZero")))
+    (
+      o.contains(None),
+      z.contains(None),
+      List("Overflow" -> o.flatten, "DivideByZero" -> z.flatten).collect {
+        case (e, Some(ob)) => e -> ob
+      }
+    )
+
+  /** What the prover finds of the `Overflow` goal of `+`, `-` or `*` `t`, left as `plain` by [[decide]], with the
+    * premises of a read ([[read]]): a proof removes the check and not the effect (Rule E3.6.e.6). The prelude's
+    * operations keep their checks.
+    */
+  private def unneeded(s: TyperState, t: Tree, vt: VarType, plain: Obligation)(using ctx: Context): Option[ReadGoal] =
+    import Trees.BinOperator.*
+    t match
+      case Trees.BinOp(Add | Sub | Mul, _, _, _) if !s.inPrelude =>
+        val g = RangeGoal(s, ctx, None, t.span, arrays = true, branches = true)
+        goals(g, t, vt)._1.map(g.fits(_, plain))
+      case _ => None
+
+  /** The range goals of `t` at type `vt` in `g`: the one of `Overflow` and the one of `DivideByZero`. */
+  private def goals(g: RangeGoal, t: Tree, vt: VarType)(using ctx: Context): (Option[Formula], Option[Formula]) =
+    import Trees.BinOperator.*
     def inRange(v: Term) = g.inRange(v, vt)
-    val (overflow, zero) = t match
+    t match
       case Trees.BinOp(op, a, b, _) =>
         val (x, y) = (g.term(a, ctx.local), g.term(b, ctx.local))
         val both = x.zip(y)
@@ -664,15 +690,6 @@ object Ranges:
           None
         )
       case _ => (None, None)
-    g.assumeFacts()
-    val (o, z) = (overflow.map(g.left(_, "Overflow")), zero.map(g.left(_, "DivideByZero")))
-    (
-      o.contains(None),
-      z.contains(None),
-      List("Overflow" -> o.flatten, "DivideByZero" -> z.flatten).collect {
-        case (e, Some(ob)) => e -> ob
-      }
-    )
 
   /** Whether the path at `at`, with the conditions and facts `ctx` holds, is excluded by the
     * facts-lane props `accepted` allows (`spec/properties.md` Rules P7.8, P9.2). Used by the

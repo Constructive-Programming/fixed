@@ -1,0 +1,51 @@
+package fixed.backend
+
+import java.nio.file.{Files, Path}
+
+/** Checks the compiler leaves out, by proof (`spec/effects.md` Rule E3.6.e.6) or because an earlier one passed
+  * (`spec/stdlib.md` Rule S4.16.h), in `modes/overflow_proved`, and what it tells LLVM of loops ([[LoopHints]]).
+  */
+class ChecksSuite extends munit.FunSuite, EmitHarness:
+
+  private def code(path: String): Map[String, String] =
+    val text = ir(
+      Path.of(path).getFileName.toString,
+      Files.readString(Path.of("compiler/src/test/fixed/modes", path)),
+      Mode.Default
+    )
+    text.split("\n(?=define )").tail.map(f => f.dropWhile(_ != '"').drop(6).takeWhile(_ != '"') -> f).toMap
+
+  private lazy val fns = code("overflow_proved.fixed")
+
+  private def count(f: String, what: String): Int =
+    what.r.findAllIn(fns.getOrElse(f, fail(s"no $f in ${fns.keys}"))).size
+
+  test("Rule E3.6.e.6: an operation proved at a call has no check in that call's version, one of a loop keeps it"):
+    List("near!0,1", "small!0,1", "far!0,1").foreach(f => assertEquals(count(f, "with.overflow"), 0, f))
+    assertEquals(count("far!1", "with.overflow"), 1, "`wide` proves the sum's operand, not the sum")
+    assertEquals(count("loops", "with.overflow"), 1, "`n - 1` is proved, `a + a` is not")
+    assert(!fns.keys.exists(_.startsWith("loops!")), fns.keys)
+
+  test("Rule S4.16.h: an index read once is tested once, in the same array only"):
+    val bump = "bump[Array of u64]"
+    assertEquals(List("at", "get", "own", "set").map(f => count(bump, s"call [^@]*@fx_array_$f")), List(1, 1, 1, 0))
+    assertEquals(
+      List("at", "get", "own", "set").map(f => count(s"$bump!0,1", s"call [^@]*@fx_array_$f")),
+      List(0, 2, 1, 0)
+    )
+    fns.filter((n, _) => n.startsWith("other[") || n.startsWith("apart[")).foreach((n, f) =>
+      assert(f.contains("@fx_array_set_64") && !f.contains("@fx_array_own"), n)
+    )
+
+  test("a loop over a small constant range is unrolled, a longer or an unknown one is not"):
+    val upto = "use std.io.Console\n\nfn upto(n: u64) -> List of u64 =\n" +
+      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "fn sum(n: u64, k: u64) -> u64 = upto(BOUND).fold(k, (a, x) -> a.wrappingMul(x))\n\n" +
+      "fn main() -> () with Console = Console.printLine(sum(4.saturatingAdd(1), 1).show())\n"
+    val hinted = (bound: String) =>
+      "!llvm\\.loop !(\\d+)".r.findAllIn(ir(s"unroll_$bound", upto.replace("BOUND", bound), Mode.Default)).toList
+    assertEquals(List("5", "8", "9", "n").map(hinted(_).size), List(1, 1, 0, 0))
+
+  test("the loop that fills a new array is told that no other name reaches it"):
+    val fills = fns.filter((n, _) => n.contains(".tabulateLoop"))
+    assert(fills.nonEmpty && fills.values.forall(_.linesIterator.next().contains("(ptr noalias %a")), fills.keys)

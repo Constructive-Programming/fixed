@@ -1,0 +1,52 @@
+// Rule E3.6.e.6: arithmetic proved in range by more than its row reads has no check (near, square, small), and near
+// misses keep theirs and overflow (far, wide, loops). Rule S4.16.h: the second read and the write at an index already
+// tested have no test (bump), those at another index or of another array keep it (other, apart).
+use std.io.Console
+
+type Counts = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
+    if x + d < 2: 0
+    else if x + d - 2 >= n: n - 1
+    else: x + d - 2
+
+fn square(n: u64) -> u64 with Overflow + OutOfBounds =
+    let b = Updating.tabulate(n * n, (i) -> i)
+    if n > 1: near(n - 1, 4, n) + b.at(0) else: 0
+
+fn small(n: u64) -> u64 with Overflow = n * 3 + 1
+
+fn far(n: u64) -> u64 with Overflow = n * 3 + 2
+
+fn wide(x: u64) -> u64 with Overflow = if x <= 6148914691236517205: far(x) else: 0
+
+fn loops(n: u64, a: u64) -> u64 with Overflow + Diverge = if n == 0: a else: loops(n - 1, a + a)
+
+fn zeros() -> Counts = Updating.tabulate(4, (_i) -> 0)
+
+fn bump(h: Counts, i: u64) -> Counts with Overflow + OutOfBounds =
+    let c = h.at(i)
+    h.set(i, c + h.at(i) + 1)
+
+fn other(h: Counts, i: u64) -> Counts with Overflow + OutOfBounds =
+    let c = h.at(i)
+    h.set(i + 1, c)
+
+fn apart(h: Counts, g: Counts, i: u64) -> Counts with OutOfBounds =
+    let c = h.at(i)
+    g.set(i, c)
+
+fn tried(which: u64, n: u64) -> u64 with Diverge =
+    handle (if which == 0: far(n) else: if which == 1: wide(n) else: loops(n, 1)):
+        Overflow.overflow() => 777
+        return(v) => v
+
+fn bounded(which: u64, i: u64) -> u64 with Overflow =
+    let short = Updating.tabulate(2, (k) -> k)
+    handle (if which == 0: bump(bump(zeros(), i), i).at(i) else: if which == 1: other(zeros(), i).at(i) else: apart(zeros(), short, i).at(i)):
+        OutOfBounds.outOfBounds() => 888
+        return(v) => v
+
+fn main() -> () with Console + Overflow + OutOfBounds + Diverge =
+    Console.printLine([square(5), small(7), tried(0, 7), tried(0, 6148914691236517205), tried(1, 6148914691236517205), tried(1, 5), tried(2, 63), tried(2, 64)].fold("", (s, v) -> s.concat(v.show()).concat(" ")))
+    Console.printLine([bounded(0, 3), bounded(0, 4), bounded(1, 2), bounded(1, 3), bounded(2, 1), bounded(2, 2)].fold("", (s, v) -> s.concat(v.show()).concat(" ")))

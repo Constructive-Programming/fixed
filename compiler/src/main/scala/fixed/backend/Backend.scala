@@ -243,7 +243,7 @@ object Backend:
       checking: Boolean = false
   ): Either[List[Diagnostic], Analysed] = Deep.run {
     Specialise(unit, budget, fusion, scalar, roots, checking, selections).map { s =>
-      val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains, steps, Some(s.lower)))
+      val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains, steps, Some(s.lower)).map(Retests(_)))
       val render = (t: fixed.core.Type) => unit.symbols.render(t)
       val (demands, table, byKey) = Demands.analyse(lower, fns, render)
       val typeClones = lower.typeClones.toMap

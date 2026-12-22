@@ -63,7 +63,11 @@ final class EmitLLVM(
     */
   private val jumps = mutable.ListBuffer.empty[(Label, List[String])]
 
+  /** The loops LLVM unrolls ([[LoopHints.short]]). */
+  private val short = mutable.Map.empty[String, Int]
+
   def program(fns: List[Fn]): String =
+    short ++= LoopHints.short(fns)
     entries ++= Core.indirectEntries(fns)
     signatures ++= fns.map(f => f.name -> f)
     val bodies = fns.map(f => emitting.withValue(f.name)(function(f))).mkString("\n")
@@ -78,7 +82,7 @@ final class EmitLLVM(
           s"@fx_diag_fn_count = global i64 ${diagEntries.size}\n"
     val globals = strings.map((s, name) => stringGlobal(name, s)).mkString + statics.values.mkString
     val decls = (EmitLLVM.always ++ declared.values).mkString("\n")
-    s"${InstanceIds.lines(failureKeys)}${EmitLLVM.types}$globals\n$decls\n\n$bodies"
+    s"${InstanceIds.lines(failureKeys)}${EmitLLVM.types}$globals\n$decls\n\n$bodies${LoopHints.nodes(short.values)}"
 
   /** Emit `fn`. When it is an indirect entry ([[Core.indirectEntries]]), a closure's code or a table entry, every parameter
     * after the closure or table, and the result, is an `i64` slot (Rule CM3.3(3)), so it narrows
@@ -106,9 +110,10 @@ final class EmitLLVM(
       reset()
       line(s"  ret ${if slots then slotted(ret, fn.ret, "ret") else s"$retType $ret"}")
     val renamed = if jumps.isEmpty then "" else ".in"
-    val params = fn.params.map(p =>
-      if inSlot(p) then s"i64 %${p.name}.s" else s"${EmitLLVM.llType(p.ctype)} %${p.name}$renamed"
-    )
+    val params = fn.params.zipWithIndex.map { (p, i) =>
+      val alone = if i == 0 && LoopHints.fresh(fn) then " noalias" else ""
+      if inSlot(p) then s"i64 %${p.name}.s" else s"${EmitLLVM.llType(p.ctype)}$alone %${p.name}$renamed"
+    }
     val phis = fn.params.zipWithIndex.map { (p, i) =>
       val from = jumps.map((l, as) => s"[ ${as(i)}, %${l.name} ]").mkString(", ")
       s"  %${p.name} = phi ${EmitLLVM.llType(p.ctype)} [ %${p.name}.in, %entry ], $from\n"
@@ -135,7 +140,7 @@ final class EmitLLVM(
           if y == x && tail.exists(fn => fn.name == f && fn.params.map(_.ctype) == args.map(_.tpe)) =>
         jumps += label -> args.map(a => zeroIfUnit(operand(a), a.tpe))
         reset()
-        line("  br label %loop")
+        line(s"  br label %loop${LoopHints.named(short.get(f))}")
         ("", None)
 
       /** Where every branch of `r` jumped back to `loop`, `body` is `Ret(x)` (`tail` holds only then). */

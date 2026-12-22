@@ -193,7 +193,10 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     aborts("arith_escaped", escaped, "3\n0\n-1\n3\n255\n", overflow("total([1]) + 255"))
     val proved = header + "fn dec(n: u64) -> u64 = if n == 0: 0 else: n - 1\n\n" +
       "fn main() -> () with Console = Console.printLine(dec(5).show())\n"
-    val unproved = proved.replace("n - 1", "n - 2").replace("-> u64 =", "-> u64 with Overflow =")
+    val unproved = proved.replace(
+      "n - 1",
+      "n - 2"
+    ).replace("dec(5)", "dec(5.saturatingSub(4))").replace("-> u64 =", "-> u64 with Overflow =")
       .replace("with Console =", "with Console + Overflow =")
     modes.foreach { m =>
       assert(!ir("arith_proved", proved, m).contains("with.overflow"), m)
@@ -209,6 +212,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       "fn triple(n: u64 is between(0, 1000)) -> u64 = n * 3\n\n" +
       "fn main() -> () with Console = Console.printLine(triple(7).show())\n"
     val unrefined = refined.replace("n: u64 is between(0, 1000)) -> u64 =", "n: u64) -> u64 with Overflow =")
+      .replace("triple(7)", "triple(7.saturatingAdd(0))")
       .replace("with Console =", "with Console + Overflow =")
     modes.foreach { m =>
       assert(!ir("refined_triple", refined, m).contains("with.overflow"), m)
@@ -238,8 +242,9 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     val _ = check("fusion_proof", src, "45\n127\n3\n3\n")
     modes.foreach { m =>
       val fns = ir("fusion_proof", src, m).split("\ndefine ").map(f => f.takeWhile(_ != '(') -> f).toMap
-      val fusing = (f: String) => fns.find(_._1.endsWith(s"@\"fx_u_$f\"")).exists(_._2.contains("@\"fx_u_fused."))
-      assert(List("unproved", "checkedLet").forall(f => fns.exists(_._1.endsWith(s"@\"fx_u_$f\""))), m)
+      def named(f: String) = fns.find(_._1.matches(s"(?s).*@\"fx_u_$f(![0-9,]+)?\""))
+      val fusing = (f: String) => named(f).exists(_._2.contains("@\"fx_u_fused."))
+      assert(List("unproved", "checkedLet").forall(named(_).isDefined), m)
       assert(fusing("proved") && !fusing("unproved") && fusing("provedLet") && !fusing("checkedLet"), m)
     }
 

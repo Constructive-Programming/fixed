@@ -331,8 +331,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * build, like `fixed ship --stats`, keeps them external, and an out-of-line copy of each.
     */
   test("a function called once is internal, and absent from the plain executable once inlined"):
-    val src = header + "fn once(n: u64) -> u64 with Overflow =\n    n * 3 + 1\n\n" +
-      "fn main() -> () with Console + Overflow =\n    Console.printLine(once(4).show())\n"
+    val src = header + "fn once(n: u64) -> u64 =\n    n.wrappingMul(3).wrappingAdd(1)\n\n" +
+      "fn main() -> () with Console =\n    Console.printLine(once(4).show())\n"
     val _ = check("once", src, "13\n", in = List(Mode.Default))
     val text = ir("once", src, Mode.Default)
     assert(text.contains("\ndefine internal i64 @\"fx_u_once\"(") && text.contains("\ndefine i8 @\"fx_u_main\"("), text)

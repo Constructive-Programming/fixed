@@ -7,14 +7,14 @@ import fixed.core.Type
 import fixed.prover.{Formula, Obligation}
 import fixed.typer.{ReadEntry, ReadGoal, ReadTables}
 
-/** Versions of a function without the bounds tests its caller proved (`spec/stdlib.md` Rule S4.16.g). The entries of
+/** Versions of a function without the tests its caller proved (`spec/stdlib.md` Rule S4.16.g). The entries of
   * the callee's table ([[ReadTables]]) that hold at a call are `granted` to the callee, lowered under a name of its own.
   * A call that grants nothing, a function value, a recursive call and a baseline version keep every test.
   */
 private[backend] trait ReadVersions:
   this: Lower =>
 
-  /** ponytail: calls past these many different grants of one callee take the tested version. */
+  /** ponytail: calls past these many different grants of one callee take a version with more tests. */
   private val maxVersions = 2
 
   /** The entries granted to the function being lowered. */
@@ -34,8 +34,8 @@ private[backend] trait ReadVersions:
   /** Whether `t` is the prelude's `Raster`, whose `tabulate`, `set` and `at` keep the laws of `Grid`. */
   protected def isRaster(t: Type): Boolean = dataOf(t).exists((d, _) => symbols.prelude.get("Raster").contains(d))
 
-  /** Whether read `m` needs no test (Rule S4.16.e): proved in its own body or at the call this version is for. */
-  protected def inRange(m: Trees.MethodCall, sc: Scope): Boolean =
+  /** Whether read or operation `m` is proved in its body or at this version's call (Rules S4.16.e, E3.6.e.6). */
+  protected def inRange(m: Tree, sc: Scope): Boolean =
     unit.typing.flatMap(_.types.readOf(m)).exists(holds(_, m, ReadTables.own, sc))
 
   /** `body` lowered for `Raster.at`, written `fn`: with both coordinates `proved` (Rule S4.16.f), its `if` is [[taken]]. */
@@ -57,14 +57,19 @@ private[backend] trait ReadVersions:
       else entries.zip(goals).zipWithIndex.collect { case ((e, g), i) if holds(g, t, i, sc) => e -> i }
     }
 
-  /** `callee`'s version for the entries `of`, and those; itself and none where `of` is empty or it has enough versions. */
+  /** `callee`'s version for the entries `of`, and those; where it has enough versions, the one for the most of them, and
+    * itself where there is none.
+    */
   protected def versionFor(callee: String, of: List[(ReadEntry, Int)]): (String, List[ReadEntry]) =
-    val (entries, key) = of.unzip
     val made = versions.getOrElse(callee, Nil)
-    if key.isEmpty || !made.contains(key) && made.sizeIs >= maxVersions then (callee, Nil)
+    val all = of.map(_._2)
+    val key =
+      if made.contains(all) || made.sizeIs < maxVersions then all
+      else made.filter(_.forall(all.contains)).maxByOption(_.size).getOrElse(Nil)
+    if key.isEmpty then (callee, Nil)
     else
       if !made.contains(key) then versions(callee) = key :: made
-      (key.mkString(s"$callee!", ",", ""), entries)
+      (key.mkString(s"$callee!", ",", ""), of.collect { case (e, i) if key.contains(i) => e })
 
 private[backend] object ReadVersions:
   private val made = """![0-9,]+$""".r

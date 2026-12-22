@@ -144,7 +144,8 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val s = unit.typing.get
     val tables = s.tables.collect { case (f, t) if s.symbols(f).span.file.isEmpty => s.symbols(f).name -> t }
     val reads = tables.view.mapValues(_.reads.size).toMap.filter(_._2 > 0)
-    assertEquals(reads, Map("cell" -> 1, "past" -> 1, "on" -> 1, "loop" -> 1), "`first` and `corner` prove theirs")
+    val left = Map("cell" -> 3, "ramp" -> 1, "corner" -> 3, "past" -> 4, "on" -> 1, "loop" -> 1)
+    assertEquals(reads, left, "`first` proves its three; the sum of `loop`, which calls itself, has none")
     assert(tables("ramp").sizes.nonEmpty, "the size of what `ramp` returns")
 
   test("Rule E3.6.e.5: a grid's read is an entry over its two sides, and the table states the sides of a result"):
@@ -256,7 +257,11 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
       fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString("t.fixed", code))).goals.map(_._2)
     def proved(rs: List[fixed.prover.Result]) = rs.count { case _: fixed.prover.Result.Proved => true; case _ => false }
     val (without, withCall) = (goals(triple), goals(triple + "fn fifteen() -> u64 = triple(5)\n"))
-    assertEquals((withCall.size - without.size, proved(withCall) - proved(without)), (1, 1))
+    assertEquals(
+      (withCall.size - without.size, proved(withCall) - proved(without)),
+      (2, 2),
+      "one for the effect, one for the check"
+    )
 
   test("a removal can make a declared effect unused (W081), in the last round only"):
     val code = triple + "fn fifteen() -> u64 with Overflow = triple(5)\n"

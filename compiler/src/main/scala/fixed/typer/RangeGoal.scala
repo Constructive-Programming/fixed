@@ -330,6 +330,14 @@ final private[typer] class RangeGoal(
       ReadGoal(if known then left(goal, reading) else unasked(goal), relied.toList)
     }
 
+  /** What the prover finds of `goal`, that an operation fits its type, which was not proved as `plain`: it is asked again
+    * only where a premise is new.
+    */
+  def fits(goal: Formula, plain: Obligation): ReadGoal =
+    assumeFacts()
+    positions()
+    ReadGoal(if entry(goal).contains(plain) then Some(plain) else left(goal, reading), relied.toList)
+
   /** Whether the size `n` is a constant or one of `premises` speaks of it. */
   private def spoken(n: Term, premises: List[Formula]): Boolean =
     val vs = Obligation.names(Formula.Cmp(CmpOp.Eq, n, zeroC))

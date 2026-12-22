@@ -59,6 +59,7 @@ object RuntimeCalls:
         "fx_suppressed_is" -> takes("`payload` of a suppressed failure"),
         "fx_suppressed_payload" -> takes("`payload` of a suppressed failure"),
         "fx_array_new" -> builds("array", "`tabulate`"),
+        "fx_array_own" -> Call(fresh = true, consumes = true, "array", "`set`"),
         "fx_array_len" -> neither,
         "fx_array_u16le" -> neither,
         "fx_array_f32le" -> neither

@@ -1371,7 +1371,7 @@ static bool fx_array_out(fx_array *a, int64_t i, int64_t effect, fx_string *at) 
 }
 
 /* `a` held alone, for a write: itself where its count is 1, else a copy, the caller's share of `a` released. */
-static fx_array *fx_array_own(fx_array *a, int64_t width) {
+fx_array *fx_array_own(fx_array *a, int64_t width) {
     if (a->h.rc == 1) {
         STAT(n_test_pass++);
         return a;

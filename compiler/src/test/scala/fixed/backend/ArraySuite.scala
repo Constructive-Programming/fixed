@@ -50,7 +50,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
   test("Rule S4.16.e: a position in rows, and the quotient and remainder of one"):
     assertEquals(reads("array_products"), (7, 6))
 
-  /** `cell`, `last`, `down`, `even`, `mirror` and `pick` have a version each for the calls that prove their reads, `pair` two for
+  /** `cell`, `last`, `down`, `even`, `mirror` and `pick` have versions for the calls that prove their reads or sums, `pair` two for
     * its three calls that prove some; the others run the versions with every test.
     */
   test("Rule S4.16.g: a read proved at a call has no test in the version that call runs"):
@@ -66,17 +66,23 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     assertEquals(
       versions.toList.filter(_._2.nonEmpty).sorted,
       List(
-        "cell" -> "!0",
+        "cell" -> "!0,1,2",
+        "cell" -> "!1,2",
         "down" -> "!0,1",
         "even" -> "!0",
         "last" -> "!0",
         "mirror" -> "!0",
+        "mirror" -> "!0,1",
         "pair" -> "!0",
         "pair" -> "!0,1",
         "pick" -> "!0"
       )
     )
-    assert(List("cell", "last", "down", "even", "pick", "pair").forall(f => versions(f -> "")), "tested")
+    assertEquals(
+      List("cell", "last", "down", "even", "pick", "pair").filterNot(f => versions(f -> "")),
+      List("cell"),
+      "tested"
+    )
 
   test("Rule S4.16.g: the kernels' reads in the neighbourhood of a pixel have no test"):
     def tested(name: String) =

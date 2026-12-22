@@ -33,6 +33,12 @@ class ProductsSuite extends munit.FunSuite:
     val signed = List(lt(Term.Const(-1), a), lt(Term.Const(-1), b), lt(a, n), lt(b, n))
     assert(proved(of(VarType.I64)(signed*)(lt(at, square))))
 
+  test("where a square fits its type, twice its root does, and a coordinate and a small step"):
+    val most = Term.Const((BigInt(1) << 64) - 1)
+    val fits = Cmp(CmpOp.Le, square, most)
+    assert(proved(of(VarType.U64)(fits, lt(a, n))(Cmp(CmpOp.Le, Term.Add(a, n), most))))
+    assert(!proved(of(VarType.U64)(fits, lt(a, n))(lt(Term.Add(a, Term.Mul(Term.Const(3), n)), square))))
+
   test("near misses stay open"):
     assert(!proved(of(VarType.U64)(lt(a, n), Cmp(CmpOp.Le, b, n))(lt(at, square))))
     assert(!proved(of(VarType.U64)(Cmp(CmpOp.Le, a, n), lt(b, n))(lt(at, square))))

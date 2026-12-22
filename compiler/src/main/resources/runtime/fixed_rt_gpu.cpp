@@ -926,7 +926,7 @@ static bool array_out(fx_array *a, i64 i, i64 effect, fx_string *at) {
     return true;
 }
 
-static fx_array *array_own(fx_array *a, i64 width) {
+extern "C" fx_array *fx_array_own(fx_array *a, i64 width) {
     if (a->h.rc == 1) return a;
     fx_array *c = fx_array_new(a->len, width);
     fx_copy(c->bytes, a->bytes, a->len * width);
@@ -963,7 +963,7 @@ extern "C" fx_array *fx_array_set_8(fx_array *a, i64 i, u8 v, i64 effect, fx_str
         fx_drop(&a->h);
         return 0;
     }
-    a = array_own(a, (i64)sizeof(u8));
+    a = fx_array_own(a, (i64)sizeof(u8));
     ((u8 *)a->bytes)[i] = v;
     return a;
 }
@@ -978,7 +978,7 @@ extern "C" fx_array *fx_array_set_16(fx_array *a, i64 i, u16 v, i64 effect, fx_s
         fx_drop(&a->h);
         return 0;
     }
-    a = array_own(a, (i64)sizeof(u16));
+    a = fx_array_own(a, (i64)sizeof(u16));
     ((u16 *)a->bytes)[i] = v;
     return a;
 }
@@ -993,7 +993,7 @@ extern "C" fx_array *fx_array_set_32(fx_array *a, i64 i, u32 v, i64 effect, fx_s
         fx_drop(&a->h);
         return 0;
     }
-    a = array_own(a, (i64)sizeof(u32));
+    a = fx_array_own(a, (i64)sizeof(u32));
     ((u32 *)a->bytes)[i] = v;
     return a;
 }
@@ -1008,7 +1008,7 @@ extern "C" fx_array *fx_array_set_64(fx_array *a, i64 i, u64 v, i64 effect, fx_s
         fx_drop(&a->h);
         return 0;
     }
-    a = array_own(a, (i64)sizeof(u64));
+    a = fx_array_own(a, (i64)sizeof(u64));
     ((u64 *)a->bytes)[i] = v;
     return a;
 }
@@ -1023,7 +1023,7 @@ extern "C" fx_array *fx_array_set_f32(fx_array *a, i64 i, float v, i64 effect, f
         fx_drop(&a->h);
         return 0;
     }
-    a = array_own(a, (i64)sizeof(float));
+    a = fx_array_own(a, (i64)sizeof(float));
     ((float *)a->bytes)[i] = v;
     return a;
 }
@@ -1038,7 +1038,7 @@ extern "C" fx_array *fx_array_set_f64(fx_array *a, i64 i, double v, i64 effect, 
         fx_drop(&a->h);
         return 0;
     }
-    a = array_own(a, (i64)sizeof(double));
+    a = fx_array_own(a, (i64)sizeof(double));
     ((double *)a->bytes)[i] = v;
     return a;
 }
@@ -1059,7 +1059,7 @@ extern "C" fx_array *fx_array_set_slot(fx_array *a, i64 i, u64 v, i64 effect, fx
         fx_drop(&a->h);
         return 0;
     }
-    a = array_own(a, width);
+    a = fx_array_own(a, width);
     fx_array_put_slot(a, i, v, width);
     return a;
 }

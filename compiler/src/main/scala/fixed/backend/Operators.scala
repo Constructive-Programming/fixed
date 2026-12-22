@@ -42,7 +42,7 @@ private[backend] trait Operators:
             case (_, CType.Boxed | _: CType.Imm) => unsupported(b.span, s"`${op.symbol}` on data values", k)
             case _                               =>
               ownOp(b, List(l, r), sc)(k).getOrElse(
-                bind(Rhs.Prim(checked(PrimOp.of(op), b, List(l, r)), List(l, r)), b, sc)(k)
+                bind(Rhs.Prim(checked(PrimOp.of(op), b, List(l, r), sc), List(l, r)), b, sc)(k)
               )
         }
 
@@ -117,5 +117,5 @@ private[backend] trait Operators:
       if a.tpe.slot || dataOf(typeOf(u.operand, sc)).isDefined then
         val (cap, member) = if op == PrimOp.Neg then ("Numeric", "negate") else ("Boolean", "not")
         tableCall(TableCall(typeOf(u.operand, sc), symbols.prelude(cap), member, List(a)), u, sc)(k)
-      else bind(Rhs.Prim(checked(op, u, List(a)), List(a)), u, sc)(k)
+      else bind(Rhs.Prim(checked(op, u, List(a), sc), List(a)), u, sc)(k)
     )

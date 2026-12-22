@@ -170,7 +170,7 @@ class MemorySuite extends munit.FunSuite:
     val code = "use std.io.Console\n\n" + boxes +
       "fn swap(b: Box3) -> Box3 =\n    match b:\n        Box3.Box3(x, y, z) => Box3.Box3(y, x, z)\n\n" +
       "fn viaReuse(i: u64) -> Box3 with Overflow =\n    let t = Box3.Box3(i, i + 1, i)\n    swap(t)\n\n"
-    val a = analysed(code, "sum(viaReuse(1))")
+    val a = analysed(code, "sum(viaReuse(1.saturatingAdd(0)))")
 
     /** `swap` builds its result in its parameter's cell, and `viaReuse` returns that result: the
       * memory of `t` outlives `viaReuse`, so `t` is Dest(result). */

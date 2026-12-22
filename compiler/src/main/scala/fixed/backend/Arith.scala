@@ -20,13 +20,13 @@ private[backend] trait Arith:
     val (line, column) = file.lineColumn(span.start)
     s"${file.path}:$line:$column"
 
-  /** `op` on `args` at `tree` with the checks the typer left; none recorded (a member called by
-    * name): every check. */
-  private[backend] def checked(op: PrimOp, tree: Tree, args: List[Atom]): PrimOp =
+  /** `op` on `args` at `tree` in `sc` with the checks the typer left, less that of a result proved to fit in its own
+    * body or at the call this version is for ([[ReadVersions]]); none recorded (a member called by name): every check. */
+  private[backend] def checked(op: PrimOp, tree: Tree, args: List[Atom], sc: Scope): PrimOp =
     args.headOption.map(_.tpe) match
       case Some(_: CType.Int) if Arith.ops(op) =>
         val (overflow, zero) = unit.resolutionOf(tree) match
-          case Some(Resolution.Arith(o, z)) => (o, z)
+          case Some(Resolution.Arith(o, z)) => (o && !inRange(tree, sc), z)
           case _                            => (true, op == PrimOp.Div || op == PrimOp.Rem)
         if overflow || zero then PrimOp.Checked(op, position(tree.span), overflow, zero) else op
       case _ => op
