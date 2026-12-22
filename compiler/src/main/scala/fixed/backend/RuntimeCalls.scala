@@ -62,7 +62,9 @@ object RuntimeCalls:
         "fx_array_own" -> Call(fresh = true, consumes = true, "array", "`set`"),
         "fx_array_len" -> neither,
         "fx_array_u16le" -> neither,
-        "fx_array_f32le" -> neither
+        "fx_array_f32le" -> neither,
+        "fx_array_get_u16le" -> neither,
+        "fx_array_get_f32le" -> neither
       ) ++
       Arrays.suffixes.flatMap(s =>
         List(

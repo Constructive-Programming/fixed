@@ -1,6 +1,6 @@
 # Phase 5.1 — Numeric arrays, binary input and float maths
 
-**Status:** S1 built (2026-12-19), S2.0 built (2026-12-20); S2 built (2026-12-21; the built-in `Array` of integer and float elements); S3 built (2026-12-21; `Bytes` an alias over the array, `LittleEndian`, `readAll`); S4 built (2026-12-22; `bench/imaging`); S5 built (2026-12-22; reads proved in range, within one body and at a call, Rules S4.16.e and S4.16.g); S6 built (2026-12-22; `Grid` and `Raster`, Rule S4.16.f); S7 built (2026-12-22; redundant checks, Rules E3.6.e.6 and S4.16.h); S8 built (2026-12-22; truncated floats, Rule E3.6.e.7); S9 built (2026-12-22; what LLVM is told, Rule E3.6.e.8); S10 built (2026-12-22; `Grid.tabulate` and the limit of positions, Rules S4.16.e and S4.16.f); one measured CT slice added to the benchmarks (2026-12-22, §6). Newest baseline: `docs/baselines/imaging-2026-12-22-grid.md`. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
+**Status:** S1 built (2026-12-19), S2.0 built (2026-12-20); S2 built (2026-12-21; the built-in `Array` of integer and float elements); S3 built (2026-12-21; `Bytes` an alias over the array, `LittleEndian`, `readAll`); S4 built (2026-12-22; `bench/imaging`); S5 built (2026-12-22; reads proved in range, within one body and at a call, Rules S4.16.e and S4.16.g); S6 built (2026-12-22; `Grid` and `Raster`, Rule S4.16.f); S7 built (2026-12-22; redundant checks, Rules E3.6.e.6 and S4.16.h); S8 built (2026-12-22; truncated floats, Rule E3.6.e.7); S9 built (2026-12-22; what LLVM is told, Rule E3.6.e.8); S10 built (2026-12-22; `Grid.tabulate` and the limit of positions, Rules S4.16.e and S4.16.f); S11 built (2026-12-22; binary input, Rule S4.16.e); one measured CT slice added to the benchmarks (2026-12-22, §6). Newest baseline: `docs/baselines/imaging-2026-12-22-grid.md`. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
 **Parent:** `docs/plans/implementation-plan.md`, Phase 5 (Standard Library)
 **Spec:** `spec/stdlib.md` §3.7 (`Bytes`), §4.9 (`Numeric`, `Float`), §4.12 (cost contracts), Rule S4.16 (`DenseIndexed`); `spec/cost.md` Rule CT4.1 (cost props); `spec/type_system.md` §6.6 (the contiguous array as a candidate); `spec/effects.md` §3.6 (abortive effects and their handlers); `spec/compilation_model.md` Rule CM3.3 (cells describe themselves); `spec/memory_management.md` Rule PR3.1 (cell layout)
 **Driver:** medical imaging workloads (X-ray and CT reconstruction) as tests of the performance and usefulness of Fixed programs, and what the stdlib lacks to run them (research of 2026-12-19).
@@ -182,6 +182,7 @@ Each slice ships its spec text, plan row, site page and tests in one change (`CL
 | **S8** (built) | What the profile of the reconstruction kernels left: the range check of a truncated float that conditions bound, and the overflow checks and tests of the indices made from it (`spec/effects.md` Rule E3.6.e.7) | Done: `ChecksSuite` pins which functions of `modes/truncation_proved` keep a check or a test; the program runs the near misses (NaN after a false condition, one side only, `<=` against a bound that rounds up, an unsigned bound for an `i64`, a shadowed float), which still abort |
 | **S9** (built) | What LLVM did not know in the blur: the address of an element counted in elements, and that a proved operation cannot overflow (`spec/effects.md` Rule E3.6.e.8) | Done: `ChecksSuite` pins which operations of `modes/overflow_proved` have the mark, and that `wrapping…` ones and checked ones have none; every one of the 654 marked operations in the 188 programs of the corpus that compile, and those of the three kernels here, was replaced by a checked one that stops the program: none stopped |
 | **S10** (built) | What kept `filter_chain` over `Grid` behind its flat form: a branch in each cell of `Grid.tabulate`, and the limit of the positions that `tabulate` passes (`spec/stdlib.md` Rules S4.16.e, S4.16.f) | Done: `ChecksSuite` pins that `i * 2 + 1` has no check for a position `i` and `i * 2 + 2` has one, and that a program's own `tabulate` gives no limit; the 670 marked operations of the corpus were run with checks again: none stopped |
+| **S11** (built) | What the profile of `beer_lambert` left: the test of a little-endian read proved in range (`spec/stdlib.md` Rule S4.16.e), the copy `readAll` made of its input, and the zeroing of a new array | Done: `ArraySuite` counts the tested and untested reads of `modes/bytes_in_range`, whose near misses abort, and reads inputs of 0 to 20000 bytes about the sizes where the cell grows; the corpus gives the same output with new arrays filled with 0xAA and with every untested read tested again |
 
 S5a removes the test and not the effect: on an unknown type the effect could go only by an established `validIndex`, which is open for every satisfaction. Six reads of the benchmarks lose their test: five in `filter_chain` (two in `greatest`, one each in `checksum`, `histogram` and `equalised`) and one in `phantom_fbp` (`rmse`). They are not the hot ones, so the gain is small: 0.4% of `filter_chain`'s instructions, out of the 28% that all its tests take.
 
@@ -261,6 +262,22 @@ The checks left in `filter_chain` (the histogram's test and count, the truncatio
 | Both, as built | 61.4 | 1.01 |
 
 The least of 12 to 20 runs at `n` = 1024; C took 59.8 to 60.5. Output is the same to the last digit. The rows for one change are of hand-edited code or a changed prelude. Tried without gain (2% or less): the sides of the grid loaded once, the row product moved out of the inner loop, a mark on the arithmetic of `Raster.at`, and the premises of a version given to LLVM. The five overflow checks of the gradient stay (at most 1 million cycles): `x * 3` fits for no reason that holds for every width.
+
+**Binary input** (S11, built 2026-12-22). `beer_lambert` took 84.6 million cycles against 77.0 in C, and most of both is the logarithm. Three changes close the difference, measured on hand-edited code and then as built:
+
+1. **`u16Le` and `f32Le`** always tested their position, and the loop tested for an abort after them: 9 of the 76 instructions of a count. The prover is now asked whether the value's last byte is in range, as for `at` (`typer/Ranges.scala`, `read`).
+2. **`readAll`** filled a buffer and copied it into a cell. It reads into the cell now, which grows by `realloc`.
+3. **A new array** is not zeroed, on the host and on the device: `tabulate` writes each element before anything reads it, and an array whose `tabulate` aborts is freed unread.
+
+| `beer_lambert` | Cycles (M) | ×C | Instructions (M) |
+|---|---:|---:|---:|
+| Before | 84.6 | 1.10 | 320.6 |
+| 1 | 80.7 | 1.05 | 278.7 |
+| 1 and 2 | 78.8 | 1.02 | 280.4 |
+| 1 and 3 | 79.9 | 1.04 | 277.7 |
+| All, as built | 77.2 | 1.00 | 277.4 |
+
+The least of 12 runs; C ran 281.5 million instructions. The page faults fall from 10413 to 8364 (C 8357).
 
 ## 6. Benchmarks and validation (S4)
 

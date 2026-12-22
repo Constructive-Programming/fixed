@@ -94,8 +94,9 @@ private[backend] trait Arrays:
           indexed(i)((r, iv) => expr(v, sc)(vv => element("set", List(r, iv, vv, outOfBounds, at))))
         case ("get", List(i))                    => indexed(i)(arrayGet(m, _, _, access, sc)(k))
         case (le @ ("u16Le" | "f32Le"), List(i)) =>
-          val f = if le == "u16Le" then "fx_array_u16le" else "fx_array_f32le"
-          indexed(i)((r, iv) => access.sized(w => runtime(f, List(r, iv, w, outOfBounds, at))))
+          val f = le.toLowerCase
+          if inRange(m, sc) then indexed(i)((r, iv) => runtime(s"fx_array_get_$f", List(r, iv)))
+          else indexed(i)((r, iv) => access.sized(w => runtime(s"fx_array_$f", List(r, iv, w, outOfBounds, at))))
         case _ => None
     }
 

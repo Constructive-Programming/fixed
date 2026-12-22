@@ -5,6 +5,7 @@
 {"kind":"goal","file":"beer_lambert.fixed","key":"0909c922c3fb3f82d48dabe1fdbe1fc1","status":"refuted","steps":11,"prover":"princess-2026-05-20+16","check":"1b21a1b5f07ffc65e9b367315ac1c95f"}
 {"kind":"goal","file":"beer_lambert.fixed","key":"0e309da965809b80a538e80ab70a920e","status":"refuted","steps":11,"prover":"princess-2026-05-20+16","check":"d70e7091c24a2d9ce66fffa5d9d758cb"}
 {"kind":"goal","file":"beer_lambert.fixed","key":"1fa0dbd8fdde8e8b2c7a8ddb8d5e1471","status":"refuted","steps":11,"prover":"princess-2026-05-20+16","check":"70969209dbb3e141717740bba4d1f856"}
+{"kind":"goal","file":"beer_lambert.fixed","key":"2bd880d36eaa9f6c75823748a505e68f","status":"proved","steps":6,"prover":"princess-2026-05-20+16","check":"47a40042c1981cdef7a0a92dd063bd8b"}
 {"kind":"goal","file":"beer_lambert.fixed","key":"2c06011ee3a534a308be98ce6874cabb","status":"proved","steps":2,"prover":"princess-2026-05-20+16","check":"3b69c3e94421997932680f73875a0adf"}
 {"kind":"goal","file":"beer_lambert.fixed","key":"2d6b53c1f77df52f86dd962d2ef7f1da","status":"refuted","steps":11,"prover":"princess-2026-05-20+16","check":"0e123a2b7680516815a41a6965a2291e"}
 {"kind":"goal","file":"beer_lambert.fixed","key":"37b5f4f8d7298a74e84bdc5c6b696ed5","status":"proved","steps":62,"prover":"princess-2026-05-20+16","check":"47345c4e9e4702a26b746560012b9d6f"}

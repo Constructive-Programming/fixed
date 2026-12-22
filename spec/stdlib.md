@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.25
+**Status:** Draft v0.3.26
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.25.** Rule S4.16.e (`docs/plans/phase-5.1-numeric-arrays.md`, slice S11): `u16Le` and `f32Le` have no test where the value's last byte is proved in range.
 
 **Changes from v0.3.24.** Rules S4.16.e and S4.16.f (`docs/plans/phase-5.1-numeric-arrays.md`, slice S10): the positions that `tabulate` passes are below 2^63. Rule S4.16.b: `tabulate` stops the program where its array does not fit in memory, before it calls `f`.
 
@@ -982,13 +984,17 @@ cap LittleEndian:
 - In the lambda `f` of `tabulate(n, f)`, the position is below `n`, and below 2^63: the array is allocated before the first call of `f`, and one of 2^63 elements never is (Rule S4.16.b). So `i + 1` in `f` has no overflow check, whatever `n` is.
 - An `if` or a `match` in the index, or in a `let` the index names, has the value of the branch taken, under that branch's conditions, as the result of a `fn` has (`spec/effects.md` Rule E3.6.e.4).
 
+For `a.u16Le(i)` and `a.f32Le(i)` (Rule S4.16.d) the goal is that the last byte is in range: `0 <= i && i + 1 < a.size()` and `0 <= i && i + 3 < a.size()`. The storage of an array has at least one byte for each element, so the goal is enough for every element type, and exact for `Bytes`.
+
 Where the goal is proved, the read on the built-in array compiles to a load with no test. The second and third premises are true of the built-in array and unproved of a program's own type, which may break the laws of `Updating`. So the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
 
-The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. `u16Le` and `f32Le` keep their tests, and `set` keeps its own except under Rule S4.16.h. The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
+The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. `set` keeps its test except under Rule S4.16.h. The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
 
 ```fixed
 fn total(a: Image) -> f64 with OutOfBounds = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))     // no test
 fn past(a: Image, i: u64) -> f64 with OutOfBounds = if i <= a.size(): a.at(i) else: 0.0          // tested
+fn counts(raw: Bytes) -> f64 with OutOfBounds =
+    upto(raw.size() / 2).fold(0.0, (s, i) -> s + raw.u16Le(i * 2).toF64())                       // no test
 ```
 
 **Rule S4.16.f (Values by column and row).** (`docs/plans/phase-5.1-numeric-arrays.md` §4.5.)

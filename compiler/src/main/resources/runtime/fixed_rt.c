@@ -1267,23 +1267,26 @@ fx_string *fx_read_bytes(void) {
     return s;
 }
 
+/* `s`, a string cell with room for `cap` bytes, given room for `to`. Such a cell is a block of `malloc`'s (`block_new`):
+   `cap` is past `LIST_WORDS`. */
+static fx_string *str_room(fx_string *s, size_t to) {
+    fx_string *t = realloc(s, sizeof(fx_string) + to + 1);
+    if (!t) fx_die("out of memory", 102);
+    return t;
+}
+
 /* `Console.readAll`: the rest of standard input, every byte as it is (binary data, docs/plans/phase-5.1-numeric-arrays.md
-   §4.4). The buffer doubles as it fills, then the cell is built once. */
+   §4.4), read into the cell it returns, which doubles as it fills and is cut to size at the end. */
 fx_string *fx_read_all(void) {
     size_t cap = 4096, n = 0;
-    char *buf = malloc(cap);
-    if (!buf) fx_die("out of memory", 102);
-    for (size_t got; (got = fread(buf + n, 1, cap - n, stdin)) > 0;) {
+    fx_string *s = str_new((int64_t)cap);
+    for (size_t got; (got = fread(s->bytes + n, 1, cap - n, stdin)) > 0;) {
         n += got;
-        if (n == cap) {
-            cap *= 2;
-            char *grown = realloc(buf, cap);
-            if (!grown) fx_die("out of memory", 102);
-            buf = grown;
-        }
+        if (n == cap) s = str_room(s, cap *= 2);
     }
-    fx_string *s = str_of(buf, (int64_t)n);
-    free(buf);
+    s = str_room(s, n);
+    s->len = (int64_t)n;
+    s->bytes[n] = 0;
     return s;
 }
 
@@ -1352,11 +1355,12 @@ fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
 
 typedef fx_string fx_array;
 
+/* A new array whose elements are not set: the caller writes each before any is read (`tabulate`'s loop, `own`). */
 fx_array *fx_array_new(int64_t len, int64_t width) {
     if (width > 8) fx_die("an array of references is not supported yet", 103);
     if ((uint64_t)len > (uint64_t)(INT64_MAX - 64) / (uint64_t)width) fx_die("out of memory", 102);
     fx_array *a = fx_alloc(0, 0, 8 + len * width + 1);
-    memset(a->bytes, 0, (size_t)(len * width + 1));
+    a->bytes[len * width] = 0;
     a->len = len;
     return a;
 }
@@ -1383,8 +1387,20 @@ fx_array *fx_array_own(fx_array *a, int64_t width) {
     return c;
 }
 
-/* The value that starts `at` bytes into the array's storage of `len * width` bytes, little-endian
-   (`LittleEndian`, docs/plans/phase-5.1-numeric-arrays.md §4.4), or an `OutOfBounds` abort. */
+/* The value that starts `at` bytes into the array's storage, little-endian (`LittleEndian`,
+   docs/plans/phase-5.1-numeric-arrays.md §4.4), with no test: of a position proved in range (Rule S4.16.e). */
+uint16_t fx_array_get_u16le(fx_array *a, int64_t at) {
+    uint16_t v;
+    memcpy(&v, a->bytes + at, sizeof v);
+    return v;
+}
+float fx_array_get_f32le(fx_array *a, int64_t at) {
+    float v;
+    memcpy(&v, a->bytes + at, sizeof v);
+    return v;
+}
+
+/* The same reads with a test against the storage's `len * width` bytes, or an `OutOfBounds` abort. */
 static bool fx_array_out_bytes(fx_array *a, int64_t at, int64_t width, int64_t size, int64_t effect, fx_string *pos) {
     uint64_t total = (uint64_t)(a->len * width);
     if ((uint64_t)at <= total && total - (uint64_t)at >= (uint64_t)size) return false;
@@ -1393,15 +1409,11 @@ static bool fx_array_out_bytes(fx_array *a, int64_t at, int64_t width, int64_t s
 }
 
 uint16_t fx_array_u16le(fx_array *a, int64_t at, int64_t width, int64_t effect, fx_string *pos) {
-    uint16_t v = 0;
-    if (!fx_array_out_bytes(a, at, width, (int64_t)sizeof v, effect, pos)) memcpy(&v, a->bytes + at, sizeof v);
-    return v;
+    return fx_array_out_bytes(a, at, width, 2, effect, pos) ? 0 : fx_array_get_u16le(a, at);
 }
 
 float fx_array_f32le(fx_array *a, int64_t at, int64_t width, int64_t effect, fx_string *pos) {
-    float v = 0;
-    if (!fx_array_out_bytes(a, at, width, (int64_t)sizeof v, effect, pos)) memcpy(&v, a->bytes + at, sizeof v);
-    return v;
+    return fx_array_out_bytes(a, at, width, 4, effect, pos) ? 0 : fx_array_get_f32le(a, at);
 }
 
 /* Element access at each width, written out so that `RuntimeCalls` and the device runtime can list them. An element's

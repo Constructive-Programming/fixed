@@ -275,18 +275,21 @@ object Ranges:
 
   /** `t`, a call of capability member `member`: for `a.at(i)` with `a` a binding, whether the prover shows
     * `0 <= i < a.size()` (`spec/stdlib.md` Rule S4.16.e), and for `g.at(x, y)` on a grid that `x` is below its width
-    * and `y` below its height (Rule S4.16.f). The proof may take the size of what the built-in array's
+    * and `y` below its height (Rule S4.16.f). For `a.u16Le(i)` and `a.f32Le(i)` it is asked of the value's last byte: an
+    * element has a byte or more, so `a.size()` is at most the bytes of the storage. The proof may take the size of what the built-in array's
     * `tabulate` and `set` build, and the positions its `tabulate` passes, which nothing proves of a program's own
     * type; so it is recorded with those calls, for the backend to read where every type is known. The row keeps
     * `OutOfBounds`.
     */
   def read(s: TyperState, member: SymbolId, t: Trees.MethodCall)(using ctx: Context): TyperState =
-    def in(bounds: List[String]) =
+    def in(bounds: List[String], last: Int = 0) =
       RangeGoal(s, ctx, None, t.span, arrays = true, branches = true)
-        .positionIn(t.receiver, t.args.toList.flatten.zip(bounds))
+        .positionIn(t.receiver, t.args.toList.flatten.zip(bounds), last)
     if !ctx.erased then
       (s.symbols.preludeName(s.symbols(member).owner), s.symbols(member).name) match
         case ("DenseIndexed", "at")     => s.types.recordRead(t, in(List(sizeOf)))
+        case ("LittleEndian", "u16Le")  => s.types.recordRead(t, in(List(sizeOf), last = 1))
+        case ("LittleEndian", "f32Le")  => s.types.recordRead(t, in(List(sizeOf), last = 3))
         case ("Grid", "at")             => s.types.recordRead(t, in(sides))
         case ("Float", "truncateToI64") => s.types.recordRead(t, truncation(s, t, VarType.I64))
         case ("Float", "truncateToU64") => s.types.recordRead(t, truncation(s, t, VarType.U64))

@@ -1,0 +1,40 @@
+// Rule S4.16.e for `u16Le` and `f32Le`: a value whose last byte is proved in range is read with no test (pairs, quads,
+// guarded, wide), one whose first byte only is keeps it and aborts past the end (first, shifted, short).
+use std.io.Console
+
+type Raw = RandomAccess of (u8, u64) + Updating of (u8, u64) + LittleEndian
+type Wide = RandomAccess of (u16, u64) + Updating of (u16, u64) + LittleEndian
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn pairs(raw: Raw) -> f64 with OutOfBounds =
+    upto(raw.size() / 2).fold(0.0, (s, i) -> s + raw.u16Le(i * 2).toF64())
+
+fn quads(raw: Raw) -> f64 with OutOfBounds =
+    upto(raw.size() / 4).fold(0.0, (s, i) -> s + raw.f32Le(i * 4).toF64())
+
+fn guarded(raw: Raw, i: u64) -> u16 with Overflow + OutOfBounds = if i < 100 && i + 1 < raw.size(): raw.u16Le(i) else: 0
+
+// Its storage is 2 bytes for each element, so the proof asks for more than it must.
+fn wide(a: Wide, i: u64) -> u16 with Overflow + OutOfBounds = if i < 100 && i + 1 < a.size(): a.u16Le(i) else: 0
+
+fn first(raw: Raw, i: u64) -> u16 with OutOfBounds = if i < raw.size(): raw.u16Le(i) else: 0
+
+fn shifted(raw: Raw) -> f64 with OutOfBounds =
+    upto(raw.size() / 4).fold(0.0, (s, i) -> s + raw.f32Le(i * 4 + 1).toF64())
+
+fn short(raw: Raw, i: u64) -> f32 with Overflow + OutOfBounds = if i < 100 && i + 2 < raw.size(): raw.f32Le(i) else: 0.0
+
+fn bytes(n: u64) -> Raw = Updating.tabulate(n, (i) -> if i % 4 == 3: 64 else: 0)
+
+fn main() -> () with Console + OutOfBounds =
+    let raw = bytes(8.saturatingAdd(0))
+    let two = Updating.tabulate(3.saturatingAdd(0), (i) -> if i == 1: 258 else: 0)
+    Console.printLine(pairs(raw).show())
+    Console.printLine(quads(raw).show())
+    Console.printLine(guarded(raw, 6).show().concat(" ").concat(guarded(raw, 7).show()))
+    Console.printLine(wide(two, 1).show())
+    Console.printLine(boundsOrNone(() -> first(raw, 6)).fold((v) -> v.show(), () -> "caught"))
+    Console.printLine(boundsOrNone(() -> first(raw, 7)).fold((v) -> v.show(), () -> "caught"))
+    Console.printLine(boundsOrNone(() -> shifted(raw)).fold((v) -> v.show(), () -> "caught"))
+    Console.printLine(boundsOrNone(() -> short(raw, 5)).fold((v) -> v.show(), () -> "caught"))

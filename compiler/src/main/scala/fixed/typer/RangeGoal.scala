@@ -352,16 +352,17 @@ final private[typer] class RangeGoal(
     hyps ++= sizes.map((v, z) => Formula.Cmp(CmpOp.Eq, Term.Var(v), z))
     sizes
 
-  /** What the prover finds of `0 <= i < n` for each position `i` with `n` the size or side of `a` it goes with; it is
-    * not asked where nothing known bounds one of these from below.
+  /** What the prover finds of `0 <= i` and `i + last < n` for each position `i` with `n` the size or side of `a` it goes
+    * with; it is not asked where nothing known bounds one of these from below.
     */
-  def positionIn(a: Tree, is: List[(Tree, String)]): Option[ReadGoal] =
+  def positionIn(a: Tree, is: List[(Tree, String)], last: Int): Option[ReadGoal] =
     val at = is.flatMap((i, m) => size(a, m, ctx.local, VarType.U64).zip(term(i, ctx.local)))
     Option.when(at.nonEmpty && at.size == is.size) {
       assumeFacts()
       positions()
+      def end(x: Term) = if last == 0 then x else Term.Add(x, Term.Const(last))
       val known = at.forall((n, _) => spoken(n, hyps.toList))
-      val goal = at.map((n, x) => Formula.And(Formula.Cmp(CmpOp.Ge, x, zeroC), Formula.Cmp(CmpOp.Lt, x, n)))
+      val goal = at.map((n, x) => Formula.And(Formula.Cmp(CmpOp.Ge, x, zeroC), Formula.Cmp(CmpOp.Lt, end(x), n)))
         .reduce(Formula.And(_, _))
       ReadGoal(if known then left(goal, reading) else unasked(goal), relied.toList)
     }

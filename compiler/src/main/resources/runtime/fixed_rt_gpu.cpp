@@ -913,7 +913,7 @@ extern "C" fx_array *fx_array_new(i64 len, i64 width) {
     if (width > 8) fx_die("an array of references is not supported yet", 103);
     if ((u64)len > (u64)HEAP_BYTES / (u64)width) fx_die("out of memory", 102);
     fx_array *a = (fx_array *)fx_alloc(0, 0, 8 + len * width + 1);
-    for (i64 k = 0; k < len * width + 1; k++) a->bytes[k] = 0;
+    a->bytes[len * width] = 0; /* the caller sets the elements, as on the host */
     a->len = len;
     return a;
 }
@@ -934,6 +934,16 @@ extern "C" fx_array *fx_array_own(fx_array *a, i64 width) {
     return c;
 }
 
+extern "C" u16 fx_array_get_u16le(fx_array *a, i64 at) {
+    return (u16)((u8)a->bytes[at] | ((u8)a->bytes[at + 1] << 8));
+}
+
+extern "C" float fx_array_get_f32le(fx_array *a, i64 at) {
+    u32 bits = (u32)(u8)a->bytes[at] | ((u32)(u8)a->bytes[at + 1] << 8) | ((u32)(u8)a->bytes[at + 2] << 16) |
+               ((u32)(u8)a->bytes[at + 3] << 24);
+    return __builtin_bit_cast(float, bits);
+}
+
 static bool array_out_bytes(fx_array *a, i64 at, i64 width, i64 size, i64 effect, fx_string *pos) {
     u64 total = (u64)(a->len * width);
     if ((u64)at <= total && total - (u64)at >= (u64)size) return false;
@@ -942,15 +952,11 @@ static bool array_out_bytes(fx_array *a, i64 at, i64 width, i64 size, i64 effect
 }
 
 extern "C" u16 fx_array_u16le(fx_array *a, i64 at, i64 width, i64 effect, fx_string *pos) {
-    if (array_out_bytes(a, at, width, 2, effect, pos)) return 0;
-    return (u16)((u8)a->bytes[at] | ((u8)a->bytes[at + 1] << 8));
+    return array_out_bytes(a, at, width, 2, effect, pos) ? 0 : fx_array_get_u16le(a, at);
 }
 
 extern "C" float fx_array_f32le(fx_array *a, i64 at, i64 width, i64 effect, fx_string *pos) {
-    if (array_out_bytes(a, at, width, 4, effect, pos)) return 0;
-    u32 bits = (u32)(u8)a->bytes[at] | ((u32)(u8)a->bytes[at + 1] << 8) | ((u32)(u8)a->bytes[at + 2] << 16) |
-               ((u32)(u8)a->bytes[at + 3] << 24);
-    return __builtin_bit_cast(float, bits);
+    return array_out_bytes(a, at, width, 4, effect, pos) ? 0 : fx_array_get_f32le(a, at);
 }
 
 extern "C" u8 fx_array_get_8(fx_array *a, i64 i) { return ((u8 *)a->bytes)[i]; }

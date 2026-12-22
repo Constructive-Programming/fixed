@@ -44,6 +44,21 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
   test("Rule S4.16.e: a read whose index is proved in range has no test"):
     assertEquals(reads("array_in_range"), (4, 4))
 
+  test("Rule S4.16.e: a little-endian read whose last byte is proved in range has no test"):
+    val path = java.nio.file.Path.of("compiler/src/test/fixed/modes/bytes_in_range.fixed")
+    val text = ir("bytes_in_range", java.nio.file.Files.readString(path), Mode.Default)
+    def calls(f: String) = text.linesIterator.count(l => l.contains(" call ") && l.contains(s"@fx_array_$f("))
+    assertEquals(List("get_u16le", "get_f32le", "u16le", "f32le").map(calls), List(3, 1, 1, 2))
+
+  test("readAll gives every byte, at the sizes where its cell grows"):
+    val src = header + "fn main() -> () with Console + Overflow + OutOfBounds =\n    let raw = Console.readAll()\n" +
+      "    let last = if raw.size() > 0: raw.at(raw.size() - 1) else: 0\n" +
+      "    Console.printLine(raw.size().show().concat(\" \").concat(last.show()))\n"
+    List(0, 1, 100, 4095, 4096, 4097, 8192, 20000).foreach { n =>
+      val (code, out, err) = run("read_sizes", src, "a" * (n - 1).max(0) + "z" * n.min(1), Mode.Default)
+      assertEquals((code, out), (0, s"$n ${if n > 0 then 122 else 0}\n"), err)
+    }
+
   test("Rule S4.16.e: an index that is an if's result, a fn's or the read's own, proved on every branch"):
     assertEquals(reads("array_branches"), (3, 4))
 
