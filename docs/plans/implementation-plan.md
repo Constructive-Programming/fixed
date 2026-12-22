@@ -1191,11 +1191,13 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   each reference from where it is made to where it is given up (`formal/README.md`, "Counted code").
   Over the corpora `modes`, `examples`, `bench` and every program the backend suites compile, 3,500
   builds with 74,621 functions, it reports nothing. Of 33 faults put into `Rc.scala` one at a time
-  it reports 25. Two only add a drop of a null (`caught`), which does nothing. Six change the code
-  of no program, so no test reaches the guard they remove: in `Walk`, the `dup` before a branch of
-  a variable live after it, the exception there for cells a `Reuse` names, and a `Hole` as a read;
-  that exception in `lentFields`; the stop at a branch in `endsFirst`; and `fx_reuse_excl` only
-  where every `Reuse` is unconditional. CI job `counted` runs the check on each push.
+  it reported 25. Two only add a drop of a null (`caught`), which does nothing. The other six
+  changed the code of no program then; `RcSuite` now has a test that fails for each. Programs reach
+  two of them: the stop at a branch in `endsFirst`, and the cell in `lentFields` that a `Reuse`
+  names, through the accessor of an open instance. The tests of the other four are on Core built by
+  hand, as no pass makes such Core: in `Walk`, a cell live after the branch that reuses it (its
+  exception from lending and its `dup`), and a `Hole` as a read; and `fx_reuse_excl` only where
+  every `Reuse` is unconditional. CI job `counted` runs the check on each push.
 - **Next candidate, not decided.** Prove that checker: code it accepts makes only calls the model
   calls legal (`formal/README.md`, next obligation 4).
 
