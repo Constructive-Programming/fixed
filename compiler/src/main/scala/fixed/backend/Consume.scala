@@ -113,8 +113,7 @@ object Consume:
           case other                  =>
             val inner = Expr.Let(x, other, Expr.Ret(x))
             val used =
-              Expr.Let(x, other, Expr.Ret(Atom.UnitC)).freeVars.filter(v => v.ctype.counted && live(v.name)) --
-                Rc.reused(inner)
+              Expr.Let(x, other, Expr.Ret(Atom.UnitC)).freeVars.filter(v => v.ctype.counted && live(v.name))
             Core.branches(other).flatMap(liveAfter(_, live, lent ++ Rc.lentFields(inner, lent ++ used)))
         here ++ liveAfter(body, after, lent)
       case Expr.Dup(_, b)  => liveAfter(b, after, lent)

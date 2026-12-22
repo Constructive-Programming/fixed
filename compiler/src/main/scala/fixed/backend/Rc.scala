@@ -13,7 +13,8 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   * borrow: the variable is dropped only after the use, and a counted `Field` result is dup'ed to own it, unless its object is borrowed: then the field is borrowed too
   * ([[lentFields]]). A `Hole` borrows its cell as a `Field` read does, and a `Fill` consumes its
   * value. A `Reuse` does not use its cell: the cell dies at its last other use, and its
-  * drop there becomes the reuse token.
+  * drop there becomes the reuse token. A `Reuse` of a cell that does not end before it, as one live
+  * after the branch that holds the `Reuse`, is an error of the pass that made it ([[Demands]] picks none).
   *
   * ponytail: free variables are recomputed per node (quadratic in function size); cache them per
   * node if large functions make this show up.
@@ -39,7 +40,11 @@ object Rc:
     val uncounted = frame ++ statics(fn.body)
     val walked = Walk(borrowed, lentFields(fn.body, lent), uncounted).go(fn.body, owned)
     val counted = if built then caught(walked) else walked
-    fn.copy(body = moved(tokens(counted, Iterator.from(1)), Set.empty, Map.empty))
+    val taken = tokens(counted, Iterator.from(1))
+    reused(taken).filterNot(token).foreach(c =>
+      sys.error(s"internal: `${fn.name}` reuses the cell of `${c.name}`, which does not end before it")
+    )
+    fn.copy(body = moved(taken, Set.empty, Map.empty))
 
   /** `e` without the drop of a `handle` subject's result where its dispatch ([[Handlers.handle]]) found the subject
     * aborted: a clause that caught the abort, or the way out of one it did not catch. The result there is the zero an
@@ -90,7 +95,7 @@ object Rc:
   private[backend] def token(v: Var): Boolean = v.name.contains(".tok")
 
   /** The cells some `Reuse` in `e` names. */
-  private[backend] def reused(e: Expr): Set[Var] = Core.lets(e).collect { case (_, Rhs.Reuse(c: Var, _, _, _)) =>
+  private def reused(e: Expr): Set[Var] = Core.lets(e).collect { case (_, Rhs.Reuse(c: Var, _, _, _)) =>
     c
   }.toSet
 
@@ -221,12 +226,13 @@ object Rc:
           val (dead, waiting) = ready(owned -- live -- handed, e)
 
           /** A variable live after a branch is lent to it, with the fields it reads there: a guard borrows. */
-          val kept = handed.filter(live) -- reused(Let(x, rhs, Ret(x)))
+          val kept = handed.filter(live)
           val inner =
             if kept.isEmpty then this else Walk(borrowed, lentFields(Let(x, rhs, Ret(x)), lent ++ kept), frame)
-          val rest =
+          drops(
+            dead,
             Let(x, rhs.mapBranches(inner.go(_, handed -- kept)), go(body, (owned & live) ++ waiting ++ tracked(x)))
-          drops(dead, (handed.filter(live) -- kept).foldLeft(rest: Expr)((acc, v) => Dup(v, acc)))
+          )
         case Let(x, rhs, body) =>
           val live = free(body)
           val uses = consumed(rhs).groupMapReduce(identity)(_ => 1)(_ + _)

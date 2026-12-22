@@ -1,7 +1,7 @@
 package fixed.backend
 
 import fixed.backend.Atom.Var
-import fixed.backend.Expr.{Dup, Let, Ret}
+import fixed.backend.Expr.{Let, Ret}
 
 /** The cases [[Rc]] keeps apart that few programs reach, or none. The last three are on Core built by hand: no pass
   * makes such Core today. [[Demands]] never picks for reuse a cell that is live after the branch that would reuse it,
@@ -45,14 +45,13 @@ class RcSuite extends munit.FunSuite, EmitHarness:
   /** The runtime functions `e` calls, branches included, in order. */
   private def calls(e: Expr): List[String] = Core.lets(e).collect { case (_, Rhs.Call(f, _, true)) => f }
 
-  test("a cell reused in a branch and live after it is duplicated for the branch, not lent to it"):
+  test("a reuse of a cell live after its branch is an error, whether or not the branch reads the cell"):
     val read = Let(v("n", CType.Bool), Rhs.Field(x, 0), reuse(unconditional = false))
-    val body = Let(y, Rhs.If(c, read, Ret(Atom.StrC("t"))), Let(z, Rhs.Con(1, List(x, y)), Ret(z)))
-    counted(body, x, c) match
-      case Dup(`x`, e @ Let(`y`, Rhs.If(_, taken, _), _)) =>
-        assertEquals(calls(taken), List("fx_reuse"))
-        assertEquals(Core.lets(e).collect { case (_, Rhs.Reuse(t: Var, _, _, _)) => Rc.token(t) }, List(true))
-      case other => fail(s"no dup for the branch: $other")
+    List(read, reuse(unconditional = false)).foreach { branch =>
+      val body = Let(y, Rhs.If(c, branch, Ret(Atom.StrC("t"))), Let(z, Rhs.Con(1, List(x, y)), Ret(z)))
+      val e = intercept[RuntimeException](counted(body, x, c))
+      assert(e.getMessage.contains("reuses the cell of `x`"), e.getMessage)
+    }
 
   test("a cell some branch reuses only after a test gives a tested token"):
     val either = (a: Boolean, b: Boolean) => counted(Let(y, Rhs.If(c, reuse(a), reuse(b)), Ret(y)), x, c)

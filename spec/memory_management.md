@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.34
+**Status:** Draft v0.5.35
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-22
+
+**Changes from v0.5.34.** Rule PR5.4.a: a binding still live after a branch is never the cell of a `Reuse` in it, so only a field the branch reads can be one. No program changes.
 
 **Changes from v0.5.33.** Rule MM7.1, "The marker left out": the proof that a function cannot abort holds where it is entered with no failure pending, which the compiler ensures and a checked build tests. Rule MM4.2 says which of its cases are built. No program changes.
 
@@ -528,7 +530,7 @@ A binding leaving the live set after its last use gets `drop`. A binding used in
 
 At a branch point, for each RC-tracked binding `x` in the live set: if a branch does not use `x`, insert `drop x` at branch entry; if it does, emit `dup`s within the branch as needed. Every branch exits with the same count budget.
 
-**Rule PR5.4.a (A branch borrows what lives after it).** A binding the branch uses and that is still live after the branch (a `match`'s guard reads the scrutinee that its case then takes apart) is borrowed inside the branch, as a borrowed parameter is (Rule PR8.2), and so are the fields the branch reads from it: no `dup` before the branch and no `drop` in it; a use inside the branch that consumes it, or a field of it, takes a `dup` there. A binding or field some `Reuse` in the branch names stays owned. A guard that only reads its pattern's fields therefore counts nothing, and each case then takes the cell apart as an unguarded case does (Rule PR6.1.a).
+**Rule PR5.4.a (A branch borrows what lives after it).** A binding the branch uses and that is still live after the branch (a `match`'s guard reads the scrutinee that its case then takes apart) is borrowed inside the branch, as a borrowed parameter is (Rule PR8.2), and so are the fields the branch reads from it: no `dup` before the branch and no `drop` in it; a use inside the branch that consumes it, or a field of it, takes a `dup` there. A field whose cell some `Reuse` in the branch names stays owned. The binding itself is never such a cell: it does not end before the branch does (Rule MM11.5), and a compiler pass that makes one is stopped with an internal error. A guard that only reads its pattern's fields therefore counts nothing, and each case then takes the cell apart as an unguarded case does (Rule PR6.1.a).
 
 ### 10.5 Function calls (Rule PR5.5)
 
