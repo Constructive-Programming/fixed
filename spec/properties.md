@@ -1,8 +1,10 @@
 # Fixed Properties
 
-**Status:** Draft v0.4.24
+**Status:** Draft v0.4.25
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-22
+
+**Changes from v0.4.24.** Rule P3.5: cost props are deferred to a future release (owner's decision of 2026-12-22).
 
 **Changes from v0.4.23.** Rules P7.1.b and P7.6: `--no-prop-cache` is built and covers range goals as well as props; each record of `props.lock`, now format version 2, ends with `check`, a hash of its other fields, and one whose `check` does not fit is not taken; a `counterexample` record that does not fit blocks its prop until it is restored (owner's decision of 2026-12-22, "`props.lock`: proving without it, and a hash per record").
 
@@ -204,7 +206,9 @@ Implicit bindings inside the body:
 
 The body of a `fn -> cap` is the *only* fn body that consists of `prop` declarations — a refinement cap's body is, in effect, a list of obligations, and it produces no value. Every other fn body ends in a value-producing expression per Rule M9.1's logic and may not contain a `prop` (§3.3).
 
-### 3.5 Cost props (Rule P3.5)
+### 3.5 Cost props (Rule P3.5) — deferred
+
+> **Status: deferred to a future release** (owner's decision of 2026-12-22). The compiler rejects a cost prop, and the cost checker that this document names beside the static prover does not exist yet. What the rules here say of cost props describes that release (`spec/cost.md` §1).
 
 A prop in a `cap`, `data` or `satisfies` block whose body has the form `c is O(e)` or a numerical comparison such as `c <= e` or `c == e` is a **cost prop** when `c` is a cost term (`steps(m)`, `constructs(m)`, `releases(m)`, or `constructs(m) - releases(m)`, for a member `m` of the declaration). It states a cost contract, defined in `spec/cost.md` §4.
 

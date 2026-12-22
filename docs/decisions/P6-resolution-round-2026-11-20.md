@@ -3134,3 +3134,13 @@ What I chose in building it:
 - With the flag, the recorded budget and the counterexamples still apply: neither can admit what a proof would refuse.
 
 **Limits:** the hash has no secret, so it finds an accident and not a forgery. A counterexample record that cannot be read at all, or whose prop name was changed, blocks nothing. A dependency's compiled artifact is not proved again.
+
+## 2026-12-22: cost props wait for a future release (decided)
+
+Issue 19 of the review of the specs. `spec/cost.md`, the grammar and the editor grammars have `prop getSteps: steps(get) is O(1)`; the compiler does not parse it (`P014`), and a numerical bound (`steps(get) <= 3`) is `T001`, "not found: steps". The plan said that a cost prop is left open by the static prover, which was wrong. The specs read as if the feature were there.
+
+Put to the owner: accept these props now and report them as open, then decide how much checking to build. The owner: "Let's leave that out as planned for a future release".
+
+- The design stays in `spec/cost.md`, and the specs, the plan and the site say it is deferred.
+- No code changes: a cost prop stays an error. A bound that nothing checks is not accepted.
+- `fip` on function declarations and selection by measured costs are not part of this.

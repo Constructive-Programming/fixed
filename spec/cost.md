@@ -1,8 +1,10 @@
 # Fixed Cost Contracts
 
-**Status:** Draft v0.2.9
+**Status:** Draft v0.2.10. Cost props are **deferred to a future release** (§1); the compiler accepts none today
 **Specifies:** what a cost contract bounds (steps, constructions, releases), how one is written (cost props, `fip`), the size index, how cost is inferred and verified, when a change to a contract is an ABI change, and how representation selection uses contracts and measured costs.
-**Last revised:** 2026-12-18
+**Last revised:** 2026-12-22
+
+**Changes from v0.2.9.** §1 says what is deferred: cost props, their inference and their check wait for a future release (owner's decision of 2026-12-22). No rule changes.
 
 **Changes from v0.2.8.** Rules CT4.1 and CT4.2 retain named props, use `is O(…)` for asymptotic bounds and ordinary comparisons for numerical contracts. Rule CT6.2 specifies the evidence each comparison needs. This resolves OQ-CT1.
 
@@ -30,6 +32,14 @@ It does **not** specify:
 - A cost model for machine time. A step is an abstract unit (§3.1).
 - Peak memory. `constructs` counts cells built, cumulatively; the high-water mark is a different analysis and is not specified (OQ-CT3).
 - Contracts on plain functions beyond `fip`. They wait for function-level props (`spec/properties.md` §3.3).
+
+**Deferred to a future release** (owner's decision of 2026-12-22). This document is the design for that release. Until then:
+
+- A cost prop (Rule CT4.1) is an error in either form: `is O(…)` does not parse (`P014`), and the cost terms of a numerical bound are names not found (`T001`). A program states no bound on `steps`, `constructs` or `releases`.
+- Nothing infers or checks a cost (§5, §6), `E120` and `W120` are not reported, and no compile records a bound that selection could refuse a candidate for (Rule CT8.1).
+- The selection report prints `steps=O(1), netCells=O(1), open` for every member of every candidate of a source build. That is a placeholder and not a cost: it is the same for a list and an array, so it decides no choice.
+
+Not deferred: `fip` and `fip(strict)` on a function declaration, which are built (`spec/memory_management.md` §18), and selection by measured costs (Rule CT8.2), which is built in part.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 43 and 7.
 

@@ -119,7 +119,7 @@ The language is specified in these documents, served from `spec/`:
 - [Memory management](memory_management.md)
 - [Standard library](stdlib.md)
 - [Compilation model](compilation_model.md)
-- [Cost contracts](cost.md)
+- [Cost contracts](cost.md) (planned for a future release)
 - [Reports](reports.md)
 - [Diagnostics](diagnostics.md)
 

@@ -1,6 +1,6 @@
 # P3 — Cost is a contract on capability members
 
-**Status:** Decided 2026-11-20 (design debate with the project owner). Specified in `spec/cost.md`.
+**Status:** Decided 2026-11-20 (design debate with the project owner). Specified in `spec/cost.md`. Cost props deferred to a future release (owner, 2026-12-22; `docs/decisions/P6-resolution-round-2026-11-20.md`).
 **Affects:** `spec/cost.md` (new), `spec/type_system.md` §6.5.3–§6.5.4, Rule 6.1.1, `spec/memory_management.md` §18, `spec/properties.md` Rule P3.5, `spec/stdlib.md` §4.12, `spec/syntax_grammar.ebnf` (`FipModifier`).
 
 ## Problem

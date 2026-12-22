@@ -1041,7 +1041,9 @@ PropDecl
     | "assume" "prop" (UPPER_IDENT ".")? LOWER_IDENT
     ;
 
-(* Only in cap, data and satisfies blocks. The quoted names below
+(* Deferred to a future release (spec/cost.md §1): the compiler does
+   not parse AsymptoticCost yet, and a numerical cost prop fails to type.
+   Only in cap, data and satisfies blocks. The quoted names below
    match identifier spellings in this context only. CT4.2 restricts
    the AddExpr to a bound. Numerical cost props use CmpExpr in
    PropExpr, with the same left-hand forms and bound restriction. *)

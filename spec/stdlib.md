@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.12
+**Status:** Draft v0.3.13
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-16
+**Last revised:** 2026-12-22
+
+**Changes from v0.3.12.** §4.12: the cost contracts are deferred to a future release with cost props (owner's decision of 2026-12-22).
 
 **Changes from v0.3.11.** §4.11: nothing copies implicitly for a `fip fn`; a program that keeps a value copies it itself (item 71).
 
@@ -647,7 +649,9 @@ In current example code, `.clone()` was used defensively in places where borrow 
 
 **Derivation on request.** `Clone` is never derived silently. A `data` type whose every field type satisfies `Clone` gets the derived `clone` by declaring the satisfaction without a body (`Money satisfies Clone`). Without that declaration the type does not satisfy `Clone`, and that is how a type that must not be duplicated stays so. The prelude declares it for each of its own data types. The derived `clone` is the one described above: it builds only what is not yet on the heap, so for a receiver on the heap it states `constructs(clone) <= 0`. An immediate (`spec/compilation_model.md` Rule CM3.5) has no cell, so its derived `clone` builds nothing. Primitives satisfy `Clone` trivially. Capabilities do not auto-derive `Clone`, because the representation is not fixed. A satisfying type must opt in.
 
-### 4.12 Cost contracts (provisional)
+### 4.12 Cost contracts (provisional, deferred)
+
+**Deferred to a future release** with cost props (`spec/cost.md` §1). Until then the prelude states none of these bounds and nothing checks them.
 
 The core capabilities carry cost props (`spec/cost.md` §4). Every satisfaction must meet them (Rule CT6.3). A cost prop binds a satisfaction, not a satisfying type. Representation selection uses them (`spec/cost.md` §8). `n` is `size(self)` (`spec/cost.md` Rule CT5.1); `f` is the function argument, and `steps(f)` the cost of one call of it. The table is provisional until the library is written in Fixed (implementation plan, Phase 5).
 
