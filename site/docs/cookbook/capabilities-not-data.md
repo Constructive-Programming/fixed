@@ -143,7 +143,9 @@ it is passed to, or a member called on it: after
 `let c = Updating.tabulate(n, f)`, the call `c.u16Le(0)` adds
 `LittleEndian`. The uses fix the types of literals too:
 `Updating.tabulate(8, (_i) -> 9)` passed where
-`is RandomAccess of (u8, u64)` is wanted holds `u8`s
+`is RandomAccess of (u8, u64)` is wanted holds `u8`s. The call may be
+the argument itself: `doubled(Updating.tabulate(3, (i) -> i.toF32()))`
+needs no `let`
 ([`type_system.md` §6.5.1](../type_system.md)).
 
 ## Two capabilities, one member name

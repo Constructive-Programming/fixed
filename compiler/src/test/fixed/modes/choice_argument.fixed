@@ -1,0 +1,40 @@
+// A capability's constructor call passed straight to a bounded parameter takes all its bounds (§6.5.1), with no `let`.
+use std.io.Console
+
+type Image = RandomAccess of (f32, u64) + Updating of (f32, u64)
+
+data Scale:
+    Scale(by: f32)
+
+cap Reader:
+    fn read(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> f32 with OutOfBounds
+
+Scale satisfies Reader:
+    fn read(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) = a.at(2) * self.by
+
+fn doubled(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) with OutOfBounds =
+    Updating.tabulate(a.size(), (i) -> a.at(i) * 2.0)
+
+fn alias(a: Image) -> f32 with OutOfBounds = a.at(2)
+
+fn named(a: C is RandomAccess of (f32, u64) + Updating of (f32, u64), b: C) -> f32 with OutOfBounds = a.at(2) + b.at(1)
+
+fn first(b: is RandomAccess of (u8, u64) + Updating of (u8, u64)) -> u8 with OutOfBounds = b.at(1)
+
+fn total(xs: is Sequencing of u64 + Folding of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)
+
+fn bytes(xs: is Sequencing of u8 + RandomAccess of (u8, u64)) -> u64 = xs.size()
+
+fn held(o: is Optional of u64 + Folding of u64) -> u64 with Overflow = o.fold(0, (a, x) -> a + x)
+
+fn main() -> () with Console + OutOfBounds + Overflow =
+    Console.printLine(doubled(Updating.tabulate(3, (i) -> i.toF32())).at(2).show())
+    Console.printLine(doubled(doubled(Updating.tabulate(3, (i) -> i.toF32()))).at(2).show())
+    Console.printLine(alias(Updating.tabulate(3, (i) -> i.toF32())).show())
+    Console.printLine(named(Updating.tabulate(3, (i) -> i.toF32()), Updating.tabulate(3, (_i) -> 0.5)).show())
+    Console.printLine(first(Updating.tabulate(3, (_i) -> 9)).show())
+    Console.printLine(Scale.Scale(3.0).read(Updating.tabulate(3, (i) -> i.toF32())).show())
+    Console.printLine(total(Sequencing.cons(4, Sequencing.cons(5, Sequencing.empty()))).show())
+    Console.printLine(bytes(Sequencing.cons(4, Sequencing.empty())).show())
+    Console.printLine(held(Optional.some(4)).show())
+    Console.printLine(held(Optional.none).show())

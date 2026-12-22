@@ -91,10 +91,12 @@ object Typer:
     * `a` (is Show)", or "the `is Show` in the type of `a`" when it is part of that type, with
     * " of `Cap.method`" in a capability member's signature (whose names a satisfies body's bounds
     * carry); where they still print the same, by its position among the signature's anonymous
-    * bounds ("#2"). A literal not solved yet prints as its default: "expected u64, got f64".
+    * bounds ("#2"). A literal not solved yet prints as its default: "expected u64, got f64";
+    * the variable of a bounded parameter prints as its bound.
     */
   private def mismatch(unsolved: TyperState, expected: Type, actual: Type): String =
-    val s = unsolved.copy(unifier = unsolved.unifier.applyDefaults)
+    val u = unsolved.unifier
+    val s = unsolved.copy(unifier = u.copy(choices = u.choices ++ u.varBounds.keys).applyDefaults)
     def anonymous(u: Type): List[SymbolId] = u match
       case Type.TypeRef(id, _) if Members.anonymousParam(s, id) => List(id)
       case other                                                => other.children.flatMap(anonymous)
@@ -683,11 +685,17 @@ object Typer:
       case (Some(id), _) =>
         val owner = s0.symbols.capability(id).getOrElse(id)
         val (s1, ty) = typedOwned(s0, t, owner, self, pt)
-        if pt.expected.isEmpty && s1.symbols(owner).kind == SymKind.Cap then choicePoint(s1, ty) else (s1, ty)
+        val open = pt.expected.map(s1.unifier.resolve).forall {
+          case Type.TypeVar(v) => s1.unifier.boundsOf(v).nonEmpty
+          case _               => false
+        }
+        if open && s1.symbols(owner).kind == SymKind.Cap then choicePoint(s1, ty) else (s1, ty)
 
-  /** A static constructor call at a bound that nothing expects is a choice point (`spec/type_system.md` §6.5): its type
-    * is a variable that carries the bound, so that the uses in the function add what they require (`let c =
-    * Updating.tabulate(…)` passed where `RandomAccess` is wanted), and selection reads the bound they leave.
+  /** A static constructor call at a bound where nothing is expected, or an unsolved variable with bounds (the parameter
+    * `a: is C + D` of the function it is passed to), is a choice point (`spec/type_system.md` §6.5.1): its type is a
+    * variable that carries the bound, so that the uses in the function add what they require (`Updating.tabulate(…)`
+    * passed where `RandomAccess` is wanted), and selection reads the bound they leave. A variable without bounds (`R` of
+    * `fold`) is solved to the call's own bound instead, so that the call stays the choice of the result it reaches.
     */
   private def choicePoint(s: TyperState, ty: Type): (TyperState, Type) =
     s.unifier.resolve(ty) match

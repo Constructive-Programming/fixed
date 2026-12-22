@@ -44,6 +44,24 @@ class BoundSuite extends munit.FunSuite, TyperTestSupport:
       List(DiagCode.T002)
     )
 
+  test("§6.5.1: a constructor call passed to a parameter of several bounds takes them; a type that lacks one is T010"):
+    val both = "fn both(a: is RandomAccess of (f32, u64) + Updating of (f32, u64)) -> () = ()\n"
+    def diags(rest: String) = typedUnit(both + rest).diags.filter(_.isError).map(d => (d.code, d.message))
+    assertEquals(diags("fn f() -> () = both(Updating.tabulate(3, (_i) -> 1.5))\n"), Nil)
+    val lacks = "is Updating of (f32, u64) does not satisfy RandomAccess of (f32, u64)"
+    assertEquals(diags("fn f(x: is Updating of (f32, u64)) -> () = both(x)\n"), List((DiagCode.T010, lacks)))
+    assertEquals(
+      diags("data Cell:\n    Cell(v: f32)\nfn f() -> () = both(Cell.Cell(1.0))\n").toSet,
+      Set("RandomAccess", "Updating").map(c => (DiagCode.T010, s"Cell does not satisfy $c of (f32, u64)"))
+    )
+    assertEquals(
+      diags("fn f() -> () = both(Updating.tabulate(3, (_i) -> \"a\"))\n"),
+      List((
+        DiagCode.T002,
+        "expected is RandomAccess of (f32, u64) + Updating of (f32, u64), got is Updating of (String, i64)"
+      ))
+    )
+
   test("P6 D10: show, ==, != and clone on a type parameter whose bounds lack Show, Eq or Clone are T022"):
     List(
       "fn f(x: T) -> String = x.show()\n",
