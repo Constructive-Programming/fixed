@@ -3173,4 +3173,14 @@ Rule MM7.1 said that a cell with a hole is never a frame cell, because its hole 
 
 Measured on the 19 programs of `bench/runtime` with a throwaway build, default mode, strings not counted: the hidden destination parameter (F1) removes none of the 11.06 million heap cells while the ban stands, and 21 % without it (`bintrees`, `scratch_tree`, `generic_sum`). Whether to build it is open: the trees took about the same time.
 
-`generic_sum` took a third longer at first. The step of its `unfold` makes a temporary per list cell; with the list built on the caller's scratch stack, the step cannot reset its temporaries, so they stay between the cells, 64 bytes apart instead of 32, and each walk reads twice the cache lines. With results on a second stack and the temporaries on the first, it took as long as today (1 % less). So F1 needs two stacks. Rule MM7.1 as written puts the result on the caller's scratch stack; open.
+`generic_sum` took a third longer at first. The step of its `unfold` makes a temporary per list cell; with the list built on the caller's scratch stack, the step cannot reset its temporaries, so they stay between the cells, 64 bytes apart instead of 32, and each walk reads twice the cache lines. With results on a second stack and the temporaries on the first, it took as long as today (1 % less). So F1 needs two stacks.
+
+## 2026-12-22: results and temporaries on two stacks (decided)
+
+The owner: "go with two stacks". Rules MM6.2 and MM7.1 change to match.
+
+- A function keeps its own cells on the stack its destination does not use. A callee whose result the caller only uses itself builds it on the caller's own stack, so the roles swap at each call.
+- More than one destination a function (a `partition` whose two results live for different times) would need a stack for each and one more. Not built: such results go to the longer-lived place.
+- First in the Lean model, stated for `k` destinations on `k + 1` stacks (`formal/Fixed/Memory/Runtime/Stacks.lean`): moving one stack back to its mark frees the cells of the closing scope and no other; after a call, or a loop of any number of steps, that stack is as it was and the others have gained cells of the results only. The two stacks are its case for one destination.
+- Not in that proof: fibers and lanes, a handler that resumes, an abort that leaves several activations at once, and a tail call to another function with another destination. A value of a callee that the caller only uses itself still lies among the caller's own temporaries.
+- Neither the compiler nor the runtime has it yet, and no replay tests it. How the parameter names its destination is open.

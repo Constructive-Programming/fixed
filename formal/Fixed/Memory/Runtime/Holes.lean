@@ -79,7 +79,7 @@ theorem empty_acyclic : Acyclic .empty := ⟨fun _ => 0, by simp [Heap.empty]⟩
 
 theorem Thins.acyclic (t : Thins h h') : Acyclic h → Acyclic h'
   | ⟨rank, hr⟩ => ⟨rank, fun p c hp q hq => by
-      obtain ⟨d, hd, hs, _⟩ := t p c hp; exact hr p d hd q (hs q hq)⟩
+      obtain ⟨d, hd, hs, _⟩ := t.cells p c hp; exact hr p d hd q (hs q hq)⟩
 
 /-- Writing the fields of a cell that none of them reaches makes no cycle. -/
 theorem Acyclic.put (a : Acyclic h) (fits : ∀ q ∈ targets ss, ¬ Held h [q] p) :

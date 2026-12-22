@@ -118,6 +118,18 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   outer one, so a reset owes nothing, with holes still open too. `reaches_ok`: such a
   fill ties no cycle where the value does not reach the cell, which `legal` asks for
   because a frame cell has no count to show it. The compiler makes no such cell yet.
+- `Stacks.lean`: where frame cells lie when a function builds its results in a scope of
+  a caller (its destinations, Rule MM7.1). Its own cells go on a stack that none of its
+  destinations uses. `pop_is_reset`: moving that one stack back to its mark frees the
+  cells of its scope and no other, so never a caller's result. `run_ok`: a program runs
+  on the stacks exactly as in `Machine.lean`. `loop_ok`: after a call, or a loop of any
+  number of steps, that stack is as it was, and the others have gained only cells of
+  the results; `dests_apart`: two results are never on one stack. `stacks_enough`: with
+  at most `k` destinations a function, `k + 1` stacks hold everything at any depth of
+  calls. The design has `k = 1` (`two_stacks`, `loop_one`): a function whose result is on
+  one of two stacks uses the other, and one whose result is on the heap uses the first
+  (`own_of_one`, `own_of_none`). Neither the compiler nor the C runtime does this yet, so
+  no replay tests it.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.
@@ -129,7 +141,8 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   failure is lost or repeated; the first one stays primary.
 - `Examples.lean`: a list built in order, a tree node first, a list rebuilt in place
   and the same list held twice, an abort part-way with and without the marker; a list
-  and a tree on a frame, and the heap cell that would leak if a frame's hole took it.
+  and a tree on a frame, and the heap cell that would leak if a frame's hole took it;
+  an `unfold` on two stacks and on one, and a `partition` on three.
 
 **Replay.** These are theorems about the model. What ties the model to the C code is
 a test, not a proof: `conformance/run.sh` has `Conformance.lean` print about 148 000

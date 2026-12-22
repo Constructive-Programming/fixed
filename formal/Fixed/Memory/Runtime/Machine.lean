@@ -9,15 +9,22 @@ import Fixed.Memory.Runtime.Holes
    (`FX_CHECK_FREE`, `FX_CHECK_EXCL`, `FX_CHECK_FRAME`) test it. -/
 namespace Fixed.Memory.Runtime
 
-/-- The heap, the references the program owns, and how many activations are open. -/
+/-- The heap, the references the program owns, and the open activations, innermost first: for each,
+    the scopes its results go to (its destinations, Rule MM7.1). A result that goes to the heap needs
+    none. -/
 structure State where
   heap : Heap
   roots : List Addr
-  scope : Nat
+  dests : List (List Nat)
+
+/-- The scope of the innermost activation; 0 is the program's own, which nothing resets. -/
+def State.scope (st : State) : Nat := st.dests.length
 
 inductive Op where
   /-- A constructor, a static cell, or a frame cell of the innermost activation. -/
   | alloc (ss : List Slot) | static (ss : List Slot) | frame (ss : List Slot)
+  /-- A frame cell of scope `d`, a destination of the innermost activation. -/
+  | result (d : Nat) (ss : List Slot)
   /-- `fx_dup` of an owned reference, and of a field read out of an owned cell. -/
   | dup (p : Addr) | read (p : Addr) (i : Nat)
   | drop (p : Addr)
@@ -26,7 +33,8 @@ inductive Op where
   /-- Fill slot `i` of the last cell of `path`, which the builder holds from its first: heap cells,
       or frame cells. -/
   | fill (head : Addr) (path : List Addr) (i : Nat) (v : Addr)
-  | enter | leave
+  /-- A call, given the scopes its results go to; and its return, or its jump to its own start. -/
+  | enter (ds : List Nat) | leave
   deriving DecidableEq, Repr
 
 def without (rs ts : List Addr) : List Addr := ts.foldl List.erase rs
@@ -70,12 +78,13 @@ def legal (st : State) : Op → Bool
   | .alloc ss => fields st .heap ss
   | .static ss => fields st .static ss
   | .frame ss => fields st (.frame st.scope) ss
+  | .result d ss => (st.dests.headD []).contains d && fields st (.frame d) ss
   | .dup p | .drop p => st.roots.contains p
   | .read p i => st.roots.contains p && (((slotsOf st.heap p)[i]?).bind Slot.target).isSome
   | .dropMoved p mask | .reuse p mask => st.roots.contains p && movable st.heap p mask
   | .reuseExcl p mask => st.roots.contains p && movable st.heap p mask && unique st.heap p
   | .allocAt p ss =>
-    fields ⟨st.heap, st.roots.erase p, st.scope⟩ .heap ss && st.roots.contains p && unique st.heap p &&
+    fields ⟨st.heap, st.roots.erase p, st.dests⟩ .heap ss && st.roots.contains p && unique st.heap p &&
       slotsOf st.heap p == emptied (slotsOf st.heap p) && (slotsOf st.heap p).length == ss.length
   | .fill head path i v =>
     let p := path.getLastD head
@@ -83,7 +92,7 @@ def legal (st : State) : Op → Bool
       fields st (kindOf st.heap p) [.ref v] &&
       (hangs (unique st.heap) st.heap head path ||
         (hangs (onFrame st.heap) st.heap head path && !reaches st.heap p (st.heap.next + 1) v))
-  | .enter => true
+  | .enter ds => ds.all fun d => d == st.scope || (st.dests.headD []).contains d
   | .leave => decide (0 < st.scope) && st.roots.all fun p => !inScope st.scope (st.heap.cells p)
 
 def step (st : State) : Op → Option State
@@ -93,6 +102,8 @@ def step (st : State) : Op → Option State
       heap := alloc st.heap .static ss, roots := st.heap.next :: without st.roots (targets ss) }
   | .frame ss => some { st with
       heap := alloc st.heap (.frame st.scope) ss, roots := st.heap.next :: without st.roots (targets ss) }
+  | .result d ss => some { st with
+      heap := alloc st.heap (.frame d) ss, roots := st.heap.next :: without st.roots (targets ss) }
   | .dup p => return { st with heap := ← dup st.heap p, roots := p :: st.roots }
   | .read p i => do
     let q ← ((slotsOf st.heap p)[i]?).bind Slot.target
@@ -113,15 +124,30 @@ def step (st : State) : Op → Option State
       heap := ← allocAt st.heap p ss, roots := p :: without (st.roots.erase p) (targets ss) }
   | .fill head path i v => return { st with
       heap := ← fill st.heap (path.getLastD head) i v, roots := st.roots.erase v }
-  | .enter => some { st with scope := st.scope + 1 }
-  | .leave => some { st with heap := reset st.heap st.scope, scope := st.scope - 1 }
+  | .enter ds => some { st with dests := ds :: st.dests }
+  | .leave => some { st with heap := reset st.heap st.scope, dests := st.dests.tail }
+
+/-- The class of the cell a call allocates. -/
+def placed (st : State) : Op → Option Kind
+  | .alloc _ => some .heap
+  | .static _ => some .static
+  | .frame _ => some (.frame st.scope)
+  | .result d _ => some (.frame d)
+  | _ => none
+
+/-- What a call does to the cells there were: some are gone, the others keep their class, and at most
+    one is new, of class `new`. -/
+structure Keeps (new : Option Kind) (h h' : Heap) : Prop where
+  next : h'.next = h.next + if new.isSome then 1 else 0
+  cells : ∀ p c', h'.cells p = some c' → (∃ c, h.cells p = some c ∧ c'.count.kind = c.count.kind) ∨
+    (p = h.next ∧ new = some c'.count.kind)
 
 structure Good (st : State) : Prop where
   valid : Valid st.heap st.roots
   written : JunkHeld st.heap []
   acyclic : Acyclic st.heap
 
-def State.empty : State := ⟨.empty, [], 0⟩
+def State.empty : State := ⟨.empty, [], []⟩
 
 theorem empty_good : Good .empty :=
   ⟨empty_valid, fun p c hp => by simp [State.empty, Heap.empty] at hp, empty_acyclic⟩
@@ -175,8 +201,25 @@ theorem put_written (w : JunkHeld h []) (nj : .junk ∉ ss) {c : Count} :
 theorem Thins.written (t : Thins h h') (w : JunkHeld h []) : JunkHeld h' [] := by
   rw [written_iff] at *
   intro p c hp hm
-  obtain ⟨d, hd, _, js⟩ := t p c hp
+  obtain ⟨d, hd, _, js, _⟩ := t.cells p c hp
   exact w p d hd (js hm)
+
+theorem Thins.keeps (t : Thins h h') : Keeps none h h' :=
+  ⟨by simp [t.next], fun p c hp => have ⟨d, hd, _, _, hk⟩ := t.cells p c hp; .inl ⟨d, hd, hk⟩⟩
+
+theorem alloc_keeps {c : Count} {new : Option Kind} (hn : new = some c.kind) :
+    Keeps new h (alloc h c ss) :=
+  hn ▸ ⟨rfl, fun p d hp => by
+    rcases alloc_get hp with ⟨rfl, rfl⟩ | ⟨_, hp⟩
+    · exact .inr ⟨rfl, rfl⟩
+    · exact .inl ⟨d, hp, rfl⟩⟩
+
+theorem put_keeps {c : Count} {old : List Slot} (hp : h.cells p = some ⟨c, old⟩) :
+    Keeps none h (h.put p (some ⟨c, ss⟩)) :=
+  ⟨rfl, fun q d hq => by
+    by_cases e : q = p
+    · subst e; rw [put_same] at hq; cases hq; exact .inl ⟨_, hp, rfl⟩
+    · rw [put_other e] at hq; exact .inl ⟨d, hq, rfl⟩⟩
 
 theorem unique_ok (hu : unique h p = true) : h.cells p = some ⟨.counted 1, slotsOf h p⟩ := by
   cases hp : h.cells p with
@@ -238,24 +281,29 @@ theorem live_slots (v : Valid h rs) (hp : p ∈ rs) : ∃ k, h.cells p = some �
   obtain ⟨⟨k, ss⟩, hc⟩ := v.live p hp
   exact ⟨k, by simp [slotsOf, hc]⟩
 
-/-- A legal call does what it should: the runtime does not stop, and the state stays good. -/
+/-- A legal call does what it should: the runtime does not stop, the state stays good, and every cell
+    that stays keeps its class. -/
 theorem step_ok (g : Good st) (op : Op) (hl : legal st op = true) :
-    ∃ st', step st op = some st' ∧ Good st' := by
+    ∃ st', step st op = some st' ∧ Good st' ∧ Keeps (placed st op) st.heap st'.heap := by
   obtain ⟨v, w, a⟩ := g
   have build : ∀ {c : Count} {ss}, c = .counted 1 ∨ c.kind ≠ .heap → fields st c.kind ss = true →
-      Good ⟨alloc st.heap c ss, st.heap.next :: without st.roots (targets ss), st.scope⟩ := by
+      Good ⟨alloc st.heap c ss, st.heap.next :: without st.roots (targets ss), st.dests⟩ := by
     intro c ss hk hf
     obtain ⟨nj, fits, cnt⟩ := fields_ok hf
     have v' := v.congr fun q => (cnt q).symm
     exact ⟨alloc_ok v' hk fits, alloc_written w nj, alloc_acyclic v.toExact a fits⟩
   have mem : ∀ {p}, st.roots.contains p = true → p ∈ st.roots := by simp
   cases op with
-  | alloc ss => exact ⟨_, rfl, build (.inl rfl) hl⟩
-  | static ss => exact ⟨_, rfl, build (.inr (by simp [Count.kind])) hl⟩
-  | frame ss => exact ⟨_, rfl, build (.inr (by simp [Count.kind])) hl⟩
+  | alloc ss => exact ⟨_, rfl, build (.inl rfl) hl, alloc_keeps rfl⟩
+  | static ss => exact ⟨_, rfl, build (.inr (by simp [Count.kind])) hl, alloc_keeps rfl⟩
+  | frame ss => exact ⟨_, rfl, build (.inr (by simp [Count.kind])) hl, alloc_keeps rfl⟩
+  | result d ss =>
+    simp only [legal, Bool.and_eq_true] at hl
+    exact ⟨_, rfl, build (.inr (by simp [Count.kind])) hl.2, alloc_keeps rfl⟩
   | dup p =>
     obtain ⟨h1, hd, v1, s1⟩ := dup_ok v (v.live p (mem hl))
-    exact ⟨⟨h1, _, _⟩, by simp only [step, hd]; rfl, v1, w.shape s1, s1.shrinks.thins.acyclic a⟩
+    exact ⟨⟨h1, _, _⟩, by simp only [step, hd]; rfl, ⟨v1, w.shape s1, s1.shrinks.thins.acyclic a⟩,
+      s1.shrinks.thins.keeps⟩
   | read p i =>
     simp only [legal, Bool.and_eq_true] at hl
     obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp hl.2
@@ -263,20 +311,21 @@ theorem step_ok (g : Good st) (op : Op) (hl : legal st op = true) :
     obtain ⟨s, hs, ht⟩ := Option.bind_eq_some_iff.mp hq
     obtain ⟨d, hd, _⟩ := v.points p _ hp q (List.mem_filterMap.mpr ⟨s, List.mem_of_getElem? hs, ht⟩)
     obtain ⟨h1, hd, v1, s1⟩ := dup_ok v ⟨d, hd⟩
-    exact ⟨⟨h1, _, _⟩, by simp only [step, hq, Option.bind_eq_bind, Option.bind_some, hd]; rfl, v1, w.shape s1, s1.shrinks.thins.acyclic a⟩
+    exact ⟨⟨h1, _, _⟩, by simp only [step, hq, Option.bind_eq_bind, Option.bind_some, hd]; rfl,
+      ⟨v1, w.shape s1, s1.shrinks.thins.acyclic a⟩, s1.shrinks.thins.keeps⟩
   | drop p =>
     obtain ⟨h1, hd, v1, j1, s1⟩ := drop_ok (erase_valid v (mem hl)) w (by simp)
-    exact ⟨⟨h1, _, _⟩, by simp only [step, hd]; rfl, v1, j1, s1.thins.acyclic a⟩
+    exact ⟨⟨h1, _, _⟩, by simp only [step, hd]; rfl, ⟨v1, j1, s1.thins.acyclic a⟩, s1.thins.keeps⟩
   | dropMoved p mask =>
     simp only [legal, Bool.and_eq_true] at hl
     obtain ⟨k, hp⟩ := live_slots v (mem hl.1)
     obtain ⟨h1, hd, t1, v1⟩ := dropMoved_ok (erase_valid v (mem hl.1)) w (by simp) hp (movable_ok hl.2)
-    exact ⟨⟨h1, _, _⟩, by simp only [step, hd]; rfl, v1, t1.written w, t1.acyclic a⟩
+    exact ⟨⟨h1, _, _⟩, by simp only [step, hd]; rfl, ⟨v1, t1.written w, t1.acyclic a⟩, t1.keeps⟩
   | reuse p mask =>
     simp only [legal, Bool.and_eq_true] at hl
     obtain ⟨k, hp⟩ := live_slots v (mem hl.1)
     obtain ⟨h1, t, hr, j1, t1, post⟩ := reuse_ok (erase_valid v (mem hl.1)) w (by simp) hp (movable_ok hl.2)
-    refine ⟨⟨h1, _, _⟩, by simp only [step, hr]; rfl, ?_, j1, t1.acyclic a⟩
+    refine ⟨⟨h1, _, _⟩, by simp only [step, hr]; rfl, ⟨?_, j1, t1.acyclic a⟩, t1.keeps⟩
     match t, post with
     | none, post => exact post.2
     | some q, post => obtain ⟨rfl, _, _, v1⟩ := post; exact v1
@@ -284,7 +333,7 @@ theorem step_ok (g : Good st) (op : Op) (hl : legal st op = true) :
     simp only [legal, Bool.and_eq_true] at hl
     obtain ⟨h1, hr, _, j1, t1, v1⟩ :=
       reuseExcl_ok (mask := mask) (erase_valid v (mem hl.1.1)) w (by simp) (unique_ok hl.2)
-    exact ⟨⟨h1, _, _⟩, by simp only [step, hr]; rfl, v1, j1, t1.acyclic a⟩
+    exact ⟨⟨h1, _, _⟩, by simp only [step, hr]; rfl, ⟨v1, j1, t1.acyclic a⟩, t1.keeps⟩
   | allocAt p ss =>
     simp only [legal, Bool.and_eq_true, beq_iff_eq] at hl
     obtain ⟨⟨⟨⟨hf, hm⟩, hu⟩, he⟩, hn⟩ := hl
@@ -293,10 +342,10 @@ theorem step_ok (g : Good st) (op : Op) (hl : legal st op = true) :
       (erase_valid v (mem hm)).congr fun q => by
         rw [List.count_cons, List.count_cons, cnt q]
     obtain ⟨h1, hr, v1⟩ := allocAt_ok v0 ⟨_, unique_ok hu, he, hn⟩ fits
-    refine ⟨⟨h1, _, _⟩, by simp only [step, hr]; rfl, v1, ?_, allocAt_acyclic v0 a hr⟩
-    simp only [allocAt, unique_ok hu] at hr
-    split at hr <;> cases hr
-    exact put_written w nj
+    refine ⟨⟨h1, _, _⟩, by simp only [step, hr]; rfl, ⟨v1, ?_, allocAt_acyclic v0 a hr⟩, ?_⟩ <;>
+      (simp only [allocAt, unique_ok hu] at hr; split at hr <;> cases hr)
+    · exact put_written w nj
+    · exact put_keeps (unique_ok hu)
   | fill head path i x =>
     simp only [legal, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true'] at hl
     obtain ⟨⟨⟨hh, hs⟩, hf⟩, hp⟩ := hl
@@ -319,17 +368,18 @@ theorem step_ok (g : Good st) (op : Op) (hl : legal st op = true) :
     have hkind : kindOf st.heap (path.getLastD head) = k.kind := by rw [kindOf, hc]; rfl
     obtain ⟨h1, hr, v1⟩ := fill_ok v0 hc hk (.inl hs)
       (hkind ▸ fits x (by simp [targets, Slot.target]))
-    refine ⟨⟨h1, _, _⟩, by simp only [step, hr]; rfl, v1, ?_, fill_acyclic a hc free hr⟩
-    simp only [fill, hc] at hr
-    split at hr <;> cases hr
-    refine put_written w fun hm => ?_
-    rcases List.mem_or_eq_of_mem_set hm with hm | hm
-    · exact written_iff.mp w _ _ hc hm
-    · cases hm
-  | enter => exact ⟨_, rfl, v, w, a⟩
+    refine ⟨⟨h1, _, _⟩, by simp only [step, hr]; rfl, ⟨v1, ?_, fill_acyclic a hc free hr⟩, ?_⟩ <;>
+      (simp only [fill, hc] at hr; split at hr <;> cases hr)
+    · refine put_written w fun hm => ?_
+      rcases List.mem_or_eq_of_mem_set hm with hm | hm
+      · exact written_iff.mp w _ _ hc hm
+      · cases hm
+    · exact put_keeps hc
+  | enter ds => exact ⟨_, rfl, ⟨v, w, a⟩, rfl, fun _ c hp => .inl ⟨c, hp, rfl⟩⟩
   | leave =>
     simp only [legal, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hl
-    exact ⟨_, rfl, reset_ok v _ hl.2, reset_shrinks.thins.written w, reset_shrinks.thins.acyclic a⟩
+    exact ⟨_, rfl, ⟨reset_ok v _ hl.2, reset_shrinks.thins.written w, reset_shrinks.thins.acyclic a⟩,
+      reset_shrinks.thins.keeps⟩
 
 /-- A program: `none` where a call is not legal, or the runtime would stop. -/
 def exec (st : State) : List Op → Option State
@@ -344,7 +394,7 @@ theorem exec_good : ∀ (ops : List Op) {st : State}, exec st ops = some st' →
     simp only [exec] at r
     split at r
     · next hl =>
-      obtain ⟨st1, hs, g1⟩ := step_ok g op hl
+      obtain ⟨st1, hs, g1, _⟩ := step_ok g op hl
       rw [hs] at r; exact exec_good ops r g1
     · cases r
 

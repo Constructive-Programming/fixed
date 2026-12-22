@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.36
+**Status:** Draft v0.5.37
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-22
+
+**Changes from v0.5.36.** Rules MM6.2 and MM7.1: two scratch stacks instead of one. A function builds its result on one and keeps its own cells on the other, and the roles swap at each call; with one stack a result lies on top of the temporaries of the function that builds it, which cannot be reset before the caller's scope ends. The compiler has one stack still. No program changes.
 
 **Changes from v0.5.35.** Rule MM7.1, "Frames": a cell with a hole may be a frame cell where each value that fills it could be a field of that cell under Rule MM4.1 and owes the frame no drop. It was forbidden outright, against the same rule's destination holes. The compiler still places every such cell on the heap. No program changes.
 
@@ -312,12 +314,15 @@ No large address-space reservation is required, so the same runtime works on 32-
 
 ### 6.2 Data stacks (Rule MM6.2)
 
-Each thread, fiber and lane has one **scratch stack** and zero or more **growable stacks**:
+Each thread, fiber and lane has two **scratch stacks** and zero or more **growable stacks**:
 
-- The scratch stack holds `Frame` values. It is strictly LIFO per scope. A mark is `(chunk, offset)`. Leaving a scope restores the mark and returns or caches the chunks above it.
+- The scratch stacks hold `Frame` values. A function keeps the cells of its own scope on one of them, on the one its destination (Rule MM7.1) does not use: the other stack where the result goes to a scratch stack, the first where it goes to the heap or a region, or where there is no destination. A mark is `(chunk, offset)` on that stack. Leaving the scope restores the mark and returns or caches the chunks above it; the other stack is not touched.
+- So the two stacks swap roles from caller to callee. A callee whose result is only used in its caller's scope builds it on the caller's own stack and keeps its temporaries on the other one, above the caller's unfinished result, and takes them back when it returns. After a call, one stack is as it was, and the other has gained cells of the result only. Two stacks are enough at any depth of calls, because a function has one destination: `k` destinations would need `k + 1`. Proved for a model in `formal/Fixed/Memory/Runtime/Stacks.lean`.
 - A growable stack holds one value under construction whose layout must stay contiguous: a contiguous array, or a packed blob (§16). Linked representations build cell by cell in any region and need no growable stack.
 
-Per-step temporaries go on the scratch stack and the growing carried value on a growable stack, so step scratch never sits above the value that has to grow.
+Per-step temporaries go on a scratch stack and the growing carried value on a growable stack, so step scratch never sits above the value that has to grow. A linked value that grows cell by cell has the same problem in another form: on the same stack as the temporaries of its steps, each temporary would stay below the next cell until the caller's scope ends. The two scratch stacks keep them apart.
+
+*As built:* one scratch stack. No function builds a result in its caller's scope while it has a scope of its own (Rule MM7.1).
 
 ### 6.3 Growth and relocation (Rule MM6.3)
 
@@ -346,7 +351,7 @@ Retention: one live reference into `r` keeps all of `r` alive. Rule MM5.4(3) and
 
 A function whose result escapes only by being returned takes a hidden **destination** parameter and builds its result there, through any call depth and through the selected branch. This matches Goose and destination-passing style. At the call site the caller supplies its own region:
 
-- `let x = f(…)` where `x` is `Frame(s)`: the caller's scratch stack at scope `s`.
+- `let x = f(…)` where `x` is `Frame(s)`: the caller's own scratch stack, at scope `s`. The callee keeps its own cells on the other one (Rule MM6.2).
 - the result flows into the caller's own result: the caller passes its own destination through.
 - `x` is `Region(r)` or `Heap`: that region, or the heap.
 

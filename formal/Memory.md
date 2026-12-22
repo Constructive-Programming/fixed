@@ -62,8 +62,13 @@ keeps them.
 hidden destination parameter (Rule MM7.1; a clone of the callee builds in the caller's
 frame instead); frame cells that hold heap references, borrowed or on a drop list
 (Rule MM4.2; `Heap/` proves drop lists for tickets); counted regions (Rule MM5.4).
-One thing is modelled ahead of the compiler: frame cells with holes (Rule MM7.1), which
-`Runtime/` allows and the compiler does not make yet.
+Two things are modelled ahead of the compiler, in `Runtime/`: frame cells with holes
+(Rule MM7.1), and results built in a scope of a caller. For the second, `Machine.lean`
+gives an activation its destinations and `Stacks.lean` proves where the cells may lie: with
+one destination a function, two stacks that swap roles, stated for `k` destinations and
+`k + 1` stacks. The C runtime has one frame stack, so its replay enters every activation
+without a destination. Fibers and lanes, a handler that resumes, and an abort that leaves
+several activations at once are not in that proof.
 
 **Checked, not proved.** Which `dup`, `drop` and reuse the compiler emits
 (`backend/Rc.scala`): `Runtime/` states what a legal sequence is, and `Counting/` checks

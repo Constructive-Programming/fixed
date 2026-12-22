@@ -215,6 +215,34 @@ import Fixed.Memory.Runtime.Examples
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.exec_no_leak
 
+/-- info: 'Fixed.Memory.Runtime.stacks_enough' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.stacks_enough
+
+/-- info: 'Fixed.Memory.Runtime.pop_is_reset' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.pop_is_reset
+
+/-- info: 'Fixed.Memory.Runtime.run_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.run_ok
+
+/-- info: 'Fixed.Memory.Runtime.dests_apart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.dests_apart
+
+/-- info: 'Fixed.Memory.Runtime.loop_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.loop_ok
+
+/-- info: 'Fixed.Memory.Runtime.two_stacks' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.two_stacks
+
+/-- info: 'Fixed.Memory.Runtime.loop_one' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.loop_one
+
 /-- info: 'Fixed.Memory.Runtime.abort_drop_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.abort_drop_ok

@@ -144,18 +144,21 @@ theorem split_mem : ∀ (mask : Nat) (ss : List Slot), ∀ s,
     have ih := split_mem (mask / 2) ss s
     split at h <;> simp only [List.mem_cons] at * <;> grind
 
-/-- Cells may be gone and fields may be gone, and nothing else is new. -/
-def Thins (h h' : Heap) : Prop :=
-  ∀ p c', h'.cells p = some c' → ∃ c, h.cells p = some c ∧
-    (∀ q ∈ targets c'.slots, q ∈ targets c.slots) ∧ (.junk ∈ c'.slots → .junk ∈ c.slots)
+/-- Cells may be gone and fields may be gone, and nothing else is new; a cell keeps its class. -/
+structure Thins (h h' : Heap) : Prop where
+  next : h'.next = h.next
+  cells : ∀ p c', h'.cells p = some c' → ∃ c, h.cells p = some c ∧
+    (∀ q ∈ targets c'.slots, q ∈ targets c.slots) ∧ (.junk ∈ c'.slots → .junk ∈ c.slots) ∧
+      c'.count.kind = c.count.kind
 
-theorem Shrinks.thins (s : Shrinks h h') : Thins h h' := fun p c' hp =>
-  have ⟨c, hc, hs, _⟩ := s.cells p c' hp; ⟨c, hc, fun _ hq => hs ▸ hq, fun hq => hs ▸ hq⟩
+theorem Shrinks.thins (s : Shrinks h h') : Thins h h' := ⟨s.next, fun p c' hp =>
+  have ⟨c, hc, hs, hk⟩ := s.cells p c' hp; ⟨c, hc, fun _ hq => hs ▸ hq, fun hq => hs ▸ hq, hk⟩⟩
 
-theorem Thins.trans (a : Thins h g) (b : Thins g h') : Thins h h' := fun p c' hp =>
-  have ⟨d, hd, hs, js⟩ := b p c' hp
-  have ⟨c, hc, ht, jt⟩ := a p d hd
-  ⟨c, hc, fun q hq => ht q (hs q hq), jt ∘ js⟩
+theorem Thins.trans (a : Thins h g) (b : Thins g h') : Thins h h' :=
+  ⟨b.next.trans a.next, fun p c' hp =>
+    have ⟨d, hd, hs, js, ks⟩ := b.cells p c' hp
+    have ⟨c, hc, ht, jt, kt⟩ := a.cells p d hd
+    ⟨c, hc, fun q hq => ht q (hs q hq), jt ∘ js, ks.trans kt⟩⟩
 
 /-- A reuse token: a cell of count 1 without children, which its owner fills or drops (PR6.1). -/
 def Token (h : Heap) (p : Addr) (size : Nat) : Prop :=
@@ -231,10 +234,11 @@ theorem reclaim_ok (val : Valid h (p :: rs)) (j : JunkHeld h kept) (sub : ∀ p 
   obtain ⟨h2, hd, v2, j2, s2⟩ := dropSlots_ok (kept := kept)
     (fun q hq => by simp [sub q hq]) (split mask ss).2 v1 j1
     fun hm => nj (split_mem mask ss _ (.inr hm))
-  have t1 : Thins h h1 := fun q c hq => by
+  have t1 : Thins h h1 := ⟨rfl, fun q c hq => by
     by_cases e : q = p
-    · subst e; rw [put_same] at hq; cases hq; exact ⟨_, hp, by simp [emptied_targets], fun hm => absurd hm emptied_junk⟩
-    · rw [put_other e] at hq; exact ⟨c, hq, fun _ hr => hr, id⟩
+    · subst e; rw [put_same] at hq; cases hq
+      exact ⟨_, hp, by simp [emptied_targets], fun hm => absurd hm emptied_junk, rfl⟩
+    · rw [put_other e] at hq; exact ⟨c, hq, fun _ hr => hr, id, rfl⟩⟩
   refine ⟨h2, hd, v2, ?_, j2, t1.trans s2.thins⟩
   obtain ⟨⟨k', s'⟩, hc⟩ := v2.live p (by simp)
   obtain ⟨d, hd', hs, hk⟩ := s2.cells p _ hc
