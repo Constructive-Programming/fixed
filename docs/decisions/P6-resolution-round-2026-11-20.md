@@ -3142,5 +3142,6 @@ Issue 19 of the review of the specs. `spec/cost.md`, the grammar and the editor 
 Put to the owner: accept these props now and report them as open, then decide how much checking to build. The owner: "Let's leave that out as planned for a future release".
 
 - The design stays in `spec/cost.md`, and the specs, the plan and the site say it is deferred.
-- No code changes: a cost prop stays an error. A bound that nothing checks is not accepted.
+- A cost prop stays an error. A bound that nothing checks is not accepted.
+- `--explain-selection` printed `steps=O(1), netCells=O(1), open` for every member of every candidate of a source build, a recursive walk of a linked list included. The value was a constant in the code. The owner agreed to remove it: no bound now counts as *other* (Rule CT8.3) for every candidate alike, so the scores printed are lower and the choices are the same.
 - `fip` on function declarations and selection by measured costs are not part of this.

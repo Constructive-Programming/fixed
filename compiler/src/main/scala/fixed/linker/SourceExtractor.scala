@@ -114,11 +114,6 @@ object SourceExtractor:
         val cardStr = countOpt.map(_.render).getOrElse("symbolic")
         val cardCoeffs = countOpt.map(c => (c.eps0.toString, c.omegaN.toString, c.omega.toString, c.finite.toString))
         val (footprint, locality) = estimateLayout(symbols, d)
-        val claims = satisfied.toList
-          .flatMap(methodNames(symbols, _))
-          .distinct
-          .sorted
-          .map(m => CostClaim(m, CostClass.O1, CostClass.O1, "open"))
         Some(
           Candidate(
             satisfactionId = s"$dataPkg::${d.name}",
@@ -128,7 +123,6 @@ object SourceExtractor:
             declarationOrder = idx,
             isBuiltin = d.owner == SymbolId.Prelude,
             satisfiedBounds = satNames,
-            costClaims = claims,
             footprintBytes = footprint,
             localityScore = locality,
             cardinality = cardStr,

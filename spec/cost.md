@@ -37,7 +37,7 @@ It does **not** specify:
 
 - A cost prop (Rule CT4.1) is an error in either form: `is O(…)` does not parse (`P014`), and the cost terms of a numerical bound are names not found (`T001`). A program states no bound on `steps`, `constructs` or `releases`.
 - Nothing infers or checks a cost (§5, §6), `E120` and `W120` are not reported, and no compile records a bound that selection could refuse a candidate for (Rule CT8.1).
-- The selection report prints `steps=O(1), netCells=O(1), open` for every member of every candidate of a source build. That is a placeholder and not a cost: it is the same for a list and an array, so it decides no choice.
+- The static fallback (Rule CT8.2) finds no bound on any member of a source build, so each counts as *other* (Rule CT8.3), the same for every candidate: contracts decide no choice there, and the selection report prints no claims.
 
 Not deferred: `fip` and `fip(strict)` on a function declaration, which are built (`spec/memory_management.md` §18), and selection by measured costs (Rule CT8.2), which is built in part.
 

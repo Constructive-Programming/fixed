@@ -778,6 +778,7 @@ class LinkerSuite extends munit.FunSuite:
       }
       assertEquals(code3, 0, s"compile --explain-selection failed:\n$err3")
       assert(out3.contains("choice point app::buildBox::result"))
+      assert(!out3.contains("claims:"), s"no cost is inferred, so none may be reported:\n$out3")
 
       /** 4. CLI probe: bad profile file -> exit 17 (class 17 link error). */
       val badProf = dir.resolve("bad-profile.json")
