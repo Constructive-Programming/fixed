@@ -17,7 +17,9 @@ Announce: "Using improve-test-leverage (phase: <phase>)."
   `scala.util.Random` with a fixed seed (`parsing/CorruptionResilienceSuite`).
 - **Time is the main cost.** The suite takes about 41 CPU minutes. Most of it is in the backend suites, which
   compile a program, run `clang` and run the result, often in several modes. A test has 30 s; the slowest ones
-  need 10 s alone, more on a busy machine.
+  need about 5 s alone, more on a busy machine.
+- **Several builds of one program go through `EmitHarness.runs`**: builds with the same IR and flags are one
+  executable, the others are built side by side. A loop that calls `run` for each mode has neither.
 - A test that ships a program costs seconds, one on the typer or the LLVM text costs milliseconds.
 
 ## The ladder

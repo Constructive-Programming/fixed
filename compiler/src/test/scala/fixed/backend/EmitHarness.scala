@@ -2,6 +2,10 @@ package fixed.backend
 
 import java.nio.file.Path
 
+import scala.concurrent.ExecutionContext.Implicits.global
+import scala.concurrent.duration.Duration
+import scala.concurrent.{Await, Future}
+
 /** Building and running programs through the whole slice pipeline, for [[EmitSuite]] and
   * [[ArithmeticRunSuite]]. The tests need `clang` and fail, not skip, without it.
   */
@@ -32,11 +36,22 @@ trait EmitHarness:
     * functions, as `fixed ship --stats` builds them), or with `plain` of the build `fixed ship` makes.
     */
   protected def run(name: String, source: String, stdin: String, mode: Mode, plain: Boolean = false) =
-    val built = ir(name, source, mode.copy(internal = plain))
-    val exe =
-      Backend.ship(built, dir.resolve(s"$name-$mode${if plain then "-plain" else ""}"), !plain, !plain)
-        .fold(d => fail(d.message), identity)
-    Native.run(exe, stdin)
+    runs(name, source, stdin, List(mode -> plain)).head
+
+  /** [[run]] for each mode and kind of `builds`, in their order. Builds with the same IR and flags are one executable,
+    * built and run once; different ones are built and run side by side.
+    */
+  protected def runs(name: String, source: String, stdin: String, builds: List[(Mode, Boolean)]) =
+    val irs = builds.map((mode, plain) => (ir(name, source, mode.copy(internal = plain)), plain))
+    val results = irs.zip(builds).distinctBy(_._1).map { case (key @ (built, plain), (mode, _)) =>
+      Future {
+        val exe =
+          Backend.ship(built, dir.resolve(s"$name-$mode${if plain then "-plain" else ""}"), !plain, !plain)
+            .fold(d => fail(d.message), identity)
+        key -> Native.run(exe, stdin)
+      }
+    }
+    irs.map(Await.result(Future.sequence(results), Duration.Inf).toMap)
 
   /** Run `source` in every build mode (Rule CM5.7), expect exit 0, `expected` on stdout and no leak;
     * the runtime's counters per mode. The plain build (no checks, no counters, internal functions,
@@ -49,15 +64,15 @@ trait EmitHarness:
       stdin: String = "",
       in: List[Mode] = modes
   ): Map[Mode, Map[String, Long]] =
-    in.map { mode =>
-      val (code, out, err) = run(name, source, stdin, mode)
+    val (tested, plain) = runs(name, source, stdin, in.map(_ -> false) ++ in.map(_ -> true)).splitAt(in.size)
+    in.lazyZip(tested).lazyZip(plain).map { case (mode, (code, out, err), (plainCode, plainOut, _)) =>
       assertEquals(code, 0, s"$mode: $err")
       assertEquals(out, expected, mode)
       val counts = Native.counters(err)
       assert(counts.contains("allocs") && counts.contains("frees"), s"$mode: no runtime counters: $err")
       assertEquals(counts.get("allocs"), counts.get("frees"), s"$mode: leak: $err")
       assertEquals(counts.get("frame_allocs"), counts.get("frame_frees"), s"$mode: a frame cell never reset: $err")
-      assertEquals(run(name, source, stdin, mode, plain = true).take(2), (0, expected), s"$mode, plain build")
+      assertEquals((plainCode, plainOut), (0, expected), s"$mode, plain build")
       mode -> counts
     }.toMap
 

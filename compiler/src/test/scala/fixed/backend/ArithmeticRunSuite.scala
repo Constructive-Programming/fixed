@@ -23,13 +23,11 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     * `panic` on standard error.
     */
   private def aborts(name: String, src: String, printed: String, panic: Panic): Unit =
-    modes.foreach { mode =>
-      List(false, true).foreach { plain =>
-        val (code, out, err) = run(name, src, "", mode, plain)
-        assertEquals((code, out), (101, printed), s"$mode $plain: $err")
-        val expected = s"fixed: panic: ${panic.kind} at $name.fixed:${at(src, panic.op)}\n"
-        assert(err.contains(expected), s"$mode $plain: $err")
-      }
+    val builds = modes.flatMap(mode => List(mode -> false, mode -> true))
+    val expected = s"fixed: panic: ${panic.kind} at $name.fixed:${at(src, panic.op)}\n"
+    builds.zip(runs(name, src, "", builds)).foreach { case (build, (code, out, err)) =>
+      assertEquals((code, out), (101, printed), s"$build: $err")
+      assert(err.contains(expected), s"$build: $err")
     }
 
   test("Rule E3.6.j: an unhandled arithmetic effect ends the program with the operation's position, status 101"):
