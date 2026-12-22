@@ -105,7 +105,7 @@ object Consume:
   private def liveAfter(e: Expr, after: Set[String], lent: Set[Atom.Var]): List[(String, Int)] =
     e match
       case Expr.Let(x, rhs, body) =>
-        val live = Core.freeVars(body).map(_.name) - x.name ++ after
+        val live = body.freeVars.map(_.name) - x.name ++ after
         val held = (v: Atom.Var) => live(v.name) || lent(v)
         val here = rhs match
           case Rhs.Call(f, as, false) => kept(f, as, held)
@@ -113,7 +113,7 @@ object Consume:
           case other                  =>
             val inner = Expr.Let(x, other, Expr.Ret(x))
             val used =
-              Core.freeVars(Expr.Let(x, other, Expr.Ret(Atom.UnitC))).filter(v => v.ctype.counted && live(v.name)) --
+              Expr.Let(x, other, Expr.Ret(Atom.UnitC)).freeVars.filter(v => v.ctype.counted && live(v.name)) --
                 Rc.reused(inner)
             Core.branches(other).flatMap(liveAfter(_, live, lent ++ Rc.lentFields(inner, lent ++ used)))
         here ++ liveAfter(body, after, lent)
@@ -133,7 +133,7 @@ object Consume:
       e match
         case Expr.Let(x, Rhs.Move(v: Atom.Var), body) if gone(v) =>
           val rest = unread(body, gone + x)
-          if Core.freeVars(rest).contains(x) then Expr.Let(x, Rhs.Move(v), rest) else rest
+          if rest.freeVars.contains(x) then Expr.Let(x, Rhs.Move(v), rest) else rest
         case Expr.Let(x, rhs, body) => Expr.Let(x, rhs.mapBranches(unread(_, gone)), unread(body, gone))
         case Expr.Dup(x, b)         => Expr.Dup(x, unread(b, gone))
         case Expr.Drop(x, b)        => Expr.Drop(x, unread(b, gone))

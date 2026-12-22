@@ -365,7 +365,7 @@ private[backend] trait Callees:
         baselines += name
         val f = fns(name)
         val used = openDeps(
-          Core.freeVars(f.body) ++ (f.params ++ Core.lets(f.body).map(_._1)).flatMap(Core.witnessOf) ++
+          f.body.freeVars ++ (f.params ++ Core.lets(f.body).map(_._1)).flatMap(Core.witnessOf) ++
             Core.witnessOf(Atom.Var("result", f.ret))
         )
         val kept = if recursed(name) then all else all.filter((_, p) => hiddenOf(p).exists(used))

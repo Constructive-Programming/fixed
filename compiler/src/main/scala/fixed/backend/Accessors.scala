@@ -45,13 +45,13 @@ private[backend] trait Accessors:
 
   /** `vs` with the witnesses that the open-instance witnesses among them are computed from, transitively. */
   protected def openDeps(vs: Set[Var]): Set[Var] =
-    Core.fix(vs)(acc => acc ++ acc.filter(v => openNamed.contains(v.name)).flatMap(v => Core.freeVars(definition(v))))
+    Core.fix(vs)(acc => acc ++ acc.filter(v => openNamed.contains(v.name)).flatMap(v => definition(v).freeVars))
 
   /** The variables `e` uses but does not bind, with each open-instance witness among them replaced
     * by the witnesses it is computed from.
     */
   protected def freeWitnessed(e: Expr): Set[Var] =
-    openDeps(Core.freeVars(e)).filterNot(v => openNamed.contains(v.name)) -- Core.lets(e).map(_._1)
+    openDeps(e.freeVars).filterNot(v => openNamed.contains(v.name)) -- Core.lets(e).map(_._1)
 
   /** `f` with its open instances' constructors and field reads through the accessors, and the
     * witnesses of those instances bound. Idempotent.
@@ -180,7 +180,7 @@ private[backend] trait Accessors:
     val params = f.params
     val binders = params ++ Core.lets(body).map(_._1)
     val bound = binders.map(_.name).toSet
-    val used = Core.freeVars(body) ++ binders.flatMap(Core.witnessOf)
+    val used = body.freeVars ++ binders.flatMap(Core.witnessOf)
     val needed = openDeps(used).filter(v => openNamed.contains(v.name) && !bound(v.name))
 
     /** Each needed witness after those it is computed from. */
@@ -190,12 +190,12 @@ private[backend] trait Accessors:
         case v :: vs =>
           if out.contains(v) then ordered(vs, out)
           else
-            val deps = Core.freeVars(definition(v)).filter(u => openNamed.contains(u.name) && !bound(u.name)).toList
+            val deps = definition(v).freeVars.filter(u => openNamed.contains(u.name) && !bound(u.name)).toList
             ordered(vs, ordered(deps, out) :+ v)
     val defs = ordered(needed.toList.sortBy(_.name), Nil).map(v => v -> definition(v))
 
     def place(e: Expr, pending: List[(Var, Expr)], have: Set[String]): Expr =
-      val (ready, waiting) = pending.partition((_, d) => Core.freeVars(d).forall(u => have(u.name)))
+      val (ready, waiting) = pending.partition((_, d) => d.freeVars.forall(u => have(u.name)))
       if ready.nonEmpty then
         ready.foldRight(place(e, waiting, have ++ ready.map(_._1.name)))((r, acc) => splice(r._2, acc))
       else if pending.isEmpty then e
@@ -205,7 +205,7 @@ private[backend] trait Accessors:
           case Expr.Dup(x, b)  => Expr.Dup(x, place(b, pending, have))
           case Expr.Drop(x, b) => Expr.Drop(x, place(b, pending, have))
           case Ret(_)          =>
-            val missing = pending.flatMap((_, d) => Core.freeVars(d)).filterNot(u => have(u.name)).map(_.name)
+            val missing = pending.flatMap((_, d) => d.freeVars).filterNot(u => have(u.name)).map(_.name)
             report(
               s"`${f.name}` uses the layout witnesses ${pending.map(_._1.name).mkString(", ")}, computed from ${missing.distinct.mkString(", ")}, which it does not bind"
             )

@@ -261,7 +261,7 @@ object Backend:
           else c
         )
       )
-      val candidates = Core.merge(typeAxis, versions.candidates, Nil)(_ ++ _).view.mapValues(_.sortBy(_.key)).toMap
+      val candidates = Core.merge(typeAxis, versions.candidates)(_ ++ _).view.mapValues(_.sortBy(_.key)).toMap
       val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
       val memory = Memory(all, table, spans).run()
       val id = (name: String) => unit.symbols.prelude(name).toInt.toLong

@@ -125,7 +125,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     else ParamEscape.Unbounded
 
   private def merge(a: Map[String, Set[Escape]], b: Map[String, Set[Escape]]): Map[String, Set[Escape]] =
-    Core.merge(a, b, Set.empty[Escape])(_ ++ _)
+    Core.merge(a, b)(_ ++ _)
 
   private def flows(as: List[Atom], es: Set[Escape]): Map[String, Set[Escape]] =
     as.flatMap(Core.countedVar).map(v => v.name -> es).toMap

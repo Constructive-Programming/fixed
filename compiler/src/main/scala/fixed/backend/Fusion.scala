@@ -541,7 +541,7 @@ private[backend] trait Fusion:
   private def strip(code: Fn, n: Int): Option[(List[Var], Expr)] =
     def go(e: Expr, left: Int, got: List[Var]): Option[(List[Var], Expr)] =
       e match
-        case _ if left == 0 => Option.when(!Core.freeVars(e).contains(code.params.head))((got.reverse, e))
+        case _ if left == 0 => Option.when(!e.freeVars.contains(code.params.head))((got.reverse, e))
         case Expr.Let(c, Rhs.Field(env, _), b) if env == code.params.head => go(b, left - 1, c :: got)
         case _                                                            => None
     code.params.headOption.flatMap(_ => go(code.body, n, Nil))
@@ -710,7 +710,7 @@ private[backend] trait Fusion:
             foldBranch(tag, fs, a => bound(callNext(name, ps, nextMap(rem, seed -> a)), s.rt))
           )
         (name, ps, guarded(onZero())(stepCase)) :: endParts
-    Option.when(parts.forall((_, ps, body) => (Core.freeVars(body) -- ps.map(_._1)).isEmpty)) {
+    Option.when(parts.forall((_, ps, body) => (body.freeVars -- ps.map(_._1)).isEmpty)) {
       parts.foreach((n, ps, body) => fns(n) = Fn(n, ps.map(_._1), s.rt, body))
       val codes = s.bounds.flatMap(_.code).map(_._1.name)
       codes.foreach(c => inlinedInto(c) = inlinedInto(c) ++ parts.map(_._1))

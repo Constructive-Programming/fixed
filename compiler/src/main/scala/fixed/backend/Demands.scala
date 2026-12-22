@@ -23,7 +23,7 @@ enum Demand:
   */
 final case class Need(root: Demand, parts: Map[Need.Part, Demand]):
   infix def join(that: Need): Need =
-    Need(root join that.root, (parts.keySet ++ that.parts.keySet).map(k => k -> (part(k) join that.part(k))).toMap)
+    Need(root join that.root, Core.merge(parts, that.parts)(_ join _))
 
   def part(k: Need.Part): Demand = parts.getOrElse(k, Demand.Zero)
 
@@ -125,10 +125,10 @@ final class Demands(
   private def sig(f: String, i: Int): Need =
     signatures.get(f).flatMap(_.lift(i)).getOrElse(if byName.contains(f) then Need.zero else Need.own)
 
-  private[backend] def names(e: Expr): Set[String] = Core.freeVars(e).map(_.name)
+  private[backend] def names(e: Expr): Set[String] = e.freeVars.map(_.name)
 
   private def join(a: Map[String, Need], b: Map[String, Need]): Map[String, Need] =
-    Core.merge(a, b, Need.zero)(_ join _)
+    Core.merge(a, b)(_ join _)
 
   private def walk(e: Expr, ctx: Ctx, fn: String): Map[String, Need] =
     e match

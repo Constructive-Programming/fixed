@@ -82,7 +82,7 @@ private[backend] trait Nested:
     val bound = params ++ Core.lets(body).map(_._1)
 
     /** Witnesses first: captures load in order, and copying a slot needs its witness loaded. */
-    (Core.freeVars(body) ++ bound.flatMap(Core.witnessOf) -- params).toList.sortBy(v =>
+    (body.freeVars ++ bound.flatMap(Core.witnessOf) -- params).toList.sortBy(v =>
       (v.ctype != CType.Witness, v.name)
     )
 

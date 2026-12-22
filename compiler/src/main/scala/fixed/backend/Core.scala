@@ -203,6 +203,17 @@ enum Expr:
   case Dup(x: Atom.Var, body: Expr)
   case Drop(x: Atom.Var, body: Expr)
 
+  /** Every variable this uses but does not bind (a slot's witness too): a lambda's captures. Kept, because the passes
+    * ask it of each rest of a body in turn, and each contains the next.
+    */
+  lazy val freeVars: Set[Atom.Var] =
+    def vars(as: List[Atom]): List[Atom.Var] = as.flatMap(Core.vars).flatMap(v => v :: Core.witnessOf(v).toList)
+    this match
+      case Let(x, r, body) => (body.freeVars - x) ++ Core.branches(r).flatMap(_.freeVars) ++ vars(Core.atoms(r))
+      case Ret(a)          => vars(List(a)).toSet
+      case Dup(x, b)       => b.freeVars ++ vars(List(x))
+      case Drop(x, b)      => b.freeVars ++ vars(List(x))
+
 /** A function; `version` is set on what [[Versions]] builds, and `instance` is what it is a version of. */
 final case class Fn(name: String, params: List[Atom.Var], ret: CType, body: Expr, version: Option[Version] = None):
   def instance: String = version.fold(name)(_.of)
@@ -236,9 +247,10 @@ object Core:
       case Expr.Drop(x, b)        => Expr.Drop(x, mapLets(b)(f))
       case Expr.Ret(_)            => e
 
-  /** `a` and `b` merged by key, `zero` standing for an absent entry. */
-  def merge[V](a: Map[String, V], b: Map[String, V], zero: V)(f: (V, V) => V): Map[String, V] =
-    (a.keySet ++ b.keySet).map(k => k -> f(a.getOrElse(k, zero), b.getOrElse(k, zero))).toMap
+  /** `a` and `b` merged by key, `f` joining the values of a key in both; the smaller is added to the larger. */
+  def merge[K, V](a: Map[K, V], b: Map[K, V])(f: (V, V) => V): Map[K, V] =
+    if a.size < b.size then merge(b, a)((x, y) => f(y, x))
+    else b.foldLeft(a) { case (m, (k, v)) => m.updated(k, m.get(k).fold(v)(f(_, v))) }
 
   /** The counted variable `a` is, if any: the only atoms reference counting tracks. */
   def countedVar(a: Atom): Option[Atom.Var] =
@@ -343,15 +355,6 @@ object Core:
       case v: Atom.Var          => List(v)
       case Atom.DynTable(_, cs) => cs.flatMap(vars)
       case _                    => Nil
-
-  /** Every variable `e` uses but does not bind (a slot's witness too): a lambda's captures. */
-  def freeVars(e: Expr): Set[Atom.Var] =
-    def vars(as: List[Atom]): Set[Atom.Var] = as.flatMap(Core.vars).flatMap(v => v :: witnessOf(v).toList).toSet
-    e match
-      case Expr.Let(x, r, body) => vars(atoms(r)) ++ branches(r).flatMap(freeVars) ++ (freeVars(body) - x)
-      case Expr.Ret(a)          => vars(List(a))
-      case Expr.Dup(x, b)       => freeVars(b) ++ vars(List(x))
-      case Expr.Drop(x, b)      => freeVars(b) ++ vars(List(x))
 
 /** Payload layout of a heap object (`spec/memory_management.md` Rule PR3.1, `spec/compilation_model.md`
   * Rules CM3.3 and CM3.4): every field takes one 64-bit slot, in declaration order, whatever the

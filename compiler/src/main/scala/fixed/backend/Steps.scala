@@ -273,7 +273,7 @@ object Steps:
               go(b, i + 1, acc :+ x)
             case other => (acc, other)
         val (caps, rest) = go(fn.body, 0, Nil)
-        Option.when(!Core.freeVars(rest).contains(env))((caps, rest))
+        Option.when(!rest.freeVars.contains(env))((caps, rest))
       }
 
     private def codeShape(code: String): Option[(List[Var], Expr)] =
@@ -640,7 +640,7 @@ object Steps:
     private def isNestedCode(code: String): Boolean =
       lower.exists(_.nestedNames.contains(code))
 
-    private def mentions(x: Var, e: Expr): Boolean = Core.freeVars(e).contains(x)
+    private def mentions(x: Var, e: Expr): Boolean = e.freeVars.contains(x)
 
     private def availableSource(k: Known, dropped: Set[String]): Option[Atom.Var] =
       k.source.filterNot(v => dropped(v.name))
