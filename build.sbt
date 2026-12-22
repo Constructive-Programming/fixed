@@ -52,6 +52,9 @@ ThisBuild / semanticdbEnabled := true
 ThisBuild / strykerExcludedMutations := Seq("StringLiteral")
 ThisBuild / strykerReporters := Seq("console", "json", "html")
 ThisBuild / strykerThresholdsBreak := 0
+// Each runner of a suite that ships programs starts several `clang`s: more of them overload the machine, and a test
+// that then times out counts as a kill.
+ThisBuild / strykerConcurrency := 3
 
 // Copy-paste detection: PMD CPD in an isolated config, forked, so its
 // Scala 2.13 deps never touch the compiler classpath. Fails on any

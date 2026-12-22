@@ -13,7 +13,7 @@ $Q coverage util.SourceFileSuite                           # coverage these suit
 - **Time.** Measure on a quiet machine (`uptime`); run what you compare side by side or in the same state. A
   uniform slowdown is load, not the code. In a suite, the first test includes the warm-up of the JVM.
 - **Mutation: always a few files and the suites that guard them.** `SourceFile.scala` with its own suite is 49
-  mutants in half a minute. The whole compiler against the whole suite is not possible: each mutant would run
+  mutants in about a minute and a half, with three runners (`strykerConcurrency`). The whole compiler against the whole suite is not possible: each mutant would run
   minutes of tests. Pick suites that take seconds; a file guarded only by backend suites is a finding (move a
   test to a cheaper level first).
 - A mutant that the chosen suites miss may be killed by another suite. Before calling it a gap, look for the
