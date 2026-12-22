@@ -140,3 +140,10 @@ jobs:
       # Runs of the proved heap model, repeated on fixed_rt.c and fixed_rt_gpu.cpp (formal/README.md).
       - name: replay against the runtime
         run: formal/conformance/run.sh
+      # Random programs: what the checker of counted code accepts runs well on that model
+      # (formal/README.md, "Counted code"). Shows the smallest one that does not.
+      - name: test the checker of counted code
+        working-directory: formal
+        run: |
+          "$HOME/.elan/bin/lake" build counting-runs
+          .lake/build/bin/counting-runs

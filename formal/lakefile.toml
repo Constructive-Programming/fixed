@@ -19,3 +19,8 @@ root = "Conformance"
 [[lean_exe]]
 name = "counting"
 root = "Counting"
+
+# Random counted programs: what the checker accepts must run well on the heap model.
+[[lean_exe]]
+name = "counting-runs"
+root = "CountingRuns"

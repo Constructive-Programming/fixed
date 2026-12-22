@@ -1200,6 +1200,17 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   cell that does not end before it. The last two stay, tested on Core built by hand: a `Hole` as a
   read, and `fx_reuse_excl` only where every `Reuse` is unconditional. CI job `counted` runs the
   check on each push.
+- **The checker, tested (2026-12-22)**, `formal/CountingRuns.lean`: random programs run on the
+  heap model (`Counting/Run.lean`), and the checker may accept none that a run stops; CI job `lean`
+  runs it. It found five faults in the checker, all about holes: a hole left open in one branch, or
+  in a cell a branch returns; the open slot read, or its cell given to other code; a cell filled
+  into itself; a field of a frame cell or of a shared cell made a hole; and a hole left open by a
+  call that aborted, whose handler goes on to use the cell. `Counting/Examples.lean` has each. The
+  repaired checker still reports nothing on the 3,500 builds, so the compiler makes no such code. In
+  75,000 right programs and 450,000 suspect ones, of five seeds, it then rejected no right one and
+  accepted none that a run stops. Of 34 ways to weaken the checker, a rule or an assumption each,
+  the test notices 32, two of them only in 25,000 programs. The other two are about code between a
+  call and the test for its abort; each has an example that fails without its rule.
 - **Next candidate, not decided.** Prove that checker: code it accepts makes only calls the model
   calls legal (`formal/README.md`, next obligation 4).
 

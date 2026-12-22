@@ -31,6 +31,8 @@ structure State where
   markers : List Var := []
   /-- The holes not yet filled: a cell's slot, or, after `Rhs.Hole`, the variable of its address. -/
   open' : List (Var × Option Nat) := []
+  /-- Cells that may have an unfilled hole if an abort is pending: the callee that aborted had it. -/
+  unsure : List Var := []
   /-- Fields built with a constant, which may stand for a hole of a type the code does not know. -/
   blanks : List (Var × Nat) := []
   pending : Pending := .no
@@ -84,6 +86,25 @@ def fuel : Nat := 10000
 /-- The caller's own: a borrowed parameter's lender. -/
 def outer : Var := 1000000000
 
+/-- The variable that owns `x`: itself, or the first owner it is read out of or was moved into. -/
+def State.owner (s : State) : Nat → Var → Var
+  | 0, x => x
+  | n + 1, x =>
+    let r := s.root x
+    if s.own.contains r || s.free.contains r then r else match s.lender.lookup r with
+      | some y => if y = outer then r else s.owner n y
+      | none => r
+
+/-- `x` may reach an unfilled hole. A cell with one has one reference, so what reaches it holds it. -/
+def State.holed (s : State) (x : Var) : Bool :=
+  s.open'.any fun (y, _) => s.owner fuel y = s.owner fuel x
+
+/-- The holes of cells not given up yet. -/
+def State.unfilled (s : State) : List (Var × Option Nat) := s.open'.filter (s.usable fuel ·.1)
+
+/-- An abort is pending: what it may have left unfilled is a hole. -/
+def State.aborted (s : State) : State := { s with open' := s.unsure.map (·, none) ++ s.open', unsure := [] }
+
 def need (s : State) (x : Var) (what : String) : M Unit := do
   unless s.usable fuel x do throw s!"{shown names x} {what} after its last reference is gone"
   if s.tokens.contains (s.root x) then throw s!"{shown names x}, a reuse token, {what}"
@@ -101,6 +122,10 @@ def takeAtom (s : State) (a : Atom) (what : String) : M State :=
     if s.tokens.contains (s.root x) then throw s!"{shown names x}, a reuse token, {what}"
     take names s x what
   | _ => return s
+
+/-- What leaves this code, or is read by other code, has no unfilled hole. -/
+def filled (s : State) (a : Atom) (what : String) : M Unit := do
+  if let .var x .counted := a then if s.holed x then throw s!"{shown names x} {what} with an unfilled hole"
 
 def takeAll (s : State) (as : List Atom) (what : String) : M State :=
   as.foldlM (fun s a => takeAtom names s a what) s
@@ -132,16 +157,7 @@ def build (s : State) (x : Var) (frame : Bool) (as : List Atom) : M State := do
     unless holes.isEmpty do throw "a frame cell with a hole"
   let s1 ← takeAll names s as "is stored"
   let s2 := give s1 x .counted (frame || as.isEmpty)
-  return { as.foldl (fun s a => if marker a then s else lend s x a) s2 with open' := holes ++ s2.open', blanks := blanks ++ s2.blanks }
-
-/-- The ownership root of a borrowed variable: the first owner above it. -/
-def State.owner (s : State) : Nat → Var → Var
-  | 0, x => x
-  | n + 1, x =>
-    let r := s.root x
-    if s.own.contains r || s.free.contains r then r else match s.lender.lookup r with
-      | some y => s.owner n y
-      | none => r
+  return { as.foldl (fun s a => if marker a then s else lend s x a) s2 with open' := holes ++ s2.open', blanks := if frame then s2.blanks else blanks ++ s2.blanks }
 
 def enter (s : State) (what : String) : M Unit := do
   unless s.pending == .no do throw s!"{what} while an abort may be pending"
@@ -150,6 +166,8 @@ def enter (s : State) (what : String) : M Unit := do
     address goes with the parameter before it, which holds the cell. -/
 def pass (s : State) (f : String) (sig : Sig) (as : List Atom) : M State := do
   unless as.length = sig.params.length do throw s!"{f} called with {as.length} arguments"
+  let holders := (as.zip (as.drop 1)).map fun (_, b) => match b with | .var _ .hole => true | _ => false
+  for (a, holder) in as.zip (holders ++ [false]) do unless holder do filled names s a s!"is passed to {f}"
   let mut s := s
   for (((a, p), free), i) in ((as.zip sig.params).zip sig.free).zipIdx do
     if free ∧ p.cls = .counted ∧ ¬ atomFree s a then demote (.param f i)
@@ -158,12 +176,15 @@ def pass (s : State) (f : String) (sig : Sig) (as : List Atom) : M State := do
       let keeper := match as[i - 1]? with | some (.var k .counted) => s.root k | _ => outer
       unless s.usable fuel h ∧ s.owner fuel h = keeper do
         throw s!"hole {shown names h} passed without the value that holds it"
-      s := { s with open' := s.open'.erase (s.root h, none) }
+      s := { s with open' := s.open'.erase (s.root h, none), unsure := (s.lender.lookup (s.root h)).toList ++ s.unsure }
+  for (a, holder) in as.zip holders do if holder then filled names s a s!"is passed to {f}"
   for (a, p) in as.zip sig.params do
     unless p.borrowed do s ← takeAtom names s a s!"is passed to {f}"
   for (a, p) in as.zip sig.params do
     if p.borrowed then if let .var x .counted := a then need names s x s!"is lent to {f}"
-  return s
+  -- The callee may have kept a second reference: no field of it becomes a hole any more.
+  let passed := as.filterMap fun a => match a with | .var x _ => some (s.root x) | _ => none
+  return { s with blanks := s.blanks.filter (!passed.contains ·.1) }
 
 /-- A variable the runtime's mask names becomes owned: the field `slot` of `x`, read before. -/
 def movedOut (s : State) (x : Var) (mask : Nat) : M State := do
@@ -186,7 +207,9 @@ partial def expr (s : State) (out : Atom → State → M (State × Bool)) : Expr
   | .ret a => some <$> out a s
   | .dup x body => do
     need names s x "is duplicated"
+    filled names s.aborted (.var x .counted) "is duplicated"
     let r := s.root x
+    let s := { s with blanks := s.blanks.filter (·.1 ≠ r) }
     expr (if s.free.contains r then s else { s with own := r :: s.own }) out body
   | .drop x body => do
     let s ← take names s x "is dropped"
@@ -211,15 +234,16 @@ partial def rhs (s : State) (x : Var) (c : Cls) : Rhs → M (Option State)
     enter s s!"{f} is called"
     let s ← pass names s f sig as
     let s := give s x c sig.freeRet
-    return some (if sig.quiet then s else pend s x)
+    return some (if sig.quiet then { s with unsure := [] } else pend s x)
   | .catch f as => do
     let some sig := g.sigs[f]? | throw s!"unknown function {f}"
     enter s s!"{f} is called"
     let s ← pass names s f sig as
     let s := give s x c sig.freeRet
-    return some (if sig.quiet then s else pend s x)
+    return some (if sig.quiet then { s with unsure := [] } else pend s x)
   | .indirect as => do
     enter s "a closure or a table entry is called"
+    for a in as do filled names s a "is passed to unknown code"
     let s ← takeAll names s as "is passed to unknown code"
     let s := give s x c
     return some (if g.aborts then pend s x else s)
@@ -243,7 +267,7 @@ partial def rhs (s : State) (x : Var) (c : Cls) : Rhs → M (Option State)
     | .var y .counted =>
       need names s y "is read"
       let r := s.root y
-      if s.open'.contains (r, some i) then throw s!"hole {i} of {shown names y} is read"
+      filled names s o "is read"
       if c ≠ .counted then return some s
       match s.part.lookup (r, i) with
       | some f => return some { s with same := (x, s.root f) :: s.same }
@@ -267,6 +291,8 @@ partial def rhs (s : State) (x : Var) (c : Cls) : Rhs → M (Option State)
       unless s.open'.contains (r, none) do throw s!"hole {shown names y} is filled twice"
       unless s.usable fuel y do throw s!"hole {shown names y} is filled after its cell is gone"
       let some cell := s.lender.lookup r | throw "a hole without a cell"
+      if let .var z .counted := v then
+        if s.owner fuel y = s.root z then throw s!"{shown names z} is filled into itself"
       let s ← takeAtom names { s with open' := s.open'.erase (r, none) } v "is filled in"
       return some (lend s cell v)
     | _ => throw "a fill of no hole"
@@ -277,11 +303,11 @@ partial def rhs (s : State) (x : Var) (c : Cls) : Rhs → M (Option State)
     | "fx_hole", _ => return some { s with own := x :: s.own, markers := x :: s.markers }
     | "fx_aborting", _ => return some { s with tests := (x, true) :: s.tests }
     | "fx_abort_catch", _ => return some { s with tests := (x, false) :: s.tests }
-    | "fx_abort_suspend", _ => return some { s with kept := s.pending :: s.kept, pending := .no, tests := [] }
+    | "fx_abort_suspend", _ => return some { s.aborted with kept := s.pending :: s.kept, pending := .no, tests := [] }
     | "fx_abort_resume", _ =>
       match s.kept with
       | k :: ks =>
-        let pending := match s.pending, k with | .no, .no => .no | .no, k => k | _, _ => .maybe []
+        let pending := match s.pending, k with | .no, k => k | _, .yes => .yes | _, _ => .maybe []
         return some { s with pending, kept := ks, tests := [] }
       | [] => throw "an abort resumed that was not suspended"
     | "fx_drop_moved", .var y _ :: _ => do
@@ -302,6 +328,7 @@ partial def rhs (s : State) (x : Var) (c : Cls) : Rhs → M (Option State)
         | _ => throw "reuse of no variable"
       else
         if c = .counted then enter s s!"{f} makes a value"
+        for a in as do filled names s a s!"is passed to {f}"
         let s ←
           if borrows then do
             for a in as do if let .var y .counted := a then need names s y s!"is lent to {f}"
@@ -317,8 +344,8 @@ partial def rhs (s : State) (x : Var) (c : Cls) : Rhs → M (Option State)
       | some still =>
         let zeros := match s.pending with | .maybe zs => zs.map s.root | _ => []
         let gone := { s with free := zeros ++ s.free, own := s.own.filter (!zeros.contains ·) }
-        let yes := { gone with pending := if still then .yes else .no }
-        let no := if still then { s with pending := .no } else s
+        let yes := { gone.aborted with pending := if still then .yes else .no }
+        let no := if still then { s with pending := .no, unsure := [] } else s
         branches s x c (if s.pending == .no then [(s, e)] else if still && s.pending == .yes then [(yes, t)] else [(yes, t), (no, e)])
       | none => branches s x c [(s, t), (s, e)]
     | .none => branches s x c [(s, t), (s, e)]
@@ -332,6 +359,7 @@ partial def rhs (s : State) (x : Var) (c : Cls) : Rhs → M (Option State)
 partial def branches (s : State) (x : Var) (c : Cls) (bs : List (State × Expr)) : M (Option State) := do
   let out := fun (a : Atom) (t : State) => do
     let free := atomFree t a
+    unless t.pending == .yes do filled names t a "is a branch's result"
     let t' ← takeAtom names t a "is a branch's result"
     let t' := if free then { t' with free := x :: t'.free } else match a, t.pending with
       | .var y .counted, .maybe zs =>
@@ -346,6 +374,13 @@ partial def branches (s : State) (x : Var) (c : Cls) (bs : List (State × Expr))
       free := free && f
   let some first := ends.head? | return none
   unless ends.all (·.kept.length = first.kept.length) do throw "branches leave different aborts suspended"
+  -- The holes left open, unless an abort is pending: the same after every branch, and from before it.
+  let going := ends.filter (·.pending != .yes)
+  let left := (going.head?.map (·.unfilled)).getD []
+  unless going.all fun t => t.unfilled.all (fun h => left.contains h && s.open'.contains h) && left.all t.unfilled.contains do
+    throw s!"branches of {shown names x} leave a hole unfilled"
+  let unsure := (ends.filter (·.pending != .no)).flatMap fun t =>
+    t.unsure ++ if t.pending == .yes then t.open'.map fun (y, i) => if i.isSome then y else (t.lender.lookup y).getD y else []
   let mut own : List Var := []
   for z in (ends.flatMap (·.own)).eraseDups do
     let counts := (ends.filter (!·.free.contains z)).map (·.own.count z)
@@ -363,7 +398,8 @@ partial def branches (s : State) (x : Var) (c : Cls) (bs : List (State × Expr))
   let gone := s.own.filter fun z => ends.all (·.free.contains z)
   return some (give { s with
     own, pending, tests := [], kept := first.kept, free := gone ++ s.free
-    open' := first.open'.filter s.open'.contains
+    blanks := s.blanks.filter fun b => ends.all (·.blanks.contains b)
+    open' := left, unsure := (unsure.filter (s.usable fuel)).eraseDups
     lender := (first.lender.filter fun (y, _) => s.own.contains y && !own.contains y) ++ s.lender } x c free)
 end
 
@@ -391,9 +427,10 @@ def function (f : Fn) (sig : Sig) (entry : Bool) : M Unit := do
         throw s!"returns {shown names y} while an abort may be pending"
     | .var y .counted, .yes => unless free do throw s!"returns {shown names y} while an abort is pending"
     | _, _ => pure ()
+    unless t.pending == .yes do filled names t a "is returned"
     let t ← takeAtom names t a "is returned"
     unless t.own.isEmpty do throw s!"ends still owning {t.own.map (shown names)}"
-    if quiet ∧ ¬ t.open'.isEmpty then throw s!"ends with holes unfilled in {t.open'.map fun (y, _) => shown names y}"
+    if t.pending != .yes ∧ ¬ t.unfilled.isEmpty then throw s!"ends with holes unfilled in {t.unfilled.map fun (y, _) => shown names y}"
     unless t.kept.isEmpty do throw "ends with an abort suspended"
     return (t, free)
   let _ ← expr g names s out f.body

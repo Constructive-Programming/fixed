@@ -38,7 +38,10 @@ These are proofs about the models, not about the compiler. Nothing proves
 that the compiler emits only programs that keep the ownership rules. That is
 checked instead: a checker written in Lean, itself not proved, reads the
 counted code of every program the backend's tests compile and follows each
-reference from where it is made to where it is given up. The machine that runs the small core still
+reference from where it is made to where it is given up. The checker in turn
+is tested: random small programs, most of them with a fault, run on the model
+of the runtime's heap, and no program that breaks a rule there may pass the
+checker. The machine that runs the small core still
 uses an older, simpler heap: counts on every cell, children built before
 their parents, and a cell for every closure. Immediates, values never built,
 witnesses and resuming handlers are in no model.
@@ -58,5 +61,6 @@ lake build
 The build checks the proofs, the examples, and an audit of the axioms the
 main theorems use; an admitted proof or a new axiom fails it.
 `formal/conformance/run.sh` runs the model's programs on the runtime; it needs
-clang. CI runs both, and the check of the compiler's counted code
+clang. CI runs both, the check of the compiler's counted code, and the test
+of that checker
 ([how to run it](https://github.com/Constructive-Programming/fixed/blob/main/formal/README.md#counted-code)).

@@ -157,8 +157,10 @@ It reports where
 
 - a reference is given up twice, never, or not on every branch;
 - a borrowed value is used after the last value that kept it alive is gone;
-- a mask names a field that was not read, a reuse token is lost or used twice, or a
-  hole is filled twice, left open, or passed on without the value that holds its cell;
+- a mask names a field that was not read, or a reuse token is lost or used twice;
+- a hole is filled twice, left open (by a call that aborted too), or passed on without
+  the value that holds its cell; a cell with an open hole is read, duplicated, passed to
+  other code, or filled into itself;
 - a cell is made or a function called while an abort may be pending, or a reference is
   returned then;
 - a frame cell is given a counted reference.
@@ -177,10 +179,28 @@ With `FIXED_SOURCES=<directory>` set, the backend suites keep every program they
 there; named as one more path, those programs are checked too. CI does both, after the
 tests.
 
-**This is a check of the programs exported, by a checker that is not proved.** No theorem
-says that code it accepts makes only `legal` calls; what shows that it finds faults is
-faults put into `Rc.scala` on purpose (`docs/plans/implementation-plan.md`, "Lean
-proofs"). It does not check: that a cell reused without a test (`fx_reuse_excl`) is held
+The checker itself is tested against the heap model. `Counting/Run.lean` runs counted code
+on `Memory/Runtime/Model.lean`, the model whose rules are proved and whose runs are
+repeated against the C runtime. A run stops where a freed cell is touched, a reference is
+given up that nobody owns, a hole is read, or a call is made while an abort is pending;
+at the end no counted cell may be left. `CountingRuns.lean` makes random programs with
+right counts, which the checker must accept, and from each six that may be wrong: three
+with one to three faults put in, three that disregard one rule. It runs each on up to 60
+paths and fails if the checker accepts one that a run stops, which it first makes small.
+
+```sh
+cd formal && lake build counting-runs && .lake/build/bin/counting-runs [programs] [seed]
+```
+
+CI runs it with 6,000 programs, which takes about 40 seconds.
+
+**This is a check of the programs exported, by a checker that is tested, not proved.** No
+theorem says that code it accepts makes only `legal` calls. What shows that it finds
+faults is that test, and faults put into `Rc.scala` on purpose
+(`docs/plans/implementation-plan.md`, "Lean proofs"). The test covers small programs, runs
+a `switch` by its cell's number of fields, as the export has no tags, and gives no verdict
+on a run that is too long or goes wrong in a way the checker does not look for. The checker
+does not look for: that a cell reused without a test (`fx_reuse_excl`) is held
 once, which `FX_CHECK_EXCL` tests at run time; when frames are reset (`FX_CHECK_FRAME`);
 reading a field of the null an aborted call returned; the witness a slot's `dup` goes
 through; the order of drops; code generation after it.

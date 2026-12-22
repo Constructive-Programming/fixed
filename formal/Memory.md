@@ -66,7 +66,8 @@ frame instead); frame cells that hold heap references, borrowed or on a drop lis
 **Checked, not proved.** Which `dup`, `drop` and reuse the compiler emits
 (`backend/Rc.scala`): `Runtime/` states what a legal sequence is, and `Counting/` checks
 the counted code of the test programs against those rules, holes and exclusive versions
-included. Neither the checker nor `Rc.scala` is proved
+included. Neither the checker nor `Rc.scala` is proved; random programs run on the model
+of `Runtime/` test the checker
 ([README](README.md#counted-code)).
 
 **Not modelled at all.** The free of an exclusively owned heap cell without reading its
