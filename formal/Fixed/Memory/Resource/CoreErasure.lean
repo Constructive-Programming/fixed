@@ -136,7 +136,7 @@ theorem closedValue_erase (hv : ClosedValue v) (he : eraseValue v = some c) :
   | ref p => simp [eraseValue] at he
   | closure p a body =>
     simp only [eraseValue] at he
-    let ⟨cbody, hb⟩ := Option.map_eq_some.mp he
+    let ⟨cbody, hb⟩ := Option.map_eq_some_iff.mp he
     cases hb.2
     exact hv.1 cbody hb.1
 
@@ -173,7 +173,7 @@ theorem erase_replace (v : Value) (cv : Fixed.Term) (hv : eraseValue v = some cv
   | unit | bool _ => cases he; rfl
   | lam a body ih =>
     simp only [eraseTerm] at he
-    let ⟨cbody, hbody⟩ := Option.map_eq_some.mp he
+    let ⟨cbody, hbody⟩ := Option.map_eq_some_iff.mp he
     cases hbody.2
     simp only [Fixed.ClosedAt] at hc
     simp only [replace, eraseTerm]
@@ -181,8 +181,8 @@ theorem erase_replace (v : Value) (cv : Fixed.Term) (hv : eraseValue v = some cv
     simp [Fixed.subst, Fixed.liftSub_singleAt hcv]
   | app f x ihf ihx =>
     simp only [eraseTerm] at he
-    let ⟨cf, hf⟩ := Option.bind_eq_some.mp he
-    let ⟨cx, hx⟩ := Option.map_eq_some.mp hf.2
+    let ⟨cf, hf⟩ := Option.bind_eq_some_iff.mp he
+    let ⟨cx, hx⟩ := Option.map_eq_some_iff.mp hf.2
     cases hx.2
     simp only [Fixed.ClosedAt] at hc
     simp only [replace, eraseTerm]
@@ -190,9 +190,9 @@ theorem erase_replace (v : Value) (cv : Fixed.Term) (hv : eraseValue v = some cv
     rfl
   | ite c t f ihc iht ihf =>
     simp only [eraseTerm] at he
-    let ⟨cc, hcc⟩ := Option.bind_eq_some.mp he
-    let ⟨ct, hct⟩ := Option.bind_eq_some.mp hcc.2
-    let ⟨cf, hcf⟩ := Option.map_eq_some.mp hct.2
+    let ⟨cc, hcc⟩ := Option.bind_eq_some_iff.mp he
+    let ⟨ct, hct⟩ := Option.bind_eq_some_iff.mp hcc.2
+    let ⟨cf, hcf⟩ := Option.map_eq_some_iff.mp hct.2
     cases hcf.2
     simp only [Fixed.ClosedAt] at hc
     simp only [replace, eraseTerm]
@@ -201,7 +201,7 @@ theorem erase_replace (v : Value) (cv : Fixed.Term) (hv : eraseValue v = some cv
     rfl
   | absurd a body ih =>
     simp only [eraseTerm] at he
-    let ⟨cbody, hbody⟩ := Option.map_eq_some.mp he
+    let ⟨cbody, hbody⟩ := Option.map_eq_some_iff.mp he
     cases hbody.2
     simp only [Fixed.ClosedAt] at hc
     simp only [replace, eraseTerm]
@@ -215,7 +215,7 @@ theorem eraseValue_value (h : eraseValue v = some c) : Fixed.Value c := by
   | ref p => simp [eraseValue] at h
   | closure p a body =>
     simp only [eraseValue] at h
-    let ⟨body', hb⟩ := Option.map_eq_some.mp h
+    let ⟨body', hb⟩ := Option.map_eq_some_iff.mp h
     cases hb.2
     exact .lam
 
@@ -287,7 +287,7 @@ theorem sourceValue_erasure (hs : sourceValue e = true) (he : eraseTerm e = some
   | bool b => cases he; exact .bool
   | lam a body =>
     simp only [eraseTerm] at he
-    let ⟨body', hb⟩ := Option.map_eq_some.mp he
+    let ⟨body', hb⟩ := Option.map_eq_some_iff.mp he
     cases hb.2
     exact .lam
 
@@ -304,7 +304,7 @@ theorem executeStep_appRight_erasure (vf : eraseTerm f = some cf) (fc : Fixed.Cl
   | none => simp [hx] at h
   | some u =>
     simp only [hx] at h
-    let ⟨u, hu⟩ := Option.map_eq_some.mp h
+    let ⟨u, hu⟩ := Option.map_eq_some_iff.mp h
     have hs := congrArg Prod.fst hu.2
     have he := congrArg Prod.snd hu.2
     simp at hs he
@@ -345,7 +345,7 @@ theorem executeStep_appGeneral_erasure (vf : eraseTerm f = some cf) (fc : Fixed.
   | none =>
     simp only [hf] at h
     by_cases hv : sourceValue f = true
-    · simp only [hv, if_true] at h
+    · simp only [hv, ite_true] at h
       exact executeStep_appRight_erasure vf fc fvals (sourceValue_erasure hv vf) ihx vx h
     · simp [hv] at h
 
@@ -364,7 +364,7 @@ theorem executeStep_iteGeneral_erasure (vc : eraseTerm c = some cc)
   | none => simp [hcstep] at h
   | some u =>
     simp only [hcstep] at h
-    let ⟨u, hu⟩ := Option.map_eq_some.mp h
+    let ⟨u, hu⟩ := Option.map_eq_some_iff.mp h
     have hs := congrArg Prod.fst hu.2
     have he := congrArg Prod.snd hu.2
     simp at hs he
@@ -388,7 +388,7 @@ theorem executeStep_absurdGeneral_erasure (vb : ErasureValid body c)
   | none => simp [hb] at h
   | some u =>
     simp only [hb] at h
-    let ⟨u, hu⟩ := Option.map_eq_some.mp h
+    let ⟨u, hu⟩ := Option.map_eq_some_iff.mp h
     have hs := congrArg Prod.fst hu.2
     have he := congrArg Prod.snd hu.2
     simp at hs he
@@ -417,13 +417,13 @@ theorem executeStep_erasure (v : ErasureValid e c) (h : executeStep s e = some (
   | lam a body ih =>
     have he := v.erase
     simp only [eraseTerm] at he
-    let ⟨cbody, hb⟩ := Option.map_eq_some.mp he
+    let ⟨cbody, hb⟩ := Option.map_eq_some_iff.mp he
     cases hb.2
     cases hr : releaseList (Graph.Rc.alloc s.rc body.refs) body.refs with
     | none => simp [executeStep, hr] at h
     | some rc =>
       unfold executeStep at h
-      let ⟨rc', ha⟩ := Option.map_eq_some.mp h
+      let ⟨rc', ha⟩ := Option.map_eq_some_iff.mp h
       have hs := congrArg Prod.fst ha.2
       have he' := congrArg Prod.snd ha.2
       simp at hs he'
@@ -434,8 +434,8 @@ theorem executeStep_erasure (v : ErasureValid e c) (h : executeStep s e = some (
   | app f x ihf ihx =>
     have he := v.erase
     simp only [eraseTerm] at he
-    let ⟨cf, hf, hrest⟩ := Option.bind_eq_some.mp he
-    let ⟨cx, hx, hxeq⟩ := Option.map_eq_some.mp hrest
+    let ⟨cf, hf, hrest⟩ := Option.bind_eq_some_iff.mp he
+    let ⟨cx, hx, hxeq⟩ := Option.map_eq_some_iff.mp hrest
     cases hxeq
     cases f with
     | value w =>
@@ -443,7 +443,7 @@ theorem executeStep_erasure (v : ErasureValid e c) (h : executeStep s e = some (
       | closure p a body =>
         cases x with
         | value arg =>
-          let ⟨cbody, hb⟩ := Option.map_eq_some.mp hf
+          let ⟨cbody, hb⟩ := Option.map_eq_some_iff.mp hf
           cases hb.2
           unfold executeStep at h
           cases hr3 : Graph.Rc.releaseFuel
@@ -457,13 +457,13 @@ theorem executeStep_erasure (v : ErasureValid e c) (h : executeStep s e = some (
             · cases hr4 : releaseValue rc3 arg with
               | none =>
                 simp only [ho, Nat.zero_sub, Nat.pred_zero, List.replicate_zero, List.flatten_nil,
-                  if_true] at hr3 h
-                simp_all only [Option.some_bind, Option.map_none, Option.bind_none]
+                  ite_true] at hr3 h
+                simp_all only [Option.bind_some, Option.map_none, Option.bind_none]
                 change (none : Option (State × RuntimeTerm)) = some (t, e') at h
                 cases h
               | some rc4 =>
-                let ⟨rc', ha⟩ := Option.bind_eq_some.mp h
-                let ⟨b, hb'⟩ := Option.map_eq_some.mp ha.2
+                let ⟨rc', ha⟩ := Option.bind_eq_some_iff.mp h
+                let ⟨b, hb'⟩ := Option.map_eq_some_iff.mp ha.2
                 have hs := congrArg Prod.fst hb'.2
                 have he' := congrArg Prod.snd hb'.2
                 simp at hs he'
@@ -475,8 +475,8 @@ theorem executeStep_erasure (v : ErasureValid e c) (h : executeStep s e = some (
                 exact ⟨Fixed.subst (Fixed.single cx) cbody,
                   ⟨hrep, hc, replace_closedValues v.values.2 v.values.1.2⟩,
                   Or.inr (.beta (eraseValue_value hx))⟩
-            · let ⟨rc', ha⟩ := Option.bind_eq_some.mp h
-              let ⟨b, hb'⟩ := Option.map_eq_some.mp ha.2
+            · let ⟨rc', ha⟩ := Option.bind_eq_some_iff.mp h
+              let ⟨b, hb'⟩ := Option.map_eq_some_iff.mp ha.2
               have hs := congrArg Prod.fst hb'.2
               have he' := congrArg Prod.snd hb'.2
               simp at hs he'
@@ -500,9 +500,9 @@ theorem executeStep_erasure (v : ErasureValid e c) (h : executeStep s e = some (
   | ite c thenBranch elseBranch ihc iht ihf =>
     have he := v.erase
     simp only [eraseTerm] at he
-    let ⟨cc, hcc⟩ := Option.bind_eq_some.mp he
-    let ⟨ct, hct⟩ := Option.bind_eq_some.mp hcc.2
-    let ⟨cf, hcf⟩ := Option.map_eq_some.mp hct.2
+    let ⟨cc, hcc⟩ := Option.bind_eq_some_iff.mp he
+    let ⟨ct, hct⟩ := Option.bind_eq_some_iff.mp hcc.2
+    let ⟨cf, hcf⟩ := Option.map_eq_some_iff.mp hct.2
     cases hcf.2
     cases c with
     | value w =>
@@ -514,7 +514,7 @@ theorem executeStep_erasure (v : ErasureValid e c) (h : executeStep s e = some (
           | none => simp [executeStep, hr] at h
           | some rc =>
             unfold executeStep at h
-            let ⟨a, ha⟩ := Option.map_eq_some.mp h
+            let ⟨a, ha⟩ := Option.map_eq_some_iff.mp h
             have hs := congrArg Prod.fst ha.2
             have he' := congrArg Prod.snd ha.2
             simp at hs he'
@@ -527,7 +527,7 @@ theorem executeStep_erasure (v : ErasureValid e c) (h : executeStep s e = some (
           | none => simp [executeStep, hr] at h
           | some rc =>
             unfold executeStep at h
-            let ⟨a, ha⟩ := Option.map_eq_some.mp h
+            let ⟨a, ha⟩ := Option.map_eq_some_iff.mp h
             have hs := congrArg Prod.fst ha.2
             have he' := congrArg Prod.snd ha.2
             simp at hs he'
@@ -544,7 +544,7 @@ theorem executeStep_erasure (v : ErasureValid e c) (h : executeStep s e = some (
   | absurd a body ih =>
     have he := v.erase
     simp only [eraseTerm] at he
-    let ⟨cbody, hb⟩ := Option.map_eq_some.mp he
+    let ⟨cbody, hb⟩ := Option.map_eq_some_iff.mp he
     cases hb.2
     exact executeStep_absurdGeneral_erasure (s := s) ⟨hb.1, v.closed, v.values⟩ ih h
 

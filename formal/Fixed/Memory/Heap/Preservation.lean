@@ -23,7 +23,7 @@ private theorem addOwner_valid (v : Valid s) (hf : f ≤ s.depth)
   · intro k o ho
     rcases lookup k o ho with ⟨rfl, _⟩ | ⟨_, ho⟩
     · exact Nat.lt_succ_self _
-    · exact Nat.lt.step (v.fresh k o ho)
+    · exact Nat.lt_succ_of_lt (v.fresh k o ho)
   · intro k o ho
     rcases lookup k o ho with ⟨_, rfl⟩ | ⟨_, ho⟩
     · exact hf
@@ -144,12 +144,12 @@ theorem preservation (v : Valid s) (h : Step s op t) : Valid t := by
   | enter =>
     constructor
     · exact v.fresh
-    · intro k o ho; exact Nat.le_step (v.placed k o ho)
+    · intro k o ho; exact Nat.le_succ_of_le (v.placed k o ho)
     · exact v.allocated
     · exact v.owned
     · intro b hm
       obtain ⟨hd, hb⟩ := v.borrowed b hm
-      exact ⟨Nat.le_step hd, hb⟩
+      exact ⟨Nat.le_succ_of_le hd, hb⟩
   | alloc hf _ _ =>
     exact addOwner_valid v hf (Nat.lt_succ_self _) (Nat.le_succ _)
   | dup ho hf _ =>

@@ -109,7 +109,7 @@ theorem enter_valid (v : Valid s) : Valid (enter s) := by
   · exact v.complete
   · intro b hb
     obtain ⟨hd, hc⟩ := v.borrows b hb
-    exact ⟨Nat.lt.step hd, hc⟩
+    exact ⟨Nat.lt_succ_of_lt hd, hc⟩
 
 theorem leave_valid (v : Valid s) (hf : s.frames = f :: outer) (ho : 0 < outer.length)
     (hr : releaseList s.rc f.refs = some rc)
@@ -302,7 +302,7 @@ theorem accepted_preserves (v : Valid s) (h : execute s op = some t) : Valid t :
           | some p =>
             have hv : value.refs = [p] := by cases value <;> simp_all [Value.addr, Value.refs]
             by_cases hp : p ∈ s.rc.roots
-            · simp only [execute, hf, hi, ha, hp, if_true] at h
+            · simp only [execute, hf, hi, ha, hp, ite_true] at h
               cases h
               apply dup_valid v hf _
               intro q hq
@@ -376,7 +376,7 @@ theorem accepted_preserves (v : Valid s) (h : execute s op = some t) : Valid t :
       | nil => simp [execute, hf] at h
       | cons f' outer' =>
         have ho : 0 < (f' :: outer').length := by simp
-        simp only [execute, hf, ho, if_true] at h
+        simp only [execute, hf, ho, ite_true] at h
         cases hr : releaseList s.rc f.refs with
         | none => simp [hr] at h
         | some rc =>

@@ -4,3 +4,8 @@ defaultTargets = ["Fixed"]
 
 [[lean_lib]]
 name = "Fixed"
+
+# By default Lean 4.37 compiles a `match` with overlapping patterns to a term that uses
+# `Classical.choice`. Without sparse cases the core results need only `propext` (Fixed/Audit.lean).
+[leanOptions]
+backward.match.sparseCases = false

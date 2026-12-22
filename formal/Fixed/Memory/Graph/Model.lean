@@ -35,7 +35,7 @@ def hasIncoming (s : State) (p : Addr) : Bool :=
 
 theorem hasIncoming_iff (fresh : ∀ q fields, s.cells q = some fields → q < s.next) :
     hasIncoming s p = true ↔ Incoming s p := by
-  simp only [hasIncoming, Bool.or_eq_true, List.contains_iff, List.any_eq_true,
+  simp only [hasIncoming, Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true,
     List.mem_range, Heap.option_any_iff]
   constructor
   · rintro (hp | ⟨q, _, fields, hq, hp⟩)

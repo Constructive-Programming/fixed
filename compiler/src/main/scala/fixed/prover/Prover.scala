@@ -65,7 +65,7 @@ object Prover:
   /** The library's version and this translation's (`+16`; raise it when the translation or what a status means
     * changes); part of the key of a recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2025-06-25+16"
+  val version: String = "princess-2026-05-20+16"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
@@ -536,7 +536,7 @@ object Prover:
       Preprocessing(INamedPart(PartName.NO_NAME, claim), Nil, signature, PreprocessingSettings.DEFAULT, encoder)
     val joined = IExpression.or(parts.map(_.subformula))
     val internal = Conjunction.conj(InputAbsy2Internal(joined, newSignature.order), newSignature.order)
-    val preprocessed = Theory.preprocess(internal, newSignature.theories, newSignature.order)
+    val preprocessed = Theory.preprocess(internal, newSignature.theories, newSignature)
     val axioms = newSignature.theories
       .flatMap(t => if t.axioms.isTrue then Nil else List(Conjunction.conj(t.axioms, newSignature.order)))
       .toList

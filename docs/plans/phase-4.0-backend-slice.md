@@ -208,7 +208,7 @@ device address spaces, and `llvm-link` casts the references (`spec/compilation_m
   `--clang` overrides the device compiler (`clang++ -x hip`) and `--hipcc` the host one.
 - **Toolchain:** `clang` on `PATH`. A wasm target needs wasi-sdk, whose clang carries the wasm32
   builtins and whose sysroot is `share/wasi-sysroot`. The development machine has LLVM 23 and
-  wasi-sdk 25. Opaque pointers only.
+  wasi-sdk 35. Opaque pointers only.
   CI (`ubuntu-latest`) needs `clang`; to confirm in 4.0.M2. Tests that need `clang` fail loudly
   when it is missing instead of being skipped, so CI cannot pass without running them. The wasm
   suite is the exception: it runs when `WASI_SDK_PATH` or `WASI_SYSROOT` is set and `node` or

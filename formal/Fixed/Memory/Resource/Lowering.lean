@@ -187,7 +187,7 @@ theorem lower_sound (h : lower Γ e = some (a, r)) :
   | some a' =>
     simp only [hi, Option.bind] at h
     by_cases hu : checkUsage Γ e = true
-    · simp only [hu, if_true, Option.some.injEq, Prod.mk.injEq] at h
+    · simp only [hu, ite_true, Option.some.injEq, Prod.mk.injEq] at h
       cases h.1
       cases h.2
       exact ⟨Fixed.infer_sound hi, checkUsage_sound hu, rfl⟩

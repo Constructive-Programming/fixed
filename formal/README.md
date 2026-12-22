@@ -1,7 +1,7 @@
 # Fixed in Lean: verified core and memory protocols
 
 This is a starting point for formalizing Fixed, **not a proof of the full language
-or its Scala compiler**. It is a standalone Lean 4.19.0 project with no external
+or its Scala compiler**. It is a standalone Lean 4.37.1 project with no external
 library dependencies. The core supports variables, annotated functions,
 application, unit, booleans, conditionals, and empty elimination. A separate
 [memory model](Memory.md) proves reference safety for checked frame allocation,
@@ -23,8 +23,8 @@ The default build includes the examples and axiom audit. `Fixed/Audit.lean` uses
 `#guard_msgs` to check the exact axiom dependencies of the principal results;
 introducing an admitted proof or a new axiom into those results fails the build.
 The core results depend only on Lean's standard `propext`. The memory safety
-results also use `Quot.sound`; some checker and accounting results additionally
-use `Classical.choice`. These are standard Lean axioms, with exact dependencies
+results also use `Quot.sound`, and most of them `Classical.choice`, which Lean's
+own `omega` and library lemmas bring in. These are standard Lean axioms, with exact dependencies
 guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external solver oracles.
 
 ## What is proved

@@ -160,7 +160,7 @@ theorem releasesFuel_total {fuel : Nat} {ps : List Addr}
   | cons p ps ih =>
     have hc := counts p
     simp only [List.count_cons, List.count_nil, Nat.zero_add, beq_self_eq_true,
-      if_true] at hc
+      ite_true] at hc
     have hp : p ∈ s.roots := List.count_pos_iff.mp (by omega)
     obtain ⟨u, hu⟩ := total v (bounds p (by simp)) hp
     have head := releaseFuel_sound v hu

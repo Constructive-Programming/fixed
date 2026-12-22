@@ -64,14 +64,14 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
       # WasmSuite builds for wasm32-wasip1 with wasi-sdk and runs the modules under node; with
       # FIXED_REQUIRE_WASM set, a missing SDK or node fails the suite instead of skipping it.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "24"
-      - name: wasi-sdk 25.0
+          node-version: "26"
+      - name: wasi-sdk 35.0
         run: |
-          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/wasi-sdk-25.0-x86_64-linux.tar.gz \
+          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz \
             | tar -xz -C "$RUNNER_TEMP"
-          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk-25.0-x86_64-linux" >> "$GITHUB_ENV"
+          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk-35.0-x86_64-linux" >> "$GITHUB_ENV"
           echo "FIXED_REQUIRE_WASM=1" >> "$GITHUB_ENV"
       # The gate of .githooks/pre-commit (scalafmt, scalafix, CPD) and the tests.
       - run: sbt check test
@@ -92,12 +92,12 @@ jobs:
           path: formal/.lake
           key: lake-${{ hashFiles('formal/lean-toolchain') }}-${{ hashFiles('formal/**/*.lean') }}
           restore-keys: lake-${{ hashFiles('formal/lean-toolchain') }}-
-      # elan v4.1.2 from its release; lake then installs the toolchain named in
+      # elan v4.5.0 from its release; lake then installs the toolchain named in
       # formal/lean-toolchain. Fixed/Audit.lean fails the build on an admitted proof or a new axiom.
       - name: lake build
         working-directory: formal
         run: |
-          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.1.2/elan-x86_64-unknown-linux-gnu.tar.gz \
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz \
             | tar -xz -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/elan-init" -y --default-toolchain none
           "$HOME/.elan/bin/lake" build

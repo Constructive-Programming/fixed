@@ -314,10 +314,10 @@ theorem eraseZero_closed (h : LocalUsageOK e) (hc : Fixed.ClosedAt n (eraseQ e))
         cases q with
         | zero =>
           by_cases hb : closedQAt 0 body = true
-          · simp only [eraseZero, hb, if_true]
+          · simp only [eraseZero, hb, ite_true]
             exact (ih (qsize body) (by simp only [qsize]; omega) (e := body) h.1.2 (closedQAt_sound hb) rfl).weaken
               (Nat.zero_le n)
-          · simp only [eraseZero, hb, if_false]
+          · simp only [eraseZero, hb, ite_false]
             exact ⟨hf, hx⟩
         | one | many => exact ⟨hf, hx⟩
       | var m | unit | bool _ | app _ _ | ite _ _ _ | absurd _ _ => exact ⟨hf, hx⟩
@@ -339,9 +339,9 @@ theorem eraseZero_correct (h : LocalUsageOK e) : QZeroSteps e (eraseZero e) := b
         by_cases hb : closedQAt 0 body = true
         · have hz : usage (eraseZero body) 0 = .zero :=
             usage_eq_zero_of_closed (eraseZero_closed h.1.2 (closedQAt_sound hb))
-          simp only [eraseZero, hb, if_true]
+          simp only [eraseZero, hb, ite_true]
           exact ((ihf h.1).app (ihx h.2)).trans (.next (.beta hz (eraseZero_closed h.1.2 (closedQAt_sound hb))) .refl)
-        · simp only [eraseZero, hb, if_false]
+        · simp only [eraseZero, hb, ite_false]
           exact (ihf h.1).app (ihx h.2)
       | one | many => exact (ihf h.1).app (ihx h.2)
     | var n | unit | bool _ | app _ _ | ite _ _ _ | absurd _ _ =>
@@ -370,7 +370,7 @@ theorem eraseLower_sound (h : eraseLower e = some (a, r)) :
       by_cases hu : checkUsage closedQ e = true
       · simp only [hu, Bool.true_and] at h
         by_cases hd : directCalls e = true
-        · simp only [hd, if_true, Option.some.injEq, Prod.mk.injEq] at h
+        · simp only [hd, ite_true, Option.some.injEq, Prod.mk.injEq] at h
           cases h.1
           cases h.2
           have hclosed := closedQAt_sound hc

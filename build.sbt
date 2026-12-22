@@ -48,7 +48,7 @@ ThisBuild / semanticdbEnabled := true
 // Copy-paste detection: PMD CPD in an isolated config, forked, so its
 // Scala 2.13 deps never touch the compiler classpath. Fails on any
 // duplicate block of >= cpdMinTokens tokens.
-val pmdVersion = "7.29.0"
+val pmdVersion = "7.30.0"
 val cpdMinTokens = 25
 lazy val Cpd = config("cpd").hide
 lazy val cpd = taskKey[Unit]("Run PMD CPD copy-paste detection over compiler sources")
@@ -101,8 +101,8 @@ lazy val compiler = (project in file("compiler"))
     libraryDependencies ++= Seq(
       "dev.constructive" %% "cats-eo" % "1.3.0", // brings cats-core
       "dev.constructive" %% "cats-eo-generics" % "1.3.0", // lens / prism / plate macros
-      ("io.github.uuverifiers" %% "princess" % "2025-06-25").cross(CrossVersion.for3Use2_13),
-      "org.scalameta" %% "munit" % "1.0.0" % Test
+      ("io.github.uuverifiers" %% "princess" % "2026-05-20").cross(CrossVersion.for3Use2_13),
+      "org.scalameta" %% "munit" % "1.3.7" % Test
     ),
     Test / parallelExecution := false,
     // Suite tests parse the full `examples/` corpus inside hot loops

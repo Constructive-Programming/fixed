@@ -50,7 +50,7 @@ import Fixed.Memory.Resource.ProgressExamples
 #guard_msgs in
 #print axioms Fixed.Memory.accepted_no_dangling
 
-/-- info: 'Fixed.Memory.run_absent_stays_absent' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.run_absent_stays_absent' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.run_absent_stays_absent
 
@@ -58,23 +58,23 @@ import Fixed.Memory.Resource.ProgressExamples
 #guard_msgs in
 #print axioms Fixed.Memory.Heap.execute_iff
 
-/-- info: 'Fixed.Memory.Heap.accepted_preserves' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Heap.accepted_preserves' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Heap.accepted_preserves
 
-/-- info: 'Fixed.Memory.Heap.accepted_no_dangling' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Heap.accepted_no_dangling' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Heap.accepted_no_dangling
 
-/-- info: 'Fixed.Memory.Heap.reset_borrow_live' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Heap.reset_borrow_live' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Heap.reset_borrow_live
 
-/-- info: 'Fixed.Memory.Heap.drop_live_iff' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Heap.drop_live_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Heap.drop_live_iff
 
-/-- info: 'Fixed.Memory.Heap.reset_live_iff' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Heap.reset_live_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Heap.reset_live_iff
 
@@ -82,11 +82,11 @@ import Fixed.Memory.Resource.ProgressExamples
 #guard_msgs in
 #print axioms Fixed.Memory.Heap.reset_exactly_once
 
-/-- info: 'Fixed.Memory.Heap.transfer_dropList' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Heap.transfer_dropList' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Heap.transfer_dropList
 
-/-- info: 'Fixed.Memory.Heap.addOwner_count' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Heap.addOwner_count' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Heap.addOwner_count
 
@@ -106,11 +106,11 @@ import Fixed.Memory.Resource.ProgressExamples
 #guard_msgs in
 #print axioms Fixed.Memory.Heap.collect_balance
 
-/-- info: 'Fixed.Memory.Heap.no_double_release' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Heap.no_double_release' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Heap.no_double_release
 
-/-- info: 'Fixed.Memory.Heap.run_heap_absent_stays_absent' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Heap.run_heap_absent_stays_absent' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Heap.run_heap_absent_stays_absent
 
@@ -118,7 +118,7 @@ import Fixed.Memory.Resource.ProgressExamples
 #guard_msgs in
 #print axioms Fixed.Memory.Combined.execute_iff
 
-/-- info: 'Fixed.Memory.Combined.accepted_no_dangling' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Combined.accepted_no_dangling' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Combined.accepted_no_dangling
 
@@ -134,7 +134,7 @@ import Fixed.Memory.Resource.ProgressExamples
 #guard_msgs in
 #print axioms Fixed.Memory.Graph.accepted_no_dangling
 
-/-- info: 'Fixed.Memory.Graph.Rc.alloc_valid' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Graph.Rc.alloc_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Graph.Rc.alloc_valid
 
@@ -170,7 +170,7 @@ import Fixed.Memory.Resource.ProgressExamples
 #guard_msgs in
 #print axioms Fixed.Memory.Resource.ofCore_runSteps_config
 
-/-- info: 'Fixed.Memory.Resource.lower_sound' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Resource.lower_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Resource.lower_sound
 
@@ -182,7 +182,7 @@ import Fixed.Memory.Resource.ProgressExamples
 #guard_msgs in
 #print axioms Fixed.Memory.Resource.lower_runSteps_erasure
 
-/-- info: 'Fixed.Memory.Resource.eraseLower_sound' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'Fixed.Memory.Resource.eraseLower_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Resource.eraseLower_sound
 

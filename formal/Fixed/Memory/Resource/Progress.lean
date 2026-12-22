@@ -52,7 +52,7 @@ theorem releaseFold_total {fuel : Nat}
         simp only [List.count_nil] at hrel
         omega
     obtain ⟨t, ht⟩ := ih vu (fun q hq => hf q (by simp [hq])) hrest
-    exact ⟨t, by simp [List.foldlM_cons, hu, ht, Option.some_bind]⟩
+    exact ⟨t, by simp [List.foldlM_cons, hu, ht, Option.bind_some]⟩
 
 theorem releaseFuel_total {fuel : Nat} (v : Graph.Rc.Valid s) (bound : p < fuel)
     (hp : p ∈ s.roots) : ∃ t, Graph.Rc.releaseFuel fuel s p = some t := by
@@ -75,7 +75,7 @@ theorem releaseFuel_total {fuel : Nat} (v : Graph.Rc.Valid s) (bound : p < fuel)
         have hroots : ∀ q, c.fields.count q ≤ (Graph.Rc.unlink s p c.fields).roots.count q := by
           intro q
           simp [Graph.Rc.unlink, List.count_append]
-        simp only [shared, if_false] at *
+        simp only [shared, ite_false] at *
         exact releaseFold_total (@ih) vu hf hroots
     · contradiction
 
@@ -252,8 +252,8 @@ theorem executeStep_progress (vs : TypedTerm s e c a) :
   | app f x ihf ihx =>
     have he := vs.erasure.erase
     simp only [eraseTerm] at he
-    let ⟨cf, hf, hrest⟩ := Option.bind_eq_some.mp he
-    let ⟨cx, hx, hxeq⟩ := Option.map_eq_some.mp hrest
+    let ⟨cf, hf, hrest⟩ := Option.bind_eq_some_iff.mp he
+    let ⟨cx, hx, hxeq⟩ := Option.map_eq_some_iff.mp hrest
     cases hxeq
     have ht := vs.typing
     cases ht with
@@ -293,9 +293,9 @@ theorem executeStep_progress (vs : TypedTerm s e c a) :
   | ite c t f ihc iht ihf =>
     have he := vs.erasure.erase
     simp only [eraseTerm] at he
-    let ⟨cc, hcc, hrest⟩ := Option.bind_eq_some.mp he
-    let ⟨ct, hct, hrest'⟩ := Option.bind_eq_some.mp hrest
-    let ⟨cf, hcf, hfeq⟩ := Option.map_eq_some.mp hrest'
+    let ⟨cc, hcc, hrest⟩ := Option.bind_eq_some_iff.mp he
+    let ⟨ct, hct, hrest'⟩ := Option.bind_eq_some_iff.mp hrest
+    let ⟨cf, hcf, hfeq⟩ := Option.map_eq_some_iff.mp hrest'
     cases hfeq
     have ht := vs.typing
     cases ht with
@@ -313,7 +313,7 @@ theorem executeStep_progress (vs : TypedTerm s e c a) :
           cases hcc
         | closure p a body =>
           simp only [eraseTerm, eraseValue] at hcc
-          let ⟨cbody, hb⟩ := Option.map_eq_some.mp hcc
+          let ⟨cbody, hb⟩ := Option.map_eq_some_iff.mp hcc
           cases hb.2
           cases hcType
       · exact .inr ⟨reframe u (c'.ite t f), c'.ite t f, by
@@ -326,7 +326,7 @@ theorem executeStep_progress (vs : TypedTerm s e c a) :
   | absurd a body ih =>
     have he := vs.erasure.erase
     simp only [eraseTerm] at he
-    let ⟨cbody, hb, hbeq⟩ := Option.map_eq_some.mp he
+    let ⟨cbody, hb, hbeq⟩ := Option.map_eq_some_iff.mp he
     cases hbeq
     have ht := vs.typing
     cases ht with
@@ -404,7 +404,7 @@ theorem runChecked_good (vs : TypedConfig s e c a) (fuel : Nat) :
     | none =>
       rcases hp with ⟨v, rfl⟩ | ⟨t, e', h'⟩
       · simp [runChecked, checkedStep, h, OutcomeGood]
-      · exact Option.noConfusion (h'.symm.trans h)
+      · exact nomatch (h'.symm.trans h)
     | some u =>
       cases u with
       | mk t e' =>

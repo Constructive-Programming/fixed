@@ -24,7 +24,7 @@ theorem collect_tickets : ownerTickets (collect s keep bs depth) p =
   simp only [ownerTickets, collect, List.filter_filter]
   apply List.filter_congr
   intro k _
-  cases hk : keep k <;> simp [retained, hk, Bool.and_comm]
+  cases hk : keep k <;> simp [retained, hk]
 
 /-- A move changes placement, preserving every object's ownership count. -/
 theorem transfer_count (ho : s.owners k = some o) :
@@ -61,7 +61,7 @@ private theorem partition_length (xs : List Ticket) (keep : Ticket → Bool) :
   | nil => rfl
   | cons k xs ih =>
     cases hk : keep k <;> simp [hk]
-    · simpa [Nat.add_assoc] using congrArg (fun n => n + 1) ih
+    · exact congrArg (fun n => n + 1) ih
     · rw [Nat.add_right_comm, ih]
 
 /-- Per-object conservation: retained obligations plus released obligations

@@ -182,9 +182,9 @@ theorem shared_iff (v : Valid s) (hp : p ∈ s.roots) (hc : s.cells p = some c) 
     exact Or.inl hp
   have hle : [p].count p ≤ references s p := by
     have hr : 0 < s.roots.count p := List.count_pos_iff.mpr hp
-    simp only [references, List.count_cons, List.count_nil, beq_self_eq_true, if_true]
+    simp only [references, List.count_cons, List.count_nil, beq_self_eq_true, ite_true]
     omega
-  simp only [List.count_cons, List.count_nil, beq_self_eq_true, if_true]
+  simp only [List.count_cons, List.count_nil, beq_self_eq_true, ite_true]
   omega
 
 end Fixed.Memory.Graph.Rc

@@ -116,7 +116,7 @@ class TheoriesProbeSuite extends munit.FunSuite:
         Preprocessing(INamedPart(PartName.NO_NAME, claim), Nil, signature, PreprocessingSettings.DEFAULT, encoder)
       val joined = IExpression.or(parts.map(_.subformula))
       val internal = Conjunction.conj(InputAbsy2Internal(joined, newSignature.order), newSignature.order)
-      val preprocessed = Theory.preprocess(internal, newSignature.theories, newSignature.order)
+      val preprocessed = Theory.preprocess(internal, newSignature.theories, newSignature)
       val theoryAxioms = newSignature.theories.flatMap { t =>
         if t.axioms.isTrue then Nil else List(Conjunction.conj(t.axioms, newSignature.order))
       }.toList

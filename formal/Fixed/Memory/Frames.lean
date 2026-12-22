@@ -230,11 +230,11 @@ theorem preservation (v : Valid s) (h : Step s op t) : Valid t := by
     · exact v.fresh
     · intro p c hp
       have hc := v.live p c hp
-      exact Nat.le_step hc
+      exact Nat.le_succ_of_le hc
     · exact v.edges
     · intro r hr
       obtain ⟨hf, hs⟩ := v.roots r hr
-      exact ⟨Nat.le_step hf, hs⟩
+      exact ⟨Nat.le_succ_of_le hf, hs⟩
   | reserve hf hn =>
     apply install_valid v hf
     · simp

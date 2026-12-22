@@ -44,7 +44,7 @@ theorem no_dangling (v : Valid s) (h : Reachable s p) :
 /-- Exact reclamation: outer cells are unchanged, inner-frame cells disappear. -/
 theorem reset_lookup_iff :
     (reset s).cells p = some c ↔ s.cells p = some c ∧ c.frame < s.depth := by
-  simp [reset, Option.filter_eq_some]
+  simp [reset, Option.filter_eq_some_iff]
 
 theorem reset_removes (hp : s.cells p = some c) (hf : c.frame = s.depth) :
     (reset s).cells p = none := by

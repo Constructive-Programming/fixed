@@ -258,7 +258,7 @@ theorem beta_step (vs : TermValid s (.app (.value (.closure p a body)) (.value v
   have rc4valid : Graph.Rc.Valid rc4 := by
     by_cases ho : occurrences 0 body = 0
     · exact releaseValue_valid rc3valid (by simpa [ho] using hr4)
-    · simp only [ho, if_false] at hr4
+    · simp only [ho, ite_false] at hr4
       cases hr4
       exact rc3valid
   have sub : Graph.Subheap (Graph.Rc.erase s.rc) (Graph.Rc.erase rc4) := by
@@ -267,7 +267,7 @@ theorem beta_step (vs : TermValid s (.app (.value (.closure p a body)) (.value v
     have s123 := s12.trans (release_subheap rc2valid hr3)
     by_cases ho : occurrences 0 body = 0
     · exact s123.trans (releaseValue_subheap rc3valid (by simpa [ho] using hr4))
-    · simp only [ho, if_false] at hr4
+    · simp only [ho, ite_false] at hr4
       cases hr4
       exact s123
   have rootEffect : ∀ q, rc4.roots.count q +
@@ -288,7 +288,7 @@ theorem beta_step (vs : TermValid s (.app (.value (.closure p a body)) (.value v
       simp only [List.count_append, List.count_cons, List.count_nil, Nat.zero_add,
         ho, Nat.pred_zero, Nat.zero_mul] at h1 h2 h3 h4 hrep hcopies ⊢
       omega
-    · simp only [ho, if_false] at hr4
+    · simp only [ho, ite_false] at hr4
       cases hr4
       simp only [List.count_append, List.count_cons, List.count_nil, Nat.zero_add] at h1 h2 h3 ⊢
       have hpos : 0 < occurrences 0 body := Nat.pos_of_ne_zero ho
@@ -330,7 +330,7 @@ theorem literal_effect (v : EffectValid s) (value : Value) (ha : value.addr = no
   | cons f outer =>
     exact ⟨by simpa [dup, ha] using v.rc, by simp [dup, hf],
       by simpa [dup, ha] using v.objects, by simpa [dup, ha] using v.complete,
-      by simpa [dup] using v.borrows, by simpa [dup, ha] using v.objectClosures⟩
+      by simpa [dup] using v.borrows, by simp only [dup, ha]; exact v.objectClosures⟩
 
 theorem dup_tail (s : State) (v : Value) : (dup s v).frames.tail = s.frames.tail := by
   cases hf : s.frames <;> simp [dup, hf]
@@ -423,7 +423,7 @@ theorem absurd_step (_vs : TermValid s (.absurd a body)) (h : StepEffect s body 
       (RuntimeTerm.absurd a body).refs.count q = s.rc.roots.count q + body'.refs.count q := by
     simpa [reframe, RuntimeTerm.refs] using h.roots
   exact ⟨reframe_effect h.effect, (reframe_tail _ _).trans h.outer, rootEffect,
-    h.migrate, by simpa [RuntimeTerm.values] using h.known⟩
+    h.migrate, h.known⟩
 
 theorem appLeft_step (vs : TermValid s (.app f x)) (h : StepEffect s f t f') :
     StepEffect s (.app f x) (reframe t (.app f' x)) (.app f' x) := by
@@ -437,9 +437,9 @@ theorem appLeft_step (vs : TermValid s (.app f x)) (h : StepEffect s f t f') :
   intro w hw
   simp only [RuntimeTerm.values, List.mem_append] at hw
   rcases hw with hf | hx
-  · simpa [reframe] using h.known w hf
-  · simpa [reframe] using (migrate_context (w := w) vs h _ rootEffect
-      (by simp [RuntimeTerm.values, hx]) (vs.closures w (by simp [RuntimeTerm.values, hx])))
+  · exact h.known w hf
+  · exact (migrate_context (w := w) vs h _ rootEffect
+      (by simp [RuntimeTerm.values, hx]) (vs.closures w (by simp [RuntimeTerm.values, hx])) :)
 
 theorem appRight_step (vs : TermValid s (.app f x)) (h : StepEffect s x t x') :
     StepEffect s (.app f x) (reframe t (.app f x')) (.app f x') := by
@@ -453,9 +453,9 @@ theorem appRight_step (vs : TermValid s (.app f x)) (h : StepEffect s x t x') :
   intro w hw
   simp only [RuntimeTerm.values, List.mem_append] at hw
   rcases hw with hf | hx
-  · simpa [reframe] using (migrate_context (w := w) vs h _ rootEffect
-      (by simp [RuntimeTerm.values, hf]) (vs.closures w (by simp [RuntimeTerm.values, hf])))
-  · simpa [reframe] using h.known w hx
+  · exact (migrate_context (w := w) vs h _ rootEffect
+      (by simp [RuntimeTerm.values, hf]) (vs.closures w (by simp [RuntimeTerm.values, hf])) :)
+  · exact h.known w hx
 
 theorem iteCond_step (vs : TermValid s (.ite c t f)) (h : StepEffect s c u c') :
     StepEffect s (.ite c t f) (reframe u (.ite c' t f)) (.ite c' t f) := by
@@ -469,11 +469,11 @@ theorem iteCond_step (vs : TermValid s (.ite c t f)) (h : StepEffect s c u c') :
   intro w hw
   simp only [RuntimeTerm.values, List.mem_append] at hw
   rcases hw with (hc | ht) | hf
-  · simpa [reframe] using h.known w hc
-  · simpa [reframe] using (migrate_context (w := w) vs h _ rootEffect
-      (by simp [RuntimeTerm.values, ht]) (vs.closures w (by simp [RuntimeTerm.values, ht])))
-  · simpa [reframe] using (migrate_context (w := w) vs h _ rootEffect
-      (by simp [RuntimeTerm.values, hf]) (vs.closures w (by simp [RuntimeTerm.values, hf])))
+  · exact h.known w hc
+  · exact (migrate_context (w := w) vs h _ rootEffect
+      (by simp [RuntimeTerm.values, ht]) (vs.closures w (by simp [RuntimeTerm.values, ht])) :)
+  · exact (migrate_context (w := w) vs h _ rootEffect
+      (by simp [RuntimeTerm.values, hf]) (vs.closures w (by simp [RuntimeTerm.values, hf])) :)
 
 theorem executeStep_appRight (vs : TermValid s (.app f x))
     (ihx : ∀ {s t : State} {e' : RuntimeTerm}, TermValid s x →
@@ -485,7 +485,7 @@ theorem executeStep_appRight (vs : TermValid s (.app f x))
   | none => simp [hx] at h
   | some u =>
     simp only [hx] at h
-    let ⟨u, hu⟩ := Option.map_eq_some.mp h
+    let ⟨u, hu⟩ := Option.map_eq_some_iff.mp h
     have hs := congrArg Prod.fst hu.2
     have he := congrArg Prod.snd hu.2
     simp at hs he
@@ -514,7 +514,7 @@ theorem executeStep_appGeneral (vs : TermValid s (.app f x))
   | none =>
     simp only [hf] at h
     by_cases hv : sourceValue f = true
-    · simp only [hv, if_true] at h
+    · simp only [hv, ite_true] at h
       exact executeStep_appRight vs ihx h
     · simp [hv] at h
 
@@ -529,7 +529,7 @@ theorem executeStep_iteGeneral (vs : TermValid s (.ite c thenBranch elseBranch))
   | none => simp [hc] at h
   | some u =>
     simp only [hc] at h
-    let ⟨u, hu⟩ := Option.map_eq_some.mp h
+    let ⟨u, hu⟩ := Option.map_eq_some_iff.mp h
     have hs := congrArg Prod.fst hu.2
     have he := congrArg Prod.snd hu.2
     simp at hs he
@@ -547,7 +547,7 @@ theorem executeStep_absurdGeneral (vs : TermValid s (.absurd a body))
   | none => simp [hb] at h
   | some u =>
     simp only [hb] at h
-    let ⟨u, hu⟩ := Option.map_eq_some.mp h
+    let ⟨u, hu⟩ := Option.map_eq_some_iff.mp h
     have hs := congrArg Prod.fst hu.2
     have he := congrArg Prod.snd hu.2
     simp at hs he
@@ -570,7 +570,7 @@ theorem executeStep_effect (vs : TermValid s e) (h : executeStep s e = some (t, 
     | none => simp [executeStep, hr] at h
     | some rc =>
       unfold executeStep at h
-      let ⟨a, ha⟩ := Option.map_eq_some.mp h
+      let ⟨a, ha⟩ := Option.map_eq_some_iff.mp h
       have hs := congrArg Prod.fst ha.2
       have he := congrArg Prod.snd ha.2
       simp at hs he
@@ -595,20 +595,20 @@ theorem executeStep_effect (vs : TermValid s e) (h : executeStep s e = some (t, 
             · cases hr4 : releaseValue rc3 v with
               | none =>
                 simp only [ho, Nat.zero_sub, Nat.pred_zero, List.replicate_zero, List.flatten_nil,
-                  if_true] at hr3 h
-                simp_all only [Option.some_bind, Option.map_none, Option.bind_none]
+                  ite_true] at hr3 h
+                simp_all only [Option.bind_some, Option.map_none, Option.bind_none]
                 change (none : Option (State × RuntimeTerm)) = some (t, e') at h
                 cases h
               | some rc4 =>
-                let ⟨a, ha⟩ := Option.bind_eq_some.mp h
-                let ⟨b, hb⟩ := Option.map_eq_some.mp ha.2
+                let ⟨a, ha⟩ := Option.bind_eq_some_iff.mp h
+                let ⟨b, hb⟩ := Option.map_eq_some_iff.mp ha.2
                 have hs := congrArg Prod.fst hb.2
                 have he := congrArg Prod.snd hb.2
                 simp at hs he
                 subst t <;> subst e'
                 exact beta_step vs ha.1 hb.1
-            · let ⟨a, ha⟩ := Option.bind_eq_some.mp h
-              let ⟨b, hb⟩ := Option.map_eq_some.mp ha.2
+            · let ⟨a, ha⟩ := Option.bind_eq_some_iff.mp h
+              let ⟨b, hb⟩ := Option.map_eq_some_iff.mp ha.2
               have hs := congrArg Prod.fst hb.2
               have he := congrArg Prod.snd hb.2
               simp at hs he
@@ -628,7 +628,7 @@ theorem executeStep_effect (vs : TermValid s e) (h : executeStep s e = some (t, 
           | none => simp [executeStep, hr] at h
           | some rc =>
             unfold executeStep at h
-            let ⟨a, ha⟩ := Option.map_eq_some.mp h
+            let ⟨a, ha⟩ := Option.map_eq_some_iff.mp h
             have hs := congrArg Prod.fst ha.2
             have he := congrArg Prod.snd ha.2
             simp at hs he
@@ -639,7 +639,7 @@ theorem executeStep_effect (vs : TermValid s e) (h : executeStep s e = some (t, 
           | none => simp [executeStep, hr] at h
           | some rc =>
             unfold executeStep at h
-            let ⟨a, ha⟩ := Option.map_eq_some.mp h
+            let ⟨a, ha⟩ := Option.map_eq_some_iff.mp h
             have hs := congrArg Prod.fst ha.2
             have he := congrArg Prod.snd ha.2
             simp at hs he

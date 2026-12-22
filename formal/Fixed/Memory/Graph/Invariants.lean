@@ -35,7 +35,7 @@ theorem alloc_valid (v : Valid s) (hf : ∀ q ∈ fs, q ∈ s.roots) : Valid (al
   · intro p fields hp
     rcases lookup p fields hp with ⟨rfl, _⟩ | ⟨_, hp⟩
     · exact Nat.lt_succ_self _
-    · exact Nat.lt.step (v.fresh p fields hp)
+    · exact Nat.lt_succ_of_lt (v.fresh p fields hp)
   · intro p fields hp q hq
     rcases lookup p fields hp with ⟨rfl, rfl⟩ | ⟨_, hp⟩
     · obtain ⟨children, hc⟩ := v.roots q (hf q hq)
