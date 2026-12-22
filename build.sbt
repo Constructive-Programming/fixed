@@ -45,6 +45,14 @@ Global / onLoad := {
 // Scalafix semantic rules (RemoveUnused, OrganizeImports) read SemanticDB.
 ThisBuild / semanticdbEnabled := true
 
+// Mutation testing (stryker4s): a report on what the tests miss, never a gate. Each mutant runs the tests, so
+// always name the files and the suites that guard them; the whole suite takes minutes. The script does it:
+//   .claude/skills/improve-test-leverage/scripts/qa.sh mutate util/SourceFile.scala util.SourceFileSuite
+// String literals are messages here, which no test should pin one by one.
+ThisBuild / strykerExcludedMutations := Seq("StringLiteral")
+ThisBuild / strykerReporters := Seq("console", "json", "html")
+ThisBuild / strykerThresholdsBreak := 0
+
 // Copy-paste detection: PMD CPD in an isolated config, forked, so its
 // Scala 2.13 deps never touch the compiler classpath. Fails on any
 // duplicate block of >= cpdMinTokens tokens.

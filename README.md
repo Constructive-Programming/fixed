@@ -386,6 +386,13 @@ Optional body, wrapped at 72 columns.
 
 Config: `.scalafmt.conf`, `.scalafix.conf`; CPD threshold is `cpdMinTokens` in `build.sbt`.
 
+Mutation testing (stryker4s) shows what the tests miss: it changes the compiler's source in small ways and
+reports the changes no test notices. It runs on demand, for the files and suites you name, and is no gate:
+
+```sh
+.claude/skills/improve-test-leverage/scripts/qa.sh mutate util/SourceFile.scala util.SourceFileSuite
+```
+
 Benchmarks (JMH, `bench/`): `sbt "bench/Jmh/run -prof gc fixed.bench.FrontEndBench"` —
 time of the scanner, the parser, the namer and the typer over `examples/`, with allocation per op.
 
