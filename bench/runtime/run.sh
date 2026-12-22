@@ -2,9 +2,9 @@
 # Build the runtime benchmarks (every bench/runtime/<program>.fixed) and their C versions
 # (bench/runtime/c/<program>.c), run each with its sizes on standard input
 # (bench/runtime/<program>.input), check each result against bench/runtime/<program>.expected, and
-# write the report target/bench-runtime/runtime-<date>-<name>.md
+# write the report target/bench-<suite>/<suite>-<date>-<name>.md
 # (docs/plans/phase-4.0-backend-slice.md §4.9).
-# REPORT_DIR, if set, replaces target/bench-runtime (relative to the repository root).
+# REPORT_DIR, if set, replaces target/bench-<suite> (relative to the repository root).
 # REPORT_DIR=docs/baselines keeps the report as a milestone baseline.
 # Each Fixed program is built twice per mode: plain (`fixed ship`, what is timed and counted) and
 # with `--stats` (the runtime's counters, run once: they are deterministic).
@@ -19,7 +19,11 @@
 # for that target and run once under node, and its allocations, frees, reuses, dups, drops,
 # witness calls and frame cells must equal the native build's; a difference fails the run, naming the program and
 # the counter. WASM is on by default when WASI_SDK_PATH names a directory; WASM=0 turns it off.
-# Usage: [MODES=...] [B=...] [NAME=...] [NOTE=...] [REPORT_DIR=...] [WASM=0|1] bench/runtime/run.sh [RUNS]
+# SUITE names the directory under bench with the programs, default runtime. SUITE=imaging
+# (docs/plans/phase-5.1-numeric-arrays.md §6) runs the kernels over numeric arrays: a result may differ
+# from the expected one by 1e-9 of it (the C maths library is not the same everywhere), and a program
+# without a <program>.input reads what bench/imaging/c/<program>.gen.c writes.
+# Usage: [SUITE=...] [MODES=...] [B=...] [NAME=...] [NOTE=...] [REPORT_DIR=...] [WASM=0|1] bench/runtime/run.sh [RUNS]
 # (RUNS: default 5).
 # Needs sbt, clang and bc on PATH; the wasm lane also wasi-sdk (WASI_SDK_PATH) and node.
 set -euo pipefail
@@ -27,10 +31,13 @@ cd "$(dirname "$0")/../.."
 
 runs=${1:-5}
 [[ $runs =~ ^[1-9][0-9]*$ ]] || { echo "RUNS must be a positive integer" >&2; exit 2; }
-out=target/bench-runtime
+suite=${SUITE:-runtime}
+src=bench/$suite
+[ -d "$src/c" ] || { echo "SUITE must name a directory of bench with a c directory" >&2; exit 2; }
+out=target/bench-$suite
 mkdir -p "$out"
 progs=()
-for f in bench/runtime/*.fixed; do progs+=("$(basename "$f" .fixed)"); done
+for f in $src/*.fixed; do progs+=("$(basename "$f" .fixed)"); done
 read -ra modes <<< "${MODES:-default no-specialise}"
 [ ${#modes[@]} -gt 0 ] || { echo "MODES is empty" >&2; exit 2; }
 suffix=""
@@ -58,15 +65,32 @@ cmds=()
 for m in "${modes[@]}"; do
   f=$(flags "$m")
   for p in "${progs[@]}"; do
-    cmds+=("compiler/run ship $f bench/runtime/$p.fixed -o $out/$p-$m$suffix")
-    cmds+=("compiler/run ship --stats $f bench/runtime/$p.fixed -o $out/$p-$m$suffix-stats")
+    cmds+=("compiler/run ship $f $src/$p.fixed -o $out/$p-$m$suffix")
+    cmds+=("compiler/run ship --stats $f $src/$p.fixed -o $out/$p-$m$suffix-stats")
     if [ "$wasm" = 1 ]; then
-      cmds+=("compiler/run ship --stats --target=wasm32-wasip1 $f bench/runtime/$p.fixed -o $out/$p-$m$suffix-stats.wasm")
+      cmds+=("compiler/run ship --stats --target=wasm32-wasip1 $f $src/$p.fixed -o $out/$p-$m$suffix-stats.wasm")
     fi
   done
 done
 sbt -warn "${cmds[@]}"
-for p in "${progs[@]}"; do clang -O2 -std=c11 -o "$out/$p-c" "bench/runtime/c/$p.c" -lm; done
+# The input of program `$1`: committed, or written below by its generator.
+input() { if [ -f "$src/$1.input" ]; then echo "$src/$1.input"; else echo "$out/$1.input"; fi; }
+for p in "${progs[@]}"; do
+  clang -O2 -std=c11 -o "$out/$p-c" "$src/c/$p.c" -lm
+  if [ ! -f "$src/$p.input" ]; then
+    clang -O2 -std=c11 -o "$out/$p-gen" "$src/c/$p.gen.c"
+    "$out/$p-gen" > "$out/$p.input"
+  fi
+done
+
+# Whether output file `$1` is the expected result of program `$2`.
+expected() {
+  cmp -s "$1" "$src/$2.expected" && return
+  [ "$suite" = imaging ] || return 1
+  awk 'NR == FNR { want = $1; next } { d = $1 - want; if (d < 0) d = -d; m = want < 0 ? -want : want; ok = FNR == 1 && d <= 1e-9 * m }
+       END { exit !ok }' "$src/$2.expected" "$1"
+}
+shown_input() { if [ -f "$src/$1.input" ]; then paste -sd' ' "$src/$1.input"; else echo "$(stat -c %s "$out/$1.input") bytes"; fi; }
 
 pc=${PC:-/var/tmp/fixed-hdr/tools/pc}
 if perf stat -x, -e instructions:u,cycles:u true >/dev/null 2>&1; then counter=perf
@@ -84,18 +108,18 @@ measure() {
   for _ in $(seq "$runs"); do
     case $counter in
       perf) FIXED_RT_STATS=1 perf stat -x, -o "$bin.perf" -e instructions:u,cycles:u "$bin" \
-              < "bench/runtime/$p.input" > "$bin.out" 2> "$bin.err" || { echo "$bin failed" >&2; exit 1; }
+              < "$(input "$p")" > "$bin.out" 2> "$bin.err" || { echo "$bin failed" >&2; exit 1; }
             i=$(awk -F, '$3 ~ /^instructions/ {print $1}' "$bin.perf")
             c=$(awk -F, '$3 ~ /^cycles/ {print $1}' "$bin.perf") ;;
-      pc) FIXED_RT_STATS=1 "$pc" "$bin" < "bench/runtime/$p.input" > "$bin.out" 2> "$bin.err" \
+      pc) FIXED_RT_STATS=1 "$pc" "$bin" < "$(input "$p")" > "$bin.out" 2> "$bin.err" \
             || { echo "$bin failed" >&2; exit 1; }
           i=$(awk '$1 == "instructions" {print $2}' "$bin.err")
           c=$(awk '$1 == "cycles" {print $2}' "$bin.err") ;;
-      *) FIXED_RT_STATS=1 "$bin" < "bench/runtime/$p.input" > "$bin.out" 2> "$bin.err" \
+      *) FIXED_RT_STATS=1 "$bin" < "$(input "$p")" > "$bin.out" 2> "$bin.err" \
            || { echo "$bin failed" >&2; exit 1; }
          i=""; c="" ;;
     esac
-    cmp -s "$bin.out" "bench/runtime/$p.expected" || { echo "$bin: result differs from bench/runtime/$p.expected" >&2; exit 1; }
+    expected "$bin.out" "$p" || { echo "$bin: result differs from $src/$p.expected" >&2; exit 1; }
     [[ $i =~ ^[0-9]+$ && $c =~ ^[0-9]+$ ]] || [ -z "$counter" ] || { echo "$bin: $counter counted nothing" >&2; exit 1; }
     w=$(field wall_ns < "$bin.err")
     [ -n "$w" ] || { echo "$bin: no wall_ns on standard error" >&2; exit 1; }
@@ -117,9 +141,9 @@ JS
 # expected one and each counter the one the native build printed in `$1.err`.
 wasm_counters() {
   local bin=$1 p=$2 c
-  node --no-warnings "$out/wasi.mjs" "$bin.wasm" < "bench/runtime/$p.input" > "$bin.wasm.out" 2> "$bin.wasm.err" \
+  node --no-warnings "$out/wasi.mjs" "$bin.wasm" < "$(input "$p")" > "$bin.wasm.out" 2> "$bin.wasm.err" \
     || { echo "$bin.wasm failed" >&2; exit 1; }
-  cmp -s "$bin.wasm.out" "bench/runtime/$p.expected" || { echo "$bin.wasm: result differs from bench/runtime/$p.expected" >&2; exit 1; }
+  expected "$bin.wasm.out" "$p" || { echo "$bin.wasm: result differs from $src/$p.expected" >&2; exit 1; }
   for c in allocs frees reuse_excl reuse_test_pass reuse_test_fail dups drops wops frame_allocs frame_frees; do
     [ "$(field "$c" < "$bin.wasm.err")" = "$(field "$c" < "$bin.err")" ] \
       || { echo "$p ($bin): wasm32 counts $c $(field "$c" < "$bin.wasm.err"), native $(field "$c" < "$bin.err")" >&2; exit 1; }
@@ -133,18 +157,18 @@ declare -A cwall cins ccyc crss
 for p in "${progs[@]}"; do measure "$out/$p-c" "$p"; cwall[$p]=$wall; cins[$p]=$ins; ccyc[$p]=$cyc; crss[$p]=$rss; done
 
 name=${NAME:-$(IFS=+; echo "${modes[*]}")$suffix}
-report=${REPORT_DIR:-$out}/runtime-$(date +%F)-$name.md
+report=${REPORT_DIR:-$out}/$suite-$(date +%F)-$name.md
 mkdir -p "$(dirname "$report")"
 {
-  echo "# Runtime baseline, $(date +%F), $name"
+  echo "# ${suite^} baseline, $(date +%F), $name"
   echo
-  echo "${NOTE:-The runtime benchmarks of \`bench/runtime\` in each build mode, and the same algorithms in C.}"
+  echo "${NOTE:-The runtime benchmarks of \`$src\` in each build mode, and the same algorithms in C.}"
   echo
   echo "- Commit: \`$(git rev-parse --short HEAD)\`$([ -z "$(git status --porcelain -- compiler bench)" ] || echo ' (with local changes)')"
   echo "- Machine: $(uname -srm), $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ *//')"
-  echo "- Toolchain: $(clang --version | head -1), \`clang -O2\` for the Fixed programs and for the C ones (\`bench/runtime/c\`)"
-  echo "- Input: each program reads its sizes from standard input (\`<program>.input\`, one number a line), shown in the Input column."
-  echo "- Wall time: best of $runs runs of the plain build (\`fixed ship\`, no counters), measured from \`main\` start to end (no process start-up; reading the input is included and costs microseconds). The C programs time \`run\` the same way (\`c/bench.h\`)."
+  echo "- Toolchain: $(clang --version | head -1), \`clang -O2\` for the Fixed programs and for the C ones (\`$src/c\`)"
+  echo "- Input: each program reads its sizes (\`<program>.input\`, one number a line) or its generated data from standard input, shown in the Input column."
+  echo "- Wall time: best of $runs runs of the plain build (\`fixed ship\`, no counters), measured from \`main\` start to end (no process start-up; reading the input is included). The C programs time \`run\` the same way (\`c/bench.h\`)."
   if [ -n "$counter" ]; then
     echo "- Instructions and cycles: user space, the whole process (start-up, about 0.19 M instructions, included), the least of $runs runs, by \`$counter\`. ×C is the Fixed number over the C one."
   fi
@@ -162,7 +186,7 @@ mkdir -p "$(dirname "$report")"
     echo "|---|---|---|---:|---:|"
   fi
   for p in "${progs[@]}"; do
-    row="| \`$p\` | $(paste -sd' ' "bench/runtime/$p.input") | $(cat "bench/runtime/$p.expected") | $(ms "${cwall[$p]}") | ${crss[$p]}"
+    row="| \`$p\` | $(shown_input "$p") | $(cat "$src/$p.expected") | $(ms "${cwall[$p]}") | ${crss[$p]}"
     [ -n "$counter" ] && row="$row | $(ms "${cins[$p]}") | $(ms "${ccyc[$p]}")"
     echo "$row |"
   done
@@ -179,9 +203,9 @@ mkdir -p "$(dirname "$report")"
     fi
     for p in "${progs[@]}"; do
       bin="$out/$p-$m$suffix"
-      FIXED_RT_STATS=1 "$bin-stats" < "bench/runtime/$p.input" > "$bin-stats.out" 2> "$bin-stats.err" \
+      FIXED_RT_STATS=1 "$bin-stats" < "$(input "$p")" > "$bin-stats.out" 2> "$bin-stats.err" \
         || { echo "$bin-stats failed" >&2; exit 1; }
-      cmp -s "$bin-stats.out" "bench/runtime/$p.expected" || { echo "$bin-stats: result differs from bench/runtime/$p.expected" >&2; exit 1; }
+      expected "$bin-stats.out" "$p" || { echo "$bin-stats: result differs from $src/$p.expected" >&2; exit 1; }
       s=$(cat "$bin-stats.err")
       [ -n "$(echo "$s" | field allocs)" ] || { echo "$bin-stats: no counters on standard error" >&2; exit 1; }
       if [ "$wasm" = 1 ]; then wasm_counters "$bin-stats" "$p"; fi

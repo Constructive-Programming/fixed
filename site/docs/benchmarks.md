@@ -4,14 +4,16 @@ laika.excludeFromNavigation = true
 
 # Benchmarks
 
-Two suites, both reproducible from the repository:
+Three suites, all reproducible from the repository:
 
 1. **[Runtime baseline](#runtime-baseline)**: 19 Fixed programs under
    `bench/runtime`, compiled to native code, and the same algorithms
    in C. The report of each run gives, per program, wall time, peak
    RSS, instructions, cycles, and the runtime's allocation, reuse,
    `dup` and `drop` counters. This page summarises the latest one.
-2. **[Front-end suite](#front-end-suite)**: JMH over the compiler's
+2. **[Imaging kernels](#imaging-kernels)**: three programs over numeric
+   arrays under `bench/imaging`, measured the same way.
+3. **[Front-end suite](#front-end-suite)**: JMH over the compiler's
    own scanner, parser, namer and typer, one op = one pass over the
    `examples/` files.
 
@@ -137,6 +139,32 @@ found two regressions, one from the moved fields and one from a
 handler in unused prelude code; the baseline's notes say what they
 were and how they were corrected.
 
+## Imaging kernels
+
+Three programs over the packed array of numbers, each with a C version
+(`bench/imaging/c`), built and measured as the runtime programs are:
+
+- `phantom_fbp`: the Shepp-Logan phantom at 256 × 256, its Radon
+  transform, the Ram-Lak filter as a convolution, and back-projection.
+- `filter_chain`: a Gaussian 5×5, the Sobel magnitude and histogram
+  equalisation on a 1024 × 1024 image of `f32`.
+- `beer_lambert`: 4,194,304 raw `u16` detector counts from standard
+  input to line integrals.
+
+Each gives the result of its C version, and none copies an array:
+`filter_chain` writes its histogram in place. Cycles over C in default
+mode, on a loaded machine (2026-12-22,
+[`docs/baselines/imaging-2026-12-22-s4.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s4.md)):
+
+| Program | Cycles, ×C | Peak RSS, ×C |
+|---|---:|---:|
+| `phantom_fbp` | 1.09 | 1.05 |
+| `beer_lambert` | 1.10 | 0.99 |
+| `filter_chain` | 1.88 | 1.01 |
+
+Every array read is tested against the array's size. Those tests are
+21% of `filter_chain`'s cycles and 5% of `phantom_fbp`'s.
+
 ## Front-end suite
 
 [`bench/src/main/scala/fixed/bench/FrontEndBench.scala`](https://github.com/Constructive-Programming/fixed/blob/main/bench/src/main/scala/fixed/bench/FrontEndBench.scala)
@@ -166,6 +194,7 @@ test failure.
 
 ```sh
 bench/runtime/run.sh [RUNS]          # runtime baseline (default 5 runs)
+SUITE=imaging bench/runtime/run.sh   # imaging kernels
 sbt "bench/Jmh/run -prof gc"         # front-end suite
 ```
 

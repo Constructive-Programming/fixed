@@ -1,0 +1,142 @@
+// Filtered back-projection of the Shepp-Logan phantom (its contrast raised, as Toft gives it): the phantom on an
+// n × n image of [-1, 1]²; its Radon transform at n angles and n detectors, each line summed at n points with bilinear
+// interpolation; the Ram-Lak filter as a spatial convolution (no FFT, on both sides); back-projection with linear
+// interpolation. Each of the last three visits n³ elements. The result is the root mean square error against the
+// phantom, in `f64` throughout.
+// Size: side n; input: n (256)
+use std.io.Console
+
+type Image = RandomAccess of (f64, u64) + Updating of (f64, u64)
+
+// The size: the first line of standard input (0 if it is not a number).
+fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(i, i + 1)
+    )
+
+// An ellipse of the phantom: its value, half axes, centre, and the cosine and sine of its angle.
+data Ellipse:
+    Ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, c: f64, s: f64)
+
+fn ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, degrees: f64) -> Ellipse =
+    let t = degrees * f64.pi / 180.0
+    Ellipse.Ellipse(v, a, b, x, y, t.cos(), t.sin())
+
+fn sheppLogan() -> List of Ellipse =
+    [
+        ellipse(1.0, 0.69, 0.92, 0.0, 0.0, 0.0),
+        ellipse(-0.8, 0.6624, 0.874, 0.0, -0.0184, 0.0),
+        ellipse(-0.2, 0.11, 0.31, 0.22, 0.0, -18.0),
+        ellipse(-0.2, 0.16, 0.41, -0.22, 0.0, 18.0),
+        ellipse(0.1, 0.21, 0.25, 0.0, 0.35, 0.0),
+        ellipse(0.1, 0.046, 0.046, 0.0, 0.1, 0.0),
+        ellipse(0.1, 0.046, 0.046, 0.0, -0.1, 0.0),
+        ellipse(0.1, 0.046, 0.023, -0.08, -0.605, 0.0),
+        ellipse(0.1, 0.023, 0.023, 0.0, -0.606, 0.0),
+        ellipse(0.1, 0.023, 0.046, 0.06, -0.605, 0.0)
+    ]
+
+// The value ellipse `e` adds at (px, py).
+fn valueAt(e: Ellipse, px: f64, py: f64) -> f64 =
+    let dx = px - e.x
+    let dy = py - e.y
+    let u = (dx * e.c + dy * e.s) / e.a
+    let w = (dy * e.c - dx * e.s) / e.b
+    if (u * u + w * w).ieeeLe(1.0): e.v else: 0.0
+
+// The centre of cell `i` of `n` across [-1, 1].
+fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
+
+fn phantom(n: u64) -> Image with Arithmetic =
+    let es = sheppLogan()
+    Updating.tabulate(n * n, (i) ->
+        let px = centre(i % n, n)
+        let py = centre(i / n, n)
+        es.fold(0.0, (acc, e) -> acc + valueAt(e, px, py))
+    )
+
+fn cosines(n: u64) -> Image = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).cos())
+
+fn sines(n: u64) -> Image = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).sin())
+
+// The image at column `u`, row `w` (in pixels), between its four neighbours; 0 past the edge.
+fn bilinear(img: Image, n: u64, u: f64, w: f64) -> f64 with Overflow + OutOfBounds =
+    let last = (n - 1).toF64()
+    if (0.0).ieeeLe(u) && u.ieeeLt(last) && (0.0).ieeeLe(w) && w.ieeeLt(last):
+        let (x, y) = (u.truncateToU64(), w.truncateToU64())
+        let (fx, fy) = (u - x.toF64(), w - y.toF64())
+        let i = y * n + x
+        (img.at(i) * (1.0 - fx) + img.at(i + 1) * fx) * (1.0 - fy) + (img.at(i + n) * (1.0 - fx) + img.at(i + n + 1) * fx) * fy
+    else:
+        0.0
+
+// Row k, column d: the integral along the line at distance `centre(d, n)` from the centre, at angle k.
+fn radon(img: Image, cs: Image, sn: Image, n: u64) -> Image with Arithmetic + OutOfBounds =
+    let half = n.toF64() / 2.0
+    let step = 2.0 / n.toF64()
+    Updating.tabulate(n * n, (i) ->
+        let t = centre(i % n, n)
+        let c = cs.at(i / n)
+        let s = sn.at(i / n)
+        upto(n).fold(0.0, (acc, j) ->
+            let r = centre(j, n)
+            let u = (t * c - r * s + 1.0) * half - 0.5
+            let w = (t * s + r * c + 1.0) * half - 0.5
+            acc + bilinear(img, n, u, w)
+        ) * step
+    )
+
+// The Ram-Lak filter in space, for detectors `step` apart, at distance k: 1/4 at 0, 0 at the even ones.
+fn ramLak(n: u64) -> Image =
+    let step = 2.0 / n.toF64()
+    Updating.tabulate(n, (k) ->
+        if k == 0: 0.25 / step
+        else if k % 2 == 0: 0.0
+        else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
+    )
+
+fn filtered(sino: Image, n: u64) -> Image with Arithmetic + OutOfBounds =
+    let h = ramLak(n)
+    Updating.tabulate(n * n, (i) ->
+        let d = i % n
+        let row = i - d
+        upto(n).fold(0.0, (acc, j) -> acc + sino.at(row + j) * h.at(if j < d: d - j else: j - d))
+    )
+
+fn backProjected(q: Image, cs: Image, sn: Image, n: u64) -> Image with Arithmetic + OutOfBounds =
+    let half = n.toF64() / 2.0
+    let last = (n - 1).toF64()
+    let scale = f64.pi / n.toF64()
+    Updating.tabulate(n * n, (i) ->
+        let px = centre(i % n, n)
+        let py = centre(i / n, n)
+        upto(n).fold(0.0, (acc, k) ->
+            let u = (px * cs.at(k) + py * sn.at(k) + 1.0) * half - 0.5
+            if (0.0).ieeeLe(u) && u.ieeeLt(last):
+                let d = u.truncateToU64()
+                let f = u - d.toF64()
+                let j = k * n + d
+                acc + q.at(j) * (1.0 - f) + q.at(j + 1) * f
+            else:
+                acc
+        ) * scale
+    )
+
+fn rmse(a: Image, b: Image) -> f64 with OutOfBounds =
+    let sum = upto(a.size()).fold(0.0, (acc, i) ->
+        let d = a.at(i) - b.at(i)
+        acc + d * d
+    )
+    (sum / a.size().toF64()).sqrt()
+
+fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
+    let n = readSize()
+    let img = phantom(n)
+    let (cs, sn) = (cosines(n), sines(n))
+    let back = backProjected(filtered(radon(img, cs, sn, n), n), cs, sn, n)
+    Console.printLine(rmse(back, img).show())
