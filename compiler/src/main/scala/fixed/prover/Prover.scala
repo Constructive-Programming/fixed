@@ -73,6 +73,9 @@ object Prover:
   /** The reason of an `Open` result whose budget ran out. */
   val exhausted: String = "budget exhausted"
 
+  /** The reason of an open result whose search ended, with a countermodel that no value of the variables checks. */
+  val unchecked: String = "countermodel has uninterpreted symbols"
+
   private type FunctionTable = Map[(String, Int), IFunction]
 
   /** The terms of the variables by name (a constant, or a bound variable for a data value), the constants, the
@@ -389,7 +392,7 @@ object Prover:
     val spent = used(steps, g.budget)
     if steps.get > g.budget then Result.Open(exhausted, spent)
     else if model.isFalse then Result.Proved(spent)
-    else if Obligation.hasUninterpreted(g.ob) then Result.Open("countermodel has uninterpreted symbols", spent)
+    else if Obligation.hasUninterpreted(g.ob) then Result.Open(unchecked, spent)
     else
       val values = completed(g.ob, countermodel(model, g.consts))
       if g.ob.refutedBy(values) then Result.Refuted(values, spent)

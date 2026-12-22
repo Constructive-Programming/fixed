@@ -1,0 +1,63 @@
+// Rules S4.16.e and E3.6.d, item 2: positions in rows, `y * n + x`, and the quotient and remainder that undo them,
+// proved in range (cell, same, turned, wide), and near misses that keep their test and abort (edge, swapped, after,
+// inner, taller).
+use std.io.Console
+
+fn cell(n: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds =
+    let b = Updating.tabulate(n * n, (i) -> i)
+    if x < n && y < n: b.at(y * n + x) else: 1000
+
+fn same(n: u64, k: u64) -> u64 with Arithmetic + OutOfBounds =
+    let b = Updating.tabulate(n * n, (i) -> i * 3)
+    let c = Updating.tabulate(n * n, (i) -> b.at(i / n * n + i % n))
+    if k < c.size(): c.at(k) else: 1000
+
+fn turned(n: u64, k: u64) -> u64 with Arithmetic + OutOfBounds =
+    let b = Updating.tabulate(n * n, (i) -> i)
+    let c = Updating.tabulate(n * n, (i) ->
+        let y = i / n
+        let x = i % n
+        b.at(x * n + y))
+    if k < c.size(): c.at(k) else: 1000
+
+fn wide(w: u64, h: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds =
+    let b = Updating.tabulate(w * h, (i) -> i)
+    if x < w && y < h: b.at(y * w + x) else: 1000
+
+fn edge(n: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds =
+    let b = Updating.tabulate(n * n, (i) -> i)
+    if x <= n && y < n: b.at(y * n + x) else: 1000
+
+fn swapped(w: u64, h: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds =
+    let b = Updating.tabulate(w * h, (i) -> i)
+    if x < w && y < h: b.at(x * w + y) else: 1000
+
+fn after(n: u64) -> u64 with Arithmetic + OutOfBounds =
+    let b = Updating.tabulate(n * n, (i) -> i)
+    let c = Updating.tabulate(n * n, (i) -> b.at(i / n * n + i % n + 1))
+    c.size()
+
+fn inner(n: u64, x: u64, y: u64) -> u64 with Overflow + OutOfBounds =
+    let b = Updating.tabulate(n * n, (i) -> i)
+    if x < n && y < n:
+        let n = n + 5
+        b.at(y * n + x)
+    else: 1000
+
+fn taller(n: u64, i: u64) -> u64 with Arithmetic + OutOfBounds =
+    let b = Updating.tabulate(n, (i) -> i)
+    if i <= n * n: b.at(i / n) else: 1000
+
+fn caught(read: () -> u64 with Arithmetic + OutOfBounds) -> String with Arithmetic =
+    boundsOrNone(read).fold((v) -> v.show(), () -> "caught")
+
+fn main() -> () with Console + Arithmetic + OutOfBounds =
+    Console.printLine((cell(4, 3, 3) + cell(4, 0, 2) + cell(4, 4, 0) + cell(0, 0, 0)).show())
+    Console.printLine((same(5, 24) + same(5, 25) + same(0, 0)).show())
+    Console.printLine((turned(4, 1) + turned(4, 15)).show())
+    Console.printLine((wide(5, 2, 4, 1) + wide(2, 5, 1, 4)).show())
+    Console.printLine(caught(() -> edge(4, 4, 3)))
+    Console.printLine(caught(() -> swapped(5, 2, 4, 1)))
+    Console.printLine(caught(() -> after(3)))
+    Console.printLine(caught(() -> inner(3, 2, 2)))
+    Console.printLine(caught(() -> taller(3, 9)))

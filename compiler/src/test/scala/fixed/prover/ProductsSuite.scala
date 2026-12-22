@@ -1,0 +1,91 @@
+package fixed.prover
+
+import scala.util.Random
+
+/** The lemmas for products of variables (`spec/effects.md` Rule E3.6.d, item 2): what they prove, what they must leave
+  * open, and that each premise [[Products.linear]] adds is true of all integers.
+  */
+class ProductsSuite extends munit.FunSuite:
+  import Formula.{And, Cmp, Implies, Not, Or}
+
+  private val List(a, b, i, k, m, n, q, r) = List("a", "b", "i", "k", "m", "n", "q", "r").map(Term.Var(_)): @unchecked
+  private def lt(l: Term, r: Term) = Cmp(CmpOp.Lt, l, r)
+  private def eq(l: Term, r: Term) = Cmp(CmpOp.Eq, l, r)
+  private def of(t: VarType)(hyps: Formula*)(goal: Formula) =
+    val vars = Obligation.mentioned(Obligation(Nil, hyps.toList, goal)).toList.sorted.map(_ -> t)
+    Obligation(vars, hyps.toList, goal)
+  private def proved(ob: Obligation): Boolean = Prover.prove(Products.linear(ob), Prover.defaultBudget) match
+    case _: Result.Proved => true
+    case _                => false
+
+  private val division = List(eq(i, Term.Add(Term.Mul(q, n), r)), lt(r, n))
+  private val square = Term.Mul(n, n)
+  private val at = Term.Add(Term.Mul(a, n), b)
+
+  test("a position in rows, a quotient and a remainder are in range"):
+    assert(proved(of(VarType.U64)(lt(a, n), lt(b, n))(lt(at, square))))
+    assert(proved(of(VarType.U64)(lt(a, m), lt(b, n))(lt(at, Term.Mul(m, n)))))
+    assert(proved(of(VarType.U64)((lt(i, Term.Mul(n, m)) :: division)*)(lt(q, m))))
+    assert(proved(of(VarType.U64)((lt(i, Term.Mul(m, n)) :: division)*)(lt(q, m))), "the factors in the other order")
+    assert(proved(of(VarType.U64)((eq(k, n) :: lt(a, k) :: lt(b, n) :: Nil)*)(lt(at, Term.Mul(k, k)))), "an equal name")
+    assert(proved(of(VarType.U64)(eq(a, Term.Const(3)), eq(b, Term.Const(4)))(lt(Term.Mul(a, b), Term.Const(13)))))
+    assert(proved(of(VarType.U64)()(eq(Term.Mul(Term.Add(a, b), n), Term.Add(Term.Mul(n, b), Term.Mul(n, a))))))
+    val signed = List(lt(Term.Const(-1), a), lt(Term.Const(-1), b), lt(a, n), lt(b, n))
+    assert(proved(of(VarType.I64)(signed*)(lt(at, square))))
+
+  test("near misses stay open"):
+    assert(!proved(of(VarType.U64)(lt(a, n), Cmp(CmpOp.Le, b, n))(lt(at, square))))
+    assert(!proved(of(VarType.U64)(Cmp(CmpOp.Le, a, n), lt(b, n))(lt(at, square))))
+    assert(!proved(of(VarType.U64)(lt(a, m), lt(b, n))(lt(at, square))), "another side")
+    assert(!proved(of(VarType.I64)(lt(a, n), lt(b, n))(lt(at, square))), "a negative coordinate")
+    assert(!proved(of(VarType.U64)((Cmp(CmpOp.Le, i, Term.Mul(n, m)) :: division)*)(lt(q, m))))
+    assert(!proved(of(VarType.I64)(lt(a, b))(lt(Term.Mul(a, n), Term.Mul(b, n)))), "a negative or zero factor")
+    assert(!proved(of(VarType.U64)(lt(a, b))(lt(Term.Mul(a, n), Term.Mul(b, n)))), "a zero factor")
+
+  test("an obligation without a product is left as it is; a premise it cannot read is left out"):
+    val plain = of(VarType.U64)(lt(a, b))(lt(a, Term.Add(b, Term.Mul(Term.Const(3), n))))
+    assert(!Products.in(plain))
+    val divided = lt(Term.Mul(a, Term.Div(b, n)), i)
+    assertEquals(Products.linear(of(VarType.U64)(divided, lt(a, b))(lt(at, i))).hypotheses.contains(divided), false)
+    assertEquals(Products.without(of(VarType.U64)(lt(at, i), lt(a, b))(lt(a, i))).hypotheses, List(lt(a, b)))
+
+  /** A random obligation over `names`: sums, products and comparisons of them, and equalities that define some. */
+  private def random(g: Random, names: List[String]): Obligation =
+    def term(depth: Int): Term =
+      if depth == 0 || g.nextInt(4) == 0 then
+        if g.nextInt(4) == 0 then Term.Const(g.nextInt(7) - 3) else Term.Var(names(g.nextInt(names.size)))
+      else
+        val (l, r) = (term(depth - 1), term(depth - 1))
+        List(Term.Add(l, r), Term.Sub(l, r), Term.Mul(l, r), Term.Mul(l, r))(g.nextInt(4))
+    def comparison = Cmp(CmpOp.values(g.nextInt(6)), term(2), term(2))
+    def formula = g.nextInt(4) match
+      case 0 => Or(comparison, comparison)
+      case 1 => Implies(comparison, Not(comparison))
+      case 2 => And(comparison, comparison)
+      case _ => comparison
+    val defined = eq(Term.Var(names(g.nextInt(names.size))), term(1))
+    Obligation(
+      names.map(_ -> (if g.nextBoolean() then VarType.I8 else VarType.U8)),
+      List(defined, formula, formula),
+      comparison
+    )
+
+  test("what linear states is true where every unknown is its product: no premise is added that integers can break"):
+    val g = Random(7)
+    val names = List("a", "b", "c", "d")
+    val held = (1 to 4000).count { _ =>
+      val ob = random(g, names)
+      val out = Products.linear(ob)
+      val values = names.map(v =>
+        v -> (if ob.vars.contains(v -> VarType.U8) then BigInt(g.nextInt(5)) else BigInt(g.nextInt(9) - 4))
+      ).toMap
+      val all = values ++ out.vars.map(_._1).filter(_.contains("*")).map(p => p -> p.split('*').map(values).product)
+      val added = out.hypotheses.drop(ob.hypotheses.size)
+      added.foreach(f => assert(Obligation.eval(f, all), s"${Obligation.show(f)} at $all"))
+      val holds = ob.hypotheses.forall(Obligation.eval(_, values))
+      if holds then
+        assert(out.hypotheses.forall(Obligation.eval(_, all)), s"${Obligation.show(out)} at $all")
+        assertEquals(Obligation.eval(out.goal, all), Obligation.eval(ob.goal, values), Obligation.show(ob))
+      holds
+    }
+    assert(held > 100, s"only $held obligations had premises that hold")

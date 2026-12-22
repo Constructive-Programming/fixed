@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.19
+**Status:** Draft v0.3.20
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.19.** Rule S4.16.e (the same slice): a position in rows, `y * n + x`, is in what the prover decides.
 
 **Changes from v0.3.18.** Rule S4.16.e (slice S5b of `docs/plans/phase-5.1-numeric-arrays.md`): an index may be an `if` or a `match`.
 
@@ -972,7 +974,7 @@ cap LittleEndian:
 
 Where the goal is proved, the read on the built-in array compiles to a load with no test. The second and third premises are true of the built-in array and unproved of a program's own type, which may break the laws of `Updating`. So the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
 
-The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. `set`, `u16Le` and `f32Le` keep their tests. The goal reads one body: a size or an index that the caller knows is no premise of it, and a product of two variables is outside what the prover decides, so `img.at(y * n + x)` keeps its test.
+The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. `set`, `u16Le` and `f32Le` keep their tests. The goal reads one body: a size or an index that the caller knows is no premise of it. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test; with `img` a parameter, it keeps it.
 
 ```fixed
 fn total(a: Image) -> f64 with OutOfBounds = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))     // no test

@@ -186,14 +186,20 @@ object PropsLock:
 
   /** The results of `unit`'s range goals the lock records and a compile may take, by key. */
   def recordedGoals(unit: CompilationUnit): Map[String, Result] =
-    reusable(unit).flatMap {
+    val records = reusable(unit)
+    val sameBudget = records.exists { case b: BudgetRecord => b.budget == unit.proverSteps; case _ => false }
+    records.flatMap {
       case g: GoalRecord if g.prover == Prover.version =>
-        goalResult(g.status, g.steps, g.reason.getOrElse("")).map(g.key -> _)
+        val reason = g.reason.getOrElse("")
+        if sameBudget && g.status == "open" && reason == Prover.unchecked then
+          Some(g.key -> Result.Open(reason, g.steps))
+        else goalResult(g.status, g.steps, reason).map(g.key -> _)
       case _ => None
     }.toMap
 
   /** A recorded result: a proof or a refutation, which holds within a budget no smaller than its steps, or an
-    * obligation outside the fragment (no step, not out of budget). Any other open goal has failed.
+    * obligation outside the fragment (no step, not out of budget). [[recordedGoals]] adds the open result of a search
+    * that ended within this budget. Any other open goal has failed.
     */
   private def goalResult(status: String, steps: Long, reason: String): Option[Result] = status match
     case "proved"                                           => Some(Result.Proved(steps))

@@ -129,6 +129,22 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val both = List.fill(2)(undeclared("Overflow", "c"))
     assertEquals(diags(shadow + guarded), both, "a call that may not run gives no result")
 
+  test("Rule E3.6.d, item 2: products, and the quotient and remainder of a division by a variable"):
+    assertEquals(diags("fn f(a: u8, b: u8) -> u8 with DivideByZero = a / b * b\n"), Nil)
+    assertEquals(diags("fn f(a: u8, b: u8) -> u8 with DivideByZero = a / b * b + a % b\n"), Nil)
+    assertEquals(diags("fn f(a: u8, b: u8, c: u8) -> u8 = if c < b: a / b * c else: 0\n"), Nil)
+    assertEquals(diags("fn f(a: u8, b: u8) -> u8 with DivideByZero = a - a % b\n"), Nil)
+    assertEquals(diags("fn f(a: i8, b: i8) -> i8 with DivideByZero = if a > 0: a - a % b else: 0\n"), Nil)
+
+  test("near misses of a product, a quotient or a remainder perform Overflow"):
+    val stay = List(
+      "fn f(a: u8, b: u8) -> u8 with DivideByZero = a / b * b + b\n",
+      "fn f(a: u8, b: u8, c: u8) -> u8 with DivideByZero = a / b * c\n",
+      "fn f(a: i8, b: i8) -> i8 with DivideByZero = if a < 0: a % b - 100 else: 0\n",
+      "fn f(a: u64, b: u64, n: u64) -> u64 with DivideByZero = if a < n && b < n: a * n + b else: 0\n"
+    )
+    stay.foreach(p => assert(diags(p).contains(undeclared("Overflow", "f")), p))
+
   test("Rule E3.6.e.4: the result of an if or a match is, for the branch taken, that branch's"):
     val clamp = "fn clamp(x: u8, n: u8) -> u8 = if x < n: x else if n == 0: 0 else: n - 1\n"
     assertEquals(diags(clamp + "fn u(x: u8, n: u8) -> u8 = if n <= 200: clamp(x, n) + 56 else: 0\n"), Nil)

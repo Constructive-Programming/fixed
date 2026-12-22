@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, EffectBound, EffectRow, Elem, SymKind, SymbolId, Type, render}
-import fixed.prover.{CmpOp, Formula, Obligation, Prover, Result, Term, VarType}
+import fixed.prover.{CmpOp, Formula, Obligation, Products, Prover, Result, Term, VarType}
 import fixed.util.{DiagCode, Span}
 
 /** The arithmetic effects of integer operations (`spec/effects.md` §3.6). An operation `+`, `-`,
@@ -758,10 +758,13 @@ object Ranges:
             }
             q
           }
+        case Trees.BinOp(op @ (Div | Mod), a, b, _) if sure && !literal(b) =>
+          intType(t).zip(term(a, scope)).zip(term(b, scope)).map { case ((vt, x), y) =>
+            val (q, r) = divided(x, y, vt)
+            if op == Div then q else r
+          }
 
-        /** `x % y` that ran had `y != 0` (else it aborted), and its result is nearer zero than `y`
-          * (truncating); a nonzero literal `y` gives that even where it did not run.
-          */
+        /** `x % y` with a literal `y` is nearer zero than `y` (truncating), a nonzero one even where it did not run. */
         case Trees.BinOp(Mod, a, b, _) if sure || nonzeroLiteral(b) =>
           intType(t).map { vt =>
             val r = fresh(vt)
@@ -829,13 +832,36 @@ object Ranges:
       * once for a goal is stated again outside.
       */
     private def within(read: => Unit): Formula =
-      val (before, once, checked) = (hyps.size, premised.toSet, invariantsOf.toSet)
+      val (before, once, checked, divided) = (hyps.size, premised.toSet, invariantsOf.toSet, divisions.keySet.toSet)
       read
       val added = hyps.drop(before).toList.distinct
       hyps.takeInPlace(before)
       premised.filterInPlace(once)
       invariantsOf.filterInPlace(checked)
+      divisions.filterInPlace((d, _) => divided(d))
       added.reduceOption(Formula.And(_, _)).getOrElse(Formula.Lit(true))
+
+    /** The quotient and the remainder of each division read, by its operands: `i / n` and `i % n` are of one division. */
+    private val divisions = scala.collection.mutable.Map.empty[(Term, Term), (Term, Term)]
+
+    /** The quotient `q` and the remainder `r` of `x / y` or `x % y` on type `vt` that ran, so `y != 0` and the quotient
+      * fits (else it aborted): `x == q * y + r`, `r` nearer zero than `y` and of `x`'s sign (truncating).
+      */
+    private def divided(x: Term, y: Term, vt: VarType): (Term, Term) =
+      divisions.getOrElseUpdate(
+        (x, y), {
+          val (q, r, minus) = (fresh(vt), fresh(vt), Term.Sub(zeroC, y))
+          val (lt, le) = (Formula.Cmp(CmpOp.Lt, _, _), Formula.Cmp(CmpOp.Le, _, _))
+          hyps += Formula.Cmp(CmpOp.Neq, y, zeroC)
+          hyps += Formula.Cmp(CmpOp.Eq, x, Term.Add(Term.Mul(q, y), r))
+          hyps += Formula.Implies(lt(zeroC, y), Formula.And(lt(r, y), lt(minus, r)))
+          if vt.lo < 0 then
+            hyps += Formula.Implies(lt(y, zeroC), Formula.And(lt(y, r), lt(r, minus)))
+            hyps += Formula.Implies(le(zeroC, x), le(zeroC, r))
+            hyps += Formula.Implies(le(x, zeroC), le(r, zeroC))
+          (q, r)
+        }
+      )
 
     /** Whether `m` calls `Sized.size`. */
     private def isSize(m: Trees.MethodCall): Boolean = member(m, "Sized", "size")
@@ -940,6 +966,10 @@ object Ranges:
             member.zip(arg(recv)).map((n, r) => s"$r.$n").zip(args(as.getOrElse(Nil)))
           case _ => None
       callee.zip(s.typeOf(t)).map { case ((f, a), ty) => s"$f$a:${s.symbols.render(ty)}" }
+
+    private def literal(t: Tree): Boolean = t match
+      case _: Trees.IntLit => true
+      case _               => false
 
     private def nonzeroLiteral(t: Tree): Boolean = t match
       case Trees.IntLit(k, _) => k != 0
@@ -1052,11 +1082,21 @@ object Ranges:
       */
     def proves(goal: Formula, effect: String): Boolean = left(goal, effect).isEmpty
 
-    /** What the prover finds of `goal`, and the obligation it was given ([[entry]], or the goal alone). */
+    /** What the prover finds of `goal`, and the obligation it was given ([[entry]], or the goal alone). One with
+      * products of variables is decided without the premises that have them, whose counterexample then says nothing, and
+      * where that does not settle it, with the lemmas for products ([[Products]]).
+      */
     def decide(goal: Formula, effect: String): (Result, Obligation) =
-      entry(goal).fold((closed(goal), Obligation(Nil, Nil, goal)))(ob =>
-        (s.goals.decide(ob, site, effect, s.inPrelude), ob)
-      )
+      def asked(ob: Obligation) = s.goals.decide(ob, site, effect, s.inPrelude)
+      entry(goal).fold((closed(goal), Obligation(Nil, Nil, goal))) { ob =>
+        val plain = Products.without(ob)
+        val result = asked(plain) match
+          case proved: Result.Proved                  => proved
+          case refuted: Result.Refuted if plain == ob => refuted
+          case _ if Products.in(ob)                   => asked(Products.linear(ob))
+          case open                                   => open
+        (result, ob)
+      }
 
     /** `None` where `goal`, which removes `effect`, is proved; else the obligation left, an entry of a table. */
     def left(goal: Formula, effect: String): Option[Obligation] = decide(goal, effect) match
