@@ -169,7 +169,7 @@ A small value without references is an **immediate** (Rule MM3.3, `spec/compilat
 ## 2. Runtime Memory Topography: Stacks and Regions
 
 The specified runtime (Rules MM6.1 to MM6.4) has four kinds of storage, all built from chunks that start small and double, with no large address-space reservation:
-- **Scratch data stacks**: two, with bump allocation and one reset at scope exit. A function builds its result on one and keeps its own cells on the other, so a reset never waits for a result that lies on top (Rule MM6.2). One is built, for the activation of a function: chunks of 4 KiB and up, each twice the last, not aligned to their size; a mark is the top pointer.
+- **Scratch data stacks**: two, with bump allocation and one reset at scope exit. A function builds its result on one and keeps its own cells on the other, so a reset never waits for a result that lies on top (Rule MM6.2). The runtime has both; the compiler uses the first, for the activation of a function: chunks of 4 KiB and up, each twice the last, not aligned to their size; a mark is the top pointer.
 - **Growable stacks**: for a contiguous value under construction. Not built.
 - **Counted regions**: one descriptor and one count per cohesive group. Not built.
 - **Perceus heap**: a 16-byte header per cell (count, 16-bit tag, 16-bit block size, reference map), allocated from free lists per size; reuse in place. Built.
@@ -242,7 +242,7 @@ flowchart TB
 
 ## 3. Destination-Passing Style (`Dest(result)`)
 
-Specified (Rule MM7.1): the caller supplies a destination and passes it down as a hidden parameter; a constructor in tail position fills a hole in it (tail modulo constructor), so no intermediate cell is built and nothing is copied back. Decided and not built: the hidden parameter (F1), and the second scratch stack it needs, for the callee's own cells (Rule MM6.2). Built today: the `#frame` clone, and holes in heap cells: lists that the derived `map` and `unfold` build in order (F6), and a tree's node allocated before its children (round of 2026-11-24, item 15). A frame cell may have a hole where what fills it is static or in the same frame or an outer one (Rule MM7.1, "Frames"); not built.
+Specified (Rule MM7.1): the caller supplies a destination and passes it down as a hidden parameter; a constructor in tail position fills a hole in it (tail modulo constructor), so no intermediate cell is built and nothing is copied back. Decided and not built: the hidden parameter (F1), a pointer to the area to build in, null for the heap. The second scratch stack, for the callee's own cells (Rule MM6.2), is in the runtime and not used yet. Built today: the `#frame` clone, and holes in heap cells: lists that the derived `map` and `unfold` build in order (F6), and a tree's node allocated before its children (round of 2026-11-24, item 15). A frame cell may have a hole where what fills it is static or in the same frame or an outer one (Rule MM7.1, "Frames"); not built.
 
 ```mermaid
 sequenceDiagram

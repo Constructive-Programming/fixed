@@ -29,13 +29,12 @@ library, that proves properties of small models of Fixed.
   reset owes no release; the compiler does not build such frame cells yet. A
   function may also build its result in its caller's frame: with two stacks,
   one for the result and one for its own cells, a return frees its own cells
-  and nothing else, at any depth of calls. The compiler does not do this yet
-  either. A builder that fails part-way frees what it built. During cleanup
+  and nothing else, at any depth of calls. The runtime has the two stacks; the
+  compiler does not use the second yet. A builder that fails part-way frees what it built. During cleanup
   every release is attempted once and no failure is lost.
 
-The last model, but for results built in a caller's frame, is also tested
-against the runtime itself: about 148 000 of its programs run on the C code,
-and on the GPU runtime compiled for the host, and every cell is compared after
+The last model is also tested against the runtime itself: about 181 000 of
+its programs run on the C code, and on the GPU runtime compiled for the host, and every cell is compared after
 every call.
 
 ## What is not proved

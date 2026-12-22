@@ -128,8 +128,8 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   at most `k` destinations a function, `k + 1` stacks hold everything at any depth of
   calls. The design has `k = 1` (`two_stacks`, `loop_one`): a function whose result is on
   one of two stacks uses the other, and one whose result is on the heap uses the first
-  (`own_of_one`, `own_of_none`). Neither the compiler nor the C runtime does this yet, so
-  no replay tests it.
+  (`own_of_one`, `own_of_none`). The C runtime chooses so in `fx_frame_own`, which the
+  replay below tests; the compiler does not use it yet.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.
@@ -145,7 +145,7 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   an `unfold` on two stacks and on one, and a `partition` on three.
 
 **Replay.** These are theorems about the model. What ties the model to the C code is
-a test, not a proof: `conformance/run.sh` has `Conformance.lean` print about 148 000
+a test, not a proof: `conformance/run.sh` has `Conformance.lean` print about 181 000
 programs (every short one over small cells, then 600 long random ones and 2 000 runs
 of failures, the same each time) and `conformance/replay.c` repeats each call on the
 runtime, comparing every cell's count, reference map and fields after each. It does so

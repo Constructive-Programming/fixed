@@ -16,20 +16,20 @@ class FrameSuite extends munit.FunSuite:
     * then `after`.
     */
   private def program(n: Int, after: String) =
-    s"""|@fx_frame_top = external global ptr
-        |declare ptr @fx_frame_alloc(i32, i32, i64)
-        |declare void @fx_frame_reset(ptr)
+    s"""|@fx_frame_a = external global { ptr, ptr, ptr }
+        |declare ptr @fx_frame_alloc(ptr, i32, i32, i64)
+        |declare void @fx_frame_reset(ptr, ptr)
         |declare void @fx_drop(ptr)
         |declare void @fx_dup(ptr)
         |declare void @abort()
         |
         |define i8 @"fx_u_main"() {
         |entry:
-        |  %m = load ptr, ptr @fx_frame_top
+        |  %m = load ptr, ptr @fx_frame_a
         |  br label %loop
         |loop:
         |  %i = phi i64 [ 0, %entry ], [ %n, %next ]
-        |  %c = call ptr @fx_frame_alloc(i32 7, i32 0, i64 24)
+        |  %c = call ptr @fx_frame_alloc(ptr @fx_frame_a, i32 7, i32 0, i64 24)
         |  call void @fx_dup(ptr %c)
         |  call void @fx_drop(ptr %c)
         |  call void @fx_drop(ptr %c)
@@ -45,7 +45,7 @@ class FrameSuite extends munit.FunSuite:
         |  %done = icmp eq i64 %n, $n
         |  br i1 %done, label %out, label %loop
         |out:
-        |  call void @fx_frame_reset(ptr %m)
+        |  call void @fx_frame_reset(ptr @fx_frame_a, ptr %m)
         |$after
         |  ret i8 0
         |}
@@ -59,16 +59,16 @@ class FrameSuite extends munit.FunSuite:
     * the chunks the first one grew, and allocates past them.
     */
   private val again =
-    """|  %m2 = load ptr, ptr @fx_frame_top
+    """|  %m2 = load ptr, ptr @fx_frame_a
        |  br label %again
        |again:
        |  %j = phi i64 [ 0, %out ], [ %k, %again ]
-       |  %d = call ptr @fx_frame_alloc(i32 7, i32 0, i64 40)
+       |  %d = call ptr @fx_frame_alloc(ptr @fx_frame_a, i32 7, i32 0, i64 40)
        |  %k = add i64 %j, 1
        |  %fin = icmp eq i64 %k, 100000
        |  br i1 %fin, label %end, label %again
        |end:
-       |  call void @fx_frame_reset(ptr %m2)""".stripMargin
+       |  call void @fx_frame_reset(ptr @fx_frame_a, ptr %m2)""".stripMargin
 
   test("frame cells span chunks, ignore dup and drop, and are all released by the reset"):
     List(false, true).foreach { checks =>
@@ -82,23 +82,23 @@ class FrameSuite extends munit.FunSuite:
 
   test("a loop that resets to its mark at every step, around a nested scope, walks each cell once"):
     val ir =
-      """|@fx_frame_top = external global ptr
-         |declare ptr @fx_frame_alloc(i32, i32, i64)
-         |declare void @fx_frame_reset(ptr)
+      """|@fx_frame_a = external global { ptr, ptr, ptr }
+         |declare ptr @fx_frame_alloc(ptr, i32, i32, i64)
+         |declare void @fx_frame_reset(ptr, ptr)
          |
          |define i8 @"fx_u_main"() {
          |entry:
-         |  %m = load ptr, ptr @fx_frame_top
+         |  %m = load ptr, ptr @fx_frame_a
          |  br label %loop
          |loop:
          |  %i = phi i64 [ 0, %entry ], [ %n, %loop ]
-         |  %a = call ptr @fx_frame_alloc(i32 7, i32 0, i64 8)
-         |  %inner = load ptr, ptr @fx_frame_top
-         |  %b = call ptr @fx_frame_alloc(i32 7, i32 0, i64 16)
-         |  %c = call ptr @fx_frame_alloc(i32 7, i32 0, i64 8)
-         |  call void @fx_frame_reset(ptr %inner)
-         |  %d = call ptr @fx_frame_alloc(i32 7, i32 0, i64 8)
-         |  call void @fx_frame_reset(ptr %m)
+         |  %a = call ptr @fx_frame_alloc(ptr @fx_frame_a, i32 7, i32 0, i64 8)
+         |  %inner = load ptr, ptr @fx_frame_a
+         |  %b = call ptr @fx_frame_alloc(ptr @fx_frame_a, i32 7, i32 0, i64 16)
+         |  %c = call ptr @fx_frame_alloc(ptr @fx_frame_a, i32 7, i32 0, i64 8)
+         |  call void @fx_frame_reset(ptr @fx_frame_a, ptr %inner)
+         |  %d = call ptr @fx_frame_alloc(ptr @fx_frame_a, i32 7, i32 0, i64 8)
+         |  call void @fx_frame_reset(ptr @fx_frame_a, ptr %m)
          |  %n = add i64 %i, 1
          |  %done = icmp eq i64 %n, 200000
          |  br i1 %done, label %out, label %loop
@@ -113,7 +113,8 @@ class FrameSuite extends munit.FunSuite:
     }
 
   test("an unchecked build that leaves a cell above the bottom does not count it released"):
-    val (code, _, err) = run("unreset", program(10, "  %e = call ptr @fx_frame_alloc(i32 7, i32 0, i64 8)"), false)
+    val (code, _, err) =
+      run("unreset", program(10, "  %e = call ptr @fx_frame_alloc(ptr @fx_frame_a, i32 7, i32 0, i64 8)"), false)
     assertEquals(code, 0, err)
     assertEquals(Native.counters(err).get("frame_frees"), Some(0L), err)
 
@@ -140,18 +141,18 @@ class FrameSuite extends munit.FunSuite:
     * `between`, then the reset.
     */
   private def bare(between: String) =
-    s"""|@fx_frame_top = external global ptr
-        |declare ptr @fx_frame_alloc(i32, i32, i64)
-        |declare ptr @fx_frame_alloc_bare(i32, i32, i64)
-        |declare void @fx_frame_reset(ptr)
+    s"""|@fx_frame_a = external global { ptr, ptr, ptr }
+        |declare ptr @fx_frame_alloc(ptr, i32, i32, i64)
+        |declare ptr @fx_frame_alloc_bare(ptr, i32, i32, i64)
+        |declare void @fx_frame_reset(ptr, ptr)
         |declare void @fx_drop(ptr)
         |declare void @abort()
         |
         |define i8 @"fx_u_main"() {
         |entry:
-        |  %m = load ptr, ptr @fx_frame_top
-        |  %b = call ptr @fx_frame_alloc_bare(i32 7, i32 0, i64 24)
-        |  %c = call ptr @fx_frame_alloc(i32 7, i32 0, i64 24)
+        |  %m = load ptr, ptr @fx_frame_a
+        |  %b = call ptr @fx_frame_alloc_bare(ptr @fx_frame_a, i32 7, i32 0, i64 24)
+        |  %c = call ptr @fx_frame_alloc(ptr @fx_frame_a, i32 7, i32 0, i64 24)
         |  %p = getelementptr inbounds i8, ptr %b, i64 8
         |  store i64 42, ptr %p
         |  %t = load i16, ptr %b
@@ -165,7 +166,7 @@ class FrameSuite extends munit.FunSuite:
         |  unreachable
         |ok:
         |$between
-        |  call void @fx_frame_reset(ptr %m)
+        |  call void @fx_frame_reset(ptr @fx_frame_a, ptr %m)
         |  ret i8 0
         |}
         |""".stripMargin

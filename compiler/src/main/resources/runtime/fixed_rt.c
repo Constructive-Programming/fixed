@@ -517,10 +517,12 @@ __attribute__((noreturn, cold)) void fx_panic_end(void) {
     exit(101);
 }
 
-/* ---- the data stack (spec/memory_management.md Rules MM6.1, MM6.2) ----
+/* ---- the data stacks (spec/memory_management.md Rules MM6.1, MM6.2) ----
 
-   The `Frame` cells of a function activation are bumped above the mark it takes on entry and are
-   freed together when it resets the stack to that mark on exit. A list of chunks, the first 4 KiB
+   Two areas, `fx_frame_a` and `fx_frame_b`. The `Frame` cells of a function activation are bumped on
+   one of them, above the mark it takes on entry, and are freed together when it resets that area to
+   the mark on exit. Where its result goes to one area, its own cells go to the other
+   (`fx_frame_own`), so the reset never meets the result. An area is a list of chunks, the first 4 KiB
    and each new one twice the last; a mark is the top pointer, whose chunk a reset finds by walking
    back. Chunks above the top are kept for reuse. ponytail: chunks are not aligned to their size (Rule MM6.1) because
    nothing masks a pointer to find its chunk yet; align them when a region descriptor is needed.
@@ -547,41 +549,49 @@ typedef struct fx_chunk {
     char data[];
 } fx_chunk;
 
-char *fx_frame_top;
-static char *frame_limit;
-static fx_chunk *frame_chunk;
+/* Where cells are bumped. Emitted code reads `top`, its first field, as the mark. */
+typedef struct fx_area {
+    char *top, *limit;
+    fx_chunk *chunk;
+} fx_area;
 
-/* A new chunk of at least `n` bytes, linked in after the current one: twice the current one's size,
+fx_area fx_frame_a;
+fx_area fx_frame_b;
+
+/* The area for the own cells of an activation whose result goes to `dest`, null for the heap. */
+fx_area *fx_frame_own(fx_area *dest) { return dest == &fx_frame_a ? &fx_frame_b : &fx_frame_a; }
+
+/* A new chunk of at least `n` bytes, linked in after `prev`: twice its size,
    or 4 KiB for the first, doubled until `n` fits. */
-static fx_chunk *chunk_new(size_t n) {
-    size_t size = frame_chunk ? 2 * (size_t)(frame_chunk->limit - frame_chunk->data) : 4096;
+static fx_chunk *chunk_new(fx_chunk *prev, size_t n) {
+    size_t size = prev ? 2 * (size_t)(prev->limit - prev->data) : 4096;
     while (size < n) size *= 2;
     fx_chunk *c = malloc(sizeof *c + size);
     if (!c) fx_die("out of memory", 102);
-    c->prev = frame_chunk;
+    c->prev = prev;
     c->next = NULL;
     c->limit = c->data + size;
-    if (frame_chunk) frame_chunk->next = c;
+    if (prev) prev->next = c;
     return c;
 }
 
 /* Continue in the next chunk, one that holds at least `n` bytes: the one kept after the current
    chunk if it is large enough, else a new one in place of those kept. Out of line: the slow path of
    frame_bump. */
-static __attribute__((noinline, cold)) void frame_next(size_t n) {
-    fx_chunk *c = frame_chunk ? frame_chunk->next : NULL;
+static __attribute__((noinline, cold)) void frame_next(fx_area *a, size_t n) {
+    fx_chunk *c = a->chunk ? a->chunk->next : NULL;
     if (!c || (size_t)(c->limit - c->data) < n) {
         while (c) {
             fx_chunk *up = c->next;
             free(c);
             c = up;
         }
-        c = chunk_new(n);
+        c = chunk_new(a->chunk, n);
     }
-    if (frame_chunk) frame_chunk->used = fx_frame_top;
-    frame_chunk = c;
-    fx_frame_top = c->data;
-    frame_limit = c->limit;
+    if (a->chunk) a->chunk->used = a->top;
+    a->chunk = c;
+    a->top = c->data;
+    a->limit = c->limit;
 }
 
 #ifdef FX_CHECK_FRAME
@@ -590,27 +600,27 @@ static __attribute__((noinline, cold)) void frame_next(size_t n) {
 #define CHECK_WORD 0
 #endif
 
-/* A cell of `n` bytes, rounded up to 8, on the data stack, after the check word of a checked build,
+/* A cell of `n` bytes, rounded up to 8, in the area `a`, after the check word of a checked build,
    which holds `check` minus the size taken. */
-static char *frame_bump(size_t n, int64_t check) {
+static char *frame_bump(fx_area *a, size_t n, int64_t check) {
     check_not_aborting();
     n = (n + 7) & ~(size_t)7;
     size_t taken = CHECK_WORD + n;
-    if ((size_t)(frame_limit - fx_frame_top) < taken) frame_next(taken);
-    char *p = fx_frame_top + CHECK_WORD;
+    if ((size_t)(a->limit - a->top) < taken) frame_next(a, taken);
+    char *p = a->top + CHECK_WORD;
 #ifdef FX_CHECK_FRAME
-    *(int64_t *)fx_frame_top = check - (int64_t)taken;
+    *(int64_t *)a->top = check - (int64_t)taken;
 #else
     (void)check;
 #endif
-    fx_frame_top += taken;
+    a->top += taken;
     STAT(n_frame_alloc++);
     STAT(n_frame_bytes += n);
     return p;
 }
 
-void *fx_frame_alloc(uint32_t tag, uint32_t refs, int64_t payload) {
-    fx_header *h = (fx_header *)frame_bump(sizeof(fx_header) + (size_t)payload, 0);
+void *fx_frame_alloc(fx_area *a, uint32_t tag, uint32_t refs, int64_t payload) {
+    fx_header *h = (fx_header *)frame_bump(a, sizeof(fx_header) + (size_t)payload, 0);
     h->rc = -1;
     h->tag = (uint16_t)tag;
     h->words = 0; /* not a block: frame cells are never freed */
@@ -619,8 +629,8 @@ void *fx_frame_alloc(uint32_t tag, uint32_t refs, int64_t payload) {
 }
 
 /* A frame cell without a count word: its descriptor (`tag`, size 0, `refs`), then the payload. */
-void *fx_frame_alloc_bare(uint32_t tag, uint32_t refs, int64_t payload) {
-    uint16_t *d = (uint16_t *)frame_bump(8 + (size_t)payload, FRAME_BARE);
+void *fx_frame_alloc_bare(fx_area *a, uint32_t tag, uint32_t refs, int64_t payload) {
+    uint16_t *d = (uint16_t *)frame_bump(a, 8 + (size_t)payload, FRAME_BARE);
     d[0] = (uint16_t)tag;
     d[1] = 0;
     *(uint32_t *)(d + 2) = refs;
@@ -634,7 +644,9 @@ static bool in_chunk(const fx_chunk *c, const char *p) {
 #ifdef FX_CHECK_FRAME
 /* A checked build never rewinds, so every chunk holding a cell is the current one or before it. */
 static bool on_frame_stack(const void *p) {
-    for (const fx_chunk *c = frame_chunk; c; c = c->prev)
+    for (const fx_chunk *c = fx_frame_a.chunk; c; c = c->prev)
+        if (in_chunk(c, p)) return true;
+    for (const fx_chunk *c = fx_frame_b.chunk; c; c = c->prev)
         if (in_chunk(c, p)) return true;
     return false;
 }
@@ -657,22 +669,22 @@ static void frame_poison(char *from, char *end) {
     if (from < end) *(int64_t *)from = FRAME_DEAD - (end - from);
 }
 
-/* The end of what is allocated in chunk `c`: the top in the current chunk. */
-static char *chunk_end(const fx_chunk *c) { return c == frame_chunk ? fx_frame_top : c->used; }
+/* The end of what is allocated in chunk `c` of `a`: the top in the current chunk. */
+static char *chunk_end(const fx_area *a, const fx_chunk *c) { return c == a->chunk ? a->top : c->used; }
 #endif
 
-void fx_frame_reset(char *mark) {
+void fx_frame_reset(fx_area *a, char *mark) {
 #ifdef FX_CHECK_FRAME
-    fx_chunk *c = frame_chunk;
+    fx_chunk *c = a->chunk;
     while (c && !in_chunk(c, mark)) c = c->prev;
-    bool above_top = c == frame_chunk && mark > fx_frame_top;
+    bool above_top = c == a->chunk && mark > a->top;
     if (!c || above_top) fx_die("internal error: a mark not on the data stack", 103);
-    frame_poison(mark, chunk_end(c));
-    for (c = c->next; c; c = c->next) frame_poison(c->data, chunk_end(c));
+    frame_poison(mark, chunk_end(a, c));
+    for (c = c->next; c; c = c->next) frame_poison(c->data, chunk_end(a, c));
 #else
-    while (!in_chunk(frame_chunk, mark)) frame_chunk = frame_chunk->prev;
-    fx_frame_top = mark;
-    frame_limit = frame_chunk->limit;
+    while (!in_chunk(a->chunk, mark)) a->chunk = a->chunk->prev;
+    a->top = mark;
+    a->limit = a->chunk->limit;
 #endif
 }
 
@@ -1902,9 +1914,10 @@ extern int8_t fx_u_main(void);
 
 int main(void) {
     clock_gettime(CLOCK_MONOTONIC, &t_start);
-    frame_next(0);
+    frame_next(&fx_frame_a, 0);
+    frame_next(&fx_frame_b, 0);
 #if defined(FX_STATS) && !defined(FX_CHECK_FRAME)
-    char *bottom = fx_frame_top;
+    char *bottom_a = fx_frame_a.top, *bottom_b = fx_frame_b.top;
 #endif
     fx_u_main();
     if (aborting) {
@@ -1913,8 +1926,8 @@ int main(void) {
     }
     fflush(stdout);
 #if defined(FX_STATS) && !defined(FX_CHECK_FRAME)
-    /* Unchecked, a reset does not count cells: every one was released if the stack is back at its bottom. */
-    if (frame_chunk->prev == NULL && fx_frame_top == bottom) n_frame_free = n_frame_alloc;
+    /* Unchecked, a reset does not count cells: every one was released if both areas are back at their bottom. */
+    if (fx_frame_a.top == bottom_a && fx_frame_b.top == bottom_b) n_frame_free = n_frame_alloc;
 #endif
     if (getenv("FIXED_RT_STATS")) {
         struct timespec t_end;

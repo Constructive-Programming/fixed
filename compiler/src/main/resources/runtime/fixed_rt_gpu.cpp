@@ -317,7 +317,7 @@ extern "C" void fx_drop_moved(fx_header *h, u32 moved) {
     release_shared(h);
 }
 
-/* ---- the data stack (Rules MM6.1, MM6.2), chunks from the arena ---- */
+/* ---- the data stacks (Rules MM6.1, MM6.2), as `fixed_rt.c`'s, chunks from the arena ---- */
 
 typedef struct fx_chunk {
     struct fx_chunk *prev, *next;
@@ -325,48 +325,54 @@ typedef struct fx_chunk {
     char data[];
 } fx_chunk;
 
-/* The IR names `fx_frame_top` and the witnesses below as generic-address globals; `llvm-link`
+typedef struct fx_area {
+    char *top, *limit;
+    fx_chunk *chunk;
+} fx_area;
+
+/* The IR names `fx_frame_a`, `fx_frame_b` and the witnesses below as generic-address globals; `llvm-link`
    casts its references to the device address space these definitions take. */
 extern "C" {
-DEVICE char *fx_frame_top;
+DEVICE fx_area fx_frame_a;
+DEVICE fx_area fx_frame_b;
 }
-static DEVICE char *frame_limit;
-static DEVICE fx_chunk *frame_chunk;
 
-/* A new chunk of at least `n` bytes, linked in after the current one: twice the current one's
+extern "C" fx_area *fx_frame_own(fx_area *dest) { return dest == &fx_frame_a ? &fx_frame_b : &fx_frame_a; }
+
+/* A new chunk of at least `n` bytes, linked in after `prev`: twice its
    size, or 4 KiB for the first. */
-static fx_chunk *chunk_new(usize n) {
-    usize size = frame_chunk ? 2 * (usize)(frame_chunk->limit - frame_chunk->data) : 4096;
+static fx_chunk *chunk_new(fx_chunk *prev, usize n) {
+    usize size = prev ? 2 * (usize)(prev->limit - prev->data) : 4096;
     while (size < n) size *= 2;
     fx_chunk *c = (fx_chunk *)(fx_heap + fx_arena(sizeof(fx_chunk) + size));
-    c->prev = frame_chunk;
+    c->prev = prev;
     c->next = 0;
     c->limit = c->data + size;
-    if (frame_chunk) frame_chunk->next = c;
+    if (prev) prev->next = c;
     return c;
 }
 
 /* Continue in the chunk kept after the current one if it holds `n` bytes, else in a new one
    (the arena keeps the old). */
-static void frame_next(usize n) {
-    fx_chunk *c = frame_chunk ? frame_chunk->next : 0;
-    if (!c || (usize)(c->limit - c->data) < n) c = chunk_new(n);
-    if (frame_chunk) frame_chunk->used = fx_frame_top;
-    frame_chunk = c;
-    fx_frame_top = c->data;
-    frame_limit = c->limit;
+static void frame_next(fx_area *a, usize n) {
+    fx_chunk *c = a->chunk ? a->chunk->next : 0;
+    if (!c || (usize)(c->limit - c->data) < n) c = chunk_new(a->chunk, n);
+    if (a->chunk) a->chunk->used = a->top;
+    a->chunk = c;
+    a->top = c->data;
+    a->limit = c->limit;
 }
 
-static char *frame_bump(usize n) {
+static char *frame_bump(fx_area *a, usize n) {
     n = (n + 7) & ~(usize)7;
-    if ((usize)(frame_limit - fx_frame_top) < n) frame_next(n);
-    char *p = fx_frame_top;
-    fx_frame_top += n;
+    if ((usize)(a->limit - a->top) < n) frame_next(a, n);
+    char *p = a->top;
+    a->top += n;
     return p;
 }
 
-extern "C" void *fx_frame_alloc(u32 tag, u32 refs, i64 payload) {
-    fx_header *h = (fx_header *)frame_bump(sizeof(fx_header) + (usize)payload);
+extern "C" void *fx_frame_alloc(fx_area *a, u32 tag, u32 refs, i64 payload) {
+    fx_header *h = (fx_header *)frame_bump(a, sizeof(fx_header) + (usize)payload);
     h->rc = -1;
     h->tag = (u16)tag;
     h->words = 0;
@@ -374,8 +380,8 @@ extern "C" void *fx_frame_alloc(u32 tag, u32 refs, i64 payload) {
     return h;
 }
 
-extern "C" void *fx_frame_alloc_bare(u32 tag, u32 refs, i64 payload) {
-    u16 *d = (u16 *)frame_bump(8 + (usize)payload);
+extern "C" void *fx_frame_alloc_bare(fx_area *a, u32 tag, u32 refs, i64 payload) {
+    u16 *d = (u16 *)frame_bump(a, 8 + (usize)payload);
     d[0] = (u16)tag;
     d[1] = 0;
     *(u32 *)(d + 2) = refs;
@@ -386,10 +392,10 @@ static bool in_chunk(const fx_chunk *c, const char *p) {
     return (usize)p >= (usize)c->data && (usize)p <= (usize)c->limit;
 }
 
-extern "C" void fx_frame_reset(char *mark) {
-    while (!in_chunk(frame_chunk, mark)) frame_chunk = frame_chunk->prev;
-    fx_frame_top = mark;
-    frame_limit = frame_chunk->limit;
+extern "C" void fx_frame_reset(fx_area *a, char *mark) {
+    while (!in_chunk(a->chunk, mark)) a->chunk = a->chunk->prev;
+    a->top = mark;
+    a->limit = a->chunk->limit;
 }
 
 /* ---- value witnesses (Rules CM4.1, MM7.3): `{i64, ptr, ptr, ptr, i64}` as on the host ---- */
@@ -1632,7 +1638,8 @@ extern "C" __attribute__((global)) void fx_kernel(char *out, i64 out_cap, i64 *o
     fx_err_len = 0;
     fx_err_code = err_code;
     fx_out_len_p = out_len;
-    frame_next(0);
+    frame_next(&fx_frame_a, 0);
+    frame_next(&fx_frame_b, 0);
     fx_u_main();
     if (aborting) {
         if (abort_is_decode) fx_panic_decode(abort_offset);

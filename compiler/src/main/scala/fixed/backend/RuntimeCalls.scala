@@ -91,6 +91,7 @@ object RuntimeCalls:
         "fx_frame_alloc",
         "fx_frame_alloc_bare",
         "fx_frame_reset",
+        "fx_frame_own",
         "fx_w_size",
         "fx_max",
         "fx_w_fit",

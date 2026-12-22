@@ -94,7 +94,7 @@ final class EmitLLVM(
     unset.clear()
     jumps.clear()
     line("entry:")
-    if scoped(fn.name) then line("  %fx.mark = load ptr, ptr @fx_frame_top")
+    if scoped(fn.name) then line("  %fx.mark = load ptr, ptr @fx_frame_a")
     val inSlot = fn.params.zipWithIndex.map((p, i) => p -> (slots && i > 0)).toMap
     fn.params.filter(inSlot).foreach(p => narrow(p, s"%${p.name}.s"))
     if !slots then line("  br label %loop\nloop:")
@@ -444,8 +444,9 @@ final class EmitLLVM(
         line(s"  %${x.name} = and i64 $shifted, ${(BigInt(1) << (8 * w)) - 1}")
       case _ => narrow(x, shifted)
 
-  /** Reset the data stack to the mark taken on entry, if the function takes one. */
-  private def reset(): Unit = if scoped(emitting.value) then line("  call void @fx_frame_reset(ptr %fx.mark)")
+  /** Reset the frame area to the mark taken on entry, if the function takes one. */
+  private def reset(): Unit =
+    if scoped(emitting.value) then line("  call void @fx_frame_reset(ptr @fx_frame_a, ptr %fx.mark)")
 
   /** The bytes before the payload of the cell `a` holds: 8 if it is bare, else 16. */
   private def header(a: Atom): Int =
@@ -460,10 +461,10 @@ final class EmitLLVM(
       case Rhs.Closure(_, captures, _) =>
         (Layout.closureTag, refs(captures.map(_.tpe), Layout.closureCode), captures.size + Layout.closureCode)
     val on =
-      if !bumped.get(emitting.value).exists(_(x.name)) then "fx_alloc"
-      else if header(x) == 8 then "fx_frame_alloc_bare"
-      else "fx_frame_alloc"
-    line(s"  %${x.name} = call ptr @$on(i32 ${tag16(tag)}, i32 $map, i64 ${8 * slots})")
+      if !bumped.get(emitting.value).exists(_(x.name)) then "fx_alloc("
+      else if header(x) == 8 then "fx_frame_alloc_bare(ptr @fx_frame_a, "
+      else "fx_frame_alloc(ptr @fx_frame_a, "
+    line(s"  %${x.name} = call ptr @${on}i32 ${tag16(tag)}, i32 $map, i64 ${8 * slots})")
 
   /** A cell's tag, which its header holds in 16 bits, beside the size of its block (`fixed_rt.c`):
     * a variant index, or the closure tag -1.
@@ -928,11 +929,11 @@ object EmitLLVM:
     "declare i64 @fx_ref_copy(i64)",
     "declare ptr @fx_alloc(i32, i32, i64)",
     "declare ptr @fx_alloc_at(ptr, i32, i32, i64)",
-    "declare ptr @fx_frame_alloc(i32, i32, i64)",
-    "declare ptr @fx_frame_alloc_bare(i32, i32, i64)",
-    "declare void @fx_frame_reset(ptr)",
+    "declare ptr @fx_frame_alloc(ptr, i32, i32, i64)",
+    "declare ptr @fx_frame_alloc_bare(ptr, i32, i32, i64)",
+    "declare void @fx_frame_reset(ptr, ptr)",
     s"declare i64 @${Accessors.immPut}(i64, i64, i64, i64)",
-    "@fx_frame_top = external global ptr"
+    "@fx_frame_a = external global { ptr, ptr, ptr }"
   )
 
   /** The accessors of Rule CM3.7 that take and return slots: each argument but a witness is widened

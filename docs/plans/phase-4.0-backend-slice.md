@@ -196,7 +196,7 @@ with its contract (a change of the runtime is made in both; `GpuSuite` fails whe
 a function the device runtime lacks), with a 64 MiB arena in device memory instead of `malloc`, Console output in a
 device buffer the host prints after the kernel, standard input copied to the device, and one work
 item. It has no libc and no `getrusage`. The IR is the text every target gets: it names
-`fx_frame_top` and the witness records without an address space, the device runtime defines them in
+`fx_frame_a` and the witness records without an address space, the device runtime defines them in
 device address spaces, and `llvm-link` casts the references (`spec/compilation_model.md` Rule CM3.3).
 
 ### 4.8 Command line, toolchain and tests

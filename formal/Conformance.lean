@@ -5,8 +5,8 @@ import Fixed.Memory.Runtime.Failure
    Each line is a call; the lines after a heap call give every live cell the model has then. All
    short programs over small cells come first, then long random ones with a fixed seed. Every call is
    `legal`, so by `step_ok` the model takes it; each program ends by giving up all it owns.
-   Every activation is entered with no destination (`.enter []`): the C runtime has one frame stack,
-   so results built in a caller's scope (`Stacks.lean`) are not replayed yet.
+   A function has at most one destination, as in the design: the runtime has two frame areas, and picks
+   the one for a function's own cells as `Stacks.lean` does with `free` (`own_of_none`, `own_of_one`).
 
    A line is a list of numbers: an operation's code and arguments, a slot written 0 for a word, 1
    for a hole and `p + 2` for a reference; then the number of live cells, and for each its address,
@@ -28,7 +28,7 @@ def code (st : State) : Op → List Nat
   | .alloc ss => 0 :: slots ss
   | .static ss => 1 :: slots ss
   | .frame ss => 2 :: slots ss
-  | .result .. => panic! "the C runtime has one stack"
+  | .result d ss => 14 :: d :: slots ss
   | .dup p => [3, p]
   | .read p i => [4, p, i]
   | .drop p => [5, p]
@@ -37,7 +37,9 @@ def code (st : State) : Op → List Nat
   | .reuseExcl p m => [8, p, m]
   | .allocAt p ss => 9 :: p :: slots ss
   | .fill head path i v => [10, path.getLastD head, i, v]
-  | .enter _ => [11]
+  | .enter [] => [11, 0]
+  | .enter [d] => [11, d + 1]
+  | .enter _ => panic! "a function has one destination"
   | .leave => [12]
 
 def cells (h : Heap) : List (Addr × Cell) :=
@@ -111,7 +113,8 @@ def calls (st : State) (shapes : List (List Slot)) : List (List Op) :=
     owned.flatMap fun p => shapes.map fun ss => .allocAt p (ss.take (at' p).length),
     owned.flatMap fun head => (holes st.heap 8 head).flatMap fun (path, i) =>
       owned.map (.fill head path i),
-    [.enter []], [.leave] ].map (·.filter (legal st)) |>.filter (!·.isEmpty)
+    (st.dests.headD []).flatMap fun d => shapes.map (.result d),
+    .enter [] :: (st.scope :: st.dests.headD []).map (.enter [·]), [.leave] ].map (·.filter (legal st)) |>.filter (!·.isEmpty)
 
 /-- Every program of `n` calls that builds cells of at most two fields. -/
 partial def every (n : Nat) (st : State) (done : List Op) : IO Unit := do

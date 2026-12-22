@@ -26,7 +26,7 @@ suites.
   and 8-byte slot grid, which are the same on every target.
 - The runtime walks a cell's references with the fixed 8-byte slot stride, so the reference map
   means the same thing on every target (`slot_at` in `fixed_rt.c` and `fixed_rt_gpu.cpp`).
-- The IR names the runtime's globals it reads (`fx_frame_top`, the witnesses `fx_w_imm1` to
+- The IR names the runtime's globals it reads (`fx_frame_a`, the witnesses `fx_w_imm1` to
   `fx_w_imm8` and `fx_w_ref`) without an address space. On a GPU the device runtime defines them
   in device address spaces and `llvm-link` casts the IR's references, so the IR is the same text.
 - Everything else the emitter uses is portable: opaque pointers, scalar integers and floats,

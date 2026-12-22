@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.37
+**Status:** Draft v0.5.38
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-22
+
+**Changes from v0.5.37.** Rule MM7.1: the hidden destination parameter is a pointer to the area the result is built in, null for the heap. The runtime has the two scratch stacks of Rule MM6.2; the compiler uses the first. No program changes.
 
 **Changes from v0.5.36.** Rules MM6.2 and MM7.1: two scratch stacks instead of one. A function builds its result on one and keeps its own cells on the other, and the roles swap at each call; with one stack a result lies on top of the temporaries of the function that builds it, which cannot be reset before the caller's scope ends. The compiler has one stack still. No program changes.
 
@@ -322,7 +324,7 @@ Each thread, fiber and lane has two **scratch stacks** and zero or more **growab
 
 Per-step temporaries go on a scratch stack and the growing carried value on a growable stack, so step scratch never sits above the value that has to grow. A linked value that grows cell by cell has the same problem in another form: on the same stack as the temporaries of its steps, each temporary would stay below the next cell until the caller's scope ends. The two scratch stacks keep them apart.
 
-*As built:* one scratch stack. No function builds a result in its caller's scope while it has a scope of its own (Rule MM7.1).
+*As built:* the runtime has both scratch stacks (`fx_frame_a`, `fx_frame_b`), and `fx_frame_own` gives the one for a function's own cells from its destination. The compiler uses the first only: no function builds a result in its caller's scope while it has a scope of its own (Rule MM7.1).
 
 ### 6.3 Growth and relocation (Rule MM6.3)
 
@@ -354,6 +356,8 @@ A function whose result escapes only by being returned takes a hidden **destinat
 - `let x = f(…)` where `x` is `Frame(s)`: the caller's own scratch stack, at scope `s`. The callee keeps its own cells on the other one (Rule MM6.2).
 - the result flows into the caller's own result: the caller passes its own destination through.
 - `x` is `Region(r)` or `Heap`: that region, or the heap.
+
+**The parameter** is a pointer to an **area**, the record of a place where cells are bumped: its top pointer, the end of its current chunk and the chunk. Null is the heap. The scratch stacks are two areas, and each counted region has one, so a callee allocates in any of them with the same code, and a new kind of area changes no calling convention. The callee compares the pointer with the scratch stacks' areas to choose the one for its own cells (Rule MM6.2). (Owner's decision of 2026-12-22.)
 
 Constructors in tail position fill a destination hole (tail modulo constructor), so `map` over a list writes each cell straight into its final place.
 

@@ -38,13 +38,13 @@ class CloneSuite extends munit.FunSuite, EmitHarness:
 
   test("a checked build stops on a clone of a frame cell"):
     val ir =
-      """|@fx_frame_top = external global ptr
-         |declare ptr @fx_frame_alloc(i32, i32, i64)
+      """|@fx_frame_a = external global { ptr, ptr, ptr }
+         |declare ptr @fx_frame_alloc(ptr, i32, i32, i64)
          |declare ptr @fx_clone(ptr)
          |
          |define i8 @"fx_u_main"() {
          |entry:
-         |  %c = call ptr @fx_frame_alloc(i32 7, i32 0, i64 16)
+         |  %c = call ptr @fx_frame_alloc(ptr @fx_frame_a, i32 7, i32 0, i64 16)
          |  %d = call ptr @fx_clone(ptr %c)
          |  ret i8 0
          |}

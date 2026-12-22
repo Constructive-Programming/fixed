@@ -20,8 +20,10 @@ static fx_header *at[MAX]; /* the model's address to the cell */
 static int64_t next_cell, run, call_no;
 static fx_header *statics[MAX]; /* no runtime call frees one: the replay does */
 static int64_t statics_len;
+/* Per scope, the program's own (0) first: the frame area of its cells, and its mark there. */
+static fx_area *area[MAX] = {&fx_frame_a};
 static char *mark[MAX];
-static int64_t marks;
+static int64_t scope;
 
 static int64_t num(void) {
     int64_t v;
@@ -50,12 +52,13 @@ static uint32_t read_slots(int64_t n, int64_t *v) {
 }
 
 static void compare(void) {
-    int64_t counted = 0;
+    int64_t counted = 0, immortal = 0;
     for (int64_t k = num(); k > 0; k--) {
         int64_t p = num(), count = num(), n = num();
         fx_header *h = at[p];
         check(h->rc == count, "another count", p);
         counted += count > 0;
+        immortal += count < 0;
         uint32_t refs = 0;
         for (int64_t i = 0; i < n; i++) {
             int64_t s = num();
@@ -68,17 +71,23 @@ static void compare(void) {
     }
 #ifndef REPLAY_GPU
     check((int64_t)(n_alloc - n_free) == counted, "another number of live cells", -1);
+#ifdef FX_CHECK_FRAME
+    check((int64_t)(n_frame_alloc - n_frame_free) == immortal - statics_len, "another number of live frame cells", -1);
+#else
+    (void)immortal;
+#endif
 #endif
 }
 
 static void heap_call(int64_t op) {
     int64_t v[32];
-    if (op <= 2) {
+    if (op <= 2 || op == 14) {
+        fx_area *to = area[op == 14 ? num() : scope];
         int64_t n = num();
         uint32_t refs = read_slots(n, v);
         fx_header *h;
         if (op == 0) h = (fx_header *)fx_alloc(1, refs, 8 * n);
-        else if (op == 2) h = (fx_header *)fx_frame_alloc(1, refs, 8 * n);
+        else if (op != 1) h = (fx_header *)fx_frame_alloc(to, 1, refs, 8 * n);
         else {
             h = (fx_header *)calloc(1, sizeof *h + 8 * (size_t)n);
             h->rc = -1;
@@ -90,8 +99,18 @@ static void heap_call(int64_t op) {
         at[next_cell++] = h;
         return;
     }
-    if (op == 11) { mark[marks++] = fx_frame_top; return; }
-    if (op == 12) { fx_frame_reset(mark[--marks]); return; }
+    if (op == 11) { /* the scope its result goes to, plus 1; 0 for the heap */
+        int64_t d = num();
+        fx_area *own = fx_frame_own(d ? area[d - 1] : NULL);
+        area[++scope] = own;
+        mark[scope] = own->top;
+        return;
+    }
+    if (op == 12) {
+        fx_frame_reset(area[scope], mark[scope]);
+        scope--;
+        return;
+    }
     fx_header *h = at[num()];
     if (op == 3) fx_dup(h);
     else if (op == 4) fx_dup(slot_at(h, (uint32_t)num()));
@@ -137,10 +156,10 @@ extern "C"
 #endif
 int8_t fx_u_main(void) {
     int64_t op, calls = 0;
-    char *bottom = fx_frame_top;
+    char *bottom = fx_frame_a.top;
     for (; scanf("%" SCNd64, &op) == 1; calls++, call_no++) {
         if (op == 13) {
-            fx_frame_reset(bottom);
+            fx_frame_reset(&fx_frame_a, bottom);
             while (statics_len) free(statics[--statics_len]);
         }
         if (op == 13 || op == 23) {
@@ -163,7 +182,8 @@ int8_t fx_u_main(void) {
 
 #ifdef REPLAY_GPU
 int main(void) {
-    frame_next(0);
+    frame_next(&fx_frame_a, 0);
+    frame_next(&fx_frame_b, 0);
     return fx_u_main();
 }
 #endif
