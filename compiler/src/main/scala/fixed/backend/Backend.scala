@@ -284,8 +284,9 @@ object Backend:
 
   /** Write `ir` next to `out`, then link it with the runtime into the executable `out`. The runtime
     * is compiled to LLVM bitcode and linked into the program's module before it is optimised
-    * (`-mlink-bitcode-file`), so that `clang -O2` inlines its fast paths (`dup`, `drop`, reuse,
-    * allocation) into the program; only `clang` is needed. With
+    * (`-mlink-builtin-bitcode`), so that `clang -O2` inlines its fast paths (`dup`, `drop`, reuse,
+    * allocation) into the program; only `clang` is needed. Only the runtime functions the program needs are
+    * linked, as internal ones: optimising the whole runtime took longer than most programs do. With
     * `checks`, the runtime verifies every unconditional reuse and poisons every frame cell its
     * scope releases and every heap cell it frees (test builds). With `stats`, it keeps the counters `FIXED_RT_STATS` prints
     * (test builds, `fixed ship --stats`); without, it reports only time and memory.
@@ -318,7 +319,7 @@ object Backend:
           val dir = outputDir(out)
           val ll = dir.resolve(s"${out.getFileName}.ll")
           val rt = writeRuntime(dir, "fixed_rt.c")
-          val _ = Files.writeString(ll, ir)
+          val _ = Files.writeString(ll, ir + entry(target))
           val bc = dir.resolve(s"${out.getFileName}.rt.bc")
           val log = new StringBuilder
           val cc = compilerFor(target, compiler)
@@ -327,7 +328,8 @@ object Backend:
             (if checks then Seq("-DFX_CHECK_EXCL", "-DFX_CHECK_FRAME", "-DFX_CHECK_FREE") else Nil) ++
             (if stats then Seq("-DFX_STATS") else Nil)
           val program = Seq(cc, "-O2", "-Wno-override-module") ++ platform ++
-            Seq("-o", out.toString, ll.toString) ++ Seq("-Xclang", "-mlink-bitcode-file", "-Xclang", bc.toString, "-lm")
+            Seq("-o", out.toString, ll.toString) ++
+            Seq("-Xclang", "-mlink-builtin-bitcode", "-Xclang", bc.toString, "-lm")
           val run = runner(log)
           val code =
             try
@@ -346,6 +348,13 @@ object Backend:
             val why = if code == -1 then s"`$cc` not found on PATH" else s"`$cc` failed:\n$log"
             Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why))
         }
+
+  /** IR that names the runtime's `main`, which nothing in the program does, so that `ship` links it. On WebAssembly
+    * the C library calls a `main` without parameters by the alias `__main_void`.
+    */
+  private def entry(target: Option[String]): String =
+    val main = if target.exists(_.startsWith("wasm")) then "__main_void" else "main"
+    s"\ndeclare i32 @$main()\n@llvm.used = appending global [1 x ptr] [ptr @$main], section \"llvm.metadata\"\n"
 
   /** The runtime's bitcode by the command that compiles it, without its files; its source is a resource, always the same. */
   private val runtimes = TrieMap.empty[Seq[String], Array[Byte]]

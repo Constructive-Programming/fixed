@@ -43,8 +43,8 @@ of an unknown closure loads its code pointer straight from the closure.
 fixed ship hello.fixed -o hello
 ```
 
-`clang` compiles `hello.ll` and the runtime's bitcode together (`-mlink-bitcode-file`), so the
-runtime's fast paths inline into the program. `--stats` builds the counters in.
+`clang` compiles `hello.ll` and the runtime's bitcode together (`-mlink-builtin-bitcode`),
+so the runtime's fast paths inline into the program, and only the runtime functions it needs are in it. `--stats` builds the counters in.
 
 ## WebAssembly and WASI
 
