@@ -12,12 +12,18 @@ object Native:
   /** The last unit [[compiled]], by name and source: a test builds one program in several modes, one after the other. */
   private val last = AtomicReference(Option.empty[((String, String), CompilationUnit)])
 
-  /** `source` compiled as the file `name`; any error fails the test. */
+  /** `source` compiled as the file `name`; any error fails the test. With the variable `FIXED_SOURCES` set, the
+    * source is kept in that directory, for [[CountedCore]] to compile. */
   def compiled(name: String, source: String): CompilationUnit =
     last.get.collect { case ((`name`, `source`), u) => u }.getOrElse {
       val u = Compiler.compile(CompilationUnit(SourceFile.fromString(name, source)))
       assert(!u.hasErrors, u.diagnostics)
       last.set(Some((name, source) -> u))
+      sys.env.get("FIXED_SOURCES").foreach { dir =>
+        val file = f"${source.hashCode}%08x-${Path.of(name).getFileName.toString.stripSuffix(".fixed")}.fixed"
+        val at = Files.createDirectories(Path.of(dir)).resolve(file)
+        val _ = Files.writeString(at, source)
+      }
       u
     }
 

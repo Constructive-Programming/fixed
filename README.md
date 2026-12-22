@@ -432,7 +432,8 @@ proofs about the models, not about the compiler; what the models leave out is
 listed in [`formal/Memory.md`](formal/Memory.md). Build with
 `cd formal && lake build` ([elan](https://github.com/leanprover/elan) reads the
 toolchain from `formal/lean-toolchain`) and compare with the runtime with
-`formal/conformance/run.sh`; CI runs both.
+`formal/conformance/run.sh`; CI runs both, and checks the reference counts the compiler
+places in its test programs ([Counted code](formal/README.md#counted-code)).
 
 ## References
 

@@ -119,7 +119,7 @@ object Aborts:
       case Expr.Ret(_)     => false
 
   /** Whether `op` checks its operands at run time: a check that fails aborts to a handler. */
-  private def checks(op: PrimOp): Boolean =
+  private[backend] def checks(op: PrimOp): Boolean =
     op match
       case _: PrimOp.Checked | PrimOp.Saturating(PrimOp.Div, _) => true
       case _                                                    => false

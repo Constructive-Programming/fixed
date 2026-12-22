@@ -63,9 +63,13 @@ hidden destination parameter (Rule MM7.1; a clone of the callee builds in the ca
 frame instead); frame cells that hold heap references, borrowed or on a drop list
 (Rule MM4.2; `Heap/` proves drop lists for tickets); counted regions (Rule MM5.4).
 
-**Not modelled at all.** Which `dup`, `drop` and reuse the compiler emits
-(`backend/Rc.scala`): `Runtime/` states what a legal sequence is and does not show that
-emitted code is one. The free of an exclusively owned heap cell without reading its
+**Checked, not proved.** Which `dup`, `drop` and reuse the compiler emits
+(`backend/Rc.scala`): `Runtime/` states what a legal sequence is, and `Counting/` checks
+the counted code of the test programs against those rules, holes and exclusive versions
+included. Neither the checker nor `Rc.scala` is proved
+([README](README.md#counted-code)).
+
+**Not modelled at all.** The free of an exclusively owned heap cell without reading its
 count (Rules MM3.2, PR3.5); the uncounted address of a hole (`Rhs.Hole`); value
 witnesses (Rule MM7.3) and the `kind` test before a `dup` or `drop` in generic code
 (Rule MM7.4, `spec/compilation_model.md` Rule CM4.1); accessors of instances whose

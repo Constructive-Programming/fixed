@@ -14,3 +14,8 @@ backward.match.sparseCases = false
 [[lean_exe]]
 name = "conformance"
 root = "Conformance"
+
+# Checks the counted code the compiler's tests export (README, "Counted code").
+[[lean_exe]]
+name = "counting"
+root = "Counting"

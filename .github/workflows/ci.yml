@@ -74,7 +74,43 @@ jobs:
           echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk-35.0-x86_64-linux" >> "$GITHUB_ENV"
           echo "FIXED_REQUIRE_WASM=1" >> "$GITHUB_ENV"
       # The gate of .githooks/pre-commit (scalafmt, scalafix, CPD) and the tests.
+      # FIXED_SOURCES keeps the source of every program the backend suites compile.
       - run: sbt check test
+        env:
+          FIXED_SOURCES: ${{ runner.temp }}/sources
+      # The counted code of those programs and of the corpora, for the job `counted`.
+      - name: export the counted code
+        run: |
+          sbt "compiler/Test/runMain fixed.backend.CountedCore $RUNNER_TEMP/counted.txt \
+            compiler/src/test/fixed/modes examples bench $RUNNER_TEMP/sources"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: counted
+          path: ${{ runner.temp }}/counted.txt
+          retention-days: 7
+          if-no-files-found: error
+
+  # Whether the counts Rc.scala places keep the ownership rules (formal/README.md, "Counted code").
+  counted:
+    name: counted code
+    needs: [check, lean]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.elan
+          key: elan-${{ hashFiles('formal/lean-toolchain') }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: counted
+          path: ${{ runner.temp }}
+      - name: check the counted code
+        working-directory: formal
+        run: |
+          "$HOME/.elan/bin/lake" build counting
+          .lake/build/bin/counting "$RUNNER_TEMP/counted.txt"
 
   lean:
     name: lean proofs

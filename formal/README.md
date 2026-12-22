@@ -142,9 +142,48 @@ formal/conformance/run.sh
 A change to a heap function of either runtime needs the same change in
 `Memory/Runtime/Model.lean`; the replay fails until both agree.
 
-Not covered: that `Rc.scala` and the code generator emit only legal programs (the test
-suite's checked builds test it); strings, closures, tables and witnesses; bare frame
+Not covered: that the code generator emits only legal programs (for what `Rc.scala`
+places, see the next section); strings, closures, tables and witnesses; bare frame
 cells; parallel lanes; the release of payloads.
+
+## Counted code
+
+`Counting/` checks the other side: whether the `dup`, `drop` and reuse that
+`Rc.scala` places keep the ownership rules `legal` states. `CountedCore.scala`, in the
+compiler's tests, writes the Core the code generator is given, in four build modes;
+`Counting/Check.lean` reads it and follows, function by function, which references each
+point owns, what it only borrows and from where, and whether an abort may be pending.
+It reports where
+
+- a reference is given up twice, never, or not on every branch;
+- a borrowed value is used after the last value that kept it alive is gone;
+- a mask names a field that was not read, a reuse token is lost or used twice, or a
+  hole is filled twice, left open, or passed on without the value that holds its cell;
+- a cell is made or a function called while an abort may be pending, or a reference is
+  returned then;
+- a frame cell is given a counted reference.
+
+What it assumes of a function (which parameters are always static or frame cells,
+whether it may leave an abort pending) it first takes for granted and withdraws where a
+body or a call disagrees, until nothing changes. `Counting/Examples.lean` has small
+functions it accepts and the same with a fault.
+
+```sh
+sbt "compiler/Test/runMain fixed.backend.CountedCore /var/tmp/counted.txt compiler/src/test/fixed/modes examples bench"
+cd formal && lake build counting && .lake/build/bin/counting /var/tmp/counted.txt
+```
+
+With `FIXED_SOURCES=<directory>` set, the backend suites keep every program they compile
+there; named as one more path, those programs are checked too. CI does both, after the
+tests.
+
+**This is a check of the programs exported, by a checker that is not proved.** No theorem
+says that code it accepts makes only `legal` calls; what shows that it finds faults is
+faults put into `Rc.scala` on purpose (`docs/plans/implementation-plan.md`, "Lean
+proofs"). It does not check: that a cell reused without a test (`fx_reuse_excl`) is held
+once, which `FX_CHECK_EXCL` tests at run time; when frames are reset (`FX_CHECK_FRAME`);
+reading a field of the null an aborted call returned; the witness a slot's `dup` goes
+through; the order of drops; code generation after it.
 
 ## Compiler export: deferred
 
@@ -226,9 +265,9 @@ The remaining work should proceed in independently checked extensions:
 3. Capability dictionaries, `satisfies`, and representation selection. Show
    elaboration preserves types and selected representations fulfill obligations;
    address coherence before claiming equivalent elaborations behave the same.
-4. Check the placement of `dup`, `drop` and reuse that `Rc.scala` emits against
-   `legal` of `Memory/Runtime/Machine.lean`, one function at a time; that is the open
-   link between the runtime heap and the compiler. Then add counted regions, and
+4. Prove that the counted code `Counting/Check.lean` accepts makes only `legal` calls of
+   `Memory/Runtime/Machine.lean`: an evaluator of counted code over the runtime heap, and
+   the checker as total functions. Then add counted regions, and
    extend the checked quantity-indexed lowering to the actual compiler contexts.
 5. Refinements and dependent parameters with a defined total proof fragment and
    checked evidence for `proved` properties. PBT acceptance supplies no evidence.

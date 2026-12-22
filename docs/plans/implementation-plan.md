@@ -1185,9 +1185,19 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
 - **Deferred.** The Scala export of compiler terms (`FormalExport.scala`, `FormalExportSuite`)
   waits for the quantity work B1, whose signature-level quantity it will read; no test-only
   accessor returns. Until then the fixtures of `formal/Fixed/Integration/CompilerExport.lean` are
-  checked only inside Lean. Nothing connects the models to lowering or the LLVM.
-- **Next candidate, not decided.** Check the `dup`, `drop` and reuse that `Rc.scala` places against
-  what the model calls a legal program (`formal/README.md`, next obligation 4).
+  checked only inside Lean. No proof connects the models to lowering or the LLVM.
+- **The counts `Rc.scala` places (2026-12-22)**, `formal/Fixed/Counting/`: a checker in Lean reads
+  the counted Core the code generator is given (`CountedCore.scala`, four build modes) and follows
+  each reference from where it is made to where it is given up (`formal/README.md`, "Counted code").
+  Over the corpora `modes`, `examples`, `bench` and every program the backend suites compile, 3,500
+  builds with 74,621 functions, it reports nothing. Of 33 faults put into `Rc.scala` one at a time
+  it reports 25. Two only add a drop of a null (`caught`), which does nothing. Six change the code
+  of no program, so no test reaches the guard they remove: in `Walk`, the `dup` before a branch of
+  a variable live after it, the exception there for cells a `Reuse` names, and a `Hole` as a read;
+  that exception in `lentFields`; the stop at a branch in `endsFirst`; and `fx_reuse_excl` only
+  where every `Reuse` is unconditional. CI job `counted` runs the check on each push.
+- **Next candidate, not decided.** Prove that checker: code it accepts makes only calls the model
+  calls legal (`formal/README.md`, next obligation 4).
 
 ## Open Design Questions
 
