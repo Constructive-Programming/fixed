@@ -2,6 +2,7 @@ package fixed.backend
 
 import java.nio.file.{Files, Path, StandardCopyOption}
 
+import scala.collection.concurrent.TrieMap
 import scala.sys.process.{Process, ProcessLogger}
 
 import fixed.CompilationUnit
@@ -293,6 +294,9 @@ object Backend:
     * the wasi-sdk clang and sysroot unless `compiler` and `sysroot` say otherwise. The IR carries
     * no triple, so the same text serves every target. `amdgcn` builds a GPU code object and a host
     * launcher instead ([[Gpu.ship]]), without counters or checks.
+    *
+    * One process compiles the runtime once for each compiler and flags ([[runtimes]]): the tests build hundreds of
+    * programs.
     */
   def ship(
       ir: String,
@@ -321,13 +325,20 @@ object Backend:
           val platform = target.toList.map(t => s"--target=$t") ++ root.toList.map(r => s"--sysroot=$r")
           val runtime = Seq(cc, "-O2", "-std=c11", "-c", "-emit-llvm") ++ platform ++
             (if checks then Seq("-DFX_CHECK_EXCL", "-DFX_CHECK_FRAME", "-DFX_CHECK_FREE") else Nil) ++
-            (if stats then Seq("-DFX_STATS") else Nil) ++ Seq("-o", bc.toString, rt.toString)
+            (if stats then Seq("-DFX_STATS") else Nil)
           val program = Seq(cc, "-O2", "-Wno-override-module") ++ platform ++
             Seq("-o", out.toString, ll.toString) ++ Seq("-Xclang", "-mlink-bitcode-file", "-Xclang", bc.toString, "-lm")
           val run = runner(log)
           val code =
             try
-              val compiled = run(runtime)
+              val compiled = runtimes.get(runtime) match
+                case Some(bitcode) =>
+                  val _ = Files.write(bc, bitcode)
+                  0
+                case None =>
+                  val status = run(runtime ++ Seq("-o", bc.toString, rt.toString))
+                  if status == 0 then runtimes(runtime) = Files.readAllBytes(bc)
+                  status
               if compiled != 0 then compiled else run(program)
             catch case _: java.io.IOException => -1
           if code == 0 then Right(out)
@@ -335,6 +346,9 @@ object Backend:
             val why = if code == -1 then s"`$cc` not found on PATH" else s"`$cc` failed:\n$log"
             Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why))
         }
+
+  /** The runtime's bitcode by the command that compiles it, without its files; its source is a resource, always the same. */
+  private val runtimes = TrieMap.empty[Seq[String], Array[Byte]]
 
   /** The directory a build writes beside `out`, created. */
   private[fixed] def outputDir(out: Path): Path =

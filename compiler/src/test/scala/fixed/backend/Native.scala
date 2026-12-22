@@ -1,6 +1,7 @@
 package fixed.backend
 
 import java.nio.file.{Files, Path}
+import java.util.concurrent.atomic.AtomicReference
 
 import fixed.util.SourceFile
 import fixed.{CompilationUnit, Compiler}
@@ -8,11 +9,17 @@ import fixed.{CompilationUnit, Compiler}
 /** Compiling a test program, running it shipped with the runtime's counters on, reading its IR. */
 object Native:
 
+  /** The last unit [[compiled]], by name and source: a test builds one program in several modes, one after the other. */
+  private val last = AtomicReference(Option.empty[((String, String), CompilationUnit)])
+
   /** `source` compiled as the file `name`; any error fails the test. */
   def compiled(name: String, source: String): CompilationUnit =
-    val u = Compiler.compile(CompilationUnit(SourceFile.fromString(name, source)))
-    assert(!u.hasErrors, u.diagnostics)
-    u
+    last.get.collect { case ((`name`, `source`), u) => u }.getOrElse {
+      val u = Compiler.compile(CompilationUnit(SourceFile.fromString(name, source)))
+      assert(!u.hasErrors, u.diagnostics)
+      last.set(Some((name, source) -> u))
+      u
+    }
 
   /** The header of a test program on lists: `Console` and the list type `L`. */
   val listData = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n"

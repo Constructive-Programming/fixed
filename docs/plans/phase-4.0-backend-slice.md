@@ -204,6 +204,7 @@ device address spaces, and `llvm-link` casts the references (`spec/compilation_m
 - **CLI:** `fixed compile file.fixed -o out.ll` and `fixed ship file.fixed -o out`, the two
   commands the implementation plan already names. `ship` writes `out.ll` and `fixed_rt.c`,
   compiles the runtime to bitcode, and links both with `clang -O2` (`-mlink-bitcode-file`).
+  A process that ships several programs, as the tests do, compiles the runtime once for each set of flags.
   `--target=<triple>` cross-compiles, with `--sysroot=<dir>` and `--clang=<path>` overriding what
   `WASI_SDK_PATH` gives; `wasm32-wasip1` is the WASI target. `--target=amdgcn` builds a GPU
   executable: `--gpu-arch=<gfx...>` names the ISA (`rocminfo` supplies the first one when absent),
