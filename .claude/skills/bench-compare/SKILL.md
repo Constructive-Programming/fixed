@@ -1,6 +1,6 @@
 ---
 name: bench-compare
-description: Benchmark two git refs one after the other in worktrees and compare them side by side, for the compiler's front end (JMH) or the programs it emits (bench/runtime). Use when asked to compare performance between commits or branches, or to check for a regression. Usage - /bench-compare <frontend|runtime> <baseline-ref> <candidate-ref> [benchmark-regex]
+description: Benchmark two git refs one after the other in worktrees and compare them side by side, for the compiler's front end (JMH) or the programs it emits (bench/runtime, bench/imaging). Use when asked to compare performance between commits or branches, or to check for a regression. Usage - /bench-compare <frontend|runtime|imaging> <baseline-ref> <candidate-ref> [benchmark-regex]
 ---
 
 # Compare two refs
@@ -22,8 +22,8 @@ Announce: "Comparing `<baseline>` and `<candidate>` for `<what>`."
    ```sh
    # frontend
    for r in base cand; do (cd $W/$r && sbt "bench/Jmh/run -f 1 -wi 3 -i 5 -rf json -rff $W/$r.json <regex>" </dev/null); done
-   # runtime: cycles, instructions, time and memory against C, for both build modes
-   for r in base cand; do (cd $W/$r && NAME=$r REPORT_DIR=$W bench/runtime/run.sh); done
+   # runtime, imaging: cycles, instructions, time and memory against C, for both build modes
+   for r in base cand; do (cd $W/$r && SUITE=<runtime|imaging> NAME=$r REPORT_DIR=$W bench/runtime/run.sh); done
    ```
 
    A ref without the benchmark: report that, do not substitute another. To confirm a small difference, run

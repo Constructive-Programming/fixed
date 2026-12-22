@@ -12,7 +12,7 @@ Announce: "Starting the performance loop for `<target>`; goal: `<goal or none>`.
 | Target | Measure | Profile |
 |---|---|---|
 | Front end (`bench/`, JMH: `scan`, `parseOnly`, `scanAndParse`, `namer`, `typer`) | `sbt 'bench/Jmh/run -rf json -rff /var/tmp/fixed-perf/0.json <regex>'` | the same with `-f 1 -prof gc`, `-prof stack`, `-prof jfr:dir=/var/tmp/fixed-perf/jfr` |
-| An emitted program (`bench/runtime`) | `bench/runtime/run.sh`, or for one binary the least of 5 or more runs of `perf stat -e cycles:u,instructions:u` | `perf record`, `perf annotate`, and the emitted `.ll` |
+| An emitted program (`bench/runtime`, `bench/imaging`) | `[SUITE=imaging] bench/runtime/run.sh`, or for one binary the least of 5 or more runs of `perf stat -e cycles:u,instructions:u` | `perf record`, `perf annotate`, and the emitted `.ll` |
 | A test suite, or one compile | `.claude/skills/improve-test-leverage/scripts/qa.sh times <suite>`; `time` of one compile | JFR, below |
 
 JFR needs nothing installed. Classpath: `sbt 'export compiler/Runtime/fullClasspath'`, last line.
