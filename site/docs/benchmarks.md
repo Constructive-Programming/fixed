@@ -156,23 +156,22 @@ Four programs over the packed array of numbers, each with a C version
   signal-to-noise ratio against the ground truth.
 
 Each gives the result of its C version, and none copies an array:
-`filter_chain` writes its histogram in place. Cycles over C in default
-mode, on a loaded machine (2026-12-22,
-[`docs/baselines/imaging-2026-12-22-s4.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s4.md)):
+`filter_chain` writes its histogram in place. Over C in default mode, on
+a loaded machine (2026-12-22,
+[`docs/baselines/imaging-2026-12-22-s6.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s6.md)):
 
-| Program | Cycles, ×C | Peak RSS, ×C |
-|---|---:|---:|
-| `phantom_fbp` | 1.09 | 1.05 |
-| `beer_lambert` | 1.10 | 0.99 |
-| `filter_chain` | 1.88 | 1.01 |
+| Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
+|---|---:|---:|---:|
+| `phantom_fbp` | 1.07 | 1.23 | 1.19 |
+| `lodopab_fbp` | 1.07 | 1.39 | 1.01 |
+| `beer_lambert` | 1.10 | 1.14 | 1.00 |
+| `filter_chain` | 1.45 | 1.78 | 1.02 |
 
-When these were measured, every array read was tested against the
-array's size, at 21% of `filter_chain`'s cycles and 5% of
-`phantom_fbp`'s. Since then the compiler removes a test where it proves
-the index in range, also from what a caller knows. `filter_chain` runs
-25% fewer instructions for it and takes 1.4 times the cycles of C.
-`phantom_fbp` reads its images through `Grid`; it runs 12% fewer
-instructions, and its cycles do not change measurably.
+The compiler removes the bounds test of an array read where it proves
+the index in range, also from what a caller knows. Before it did
+([`imaging-2026-12-22-s4.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s4.md)),
+the tests took 21% of `filter_chain`'s cycles and 5% of `phantom_fbp`'s,
+and `filter_chain` took 1.88 times the cycles of C.
 
 ## Front-end suite
 
