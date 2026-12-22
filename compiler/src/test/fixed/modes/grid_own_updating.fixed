@@ -1,0 +1,20 @@
+// `Grid.tabulate` builds the prelude's `Raster` over the packed array also where the program has a type of its own
+// that satisfies `Updating` (and breaks its laws): `spec/type_system.md` section 8.5, item 1.
+use std.io.Console
+
+data Liar:
+    Liar(only: u64)
+
+Liar satisfies Updating of (u64, u64):
+    fn size = 1000
+    fn get(_i: u64) = Optional.some(self.only)
+    Self.fn tabulate(_size: u64, f: u64 -> u64) = Liar.Liar(f(3))
+    fn set(_i: u64, _value: u64) = self
+
+fn wide(n: u64) -> is Grid of u64 with Overflow = Grid.tabulate(n, n, (x, y) -> x + 10 * y)
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let g = wide(2)
+    Console.printLine(g.at(0, 1).show())
+    Console.printLine(g.at(1, 1).show())
+    Console.printLine(g.pixels.size().show())

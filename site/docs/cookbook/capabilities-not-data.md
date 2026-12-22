@@ -123,11 +123,14 @@ fn mirrored(img: Image) -> Image with Overflow + OutOfBounds =
 ```
 
 `at(x, y)` tests the column against the width and the row against the
-height. On a flat array, a column past the edge reads the next row
+height, and makes neither test where the compiler proves both, as in
+`mirrored`. On a flat array, a column past the edge reads the next row
 instead. `img.pixels` is the same values as a flat `RandomAccess`, row
 after row, without a copy. The prelude's `Raster`, the type a `Grid`
 bound selects, is an ordinary data type over the packed array: a
-program can write its own the same way, generic over the element.
+program can write its own the same way, generic over the element. Its
+constructor is checked: `Raster.Raster(2, 2, cells)` compiles only
+where `cells` is known to hold four values.
 
 The prelude's `Bytes` is such a bound with a name, not a type:
 

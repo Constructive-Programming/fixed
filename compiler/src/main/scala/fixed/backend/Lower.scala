@@ -389,6 +389,7 @@ final class Lower(
       case Trees.Ascribed(e, _, _)   => expr(e, sc)(k)
       case Trees.UnaryOp(Trees.UnaryOperator.Neg, l: Trees.IntLit, _) if l.value != 0 => intLit(-l.value, l, sc)(k)
       case u: Trees.UnaryOp                                                           => unaryOp(u, sc)(k)
+      case i: Trees.IfExpr if taken(i)                                                => expr(i.thenBranch, sc)(k)
       case i: Trees.IfExpr                                                            =>
         expr(i.cond, sc)(c =>
           val rt = ctype(typeOf(i, sc), i.span)

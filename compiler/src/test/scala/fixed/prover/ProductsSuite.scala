@@ -45,9 +45,36 @@ class ProductsSuite extends munit.FunSuite:
   test("an obligation without a product is left as it is; a premise it cannot read is left out"):
     val plain = of(VarType.U64)(lt(a, b))(lt(a, Term.Add(b, Term.Mul(Term.Const(3), n))))
     assert(!Products.in(plain))
-    val divided = lt(Term.Mul(a, Term.Div(b, n)), i)
+    val divided = lt(Term.Mul(a, Term.Div(b, Term.Const(2))), i)
     assertEquals(Products.linear(of(VarType.U64)(divided, lt(a, b))(lt(at, i))).hypotheses.contains(divided), false)
     assertEquals(Products.without(of(VarType.U64)(lt(at, i), lt(a, b))(lt(a, i))).hypotheses, List(lt(a, b)))
+
+  test("what is said of a quotient and a remainder is true of truncating division, for every small pair"):
+    for x <- -9 to 9; y <- -9 to 9 if y != 0; signed <- List(true, false) if signed || (x >= 0 && y >= 0) do
+      val values = Map("x" -> BigInt(x), "y" -> BigInt(y), "q" -> BigInt(x / y), "r" -> BigInt(x % y))
+      val said = Products.division(Term.Var("x"), Term.Var("y"), signed)(Term.Var("q"), Term.Var("r"))
+      said.foreach(f => assert(Obligation.eval(f, values), s"${Obligation.show(f)} at $values"))
+      if signed then
+        val others = for q <- -10 to 10; r <- -10 to 10 if (q, r) != (x / y, x % y) yield (q, r)
+        others.foreach((q, r) =>
+          val wrong = values ++ Map("q" -> BigInt(q), "r" -> BigInt(r))
+          assert(!said.forall(Obligation.eval(_, wrong)), s"a second quotient at $wrong")
+        )
+
+  test("a quotient by a variable in a premise is read, and says nothing where the divisor is zero"):
+    val (rows, rest) = (Term.Div(i, n), Term.Mod(i, n))
+    val full = List(eq(rows, m), eq(rest, Term.Const(0)))
+    val nonzero = lt(Term.Const(0), n)
+    assert(proved(of(VarType.U64)((nonzero :: full)*)(eq(i, Term.Mul(m, n)))))
+    assert(proved(of(VarType.U64)((nonzero :: lt(a, m) :: lt(b, n) :: full)*)(lt(at, i))))
+    assert(!proved(of(VarType.U64)(full*)(eq(i, Term.Mul(m, n)))), "the divisor may be zero")
+    assert(!proved(of(VarType.U64)((nonzero :: lt(a, n) :: lt(b, m) :: full)*)(lt(at, i))), "the sides swapped")
+
+  test("no goal of the prelude spends the prover's budget: every compile decides them again"):
+    val spent = fixed.util.SourceFile.fromString("t.fixed", "fn main() -> () = ()\n")
+    val goals = fixed.Compiler.compile(fixed.CompilationUnit(spent)).goals
+    assert(goals.nonEmpty)
+    goals.foreach((k, r) => assert(r.steps < 1000, s"$k: $r"))
 
   /** A random obligation over `names`: sums, products and comparisons of them, and equalities that define some. */
   private def random(g: Random, names: List[String]): Obligation =

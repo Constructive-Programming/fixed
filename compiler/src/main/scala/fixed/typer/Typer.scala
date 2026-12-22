@@ -739,6 +739,10 @@ object Typer:
       val (s5, resultType) = (pt.expected.map(s4.unifier.resolve), s4.unifier.resolve(ty)) match
         case (Some(expected), actual) if concrete(expected) && isBound(actual) =>
           (unify(s4, t.span, expected, ty), expected)
+
+        /** `Array of ?A`, a constructor's field: the call builds that data type, its arguments solved later. */
+        case (Some(expected @ Type.TypeRef(d, _)), actual) if isBound(actual) && s4.symbols(d).kind == SymKind.Data =>
+          (unify(s4, t.span, expected, ty), expected)
         case (Some(expected @ Type.IsBound(bs)), actual)
             if isBound(actual) && Members.expandAliases(s4.symbols, bs).sizeIs > 1 &&
               Satisfaction.boundsReach(s4, bs, owner) =>

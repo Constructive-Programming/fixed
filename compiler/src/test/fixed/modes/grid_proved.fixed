@@ -1,0 +1,77 @@
+// Rules S4.16.f and S4.16.g: a grid read whose column and row a caller or the body proves in range has no test, and
+// near misses keep it and abort: the sides swapped, a column at the width, another grid's sides, a shadowed name, and a
+// program type (Odd) that breaks the laws of `Grid`.
+use std.io.Console
+
+type Image = Grid of u64
+
+data Odd:
+    Odd(only: u64)
+
+Odd satisfies Grid of u64:
+    Self.fn tabulate(_w: u64, _h: u64, f: (u64, u64) -> u64) = Odd.Odd(f(70, 80))
+    fn width = 9
+    fn height = 9
+    fn at(_x: u64, _y: u64) = self.only
+    fn set(_x: u64, _y: u64, _value: u64) = self
+    fn pixels = pixel(self.only)
+
+fn pixel(v: u64) -> is RandomAccess of (u64, u64) + Updating of (u64, u64) = Updating.tabulate(1, (_i) -> v)
+
+fn ramp(w: u64, h: u64) -> Raster of u64 with Overflow = Grid.tabulate(w, h, (x, y) -> x + 10 * y)
+
+fn cell(g: Raster of u64, x: u64, y: u64) -> u64 with OutOfBounds = g.at(x, y)
+
+fn inside(g: Raster of u64, x: u64, y: u64) -> u64 with OutOfBounds =
+    if x < g.width && y < g.height: cell(g, x, y) else: 1000
+
+fn swapped(g: Raster of u64, x: u64, y: u64) -> u64 with OutOfBounds =
+    if x < g.height && y < g.width: cell(g, x, y) else: 1000
+
+fn edge(g: Raster of u64, x: u64, y: u64) -> u64 with OutOfBounds =
+    if x <= g.width && y < g.height: cell(g, x, y) else: 1000
+
+fn turned(g: Raster of u64) -> Raster of u64 with Overflow + OutOfBounds =
+    Grid.tabulate(g.height, g.width, (x, y) -> cell(g, y, x))
+
+fn unturned(g: Raster of u64) -> Raster of u64 with Overflow + OutOfBounds =
+    Grid.tabulate(g.height, g.width, (x, y) -> cell(g, x, y))
+
+fn other(a: Raster of u64, b: Raster of u64) -> Raster of u64 with Overflow + OutOfBounds =
+    Grid.tabulate(a.width, a.height, (x, y) -> cell(b, x, y))
+
+fn shadowed(g: Raster of u64, h: Raster of u64, x: u64, y: u64) -> u64 with OutOfBounds =
+    if x < g.width && y < g.height:
+        let g = h
+        cell(g, x, y)
+    else: 1000
+
+fn kept(g: Raster of u64) -> u64 with Overflow + OutOfBounds =
+    let h = g.set(0, 0, 77)
+    if 1 < g.width && 1 < g.height: cell(h, 1, 1) + cell(h, 0, 0) else: 1000
+
+// Its lambda is called with positions no law bounds.
+fn odd(g: Raster of u64) -> Odd with Overflow + OutOfBounds = Grid.tabulate(g.width, g.height, (x, y) -> cell(g, x, y))
+
+fn sides(o: Odd, g: Raster of u64) -> u64 with OutOfBounds =
+    if 8 < o.width && 8 < o.height: cell(g, 8, 8) else: 1000
+
+fn caught(read: () -> u64 with Overflow + OutOfBounds) -> String with Overflow =
+    boundsOrNone(read).fold((v) -> v.show(), () -> "caught")
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let g = ramp(3, 2)
+    Console.printLine(caught(() -> inside(g, 2, 1) + inside(g, 3, 1)))
+    Console.printLine(caught(() -> swapped(g, 1, 2)))
+    Console.printLine(caught(() -> swapped(g, 1, 1)))
+    Console.printLine(caught(() -> edge(g, 3, 0)))
+    Console.printLine(caught(() -> edge(g, 2, 0)))
+    Console.printLine(caught(() -> cell(turned(g), 1, 2)))
+    Console.printLine(caught(() -> cell(unturned(g), 0, 0)))
+    Console.printLine(caught(() -> cell(other(g, ramp(3, 1)), 0, 0)))
+    Console.printLine(caught(() -> cell(other(g, ramp(4, 4)), 2, 1)))
+    Console.printLine(caught(() -> shadowed(g, ramp(1, 1), 2, 1)))
+    Console.printLine(caught(() -> kept(g)))
+    Console.printLine(caught(() -> odd(g).only))
+    Console.printLine(caught(() -> sides(Odd.Odd(1), g)))
+    Console.printLine(caught(() -> cell(ramp(0, 5), 0, 0)))

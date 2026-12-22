@@ -4,7 +4,8 @@ package fixed.core
   * `callee` allows references to refined functions in call position. `paths` traces pattern binders to the scrutinee.
   * `receiving` identifies the enclosing operation clause and whether it handles the prelude's Fail.fail.
   * A nested function starts outside that clause. `filling` is the `tabulate` call whose arguments are typed; `filled`
-  * holds the position parameter of each enclosing `tabulate` lambda, its call and the scope around it.
+  * holds each position parameter of each enclosing `tabulate` lambda, the count it is below, the call and the scope
+  * around it.
   */
 final case class Context(
     local: Map[String, SymbolId],
@@ -20,7 +21,7 @@ final case class Context(
     self: Option[Type] = None,
     receiving: Option[(fixed.ast.Tree, Boolean)] = None,
     filling: Option[fixed.ast.Trees.StaticCall] = None,
-    filled: List[(SymbolId, fixed.ast.Trees.StaticCall, Map[String, SymbolId])] = Nil
+    filled: List[(SymbolId, fixed.ast.Tree, fixed.ast.Trees.StaticCall, Map[String, SymbolId])] = Nil
 ):
   def bind(name: String, id: SymbolId): Context = copy(local = local.updated(name, id))
 

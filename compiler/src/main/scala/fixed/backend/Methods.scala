@@ -208,7 +208,7 @@ private[backend] trait Methods:
             sc,
             ownTypeArg(member, argTypes, typeOf(m, sc)),
             evidence = evs
-          )(dataBody(member))(k)
+          )(dataBody(member, proved = isRaster(recvType) && inRange(m, sc)))(k)
     }
 
   private def fieldRead(recvType: Type, m: Trees.MethodCall, sc: Scope)(k: K): Expr =

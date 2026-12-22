@@ -145,7 +145,23 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val tables = s.tables.collect { case (f, t) if s.symbols(f).span.file.isEmpty => s.symbols(f).name -> t }
     val reads = tables.view.mapValues(_.reads.size).toMap.filter(_._2 > 0)
     assertEquals(reads, Map("cell" -> 1, "past" -> 1, "on" -> 1, "loop" -> 1), "`first` and `corner` prove theirs")
-    assert(tables("ramp").size.isDefined, "the size of what `ramp` returns")
+    assert(tables("ramp").sizes.nonEmpty, "the size of what `ramp` returns")
+
+  test("Rule E3.6.e.5: a grid's read is an entry over its two sides, and the table states the sides of a result"):
+    val code = "type Image = Grid of u64\n" +
+      "fn cell(g: Image, x: u64, y: u64) -> u64 with OutOfBounds = g.at(x, y)\n" +
+      "fn ramp(w: u64, h: u64) -> Image with Overflow = Grid.tabulate(w, h, (x, _y) -> x)\n" +
+      "fn last(n: u64) -> u64 with Overflow + OutOfBounds = if n > 0: cell(ramp(n, 5), n - 1, 4) else: 0\n" +
+      "fn swapped(n: u64) -> u64 with Overflow + OutOfBounds = if n > 0: cell(ramp(n, 5), 4, n - 1) else: 0\n" +
+      "fn column(g: Image, x: u64) -> u64 with OutOfBounds = if x < g.width: cell(g, x, 0) else: 0\n" +
+      "fn main() -> () = ()\n"
+    val unit = fixed.Compiler.compile(fixed.CompilationUnit(fixed.util.SourceFile.fromString("t.fixed", code)))
+    assertEquals(unit.diagnostics.filter(_.isError), Nil)
+    val s = unit.typing.get
+    val tables = s.tables.collect { case (f, t) if s.symbols(f).span.file.isEmpty => s.symbols(f).name -> t }
+    val reads = tables.view.mapValues(_.reads.size).toMap.filter(_._2 > 0)
+    assertEquals(reads, Map("cell" -> 1, "swapped" -> 1, "column" -> 1), "`last` proves its own")
+    assertEquals(tables("ramp").sizes.map(_._1), List("width", "height"))
 
   test("Rule E3.6.d, item 2: the names of a tuple pattern equal the components of a tuple"):
     assertEquals(

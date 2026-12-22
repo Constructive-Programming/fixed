@@ -2,8 +2,8 @@ package fixed.backend
 
 import fixed.backend.Expr.Let
 
-/** After a potentially abortive call, test the failure flag and return a placeholder so drops still run.
-  * A handler inspects the flag itself after a `Catch`. Effect rows could narrow the tests further.
+/** After a potentially abortive call, test the failure flag and return a placeholder so drops still run; a call of a
+  * function proved unable to abort ([[total]]) needs no test. A handler inspects the flag itself after a `Catch`.
   */
 object Aborts:
 
@@ -25,7 +25,11 @@ object Aborts:
     if !fns.exists(f => aborts(f.body, arithmetic)) then fns
     else
       val ids = Iterator.from(1)
-      fns.map(f => f.copy(body = go(f.body, f.ret, ids, arithmetic)))
+      val known = Known(arithmetic, total(fns, arithmetic))
+      fns.map(f => f.copy(body = go(f.body, f.ret, ids, known)))
+
+  /** What aborts: checked integer operations if `arithmetic`, and a call of a function that is not `total`. */
+  final private case class Known(arithmetic: Boolean, total: Set[String])
 
   /** The functions of `fns` proved unable to abort (`spec/memory_management.md` §7.1, holes): no
     * abort, no call of a closure or a table entry (its callee unknown), and calls only of proved
@@ -33,28 +37,27 @@ object Aborts:
     */
   def total(fns: List[Fn], arithmetic: Boolean): Set[String] =
     val bodies = fns.map(f => f.name -> Core.lets(f.body)).toMap
-    val proved = (s: Set[String]) => s.filter(f => !bodies(f).exists((_, rhs) => leaves(rhs, s, arithmetic)))
+    val proved = (s: Set[String]) => s.filter(f => !bodies(f).exists((_, rhs) => leaves(rhs, Known(arithmetic, s))))
     if fns.exists(f => aborts(f.body, arithmetic)) then Core.fix(bodies.keySet)(proved) else bodies.keySet
 
-  /** Whether `rhs` itself, not its branches, may abort, given the functions `total` proved so far. */
-  private def leaves(rhs: Rhs, total: Set[String], arithmetic: Boolean): Boolean =
+  /** Whether `rhs` itself, not its branches, may abort, given the functions `known` total so far. */
+  private def leaves(rhs: Rhs, known: Known): Boolean =
     rhs match
-      case Rhs.Call(f, _, false)     => !total(f)
-      case Rhs.Catch(f, _)           => !total(f)
+      case Rhs.Catch(f, _)           => !known.total(f)
       case _: Rhs.If | _: Rhs.Switch => false
-      case _                         => mayAbort(rhs, arithmetic)
+      case _                         => mayAbort(rhs, known)
 
-  private def go(e: Expr, rt: CType, ids: Iterator[Int], arithmetic: Boolean): Expr =
+  private def go(e: Expr, rt: CType, ids: Iterator[Int], known: Known): Expr =
     e match
       /** A cleanup under a flag it read itself: the abort was pending before the branch, and its test comes after. */
       case Let(flag, read @ Rhs.Call(`test`, _, true), Let(x, rhs @ Rhs.If(c, _, _), body)) if c == flag =>
-        val inner = rhs.mapBranches(go(_, x.ctype, ids, arithmetic))
-        Let(flag, read, Let(x, inner, tested(rhs, x, body, rt, ids, arithmetic, pending = true)))
+        val inner = rhs.mapBranches(go(_, x.ctype, ids, known))
+        Let(flag, read, Let(x, inner, tested(rhs, x, body, rt, ids, known, pending = true)))
       case Let(x, rhs, body) =>
-        val inner = rhs.mapBranches(go(_, x.ctype, ids, arithmetic))
-        Let(x, inner, tested(rhs, x, body, rt, ids, arithmetic, pending = mayAbort(rhs, arithmetic)))
-      case Expr.Dup(x, b)  => Expr.Dup(x, go(b, rt, ids, arithmetic))
-      case Expr.Drop(x, b) => Expr.Drop(x, go(b, rt, ids, arithmetic))
+        val inner = rhs.mapBranches(go(_, x.ctype, ids, known))
+        Let(x, inner, tested(rhs, x, body, rt, ids, known, pending = mayAbort(rhs, known)))
+      case Expr.Dup(x, b)  => Expr.Dup(x, go(b, rt, ids, known))
+      case Expr.Drop(x, b) => Expr.Drop(x, go(b, rt, ids, known))
       case Expr.Ret(_)     => e
 
   /** `body` after `x = rhs`, behind an abort test where one may be `pending`. */
@@ -64,10 +67,10 @@ object Aborts:
       body: Expr,
       rt: CType,
       ids: Iterator[Int],
-      arithmetic: Boolean,
+      known: Known,
       pending: Boolean
   ): Expr =
-    val rest = go(body, rt, ids, arithmetic)
+    val rest = go(body, rt, ids, known)
     if pending && !passesThrough(rhs, x, body) then check(rt, rest, ids.next()) else rest
 
   private def check(rt: CType, rest: Expr, n: Int): Expr =
@@ -91,13 +94,13 @@ object Aborts:
         case _                       => true)
 
   /** Whether an abort may be pending after `rhs`; after a branch, whether one may be after a binding inside it. */
-  private def mayAbort(rhs: Rhs, arithmetic: Boolean): Boolean =
+  private def mayAbort(rhs: Rhs, known: Known): Boolean =
     rhs match
-      case Rhs.Call(f, _, runtime)               => !runtime || Aborts.records(f)
+      case Rhs.Call(f, _, runtime)               => if runtime then Aborts.records(f) else !known.total(f)
       case _: Rhs.CallClosure | _: Rhs.CallTable => true
       case _: Rhs.If | _: Rhs.Switch             =>
-        Core.branches(rhs).exists(inside(_, r => reads(r) || mayAbort(r, arithmetic)))
-      case Rhs.Prim(op, _) => arithmetic && checks(op)
+        Core.branches(rhs).exists(inside(_, r => reads(r) || mayAbort(r, known)))
+      case Rhs.Prim(op, _) => known.arithmetic && checks(op)
       case _               => false
 
   /** Whether `rhs` deals with a pending abort itself: a handler's subject, or a read of the flag. */

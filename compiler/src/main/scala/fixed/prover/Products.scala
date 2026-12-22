@@ -19,7 +19,25 @@ object Products:
   /** A sum of products, each with its coefficient, none zero. */
   private type Poly = Map[Monomial, BigInt]
 
-  /** Whether `ob` multiplies two terms that both have variables. */
+  /** What is true of `x / y`, `q`, and of `x % y`, `r`, where `y != 0`: `x == q * y + r`, `r` nearer zero than `y` and of
+    * `x`'s sign (truncating). Without `signed`, `r >= 0` and `y >= 0` are known.
+    */
+  def division(x: Term, y: Term, signed: Boolean)(q: Term, r: Term): List[Formula] =
+    val (zero, minus) = (Term.Const(0), Term.Sub(Term.Const(0), y))
+    val (lt, le) = (Formula.Cmp(CmpOp.Lt, _, _), Formula.Cmp(CmpOp.Le, _, _))
+    val unsigned = List(
+      Formula.Cmp(CmpOp.Eq, x, Term.Add(Term.Mul(q, y), r)),
+      Formula.Implies(lt(zero, y), Formula.And(lt(r, y), lt(minus, r)))
+    )
+    if !signed then unsigned
+    else
+      unsigned ++ List(
+        Formula.Implies(lt(y, zero), Formula.And(lt(y, r), lt(r, minus))),
+        Formula.Implies(le(zero, x), le(zero, r)),
+        Formula.Implies(le(x, zero), le(r, zero))
+      )
+
+  /** Whether `ob` multiplies two terms that both have variables, or divides by one that has. */
   def in(ob: Obligation): Boolean = (ob.goal :: ob.hypotheses).exists(f => terms(f).exists(multiplies))
 
   /** `ob` without the premises that multiply variables, unless its goal does: what the prover reads of it by itself. */
@@ -27,13 +45,43 @@ object Products:
     if in(ob.copy(hypotheses = Nil)) then ob
     else ob.copy(hypotheses = ob.hypotheses.filterNot(h => terms(h).exists(multiplies)))
 
-  /** `ob` with an unknown integer for each product of variables, and the lemmas that relate them. A premise with a
-    * product this cannot read (of a division) is left out; a goal with one is left as it is.
+  /** `ob` with an unknown integer for each quotient and remainder by a term with variables, and what is true of them
+    * where the divisor is not zero ([[division]]). Where it is zero the operation has no value and nothing is said of
+    * its unknown: a premise that holds there does not depend on it, and a goal is proved for every value of it.
     */
-  def linear(ob: Obligation): Obligation =
+  private def undivided(ob: Obligation): Obligation =
+    val met = scala.collection.mutable.LinkedHashMap.empty[(Term, Term), (Term, Term)]
+    def divided(l: Term, r: Term) =
+      met.getOrElseUpdate((l, r), (Term.Var(s"quotient~${met.size}"), Term.Var(s"remainder~${met.size}")))
+    def term(t: Term): Term = t match
+      case Term.Div(l, r) if variable(r) => divided(term(l), term(r))._1
+      case Term.Mod(l, r) if variable(r) => divided(term(l), term(r))._2
+      case Term.Add(l, r)                => Term.Add(term(l), term(r))
+      case Term.Sub(l, r)                => Term.Sub(term(l), term(r))
+      case Term.Mul(l, r)                => Term.Mul(term(l), term(r))
+      case _                             => t
+    val goal :: hyps = (ob.goal :: ob.hypotheses).map(replaced(_, term)): @unchecked
+    val facts = met.toList.flatMap { case ((x, y), (q, r)) =>
+      val nonzero = Formula.Cmp(CmpOp.Neq, y, Term.Const(0))
+      division(x, y, signed = true)(q, r).map(Formula.Implies(nonzero, _))
+    }
+    val unknowns = met.values.toList.flatMap((q, r) => List(q, r)).collect { case Term.Var(n) =>
+      n -> Sort.Opaque("integer")
+    }
+    ob.copy(vars = ob.vars ++ unknowns, hypotheses = hyps ++ facts, goal = goal)
+
+  /** `ob` with an unknown integer for each product of variables, and the lemmas that relate them; quotients and
+    * remainders first ([[undivided]]). A premise with a product this cannot read (of a division by a constant) is left
+    * out; a goal with one is left as it is.
+    */
+  def linear(obligation: Obligation): Obligation =
+    val ob = undivided(obligation)
     val names = definitions(ob)
     val readable = ob.hypotheses.filter(h => terms(h).filter(multiplies).forall(poly(_, names).isDefined))
-    val goal :: hyps = (ob.goal :: readable).map(replaced(_, names)): @unchecked
+    val goal :: hyps = (ob.goal :: readable).map(replaced(
+      _,
+      t => if multiplies(t) then poly(t, names).fold(t)(sum) else t
+    )): @unchecked
     val found = (ob.goal :: readable).flatMap(terms).flatMap(poly(_, names)).flatMap(_.keys.filter(_.size > 1)).distinct
     val unsigned = ob.vars.collect { case (n, t: VarType) if t.lo >= 0 => n }.toSet
     val pairs = found.collect { case m @ List(_, _) => m }.take(maxProducts)
@@ -115,16 +163,15 @@ object Products:
     case Term.Mul(l, r) => poly(l, names).zip(poly(r, names)).filter((a, b) => a.size * b.size <= maxTerms).map(times)
     case _              => None
 
-  /** `f` with each product of variables as the sum it is, over the unknowns. */
-  private def replaced(f: Formula, names: Map[String, Poly]): Formula =
-    def term(t: Term) = if multiplies(t) then poly(t, names).fold(t)(sum) else t
+  /** `f` with each operand `t` of its comparisons, outside a premise's binders, as `term(t)`. */
+  private def replaced(f: Formula, term: Term => Term): Formula =
     f match
       case Formula.Cmp(op, l, r) => Formula.Cmp(op, term(l), term(r))
-      case Formula.Not(g)        => Formula.Not(replaced(g, names))
-      case Formula.And(l, r)     => Formula.And(replaced(l, names), replaced(r, names))
-      case Formula.Or(l, r)      => Formula.Or(replaced(l, names), replaced(r, names))
-      case Formula.Implies(l, r) => Formula.Implies(replaced(l, names), replaced(r, names))
-      case Formula.Iff(l, r)     => Formula.Iff(replaced(l, names), replaced(r, names))
+      case Formula.Not(g)        => Formula.Not(replaced(g, term))
+      case Formula.And(l, r)     => Formula.And(replaced(l, term), replaced(r, term))
+      case Formula.Or(l, r)      => Formula.Or(replaced(l, term), replaced(r, term))
+      case Formula.Implies(l, r) => Formula.Implies(replaced(l, term), replaced(r, term))
+      case Formula.Iff(l, r)     => Formula.Iff(replaced(l, term), replaced(r, term))
       case other                 => other
 
   private def sum(p: Poly): Term =
@@ -134,8 +181,10 @@ object Products:
     }.reduceOption(Term.Add(_, _)).getOrElse(Term.Const(0))
 
   private def multiplies(t: Term): Boolean = t match
-    case Term.Mul(l, r) => (variable(l) && variable(r)) || multiplies(l) || multiplies(r)
-    case other          => Obligation.operands(other).exists((l, r) => multiplies(l) || multiplies(r))
+    case Term.Mul(l, r) if variable(l) && variable(r) => true
+    case Term.Div(_, r) if variable(r)                => true
+    case Term.Mod(_, r) if variable(r)                => true
+    case other => Obligation.operands(other).exists((l, r) => multiplies(l) || multiplies(r))
 
   private def variable(t: Term): Boolean = Obligation.constant(t).isEmpty
 

@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.23
+**Status:** Draft v0.5.24
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.22.
 **Last revised:** 2026-12-22
+
+**Changes from v0.5.23.** §8.5, item 1: a data type expected at a constructor call is the choice also where its arguments are not known yet. Before, `Updating.tabulate(…)` as the field `cells: Array of A` of a generic constructor was a choice point, and a program type that satisfies `Updating` could be built where the field holds an array.
 
 **Changes from v0.5.22.** §6.5.1: an abstract constructor call passed straight to a bounded parameter (`doubled(Updating.tabulate(3, f))` with `a: is RandomAccess of (f32, u64) + Updating of (f32, u64)`) is a choice point that takes the parameter's bounds, as when the value is bound with `let` first; before, a parameter with a bound beyond the call's own capability was `T010`.
 
@@ -1654,7 +1656,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 A call `Cap.ctor(args...)` resolves by the **expected type** at the call site: the function's return type, a field type, or the parameter type at a call.
 
-1. **A concrete data type** `T` (`fn f() -> Maybe of u64 = Optional.some(42)`). The call resolves to the variant that the satisfaction of (`T`, `Cap`) maps to `ctor`. Rule 8.4 picks the satisfaction. If no satisfaction of the pair is in scope, the call is a type error. Where the satisfaction is built in without a variant mapping (`Array satisfies Sequencing of A`), a static constructor requirement call (`Sequencing.cons`, `Sequencing.empty`) takes the expected type `T` as its result, selecting `T`'s own representation (the array's flat buffer, not a default sequence); at an expected bound that reaches the capability (`Bytes`, Rule 5.8.a) it takes that bound.
+1. **A concrete data type** `T` (`fn f() -> Maybe of u64 = Optional.some(42)`). The call resolves to the variant that the satisfaction of (`T`, `Cap`) maps to `ctor`. `T` is fixed as soon as its data type is known: at the field `cells: Array of A` of a generic constructor, the call builds an `Array` while `A` is still to be solved. Rule 8.4 picks the satisfaction. If no satisfaction of the pair is in scope, the call is a type error. Where the satisfaction is built in without a variant mapping (`Array satisfies Sequencing of A`), a static constructor requirement call (`Sequencing.cons`, `Sequencing.empty`) takes the expected type `T` as its result, selecting `T`'s own representation (the array's flat buffer, not a default sequence); at an expected bound that reaches the capability (`Bytes`, Rule 5.8.a) it takes that bound.
 2. **A type parameter** `R` of the enclosing function (`-> R is Optional of u64`). The call stays abstract. It resolves at the caller, through the capability table in `R`'s witness (Rule 5.1.2).
 3. **An anonymous bound** (`-> is Optional of u64`, a field `xs: is Optional of u64`), a bound on a parameter of the function the call is passed to, or no requirement at all (Rule 5.1.1, item 2). The call is a choice point (Rule 5.1.1, item 2), and representation selection decides it (§6.5). If the body also constructs a data type directly for the same result, that type is the choice (Rule 5.1.2). Several satisfying types are not an ambiguity here: they are the candidates. The only failure is zero viable candidates (§6.5.3).
 

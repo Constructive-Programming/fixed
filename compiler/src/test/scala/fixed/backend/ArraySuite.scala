@@ -82,7 +82,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     def tested(name: String) =
       val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "imaging", s"$name.fixed"))
       ir(name, src, Mode.Default).linesIterator.count(l => l.contains(" call ") && l.contains("@fx_array_at_"))
-    assertEquals(List("filter_chain", "phantom_fbp").map(tested), List(4, 8))
+    assertEquals(List("filter_chain", "phantom_fbp").map(tested), List(4, 1))
 
   test("Rule S4.16.f: a grid's set writes in place held alone, and copies a shared one's cells once"):
     val src = header + "fn grid() -> is Grid of f32 with Overflow = Grid.tabulate(9, 9, (x, _y) -> x.toF32())\n\n" +
@@ -110,6 +110,29 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     val code = ir("pure_branch", src, Mode.Default).linesIterator.dropWhile(!_.matches("define .*fx_u_inside.*"))
       .takeWhile(_ != "}").toList
     assertEquals(code.count(_.contains("call i1 @fx_aborting()")), 1, code.mkString("\n"))
+
+  test("a call of a function that cannot abort is followed by no abort test, one that can by one"):
+    val src = header + "fn twice(x: u64) -> u64 = if x < 100: x * 2 + x / 3 else: 0\n\n" +
+      "fn risky(x: u64) -> u64 with OutOfBounds = if x < 9: twice(x) else: OutOfBounds.outOfBounds()\n\n" +
+      "fn both(x: u64) -> u64 with OutOfBounds = if twice(x) < risky(x): twice(x / 2) else: 0\n\n" +
+      "fn main() -> () with Console + OutOfBounds = Console.printLine(both(1).show())\n"
+    val code = ir("total_call", src, Mode.Default).linesIterator.dropWhile(!_.matches("define .*fx_u_both.*"))
+      .takeWhile(_ != "}").toList
+    assertEquals(code.count(_.contains("call i1 @fx_aborting()")), 1, code.mkString("\n"))
+
+  /** Of `grid_proved`'s calls of `cell`, only those whose caller proves both coordinates run the version with no test. */
+  test("Rule S4.16.f: a grid's read proved in range runs the version without a test"):
+    val src = java.nio.file.Files.readString(
+      java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", "grid_proved.fixed")
+    )
+    val calls = """ call [^"]*"fx_u_cell(![0-9]+)?"""".r
+    val callers = ir("grid_proved", src, Mode.Default).split("\n(?=define )").toList.map(f =>
+      (f.linesIterator.next(), calls.findAllMatchIn(f).map(m => Option(m.group(1)).isDefined).toList)
+    )
+    val proving = (name: String) =>
+      callers.collect { case (h, cs) if h.contains(s"fx_u_$name(") || h.contains(s"fx_u_$name\"") => cs }.flatten
+    assertEquals(proving("inside"), List(true))
+    List("swapped", "edge", "shadowed").foreach(f => assertEquals(proving(f), List(false), f))
 
   test("a data type over an array of an element the array does not hold is B005, found through generic code"):
     val grid = "fn names() -> is Grid of String with Overflow = Grid.tabulate(2, 2, (x, _y) -> x.show())\n\n" +

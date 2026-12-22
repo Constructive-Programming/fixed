@@ -327,8 +327,8 @@ private[backend] trait Satisfied extends Generated:
     yield (tableOf(t, holder), Tables.members(symbols, holder).indexOf(member))
 
   /** The `satisfies` body of `member` for data type `d` at `args` and own type argument `r` (a generator for `member`). */
-  protected def dataBody(member: SymbolId)(d: SymbolId, args: List[Type], r: Type): String =
-    satisfactionBody(Type.TypeRef(d, Nil), member, args, List(r)).get
+  protected def dataBody(member: SymbolId, proved: Boolean = false)(d: SymbolId, args: List[Type], r: Type): String =
+    satisfactionBody(Type.TypeRef(d, Nil), member, args, List(r), proved).get
 
   /** The `compare` of values of data type `t` and its hidden arguments: the program's `satisfies
     * Ord` body, else the derived one ([[derivedCompare]]). Its result is the prelude's `Order` (P6 D17).
@@ -736,9 +736,15 @@ private[backend] trait Satisfied extends Generated:
     * witnesses and tables of the type parameters these mention ([[bodyHidden]]), `self`, then the
     * member's parameters. The
     * parameters of the member's capability are the arguments the declaration writes, through the `extends` clauses
-    * where the member is inherited.
+    * where the member is inherited. `proved`: the version without the test the call proves ([[ReadVersions.provedAt]]).
     */
-  protected def satisfactionBody(head: Type, member: SymbolId, args: List[Type], types: List[Type]): Option[String] =
+  protected def satisfactionBody(
+      head: Type,
+      member: SymbolId,
+      args: List[Type],
+      types: List[Type],
+      proved: Boolean = false
+  ): Option[String] =
     bodyOf(head, member).map { b =>
       /** The member the body was written for: `member` or one that restates it, with its own type parameters in turn. */
       val m = symbols(b.member)
@@ -756,7 +762,7 @@ private[backend] trait Satisfied extends Generated:
         then exported.get
         else
           s"${symbols.render(at)} satisfies ${symbols(b.cap).name}: $static${b.fn.name}" +
-            rs.map((_, t) => s"[${shown(t)}]").mkString
+            rs.map((_, t) => s"[${shown(t)}]").mkString + (if proved then "!0" else "")
       val fn = b.fn
       instance(name) {
         val own = ownIds.map(Type.TypeRef(_, Nil))
@@ -775,6 +781,8 @@ private[backend] trait Satisfied extends Generated:
         /** A `release` body takes the evidence of its satisfaction's row (resource ownership, item 52). */
         val evidence = evidenceSlots(releaseRowOf(b.member, at), scope).map(slot => slot.key -> evidenceVar(slot))
         val sig = Signature(bodyHidden(args ++ rs.map(_._2)) ++ evidence.map(_._2), params, ret)
-        inPrelude.withValue(b.prelude)(code(name, sig, fn, scope.copy(evidence = evidence.toMap)))
+        inPrelude.withValue(b.prelude)(
+          provedAt(fn, proved)(code(name, sig, fn, scope.copy(evidence = evidence.toMap)))
+        )
       }
     }

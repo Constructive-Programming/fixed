@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.21
+**Status:** Draft v0.3.22
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.21.** Rule S4.16.f (`docs/plans/phase-5.1-numeric-arrays.md` §4.5): `Raster` has the invariant `full`, so its constructor is checked where a program calls it, and a `Raster` read makes no test that the compiler proves. Rules S4.16.e and S4.16.g hold for a grid's reads.
 
 **Changes from v0.3.20.** Rule S4.16.g (new; the same slice): a read proved at a call has no test in the version of the callee that call runs.
 
@@ -1004,15 +1006,29 @@ The prelude satisfies it with a data type written in Fixed:
 ```fixed
 data Raster of A:
     Raster(width: u64, height: u64, cells: Array of A)
+
+    prop full: forall (r: Self) ->
+        if r.width == 0: r.cells.size() == 0
+        else: r.cells.size() / r.width == r.height && r.cells.size() % r.width == 0
 ```
 
-A bound of `Grid` selects `Raster` unless the program declares a type of its own that satisfies it (rule 4 of `spec/type_system.md` Rule 6.5.5). `set` writes in place where the raster and its cells are held alone, and copies the cells once otherwise. The element types are the built-in array's. A `Raster` a program builds by its constructor with too few cells still reads within them: the array keeps its own test. State of the implementation: the tests of `at` and the one of the array under it are both made; Rules S4.16.e and S4.16.g remove neither yet.
+A bound of `Grid` selects `Raster` unless the program declares a type of its own that satisfies it (rule 4 of `spec/type_system.md` Rule 6.5.5). `set` writes in place where the raster and its cells are held alone, and copies the cells once otherwise. The element types are the built-in array's.
+
+`full` says that `cells.size()` is `width * height`, in a form whose own arithmetic cannot overflow. It is an invariant (`spec/properties.md` Rule P3.2.a): a program that calls the constructor proves it, or the call is `E111`. `Raster.Raster(1, c.size(), c)` is accepted and `Raster.Raster(2, 2, c)` is not. The prover does not relate a product by a constant to a division, so `Raster.Raster(n, 7, Updating.tabulate(n * 7, f))` is `E111` too; `Grid.tabulate(n, 7, …)` builds that value.
+
+The array under a `Raster` is read with no test: its index follows from the two coordinates and `full`. The tests of the coordinates go where Rule S4.16.e or S4.16.g proves them, with these premises:
+
+- The goal of `g.at(x, y)` is `x < g.width && y < g.height`: a read with one coordinate proved makes both tests.
+- Where a `let` binds `g` to `tabulate(w, h, f)`, its `width` is `w` and its `height` is `h`; to `b.set(x, y, v)`, they are `b`'s.
+- In the lambda `f` of `tabulate(w, h, f)`, `x` is below `w` and `y` below `h`.
+
+A read of a program's own grid runs that type's `at`, whatever is proved. `set` keeps its tests.
 
 ```fixed
 type Image = Grid of f32
 
 fn mirrored(img: Image) -> Image with Overflow + OutOfBounds =
-    Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))
+    Grid.tabulate(img.width, img.height, (x, y) -> img.at(img.width - 1 - x, y))      // no test
 ```
 
 **Rule S4.16.g (A read proved at a call).** (The same plan, slice S5b.) A read whose index the body does not prove in range may be proved at a call (`spec/effects.md` Rule E3.6.e.5). The compiler builds a version of the callee without the tests that the call proves, and that call runs it; a proof that rests on the caller's own caller holds in the caller's version for that one. Every other call keeps the version with the tests: a call that proves nothing, a call in a cycle, a function used as a value, a call of a baseline version, which reads through a capability table, a `fip fn`. A callee has at most two such versions, one for each set of entries proved, in the order the calls are lowered; a further set runs the tested version *(author's choice)*. As in Rule S4.16.e, a proof counts only where the calls it takes for ones of the built-in array build that array, in the caller and in the callee.

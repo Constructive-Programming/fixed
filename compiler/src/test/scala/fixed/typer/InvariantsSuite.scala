@@ -33,6 +33,18 @@ class InvariantsSuite extends munit.FunSuite:
       )
     )
 
+  test("Rule S4.16.f: a `Raster` is built with `width * height` cells, or the constructor call is E111"):
+    val raster = (sides: String, cells: String) =>
+      s"fn f(c: Array of u64, n: u64) -> Raster of u64 with Overflow = Raster.Raster($sides, $cells)\n"
+    val ramp = (size: String) => s"Updating.tabulate($size, (i) -> i)"
+    List(
+      raster("1, c.size()", "c"),
+      raster("0, 7", ramp("0")),
+      raster("3, 4", ramp("12"))
+    ).foreach(code => assertEquals(errors(code), Nil, code))
+    List(raster("2, 2", "c"), raster("100, 100", ramp("10")), raster("3, 4", ramp("13")), raster("0, 7", ramp("1")))
+      .foreach(code => assertEquals(errors(code).size, 1, code))
+
   test("a branch, a refinement of the parameter, or a constant proves the invariant at the call"):
     val code = pos + positive +
       "fn branch(n: u8) -> Pos = if n > 0: Pos.Pos(n) else: Pos.Pos(1)\n" +

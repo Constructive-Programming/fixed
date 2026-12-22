@@ -22,14 +22,15 @@ final case class Took(caller: SymbolId, callee: SymbolId, summary: Option[Summar
   def cyclic(learnt: BuilderFacts): Boolean = (summary.isDefined || table.isDefined) && !outside(learnt)
 
 /** A `fn`'s effect summary table ([[EffectTables]]): entries per effect (`None`: never removable), parameters' names,
-  * the result where it is known, the entries for reads ([[ReadTables]]), and the size of a result that is an array.
+  * the result where it is known, the entries for reads ([[ReadTables]]), and the size of a result that is an array or the
+  * sides of one that is a grid, by name ([[Ranges.resultSizes]]).
   */
 final case class EffectTable(
     params: Map[SymbolId, String],
     entries: Map[SymbolId, Option[List[Entry]]],
     returned: Option[Returned],
     reads: List[ReadEntry] = Nil,
-    size: Option[Returned] = None
+    sizes: List[(String, Returned)] = Nil
 )
 
 /** The result of a `fn` as the term `value` over its parameters, with the variables and premises true at its return. */
@@ -86,10 +87,10 @@ object EffectTables:
     }
     val returned = Ranges.result(s, body).filter(short)
     val reads = if ofUnit(s, fn) then ReadTables.found(s, fn, body) else Nil
-    val size = Ranges.resultSize(s, fn, body).filter(short)
-    if entries.isEmpty && returned.isEmpty && reads.isEmpty && size.isEmpty then s
+    val sizes = Ranges.resultSizes(s, fn, body).filter((_, r) => short(r))
+    if entries.isEmpty && returned.isEmpty && reads.isEmpty && sizes.isEmpty then s
     else
-      val table = EffectTable(Ranges.paramVars(s, fn), entries.toMap, returned, reads, size)
+      val table = EffectTable(Ranges.paramVars(s, fn), entries.toMap, returned, reads, sizes)
       s.copy(tables = s.tables.updated(fn, table))
 
   /** The tables of `s`, effects `fx` of the `fn`s around `at` (a site found late) never removable. */
@@ -120,8 +121,9 @@ object EffectTables:
         s"  result: ${Obligation.show(Obligation(Nil, r.hyps, Formula.Cmp(CmpOp.Eq, Term.Var("result"), r.value)))}"
       )
       val reads = tb.reads.map(r => s"    ${at(r.at)}: ${Obligation.show(r.ob)}")
-      val size = tb.size.map(r =>
-        s"  size: ${Obligation.show(Obligation(Nil, r.hyps, Formula.Cmp(CmpOp.Eq, Term.Var("result.size()"), r.value)))}"
-      )
+      val size = tb.sizes.map { (m, r) =>
+        val eq = Formula.Cmp(CmpOp.Eq, Term.Var(s"result.$m"), r.value)
+        s"  ${m.stripSuffix("()")}: ${Obligation.show(Obligation(Nil, r.hyps, eq))}"
+      }
       s"fn ${s.symbols(fn).name}" :: effects ++ result ++ (if reads.isEmpty then Nil else "  reads:" :: reads) ++ size
     }.mkString("\n")

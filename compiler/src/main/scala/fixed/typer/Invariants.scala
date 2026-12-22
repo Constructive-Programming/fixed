@@ -11,17 +11,21 @@ import fixed.util.{DiagCode, Span}
   *
   * A prop is read as a formula of one value of a known variant ([[formula]]): its body with `self`, or the first
   * binder of `forall` whose type is `Self` or the data type, read as that value. The fragment: integer literals, `+`,
-  * `-`, `*`, `/`, `%`, comparisons, `&&`, `||`, `!`, `implies`, `if`, a field read of the value, and a `match` on the
+  * `-`, `*`, `/`, `%`, comparisons, `&&`, `||`, `!`, `implies`, `if`, a field read of the value, the `size()` of a field that is
+  * the built-in array, and a `match` on the
   * value or on a field whose patterns are variants with binder, wildcard or literal fields, binders, wildcards or
   * literals, with guards *(author's choice)*. A variant the prop does not speak of makes the cases of others false.
   */
 object Invariants:
 
-  /** A value the reading knows: an integer term, a `bool` formula, a data value of a variant, or nothing. */
+  /** A value the reading knows: an integer term, a `bool` formula, a data value of a variant, an array by its size,
+    * or nothing.
+    */
   enum Value:
     case Num(t: Term)
     case Bool(f: Formula)
     case Data(variant: String, fields: List[(String, Value)])
+    case Sized(size: Term)
     case Unknown
 
   /** The props of each data type among the program's `items` and the prelude's that has any. */
@@ -145,6 +149,7 @@ object Invariants:
         case _                     => false
       val value = args.lift(i) match
         case Some(a) if prim.isDefined || param => a
+        case Some(a: Value.Sized)               => a
         case None                               => prim.fold(Value.Unknown)(fresh.of)
         case _                                  => Value.Unknown
       f.name -> value
@@ -175,7 +180,8 @@ object Invariants:
   /** `E111` with `message` for an invariant refuted or not shown at a site, with a hint and the premises `used`. */
   private def failed(s: TyperState, c: Checked, message: String, used: List[Formula]): TyperState =
     val hint =
-      if c.prelude then "build the prelude's value with the members the compiler provides (`parse`, the conversions)"
+      if c.prelude then
+        "build the prelude's value with the members the prelude provides (`parse`, `Grid.tabulate`, the conversions)"
       else
         s"${Refinements.knownHere(used)}state the condition in an enclosing `if` or `match` guard, refine the " +
           s"parameter the value comes from, or write `assume prop ${c.prop.name}` on the data type"
@@ -221,15 +227,22 @@ object Invariants:
         variants.find(v => variants.size == 1 || within == s"/${v.name}").fold((Nil, Nil)) { v =>
           val sigma = s.symbols.typeParamsOf(data).zip(args).toMap
           val typed = s.symbols.fieldsOf(v.id).toList.map { f =>
-            val vt = s.unifier.zonk(f.info.substituted(sigma)) match
-              case Type.PrimType(p) => VarType.named(p)
-              case _                => None
-            f.name -> vt.map(s"$prefix$within.${f.name}" -> _)
+            val (t, field) = (s.unifier.zonk(f.info.substituted(sigma)), s"$prefix$within.${f.name}")
+            val v = t match
+              case Type.PrimType(p)          => VarType.named(p).map(vt => (field, vt, valueOf(field, vt)))
+              case t if Ranges.isArray(s, t) =>
+                val size = s"$field.${Ranges.sizeOf}"
+                Some((size, VarType.U64, Value.Sized(Term.Var(size))))
+              case _ => None
+            f.name -> v
           }
-          val fields = typed.map((f, nv) => f -> nv.fold(Value.Unknown)(valueOf))
+          val fields = typed.map((f, nv) => f -> nv.fold(Value.Unknown)(_._3))
           val name = s.symbols(data).name
           val props = s.invariants(data).filter(p => ofValue(p, name) && accepted(p.span))
-          (typed.flatMap(_._2), props.flatMap(formula(_, name, Value.Data(v.name, fields), None).toOption))
+          (
+            typed.flatMap(_._2).map((n, vt, _) => n -> vt),
+            props.flatMap(formula(_, name, Value.Data(v.name, fields), None).toOption)
+          )
         }
       case _ => (Nil, Nil)
 
@@ -312,13 +325,14 @@ object Invariants:
     def value(t: Tree, env: Env): Either[String, Value] =
       import Trees.BinOperator.*
       t match
-        case Props.IntLiteral(v)                => Right(Value.Num(Term.Const(v)))
-        case Trees.BoolLit(b, _)                => Right(Value.Bool(Formula.Lit(b)))
-        case Trees.Ident(n, _)                  => known(env.get(n), t)
-        case Trees.MethodCall(recv, f, None, _) =>
+        case Props.IntLiteral(v)                            => Right(Value.Num(Term.Const(v)))
+        case Trees.BoolLit(b, _)                            => Right(Value.Bool(Formula.Lit(b)))
+        case Trees.Ident(n, _)                              => known(env.get(n), t)
+        case Trees.MethodCall(recv, f, None | Some(Nil), _) =>
           value(recv, env).flatMap {
-            case Value.Data(_, fields) => known(fields.toMap.get(f), t)
-            case _                     => Left(outside(t))
+            case Value.Data(_, fields)         => known(fields.toMap.get(f), t)
+            case Value.Sized(n) if f == "size" => Right(Value.Num(n))
+            case _                             => Left(outside(t))
           }
         case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) =>
           term(a, env).map(x => Value.Num(Term.Sub(Term.Const(0), x)))

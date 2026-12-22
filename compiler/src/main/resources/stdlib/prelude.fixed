@@ -417,6 +417,11 @@ fn decodeOrError(body: () -> A with Decode + E) -> is Result of (DecodeError, A)
 data Raster of A:
     Raster(width: u64, height: u64, cells: Array of A)
 
+    // `cells.size() == width * height`, without a product that may overflow.
+    prop full: forall (r: Self) ->
+        if r.width == 0: r.cells.size() == 0
+        else: r.cells.size() / r.width == r.height && r.cells.size() % r.width == 0
+
 // Rule 7.4.h: a function whose row has `Diverge` may recurse without restriction (it may not
 // return). It has no operations, and no handler removes it.
 effect Diverge
@@ -434,7 +439,7 @@ Array satisfies Eq
 Array satisfies Ord
 Array satisfies Clone
 Array satisfies Substitutive
-// The index wraps nowhere: `tabulate` has shown that `width * height` fits, and `y * width + x` is below it.
+// The index wraps nowhere: by `Raster.full`, `width * height` is a `u64`, and `y * width + x` is below it.
 Raster satisfies Grid of A:
     Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) =
         Raster.Raster(width, height, Updating.tabulate(width * height, (i) -> if width == 0: f(0, 0) else: f(i % width, i / width)))
