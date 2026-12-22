@@ -19,11 +19,11 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
 
   private def overflow(op: String) = Panic("arithmetic overflow", op)
 
-  /** `src` aborts in every mode and in the plain build: status 101, `printed` on standard output and
-    * `panic` on standard error.
+  /** `src` aborts in every mode: status 101, `printed` on standard output and `panic` on standard error. With `plain`,
+    * also in the plain build, whose IR differs in the linkage of its functions only: once for each way to panic.
     */
-  private def aborts(name: String, src: String, printed: String, panic: Panic): Unit =
-    val builds = modes.flatMap(mode => List(mode -> false, mode -> true))
+  private def aborts(name: String, src: String, printed: String, panic: Panic, plain: Boolean = false): Unit =
+    val builds = modes.map(_ -> false) ++ modes.filter(_ => plain).map(_ -> true)
     val expected = s"fixed: panic: ${panic.kind} at $name.fixed:${at(src, panic.op)}\n"
     builds.zip(runs(name, src, "", builds)).foreach { case (build, (code, out, err)) =>
       assertEquals((code, out), (101, printed), s"$build: $err")
@@ -34,7 +34,13 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
     val call = (fn: String, sig: String, body: String, args: String) =>
       header + s"fn $fn$sig = $body\n\nfn main() -> () with Console + ${sig.split(" with ").last} =\n" +
         s"    Console.printLine($fn($args).show())\n"
-    aborts("u8_edge", call("add", "(a: u8, b: u8) -> u8 with Overflow", "a + b", "200, 56"), "", overflow("a + b"))
+    aborts(
+      "u8_edge",
+      call("add", "(a: u8, b: u8) -> u8 with Overflow", "a + b", "200, 56"),
+      "",
+      overflow("a + b"),
+      plain = true
+    )
     aborts("i8_edge", call("dec", "(a: i8) -> i8 with Overflow", "a - 1", "-128"), "", overflow("a - 1"))
     aborts("u32_neg", call("neg", "(a: u32) -> u32 with Overflow", "-a", "1"), "", overflow("-a"))
     val min = "-9223372036854775808, -1"
@@ -101,13 +107,13 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       "fn outer(x: N is Numeric, y: N) -> N with Arithmetic = half(x, y)\n\n" +
       "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Arithmetic =\n" +
       "    Console.printLine(outer(byte(100), byte(5)).show())\n    Console.printLine(outer(byte(1), byte(0)).show())\n"
-    aborts("table_zero", zero, "20\n", Panic("integer division by zero", "x / y"))
+    aborts("table_zero", zero, "20\n", Panic("integer division by zero", "x / y"), plain = true)
     val closure = header +
       "fn total(xs: List of N, z: N is Numeric) -> N with Overflow = xs.fold(z, (a, b) -> a + b)\n\n" +
       "fn byte(x: u8) -> u8 = x\n\nfn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(total([byte(100), byte(100)], byte(0)).show())\n" +
       "    Console.printLine(total([byte(200), byte(100)], byte(0)).show())\n"
-    aborts("table_closure", closure, "200\n", overflow("a + b"))
+    aborts("table_closure", closure, "200\n", overflow("a + b"), plain = true)
 
     /** A handler no reached code installs (the prelude's `arithmeticOrNone`, lowered for the table of `Numeric`
       * that the clone leaves unused) keeps the checks out of [[Aborts]]: the failing path ends the program itself.
@@ -130,7 +136,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
         "    Console.printLine(outer(byte(100))",
         "    Console.printLine(safe(byte(200)).show())\n    Console.printLine(outer(byte(100))"
       )
-    aborts("table_handled", handled, "0\n100\n", overflow("x + x"))
+    aborts("table_handled", handled, "0\n100\n", overflow("x + x"), plain = true)
 
     /** Through the tables the position is an argument, never a global; only entries of members whose
       * row has an arithmetic effect take it, last.
@@ -160,7 +166,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
       "            List.Nil\n        else:\n            List.Cons(i, i + 1)\n    )\n\n" +
       "fn main() -> () with Console + Overflow =\n" +
       "    Console.printLine(upto(4).fold(1, (a, x) -> a * 4294967296 + x).show())\n"
-    aborts("fused_fold", src, "", overflow("a * 4294967296"))
+    aborts("fused_fold", src, "", overflow("a * 4294967296"), plain = true)
     modes.foreach(m => assert(ir("fused_fold", src, m).contains("@\"fx_u_fused."), m))
 
   test("a handler turns an arithmetic effect into a value, also inside a fold; no check where proved"):
