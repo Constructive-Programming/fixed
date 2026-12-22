@@ -1,0 +1,53 @@
+// Rules S4.16.e and E3.6.e.4: an index that is the result of an `if`, of a `fn` or in the read's own body, proved in
+// range on every branch (row, mirrored, picked), and near misses that keep their test and abort (empty, late, other,
+// hidden).
+use std.io.Console
+
+type Image = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+// The coordinate `x + d - 2`, held inside 0 .. n - 1; 0 where n is 0.
+fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
+    if x + d < 2: 0
+    else if x + d - 2 >= n: n - 1
+    else: x + d - 2
+
+fn row(a: Image, x: u64) -> u64 with Overflow + OutOfBounds = if x < a.size(): a.at(near(x, 3, a.size())) else: 7
+
+fn mirrored(a: Image, x: u64) -> u64 with OutOfBounds =
+    if x < a.size(): a.at(if x > 0: x - 1 else: x) else: 7
+
+fn kind(k: u64) -> u64 = match k:
+    0 => 2
+    n if n < 3 => n
+    _ => 1
+
+fn picked(k: u64) -> u64 with Overflow + OutOfBounds =
+    let b = Updating.tabulate(3, (i) -> i * 10)
+    b.at(kind(k))
+
+fn empty(a: Image, x: u64) -> u64 with Overflow + OutOfBounds = a.at(near(x, 1, a.size()))
+
+fn late(a: Image, x: u64) -> u64 with OutOfBounds =
+    if x < a.size(): a.at(if x > 0: x + 1 else: x) else: 7
+
+fn other(a: Image, b: Image, x: u64) -> u64 with Overflow + OutOfBounds = a.at(near(x, 3, b.size()))
+
+fn hidden(a: Image, x: u64) -> u64 with Overflow + OutOfBounds =
+    let i = 0
+    a.at(if x > 1:
+        let i = x + 3
+        i
+    else:
+        i)
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let a = Updating.tabulate(3, (i) -> i * 7)
+    let b = Updating.tabulate(9, (i) -> i)
+    let none = Updating.tabulate(0, (i) -> i)
+    Console.printLine((row(a, 2) + row(a, 0) + row(a, 3)).show())
+    Console.printLine((mirrored(a, 2) + mirrored(a, 0)).show())
+    Console.printLine((picked(0) + picked(2) + picked(9)).show())
+    Console.printLine(boundsOrNone(() -> empty(none, 0)).fold((v) -> v.show(), () -> "caught"))
+    Console.printLine(boundsOrNone(() -> late(a, 2)).fold((v) -> v.show(), () -> "caught"))
+    Console.printLine(boundsOrNone(() -> other(a, b, 7)).fold((v) -> v.show(), () -> "caught"))
+    Console.printLine(boundsOrNone(() -> hidden(a, 2)).fold((v) -> v.show(), () -> "caught"))

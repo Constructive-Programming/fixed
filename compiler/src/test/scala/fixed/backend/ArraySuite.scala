@@ -32,15 +32,20 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       }
     }
 
+  /** The reads of `modes/<name>.fixed` in the default mode's code: those with no test, and those with one. */
+  private def reads(name: String): (Int, Int) =
+    val src = java.nio.file.Files.readString(
+      java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", s"$name.fixed")
+    )
+    val calls = ir(name, src, Mode.Default).linesIterator.filter(_.contains(" call ")).toList
+    (calls.count(_.contains("@fx_array_get_64")), calls.count(_.contains("@fx_array_at_64")))
+
   /** `total`, `double`, `guarded` and `local` read with no test; `past`, `shadowed`, `sized` and `through` keep it. */
   test("Rule S4.16.e: a read whose index is proved in range has no test"):
-    val src = java.nio.file.Files.readString(
-      java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", "array_in_range.fixed")
-    )
-    val calls = ir("array_in_range", src, Mode.Default).linesIterator.filter(_.contains(" call ")).toList
-    val tested = calls.count(_.contains("@fx_array_at_64"))
-    val untested = calls.count(_.contains("@fx_array_get_64"))
-    assertEquals((untested, tested), (4, 4))
+    assertEquals(reads("array_in_range"), (4, 4))
+
+  test("Rule S4.16.e: an index that is an if's result, a fn's or the read's own, proved on every branch"):
+    assertEquals(reads("array_branches"), (3, 4))
 
   test("Rule S4.16.f: a grid's set writes in place held alone, and copies a shared one's cells once"):
     val src = header + "fn grid() -> is Grid of f32 with Overflow = Grid.tabulate(9, 9, (x, _y) -> x.toF32())\n\n" +

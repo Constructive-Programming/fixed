@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.18
+**Status:** Draft v0.3.19
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.18.** Rule S4.16.e (slice S5b of `docs/plans/phase-5.1-numeric-arrays.md`): an index may be an `if` or a `match`.
 
 **Changes from v0.3.17.** Rule S4.16.f (`docs/plans/phase-5.1-numeric-arrays.md` §4.5; owner's choice of 2026-12-22): the prelude's `Grid of A`, values by column and row, and its satisfier `Raster of A`, written in Fixed over the packed array. Rule S4.16.c: the built-in array works in code that does not know its element type.
 
@@ -966,8 +968,9 @@ cap LittleEndian:
 - `a.size()` is one value wherever it is written, since a value never changes. This premise also holds for a range goal of an arithmetic operation.
 - Where a `let` binds `a` to `tabulate(n, f)`, its size is `n`; to `b.set(i, v)`, it is `b`'s size; to another binding, that binding's size.
 - In the lambda `f` of `tabulate(n, f)`, the position is below `n`.
+- An `if` or a `match` in the index, or in a `let` the index names, has the value of the branch taken, under that branch's conditions, as the result of a `fn` has (`spec/effects.md` Rule E3.6.e.4).
 
-Where the goal is proved, the read on the built-in array compiles to a load with no test. The last two premises are true of the built-in array and unproved of a program's own type, which may break the laws of `Updating`. So the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
+Where the goal is proved, the read on the built-in array compiles to a load with no test. The second and third premises are true of the built-in array and unproved of a program's own type, which may break the laws of `Updating`. So the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
 
 The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. `set`, `u16Le` and `f32Le` keep their tests. The goal reads one body: a size or an index that the caller knows is no premise of it, and a product of two variables is outside what the prover decides, so `img.at(y * n + x)` keeps its test.
 

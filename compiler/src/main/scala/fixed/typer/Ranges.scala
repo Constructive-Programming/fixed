@@ -268,7 +268,7 @@ object Ranges:
   def read(s: TyperState, member: SymbolId, t: Trees.MethodCall)(using ctx: Context): TyperState =
     val at = s.symbols(member).name == "at" && s.symbols.preludeName(s.symbols(member).owner) == "DenseIndexed"
     if at && !ctx.erased then
-      val g = Goal(s, ctx, None, t.span, arrays = true)
+      val g = Goal(s, ctx, None, t.span, arrays = true, branches = true)
       s.types.recordInRange(t, t.args.flatMap(_.headOption).flatMap(g.positionIn(t.receiver, _)))
     s
 
@@ -463,7 +463,7 @@ object Ranges:
 
   /** The result of `fn` `id` whose body is `body`, as a term over its parameters ([[EffectTables.found]]). */
   def result(s: TyperState, body: Tree)(using ctx: Context): Option[Returned] =
-    Goal(s, ctx, None, body.span).result(body)
+    Goal(s, ctx, None, body.span, branches = true).result(body)
 
   /** The variables of `fn`'s integer parameters, as its range goals name them. */
   def paramVars(s: TyperState, fn: SymbolId): Map[SymbolId, String] =
@@ -602,6 +602,11 @@ object Ranges:
 
   private val zeroC = Term.Const(0)
 
+  /** The most branches of one `if` or `match` whose values are premises, and the most of them in one goal: the premises
+    * of a branch are read anew for each.
+    */
+  private val (maxBranches, maxBranchings) = (8, 16)
+
   /** Whether the path at `at`, with the conditions and facts `ctx` holds, is excluded by the
     * facts-lane props `accepted` allows (`spec/properties.md` Rules P7.8, P9.2). Used by the
     * backend's internal may-panic analysis; the result is `false` where nothing contradicts the
@@ -631,6 +636,8 @@ object Ranges:
     * expression as a fresh variable of its type) and premises. `accepted` keeps only the props a
     * facts-lane decision may rely on (`spec/properties.md` Rule P7.8); the typer's own range goals
     * accept every prop it recorded. `arrays`: every array is the built-in one ([[read]]), so sizes are known.
+    * `branches`: an `if` or a `match` has its branches' values ([[branched]]), as in the result of a `fn` and in a read;
+    * an arithmetic goal knows such an operand by its type's range.
     */
   final private class Goal(
       s: TyperState,
@@ -638,7 +645,8 @@ object Ranges:
       assumed: Option[(Int, VarType)],
       site: Span,
       accepted: Span => Boolean = _ => true,
-      arrays: Boolean = false
+      arrays: Boolean = false,
+      branches: Boolean = false
   ):
     private val vars = scala.collection.mutable.LinkedHashMap.empty[String, VarType]
     private val hyps = scala.collection.mutable.ListBuffer.empty[Formula]
@@ -769,13 +777,65 @@ object Ranges:
             )
             r
           }
-        case a: Trees.Apply if sure                                       => called(a, scope)
-        case m @ Trees.MethodCall(a, _, None | Some(Nil), _) if isSize(m) =>
+        case a: Trees.Apply if sure                                                    => called(a, scope)
+        case _: Trees.IfExpr | _: Trees.MatchExpr | _: Trees.Block if sure && branches => branched(t, scope)
+        case m @ Trees.MethodCall(a, _, None | Some(Nil), _) if isSize(m)              =>
           intType(m).flatMap(vt => size(a, scope, vt).orElse(Some(rangeOnly(m, scope, vt))))
         case Trees.MethodCall(Trees.Ident(p, _), m @ ("max" | "min"), None, _)
             if scope.get(p).orElse(ctx.global.get(p)).isEmpty =>
           bounded(p).map(vt => Term.Const(if m == "max" then vt.hi else vt.lo))
         case _ => intType(t).map(rangeOnly(t, scope, _))
+
+    /** Counts the `if`s and `match`es read, at most [[maxBranchings]]. */
+    private val branchings = Iterator.from(1)
+
+    /** `t`, an `if`, a `match` or a block of them that ran: a value that is, for the branch taken, the branch's, where
+      * the branch's conditions held (Rule E3.6.e.4). A branch of type `!` was not taken. The bindings in scope at `t` are
+      * read first, so that their premises hold in every branch and are stated once.
+      */
+    private def branched(t: Tree, scope: Map[String, SymbolId]): Option[Term] =
+      def unknown(vt: VarType) = Some(rangeOnly(t, scope, vt))
+      intType(t).flatMap { vt =>
+        s.contextOf(t).map(_.facts.size).flatMap(leaves(t, _)) match
+          case Some(List((end, facts, local))) =>
+            facts.foreach(known)
+            term(end, local)
+          case Some(ends) if ends.nonEmpty && ends.size <= maxBranches && branchings.next() <= maxBranchings =>
+            Trees.subtrees(t).collect { case Trees.Ident(n, _) => n }.distinct.foreach(binding(_, scope))
+            val v = fresh(vt)
+            hyps += ends.map { (end, facts, local) =>
+              within {
+                facts.foreach(known)
+                term(end, local).foreach(x => hyps += Formula.Cmp(CmpOp.Eq, v, x))
+              }
+            }.reduce(Formula.Or(_, _))
+            Some(v)
+          case _ => unknown(vt)
+      }
+
+    /** Each branch of `t` that returns: its last expression, the conditions known there beside the `outer` ones known at
+      * `t`, and its scope; none where the typer recorded no context.
+      */
+    private def leaves(
+        t: Tree,
+        outer: Int
+    ): Option[List[(Tree, List[(Tree, Map[String, SymbolId])], Map[String, SymbolId])]] =
+      val ends = tails(t).filterNot(s.typeOf(_).contains(Type.NeverType)).map(e => s.contextOf(e).map(e -> _))
+      Option.when(ends.forall(_.isDefined))(ends.flatten.map((e, at) =>
+        (e, at.facts.dropRight(outer), at.local)
+      ))
+
+    /** The premises `read` adds, as one formula in place of them: true only where the code read ran. What was stated
+      * once for a goal is stated again outside.
+      */
+    private def within(read: => Unit): Formula =
+      val (before, once, checked) = (hyps.size, premised.toSet, invariantsOf.toSet)
+      read
+      val added = hyps.drop(before).toList.distinct
+      hyps.takeInPlace(before)
+      premised.filterInPlace(once)
+      invariantsOf.filterInPlace(checked)
+      added.reduceOption(Formula.And(_, _)).getOrElse(Formula.Lit(true))
 
     /** Whether `m` calls `Sized.size`. */
     private def isSize(m: Trees.MethodCall): Boolean = member(m, "Sized", "size")
@@ -924,11 +984,14 @@ object Ranges:
     /** Each conjunct of each condition known to hold that lies in the fragment is a premise. */
     def assumeFacts(): Unit = facts(ctx)
 
-    private def facts(at: Context): Unit =
+    private def known(c: Tree, scope: Map[String, SymbolId]): Unit =
       def conjuncts(t: Tree): List[Tree] = t match
         case Trees.BinOp(Trees.BinOperator.And, a, b, _) => conjuncts(a) ++ conjuncts(b)
         case _                                           => List(t)
-      at.facts.foreach((c, scope) => conjuncts(c).foreach(formula(_, scope, true, true).foreach(hyps += _)))
+      conjuncts(c).foreach(formula(_, scope, true, true).foreach(hyps += _))
+
+    private def facts(at: Context): Unit =
+      at.facts.foreach(known)
       at.elements.foreach((p, e, around) => element(variable(p), e, around.values.toSet))
 
     /** `x` (a parameter bound in a lambda whose surrounding scope holds the bindings `shared`) is an
@@ -1042,7 +1105,8 @@ object Ranges:
         Obligation.renamed(rt.value, r)
 
     /** The term of `body`, a `fn`'s body in this goal's scope, where it is one integer expression after `let`
-      * bindings: with the variables and premises true where the body returns.
+      * bindings, or an `if` or a `match` of them ([[branched]]): with the variables and premises true where the body
+      * returns.
       */
     def result(body: Tree): Option[Returned] =
       val (stmts, last) = body match
@@ -1053,11 +1117,11 @@ object Ranges:
           s.lets.collectFirst { case (b, (i, _)) if i eq init => n -> b }
         case _ => None
       }
-      val fresh = (v: Term) =>
+      val unknown = (v: Term) =>
         v match
-          case Term.Var(n) => n.startsWith("#")
+          case Term.Var(n) => n.startsWith("#") && !hyps.exists(Obligation.names(_)(n))
           case _           => false
-      Option.when(bound.forall(_.isDefined))(ctx.local ++ bound.flatten).flatMap(term(last, _)).filterNot(fresh)
+      Option.when(bound.forall(_.isDefined))(ctx.local ++ bound.flatten).flatMap(term(last, _)).filterNot(unknown)
         .map(Returned(vars.toList, hyps.toList, _))
 
     /** The variables and premises of `ob` join this goal's; its goal. */

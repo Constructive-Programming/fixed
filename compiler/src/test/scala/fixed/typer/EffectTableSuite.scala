@@ -129,6 +129,43 @@ class EffectTableSuite extends munit.FunSuite, TyperTestSupport:
     val both = List.fill(2)(undeclared("Overflow", "c"))
     assertEquals(diags(shadow + guarded), both, "a call that may not run gives no result")
 
+  test("Rule E3.6.e.4: the result of an if or a match is, for the branch taken, that branch's"):
+    val clamp = "fn clamp(x: u8, n: u8) -> u8 = if x < n: x else if n == 0: 0 else: n - 1\n"
+    assertEquals(diags(clamp + "fn u(x: u8, n: u8) -> u8 = if n <= 200: clamp(x, n) + 56 else: 0\n"), Nil)
+    assertEquals(
+      diags(clamp + "fn u(x: u8, n: u8) -> u8 = if n <= 200: clamp(x, n) + 57 else: 0\n"),
+      List(undeclared("Overflow", "u"))
+    )
+    val cases = "fn pick(k: u8, x: u8) -> u8 = match k:\n    0 => 10\n    1 if x < 20 => x\n    n => n / 2\n"
+    assertEquals(diags(cases + "fn u(k: u8, x: u8) -> u8 = pick(k, x) + 128\n"), Nil)
+    assertEquals(
+      diags(cases + "fn u(k: u8, x: u8) -> u8 = pick(k, x) + 129\n"),
+      List(undeclared("Overflow", "u"))
+    )
+    val stops = "fn low(x: u8) -> u8 with Overflow = if x > 50: Overflow.overflow() else: x\n"
+    assertEquals(diags(stops + "fn u(x: u8) -> u8 = if x < 8: low(x) + 248 else: 0\n"), Nil)
+    assertEquals(
+      diags(stops + "fn u(x: u8) -> u8 = if x < 8: low(x) + 249 else: 0\n"),
+      List(undeclared("Overflow", "u"))
+    )
+
+  test("near misses of a branch's value: its conditions, its lets and a shadowed name hold in it alone"):
+    val lets = "fn f(x: u8, b: bool) -> u8 with Overflow =\n    let m = 5\n    if b:\n        let m = x + 100\n" +
+      "        m\n    else: m\n"
+    assertEquals(diags(lets + "fn u(x: u8, b: bool) -> u8 = f(x, b) + 0\n").distinct, List(undeclared("Overflow", "u")))
+    assertEquals(
+      diags(lets + "fn u(x: u8) -> u8 with Overflow = v(f(x, true))\nfn v(m: u8) -> u8 = m + 250\n"),
+      List(undeclared("Overflow", "v"))
+    )
+    val local = "fn f(x: u8, b: bool) -> u8 =\n    let y = if b: x / 2 else: 9\n    y\n"
+    val user = (bound: Int, k: Int) => s"fn u(x: u8, b: bool) -> u8 = if x < $bound: f(x, b) + $k else: 0\n"
+    assertEquals(diags(local + user(255, 128)), Nil)
+    assertEquals(diags(local + user(255, 129)), List(undeclared("Overflow", "u")))
+    assertEquals(diags(local + user(10, 246)), Nil)
+    assertEquals(diags(local + user(10, 247)), List(undeclared("Overflow", "u")))
+    val inline = "fn u(x: u8, b: bool) -> u8 =\n    let y = if b: 1 else: 2\n    y + 1\n"
+    assertEquals(diags(inline), List(undeclared("Overflow", "u")), "an if in the body itself: its type's range")
+
   test("near misses: a let in one branch, a wrapping operation, a body of several branches, a captured name"):
     val branch = "fn br(n: u8, b: bool) -> u8 with Overflow =\n    if b:\n        let m = n + 100\n        m + 100\n" +
       "    else:\n        n + 201\n"
