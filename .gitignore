@@ -2,6 +2,11 @@
 target/
 *.o
 *.out
+# Prover results that a compile leaves beside this repository's sources.
+# The two that `PropsLockSuite` compares with fresh proofs stay tracked.
+props.lock
+!examples/props.lock
+!bench/runtime/props.lock
 # Runtime sibling lock and atomic-write temporaries for props.lock
 props.lock.lock
 props.lock.*.tmp
