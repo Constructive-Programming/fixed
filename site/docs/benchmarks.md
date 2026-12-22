@@ -158,20 +158,22 @@ Four programs over the packed array of numbers, each with a C version
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on
 a loaded machine (2026-12-22,
-[`docs/baselines/imaging-2026-12-22-s6.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s6.md)):
+[`docs/baselines/imaging-2026-12-22-s7.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s7.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `phantom_fbp` | 1.07 | 1.23 | 1.19 |
-| `lodopab_fbp` | 1.07 | 1.39 | 1.01 |
-| `beer_lambert` | 1.10 | 1.14 | 1.00 |
-| `filter_chain` | 1.45 | 1.78 | 1.02 |
+| `phantom_fbp` | 1.07 | 1.23 | 1.04 |
+| `lodopab_fbp` | 1.07 | 1.37 | 1.00 |
+| `beer_lambert` | 1.09 | 1.14 | 1.01 |
+| `filter_chain` | 1.15 | 1.24 | 1.01 |
 
 The compiler removes the bounds test of an array read where it proves
 the index in range, also from what a caller knows. Before it did
 ([`imaging-2026-12-22-s4.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s4.md)),
 the tests took 21% of `filter_chain`'s cycles and 5% of `phantom_fbp`'s,
-and `filter_chain` took 1.88 times the cycles of C.
+and `filter_chain` took 1.88 times the cycles of C. The overflow checks
+of the index arithmetic go the same way, and a fold over a small constant
+range is unrolled: that took `filter_chain` from 1.45 to 1.15.
 
 ## Front-end suite
 
