@@ -13,14 +13,20 @@ reference-count headers**, with a proved refinement from concrete execution to
 the owned-field graph. These are safety and refinement proofs, not verification
 of the runtime or memory-analysis pass.
 
+A fourth, `Fixed/Memory/Runtime/`, models **the heap as the C runtime implements it**:
+moved fields, static and frame cells, holes, reuse in place, drops on the way out of an
+abort, and failures during cleanup. Its runs are repeated against the runtime. See
+[README.md](README.md#the-runtime-heap-and-its-replay); it is the model to extend when a
+decision about memory changes.
+
 Run `cd formal && lake build`. The default build checks the model, proofs,
 regression examples, and axiom dependencies.
 
 ## What the models do not cover in the compiler as built
 
-Checked on 2026-11-25 against the Lean sources and `spec/memory_management.md`.
-The theorems below are about the Lean machines. Read none of them as a statement
-about the compiler's memory management except where this section says the
+Checked on 2026-12-22 against the Lean sources, `spec/memory_management.md` and the
+backend. The theorems below are about the Lean machines. Read none of them as a
+statement about the compiler's memory management except where this section says the
 machine still describes it.
 
 **Still a description of the design.** Core soundness for the small calculus
@@ -30,52 +36,50 @@ calculus (`Resource/Lowering.lean`, `Resource/Erasure.lean`); frame lifetimes,
 containment (Rule MM4.1) and reset (`Frames.lean`); abstract ownership tickets,
 drop lists (Rule MM4.2) and scoped borrow lifetimes (`Heap/`).
 
-**Assumed by the models, false in the compiler.**
+**A description of the runtime, tested against it.** `Runtime/`: heap, static and frame
+cells, holes, reuse, drops, the pending failure.
 
-- *Every count equals the number of owning references.* `Graph/Rc.lean`,
-  `Valid.headers`, counts every root and every field occurrence (borrows are
-  kept apart and not counted, as in the compiler). In the compiler this fails
-  for: a `Static` cell, whose count word holds the immortal sentinel
-  (Rule PR3.1); the sentinel an unfilled hole holds under `FX_CHECK_FREE`, a
-  static cell of the same kind (Rule MM7.1, "Checked build"); and a cell reused
-  in place, which still holds its old field, whose count the reuse token has
-  already released, until the fill (Rule MM7.1, "Reuse in place").
-- *Every field points to a live cell.* `Graph/Model.lean`, `Valid`, requires every
-  edge to reach a live cell at a lower address. An unfilled hole holds null, which
-  points nowhere (Rule MM7.1); the model has no field that can be empty.
-- *Every child is complete before its parent.* Graph construction takes rooted,
-  completed children, and every edge goes to a lower address. The derived tree
-  builders allocate the node first and fill each field after building its child,
-  and the list builders allocate each cell before the next one (Rule MM7.1,
-  "Trees", "Lists"): both point from older cells to younger ones.
-- *Every value is a cell.* The frame, ticket and graph machines know only cells.
-  The resource machine keeps `unit` and `bool` inline but puts every closure in an
-  RC heap cell, and its frames are slot lists, not cells. The compiler places a
-  closure whose environment does not escape on a frame (Rule PR5.6), and has
-  immediates, also of parameterised types, decided by witnesses (Rule MM3.3);
-  values only read are never built, also where their layout is decided by
-  witnesses (Rule MM3.4); and, the other way, a `clone` that is always a heap
-  cell even where only read (Rule MM5.5.a).
+**Assumed by the older graph and resource machines, false in the compiler.** `Runtime/`
+drops the first three assumptions; the resource machine is built on `Graph/Rc.lean` and
+keeps them.
 
-**Not modelled at all.** In-place reuse and reuse tokens (§11), guarded reuse
-after an `rc == 1` test, and exclusive reuse without one; the free or reuse of an
-exclusively owned heap cell without reading its count (Rules MM3.2, PR3.5); holes,
-the uncounted address of a hole (`Rhs.Hole`), and their fill (Rule MM7.1); value
-witnesses (Rule MM7.3) and the `kind` test before a `dup` or `drop` in generic
-code (Rule MM7.4, `spec/compilation_model.md` Rule CM4.1); accessors of instances
-whose layout witnesses decide (Rule CM3.7); borrows inside loops and into fields;
-copies of a loop for its known step (§10.6); calls through capability tables;
-ownership clones and exclusive versions (Rule PR6.3.a, `spec/quantities.md`
-Rule Q9.3); fusion; abortive operations, handlers and the drops on the way out of
-an abort (§14); the checked modes `FX_CHECK_EXCL`, `FX_CHECK_FRAME`,
-`FX_CHECK_FREE`.
+- *Every count equals the number of owning references.* A static or frame cell holds the
+  immortal sentinel instead (Rule PR3.1), and a cell reused in place still holds its old
+  field, already released, until the fill (Rule MM7.1).
+- *A constructor counts its children.* `Graph/Rc.lean` increments each child and keeps
+  the caller's root. The compiler moves the reference in: no count changes.
+- *Every field points to an older, complete, live cell.* Derived builders allocate a
+  tree's node, or a list's cell, before its children (Rule MM7.1).
+- *Every value is a cell.* The resource machine keeps `unit` and `bool` inline but puts
+  every closure in an RC heap cell, and its frames are slot lists, not cells. The
+  compiler places a closure whose environment does not escape on a frame (Rule PR5.6),
+  and has immediates, also of parameterised types, decided by witnesses (Rule MM3.3);
+  values only read are never built, also where their layout is decided by witnesses
+  (Rule MM3.4); and, the other way, a `clone` is always a heap cell even where only read
+  (Rule MM5.5.a).
+
+**Decided or specified, not built, and so in no model of the compiler as built.** The
+hidden destination parameter (Rule MM7.1; a clone of the callee builds in the caller's
+frame instead); frame cells that hold heap references, borrowed or on a drop list
+(Rule MM4.2; `Heap/` proves drop lists for tickets); counted regions (Rule MM5.4).
+
+**Not modelled at all.** Which `dup`, `drop` and reuse the compiler emits
+(`backend/Rc.scala`): `Runtime/` states what a legal sequence is and does not show that
+emitted code is one. The free of an exclusively owned heap cell without reading its
+count (Rules MM3.2, PR3.5); the uncounted address of a hole (`Rhs.Hole`); value
+witnesses (Rule MM7.3) and the `kind` test before a `dup` or `drop` in generic code
+(Rule MM7.4, `spec/compilation_model.md` Rule CM4.1); accessors of instances whose
+layout witnesses decide (Rule CM3.7); borrows inside loops and into fields; copies of a
+loop for its known step (§10.6); calls through capability tables; ownership clones and
+exclusive versions (Rule PR6.3.a, `spec/quantities.md` Rule Q9.3); fusion; handlers
+that resume (§14).
 
 **Frame reservation is not a hole.** `Frames.lean` lets a field point to a cell
 that is reserved but not yet initialised, and `init` writes the whole cell once.
 This resembles a hole and is not one: a cell with a hole is never a frame cell
 (Rule MM7.1, "Frames"), a hole is one field of a heap cell filled with a counted
-reference, and the frame machine has neither counts nor an abort path. Planned
-work on holes is in [README.md](README.md), "Planned work".
+reference, and the frame machine has neither counts nor an abort path. Holes are in
+`Runtime/Holes.lean`.
 
 ## Machine and checker
 
@@ -330,14 +334,13 @@ execution of destructors or a concrete frame drop-list traversal. Neither model
 proves that programs eventually release all owners: the base scope can retain
 tickets, graph roots can remain live, and executions can keep running. This is
 not whole-program leak-freedom. Concrete RC correctness is proved for the Lean
-machine, not for `Rc.scala`, generated LLVM, or `fixed_rt.c`.
+machines, not for `Rc.scala` or generated LLVM; `fixed_rt.c` is tested against
+`Runtime/`, not proved.
 
-The next extensions are frame/heap composition, counted regions, evacuation,
-exclusive reuse, and checked connection to compiler lowering. The current C
-runtime uses recursive native calls for field drops; neither tail-call behavior
-nor its header operations are verified here. Address ordering is only a
-construction-model termination device, not a language restriction on future
-destinations or reuse. Core execution still assumes no active borrows and uses
+The next extensions are a checked connection to compiler lowering, counted regions and
+evacuation; `Runtime/` composes frames with the heap and has exclusive reuse. Address
+ordering is only a termination device of the graph machine, which `Runtime/` does
+without. Core execution still assumes no active borrows and uses
 RC-heap closures; it does not establish Fixed's mostly headerless, borrow-heavy
 execution model. Full-language memory safety and compiler-to-native-runtime
 simulation remain open.

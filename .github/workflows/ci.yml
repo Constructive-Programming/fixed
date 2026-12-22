@@ -101,3 +101,6 @@ jobs:
             | tar -xz -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/elan-init" -y --default-toolchain none
           "$HOME/.elan/bin/lake" build
+      # Runs of the proved heap model, repeated on fixed_rt.c and fixed_rt_gpu.cpp (formal/README.md).
+      - name: replay against the runtime
+        run: formal/conformance/run.sh

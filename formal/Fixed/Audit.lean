@@ -7,6 +7,7 @@ import Fixed.Memory.Resource.Examples
 import Fixed.Memory.Resource.LoweringExamples
 import Fixed.Memory.Resource.ErasureExamples
 import Fixed.Memory.Resource.ProgressExamples
+import Fixed.Memory.Runtime.Examples
 
 /-- info: 'Fixed.soundness' depends on axioms: [propext] -/
 #guard_msgs in
@@ -201,3 +202,47 @@ import Fixed.Memory.Resource.ProgressExamples
 /-- info: 'Fixed.Memory.Resource.runChecked_ne_rejected' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Resource.runChecked_ne_rejected
+
+/-- info: 'Fixed.Memory.Runtime.step_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.step_ok
+
+/-- info: 'Fixed.Memory.Runtime.exec_good' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.exec_good
+
+/-- info: 'Fixed.Memory.Runtime.exec_no_leak' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.exec_no_leak
+
+/-- info: 'Fixed.Memory.Runtime.abort_drop_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.abort_drop_ok
+
+/-- info: 'Fixed.Memory.Runtime.unmarked_drop_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.unmarked_drop_ok
+
+/-- info: 'Fixed.Memory.Runtime.exclusive_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.exclusive_iff
+
+/-- info: 'Fixed.Memory.Runtime.reset_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.reset_ok
+
+/-- info: 'Fixed.Memory.Runtime.Abort.total_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Abort.total_sound
+
+/-- info: 'Fixed.Memory.Runtime.Failure.cleanup_all' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Failure.cleanup_all
+
+/-- info: 'Fixed.Memory.Runtime.Failure.cleanup_attempts' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Failure.cleanup_attempts
+
+/-- info: 'Fixed.Memory.Runtime.Failure.cleanup_primary' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Failure.cleanup_primary

@@ -52,7 +52,7 @@ final case class Analysed(
 
 /** A build mode (`spec/compilation_model.md` Rule CM5.7), by the clone budget `B` it gives each
   * function (Rule CM5.3). Every mode builds baseline versions (Rule CM3.1) and the mandatory
-  * versions: `fip` bodies with their shared entries, and the clones a `fip` body needs. The
+  * versions: `fip` bodies, which have no shared entry, and the clones a `fip` body needs. The
   * default mode adds clones chosen by score within the reference budget; `--no-specialise` has
   * budget 0, so it adds none; `--budget <n>` sets the budget for measurement;
   * `--no-ownership-clones` keeps the clones of the type axis and chooses none of the ownership

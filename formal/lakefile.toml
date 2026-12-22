@@ -9,3 +9,8 @@ name = "Fixed"
 # `Classical.choice`. Without sparse cases the core results need only `propext` (Fixed/Audit.lean).
 [leanOptions]
 backward.match.sparseCases = false
+
+# `conformance/run.sh` builds and runs it: runs of the runtime model, repeated against the C runtime.
+[[lean_exe]]
+name = "conformance"
+root = "Conformance"

@@ -8,7 +8,9 @@ application, unit, booleans, conditionals, and empty elimination. A separate
 construction, scoped roots, heap ownership, borrows, scope cleanup, immutable
 heap fields, and recursive drops. It also refines concrete reference-count
 headers to the owned-field graph. The frame and ticket machines compose with
-synchronized scope exit. A resource-aware machine connects RC headers, frames,
+synchronized scope exit. A model of the runtime heap follows `fixed_rt.c` function by
+function, holes and in-place reuse included, and its runs are repeated against that
+file ([below](#the-runtime-heap-and-its-replay)). A resource-aware machine connects RC headers, frames,
 closures, and recursive drops to the modeled core evaluator; neither machine is
 connected to compiler lowering.
 
@@ -94,6 +96,56 @@ frame, resource/core, lowering, and export-fixture regression examples. See
 not cover in the compiler as built" before reading any theorem as a statement
 about the compiler.
 
+## The runtime heap and its replay
+
+`Memory/Runtime/` models the heap as the compiler's C runtime
+(`compiler/src/main/resources/runtime/fixed_rt.c`) implements it, one definition per
+function, with the decisions of `spec/memory_management.md` that the older machines
+leave out: a constructor moves its fields in and counts nothing; static and frame
+cells are immortal; a cell may be older than its fields (holes, Rule MM7.1); a cell
+is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own block
+(§11); a drop works through a list of dead cells (Rule PR7.3).
+
+- `step_ok`, `exec_good` (`Machine.lean`): a program whose calls are `legal` (it owns
+  what it gives away, reuses without a test only what it holds alone, fills a hole
+  only in a cell it is building) never makes the runtime touch a freed cell. Every
+  count equals the number of owning references, and no cycle arises.
+- `exec_no_leak`: once such a program owns nothing, no counted cell is left.
+- `exclusive_iff` (`Cells.lean`): a count of 1 is exclusive ownership (Q4.1.b, PR6.3).
+- `reset_ok`: resetting a frame owes no drop, given what a frame cell may hold as
+  built (Rule MM4.2).
+- `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
+  its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
+  drop but the builder's own is still safe, because nothing else reaches the cell.
+- `Abort.total_sound` (`Total.lean`): the functions `Aborts.total` finds are never
+  left with an abort pending, if they are entered with none. The premise is needed
+  (an example shows it); checked builds test it.
+- `Failure.cleanup_all`, `cleanup_attempts`, `cleanup_primary` (`Failure.lean`):
+  during cleanup every owned value's release is attempted once, in reverse order; no
+  failure is lost or repeated; the first one stays primary.
+- `Examples.lean`: a list built in order, a tree node first, a list rebuilt in place
+  and the same list held twice, an abort part-way with and without the marker.
+
+**Replay.** These are theorems about the model. What ties the model to the C code is
+a test, not a proof: `conformance/run.sh` has `Conformance.lean` print about 148 000
+programs (every short one over small cells, then 600 long random ones and 2 000 runs
+of failures, the same each time) and `conformance/replay.c` repeats each call on the
+runtime, comparing every cell's count, reference map and fields after each. It does so
+for a checked build, a plain one, one under AddressSanitizer, and the device runtime
+(`fixed_rt_gpu.cpp`) compiled for the host. It takes about 15 seconds and needs clang;
+CI runs it after the proofs.
+
+```sh
+formal/conformance/run.sh
+```
+
+A change to a heap function of either runtime needs the same change in
+`Memory/Runtime/Model.lean`; the replay fails until both agree.
+
+Not covered: that `Rc.scala` and the code generator emit only legal programs (the test
+suite's checked builds test it); strings, closures, tables and witnesses; bare frame
+cells; parallel lanes; the release of payloads.
+
 ## Compiler export: deferred
 
 `backend/FormalExport.scala`, written with these proofs, exported the compiler's
@@ -174,10 +226,10 @@ The remaining work should proceed in independently checked extensions:
 3. Capability dictionaries, `satisfies`, and representation selection. Show
    elaboration preserves types and selected representations fulfill obligations;
    address coherence before claiming equivalent elaborations behave the same.
-4. Compose the verified graph/RC machine with scoped frames and ticket
-   obligations, then add counted regions and reuse. Extend the checked
-   quantity-indexed lowering to the actual compiler contexts and verify
-   destination construction.
+4. Check the placement of `dup`, `drop` and reuse that `Rc.scala` emits against
+   `legal` of `Memory/Runtime/Machine.lean`, one function at a time; that is the open
+   link between the runtime heap and the compiler. Then add counted regions, and
+   extend the checked quantity-indexed lowering to the actual compiler contexts.
 5. Refinements and dependent parameters with a defined total proof fragment and
    checked evidence for `proved` properties. PBT acceptance supplies no evidence.
 6. A checked elaboration boundary from the actual compiler's typed trees to the
@@ -186,74 +238,3 @@ The remaining work should proceed in independently checked extensions:
 Each extension must restate the theorem scope and keep the checker, operational
 semantics, and proof obligations aligned. The current verified slice deliberately
 leaves these obligations open rather than postulating their correctness.
-
-## Planned work: holes with `Aborts.total` (plan, not built)
-
-The owner chose this as the next modelling target (2026-11-25). The compiler
-side is `spec/memory_management.md` Rule MM7.1, "Holes" and "The marker left
-out", and `Aborts.total` in `compiler/src/main/scala/fixed/backend/Aborts.scala`.
-
-**Invariant in words.** A cell with a hole is exclusively owned by its builder
-until its last hole is filled: its count is 1, and its one owning reference is a
-builder root or a field of a cell on a chain that starts at a builder root and
-that nothing else reaches (a list built in order holds its first cell, and each
-later cell sits in the field of the cell before). Each hole is filled exactly
-once, with a reference whose ownership moves into the field. Before its fill a
-hole is read by nothing but a drop on the way out of an abort; that drop frees the
-filled fields once and never reads a hole. A function in `Aborts.total` has no
-abort path, so it may leave the marker out: its holes hold garbage (a fresh cell's
-undefined word, or a reused cell's old field whose count the reuse token already
-released), and no drop reaches them before the fill. Once the last hole is filled
-the cell satisfies the ordinary invariant of `Graph/Rc.lean`. A cell with a hole is
-never a frame cell.
-
-**Definitions the model needs.**
-
-- A field that is filled or a hole: `Field := filled Addr | hole HoleWord`, with
-  `HoleWord := marker | garbage (stale : Option Addr)`. `garbage (some q)` is a
-  reused cell's old field, a pointer that is not counted.
-- Cells with such fields in a new `Graph/Holes.lean`, erasing to `Rc.State` once
-  no hole is left, so that the existing proofs stay untouched; optional fields in
-  `Graph/Rc.Cell` itself are the alternative. `Building p`: `p` has a hole.
-- A relaxed validity `ValidH`: counts and edges cover filled fields only; holes
-  are not references; every building cell has count 1 and lies on a builder's
-  chain as above.
-- Operations: `allocHoles fields mark` and `reuseHoles token fields mark`
-  (allocate, or rebuild a dead cell of the same size, with some fields holes);
-  `fill p i q` (write-once per slot, taking root `q`, the same discipline as
-  `init` in `Frames.lean`, per field instead of per cell); `abort`, which drops the
-  builder's roots with a drop that skips a `marker` and is undefined on `garbage`.
-  `dup` of a building cell, and `drop` of one outside `abort`, are rejected.
-- Abort freedom: an abstract call graph whose bodies are lists of `call f`,
-  `handle f` (a `handle` subject), `unknownCall` (a closure or table entry),
-  `abortOp` and memory operations. `total` mirrors `Aborts.total`: if no body
-  holds `abortOp`, every function; otherwise the greatest set of functions that
-  hold no `abortOp` and no `unknownCall`, and whose `call` and `handle` targets
-  are in the set.
-- Ordering: `Graph.Valid.edges` requires edges to lower addresses, which
-  node-first trees and in-order lists break. Relax it first to acyclicity (a
-  rank that decreases along edges) and re-prove `release_total`, the RC
-  refinement and the no-dangling results on that; exclusive ownership of
-  building cells keeps a fill acyclic.
-
-**Theorems to prove.**
-
-1. `ValidH` is preserved by `allocHoles`, `reuseHoles`, `fill`, and by `dup` and
-   `drop` of complete cells; a state with no hole erases to an `Rc.Valid` state
-   (with the relaxed ordering), so the refinement and no-dangling results apply
-   after the last fill.
-2. A building cell has count 1 and lies on exactly one builder chain.
-3. With the marker: an abort drop of a building cell frees each filled child
-   exactly once, reads no hole, and never releases the stale field of a reused
-   cell again (the `no_double_release` of `Heap/Safety.lean`, extended).
-4. Soundness of `total`: a function in it performs no `abortOp` in any run, its
-   own recursive calls included; in the case where nothing aborts, under the
-   closed-world assumption that every unknown callee is a function of the
-   program.
-5. Without the marker, from 4: in a run of a function in `total`, every hole is
-   filled before any drop reaches its cell, so no `garbage` is read.
-6. Examples: a list built in order, a tree built node first, a list rebuilt in
-   place, and an abort part way with and without the marker (rejected without).
-
-Out of scope for this target: the checked mode's static sentinel (a later step:
-`marker` as a static cell), frames, and the generated LLVM.

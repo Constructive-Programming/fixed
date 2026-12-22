@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Repeats runs of the Lean runtime model against the C runtime: a checked build as the test suite
+# uses, a plain one as `fixed ship` uses, and one cell per `malloc` under AddressSanitizer. Then
+# against the device runtime, compiled for the host: its one device instruction, which ends the wave
+# on an error, becomes a trap.
+# CC names the C compiler (clang by default, as the compiler uses), CXX the C++ one.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.elan/bin:$PATH"
+runtime=$PWD/../compiler/src/main/resources/runtime
+out=$PWD/.lake/build/conformance
+mkdir -p "$out"
+lake build conformance
+.lake/build/bin/conformance > "$out/runs.txt"
+
+replay() {
+  local name=$1; shift
+  "${CC:-clang}" -std=c11 -O2 -Wall -Wextra -DRUNTIME='"fixed_rt.c"' -I"$runtime" -DFX_STATS "$@" \
+    conformance/replay.c -lm -o "$out/$name"
+  echo -n "$name: "
+  "$out/$name" < "$out/runs.txt"
+}
+replay checked -DFX_CHECK_FREE -DFX_CHECK_EXCL -DFX_CHECK_FRAME
+replay plain
+replay sanitized -DFX_MALLOC -DFX_CHECK_FREE -DFX_CHECK_EXCL -fsanitize=address,undefined -fno-sanitize-recover=all
+
+mkdir -p "$out/gpu"
+sed 's/asm volatile("s_waitcnt.*;/__builtin_trap();/' "$runtime/fixed_rt_gpu.cpp" > "$out/gpu/fixed_rt_gpu.cpp"
+"${CXX:-clang++}" -x c++ -std=c++17 -O2 -w -DREPLAY_GPU -DRUNTIME='"fixed_rt_gpu.cpp"' -I"$out/gpu" -I"$runtime" \
+  conformance/replay.c -o "$out/device"
+echo -n "device: "
+"$out/device" < "$out/runs.txt"

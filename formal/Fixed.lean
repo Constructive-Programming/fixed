@@ -10,5 +10,6 @@ import Fixed.Memory.Resource.Examples
 import Fixed.Memory.Resource.LoweringExamples
 import Fixed.Memory.Resource.ErasureExamples
 import Fixed.Memory.Resource.ProgressExamples
+import Fixed.Memory.Runtime.Examples
 import Fixed.Integration.CompilerExport
 import Fixed.Audit

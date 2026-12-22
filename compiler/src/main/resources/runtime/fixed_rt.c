@@ -189,6 +189,18 @@ static inline void check_filled(const fx_header *h) {
     (void)h;
 }
 
+static bool aborting; /* below, with the rest of a pending failure */
+
+/* Stop where a cell is made while a failure is pending (checked builds). A call that may abort is
+   tested right after it, and a cleanup sets the failure aside first, so no code that builds runs
+   then. The holes without a marker depend on it (spec/memory_management.md Rule MM7.1): a function
+   proved unable to abort is unable to only where it is entered with none pending. */
+static inline void check_not_aborting(void) {
+#ifdef FX_CHECK_FREE
+    if (aborting) fx_die("internal error: a cell made while a failure is pending", 103);
+#endif
+}
+
 /* Bump through a new chunk from now on. */
 static void heap_chunk_new(void) {
     char *c = malloc(CHUNK_BYTES);
@@ -230,6 +242,7 @@ static void block_free(fx_header *h) {
 }
 
 void *fx_alloc(uint32_t tag, uint32_t refs, int64_t payload) {
+    check_not_aborting();
     size_t words = (sizeof(fx_header) + (size_t)payload + 7) / 8;
     if (words < MIN_WORDS) words = MIN_WORDS;
     fx_header *h = words <= LIST_WORDS ? free_list[words] : NULL;
@@ -380,6 +393,7 @@ void *fx_reuse(fx_header *h) {
 /* A cell for a constructor: the reuse token if there is one, else a fresh allocation. */
 void *fx_alloc_at(void *token, uint32_t tag, uint32_t refs, int64_t payload) {
     if (!token) return fx_alloc(tag, refs, payload);
+    check_not_aborting();
     fx_header *h = token;
     h->rc = 1;
     h->tag = (uint16_t)tag; /* the block keeps its size */
@@ -579,6 +593,7 @@ static __attribute__((noinline, cold)) void frame_next(size_t n) {
 /* A cell of `n` bytes, rounded up to 8, on the data stack, after the check word of a checked build,
    which holds `check` minus the size taken. */
 static char *frame_bump(size_t n, int64_t check) {
+    check_not_aborting();
     n = (n + 7) & ~(size_t)7;
     size_t taken = CHECK_WORD + n;
     if ((size_t)(frame_limit - fx_frame_top) < taken) frame_next(taken);
@@ -851,7 +866,6 @@ struct fx_failure {
     fx_failures suppressed; /* later failures attached to this one, in occurrence order (flat) */
 };
 
-static bool aborting;
 static int64_t abort_effect;
 static void *abort_payload;
 static const fx_witness *abort_w;

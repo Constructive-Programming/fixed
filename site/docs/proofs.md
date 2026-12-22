@@ -20,14 +20,26 @@ library, that proves properties of small models of Fixed.
   that memory keeps it valid, scales captures by the closure's use and
   erases unused pure arguments.
 
+- **The runtime heap.** A model of the compiler's C runtime, function by
+  function: moved fields, static and frame cells, fields filled after their
+  cell is built, cells rebuilt in place. Whatever a program does within the
+  ownership rules, no freed cell is touched, every count is exact, no cycle
+  arises, and nothing is left once the program owns nothing. A builder that
+  fails part-way frees what it built. During cleanup every release is
+  attempted once and no failure is lost.
+
+The last model is also tested against the runtime itself: about 148 000 of
+its programs run on the C code, and on the GPU runtime compiled for the host,
+and every cell is compared after every call.
+
 ## What is not proved
 
-These are proofs about the models, not about the compiler or its runtime.
-The models assume exact counts on every cell, children built before their
-parents, and a cell for every value of a data type or closure. They do not
-cover holes, in-place reuse, immediates, values never built, witnesses,
-aborts and handlers, or the checked modes, and nothing links them to the
-compiler's lowering, the emitted LLVM or the C runtime.
+These are proofs about the models, not about the compiler. Nothing proves
+that the compiler emits only programs that keep the ownership rules; the test
+suite's checked builds test that. The machine that runs the small core still
+uses an older, simpler heap: counts on every cell, children built before
+their parents, and a cell for every closure. Immediates, values never built,
+witnesses and resuming handlers are in no model.
 [`formal/Memory.md`](https://github.com/Constructive-Programming/fixed/blob/main/formal/Memory.md)
 lists each gap with its rule of the specification.
 
@@ -42,5 +54,6 @@ lake build
 ```
 
 The build checks the proofs, the examples, and an audit of the axioms the
-main theorems use; an admitted proof or a new axiom fails it. CI runs the
-same build.
+main theorems use; an admitted proof or a new axiom fails it.
+`formal/conformance/run.sh` runs the model's programs on the runtime; it needs
+clang. CI runs both.
