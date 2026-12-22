@@ -23,7 +23,8 @@ inductive Op where
   | drop (p : Addr)
   | dropMoved (p : Addr) (mask : Nat) | reuse (p : Addr) (mask : Nat) | reuseExcl (p : Addr) (mask : Nat)
   | allocAt (p : Addr) (ss : List Slot)
-  /-- Fill slot `i` of the last cell of `path`, which the builder holds from its first. -/
+  /-- Fill slot `i` of the last cell of `path`, which the builder holds from its first: heap cells,
+      or frame cells. -/
   | fill (head : Addr) (path : List Addr) (i : Nat) (v : Addr)
   | enter | leave
   deriving DecidableEq, Repr
@@ -40,14 +41,31 @@ def fields (st : State) (k : Kind) (ss : List Slot) : Bool :=
 
 def unique (h : Heap) (p : Addr) : Bool := (h.cells p).any fun c => c.count == .counted 1
 
-/-- The cells of `path` hang from `p`, each held by the one before it only. -/
-def hangs (h : Heap) : Addr → List Addr → Bool
-  | p, [] => unique h p
-  | p, q :: path => unique h p && (targets (slotsOf h p)).contains q && hangs h q path
+def kindOf (h : Heap) (p : Addr) : Kind := ((h.cells p).map (·.count.kind)).getD .static
+
+def onFrame (h : Heap) (p : Addr) : Bool :=
+  match kindOf h p with
+  | .frame _ => true
+  | _ => false
+
+/-- The cells of `path` hang from `p`, each a field of the one before it and all of them `own`. -/
+def hangs (own : Addr → Bool) (h : Heap) : Addr → List Addr → Bool
+  | p, [] => own p
+  | p, q :: path => own p && (targets (slotsOf h p)).contains q && hangs own h q path
+
+/-- Whether `v` reaches `p` in fewer than `fuel` steps; true where the fuel does not tell. -/
+def reaches (h : Heap) (p : Addr) : Nat → Addr → Bool
+  | 0, _ => true
+  | fuel + 1, v => v == p || (targets (slotsOf h v)).any (reaches h p fuel)
 
 def movable (h : Heap) (p : Addr) (mask : Nat) : Bool :=
   (split mask (slotsOf h p)).1.all fun s => s.target.isSome
 
+/-- What a fill owes, whatever the class of the cell: the slot is a hole, and the value is owned and
+    of a class the cell may point to (Rule MM4.1), so in a frame cell a static cell or a cell of the
+    same frame or an outer one, and a reset still owes no drop. The value was built without the cell:
+    in the heap the counts say so, each cell on the way to it being held once; a frame cell has no
+    count, so there it is asked for. -/
 def legal (st : State) : Op → Bool
   | .alloc ss => fields st .heap ss
   | .static ss => fields st .static ss
@@ -60,8 +78,11 @@ def legal (st : State) : Op → Bool
     fields ⟨st.heap, st.roots.erase p, st.scope⟩ .heap ss && st.roots.contains p && unique st.heap p &&
       slotsOf st.heap p == emptied (slotsOf st.heap p) && (slotsOf st.heap p).length == ss.length
   | .fill head path i v =>
-    (st.roots.erase v).contains head && hangs st.heap head path &&
-      (slotsOf st.heap (path.getLastD head))[i]? == some .hole && fields st .heap [.ref v]
+    let p := path.getLastD head
+    (st.roots.erase v).contains head && (slotsOf st.heap p)[i]? == some .hole &&
+      fields st (kindOf st.heap p) [.ref v] &&
+      (hangs (unique st.heap) st.heap head path ||
+        (hangs (onFrame st.heap) st.heap head path && !reaches st.heap p (st.heap.next + 1) v))
   | .enter => true
   | .leave => decide (0 < st.scope) && st.roots.all fun p => !inScope st.scope (st.heap.cells p)
 
@@ -167,7 +188,7 @@ theorem movable_ok (hm : movable h p mask = true) : Moved (slotsOf h p) mask := 
   have := List.all_eq_true.mp hm s hs
   cases s <;> simp [Slot.target] at this ⊢
 
-theorem hangs_ok : ∀ (path : List Addr) {head p}, Chain h rs head p → hangs h p path = true →
+theorem hangs_ok : ∀ (path : List Addr) {head p}, Chain h rs head p → hangs (unique h) h p path = true →
     Chain h rs head (path.getLastD p)
   | [], _, _, c, _ => c
   | q :: path, head, p, c, hl => by
@@ -178,6 +199,40 @@ theorem hangs_ok : ∀ (path : List Addr) {head p}, Chain h rs head p → hangs 
       · exact hl.2.1.1
     have := hangs_ok path (.next c (unique_ok hl.1.1) hl.1.2 (unique_ok hq)) hl.2
     cases path <;> simpa [List.getLastD, List.getLast?_cons_cons] using this
+
+theorem hangs_last {own : Addr → Bool} : ∀ (path : List Addr) {p}, hangs own h p path = true →
+    own (path.getLastD p) = true
+  | [], _, hl => hl
+  | q :: path, p, hl => by
+    simp only [hangs, Bool.and_eq_true] at hl
+    have := hangs_last path hl.2
+    cases path <;> simpa [List.getLastD, List.getLast?_cons_cons] using this
+
+theorem onFrame_ok (ho : onFrame h p = true) : ∃ s, h.cells p = some ⟨.frame s, slotsOf h p⟩ := by
+  cases hp : h.cells p with
+  | none => simp [onFrame, kindOf, hp] at ho
+  | some c =>
+    obtain ⟨k, ss⟩ := c
+    cases k with
+    | frame s => exact ⟨s, by simp [slotsOf, hp]⟩
+    | _ => simp [onFrame, kindOf, hp, Count.kind] at ho
+
+/-- Whatever `v` reaches does not reach `p` either, so it is not `p`. -/
+theorem reaches_ok {v fuel} (hr : reaches h p fuel v = false) : ¬ Held h [v] p := by
+  have down : ∀ {q}, Held h [v] q → ∃ fuel, reaches h p fuel q = false := by
+    intro q hq
+    induction hq with
+    | root he => simp at he; subst he; exact ⟨_, hr⟩
+    | @field q r c _ hc hm ih =>
+      obtain ⟨n, hn⟩ := ih
+      cases n with
+      | zero => simp [reaches] at hn
+      | succ n =>
+        simp only [reaches, Bool.or_eq_false_iff, List.any_eq_false] at hn
+        exact ⟨n, by simpa using hn.2 r (by simpa [slotsOf, hc] using hm)⟩
+  intro hp
+  obtain ⟨n, hn⟩ := down hp
+  cases n <;> simp [reaches] at hn
 
 theorem live_slots (v : Valid h rs) (hp : p ∈ rs) : ∃ k, h.cells p = some ⟨k, slotsOf h p⟩ := by
   obtain ⟨⟨k, ss⟩, hc⟩ := v.live p hp
@@ -243,22 +298,28 @@ theorem step_ok (g : Good st) (op : Op) (hl : legal st op = true) :
     split at hr <;> cases hr
     exact put_written w nj
   | fill head path i x =>
-    simp only [legal, Bool.and_eq_true, beq_iff_eq] at hl
-    obtain ⟨⟨⟨hh, hp⟩, hs⟩, hf⟩ := hl
+    simp only [legal, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true'] at hl
+    obtain ⟨⟨⟨hh, hs⟩, hf⟩, hp⟩ := hl
     obtain ⟨_, fits, cnt⟩ := fields_ok hf
     have hx : x ∈ st.roots := List.count_pos_iff.mp (by
       have := cnt x; simp [targets, Slot.target] at this; omega)
     have v0 := erase_valid v hx
-    have hu : unique st.heap head = true := by
-      cases path <;> simp only [hangs, Bool.and_eq_true] at hp
-      · exact hp
-      · exact hp.1.1
-    have chain := hangs_ok path (.head (by simpa using hh) (unique_ok hu)) hp
-    obtain ⟨ss, hc⟩ := chain.one
-    have hs' : slotsOf st.heap (path.getLastD head) = ss := by rw [slotsOf, hc]; rfl
-    rw [hs'] at hs
-    obtain ⟨h1, hr, v1⟩ := fill_ok v0 hc (.inl hs) (fits x (by simp [targets, Slot.target]))
-    refine ⟨⟨h1, _, _⟩, by simp only [step, hr]; rfl, v1, ?_, fill_acyclic v0 a chain hr⟩
+    obtain ⟨k, hc, hk, free⟩ : ∃ k, st.heap.cells (path.getLastD head) =
+        some ⟨k, slotsOf st.heap (path.getLastD head)⟩ ∧ k ≠ .static ∧
+          ¬ Held st.heap [x] (path.getLastD head) := by
+      rcases hp with hp | ⟨hp, hr⟩
+      · have hu : unique st.heap head = true := by
+          cases path <;> simp only [hangs, Bool.and_eq_true] at hp
+          · exact hp
+          · exact hp.1.1
+        have chain := hangs_ok path (.head (by simpa using hh) (unique_ok hu)) hp
+        exact ⟨_, unique_ok (hangs_last path hp), by simp, chain.unreached v0⟩
+      · obtain ⟨s, hc⟩ := onFrame_ok (hangs_last path hp)
+        exact ⟨_, hc, by simp, reaches_ok hr⟩
+    have hkind : kindOf st.heap (path.getLastD head) = k.kind := by rw [kindOf, hc]; rfl
+    obtain ⟨h1, hr, v1⟩ := fill_ok v0 hc hk (.inl hs)
+      (hkind ▸ fits x (by simp [targets, Slot.target]))
+    refine ⟨⟨h1, _, _⟩, by simp only [step, hr]; rfl, v1, ?_, fill_acyclic a hc free hr⟩
     simp only [fill, hc] at hr
     split at hr <;> cases hr
     refine put_written w fun hm => ?_

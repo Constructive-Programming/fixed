@@ -24,8 +24,10 @@ library, that proves properties of small models of Fixed.
   function: moved fields, static and frame cells, fields filled after their
   cell is built, cells rebuilt in place. Whatever a program does within the
   ownership rules, no freed cell is touched, every count is exact, no cycle
-  arises, and nothing is left once the program owns nothing. A builder that
-  fails part-way frees what it built. During cleanup every release is
+  arises, and nothing is left once the program owns nothing. A frame cell's
+  late field takes only what the cell could have held from the start, so a
+  reset owes no release; the compiler does not build such frame cells yet. A
+  builder that fails part-way frees what it built. During cleanup every release is
   attempted once and no failure is lost.
 
 The last model is also tested against the runtime itself: about 148 000 of

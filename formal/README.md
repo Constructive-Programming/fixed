@@ -108,12 +108,16 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
 
 - `step_ok`, `exec_good` (`Machine.lean`): a program whose calls are `legal` (it owns
   what it gives away, reuses without a test only what it holds alone, fills a hole
-  only in a cell it is building) never makes the runtime touch a freed cell. Every
+  only in a cell it is building, with a value that cell may point to) never makes the runtime touch a freed cell. Every
   count equals the number of owning references, and no cycle arises.
 - `exec_no_leak`: once such a program owns nothing, no counted cell is left.
 - `exclusive_iff` (`Cells.lean`): a count of 1 is exclusive ownership (Q4.1.b, PR6.3).
 - `reset_ok`: resetting a frame owes no drop, given what a frame cell may hold as
-  built (Rule MM4.2).
+  built (Rule MM4.2). With `fill_ok` this covers frame cells with holes (Rule MM7.1):
+  a hole takes what a field may hold, a static cell or a cell of the same frame or an
+  outer one, so a reset owes nothing, with holes still open too. `reaches_ok`: such a
+  fill ties no cycle where the value does not reach the cell, which `legal` asks for
+  because a frame cell has no count to show it. The compiler makes no such cell yet.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.
@@ -124,7 +128,8 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   during cleanup every owned value's release is attempted once, in reverse order; no
   failure is lost or repeated; the first one stays primary.
 - `Examples.lean`: a list built in order, a tree node first, a list rebuilt in place
-  and the same list held twice, an abort part-way with and without the marker.
+  and the same list held twice, an abort part-way with and without the marker; a list
+  and a tree on a frame, and the heap cell that would leak if a frame's hole took it.
 
 **Replay.** These are theorems about the model. What ties the model to the C code is
 a test, not a proof: `conformance/run.sh` has `Conformance.lean` print about 148 000
@@ -163,7 +168,8 @@ It reports where
   other code, or filled into itself;
 - a cell is made or a function called while an abort may be pending, or a reference is
   returned then;
-- a frame cell is given a counted reference.
+- a frame cell is given a counted reference, or has a hole: Rule MM7.1 allows some of
+  these, but the compiler places none, so one would be a fault.
 
 What it assumes of a function (which parameters are always static or frame cells,
 whether it may leave an abort pending) it first takes for granted and withdraws where a

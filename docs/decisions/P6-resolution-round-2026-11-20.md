@@ -3161,3 +3161,14 @@ What I chose in building it:
 
 - At the block's own indent, a line that starts with `-` stays a statement, so that `-g` can end a block. If its value is dropped, `W070` says how to continue the line above.
 - The warning does not depend on effects: `next()` called only for its effect is reported too if it returns a value. `let _ = next()` says that the value is not wanted.
+
+## 2026-12-22: a frame cell may have a hole (decided)
+
+Rule MM7.1 said that a cell with a hole is never a frame cell, because its hole may be filled with a heap reference, which a frame's reset would owe a drop. The same rule has constructors in tail position fill a hole of the destination, and the destination may be the caller's frame. The owner, on the ban: "Why that makes no sense".
+
+- The reason given holds for any field, not for holes: a field given at construction is checked for its class (Rule MM4.1), and a fill can be checked the same way.
+- The rule now: a cell with a hole may be a frame cell where what fills it is static or in the same frame or an outer one. Anything else falls under Rule MM4.2, as for any field.
+- First in the Lean model (`formal/Fixed/Memory/Runtime/`): a reset owes no drop, with holes filled or open. The C runtime and the device runtime already fill such a hole rightly; the replay covers it.
+- Not built. The compiler places every cell with a hole on the heap, and the checker of counted code reports a frame cell with one.
+
+Measured on the 19 programs of `bench/runtime` with a throwaway build, default mode, strings not counted: the hidden destination parameter (F1) removes none of the 11.06 million heap cells while the ban stands, and 21 % without it (`bintrees`, `scratch_tree`, `generic_sum`). Whether to build it is open: the trees took about the same time, and `generic_sum` took a third longer, for a reason not found.

@@ -62,4 +62,35 @@ example : outcome [.static [], .enter, .frame [.ref 0], .drop 1, .leave] = some
     ([(0, ⟨.static, []⟩)], []) := by decide
 example : outcome [.alloc [], .enter, .frame [.ref 0]] = none := by decide
 
+/-- `list` on a frame: the holes are filled with cells of the same frame and the static empty list. -/
+def frameList : List Op :=
+  [.static [], .enter, .frame [.word, .hole], .frame [.word, .hole], .fill 1 [] 1 2, .fill 1 [2] 1 0]
+
+example : outcome frameList = some
+    ([(0, ⟨.static, []⟩), (1, ⟨.frame 1, [.word, .ref 2]⟩), (2, ⟨.frame 1, [.word, .ref 0]⟩)], [1]) := by
+  decide
+
+/- The reset takes the list back whole, and part-way, a hole still open, as an abort leaves it. -/
+example : outcome (frameList ++ [.drop 1, .leave]) = some ([(0, ⟨.static, []⟩)], []) := by decide
+example : outcome (frameList.take 4 ++ [.drop 1, .drop 2, .leave]) = some ([(0, ⟨.static, []⟩)], [0]) := by
+  decide
+
+/- A tree node before its children, on a frame. -/
+example : outcome [.enter, .frame [.hole, .word, .hole], .frame [.word], .fill 0 [] 0 1, .frame [.word],
+    .fill 0 [] 2 2, .drop 0, .leave] = some ([], []) := by decide
+
+/- A hole of a frame cell takes a cell of an outer frame, not of an inner one, nor a heap cell. -/
+example : outcome [.enter, .frame [], .enter, .frame [.hole], .fill 1 [] 0 0, .drop 1, .leave, .leave] =
+    some ([], []) := by decide
+example : outcome [.enter, .frame [.hole], .enter, .frame [], .fill 0 [] 0 1] = none := by decide
+example : outcome [.alloc [], .enter, .frame [.hole], .fill 1 [] 0 0] = none := by decide
+
+/- Why not: the runtime would fill it, and the reset would leave a heap cell nobody owns. -/
+example : (((fill (alloc (alloc .empty (.counted 1) []) (.frame 1) [.hole]) 1 0 0).map (reset · 1)).bind
+    (·.cells 0)) = some ⟨.counted 1, []⟩ := by decide
+
+/- Nor a value that reaches the cell itself: the runtime reads no count that would tell. -/
+example : outcome [.enter, .frame [.hole], .dup 0, .fill 0 [] 0 0] = none := by decide
+example : outcome [.enter, .frame [.hole], .dup 0, .frame [.ref 0], .fill 0 [] 0 1] = none := by decide
+
 end Fixed.Memory.Runtime.Examples

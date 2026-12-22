@@ -126,10 +126,10 @@ theorem alloc_acyclic (e : Exact h rs) (a : Acyclic h) (fits : Fits h k.kind ss)
     | field _ hc hm => exact noEdge _ _ hc hm
   exact ⟨rank, hr⟩
 
-/-- `fx_fill` ties no cycle: the cell is under construction, so the value does not reach it. -/
-theorem fill_acyclic (val : Valid h (v :: rs)) (a : Acyclic h) (c : Chain h rs head p)
+/-- `fx_fill` ties no cycle where the value does not reach the cell. For a heap cell under
+    construction that follows from the counts (`Chain.unreached`). -/
+theorem fill_acyclic (a : Acyclic h) (hp : h.cells p = some ⟨k, ss⟩) (free : ¬ Held h [v] p)
     (hf : fill h p i v = some h') : Acyclic h' := by
-  obtain ⟨ss, hp⟩ := c.one
   simp only [fill, hp] at hf
   split at hf
   · cases hf
@@ -137,7 +137,7 @@ theorem fill_acyclic (val : Valid h (v :: rs)) (a : Acyclic h) (c : Chain h rs h
     have old : Acyclic h := ⟨rank, hr⟩
     refine old.put fun q hq hx => ?_
     by_cases e : q = v
-    · subst e; exact c.unreached val hx
+    · subst e; exact free hx
     · have hm : q ∈ targets ss := by
         obtain ⟨s, hs, ht⟩ := List.mem_filterMap.mp hq
         rcases List.mem_or_eq_of_mem_set hs with hs | rfl

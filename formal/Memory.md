@@ -62,6 +62,8 @@ keeps them.
 hidden destination parameter (Rule MM7.1; a clone of the callee builds in the caller's
 frame instead); frame cells that hold heap references, borrowed or on a drop list
 (Rule MM4.2; `Heap/` proves drop lists for tickets); counted regions (Rule MM5.4).
+One thing is modelled ahead of the compiler: frame cells with holes (Rule MM7.1), which
+`Runtime/` allows and the compiler does not make yet.
 
 **Checked, not proved.** Which `dup`, `drop` and reuse the compiler emits
 (`backend/Rc.scala`): `Runtime/` states what a legal sequence is, and `Counting/` checks
@@ -81,10 +83,9 @@ that resume (§14).
 
 **Frame reservation is not a hole.** `Frames.lean` lets a field point to a cell
 that is reserved but not yet initialised, and `init` writes the whole cell once.
-This resembles a hole and is not one: a cell with a hole is never a frame cell
-(Rule MM7.1, "Frames"), a hole is one field of a heap cell filled with a counted
-reference, and the frame machine has neither counts nor an abort path. Holes are in
-`Runtime/Holes.lean`.
+This resembles a hole and is not one: a hole is one field of a cell, filled after the
+others, and the frame machine has neither counts nor an abort path. Holes, of heap
+cells and of frame cells (Rule MM7.1, "Frames"), are in `Runtime/`.
 
 ## Machine and checker
 

@@ -79,19 +79,19 @@ theorem alloc_ok (val : Valid h (targets ss ++ rs)) (hk : k = .counted 1 ∨ k.k
       · exact absurd rfl hk
     · exact val.positive p ss' hp
 
-/-- Replacing one cell that has count `n` with another of the same count, in place. -/
-theorem put_ok (val : Valid h rs) (hp : h.cells p = some ⟨.counted (n + 1), ss⟩)
+/-- Replacing the fields of one cell, in place. -/
+theorem put_ok (val : Valid h rs) (hp : h.cells p = some ⟨k, ss⟩)
     (bal : ∀ q, rs'.count q + (targets ss').count q = rs.count q + (targets ss).count q)
-    (live : ∀ q ∈ rs', ∃ c, h.cells q = some c) (fits : Fits h .heap ss') :
-    Valid (h.put p (some ⟨.counted (n + 1), ss'⟩)) rs' := by
+    (live : ∀ q ∈ rs', ∃ c, h.cells q = some c) (fits : Fits h k.kind ss') :
+    Valid (h.put p (some ⟨k, ss'⟩)) rs' := by
   have lt := val.fresh p _ hp
-  have refs : ∀ q, references (h.put p (some ⟨.counted (n + 1), ss'⟩)) rs' q = references h rs q := by
+  have refs : ∀ q, references (h.put p (some ⟨k, ss'⟩)) rs' q = references h rs q := by
     intro q
-    have := edges_put (c := some ⟨.counted (n + 1), ss'⟩) (q := q) lt
+    have := edges_put (c := some ⟨k, ss'⟩) (q := q) lt
     simp only [hp, out, Option.elim_some] at this
     have := bal q
     simp only [references]; omega
-  have old : ∀ q d, h.cells q = some d → ∃ d', (h.put p (some ⟨.counted (n + 1), ss'⟩)).cells q = some d' ∧
+  have old : ∀ q d, h.cells q = some d → ∃ d', (h.put p (some ⟨k, ss'⟩)).cells q = some d' ∧
       d'.count.kind = d.count.kind := by
     intro q d hq
     by_cases e : q = p
@@ -117,7 +117,7 @@ theorem put_ok (val : Valid h rs) (hp : h.cells p = some ⟨.counted (n + 1), ss
     obtain ⟨d', hd', hk⟩ := old r d hd
     exact ⟨d', hd', hk ▸ hm⟩
   · by_cases e : q = p
-    · subst e; rw [put_same] at hq; cases hq
+    · subst e; rw [put_same] at hq; cases hq; exact val.positive q ss hp
     · rw [put_other e] at hq; exact val.positive q s hq
 
 theorem emptied_targets : targets (emptied ss) = [] := by
@@ -190,7 +190,7 @@ theorem reclaim_ok (val : Valid h (p :: rs)) (j : JunkHeld h kept) (sub : ∀ p 
   simp only [references, List.count_cons_self] at one
   let h1 := h.put p (some ⟨.counted 1, emptied ss⟩)
   have v1 : Valid h1 (targets (split mask ss).2 ++ (p :: (targets (split mask ss).1 ++ rs))) := by
-    refine put_ok (n := 0) val hp (fun q => ?_) (fun q hq => ?_) (fun q hq => by simp [emptied_targets] at hq)
+    refine put_ok (k := .counted 1) val hp (fun q => ?_) (fun q hq => ?_) (fun q hq => by simp [emptied_targets] at hq)
     · have := split_count (q := q) mask ss
       simp only [emptied_targets, List.count_append, List.count_cons, List.count_nil]; omega
     · have child : ∀ q, q ∈ targets ss → ∃ c, h.cells q = some c := fun q hq =>
@@ -377,7 +377,7 @@ theorem allocAt_ok (val : Valid h (p :: (targets ss ++ rs))) (t : Token h p ss.l
     (fits : Fits h .heap ss) : ∃ h', allocAt h p ss = some h' ∧ Valid h' (p :: rs) := by
   obtain ⟨old, hp, he, hl⟩ := t
   refine ⟨h.put p (some ⟨.counted 1, ss⟩), by simp only [allocAt, hp]; rw [ite_eq_left ⟨he, hl⟩], ?_⟩
-  refine put_ok (n := 0) val hp (fun q => ?_) (fun q hq => ?_) fits
+  refine put_ok (k := .counted 1) val hp (fun q => ?_) (fun q hq => ?_) fits
   · rw [he, emptied_targets]
     simp only [List.count_cons, List.count_append, List.count_nil]; omega
   · rcases List.mem_cons.mp hq with rfl | hq
@@ -397,25 +397,23 @@ theorem set_targets_count : ∀ (ss : List Slot) (i : Nat), (∃ s, ss[i]? = som
     cases s <;> simp only [targets, List.set_cons_succ, List.filterMap_cons, Slot.target, List.count_cons, ih]
     omega
 
-/-- `fx_fill`: the value's reference moves into the hole. Once: a filled slot is refused. -/
-theorem fill_ok (val : Valid h (v :: rs)) (hp : h.cells p = some ⟨.counted n, ss⟩)
+/-- `fx_fill`: the value's reference moves into the hole, in a heap cell or a frame cell, if the cell
+    may point to it. Once: a filled slot is refused. -/
+theorem fill_ok (val : Valid h (v :: rs)) (hp : h.cells p = some ⟨k, ss⟩) (hk : k ≠ .static)
     (hole : ss[i]? = some .hole ∨ ss[i]? = some .junk)
-    (fits : ∃ d, h.cells v = some d ∧ Kind.heap.mayPoint d.count.kind) :
+    (fits : ∃ d, h.cells v = some d ∧ k.kind.mayPoint d.count.kind) :
     ∃ h', fill h p i v = some h' ∧ Valid h' rs := by
-  match n, hp with
-  | 0, hp => exact absurd hp (val.positive p ss)
-  | n + 1, hp =>
-    have cnt : ∀ q, _ := fun q => set_targets_count (v := v) (q := q) ss i
-      (hole.elim (fun e => ⟨_, e, rfl⟩) fun e => ⟨_, e, rfl⟩)
-    refine ⟨_, by simp only [fill, hp]; rw [ite_eq_left hole], put_ok val hp (fun q => ?_)
-      (fun q hq => val.live q (by simp [hq])) fun q hq => ?_⟩
-    · rw [cnt q]; simp only [List.count_cons, beq_iff_eq]; omega
-    · by_cases e : v = q
-      · subst e; exact fits
-      · have := cnt q
-        rw [ite_eq_right e] at this
-        have : 0 < (targets ss).count q := by have := List.count_pos_iff.mpr hq; omega
-        exact val.points p _ hp q (List.count_pos_iff.mp this)
+  have cnt : ∀ q, _ := fun q => set_targets_count (v := v) (q := q) ss i
+    (hole.elim (fun e => ⟨_, e, rfl⟩) fun e => ⟨_, e, rfl⟩)
+  refine ⟨_, by simp only [fill, hp]; rw [ite_eq_left ⟨hk, hole⟩], put_ok val hp (fun q => ?_)
+    (fun q hq => val.live q (by simp [hq])) fun q hq => ?_⟩
+  · rw [cnt q]; simp only [List.count_cons, beq_iff_eq]; omega
+  · by_cases e : v = q
+    · subst e; exact fits
+    · have := cnt q
+      rw [ite_eq_right e] at this
+      have : 0 < (targets ss).count q := by have := List.count_pos_iff.mpr hq; omega
+      exact val.points p _ hp q (List.count_pos_iff.mp this)
 
 theorem reset_get (hp : (reset h s).cells p = some c) : h.cells p = some c ∧ inScope s (h.cells p) = false := by
   simp only [reset] at hp

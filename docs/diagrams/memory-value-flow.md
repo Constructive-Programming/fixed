@@ -242,7 +242,7 @@ flowchart TB
 
 ## 3. Destination-Passing Style (`Dest(result)`)
 
-Specified (Rule MM7.1): the caller supplies a destination and passes it down as a hidden parameter; a constructor in tail position fills a hole in it (tail modulo constructor), so no intermediate cell is built and nothing is copied back. Decided and not built: the hidden parameter (F1), lists built in order with a hole (F6), and a tree's node allocated before its children by the same mechanism (round of 2026-11-24, item 15). Built today: the `#frame` clone, and lists that the derived `map` and `unfold` build in reverse and then reverse in place.
+Specified (Rule MM7.1): the caller supplies a destination and passes it down as a hidden parameter; a constructor in tail position fills a hole in it (tail modulo constructor), so no intermediate cell is built and nothing is copied back. Decided and not built: the hidden parameter (F1). Built today: the `#frame` clone, and holes in heap cells: lists that the derived `map` and `unfold` build in order (F6), and a tree's node allocated before its children (round of 2026-11-24, item 15). A frame cell may have a hole where what fills it is static or in the same frame or an outer one (Rule MM7.1, "Frames"); not built.
 
 ```mermaid
 sequenceDiagram
@@ -254,7 +254,7 @@ sequenceDiagram
     Note over Caller,Dest: Specified (Rule MM7.1), decided 2026-11-23 (F1): not built
     Caller->>Caller: Reserves the destination in its own region
     Caller->>Callee: Passes the destination as a hidden parameter
-    Note over Callee,Dest: Tail modulo constructor: a cell allocated with its tail open (F6, round of 2026-11-24 item 15): not built
+    Note over Callee,Dest: Tail modulo constructor: a cell allocated with its tail open (F6, round of 2026-11-24 item 15): built for heap cells only
     Callee->>Dest: Writes the constructor's tag and fields in place
     opt Recursive step
         Callee->>Callee: Passes the open slot on as the next destination

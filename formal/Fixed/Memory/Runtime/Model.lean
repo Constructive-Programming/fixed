@@ -154,14 +154,14 @@ def allocAt (h : Heap) (token : Addr) (slots : List Slot) : Option Heap :=
     else none
   | _ => none
 
-/-- `fx_fill`, or the plain store where the marker was left out. -/
+/-- `fx_fill`, or the plain store where the marker was left out: in a heap cell or a frame cell. -/
 def fill (h : Heap) (p : Addr) (i : Nat) (v : Addr) : Option Heap :=
   match h.cells p with
-  | some ⟨.counted n, ss⟩ =>
-    if ss[i]? = some .hole ∨ ss[i]? = some .junk then
-      some (h.put p (some ⟨.counted n, ss.set i (.ref v)⟩))
+  | some ⟨k, ss⟩ =>
+    if k ≠ .static ∧ (ss[i]? = some .hole ∨ ss[i]? = some .junk) then
+      some (h.put p (some ⟨k, ss.set i (.ref v)⟩))
     else none
-  | _ => none
+  | none => none
 
 def inScope (s : Nat) : Option Cell → Bool
   | some ⟨.frame t, _⟩ => s ≤ t

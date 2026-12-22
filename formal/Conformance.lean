@@ -92,7 +92,7 @@ def masks (ss : List Slot) : List Nat :=
 def holes (h : Heap) : Nat → Addr → List (List Addr × Nat)
   | 0, _ => []
   | fuel + 1, p =>
-    if !unique h p then [] else
+    if !(unique h p || onFrame h p) then [] else
     let ss := slotsOf h p
     ((List.range ss.length).filter (ss[·]? == some .hole)).map ([], ·) ++
       (targets ss).eraseDups.flatMap fun q => (holes h fuel q).map fun (path, i) => (q :: path, i)

@@ -1174,7 +1174,10 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   function, with holes, reuse in place, moved fields, static and frame cells, drops on the way out
   of an abort, `Aborts.total` and the failures of cleanup. `formal/conformance/run.sh` repeats its
   runs on `fixed_rt.c` and on `fixed_rt_gpu.cpp` compiled for the host; both agree with it. A change
-  to a heap function of either runtime changes the model too.
+  to a heap function of either runtime changes the model too. It also has frame cells with holes
+  (`spec/memory_management.md` Rule MM7.1, "Frames"), which both runtimes fill rightly and the
+  compiler does not place yet: `Frames.scala` would have to follow fills, and `Counting/Check.lean`
+  to accept them.
 - **Not true of the compiler as built, or not modelled**: the resource-aware run of the core still
   uses the older heap (counts on every cell, children complete before parents, a cell for every
   closure); immediates, values never built and witnesses are in no model. Each gap with its rule:
