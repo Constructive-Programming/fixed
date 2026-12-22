@@ -9,7 +9,7 @@ import java.nio.file.Path
   */
 class EffectInstanceRuntimeSuite extends munit.FunSuite:
 
-  private val dir = Path.of("target", "runtime-tests")
+  private val dir = Path.of("target", "runtime-tests", "EffectInstanceRuntimeSuite")
 
   private val declarations =
     """|declare ptr @fx_alloc(i32, i32, i64)

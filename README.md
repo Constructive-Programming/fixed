@@ -365,7 +365,7 @@ sbt fix     # apply scalafix rewrites and scalafmt formatting
 
 `sbt check` runs as a **pre-commit hook** (`.githooks/pre-commit`; loading the sbt build sets
 `git config core.hooksPath .githooks` automatically). **CI** (`.github/workflows/ci.yml`, on
-pushes to `main` and on pull requests) runs `sbt check test`. The tests take about five minutes,
+pushes to `main` and on pull requests) runs `sbt check test`. The tests take three to five minutes,
 so the hook leaves them to CI: run `sbt test` before you push.
 
 ### Commit messages

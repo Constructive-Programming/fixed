@@ -1,6 +1,6 @@
 # Phase 6: report
 
-Run the whole suite once (`sbt test`, about five minutes; CI runs `sbt check test`). Then:
+Run the whole suite once (`sbt test`, three to five minutes; CI runs `sbt check test`). Then:
 
 | Metric | Before | After |
 |---|---:|---:|

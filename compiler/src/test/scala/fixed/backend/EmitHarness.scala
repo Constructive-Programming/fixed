@@ -12,7 +12,8 @@ import scala.concurrent.{Await, Future}
 trait EmitHarness:
   this: munit.FunSuite =>
 
-  protected val dir = Path.of("target", "emit-tests")
+  /** One directory for each suite: suites run side by side, and some use the same program names. */
+  protected val dir = Path.of("target", "emit-tests", getClass.getSimpleName)
 
   /** The build modes every program runs in (Rule CM5.7). */
   protected val modes = List(Mode.Default, Mode.NoSpecialise)

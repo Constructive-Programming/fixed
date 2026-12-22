@@ -21,6 +21,9 @@ Announce: "Using improve-test-leverage (phase: <phase>)."
 - **Several builds of one program go through `EmitHarness.runs`**: builds with the same IR and flags are one
   executable, the others are built side by side, and a mode is analysed once for its test and plain build. A
   loop that calls `run` for each mode has none of this.
+- **Suites run side by side** in one JVM (`Test / testForkedParallel`), the tests of a suite in turn. So a suite
+  shares no file, directory or global state with another: `EmitHarness.dir` is the suite's own. One long suite
+  sets the least time of a run; a new group of slow tests is better as a suite of its own.
 - A test that ships a program costs seconds, one on the typer or the LLVM text costs milliseconds.
 
 ## The ladder

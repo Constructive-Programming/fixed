@@ -115,13 +115,15 @@ lazy val compiler = (project in file("compiler"))
       ("io.github.uuverifiers" %% "princess" % "2026-05-20").cross(CrossVersion.for3Use2_13),
       "org.scalameta" %% "munit" % "1.3.7" % Test
     ),
-    Test / parallelExecution := false,
     // Suite tests parse the full `examples/` corpus inside hot loops
     // (CorruptionResilienceSuite × 200 iterations). Fork with a
     // generous heap and pin baseDirectory to the repo root so the
     // example files resolve.
     Test / fork := true,
-    Test / javaOptions += "-Xmx2g",
+    // The suites run side by side in the one JVM, a thread for each processor it sees. Eight at most: each suite
+    // that ships programs starts several `clang`s, and tests have time limits.
+    Test / testForkedParallel := true,
+    Test / javaOptions ++= Seq("-Xmx4g", s"-XX:ActiveProcessorCount=${sys.runtime.availableProcessors.min(8)}"),
     Test / baseDirectory := (ThisBuild / baseDirectory).value,
     // `Main` calls sys.exit, so run it in a forked JVM rooted at the repo (example paths resolve).
     run / fork := true,

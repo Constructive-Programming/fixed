@@ -8,7 +8,7 @@ import java.nio.file.Path
   */
 class RuntimeSuite extends munit.FunSuite:
 
-  private val dir = Path.of("target", "runtime-tests")
+  private val dir = Path.of("target", "runtime-tests", "RuntimeSuite")
 
   /** `fx_u_main` running `body`. */
   private def program(body: String) =

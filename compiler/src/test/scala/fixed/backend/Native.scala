@@ -1,7 +1,6 @@
 package fixed.backend
 
 import java.nio.file.{Files, Path}
-import java.util.concurrent.atomic.AtomicReference
 
 import fixed.util.SourceFile
 import fixed.{CompilationUnit, Compiler}
@@ -9,8 +8,9 @@ import fixed.{CompilationUnit, Compiler}
 /** Compiling a test program, running it shipped with the runtime's counters on, reading its IR. */
 object Native:
 
-  /** The last unit [[compiled]], by name and source: a test builds one program in several modes, one after the other. */
-  private val last = AtomicReference(Option.empty[((String, String), CompilationUnit)])
+  /** The last unit [[compiled]] on this thread, by name and source: a test builds one program in several modes, one after
+    * the other, beside the tests of other suites. */
+  private val last = ThreadLocal.withInitial(() => Option.empty[((String, String), CompilationUnit)])
 
   /** `source` compiled as the file `name`; any error fails the test. With the variable `FIXED_SOURCES` set, the
     * source is kept in that directory, for [[CountedCore]] to compile. */
