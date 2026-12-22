@@ -160,15 +160,15 @@ Five programs over the packed array of numbers, each with a C version
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on
 a loaded machine (2026-12-22,
-[`docs/baselines/imaging-2026-12-22-grid.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-grid.md)):
+[`docs/baselines/imaging-2026-12-22-s11.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s11.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `phantom_fbp` | 0.98 | 1.03 | 1.08 |
-| `lodopab_fbp` | 1.04 | 1.12 | 0.92 |
-| `beer_lambert` | 1.15 | 1.14 | 1.01 |
-| `filter_chain` | 0.99 | 1.06 | 1.02 |
-| `filter_grid` | 1.03 | 1.07 | 1.01 |
+| `phantom_fbp` | 0.98 | 1.03 | 1.00 |
+| `lodopab_fbp` | 1.02 | 1.12 | 0.98 |
+| `beer_lambert` | 1.01 | 0.99 | 1.00 |
+| `filter_chain` | 0.97 | 1.07 | 1.00 |
+| `filter_grid` | 1.01 | 1.10 | 0.99 |
 
 The compiler removes the bounds test of an array read where it proves
 the index in range, also from what a caller knows. Before it did
@@ -193,6 +193,11 @@ to 1.00.
 prelude's `Grid.tabulate` tests its width once and not for each cell, and
 the compiler knows that a position `tabulate` passes is below 2^63, the
 limit of an array's size.
+
+`beer_lambert` took 1.09 to 1.15 times the cycles of C. Its little-endian
+reads are now proved in range as other reads are, `Console.readAll` reads
+into the array it returns, and a new array is not zeroed before
+`tabulate` fills it.
 
 ## Front-end suite
 
