@@ -110,7 +110,7 @@ extension (rhs: Rhs)
   * of `spec/effects.md` Rule E3.6.b (`overflow`, `zero`), aborting at position `at`, or, empty, at
   * its last argument's (a table entry's position, [[Tables.at]]). `Saturating` gives the nearest
   * bound instead of overflowing; on `Div` it checks the divisor. `Sqrt` to `Floor` are on floats
-  * (`spec/stdlib.md` Rules S4.9.h, S4.9.i); `ToFloat` and `Truncate` convert (Rule S4.9.j), `Truncate` only `Checked`.
+  * (`spec/stdlib.md` Rules S4.9.h, S4.9.i); `ToFloat` and `Truncate` convert (Rule S4.9.j).
   */
 enum PrimOp:
   case Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, Neg, Not, Widen, Convert, Sqrt, Abs

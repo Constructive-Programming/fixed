@@ -281,14 +281,24 @@ object Ranges:
     * `OutOfBounds`.
     */
   def read(s: TyperState, member: SymbolId, t: Trees.MethodCall)(using ctx: Context): TyperState =
-    val bounds = s.symbols.preludeName(s.symbols(member).owner) match
-      case "DenseIndexed" => List(sizeOf)
-      case "Grid"         => sides
-      case _              => Nil
-    if s.symbols(member).name == "at" && bounds.nonEmpty && !ctx.erased then
-      val g = RangeGoal(s, ctx, None, t.span, arrays = true, branches = true)
-      s.types.recordRead(t, g.positionIn(t.receiver, t.args.toList.flatten.zip(bounds)))
+    def in(bounds: List[String]) =
+      RangeGoal(s, ctx, None, t.span, arrays = true, branches = true)
+        .positionIn(t.receiver, t.args.toList.flatten.zip(bounds))
+    if !ctx.erased then
+      (s.symbols.preludeName(s.symbols(member).owner), s.symbols(member).name) match
+        case ("DenseIndexed", "at")     => s.types.recordRead(t, in(List(sizeOf)))
+        case ("Grid", "at")             => s.types.recordRead(t, in(sides))
+        case ("Float", "truncateToI64") => s.types.recordRead(t, truncation(s, t, VarType.I64))
+        case ("Float", "truncateToU64") => s.types.recordRead(t, truncation(s, t, VarType.U64))
+        case _                          => ()
     s
+
+  /** For `t`, the truncation of a float to a `vt`: whether the conditions known there show that it fits (Rule
+    * E3.6.e.7). The row keeps `Overflow`.
+    */
+  private def truncation(s: TyperState, t: Trees.MethodCall, vt: VarType)(using ctx: Context): Option[ReadGoal] =
+    val fits = FloatBound.isFloat(s, t.receiver) && RangeGoal(s, ctx, None, t.span).truncates(t.receiver, vt)
+    Option.when(fits)(ReadGoal(None, Nil))
 
   /** What a goal knows of an array, its size, and of a grid, its sides: each a value that never changes, named
     * `a.size()`, `g.width` and `g.height` for the binding or the field `a` or `g`.

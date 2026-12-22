@@ -26,6 +26,15 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
     assertEquals(count("loops", "with.overflow"), 1, "`n - 1` is proved, `a + a` is not")
     assert(!fns.keys.exists(_.startsWith("loops!")), fns.keys)
 
+  test("Rule E3.6.e.7: a float truncated where conditions bound it has no check, and reads below the bound no test"):
+    val fns = code("truncation_proved.fixed").map((n, f) => n.takeWhile(c => c != '[' && c != '!') -> f)
+    val kept = List("denied", "below", "closed", "crossed", "shadowed", "edge", "part")
+    val checked = fns.filter((_, f) => "%in\\.\\d+ = and i1".r.findFirstIn(f).isDefined).keySet
+    assertEquals(checked, kept.toSet)
+    List("inside" -> 0, "lifted" -> 0, "narrow" -> 0, "edge" -> 1, "part" -> 1).foreach((f, tests) =>
+      assertEquals("call [^@]*@fx_array_at".r.findAllIn(fns(f)).size, tests, f)
+    )
+
   test("Rule S4.16.h: an index read once is tested once, in the same array only"):
     val bump = "bump[Array of u64]"
     assertEquals(List("at", "get", "own", "set").map(f => count(bump, s"call [^@]*@fx_array_$f")), List(1, 1, 1, 0))

@@ -167,6 +167,9 @@ final private[typer] class RangeGoal(
           }
           v
         }
+      case m @ Trees.MethodCall(u, op @ ("truncateToI64" | "truncateToU64"), None | Some(Nil), _)
+          if sure && arrays && member(m, "Float", op) =>
+        intType(m).map(truncated(u, scope, _))
       case m @ Trees.MethodCall(a, _, None | Some(Nil), _) if measured(m).isDefined =>
         intType(m).flatMap(vt =>
           measured(m).flatMap(size(a, _, scope, vt)).orElse(Some(rangeOnly(m, scope, vt)))
@@ -175,6 +178,43 @@ final private[typer] class RangeGoal(
           if scope.get(p).orElse(ctx.global.get(p)).isEmpty =>
         bounded(p).map(vt => Term.Const(if m == "max" then vt.hi else vt.lo))
       case _ => intType(t).map(rangeOnly(t, scope, _))
+
+  /** The bounds that the conditions known at this site state of the float `u` in `scope`, a binding or a field read
+    * ([[FloatBound]]). An element's own bindings, which are renamed, have none.
+    */
+  private def floatBounds(u: Tree, scope: Map[String, SymbolId]): List[FloatBound] =
+    path(u, scope).filter(_ => naming.size == 1).toList.flatMap(p =>
+      for
+        (c, at) <- ctx.facts
+        (x, b) <- conjuncts(c).flatMap(FloatBound.in(s, _, at)) if path(x, at).contains(p)
+      yield b
+    )
+
+  /** Whether the float `u` truncated is in the range of `vt`, by the conditions known here (Rule E3.6.e.7). */
+  def truncates(u: Tree, vt: VarType): Boolean =
+    val (above, below) = floatBounds(u, ctx.local).filter(_.within(vt)).partition(_.upper)
+    above.nonEmpty && below.nonEmpty
+
+  /** The floats whose bounds are being read: an integer that one is compared with may be its own truncation. */
+  private val truncating = scala.collection.mutable.Set.empty[String]
+
+  /** The float `u` truncated to a `vt`, one variable wherever it is written. It is at least each integer `u` is known to
+    * be at least; where `u` is not negative, it is below each that `u` is below, since it is not above `u`.
+    */
+  private def truncated(u: Tree, scope: Map[String, SymbolId], vt: VarType): Term =
+    path(u, scope).filter(_ => FloatBound.isFloat(s, u)).fold(fresh(vt)) { p =>
+      val name = s"$p.truncated(${vt.spelling})"
+      vars(name) = vt
+      if truncating.add(name) then
+        val known = floatBounds(u, scope)
+        for
+          b <- known if !b.upper || known.exists(_.positive)
+          e <- b.integer.flatMap(term(_, _))
+        do
+          hyps += Formula.Cmp(if !b.upper then CmpOp.Ge else if b.strict then CmpOp.Lt else CmpOp.Le, Term.Var(name), e)
+        val _ = truncating.remove(name)
+      Term.Var(name)
+    }
 
   /** Counts the `if`s and `match`es read, at most [[maxBranchings]]. */
   private val branchings = Iterator.from(1)
@@ -249,11 +289,7 @@ final private[typer] class RangeGoal(
     if member(m, "Sized", "size") then Some(sizeOf) else sides.find(member(m, "Grid", _))
 
   private def member(m: Trees.MethodCall, cap: String, name: String): Boolean =
-    s.types.resolution(m).exists {
-      case Resolution.CapMember(_, id) =>
-        s.symbols(id).name == name && s.symbols.preludeName(s.symbols(id).owner) == cap
-      case _ => false
-    }
+    s.memberOf(m).contains(cap -> name)
 
   /** The calls taken for members of the built-in array or of the prelude's `Raster`, where `arrays`. */
   private val relied = scala.collection.mutable.ListBuffer.empty[Tree]
@@ -469,10 +505,11 @@ final private[typer] class RangeGoal(
   /** Each conjunct of each condition known to hold that lies in the fragment is a premise. */
   def assumeFacts(): Unit = facts(ctx)
 
+  private def conjuncts(t: Tree): List[Tree] = t match
+    case Trees.BinOp(Trees.BinOperator.And, a, b, _) => conjuncts(a) ++ conjuncts(b)
+    case _                                           => List(t)
+
   private def known(c: Tree, scope: Map[String, SymbolId]): Unit =
-    def conjuncts(t: Tree): List[Tree] = t match
-      case Trees.BinOp(Trees.BinOperator.And, a, b, _) => conjuncts(a) ++ conjuncts(b)
-      case _                                           => List(t)
     conjuncts(c).foreach(formula(_, scope, true, true).foreach(hyps += _))
 
   private def facts(at: Context): Unit =

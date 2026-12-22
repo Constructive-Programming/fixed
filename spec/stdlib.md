@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.23
+**Status:** Draft v0.3.24
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.23.** Rule S4.9.j: a truncation under conditions that bound the float has no check (`spec/effects.md` Rule E3.6.e.7), and Rules S4.16.e and S4.16.f read an index that comes from one.
 
 **Changes from v0.3.22.** Rule S4.16.h (new; `docs/plans/phase-5.1-numeric-arrays.md`, slice S7): a read or a `set` at an index already read has no test. Rule S4.16.g: a version leaves out arithmetic checks too (`spec/effects.md` Rule E3.6.e.6), and a call past the second version runs the nearest one.
 
@@ -609,7 +611,7 @@ pub cap Float:
     fn truncateToU64 -> u64 with Overflow   // toward zero
 ```
 
-`toF64` and `toF32` round to nearest, ties to even: exact for every integer the significand holds (all of `u8` to `u32` and `i8` to `i32` as `f64`), so `u64.max.toF64()` is `1.8446744073709552e+19` and `16777217.toF32()` is `16777216`. On a float, `toF64` of an `f32` is exact, `toF32` of an `f64` rounds, and the conversion to its own type is the value. `truncateToI64` and `truncateToU64` drop the fraction, rounding toward zero, and perform `Overflow` (`spec/effects.md` Rule E3.6) when the result does not fit: NaN, the infinities, and every value whose truncation is outside the integer type (`-0.75` truncates to `0` and fits a `u64`; `-1.0` does not). Nothing is cast silently: `x.floor().truncateToU64()` is the index of a sample, and a negative or NaN one overflows. The handlers of §4.13 see the failure. `modes/numeric_convert` checks both directions, the edges of both integer types among them.
+`toF64` and `toF32` round to nearest, ties to even: exact for every integer the significand holds (all of `u8` to `u32` and `i8` to `i32` as `f64`), so `u64.max.toF64()` is `1.8446744073709552e+19` and `16777217.toF32()` is `16777216`. On a float, `toF64` of an `f32` is exact, `toF32` of an `f64` rounds, and the conversion to its own type is the value. `truncateToI64` and `truncateToU64` drop the fraction, rounding toward zero, and perform `Overflow` (`spec/effects.md` Rule E3.6) when the result does not fit: NaN, the infinities, and every value whose truncation is outside the integer type (`-0.75` truncates to `0` and fits a `u64`; `-1.0` does not). Nothing is cast silently: `x.floor().truncateToU64()` is the index of a sample, and a negative or NaN one overflows. The handlers of §4.13 see the failure. Where conditions bound the float on both sides, `if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToU64() else: …`, the check is not compiled and the result is known to be below `n` (`spec/effects.md` Rule E3.6.e.7). `modes/numeric_convert` checks both directions, the edges of both integer types among them.
 
 **Rule S4.9.a (Limits of an integer type).** The least and greatest value of each integer type are static members of a capability that the integer types satisfy, the compiler providing the values:
 

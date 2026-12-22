@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.27
+**Status:** Draft v0.3.28
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.27.** Rule E3.6.e.7 (new; `docs/plans/phase-5.1-numeric-arrays.md`, slice S8): the truncation of a float that conditions bound has no check, and the integer is known to be below the one the float was compared with; its effect stays.
 
 **Changes from v0.3.26.** Rule E3.6.e.6 (new; `docs/plans/phase-5.1-numeric-arrays.md`, slice S7): an operation has no check where a proof with the premises of a read shows that it fits, in its body or at a call; its effect stays. Rule E3.6.d, item 2: a lemma for a square. Rule E3.6.e.4 follows.
 
@@ -287,6 +289,31 @@ fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
 
 both subtractions of 2 are proved in the body; `x + d` and `n - 1` are proved at a call that knows `x < n`, `d < 5` and that `n * n` fits, and that call runs a version without a check.
 
+**Rule E3.6.e.7 (A truncation that conditions bound).** (The same plan, slice S8.) `u.truncateToU64()` and `u.truncateToI64()` (`spec/stdlib.md` Rule S4.9.j), with `u` a binding or a field read on one, of type `f32` or `f64`, compile without the check of their range where the conditions known there (Rule E3.6.d, item 2) bound `u` on both sides. A condition bounds `u` where it is `a.ieeeLt(b)` or `a.ieeeLe(b)` with `u` as one operand and, as the other, a float literal or the conversion `e.toF64()` or `e.toF32()` of an integer `e`, written there or bound by a `let`. The bounds that suffice for a target type `T`:
+
+- **below:** a literal that is at least `T`'s least value, or, for `u64`, above `-1`; or a conversion of an `e` whose type has no value below `T`'s least one;
+- **above, by `ieeeLt`:** a literal that is at most `T`'s greatest value plus one, or a conversion of an `e` whose type has no value above `T`'s greatest one;
+- **above, by `ieeeLe`:** the same with half of `T`'s greatest value plus one, since `u <= e.toF64()` allows a `u` that rounding put above `e` *(author's choice: half is enough for every smaller type)*.
+
+Only a condition known to be true counts. One known to be false does not state its opposite, since each comparison with NaN is false: after `if u.ieeeLt(0.0): … else: …`, the `else` branch may have a NaN, and its truncation keeps the check.
+
+The goals of Rule E3.6.e.6 and of reads (`spec/stdlib.md` Rules S4.16.e and S4.16.f) take `u.truncateToU64()` and `u.truncateToI64()` as one integer `d` wherever they are written, with these premises:
+
+- `d < e` where `u.ieeeLt(e.toF64())` and `u` is not negative: known to be at least a literal that is not negative, or the conversion of an unsigned integer;
+- `e <= d` where `e.toF64().ieeeLt(u)`;
+- the same for a whole literal in place of `e.toF64()`; `ieeeLe` gives `d <= e` and `e <= d` for one of at most 2^24, which both float types have exactly.
+
+They hold for every `e`, also one that a float does not have exactly. A conversion rounds to the nearest value, so it keeps order: were `u >= e`, then `e.toF64()` would be at most `u`. So `u < e.toF64()` gives `u < e`, and truncation moves a value that is not negative down. As in Rule E3.6.e.6, the row keeps `Overflow`. A truncation is not an entry of the table: a condition of the caller does not reach it.
+
+```fixed
+fn between(a: RandomAccess of (f64, u64), u: f64) -> f64 with Overflow + OutOfBounds =
+    let last = (a.size() - 1).toF64()
+    if (0.0).ieeeLe(u) && u.ieeeLt(last):
+        let i = u.truncateToU64()       // no check
+        a.at(i) + a.at(i + 1)           // no check, no test
+    else: 0.0
+```
+
 **Rule E3.6.e.2 (Other effects: a refined second function).** For an effect outside Rule E3.6.e.1, the way to call without it is a library matter and needs no rule of the language: the library offers a second function whose parameter carries a refinement and whose row lacks the effect, beside the general one. `String.fromUtf8(bytes: Bytes) -> String with Decode` (`spec/stdlib.md` Rule S3.7.a) gets a companion that takes bytes refined as valid UTF-8 and has no `Decode`; the caller establishes the refinement as any other (`proved` or `assumed`, `spec/type_system.md` §8.5.1). The companion's declaration waits on the grammar of refinements (`spec/type_system.md` Rule 6.3.0). (Owner's decision, fourth round of P6: "Let's start with Z.") State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, item 22.
 
 **Rule E3.6.e.3 (A declared effect the body cannot perform).** Where a function with a body declares an effect in its `with` clause and the body cannot perform it — it performs no operation of the effect, and every call in it has a row without the effect, after handlers and after Rules E3.6.e and E3.6.e.1 — the compiler gives the warning of Rule E5.2, `warning[W081]: unused declared effect <E>`, at the `with` clause, with the note that the compiler removes it, and removes the effect from the row of the function: callers neither handle nor declare it. The check reads the function's own body and the rows of the functions it calls, nothing deeper. It does not apply to a requirement of a capability, which has no body to read, to a default body or a `satisfies` body, whose row is fixed by the requirement, to a function type, or to a row variable. A `pub` function gets the warning, and its exported row keeps the declared effect, so that a later body that performs the effect does not break the packages that depend on it; the declared row is then a statement of the interface, of use to semantic versioning (confirmed by the owner). (Owner's decision, fourth round of P6: "a limited form of X where we can also warn the user the effect is not actually observable in the code and the compiler will remove it anyway.") Two more exceptions (owner's decision of 2026-11-24, `docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 3, as built): `main` keeps its declared row and gets the warning, as a `pub` function does; and no effect is removed in a unit that has errors other than undeclared effects, unproved refinements (`E107`) and arithmetic of a prop body not shown free of the arithmetic effects (`E103`), which leave the bodies typed whole and may disappear in a later round, as a callee's table grows (*author's choice*).
@@ -319,7 +346,7 @@ fn scale(a: u32, b: u32, c: u32) -> u32 with Arithmetic =
 
 **Rule E3.6.j (Unhandled at `main`).** `Overflow` and `DivideByZero` belong to the effects the runtime handles for `main` (Rule E5.4). Its handler prints `fixed: panic: arithmetic overflow at <file>:<line>:<column>`, or `fixed: panic: integer division by zero at <file>:<line>:<column>`, to the standard error, and ends the program with exit status `101`, the status of the runtime's panics today *(author's choice: the text and the status)*. The position is that of the operation, also of `Overflow.overflow()` or `DivideByZero.divideByZero()` performed by name (owner's decision of 2026-11-24, item 8). It travels as a hidden argument of the operation that a handler clause in the program does not see, so no value of the program depends on a source position, as for the diagnostic sinks (Rule E4.6) *(author's choice)*; through a capability table, as a hidden last argument of the entry, never a global the caller sets (owner's decision of 2026-11-25; the convention is `spec/compilation_model.md` Rule CM4.6). In generic code the position is that of the generic operation as written (`x + x` in a function, its lambda or a `satisfies` body), not that of a call of the generic function: a generic function that calls another reports the callee's operation where that fails *(author's choice)*. This is the exit status of the program that `fixed ship` built, not an exit code of the compiler: a run-time abort has no class in `spec/reports.md` Rule RP5.5, which covers the compiler's commands only.
 
-**Compilation.** An operation that performs an arithmetic effect compiles to the checked machine operation (`llvm.sadd.with.overflow` and its kin, a compare for the divisor) and a branch to the operation's call (Rule E7.2) on the failing path. Where a clone knows the handler (§7.6), the branch goes to the handler's code directly. An operation from which Rule E3.6.d removed the effect, or whose check Rule E3.6.e.6 removed, compiles to the unchecked machine operation.
+**Compilation.** An operation that performs an arithmetic effect compiles to the checked machine operation (`llvm.sadd.with.overflow` and its kin, a compare for the divisor) and a branch to the operation's call (Rule E7.2) on the failing path. Where a clone knows the handler (§7.6), the branch goes to the handler's code directly. An operation from which Rule E3.6.d removed the effect, or whose check Rule E3.6.e.6 or E3.6.e.7 removed, compiles to the unchecked machine operation.
 
 ## 4. Effect rows
 

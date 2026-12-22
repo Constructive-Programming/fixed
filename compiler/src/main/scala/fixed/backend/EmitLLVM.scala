@@ -634,6 +634,10 @@ final class EmitLLVM(
       narrow(x, s"%${x.name}.s")
     else line(s"  %${x.name} = call ${EmitLLVM.llType(x.ctype)} ${EmitLLVM.user(f)}(${argList.mkString(", ")})")
 
+  /** `a` of the float type `from`, truncated to the integer type `to`, which it fits. */
+  private def truncated(from: String, a: String, to: CType): String =
+    s"fpto${if to == CType.Int(64, true) then "si" else "ui"} $from $a to ${EmitLLVM.llType(to)}"
+
   private def prim(x: Var, op: PrimOp, args: List[Atom], label: Label): Label =
     val t = args.head.tpe
     val ty = EmitLLVM.llType(t)
@@ -664,6 +668,7 @@ final class EmitLLVM(
           case (CType.Float(a), CType.Float(b)) => emit(s"${if a < b then "fpext" else "fptrunc"} $ty $ops to $to")
           case (CType.Int(_, signed), _)        => emit(s"${if signed then "si" else "ui"}tofp $ty $ops to $to")
           case _                                => emit(s"uitofp $ty $ops to $to")
+      case (PrimOp.Truncate, _)           => emit(truncated(ty, ops, x.ctype))
       case (PrimOp.Neg, _)                => emit(s"sub $ty 0, $ops")
       case (PrimOp.Not, _)                => emit(s"xor i1 $ops, true")
       case (PrimOp.Widen, CType.Float(_)) => emit(s"fpext $ty $ops to ${EmitLLVM.llType(x.ctype)}")
@@ -730,7 +735,7 @@ final class EmitLLVM(
         line(s"  %in.$n = and i1 %lo.$n, %hi.$n")
         line(s"  %ovf.$n = xor i1 %in.$n, true")
         guard(s"%ovf.$n", 0)
-        line(s"  %${x.name} = fpto${if signed then "si" else "ui"} $fty $a to $ty")
+        line(s"  %${x.name} = ${truncated(fty, a, x.ctype)}")
       case PrimOp.Add | PrimOp.Sub | PrimOp.Mul | PrimOp.Neg if saturate =>
         /** LLVM's saturating intrinsics; a negation is `0 - a`, a product a fixed-point one of scale 0. */
         val s = if signed then "s" else "u"

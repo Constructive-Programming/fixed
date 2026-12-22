@@ -1,0 +1,80 @@
+// Rule E3.6.e.7: a float truncated under conditions that bound it has no check, and the integer is known to be below the
+// one the float was compared with (inside, lifted, signed, narrow, widest). Near misses keep the check and abort: a
+// condition known false, which NaN makes false too (denied), one side only (below), `<=` against a bound that rounds up
+// (closed), an unsigned bound for an `i64` (crossed), another float of the same name (shadowed).
+use std.io.Console
+
+type Cells = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+fn inside(a: Cells, u: f64) -> u64 with Overflow + OutOfBounds =
+    let last = (a.size() - 1).toF64()
+    if (0.0).ieeeLe(u) && u.ieeeLt(last):
+        let i = u.truncateToU64()
+        a.at(i) + a.at(i + 1)
+    else: 1000
+
+fn lifted(a: Cells, u: f64) -> u64 with Overflow + OutOfBounds =
+    if (1.0).ieeeLe(u) && u.ieeeLt(a.size().toF64()): a.at(u.truncateToU64() - 1) else: 1000
+
+fn signed(u: f64, n: i64) -> i64 with Overflow =
+    if (-9.5).ieeeLt(u) && u.ieeeLt(n.toF64()): u.truncateToI64() else: 1000
+
+fn narrow(a: Cells, u: f32) -> u64 with Overflow + OutOfBounds =
+    if (0.0).ieeeLe(u) && u.ieeeLt(a.size().toF32()): a.at(u.truncateToU64()) else: 1000
+
+fn widest(u: f64, n: u64) -> u64 with Overflow =
+    if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): n - u.truncateToU64() else: 1000
+
+fn denied(u: f64) -> u64 with Overflow =
+    if u.ieeeLt(0.0) || (9.0).ieeeLe(u): 1000 else: u.truncateToU64()
+
+fn below(u: f64) -> u64 with Overflow = if u.ieeeLt(9.0): u.truncateToU64() else: 1000
+
+fn closed(u: f64, n: u64) -> u64 with Overflow =
+    if (0.0).ieeeLe(u) && u.ieeeLe(n.toF64()): u.truncateToU64() else: 1000
+
+fn crossed(u: f64, n: u64) -> i64 with Overflow =
+    if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToI64() else: 1000
+
+fn shadowed(u: f64, w: f64) -> u64 with Overflow =
+    if (0.0).ieeeLe(u) && u.ieeeLt(9.0):
+        let u = w
+        u.truncateToU64()
+    else: 1000
+
+fn edge(a: Cells, u: f64) -> u64 with Overflow + OutOfBounds =
+    if (0.0).ieeeLe(u) && u.ieeeLe(a.size().toF64()): a.at(u.truncateToU64()) else: 1000
+
+// A float compared with its own truncation.
+fn part(a: Cells, u: f64) -> u64 with Overflow + OutOfBounds =
+    if (0.0).ieeeLe(u) && u.truncateToU64().toF64().ieeeLt(u): a.at(u.truncateToU64()) else: 1000
+
+fn tried(f: () -> u64 with Overflow + OutOfBounds) -> u64 =
+    handle f():
+        Overflow.overflow() => 777
+        OutOfBounds.outOfBounds() => 888
+        return(v) => v
+
+fn signedTried(f: () -> i64 with Overflow) -> i64 =
+    handle f():
+        Overflow.overflow() => 777
+        return(v) => v
+
+fn shownSigned(vs: List of i64) -> String = vs.fold("", (s, v) -> s.concat(v.show()).concat(" "))
+
+fn shown(vs: List of u64) -> String = vs.fold("", (s, v) -> s.concat(v.show()).concat(" "))
+
+fn cells(n: u64) -> Cells = Updating.tabulate(n, (i) -> i.saturatingMul(10))
+
+fn main() -> () with Console =
+    let nan = (0.0).sqrt() / 0.0
+    let top = 18446744073709551615
+    let above = top.toF64()
+    let under = above - 2048.0
+    let a = cells(4)
+    Console.printLine(shown([tried(() -> inside(a, 0.0)), tried(() -> inside(a, 2.9)), tried(() -> inside(a, 3.0)), tried(() -> inside(a, -0.5)), tried(() -> inside(a, nan)), tried(() -> inside(cells(1), 0.0))]))
+    Console.printLine(shown([tried(() -> lifted(a, 1.0)), tried(() -> lifted(a, 3.9)), tried(() -> lifted(a, 0.9)), tried(() -> narrow(a, 3.5)), tried(() -> narrow(a, 4.0))]))
+    Console.printLine(shown([tried(() -> widest(under, top)), tried(() -> widest(above, top)), tried(() -> closed(under, top)), tried(() -> closed(above, top))]))
+    Console.printLine(shown([tried(() -> denied(8.5)), tried(() -> denied(nan)), tried(() -> below(8.5)), tried(() -> below(-1.0)), tried(() -> below(nan))]))
+    Console.printLine(shown([tried(() -> shadowed(1.0, 8.5)), tried(() -> shadowed(1.0, -8.5)), tried(() -> edge(a, 3.5)), tried(() -> edge(a, 4.0)), tried(() -> part(a, 2.5)), tried(() -> part(a, 2.0))]))
+    Console.printLine(shownSigned([signedTried(() -> signed(-9.4, 5)), signedTried(() -> signed(4.9, 5)), signedTried(() -> signed(-10.0, 5)), signedTried(() -> crossed(8.5, top)), signedTried(() -> crossed(under, top))]))

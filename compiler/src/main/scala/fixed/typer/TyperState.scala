@@ -132,6 +132,11 @@ final case class TyperState(
 
   def contextOf(tree: Tree): Option[Context] = types.contextOf(tree)
 
+  /** The prelude's capability and its member that call `m` runs, by name. */
+  def memberOf(m: Tree): Option[(String, String)] = types.resolution(m).collect { case Resolution.CapMember(_, id) =>
+    symbols.preludeName(symbols(id).owner) -> symbols(id).name
+  }
+
   /** The type whose static member the call `tree` resolved to, solved. */
   def staticSelf(tree: Tree): Option[Type] = types.staticSelf(tree).map(unifier.zonk)
 

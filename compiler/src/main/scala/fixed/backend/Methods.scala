@@ -101,7 +101,9 @@ private[backend] trait Methods:
             expr(m.receiver, sc)(r => bind(unary(r), m, sc)(k))
           case (c @ ("Float" | "ToFloat"), name, Nil)
               if Scalars.scalar(recvType).isDefined && Tables.scalarUnary(c, name, position(m.span)).isDefined =>
-            val op = Tables.scalarUnary(c, name, position(m.span)).get
+            val op = Tables.scalarUnary(c, name, position(m.span)).get match
+              case PrimOp.Checked(PrimOp.Truncate, _, _, _) if inRange(m, sc) => PrimOp.Truncate
+              case op                                                         => op
             expr(m.receiver, sc)(r => bind(Rhs.Prim(op, List(r)), m, sc)(k))
           case (c, name, List(arg)) if Scalars.scalar(recvType).isDefined && Tables.scalarBinary.contains((c, name)) =>
             val op = Tables.scalarBinary((c, name))
