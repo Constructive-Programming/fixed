@@ -158,14 +158,14 @@ Four programs over the packed array of numbers, each with a C version
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on
 a loaded machine (2026-12-22,
-[`docs/baselines/imaging-2026-12-22-s9.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s9.md)):
+[`docs/baselines/imaging-2026-12-22-s10.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s10.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `phantom_fbp` | 0.98 | 1.02 | 0.93 |
-| `lodopab_fbp` | 1.02 | 1.12 | 1.02 |
+| `phantom_fbp` | 0.98 | 1.03 | 1.06 |
+| `lodopab_fbp` | 1.04 | 1.12 | 1.01 |
 | `beer_lambert` | 1.09 | 1.14 | 1.01 |
-| `filter_chain` | 1.00 | 1.06 | 0.98 |
+| `filter_chain` | 0.99 | 1.06 | 1.01 |
 
 The compiler removes the bounds test of an array read where it proves
 the index in range, also from what a caller knows. Before it did
@@ -185,6 +185,12 @@ LLVM is also told which operations are proved not to overflow, and an
 element's address is counted in elements. It then simplifies the indices
 of a neighbourhood as it does in C, which took `filter_chain` from 1.15
 to 1.00.
+
+`filter_chain` reads a flat array by `y * n + x`. Written over the
+prelude's `Grid`, with `img.at(x, y)`, it takes 1.01 times the cycles of
+C, and took 1.28 before the compiler knew that a position `tabulate`
+passes is below 2^63, the limit of an array's size. That version is not
+in the table.
 
 ## Front-end suite
 
