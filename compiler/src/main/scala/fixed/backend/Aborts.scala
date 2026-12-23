@@ -85,13 +85,16 @@ object Aborts:
     val branches = Core.branches(rhs)
     branches.sizeIs > 1 && branches.count(!stops(_)) == 1
 
-  /** `e`, then `body` with `x` bound to what `e` returns. */
+  /** `e`, then `body` with `x` bound to what `e` returns: `e` itself where `body` returns that, whose last call stays
+    * in tail position.
+    */
   def followed(e: Expr, x: Atom.Var, body: Expr): Expr =
     e match
-      case Let(y, rhs, b)  => Let(y, rhs, followed(b, x, body))
-      case Expr.Dup(y, b)  => Expr.Dup(y, followed(b, x, body))
-      case Expr.Drop(y, b) => Expr.Drop(y, followed(b, x, body))
-      case Expr.Ret(a)     => Let(x, Rhs.Move(a), body)
+      case _ if body == Expr.Ret(x) => e
+      case Let(y, rhs, b)           => Let(y, rhs, followed(b, x, body))
+      case Expr.Dup(y, b)           => Expr.Dup(y, followed(b, x, body))
+      case Expr.Drop(y, b)          => Expr.Drop(y, followed(b, x, body))
+      case Expr.Ret(a)              => Let(x, Rhs.Move(a), body)
 
   /** `body` after `x = rhs`, behind an abort test where one may be `pending`. */
   private def tested(

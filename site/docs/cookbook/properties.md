@@ -81,7 +81,7 @@ with which `fixed falsify` broke a prop, and every compile of the same code then
 record stays, so that the next `fixed falsify` tries those inputs first. A `counterexample` record
 that was edited blocks its prop until you restore it. Of
 the refinements, those on the parameters and the results of top-level
-functions are checked ([Refined integer parameters](#refined-integer-parameters),
+functions and on the parameters of a capability's methods are checked ([Refined integer parameters](#refined-integer-parameters),
 [Facts in a signature](#facts-in-a-signature)).
 
 A function's arithmetic effect can also leave a call. For each function
@@ -553,5 +553,22 @@ is accepted as `left(v, x)` is.
 `is like(v)` it is `E107`. None of this exists at run time.
 `bench/imaging/walnut_fdk.fixed` reconstructs a volume of three sides
 this way, without a check in the loops that do it.
+
+A method of a capability may refine its parameters too, by an earlier
+parameter or by `self`, the receiver. The prelude's `Updating` does so
+with the generator `within`, whose values are the positions of `c`:
+
+```fixed
+fn within(c: C is Sized of (A, I)) -> cap of (I is Integral) =
+    prop inside: 0 <= Self && Self < c.size()
+
+cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
+    Self.fn tabulate(size: I, f: I -> A) -> Self
+    fn set(index: I is within(self), value: A) -> Self
+```
+
+Each call of `set` proves its index. A function that receives an index
+can ask the same of its own callers, `i: u64 is within(a)`, and promise
+it of its result, as `root` in `bench/imaging/components.fixed` does.
 
 > Source: [`examples/11_properties.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/11_properties.fixed)

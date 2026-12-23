@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.26
+**Status:** Draft v0.5.27
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.22.
-**Last revised:** 2026-12-23
+**Last revised:** 2026-12-24
+
+**Changes from v0.5.26.** Rule 6.3.3 (owner's decision of 2026-12-24): in a capability's method an argument of a refinement may be `self`.
 
 **Changes from v0.5.25.** Rule 8.4.c: a second unnamed satisfaction of one pair in one package is `E066`. Before, the compiler took one of the two without a message.
 
@@ -846,11 +848,12 @@ Programs that need richer computed bounds must lift the computation to a `let` w
 **A parameter as an argument** (owner's decision of 2026-12-23, `docs/decisions/P9-algebraic-props.md` §4; it revises "Let's start with constants", fourth round of P6). A leaf may also be a parameter of the signature the refinement stands in:
 
 - on a parameter, and on a parameter of its function type, one written **before** it: `fn pick(n: u64, i: u64 is below(n)) -> u64`, `f: (u64 is below(n)) -> f64`;
-- on the result, any parameter: `-> Volume is sized(width, height, depth)`.
+- on the result, any parameter: `-> Volume is sized(width, height, depth)`;
+- on a parameter of a capability's method, one written before it, or `self`: `fn set(index: I is within(self), value: A) -> Self`.
 
 The argument stands for the value of that parameter in the call. It is a premise about it in the body, and an obligation with the argument passed for it at the call (`spec/effects.md` Rule E3.6.e, "Where a refinement is established"). Nothing is evaluated, so the termination argument of this rule is unchanged. A refinement with a parameter takes no part in the identity of a type (Rule 6.3.1 compares only refinements that are part of one) nor in the choice of a representation, and is erased. A later parameter is `T001`, since it is not in scope yet; any other value of the run is an error: `T005` where a name is not a parameter (`refinement argument side is not a parameter`). The relaxation earlier versions planned ("any total expression") stays withdrawn as a plan; it would also have to say what `Diverge` and effects mean in such an expression (Rule 7.4.h).
 
-**As built.** An argument is a literal, signed or not, or a parameter. Neither a `let` nor arithmetic over constants is read yet, though the table admits them.
+**As built.** An argument is a literal, signed or not, a parameter, or `self` in a capability's method. Neither a `let` nor arithmetic over constants is read yet, though the table admits them.
 
 **Aliases with value parameters.** A type alias may take value parameters (`type PortRange(min: u16, max: u16) = u16 + between(min, max)`; grammar `TypeAliasParams`). The alias is expanded where it is used, and the rule above is checked on the expansion: `PortRange(1024, 2048)` is `u16 + between(1024, 2048)` and is legal; `PortRange(lo, 9000)` with `lo` an earlier parameter of the signature is `u16 + between(lo, 9000)` and is as legal as it. Inside the alias's own declaration its parameters stand for the constants of each use. (Owner's decision, fourth round of P6.)
 

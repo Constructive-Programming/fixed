@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.31
+**Status:** Draft v0.3.32
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-23
+**Last revised:** 2026-12-24
+
+**Changes from v0.3.31.** Rule S4.16.c (owner's decision of 2026-12-24): the index of `Updating.set` is refined, `index: I is within(self)`, for an `Integral` index type. `set` no longer performs `OutOfBounds`: a call proves that its index is a position, or is `E107`. The prelude has the generator `within`. Rule S4.16.h speaks of reads only.
 
 **Changes from v0.3.30.** Rule S4.16.b: on the built-in array too, `at` is the prelude's body, which the compiler puts in the place of the call, and the abort names the call's position. No program changes its result.
 
@@ -1018,12 +1020,29 @@ fn boundsOrNone(body: () -> A with OutOfBounds + E) -> is Optional of A with E
 **Rule S4.16.c (Building and replacing by position).**
 
 ```fixed
-cap Updating of (A, I is DenseIndex) extends DenseIndexed of (A, I):
+fn within(c: C is Sized of (A, I)) -> cap of (I is Integral) =
+    prop inside: 0 <= Self && Self < c.size()
+
+cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
     Self.fn tabulate(size: I, f: I -> A) -> Self
-    fn set(index: I, value: A) -> Self with OutOfBounds
+    fn set(index: I is within(self), value: A) -> Self
 ```
 
-`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver; outside `[0, size())` it aborts with `OutOfBounds`. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for an integer or float `A` (another element is `B005`, also where a type parameter or the field of a data type gives it). Code generic over `A` may hold, read and build such an array: its elements are at the width of `A`'s witness (`spec/compilation_model.md` Rule CM3.6). A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed at their width; `set` writes in place when the array is held alone and copies it once otherwise.
+`tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for an integer or float `A` (another element is `B005`, also where a type parameter or the field of a data type gives it). Code generic over `A` may hold, read and build such an array: its elements are at the width of `A`'s witness (`spec/compilation_model.md` Rule CM3.6). A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed at their width; `set` writes in place when the array is held alone and copies it once otherwise.
+
+`set` has no failure to report: the index is refined (owner's decision of 2026-12-24), so each call proves `0 <= i && i < a.size()` or is `E107` at the index (`spec/effects.md` Rule E3.6.e, "A parameter of a capability's method"). What proves it:
+
+```fixed
+fn stored(a: Own, i: u64) -> Own = if i < a.size(): a.set(i, 7) else: a        // a test
+fn bumped(a: Own, i: u64) -> Own with OutOfBounds = a.set(i, a.at(i) + 1)      // a read that ran
+fn swapped(a: Own, i: u64, j: u64) -> Own with OutOfBounds =
+    let (x, y) = (a.at(i), a.at(j))
+    a.set(i, y).set(j, x)                                                      // `set` keeps the size
+fn made() -> Own = zeros(4).set(3, 1)                                          // the size it was built with
+fn root(a: Own, i: u64 is within(a)) -> u64 is within(a) with OutOfBounds + Diverge = ...   // a refinement
+```
+
+A program that wants the abort writes it: `if i < a.size(): a.set(i, v) else: OutOfBounds.outOfBounds()`. The built-in array stores with no test. A type that satisfies `Updating` defines `set` for a position only, and what it does elsewhere is not observable; its body has no premise from the refinement (the same rule), so it tests or proves an index that it passes on.
 
 **Rule S4.16.d (Little-endian reads).** (`docs/plans/phase-5.1-numeric-arrays.md` §4.4.)
 
@@ -1046,7 +1065,7 @@ For `a.u16Le(i)` and `a.f32Le(i)` (Rule S4.16.d) the goal is that the last byte 
 
 Where the goal is proved, the read on the built-in array compiles to a load with no test. The second and third premises are true of the built-in array and unproved of a program's own type, which may break the laws of `Updating`. So the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
 
-The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. `set` keeps its test except under Rule S4.16.h. The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
+The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
 
 ```fixed
 fn total(a: Image) -> f64 with OutOfBounds = upto(a.size()).fold(0.0, (s, i) -> s + a.at(i))     // no test
@@ -1110,7 +1129,7 @@ fn corner(n: u64) -> f64 with Overflow + OutOfBounds =
     if n > 0: cell(img, n, n - 1, n - 1) else: 0.0       // runs the version of `cell` without the test
 ```
 
-**Rule S4.16.h (An index already read).** (The same plan, slice S7.) On the built-in array, `a.at(i)` and `a.set(i, v)` have no bounds test where, in the same function and on every path to them, an earlier `a.at(i)` read the same value `a` at the same value `i`. That read had its own test or was proved in range; one that fails does not continue, and the size of an array value does not change. So `let c = h.at(b)` and then `h.set(b, c + 1)` test `b` once. The array that a `set` returns is another value, whose first read tests again. The row keeps `OutOfBounds`.
+**Rule S4.16.h (An index already read).** (The same plan, slice S7.) On the built-in array, `a.at(i)` has no bounds test where, in the same function and on every path to it, an earlier `a.at(i)` read the same value `a` at the same value `i`. That read had its own test or was proved in range; one that fails does not continue, and the size of an array value does not change. So `let c = h.at(b)` and then `h.at(b) + c` test `b` once. The array that a `set` returns is another value, whose first read tests again. The row keeps `OutOfBounds`.
 
 ### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`
 

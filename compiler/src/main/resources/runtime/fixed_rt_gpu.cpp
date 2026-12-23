@@ -955,12 +955,6 @@ extern "C" fx_array *fx_array_new(i64 len, i64 width) {
 
 extern "C" i64 fx_array_len(fx_array *a) { return a->len; }
 
-static bool array_out(fx_array *a, i64 i, i64 effect, fx_string *at) {
-    if ((u64)i < (u64)a->len) return false;
-    fx_abort_arith(effect, 2, at);
-    return true;
-}
-
 extern "C" fx_array *fx_array_own(fx_array *a, i64 width) {
     if (a->h.rc == 1) return a;
     fx_array *c = fx_array_new(a->len, width);
@@ -996,75 +990,21 @@ extern "C" float fx_array_f32le(fx_array *a, i64 at, i64 width, i64 effect, fx_s
 
 extern "C" u8 fx_array_get_8(fx_array *a, i64 i) { return ((u8 *)a->bytes)[i]; }
 extern "C" void fx_array_put_8(fx_array *a, i64 i, u8 v) { ((u8 *)a->bytes)[i] = v; }
-extern "C" fx_array *fx_array_set_8(fx_array *a, i64 i, u8 v, i64 effect, fx_string *at) {
-    if (array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return 0;
-    }
-    a = fx_array_own(a, (i64)sizeof(u8));
-    ((u8 *)a->bytes)[i] = v;
-    return a;
-}
 
 extern "C" u16 fx_array_get_16(fx_array *a, i64 i) { return ((u16 *)a->bytes)[i]; }
 extern "C" void fx_array_put_16(fx_array *a, i64 i, u16 v) { ((u16 *)a->bytes)[i] = v; }
-extern "C" fx_array *fx_array_set_16(fx_array *a, i64 i, u16 v, i64 effect, fx_string *at) {
-    if (array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return 0;
-    }
-    a = fx_array_own(a, (i64)sizeof(u16));
-    ((u16 *)a->bytes)[i] = v;
-    return a;
-}
 
 extern "C" u32 fx_array_get_32(fx_array *a, i64 i) { return ((u32 *)a->bytes)[i]; }
 extern "C" void fx_array_put_32(fx_array *a, i64 i, u32 v) { ((u32 *)a->bytes)[i] = v; }
-extern "C" fx_array *fx_array_set_32(fx_array *a, i64 i, u32 v, i64 effect, fx_string *at) {
-    if (array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return 0;
-    }
-    a = fx_array_own(a, (i64)sizeof(u32));
-    ((u32 *)a->bytes)[i] = v;
-    return a;
-}
 
 extern "C" u64 fx_array_get_64(fx_array *a, i64 i) { return ((u64 *)a->bytes)[i]; }
 extern "C" void fx_array_put_64(fx_array *a, i64 i, u64 v) { ((u64 *)a->bytes)[i] = v; }
-extern "C" fx_array *fx_array_set_64(fx_array *a, i64 i, u64 v, i64 effect, fx_string *at) {
-    if (array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return 0;
-    }
-    a = fx_array_own(a, (i64)sizeof(u64));
-    ((u64 *)a->bytes)[i] = v;
-    return a;
-}
 
 extern "C" float fx_array_get_f32(fx_array *a, i64 i) { return ((float *)a->bytes)[i]; }
 extern "C" void fx_array_put_f32(fx_array *a, i64 i, float v) { ((float *)a->bytes)[i] = v; }
-extern "C" fx_array *fx_array_set_f32(fx_array *a, i64 i, float v, i64 effect, fx_string *at) {
-    if (array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return 0;
-    }
-    a = fx_array_own(a, (i64)sizeof(float));
-    ((float *)a->bytes)[i] = v;
-    return a;
-}
 
 extern "C" double fx_array_get_f64(fx_array *a, i64 i) { return ((double *)a->bytes)[i]; }
 extern "C" void fx_array_put_f64(fx_array *a, i64 i, double v) { ((double *)a->bytes)[i] = v; }
-extern "C" fx_array *fx_array_set_f64(fx_array *a, i64 i, double v, i64 effect, fx_string *at) {
-    if (array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return 0;
-    }
-    a = fx_array_own(a, (i64)sizeof(double));
-    ((double *)a->bytes)[i] = v;
-    return a;
-}
 
 extern "C" u64 fx_array_get_slot(fx_array *a, i64 i, i64 width) {
     u64 v = 0;
@@ -1073,15 +1013,6 @@ extern "C" u64 fx_array_get_slot(fx_array *a, i64 i, i64 width) {
 }
 extern "C" void fx_array_put_slot(fx_array *a, i64 i, u64 v, i64 width) {
     for (i64 k = 0; k < width; k++) a->bytes[i * width + k] = (char)(v >> (8 * k));
-}
-extern "C" fx_array *fx_array_set_slot(fx_array *a, i64 i, u64 v, i64 effect, fx_string *at, i64 width) {
-    if (array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return 0;
-    }
-    a = fx_array_own(a, width);
-    fx_array_put_slot(a, i, v, width);
-    return a;
 }
 
 extern "C" fx_string *fx_bytes_cons(u8 h, fx_string *t) {

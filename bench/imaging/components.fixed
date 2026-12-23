@@ -20,13 +20,13 @@ fn upto(n: u64) -> List of u64 =
             List.Cons(i, i + 1)
     )
 
-// The first pixel of the component of `i`: each parent comes before its child, so the walk ends.
-fn root(parent: Labels, i: u64) -> u64 with OutOfBounds + Diverge =
+// The first pixel of the component of `i`: each parent comes before its child, so the walk ends, and is a position.
+fn root(parent: Labels, i: u64 is within(parent)) -> u64 is within(parent) with OutOfBounds + Diverge =
     let p = parent.at(i)
     if p < i: root(parent, p) else: i
 
 // The components of `a` and `b` made one, under the earlier first pixel.
-fn joined(parent: Labels, a: u64, b: u64) -> Labels with OutOfBounds + Diverge =
+fn joined(parent: Labels, a: u64 is within(parent), b: u64 is within(parent)) -> Labels with OutOfBounds + Diverge =
     let (ra, rb) = (root(parent, a), root(parent, b))
     if ra < rb: parent.set(rb, ra)
     else if rb < ra: parent.set(ra, rb)
@@ -38,13 +38,14 @@ fn mask(n: u64) -> Mask with Arithmetic =
         if (x * x / 64 + y * y / 32 + x * y / 48) % 16 < 9: 1 else: 0
     )
 
+// Nothing states the size of the labels the steps pass on, so each step tests its pixel.
 fn labelled(m: Mask, n: u64) -> Labels with Overflow + OutOfBounds + Diverge =
     let own = Updating.tabulate(n * n, (i) -> i)
     let linked = upto(n * n).fold(own, (parent, i) ->
         if m.at(i) == 0: parent
         else:
-            let left = if i % n > 0 && m.at(i - 1) > 0: joined(parent, i - 1, i) else: parent
-            if i >= n && m.at(i - n) > 0: joined(left, i - n, i) else: left
+            let left = if i % n > 0 && m.at(i - 1) > 0 && i < parent.size(): joined(parent, i - 1, i) else: parent
+            if i >= n && m.at(i - n) > 0 && i < left.size(): joined(left, i - n, i) else: left
     )
     upto(n * n).fold(linked, (parent, i) -> parent.set(i, parent.at(parent.at(i))))
 

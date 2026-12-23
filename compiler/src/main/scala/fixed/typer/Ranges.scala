@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Argument, Context, EffectBound, EffectRow, Elem, Met, SymKind, SymbolId, Type, render}
+import fixed.core.{Argument, Context, EffectBound, EffectRow, Elem, Met, SymKind, SymbolId, SymbolicTerm, Type, render}
 import fixed.prover.{CmpOp, Formula, Obligation, Prover, Result, Term, VarType}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
@@ -451,6 +451,67 @@ object Ranges:
     if ctx.erased then s
     else met.foldLeft(s) { case (si, (rs, ty, a)) => establish(si, Met(rs, args), ty, a) }
 
+  /** Call `t` of capability member `member` establishes the refinements of the member's parameters on its arguments, as
+    * [[established]] does for a `fn`: `self` in one is the receiver, each of whose `at` that ran before, or in an
+    * argument, had its position in range for a refinement that names it ([[RangeGoal]]). In a prop body too, since the built-in `set` tests nothing.
+    */
+  def met(s: TyperState, member: SymbolId, t: Trees.MethodCall)(using ctx: Context): TyperState =
+    val params = valueParams(s, member)
+    params.filter(s.symbols.refinementsOf(_).nonEmpty) match
+      case Nil                      => s
+      case p :: _ if t.args.isEmpty =>
+        usedAsValue(s, s"parameter ${s.symbols(p).name}", s.symbols.refinementsOf(p), member, t.span)
+      case refined =>
+        val args = selfArgument(s, member, t.receiver, ctx) ++
+          params.zip(t.args.toList.flatten).map((p, a) => (p, a, ctx.local))
+        val known = t.args.toList.flatten.foldLeft(after(t.receiver, ctx))((c, a) => after(a, c))
+        val asked = args.filter((p, _, _) => refined.contains(p)).flatMap((p, a, _) =>
+          val (own, others) = s.symbols.refinementsOf(p).partition(ofSelf(s, _).nonEmpty)
+          List((p, a, own, Some(t.receiver)), (p, a, others, None))
+        )
+        asked.foldLeft(s) { case (si, (p, a, rs, receiver)) =>
+          establish(si, Met(rs, args), si.typeOf(a).getOrElse(si.symbols(p).info), a, receiver)(using known)
+        }
+
+  /** The `self` that a refinement of `member`'s parameters names, as `receiver`. */
+  private def selfArgument(s: TyperState, member: SymbolId, receiver: Tree, ctx: Context): List[Argument] =
+    valueParams(s, member).flatMap(s.symbols.refinementsOf).flatMap(ofSelf(s, _)).distinct
+      .map((_, receiver, ctx.local))
+
+  /** The `self` that `r` names. */
+  private def ofSelf(s: TyperState, r: Type.RefinementType): Option[SymbolId] =
+    r.valueArgs.collectFirst { case SymbolicTerm.BoundVar(p) if s.symbols(p).kind == SymKind.Local => p }
+
+  /** The context of the body `fn` of capability member `member`: its parameters meet the member's refinements, but
+    * those that name `self`, which a call may prove from an `at` that a program's own type need not stop ([[met]]).
+    */
+  def implementing(s: TyperState, member: SymbolId, fn: Trees.FnLike, inner: Context): Context =
+    val params = valueParams(s, member).zip(fn.params.map(p => Trees.Ident(p.name, p.span)))
+    val args = params.map((p, a) => (p, a, inner.local))
+    inner.copy(met = inner.met ++ params.flatMap((p, a) =>
+      val rs = s.symbols.refinementsOf(p).filter(ofSelf(s, _).isEmpty)
+      inner.local.get(a.name).filter(_ => rs.nonEmpty).map(_ -> Met(rs, args))
+    ))
+
+  /** The context of what runs after `t`: each read `a.at(i)` that `t` certainly ran has passed. */
+  def after(t: Tree, ctx: Context): Context =
+    ctx.copy(facts = reads(t).map(_ -> ctx.local) ++ ctx.facts)
+
+  /** The calls of an `at` in `t` that ran if `t` did. */
+  private[typer] def reads(t: Tree): List[Trees.MethodCall] = t match
+    case m: Trees.MethodCall =>
+      val inner = (m.receiver :: m.args.toList.flatten).flatMap(reads)
+      if m.method == "at" then m :: inner else inner
+    case Trees.BinOp(Trees.BinOperator.And | Trees.BinOperator.Or, a, _, _) => reads(a)
+    case Trees.BinOp(_, a, b, _)                                            => reads(a) ++ reads(b)
+    case Trees.UnaryOp(_, a, _)                                             => reads(a)
+    case Trees.Ascribed(a, _, _)                                            => reads(a)
+    case Trees.IfExpr(c, _, _, _)                                           => reads(c)
+    case Trees.TupleExpr(es, _)                                             => es.flatMap(reads)
+    case Trees.Apply(_, as, _)                                              => as.flatMap(reads)
+    case Trees.StaticCall(_, _, as, _)                                      => as.toList.flatten.flatMap(reads)
+    case _                                                                  => Nil
+
   /** The body `body` of `fn` `id` establishes the refinements of its result on each value it returns, or that value is
     * `E107`.
     */
@@ -468,10 +529,13 @@ object Ranges:
     * passes among it. The types of those calls may not be known yet, so they are checked when the unit's are
     * ([[checkArrays]]).
     */
-  private def establish(s: TyperState, m: Met, ty: Type, arg: Tree)(using ctx: Context): TyperState =
+  private def establish(s: TyperState, m: Met, ty: Type, arg: Tree, receiver: Option[Tree] = None)(using
+      ctx: Context
+  ): TyperState =
     val on = s"refinement ${m.refinements.map(s.symbols.render).mkString(" + ")} on ${s.symbols.render(ty)}"
     def asked(arrays: Boolean) =
-      val g = RangeGoal(s, ctx, None, arg.span, arrays = arrays, branches = arrays)
+      val g =
+        RangeGoal(s, ctx, None, arg.span, arrays = arrays, branches = arrays, receiver = receiver.filter(_ => arrays))
       val self = g.operand(arg, ctx.local)
       val claims = if self == Invariants.Value.Unknown then Left(unread) else g.claim(m, self)
       val found = claims.map { cs =>
@@ -483,9 +547,9 @@ object Ranges:
     if m.refinements.isEmpty then s
     else
       val plain = asked(false)
-      val more = Option.when(!proved(plain._1))(asked(true))
-      more.filter(a => proved(a._1)).fold {
-        val (found, self, _) = more.getOrElse(plain)
+      lazy val more = asked(true)
+      Option.when(!proved(plain._1))(more).filter(a => proved(a._1)).fold {
+        val (found, self, _) = if proved(plain._1) then plain else more
         val why = found match
           case Left(reason)                          => Some(reason -> Nil)
           case Right((Result.Proved(_), _))          => None
@@ -497,8 +561,8 @@ object Ranges:
           unproved(s, arg.span, s"$on is not proved here: $w", Some(hint))
         }
       } { (_, _, calls) =>
-        val message = s"$on is not proved here: the proof takes a `tabulate` for the built-in array's"
-        val hint = "write the type `Array of …` where the call is"
+        val message = s"$on is not proved here: the proof takes a value for the built-in array"
+        val hint = "write the type `Array of …` where the value is"
         val d = Diagnostic(Severity.Error, DiagCode.E107, arg.span, message, Some(hint))
         s.copy(onArrays = calls.map(_ -> d) ++ s.onArrays)
       }
@@ -593,13 +657,20 @@ object Ranges:
     else
       val own = valueParams(s, id).map(p => s"parameter ${s.symbols(p).name}" -> s.symbols.refinementsOf(p))
       val inputs = s.symbols.inputsOf(id).zipWithIndex.map((rs, i) => s"parameter ${i + 1}" -> rs)
-      (own ++ inputs).find(_._2.nonEmpty).fold(s) { (parameter, refinements) =>
-        val rs = refinements.map(s.symbols.render).mkString(" + ")
-        val name = s.symbols(id).name
-        val msg = s"refinement $rs on $parameter of $name is not proved here: " +
-          s"$name is used as a value, and a refinement is established only at a call by name"
-        unproved(s, span, msg)
-      }
+      (own ++ inputs).find(_._2.nonEmpty).fold(s)((parameter, rs) => usedAsValue(s, parameter, rs, id, span))
+
+  private def usedAsValue(
+      s: TyperState,
+      parameter: String,
+      refinements: List[Type.RefinementType],
+      id: SymbolId,
+      span: Span
+  ): TyperState =
+    val rs = refinements.map(s.symbols.render).mkString(" + ")
+    val name = s.symbols(id).name
+    val msg = s"refinement $rs on $parameter of $name is not proved here: " +
+      s"$name is used as a value, and a refinement is established only at a call by name"
+    unproved(s, span, msg)
 
   /** What round `s` learnt: the summary of each builder a body calls, the calls, and the effect summary tables. */
   def facts(s: TyperState): BuilderFacts =

@@ -8,9 +8,8 @@ import fixed.util.Span
 
 /** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `Array of A` for an integer or float
   * `A`, an `fx_array` cell of the runtime whose elements are packed at their width. Reads borrow the cell
-  * ([[RuntimeCalls.borrows]]); `set` consumes it and writes in place when its count is 1, and past the end aborts with
-  * `OutOfBounds` (Rule S4.16.b) at the call's position; an `at` not proved in range is the prelude's body, lowered at
-  * the call ([[Satisfied.bodyInPlace]]); `tabulate` is a generated loop. `u16Le` and `f32Le`
+  * ([[RuntimeCalls.borrows]]); `set` consumes it and writes in place when its count is 1, with no test, since the typer
+  * proved its index (Rule S4.16.c); an `at` not proved in range is the prelude's body, lowered at the call ([[Satisfied.bodyInPlace]]); `tabulate` is a generated loop. `u16Le` and `f32Le`
   * (Rule S4.16.d) read the storage at a byte offset. The cell is the string cell, so an `Array of u8` is `Bytes`.
   */
 private[backend] trait Arrays:
@@ -91,7 +90,7 @@ private[backend] trait Arrays:
         case ("size", Nil)                     => Some(expr(m.receiver, sc)(r => runtime("fx_array_len", List(r))))
         case ("at", List(i)) if inRange(m, sc) => indexed(i)((r, iv) => element("get", List(r, iv)))
         case ("set", List(i, v))               =>
-          indexed(i)((r, iv) => expr(v, sc)(vv => element("set", List(r, iv, vv, outOfBounds, at))))
+          indexed(i)((r, iv) => expr(v, sc)(vv => arrayPut(r, iv, vv, access)(k)))
         case ("get", List(i))                    => indexed(i)(arrayGet(m, _, _, access, sc)(k))
         case (le @ ("u16Le" | "f32Le"), List(i)) =>
           val f = le.toLowerCase
@@ -99,6 +98,17 @@ private[backend] trait Arrays:
           else indexed(i)((r, iv) => access.sized(w => runtime(s"fx_array_$f", List(r, iv, w, outOfBounds, at))))
         case _ => None
     }
+
+  /** `a`, consumed, with `v` at `i`, which the typer proved in range: written in place where `a` is held alone. */
+  private def arrayPut(a: Atom, i: Atom, v: Atom, access: Access)(k: Atom => Expr): Expr =
+    val (own, put) = (fresh("own", CType.Boxed), fresh("put", CType.Unit))
+    access.sized(w =>
+      Expr.Let(
+        own,
+        Rhs.Call("fx_array_own", List(a, w), runtime = true),
+        access.call("put", List(own, i, v))(Expr.Let(put, _, k(own)))
+      )
+    )
 
   /** `get(i)`: `some` of the element where `i` is below the size, else `none`, built with the constructors the
     * result's representation maps them to.
@@ -186,16 +196,13 @@ private[backend] object Arrays:
 
   /** The array's runtime functions that may record an `OutOfBounds` abort. */
   def aborts(f: String): Boolean =
-    f.startsWith("fx_array_set_") || f == "fx_array_u16le" || f == "fx_array_f32le"
+    f == "fx_array_u16le" || f == "fx_array_f32le"
 
   /** The suffix of the access functions for an element in a slot, whose width they take last. */
   val slot: String = "slot"
 
   /** Whether `f` reads or writes an array's element in a slot, at a width taken from its witness. */
   def inSlot(f: String): Boolean = f.startsWith("fx_array_") && f.endsWith(s"_$slot")
-
-  /** The width in bytes of the elements the access functions with suffix `s` read and write, not [[slot]]. */
-  def width(s: String): Int = s.stripPrefix("f").toInt / 8
 
   /** The end of the name of the loop that fills a new array ([[Arrays.arrayTabulate]]). */
   val loop: String = ".tabulateLoop"

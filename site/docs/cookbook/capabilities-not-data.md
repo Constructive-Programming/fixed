@@ -97,6 +97,21 @@ fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) =
 `ramp(4).at(1)` is `0.5`, and `ramp(4).set(1, 10.0)` writes in place
 when nothing else holds the array.
 
+`set` has no failure: its index is refined, `index: I is within(self)`,
+so the compiler must be shown that it is a position of the array. A
+test shows it, and so does a read at the same index:
+
+```fixed
+fn stored(a: is Updating of (u64, u64), i: u64) -> is Updating of (u64, u64) =
+    if i < a.size(): a.set(i, 7) else: a
+
+fn bumped(a: is Updating of (u64, u64), i: u64) -> is Updating of (u64, u64) with Overflow + OutOfBounds =
+    a.set(i, a.at(i) + 1)
+```
+
+Without either it is `E107`
+([refinement types](properties.md#facts-in-a-signature)).
+
 `at` aborts with `OutOfBounds` when the position is outside the array.
 Where the compiler proves that it is inside, the packed array reads
 with no test ([`stdlib.md` Rule S4.16.e](../stdlib.md)):

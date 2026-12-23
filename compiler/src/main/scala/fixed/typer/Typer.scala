@@ -394,7 +394,7 @@ object Typer:
     val s3 = winner.origin match
       case Resolution.CapMember(cap, m) if Members.autoDerivedCap(s2, s2.symbols(m).name).contains(cap) =>
         requireBound(s2, memberBound(resolved, t, cap))
-      case Resolution.CapMember(_, m) => Ranges.read(Ranges.member(s2, m, resolved, t), m, t)
+      case Resolution.CapMember(_, m) => Ranges.met(Ranges.read(Ranges.member(s2, m, resolved, t), m, t), m, t)
       case _                          => s2
     val recorded = s3.types.resolved(t, winner.origin).instantiated(t, winner.at)
     (Ranges.mapped(s3.copy(types = recorded), resolved, winner.origin, t), result)
@@ -758,14 +758,14 @@ object Typer:
           (si3, ci1, m)
         case let: Trees.LetExpr =>
           val (si1, ci1) = typedLet(si, let)(using ci)
-          (si1.record(let, Type.UnitType), ci1, Type.UnitType)
+          (si1.record(let, Type.UnitType), Ranges.after(let.init, ci1), Type.UnitType)
         case fn: Trees.FnDecl =>
           val (si1, ci1) = Patterns.nestedFn(si, fn)(using ci)
           (si1, ci1, Type.UnitType)
         case e =>
           val expect = if lastStmt.exists(_ eq stmt) then pt else Proto.Wildcard
           val (si1, ty) = typedExpr(si, e, expect)(using ci)
-          (si1, ci, ty)
+          (si1, Ranges.after(e, ci), ty)
     }
     (s1, last)
 
@@ -804,15 +804,21 @@ object Typer:
       )(using inBody).checkRow(RowCheck(row, fx, d.name, fn.span, unused = true, runtime = main))
     }
 
-  /** Method `fn`'s body against `sig`, whose parameter types come from elsewhere (a capability's
+  /** Method `fn`'s body against `sig`, whose parameter types come from elsewhere (capability member `member`'s
     * signature): `locals` become `Local` bindings (with `self`) over the scope `ctx`.
     */
-  def typedMethodBody(s: TyperState, fn: Trees.FnLike, locals: List[(String, Type)], sig: Type.ArrowType)(using
-      ctx: Context
-  ): TyperState =
+  def typedMethodBody(
+      s: TyperState,
+      fn: Trees.FnLike,
+      member: SymbolId,
+      locals: List[(String, Type)],
+      sig: Type.ArrowType
+  )(using ctx: Context): TyperState =
     fn.body.fold(s) { body =>
       val (s1, inner) = s.enterLocals(ctx, locals, body.span)
-      val (s2, row) = typedResult(s1, body, Some(sig.rhs), s1.unifier.resolve(sig.rhs) == Type.NeverType)(using inner)
+      val (s2, row) = typedResult(s1, body, Some(sig.rhs), s1.unifier.resolve(sig.rhs) == Type.NeverType)(using
+        Ranges.implementing(s1, member, fn, inner)
+      )
       s2.checkRow(RowCheck(row, sig.fx, fn.name, body.span, unused = false, runtime = false))
     }
 

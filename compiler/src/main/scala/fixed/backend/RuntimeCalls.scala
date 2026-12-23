@@ -71,8 +71,7 @@ object RuntimeCalls:
       Arrays.suffixes.flatMap(s =>
         List(
           s"fx_array_get_$s" -> neither,
-          s"fx_array_put_$s" -> neither,
-          s"fx_array_set_$s" -> Call(fresh = true, consumes = true, "array", "`set`")
+          s"fx_array_put_$s" -> neither
         )
       ) ++
       List(

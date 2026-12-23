@@ -67,7 +67,9 @@ fn apply(f: u64 -> u64 with Overflow + OutOfBounds, i: u64) -> u64 with Overflow
 fn through(a: Image) -> Liar with OutOfBounds = Updating.tabulate(a.size(), (i) -> last(a, i))
 
 // `grown`'s size is that of what it builds only for a type that keeps the law.
-fn grown(l: Liar) -> Liar with OutOfBounds = l.set(0, 1)
+fn grown(l: Liar) -> Liar with OutOfBounds =
+    let _first = l.at(0)
+    l.set(0, 1)
 fn sized(a: Image, l: Liar) -> u64 with OutOfBounds = if 3 < grown(l).size(): last(a, 3) else: 0
 fn lied() -> Liar = Updating.tabulate(2, (i) -> i)
 fn by(a: Image, l: Liar, i: u64) -> u64 with OutOfBounds = if i < l.size(): last(a, i) else: 0

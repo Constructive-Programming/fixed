@@ -68,9 +68,9 @@ cap DenseIndexed of (A, I is DenseIndex) extends Indexed of (I, A) + Sized of (A
 pub cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
 
 // Building and replacing by position.                                                   (D2)
-pub cap Updating of (A, I is DenseIndex) extends DenseIndexed of (A, I):
+pub cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
     Self.fn tabulate(size: I, f: I -> A) -> Self
-    fn set(index: I, value: A) -> Self with OutOfBounds
+    fn set(index: I is within(self), value: A) -> Self
 ```
 
 - **`RandomAccess` is a tag and a law (owner, 2026-12-19).** It adds no member. Lookup is `Indexed`'s `get`, size and presence are `DenseIndexed`'s; `RandomAccess` states that `get` takes constant time, the cost prop `spec/cost.md` §4.1 writes for it (deferred to a future release, so today the law is prose). A linked list could satisfy `DenseIndexed` with `get` in `O(n)` and never `RandomAccess`, so the bound is to exclude it by its contract (`spec/cost.md` §8.1), not by its members. Kernels ask for `is RandomAccess of (f32, u64)`; code that only needs positions asks for `is DenseIndexed of (f32, u64)`.
@@ -99,9 +99,9 @@ typedef fx_string fx_array;   /* fx_header h (refs = 0: no child to drop); int64
 
 - **Packed and aligned.** The elements start at offset 24, aligned for every element type (cells are 8-aligned). A 512×512 `f32` image takes 1 MiB, against 2 MiB in 8-byte slots. S2 built a separate cell with a `width` word and the data at offset 32; S3 dropped the word, since the code always knows the width, to share the string cell.
 - **Width from the type.** Every access is lowered where `A` is known (the bound that selects the array names it), so it loads and stores at the fixed width through `fx_array_get_<w>`/`fx_array_put_<w>` (`w` one of `8`, `16`, `32`, `64`, `f32`, `f64`); the copy and the little-endian readers take the width as an argument.
-- **`set`.** `fx_array_set_<w>` consumes the array and writes in place when its count is 1; otherwise `fx_array_own` copies the bytes once (`array_copy`, a function of its own, so that the test is inlined) and the write goes to the copy. At an index already read (S7) the code calls `fx_array_own` and `fx_array_put_<w>` itself, with no test. `--stats` counts the two outcomes as `reuse_test_pass` and `reuse_test_fail`, as it counts other reuse tests (`ArraySuite`).
+- **`set`.** The code calls `fx_array_own`, which gives the array back when its count is 1 and otherwise copies the bytes once (`array_copy`, a function of its own, so that the test is inlined), and then `fx_array_put_<w>`. Neither tests the index: the typer proved it (Rule S4.16.c). `--stats` counts the two outcomes as `reuse_test_pass` and `reuse_test_fail`, as it counts other reuse tests (`ArraySuite`).
 - **`tabulate`.** Two generated functions per element type (`backend/Arrays.scala`): one allocates with `fx_array_new`, the other is the loop, a self call in tail position (a jump) that calls `f` through its closure and stores in place. Fusion is not involved.
-- **Bounds.** `at`, which is the prelude's body in the place of the call, and `set`, in the runtime, compare `index < len` (unsigned). On failure they record the `OutOfBounds` abort (`fx_abort_arith`, kind 2, with the call's position), which `boundsOrNone` handles and which ends the program at `main` with `fixed: panic: index out of bounds at` the position. The panic carries no index or size, as Rule S4.16.b gives the operation no payload. `set` releases its array before it aborts. The device runtime (`fixed_rt_gpu.cpp`) defines the same functions, so the `amdgcn` target builds the array too (`GpuSuite`).
+- **Bounds.** `at`, which is the prelude's body in the place of the call, compares `index < len` (unsigned). On failure it records the `OutOfBounds` abort (`fx_abort_arith`, kind 2, with the call's position), which `boundsOrNone` handles and which ends the program at `main` with `fixed: panic: index out of bounds at` the position. The panic carries no index or size, as Rule S4.16.b gives the operation no payload. The device runtime (`fixed_rt_gpu.cpp`) defines the same functions, so the `amdgcn` target builds the array too (`GpuSuite`).
 
 ### 4.3 Conversions and float maths
 
@@ -221,7 +221,7 @@ Least user cycles and instructions of five runs, in millions, on a loaded machin
 1. **Arithmetic** is asked again with the premises of a read (Rule E3.6.e.6): in `typer/Ranges.scala` (`unneeded`) for the body, and as entries beside those of reads for a call (`typer/ReadTables.scala`, `backend/ReadVersions.scala`).
 2. **`near`** is proved at its calls that way. It needs `n * n` in range to bound `x + d`, a new lemma for squares (`prover/Products.scala`).
 3. **Loops** (`backend/LoopHints.scala`). A fold whose every call starts it at two constants at most 8 apart is marked for full unrolling, and the array that the loop of `tabulate` fills is `noalias`, since nothing else holds it yet.
-4. **An index already read** (`backend/Retests.scala`, Rule S4.16.h): the histogram's `h.set(b, c + 1)` after `h.at(b)`. The read keeps its test, because `b` comes from a float.
+4. **An index already read** (`backend/Retests.scala`, Rule S4.16.h): the histogram's `h.set(b, c + 1)` after `h.at(b)`. The read keeps its test, because `b` comes from a float. (Since 2026-12-24 a `set` has no test at all, and that read is what proves its index.)
 
 `filter_chain` at 1024 goes from 1.45 to 1.15 times the cycles of C (88.7 to 70.1 million; instructions 576.4 to 400.2 million); the first two changes alone gave 4% of its cycles. The other programs stay level (`docs/baselines/imaging-2026-12-22-s7.md`). Compiling the corpus with no `props.lock` takes no more time than before.
 
@@ -363,7 +363,11 @@ The cost of the held-alone test was the call, not the test: LLVM did not inline 
 - **The abort leaves the function** (`Aborts`, Rule MM14.2 there), which is B above for any code.
 - **An index already read** (`Retests`, `spec/stdlib.md` Rule S4.16.h) is found by the comparison with the size.
 
-Against the runtime's functions, the least of 7 interleaved runs, million user cycles: `components` 145 to 141 (instructions 487 to 467 million), `phantom_cone` 1629 to 1618, `filter_chain`, `filter_grid` and `phantom_fbp` the same within 1%. `set` still tests in the runtime (`fx_array_set_<w>`); it would need a `put` without a test that the prelude can call.
+Against the runtime's functions, the least of 7 interleaved runs, million user cycles: `components` 145 to 141 (instructions 487 to 467 million), `phantom_cone` 1629 to 1618, `filter_chain`, `filter_grid` and `phantom_fbp` the same within 1%. `set` still tested in the runtime (`fx_array_set_<w>`) then.
+
+**`set` without a test** (built, 2026-12-24; owner's decision). `set` is there only with a refined index: `fn set(index: I is within(self), value: A) -> Self`, with no `OutOfBounds`, no `Optional` and no second member that tests. The seven functions `fx_array_set_*` are gone from the runtime and the device runtime. A trial that wrote `set` in the prelude over a member `put -> is Optional of Self` ran the same instructions as before and was dropped for this. What it took in the typer (`spec/effects.md` Rule E3.6.e): refinements on the parameters of a capability's method, `self` as their argument, the size of a value of a bound in a refinement, and a read that ran as a premise.
+
+`filter_chain` and `filter_grid` needed no change. In `components`, `root` and `joined` take and return positions of the labels (`u64 is within(parent)`), so the walk to the root reads with no test; the two steps of the scan test their pixel, since nothing states the size of a fold's accumulator. Its instructions go from 450.1 to 430.1 million; those of the other two are the same.
 
 **Small functions in the place of their calls** (built, 2026-12-23; `LoopHints.inlined`), which is C above for any code. A function of at most 24 `let`s with two or three calls, that never reaches itself and that nothing names as a value, is marked `alwaysinline`. LLVM's own limit left `joined` a call in the loop of `components`. The code of a library package and device code carry no mark. Before and after, the least of 9 interleaved runs on a loaded machine, million user cycles:
 

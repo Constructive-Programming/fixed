@@ -390,7 +390,7 @@ object Declarations:
         given Context =
           scope(si, cap, params ++ si.symbols.typeParamsOf(m.id), Members.partParam(si.symbols, cap))
             .copy(self = Some(self))
-        memberBody(si, m, sub)(method(_, fn, _, Option.when(kind == SymKind.Method)(self)))
+        memberBody(si, m, sub)(method(_, fn, m.id, _, Option.when(kind == SymKind.Method)(self)))
       }
     }
 
@@ -438,7 +438,7 @@ object Declarations:
             val si1 = fn.params.foldLeft(si)((sj, p) => sj.reservedName(p.name, p.span))
             given Context = scope(si1, cap, si1.symbols.typeParamsOf(e.member.id)).copy(self = Some(self))
             memberBody(si1, e.member, sub) { (sj, sig) =>
-              method(conform(sj, fn, sub, sig), fn, sig, Option.when(kind == SymKind.Method)(self))
+              method(conform(sj, fn, sub, sig), fn, e.member.id, sig, Option.when(kind == SymKind.Method)(self))
             }
       }
     }
@@ -533,10 +533,12 @@ object Declarations:
       case (si, _)                                           => si
     }
 
-  /** Type `fn`'s body against `sig`: its parameters take `sig`'s parameter types by position, and
-    * a method's `self` is `self`.
+  /** Type `fn`'s body, of capability member `member`, against `sig`: its parameters take `sig`'s parameter types by
+    * position, and a method's `self` is `self`.
     */
-  private def method(s: TyperState, fn: Trees.FnLike, sig: Type, self: Option[Type])(using Context): TyperState =
+  private def method(s: TyperState, fn: Trees.FnLike, member: SymbolId, sig: Type, self: Option[Type])(using
+      Context
+  ): TyperState =
     sig match
       case arrow @ Type.ArrowType(lhs, _, _) =>
         val params = Members.params(lhs)
@@ -546,7 +548,7 @@ object Declarations:
             fn.span,
             s"${fn.name} takes ${params.size} parameter(s), this definition ${fn.params.size}"
           )
-        else Typer.typedMethodBody(s, fn, fn.params.map(_.name).zip(params) ++ self.map("self" -> _), arrow)
+        else Typer.typedMethodBody(s, fn, member, fn.params.map(_.name).zip(params) ++ self.map("self" -> _), arrow)
       case _ => s
 
   /** Item 6 of the owner's decision of 2026-11-26 (`spec/type_system.md` Rule 6.2.c): a member of

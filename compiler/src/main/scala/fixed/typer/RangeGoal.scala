@@ -12,7 +12,8 @@ import fixed.util.Span
   * facts-lane decision may rely on (`spec/properties.md` Rule P7.8); the typer's own range goals
   * accept every prop it recorded. `arrays`: every array is the built-in one ([[read]]), so sizes are known.
   * `branches`: an `if` or a `match` has its branches' values ([[branched]]), as in the result of a `fn` and in a read;
-  * an arithmetic goal knows such an operand by its type's range.
+  * an arithmetic goal knows such an operand by its type's range. `receiver`: that of the
+  * member call whose refinement is the goal, each of whose `at` that ran before had its position in range ([[ran]]).
   */
 final private[typer] class RangeGoal(
     s: TyperState,
@@ -21,7 +22,8 @@ final private[typer] class RangeGoal(
     site: Span,
     accepted: Span => Boolean = _ => true,
     arrays: Boolean = false,
-    branches: Boolean = false
+    branches: Boolean = false,
+    receiver: Option[Tree] = None
 ):
   private val vars = scala.collection.mutable.LinkedHashMap.empty[String, VarType]
   private val hyps = scala.collection.mutable.ListBuffer.empty[Formula]
@@ -107,10 +109,25 @@ final private[typer] class RangeGoal(
     callee(s, a)(using ctx.copy(local = scope)).filter(id => !ctx.erased && s.symbols.refinementsOf(id).nonEmpty)
       .map(id => Met(s.symbols.refinementsOf(id), valueParams(s, id).zip(a.args).map((p, x) => (p, x, scope))))
 
-  /** What `m` claims of the value `self`: its refinements, their arguments those of the call, or the parameters. */
+  /** What `m` claims of the value `self`: its refinements, their arguments those of the call, or the parameters. A name
+    * with no type is a parameter of the body that satisfies a member ([[Ranges.implementing]]).
+    */
   def claim(m: Met, self: Invariants.Value): Either[String, List[Formula]] =
-    def argument(p: SymbolId) = m.args.find(_._1 == p).fold(bound(p))((_, a, scope) => operand(a, scope))
+    def argument(p: SymbolId) = m.args.find(_._1 == p).fold(bound(p)) {
+      case (_, a @ Trees.Ident(n, _), scope) if s.typeOf(a).isEmpty =>
+        scope.get(n).fold(Invariants.Value.Unknown)(bound)
+      case (_, a, scope) => read(p, a, scope)
+    }
+    def read(p: SymbolId, a: Tree, scope: Map[String, SymbolId]) =
+      (if s.symbols(p).kind == SymKind.Local then Some(indexType(m)) else sizeType(s.symbols(p).info))
+        .fold(operand(a, scope))(vt => Invariants.Value.Sized(size(a, sizeOf, scope, vt).getOrElse(fresh(vt))))
     Prover.all(m.refinements.map(Refinements.claim(s.symbols, _, self, argument, accepted)))
+
+  /** The type of the size of the receiver of the member call that met `m`: that of the refined index. */
+  private def indexType(m: Met): VarType =
+    m.args.find((p, _, _) => s.symbols.refinementsOf(p).nonEmpty).flatMap((_, i, _) => intType(i)).getOrElse(
+      VarType.U64
+    )
 
   private def stated(m: Met, self: => Invariants.Value): Unit =
     m.refinements.foreach(r => claim(m.copy(refinements = List(r)), self).foreach(hyps ++= _))
@@ -129,7 +146,21 @@ final private[typer] class RangeGoal(
       vars ++= vs
       invariants(name, t, ".")
       v
+    }).orElse(sizeType(t).map { vt =>
+      val size = s"$name.$sizeOf"
+      vars.getOrElseUpdate(size, vt)
+      Invariants.Value.Sized(Term.Var(size))
     }).getOrElse(Invariants.Value.Unknown)
+
+  /** The integer type of the size of a value of type `t`, where a bound of `t` says that it has one. */
+  private def sizeType(t: Type): Option[VarType] =
+    val bound = s.unifier.resolve(t) match
+      case Type.TypeRef(p, _) if s.symbols(p).kind == SymKind.TypeParam => Type.IsBound(Members.boundsOf(s.symbols, p))
+      case other                                                        => other
+    s.symbols.prelude.get("Sized").flatMap { sized =>
+      bounds(s, bound).collect { case c: Type.CapRef => Members.argumentsAt(s, Some(c), sized, Nil)._1 }
+        .collectFirst { case List(_, Type.PrimType(p)) => p }.flatMap(bounded)
+    }
 
   /** `t` as a refinement reads it: a data value by its fields, any other as [[value]]. */
   def operand(t: Tree, scope: Map[String, SymbolId]): Invariants.Value =
@@ -358,7 +389,7 @@ final private[typer] class RangeGoal(
   /** The calls taken for members of the built-in array or of the prelude's `Raster`, where `arrays`. */
   private val relied = scala.collection.mutable.ListBuffer.empty[Tree]
 
-  def onCalls: List[Tree] = relied.toList
+  def onCalls: List[Tree] = relied.toList.filterNot(c => receivers.exists(_._1 eq c))
 
   /** Whether each call relied on is one of the built-in array. */
   def onArrays: Boolean = relied.forall(s.typeOf(_).exists(isArray(s, _)))
@@ -593,7 +624,35 @@ final private[typer] class RangeGoal(
     case _                                           => List(t)
 
   private def known(c: Tree, scope: Map[String, SymbolId]): Unit =
-    conjuncts(c).foreach(formula(_, scope, true, true).foreach(hyps += _))
+    conjuncts(c).foreach { t =>
+      formula(t, scope, true, true).foreach(hyps += _)
+      if receiver.nonEmpty then Ranges.reads(t).foreach(ran(_, scope))
+    }
+
+  /** The call `m` of an `at` ran: its position is in range, as the built-in array's `at` stops past the end. A program's
+    * own need not, so this is a premise only where `m`'s receiver is one of [[receivers]].
+    */
+  private def ran(m: Trees.MethodCall, scope: Map[String, SymbolId]): Unit =
+    for
+      a <- path(m.receiver, scope) if member(m, "DenseIndexed", "at") && receivers.exists(path(_, _).contains(a))
+      i <- m.args.toList.flatten
+      n <- size(m.receiver, sizeOf, scope, VarType.U64)
+      x <- term(i, scope)
+    do hyps ++= List(Formula.Cmp(CmpOp.Ge, x, zeroC), Formula.Cmp(CmpOp.Lt, x, n))
+
+  /** The value `receiver` and those it is made of by `set`, all of one type and of one size where that is the built-in
+    * array. What is taken of them needs no check that it is ([[onCalls]]): the goal is a refinement of the type's own
+    * member, whose body in a program's type takes no premise from it ([[Ranges.implementing]]).
+    */
+  private lazy val receivers: List[(Tree, Map[String, SymbolId])] = receiver.toList.flatMap(made(_, ctx.local))
+
+  private def made(t: Tree, scope: Map[String, SymbolId]): List[(Tree, Map[String, SymbolId])] =
+    val from = t match
+      case m: Trees.MethodCall if member(m, "Updating", "set") => made(m.receiver, scope)
+      case Trees.Ascribed(a, _, _)                             => made(a, scope)
+      case Trees.Ident(n, _)                                   => scope.get(n).flatMap(s.lets.get).toList.flatMap(made)
+      case _                                                   => Nil
+    (t, scope) :: from
 
   private def facts(at: Context): Unit =
     at.facts.foreach(known)

@@ -1370,9 +1370,9 @@ fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
    A cell with no counted child: `len` elements, packed at their width (1, 2, 4 or 8 bytes, from the
    element type, or from its witness where the code does not know it) and little-endian from offset 24, followed by a zero byte. It is laid out as `fx_string` is, so an
    `Array of u8` is a byte string: `Bytes` (spec/stdlib.md Rule S3.7.a), `fx_bytes_*`, `fx_str_eq`, `fx_str_cmp` and
-   `fx_str_from_utf8` take it as it is. Reads borrow the array (`RuntimeCalls.borrows`); `fx_array_set_*` consumes it
-   and writes in place when its count is 1, else copies it once. The count test is counted as a reuse's is. An index
-   at or past `len` aborts with `OutOfBounds` (Rule S4.16.b), at the position the code passes. */
+   `fx_str_from_utf8` take it as it is. Reads borrow the array (`RuntimeCalls.borrows`); a write takes it
+   from `fx_array_own`, which gives it back where its count is 1 and else copies it once, then puts the element. The
+   count test is counted as a reuse's is. Neither a get nor a put tests its index: the code that calls it does. */
 
 typedef fx_string fx_array;
 
@@ -1387,13 +1387,6 @@ fx_array *fx_array_new(int64_t len, int64_t width) {
 }
 
 int64_t fx_array_len(fx_array *a) { return a->len; }
-
-/* Whether `i` is past the end: then the abort is pending (`fx_abort_arith`, kind 2) and the caller returns. */
-static bool fx_array_out(fx_array *a, int64_t i, int64_t effect, fx_string *at) {
-    if ((uint64_t)i < (uint64_t)a->len) return false;
-    fx_abort_arith(effect, 2, at);
-    return true;
-}
 
 /* A copy of `a`, the caller's share of `a` released. Apart from `fx_array_own`, which is then small enough to be
    inlined at each write: the call took 14% of the cycles of `bench/imaging/components`. */
@@ -1451,15 +1444,6 @@ uint8_t fx_array_get_8(fx_array *a, int64_t i) {
     return v;
 }
 void fx_array_put_8(fx_array *a, int64_t i, uint8_t v) { memcpy((uint8_t *)(void *)a->bytes + i, &v, sizeof v); }
-fx_array *fx_array_set_8(fx_array *a, int64_t i, uint8_t v, int64_t effect, fx_string *at) {
-    if (fx_array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return NULL;
-    }
-    a = fx_array_own(a, (int64_t)sizeof v);
-    fx_array_put_8(a, i, v);
-    return a;
-}
 
 uint16_t fx_array_get_16(fx_array *a, int64_t i) {
     uint16_t v;
@@ -1467,15 +1451,6 @@ uint16_t fx_array_get_16(fx_array *a, int64_t i) {
     return v;
 }
 void fx_array_put_16(fx_array *a, int64_t i, uint16_t v) { memcpy((uint16_t *)(void *)a->bytes + i, &v, sizeof v); }
-fx_array *fx_array_set_16(fx_array *a, int64_t i, uint16_t v, int64_t effect, fx_string *at) {
-    if (fx_array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return NULL;
-    }
-    a = fx_array_own(a, (int64_t)sizeof v);
-    fx_array_put_16(a, i, v);
-    return a;
-}
 
 uint32_t fx_array_get_32(fx_array *a, int64_t i) {
     uint32_t v;
@@ -1483,15 +1458,6 @@ uint32_t fx_array_get_32(fx_array *a, int64_t i) {
     return v;
 }
 void fx_array_put_32(fx_array *a, int64_t i, uint32_t v) { memcpy((uint32_t *)(void *)a->bytes + i, &v, sizeof v); }
-fx_array *fx_array_set_32(fx_array *a, int64_t i, uint32_t v, int64_t effect, fx_string *at) {
-    if (fx_array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return NULL;
-    }
-    a = fx_array_own(a, (int64_t)sizeof v);
-    fx_array_put_32(a, i, v);
-    return a;
-}
 
 uint64_t fx_array_get_64(fx_array *a, int64_t i) {
     uint64_t v;
@@ -1499,15 +1465,6 @@ uint64_t fx_array_get_64(fx_array *a, int64_t i) {
     return v;
 }
 void fx_array_put_64(fx_array *a, int64_t i, uint64_t v) { memcpy((uint64_t *)(void *)a->bytes + i, &v, sizeof v); }
-fx_array *fx_array_set_64(fx_array *a, int64_t i, uint64_t v, int64_t effect, fx_string *at) {
-    if (fx_array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return NULL;
-    }
-    a = fx_array_own(a, (int64_t)sizeof v);
-    fx_array_put_64(a, i, v);
-    return a;
-}
 
 float fx_array_get_f32(fx_array *a, int64_t i) {
     float v;
@@ -1515,15 +1472,6 @@ float fx_array_get_f32(fx_array *a, int64_t i) {
     return v;
 }
 void fx_array_put_f32(fx_array *a, int64_t i, float v) { memcpy((float *)(void *)a->bytes + i, &v, sizeof v); }
-fx_array *fx_array_set_f32(fx_array *a, int64_t i, float v, int64_t effect, fx_string *at) {
-    if (fx_array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return NULL;
-    }
-    a = fx_array_own(a, (int64_t)sizeof v);
-    fx_array_put_f32(a, i, v);
-    return a;
-}
 
 double fx_array_get_f64(fx_array *a, int64_t i) {
     double v;
@@ -1531,15 +1479,6 @@ double fx_array_get_f64(fx_array *a, int64_t i) {
     return v;
 }
 void fx_array_put_f64(fx_array *a, int64_t i, double v) { memcpy((double *)(void *)a->bytes + i, &v, sizeof v); }
-fx_array *fx_array_set_f64(fx_array *a, int64_t i, double v, int64_t effect, fx_string *at) {
-    if (fx_array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return NULL;
-    }
-    a = fx_array_own(a, (int64_t)sizeof v);
-    fx_array_put_f64(a, i, v);
-    return a;
-}
 
 /* An element whose type the code does not know, in its slot, at the width its witness gives (`fx_w_size`): zero-extended,
    as a slot of unknown type is (spec/compilation_model.md Rule CM3.3). */
@@ -1551,15 +1490,6 @@ uint64_t fx_array_get_slot(fx_array *a, int64_t i, int64_t width) {
 }
 void fx_array_put_slot(fx_array *a, int64_t i, uint64_t v, int64_t width) {
     memcpy(a->bytes + i * width, &v, (size_t)width);
-}
-fx_array *fx_array_set_slot(fx_array *a, int64_t i, uint64_t v, int64_t effect, fx_string *at, int64_t width) {
-    if (fx_array_out(a, i, effect, at)) {
-        fx_drop(&a->h);
-        return NULL;
-    }
-    a = fx_array_own(a, width);
-    fx_array_put_slot(a, i, v, width);
-    return a;
 }
 
 /* ---- parsing (Parseable, spec/stdlib.md Rule S4.9.b) and trim ---- */

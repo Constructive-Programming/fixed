@@ -36,11 +36,11 @@ fn bump(h: Counts, i: u64) -> Counts with Overflow + OutOfBounds =
 
 fn other(h: Counts, i: u64) -> Counts with Overflow + OutOfBounds =
     let c = h.at(i)
-    h.set(i + 1, c)
+    if i + 1 < h.size(): h.set(i + 1, c) else: OutOfBounds.outOfBounds()
 
 fn apart(h: Counts, g: Counts, i: u64) -> Counts with OutOfBounds =
     let c = h.at(i)
-    g.set(i, c)
+    if i < g.size(): g.set(i, c) else: OutOfBounds.outOfBounds()
 
 fn most(i: u64) -> u64 with Overflow = i * 2 + 1
 

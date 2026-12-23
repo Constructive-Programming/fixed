@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.19
+**Status:** Draft v0.3.20
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-23
+**Last revised:** 2026-12-24
+
+**Changes from v0.3.19.** Rule CM3.6, as built: the runtime function `fx_array_set_slot` is gone, since `set` is a store with no test (`spec/stdlib.md` Rule S4.16.c).
 
 **Changes from v0.3.18.** Rule CM5.5: small functions compiled in the place of their calls are named beside the copies, charged nothing.
 
@@ -171,7 +173,7 @@ The **rest form** of a value is how it is stored inside a flat container or insi
 - A **flat container** (for example a packed array, a satisfier of `Sequencing`) stores each element at its width. The stride comes from the element's witness in baseline code and is a constant in a clone.
 - Storing an element narrows its slot to its width; loading it widens it again (Rule CM3.3).
 
-As built, for the prelude's packed array (`spec/stdlib.md` Rule S4.16.c): baseline code reads and writes an element through `fx_array_get_slot`, `fx_array_put_slot` and `fx_array_set_slot`, which take the width as an argument and load by zero extension; a clone uses the functions of its element type. An array of references is not built (`B005`); the runtime ends the program with status 103 if baseline code ever asks for one.
+As built, for the prelude's packed array (`spec/stdlib.md` Rule S4.16.c): baseline code reads and writes an element through `fx_array_get_slot` and `fx_array_put_slot`, which take the width as an argument and load by zero extension; a clone uses the functions of its element type. An array of references is not built (`B005`); the runtime ends the program with status 103 if baseline code ever asks for one.
 
 A data cell is not a flat container: its payload fields are slots (`spec/memory_management.md` Rule PR3.1).
 

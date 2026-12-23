@@ -125,10 +125,13 @@ cap DenseIndexed of (A, I is DenseIndex) extends Indexed of (I, A) + Sized of (A
 // (spec/stdlib.md Rule S4.16.a).
 cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
 
-// Rule S4.16.c: building and replacing by position.
-cap Updating of (A, I is DenseIndex) extends DenseIndexed of (A, I):
+// Rule S4.16.c: building and replacing by position. `set` tests nothing: its caller proves that the index is one.
+fn within(c: C is Sized of (A, I)) -> cap of (I is Integral) =
+    prop inside: 0 <= Self && Self < c.size()
+
+cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
     Self.fn tabulate(size: I, f: I -> A) -> Self
-    fn set(index: I, value: A) -> Self with OutOfBounds
+    fn set(index: I is within(self), value: A) -> Self
 
 // The bytes of a packed buffer, little-endian, from a byte offset (docs/plans/phase-5.1-numeric-arrays.md §4.4).
 cap LittleEndian:

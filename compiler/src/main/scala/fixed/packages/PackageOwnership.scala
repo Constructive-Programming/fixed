@@ -56,22 +56,27 @@ private[packages] object PackageOwnership:
         }
     }
 
-  /** `E107` for each refinement of a parameter of an exported function: its interface has the type without it, so a
-    * caller in another package would not establish what the body takes as true (`spec/effects.md` Rule E3.6.e). A
-    * refinement of a result is only not known there.
+  /** `E107` for each refinement of a parameter of an exported function or of a member of an exported capability: its
+    * interface has the type without it, so a caller in another package would not establish what the body takes as true
+    * (`spec/effects.md` Rule E3.6.e). A refinement of a result is only not known there.
     */
   def checkRefinedParameters(unit: CompilationUnit): List[Diagnostic] =
+    def named(name: String) = unit.symbols.scope.get(name).toList
+    val exported = unit.items.flatMap {
+      case f: Trees.FnDecl if f.isPublic  => named(f.name).map(_ -> f.span)
+      case c: Trees.CapDecl if c.isPublic => named(c.name).flatMap(unit.symbols.membersOf(_)).map(m => m.id -> m.span)
+      case _                              => Nil
+    }
     for
-      case f: Trees.FnDecl <- unit.items if f.isPublic
-      id <- unit.symbols.scope.get(f.name).toList
+      (id, span) <- exported
       p <- unit.symbols.membersOf(id).toList
       r <- unit.symbols.refinementsOf(p.id).headOption
     yield
       val message =
-        s"refinement ${unit.symbols.render(r)} on parameter ${p.name} of ${f.name} is not in the interface " +
-          "of its package: a caller in another package would not establish it"
+        s"refinement ${unit.symbols.render(r)} on parameter ${p.name} of ${unit.symbols(id).name} is not in the " +
+          "interface of its package: a caller in another package would not establish it"
       val hint = "test the value in the body of a `pub fn`, and call a private `fn` with the refinement"
-      Diagnostic(Severity.Error, DiagCode.E107, f.span, message, Some(hint))
+      Diagnostic(Severity.Error, DiagCode.E107, span, message, Some(hint))
 
   /** Check an imported function's contract against its own signature, and normalize it so that it can never
     * weaken a requirement: a disposing parameter of bare type parameter `T` without `Cleanup of T` is affine-only.

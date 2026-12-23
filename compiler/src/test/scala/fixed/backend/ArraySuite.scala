@@ -3,7 +3,7 @@ package fixed.backend
 import fixed.util.DiagCode
 
 /** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `set` writes in place on an array held
-  * alone and copies a shared one once; an index past the end aborts with `OutOfBounds` (Rule S4.16.b); an element
+  * alone and copies a shared one once, with no test; a read past the end aborts with `OutOfBounds` (Rule S4.16.b); an element
   * the array does not hold is `B005`. `modes/array_basic` runs the members in every mode.
   */
 class ArraySuite extends munit.FunSuite, EmitHarness:
@@ -22,8 +22,8 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       assertEquals(c("reuse_test_fail"), 1L, m)
     }
 
-  test("Rule S4.16.b: at and set past the end abort with OutOfBounds at the call, status 101"):
-    List("at(2).show()", "set(2, 0).at(0).show()").foreach { call =>
+  test("Rule S4.16.b: at past the end aborts with OutOfBounds at the call, status 101"):
+    List("at(2).show()", "set(1, 0).at(2).show()").foreach { call =>
       val src = ramp + s"fn main() -> () with Console + OutOfBounds =\n    Console.printLine(ramp(2).$call)\n"
       modes.foreach { mode =>
         val (code, out, err) = run("array_bounds", src, "", mode)
@@ -162,6 +162,31 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       assertEquals((status, out), (101, "50\n7\n"), s"$mode: $err")
       assert(err.contains("fixed: panic: index out of bounds at read_in_place.fixed:4:26"), s"$mode: $err")
     }
+
+  test("Rule S4.16.c: `set` is a store with no test, after the test that proves it"):
+    val src = header + "type Own = RandomAccess of (u64, u64) + Updating of (u64, u64)\n\n" +
+      "fn own(n: u64) -> Own = Updating.tabulate(n, (i) -> i)\n\n" +
+      "fn stored(xs: Own, i: u64) -> Own = if i < xs.size(): xs.set(i, 7) else: xs\n\n" +
+      "fn main() -> () with Console + OutOfBounds =\n    let a = own(3)\n" +
+      "    Console.printLine(stored(a, 2).at(2).show())\n    Console.printLine(stored(a, 3).at(2).show())\n"
+    val code = ir("set_in_place", src, Mode.Default).linesIterator.dropWhile(!_.matches("define .*fx_u_stored.*"))
+      .takeWhile(_ != "}").toList
+    val counts = List("fx_array_len", "fx_array_own", "fx_array_put_64", "fx_abort_arith", "fx_aborting")
+      .map(f => code.tail.count(l => l.contains(" call ") && l.contains(f)))
+    assertEquals(counts, List(1, 1, 1, 0, 0), code.mkString("\n"))
+    check("set_in_place", src, "7\n2\n"): Unit
+
+  test("a loop whose step ends in a second read, or a write, at an index already read keeps no frame for a step"):
+    val src = header + "type Own = RandomAccess of (u64, u64) + Updating of (u64, u64)\n\n" +
+      "fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "fn bumped(a: Own, by: Own) -> Own with OutOfBounds =\n    upto(1000000).fold(a, (a, i) ->\n" +
+      "        let l = by.at(i)\n        let c = a.at(l)\n        a.set(l, c.wrappingAdd(1)))\n\n" +
+      "fn last(a: Own) -> u64 with OutOfBounds =\n    upto(1000000).fold(0, (s, i) ->\n" +
+      "        let c = a.at(i)\n        if c < s: s else: a.at(i))\n\n" +
+      "fn main() -> () with Console + OutOfBounds =\n" +
+      "    let by = Updating.tabulate(1000000, (i) -> i / 2)\n" +
+      "    Console.printLine(last(bumped(Updating.tabulate(1000000, (i) -> i), by)).show())\n"
+    check("long_retests", src, "999999\n"): Unit
 
   test("Rule S4.16.b: a tested read of `Bytes` is that of any array, by its type or by a bound"):
     val src = header + "fn pick(b: Bytes, i: u64) -> u8 with OutOfBounds = b.at(i)\n\n" +
