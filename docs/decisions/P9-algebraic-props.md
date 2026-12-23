@@ -1,0 +1,129 @@
+# P9 — Props outside a type, algebraic laws, and facts on parameters and results
+
+**Status:** Proposed, 2026-12-23. Nothing here is built, and nothing is normative in `spec/` yet.
+**Decided by the owner (2026-12-23):** the prover uses every prop in scope when it removes a check; a law is written algebraically, apart from overflow; facts on parameters and results are designed together with top-level props.
+**Affects (when adopted):** `spec/properties.md` (Rules P4.2, P4.3.a, P7.2, P7.4, §3.3), `spec/type_system.md` (Rule 6.3.3, OQ-T3), `spec/stdlib.md` (§4.9), `spec/effects.md` (Rule E3.6.d), `spec/syntax_grammar.ebnf`. It is a first part of stage 3 of `docs/decisions/P7-stratified-verification.md`, without proof terms or induction.
+
+## Problem
+
+A program should be able to give the prover a fact it does not find, in Fixed and not by a change of the compiler. Today a prop belongs to a capability, a data type, a `satisfies` block or a refinement capability (Rule P4.3.a), and what the prover knows of products is Scala code (`prover/Products.scala`).
+
+`bench/imaging/walnut_fdk.fixed` shows the cost. It reads a voxel at `(z * height + y) * width + x` and takes 1.52 times the cycles of C. Rewritten by hand, on the same compiler, it takes 1.06 times. The trace found five places where a fact is lost:
+
+| # | Cause | Kind |
+|---|---|---|
+| 1 | the position multiplies three variables, and the built-in rules cover products of two | a law is missing |
+| 2 | at a call, the fields that only an invariant names (`rows`, `cells.size()`) are not made equal to the argument's | compiler defect |
+| 3 | a lambda does not know what the function that calls it guarantees | a fact on a parameter |
+| 4 | a constant argument loses the proof | compiler defect, not traced to its end |
+| 5 | nothing is known of the fields of a returned value | a fact on a result |
+
+This document is about 1, 3 and 5. Defects 2 and 4 are repaired on their own.
+
+## 1. Laws are algebraic
+
+A law and overflow are two questions:
+
+- **The law** says how the operations relate: `(a + b) * c == a * c + b * c`. It belongs to the algebra.
+- **Overflow** says whether one type can hold a result. It belongs to the operation on that type, and Rule E3.6.d decides it.
+
+A law over `u64` with the condition `d <= u64.max / h` mixes them. So a law is stated over a capability, and never names a machine type or its limits:
+
+```fixed
+// Numbers without a value between `a` and `a + 1`. A tag and its laws, as `RandomAccess` is over `DenseIndexed`.
+cap Integral extends Numeric + Ord:
+    prop distributes: forall (a: Self, b: Self, c: Self) -> (a + b) * c == a * c + b * c
+    prop scales: forall (a: Self, b: Self, c: Self) -> a <= b && 0 <= c implies a * c <= b * c
+    prop discrete: forall (a: Self, b: Self) -> a < b implies a + 1 <= b
+    // and the usual laws of `+`, `*`, `0`, `1` and the order
+```
+
+`Numeric` cannot hold these laws itself: `f32` and `f64` satisfy it, and they break `distributes`. They do not satisfy `Ord`, so they are not `Integral`.
+
+**Meaning.** A law speaks of an operation where that operation has a value. It does not claim that the operation fits, so it is no proof that a check may go. This differs from Rule P4.2, which refuses an operation in a prop that may overflow; that rule stays for a prop over a concrete type. It keeps the decision of 2026-11-26 that a prop has no "mathematical" integers of its own: the law is over `Self`.
+
+**Use.** A range goal already speaks of the exact results of `+`, `-` and `*`, which are integers, and asks whether they fit. The integers are a model of `Integral`, so every law proved from its props holds of the terms of a range goal. The goal then decides overflow, as today.
+
+## 2. Props at the top level
+
+A `prop` may stand at the top level. Its binders are typed by a capability, with a type variable as in a `fn`:
+
+```fixed
+prop rowFits: forall (y: N is Integral, h: N, z: N, d: N) ->
+    y < h && z < d && 0 <= h implies z * h + y < d * h
+```
+
+`0 <= h` belongs to the algebra: without it the statement is false for negative numbers. On `u64` it is always true, so no caller writes anything for it.
+
+- **Proof.** Once, from the props of the capabilities of its binders and from the other props in scope that stand before it, so that no proof is circular. `rowFits` follows from `discrete`, `scales` and `distributes`.
+- **Status.** As for any prop: `proved`, `assumed`, open or failed, and a line in `props.lock`. `assume prop` works as elsewhere.
+- **Visibility.** Private by default; `pub prop` is exported and comes into scope with `use`. The prelude's are in scope everywhere.
+- **Cost at run time.** None.
+
+## 3. The prover uses every prop in scope
+
+A range goal, a read, a data invariant and a prop take as premises all `proved` and `assumed` props in scope. An open prop is never used (Rule P7.8.a). The program names none of them.
+
+A law has infinitely many instances, so the compiler must choose which to give the prover, in the same way on every machine:
+
+1. **Patterns.** The operations and calls in a law that together name all its binders are its pattern: `z * h + y` and `d * h` for `rowFits`.
+2. **Matching.** The pattern is matched against the terms of the goal and its premises, up to the order of `+` and `*`. A match gives one instance. A term may stand for a binder, so `row * w + x` with `row` equal to `z * h + y` uses `rowFits` a second time.
+3. **Bounds.** One further round of matching on the terms the instances bring in, and a fixed number of instances for a goal.
+4. **Order.** The goal is tried without them first. A prop added to the scope thus never loses a proof that did not need props.
+
+**Known cost.** A new prop can change which instances reach the bound, and so lose a proof that did need props. `props.lock` shows it, and the report names the props a proof used and says when the bound was reached.
+
+The key of a goal in `props.lock` covers the instances it was given. A goal that no prop matches keeps its key.
+
+Later, the rules in `Products.scala` can become props of `Integral`. What stays in the compiler is the matching.
+
+## 4. Facts on parameters and results
+
+Refinement capabilities already state a fact on a parameter: `fn f(x: u64 is below(10))`. Two limits stop them from covering causes 3 and 5: their arguments are constants (Rule 6.3.3), and the compiler establishes one only on a parameter of a top-level `fn`. Lifting both covers parameters, parameters of a function type, and results:
+
+```fixed
+fn below(n: N is Ord) -> cap of N =
+    prop under: Self < n
+
+fn sized(w: u64, h: u64, d: u64) -> cap of Volume =
+    prop sides: Self.width == w && Self.height == h && Self.depth == d
+
+fn volume(
+    width: u64, height: u64, depth: u64,
+    f: (u64 is below(width), u64 is below(height), u64 is below(depth)) -> f64
+) -> Volume is sized(width, height, depth) with Overflow = …
+```
+
+- An argument may be a constant, an earlier parameter of the same signature, or in a result any parameter.
+- `volume` must prove each `below` where it calls `f`. Inside a lambda passed as `f`, they are premises.
+- `volume` must prove `sized` of what it returns. At a call it is a premise about the result.
+- No `result` binder is needed (`docs/decisions/X6-result-binder.md`): `Self` is the value.
+- A refinement with a parameter does not take part in type identity or in the choice of a representation. It is an obligation and a premise, and is erased.
+
+**This revises an earlier decision.** In the fourth round of P6 the owner chose constants only and left the rest to OQ-T3 (dependent types). This proposal takes the smallest part of OQ-T3: values already bound in the signature.
+
+## 5. Order of work
+
+| Stage | Contents | Test |
+|---|---|---|
+| 0 | defects 2 and 4 | the small programs of the trace, each without checks |
+| 1 | `Integral`; top-level `prop`; proofs of props use the product rules | `rowFits` is `proved` |
+| 2 | matching, with every prop in scope | `(z * h + y) * w + x` needs no `let row` |
+| 3 | refinements with parameters, on function types and results | `volume` and `voxel` need no added `if` |
+| 4 | the rules of `Products.scala` as props of `Integral` | no program loses a proof |
+
+After stage 3, `walnut_fdk` as committed, with only its types changed, should run without checks in its loops. That is the measure of the whole.
+
+## What was tried (2026-12-23)
+
+- `rowFits` over `u64` with the overflow condition, in a `data` body, is accepted and stays open after 625 steps: proofs of props do not use the product rules.
+- A `cap` that extends `Numeric + Ord` with `distributes` is refused with `T002`: `Self` of such a capability is not taken as a numeric operand, nor is the literal `0`. Stage 1 repairs this.
+- `u64 is below(10)` on a parameter is accepted. On a parameter of a function type and on a result it is `E107`.
+- Not tried: matching. That two uses of `rowFits` prove the position of a voxel is argued here and not run.
+
+## Open questions
+
+- **OQ-P9.1 — Name.** `Integral`, or another name for the capability of these laws.
+- **OQ-P9.2 — Built-in types.** `u64` and the other integer types satisfy the laws by construction, as they satisfy the order's (`spec/stdlib.md` Rule S4.8.a). A program's type must prove them. Wrapping types fail `scales`, as they should.
+- **OQ-P9.3 — Constants only.** Whether to revise Rule 6.3.3 as §4 says.
+- **OQ-P9.4 — The falsifier.** Which types it tries for a binder typed by a capability; an input whose operation overflows should be skipped, since the law does not speak of it.
