@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.30
+**Status:** Draft v0.3.31
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-23
+
+**Changes from v0.3.30.** Rule S4.16.b: on the built-in array too, `at` is the prelude's body, which the compiler puts in the place of the call, and the abort names the call's position. No program changes its result.
 
 **Changes from v0.3.29.** Rule S4.9.k (`docs/decisions/P9-algebraic-props.md`, stage 5): `Integral` has five laws of `/` and `%`, which a type that satisfies it discharges too. Rule S4.9.k.1: the prover reads a product of sums by `distributes`, and a quotient and a remainder by those five.
 
@@ -1011,7 +1013,7 @@ fn boundsOrNone(body: () -> A with OutOfBounds + E) -> is Optional of A with E
     fn at(index: I) -> A with OutOfBounds = self.get(index).fold((v) -> v, () -> OutOfBounds.outOfBounds())
 ```
 
-`at` is `get` with its absent branch as an abort, so a wrong index is never read as a default value. `OutOfBounds` is abortive and built like `Overflow` (`spec/effects.md` §3.6). `boundsOrNone` gives the result back as an `Optional`. At `main` it ends the program with status 101 and `fixed: panic: index out of bounds at` the position of the operation; for the body above that position is the prelude's. The operation carries no payload, because the index type is generic. A satisfaction may write its own `at`, which must agree with `get`. Where the prover shows the index in range, the built-in array reads it without a test (Rule S4.16.e).
+`at` is `get` with its absent branch as an abort, so a wrong index is never read as a default value. `OutOfBounds` is abortive and built like `Overflow` (`spec/effects.md` §3.6). `boundsOrNone` gives the result back as an `Optional`. At `main` it ends the program with status 101 and `fixed: panic: index out of bounds at` the position of the operation; for the body above that position is the prelude's, except on the built-in array. There the compiler puts the body in the place of the call, with `self` and `index` the call's own, so the abort names the position of the call; the `Optional` between `get` and `fold` is not built (`spec/memory_management.md` Rule MM3.4), and what remains is one comparison with the size. The operation carries no payload, because the index type is generic. A satisfaction may write its own `at`, which must agree with `get`. Where the prover shows the index in range, the built-in array reads it without a test (Rule S4.16.e).
 
 **Rule S4.16.c (Building and replacing by position).**
 

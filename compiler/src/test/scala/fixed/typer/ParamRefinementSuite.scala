@@ -144,7 +144,7 @@ class ParamRefinementSuite extends munit.FunSuite, EmitHarness:
     def checks(text: String): Int =
       val fns = ir("volume", text, Mode.Default).split("\n(?=define )").filter(_.linesIterator.next().contains("voxel"))
       assert(fns.nonEmpty)
-      fns.map("call [^@]*@(llvm[^(]*with|fx_array_at)".r.findAllIn(_).size).sum
+      fns.map("call [^@]*@(llvm[^(]*with|fx_abort_arith)".r.findAllIn(_).size).sum
     assertEquals(checks(program), 0)
     val open =
       compileCode(program.replace("y: u64 is row(v)", "y: u64")).diagnostics.filter(_.isError).map(_.message).distinct

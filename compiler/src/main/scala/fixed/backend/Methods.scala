@@ -65,6 +65,10 @@ private[backend] trait Methods:
       case Some(Resolution.CapMember(cap, member)) =>
         /** The member by its own name, whatever name the call uses (a block renames it, Rule 6.2.f). */
         (symbols.preludeName(cap), symbols(member).name, args) match
+          case (_, "at", List(i)) if arrayElement(recvType).isDefined && !inRange(m, sc) =>
+            expr(m.receiver, sc)(r =>
+              expr(i, sc)(iv => named(r)(rv => named(iv)(at => bodyInPlace(m, recvType, member, List(rv, at), sc)(k))))
+            )
           case (c, name, _) if arrayElement(recvType).isDefined && Arrays.positional(c) =>
             arrayMember(m, recvType, name, sc)(k)
               .getOrElse(noMember(m, s"$c.$name", recvType, k))
@@ -112,6 +116,8 @@ private[backend] trait Methods:
             )
           case ("Folding", "fold", List(_, _)) if listLike =>
             generatedCall(recvType, m, sc, Some(typeOf(m, sc)))(foldLeft(_, _, _, m.span))(k)
+          case (_, "fold", _) if inPrelude.value && foldsInPlace(recvType, args) =>
+            mappedFold(cap, recvType, args.size).fold(noMember(m, "fold", recvType, k))(foldInPlace(m, _, sc)(k))
           case (_, "fold", _) if mappedFold(cap, recvType, args.size).isDefined =>
             val order = mappedFold(cap, recvType, args.size)
             generatedCall(recvType, m, sc, Some(typeOf(m, sc)), order)(derivedFold(_, _, _, m.span))(k)
@@ -212,6 +218,42 @@ private[backend] trait Methods:
             evidence = evs
           )(dataBody(member, proved = isRaster(recvType) && inRange(m, sc)))(k)
     }
+
+  /** `a` as a variable. */
+  private def named(a: Atom)(k: Atom.Var => Expr): Expr = a match
+    case v: Atom.Var => k(v)
+    case _           =>
+      val v = fresh("arg", a.tpe)
+      Expr.Let(v, Rhs.Move(a), k(v))
+
+  /** Whether a `fold` of a value of type `t` with `args` is a `match`: every function is written in the call, and no
+    * variant of `t` holds a `t`.
+    */
+  private def foldsInPlace(t: Type, args: List[fixed.ast.Tree]): Boolean =
+    args.collect { case l: Trees.LambdaExpr => l }.size == args.size && dataOf(t).exists((d, _) =>
+      symbols.variantsOf(d).forall(v => symbols.fieldsOf(v.id).forall(f => !mentions(f.info, d)))
+    )
+
+  private def mentions(t: Type, data: SymbolId): Boolean =
+    t match
+      case Type.TypeRef(`data`, _) | Type.SelfType => true
+      case _                                       => t.children.exists(mentions(_, data))
+
+  /** `fold` `m` as a `match`: variant `v` runs the body of argument `order(v)` with its parameters the fields. No
+    * function is built, and an abort in a body is one of this function ([[Aborts]]).
+    */
+  private def foldInPlace(m: Trees.MethodCall, order: List[Int], sc: Scope)(k: K): Expr =
+    val (data, dargs) = dataOf(typeOf(m.receiver, sc)).get
+    val handlers = m.args.getOrElse(Nil).collect { case l: Trees.LambdaExpr => l }
+    expr(m.receiver, sc)(r =>
+      named(r) { v =>
+        val cases = perVariant(data, dargs, v, m.span) { (tag, loaded) =>
+          val l = handlers(order(tag))
+          tail(l.body, l.params.map(_.name).zip(loaded.map(_._2)).foldLeft(sc)((s, p) => s.bind(p._1, p._2)))
+        }
+        bind(Rhs.Switch(v, cases), m, sc)(k)
+      }
+    )
 
   private def fieldRead(recvType: Type, m: Trees.MethodCall, sc: Scope)(k: K): Expr =
     expr(m.receiver, sc)(r => bind(Rhs.Field(r, productField(recvType, m.method).get), m, sc)(k))

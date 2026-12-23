@@ -11,18 +11,24 @@ private[backend] object Retests:
   /** An element test's array and index. */
   private type Passed = Set[(Atom, Atom)]
 
-  private val At = "fx_array_at_(.*)".r
   private val Get = "fx_array_get_(.*)".r
   private val Set_ = "fx_array_set_(.*)".r
 
-  def apply(f: Fn): Fn = f.copy(body = go(f.body, Set.empty))
+  def apply(f: Fn): Fn = f.copy(body = go(f.body, Set.empty)(using tests(f)))
 
-  private def go(e: Expr, passed: Passed): Expr = e match
-    case Let(x, Rhs.Call(At(w), a :: i :: rest, true), b) =>
-      val call =
-        if passed((a, i)) then Rhs.Call(s"fx_array_get_$w", a :: i :: rest.drop(2), runtime = true)
-        else Rhs.Call(s"fx_array_at_$w", a :: i :: rest, runtime = true)
-      Let(x, call, go(b, passed + (a -> i)))
+  /** What each flag of `f` that compares an index with an array's size tests, as the prelude's `at` does. */
+  private def tests(f: Fn): Map[Atom, (Atom, Atom)] =
+    val lets = Core.lets(f.body)
+    val sizes = lets.collect { case (n, Rhs.Call("fx_array_len", List(a), true)) => (n: Atom) -> a }.toMap
+    lets.collect {
+      case (in, Rhs.Prim(PrimOp.Lt, List(i, n))) if sizes.contains(n) => (in: Atom) -> (sizes(n), i)
+    }.toMap
+
+  private def go(e: Expr, passed: Passed)(using tests: Map[Atom, (Atom, Atom)]): Expr = e match
+    case Let(x, Rhs.If(in, value, stop), b) if tests.contains(in) && Aborts.stops(stop) =>
+      val now = passed + tests(in)
+      if passed(tests(in)) then go(Aborts.followed(value, x, b), passed)
+      else Let(x, Rhs.If(in, go(value, now), stop), go(b, now))
     case Let(x, read @ Rhs.Call(Get(_), a :: i :: _, true), b) => Let(x, read, go(b, passed + (a -> i)))
     case Let(x, Rhs.Call(Set_(w), a :: i :: v :: rest, true), b) if passed((a, i)) =>
       val size = rest.drop(2)

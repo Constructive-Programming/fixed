@@ -23,7 +23,7 @@ private[backend] trait ScalarReplace:
   private[backend] def scalarReplace(): Unit =
     val readers = fns.values.filter(reader).map(g => g.name -> g).toMap
     fns.values.toList.filterNot(f => fips.contains(f.name)).foreach { f =>
-      fns(f.name) = f.copy(body = Core.fix(f.body)(b => replaced(inlined(b, readers - f.name))))
+      fns(f.name) = f.copy(body = Core.fix(f.body)(b => replaced(met(inlined(b, readers - f.name)))))
     }
 
   /** A function whose calls may be inlined: it calls no user function, builds no closure, takes no
@@ -91,6 +91,43 @@ private[backend] trait ScalarReplace:
         case Expr.Let(x, rhs, k) => Expr.Let(x, rhs.mapBranches(go), go(k))
         case _                   => e
     go(body)
+
+  /** `e` with each `match` on the result of an `if` or a `match` whose every branch builds that result moved into the
+    * branches, where its variant is known: `let o = if c: some(v) else: none` and then a `match` on `o` alone. A case that
+    * two branches choose would be there twice: then nothing moves.
+    */
+  private def met(e: Expr): Expr =
+    e match
+      case Expr.Let(x, join @ (_: Rhs.If | _: Rhs.Switch), Expr.Let(r, Rhs.Switch(s, cases), b))
+          if s == x && !b.freeVars(x) =>
+        val tags = Core.branches(join).map(builds)
+        val once = tags.flatten.map(chosen(_, cases)).combinations(2).forall(p => p(0) ne p(1))
+        if tags.forall(_.isDefined) && once then
+          Expr.Let(r, join.mapBranches(b => into(met(b), x, cases)), met(b))
+        else Expr.Let(x, join.mapBranches(met), Expr.Let(r, Rhs.Switch(s, cases.map((t, c) => t -> met(c))), met(b)))
+      case Expr.Let(x, rhs, b) => Expr.Let(x, rhs.mapBranches(met), met(b))
+      case _                   => e
+
+  /** The variant that `e` returns, where its spine builds it. */
+  private def builds(e: Expr): Option[Int] =
+    @annotation.tailrec
+    def go(e: Expr, built: Map[Atom, Int]): Option[Int] =
+      e match
+        case Expr.Let(x, Rhs.Con(tag, _), b) => go(b, built + (x -> tag))
+        case Expr.Let(_, _, b)               => go(b, built)
+        case Expr.Ret(a)                     => built.get(a)
+        case _                               => None
+    go(e, Map.empty)
+
+  /** `e`, which returns the value [[builds]] finds, then the case of `cases` for it, which reads it as `x`. */
+  private def into(e: Expr, x: Var, cases: List[(Int, Expr)]): Expr =
+    val tag = builds(e).get
+    def go(e: Expr): Expr =
+      e match
+        case Expr.Let(y, rhs, b) => Expr.Let(y, rhs, go(b))
+        case Expr.Ret(a)         => rename(chosen(tag, cases), Map(x -> a))
+        case _                   => e
+    go(e)
 
   /** `e`'s spine followed by `k`, with `r` bound to what `e` returns. */
   private def splice(e: Expr, r: Var, k: Expr): Expr =

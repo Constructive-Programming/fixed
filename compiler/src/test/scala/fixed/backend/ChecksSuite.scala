@@ -42,16 +42,14 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
     val checked = fns.filter((_, f) => "%in\\.\\d+ = and i1".r.findFirstIn(f).isDefined).keySet
     assertEquals(checked, kept.toSet)
     List("inside" -> 0, "lifted" -> 0, "narrow" -> 0, "edge" -> 1, "part" -> 1).foreach((f, tests) =>
-      assertEquals("call [^@]*@fx_array_at".r.findAllIn(fns(f)).size, tests, f)
+      assertEquals("@fx_abort_arith\\(i64 \\d+, i32 2,".r.findAllIn(fns(f)).size, tests, f)
     )
 
   test("Rule S4.16.h: an index read once is tested once, in the same array only"):
-    val bump = "bump[Array of u64]"
-    assertEquals(List("at", "get", "own", "set").map(f => count(bump, s"call [^@]*@fx_array_$f")), List(1, 1, 1, 0))
-    assertEquals(
-      List("at", "get", "own", "set").map(f => count(s"$bump!0,1", s"call [^@]*@fx_array_$f")),
-      List(0, 2, 1, 0)
-    )
+    val calls = List("br i1 %in[.]", "call [^@]*@fx_array_get", "call [^@]*@fx_array_own", "call [^@]*@fx_array_set")
+    def counts(f: String) = calls.map(count(f, _))
+    assertEquals(counts("bump[Array of u64]"), List(1, 2, 1, 0))
+    assertEquals(counts("bump[Array of u64]!0,1"), List(0, 2, 1, 0))
     fns.filter((n, _) => n.startsWith("other[") || n.startsWith("apart[")).foreach((n, f) =>
       assert(f.contains("@fx_array_set_64") && !f.contains("@fx_array_own"), n)
     )

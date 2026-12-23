@@ -996,9 +996,6 @@ extern "C" float fx_array_f32le(fx_array *a, i64 at, i64 width, i64 effect, fx_s
 
 extern "C" u8 fx_array_get_8(fx_array *a, i64 i) { return ((u8 *)a->bytes)[i]; }
 extern "C" void fx_array_put_8(fx_array *a, i64 i, u8 v) { ((u8 *)a->bytes)[i] = v; }
-extern "C" u8 fx_array_at_8(fx_array *a, i64 i, i64 effect, fx_string *at) {
-    return array_out(a, i, effect, at) ? 0 : ((u8 *)a->bytes)[i];
-}
 extern "C" fx_array *fx_array_set_8(fx_array *a, i64 i, u8 v, i64 effect, fx_string *at) {
     if (array_out(a, i, effect, at)) {
         fx_drop(&a->h);
@@ -1011,9 +1008,6 @@ extern "C" fx_array *fx_array_set_8(fx_array *a, i64 i, u8 v, i64 effect, fx_str
 
 extern "C" u16 fx_array_get_16(fx_array *a, i64 i) { return ((u16 *)a->bytes)[i]; }
 extern "C" void fx_array_put_16(fx_array *a, i64 i, u16 v) { ((u16 *)a->bytes)[i] = v; }
-extern "C" u16 fx_array_at_16(fx_array *a, i64 i, i64 effect, fx_string *at) {
-    return array_out(a, i, effect, at) ? 0 : ((u16 *)a->bytes)[i];
-}
 extern "C" fx_array *fx_array_set_16(fx_array *a, i64 i, u16 v, i64 effect, fx_string *at) {
     if (array_out(a, i, effect, at)) {
         fx_drop(&a->h);
@@ -1026,9 +1020,6 @@ extern "C" fx_array *fx_array_set_16(fx_array *a, i64 i, u16 v, i64 effect, fx_s
 
 extern "C" u32 fx_array_get_32(fx_array *a, i64 i) { return ((u32 *)a->bytes)[i]; }
 extern "C" void fx_array_put_32(fx_array *a, i64 i, u32 v) { ((u32 *)a->bytes)[i] = v; }
-extern "C" u32 fx_array_at_32(fx_array *a, i64 i, i64 effect, fx_string *at) {
-    return array_out(a, i, effect, at) ? 0 : ((u32 *)a->bytes)[i];
-}
 extern "C" fx_array *fx_array_set_32(fx_array *a, i64 i, u32 v, i64 effect, fx_string *at) {
     if (array_out(a, i, effect, at)) {
         fx_drop(&a->h);
@@ -1041,9 +1032,6 @@ extern "C" fx_array *fx_array_set_32(fx_array *a, i64 i, u32 v, i64 effect, fx_s
 
 extern "C" u64 fx_array_get_64(fx_array *a, i64 i) { return ((u64 *)a->bytes)[i]; }
 extern "C" void fx_array_put_64(fx_array *a, i64 i, u64 v) { ((u64 *)a->bytes)[i] = v; }
-extern "C" u64 fx_array_at_64(fx_array *a, i64 i, i64 effect, fx_string *at) {
-    return array_out(a, i, effect, at) ? 0 : ((u64 *)a->bytes)[i];
-}
 extern "C" fx_array *fx_array_set_64(fx_array *a, i64 i, u64 v, i64 effect, fx_string *at) {
     if (array_out(a, i, effect, at)) {
         fx_drop(&a->h);
@@ -1056,9 +1044,6 @@ extern "C" fx_array *fx_array_set_64(fx_array *a, i64 i, u64 v, i64 effect, fx_s
 
 extern "C" float fx_array_get_f32(fx_array *a, i64 i) { return ((float *)a->bytes)[i]; }
 extern "C" void fx_array_put_f32(fx_array *a, i64 i, float v) { ((float *)a->bytes)[i] = v; }
-extern "C" float fx_array_at_f32(fx_array *a, i64 i, i64 effect, fx_string *at) {
-    return array_out(a, i, effect, at) ? 0 : ((float *)a->bytes)[i];
-}
 extern "C" fx_array *fx_array_set_f32(fx_array *a, i64 i, float v, i64 effect, fx_string *at) {
     if (array_out(a, i, effect, at)) {
         fx_drop(&a->h);
@@ -1071,9 +1056,6 @@ extern "C" fx_array *fx_array_set_f32(fx_array *a, i64 i, float v, i64 effect, f
 
 extern "C" double fx_array_get_f64(fx_array *a, i64 i) { return ((double *)a->bytes)[i]; }
 extern "C" void fx_array_put_f64(fx_array *a, i64 i, double v) { ((double *)a->bytes)[i] = v; }
-extern "C" double fx_array_at_f64(fx_array *a, i64 i, i64 effect, fx_string *at) {
-    return array_out(a, i, effect, at) ? 0 : ((double *)a->bytes)[i];
-}
 extern "C" fx_array *fx_array_set_f64(fx_array *a, i64 i, double v, i64 effect, fx_string *at) {
     if (array_out(a, i, effect, at)) {
         fx_drop(&a->h);
@@ -1091,9 +1073,6 @@ extern "C" u64 fx_array_get_slot(fx_array *a, i64 i, i64 width) {
 }
 extern "C" void fx_array_put_slot(fx_array *a, i64 i, u64 v, i64 width) {
     for (i64 k = 0; k < width; k++) a->bytes[i * width + k] = (char)(v >> (8 * k));
-}
-extern "C" u64 fx_array_at_slot(fx_array *a, i64 i, i64 effect, fx_string *at, i64 width) {
-    return array_out(a, i, effect, at) ? 0 : fx_array_get_slot(a, i, width);
 }
 extern "C" fx_array *fx_array_set_slot(fx_array *a, i64 i, u64 v, i64 effect, fx_string *at, i64 width) {
     if (array_out(a, i, effect, at)) {

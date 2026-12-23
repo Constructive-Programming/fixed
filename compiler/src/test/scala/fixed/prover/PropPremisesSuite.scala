@@ -22,7 +22,7 @@ class PropPremisesSuite extends munit.FunSuite, EmitHarness:
     val fns = text.split("\n(?=define )").filter(_.linesIterator.next().contains("voxel"))
     assert(fns.nonEmpty)
     def count(what: String) = fns.map(what.r.findAllIn(_).size).sum
-    (count("call [^@]*@llvm[^(]*with"), count("call [^@]*@fx_array_at"))
+    (count("call [^@]*@llvm[^(]*with"), count("call [^@]*@fx_array_len"))
 
   /** Each prop at the top level of `code` with its status and what its proof rests on. */
   private def premises(code: String): Map[String, (PropStatus, List[String])] =

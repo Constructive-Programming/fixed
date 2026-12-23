@@ -86,7 +86,7 @@ object Aborts:
     branches.sizeIs > 1 && branches.count(!stops(_)) == 1
 
   /** `e`, then `body` with `x` bound to what `e` returns. */
-  private def followed(e: Expr, x: Atom.Var, body: Expr): Expr =
+  def followed(e: Expr, x: Atom.Var, body: Expr): Expr =
     e match
       case Let(y, rhs, b)  => Let(y, rhs, followed(b, x, body))
       case Expr.Dup(y, b)  => Expr.Dup(y, followed(b, x, body))

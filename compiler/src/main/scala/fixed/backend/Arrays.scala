@@ -8,8 +8,9 @@ import fixed.util.Span
 
 /** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `Array of A` for an integer or float
   * `A`, an `fx_array` cell of the runtime whose elements are packed at their width. Reads borrow the cell
-  * ([[RuntimeCalls.borrows]]); `set` consumes it and writes in place when its count is 1. `at` and `set` past the end
-  * abort with `OutOfBounds` (Rule S4.16.b) at the call's position; `tabulate` is a generated loop. `u16Le` and `f32Le`
+  * ([[RuntimeCalls.borrows]]); `set` consumes it and writes in place when its count is 1, and past the end aborts with
+  * `OutOfBounds` (Rule S4.16.b) at the call's position; an `at` not proved in range is the prelude's body, lowered at
+  * the call ([[Satisfied.bodyInPlace]]); `tabulate` is a generated loop. `u16Le` and `f32Le`
   * (Rule S4.16.d) read the storage at a byte offset. The cell is the string cell, so an `Array of u8` is `Bytes`.
   */
 private[backend] trait Arrays:
@@ -89,7 +90,6 @@ private[backend] trait Arrays:
       (name, args) match
         case ("size", Nil)                     => Some(expr(m.receiver, sc)(r => runtime("fx_array_len", List(r))))
         case ("at", List(i)) if inRange(m, sc) => indexed(i)((r, iv) => element("get", List(r, iv)))
-        case ("at", List(i))                   => indexed(i)((r, iv) => element("at", List(r, iv, outOfBounds, at)))
         case ("set", List(i, v))               =>
           indexed(i)((r, iv) => expr(v, sc)(vv => element("set", List(r, iv, vv, outOfBounds, at))))
         case ("get", List(i))                    => indexed(i)(arrayGet(m, _, _, access, sc)(k))
@@ -182,11 +182,11 @@ private[backend] object Arrays:
   /** The array's runtime functions that borrow the array: they neither keep nor release it. */
   def borrows(f: String): Boolean =
     f == "fx_array_len" || f.startsWith("fx_array_get_") || f.startsWith("fx_array_put_") ||
-      f.startsWith("fx_array_at_") || f == "fx_array_u16le" || f == "fx_array_f32le"
+      f == "fx_array_u16le" || f == "fx_array_f32le"
 
   /** The array's runtime functions that may record an `OutOfBounds` abort. */
   def aborts(f: String): Boolean =
-    f.startsWith("fx_array_at_") || f.startsWith("fx_array_set_") || f == "fx_array_u16le" || f == "fx_array_f32le"
+    f.startsWith("fx_array_set_") || f == "fx_array_u16le" || f == "fx_array_f32le"
 
   /** The suffix of the access functions for an element in a slot, whose width they take last. */
   val slot: String = "slot"

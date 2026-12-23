@@ -15,7 +15,8 @@ private[backend] trait Arith:
   private[backend] val arithHandled: scala.collection.mutable.Set[String] = scala.collection.mutable.Set.empty
 
   /** `file:line:column` of `span`. */
-  private[backend] def position(span: Span): String =
+  private[backend] def position(at: Span): String =
+    val span = calledAt.value.getOrElse(at)
     val file = span.file.getOrElse(unit.source)
     val (line, column) = file.lineColumn(span.start)
     s"${file.path}:$line:$column"

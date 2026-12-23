@@ -32,13 +32,17 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       }
     }
 
+  /** How the code of a read that is tested leaves where the index is past the end. */
+  private val boundsAbort = "@fx_abort_arith(i64 13, i32 2,"
+
   /** The reads of `modes/<name>.fixed` in the default mode's code: those with no test, and those with one. */
   private def reads(name: String): (Int, Int) =
     val src = java.nio.file.Files.readString(
       java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", s"$name.fixed")
     )
     val calls = ir(name, src, Mode.Default).linesIterator.filter(_.contains(" call ")).toList
-    (calls.count(_.contains("@fx_array_get_64")), calls.count(_.contains("@fx_array_at_64")))
+    val tested = calls.count(_.contains(boundsAbort))
+    (calls.count(_.contains("@fx_array_get_64")) - tested, tested)
 
   /** `total`, `double`, `guarded` and `local` read with no test; `past`, `shadowed`, `sized` and `through` keep it. */
   test("Rule S4.16.e: a read whose index is proved in range has no test"):
@@ -118,7 +122,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
   test("Rule S4.16.g: the kernels' reads in the neighbourhood of a pixel have no test"):
     def tested(name: String) =
       val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "imaging", s"$name.fixed"))
-      ir(name, src, Mode.Default).linesIterator.count(l => l.contains(" call ") && l.contains("@fx_array_at_"))
+      ir(name, src, Mode.Default).linesIterator.count(_.contains(boundsAbort))
     assertEquals(List("filter_chain", "filter_grid", "phantom_fbp").map(tested), List(4, 4, 1))
 
   test("Rule S4.16.f: a grid's set writes in place held alone, and copies a shared one's cells once"):
@@ -138,6 +142,25 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     modes.foreach { mode =>
       val (code, out, err) = run("array_huge", src, "", mode)
       assertEquals((code, out), (102, ""), s"$mode: $err")
+    }
+
+  test("Rule S4.16.b: a read that is tested is the prelude's body in its place: no value built, no abort test after"):
+    val src = header + "fn sum(xs: RandomAccess of (u64, u64), i: u64, j: u64) -> u64 with OutOfBounds =\n" +
+      "    xs.at(i).wrappingAdd(xs.at(j)).wrappingAdd(xs.at(i))\n\n" +
+      "fn own() -> is RandomAccess of (u64, u64) + Updating of (u64, u64) = Updating.tabulate(4, (i) -> i.wrappingMul(10))\n\n" +
+      "fn main() -> () with Console + OutOfBounds =\n    Console.printLine(sum(own(), 1, 3).show())\n" +
+      "    Console.printLine(boundsOrNone(() -> sum(own(), 4, 0)).fold((n) -> n, () -> 7).show())\n" +
+      "    Console.printLine(sum(own(), 3, 9).show())\n"
+    val code = ir("read_in_place", src, Mode.Default).linesIterator.dropWhile(!_.matches("define [^!]*fx_u_sum[^!]*"))
+      .takeWhile(_ != "}").toList
+    val counts = List("fx_array_get_64", "fx_array_len", "fx_abort_arith", "fx_aborting", "alloc", "fx_u_")
+      .map(f => code.tail.count(l => l.contains(" call ") && l.contains(f)))
+    assertEquals(counts, List(3, 3, 2, 0, 0, 0), code.mkString("\n"))
+    check("read_in_place_ok", src.linesIterator.toList.init.mkString("", "\n", "\n"), "50\n7\n"): Unit
+    modes.foreach { mode =>
+      val (status, out, err) = run("read_in_place", src, "", mode)
+      assertEquals((status, out), (101, "50\n7\n"), s"$mode: $err")
+      assert(err.contains("fixed: panic: index out of bounds at read_in_place.fixed:4:26"), s"$mode: $err")
     }
 
   test("a branch in which nothing can abort is followed by no abort test"):

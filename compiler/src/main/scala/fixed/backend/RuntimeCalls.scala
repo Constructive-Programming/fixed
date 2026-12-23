@@ -72,7 +72,6 @@ object RuntimeCalls:
         List(
           s"fx_array_get_$s" -> neither,
           s"fx_array_put_$s" -> neither,
-          s"fx_array_at_$s" -> neither,
           s"fx_array_set_$s" -> Call(fresh = true, consumes = true, "array", "`set`")
         )
       ) ++

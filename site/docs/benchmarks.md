@@ -205,6 +205,11 @@ and `filter_chain` took 1.88 times the cycles of C. The overflow checks
 of the index arithmetic go the same way, and a fold over a small constant
 range is unrolled: that took `filter_chain` from 1.45 to 1.15.
 
+A read that keeps its test is `at` as the prelude writes it, `get` and
+then an abort for an absent value, in the place of the call. No
+`Optional` is built, and it runs as fast as the runtime function it
+replaced.
+
 The two reconstructions compute a pixel position as a float, compare it
 with the first and the last position, and truncate it to an index. Those
 comparisons prove the truncation, the index and its neighbour in range,

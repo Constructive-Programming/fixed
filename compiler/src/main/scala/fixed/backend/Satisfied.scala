@@ -34,6 +34,11 @@ private[backend] trait Satisfied extends Generated:
   /** Whether the code being lowered is the prelude's: a prelude function or `satisfies` body. */
   protected lazy val inPrelude = scala.util.DynamicVariable(false)
 
+  /** The call whose prelude body is being lowered in its place ([[bodyInPlace]]): what its checks and aborts name as
+    * their position.
+    */
+  protected lazy val calledAt = scala.util.DynamicVariable(Option.empty[Span])
+
   /** The top-level scope of the code being lowered. */
   protected def globals: Map[String, SymbolId] = symbols.scopeFor(inPrelude.value)
 
@@ -99,13 +104,13 @@ private[backend] trait Satisfied extends Generated:
       m <- symbols.membersOf(cap).find(m => m.kind == kindOf(fn) && m.name == fn.name)
     yield m.id -> (fn, prelude)).toMap
 
-  /** For each program's satisfaction, the default of each member its capability reaches, at the arguments that
+  /** For each program's satisfaction, and those of the packed array, the default of each member its capability reaches, at the arguments that
     * capability has there; a written body of the same member, in any block of the type, replaces it.
     */
   private def defaultBodies: Map[(Type, SymbolId), Body] =
     (for
       typing <- unit.typing.toList
-      case d: Trees.SatisfiesDecl <- unitItems
+      case d: Trees.SatisfiesDecl <- TyperPhase.preludeSatisfactions.filter(Satisfied.packed) ++ unitItems
       self = Merges.named(symbols, d.typeName)
       if dataOf(self).isDefined || builtInType(self)
       cap <- Merges.capOf(typing, d).toList
@@ -730,6 +735,21 @@ private[backend] trait Satisfied extends Generated:
         case _                                       => None
       (params.zip(b.capArgs.map(_.substituted(sigma))).toMap, Map(self -> at) ++ part)
 
+  /** Call `m` of the prelude's default body of `member` on a value of data type `t`, the body lowered in the place of
+    * the call: `self` and its parameters stand for `as`, and what it checks reports the call's position. The rest of
+    * the caller, `k`, is the program's code again.
+    */
+  protected def bodyInPlace(m: Trees.MethodCall, t: Type, member: SymbolId, as: List[Atom.Var], sc: Scope)(k: K): Expr =
+    val (outer, at) = (inPrelude.value, calledAt.value)
+    val (b, (data, args)) = (bodyOf(satisfier(t).get, member).get, dataOf(t).get)
+    val sigma = symbols.typeParamsOf(data).zip(args).toMap
+    val (caps, bounds) = defaultScope(b, sigma, t)
+    val env = ("self" :: b.fn.params.map(_.name)).zip(as).toMap
+    val scope = Scope(env, sigma ++ caps, sc.bounds ++ bounds, sc.generic)
+    inPrelude.withValue(true)(calledAt.withValue(at.orElse(Some(m.span)))(expr(b.fn.body.get, scope)(r =>
+      inPrelude.withValue(outer)(calledAt.withValue(at)(k(r)))
+    )))
+
   /** The function of the `satisfies` body that defines capability member `member` for satisfying
     * type `head` (a data type at no arguments, or a scalar type), built at the data type's
     * arguments `args` and at `types`, one per type parameter of the member's own: it takes the
@@ -786,3 +806,11 @@ private[backend] trait Satisfied extends Generated:
         )
       }
     }
+
+private[backend] object Satisfied:
+
+  /** Whether `d` is a satisfaction of the packed array, whose other members the compiler provides ([[Arrays]]). */
+  def packed(d: fixed.ast.Tree): Boolean =
+    d match
+      case s: Trees.SatisfiesDecl => s.typeName == "Array"
+      case _                      => false
