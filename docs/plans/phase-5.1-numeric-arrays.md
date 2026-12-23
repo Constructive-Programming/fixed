@@ -353,7 +353,7 @@ The two causes: the prover knows nothing of an array that is a fold's accumulato
 | A, and no range test and no abort test at all | 122 | 1.10 | 393 |
 | No held-alone test, no range test and no abort test | 118 to 120 | 1.07 | 347 to 361 |
 
-The cost of the held-alone test was the call, not the test: LLVM did not inline `fx_array_own`, because the copy is in the same function. Without the call, moving the test out of the loop gains 2 to 6 million cycles more, and a size fact for the accumulator gains nothing that can be measured. The last 10% needs a fact about the elements of an array (each parent is below the size), which no prop can state today. A also takes `filter_chain` from 59.9 to 57.8 million cycles and `filter_grid` from 62.3 to 60.2, with the same results. A is built (`array_copy` in `fixed_rt.c`); B is built as a rule for any code (below); C is not.
+The cost of the held-alone test was the call, not the test: LLVM did not inline `fx_array_own`, because the copy is in the same function. Without the call, moving the test out of the loop gains 2 to 6 million cycles more, and a size fact for the accumulator gains nothing that can be measured. The last 10% needs a fact about the elements of an array (each parent is below the size), which no prop can state today. A also takes `filter_chain` from 59.9 to 57.8 million cycles and `filter_grid` from 62.3 to 60.2, with the same results. A is built (`array_copy` in `fixed_rt.c`); B and C are built as rules for any code (below).
 
 **`at` from the prelude's body** (built, 2026-12-23). `at` has a body in the prelude (`get`, then `fold`), but on an `Array` the compiler called a runtime function, `fx_array_at_<w>`, in its place. Those functions are gone: a read not proved in range is the prelude's body.
 
@@ -364,6 +364,15 @@ The cost of the held-alone test was the call, not the test: LLVM did not inline 
 - **An index already read** (`Retests`, `spec/stdlib.md` Rule S4.16.h) is found by the comparison with the size.
 
 Against the runtime's functions, the least of 7 interleaved runs, million user cycles: `components` 145 to 141 (instructions 487 to 467 million), `phantom_cone` 1629 to 1618, `filter_chain`, `filter_grid` and `phantom_fbp` the same within 1%. `set` still tests in the runtime (`fx_array_set_<w>`); it would need a `put` without a test that the prelude can call.
+
+**Small functions in the place of their calls** (built, 2026-12-23; `LoopHints.inlined`), which is C above for any code. A function of at most 24 `let`s with two or three calls, that never reaches itself and that nothing names as a value, is marked `alwaysinline`. LLVM's own limit left `joined` a call in the loop of `components`. The code of a library package and device code carry no mark. Before and after, the least of 9 interleaved runs on a loaded machine, million user cycles:
+
+| Kernel | Before | After | Instructions (M) |
+|---|---:|---:|---:|
+| `components` | 146 | 143 | 467 to 450 |
+| `phantom_cone` | 1643 | 1564 | 7562 to 6228 |
+
+The other kernels run the same number of instructions. The code of `components` grows by 5%, of `phantom_cone` and `walnut_fdk` by 1%, and of the others not at all. The gain on `components` is smaller than the 14 million cycles of the trial by hand, which had no direct abort exit.
 
 What the program could not say: `root` needs `Diverge`, since a recursion on an integer that a guard proves smaller is `T027` (`spec/type_system.md` OQ-T4); a mask is an array of `u8`, since `Array of bool` is `B005`; and an array of zeros that starts a fold needs a function with a result type, since its literal is `i64` before the fold's step is read (`T010`).
 

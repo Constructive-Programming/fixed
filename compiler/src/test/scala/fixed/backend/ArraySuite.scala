@@ -195,6 +195,20 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       .takeWhile(_ != "}").toList
     assertEquals(code.count(_.contains("call i1 @fx_aborting()")), 1, code.mkString("\n"))
 
+  test("a small function with two or three calls is put in their place, one that calls itself or has more is not"):
+    val src = header + "fn small(x: u64) -> u64 = if x > 3: x / 3 else: x + 1\n\n" +
+      "fn down(x: u64) -> u64 with Diverge = if x > 3: down(x / 3).wrappingAdd(1) else: x\n\n" +
+      "fn often(x: u64) -> u64 = if x > 7: x / 7 else: x + 3\n\n" +
+      "fn main() -> () with Console + Diverge =\n" +
+      List("small(9)", "small(2)", "down(9)", "down(2)")
+        .appendedAll(List.tabulate(4)(i => s"often($i)")).map(e => s"    Console.printLine($e.show())\n").mkString
+    val marked = ir("in_place", src, Mode.Default).linesIterator.filter(_.startsWith("define ")).toList
+    List("small" -> true, "down" -> false, "often" -> false).foreach { (f, is) =>
+      val defined = marked.filter(_.matches(s"""define [^"]*"fx_u_$f[!@"].*"""))
+      assert(defined.nonEmpty && defined.forall(_.contains(" alwaysinline {") == is), s"$f: ${defined.mkString("\n")}")
+    }
+    check("in_place", src, "3\n3\n4\n2\n3\n4\n5\n6\n")
+
   /** The versions of `callee` that `caller`, or the version of it so named, calls in `modes/<name>.fixed`, each by the entries it leaves out. */
   private def called(name: String, callee: String): String => List[String] =
     val src = java.nio.file.Files.readString(

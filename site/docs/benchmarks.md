@@ -210,6 +210,10 @@ then an abort for an absent value, in the place of the call. No
 `Optional` is built, and it runs as fast as the runtime function it
 replaced.
 
+A small function that is called from two or three places is compiled in
+the place of each call. That removes 18% of the instructions of
+`phantom_cone` and 4% of those of `components`.
+
 The two reconstructions compute a pixel position as a float, compare it
 with the first and the last position, and truncate it to an index. Those
 comparisons prove the truncation, the index and its neighbour in range,

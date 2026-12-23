@@ -116,9 +116,12 @@ object Gpu:
   /** The device runtime's stack check, under the name LLVM's `ee-instrument` pass accepts. */
   private val stackCheck = "__cyg_profile_func_enter_bare"
 
-  /** `ir` with each function it defines marked for the stack check at its entry. */
+  /** `ir` with each function it defines marked for the stack check at its entry, and left to LLVM to inline or not. */
   private def checked(ir: String): String =
-    ir.replaceAll("(?m)^(define .*) \\{$", s"$$1 \"instrument-function-entry-inlined\"=\"$stackCheck\" {")
+    ir.replaceAll(
+      "(?m)^(define .*?)(?: alwaysinline)? \\{$",
+      s"$$1 \"instrument-function-entry-inlined\"=\"$stackCheck\" {"
+    )
 
   /** The device module's `target` lines, which the program's IR, carrying none, takes. */
   private def targetLines(rtll: Path): String =

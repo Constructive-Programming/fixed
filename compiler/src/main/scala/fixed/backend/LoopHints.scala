@@ -1,6 +1,8 @@
 package fixed.backend
 
-/** What the emitted code tells LLVM about loops, and LLVM does not see in time: neither changes what a program does. */
+/** What the emitted code tells LLVM about loops and calls, and LLVM does not see in time: none changes what a program
+  * does.
+  */
 private[backend] object LoopHints:
 
   /** ponytail: a fixed count of steps, whatever a step costs; weigh the body if code size suffers. */
@@ -50,3 +52,19 @@ private[backend] object LoopHints:
 
   /** Whether `f`'s first parameter is the new array only its loop holds (`Arrays.arrayTabulate`): `noalias`. */
   def fresh(f: Fn): Boolean = f.name.startsWith("Array of ") && Steps.origin(f.name).endsWith(Arrays.loop)
+
+  /** ponytail: a body's count of `let`s and of call sites, whatever they cost; weigh them if code size suffers. */
+  private val (small, few) = (24, 3)
+
+  /** The functions put in place of their calls, with the mark each carries: small ones that a few calls name, nothing
+    * else names, and that never reach themselves. LLVM puts a function with one call in place unasked.
+    */
+  def inlined(fns: List[Fn]): Map[String, String] =
+    val byName = fns.map(f => f.name -> f).toMap
+    val lets = fns.flatMap(f => Core.lets(f.body).map(_._2))
+    val sites = lets.collect { case Rhs.Call(g, _, false) => g }.groupMapReduce(identity)(_ => 1)(_ + _)
+    val named = Core.indirectEntries(fns) ++ lets.collect { case Rhs.Catch(g, _) => g } + "main"
+    fns.filter { f =>
+      sites.get(f.name).exists(n => n > 1 && n <= few) && !named(f.name) &&
+      Core.lets(f.body).sizeIs <= small && !Core.reach(Core.callees(f.body), byName)(f.name)
+    }.map(_.name -> " alwaysinline").toMap

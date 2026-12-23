@@ -59,16 +59,16 @@ final class EmitLLVM(
   /** Where the emitted function resets its own area before it returns; none if it has none, or closed it. */
   private val scope = scala.util.DynamicVariable(Option.empty[Frames.Scope])
 
-  /** The jumps back to the `loop` block of the function being emitted: each jumping block's label
-    * and the arguments it passes to the `loop` block's phis.
-    */
+  /** The jumps back to the emitted function's `loop` block: each one's own block, and what it passes to the phis. */
   private val jumps = mutable.ListBuffer.empty[(Label, List[String])]
 
   /** The loops LLVM unrolls ([[LoopHints.short]]). */
   private val short = mutable.Map.empty[String, Int]
+  private val inlined = mutable.Map.empty[String, String].withDefaultValue("")
 
   def program(fns: List[Fn]): String =
     short ++= LoopHints.short(fns)
+    if internal then inlined ++= LoopHints.inlined(fns)
     entries ++= Core.indirectEntries(fns)
     signatures ++= fns.map(f => f.name -> f)
     val bodies =
@@ -122,7 +122,7 @@ final class EmitLLVM(
     val name = EmitLLVM.user(fn.name)
     val types = fn.params.map(p => if inSlot(p) then "i64" else EmitLLVM.llType(p.ctype))
     val exported = exports.get(fn.name).fold("")(Exports.entry(_, name, types, retType, placed.takes(fn.name)))
-    s"${exported}define ${linkage(fn)}$retType $name(${params.mkString(", ")}) {\n$out}\n"
+    s"${exported}define ${linkage(fn)}$retType $name(${params.mkString(", ")})${inlined(fn.name)} {\n$out}\n"
 
   /** Close the scope if it is open and return `result` from `fn`, in a slot from an indirect entry. */
   private def leave(fn: Fn, result: String): Unit =

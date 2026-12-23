@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.18
+**Status:** Draft v0.3.19
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-22
+**Last revised:** 2026-12-23
+
+**Changes from v0.3.18.** Rule CM5.5: small functions compiled in the place of their calls are named beside the copies, charged nothing.
 
 **Changes from v0.3.17.** Rule CM3.6, as built: the runtime function `fx_array_at_slot` is gone, since a tested read is the prelude's `at` (`spec/stdlib.md` Rule S4.16.b).
 
@@ -442,6 +444,8 @@ These are built whenever their conditions hold. They are not charged to the budg
 The copies of the functions a `fip fn` reaches made for its region (`spec/memory_management.md` Rule MM18.1.b, `h#b[<borrowed parameters>]`) and the borrowing copy `F#lend` of a `fip fn` (`spec/memory_management.md` Rule MM18.3) are not clones of either axis: they differ from their function only in which parameters they borrow, are built in every mode and are charged nothing.
 
 The copies `F#kept[<parameters>]` for a value its callers keep (`spec/memory_management.md` Rule PR8.2.a) are not clones either, and are charged nothing. Rule CM5.7 says which modes build them.
+
+A small function of the program with few calls may be compiled in the place of each of them, in every build mode, charged nothing: as built, one of at most 24 bindings with two or three calls, that never reaches itself, is not the code of a function value or of a table, and is not visible outside the link unit. This changes no result and no order of effects.
 
 Two flags bound and turn off the **optional** general copies for known closures (`spec/memory_management.md` §10.6), which are not charged to the budget: `--max-step-inline-size=N` and `--no-step-copies` (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 16). They do not turn off the mandatory specialisations of Rules 7.4.b.1 and 7.4.b.2: a known callback on a derived `fold`, `unfold` or `unfoldN` of a statically known data type is still compiled without a closure allocation or an indirect callback call in every mode.
 
