@@ -105,7 +105,7 @@ object Backend:
   ): Either[List[Diagnostic], (List[Diagnostic], Boolean => String)] =
     Deep.run {
       val declared = FipCheck.declared(unit)
-      val of = (m: Mode, roots: List[String]) =>
+      def of(m: Mode, roots: List[String], owning: Boolean = true) =
         analyse(
           unit,
           m.budget,
@@ -115,7 +115,8 @@ object Backend:
           m.steps,
           roots = roots,
           checking = declared.nonEmpty,
-          selections = m.selections
+          selections = m.selections,
+          owning = owning
         )
       of(mode, Nil).flatMap { a =>
         val roots = declared.collect { case FipCheck.Declared(f, _, false, None) if !a.fips.contains(f) => f }
@@ -126,7 +127,12 @@ object Backend:
           else Right(None)
         judged.flatMap { j =>
           val warnings = FipCheck.unchecked(declared, j.getOrElse(a))
-          emitted(a, mode.frames, j).map(warnings -> _).left.map(_ ++ warnings)
+
+          /** `--no-scalar` keeps cells that the analysis judged does not have, and one may still hold what a call gives
+            * a `fip fn`: the code of each then tests counts, as any other function's.
+            */
+          val safe = if !mode.scalar && a.unowned.nonEmpty then of(mode, Nil, owning = false) else Right(a)
+          safe.flatMap(emitted(_, mode.frames, j)).map(warnings -> _).left.map(_ ++ warnings)
         }
       }
     }
@@ -227,7 +233,8 @@ object Backend:
     * Rule CM5.3). A clone of the type axis that no call reaches once the ownership axis is chosen is
     * reported as `unused`; one reached through its copies for known closures ([[Steps]]) is used.
     * `roots` are lowered besides `main`; with `checking`, for a program with a `fip fn`, nested `fip fn`s are `fip` to
-    * versioning and nested parameters are typed ([[Lower]]), in the analysis built as in the one judged.
+    * versioning and nested parameters are typed ([[Lower]]), in the analysis built as in the one judged. Without
+    * `owning`, versioning treats a `fip fn` as any other function.
     */
   def analyse(
       unit: CompilationUnit,
@@ -238,7 +245,8 @@ object Backend:
       steps: Option[Int] = Some(Steps.defaultSize),
       selections: Map[List[SymbolId], SymbolId] = Map.empty,
       roots: List[String] = Nil,
-      checking: Boolean = false
+      checking: Boolean = false,
+      owning: Boolean = true
   ): Either[List[Diagnostic], Analysed] = Deep.run {
     Specialise(unit, budget, fusion, scalar, roots, checking, selections).map { s =>
       val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains, steps, Some(s.lower)).map(Retests(_)))
@@ -248,8 +256,9 @@ object Backend:
       val known = (k: String) => byKey.get(k).exists(lower.known)
       val lowered = roots.filterNot(lower.unlowered.contains)
       val versionRoots = (lowered ++ lower.diagnosticRoots).distinct
+      val owns = (f: String) => owning && lower.fips.contains(f)
       val versions =
-        Versions(demands, table, fns, lower.fips.contains, budget, typeClones, s.spent, known, ownership, versionRoots)
+        Versions(demands, table, fns, owns, budget, typeClones, s.spent, known, ownership, versionRoots)
       val versioned = versions.run()
       val present = versioned.map(f => Steps.origin(f.name)).toSet
       val cloneNamed = typeClones.toList.groupMap(_._2)(_._1)

@@ -245,12 +245,22 @@ final class Demands(
     */
   private def right(rhs: Rhs, xNeed: Need, ctx: Ctx, fn: String): Map[String, Need] =
     rhs match
-      case Rhs.Move(v: Atom.Var)                            => Map(v.name -> xNeed)
-      case Rhs.Move(_)                                      => Map.empty
-      case Rhs.Prim(_, as)                                  => uses(as, Need.read)
+      case Rhs.Move(v: Atom.Var) => Map(v.name -> xNeed)
+      case Rhs.Move(_)           => Map.empty
+      case Rhs.Prim(_, as)       => uses(as, Need.read)
+
+      /** Read out of an open instance, the part is shared ([[Versions]]), but still demanded: what is kept of the
+        * result is kept of `o`.
+        */
+      case Accessors.Read(o: Atom.Var, slot) =>
+        val key = ctx.keys.getOrElse(o.name, "?")
+        val n = rhs match
+          case _: Rhs.Field => xNeed
+          case _            => xNeed.shared
+        val part = Need(Demand.Read, n.parts.updated((key, slot), n.root join n.part((key, slot))))
+        join(uses(Core.atoms(rhs), Need.read), Map(o.name -> part))
       case Rhs.Call(f, as, false)                           => call(f, as, ctx)
       case Rhs.Catch(f, as)                                 => call(f, as, ctx)
-      case Rhs.Call(Accessors.openGet, as, true)            => uses(as, Need.read)
       case Rhs.Call(f, as, true) if RuntimeCalls.borrows(f) => uses(as, Need.read)
       case Rhs.Call(_, as, true)                            => uses(as, Need.own)
       case Rhs.Con(_, fs)                                   => uses(fs, Need.own)
@@ -258,12 +268,9 @@ final class Demands(
       case Rhs.Closure(_, cs, _)                            => uses(cs, Need.own)
       case Rhs.CallClosure(c, as, _)                        => uses(c :: as, Need.own)
       case Rhs.CallTable(t, _, as, _)                       => join(uses(List(t), Need.read), uses(as, Need.own))
-      case Rhs.Field(o: Atom.Var, slot)                     =>
-        val key = ctx.keys.getOrElse(o.name, "?")
-        Map(o.name -> Need(Demand.Read, xNeed.parts.updated((key, slot), xNeed.root join xNeed.part((key, slot)))))
-      case Rhs.Field(_, _)      => Map.empty
-      case Rhs.Hole(c, _)       => uses(List(c), Need.read)
-      case Rhs.Fill(h, v)       => join(uses(List(h), Need.read), uses(List(v), Need.own))
+      case Rhs.Field(_, _)                                  => Map.empty
+      case Rhs.Hole(c, _)                                   => uses(List(c), Need.read)
+      case Rhs.Fill(h, v)                                   => join(uses(List(h), Need.read), uses(List(v), Need.own))
       case Rhs.If(c, t, f)      => join(uses(List(c), Need.read), join(walk(t, ctx, fn), walk(f, ctx, fn)))
       case Rhs.Switch(s, cases) =>
         val tagged = (tag: Int) => Core.countedVar(s).fold(ctx)(v => ctx.copy(tags = ctx.tags.updated(v.name, tag)))

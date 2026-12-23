@@ -55,6 +55,29 @@ class ReuseEndSuite extends munit.FunSuite, EmitHarness:
       "10911201\n"
     )
 
+  private val open = "data O of A:\n    E\n    O(x: A)\n\n" +
+    "fn firstOf(w: O of A, d: A) -> A =\n    match w:\n        O.E => d\n        O.O(x) => x\n\n"
+
+  test("a part a function of a type parameter returns is not reused, nor given away as the caller's own"):
+    run(
+      "reuse_open_part",
+      open + "fn run(n: u64) -> u64 with Diverge + Overflow =\n    let w = O.O(mkB(n, 1))\n" +
+        "    let y = firstOf(w, mkB(n, 9))\n    match w:\n        O.E => 0\n        O.O(x) =>\n" +
+        "            let s = sB(x)\n            let b = H.H(B.B(s, 7, 7), mkB(n, 2))\n" +
+        "            sH(b) * 1000000 + sB(y)\n",
+      "1091322000321\n"
+    )
+
+  test("without scalar replacement, a fip fn does not reuse what a cell the check saw removed still holds"):
+    run(
+      "reuse_fip_unscalar",
+      "data X:\n    X(n: u64, h: H)\n\nfip fn up(h: H) -> H with Overflow =\n    match h:\n        H.N => H.N\n" +
+        "        H.H(f, g) => H.H(g, B.B(f.a + 1, 7, f.c))\n\n" +
+        "fn run(n: u64) -> u64 with Diverge + Overflow =\n    let l = mkH(n)\n    let w = X.X(n, l)\n" +
+        "    let u = up(l)\n    sH(u) + w.n\n",
+      "324375\n"
+    )
+
   private val loop = "data Q:\n    Q(a: u64, b: u64)\n\n" +
     "fn mk(n: u64, x: u64) -> Q with Diverge = if n == 0: Q.Q(x, x) else: mk(n - 1, x)\n\n" +
     "fn s(q: Q, n: u64) -> u64 with Diverge + Overflow =\n    if n == 0: q.a + q.b else: s(mk(n, n), n - 1)\n\n"
