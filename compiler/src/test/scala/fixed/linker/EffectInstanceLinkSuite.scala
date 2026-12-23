@@ -7,11 +7,12 @@ import java.nio.file.{Files, Path}
 import scala.sys.process.{Process, ProcessLogger}
 
 import fixed.Main
-import fixed.backend.InstanceIds
+import fixed.backend.{InstanceIds, Native}
+import fixed.cli.CommonOptions
 
 /** Effect instance identity across packages compiled apart (`spec/effects.md` Rule E4.2, `spec/compilation_model.md`
   * Rule CM4.3): a package and its importer give one instance one failure id, whatever each meets first, and two
-  * types of one name in two packages get two ids.
+  * types of one name in two packages get two ids. The last test is on the entry of an exported function (Rule CM6.3).
   */
 class EffectInstanceLinkSuite extends munit.FunSuite:
 
@@ -178,3 +179,38 @@ class EffectInstanceLinkSuite extends munit.FunSuite:
     assert(bad.forall(_.startsWith("malformed effect instance identity")), bad.toString)
     assertNotEquals(InstanceIds.tag("prelude::Fail[res.pa::H]"), 0L)
     assert(InstanceIds.effectCode("res.pa::E") >= 0x80000000L && InstanceIds.effectCode("res.pa::E") <= 0xffffffffL)
+
+  test("Rule CM6.3: a `pub fn` takes every parameter and owns it, whatever its body ignores or only reads"):
+    withTempDir("fixed-floor-entry") { dir =>
+      val lib = compile(
+        dir,
+        "lib",
+        """pub data B:
+          |    B(a: u64, b: u64, c: u64)
+          |pub fn mk(n: u64, k: u64) -> B with Diverge = if n == 0: B.B(k, 2, 3) else: mk(n - 1, k)
+          |pub fn skip(_b: B, n: u64) -> u64 with Overflow = n + 1
+          |pub fn sum(b: B) -> u64 with Overflow = b.a + b.b + b.c
+          |pub fn twice(b: B) -> u64 with Overflow = sum(b) + sum(b)
+          |""".stripMargin
+      )
+      val app = compile(
+        dir,
+        "app",
+        """use std.io.Console
+          |use lib.{mk, skip, sum, twice}
+          |fn main() -> () with Console + Overflow + Diverge =
+          |    let c = mk(2, 6)
+          |    let n = skip(mk(2, 1), 4) * 1000 + sum(mk(2, 4)) + twice(mk(2, 5)) + sum(c) + twice(c)
+          |    Console.printLine(n.show())
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      val exe = dir.resolve("app.bin")
+      val link = List("link", app.toString, lib.toString, "-o", exe.toString, "--lock", dir.resolve("l").toString)
+      val (code, errors) = quiet(LinkCli.run(link, CommonOptions(), stats = true))
+      assertEquals(code, 0, errors)
+      val (status, out, err) = Native.run(exe)
+      assertEquals((status, out), (0, "5062\n"), err)
+      val counts = Native.counters(err)
+      assertEquals(counts("allocs"), counts("frees"), s"leak: $err")
+    }

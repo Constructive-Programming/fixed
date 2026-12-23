@@ -160,7 +160,8 @@ object Backend:
       judged: Option[Analysed] = None,
       exports: Map[String, String] = Map.empty
   ): Either[List[Diagnostic], String] =
-    emitted(a, frames, judged, exports).map(_(internal))
+    val (floored, entries) = Exports.floor(a, exports)
+    emitted(floored, frames, judged, entries).map(_(internal))
 
   /** [[emit]] for either value of its `internal`. */
   private def emitted(

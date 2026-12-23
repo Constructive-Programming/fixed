@@ -675,6 +675,7 @@ Reuse can keep memory alive longer than Perceus would without it (Lorenzen and L
 - a cell read twice (two `match`es of one value) has two names and is reused under at most one of them;
 - a part that a call may return or store is a second reference to it for the caller, also where the callee reads it from a value of a type with parameters (`fn first(w: O of A, d: A) -> A`, `spec/compilation_model.md` Rule CM3.7);
 - where a call reads the cell but its callee owns the parameter (Rule PR8.2), the caller keeps one reference more across the call, and the token comes from that reference's end. The same holds across a branch that reads the cell, where the only later use is an argument its callee ignores, which is not passed (demand `0`).
+- the result of a call that may abort ends after the test for the abort, not before it: an aborted call returns a zero, which is no cell to reuse.
 
 ### 11.6 Cross-case reuse
 

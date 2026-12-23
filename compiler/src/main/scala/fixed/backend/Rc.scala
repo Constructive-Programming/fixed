@@ -153,8 +153,23 @@ object Rc:
             )
             Let(tok, taken, tokens(release(rename(rest, v, tok), tok), ids))
       case Dup(v, rest)      => Dup(v, tokens(rest, ids))
-      case Let(x, rhs, body) => Let(x, rhs.mapBranches(tokens(_, ids)), tokens(body, ids))
+      case Let(x, rhs, body) => Let(x, rhs.mapBranches(tokens(_, ids)), tokens(tested(body, x), ids))
       case Ret(_)            => e
+
+  /** `e`, which follows the binding of `x`, with the drop of `x` that gives a token moved past the abort test
+    * ([[Aborts]]) before which it stands: an aborted call returned a zero, no cell to take a token from.
+    */
+  private def tested(e: Expr, x: Var): Expr =
+    def past(e: Expr): Expr =
+      e match
+        case Drop(y, b) => Drop(y, past(b))
+        case Let(flag, test @ Rhs.Call(Aborts.test, _, true), Let(out, Rhs.If(c, yes, no), r: Ret)) if c == flag =>
+          Let(flag, test, Let(out, Rhs.If(c, Drop(x, yes), Drop(x, no)), r))
+        case _ => Drop(x, e)
+    e match
+      case Drop(`x`, b) if reuses(b, x).nonEmpty => past(b)
+      case Drop(y, b)                            => Drop(y, tested(b, x))
+      case _                                     => e
 
   /** Fields moved out of a cell taken apart (Rule PR6.1.a): a field read `f` of cell `x` whose `dup`
     * is followed by `x`'s end (its `drop`, or the reuse token taken from it) before any use of `f`

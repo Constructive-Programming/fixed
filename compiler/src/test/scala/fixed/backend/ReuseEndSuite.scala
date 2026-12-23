@@ -97,6 +97,18 @@ class ReuseEndSuite extends munit.FunSuite, EmitHarness:
       "15\n"
     )
 
+  test("the zero an aborted call returns is no cell to reuse"):
+    run(
+      "reuse_after_abort",
+      "fn fails(n: u64, k: u64) -> B with Diverge + Fail of u64 =\n" +
+        "    if n == 7: Fail.fail(n) else: if n == 0: B.B(k, 2, 3) else: fails(n - 1, k)\n\n" +
+        "fn made(n: u64) -> B with Diverge + Fail of u64 =\n    let _a = fails(n, 1)\n    B.B(n, 5, 6)\n\n" +
+        "fn caught(n: u64) -> u64 with Diverge + Overflow =\n    handle made(n):\n        Fail.fail(e) => e\n" +
+        "        return(b) => sB(b)\n\n" +
+        "fn run(n: u64) -> u64 with Diverge + Overflow = caught(n) * 1000 + caught(n + 9)\n\n",
+      "653007\n"
+    )
+
   test("a fip fn that reuses a cell a call read is checked, not an internal error"):
     val main = "fn main() -> () with Console + Diverge + Overflow =\n    Console.printLine(run(3).show())\n"
     Backend.compile(Native.compiled("<fip_reuse>", data + loop + "fip " + reusesRead + main)) match
