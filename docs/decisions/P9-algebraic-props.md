@@ -1,6 +1,6 @@
 # P9 — Props outside a type, algebraic laws, and facts on parameters and results
 
-**Status:** Design accepted by the owner, 2026-12-23. Stages 0 to 3 of §5 are built (`spec/properties.md` Rules P4.2.a, P4.3.b and P7.2.c, `spec/stdlib.md` Rule S4.9.k, `spec/type_system.md` Rule 6.3.3, `spec/effects.md` Rule E3.6.e); stage 4 is not, and is not normative in `spec/` yet.
+**Status:** Design accepted by the owner, 2026-12-23. All stages of §5 are built (`spec/properties.md` Rules P4.2.a, P4.3.b and P7.2.c, `spec/stdlib.md` Rules S4.9.k and S4.9.k.1, `spec/type_system.md` Rule 6.3.3, `spec/effects.md` Rule E3.6.e).
 **Decided by the owner (2026-12-23):** the prover uses every prop in scope when it removes a check; a law is written algebraically, apart from overflow; facts on parameters and results are designed together with top-level props; the argument of a refinement may be a parameter; the laws stand on one capability, `Integral`, a tag with laws.
 **Affects (when adopted):** `spec/properties.md` (Rules P4.2, P4.3.a, P7.2, P7.4, §3.3), `spec/type_system.md` (Rule 6.3.3, OQ-T3), `spec/stdlib.md` (§4.9), `spec/effects.md` (Rule E3.6.d), `spec/syntax_grammar.ebnf`. It is a first part of stage 3 of `docs/decisions/P7-stratified-verification.md`, without proof terms or induction.
 
@@ -75,7 +75,7 @@ A law has infinitely many instances, so the compiler must choose which to give t
 
 The key of a goal in `props.lock` covers the instances it was given. A goal that no prop matches keeps its key.
 
-Later, the rules in `Products.scala` can become props of `Integral`. What stays in the compiler is the matching.
+The rules that `Products.scala` had are props over `Integral` since stage 4. What stays in the compiler is the matching.
 
 ## 4. Facts on parameters and results
 
@@ -166,8 +166,17 @@ Limits, each a refusal or a check that stays, never a fact taken on trust:
 - an argument is a literal or a parameter, not `xs.size()` or `n + 1`;
 - a refined parameter of a `pub fn` is `E107` in a package, whose interface has no refinements yet;
 - a function parameter with a refinement is called only, not passed on;
-- `let u = v`, and a field read straight from a call (`side(m).width`), do not carry the refinement of the value;
+- a field read straight from a call (`side(m).width`) does not carry the refinement of the value (`let u = v` does since 2026-12-23);
 - the type of a generator's argument is not checked against its parameter: a wrong one leaves the claim unreadable, and so `E107`.
+
+### Stage 4 as built (2026-12-23)
+
+Four props of the prelude, `signed`, `squares`, `ordered` and `nonNegative`, replace the rules that were Scala code (`spec/stdlib.md` Rule S4.9.k.1). The matching of stage 2 finds their instances among the products of a goal.
+
+- **Props over `Integral`, not in it.** They follow from its laws. In the body of the capability each would be one more law that a satisfying type must prove or assume.
+- **Proved.** A test proves each from `scales`, the ring and the order, without the other three, so that none rests on itself. A compile does not prove them again.
+- **No proof lost.** Over the examples and both sets of benchmarks no prop and no goal changed its status for the worse, and the steps stay within 1 % (`examples`, `bench/runtime`). `walnut_fdk` has 38 fewer open goals, and `volume` keeps one overflow check of its allocation size where it had two: products of three factors match the props too, which the rules in Scala did not cover.
+- **What stays in Scala:** reading a product of sums as a sum of products, which is the ring's laws as a procedure; the choice of instances and its bounds; and the relation of `/` and `%` to `*`. The last is no product rule and `Integral` has no law of division, so a prop over it cannot be written yet (`E103`).
 
 ## What was tried (2026-12-23)
 

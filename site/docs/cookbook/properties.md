@@ -115,7 +115,9 @@ The prover shows it from the laws. It is algebra: it says how the
 operations relate where they have a value, and nothing of overflow.
 Whether `z * h + y` fits a `u64` is decided where the code runs it.
 Without `0 <= h` the prop stays open, since it is false for negative
-numbers. `/`, `%` and literals other than 0 and 1 have no law yet.
+numbers. `/`, `%` and literals other than 0 and 1 have no law yet. What
+the prover knows of products are props like this one in the prelude
+([`stdlib.md`](../stdlib.md) Rule S4.9.k.1).
 
 The built-in integer types are `Integral`; floats are not. A type of
 your own writes `T satisfies Integral` and an `assume prop` for each
@@ -541,6 +543,9 @@ fn left(v: Image, x: u64 is column(v)) -> u64 = v.width - x
 fn both(v: Image, w: Image is like(v), x: u64 is column(v)) -> u64 with Overflow =
     left(v, x) + left(w, x)
 ```
+
+A `let` keeps what is known of a value: after `let u = v`, `left(u, x)`
+is accepted as `left(v, x)` is.
 
 `left(w, x)` is accepted because `w` is as wide as `v`; without
 `is like(v)` it is `E107`. None of this exists at run time.

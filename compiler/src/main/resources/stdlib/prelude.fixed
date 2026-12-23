@@ -260,6 +260,15 @@ cap Integral extends Numeric + Ord:
     prop grows: forall (a: Self) -> a < a + 1
     prop discrete: forall (a: Self, b: Self) -> a < b implies a + 1 <= b
 
+// What follows from these laws of a product, for the prover (spec/stdlib.md Rule S4.9.k.1): it decides sums by
+// itself, and takes the instances of these props that a goal's products match. Each is proved from the laws alone.
+prop signed: forall (a: N is Integral, c: N) -> 0 <= c implies
+    a == 0 && a * c == 0 * c || 0 < a && a * c >= (0 + 1) * c || a < 0 && (a + 1) * c <= 0 * c
+prop squares: forall (a: N is Integral) -> a < 1 + 1 || a * a >= (1 + 1) * a
+prop ordered: forall (a: N is Integral, b: N, c: N) -> 0 <= c implies
+    a == b && a * c == b * c || a < b && (a + 1) * c <= b * c || b < a && (b + 1) * c <= a * c
+prop nonNegative: forall (a: N is Integral, b: N) -> 0 <= a && 0 <= b implies a * b >= 0 * b
+
 // The IEEE 754 comparisons of `f32` and `f64` (spec/stdlib.md Rule S4.9.f): members without laws,
 // since a float has no `Eq` and no order (owner's decision of 2026-11-27, "Equality", item 8); and
 // the square root, the absolute value and pi, as IEEE 754 gives them (Rule S4.9.h): `sqrt` of a

@@ -194,6 +194,16 @@ object TyperPhase extends Phase:
   lazy val preludeLaws: List[Trees.CapDecl] =
     Stdlib.prelude.collect { case d: Trees.CapDecl if fixed.prover.Props.declaredIn(d.body).nonEmpty => d }
 
+  /** The prelude's props at the top level, as laws: what follows of products from the laws of `Integral`
+    * (`spec/stdlib.md` Rule S4.9.k.1). They are proved in the compiler's tests, as the prelude's other laws are.
+    */
+  lazy val preludeLemmas: List[fixed.prover.Law] =
+    val empty = TyperState(Namer.index(Trees.CompilationUnit(Nil, Span.NoSpan))._1)
+    val typed = inPrelude(empty)(PropTyper.topLevel(_, Stdlib.prelude))
+    val tree = Trees.CompilationUnit(Stdlib.prelude, Span.NoSpan)
+    val unit = CompilationUnit(fixed.util.SourceFile.fromString("prelude.fixed", ""))
+    fixed.prover.Laws.declared(unit.copy(tree = Some(tree), typing = Some(typed))).map(_._2)
+
   /** The prelude's capabilities with a default body, whose bodies and props are typed as a program capability's are
     * (`Numeric`'s `checked…`, `spec/stdlib.md` §4.9; `DenseIndexed`'s `at`, Rule S4.16.b).
     */

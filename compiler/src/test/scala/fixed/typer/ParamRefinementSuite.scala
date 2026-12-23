@@ -87,6 +87,23 @@ class ParamRefinementSuite extends munit.FunSuite, EmitHarness:
       "fn g(m: u64, k: u64) -> u64 = k - capped(m)" -> List(E080 -> "k - capped(m)")
     )
 
+  test("a `let` that names a value, or a field of one, keeps what is known of it"):
+    val pair = "data Two:\n    Two(a: Side, b: Side)\n"
+    accepted(
+      "fn g(s: Side, i: u64 is column(s)) -> u64 =\n    let t = s\n    left(t, i)",
+      "fn g(s: Side, i: u64 is column(s)) -> u64 =\n    let t = s\n    let u = t\n    u.width - i",
+      "fn g(s: Side, t: Side is like(s), i: u64 is column(s)) -> u64 =\n    let u = t\n    left(u, i)",
+      "fn g(m: u64) -> u64 =\n    let s = side(m)\n    let t = s\n    if m > 2: left(t, 2) else: 0",
+      "fn g(m: u64) -> u64 =\n    let (s, k) = (side(m), 2)\n    let (t, l) = (s, k)\n    if m > 2: left(t, l) else: 0",
+      "fn g(s: Side) -> u64 =\n    let t = s\n    if s.width > 2: left(t, 2) else: 0",
+      "fn g(s: Side) -> Side is like(s) =\n    let t = s\n    t",
+      s"${pair}fn g(p: Two) -> u64 =\n    let s = p.a\n    if p.a.width > 2: left(s, 2) else: 0"
+    )
+    refused(
+      "fn g(s: Side, t: Side, i: u64 is column(s)) -> u64 =\n    let u = t\n    left(u, i)" -> List(E107 -> "i"),
+      s"${pair}fn g(p: Two) -> u64 =\n    let s = p.b\n    if p.a.width > 2: left(s, 2) else: 0" -> List(E107 -> "2")
+    )
+
   test("a literal of a refinement's prop fits the type of a result and of a function type's parameter"):
     val small = "fn small() -> cap of (N is Numeric + Ord) =\n    prop small: Self < 300\n"
     val fns = List("fn g() -> u8 is small() = 1", "fn g(f: u8 is small() -> u64) -> u64 = f(1)")

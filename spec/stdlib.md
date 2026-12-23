@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.28
+**Status:** Draft v0.3.29
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-23
+
+**Changes from v0.3.28.** Rule S4.9.k.1 (new; `docs/decisions/P9-algebraic-props.md`, stage 4): four props of the prelude over `Integral`, which give the prover what it knows of products.
 
 **Changes from v0.3.27.** Rule S4.9.k (new; `docs/decisions/P9-algebraic-props.md`, stage 1): `Integral`, a tag over `Numeric` and `Ord` with the laws of the integers; the integer types satisfy it.
 
@@ -703,6 +705,22 @@ pub cap Integral extends Numeric + Ord:
 - The integer types satisfy `Integral`, compiler-provided, and hold the laws by construction, as they hold those of the order (Rule S4.8.a). `f32` and `f64` do not: `f64 satisfies Integral` is `T010`, since they have no `Ord`.
 - A program's data type that satisfies it, or a capability that extends it, discharges each law as Rule S4.8.a says. The operators of a data type are outside the prover's fragment, so each is `E112` until the satisfaction writes `assume prop <law>` for it (`modes/integral`).
 - The laws of division are not among them, nor is what a literal other than 0 and 1 stands for.
+
+**Rule S4.9.k.1 (Products, for the prover).** The prover decides sums by itself and knows of a product only what a prop says. The prelude has four props at the top level (`spec/properties.md` Rule P4.3.b) that say it:
+
+```fixed
+prop signed: forall (a: N is Integral, c: N) -> 0 <= c implies
+    a == 0 && a * c == 0 * c || 0 < a && a * c >= (0 + 1) * c || a < 0 && (a + 1) * c <= 0 * c
+prop squares: forall (a: N is Integral) -> a < 1 + 1 || a * a >= (1 + 1) * a
+prop ordered: forall (a: N is Integral, b: N, c: N) -> 0 <= c implies
+    a == b && a * c == b * c || a < b && (a + 1) * c <= b * c || b < a && (b + 1) * c <= a * c
+prop nonNegative: forall (a: N is Integral, b: N) -> 0 <= a && 0 <= b implies a * b >= 0 * b
+```
+
+- They follow from the laws of `Integral`, so they are no laws of it: a type that satisfies `Integral` has nothing more to discharge. Each is proved in the compiler's tests from `scales`, the ring's laws and the order, without the other three.
+- Their instances for the products of a goal are premises of range goals and of props (`spec/effects.md` Rule E3.6.d, item 2; `spec/properties.md` Rule P7.2), in every file and in the prelude. They have no line in `props.lock`; the prover's version covers them.
+- Their names are not in a program's scope, so a program may declare a prop `ordered` of its own.
+- **What the compiler keeps** is the ring's part and the choice of instances: a product of sums is read as a sum of products, equal products have one name, and an instance that names a product the goal and its premises do not have is left out. The relation of `/` and `%` to `*` stays in the compiler too, since no law of `Integral` speaks of division.
 
 ### 4.10 `cap Show`
 

@@ -73,16 +73,7 @@ object Laws:
     val values = known.collect { case Formula.Cmp(CmpOp.Eq, Term.Var(v), t) if operations(List(t)).nonEmpty => v -> t }
     val stated = (known ++ known.map(substituted(_, values.toMap))).map(shape).toSet
     val unsigned = Products.unsigned(ob)
-
-    def nonNegative(t: Term): Boolean = t match
-      case Term.Var(n)    => unsigned(n)
-      case Term.Const(k)  => k >= 0
-      case Term.Add(l, r) => nonNegative(l) && nonNegative(r)
-      case Term.Mul(l, r) => nonNegative(l) && nonNegative(r)
-      case _              => false
-    def holds(c: Formula): Boolean = c match
-      case Formula.Cmp(CmpOp.Le, Term.Const(k), t) if k == 0 && nonNegative(t) => true
-      case _                                                                   => stated(shape(c))
+    def holds(c: Formula): Boolean = byType(c, unsigned) || stated(shape(c))
 
     /** The conditions of an instance that no premise states: one with fewer is nearer to a proof. */
     def unstated(f: Formula): Int = f match
@@ -90,27 +81,70 @@ object Laws:
       case _                     => 0
     def round(formulas: List[Formula]) =
       val targets = operations(formulas.flatMap(Products.terms)).distinct
-      val found =
-        for
-          law <- laws if law.patterns.nonEmpty
-          at <- law.patterns.foldLeft(List(Map.empty[String, Term])) { (found, p) =>
-            found.flatMap(b => targets.flatMap(matched(p, _, b))).distinct
-          }
-          instance = law.instance(at) if !trivial(instance)
-        yield law -> instance
-      found.distinct.sortBy((_, f) => unstated(f)).take(maxInstances)
+      matching(laws, targets).sortBy((_, f) => unstated(f)).take(maxInstances)
     val first = round(ob.goal :: ob.hypotheses)
     if first.isEmpty then Nil else (first ++ round(ob.goal :: ob.hypotheses ++ first.map(_._2))).distinct
+
+  /** The instances of `laws` whose patterns are among `targets`. */
+  def matching(laws: List[Law], targets: List[Term]): List[(Law, Formula)] =
+    val found =
+      for
+        law <- laws if law.patterns.nonEmpty
+        at <- law.patterns.foldLeft(List(Map.empty[String, Term])) { (found, p) =>
+          found.flatMap(b => targets.flatMap(matched(p, _, b))).distinct
+        }
+        instance = law.instance(at) if !trivial(instance)
+      yield law -> instance
+    found.distinct
+
+  /** Whether `t` is not negative because the variables `unsigned` are not. */
+  private def nonNegative(t: Term, unsigned: Set[String]): Boolean = t match
+    case Term.Var(n)    => unsigned(n)
+    case Term.Const(k)  => k >= 0
+    case Term.Add(l, r) => nonNegative(l, unsigned) && nonNegative(r, unsigned)
+    case Term.Mul(l, r) => nonNegative(l, unsigned) && nonNegative(r, unsigned)
+    case _              => false
+
+  /** Whether `c` says of a term that it is not negative, which its type says. */
+  private def byType(c: Formula, unsigned: Set[String]): Boolean = c match
+    case Formula.Cmp(CmpOp.Le, Term.Const(k), t) if k == 0 => nonNegative(t, unsigned)
+    case _                                                 => false
+
+  /** `f` without the conditions that the types of the variables `unsigned` give ([[byType]]). */
+  def without(f: Formula, unsigned: Set[String]): Formula = f match
+    case Formula.Implies(l, r) =>
+      conjuncts(l).filterNot(byType(_, unsigned)).reduceOption(Formula.And(_, _))
+        .fold(without(r, unsigned))(Formula.Implies(_, without(r, unsigned)))
+    case _ => f
+
+  /** The same text for formulas that differ in the order of `&&`, `||` and `==`. */
+  def alike(f: Formula): String =
+    def either(op: String, sides: String*) = sides.sorted.mkString("(", op, ")")
+    f match
+      case Formula.And(l, r)           => either("&&", alike(l), alike(r))
+      case Formula.Or(l, r)            => (disjuncts(l) ++ disjuncts(r)).map(alike).sorted.mkString("(", "||", ")")
+      case Formula.Implies(l, r)       => s"(${alike(l)} implies ${alike(r)})"
+      case Formula.Cmp(CmpOp.Eq, l, r) => either("==", Obligation.show(l, identity), Obligation.show(r, identity))
+      case _                           => Obligation.show(f)
+
+  private def disjuncts(f: Formula): List[Formula] = f match
+    case Formula.Or(l, r) => disjuncts(l) ++ disjuncts(r)
+    case _                => List(f)
 
   private def conjuncts(f: Formula): List[Formula] = f match
     case Formula.And(l, r) => conjuncts(l) ++ conjuncts(r)
     case _                 => List(f)
 
-  /** Whether `f` concludes only on two terms that are the same. */
+  /** Whether `f` concludes only on two terms that are the same; one of several cases that do makes the others idle. */
   private def trivial(f: Formula): Boolean = conclusions(f).forall {
     case Formula.Cmp(_, l, r) => same(l, r)
+    case Formula.Or(l, r)     => disjuncts(Formula.Or(l, r)).exists(c => conjuncts(c).forall(holding))
     case _                    => false
   }
+
+  private def holding(f: Formula): Boolean = f match
+    case Formula.Cmp(CmpOp.Eq | CmpOp.Le | CmpOp.Ge, l, r) => same(l, r)
+    case _                                                 => false
 
   /** What `f` states, under conditions or not. */
   private def conclusions(f: Formula): List[Formula] = f match

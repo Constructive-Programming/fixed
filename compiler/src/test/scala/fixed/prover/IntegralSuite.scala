@@ -33,6 +33,23 @@ class IntegralSuite extends munit.FunSuite:
     assertEquals(found, laws.map(l => s"Ring.${l}2" -> PropStatus.Proved).toMap)
     assertEquals(laws.size, 12)
 
+  test("each prelude prop on products follows from `scales`, the ring and the order, without the others"):
+    val text = scala.io.Source.fromResource("stdlib/prelude.fixed").mkString.linesIterator
+    val scales = text.find(_.trim.startsWith("prop scales:")).get.trim
+      .replace("a: Self, b: Self, c: Self", "a: N is Integral, b: N, c: N")
+    val laws = Laws.declared(compileCode(s"$scales\n$main")).map(_._2)
+    assertEquals(laws.map(_.patterns.size), List(2))
+    val lemmas = fixed.typer.TyperPhase.preludeLemmas
+    assertEquals(lemmas.map(_.name), List("signed", "squares", "ordered", "nonNegative"))
+    lemmas.foreach { l =>
+      val ob = Obligation(l.binders, Nil, l.body)
+      def proved(laws: List[Law]) =
+        Prover.prove(Products.linear(Laws.applied(laws, ob).fold(ob)(_._1), Nil), Prover.defaultBudget) match
+          case _: Result.Proved => true
+          case _                => false
+      assertEquals((proved(laws), proved(Nil)), (true, false), l.name)
+    }
+
   test("a false linear prop is E102 with a counterexample among the integers, a product stays open"):
     val code = s"prop grows: $n x + y > x\nprop even: $n x + x != y + y + 1\nprop square: $n x * y == x\n"
     val expected = Map("grows" -> PropStatus.Failed, "even" -> PropStatus.Proved, "square" -> PropStatus.Open)

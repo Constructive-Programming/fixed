@@ -1,9 +1,9 @@
 package fixed.prover
 
 /** Products of variables in range goals (`spec/effects.md` Rule E3.6.d, item 2). The prover decides linear arithmetic, so
-  * each product of variables becomes one unknown integer, and what multiplication makes true of it is stated as
-  * instances of a lemma ([[order]], [[sign]], [[square]]) for the products the obligation names, at most [[maxLemmas]].
-  * A lemma is true of all integers, and the value stated of a product with a constant factor ([[linear]]) wherever the
+  * each product of variables becomes one unknown integer, and what multiplication makes true of it is stated by the
+  * instances of the prelude's props over `Integral` for the products the obligation names, at most [[maxLemmas]].
+  * A prop is true of all integers, and the value stated of a product with a constant factor ([[linear]]) wherever the
   * premises are, so a proof of the result is a proof of the obligation; the search is the same linear one, with the
   * same budget. A counterexample of the result says nothing: an unknown need not be a product.
   */
@@ -74,11 +74,11 @@ object Products:
   /** The variables of `ob` whose type has no negative value. */
   def unsigned(ob: Obligation): Set[String] = ob.vars.collect { case (n, t: VarType) if t.lo >= 0 => n }.toSet
 
-  /** `ob` with an unknown integer for each product of variables, and the lemmas that relate them; quotients and
-    * remainders first ([[undivided]]). A premise with a product this cannot read (of a division by a constant) is left
+  /** `ob` with an unknown integer for each product of variables, and the instances of `lemmas` that relate
+    * them; quotients and remainders first ([[undivided]]). A premise with a product this cannot read (of a division by a constant) is left
     * out; a goal with one is left as it is.
     */
-  def linear(obligation: Obligation): Obligation =
+  def linear(obligation: Obligation, lemmas: List[Law] = fixed.typer.TyperPhase.preludeLemmas): Obligation =
     val ob = undivided(obligation)
     val names = definitions(ob, constants = false)
     val readable = ob.hypotheses.filter(h => terms(h).filter(multiplies).forall(poly(_, names).isDefined))
@@ -91,57 +91,25 @@ object Products:
     val values =
       for m <- named; p <- poly(m.map(Term.Var(_)).reduce(Term.Mul(_, _)), known) if !p.contains(m) yield m -> p
     val found = (named ++ values.flatMap(_._2.keys.filter(_.size > 1))).distinct
-    val nonNegative = unsigned(ob)
-    val positive = found.filter(m => m.size > 2 && m.forall(nonNegative)).map(m =>
-      Formula.Cmp(CmpOp.Le, Term.Const(0), Term.Var(product(m)))
-    )
-    val pairs = found.collect { case m @ List(_, _) => m }.take(maxProducts)
-    val lemmas = pairs.flatMap(sign) ++ pairs.combinations(2).flatMap { case List(p, q) => order(p, q); case _ => Nil }
-    val kept = lemmas.distinctBy(_._2).take(maxLemmas).map { (factor, lemma) =>
-      if nonNegative(factor) then lemma
-      else Formula.Implies(Formula.Cmp(CmpOp.Ge, Term.Var(factor), Term.Const(0)), lemma)
-    }
     ob.copy(
       vars = ob.vars ++ found.map(product(_) -> Sort.Opaque("integer")),
-      hypotheses = hyps ++ values.map((m, p) => Formula.Cmp(CmpOp.Eq, Term.Var(product(m)), sum(p))) ++ positive ++
-        kept,
+      hypotheses = hyps ++ values.map((m, p) => Formula.Cmp(CmpOp.Eq, Term.Var(product(m)), sum(p))) ++
+        instances(lemmas, found, unsigned(ob)),
       goal = goal
     )
 
-  /** For `m = a * b`, with `b >= 0` and so for `a`: `m` is `0` where `a` is, at least `b` where `a` is positive, and at
-    * most `-b` where it is negative.
+  /** The instances of `lemmas` for the products `found`, over the unknowns that stand for them: first those of products of
+    * two variables. One that speaks of a product the obligation does not have says nothing the search can use.
     */
-  private def sign(m: Monomial): List[(String, Formula)] = m match
-    case List(a, b) =>
-      List(compared(Side(Some(a), m), Side(None, Nil), b), compared(Side(Some(b), m), Side(None, Nil), a)) ++
-        Option.when(a == b)(a -> square(a, m))
-    case _ => Nil
-
-  /** For `m = a * a`: `a < 2`, or `2 * a <= m`, so that where a square fits a type, what is near `a` does too. */
-  private def square(a: String, m: Monomial): Formula = Formula.Or(
-    Formula.Cmp(CmpOp.Lt, Term.Var(a), Term.Const(2)),
-    Formula.Cmp(CmpOp.Le, Term.Mul(Term.Const(2), Term.Var(a)), Term.Var(product(m)))
-  )
-
-  /** For `a * c` and `b * c` with `c >= 0`: they are ordered as `a` and `b`, `c` apart at least where those differ. */
-  private def order(p: Monomial, q: Monomial): List[(String, Formula)] =
-    p.distinct.filter(q.contains).map(c =>
-      compared(Side(p.diff(List(c)).headOption, p), Side(q.diff(List(c)).headOption, q), c)
-    )
-
-  /** One side of a comparison: the factor `by` (`0` for none) and the product `of` it and the common factor. */
-  final private case class Side(by: Option[String], of: Monomial):
-    def factor: Term = by.fold(Term.Const(0))(Term.Var(_))
-    def value: Term = if of.isEmpty then Term.Const(0) else Term.Var(product(of))
-
-  /** `a.factor < b.factor` and `a.value + c <= b.value`, or the other way round, or both equal: true where `c >= 0`. */
-  private def compared(a: Side, b: Side, c: String): (String, Formula) =
-    def below(x: Side, y: Side) = Formula.And(
-      Formula.Cmp(CmpOp.Lt, x.factor, y.factor),
-      Formula.Cmp(CmpOp.Le, Term.Add(x.value, Term.Var(c)), y.value)
-    )
-    val same = Formula.And(Formula.Cmp(CmpOp.Eq, a.factor, b.factor), Formula.Cmp(CmpOp.Eq, a.value, b.value))
-    c -> Formula.Or(below(a, b), Formula.Or(same, below(b, a)))
+  private def instances(lemmas: List[Law], found: List[Monomial], nonNegative: Set[String]): List[Formula] =
+    val (pairs, more) = found.partition(_.size == 2)
+    val had = found.toSet
+    def of(targets: List[Monomial]) =
+      Laws.matching(lemmas, targets.map(_.map(Term.Var(_)).reduce(Term.Mul(_, _)))).map(_._2)
+        .filter(f => terms(f).flatMap(poly(_, Map.empty)).flatMap(_.keys).forall(m => m.size < 2 || had(m)))
+        .map(f => Laws.without(replaced(f, t => poly(t, Map.empty).fold(t)(sum)), nonNegative)).distinctBy(Laws.alike)
+    val two = of(pairs.take(maxProducts)).take(maxLemmas)
+    two ++ (if more.isEmpty then Nil else of(more ++ pairs.take(maxProducts)).filterNot(two.contains).take(maxLemmas))
 
   private def product(m: Monomial): String = m.mkString("*")
 

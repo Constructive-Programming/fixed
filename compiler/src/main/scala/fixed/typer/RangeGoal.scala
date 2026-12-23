@@ -29,14 +29,24 @@ final private[typer] class RangeGoal(
   private val instances = Iterator.from(1)
 
   /** A binding's variable. Inside the premise of an element ([[element]]), the bindings of the
-    * code that produced it are that element's own: renamed apart, once per premise.
+    * code that produced it are that element's own: renamed apart, once per premise. A `let` that names another binding
+    * or a field of one, `let u = v`, is that value, so what is known of `v` is known of `u`; an integer's has its
+    * equality ([[premise]]).
     */
   private val naming = scala.collection.mutable.Stack[SymbolId => String](spelled(s, _))
-  private def name(id: SymbolId): String = ctx.paths.get(id).fold(naming.top(id)) { (d, suffix) =>
+  private def name(id: SymbolId): String = ctx.paths.get(id).fold(alias(id).getOrElse(naming.top(id))) { (d, suffix) =>
     val root = name(d)
+    if typed(s.symbols(d).info).isEmpty then premise(d)
     invariants(root, s.symbols(d).info, suffix)
     root + suffix
   }
+
+  /** The initialiser of the `let` that binds `id`, not an integer or a `bool`, and its scope. */
+  private def letOf(id: SymbolId): Option[(Tree, Map[String, SymbolId])] =
+    s.lets.get(id).filter(_ => typed(s.symbols(id).info).isEmpty)
+
+  private def alias(id: SymbolId): Option[String] =
+    letOf(id).flatMap(path(_, _))
 
   private val invariantsOf = scala.collection.mutable.Set.empty[String]
 
@@ -85,7 +95,7 @@ final private[typer] class RangeGoal(
     * term ([[called]]).
     */
   private def returnedTo(id: SymbolId): Option[Met] =
-    s.lets.get(id).filter(_ => typed(s.symbols(id).info).isEmpty).flatMap {
+    letOf(id).flatMap {
       case (a: Trees.Apply, scope) => result(a, scope)
       case _                       => None
     }
@@ -385,7 +395,7 @@ final private[typer] class RangeGoal(
           t match
             case Trees.Ident(n, _) if arrays =>
               scope.get(n).flatMap(s.lets.get).flatMap((init, at) => size(init, m, at, vt))
-                .foreach(z => hyps += Formula.Cmp(CmpOp.Eq, Term.Var(v), z))
+                .filter(_ != Term.Var(v)).foreach(z => hyps += Formula.Cmp(CmpOp.Eq, Term.Var(v), z))
             case _ => ()
         Term.Var(v)
       }
@@ -543,7 +553,8 @@ final private[typer] class RangeGoal(
           p + "." + f
         }
       )
-    case _ => None
+    case Trees.Ascribed(a, _, _) => path(a, scope)
+    case _                       => None
 
   /** `t`, known to be `positive`ly true or false, as a formula. The right operand of `&&` was
     * evaluated only if the `&&` is true, that of `||` only if it is false; `sure` holds while the
