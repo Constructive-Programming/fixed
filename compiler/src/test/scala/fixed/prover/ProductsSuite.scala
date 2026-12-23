@@ -67,6 +67,28 @@ class ProductsSuite extends munit.FunSuite:
           assert(!said.forall(Obligation.eval(_, wrong)), s"a second quotient at $wrong")
         )
 
+  test("a factor equal to a constant has the lemmas of any other, and its product the constant's value"):
+    val (row, rows, height) = (Term.Var("row"), Term.Var("rows"), Term.Var("height"))
+    def premises(plane: Int) = List(
+      eq(k, Term.Const(plane)),
+      eq(row, Term.Add(Term.Mul(k, height), b)),
+      lt(b, height),
+      lt(k, m),
+      eq(rows, Term.Mul(m, height)),
+      lt(a, n)
+    )
+    val inside = lt(Term.Add(Term.Mul(row, n), a), Term.Mul(rows, n))
+    List(0, 1, 2, 7).foreach(z => assert(proved(of(VarType.U64)(premises(z)*)(inside)), s"plane $z"))
+    assert(!proved(of(VarType.U64)(premises(2).filterNot(_ == lt(k, m))*)(inside)), "the plane may be past the last")
+    assert(!proved(of(VarType.U64)((lt(Term.Const(1), m) :: premises(2).filterNot(_ == lt(k, m)))*)(inside)), "by one")
+    assert(proved(of(VarType.U64)(eq(k, Term.Const(2)))(eq(Term.Mul(k, n), Term.Add(n, n)))))
+    assert(
+      proved(of(VarType.U64)(eq(k, Term.Const(2)), lt(a, n), lt(b, m))(
+        lt(Term.Add(Term.Mul(Term.Mul(k, a), m), Term.Add(b, b)), Term.Mul(Term.Mul(k, n), m))
+      )),
+      "a product of three, one a constant"
+    )
+
   test("a quotient by a variable in a premise is read, and says nothing where the divisor is zero"):
     val (rows, rest) = (Term.Div(i, n), Term.Mod(i, n))
     val full = List(eq(rows, m), eq(rest, Term.Const(0)))
@@ -82,7 +104,9 @@ class ProductsSuite extends munit.FunSuite:
     assert(goals.nonEmpty)
     goals.foreach((k, r) => assert(r.steps < 1000, s"$k: $r"))
 
-  /** A random obligation over `names`: sums, products and comparisons of them, and equalities that define some. */
+  /** A random obligation over `names`: sums, products and comparisons of them, and equalities that define some, one of
+    * them often as a constant.
+    */
   private def random(g: Random, names: List[String]): Obligation =
     def term(depth: Int): Term =
       if depth == 0 || g.nextInt(4) == 0 then
@@ -96,16 +120,23 @@ class ProductsSuite extends munit.FunSuite:
       case 1 => Implies(comparison, Not(comparison))
       case 2 => And(comparison, comparison)
       case _ => comparison
-    val defined = eq(Term.Var(names(g.nextInt(names.size))), term(1))
+    val value = if g.nextInt(3) == 0 then Term.Const(g.nextInt(5)) else term(1)
+    val defined = eq(Term.Var(names(g.nextInt(names.size))), value)
     Obligation(
       names.map(_ -> (if g.nextBoolean() then VarType.I8 else VarType.U8)),
       List(defined, formula, formula),
       comparison
     )
 
+  /** Whether `f` states the value of a product with a constant factor, which rests on the obligation's equalities. */
+  private def valued(f: Formula): Boolean = f match
+    case Cmp(CmpOp.Eq, Term.Var(p), _) => p.contains('*')
+    case _                             => false
+
   test("what linear states is true where every unknown is its product: no premise is added that integers can break"):
     val g = Random(7)
     val names = List("a", "b", "c", "d")
+    val constants = scala.collection.mutable.ListBuffer.empty[Int]
     val held = (1 to 4000).count { _ =>
       val ob = random(g, names)
       val out = Products.linear(ob)
@@ -113,8 +144,12 @@ class ProductsSuite extends munit.FunSuite:
         v -> (if ob.vars.contains(v -> VarType.U8) then BigInt(g.nextInt(5)) else BigInt(g.nextInt(9) - 4))
       ).toMap
       val all = values ++ out.vars.map(_._1).filter(_.contains("*")).map(p => p -> p.split('*').map(values).product)
-      val added = out.hypotheses.drop(ob.hypotheses.size)
-      added.foreach(f => assert(Obligation.eval(f, all), s"${Obligation.show(f)} at $all"))
+      val (stated, lemmas) = out.hypotheses.drop(ob.hypotheses.size).partition(valued)
+      lemmas.foreach(f => assert(Obligation.eval(f, all), s"${Obligation.show(f)} at $all"))
+      val equalities = ob.hypotheses.collect { case e @ Cmp(CmpOp.Eq, _, _) => e }
+      if equalities.forall(Obligation.eval(_, values)) then
+        stated.foreach(f => assert(Obligation.eval(f, all), s"${Obligation.show(f)} at $all"))
+        constants += stated.size
       val holds = ob.hypotheses.forall(Obligation.eval(_, values))
       if holds then
         assert(out.hypotheses.forall(Obligation.eval(_, all)), s"${Obligation.show(out)} at $all")
@@ -122,3 +157,4 @@ class ProductsSuite extends munit.FunSuite:
       holds
     }
     assert(held > 100, s"only $held obligations had premises that hold")
+    assert(constants.sum > 100, s"only ${constants.sum} products had a constant's value")

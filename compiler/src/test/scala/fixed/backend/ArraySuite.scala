@@ -183,6 +183,11 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     List("swapped!0,2", "other!1", "shadowed!1").foreach(f => assertEquals(versions(f), List(""), f))
     assertEquals(called("field_callers", "less")("back"), List(""), "a signed field may be the least value")
 
+  test("Rule E3.6.d: a call with a constant coordinate proves the read as with any other"):
+    val versions = called("field_callers", "voxel")
+    List("third", "corner").foreach(f => assertEquals(versions(f), List("!0,1,2,3,4"), f))
+    List("past", "beyond").foreach(f => assert(!versions(f).exists(_.contains("2")), s"$f: ${versions(f)}"))
+
   test("a data type over an array of an element the array does not hold is B005, found through generic code"):
     val grid = "fn names() -> is Grid of String with Overflow = Grid.tabulate(2, 2, (x, _y) -> x.show())\n\n" +
       "fn main() -> () with Console + Overflow + OutOfBounds = Console.printLine(names().at(0, 0))\n"

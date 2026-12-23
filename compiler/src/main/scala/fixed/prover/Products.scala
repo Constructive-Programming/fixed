@@ -2,9 +2,10 @@ package fixed.prover
 
 /** Products of variables in range goals (`spec/effects.md` Rule E3.6.d, item 2). The prover decides linear arithmetic, so
   * each product of variables becomes one unknown integer, and what multiplication makes true of it is stated as
-  * instances of a lemma ([[order]], [[sign]], [[square]]) for the products the obligation names, at most [[maxLemmas]]. Every premise
-  * added is true of all integers, so a proof of the result is a proof of the obligation; the search is the same linear
-  * one, with the same budget. A counterexample of the result says nothing: an unknown need not be a product.
+  * instances of a lemma ([[order]], [[sign]], [[square]]) for the products the obligation names, at most [[maxLemmas]].
+  * A lemma is true of all integers, and the value stated of a product with a constant factor ([[linear]]) wherever the
+  * premises are, so a proof of the result is a proof of the obligation; the search is the same linear one, with the
+  * same budget. A counterexample of the result says nothing: an unknown need not be a product.
   */
 object Products:
   /** ponytail: products past these have no lemma, which leaves a goal open; raise them where a program needs it. */
@@ -76,13 +77,17 @@ object Products:
     */
   def linear(obligation: Obligation): Obligation =
     val ob = undivided(obligation)
-    val names = definitions(ob)
+    val names = definitions(ob, constants = false)
     val readable = ob.hypotheses.filter(h => terms(h).filter(multiplies).forall(poly(_, names).isDefined))
     val goal :: hyps = (ob.goal :: readable).map(replaced(
       _,
       t => if multiplies(t) then poly(t, names).fold(t)(sum) else t
     )): @unchecked
-    val found = (ob.goal :: readable).flatMap(terms).flatMap(poly(_, names)).flatMap(_.keys.filter(_.size > 1)).distinct
+    val named = (ob.goal :: readable).flatMap(terms).flatMap(poly(_, names)).flatMap(_.keys.filter(_.size > 1)).distinct
+    val known = definitions(ob, constants = true)
+    val values =
+      for m <- named; p <- poly(m.map(Term.Var(_)).reduce(Term.Mul(_, _)), known) if !p.contains(m) yield m -> p
+    val found = (named ++ values.flatMap(_._2.keys.filter(_.size > 1))).distinct
     val unsigned = ob.vars.collect { case (n, t: VarType) if t.lo >= 0 => n }.toSet
     val pairs = found.collect { case m @ List(_, _) => m }.take(maxProducts)
     val lemmas = pairs.flatMap(sign) ++ pairs.combinations(2).flatMap { case List(p, q) => order(p, q); case _ => Nil }
@@ -92,7 +97,7 @@ object Products:
     }
     ob.copy(
       vars = ob.vars ++ found.map(product(_) -> Sort.Opaque("integer")),
-      hypotheses = hyps ++ kept,
+      hypotheses = hyps ++ values.map((m, p) => Formula.Cmp(CmpOp.Eq, Term.Var(product(m)), sum(p))) ++ kept,
       goal = goal
     )
 
@@ -134,11 +139,16 @@ object Products:
   private def product(m: Monomial): String = m.mkString("*")
 
   /** The variables that a premise equates with a sum without products (`n~1 == n`, `m == y + 1`), each with that sum over
-    * the others: a product of one is read as a product of the sum, so that equal products have one name.
+    * the others: a product of one is read as a product of the sum, so that equal products have one name. Without
+    * `constants` one equal to a constant (`z == 2`) has none, so that `z * h` is a product with its lemmas as with any
+    * other `z`, and `row == z * h + y` stays a factor; [[linear]] states what such products are worth with them.
     */
-  private def definitions(ob: Obligation): Map[String, Poly] =
+  private def definitions(ob: Obligation, constants: Boolean): Map[String, Poly] =
     def define(known: Map[String, Poly], v: String, t: Term): Option[Map[String, Poly]] =
-      poly(t, known).filter(p => !known.contains(v) && p.keys.forall(m => m.size < 2 && !m.contains(v))).map { p =>
+      poly(t, known).filter(p =>
+        !known.contains(v) && p.keys.forall(m => m.size < 2 && !m.contains(v)) &&
+          (constants || p.keys.exists(_.nonEmpty))
+      ).map { p =>
         known.view.mapValues(substituted(_, Map(v -> p))).toMap.updated(v, p)
       }
     ob.hypotheses.foldLeft(Map.empty[String, Poly]) {

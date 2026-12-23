@@ -2,6 +2,7 @@
 // those that only the invariants name (rows, cells) among them. voxel has no check where inside, through and slices call
 // it; every other call lacks a fact, keeps the test and aborts: a column at the width, the sides swapped, another
 // volume's sides, a side of the volume that a name shadows. A signed field is not taken for a size (less).
+// Rule E3.6.d: a constant coordinate is proved as any other (third, corner), and one out of range is not (past, beyond).
 use std.io.Console
 
 data Volume:
@@ -61,6 +62,18 @@ fn shadowed(p: Volume, q: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow +
     else:
         0.0
 
+fn third(p: Volume, x: u64, y: u64) -> f64 with Overflow + OutOfBounds =
+    if x < p.width && y < p.height && 2 < p.depth: voxel(p, x, y, 2) else: 0.0
+
+fn corner(p: Volume) -> f64 with Overflow + OutOfBounds =
+    if 1 < p.width && 0 < p.height && 2 < p.depth: voxel(p, 1, 0, 2) else: 0.0
+
+fn past(p: Volume, x: u64, y: u64) -> f64 with Overflow + OutOfBounds =
+    if x < p.width && y < p.height && 1 < p.depth: voxel(p, x, y, 2) else: 0.0
+
+fn beyond(p: Volume) -> f64 with Overflow + OutOfBounds =
+    if 1 < p.width && 1 < p.height && 1 < p.depth: voxel(p, 2, 1, 1) else: 0.0
+
 fn less(o: Offset, k: i64) -> i64 with Overflow = if 0 < k && k < 5: o.width - k else: 0
 
 fn back(o: Offset) -> i64 with Overflow = less(o, 1)
@@ -76,4 +89,8 @@ fn main() -> () with Console + Arithmetic + OutOfBounds =
     Console.printLine(caught(() -> swapped(flat, 0, 2, 0)))
     Console.printLine(caught(() -> other(flat, cube, 1, 1, 1)))
     Console.printLine(caught(() -> shadowed(cube, flat, 1, 1, 1)))
+    let tall = ramp(2, 2, 3)
+    Console.printLine((third(tall, 1, 1) + corner(tall)).show())
+    Console.printLine(caught(() -> past(cube, 0, 0)))
+    Console.printLine(caught(() -> beyond(cube)))
     Console.printLine(arithmeticOrNone(() -> back(Offset.Offset(i64.min, true))).fold((n) -> n.show(), () -> "caught"))
