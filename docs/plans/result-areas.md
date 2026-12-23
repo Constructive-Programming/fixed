@@ -100,10 +100,12 @@ What the checker showed about the contract is in rules 2 and 4 to 6 above.
 |---|---:|---:|---:|
 | ten lists of 1,000,000 elements, built and folded in turn | 33 MB | 33 MB | −30 % |
 | a loop that does so with ten short lists at each step | 2.1 MB | 2.0 MB | −46 % |
-| ten lists, each mapped from the one before and read again after that | 346 MB | 64 MB | +5 % |
+| ten lists, each mapped from the one before and read again after that | 93 MB (before the limit: 346 MB) | 64 MB | −15 % (+5 %) |
 | 900 steps, each aborts in a list of 10,000 | 2.4 MB | 2.3 MB | −65 % |
 
-The third row is the price of areas: cells whose lives overlap are freed together. The text of the function bounds the factor. The owner accepted it for now (2026-12-23). It takes lives that overlap in pairs, so that the area is never empty. Where each list is dead when the next is built from it, the peak is 33 MB with frames and without, as `map` then rebuilds the list in its own cells.
+The third row is the price of areas: cells whose lives overlap are freed together. It takes lives that overlap in pairs, so that the area is never empty. Where each list is dead when the next is built from it, the peak is 33 MB with frames and without, as `map` then rebuilds the list in its own cells.
+
+*The limit (built 2026-12-23, `Frames.pile`).* The owner accepted 346 MB for a while and asked for a limit on the large results that pile up. A result that a recursion builds goes to the heap where another one in the area is dead but the area is not empty. So of the ten lists every third is on the heap, and the area is reset after it. A fixed limit of two results was measured too. It gives the same 93 MB here, but it also takes lists off the frame that are all in use at once, where nothing is gained: with six such lists it needs 506 million instructions instead of 300 million. No program of `bench/runtime` changes. A result whose callees pass the destination on, but to no recursion, no longer counts as large: its size is bounded by the program's text.
 
 **All parts together, against `main` before them** (`a7ccca06`; best of 12 on a busy machine; the other 13 programs are at most 1 % slower):
 

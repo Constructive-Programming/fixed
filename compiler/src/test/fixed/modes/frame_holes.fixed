@@ -1,14 +1,15 @@
 // Lists and trees built from their first cell on, each cell with a hole that the next one fills
-// (`spec/memory_management.md` §7.1, "Holes"). Those that only their caller reads lie on its frame: `numbers`, `nodes`
-// (a node's two holes filled in turn), `mapped` (a list of cells), `inTurn` and `inBranch` (one list after another,
-// whose room is taken again), `around` and `either` (a list that is read after a branch, or in one of two), `turns` (a
-// list at each step of a loop), `counted` (built behind an argument, without a hole), `cutInside` and `cutTree`
-// (aborted with a hole open, again and again). `wrapped` returns its list in a cell, both in its caller's area. The
-// others are not, or only in part: `boxes`, as the step of an `unfold` hands its element over in a cell that dies at
-// the next step; `shared` and `leaves` fill their cells with a counted value of their caller, which a frame would
-// never give up; `chosen` returns a cell that its list holds; `newest` builds a list at each step of a loop and
-// returns the last; `mixed` builds in front of a list of its caller; `deeper` has a list at each level of a recursion;
-// the list of `cut` is built under a `handle`. Each list and tree is read twice, so none is fused.
+// (`spec/memory_management.md` §7.1, "Holes"). Those that only their caller reads lie on its frame: `numbers`,
+// `nodes` (a node's two holes filled in turn), `mapped` (a list of cells), `inTurn` and `inBranch` (one list after
+// another, whose room is taken again), `chained` (but for `c`, as `a` is dead by then and `b` is not), `atOnce`,
+// `around` and `either` (a list that is read after a branch, or in one of two), `turns` (a list at each step of a
+// loop), `counted` (built behind an argument, without a hole), `cutInside` and `cutTree` (aborted with a hole open,
+// again and again). `wrapped` returns its list in a cell, both in its caller's area. The others are not, or only in
+// part: `boxes`, as the step of an `unfold` hands its element over in a cell that dies at the next step; `shared` and
+// `leaves` fill their cells with a counted value of their caller, which a frame would never give up; `chosen` returns
+// a cell that its list holds; `newest` builds a list at each step of a loop and returns the last; `mixed` builds in
+// front of a list of its caller; `deeper` has a list at each level of a recursion; the list of `cut` is built under a
+// `handle`. Each list and tree is read twice, so none is fused.
 use std.io.Console
 
 data Box3:
@@ -120,6 +121,21 @@ fn inTurn(n: u64) -> u64 with Overflow =
     let d = upto(y % 50)
     y + twice(d)
 
+fn chained(n: u64) -> u64 with Overflow =
+    let a = upto(n)
+    let b = a.map((i) -> i + 1)
+    let x = twice(b) + twice(a)
+    let c = b.map((i) -> i + 1)
+    let y = twice(c) + twice(b)
+    let d = c.map((i) -> i + 1)
+    x + y + twice(d) + twice(c)
+
+fn atOnce(n: u64) -> u64 with Overflow =
+    let a = upto(n)
+    let b = upto(n + 1)
+    let c = upto(n + 2)
+    twice(a) + twice(b) + twice(c)
+
 fn inBranch(n: u64) -> u64 with Overflow =
     let r = if n > 2:
         let x = twice(upto(n))
@@ -214,3 +230,4 @@ fn main() -> () with Console + Overflow + Diverge =
     let xs = upto(5)
     Console.printLine(row([mixed(3, xs), twice(xs), deeper(4), inBranch(3), inBranch(1)]))
     Console.printLine(row([either(3, wayOf(3, Way.Long(4), Way.Short(3))), either(2, wayOf(2, Way.Long(3), Way.Short(2))), smalls(2), around(3)]))
+    Console.printLine(row([chained(5), atOnce(5)]))

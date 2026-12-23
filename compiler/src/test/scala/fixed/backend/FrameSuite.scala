@@ -324,6 +324,8 @@ class FrameSuite extends munit.FunSuite:
     "nodes" -> (1, 0),
     "mapped" -> (2, 0),
     "inTurn" -> (4, 0),
+    "chained" -> (3, 0),
+    "atOnce" -> (3, 0),
     "onto" -> (0, 2),
     "counted" -> (2, 0),
     "cutAt" -> (2, 0),
@@ -348,12 +350,13 @@ class FrameSuite extends munit.FunSuite:
     assertEquals(holed.map((f, _) => f -> count(p, f)), holed)
 
     /** Between two lists of which the first is dead, in a branch too, and once no list is read any more; not where
-      * `around` and `either` read theirs later, nor in `smalls` between two cells.
+      * `around` and `either` read theirs later, nor in `smalls` between two cells. `chained` resets before its last
+      * list, as the one before is on the heap.
       */
     val resets = (f: String) => p.scope(p.fns.find(_.name == version(p, f)).get).fold(0)(_.resets.size)
     assertEquals(
-      List("inTurn", "inBranch", "around", "either", "mapped", "numbers", "smalls").map(resets),
-      List(4, 4, 1, 1, 1, 1, 0)
+      List("inTurn", "inBranch", "around", "either", "mapped", "numbers", "smalls", "chained", "atOnce").map(resets),
+      List(4, 3, 1, 1, 1, 1, 0, 2, 1)
     )
 
   /** The builds with frames are `ModesSuite`'s. */

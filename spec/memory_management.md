@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.44
+**Status:** Draft v0.5.45
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-23
+
+**Changes from v0.5.44.** Rule MM5.1, "As built": a result of unbounded size is built on the heap where another one in the same scope is dead already but cannot be freed yet. A chain of lists that each read the one before no longer keeps all of them to its end. No program computes another result, and no `fip fn` that was accepted is refused.
 
 **Changes from v0.5.43.** Rule MM11.5.a: what is shared in a cell stays shared where the compiler reads it without knowing the cell's type, or at a type with another effect row. It took such cells for exclusively owned, so some programs printed wrong results. The result of a call that may abort is reused only after the test for the abort; before, such a program could end in a segmentation fault. No other program changes.
 
@@ -229,7 +231,7 @@ fn step(n: u64, f: u64 -> u64) -> u64 with Overflow =
     f(s)                    // the scope of step closes before f runs
 ```
 
-*As built:* a function's scope closes as soon as nothing that follows on the way to its result uses a cell of the scope, so before a tail call that is given none. It stays open to the end of a branch whose value is used afterwards. A cell of the scope is never given to a tail call that may lead back to the function: a cell given so is in the destination (Rule MM7.1), or on the heap. Given to any other tail call, it keeps the scope open until that call returns, so the stack it holds is bounded by the program's text. A result whose callee may pass its destination on to another call, as recursion does, has a size that no function's text bounds. It is not placed in the scope of a function to which a call not in tail position may lead back, as each level would hold its own until the last one returns: it is on the heap. A closure that another package made may call any function this package exports. Where such a result was built in the scope and nothing that follows uses a cell of it, the scope is reset at once, also where the function goes on to build more there: ten lists used one after another take the room of the largest. Results whose lives overlap all stay until none is used any more.
+*As built:* a function's scope closes as soon as nothing that follows on the way to its result uses a cell of the scope, so before a tail call that is given none. It stays open to the end of a branch whose value is used afterwards. A cell of the scope is never given to a tail call that may lead back to the function: a cell given so is in the destination (Rule MM7.1), or on the heap. Given to any other tail call, it keeps the scope open until that call returns, so the stack it holds is bounded by the program's text. A result whose callee may pass its destination on to another call, as recursion does, has a size that no function's text bounds. It is not placed in the scope of a function to which a call not in tail position may lead back, as each level would hold its own until the last one returns: it is on the heap. A closure that another package made may call any function this package exports. Where a result that a recursion built is in the scope and nothing that follows uses a cell of the scope, it is reset at once, also where the function goes on to build more there: ten lists used one after another take the room of the largest. Results whose lives overlap stay until none is used any more. So that they do not pile up, such a result is built on the heap where another one in the scope is not used any more but the scope cannot be reset yet: when a recursion's result is built in a scope, all those already there are still in use. Functions that a `fip fn` reaches are exempt, so that this cannot change a verdict.
 
 ### 5.2 Long-lived values (Rule MM5.2)
 

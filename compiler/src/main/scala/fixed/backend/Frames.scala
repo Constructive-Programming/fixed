@@ -75,43 +75,11 @@ final case class Frames(
     */
   def scope(f: Fn): Option[Frames.Scope] =
     Option.when(scoped(f.name)) {
-      val held = Frames.Facts(f).group(Frames.owned(areas(f.name)))
-      Frames.Scope(held, resets(f, held))
+      val own = Frames.owned(areas(f.name))
+      Frames.Scope(Frames.Facts(f).group(own), Frames.pile(f, own, large(f.name), limited = false).resets)
     }
 
-  /** The `let`s of `f` before which its own area is reset though `f` may go on using it: no variable that `held` holds is
-    * used from there on, and since the area was last empty a call of an [[unbounded]] function built its result there.
-    * Lists that `f` uses one after another so take the room of the largest, not of all. A name that two branches bind
-    * ([[Rc]] so names the end of a cell in each) names no such place.
-    */
-  private def resets(f: Fn, held: Set[String]): Set[String] =
-    val names = Core.lets(f.body).map(_._1.name)
-    val repeated = names.diff(names.distinct).toSet
-    def live(e: Expr) = e.freeVars.exists(v => held(v.name))
-    def walk(e: Expr, large: Boolean, after: Boolean): Set[String] =
-      e match
-        case Ret(_)            => Set.empty
-        case Expr.Dup(_, b)    => walk(b, large, after)
-        case Expr.Drop(_, b)   => walk(b, large, after)
-        case Let(x, rhs, body) =>
-          val empty = large && !after && !repeated(x.name) && !live(e)
-          lazy val later = after || live(body)
-          val inside = Core.branches(rhs).flatMap(walk(_, large && !empty, later))
-          val built = ((x, rhs) :: Core.branches(rhs).flatMap(Core.lets)).exists {
-            case (y, Rhs.Call(g, _, false)) => area(f.name, y.name).contains(Frames.Area.Own) && unbounded(g)
-            case _                          => false
-          }
-          walk(body, large && !empty || built, after) ++ inside ++ Option.when(empty)(x.name)
-    walk(f.body, large = false, after = false)
-
-  /** The functions that may pass their destination on: no function's text bounds the size of their result. */
-  private lazy val unbounded: Set[String] =
-    fns.filter(f =>
-      Core.lets(f.body).exists {
-        case (x, Rhs.Call(_, _, false)) => area(f.name, x.name).contains(Frames.Area.Dest)
-        case _                          => false
-      }
-    ).map(_.name).toSet
+  private lazy val large: Map[String, Set[String]] = Frames.large(fns, areas)
 
 object Frames:
 
@@ -133,6 +101,60 @@ object Frames:
       */
     def closes(e: Expr): Boolean =
       !e.freeVars.exists(v => held(v.name)) && !Core.lets(e).exists((x, _) => held(x.name))
+
+  /** Per function, the calls that build in its own area a result whose size no function's text bounds: the callee passes
+    * its destination on to a recursion, or is in one.
+    */
+  private def large(fns: List[Fn], areas: Map[String, Map[String, Area]]): Map[String, Set[String]] =
+    def calls(area: Area) = fns.map(f =>
+      f.name -> Core.lets(f.body).collect {
+        case (x, Rhs.Call(g, _, false)) if areas.get(f.name).flatMap(_.get(x.name)).contains(area) => x.name -> g
+      }
+    ).toMap
+    val passes = calls(Area.Dest)
+    val unbounded = Core.fix(passes.keySet)(fs => fs.filter(passes(_).exists((_, g) => fs(g))))
+    calls(Area.Own).map((f, xs) => f -> xs.collect { case (x, g) if unbounded(g) => x }.toSet)
+
+  /** What the walk [[pile]] knows: the large results built since the area was last empty, the `let`s before which it is
+    * reset, and the calls whose result is not to be there.
+    */
+  final private case class Pile(built: Set[String], resets: Set[String], over: Set[String])
+
+  /** The `let`s of `f` before which its own area, with the cells and results `own`, is reset though `f` may go on using
+    * it: no variable that holds a cell there is used from there on, and since the area was last empty one of the `large`
+    * results was built. Lists that `f` uses one after another so take the room of the largest, not of all. A name that two
+    * branches bind ([[Rc]] so names the end of a cell in each) names no such place.
+    *
+    * If `limited`, a large result is `over`, and taken to be on the heap, where another in the area is dead already. In a
+    * chain of `map`s that each read the list before, all of them would else stay to the end.
+    */
+  private def pile(f: Fn, own: Set[String], large: Set[String], limited: Boolean): Pile =
+    val facts = Facts(f)
+    val names = Core.lets(f.body).map(_._1.name)
+    val repeated = names.diff(names.distinct).toSet
+    val held = scala.collection.mutable.HashMap.empty[Set[String], Set[String]]
+    def holders(xs: Set[String]) = held.getOrElseUpdate(xs, facts.group(xs))
+    def walk(e: Expr, after: => Set[String], p: Pile): Pile =
+      e match
+        case Ret(_)            => p
+        case Expr.Dup(_, b)    => walk(b, after, p)
+        case Expr.Drop(_, b)   => walk(b, after, p)
+        case Let(x, rhs, body) =>
+          lazy val used = e.freeVars.map(_.name) ++ after
+          def dead(xs: Set[String]) = !holders(xs).exists(used)
+          val empty = p.built.nonEmpty && !repeated(x.name) && dead(own -- p.over)
+          val now = if empty then p.copy(built = Set.empty, resets = p.resets + x.name) else p
+          lazy val later = body.freeVars.map(_.name) ++ after
+          val next =
+            if !large(x.name) then
+              Core.branches(rhs).foldLeft(now) { (all, b) =>
+                val one = walk(b, later, all.copy(built = now.built))
+                one.copy(built = one.built ++ all.built)
+              }
+            else if limited && now.built.exists(y => dead(Set(y))) then now.copy(over = now.over + x.name)
+            else now.copy(built = now.built + x.name)
+          walk(body, after, next)
+    walk(f.body, Set.empty, Pile(Set.empty, Set.empty, Set.empty))
 
   /** How a use treats the value of a variable: `Into(x)`, variable `x` holds it or a part of it
     * (an alias, a counted field read, a branch's result, the address of a hole in it); `In(x)`, a field of the cell `x`,
@@ -517,12 +539,7 @@ object Frames:
             facts(f).callee(z).forall(now.returning)
         )(i => area == Area.Dest && now.arrives((f, i)))
       )
-    val end = Core.fix(Placed(
-      roots.map((f, rs) => f -> rs.view.mapValues(_.area).toMap),
-      results.keySet,
-      parameters(facts -- judged),
-      facts.keySet
-    ))(now =>
+    def settle(start: Placed) = Core.fix(start)(now =>
       import now.*
 
       def fits(f: String, area: Area)(use: Use): Boolean =
@@ -566,6 +583,19 @@ object Frames:
         builds & offered
       )
     )
+    val all = settle(Placed(
+      roots.map((f, rs) => f -> rs.view.mapValues(_.area).toMap),
+      results.keySet,
+      parameters(facts -- judged),
+      facts.keySet
+    ))
+
+    /** Not in what a `fip fn` reaches, so that no verdict can depend on it. */
+    val over = large(facts.values.map(_.fn).toList, all.areas).collect {
+      case (f, xs) if xs.sizeIs > 1 && !judged(f) =>
+        f -> pile(facts(f).fn, owned(all.areas(f)), xs, limited = true).over
+    }
+    val end = settle(all.copy(areas = all.areas.map((f, in) => f -> (in -- over.getOrElse(f, Nil)))))
     val placed = end.areas.map((f, in) => f -> in.filter((x, _) => facts(f).defs.contains(x)))
     val frame = facts.map((f, fs) =>
       f -> fs.group(owned(placed(f))).filter(v => fs.origins(Set(v)).exists(whole(end, f, _, Area.Own)))
