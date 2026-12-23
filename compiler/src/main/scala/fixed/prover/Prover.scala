@@ -40,6 +40,7 @@ import ap.theories.nia.GroebnerMultiplication
 import ap.theories.{ADT, Theory, TheoryCollector}
 import ap.types.Sort as PrincessSort
 import ap.util.{Debug, LRUCache, Timeout}
+import dev.constructive.eo.optics.Plated
 
 /** The static prover (`spec/properties.md` Rule P7.1), over Princess's lower interface, on the calling thread.
   *
@@ -330,24 +331,11 @@ object Prover:
     case _ => isValue(ob, a) && sortOf(ob, a).contains(f)
 
   /** Every term `f` mentions, outermost first; a `bool` variable as a term. */
-  private[prover] def formulaTerms(f: Formula): List[Term] = f match
-    case Formula.Lit(_)          => Nil
-    case Formula.BoolVar(n)      => List(Term.Var(n))
-    case Formula.Cmp(_, l, r)    => subterms(l) ++ subterms(r)
-    case Formula.Not(g)          => formulaTerms(g)
-    case Formula.All(_, body)    => formulaTerms(body)
-    case Formula.Test(_, _, arg) => subterms(arg)
-    case other => Obligation.operands(other).fold(Nil) { case (l, r) => formulaTerms(l) ++ formulaTerms(r) }
-
-  /** `t` and every term below it, `t` first. */
-  private def subterms(t: Term): List[Term] = t ::
-    (t match
-      case Term.Ite(c, a, b)           => formulaTerms(c) ++ subterms(a) ++ subterms(b)
-      case Term.App(_, args, _)        => args.flatMap(subterms)
-      case Term.Ctor(_, _, args)       => args.flatMap(subterms)
-      case Term.Field(_, _, _, arg)    => subterms(arg)
-      case Term.Var(_) | Term.Const(_) => Nil
-      case other => Obligation.operands(other).fold(Nil) { case (l, r) => subterms(l) ++ subterms(r) })
+  private[prover] def formulaTerms(f: Formula): List[Term] =
+    Plated.universe(f: Term | Formula)(using Obligation.parts).collect {
+      case t: Term            => t
+      case Formula.BoolVar(n) => Term.Var(n)
+    }
 
   /** The sort of a term, when the obligation determines it: a variable's, a constructor's data type, a field's. */
   private def sortOf(ob: Obligation, t: Term): Option[Sort] = t match

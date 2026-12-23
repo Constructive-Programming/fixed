@@ -2,6 +2,7 @@ package fixed.packages
 
 import java.nio.file.Path
 
+import dev.constructive.eo.edit.*
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.{SymKind, SymbolId, render}
@@ -113,7 +114,7 @@ private[packages] object PackageOwnership:
       .foldLeft[Either[PackageError, List[ExportedFn]]](Right(Nil))((acc, f) =>
         acc.flatMap(fs => validate(at, iface.name, f).map(fs :+ _))
       )
-      .map(fns => iface.copy(exports = iface.exports.copy(fns = fns)))
+      .map(fns => iface.edit(_.exports.fns := fns))
 
   /** What validation needs of a declaration a suppressed payload names. */
   private enum Decl:

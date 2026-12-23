@@ -18,7 +18,7 @@ final case class Law(name: String, binders: List[(String, IntSort)], body: Formu
   val patterns: List[Term] =
     val (kept, named) = Laws.operations(Laws.sides(body)).foldLeft((List.empty[Term], Set.empty[String])) {
       case ((ps, had), t) =>
-        val here = Laws.variables(t)
+        val here = Obligation.names(t)
         if here.subsetOf(had) then (ps, had) else (t :: ps, had ++ here)
     }
     if named == names then kept.reverse else Nil
@@ -206,8 +206,6 @@ object Laws:
       val parts = if summands(t).size > 1 then summands(t).map(_._2) else factors(t)
       if parts.size > 1 then t :: operations(parts) else Nil
   }
-
-  private[prover] def variables(t: Term): Set[String] = Obligation.names(Formula.Cmp(CmpOp.Eq, t, t))
 
   /** `t` as a sum: each summand with whether it is added. */
   private def summands(t: Term): List[(Boolean, Term)] = t match

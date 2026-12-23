@@ -53,3 +53,40 @@ than the `copy`): 49.67 MB
 the same order, on 733,747 trees: every program of `examples/`, `bench/`, the tests and the prelude,
 whole, cut off and damaged (3,788 `Error` nodes). The children of each node of the whole programs,
 best of 9 passes after 20 to warm up, on a busy machine: 11.4 ms by reflection, 5.3 ms derived.
+
+## 2026-12-23: walks over `Type`, `Term` and `Formula`, with `eo` 2.1.1
+
+`Type` again, with the plate and the fused `Schemes.cata` of `eo` 2. Neither can be derived for
+`Type` as it is: `CapRef` has a second parameter list (`using val names`), and a pattern functor
+cannot reach the types inside an arrow's `EffectRow`. The figures are of a copy of `Type` without that
+list, holding the 25,711 signature types of 60 programs and their prelude (71,808 nodes); each derived
+walk gave the result of the one written by hand on all of them. Best of 9 passes after 15 to warm up,
+on a busy machine, the second of two rounds; the fold leaves out effect arguments in both columns.
+
+| Walk, per type | Hand-written | Derived |
+|---|---|---|
+| `children` | 31 ns, 61 B | 91 ns, 149 B |
+| `mapChildren` | 18 ns, 31 B | 21 ns, 36 B |
+| `exists` over `children` | 40 ns, 24 B | 81 ns, 123 B |
+| rewrite over `mapChildren` | 28 ns, 124 B | 37 ns, 132 B |
+| fold to an `Int` (`Schemes.cata`, algebra in place) | 18 ns, 16 B | 39 ns, 51 B |
+
+The scheme costs about twice the recursion here, not the parity its documentation measures on a binary
+tree: most cases of `Type` hold a `List`, and the algebra is handed a list of results. The walks over
+`Type` stay written by hand.
+
+The prover's `Term` and `Formula` hold each other, which one pattern functor does not describe but
+`plate[Term | Formula]` does. The walks that visit every part now read it. On 40,000 random formulas
+they give the results of the walks they replace. Per formula, second round:
+
+| Walk | Hand-written | Derived |
+|---|---|---|
+| `names` (one set threaded through the walk) | 781 ns | 790 ns |
+| `linear` | 86 ns | 124 ns |
+| `applied` | 92 ns | 132 ns |
+| `formulaTerms` | 323 ns | 433 ns |
+
+The last three are slower alone and do not show in a compilation: a profile of repeated checks of
+`examples/` and `bench/` (about 4,100 samples) finds each in at most 2 samples, before and after. A
+first `names` that joined a set at each node took 1.7% of the samples against 0.6%, so it was
+rewritten to the form above.

@@ -320,3 +320,20 @@ class ProverSuite extends munit.FunSuite:
       ),
       None
     )
+
+  test("a walk goes from a formula into its terms and back, and a premise's binders are not free"):
+    val inner = Cmp(CmpOp.Lt, Var("x"), Ite(Formula.BoolVar("b"), App("f", List(Var("y"))), Const(1)))
+    val f = Not(And(Formula.All(List("x" -> VarType.U8), inner), Formula.Test("D", "V", Var("z"))))
+    assertEquals(Obligation.names(f), Set("b", "y", "z"))
+    assertEquals(Obligation.names(And(f, inner)), Set("x", "b", "y", "z"))
+    assertEquals(
+      Prover.formulaTerms(inner),
+      List(
+        Var("x"),
+        Ite(Formula.BoolVar("b"), App("f", List(Var("y"))), Const(1)),
+        Var("b"),
+        App("f", List(Var("y"))),
+        Var("y"),
+        Const(1)
+      )
+    )

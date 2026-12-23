@@ -1,5 +1,8 @@
 package fixed.prover
 
+import dev.constructive.eo.generics.plate
+import dev.constructive.eo.optics.Plated
+
 /** A variable's sort: one of the finite primitive types of Fixed, or an opaque type (such as `Self`) whose values the
   * prover treats as uninterpreted.
   */
@@ -271,18 +274,17 @@ object Obligation:
     case Formula.Not(g) => comparisons(g)
     case other          => operands(other).fold(1)((l, r) => comparisons(l) + comparisons(r))
 
-  /** Every variable name `f` mentions freely. */
-  def names(f: Formula): Set[String] = f match
-    case Formula.Lit(_)        => Set.empty
-    case Formula.BoolVar(n)    => Set(n)
-    case Formula.Cmp(_, l, r)  => termNames(l) ++ termNames(r)
-    case Formula.Not(g)        => names(g)
-    case Formula.And(l, r)     => names(l) ++ names(r)
-    case Formula.Or(l, r)      => names(l) ++ names(r)
-    case Formula.Implies(l, r) => names(l) ++ names(r)
-    case Formula.Iff(l, r)     => names(l) ++ names(r)
-    case Formula.All(bs, body) => names(body) -- bs.map(_._1)
-    case Formula.Test(_, _, a) => termNames(a)
+  /** The parts of a term or a formula, each a term or a formula, in field order. */
+  private[prover] given parts: Plated[Term | Formula] = plate[Term | Formula]
+
+  /** Every variable name `x` mentions freely. */
+  def names(x: Term | Formula): Set[String] = names(x, Set.empty)
+
+  private def names(x: Term | Formula, found: Set[String]): Set[String] = x match
+    case Term.Var(n)           => found + n
+    case Formula.BoolVar(n)    => found + n
+    case Formula.All(bs, body) => found ++ (names(body) -- bs.map(_._1))
+    case other                 => Plated.children(other).foldLeft(found)((ns, part) => names(part, ns))
 
   /** The two operands of a binary term, when `t` is one. */
   def operands(t: Term): Option[(Term, Term)] = t match
@@ -301,15 +303,6 @@ object Obligation:
     case Formula.Iff(l, r)     => Some((l, r))
     case _                     => None
 
-  private def termNames(t: Term): Set[String] = t match
-    case Term.Var(n)            => Set(n)
-    case Term.Const(_)          => Set.empty
-    case Term.Ite(c, a, b)      => names(c) ++ termNames(a) ++ termNames(b)
-    case Term.App(_, args, _)   => args.flatMap(termNames).toSet
-    case Term.Ctor(_, _, args)  => args.flatMap(termNames).toSet
-    case Term.Field(_, _, _, a) => termNames(a)
-    case other                  => operands(other).fold(Set.empty) { case (l, r) => termNames(l) ++ termNames(r) }
-
   /** Every variable name `ob` mentions in its hypotheses and goal. */
   def mentioned(ob: Obligation): Set[String] = (ob.goal :: ob.hypotheses).flatMap(names).toSet
 
@@ -322,18 +315,14 @@ object Obligation:
       case _               => false
     } && (ob.goal :: ob.hypotheses).forall(linear)
 
-  private def linear(t: Term): Boolean = t match
-    case Term.Var(_) | Term.Const(_)                                       => true
-    case Term.Div(_, _) | Term.Mod(_, _) | Term.Ite(_, _, _) | _: Term.App => false
-    case _: Term.Ctor | _: Term.Field                                      => false
-    case other => operands(other).fold(true) { case (l, r) => linear(l) && linear(r) }
+  private def linear(x: Term | Formula): Boolean = x match
+    case _: (Term.Div | Term.Mod | Term.Ite) => false
+    case other                               => !opaque(other) && Plated.children(other).forall(linear)
 
-  private def linear(f: Formula): Boolean = f match
-    case Formula.Lit(_) | Formula.BoolVar(_) => true
-    case Formula.Cmp(_, l, r)                => linear(l) && linear(r)
-    case Formula.Not(g)                      => linear(g)
-    case _: Formula.All | _: Formula.Test    => false
-    case other                               => operands(other).exists { case (l, r) => linear(l) && linear(r) }
+  /** Whether `x` itself is a call, a data value, a premise or a variant test. */
+  private def opaque(x: Term | Formula): Boolean = x match
+    case _: (Term.App | Term.Ctor | Term.Field | Formula.All | Formula.Test) => true
+    case _                                                                   => false
 
   /** Whether `ob` mentions an uninterpreted function, a data value, a premise or an opaque variable, which a
     * countermodel cannot evaluate.
@@ -344,21 +333,7 @@ object Obligation:
       case _               => true
     } || (ob.goal :: ob.hypotheses).exists(applied)
 
-  private def applied(t: Term): Boolean = t match
-    case _: Term.App | _: Term.Ctor | _: Term.Field => true
-    case Term.Ite(c, a, b)                          => applied(c) || applied(a) || applied(b)
-    case Term.Var(_) | Term.Const(_)                => false
-    case other                                      =>
-      operands(other) match
-        case Some((l, r)) => applied(l) || applied(r)
-        case None         => false
-
-  private def applied(f: Formula): Boolean = f match
-    case Formula.Cmp(_, l, r)                => applied(l) || applied(r)
-    case Formula.Not(g)                      => applied(g)
-    case Formula.Lit(_) | Formula.BoolVar(_) => false
-    case _: Formula.All | _: Formula.Test    => true
-    case other                               => operands(other).exists { case (l, r) => applied(l) || applied(r) }
+  private def applied(x: Term | Formula): Boolean = opaque(x) || Plated.children(x).exists(applied)
 
 /** What the prover found, with the number of steps it used. */
 enum Result:

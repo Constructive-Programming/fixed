@@ -86,7 +86,7 @@ object Products:
     val had = exact.vars.map(_._1).toSet
     val at = (if written then read.toList ++ met else Nil)
       .flatMap { case ((x, y), (q, r)) => List(q -> Term.Div(x, y), r -> Term.Mod(x, y)) }
-      .collect { case (Term.Var(n), t) if had(n) && Laws.variables(t).subsetOf(had) => n -> t }.toMap
+      .collect { case (Term.Var(n), t) if had(n) && Obligation.names(t).subsetOf(had) => n -> t }.toMap
     val equal = at.toList.sortBy(_._1).map((n, t) => Formula.Cmp(CmpOp.Eq, Term.Var(n), t))
     exact.copy(
       hypotheses = exact.hypotheses.map(Laws.substituted(_, at)) ++ equal,

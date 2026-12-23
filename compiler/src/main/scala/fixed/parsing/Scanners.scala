@@ -3,6 +3,7 @@ package fixed.parsing
 import scala.annotation.tailrec
 import scala.collection.immutable.Queue
 
+import dev.constructive.eo.edit.*
 import fixed.util.{DiagCode, Reporter, SourceFile, Span}
 
 /** Single-pass lexer. The `Scanner` object holds the pure-functional
@@ -553,7 +554,7 @@ final class Scanner(val source: SourceFile, val reporter: Reporter):
     /** A library or tagged multi-file package source's tokens carry it in their spans. */
     if source.library || source.tagged then
       val file = Some(source)
-      scanned.mapInPlace(t => t.copy(span = t.span.copy(file = file)))
+      scanned.mapInPlace(t => t.edit(_.span.file := file))
     else scanned
 
   def tokenize(): Seq[Token] = scala.collection.immutable.ArraySeq.unsafeWrapArray(tokens)

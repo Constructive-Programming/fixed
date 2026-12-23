@@ -4,6 +4,7 @@ import java.nio.file.{Files, Path}
 
 import scala.annotation.tailrec
 
+import dev.constructive.eo.edit.*
 import fixed.backend.{Mode, Steps}
 
 /** Pure command-line parser and validator for `fixed`.
@@ -353,7 +354,7 @@ object CliParser:
       case "--explain-effects"                          => Right(flags.copy(explainEffects = true))
       case "--explain-cardinality"                      => Right(flags.copy(explainCardinality = true))
       case "--explain-selection"                        => Right(flags.copy(explainSelection = true))
-      case "--stats"                                    => Right(flags.copy(ship = flags.ship.copy(stats = true)))
+      case "--stats"                                    => Right(flags.edit(_.ship.stats := true))
       case s if s.startsWith("--max-step-inline-size=") =>
         parseNonNegInt("--max-step-inline-size", s.stripPrefix("--max-step-inline-size="))
           .map(n => flags.copy(maxStepInlineSize = Some(n)))
@@ -361,19 +362,19 @@ object CliParser:
         parseNonNegInt("--budget", s.stripPrefix("--budget=")).map(n => flags.copy(budget = Some(n)))
       case s if s.startsWith("--target=") =>
         parseNonEmpty("--target", s.stripPrefix("--target="))
-          .map(v => flags.copy(ship = flags.ship.copy(target = Some(v))))
+          .map(v => flags.edit(_.ship.target := Some(v)))
       case s if s.startsWith("--sysroot=") =>
         parseNonEmpty("--sysroot", s.stripPrefix("--sysroot="))
-          .map(v => flags.copy(ship = flags.ship.copy(sysroot = Some(Path.of(v)))))
+          .map(v => flags.edit(_.ship.sysroot := Some(Path.of(v))))
       case s if s.startsWith("--clang=") =>
         parseNonEmpty("--clang", s.stripPrefix("--clang="))
-          .map(v => flags.copy(ship = flags.ship.copy(compiler = Some(v))))
+          .map(v => flags.edit(_.ship.compiler := Some(v)))
       case s if s.startsWith("--gpu-arch=") =>
         parseNonEmpty("--gpu-arch", s.stripPrefix("--gpu-arch="))
-          .map(v => flags.copy(ship = flags.ship.copy(gpuArch = Some(v))))
+          .map(v => flags.edit(_.ship.gpuArch := Some(v)))
       case s if s.startsWith("--hipcc=") =>
         parseNonEmpty("--hipcc", s.stripPrefix("--hipcc="))
-          .map(v => flags.copy(ship = flags.ship.copy(hipcc = Some(v))))
+          .map(v => flags.edit(_.ship.hipcc := Some(v)))
       case s if knownEqualsFlags.contains(s) =>
         Left(CliError(s"flag '$s' requires '=VALUE'"))
       case s if s.contains('=') && knownBoolFlags.contains(s.takeWhile(_ != '=')) =>

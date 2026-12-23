@@ -1,5 +1,6 @@
 package fixed.typer
 
+import dev.constructive.eo.edit.*
 import fixed.ast.{Tree, Trees}
 import fixed.core.*
 import fixed.util.{DiagCode, Diagnostic, Severity, Span, mapAccum}
@@ -333,7 +334,7 @@ object Namer:
       Option.when(split.exists(_._2.nonEmpty)) {
         val (c1, rs) = mapAccum(c, split.map(_._2))(refinements)
         val plain = a.copy(lhs = Trees.TupleArrowLhs(split.map(_._1), a.lhs.span))
-        val (c2, t) = valueParam(c1, p.copy(binding = p.binding.copy(typeAnn = plain)))
+        val (c2, t) = valueParam(c1, p.edit(_.binding.typeAnn := plain))
         (c2.copy(table = c2.lookup(p.name).fold(c2.table)(c2.table.refinedInputs(_, rs))), t)
       }
     case _ => None

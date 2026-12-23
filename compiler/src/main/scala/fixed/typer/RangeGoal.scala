@@ -609,7 +609,7 @@ final private[typer] class RangeGoal(
 
   /** Whether the size `n` is a constant or one of `premises` speaks of it. */
   private def spoken(n: Term, premises: List[Formula]): Boolean =
-    val vs = Obligation.names(Formula.Cmp(CmpOp.Eq, n, zeroC))
+    val vs = Obligation.names(n)
     vs.isEmpty || premises.exists(h => vs.exists(Obligation.names(h)))
 
   /** The obligation left of a read's `goal` that nothing here can prove. */
