@@ -43,7 +43,7 @@ object InstanceIds:
       case Type.TypeRef(sym, Nil) if symbols(sym).kind == SymKind.TypeAlias => go(symbols(sym).info)
       case Type.TypeRef(sym, _) if symbols(sym).kind == SymKind.TypeParam   => None
       case Type.TypeRef(sym, args)                                          => named(sym, args)
-      case Type.CapRef(sym, args)                                           => named(sym, args)
+      case Type.CapRef(sym, args, _)                                        => named(sym, args)
       case Type.PrimType(n)                                                 => Some(n)
       case Type.UnitType                                                    => Some("()")
       case Type.NeverType                                                   => Some("Never")

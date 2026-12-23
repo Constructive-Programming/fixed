@@ -49,7 +49,7 @@ private[backend] trait Satisfied extends Generated:
       unit.typeOf(t) match
         case Some(Type.IsBound(bs)) => bs
         case other                  => other.toList
-    ).collectFirst { case Type.CapRef(c, _) => c }
+    ).collectFirst { case Type.CapRef(c, _, _) => c }
 
   /** The top-level items of the unit's own source. */
   private lazy val unitItems: List[fixed.ast.Tree] =
@@ -85,7 +85,7 @@ private[backend] trait Satisfied extends Generated:
       self <- visible.get(typeName).filter(symbols(_).kind == SymKind.Data).map(Type.TypeRef(_, Nil))
         .orElse(Some(Type.PrimType(typeName)).filter(Scalars.scalar(_).isDefined)).toList
       cap <- visible.get(capName).flatMap(symbols.capability).toList
-      capArgs = symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as) => as }
+      capArgs = symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as, _) => as }
       case fn: Trees.FnLike <- methods if fn.body.isDefined
       entry <- typing.members.definedBy(cap, kindOf(fn), fn.name).take(1)
     yield (self, unit.identity(entry.member.id)) ->
@@ -114,7 +114,7 @@ private[backend] trait Satisfied extends Generated:
       self = Merges.named(symbols, d.typeName)
       if dataOf(self).isDefined || builtInType(self)
       cap <- Merges.capOf(typing, d).toList
-      args = symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as) => as }.getOrElse(Nil)
+      args = symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as, _) => as }.getOrElse(Nil)
       outer = symbols.typeParamsOf(cap).zip(args).toMap
       (c, w) <- Tables.reachedWith(symbols, cap)
       m <- symbols.membersOf(c)
@@ -146,7 +146,7 @@ private[backend] trait Satisfied extends Generated:
       d =>
         val self = Merges.named(symbols, d.typeName)
         val reached =
-          Members.expandAliases(symbols, symbols.satisfactionsOf(self)).collect { case Type.CapRef(root, args) =>
+          Members.expandAliases(symbols, symbols.satisfactionsOf(self)).collect { case Type.CapRef(root, args, _) =>
             val outer = symbols.typeParamsOf(root).zip(args).toMap
             Tables.reachedWith(symbols, root).map((c, w) => c -> w.fold(args)(_.map(_.substituted(outer))))
           }.flatten.distinct
@@ -463,7 +463,7 @@ private[backend] trait Satisfied extends Generated:
 
   /** The `Optional` of `u8` as the representation chooses it, else the prelude's `Maybe`. */
   protected lazy val optionalU8Type: Type =
-    val bound = Type.IsBound(List(Type.CapRef(optCap, List(u8Type))(using fixed.core.Names.none)))
+    val bound = Type.IsBound(List(Type.CapRef(optCap, List(u8Type))))
     val picked = represent(bound)
     if dataOf(picked).isDefined then picked else Type.TypeRef(symbols.prelude("Maybe"), List(u8Type))
 

@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Proto, SymKind, SymbolId, Type, render}
+import fixed.core.{Context, Proto, SymKind, SymbolId, Type, TypeF, render}
 import fixed.util.{DiagCode, Span}
 
 /** Pattern binding and `match` typing (`spec/pattern_matching.md` §3–§6), with the exhaustiveness check of §6.1;
@@ -151,10 +151,7 @@ object Patterns:
     * takes no pattern of `data` (`T002`).
     */
   private def decides(s: TyperState, bound: Type, data: Type.TypeRef, at: Span): Boolean =
-    def open(t: Type): Boolean = t match
-      case _: Type.TypeVar => true
-      case _               => t.children.exists(open)
-    !open(atBounds(s, bound, data, at).unifier.zonk(data))
+    !atBounds(s, bound, data, at).unifier.any(data) { case _: TypeF.TypeVarF => true }
 
   /** Whether `id` is a function's type parameter, not a capability's, a data type's or an effect's (`Self` among
     * them). A function's own are entered before it is, with no owner.
@@ -172,7 +169,7 @@ object Patterns:
     s.unifier.resolve(t) match
       case Type.IsBound(bs) =>
         Members.expandAliases(s.symbols, bs).foldLeft(s) {
-          case (si, Type.CapRef(c, cargs)) =>
+          case (si, Type.CapRef(c, cargs, _)) =>
             val ways = Satisfaction.fits(si, data, c, cargs).map(_.unifier.zonk(data)).toList.distinct
             if ways.sizeIs < 2 then Satisfaction.holds(si, data, c, cargs).getOrElse(si)
             else

@@ -34,7 +34,7 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
       case other                    => other.mapChildren(apply)
 
   private def caps(bounds: List[Type]): Option[Type] =
-    val wanted = Members.expandAliases(symbols, bounds).collect { case Type.CapRef(c, args) => (c, args.map(apply)) }
+    val wanted = Members.expandAliases(symbols, bounds).collect { case Type.CapRef(c, args, _) => (c, args.map(apply)) }
 
     /** `d` at the arguments its satisfactions bind from the bounds' ([[bound]]), else at the arguments the bounds give
       * its rightmost parameters.
@@ -80,7 +80,7 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
       cap: SymbolId,
       args: List[Type]
   ): Option[Map[SymbolId, Type]] =
-    val declared = symbols.satisfactionsOf(Type.TypeRef(d.id, Nil)).collect { case Type.CapRef(c, as) => (c, as) }
+    val declared = symbols.satisfactionsOf(Type.TypeRef(d.id, Nil)).collect { case Type.CapRef(c, as, _) => (c, as) }
     declared.flatMap { (root, as) =>
       val outer = symbols.typeParamsOf(root).zip(as).toMap
       Tables.reachedWith(symbols, root).collect { case (`cap`, w) => w.fold(as)(_.map(_.substituted(outer))) }
@@ -98,8 +98,8 @@ final class Representation(unit: CompilationUnit, selections: Map[List[SymbolId]
   private def satisfies(d: Denotation, cap: SymbolId): Boolean =
     val members = unit.typing.map(_.members)
     symbols.satisfactionsOf(Type.TypeRef(d.id, Nil)).exists {
-      case Type.CapRef(declared, _) => declared == cap || members.exists(_.closure(declared).contains(cap.toInt))
-      case _                        => false
+      case Type.CapRef(declared, _, _) => declared == cap || members.exists(_.closure(declared).contains(cap.toInt))
+      case _                           => false
     }
 
   /** `d` has `cap`, declared (directly or through a capability that extends it) or derived (Rule 7.4). */

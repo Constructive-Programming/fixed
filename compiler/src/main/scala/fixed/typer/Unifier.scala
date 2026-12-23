@@ -3,7 +3,7 @@ package fixed.typer
 import scala.collection.immutable.{BitSet, IntMap}
 
 import dev.constructive.eo.generics.lens
-import fixed.core.{SymbolId, Type}
+import fixed.core.{SymbolId, Type, TypeF}
 
 /** A persistent substitution over [[Type.TypeVar]]s. `bindings` is indexed by variable id (ids are
   * dense); an unbound variable's slot holds the variable itself. A variable may be required to be
@@ -60,8 +60,9 @@ final case class Unifier(
           case head               => resolve(Unifier.applyHead(resolve(head), args))
       case _ => t
 
-  /** `t` with every bound variable replaced, recursively. */
+  /** `t` with every bound variable replaced, recursively; [[any]] asks of that type without building it. */
   def zonk(t: Type): Type = resolve(t).mapChildren(zonk)
+  def any(t: Type)(own: PartialFunction[TypeF[Boolean], Boolean]): Boolean = t.foldedAs(resolve)(own)(using TypeF.or)
 
   /** Solve every still-unbound literal variable to the default of the variable it resolves to:
     * `bind` moves a float literal's default there, so `3 + 2.5` defaults to `f64` whichever literal
@@ -131,7 +132,7 @@ final case class Unifier(
 
       /** A higher-kinded type variable used bare (`M`) and applied (`M of A`) names the same type. */
       case (Type.TypeRef(s1, xs), Type.TypeRef(s2, ys)) if s1 == s2                       => sameHead(xs, ys, numeric)
-      case (Type.CapRef(s1, xs), Type.CapRef(s2, ys)) if s1 == s2                         => sameHead(xs, ys, numeric)
+      case (Type.CapRef(s1, xs, _), Type.CapRef(s2, ys, _)) if s1 == s2                   => sameHead(xs, ys, numeric)
       case (Type.TupleType(List(a, b)), Type.TypeRef(t, List(x, y))) if tuple.contains(t) =>
         unifyAll(List(a, b), List(x, y), numeric)
       case (Type.TypeRef(t, List(x, y)), Type.TupleType(List(a, b))) if tuple.contains(t) =>
@@ -196,8 +197,8 @@ final case class Unifier(
   private def unifyShared(left: List[Type], right: List[Type], numeric: Type => Boolean): Solved =
     val pairs =
       for
-        case Type.CapRef(c1, as) <- left
-        case Type.CapRef(c2, bs) <- right
+        case Type.CapRef(c1, as, _) <- left
+        case Type.CapRef(c2, bs, _) <- right
         if c1 == c2 && as.size == bs.size
       yield (as, bs)
     pairs.foldLeft[Solved](Right(this)) { case (acc, (as, bs)) =>
@@ -211,8 +212,8 @@ final case class Unifier(
   private def unifyInherited(left: List[Type], right: List[Type], numeric: Type => Boolean): Unifier =
     val pairs =
       for
-        case Type.CapRef(c1, as) <- left.flatMap(ancestors)
-        case Type.CapRef(c2, bs) <- right.flatMap(ancestors)
+        case Type.CapRef(c1, as, _) <- left.flatMap(ancestors)
+        case Type.CapRef(c2, bs, _) <- right.flatMap(ancestors)
         if c1 == c2 && as.size == bs.size
       yield (as, bs)
     pairs.foldLeft(this) { case (u, (as, bs)) => u.unifyAll(as, bs, numeric).getOrElse(u) }
@@ -278,10 +279,7 @@ final case class Unifier(
         case _ => Right(bound)
 
   private def occurs(id: Int, t: Type): Boolean =
-    resolve(t) match
-      case Type.TypeVar(other)      => other == id
-      case Type.AppliedVar(v, args) => v == id || args.exists(occurs(id, _))
-      case other                    => other.children.exists(occurs(id, _))
+    any(t) { case TypeF.TypeVarF(`id`) | TypeF.AppliedVarF(`id`, _) => true }
 
 /** An anonymous bound or a single capability, as its list of capabilities. */
 private object Capabilities:
@@ -308,11 +306,11 @@ object Unifier:
   /** A type constructor (a variable's solution) applied to `args`: `M := Maybe` makes `M of A` `Maybe of A`. */
   def applyHead(head: Type, args: List[Type]): Type =
     head match
-      case Type.TypeRef(sym, _)                  => Type.TypeRef(sym, args)
-      case Type.CapRef(sym, _)                   => Type.CapRef(sym, args)
-      case Type.IsBound(List(Type.CapRef(c, _))) => Type.IsBound(List(Type.CapRef(c, args)))
-      case Type.TypeVar(id)                      => Type.AppliedVar(id, args)
-      case Type.AppliedVar(id, _)                => Type.AppliedVar(id, args)
-      case other                                 => other
+      case Type.TypeRef(sym, _)                     => Type.TypeRef(sym, args)
+      case Type.CapRef(sym, _, _)                   => Type.CapRef(sym, args)
+      case Type.IsBound(List(Type.CapRef(c, _, _))) => Type.IsBound(List(Type.CapRef(c, args)))
+      case Type.TypeVar(id)                         => Type.AppliedVar(id, args)
+      case Type.AppliedVar(id, _)                   => Type.AppliedVar(id, args)
+      case other                                    => other
 
   val empty: Unifier = Unifier(Vector.empty, BitSet.empty, IntMap.empty, IntMap.empty, None, 0, Nil)

@@ -335,8 +335,8 @@ object Ranges:
   private[typer] def reaches(s: TyperState, t: Type, cap: String): Boolean =
     val root = s.symbols.prelude.get(cap)
     def of(c: Type): Boolean = c match
-      case Type.CapRef(c, _) => root.exists(r => s.members.closure(c).contains(r.toInt))
-      case _                 => false
+      case Type.CapRef(c, _, _) => root.exists(r => s.members.closure(c).contains(r.toInt))
+      case _                    => false
     bounds(s, upper(s, t)).exists(b => of(b) || s.symbols.satisfactionsOf(b).exists(of))
 
   /** `t`, or the bound of the type parameter it is. */

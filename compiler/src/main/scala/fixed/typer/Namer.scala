@@ -234,7 +234,7 @@ object Namer:
             case _ => capBound(scoped, capRef)
           val self = data.fold(Type.PrimType(typeName))(Type.TypeRef(_, Nil))
           val withCtors = cap match
-            case Some(Type.CapRef(c, _)) =>
+            case Some(Type.CapRef(c, _, _)) =>
               mappings.foldLeft(ci1.table.satisfy(self, cap.get)) {
                 case (t, Trees.ConstructorMapping(variant, ctor, _)) =>
                   data.fold(t)(t.mapConstructor(c, ctor, _, variant))
@@ -300,9 +300,7 @@ object Namer:
         val (c2, id) = c1.enter(c1.table.render(Type.IsBound(inner)), SymKind.TypeParam, Type.IsBound(inner), span)
         (c2, Type.TypeRef(id, Nil))
       case _: Type.TypeRef | _: Type.CapRef | _: Type.TupleType =>
-        val (c1, parts) = mapAccum(c, t.children)(anonymous(_, _, span))
-        val it = parts.iterator
-        (c1, t.mapChildren(_ => it.next()))
+        t.mapAccumChildren(c)(anonymous(_, _, span))
       case other => (c, other)
 
   /** `lhs -> rhs [with row]`. */
@@ -557,8 +555,8 @@ object Namer:
           case _                                   => c0
         val (c2, args) = typeArgs(c1, Some(ofArg))
         t match
-          case Type.TypeRef(id, Nil) => (c2.wrote(Type.TypeRef(id, args), span), Type.TypeRef(id, args))
-          case Type.CapRef(id, Nil)  => (c2.wrote(Type.CapRef(id, args), span), Type.CapRef(id, args))
+          case Type.TypeRef(id, Nil)   => (c2.wrote(Type.TypeRef(id, args), span), Type.TypeRef(id, args))
+          case Type.CapRef(id, Nil, _) => (c2.wrote(Type.CapRef(id, args), span), Type.CapRef(id, args))
           case _: Type.PrimType | Type.UnitType | Type.NeverType | _: Type.TupleType | _: Type.ArrowType |
               _: Type.TypeRef | _: Type.CapRef =>
             (c2.error(DiagCode.T006, span, s"${c2.table.render(t)} takes no further type arguments"), t)
@@ -596,8 +594,8 @@ object Namer:
         case _                => false)
 
   /** A resolved name: a cap becomes `CapRef`, with the block `names` written on it, anything else `TypeRef`. */
-  private def reference(c: Ctx, id: SymbolId, args: List[Type])(using names: Names): Type =
-    c.table.capability(id).fold[Type](Type.TypeRef(id, args))(Type.CapRef(_, args))
+  private def reference(c: Ctx, id: SymbolId, args: List[Type], names: Names = Names.none): Type =
+    c.table.capability(id).fold[Type](Type.TypeRef(id, args))(Type.CapRef(_, args, names))
 
   /** One entry of an `is` / `extends` / alias chain: a capability, a refinement call, a primitive or
     * a named type. Returns `None` (after reporting) when unresolvable.
@@ -636,7 +634,7 @@ object Namer:
   private def capRef(c: Ctx, ref: Trees.CapRef, names: Names): (Ctx, Option[Type]) =
     val (c1, args0) = typeArgs(c, ref.ofArg)
     val args = args0.map(effectAlias(c1, _))
-    val (c2, cap) = c1.resolve(ref.name, ref.span, "capability")(reference(c1, _, args)(using names))
+    val (c2, cap) = c1.resolve(ref.name, ref.span, "capability")(reference(c1, _, args, names))
     (cap.fold(c2)(c2.wrote(_, ref.span)), cap)
 
   /** `is C + D` as written. */

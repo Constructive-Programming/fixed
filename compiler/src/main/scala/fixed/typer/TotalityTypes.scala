@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.Tree
-import fixed.core.{SymKind, SymbolId, SymbolTable, Type}
+import fixed.core.{SymKind, SymbolId, SymbolTable, Type, TypeF}
 
 import Totality.Node
 
@@ -10,21 +10,18 @@ private[typer] trait TotalityTypes:
   protected def symbols: SymbolTable
   protected def depth: Int
 
-  protected def levels(t: Type): Int = 1 + t.children.map(levels).maxOption.getOrElse(0)
-
   /** Whether `t` has no unsolved variable, bound or never type; a bare type parameter is allowed
     * where `bareParam` says so, and a type parameter applied to arguments is not. */
   private def shapeOk(t: Type, bareParam: Boolean): Boolean =
-    t match
-      case Type.TypeRef(q, Nil) if symbols(q).kind == SymKind.TypeParam                    => bareParam
-      case Type.TypeRef(q, _) if symbols(q).kind == SymKind.TypeParam                      => false
-      case _: (Type.TypeVar | Type.AppliedVar | Type.IsBound | Type.CapRef | Type.CapType) => false
-      case Type.NeverType                                                                  => false
-      case other => other.children.forall(shapeOk(_, bareParam))
+    import TypeF.*
+    !t.any {
+      case TypeRefF(q, args) if symbols(q).kind == SymKind.TypeParam => args.nonEmpty || !bareParam
+      case _: (TypeVarF | AppliedVarF[?] | IsBoundF[?] | CapRefF[?] | CapTypeF[?]) | NeverTypeF => true
+    }
 
   /** Whether `t` can be recorded in `instances` within the depth bound: concrete data and primitive types,
     * tuples and type parameters, without unsolved variables or bounds. */
-  protected def trackable(t: Type): Boolean = levels(t) <= depth && shapeOk(t, bareParam = true)
+  protected def trackable(t: Type): Boolean = t.depth <= depth && shapeOk(t, bareParam = true)
 
   /** Whether `t` names no type parameter, unsolved variable or bound. */
   protected def closed(t: Type): Boolean = shapeOk(t, bareParam = false)
@@ -65,9 +62,7 @@ private[typer] trait TotalityTypes:
         case _                   => false
 
   protected def typeParams(t: Type): List[SymbolId] =
-    t match
-      case Param(q) => List(q)
-      case _        => t.children.flatMap(typeParams)
+    t.folded { case TypeF.TypeRefF(q, Nil) if symbols(q).kind == SymKind.TypeParam => List(q) }
 
   /** Whether a call on a value of type `t` goes through a capability table: a type parameter or `is C`. */
   protected def abstractType(t: Type): Boolean =

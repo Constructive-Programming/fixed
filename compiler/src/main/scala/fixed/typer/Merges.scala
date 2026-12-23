@@ -71,12 +71,8 @@ object Merges:
 
   def structural(s: TyperState, t: Type): Option[String] =
     val z = s.unifier.zonk(t)
-    def unsolved(t: Type): Boolean = t match
-      case _: Type.TypeVar | _: Type.AppliedVar => true
-      case other                                => other.children.exists(unsolved)
-    val solved = !unsolved(z)
     val substitutive = s.symbols.prelude.get("Substitutive").exists(Satisfaction.holds(s, z, _, Nil).isDefined)
-    Option.when(!(solved && substitutive))(s"${s.symbols.render(z)} is not Substitutive")
+    Option.when(!(Members.settled(z) && substitutive))(s"${s.symbols.render(z)} is not Substitutive")
 
   /** Each merge item of the sum `bounds` as written (Rule 6.2.g): `E069` where its two members cannot be one (the
     * other is not in the bound, they are one member already, their signatures differ at the bound's arguments, or the

@@ -3,7 +3,7 @@ package fixed.typer
 import scala.collection.immutable.BitSet
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, Denotation, SymKind, SymbolId, Type, render}
+import fixed.core.{Context, Denotation, SymKind, SymbolId, Type, TypeF, render}
 import fixed.util.{DiagCode, Diagnostic, Severity}
 
 /** Declaration-level capability checks (`docs/plans/phase-3.1-capability-closure.md` §3.2, §3.5),
@@ -29,7 +29,7 @@ object Declarations:
     */
   def block(s: TyperState, t: Type): TyperState =
     t match
-      case r @ Type.CapRef(cap, _) if !r.names.isEmpty =>
+      case r @ Type.CapRef(cap, _, _) if !r.names.isEmpty =>
         val members = s.members.names(cap)
         val methods = s.members.names(cap, Some(SymKind.Method))
         val name = s.symbols(cap).name
@@ -213,12 +213,12 @@ object Declarations:
     (table, clause.collect { case c: Type.CapRef => c })
 
   /** Whether `t` names a capability's parameter: an argument a `satisfies` clause does not write. */
-  private def open(s: TyperState, t: Type): Boolean = t match
-    case Type.TypeRef(id, _)
+  private def open(s: TyperState, t: Type): Boolean = t.any {
+    case TypeF.TypeRefF(id, _)
         if s.symbols(id).kind == SymKind.TypeParam && s.symbols(id).owner != SymbolId.Root &&
           s.symbols(s.symbols(id).owner).kind == SymKind.Cap =>
       true
-    case other => other.children.exists(open(s, _))
+  }
 
   /** Rule 5.3: a capability without an `of` clause whose members use `Part` takes it from the satisfying type's last
     * argument, so a type without arguments cannot satisfy it (`T010`), unless an `extends` clause on the way from
@@ -230,7 +230,7 @@ object Declarations:
     def ofless(c: SymbolId) =
       !s.symbols.membersOf(c).exists(m => m.kind == SymKind.TypeParam || m.kind == SymKind.ValueParam)
     val parted = s.members.closure(cap).iterator.map(SymbolId(_)).filter(_ => bare).find(c =>
-      ofless(c) && s.symbols.membersOf(c).exists(m => Members.mentions(m.info, Type.PartType)) &&
+      ofless(c) && s.symbols.membersOf(c).exists(m => m.info.contains(Type.PartType)) &&
         Members.argumentsAt(s, clause, c, Nil)._2.isEmpty
     )
     parted.fold(s)(c =>
@@ -284,7 +284,7 @@ object Declarations:
   private def undefined(s: TyperState, d: Trees.SatisfiesDecl, cap: SymbolId): List[String] =
     val data = s.symbols.dataNamed(d.typeName)
     val self = Merges.named(s.symbols, d.typeName)
-    val own = s.symbols.satisfactionsOf(self).collect { case Type.CapRef(c, _) => c }.toSet
+    val own = s.symbols.satisfactionsOf(self).collect { case Type.CapRef(c, _, _) => c }.toSet
     val builtin = data.isEmpty || data.exists(s.symbols.builtinData)
     def needed(k: SymbolId) = (k == cap || !own(k)) && !(builtin && provided(d.typeName, s.symbols.preludeName(k))) &&
       !Satisfaction.providedOnData(s.symbols, data, s.symbols.preludeName(k))
@@ -489,7 +489,7 @@ object Declarations:
             case Type.TypeVar(_)                                                 => si
             case Type.TypeRef(p, Nil) if si.symbols(p).kind == SymKind.TypeParam => si
             case other                                                           =>
-              pairs.find((_, types) => Members.mentions(types._1, v)).fold(si) { (t, _) =>
+              pairs.find((_, types) => types._1.contains(v)).fold(si) { (t, _) =>
                 si.error(DiagCode.T002, t.span, s"expected ${si.symbols.render(other)}, got ${si.symbols(id).name}")
               }
         if s2.errors > s1.errors then s2
@@ -629,6 +629,6 @@ object Declarations:
           SymbolId.Root,
           Trees.TypeRef(name, ofArg, span)
         ) match
-          case (_, Type.CapRef(c, args), _) => Some(c -> args)
-          case _                            => None
+          case (_, Type.CapRef(c, args, _), _) => Some(c -> args)
+          case _                               => None
       case _ => None

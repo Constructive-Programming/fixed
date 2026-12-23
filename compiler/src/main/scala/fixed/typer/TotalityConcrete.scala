@@ -231,7 +231,7 @@ final private[typer] class TotalityConcrete(
 
   /** Whether the typer left `x` unread: untyped, or holding a struct literal, which it types `Never` (`T005`). */
   def unreadable(x: Tree): Boolean =
-    s.typeOf(x).forall(Members.mentions(_, Type.NeverType)) ||
+    s.typeOf(x).forall(_.contains(Type.NeverType)) ||
       Trees.subtrees(x).exists { case _: Trees.StructLit => true; case _ => false }
 
   /** The types that write a body for `member`. */

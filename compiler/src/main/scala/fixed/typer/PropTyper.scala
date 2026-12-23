@@ -368,17 +368,17 @@ object PropTyper:
   private def capsOf(s: TyperState, self: Type): List[SymbolId] =
     val bounds = s.unifier.resolve(self) match
       case Type.IsBound(bs)                                               => Members.expandAliases(s.symbols, bs)
-      case Type.CapRef(c, _)                                              => List(Type.CapRef(c, Nil))
+      case Type.CapRef(c, _, _)                                           => List(Type.CapRef(c, Nil))
       case Type.TypeRef(id, _) if s.symbols(id).kind == SymKind.TypeParam => Members.boundsOf(s, id)
       case other                                                          => s.symbols.satisfactionsOf(other)
-    bounds.collect { case Type.CapRef(c, _) => c }
+    bounds.collect { case Type.CapRef(c, _, _) => c }
 
   /** What `Part` stands for at `self`: a capability's first parameter, or a type's element. */
   private def partOf(self: Type): Option[Type] = self match
-    case Type.TypeRef(_, args)                    => args.lastOption
-    case Type.CapRef(_, args)                     => args.headOption
-    case Type.IsBound(List(Type.CapRef(_, args))) => args.headOption
-    case _                                        => None
+    case Type.TypeRef(_, args)                       => args.lastOption
+    case Type.CapRef(_, args, _)                     => args.headOption
+    case Type.IsBound(List(Type.CapRef(_, args, _))) => args.headOption
+    case _                                           => None
 
   /** The `of` value parameters of a `cap` or `data` declaration (`lo`, `hi`). */
   private def valueParams(s: TyperState, owner: SymbolId): List[(String, Type)] =

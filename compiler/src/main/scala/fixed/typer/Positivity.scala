@@ -2,7 +2,7 @@ package fixed.typer
 
 import scala.annotation.tailrec
 
-import fixed.core.{SymKind, SymbolId, SymbolTable, Type, render}
+import fixed.core.{SymKind, SymbolId, SymbolTable, Type, TypeF, render}
 import fixed.util.Span
 
 /** Strict positivity of `data` declarations (`docs/decisions/P7-stratified-verification.md` §2, closing
@@ -96,26 +96,12 @@ object Positivity:
             if fx.args.exists(mentions) then List("the effect row of an arrow mentions the recursive group")
             else Nil
           domain ::: row ::: violations(rhs)
-        case Type.TupleType(elems)     => elems.flatMap(violations)
-        case Type.IsBound(bounds)      => bounds.flatMap(violations)
-        case Type.CapType(Some(ret))   => violations(ret)
-        case Type.CapType(None)        => Nil
-        case Type.CapRef(_, args)      => args.flatMap(violations)
-        case Type.SelfType(Some(of))   => violations(of)
-        case Type.SelfType(None)       => Nil
-        case Type.Layer(_, args, seed) => (args :+ seed).flatMap(violations)
-        case Type.AppliedVar(_, args)  =>
+        case Type.AppliedVar(_, args) =>
           if args.exists(mentions) then
             List(s"`${symbols.render(t)}` passes the group to an abstract type constructor")
           else Nil
-        case Type.TypeRef(sym, args)   => reference(sym, args)
-        case Type.RefinementType(_, _) => Nil
-        case Type.PrimType(_)          => Nil
-        case Type.UnitType             => Nil
-        case Type.NeverType            => Nil
-        case Type.PartType             => Nil
-        case Type.TypeVar(_)           => Nil
-        case Type.ValueArg(_)          => Nil
+        case Type.TypeRef(sym, args) => reference(sym, args)
+        case other                   => other.children.flatMap(violations)
 
     /** A `TypeRef`: aliases expand, `data` arguments need positive parameters, targets are allowed. */
     private def reference(sym: SymbolId, args: List[Type]): List[String] =
@@ -159,21 +145,15 @@ object Positivity:
 
     /** Whether `t` mentions a target anywhere, expanding type aliases. */
     def mentions(t: Type): Boolean =
-      t match
-        case Type.TypeRef(sym, _) if targets(sym)                                               => true
-        case Type.TypeRef(sym, args) if symbols(sym).kind == SymKind.TypeAlias && !aliases(sym) =>
-          copy(aliases = aliases + sym).mentions(symbols(sym).info) || args.exists(mentions)
-        case other => other.children.exists(mentions)
+      t.any {
+        case TypeF.TypeRefF(sym, args) if targets(sym) || symbols(sym).kind == SymKind.TypeAlias && !aliases(sym) =>
+          targets(sym) || args.contains(true) || copy(aliases = aliases + sym).mentions(symbols(sym).info)
+      }
 
     /** The `data` symbols `t` mentions anywhere, expanding aliases: the edges of the dependency graph. */
     def dataRefs(t: Type): List[SymbolId] =
-      t match
-        case Type.TypeRef(sym, args) =>
-          val kind = symbols(sym).kind
-          val here = if kind == SymKind.Data then List(sym) else Nil
-          val expanded =
-            if kind == SymKind.TypeAlias && !aliases(sym) then
-              copy(aliases = aliases + sym).dataRefs(symbols(sym).info)
-            else Nil
-          here ::: expanded ::: args.flatMap(dataRefs)
-        case other => other.children.flatMap(dataRefs)
+      t.folded {
+        case TypeF.TypeRefF(id, args) if symbols(id).kind == SymKind.TypeAlias && !aliases(id) =>
+          copy(aliases = aliases + id).dataRefs(symbols(id).info) ::: args.flatten
+        case TypeF.TypeRefF(id, args) if symbols(id).kind == SymKind.Data => id :: args.flatten
+      }

@@ -3,7 +3,7 @@ package fixed.typer
 import scala.collection.immutable.IntMap
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{Context, EffectBound, EffectRow, Elem, Proto, SymKind, SymbolId, Type, render}
+import fixed.core.{Context, EffectBound, EffectRow, Elem, Proto, SymKind, SymbolId, Type, TypeF, render}
 import fixed.util.{DiagCode, Span, mapAccum}
 
 /** `op` on a value of type `value`, typed in `owner`, needs capability `cap` if `value` is abstract
@@ -97,9 +97,8 @@ object Typer:
   private def mismatch(unsolved: TyperState, expected: Type, actual: Type): String =
     val u = unsolved.unifier
     val s = unsolved.copy(unifier = u.copy(choices = u.choices ++ u.varBounds.keys).applyDefaults)
-    def anonymous(u: Type): List[SymbolId] = u match
-      case Type.TypeRef(id, _) if Members.anonymousParam(s, id) => List(id)
-      case other                                                => other.children.flatMap(anonymous)
+    def anonymous(u: Type): List[SymbolId] =
+      u.folded { case TypeF.TypeRefF(id, _) if Members.anonymousParam(s, id) => List(id) }
     def named(t: Type, numbered: Boolean): String =
       val zonked = s.unifier.zonk(t)
       val table = anonymous(zonked).distinct.foldLeft(s.symbols) { (tb, id) =>
@@ -110,7 +109,7 @@ object Typer:
         val nth = if numbered then s" #$position" else ""
         val params = s.symbols.membersOf(owner.id).filter(_.kind == SymKind.ValueParam).toList
         val text = params.find(_.info == Type.TypeRef(id, Nil)).map(p => s"the type of `${p.name}`$where ($bound$nth)")
-          .orElse(params.find(p => Members.mentions(p.info, Type.TypeRef(id, Nil))).map(p =>
+          .orElse(params.find(p => p.info.contains(Type.TypeRef(id, Nil))).map(p =>
             s"the `$bound$nth` in the type of `${p.name}`$where"
           ))
         text.fold(tb)(tb.rename(id, _))
@@ -550,9 +549,6 @@ object Typer:
   private[typer] def requireBound(s: TyperState, c: BoundCheck, last: Boolean = false): TyperState =
     val t = s.unifier.zonk(c.value)
     def lacks(u: Type) = Satisfaction.holds(s, u, c.cap, Nil).isEmpty
-    def unsolved(u: Type): Boolean = u match
-      case Type.TypeVar(_) | Type.AppliedVar(_, _) => true
-      case other                                   => other.children.exists(unsolved)
     def abstracts(u: Type): List[Type] =
       if Members.abstractType(s, u) then List(u).filter(lacks) else u.children.flatMap(abstracts)
 
@@ -560,7 +556,7 @@ object Typer:
     def assuming(ps: List[Type])(u: Type): Type = if ps.contains(u) then Type.NeverType else u.mapChildren(assuming(ps))
     t match
       case Type.TypeVar(_) | Type.AppliedVar(_, _) if last => s
-      case _ if !last && unsolved(t)                       => s.copy(boundChecks = c :: s.boundChecks)
+      case _ if !last && !Members.settled(t)               => s.copy(boundChecks = c :: s.boundChecks)
       case _ if !lacks(t)                                  => s
       case _                                               =>
         val ps = abstracts(t).distinct
@@ -596,9 +592,7 @@ object Typer:
 
   /** A type with no unresolved variable, bound or capability. */
   private def concrete(t: Type): Boolean =
-    t match
-      case _: (Type.IsBound | Type.CapRef | Type.TypeVar | Type.AppliedVar) | Type.NeverType => false
-      case other => other.children.forall(concrete)
+    !t.unresolved && !t.contains(Type.NeverType)
 
   /** A bound a concrete type may satisfy, rather than a type of its own. */
   private def isData(s: TyperState, t: Type): Boolean = t match
@@ -616,9 +610,9 @@ object Typer:
     val s0 = s.copy(types = s.types.unstatic(t))
     val self = ctx.self.filter(_ => t.qualifier == "Self")
     val owner = self.fold(ctx.lookup(t.qualifier)) {
-      case Type.TypeRef(id, _)                  => Some(id)
-      case Type.IsBound(Type.CapRef(c, _) :: _) => Some(c)
-      case _                                    => None
+      case Type.TypeRef(id, _)                     => Some(id)
+      case Type.IsBound(Type.CapRef(c, _, _) :: _) => Some(c)
+      case _                                       => None
     }
     (owner, self) match
       case (None, Some(p @ Type.PrimType(n))) if Satisfaction.primitives(n) =>

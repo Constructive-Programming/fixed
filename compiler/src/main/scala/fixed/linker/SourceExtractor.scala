@@ -34,7 +34,7 @@ object SourceExtractor:
 
     def addChoicePoint(declName: String, position: String, rawBounds: List[Type]): Unit =
       val expanded = Members.expandAliases(symbols, rawBounds)
-      val writtenCaps = expanded.collect { case Type.CapRef(c, _) => c }.distinct
+      val writtenCaps = expanded.collect { case Type.CapRef(c, _, _) => c }.distinct
       if writtenCaps.nonEmpty then
         val closedCaps = Representation.closedBounds(unit, writtenCaps)
         val writtenNames = writtenCaps.map(symbols(_).name)
@@ -163,8 +163,8 @@ object SourceExtractor:
     val symbols = unit.symbols
     val members = unit.typing.map(_.members)
     val declared = symbols.satisfactionsOf(Type.TypeRef(d.id, Nil)).exists {
-      case Type.CapRef(c, _) => c == cap || members.exists(_.closure(c).contains(cap.toInt))
-      case _                 => false
+      case Type.CapRef(c, _, _) => c == cap || members.exists(_.closure(c).contains(cap.toInt))
+      case _                    => false
     }
     val barePrelude = Representation.isBarePrelude(symbols, d, cap)
     val tpe = unitInstance(symbols, d)

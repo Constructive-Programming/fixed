@@ -2,9 +2,9 @@ package fixed.core
 
 import fixed.core.Type.*
 
-/** `Type.children` and `mapChildren` are written by hand: a derived plate costs more per walk
-  * (`docs/baselines/compiler-2026-11-25-cats-eo.md`). This suite checks them, for a sample of every
-  * case, against the types found in the case's fields by reflection, whatever their shape.
+/** `Type.children` and `mapChildren` read a layer of the type ([[TypeF]]), whose cases are written by hand. This suite
+  * checks them, for a sample of every case, against the types found in the case's fields by reflection, whatever their
+  * shape.
   */
 class TypeChildrenSuite extends munit.FunSuite:
   import TypeChildrenSuite.*
@@ -15,14 +15,28 @@ class TypeChildrenSuite extends munit.FunSuite:
 
   test("mapChildren keeps a capability's block, which equality does not see"):
     val names = Names(List(Names.Item(Some("m"), Some("n"), fixed.util.Span(0, 1))))
-    val adapted = CapRef(sym, List(a))(using names)
+    val adapted = CapRef(sym, List(a), names)
     adapted.mapChildren(wrap) match
-      case r: CapRef => assertEquals(r.names, names)
+      case r: CapRef => assertEquals(r.names.items, names.items)
       case other     => fail(s"expected a CapRef, got $other")
     assertEquals(adapted, CapRef(sym, List(a)), "a block leaves the capability as it is")
 
   test("children lists every type in a case's fields, in field order"):
     samples.foreach(t => assertEquals(t.children, fieldTypes(t), t))
+
+  test("a fold joins the parts where it has no case, and a state goes through the parts in order"):
+    samples.foreach { t =>
+      assertEquals(t.folded[List[Int]] { case TypeF.TypeVarF(id) => List(id) }, variables(t), t)
+      assertEquals(t.any { case TypeF.TypeVarF(2) => true }, variables(t).contains(2), t)
+      val (seen, same) = t.mapAccumChildren(List.empty[Type])((ts, part) => (ts :+ part, wrap(part)))
+      assertEquals((seen, same), (t.children, t.mapChildren(wrap)), t)
+    }
+    assertEquals(TupleType(List(a, TupleType(List(c)))).depth, 3)
+    assertEquals(
+      c.foldedAs[List[Int]](_ => TupleType(Nil)) { case TypeF.TypeVarF(id) => List(id) },
+      Nil,
+      "read before folded"
+    )
 
   test("mapChildren rewrites every type in a case's fields and nothing else"):
     samples.foreach { t =>
@@ -32,14 +46,17 @@ class TypeChildrenSuite extends munit.FunSuite:
     }
 
 object TypeChildrenSuite:
-  /** The cases of `Type`, by reflection (`CapRef`'s `using` clause leaves `Type` without a derived
-    * `Mirror`): a class for each case with fields, a field of the companion for each other.
+  /** The cases of `Type`, by reflection: a class for each case with fields, a field of the companion for each other.
     */
   private val caseCount: Int =
     classOf[Type].getDeclaredClasses.count(!_.getName.endsWith("$")) +
       Type.getClass.getDeclaredFields.count(_.getType == classOf[Type])
 
   private val wrap: Type => Type = t => TupleType(List(t))
+
+  private def variables(t: Type): List[Int] = t match
+    case TypeVar(id) => List(id)
+    case _           => fieldTypes(t).flatMap(variables)
 
   /** The types in `t`'s fields that no other type in them encloses, in field order. */
   private def fieldTypes(t: Type): List[Type] = t.productIterator.toList.flatMap(outermost)

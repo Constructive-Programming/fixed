@@ -235,9 +235,7 @@ private[backend] trait Methods:
     )
 
   private def mentions(t: Type, data: SymbolId): Boolean =
-    t match
-      case Type.TypeRef(`data`, _) | Type.SelfType => true
-      case _                                       => t.children.exists(mentions(_, data))
+    t.any { case TypeF.TypeRefF(`data`, _) | TypeF.SelfTypeF(_) => true }
 
   /** `fold` `m` as a `match`: variant `v` runs the body of argument `order(v)` with its parameters the fields. No
     * function is built, and an abort in a body is one of this function ([[Aborts]]).
@@ -261,8 +259,8 @@ private[backend] trait Methods:
   /** The slot of field `name` of an auto-flat-struct or single-variant data value. */
   private def productField(t: Type, name: String): Option[Int] =
     t match
-      case Type.CapRef(_, _) => productFields(t).map(_._2.indexWhere(_._1 == name)).filter(_ >= 0)
-      case _                 =>
+      case Type.CapRef(_, _, _) => productFields(t).map(_._2.indexWhere(_._1 == name)).filter(_ >= 0)
+      case _                    =>
         dataOf(t).flatMap { (data, args) =>
           symbols.variantsOf(data).toList match
             case List(v) =>

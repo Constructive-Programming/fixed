@@ -39,8 +39,8 @@ object Resources:
   def boundReleaseRow(symbols: SymbolTable, bounds: List[Type]): Option[Type] =
     resourceCap(symbols).flatMap { res =>
       Members.expandAliases(symbols, bounds).iterator.flatMap {
-        case Type.CapRef(cap, args) => MemberTables.reached(symbols, cap, Some(args), BitSet.empty)
-        case _                      => Nil
+        case Type.CapRef(cap, args, _) => MemberTables.reached(symbols, cap, Some(args), BitSet.empty)
+        case _                         => Nil
       }.collectFirst { case (`res`, Some(List(row))) => row }
     }
 
@@ -72,7 +72,7 @@ object Resources:
       val passed = symbols(cap).info match
         case Type.IsBound(supers) =>
           supers.flatMap {
-            case Type.CapRef(d, args) if !seen(d) =>
+            case Type.CapRef(d, args, _) if !seen(d) =>
               val inner = go(d, seen + cap)
               symbols.typeParamsOf(d).zip(Satisfaction.typeArgs(args)).collect {
                 case (q, Type.TypeRef(p, Nil)) if inner(q) && params(p) => p
@@ -90,7 +90,7 @@ object Resources:
     */
   def reached(symbols: SymbolTable, t: Type): List[(SymbolId, List[Type], SymbolId)] =
     Members.expandAliases(symbols, symbols.satisfactionsOf(t)).flatMap {
-      case Type.CapRef(c, args) =>
+      case Type.CapRef(c, args, _) =>
         MemberTables.reached(symbols, c, Some(args), BitSet.empty).map((r, w) => (r, w.getOrElse(Nil), c))
       case _ => Nil
     }

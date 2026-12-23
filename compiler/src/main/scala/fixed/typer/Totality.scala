@@ -266,7 +266,7 @@ object Totality:
         val found = actual.map(_.flatMap(matching(p, _)))
         typeParams(p).foreach { q =>
           val at =
-            found.map(_.collect { case (`q`, a) => a }.toSet).filter(ts => ts.nonEmpty && ts.forall(levels(_) <= depth))
+            found.map(_.collect { case (`q`, a) => a }.toSet).filter(ts => ts.nonEmpty && ts.forall(_.depth <= depth))
           noteInstances(q, at)
         }
       }
@@ -314,7 +314,7 @@ object Totality:
         case Node.Body(_, _, at) => at.keySet
         case _                   => Set.empty[SymbolId]
       val qs = ps.flatMap((p, _) => typeParams(p)).distinct.filterNot(already)
-      val one = (q: SymbolId) => found.get(q).collect { case List(t) if closed(t) && levels(t) <= depth => t }
+      val one = (q: SymbolId) => found.get(q).collect { case List(t) if closed(t) && t.depth <= depth => t }
       Option.when(qs.nonEmpty && qs.forall(one(_).isDefined) && made(base)) {
         val own = qs.map(q => q -> one(q).get).toMap
         Option.when(made(withAt(base, own)) || instantiations(f) < widest)(own)
@@ -395,7 +395,7 @@ object Totality:
         case Type.TypeRef(d, args) if symbols(d).kind == SymKind.Data && args.nonEmpty =>
           symbols.typeParamsOf(d).zip(args).toMap
         case _ => Map.empty[SymbolId, Type]
-      val caps = (cap :: symbols.satisfactionsOf(t).collect { case Type.CapRef(c, _) => c }).distinct
+      val caps = (cap :: symbols.satisfactionsOf(t).collect { case Type.CapRef(c, _, _) => c }).distinct
       val capMap = caps.flatMap { c =>
         val params = symbols.typeParamsOf(c)
         if params.isEmpty then Nil
@@ -422,7 +422,7 @@ object Totality:
         case _ => Nil
       if ownerParams.isEmpty || !made(base) then base
       else
-        val usable = ownerParams.forall(q => args.get(q).exists(t => closed(t) && levels(t) <= depth))
+        val usable = ownerParams.forall(q => args.get(q).exists(t => closed(t) && t.depth <= depth))
         val target = Option.when(usable) {
           val own = ownerParams.map(q => q -> args(q)).toMap
           Option.when(made(withAt(base, own)) || bodyInstantiations(base) < widest)(instance(base, own))
@@ -433,7 +433,7 @@ object Totality:
         target.getOrElse {
           ownerParams.foreach { q =>
             args.get(q).foreach { t =>
-              val next = if levels(t) <= depth then Some(Set(t)) else None
+              val next = if t.depth <= depth then Some(Set(t)) else None
               noteInstances(q, next)
             }
           }
@@ -621,7 +621,7 @@ object Totality:
     /** Whether `t` is the `Self` of the capability whose default body `c` is in. */
     private def onSelf(c: Code, t: Type): Boolean =
       t match
-        case Type.IsBound(bs) => bs.exists { case Type.CapRef(cap, _) => c.self.contains(cap); case _ => false }
+        case Type.IsBound(bs) => bs.exists { case Type.CapRef(cap, _, _) => c.self.contains(cap); case _ => false }
         case _                => false
 
     /** The default bodies a call of `member` through the table of `Self` may run: its own, and those

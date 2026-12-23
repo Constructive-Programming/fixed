@@ -250,10 +250,9 @@ final private[qtt] class Types(symbols: SymbolTable):
     * fields. A recursive declaration that grows or permutes its arguments instead gets a back edge.
     */
   private def stop(t: Type, seen: Set[Type]): Boolean =
-    def contains(parent: Type): Boolean = parent == t || parent.children.exists(contains)
     seen.exists {
       case outer @ Type.TypeRef(d, args) => t match
-          case Type.TypeRef(inner, _) if d == inner => outer == t || !args.exists(contains)
+          case Type.TypeRef(inner, _) if d == inner => outer == t || !args.exists(_.contains(t))
           case _                                    => false
       case _ => false
     }

@@ -163,8 +163,8 @@ final case class SymbolTable(
   def capability(id: SymbolId): Option[SymbolId] = apply(id).kind match
     case SymKind.Cap       => Some(id)
     case SymKind.TypeAlias => apply(id).info match
-        case Type.IsBound(List(r @ Type.CapRef(cap, Nil))) if r.names.isEmpty => Some(cap)
-        case _                                                                => None
+        case Type.IsBound(List(r @ Type.CapRef(cap, Nil, _))) if r.names.isEmpty => Some(cap)
+        case _                                                                   => None
     case _ => None
 
   /** The top-level data type called `name`, if any. */
@@ -225,8 +225,8 @@ final case class SymbolTable(
   /** Whether any registered satisfaction names this capability, including primitive satisfiers. */
   def hasSatisfaction(cap: SymbolId): Boolean =
     satisfies.valuesIterator.exists(_.exists {
-      case Type.CapRef(id, _) => id == cap
-      case _                  => false
+      case Type.CapRef(id, _, _) => id == cap
+      case _                     => false
     })
 
   /** The symbol `std.io` declares as `name`, if any; a program's own declaration of that name is
@@ -303,11 +303,11 @@ extension (table: SymbolTable)
           case Type.TupleType(List(p))                                    => render(p)
           case other                                                      => render(other)
         s"$lhs -> ${render(r)}$row"
-      case Type.TupleType(elems)    => elems.map(render).mkString("(", ", ", ")")
-      case Type.IsBound(bounds)     => bounds.map(render).mkString("is ", " + ", "")
-      case Type.CapType(ret)        => ret.fold("cap")(r => s"cap of ${render(r)}")
-      case Type.TypeRef(sym, as)    => table(sym).name + args(as)
-      case c @ Type.CapRef(sym, as) =>
+      case Type.TupleType(elems)       => elems.map(render).mkString("(", ", ", ")")
+      case Type.IsBound(bounds)        => bounds.map(render).mkString("is ", " + ", "")
+      case Type.CapType(ret)           => ret.fold("cap")(r => s"cap of ${render(r)}")
+      case Type.TypeRef(sym, as)       => table(sym).name + args(as)
+      case c @ Type.CapRef(sym, as, _) =>
         if c.names.isEmpty then table(sym).name + args(as) else s"{${table(sym).name}${args(as)} ${c.names.shown}}"
       case Type.SelfType(of)            => of.fold("Self")(o => s"Self of ${render(o)}")
       case Type.PartType                => "Part"

@@ -2,7 +2,7 @@ package fixed.typer
 
 import scala.collection.immutable.{BitSet, IntMap}
 
-import fixed.core.{Denotation, EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, Type, render}
+import fixed.core.{Denotation, EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, Type, TypeF, render}
 import fixed.util.mapAccum
 
 /** Signature lookup for the typer: instantiation of generic signatures, instance members (data
@@ -170,36 +170,33 @@ object Members:
             TyperState.lenses.varBounds.modify(_.updated(n, bounds))(s1)
           case _ => s1
         go(withBounds, Type.TypeRef(id, args), sub, m1)
-      case Type.TypeRef(id, args)    => rebuild(args)(Type.TypeRef(id, _))
-      case c @ Type.CapRef(id, args) => rebuild(args)(Type.CapRef(id, _)(using c.names))
-      case Type.ArrowType(l, r, fx)  =>
-        rebuild(l :: r :: fx.args)(xs => Type.ArrowType(xs.head, xs(1), fx.withArgs(xs.drop(2))))
-      case Type.TupleType(ts)        => rebuild(ts)(Type.TupleType(_))
-      case Type.IsBound(bs)          => rebuild(bs)(Type.IsBound(_))
-      case Type.CapType(r)           => rebuild(r.toList)(xs => Type.CapType(xs.headOption))
-      case Type.Layer(d, args, seed) => rebuild(args :+ seed)(xs => Type.Layer(d, xs.init, xs.last))
-      case Type.SelfType(of)         => rebuild(of.toList)(xs => selfOf(sub.self.getOrElse(t), xs.headOption))
-      case Type.PartType             =>
+      case Type.SelfType(of) => rebuild(of.toList)(xs => selfOf(sub.self.getOrElse(t), xs.headOption))
+      case Type.PartType     =>
         sub.part.orElse(m.get(PartKey)) match
           case Some(p) => (s, m, p)
           case None    =>
             val (s1, v) = s.fresh
             (s1, m.updated(PartKey, v), v)
-      case other => (s, m, other)
+      case other =>
+        val ((s1, m1), out) = other.mapAccumChildren((s, m)) { case ((si, mi), part) =>
+          val (si1, mi1, out) = go(si, part, sub, mi)
+          ((si1, mi1), out)
+        }
+        (s1, m1, out)
 
   /** The element type of a container type: its last argument, or its bound's (`M is Monad of A`). */
   def elementOf(s: TyperState, t: Type): Option[Type] =
     s.unifier.resolve(t) match
       case Type.TypeRef(_, args) if args.nonEmpty                           => args.lastOption
       case Type.TypeRef(id, Nil) if s.symbols(id).kind == SymKind.TypeParam => boundElement(boundsOf(s, id))
-      case Type.CapRef(_, args) if args.nonEmpty                            => args.lastOption
+      case Type.CapRef(_, args, _) if args.nonEmpty                         => args.lastOption
       case Type.IsBound(bs)                                                 => boundElement(bs)
       case Type.TypeVar(id)                                                 => boundElement(s.unifier.boundsOf(id))
       case Type.AppliedVar(_, args)                                         => args.lastOption
       case _                                                                => None
 
   private def boundElement(bounds: List[Type]): Option[Type] =
-    bounds.collectFirst { case Type.CapRef(_, args) if args.nonEmpty => args.last }
+    bounds.collectFirst { case Type.CapRef(_, args, _) if args.nonEmpty => args.last }
 
   /** A type parameter the Namer made for an anonymous bound `is C` (named as written). */
   def anonymousParam(s: TyperState, id: SymbolId): Boolean = s.symbols(id).name.startsWith("is ")
@@ -270,7 +267,9 @@ object Members:
 
   /** The capabilities of `t` that declare instance member `name`, themselves or through `extends`. */
   def declaring(s: TyperState, t: Type, name: String): List[SymbolId] =
-    capabilities(s, t).collect { case Type.CapRef(id, _) if s.members.lookup(id, SymKind.Method, name).nonEmpty => id }
+    capabilities(s, t).collect {
+      case Type.CapRef(id, _, _) if s.members.lookup(id, SymKind.Method, name).nonEmpty => id
+    }
 
   /** The capabilities in scope that declare instance member `name` themselves, without those that only restate it: what a
     * choice point may take as a bound when `name` is called on it (`spec/type_system.md` §6.5.1).
@@ -285,7 +284,7 @@ object Members:
   /** `bound` and the capabilities its `extends` chain reaches, each at the arguments `bound` gives it. */
   def ancestors(symbols: SymbolTable, bound: Type): List[Type] =
     def reach(b: Type, seen: Set[SymbolId]): List[Type] = b match
-      case Type.CapRef(c, args) if !seen(c) =>
+      case Type.CapRef(c, args, _) if !seen(c) =>
         val at = symbols.typeParamsOf(c).zip(args).toMap
         val supers = symbols(c).info match
           case Type.IsBound(bs) if at.size == symbols.typeParamsOf(c).size => expandAliases(symbols, bs)
@@ -313,11 +312,11 @@ object Members:
       case Type.TypeRef(id, _) if s.symbols(id).kind == SymKind.TypeParam => boundsOf(s, id)
       case t @ Type.PrimType(_)                                           =>
         s.symbols.satisfactionsOf(t) ++ numeric.filter(_ => isNumeric(s, t))
-      case t @ Type.CapRef(_, _)  => List(t)
-      case Type.IsBound(bs)       => bs
-      case Type.TypeVar(id)       => s.unifier.boundsOf(id) ++ numeric.filter(_ => s.unifier.numericVars(id))
-      case Type.AppliedVar(id, _) => s.unifier.boundsOf(id)
-      case _                      => Nil
+      case t @ Type.CapRef(_, _, _) => List(t)
+      case Type.IsBound(bs)         => bs
+      case Type.TypeVar(id)         => s.unifier.boundsOf(id) ++ numeric.filter(_ => s.unifier.numericVars(id))
+      case Type.AppliedVar(id, _)   => s.unifier.boundsOf(id)
+      case _                        => Nil
 
   /** A field of a single-variant data type, as a zero-argument member. */
   private def field(s: TyperState, data: SymbolId, args: List[Type], name: String): Option[Candidate] =
@@ -355,7 +354,7 @@ object Members:
       case Type.TypeRef(d, as) if s.symbols(d).kind == SymKind.Data => s.symbols.typeParamsOf(d).zip(as).toMap
       case _                                                        => Map.empty
     val summands = expandAliases(s.symbols, caps).collect { case r: Type.CapRef =>
-      r.copy(args = r.args.map(_.substituted(own)))(using r.names)
+      r.copy(args = r.args.map(_.substituted(own)))
     }
 
     /** A block on the summand renames or excludes what its members are called here (Rule 6.2.f). */
@@ -437,13 +436,11 @@ object Members:
     else of.zip(args).collect { case (m, a) if m.kind == SymKind.TypeParam => a }
 
   /** Whether `t` has no type variable the typer left unsolved. */
-  def settled(t: Type): Boolean = t match
-    case _: Type.TypeVar | _: Type.AppliedVar => false
-    case other                                => other.children.forall(settled)
+  def settled(t: Type): Boolean = !t.any { case _: (TypeF.TypeVarF | TypeF.AppliedVarF[?]) => true }
 
   /** The static members named `method` of the capabilities type `t` satisfies. */
   def statics(s: TyperState, t: Type, method: String): List[SymbolId] =
-    expandAliases(s.symbols, s.symbols.satisfactionsOf(t)).collect { case Type.CapRef(cap, _) =>
+    expandAliases(s.symbols, s.symbols.satisfactionsOf(t)).collect { case Type.CapRef(cap, _, _) =>
       s.members.lookup(cap, SymKind.StaticMethod, method).map(_.member.id)
     }.flatten
 
@@ -459,12 +456,12 @@ object Members:
         (symbols.membersOf(cap).exists(d => d.kind == SymKind.StaticMethod && d.name == m) ||
           (symbols(cap).info match
             case Type.IsBound(supers) =>
-              supers.exists { case Type.CapRef(c, _) => declares(c, seen + cap); case _ => false }
+              supers.exists { case Type.CapRef(c, _, _) => declares(c, seen + cap); case _ => false }
             case _ => false))
     if symbols(alias).kind != SymKind.TypeAlias || symbols.capability(alias).isDefined then None
     else
       expandAliases(symbols, List(Type.TypeRef(alias, Nil))).collectFirst {
-        case Type.CapRef(c, _) if declares(c, Set.empty) => c
+        case Type.CapRef(c, _, _) if declares(c, Set.empty) => c
       }
 
   def expandAliases(symbols: SymbolTable, bounds: List[Type]): List[Type] =
@@ -475,8 +472,8 @@ object Members:
             expandAliases(
               symbols,
               parts.map {
-                case r @ Type.CapRef(c, Nil) if args.nonEmpty => Type.CapRef(c, args)(using r.names)
-                case other                                    => other
+                case r @ Type.CapRef(_, Nil, _) if args.nonEmpty => r.copy(args = args)
+                case other                                       => other
               }
             )
           case _ => Nil
@@ -551,10 +548,10 @@ object Members:
           * member returns the parameter unapplied: `N.fromI64(300)` is `N`.
           */
         val bounds = boundsOf(s, owner)
-        val caps = bounds.collect { case Type.CapRef(c, _) => c }
+        val caps = bounds.collect { case Type.CapRef(c, _, _) => c }
         val elementwise = caps.exists(c =>
           MemberTables.table(s.symbols, c).values.exists(_.values.flatten.exists(e =>
-            mentions(e.member.info, Type.PartType)
+            e.member.info.contains(Type.PartType)
           ))
         )
         val (s1, part) = s.fresh
@@ -680,7 +677,7 @@ object Members:
     */
   def functor(symbols: SymbolTable, data: SymbolId): Boolean =
     symbols.typeParamsOf(data).lastOption.exists { p =>
-      symbols.variantsOf(data).exists(v => symbols.fieldsOf(v.id).exists(f => mentions(f.info, Type.TypeRef(p, Nil))))
+      symbols.variantsOf(data).exists(v => symbols.fieldsOf(v.id).exists(f => f.info.contains(Type.TypeRef(p, Nil))))
     } && boundedLast(symbols, data).isEmpty && unmapped(symbols, data).isEmpty
 
   /** `data`'s rightmost type parameter, if it has a bound. A derived `map` takes any result type
@@ -688,8 +685,6 @@ object Members:
     */
   private def boundedLast(symbols: SymbolTable, data: SymbolId): Option[SymbolId] =
     symbols.typeParamsOf(data).lastOption.filter(boundsOf(symbols, _).nonEmpty)
-
-  def mentions(t: Type, part: Type): Boolean = t == part || t.children.exists(mentions(_, part))
 
   /** `t` with each type `by` maps replaced. */
   def replaced(t: Type, by: Map[Type, Type]): Type =
@@ -702,11 +697,7 @@ object Members:
   def partParam(symbols: SymbolTable, cap: SymbolId): Option[SymbolId] =
     lazy val used = symbols(cap).info :: MemberTables.methods(symbols, cap).map(_.info).toList
     val params = symbols.typeParamsOf(cap)
-    params.find(p => used.exists(uses(_, p))).orElse(Option.when(params.sizeIs == 1)(params.head))
-
-  private def uses(t: Type, p: SymbolId): Boolean = t match
-    case Type.TypeRef(`p`, _) => true
-    case other                => other.children.exists(uses(_, p))
+    params.find(p => used.exists(_.refersTo(p))).orElse(Option.when(params.sizeIs == 1)(params.head))
 
   /** The first field of `data` that holds its rightmost type parameter where a derived `map` cannot
     * rebuild it, followed by the field of the nested data type that blocks it, if any. Each
@@ -721,10 +712,10 @@ object Members:
       symbols.typeParamsOf(d).lastOption.fold(Nil) { p =>
         val param = Type.TypeRef(p, Nil)
         def blocked(t: Type): Option[List[Denotation]] =
-          if !mentions(t, param) || t == param then None
+          if !t.contains(param) || t == param then None
           else
             applied(symbols, t) match
-              case Some((f, args)) if !args.init.exists(mentions(_, param)) && boundedLast(symbols, f).isEmpty =>
+              case Some((f, args)) if !args.init.exists(_.contains(param)) && boundedLast(symbols, f).isEmpty =>
                 blocked(args.last).orElse(Option.when(visited.add(f))(search(f)).filter(_.nonEmpty))
               case _ => Some(Nil)
         symbols.variantsOf(d).iterator.flatMap(v => symbols.fieldsOf(v.id))

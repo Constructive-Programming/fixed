@@ -1,7 +1,7 @@
 package fixed
 
 import fixed.ast.Trees
-import fixed.core.{Cardinality, Count, EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, Type}
+import fixed.core.{Cardinality, Count, EffectBound, EffectRow, SymKind, SymbolId, SymbolTable, Type, TypeF}
 import fixed.prover.Props
 import fixed.typer.Stdlib
 
@@ -79,8 +79,8 @@ object ParametricCount:
 
   private def reachableCaps(symbols: SymbolTable, bound: Type, seen: Set[SymbolId]): Set[SymbolId] =
     bound match
-      case Type.IsBound(bs)                           => bs.foldLeft(seen)((acc, b) => reachableCaps(symbols, b, acc))
-      case Type.CapRef(sym, _) if !seen.contains(sym) =>
+      case Type.IsBound(bs) => bs.foldLeft(seen)((acc, b) => reachableCaps(symbols, b, acc))
+      case Type.CapRef(sym, _, _) if !seen.contains(sym) =>
         reachableCaps(symbols, symbols(sym).info, seen + sym)
       case Type.TypeRef(sym, _) =>
         symbols
@@ -108,10 +108,10 @@ object ParametricCount:
       case _ => None
 
   private def mentionsSelfOrParam(symbols: SymbolTable, t: Type): Boolean =
-    t match
-      case _: Type.SelfType | Type.PartType                           => true
-      case Type.TypeRef(s, _) if symbols(s).kind == SymKind.TypeParam => true
-      case other => other.children.exists(mentionsSelfOrParam(symbols, _))
+    t.any {
+      case _: TypeF.SelfTypeF[?] | TypeF.PartTypeF                      => true
+      case TypeF.TypeRefF(s, _) if symbols(s).kind == SymKind.TypeParam => true
+    }
 
   private def abortiveTypes(symbols: SymbolTable, effects: List[EffectBound]): List[List[Type]] =
     effects.flatMap { e =>

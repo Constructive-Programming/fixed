@@ -6,7 +6,7 @@ import scala.collection.mutable
 import scala.util.DynamicVariable
 
 import fixed.ast.{Tree, Trees}
-import fixed.core.{EffectBound, SymbolId, Type, render}
+import fixed.core.{EffectBound, SymbolId, Type, TypeF, render}
 import fixed.typer.{Members, Resolution}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
@@ -227,10 +227,7 @@ abstract private[qtt] class WalkBase(
   protected def genericProjection(m: Trees.MethodCall): Unit =
     if intrinsic(m).contains("payload") then
       typeOf(m).filter(t => types.tracked(t) && !types.concrete(t)).foreach { t =>
-        def params(t: Type): List[SymbolId] = t match
-          case Type.TypeRef(p, Nil) if tparams.contains(p) => List(p)
-          case _                                           => t.children.flatMap(params)
-        projected ++= params(t)
+        projected ++= t.folded[List[SymbolId]] { case TypeF.TypeRefF(p, Nil) if tparams.contains(p) => List(p) }
       }
 
   /** A call of a function that projects payloads at its type parameters ([[FnSummary.projects]]): `E085` where one
@@ -276,9 +273,7 @@ abstract private[qtt] class WalkBase(
     * parameters that some instantiation makes one (kept symbolic, substituted at each call, [[noteCallee]]).
     */
   private def owes(t: Type): Boolean =
-    if mentionsParam(t) then types.needs(t) && nesting(t) <= maxNesting else types.mandatory(t)
-
-  private def nesting(t: Type): Int = t.children.foldLeft(0)((deepest, c) => deepest.max(nesting(c))) + 1
+    if mentionsParam(t) then types.needs(t) && t.depth <= maxNesting else types.mandatory(t)
 
   /** The deepest payload type a summary keeps: a polymorphic recursion that grows it (`f(Box.Box(x))`) stops here.
     * A payload beyond it is not released by its clause; it is marked owned when raised (`fx_abort_owned`), so the
@@ -286,9 +281,8 @@ abstract private[qtt] class WalkBase(
     */
   private val maxNesting = 6
 
-  protected def mentionsParam(t: Type): Boolean = t match
-    case Type.TypeRef(p, Nil) if symbols(p).kind == SymKind.TypeParam => true
-    case _                                                            => t.children.exists(mentionsParam)
+  protected def mentionsParam(t: Type): Boolean =
+    t.any { case TypeF.TypeRefF(p, Nil) if symbols(p).kind == SymKind.TypeParam => true }
 
   /** Record the instances of `fx` whose failures carry a mandatory payload: in the program's set, and in each handle
     * subject being walked.

@@ -49,9 +49,8 @@ private[typer] object Suppressed:
 
   def typedEntry(s: TyperState, t: Trees.MethodCall, pt: Proto): (TyperState, Type) =
     def intrinsic(name: String) = s.copy(types = s.types.resolved(t, Resolution.Intrinsic(name)))
-    def unknown(u: Type): Boolean = u match
-      case _: (Type.TypeVar | Type.IsBound | Type.CapRef | Type.AppliedVar) => true
-      case other                                                            => other.children.exists(unknown)
+    def unknown(u: Type): Boolean =
+      u.unresolved
     if t.args.exists(_.nonEmpty) then
       (s.error(DiagCode.T006, t.span, s"`${t.method}()` of a suppressed failure takes no argument"), Type.NeverType)
     else if t.method == "effectName" then (intrinsic("effectName"), Type.TypeRef(s.symbols.prelude("String"), Nil))

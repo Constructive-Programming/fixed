@@ -3,7 +3,7 @@ package fixed.prover
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.Type.{ArrowType, PrimType}
-import fixed.core.{SymKind, SymbolId, Type, render}
+import fixed.core.{SymKind, SymbolId, Type, TypeF, render}
 import fixed.prover.Props.{IntLiteral, choice, comparison, leaf}
 import fixed.typer.Resolution
 
@@ -556,10 +556,9 @@ private[prover] object PropBody:
     * function is another function at other types, `w(a)` at `a: u8` and `w(b)` at `b: u16`.
     */
   private def atTypes(e: Tree, args: List[Tree], env: Env): String =
-    def fixed(t: Type): Boolean = t match
-      case Type.TypeRef(id, _) if env.unit.symbols(id).kind == SymKind.TypeParam         => false
-      case Type.IsBound(_) | Type.CapRef(_, _) | Type.TypeVar(_) | Type.AppliedVar(_, _) => false
-      case _                                                                             => t.children.forall(fixed)
+    def fixed(t: Type): Boolean = !t.unresolved && !t.any {
+      case TypeF.TypeRefF(id, _) if env.unit.symbols(id).kind == SymKind.TypeParam => true
+    }
     def at(t: Tree) = env.sortOfTree(t).map(_.spelling)
       .orElse(env.unit.typeOf(t).map(u => env.unit.symbols.render(env.ambient.resolve(u)))).getOrElse("_")
     if declared(e, env).forall(fixed) then "" else (args :+ e).map(at).mkString("[", ", ", "]")

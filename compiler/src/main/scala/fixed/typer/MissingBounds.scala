@@ -50,7 +50,7 @@ private[typer] object MissingBounds:
           case SymKind.Method | SymKind.StaticMethod =>
             s"`$param` in the signature of `${s.symbols(owner.owner).name}.${owner.name}`"
           case _ => s"`$param`"
-      case Type.IsBound(List(Type.CapRef(cap, _))) if cap == c.owner =>
+      case Type.IsBound(List(Type.CapRef(cap, _, _))) if cap == c.owner =>
         s"`cap ${s.symbols(cap).name} extends ${written(declared(cap))}`"
       case Type.IsBound(bs) => s"`is ${written(bs)}`"
       case other            => s"`is ${written(List(other))}`"

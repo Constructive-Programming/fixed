@@ -286,19 +286,13 @@ private[backend] trait Generated:
     val variants = declaredFields(data)
     variants.exists(_.isEmpty) && variants.exists(_.contains(declaredSelf(data))) &&
     variants.forall(fs =>
-      fs.dropRight(1).forall(!mentions(data, _)) &&
-        fs.lastOption.forall(f => f == declaredSelf(data) || !mentions(data, f))
+      fs.dropRight(1).forall(!_.refersTo(data)) &&
+        fs.lastOption.forall(f => f == declaredSelf(data) || !f.refersTo(data))
     )
 
   /** The declared field types of each variant of `data`, in tag order. */
   protected def declaredFields(data: SymbolId): List[List[Type]] =
     symbols.variantsOf(data).toList.map(v => symbols.fieldsOf(v.id).map(_.info).toList)
-
-  /** Whether type `t` mentions `data`. */
-  protected def mentions(data: SymbolId, t: Type): Boolean =
-    t match
-      case Type.TypeRef(`data`, _) => true
-      case _                       => t.children.exists(mentions(data, _))
 
   /** Loop `go` of a linear member whose parameters are `params`: the hidden ones, the value it reads
     * (a seed or a list), and its closure.

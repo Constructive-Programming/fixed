@@ -378,8 +378,6 @@ final private class Confinement(unit: CompilationUnit, typing: TyperState):
   private def containsFunction(t0: Type, seen: Set[SymbolId]): Boolean =
     unifier.zonk(t0) match
       case _: Type.ArrowType | _: Type.TypeVar | _: Type.AppliedVar => true
-      case Type.TupleType(items)                                    => items.exists(containsFunction(_, seen))
-      case Type.IsBound(bounds)                                     => bounds.exists(containsFunction(_, seen))
       case Type.TypeRef(sym, args)                                  =>
         symbols(sym).kind match
           case SymKind.Data =>
@@ -390,8 +388,7 @@ final private class Confinement(unit: CompilationUnit, typing: TyperState):
             })
           case SymKind.TypeParam => true
           case _                 => args.exists(containsFunction(_, seen))
-      case Type.CapRef(_, args) => args.exists(containsFunction(_, seen))
-      case other                => other.children.exists(containsFunction(_, seen))
+      case other => other.children.exists(containsFunction(_, seen))
 
   private def binderNames(p: Tree): List[String] =
     p match

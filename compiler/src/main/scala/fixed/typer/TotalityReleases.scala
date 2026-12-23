@@ -78,8 +78,8 @@ private[typer] trait TotalityReleases extends TotalityTypes:
     def ownRelease(d: SymbolId) = Resources.ownReleaseRow(symbols, d).isDefined
     def capped(r: Type): Type =
       r match
-        case Type.TypeRef(d, _) if levels(r) > depth => Type.TypeRef(d, ownArgs(d))
-        case _                                       => r
+        case Type.TypeRef(d, _) if r.depth > depth => Type.TypeRef(d, ownArgs(d))
+        case _                                     => r
     val reachable = mutable.LinkedHashSet.empty[SymbolId]
     val sums = mutable.Map.empty[SymbolId, Set[Type]].withDefaultValue(Set.empty)
     def entries(t: Type): Set[Type] =

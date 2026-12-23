@@ -308,10 +308,7 @@ object Cardinality:
 
   /** The data types `t` names, at any depth. */
   private[fixed] def dataRefs(symbols: SymbolTable, t: Type): List[SymbolId] =
-    t match
-      case Type.TypeRef(sym, args) =>
-        (if symbols(sym).kind == SymKind.Data then List(sym) else Nil) ::: args.flatMap(dataRefs(symbols, _))
-      case other => other.children.flatMap(dataRefs(symbols, _))
+    t.folded { case TypeF.TypeRefF(sym, args) if symbols(sym).kind == SymKind.Data => sym :: args.flatten }
 
   private[fixed] def recursiveCycle(symbols: SymbolTable, sym: SymbolId): Set[SymbolId] =
     reachableData(symbols, sym).filter(s => reachesThrough(symbols, s, sym))

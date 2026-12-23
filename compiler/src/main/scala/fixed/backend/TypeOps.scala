@@ -37,7 +37,7 @@ object TypeOps:
           * satisfactions that writes them all gives the capability (`argsOf`), else its element arguments.
           */
         val elements = (boundsOf(p), concrete) match
-          case (List(Type.CapRef(cap, as)), Type.TypeRef(_, cs)) if as.nonEmpty =>
+          case (List(Type.CapRef(cap, as, _)), Type.TypeRef(_, cs)) if as.nonEmpty =>
             argsOf(concrete, cap).find(_.sizeIs == as.size)
               .orElse(Option.when(cs.sizeIs >= as.size)(cs.takeRight(as.size)))
               .fold(Nil)(as.zip)
@@ -47,6 +47,3 @@ object TypeOps:
       case _ if declared.ordinal == concrete.ordinal =>
         declared.children.zip(concrete.children).foldLeft(acc)(step)
       case _ => acc
-
-  /** Whether `t` mentions type `self` anywhere. */
-  def mentions(t: Type, self: Type): Boolean = t == self || t.children.exists(mentions(_, self))

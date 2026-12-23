@@ -674,8 +674,8 @@ final class Lower(
   /** The constructor and the fields of the auto-flat-struct `t` represents, if it is one. */
   protected def productFields(t: Type): Option[(String, List[(String, Type)])] =
     t match
-      case Type.CapRef(c, args) => represent.constructor(c).map(_.name -> represent.fields(c, args))
-      case _                    => None
+      case Type.CapRef(c, args, _) => represent.constructor(c).map(_.name -> represent.fields(c, args))
+      case _                       => None
 
   /** A data type and its arguments: a data reference, a tuple (the prelude's `Tuple`) or an unfold layer. */
   private[backend] def dataOf(t: Type): Option[(SymbolId, List[Type])] =
@@ -771,11 +771,11 @@ final class Lower(
       case _ if isByteBuffer(t) || dataOf(t).isDefined =>
         arrayFields(t, span)
         immediate(t).orElse(openData(t).map(_ => CType.Slot(instanceWitness(t).name))).getOrElse(CType.Boxed)
-      case _ if isTypeParam(t)                                     => CType.Slot(witnessVar(t).name)
-      case _: Type.ArrowType                                       => CType.Boxed
-      case _ if isSuppressedEntry(t)                               => CType.Boxed
-      case Type.CapRef(c, _) if represent.constructor(c).isDefined => CType.Boxed
-      case _                                                       =>
+      case _ if isTypeParam(t)                                        => CType.Slot(witnessVar(t).name)
+      case _: Type.ArrowType                                          => CType.Boxed
+      case _ if isSuppressedEntry(t)                                  => CType.Boxed
+      case Type.CapRef(c, _, _) if represent.constructor(c).isDefined => CType.Boxed
+      case _                                                          =>
         problems += problem(DiagCode.B005, span, s"values of type ${symbols.render(t)} are not supported yet")
         CType.Unit)
 

@@ -113,6 +113,7 @@ lazy val compiler = (project in file("compiler"))
       "dev.constructive" %% "eo" % "2.1.1", // brings cats-core
       "dev.constructive" %% "eo-generics" % "2.1.1", // lens / prism / plate macros
       "dev.constructive" %% "eo-edit" % "2.1.1", // `edit`, nested copies; compile-time only
+      "dev.constructive" %% "eo-schemes" % "2.1.1", // folds of `Type`
       ("io.github.uuverifiers" %% "princess" % "2026-05-20").cross(CrossVersion.for3Use2_13),
       "org.scalameta" %% "munit" % "1.3.7" % Test
     ),

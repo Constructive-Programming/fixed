@@ -1,5 +1,10 @@
 package fixed.core
 
+import cats.syntax.all.*
+import cats.{Monoid, Traverse}
+import dev.constructive.eo.optics.{Fold, Unfold}
+import dev.constructive.eo.schemes.{Basis, Schemes}
+
 /** The typer's internal view of a type (`docs/plans/phase-3-typer.md` §3.3). Names resolve to
   * [[SymbolId]]s, so a `Type` is meaningful only together with its [[SymbolTable]].
   */
@@ -22,7 +27,7 @@ enum Type:
   case TypeRef(sym: SymbolId, args: List[Type])
 
   /** A capability at its arguments; `names`, its block (`{C m -> n, -k}`), is not part of its identity. */
-  case CapRef(sym: SymbolId, args: List[Type])(using val names: Names)
+  case CapRef(sym: SymbolId, args: List[Type], names: Names = Names.none)
   case SelfType(of: Option[Type])
   case PartType
 
@@ -41,18 +46,35 @@ enum Type:
   case AppliedVar(id: Int, args: List[Type])
 
   /** The types this one is built from. */
-  def children: List[Type] =
-    this match
-      case ArrowType(l, r, fx)  => if fx.effects.isEmpty then List(l, r) else l :: r :: fx.args
-      case TupleType(ts)        => ts
-      case IsBound(bs)          => bs
-      case CapType(r)           => r.toList
-      case TypeRef(_, args)     => args
-      case CapRef(_, args)      => args
-      case SelfType(of)         => of.toList
-      case Layer(_, args, seed) => args :+ seed
-      case AppliedVar(_, args)  => args
-      case _                    => Nil
+  def children: List[Type] = TypeF.layer(this).toList
+
+  /** This type folded from its parts up, each part first read by `read`: `own` where it has a case for a layer that
+    * holds the results of the parts, else those results joined.
+    */
+  def foldedAs[B](read: Type => Type)(own: PartialFunction[TypeF[B], B])(using B: Monoid[B]): B =
+    Schemes.hylo(
+      Fold.coalgebra[Type, TypeF, Type](t => TypeF.layer(read(t))),
+      Unfold.algebra[B, B, TypeF](own.applyOrElse(_, _.combineAll))
+    ).get(this)
+
+  def folded[B: Monoid](own: PartialFunction[TypeF[B], B]): B = foldedAs(identity)(own)
+
+  /** Whether `own` is true of a layer of this type; one it has no case for is true where a part is. */
+  def any(own: PartialFunction[TypeF[Boolean], Boolean]): Boolean = folded(own)(using TypeF.or)
+
+  /** Whether this type holds a variable, bound or capability. */
+  def unresolved: Boolean = any {
+    case _: (TypeF.TypeVarF | TypeF.AppliedVarF[?] | TypeF.IsBoundF[?] | TypeF.CapRefF[?]) => true
+  }
+
+  /** Whether `part` is this type or a type in it. */
+  def contains(part: Type): Boolean = this == part || children.exists(_.contains(part))
+
+  /** Whether this type names `sym` as a type. */
+  def refersTo(sym: SymbolId): Boolean = any { case TypeF.TypeRefF(`sym`, _) => true }
+
+  /** The types on the longest way into this one, itself included. */
+  def depth: Int = folded[Int] { case layer => 1 + layer.foldLeft(0)(_ max _) }
 
   /** This type with each type parameter in `by`, applied to no arguments, replaced. */
   def substituted(by: Map[SymbolId, Type]): Type =
@@ -61,18 +83,43 @@ enum Type:
       case other                             => other.mapChildren(_.substituted(by))
 
   /** This type with `f` applied to each of its children. */
-  def mapChildren(f: Type => Type): Type =
-    this match
-      case ArrowType(l, r, fx)   => ArrowType(f(l), f(r), if fx.effects.isEmpty then fx else fx.map(f))
-      case TupleType(ts)         => TupleType(ts.map(f))
-      case IsBound(bs)           => IsBound(bs.map(f))
-      case CapType(r)            => CapType(r.map(f))
-      case TypeRef(sym, args)    => TypeRef(sym, args.map(f))
-      case c @ CapRef(sym, args) => CapRef(sym, args.map(f))(using c.names)
-      case SelfType(of)          => SelfType(of.map(f))
-      case Layer(d, args, seed)  => Layer(d, args.map(f), f(seed))
-      case AppliedVar(id, args)  => AppliedVar(id, args.map(f))
-      case other                 => other
+  def mapChildren(f: Type => Type): Type = TypeF.build(TypeF.layer(this).map(f))
+
+  /** [[mapChildren]] with a state threaded through the children, first to last. */
+  def mapAccumChildren[S](s: S)(f: (S, Type) => (S, Type)): (S, Type) =
+    val layer = TypeF.layer(this)
+    val (last, parts) = fixed.util.mapAccum(s, layer.toList)(f)
+    val next = parts.iterator
+    (last, TypeF.build(layer.map(_ => next.next())))
+
+/** One layer of a [[Type]]: each case with `A` in place of the types in it, a fold's result for each. */
+enum TypeF[+A]:
+  case PrimTypeF(name: String) extends TypeF[Nothing]
+  case UnitTypeF extends TypeF[Nothing]
+  case NeverTypeF extends TypeF[Nothing]
+  case ArrowTypeF(lhs: A, rhs: A, fx: EffectRowF[A])
+  case TupleTypeF(elems: List[A])
+  case IsBoundF(bounds: List[A])
+  case CapTypeF(retType: Option[A])
+  case TypeRefF(sym: SymbolId, args: List[A])
+  case CapRefF(sym: SymbolId, args: List[A], names: Names)
+  case SelfTypeF(of: Option[A])
+  case PartTypeF extends TypeF[Nothing]
+  case RefinementTypeF(generator: SymbolId, valueArgs: List[SymbolicTerm]) extends TypeF[Nothing]
+  case ValueArgF(term: SymbolicTerm) extends TypeF[Nothing]
+  case LayerF(data: SymbolId, args: List[A], seed: A)
+  case TypeVarF(id: Int) extends TypeF[Nothing]
+  case AppliedVarF(id: Int, args: List[A])
+
+object TypeF:
+  given Traverse[TypeF] = Basis.traverse
+  given basis: Basis[TypeF, Type] = Basis.derived
+
+  /** `false`, joined by `||`. */
+  val or: Monoid[Boolean] = Monoid.instance(false, _ || _)
+
+  def layer(t: Type): TypeF[Type] = basis.projectMap(t, identity)
+  def build(l: TypeF[Type]): Type = basis.embedMap(l, identity)
 
 /** The block of a summand of a sum of capabilities (`{TaskQueue pop -> popFront, -head}`,
   * `spec/type_system.md` Rule 6.2.f): each item renames a member (`m -> n`), excludes it (`-m`),
@@ -80,6 +127,12 @@ enum Type:
   * (`m == Other.n`, Rule 6.2.g) names nothing: it states that the two members are one through the bound.
   */
 final case class Names(items: List[Names.Item]):
+  /** A capability's block is no part of its identity, so any two are equal. */
+  override def equals(other: Any): Boolean = other match
+    case _: Names => true
+    case _        => false
+  override def hashCode: Int = 0
+
   def isEmpty: Boolean = items.isEmpty
 
   private def renames = items.filter(_.merge.isEmpty)
@@ -128,27 +181,29 @@ object Names:
     def target(methods: Set[String]): Option[String] =
       member.orElse(methods.headOption.filter(_ => methods.sizeIs == 1))
 
-  given none: Names = Names(Nil)
+  val none: Names = Names(Nil)
 
-final case class EffectBound(sym: SymbolId, args: List[Type])
+type EffectBound = EffectBoundF[Type]
+val EffectBound = EffectBoundF
 
-/** A `with` row (`spec/effects.md` §4): a set of effects, each with its `of` arguments. */
-final case class EffectRow(effects: List[EffectBound]):
+/** One effect with its `of` arguments; [[EffectBound]] at types. */
+final case class EffectBoundF[+A](sym: SymbolId, args: List[A])
+object EffectBoundF:
+  given Traverse[EffectBoundF] = Basis.traverse
+
+type EffectRow = EffectRowF[Type]
+val EffectRow = EffectRowF
+
+/** A `with` row (`spec/effects.md` §4): a set of effects, each with its `of` arguments; [[EffectRow]] at types. */
+final case class EffectRowF[+A](effects: List[EffectBoundF[A]]):
   /** Every effect's arguments, in order. */
-  def args: List[Type] = effects.flatMap(_.args)
+  def args: List[A] = effects.flatMap(_.args)
 
-  /** This row with `args`'s layout refilled from `flat`, as [[args]] produced it. */
-  def withArgs(flat: List[Type]): EffectRow =
-    val (_, out) = effects.foldLeft((flat, List.empty[EffectBound])) { case ((rest, acc), e) =>
-      val (mine, next) = rest.splitAt(e.args.size)
-      (next, EffectBound(e.sym, mine) :: acc)
-    }
-    EffectRow(out.reverse)
+  def map[B](f: A => B): EffectRowF[B] = EffectRowF(effects.map(e => EffectBoundF(e.sym, e.args.map(f))))
 
-  def map(f: Type => Type): EffectRow = EffectRow(effects.map(e => e.copy(args = e.args.map(f))))
-
-object EffectRow:
-  val empty: EffectRow = EffectRow(Nil)
+object EffectRowF:
+  given Traverse[EffectRowF] = Basis.traverse
+  val empty: EffectRow = EffectRowF(Nil)
 
 enum SymbolicTerm:
   case LitInt(value: BigInt)

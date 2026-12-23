@@ -2,7 +2,7 @@ package fixed.prover
 
 import fixed.CompilationUnit
 import fixed.ast.Trees
-import fixed.core.Type
+import fixed.core.{Type, TypeF}
 import fixed.typer.Members
 
 /** A prop at the top level as a premise of any goal (`spec/properties.md` Rule P7.2.c): true of all integers its
@@ -62,10 +62,10 @@ object Laws:
     */
   def declared(unit: CompilationUnit): List[(Trees.PropDecl, Law)] =
     val prelude = unit.symbols.prelude.values.toSet
-    def known(t: Type): Boolean = t match
-      case Type.TypeRef(id, _) => Members.boundsOf(unit.symbols, id).forall(known)
-      case Type.CapRef(id, as) => prelude(id) && as.forall(known)
-      case _                   => t.children.forall(known)
+    def known(t: Type): Boolean = !t.any {
+      case TypeF.TypeRefF(id, _)                   => !Members.boundsOf(unit.symbols, id).forall(known)
+      case TypeF.CapRefF(id, _, _) if !prelude(id) => true
+    }
     Props.declaredIn(unit.items).flatMap { p =>
       val binders = Trees.subtrees(p.body).collect { case f: Trees.ForallExpr => f.binders }.flatten
       val typed = binders.flatMap(unit.typeOf).forall(known)

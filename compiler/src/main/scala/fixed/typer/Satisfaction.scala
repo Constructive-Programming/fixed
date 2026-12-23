@@ -3,7 +3,7 @@ package fixed.typer
 import scala.collection.immutable.{BitSet, IntMap}
 
 import fixed.ast.Trees
-import fixed.core.{Denotation, Proto, SymKind, SymbolId, Type, render}
+import fixed.core.{Denotation, Proto, SymKind, SymbolId, Type, TypeF, render}
 import fixed.util.{DiagCode, Span}
 
 /** Does a type satisfy a capability? `docs/plans/phase-3.1-capability-closure.md` §3.3–§3.4.
@@ -46,8 +46,8 @@ object Satisfaction:
   /** Some capability in `bounds` reaches `cap` through its `extends` closure. */
   def boundsReach(s: TyperState, bounds: List[Type], cap: SymbolId): Boolean =
     Members.expandAliases(s.symbols, bounds).exists {
-      case Type.CapRef(c, _) => reaches(s, c, cap)
-      case _                 => false
+      case Type.CapRef(c, _, _) => reaches(s, c, cap)
+      case _                    => false
     }
 
   /** `t` satisfies `cap of args`: the state with the capability's arguments unified, if it does.
@@ -86,12 +86,12 @@ object Satisfaction:
         if numeric || clone then Some(s)
         else if declared(s, p, cap) then withDeclared(s, p, cap, args)
         else None
-      case Type.IsBound(bs)       => throughBounds(s, bs, cap, args)
-      case c @ Type.CapRef(_, _)  => throughBounds(s, List(c), cap, args)
-      case Type.TypeVar(id)       => unsolved(s, id, cap)
-      case Type.AppliedVar(id, _) => unsolved(s, id, cap)
-      case _: Type.ArrowType      => None
-      case _                      => Some(s)
+      case Type.IsBound(bs)         => throughBounds(s, bs, cap, args)
+      case c @ Type.CapRef(_, _, _) => throughBounds(s, List(c), cap, args)
+      case Type.TypeVar(id)         => unsolved(s, id, cap)
+      case Type.AppliedVar(id, _)   => unsolved(s, id, cap)
+      case _: Type.ArrowType        => None
+      case _                        => Some(s)
 
   /** Check that `value` satisfies every entry of `bound` (an `is ...` chain or a capability):
     * capabilities through [[holds]], primitives and named types by unification; refinement calls
@@ -100,7 +100,7 @@ object Satisfaction:
   def discharge(s: TyperState, value: Type, bound: Type, span: Span): TyperState =
     entries(s, bound).foldLeft(s) { (si, entry) =>
       entry match
-        case r @ Type.CapRef(c, args) =>
+        case r @ Type.CapRef(c, args, _) =>
           holds(si, value, c, args).fold(fail(si, value, entry, span))(Merges.discharge(_, value, r, span))
         case _: Type.RefinementType => si
         case named                  =>
@@ -123,7 +123,8 @@ object Satisfaction:
 
   private def adoptMatching(s: TyperState, value: Type, bound: Type, rowsOnly: Boolean): TyperState =
     entries(s, bound).foldLeft(s) {
-      case (si, Type.CapRef(c, args)) if !rowsOnly || (args.nonEmpty && Resources.rowParams(si.symbols, c).nonEmpty) =>
+      case (si, Type.CapRef(c, args, _))
+          if !rowsOnly || (args.nonEmpty && Resources.rowParams(si.symbols, c).nonEmpty) =>
         holds(si, value, c, args).getOrElse(si)
       case (si, _) => si
     }
@@ -131,9 +132,9 @@ object Satisfaction:
   /** [[discharge]] as a test, which reports nothing and keeps no binding. */
   def satisfies(s: TyperState, value: Type, bound: Type): Boolean =
     entries(s, bound).forall {
-      case Type.CapRef(c, args)   => holds(s, value, c, args).isDefined
-      case _: Type.RefinementType => true
-      case named                  => s.tryUnify(named, value).isDefined
+      case Type.CapRef(c, args, _) => holds(s, value, c, args).isDefined
+      case _: Type.RefinementType  => true
+      case named                   => s.tryUnify(named, value).isDefined
     }
 
   /** `T006`: type `t`, written at `span` as `D of args` (a data type, effect, capability or alias of
@@ -159,7 +160,7 @@ object Satisfaction:
     */
   private def rowArguments(s: TyperState, t: Type, span: Span): TyperState =
     t match
-      case Type.CapRef(head, args) =>
+      case Type.CapRef(head, args, _) =>
         val rows = Resources.rowParams(s.symbols, head)
         val r = s.symbols.render
         def entry(si: TyperState, a: Type, p: SymbolId, single: Boolean): TyperState = a match
@@ -194,8 +195,8 @@ object Satisfaction:
   /** `D of args`: a data type, effect or capability applied to its arguments. */
   private[typer] object Applied:
     def unapply(t: Type): Option[(SymbolId, List[Type])] = PartialFunction.condOpt(t) {
-      case Type.TypeRef(head, args) => (head, args)
-      case Type.CapRef(head, args)  => (head, args)
+      case Type.TypeRef(head, args)   => (head, args)
+      case Type.CapRef(head, args, _) => (head, args)
     }
 
   /** Why `count` arguments do not fit `head`'s `of` clause. A data type or effect takes its `of`
@@ -239,14 +240,15 @@ object Satisfaction:
   private def fail(s: TyperState, value: Type, entry: Type, span: Span): TyperState =
     val r = s.symbols.render
     val hint = entry match
-      case Type.CapRef(c, _) =>
+      case Type.CapRef(c, _, _) =>
         Members.notFunctor(s.symbols, s.unifier.zonk(value), c).orElse(noOrder(s, s.unifier.zonk(value), c))
       case _ => None
 
     /** Arguments not solved yet say nothing: `Ordering`, not `Ordering of ?2` (`Members.static`). */
     val shown = s.unifier.zonk(entry) match
-      case Type.CapRef(c, args) if args.forall { case _: Type.TypeVar => true; case _ => false } => Type.CapRef(c, Nil)
-      case other                                                                                 => other
+      case Type.CapRef(c, args, _) if args.forall { case _: Type.TypeVar => true; case _ => false } =>
+        Type.CapRef(c, Nil)
+      case other => other
     s.error(DiagCode.T010, span, s"${r(s.unifier.zonk(value))} does not satisfy ${r(shown)}", hint)
 
   /** Constructor resolution (spec §8.5, §8.5.1): `Cap.ctor(args)` against the expected type. The
@@ -274,10 +276,10 @@ object Satisfaction:
         case Some(Type.IsBound(bs))                                        =>
           val (s1, args) = Members.freshArgs(s, data)
           Members.expandAliases(s.symbols, bs).forall {
-            case Type.CapRef(c, cargs) => holds(s1, Type.TypeRef(data, args), c, cargs).isDefined
-            case _                     => true
+            case Type.CapRef(c, cargs, _) => holds(s1, Type.TypeRef(data, args), c, cargs).isDefined
+            case _                        => true
           }
-        case Some(Type.CapRef(c, cargs)) =>
+        case Some(Type.CapRef(c, cargs, _)) =>
           val (s1, args) = Members.freshArgs(s, data)
           holds(s1, Type.TypeRef(data, args), c, cargs).isDefined
         case _ => false
@@ -420,8 +422,8 @@ object Satisfaction:
   private def lowerTier(s: TyperState, data: SymbolId): Boolean =
     val Seq(strict, ord) = Seq("StrictPartialOrd", "Ord").map(s.symbols.prelude.get(_).fold(-1)(_.toInt))
     s.symbols.satisfactionsOf(Type.TypeRef(data, Nil)).exists {
-      case Type.CapRef(c, _) => s.members.closure(c).contains(strict) && !s.members.closure(c).contains(ord)
-      case _                 => false
+      case Type.CapRef(c, _, _) => s.members.closure(c).contains(strict) && !s.members.closure(c).contains(ord)
+      case _                    => false
     }
 
   /** Why `t` lacks the order `cap` (`StrictPartialOrd`, `PartialOrd` or `Ord`, `spec/stdlib.md` §4.8): a data type in it, itself, an
@@ -451,8 +453,8 @@ object Satisfaction:
     if args.isEmpty || Resources.rowParams(s.symbols, cap).isEmpty then Option.when(boundsReach(s, bs, cap))(s)
     else
       Members.expandAliases(s.symbols, bs).iterator.flatMap {
-        case Type.CapRef(c, as) => MemberTables.reached(s.symbols, c, Some(as), BitSet.empty)
-        case _                  => Nil
+        case Type.CapRef(c, as, _) => MemberTables.reached(s.symbols, c, Some(as), BitSet.empty)
+        case _                     => Nil
       }.collect { case (`cap`, Some(as)) => as }.flatMap(withArgs(s, _, args, Some(cap))).nextOption()
 
   /** The fixed entries of a row must all occur in the provided row. The open tail receives the set difference,
@@ -521,9 +523,8 @@ object Satisfaction:
     val (dataParams, recvArgs) = t match
       case Type.TypeRef(d, args) => (s.symbols.typeParamsOf(d).map(s.symbols(_).name).zip(args).toMap, args)
       case _                     => (Map.empty[String, Type], Nil)
-    def introduced(ty: Type): List[SymbolId] = ty match
-      case Type.TypeRef(id, as) if s.symbols(id).kind == SymKind.TypeParam => id :: as.flatMap(introduced)
-      case other                                                           => other.children.flatMap(introduced)
+    def introduced(ty: Type): List[SymbolId] =
+      ty.folded { case TypeF.TypeRefF(id, as) if s.symbols(id).kind == SymKind.TypeParam => id :: as.flatten }
 
     /** The arguments `c of args` gives `cap`, itself or through the `extends` clauses of
       * capabilities not in `seen`, if they are written. Where `c`'s arguments are not, they are
@@ -539,7 +540,7 @@ object Satisfaction:
           case Type.IsBound(bs) => Members.expandAliases(si.symbols, bs)
           case _                => Nil
         supers.iterator
-          .collect { case sup @ Type.CapRef(id, _) if reaches(si, id, cap) && !seen(id.toInt) => sup }
+          .collect { case sup @ Type.CapRef(id, _, _) if reaches(si, id, cap) && !seen(id.toInt) => sup }
           .flatMap { sup =>
             val (s1, at) = Members.instantiate(si, sup, sub)
             reaching(s1, sup.sym, at.children, seen + c.toInt)
@@ -555,7 +556,7 @@ object Satisfaction:
       val (s1, at) = Members.instantiate(s, clause, sub)
       reaching(s1, clause.sym, at.children, BitSet.empty).getOrElse((s, recvArgs))
     Members.expandAliases(s.symbols, s.symbols.satisfactionsOf(t)).iterator
-      .collect { case clause @ Type.CapRef(c, _) if reaches(s, c, cap) => from(clause) }
+      .collect { case clause @ Type.CapRef(c, _, _) if reaches(s, c, cap) => from(clause) }
 
   /** `c`'s `extends` closure contains `cap`. */
   private def reaches(s: TyperState, c: SymbolId, cap: SymbolId): Boolean = s.members.closure(c).contains(cap.toInt)

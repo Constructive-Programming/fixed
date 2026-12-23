@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.ast.{Tree, Trees}
 import fixed.backend.Atom.Var
-import fixed.core.{SymbolId, Type, render}
+import fixed.core.{SymbolId, Type, TypeF, render}
 import fixed.qtt.LinearEffects
 import fixed.typer.{ClauseInfo, Members}
 import fixed.util.DiagCode
@@ -68,10 +68,10 @@ private[backend] trait Handlers:
     }
 
   /** Whether `t` names no type parameter and no unsolved variable: its own instance, at every call. */
-  private def closedType(t: Type): Boolean = t match
-    case _: Type.TypeVar                                                           => false
-    case Type.TypeRef(sym, _) if symbols(sym).kind == fixed.core.SymKind.TypeParam => false
-    case other                                                                     => other.children.forall(closedType)
+  private def closedType(t: Type): Boolean = !t.any {
+    case _: TypeF.TypeVarF                                                           => true
+    case TypeF.TypeRefF(sym, _) if symbols(sym).kind == fixed.core.SymKind.TypeParam => true
+  }
 
   private def instanceTag(effect: SymbolId, args: List[Type]): Option[Long] =
     Option.when(args.nonEmpty && args.forall(closedType)) {

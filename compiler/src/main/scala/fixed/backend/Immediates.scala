@@ -2,7 +2,7 @@ package fixed.backend
 
 import scala.collection.mutable
 
-import fixed.core.{SymbolId, Type, render}
+import fixed.core.{SymbolId, Type, TypeF, render}
 import fixed.util.Span
 
 /** Which data types are immediates (`spec/compilation_model.md` Rule CM3.5, provisional): a type
@@ -77,7 +77,7 @@ private[backend] trait Immediates:
     v =>
       types.get(v).orElse(fipTypes.get(v)).map { t =>
         val product = (t, productFields(t)) match
-          case (Type.CapRef(c, _), Some((ctor, _))) if built.contains(v) =>
+          case (Type.CapRef(c, _, _), Some((ctor, _))) if built.contains(v) =>
             Some(s"the constructor `${symbols(c).name}.$ctor`")
           case _ => None
         val ctor = built.get(v).zip(dataOf(t)).flatMap { case (tag, (d, _)) =>
@@ -231,10 +231,7 @@ private[backend] trait Immediates:
     val variants = symbols.variantsOf(d).toList
     val own = symbols.typeParamsOf(d).toSet
     def mentions(t: Type, p: SymbolId => Boolean): Boolean =
-      t match
-        case Type.TypeRef(s, _) if p(s) => true
-        case Type.SelfType(_)           => p(d)
-        case _                          => t.children.exists(mentions(_, p))
+      t.any { case TypeF.TypeRefF(s, _) if p(s) => true; case TypeF.SelfTypeF(_) => p(d) }
     val fields = variants.map(v => symbols.fieldsOf(v.id).toList.zip(fieldTypes(d, args, v.id)))
 
     /** A field's rest width in bytes, or why it has none. */

@@ -43,7 +43,7 @@ private[prover] object Premises:
     val symbols = unit.symbols
     def closure(cap: SymbolId) = unit.typing.fold(List(cap))(_.members.closure(cap).toList.map(SymbolId(_)))
     def selfOf(data: SymbolId) = Members.declaredSelf(symbols, data)
-    def capsOf(t: Type) = symbols.satisfactionsOf(t).collect { case Type.CapRef(c, _) => c }.flatMap(closure)
+    def capsOf(t: Type) = symbols.satisfactionsOf(t).collect { case Type.CapRef(c, _, _) => c }.flatMap(closure)
     def capNamed(name: String) = symbols.scope.get(name).flatMap(symbols.capability)
     Props.homes(unit.items).flatMap { (owner, name, written) =>
       val props = written.filterNot(isLawRef)
@@ -61,7 +61,7 @@ private[prover] object Premises:
         case f: Trees.FnDecl =>
           val self = unit.typeOf(f).collect { case Type.ArrowType(_, Type.CapType(Some(r)), _) => r }
           val caps = self.toList.flatMap {
-            case Type.IsBound(bs) => bs.collect { case Type.CapRef(c, _) => c }.flatMap(closure)
+            case Type.IsBound(bs) => bs.collect { case Type.CapRef(c, _, _) => c }.flatMap(closure)
             case other            => capsOf(other)
           }
           Some(Home(name, props, self, caps, None))

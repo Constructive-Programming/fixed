@@ -399,7 +399,7 @@ private[backend] trait Fusion:
       case Kind.FoldLeft     => true
       case _ if stages       => false
       case _ if linear(data) => fields.filter(_.contains(self)) == List(List(self))
-      case _                 => fields.flatten.forall(t => t == self || !mentions(data, t))
+      case _                 => fields.flatten.forall(t => t == self || !t.refersTo(data))
 
   private def producer(xs: Var, data: SymbolId, view: View): Option[Producer] =
     view.defs.get(xs.name).collect { case Rhs.Call(g, as, false) => (g, as) }.flatMap { (g, as) =>

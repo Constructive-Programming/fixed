@@ -262,7 +262,7 @@ private[backend] trait Callees:
     val types = params.zip(own).map((p, self) =>
       p -> source.get(p).map(TypeOps.subst(_, frame.value)).filter(typeParamsIn(_).nonEmpty).getOrElse(self)
     )
-    val nests = (t: Type) => own.exists(q => t != q && TypeOps.mentions(t, q))
+    val nests = (t: Type) => own.exists(q => t != q && t.contains(q))
     (frame.value ++ types, types.exists((_, t) => nests(t)) || source.values.exists(nests))
 
   /** That no table among the hidden arguments `pairs` has a null entry ([[Tables.unbuilt]])

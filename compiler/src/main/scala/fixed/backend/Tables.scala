@@ -119,7 +119,7 @@ private[backend] trait Tables extends Satisfied:
     */
   protected def boundCaps(p: Type): List[SymbolId] =
     val caps =
-      (boundRefs(p).collect { case Type.CapRef(c, _) => c } ++
+      (boundRefs(p).collect { case Type.CapRef(c, _, _) => c } ++
         assumed.value.get(p)).distinct
     val tabled = caps.filter(Tables.members(symbols, _).nonEmpty)
     tabled.filterNot(c => tabled.exists(d => d != c && Tables.reached(symbols, d).contains(c)))
@@ -263,7 +263,7 @@ private[backend] trait Tables extends Satisfied:
             case Type.ArrowType(lhs, _, _) => Members.params(lhs)
             case _                         => Nil)
           val capArgs = symbols.satisfactionsOf(Type.TypeRef(data, args)).collectFirst {
-            case Type.CapRef(`cap`, as) if as.size == args.size => as
+            case Type.CapRef(`cap`, as, _) if as.size == args.size => as
           }.getOrElse(args)
           val outer = symbols.typeParamsOf(cap).zip(capArgs).toMap
           panickingEntry(name, params.map(_.substituted(outer)), ctype(t, Span.NoSpan), message)

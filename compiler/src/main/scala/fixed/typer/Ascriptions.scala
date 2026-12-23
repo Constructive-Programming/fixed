@@ -1,7 +1,7 @@
 package fixed.typer
 
 import fixed.ast.Trees
-import fixed.core.{Context, Proto, SymKind, Type}
+import fixed.core.{Context, Proto, SymKind, Type, TypeF}
 import fixed.util.DiagCode
 
 /** `e is T` (`spec/type_system.md` Rule 5.11): `e` is checked against `T`, and `e is T` has the type `T`. It is not a
@@ -28,10 +28,10 @@ private[typer] object Ascriptions:
           if capabilities(s1, ty) then bound(s1) else (Typer.typedExpr(s1, t.expr, Proto.ExpectedType(ty))._1, ty)
 
   /** Whether `t` holds a capability, a bound or an alias of capabilities anywhere in it. */
-  private def capabilities(s: TyperState, t: Type): Boolean = t match
-    case _: (Type.IsBound | Type.CapRef | Type.CapType)                 => true
-    case Type.TypeRef(id, _) if s.symbols(id).kind == SymKind.TypeAlias => capabilities(s, s.symbols(id).info)
-    case _                                                              => t.children.exists(capabilities(s, _))
+  private def capabilities(s: TyperState, t: Type): Boolean = t.any {
+    case _: (TypeF.IsBoundF[?] | TypeF.CapRefF[?] | TypeF.CapTypeF[?])    => true
+    case TypeF.TypeRefF(id, _) if s.symbols(id).kind == SymKind.TypeAlias => capabilities(s, s.symbols(id).info)
+  }
 
   /** `e` typed on its own where `T` is in error, so that its own errors are reported. */
   private def alone(s: TyperState, t: Trees.Ascribed)(using Context): (TyperState, Type) =

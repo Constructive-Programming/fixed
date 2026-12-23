@@ -33,7 +33,7 @@ private[typer] object Unsolved:
 
     /** What variable `id` must satisfy: each of its bounds, and `Numeric` for one that must be a number. */
     def needs(id: Int): List[String] =
-      s.unifier.boundsOf(id).map { case Type.CapRef(c, _) => s.symbols(c).name; case b => s.symbols.render(b) } ++
+      s.unifier.boundsOf(id).map { case Type.CapRef(c, _, _) => s.symbols(c).name; case b => s.symbols.render(b) } ++
         Option.when(s.unifier.numericVars.contains(id))("Numeric")
     val (bounded, free) = first.filterNot((id, _) => listed(id)).partition((id, _) => needs(id).nonEmpty)
     val erased = free.keys.foldLeft(s.unifier)((u, id) => u.copy(bindings = u.bindings.updated(id, Type.UnitType)))

@@ -115,7 +115,7 @@ object MemberTables:
     val params = at(symbols, cap, written)
     val ancestors = seen.incl(cap.toInt)
     here(cap, written) ++ supers(symbols, cap).flatMap {
-      case r @ Type.CapRef(sup, args) if !ancestors.contains(sup.toInt) =>
+      case r @ Type.CapRef(sup, args, _) if !ancestors.contains(sup.toInt) =>
         through(r, walk(symbols, sup, Some(args.map(_.substituted(params))), ancestors)(here)(through))
       case _ => Nil
     }

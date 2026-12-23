@@ -43,7 +43,7 @@ object OwnSizes:
     */
   private def restated(s: TyperState, data: SymbolId): Boolean =
     val names = Set("at", "get", "size", "set", "tabulate", "width", "height")
-    s.symbols.satisfactionsOf(Type.TypeRef(data, Nil)).collect { case Type.CapRef(c, _) => c }
+    s.symbols.satisfactionsOf(Type.TypeRef(data, Nil)).collect { case Type.CapRef(c, _, _) => c }
       .flatMap(s.members.closure(_)).distinct.map(SymbolId(_))
       .filterNot(c => s.symbols(c).owner == SymbolId.Prelude)
       .exists(s.symbols.membersOf(_).exists(m => names(m.name)))

@@ -72,8 +72,7 @@ on a busy machine, the second of two rounds; the fold leaves out effect argument
 | fold to an `Int` (`Schemes.cata`, algebra in place) | 18 ns, 16 B | 39 ns, 51 B |
 
 The scheme costs about twice the recursion here, not the parity its documentation measures on a binary
-tree: most cases of `Type` hold a `List`, and the algebra is handed a list of results. The walks over
-`Type` stay written by hand.
+tree: most cases of `Type` hold a `List`, and the algebra is handed a list of results.
 
 The prover's `Term` and `Formula` hold each other, which one pattern functor does not describe but
 `plate[Term | Formula]` does. The walks that visit every part now read it. On 40,000 random formulas
@@ -90,3 +89,23 @@ The last three are slower alone and do not show in a compilation: a profile of r
 `examples/` and `bench/` (about 4,100 samples) finds each in at most 2 samples, before and after. A
 first `names` that joined a set at each node took 1.7% of the samples against 0.6%, so it was
 rewritten to the form above.
+
+## 2026-12-24: `Type` through `eo-schemes`
+
+The owner chose the schemes for `Type` all the same, for less code and for fusion. `children`,
+`mapChildren` and the folds now read a derived layer (`TypeF`). The checks of the 38 programs of
+`examples/` and `bench/`, repeated in one JVM for 40 seconds, both compilers side by side on a busy
+machine:
+
+| Round | Best pass, before | after | Median pass, before | after |
+|---|---|---|---|---|
+| 1 | 4,871 ms | 5,058 ms (+4%) | 5,708 ms | 5,998 ms (+5%) |
+| 2 | 4,612 ms | 4,807 ms (+4%) | 4,845 ms | 5,189 ms (+7%) |
+
+The first pass, what one run of the compiler sees most of, took 14,605 and 13,867 ms before, 14,652
+and 14,665 ms after. The main sources are 26 lines shorter, `TypeF` included.
+
+The first version threaded the state of `Members.instantiate` with `mapAccumulate` of cats, which runs a
+`State` for each part: 5% of the samples of a profile, most of the difference. `mapAccumChildren` now
+threads it through a list and refills the layer. `Schemes.cata` and `Schemes.hylo` cost the same here, so
+one helper on `hylo` serves both. The code generated for 816 programs is the same to the byte.
