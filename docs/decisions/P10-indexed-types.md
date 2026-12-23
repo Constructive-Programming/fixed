@@ -1,8 +1,8 @@
-# P10 — Types indexed by values: shapes first
+# P10 — Types indexed by values: shapes, then selection by an index
 
-**Status:** Proposed, 2026-12-23. Nothing here is built. §12 lists what the owner decides.
-**Decided by the owner (2026-12-23):** Fixed takes this direction, since a prop is already a statement in the code with a status; shapes come before integers that carry their range.
-**Affects (when adopted):** `spec/type_system.md` (§4.1, §5.9, Rules 6.3.1, 6.3.3, 7.3.a to 7.3.c, OQ-T3), `spec/properties.md` (Rules P3.2, P7.2), `spec/effects.md` (Rule E3.6.e), `spec/quantities.md` (Rule Q5.3), `spec/compilation_model.md` (Rules CM4.4, CM5.1, CM6.5), `spec/syntax_grammar.ebnf` (§10). It closes OQ-P7.5 of `docs/decisions/P7-stratified-verification.md`.
+**Status:** Proposed, 2026-12-23. Nothing here is built. §13 lists what the owner decides.
+**Decided by the owner (2026-12-23):** Fixed takes this direction, since a prop is already a statement in the code with a status; shapes come before integers that carry their range; computed types are part of this document, as a step of representation selection (§9).
+**Affects (when adopted):** `spec/type_system.md` (§4.1, §5.9, §6.5, Rules 6.3.1, 6.3.3, 7.3.a to 7.3.c, OQ-T3), `spec/properties.md` (Rules P3.2, P7.2), `spec/effects.md` (Rule E3.6.e), `spec/quantities.md` (Rule Q5.3), `spec/compilation_model.md` (Rules CM4.4, CM5.1, CM6.5, CM8.1, CM8.4), `spec/syntax_grammar.ebnf` (§10). It closes OQ-P7.5 of `docs/decisions/P7-stratified-verification.md`.
 
 ## Summary
 
@@ -11,7 +11,8 @@ A data type may already have a value parameter: `data Vec of (A, n: u64)`. This 
 - A signature binds an index by naming it. `dot(a: Vec of (f64, n), b: Vec of (f64, n))` says that both have one size.
 - Two types with different index terms are equal where the prover shows the terms equal. The conditions of the program and the props in scope take part. The typer evaluates nothing.
 - `Vec of (f64, _)` is a `Vec` of some size, for a size known only when the program runs.
-- An index is erased. It selects no representation, no satisfaction and no clone.
+- An index is erased. No value stores it.
+- A capability may have an index too: `is Row(s)`. There the index decides which types are right, and the score of representation selection decides which of those is fastest. This is what other languages call a computed type.
 
 Refinements stay. An index says what a value's shape **is**; a refinement says how a value **relates** to it: `i: u64 is below(n)`.
 
@@ -56,9 +57,18 @@ Each line was tried on `8ba8d04c`, with `data Vec of (A, n: u64)`, one field `ce
 
 So the declaration and the comparison of two literals exist, and nothing between them.
 
+Types that follow a value were tried as well, for §9:
+
+| Program | Result | Verdict |
+|---|---|---|
+| a format built from data types, `AnInt.AnInt("n = ", End.End).render(Arg.Arg(3, Nil.Nil))`, with `AnInt satisfies Format of (Arg of (u64, B))` | prints `n = 3`; a `String` for the 3 is `T002` | works: a type is checked against a computed one, where the index is itself a type |
+| a recursive function that matches on a `Schema` made from the input, and nests one `Next` per column around a value of type `A is Row` | runs; the length of the input decides the type | works: the witness is a hidden parameter |
+| `u64 satisfies Cell(Col.IntCol)`, for `cap Cell(c: Col)` | `T005`, "refinement argument must be a literal or a parameter" | **not built**: a value as the index of a capability |
+| a call of `fn cell(c: C is Cell of (C, A), a: A)`, a bound that names its own variable | the compiler ends with a `StackOverflowError` | **defect** |
+
 ## 3. Index parameters and index terms
 
-An **index parameter** is a value parameter in the `of` clause of a `data` or a `cap`. The first stages admit the integer types only; `bool` and an enumeration of constants may follow.
+An **index parameter** is a value parameter in the `of` clause of a `data` or a `cap`. The first stages admit the integer types only; stage 5 adds data types, for §9.
 
 An **index term** is what stands for one:
 
@@ -67,6 +77,7 @@ An **index term** is what stands for one:
 | a literal; an index name; an integer parameter of the signature; in a body, an integer `let` | 1 |
 | `+`, `-`, `*` over index terms | 2 |
 | the index of a value, `v.n`; a field of a value, `p.width`; `xs.size()` | 2 |
+| a constructor applied to index terms, `Schema.Then(Col.IntCol, rest)`, for a parameter of a data type | 5 |
 
 Values never change, so each of these stands for one number wherever it is written. No call of a program's own function is an index term, so nothing is evaluated and Rule 7.4.h (termination) is not touched.
 
@@ -88,7 +99,7 @@ Case 3 is Rule 4.1 for values: `n` is introduced as `A` is. A name that a later 
 
 **A misspelt name** would silently be a new index: `heigth` accepts every height. So an index name that a signature uses once is a warning, silenced by `_` or a name that starts with `_`. A type variable has no such warning; an index is worth one, since a name used once relates nothing.
 
-**In the body** an index name may stand in types, refinements and props. It is erased (quantity 0). Reading it as a number, `fn len(v: Vec of (A, n)) -> u64 = n`, is `E070` at first (`spec/quantities.md` §6; the code is specified and not built): the program has `v.cells.size()`. Rule CM4.4 already describes a hidden argument for this; it is built when a program needs it (§9).
+**In the body** an index name may stand in types, refinements and props. It is erased (quantity 0). Reading it as a number, `fn len(v: Vec of (A, n)) -> u64 = n`, is `E070` at first (`spec/quantities.md` §6; the code is specified and not built): the program has `v.cells.size()`. Rule CM4.4 already describes a hidden argument for this; it is built when a program needs it (§10).
 
 ## 5. When two indexed types are equal
 
@@ -122,7 +133,9 @@ if a.cells.size() == b.cells.size(): dot(a, b) else: 0.0
 
 The invariant `full` ties each size to its index, so the condition proves the equation. The language needs no cast and no proof object for this.
 
-**The prover never changes what a program means.** Inference, the choice of a satisfaction, the choice of a representation and overloads see only step 1. The verdict of an equation only accepts or refuses the program. A budget that runs out can give an error, never a different program.
+**The prover never changes what a program means.** Inference, overloads, the choice of a satisfaction and the index step of selection (§9) see only step 1. The verdict of an equation accepts or refuses the program. A budget that runs out can give an error, never a program with another result.
+
+The prover does take part in the choice of a representation already: Rule 6.5.3 keeps out a candidate that a refinement constrains unless its props are `proved` or `assumed`. That is a choice among candidates that are all correct, so a verdict there changes speed and memory, not results. An equation between indexes is no such filter. One that is open is an error, and never removes a candidate.
 
 **Solving an index from a sum.** `fn tail(v: Vec of (A, n + 1)) -> Vec of (A, n)` binds `n` nowhere by itself. A name that occurs with the coefficient 1 or −1 is solved from the sum (`n` is the argument's index less 1), and its range is an obligation (§3), so `tail` of an empty `Vec` is refused. Any other form is an error that asks for an argument that names the index.
 
@@ -158,45 +171,133 @@ Leaving the index out cannot mean this: `Bounded of N` already means the default
 ## 8. Capabilities
 
 - **`Self` keeps its index.** For `Vec of (A, n) satisfies Functor`, `map` returns `Self of B`, a `Vec of (B, n)`. That a map keeps the size is then checked once, at the satisfaction. A type whose `filter` must return `Self` cannot satisfy `Filtering` with an index, which is right: a filter does not keep the size.
-- **No satisfaction for one index.** `Vec of (f64, 3) satisfies Show` cannot be written today and stays out. Choosing it would need the prover.
+- **No satisfaction for one index of a data type.** `Vec of (f64, 3) satisfies Show` cannot be written today and stays out: whether it applies to a `Vec of (f64, n)` would need the prover. The index of a capability is another matter (§9).
 - **`Array` and `List` get no index.** `size()` is an index term, and `Vec` above adds the index where a program wants it. An indexed `Array` would put a size into every signature of the library.
 
-## 9. Running code and packages
+## 9. Selection by an index
 
-- **Erased.** No value stores an index, and it is no part of a symbol's name or of a clone's key. `Volume` keeps its fields `width`, `height` and `depth`, since its loops read them; the invariants `Self.width == w` tie them to the type.
+A **computed type** is a type that follows from a value: the type of a row from its schema, the type of the arguments from a format. Fixed already has a process that finds a type nobody wrote: representation selection (`spec/type_system.md` §6.5). It takes a bound, forms the pool of satisfactions, drops those that are not viable and scores the rest. An index adds one step before the score:
+
+> The index decides which types are right. The score decides which of them is fastest.
+
+```fixed
+cap Row(s: Schema):
+    Self.fn blank -> Self
+    fn line -> String
+
+data Next of (col: Col, rest: Schema, A is Column(col), R is Row(rest)):
+    Next(head: A, tail: R)
+
+Done satisfies Row(Schema.End): …
+Next satisfies Row(Schema.Then(col, rest)): …
+```
+
+### 9.1 One relation, three uses
+
+`T satisfies Row(s)` is one relation. What is known decides how it is used, as the binding times of Rule 5.1.1 do:
+
+| Known | The compiler | Where |
+|---|---|---|
+| `T` | checks that it satisfies the bound at `s` | an argument, `T010` otherwise |
+| `s`, when compiling | selects `T` | a choice point, `Row.blank() is Row(schema)` |
+| `s`, only at run time | passes the witness of `T` | a type parameter; each branch of a `match` on `s` calls on with its own type |
+
+### 9.2 The index step
+
+- **Patterns.** The index of a `satisfies` is a pattern: constructors, literals and names, each name once. The names are the value parameters of the data type, as `col` and `rest` above.
+- **Matching only.** A satisfaction stays in the pool where its pattern matches the index term. The step reads constructors and nothing else: no score, no prover, no function of the program. So it gives the same answer everywhere, and never "not decided in the budget".
+- **It runs in the typer,** as soon as the index is solved. The score stays where it is, after the prover or at link. The result of the score never reaches the typer.
+- **Parts.** The bounds of the chosen type's parameters are choice points of their own, `A is Column(col)` and `R is Row(rest)`, with the terms the match gives.
+- **Termination.** The index of such a bound must be a part of the pattern of the satisfaction, as in structural recursion (Rule 7.4.h). An index term is finite, so the step ends.
+- **An unknown index.** Where the term has a name at the place of a constructor, no type is chosen. The value is used through the members of `Row`, as every anonymous result is (Rule 5.1.2).
+- **No match** for a known index is `E060`, at the place of the choice point, with the index and the patterns.
+
+### 9.3 What the index makes known
+
+The type that is chosen stays opaque: a program may use only the members of the bound, so a later choice by the score breaks nothing. What the typer does learn are the **arguments of the capability**:
+
+```fixed
+cap Format(f: Fmt) of Args:
+    fn render(a: Args) -> String
+
+End satisfies Format(Fmt.End) of Nil: …
+AnInt satisfies Format(Fmt.AnInt(rest)) of (Arg of (u64, B)): …
+```
+
+At a known format `Args` is known, so `render` takes a `u64` where the format says so.
+
+For this, the index must determine the arguments: where the patterns of two satisfactions overlap, their arguments are the same. The compiler compares them where the satisfactions are declared. Two types may then serve one index, as a row stored cell by cell and one that is packed; they differ in speed only, and the score chooses by use. In a language with computed types the function gives one type. Here it gives a bound, and the layout stays free.
+
+**Who may add a satisfaction.** Only the package that declares the indexed capability, as Rule 8.4.e does for a `singular cap` with the package of the data type. The arguments that an index gives can then not change with what a program imports.
+
+### 9.4 A schema known only at run time
+
+Generic code receives the witness of its type as a hidden parameter, and builds the witness of `Next of (…, A)` on its own stack (Rule CM4.2). So a function that takes a schema apart can go on with a type that grows with each step, today without an index:
+
+```fixed
+fn build(s: Schema, i: u64, row: A is Row) -> String =
+    match s:
+        Schema.End => row.line()
+        Schema.Then(Col.IntCol, rest) => build(rest, i, Next.Next(i, row))
+        Schema.Then(Col.TextCol, rest) => build(rest, i, Next.Next("t", row))
+```
+
+With the index in the bound, each branch must know that `s` is its pattern. A `match` gives that equation to the types of the branch, by substitution and without the prover.
+
+**What stays out** is a result whose type depends on data of the run, `fn read(s: Schema) -> is Row(s)` for an `s` from a file. The type would have to travel with the value, and Rule 5.1.1 says that nothing is bound per value. The program passes what it does with the row instead, as `build` shows.
+
+### 9.5 What it costs
+
+| Part | Cost |
+|---|---|
+| data values as index terms, patterns in `satisfies` | medium; §3 to §5 give the terms and the solving |
+| a step of selection in the typer, apart from the score | medium, and the main risk: selection is one pass after the typer now |
+| the overlap check, the package rule, termination | small |
+| code size | one instance for each known schema at most, under the clone budget of Rule CM5.3 |
+| a format written as a string, `"%d %s"` | large: it needs an evaluator in the compiler. Out; a format is built from constructors |
+
+## 10. Running code and packages
+
+- **Erased.** No value stores an index, and the index of a data type is no part of a symbol's name or of a clone's key. The index of a capability is part of the bound of its choice point, and so of the entry in the lock file (Rule CM8.5). `Volume` keeps its fields `width`, `height` and `depth`, since its loops read them; the invariants `Self.width == w` tie them to the type.
 - **Specialisation** for a known index (`Matrix of (4, 3)` with its loops unrolled) needs the index in the clone key. Rule CM5.1 lists a known value parameter already. It waits until a measurement shows a gain.
 - **Packages.** Indexes stand in types, so an interface that carries types carries them. A refinement is not in an interface yet, which is why it is `E107` on a `pub fn`. The equations of a call are goals of the caller's package. Its interface must therefore bring the invariants of the types it names.
 - **The facts lane** (Rule P7.8.a). A program compiles only with every equation proved, so a check may go on the strength of an index. An equation that rests on an `assumed` prop is recorded so.
 
-## 10. Order of work
+## 11. Order of work
 
 | Stage | Contents | Test |
 |---|---|---|
-| 0 | the defects of §2: an unknown lower-case type name is an error; a constructor takes the index from the expected type; an invariant may name an index, and is an error where it stays open at a constructor | `make`, `wrong`: a `Vec of (f64, 3)` built from three cells is accepted, from four refused |
+| 0 | the defects of §2: an unknown lower-case type name is an error; a constructor takes the index from the expected type; an invariant may name an index, and is an error where it stays open at a constructor; a bound that names its own variable does not crash the compiler | `make`, `wrong`: a `Vec of (f64, 3)` built from three cells is accepted, from four refused |
 | 1 | §4 and §5 with the terms of stage 1; the invariants of an indexed type as premises | `dot`, `keep(3, v)` and `third` compile, the last without a check; `keep(5, v)` and a `dot` of 3 and 4 are refused |
 | 2 | sums, products, measures and `v.n` as terms, for refinements too; `E113` | `flat`, `turn`, `tail`; `below(xs.size())` |
 | 3 | `_` | `readVolume`; `walnut_fdk` with `Volume of (w, h, d)` and one refinement instead of twelve, no check and no 1 % more instructions than now |
 | 4 | indexes and invariants in the interface of a package | a `pub fn` over `Volume of (w, h, d)` used from another package |
+| 5 | §9 for an index known when compiling: data values as index terms, patterns, the index step in the typer | `Format`: the wrong argument is refused at a known format; `Row`: a constant schema with two layouts, the score chooses; an unknown index stays opaque |
+| 6 | the equation of a `match` branch for its types | `build` with `row: A is Row(done)`, for a schema from the input |
+
+Stage 5 needs stage 1 only, so it may come before 2, 3 or 4.
 
 After each stage the statuses in `props.lock` of the examples and benchmarks are compared with those before, as in P9. The compile time of `walnut_fdk` (4.2 s with the lock) is measured, since equations are new goals.
 
 Stage 0 is worth doing even if the rest is refused.
 
-**Later, each with a document of its own or a program that needs it:** integers that carry their range (OQ-T3, below); reading an index as a number; specialisation; `proof` terms and induction (P7, stage 3).
+**Later, each with a document of its own or a program that needs it:** integers that carry their range (OQ-T3, below); reading an index as a number; specialisation; a pure function of the program as an index term that is never evaluated, `Vec of (A, count(p, xs))`, of which only props say anything; formats written as strings; `proof` terms and induction (P7, stage 3).
 
-**Integers that carry their range** use the same two parts: an index term may be a sum or a product, and an equation is a goal. `a * b` would have the range its operands give. They differ in one point, which is why they come second: a range changes how a number is stored, and §5 forbids the prover to decide that.
+**Integers that carry their range** use the same two parts: an index term may be a sum or a product, and an equation is a goal. `a * b` would have the range its operands give. They differ in one point, which is why they come later: a range changes how a number is stored. The width must follow from the terms of the range, as the index step follows from constructors, and not from a verdict of the prover.
 
-## 11. Alternatives
+## 12. Alternatives
 
 - **Refinements only.** Extend `is sized(w, h, d)` to fields, type arguments and packages. It needs most of the same work and leaves a program to name every relation between two shapes. Rejected for shapes; kept for relations.
-- **Dependent types in full** (Idris, Lean). Any function may stand in a type, and two types are equal where they compute to the same. That puts an evaluator into the typer, and makes the body of a function part of its interface. P7 rejected it, and this document does not take it up. An index term is not a program.
+- **Dependent types in full** (Idris, Lean). Any function may stand in a type, and two types are equal where they compute to the same. That puts an evaluator into the typer, and makes the body of a function part of its interface. P7 rejected it, and this document does not take it up. An index term is not a program. Of what it would add, types that follow from data are in §9, without the evaluator.
+- **Type families** (Haskell). A function from types to types, matched by patterns, closed or open. The index step is close to a closed family. A family gives one type, and the index step gives the types that are right and leaves the choice of one to selection.
 - **Constant generics** (Rust, C++). The index is a constant, and each value of it is a copy of the code. Sizes read at run time are out, and they are the common case in imaging.
 - **Indexes of singleton types** (DML, ATS). The nearest to this design, also with a solver of linear arithmetic. There an integer of the program has a type `int(n)` of its own. Here a parameter or a `let` is an index term directly, since values do not change.
 - **An index for `Array` itself.** See §8.
 
-## 12. Questions for the owner
+## 13. Questions for the owner
 
 - **OQ-P10.1 — How a signature binds an index.** Recommended: by its first use, as a type variable, with the warning of §4. Otherwise explicitly, `a: Vec of (f64, n: u64)`, which the grammar already reads, and which finds a misspelt name without a warning but is longer in every signature.
 - **OQ-P10.2 — `_` for "some size".** Recommended as in §7. Otherwise a word such as `some`.
 - **OQ-P10.3 — An index from an invariant.** Whether `Vec.Vec(c)` without an expected type is a `Vec of (A, c.size())`, because `full` says so. Recommended: not in the first stages.
 - **OQ-P10.4 — Recursive types.** `data Chain of (A, n: u64)` with `Nil` and `Cons` needs `n == 0` in one variant and `n == rest.n + 1` in the other. An invariant with a `match` can say it, and a `match` in the program would then give the premise. This would do the work of the constraints per variant of §7.6 of `spec/type_system.md`. To be tried in stage 2, not promised.
+- **OQ-P10.5 — Who adds a satisfaction of an indexed capability.** Recommended: its own package only (§9.3). A looser rule would let another package add a type for an index with the same arguments, which only selection sees, and would need the overlap check at link.
