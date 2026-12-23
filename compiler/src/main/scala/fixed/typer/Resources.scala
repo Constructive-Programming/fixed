@@ -4,6 +4,7 @@ import scala.annotation.tailrec
 import scala.collection.immutable.BitSet
 import scala.collection.mutable
 
+import fixed.ast.{Tree, Trees}
 import fixed.core.{EffectBound, SymKind, SymbolId, SymbolTable, Type}
 
 /** The compiler-recognized resource declarations of the prelude (`docs/plans/resource-ownership.md`):
@@ -14,6 +15,14 @@ object Resources:
   def affineCap(symbols: SymbolTable): Option[SymbolId] = symbols.prelude.get("AffineResource")
   def resourceCap(symbols: SymbolTable): Option[SymbolId] = symbols.prelude.get("Resource")
   def cleanupEffect(symbols: SymbolTable): Option[SymbolId] = symbols.prelude.get("Cleanup")
+
+  /** The `singular` capabilities of the prelude and of `items`, a program's: by symbol, since a program's capability
+    * may take the name of a prelude's (Rule 4.3.a).
+    */
+  def singular(symbols: SymbolTable, items: List[Tree]): Set[SymbolId] =
+    def in(scope: Map[String, SymbolId], from: List[Tree]) =
+      from.collect { case c: Trees.CapDecl if c.isSingular => scope.get(c.name) }.flatten
+    (in(symbols.prelude, Stdlib.prelude) ++ in(symbols.scope, items)).toSet
 
   /** Whether `e` is a `Cleanup of T` row entry. */
   def isCleanup(symbols: SymbolTable, e: EffectBound): Boolean = cleanupEffect(symbols).contains(e.sym)

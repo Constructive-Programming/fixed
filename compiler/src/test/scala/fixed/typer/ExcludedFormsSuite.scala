@@ -161,6 +161,16 @@ class ExcludedFormsSuite extends munit.FunSuite:
       "    let _a = takes(g)\n    f(\"s\") + need(g(\"t\"))\n"
     assertEquals(diags(free).map(_._1), List(DiagCode.T002, DiagCode.T002))
 
+  test("Rule 8.4.c: a second unnamed satisfaction of a pair in one program is E066, another instantiation is not"):
+    val tagged = "data D:\n    D\ncap Tagged of A:\n    fn tag(a: A) -> A\n"
+    val body = (a: String) => s"D satisfies Tagged of $a:\n    fn tag(a: $a) = a\n"
+    val code = tagged + body("u8") + body("u8")
+    assertEquals(
+      diags(code),
+      List((DiagCode.E066, code.lastIndexOf("D satisfies"), "D already satisfies Tagged; add `as X`"))
+    )
+    assertEquals(diags(tagged + body("u8") + body("u16")), Nil)
+
   test("Rule 8.4.c: an unnamed satisfaction of a pair that is built in or declared by the prelude is E066"):
     val code = "u64 satisfies Clone:\n    fn clone = self + 1\nString satisfies Show:\n    fn show = \"s\"\n" +
       "bool satisfies Boolean\ndata Maybe: Nn\nMaybe satisfies Clone\ni64 satisfies Eq:\n    fn eq(other: i64) = true\n" +

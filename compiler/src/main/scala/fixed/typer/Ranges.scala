@@ -212,7 +212,8 @@ object Ranges:
       val typed = si.typeOf(t).collect { case Type.PrimType(n) => n }.flatMap(bounded)
       (typed, result) match
         case (Some(vt), Right(v)) if !vt.contains(v) =>
-          si.error(DiagCode.T025, t.span, s"constant arithmetic does not fit ${vt.spelling}: the result is $v")
+          val what = if quotient(t).isDefined then "quotient" else "result"
+          si.error(DiagCode.T025, t.span, s"constant arithmetic does not fit ${vt.spelling}: the $what is $v")
         case (Some(_), Left(why)) => si.error(DiagCode.T025, t.span, s"constant arithmetic: $why")
         case _                    => si
     }
@@ -703,6 +704,11 @@ object Ranges:
         yield v
       case _ => Left("not a constant")
 
+  /** The division whose quotient decides whether constant remainder `t` overflows: `MIN % -1` does (Rule E3.6.b). */
+  private def quotient(t: Tree): Option[Tree] = t match
+    case Trees.BinOp(Trees.BinOperator.Mod, a, b, at) => Some(Trees.BinOp(Trees.BinOperator.Div, a, b, at))
+    case _                                            => None
+
   /** A constant operation: no effect, no check; its value is checked against its type at the end. */
   private def folded(s: TyperState, t: Tree, unsolved: Boolean)(using Context): TyperState =
     val operands = t match
@@ -715,7 +721,7 @@ object Ranges:
       case _                                    => false
     val typed = if unsolved then deferred(recorded, t, false) else recorded
     if negatedLiteral || operands.exists(value(s, _).isLeft) then typed
-    else typed.copy(folded = (t, value(s, t)) :: typed.folded)
+    else typed.copy(folded = (t, value(s, quotient(t).getOrElse(t))) :: typed.folded)
 
   /** Rule E3.6.d, item 2: whether the range goals of `t` at type `vt` are proved, the one of
     * `Overflow` and the one of `DivideByZero`, and the entry of each goal not proved, by effect

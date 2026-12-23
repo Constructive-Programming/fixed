@@ -47,7 +47,8 @@ object Declarations:
       case _                => s
 
   /** `E066` (Rule 8.4.c) for each of the program's satisfactions of a pair that already has one, built in
-    * ([[provided]]) or declared by the prelude: it must be named, and named satisfactions are not built.
+    * ([[provided]]), declared by the prelude or, without a name too, by the program before it (a singular capability's
+    * is [[singular]]'s to report): it must be named, and named satisfactions are not built.
     * Returns the other items, which [[check]] then checks.
     */
   def restated(s: TyperState, items: List[Tree], prelude: List[Trees.SatisfiesDecl]): (TyperState, List[Tree]) =
@@ -55,8 +56,13 @@ object Declarations:
       case r: Trees.CapRef => r.name
       case _               => ""
     def preludes(n: String) = s.symbols.prelude.get(n).exists(s.symbols.scope.get(n).contains)
+    val singulars = Resources.singular(s.symbols, items)
+    val twice = items.collect { case d: Trees.SatisfiesDecl => d }
+      .groupBy(d => instance(s, d).filterNot((c, _) => singulars(c)).map(d.typeName -> _))
+      .collect { case (Some(_), same) => same.sortBy(_.span.start).drop(1) }.flatten.toSet
     val (again, others) = items.partition {
-      case d: Trees.SatisfiesDecl =>
+      case d: Trees.SatisfiesDecl if twice(d) => true
+      case d: Trees.SatisfiesDecl             =>
         val (t, c) = (d.typeName, capName(d))
         val primitive = Satisfaction.primitives(t)
         preludes(c) && (primitive || preludes(t)) &&
@@ -79,8 +85,7 @@ object Declarations:
     */
   def singular(s: TyperState, items: List[Tree]): TyperState =
     val symbols = s.symbols
-    val names = (Stdlib.prelude ++ items).collect { case c: Trees.CapDecl if c.isSingular => c.name }.toSet
-    def isSingular(c: SymbolId) = names(symbols(c).name)
+    val isSingular = Resources.singular(symbols, items)
     val own = items.collect { case d: Trees.DataDecl => d.name }.toSet
     def error(d: Trees.SatisfiesDecl, text: String) = Diagnostic(Severity.Error, DiagCode.E066, d.span, text)
 

@@ -138,6 +138,8 @@ class ArithmeticSuite extends munit.FunSuite, TyperTestSupport:
     )
     assertEquals(diags("fn d() -> i8 = -128 - 0\nfn e() -> u64 = 18446744073709551614 + 1\n"), Nil)
     assertEquals(diags("fn f() -> i8 = -127 - 2\n").map(_._1), List(DiagCode.T025))
+    assertEquals(diags("fn g() -> i8 = (-127 - 1) % -1\n").map(_._1), List(DiagCode.T025), "the quotient is 128")
+    assertEquals(diags("fn g() -> i8 = -127 % -1\nfn h() -> u8 = 200 % 7\n"), Nil)
 
   test("Rule E3.6.d: the range goals at the edges of signed and unsigned types"):
     assertEquals(checks("fn f(x: u8) -> u8 with Overflow = x + 1\n", "x + 1"), (true, false))

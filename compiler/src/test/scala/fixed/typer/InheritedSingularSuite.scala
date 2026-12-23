@@ -49,6 +49,10 @@ class InheritedSingularSuite extends munit.FunSuite, TyperTestSupport:
     assertEquals(errors(code), List(DiagCode.E066))
     assertEquals(errors("cap Drop extends AffineResource\nString satisfies Drop\n"), List(DiagCode.E066))
 
+  test("Rule 4.3.a: a program's capability that hides a singular one is not singular"):
+    val own = "cap Resource:\n    fn weight -> u64\nu64 satisfies Resource:\n    fn weight -> u64 = 3\n"
+    assertEquals(errors(own), Nil)
+
   test("an affine-only child and a mandatory one share AffineResource coherently"):
     val code = fx + "cap Drop extends AffineResource\ncap Closeable extends Resource of Log\n" + data +
       "H satisfies Drop\nH satisfies Closeable:\n    fn release = Log.log(\"x\")\n"

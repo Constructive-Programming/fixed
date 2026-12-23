@@ -239,10 +239,10 @@ private[packages] object PackageOwnership:
   /** Run `body` (the dependent package's phases) with the dependencies' contracts visible to the analysis. */
   def withImports[A](deps: List[InterfaceTier])(body: => A): A = OwnershipBridge.withImported(imported(deps))(body)
 
-  /** Names of the `singular` capabilities visible to a package: the prelude's, its dependencies' and its own. */
-  private def singularCaps(unit: CompilationUnit, deps: List[InterfaceTier]): Set[String] =
-    val own = (Stdlib.prelude ++ unit.items).collect { case c: Trees.CapDecl if c.isSingular => c.name }
-    (own ++ deps.flatMap(_.exports.caps.filter(_.singular).map(_.name))).toSet
+  /** The `singular` capabilities visible to a package: the prelude's, its dependencies' and its own. */
+  private def singularCaps(unit: CompilationUnit, deps: List[InterfaceTier]): Set[SymbolId] =
+    fixed.typer.Resources.singular(unit.symbols, unit.items) ++
+      deps.flatMap(_.exports.caps.filter(_.singular)).flatMap(c => unit.symbols.scope.get(c.name))
 
   /** A `singular` capability is satisfied only by the package that defines the data type (plan, "Singular
     * capabilities"): reject a package's own satisfaction of one for a type it imports or a builtin.
@@ -252,14 +252,15 @@ private[packages] object PackageOwnership:
     val ownData = unit.items.collect { case d: Trees.DataDecl => d.name }.toSet
 
     /** A capability that extends a singular one reaches it: satisfying it is satisfying the singular one (Rule 8.4.e). */
-    def reached(name: String): List[String] =
-      name :: unit.symbols.scope.get(name).flatMap(unit.symbols.capability).toList.flatMap(c =>
-        fixed.typer.MemberTables.reached(unit.symbols, c, None, scala.collection.immutable.BitSet.empty)
-          .map((r, _) => unit.symbols(r).name)
+    def reached(name: String): List[SymbolId] =
+      unit.symbols.scope.get(name).flatMap(unit.symbols.capability).toList.flatMap(c =>
+        c :: fixed.typer.MemberTables.reached(unit.symbols, c, None, scala.collection.immutable.BitSet.empty).map(_._1)
       )
     unit.items.collect(Function.unlift {
       case s: Trees.SatisfiesDecl if !ownData(s.typeName) =>
-        capName(s).flatMap(n => reached(n).find(singular).map(n -> _)).map { (written, cap) =>
+        capName(s).flatMap(n =>
+          reached(n).find(singular).map(c => n -> unit.symbols(c).name.stripPrefix("prelude."))
+        ).map { (written, cap) =>
           val definer =
             deps.find(_.exports.dataTypes.exists(_.name == s.typeName)).fold("the prelude")(d => s"`${d.name}`")
           val through = if written == cap then "" else s" (through `$written`)"

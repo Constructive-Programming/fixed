@@ -693,13 +693,18 @@ object Typer:
             if isBound(actual) && Members.expandAliases(s4.symbols, bs).sizeIs > 1 &&
               Satisfaction.boundsReach(s4, bs, owner) =>
           /** The call's own capability takes the arguments the bound gives it (`A = u8` for `Updating.tabulate`). */
-          val wanted = Members.expandAliases(s4.symbols, bs).collect { case Type.CapRef(c, as) => c -> as }.toMap
+          val wanted = Members.expandAliases(s4.symbols, bs).collect { case r: Type.CapRef => r }
           val own = actual match
             case Type.IsBound(own) => own
             case other             => List(other)
           val s4a = own.foldLeft(s4) {
-            case (si, Type.CapRef(c, as)) if wanted.get(c).exists(_.sizeIs == as.size) =>
-              as.zip(wanted(c)).foldLeft(si)((sj, ab) => unify(sj, t.span, ab._2, ab._1))
+            case (si, r: Type.CapRef) =>
+              val same = wanted.filter(w => w.sym == r.sym && w.args.sizeIs == r.args.size)
+              same.find(w =>
+                w.args.zip(r.args).foldLeft(Option(si))((sj, ab) => sj.flatMap(_.tryUnify(ab._1, ab._2))).isDefined
+              )
+                .orElse(same.lastOption)
+                .fold(si)(w => w.args.zip(r.args).foldLeft(si)((sj, ab) => unify(sj, t.span, ab._1, ab._2)))
             case (si, _) => si
           }
           (s4a, expected)

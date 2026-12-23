@@ -193,6 +193,8 @@ class OwnershipInterfaceSuite extends munit.FunSuite:
         codes(inherited).contains(DiagCode.E066),
         s"inherited singular satisfaction of an imported type: $inherited"
       )
+      val hiding = app("hiding", "cap Resource:\n  fn weight -> u64\nHandle satisfies Resource:\n  fn weight = 1\n")
+      assert(!codes(hiding).contains(DiagCode.E066), s"a capability hiding a singular one is taken for it: $hiding")
       val own = app("own", "data Mine:\n  Mine(n: u64)\nMine satisfies Token\npub fn mk() -> u64 = 1\n")
       assert(!codes(own).contains(DiagCode.E066), s"own-type singular satisfaction rejected: $own")
       val cleaned = app("cleaned", "pub fn drop(h: Handle) -> () with Console = discard(h)\n")

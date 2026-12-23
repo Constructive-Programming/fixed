@@ -154,6 +154,13 @@ class CapabilitySumSuite extends munit.FunSuite, TyperTestSupport:
     )
     assertEquals(codes(typedUnit("cap Base:\n    fn get -> u8\ncap Sub extends Base:\n    fn get(n: u8) -> u8\n")), Nil)
 
+  test("Rule 6.2.d: a constructor call takes the instantiation of the expected sum that its argument fits"):
+    val conv = "cap Conv of A:\n    Self.fn make(a: A) -> Self\n"
+    val made = (sum: String, arg: String) => conv + s"fn f() -> is $sum = Conv.make(1 is $arg)\n"
+    for sum <- List("Conv of u8 + Conv of u16", "Conv of u16 + Conv of u8"); arg <- List("u8", "u16") do
+      assert(!codes(typedUnit(made(sum, arg))).contains(DiagCode.T002), s"$sum from $arg")
+    assert(codes(typedUnit(made("Conv of u8 + Conv of u16", "u32"))).contains(DiagCode.T002))
+
   test("E068: one type gets two bodies for one restated member"):
     val defaults = "cap Base:\n    fn get -> u8 = 1\ncap Sub extends Base:\n    fn get -> u8 = 2\ndata D:\n    D\n"
     val code = defaults + "D satisfies Sub\n"

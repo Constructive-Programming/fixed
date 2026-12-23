@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.25
+**Status:** Draft v0.5.26
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.22.
 **Last revised:** 2026-12-23
+
+**Changes from v0.5.25.** Rule 8.4.c: a second unnamed satisfaction of one pair in one package is `E066`. Before, the compiler took one of the two without a message.
 
 **Changes from v0.5.24.** Rule 6.3.3 (`docs/decisions/P9-algebraic-props.md`, stage 3; owner's decision of 2026-12-23, which revises the fourth round of P6): an argument of a refinement may be a parameter of the same signature. Rule 6.3.0: a refinement of a data type speaks of its fields (`Self.width`) and is written on a parameter, on a parameter of a function type and on a result. OQ-T3 is narrowed to what is left.
 
@@ -1650,7 +1652,7 @@ i64 satisfies Eq as Loose:
     fn eq(other: i64) = self / 10 == other / 10
 ```
 
-An unnamed one is `error[E066]: <type> already satisfies <capability>; add `as X``. The rule covers every type of the prelude, not only the scalar types.
+An unnamed one is `error[E066]: <type> already satisfies <capability>; add `as X``. The rule covers every type of the prelude, not only the scalar types. A second unnamed satisfaction of one pair, with the same `of` arguments, in one package is the same error: both would have the one automatic name (Rule 8.4.d).
 
 1. Where no `using` applies, the built-in or prelude satisfaction is the one in force. It is the default of its pair and is not ambiguous with a named one. (For a package's own types Rule 8.4.a is unchanged: a derived and a named satisfaction of one pair are ambiguous without a `using`.)
 2. The named satisfaction is selected by `using` in every form of Rule 8.4: at a call site, in a type (`Set of i64[Eq = Loose]`), at file scope and at package scope (`package.fixed`, which in the application package is the application root). Scalar types have no narrower rule.
