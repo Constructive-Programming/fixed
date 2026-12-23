@@ -340,6 +340,21 @@ The checks are the whole difference. They are those of `voxel`: `(z * height + y
 
 The two causes: the prover knows nothing of an array that is a fold's accumulator, though `set` keeps its size; and every `set` asks whether the array is held alone, though a loop that owns it once owns it throughout. Neither is built.
 
+**Which part of that can be had** (2026-12-23, commit `3ea9755c`; the least of 12 interleaved runs, million user cycles; C takes 111). The table above removes every range test, but most positions here are read from memory (`parent.at(p)`, `a.at(labels.at(i))`). The size of the array proves nothing about them.
+
+| Variant | Cycles (M) | ×C | Instructions (M) |
+|---|---:|---:|---:|
+| As built | 168 to 171 | 1.52 | 619 |
+| A. `fx_array_own` split: the count test is inlined, the copy is a cold call | 143 to 145 | 1.30 | 487 |
+| A, and the range tests go that a size fact proves (position `i` of the loop) | 147 | 1.33 | 470 |
+| B. A, and a failed range test branches to the abort exit itself, no flag is read | 140 | 1.26 | 468 |
+| C. A, and `joined` inlined | 129 | 1.17 | 463 |
+| A, B and C | 127 | 1.15 | 453 |
+| A, and no range test and no abort test at all | 122 | 1.10 | 393 |
+| No held-alone test, no range test and no abort test | 118 to 120 | 1.07 | 347 to 361 |
+
+The cost of the held-alone test was the call, not the test: LLVM did not inline `fx_array_own`, because the copy is in the same function. Without the call, moving the test out of the loop gains 2 to 6 million cycles more, and a size fact for the accumulator gains nothing that can be measured. The last 10% needs a fact about the elements of an array (each parent is below the size), which no prop can state today. A also takes `filter_chain` from 59.9 to 57.8 million cycles and `filter_grid` from 62.3 to 60.2, with the same results. None of A, B and C is built.
+
 What the program could not say: `root` needs `Diverge`, since a recursion on an integer that a guard proves smaller is `T027` (`spec/type_system.md` OQ-T4); a mask is an array of `u8`, since `Array of bool` is `B005`; and an array of zeros that starts a fold needs a function with a result type, since its literal is `i64` before the fold's step is read (`T010`).
 
 ## 7. Decisions for the owner

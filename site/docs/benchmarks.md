@@ -157,10 +157,9 @@ Eight programs over the packed array of numbers, each with a C version
   1000 angles × 513 detectors, back to its 362 × 362 image, and the
   signal-to-noise ratio against the ground truth.
 - `components`: the connected components of a 2048 × 2048 mask, by a
-  union-find over one array that the loop reads and writes. It is not in
-  the tables below yet: about 1.6 times the cycles of C (2026-12-23),
-  since its reads are tested and each write tests that the array is held
-  alone.
+  union-find over one array that the loop reads and writes. Its reads are
+  tested, and each write tests that the array is held alone: hence the
+  most cycles over C in the table below.
 - `phantom_cone`: a three-dimensional Shepp-Logan phantom of 64³, its
   cone-beam projections from 64 places on a circle, and their
   reconstruction by the method of Feldkamp, Davis and Kress (FDK).
@@ -170,29 +169,25 @@ Eight programs over the packed array of numbers, each with a C version
   signal-to-noise ratio against the data set's own reconstruction.
 
 Each gives the result of its C version, and none copies an array:
-`filter_chain` writes its histogram in place. The first five over C in
-default mode, on a loaded machine (2026-12-22,
-[`docs/baselines/imaging-2026-12-22-s11.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s11.md)):
+`filter_chain` writes its histogram in place. Over C in default mode, on
+a loaded machine (2026-12-23,
+[`docs/baselines/imaging-2026-12-23.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-23.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `phantom_fbp` | 0.98 | 1.03 | 1.00 |
-| `lodopab_fbp` | 1.02 | 1.12 | 0.98 |
-| `beer_lambert` | 1.01 | 0.99 | 1.00 |
-| `filter_chain` | 0.97 | 1.07 | 1.00 |
-| `filter_grid` | 1.01 | 1.10 | 0.99 |
+| `beer_lambert` | 1.00 | 0.99 | 1.01 |
+| `components` | 1.56 | 1.96 | 1.03 |
+| `filter_chain` | 0.98 | 1.07 | 1.00 |
+| `filter_grid` | 1.02 | 1.10 | 0.99 |
+| `lodopab_fbp` | 1.02 | 1.12 | 0.90 |
+| `phantom_cone` | 1.03 | 1.85 | 1.02 |
+| `phantom_fbp` | 0.98 | 1.03 | 0.91 |
+| `walnut_fdk` | 1.00 | 1.12 | 0.96 |
 
-The two cone-beam programs came later and are not in that baseline.
-Measured apart (2026-12-23, the least of 10 or more interleaved runs):
-
-| Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
-|---|---:|---:|---:|
-| `phantom_cone` | 1.03 | 1.85 | 0.95 |
-| `walnut_fdk` | 0.97 | 1.12 | 0.96 |
-
-They read a volume, a type each program declares over one flat array.
-In `phantom_cone` most reads keep a bounds test and four overflow
-checks, since nothing in the program says that a position is in range.
+The two cone-beam programs read a volume, a type each program declares
+over one flat array. In `phantom_cone` most reads keep a bounds test and
+four overflow checks, since nothing in the program says that a position
+is in range.
 `walnut_fdk` says it in the types of its functions
 ([Facts in a signature](cookbook/properties.md#facts-in-a-signature)),
 and its reconstruction runs without a check. Before it did, it took 1.46
