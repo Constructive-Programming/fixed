@@ -1,0 +1,180 @@
+// FDK reconstruction of a measured cone-beam scan: one walnut of Der Sarkissian et al., 120 places of the source on a
+// circle by 243 × 192 detector cells, to a volume of 100³ cells of 0.4 mm. The kernels are those of `phantom_cone`; the
+// geometry is measured, four vectors for each place, so a cell of the volume finds its place on the detector by a
+// 3 × 4 matrix. The result is the peak signal-to-noise ratio in decibels against the data set's own iterative
+// reconstruction from three circles, the peak being its largest value less its least, in `f64` throughout.
+// Size: fixed by the data; input: the vectors, the line integrals, then the reference, plane after plane, all
+// little-endian `f32` (docs/plans/phase-5.1-numeric-arrays.md §6 says where they come from)
+use std.io.Console
+
+type Line = RandomAccess of (f64, u64) + Updating of (f64, u64)
+
+// Values by column, row and plane, plane after plane in one packed array.
+data Volume:
+    Volume(width: u64, height: u64, depth: u64, cells: Line)
+
+fn volume(width: u64, height: u64, depth: u64, f: (u64, u64, u64) -> f64) -> Volume with Overflow =
+    if width == 0 || height == 0: Volume.Volume(width, height, depth, Updating.tabulate(0, (_i) -> 0.0))
+    else:
+        Volume.Volume(width, height, depth, Updating.tabulate(width * height * depth, (i) ->
+            f(i % width, i / width % height, i / width / height)
+        ))
+
+fn voxel(v: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+    v.cells.at((z * v.height + y) * v.width + x)
+
+// The `f32` values of `raw` from the one at `start`, as a volume.
+fn readVolume(raw: Bytes, start: u64, width: u64, height: u64, depth: u64) -> Volume with Overflow + OutOfBounds =
+    volume(width, height, depth, (x, y, z) -> raw.f32Le((start + (z * height + y) * width + x) * 4).toF64())
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(i, i + 1)
+    )
+
+// A point or a direction, in millimetres.
+data Vec:
+    Vec(x: f64, y: f64, z: f64)
+
+fn dot(a: Vec, b: Vec) -> f64 = a.x * b.x + a.y * b.y + a.z * b.z
+
+// `a` and `t` times `b`.
+fn along(a: Vec, b: Vec, t: f64) -> Vec = Vec.Vec(a.x + b.x * t, a.y + b.y * t, a.z + b.z * t)
+
+fn cross(a: Vec, b: Vec) -> Vec =
+    Vec.Vec(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+
+fn length(a: Vec) -> f64 = dot(a, a).sqrt()
+
+// One place of the source: `source`; from there to the middle of the detector; the step along a row of the detector and
+// along a column of it; the unit normal of the detector, away from the source; the distance of the detector and that
+// of the axis from the source, along the normal.
+data Place:
+    Place(source: Vec, middle: Vec, right: Vec, down: Vec, normal: Vec, far: f64, near: f64)
+
+fn vec(geometry: Volume, i: u64, k: u64) -> Vec with Overflow + OutOfBounds =
+    Vec.Vec(voxel(geometry, 0, i, k), voxel(geometry, 1, i, k), voxel(geometry, 2, i, k))
+
+fn place(geometry: Volume, k: u64) -> Place with Overflow + OutOfBounds =
+    let source = vec(geometry, 0, k)
+    let middle = along(vec(geometry, 1, k), source, -1.0)
+    let (right, down) = (vec(geometry, 2, k), vec(geometry, 3, k))
+    let across = cross(right, down)
+    let sign = if dot(across, middle).ieeeLt(0.0): -1.0 else: 1.0
+    let normal = along(Vec.Vec(0.0, 0.0, 0.0), across, sign / length(across))
+    Place.Place(source, middle, right, down, normal, dot(middle, normal), -dot(source, normal))
+
+// The middle of `n` cells, counted in cells from the centre of the first.
+fn middleOf(n: u64) -> f64 = (n.toF64() - 1.0) / 2.0
+
+// Coordinate `c` of the ray from the source of place k to the cell `a` columns and `b` rows from the detector's middle.
+fn ray(geometry: Volume, c: u64, k: u64, a: f64, b: f64) -> f64 with Overflow + OutOfBounds =
+    voxel(geometry, c, 1, k) - voxel(geometry, c, 0, k) + voxel(geometry, c, 2, k) * a + voxel(geometry, c, 3, k) * b
+
+// The projections times the cosine of the angle between each ray and the normal of the detector.
+fn weighted(p: Volume, geometry: Volume) -> Volume with Overflow + OutOfBounds =
+    let far = Updating.tabulate(p.depth, (k) -> place(geometry, k).far)
+    volume(p.width, p.height, p.depth, (i, j, k) ->
+        let (a, b) = (i.toF64() - middleOf(p.width), j.toF64() - middleOf(p.height))
+        let (x, y) = (ray(geometry, 0, k, a, b), ray(geometry, 1, k, a, b))
+        let z = ray(geometry, 2, k, a, b)
+        voxel(p, i, j, k) * (far.at(k) / (x * x + y * y + z * z).sqrt())
+    )
+
+// The Ram-Lak filter in space, for detectors `step` apart, at distance k: 1/4 at 0, 0 at the even ones.
+fn ramLak(n: u64, step: f64) -> Line =
+    Updating.tabulate(n, (k) ->
+        if k == 0: 0.25 / step
+        else if k % 2 == 0: 0.0
+        else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
+    )
+
+// The rows of each projection filtered; `step` is that of the detector scaled to pass through the axis.
+fn filtered(p: Volume, step: f64) -> Volume with Overflow + OutOfBounds =
+    let h = ramLak(p.width, step)
+    volume(p.width, p.height, p.depth, (i, j, k) ->
+        upto(p.width).fold(0.0, (acc, m) -> acc + voxel(p, m, j, k) * h.at(if m < i: i - m else: m - i))
+    )
+
+// Row `r` of the matrix of a place, as a direction: for a point `d` from the source, rows 0 and 1 give the detector
+// column and row times row 2, and row 2 the depth over the distance of the axis.
+fn direction(at: Place, r: u64, width: u64, height: u64) -> Vec =
+    let side = if r == 0: at.right else: at.down
+    let middle = if r == 0: middleOf(width) else: middleOf(height)
+    let zero = Vec.Vec(0.0, 0.0, 0.0)
+    if r == 2: along(zero, at.normal, 1.0 / at.near)
+    else:
+        let square = dot(side, side)
+        let slope = along(zero, side, at.far / square / at.near)
+        along(slope, at.normal, (middle - dot(at.middle, side) / square) / at.near)
+
+// Plane k: the 3 × 4 matrix of place k, its last column for the position of the source.
+fn matrices(geometry: Volume, width: u64, height: u64) -> Volume with Overflow + OutOfBounds =
+    volume(4, 3, geometry.depth, (c, r, k) ->
+        let at = place(geometry, k)
+        let d = direction(at, r, width, height)
+        if c == 0: d.x
+        else if c == 1: d.y
+        else if c == 2: d.z
+        else: -dot(d, at.source)
+    )
+
+// Row `r` of matrix `k` at a point.
+fn applied(m: Volume, r: u64, k: u64, px: f64, py: f64, pz: f64) -> f64 with Overflow + OutOfBounds =
+    voxel(m, 0, r, k) * px + voxel(m, 1, r, k) * py + voxel(m, 2, r, k) * pz + voxel(m, 3, r, k)
+
+// Between `a` and `b`, at `f` of the way.
+fn between(a: f64, b: f64, f: f64) -> f64 = a * (1.0 - f) + b * f
+
+// The four neighbours of column `x + fx` and row `y + fy` in plane `z`, weighted.
+fn bilinear(v: Volume, x: u64, y: u64, z: u64, fx: f64, fy: f64) -> f64 with Overflow + OutOfBounds =
+    between(
+        between(voxel(v, x, y, z), voxel(v, x + 1, y, z), fx),
+        between(voxel(v, x, y + 1, z), voxel(v, x + 1, y + 1, z), fx),
+        fy
+    )
+
+// The volume of side n, its cells `cell` millimetres wide about the origin.
+fn backProjected(q: Volume, m: Volume, n: u64, cell: f64) -> Volume with Overflow + OutOfBounds =
+    let (right, bottom) = ((q.width - 1).toF64(), (q.height - 1).toF64())
+    volume(n, n, n, (x, y, z) ->
+        let (px, py) = ((x.toF64() - middleOf(n)) * cell, (y.toF64() - middleOf(n)) * cell)
+        let pz = (z.toF64() - middleOf(n)) * cell
+        let sum = upto(q.depth).fold(0.0, (acc, k) ->
+            let grow = 1.0 / applied(m, 2, k, px, py, pz)
+            let u = applied(m, 0, k, px, py, pz) * grow
+            let v = applied(m, 1, k, px, py, pz) * grow
+            if (0.0).ieeeLe(u) && u.ieeeLt(right) && (0.0).ieeeLe(v) && v.ieeeLt(bottom):
+                let (i, j) = (u.truncateToU64(), v.truncateToU64())
+                acc + grow * grow * bilinear(q, i, j, k, u - i.toF64(), v - j.toF64())
+            else:
+                acc
+        )
+        sum * (f64.pi / q.depth.toF64())
+    )
+
+// The peak signal-to-noise ratio of `a` against `truth`, in decibels.
+fn psnr(a: RandomAccess of (f64, u64), truth: RandomAccess of (f64, u64)) -> f64 with OutOfBounds =
+    let n = truth.size()
+    let most = upto(n).fold(truth.at(0), (m, i) -> if m.ieeeLt(truth.at(i)): truth.at(i) else: m)
+    let least = upto(n).fold(truth.at(0), (m, i) -> if truth.at(i).ieeeLt(m): truth.at(i) else: m)
+    let sum = upto(n).fold(0.0, (acc, i) ->
+        let d = a.at(i) - truth.at(i)
+        acc + d * d
+    )
+    10.0 * ((most - least) * (most - least) * n.toF64() / sum).log() / (10.0).log()
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let raw = Console.readAll()
+    let (places, side) = (120, 100)
+    let (width, height) = (192, 243)
+    let geometry = readVolume(raw, 0, 3, 4, places)
+    let projections = readVolume(raw, places * 12, width, height, places)
+    let truth = readVolume(raw, places * (12 + width * height), side, side, side)
+    let first = place(geometry, 0)
+    let q = filtered(weighted(projections, geometry), length(first.right) * first.near / first.far)
+    let back = backProjected(q, matrices(geometry, width, height), side, 0.4)
+    Console.printLine(psnr(back.cells, truth.cells).show())

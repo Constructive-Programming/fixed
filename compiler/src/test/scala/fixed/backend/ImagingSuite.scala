@@ -9,8 +9,8 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
 
   override val munitTimeout = scala.concurrent.duration.Duration(120, "s")
 
-  /** The result of `bench/imaging/<name>` on `stdin`, and the C twin's. `shared`: the `Raster` cells a grid built next
-    * asks to reuse while another reader still holds them. Any other failed reuse test is an array copied.
+  /** The result of `bench/imaging/<name>` on `stdin`, and the C twin's. `shared`: the `Raster` or `Volume` cells one
+    * built next asks to reuse while another reader still holds them. Any other failed reuse test is an array copied.
     */
   private def results(name: String, stdin: Array[Byte], shared: Long = 0): List[Double] =
     Files.createDirectories(dir)
@@ -52,9 +52,14 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
     val errors = results("phantom_fbp", "64\n".getBytes, shared = 1)
     assert(errors.forall(_ < 0.1), errors)
 
+  /** The one failed reuse test is of a `Volume` cell; the program calls no `set`, the one member that copies an array. */
+  test("phantom_cone: the reconstruction of the volume is near the phantom"):
+    val errors = results("phantom_cone", "24\n".getBytes, shared = 1)
+    assert(errors.forall(_ < 0.12), errors)
+
   /** Air outside the head is black, the skull bright. */
-  test("phantom_fbp and filter_chain write their image as PGM"):
-    val images = List("phantom_fbp", "filter_chain").map { name =>
+  test("phantom_fbp, filter_chain and phantom_cone write their image as PGM"):
+    val images = List("phantom_fbp", "filter_chain", "phantom_cone").map { name =>
       val exe = Backend.ship(
         ir(name, Files.readString(Path.of(s"bench/imaging/$name.fixed")), Mode.Default),
         dir.resolve(s"$name-pgm"),
@@ -69,7 +74,7 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
       assertEquals(pixels.length, 64 * 64, name)
       pixels
     }
-    assert(images.head(0) < 30 && images.head.max > 200, images.head.toList)
+    for head <- List(images.head, images(2)) do assert(head(0) < 30 && head.max > 200, head.toList)
     assertEquals(images(1).max, 255)
 
   /** The input has the data set's shape, but holds a disc of radius 0.1 m and value 1, whose line integrals are the
@@ -86,3 +91,33 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
       bytes.putFloat(if math.hypot(centre(row, 362, half) - off, centre(col, 362, half)) <= r then 1f else 0f)
     val decibels = results("lodopab_fbp", bytes.array)
     assert(decibels.forall(_ > 25), decibels)
+
+  /** The input has the data set's shape and nearly its geometry, but holds a ball of radius 8 mm and value 1, whose line
+    * integrals are the chords `2 √(r² - t²)`. The ball is off the centre on each axis, so that a turned volume fails.
+    * The failed reuse tests are of `Vec` cells, 25 for each place of the source and one more.
+    */
+  test("walnut_fdk: projections of the data set's shape give back their ball"):
+    type Vec = List[Double]
+    def plus(a: Vec, b: Vec, t: Double) = a.lazyZip(b).map(_ + _ * t)
+    def dot(a: Vec, b: Vec) = a.lazyZip(b).map(_ * _).sum
+    val (r, ball) = (8.0, List(4.0, -3.0, 5.0))
+    val bytes = java.nio.ByteBuffer.allocate((120 * (12 + 243 * 192) + 100 * 100 * 100) * 4)
+      .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    val places = List.tabulate(120) { k =>
+      val (c, s) = (math.cos(k * math.Pi / 60), math.sin(k * math.Pi / 60))
+      List(List(66 * s, -66 * c, -1), List(-133 * s, 133 * c, 0), List(0.6 * c, 0.6 * s, 0), List(0.0, 0.0, 0.6))
+    }
+    for p <- places; v <- p; x <- v do bytes.putFloat(x.toFloat)
+    for case List(source, middle, right, down) <- places; j <- 0 until 243 do
+      val row = plus(plus(middle, down, j - 121), source, -1)
+      val away = plus(ball, source, -1)
+      for i <- 0 until 192 do
+        val ray = plus(row, right, i - 95.5)
+        val along = dot(away, ray)
+        bytes.putFloat((2 * math.sqrt((r * r - dot(away, away) + along * along / dot(ray, ray)).max(0))).toFloat)
+    def cell(i: Int) = (i - 49.5) * 0.4
+    for z <- 0 until 100; y <- 0 until 100; x <- 0 until 100 do
+      val d = plus(List(cell(x), cell(y), cell(z)), ball, -1)
+      bytes.putFloat(if dot(d, d) <= r * r then 1f else 0f)
+    val decibels = results("walnut_fdk", bytes.array, shared = 3001)
+    assert(decibels.forall(_ > 20), decibels)

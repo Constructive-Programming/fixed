@@ -1,6 +1,6 @@
 # Phase 5.1 — Numeric arrays, binary input and float maths
 
-**Status:** S1 built (2026-12-19), S2.0 built (2026-12-20); S2 built (2026-12-21; the built-in `Array` of integer and float elements); S3 built (2026-12-21; `Bytes` an alias over the array, `LittleEndian`, `readAll`); S4 built (2026-12-22; `bench/imaging`); S5 built (2026-12-22; reads proved in range, within one body and at a call, Rules S4.16.e and S4.16.g); S6 built (2026-12-22; `Grid` and `Raster`, Rule S4.16.f); S7 built (2026-12-22; redundant checks, Rules E3.6.e.6 and S4.16.h); S8 built (2026-12-22; truncated floats, Rule E3.6.e.7); S9 built (2026-12-22; what LLVM is told, Rule E3.6.e.8); S10 built (2026-12-22; `Grid.tabulate` and the limit of positions, Rules S4.16.e and S4.16.f); S11 built (2026-12-22; binary input, Rule S4.16.e); S12 built (2026-12-23; image output, `Console.writeByte`); one measured CT slice added to the benchmarks (2026-12-22, §6). Newest baseline: `docs/baselines/imaging-2026-12-22-s11.md`. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
+**Status:** S1 built (2026-12-19), S2.0 built (2026-12-20); S2 built (2026-12-21; the built-in `Array` of integer and float elements); S3 built (2026-12-21; `Bytes` an alias over the array, `LittleEndian`, `readAll`); S4 built (2026-12-22; `bench/imaging`); S5 built (2026-12-22; reads proved in range, within one body and at a call, Rules S4.16.e and S4.16.g); S6 built (2026-12-22; `Grid` and `Raster`, Rule S4.16.f); S7 built (2026-12-22; redundant checks, Rules E3.6.e.6 and S4.16.h); S8 built (2026-12-22; truncated floats, Rule E3.6.e.7); S9 built (2026-12-22; what LLVM is told, Rule E3.6.e.8); S10 built (2026-12-22; `Grid.tabulate` and the limit of positions, Rules S4.16.e and S4.16.f); S11 built (2026-12-22; binary input, Rule S4.16.e); S12 built (2026-12-23; image output, `Console.writeByte`); one measured CT slice added to the benchmarks (2026-12-22, §6), and two cone-beam programs over volumes (2026-12-23, §6). Newest baseline: `docs/baselines/imaging-2026-12-22-s11.md`. Reviewed the day it was written (coherence, feasibility, scope, adversarial and over-engineering passes; §9). Rebased the same day onto the `Indexed`/`DenseIndexed` work (Rule S4.16), `Bytes`, `readBytes` and `Decode`; §4 builds on those.
 **Parent:** `docs/plans/implementation-plan.md`, Phase 5 (Standard Library)
 **Spec:** `spec/stdlib.md` §3.7 (`Bytes`), §4.9 (`Numeric`, `Float`), §4.12 (cost contracts), Rule S4.16 (`DenseIndexed`); `spec/cost.md` Rule CT4.1 (cost props); `spec/type_system.md` §6.6 (the contiguous array as a candidate); `spec/effects.md` §3.6 (abortive effects and their handlers); `spec/compilation_model.md` Rule CM3.3 (cells describe themselves); `spec/memory_management.md` Rule PR3.1 (cell layout)
 **Driver:** medical imaging workloads (X-ray and CT reconstruction) as tests of the performance and usefulness of Fixed programs, and what the stdlib lacks to run them (research of 2026-12-19).
@@ -26,7 +26,7 @@ Each is deferred with the condition that brings it back.
 - **`Folding`, `Functor`, `Empty`, `Show` on the array.** (`Sized` comes through `DenseIndexed`; `Sequencing`, `Eq`, `Ord`, `Clone` come in S3 with `Bytes`, §4.4.) No benchmark needs them: loops are `upto(a.size()).fold(…)`, and results leave as numbers. They come back when a program needs them. That work must also say how a type that satisfies `Folding` without declaring it stays out of the candidates for `is Folding`, so `List` remains its representation. `spec/type_system.md` §6.6 lists all of them for the contiguous array; this phase builds part of that row and says so.
 - **Writing files.** Results leave by standard output, as text (`printLine`) or bytes (`writeByte`, S12). Comes back with the first program that has two outputs.
 - **`FileSystem` reads.** Standard input covers one input per program. Comes back with the first program that needs two inputs.
-- **A 3D image type.** Values by column and row are `Grid` (§4.5), added when two programs needed the shape. A volume is an array of planes a program declares itself.
+- **A 3D image type.** Values by column and row are `Grid` (§4.5), added when two programs needed the shape. A volume is a type a program declares itself; `phantom_cone` and `walnut_fdk` do, over one flat packed array (§6).
 - **GPU kernels, SIMD, threads, region allocation.** Come after this phase measures the CPU baseline.
 
 ## 3. What exists
@@ -293,6 +293,8 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 | `beer_lambert` | `n` `u16` counts, raw on stdin (4,194,304, written by the seeded `c/beer_lambert.gen.c`) | `-log(I / I0)` per pixel, through `readAll` and `u16Le` | sum equal to the C twin's within 1e-9 relative |
 | `components` | size `n` (2048) | a synthetic mask; 4-connected components by union-find in one array of parents; their areas (added after S12) | the sum of the squared areas equal to the C twin's |
 | `lodopab_fbp` | one measured sinogram and its ground truth, raw `f32` on stdin (below) | the reconstruction half of `phantom_fbp` at 1000 angles × 513 detectors, to 362 × 362 | PSNR equal to the C twin's within 1e-9 relative |
+| `phantom_cone` | size `n` (64) on stdin | a three-dimensional Shepp–Logan phantom; its cone-beam projections from `n` places on a circle, on a flat detector of `n` × `n`, by ray sampling with trilinear interpolation; FDK reconstruction (cosine weights, Ram-Lak in space along the rows, distance-weighted back-projection with bilinear interpolation) | the RMSE against the phantom equal to the C twin's within 1e-9 relative, 0.0846 at `n` = 64; below 0.12 at `n` = 24 (`ImagingSuite`) |
+| `walnut_fdk` | one measured cone-beam scan and its reference volume, raw `f32` on stdin (below) | the reconstruction half of `phantom_cone` at 120 places × 243 × 192 detector cells, to 100³, with a measured geometry | PSNR equal to the C twin's within 1e-9 relative |
 
 **Real data** (built, 2026-12-22). `lodopab_fbp` reconstructs one measured slice of LoDoPaB-CT (Zenodo DOI 10.5281/zenodo.3384092, CC-BY-4.0): 1000 angles × 513 detectors to 362 × 362 pixels, by the filter and interpolation of `phantom_fbp`, and prints the PSNR against the slice's ground truth.
 
@@ -302,7 +304,25 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 - **Result.** 28.644 dB in Fixed, in C and in a separate NumPy reconstruction used to find the geometry. The value depends on the slice: with the same method row 0 gives 15.98 dB and row 64 gives 23.13 dB. The filter has no window against noise, so the number checks the kernel and does not rate the method.
 - **Without the data**, `ImagingSuite` runs the program on the exact sinogram of a disc in the same shape: above 25 dB, equal to C, no array copied.
 
-The walnut cone-beam data, 2DeteCT and TomoBank wait for 3D work.
+**Cone beam** (built, 2026-12-23). `phantom_cone` and `walnut_fdk` work on volumes, both in `f64`. Each declares `data Volume`, three sides and one flat packed array, and reads it by `voxel(v, x, y, z)`.
+
+`walnut_fdk` reconstructs one walnut of the collection of Der Sarkissian et al. (scans 33 to 37: Zenodo DOI 10.5281/zenodo.2687897, CC-BY-4.0) and prints the PSNR against the collection's own iterative reconstruction, which uses all three source circles.
+
+- **Data.** Each of the 42 walnuts is one zip of about 6 GB: three circles of 1201 projections (972 × 768 cells of 0.15 mm after 2 × 2 binning, `u16` TIFF), dark and flat fields, a text file of geometry and the reconstructions (501³ voxels of 0.1 mm, `f32` TIFF). A line of the geometry is twelve numbers in millimetres: the source, the centre of the detector, and the steps along its rows and its columns.
+- **Input.** `walnut_fdk.input`, 26,400,640 bytes of little-endian `f32`, from walnut 34: every tenth place of the middle circle (120), its geometry, then the line integrals, binned 4 × 4 to 243 × 192, then the reference, averaged to 100³ cells of 0.4 mm. SHA-256 `0467e66529fcec20079e5a3c2556fd9007695c6861b03edef5218013d1e90764`. A script outside the repository makes it; as for `lodopab_fbp`, no data is committed and the runner leaves the program out without the file.
+- **Result.** 24.305 dB in Fixed, in C and in a separate NumPy reconstruction. A turned or mirrored volume gives about 12 dB.
+- **Without the data**, `ImagingSuite` runs the program on the exact projections of a ball in the same shape: above 20 dB, equal to C.
+
+Least user cycles and instructions, in millions, of 12 interleaved runs (`phantom_cone`) and 10 (`walnut_fdk`). The last column is the emitted code edited by hand, with no bounds test, no overflow check and no test for an abort:
+
+| Program | C | Fixed | ×C | Fixed without checks |
+|---|---:|---:|---:|---:|
+| `phantom_cone` | 1574 / 4076 | 1622 / 7541 | 1.03 / 1.85 | 1479 / 4578 |
+| `walnut_fdk` | 6197 / 22103 | 9024 / 51201 | 1.46 / 2.32 | 6211 / 24736 |
+
+The checks are the whole difference. They are those of `voxel`: `(z * height + y) * width + x` keeps four overflow checks and a bounds test at most calls. `Raster` loses them by its invariant, but the prover does not show the same invariant for three sides where a `Volume` is built, and assuming it does not remove the checks. `walnut_fdk` pays more because its inner loop also reads twelve matrix entries through `voxel`.
+
+2DeteCT and TomoBank are not used yet.
 
 **What `components` costs** (2026-12-23, `n` = 2048, on a loaded machine; the least of 8 runs, million user cycles, the changes made by hand in the emitted code). C takes 99 to 103.
 

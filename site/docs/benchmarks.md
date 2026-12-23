@@ -11,7 +11,7 @@ Three suites, all reproducible from the repository:
    in C. The report of each run gives, per program, wall time, peak
    RSS, instructions, cycles, and the runtime's allocation, reuse,
    `dup` and `drop` counters. This page summarises the latest one.
-2. **[Imaging kernels](#imaging-kernels)**: six programs over numeric
+2. **[Imaging kernels](#imaging-kernels)**: eight programs over numeric
    arrays under `bench/imaging`, measured the same way.
 3. **[Front-end suite](#front-end-suite)**: JMH over the compiler's
    own scanner, parser, namer and typer, one op = one pass over the
@@ -141,7 +141,7 @@ were and how they were corrected.
 
 ## Imaging kernels
 
-Six programs over the packed array of numbers, each with a C version
+Eight programs over the packed array of numbers, each with a C version
 (`bench/imaging/c`), built and measured as the runtime programs are:
 
 - `phantom_fbp`: the Shepp-Logan phantom at 256 × 256, its Radon
@@ -158,13 +158,20 @@ Six programs over the packed array of numbers, each with a C version
   signal-to-noise ratio against the ground truth.
 - `components`: the connected components of a 2048 × 2048 mask, by a
   union-find over one array that the loop reads and writes. It is not in
-  the table below yet: about 1.6 times the cycles of C (2026-12-23),
+  the tables below yet: about 1.6 times the cycles of C (2026-12-23),
   since its reads are tested and each write tests that the array is held
   alone.
+- `phantom_cone`: a three-dimensional Shepp-Logan phantom of 64³, its
+  cone-beam projections from 64 places on a circle, and their
+  reconstruction by the method of Feldkamp, Davis and Kress (FDK).
+- `walnut_fdk`: one measured cone-beam scan of a
+  [walnut](https://doi.org/10.5281/zenodo.2687897) (CC-BY-4.0),
+  120 projections of 243 × 192, back to a volume of 100³, and the
+  signal-to-noise ratio against the data set's own reconstruction.
 
 Each gives the result of its C version, and none copies an array:
-`filter_chain` writes its histogram in place. Over C in default mode, on
-a loaded machine (2026-12-22,
+`filter_chain` writes its histogram in place. The first five over C in
+default mode, on a loaded machine (2026-12-22,
 [`docs/baselines/imaging-2026-12-22-s11.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-22-s11.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
@@ -174,6 +181,20 @@ a loaded machine (2026-12-22,
 | `beer_lambert` | 1.01 | 0.99 | 1.00 |
 | `filter_chain` | 0.97 | 1.07 | 1.00 |
 | `filter_grid` | 1.01 | 1.10 | 0.99 |
+
+The two cone-beam programs came later and are not in that baseline.
+Measured apart (2026-12-23, the least of 10 or more interleaved runs):
+
+| Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
+|---|---:|---:|---:|
+| `phantom_cone` | 1.03 | 1.85 | 0.95 |
+| `walnut_fdk` | 1.46 | 2.32 | 0.96 |
+
+They read a volume, a type each program declares over one flat array.
+The compiler does not yet prove the position of a voxel in range, so
+most reads keep a bounds test and four overflow checks. With all checks
+taken out of the emitted code by hand, the two take 0.94 and 1.00 times
+the cycles of C.
 
 The compiler removes the bounds test of an array read where it proves
 the index in range, also from what a caller knows. Before it did
@@ -259,8 +280,8 @@ reuses, `dup`s, `drop`s, witness calls and frame cells must equal the
 native build's, or the run fails naming the program and the counter
 (no times on wasm).
 
-`lodopab_fbp` reads measured data that is not in the repository. Without
-`/var/tmp/fixed-imaging/lodopab_fbp.input` (`DATA` names another
-directory) the runner says so and leaves the program out. The plan
-`docs/plans/phase-5.1-numeric-arrays.md` §6 gives the file's layout and
-checksum.
+`lodopab_fbp` and `walnut_fdk` read measured data that is not in the
+repository. Without `/var/tmp/fixed-imaging/<program>.input` (`DATA`
+names another directory) the runner says so and leaves the program out.
+The plan `docs/plans/phase-5.1-numeric-arrays.md` §6 gives each file's
+layout and checksum.

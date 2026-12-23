@@ -1,0 +1,210 @@
+// Cone-beam CT of a three-dimensional Shepp-Logan phantom (contrast raised as in `phantom_fbp`): the phantom on an n³
+// volume of [-1, 1]³; its projections from n places of the source on a circle about the z axis, on a flat detector of
+// n × n cells, each ray summed at n points with trilinear interpolation; then the reconstruction of Feldkamp, Davis and
+// Kress (FDK): the cosine weights, the Ram-Lak filter in space along the rows (no FFT, on both sides), and the
+// back-projection weighted by distance, with bilinear interpolation. Each of these but the weights visits n⁴ elements.
+// The result is the root mean square error against the phantom. With `pgm` on a second line of input it writes the
+// middle slice instead, a PGM image.
+// Everything is in `f64`, as in `phantom_fbp`: Fixed and C then agree within 1e-9, which sums of n values in `f32`
+// do not promise, and the time measures the reads of a volume and not the conversions between the two widths.
+// Size: side n; input: n (64)
+use std.io.Console
+
+type Line = RandomAccess of (f64, u64) + Updating of (f64, u64)
+
+// Values by column, row and plane, plane after plane in one packed array: the phantom and the reconstruction by x, y
+// and z, and the projections by detector column, detector row and place of the source.
+data Volume:
+    Volume(width: u64, height: u64, depth: u64, cells: Line)
+
+fn volume(width: u64, height: u64, depth: u64, f: (u64, u64, u64) -> f64) -> Volume with Overflow =
+    if width == 0 || height == 0: Volume.Volume(width, height, depth, Updating.tabulate(0, (_i) -> 0.0))
+    else:
+        Volume.Volume(width, height, depth, Updating.tabulate(width * height * depth, (i) ->
+            f(i % width, i / width % height, i / width / height)
+        ))
+
+fn voxel(v: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+    v.cells.at((z * v.height + y) * v.width + x)
+
+// The size: the first line of standard input (0 if it is not a number).
+fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(i, i + 1)
+    )
+
+// An ellipsoid of the phantom: its value, half axes, centre, and the cosine and sine of its turn about the z axis.
+data Ellipsoid:
+    Ellipsoid(v: f64, a: f64, b: f64, h: f64, x: f64, y: f64, z: f64, c: f64, s: f64)
+
+fn ellipsoid(v: f64, a: f64, b: f64, h: f64, x: f64, y: f64, z: f64, degrees: f64) -> Ellipsoid =
+    let t = degrees * f64.pi / 180.0
+    Ellipsoid.Ellipsoid(v, a, b, h, x, y, z, t.cos(), t.sin())
+
+fn sheppLogan() -> List of Ellipsoid =
+    [
+        ellipsoid(1.0, 0.69, 0.92, 0.81, 0.0, 0.0, 0.0, 0.0),
+        ellipsoid(-0.8, 0.6624, 0.874, 0.78, 0.0, -0.0184, 0.0, 0.0),
+        ellipsoid(-0.2, 0.11, 0.31, 0.22, 0.22, 0.0, 0.0, -18.0),
+        ellipsoid(-0.2, 0.16, 0.41, 0.28, -0.22, 0.0, 0.0, 18.0),
+        ellipsoid(0.1, 0.21, 0.25, 0.41, 0.0, 0.35, -0.15, 0.0),
+        ellipsoid(0.1, 0.046, 0.046, 0.05, 0.0, 0.1, 0.25, 0.0),
+        ellipsoid(0.1, 0.046, 0.046, 0.05, 0.0, -0.1, 0.25, 0.0),
+        ellipsoid(0.1, 0.046, 0.023, 0.05, -0.08, -0.605, 0.0, 0.0),
+        ellipsoid(0.1, 0.023, 0.023, 0.02, 0.0, -0.606, 0.0, 0.0),
+        ellipsoid(0.1, 0.023, 0.046, 0.02, 0.06, -0.605, 0.0, 0.0)
+    ]
+
+// The value ellipsoid `e` adds at (px, py, pz).
+fn valueAt(e: Ellipsoid, px: f64, py: f64, pz: f64) -> f64 =
+    let dx = px - e.x
+    let dy = py - e.y
+    let u = (dx * e.c + dy * e.s) / e.a
+    let v = (dy * e.c - dx * e.s) / e.b
+    let w = (pz - e.z) / e.h
+    if (u * u + v * v + w * w).ieeeLe(1.0): e.v else: 0.0
+
+// The centre of cell `i` of `n` across [-1, 1].
+fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
+
+fn phantom(n: u64) -> Volume with Overflow =
+    let es = sheppLogan()
+    volume(n, n, n, (x, y, z) ->
+        let (px, py) = (centre(x, n), centre(y, n))
+        let pz = centre(z, n)
+        es.fold(0.0, (acc, e) -> acc + valueAt(e, px, py, pz))
+    )
+
+// The distance of the source from the z axis. The detector stands for the real one behind the object, scaled to pass
+// through the axis, where it covers [-1, 1]²; the shadow of the phantom fits in it from here.
+fn radius() -> f64 = 4.0
+
+// The source stands at angle 2πk / n.
+fn angle(k: u64, n: u64) -> f64 = 2.0 * f64.pi * k.toF64() / n.toF64()
+
+fn cosines(n: u64) -> Line = Updating.tabulate(n, (k) -> angle(k, n).cos())
+
+fn sines(n: u64) -> Line = Updating.tabulate(n, (k) -> angle(k, n).sin())
+
+// Between `a` and `b`, at `f` of the way.
+fn between(a: f64, b: f64, f: f64) -> f64 = a * (1.0 - f) + b * f
+
+// The four neighbours of column `x + fx` and row `y + fy` in plane `z`, weighted.
+fn bilinear(v: Volume, x: u64, y: u64, z: u64, fx: f64, fy: f64) -> f64 with Overflow + OutOfBounds =
+    between(
+        between(voxel(v, x, y, z), voxel(v, x + 1, y, z), fx),
+        between(voxel(v, x, y + 1, z), voxel(v, x + 1, y + 1, z), fx),
+        fy
+    )
+
+// The volume at (u, v, w), in cells, between its eight neighbours; 0 past the edge.
+fn trilinear(img: Volume, u: f64, v: f64, w: f64) -> f64 with Overflow + OutOfBounds =
+    if (0.0).ieeeLe(u) && u.ieeeLt((img.width - 1).toF64()) &&
+        (0.0).ieeeLe(v) && v.ieeeLt((img.height - 1).toF64()) &&
+        (0.0).ieeeLe(w) && w.ieeeLt((img.depth - 1).toF64()):
+        let (x, y) = (u.truncateToU64(), v.truncateToU64())
+        let z = w.truncateToU64()
+        let (fx, fy) = (u - x.toF64(), v - y.toF64())
+        between(bilinear(img, x, y, z, fx, fy), bilinear(img, x, y, z + 1, fx, fy), w - z.toF64())
+    else:
+        0.0
+
+// Plane k, row j, column i: the integral along the ray from the source at angle k to that cell of the detector. The
+// ray is cut at n equal depths, `depth` being the distance towards the source.
+fn projected(img: Volume, cs: Line, sn: Line) -> Volume with Overflow + OutOfBounds =
+    let n = img.width
+    let half = n.toF64() / 2.0
+    volume(n, n, n, (i, j, k) ->
+        let (a, b) = (centre(i, n), centre(j, n))
+        let (c, s) = (cs.at(k), sn.at(k))
+        let sum = upto(n).fold(0.0, (acc, m) ->
+            let depth = centre(m, n)
+            let shrink = 1.0 - depth / radius()
+            let t = a * shrink
+            let u = (depth * c - t * s + 1.0) * half - 0.5
+            let v = (depth * s + t * c + 1.0) * half - 0.5
+            let w = (b * shrink + 1.0) * half - 0.5
+            acc + trilinear(img, u, v, w)
+        )
+        sum * (2.0 / n.toF64()) * ((radius() * radius() + a * a + b * b).sqrt() / radius())
+    )
+
+// Each projection times the cosine of the angle between its ray and the central one.
+fn weighted(p: Volume) -> Volume with Overflow + OutOfBounds =
+    let n = p.width
+    volume(n, n, n, (i, j, k) ->
+        let (a, b) = (centre(i, n), centre(j, n))
+        voxel(p, i, j, k) * (radius() / (radius() * radius() + a * a + b * b).sqrt())
+    )
+
+// The Ram-Lak filter in space, for detectors `step` apart, at distance k: 1/4 at 0, 0 at the even ones.
+fn ramLak(n: u64) -> Line =
+    let step = 2.0 / n.toF64()
+    Updating.tabulate(n, (k) ->
+        if k == 0: 0.25 / step
+        else if k % 2 == 0: 0.0
+        else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
+    )
+
+fn filtered(p: Volume) -> Volume with Overflow + OutOfBounds =
+    let n = p.width
+    let h = ramLak(n)
+    volume(n, n, n, (i, j, k) ->
+        upto(n).fold(0.0, (acc, m) -> acc + voxel(p, m, j, k) * h.at(if m < i: i - m else: m - i))
+    )
+
+fn backProjected(q: Volume, cs: Line, sn: Line) -> Volume with Overflow + OutOfBounds =
+    let n = q.width
+    let half = n.toF64() / 2.0
+    let last = (n - 1).toF64()
+    volume(n, n, n, (x, y, z) ->
+        let (px, py) = (centre(x, n), centre(y, n))
+        let pz = centre(z, n)
+        let sum = upto(n).fold(0.0, (acc, k) ->
+            let (c, s) = (cs.at(k), sn.at(k))
+            let grow = radius() / (radius() - px * c - py * s)
+            let u = ((py * c - px * s) * grow + 1.0) * half - 0.5
+            let v = (pz * grow + 1.0) * half - 0.5
+            if (0.0).ieeeLe(u) && u.ieeeLt(last) && (0.0).ieeeLe(v) && v.ieeeLt(last):
+                let (i, j) = (u.truncateToU64(), v.truncateToU64())
+                acc + grow * grow * bilinear(q, i, j, k, u - i.toF64(), v - j.toF64())
+            else:
+                acc
+        )
+        sum * (f64.pi / n.toF64())
+    )
+
+fn rmse(a: RandomAccess of (f64, u64), b: RandomAccess of (f64, u64)) -> f64 with OutOfBounds =
+    let sum = upto(a.size()).fold(0.0, (acc, i) ->
+        let d = a.at(i) - b.at(i)
+        acc + d * d
+    )
+    (sum / a.size().toF64()).sqrt()
+
+// The grey of a value: 0 .. 1 over the 256 levels, and the nearest end outside.
+fn grey(v: f64) -> u8 with Overflow =
+    if v.ieeeLt(0.0): 0
+    else if (1.0).ieeeLe(v): 255
+    else: (v * 255.0).truncateToU8()
+
+// The slice in the middle of the volume, as an image.
+fn writePgm(img: Volume) -> () with Console + Overflow + OutOfBounds =
+    Console.printLine("P5")
+    Console.printLine(img.width.show().concat(" ").concat(img.height.show()))
+    Console.printLine("255")
+    upto(img.width * img.height).fold((), (_, i) ->
+        Console.writeByte(grey(voxel(img, i % img.width, i / img.width, img.depth / 2)))
+    )
+
+fn main() -> () with Console + Decode + Overflow + OutOfBounds =
+    let n = readSize()
+    let img = phantom(n)
+    let (cs, sn) = (cosines(n), sines(n))
+    let back = backProjected(filtered(weighted(projected(img, cs, sn))), cs, sn)
+    if Console.readLine() == "pgm": writePgm(back)
+    else: Console.printLine(rmse(back.cells, img.cells).show())
