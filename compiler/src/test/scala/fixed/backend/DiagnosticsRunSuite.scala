@@ -19,6 +19,20 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
     Mode.Default.copy(ownership = false)
   )
 
+  test("a printer first needed in an abandoned baseline version is built again for the next version"):
+    val src =
+      """data Pt:
+        |    P(a: u64, b: String)
+        |fn half(x: X is Numeric) -> X with Overflow =
+        |    let _s = inspect(Pt.P(1, "a"))
+        |    x * 0.5
+        |fn main() -> () with Overflow =
+        |    let _h = half(3.0)
+        |    ()
+        |""".stripMargin
+    val (code, _, err) = run("diag_abandoned", src, "", Mode.Default)
+    assertEquals((code, diagnostics(err)), (0, List("P(a: 1, b: \"a\")")), err)
+
   test("inspect, trace and interpolation print to stderr, preserve the result and allocate nothing"):
     val name = "diag_native"
     val src =

@@ -352,24 +352,17 @@ object Props extends Phase:
       shapes <- PropData.shapes(unit, tree, ambient)
       data = (shapes.values.toList ++ defs.flatMap(_._2)).distinctBy(_.name).sortBy(_.name)
       premises = Premises.of(unit, own, p, homes)
-      named = (data ++ premises.flatMap(_.data)).map(_.name.takeWhile(_ != ' '))
     yield Lowered(
       Obligation(
         lowered.vars,
         defs.map(_._1),
         lowered.value,
         data,
-        !named.exists(guarded(unit)),
+        !(data ++ premises.flatMap(_.data)).exists(_.guarded),
         defs.map(_._1).filter(Witness.defined(_).nonEmpty)
       ),
       premises
     )
-
-  /** The names of the data types with an invariant (Rule P3.2): a value of one is not any value of its shape. */
-  private def guarded(unit: CompilationUnit): Set[String] =
-    unit.typing.toList.flatMap(_.invariants).collect {
-      case (id, ps) if ps.exists(fixed.typer.Invariants.ofValue(_, unit.symbols(id).name)) => unit.symbols(id).name
-    }.toSet
 
   /** A prop's body: the written-out form of the short form of an equivalence (`spec/type_system.md` Rule 6.2.h). */
   def body(unit: CompilationUnit, p: Trees.PropDecl): Tree =

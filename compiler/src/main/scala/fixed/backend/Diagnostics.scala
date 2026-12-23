@@ -33,6 +33,14 @@ private[backend] trait Diagnostics:
   private val printerNames = mutable.LinkedHashMap.empty[Type, String]
   private val pathPrinters = mutable.LinkedHashMap.empty[(Type, List[FieldStep]), String]
 
+  /** Forgets the printers recorded from here on, whose functions an abandoned [[Lower.attempt]] discards. */
+  protected def printersMark(): () => Unit =
+    def mark[K](m: mutable.Map[K, ?]): () => Unit =
+      val held = m.keySet.toSet
+      () => m.filterInPlace((k, _) => held(k))
+    val undo = List(mark(typeWitnessPrinters), mark(typeWitnessNames), mark(printerNames), mark(pathPrinters))
+    () => undo.foreach(_())
+
   /** Whether the unit uses a diagnostic sink at all. Units without one keep the existing witness symbols. */
   protected lazy val diagnosticsUsed: Boolean =
     lazy val sinkCall: Tree => Boolean = {

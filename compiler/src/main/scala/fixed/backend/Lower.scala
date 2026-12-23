@@ -295,6 +295,7 @@ final class Lower(
     val (built, instead, entries) = (baselines.toSet, instances.keySet.toSet, calledEntries.toMap)
     val (asked, cloned, recursing) = (requests.size, typeClones.keySet.toSet, recursed.toSet)
     val (marked, nestedMarked) = (fips.keySet.toSet, nestedFips.keySet.toSet)
+    val forgetPrinters = printersMark()
     val result = body
     if problems.size == count then Right(result)
     else
@@ -311,6 +312,7 @@ final class Lower(
       recursed.filterInPlace(recursing)
       fips.filterInPlace((f, _) => marked(f))
       nestedFips.filterInPlace((f, _) => nestedMarked(f))
+      forgetPrinters()
       Left(why)
 
   /** Instance `name` of `decl`, its body lowered in `outer`: its `sigma` for the type parameters, its

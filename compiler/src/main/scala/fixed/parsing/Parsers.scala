@@ -29,12 +29,14 @@ object Parser:
     * the cursor; `anchors` is the recovery frame stack (innermost
     * first); `owedDedents` counts off-side DEDENTs that were exited
     * bracket-aware but not yet drained (see comment on `addOwed`
-    * below). */
+    * below); `conditionEnd` is the index of the `->` that ends the
+    * `suchThat` condition being read, which is no lambda's. */
   final case class ParserState(
       tokens: Array[Token],
       idx: Int,
       anchors: List[BitSet],
-      owedDedents: Int
+      owedDedents: Int,
+      conditionEnd: Int = -1
   ):
     /** The current (next un-consumed) token. Always available — the
       * scanner has appended a final EOF to `tokens`. */

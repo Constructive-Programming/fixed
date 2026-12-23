@@ -126,8 +126,10 @@ enum Formula:
   /** Whether `arg` was built by the constructor `variant` of `data` (an ADT tester). */
   case Test(data: String, variant: String, arg: Term)
 
-/** A data type's shape: its variants and their fields, with the sorts the fields of a value have. */
-final case class DataSort(name: String, variants: List[DataVariant])
+/** A data type's shape: its variants and their fields, with the sorts the fields of a value have. `guarded`: the type
+  * has an invariant (Rule P3.2), so a value of it is not any value of its shape.
+  */
+final case class DataSort(name: String, variants: List[DataVariant], guarded: Boolean = false)
 
 /** One variant of a data type: its constructor and its fields in declaration order. */
 final case class DataVariant(name: String, fields: List[(String, Sort)])

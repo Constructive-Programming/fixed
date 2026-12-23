@@ -630,3 +630,24 @@ class LawsSuite extends munit.FunSuite:
     )
     assertEquals(v("Ranked.total")._1, PropStatus.Open, "NaN: neither a < b nor b < a")
     assertEquals(v("Ranked.incomparable")._1, PropStatus.Open, "incomparability is not transitive")
+
+  test("one generic function at two types is two functions, and two bounds are two sorts"):
+    val width = "cap Width:\n    fn width -> u8\nu8 satisfies Width:\n    fn width = 8\nu16 satisfies Width:\n" +
+      "    fn width = 16\nfn w(x: is Width) -> u8 = x.width\n"
+    val calls = width + "prop same: forall (a: u8, b: u16) -> (a == 5 && b == 5) implies w(a) == w(b)\n" +
+      "prop one: forall (a: u8, b: u8) -> a == b implies w(a) == w(b)\n"
+    assertEquals(statuses(calls)("same"), PropStatus.Open, "w is 8 at u8 and 16 at u16")
+    assertEquals(statuses(calls)("one"), PropStatus.Proved)
+    val bounds = "cap Tagged extends Eq:\n    fn tag -> u64\ncap C extends Substitutive:\n    fn c -> u8\n" +
+      "    prop bad: forall (x: is Tagged, y: is Tagged) -> x == y implies x.tag == y.tag\n" +
+      "    prop good: forall (x: Self, y: Self) -> x == y implies x.c == y.c\ncap O extends Ord:\n    fn o -> u8\n" +
+      "    prop total: forall (x: is PartialOrd, y: is PartialOrd) -> x <= y || y <= x\n"
+    val v = statuses(bounds)
+    assertEquals(List("C.bad", "C.good", "O.total").map(v), List(PropStatus.Open, PropStatus.Proved, PropStatus.Open))
+
+  test("an invariant is no premise at a constructor that stands under a condition"):
+    val pos = "data Pos:\n    Pos(k: i32)\n    prop pos: self.k > 0\n"
+    val guarded = pos +
+      "prop bad: forall (d: Pos, x: i32) -> d.k > 0 && (if x > 0: Pos.Pos(x).k > 0 else: x > 5)\n" +
+      "prop good: forall (d: Pos, x: i32) -> x > 0 implies Pos.Pos(x).k > 0\n"
+    assertEquals(List("bad", "good").map(statuses(guarded)), List(PropStatus.Open, PropStatus.Proved))

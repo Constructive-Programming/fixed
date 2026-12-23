@@ -356,7 +356,11 @@ class SubstitutionSuite extends munit.FunSuite, TyperTestSupport:
       "    fn key = self.n\n    prop keyed: forall (a: Mod, b: Mod) -> a == b implies a.key() == b.key()\n" +
       "fn main() -> u8 = 0\n"
     val proved = compileCode(viaPremise).props.find(_.name == "Mod.X.keyed").map(v => (v.status, v.premises))
-    assertEquals(proved, Some((fixed.prover.PropStatus.Proved, List("X.sub"))), "X.sub rests on Substitutive[Self]")
+    assertEquals(
+      proved,
+      Some((fixed.prover.PropStatus.Proved, List("X.sub"))),
+      "X.sub rests on Substitutive of its Self"
+    )
     assertEquals(
       e109(viaPremise),
       List(

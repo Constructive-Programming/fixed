@@ -347,12 +347,6 @@ private[parsing] object ExprParsers:
       (s3, Trees.DoBind(pat, rhs, span(pat.span, rhs.span)))
     else parseExpr(s)
 
-  /** True iff the current statement contains a top-level `<-` before
-    * its terminating NEWLINE/DEDENT/EOF — i.e. it's a `pat <- expr`
-    * bind rather than a plain expression. Tracks paren/bracket/brace
-    * depth so a `<-` inside a nested expression is not mistaken for
-    * the bind arrow.
-    */
   /** Opening / closing bracket kinds, for depth-tracking lookahead. */
   private[parsing] object Opener:
     def unapply(k: TokenKind): Boolean = k match
@@ -371,18 +365,18 @@ private[parsing] object ExprParsers:
       case TokenKind.RParen | TokenKind.RBracket | TokenKind.RBrace => true
       case _                                                        => false
 
+  /** True iff the current statement contains a top-level `<-` before
+    * its terminating NEWLINE/DEDENT/EOF — i.e. it's a `pat <- expr`
+    * bind rather than a plain expression. Tracks paren/bracket/brace
+    * depth so a `<-` inside a nested expression is not mistaken for
+    * the bind arrow.
+    */
   private[parsing] def isDoBindAhead(s: ParserState): Boolean =
-    @tailrec
-    def loop(i: Int, depth: Int): Boolean =
-      s.peek(i).kind match
-        case TokenKind.BackArrow if depth == 0                    => true
-        case TokenKind.Newline | TokenKind.Dedent | TokenKind.Eof => false
-        case Opener()                                             =>
-          loop(i + 1, depth + 1)
-        case Closer() =>
-          if depth == 0 then false else loop(i + 1, depth - 1)
-        case _ => loop(i + 1, depth)
-    loop(0, 0)
+    val end = scan(s) {
+      case (TokenKind.Newline | TokenKind.Dedent, _) => true
+      case (k, depth)                                => depth == 0 && (k == TokenKind.BackArrow || Closer.unapply(k))
+    }
+    s.peek(end).kind == TokenKind.BackArrow
 
   /** ForallExpr ::= "forall" "(" FnParam ("," FnParam)* ")"
     *                ("suchThat" Expr)? "->" InlineOrBlockExpr
@@ -390,7 +384,11 @@ private[parsing] object ExprParsers:
   private[parsing] def parseForallExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
     s0.afterKeyword(TokenKind.KwForall, "`forall`") { (s1, startTok) =>
       val (s2, binders) = parseFnParamList(s1)
-      val (s3, suchThat) = s2.optionally(TokenKind.KwSuchThat)(parseExpr)
+      val (s3, suchThat) =
+        s2.optionally(TokenKind.KwSuchThat) { s =>
+          val end = scan(s)((k, depth) => k == TokenKind.Arrow && depth == 0)
+          parseExpr(s.copy(conditionEnd = s.idx + end))
+        }
       val (s4, _) = expect(s3, TokenKind.Arrow, "`->` after forall binders")
       val (s5, body) =
         if s4.current.kind != TokenKind.Indent then parsePropExpr(s4)
@@ -555,26 +553,23 @@ private[parsing] object ExprParsers:
     * next non-NEWLINE token after it is `->`. */
   private[parsing] def lookaheadIsLambda(s: ParserState): Boolean =
     require(s.current.kind == TokenKind.LParen)
+    val after = scan(s)((k, depth) => Closer.unapply(k) && depth == 1) + 1
+
+    /** Skip a NEWLINE between `)` and `->` (multi-line lambda). */
+    val next = if s.peek(after).kind == TokenKind.Newline then after + 1 else after
+    s.peek(next).kind == TokenKind.Arrow && s.idx + next != s.conditionEnd && paramsShaped(s)
+
+  /** How far ahead of `s` the first token is at which `ends` holds, by its kind and the number of brackets open before
+    * it, or the end of the file.
+    */
+  private def scan(s: ParserState)(ends: (TokenKind, Int) => Boolean): Int =
     @tailrec
-    def loop(i: Int, depth: Int): Int =
-      s.peek(i).kind match
-        case Opener() =>
-          loop(i + 1, depth + 1)
-        case Closer() =>
-          val d1 = depth - 1
-          if d1 == 0 then i
-          else loop(i + 1, d1)
-        case TokenKind.Eof => -1
-        case _             => loop(i + 1, depth)
-    val found = loop(0, 0)
-    if found < 0 || !paramsShaped(s) then false
-    else
-      /** Skip a NEWLINE between `)` and `->` (multi-line lambda). */
-      val afterIdx = found + 1
-      val nextKind =
-        if s.peek(afterIdx).kind == TokenKind.Newline then s.peek(afterIdx + 1).kind
-        else s.peek(afterIdx).kind
-      nextKind == TokenKind.Arrow
+    def loop(i: Int, depth: Int): Int = s.peek(i).kind match
+      case k if k == TokenKind.Eof || ends(k, depth) => i
+      case Opener()                                  => loop(i + 1, depth + 1)
+      case Closer()                                  => loop(i + 1, depth - 1)
+      case _                                         => loop(i + 1, depth)
+    loop(0, 0)
 
   /** Whether `(` opens what can be a lambda's parameters: `)`, or a name followed by `,`, `:`, `=` or `)`. So
     * `(x is u8) -> P` (a `suchThat` condition, Rule 5.11) is a parenthesised expression.

@@ -65,7 +65,7 @@ object Prover:
   /** The library's version and this translation's (`+18`; raise it when the translation or what a status means
     * changes); part of the key of a recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2026-05-20+19"
+  val version: String = "princess-2026-05-20+20"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
@@ -303,7 +303,9 @@ object Prover:
 
   /** The values the goal and the hypotheses that are not premises name: the variables, the fields read from a value,
     * and a constructor applied to values that fit its fields. A constructor applied to an integer that is not known to fit its
-    * field's type (`R.R(a + 1)`) builds no value of the type.
+    * field's type (`R.R(a + 1)`) builds no value of the type, nor does one of a type with an invariant: the invariant
+    * may hold only under a condition the term stands under (`if x > 0: Pos.Pos(x).k …`), which an instance does not
+    * have.
     */
   private def ground(ob: Obligation)
       : List[Term] = (ob.goal :: ob.hypotheses.filterNot(isPremise)).flatMap(formulaTerms).distinct.filter(isValue(
@@ -316,7 +318,8 @@ object Prover:
     case Term.Field(_, _, _, inside) => isValue(ob, inside)
     case Term.Ctor(d, v, args)       =>
       val fields = ob.variant(d, v).fold(Nil)(_.fields.map(_._2))
-      fields.size == args.size && args.zip(fields).forall((a, f) => fits(ob, a, f))
+      !ob.data.exists(s => s.name == d && s.guarded) && fields.size == args.size &&
+      args.zip(fields).forall((a, f) => fits(ob, a, f))
     case _ => false
 
   /** Whether `a` is a value of the field sort `f`: a constant in its range, or a value whose sort lies within it. */

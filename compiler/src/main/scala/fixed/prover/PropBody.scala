@@ -3,7 +3,7 @@ package fixed.prover
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.Type.{ArrowType, PrimType}
-import fixed.core.{SymKind, SymbolId, render}
+import fixed.core.{SymKind, SymbolId, Type, render}
 import fixed.prover.Props.{IntLiteral, choice, comparison, leaf}
 import fixed.typer.Resolution
 
@@ -507,14 +507,15 @@ private[prover] object PropBody:
       case _                  =>
         e match
           case Trees.Apply(Callee(fn), args, _) =>
-            for xs <- Prover.all(args.map(raw(_, env))) yield Term.App(fn, xs, declaredRange(e, env))
+            for xs <- Prover.all(args.map(raw(_, env)))
+            yield Term.App(fn + atTypes(e, args, env), xs, declaredRange(e, env))
           case Trees.MethodCall(receiver, method, args, _) =>
             for
               target <- raw(receiver, env)
               sort <- receiverSort(receiver, env)
               operands <- Prover.all(args.getOrElse(Nil).map(raw(_, env)))
             yield Term.App(
-              s"$sort.${named.getOrElse(memberName(e, method, env))}",
+              s"$sort.${named.getOrElse(memberName(e, method, env))}${atTypes(e, args.getOrElse(Nil), env)}",
               target :: operands,
               declaredRange(e, env)
             )
@@ -539,13 +540,29 @@ private[prover] object PropBody:
     * so that a name the call does not reach (a parameter or a member that hides the top-level `fn`) lends no range.
     */
   private def declaredRange(e: Tree, env: Env): Option[VarType] =
+    declared(e, env).collect { case ArrowType(_, PrimType(name), _) => name }
+      .flatMap(VarType.integer).filter(t => env.sortOfTree(e).contains(t))
+
+  /** The declared type of a call's callee: a top-level `fn` of the program, or a capability's member. */
+  private def declared(e: Tree, env: Env): Option[Type] =
     val callee = e match
       case Trees.Apply(Callee(fn), _, _) =>
         env.unit.symbols.scopeFor(prelude = false).get(fn).filter(env.unit.symbols(_).kind == SymKind.Fn)
       case m: Trees.MethodCall => env.unit.resolutionOf(m).collect { case Resolution.CapMember(_, member) => member }
       case _                   => None
-    callee.map(env.unit.symbols(_).info).collect { case ArrowType(_, PrimType(name), _) => name }
-      .flatMap(VarType.integer).filter(t => env.sortOfTree(e).contains(t))
+    callee.map(env.unit.symbols(_).info)
+
+  /** The types of the arguments and of the result of the call `e` where its callee does not fix them: one generic
+    * function is another function at other types, `w(a)` at `a: u8` and `w(b)` at `b: u16`.
+    */
+  private def atTypes(e: Tree, args: List[Tree], env: Env): String =
+    def fixed(t: Type): Boolean = t match
+      case Type.TypeRef(id, _) if env.unit.symbols(id).kind == SymKind.TypeParam         => false
+      case Type.IsBound(_) | Type.CapRef(_, _) | Type.TypeVar(_) | Type.AppliedVar(_, _) => false
+      case _                                                                             => t.children.forall(fixed)
+    def at(t: Tree) = env.sortOfTree(t).map(_.spelling)
+      .orElse(env.unit.typeOf(t).map(u => env.unit.symbols.render(env.ambient.resolve(u)))).getOrElse("_")
+    if declared(e, env).forall(fixed) then "" else (args :+ e).map(at).mkString("[", ", ", "]")
 
   /** The spelling of a member call's receiver's sort, or of its type. */
   private def receiverSort(receiver: Tree, env: Env): Either[String, String] =

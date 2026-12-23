@@ -37,7 +37,9 @@ private[prover] object PropData:
     case Type.TypeRef(id, _) if isData(unit, id)                           => Right(Sort.Data(unit.symbols.render(t)))
     case Type.TypeRef(id, _) if unit.symbols(id).kind == SymKind.TypeParam => Right(Sort.Opaque(unit.symbols(id).name))
     case Type.TypeVar(_) | Type.AppliedVar(_, _) | Type.PartType           => Right(Sort.Opaque("Part"))
-    case Type.IsBound(_) | Type.CapRef(_, _) | Type.SelfType(_)            => Right(Sort.Opaque("Self"))
+    case Type.IsBound(_)                                                   => Right(Sort.Opaque(unit.symbols.render(t)))
+    case c: Type.CapRef                                                    => opaqueSort(unit, Type.IsBound(List(c)))
+    case Type.SelfType(_)                                                  => Right(Sort.Opaque("Self"))
     case other                                                             => Left(unit.symbols.render(other))
 
   /** Whether the runtime provides the order of the data type `id` (`BigDecimal`): an opaque sort for the prover. */
@@ -46,6 +48,10 @@ private[prover] object PropData:
 
   /** The data types `t` names, at any depth. */
   def dataTypesOf(unit: CompilationUnit, t: Type): List[SymbolId] = fixed.core.Cardinality.dataRefs(unit.symbols, t)
+
+  /** Whether the data type `id` has an invariant (Rule P3.2). */
+  private def guarded(unit: CompilationUnit, id: SymbolId): Boolean = unit.typing.toList.flatMap(_.invariants)
+    .exists((d, ps) => d == id && ps.exists(fixed.typer.Invariants.ofValue(_, unit.symbols(id).name)))
 
   /** The shapes of the data types `body` names, by spelling, from the types the typer recorded for its subtrees. */
   def shapes(unit: CompilationUnit, body: Tree, ambient: Ambient): Either[String, Map[String, DataSort]] =
@@ -67,7 +73,7 @@ private[prover] object PropData:
         val fields =
           variants.map(v => unit.symbols.fieldsOf(v.id).toList.map(f => f.name -> fieldType(unit, t, f.info)))
         Prover.all(fields.map(fs => Prover.all(fs.map((n, ft) => sortOf(unit, ft).map(n -> _))))).flatMap { sorts =>
-          val shape = DataSort(name, variants.zip(sorts).map((v, fs) => DataVariant(v.name, fs)))
+          val shape = DataSort(name, variants.zip(sorts).map((v, fs) => DataVariant(v.name, fs)), guarded(unit, id))
           fields.flatten.map(_._2).filter(dataTypesOf(unit, _).nonEmpty)
             .foldLeft[Either[String, Map[String, DataSort]]](Right(acc.updated(name, shape)))((a, ft) =>
               a.flatMap(shapeOf(unit, ft, _))

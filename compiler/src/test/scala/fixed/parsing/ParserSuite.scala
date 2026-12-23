@@ -213,6 +213,11 @@ class ParserSuite extends FunSuite with ParserTestSupport:
           case other                                           => fail(s"expected (x is u8), got $other")
       case other => fail(s"expected a prop with suchThat (x is u8), got $other")
 
+  test("Rule 5.11: a parenthesised name before `->` ends a `suchThat` condition, and a lambda in one is a lambda"):
+    for cond <- List("(ok)", "x == x && (ok)", "((ok))", "any((y) -> y)", "(any((y) -> y))") do
+      parseClean(s"prop p: forall (ok: bool, x: u8) suchThat $cond -> x == x\n")
+      parseClean(s"prop p: forall (ok: bool) suchThat ok -> forall (x: u8) suchThat $cond -> x == x\n")
+
   test("integer literal"):
     onlyFnBody(parseClean("fn f() -> u64 = 42\n")) match
       case IntValue(42) => ()
