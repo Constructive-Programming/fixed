@@ -78,20 +78,20 @@ What the checker showed about the contract is in rules 2 and 4 to 6 above.
 
 `Frames` follows holes and fills. The rules are in Rule MM7.1, "As built", the reasons in the decision record, "Lists and trees follow".
 
-**Against part 1** (`082f14d3`; instructions and cells are exact, times the best of 12). The other 12 programs of `bench/runtime` run the same instructions within 0.5 % and the same time within 2 %.
+**Against part 1** (`082f14d3`; instructions and cells are exact, times the best of 12). These are the numbers with the change of the runtime below. The other 12 programs of `bench/runtime` run in the same time within 2 %, and the same instructions within 0.5 % but for `inversions` (−4 %).
 
 | Program | Instructions | Time | Heap cells |
 |---|---:|---:|---:|
-| `points` | −21 % | −37 % | 1,005,003 → 3 |
-| `pairs` | −18 % | −31 % | 1,005,003 → 3 |
-| `shared_map` | −18 % | −21 % | 2,010,003 → 3 |
-| `scratch_tree` | −5 % | −10 % | 1,260,003 → 3 |
-| `bintrees` | −18 % | −5 % | 1,048,580 → 5 |
+| `points` | −31 % | −43 % | 1,005,003 → 3 |
+| `pairs` | −27 % | −35 % | 1,005,003 → 3 |
+| `shared_map` | −27 % | −21 % | 2,010,003 → 3 |
+| `scratch_tree` | −14 % | −11 % | 1,260,003 → 3 |
+| `bintrees` | −26 % | −14 % | 1,048,580 → 5 |
 | `generic_sum` | −2 % | −1 % | 20,009 → 9 |
-| `tree_twice` | −23 % | +5 % | 2,000,005 → 5 |
+| `tree_twice` | −31 % | −13 % | 2,000,005 → 5 |
 
-- `tree_twice` is the one program that gets slower. A fold that uses up a tree of 1,000,000 nodes reads the count word of both children at each node, to find that a frame cell has nothing to count, before it gets to them.
-- `inversions` does not change: its list goes to `para`, which stores the rest of the list, so it stays on the heap.
+- *The change of the runtime.* `tree_twice` was the one program that got slower, by 5 %, and `bintrees` gained only 5 %. A fold that uses up a tree of 1,000,000 nodes read the count word of both children at each node, only to find that a frame cell has nothing to count, and often missed the cache there. `fx_drop_moved` no longer reads them where the cell taken apart is a static or a frame cell: such a cell refers only to such cells (Rule MM4.2, as built).
+- `inversions` allocates as before (the runtime saves it 4 % of its instructions): its list goes to `para`, which stores the rest of the list, so it stays on the heap.
 - Peak memory of these programs is the same within 2 %.
 
 **Memory.** Peaks against the same program built with `--no-frames`:

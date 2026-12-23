@@ -338,8 +338,9 @@ extern "C" void fx_drop_moved(fx_header *h, u32 moved) {
         block_free(h);
         return;
     }
-    dup_moved(h, moved);
+    if (h->rc < 1) return;
     release_shared(h);
+    dup_moved(h, moved);
 }
 
 /* ---- the data stacks (Rules MM6.1, MM6.2), as `fixed_rt.c`'s, chunks from the arena ---- */

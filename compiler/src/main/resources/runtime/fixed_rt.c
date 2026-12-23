@@ -320,7 +320,9 @@ static __attribute__((noinline)) void free_moved(fx_header *h, uint32_t moved) {
 }
 
 /* The end of a cell taken apart: freed with its other children where it is uniquely held (a free,
-   not a count operation); else the moved references are duplicated and the cell released. */
+   not a count operation); released where it is shared, and the moved references duplicated. A static or
+   frame cell needs neither: it refers only to static and frame cells (spec/memory_management.md Rule
+   MM4.2, as built), which have nothing to count. A plain build does not even read those. */
 void fx_drop_moved(fx_header *h, uint32_t moved) {
     check_filled(h);
     check_live(h);
@@ -328,8 +330,18 @@ void fx_drop_moved(fx_header *h, uint32_t moved) {
         free_moved(h, moved);
         return;
     }
-    dup_moved(h, moved);
-    release_shared(h);
+    if (h->rc > 1) {
+        release_shared(h);
+        dup_moved(h, moved);
+        return;
+    }
+#ifdef FX_CHECK_FREE
+    for (uint32_t refs = moved; refs; refs &= refs - 1) {
+        fx_header *c = slot_at(h, __builtin_ctz(refs));
+        fx_dup(c); /* stops on a freed cell or an unfilled hole */
+        if (c && c->rc > 0) fx_die("internal error: a static or frame cell refers to a counted cell", 103);
+    }
+#endif
 }
 
 /* Code the compiler proved unreachable (a `match`'s excluded arm, a type with no value): test builds stop

@@ -161,8 +161,8 @@ object Rc:
     * loses that `dup`, and the end names `f`'s slot in a mask: `fx_drop_moved`,
     * `fx_reuse_excl_moved` or `fx_reuse_moved`. Where `x` is uniquely held at run time (its count
     * 1, which `fx_reuse_excl`'s exclusivity guarantees), the masked children pass to the fields
-    * and the others are released with the cell; where it is shared, a static or a frame cell, each
-    * masked child is duplicated and the cell released, as before. A `drop` of a cell a `Switch`
+    * and the others are released with the cell; where it is shared, each masked child is duplicated
+    * and the cell released, as before (nothing to do for a static or a frame cell). A `drop` of a cell a `Switch`
     * took apart (`apart`) is `fx_drop_moved` with what it moved, possibly nothing, so that the cell
     * is freed, not counted. References only: a slot's `dup` goes through its witness.
     */

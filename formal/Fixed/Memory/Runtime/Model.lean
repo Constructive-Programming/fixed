@@ -141,7 +141,8 @@ def reuseExcl (h : Heap) (p : Addr) (mask : Nat) : Option Heap :=
   | some ⟨.counted 1, ss⟩ => reclaim h p ss mask
   | _ => none
 
-/-- `fx_drop_moved`: the end of a cell taken apart. -/
+/-- `fx_drop_moved`: the end of a cell taken apart. For a static or frame cell the C code leaves out
+    the `dup`s: no cell it may refer to as built has a count, so they change nothing. -/
 def dropMoved (h : Heap) (p : Addr) (mask : Nat) : Option Heap := do
   let (h', token) ← reuse h p mask
   return if token.isSome then h'.put p none else h'

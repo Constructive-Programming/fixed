@@ -203,7 +203,7 @@ A bump reset cannot run `drop`. A `Frame` value that holds a reference to a `Hea
 
 A drop list is reported (§19) and disqualifies `fip` (§18).
 
-As built, neither case occurs: a value that holds a heap reference is placed on the heap, so a frame cell refers only to frame and static cells and a reset owes nothing.
+As built, neither case occurs: a value that holds a heap reference is placed on the heap, so a frame cell refers only to frame and static cells and a reset owes nothing. The runtime relies on it: where a static or a frame cell is taken apart, `fx_drop_moved` counts none of the fields moved out of it, so it has to change once one of the cases is built.
 
 ## 5. Class assignment
 
@@ -627,7 +627,7 @@ match list:
 **Rule PR6.1.a (Fields moved out of a cell taken apart).** A field that a `match` reads out of the cell it takes apart, and that is not used before the cell's end (its `drop`, or the reuse token taken from it), is moved, not duplicated, at every level of a nested pattern (the `match` reads every field of a cell that a case still needs before it tests one of them, `spec/pattern_matching.md` §8): the code takes no `dup` of it, and the cell's end names the slots moved. What the end does depends on the cell's count at run time:
 
 - count 1 (uniquely held; for an exclusively owned cell this is proved, Rule PR6.3): the moved references pass to the fields read, the cell's other counted children are released, and the cell is freed, or its memory becomes the reuse token. The free of a cell taken apart is not a count operation.
-- any other count (a shared `Heap` cell, a `Static` or a `Frame` cell): each moved reference is duplicated, as without the move, and the cell is released (its count decremented, or left alone where it has none).
+- any other count (a shared `Heap` cell, a `Static` or a `Frame` cell): each moved reference is duplicated, as without the move, and the cell is released (its count decremented, or left alone where it has none). As built, `fx_drop_moved` leaves both out for a `Static` or `Frame` cell, whose fields have no count either (Rule MM4.2).
 
 So `match list: List.Cons(h, t) => List.Cons(transform(h), recur(t))` takes no `dup` of `t` and no `drop` of it with the cell where `list` is uniquely held, and the same two operations as before where it is shared. A cell taken apart whose fields are not read (`List.Cons(h, _) => h`) ends the same way with nothing moved. The rule holds in every function, `fip` or not. A field of parameter type, whose `dup` goes through its witness, is not moved.
 
