@@ -50,7 +50,7 @@ object Products:
     * where the divisor is not zero ([[division]]). Where it is zero the operation has no value and nothing is said of
     * its unknown: a premise that holds there does not depend on it, and a goal is proved for every value of it.
     */
-  private def undivided(ob: Obligation): Obligation =
+  def undivided(ob: Obligation): Obligation =
     val met = scala.collection.mutable.LinkedHashMap.empty[(Term, Term), (Term, Term)]
     def divided(l: Term, r: Term) =
       met.getOrElseUpdate((l, r), (Term.Var(s"quotient~${met.size}"), Term.Var(s"remainder~${met.size}")))
@@ -183,7 +183,7 @@ object Products:
       case _              => None
 
   /** `f` with each operand `t` of its comparisons, outside a premise's binders, as `term(t)`. */
-  private def replaced(f: Formula, term: Term => Term): Formula =
+  private[prover] def replaced(f: Formula, term: Term => Term): Formula =
     f match
       case Formula.Cmp(op, l, r) => Formula.Cmp(op, term(l), term(r))
       case Formula.Not(g)        => Formula.Not(replaced(g, term))
@@ -208,7 +208,7 @@ object Products:
   private def variable(t: Term): Boolean = Obligation.constant(t).isEmpty
 
   /** The operands of the comparisons in `f`, outside a premise's binders. */
-  private def terms(f: Formula): List[Term] = f match
+  private[prover] def terms(f: Formula): List[Term] = f match
     case Formula.Cmp(_, l, r) => List(l, r)
     case Formula.Not(g)       => terms(g)
     case other                => Obligation.operands(other).fold(Nil)((l, r) => terms(l) ++ terms(r))

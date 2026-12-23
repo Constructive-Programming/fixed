@@ -55,14 +55,7 @@ object Props extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     val lock = PropsLock.recorded(unit)
     val homes = Premises.homes(unit) ++ Premises.tagged(unit) ++ Premises.discharges(unit) ++ Premises.trusted(unit)
-    val props = homes.flatMap { h =>
-      val data = h.declares.exists(PropData.isData(unit, _))
-      h.props.map { p =>
-        val invariant = data && fixed.typer.Invariants.ofValue(p, h.name)
-        val ob = h.runtime.fold(obligation(unit, h, p, homes))(Left(_))
-        Pending(qualified(h.name, p), p, ob, h.law && h.requireDischarge, invariant)
-      }
-    }
+    val props = pending(unit, homes, Laws.declared(unit))
     val keys = lockKeys(props)
     val broken = PropsLock.refuted(unit).filter((n, _) => props.exists(_.name == n))
     val known = if broken.isEmpty then complete(lock, keys) else Map.empty
@@ -91,6 +84,35 @@ object Props extends Phase:
     unit.copy(props = verdicts).report(verdicts.flatMap(diagnostics(unit.requireProved, broken)) ++ open ++
       merged(unit, verdicts) ++ substituted ++ Premises.needless(unit) ++ Premises.primitive(unit) ++
       fixed.typer.Replacements.diagnostics(unit))
+
+  /** The props at the top level that a goal of the unit may rest on (Rule P7.2.b): those `proved` and `assumed`, as
+    * [[run]] finds them, since the premises of one are only those before it. The typer asks for them before it types a
+    * body.
+    */
+  def laws(unit: CompilationUnit): List[Law] =
+    val declared = Laws.declared(unit)
+    if declared.isEmpty then Nil
+    else
+      val homes = Premises.homes(unit).filter(h => h.name.isEmpty && h.props.exists(p => declared.exists(_._1 eq p)))
+      val props = pending(unit, homes, declared)
+      val statuses = weaken(props, rounds(unit, props, props.map(first(unit, None, lockKeys(props), _))))
+      declared.map(_._2).filter(l => statuses.get(l.name).exists(_.counts))
+
+  /** The props of `homes` with their obligations, which take instances of `laws`. */
+  private def pending(
+      unit: CompilationUnit,
+      homes: List[Premises.Home],
+      laws: List[(Trees.PropDecl, Law)]
+  ): List[Pending] =
+    homes.flatMap { h =>
+      val data = h.declares.exists(PropData.isData(unit, _))
+      h.props.map { p =>
+        val invariant = data && fixed.typer.Invariants.ofValue(p, h.name)
+        val before = if h.name.isEmpty then laws.takeWhile(_._1.span.start < p.span.start) else laws
+        val ob = h.runtime.fold(obligation(unit, h, p, homes).map(_.matching(before.map(_._2))))(Left(_))
+        Pending(qualified(h.name, p), p, ob, h.law && h.requireDischarge, invariant)
+      }
+    }
 
   /** `E112` at a law of a declared `eq` or order that the prover neither proves nor refutes and no `assume` names
     * (`spec/stdlib.md` Rule S4.8.a): trust is written by the program, never recorded for it.
@@ -165,7 +187,18 @@ object Props extends Phase:
       val taken = premises.filter(q => names.contains(q.name))
       val data = (plain.data ++ taken.flatMap(_.data)).distinctBy(_.name).sortBy(_.name)
       val definitions = plain.definitions ++ taken.filter(_.defines.nonEmpty).map(_.formula)
-      plain.copy(hypotheses = plain.hypotheses ++ taken.map(_.formula), data = data, definitions = definitions)
+      val hypotheses = plain.hypotheses ++ taken.filter(_.matched.isEmpty).map(_.formula)
+      val ob = plain.copy(hypotheses = hypotheses, data = data, definitions = definitions)
+      Laws.applied(taken.flatMap(_.matched), ob).fold(ob)(_._1)
+
+    /** With those of `laws` that have an instance here as candidates. */
+    def matching(laws: List[Law]): Lowered =
+      val named = Laws.applied(laws, plain).fold(Nil)(_._2)
+      copy(premises =
+        premises ++ laws.filter(l => named.contains(l.name)).map(l =>
+          Premises.Premise(l.name, Formula.All(l.binders, l.body), Nil, matched = Some(l))
+        )
+      )
 
     /** The hash of its obligation with every candidate. */
     def key: String = PropsLock.key(withPremises(premises.map(_.name).toSet))

@@ -235,14 +235,16 @@ private[prover] object Premises:
 
   /** A candidate premise: the qualified name of the prop, its body as a hypothesis, and the shapes of its data types; a
     * law of a bound ([[laws]]) counts as `proved`: a satisfaction that declares its order discharges it ([[discharges]]),
-    * one the compiler provides or derives holds it by construction.
+    * one the compiler provides or derives holds it by construction. `matched`: a prop at the top level, of which an
+    * obligation takes instances.
     */
   final case class Premise(
       name: String,
       formula: Formula,
       data: List[DataSort],
       law: Boolean = false,
-      defines: Option[String] = None
+      defines: Option[String] = None,
+      matched: Option[Law] = None
   )
 
   /** The laws of the prelude's capabilities (`Eq`, `StrictPartialOrd`, `PartialOrd`, `Ord`, `spec/stdlib.md` §4.8), each with `Self` its

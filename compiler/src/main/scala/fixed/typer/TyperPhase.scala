@@ -3,7 +3,7 @@ package fixed.typer
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, Denotation, EffectBound, EffectRow, Phase, SymKind, SymbolTable, Type}
-import fixed.prover.PropsLock
+import fixed.prover.{Obligation, PropsLock, Prover, Result}
 import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 
 /** Namer, then Typer: types the body of every top-level `fn` against its declared return type,
@@ -71,7 +71,8 @@ object TyperPhase extends Phase:
         typeOnce(
           tree,
           TyperState(table).copy(removed = removed, known = known, goals = goals, lateFloats = floats),
-          resourceUnit
+          resourceUnit,
+          source
         )
       val learnt = Ranges.facts(typed)
       val clean = !typed.consulted.exists(_.cyclic(learnt)) && typed.consulted.forall(_.tableHeld(learnt))
@@ -132,15 +133,20 @@ object TyperPhase extends Phase:
         })
       case _ => state
 
-  private def typeOnce(tree: Tree, start: TyperState, source: Option[CompilationUnit]): TyperState =
+  private def typeOnce(
+      tree: Tree,
+      start: TyperState,
+      source: Option[CompilationUnit],
+      unit: Option[CompilationUnit]
+  ): TyperState =
     val items = tree match
       case Trees.CompilationUnit(items, _) => items
       case _                               => Nil
     val eq = declaredEq(start.symbols, items, preludeSatisfactions)
-    val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(start.copy(
-      declaredEq = eq,
-      invariants = Invariants.of(start.symbols, items)
-    ))(typeFnBody)
+    val stated =
+      PropTyper.topLevel(start.copy(declaredEq = eq, invariants = Invariants.of(start.symbols, items)), items)
+    val laws = unit.toList.flatMap(u => fixed.prover.Props.laws(u.copy(typing = Some(stated), prover = asked(stated))))
+    val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(stated.copy(laws = laws))(typeFnBody)
     val withPrelude = inPrelude(bodies) { s =>
       val fns = Stdlib.prelude.collect { case f: Trees.FnDecl if f.body.isDefined => f }.foldLeft(s)(typeFnBody)
       val laws = preludeLaws.filterNot(preludeDefaults.contains)
@@ -152,7 +158,7 @@ object TyperPhase extends Phase:
       Hiding.check(
         PropLiterals.check(
           Merges.finish(cleanupRows(
-            PropTyper.misplaced(PropTyper.topLevel(Declarations.check(s1, others), items), items),
+            PropTyper.misplaced(Declarations.check(s1, others), items),
             source
           ).finish),
           items
@@ -161,6 +167,13 @@ object TyperPhase extends Phase:
       ),
       items
     )
+
+  /** The prover as `s` asks it for a range goal, so that a prop at the top level is decided once for all rounds and
+    * `props.lock` keeps the result. A result that took more than `budget` is none.
+    */
+  private def asked(s: TyperState)(ob: Obligation, budget: Long): Result =
+    val found = s.goals.decide(ob, Span.NoSpan, "prop", prelude = false)
+    if found.steps <= budget then found else Result.Open(Prover.exhausted, budget)
 
   /** The types a satisfaction gives a body of `Eq.eq`, written or a program's capability's default, among the program's
     * `items` and the prelude's: not `Substitutive` by derivation (`spec/stdlib.md` §4.7.a).

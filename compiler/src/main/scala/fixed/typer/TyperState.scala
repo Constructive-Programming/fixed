@@ -49,7 +49,7 @@ final case class ClauseInfo(
   * site and effect; `tables`: the effect summary table of each `fn` this round typed ([[EffectTables]]). `lateFloats`:
   * the operations and `Numeric` member calls the round before found to be on `f32` or `f64` although their type was a
   * variable when typed; `openOps`: each one of this round whose type was a variable when typed, with that type
-  * ([[Ranges.floats]]). `unproved`: how many of the errors are `E107` ([[typeErrors]]).
+  * ([[Ranges.floats]]). `laws`: the props at the top level that a range goal may rest on. `unproved`: how many of the errors are `E107` ([[typeErrors]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -93,7 +93,8 @@ final case class TyperState(
     captures: List[CaptureEvent] = Nil,
     operations: List[OperationCall] = Nil,
     ambientCaptures: List[AmbientCapture] = Nil,
-    propSelf: Option[Type] = None
+    propSelf: Option[Type] = None,
+    laws: List[fixed.prover.Law] = Nil
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 

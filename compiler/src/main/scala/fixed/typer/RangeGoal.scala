@@ -2,7 +2,7 @@ package fixed.typer
 
 import fixed.ast.{Tree, Trees}
 import fixed.core.{Context, Elem, SymKind, SymbolId, Type, render}
-import fixed.prover.{CmpOp, Formula, Obligation, Products, Prover, Result, Term, VarType}
+import fixed.prover.{CmpOp, Formula, Laws, Obligation, Products, Prover, Result, Term, VarType}
 import fixed.typer.RangeGoal.{maxBranches, maxBranchings, reading, zeroC}
 import fixed.typer.Ranges.{bounded, bounds, callee, closed, isArray, sides, sizeOf, spelled, tails, valueParams}
 import fixed.util.Span
@@ -601,8 +601,15 @@ final private[typer] class RangeGoal(
             case refuted: Result.Refuted if plain == ob => refuted
             case _ if products                          => linear
             case open                                   => open
-      (result, ob)
+      (if proved(result) then result else lawful(ob, asked).getOrElse(result), ob)
     }
+
+  /** The proof of `ob`, which nothing else proves, with the instances of the props at the top level that it matches
+    * (`spec/properties.md` Rule P7.2.b). The prelude's goals have none, so that its rows do not depend on a program.
+    */
+  private def lawful(ob: Obligation, asked: Obligation => Result): Option[Result] =
+    val laws = if s.inPrelude then Nil else s.laws
+    Laws.applied(laws, Products.undivided(ob)).map((matched, _) => asked(Products.linear(matched))).filter(proved)
 
   private def proved(r: Result): Boolean = r match
     case _: Result.Proved => true

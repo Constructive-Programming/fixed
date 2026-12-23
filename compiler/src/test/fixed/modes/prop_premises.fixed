@@ -1,0 +1,29 @@
+// A read at a position in a grid of three sides: `rowFits`, used twice, removes every check of `voxel`.
+use std.io.Console
+
+prop rowFits: forall (y: N is Integral, h: N, z: N, d: N) ->
+    y < h && z < d && 0 <= h implies z * h + y < d * h
+
+data Volume:
+    Volume(width: u64, height: u64, depth: u64, rows: u64, cells: Array of f64)
+
+    prop planes: forall (v: Self) ->
+        if v.height == 0: v.rows == 0
+        else: v.rows / v.height == v.depth && v.rows % v.height == 0
+    prop full: forall (v: Self) ->
+        if v.width == 0: v.cells.size() == 0
+        else: v.cells.size() / v.width == v.rows && v.cells.size() % v.width == 0
+
+fn mk(width: u64, height: u64, depth: u64) -> Volume with Overflow =
+    let rows = height * depth
+    if width == 0 || height == 0: Volume.Volume(0, height, depth, rows, Updating.tabulate(0, (_i) -> 0.0))
+    else: Volume.Volume(width, height, depth, rows, Updating.tabulate(width * rows, (i) -> i.toF64()))
+
+fn voxel(v: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+    if x < v.width && y < v.height && z < v.depth: v.cells.at((z * v.height + y) * v.width + x)
+    else: OutOfBounds.outOfBounds()
+
+fn main() -> () with Console + Decode + Overflow + OutOfBounds =
+    let v = mk(u64.parse("6").fold((n) -> n, (_) -> 0), 4, 5)
+    Console.printLine(voxel(v, 2, 3, 1).show())
+    Console.printLine(voxel(v, 5, 3, 4).show())

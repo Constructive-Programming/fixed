@@ -1,0 +1,182 @@
+package fixed.prover
+
+import fixed.CompilationUnit
+import fixed.ast.Trees
+import fixed.core.Type
+import fixed.typer.Members
+
+/** A prop at the top level as a premise of any goal (`spec/properties.md` Rule P7.2.b): true of all integers its
+  * `binders` admit. It has infinitely many instances, so the compiler gives the prover those that `patterns` finds in
+  * the goal ([[Laws]]).
+  */
+final case class Law(name: String, binders: List[(String, IntSort)], body: Formula):
+  private val names = binders.map(_._1).toSet
+
+  /** The operations of the body that together name every binder, those of its conclusion first; none where they do not,
+    * so that the law has no instance.
+    */
+  val patterns: List[Term] =
+    val (kept, named) = Laws.operations(Laws.sides(body)).foldLeft((List.empty[Term], Set.empty[String])) {
+      case ((ps, had), t) =>
+        val here = Laws.variables(t)
+        if here.subsetOf(had) then (ps, had) else (t :: ps, had ++ here)
+    }
+    if named == names then kept.reverse else Nil
+
+  /** The body where the binders are `at`; for a binder of a limited type only where its value is in the range. */
+  def instance(at: Map[String, Term]): Formula =
+    val ranges = binders.collect { case (n, t: VarType) =>
+      Formula.And(Formula.Cmp(CmpOp.Le, Term.Const(t.lo), at(n)), Formula.Cmp(CmpOp.Le, at(n), Term.Const(t.hi)))
+    }
+    (ranges :+ Laws.substituted(body, at)).reduceRight(Formula.Implies(_, _))
+
+/** The instances of laws a goal is given. A pattern is matched against the goal's operations and its premises', up to
+  * the order of `+` and `*`; a binder stands for any part of a sum or a product, so `(z * h + y) * w + x` is a
+  * `z * h + y` twice. The operations the instances bring in are matched once more. The order is that of the goal, its
+  * premises and the laws, so every machine gives the same instances.
+  */
+object Laws:
+  /** ponytail: the most instances of a round of matching, and factors of a product matched; the rest is left out. */
+  private val (maxInstances, maxParts) = (12, 5)
+
+  /** `ob` with the instances of `laws` it matches as premises, and the laws they are of; none without a match. */
+  def applied(laws: List[Law], ob: Obligation): Option[(Obligation, List[String])] =
+    val found = instances(laws, ob)
+    Option.when(found.nonEmpty)(
+      (ob.copy(hypotheses = ob.hypotheses ++ found.map(_._2)), found.map(_._1.name).distinct)
+    )
+
+  /** The props at the top level of `unit` that are laws, in their order: over integers alone, by a type or by bounds of
+    * the prelude, and of `+`, `-`, `*` and comparisons. A capability of the program may have props that the integers
+    * break, so a prop over one says nothing of them.
+    */
+  def declared(unit: CompilationUnit): List[(Trees.PropDecl, Law)] =
+    val prelude = unit.symbols.prelude.values.toSet
+    def known(t: Type): Boolean = t match
+      case Type.TypeRef(id, _) => Members.boundsOf(unit.symbols, id).forall(known)
+      case Type.CapRef(id, as) => prelude(id) && as.forall(known)
+      case _                   => t.children.forall(known)
+    Props.declaredIn(unit.items).flatMap { p =>
+      val binders = Trees.subtrees(p.body).collect { case f: Trees.ForallExpr => f.binders }.flatten
+      val typed = binders.flatMap(unit.typeOf).forall(known)
+      val lowered = PropBody.lowered(unit, p.body, Ambient(None, None)).toOption.filter(_ => typed)
+      lowered.flatMap(b => of(p.name, b.vars, b.value)).map(p -> _)
+    }
+
+  private def of(name: String, vars: List[(String, Sort)], body: Formula): Option[Law] =
+    val binders = vars.collect { case (n, t: IntSort) if t != VarType.Bool => n -> t }
+    val arithmetic = Obligation.theoryFree(Obligation(binders, Nil, body))
+    Option.when(binders.size == vars.size && binders.nonEmpty && arithmetic)(Law(name, binders, body))
+
+  private def instances(laws: List[Law], ob: Obligation): List[(Law, Formula)] =
+    val stated = ob.hypotheses.flatMap(conjuncts).toSet
+
+    /** The conditions of an instance that no premise states: one with fewer is nearer to a proof. */
+    def unstated(f: Formula): Int = f match
+      case Formula.Implies(l, r) => conjuncts(l).count(!stated(_)) + unstated(r)
+      case _                     => 0
+    def round(formulas: List[Formula]) =
+      val targets = operations(formulas.flatMap(Products.terms)).distinct
+      val found =
+        for
+          law <- laws if law.patterns.nonEmpty
+          at <- law.patterns.foldLeft(List(Map.empty[String, Term])) { (found, p) =>
+            found.flatMap(b => targets.flatMap(matched(p, _, b))).distinct
+          }
+        yield law -> law.instance(at)
+      found.distinct.sortBy((_, f) => unstated(f)).take(maxInstances)
+    val first = round(ob.goal :: ob.hypotheses)
+    if first.isEmpty then Nil else (first ++ round(ob.goal :: ob.hypotheses ++ first.map(_._2))).distinct
+
+  private def conjuncts(f: Formula): List[Formula] = f match
+    case Formula.And(l, r) => conjuncts(l) ++ conjuncts(r)
+    case _                 => List(f)
+
+  /** The operands of the comparisons in `f`, those of a conclusion before its premises'. */
+  private[prover] def sides(f: Formula): List[Term] = f match
+    case Formula.Implies(l, r) => sides(r) ++ sides(l)
+    case other                 => Products.terms(other)
+
+  /** The sums and products among `ts` and their parts, each before its parts. */
+  private[prover] def operations(ts: List[Term]): List[Term] = ts.flatMap(t =>
+    val parts = if summands(t).size > 1 then summands(t).map(_._2) else factors(t)
+    if parts.size > 1 then t :: operations(parts) else Nil
+  )
+
+  private[prover] def variables(t: Term): Set[String] = Obligation.names(Formula.Cmp(CmpOp.Eq, t, t))
+
+  /** `t` as a sum: each summand with whether it is added. */
+  private def summands(t: Term): List[(Boolean, Term)] = t match
+    case Term.Add(l, r) => summands(l) ++ summands(r)
+    case Term.Sub(l, r) => summands(l) ++ summands(r).map((plus, x) => (!plus, x))
+    case _              => List(true -> t)
+
+  private def factors(t: Term): List[Term] = t match
+    case Term.Mul(l, r) => factors(l) ++ factors(r)
+    case _              => List(t)
+
+  private def total(parts: List[(Boolean, Term)]): Term =
+    val (added, taken) = parts.partition(_._1)
+    val sum = added.map(_._2).reduceOption(Term.Add(_, _)).getOrElse(Term.Const(0))
+    taken.foldLeft(sum)((s, p) => Term.Sub(s, p._2))
+
+  /** Whether two terms are one sum of products, whatever the order. */
+  private def same(a: Term, b: Term): Boolean = a == b || sorted(a) == sorted(b)
+
+  private def sorted(t: Term): String = t match
+    case Term.Add(_, _) | Term.Sub(_, _) =>
+      summands(t).map((plus, x) => (if plus then "+" else "-") + sorted(x)).sorted.mkString("(", "", ")")
+    case Term.Mul(_, _) => factors(t).map(sorted).sorted.mkString("*")
+    case _              => Obligation.show(t, identity)
+
+  private type Binding = Map[String, Term]
+
+  /** The bindings that extend `b` with which the pattern `p` is `t`. */
+  private def matched(p: Term, t: Term, b: Binding): List[Binding] = (p, t) match
+    case (Term.Var(n), _) => b.get(n) match
+        case Some(had) => if same(had, t) then List(b) else Nil
+        case None      => List(b.updated(n, t))
+    case (Term.Add(_, _) | Term.Sub(_, _), _) => parts(summands(p), summands(t), b)
+    case (Term.Mul(_, _), Term.Mul(_, _))     =>
+      val (ps, ts) = (factors(p), factors(t))
+      if ts.size > maxParts then Nil else products(ps, ts, b)
+    case _ => if p == t then List(b) else Nil
+
+  /** The summands `ps` against `ts`: each is one summand, but a last variable takes all that are left, or 0:
+    * `z * h` is `z * h + y` where `y` is 0.
+    */
+  private def parts(ps: List[(Boolean, Term)], ts: List[(Boolean, Term)], b: Binding): List[Binding] =
+    ps.sortBy(p => simple(p._2)) match
+      case Nil                                                         => if ts.isEmpty then List(b) else Nil
+      case (true, v: Term.Var) :: Nil if ts.isEmpty || ts.exists(_._1) => matched(v, total(ts), b)
+      case (plus, p) :: rest                                           =>
+        ts.indices.toList.filter(ts(_)._1 == plus).flatMap(i =>
+          matched(p, ts(i)._2, b).flatMap(parts(rest, ts.patch(i, Nil, 1), _))
+        )
+
+  /** The factors `ps` against `ts`: a variable takes any of them, the others one each. */
+  private def products(ps: List[Term], ts: List[Term], b: Binding): List[Binding] = ps.sortBy(simple) match
+    case Nil                   => if ts.isEmpty then List(b) else Nil
+    case (v: Term.Var) :: rest =>
+      val sizes = if rest.isEmpty then List(ts.size) else (1 to ts.size - rest.size).toList
+      sizes.flatMap(ts.indices.toList.combinations(_)).flatMap { chosen =>
+        val left = ts.indices.filterNot(chosen.contains).map(ts).toList
+        if chosen.isEmpty then Nil
+        else matched(v, chosen.map(ts).reduce(Term.Mul(_, _)), b).flatMap(products(rest, left, _))
+      }
+    case p :: rest =>
+      ts.indices.toList.flatMap(i => matched(p, ts(i), b).flatMap(products(rest, ts.patch(i, Nil, 1), _)))
+
+  /** Whether `p` is a variable, matched after the operations, which leave it less choice. */
+  private def simple(p: Term): Boolean = p match
+    case _: Term.Var => true
+    case _           => false
+
+  private[prover] def substituted(t: Term, at: Binding): Term = t match
+    case Term.Var(n)    => at.getOrElse(n, t)
+    case Term.Add(l, r) => Term.Add(substituted(l, at), substituted(r, at))
+    case Term.Sub(l, r) => Term.Sub(substituted(l, at), substituted(r, at))
+    case Term.Mul(l, r) => Term.Mul(substituted(l, at), substituted(r, at))
+    case _              => t
+
+  private[prover] def substituted(f: Formula, at: Binding): Formula = Products.replaced(f, substituted(_, at))

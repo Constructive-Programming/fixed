@@ -1,6 +1,6 @@
 # P9 — Props outside a type, algebraic laws, and facts on parameters and results
 
-**Status:** Design accepted by the owner, 2026-12-23. Stages 0 and 1 of §5 are built (`spec/properties.md` Rules P4.2.a and P4.3.b, `spec/stdlib.md` Rule S4.9.k); the rest is not, and is not normative in `spec/` yet.
+**Status:** Design accepted by the owner, 2026-12-23. Stages 0, 1 and 2 of §5 are built (`spec/properties.md` Rules P4.2.a, P4.3.b and P7.2.c, `spec/stdlib.md` Rule S4.9.k); the rest is not, and is not normative in `spec/` yet.
 **Decided by the owner (2026-12-23):** the prover uses every prop in scope when it removes a check; a law is written algebraically, apart from overflow; facts on parameters and results are designed together with top-level props; the argument of a refinement may be a parameter; the laws stand on one capability, `Integral`, a tag with laws.
 **Affects (when adopted):** `spec/properties.md` (Rules P4.2, P4.3.a, P7.2, P7.4, §3.3), `spec/type_system.md` (Rule 6.3.3, OQ-T3), `spec/stdlib.md` (§4.9), `spec/effects.md` (Rule E3.6.d), `spec/syntax_grammar.ebnf`. It is a first part of stage 3 of `docs/decisions/P7-stratified-verification.md`, without proof terms or induction.
 
@@ -118,20 +118,31 @@ After stage 3, `walnut_fdk` as committed, with only its types changed, should ru
 
 `rowFits` is `proved` in 21 steps, and stays open without `0 <= h`. A value of a type parameter bounded by `Integral` is an integer without limits for the prover, so the laws need no matching: what the prover shows of the integers with the lemmas for products follows from the twelve laws. The prelude has twelve, not three, because the proof uses all of them: a ring's (`addCommutes` to `distributes`), and those that tie the order to it (`shifts`, `scales`, `grows`, `discrete`).
 
-Differences from §1 and §2, each for stage 2:
+Differences from §1 and §2 that stage 2 left:
 
-- A prop at the top level takes no other prop there as a premise, and none takes it. That needs the matching of §3.
 - `pub prop` is refused, since no package reads the props of another.
 - A literal other than 0 and 1 is outside the fragment. No law says what `fromI64` gives; one that did would have to speak of its overflow.
 - A call with an argument of such a type is outside the fragment: `==` of a program's type need not be identity.
 - A false prop with a product stays open and is not refuted, since a product is an unknown to the prover.
+
+### Stage 2 as built (2026-12-23)
+
+`modes/prop_premises.fixed` reads a volume at `(z * height + y) * width + x`, without `let row`. With `rowFits` in the file no check is left in `voxel`; without it there are two of operations and one of the read. The invariants of the volume divide (`cells.size() / width == rows`), as those of the trace did, so the quotient stands for `d`.
+
+- **Matching** is `prover/Laws.scala`. It gives the instance for the row and the one for the cell from the same two patterns. The six instances with the fewest unstated conditions suffice for this read; the bound is 12 in each round.
+- **A summand may be 0.** `(z * height + y) * width` alone fits because `rowFits` holds with `y` as 0. Without that, the check of this product stayed.
+- **Order of the compile.** A prop at the top level is typed and decided before the bodies, in the typer, since a range goal needs its status. The prover phase decides it again with the same premises.
+- **Cost.** On `walnut_fdk`, which nothing in the prop helps yet, `rowFits` adds 395 goals that stay open, and about 0.6 s to a compile of 3.8 s that reads the lock.
+- **Not proved:** `z * (height * width) + (y * width + x)` in the same volume, where no premise writes a product of all three sides.
+
+Differences from §3: an instance is preferred by how many of its conditions a premise states, not by order alone. No report names the props of a range goal or says that the bound was reached. `pub prop` waits for packages that read each other's props.
 
 ## What was tried (2026-12-23)
 
 - `rowFits` over `u64` with the overflow condition, in a `data` body, is accepted and stays open after 625 steps: proofs of props do not use the product rules.
 - A `cap` that extends `Numeric + Ord` with `distributes` is refused with `T002`: `Self` of such a capability is not taken as a numeric operand, nor is the literal `0`. Stage 1 repaired this.
 - `u64 is below(10)` on a parameter is accepted. On a parameter of a function type and on a result it is `E107`.
-- Not tried: matching. That two uses of `rowFits` prove the position of a voxel is argued here and not run.
+- Two uses of `rowFits` prove the position of a voxel: argued here first, and run in stage 2.
 
 ## Open questions
 

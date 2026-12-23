@@ -120,8 +120,26 @@ The built-in integer types are `Integral`; floats are not. A type of
 your own writes `T satisfies Integral` and an `assume prop` for each
 law, which the prover cannot show of its operators.
 
-The prover does not use a top-level prop to remove a check yet
-(`docs/decisions/P9-algebraic-props.md`, stage 2).
+The prover uses every prop of the file that is proved or assumed when it
+decides whether an operation or a read needs a check. You do not name it
+where you use it:
+
+```fixed
+fn voxel(v: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+    if x < v.width && y < v.height && z < v.depth:
+        v.cells.at((z * v.height + y) * v.width + x)
+    else:
+        OutOfBounds.outOfBounds()
+```
+
+With `rowFits` in the file, and invariants of `Volume` that give the number
+of its cells, nothing of that position is checked at run time. `rowFits` is
+used twice: for the row `z * v.height + y`, and for the cell in it. A prop
+may also rest on those written before it.
+
+An instance is found by its operations, so write the prop with the shape of
+the code, `z * h + y < d * h`. An `assume prop` is used as a proved one is:
+if it is false, a check that was needed is gone.
 
 ## Properties on capabilities
 
