@@ -435,3 +435,16 @@ class LinearEffectSuite extends munit.FunSuite:
     assert(ds.map(_.span.start).distinct.size >= 2, ds.toString)
     assert(ds.forall(_.message.length < 300), ds.map(_.message.length).max.toString)
     assert(!unit.diagnostics.exists(_.message.contains("did not converge")), unit.diagnostics.toString)
+
+  test("a failure is reported once, however many local handlers a cycle of calls wraps it in"):
+    val n = 8
+    val fns = (0 until n).map(i =>
+      s"fn f$i(x: u8) -> u8 with Diverge =\n    handle (x + 1):\n        Overflow.overflow() =>\n            " +
+        s"if x == $i: unreachable(\"$i\") else: if x == 9: f${(i + 1) % n}(x) else: f${(i + 3) % n}(x)\n"
+    ).mkString
+    val cyclic = "linear effect Ask:\n    fn ask -> u8\n" + fns +
+      "fn main(x: u8) -> u8 with Diverge =\n    handle Ask.ask():\n        Ask.ask() => resume(f0(x))\n"
+    val ds = compileCode(cyclic).diagnostics.filter(_.code == DiagCode.E083)
+    val panics = ds.filter(_.message.contains("unreachable"))
+    assertEquals(panics.map(_.span.start).distinct.size, n, compileCode(cyclic).diagnostics.mkString("\n"))
+    assertEquals(panics.size, n, panics.mkString("\n"))

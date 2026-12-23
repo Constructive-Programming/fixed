@@ -78,11 +78,12 @@ final private[qtt] case class Issue(
     if contexts.isEmpty then cause
     else contexts.map(_._2).mkString + cause
 
-  /** Identity of the failure for deduplication: the failing site and message, plus the distinct
-    * locally handled clauses that wrap it (without recursively growing the rendered message).
+  /** Identity of the failure for deduplication: the failing site and message, not the locally handled clauses that wrap
+    * it. Functions that handle each other's failures in a cycle reach one site through every order of their clauses, more
+    * of them than any summary can hold; the wrappers of the first are reported.
     */
   def stableKey: Issue.Key =
-    (span.start, span.end, cause, contexts.map(_._1))
+    (span.start, span.end, cause)
 
   /** Add a locally handled clause wrapper; a recursive revisit of the same clause adds no depth. */
   def inLocalHandler(token: Issue.HandlerToken, prefix: String): Issue =
@@ -91,7 +92,7 @@ final private[qtt] case class Issue(
 
 private[qtt] object Issue:
   final case class HandlerToken(effect: SymbolId, op: String, start: Int, end: Int)
-  type Key = (Int, Int, String, List[HandlerToken])
+  type Key = (Int, Int, String)
 
   def apply(span: Span, what: String): Issue = new Issue(span, what, Nil)
 
