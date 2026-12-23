@@ -274,12 +274,14 @@ class FrameSuite extends munit.FunSuite:
 
   /** A cell a function only reads goes on its frame; the same cell with a hole (`Rhs.Hole`,
     * `spec/memory_management.md` §7.1) stays on the heap: a frame cell holds no reference it would
-    * owe a drop, and a hole may be filled with one.
+    * owe a drop, and a hole may be filled with one. So does what is filled in, though it lives no longer
+    * ([[Memory]]).
     */
   test("a cell with a hole is never a frame cell"):
-    val List(c, h, u, x, r, o) =
+    val List(c, v, h, u, x, r, o) =
       List(
         "c" -> CType.Boxed,
+        "v" -> CType.Boxed,
         "h" -> CType.Hole,
         "u" -> CType.Unit,
         "x" -> CType.Boxed,
@@ -294,8 +296,9 @@ class FrameSuite extends munit.FunSuite:
       val body =
         if !holed then cell(Atom.StrC("s"))(read)
         else
-          val fill = Expr.Let(h, Rhs.Hole(c, 0), Expr.Let(u, Rhs.Fill(h, Atom.StrC("s")), read))
-          Expr.Let(o, Rhs.Call("fx_hole", Nil, runtime = true), cell(o)(fill))
+          val fill = Expr.Let(h, Rhs.Hole(c, 0), Expr.Let(u, Rhs.Fill(h, v), read))
+          val value = Expr.Let(v, Rhs.Con(1, List(Atom.StrC("s"))), fill)
+          Expr.Let(o, Rhs.Call("fx_hole", Nil, runtime = true), cell(o)(value))
       Fn(names(holed), Nil, CType.Unit, body)
     val calls =
       names.values.foldRight(Expr.Ret(Atom.UnitC): Expr)((f, e) => Expr.Let(r, Rhs.Call(f, Nil, runtime = false), e))

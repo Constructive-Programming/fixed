@@ -389,3 +389,46 @@ class MemorySuite extends munit.FunSuite:
         assert(report.contains(entry), s"$n, budget $b: $entry: $report")
       }
     }
+
+  /** The loop that builds a list fills each cell into the hole of the one before (`spec/memory_management.md` §7.1). */
+  test("a cell filled into a hole of a caller's cell is Dest of that hole"):
+    val code = "use std.io.Console\n\n" + boxes +
+      "fn list(n: u64) -> List of Box3 =\n" +
+      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(Box3.Box3(i, i, i), i + 1))\n\n"
+    val a = analysed(code, "list(3).length()", "Console")
+    val cells = a.memory.allocations.filter(_._1.contains("List of Box3.unfoldLoop")).values.flatten.toList
+    assert(cells.nonEmpty, a.memory.allocations.keys)
+    cells.foreach { c =>
+      val List(hole) = c.escapes.toList.collect { case Escape.Filled(h) => h }: @unchecked
+      assertEquals(c.cls, LifetimeClass.DestOf(hole))
+      assertEquals(c.reasons, List(s"filled into `$hole`, a hole of a caller's cell"))
+    }
+
+  /** `main` fills `x` into a hole of `c`, a cell of its own, or into its parameter `h`, and returns `c`, `x` or neither. A
+    * hole of a cell it did not build is not followed.
+    * `r` holds `c`, as a field or filled into a hole too: `x` then goes where `r` does, two cells on.
+    */
+  test("a value filled into a hole of a cell that stays, of one returned, of a parameter, and returned as well"):
+    val List(c, x, o, r, h, k, u) =
+      List("c", "x", "o", "r").map(_ -> CType.Boxed).appendedAll(List("h", "k").map(_ -> CType.Hole) :+
+        "u" -> CType.Unit)
+        .map[Atom.Var](Atom.Var(_, _))
+    val cell = (v: Atom.Var, field: Atom, body: Expr) => Expr.Let(v, Rhs.Con(1, List(field)), body)
+    val fill = (body: Expr) => cell(x, Atom.StrC("s"), Expr.Let(u, Rhs.Fill(h, x), body))
+    val holed = (c: Atom.Var, h: Atom.Var, body: Expr) =>
+      Expr.Let(o, Rhs.Call("fx_hole", Nil, runtime = true), cell(c, o, Expr.Let(h, Rhs.Hole(c, 0), body)))
+    val own = (body: Expr) => holed(c, h, body)
+    val memory = (params: List[Atom.Var], body: Expr) =>
+      Backend.analyseCore(List(Fn("main", params, CType.Boxed, body))).memory
+    val classOf = (params: List[Atom.Var], body: Expr) =>
+      memory(params, body).allocations("main").find(_.name == "x").map(_.cls).get
+    assertEquals(classOf(Nil, own(fill(Expr.Ret(Atom.UnitC)))), LifetimeClass.Frame("main"))
+    assertEquals(classOf(Nil, own(fill(Expr.Ret(c)))), LifetimeClass.Dest)
+    assertEquals(classOf(Nil, own(cell(r, c, fill(Expr.Ret(r))))), LifetimeClass.Dest)
+    val linked = holed(r, k, own(Expr.Let(u, Rhs.Fill(k, c), fill(Expr.Ret(r)))))
+    assertEquals(classOf(Nil, linked), LifetimeClass.Dest)
+    assertEquals(classOf(List(c, h), fill(Expr.Ret(c))), LifetimeClass.DestOf("h"))
+    assertEquals(classOf(List(c, h), fill(Expr.Ret(x))), LifetimeClass.Heap)
+    assertEquals(classOf(List(c), Expr.Let(h, Rhs.Hole(c, 0), fill(Expr.Ret(Atom.UnitC)))), LifetimeClass.Heap)
+    val passed = memory(List(x, h), Expr.Let(u, Rhs.Fill(h, x), Expr.Ret(Atom.UnitC)))
+    assertEquals(passed.escapes("main"), List(ParamEscape.Unbounded, ParamEscape.None))

@@ -1,0 +1,106 @@
+// Lists and trees built from their first cell on, each cell with a hole that the next one fills
+// (`spec/memory_management.md` §7.1, "Holes"). Those that only their caller reads may lie on its frame
+// one day (`docs/plans/result-areas.md`): `numbers`, `boxes`, `nodes` (a node's two holes filled in turn),
+// `rebuilt` and `passed` (built two calls down). The others may not, or only in part: `shared` and `leaves` fill
+// their cells with a counted value of their caller, which a frame would never give up; `chosen` returns
+// a cell that its list holds; `wrapped` returns the list in a cell; `turns` drops a list at each step of a loop;
+// `cut` aborts with a hole open. Each list and tree is read twice, so none is fused.
+use std.io.Console
+
+data Box3:
+    Box3(a: u64, b: u64, c: u64)
+
+data Tree of A:
+    Tip
+    Bin(left: Tree of A, value: A, right: Tree of A)
+
+data Kept:
+    Kept(items: List of Box3, count: u64)
+
+fn weight(b: Box3) -> u64 with Overflow = b.a + 2 * b.b + 3 * b.c
+
+fn total(xs: List of Box3) -> u64 with Overflow = xs.fold(0, (s, b) -> s + weight(b))
+
+fn size(xs: List of Box3) -> u64 with Overflow = xs.fold(0, (s, _) -> s + 1)
+
+fn weights(t: Tree of Box3) -> u64 with Overflow = t.fold(() -> 0, (l, b, r) -> l + weight(b) + r)
+
+fn count(t: Tree of Box3) -> u64 with Overflow = t.fold(() -> 0, (l, _, r) -> l + 1 + r)
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn boxesTo(n: u64) -> List of Box3 with Overflow =
+    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(Box3.Box3(i, i + 1, i + 2), i + 1))
+
+fn numbers(n: u64) -> u64 with Overflow =
+    let xs = upto(n)
+    xs.fold(0, (s, x) -> s + x) + xs.fold(0, (s, _) -> s + 1)
+
+fn boxes(n: u64) -> u64 with Overflow =
+    let xs = boxesTo(n)
+    total(xs) + size(xs)
+
+fn nodes(n: u64) -> u64 with Overflow =
+    let t = Tree.unfold(0, (i) -> if i >= n: Tree.Tip else: Tree.Bin(2 * i + 1, Box3.Box3(i, 1, 1), 2 * i + 2))
+    weights(t) + count(t)
+
+fn rebuilt(n: u64) -> u64 with Overflow =
+    let xs = boxesTo(n)
+    let ys = xs.map((b) -> Box3.Box3(b.c, b.b, b.a))
+    total(ys) + size(ys) + total(xs)
+
+fn twiceTo(n: u64) -> List of Box3 with Overflow = boxesTo(2 * n)
+
+fn passed(n: u64) -> u64 with Overflow =
+    let xs = twiceTo(n)
+    total(xs) + size(xs)
+
+fn shared(n: u64, b: Box3) -> u64 with Overflow =
+    let xs = upto(n)
+    let ys = xs.map((_) -> b)
+    total(ys) + size(ys) + xs.fold(0, (s, x) -> s + x)
+
+fn leaves(n: u64, b: Box3) -> u64 with Overflow =
+    let t = Tree.unfold(0, (i) -> if i >= n: Tree.Tip else: Tree.Bin(2 * i + 1, b, 2 * i + 2))
+    weights(t) + count(t)
+
+fn last(xs: List of Box3, b: Box3) -> Box3 = xs.fold(b, (_, x) -> x)
+
+fn chosen(n: u64, b: Box3) -> Box3 with Overflow =
+    let xs = boxesTo(n)
+    if size(xs) > 2:
+        last(xs, b)
+    else:
+        b
+
+fn wrapped(n: u64) -> Kept with Overflow =
+    let xs = boxesTo(n)
+    Kept.Kept(xs, size(xs))
+
+fn turns(n: u64, s: u64) -> u64 with Overflow + Diverge =
+    if n == 0:
+        s
+    else:
+        turns(n - 1, s + boxes(n))
+
+fn check(i: u64, bad: u64) -> u64 with Fail of String =
+    if i == bad:
+        Fail.fail("bad")
+    else:
+        i
+
+fn cut(n: u64, bad: u64) -> u64 with Overflow =
+    let b = Box3.Box3(n, bad, 1)
+    handle (upto(n).map((x) -> Box3.Box3(check(x, bad), 1, b.a))):
+        Fail.fail(_) => weight(b)
+        return(ys) => total(ys) + size(ys) + weight(b)
+
+fn row(xs: List of u64) -> String = xs.fold("", (s, x) -> s.concat(x.show()).concat(" "))
+
+fn main() -> () with Console + Overflow + Diverge =
+    let b = Box3.Box3(5, 6, 7)
+    Console.printLine(row([numbers(10), boxes(10), nodes(10), rebuilt(10), passed(5)]))
+    Console.printLine(row([shared(10, b), leaves(10, b), weight(chosen(10, b)), weight(chosen(2, b)), weight(b)]))
+    let k = wrapped(10)
+    Console.printLine(row([total(k.items), k.count, turns(4, 0), cut(10, 20), cut(10, 5), cut(10, 0)]))
+    Console.printLine(row([numbers(0), boxes(0), nodes(0), rebuilt(1), passed(0), shared(1, b), leaves(0, b)]))

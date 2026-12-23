@@ -88,7 +88,7 @@ object FipCheck:
       case (f, x)
           if !inPlace((f, x.name)) &&
             (x.cls match {
-              case LifetimeClass.Heap | _: LifetimeClass.Region => true; case _ => false
+              case LifetimeClass.Heap | _: LifetimeClass.Region | _: LifetimeClass.DestOf => true; case _ => false
             }) =>
         error(
           "heap allocation (Rule MM18.1(1))",

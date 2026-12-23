@@ -56,8 +56,8 @@ flowchart TD
         ActStatic["Class: Static\nBuilt for string literals, variants without fields and closures without captures:\na constant cell whose count word is the immortal sentinel -1, never counted or freed"]
 
         CheckLong{"Long-lived?\n(Rule MM5.2)"}
-        CheckDest{"Escapes only into\nthe function's result?"}
-        ActDest["Class: Dest(result)\nSpecified: hidden destination parameter (Rule MM7.1, F1, not built)\nBuilt: clone g#frame bumps reference-free results in the caller's frame;\nany other result is a Heap cell"]
+        CheckDest{"Escapes only into the function's\nresult, or into one hole of a caller?"}
+        ActDest["Class: Dest(result), or Dest(p) where it is filled into a hole p of a caller's cell\nSpecified: hidden destination parameter (Rule MM7.1, F1, not built)\nBuilt: clone g#frame bumps reference-free results in the caller's frame;\nany other result is a Heap cell"]
         ActFrame["Class: Frame(f)\nBuilt: bumped on the function's data stack where every use is local\n(field read, match, field of another frame cell, argument not kept);\nreset at return or at a self tail call.\nCount word holds the sentinel, or no count word (bare)\nwhere only code compiled for it reaches it (cbbdebb)"]
 
         CheckCohesive{"Member of a cohesive group?\n(Rule MM5.4)"}
@@ -158,7 +158,7 @@ Quantities (`0`, `1`, `ω`) count occurrences on the typed tree; they give erasu
 
 M10 (`backend/Memory.scala`) gives each allocation a class by Rule MM5.3, and `--explain-memory` prints it with the place the generated code actually uses:
 - **Not long-lived, used only in its scope $\implies$ `Frame(f)`:** the cell is bumped on the function's data stack and freed by one reset when the activation ends, at return or at a self tail call. Code generation places it there only when every use is local: a field read, a `match`, a field of another cell on the same frame, or an argument of a direct call that does not keep it (`backend/Frames.scala`). Such a cell keeps its descriptor (tag and reference map); its count word holds the immortal sentinel, or is left out where only code compiled for the cell's layout reaches it (`cbbdebb`). A fold step is its own function, so its temporaries are `Frame` of the step.
-- **Escapes only into the result $\implies$ `Dest(result)`:** the specified form is a hidden destination parameter through any call depth (Rule MM7.1; decided as F1, not built). Built: a function whose results are all reference-free cells it builds gets a clone `g#frame`, which bumps them in the caller's frame. Any other result is a heap cell.
+- **Escapes only into the result $\implies$ `Dest(result)`:** the specified form is a hidden destination parameter through any call depth (Rule MM7.1; decided as F1, not built). Built: a function whose results are all reference-free cells it builds gets a clone `g#frame`, which bumps them in the caller's frame. Any other result is a heap cell. A value that goes only into a hole of a caller's cell is `Dest(p)`, `p` the hole; it is a heap cell too.
 - **Long-lived and a cohesive group $\implies$ `Region(r)`:** one count per region instead of one per cell (Rule MM5.4). M10 finds such groups within one function; counted regions are not built, so these cells are heap cells.
 - **Long-lived otherwise $\implies$ `Heap`:** a value with unbounded escape, or a carried value whose step is not garbage-free (Rule MM5.2(b)). Putting such a carried value on a data stack would keep every dead version alive until the loop ends, the leak MLKit's regions showed in tail-recursive loops; on the heap Perceus frees each version as it dies.
 

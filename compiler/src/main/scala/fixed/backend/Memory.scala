@@ -11,18 +11,25 @@ enum Escape:
   case Field(into: String)
   case Closure(by: String)
   case Carried(loop: String)
+
+  /** Into the hole that parameter `param` is: the cell with the hole is a caller's. */
+  case Filled(param: String)
   case Unbounded(why: String)
 
-/** A lifetime class (Rule MM3.1). `Inline` is M11's; `Erased` values are not allocations. */
+/** A lifetime class (Rule MM3.1). `Inline` is M11's; `Erased` values are not allocations. `DestOf(p)`: `Dest(p)`, where
+  * the cell with the hole `p` is.
+  */
 enum LifetimeClass:
   case Frame(scope: String)
   case Dest
+  case DestOf(param: String)
   case Region(root: String)
   case Heap
 
   def show: String = this match
     case Frame(s)  => s"Frame($s)"
     case Dest      => "Dest(result)"
+    case DestOf(p) => s"Dest($p)"
     case Region(r) => s"Region($r)"
     case Heap      => "Heap"
 
@@ -61,12 +68,15 @@ final class MemoryTable(
   * parameter's escape changes (`None < IntoResult < Unbounded`). A value stored into another
   * escapes wherever that one does, so a field's escape set contains its container's; a value read
   * from another, or returned by a call of a closure, may be a part of it, so the container's
-  * escape set contains the part's.
+  * escape set contains the part's. A value filled into a hole of a cell this function builds is stored
+  * into that cell; the walk binds the cell only after the fill, so the cell's escapes are those of the walk before. One
+  * filled into a hole that is a parameter goes where the callers' cell goes.
   *
   * Classes follow Rule MM5.3 in order: a long-lived allocation (Rule MM5.2: unbounded escape, or
   * carried by a loop whose step is not garbage-free) is `Region` if it belongs to a cohesive group
   * of this function (Rule MM5.4; the search stays within one function, OQ-MM4), else `Heap`; one
-  * that escapes only into the result is `Dest`; any other is `Frame` of its function. A lambda's
+  * that escapes only into the result is `Dest`, one that goes only into the hole of a parameter
+  * `DestOf` it, and one that does both is `Heap`; any other is `Frame` of its function. A lambda's
   * body is its own function, so a fold step's temporaries are `Frame` of that step.
   *
   * ponytail: escape detail through Core only; continuation escapes do not occur until capturing
@@ -107,16 +117,17 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     )
 
   private def fixpoint(): Unit =
-    val before = signatures.toMap
+    val before = escapeOf.toMap
     fns.foreach { f =>
       val esc = Escapes(f).walk(f.body, Set(Escape.Result), tail = true)
       escapeOf(f.name) = esc
       signatures(f.name) = f.params.map(p => summary(esc.getOrElse(p.name, Set.empty)))
     }
-    if signatures.toMap != before then fixpoint()
+    if escapeOf.toMap != before then fixpoint()
 
+  /** A parameter that a hole of a caller takes is `Unbounded`: no fact of a signature names that cell. */
   private def summary(es: Set[Escape]): ParamEscape =
-    if es.exists { case _: Escape.Unbounded => true; case _ => false } then ParamEscape.Unbounded
+    if es.exists { case _: Escape.Unbounded | _: Escape.Filled => true; case _ => false } then ParamEscape.Unbounded
     else if es(Escape.Result) then ParamEscape.IntoResult
     else ParamEscape.None
 
@@ -132,6 +143,11 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
 
   /** The escapes in function `fn`, found by one backward walk over its body. */
   final private class Escapes(fn: Fn):
+    private val before = escapeOf.getOrElse(fn.name, Map.empty)
+    private val lets = Core.lets(fn.body)
+    private val built = lets.collect { case (x, _: Rhs.Con | _: Rhs.Reuse) => x.name }.toSet
+    private val cells =
+      lets.collect { case (h, Rhs.Hole(c: Atom.Var, _)) if built(c.name) => h -> c.name }.toMap[Atom, String]
 
     /** The escapes of every variable `e` uses; a `Ret` flows to `target`, and `tail` says whether
       * `e`'s result is `fn`'s. Bound variables keep their entries, so the result also gives each
@@ -168,7 +184,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
           merge(flows(List(c), ex), flows(as, Set(unseen)))
         case Rhs.CallTable(_, _, as, _) =>
           flows(as, Set(Escape.Unbounded(s"passed through a capability table, at ${where.start}")))
-        case Rhs.Fill(_, v) => flows(List(v), Set(Escape.Unbounded("stored into a hole")))
+        case Rhs.Fill(h, v)                                                    => flows(List(v), filled(h))
         case Rhs.Call(f, as, true) if f == "fx_abort" || f == "fx_abort_owned" =>
           flows(as, Set(Escape.Unbounded(s"an abort payload, at ${where.start}")))
         case Rhs.Call(Methods.cloneCell, as, true) =>
@@ -180,6 +196,13 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
         case Rhs.If(_, t, e)        => merge(walk(t, ex, last), walk(e, ex, last))
         case Rhs.Switch(_, cases)   => cases.map(c => walk(c._2, ex, last)).foldLeft(Map.empty)(merge)
         case _                      => Map.empty
+
+    /** Where a value filled into `h` goes. */
+    private def filled(h: Atom): Set[Escape] =
+      (cells.get(h), fn.params.find(_ == h)) match
+        case (Some(c), _) => before.getOrElse(c, Set.empty) + Escape.Field(c)
+        case (_, Some(p)) => Set(Escape.Filled(p.name))
+        case _            => Set(Escape.Unbounded("stored into a hole"))
 
     /** A call's arguments escape as `f`'s parameters do. A loop's carried value instead escapes as
       * its step's parameter does, when the step is a closure built here: the loop itself only hands
@@ -235,16 +258,25 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
             (LifetimeClass.Region(r), s"$reason; in the cohesive group of `$r`")
           )
         case None if frame(x) => (LifetimeClass.Frame(f.name), "")
-        case None             => (LifetimeClass.Dest, "returned")
+        case None             =>
+          es.collect { case Escape.Filled(h) => h }.toList match
+            case Nil                           => (LifetimeClass.Dest, "returned")
+            case List(h) if !es(Escape.Result) =>
+              (LifetimeClass.DestOf(h), s"filled into `$h`, a hole of a caller's cell")
+            case _ => (LifetimeClass.Heap, "goes to more than one destination")
       Allocation(x, cls, es, Option(why).filter(_.nonEmpty).toList, spans(x))
     }
 
-  /** The counted variables of `f` that are `Frame` of it: neither returned nor long-lived. */
+  /** The counted variables of `f` that are `Frame` of it: neither returned, nor filled into a caller's hole, nor
+    * long-lived.
+    */
   private def framed(f: Fn): Set[String] =
     val esc = escapeOf.getOrElse(f.name, Map.empty)
     Core.lets(f.body).collect {
       case (x, _)
-          if x.ctype.counted && !esc.getOrElse(x.name, Set.empty)(Escape.Result) &&
+          if x.ctype.counted && !esc.getOrElse(x.name, Set.empty).exists {
+            case Escape.Result | _: Escape.Filled => true; case _ => false
+          } &&
             long(x.name, esc.getOrElse(x.name, Set.empty), f).isEmpty =>
         x.name
     }.toSet

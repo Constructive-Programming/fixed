@@ -179,6 +179,7 @@ object MemoryReport:
       case Escape.Field(b)     => s"field($b)"
       case Escape.Closure(c)   => s"closure($c)"
       case Escape.Carried(l)   => s"carried($l)"
+      case Escape.Filled(h)    => s"filled($h)"
       case Escape.Unbounded(_) => "unbounded"
 
   /** Indented text: an object's fields one per line, an array's items as `-` entries. */

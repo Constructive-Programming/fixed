@@ -44,6 +44,14 @@ class FipSuite extends munit.FunSuite:
     val code = list + "fip fn bad(f: (P) -> u64, x: u64) -> u64 = f(P.P(x, x))\n\n"
     assertEquals(violations(code, "bad((p) -> p.a, 1)", "Console").toSet, Set("Rule MM18.1(1)", "Rule MM18.1(2)"))
 
+  test("a cell filled into a hole of a caller's cell is a heap allocation"):
+    val src = "use std.io.Console\n\nfip fn upto(n: u64) -> List of u64 =\n" +
+      "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+      "fn main() -> () with Console =\n    Console.printLine(upto(3).length().show())\n"
+    val messages = Backend.compile(unit(src)).left.toOption.toList.flatten.map(_.message)
+    val filled = messages.filter(_.contains("a hole of a caller's cell"))
+    assert(filled.nonEmpty && filled.forall(_.contains("heap allocation (Rule MM18.1(1))")), messages)
+
   test("fip(strict) rejects an allocation that reuses nothing"):
     val code = list + "fip(strict) fn mk(x: u64) -> P = P.P(x, x)\n\nfn get(p: P) -> u64 = p.a\n\n"
     assertEquals(violations(code, "get(mk(1))", "Console"), List("Rule MM18.2(1)"))
