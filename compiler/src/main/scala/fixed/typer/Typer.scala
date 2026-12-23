@@ -151,7 +151,7 @@ object Typer:
       case Some(id) =>
         val d = s.symbols(id)
         d.kind match
-          case SymKind.ValueParam | SymKind.Local => (s, d.info)
+          case SymKind.ValueParam | SymKind.Local => (Ranges.reference(s, id, span), d.info)
           case SymKind.Fn                         =>
             Members.instantiate(Ranges.reference(s, id, span), d.info, Members.Subst(IntMap.empty, Set(id)))
           case _ => (s.error(DiagCode.T008, span, s"$name is not a value"), Type.NeverType)
@@ -223,7 +223,7 @@ object Typer:
       case _              => None
     val sink = sinkName(s, t.fn)
     val (s1, fnType) = typedExpr(s, t.fn, Proto.Wildcard)(using ctx.copy(callee = named))
-    val (s2, ty) = applyArgs(s1, fnType, Some(t.args), t.span)
+    val (s2, ty) = applyArgs(s1, fnType, Some(t.args), t.span)(using Ranges.passing(s1, t))
     val s3 = t.args match
       case List(a) => checkTrace(s2, s1.errors, sink, a)
       case _       => s2
@@ -722,6 +722,12 @@ object Typer:
           then UnfoldTermination.check(s2, owner, t)
           else s2
         (Ranges.built(s3, owner, t), ty)
+
+      /** In a prop of a refinement capability `Self` is the value, so `Self.width` reads its field. */
+      case None if t.qualifier == "Self" && summon[Context].lookup("Self").isDefined =>
+        val read = Trees.MethodCall(Trees.Ident("Self", t.span), t.selection, t.span)
+        val (s1, ty) = typedMethodCall(s, read)
+        (s1.record(read, ty).copy(types = s1.types.qualify(t, read)), ty)
       case None if s.symbols(owner).info == Type.NeverType => (s, Type.NeverType)
       case None if s.symbols(owner).kind != SymKind.Import =>
         (s.error(DiagCode.T001, t.span, s"not found: ${t.qualifier}.${t.method}"), Type.NeverType)
@@ -783,9 +789,10 @@ object Typer:
       val diverges = fn.returnType.exists { case _: Trees.NeverType => true; case _ => false }
       val (s1, row) = typedResult(s0, body, ret, diverges)(using inBody)
       Ranges.builder(s1, id, body)
+      val s2 = Ranges.returns(s1, id, body)
       val main = d.name == "main" && d.owner == SymbolId.Root
       EffectTables.found(
-        s1,
+        s2,
         id,
         row,
         body

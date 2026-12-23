@@ -5,7 +5,8 @@ package fixed.core
   * `receiving` identifies the enclosing operation clause and whether it handles the prelude's Fail.fail.
   * A nested function starts outside that clause. `filling` is the `tabulate` call whose arguments are typed; `filled`
   * holds each position parameter of each enclosing `tabulate` lambda, the count it is below, the call and the scope
-  * around it.
+  * around it. `passing` holds the lambdas passed for a parameter with a refined function type, by the call that is
+  * typed; `met` what each parameter of an enclosing such lambda met.
   */
 final case class Context(
     local: Map[String, SymbolId],
@@ -21,7 +22,9 @@ final case class Context(
     self: Option[Type] = None,
     receiving: Option[(fixed.ast.Tree, Boolean)] = None,
     filling: Option[fixed.ast.Trees.StaticCall] = None,
-    filled: List[(SymbolId, fixed.ast.Tree, fixed.ast.Trees.StaticCall, Map[String, SymbolId])] = Nil
+    filled: List[(SymbolId, fixed.ast.Tree, fixed.ast.Trees.StaticCall, Map[String, SymbolId])] = Nil,
+    passing: List[(fixed.ast.Tree, List[Met])] = Nil,
+    met: Map[SymbolId, Met] = Map.empty
 ):
   def bind(name: String, id: SymbolId): Context = copy(local = local.updated(name, id))
 
@@ -33,6 +36,12 @@ final case class Context(
 
   /** The scope innermost first, for signatures typed inside a body. */
   def frames: List[Map[String, SymbolId]] = List(local, global)
+
+/** The refinements a value met, and the arguments of the call whose parameters they name, each with its scope. */
+final case class Met(refinements: List[Type.RefinementType], args: List[Argument])
+
+/** A parameter with its argument and the scope of that. */
+type Argument = (SymbolId, fixed.ast.Tree, Map[String, SymbolId])
 
 /** A list's elements: values of `head` in `at`, or those builder `from`'s summary states; a call's `args` (`Ranges`). */
 final case class Elem(

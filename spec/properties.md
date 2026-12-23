@@ -1,8 +1,10 @@
 # Fixed Properties
 
-**Status:** Draft v0.4.29
+**Status:** Draft v0.4.30
 **Specifies:** `prop` declarations, `forall` / `implies` / `suchThat` constructs, the two compile-time verifiers (the static prover, with finite enumeration, and the cost checker), verification statuses and the two lanes they feed, the falsifier `fixed falsify` (derived and composed generators, `suchThat` hints, shrinking) and the runners `fixed test` and `fixed bench`, and how verified properties feed compiler decisions for Fixed v0.4.17 source.
 **Last revised:** 2026-12-23
+
+**Changes from v0.4.29.** Rule P7.2.c (`docs/decisions/P9-algebraic-props.md`, stage 3): a condition counts as stated also through a definition, whatever the order of its sums and products, and where it says that an unsigned value is not negative; an instance that says nothing is left out; and where the instances of all props together do not prove a goal, those of each prop alone are tried. §3.4: a generator's body may read the fields of `Self`.
 
 **Changes from v0.4.28.** Rule P7.2.c (new; `docs/decisions/P9-algebraic-props.md`, stage 2): a prop at the top level that is `proved` or `assumed` is a premise of the range goals of its file and of its other props, by the instances that match their operations. Rules P4.3.b and P7.8.a follow.
 
@@ -209,7 +211,7 @@ fn positive() -> cap of (N is Numeric + Ord) =
 
 Implicit bindings inside the body:
 
-- `Self` — the value being constrained (an `N` that satisfies the generated cap).
+- `Self` — the value being constrained (an `N` that satisfies the generated cap). Where the cap constrains a data type, `Self.width` is that value's field: `fn wide(w: u64) -> cap of Side = prop same: Self.width == w`. The parameters of the generator may be data values too, whose fields are read the same way (`v.width`).
 - The cap-generating function's parameters (`min`, `max` above) — accessed at quantity 0 per Rule Q5.3.
 
 The body of a `fn -> cap` is the *only* fn body that consists of `prop` declarations — a refinement cap's body is, in effect, a list of obligations, and it produces no value. Every other fn body ends in a value-producing expression per Rule M9.1's logic and may not contain a `prop` (§3.3).
@@ -466,8 +468,8 @@ A prop that multiplies or divides variables, and that this leaves open, is tried
 
 - **Which props.** One whose binders are all of integer types, or of type parameters bounded by capabilities of the prelude that reach `Integral`, and whose body has only `+`, `-`, `*`, comparisons and connectives. The integers are a model of `Integral` (Rule P4.2.a), and a range goal speaks of exact results, which are integers. A prop over a program's own capability is none: that capability may have props that the integers break. For a binder of a bounded integer type an instance holds only where the value is in the range of the type.
 - **Instances.** The operations of the body that together name every binder are its patterns, those of its conclusion first: `z * h + y` and `d * h`. A prop without them (`a <= b implies b >= a`) has no instance. The patterns are matched against the operations of the goal and of its premises, up to the order of `+` and `*`. A binder stands for any part of a sum or of a product, and a summand may be `0`. The operations of the instances found are matched once more.
-- **Bound** *(author's choice)*. Each of the two rounds gives at most 12 instances: first those with the fewest conditions that no premise states, then in the order of the props, of the goal and of its premises. A product of more than five factors is not matched. A further prop can so displace an instance that a proof needs.
-- **Order.** A goal is tried without these props first, and with their instances, in a budget of its own, only where it stays unproved. A prop added to a file never loses a proof that did not need one. A counterexample found with instances says nothing, and the goal is open.
+- **Bound** *(author's choice)*. Each of the two rounds gives at most 12 instances: first those with the fewest conditions that no premise states, then in the order of the props, of the goal and of its premises. A premise states a condition also where the two differ in the order of `+` and `*`, or in a variable that a premise defines (`q == i / w`); and that an unsigned value, or a sum or a product of such, is not negative needs no premise. An instance whose conclusion compares a term with itself is left out. A product of more than five factors is not matched. A further prop can so displace an instance that a proof needs.
+- **Order.** A goal is tried without these props first, and with their instances, in a budget of its own, only where it stays unproved. A prop added to a file never loses a proof that did not need one. Where the instances of all props together leave the goal unproved, the goal is tried with those of each prop alone, in the order of the props, so that a prop seldom costs a proof that needs only another *(author's choice)*. A counterexample found with instances says nothing, and the goal is open.
 - **The record.** The key of a goal in `props.lock` covers its instances, so a goal that no prop matches keeps its key. A prop's `dependencies` name the props at the top level its proof used, and its status is no stronger than theirs (Rule P7.7).
 - **State of the implementation.** The goals of the prelude's own bodies, an invariant at a `Variant as ctor` mapping, and `unreachable` take none. The props of another package or file take no part: `pub prop` is refused. Nothing reports which props a range goal used.
 

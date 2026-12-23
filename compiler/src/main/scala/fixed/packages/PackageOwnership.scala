@@ -4,7 +4,7 @@ import java.nio.file.Path
 
 import fixed.CompilationUnit
 import fixed.ast.{Tree, Trees}
-import fixed.core.{SymKind, SymbolId}
+import fixed.core.{SymKind, SymbolId, render}
 import fixed.qtt.PortableType
 import fixed.typer.Stdlib
 import fixed.util.{DiagCode, Diagnostic, Severity}
@@ -55,6 +55,23 @@ private[packages] object PackageOwnership:
           )
         }
     }
+
+  /** `E107` for each refinement of a parameter of an exported function: its interface has the type without it, so a
+    * caller in another package would not establish what the body takes as true (`spec/effects.md` Rule E3.6.e). A
+    * refinement of a result is only not known there.
+    */
+  def checkRefinedParameters(unit: CompilationUnit): List[Diagnostic] =
+    for
+      case f: Trees.FnDecl <- unit.items if f.isPublic
+      id <- unit.symbols.scope.get(f.name).toList
+      p <- unit.symbols.membersOf(id).toList
+      r <- unit.symbols.refinementsOf(p.id).headOption
+    yield
+      val message =
+        s"refinement ${unit.symbols.render(r)} on parameter ${p.name} of ${f.name} is not in the interface " +
+          "of its package: a caller in another package would not establish it"
+      val hint = "test the value in the body of a `pub fn`, and call a private `fn` with the refinement"
+      Diagnostic(Severity.Error, DiagCode.E107, f.span, message, Some(hint))
 
   /** Check an imported function's contract against its own signature, and normalize it so that it can never
     * weaken a requirement: a disposing parameter of bare type parameter `T` without `Cleanup of T` is affine-only.

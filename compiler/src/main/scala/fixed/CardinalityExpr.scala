@@ -146,7 +146,7 @@ object RefinementCount:
       val narrowed = refinements.foldLeft(initial) { (acc, ref) =>
         for
           current <- acc
-          formula <- Refinements.claim(symbols, ref, Term.Var("Self")).toOption
+          formula <- Refinements.claim(symbols, ref, fixed.typer.Invariants.Value.Num(Term.Var("Self"))).toOption
           next <- evalFormula(formula, domain)
         yield intersect(current, next)
       }

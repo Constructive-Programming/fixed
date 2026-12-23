@@ -535,6 +535,16 @@ class OwnershipInterfaceSuite extends munit.FunSuite:
         case other                                 => fail(s"missing defining package accepted: $other")
     }
 
+  test("a refined parameter of a `pub fn`, which the interface has without its refinement, is E107"):
+    withTempDir("fixed-refined-pub") { root =>
+      def build(name: String, refined: String) =
+        val src =
+          s"fn low() -> cap of u64 =\n    prop low: Self < 10\npub fn tripled(n: $refined) -> u64 = n % 10 * 3\n"
+        PackageCompiler.compile(pkg(root, name, src), root.resolve(s"out-$name"), emitLlvm = false)
+      assertEquals(codes(build("refined", "u64 is low()")), List(DiagCode.E107))
+      assert(build("plain", "u64").isRight)
+    }
+
   test("the producer reports suppressed payloads its interface cannot carry"):
     withTempDir("fixed-own-unportable") { root =>
       def build(name: String, src: String) =

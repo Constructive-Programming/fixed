@@ -63,7 +63,8 @@ object PackageCompiler:
           }
           ran.report(
             PackageOwnership.checkSingularSatisfactions(ran, deps) ++
-              (if ran.hasErrors then Nil else PackageOwnership.checkPortableSuppressions(ran, manifest.name))
+              (if ran.hasErrors then Nil else PackageOwnership.checkPortableSuppressions(ran, manifest.name)) ++
+              PackageOwnership.checkRefinedParameters(ran)
           )
       recorded = PropsLock.record(checked)
       _ <-

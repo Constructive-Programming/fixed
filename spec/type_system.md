@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.24
+**Status:** Draft v0.5.25
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.22.
-**Last revised:** 2026-12-22
+**Last revised:** 2026-12-23
+
+**Changes from v0.5.24.** Rule 6.3.3 (`docs/decisions/P9-algebraic-props.md`, stage 3; owner's decision of 2026-12-23, which revises the fourth round of P6): an argument of a refinement may be a parameter of the same signature. Rule 6.3.0: a refinement of a data type speaks of its fields (`Self.width`) and is written on a parameter, on a parameter of a function type and on a result. OQ-T3 is narrowed to what is left.
 
 **Changes from v0.5.23.** §8.5, item 1: a data type expected at a constructor call is the choice also where its arguments are not known yet. Before, `Updating.tabulate(…)` as the field `cells: Array of A` of a generic constructor was a choice point, and a program type that satisfies `Updating` could be built where the field holds an array.
 
@@ -758,11 +760,11 @@ fn validateAge(age: u8 is between(0, 150)) -> u8 = age
 
 Per the grammar (`syntax_grammar.ebnf` §10 — `CapBound = CapRef | RefinementCall | PrimitiveType`), a `RefinementCall` is exactly `LOWER_IDENT "(" ArgList? ")"` — the lowercase generator name applied to value-args. The result is a refinement cap that the typer treats as if it were a Marker-classified cap with the generator's prop body as obligation.
 
-**What may stand before `is`** (owner's decision, fourth round of P6). A refinement applies to any type that is already known, not only to a type parameter: a primitive type (`u8 is between(0, 150)`), a declared type (`Bytes is validUtf8()`), an applied type in parentheses (`(List of u8) is nonEmpty()`); grammar `RefinedType`. Where the name before `is` is a type in scope and every bound of the chain is a refinement call, the form refines that type and binds no name, so Rule 4.3.d (`T004`) does not apply to it. Without parentheses an `is` after `of` belongs to the argument: `List of u8 is positive()` refines the element. (Both readings confirmed by the owner.) As built, the parser reads a primitive type before `is` (`u64 is between(0, 150)`, the same tree as `is u64 + between(0, 150)`), not yet a parenthesised one; where a refinement of an integer type is established, `spec/effects.md` Rule E3.6.e ("Where a refinement is established", as built).
+**What may stand before `is`** (owner's decision, fourth round of P6). A refinement applies to any type that is already known, not only to a type parameter: a primitive type (`u8 is between(0, 150)`), a declared type (`Bytes is validUtf8()`), an applied type in parentheses (`(List of u8) is nonEmpty()`); grammar `RefinedType`. Where the name before `is` is a type in scope and every bound of the chain is a refinement call, the form refines that type and binds no name, so Rule 4.3.d (`T004`) does not apply to it. Without parentheses an `is` after `of` belongs to the argument: `List of u8 is positive()` refines the element. (Both readings confirmed by the owner.) As built, the parser reads a primitive type before `is` (`u64 is between(0, 150)`, the same tree as `is u64 + between(0, 150)`), and a data type in scope before `is` and refinement calls (`Volume is sized(w, h, d)`), not yet a parenthesised type; where a refinement is established, `spec/effects.md` Rule E3.6.e ("Where a refinement is established", as built).
 
 **Two spellings** (owner's decision, fourth round of P6). A chain that starts with a known type and continues with refinement calls only means the same refinement: `String + minLength(3) + maxLength(32)` is `String is minLength(3) + maxLength(32)`. Both are accepted, in a signature and on the right of a `type` alias (`type Username = String is minLength(3) + maxLength(32)`). The alias names the refined type: it has every member of `String`, a `Username` passes where a `String` is wanted, and a `String` passes where a `Username` is wanted once the props are `proved` or `assumed` (§8.5.1). A chain that mixes a type with a capability (`String + Show`) stays an error: `+` otherwise joins capabilities only. No capability stands in for `String` (`spec/stdlib.md` OQ-S3).
 
-**Higher-order positions.** A generator's *type* is written `cap of T` (grammar `CapType`): `(N, N) -> cap of N` is the type of a parameter that carries a generator. Such a parameter cannot be applied in a bound yet: its arguments would be values of the run, which Rule 6.3.3 does not admit. (Earlier versions showed `-> N is constraint(lo, hi)` here; the owner chose constants only, fourth round of P6.)
+**Higher-order positions.** A generator's *type* is written `cap of T` (grammar `CapType`): `(N, N) -> cap of N` is the type of a parameter that carries a generator. Such a parameter cannot be applied in a bound: Rule 6.3.3 admits a parameter as an argument of a generator, not as the generator, whose props would then be unknown where the signature is read.
 
 Rule 6.3.0 establishes the equivalence:
 
@@ -839,20 +841,28 @@ Not admitted in v0:
 
 Programs that need richer computed bounds must lift the computation to a `let` whose initializer satisfies the rule.
 
-**Arguments are constants** (owner's decision, fourth round of P6: "Let's start with constants, but this is another feature pushing us to bring in dependent types"). The rule above is the rule of the language, not a first stage. A bound that names a parameter of the same signature (`-> i64 is between(lo, hi)`) or any value of the run is a type error and is the subject of OQ-T3. The relaxation earlier versions planned ("any total expression") is withdrawn as a plan and kept as part of that open direction; it would also have to say what `Diverge` and effects mean in such an expression (Rule 7.4.h).
+**A parameter as an argument** (owner's decision of 2026-12-23, `docs/decisions/P9-algebraic-props.md` §4; it revises "Let's start with constants", fourth round of P6). A leaf may also be a parameter of the signature the refinement stands in:
 
-**Aliases with value parameters.** A type alias may take value parameters (`type PortRange(min: u16, max: u16) = u16 + between(min, max)`; grammar `TypeAliasParams`). The alias is expanded where it is used, and the rule above is checked on the expansion: `PortRange(1024, 2048)` is `u16 + between(1024, 2048)` and is legal; `PortRange(lo, 9000)` with `lo` a parameter of the enclosing function is the same error as `between(lo, 9000)`. Inside the alias's own declaration its parameters stand for the constants of each use. (Owner's decision, fourth round of P6.)
+- on a parameter, and on a parameter of its function type, one written **before** it: `fn pick(n: u64, i: u64 is below(n)) -> u64`, `f: (u64 is below(n)) -> f64`;
+- on the result, any parameter: `-> Volume is sized(width, height, depth)`.
+
+The argument stands for the value of that parameter in the call. It is a premise about it in the body, and an obligation with the argument passed for it at the call (`spec/effects.md` Rule E3.6.e, "Where a refinement is established"). Nothing is evaluated, so the termination argument of this rule is unchanged. A refinement with a parameter takes no part in the identity of a type (Rule 6.3.1 compares only refinements that are part of one) nor in the choice of a representation, and is erased. A later parameter is `T001`, since it is not in scope yet; any other value of the run is an error: `T005` where a name is not a parameter (`refinement argument side is not a parameter`). The relaxation earlier versions planned ("any total expression") stays withdrawn as a plan; it would also have to say what `Diverge` and effects mean in such an expression (Rule 7.4.h).
+
+**As built.** An argument is a literal, signed or not, or a parameter. Neither a `let` nor arithmetic over constants is read yet, though the table admits them.
+
+**Aliases with value parameters.** A type alias may take value parameters (`type PortRange(min: u16, max: u16) = u16 + between(min, max)`; grammar `TypeAliasParams`). The alias is expanded where it is used, and the rule above is checked on the expansion: `PortRange(1024, 2048)` is `u16 + between(1024, 2048)` and is legal; `PortRange(lo, 9000)` with `lo` an earlier parameter of the signature is `u16 + between(lo, 9000)` and is as legal as it. Inside the alias's own declaration its parameters stand for the constants of each use. (Owner's decision, fourth round of P6.)
 
 ```fixed
 // accepted:
 fn validateAge(age: u8 is between(0, 150)) -> u8 = age
 let upper = 150
 fn validateAge2(age: u8 is between(0, upper)) -> u8 = age   // upper is a literal-initialized binding
+fn clamp(lo: i64, hi: i64, x: i64) -> i64 is between(lo, hi) = ...   // parameters of the signature
 
 // rejected (a value of the run):
 let upper = config.maxAge()
-fn validateAge3(age: u8 is between(0, upper)) -> u8 = age   // error: not a constant
-fn clamp(lo: i64, hi: i64, x: i64) -> i64 is between(lo, hi) = ...   // error: lo, hi are parameters
+fn validateAge3(age: u8 is between(0, upper)) -> u8 = age   // error: neither constant nor parameter
+fn pick(i: u64 is below(n), n: u64) -> u64 = ...   // error: n is written after i
 ```
 
 ### 6.4 Capability classification
@@ -1778,7 +1788,7 @@ Subtyping in Fixed is intentionally narrow:
 - **OQ-T7 — Tuples as heterogeneous lists** (open direction). Rule 5.12 limits a tuple to two elements. The owner's direction for more: `Tuple` becomes a proper heterogeneous list (a head and a tail that is again a tuple, ending in the unit), so that one definition covers every size and capabilities are satisfied by induction on it, in place of one type per size. Open: the declaration, the flat layout of such a value, how members name a position, and what `(a, b)` means then.
 - **OQ-T5 — Data that holds a function of itself** (accepted, known gap). A value of `data Rec: R(f: Rec -> u64)` can apply its own field to itself, so a program can fail to terminate with no recursive named function and no `Diverge`. Owner (fourth round of P6): "Allow for now. Let's see if this becomes a problem later, not now."
 - **OQ-T4 — Stating termination of `unfold`.** Rule 7.4.i removes traversal-induced `Diverge` from an `unfold` whose step has one of two shapes the compiler recognises, and Rule 7.4.i.1 gives the bounded `unfoldN`. Open: a form in which the program states a decreasing measure for a step of another shape (`unfold(seed, step) decreasing m`, or a prop named at the call). The owner left it until a program needs it; it overlaps OQ-T3.
-- **OQ-T3 — Dependent types for integer ranges** (open direction, not a decision). The owner's note on the arithmetic effects (P6, fourth round): "we might need to introduce dependent types as a better solution to 'raise integer size'. It might even start simplifying other parts of our system." The widening form `widen` (`spec/effects.md` Rule E3.6.h) fixes one wider type; a type that carried its range would let the result of `a * b` have the range the operands give it. The specs already show three places where values meet types: refinement capabilities with value parameters (§6.3, `cap Between(min, max)`, `fn between(min, max) -> cap of N`), `boundedPositive(lo, hi)` in `examples/11_properties.fixed`, and the static prover removing `Overflow` from an operation whose result range it proves from those refinements (`spec/effects.md` Rule E3.6.d). Nothing is designed. A second push in the same direction (owner, fourth round of P6): refinement arguments are constants only (Rule 6.3.3), so `clamp(lo, hi, x) -> i64 is between(lo, hi)`, `take(n)` with a result of at most `n` elements and an index below `xs.length` cannot be typed; a signature whose bounds may name its own parameters is the first step that would type them.
+- **OQ-T3 — Dependent types for integer ranges** (open direction, not a decision). The owner's note on the arithmetic effects (P6, fourth round): "we might need to introduce dependent types as a better solution to 'raise integer size'. It might even start simplifying other parts of our system." The widening form `widen` (`spec/effects.md` Rule E3.6.h) fixes one wider type; a type that carried its range would let the result of `a * b` have the range the operands give it. The specs already show three places where values meet types: refinement capabilities with value parameters (§6.3, `cap Between(min, max)`, `fn between(min, max) -> cap of N`), `boundedPositive(lo, hi)` in `examples/11_properties.fixed`, and the static prover removing `Overflow` from an operation whose result range it proves from those refinements (`spec/effects.md` Rule E3.6.d). Nothing is designed. The first step is taken (owner, 2026-12-23, Rule 6.3.3): the bounds of a signature may name its own parameters, so `clamp(lo, hi, x) -> i64 is between(lo, hi)` and an index below the size of an array are written as refinements, which are obligations and premises and no part of the type. Still open: an argument that is an expression (`xs.size()`, `n + 1`), a refinement in a field, in a `let` or in a type argument, and a type that carries its range.
 
 **Pre-resolved deferrals (lift into the indicated spec doc when drafted):**
 

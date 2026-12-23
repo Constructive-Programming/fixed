@@ -1,6 +1,6 @@
 # P9 — Props outside a type, algebraic laws, and facts on parameters and results
 
-**Status:** Design accepted by the owner, 2026-12-23. Stages 0, 1 and 2 of §5 are built (`spec/properties.md` Rules P4.2.a, P4.3.b and P7.2.c, `spec/stdlib.md` Rule S4.9.k); the rest is not, and is not normative in `spec/` yet.
+**Status:** Design accepted by the owner, 2026-12-23. Stages 0 to 3 of §5 are built (`spec/properties.md` Rules P4.2.a, P4.3.b and P7.2.c, `spec/stdlib.md` Rule S4.9.k, `spec/type_system.md` Rule 6.3.3, `spec/effects.md` Rule E3.6.e); stage 4 is not, and is not normative in `spec/` yet.
 **Decided by the owner (2026-12-23):** the prover uses every prop in scope when it removes a check; a law is written algebraically, apart from overflow; facts on parameters and results are designed together with top-level props; the argument of a refinement may be a parameter; the laws stand on one capability, `Integral`, a tag with laws.
 **Affects (when adopted):** `spec/properties.md` (Rules P4.2, P4.3.a, P7.2, P7.4, §3.3), `spec/type_system.md` (Rule 6.3.3, OQ-T3), `spec/stdlib.md` (§4.9), `spec/effects.md` (Rule E3.6.d), `spec/syntax_grammar.ebnf`. It is a first part of stage 3 of `docs/decisions/P7-stratified-verification.md`, without proof terms or induction.
 
@@ -100,7 +100,7 @@ fn volume(
 - No `result` binder is needed (`docs/decisions/X6-result-binder.md`): `Self` is the value.
 - A refinement with a parameter does not take part in type identity or in the choice of a representation. It is an obligation and a premise, and is erased.
 
-**This revises an earlier decision.** In the fourth round of P6 the owner chose constants only and left the rest to OQ-T3 (dependent types). On 2026-12-23 the owner accepted a parameter as an argument: the smallest part of OQ-T3, values already bound in the signature. Rule 6.3.3 changes with stage 3.
+**This revises an earlier decision.** In the fourth round of P6 the owner chose constants only and left the rest to OQ-T3 (dependent types). On 2026-12-23 the owner accepted a parameter as an argument: the smallest part of OQ-T3, values already bound in the signature. Rule 6.3.3 changed with stage 3.
 
 ## 5. Order of work
 
@@ -136,6 +136,38 @@ Differences from §1 and §2 that stage 2 left:
 - **Not proved:** `z * (height * width) + (y * width + x)` in the same volume, where no premise writes a product of all three sides.
 
 Differences from §3: an instance is preferred by how many of its conditions a premise states, not by order alone. No report names the props of a range goal or says that the bound was reached. `pub prop` waits for packages that read each other's props.
+
+### Stage 3 as built (2026-12-23)
+
+`walnut_fdk` runs without a check in the loops of its reconstruction, with its types changed, three props at the top level and an invariant, and no `if` added. Its bodies are as they were but for one `is Array of f64`. Least user cycles and instructions, in millions, of 10 interleaved runs on a loaded machine:
+
+| C | Fixed before | Fixed after |
+|---:|---:|---:|
+| 6072 / 22103 | 8506 / 51201 (1.40 / 2.32) | 5861 / 24734 (0.97 / 1.12) |
+
+That is the count of instructions the code had with all checks taken out by hand (24736). What stays: the size `width * height * depth` where a volume is made, once for each, and one bounds test for each voxel in `psnr`, which reads two arrays whose sizes nothing relates. `readVolume` keeps the test of its input, whose size only the run knows.
+
+- **The volume needs two more props.** `volume` must show the invariant of three sides for `width * height * depth` cells, and its calls of `f` that `i / width / height < depth`. Both are facts of division, and two props say them without `/`, over the quotient and the remainder:
+
+  ```fixed
+  prop exact: forall (a: N is Integral, q: N, r: N, w: N) ->
+      a * w == q * w + r && 0 <= r && r < w implies q == a && r == 0
+  prop within: forall (q: N is Integral, w: N, r: N, n: N) ->
+      q * w + r < n * w && 0 <= r && 0 <= w implies q < n
+  ```
+
+  No rule of the compiler was added for them: this is what §3 was for.
+- **The choice of instances had to improve** for these: a condition that follows from a definition, or from a type without negative values, now counts as stated, and each prop is also tried alone (Rule P7.2.c).
+- **A refinement may be of a data type.** `Self.width` in a generator's body is a field, and the names of `vectors()` or `like(p)` say what a function expects of a volume.
+- **Cost.** A compile that reads the lock takes as long as before (about 4 s), and the program's part of the lock is smaller, 78 KB for 128 KB, since a function without checks leaves its callers no goals.
+
+Limits, each a refusal or a check that stays, never a fact taken on trust:
+
+- an argument is a literal or a parameter, not `xs.size()` or `n + 1`;
+- a refined parameter of a `pub fn` is `E107` in a package, whose interface has no refinements yet;
+- a function parameter with a refinement is called only, not passed on;
+- `let u = v`, and a field read straight from a call (`side(m).width`), do not carry the refinement of the value;
+- the type of a generator's argument is not checked against its parameter: a wrong one leaves the claim unreadable, and so `E107`.
 
 ## What was tried (2026-12-23)
 

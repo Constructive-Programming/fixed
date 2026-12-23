@@ -119,5 +119,5 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
     for z <- 0 until 100; y <- 0 until 100; x <- 0 until 100 do
       val d = plus(List(cell(x), cell(y), cell(z)), ball, -1)
       bytes.putFloat(if dot(d, d) <= r * r then 1f else 0f)
-    val decibels = results("walnut_fdk", bytes.array, shared = 3001)
+    val decibels = results("walnut_fdk", bytes.array, shared = 3002)
     assert(decibels.forall(_ > 20), decibels)

@@ -5,7 +5,7 @@ import fixed.ast.Trees
 import fixed.core.Type
 import fixed.typer.Members
 
-/** A prop at the top level as a premise of any goal (`spec/properties.md` Rule P7.2.b): true of all integers its
+/** A prop at the top level as a premise of any goal (`spec/properties.md` Rule P7.2.c): true of all integers its
   * `binders` admit. It has infinitely many instances, so the compiler gives the prover those that `patterns` finds in
   * the goal ([[Laws]]).
   */
@@ -69,11 +69,24 @@ object Laws:
     Option.when(binders.size == vars.size && binders.nonEmpty && arithmetic)(Law(name, binders, body))
 
   private def instances(laws: List[Law], ob: Obligation): List[(Law, Formula)] =
-    val stated = ob.hypotheses.flatMap(conjuncts).toSet
+    val known = ob.hypotheses.flatMap(conclusions)
+    val values = known.collect { case Formula.Cmp(CmpOp.Eq, Term.Var(v), t) if operations(List(t)).nonEmpty => v -> t }
+    val stated = (known ++ known.map(substituted(_, values.toMap))).map(shape).toSet
+    val unsigned = Products.unsigned(ob)
+
+    def nonNegative(t: Term): Boolean = t match
+      case Term.Var(n)    => unsigned(n)
+      case Term.Const(k)  => k >= 0
+      case Term.Add(l, r) => nonNegative(l) && nonNegative(r)
+      case Term.Mul(l, r) => nonNegative(l) && nonNegative(r)
+      case _              => false
+    def holds(c: Formula): Boolean = c match
+      case Formula.Cmp(CmpOp.Le, Term.Const(k), t) if k == 0 && nonNegative(t) => true
+      case _                                                                   => stated(shape(c))
 
     /** The conditions of an instance that no premise states: one with fewer is nearer to a proof. */
     def unstated(f: Formula): Int = f match
-      case Formula.Implies(l, r) => conjuncts(l).count(!stated(_)) + unstated(r)
+      case Formula.Implies(l, r) => conjuncts(l).count(!holds(_)) + unstated(r)
       case _                     => 0
     def round(formulas: List[Formula]) =
       val targets = operations(formulas.flatMap(Products.terms)).distinct
@@ -83,7 +96,8 @@ object Laws:
           at <- law.patterns.foldLeft(List(Map.empty[String, Term])) { (found, p) =>
             found.flatMap(b => targets.flatMap(matched(p, _, b))).distinct
           }
-        yield law -> law.instance(at)
+          instance = law.instance(at) if !trivial(instance)
+        yield law -> instance
       found.distinct.sortBy((_, f) => unstated(f)).take(maxInstances)
     val first = round(ob.goal :: ob.hypotheses)
     if first.isEmpty then Nil else (first ++ round(ob.goal :: ob.hypotheses ++ first.map(_._2))).distinct
@@ -91,6 +105,20 @@ object Laws:
   private def conjuncts(f: Formula): List[Formula] = f match
     case Formula.And(l, r) => conjuncts(l) ++ conjuncts(r)
     case _                 => List(f)
+
+  /** Whether `f` concludes only on two terms that are the same. */
+  private def trivial(f: Formula): Boolean = conclusions(f).forall {
+    case Formula.Cmp(_, l, r) => same(l, r)
+    case _                    => false
+  }
+
+  /** What `f` states, under conditions or not. */
+  private def conclusions(f: Formula): List[Formula] = f match
+    case Formula.Implies(_, r) => conclusions(r)
+    case _                     => conjuncts(f).flatMap(g => if g == f then List(g) else conclusions(g))
+
+  /** `f`, the same for a comparison whatever the order of its sums and products. */
+  private def shape(f: Formula): Formula = Products.replaced(f, t => Term.Var(sorted(t)))
 
   /** The operands of the comparisons in `f`, those of a conclusion before its premises'. */
   private[prover] def sides(f: Formula): List[Term] = f match

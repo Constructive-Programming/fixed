@@ -71,6 +71,9 @@ object Products:
     }
     ob.copy(vars = ob.vars ++ unknowns, hypotheses = hyps ++ facts, goal = goal)
 
+  /** The variables of `ob` whose type has no negative value. */
+  def unsigned(ob: Obligation): Set[String] = ob.vars.collect { case (n, t: VarType) if t.lo >= 0 => n }.toSet
+
   /** `ob` with an unknown integer for each product of variables, and the lemmas that relate them; quotients and
     * remainders first ([[undivided]]). A premise with a product this cannot read (of a division by a constant) is left
     * out; a goal with one is left as it is.
@@ -88,16 +91,20 @@ object Products:
     val values =
       for m <- named; p <- poly(m.map(Term.Var(_)).reduce(Term.Mul(_, _)), known) if !p.contains(m) yield m -> p
     val found = (named ++ values.flatMap(_._2.keys.filter(_.size > 1))).distinct
-    val unsigned = ob.vars.collect { case (n, t: VarType) if t.lo >= 0 => n }.toSet
+    val nonNegative = unsigned(ob)
+    val positive = found.filter(m => m.size > 2 && m.forall(nonNegative)).map(m =>
+      Formula.Cmp(CmpOp.Le, Term.Const(0), Term.Var(product(m)))
+    )
     val pairs = found.collect { case m @ List(_, _) => m }.take(maxProducts)
     val lemmas = pairs.flatMap(sign) ++ pairs.combinations(2).flatMap { case List(p, q) => order(p, q); case _ => Nil }
     val kept = lemmas.distinctBy(_._2).take(maxLemmas).map { (factor, lemma) =>
-      if unsigned(factor) then lemma
+      if nonNegative(factor) then lemma
       else Formula.Implies(Formula.Cmp(CmpOp.Ge, Term.Var(factor), Term.Const(0)), lemma)
     }
     ob.copy(
       vars = ob.vars ++ found.map(product(_) -> Sort.Opaque("integer")),
-      hypotheses = hyps ++ values.map((m, p) => Formula.Cmp(CmpOp.Eq, Term.Var(product(m)), sum(p))) ++ kept,
+      hypotheses = hyps ++ values.map((m, p) => Formula.Cmp(CmpOp.Eq, Term.Var(product(m)), sum(p))) ++ positive ++
+        kept,
       goal = goal
     )
 

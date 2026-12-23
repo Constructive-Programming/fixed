@@ -80,8 +80,9 @@ with which `fixed falsify` broke a prop, and every compile of the same code then
 `error[E102]`, `assume` or not. Changing the code lifts the error (a comment does not), and the
 record stays, so that the next `fixed falsify` tries those inputs first. A `counterexample` record
 that was edited blocks its prop until you restore it. Of
-the refinements, only those on integer parameters of top-level
-functions are checked ([Refined integer parameters](#refined-integer-parameters)).
+the refinements, those on the parameters and the results of top-level
+functions are checked ([Refined integer parameters](#refined-integer-parameters),
+[Facts in a signature](#facts-in-a-signature)).
 
 A function's arithmetic effect can also leave a call. For each function
 the compiler keeps the range goals it could not prove in the body, and
@@ -394,7 +395,8 @@ fn validateAge(age: N is Numeric + between(0, 150)) -> N =
     age
 ```
 
-The arguments of a refinement are constants
+The arguments of a refinement are constants, or parameters of the
+signature it stands in
 ([`type_system.md`](../type_system.md) Rule 6.3.3). A refinement
 costs nothing at run time: nothing wraps the value. `cap Between(min:
 N is Ord, max: N) of N` is sugar for the function `between`.
@@ -479,9 +481,10 @@ fn h(m: u64, k: u64) -> u64 = if m < k && k < 3000: triple(m) else: 0
 A goal that runs out of the prover's budget says `not proved within
 the budget of <N> steps` instead. A function with a refined parameter
 is called by name only: `let q = triple` and `xs.map(triple)` are
-`E107`, since the calls of the value would prove nothing. A refinement of an integer type written
-anywhere else (a return type, a field, a lambda's parameter) is `E107`
-too, until the compiler establishes it there.
+`E107`, since the calls of the value would prove nothing. A refinement
+written on a field or on a lambda's parameter is `E107` too, until the
+compiler establishes it there. So is one on a parameter of a `pub fn` in
+a package: a caller in another package does not see it.
 
 The other way to bound an input is a guard that performs the effect
 itself, which the prover then reads as a condition:
@@ -493,5 +496,55 @@ fn scaled(n: u64) -> u64 with Overflow =
 
 `n * 3` performs nothing there, and the caller handles or declares
 `Overflow` instead of proving a bound.
+
+## Facts in a signature
+
+**Built.** The argument of a refinement may be a parameter written before
+it, and a refinement may stand on a result and on a parameter of a
+function type. A signature then says how its values relate:
+
+```fixed
+fn below(n: N is Ord) -> cap of N =
+    prop under: Self < n
+
+fn last(n: u64, f: (u64 is below(n)) -> u64) -> u64 =
+    if n == 0: 0 else: f(n - 1)
+
+fn capped(n: u64) -> u64 is below(n) =
+    if n == 0: unreachable("no number is below 0")
+    else if n > 5: 5
+    else: n - 1
+
+fn g(m: u64) -> u64 = last(m, (i) -> m - i)
+
+fn h(m: u64) -> u64 = m - capped(m)
+```
+
+`last` must prove that `n - 1` is below `n` where it calls `f`; in the
+lambda, `m - i` needs no check for it. `capped` must prove its result of
+each value it returns, and `h` knows it of the call.
+
+A refinement of a data type speaks of its fields:
+
+```fixed
+data Image:
+    Image(width: u64, cells: Array of f64)
+
+fn column(v: Image) -> cap of u64 =
+    prop inside: Self < v.width
+
+fn like(v: Image) -> cap of Image =
+    prop same: Self.width == v.width
+
+fn left(v: Image, x: u64 is column(v)) -> u64 = v.width - x
+
+fn both(v: Image, w: Image is like(v), x: u64 is column(v)) -> u64 with Overflow =
+    left(v, x) + left(w, x)
+```
+
+`left(w, x)` is accepted because `w` is as wide as `v`; without
+`is like(v)` it is `E107`. None of this exists at run time.
+`bench/imaging/walnut_fdk.fixed` reconstructs a volume of three sides
+this way, without a check in the loops that do it.
 
 > Source: [`examples/11_properties.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/11_properties.fixed)

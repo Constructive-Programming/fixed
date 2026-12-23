@@ -85,7 +85,7 @@ object Props extends Phase:
       merged(unit, verdicts) ++ substituted ++ Premises.needless(unit) ++ Premises.primitive(unit) ++
       fixed.typer.Replacements.diagnostics(unit))
 
-  /** The props at the top level that a goal of the unit may rest on (Rule P7.2.b): those `proved` and `assumed`, as
+  /** The props at the top level that a goal of the unit may rest on (Rule P7.2.c): those `proved` and `assumed`, as
     * [[run]] finds them, since the premises of one are only those before it. The typer asks for them before it types a
     * body.
     */

@@ -1,0 +1,55 @@
+// A volume whose accessors have no check: each position is below a side by its type, and the props at the top level
+// relate the position to the size of the array.
+use std.io.Console
+
+prop rowFits: forall (y: N is Integral, h: N, z: N, d: N) -> y < h && z < d && 0 <= h implies z * h + y < d * h
+
+prop exact: forall (a: N is Integral, q: N, r: N, w: N) -> a * w == q * w + r && 0 <= r && r < w implies q == a && r == 0
+
+prop within: forall (q: N is Integral, w: N, r: N, n: N) -> q * w + r < n * w && 0 <= r && 0 <= w implies q < n
+
+fn below(n: N is Ord) -> cap of N =
+    prop under: Self < n
+
+data Volume:
+    Volume(width: u64, height: u64, depth: u64, cells: Array of f64)
+
+    prop full: forall (v: Self) ->
+        if v.width == 0 || v.height == 0: v.cells.size() == 0
+        else:
+            v.cells.size() % v.width == 0 && v.cells.size() / v.width % v.height == 0 &&
+                v.cells.size() / v.width / v.height == v.depth
+
+fn sized(w: u64, h: u64, d: u64) -> cap of Volume =
+    prop sides: Self.width == w && Self.height == h && Self.depth == d
+
+fn column(v: Volume) -> cap of u64 =
+    prop inside: Self < v.width
+
+fn row(v: Volume) -> cap of u64 =
+    prop inside: Self < v.height
+
+fn plane(v: Volume) -> cap of u64 =
+    prop inside: Self < v.depth
+
+fn volume(
+    width: u64, height: u64, depth: u64,
+    f: (u64 is below(width), u64 is below(height), u64 is below(depth)) -> f64
+) -> Volume is sized(width, height, depth) with Overflow =
+    if width == 0 || height == 0: Volume.Volume(width, height, depth, Updating.tabulate(0, (_i) -> 0.0))
+    else:
+        Volume.Volume(width, height, depth, Updating.tabulate(width * height * depth, (i) ->
+            f(i % width, i / width % height, i / width / height)
+        ))
+
+fn voxel(v: Volume, x: u64 is column(v), y: u64 is row(v), z: u64 is plane(v)) -> f64 with OutOfBounds =
+    v.cells.at((z * v.height + y) * v.width + x)
+
+fn doubled(p: Volume) -> Volume is sized(4, 4, 4) with Overflow + OutOfBounds =
+    let v = volume(p.width, p.height, p.depth, (i, j, k) -> voxel(p, i, j, k) * 2.0)
+    volume(4, 4, 4, (_i, _j, _k) -> if v.width > 3 && v.height > 2 && v.depth > 1: voxel(v, 3, 2, 1) else: 0.0)
+
+fn main() -> () with Console + Decode + Overflow + OutOfBounds =
+    let n = u64.parse("6").fold((n) -> n, (_) -> 0)
+    let v = doubled(volume(n, 4, 5, (x, y, z) -> (x + y + z).toF64()))
+    Console.printLine(voxel(v, 2, 3, 1).show())

@@ -9,7 +9,7 @@ import fixed.util.{DiagCode, Span}
   * 2026-11-30, item 7) is a condition of the prop, which speaks of the types in which its literals fit. It is checked
   * where the type is known: at each instantiation the program writes, of a capability or a data type, a satisfaction's
   * capability included (`is Sum of u8`, `Box satisfies Sum of u8`, `Pair of i8`, through an alias too), and at each
-  * refinement of an integer type (`n: u8 is small()`); one that does not fit is `T023`, as in code.
+  * refinement of an integer type (`n: u8 is small()`, one of a result or in a function type too); one that does not fit is `T023`, as in code.
   */
 object PropLiterals:
 
@@ -45,10 +45,13 @@ object PropLiterals:
       }
     )
     val refined = s.symbols.denotations.toList.flatMap { d =>
-      d.info match
-        case Type.PrimType(n) =>
-          s.symbols.refinementsOf(d.id).flatMap(r => constrained(s, r.generator)).map((_, n, d.span))
-        case _ => Nil
+      val own = s.symbols.refinementsOf(d.id)
+      val places = d.info match
+        case Type.ArrowType(lhs, ret, _) => (ret -> own) :: Members.params(lhs).zip(s.symbols.inputsOf(d.id))
+        case t                           => List(t -> own)
+      places.collect { case (Type.PrimType(n), rs) =>
+        rs.flatMap(r => constrained(s, r.generator)).map((_, n, d.span))
+      }.flatten
     }
     written ++ refined
 

@@ -188,13 +188,15 @@ Measured apart (2026-12-23, the least of 10 or more interleaved runs):
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
 | `phantom_cone` | 1.03 | 1.85 | 0.95 |
-| `walnut_fdk` | 1.46 | 2.32 | 0.96 |
+| `walnut_fdk` | 0.97 | 1.12 | 0.96 |
 
 They read a volume, a type each program declares over one flat array.
-The compiler does not yet prove the position of a voxel in range, so
-most reads keep a bounds test and four overflow checks. With all checks
-taken out of the emitted code by hand, the two take 0.94 and 1.00 times
-the cycles of C.
+In `phantom_cone` most reads keep a bounds test and four overflow
+checks, since nothing in the program says that a position is in range.
+`walnut_fdk` says it in the types of its functions
+([Facts in a signature](cookbook/properties.md#facts-in-a-signature)),
+and its reconstruction runs without a check. Before it did, it took 1.46
+times the cycles of C and 2.32 times the instructions.
 
 The compiler removes the bounds test of an array read where it proves
 the index in range, also from what a caller knows. Before it did

@@ -49,7 +49,9 @@ final case class ClauseInfo(
   * site and effect; `tables`: the effect summary table of each `fn` this round typed ([[EffectTables]]). `lateFloats`:
   * the operations and `Numeric` member calls the round before found to be on `f32` or `f64` although their type was a
   * variable when typed; `openOps`: each one of this round whose type was a variable when typed, with that type
-  * ([[Ranges.floats]]). `laws`: the props at the top level that a range goal may rest on. `unproved`: how many of the errors are `E107` ([[typeErrors]]).
+  * ([[Ranges.floats]]). `laws`: the props at the top level that a range goal may rest on. `unproved`: how many of the errors are `E107`
+  * ([[typeErrors]]); `onArrays`: each call that a proof of `E107` took for one of the built-in array, with the error
+  * where it is not ([[Ranges.checkArrays]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -83,6 +85,7 @@ final case class TyperState(
     lateFloats: Set[Span] = Set.empty,
     openOps: List[(Span, Type)] = Nil,
     unproved: Int = 0,
+    onArrays: List[(Tree, Diagnostic)] = Nil,
     needs: List[Merges.Need] = Nil,
     equivalences: List[Merges.Equivalence] = Nil,
     mergesUsed: Set[Span] = Set.empty,
@@ -196,7 +199,7 @@ final case class TyperState(
       }
     }
     val bounded = boundChecks.reverse.foldLeft(checked.copy(boundChecks = Nil))(Typer.requireBound(_, _, last = true))
-    val ranged = LiteralChecks.emptyLists(Ranges.checkFolded(LiteralChecks.literalRanges(bounded)))
+    val ranged = LiteralChecks.emptyLists(Ranges.checkArrays(Ranges.checkFolded(LiteralChecks.literalRanges(bounded))))
     ranged.copy(diags = ranged.diags.reverse)
 
 object TyperState:
