@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.27
+**Status:** Draft v0.3.28
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-23
+
+**Changes from v0.3.27.** Rule S4.9.k (new; `docs/decisions/P9-algebraic-props.md`, stage 1): `Integral`, a tag over `Numeric` and `Ord` with the laws of the integers; the integer types satisfy it.
 
 **Changes from v0.3.26.** Rule S3.7.a (`docs/plans/phase-5.1-numeric-arrays.md`, slice S12): `Console.writeByte` writes a byte to standard output. Rule S4.9.j: `Float` gains `truncateToU8` *(author's choice of both names)*.
 
@@ -154,6 +156,7 @@ It does **not** specify:
 | `PartialOrd`  | cap  | `<=`/`>=` operator support and the laws that tie `<` to `==`, extends `StrictPartialOrd` and `Eq` (§4.8) |
 | `Ord`         | cap  | `compare` and totality, extends `PartialOrd` (§4.8)                     |
 | `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support; arithmetic only, extends nothing (§4.9) |
+| `Integral`    | cap  | `Numeric` and `Ord` with the laws of a commutative ring with a discrete order; the integer types (Rule S4.9.k) |
 | `Substitutive`| cap  | Equal values cannot be told apart; derived with `Eq`, declared with the props of its readers (§4.7.a) |
 | `Ordered`     | data | The subset of `f32` or `f64` with `Eq` and `Ord`: no NaN, no `-0.0`; built by `ordered()` (Rule S4.9.g) |
 | `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f); `sqrt`, `abs`, `pi` (Rule S4.9.h); `sin`, `cos`, `exp`, `log`, `floor` (Rule S4.9.i); `truncateToI64`, `truncateToU64`, `truncateToU8` (Rule S4.9.j) |
@@ -677,6 +680,29 @@ pub ParseError satisfies Show:
 `Invalid` takes precedence: `"12a"` is `Invalid` whatever the length of its digits. The empty string is `Invalid` *(author's choice: a variant of its own, `Empty`, is not built; a program that needs the difference tests `s == ""` before it parses)*. `ParseError` carries no position of the offending byte.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 22 (`max`, `min`) and 35 (parsing).
+
+**Rule S4.9.k (The laws of the integers).** `Integral` is a tag with laws (owner's decision of 2026-12-23, `docs/decisions/P9-algebraic-props.md`): it adds no member to `Numeric` and `Ord`, as `RandomAccess` adds none.
+
+```fixed
+pub cap Integral extends Numeric + Ord:
+    prop addCommutes: forall (a: Self, b: Self) -> a + b == b + a
+    prop addAssociates: forall (a: Self, b: Self, c: Self) -> (a + b) + c == a + (b + c)
+    prop addZero: forall (a: Self) -> a + 0 == a
+    prop subtracts: forall (a: Self, b: Self) -> (a - b) + b == a
+    prop mulCommutes: forall (a: Self, b: Self) -> a * b == b * a
+    prop mulAssociates: forall (a: Self, b: Self, c: Self) -> (a * b) * c == a * (b * c)
+    prop mulOne: forall (a: Self) -> a * 1 == a
+    prop distributes: forall (a: Self, b: Self, c: Self) -> (a + b) * c == a * c + b * c
+    prop shifts: forall (a: Self, b: Self, c: Self) -> a < b implies a + c < b + c
+    prop scales: forall (a: Self, b: Self, c: Self) -> a <= b && 0 <= c implies a * c <= b * c
+    prop grows: forall (a: Self) -> a < a + 1
+    prop discrete: forall (a: Self, b: Self) -> a < b implies a + 1 <= b
+```
+
+- A law speaks of an operation where it has a value (`spec/properties.md` Rule P4.2.a). `a + b` that overflows has none, so the laws hold of `u8` as of `i64`.
+- The integer types satisfy `Integral`, compiler-provided, and hold the laws by construction, as they hold those of the order (Rule S4.8.a). `f32` and `f64` do not: `f64 satisfies Integral` is `T010`, since they have no `Ord`.
+- A program's data type that satisfies it, or a capability that extends it, discharges each law as Rule S4.8.a says. The operators of a data type are outside the prover's fragment, so each is `E112` until the satisfaction writes `assume prop <law>` for it (`modes/integral`).
+- The laws of division are not among them, nor is what a literal other than 0 and 1 stands for.
 
 ### 4.10 `cap Show`
 

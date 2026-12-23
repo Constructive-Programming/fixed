@@ -64,20 +64,28 @@ private[prover] object Premises:
             case other            => capsOf(other)
           }
           Some(Home(name, props, self, caps, None))
-        case _ => None
+        case _: Trees.PropDecl => Some(Home(name, props, None, Nil, None))
+        case _                 => None
     }
 
-  /** Density is an ordinary obligation per satisfaction, including through extends. It may stay open.
-    * Keep it out of the order laws, which are offered as proved on abstract bounds.
+  /** The capabilities that are a tag with laws, each with whether a satisfaction must discharge them: density may stay
+    * open, the laws of `Integral` may not (`spec/stdlib.md` Rule S4.9.k).
     */
-  def density(unit: CompilationUnit): List[Home] =
+  private val tags = Map("DenseIndexed" -> false, "Integral" -> true)
+
+  /** The laws of the [[tags]] are ordinary obligations per satisfaction, including through extends.
+    * Keep them out of the order laws, which are offered as proved on abstract bounds.
+    */
+  def tagged(unit: CompilationUnit): List[Home] = tags.toList.flatMap(tagged(unit, _, _))
+
+  private def tagged(unit: CompilationUnit, tag: String, required: Boolean): List[Home] =
     val symbols = unit.symbols
-    val blocks = unit.items.collect { case d: Trees.SatisfiesDecl if reaches(unit, d, "DenseIndexed") => d }
+    val blocks = unit.items.collect { case d: Trees.SatisfiesDecl if reaches(unit, d, tag) => d }
     for
       d <- blocks
       s <- unit.typing.toList
-      cap <- symbols.prelude.get("DenseIndexed").toList
-      decl <- fixed.typer.TyperPhase.preludeLaws.find(_.name == "DenseIndexed").toList
+      cap <- symbols.prelude.get(tag).toList
+      decl <- fixed.typer.TyperPhase.preludeLaws.find(_.name == tag).toList
       owner <- Merges.capOf(s, d).toList
     yield
       val self =
@@ -100,7 +108,7 @@ private[prover] object Premises:
         Nil,
         None,
         Some(capSelf(unit, cap)),
-        requireDischarge = false
+        requireDischarge = required
       )
 
   /** Whether `d` satisfies a capability that reaches `Eq` or `StrictPartialOrd` (`Ord`, a program's capability that
@@ -242,7 +250,7 @@ private[prover] object Premises:
     */
   private def lawHomes(unit: CompilationUnit): List[Home] =
     val symbols = unit.symbols
-    fixed.typer.TyperPhase.preludeLaws.filterNot(_.name == "DenseIndexed").flatMap(d =>
+    fixed.typer.TyperPhase.preludeLaws.filterNot(d => tags.contains(d.name)).flatMap(d =>
       symbols.prelude.get(d.name).map(cap =>
         Home(d.name, Props.declaredIn(d.body), Some(capSelf(unit, cap)), Nil, Some(cap))
       )
@@ -542,7 +550,7 @@ private[prover] object Premises:
 
   /** A sort of values compared by a predicate: not an integer or `bool`. */
   private def opaque(sort: Sort): Boolean = sort match
-    case _: VarType => false
+    case _: IntSort => false
     case _          => true
 
   /** Whether `t` is the prop's `Self` or a named type: an anonymous bound's sort is `Self` too. */

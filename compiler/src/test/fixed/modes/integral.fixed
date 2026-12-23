@@ -1,0 +1,51 @@
+use std.io.Console
+
+// The laws of `Integral` (spec/stdlib.md Rule S4.9.k): a prop at the top level proved from them, a generic function
+// bounded by the tag at two integer types and at a program's type, which assumes the laws.
+
+prop rowFits: forall (y: N is Integral, h: N, z: N, d: N) ->
+    y < h && z < d && 0 <= h implies z * h + y < d * h
+
+data M:
+    M(v: i64)
+
+M satisfies Numeric:
+    Self.fn fromI64(n: i64) -> M with Overflow = M.M(n)
+    fn add(other: M) -> M with Overflow = M.M(self.v + other.v)
+    fn sub(other: M) -> M with Overflow = M.M(self.v - other.v)
+    fn mul(other: M) -> M with Overflow = M.M(self.v * other.v)
+    fn div(other: M) -> M with Arithmetic = M.M(self.v / other.v)
+    fn rem(other: M) -> M with Arithmetic = M.M(self.v % other.v)
+    fn negate -> M with Overflow = M.M(-self.v)
+    fn wrappingAdd(other: M) -> M = M.M(self.v.wrappingAdd(other.v))
+    fn wrappingSub(other: M) -> M = M.M(self.v.wrappingSub(other.v))
+    fn wrappingMul(other: M) -> M = M.M(self.v.wrappingMul(other.v))
+    fn wrappingNegate -> M = M.M(self.v.wrappingNegate())
+    fn wrappingDiv(other: M) -> M with DivideByZero = M.M(self.v.wrappingDiv(other.v))
+    fn wrappingRem(other: M) -> M with DivideByZero = M.M(self.v.wrappingRem(other.v))
+    fn saturatingAdd(other: M) -> M = M.M(self.v.saturatingAdd(other.v))
+    fn saturatingSub(other: M) -> M = M.M(self.v.saturatingSub(other.v))
+    fn saturatingMul(other: M) -> M = M.M(self.v.saturatingMul(other.v))
+    fn saturatingNegate -> M = M.M(self.v.saturatingNegate())
+    fn saturatingDiv(other: M) -> M with DivideByZero = M.M(self.v.saturatingDiv(other.v))
+
+M satisfies Integral:
+    assume prop addCommutes
+    assume prop addAssociates
+    assume prop addZero
+    assume prop subtracts
+    assume prop mulCommutes
+    assume prop mulAssociates
+    assume prop mulOne
+    assume prop distributes
+    assume prop shifts
+    assume prop scales
+    assume prop grows
+    assume prop discrete
+
+fn place(y: N is Integral, h: N, z: N) -> N with Overflow = if y < h: z * h + y else: y - h + 1
+
+fn main() -> () with Console + Overflow =
+    Console.printLine(place((2 is u64), 5, 3).show())
+    Console.printLine(place((9 is i8), 5, 3).show())
+    Console.printLine(place(M.M(2), M.M(5), M.M(3)).v.show())

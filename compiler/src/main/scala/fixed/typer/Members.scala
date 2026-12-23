@@ -98,10 +98,19 @@ object Members:
     */
   def isNumeric(s: TyperState, t: Type): Boolean =
     t match
-      case Type.PrimType(n)                                               => numericPrims(n)
-      case Type.TypeRef(id, _) if s.symbols(id).kind == SymKind.TypeParam =>
-        s.symbols.prelude.get("Numeric").exists(Satisfaction.boundsReach(s, boundsOf(s, id), _))
-      case _ => numericData(s, t)
+      case Type.PrimType(n)                => numericPrims(n)
+      case _: (Type.IsBound | Type.CapRef) => s.propSelf.contains(t) && bounded(s, t, "Numeric")
+      case _                               => bounded(s, t, "Numeric") || numericData(s, t)
+
+  /** Whether `t` is a type parameter or a bound that reaches the prelude's `Integral`, whose values a prop reads as
+    * integers without limits (`spec/properties.md` Rule P4.2.a).
+    */
+  def isIntegral(s: TyperState, t: Type): Boolean = bounded(s, t, "Integral")
+
+  /** Whether `t` is a type parameter or an anonymous bound that reaches the prelude's capability `cap`. */
+  private def bounded(s: TyperState, t: Type, cap: String): Boolean =
+    abstractType(s, t) &&
+      s.symbols.prelude.get(cap).exists(Satisfaction.boundsReach(s, capabilities(s, t), _))
 
   /** A data type of the program that declares a satisfaction reaching `Numeric` (`spec/stdlib.md` §4.9): its operators
     * and literals run the members its block writes, with the requirement's row, as at a type parameter.

@@ -62,10 +62,10 @@ import ap.util.{Debug, LRUCache, Timeout}
   * A premise is instantiated at the goal's ground terms ([[premise]]).
   */
 object Prover:
-  /** The library's version and this translation's (`+16`; raise it when the translation or what a status means
+  /** The library's version and this translation's (`+17`; raise it when the translation or what a status means
     * changes); part of the key of a recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2026-05-20+16"
+  val version: String = "princess-2026-05-20+17"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000
@@ -403,9 +403,9 @@ object Prover:
     */
   private def completed(ob: Obligation, values: Map[String, BigInt]): Map[String, BigInt] =
     ob.vars.foldLeft(values) {
-      case (acc, (n, t: VarType))     => if acc.contains(n) then acc else acc.updated(n, t.lo)
-      case (acc, (n, Sort.Opaque(_))) => if acc.contains(n) then acc else acc.updated(n, BigInt(0))
-      case (acc, (_, Sort.Data(_)))   => acc
+      case (acc, (n, t: VarType))   => if acc.contains(n) then acc else acc.updated(n, t.lo)
+      case (acc, (_, Sort.Data(_))) => acc
+      case (acc, (n, _))            => if acc.contains(n) then acc else acc.updated(n, BigInt(0))
     }
 
   /** The model's value for each constant that it solves, by name. */
@@ -579,9 +579,9 @@ object Prover:
     def ctorName(i: Int, v: String) = s"c${tag}_${i}_${sanitised(v)}"
     def fieldName(i: Int, v: String, f: String) = s"f${tag}_${i}_${sanitised(v)}_${sanitised(f)}"
     def argSort(s: Sort): Either[String, ADT.CtorArgSort] = s match
-      case _: VarType     => Right(ADT.OtherSort(PrincessSort.Integer))
-      case Sort.Data(n)   => index.get(n).toRight(s"data type $n is not declared").map(ADT.ADTSort(_))
-      case Sort.Opaque(t) => Left(s"a field of type $t is outside the fragment")
+      case _: VarType   => Right(ADT.OtherSort(PrincessSort.Integer))
+      case Sort.Data(n) => index.get(n).toRight(s"data type $n is not declared").map(ADT.ADTSort(_))
+      case other        => Left(s"a field of type ${other.spelling} is outside the fragment")
     val signatures = rows.map { (_, i, v) =>
       all(v.fields.map((f, s) => argSort(s).map(fieldName(i, v.name, f) -> _)))
         .map(ctorName(i, v.name) -> ADT.CtorSignature(_, ADT.ADTSort(i)))

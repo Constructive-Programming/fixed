@@ -48,7 +48,7 @@ private[prover] object PropMatch:
   /** A `match` at the integer type `t`: an `if` chain whose last case's body is the base, since some case matches
     * (the typer checks that the cases are exhaustive, `E091`).
     */
-  def num(m: Trees.MatchExpr, t: VarType, env: Env): Either[String, Term] =
+  def num(m: Trees.MatchExpr, t: IntSort, env: Env): Either[String, Term] =
     lowered(m, env)((c, inner) => PropBody.num(c.body, t, inner)).map { cases =>
       cases.init.foldRight(cases.last.body)((lc, acc) => Term.Ite(lc.test, lc.body, acc))
     }
@@ -76,7 +76,7 @@ private[prover] object PropMatch:
   /** The scrutinee as a term: an integer by its value, anything else uninterpreted. */
   private def scrutineeTerm(e: Tree, t: Type, env: Env): Either[String, Term] =
     PropData.sortOf(env.unit, t).flatMap {
-      case i: VarType if i != VarType.Bool => PropBody.num(e, i, env)
+      case i: IntSort if i != VarType.Bool => PropBody.num(e, i, env)
       case _                               => PropBody.raw(e, env)
     }
 
@@ -101,7 +101,7 @@ private[prover] object PropMatch:
     PropData.sortOf(env.unit, t).map {
       case VarType.Bool =>
         env.hiding(Set(n))(e => e.copy(conds = e.conds.updated(n, Formula.Cmp(CmpOp.Eq, term, Term.Const(1)))))
-      case i: VarType => env.hiding(Set(n))(e => e.copy(nums = e.nums.updated(n, Local(i, term))))
+      case i: IntSort => env.hiding(Set(n))(e => e.copy(nums = e.nums.updated(n, Local(i, term))))
       case other      => env.hiding(Set(n))(e => e.copy(values = e.values.updated(n, (other, term))))
     }
 

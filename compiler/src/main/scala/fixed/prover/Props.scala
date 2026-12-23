@@ -54,13 +54,13 @@ final case class PropVerdict(
 object Props extends Phase:
   def run(unit: CompilationUnit): CompilationUnit =
     val lock = PropsLock.recorded(unit)
-    val homes = Premises.homes(unit) ++ Premises.density(unit) ++ Premises.discharges(unit) ++ Premises.trusted(unit)
+    val homes = Premises.homes(unit) ++ Premises.tagged(unit) ++ Premises.discharges(unit) ++ Premises.trusted(unit)
     val props = homes.flatMap { h =>
       val data = h.declares.exists(PropData.isData(unit, _))
       h.props.map { p =>
         val invariant = data && fixed.typer.Invariants.ofValue(p, h.name)
         val ob = h.runtime.fold(obligation(unit, h, p, homes))(Left(_))
-        Pending(s"${h.name}.${p.name}", p, ob, h.law && h.requireDischarge, invariant)
+        Pending(qualified(h.name, p), p, ob, h.law && h.requireDischarge, invariant)
       }
     }
     val keys = lockKeys(props)
@@ -106,10 +106,13 @@ object Props extends Phase:
       DiagCode.E112,
       v.span,
       s"the prover does not show that `${v.name}` holds$why",
-      Some("bring the body of `eq`, `lt`, `le` or `compare` into the prover's fragment (integer fields, `if`, " +
-        s"`match`, `Order`'s variants), or write `assume prop ${
-            if alike then s"$cap." else ""
-          }$law` in the satisfaction")
+      Some(
+        (if cap == "Integral" then "the operators of a data type are outside the prover's fragment: "
+         else
+           "bring the body of `eq`, `lt`, `le` or `compare` into the prover's fragment (integer fields, `if`, " +
+             "`match`, `Order`'s variants), or "
+        ) + s"write `assume prop ${if alike then s"$cap." else ""}$law` in the satisfaction"
+      )
     )
 
   /** Whether the proof of the prop `name` rests, through the premises of its premises, on no premise `Substitutive`:
@@ -206,11 +209,23 @@ object Props extends Phase:
         known.fold(Decided(
           key,
           false,
-          pp.atSites(unit.prover(l.plain, unit.proverSteps)),
+          pp.atSites(prove(unit, l.plain, unit.proverSteps)),
           Nil
         ))(k =>
           Decided(key, true, k.result, k.used)
         )
+
+  /** `ob` decided by the unit's prover; one with products of variables that it leaves open is tried again, in the rest of
+    * the budget, with the lemmas for them ([[Products]]), as a range goal is. A counterexample of the lemmas' obligation
+    * counts only where it is one of `ob`.
+    */
+  private def prove(unit: CompilationUnit, ob: Obligation, budget: Long): Result =
+    unit.prover(ob, budget) match
+      case Result.Open(_, spent) if Products.in(ob) && spent < budget =>
+        Prover.after(spent)(unit.prover(Products.linear(ob), budget - spent) match
+          case r: Result.Refuted if !ob.refutedBy(r.values) => Result.Open(Prover.unchecked, r.steps)
+          case other                                        => other)
+      case decided => decided
 
   /** Rounds of attempts with premises: an open prop not read from `props.lock` is tried again, in the rest of its
     * budget, with the candidates that are `proved` or `assumed` so far, whenever that set has grown (the `proved` ones
@@ -260,7 +275,7 @@ object Props extends Phase:
     */
   private def search(unit: CompilationUnit, l: Lowered, sets: List[List[String]], spent: Long): (Result, List[String]) =
     def attempt(premises: List[String], spent: Long): Result =
-      unit.prover(l.withPremises(premises.toSet), unit.proverSteps - spent)
+      prove(unit, l.withPremises(premises.toSet), unit.proverSteps - spent)
     def minimised(start: List[String], spent: Long): (Result, List[String]) =
       val (kept, total) = start.foldLeft((start, spent)) { case ((k, s), q) =>
         if k.size <= 1 || s >= unit.proverSteps then (k, s)
@@ -332,11 +347,15 @@ object Props extends Phase:
     unit.typing.zip(own.self).flatMap((s, self) => fixed.typer.Merges.bodyOf(s, unit.items, self, call))
 
   /** The props declared in a prop's home among `items`, with names qualified by their owner (`spec/properties.md`
-    * Rule P4.3.a): a `cap` body, a `data` body, a `satisfies` block, and the statements of a top-level refinement-cap
+    * Rule P4.3.a): the top level, a `cap` body, a `data` body, a `satisfies` block, and the statements of a top-level refinement-cap
     * body (`fn -> cap`). The typer reports every other prop as `E100`.
     */
   def declared(items: List[Tree]): List[(String, Trees.PropDecl)] =
-    homes(items).flatMap((_, owner, props) => props.map(p => s"$owner.${p.name}" -> p))
+    homes(items).flatMap((_, owner, props) => props.map(p => qualified(owner, p) -> p))
+
+  /** The name of `p` declared in `owner`, empty at the top level. */
+  private def qualified(owner: String, p: Trees.PropDecl): String =
+    if owner.isEmpty then p.name else s"$owner.${p.name}"
 
   /** The declarations among `items` that are a prop's home, each with the name that qualifies its props and its props. */
   def homes(items: List[Tree]): List[(Tree, String, List[Trees.PropDecl])] =
@@ -349,6 +368,7 @@ object Props extends Phase:
         val named = if satisfied.count(_ == home) > 1 then s"${s.typeName}.${written(s.capRef)}" else home
         Some((s, named, declaredIn(s.mappings)))
       case f @ Trees.FnDecl(_, _, _, Some(_: Trees.CapType), _, _, _) => Some((f, f.name, ofFn(f)))
+      case p: Trees.PropDecl                                          => Some((p, "", List(p)))
       case _                                                          => None
     }.filter(_._3.nonEmpty)
 

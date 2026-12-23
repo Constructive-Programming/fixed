@@ -57,10 +57,11 @@ object PropTyper:
   /** `E103` at an integer operation `t` of a prop body on `ty` whose `checks` (`Overflow`, `DivideByZero`) are not
     * removed (`spec/properties.md` Rule P4.2): on a bounded integer type, not proved; on any other (a type parameter, a
     * choice point), with no range the prover knows. One diagnostic per operation, naming its effects and the ways out;
-    * none where an operand is in error already.
+    * none where an operand is in error already, or where the laws of `Integral` give `+`, `-` and `*` their meaning
+    * (Rule P4.2.a).
     */
   def unprovedArithmetic(s: TyperState, t: fixed.ast.Tree, ty: Type, checks: Resolution.Arith): TyperState =
-    if literalAtParameter(s, t, ty) then s
+    if literalAtParameter(s, t, ty) || (!checks.zero && Members.isIntegral(s, s.unifier.resolve(ty))) then s
     else
       val Resolution.Arith(overflow, zero) = checks
       val op = symbol(t)
@@ -123,8 +124,9 @@ object PropTyper:
           Typer.bool
         )
       case other => Typer.typedExpr(si, other, Proto.ExpectedType(Typer.bool))(using erased)
-    val (s1, _, row) = Effects.isolated(s)(body)
-    val s2 = noEffects(s1, p.body, row)
+    val self = ctx.lookup("Self").map(id => s.symbols(id).info)
+    val (s1, _, row) = Effects.isolated(s.copy(propSelf = self))(body)
+    val s2 = noEffects(s1.copy(propSelf = s.propSelf), p.body, row)
     val t = pt.expected.collect { case c: Type.CapType => c }.getOrElse(Type.UnitType)
     (s2.record(p, t), t)
 
@@ -142,7 +144,7 @@ object PropTyper:
       si.error(
         DiagCode.E100,
         p.span,
-        "prop outside a capability, data, satisfies or refinement-cap body",
+        "prop outside the top level and a capability, data, satisfies or refinement-cap body",
         Some("express the property as an invariant on a result type (e.g. `is Sorted`, `cap of A`)")
       )
     }
@@ -176,6 +178,15 @@ object PropTyper:
     val params = s.symbols.typeParamsOf(cap)
     val args = params.map(p => Type.TypeRef(p, Nil))
     (params, Type.IsBound(List(Type.CapRef(cap, args))))
+
+  /** The props `items` declare at the top level (Rule P4.3.b): each owns the type
+    * parameters its binders introduce, and no other prop or declaration names it.
+    */
+  def topLevel(s: TyperState, items: List[fixed.ast.Tree]): TyperState =
+    Props.declaredIn(items).foldLeft(s) { (si, p) =>
+      val (table, owner) = si.symbols.enter(p.name, SymbolId.Root, SymKind.Local, Type.UnitType, p.span)
+      typedProp(si.copy(symbols = table), p, Proto.Wildcard)(using Context(Map.empty, table.scope, owner))._1
+    }
 
   /** A data invariant: `Self` is the data type, and its `of` value parameters are in scope
     * (Rule P3.2).

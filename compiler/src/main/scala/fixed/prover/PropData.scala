@@ -22,10 +22,16 @@ private[prover] object PropData:
 
   /** The sort of a type: an integer type or `bool`, a data type by its spelling, or an opaque sort for `Self`, `Part`,
     * a type parameter and a data type whose order the runtime provides (`BigDecimal`: its shape holds a field of an
-    * anonymous bound, and its values are compared by the runtime, `spec/stdlib.md` Rule S4.15.d). Any other type is
+    * anonymous bound, and its values are compared by the runtime, `spec/stdlib.md` Rule S4.15.d), or an integer without
+    * limits for one of these whose bound reaches `Integral`. Any other type is
     * outside the fragment.
     */
-  def sortOf(unit: CompilationUnit, t: Type): Either[String, Sort] = t match
+  def sortOf(unit: CompilationUnit, t: Type): Either[String, Sort] = opaqueSort(unit, t).map {
+    case Sort.Opaque(n) if unit.typing.exists(fixed.typer.Members.isIntegral(_, t)) => Sort.Unbounded(n)
+    case sort                                                                       => sort
+  }
+
+  private def opaqueSort(unit: CompilationUnit, t: Type): Either[String, Sort] = t match
     case Type.PrimType(name)                                               => VarType.named(name).toRight(name)
     case Type.TypeRef(id, _) if runtimeOrdered(unit, id)                   => Right(Sort.Opaque(unit.symbols.render(t)))
     case Type.TypeRef(id, _) if isData(unit, id)                           => Right(Sort.Data(unit.symbols.render(t)))

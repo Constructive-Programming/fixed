@@ -3,9 +3,14 @@
    spec/syntax_grammar.ebnf
    ============================================================
 
-   Status:        DRAFT v0.4.24
+   Status:        DRAFT v0.4.25
    Extracted from: examples/01_basics.fixed .. examples/11_properties.fixed
-   Last revised:  2026-12-22
+   Last revised:  2026-12-23
+
+   Refinements in v0.4.25
+   ----------------------
+   A PropDecl may be a TopItem, without `pub`
+   (spec/properties.md Rule P4.3.b).
 
    Refinements in v0.4.24
    ----------------------
@@ -545,6 +550,7 @@ CompilationUnit
 TopItem
     = UseDecl
     | UsingDecl
+    | PropDecl
     | Visibility? ( CapDecl
                   | EffectDecl
                   | DataDecl

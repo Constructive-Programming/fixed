@@ -243,6 +243,23 @@ cap Numeric:
     fn checkedDiv(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.div(other))
     fn checkedRem(other: Self) -> is Optional of Self = arithmeticOrNone(() -> self.rem(other))
 
+// Numbers with none between `a` and `a + 1`: a tag and its laws (spec/stdlib.md Rule S4.9.k), those of a
+// commutative ring with a discrete order. A law speaks of an operation where it has a value, and never
+// says that it has one. The integer types hold them by construction; a program's type discharges them.
+cap Integral extends Numeric + Ord:
+    prop addCommutes: forall (a: Self, b: Self) -> a + b == b + a
+    prop addAssociates: forall (a: Self, b: Self, c: Self) -> (a + b) + c == a + (b + c)
+    prop addZero: forall (a: Self) -> a + 0 == a
+    prop subtracts: forall (a: Self, b: Self) -> (a - b) + b == a
+    prop mulCommutes: forall (a: Self, b: Self) -> a * b == b * a
+    prop mulAssociates: forall (a: Self, b: Self, c: Self) -> (a * b) * c == a * (b * c)
+    prop mulOne: forall (a: Self) -> a * 1 == a
+    prop distributes: forall (a: Self, b: Self, c: Self) -> (a + b) * c == a * c + b * c
+    prop shifts: forall (a: Self, b: Self, c: Self) -> a < b implies a + c < b + c
+    prop scales: forall (a: Self, b: Self, c: Self) -> a <= b && 0 <= c implies a * c <= b * c
+    prop grows: forall (a: Self) -> a < a + 1
+    prop discrete: forall (a: Self, b: Self) -> a < b implies a + 1 <= b
+
 // The IEEE 754 comparisons of `f32` and `f64` (spec/stdlib.md Rule S4.9.f): members without laws,
 // since a float has no `Eq` and no order (owner's decision of 2026-11-27, "Equality", item 8); and
 // the square root, the absolute value and pi, as IEEE 754 gives them (Rule S4.9.h): `sqrt` of a
@@ -553,6 +570,14 @@ u8 satisfies Ord
 u16 satisfies Ord
 u32 satisfies Ord
 u64 satisfies Ord
+i8 satisfies Integral
+i16 satisfies Integral
+i32 satisfies Integral
+i64 satisfies Integral
+u8 satisfies Integral
+u16 satisfies Integral
+u32 satisfies Integral
+u64 satisfies Integral
 i8 satisfies Substitutive
 i16 satisfies Substitutive
 i32 satisfies Substitutive

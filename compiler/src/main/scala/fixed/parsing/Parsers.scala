@@ -339,6 +339,7 @@ object Parser:
       TokenKind.KwType,
       TokenKind.KwMod,
       TokenKind.KwPub,
+      TokenKind.KwProp,
       TokenKind.UpperIdent,
       TokenKind.Eof
     )

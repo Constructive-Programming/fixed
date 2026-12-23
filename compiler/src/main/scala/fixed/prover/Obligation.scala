@@ -10,10 +10,15 @@ sealed trait Sort:
   /** The number of values, when the sort has finitely many. */
   def size: Option[BigInt]
 
+/** A sort whose values the prover reads as integers. */
+sealed trait IntSort extends Sort:
+  /** Whether a literal `v` of this type is in the fragment. */
+  def contains(v: BigInt): Boolean
+
 /** The type of a variable: a bounded integer type of Fixed with its range, or `bool`, which ranges over 0 (false) and 1
   * (true).
   */
-enum VarType(val lo: BigInt, val hi: BigInt) extends Sort:
+enum VarType(val lo: BigInt, val hi: BigInt) extends IntSort:
   case I8 extends VarType(-(BigInt(1) << 7), (BigInt(1) << 7) - 1)
   case I16 extends VarType(-(BigInt(1) << 15), (BigInt(1) << 15) - 1)
   case I32 extends VarType(-(BigInt(1) << 31), (BigInt(1) << 31) - 1)
@@ -44,6 +49,16 @@ object Sort:
     def spelling: String = typeName
 
     def size: Option[BigInt] = None
+
+  /** A value of a type known only by a bound that reaches `Integral`: an integer without limits, since the integers are a
+    * model of its laws (`spec/properties.md` Rule P4.2.a). The laws give a meaning to the literals 0 and 1 only.
+    */
+  final case class Unbounded(typeName: String) extends IntSort:
+    def spelling: String = typeName
+
+    def size: Option[BigInt] = None
+
+    def contains(v: BigInt): Boolean = v == 0 || v == 1
 
   /** A value of a data type; its variants and fields are the [[Obligation.data]] entry of that spelling. */
   final case class Data(typeName: String) extends Sort:
@@ -141,9 +156,9 @@ final case class Obligation(
     */
   def refutedBy(values: Map[String, BigInt]): Boolean =
     vars.forall {
-      case (n, t: VarType)     => values.get(n).exists(t.contains)
-      case (n, Sort.Opaque(_)) => values.contains(n)
-      case (_, Sort.Data(_))   => false
+      case (n, t: VarType)   => values.get(n).exists(t.contains)
+      case (_, Sort.Data(_)) => false
+      case (n, _)            => values.contains(n)
     } &&
       Obligation.mentioned(this).subsetOf(vars.map(_._1).toSet) &&
       Obligation.holds(hypotheses, values) &&
@@ -301,7 +316,7 @@ object Obligation:
     */
   def theoryFree(ob: Obligation): Boolean =
     ob.vars.forall {
-      case (_, _: VarType) => true
+      case (_, _: IntSort) => true
       case _               => false
     } && (ob.goal :: ob.hypotheses).forall(linear)
 
@@ -323,7 +338,7 @@ object Obligation:
     */
   def hasUninterpreted(ob: Obligation): Boolean =
     ob.vars.exists {
-      case (_, _: VarType) => false
+      case (_, _: IntSort) => false
       case _               => true
     } || (ob.goal :: ob.hypotheses).exists(applied)
 

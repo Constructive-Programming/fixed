@@ -151,7 +151,10 @@ object TyperPhase extends Phase:
     Visibility.check(
       Hiding.check(
         PropLiterals.check(
-          Merges.finish(cleanupRows(PropTyper.misplaced(Declarations.check(s1, others), items), source).finish),
+          Merges.finish(cleanupRows(
+            PropTyper.misplaced(PropTyper.topLevel(Declarations.check(s1, others), items), items),
+            source
+          ).finish),
           items
         ),
         items

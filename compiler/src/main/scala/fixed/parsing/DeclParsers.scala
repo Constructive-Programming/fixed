@@ -28,6 +28,8 @@ private[parsing] object DeclParsers:
     case TokenKind.KwPub      => parsePubDecl(s)
     case TokenKind.UpperIdent => parseSatisfiesDecl(s)
 
+    case _ if isPropStart(s) => parsePropDecl(s)
+
     /** A primitive (LowerIdent) followed by `satisfies` is also a
       * satisfaction declaration (e.g. `u64 satisfies Optional of Self`).
       */
@@ -43,7 +45,7 @@ private[parsing] object DeclParsers:
         DiagCode.P002,
         startSpan,
         s"unexpected token at top level: ${s.current.kind}${describeLexeme(s.current)}",
-        Some("expected `use`, `fn`, `cap`, `data`, `effect`, `type`, `mod`, or `<TypeName> satisfies …`")
+        Some("expected `use`, `fn`, `cap`, `data`, `effect`, `type`, `prop`, `mod`, or `<TypeName> satisfies …`")
       )
 
       /** syncToAnchors stops at the next anchor (top-level keyword or EOF)

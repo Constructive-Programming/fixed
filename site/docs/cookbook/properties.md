@@ -38,7 +38,8 @@ calls), or the prop is
 `error[E103]` and reaches no verdict. `forall (x: u8) -> x + 1 > x`
 is `E103`; `forall (x: u8) -> x < 255 implies x + 1 > x` is proved.
 Arithmetic on a type parameter (`a + b` with `N is Numeric`) is
-`E103` too: state such a prop with `wrappingAdd` or `saturatingAdd`.
+`E103` too: state such a prop with `wrappingAdd` or `saturatingAdd`,
+or over `Integral`, as the next section does.
 Nothing in a prop may abort: a call whose function may perform
 `Overflow` or `DivideByZero` is `E103` too, unless the prover shows
 from what holds there that this call cannot. With
@@ -96,6 +97,31 @@ Every sample on this page but the last section's is taken from
 `examples/11_properties.fixed`, which does not compile yet (README,
 "Status"). The samples are **specified, not built** unless a sample
 says otherwise.
+
+## A law of your own
+
+A prop may stand at the top level. `Integral` is `Numeric` and `Ord`
+with the laws of the integers
+([`stdlib.md` §4.9](../stdlib.md)), so a prop over it can use `+`, `-`
+and `*`:
+
+```fixed
+prop rowFits: forall (y: N is Integral, h: N, z: N, d: N) ->
+    y < h && z < d && 0 <= h implies z * h + y < d * h
+```
+
+The prover shows it from the laws. It is algebra: it says how the
+operations relate where they have a value, and nothing of overflow.
+Whether `z * h + y` fits a `u64` is decided where the code runs it.
+Without `0 <= h` the prop stays open, since it is false for negative
+numbers. `/`, `%` and literals other than 0 and 1 have no law yet.
+
+The built-in integer types are `Integral`; floats are not. A type of
+your own writes `T satisfies Integral` and an `assume prop` for each
+law, which the prover cannot show of its operators.
+
+The prover does not use a top-level prop to remove a check yet
+(`docs/decisions/P9-algebraic-props.md`, stage 2).
 
 ## Properties on capabilities
 

@@ -11,7 +11,7 @@ import fixed.typer.Resolution
   * [[Props]].
   *
   * The fragment: a body that is a chain of `forall`s over binders of type `i8`…`i64`, `u8`…`u64`, `bool`, a `data` type
-  * or an opaque type (`Self`, `Part`, a type parameter), each with an optional `suchThat` (read as an antecedent, Rule
+  * or an opaque type (`Self`, `Part`, a type parameter; an integer without limits where its bound reaches `Integral`), each with an optional `suchThat` (read as an antecedent, Rule
   * P5.4.b), around an expression built from those binders, integer and `bool` literals, `+`, `-`, `*` (one side
   * constant), `/` and `%` (truncated toward zero), unary `-` on a signed type, `if`/`else`, `let` in a block,
   * comparisons, `&&`, `||`, `!`, `implies`, uninterpreted calls on binders (`hash(a)`, `s.size`; integer terms, in
@@ -29,7 +29,7 @@ private[prover] object PropBody:
   final case class Prop(vars: List[(String, Sort)], value: Formula)
 
   /** A local integer binding of a `let`. */
-  final private[prover] case class Local(t: VarType, num: Term)
+  final private[prover] case class Local(t: IntSort, num: Term)
 
   /** The binders, the `let` bindings and the `match` binders of a data or opaque value in scope, with the unit whose
     * types are read and what `Self` stands for.
@@ -337,7 +337,7 @@ private[prover] object PropBody:
       case Trees.Ident(n, _) => sortOf(n, env)
       case _                 => env.sortOfTree(e)
     sort.filter {
-      case _: VarType => false
+      case _: IntSort => false
       case _          => true
     }
 
@@ -357,30 +357,30 @@ private[prover] object PropBody:
     * uninterpreted terms. A `match`'s or a call's type is the one the typer recorded; a call's range is set apart
     * ([[declaredRange]], Rule P4.2).
     */
-  private def intType(e: Tree, env: Env): Either[String, Option[VarType]] =
+  private def intType(e: Tree, env: Env): Either[String, Option[IntSort]] =
     inspectArg(e, env).fold(intTypeBare(e, env))(intType(_, env))
 
-  private def intTypeBare(e: Tree, env: Env): Either[String, Option[VarType]] = Trees.bare(e) match
+  private def intTypeBare(e: Tree, env: Env): Either[String, Option[IntSort]] = Trees.bare(e) match
     case Trees.Ident(n, _) if env.nums.contains(n) => Right(Some(env.nums(n).t))
     case Trees.Ident(n, _)                         =>
       sortOf(n, env) match
         case Some(VarType.Bool) => Left(outside(e))
-        case Some(t: VarType)   => Right(Some(t))
+        case Some(t: IntSort)   => Right(Some(t))
         case Some(_)            => Right(None)
         case None               => Left(outside(e))
     case Trees.BinOp(_, a, b, _)      => pairType(a, b, env)
     case Trees.UnaryOp(_, a, _)       => intType(a, env)
     case Trees.IfExpr(_, a, b, _)     => pairType(a, b, env)
-    case _: Trees.MatchExpr | Call(_) => Right(env.sortOfTree(e).collect { case t: VarType if t != VarType.Bool => t })
+    case _: Trees.MatchExpr | Call(_) => Right(env.sortOfTree(e).collect { case t: IntSort if t != VarType.Bool => t })
     case _                            => Right(None)
 
-  private def pairType(a: Tree, b: Tree, env: Env): Either[String, Option[VarType]] =
+  private def pairType(a: Tree, b: Tree, env: Env): Either[String, Option[IntSort]] =
     unify(intType(a, env), intType(b, env))
 
   private def unify(
-      a: Either[String, Option[VarType]],
-      b: Either[String, Option[VarType]]
-  ): Either[String, Option[VarType]] =
+      a: Either[String, Option[IntSort]],
+      b: Either[String, Option[IntSort]]
+  ): Either[String, Option[IntSort]] =
     for
       x <- a
       y <- b
@@ -466,9 +466,14 @@ private[prover] object PropBody:
       y <- branch(i.elseBranch)
     yield f(c, x, y)
 
-  /** An uninterpreted term: a binder, a `match` binder, a literal, a call, a data constructor or a field. */
+  /** An uninterpreted term: a binder, a `match` binder, a literal, a call, a data constructor or a field. A value whose
+    * bound reaches `Integral` is none: two that are equal as integers need not give a call one result (Rule P4.2.a).
+    */
   private[prover] def raw(e: Tree, env: Env): Either[String, Term] =
-    inspectArg(e, env).fold(rawBare(e, env))(raw(_, env))
+    env.sortOfTree(e) match
+      case Some(_: Sort.Unbounded) =>
+        Left("a value of a bound that reaches Integral in a call: its `==` is not identity")
+      case _ => inspectArg(e, env).fold(rawBare(e, env))(raw(_, env))
 
   private def rawBare(e: Tree, env: Env): Either[String, Term] =
     def named(n: String) = (env.nums.get(n), env.values.get(n)) match
@@ -549,13 +554,15 @@ private[prover] object PropBody:
       case _                 => None
     bound.orElse(env.sortOfTree(receiver)).map(_.spelling).toRight(outside(receiver))
 
-  private[prover] def num(e: Tree, t: VarType, env: Env): Either[String, Term] =
+  private[prover] def num(e: Tree, t: IntSort, env: Env): Either[String, Term] =
     inspectArg(e, env).fold(numBare(e, t, env))(num(_, t, env))
 
-  private def numBare(e: Tree, t: VarType, env: Env): Either[String, Term] =
+  private def numBare(e: Tree, t: IntSort, env: Env): Either[String, Term] =
     import Trees.BinOperator as B
     def op(a: Tree, b: Tree)(f: (Term, Term) => Term) =
-      for x <- num(a, t, env); y <- num(b, t, env)
+      for
+        x <- num(a, t, env); y <- num(b, t, env)
+        _ <- Either.cond(lawful(e, t, env), (), "arithmetic of a law, read at a type with limits")
       yield
         val v = f(x, y)
         Obligation.constant(v).fold(v)(Term.Const(_))
@@ -570,12 +577,29 @@ private[prover] object PropBody:
       case Trees.BinOp(B.Mul, a, b, _) => op(a, b)(Term.Mul(_, _))
       case Trees.BinOp(B.Div, a, b, _) => op(a, b)(Term.Div(_, _))
       case Trees.BinOp(B.Mod, a, b, _) => op(a, b)(Term.Mod(_, _))
-      case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) if t.lo < 0 => op(Trees.IntLit(0, e.span), a)(Term.Sub(_, _))
-      case Call(app)                                                => uninterpreted(app, env)
-      case i: Trees.IfExpr                                          => ifElse(i, env)(num(_, t, env))(Term.Ite(_, _, _))
-      case m: Trees.MatchExpr                                       => PropMatch.num(m, t, env)
-      case Trees.Block(List(only), _)                               => num(only, t, env)
-      case _                                                        => Left(outside(e))
+      case Trees.UnaryOp(Trees.UnaryOperator.Neg, a, _) if signed(t) => op(Trees.IntLit(0, e.span), a)(Term.Sub(_, _))
+      case Call(app)                                                 => uninterpreted(app, env)
+      case i: Trees.IfExpr            => ifElse(i, env)(num(_, t, env))(Term.Ite(_, _, _))
+      case m: Trees.MatchExpr         => PropMatch.num(m, t, env)
+      case Trees.Block(List(only), _) => num(only, t, env)
+      case _                          => Left(outside(e))
 
-  private def literal(v: BigInt, t: VarType): Either[String, Term] =
-    Either.cond(t.contains(v), Term.Const(v), s"literal $v does not fit ${t.spelling}")
+  /** Whether the operation `e`, read at `t`, was typed at a type with `t`'s limits: one typed at a bound that reaches
+    * `Integral` may have no value there (Rule P4.2.a).
+    */
+  private def lawful(e: Tree, t: IntSort, env: Env): Boolean = t match
+    case _: Sort.Unbounded => true
+    case _ => !env.unit.typeOf(e).exists(ty => env.unit.typing.exists(fixed.typer.Members.isIntegral(_, ty)))
+
+  private def signed(t: IntSort): Boolean = t match
+    case v: VarType => v.lo < 0
+    case _          => false
+
+  private def literal(v: BigInt, t: IntSort): Either[String, Term] =
+    Either.cond(
+      t.contains(v),
+      Term.Const(v),
+      t match
+        case _: Sort.Unbounded => s"literal $v of ${t.spelling}: the laws of Integral speak of 0 and 1 only"
+        case _                 => s"literal $v does not fit ${t.spelling}"
+    )

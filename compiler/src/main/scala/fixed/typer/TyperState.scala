@@ -92,7 +92,8 @@ final case class TyperState(
     handlerEffects: List[(Trees.HandleExpr, List[SymbolId])] = Nil,
     captures: List[CaptureEvent] = Nil,
     operations: List[OperationCall] = Nil,
-    ambientCaptures: List[AmbientCapture] = Nil
+    ambientCaptures: List[AmbientCapture] = Nil,
+    propSelf: Option[Type] = None
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 

@@ -113,7 +113,7 @@ private[prover] object Witness:
             else combinations(v.fields.map((_, s) => values(s, depth - 1).getOrElse(Nil))).map(Value.Data(v.name, _))
           }.take(cap).toList
         }
-      case _: Sort.Opaque => None
+      case _: (Sort.Opaque | Sort.Unbounded) => None
 
   /** Every combination of one value from each list, the first varying slowest, built as it is read. */
   private def combinations(lists: List[List[Value]]): LazyList[List[Value]] =

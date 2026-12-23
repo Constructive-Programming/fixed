@@ -116,9 +116,12 @@ final case class Unifier(
       case (Type.AppliedVar(x, xs), Type.AppliedVar(y, ys)) if x == y && xs.size == ys.size => unifyAll(xs, ys, numeric)
       case (Type.AppliedVar(x, xs), full @ (_: Type.TypeRef | _: Type.CapRef)) => bindHead(x, xs, full, numeric)
       case (full @ (_: Type.TypeRef | _: Type.CapRef), Type.AppliedVar(x, xs)) => bindHead(x, xs, full, numeric)
-      case (bound @ Capabilities(_), Type.TypeVar(y)) if constrained(y)        => Right(oblige(Type.TypeVar(y), bound))
-      case (Type.TypeVar(x), t)                                                => bind(x, t, numeric)
-      case (t, Type.TypeVar(y))                                                => bind(y, t, numeric)
+
+      /** A bound that is numeric is `Self` of a prop, which a literal takes as it takes a type parameter. */
+      case (bound @ Capabilities(_), Type.TypeVar(y)) if constrained(y) && !numeric(bound) =>
+        Right(oblige(Type.TypeVar(y), bound))
+      case (Type.TypeVar(x), t)                                   => bind(x, t, numeric)
+      case (t, Type.TypeVar(y))                                   => bind(y, t, numeric)
       case (bound @ Capabilities(xs), value @ Capabilities(ys))   => oblige(value, bound).unifyShared(xs, ys, numeric)
       case (bound: Type.IsBound, value)                           => Right(oblige(value, bound))
       case (expected, value: Type.IsBound)                        => Right(oblige(expected, value))
