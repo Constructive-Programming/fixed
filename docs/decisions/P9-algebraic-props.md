@@ -1,7 +1,7 @@
 # P9 — Props outside a type, algebraic laws, and facts on parameters and results
 
-**Status:** Proposed, 2026-12-23. Nothing here is built, and nothing is normative in `spec/` yet.
-**Decided by the owner (2026-12-23):** the prover uses every prop in scope when it removes a check; a law is written algebraically, apart from overflow; facts on parameters and results are designed together with top-level props.
+**Status:** Design accepted by the owner, 2026-12-23. Nothing here is built, and nothing is normative in `spec/` yet; each stage of §5 updates `spec/` with its code.
+**Decided by the owner (2026-12-23):** the prover uses every prop in scope when it removes a check; a law is written algebraically, apart from overflow; facts on parameters and results are designed together with top-level props; the argument of a refinement may be a parameter; the laws stand on one capability, `Integral`, a tag with laws.
 **Affects (when adopted):** `spec/properties.md` (Rules P4.2, P4.3.a, P7.2, P7.4, §3.3), `spec/type_system.md` (Rule 6.3.3, OQ-T3), `spec/stdlib.md` (§4.9), `spec/effects.md` (Rule E3.6.d), `spec/syntax_grammar.ebnf`. It is a first part of stage 3 of `docs/decisions/P7-stratified-verification.md`, without proof terms or induction.
 
 ## Problem
@@ -100,7 +100,7 @@ fn volume(
 - No `result` binder is needed (`docs/decisions/X6-result-binder.md`): `Self` is the value.
 - A refinement with a parameter does not take part in type identity or in the choice of a representation. It is an obligation and a premise, and is erased.
 
-**This revises an earlier decision.** In the fourth round of P6 the owner chose constants only and left the rest to OQ-T3 (dependent types). This proposal takes the smallest part of OQ-T3: values already bound in the signature.
+**This revises an earlier decision.** In the fourth round of P6 the owner chose constants only and left the rest to OQ-T3 (dependent types). On 2026-12-23 the owner accepted a parameter as an argument: the smallest part of OQ-T3, values already bound in the signature. Rule 6.3.3 changes with stage 3.
 
 ## 5. Order of work
 
@@ -123,7 +123,7 @@ After stage 3, `walnut_fdk` as committed, with only its types changed, should ru
 
 ## Open questions
 
-- **OQ-P9.1 — Name.** `Integral`, or another name for the capability of these laws.
+- **OQ-P9.1 — Name.** Closed: `Integral` (owner, 2026-12-23).
 - **OQ-P9.2 — Built-in types.** `u64` and the other integer types satisfy the laws by construction, as they satisfy the order's (`spec/stdlib.md` Rule S4.8.a). A program's type must prove them. Wrapping types fail `scales`, as they should.
-- **OQ-P9.3 — Constants only.** Whether to revise Rule 6.3.3 as §4 says.
+- **OQ-P9.3 — Constants only.** Closed: a parameter is admitted (owner, 2026-12-23), as §4 says.
 - **OQ-P9.4 — The falsifier.** Which types it tries for a binder typed by a capability; an input whose operation overflows should be skipped, since the law does not speak of it.
