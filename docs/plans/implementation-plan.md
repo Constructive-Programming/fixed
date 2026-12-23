@@ -1213,7 +1213,13 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   parameters, so a caller did not see that a generic function's result was a part of its argument.
   With `--no-scalar`, a `fip fn` could reuse a value that a cell still held, as the `fip` check
   reads the default mode's analysis, where that cell is removed: code built so now tests
-  counts there too. `ReuseEndSuite` has a small program for each. The checker in Lean did
+  counts there too. A shared part was recorded under the name of its cell's type and read under
+  another name, or none, so it counted as exclusive: in the layer an `unfold`'s step returns, in a
+  field whose type depends on the variant, and at a type with a wider effect row. `Versions` now
+  takes an unknown name for any part at that slot, and names leave effect rows out.
+  The result of a function of another package counted as the caller's alone, though it may be a part
+  of an argument; it is now shared, as a closure's result is (`EffectInstanceLinkSuite`).
+  `ReuseEndSuite` has a small program for each of the others. The checker in Lean did
   not report them: it takes the claim that a cell is exclusively owned from the compiler
   (`formal/README.md`), and only a build with `FX_CHECK_EXCL` tests it.
 - **Aborts and packages (2026-12-23)**: two older faults that generated programs showed. A program
@@ -1223,8 +1229,7 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   only reads, or passed its arguments in the wrong places where it ignores one: the exported symbol
   was the package's own version, which borrows the first and does not take the second. Such a
   function now has the adapter of `spec/compilation_model.md` Rule CM6.3 as its floor entry
-  (`Exports.floor`). Tests: `ReuseEndSuite`, `EffectInstanceLinkSuite`. Open: `Versions` takes the result of
-  another package's function as exclusively owned, which the floor entry does not promise.
+  (`Exports.floor`). Tests: `ReuseEndSuite`, `EffectInstanceLinkSuite`.
 - **The checker, tested (2026-12-22)**, `formal/CountingRuns.lean`: random programs run on the
   heap model (`Counting/Run.lean`), and the checker may accept none that a run stops; CI job `lean`
   runs it. It found five faults in the checker, all about holes: a hole left open in one branch, or

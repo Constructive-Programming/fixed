@@ -78,6 +78,54 @@ class ReuseEndSuite extends munit.FunSuite, EmitHarness:
       "324375\n"
     )
 
+  /** `S` is neither a list, built by a loop, nor a branching tree, whose step is inlined ([[Fusion]]): each layer the step
+    * returns is a cell, and holds the one `b`.
+    */
+  test("a cell each step of an unfold puts into its layer is not owned by the values built"):
+    run(
+      "reuse_unfold_capture",
+      "data S of A:\n    E\n    S(init: S of A, last: A)\n\nfn sum(x: S of B) -> u64 with Overflow =\n    match x:\n" +
+        "        S.E => 1\n        S.S(r, v) => (sB(v) + sum(r) * 7) % 1000\n\n" +
+        "fn up(x: S of B) -> S of B with Overflow =\n    match x:\n        S.E => S.E\n" +
+        "        S.S(r, v) => S.S(up(r), B.B(v.c, v.a, v.b + v.a))\n\n" +
+        "fn rep(b: B, n: u64) -> S of B with Diverge + Overflow =\n" +
+        "    S.unfold(0, (i) -> if i >= n: S.E else: S.S(i + 1, b))\n\n" +
+        "fn run(n: u64) -> u64 with Diverge + Overflow = sum(up(rep(mkB(n, 1), n)))\n",
+      "184\n"
+    )
+
+  /** `K`'s two cells hold values of different types at slot 1, so `r`'s type has no name where it is read. */
+  test("a cell held at a slot whose type depends on the variant is not owned by a nested match"):
+    run(
+      "reuse_nested_variant",
+      "data K:\n    N\n    H(f: B, g: B)\n    K(f: B, r: K)\n\n" +
+        "fn up(b: B) -> B with Overflow = B.B(b.c, b.a, b.b + b.a)\n\n" +
+        "fn mkK(b: B, n: u64) -> K with Diverge =\n" +
+        "    if n == 9: K.N else: K.K(mkB(n, 5), K.H(b, mkB(n, 6)))\n\n" +
+        "fn two(b: B, n: u64) -> P with Diverge + Overflow =\n    match mkK(b, n):\n" +
+        "        K.N => P.P(mkB(n, 1), b)\n        K.H(f, g) => P.P(f, g)\n        K.K(_, r) => match r:\n" +
+        "            K.H(x, _) => P.P(up(x), b)\n            _ => P.P(mkB(n, 1), b)\n\n" +
+        "fn run(n: u64) -> u64 with Diverge + Overflow =\n    let b = mkB(n, 1)\n    match two(b, n):\n" +
+        "        P.P(x, y) => (sB(x) * 1000 + sB(y)) * 1000 + sB(b)\n\n",
+      "313321321\n"
+    )
+
+  test("a value returned at a type with a wider effect row keeps what is shared in it"):
+    val wide = "V of (u64 -> u64 with Overflow)"
+    run(
+      "reuse_wider_row",
+      "data V of A:\n    F(f: A)\n    V(b: B)\n\n" +
+        "fn turn(b: B) -> B with Overflow = B.B(b.c, b.a, b.b + b.a)\n\n" +
+        "fn mk(b: B, n: u64) -> V of (u64 -> u64) with Diverge = if n == 0: V.V(b) else: mk(b, n - 1)\n\n" +
+        s"fn widen(b: B, n: u64) -> $wide with Diverge = mk(b, n)\n\n" +
+        s"fn up(v: $wide, n: u64) -> $wide with Overflow + Diverge =\n    if n == 0:\n        match v:\n" +
+        "            V.V(x) => V.V(turn(x))\n            V.F(f) => V.F(f)\n    else: up(v, n - 1)\n\n" +
+        s"fn sV(v: $wide) -> u64 with Overflow =\n    match v:\n        V.V(x) => sB(x)\n        V.F(f) => f(1)\n\n" +
+        "fn run(n: u64) -> u64 with Diverge + Overflow =\n    let b = mkB(n, 1)\n" +
+        "    sV(up(widen(b, n), n)) * 1000 + sB(b)\n\n",
+      "313321\n"
+    )
+
   private val loop = "data Q:\n    Q(a: u64, b: u64)\n\n" +
     "fn mk(n: u64, x: u64) -> Q with Diverge = if n == 0: Q.Q(x, x) else: mk(n - 1, x)\n\n" +
     "fn s(q: Q, n: u64) -> u64 with Diverge + Overflow =\n    if n == 0: q.a + q.b else: s(mk(n, n), n - 1)\n\n"

@@ -6,7 +6,7 @@ import scala.collection.concurrent.TrieMap
 import scala.sys.process.{Process, ProcessLogger}
 
 import fixed.CompilationUnit
-import fixed.core.{SymbolId, render}
+import fixed.core.{EffectRow, SymbolId, Type, render}
 import fixed.util.{Deep, DiagCode, Diagnostic, Severity, Span}
 
 /** Versioned Core and what M10 inferred about it; `fips` are the `fip fn` instances, `candidates`
@@ -251,7 +251,11 @@ object Backend:
   ): Either[List[Diagnostic], Analysed] = Deep.run {
     Specialise(unit, budget, fusion, scalar, roots, checking, selections).map { s =>
       val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains, steps, Some(s.lower)).map(Retests(_)))
-      val render = (t: fixed.core.Type) => unit.symbols.render(t)
+
+      /** A part's type by name, without effect rows: one cell passes for `V of (u64 -> u64)` and for the same with a
+        * wider row, and its parts have one name.
+        */
+      val render = (t: Type) => unit.symbols.render(rowless(t))
       val (demands, table, byKey) = Demands.analyse(lower, fns, render)
       val typeClones = lower.typeClones.toMap
       val known = (k: String) => byKey.get(k).exists(lower.known)
@@ -302,6 +306,13 @@ object Backend:
       )
     }
   }
+
+  /** `t` with no effect row on its function types. */
+  private def rowless(t: Type): Type =
+    (t match
+      case a: Type.ArrowType => a.copy(fx = EffectRow.empty)
+      case other             => other
+    ).mapChildren(rowless)
 
   /** Hand-built Core with no source types (tests): its versions, demands and memory facts. */
   def analyseCore(fns: List[Fn], fips: Map[String, fixed.ast.Trees.Fip] = Map.empty): Analysed = Deep.run {

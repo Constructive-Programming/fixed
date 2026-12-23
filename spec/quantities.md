@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.13
+**Status:** Draft v0.6.14
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
-**Last revised:** 2026-12-22
+**Last revised:** 2026-12-23
+
+**Changes from v0.6.13.** Rule Q4.1.b: a call's result is exclusively owned only where the compiler sees that the callee gives its caller the one reference. The rule said so of every call; the compiler followed it for functions of other packages, whose result may be a part of an argument, and some programs printed wrong results.
 
 **Changes from v0.6.12.** Rule Q9.3 names the copy that a call takes for a value its caller keeps (`spec/memory_management.md` Rule PR8.2.a).
 
@@ -138,7 +140,7 @@ The demands are ordered `0 < read < own < exclusive`. Keeping a value twice need
 
 **Rule Q4.1.b (exclusive ownership).** A value is **exclusively owned** at a program point iff no other live reference to it can exist there. It is exclusively owned when it is:
 
-1. a fresh constructor application, literal or call result;
+1. a fresh constructor application or literal, or the result of a call whose callee, compiled with the caller, returns no value with another reference (a function of another package, a closure or a capability member may return a part of an argument or a value it also stores, so its result counts as shared);
 2. a parameter received under an `exclusive` demand (the caller guaranteed it), on the parts that demand covers;
 3. a field of an exclusively owned value that the enclosing `match` consumes, on the parts covered by (2) or (1);
 

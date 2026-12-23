@@ -12,7 +12,7 @@ import fixed.cli.CommonOptions
 
 /** Effect instance identity across packages compiled apart (`spec/effects.md` Rule E4.2, `spec/compilation_model.md`
   * Rule CM4.3): a package and its importer give one instance one failure id, whatever each meets first, and two
-  * types of one name in two packages get two ids. The last test is on the entry of an exported function (Rule CM6.3).
+  * types of one name in two packages get two ids. Two tests call an exported function (Rules CM6.3 and Q4.1.b).
   */
 class EffectInstanceLinkSuite extends munit.FunSuite:
 
@@ -165,6 +165,53 @@ class EffectInstanceLinkSuite extends munit.FunSuite:
       }
       assertEquals(status, 0, errors)
       assertEquals(Process(Seq(exe.toString)).!!.trim, "close 2\nprimary\nrelease a 2\nclose 2\nprimary\nrelease b 2")
+    }
+
+  test("Rule Q4.1.b: what another package's function returns is not the caller's alone"):
+    withTempDir("fixed-call-result") { dir =>
+      val lib = compile(
+        dir,
+        "lib",
+        """pub data B:
+          |    B(a: u64, b: u64, c: u64)
+          |pub data P:
+          |    P(x: B, y: B)
+          |pub fn mk(n: u64, k: u64) -> B with Diverge = if n == 0: B.B(k, 2, 3) else: mk(n - 1, k)
+          |pub fn sum(b: B, n: u64) -> u64 with Diverge + Overflow =
+          |    if n == 0: b.a + b.b + b.c else: sum(mk(n, n), n - 1)
+          |pub fn ap(f: B -> B, b: B) -> B = f(b)
+          |pub fn left(p: P) -> B = p.x
+          |""".stripMargin
+      )
+      val app = compile(
+        dir,
+        "app",
+        """use std.io.Console
+          |use lib.{B, P, ap, left, mk, sum}
+          |fn captured(n: u64) -> u64 with Overflow + Diverge =
+          |    let k = mk(n, 1)
+          |    let x = ap((_q) -> k, mk(n, 4))
+          |    let y = B.B(x.a + x.b, 7, 8)
+          |    sum(y, 0) * 1000 + sum(k, 0)
+          |fn part(n: u64) -> u64 with Overflow + Diverge =
+          |    let p = P.P(mk(n, 1), mk(n, 5))
+          |    let x = left(p)
+          |    let y = B.B(x.a + x.b, 7, 8)
+          |    sum(y, 0) * 1000 + sum(p.x, 0)
+          |fn main() -> () with Console + Overflow + Diverge =
+          |    Console.printLine(captured(3).show())
+          |    Console.printLine(part(3).show())
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      val exe = dir.resolve("app.bin")
+      val link = List("link", app.toString, lib.toString, "-o", exe.toString, "--lock", dir.resolve("l").toString)
+      val (code, errors) = quiet(LinkCli.run(link, CommonOptions(), stats = true))
+      assertEquals(code, 0, errors)
+      val (status, out, err) = Native.run(exe)
+      assertEquals((status, out), (0, "18006\n18006\n"), err)
+      val counts = Native.counters(err)
+      assertEquals(counts("allocs"), counts("frees"), s"leak: $err")
     }
 
   test("the linker refuses two instance names on one failure id"):

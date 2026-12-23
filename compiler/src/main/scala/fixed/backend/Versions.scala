@@ -359,8 +359,11 @@ final class Versions(
       case Rhs.Call("fx_abort_payload" | "fx_suppressed_payload" | "fx_obligation_take", _, true) => (rhs, Own.shared)
       case Rhs.Call(Methods.cloneCell, _, true)                                                   => (rhs, Own.shared)
       case Rhs.Call(Accessors.openGet, _, true)                                                   => (rhs, Own.shared)
-      case Rhs.Call(_, _, true) | _: Rhs.Prim                                                     => (rhs, Own.all)
-      case Rhs.Con(tag, fs)                                                                       =>
+
+      /** Another package's function: its result may be a part of an argument, or have another reference. */
+      case Rhs.Call(f, _, true) if f.contains("::") => (rhs, Own.shared)
+      case Rhs.Call(_, _, true) | _: Rhs.Prim       => (rhs, Own.all)
+      case Rhs.Con(tag, fs)                         =>
         val made = construct(x, fs, at)
         table.reuses.getOrElse(current.value, Map.empty).get(x.name) match
           case Some(v) =>
@@ -371,9 +374,15 @@ final class Versions(
           case None => (rhs, made)
       case Rhs.Field(o, slot) =>
         val parent = at.own(o)
-        val key = (Core.countedVar(o).flatMap(v => ctx.keys.get(v.name)).getOrElse("?"), slot)
+        val of = Core.countedVar(o).flatMap(v => ctx.keys.get(v.name))
+        val key = (of.getOrElse("?"), slot)
         Core.countedVar(o).filter(v => parted.value.contains(v.name)).foreach(v => fieldsOf(x.name) = (v.name, key))
-        (rhs, if parent.root then parent.copy(root = parent.part(key)) else Own.shared)
+
+        /** An exception is listed under the type its maker saw. Where `o`'s type is not known here (the layer an
+          * `unfold`'s step returns) or names a type parameter, each one of this slot may be of this part.
+          */
+        val owned = parent.part(key) && (of.exists(known) || !parent.rest || !parent.listed.exists(_._2 == slot))
+        (rhs, if parent.root then parent.copy(root = owned) else Own.shared)
       case Rhs.Closure(code, cs, _) =>
         val exclusive = target(code, full(code))
         log.value.requests += ((code, full(code)))

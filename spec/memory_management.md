@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.43
+**Status:** Draft v0.5.44
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-23
+
+**Changes from v0.5.43.** Rule MM11.5.a: what is shared in a cell stays shared where the compiler reads it without knowing the cell's type, or at a type with another effect row. It took such cells for exclusively owned, so some programs printed wrong results. The result of a call that may abort is reused only after the test for the abort; before, such a program could end in a segmentation fault. No other program changes.
 
 **Changes from v0.5.42.** Rule MM7.1, "As built": a cell with a hole, and what is filled into one, may go to the destination or on the function's own frame, so lists and trees that are built from their first cell on lie where the caller asks. An argument may count as a cell of the destination. Rule MM5.1: a scope is also reset between two results of unbounded size when nothing uses its cells there. No program computes another result, and no `fip fn` that was accepted is refused.
 
@@ -674,6 +676,7 @@ Reuse can keep memory alive longer than Perceus would without it (Lorenzen and L
 - a constructor does not reuse a cell that one of its own fields holds: that value lives on in the result;
 - a cell read twice (two `match`es of one value) has two names and is reused under at most one of them;
 - a part that a call may return or store is a second reference to it for the caller, also where the callee reads it from a value of a type with parameters (`fn first(w: O of A, d: A) -> A`, `spec/compilation_model.md` Rule CM3.7);
+- a part stored in a value while something else holds it is shared for whoever reads it from that value, also where the reader does not know the value's type (the layer that the step of an `unfold` returns; a field whose type depends on the variant), and where the value is used at a type with a wider effect row than the one it was built at;
 - where a call reads the cell but its callee owns the parameter (Rule PR8.2), the caller keeps one reference more across the call, and the token comes from that reference's end. The same holds across a branch that reads the cell, where the only later use is an argument its callee ignores, which is not passed (demand `0`).
 - the result of a call that may abort ends after the test for the abort, not before it: an aborted call returns a zero, which is no cell to reuse.
 
