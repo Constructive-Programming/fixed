@@ -1,7 +1,7 @@
 # P10 — Types indexed by values: shapes, then selection by an index
 
-**Status:** Proposed, 2026-12-23. Nothing here is built. §13 lists what the owner decides.
-**Decided by the owner (2026-12-23):** Fixed takes this direction, since a prop is already a statement in the code with a status; shapes come before integers that carry their range; computed types are part of this document, as a step of representation selection (§9).
+**Status:** Proposed, 2026-12-23. Nothing here is built, and stage 0 is not started. §13 lists what is decided and what is open.
+**Decided by the owner (2026-12-23):** Fixed takes this direction, since a prop is already a statement in the code with a status; shapes come before integers that carry their range; computed types are part of this document, as a step of representation selection (§9); a signature binds an index by its first use, with a warning for a name used once (§4); `_` means "some size" (§7); a satisfaction of an indexed capability may come from any package, and a contradiction is a compile error (§9.3).
 **Affects (when adopted):** `spec/type_system.md` (§4.1, §5.9, §6.5, Rules 6.3.1, 6.3.3, 7.3.a to 7.3.c, OQ-T3), `spec/properties.md` (Rules P3.2, P7.2), `spec/effects.md` (Rule E3.6.e), `spec/quantities.md` (Rule Q5.3), `spec/compilation_model.md` (Rules CM4.4, CM5.1, CM6.5, CM8.1, CM8.4), `spec/syntax_grammar.ebnf` (§10). It closes OQ-P7.5 of `docs/decisions/P7-stratified-verification.md`.
 
 ## Summary
@@ -226,9 +226,13 @@ AnInt satisfies Format(Fmt.AnInt(rest)) of (Arg of (u64, B)): …
 
 At a known format `Args` is known, so `render` takes a `u64` where the format says so.
 
-For this, the index must determine the arguments: where the patterns of two satisfactions overlap, their arguments are the same. The compiler compares them where the satisfactions are declared. Two types may then serve one index, as a row stored cell by cell and one that is packed; they differ in speed only, and the score chooses by use. In a language with computed types the function gives one type. Here it gives a bound, and the layout stays free.
+For this, the index must determine the arguments: where the patterns of two satisfactions overlap, their arguments are the same. Two types may then serve one index, as a row stored cell by cell and one that is packed; they differ in speed only, and the score chooses by use. In a language with computed types the function gives one type. Here it gives a bound, and the layout stays free.
 
-**Who may add a satisfaction.** Only the package that declares the indexed capability, as Rule 8.4.e does for a `singular cap` with the package of the data type. The arguments that an index gives can then not change with what a program imports.
+**Who may add a satisfaction.** Any package, as Rule 8.4 says for every capability that is not singular. The typer uses the satisfactions that are in scope.
+
+**A contradiction is a compile error.** Two satisfactions in scope whose patterns overlap, and which give different arguments there, are `E114`: `these give different arguments for one index`, with both declarations and an index that both match. It is reported at the declaration or the `use` that brings the second one into scope, whether or not a call needs it. No `using` settles it, since `using` chooses between satisfactions of one type and the two may belong to different types. The way out is not to import one of them.
+
+**At link** the pool also holds satisfactions that the site did not see. The arguments the typer found are part of the bound of the choice point, and an interface records them with it. A satisfaction with other arguments is then no candidate, and one with the same arguments is a further layout for the score. So a package that is added later cannot change a type, and the link needs no check of its own.
 
 ### 9.4 A schema known only at run time
 
@@ -252,7 +256,7 @@ With the index in the bound, each branch must know that `s` is its pattern. A `m
 |---|---|
 | data values as index terms, patterns in `satisfies` | medium; §3 to §5 give the terms and the solving |
 | a step of selection in the typer, apart from the score | medium, and the main risk: selection is one pass after the typer now |
-| the overlap check, the package rule, termination | small |
+| the overlap check for each scope, termination | small |
 | code size | one instance for each known schema at most, under the clone budget of Rule CM5.3 |
 | a format written as a string, `"%d %s"` | large: it needs an evaluator in the compiler. Out; a format is built from constructors |
 
@@ -272,7 +276,7 @@ With the index in the bound, each branch must know that `s` is its pattern. A `m
 | 2 | sums, products, measures and `v.n` as terms, for refinements too; `E113` | `flat`, `turn`, `tail`; `below(xs.size())` |
 | 3 | `_` | `readVolume`; `walnut_fdk` with `Volume of (w, h, d)` and one refinement instead of twelve, no check and no 1 % more instructions than now |
 | 4 | indexes and invariants in the interface of a package | a `pub fn` over `Volume of (w, h, d)` used from another package |
-| 5 | §9 for an index known when compiling: data values as index terms, patterns, the index step in the typer | `Format`: the wrong argument is refused at a known format; `Row`: a constant schema with two layouts, the score chooses; an unknown index stays opaque |
+| 5 | §9 for an index known when compiling: data values as index terms, patterns, the index step in the typer | `Format`: the wrong argument is refused at a known format; `Row`: a constant schema with two layouts, the score chooses, also when one of them comes from another package; two satisfactions in scope that contradict each other are `E114`; an unknown index stays opaque |
 | 6 | the equation of a `match` branch for its types | `build` with `row: A is Row(done)`, for a schema from the input |
 
 Stage 5 needs stage 1 only, so it may come before 2, 3 or 4.
@@ -294,10 +298,15 @@ Stage 0 is worth doing even if the rest is refused.
 - **Indexes of singleton types** (DML, ATS). The nearest to this design, also with a solver of linear arithmetic. There an integer of the program has a type `int(n)` of its own. Here a parameter or a `let` is an index term directly, since values do not change.
 - **An index for `Array` itself.** See §8.
 
-## 13. Questions for the owner
+## 13. Questions
 
-- **OQ-P10.1 — How a signature binds an index.** Recommended: by its first use, as a type variable, with the warning of §4. Otherwise explicitly, `a: Vec of (f64, n: u64)`, which the grammar already reads, and which finds a misspelt name without a warning but is longer in every signature.
-- **OQ-P10.2 — `_` for "some size".** Recommended as in §7. Otherwise a word such as `some`.
+Decided by the owner on 2026-12-23:
+
+- ~~**OQ-P10.1 — How a signature binds an index.**~~ By its first use, as a type variable, with the warning of §4.
+- ~~**OQ-P10.2 — `_` for "some size".**~~ Yes, as in §7.
+- ~~**OQ-P10.5 — Who adds a satisfaction of an indexed capability.**~~ Any package. What counts is what is in scope, and a contradiction is a compile error (§9.3).
+
+Open:
+
 - **OQ-P10.3 — An index from an invariant.** Whether `Vec.Vec(c)` without an expected type is a `Vec of (A, c.size())`, because `full` says so. Recommended: not in the first stages.
 - **OQ-P10.4 — Recursive types.** `data Chain of (A, n: u64)` with `Nil` and `Cons` needs `n == 0` in one variant and `n == rest.n + 1` in the other. An invariant with a `match` can say it, and a `match` in the program would then give the premise. This would do the work of the constraints per variant of §7.6 of `spec/type_system.md`. To be tried in stage 2, not promised.
-- **OQ-P10.5 — Who adds a satisfaction of an indexed capability.** Recommended: its own package only (§9.3). A looser rule would let another package add a type for an index with the same arguments, which only selection sees, and would need the overlap check at link.
