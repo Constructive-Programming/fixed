@@ -5,6 +5,7 @@ effect Console:
     fn readLine -> String with Decode
     fn readBytes -> Bytes
     fn readAll -> Bytes
+    fn writeByte(byte: u8) -> ()
 
 effect FileSystem:
     fn readFile(path: String) -> String

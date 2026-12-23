@@ -48,7 +48,7 @@ It has `<` and `>`, the IEEE ones (false where either side is NaN), and no
 `b.abs()` and `f64.pi`, as IEEE 754 gives them, with no effect (Rule
 S4.9.h), and `sin`, `cos`, `exp`, `log` and `floor`, as the C maths
 library gives them (Rule S4.9.i). A float becomes an integer by
-`b.truncateToI64()` or `b.truncateToU64()`, which perform `Overflow` on
+`b.truncateToI64()`, `b.truncateToU64()` or `b.truncateToU8()`, which perform `Overflow` on
 NaN and out of range, and a number becomes a float by `n.toF64()` or
 `n.toF32()` (Rule S4.9.j). A float literal has them too: `let z = 2.0` then `z.sqrt()`
 is an `f64`, unless a later use makes `z` an `f32` ([`type_system.md`](../type_system.md)

@@ -293,7 +293,7 @@ fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
 
 both subtractions of 2 are proved in the body; `x + d` and `n - 1` are proved at a call that knows `x < n`, `d < 5` and that `n * n` fits, and that call runs a version without a check.
 
-**Rule E3.6.e.7 (A truncation that conditions bound).** (The same plan, slice S8.) `u.truncateToU64()` and `u.truncateToI64()` (`spec/stdlib.md` Rule S4.9.j), with `u` a binding or a field read on one, of type `f32` or `f64`, compile without the check of their range where the conditions known there (Rule E3.6.d, item 2) bound `u` on both sides. A condition bounds `u` where it is `a.ieeeLt(b)` or `a.ieeeLe(b)` with `u` as one operand and, as the other, a float literal or the conversion `e.toF64()` or `e.toF32()` of an integer `e`, written there or bound by a `let`. The bounds that suffice for a target type `T`:
+**Rule E3.6.e.7 (A truncation that conditions bound).** (The same plan, slice S8.) `u.truncateToU64()`, `u.truncateToI64()` and `u.truncateToU8()` (`spec/stdlib.md` Rule S4.9.j), with `u` a binding or a field read on one, of type `f32` or `f64`, compile without the check of their range where the conditions known there (Rule E3.6.d, item 2) bound `u` on both sides. A condition bounds `u` where it is `a.ieeeLt(b)` or `a.ieeeLe(b)` with `u` as one operand and, as the other, a float literal or the conversion `e.toF64()` or `e.toF32()` of an integer `e`, written there or bound by a `let`. The bounds that suffice for a target type `T`:
 
 - **below:** a literal that is at least `T`'s least value, or, for `u64`, above `-1`; or a conversion of an `e` whose type has no value below `T`'s least one;
 - **above, by `ieeeLt`:** a literal that is at most `T`'s greatest value plus one, or a conversion of an `e` whose type has no value above `T`'s greatest one;
@@ -301,7 +301,7 @@ both subtractions of 2 are proved in the body; `x + d` and `n - 1` are proved at
 
 Only a condition known to be true counts. One known to be false does not state its opposite, since each comparison with NaN is false: after `if u.ieeeLt(0.0): … else: …`, the `else` branch may have a NaN, and its truncation keeps the check.
 
-The goals of Rule E3.6.e.6 and of reads (`spec/stdlib.md` Rules S4.16.e and S4.16.f) take `u.truncateToU64()` and `u.truncateToI64()` as one integer `d` wherever they are written, with these premises:
+The goals of Rule E3.6.e.6 and of reads (`spec/stdlib.md` Rules S4.16.e and S4.16.f) take `u.truncateToU64()`, `u.truncateToI64()` and `u.truncateToU8()` as one integer `d` wherever they are written, with these premises:
 
 - `d < e` where `u.ieeeLt(e.toF64())` and `u` is not negative: known to be at least a literal that is not negative, or the conversion of an unsigned integer;
 - `e <= d` where `e.toF64().ieeeLt(u)`;

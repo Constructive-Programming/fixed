@@ -458,9 +458,9 @@ private[backend] trait Tables extends Satisfied:
       case ("isNaN", _: CType.Float) => Some(of(List(self), Rhs.Prim(PrimOp.Ne, List(self, self)), CType.Bool))
       case (name, _: CType.Float) if Tables.floatUnary.contains(name) =>
         Some(of(List(self), Rhs.Prim(Tables.floatUnary(name), List(self)), c))
-      case ("truncateToI64" | "truncateToU64", _: CType.Float) =>
-        val to = CType.Int(64, signed = member == "truncateToI64")
-        Some(of(List(self), located(PrimOp.Checked(PrimOp.Truncate, "", true, false), List(self)), to))
+      case (name, _: CType.Float) if Tables.truncations.contains(name) =>
+        val checked = located(PrimOp.Checked(PrimOp.Truncate, "", true, false), List(self))
+        Some(of(List(self), checked, Tables.truncations(name)))
       case ("toF64" | "toF32", _) if numeric =>
         Some(of(List(self), Rhs.Prim(PrimOp.ToFloat, List(self)), CType.Float(if member == "toF64" then 64 else 32)))
       case ("pi", _: CType.Float)                            => Some(of(Nil, Rhs.Move(Atom.FloatC(Tables.pi, c)), c))
@@ -538,16 +538,23 @@ object Tables:
     "floor" -> PrimOp.Floor
   )
 
+  /** `Float`'s truncations, each with the integer type it gives (Rule S4.9.j). */
+  private val truncations: Map[String, CType] = Map(
+    "truncateToI64" -> CType.Int(64, signed = true),
+    "truncateToU64" -> CType.Int(64, signed = false),
+    "truncateToU8" -> CType.Int(8, signed = false)
+  )
+
   /** The operation of a scalar's member of one operand in `Float` or `ToFloat`, checked at `at`: the
     * float operations above, the conversions to a float (Rule S4.9.j) and the truncations, whose
     * range is checked (`Overflow`).
     */
   private[backend] def scalarUnary(cap: String, member: String, at: String): Option[PrimOp] =
     (cap, member) match
-      case ("Float", name) if floatUnary.contains(name) => floatUnary.get(name)
-      case ("Float", "truncateToI64" | "truncateToU64") => Some(PrimOp.Checked(PrimOp.Truncate, at, true, false))
-      case ("ToFloat", "toF64" | "toF32")               => Some(PrimOp.ToFloat)
-      case _                                            => None
+      case ("Float", name) if floatUnary.contains(name)  => floatUnary.get(name)
+      case ("Float", name) if truncations.contains(name) => Some(PrimOp.Checked(PrimOp.Truncate, at, true, false))
+      case ("ToFloat", "toF64" | "toF32")                => Some(PrimOp.ToFloat)
+      case _                                             => None
 
   /** `Float`'s comparisons: the IEEE ones, `fcmp oeq`, `olt`, `ole` (`spec/stdlib.md` Rule S4.9.f). */
   private[backend] val ieee = Map("ieeeEq" -> PrimOp.Eq, "ieeeLt" -> PrimOp.Lt, "ieeeLe" -> PrimOp.Le)

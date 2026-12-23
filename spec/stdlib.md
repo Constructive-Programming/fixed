@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.26
+**Status:** Draft v0.3.27
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-22
+**Last revised:** 2026-12-23
+
+**Changes from v0.3.26.** Rule S3.7.a (`docs/plans/phase-5.1-numeric-arrays.md`, slice S12): `Console.writeByte` writes a byte to standard output. Rule S4.9.j: `Float` gains `truncateToU8` *(author's choice of both names)*.
 
 **Changes from v0.3.25.** Rule S4.16.e (`docs/plans/phase-5.1-numeric-arrays.md`, slice S11): `u16Le` and `f32Le` have no test where the value's last byte is proved in range.
 
@@ -154,7 +156,7 @@ It does **not** specify:
 | `Numeric`     | cap  | `+`/`-`/`*`/`/`/`%` operator support; arithmetic only, extends nothing (§4.9) |
 | `Substitutive`| cap  | Equal values cannot be told apart; derived with `Eq`, declared with the props of its readers (§4.7.a) |
 | `Ordered`     | data | The subset of `f32` or `f64` with `Eq` and `Ord`: no NaN, no `-0.0`; built by `ordered()` (Rule S4.9.g) |
-| `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f); `sqrt`, `abs`, `pi` (Rule S4.9.h); `sin`, `cos`, `exp`, `log`, `floor` (Rule S4.9.i); `truncateToI64`, `truncateToU64` (Rule S4.9.j) |
+| `Float`       | cap  | The IEEE comparisons of `f32` and `f64`, `ieeeEq`, `ieeeLt`, `ieeeLe`, `isNaN` (Rule S4.9.f); `sqrt`, `abs`, `pi` (Rule S4.9.h); `sin`, `cos`, `exp`, `log`, `floor` (Rule S4.9.i); `truncateToI64`, `truncateToU64`, `truncateToU8` (Rule S4.9.j) |
 | `ToFloat`     | cap  | A number as a float, `toF64`, `toF32` (Rule S4.9.j); every numeric type satisfies it |
 | `Limits`      | cap  | The least and greatest value of an integer type, `u64.max`, `i8.min` (§4.9) |
 | `Parseable`   | cap  | A number from its decimal text, `u64.parse(s)`, a `Result` (§4.9)     |
@@ -259,6 +261,7 @@ pub effect Decode:
 Console.readLine  -> String with Console + Decode
 Console.readBytes -> Bytes  with Console    // the raw bytes of one line, without its end; no check
 Console.readAll   -> Bytes  with Console    // the rest of standard input, every byte; no check
+Console.writeByte(byte: u8) -> () with Console  // the byte as it is
 String.fromUtf8(bytes: Bytes) -> String with Decode
 
 type Bytes = RandomAccess of (u8, u64) + Sequencing of u8 + Eq + Ord + LittleEndian
@@ -266,7 +269,7 @@ type Bytes = RandomAccess of (u8, u64) + Sequencing of u8 + Eq + Ord + LittleEnd
 
 `Bytes` is a sequence of `u8` with no claim about its content. `readLine` is `readBytes` followed by `String.fromUtf8`. The handlers follow the arithmetic ones (`spec/effects.md` §3.6): one that turns `Decode` into an `Optional`, one that turns it into a `Result`. An unhandled `Decode` at `main` aborts with a message that gives the offset. Nothing substitutes replacement characters silently; a program that wants them calls a library function that says so.
 
-The effect is named `Decode` and has the one operation above; later decoders add operations to the same effect. `Bytes` is a prelude alias of capabilities (owner's decision D5 of 2026-12-20, `docs/plans/phase-5.1-numeric-arrays.md` §4.4): a sequence of `u8` with dense constant-time lookup, bytewise `Eq` and `Ord` (unsigned), and the little-endian readers of Rule S4.16.d. The prelude's one type with all of them is the built-in `Array of u8`, a flat buffer, so `readBytes` builds no cell per byte. Written bare, `Bytes` is its anonymous bound, and `Bytes.cons(h, t)` and `Bytes.empty()` are `Sequencing`'s static calls at that bound (`spec/type_system.md` Rule 5.8.a). `readAll` is for binary input; `readBytes` stops at a line end. (The flat buffer and the three capabilities were confirmed by the owner, fourth round of P6.)
+The effect is named `Decode` and has the one operation above; later decoders add operations to the same effect. `Bytes` is a prelude alias of capabilities (owner's decision D5 of 2026-12-20, `docs/plans/phase-5.1-numeric-arrays.md` §4.4): a sequence of `u8` with dense constant-time lookup, bytewise `Eq` and `Ord` (unsigned), and the little-endian readers of Rule S4.16.d. The prelude's one type with all of them is the built-in `Array of u8`, a flat buffer, so `readBytes` builds no cell per byte. Written bare, `Bytes` is its anonymous bound, and `Bytes.cons(h, t)` and `Bytes.empty()` are `Sequencing`'s static calls at that bound (`spec/type_system.md` Rule 5.8.a). `readAll` is for binary input; `readBytes` stops at a line end. `writeByte` is for binary output, and its bytes come out in order with the lines of `printLine`. It takes one byte, not a `Bytes`: any source of bytes serves, and an operation with a parameter of a bounded type would count as one that can carry a closure out of a handler (`spec/effects.md` Rule E5.5.b), in every program that uses `Console`. (The flat buffer and the three capabilities were confirmed by the owner, fourth round of P6.)
 
 **Rule S3.7.b (`trim`, `trimAscii`).** Members of the prelude's `cap Text`, which `String` satisfies (owner's decisions of 2026-11-24, item 12, and of 2026-11-25, choice "C"):
 
@@ -602,7 +605,7 @@ pub cap Float:
 
 They are what the target's C maths library gives (`sin`, `cos`, `exp`, `log`; on `f32`, `sinf` and its kin), which IEEE 754 recommends and does not require to be correctly rounded: a result may differ from the nearest value in its last place between libraries. `floor` is exact. At the edges they follow C: `(0.0).log()` is `-inf`, a negative number's `log` is NaN, `exp` of a large value is `inf`, and NaN gives NaN; `(-0.0).floor()` is `-0.0`. None performs an effect. They compile to LLVM's `llvm.sin`, `llvm.cos`, `llvm.exp`, `llvm.log` and `llvm.floor` of the type; the first four become calls into the maths library, which every native and `wasm32` link has. The `amdgcn` backend selects `f32` forms as the device's own instructions (whose precision is the device's), and has no `f64` form without the device library, which is not linked: a program whose code has `sin`, `cos`, `exp` or `log` of an `f64` is `error[B004]: the amdgcn target does not build `cos` of an `f64` (the device library is not linked)` before any tool runs. `modes/float_transcendental` checks them directly and through a bound.
 
-**Rule S4.9.j (Conversions between numbers and floats).** A number becomes a float through a capability every numeric type satisfies, the compiler providing it; a float becomes an integer through two members of `Float` *(author's choice of names and form)*:
+**Rule S4.9.j (Conversions between numbers and floats).** A number becomes a float through a capability every numeric type satisfies, the compiler providing it; a float becomes an integer through three members of `Float` *(author's choice of names and form)*:
 
 ```fixed
 pub cap ToFloat:
@@ -613,9 +616,10 @@ pub cap Float:
     …
     fn truncateToI64 -> i64 with Overflow   // toward zero
     fn truncateToU64 -> u64 with Overflow   // toward zero
+    fn truncateToU8 -> u8 with Overflow     // toward zero
 ```
 
-`toF64` and `toF32` round to nearest, ties to even: exact for every integer the significand holds (all of `u8` to `u32` and `i8` to `i32` as `f64`), so `u64.max.toF64()` is `1.8446744073709552e+19` and `16777217.toF32()` is `16777216`. On a float, `toF64` of an `f32` is exact, `toF32` of an `f64` rounds, and the conversion to its own type is the value. `truncateToI64` and `truncateToU64` drop the fraction, rounding toward zero, and perform `Overflow` (`spec/effects.md` Rule E3.6) when the result does not fit: NaN, the infinities, and every value whose truncation is outside the integer type (`-0.75` truncates to `0` and fits a `u64`; `-1.0` does not). Nothing is cast silently: `x.floor().truncateToU64()` is the index of a sample, and a negative or NaN one overflows. The handlers of §4.13 see the failure. Where conditions bound the float on both sides, `if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToU64() else: …`, the check is not compiled and the result is known to be below `n` (`spec/effects.md` Rule E3.6.e.7). `modes/numeric_convert` checks both directions, the edges of both integer types among them.
+`toF64` and `toF32` round to nearest, ties to even: exact for every integer the significand holds (all of `u8` to `u32` and `i8` to `i32` as `f64`), so `u64.max.toF64()` is `1.8446744073709552e+19` and `16777217.toF32()` is `16777216`. On a float, `toF64` of an `f32` is exact, `toF32` of an `f64` rounds, and the conversion to its own type is the value. `truncateToI64`, `truncateToU64` and `truncateToU8` drop the fraction, rounding toward zero, and perform `Overflow` (`spec/effects.md` Rule E3.6) when the result does not fit: NaN, the infinities, and every value whose truncation is outside the integer type (`-0.75` truncates to `0` and fits a `u64`; `-1.0` does not). Nothing is cast silently: `x.floor().truncateToU64()` is the index of a sample, and a negative or NaN one overflows. The handlers of §4.13 see the failure. Where conditions bound the float on both sides, `if (0.0).ieeeLe(u) && u.ieeeLt(n.toF64()): u.truncateToU64() else: …`, the check is not compiled and the result is known to be below `n` (`spec/effects.md` Rule E3.6.e.7). `modes/numeric_convert` checks both directions, the edges of the three integer types among them.
 
 **Rule S4.9.a (Limits of an integer type).** The least and greatest value of each integer type are static members of a capability that the integer types satisfy, the compiler providing the values:
 

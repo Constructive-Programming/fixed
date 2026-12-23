@@ -104,8 +104,9 @@ class GpuSuite extends munit.FunSuite:
     assertEquals(out, Files.readString(Path.of(s"$path.expected")), s"$name: native")
 
   /** The programs the device tests run, under `modes`. */
-  private val programs = List("parse_int", "parse_bare", "parse_float", "trim_text", "param_imm_generic") ++
-    List("param_imm_reuse", "hole_aborts", "hole_total", "poly_recursion", "growing_tables")
+  private val programs =
+    List("parse_int", "parse_bare", "parse_float", "trim_text", "numeric_convert", "param_imm_generic") ++
+      List("param_imm_reuse", "hole_aborts", "hole_total", "poly_recursion", "growing_tables")
 
   test("every function and global the host runtime exports, the device runtime defines"):
     val host = Gpu.exports(Backend.runtimeText("fixed_rt.c"))
@@ -171,9 +172,10 @@ class GpuSuite extends munit.FunSuite:
       val hsaco = Files.readAllBytes(dir.resolve(s"$name.gpu.hsaco"))
       assert(hsaco.take(4).sameElements(Array[Byte](0x7f, 0x45, 0x4c, 0x46)), s"$name: not an ELF code object")
 
-  test("integer and float parsing, f64 show, trim and trimAscii on amdgcn as natively"):
+  test("integer and float parsing, f64 show, conversions, writeByte, trim and trimAscii on amdgcn as natively"):
     needDevice()
-    for name <- List("parse_int", "parse_bare", "parse_float", "trim_text") do modes(name, Mode.Default)
+    for name <- List("parse_int", "parse_bare", "parse_float", "trim_text", "numeric_convert") do
+      modes(name, Mode.Default)
 
   test("parameterised immediates and a guarded reuse in baseline versions on amdgcn as natively (--no-specialise)"):
     needDevice()

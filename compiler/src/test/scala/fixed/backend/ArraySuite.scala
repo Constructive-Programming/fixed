@@ -59,6 +59,22 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       assertEquals((code, out), (0, s"$n ${if n > 0 then 122 else 0}\n"), err)
     }
 
+  test("Console.writeByte writes every byte as it is, in order with printLine"):
+    val src = header +
+      "fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n" +
+      "fn main() -> () with Console + Overflow + OutOfBounds =\n    Console.printLine(\"<\")\n" +
+      "    let raw = Console.readAll()\n" +
+      "    upto(raw.size()).fold((), (_, i) -> Console.writeByte(raw.at(i)))\n    Console.printLine(\">\")\n"
+    val input = Array.tabulate(256)(_.toByte)
+    modes.foreach { mode =>
+      val exe = Backend.ship(ir("write_byte", src, mode), dir.resolve(s"write_byte-$mode"), true, true)
+        .fold(d => fail(d.message), identity)
+      val (code, out, err) = Native.exec(Seq(exe.toAbsolutePath.toString), input, exe, Map("FIXED_RT_STATS" -> "1"))
+      assertEquals((code, out.toList), (0, "<\n".getBytes.toList ++ input ++ ">\n".getBytes), mode)
+      val counts = Native.counters(String(err, "UTF-8"))
+      assertEquals(counts.get("allocs"), counts.get("frees"), s"$mode: leak")
+    }
+
   test("Rule S4.16.e: an index that is an if's result, a fn's or the read's own, proved on every branch"):
     assertEquals(reads("array_branches"), (3, 4))
 

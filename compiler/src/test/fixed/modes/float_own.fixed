@@ -22,6 +22,7 @@ Fx satisfies Float:
     fn floor -> Fx = Fx.Fx(self.v.floor())
     fn truncateToI64 -> i64 with Overflow = self.v.truncateToI64()
     fn truncateToU64 -> u64 with Overflow = self.v.truncateToU64()
+    fn truncateToU8 -> u8 with Overflow = self.v.truncateToU8()
 
 fn root(x: F is Float) -> F = x.sqrt()
 

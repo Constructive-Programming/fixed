@@ -1,7 +1,8 @@
 // Conversions to a float and truncations to an integer (spec/stdlib.md Rule S4.9.j). `toF64` and
 // `toF32` give the nearest value of the float type, exact for an integer its significand holds;
-// `truncateToI64` and `truncateToU64` round toward zero and overflow on NaN and out of range, so a
+// `truncateToI64`, `truncateToU64` and `truncateToU8` round toward zero and overflow on NaN and out of range, so a
 // handler sees each failure. Directly, and through bounds of `ToFloat` and `Float`.
+// `Console.writeByte` writes what `truncateToU8` gives.
 use std.io.Console
 
 fn wide(n: N is ToFloat) -> f64 = n.toF64()
@@ -11,6 +12,10 @@ fn index(x: F is Float) -> u64 with Overflow = x.floor().truncateToU64()
 fn fits(x: f64) -> bool = arithmeticOrNone(() -> x.truncateToI64()).isDefined()
 
 fn fitsU(x: f64) -> bool = arithmeticOrNone(() -> x.truncateToU64()).isDefined()
+
+fn byte(x: F is Float) -> u8 with Overflow = x.truncateToU8()
+
+fn fitsByte(x: f64) -> bool = arithmeticOrNone(() -> x.truncateToU8()).isDefined()
 
 fn main() -> () with Console + Overflow =
     Console.printLine((255 is u8).toF64().show())
@@ -44,3 +49,10 @@ fn main() -> () with Console + Overflow =
     Console.printLine(fits(-9223372036854775808.0).show())
     Console.printLine(fitsU(18446744073709549568.0).show())
     Console.printLine(fitsU(18446744073709551616.0).show())
+    Console.printLine((255.99 is f64).truncateToU8().show())
+    Console.printLine(byte(-0.5 is f32).show())
+    Console.printLine(byte(200.5 is f64).show())
+    Console.printLine(fitsByte(256.0).show())
+    Console.printLine(fitsByte(-1.0).show())
+    Console.printLine(fitsByte(nan).show())
+    [79.0, 75.0, 10.0].fold((), (_, x) -> Console.writeByte(byte(x)))

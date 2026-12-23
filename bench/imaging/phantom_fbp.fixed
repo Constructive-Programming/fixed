@@ -2,7 +2,7 @@
 // n × n image of [-1, 1]²; its Radon transform at n angles and n detectors, each line summed at n points with bilinear
 // interpolation; the Ram-Lak filter as a spatial convolution (no FFT, on both sides); back-projection with linear
 // interpolation. Each of the last three visits n³ elements. The result is the root mean square error against the
-// phantom, in `f64` throughout.
+// phantom, in `f64` throughout. With `pgm` on a second line of input it writes the reconstruction instead, a PGM image.
 // Size: side n; input: n (256)
 use std.io.Console
 
@@ -131,9 +131,23 @@ fn rmse(a: RandomAccess of (f64, u64), b: RandomAccess of (f64, u64)) -> f64 wit
     )
     (sum / a.size().toF64()).sqrt()
 
+// The grey of a value: 0 .. 1 over the 256 levels, and the nearest end outside.
+fn grey(v: f64) -> u8 with Overflow =
+    if v.ieeeLt(0.0): 0
+    else if (1.0).ieeeLe(v): 255
+    else: (v * 255.0).truncateToU8()
+
+fn writePgm(img: Image) -> () with Console + Overflow + OutOfBounds =
+    let cells = img.pixels
+    Console.printLine("P5")
+    Console.printLine(img.width.show().concat(" ").concat(img.height.show()))
+    Console.printLine("255")
+    upto(cells.size()).fold((), (_, i) -> Console.writeByte(grey(cells.at(i))))
+
 fn main() -> () with Console + Decode + Overflow + OutOfBounds =
     let n = readSize()
     let img = phantom(n)
     let (cs, sn) = (cosines(n), sines(n))
     let back = backProjected(filtered(radon(img, cs, sn)), cs, sn)
-    Console.printLine(rmse(back.pixels, img.pixels).show())
+    if Console.readLine() == "pgm": writePgm(back)
+    else: Console.printLine(rmse(back.pixels, img.pixels).show())

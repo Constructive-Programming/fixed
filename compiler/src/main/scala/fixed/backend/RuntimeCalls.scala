@@ -48,6 +48,7 @@ object RuntimeCalls:
         "fx_str_eq" -> takes("`==` on strings"),
         "fx_str_cmp" -> takes("the order of strings"),
         "fx_print_line" -> takes("`printLine`"),
+        "fx_write_byte" -> neither,
         "fx_parse_int" -> takes("`parse`"),
         "fx_parse_f64" -> takes("`parse`"),
         "fx_parse_f32" -> takes("`parse`"),

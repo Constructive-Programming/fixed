@@ -1211,6 +1211,9 @@ void fx_print_line(fx_string *s) {
     fx_drop(&s->h);
 }
 
+/* `Console.writeByte`. */
+void fx_write_byte(uint8_t b) { fputc(b, stdout); }
+
 static bool is_line_end(char c) { return c == '\n' || c == '\r'; }
 
 /* Validate UTF-8 per RFC 3629 (Unicode scalar values only: no overlongs, no surrogates U+D800..U+DFFF,

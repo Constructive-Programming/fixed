@@ -49,6 +49,26 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
     val errors = results("phantom_fbp", "64\n".getBytes, shared = 1)
     assert(errors.forall(_ < 0.1), errors)
 
+  /** Air outside the head is black, the skull bright. */
+  test("phantom_fbp and filter_chain write their image as PGM"):
+    val images = List("phantom_fbp", "filter_chain").map { name =>
+      val exe = Backend.ship(
+        ir(name, Files.readString(Path.of(s"bench/imaging/$name.fixed")), Mode.Default),
+        dir.resolve(s"$name-pgm"),
+        true,
+        true
+      ).fold(d => fail(d.message), identity)
+      val (code, out, err) = Native.exec(Seq(exe.toAbsolutePath.toString), "64\npgm\n".getBytes, exe, Map.empty)
+      assertEquals(code, 0, String(err, "UTF-8"))
+      val header = "P5\n64 64\n255\n".getBytes
+      assertEquals(out.take(header.length).toList, header.toList, name)
+      val pixels = out.drop(header.length).map(_ & 255)
+      assertEquals(pixels.length, 64 * 64, name)
+      pixels
+    }
+    assert(images.head(0) < 30 && images.head.max > 200, images.head.toList)
+    assertEquals(images(1).max, 255)
+
   /** The input has the data set's shape, but holds a disc of radius 0.1 m and value 1, whose line integrals are the
     * chords `2 √(r² - t²)`. The disc is off the centre, 2 cm down the rows, so that a turned image fails.
     */

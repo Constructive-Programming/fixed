@@ -167,7 +167,7 @@ final private[typer] class RangeGoal(
           }
           v
         }
-      case m @ Trees.MethodCall(u, op @ ("truncateToI64" | "truncateToU64"), None | Some(Nil), _)
+      case m @ Trees.MethodCall(u, op @ ("truncateToI64" | "truncateToU64" | "truncateToU8"), None | Some(Nil), _)
           if sure && arrays && member(m, "Float", op) =>
         intType(m).map(truncated(u, scope, _))
       case m @ Trees.MethodCall(a, _, None | Some(Nil), _) if measured(m).isDefined =>

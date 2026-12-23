@@ -1,6 +1,7 @@
 // Image filters on an n × n `f32` image: a synthetic gradient, a Gaussian 5×5, the Sobel gradient's magnitude, and
 // histogram equalisation to 256 levels. Pixels past an edge read the edge. Measures neighbourhood reads (`at`) in a
 // `tabulate`, and a histogram written in place (`set`). The checksum weighs each pixel by its position.
+// With `pgm` on a second line of input it writes the image instead, as PGM.
 // Size: side n; input: n (1024)
 use std.io.Console
 
@@ -91,6 +92,14 @@ fn equalised(img: Image) -> Image with Overflow + OutOfBounds =
 fn checksum(img: Image) -> f64 with OutOfBounds =
     upto(img.size()).fold(0.0, (acc, i) -> acc + img.at(i).toF64() * (i % 7 + 1).toF64())
 
+fn writePgm(img: Image, n: u64) -> () with Console + Overflow + OutOfBounds =
+    Console.printLine("P5")
+    Console.printLine(n.show().concat(" ").concat(n.show()))
+    Console.printLine("255")
+    upto(img.size()).fold((), (_, i) -> Console.writeByte(img.at(i).truncateToU8()))
+
 fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
     let n = readSize()
-    Console.printLine(checksum(equalised(sobel(blur(gradient(n), n), n))).show())
+    let img = equalised(sobel(blur(gradient(n), n), n))
+    if Console.readLine() == "pgm": writePgm(img, n)
+    else: Console.printLine(checksum(img).show())

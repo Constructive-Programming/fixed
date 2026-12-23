@@ -104,7 +104,7 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
       typedUnit(fx).diags.map(d => (d.code, d.message)),
       List((
         DiagCode.T010,
-        "Fx does not satisfy Float: missing pi, abs, cos, exp, floor, log, sin, sqrt, truncateToI64, truncateToU64"
+        "Fx does not satisfy Float: missing pi, abs, cos, exp, floor, log, sin, sqrt, truncateToI64, truncateToU64, truncateToU8"
       ))
     )
     val eight = fx + "    fn sqrt -> Fx = Fx.Fx(self.v.sqrt())\n    fn abs -> Fx = Fx.Fx(self.v.abs())\n" +
@@ -112,7 +112,8 @@ class FloatsSuite extends munit.FunSuite, TyperTestSupport:
       "    fn cos -> Fx = Fx.Fx(self.v.cos())\n    fn exp -> Fx = Fx.Fx(self.v.exp())\n" +
       "    fn log -> Fx = Fx.Fx(self.v.log())\n    fn floor -> Fx = Fx.Fx(self.v.floor())\n" +
       "    fn truncateToI64 -> i64 with Overflow = self.v.truncateToI64()\n" +
-      "    fn truncateToU64 -> u64 with Overflow = self.v.truncateToU64()\n"
+      "    fn truncateToU64 -> u64 with Overflow = self.v.truncateToU64()\n" +
+      "    fn truncateToU8 -> u8 with Overflow = self.v.truncateToU8()\n"
     assertEquals(diags(eight), Nil, "modes/float_own runs it")
     val mag =
       "cap Mag:\n    fn abs -> Self\nf64 satisfies Mag:\n    fn abs -> f64 = if self < 0.0: -self else: self\n" +

@@ -398,6 +398,8 @@ private[backend] trait Methods:
     (owner.exists(symbols.stdIo("Console").contains), s.method, args) match
       case (true, "printLine", List(arg)) =>
         expr(arg, sc)(a => bind(Rhs.Call("fx_print_line", List(a), runtime = true), s, sc)(k))
+      case (true, "writeByte", List(arg)) =>
+        expr(arg, sc)(a => bind(Rhs.Call("fx_write_byte", List(a), runtime = true), s, sc)(k))
       case (true, "readLine", Nil) =>
         bind(Rhs.Call("fx_read_line", List(decodeId), runtime = true), s, sc)(k)
       case (true, "readBytes", Nil) =>

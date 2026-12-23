@@ -293,6 +293,7 @@ object Ranges:
         case ("Grid", "at")             => s.types.recordRead(t, in(sides))
         case ("Float", "truncateToI64") => s.types.recordRead(t, truncation(s, t, VarType.I64))
         case ("Float", "truncateToU64") => s.types.recordRead(t, truncation(s, t, VarType.U64))
+        case ("Float", "truncateToU8")  => s.types.recordRead(t, truncation(s, t, VarType.U8))
         case _                          => ()
     s
 

@@ -831,6 +831,11 @@ extern "C" void fx_print_line(fx_string *s) {
     fx_drop(&s->h);
 }
 
+extern "C" void fx_write_byte(u8 b) {
+    if (fx_out_len >= fx_out_cap) fx_die("output buffer overflow", 102);
+    fx_out[fx_out_len++] = (char)b;
+}
+
 static i64 utf8_first_invalid(const u8 *b, i64 len) {
     i64 i = 0;
     while (i < len) {
