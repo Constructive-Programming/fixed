@@ -196,7 +196,7 @@ Each stage delivers standalone value and respects dependencies in `docs/plans/im
 - **OQ-P7.2 — Transparent runtime functions.** *Preferred direction:* same-package automatic unfolding for pure total fns; cross-package `pub fn` stays opaque, with both `pub spec fn` (erased) and `pub transparent fn` (explicit proof-ABI opt-in). Exact ABI compatibility rules to be finalised in Stage 2.
 - **OQ-P7.3 — Scope selectors and library-shipped `env contract`s.** Exact scoping syntax (`pkg.api`, sub-packages, capability tags) and whether an imported library can ship an `env contract` that binds an application link or only its own package.
 - **OQ-P7.4 — Spec-generator invocation protocol.** How `package.fixed` declares external spec generators and probes so `fixed test` can check `env.lock` freshness deterministically without embedding SQL/OpenAPI parsers into the compiler.
-- **OQ-P7.5 — Overlap with `OQ-T3` (dependent integer ranges).** Whether quantity-0 proofs + refinements (`fn -> cap`) supersede index-dependent integer types, or whether `OQ-T3` still merits value-indexed numeric types.
+- **OQ-P7.5 — Overlap with `OQ-T3` (dependent integer ranges).** Whether quantity-0 proofs + refinements (`fn -> cap`) supersede index-dependent integer types, or whether `OQ-T3` still merits value-indexed numeric types. Proposed answer: both, `docs/decisions/P10-indexed-types.md`.
 
 ## Prior art examined
 
