@@ -25,7 +25,7 @@ class HoleSuite extends munit.FunSuite, EmitHarness:
       val builders = fns.filter((n, f) => tree(n) && f.contains(s"call ptr $n("))
       List("fused.", ".map[").foreach(k => assert(builders.keys.exists(_.contains(k)), s"$m: no $k: ${fns.keys}"))
       builders.foreach { (n, f) =>
-        val (node, self) = ("@fx_alloc".r.findFirstMatchIn(f).fold(-1)(_.start), f.lastIndexOf(s"call ptr $n("))
+        val (node, self) = ("@fx_(dest_)?alloc".r.findFirstMatchIn(f).fold(-1)(_.start), f.lastIndexOf(s"call ptr $n("))
         val child = f.substring(0, self).split('\n').last.trim.stripSuffix("=").trim
         assert(node >= 0 && node < self && fills(Regex.quote(child)).findFirstIn(f.substring(self)).nonEmpty, n)
       }

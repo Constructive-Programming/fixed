@@ -197,14 +197,14 @@ class FrameSuite extends munit.FunSuite:
       /** Every cell that `frame_bare` builds in its own function's area is bare: 8 bytes of descriptor
         * and 8 per field, 8 bytes less than with the count word. The 1,003 boxes that `make` builds in
         * its caller's area have the count word: 6,015 cells, 136,424 bytes. By default the 1,000 layers of
-        * `steps`'s `unfold`, which the direct copy of its step builds in the loop's area ([[Steps]]), are frame
-        * cells too: 32 bytes each.
+        * `steps`'s `unfold`, which the direct copy of its step builds in the loop's area ([[Steps]]), and the 1,000 cells
+        * of the list are frame cells too: 32 bytes each.
         */
-      val layers = if mode == Mode.Default then 1000L else 0L
+      val steps = if mode == Mode.Default then 2000L else 0L
       List(false, true).foreach { checks =>
         val (out, counts, ir) = ran("frame_bare", mode, checks)
         assertEquals(out, Files.readString(modes.resolve("frame_bare.expected")))
-        assertEquals((counts("frame_allocs"), counts("frame_bytes")), (6015L + layers, 136424L + 32 * layers), checks)
+        assertEquals((counts("frame_allocs"), counts("frame_bytes")), (6015L + steps, 136424L + 32 * steps), checks)
         assert(!ir.contains("call ptr @fx_frame_alloc("), "a cell of its function's own area has a count word")
       }
 
@@ -283,10 +283,10 @@ class FrameSuite extends munit.FunSuite:
     "viaBuild" -> (2, 0),
     "search" -> (0, 0),
     "best" -> (0, 1),
-    "orOwn" -> (0, 0),
-    "viaOrOwn" -> (0, 0),
-    "wrap" -> (0, 0),
-    "viaWrap" -> (0, 0),
+    "orOwn" -> (0, 1),
+    "viaOrOwn" -> (4, 0),
+    "wrap" -> (0, 2),
+    "viaWrap" -> (2, 0),
     "both" -> (0, 0),
     "ping" -> (1, 0),
     "pong" -> (1, 0),
@@ -306,15 +306,62 @@ class FrameSuite extends munit.FunSuite:
     "main" -> (0, 0)
   )
 
+  /** The cells and calls that `f` places in its own area, and in its caller's. */
+  private def count(p: Frames, f: String): (Int, Int) =
+    val in = p.areas(version(p, f)).values
+    (in.count(_ == Frames.Area.Own), in.count(_ == Frames.Area.Dest))
+
   List(Mode.Default, Mode.NoSpecialise).foreach { mode =>
     test(s"a call builds its result in the area its caller gives, where the whole result fits there ($mode)"):
       val p = placed("frame_calls", mode)
-      val of = (f: String) =>
-        val g = version(p, f)
-        val in = p.areas(g).values
-        (in.count(_ == Frames.Area.Own), in.count(_ == Frames.Area.Dest))
-      assertEquals(calls.map((f, _) => f -> of(f)), calls)
+      assertEquals(calls.map((f, _) => f -> count(p, f)), calls)
   }
+
+  /** As `calls`, for `frame_holes`, whose first lines say why. */
+  private val holed = Map(
+    "upto" -> (0, 1),
+    "numbers" -> (1, 0),
+    "nodes" -> (1, 0),
+    "mapped" -> (2, 0),
+    "inTurn" -> (4, 0),
+    "onto" -> (0, 2),
+    "counted" -> (2, 0),
+    "cutAt" -> (2, 0),
+    "cutNodes" -> (2, 0),
+    "boxes" -> (0, 0),
+    "rebuilt" -> (0, 0),
+    "shared" -> (1, 0),
+    "leaves" -> (0, 0),
+    "chosen" -> (1, 0),
+    "wrapped" -> (1, 2),
+    "unwrapped" -> (1, 0),
+    "turns" -> (1, 0),
+    "newest" -> (0, 0),
+    "latest" -> (0, 0),
+    "behind" -> (0, 0),
+    "deeper" -> (0, 0),
+    "mixed" -> (0, 0)
+  )
+
+  test("a list or a tree built from its first cell on is on the frame of a caller that only reads it, or on the heap"):
+    val p = placed("frame_holes", Mode.Default)
+    assertEquals(holed.map((f, _) => f -> count(p, f)), holed)
+
+    /** Between two lists of which the first is dead, in a branch too, and once no list is read any more; not where
+      * `around` and `either` read theirs later, nor in `smalls` between two cells.
+      */
+    val resets = (f: String) => p.scope(p.fns.find(_.name == version(p, f)).get).fold(0)(_.resets.size)
+    assertEquals(
+      List("inTurn", "inBranch", "around", "either", "mapped", "numbers", "smalls").map(resets),
+      List(4, 4, 1, 1, 1, 1, 0)
+    )
+
+  /** The builds with frames are `ModesSuite`'s. */
+  test("lists and trees with holes, every cell on the heap: output and balance"):
+    val (out, counts, _) = ran("frame_holes", Mode.Default.copy(frames = false), checks = true)
+    assertEquals(out, Files.readString(modes.resolve("frame_holes.expected")))
+    assertEquals(counts("allocs"), counts("frees"))
+    assertEquals(counts("frame_allocs"), 0L)
 
   /** Without scalar replacement, so that every cell is built. The recursions are millions of calls deep, and fit the
     * native stack only if the area is reset before the call. An abort leaves part of a result in the caller's area.
@@ -325,39 +372,92 @@ class FrameSuite extends munit.FunSuite:
     assertEquals(counts("allocs"), counts("frees"))
     assertEquals(counts("frame_allocs"), counts("frame_frees"))
 
-  /** A cell a function only reads goes on its frame; the same cell with a hole (`Rhs.Hole`,
-    * `spec/memory_management.md` §7.1) stays on the heap: a frame cell holds no reference it would
-    * owe a drop, and a hole may be filled with one. So does what is filled in, though it lives no longer
-    * ([[Memory]]).
+  private def v(name: String, t: CType = CType.Boxed): Atom.Var = Atom.Var(name, t)
+
+  private def bind(lets: (Atom.Var, Rhs)*)(e: Expr): Expr = lets.foldRight(e) { case ((x, rhs), b) =>
+    Expr.Let(x, rhs, b)
+  }
+
+  /** A cell `c` with a hole at slot 0, whose address is `h`, and `more`. */
+  private def withHole(more: Atom*) = List(
+    v("o") -> Rhs.Call("fx_hole", Nil, runtime = true),
+    v("c") -> Rhs.Con(1, v("o") :: more.toList),
+    v("h", CType.Hole) -> Rhs.Hole(v("c"), 0)
+  )
+  private val cell = v("v") -> Rhs.Con(1, List(Atom.StrC("s")))
+  private val fill = v("u", CType.Unit) -> Rhs.Fill(v("h", CType.Hole), v("v"))
+  private val unit = Expr.Ret(Atom.UnitC)
+
+  /** The placement of `fns`, each called by `main` with static cells for its parameters, and `callees`. */
+  private def placedCore(fns: Fn*)(callees: Fn*): Frames =
+    val calls = fns.zipWithIndex.map((f, i) =>
+      val nil = v(s"nil$i") -> Rhs.Con(0, Nil)
+      List(nil, v(s"r$i", f.ret) -> Rhs.Call(f.name, f.params.map(_ => nil._1), runtime = false))
+    ).toList.flatten
+    val a = Backend.analyseCore(Fn("main", Nil, CType.Unit, bind(calls*)(unit)) :: fns.toList ++ callees)
+    Frames(Consume(a)._1, a.memory)
+
+  /** What is filled in is held as a field is (`spec/memory_management.md` §7.1, "Holes"): a frame cell owes no drop. */
+  test("a cell with a hole is a frame cell where what fills the hole is one"):
+    val p = v("p")
+    val read = v("x") -> Rhs.Field(v("c"), 0)
+    val fresh = Fn("fresh", Nil, CType.Unit, bind(withHole() ++ List(cell, fill, read)*)(unit))
+    val lent = Fn(
+      "given",
+      List(p),
+      CType.Unit,
+      bind(withHole() ++ List(fill._1 -> Rhs.Fill(v("h", CType.Hole), p), read)*)(unit)
+    )
+    val placed = placedCore(fresh, lent)()
+    assertEquals(placed.areas("fresh"), Map("c" -> Frames.Area.Own, "v" -> Frames.Area.Own))
+    assertEquals(placed.areas("given"), Map.empty)
+
+  /** The cell is read no more, but its hole is written: a reset before that would give its room away. */
+  test("the frame is not reset while a hole in one of its cells is to be filled"):
+    val static = v("v") -> Rhs.Con(0, Nil)
+    val body = bind(withHole() ++ List(v("x") -> Rhs.Field(v("c"), 0), static, fill)*)(unit)
+    val p = placedCore(Fn("late", Nil, CType.Unit, body))()
+    assertEquals(p.areas("late"), Map("c" -> Frames.Area.Own))
+    val closes = p.scope(p.fns.find(_.name == "late").get).get.closes
+    assertEquals(List(Expr.Let(fill._1, fill._2, unit), unit).map(closes), List(false, true))
+
+  /** `link` fills the hole it is given and returns the cell it is in. What it fills in may lie in the area of its caller
+    * only if the cell does at every call, as a heap cell would hold a cell that a reset frees, and only if the cell is in
+    * the result, as a step of a loop would leave the value behind.
     */
-  test("a cell with a hole is never a frame cell"):
-    val List(c, v, h, u, x, r, o) =
-      List(
-        "c" -> CType.Boxed,
-        "v" -> CType.Boxed,
-        "h" -> CType.Hole,
-        "u" -> CType.Unit,
-        "x" -> CType.Boxed,
-        "r" -> CType.Unit,
-        "o" -> CType.Boxed
-      )
-        .map[Atom.Var](Atom.Var(_, _))
-    val read = Expr.Let(x, Rhs.Field(c, 0), Expr.Ret(Atom.UnitC))
-    val names = Map(false -> "plain", true -> "holed")
-    def fn(holed: Boolean) =
-      val cell = (field: Atom) => (body: Expr) => Expr.Let(c, Rhs.Con(1, List(field)), body)
-      val body =
-        if !holed then cell(Atom.StrC("s"))(read)
-        else
-          val fill = Expr.Let(h, Rhs.Hole(c, 0), Expr.Let(u, Rhs.Fill(h, v), read))
-          val value = Expr.Let(v, Rhs.Con(1, List(Atom.StrC("s"))), fill)
-          Expr.Let(o, Rhs.Call("fx_hole", Nil, runtime = true), cell(o)(value))
-      Fn(names(holed), Nil, CType.Unit, body)
-    val calls =
-      names.values.foldRight(Expr.Ret(Atom.UnitC): Expr)((f, e) => Expr.Let(r, Rhs.Call(f, Nil, runtime = false), e))
-    val a = Backend.analyseCore(List(Fn("main", Nil, CType.Unit, calls), fn(holed = false), fn(holed = true)))
-    val p = Frames(Consume(a)._1, a.memory)
-    assert(places(p, "plain") && !places(p, "holed"), p.areas)
+  test("a value filled into a caller's cell lies where every caller's cell does"):
+    val (head, hole, y) = (v("head"), v("h", CType.Hole), v("y"))
+    def link(result: Expr) = Fn("link", List(head, hole), CType.Boxed, bind(cell, fill)(result))
+    val linked = link(Expr.Ret(head))
+    val call = List(y -> Rhs.Call("link", List(v("c"), hole), runtime = false), v("x") -> Rhs.Field(y, 0))
+    val own = Fn("own", Nil, CType.Unit, bind(withHole() ++ call*)(unit))
+    val heap = Fn("heap", List(v("p")), CType.Unit, bind(withHole(v("p")) ++ call*)(unit))
+    val alone = placedCore(own)(linked)
+    assertEquals((alone.areas("own").keySet, alone.areas("link")), (Set("c", "y"), Map("v" -> Frames.Area.Dest)))
+    assertEquals(placedCore(own, heap)(linked).areas("link"), Map.empty)
+    val empty = bind(v("e") -> Rhs.Con(0, Nil))(Expr.Ret(v("e")))
+    val chosen = v("z") -> Rhs.If(Atom.BoolC(true), Expr.Ret(head), empty)
+    val lost = placedCore(own)(link(bind(chosen)(Expr.Ret(v("z")))))
+    assertEquals((lost.area("own", "c"), lost.areas("link")), (None, Map.empty))
+
+    /** A function that only fills the hole builds the value on the heap, so the cell is there too. */
+    val sets = Fn("sets", List(hole), CType.Unit, bind(cell, fill)(unit))
+    val read = v("x") -> Rhs.Field(v("c"), 0)
+    val filled = List(v("s", CType.Unit) -> Rhs.Call("sets", List(hole), runtime = false), read)
+    assertEquals(
+      placedCore(Fn("owner", Nil, CType.Unit, bind(withHole() ++ filled*)(unit)))(sets).areas("owner"),
+      Map.empty
+    )
+
+  test("a static result of a function without a destination may be a field of a frame cell"):
+    val empty = Fn("empty", Nil, CType.Boxed, bind(v("e") -> Rhs.Con(0, Nil))(Expr.Ret(v("e"))))
+    val lets = List(
+      v("y") -> Rhs.Call("empty", Nil, runtime = false),
+      v("c") -> Rhs.Con(1, List(v("y"))),
+      v("x") -> Rhs.Field(v("c"), 0)
+    )
+    val p = placedCore(Fn("holds", Nil, CType.Unit, bind(lets*)(unit)))(empty)
+    assertEquals(p.areas("holds"), Map("c" -> Frames.Area.Own))
 
   /** The checked unit of the program at `path`. */
   private def unit(path: Path) = Native.compiled(path.getFileName.toString, Files.readString(path))

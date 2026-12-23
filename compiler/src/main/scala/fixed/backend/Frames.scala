@@ -7,21 +7,24 @@ import fixed.backend.Expr.{Let, Ret}
   * [[Rc]].
   *
   * Each constructor and each direct call may have an [[Area]]; [[place]] alone decides it. `Own` is the function's own
-  * area, reset when it returns, jumps back to its start or no longer uses it ([[Frames.closing]]); `Dest` is the area
-  * its caller gives in the hidden last parameter (`takes`), or the heap where that is null. A cell without an area is
-  * on the heap. A call without one passes null, as a `handle` does; one through a closure or a table passes nothing,
-  * and builds on the heap.
+  * area, reset when it returns, jumps back to its start, no longer uses it, or holds nothing in it between two results of
+  * unbounded size ([[Frames.scope]]). `Dest` is the area its caller gives in the hidden last parameter (`takes`), or the
+  * heap where that is null. A cell without an area is on the heap. A call without one passes null, as a `handle` does;
+  * one through a closure or a table passes nothing, and builds on the heap.
   *
   * A value has `Own` only where [[Memory]] says that it lives no longer (`framed`), and `Dest` only where it surely is
-  * in the result; its uses must show that only cells of the same area point to it (Rule MM4.1) and no code reuses it. Of
-  * the value and of every variable that holds it or a part of it, each use is a field read, a `match`, a field of a
-  * cell in the same area, an argument of a direct call whose parameter is not kept ([[kept]]) or, for `Dest`, the
-  * result.
+  * in the result; its uses must show that only cells of the same area point to it (Rule MM4.1) and no code reuses it.
+  * Each use of the value, and of every variable that holds it or a part of it, is one of these: a field read, a `match`
+  * or a print; a field of a cell in the same area, given when that cell is built or filled into its hole later; an
+  * argument of a direct call whose parameter is not kept ([[kept]]), or is to the callee a cell of the area that the
+  * call gives it; for `Dest`, the result. And:
   *   - A cell with an area holds only static cells and cells of that area, so a reset owes no `drop` (Rule MM4.2
-  *     without a drop list). The result of a call is one of these only where every value the callee returns is.
+  *     without a drop list). The result of a call is one of these only where every value the callee returns is; a
+  *     parameter counts as one of `Dest` where every call passes such a cell, or the hole of one, for the area it gives.
   *   - A value in `Dest` is in the result on every path that returns ([[surely]]), so a call leaves nothing else in
-  *     its caller's area, however many steps a loop took.
-  *   - An argument of a tail call that may lead back to the function has no area: the frame would have to outlive the
+  *     its caller's area, however many steps a loop took. A call that aborts leaves what it had built there; the caller
+  *     returns then, or goes on after a `handle`, which gives its subject no area.
+  *   - An argument of a tail call that may lead back to the function is not in `Own`: the frame would have to outlive the
   *     call, and a recursion that runs in constant stack would not any more.
   *   - Nor has the result of a call whose callee may pass its area on, so of a size that no function's text bounds, in a
   *     function that another call, not in tail position, may lead back to: every level would hold its own until the
@@ -30,14 +33,15 @@ import fixed.backend.Expr.{Let, Ret}
   * [[Rc]] skips a variable that surely holds a cell of the function's own area or a static one (`frame`); every other
   * is counted, and the count word of a frame cell, its sentinel, makes `dup` and `drop` nothing (Rule MM7.3).
   *
-  * '''Bare cells.''' A constructor's cell in `Own` is allocated without its count word, as Rule MM3.1 has it, when
-  * nothing can count it: every variable that may hold it, or a part of it, holds only bare cells, and is only read,
-  * `match`ed, stored into another bare cell of the activation, or passed to a parameter that takes a bare cell
-  * ([[bareParameters]]); a call that does so goes to a clone `g#bare<indices>` compiled for it, whose reference
-  * counting skips every holder of those parameters, slots of parameter type included. A cell with a reference field is
-  * bare only if what it holds is, so a static cell (a full header) never meets a bare one in a variable. A cell in
-  * `Dest` keeps the count word, as it may be on the heap; the result of a call that surely is on the caller's frame and
-  * holds no reference ([[flat]]) is a bare cell to the caller, from behind that word on.
+  * '''Bare cells.''' A constructor's cell in `Own` that is given all its references at once is allocated without its
+  * count word, as Rule MM3.1 has it, when nothing can count it: every variable that may hold it, or a part of it,
+  * holds only bare cells, and is only read, `match`ed, stored into another bare cell of the activation, or passed to a
+  * parameter that takes a bare cell ([[bareParameters]]); a call that does so goes to a clone `g#bare<indices>`
+  * compiled for it, whose reference counting skips every holder of those parameters, slots of parameter type included.
+  * A cell with a reference field is bare only if what it holds is, so a static cell (a full header) never meets a bare
+  * one in a variable. A cell in `Dest` keeps the count word, as it may be on the heap; the result of a call that
+  * surely is on the caller's frame and holds no reference ([[flat]]) is a bare cell to the caller, from behind that
+  * word on.
   *
   * @param fns the functions, with the clones and the calls that use them
   * @param areas per function, the constructors and the calls with an area; a call only where its callee takes one
@@ -66,43 +70,109 @@ final case class Frames(
 
   private def uses(f: String, area: Frames.Area): Boolean = areas.get(f).exists(_.valuesIterator.contains(area))
 
-  /** Whether `f`, reference-counted, can reset its own area before an expression that ends its body, if it uses the
-    * area: from there on no cell of it is made or used. The check of counted code (`formal/`) does not see the reset:
-    * a cell read after it is found only by a checked build.
-    *
-    * ponytail: walks the rest of the body at each `let` until the area is closed; one walk from the end if large
-    * functions make this show up.
+  /** Where `f`, reference-counted, resets its own area before it returns, if it uses the area. The check of counted code
+    * (`formal/`) does not see these resets: a cell read after one is found only by a checked build.
     */
-  def closing(f: Fn): Option[Expr => Boolean] =
+  def scope(f: Fn): Option[Frames.Scope] =
     Option.when(scoped(f.name)) {
       val held = Frames.Facts(f).group(Frames.owned(areas(f.name)))
-      e => !e.freeVars.exists(v => held(v.name)) && !Core.lets(e).exists((x, _) => held(x.name))
+      Frames.Scope(held, resets(f, held))
     }
+
+  /** The `let`s of `f` before which its own area is reset though `f` may go on using it: no variable that `held` holds is
+    * used from there on, and since the area was last empty a call of an [[unbounded]] function built its result there.
+    * Lists that `f` uses one after another so take the room of the largest, not of all. A name that two branches bind
+    * ([[Rc]] so names the end of a cell in each) names no such place.
+    */
+  private def resets(f: Fn, held: Set[String]): Set[String] =
+    val names = Core.lets(f.body).map(_._1.name)
+    val repeated = names.diff(names.distinct).toSet
+    def live(e: Expr) = e.freeVars.exists(v => held(v.name))
+    def walk(e: Expr, large: Boolean, after: Boolean): Set[String] =
+      e match
+        case Ret(_)            => Set.empty
+        case Expr.Dup(_, b)    => walk(b, large, after)
+        case Expr.Drop(_, b)   => walk(b, large, after)
+        case Let(x, rhs, body) =>
+          val empty = large && !after && !repeated(x.name) && !live(e)
+          lazy val later = after || live(body)
+          val inside = Core.branches(rhs).flatMap(walk(_, large && !empty, later))
+          val built = ((x, rhs) :: Core.branches(rhs).flatMap(Core.lets)).exists {
+            case (y, Rhs.Call(g, _, false)) => area(f.name, y.name).contains(Frames.Area.Own) && unbounded(g)
+            case _                          => false
+          }
+          walk(body, large && !empty || built, after) ++ inside ++ Option.when(empty)(x.name)
+    walk(f.body, large = false, after = false)
+
+  /** The functions that may pass their destination on: no function's text bounds the size of their result. */
+  private lazy val unbounded: Set[String] =
+    fns.filter(f =>
+      Core.lets(f.body).exists {
+        case (x, Rhs.Call(_, _, false)) => area(f.name, x.name).contains(Frames.Area.Dest)
+        case _                          => false
+      }
+    ).map(_.name).toSet
 
 object Frames:
 
   enum Area:
     case Own, Dest
 
+  /** Where a function resets its own area before it returns: at the first expression that [[closes]] it, and before the
+    * `let`s `resets`, after which it may use it again.
+    *
+    * @param held the variables that hold a cell of the area, a part of one or the address of a hole in one
+    */
+  final case class Scope(held: Set[String], resets: Set[String]):
+
+    /** Whether the area can be reset for good before `e`, which ends the function's body: from there on no cell of it is
+      * made or used.
+      *
+      * ponytail: walks the rest of the body at each `let` until the area is closed; one walk from the end if large
+      * functions make this show up.
+      */
+    def closes(e: Expr): Boolean =
+      !e.freeVars.exists(v => held(v.name)) && !Core.lets(e).exists((x, _) => held(x.name))
+
   /** How a use treats the value of a variable: `Into(x)`, variable `x` holds it or a part of it
-    * (an alias, a counted field read, a branch's result); `In(x)`, a field of the new cell `x`;
-    * `Arg`, argument `i` of a direct call of `f`, `last` in tail position; `Read`, a `match` or a read of a field that
-    * is not a reference; `Shown`, printed by the runtime, which may count on the word before the cell; `Result`, the
+    * (an alias, a counted field read, a branch's result, the address of a hole in it); `In(x)`, a field of the cell `x`,
+    * given when it is built or filled in later, or of the caller's cell with the hole `x`; `Arg`, argument `i` of the
+    * direct call of `f` bound to `y`; `Read`, a `match`, a read of a field that is not a reference or, of a hole's
+    * address, its fill; `Shown`, printed by the runtime, which may count on the word before the cell; `Result`, the
     * function's result; `Out`, anything else.
     */
   private enum Use:
     case Into(x: String)
     case In(x: String)
-    case Arg(f: String, i: Int, last: Boolean)
+    case Arg(f: String, i: Int, y: String)
     case Read, Shown, Result, Out
 
   /** A function's uses, the variables each variable flows into, and its `let`s. */
   final private case class Facts(fn: Fn):
-    val uses: List[(String, Use)] = Frames.uses(fn.body, None, last = true)
     val defs: Map[String, Rhs] = Core.lets(fn.body).map((x, r) => x.name -> r).toMap
 
-    /** The right-hand sides, each with whether its value is the function's result. */
-    val ends: List[(Rhs, Boolean)] = Frames.ends(fn.body, last = true)
+    /** The parameters with a reference or a hole's address, and their positions. */
+    val params: Map[String, Int] = fn.params.zipWithIndex.flatMap((p, i) => followed(List(p)).map(_ -> i)).toMap
+
+    /** The cell of this function that `h` is a hole of; none where a caller gave `h`. */
+    def cell(h: String): Option[String] =
+      defs.get(h).collect { case Rhs.Hole(c: Atom.Var, _) => c.name }
+
+    val uses: List[(String, Use)] = Frames.uses(fn.body, None).map {
+      case (v, Use.In(x)) => v -> Use.In(cell(x).getOrElse(x))
+      case use            => use
+    }
+
+    /** What is filled into the holes of each cell, and into each hole that is a parameter. */
+    private val fills: Map[String, List[String]] = Core.lets(fn.body).collect {
+      case (_, Rhs.Fill(h: Atom.Var, v)) => cell(h.name).getOrElse(h.name) -> vars(List(v))
+    }.groupMapReduce(_._1)(_._2)(_ ++ _)
+
+    /** What the cell `x`, or the caller's cell with the hole `x`, is given to hold. */
+    def content(x: String): Set[String] = (vars(defs.get(x).fold(Nil)(Core.atoms)) ++ fills.getOrElse(x, Nil)).toSet
+
+    /** The `let`s, each with whether its value is the function's result. */
+    val ends: List[(Atom.Var, Rhs, Boolean)] = Frames.ends(fn.body, last = true)
     private val byVar: Map[String, List[Use]] = uses.groupMap(_._1)(_._2)
     private val flows = uses.collect { case (v, Use.Into(x)) => (v, x) }
     private val into: Map[String, List[String]] = flows.groupMap(_._1)(_._2)
@@ -120,24 +190,31 @@ object Frames:
       * accepts it.
       */
     def harmless(group: Set[String], lent: (String, Int) => Boolean)(more: Use => Boolean): Boolean =
-      group.forall(byVar.getOrElse(_, Nil).forall {
-        case Use.Into(_) | Use.Read => true
-        case Use.Arg(g, i, _)       => lent(g, i)
-        case other                  => more(other)
-      })
+      keeping(group, lent).forall(more)
 
-    /** The constructors and the calls that the values of `vs` come from or are read out of, but static cells; none where
-      * one may come from anything else.
+    /** The uses of `group` that may keep the value: all but those [[harmless]] accepts by itself. */
+    def keeping(group: Set[String], lent: (String, Int) => Boolean): List[Use] =
+      group.toList.flatMap(byVar.getOrElse(_, Nil)).filter {
+        case Use.Into(_) | Use.Read => false
+        case Use.Arg(g, i, _)       => !lent(g, i)
+        case _                      => true
+      }.distinct
+
+    /** The constructors, the calls and the parameters that the values of `vs` come from or are read out of, but static
+      * cells; none where one may come from anything else.
       */
     def origins(vs: Set[String]): Option[Set[String]] =
       closure(vs, sources).foldLeft(Option(Set.empty[String])) { (acc, z) =>
         acc.flatMap(found =>
-          defs.get(z).collect {
-            case Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _)                                       => found
-            case _: Rhs.Con | Rhs.Call(_, _, false)                                             => found + z
-            case Rhs.Field(o, _) if Core.countedVar(o).isDefined                                => found
-            case _: Rhs.Move | _: Rhs.If | _: Rhs.Switch | Rhs.Call(Accessors.openGet, _, true) => found
-          }
+          if params.contains(z) then Some(found + z)
+          else
+            defs.get(z).collect {
+              case Rhs.Con(_, Nil) | Rhs.Closure(_, Nil, _) | Rhs.Call("fx_hole", _, true)        => found
+              case _: Rhs.Con | Rhs.Call(_, _, false)                                             => found + z
+              case Rhs.Field(o, _) if Core.countedVar(o).isDefined                                => found
+              case _: Rhs.Hole                                                                    => found
+              case _: Rhs.Move | _: Rhs.If | _: Rhs.Switch | Rhs.Call(Accessors.openGet, _, true) => found
+            }
         )
       }
 
@@ -145,17 +222,21 @@ object Frames:
     def results: Option[Set[String]] = origins(uses.collect { case (v, Use.Result) => v }.toSet)
 
     /** The function `x` is the result of a direct call of. */
-    def callee(x: String): Option[String] = defs(x) match
-      case Rhs.Call(g, _, false) => Some(g)
-      case _                     => None
+    def callee(x: String): Option[String] = defs.get(x).collect { case Rhs.Call(g, _, false) => g }
 
   /** Every cell on the heap (`--no-frames`). */
   def none(fns: List[Fn]): Frames = Frames(fns, Map.empty, Map.empty, Map.empty, Map.empty)
 
-  def apply(fns: List[Fn], memory: MemoryTable, exported: Set[String] = Set.empty): Frames =
+  /** `exported`: the functions other packages call; `fips`: the `fip fn`s. */
+  def apply(
+      fns: List[Fn],
+      memory: MemoryTable,
+      exported: Set[String] = Set.empty,
+      fips: Set[String] = Set.empty
+  ): Frames =
     val facts = fns.map(f => f.name -> Facts(f)).toMap
     val indirect = Core.indirectEntries(fns)
-    val (areas, frame) = place(facts, memory, indirect, exported)
+    val (areas, frame) = place(facts, memory, indirect, exported, Core.reach(fips, fns.map(f => f.name -> f).toMap))
     val own = areas.map((f, in) => f -> owned(in))
     val caught = fns.flatMap(f => Core.lets(f.body).collect { case (_, Rhs.Catch(g, _)) => g }).toSet
     val bareParams = bareParameters(facts, caught ++ indirect + "main")
@@ -184,20 +265,22 @@ object Frames:
 
   private def vars(as: List[Atom]): List[String] = as.flatMap(Core.countedVar).map(_.name)
 
-  /** The uses in `e` of counted variables; `into` is the variable a `Ret` flows into, if a branch's; `last` says
-    * whether `e`'s result is the function's.
+  private def followed(as: List[Atom]): List[String] =
+    as.collect { case v: Atom.Var if v.ctype.counted || v.ctype == CType.Hole => v.name }
+
+  /** The uses in `e` of counted variables and of the addresses of holes; `into` is the variable a `Ret` flows into, if a
+    * branch's.
     */
-  private def uses(e: Expr, into: Option[String], last: Boolean): List[(String, Use)] =
+  private def uses(e: Expr, into: Option[String]): List[(String, Use)] =
     e match
       case Ret(a)            => vars(List(a)).map(_ -> into.fold(Use.Result)(Use.Into(_)))
-      case Expr.Dup(_, b)    => uses(b, into, last)
-      case Expr.Drop(_, b)   => uses(b, into, last)
+      case Expr.Dup(_, b)    => uses(b, into)
+      case Expr.Drop(_, b)   => uses(b, into)
       case Let(x, rhs, body) =>
-        val ends = last && body == Ret(x)
-        def all(as: List[Atom], u: Use) = vars(as).map(_ -> u)
+        def all(as: List[Atom], u: Use) = followed(as).map(_ -> u)
         def args(f: String, as: List[Atom]) =
-          as.zipWithIndex.flatMap((a, i) => vars(List(a)).map(_ -> Use.Arg(f, i, ends)))
-        def branch(b: Expr) = uses(b, Some(x.name), ends)
+          as.zipWithIndex.flatMap((a, i) => all(List(a), Use.Arg(f, i, x.name)))
+        def branch(b: Expr) = uses(b, Some(x.name))
         lazy val read = if x.ctype.counted then Use.Into(x.name) else Use.Read
         val here = rhs match
           case Rhs.Move(a)                                             => all(List(a), Use.Into(x.name))
@@ -205,49 +288,94 @@ object Frames:
           case Rhs.Call(Accessors.openGet, o :: _, true)               => all(List(o), read)
           case Rhs.Call(f, as, true) if DiagnosticRuntime.isRuntime(f) => all(as, Use.Shown)
           case Rhs.Call(f, as, true) if RuntimeCalls.borrows(f)        => all(as, Use.Read)
-          case Rhs.Switch(s, cases)   => all(List(s), Use.Read) ++ cases.flatMap(c => branch(c._2))
-          case Rhs.If(_, t, f)        => branch(t) ++ branch(f)
-          case Rhs.Con(_, fs)         => all(fs, Use.In(x.name))
-          case Rhs.Call(f, as, false) => args(f, as)
-          case Rhs.Catch(f, as)       => args(f, as)
-          case other                  => all(Core.atoms(other), Use.Out)
-        here ++ uses(body, into, last)
+          case Rhs.Switch(s, cases)     => all(List(s), Use.Read) ++ cases.flatMap(c => branch(c._2))
+          case Rhs.If(_, t, f)          => branch(t) ++ branch(f)
+          case Rhs.Con(_, fs)           => all(fs, Use.In(x.name))
+          case Rhs.Hole(c, _)           => all(List(c), Use.Into(x.name))
+          case Rhs.Fill(h: Atom.Var, v) => all(List(h), Use.Read) ++ all(List(v), Use.In(h.name))
+          case Rhs.Call(f, as, false)   => args(f, as)
+          case Rhs.Catch(f, as)         => args(f, as)
+          case other                    => all(Core.atoms(other), Use.Out)
+        here ++ uses(body, into)
 
-  /** The right-hand sides of `e`, each with whether its value is the function's result; `last`, whether that of `e` is. */
-  private def ends(e: Expr, last: Boolean): List[(Rhs, Boolean)] =
+  /** The `let`s of `e`, each with whether its value is the function's result; `last`, whether that of `e` is. */
+  private def ends(e: Expr, last: Boolean): List[(Atom.Var, Rhs, Boolean)] =
     e match
       case Ret(_)          => Nil
       case Expr.Dup(_, b)  => ends(b, last)
       case Expr.Drop(_, b) => ends(b, last)
       case Let(x, rhs, b)  =>
         val here = last && b == Ret(x)
-        (rhs, here) :: Core.branches(rhs).flatMap(ends(_, here)) ++ ends(b, last)
+        (x, rhs, here) :: Core.branches(rhs).flatMap(ends(_, here)) ++ ends(b, last)
 
-  /** The variables of `e` whose value is in its result, itself or in a field of a cell there, on every path that
-    * returns from where they are bound; `all`, every variable, where no path returns (a panic, or the unit that stands
-    * for the value of dead code after an abort; a function that returns a unit has no cell in its result to place).
+  /** The variables of `fs` whose value is in the function's result, itself or in a field of a cell there, on every path
+    * that returns from where they are bound. `sure`: the parameters known to be there; for a hole, the cell it is in. Every
+    * variable, where no path returns (a panic, or the unit that stands for the value of dead code after an abort; a
+    * function that returns a unit has no cell in its result to place).
     */
-  private def surely(e: Expr, all: Set[String]): Set[String] =
-    e match
-      case Ret(Atom.UnitC)                              => all
-      case Ret(a)                                       => vars(List(a)).toSet
-      case Expr.Dup(_, b)                               => surely(b, all)
-      case Expr.Drop(_, b)                              => surely(b, all)
-      case Let(_, _: Rhs.Panic | Rhs.Switch(_, Nil), _) => all
-      case Let(x, rhs, body)                            =>
-        val rest = surely(body, all)
-        if !rest(x.name) then rest
+  private def surely(fs: Facts, sure: Set[(String, Int)]): Set[String] =
+    val all = fs.params.keySet ++ Core.lets(fs.fn.body).collect { case (x, _) if x.ctype.counted => x.name }
+    def go(e: Expr): Set[String] =
+      e match
+        case Ret(Atom.UnitC)                              => all
+        case Ret(a)                                       => vars(List(a)).toSet
+        case Expr.Dup(_, b)                               => go(b)
+        case Expr.Drop(_, b)                              => go(b)
+        case Let(_, _: Rhs.Panic | Rhs.Switch(_, Nil), _) => all
+        case Let(_, Rhs.Fill(h: Atom.Var, v), body)       =>
+          val rest = go(body)
+          if fs.cell(h.name).fold(fs.params.get(h.name).exists(i => sure((fs.fn.name, i))))(rest) then
+            rest ++ vars(List(v))
+          else rest
+        case Let(x, rhs, body) =>
+          val rest = go(body)
+          if !rest(x.name) then rest
+          else
+            rest ++
+              (rhs match
+                case _: Rhs.Move | _: Rhs.Con => vars(Core.atoms(rhs))
+                case Rhs.Call(g, as, false)   => vars(as.zipWithIndex.collect { case (a, i) if sure((g, i)) => a })
+                case _                        =>
+                  val branches = Core.branches(rhs).map(b => (go(b), Core.lets(b).map(_._1.name)))
+                  branches.map(_._1).reduceOption(_ & _).getOrElse(Set.empty) ++
+                    branches.flatMap((s, bound) => bound.filter(s)))
+    go(fs.fn.body)
+
+  /** Per function, what [[surely]] is in its result. A parameter is there if the function puts it there; the cell with
+    * the hole a parameter is, if that is so of the cell at every call: it is an argument the callee puts into its result,
+    * or the call's result is the caller's and the cell is in that. So a cell that a loop links behind the one before it is
+    * in the result as the first one is.
+    */
+  private def returned(facts: Map[String, Facts]): Map[String, Set[String]] =
+    val passed = facts.toList.flatMap((f, fs) =>
+      fs.ends.collect { case (_, Rhs.Call(g, as, false), last) => (g, (f, as, last)) }
+    ).groupMap(_._1)(_._2)
+    def results(sure: Set[(String, Int)]) = facts.map((f, fs) => f -> surely(fs, sure))
+    results(Core.fix(parameters(facts)) { sure =>
+      val in = results(sure)
+      sure.filter { (f, i) =>
+        val p = facts(f).fn.params(i)
+        if p.ctype != CType.Hole then in(f)(p.name)
         else
-          rest ++
-            (rhs match
-              case _: Rhs.Move | _: Rhs.Con => vars(Core.atoms(rhs))
-              case _                        =>
-                val branches = Core.branches(rhs).map(b => (surely(b, all), Core.lets(b).map(_._1.name)))
-                branches.map(_._1).reduceOption(_ & _).getOrElse(Set.empty) ++
-                  branches.flatMap((s, bound) => bound.filter(s)))
+          passed.getOrElse(f, Nil).forall { (caller, as, last) =>
+            as(i) match
+              case h: Atom.Var =>
+                val from = facts(caller)
+                from.cell(h.name).fold(last && from.params.get(h.name).exists(j => sure((caller, j)))) { c =>
+                  last && in(caller)(c) ||
+                  vars(as.zipWithIndex.collect { case (a, j) if sure((f, j)) => a }).contains(c)
+                }
+              case _ => false
+          }
+      }
+    })
+
+  /** The parameters of `facts` with a reference or a hole's address. */
+  private def parameters(facts: Map[String, Facts]): Set[(String, Int)] =
+    facts.toList.flatMap((f, fs) => fs.params.values.map(f -> _)).toSet
 
   /** The parameters a function may keep beyond a call: those that reach anything but a read, a
-    * `match` or another call's parameter that is not kept. The least such set, grown from none over
+    * `match` or another call's parameter that is not kept, and every hole. The least such set, grown from none over
     * the call graph, so a parameter only passed round a recursion is not kept.
     */
   private def kept(facts: Map[String, Facts]): Set[(String, Int)] =
@@ -255,17 +383,34 @@ object Frames:
       keeps ++ facts.values.flatMap { fs =>
         fs.fn.params.zipWithIndex.collect {
           case (p, i)
-              if p.ctype.counted && !keeps((fs.fn.name, i)) &&
-                !fs.harmless(fs.group(Set(p.name)), (g, j) => facts.contains(g) && !keeps((g, j)))(_ == Use.Shown) =>
+              if !keeps((fs.fn.name, i)) &&
+                (p.ctype == CType.Hole || p.ctype.counted &&
+                  !fs.harmless(fs.group(Set(p.name)), (g, j) => facts.contains(g) && !keeps((g, j)))(_ == Use.Shown)) =>
             (fs.fn.name, i)
         }
       }
     }
 
-  /** A constructor or a call that may have an area: what its fields come from ([[Facts.origins]]), and the cells that
-    * hold it or a part of it.
+  /** A constructor or a call that may have an area, or a parameter whose argument may be of the destination: what its
+    * fields come from ([[Facts.origins]]), and the uses that may keep it or a part of it.
     */
-  final private case class Root(area: Area, content: Set[String], cells: List[String])
+  final private case class Root(area: Area, content: Set[String], uses: List[Use])
+
+  /** What [[place]] assumes, and checks until it agrees with itself.
+    *
+    * @param areas per function, the constructors and the calls with an area, and the parameters that it treats as cells of
+    *   its destination
+    * @param returning the functions whose every result is a static cell or one of their destination
+    * @param arrives the parameters for which every call passes a static cell or one of the destination it gives, or the hole
+    *   of one
+    * @param takes the functions with the hidden parameter
+    */
+  final private case class Placed(
+      areas: Map[String, Map[String, Area]],
+      returning: Set[String],
+      arrives: Set[(String, Int)],
+      takes: Set[String]
+  )
 
   /** The arguments a call passes in registers, floats apart, on the host with the fewest (x86-64). */
   private val registers = 6
@@ -279,13 +424,15 @@ object Frames:
     * function may build its result in its caller's area. A function takes the parameter if it builds something there and
     * some call gives it an area; `main`, those of `indirect`, called through closures and tables, and those with no
     * register left for it take none: on the native stack it would keep a tail call from being one. The limit holds
-    * without a tail call too, as a `fip fn` is judged without the functions it does not reach (Rule MM18.1.b).
+    * without a tail call too, as a `fip fn` is judged without the functions it does not reach (Rule MM18.1.b). So
+    * nothing is assumed of the arguments of the functions the `fip fn`s reach, `judged`, whatever their callers pass.
     */
   private def place(
       facts: Map[String, Facts],
       memory: MemoryTable,
       indirect: Set[String],
-      exported: Set[String]
+      exported: Set[String],
+      judged: Set[String]
   ): (Map[String, Map[String, Area]], Map[String, Set[String]]) =
     val keeps = kept(facts)
     val heap = indirect ++ facts.collect { case (f, fs) if crowded(fs.fn) => f } + "main"
@@ -302,7 +449,7 @@ object Frames:
 
         case Rhs.Call(g, _, true) if g.contains("::") => unknown
         case _                                        => Nil
-    val callers = facts.toList.flatMap((f, fs) => fs.ends.flatMap((rhs, _) => targets(rhs)).distinct.map(_ -> f))
+    val callers = facts.toList.flatMap((f, fs) => fs.ends.flatMap((_, rhs, _) => targets(rhs)).distinct.map(_ -> f))
       .groupMap(_._1)(_._2)
 
     /** The functions a call of which may lead to a call of `f`.
@@ -310,31 +457,32 @@ object Frames:
       */
     def leadTo(f: String) = closure(Set(f), callers)
 
+    val inResult = returned(facts)
+    val lent = (g: String, i: Int) => facts.contains(g) && !keeps((g, i))
     val candidates = facts.map { (f, fs) =>
       val framed = memory.framed.getOrElse(f, Set.empty)
-      val counted = Core.lets(fs.fn.body).collect { case (x, _) if x.ctype.counted => x.name }.toSet
-      val returned = if heap(f) then Set.empty else surely(fs.fn.body, counted) -- framed
+      val dest = if heap(f) then Set.empty else inResult(f) -- framed
       lazy val back = leadTo(f)
-      val lives = (framed.map(_ -> Area.Own) ++ returned.map(_ -> Area.Dest)).toMap
-      f ->
-        (for
-          (x, area) <- lives
+      val lives = framed.map(_ -> Area.Own) ++ dest.map(_ -> Area.Dest)
+      val built =
+        for
+          (x, area) <- lives.toList
           content <- fs.defs.get(x).flatMap {
-            case Rhs.Con(_, as) if as.nonEmpty => fs.origins(vars(as).toSet)
+            case Rhs.Con(_, as) if as.nonEmpty => fs.origins(fs.content(x))
             case Rhs.Call(_, _, false)         => Some(Set.empty)
             case _                             => None
           }
           group = fs.group(Set(x))
-          if fs.harmless(group, (g, i) => facts.contains(g) && !keeps((g, i))) {
-            case Use.In(_) | Use.Shown => true
-            case Use.Result            => area == Area.Dest
-            case _                     => false
-          }
-          if !fs.uses.exists {
-            case (v, Use.Arg(g, _, true)) => group(v) && back(g)
-            case _                        => false
-          }
-        yield x -> Root(area, content, fs.uses.collect { case (v, Use.In(z)) if group(v) => z }))
+          if area == Area.Dest || !fs.ends.exists((_, rhs, last) =>
+            last && targets(rhs).exists(back) && followed(Core.atoms(rhs)).exists(group)
+          )
+        yield x -> Root(area, content, fs.keeping(group, lent))
+      val taken =
+        for
+          (p, _) <- if heap(f) then Nil else fs.params.toList
+          content <- fs.origins(fs.content(p))
+        yield p -> Root(Area.Dest, content, fs.keeping(fs.group(Set(p)), lent))
+      f -> (built ++ taken).filterNot((_, r) => r.uses.contains(Use.Out)).toMap
     }
 
     /** The functions that may pass their destination on. */
@@ -344,47 +492,83 @@ object Frames:
     val roots = candidates.map { (f, rs) =>
       lazy val nests =
         val back = leadTo(f)
-        facts(f).ends.exists((rhs, last) => !last && targets(rhs).exists(back))
+        facts(f).ends.exists((_, rhs, last) => !last && targets(rhs).exists(back))
       f -> rs.filterNot((x, r) => r.area == Area.Own && facts(f).callee(x).exists(passing) && nests)
     }
     val results = facts.flatMap((f, fs) => fs.results.map(f -> _))
 
-    /** Whether all of `from`, in `f`, is of `area`; `returning`, the functions whose every result is a static cell or
-      * one of their destination.
+    /** Each parameter's argument at each direct call of its function: the caller, the variable the call binds and the
+      * argument's [[Facts.origins]], a hole's those of its cell.
       */
-    def whole(f: String, from: Set[String], area: Area, in: Map[String, Area], returning: Set[String]) =
-      from.forall(z => in.get(z).contains(area) && facts(f).callee(z).forall(returning))
-    val (areas, returning) =
-      Core.fix((roots.map((f, rs) => f -> rs.view.mapValues(_.area).toMap), results.keySet)) { (areas, returning) =>
-        val next = areas.map { (f, in) =>
+    val passed =
+      for
+        (f, fs) <- facts.toList
+        case (y, Rhs.Call(g, as, false), _) <- fs.ends
+        i <- facts.get(g).toList.flatMap(_.params.values)
+      yield ((g, i), f, y.name, fs.origins(followed(List(as(i))).toSet))
+
+    /** Whether all of `from`, in `f`, is of `area`: a cell or a call's result there, a static cell (which is all that a
+      * function in `returning` without the hidden parameter returns), or an argument that always is of the destination.
+      */
+    def whole(now: Placed, f: String, from: Set[String], area: Area) =
+      from.forall(z =>
+        facts(f).params.get(z).fold(
+          (now.areas(f).get(z).contains(area) || facts(f).callee(z).exists(!now.takes(_))) &&
+            facts(f).callee(z).forall(now.returning)
+        )(i => area == Area.Dest && now.arrives((f, i)))
+      )
+    val end = Core.fix(Placed(
+      roots.map((f, rs) => f -> rs.view.mapValues(_.area).toMap),
+      results.keySet,
+      parameters(facts -- judged),
+      facts.keySet
+    ))(now =>
+      import now.*
+
+      def fits(f: String, area: Area)(use: Use): Boolean =
+        use match
+          case Use.In(z)        => whole(now, f, Set(z), area)
+          case Use.Arg(g, i, y) =>
+            areas(f).get(y).contains(area) && areas.get(g).exists(_.contains(facts(g).fn.params(i).name))
+          case Use.Result => area == Area.Dest
+          case Use.Shown  => true
+          case _          => false
+
+      /** The functions that build something in their destination. */
+      val builds = Core.fix(Set.empty[String])(bs =>
+        areas.collect {
+          case (f, in)
+              if in.exists((x, area) =>
+                area == Area.Dest && facts(f).defs.contains(x) && facts(f).callee(x).forall(bs)
+              ) =>
+            f
+        }.toSet
+      )
+
+      /** The functions that some call gives an area. */
+      val offered = Core.fix(Set.empty[String])(os =>
+        areas.toList.flatMap((f, in) =>
+          in.toList.flatMap((x, area) => if area == Area.Own || os(f) then facts(f).callee(x) else None)
+        ).toSet
+      )
+      Placed(
+        areas.map((f, in) =>
           f -> in.filter { (x, area) =>
             val root = roots(f)(x)
-            whole(f, root.content, area, in, returning) && root.cells.forall(in.get(_).contains(area))
+            (area == Area.Own || takes(f)) && facts(f).callee(x).forall(takes) && whole(now, f, root.content, area) &&
+            root.uses.forall(fits(f, area))
           }
-        }
-        (next, returning.filter(f => whole(f, results(f), Area.Dest, areas(f), returning)))
-      }
-
-    val builds = Core.fix(Set.empty[String])(bs =>
-      areas.collect {
-        case (f, in) if in.exists((x, area) => area == Area.Dest && facts(f).callee(x).forall(bs)) => f
-      }.toSet
-    )
-    val offered = Core.fix(Set.empty[String])(os =>
-      areas.toList.flatMap((f, in) =>
-        in.toList.flatMap((x, area) => if area == Area.Own || os(f) then facts(f).callee(x) else None)
-      ).toSet
-    )
-    val takes = builds & offered
-    val placed = areas.map((f, in) =>
-      f -> in.filter((x, area) => (area == Area.Own || takes(f)) && facts(f).callee(x).forall(takes))
-    )
-
-    /** By `areas`: a call that lost its area as its callee takes none returns static cells only. */
-    val frame = facts.map((f, fs) =>
-      f -> fs.group(owned(placed(f))).filter(v =>
-        fs.origins(Set(v)).exists(whole(f, _, Area.Own, areas(f), returning))
+        ),
+        returning.filter(f => whole(now, f, results(f), Area.Dest)),
+        arrives.filter(p => takes(p._1)) -- passed.collect {
+          case (p, f, y, from) if areas(f).get(y).exists(area => !from.exists(whole(now, f, _, area))) => p
+        },
+        builds & offered
       )
+    )
+    val placed = end.areas.map((f, in) => f -> in.filter((x, _) => facts(f).defs.contains(x)))
+    val frame = facts.map((f, fs) =>
+      f -> fs.group(owned(placed(f))).filter(v => fs.origins(Set(v)).exists(whole(end, f, _, Area.Own)))
     )
     (placed, frame)
 
@@ -423,7 +607,9 @@ object Frames:
     val flat = Core.fix(facts.keySet)(fns =>
       fns.filter { f =>
         val fs = facts(f)
-        fs.results.exists(_.forall(z => fs.callee(z).fold(!Core.atoms(fs.defs(z)).exists(_.tpe.counted))(fns)))
+        fs.results.exists(_.forall(z =>
+          fs.callee(z).fold(fs.defs.get(z).exists(!Core.atoms(_).exists(_.tpe.counted)))(fns)
+        ))
       }
     )
     Core.fix(own.map((f, xs) => f -> xs.filter(x => facts(f).callee(x).forall(g => flat(g) && frame(f)(x))))) {

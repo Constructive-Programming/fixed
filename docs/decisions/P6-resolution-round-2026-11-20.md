@@ -3169,7 +3169,7 @@ Rule MM7.1 said that a cell with a hole is never a frame cell, because its hole 
 - The reason given holds for any field, not for holes: a field given at construction is checked for its class (Rule MM4.1), and a fill can be checked the same way.
 - The rule now: a cell with a hole may be a frame cell where what fills it is static or in the same frame or an outer one. Anything else falls under Rule MM4.2, as for any field.
 - First in the Lean model (`formal/Fixed/Memory/Runtime/`): a reset owes no drop, with holes filled or open. The C runtime and the device runtime already fill such a hole rightly; the replay covers it.
-- Not built in the compiler, which places every cell with a hole on the heap. The checker of counted code accepts a frame cell with one under this rule, but for a borrowed heap reference filled in, and the analysis (`Memory.scala`) gives a value filled in the lifetime of the cell with the hole (`docs/plans/result-areas.md`, "Results").
+- Built in the compiler on 2026-12-23 ("Lists and trees follow", below). The checker of counted code accepts a frame cell with one under this rule, but for a borrowed heap reference filled in, and the analysis (`Memory.scala`) gives a value filled in the lifetime of the cell with the hole (`docs/plans/result-areas.md`, "Results").
 
 Measured on the 19 programs of `bench/runtime` with a throwaway build, default mode, strings not counted: the hidden destination parameter (F1) removes none of the 11.06 million heap cells while the ban stands, and 21 % without it (`bintrees`, `scratch_tree`, `generic_sum`). Whether to build it is open: the trees took about the same time.
 
@@ -3197,6 +3197,13 @@ The owner: "go with two stacks". Rules MM6.2 and MM7.1 change to match.
 - *A function whose parameters fill the six integer registers of x86-64 takes no parameter for its result.* A seventh goes on the native stack, and LLVM keeps no tail call to a function that needs more of it than its caller has. A first version refused only a function that another one calls in tail position. Then a caller outside a `fip fn`'s region could change its verdict, against the owner's decision on compositional `fip` (Rule MM18.1.b). The price: a `fip fn` that keeps on its frame the result of a function with six such parameters is now refused (`E110`); the `#frame` versions accepted it.
 - *An exported function has two entries where it takes the parameter:* its own, and the package's symbol, which passes null. With the symbol alone, a `fip fn` that calls a `pub fn` of its own package and keeps the result on its frame would be refused.
 - *A `fip fn` may not use a destination it only passes on:* it may be the heap. Only its own scratch stack counts as no allocation.
+
+**Lists and trees follow (built, 2026-12-23; `docs/plans/result-areas.md`, part 2).** Frame placement follows holes and fills, so a list built from its first cell on, or a tree built node first, lies in its caller's area. What I chose in building it:
+
+- *What is known of a parameter is checked at every call.* A loop that fills the hole it is given cannot know where the cell with the hole is. The analysis first takes for granted that every argument is a cell of the destination, or the hole of one, and withdraws that where a call disagrees, until nothing changes. The checker of counted code does the same.
+- *Not in what a `fip fn` reaches.* There nothing is assumed of an argument. A first version did, and a caller outside the region changed the verdict of a `fip fn`, against the owner's decision (Rule MM18.1.b). The price: a list that such a function builds from its first cell on is on the heap, as before.
+- *The area is reset between large results.* Before that, a function that built and folded ten lists in turn needed ten times the memory it needs on the heap; now it needs the same. Lists whose lives overlap still all stay until none is used, up to a factor that the text of the function bounds (the plan has the numbers).
+- *The rule against large results in a function that is reached again stays as it was.* A loop that hands its destination to itself in tail position does not fall under it. A list that is dead before the recursive call does fall under it, so it stays on the heap, though a reset before the call would do; no program of the corpora needs it.
 
 ## 2026-12-22: a copy of a function for a source its caller keeps (built)
 

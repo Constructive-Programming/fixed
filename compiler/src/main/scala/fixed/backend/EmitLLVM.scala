@@ -56,8 +56,8 @@ final class EmitLLVM(
   /** The function being emitted. */
   private val emitting = scala.util.DynamicVariable("")
 
-  /** Where the emitted function has cells in its own area, the `let`s before which it can reset it ([[Frames.closing]]). */
-  private val scope = scala.util.DynamicVariable(Option.empty[Expr => Boolean])
+  /** Where the emitted function resets its own area before it returns; none if it has none, or closed it. */
+  private val scope = scala.util.DynamicVariable(Option.empty[Frames.Scope])
 
   /** The jumps back to the `loop` block of the function being emitted: each jumping block's label
     * and the arguments it passes to the `loop` block's phis.
@@ -72,7 +72,7 @@ final class EmitLLVM(
     entries ++= Core.indirectEntries(fns)
     signatures ++= fns.map(f => f.name -> f)
     val bodies =
-      fns.map(f => emitting.withValue(f.name)(scope.withValue(placed.closing(f))(function(f)))).mkString("\n")
+      fns.map(f => emitting.withValue(f.name)(scope.withValue(placed.scope(f))(function(f)))).mkString("\n")
     val diagEntries = if diagActive then fns.flatMap(f => displayOf(f.name).map(d => (f.name, d))) else Nil
     if diagEntries.nonEmpty then
       val entries = diagEntries.map { (fn, d) =>
@@ -87,11 +87,10 @@ final class EmitLLVM(
     s"${InstanceIds.lines(failureKeys)}${EmitLLVM.types}$globals\n$decls\n\n$bodies${LoopHints.nodes(short.values)}"
 
   /** Emit `fn`. When it is an indirect entry ([[Core.indirectEntries]]), a closure's code or a table entry, every parameter
-    * after the closure or table, and the result, is an `i64` slot (Rule CM3.3(3)), so it narrows
-    * its parameters on entry and widens its result. Otherwise a call of `fn` in tail position in
-    * its own body is a jump to the `loop` block, whose phis take the new parameters: the native
-    * stack stays bounded however often `fn` calls itself so (a derived `unfold` or `map` of linear
-    * data, built by `Generated.inOrder`, and a derived `fold` or `para` of it, `Generated.foldDown`).
+    * after the closure or table, and the result, is an `i64` slot (Rule CM3.3(3)), so it narrows its parameters on entry
+    * and widens its result. Otherwise a call of `fn` in tail position in its own body is a jump to the `loop` block,
+    * whose phis take the new parameters: the native stack stays bounded however often `fn` calls itself so (a derived
+    * `unfold` or `map` of linear data, `Generated.inOrder`, and a derived `fold` or `para` of it, `Generated.foldDown`).
     */
   private def function(fn: Fn): String =
     val slots = entries(fn.name)
@@ -151,7 +150,7 @@ final class EmitLLVM(
         ("", None)
 
       /** The scope closes here, and what follows returns by itself. */
-      case _: Expr.Let if tail.isDefined && scope.value.exists(_(e)) =>
+      case _: Expr.Let if tail.isDefined && scope.value.exists(_.closes(e)) =>
         reset()
         scope.withValue(None):
           val (result, end) = value(e, label, tail)
@@ -160,6 +159,7 @@ final class EmitLLVM(
 
       /** Where every branch of `r` jumped back to `loop` or returned, `body` is `Ret(x)` (`tail` holds only then). */
       case Expr.Let(x, r, body) =>
+        if scope.value.exists(_.resets(x.name)) then reset()
         rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))).fold(("", None))(value(body, _, tail))
 
   /** `dup` or `drop` the variable of `e`, starting in block `label`; the block emission continues

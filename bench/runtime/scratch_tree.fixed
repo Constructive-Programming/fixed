@@ -1,7 +1,7 @@
 // A small tree built, counted, measured for height and dropped per step: depth d (6: 63 nodes),
 // r times. Two folds read it, so it must exist (a single fold of a fresh tree is fused).
-// Measures placement of a structure that does not outlive its step (frames, regions later). Today
-// each node is a heap cell (63 a step) and `Leaf` is a static value.
+// Measures placement of a structure that does not outlive its step (frames, regions later). Each
+// node is a cell on the frame of the step (63 a step), and `Leaf` is a static value.
 // Size: tree of depth d, r times; input: d (6), r (20,000)
 use std.io.Console
 

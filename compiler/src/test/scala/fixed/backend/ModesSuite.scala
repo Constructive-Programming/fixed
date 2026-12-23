@@ -12,8 +12,8 @@ abstract class ModesCorpus(share: Int) extends munit.FunSuite, EmitHarness:
     * as `EmitSuite` pins those of the benchmarks. `borrow_excl`: `bumpSecond(build(1))` inlines both readers into `main`
     * and builds of the list only its last cell, the first two being only read ([[ScalarReplace]]). Where the modes
     * differ: by default a walk of a kept list goes to a copy that borrows it ([[Kept]]), and the list it builds is on
-    * the frame of a caller that only reads it ([[Frames]]). That list owes no `drop`: 12 cells of `borrow_loops`, 17 of
-    * `known_steps`, 2 of `fip_moves`, and 78 of `kept_source`, 3 of which `all` would free as it reads them.
+    * the frame of a caller that only reads it ([[Frames]]). That list owes no `drop`: against `--no-frames`, 12 fewer
+    * run in `borrow_loops`, 17 in `known_steps`, 7 in `fip_moves` and 94 in `kept_source`.
     */
   private val traffic = Map(
     "borrow_loops" -> ((8L, 29L), (20L, 53L)),
@@ -22,8 +22,8 @@ abstract class ModesCorpus(share: Int) extends munit.FunSuite, EmitHarness:
     "known_steps" -> ((0L, 15L), (19L, 49L)),
     "fip_moves" -> ((6L, 29L), (11L, 38L)),
     "match_guards" -> ((0L, 40L), (0L, 40L)),
-    "kept_source" -> ((21L, 116L), (129L, 299L)),
-    "kept_loops" -> ((1000009L, 10000015L), (6000015L, 18000021L))
+    "kept_source" -> ((20L, 97L), (128L, 282L)),
+    "kept_loops" -> ((1000009L, 10000008L), (6000015L, 18000014L))
   )
 
   private val programs = Path.of("compiler", "src", "test", "fixed", "modes")

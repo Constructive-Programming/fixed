@@ -104,7 +104,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * need no witness call in either mode. `closures`: per value and function, a `dup` of
     * the function called, which its code drops. `inversions`: the rest `para` hands its step is
     * owned, so the fold over it counts each cell, 5,000 × 4,999 / 2 of the `dup`s. `bintrees`: the
-    * first fold borrows the tree; the second, its last use, owns it and frees each node with both
+    * first fold borrows the tree; the second, its last use, owns it and ends each node with both
     * children moved out (Rule PR6.1.a), so nothing is counted. Since that rule and Rule PR3.2.a,
     * no `dup` or `drop` of a static or frame cell, or of a field moved out of a cell taken apart, is
     * counted. No list is reversed, so building one counts nothing per cell (F6).
@@ -114,11 +114,11 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `drop` fewer per line of input than with `--no-specialise`.
     */
   private val traffic = Map(
-    "generic_sum" -> ((0L, 20009L), (16000001L, 16020810L)),
+    "generic_sum" -> ((0L, 9L), (16000001L, 16020810L)),
     "rbset" -> ((0L, 2697985L), (0L, 2697985L)),
     "bintrees" -> ((0L, 5L), (0L, 5L)),
-    "shared_map" -> ((1L, 4L), (2000001L, 2000004L)),
-    "pairs" -> ((0L, 5003L), (2000000L, 2005003L)),
+    "shared_map" -> ((0L, 3L), (2000001L, 2000004L)),
+    "pairs" -> ((0L, 3L), (2000000L, 2005003L)),
     "closures" -> ((3200000L, 3200035L), (3200016L, 3200051L)),
     "inversions" -> ((12497500L, 12497502L), (12497500L, 12497502L))
   )
@@ -186,17 +186,23 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * [[ScalarReplace]]). A list's derived `unfold` calls the direct copy of its step ([[Steps]]), which builds the
     * layer it returns in the loop's area: one frame cell per element of each list of scalars or immediates kept
     * (`generic_sum` 2 × 10,000, `inversions`, `points` and `pairs` 5,000, `shared_map` 10,000); `closures`' layers
-    * hold heap references and stay on the heap. With `--no-specialise` the layer holds an element of parameter type
-    * and stays on the heap: the baseline loop stores the element, a slot that may be a reference, into the cell it
-    * builds. A tree's `unfold` has no layer: its step is inlined ([[Fusion]]). Every benchmark also places, per line
+    * hold heap references and stay on the heap. The lists themselves, those the maps build and the trees are in the
+    * area of the function that uses them, but `inversions`' list, whose rest `para` hands to its step, and that of
+    * `closures`. With
+    * `--no-specialise` a layer or cell with an element of parameter type stays on the heap: the baseline loop stores the
+    * element, a slot that may be a reference, into the cell it builds. A tree's `unfold` has no layer: its step is
+    * inlined ([[Fusion]]). Every benchmark also places, per line
     * of its input, the `Parsed` that `readSize`'s `parse` returns: a `Parsed of (ParseError, u64)` holds no reference.
     */
   private val placed = Map(
-    "generic_sum" -> (2L * 10000, 0L),
+    "generic_sum" -> (4L * 10000, 0L),
     "inversions" -> (5000L, 0L),
-    "points" -> (5000L, 0L),
-    "pairs" -> (5000L, 0L),
-    "shared_map" -> (10000L, 0L)
+    "points" -> (2L * 5000 + 200L * 5000, 0L),
+    "pairs" -> (2L * 5000 + 200L * 5000, 0L),
+    "shared_map" -> (2L * 10000 + 200L * 10000, 0L),
+    "bintrees" -> ((1L << 20) - 1, (1L << 20) - 1),
+    "scratch_tree" -> (20000L * 63, 20000L * 63),
+    "tree_twice" -> (2L * 1000000, 0L)
   )
 
   corpus(runtime).foreach { name =>
@@ -243,7 +249,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * 2 and 6 on the path to 13, and the subtrees of nodes 1 and 5); 28 strings. Unfused, each step
     * that returns a node also allocates its layer, one per node built; the known step's captures
     * are explicit, so no closure is built. Those layers are frame cells: the step's copy bumps
-    * them in the loop's frame ([[Steps]]).
+    * them in the loop's frame ([[Steps]]). So are the nodes, in the frame of the function that folds the tree
+    * ([[Frames]]).
     */
   test("a tree's unfold that no fold consumes builds no layer cells"):
     val src = java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "lone_unfold.fixed"))
@@ -251,9 +258,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "lone_unfold.expected"))
     val counts = check("lone_unfold", src, expected, in = modes :+ unfused)
     val nodes = 1023L + 3 + 100 + 20 + 18
-    modes.foreach(m => assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (nodes + 28, 0L), m))
-    val frames = counts(unfused)("frame_allocs")
-    assertEquals((counts(unfused)("allocs") + frames, frames), (2 * nodes + 28, nodes))
+    modes.foreach(m => assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (28L, nodes), m))
+    assertEquals((counts(unfused)("allocs"), counts(unfused)("frame_allocs")), (28L, 2 * nodes))
 
   test("a record accumulator of an inlined consumer is rebuilt in place (Rule 7.4.b.1)"):
     val src = header + "data B:\n    B(a: u64, b: u64)\n\nfn upto(n: u64) -> List of u64 =\n" +

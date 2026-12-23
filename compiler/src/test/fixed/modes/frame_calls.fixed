@@ -1,5 +1,5 @@
 // Results of calls built in the caller's frame area (Frames, `Dest`), and what must not be: recursion with temporaries,
-// a cell that a step leaves behind, one of two results, a result that may be the argument or holds it, tail calls
+// a cell that a step leaves behind, one of two results, a result that may be the argument, tail calls
 // between functions with temporaries, through closures too, aborts with part of the result built, and the same functions
 // called through closures. A wrong area prints a wrong number, stops on a poisoned cell in a checked build, or leaks.
 use std.io.Console
@@ -71,7 +71,7 @@ fn viaOrOwn(i: u64, flag: bool) -> u64 with Overflow =
     let h = Holder.Holder(r, make(i))
     sum(h.first) * 10 + sum(h.second) + sum(r)
 
-// A result cell that holds its argument, which may be on the heap.
+// A result cell that holds its argument: every call passes a cell of the area it gives.
 fn wrap(b: Box3) -> Holder with Overflow = Holder.Holder(b, make(b.b))
 
 fn viaWrap(i: u64) -> u64 with Overflow =

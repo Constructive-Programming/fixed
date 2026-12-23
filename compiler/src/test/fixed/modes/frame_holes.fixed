@@ -1,10 +1,14 @@
 // Lists and trees built from their first cell on, each cell with a hole that the next one fills
-// (`spec/memory_management.md` §7.1, "Holes"). Those that only their caller reads may lie on its frame
-// one day (`docs/plans/result-areas.md`): `numbers`, `boxes`, `nodes` (a node's two holes filled in turn),
-// `rebuilt` and `passed` (built two calls down). The others may not, or only in part: `shared` and `leaves` fill
-// their cells with a counted value of their caller, which a frame would never give up; `chosen` returns
-// a cell that its list holds; `wrapped` returns the list in a cell; `turns` drops a list at each step of a loop;
-// `cut` aborts with a hole open. Each list and tree is read twice, so none is fused.
+// (`spec/memory_management.md` §7.1, "Holes"). Those that only their caller reads lie on its frame: `numbers`, `nodes`
+// (a node's two holes filled in turn), `mapped` (a list of cells), `inTurn` and `inBranch` (one list after another,
+// whose room is taken again), `around` and `either` (a list that is read after a branch, or in one of two), `turns` (a
+// list at each step of a loop), `counted` (built behind an argument, without a hole), `cutInside` and `cutTree`
+// (aborted with a hole open, again and again). `wrapped` returns its list in a cell, both in its caller's area. The
+// others are not, or only in part: `boxes`, as the step of an `unfold` hands its element over in a cell that dies at
+// the next step; `shared` and `leaves` fill their cells with a counted value of their caller, which a frame would
+// never give up; `chosen` returns a cell that its list holds; `newest` builds a list at each step of a loop and
+// returns the last; `mixed` builds in front of a list of its caller; `deeper` has a list at each level of a recursion;
+// the list of `cut` is built under a `handle`. Each list and tree is read twice, so none is fused.
 use std.io.Console
 
 data Box3:
@@ -16,6 +20,10 @@ data Tree of A:
 
 data Kept:
     Kept(items: List of Box3, count: u64)
+
+data Way:
+    Short(k: u64)
+    Long(k: u64)
 
 fn weight(b: Box3) -> u64 with Overflow = b.a + 2 * b.b + 3 * b.c
 
@@ -49,12 +57,6 @@ fn rebuilt(n: u64) -> u64 with Overflow =
     let ys = xs.map((b) -> Box3.Box3(b.c, b.b, b.a))
     total(ys) + size(ys) + total(xs)
 
-fn twiceTo(n: u64) -> List of Box3 with Overflow = boxesTo(2 * n)
-
-fn passed(n: u64) -> u64 with Overflow =
-    let xs = twiceTo(n)
-    total(xs) + size(xs)
-
 fn shared(n: u64, b: Box3) -> u64 with Overflow =
     let xs = upto(n)
     let ys = xs.map((_) -> b)
@@ -67,21 +69,28 @@ fn leaves(n: u64, b: Box3) -> u64 with Overflow =
 fn last(xs: List of Box3, b: Box3) -> Box3 = xs.fold(b, (_, x) -> x)
 
 fn chosen(n: u64, b: Box3) -> Box3 with Overflow =
-    let xs = boxesTo(n)
-    if size(xs) > 2:
-        last(xs, b)
+    let xs = upto(n)
+    let ys = xs.map((x) -> Box3.Box3(x, x + 1, x + 2))
+    if size(ys) + xs.fold(0, (s, x) -> s + x) > 5:
+        last(ys, b)
     else:
         b
 
 fn wrapped(n: u64) -> Kept with Overflow =
-    let xs = boxesTo(n)
-    Kept.Kept(xs, size(xs))
+    let xs = upto(n)
+    let ys = xs.map((x) -> Box3.Box3(x, x + 1, x + 2))
+    Kept.Kept(ys, xs.fold(0, (s, _) -> s + 1))
+
+fn unwrapped(n: u64) -> u64 with Overflow =
+    let k = wrapped(n)
+    total(k.items) + size(k.items) + k.count
 
 fn turns(n: u64, s: u64) -> u64 with Overflow + Diverge =
     if n == 0:
         s
     else:
-        turns(n - 1, s + boxes(n))
+        let xs = upto(n)
+        turns(n - 1, s + xs.fold(0, (s, x) -> s + x) + xs.fold(0, (s, _) -> s + 1))
 
 fn check(i: u64, bad: u64) -> u64 with Fail of String =
     if i == bad:
@@ -95,12 +104,113 @@ fn cut(n: u64, bad: u64) -> u64 with Overflow =
         Fail.fail(_) => weight(b)
         return(ys) => total(ys) + size(ys) + weight(b)
 
+fn mapped(n: u64) -> u64 with Overflow =
+    let xs = upto(n)
+    let ys = xs.map((x) -> Box3.Box3(x, 1, n))
+    total(ys) + size(ys) + xs.fold(0, (s, x) -> s + x)
+
+fn twice(xs: List of u64) -> u64 with Overflow = xs.fold(0, (s, x) -> s + x) + xs.fold(0, (s, _) -> s + 1)
+
+fn inTurn(n: u64) -> u64 with Overflow =
+    let a = upto(n)
+    let x = twice(a)
+    let b = upto(x)
+    let c = b.map((i) -> i + 1)
+    let y = if x > 20: twice(c) + twice(b) else: twice(c)
+    let d = upto(y % 50)
+    y + twice(d)
+
+fn inBranch(n: u64) -> u64 with Overflow =
+    let r = if n > 2:
+        let x = twice(upto(n))
+        let y = twice(upto(x))
+        x + y + twice(upto(n + 1))
+    else:
+        0
+    r + 1
+
+fn around(n: u64) -> u64 with Overflow =
+    let xs = upto(n)
+    let r = if n > 2: twice(upto(4)) else: 0
+    r + twice(xs)
+
+fn either(n: u64, way: Way) -> u64 with Overflow =
+    let xs = upto(n)
+    let s = twice(xs)
+    match way:
+        Way.Short(_) => s
+        Way.Long(k) => k + 100 * twice(upto(4)) + twice(xs)
+
+// A counted `Way`, so that both branches of `either` end one.
+fn wayOf(n: u64, long: Way, short: Way) -> Way = if n > 2: long else: short
+
+fn small(n: u64) -> Box3 with Overflow = Box3.Box3(n, n + 1, 1)
+
+fn smalls(n: u64) -> u64 with Overflow =
+    let x = weight(small(n))
+    x + weight(small(x))
+
+fn onto(n: u64, acc: List of u64) -> List of u64 with Overflow + Diverge =
+    if n == 0: acc else: onto(n - 1, List.Cons(n, acc))
+
+fn counted(n: u64) -> u64 with Overflow + Diverge = twice(onto(n, List.Cons(n, List.Nil)))
+
+fn behind(n: u64, acc: List of u64) -> List of u64 with Overflow + Diverge =
+    if n == 0: acc else: behind(n - 1, List.Cons(n, acc))
+
+fn mixed(n: u64, xs: List of u64) -> u64 with Overflow + Diverge = twice(behind(n, xs)) + twice(behind(n + 1, List.Nil)) + twice(xs)
+
+fn deeper(n: u64) -> u64 with Overflow + Diverge =
+    if n == 0:
+        0
+    else:
+        let s = twice(onto(n, List.Cons(n, List.Nil)))
+        s + deeper(n - 1)
+
+fn newest(n: u64, xs: List of u64) -> List of u64 with Overflow + Diverge =
+    if n == 0: xs else: newest(n - 1, upto(n))
+
+fn latest(n: u64) -> u64 with Overflow + Diverge = twice(newest(n, upto(n + 1)))
+
+fn cutAt(n: u64, bad: u64) -> u64 with Overflow + Fail of String =
+    let xs = upto(n)
+    let ys = xs.map((x) -> check(x, bad))
+    twice(ys) + twice(xs)
+
+fn cutInside(n: u64, k: u64, s: u64) -> u64 with Overflow + Diverge =
+    if k == 0:
+        s
+    else:
+        let r = handle cutAt(n, k):
+            Fail.fail(_) => 1
+            return(v) => v
+        cutInside(n, k - 1, s + r)
+
+fn whole(t: Tree of u64) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r) + t.fold(() -> 0, (l, _, r) -> l + 1 + r)
+
+fn cutNodes(n: u64, bad: u64) -> u64 with Overflow + Fail of String =
+    let t = Tree.unfold(0, (i) -> if i >= n: Tree.Tip else: Tree.Bin(2 * i + 1, i, 2 * i + 2))
+    let u = t.map((x) -> check(x, bad))
+    whole(u) + whole(t)
+
+fn cutTree(n: u64, k: u64, s: u64) -> u64 with Overflow + Diverge =
+    if k == 0:
+        s
+    else:
+        let r = handle cutNodes(n, k):
+            Fail.fail(_) => 1
+            return(v) => v
+        cutTree(n, k - 1, s + r)
+
 fn row(xs: List of u64) -> String = xs.fold("", (s, x) -> s.concat(x.show()).concat(" "))
 
 fn main() -> () with Console + Overflow + Diverge =
     let b = Box3.Box3(5, 6, 7)
-    Console.printLine(row([numbers(10), boxes(10), nodes(10), rebuilt(10), passed(5)]))
+    Console.printLine(row([numbers(10), boxes(10), nodes(10), rebuilt(10)]))
     Console.printLine(row([shared(10, b), leaves(10, b), weight(chosen(10, b)), weight(chosen(2, b)), weight(b)]))
-    let k = wrapped(10)
-    Console.printLine(row([total(k.items), k.count, turns(4, 0), cut(10, 20), cut(10, 5), cut(10, 0)]))
-    Console.printLine(row([numbers(0), boxes(0), nodes(0), rebuilt(1), passed(0), shared(1, b), leaves(0, b)]))
+    Console.printLine(row([unwrapped(10), turns(4, 0), cut(10, 20), cut(10, 5), cut(10, 0)]))
+    Console.printLine(row([numbers(0), boxes(0), nodes(0), rebuilt(1), shared(1, b), leaves(0, b)]))
+    Console.printLine(row([mapped(10), inTurn(3), inTurn(6), counted(10), latest(9), cutInside(10, 12, 0), cutTree(10, 12, 0)]))
+    let xs = upto(5)
+    Console.printLine(row([mixed(3, xs), twice(xs), deeper(4), inBranch(3), inBranch(1)]))
+    Console.printLine(row([either(3, wayOf(3, Way.Long(4), Way.Short(3))), either(2, wayOf(2, Way.Long(3), Way.Short(2))), smalls(2), around(3)]))

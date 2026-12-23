@@ -1,6 +1,6 @@
 # Results in the caller's area
 
-**Status: in progress (started 2026-12-22).** The runtime and the Lean model of the memory have two frame areas and the pointer parameter (`2ed959e0`). Part 1 is built: direct calls pass the parameter, and the `#frame` clones are gone. Parts 2 and 3 are built in part (Results).
+**Status: in progress (started 2026-12-22).** The runtime and the Lean model of the memory have two frame areas and the pointer parameter (`2ed959e0`). Part 1 is built: direct calls pass the parameter, and the `#frame` clones are gone. Part 2 is built: lists and trees built from their first cell on lie on the frame of a caller that only reads them. Part 3 is built in part (Results).
 
 Read first: `spec/memory_management.md` Rules MM3.1, MM4.1, MM4.2, MM6.2, MM7.1 and MM7.3; `docs/decisions/P6-resolution-round-2026-11-20.md`, "2026-12-22: results and temporaries on two stacks"; `formal/README.md`.
 
@@ -14,7 +14,7 @@ In a throwaway build, results built in the caller's frame, holes and fresh copie
 2. **The parameter** is the last one, a pointer to the area to build in, null for the heap. A caller passes null, its own area (`fx_frame_own` of its destination; `@fx_frame_a` when it has no parameter) or its own destination. A call of a function to itself in tail position never gives the function's own area, which ends before the next step begins.
 3. **A destination cell may be a heap cell**, so the callee counts it as today. On a frame, the immortal marker makes `dup` and `drop` do nothing. `Rc` skips a variable only if it surely holds a cell of the function's own area.
 4. **What a destination cell may hold:** static cells, cells of the same destination, and results of calls given the same destination for which rule 5 holds. A counted heap value in a frame cell would leak, since a reset drops nothing. A heap cell never holds a destination cell.
-5. **What a caller may treat as a frame value:** the result of a call given an area, only if *every* value the callee can return is a static cell or a cell of that destination. A returned argument counts as such a cell where every call passes a cell of the destination it gives: the loop that builds a list returns its first cell. Any other result is counted.
+5. **What a caller may treat as a frame value:** the result of a call given an area, only if *every* value the callee can return is a static cell or a cell of that destination. A returned argument counts as such a cell where every call passes a cell of the destination it gives: the loop that builds a list returns its first cell. In what a `fip fn` reaches nothing is assumed of an argument, as a caller elsewhere would change its verdict. Any other result is counted.
 6. **Calls through closures, tables and `handle`** pass no destination: those build on the heap. Closures, tables and runtime functions that take over their arguments are given no cell that may be on a frame, and `fx_reuse_excl` none that may be a destination cell.
 7. The option `--no-frames` still puts every cell on the heap.
 
@@ -65,7 +65,7 @@ Built as planned, with no `#frame` clones left. What a function takes, and what 
 
 ### Part 2, the checker and the analysis (2026-12-23)
 
-Built: the checker's rules for frame cells with holes and for destinations, the format that states them (`formal/README.md`, "Counted code"), and the lifetime of a value filled into a hole (`spec/memory_management.md` Rule MM5.3). Not built: `Frames` following holes. No cell is placed elsewhere: the counted code of the 189 programs of `modes`, `examples` and `bench`, each in four builds, is the same before and after the change of the analysis. The 19 programs of `bench/runtime` are byte for byte the same.
+Built: the checker's rules for frame cells with holes and for destinations, the format that states them (`formal/README.md`, "Counted code"), and the lifetime of a value filled into a hole (`spec/memory_management.md` Rule MM5.3). `Frames` did not follow holes yet, so no cell was placed elsewhere: the counted code of the 189 programs of `modes`, `examples` and `bench`, each in four builds, is the same before and after the change of the analysis. The 19 programs of `bench/runtime` are byte for byte the same.
 
 - Before part 1, the export wrote a `#frame` clone as a function with a destination, called with the caller's own frame. The checker reports nothing on 3,532 builds with 75,636 functions: the corpora and every program the backend suites compile.
 - Random programs, seeds 1 to 5: 75,000 with right counts, of which the checker rejects none, and 675,000 suspect ones, of which it accepts none that a run stops. Of the 323,990 accepted ones that ran to an end, 204,272 give a call an area, 24,060 their caller's destination, and 124,128 have a frame cell with a hole.
@@ -73,6 +73,41 @@ Built: the checker's rules for frame cells with holes and for destinations, the 
 - The checker is tested against the interpreter, not proved. Reviewers' programs found eight faults in it that the random programs of the time had missed. Since then three of each nine suspect programs are right examples with faults put in, which found two more.
 
 What the checker showed about the contract is in rules 2 and 4 to 6 above.
+
+### Part 2, last step: lists and trees in the caller's area (2026-12-23)
+
+`Frames` follows holes and fills. The rules are in Rule MM7.1, "As built", the reasons in the decision record, "Lists and trees follow".
+
+**Against part 1** (`082f14d3`; instructions and cells are exact, times the best of 12). The other 12 programs of `bench/runtime` run the same instructions within 0.5 % and the same time within 2 %.
+
+| Program | Instructions | Time | Heap cells |
+|---|---:|---:|---:|
+| `points` | −21 % | −37 % | 1,005,003 → 3 |
+| `pairs` | −18 % | −31 % | 1,005,003 → 3 |
+| `shared_map` | −18 % | −21 % | 2,010,003 → 3 |
+| `scratch_tree` | −5 % | −10 % | 1,260,003 → 3 |
+| `bintrees` | −18 % | −5 % | 1,048,580 → 5 |
+| `generic_sum` | −2 % | −1 % | 20,009 → 9 |
+| `tree_twice` | −23 % | +5 % | 2,000,005 → 5 |
+
+- `tree_twice` is the one program that gets slower. A fold that uses up a tree of 1,000,000 nodes reads the count word of both children at each node, to find that a frame cell has nothing to count, before it gets to them.
+- `inversions` does not change: its list goes to `para`, which stores the rest of the list, so it stays on the heap.
+- Peak memory of these programs is the same within 2 %.
+
+**Memory.** Peaks against the same program built with `--no-frames`:
+
+| Program | On frames | On the heap | Time |
+|---|---:|---:|---:|
+| ten lists of 1,000,000 elements, built and folded in turn | 33 MB | 33 MB | −30 % |
+| a loop that does so with ten short lists at each step | 2.1 MB | 2.0 MB | −46 % |
+| ten lists, each mapped from the one before | 346 MB | 64 MB | +5 % |
+| 900 steps, each aborts in a list of 10,000 | 2.4 MB | 2.3 MB | −65 % |
+
+The third row is the price of areas: cells whose lives overlap are freed together. The text of the function bounds the factor.
+
+**The checker of counted code** reports nothing on 800 builds, 27,192 functions. 739 cells are built in a destination, 206 of them with a hole (none at part 1); 948 calls are given the caller's own area and 484 its destination.
+
+**Among what stays on the heap:** a list whose rest `para` hands to its step; what is built by reuse, or under a `handle`; a list that a function reached by a `fip fn` builds from its first cell on; a list whose elements are cells that the step of an `unfold` builds; what a loop with six parameters or more builds; what a loop that takes a closure builds, without specialisation; a list built and used up in a function before it calls itself.
 
 ### Part 3, first step: a source its caller keeps (built, on the heap)
 

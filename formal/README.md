@@ -117,7 +117,8 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   a hole takes what a field may hold, a static cell or a cell of the same frame or an
   outer one, so a reset owes nothing, with holes still open too. `reaches_ok`: such a
   fill ties no cycle where the value does not reach the cell, which `legal` asks for
-  because a frame cell has no count to show it. The compiler makes no such cell yet.
+  because a frame cell has no count to show it. The compiler builds lists and trees
+  from such cells (`Frames.scala`).
 - `Stacks.lean`: where frame cells lie when a function builds its results in a scope of
   a caller (its destinations, Rule MM7.1). Its own cells go on a stack that none of its
   destinations uses. `pop_is_reset`: moving that one stack back to its mark frees the

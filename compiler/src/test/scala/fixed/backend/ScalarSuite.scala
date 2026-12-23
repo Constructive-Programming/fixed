@@ -77,4 +77,4 @@ class ScalarSuite extends munit.FunSuite, EmitHarness:
     val exe = Backend.ship(ir, dir.resolve("holes"), checks = true, stats = true).fold(d => fail(d.message), identity)
     val (code, _, err) = Native.run(exe, "")
     assertEquals(code, 0, err)
-    assertEquals(Native.counters(err).get("allocs"), Some(1L), err)
+    assertEquals(Native.counters(err).get("frame_allocs"), Some(1L), err)

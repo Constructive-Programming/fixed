@@ -43,8 +43,8 @@ enum ParamEscape:
 /** Whether a `fold` / `unfold` call may fork (Rule Q5.13.a, d), and why not if it may not. */
 final case class ForkFact(call: String, loop: String, tree: Boolean, admissible: Boolean, reason: String, span: Span)
 
-/** @param framed per function, the counted variables that are `Frame` of it: neither returned nor
-  *   long-lived (Rule MM5.2), allocations and call results alike.
+/** @param framed per function, the counted variables that are `Frame` of it: neither returned, nor filled
+  *   into a caller's hole, nor long-lived (Rule MM5.2), allocations and call results alike.
   */
 final class MemoryTable(
     val allocations: Map[String, List[Allocation]],
@@ -59,7 +59,7 @@ final class MemoryTable(
   * '''Soundness for frames.''' `Frame(f)` promises that no reference to the value, or to a part
   * of it, is live once the activation of `f` that built it ends: when `f` returns, or jumps to its
   * own start by a self call in tail position (Rule MM5.1). The code may end the scope earlier, where nothing
-  * that follows uses it: [[Frames.closing]]. The escapes below
+  * that follows uses it: [[Frames.scope]]. The escapes below
   * over-approximate every flow that could keep one, so a part escaping makes the whole escape.
   * `Frame` says nothing about ownership: a frame value may still be counted, reused or stored by
   * code that does not know its class, which [[Frames]] rules out where it places one.

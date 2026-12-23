@@ -327,7 +327,9 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
           assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (allocs(m), layers(m)), s"$m: $f")
         )
 
-        /** The same function as an `unfold`'s step, which fuses or not alike, at the same cost. */
+        /** The same function as an `unfold`'s step, which fuses or not alike, at the same cost; but the list is on the
+          * frame by default ([[Frames]]), where the cells of the `map` above are reused in place, on the heap.
+          */
         val step = f.replace("x", "i")
         val stepped = header + "fn count(n: u64) -> u64 with Overflow =\n    List.unfold(0, (i) -> " +
           s"if i >= n: List.Nil else: List.Cons($step, i + 1)).fold(0, (a, x) -> a + x)\n\n" +
@@ -336,7 +338,7 @@ class ArithmeticRunSuite extends munit.FunSuite, EmitHarness:
         modes.foreach(m =>
           assertEquals(
             (stepCounts(m)("allocs"), stepCounts(m)("frame_allocs")),
-            (allocs(m), layers(m)),
+            if f == "x * 3" && m == Mode.Default then (1L, 2 * n) else (allocs(m), layers(m)),
             s"$m: step $step"
           )
         )

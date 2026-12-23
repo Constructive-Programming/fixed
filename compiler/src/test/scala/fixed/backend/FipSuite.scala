@@ -352,6 +352,15 @@ class FipSuite extends munit.FunSuite:
     val alone = built(Native.listData + sz + g, "g(L.C(2, L.E)).show()")._2
     assert(!alone.contains("#b["), "a copy equal to its original is merged into it")
 
+    /** `other` gives `wrap` a cell of the heap, which `w` never does. */
+    val wrap = "data W:\n    W(p: P, q: P)\n\nfn wrap(p: P) -> W = W.W(p, P.P(1, 2))\n\n" +
+      "fip fn w(n: u64) -> u64 with Overflow = wrap(P.P(n, 1)).p.a\n\n"
+    val other = "data Ps:\n    PN\n    PC(p: P, t: Ps)\n\nfn other(ps: Ps) -> u64 with Overflow =\n    match ps:\n" +
+      "        Ps.PN => 0\n        Ps.PC(p, t) => wrap(p).p.a + other(t)\n\n"
+    val verdict = built(list + wrap, "w(3).show()")._1.map(_._2)
+    assert(verdict.exists(_.contains("builds the constructor `W.W` on the heap for it")), verdict)
+    assertEquals(built(list + wrap + other, "(w(3) + other(Ps.PC(P.P(2, 3), Ps.PN))).show()")._1.map(_._2), verdict)
+
   /** No function a `fip fn` reaches calls a copy for a kept source ([[Kept]]), so a refusal names no copy and gives the
     * reason the source shows; elsewhere the memory report lists the copy, and what it borrows as read.
     */

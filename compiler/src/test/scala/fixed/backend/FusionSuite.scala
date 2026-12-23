@@ -41,13 +41,13 @@ class FusionSuite extends munit.FunSuite, EmitHarness:
 
     /** Each list that must exist: 1,000 `Cons` layers its step returns, 1,000 cells and `upto`'s
       * closure, 2,001; the fused third costs nothing; 3 strings. Unfused, the third is built too.
-      * By default the layers are frame cells ([[Steps]]): 1,000 a list.
+      * By default the layers ([[Steps]]) and the lists ([[Frames]]) are frame cells.
       */
     val counts = check("fusion_counts", src, "500500\n1000\n499500\n", in = modes :+ unfused)
     val cells = (m: Mode) => (counts(m)("allocs") + counts(m)("frame_allocs"), counts(m)("frame_allocs"))
-    assertEquals(cells(Mode.Default), (2 * 2000L + 3, 2 * 1000L))
+    assertEquals(cells(Mode.Default), (2 * 2000L + 3, 2 * 2000L))
     assertEquals(cells(Mode.NoSpecialise), (2 * 2000L + 3, 0L))
-    assertEquals(cells(unfused), (3 * 2000L + 3, 3 * 1000L))
+    assertEquals(cells(unfused), (3 * 2000L + 3, 3 * 2000L))
     modes.foreach { m =>
       val loops = Native.definitions(ir("fusion_counts", src, m)).collect {
         case (n, (_, f)) if n.startsWith("@\"fx_u_fused.") => f

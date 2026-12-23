@@ -22,7 +22,8 @@ object Lending:
     def prepare(lending: Set[String], routed: Set[(String, String)]): Prepared =
       val built = Regions(x, lending, routed)
       val y = x.copy(fips = built.fips)
-      val placed = if frames then Frames(built.fns, built.memory, exported) else Frames.none(built.fns)
+      val placed =
+        if frames then Frames(built.fns, built.memory, exported, built.fips.keySet) else Frames.none(built.fns)
       Prepared(y, built, placed, rc(y, built.borrowed, placed))
 
     @annotation.tailrec
