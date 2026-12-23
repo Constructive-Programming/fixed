@@ -1,0 +1,171 @@
+// Copies of a value its caller keeps (spec/memory_management.md Rule PR8.2.a): the walk that would reuse the cells of
+// its argument goes to a copy that borrows it (`F#kept`). Each case would free or change a cell the caller still reads
+// if the copy borrowed wrongly: `main` prints every source after its walks. ModesCorpus pins the counts.
+use std.io.Console
+
+data L:
+    E
+    C(h: u64, t: L)
+
+data R:
+    RE
+    RC(h: L, t: R)
+
+data T:
+    Lf
+    Nd(l: T, v: u64, r: T)
+
+data Box:
+    Box(items: L, n: u64)
+
+data Wide:
+    Wide(items: L, a: u64, b: u64)
+
+fn upto(n: u64) -> L = L.unfold(n, (i) -> if i == 0: L.E else: L.C(i, i - 1))
+
+fn inc(xs: L, by: u64) -> L with Overflow =
+    match xs:
+        L.C(h, t) => L.C(h + by, inc(t, by))
+        L.E => L.E
+
+fn sum(xs: L) -> u64 with Overflow =
+    match xs:
+        L.C(h, t) => h + sum(t)
+        L.E => 0
+
+// Reads every cell of a list whose sum is too large.
+fn digits(xs: L) -> u64 with Overflow =
+    match xs:
+        L.C(h, t) => h % 10 + digits(t)
+        L.E => 0
+
+// Walks `xs` and rebuilds `ys` in place where it can: the two may be one list, or `ys` a part of `xs`.
+fn weave(xs: L, ys: L) -> L with Overflow =
+    match xs:
+        L.E => ys
+        L.C(x, t) =>
+            match ys:
+                L.E => L.E
+                L.C(y, u) => L.C(x * 10 + y, weave(t, u))
+
+// Only reads `by`, which one call keeps with `xs` and another gives away: that borrows it for both, and for `sum`.
+fn more(xs: L, by: Wide) -> L with Overflow =
+    match xs:
+        L.C(h, t) => L.C(h + sum(by.items), more(t, by))
+        L.E => L.E
+
+fn tail(xs: L) -> L =
+    match xs:
+        L.C(_, t) => t
+        L.E => L.E
+
+// Each row is taken apart and rebuilt: a row of a kept list is kept.
+fn rows(rs: R) -> R with Overflow =
+    match rs:
+        R.RC(h, t) => R.RC(inc(h, 1), rows(t))
+        R.RE => R.RE
+
+// The result shares every row but the empty ones with the source, and outlives it.
+fn full(rs: R) -> R =
+    match rs:
+        R.RC(h, t) =>
+            match h:
+                L.E => full(t)
+                L.C(_, _) => R.RC(h, full(t))
+        R.RE => R.RE
+
+fn all(rs: R) -> u64 with Overflow =
+    match rs:
+        R.RC(h, t) => sum(h) + all(t)
+        R.RE => 0
+
+fn grid() -> R = R.RC(upto(3), R.RC(L.E, R.RC(upto(4), R.RE)))
+
+fn insert(t: T, k: u64) -> T =
+    match t:
+        T.Lf => T.Nd(T.Lf, k, T.Lf)
+        T.Nd(l, v, r) => if k < v: T.Nd(insert(l, k), v, r) else: T.Nd(l, v, insert(r, k))
+
+fn weigh(t: T) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)
+
+// A row moves into a `fip fn`, which takes no duplicate (Rule MM18.3): this walk has no copy.
+fip fn same(h: L) -> L = h
+
+fn each(rs: R) -> R =
+    match rs:
+        R.RC(h, t) => R.RC(same(h), each(t))
+        R.RE => R.RE
+
+// The part of a value read again after the walk.
+fn boxed(b: Box) -> u64 with Overflow =
+    let bigger = sum(inc(b.items, 1))
+    bigger + b.n + sum(b.items)
+
+// `xs` is captured by the function mapped over it.
+fn selfish(xs: L) -> u64 with Overflow =
+    let add = (y: u64) -> y + sum(xs)
+    sum(apply(xs, add))
+
+fn apply(xs: L, f: u64 -> u64) -> L =
+    match xs:
+        L.C(h, t) => L.C(f(h), apply(t, f))
+        L.E => L.E
+
+// The walk aborts after two cells, with `xs` kept by the caller.
+fn guarded(xs: L, by: u64) -> u64 =
+    handle sum(inc(xs, by)):
+        Overflow.overflow() => 7
+        return(v) => v
+
+// The same through the prelude's `map`, whose copy builds from its first cell on, a hole in the last.
+fn scaled(xs: List of u64, k: u64) -> u64 =
+    handle twice(xs.map((x) -> x * k)):
+        Overflow.overflow() => 7
+        return(v) => v
+
+fn twice(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x) + xs.fold(1, (a, x) -> a * x)
+
+// One caller keeps its list, the others do not: those still free it as `len` reads it, with no `drop` for each cell.
+fn len(xs: L) -> u64 with Overflow =
+    match xs:
+        L.C(_, t) => 1 + len(t)
+        L.E => 0
+
+fn both(xs: L) -> u64 with Overflow = sum(inc(xs, 1)) + len(xs)
+
+fn outlive() -> R with Overflow =
+    let rs = grid()
+    let kept = full(rs)
+    if all(rs) == 16: kept else: R.RE
+
+fn main() -> () with Console + Overflow =
+    let xs = upto(3)
+    let big = L.C(1, L.C(2, L.C(18446744073709551615, L.C(3, L.E))))
+    Console.printLine(sum(inc(xs, 1)).show())
+    Console.printLine(sum(weave(xs, xs)).show())
+    Console.printLine(sum(weave(xs, tail(xs))).show())
+    Console.printLine(sum(weave(tail(xs), xs)).show())
+    Console.printLine(selfish(xs).show())
+    Console.printLine(guarded(big, 1).show())
+    Console.printLine(guarded(xs, 1).show())
+    Console.printLine(guarded(L.C(1, big), 1).show())
+    Console.printLine(boxed(Box.Box(xs, 5)).show())
+    let by = Wide.Wide(upto(5), 5, 6)
+    Console.printLine((sum(more(xs, by)) + sum(more(upto(30), Wide.Wide(upto(9), 9, 9)))).show())
+    Console.printLine((sum(xs) + sum(by.items) + by.a).show())
+    Console.printLine(digits(big).show())
+    Console.printLine((both(upto(20)) + both(upto(30)) + both(xs)).show())
+    let ns = List.Cons(1, List.Cons(2, List.Cons(9223372036854775808, List.Cons(3, List.Nil))))
+    Console.printLine(scaled(ns, 2).show())
+    Console.printLine(scaled(ns, 0).show())
+    Console.printLine(ns.fold(0, (a, x) -> a + x % 10).show())
+    let rs = grid()
+    Console.printLine(all(rows(rs)).show())
+    Console.printLine(all(each(rs)).show())
+    Console.printLine(all(rs).show())
+    Console.printLine(all(outlive()).show())
+    let t = insert(insert(insert(T.Lf, 5), 2), 8)
+    let u = insert(t, 3)
+    Console.printLine((weigh(t) * 100 + weigh(u)).show())
+    // On its last use a list is changed in place: 3 cells, reused.
+    Console.printLine(sum(inc(xs, 2)).show())

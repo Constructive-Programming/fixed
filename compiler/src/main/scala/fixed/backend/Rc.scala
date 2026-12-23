@@ -5,7 +5,8 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
 
 /** Reference-count insertion (`spec/memory_management.md` §10). A function owns its counted
   * parameters (references and slots, [[CType.counted]]), except the borrowed ones (`read` demand,
-  * Rule PR8.2), and every counted `Let` result; a slot's `Dup` and `Drop` go through its witness.
+  * Rule PR8.2, or a source its callers keep, Rule PR8.2.a), and every counted `Let` result; a slot's
+  * `Dup` and `Drop` go through its witness.
   * A consuming use of a variable that is still live afterwards is preceded by a `Dup`, and so is
   * any consuming use of a borrowed parameter, which this function does not own; an owned variable
   * that is dead is dropped at the earliest point. A `Field` read (and the accessor

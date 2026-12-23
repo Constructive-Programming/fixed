@@ -54,9 +54,9 @@ final case class Analysed(
   * function (Rule CM5.3). Every mode builds baseline versions (Rule CM3.1) and the mandatory
   * versions: `fip` bodies, which have no shared entry, and the clones a `fip` body needs. The
   * default mode adds clones chosen by score within the reference budget; `--no-specialise` has
-  * budget 0, so it adds none; `--budget <n>` sets the budget for measurement;
+  * budget 0, so it adds none, nor a copy of [[Kept]]; `--budget <n>` sets the budget for measurement;
   * `--no-ownership-clones` keeps the clones of the type axis and chooses none of the ownership
-  * axis, so that the two can be compared; `--no-frames` keeps every cell on the heap ([[Frames]]);
+  * axis nor a copy of [[Kept]], so that the two can be compared; `--no-frames` keeps every cell on the heap ([[Frames]]);
   * `--no-fusion` builds the structure between an `unfold` and its `fold` ([[Fusion]]), against the
   * rule, to measure what fusion removes; with `scalar` off (`--no-scalar`, for measurement, and tests of the passes it would bypass)
   * every cell that is only read is still built ([[ScalarReplace]]). With `internal` off (the
@@ -252,8 +252,8 @@ object Backend:
       val versionRoots = (lowered ++ lower.diagnosticRoots).distinct
       val versions =
         Versions(demands, table, fns, lower.fips.contains, budget, typeClones, s.spent, known, ownership, versionRoots)
-      val all = versions.run()
-      val present = all.map(f => Steps.origin(f.name)).toSet
+      val versioned = versions.run()
+      val present = versioned.map(f => Steps.origin(f.name)).toSet
       val cloneNamed = typeClones.toList.groupMap(_._2)(_._1)
       val typeAxis = s.candidates.map((f, cs) =>
         f -> cs.map(c =>
@@ -263,6 +263,8 @@ object Backend:
       )
       val candidates = Core.merge(typeAxis, versions.candidates)(_ ++ _).view.mapValues(_.sortBy(_.key)).toMap
       val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
+      val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
+      val all = if ownership && budget > 0 then Kept(versioned, fip, table) else versioned
       val memory = Memory(all, table, spans).run()
       val id = (name: String) => unit.symbols.prelude(name).toInt.toLong
       val arithmetic = Option.when(lower.arithHandled.nonEmpty && handles(all))((id("Overflow"), id("DivideByZero")))

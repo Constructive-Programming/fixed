@@ -56,12 +56,7 @@ object Regions:
 
   /** `f` with its calls at `routed` going to the borrowing copy of their callee. */
   private def route(f: Fn, routed: Set[(String, String)], to: String => String): Fn =
-    if !routed.exists(_._1 == f.name) then f
-    else
-      f.copy(body = Core.mapLets(f.body) {
-        case (x, Rhs.Call(g, as, false)) if routed((f.name, x.name)) => Rhs.Call(to(g), as, runtime = false)
-        case (_, other)                                              => other
-      })
+    f.copy(body = retargetAt(f.body, (x, g) => if routed((f.name, x)) then to(g) else g))
 
   /** The suffix of a `fip fn`'s borrowing copy, `F#lend`. */
   val lend = "#lend"
@@ -74,23 +69,29 @@ object Regions:
   def lenders(a: Analysed): Set[String] =
     val indirect = Core.indirectEntries(a.fns)
     a.fns.filter(f => a.fips.contains(f.name) && !indirect(f.name) && !a.nested.contains(Steps.origin(f.name)))
-      .filter(f => Consume.read(a, f).nonEmpty).map(_.name).toSet
+      .filter(f => Consume.read(a.demands, f).nonEmpty).map(_.name).toSet
 
   /** The functions reachable from `from` by direct calls through functions `through` admits. */
   private def reach(from: Set[String], byName: Map[String, Fn], through: String => Boolean): Set[String] =
     Core.fix(from)(s => s ++ s.flatMap(byName.get).flatMap(g => direct(g.body)).filter(through))
 
-  /** The functions `e` calls directly, a `handle` subject included. */
-  private[backend] def direct(e: Expr): List[String] =
+  /** The direct calls of `e`, a `handle` subject included: the call's variable, the callee and the arguments. */
+  private[backend] def calls(e: Expr): List[(String, String, List[Atom])] =
     Core.lets(e).collect {
-      case (_, Rhs.Call(g, _, false)) => g
-      case (_, Rhs.Catch(g, _))       => g
+      case (x, Rhs.Call(g, as, false)) => (x.name, g, as)
+      case (x, Rhs.Catch(g, as))       => (x.name, g, as)
     }
 
-  private[backend] def retarget(e: Expr, to: String => String): Expr =
+  /** The functions `e` calls directly. */
+  private[backend] def direct(e: Expr): List[String] = calls(e).map(_._2)
+
+  private[backend] def retarget(e: Expr, to: String => String): Expr = retargetAt(e, (_, g) => to(g))
+
+  /** `e` with each direct call going to `to` of its variable and its callee. */
+  private[backend] def retargetAt(e: Expr, to: (String, String) => String): Expr =
     Core.mapLets(e) {
-      case (_, Rhs.Call(g, as, false)) => Rhs.Call(to(g), as, runtime = false)
-      case (_, Rhs.Catch(g, as))       => Rhs.Catch(to(g), as)
+      case (x, Rhs.Catch(g, as))       => Rhs.Catch(to(x.name, g), as)
+      case (x, Rhs.Call(g, as, false)) => Rhs.Call(to(x.name, g), as, runtime = false)
       case (_, other)                  => other
     }
 

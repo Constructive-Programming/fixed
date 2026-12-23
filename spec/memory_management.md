@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.39
+**Status:** Draft v0.5.40
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-22
+
+**Changes from v0.5.39.** New Rule PR8.2.a: a function that walks a value and rebuilds it has a copy `F#kept[<parameters>]` that borrows the value, for the calls whose caller keeps it; such a walk counts and tests none of the cells it walks. §19: the memory report lists these copies. No program changes its meaning.
 
 **Changes from v0.5.38.** Rules MM5.3 and MM20.1: a value filled into a hole of a parameter has the escape `filled(p)` and the class `Dest(p)`; it was long-lived. A value filled into a hole of a cell of the function escapes where that cell does. The memory report shows both. No cell is placed elsewhere.
 
@@ -719,7 +721,7 @@ State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, ite
 
 ### 13.1 Borrow analysis (Rule PR8.1)
 
-A function parameter `p` is **borrowed** iff its demand is `read` (`spec/quantities.md` Rule Q4.1): the body never stores `p` in a constructed value, never returns `p` (or a value containing `p`), and never passes `p` to an `own` or `exclusive` parameter. The analysis is a fixed point over the call graph, the same fixed point that infers every demand.
+A function parameter `p` is **borrowed** iff its demand is `read` (`spec/quantities.md` Rule Q4.1): the body never stores `p` in a constructed value, never returns `p` (or a value containing `p`), and never passes `p` to an `own` or `exclusive` parameter. A copy for a source its callers keep borrows it whatever its demand (Rule PR8.2.a). The analysis is a fixed point over the call graph, the same fixed point that infers every demand.
 
 Lean's heuristic also applies: a parameter that is the subject of a reuse token is owned, because borrowing it would block the reuse.
 
@@ -730,6 +732,20 @@ A `read` parameter of a function called directly (not `main`, a closure's code, 
 - At the call site: no `dup`.
 - In the callee: no `drop` at exit.
 - The calling convention is the same for every class (Rule MM7.2).
+
+**Rule PR8.2.a (A source its caller keeps).** A function that walks a value and builds its result in the cells it takes apart (`map`, the insertion into a tree) owns the value, because of the reuse (Rule PR8.1). Where the caller keeps the value, no cell can be reused: each one would be tested for nothing, released, and its children duplicated. Such a call goes to a copy of the function, `F#kept[<parameters>]`, that borrows the parameters named, whatever their demand:
+
+- the copy walks the value with no `dup`, no `drop` and no reuse test, and builds each cell anew. A part of the value that it stores in its result, or gives to a function or a closure that owns it, is duplicated, one `dup` for each reference;
+- the caller keeps the argument if it uses it after the call, if it is such a copy and borrows it, or if it read it out of a value for which one of these holds. An argument that is erased (demand `0`) is no use, and neither is the `Reuse` of a cell: a part moved out of a cell that is reused later is not kept;
+- a call on the argument's last use goes to `F` itself, which reuses the cells in place;
+- a parameter has such a copy only where it is walked by a recursion (a call on the last use of a part of the value leads back to the same parameter), or where it, or a part of it, is passed on, on its last use, to such a parameter. Elsewhere the copy would save a fixed number of tests a call. A parameter that `F` only reads (Rule PR8.2) has one only for the calls of another copy;
+- a copy also borrows what `F` borrows by Rule PR8.2, which is decided from the calls of `F` and of its copies together;
+- a copy does not change what other functions borrow: where it passes on a value it borrows to a function without a copy that owns it, it duplicates it, as `F` did;
+- a call of a copy to itself in tail position stays in the copy, a jump (Rule PR7.3.a). A parameter that such a call gives an owned value is not borrowed;
+- a copy borrows at most two parameters, the first two of `F` that can have one, so each version of a function has at most three copies;
+- no function that a `fip fn` reaches has a copy or calls one, and no function that calls a `fip fn` has one: a value it moves into the `fip fn` would be a duplicate in the copy (Rule MM18.3). So where a `fip fn` reaches `F` itself, and not an exclusive clone of it, no caller of `F` has the copy.
+
+Clones built for other reasons (`spec/compilation_model.md` §5) have copies as any function has. Which build modes make them: `spec/compilation_model.md` Rules CM5.5 and CM5.7. Not built: a copy for a value that is dead after the call but known to be shared; and the call of an ordinary function that borrows a value by Rule PR8.2 and passes on a part of it on the part's last use, which duplicates the part, as before.
 
 ### 13.3 Borrows and regions (Rule MM13.3)
 
@@ -969,7 +985,7 @@ An RC operation at a concrete type names the value, and the operation and why: `
 - evacuation sites, drop lists, counted regions and their roots;
 - per function: the signature facts of §20.2 and the verified `fip` level;
 - per function: the size of its baseline version, every clone built with its key, score and charge, and every candidate not built with the reason (`spec/compilation_model.md` Rule CM5.8);
-- per function: its **copies** (`copies`), each a version of it the build made for `fip` code, with the parameters it borrows and the `fip fn`s whose regions run it: a region copy `h#b[<borrowed>]` (Rule MM18.1.b) and the borrowing copy `F#lend` of a `fip fn` (Rule MM18.3); they are not clones, take no budget and have no candidates;
+- per function: its **copies** (`copies`), each a version of it with other borrowed parameters, with those parameters and the `fip fn`s whose regions run it: a region copy `h#b[<borrowed>]` (Rule MM18.1.b), the borrowing copy `F#lend` of a `fip fn` (Rule MM18.3) and the copy `F#kept[<parameters>]` for a value its callers keep (Rule PR8.2.a), which no region runs and which is also listed as a function, the parameters it borrows with demand `read`; they are not clones, take no budget and have no candidates;
 - per function: the inferred `steps`, `constructs` and `releases`, and the status of each cost prop (`spec/cost.md` Rule CT6.4);
 - per data type lowered: its layout (`imm1` to `imm8`, `cell`, or `witness` where its arguments' witnesses decide it) and why (`spec/compilation_model.md` Rule CM3.5); a built-in `Array of A` is a `cell`, with its header (16 bytes), `len` at 16, and its elements packed from offset 24 at the width of the element type;
 - per `fold` / `unfold`: whether it is a fork site and, when it is not, the reason (`spec/quantities.md` Rule Q5.13.d);
@@ -1083,7 +1099,7 @@ fn map(list: List of A, f: A -> B) -> List of B =
 
 The code above computes what the auto-derived `map` of `List` computes (`spec/type_system.md` §7.4), written out by hand to show the cells; a user writes `list.map(f)`. It compiles as structural recursion (`spec/type_system.md` Rule 7.4.h), and takes a native frame per cell, since its recursive call is not in tail position; the derived `map` runs in a loop (Rule 7.4.b.3).
 
-`map` demands `exclusive` on the list cells and `own` on the elements. For a `Heap` list the call goes to the baseline version whether or not the caller owns the list exclusively: each `Cons` cell is reused after the run-time `rc == 1` test, which succeeds for an exclusively owned list (Rule PR6.3.a). For an exclusively owned `Frame` or `Region` list, which has no count to test, the caller requests the exclusive version; where the clone budget built it (`spec/compilation_model.md` Rule CM5.3), each cell is reused unconditionally, provided the new fields satisfy Rule MM11.4. Otherwise, and for a shared `Frame` list, the result is built in the destination and the old cells die with their region.
+`map` demands `exclusive` on the list cells and `own` on the elements. For a `Heap` list that the caller keeps, the call goes to the copy that borrows it (Rule PR8.2.a). For any other `Heap` list it goes to the baseline version, whether or not the caller owns the list exclusively: each `Cons` cell is reused after the run-time `rc == 1` test, which succeeds for an exclusively owned list (Rule PR6.3.a). For an exclusively owned `Frame` or `Region` list, which has no count to test, the caller requests the exclusive version; where the clone budget built it (`spec/compilation_model.md` Rule CM5.3), each cell is reused unconditionally, provided the new fields satisfy Rule MM11.4. Otherwise, and for a shared `Frame` list, the result is built in the destination and the old cells die with their region.
 
 ### 22.3 Fold with per-step temporaries
 

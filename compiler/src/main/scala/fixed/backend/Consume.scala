@@ -12,7 +12,8 @@ package fixed.backend
   * only through its table, so it is as indirect as a closure's code. A `fip fn` never borrows: a caller that
   * keeps the value duplicates it before the call (Rule MM18.3, one body). A loop (a function calling
   * itself in tail position) borrows a parameter only where it passes a borrowed value back to it
-  * ([[inLoop]]): a traversal of a list its caller keeps then counts nothing per step.
+  * ([[inLoop]]): a traversal of a list its caller keeps then counts nothing per step. A copy for a source its callers
+  * keep borrows it whatever its demand ([[Kept]], Rule PR8.2.a).
   */
 object Consume:
 
@@ -20,25 +21,23 @@ object Consume:
   def apply(a: Analysed): (List[Fn], Map[String, Set[Int]]) =
     val indirect = Core.indirectEntries(a.fns) + "main"
     val needs = (f: Fn) => if indirect(f.name) then Nil else a.demands.params.getOrElse(f.instance, Nil)
-    val erased =
-      a.fns.map(f =>
-        f.name -> needs(f).zipWithIndex.collect { case (n, i) if n.root == Demand.Zero && !witness(f, i) => i }.toSet
-      ).toMap
+    val erased = this.erased(a.fns, a.demands)
     val reading = (f: Fn) => f.params.indices.filter(i => needs(f).lift(i).exists(readOnly)).toSet
     val reads = a.fns.map(f => f.name -> (if fip(a, f.name) && !lending(f.name) then Set.empty else reading(f))).toMap
 
-    /** Borrowed (original) indices, grown to a fixpoint from none. */
+    /** Borrowed (original) indices, grown to a fixpoint from none. A [[Kept]] copy borrows its source, which does not
+      * count as kept where it passes it on, and what its function borrows, decided from the calls of both.
+      */
     @annotation.tailrec
     def grow(lent: Map[String, Set[Int]]): Map[String, Set[Int]] =
       val kept = a.fns.flatMap { f =>
-        val lentHere = lentVars(f, lent(f.name))
-        liveAfter(f.body, lentHere.map(_.name), lentHere)
+        liveAfter(f.body, lentVars(f, lent(f.name) -- Kept.borrows(f.name))).map((_, g, i) => (Kept.origin(g), i))
       }.toSet
       val next = a.fns.map(f =>
         f.name -> (
           if DiagnosticRuntime.isPrinter(f.name) then reads(f.name)
           else if lending(f.name) then reads(f.name)
-          else inLoop(f, reads(f.name).filter(i => kept((f.name, i))))
+          else Kept.borrows(f.name) ++ inLoop(f, reads(f.name).filter(i => kept((Kept.origin(f.name), i))))
         )
       ).toMap
       if next == lent then lent else grow(next)
@@ -55,6 +54,16 @@ object Consume:
     }
     (fns, borrowed)
 
+  /** The parameters erased from each of `fns` and from its calls: those of demand `0`, but not where it is called
+    * indirectly.
+    */
+  private[backend] def erased(fns: List[Fn], demands: DemandTable): Map[String, Set[Int]] =
+    val indirect = Core.indirectEntries(fns) + "main"
+    fns.map { f =>
+      val needs = if indirect(f.name) then Nil else demands.params.getOrElse(f.instance, Nil)
+      f.name -> needs.zipWithIndex.collect { case (n, i) if n.root == Demand.Zero && !witness(f, i) => i }.toSet
+    }.toMap
+
   /** Whether `f` is the one body of a `fip fn`, top-level or nested, or a direct copy of a nested one's code: it
     * owns its parameters whatever its callers keep (Rule MM18.3), so that the code built is the code judged.
     */
@@ -64,27 +73,27 @@ object Consume:
   private[backend] def lending(f: String): Boolean = f.endsWith(Regions.lend)
 
   /** The counted parameters of `f` its demand only reads: those a borrowing copy borrows. */
-  private[backend] def read(a: Analysed, f: Fn): Set[Int] =
-    val needs = a.demands.params.getOrElse(f.instance, Nil)
+  private[backend] def read(demands: DemandTable, f: Fn): Set[Int] =
+    val needs = demands.params.getOrElse(f.instance, Nil)
     f.params.indices.filter(i => f.params(i).ctype.counted && needs.lift(i).exists(readOnly)).toSet
 
   /** The variables of `f` borrowed when its parameters at `lent` are ([[Rc.lentFields]]). */
-  private def lentVars(f: Fn, lent: Set[Int]): Set[Atom.Var] =
+  private[backend] def lentVars(f: Fn, lent: Set[Int]): Set[Atom.Var] =
     Rc.lentFields(f.body, lent.map(f.params(_)))
 
   /** The parameters among `lent` whose argument at each self call in tail position (a jump) is
     * borrowed too: an owned one would be dropped after the call, which would then not be a jump.
     */
   @annotation.tailrec
-  private def inLoop(f: Fn, lent: Set[Int]): Set[Int] =
+  private[backend] def inLoop(f: Fn, lent: Set[Int]): Set[Int] =
     val (vars, calls) = (lentVars(f, lent), tailCalls(f.body, f.name))
-    val ok = lent.filter(i => calls.forall(as => Core.countedVar(as(i)).forall(vars)))
+    val ok = lent.filter(i => calls.forall((_, as) => Core.countedVar(as(i)).forall(vars)))
     if ok == lent then lent else inLoop(f, ok)
 
-  /** The arguments of each call `f` makes of itself in tail position. */
-  private def tailCalls(e: Expr, self: String): List[List[Atom]] =
+  /** Each call `f` makes of itself in tail position: its variable and its arguments. */
+  private[backend] def tailCalls(e: Expr, self: String): List[(String, List[Atom])] =
     e match
-      case Expr.Let(x, Rhs.Call(g, as, false), Expr.Ret(y)) if g == self && y == x => List(as)
+      case Expr.Let(x, Rhs.Call(g, as, false), Expr.Ret(y)) if g == self && y == x => List((x.name, as))
       case Expr.Let(x, rhs, body)                                                  =>
         (if body == Expr.Ret(x) then Core.branches(rhs).flatMap(tailCalls(_, self)) else Nil) ++ tailCalls(body, self)
       case Expr.Dup(_, b)  => tailCalls(b, self)
@@ -97,31 +106,37 @@ object Consume:
   /** A witness parameter is never erased: `Rc` adds `dup` and `drop` calls through it after demand inference. */
   private def witness(f: Fn, i: Int): Boolean = f.params(i).ctype == CType.Witness
 
-  /** The (callee, parameter index) pairs whose argument stays live after some direct call, or is in
-    * `after`, or is `lent` there: a borrowed parameter or a part of one, or, inside a branch, a variable
-    * live after it or a field the branch reads from one, as `Rc` lends them (Rule PR5.4.a), such as a
-    * guard's call on a field of the scrutinee its case reads again.
+  /** The arguments of direct calls, as (the call's variable, callee, parameter index), that stay live after the
+    * call, or are in `after`, or are `lent` there: a borrowed parameter or a part of one, or, inside a branch, a
+    * variable live after it or a field the branch reads from one, as `Rc` lends them (Rule PR5.4.a), such as a guard's
+    * call on a field of the scrutinee its case reads again. With `holder`, the value each variable was read out of, so
+    * are the parts of a value that is one of these ([[Kept]]).
     */
-  private def liveAfter(e: Expr, after: Set[String], lent: Set[Atom.Var]): List[(String, Int)] =
+  private[backend] def liveAfter(
+      e: Expr,
+      lent: Set[Atom.Var],
+      holder: Map[Atom.Var, Atom.Var] = Map.empty,
+      after: Set[String] = Set.empty
+  ): List[(String, String, Int)] =
     e match
       case Expr.Let(x, rhs, body) =>
         val live = body.freeVars.map(_.name) - x.name ++ after
-        val held = (v: Atom.Var) => live(v.name) || lent(v)
+        def held(v: Atom.Var): Boolean = live(v.name) || lent(v) || holder.get(v).exists(held)
         val here = rhs match
-          case Rhs.Call(f, as, false) => kept(f, as, held)
-          case Rhs.Catch(f, as)       => kept(f, as, held)
+          case Rhs.Call(f, as, false) => kept(x.name, f, as, held)
+          case Rhs.Catch(f, as)       => kept(x.name, f, as, held)
           case other                  =>
             val inner = Expr.Let(x, other, Expr.Ret(x))
             val used =
               Expr.Let(x, other, Expr.Ret(Atom.UnitC)).freeVars.filter(v => v.ctype.counted && live(v.name))
-            Core.branches(other).flatMap(liveAfter(_, live, lent ++ Rc.lentFields(inner, lent ++ used)))
-        here ++ liveAfter(body, after, lent)
-      case Expr.Dup(_, b)  => liveAfter(b, after, lent)
-      case Expr.Drop(_, b) => liveAfter(b, after, lent)
+            Core.branches(other).flatMap(liveAfter(_, lent ++ Rc.lentFields(inner, lent ++ used), holder, live))
+        here ++ liveAfter(body, lent, holder, after)
+      case Expr.Dup(_, b)  => liveAfter(b, lent, holder, after)
+      case Expr.Drop(_, b) => liveAfter(b, lent, holder, after)
       case Expr.Ret(_)     => Nil
 
-  private def kept(f: String, as: List[Atom], held: Atom.Var => Boolean): List[(String, Int)] =
-    as.zipWithIndex.flatMap((a, i) => Core.countedVar(a).filter(held).map(_ => (f, i)))
+  private def kept(x: String, f: String, as: List[Atom], held: Atom.Var => Boolean): List[(String, String, Int)] =
+    as.zipWithIndex.flatMap((a, i) => Core.countedVar(a).filter(held).map(_ => (x, f, i)))
 
   /** `e` without the moves of the erased parameters `gone` that nothing reads once the calls dropped them (a
     * slot conversion `step = x` before a call of a known closure's helper whose parameter was erased too).
@@ -138,7 +153,7 @@ object Consume:
         case Expr.Drop(x, b)        => Expr.Drop(x, unread(b, gone))
         case r: Expr.Ret            => r
 
-  private def calls(e: Expr, drop: (String, List[Atom]) => List[Atom]): Expr =
+  private[backend] def calls(e: Expr, drop: (String, List[Atom]) => List[Atom]): Expr =
     Core.mapLets(e) {
       case (_, Rhs.Call(f, as, false)) => Rhs.Call(f, drop(f, as), runtime = false)
       case (_, Rhs.Catch(f, as))       => Rhs.Catch(f, drop(f, as))

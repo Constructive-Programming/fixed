@@ -12,15 +12,18 @@ abstract class ModesCorpus(share: Int) extends munit.FunSuite, EmitHarness:
     * as `EmitSuite` pins those of the benchmarks. `borrow_excl`: `bumpSecond(build(1))` inlines both readers into `main`
     * and builds of the list only its last cell, the first two being only read ([[ScalarReplace]]). `borrow_deep`: its
     * two `Chain`s of 500,000 come from `unfold`, whose layers are frame cells by default ([[Steps]]) and dropped on the
-    * heap with `--no-specialise`: 1,000,002 `drop`s more.
+    * heap with `--no-specialise`: 1,000,002 `drop`s more. The other differences: by
+    * default a walk of a kept list goes to a copy that borrows it ([[Kept]]).
     */
   private val traffic = Map(
-    "borrow_loops" -> ((20L, 53L), (20L, 53L)),
-    "borrow_excl" -> ((18L, 31L), (18L, 31L)),
+    "borrow_loops" -> ((8L, 41L), (20L, 53L)),
+    "borrow_excl" -> ((9L, 22L), (18L, 31L)),
     "borrow_deep" -> ((4L, 1499010L), (4L, 1499010L)),
-    "known_steps" -> ((17L, 47L), (19L, 49L)),
-    "fip_moves" -> ((11L, 38L), (11L, 38L)),
-    "match_guards" -> ((0L, 40L), (0L, 40L))
+    "known_steps" -> ((2L, 32L), (19L, 49L)),
+    "fip_moves" -> ((6L, 31L), (11L, 38L)),
+    "match_guards" -> ((0L, 40L), (0L, 40L)),
+    "kept_source" -> ((21L, 191L), (129L, 299L)),
+    "kept_loops" -> ((1000009L, 10000015L), (6000015L, 18000021L))
   )
 
   private val programs = Path.of("compiler", "src", "test", "fixed", "modes")

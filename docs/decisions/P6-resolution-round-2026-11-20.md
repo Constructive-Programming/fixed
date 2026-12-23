@@ -3186,3 +3186,16 @@ The owner: "go with two stacks". Rules MM6.2 and MM7.1 change to match.
 - Both runtimes (`fixed_rt.c`, `fixed_rt_gpu.cpp`) have the two stacks, and the replay of the model covers them: 181,290 programs agree, and a runtime that keeps a function's own cells on the first stack always is caught. Every program of `bench/runtime` runs the same number of instructions as before. The compiler uses the first stack only.
 
 **The parameter is a pointer to the area to build in, null for the heap (decided).** The owner: "have the hidden parameter include a pointer to the area to build in". The alternative was a flag for the heap and the two stacks. A counted region is one of many, so a flag would need a second parameter for it; with a pointer it is one more area and no calling convention changes. Measured in the throwaway build, a pointer against a flag, best of 40: seven of eight programs within 1 %, `tree_twice` 4 % slower (9 % more instructions).
+
+## 2026-12-22: a copy of a function for a source its caller keeps (built)
+
+Part 3 of `docs/plans/result-areas.md`, first step: a `map` over a list that its caller still uses counted, tested and released every cell of the list, and could reuse none. Rule PR8.2.a (`spec/memory_management.md`), `Kept.scala`.
+
+What I chose in building it:
+
+- A copy, not one convention for every caller: a function that only reads is borrowed for all its callers, but here a call on a last use must keep the version that reuses.
+- A copy for each choice among the first two parameters that can have one, three at most for each version of the function, so that a call which keeps one list and gives the other away still reuses the second. Without a bound there would be one for each set of kept lists.
+- A function that only reads has no copy of its own for the calls of ordinary code, which borrow as before (Rule PR8.2). With such copies too, no count of a program in `bench/runtime` changed, and five of those programs grew by 256 to 880 bytes.
+- Only where a recursion walks the value. A function that takes a fixed number of cells apart would save that many tests a call.
+- Not in the region of a `fip fn`: its verdict and the words of its refusals stay the source's.
+- Uncharged, and none with `--no-specialise` or `--no-ownership-clones`. Machine code did not grow in all on the benchmarks and examples, but it can (`docs/plans/result-areas.md`, "Size"). If a real program grows like that, the copies should be charged to the budget.

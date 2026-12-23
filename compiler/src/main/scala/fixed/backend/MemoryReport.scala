@@ -8,7 +8,7 @@ import fixed.util.Span
   * its `fip` contract, each parameter's demand and escape, each allocation's class with its escapes
   * and reasons and where the generated code places it ([[Frames]]; on the heap with `frames` off),
   * the calls whose result the callee's `#frame` clone builds in this function's frame, fork facts,
-  * the copies its `fip` regions made of it ([[copies]]) and the folds of a fresh producer's structure left unfused,
+  * the copies made of it ([[copies]]) and the folds of a fresh producer's structure left unfused,
   * with why ([[Fusion]]);
   * then each `handle`'s kind. Positions are `line:column`,
   * after `path:` in a library file (the prelude's code).
@@ -29,12 +29,13 @@ object MemoryReport:
     case Arr(vs: List[Value])
     case Obj(fs: Fields)
 
-  /** The copies of function `f` the build made ([[Regions]], [[Lending]]): each a version of `f` (`h#b[...]` for a
-    * region, `F#lend` the borrowing copy of a `fip fn`), the parameters it borrows and the `fip fn`s whose regions run
-    * it (Rule MM18.1.b; the owner's ruling 62-5: B). They are not clones: no budget, no candidates.
+  /** The copies of function `f` the build made ([[Regions]], [[Lending]], [[Kept]]): each a version of `f` (`h#b[...]`
+    * for a region, `F#lend` the borrowing copy of a `fip fn`, `F#kept[...]` the one for sources callers keep), the
+    * parameters it borrows and the `fip fn`s whose regions run it (Rule MM18.1.b; the owner's ruling 62-5: B). They
+    * are not clones: no budget, no candidates.
     */
   private def copies(built: Regions.Built, f: String): List[Value] =
-    built.fns.map(_.name).filter(n => n != f && Regions.origin(n) == f).sorted.map { n =>
+    built.fns.map(_.name).filter(n => n != f && (Regions.origin(n) == f || Kept.origin(n) == f)).sorted.map { n =>
       val regions = built.members.getOrElse(n, List(n)).flatMap(m =>
         if m.contains("#in[") then Some(m.drop(m.indexOf("#in[") + 4).dropRight(1))
         else Option.when(Consume.lending(m))(m)
@@ -72,7 +73,9 @@ object MemoryReport:
       val demands = a.demands.params.getOrElse(f.instance, Nil)
       val escapes = a.memory.escapes.getOrElse(f.name, Nil)
       val params = f.params.zipWithIndex.map { (p, i) =>
-        val n = demands.lift(i).getOrElse(Need.zero)
+        val n = demands.lift(i).map(n =>
+          if Kept.borrows(f.name)(i) then n.shared.copy(root = Demand.Read) else n
+        ).getOrElse(Need.zero)
         Value.Obj(
           List(
             "name" -> Value.Str(p.name),

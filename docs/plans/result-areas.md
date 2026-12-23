@@ -33,7 +33,7 @@ First the Lean checker of counted code (`formal/Fixed/Counting`), which refuses 
 
 ## Part 3: fresh copies
 
-A `map` over a list that its caller still uses copies it: today it takes a count on every element, tests every cell for reuse, fails, and drops. First, on the heap and alone: a version that borrows its source, like the `F#lend` copies of `fip fn`s (`Lending.scala`), with no count on the source and no reuse test. Then, on top of parts 1 and 2: with a destination that is not null, `Reuse` gives its old cell back and builds a new one there. With null it reuses as today.
+A `map` over a list that its caller still uses copies it: today it takes a count for every cell, tests every cell for reuse, fails, and drops. First, on the heap and alone: a version that borrows its source, like the `F#lend` copies of `fip fn`s (`Lending.scala`), with no count on the source and no reuse test. Then, on top of parts 1 and 2: with a destination that is not null, `Reuse` gives its old cell back and builds a new one there. With null it reuses as today.
 
 ## Order
 
@@ -61,3 +61,50 @@ Built: the checker's rules for frame cells with holes and for destinations, the 
 - The checker is tested against the interpreter, not proved. Reviewers' programs found eight faults in it that the random programs of the time had missed. Since then three of each nine suspect programs are right examples with faults put in, which found two more.
 
 What the checker showed about the contract is in rules 2 and 4 to 6 above.
+
+### Part 3, first step: a source its caller keeps (built, on the heap)
+
+`Kept.scala`, `spec/memory_management.md` Rule PR8.2.a. Extending which functions have an `F#lend` copy was not enough: `Lending` starts from the refusals of `fip fn` calls and keeps only copies that allocate nothing. What is shared is how `Rc` treats a borrowed parameter.
+
+**Where the counts came from** (each runtime call counted by the function that makes it):
+
+| Program | Function | Cells | `dup`s | `drop`s | Failed tests |
+|---|---|---:|---:|---:|---:|
+| `shared_map` | `List.mapLoop` over the kept list | 1,999,800 | 1,999,600 | 1,999,800 | 1,999,800 |
+| `points` | `List.mapLoop` over the kept list | 999,800 | 999,600 | 999,800 | 999,800 |
+| `pairs` | `List.mapLoop` over the kept list | 999,800 | 999,600 | 999,800 | 999,800 |
+| `pairs` | the second fold, over the same kept list | 0 | 999,800 | 1,000,000 | 0 |
+
+The rest is about 200 a function, one for each round, and freeing the list at the end. So a mapped cell cost a `dup` of the tail, a `drop` of the cell and a test. No element was counted: they are numbers and immediates.
+
+**After** (against main at `b6fa9f98`; instructions and counts are exact, times are from a machine in use):
+
+| Program | Instructions | `dup`s + `drop`s | Failed tests |
+|---|---:|---:|---:|
+| `pairs` | −36 % | 4,005,003 → 5,003 | 1,000,000 → 0 |
+| `shared_map` | −26 % | 4,000,005 → 5 | 2,000,000 → 0 |
+| `points` | −23 % | 2,005,003 → 5,003 | 1,000,000 → 0 |
+| `tree_twice` | −8 % | 2,000,005 → 5 | 1,000,000 → 0 |
+
+The other 15 programs have the same code as before. In four runs on a busy machine the time changed by −10 to −11 % (`pairs`), −6 to −9 % (`points`), −5 to +1 % (`shared_map`) and −10 to −12 % (`tree_twice`): in the first three less than the instructions, since what is left is writing and reading the new cells.
+
+**Size** (text of the machine code, lines of IR):
+
+| Programs | Copies | Text, bytes | IR, lines |
+|---|---:|---:|---:|
+| `bench` and `examples` (27, 5 of them with copies) | 21 | 241,078 → 240,942 | 23,911 → 24,416 |
+| the 20 programs of `modes` with copies | 110 | 257,891 → 252,387 | 28,420 → 30,947 |
+
+`clang` drops a function that nothing calls any more, so the text does not grow with the IR. The most one of these programs grows is 7 % (`04_json`); generated programs of functions that call each other grew by up to 74 %.
+
+**Mistakes made on the way**, each now caught by a test:
+
+- A cell named by a later `Reuse` was taken as still in use, so a part moved out of it looked kept: `rbset` copied its paths, 26 % more cells and a third slower. An argument that the callee never reads was a use in the same way.
+- A copy that passed its list to a function that only reads made that function borrow it for every caller. Their lists were freed in a second walk, two functions that called each other last overflowed the stack, and a function between a copy and a `fip fn` was refused.
+- Two copies of one function called each other in tail position, one dropping a list after the call: a loop became a recursion.
+- One copy for each set of kept parameters: a program whose one function rebuilds ten lists had 4,083 copies of that function and its clones. Now each version has three at most.
+- A function and its copy each decided what they borrow besides the source. One owned what the other borrowed, so two functions that called each other last overflowed the stack, and a list that is only read was counted at each step.
+
+**What it can cost.** Where a function passes on a part of a value that it owns and still uses, the part is counted when it is read, copy or not. A copy that then returns that part whole counts it once more. One of about 90 generated programs has 1 % more `dup`s and `drop`s for this reason; no program of `bench`, `examples` or `modes` has more.
+
+Not built: a copy for a function that takes one cell apart and does not recurse, and a source that is dead but known to be shared or static. With a destination, `Reuse` waits for parts 1 and 2.

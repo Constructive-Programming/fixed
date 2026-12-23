@@ -1,5 +1,6 @@
-// Real sharing at the reuse site: `base` stays alive while it is mapped r times,
-// so every rc == 1 test fails and map allocates a fresh list. The mapped list is folded to a
+// Real sharing at the reuse site: `base` stays alive while it is mapped r times, so map allocates a
+// fresh list: by default its copy that borrows `base`, with no test; with --no-specialise every
+// rc == 1 test fails. The mapped list is folded to a
 // checksum that starts at the round's index, as in fresh_map, its fused counterpart.
 // Size: list of n mapped r times while shared; input: n (10,000), r (200)
 use std.io.Console

@@ -60,12 +60,13 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * folds read it, so it is built) is built node first; its `unfold`, whose step is inlined
     * ([[Fusion]]), is built at the tree's types in every mode and makes no witness call, nor do its
     * folds (the tree holds no value).
-    * `shared_map`'s `bump_sum(base, i)` is not inlined (`base` is kept, not a fresh producer), so
+    * `shared_map`'s `bump_sum(base, i)` is not inlined (`base` is kept, not a fresh producer), so by default its
+    * `map` is the copy that borrows `base` ([[Kept]]) and tests nothing; with `--no-specialise`
     * each of the 200 maps fails a test on each cell of the shared `base`, 200 × 10,000.
     * `closures`: its list holds closures, references: 16 calls to build it and 200,000 × 16 (each
     * value folds the list).
-    * `points` and `pairs`: per round `map` copies the shared list, a failed test per cell,
-    * 200 × 5,000. `tree_twice`: `map` copies the shared tree, a failed test per node, 1,000,000.
+    * `points` and `pairs`: the same, 200 × 5,000 failed tests with `--no-specialise`, and `tree_twice`, whose `map`
+    * copies the shared tree, one per node, 1,000,000.
     * `strings`: the accumulator tuple rebuilt by each of the 1,000,000 steps, without a test by
     * default. `rbset`: the cells rebuilt on each insertion path (a red node in `ins`, the cells
     * `balL` and `balR` rebuild from the ones they match, the root in `black`), 6,283,039 in all,
@@ -77,20 +78,20 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "list_pipeline" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "records" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "fail_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "shared_map" -> (List(0L, 0L, 200L * 10000, 0L), List(0L, 0L, 200L * 10000, 0L)),
+    "shared_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 200L * 10000, 0L)),
     "fresh_map" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "generic_chain" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "acc_loop" -> (List(2000000L, 0L, 0L, 0L), List(0L, 2000000L, 0L, 0L)),
-    "points" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 0L)),
+    "points" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L)),
     "temps" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "scratch_tree" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "closures" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 16L + 200000L * 16)),
     "generic_sum" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
     "inversions" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 0L, 0L)),
-    "pairs" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 0L)),
+    "pairs" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L)),
     "rbset" -> (List(199999L, 6083040L, 0L, 0L), List(0L, 6283039L, 0L, 0L)),
     "strings" -> (List(1000000L, 0L, 0L, 0L), List(0L, 1000000L, 0L, 0L)),
-    "tree_twice" -> (List(0L, 0L, 1000000L, 0L), List(0L, 0L, 1000000L, 0L))
+    "tree_twice" -> (List(0L, 0L, 0L, 0L), List(0L, 0L, 1000000L, 0L))
   )
 
   /** `dup`s and `drop`s, in the default mode and with `--no-specialise`, of the benchmarks whose
@@ -107,6 +108,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * children moved out (Rule PR6.1.a), so nothing is counted. Since that rule and Rule PR3.2.a,
     * no `dup` or `drop` of a static or frame cell, or of a field moved out of a cell taken apart, is
     * counted. No list is reversed, so building one counts nothing per cell (F6).
+    * `shared_map` and `pairs`: the list that every round maps is borrowed by the copies of `map` and of what calls it
+    * ([[Kept]]); without them each cell mapped costs a `dup` and a `drop`, and in `pairs` each cell summed too.
     * By default the `Parsed` of each size is a frame cell ([[placed]]), which is not dropped: one
     * `drop` fewer per line of input than with `--no-specialise`.
     */
@@ -114,6 +117,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "generic_sum" -> ((0L, 20009L), (16000001L, 16020810L)),
     "rbset" -> ((0L, 2697985L), (0L, 2697985L)),
     "bintrees" -> ((0L, 5L), (0L, 5L)),
+    "shared_map" -> ((1L, 4L), (2000001L, 2000004L)),
+    "pairs" -> ((0L, 5003L), (2000000L, 2005003L)),
     "closures" -> ((3200000L, 3200035L), (3200016L, 3200051L)),
     "inversions" -> ((12497500L, 12497502L), (12497500L, 12497502L))
   )

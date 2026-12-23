@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.12
+**Status:** Draft v0.6.13
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-22
+
+**Changes from v0.6.12.** Rule Q9.3 names the copy that a call takes for a value its caller keeps (`spec/memory_management.md` Rule PR8.2.a).
 
 **Changes from v0.6.11.** Rule Q5.10.a (owner's decision of 2026-12-22): a value that a block drops is `W070`.
 
@@ -471,7 +473,7 @@ Arguments are evaluated **left to right**, and a call's receiver before its argu
 
 Every function has a **shared version**: its baseline version (`spec/compilation_model.md` Rule CM3.1), compiled for input the caller does not exclusively own. The shared version allocates the cells it rebuilds, shares the parts it does not touch, and for `Heap` input may still reuse after a runtime `rc == 1` test (Rule Q7.2). It is always a correct callee.
 
-An **exclusive version** is a clone of it, compiled for a caller that exclusively owns some of the `exclusive` parts: there reuse is unconditional. When a caller passes an exclusively owned value to an `exclusive` parameter and that clone exists, it calls the clone; otherwise it calls the shared version. The caller knows statically which kind of value it holds, so the choice is made at compile time. A call through a capability table or a closure makes the same choice between two code pointers (Rule Q4.1.e).
+An **exclusive version** is a clone of it, compiled for a caller that exclusively owns some of the `exclusive` parts: there reuse is unconditional. When a caller passes an exclusively owned value to an `exclusive` parameter and that clone exists, it calls the clone; otherwise it calls the shared version, or, for a value it keeps, the copy of it that borrows the value (`spec/memory_management.md` Rule PR8.2.a). The caller knows statically which kind of value it holds, so the choice is made at compile time. A call through a capability table or a closure makes the same choice between two code pointers (Rule Q4.1.e).
 
 **Which exclusive versions are requested (Rule Q9.3.a).** A caller requests an exclusive version only where the run-time `rc == 1` test of the shared version cannot stand in for the static proof (`spec/memory_management.md` Rule PR6.3.a):
 

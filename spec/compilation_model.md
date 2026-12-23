@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.16
+**Status:** Draft v0.3.17
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-22
+
+**Changes from v0.3.16.** Rule CM5.5: the copy `F#kept[…]` for a value its callers keep (`spec/memory_management.md` Rule PR8.2.a) is named beside the other borrowing copies, charged nothing; Rule CM5.7: `--no-specialise`, `--budget 0` and `--no-ownership-clones` build none.
 
 **Changes from v0.3.15.** Rule CM3.6 states what is built of it: the packed array takes its stride from the element's witness in baseline code. Rule CM5.4: such a read or write of an element counts in `removed`.
 
@@ -437,6 +439,8 @@ These are built whenever their conditions hold. They are not charged to the budg
 
 The copies of the functions a `fip fn` reaches made for its region (`spec/memory_management.md` Rule MM18.1.b, `h#b[<borrowed parameters>]`) and the borrowing copy `F#lend` of a `fip fn` (`spec/memory_management.md` Rule MM18.3) are not clones of either axis: they differ from their function only in which parameters they borrow, are built in every mode and are charged nothing.
 
+The copies `F#kept[<parameters>]` for a value its callers keep (`spec/memory_management.md` Rule PR8.2.a) are not clones either, and are charged nothing. Rule CM5.7 says which modes build them.
+
 Two flags bound and turn off the **optional** general copies for known closures (`spec/memory_management.md` §10.6), which are not charged to the budget: `--max-step-inline-size=N` and `--no-step-copies` (`docs/decisions/P6-resolution-round-2026-11-20.md`, round of 2026-11-24, item 16). They do not turn off the mandatory specialisations of Rules 7.4.b.1 and 7.4.b.2: a known callback on a derived `fold`, `unfold` or `unfoldN` of a statically known data type is still compiled without a closure allocation or an indirect callback call in every mode.
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase 4.2, items 37 and 39, and the Phase 4 deliverable "Fold specializer".
@@ -451,9 +455,9 @@ Nothing copies the demanded part of a shared value implicitly: the shared entry 
 
 | Mode | Clones built at package compile | At application link |
 |---|---|---|
-| default (`fixed compile`, `fixed ship`) | mandatory (Rule CM5.5), then by score within the budget (Rules CM5.3, CM5.4) | development build: symbols bound only (Rule CM8.2); release build: clones for the chosen types (Rule CM8.7) |
-| `--no-specialise` | mandatory only | symbols bound only |
-| `--no-ownership-clones` | as default, without ownership clones other than those a `fip fn` body requests | as default |
+| default (`fixed compile`, `fixed ship`) | mandatory (Rule CM5.5), then by score within the budget (Rules CM5.3, CM5.4), and the copies `F#kept[…]` (Rule CM5.5) | development build: symbols bound only (Rule CM8.2); release build: clones for the chosen types (Rule CM8.7) |
+| `--no-specialise`, `--budget 0` | mandatory only | symbols bound only |
+| `--no-ownership-clones` | as default, without ownership clones other than those a `fip fn` body requests, and without the copies `F#kept[…]` | as default |
 | with measured data (Rule CM8.6) | as default, with measured weights and the hot-function multiplier | as default, with measured weights |
 
 `--no-specialise` builds faster and gives the reference behaviour that Rule CM5.2 compares clones against. `--no-ownership-clones` exists for measurement: it separates what the type axis buys from what the ownership axis buys (Rule CM5.1); the clone report (Rule CM5.8) gives "no ownership clones" as the reason for each request it refused. Every mode produces a correct program.

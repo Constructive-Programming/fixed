@@ -352,6 +352,53 @@ class FipSuite extends munit.FunSuite:
     val alone = built(Native.listData + sz + g, "g(L.C(2, L.E)).show()")._2
     assert(!alone.contains("#b["), "a copy equal to its original is merged into it")
 
+  /** No function a `fip fn` reaches calls a copy for a kept source ([[Kept]]), so a refusal names no copy and gives the
+    * reason the source shows; elsewhere the memory report lists the copy, and what it borrows as read.
+    */
+  test("a source kept in a fip fn has no borrowing copy (Rule PR8.2.a); elsewhere the report lists it"):
+    val inc = "fn inc(xs: L) -> L =\n    match xs:\n        L.C(h, t) => L.C(h / 2, inc(t))\n        L.E => L.E\n\n"
+    val both = "fn both(xs: L) -> u64 with Overflow = first(inc(xs)) + first(xs)\n\n"
+    val refused = counted(list + inc + "fip " + both, "both(L.C(4, L.E))")
+    assert(refused.exists(_.contains("`both` calls `inc`, which reuses only after a count test")), refused)
+    assert(!refused.exists(_.contains("#kept")), refused)
+    val u = unit(list + inc + both +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(both(L.C(4, L.E)).show())\n")
+    val report = MemoryReport.text(u, Backend.analyse(u).fold(ds => fail(s"$ds"), identity))
+    assert(report.contains("version: inc#kept[0]\n"), report)
+    val (_, copy) = report.splitAt(report.indexOf("function: inc#kept[0]"))
+    assert(copy.startsWith("function: inc#kept[0]") && copy.take(300).contains("demand: read"), copy.take(300))
+
+  /** `f` takes the first cell of each of its lists apart in turn, so a call that keeps some of them would have a copy
+    * for each choice.
+    */
+  test("a version of a function has at most three copies for kept sources, and none without ownership clones"):
+    val lists = (0 to 4).toList
+    val body = lists.foldRight("L.E")((i, rest) =>
+      val pad = "    " * (2 * i + 1)
+      val next = lists.map(j => if j == i then s"t$i" else if j == (i + 1) % 5 then "L.E" else s"x$j").mkString(", ")
+      s"\n${pad}match x$i:\n$pad    L.C(h$i, t$i) => L.C(h$i / 2, f($next))\n$pad    L.E => $rest"
+    )
+    val u = unit(list + s"fn f(${lists.map(i => s"x$i: L").mkString(", ")}) -> L with Diverge =$body\n\n" +
+      "fn main() -> () with Console + Diverge =\n    let y = L.C(4, L.E)\n" +
+      s"    Console.printLine((first(f(${lists.map(_ => "y").mkString(", ")})) / 2 + first(y) / 2).show())\n")
+    def copies(ownership: Boolean) = Backend.analyse(u, ownership = ownership).fold(ds => fail(s"$ds"), _.fns)
+      .map(_.name).filter(_.contains("#kept["))
+    assertEquals(copies(true).filter(_.startsWith("f#kept[")), List("f#kept[0,1]", "f#kept[0]", "f#kept[1]"))
+    assertEquals(copies(false), Nil)
+
+  /** `main`'s call goes to the copy that borrows `ys` alone, as `turns` only reads `xs`; in it, the first call passes two
+    * parts of `ys`, which a copy that borrows both parameters would take.
+    */
+  test("a copy for a kept source calls itself in tail position, not another copy (Rules PR7.3.a and PR8.2.a)"):
+    val turns = "fn turns(xs: L, ys: L, acc: L) -> L with Diverge =\n    match xs:\n        L.E =>\n" +
+      "            match ys:\n                L.E => acc\n                L.C(h, t) => turns(t, t, L.C(h, acc))\n" +
+      "        L.C(_, t) => turns(t, ys, acc)\n\n"
+    val u = unit(list + turns + "fn main() -> () with Console + Diverge =\n    let y = L.C(4, L.E)\n" +
+      "    Console.printLine((first(turns(y, y, L.E)) / 2 + first(y) / 2).show())\n")
+    val copies = Backend.analyse(u).fold(ds => fail(s"$ds"), _.fns).filter(_.name.startsWith("turns#kept["))
+    assertEquals(copies.map(_.name), List("turns#kept[1]"))
+    copies.foreach(f => assertEquals(Regions.direct(f.body).toSet, Set(f.name)))
+
   test("the clones a function a fip fn reaches needs are mandatory: calls from outside do not take them (Rule CM5.5)"):
     val pad = (1 to 300).map(i => s"            let n$i = n${i - 1} + 1").mkString("\n")
     val ch = "data Ch of A:\n    End\n    Link(v: A, rest: Ch of A)\n\n"
