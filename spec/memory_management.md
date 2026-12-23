@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.41
+**Status:** Draft v0.5.42
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-23
+
+**Changes from v0.5.41.** Rule MM5.1: one rule for every call in tail position, whether the callee is known or not (owner's decision, 2026-12-23, which replaces the second half of F5). The call closes the caller's scope before the callee runs, unless one of its arguments lives there. A tail call through a closure or a capability table therefore closes it always. The compiler does this already; no program changes.
 
 **Changes from v0.5.40.** Rule MM7.1, "As built": direct calls pass the hidden destination parameter, and the `#frame` versions of functions are gone. Rule MM6.2: the compiler uses both scratch stacks. Rule MM5.1: a scope closes as soon as nothing that follows uses its cells. Rule MM18.1(1) names the caller's scratch stack where it named the `#frame` version. No program computes another result. A `fip fn` that keeps the result of a function with six parameters on its frame is now refused (`E110`). A recursion of tail calls between functions with temporaries now runs in constant stack.
 
@@ -212,9 +214,18 @@ These constructs open a `Frame` scope:
 - The subject of a `handle` whose clauses may capture a continuation (it runs on fiber stacks, §14.3).
 - Each lane of a parallel composition (§17).
 
-A call in tail position closes the caller's scope before the callee runs (OxCaml's rule). Values reachable from the arguments of a tail call are therefore placed in the nearest enclosing scope that outlives the call, never in the closing scope.
+A call in tail position closes the caller's scope before the callee runs, unless an argument of the call lives in that scope. The rule is the same for a known function, a closure and a capability table. It is OxCaml's rule with one exception: where an argument lives in the scope, the scope stays open until the call returns.
 
-*As built:* a function's scope closes as soon as nothing that follows on the way to its result uses a cell of the scope, so before a tail call, whether it goes to a known function, a closure or a capability table. It stays open to the end of a branch whose value is used afterwards. A cell of the scope is never given to a tail call that may lead back to the function: it is on the heap. Given to any other tail call, it keeps the scope open until that call returns, so the stack it holds is bounded by the program's text. A result whose callee may pass its destination on to another call, as recursion does, has a size that no function's text bounds. It is not placed in the scope of a function to which a call not in tail position may lead back, as each level would hold its own until the last one returns: it is on the heap. A closure that another package made may call any function this package exports. Results that one function uses one after another stay until its scope closes.
+An argument of a tail call, or a value reachable from one, may live in the caller's scope only where the compiler knows that the callee does not keep it and that the call cannot lead back to the caller. Otherwise it is placed in the nearest enclosing scope that outlives the call, or on the heap. The type of a closure or of a capability member does not say whether it keeps an argument, so no value of a scope is given to one, and a tail call through one always closes the caller's scope:
+
+```fixed
+fn step(n: u64, f: u64 -> u64) -> u64 with Overflow =
+    let p = P.P(n, n + 1)   // in step's scope
+    let s = p.a + p.b       // the last use of p
+    f(s)                    // the scope of step closes before f runs
+```
+
+*As built:* a function's scope closes as soon as nothing that follows on the way to its result uses a cell of the scope, so before a tail call that is given none. It stays open to the end of a branch whose value is used afterwards. A cell of the scope is never given to a tail call that may lead back to the function: it is on the heap. Given to any other tail call, it keeps the scope open until that call returns, so the stack it holds is bounded by the program's text. A result whose callee may pass its destination on to another call, as recursion does, has a size that no function's text bounds. It is not placed in the scope of a function to which a call not in tail position may lead back, as each level would hold its own until the last one returns: it is on the heap. A closure that another package made may call any function this package exports. Results that one function uses one after another stay until its scope closes.
 
 ### 5.2 Long-lived values (Rule MM5.2)
 
@@ -252,7 +263,7 @@ For each allocation, in order (an immediate is not an allocation, §3.3):
 
 Representation selection may later demote the value to `Inline`.
 
-`Frame(f)` promises that nothing reaches the value once the activation of `f` ends: when `f` returns, or when it jumps to its own start by a self call in tail position. The owner's answers to the design points of frame allocation are in `docs/decisions/P6-resolution-round-2026-11-20.md`, "Frame allocation: design points (2026-11-23)": the hidden destination parameter (F1, Rule MM7.1), a frame cell that holds a borrowed heap reference (F2, Rule MM4.2 case 1), frame cells reused in place (F3), bounded evacuation of a flat cell (F4, Rule MM5.5), the tail call and the caller's frame (F5; as built, §5.1) and the order in which derived `map` and `unfold` build a list (F6, built with holes, Rule MM7.1).
+`Frame(f)` promises that nothing reaches the value once the activation of `f` ends: when `f` returns, or when it jumps to its own start by a self call in tail position. The owner's answers to the design points of frame allocation are in `docs/decisions/P6-resolution-round-2026-11-20.md`, "Frame allocation: design points (2026-11-23)": the hidden destination parameter (F1, Rule MM7.1), a frame cell that holds a borrowed heap reference (F2, Rule MM4.2 case 1), frame cells reused in place (F3), bounded evacuation of a flat cell (F4, Rule MM5.5), the tail call and the caller's frame (F5, replaced for closures and tables on 2026-12-23 by one rule for all calls, §5.1) and the order in which derived `map` and `unfold` build a list (F6, built with holes, Rule MM7.1).
 
 State of the implementation: `docs/plans/implementation-plan.md`, Phase status, row 4 (Code generation), and the Phase 4 deliverable "Region lowering".
 
