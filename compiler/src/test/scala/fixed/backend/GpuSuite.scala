@@ -240,7 +240,7 @@ class GpuSuite extends munit.FunSuite:
     assertEquals(run(ship(code, dir.resolve("gpu_oom"), gpu = false), "")._1, 0, "the host build first ends")
     assertEquals(run(ship(code, dir.resolve("gpu_oom.gpu"), gpu = true), ""), (102, "", "fixed: out of memory\n"))
 
-  test("a non-tail sum over 2,000 list cells runs on amdgcn as natively"):
+  test("a non-tail sum over 2,000 list cells runs on amdgcn as natively; one too deep for the stack says so"):
     needDevice()
     val src = SourceFile.fromString(
       "gpu_deep_sum.fixed",
@@ -258,3 +258,6 @@ class GpuSuite extends munit.FunSuite:
         |""".stripMargin
     )
     assertEquals(sameAsNative(src, Mode.Default)._2, "1999000\n")
+    val deep = ir(SourceFile.fromString("gpu_too_deep.fixed", src.content.replace("upto(2000)", "upto(50000)")))
+    assertEquals(run(ship(deep, dir.resolve("gpu_too_deep"), gpu = false), "")._1, 0, "the host build first ends")
+    assertEquals(run(ship(deep, dir.resolve("gpu_too_deep.gpu"), gpu = true), ""), (102, "", "fixed: stack overflow\n"))

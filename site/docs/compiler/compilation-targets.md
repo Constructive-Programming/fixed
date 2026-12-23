@@ -90,7 +90,8 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
 - `--gpu-arch` names the ISA; without it the first `gfx` target `rocminfo` reports is used.
   `--clang` overrides the device compiler and `--hipcc` the host compiler.
 - The program runs as one work item with a 64 MiB arena in device memory and a 64 KiB native
-  stack, which bounds a non-tail recursion the program writes to a few thousand frames.
+  stack, which bounds a non-tail recursion the program writes to a few thousand frames; a deeper
+  one stops with `fixed: stack overflow` and status 102.
   `Console.printLine` appends to a device buffer (64 MiB) that the host writes to standard output
   after the kernel; `Console.readLine` reads standard input, which the host copied to the device.
   Writes keep their order.

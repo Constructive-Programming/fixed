@@ -777,7 +777,7 @@ against this branch; the owner decides the integration one point at a time.
   19 benchmarks in both modes is identical, the host runtime file is untouched). Not yet known:
   whether any program runs correctly on a device. Open for the owner: the whole language on
   `amdgcn` *(the agent's choice; the other session refused `f64` show and run-time tables)*; a
-  device stack of 64 KiB whose overflow is not detected; arena memory that is never returned;
+  device stack of 64 KiB whose overflow is not detected (detected since 2026-12-23: status 102); arena memory that is never returned;
   the float code is a port of Go's `strconv` (BSD 3-clause, notice in
   `compiler/src/main/resources/runtime/LICENSE.go-strconv`), and nothing ships that notice with
   a program built for the GPU.

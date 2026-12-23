@@ -4,8 +4,8 @@
      free list; a larger block, a frame chunk and a run-time table are never returned;
    - Console output in a device buffer the host prints after the kernel, and standard input in a
      buffer the host filled before it;
-   - a stop (a panic, an internal error, out of memory) written to an error buffer with its status,
-     after which the wave ends; the host prints the output so far, then `fixed: <message>` on the
+   - a stop (a panic, an internal error, out of memory, a stack overflow) written to an error
+     buffer with its status, after which the wave ends; the host prints the output so far, then `fixed: <message>` on the
      standard error, and exits with the status, as the host runtime does;
    - no libc: string scans, integer and float formatting and float parsing are written out here.
      A float is parsed and shown through an exact decimal (`decimal` below, ported from Go's
@@ -114,6 +114,31 @@ static void stop(int code) {
 static void fx_die(const char *msg, int code) {
     err_add(msg, cstr_len(msg));
     stop(code);
+}
+
+/* The program's native stack; the host launcher (`Gpu.hostSource`) asks for 8 KiB more, for a frame
+   that crosses the limit and the runtime below it (at most 2.7 KB, `fx_show_f64`). */
+#define STACK_BYTES 65536u
+
+/* What `s32` counts for one byte of a lane's stack: 1 where the stack is flat scratch, a wave's lanes
+   where it is a buffer. `llvm.stacksave` divides by the lanes on both, and makes a program that uses
+   no stack pay for setting one up. */
+#if defined(__GFX11__) || defined(__GFX12__) || defined(__gfx942__) || defined(__gfx950__)
+#define STACK_SCALE 1u
+#else
+#define STACK_SCALE __builtin_amdgcn_wavefrontsize()
+#endif
+
+/* `opt` puts this at the entry of each program function that is still called after inlining
+   (`Gpu.build`); the name is one LLVM's pass accepts for a function without arguments. It calls nothing, so a function that needs no stack
+   still needs none. */
+extern "C" __attribute__((always_inline)) void __cyg_profile_func_enter_bare(void) {
+    u32 top;
+    asm volatile("s_mov_b32 %0, s32" : "=s"(top));
+    if (__builtin_expect(top > STACK_BYTES * STACK_SCALE, 0)) {
+        __builtin_memcpy(fx_err, "stack overflow\0", 16);
+        stop(102);
+    }
 }
 
 /* A failed integer check at `main` (spec/effects.md Rule E3.6.j): kind 0 `Overflow`, 1

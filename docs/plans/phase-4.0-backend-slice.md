@@ -276,12 +276,15 @@ AMD GPU through HIP, like Bend's CUDA artifact but for the machine's GPU:
 - The device runtime `runtime/fixed_rt_gpu.cpp` is compiled to device IR with
   `clang++ -x hip --cuda-device-only -fgpu-rdc -nogpuinc -nogpulib`, the program IR is prefixed
   with the runtime's `target` lines, and `llvm-link`, `opt`, `llc -march=amdgcn -mcpu=<arch>` and
-  `ld.lld -shared` produce a code object. `opt -passes='internalize,default<O2>'` keeps only
+  `ld.lld -shared` produce a code object. `opt -passes='internalize,default<O2>,…'` keeps only
   `fx_kernel` visible, so the runtime is inlined into the program, a self tail call becomes a loop
   (`llc` alone leaves a call that takes stack for each level) and unused runtime code is dropped:
   the kernels of 13 programs take from 0.11 to 1.04 of their time without `opt`, `growing_tables`
   overflows the stack without it, and the code objects shrink from about 390 KB to between 48 and
-  154 KB (`growing_tables`: 430 to 297 KB). `-fgpu-rdc` keeps the runtime's definitions (they are
+  154 KB (`growing_tables`: 430 to 297 KB). The program's functions carry the attribute
+  `instrument-function-entry-inlined`, so that `ee-instrument<post-inline>`, run after `O2`, puts the
+  runtime's stack check at the entry of those that are still called: a stack overflow is a message
+  and status 102, not a memory fault. `-fgpu-rdc` keeps the runtime's definitions (they are
   `hidden`, and the program's declarations resolve); without it the device pass drops functions
   the kernel does not call and the linker leaves the program's calls undefined.
 - The host launcher is generated with the code object embedded as a byte array, compiled by

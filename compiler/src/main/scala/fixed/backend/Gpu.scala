@@ -75,7 +75,8 @@ object Gpu:
     * between two. The device runtime becomes device IR whose definitions are kept for the program
     * (`-fgpu-rdc`), and the program's IR takes its `target` lines. `opt` sees both as one module where
     * only the kernel is visible outside, so it inlines the runtime, turns self tail calls into loops
-    * and drops what the program does not use; `llc` alone does none of that.
+    * and drops what the program does not use; `llc` alone does none of that. The program functions
+    * still called after that then get the runtime's stack check ([[checked]]) at their entry.
     */
   private def build(ir: String, out: Path, arch: String, tools: Tools): Either[Diagnostic, Path] =
     val dir = Backend.outputDir(out)
@@ -94,12 +95,12 @@ object Gpu:
           Seq(tools.compiler.getOrElse("clang++"), "-x", "hip", s"--offload-arch=$arch", "--cuda-device-only") ++
             Seq("-fgpu-rdc", "-S", "-emit-llvm", "-nogpuinc", "-nogpulib", "-O2", "-o", rtll.toString, rt.toString)
         ),
-      () => { val _ = Files.writeString(prog, targetLines(rtll) + ir); true },
+      () => { val _ = Files.writeString(prog, targetLines(rtll) + checked(ir)); true },
       () => run(Seq("llvm-link", rtll.toString, prog.toString, "-o", bc.toString)),
       () =>
         run(
-          Seq("opt", "-passes=internalize,default<O2>", "-internalize-public-api-list=fx_kernel", s"-mcpu=$arch") ++
-            Seq("-o", opt.toString, bc.toString)
+          Seq("opt", "-passes=internalize,default<O2>,function(ee-instrument<post-inline>),always-inline") ++
+            Seq(s"-internalize-public-api-list=fx_kernel,$stackCheck", s"-mcpu=$arch", "-o", opt.toString, bc.toString)
         ),
       () => run(Seq("llc", "-march=amdgcn", s"-mcpu=$arch", "-filetype=obj", "-o", obj.toString, opt.toString)),
       () => run(Seq("ld.lld", "-shared", "-o", hsaco.toString, obj.toString)),
@@ -112,13 +113,21 @@ object Gpu:
     else
       Left(fail(if log.toString.contains("not found on PATH") then log.toString else s"the amdgcn build failed:\n$log"))
 
+  /** The device runtime's stack check, under the name LLVM's `ee-instrument` pass accepts. */
+  private val stackCheck = "__cyg_profile_func_enter_bare"
+
+  /** `ir` with each function it defines marked for the stack check at its entry. */
+  private def checked(ir: String): String =
+    ir.replaceAll("(?m)^(define .*) \\{$", s"$$1 \"instrument-function-entry-inlined\"=\"$stackCheck\" {")
+
   /** The device module's `target` lines, which the program's IR, carrying none, takes. */
   private def targetLines(rtll: Path): String =
     Files.readString(rtll).linesIterator.filter(_.startsWith("target ")).take(2).mkString("", "\n", "\n")
 
   /** The host launcher for a code object: it reads standard input, runs `fx_kernel` as one work
-    * item with a 64 KiB stack, writes the Console buffer (at most 64 MiB) to standard output, and
-    * on a stop prints `fixed: <message>` to the standard error and exits with its status.
+    * item with a 64 KiB stack (`STACK_BYTES` of the device runtime) and 8 KiB for the runtime below
+    * it, writes the Console buffer (at most 64 MiB) to standard output, and on a stop prints
+    * `fixed: <message>` to the standard error and exits with its status.
     */
   private def hostSource(bytes: Array[Byte]): String =
     val hex = bytes.grouped(16).map(_.map(b => f"0x${b & 0xff}%02x").mkString(", ")).mkString(",\n  ")
@@ -150,7 +159,7 @@ object Gpu:
       |    size_t n;
       |    while ((n = std::fread(buf, 1, sizeof buf, stdin)) > 0) input.insert(input.end(), buf, buf + n);
       |    ck(hipInit(0), "hipInit");
-      |    ck(hipDeviceSetLimit(hipLimitStackSize, 65536), "hipDeviceSetLimit");
+      |    ck(hipDeviceSetLimit(hipLimitStackSize, 65536 + 8192), "hipDeviceSetLimit");
       |    hipModule_t mod;
       |    ck(hipModuleLoadData(&mod, fx_hsaco), "hipModuleLoadData");
       |    hipFunction_t fn;
