@@ -343,7 +343,7 @@ final private[typer] class RangeGoal(
       (x, y), {
         val (q, r) = (fresh(vt), fresh(vt))
         hyps += Formula.Cmp(CmpOp.Neq, y, zeroC)
-        hyps ++= Products.division(x, y, signed = vt.lo < 0)(q, r)
+        hyps ++= Products.division(x, y, Products.unsigned(Obligation(vars.toList, Nil, Formula.Lit(true))))(q, r)
         (q, r)
       }
     )
@@ -689,9 +689,9 @@ final private[typer] class RangeGoal(
     */
   private def lawful(ob: Obligation, asked: Obligation => Result): Option[Result] =
     val laws = if s.inPrelude then Nil else s.laws
-    lazy val exact = Products.undivided(ob)
+    lazy val read = Products.divided(ob, divisions.toMap, written = laws.exists(_.divides))
     (laws :: laws.filter(_ => laws.sizeIs > 1).map(List(_))).iterator
-      .flatMap(Laws.applied(_, exact)).map((matched, _) => asked(Products.linear(matched))).find(proved)
+      .flatMap(Laws.applied(_, read)).map((matched, _) => asked(Products.linear(matched))).find(proved)
 
   private def proved(r: Result): Boolean = r match
     case _: Result.Proved => true

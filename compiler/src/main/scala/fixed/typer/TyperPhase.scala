@@ -197,12 +197,20 @@ object TyperPhase extends Phase:
   /** The prelude's props at the top level, as laws: what follows of products from the laws of `Integral`
     * (`spec/stdlib.md` Rule S4.9.k.1). They are proved in the compiler's tests, as the prelude's other laws are.
     */
-  lazy val preludeLemmas: List[fixed.prover.Law] =
+  lazy val preludeLemmas: List[fixed.prover.Law] = fixed.prover.Laws.declared(integralUnit).map(_._2)
+
+  /** The laws of `Integral` themselves (Rule S4.9.k). */
+  lazy val integralLaws: List[fixed.prover.Law] = integral.flatMap(fixed.prover.Laws.ofCap(integralUnit, _))
+
+  private def integral: List[Trees.CapDecl] = preludeLaws.filter(_.name == "Integral")
+
+  /** The prelude's props at the top level and those of `Integral`, typed: no goal of them asks the prover. */
+  private lazy val integralUnit: CompilationUnit =
     val empty = TyperState(Namer.index(Trees.CompilationUnit(Nil, Span.NoSpan))._1)
-    val typed = inPrelude(empty)(PropTyper.topLevel(_, Stdlib.prelude))
+    val typed = inPrelude(empty)(s => PropTyper.topLevel(integral.foldLeft(s)(PropTyper.capProps), Stdlib.prelude))
     val tree = Trees.CompilationUnit(Stdlib.prelude, Span.NoSpan)
     val unit = CompilationUnit(fixed.util.SourceFile.fromString("prelude.fixed", ""))
-    fixed.prover.Laws.declared(unit.copy(tree = Some(tree), typing = Some(typed))).map(_._2)
+    unit.copy(tree = Some(tree), typing = Some(typed))
 
   /** The prelude's capabilities with a default body, whose bodies and props are typed as a program capability's are
     * (`Numeric`'s `checked…`, `spec/stdlib.md` §4.9; `DenseIndexed`'s `at`, Rule S4.16.b).

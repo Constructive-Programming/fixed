@@ -58,7 +58,10 @@ class ProductsSuite extends munit.FunSuite:
   test("what is said of a quotient and a remainder is true of truncating division, for every small pair"):
     for x <- -9 to 9; y <- -9 to 9 if y != 0; signed <- List(true, false) if signed || (x >= 0 && y >= 0) do
       val values = Map("x" -> BigInt(x), "y" -> BigInt(y), "q" -> BigInt(x / y), "r" -> BigInt(x % y))
-      val said = Products.division(Term.Var("x"), Term.Var("y"), signed)(Term.Var("q"), Term.Var("r"))
+      val said = Products.division(Term.Var("x"), Term.Var("y"), if signed then Set.empty else Set("x", "y", "q", "r"))(
+        Term.Var("q"),
+        Term.Var("r")
+      )
       said.foreach(f => assert(Obligation.eval(f, values), s"${Obligation.show(f)} at $values"))
       if signed then
         val others = for q <- -10 to 10; r <- -10 to 10 if (q, r) != (x / y, x % y) yield (q, r)

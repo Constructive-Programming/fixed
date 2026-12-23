@@ -23,12 +23,22 @@ final case class Law(name: String, binders: List[(String, IntSort)], body: Formu
     }
     if named == names then kept.reverse else Nil
 
-  /** The body where the binders are `at`; for a binder of a limited type only where its value is in the range. */
+  /** Whether the instances of the law depend on a quotient or a remainder. */
+  def divides: Boolean = Laws.divisors(body).nonEmpty
+
+  /** The body where the binders are `at`: for a binder of a limited type only where its value is in the range, and for
+    * `/` and `%` only where the divisor is not zero, since they have no value there.
+    */
   def instance(at: Map[String, Term]): Formula =
     val ranges = binders.collect { case (n, t: VarType) =>
       Formula.And(Formula.Cmp(CmpOp.Le, Term.Const(t.lo), at(n)), Formula.Cmp(CmpOp.Le, at(n), Term.Const(t.hi)))
     }
-    (ranges :+ Laws.substituted(body, at)).reduceRight(Formula.Implies(_, _))
+    val conditions = body match
+      case Formula.Implies(l, _) => Laws.conjuncts(l)
+      case _                     => Nil
+    val nonzero = Laws.divisors(body).map(Formula.Cmp(CmpOp.Neq, _, Term.Const(0))).filterNot(conditions.contains)
+    val whole = (nonzero :+ body).reduceRight(Formula.Implies(_, _))
+    (ranges :+ Laws.substituted(whole, at)).reduceRight(Formula.Implies(_, _))
 
 /** The instances of laws a goal is given. A pattern is matched against the goal's operations and its premises', up to
   * the order of `+` and `*`; a binder stands for any part of a sum or a product, so `(z * h + y) * w + x` is a
@@ -47,7 +57,7 @@ object Laws:
     )
 
   /** The props at the top level of `unit` that are laws, in their order: over integers alone, by a type or by bounds of
-    * the prelude, and of `+`, `-`, `*` and comparisons. A capability of the program may have props that the integers
+    * the prelude, and of `+`, `-`, `*`, `/`, `%` and comparisons. A capability of the program may have props that the integers
     * break, so a prop over one says nothing of them.
     */
   def declared(unit: CompilationUnit): List[(Trees.PropDecl, Law)] =
@@ -63,10 +73,30 @@ object Laws:
       lowered.flatMap(b => of(p.name, b.vars, b.value)).map(p -> _)
     }
 
+  /** The props of the capability `d`, typed in `unit`, as laws at its `Self`. */
+  def ofCap(unit: CompilationUnit, d: Trees.CapDecl): List[Law] =
+    val self = unit.symbols.prelude.get(d.name).map(Premises.capSelf(unit, _))
+    Props.declaredIn(d.body).flatMap(p =>
+      PropBody.lowered(unit, p.body, Ambient(self, None)).toOption
+        .map(b => Law(p.name, b.vars.collect { case (n, t: IntSort) => n -> t }, b.value))
+    )
+
   private def of(name: String, vars: List[(String, Sort)], body: Formula): Option[Law] =
     val binders = vars.collect { case (n, t: IntSort) if t != VarType.Bool => n -> t }
-    val arithmetic = Obligation.theoryFree(Obligation(binders, Nil, body))
+    val arithmetic = Obligation.theoryFree(Obligation(binders, Nil, Products.replaced(body, multiplied)))
     Option.when(binders.size == vars.size && binders.nonEmpty && arithmetic)(Law(name, binders, body))
+
+  /** `t` with a product for each quotient and remainder, which the instances of a law give the prover as unknowns. */
+  private def multiplied(t: Term): Term = Products.mapped(t) {
+    case Term.Div(l, r) => Term.Mul(multiplied(l), multiplied(r))
+    case Term.Mod(l, r) => Term.Mul(multiplied(l), multiplied(r))
+  }
+
+  /** What `f` divides by, but for constants other than 0. */
+  private[prover] def divisors(f: Formula): List[Term] = operations(Products.terms(f)).collect {
+    case Term.Div(_, r) => r
+    case Term.Mod(_, r) => r
+  }.filterNot(Obligation.constant(_).exists(_ != 0)).distinct
 
   private def instances(laws: List[Law], ob: Obligation): List[(Law, Formula)] =
     val known = ob.hypotheses.flatMap(conclusions)
@@ -110,12 +140,21 @@ object Laws:
     case Formula.Cmp(CmpOp.Le, Term.Const(k), t) if k == 0 => nonNegative(t, unsigned)
     case _                                                 => false
 
-  /** `f` without the conditions that the types of the variables `unsigned` give ([[byType]]). */
-  def without(f: Formula, unsigned: Set[String]): Formula = f match
-    case Formula.Implies(l, r) =>
-      conjuncts(l).filterNot(byType(_, unsigned)).reduceOption(Formula.And(_, _))
-        .fold(without(r, unsigned))(Formula.Implies(_, without(r, unsigned)))
-    case _ => f
+  /** `f` without the conditions that are `known` or that the types of the variables `unsigned` give ([[byType]]); none
+    * where those give the conclusion or exclude a condition.
+    */
+  def settled(f: Formula, unsigned: Set[String], known: Set[Formula] = Set.empty): Option[Formula] = f match
+    case Formula.Implies(l, r) if !conjuncts(l).exists(excluded(_, unsigned)) =>
+      val left = conjuncts(l).filterNot(c => known(c) || byType(c, unsigned)).reduceOption(Formula.And(_, _))
+      settled(r, unsigned, known).map(g => left.fold(g)(Formula.Implies(_, g)))
+    case _: Formula.Implies => None
+    case Formula.And(l, r)  =>
+      List(l, r).flatMap(settled(_, unsigned, known)).reduceOption(Formula.And(_, _))
+    case _ => Option.when(!byType(f, unsigned))(f)
+
+  private def excluded(c: Formula, unsigned: Set[String]): Boolean = c match
+    case Formula.Cmp(CmpOp.Lt, t, Term.Const(k)) if k <= 0 => nonNegative(t, unsigned)
+    case _                                                 => false
 
   /** The same text for formulas that differ in the order of `&&`, `||` and `==`. */
   def alike(f: Formula): String =
@@ -131,7 +170,7 @@ object Laws:
     case Formula.Or(l, r) => disjuncts(l) ++ disjuncts(r)
     case _                => List(f)
 
-  private def conjuncts(f: Formula): List[Formula] = f match
+  private[prover] def conjuncts(f: Formula): List[Formula] = f match
     case Formula.And(l, r) => conjuncts(l) ++ conjuncts(r)
     case _                 => List(f)
 
@@ -159,11 +198,14 @@ object Laws:
     case Formula.Implies(l, r) => sides(r) ++ sides(l)
     case other                 => Products.terms(other)
 
-  /** The sums and products among `ts` and their parts, each before its parts. */
-  private[prover] def operations(ts: List[Term]): List[Term] = ts.flatMap(t =>
-    val parts = if summands(t).size > 1 then summands(t).map(_._2) else factors(t)
-    if parts.size > 1 then t :: operations(parts) else Nil
-  )
+  /** The sums, products, quotients and remainders among `ts` and their parts, each before its parts. */
+  private[prover] def operations(ts: List[Term]): List[Term] = ts.flatMap {
+    case t @ Term.Div(l, r) => t :: operations(List(l, r))
+    case t @ Term.Mod(l, r) => t :: operations(List(l, r))
+    case t                  =>
+      val parts = if summands(t).size > 1 then summands(t).map(_._2) else factors(t)
+      if parts.size > 1 then t :: operations(parts) else Nil
+  }
 
   private[prover] def variables(t: Term): Set[String] = Obligation.names(Formula.Cmp(CmpOp.Eq, t, t))
 
@@ -189,6 +231,8 @@ object Laws:
     case Term.Add(_, _) | Term.Sub(_, _) =>
       summands(t).map((plus, x) => (if plus then "+" else "-") + sorted(x)).sorted.mkString("(", "", ")")
     case Term.Mul(_, _) => factors(t).map(sorted).sorted.mkString("*")
+    case Term.Div(l, r) => s"(${sorted(l)}/${sorted(r)})"
+    case Term.Mod(l, r) => s"(${sorted(l)}%${sorted(r)})"
     case _              => Obligation.show(t, identity)
 
   private type Binding = Map[String, Term]
@@ -202,6 +246,10 @@ object Laws:
     case (Term.Mul(_, _), Term.Mul(_, _))     =>
       val (ps, ts) = (factors(p), factors(t))
       if ts.size > maxParts then Nil else products(ps, ts, b)
+    case (_: Term.Div, _: Term.Div) | (_: Term.Mod, _: Term.Mod) =>
+      Obligation.operands(p).zip(Obligation.operands(t)).toList.flatMap { case ((p1, p2), (t1, t2)) =>
+        matched(p1, t1, b).flatMap(matched(p2, t2, _))
+      }
     case _ => if p == t then List(b) else Nil
 
   /** The summands `ps` against `ts`: each is one summand, but a last variable takes all that are left, or 0:
@@ -234,11 +282,10 @@ object Laws:
     case _: Term.Var => true
     case _           => false
 
-  private[prover] def substituted(t: Term, at: Binding): Term = t match
-    case Term.Var(n)    => at.getOrElse(n, t)
-    case Term.Add(l, r) => Term.Add(substituted(l, at), substituted(r, at))
-    case Term.Sub(l, r) => Term.Sub(substituted(l, at), substituted(r, at))
-    case Term.Mul(l, r) => Term.Mul(substituted(l, at), substituted(r, at))
-    case _              => t
+  private[prover] def substituted(t: Term, at: Binding): Term = Products.mapped(t) {
+    case Term.Var(n) if at.contains(n) => at(n)
+    case Term.Div(l, r)                => Term.Div(substituted(l, at), substituted(r, at))
+    case Term.Mod(l, r)                => Term.Mod(substituted(l, at), substituted(r, at))
+  }
 
   private[prover] def substituted(f: Formula, at: Binding): Formula = Products.replaced(f, substituted(_, at))

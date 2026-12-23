@@ -31,7 +31,7 @@ class IntegralSuite extends munit.FunSuite:
     val written = laws.map(l => text.linesIterator.find(_.trim.startsWith(s"prop $l:")).get.replace(s"$l:", s"${l}2:"))
     val found = statuses(s"cap Ring extends Integral:\n${written.mkString("\n")}\n")
     assertEquals(found, laws.map(l => s"Ring.${l}2" -> PropStatus.Proved).toMap)
-    assertEquals(laws.size, 12)
+    assertEquals(laws.size, 17)
 
   test("each prelude prop on products follows from `scales`, the ring and the order, without the others"):
     val text = scala.io.Source.fromResource("stdlib/prelude.fixed").mkString.linesIterator
@@ -55,8 +55,26 @@ class IntegralSuite extends munit.FunSuite:
     val expected = Map("grows" -> PropStatus.Failed, "even" -> PropStatus.Proved, "square" -> PropStatus.Open)
     assertEquals(statuses(code, DiagCode.E102), expected)
 
+  test("`/` and `%` have the laws' meaning where the divisor is not zero, and no meaning where it is"):
+    val z = "forall (x: N is Integral, z: N, y: N) ->"
+    val proved = s"prop covers: $n 0 <= x && 0 < y implies x / y * y <= x\nprop turns: $n y < 0 implies y < x % y\n" +
+      s"prop order: $z x <= z && 0 < y implies x / y <= z / y\n"
+    val names = List("covers", "turns", "order").map(_ -> PropStatus.Proved)
+    val rest = s"prop bare: $n x / y * y + x % y == x\nprop bad: $n y != 0 implies x / y <= x\n"
+    val expected = names.toMap ++ Map("bare" -> PropStatus.Open, "bad" -> PropStatus.Failed)
+    assertEquals(statuses(proved + rest, DiagCode.E102), expected)
+
+  /** The proof of `order` needs a product it does not name; stated after it, that leaves its instances as they are. */
+  test("a prop on quotients removes the check of a function whose quotients it speaks of"):
+    val code =
+      "fn gain(a: u64, b: u64, c: u64, d: u64) -> u64 =\n    if c > 0 && a <= b && d >= c: b / c - a / d else: 0\n"
+    val head =
+      "prop order: forall (x: N is Integral, z: N, y: N, w: N) -> 0 <= x && x <= z && 0 < y && y <= w implies x / w <= z / y"
+    assertEquals(codes(code), Set(DiagCode.E080))
+    assertEquals(codes(s"assume $head\n$code"), Set.empty)
+    assertEquals(statuses(s"$head && (x / w) * y <= (x / w) * w\n$code"), Map("order" -> PropStatus.Proved))
+
   test("what the laws say nothing of is refused or outside the fragment"):
-    assertEquals(codes(s"prop p: $n y != 0 implies x / y <= x\n"), Set(DiagCode.E103))
     assertEquals(codes("prop p: forall (x: N is Numeric + Eq) -> x + x == x\n"), Set(DiagCode.E103))
     val open = s"prop two: $n x + x == 2 * x\nprop minus: $n -x == 0 - x\n"
     assertEquals(statuses(open), Map("two" -> PropStatus.Open, "minus" -> PropStatus.Open))
@@ -73,7 +91,7 @@ class IntegralSuite extends munit.FunSuite:
     val mode = java.nio.file.Files.readString(java.nio.file.Path.of("compiler/src/test/fixed/modes/integral.fixed"))
     val assumed = compileCode(mode)
     assertEquals(assumed.diagnostics, Nil)
-    assertEquals(assumed.props.count(_.status == PropStatus.Assumed), 12)
+    assertEquals(assumed.props.count(_.status == PropStatus.Assumed), 17)
     val bare = compileCode(mode.linesIterator.filterNot(_.contains("assume prop scales")).mkString("", "\n", "\n"))
     assertEquals(bare.diagnostics.map(_.code), List(DiagCode.E112))
 

@@ -259,7 +259,7 @@ private[prover] object Premises:
     )
 
   /** `Self` in a capability's props: its bound at its own parameters, as the typer types them. */
-  private def capSelf(unit: CompilationUnit, cap: SymbolId): Type =
+  private[prover] def capSelf(unit: CompilationUnit, cap: SymbolId): Type =
     Type.IsBound(List(Type.CapRef(cap, unit.symbols.typeParamsOf(cap).map(Type.TypeRef(_, Nil)))))
 
   /** Whether `t` satisfies `cap`. */

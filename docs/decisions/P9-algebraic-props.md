@@ -111,6 +111,7 @@ fn volume(
 | 2 | matching, with every prop in scope | `(z * h + y) * w + x` needs no `let row` |
 | 3 | refinements with parameters, on function types and results | `volume` and `voxel` need no added `if` |
 | 4 | the rules of `Products.scala` as props of `Integral` | no program loses a proof |
+| 5 | the laws of division; `distributes` as the rewriting rule | the same, and a prop on quotients removes a check |
 
 After stage 3, `walnut_fdk` as committed, with only its types changed, should run without checks in its loops. That is the measure of the whole.
 
@@ -176,7 +177,19 @@ Four props of the prelude, `signed`, `squares`, `ordered` and `nonNegative`, rep
 - **Props over `Integral`, not in it.** They follow from its laws. In the body of the capability each would be one more law that a satisfying type must prove or assume.
 - **Proved.** A test proves each from `scales`, the ring and the order, without the other three, so that none rests on itself. A compile does not prove them again.
 - **No proof lost.** Over the examples and both sets of benchmarks no prop and no goal changed its status for the worse, and the steps stay within 1 % (`examples`, `bench/runtime`). `walnut_fdk` has 38 fewer open goals, and `volume` keeps one overflow check of its allocation size where it had two: products of three factors match the props too, which the rules in Scala did not cover.
-- **What stays in Scala:** reading a product of sums as a sum of products, which is the ring's laws as a procedure; the choice of instances and its bounds; and the relation of `/` and `%` to `*`. The last is no product rule and `Integral` has no law of division, so a prop over it cannot be written yet (`E103`).
+- **What stays in Scala:** reading a product of sums as a sum of products, which is the ring's laws as a procedure; the choice of instances and its bounds; and the relation of `/` and `%` to `*`. Stage 5 moved the first and the last into the prelude.
+
+### Stage 5 as built (2026-12-23)
+
+`Integral` has five laws of division: `divides`, `remainsBelow`, `remainsAbove`, `remainsPositive` and `remainsNegative` (`spec/stdlib.md` Rule S4.9.k). `/` and `%` are allowed in a prop over it (`spec/properties.md` Rule P4.2.a).
+
+- **Read, not written twice.** `Products` takes the relation of a quotient and a remainder to their operands from those laws, and rewrites a product of sums with the law `distributes`. Their formulas are no longer in Scala.
+- **Laws, not props beside it.** Nothing else in `Integral` implies them, so a type that satisfies it owes them. `modes/integral` assumes five laws more.
+- **Five, each with one condition.** `implies` does not stand in parentheses, so one law with a case for each sign of the divisor cannot be written.
+- **A prop on quotients removes checks.** Where a prop of the file speaks of `/` or `%`, the quotients of a goal are written out for the matching. With `0 <= x && x <= z && 0 < y && y <= w implies x / w <= z / y` in scope, `b / c - a / d` needs no overflow check. A goal without such a prop is read as before.
+- **No proof lost** over the examples and both sets of benchmarks; the steps stay within 1.1 %.
+- **A proof may need a product that the prop does not name.** The prover spends its budget on the prop as written above: the proof needs `(x / w) * y`, and matching invents no term. With `&& (x / w) * y <= (x / w) * w` added at the end of the conclusion it is proved in 158 steps, and still removes the check. Written first, the same fact makes the product a pattern of the prop, which the goal does not have, and the check stays.
+- **What stays in Scala:** the order of the factors of a product, the names of equal products, and the choice of instances with its bounds.
 
 ## What was tried (2026-12-23)
 

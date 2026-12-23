@@ -269,7 +269,7 @@ class CompilerSuite extends munit.FunSuite:
         s"    $src:1:$b: b != 0",
         "  Overflow: 1 entry",
         s"    $src:1:$b: (a != -9223372036854775808 || b != -1)",
-        "  result: b != 0; a == ( * b + ); (0 < b implies  < b && (0 - b) < ); (b < 0 implies b <  &&  < (0 - b)); " +
+        "  result: b != 0; a == ( * b + ); (0 < b implies  < b && 0 < ( + b)); (b < 0 implies b <  && ( + b) < 0); " +
           "(0 <= a implies 0 <= ); (a <= 0 implies  <= 0) => result == ",
         "fn ap",
         "  Overflow: never removable",

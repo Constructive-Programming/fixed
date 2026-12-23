@@ -57,11 +57,11 @@ object PropTyper:
   /** `E103` at an integer operation `t` of a prop body on `ty` whose `checks` (`Overflow`, `DivideByZero`) are not
     * removed (`spec/properties.md` Rule P4.2): on a bounded integer type, not proved; on any other (a type parameter, a
     * choice point), with no range the prover knows. One diagnostic per operation, naming its effects and the ways out;
-    * none where an operand is in error already, or where the laws of `Integral` give `+`, `-` and `*` their meaning
+    * none where an operand is in error already, or where the laws of `Integral` give the operators their meaning
     * (Rule P4.2.a).
     */
   def unprovedArithmetic(s: TyperState, t: fixed.ast.Tree, ty: Type, checks: Resolution.Arith): TyperState =
-    if literalAtParameter(s, t, ty) || (!checks.zero && Members.isIntegral(s, s.unifier.resolve(ty))) then s
+    if literalAtParameter(s, t, ty) || Members.isIntegral(s, s.unifier.resolve(ty)) then s
     else
       val Resolution.Arith(overflow, zero) = checks
       val op = symbol(t)

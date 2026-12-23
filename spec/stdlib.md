@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.29
+**Status:** Draft v0.3.30
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-23
+
+**Changes from v0.3.29.** Rule S4.9.k (`docs/decisions/P9-algebraic-props.md`, stage 5): `Integral` has five laws of `/` and `%`, which a type that satisfies it discharges too. Rule S4.9.k.1: the prover reads a product of sums by `distributes`, and a quotient and a remainder by those five.
 
 **Changes from v0.3.28.** Rule S4.9.k.1 (new; `docs/decisions/P9-algebraic-props.md`, stage 4): four props of the prelude over `Integral`, which give the prover what it knows of products.
 
@@ -699,12 +701,18 @@ pub cap Integral extends Numeric + Ord:
     prop scales: forall (a: Self, b: Self, c: Self) -> a <= b && 0 <= c implies a * c <= b * c
     prop grows: forall (a: Self) -> a < a + 1
     prop discrete: forall (a: Self, b: Self) -> a < b implies a + 1 <= b
+    prop divides: forall (a: Self, b: Self) -> b != 0 implies a == (a / b) * b + a % b
+    prop remainsBelow: forall (a: Self, b: Self) -> 0 < b implies a % b < b && 0 < a % b + b
+    prop remainsAbove: forall (a: Self, b: Self) -> b < 0 implies b < a % b && a % b + b < 0
+    prop remainsPositive: forall (a: Self, b: Self) -> b != 0 && 0 <= a implies 0 <= a % b
+    prop remainsNegative: forall (a: Self, b: Self) -> b != 0 && a <= 0 implies a % b <= 0
 ```
 
 - A law speaks of an operation where it has a value (`spec/properties.md` Rule P4.2.a). `a + b` that overflows has none, so the laws hold of `u8` as of `i64`.
 - The integer types satisfy `Integral`, compiler-provided, and hold the laws by construction, as they hold those of the order (Rule S4.8.a). `f32` and `f64` do not: `f64 satisfies Integral` is `T010`, since they have no `Ord`.
 - A program's data type that satisfies it, or a capability that extends it, discharges each law as Rule S4.8.a says. The operators of a data type are outside the prover's fragment, so each is `E112` until the satisfaction writes `assume prop <law>` for it (`modes/integral`).
-- The laws of division are not among them, nor is what a literal other than 0 and 1 stands for.
+- The last five are the laws of division (owner's decision of 2026-12-23). `/` truncates toward zero, so the remainder is nearer zero than the divisor and has the sign of the dividend. They determine `a / b` and `a % b` wherever `b` is not zero, and say nothing where it is.
+- What a literal other than 0 and 1 stands for is no law.
 
 **Rule S4.9.k.1 (Products, for the prover).** The prover decides sums by itself and knows of a product only what a prop says. The prelude has four props at the top level (`spec/properties.md` Rule P4.3.b) that say it:
 
@@ -720,7 +728,7 @@ prop nonNegative: forall (a: N is Integral, b: N) -> 0 <= a && 0 <= b implies a 
 - They follow from the laws of `Integral`, so they are no laws of it: a type that satisfies `Integral` has nothing more to discharge. Each is proved in the compiler's tests from `scales`, the ring's laws and the order, without the other three.
 - Their instances for the products of a goal are premises of range goals and of props (`spec/effects.md` Rule E3.6.d, item 2; `spec/properties.md` Rule P7.2), in every file and in the prelude. They have no line in `props.lock`; the prover's version covers them.
 - Their names are not in a program's scope, so a program may declare a prop `ordered` of its own.
-- **What the compiler keeps** is the ring's part and the choice of instances: a product of sums is read as a sum of products, equal products have one name, and an instance that names a product the goal and its premises do not have is left out. The relation of `/` and `%` to `*` stays in the compiler too, since no law of `Integral` speaks of division.
+- **What the compiler keeps** is the order in which laws are applied and the choice of instances. A product of sums is read as a sum of products by the law `distributes`, from the left to the right, one summand at a time. A quotient and a remainder are two unknown integers, of which the five laws of division say what is true. The compiler reads both from the text of the prelude. That the factors of a product may stand in any order, that equal products have one name, and that an instance naming a product the goal and its premises do not have is left out, is its own.
 
 ### 4.10 `cap Show`
 

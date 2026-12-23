@@ -42,6 +42,11 @@ M satisfies Integral:
     assume prop scales
     assume prop grows
     assume prop discrete
+    assume prop divides
+    assume prop remainsBelow
+    assume prop remainsAbove
+    assume prop remainsPositive
+    assume prop remainsNegative
 
 fn place(y: N is Integral, h: N, z: N) -> N with Overflow = if y < h: z * h + y else: y - h + 1
 

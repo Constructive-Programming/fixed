@@ -2,7 +2,8 @@ package fixed.prover
 
 /** Products of variables in range goals (`spec/effects.md` Rule E3.6.d, item 2). The prover decides linear arithmetic, so
   * each product of variables becomes one unknown integer, and what multiplication makes true of it is stated by the
-  * instances of the prelude's props over `Integral` for the products the obligation names, at most [[maxLemmas]].
+  * instances of the prelude's props over `Integral` for the products the obligation names, at most [[maxLemmas]];
+  * products of sums, quotients and remainders are read by the laws of `Integral` themselves ([[IntegralLaws]]).
   * A prop is true of all integers, and the value stated of a product with a constant factor ([[linear]]) wherever the
   * premises are, so a proof of the result is a proof of the obligation; the search is the same linear one, with the
   * same budget. A counterexample of the result says nothing: an unknown need not be a product.
@@ -20,23 +21,27 @@ object Products:
   /** A sum of products, each with its coefficient, none zero. */
   private type Poly = Map[Monomial, BigInt]
 
-  /** What is true of `x / y`, `q`, and of `x % y`, `r`, where `y != 0`: `x == q * y + r`, `r` nearer zero than `y` and of
-    * `x`'s sign (truncating). Without `signed`, `r >= 0` and `y >= 0` are known.
+  /** What is true of `x / y`, `q`, and of `x % y`, `r`, where `y != 0`: what the laws of `Integral` say of them
+    * ([[IntegralLaws]]), without the cases and the conditions that no negative value of the variables `unsigned`
+    * settles.
     */
-  def division(x: Term, y: Term, signed: Boolean)(q: Term, r: Term): List[Formula] =
-    val (zero, minus) = (Term.Const(0), Term.Sub(Term.Const(0), y))
-    val (lt, le) = (Formula.Cmp(CmpOp.Lt, _, _), Formula.Cmp(CmpOp.Le, _, _))
-    val unsigned = List(
-      Formula.Cmp(CmpOp.Eq, x, Term.Add(Term.Mul(q, y), r)),
-      Formula.Implies(lt(zero, y), Formula.And(lt(r, y), lt(minus, r)))
-    )
-    if !signed then unsigned
-    else
-      unsigned ++ List(
-        Formula.Implies(lt(y, zero), Formula.And(lt(y, r), lt(r, minus))),
-        Formula.Implies(le(zero, x), le(zero, r)),
-        Formula.Implies(le(x, zero), le(r, zero))
-      )
+  def division(x: Term, y: Term, unsigned: Set[String])(q: Term, r: Term): List[Formula] =
+    val nonzero = Formula.Cmp(CmpOp.Neq, y, Term.Const(0))
+    IntegralLaws.division.flatMap { case (law, a, b) =>
+      val read = replaced(_, mapped(_) { case Term.Div(_, _) => q; case Term.Mod(_, _) => r })
+      Laws.settled(read(law.instance(Map(a -> x, b -> y))), unsigned, Set(nonzero))
+    }
+
+  /** `t` with the outermost parts that `f` is defined on replaced. */
+  private[prover] def mapped(t: Term)(f: PartialFunction[Term, Term]): Term = f.applyOrElse(
+    t,
+    {
+      case Term.Add(l, r) => Term.Add(mapped(l)(f), mapped(r)(f))
+      case Term.Sub(l, r) => Term.Sub(mapped(l)(f), mapped(r)(f))
+      case Term.Mul(l, r) => Term.Mul(mapped(l)(f), mapped(r)(f))
+      case other          => other
+    }
+  )
 
   /** Whether `ob` multiplies two terms that both have variables, or divides by one that has. */
   def in(ob: Obligation): Boolean = (ob.goal :: ob.hypotheses).exists(f => terms(f).exists(multiplies))
@@ -50,26 +55,43 @@ object Products:
     * where the divisor is not zero ([[division]]). Where it is zero the operation has no value and nothing is said of
     * its unknown: a premise that holds there does not depend on it, and a goal is proved for every value of it.
     */
-  def undivided(ob: Obligation): Obligation =
+  def undivided(ob: Obligation): Obligation = quotients(ob)._1
+
+  /** [[undivided]], and the names it gives each division. */
+  private def quotients(ob: Obligation): (Obligation, List[((Term, Term), (Term, Term))]) =
+    val before = ob.vars.count(_._1.startsWith("quotient~"))
     val met = scala.collection.mutable.LinkedHashMap.empty[(Term, Term), (Term, Term)]
     def divided(l: Term, r: Term) =
-      met.getOrElseUpdate((l, r), (Term.Var(s"quotient~${met.size}"), Term.Var(s"remainder~${met.size}")))
-    def term(t: Term): Term = t match
+      val i = before + met.size
+      met.getOrElseUpdate((l, r), (Term.Var(s"quotient~$i"), Term.Var(s"remainder~$i")))
+    def term(t: Term): Term = mapped(t) {
       case Term.Div(l, r) if variable(r) => divided(term(l), term(r))._1
       case Term.Mod(l, r) if variable(r) => divided(term(l), term(r))._2
-      case Term.Add(l, r)                => Term.Add(term(l), term(r))
-      case Term.Sub(l, r)                => Term.Sub(term(l), term(r))
-      case Term.Mul(l, r)                => Term.Mul(term(l), term(r))
-      case _                             => t
+    }
     val goal :: hyps = (ob.goal :: ob.hypotheses).map(replaced(_, term)): @unchecked
     val facts = met.toList.flatMap { case ((x, y), (q, r)) =>
       val nonzero = Formula.Cmp(CmpOp.Neq, y, Term.Const(0))
-      division(x, y, signed = true)(q, r).map(Formula.Implies(nonzero, _))
+      division(x, y, unsigned(ob))(q, r).map(Formula.Implies(nonzero, _))
     }
     val unknowns = met.values.toList.flatMap((q, r) => List(q, r)).collect { case Term.Var(n) =>
       n -> Sort.Opaque("integer")
     }
-    ob.copy(vars = ob.vars ++ unknowns, hypotheses = hyps ++ facts, goal = goal)
+    (ob.copy(vars = ob.vars ++ unknowns, hypotheses = hyps ++ facts, goal = goal), met.toList)
+
+  /** [[undivided]] for the instances of laws. Where one of them speaks of quotients they are `written`: those just
+    * named and those that `read` names by variables of `ob`, each in place of its name and equal to it.
+    */
+  def divided(ob: Obligation, read: Map[(Term, Term), (Term, Term)], written: Boolean): Obligation =
+    val (exact, met) = quotients(ob)
+    val had = exact.vars.map(_._1).toSet
+    val at = (if written then read.toList ++ met else Nil)
+      .flatMap { case ((x, y), (q, r)) => List(q -> Term.Div(x, y), r -> Term.Mod(x, y)) }
+      .collect { case (Term.Var(n), t) if had(n) && Laws.variables(t).subsetOf(had) => n -> t }.toMap
+    val equal = at.toList.sortBy(_._1).map((n, t) => Formula.Cmp(CmpOp.Eq, Term.Var(n), t))
+    exact.copy(
+      hypotheses = exact.hypotheses.map(Laws.substituted(_, at)) ++ equal,
+      goal = Laws.substituted(exact.goal, at)
+    )
 
   /** The variables of `ob` whose type has no negative value. */
   def unsigned(ob: Obligation): Set[String] = ob.vars.collect { case (n, t: VarType) if t.lo >= 0 => n }.toSet
@@ -107,7 +129,9 @@ object Products:
     def of(targets: List[Monomial]) =
       Laws.matching(lemmas, targets.map(_.map(Term.Var(_)).reduce(Term.Mul(_, _)))).map(_._2)
         .filter(f => terms(f).flatMap(poly(_, Map.empty)).flatMap(_.keys).forall(m => m.size < 2 || had(m)))
-        .map(f => Laws.without(replaced(f, t => poly(t, Map.empty).fold(t)(sum)), nonNegative)).distinctBy(Laws.alike)
+        .flatMap(f => Laws.settled(replaced(f, t => poly(t, Map.empty).fold(t)(sum)), nonNegative)).distinctBy(
+          Laws.alike
+        )
     val two = of(pairs.take(maxProducts)).take(maxLemmas)
     two ++ (if more.isEmpty then Nil else of(more ++ pairs.take(maxProducts)).filterNot(two.contains).take(maxLemmas))
 
@@ -134,17 +158,15 @@ object Products:
       case (known, _) => known
     }
 
+  /** `p` with the variables of `names` as their sums; `p` where that has too many summands. */
   private def substituted(p: Poly, names: Map[String, Poly]): Poly =
-    p.toList.map { (m, k) =>
-      m.map(v => names.getOrElse(v, Map(List(v) -> BigInt(1)))).foldLeft[Poly](Map(Nil -> k))(times)
-    }.foldLeft[Poly](Map.empty)(plus)
+    p.toList.foldLeft(Option(Map.empty: Poly)) { case (done, (m, k)) =>
+      done.zip(poly(m.map(Term.Var(_)).foldLeft[Term](Term.Const(k))(Term.Mul(_, _)), names)).map(plus)
+    }.getOrElse(p)
 
   private def plus(a: Poly, b: Poly): Poly = (a.keySet ++ b.keySet).map(m =>
     m -> (a.getOrElse(m, BigInt(0)) + b.getOrElse(m, BigInt(0)))
   ).filter(_._2 != 0).toMap
-
-  private def times(a: Poly, b: Poly): Poly =
-    (for (m, j) <- a.toList; (n, k) <- b.toList yield Map((m ++ n).sorted -> j * k)).foldLeft[Poly](Map.empty)(plus)
 
   /** `t` as a sum of products, the variables of `names` as their sums; none where it is not one of `+`, `-` and `*`. */
   private def poly(t: Term, names: Map[String, Poly]): Option[Poly] =
@@ -154,8 +176,20 @@ object Products:
       case Term.Const(k)  => Some(if k == 0 then Map.empty else Map(Nil -> k))
       case Term.Add(l, r) => both(l, r).map(plus)
       case Term.Sub(l, r) => both(l, r).map((a, b) => plus(a, b.view.mapValues(-_).toMap))
-      case Term.Mul(l, r) => both(l, r).filter((a, b) => a.size * b.size <= maxTerms).map(times)
+      case Term.Mul(l, r) => both(l, r).filter((a, b) => a.size * b.size <= maxTerms).flatMap(multiplied)
       case _              => None
+
+  /** `a * b`: of two products by the order of their factors, and of a sum by the law `distributes`, read from the left
+    * to the right: `(a + b) * c` is `a * c + b * c`, with the first summand for `a` and the others for `b`.
+    */
+  private def multiplied(a: Poly, b: Poly): Option[Poly] =
+    if a.size > 1 then
+      val first = a.minBy((m, _) => product(m))
+      IntegralLaws.distributes.flatMap(law =>
+        poly(law.right, Map(law.a -> Map(first), law.b -> (a - first._1), law.c -> b))
+      )
+    else if b.size > 1 then multiplied(b, a)
+    else Some(for (m, j) <- a; (n, k) <- b yield (m ++ n).sorted -> j * k)
 
   /** `f` with each operand `t` of its comparisons, outside a premise's binders, as `term(t)`. */
   private[prover] def replaced(f: Formula, term: Term => Term): Formula =

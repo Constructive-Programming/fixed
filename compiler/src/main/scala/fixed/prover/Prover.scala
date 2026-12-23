@@ -65,7 +65,7 @@ object Prover:
   /** The library's version and this translation's (`+18`; raise it when the translation or what a status means
     * changes); part of the key of a recorded status (Rule P7.1.b).
     */
-  val version: String = "princess-2026-05-20+18"
+  val version: String = "princess-2026-05-20+19"
 
   /** The default budget in steps (Rule P7.1.a). */
   val defaultBudget: Long = 100000

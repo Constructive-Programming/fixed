@@ -103,8 +103,8 @@ says otherwise.
 
 A prop may stand at the top level. `Integral` is `Numeric` and `Ord`
 with the laws of the integers
-([`stdlib.md` §4.9](../stdlib.md)), so a prop over it can use `+`, `-`
-and `*`:
+([`stdlib.md` §4.9](../stdlib.md)), so a prop over it can use `+`, `-`,
+`*`, `/` and `%`:
 
 ```fixed
 prop rowFits: forall (y: N is Integral, h: N, z: N, d: N) ->
@@ -115,8 +115,10 @@ The prover shows it from the laws. It is algebra: it says how the
 operations relate where they have a value, and nothing of overflow.
 Whether `z * h + y` fits a `u64` is decided where the code runs it.
 Without `0 <= h` the prop stays open, since it is false for negative
-numbers. `/`, `%` and literals other than 0 and 1 have no law yet. What
-the prover knows of products are props like this one in the prelude
+numbers. A prop with `/` or `%` needs a divisor that is not zero, as in
+`0 <= x && 0 < y implies x / y * y <= x`. Literals other than 0 and 1
+have no law yet. What the prover knows of products and quotients are
+laws and props like this one in the prelude
 ([`stdlib.md`](../stdlib.md) Rule S4.9.k.1).
 
 The built-in integer types are `Integral`; floats are not. A type of
