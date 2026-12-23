@@ -100,10 +100,21 @@ What the checker showed about the contract is in rules 2 and 4 to 6 above.
 |---|---:|---:|---:|
 | ten lists of 1,000,000 elements, built and folded in turn | 33 MB | 33 MB | −30 % |
 | a loop that does so with ten short lists at each step | 2.1 MB | 2.0 MB | −46 % |
-| ten lists, each mapped from the one before | 346 MB | 64 MB | +5 % |
+| ten lists, each mapped from the one before and read again after that | 346 MB | 64 MB | +5 % |
 | 900 steps, each aborts in a list of 10,000 | 2.4 MB | 2.3 MB | −65 % |
 
-The third row is the price of areas: cells whose lives overlap are freed together. The text of the function bounds the factor.
+The third row is the price of areas: cells whose lives overlap are freed together. The text of the function bounds the factor. The owner accepted it for now (2026-12-23). It takes lives that overlap in pairs, so that the area is never empty. Where each list is dead when the next is built from it, the peak is 33 MB with frames and without, as `map` then rebuilds the list in its own cells.
+
+**All parts together, against `main` before them** (`a7ccca06`; best of 12 on a busy machine; the other 13 programs are at most 1 % slower):
+
+| Program | Instructions | Time | Heap cells |
+|---|---:|---:|---:|
+| `pairs` | −54 % | −39 % | 1,005,003 → 3 |
+| `points` | −47 % | −48 % | 1,005,003 → 3 |
+| `shared_map` | −46 % | −25 % | 2,010,003 → 3 |
+| `tree_twice` | −37 % | −24 % | 2,000,005 → 5 |
+| `bintrees` | −26 % | −13 % | 1,048,580 → 5 |
+| `scratch_tree` | −14 % | −12 % | 1,260,003 → 3 |
 
 **The checker of counted code** reports nothing on 800 builds, 27,192 functions. 739 cells are built in a destination, 206 of them with a hole (none at part 1); 948 calls are given the caller's own area and 484 its destination.
 
