@@ -3,7 +3,9 @@
 This is a starting point for formalizing Fixed, **not a proof of the full language
 or its Scala compiler**. It is a standalone Lean 4.37.1 project with no external
 library dependencies. The core supports variables, annotated functions,
-application, unit, booleans, conditionals, and empty elimination. A separate
+application, unit, booleans, conditionals, empty elimination, sequences of a known
+size read without a bounds check, and a test of two sizes. A layer on top has
+[types indexed by sizes](#types-indexed-by-sizes). A separate
 [memory model](Memory.md) proves reference safety for checked frame allocation,
 construction, scoped roots, heap ownership, borrows, scope cleanup, immutable
 heap fields, and recursive drops. It also refines concrete reference-count
@@ -24,7 +26,8 @@ lake build
 The default build includes the examples and axiom audit. `Fixed/Audit.lean` uses
 `#guard_msgs` to check the exact axiom dependencies of the principal results;
 introducing an admitted proof or a new axiom into those results fails the build.
-The core results depend only on Lean's standard `propext`. The memory safety
+The core results depend only on Lean's standard `propext`; those about indexed
+types also use `Quot.sound`. The memory safety
 results also use `Quot.sound`, and most of them `Classical.choice`, which Lean's
 own `omega` and library lemmas bring in. These are standard Lean axioms, with exact dependencies
 guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external solver oracles.
@@ -46,6 +49,8 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Checker.lean`: the executable, annotation-directed `infer` accepts exactly
   the declarative typing relation (`infer_iff`). `accepted_safe` and
   `rejects_empty` connect the checker to the safety and consistency results.
+- `Indexed.lean`: types indexed by sizes, a checker for them, and their translation to
+  the core ([below](#types-indexed-by-sizes)).
 - `Quantity.lean`: the tables in `spec/quantities.md` §3 form a commutative
   semiring; exclusive-branch join is associative, commutative and idempotent;
   its induced order has the least-upper-bound property, and addition and
@@ -54,6 +59,33 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Examples.lean`: accepted and rejected terms, a beta step, substitution under
   nested binders, empty elimination, reusable functions, and branch versus
   sequential quantities.
+
+### Types indexed by sizes
+
+`Indexed.lean` models §3 to §5 of `docs/decisions/P10-indexed-types.md`, which the
+compiler does not have yet. A program is a list of functions. Each has index names,
+premises over them, a type and a body; a size is a term, such as `n + 3` or `w * h`.
+
+- *Equal types.* Two sizes are equal where every choice of numbers that meets the
+  premises makes them so (`Proved`). A test of two sizes is a premise in its branches.
+- *`inst_typing`.* Any numbers that meet the premises turn the program into a term of
+  `Core.lean` with the corresponding type. There a size is a number and type equality is
+  `=`, so the core, its checker and the machines need no rule for names or premises.
+- *`soundness`, `accepted_safe`.* An accepted program is never stuck. A read past the end
+  is stuck, so no read without a check is out of bounds.
+- *`link_strip`.* Two instances of a function differ in type annotations only. An index
+  asks for no copy per size.
+- *`indexed_runChecked_good`* (`Memory/Resource/Indexed.lean`). The same on the
+  reference-counted machine: a value or a timeout, never stuck, never refused by the rules of its counts.
+- *`uncallable`* (`Indexed/Examples.lean`). A function with contradictory premises is
+  accepted and could read out of bounds. No call of it has a type, because a call must
+  prove the premises.
+
+The prover is a parameter: `infer` takes any `Prover` with a proof that it never proves
+what is false. That is an **assumption** about the compiler's prover. `infer_sound` is one
+direction only, unlike the core's `infer_iff`, since a prover may leave a true equation
+open. Not modeled: recursive functions, `_`, invariants of data types, refinements,
+capabilities with an index (P10 §9), and machine integers that wrap around.
 
 The frame machine adds `Fixed.Memory.execute_iff`, `accepted_preserves`,
 `reset_no_dangling`, `accepted_no_dangling`, and `run_absent_stays_absent`.
@@ -334,7 +366,9 @@ in `compiler/src/main/scala/fixed/core/Types.scala`. Function application and
 lexical binding model the simply typed fragment of `spec/type_system.md` §4.2
 and §5.5. Explicit `absurd` represents empty elimination (§5.6); there is no
 implicit subtyping rule. The core is monomorphic and nonrecursive. Its functions
-can be copied and discarded. It contains no universe or dependent types.
+can be copied and discarded. It contains no universe and no dependent types.
+`Ty.fin n` and `Ty.vec n` stand for `u64 is below(n)` and a sequence of `n` cells; an
+index term is no program, so `Indexed.lean` adds no evaluation to type equality.
 
 This correspondence is a design mapping, not a verified translation. Neither
 `Typer.scala` nor its unifier calls this checker. How `Quantity.lean` matches

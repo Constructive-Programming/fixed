@@ -8,11 +8,15 @@ theorem runtime_ind (motive : RuntimeTerm → Prop)
     (lam : ∀ a body, motive body → motive (.lam a body))
     (app : ∀ f x, motive f → motive x → motive (.app f x))
     (ite : ∀ c t f, motive c → motive t → motive f → motive (.ite c t f))
+    (idx : ∀ n k, motive (.idx n k)) (vec : ∀ cs, motive (.vec cs))
+    (read : ∀ v i, motive v → motive i → motive (.read v i))
+    (sameSize : ∀ x y t f, motive x → motive y → motive t → motive f → motive (.sameSize x y t f))
     (absurd : ∀ a body, motive body → motive (.absurd a body)) (e : RuntimeTerm) : motive e := by
   refine RuntimeTerm.rec (motive_1 := fun _ => True) (motive_2 := motive)
-    (by trivial) (by intro; trivial) (by intro; trivial) (by intros; trivial)
+    (by trivial) (by intro; trivial) (by intros; trivial) (by intro; trivial)
+    (by intros; trivial) (by intros; trivial)
     (by intro v _; exact value v) (by intro n; exact var n)
-    unit bool lam app ite absurd e
+    unit bool lam app ite idx vec read sameSize absurd e
 
 theorem replace_refs (e : RuntimeTerm) (n : Nat) (v : Value) (q : Addr) :
     (replace n v e).refs.count q = e.refs.count q + occurrences n e * v.refs.count q := by
@@ -20,13 +24,20 @@ theorem replace_refs (e : RuntimeTerm) (n : Nat) (v : Value) (q : Addr) :
   | value w => simp [replace, occurrences, RuntimeTerm.refs]
   | var m =>
     by_cases h : n = m <;> simp [replace, occurrences, RuntimeTerm.refs, h]
-  | unit | bool b => simp [replace, occurrences, RuntimeTerm.refs]
+  | unit | bool b | idx m k | vec cs => simp [replace, occurrences, RuntimeTerm.refs]
   | lam a body ih => simpa [replace, occurrences, RuntimeTerm.refs] using ih (n + 1)
   | app f x ihf ihx =>
     simp only [replace, occurrences, RuntimeTerm.refs, List.count_append, ihf, ihx, Nat.add_mul]
     omega
   | ite c t f ihc iht ihf =>
     simp only [replace, occurrences, RuntimeTerm.refs, List.count_append, ihc, iht, ihf,
+      Nat.add_mul]
+    omega
+  | read w i ihw ihi =>
+    simp only [replace, occurrences, RuntimeTerm.refs, List.count_append, ihw, ihi, Nat.add_mul]
+    omega
+  | sameSize x y t f ihx ihy iht ihf =>
+    simp only [replace, occurrences, RuntimeTerm.refs, List.count_append, ihx, ihy, iht, ihf,
       Nat.add_mul]
     omega
   | absurd a body ih => simpa [replace, occurrences, RuntimeTerm.refs] using ih n
@@ -107,7 +118,7 @@ theorem values_frameRefs (e : RuntimeTerm) :
     Frame.refs ⟨e.values.map some⟩ = e.refs := by
   induction e using runtime_ind with
   | value v => simp [RuntimeTerm.values, RuntimeTerm.refs, Frame.refs, Slot.refs]
-  | var n | unit | bool b => rfl
+  | var n | unit | bool b | idx n k | vec cs => rfl
   | lam a body ih => simpa [RuntimeTerm.values, RuntimeTerm.refs, Frame.refs] using ih
   | app f x ihf ihx =>
     simp only [RuntimeTerm.values, RuntimeTerm.refs, List.map_append, Frame.refs,
@@ -117,6 +128,14 @@ theorem values_frameRefs (e : RuntimeTerm) :
     simp only [RuntimeTerm.values, RuntimeTerm.refs, List.map_append, Frame.refs,
       List.flatMap_append] at ihc iht ihf ⊢
     rw [ihc, iht, ihf]
+  | read v i ihv ihi =>
+    simp only [RuntimeTerm.values, RuntimeTerm.refs, List.map_append, Frame.refs,
+      List.flatMap_append] at ihv ihi ⊢
+    rw [ihv, ihi]
+  | sameSize x y t f ihx ihy iht ihf =>
+    simp only [RuntimeTerm.values, RuntimeTerm.refs, List.map_append, Frame.refs,
+      List.flatMap_append] at ihx ihy iht ihf ⊢
+    rw [ihx, ihy, iht, ihf]
   | absurd a body ih => simpa [RuntimeTerm.values, RuntimeTerm.refs, Frame.refs] using ih
 
 theorem config_resource (v : ConfigValid s e) : Valid s := by
@@ -130,7 +149,7 @@ theorem mem_refs_of_values (e : RuntimeTerm) (w : Value) (q : Addr)
     simp only [RuntimeTerm.values, List.mem_singleton] at hv
     subst v
     exact hq
-  | var n | unit | bool b => contradiction
+  | var n | unit | bool b | idx n k | vec cs => contradiction
   | lam a body ih =>
     exact ih (by simpa [RuntimeTerm.values] using hv)
   | app f x ihf ihx =>
@@ -144,16 +163,24 @@ theorem mem_refs_of_values (e : RuntimeTerm) (w : Value) (q : Addr)
     · exact Or.inl (Or.inl (ihc hc))
     · exact Or.inl (Or.inr (iht ht))
     · exact Or.inr (ihf hf)
+  | read v i ihv ihi =>
+    simp only [RuntimeTerm.values, List.mem_append] at hv
+    simp only [RuntimeTerm.refs, List.mem_append]
+    exact hv.elim (fun h => Or.inl (ihv h)) (fun h => Or.inr (ihi h))
+  | sameSize x y t f ihx ihy iht ihf =>
+    simp only [RuntimeTerm.values, List.mem_append] at hv
+    simp only [RuntimeTerm.refs, List.mem_append]
+    exact hv.imp (Or.imp (Or.imp ihx ihy) iht) ihf
   | absurd a body ih => exact ih (by simpa [RuntimeTerm.values] using hv)
 
 def LiveValue (rc : Graph.Rc.State) (v : Value) : Prop :=
   ∀ p, v.addr = some p → ∃ c, rc.cells p = some c
 
-theorem knownClosure_sync (hv : KnownClosure s v) (hl : LiveValue rc v) :
-    KnownClosure { s with objects := syncObjects s rc } v := by
-  intro p a body h
-  obtain ⟨o, ho, hc⟩ := hv p a body h
-  obtain ⟨c, hcell⟩ := hl p (by simp [h, Value.addr])
+theorem known_sync (hv : Known s v) (hl : LiveValue rc v) :
+    Known { s with objects := syncObjects s rc } v := by
+  intro p h
+  obtain ⟨o, ho, hc⟩ := hv p h
+  obtain ⟨c, hcell⟩ := hl p h
   exact ⟨o, by simp [syncObjects, hcell, ho], hc⟩
 
 theorem config_term (v : ConfigValid s e) : TermValid s e := by
@@ -165,45 +192,46 @@ theorem config_term (v : ConfigValid s e) : TermValid s e := by
   rw [hf, frameRoots_cons, hv, List.count_append] at hr
   omega
 
+/-- Any part of a term is valid where the term is. -/
+theorem term_part (v : TermValid s e) (hr : ∀ q, f.refs.count q ≤ e.refs.count q)
+    (hv : ∀ w ∈ f.values, w ∈ e.values) : TermValid s f :=
+  ⟨v.effect, fun q => Nat.le_trans (hr q) (v.live q), fun w hw => v.closures w (hv w hw)⟩
+
 theorem term_appLeft (v : TermValid s (.app f x)) : TermValid s f :=
-  ⟨v.effect, by
-      intro q
-      have h := v.live q
-      simp only [RuntimeTerm.refs, List.count_append] at h ⊢
-      omega,
-    fun w hw => v.closures w (by simp [RuntimeTerm.values, hw])⟩
+  term_part v (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp [RuntimeTerm.values, hw])
 
 theorem term_appRight (v : TermValid s (.app f x)) : TermValid s x :=
-  ⟨v.effect, by
-      intro q
-      have h := v.live q
-      simp only [RuntimeTerm.refs, List.count_append] at h ⊢
-      omega,
-    fun w hw => v.closures w (by simp [RuntimeTerm.values, hw])⟩
+  term_part v (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp [RuntimeTerm.values, hw])
 
 theorem term_iteCond (v : TermValid s (.ite c t f)) : TermValid s c :=
-  ⟨v.effect, by
-      intro q
-      have h := v.live q
-      simp only [RuntimeTerm.refs, List.count_append] at h ⊢
-      omega,
-    fun w hw => v.closures w (by simp [RuntimeTerm.values, hw])⟩
+  term_part v (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp [RuntimeTerm.values, hw])
 
 theorem term_iteThen (v : TermValid s (.ite c t f)) : TermValid s t :=
-  ⟨v.effect, by
-      intro q
-      have h := v.live q
-      simp only [RuntimeTerm.refs, List.count_append] at h ⊢
-      omega,
-    fun w hw => v.closures w (by simp [RuntimeTerm.values, hw])⟩
+  term_part v (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp [RuntimeTerm.values, hw])
 
 theorem term_iteElse (v : TermValid s (.ite c t f)) : TermValid s f :=
-  ⟨v.effect, by
-      intro q
-      have h := v.live q
-      simp only [RuntimeTerm.refs, List.count_append] at h ⊢
-      omega,
-    fun w hw => v.closures w (by simp [RuntimeTerm.values, hw])⟩
+  term_part v (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp [RuntimeTerm.values, hw])
+
+theorem term_readLeft (h : TermValid s (.read v i)) : TermValid s v :=
+  term_part h (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp [RuntimeTerm.values, hw])
+
+theorem term_readRight (h : TermValid s (.read v i)) : TermValid s i :=
+  term_part h (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp [RuntimeTerm.values, hw])
+
+theorem term_sizeLeft (h : TermValid s (.sameSize x y t f)) : TermValid s x :=
+  term_part h (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp [RuntimeTerm.values, hw])
+
+theorem term_sizeRight (h : TermValid s (.sameSize x y t f)) : TermValid s y :=
+  term_part h (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp [RuntimeTerm.values, hw])
 
 theorem term_absurd (v : TermValid s (.absurd a body)) : TermValid s body :=
   ⟨v.effect, v.live, v.closures⟩
@@ -238,7 +266,7 @@ theorem sync_effect (v : EffectValid s) (vrc : Graph.Rc.Valid rc)
     by_cases hl : (rc.cells p).isSome
     · simpa [syncObjects, hl] using ho
     · simp [syncObjects, hl] at ho
-  apply knownClosure_sync (v.objectClosures p o hold a body hcode w hw)
+  apply known_sync (v.objectClosures p o hold a body hcode w hw)
   intro q ha
   have hwrefs : w.refs = [q] := by cases w <;> simp_all [Value.addr, Value.refs]
   have hqbody : q ∈ body.refs := mem_refs_of_values body w q hw (by simp [hwrefs])
@@ -257,7 +285,7 @@ theorem reframe_tail (s : State) (e : RuntimeTerm) : (reframe s e).frames.tail =
 theorem config_from_effect (vs : ConfigValid s e) (vt : EffectValid t)
     (hsame : t.frames.tail = s.frames.tail)
     (heffect : ∀ q, t.rc.roots.count q + e.refs.count q = s.rc.roots.count q + e'.refs.count q)
-    (known : ∀ w ∈ e'.values, KnownClosure t w) : ConfigValid (reframe t e') e' := by
+    (known : ∀ w ∈ e'.values, Known t w) : ConfigValid (reframe t e') e' := by
   obtain ⟨f, outer, hf, slots⟩ := vs.current
   have ht := vt.frames
   cases htframes : t.frames with

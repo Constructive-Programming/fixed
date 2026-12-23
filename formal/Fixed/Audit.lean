@@ -1,4 +1,5 @@
 import Fixed.Examples
+import Fixed.Indexed.Examples
 import Fixed.Memory.Examples
 import Fixed.Memory.Heap.Examples
 import Fixed.Memory.Graph.Examples
@@ -24,6 +25,18 @@ import Fixed.Memory.Runtime.Examples
 /-- info: 'Fixed.rejects_empty' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.rejects_empty
+/-- info: 'Fixed.Indexed.inst_typing' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Indexed.inst_typing
+/-- info: 'Fixed.Indexed.accepted_safe' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Indexed.accepted_safe
+/-- info: 'Fixed.Indexed.link_strip' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Indexed.link_strip
+/-- info: 'Fixed.Memory.Resource.indexed_runChecked_good' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Resource.indexed_runChecked_good
 /-- info: 'Fixed.Quantity.mul_add' does not depend on any axioms -/
 #guard_msgs in
 #print axioms Fixed.Quantity.mul_add

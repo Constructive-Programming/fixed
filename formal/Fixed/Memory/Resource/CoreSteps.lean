@@ -6,8 +6,8 @@ structure StepEffect (s : State) (e : RuntimeTerm) (t : State) (e' : RuntimeTerm
   effect : EffectValid t
   outer : t.frames.tail = s.frames.tail
   roots : ∀ q, t.rc.roots.count q + e.refs.count q = s.rc.roots.count q + e'.refs.count q
-  migrate : ∀ w, KnownClosure s w → LiveValue t.rc w → KnownClosure t w
-  known : ∀ w ∈ e'.values, KnownClosure t w
+  migrate : ∀ w, Known s w → LiveValue t.rc w → Known t w
+  known : ∀ w ∈ e'.values, Known t w
 
 theorem live_of_roots (v : Graph.Rc.Valid rc) (hv : ∀ p ∈ w.refs, p ∈ rc.roots) :
     LiveValue rc w := by
@@ -48,7 +48,7 @@ theorem replace_values (e : RuntimeTerm) (n : Nat) (v : Value) (hv : w ∈ (repl
       simp only [replace, if_pos, RuntimeTerm.values, List.mem_singleton] at hv
       exact Or.inr ⟨hv, by simp [occurrences]⟩
     · simp [replace, occurrences, h, RuntimeTerm.values] at hv
-  | unit | bool b => exact Or.inl hv
+  | unit | bool b | idx m k | vec cs => exact Or.inl hv
   | lam a body ih =>
     have ih := ih (n + 1) (by simpa [replace, RuntimeTerm.values] using hv)
     exact ih.elim (fun h => Or.inl h) (fun h => Or.inr ⟨h.1, h.2⟩)
@@ -73,6 +73,30 @@ theorem replace_values (e : RuntimeTerm) (n : Nat) (v : Value) (hv : w ∈ (repl
     · rcases ihf n hf with hf | ⟨rfl, ho⟩
       · exact Or.inl (by simp [RuntimeTerm.values, hf])
       · exact Or.inr ⟨rfl, by simp [occurrences]; omega⟩
+  | read u i ihu ihi =>
+    simp only [replace, RuntimeTerm.values, List.mem_append] at hv
+    rcases hv with h | h
+    · rcases ihu n h with h | ⟨rfl, ho⟩
+      · exact Or.inl (by simp [RuntimeTerm.values, h])
+      · exact Or.inr ⟨rfl, by simp [occurrences]; omega⟩
+    · rcases ihi n h with h | ⟨rfl, ho⟩
+      · exact Or.inl (by simp [RuntimeTerm.values, h])
+      · exact Or.inr ⟨rfl, by simp [occurrences]; omega⟩
+  | sameSize x y t f ihx ihy iht ihf =>
+    simp only [replace, RuntimeTerm.values, List.mem_append] at hv
+    rcases hv with ((h | h) | h) | h
+    · rcases ihx n h with h | ⟨rfl, ho⟩
+      · exact Or.inl (by simp [RuntimeTerm.values, h])
+      · exact Or.inr ⟨rfl, by simp [occurrences]; omega⟩
+    · rcases ihy n h with h | ⟨rfl, ho⟩
+      · exact Or.inl (by simp [RuntimeTerm.values, h])
+      · exact Or.inr ⟨rfl, by simp [occurrences]; omega⟩
+    · rcases iht n h with h | ⟨rfl, ho⟩
+      · exact Or.inl (by simp [RuntimeTerm.values, h])
+      · exact Or.inr ⟨rfl, by simp [occurrences]; omega⟩
+    · rcases ihf n h with h | ⟨rfl, ho⟩
+      · exact Or.inl (by simp [RuntimeTerm.values, h])
+      · exact Or.inr ⟨rfl, by simp [occurrences]; omega⟩
   | absurd a body ih =>
     exact ih n (by simpa [replace, RuntimeTerm.values] using hv)
 
@@ -90,21 +114,17 @@ theorem live_of_object_field (v : EffectValid s) (ho : s.objects p = some o)
   | none => simp [Graph.Rc.erase, hq] at hcell
   | some d => exact ⟨d, rfl⟩
 
-theorem knownClosure_alloc (v : EffectValid s) (o : Object) (hv : KnownClosure s w) :
-    KnownClosure (alloc s o) w := by
-  intro p a body h
-  cases w with
-  | unit | bool b | ref q => cases h
-  | closure q a' body' =>
-    cases h
-    obtain ⟨obj, ho, hc⟩ := hv p a body rfl
-    obtain ⟨c, hcell, _⟩ := v.objects p obj ho
-    have hf : p < s.rc.next := v.rc.graph.fresh p c.fields (by simp [Graph.Rc.erase, hcell])
-    exact ⟨obj, by simp [alloc, Nat.ne_of_lt hf, hcell, ho], hc⟩
+theorem known_alloc (v : EffectValid s) (o : Object) (hv : Known s w) :
+    Known (alloc s o) w := by
+  intro p h
+  obtain ⟨obj, ho, hc⟩ := hv p h
+  obtain ⟨c, hcell, _⟩ := v.objects p obj ho
+  have hf : p < s.rc.next := v.rc.graph.fresh p c.fields (by simp [Graph.Rc.erase, hcell])
+  exact ⟨obj, by simp [alloc, Nat.ne_of_lt hf, ho], hc⟩
 
 theorem alloc_effect (v : EffectValid s)
     (live : ∀ p ∈ o.refs, p ∈ s.rc.roots)
-    (known : ∀ a body, o.code = some (a, body) → ∀ w ∈ body.values, KnownClosure s w) :
+    (known : ∀ a body, o.code = some (a, body) → ∀ w ∈ body.values, Known s w) :
     EffectValid (alloc s o) := by
   have hrc : Graph.Rc.Valid (Graph.Rc.alloc s.rc o.refs) := Graph.Rc.alloc_valid v.rc live
   have oldCell : ∀ p c, s.rc.cells p = some c →
@@ -144,9 +164,9 @@ theorem alloc_effect (v : EffectValid s)
       · subst p
         have ho' : o = obj := by simpa [alloc] using ho
         subst obj
-        exact knownClosure_alloc v o (known a body hcode w hw)
+        exact known_alloc v o (known a body hcode w hw)
       · have hold : s.objects p = some obj := by simpa [alloc, h] using ho
-        exact knownClosure_alloc v o (v.objectClosures p obj hold a body hcode w hw)
+        exact known_alloc v o (v.objectClosures p obj hold a body hcode w hw)
 
 theorem root_of_effect (vs : TermValid s e) (t : State) (e' : RuntimeTerm)
     (heffect : ∀ q, t.rc.roots.count q + e.refs.count q = s.rc.roots.count q + e'.refs.count q)
@@ -184,14 +204,14 @@ theorem capture_step (vs : TermValid s (.lam a body))
     simp only [Graph.Rc.alloc, List.count_cons, List.count_nil, Nat.zero_add] at hrel ⊢
     omega
   · intro w hw hl
-    exact knownClosure_sync (knownClosure_alloc vs.effect o hw) hl
+    exact known_sync (known_alloc vs.effect o hw) hl
   · intro w hw
     simp only [RuntimeTerm.values, List.mem_singleton] at hw
     subst w
-    apply knownClosure_sync (s := alloc s o) (rc := rc)
-    · intro p a' body' h
+    apply known_sync (s := alloc s o) (rc := rc)
+    · intro p h
       cases h
-      exact ⟨o, by simp [alloc, o], by simp [o]⟩
+      exact ⟨o, by simp [alloc], rfl⟩
     · apply live_of_roots (releaseList_valid vrc hr)
       intro p hp
       simp only [Value.refs, List.mem_singleton] at hp
@@ -226,7 +246,7 @@ theorem beta_step (vs : TermValid s (.app (.value (.closure p a body)) (.value v
     (hr4 : (if occurrences 0 body = 0 then releaseValue rc3 v else some rc3) = some rc4) :
     StepEffect s (.app (.value (.closure p a body)) (.value v))
       (betaState s body v rc4) (replace 0 v body) := by
-  obtain ⟨o, ho, hcode⟩ := vs.closures (.closure p a body) (by simp [RuntimeTerm.values]) p a body rfl
+  obtain ⟨o, ho, (hcode : o.code = some (a, body))⟩ := vs.closures (.closure p a body) (by simp [RuntimeTerm.values]) p rfl
   have bodyLive : ∀ q ∈ body.refs, ∃ c, s.rc.cells q = some c := by
     intro q hq
     apply live_of_object_field vs.effect ho
@@ -307,9 +327,9 @@ theorem beta_step (vs : TermValid s (.app (.value (.closure p a body)) (.value v
       omega
   refine ⟨reframe_effect (sync_effect vs.effect rc4valid sub), reframe_tail _ _, rootEffect, ?_, ?_⟩
   · intro w hw hl
-    exact knownClosure_sync hw hl
+    exact known_sync hw hl
   · intro w hw
-    apply knownClosure_sync (rc := rc4)
+    apply known_sync (rc := rc4)
     · rcases replace_values body 0 v hw with hbody | ⟨rfl, harg⟩
       · exact vs.effect.objectClosures p o ho a body hcode w hbody
       · exact vs.closures w (by simp [RuntimeTerm.values])
@@ -347,68 +367,86 @@ theorem literal_step (vs : TermValid s e) (value : Value) (ha : value.addr = non
   · intro w hw
     simp only [RuntimeTerm.values, List.mem_singleton] at hw
     subst w
-    intro p a body h
-    cases value <;> simp_all [Value.addr]
+    intro p h
+    simp [ha] at h
+
+theorem vec_step (vs : TermValid s (.vec cs)) :
+    StepEffect s (.vec cs) (vecState s cs) (.value (.vec s.rc.next cs)) := by
+  let o : Object := ⟨cs.map .bool, none⟩
+  have hrefs : o.refs = [] := by simp [o, Object.refs, List.filterMap_map, Function.comp_def, Value.addr]
+  have base : EffectValid (alloc s o) :=
+    alloc_effect vs.effect (by simp [hrefs]) (by intro a body h; cases h)
+  refine ⟨reframe_effect base, (reframe_tail _ _).trans (alloc_tail s o), ?_, ?_, ?_⟩
+  · intro q
+    change (s.rc.next :: s.rc.roots).count q + 0 = s.rc.roots.count q + [s.rc.next].count q
+    simp [List.count_cons]
+  · exact fun w hw _ => known_alloc vs.effect o hw
+  · intro w hw
+    simp only [RuntimeTerm.values, List.mem_singleton] at hw
+    subst w
+    intro p h
+    cases h
+    exact ⟨o, by simp [vecState, reframe, alloc, o], rfl⟩
+
+/-- A step that gives up the references `ps` and goes on with `e'`, which was a part of `e`
+    or holds no reference: a read, and each choice of a branch. -/
+theorem drop_step (vs : TermValid s e) (hr : releaseList s.rc ps = some rc)
+    (hrefs : ∀ q, e.refs.count q = ps.count q + e'.refs.count q)
+    (known : ∀ w ∈ e'.values, Known s w) : StepEffect s e (selectState s e' rc) e' := by
+  have vrc : Graph.Rc.Valid rc := releaseList_valid vs.effect.rc hr
+  have rootEffect : ∀ q, rc.roots.count q + e.refs.count q =
+      s.rc.roots.count q + e'.refs.count q := by
+    intro q
+    have hrel := releaseList_roots vs.effect.rc hr q
+    have := hrefs q
+    omega
+  refine ⟨reframe_effect (sync_effect vs.effect vrc (releaseList_subheap vs.effect.rc hr)),
+    reframe_tail _ _, rootEffect, fun w hw hl => known_sync hw hl, ?_⟩
+  intro w hw
+  apply known_sync (known w hw)
+  apply live_of_roots vrc
+  intro q hq
+  apply root_of_effect vs (selectState s e' rc) e' rootEffect
+  exact mem_refs_of_values e' w q hw hq
 
 theorem select_step (vs : TermValid s (.ite (.value (.bool b)) taken dropped))
     (hr : releaseList s.rc dropped.refs = some rc) :
-    StepEffect s (.ite (.value (.bool b)) taken dropped) (selectState s taken rc) taken := by
-  have vrc : Graph.Rc.Valid rc := releaseList_valid vs.effect.rc hr
-  have sub : Graph.Subheap (Graph.Rc.erase s.rc) (Graph.Rc.erase rc) :=
-    releaseList_subheap vs.effect.rc hr
-  have rootEffect : ∀ q, rc.roots.count q +
-      (RuntimeTerm.ite (.value (.bool b)) taken dropped).refs.count q =
-      s.rc.roots.count q + taken.refs.count q := by
-    intro q
-    have hrel := releaseList_roots vs.effect.rc hr q
-    simp only [RuntimeTerm.refs, Value.refs, List.append_nil, List.count_append,
-      List.count_nil, Nat.zero_add] at hrel ⊢
-    omega
-  refine ⟨reframe_effect (sync_effect vs.effect vrc sub), reframe_tail _ _, rootEffect, ?_, ?_⟩
-  · intro w hw hl
-    exact knownClosure_sync hw hl
-  · intro w hw
-    apply knownClosure_sync (vs.closures w (by
-      simp only [RuntimeTerm.values, List.mem_append, List.mem_singleton]
-      exact Or.inl (Or.inr hw)))
-    apply live_of_roots vrc
-    intro q hq
-    apply root_of_effect vs (selectState s taken rc) taken rootEffect
-    exact mem_refs_of_values taken w q hw (by
-      have hwrefs : w.refs = [q] := by cases w <;> simp_all [Value.addr, Value.refs]
-      simp [hwrefs])
+    StepEffect s (.ite (.value (.bool b)) taken dropped) (selectState s taken rc) taken :=
+  drop_step vs hr (by intro q; simp [RuntimeTerm.refs, Value.refs, Nat.add_comm])
+    (fun w hw => vs.closures w (by simp [RuntimeTerm.values, hw]))
 
 theorem selectFalse_step (vs : TermValid s (.ite (.value (.bool b)) dropped taken))
     (hr : releaseList s.rc dropped.refs = some rc) :
-    StepEffect s (.ite (.value (.bool b)) dropped taken) (selectState s taken rc) taken := by
-  have vrc : Graph.Rc.Valid rc := releaseList_valid vs.effect.rc hr
-  have sub : Graph.Subheap (Graph.Rc.erase s.rc) (Graph.Rc.erase rc) :=
-    releaseList_subheap vs.effect.rc hr
-  have rootEffect : ∀ q, rc.roots.count q +
-      (RuntimeTerm.ite (.value (.bool b)) dropped taken).refs.count q =
-      s.rc.roots.count q + taken.refs.count q := by
-    intro q
-    have hrel := releaseList_roots vs.effect.rc hr q
-    simp only [RuntimeTerm.refs, Value.refs, List.append_nil, List.count_append,
-      List.count_nil, Nat.zero_add] at hrel ⊢
-    omega
-  refine ⟨reframe_effect (sync_effect vs.effect vrc sub), reframe_tail _ _, rootEffect, ?_, ?_⟩
-  · intro w hw hl
-    exact knownClosure_sync hw hl
-  · intro w hw
-    apply knownClosure_sync (vs.closures w (by
-      simp only [RuntimeTerm.values, List.mem_append, List.mem_singleton]
-      exact Or.inr hw))
-    apply live_of_roots vrc
-    intro q hq
-    apply root_of_effect vs (selectState s taken rc) taken rootEffect
-    exact mem_refs_of_values taken w q hw (by
-      have hwrefs : w.refs = [q] := by cases w <;> simp_all [Value.addr, Value.refs]
-      simp [hwrefs])
+    StepEffect s (.ite (.value (.bool b)) dropped taken) (selectState s taken rc) taken :=
+  drop_step vs hr (by intro q; simp [RuntimeTerm.refs, Value.refs])
+    (fun w hw => vs.closures w (by simp [RuntimeTerm.values, hw]))
+
+theorem read_step (vs : TermValid s (.read (.value (.vec p cs)) (.value (.idx n k))))
+    (hr : releaseList s.rc [p] = some rc) :
+    StepEffect s (.read (.value (.vec p cs)) (.value (.idx n k)))
+      (selectState s (.value (.bool b)) rc) (.value (.bool b)) :=
+  drop_step vs hr (by intro q; simp [RuntimeTerm.refs, Value.refs])
+    (by intro w hw; simp only [RuntimeTerm.values, List.mem_singleton] at hw; subst w; intro p h; cases h)
+
+theorem sizeTrue_step (vs : TermValid s (.sameSize (.value (.vec p cs)) (.value (.vec q ds)) t f))
+    (hr : releaseList s.rc ([p, q] ++ f.refs) = some rc) :
+    StepEffect s (.sameSize (.value (.vec p cs)) (.value (.vec q ds)) t f) (selectState s t rc) t :=
+  drop_step vs hr
+    (by intro r; simp only [RuntimeTerm.refs, Value.refs, List.count_append, List.count_cons, List.count_nil]
+        omega)
+    (fun w hw => vs.closures w (by simp [RuntimeTerm.values, hw]))
+
+theorem sizeFalse_step (vs : TermValid s (.sameSize (.value (.vec p cs)) (.value (.vec q ds)) t f))
+    (hr : releaseList s.rc ([p, q] ++ t.refs) = some rc) :
+    StepEffect s (.sameSize (.value (.vec p cs)) (.value (.vec q ds)) t f) (selectState s f rc) f :=
+  drop_step vs hr
+    (by intro r; simp only [RuntimeTerm.refs, Value.refs, List.count_append, List.count_cons, List.count_nil]
+        omega)
+    (fun w hw => vs.closures w (by simp [RuntimeTerm.values, hw]))
 
 theorem migrate_context (vs : TermValid s e) (h : StepEffect s f t f') (e' : RuntimeTerm)
     (heffect : ∀ q, t.rc.roots.count q + e.refs.count q = s.rc.roots.count q + e'.refs.count q)
-    (hv : w ∈ e'.values) (hk : KnownClosure s w) : KnownClosure t w := by
+    (hv : w ∈ e'.values) (hk : Known s w) : Known t w := by
   apply h.migrate w hk
   apply live_of_roots h.effect.rc
   intro q hq
@@ -417,63 +455,62 @@ theorem migrate_context (vs : TermValid s e) (h : StepEffect s f t f') (e' : Run
     have hwrefs : w.refs = [q] := by cases w <;> simp_all [Value.addr, Value.refs]
     simp [hwrefs])
 
-theorem absurd_step (_vs : TermValid s (.absurd a body)) (h : StepEffect s body t body') :
-    StepEffect s (.absurd a body) (reframe t (.absurd a body')) (.absurd a body') := by
-  have rootEffect : ∀ q, (reframe t (.absurd a body')).rc.roots.count q +
-      (RuntimeTerm.absurd a body).refs.count q = s.rc.roots.count q + body'.refs.count q := by
-    simpa [reframe, RuntimeTerm.refs] using h.roots
-  exact ⟨reframe_effect h.effect, (reframe_tail _ _).trans h.outer, rootEffect,
-    h.migrate, h.known⟩
+/-- A step of a part is a step of the whole; the other parts keep their references. -/
+theorem part_step (vs : TermValid s e) (h : StepEffect s f t f')
+    (hrefs : ∀ q, e.refs.count q + f'.refs.count q = e'.refs.count q + f.refs.count q)
+    (hvals : ∀ w ∈ e'.values, w ∈ f'.values ∨ w ∈ e.values) :
+    StepEffect s e (reframe t e') e' := by
+  have rootEffect : ∀ q, (reframe t e').rc.roots.count q + e.refs.count q =
+      s.rc.roots.count q + e'.refs.count q := by
+    intro q
+    have hr := h.roots q
+    have := hrefs q
+    simp only [reframe]
+    omega
+  refine ⟨reframe_effect h.effect, (reframe_tail _ _).trans h.outer, rootEffect, h.migrate, ?_⟩
+  intro w hw
+  rcases hvals w hw with hf | he
+  · exact h.known w hf
+  · exact (migrate_context (w := w) vs h _ rootEffect hw (vs.closures w he) :)
+
+theorem absurd_step (vs : TermValid s (.absurd a body)) (h : StepEffect s body t body') :
+    StepEffect s (.absurd a body) (reframe t (.absurd a body')) (.absurd a body') :=
+  part_step vs h (by intro q; simp only [RuntimeTerm.refs]; omega) (fun _ hw => Or.inl hw)
 
 theorem appLeft_step (vs : TermValid s (.app f x)) (h : StepEffect s f t f') :
-    StepEffect s (.app f x) (reframe t (.app f' x)) (.app f' x) := by
-  have rootEffect : ∀ q, (reframe t (.app f' x)).rc.roots.count q +
-      (RuntimeTerm.app f x).refs.count q = s.rc.roots.count q + (RuntimeTerm.app f' x).refs.count q := by
-    intro q
-    have hr := h.roots q
-    simp only [reframe, RuntimeTerm.refs, List.count_append] at hr ⊢
-    omega
-  refine ⟨reframe_effect h.effect, (reframe_tail _ _).trans h.outer, rootEffect, h.migrate, ?_⟩
-  intro w hw
-  simp only [RuntimeTerm.values, List.mem_append] at hw
-  rcases hw with hf | hx
-  · exact h.known w hf
-  · exact (migrate_context (w := w) vs h _ rootEffect
-      (by simp [RuntimeTerm.values, hx]) (vs.closures w (by simp [RuntimeTerm.values, hx])) :)
+    StepEffect s (.app f x) (reframe t (.app f' x)) (.app f' x) :=
+  part_step vs h (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp only [RuntimeTerm.values, List.mem_append] at hw ⊢; grind)
 
 theorem appRight_step (vs : TermValid s (.app f x)) (h : StepEffect s x t x') :
-    StepEffect s (.app f x) (reframe t (.app f x')) (.app f x') := by
-  have rootEffect : ∀ q, (reframe t (.app f x')).rc.roots.count q +
-      (RuntimeTerm.app f x).refs.count q = s.rc.roots.count q + (RuntimeTerm.app f x').refs.count q := by
-    intro q
-    have hr := h.roots q
-    simp only [reframe, RuntimeTerm.refs, List.count_append] at hr ⊢
-    omega
-  refine ⟨reframe_effect h.effect, (reframe_tail _ _).trans h.outer, rootEffect, h.migrate, ?_⟩
-  intro w hw
-  simp only [RuntimeTerm.values, List.mem_append] at hw
-  rcases hw with hf | hx
-  · exact (migrate_context (w := w) vs h _ rootEffect
-      (by simp [RuntimeTerm.values, hf]) (vs.closures w (by simp [RuntimeTerm.values, hf])) :)
-  · exact h.known w hx
+    StepEffect s (.app f x) (reframe t (.app f x')) (.app f x') :=
+  part_step vs h (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp only [RuntimeTerm.values, List.mem_append] at hw ⊢; grind)
 
 theorem iteCond_step (vs : TermValid s (.ite c t f)) (h : StepEffect s c u c') :
-    StepEffect s (.ite c t f) (reframe u (.ite c' t f)) (.ite c' t f) := by
-  have rootEffect : ∀ q, (reframe u (.ite c' t f)).rc.roots.count q +
-      (RuntimeTerm.ite c t f).refs.count q = s.rc.roots.count q + (RuntimeTerm.ite c' t f).refs.count q := by
-    intro q
-    have hr := h.roots q
-    simp only [reframe, RuntimeTerm.refs, List.count_append] at hr ⊢
-    omega
-  refine ⟨reframe_effect h.effect, (reframe_tail _ _).trans h.outer, rootEffect, h.migrate, ?_⟩
-  intro w hw
-  simp only [RuntimeTerm.values, List.mem_append] at hw
-  rcases hw with (hc | ht) | hf
-  · exact h.known w hc
-  · exact (migrate_context (w := w) vs h _ rootEffect
-      (by simp [RuntimeTerm.values, ht]) (vs.closures w (by simp [RuntimeTerm.values, ht])) :)
-  · exact (migrate_context (w := w) vs h _ rootEffect
-      (by simp [RuntimeTerm.values, hf]) (vs.closures w (by simp [RuntimeTerm.values, hf])) :)
+    StepEffect s (.ite c t f) (reframe u (.ite c' t f)) (.ite c' t f) :=
+  part_step vs h (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp only [RuntimeTerm.values, List.mem_append] at hw ⊢; grind)
+
+theorem readLeft_step (vs : TermValid s (.read v i)) (h : StepEffect s v t v') :
+    StepEffect s (.read v i) (reframe t (.read v' i)) (.read v' i) :=
+  part_step vs h (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp only [RuntimeTerm.values, List.mem_append] at hw ⊢; grind)
+
+theorem readRight_step (vs : TermValid s (.read v i)) (h : StepEffect s i t i') :
+    StepEffect s (.read v i) (reframe t (.read v i')) (.read v i') :=
+  part_step vs h (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp only [RuntimeTerm.values, List.mem_append] at hw ⊢; grind)
+
+theorem sizeLeft_step (vs : TermValid s (.sameSize x y t f)) (h : StepEffect s x u x') :
+    StepEffect s (.sameSize x y t f) (reframe u (.sameSize x' y t f)) (.sameSize x' y t f) :=
+  part_step vs h (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp only [RuntimeTerm.values, List.mem_append] at hw ⊢; grind)
+
+theorem sizeRight_step (vs : TermValid s (.sameSize x y t f)) (h : StepEffect s y u y') :
+    StepEffect s (.sameSize x y t f) (reframe u (.sameSize x y' t f)) (.sameSize x y' t f) :=
+  part_step vs h (by intro q; simp only [RuntimeTerm.refs, List.count_append]; omega)
+    (by intro w hw; simp only [RuntimeTerm.values, List.mem_append] at hw ⊢; grind)
 
 theorem executeStep_appRight (vs : TermValid s (.app f x))
     (ihx : ∀ {s t : State} {e' : RuntimeTerm}, TermValid s x →
@@ -647,6 +684,46 @@ theorem executeStep_effect (vs : TermValid s e) (h : executeStep s e = some (t, 
             exact selectFalse_step vs ha.1
       | _ => exact executeStep_iteGeneral vs ihc h
     | _ => exact executeStep_iteGeneral vs ihc h
+  | idx n k =>
+    cases h
+    exact literal_step vs (.idx n k) rfl rfl
+  | vec cs =>
+    cases h
+    exact vec_step vs
+  | read v i ihv ihi =>
+    unfold executeStep at h
+    split at h
+    · split at h
+      · split at h
+        · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at h
+          obtain ⟨b, _, rc, hr, rfl, rfl⟩ := h
+          exact read_step vs hr
+        · contradiction
+      · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at h
+        obtain ⟨u, i', hi, rfl, rfl⟩ := h
+        exact readRight_step vs (ihi (term_readRight vs) hi)
+    · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at h
+      obtain ⟨u, v', hv, rfl, rfl⟩ := h
+      exact readLeft_step vs (ihv (term_readLeft vs) hv)
+  | sameSize x y a b ihx ihy _ _ =>
+    unfold executeStep at h
+    split at h
+    · split at h
+      · split at h
+        · split at h
+          · simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+            obtain ⟨rc, hr, rfl, rfl⟩ := h
+            exact sizeTrue_step vs hr
+          · simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+            obtain ⟨rc, hr, rfl, rfl⟩ := h
+            exact sizeFalse_step vs hr
+        · contradiction
+      · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at h
+        obtain ⟨u, y', hy, rfl, rfl⟩ := h
+        exact sizeRight_step vs (ihy (term_sizeRight vs) hy)
+    · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at h
+      obtain ⟨u, x', hx, rfl, rfl⟩ := h
+      exact sizeLeft_step vs (ihx (term_sizeLeft vs) hx)
   | absurd a body ih => exact executeStep_absurdGeneral vs ih h
   all_goals simp_all [executeStep]
 

@@ -425,7 +425,8 @@ See [`docs/plans/implementation-plan.md`](docs/plans/implementation-plan.md) for
 ## Lean formalization
 
 [`formal/`](formal/README.md) is a standalone Lean project that proves type
-safety for a small core calculus, the quantity algebra, and memory safety for
+safety for a small core calculus and for the proposed types indexed by sizes, the
+quantity algebra, and memory safety for
 abstract machines of frames, ownership and reference counts, and for a model of
 the runtime's heap whose programs are also run against the C runtime. These are
 proofs about the models, not about the compiler; what the models leave out is

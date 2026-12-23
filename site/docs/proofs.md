@@ -8,9 +8,15 @@ library, that proves properties of small models of Fixed.
 ## What is proved
 
 - **A small core.** For a simply typed calculus with unit, booleans,
-  functions, conditionals and empty elimination: a reduction step keeps the
+  functions, conditionals, sequences and empty elimination: a reduction step keeps the
   type, a closed typed term is a value or can step, and no closed term has
   the empty type. The executable checker accepts exactly the typing rules.
+- **Types indexed by sizes.** This part of the language is proposed and not
+  built; the model came first. Sizes may be names, sums and products. Whatever
+  the sizes are, a program that is accepted never reads a sequence out of
+  bounds, although its reads have no check, and one code serves all sizes. The
+  proof takes any prover that never proves what is false, and it needs every
+  call to prove the premises of the function it calls.
 - **Quantities.** The tables of 0, 1 and ω form a commutative semiring,
   and the join of exclusive branches is a lattice.
 - **Abstract memory.** Frames keep only pointers to cells that outlive

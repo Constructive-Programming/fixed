@@ -5,25 +5,30 @@ namespace Fixed
 /-- Variables below the supplied depth are bound. -/
 def ClosedAt (n : Nat) : Term → Prop
   | .var m => m < n
-  | .unit | .bool _ => True
+  | .unit | .bool _ | .idx _ _ | .vec _ => True
   | .lam _ body => ClosedAt (n + 1) body
   | .app f x => ClosedAt n f ∧ ClosedAt n x
   | .ite c t f => ClosedAt n c ∧ ClosedAt n t ∧ ClosedAt n f
+  | .read v i => ClosedAt n v ∧ ClosedAt n i
+  | .sameSize x y t f => ClosedAt n x ∧ ClosedAt n y ∧ ClosedAt n t ∧ ClosedAt n f
   | .absurd _ body => ClosedAt n body
 
 theorem ClosedAt.weaken {e : Term} (h : ClosedAt n e) (hn : n ≤ m) : ClosedAt m e := by
   induction e generalizing n m with
   | var k => exact Nat.lt_of_lt_of_le h hn
-  | unit | bool _ => trivial
+  | unit | bool _ | idx _ _ | vec _ => trivial
   | lam _ body ih => exact ih h (Nat.add_le_add_right hn 1)
   | app f x ihf ihx => exact ⟨ihf h.1 hn, ihx h.2 hn⟩
   | ite c t f ihc iht ihf => exact ⟨ihc h.1 hn, iht h.2.1 hn, ihf h.2.2 hn⟩
+  | read v i ihv ihi => exact ⟨ihv h.1 hn, ihi h.2 hn⟩
+  | sameSize x y t f ihx ihy iht ihf =>
+    exact ⟨ihx h.1 hn, ihy h.2.1 hn, iht h.2.2.1 hn, ihf h.2.2.2 hn⟩
   | absurd _ body ih => exact ih h hn
 
 theorem rename_closed (h : ClosedAt n e) (hρ : ∀ m, m < n → ρ m = m) : rename ρ e = e := by
   induction e generalizing n ρ with
   | var m => simp [rename, hρ m h]
-  | unit | bool _ => rfl
+  | unit | bool _ | idx _ _ | vec _ => rfl
   | lam a body ih =>
     simp only [rename]
     congr 1
@@ -34,6 +39,9 @@ theorem rename_closed (h : ClosedAt n e) (hρ : ∀ m, m < n → ρ m = m) : ren
     | succ m => simp [liftRen, hρ m (Nat.lt_of_succ_lt_succ hm)]
   | app f x ihf ihx => simp [rename, ihf h.1 hρ, ihx h.2 hρ]
   | ite c t f ihc iht ihf => simp [rename, ihc h.1 hρ, iht h.2.1 hρ, ihf h.2.2 hρ]
+  | read v i ihv ihi => simp [rename, ihv h.1 hρ, ihi h.2 hρ]
+  | sameSize x y t f ihx ihy iht ihf =>
+    simp [rename, ihx h.1 hρ, ihy h.2.1 hρ, iht h.2.2.1 hρ, ihf h.2.2.2 hρ]
   | absurd a body ih => simp [rename, ih h hρ]
 
 theorem rename_closed0 (h : ClosedAt 0 e) : rename ρ e = e :=
@@ -42,7 +50,7 @@ theorem rename_closed0 (h : ClosedAt 0 e) : rename ρ e = e :=
 theorem subst_closed (h : ClosedAt n e) (hσ : ∀ m, m < n → σ m = .var m) : subst σ e = e := by
   induction e generalizing n σ with
   | var m => simp [subst, hσ m h]
-  | unit | bool _ => rfl
+  | unit | bool _ | idx _ _ | vec _ => rfl
   | lam a body ih =>
     simp only [subst]
     congr 1
@@ -53,6 +61,9 @@ theorem subst_closed (h : ClosedAt n e) (hσ : ∀ m, m < n → σ m = .var m) :
     | succ m => simp [liftSub, hσ m (Nat.lt_of_succ_lt_succ hm), rename]
   | app f x ihf ihx => simp [subst, ihf h.1 hσ, ihx h.2 hσ]
   | ite c t f ihc iht ihf => simp [subst, ihc h.1 hσ, iht h.2.1 hσ, ihf h.2.2 hσ]
+  | read v i ihv ihi => simp [subst, ihv h.1 hσ, ihi h.2 hσ]
+  | sameSize x y t f ihx ihy iht ihf =>
+    simp [subst, ihx h.1 hσ, ihy h.2.1 hσ, iht h.2.2.1 hσ, ihf h.2.2.2 hσ]
   | absurd a body ih => simp [subst, ih h hσ]
 
 theorem subst_closed0 (h : ClosedAt 0 e) : subst σ e = e :=
@@ -99,7 +110,7 @@ theorem closed_subst_singleAt (hv : ClosedAt 0 v) (he : ClosedAt (n + 1) e) :
       · simp [subst, singleAt, h, hlt, ClosedAt, hlt]
       · have : n < m := by omega
         omega
-  | unit | bool _ => trivial
+  | unit | bool _ | idx _ _ | vec _ => trivial
   | lam a body ih =>
     simp only [subst, ClosedAt] at he ⊢
     rw [liftSub_singleAt hv]
@@ -108,6 +119,9 @@ theorem closed_subst_singleAt (hv : ClosedAt 0 v) (he : ClosedAt (n + 1) e) :
     exact ⟨ihf he.1, ihx he.2⟩
   | ite c t f ihc iht ihf =>
     exact ⟨ihc he.1, iht he.2.1, ihf he.2.2⟩
+  | read v i ihv ihi => exact ⟨ihv he.1, ihi he.2⟩
+  | sameSize x y t f ihx ihy iht ihf =>
+    exact ⟨ihx he.1, ihy he.2.1, iht he.2.2.1, ihf he.2.2.2⟩
   | absurd a body ih => exact ih he
 
 end Fixed
@@ -116,23 +130,25 @@ namespace Fixed.Memory.Resource
 
 mutual
   def ClosedValue : Value → Prop
-    | .unit | .bool _ | .ref _ => True
+    | .unit | .bool _ | .idx _ _ | .ref _ | .vec _ _ => True
     | .closure _ _ body =>
       (∀ c, eraseTerm body = some c → Fixed.ClosedAt 1 c) ∧ ClosedValues body
 
   def ClosedValues : RuntimeTerm → Prop
     | .value v => ClosedValue v
-    | .var _ | .unit | .bool _ => True
+    | .var _ | .unit | .bool _ | .idx _ _ | .vec _ => True
     | .lam _ body => ClosedValues body
     | .app f x => ClosedValues f ∧ ClosedValues x
     | .ite c t f => ClosedValues c ∧ ClosedValues t ∧ ClosedValues f
+    | .read v i => ClosedValues v ∧ ClosedValues i
+    | .sameSize x y t f => ClosedValues x ∧ ClosedValues y ∧ ClosedValues t ∧ ClosedValues f
     | .absurd _ body => ClosedValues body
 end
 
 theorem closedValue_erase (hv : ClosedValue v) (he : eraseValue v = some c) :
     Fixed.ClosedAt 0 c := by
   cases v with
-  | unit | bool _ => cases he; trivial
+  | unit | bool _ | idx _ _ | vec _ _ => cases he; trivial
   | ref p => simp [eraseValue] at he
   | closure p a body =>
     simp only [eraseValue] at he
@@ -145,10 +161,13 @@ theorem replace_closedValues (hv : ClosedValue v) (he : ClosedValues e) :
   induction e using runtime_ind generalizing n with
   | value w => exact he
   | var m => by_cases h : n = m <;> simp [replace, h, ClosedValues, hv]
-  | unit | bool _ => trivial
+  | unit | bool _ | idx _ _ | vec _ => trivial
   | lam a body ih => exact ih he
   | app f x ihf ihx => exact ⟨ihf he.1, ihx he.2⟩
   | ite c t f ihc iht ihf => exact ⟨ihc he.1, iht he.2.1, ihf he.2.2⟩
+  | read w i ihw ihi => exact ⟨ihw he.1, ihi he.2⟩
+  | sameSize x y t f ihx ihy iht ihf =>
+    exact ⟨ihx he.1, ihy he.2.1, iht he.2.2.1, ihf he.2.2.2⟩
   | absurd a body ih => exact ih he
 
 theorem erase_replace (v : Value) (cv : Fixed.Term) (hv : eraseValue v = some cv)
@@ -170,7 +189,7 @@ theorem erase_replace (v : Value) (cv : Fixed.Term) (hv : eraseValue v = some cv
       · simp [replace, eraseTerm, Fixed.subst, Fixed.singleAt, h, hlt]
       · have : n < m := by omega
         omega
-  | unit | bool _ => cases he; rfl
+  | unit | bool _ | idx _ _ | vec _ => cases he; rfl
   | lam a body ih =>
     simp only [eraseTerm] at he
     let ⟨cbody, hbody⟩ := Option.map_eq_some_iff.mp he
@@ -199,6 +218,19 @@ theorem erase_replace (v : Value) (cv : Fixed.Term) (hv : eraseValue v = some cv
     rw [ihc hcc.1 hc.1 hvals.1, iht hct.1 hc.2.1 hvals.2.1,
       ihf hcf.1 hc.2.2 hvals.2.2]
     rfl
+  | read w i ihw ihi =>
+    simp only [eraseTerm, Option.bind_eq_some_iff, Option.map_eq_some_iff] at he
+    obtain ⟨cw, hw, ci, hi, rfl⟩ := he
+    simp only [replace, eraseTerm]
+    rw [ihw hw hc.1 hvals.1, ihi hi hc.2 hvals.2]
+    rfl
+  | sameSize x y t f ihx ihy iht ihf =>
+    simp only [eraseTerm, Option.bind_eq_some_iff, Option.map_eq_some_iff] at he
+    obtain ⟨cx, hx, cy, hy, ct, ht, cf, hf, rfl⟩ := he
+    simp only [replace, eraseTerm]
+    rw [ihx hx hc.1 hvals.1, ihy hy hc.2.1 hvals.2.1, iht ht hc.2.2.1 hvals.2.2.1,
+      ihf hf hc.2.2.2 hvals.2.2.2]
+    rfl
   | absurd a body ih =>
     simp only [eraseTerm] at he
     let ⟨cbody, hbody⟩ := Option.map_eq_some_iff.mp he
@@ -212,6 +244,8 @@ theorem eraseValue_value (h : eraseValue v = some c) : Fixed.Value c := by
   cases v with
   | unit => cases h; exact .unit
   | bool b => cases h; exact .bool
+  | idx n k => cases h; exact .idx
+  | vec p cs => cases h; exact .vec
   | ref p => simp [eraseValue] at h
   | closure p a body =>
     simp only [eraseValue] at h
@@ -238,18 +272,22 @@ structure ErasureValid (e : RuntimeTerm) (c : Fixed.Term) : Prop where
 
 theorem erase_ofCore (e : Fixed.Term) : eraseTerm (ofCore e) = some e := by
   induction e with
-  | var n | unit | bool _ => rfl
+  | var n | unit | bool _ | idx _ _ | vec _ => rfl
   | lam a body ih => simp [ofCore, eraseTerm, ih]
   | app f x ihf ihx => simp [ofCore, eraseTerm, ihf, ihx]
   | ite c t f ihc iht ihf => simp [ofCore, eraseTerm, ihc, iht, ihf]
+  | read v i ihv ihi => simp [ofCore, eraseTerm, ihv, ihi]
+  | sameSize x y t f ihx ihy iht ihf => simp [ofCore, eraseTerm, ihx, ihy, iht, ihf]
   | absurd a body ih => simp [ofCore, eraseTerm, ih]
 
 theorem ofCore_closedValues (e : Fixed.Term) : ClosedValues (ofCore e) := by
   induction e with
-  | var n | unit | bool _ => trivial
+  | var n | unit | bool _ | idx _ _ | vec _ => trivial
   | lam a body ih => exact ih
   | app f x ihf ihx => exact ⟨ihf, ihx⟩
   | ite c t f ihc iht ihf => exact ⟨ihc, iht, ihf⟩
+  | read v i ihv ihi => exact ⟨ihv, ihi⟩
+  | sameSize x y t f ihx ihy iht ihf => exact ⟨ihx, ihy, iht, ihf⟩
   | absurd a body ih => exact ih
 
 theorem ofCore_erasureValid (hc : Fixed.ClosedAt 0 e) : ErasureValid (ofCore e) e :=
@@ -282,9 +320,12 @@ theorem sourceValue_erasure (hs : sourceValue e = true) (he : eraseTerm e = some
     Fixed.Value c := by
   cases e with
   | value v => exact eraseValue_value he
-  | var n | app _ _ | ite _ _ _ | absurd _ _ => simp [sourceValue] at hs
+  | var n | app _ _ | ite _ _ _ | read _ _ | sameSize _ _ _ _ | absurd _ _ =>
+    simp [sourceValue] at hs
   | unit => cases he; exact .unit
   | bool b => cases he; exact .bool
+  | idx n k => cases he; exact .idx
+  | vec cs => cases he; exact .vec
   | lam a body =>
     simp only [eraseTerm] at he
     let ⟨body', hb⟩ := Option.map_eq_some_iff.mp he
@@ -541,6 +582,73 @@ theorem executeStep_erasure (v : ErasureValid e c) (h : executeStep s e = some (
     | _ =>
       exact executeStep_iteGeneral_erasure (s := s) hcc.1 hct.1 hcf.1 v.closed.1 v.closed.2.1
         v.closed.2.2 v.values ihc h
+  | idx n k =>
+    cases h
+    cases v.erase
+    exact ⟨.idx n k, ⟨rfl, v.closed, trivial⟩, Or.inl rfl⟩
+  | vec cs =>
+    cases h
+    cases v.erase
+    exact ⟨.vec cs, ⟨rfl, v.closed, trivial⟩, Or.inl rfl⟩
+  | read w i ihw ihi =>
+    have he := v.erase
+    simp only [eraseTerm, Option.bind_eq_some_iff, Option.map_eq_some_iff] at he
+    obtain ⟨cw, hw, ci, hi, rfl⟩ := he
+    unfold executeStep at h
+    split at h
+    · split at h
+      · split at h
+        · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at h
+          obtain ⟨b, hb, rc, _, rfl, rfl⟩ := h
+          cases hw
+          cases hi
+          exact ⟨.bool b, ⟨rfl, trivial, trivial⟩, Or.inr (.read hb)⟩
+        · contradiction
+      · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at h
+        obtain ⟨u, i', hs, rfl, rfl⟩ := h
+        obtain ⟨ci', vi, rel⟩ := ihi ⟨hi, v.closed.2, v.values.2⟩ hs
+        exact ⟨.read cw ci', ⟨by simp [eraseTerm, vi.erase, show eraseValue _ = _ from hw],
+          ⟨v.closed.1, vi.closed⟩, ⟨v.values.1, vi.values⟩⟩,
+          rel.imp (congrArg _) (.readRight (eraseValue_value hw))⟩
+    · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at h
+      obtain ⟨u, w', hs, rfl, rfl⟩ := h
+      obtain ⟨cw', vw, rel⟩ := ihw ⟨hw, v.closed.1, v.values.1⟩ hs
+      exact ⟨.read cw' ci, ⟨by simp [eraseTerm, vw.erase, hi],
+        ⟨vw.closed, v.closed.2⟩, ⟨vw.values, v.values.2⟩⟩,
+        rel.imp (congrArg (Fixed.Term.read · ci)) .readLeft⟩
+  | sameSize x y a b ihx ihy _ _ =>
+    have he := v.erase
+    simp only [eraseTerm, Option.bind_eq_some_iff, Option.map_eq_some_iff] at he
+    obtain ⟨cx, hx, cy, hy, ca, ha, cb, hb, rfl⟩ := he
+    unfold executeStep at h
+    split at h
+    · split at h
+      · split at h
+        · cases hx
+          cases hy
+          split at h
+          next hsize =>
+            simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+            obtain ⟨rc, _, rfl, rfl⟩ := h
+            exact ⟨ca, ⟨ha, v.closed.2.2.1, v.values.2.2.1⟩, Or.inr (.sizeTrue hsize)⟩
+          next hsize =>
+            simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+            obtain ⟨rc, _, rfl, rfl⟩ := h
+            exact ⟨cb, ⟨hb, v.closed.2.2.2, v.values.2.2.2⟩, Or.inr (.sizeFalse hsize)⟩
+        · contradiction
+      · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at h
+        obtain ⟨u, y', hs, rfl, rfl⟩ := h
+        obtain ⟨cy', vy, rel⟩ := ihy ⟨hy, v.closed.2.1, v.values.2.1⟩ hs
+        exact ⟨.sameSize cx cy' ca cb,
+          ⟨by simp [eraseTerm, vy.erase, show eraseValue _ = _ from hx, ha, hb],
+            ⟨v.closed.1, vy.closed, v.closed.2.2⟩, ⟨v.values.1, vy.values, v.values.2.2⟩⟩,
+          rel.imp (congrArg (Fixed.Term.sameSize cx · ca cb)) (.sizeRight (eraseValue_value hx))⟩
+    · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at h
+      obtain ⟨u, x', hs, rfl, rfl⟩ := h
+      obtain ⟨cx', vx, rel⟩ := ihx ⟨hx, v.closed.1, v.values.1⟩ hs
+      exact ⟨.sameSize cx' cy ca cb, ⟨by simp [eraseTerm, vx.erase, hy, ha, hb],
+        ⟨vx.closed, v.closed.2⟩, ⟨vx.values, v.values.2⟩⟩,
+        rel.imp (congrArg (Fixed.Term.sameSize · cy ca cb)) .sizeLeft⟩
   | absurd a body ih =>
     have he := v.erase
     simp only [eraseTerm] at he

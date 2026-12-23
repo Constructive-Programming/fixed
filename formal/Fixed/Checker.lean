@@ -14,6 +14,14 @@ def infer (Γ : Ctx) : Term → Option Ty
   | .ite c t f => match infer Γ c, infer Γ t, infer Γ f with
     | some .bool, some a, some b => if a = b then some a else none
     | _, _, _ => none
+  | .idx n k => if k < n then some (.fin n) else none
+  | .vec cs => some (.vec cs.length)
+  | .read v i => match infer Γ v, infer Γ i with
+    | some (.vec n), some (.fin m) => if n = m then some .bool else none
+    | _, _ => none
+  | .sameSize x y t f => match infer Γ x, infer Γ y with
+    | some (.vec n), some (.vec m) => if n = m then infer Γ t else infer Γ f
+    | _, _ => none
   | .absurd a e => match infer Γ e with
     | some .empty => some a
     | _ => none
@@ -26,6 +34,13 @@ theorem infer_complete (h : HasType Γ e a) : infer Γ e = some a := by
   | lam _ ih => simp [infer, ih]
   | app _ _ ihf ihx => simp [infer, ihf, ihx]
   | ite _ _ _ ihc iht ihf => simp [infer, ihc, iht, ihf]
+  | idx h => simp [infer, h]
+  | vec => rfl
+  | read _ _ ihv ihi => simp [infer, ihv, ihi]
+  | @sameSize _ _ n _ m _ _ _ _ _ _ _ ihx ihy iht ihf =>
+    by_cases e : n = m
+    · simp [infer, ihx, ihy, e, iht e]
+    · simp [infer, ihx, ihy, e, ihf e]
   | absurd _ ih => simp [infer, ih]
 
 theorem infer_sound (h : infer Γ e = some a) : HasType Γ e a := by
@@ -61,6 +76,31 @@ theorem infer_sound (h : infer Γ e = some a) : HasType Γ e a := by
         subst tb
         exact .ite (ihc hc) (iht ht) (ihf hf)
       next => contradiction
+    next => contradiction
+  | idx n k =>
+    simp only [infer] at h
+    split at h
+    next hk => cases h; exact .idx hk
+    next => contradiction
+  | vec cs => cases h; exact .vec
+  | read v i ihv ihi =>
+    simp only [infer] at h
+    split at h
+    next n m hv hi =>
+      split at h
+      next he =>
+        cases h
+        subst m
+        exact .read (ihv hv) (ihi hi)
+      next => contradiction
+    next => contradiction
+  | sameSize x y t f ihx ihy iht ihf =>
+    simp only [infer] at h
+    split at h
+    next n m hx hy =>
+      split at h
+      next he => exact .sameSize (ihx hx) (ihy hy) (fun _ => iht h) (fun hne => (hne he).elim)
+      next he => exact .sameSize (ihx hx) (ihy hy) (fun heq => (he heq).elim) (fun _ => ihf h)
     next => contradiction
   | absurd t e ih =>
     simp only [infer] at h

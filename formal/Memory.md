@@ -266,12 +266,13 @@ static negative counts, or exclusive-versus-shared specialization.
 
 `Fixed/Memory/Resource/` combines concrete RC cells with scoped frames, closure
 code metadata, and core terms containing runtime values. `executeStep` implements
-literal/closure allocation, left-to-right application, beta substitution,
-conditional cleanup, and empty-elimination congruence. `runSteps` canonicalizes
+literal, sequence and closure allocation, left-to-right application, beta substitution,
+conditional cleanup, reads without a bounds check, tests of two sizes, and
+empty-elimination congruence. A sequence is one cell that owns no other. `runSteps` canonicalizes
 each resulting frame and stops when the one-step checker returns `none`.
 
 `executeStep_config` and `runSteps_config` preserve `ConfigValid`: exact frame
-roots, live RC cells, complete closure metadata, and coherent current-frame slots.
+roots, live RC cells, closures and sequences that agree with their cells (`Known`), and coherent current-frame slots.
 `executeStep_erasure` and `runSteps_erasure` connect accepted execution to the
 core's `Step`/`Steps`; allocation stutters while the other rules mirror core
 reduction. `ofCore_runSteps_config` and `ofCore_runSteps_erasure` specialize these
@@ -294,6 +295,8 @@ show an unused closure argument allocated before erasure and no allocation after
 corollaries. This is progress, not merely preservation: a reachable well-typed
 configuration is a value or can step. Fuel exhaustion remains a separate
 `timeout`, distinct from resource rejection and source-level stuckness.
+`Indexed.lean` carries this to programs with indexed types (README, "Types indexed by
+sizes").
 `Integration/CompilerExport.lean` holds `QTerm` fixtures meant for a compiler
 export, with execution proofs; the export itself is deferred (README, "Compiler
 export: deferred"), so no Scala output is compared with them. The erasure proof

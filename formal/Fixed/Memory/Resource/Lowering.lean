@@ -12,6 +12,10 @@ inductive QTerm where
   | lam : Fixed.Quantity → Fixed.Ty → QTerm → QTerm
   | app : QTerm → QTerm → QTerm
   | ite : QTerm → QTerm → QTerm → QTerm
+  | idx (n k : Nat)
+  | vec : List Bool → QTerm
+  | read : QTerm → QTerm → QTerm
+  | sameSize : QTerm → QTerm → QTerm → QTerm → QTerm
   | absurd : Fixed.Ty → QTerm → QTerm
   deriving DecidableEq, Repr
 
@@ -29,6 +33,10 @@ def eraseQ : QTerm → Fixed.Term
   | .lam _ a body => .lam a (eraseQ body)
   | .app f x => .app (eraseQ f) (eraseQ x)
   | .ite c t f => .ite (eraseQ c) (eraseQ t) (eraseQ f)
+  | .idx n k => .idx n k
+  | .vec cs => .vec cs
+  | .read v i => .read (eraseQ v) (eraseQ i)
+  | .sameSize x y t f => .sameSize (eraseQ x) (eraseQ y) (eraseQ t) (eraseQ f)
   | .absurd a body => .absurd a (eraseQ body)
 
 def lowerTerm (e : QTerm) : RuntimeTerm := ofCore (eraseQ e)
@@ -62,13 +70,20 @@ inductive UseContext where
 def usageIn (ctx : UseContext) (result : Fixed.Quantity) (e : QTerm) (n : Nat) : Fixed.Quantity :=
   match ctx, e with
   | _, .var m => Quantity.var n m
-  | _, .unit | _, .bool _ => .zero
+  | _, .unit | _, .bool _ | _, .idx _ _ | _, .vec _ => .zero
   | .value, .lam _ _ body => Fixed.Quantity.mul result (usageIn .value result body (n + 1))
   | .call, .lam _ _ body => usageIn .value result body (n + 1)
   | _, .app f x => Fixed.Quantity.add (usageIn .call result f n) (usageIn .value .many x n)
   | .value, .ite c t f => Fixed.Quantity.add (usageIn .value .one c n)
       (Fixed.Quantity.join (usageIn .value result t n) (usageIn .value result f n))
   | .call, .ite c t f => Fixed.Quantity.add (usageIn .value .one c n)
+      (Fixed.Quantity.join (usageIn .call result t n) (usageIn .call result f n))
+  | _, .read v i => Fixed.Quantity.add (usageIn .value .one v n) (usageIn .value .one i n)
+  | .value, .sameSize x y t f => Fixed.Quantity.add
+      (Fixed.Quantity.add (usageIn .value .one x n) (usageIn .value .one y n))
+      (Fixed.Quantity.join (usageIn .value result t n) (usageIn .value result f n))
+  | .call, .sameSize x y t f => Fixed.Quantity.add
+      (Fixed.Quantity.add (usageIn .value .one x n) (usageIn .value .one y n))
       (Fixed.Quantity.join (usageIn .call result t n) (usageIn .call result f n))
   | _, .absurd _ body => usageIn .value .one body n
 
@@ -77,10 +92,12 @@ def usage (e : QTerm) (n : Nat) : Fixed.Quantity := usageIn .value .many e n
 
 def LocalUsageOK (e : QTerm) : Prop :=
   match e with
-  | .var _ | .unit | .bool _ => True
+  | .var _ | .unit | .bool _ | .idx _ _ | .vec _ => True
   | .lam q _ body => Fixed.Quantity.Le (usage body 0) q ∧ LocalUsageOK body
   | .app f x => LocalUsageOK f ∧ LocalUsageOK x
   | .ite c t f => LocalUsageOK c ∧ LocalUsageOK t ∧ LocalUsageOK f
+  | .read v i => LocalUsageOK v ∧ LocalUsageOK i
+  | .sameSize x y t f => LocalUsageOK x ∧ LocalUsageOK y ∧ LocalUsageOK t ∧ LocalUsageOK f
   | .absurd _ body => LocalUsageOK body
 
 def quantityAt (Γ : QCtx) (n : Nat) : Fixed.Quantity :=
@@ -94,10 +111,12 @@ structure UsageBounded (Γ : QCtx) (e : QTerm) : Prop where
 
 def freeVars : QTerm → List Nat
   | .var n => [n]
-  | .unit | .bool _ => []
+  | .unit | .bool _ | .idx _ _ | .vec _ => []
   | .lam _ _ body => (freeVars body).filterMap fun m => if m = 0 then none else some (m - 1)
   | .app f x => freeVars f ++ freeVars x
   | .ite c t f => freeVars c ++ freeVars t ++ freeVars f
+  | .read v i => freeVars v ++ freeVars i
+  | .sameSize x y t f => freeVars x ++ freeVars y ++ freeVars t ++ freeVars f
   | .absurd _ body => freeVars body
 
 theorem usageIn_eq_zero_of_not_free (hn : n ∉ freeVars e) : usageIn ctx result e n = .zero := by
@@ -106,7 +125,7 @@ theorem usageIn_eq_zero_of_not_free (hn : n ∉ freeVars e) : usageIn ctx result
     by_cases h : n = m
     · subst m; simp [freeVars] at hn
     · simp [usageIn, Quantity.var, h]
-  | unit | bool _ => cases ctx <;> rfl
+  | unit | bool _ | idx _ _ | vec _ => cases ctx <;> rfl
   | lam q a body ih =>
     have hm : n + 1 ∉ freeVars body := by
       intro hm
@@ -127,21 +146,30 @@ theorem usageIn_eq_zero_of_not_free (hn : n ∉ freeVars e) : usageIn ctx result
     have hf : ∀ ctx result, usageIn ctx result f n = .zero :=
       fun _ _ => ihf (by simpa using fun h => hn (Or.inr h))
     cases ctx <;> simp [usageIn, hc, ht, hf, Fixed.Quantity.join, Fixed.Quantity.add]
+  | read v i ihv ihi =>
+    simp only [freeVars, List.mem_append, not_or] at hn
+    simp [usageIn, ihv hn.1, ihi hn.2, Fixed.Quantity.add]
+  | sameSize x y t f ihx ihy iht ihf =>
+    simp only [freeVars, List.mem_append, not_or] at hn
+    cases ctx <;> simp [usageIn, ihx hn.1.1.1, ihy hn.1.1.2, iht hn.1.2, ihf hn.2,
+      Fixed.Quantity.join, Fixed.Quantity.add]
   | absurd a body ih => simp [usageIn, ih (by simpa [freeVars] using hn)]
 
 theorem usage_eq_zero_of_not_free (hn : n ∉ freeVars e) : usage e n = .zero :=
   usageIn_eq_zero_of_not_free hn
 
 def localUsageOK : QTerm → Bool
-  | .var _ | .unit | .bool _ => true
+  | .var _ | .unit | .bool _ | .idx _ _ | .vec _ => true
   | .lam q _ body => decide (Fixed.Quantity.Le (usage body 0) q) && localUsageOK body
   | .app f x => localUsageOK f && localUsageOK x
   | .ite c t f => localUsageOK c && localUsageOK t && localUsageOK f
+  | .read v i => localUsageOK v && localUsageOK i
+  | .sameSize x y t f => localUsageOK x && localUsageOK y && localUsageOK t && localUsageOK f
   | .absurd _ body => localUsageOK body
 
 theorem localUsageOK_sound (h : localUsageOK e = true) : LocalUsageOK e := by
   induction e with
-  | var n | unit | bool _ => trivial
+  | var n | unit | bool _ | idx _ _ | vec _ => trivial
   | lam q a body ih =>
     simp only [localUsageOK, Bool.and_eq_true, decide_eq_true_eq] at h
     exact ⟨h.1, ih h.2⟩
@@ -151,6 +179,12 @@ theorem localUsageOK_sound (h : localUsageOK e = true) : LocalUsageOK e := by
   | ite c t f ihc iht ihf =>
     simp only [localUsageOK, Bool.and_eq_true] at h
     exact ⟨ihc h.1.1, iht h.1.2, ihf h.2⟩
+  | read v i ihv ihi =>
+    simp only [localUsageOK, Bool.and_eq_true] at h
+    exact ⟨ihv h.1, ihi h.2⟩
+  | sameSize x y t f ihx ihy iht ihf =>
+    simp only [localUsageOK, Bool.and_eq_true] at h
+    exact ⟨ihx h.1.1.1, ihy h.1.1.2, iht h.1.2, ihf h.2⟩
   | absurd a body ih => exact ih h
 
 def checkUsage (Γ : QCtx) (e : QTerm) : Bool :=

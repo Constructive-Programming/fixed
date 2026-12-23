@@ -1170,6 +1170,10 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   `spec/quantities.md` §3; frame lifetimes and reset (Rule MM4.1); ownership tickets, drop lists
   and scoped borrows (Rule MM4.2); recursive drops over exact counts; a resource-aware run of the
   core with capture scaling (Rule Q5.7) and erasure of pure arguments (Rule Q6.1.3).
+- **Types indexed by sizes (2026-12-23)**, `formal/Fixed/Indexed.lean`: §3 to §5 of
+  `docs/decisions/P10-indexed-types.md`, proved before anything of them is built. The core and the
+  resource-aware run have sequences, reads without a bounds check and tests of two sizes. An
+  accepted program never reads out of bounds, given a prover that never proves what is false.
 - **The runtime heap (2026-12-22)**, `formal/Fixed/Memory/Runtime/`: `fixed_rt.c` function by
   function, with holes, reuse in place, moved fields, static and frame cells, drops on the way out
   of an abort, `Aborts.total` and the failures of cleanup. `formal/conformance/run.sh` repeats its

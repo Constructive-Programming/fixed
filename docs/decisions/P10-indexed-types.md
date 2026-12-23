@@ -110,6 +110,19 @@ Case 3 is Rule 4.1 for values: `n` is introduced as `A` is. A name that a later 
 3. **The rest** are goals of the prover, with the premises of that place in the code: conditions, invariants, refinements, and the instances of the props in scope (Rule P7.2.c). They have a budget and a line in `props.lock` like any range goal.
 4. **An equation that is not proved is an error**, never an assumption. A refuted one is `T002` with both types. An open one is a new code, `E113`: `these are not shown to be one size: w * h and h * w2`, with the premises that were known and a hint to state a prop or to test the sizes in an `if`.
 
+**A call proves the premises of the function.** A body is checked under its premises, and it is accepted even where no value can meet them: `fn bad(i: u64 is below(0))` may do anything with `i`. Nothing goes wrong, but only because no call of it that can run compiles. So each premise that a body uses is proved once, at the place where control or a value comes in:
+
+| Premise of the body | Proved |
+|---|---|
+| a refinement of a parameter, an equation of its indexes | by each call, at the terms the call puts for the index names |
+| an invariant of an indexed type | by each constructor call |
+| a condition | by the test at run time |
+| a prop in scope | by its own status; one that is `assumed` is recorded with everything that rests on it |
+
+A premise that a call leaves open is an error, as in step 4. There is no entrance without this rule. A function that is passed as a value has its premises in its function type, and a type without them does not fit. A `pub fn` has them in the interface of its package, and until they are there (stage 4) such a signature is refused (`E107`), never called unproved. Two contradictory premises deserve a warning, since the function is dead code; soundness does not need it.
+
+`formal/Fixed/Indexed.lean` proves the rule for calls and for tests of two sizes on a small core, and assumes a prover that never proves what is false: a program that is accepted never reads out of bounds without a check, and `uncallable` in its examples is `bad` above.
+
 Step 2 already decides every equation that holds by the laws of `+` and `*` alone:
 
 ```fixed
@@ -272,10 +285,10 @@ With the index in the bound, each branch must know that `s` is its pattern. A `m
 | Stage | Contents | Test |
 |---|---|---|
 | 0 | the defects of §2: an unknown lower-case type name is an error; a constructor takes the index from the expected type; an invariant may name an index, and is an error where it stays open at a constructor; a bound that names its own variable does not crash the compiler | `make`, `wrong`: a `Vec of (f64, 3)` built from three cells is accepted, from four refused |
-| 1 | §4 and §5 with the terms of stage 1; the invariants of an indexed type as premises | `dot`, `keep(3, v)` and `third` compile, the last without a check; `keep(5, v)` and a `dot` of 3 and 4 are refused |
+| 1 | §4 and §5 with the terms of stage 1; the invariants of an indexed type as premises | `dot`, `keep(3, v)` and `third` compile, the last without a check; `keep(5, v)`, a `dot` of 3 and 4 and every call of `bad` are refused |
 | 2 | sums, products, measures and `v.n` as terms, for refinements too; `E113` | `flat`, `turn`, `tail`; `below(xs.size())` |
 | 3 | `_` | `readVolume`; `walnut_fdk` with `Volume of (w, h, d)` and one refinement instead of twelve, no check and no 1 % more instructions than now |
-| 4 | indexes and invariants in the interface of a package | a `pub fn` over `Volume of (w, h, d)` used from another package |
+| 4 | indexes and invariants in the interface of a package | a `pub fn` over `Volume of (w, h, d)` used from another package; a call there that does not prove a premise is refused |
 | 5 | §9 for an index known when compiling: data values as index terms, patterns, the index step in the typer | `Format`: the wrong argument is refused at a known format; `Row`: a constant schema with two layouts, the score chooses, also when one of them comes from another package; two satisfactions in scope that contradict each other are `E114`; an unknown index stays opaque |
 | 6 | the equation of a `match` branch for its types | `build` with `row: A is Row(done)`, for a schema from the input |
 

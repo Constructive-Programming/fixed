@@ -158,7 +158,7 @@ theorem select_total (vs : TermValid s (.ite (.value (.bool b)) taken dropped)) 
 
 theorem beta_total (vs : TermValid s (.app (.value (.closure p a body)) (.value v))) :
     ∃ t e', executeStep s (.app (.value (.closure p a body)) (.value v)) = some (t, e') := by
-  obtain ⟨o, ho, hcode⟩ := vs.closures (.closure p a body) (by simp [RuntimeTerm.values]) p a body rfl
+  obtain ⟨o, ho, (hcode : o.code = some (a, body))⟩ := vs.closures (.closure p a body) (by simp [RuntimeTerm.values]) p rfl
   have bodyLive : ∀ q ∈ body.refs, ∃ c, s.rc.cells q = some c := by
     intro q hq
     apply live_of_object_field vs.effect ho
@@ -237,9 +237,60 @@ theorem beta_total (vs : TermValid s (.app (.value (.closure p a body)) (.value 
   obtain ⟨rc4, hr4⟩ := hstep
   exact ⟨betaState s body v rc4, replace 0 v body, by simp [executeStep, hr3, hr4]⟩
 
-theorem executeStep_progress (vs : TypedTerm s e c a) :
+theorem vec_value (he : eraseValue w = some c) (ht : Fixed.HasType Γ c (.vec n)) :
+    ∃ p cs, w = .vec p cs ∧ cs.length = n := by
+  obtain ⟨cs, rfl, hn⟩ := Fixed.canonical_vec ht (eraseValue_value he)
+  cases w <;> simp [eraseValue] at he
+  subst he
+  exact ⟨_, _, rfl, hn⟩
+
+theorem fin_value (he : eraseValue w = some c) (ht : Fixed.HasType Γ c (.fin n)) :
+    ∃ k, w = .idx n k ∧ k < n := by
+  obtain ⟨k, rfl, hk⟩ := Fixed.canonical_fin ht (eraseValue_value he)
+  cases w <;> simp [eraseValue] at he
+  obtain ⟨rfl, rfl⟩ := he
+  exact ⟨_, rfl, hk⟩
+
+/-- A typed read finds its boolean, although it tests nothing. -/
+theorem read_total (vs : TermValid s (.read (.value w) (.value u)))
+    (hw : eraseValue w = some cw) (hu : eraseValue u = some cu)
+    (htw : Fixed.HasType Γ cw (.vec n)) (htu : Fixed.HasType Γ cu (.fin n)) :
+    ∃ t e', executeStep s (.read (.value w) (.value u)) = some (t, e') := by
+  obtain ⟨p, cs, rfl, hn⟩ := vec_value hw htw
+  obtain ⟨k, rfl, hk⟩ := fin_value hu htu
+  obtain ⟨rc, hr⟩ := releaseList_total (ps := [p]) vs.effect.rc
+    (by simpa [RuntimeTerm.refs, Value.refs] using vs.live)
+  obtain ⟨b, hb⟩ := Fixed.nth_of_lt (hn ▸ hk)
+  exact ⟨_, _, by simp only [executeStep, hb, Option.bind_some, hr]; rfl⟩
+
+theorem sameSize_total (vs : TermValid s (.sameSize (.value w) (.value u) a b))
+    (hw : eraseValue w = some cw) (hu : eraseValue u = some cu)
+    (htw : Fixed.HasType Γ cw (.vec n)) (htu : Fixed.HasType Γ cu (.vec m)) :
+    ∃ t e', executeStep s (.sameSize (.value w) (.value u) a b) = some (t, e') := by
+  obtain ⟨p, cs, rfl, _⟩ := vec_value hw htw
+  obtain ⟨q, ds, rfl, _⟩ := vec_value hu htu
+  have live : ∀ r, [p, q].count r + a.refs.count r + b.refs.count r ≤ s.rc.roots.count r := by
+    intro r
+    have h := vs.live r
+    simp only [RuntimeTerm.refs, Value.refs, List.count_append, List.count_cons, List.count_nil] at h ⊢
+    omega
+  by_cases e : cs.length = ds.length
+  · obtain ⟨rc, hr⟩ := releaseList_total (ps := [p, q] ++ b.refs) vs.effect.rc (by
+      intro r
+      have := live r
+      rw [List.count_append]
+      omega)
+    exact ⟨_, _, by simp only [executeStep, e, ite_true, hr]; rfl⟩
+  · obtain ⟨rc, hr⟩ := releaseList_total (ps := [p, q] ++ a.refs) vs.effect.rc (by
+      intro r
+      have := live r
+      rw [List.count_append]
+      omega)
+    exact ⟨_, _, by simp only [executeStep, e, ite_false, hr]; rfl⟩
+
+theorem executeStep_progress (vs : TypedTerm s e c ty) :
     (∃ v, e = .value v) ∨ ∃ t e', executeStep s e = some (t, e') := by
-  induction e using runtime_ind generalizing s c a with
+  induction e using runtime_ind generalizing s c ty with
   | value v => exact .inl ⟨v, rfl⟩
   | var n =>
     have he := vs.erasure.erase
@@ -273,17 +324,7 @@ theorem executeStep_progress (vs : TypedTerm s e c a) :
                 unfold executeStep at ⊢
                 rw [hs]
                 rfl⟩
-        | unit =>
-          change (some Fixed.Term.unit = some cf) at hf
-          cases hf
-          cases htf
-        | bool b =>
-          change (some (.bool b) = some cf) at hf
-          cases hf
-          cases htf
-        | ref p =>
-          change (none : Option Fixed.Term) = some cf at hf
-          cases hf
+        | _ => cases hf <;> cases htf
       · exact .inr ⟨reframe t (f'.app x), f'.app x, by
           cases f with
           | value v => cases hs
@@ -304,18 +345,12 @@ theorem executeStep_progress (vs : TypedTerm s e c a) :
       rcases ihc ⟨term_iteCond vs.resource, vc, hcType⟩ with ⟨v, rfl⟩ | ⟨u, c', hs⟩
       · cases v with
         | bool b => exact .inr (select_total vs.resource)
-        | unit =>
-          change (some Fixed.Term.unit = some cc) at hcc
-          cases hcc
-          cases hcType
-        | ref p =>
-          change (none : Option Fixed.Term) = some cc at hcc
-          cases hcc
         | closure p a body =>
           simp only [eraseTerm, eraseValue] at hcc
           let ⟨cbody, hb⟩ := Option.map_eq_some_iff.mp hcc
           cases hb.2
           cases hcType
+        | _ => cases hcc <;> cases hcType
       · exact .inr ⟨reframe u (c'.ite t f), c'.ite t f, by
           cases c with
           | value v => cases hs
@@ -323,6 +358,46 @@ theorem executeStep_progress (vs : TypedTerm s e c a) :
             unfold executeStep at ⊢
             rw [hs]
             rfl⟩
+  | idx n k => exact .inr ⟨_, _, rfl⟩
+  | vec cs => exact .inr ⟨_, _, rfl⟩
+  | read v i ihv ihi =>
+    have he := vs.erasure.erase
+    simp only [eraseTerm, Option.bind_eq_some_iff, Option.map_eq_some_iff] at he
+    obtain ⟨cv, hv, ci, hi, rfl⟩ := he
+    cases vs.typing with
+    | read htv hti =>
+      rcases ihv ⟨term_readLeft vs.resource, ⟨hv, vs.erasure.closed.1, vs.erasure.values.1⟩, htv⟩
+        with ⟨w, rfl⟩ | ⟨t, v', hs⟩
+      · rcases ihi ⟨term_readRight vs.resource, ⟨hi, vs.erasure.closed.2, vs.erasure.values.2⟩, hti⟩
+          with ⟨u, rfl⟩ | ⟨t, i', hs⟩
+        · exact .inr (read_total vs.resource hv hi htv hti)
+        · exact .inr ⟨reframe t (.read (.value w) i'), .read (.value w) i', by
+            cases i with
+            | value v => cases hs
+            | _ => unfold executeStep; rw [hs]; rfl⟩
+      · exact .inr ⟨reframe t (.read v' i), .read v' i, by
+          cases v with
+          | value v => cases hs
+          | _ => unfold executeStep; rw [hs]; rfl⟩
+  | sameSize x y a b ihx ihy _ _ =>
+    have he := vs.erasure.erase
+    simp only [eraseTerm, Option.bind_eq_some_iff, Option.map_eq_some_iff] at he
+    obtain ⟨cx, hx, cy, hy, ca, _, cb, _, rfl⟩ := he
+    cases vs.typing with
+    | sameSize htx hty _ _ =>
+      rcases ihx ⟨term_sizeLeft vs.resource, ⟨hx, vs.erasure.closed.1, vs.erasure.values.1⟩, htx⟩
+        with ⟨w, rfl⟩ | ⟨t, x', hs⟩
+      · rcases ihy ⟨term_sizeRight vs.resource,
+            ⟨hy, vs.erasure.closed.2.1, vs.erasure.values.2.1⟩, hty⟩ with ⟨u, rfl⟩ | ⟨t, y', hs⟩
+        · exact .inr (sameSize_total vs.resource hx hy htx hty)
+        · exact .inr ⟨reframe t (.sameSize (.value w) y' a b), .sameSize (.value w) y' a b, by
+            cases y with
+            | value v => cases hs
+            | _ => unfold executeStep; rw [hs]; rfl⟩
+      · exact .inr ⟨reframe t (.sameSize x' y a b), .sameSize x' y a b, by
+          cases x with
+          | value v => cases hs
+          | _ => unfold executeStep; rw [hs]; rfl⟩
   | absurd a body ih =>
     have he := vs.erasure.erase
     simp only [eraseTerm] at he
@@ -341,7 +416,7 @@ theorem executeStep_progress (vs : TypedTerm s e c a) :
 
 def resourceFailure (s : State) (e : RuntimeTerm) : Bool :=
   match e with
-  | .value _ | .var _ | .unit | .bool _ => false
+  | .value _ | .var _ | .unit | .bool _ | .idx _ _ | .vec _ => false
   | .lam _ body => (releaseList (Graph.Rc.alloc s.rc body.refs) body.refs).isNone
   | .app f x =>
     match f with
@@ -363,6 +438,27 @@ def resourceFailure (s : State) (e : RuntimeTerm) : Bool :=
     | .value (.bool true) => (releaseList s.rc f.refs).isNone
     | .value (.bool false) => (releaseList s.rc t.refs).isNone
     | _ => resourceFailure s c
+  | .read v i =>
+    match v with
+    | .value w =>
+      match i with
+      | .value u =>
+        match w, u with
+        | .vec p cs, .idx _ k => (Fixed.nth cs k).isSome && (releaseList s.rc [p]).isNone
+        | _, _ => false
+      | _ => resourceFailure s i
+    | _ => resourceFailure s v
+  | .sameSize x y t f =>
+    match x with
+    | .value w =>
+      match y with
+      | .value u =>
+        match w, u with
+        | .vec p cs, .vec q ds =>
+          (releaseList s.rc ([p, q] ++ (if cs.length = ds.length then f else t).refs)).isNone
+        | _, _ => false
+      | _ => resourceFailure s y
+    | _ => resourceFailure s x
   | .absurd _ body => resourceFailure s body
 
 inductive StepOutcome where

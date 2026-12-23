@@ -7,7 +7,9 @@ mutual
   inductive Value where
     | unit
     | bool (value : Bool)
+    | idx (size index : Nat)
     | ref (target : Addr)
+    | vec (target : Addr) (cells : List Bool)
     | closure (target : Addr) (arg : Fixed.Ty) (body : RuntimeTerm)
     deriving DecidableEq, Repr
   inductive RuntimeTerm where
@@ -18,32 +20,40 @@ mutual
     | lam (arg : Fixed.Ty) (body : RuntimeTerm)
     | app (fn arg : RuntimeTerm)
     | ite (cond thenBranch elseBranch : RuntimeTerm)
+    | idx (size index : Nat)
+    | vec (cells : List Bool)
+    | read (vec index : RuntimeTerm)
+    | sameSize (left right thenBranch elseBranch : RuntimeTerm)
     | absurd (type : Fixed.Ty) (body : RuntimeTerm)
     deriving DecidableEq, Repr
 end
 
 def Value.addr : Value → Option Addr
-  | .ref p | .closure p _ _ => some p
+  | .ref p | .vec p _ | .closure p _ _ => some p
   | _ => none
 
 def Value.refs : Value → List Addr
-  | .ref p | .closure p _ _ => [p]
+  | .ref p | .vec p _ | .closure p _ _ => [p]
   | _ => []
 
 def RuntimeTerm.refs : RuntimeTerm → List Addr
   | .value v => v.refs
-  | .var _ | .unit | .bool _ => []
+  | .var _ | .unit | .bool _ | .idx _ _ | .vec _ => []
   | .lam _ body => body.refs
   | .app f x => f.refs ++ x.refs
   | .ite c t f => c.refs ++ t.refs ++ f.refs
+  | .read v i => v.refs ++ i.refs
+  | .sameSize x y t f => x.refs ++ y.refs ++ t.refs ++ f.refs
   | .absurd _ body => body.refs
 
 def RuntimeTerm.values : RuntimeTerm → List Value
   | .value v => [v]
-  | .var _ | .unit | .bool _ => []
+  | .var _ | .unit | .bool _ | .idx _ _ | .vec _ => []
   | .lam _ body => body.values
   | .app f x => f.values ++ x.values
   | .ite c t f => c.values ++ t.values ++ f.values
+  | .read v i => v.values ++ i.values
+  | .sameSize x y t f => x.values ++ y.values ++ t.values ++ f.values
   | .absurd _ body => body.values
 
 /-- Heap payloads contain immediate values, owned references, and optional
