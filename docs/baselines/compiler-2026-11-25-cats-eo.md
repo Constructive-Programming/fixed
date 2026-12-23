@@ -45,3 +45,11 @@ A lens update allocates 24 bytes more: `modify(f)` and `replace(b)` return a fun
 that the call site applies at once. `FrontEndBench.typer` with a first draft of five lens sites (three since reverted as no clearer
 than the `copy`): 49.67 MB
 (±0.19) against 49.50 MB (±0.09) per pass, within the spread of the runs.
+
+## 2026-12-23: the children of a `Tree`, with `eo` 2.1.1
+
+`Trees.children` walked the fields of a node by reflection (`productIterator`). It now reads
+`plate[Tree]`, but for a function and for `CapType`. Both give the same children, the same objects in
+the same order, on 733,747 trees: every program of `examples/`, `bench/`, the tests and the prelude,
+whole, cut off and damaged (3,788 `Error` nodes). The children of each node of the whole programs,
+best of 9 passes after 20 to warm up, on a busy machine: 11.4 ms by reflection, 5.3 ms derived.

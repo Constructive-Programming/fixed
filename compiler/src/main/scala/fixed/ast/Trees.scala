@@ -1,5 +1,7 @@
 package fixed.ast
 
+import dev.constructive.eo.generics.plate
+import dev.constructive.eo.optics.Plated
 import fixed.util.Span
 
 /** The Fixed AST. Single hierarchy; every node carries a source span.
@@ -15,24 +17,20 @@ sealed trait Tree:
 
 object Trees:
 
-  /** The direct subtrees of `t`: tree fields, optional trees and tree lists, call arguments, and
-    * a function's parameters and body.
+  /** Every direct subtree, also those of the holder records (`FnSig`, `Binding`, `Selection`), written by the compiler
+    * from the declarations below, so a new field cannot be missed.
+    */
+  private val plated: Plated[Tree] = plate[Tree]
+
+  /** The direct subtrees of `t`; of a function, its parameters and body only. The derivation does not look into
+    * `CapReturnSpec`, an enum.
     */
   def children(t: Tree): List[Tree] =
     t match
-      case p: Product =>
-        p.productIterator.toList.flatMap {
-          case c: Tree                         => List(c)
-          case Some(c: Tree)                   => List(c)
-          case Some(cs: List[?])               => cs.collect { case c: Tree => c }
-          case Some(CapReturnSpec.OfArg(a))    => List(a)
-          case Some(CapReturnSpec.Extends(cs)) => cs
-          case b: Binding                      => b.typeAnn :: b.default.toList
-          case s: Selection                    => s.args.toList.flatten
-          case s: FnSig                        => s.params ++ s.body.toList
-          case cs: List[?]                     => cs.collect { case c: Tree => c; case (_, c: Tree) => c }
-          case _                               => Nil
-        }
+      case f: FnLike                                   => f.params ++ f.body.toList
+      case CapType(Some(CapReturnSpec.OfArg(a)), _)    => List(a)
+      case CapType(Some(CapReturnSpec.Extends(cs)), _) => cs
+      case _                                           => Plated.children(t)(using plated)
 
   /** `t` and every tree below it, `t` first. */
   def subtrees(t: Tree): List[Tree] = t :: children(t).flatMap(subtrees)
