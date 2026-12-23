@@ -17,6 +17,19 @@ object Aborts:
     f.contains("::") || f == "fx_abort" || f == "fx_abort_owned" || f == Cleanups.rejoin || f == "fx_abort_arith" ||
       f == "fx_abort_decode" || f == "fx_str_from_utf8" || f == "fx_read_line" || Arrays.aborts(f)
 
+  /** Whether `e` ends by an abort of its own, after which nothing runs: a branch that does leaves the function. */
+  def stops(e: Expr): Boolean =
+    e match
+      case Let(_, Rhs.Call(f, _, true), Expr.Ret(_)) if always(f)                            => true
+      case Let(_, rhs, _) if Core.branches(rhs).nonEmpty && Core.branches(rhs).forall(stops) => true
+      case Let(_, _, b)                                                                      => stops(b)
+      case Expr.Dup(_, b)                                                                    => stops(b)
+      case Expr.Drop(_, b)                                                                   => stops(b)
+      case Expr.Ret(_)                                                                       => false
+
+  /** The runtime calls that always record an abort. */
+  private val always = Set("fx_abort", "fx_abort_owned", "fx_abort_arith", "fx_abort_decode")
+
   /** `arithmetic`: a checked integer operation aborts too, to a `handle` of an arithmetic effect
     * that code `main` reaches installs ([[Arith]], `Backend.handles`); without one, a failed check
     * ends the program and needs no test.
@@ -53,12 +66,32 @@ object Aborts:
       case Let(flag, read @ Rhs.Call(`test`, _, true), Let(x, rhs @ Rhs.If(c, _, _), body)) if c == flag =>
         val inner = rhs.mapBranches(go(_, x.ctype, ids, known))
         Let(flag, read, Let(x, inner, tested(rhs, x, body, rt, ids, known, pending = true)))
+      case Let(x, rhs @ Rhs.Call(f, _, true), Expr.Ret(_)) if always(f) => Let(x, rhs, Expr.Ret(Atom.UnitC))
+      case Let(x, rhs, body) if body != Expr.Ret(x) && leavesOne(rhs)   =>
+        val out: Atom.Var = Atom.Var(s"exit.${ids.next()}", rt)
+        val moved = rhs.mapBranches(b => go(if stops(b) then b else followed(b, x, body), rt, ids, known))
+        Let(out, moved, Expr.Ret(out))
       case Let(x, rhs, body) =>
         val inner = rhs.mapBranches(go(_, x.ctype, ids, known))
         Let(x, inner, tested(rhs, x, body, rt, ids, known, pending = mayAbort(rhs, known)))
       case Expr.Dup(x, b)  => Expr.Dup(x, go(b, rt, ids, known))
       case Expr.Drop(x, b) => Expr.Drop(x, go(b, rt, ids, known))
       case Expr.Ret(_)     => e
+
+  /** Whether one branch of `rhs` goes on and every other one ends by an abort: what follows then belongs to that branch,
+    * and no test is needed to skip it.
+    */
+  private def leavesOne(rhs: Rhs): Boolean =
+    val branches = Core.branches(rhs)
+    branches.sizeIs > 1 && branches.count(!stops(_)) == 1
+
+  /** `e`, then `body` with `x` bound to what `e` returns. */
+  private def followed(e: Expr, x: Atom.Var, body: Expr): Expr =
+    e match
+      case Let(y, rhs, b)  => Let(y, rhs, followed(b, x, body))
+      case Expr.Dup(y, b)  => Expr.Dup(y, followed(b, x, body))
+      case Expr.Drop(y, b) => Expr.Drop(y, followed(b, x, body))
+      case Expr.Ret(a)     => Let(x, Rhs.Move(a), body)
 
   /** `body` after `x = rhs`, behind an abort test where one may be `pending`. */
   private def tested(

@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.45
+**Status:** Draft v0.5.46
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-23
+
+**Changes from v0.5.45.** Rule MM14.2 says where the way out of an abort is taken without a test: a branch that ends in an abort leaves the function itself. No program changes its result.
 
 **Changes from v0.5.44.** Rule MM5.1, "As built": a result of unbounded size is built on the heap where another one in the same scope is dead already but cannot be freed yet. A chain of lists that each read the one before no longer keeps all of them to its end. No program computes another result, and no `fip fn` that was accepted is refused.
 
@@ -818,6 +820,7 @@ The dynamic extent of a handler installation is also a region in the sense of Ru
 Installing a handler records a mark on every data stack in use. When an abortive clause completes, control returns to the handler, and every frame between the operation and the handler is left.
 
 - Each frame left runs its epilogue on the way out: owned `Heap` and `Region` references are dropped and drop lists are walked. Frames check a hidden per-frame discriminant, as Goose does for `return … from` and as Koka does with yield bubbling. There is no separate unwinder.
+- *No test where the abort is certain.* A branch of an `if` or a `match` whose last step is an abortive operation leaves its function directly, after its drops. Where every other branch but one does so, what follows the `if` or `match` runs in that one branch, and nothing tests for an abort after it: in `let a = if i < n: xs else: OutOfBounds.outOfBounds()`, the rest of the function follows `xs`. After a call that may abort the test stays.
 - Every data stack is reset to the handler's mark. Partial results built by the frames left are abandoned.
 - The clause's value is built in the handler's destination.
 

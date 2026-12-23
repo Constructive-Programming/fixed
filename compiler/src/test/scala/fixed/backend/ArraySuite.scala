@@ -146,7 +146,22 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       "fn main() -> () with Console + OutOfBounds = Console.printLine(inside(1, 2).show())\n"
     val code = ir("pure_branch", src, Mode.Default).linesIterator.dropWhile(!_.matches("define .*fx_u_inside.*"))
       .takeWhile(_ != "}").toList
-    assertEquals(code.count(_.contains("call i1 @fx_aborting()")), 1, code.mkString("\n"))
+    assertEquals(code.count(_.contains("call i1 @fx_aborting()")), 0, code.mkString("\n"))
+
+  test("a branch that ends in an abort leaves the function: what follows the others runs with no abort test"):
+    val src = header + "fn inside(x: u64, y: u64) -> u64 with Overflow + OutOfBounds =\n" +
+      "    let a = if x < 3: x else: OutOfBounds.outOfBounds()\n" +
+      "    let b = if y > 7: OutOfBounds.outOfBounds() else: y / 2\n    a * 3 / (b + 1)\n\n" +
+      "fn main() -> () with Console + Overflow + OutOfBounds =\n    Console.printLine(inside(2, 4).show())\n" +
+      "    Console.printLine(inside(2, 9).show())\n"
+    val code = ir("stopped_branch", src, Mode.Default).linesIterator.dropWhile(!_.matches("define .*fx_u_inside.*"))
+      .takeWhile(_ != "}").toList
+    assertEquals(code.count(_.contains("call i1 @fx_aborting()")), 0, code.mkString("\n"))
+    modes.foreach { mode =>
+      val (status, out, err) = run("stopped_branch", src, "", mode)
+      assertEquals((status, out), (101, "2\n"), s"$mode: $err")
+      assert(err.contains("fixed: panic: index out of bounds at stopped_branch.fixed:5:23"), s"$mode: $err")
+    }
 
   test("a call of a function that cannot abort is followed by no abort test, one that can by one"):
     val src = header + "fn twice(x: u64) -> u64 = if x < 100: x * 2 + x / 3 else: 0\n\n" +

@@ -260,10 +260,12 @@ object FipCheck:
         case Expr.Let(flag, Rhs.Call(Aborts.test, Nil, true), Expr.Let(_, Rhs.If(c, _, rest), b)) if c == flag =>
           ops(rest, tags, read) ++ ops(b, tags, read)
         case Expr.Let(_, Rhs.Switch(s: Atom.Var, cases), b) =>
-          cases.flatMap((tag, c) => ops(c, tags.updated(s.name, tag), read)) ++ ops(b, tags, read)
+          cases.filterNot((_, c) => Aborts.stops(c)).flatMap((tag, c) => ops(c, tags.updated(s.name, tag), read)) ++
+            ops(b, tags, read)
         case Expr.Let(f, Rhs.Field(x: Atom.Var, slot), b) =>
           ops(b, tags, if Core.operands(b).contains(f) then read else read.updated(f, (x, slot)))
-        case Expr.Let(_, rhs, b) => Core.branches(rhs).flatMap(ops(_, tags, read)) ++ ops(b, tags, read)
+        case Expr.Let(_, rhs, b) => Core.branches(rhs).filterNot(Aborts.stops).flatMap(ops(_, tags, read)) ++
+            ops(b, tags, read)
 
     /** Where `g`'s body is, else `fip`'s, for a value the compiler made. */
     private def body: Option[Span] = (a.fns.find(_.name == code).map(f => Steps.origin(f.instance)).toList :+ fip).map(
