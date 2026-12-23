@@ -11,7 +11,7 @@ import fixed.{CompilationUnit, Compiler}
   *
   * The format is a list of words, each construct a letter and its parts, a list its length first. A variable is its class
   * (`b` a reference, `s` a slot, `h` a hole's address, `o` none of these) and its name. A place is 0, the heap, 1, the
-  * function's own frame, or 2, its destination; a `#frame` clone builds in one, its caller's frame at every call.
+  * function's own frame, or 2, its destination ([[Frames.Area]]).
   */
 object CountedCore:
   import Atom.Var
@@ -50,8 +50,8 @@ object CountedCore:
           val built = Lending(a, mode.frames, Backend.rc)
           val text = Printer(built, a.arithmetic.isDefined)
           val indirect = Core.indirectEntries(built.counted).toList.sorted.map(word)
-          s"program ${word(name)} ${indirect.size} ${indirect.mkString(" ")} ${built.counted.size}\n" +
-            built.counted.map(text.fn).mkString("\n")
+          val fns = built.counted.map(text.fn)
+          s"program ${word(name)} ${indirect.size} ${indirect.mkString(" ")} ${fns.size}\n" + fns.mkString("\n")
       )
 
   private def word(s: String): String = s.replaceAll("\\s", "_")
@@ -83,11 +83,11 @@ object CountedCore:
     def fn(f: Fn): String =
       val lent = built.lent(f.name)
       val ps = f.params.zipWithIndex.map((p, i) => s"${v(p)} ${bit(lent(i))}")
-      val (kind, place) = if cloned(f.name) then ("fd", "2") else ("fn", "1")
-      val bumped = built.placed.bumped.getOrElse(f.name, Set.empty)
-      s"$kind ${word(f.name)} ${list(ps)}\n${expr(f.body, x => if bumped(x) then place else "0")}"
+      s"${if built.placed.takes(f.name) then "fd" else "fn"} ${word(f.name)} ${list(ps)}\n${expr(f.body, place(f.name, _))}"
 
-    private def cloned(f: String): Boolean = f.endsWith(Frames.suffix)
+    /** Where `f` builds `x`. */
+    private def place(f: String, x: String): String =
+      built.placed.area(f, x).fold("0")(a => if a == Frames.Area.Own then "1" else "2")
 
     private def expr(e: Expr, place: String => String): String =
       e match
@@ -100,9 +100,11 @@ object CountedCore:
       rhs match
         case Rhs.Move(a)            => s"m ${atom(a)}"
         case Rhs.Prim(op, as)       => s"p ${bit(arithmetic && Aborts.checks(op))} ${atoms(as)}"
-        case Rhs.Call(f, as, false) => s"${if cloned(f) then "d 1" else "c"} ${word(f)} ${atoms(as)}"
-        case Rhs.Catch(f, as)       => s"t ${word(f)} ${atoms(as)}"
-        case Rhs.Call(f, as, true)  =>
+        case Rhs.Call(f, as, false) =>
+          val to = place(x.name)
+          s"${if to == "0" then "c" else s"d $to"} ${word(f)} ${atoms(as)}"
+        case Rhs.Catch(f, as)      => s"t ${word(f)} ${atoms(as)}"
+        case Rhs.Call(f, as, true) =>
           s"r ${word(f)} ${bit(Aborts.records(f))} ${bit(RuntimeCalls.borrows(f))} ${mask(as)} ${atoms(as)}"
         case Rhs.If(c, t, e)                     => s"i ${atom(c)}\n${expr(t, place)}\n${expr(e, place)}"
         case Rhs.Con(_, as) if x.ctype.immediate => s"p 0 ${atoms(as)}"

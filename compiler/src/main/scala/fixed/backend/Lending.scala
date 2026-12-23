@@ -12,11 +12,17 @@ object Lending:
     def lent(f: String): Set[Int] = built.borrowed.getOrElse(placed.origin(f), Set.empty)
     def version(f: String): String = Regions.origin(placed.origin(f))
 
-  def apply(x: Analysed, frames: Boolean, rc: (Analysed, Map[String, Set[Int]], Frames) => List[Fn]): Prepared =
+  /** `exported`: the functions other packages call. */
+  def apply(
+      x: Analysed,
+      frames: Boolean,
+      rc: (Analysed, Map[String, Set[Int]], Frames) => List[Fn],
+      exported: Set[String] = Set.empty
+  ): Prepared =
     def prepare(lending: Set[String], routed: Set[(String, String)]): Prepared =
       val built = Regions(x, lending, routed)
       val y = x.copy(fips = built.fips)
-      val placed = if frames then Frames(built.fns, built.memory) else Frames.none(built.fns)
+      val placed = if frames then Frames(built.fns, built.memory, exported) else Frames.none(built.fns)
       Prepared(y, built, placed, rc(y, built.borrowed, placed))
 
     @annotation.tailrec

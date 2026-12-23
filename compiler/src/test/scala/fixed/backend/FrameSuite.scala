@@ -11,6 +11,8 @@ class FrameSuite extends munit.FunSuite:
 
   private val dir = Path.of("target", "frame-tests")
 
+  private val modes = Path.of("compiler", "src", "test", "fixed", "modes")
+
   /** `fx_u_main` allocating `n` frame cells of three slots after a mark, each `dup`ed, dropped twice
     * and `dup`ed again, its count then checked to be the sentinel still; resetting to the mark, and
     * then `after`.
@@ -192,42 +194,41 @@ class FrameSuite extends munit.FunSuite:
 
   List(Mode.Default, Mode.NoSpecialise).foreach { mode =>
     test(s"frame cells that only code compiled for them reaches have no count word ($mode)"):
-      /** Every cell of `frame_bare` is bare: 8 bytes of descriptor and 8 per field, 8 bytes less
-        * than with the count word: 6,015 cells, 128,400 bytes. By default the 1,000 layers of
-        * `steps`'s `unfold`, bumped by the direct copy of its step ([[Steps]]), are frame cells
-        * too, with the count word: 32 bytes each.
+      /** Every cell that `frame_bare` builds in its own function's area is bare: 8 bytes of descriptor
+        * and 8 per field, 8 bytes less than with the count word. The 1,003 boxes that `make` builds in
+        * its caller's area have the count word: 6,015 cells, 136,424 bytes. By default the 1,000 layers of
+        * `steps`'s `unfold`, which the direct copy of its step builds in the loop's area ([[Steps]]), are frame
+        * cells too: 32 bytes each.
         */
       val layers = if mode == Mode.Default then 1000L else 0L
       List(false, true).foreach { checks =>
         val (out, counts, ir) = ran("frame_bare", mode, checks)
-        assertEquals(out, Files.readString(Path.of("compiler/src/test/fixed/modes/frame_bare.expected")))
-        assertEquals((counts("frame_allocs"), counts("frame_bytes")), (6015L + layers, 128400L + 32 * layers), checks)
-        val counted =
-          Native.definitions(ir).collect { case (n, (_, f)) if f.contains("call ptr @fx_frame_alloc(") => n }
-        assert(counted.forall(n => n.contains("@explicit#frame") || n.contains("@direct#frame")), counted)
+        assertEquals(out, Files.readString(modes.resolve("frame_bare.expected")))
+        assertEquals((counts("frame_allocs"), counts("frame_bytes")), (6015L + layers, 136424L + 32 * layers), checks)
+        assert(!ir.contains("call ptr @fx_frame_alloc("), "a cell of its function's own area has a count word")
       }
 
-      /** `temps`'s 2,000,000 boxes: 32 bytes each instead of 40; also the `Parsed` of its
-        * one size, 16 bytes.
+      /** `temps`'s 2,000,000 boxes, built by `make` in the loop's area: 40 bytes each; also the `Parsed` of its
+        * one size, 24 bytes.
         */
       val parsed = 1L
       val (_, temps, _) = ran("temps", mode, checks = false, dir = "bench/runtime")
-      assertEquals((temps("frame_allocs"), temps("frame_bytes")), (2000000L + parsed, 64000000L + 16 * parsed))
+      assertEquals((temps("frame_allocs"), temps("frame_bytes")), (2000000L + parsed, 80000000L + 24 * parsed))
 
     test(s"frame cells that code not compiled for them may count keep their count word ($mode)"):
-      /** 21 cells with the count word, 16 bytes of header and 8 per field each, and one bare cell,
-        * `grow#frame`'s result, read only by `sum#bare0`: 752 + 32 bytes.
+      /** 24 cells with the count word, 16 bytes of header and 8 per field each, and one bare cell, `grow`'s argument,
+        * read only by `grow#bare0`: 880 + 24 bytes.
         */
       val (out, counts, ir) = ran("frame_counted", mode, checks = true)
-      assertEquals(out, Files.readString(Path.of("compiler/src/test/fixed/modes/frame_counted.expected")))
-      assertEquals((counts("frame_allocs"), counts("frame_bytes")), (22L, 784L))
+      assertEquals(out, Files.readString(modes.resolve("frame_counted.expected")))
+      assertEquals((counts("frame_allocs"), counts("frame_bytes")), (25L, 904L))
       assertEquals("call ptr @fx_frame_alloc_bare\\(".r.findAllIn(ir).size, 1, ir)
   }
 
   /** The placement of the test program `name` in build mode `mode`. */
   private def placed(name: String, mode: Mode): Frames =
     val a = Backend.analyse(
-      unit(Path.of("compiler", "src", "test", "fixed", "modes", s"$name.fixed")),
+      unit(modes.resolve(s"$name.fixed")),
       mode.budget,
       scalar = false
     )
@@ -238,39 +239,91 @@ class FrameSuite extends munit.FunSuite:
   private def version(p: Frames, f: String): String =
     p.fns.map(_.name).find(n => n.replaceFirst("![0-9,]+", "") == f && n != f).getOrElse(f)
 
-  /** Whether `f` places anything on a frame: a constructor, or a call of a `#frame` clone. */
-  private def places(p: Frames, name: String): Boolean =
-    val f = version(p, name)
-    p.bumped.getOrElse(f, Set.empty).nonEmpty ||
-    p.fns.find(_.name == f).exists(g =>
-      Core.lets(g.body).exists { case (_, Rhs.Call(c, _, false)) => c.endsWith(Frames.suffix); case _ => false }
-    )
+  /** Whether `f` builds anything in a frame area: a cell, or a call's result. */
+  private def places(p: Frames, f: String): Boolean = p.areas.get(version(p, f)).exists(_.nonEmpty)
 
   List(Mode.Default, Mode.NoSpecialise).foreach { mode =>
     test(s"values that leave their scope are not placed on its frame ($mode)"):
       val escapes = placed("frame_escapes", mode)
-      List("viaResult", "viaField", "viaClosure", "viaAbort", "caught", "collect", "pick").foreach(f =>
+      List("viaResult", "viaField", "viaClosure", "viaAbort", "collect", "pick").foreach(f =>
         assert(!places(escapes, f), f)
       )
+
+      /** Its result is a cell in `main`'s area or the payload of an abort, on the heap: counted. */
+      val caught = Core.lets(escapes.fns.find(_.name == "main").get.body).collect {
+        case (x, Rhs.Call("caught", _, _)) => x.name
+      }
+      assertEquals(caught.map(escapes.area("main", _)), List.fill(2)(Some(Frames.Area.Own)))
+      assert(!caught.exists(escapes.frame("main")), escapes.frame("main"))
       val more = placed("frame_more", mode)
-      List("viaTable", "viaPart", "viaNested", "viaFold", "viaPara", "viaSatisfies", "wrapSum").foreach(f =>
+      List("viaTable", "viaPart", "viaNested", "viaFold", "viaPara", "wrapSum").foreach(f =>
         assert(!places(more, f), f)
       )
+
+      /** Its result only: the box that `inner` builds where `m` has none. */
+      assertEquals(more.areas(version(more, "viaSatisfies")).values.toList, List(Frames.Area.Dest))
       val adv = placed("frame_adv", mode)
-      assert(adv.bumped.values.forall(_.isEmpty) && adv.clones.isEmpty, adv.bumped)
+      assert(adv.clones.isEmpty, adv.areas)
+      List("viaCall", "useClos", "usePair").foreach(f => assert(!places(adv, f), f))
 
     test(s"temporaries that stay in their scope are placed on its frame ($mode)"):
       assert(places(placed("frame_escapes", mode), "main"))
       val more = placed("frame_more", mode)
       List("local", "spin", "main").foreach(f => assert(places(more, f) && more.scoped(version(more, f)), f))
-      assertEquals(more.bumped.get(version(more, "make#frame")).map(_.size), Some(1))
       val imm = placed("frame_imm", mode)
-      assert(
-        imm.scoped(version(imm, "extract")) && imm.bumped.get(version(imm, "mkBig#frame")).exists(_.nonEmpty),
-        imm.bumped
-      )
-      assert(!more.scoped(version(more, "make#frame")))
+      assert(imm.scoped(version(imm, "extract")) && imm.takes(version(imm, "mkBig")), imm.areas)
   }
+
+  /** Of each function of `frame_calls`, the cells and calls it places: how many in its own area, and how many in its
+    * caller's. The program says why where there are none.
+    */
+  private val calls = Map(
+    "make" -> (0, 1),
+    "build" -> (1, 3),
+    "viaBuild" -> (2, 0),
+    "search" -> (0, 0),
+    "best" -> (0, 1),
+    "orOwn" -> (0, 0),
+    "viaOrOwn" -> (0, 0),
+    "wrap" -> (0, 0),
+    "viaWrap" -> (0, 0),
+    "both" -> (0, 0),
+    "ping" -> (1, 0),
+    "pong" -> (1, 0),
+    "hither" -> (0, 0),
+    "thither" -> (0, 0),
+    "upTo" -> (1, 3),
+    "count" -> (1, 0),
+    "guarded" -> (1, 0),
+    "added" -> (0, 0),
+    "turns" -> (1, 0),
+    "jump" -> (0, 0),
+    "six" -> (0, 0),
+    "five" -> (0, 2),
+    "viaFive" -> (1, 0),
+    "later" -> (1, 3),
+    "levels" -> (1, 0),
+    "main" -> (0, 0)
+  )
+
+  List(Mode.Default, Mode.NoSpecialise).foreach { mode =>
+    test(s"a call builds its result in the area its caller gives, where the whole result fits there ($mode)"):
+      val p = placed("frame_calls", mode)
+      val of = (f: String) =>
+        val g = version(p, f)
+        val in = p.areas(g).values
+        (in.count(_ == Frames.Area.Own), in.count(_ == Frames.Area.Dest))
+      assertEquals(calls.map((f, _) => f -> of(f)), calls)
+  }
+
+  /** Without scalar replacement, so that every cell is built. The recursions are millions of calls deep, and fit the
+    * native stack only if the area is reset before the call. An abort leaves part of a result in the caller's area.
+    */
+  test("results in the caller's area: output, balance and stack"):
+    val (out, counts, _) = ran("frame_calls", Mode.Default, checks = true)
+    assertEquals(out, Files.readString(modes.resolve("frame_calls.expected")))
+    assertEquals(counts("allocs"), counts("frees"))
+    assertEquals(counts("frame_allocs"), counts("frame_frees"))
 
   /** A cell a function only reads goes on its frame; the same cell with a hole (`Rhs.Hole`,
     * `spec/memory_management.md` §7.1) stays on the heap: a frame cell holds no reference it would
@@ -304,7 +357,7 @@ class FrameSuite extends munit.FunSuite:
       names.values.foldRight(Expr.Ret(Atom.UnitC): Expr)((f, e) => Expr.Let(r, Rhs.Call(f, Nil, runtime = false), e))
     val a = Backend.analyseCore(List(Fn("main", Nil, CType.Unit, calls), fn(holed = false), fn(holed = true)))
     val p = Frames(Consume(a)._1, a.memory)
-    assert(places(p, "plain") && !places(p, "holed"), p.bumped)
+    assert(places(p, "plain") && !places(p, "holed"), p.areas)
 
   /** The checked unit of the program at `path`. */
   private def unit(path: Path) = Native.compiled(path.getFileName.toString, Files.readString(path))
@@ -314,20 +367,21 @@ class FrameSuite extends munit.FunSuite:
     assertEquals((mode.frames, rest), (false, List("ship", "x.fixed")))
     val temps = unit(Path.of("bench", "runtime", "temps.fixed"))
     val ir = (m: Mode) => Backend.compile(temps, m.copy(scalar = false)).fold(ds => fail(s"$ds"), identity)
-    assert(ir(Mode.Default).contains("call ptr @fx_frame_alloc"))
+    assert(ir(Mode.Default).contains("call ptr @fx_dest_alloc"))
     val off = ir(Mode.Default.copy(frames = false))
-    assert(!off.contains("call ptr @fx_frame_alloc") && !off.contains("call void @fx_frame_reset"), off)
+    assert("call \\S+ @fx_(dest_alloc|frame_)".r.findFirstIn(off).isEmpty, off)
 
-  test("the memory report gives where the code places each allocation, and the calls of #frame clones"):
-    val more = unit(Path.of("compiler", "src", "test", "fixed", "modes", "frame_more.fixed"))
+  test(
+    "the memory report gives where the code places each allocation, and the calls that build their result in the frame"
+  ):
+    val more = unit(modes.resolve("frame_more.fixed"))
     val a = Backend.analyse(more, scalar = false).fold(ds => fail(s"$ds"), identity)
     val report = MemoryReport.text(more, a).replaceAll("![0-9,]+", "")
     assert(report.contains("placed: Frame(local)"), report)
-    assert(report.contains("placed: Heap; in the caller's frame through `make#frame`"), report)
-    assert(report.contains("call: make#frame"), report)
-    val bare = unit(Path.of("compiler", "src", "test", "fixed", "modes", "frame_bare.fixed"))
+    assert(report.contains("placed: Dest(result): the area the caller gives, or the heap"), report)
+    assert(report.contains("call: make\n"), report)
+    val bare = unit(modes.resolve("frame_bare.fixed"))
     val bareReport = MemoryReport.text(bare, Backend.analyse(bare, scalar = false).fold(ds => fail(s"$ds"), identity))
       .replaceAll("![0-9,]+", "")
     assert(bareReport.contains("placed: Frame(local), no count word"), bareReport)
-    assert(bareReport.contains("in the caller's frame through `make#frame`, no count word"), bareReport)
     assert(!MemoryReport.text(more, a, frames = false).contains("placed: Frame("))

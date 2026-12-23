@@ -1,8 +1,8 @@
 // Frame cells without a count word (Frames, bare cells): cells that only code compiled for them
 // reaches. A box read in place; a holder of two boxes taken apart by a `match`; a tree of two
 // variants that both have fields (so no static cell meets a bare one), weighed by a recursive callee
-// through its `#bare` clone; a box bumped in the caller's frame by a `#frame` clone and read by a
-// callee's `#bare` clone, around a `handle` whose abort tests add join variables; boxes that a
+// through its `#bare` clone; a box built in the caller's frame, with a
+// count word, and read from behind it by a callee's `#bare` clone, around a `handle` whose abort tests add join variables; boxes that a
 // baseline version (`--no-specialise`) reads into slots of parameter type, which its `#bare` clone
 // does not count either. Each result is
 // printed after more frame work, so a cell read with the wrong layout prints a wrong number, and

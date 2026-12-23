@@ -5,10 +5,10 @@ import fixed.util.Diagnostic
 /** The heap half of the `fip` contract on the placed code (Rule MM18.1(1); the coordinator's queue, item 63): what
   * [[Frames]] made of the cells [[Memory]] classes `Frame` or `Dest(result)`. `Heap` and `Region` cells are
   * [[FipCheck]]'s, before placement. In each `fip fn` and every function it reaches, a cell of either class allocates
-  * nothing only where it is bumped on a frame ([[Frames.bumped]]: its function's, or for a `#frame` clone its
-  * caller's) or built unconditionally in the memory of a consumed one. A `Dest` cell that its function returns, or
-  * stores in what it returns, is written into its caller's destination: the `fip fn`'s own is its caller's, and any
-  * other is a fresh heap cell where a call reaches the function itself rather than its `#frame` clone. A `Dest`
+  * nothing only where it is bumped on a frame (`Own` in [[Frames.areas]]) or built unconditionally in the memory of a
+  * consumed one. A `Dest` cell that its function returns, or stores in what it returns, is written into its caller's
+  * destination: the `fip fn`'s own is its caller's, and any other is a fresh heap cell where a call does not give the
+  * function its caller's own area (a destination only passed on may be the heap). A `Dest`
   * cell of which only a field, or nothing, leaves is a fresh cell like any other. A value the runtime builds (a
   * string, [[RuntimeCalls]]) is a fresh heap cell wherever it goes.
   */
@@ -47,38 +47,38 @@ object FipHeap:
           x -> s"${shown(g.name)} does not return it itself, so it is a fresh heap cell, not its caller's destination"
       }
 
-    /** The cells a callee of `fn` writes on the heap for it: those it hands to its caller, where `fn` calls the callee
-      * itself rather than its `#frame` clone.
+    /** The cells a callee of `fn` writes on the heap for it: those it hands to its caller, but those it writes into the
+      * own area of `fn` where the call gives it.
       */
     private def calls: List[Diagnostic] =
       Core.lets(fn.body).collect {
         case (y, Rhs.Call(g, _, false)) if byName.contains(g) => (y, g)
         case (y, Rhs.Catch(g, _)) if byName.contains(g)       => (y, g)
       }.flatMap { (y, g) =>
-        handed(byName(g)).map(x =>
+        val onFrame = placed.area(fn.name, y.name).contains(Frames.Area.Own)
+        handed(byName(g)).filterNot(x => onFrame && placed.area(g, x.name).contains(Frames.Area.Dest)).map(x =>
           FipCheck.broken(
             a,
             fip,
             at(y),
             s"$item: ${shown(fn.name)} calls ${shown(g)}, which builds ${named(x)} on the heap for it: the call writes " +
-              s"into a frame only where ${shown(fn.name)} keeps the result there"
+              s"into a frame only where ${shown(fn.name)} keeps the result there" +
+              (if Frames.crowded(byName(g)) then s", and ${shown(g)} has fewer than six parameters, floats apart"
+               else "")
           )
         )
       }
 
-    /** The `Dest` cells `g` returns or stores in what it returns, neither bumped (as in a `#frame` clone) nor built in
-      * a consumed cell.
-      */
+    /** The `Dest` cells `g` returns or stores in what it returns, not built in a consumed cell. */
     private def handed(g: Fn): List[Allocation] =
       val returned = FipHeap.returned(g.body)
       fresh(g).filter(x => x.cls == LifetimeClass.Dest && returned(x.name))
 
-    /** The cells of `g` that are neither bumped on a frame nor built unconditionally in a consumed cell. */
+    /** The cells of `g` that are neither bumped on its frame nor built unconditionally in a consumed cell. */
     private def fresh(g: Fn): List[Allocation] =
-      val bumped = placed.bumped.getOrElse(g.name, Set.empty)
       val reused = Core.lets(g.body).collect { case (x, Rhs.Reuse(_, _, _, true)) => x.name }.toSet
       a.memory.allocations.getOrElse(Regions.origin(placed.origin(g.name)), Nil).filterNot(x =>
-        bumped(x.name) || reused(x.name)
+        placed.area(g.name, x.name).contains(Frames.Area.Own) || reused(x.name)
       )
 
     private def error(x: Allocation, why: String) =

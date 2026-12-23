@@ -278,7 +278,7 @@ class BaselineSuite extends munit.FunSuite:
       val a: Atom.Var = Atom.Var("a", arg)
       val r: Atom.Var = Atom.Var("r", res)
       Fn("main", List(a), res, Expr.Let(r, Rhs.Call("half", List(a), runtime = false), Expr.Ret(r)))
-    def emit(f: Fn) = EmitLLVM(Map.empty, Set.empty, Map.empty, internal = true).program(List(half, f))
+    def emit(f: Fn) = EmitLLVM(Frames.none(Nil), internal = true).program(List(half, f))
     assert(emit(caller(f32, f32)).contains("call float"))
     assert(intercept[IllegalArgumentException](emit(caller(slot, f32))).getMessage.contains("half's parameter 0"))
     assert(intercept[IllegalArgumentException](emit(caller(f32, slot))).getMessage.contains("half returns"))

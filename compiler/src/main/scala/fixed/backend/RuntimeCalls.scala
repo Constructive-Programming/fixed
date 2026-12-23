@@ -42,6 +42,7 @@ object RuntimeCalls:
         "fx_table" -> builds("capability table"),
         "fx_alloc" -> builds("cell"),
         "fx_alloc_at" -> builds("cell"),
+        "fx_dest_alloc" -> builds("cell"),
         "fx_str_concat" -> both("`concat`"),
         "fx_str_trim" -> both("`trim`"),
         "fx_str_trim_ascii" -> both("`trimAscii`"),

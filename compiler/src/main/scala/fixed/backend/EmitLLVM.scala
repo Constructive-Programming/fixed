@@ -10,11 +10,11 @@ import fixed.backend.EmitLLVM.Label
   * the C runtime (`runtime/fixed_rt.c`) defines `main`, which calls `@fx_u_main`. A unit value is
   * an `i8` 0.
   *
-  * A function in `scoped` takes a mark of the data stack on entry and resets the stack to it before
-  * it returns and before it jumps back to `loop`; the constructors in `bumped` of each function are
-  * allocated on the data stack ([[Frames]]). A variable in `bare` holds a frame cell without a count
-  * word: its descriptor is at offset 0 and its payload at 8, where a cell with a header has them at
-  * 8 and 16. With `internal` off, every function keeps external linkage ([[linkage]]).
+  * `placed` gives the area of each cell and of each call's result ([[Frames]]); a function that builds its result in
+  * its caller's area has that area as its last parameter, `%fx.dest`. A function with cells in its own area marks it
+  * on entry and resets it before it returns, before it jumps back to `loop`, or as soon as nothing that follows
+  * uses them ([[scope]]). A bare variable holds a cell without a count word: descriptor at offset 0 and payload at 8,
+  * not at 8 and 16. With `internal` off, every function keeps external linkage ([[linkage]]).
   *
   * A checked integer operation ([[PrimOp.Checked]]) branches to `fx_panic_arith` where a check
   * fails, or, where `arithmetic` gives the ids of `Overflow` and `DivideByZero` (code that `main`
@@ -31,9 +31,7 @@ import fixed.backend.EmitLLVM.Label
   * the same text builds for a 32-bit target as well.
   */
 final class EmitLLVM(
-    bumped: Map[String, Set[String]],
-    scoped: Set[String],
-    bare: Map[String, Set[String]],
+    placed: Frames,
     internal: Boolean,
     arithmetic: Option[(Long, Long)] = None,
     unmarked: Set[String] = Set.empty,
@@ -58,6 +56,9 @@ final class EmitLLVM(
   /** The function being emitted. */
   private val emitting = scala.util.DynamicVariable("")
 
+  /** Where the emitted function has cells in its own area, the `let`s before which it can reset it ([[Frames.closing]]). */
+  private val scope = scala.util.DynamicVariable(Option.empty[Expr => Boolean])
+
   /** The jumps back to the `loop` block of the function being emitted: each jumping block's label
     * and the arguments it passes to the `loop` block's phis.
     */
@@ -70,7 +71,8 @@ final class EmitLLVM(
     short ++= LoopHints.short(fns)
     entries ++= Core.indirectEntries(fns)
     signatures ++= fns.map(f => f.name -> f)
-    val bodies = fns.map(f => emitting.withValue(f.name)(function(f))).mkString("\n")
+    val bodies =
+      fns.map(f => emitting.withValue(f.name)(scope.withValue(placed.closing(f))(function(f)))).mkString("\n")
     val diagEntries = if diagActive then fns.flatMap(f => displayOf(f.name).map(d => (f.name, d))) else Nil
     if diagEntries.nonEmpty then
       val entries = diagEntries.map { (fn, d) =>
@@ -98,36 +100,40 @@ final class EmitLLVM(
     unset.clear()
     jumps.clear()
     line("entry:")
-    if scoped(fn.name) then line("  %fx.mark = load ptr, ptr @fx_frame_a")
+    if scope.value.isDefined then
+      if placed.takes(fn.name) then line("  %fx.own = call ptr @fx_frame_own(ptr %fx.dest)")
+      line(s"  %fx.mark = load ptr, ptr $own")
     val inSlot = fn.params.zipWithIndex.map((p, i) => p -> (slots && i > 0)).toMap
     fn.params.filter(inSlot).foreach(p => narrow(p, s"%${p.name}.s"))
     if !slots then line("  br label %loop\nloop:")
     val loopAt = out.length
-    val (result, end) = value(fn.body, Label(if slots then "entry" else "loop"), Option.when(!slots)(fn))
-    val ret = zeroIfUnit(result, fn.ret)
+    val (result, end) = value(fn.body, Label(if slots then "entry" else "loop"), Some(fn))
     val retType = if slots then "i64" else EmitLLVM.llType(fn.ret)
-    if end.nonEmpty then
-      reset()
-      line(s"  ret ${if slots then slotted(ret, fn.ret, "ret") else s"$retType $ret"}")
+    if end.nonEmpty then leave(fn, result)
     val renamed = if jumps.isEmpty then "" else ".in"
     val params = fn.params.zipWithIndex.map { (p, i) =>
       val alone = if i == 0 && LoopHints.fresh(fn) then " noalias" else ""
       if inSlot(p) then s"i64 %${p.name}.s" else s"${EmitLLVM.llType(p.ctype)}$alone %${p.name}$renamed"
-    }
+    } ++ Option.when(placed.takes(fn.name))("ptr %fx.dest")
     val phis = fn.params.zipWithIndex.map { (p, i) =>
       val from = jumps.map((l, as) => s"[ ${as(i)}, %${l.name} ]").mkString(", ")
       s"  %${p.name} = phi ${EmitLLVM.llType(p.ctype)} [ %${p.name}.in, %entry ], $from\n"
     }
     if jumps.nonEmpty then out.insert(loopAt, phis.mkString)
-    val exportAlias = exports.get(fn.name).fold("") { symbol =>
-      val types = fn.params.map(p => if inSlot(p) then "i64" else EmitLLVM.llType(p.ctype))
-      s"@\"$symbol\" = alias $retType (${types.mkString(", ")}), ptr ${EmitLLVM.user(fn.name)}\n"
-    }
-    s"${exportAlias}define ${linkage(fn)}$retType ${EmitLLVM.user(fn.name)}(${params.mkString(", ")}) {\n$out}\n"
+    val name = EmitLLVM.user(fn.name)
+    val types = fn.params.map(p => if inSlot(p) then "i64" else EmitLLVM.llType(p.ctype))
+    val exported = exports.get(fn.name).fold("")(Exports.entry(_, name, types, retType, placed.takes(fn.name)))
+    s"${exported}define ${linkage(fn)}$retType $name(${params.mkString(", ")}) {\n$out}\n"
+
+  /** Close the scope if it is open and return `result` from `fn`, in a slot from an indirect entry. */
+  private def leave(fn: Fn, result: String): Unit =
+    reset()
+    val ret = zeroIfUnit(result, fn.ret)
+    val slot = entries(fn.name)
+    line(s"  ret ${if slot then slotted(ret, fn.ret, s"ret.${ids.next()}") else s"${EmitLLVM.llType(fn.ret)} $ret"}")
 
   /** Emit `e`, starting in block `label`; its result operand and the block it ends in, none where it
-    * ends in a jump back to `loop`. `tail`: the function, if `e`'s result is its result and its self
-    * tail calls are jumps.
+    * ends in a jump back to `loop` or has returned. `tail`: the function, if `e`'s result is its result.
     */
   private def value(e: Expr, label: Label, tail: Option[Fn]): (String, Option[Label]) =
     e match
@@ -137,13 +143,22 @@ final class EmitLLVM(
 
       /** A self call whose arguments are not in its parameters' form stays a call. */
       case Expr.Let(x, Rhs.Call(f, args, false), Expr.Ret(y))
-          if y == x && tail.exists(fn => fn.name == f && fn.params.map(_.ctype) == args.map(_.tpe)) =>
+          if y == x &&
+            tail.exists(fn => fn.name == f && !entries(f) && fn.params.map(_.ctype) == args.map(_.tpe)) =>
         jumps += label -> args.map(a => zeroIfUnit(operand(a), a.tpe))
         reset()
         line(s"  br label %loop${LoopHints.named(short.get(f))}")
         ("", None)
 
-      /** Where every branch of `r` jumped back to `loop`, `body` is `Ret(x)` (`tail` holds only then). */
+      /** The scope closes here, and what follows returns by itself. */
+      case _: Expr.Let if tail.isDefined && scope.value.exists(_(e)) =>
+        reset()
+        scope.withValue(None):
+          val (result, end) = value(e, label, tail)
+          tail.filter(_ => end.nonEmpty).foreach(leave(_, result))
+        ("", None)
+
+      /** Where every branch of `r` jumped back to `loop` or returned, `body` is `Ret(x)` (`tail` holds only then). */
       case Expr.Let(x, r, body) =>
         rhs(x, r, label, tail.filter(_ => body == Expr.Ret(x))).fold(("", None))(value(body, _, tail))
 
@@ -174,7 +189,7 @@ final class EmitLLVM(
         Label(s"wend.$n")
 
   /** Emit `x = r`, starting in block `label`; the block emission continues in, none where every branch
-    * of `r` jumped back to `loop`. `tail`: as for [[value]], for the branches of `r`.
+    * of `r` jumped back to `loop` or returned. `tail`: as for [[value]], for the branches of `r`.
     */
   private def rhs(x: Var, r: Rhs, label: Label, tail: Option[Fn]): Option[Label] =
     r match
@@ -358,7 +373,7 @@ final class EmitLLVM(
   private def orCode(exclusive: String, code: String): String = if exclusive.isEmpty then code else exclusive
 
   /** Emit each branch in its own block and join their results with a phi in block `at`; that block, or
-    * none where every branch jumped back to `loop`.
+    * none where every branch jumped back to `loop` or returned.
     */
   private def join(x: Var, at: Label, branches: List[(Label, Expr)], tail: Option[Fn]): Option[Label] =
     val results = branches.flatMap { (l, e) =>
@@ -449,15 +464,18 @@ final class EmitLLVM(
         line(s"  %${x.name} = and i64 $shifted, ${(BigInt(1) << (8 * w)) - 1}")
       case _ => narrow(x, shifted)
 
-  /** Reset the frame area to the mark taken on entry, if the function takes one. */
+  /** The area of the emitted function's own cells: the first, or the one its destination does not use. */
+  private def own: String = if placed.takes(emitting.value) then "%fx.own" else "@fx_frame_a"
+
+  /** Reset that area to the mark taken on entry, if the function has a [[scope]] and it is not closed yet. */
   private def reset(): Unit =
-    if scoped(emitting.value) then line("  call void @fx_frame_reset(ptr @fx_frame_a, ptr %fx.mark)")
+    if scope.value.isDefined then line(s"  call void @fx_frame_reset(ptr $own, ptr %fx.mark)")
 
   /** The bytes before the payload of the cell `a` holds: 8 if it is bare, else 16. */
   private def header(a: Atom): Int =
     a match
-      case Var(n, _) if bare.get(emitting.value).exists(_(n)) => 8
-      case _                                                  => 16
+      case Var(n, _) if placed.bare.get(emitting.value).exists(_(n)) => 8
+      case _                                                         => 16
 
   /** Allocate the cell of `x = c`, a data value or a closure with captures. */
   private def allocate(x: Var, c: Rhs.Con | Rhs.Closure): Unit =
@@ -465,10 +483,10 @@ final class EmitLLVM(
       case Rhs.Con(tag, fields)        => (tag, refs(fields.map(_.tpe), 0), fields.size)
       case Rhs.Closure(_, captures, _) =>
         (Layout.closureTag, refs(captures.map(_.tpe), Layout.closureCode), captures.size + Layout.closureCode)
-    val on =
-      if !bumped.get(emitting.value).exists(_(x.name)) then "fx_alloc("
-      else if header(x) == 8 then "fx_frame_alloc_bare(ptr @fx_frame_a, "
-      else "fx_frame_alloc(ptr @fx_frame_a, "
+    val on = placed.area(emitting.value, x.name) match
+      case None                   => "fx_alloc("
+      case Some(Frames.Area.Dest) => "fx_dest_alloc(ptr %fx.dest, "
+      case Some(Frames.Area.Own)  => s"fx_frame_alloc${if header(x) == 8 then "_bare" else ""}(ptr $own, "
     line(s"  %${x.name} = call ptr @${on}i32 ${tag16(tag)}, i32 $map, i64 ${8 * slots})")
 
   /** A cell's tag, which its header holds in 16 bits, beside the size of its block (`fixed_rt.c`):
@@ -612,7 +630,7 @@ final class EmitLLVM(
 
   /** `x = c`, a call of a user function. A baseline version takes and returns a value of parameter
     * type as a slot (Rule CM3.3(1)): an argument of known type is widened into it, and a result
-    * narrowed out of it, as for a closure.
+    * narrowed out of it, as for a closure. A cell it returns has a count word: a bare `x` starts behind it.
     */
   private def direct(x: Var, c: Rhs.Call): Unit =
     val Rhs.Call(f, args, _) = c
@@ -626,13 +644,16 @@ final class EmitLLVM(
         /** LLVM accepts a call whose argument types differ from the callee's, and its behaviour is undefined. */
         require(EmitLLVM.llType(a.tpe) == EmitLLVM.llType(p), s"$f's parameter $i is $p, given $a")
         s"${EmitLLVM.llType(a.tpe)} ${operand(a)}"
-    }
+    } ++ Option.when(placed.takes(f)):
+      s"ptr ${placed.area(emitting.value, x.name).fold("null")(a => if a == Frames.Area.Own then own else "%fx.dest")}"
     val ret = signatures.get(f).fold(x.ctype)(_.ret)
     require(ret.slot || EmitLLVM.llType(ret) == EmitLLVM.llType(x.ctype), s"$f returns $ret into $x")
+    val to: Var = if header(x) == 8 then Var(s"${x.name}.w", x.ctype) else x
     if ret.slot then
       line(s"  %${x.name}.s = call i64 ${EmitLLVM.user(f)}(${argList.mkString(", ")})")
-      narrow(x, s"%${x.name}.s")
-    else line(s"  %${x.name} = call ${EmitLLVM.llType(x.ctype)} ${EmitLLVM.user(f)}(${argList.mkString(", ")})")
+      narrow(to, s"%${x.name}.s")
+    else line(s"  %${to.name} = call ${EmitLLVM.llType(x.ctype)} ${EmitLLVM.user(f)}(${argList.mkString(", ")})")
+    if to != x then line(s"  %${x.name} = getelementptr inbounds i8, ptr %${to.name}, i64 8")
 
   /** `a` of the float type `from`, truncated to the integer type `to`, which it fits. */
   private def truncated(from: String, a: String, to: CType): String =
@@ -941,6 +962,8 @@ object EmitLLVM:
     "declare i64 @fx_ref_copy(i64)",
     "declare ptr @fx_alloc(i32, i32, i64)",
     "declare ptr @fx_alloc_at(ptr, i32, i32, i64)",
+    "declare ptr @fx_dest_alloc(ptr, i32, i32, i64)",
+    "declare ptr @fx_frame_own(ptr)",
     "declare ptr @fx_frame_alloc(ptr, i32, i32, i64)",
     "declare ptr @fx_frame_alloc_bare(ptr, i32, i32, i64)",
     "declare void @fx_frame_reset(ptr, ptr)",

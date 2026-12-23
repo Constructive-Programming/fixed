@@ -86,8 +86,7 @@ static void heap_call(int64_t op) {
         int64_t n = num();
         uint32_t refs = read_slots(n, v);
         fx_header *h;
-        if (op == 0) h = (fx_header *)fx_alloc(1, refs, 8 * n);
-        else if (op != 1) h = (fx_header *)fx_frame_alloc(to, 1, refs, 8 * n);
+        if (op != 1) h = (fx_header *)fx_dest_alloc(op == 0 ? NULL : to, 1, refs, 8 * n);
         else {
             h = (fx_header *)calloc(1, sizeof *h + 8 * (size_t)n);
             h->rc = -1;

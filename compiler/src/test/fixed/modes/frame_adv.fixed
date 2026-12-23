@@ -1,7 +1,7 @@
 // Adversarial programs for frame placement (Frames) found in review: joins of a frame cell and a
 // heap cell, a result cell holding a reference, a `handle` subject aborting with a part of its
-// argument, a closure that returns its argument, closures that are never called, and a `#frame`
-// clone whose join mixes its own cell with a parameter. A wrong placement prints a wrong number,
+// argument, a closure that returns its argument, closures that are never called, and a function
+// whose join mixes its own cell with a parameter. A wrong placement prints a wrong number,
 // stops on a poisoned cell in a checked build, or leaks.
 use std.io.Console
 
@@ -102,7 +102,7 @@ fn len(t: T) -> u64 with Overflow =
 
 fn build(n: u64) -> T with Diverge = if n == 0: T.Z else: T.S(n, build(n - 1))
 
-// A `#frame` clone whose join holds its own cell or a parameter on the heap.
+// A join that holds its own cell or a parameter on the heap.
 fn pickJoin(b: bool, p: T) -> T with Overflow =
     let c = T.S(7, T.Z)
     let y = if b: c else: p

@@ -58,8 +58,8 @@ final class MemoryTable(
   *
   * '''Soundness for frames.''' `Frame(f)` promises that no reference to the value, or to a part
   * of it, is live once the activation of `f` that built it ends: when `f` returns, or jumps to its
-  * own start by a self call in tail position (Rule MM5.1; a call in tail position to another
-  * function keeps the scope open until it returns, as the code is generated). The escapes below
+  * own start by a self call in tail position (Rule MM5.1). The code may end the scope earlier, where nothing
+  * that follows uses it: [[Frames.closing]]. The escapes below
   * over-approximate every flow that could keep one, so a part escaping makes the whole escape.
   * `Frame` says nothing about ownership: a frame value may still be counted, reused or stored by
   * code that does not know its class, which [[Frames]] rules out where it places one.

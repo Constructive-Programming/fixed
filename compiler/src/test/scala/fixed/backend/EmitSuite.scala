@@ -182,19 +182,14 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   private val noSpecialiseExtra = Map("generic_sum" -> 800L)
 
   /** Extra frame cells ([[Frames]]) of the benchmarks that place some, in the default mode and with `--no-specialise`;
-    * every other benchmark places no extra cells beyond the input `Parsed` (`temps`' `Box3`s, which it placed
-    * on the fused loop's frame through `make#frame`, are no longer built: [[ScalarReplace]]). A list's derived `unfold` calls the
-    * direct copy of its step ([[Steps]]), which bumps the layer it returns in the loop's frame,
-    * through `#frame`: one frame cell per element of each list of scalars or immediates kept
-    * (`generic_sum` 2 × 10,000, `inversions`, `points` and `pairs` 5,000, `shared_map` 10,000);
-    * `closures`' layers hold references and stay on the heap ([[Frames]]: a `#frame` clone's
-    * results hold no reference). With `--no-specialise` the
-    * layer holds an element of parameter type and stays on the heap: the baseline loop stores the
-    * element, a slot that may be a reference, into the cell it builds. A tree's `unfold` has no
-    * layer: its step is inlined ([[Fusion]]). Every benchmark also places, per line of its input,
-    * the `Parsed` that `readSize`'s `parse` returns (`parse#frame`): a `Parsed of (ParseError, u64)`
-    * holds no reference; Steps gives `Parsed.fold`'s known callbacks explicit captures in both
-    * modes, so this cell is placed on the frame in `--no-specialise` too.
+    * every other benchmark places no extra cells beyond the input `Parsed` (`temps`' `Box3`s are not built:
+    * [[ScalarReplace]]). A list's derived `unfold` calls the direct copy of its step ([[Steps]]), which builds the
+    * layer it returns in the loop's area: one frame cell per element of each list of scalars or immediates kept
+    * (`generic_sum` 2 × 10,000, `inversions`, `points` and `pairs` 5,000, `shared_map` 10,000); `closures`' layers
+    * hold heap references and stay on the heap. With `--no-specialise` the layer holds an element of parameter type
+    * and stays on the heap: the baseline loop stores the element, a slot that may be a reference, into the cell it
+    * builds. A tree's `unfold` has no layer: its step is inlined ([[Fusion]]). Every benchmark also places, per line
+    * of its input, the `Parsed` that `readSize`'s `parse` returns: a `Parsed of (ParseError, u64)` holds no reference.
     */
   private val placed = Map(
     "generic_sum" -> (2L * 10000, 0L),
@@ -877,7 +872,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       "%wb\\.(\\d+\\.\\d+) = bitcast float \\S+ to i32\n  %wd\\.\\1 = zext i32 " ->
         "no f32 argument crosses as its bits",
       "%wd\\.\\d+\\.\\d+ = bitcast double " -> "no f64 argument crosses as its bits",
-      "%wd\\.ret = sext i8 " -> "no i8 result is sign-extended",
+      "%wd\\.ret\\.\\d+ = sext i8 " -> "no i8 result is sign-extended",
       caller + "  %\\1 = trunc i64 %\\1\\.s to i8\n" -> "no caller narrows an i8 result",
       callee + "  %\\1 = trunc i64 %\\1\\.s to i8\n" -> "no closure narrows an i8 parameter",
       caller + "  %\\1\\.b = trunc i64 %\\1\\.s to i32\n  %\\1 = bitcast i32 " ->

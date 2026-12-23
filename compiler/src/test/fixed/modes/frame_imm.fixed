@@ -1,5 +1,5 @@
 // Frames and immediates together: a frame cell with an immediate field (`Big`, bumped in the
-// caller's frame through `mkBig#frame`), and an immediate (`Small`) built from the fields of that
+// caller's frame by `mkBig`), and an immediate (`Small`) built from the fields of that
 // frame cell, or read from it, that leaves the function whose frame is reset. An immediate is a
 // value, so it survives the reset; code that kept a pointer into the frame instead would read the
 // checked build's poison (every test build is checked).

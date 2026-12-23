@@ -1,6 +1,6 @@
 # Results in the caller's area
 
-**Status: in progress (started 2026-12-22).** The runtime and the Lean model of the memory have two frame areas and the pointer parameter (`2ed959e0`). The compiler still uses the first area only, through `#frame` clones. This plan makes it use both.
+**Status: in progress (started 2026-12-22).** The runtime and the Lean model of the memory have two frame areas and the pointer parameter (`2ed959e0`). Part 1 is built: direct calls pass the parameter, and the `#frame` clones are gone. Parts 2 and 3 are built in part (Results).
 
 Read first: `spec/memory_management.md` Rules MM3.1, MM4.1, MM4.2, MM6.2, MM7.1 and MM7.3; `docs/decisions/P6-resolution-round-2026-11-20.md`, "2026-12-22: results and temporaries on two stacks"; `formal/README.md`.
 
@@ -51,11 +51,23 @@ The parts start together. Merges go 1, 2, 3; the later parts rebase after each m
 
 Each part writes its measurements here.
 
+### Part 1: direct calls (2026-12-23)
+
+Built as planned, with no `#frame` clones left. What a function takes, and what goes where, is in Rule MM7.1, "As built"; the reasons are in the decision record, "2026-12-22: results and temporaries on two stacks".
+
+**No program of `bench/runtime` gains.** All 19 have the same output, free what they allocate, run the same number of instructions (within 0.5 %) and build the same cells in the same places as at the base commit `6ba6d971`. Their lists and trees are built from the first cell on, with holes, or by reuse, and both stay on the heap until parts 2 and 3. What part 1 gives is that a result with references inside, a result of recursion, and a result handed up through several calls can lie on a frame. So can what a borrowing copy of part 3 builds: in four programs of `modes` 109 more cells are on a frame than at the base commit, and 106 fewer `drop`s run (`ModesSuite`).
+
+**The count word.** A result has one now. Where nothing counts the result, the caller uses it from behind that word on, so no count operation is added; the cell is 8 bytes larger. `temps` without scalar replacement, 2,000,000 such results: 80 MB of frame cells over the run in place of 64, and 80.2 million instructions in place of 78.2, one for each result.
+
+**What the plan did not foresee**, each found as a program that ran at the base commit and failed, or needed far more memory: nested recursion with a result at each level, tail calls between functions with temporaries, functions with six parameters, and exported functions. The decision record says what was chosen for each, and its price.
+
+**The checker of counted code** (part 2) reports nothing on the 788 builds, 26,080 functions, of `modes`, `examples` and `bench`, where 745 calls are given the caller's own frame and 138 its destination.
+
 ### Part 2, the checker and the analysis (2026-12-23)
 
 Built: the checker's rules for frame cells with holes and for destinations, the format that states them (`formal/README.md`, "Counted code"), and the lifetime of a value filled into a hole (`spec/memory_management.md` Rule MM5.3). Not built: `Frames` following holes. No cell is placed elsewhere: the counted code of the 189 programs of `modes`, `examples` and `bench`, each in four builds, is the same before and after the change of the analysis. The 19 programs of `bench/runtime` are byte for byte the same.
 
-- The export writes a `#frame` clone as a function with a destination, called with the caller's own frame. The checker reports nothing on 3,532 builds with 75,636 functions: the corpora and every program the backend suites compile.
+- Before part 1, the export wrote a `#frame` clone as a function with a destination, called with the caller's own frame. The checker reports nothing on 3,532 builds with 75,636 functions: the corpora and every program the backend suites compile.
 - Random programs, seeds 1 to 5: 75,000 with right counts, of which the checker rejects none, and 675,000 suspect ones, of which it accepts none that a run stops. Of the 323,990 accepted ones that ran to an end, 204,272 give a call an area, 24,060 their caller's destination, and 124,128 have a frame cell with a hole.
 - Of 76 ways to weaken the checker, a rule or an assumption each, 6,000 random programs notice 46. The other 30 each fail an example of `Counting/Examples.lean`. For each rule about where a value may lie there is a refused program there that a run stops too. Three rules are about the format only (a destination given to or used by a function without one) and have no such run.
 - The checker is tested against the interpreter, not proved. Reviewers' programs found eight faults in it that the random programs of the time had missed. Since then three of each nine suspect programs are right examples with faults put in, which found two more.

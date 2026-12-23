@@ -405,6 +405,10 @@ extern "C" void *fx_frame_alloc(fx_area *a, u32 tag, u32 refs, i64 payload) {
     return h;
 }
 
+extern "C" void *fx_dest_alloc(fx_area *dest, u32 tag, u32 refs, i64 payload) {
+    return dest ? fx_frame_alloc(dest, tag, refs, payload) : fx_alloc(tag, refs, payload);
+}
+
 extern "C" void *fx_frame_alloc_bare(fx_area *a, u32 tag, u32 refs, i64 payload) {
     u16 *d = (u16 *)frame_bump(a, 8 + (usize)payload);
     d[0] = (u16)tag;

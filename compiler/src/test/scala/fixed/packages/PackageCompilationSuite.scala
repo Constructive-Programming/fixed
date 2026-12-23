@@ -215,6 +215,69 @@ class PackageCompilationSuite extends munit.FunSuite:
       assert(loadedB.llvmIr.exists(_.contains("@\"math.core::addOne\"")))
     }
 
+  test("Rule MM7.1: a `pub fn` takes the area for its result inside its package only, and may call back"):
+    withTempDir("fixed-pkg-dest") { dir =>
+      val lists =
+        """
+          |data L:
+          |    E
+          |    C(h: u64, t: L)
+          |
+          |fn build(n: u64) -> L with Diverge + Overflow = if n == 0: L.E else: L.C(n, build(n - 1))
+          |
+          |fn total(xs: L) -> u64 with Overflow =
+          |    match xs:
+          |        L.C(h, t) => h + total(t)
+          |        L.E => 0
+          |"""
+      def built(pkg: String, source: String, deps: Map[String, String] = Map.empty): String =
+        val _ = writeFile(dir.resolve(s"$pkg/src/p.fixed"), (source + lists).stripMargin)
+        val mf = writeFile(dir.resolve(s"$pkg/fixed.json"), manifestJson(pkg, List("src/p.fixed"), deps = deps))
+        val out = dir.resolve(s"out-$pkg")
+        assertEquals(PackageCompiler.compile(mf, out).map(_.warnings), Right(Nil))
+        Files.readString(out.resolve(PackageCodec.LlvmFile))
+      val lib = built(
+        "lib",
+        """pub data P:
+          |    P(a: u64, b: u64)
+          |
+          |pub data G:
+          |    G(f: u64 -> u64)
+          |
+          |pub fn mk(x: u64) -> P = P.P(x, x)
+          |
+          |pub fip fn sum(x: u64) -> u64 with Overflow =
+          |    let p = mk(x)
+          |    p.a + p.b
+          |
+          |pub fn back(g: G, n: u64) -> u64 =
+          |    match g:
+          |        G.G(f) => f(n)
+          |
+          |pub fn direct(f: u64 -> u64, n: u64) -> u64 with Diverge + Overflow =
+          |    if n == 0: 0 else: total(build(n)) + f(n - 1)
+          |"""
+      )
+      assert(
+        lib.contains("define ptr @\"lib::mk\"(i64 %0) {\n  %r = tail call ptr @\"fx_u_mk\"(i64 %0, ptr null)"),
+        lib
+      )
+      val app = built(
+        "app",
+        """use lib.{G, back}
+          |
+          |pub fn down(n: u64) -> u64 with Diverge + Overflow =
+          |    if n == 0: 0 else: total(build(n)) + back(G.G((m) -> down(m)), n - 1)
+          |""",
+        Map("lib" -> "../out-lib")
+      )
+
+      /** Each level of `down`, and of an importer's function that `direct` calls back, would keep its list until the last
+        * returns.
+        */
+      List(lib, app).foreach(ir => assert("fx_u_build\\W+i64 \\S+, ptr @fx_frame_a".r.findFirstIn(ir).isEmpty, ir))
+    }
+
   test("Rule P7.6: `--no-prop-cache` proves a package's range goals without the lock that came with it"):
     withTempDir("fixed-pkg-forged") { dir =>
       def source(row: String) = writeFile(dir.resolve("src/add.fixed"), s"pub fn add(a: u8, b: u8) -> u8$row = a + b\n")

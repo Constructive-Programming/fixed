@@ -167,14 +167,14 @@ object Backend:
       val j = judged.getOrElse(a)
       FipCheck(j) match
         case Nil =>
-          val built = Lending(a, frames, rc)
+          val built = Lending(a, frames, rc, exports.keySet)
           val (placed, counted) = (built.placed, built.counted)
           val unmarked = Aborts.total(placed.fns, a.arithmetic.isDefined)
 
           /** The code the check reads: the code built, or the default mode's analysis's (`judged`) with frames placed
             * whatever the build says: the contract is the source's. A `fip fn` owns its parameters in both ([[Consume]]).
             */
-          lazy val read = if judged.isEmpty && frames then built else Lending(j, frames = true, rc)
+          lazy val read = if judged.isEmpty && frames then built else Lending(j, frames = true, rc, exports.keySet)
           (if j.fips.isEmpty then Nil
            else
              FipHeap(read.a, read.placed) ++ FipCheck.counts(read.a, read.counted) ++
@@ -183,9 +183,7 @@ object Backend:
             case Nil =>
               Right(internal =>
                 Deep.run(EmitLLVM(
-                  placed.bumped,
-                  placed.scoped,
-                  placed.bare,
+                  placed,
                   internal,
                   a.arithmetic,
                   unmarked,

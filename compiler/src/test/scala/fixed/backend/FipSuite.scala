@@ -367,6 +367,8 @@ class FipSuite extends munit.FunSuite:
     assert(report.contains("version: inc#kept[0]\n"), report)
     val (_, copy) = report.splitAt(report.indexOf("function: inc#kept[0]"))
     assert(copy.startsWith("function: inc#kept[0]") && copy.take(300).contains("demand: read"), copy.take(300))
+    assert(copy.takeWhile(_ != '}').contains("placed: Dest(result): the area the caller gives"), copy)
+    assert(report.contains("call: inc#kept[0]\n"), "and `both` says that the copy builds on its frame")
 
   /** `f` takes the first cell of each of its lists apart in turn, so a call that keeps some of them would have a copy
     * for each choice.
@@ -435,6 +437,12 @@ class FipSuite extends munit.FunSuite:
     val viaMk = "`g` calls `mk`, which builds the constructor `P.P` on the heap for it: the call writes into a frame " +
       "only where `g` keeps the result there"
     assertEquals(built("fip fn g(x: u64) -> u64 with Overflow = sumP(swap(mk(x)))\n\n"), List(heap + viaMk))
+    val six =
+      "fn six(x: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> P with Overflow = P.P(x + a + b, c + d + e)\n\n"
+    assertEquals(
+      built(six + "fip fn g(x: u64) -> u64 with Overflow = sumP(six(x, x, x, x, x, x))\n\n").headOption,
+      Some(heap + viaMk.replace("mk", "six") + ", and `six` has fewer than six parameters, floats apart")
+    )
     val via = "fn via(x: u64) -> P = mk(x)\n\nfip fn g(x: u64) -> u64 with Overflow = sumP(via(x))\n\n"
     assertEquals(built(via), List(heap + viaMk.replace("`g` calls", "`via` calls").replace("where `g`", "where `via`")))
     val one = "data P1:\n    P1(n: u64, l: L)\n\nfip fn g(xs: L) -> L =\n    match P1.P1(3, xs):\n" +
@@ -446,6 +454,9 @@ class FipSuite extends munit.FunSuite:
     )
     val mk2 = "fip fn mk2(x: u64) -> P = P.P(x, x)\n\nfip fn g(x: u64) -> u64 with Overflow = sumP(mk2(x))\n\n"
     assertEquals(built(mk2), Nil, "the cell of `mk2` is its caller's destination, and `g` keeps it on its frame")
+    val fields =
+      "fn both(p: P) -> u64 with Overflow = p.a + p.b\n\nfip fn g(x: u64) -> u64 with Overflow = both(mk(x))\n\n"
+    assertEquals(built(fields), Nil, "`both` owns no count of a cell on its caller's frame, so it drops none")
 
   /** The coordinator's queue, item 68: what the runtime builds or drops counts against `fip`. */
   test("a string the runtime builds is a heap allocation; a string given to `==` or `printLine` is dropped"):

@@ -57,8 +57,8 @@ flowchart TD
 
         CheckLong{"Long-lived?\n(Rule MM5.2)"}
         CheckDest{"Escapes only into the function's\nresult, or into one hole of a caller?"}
-        ActDest["Class: Dest(result), or Dest(p) where it is filled into a hole p of a caller's cell\nSpecified: hidden destination parameter (Rule MM7.1, F1, not built)\nBuilt: clone g#frame bumps reference-free results in the caller's frame;\nany other result is a Heap cell"]
-        ActFrame["Class: Frame(f)\nBuilt: bumped on the function's data stack where every use is local\n(field read, match, field of another frame cell, argument not kept);\nreset at return or at a self tail call.\nCount word holds the sentinel, or no count word (bare)\nwhere only code compiled for it reaches it (cbbdebb)"]
+        ActDest["Class: Dest(result), or Dest(p) where it is filled into a hole p of a caller's cell\nHidden destination parameter (Rule MM7.1, F1): the caller's scratch stack or the heap;\na cell in the result on some paths only, with a hole or filled into one,\nor built by reuse is a Heap cell"]
+        ActFrame["Class: Frame(f)\nBuilt: bumped on the function's data stack where every use is local\n(field read, match, field of another frame cell, argument not kept);\nreset at return, at a self tail call, or as soon as\nnothing that follows uses them (§5.1).\nCount word holds the sentinel, or no count word (bare)\nwhere only code compiled for it reaches it (cbbdebb)"]
 
         CheckCohesive{"Member of a cohesive group?\n(Rule MM5.4)"}
         ActRegion["Class: Region(r)\nClassified by M10; counted regions not built:\nthe cell is placed on the heap"]
@@ -157,8 +157,8 @@ Quantities (`0`, `1`, `ω`) count occurrences on the typed tree; they give erasu
 #### 2. Escape and extent analysis (`spec/memory_management.md` §5)
 
 M10 (`backend/Memory.scala`) gives each allocation a class by Rule MM5.3, and `--explain-memory` prints it with the place the generated code actually uses:
-- **Not long-lived, used only in its scope $\implies$ `Frame(f)`:** the cell is bumped on the function's data stack and freed by one reset when the activation ends, at return or at a self tail call. Code generation places it there only when every use is local: a field read, a `match`, a field of another cell on the same frame, or an argument of a direct call that does not keep it (`backend/Frames.scala`). Such a cell keeps its descriptor (tag and reference map); its count word holds the immortal sentinel, or is left out where only code compiled for the cell's layout reaches it (`cbbdebb`). A fold step is its own function, so its temporaries are `Frame` of the step.
-- **Escapes only into the result $\implies$ `Dest(result)`:** the specified form is a hidden destination parameter through any call depth (Rule MM7.1; decided as F1, not built). Built: a function whose results are all reference-free cells it builds gets a clone `g#frame`, which bumps them in the caller's frame. Any other result is a heap cell. A value that goes only into a hole of a caller's cell is `Dest(p)`, `p` the hole; it is a heap cell too.
+- **Not long-lived, used only in its scope $\implies$ `Frame(f)`:** the cell is bumped on the function's data stack and freed by one reset when the activation ends, at return, at a self tail call, or as soon as nothing that follows uses the cells (§5.1). Code generation places it there only when every use is local: a field read, a `match`, a field of another cell on the same frame, or an argument of a direct call that does not keep it (`backend/Frames.scala`). Such a cell keeps its descriptor (tag and reference map); its count word holds the immortal sentinel, or is left out where only code compiled for the cell's layout reaches it (`cbbdebb`). A fold step is its own function, so its temporaries are `Frame` of the step.
+- **Escapes only into the result $\implies$ `Dest(result)`:** a hidden destination parameter, through any depth of direct calls (Rule MM7.1, "As built"): the caller gives its own scratch stack, its own destination, or null for the heap. A call through a closure, a table or a `handle` builds on the heap. A value that goes only into a hole of a caller's cell is `Dest(p)`, `p` the hole; it is a heap cell.
 - **Long-lived and a cohesive group $\implies$ `Region(r)`:** one count per region instead of one per cell (Rule MM5.4). M10 finds such groups within one function; counted regions are not built, so these cells are heap cells.
 - **Long-lived otherwise $\implies$ `Heap`:** a value with unbounded escape, or a carried value whose step is not garbage-free (Rule MM5.2(b)). Putting such a carried value on a data stack would keep every dead version alive until the loop ends, the leak MLKit's regions showed in tail-recursive loops; on the heap Perceus frees each version as it dies.
 
@@ -169,7 +169,7 @@ A small value without references is an **immediate** (Rule MM3.3, `spec/compilat
 ## 2. Runtime Memory Topography: Stacks and Regions
 
 The specified runtime (Rules MM6.1 to MM6.4) has four kinds of storage, all built from chunks that start small and double, with no large address-space reservation:
-- **Scratch data stacks**: two, with bump allocation and one reset at scope exit. A function builds its result on one and keeps its own cells on the other, so a reset never waits for a result that lies on top (Rule MM6.2). The runtime has both; the compiler uses the first, for the activation of a function: chunks of 4 KiB and up, each twice the last, not aligned to their size; a mark is the top pointer.
+- **Scratch data stacks**: two, with bump allocation and one reset at scope exit. A function builds its result on one and keeps its own cells on the other, so a reset never waits for a result that lies on top (Rule MM6.2). Both are built, for the activation of a function: chunks of 4 KiB and up, each twice the last, not aligned to their size; a mark is the top pointer.
 - **Growable stacks**: for a contiguous value under construction. Not built.
 - **Counted regions**: one descriptor and one count per cohesive group. Not built.
 - **Perceus heap**: a 16-byte header per cell (count, 16-bit tag, 16-bit block size, reference map), allocated from free lists per size; reuse in place. Built.
@@ -191,7 +191,7 @@ flowchart TB
             OuterFrame["Frame(f) of the caller's activation\nCells with a descriptor (tag, reference map);\ncount word = sentinel -1, or none (bare cell, cbbdebb)\nNo RC operations"]
             ScopeMark["Mark = the top pointer, taken on entry\n(a reset walks back to the mark's chunk)"]
             InnerFrame["Frame(g) of the callee's activation\nA fold step is its own function, so its\ntemporaries are Frame of the step"]
-            ScopeExit["Return, or self tail call: reset to the mark\nNo per-cell free; a frame cell points only to frame cells\nof its activation or to static cells, so no drop list"]
+            ScopeExit["Return, self tail call, or nothing that follows\nuses the cells: reset to the mark\nNo per-cell free; a frame cell points only to frame cells\nof its activation or to static cells, so no drop list"]
             Chunks["Chunks: 4 KiB, each new one twice the last;\nnot aligned to their size (Rule MM6.1 asks for it)"]
             OuterFrame --- ScopeMark
             ScopeMark --- InnerFrame
@@ -242,7 +242,7 @@ flowchart TB
 
 ## 3. Destination-Passing Style (`Dest(result)`)
 
-Specified (Rule MM7.1): the caller supplies a destination and passes it down as a hidden parameter; a constructor in tail position fills a hole in it (tail modulo constructor), so no intermediate cell is built and nothing is copied back. Decided and not built: the hidden parameter (F1), a pointer to the area to build in, null for the heap. The second scratch stack, for the callee's own cells (Rule MM6.2), is in the runtime and not used yet. Built today: the `#frame` clone, and holes in heap cells: lists that the derived `map` and `unfold` build in order (F6), and a tree's node allocated before its children (round of 2026-11-24, item 15). A frame cell may have a hole where what fills it is static or in the same frame or an outer one (Rule MM7.1, "Frames"); not built.
+Specified (Rule MM7.1): the caller supplies a destination and passes it down as a hidden parameter; a constructor in tail position fills a hole in it (tail modulo constructor), so no intermediate cell is built and nothing is copied back. Built: the hidden parameter (F1), a pointer to the area to build in, null for the heap, for direct calls; the callee's own cells go on the other scratch stack (Rule MM6.2). Built in heap cells only: holes, that is lists that the derived `map` and `unfold` build in order (F6), and a tree's node allocated before its children (round of 2026-11-24, item 15). A frame cell may have a hole where what fills it is static or in the same frame or an outer one (Rule MM7.1, "Frames"); not built.
 
 ```mermaid
 sequenceDiagram
@@ -251,7 +251,7 @@ sequenceDiagram
     participant Callee as Callee f (e.g. map / unfold)
     participant Dest as Destination (caller's Frame, Region or Heap)
 
-    Note over Caller,Dest: Specified (Rule MM7.1), decided 2026-11-23 (F1): not built
+    Note over Caller,Dest: Specified (Rule MM7.1), decided 2026-11-23 (F1): filling the slot is not built
     Caller->>Caller: Reserves the destination in its own region
     Caller->>Callee: Passes the destination as a hidden parameter
     Note over Callee,Dest: Tail modulo constructor: a cell allocated with its tail open (F6, round of 2026-11-24 item 15): built for heap cells only
@@ -262,10 +262,10 @@ sequenceDiagram
     Callee-->>Caller: Returns, and nothing is copied
 
     Note over Caller,Dest: Built today (backend/Frames.scala)
-    Caller->>Callee: Calls the clone f#frame where every result of f is a reference-free cell f builds
-    Callee->>Dest: Bumps the result on the caller's frame (no mark of its own)
-    Callee-->>Caller: Returns a pointer into the caller's frame
-    Note over Caller,Callee: Any other result is a heap cell. A list's derived map and unfold build in order in one loop, each cell filling the hole of the one before (spec/memory_management.md §7.1)
+    Caller->>Callee: Passes the area to build in: its own frame, its own destination, or null
+    Callee->>Dest: Builds the result there, its own cells on the other stack
+    Callee-->>Caller: Returns a pointer to the result
+    Note over Caller,Callee: A cell with a hole or built by reuse is a heap cell. A list's derived map and unfold build in order in one loop, each cell filling the hole of the one before (spec/memory_management.md §7.1)
 ```
 
 ---
@@ -414,10 +414,10 @@ flowchart TD
     S2["2. Representation selection (M11): not built\nA stand-in gives one default per capability classification;\nimmediates are built: acc and x are u64 in slots, no cell"]
     S3["3. Fusion (Rule 7.4.b.1, backend/Fusion.scala)\nsum is inlined at the call with the fresh upto(10),\nthe unfold and the fold become one loop: no list is built.\nUnfused (--no-fusion): list cells, step called directly (Steps)"]
     S4["4. Quantities and demands (M10)\nThe step lambda is inlined into the loop;\nwhere a cell remains, demands decide borrow, own or exclusive"]
-    S5["5. Lifetime classes (Rule MM5.3)\nStep temporaries: Frame of the step (its own function)\nCarried cell, exclusively owned: reused in place without a test\nResult: Dest(caller), built only as a #frame clone"]
+    S5["5. Lifetime classes (Rule MM5.3)\nStep temporaries: Frame of the step (its own function)\nCarried cell, exclusively owned: reused in place without a test\nResult: Dest(caller), by the hidden parameter"]
     S6["6. Execution\nFrame cells bumped on the data stack; heap cells from free lists.\nGrowable stacks: not built"]
     S7["7. End of the activation\nReset to the mark: O(1), no drop list"]
-    S8["8. Result returned\nAn immediate in its slot; a reference-free cell built by a\n#frame clone sits in the caller's frame; any other cell on the heap"]
+    S8["8. Result returned\nAn immediate in its slot; a cell built in the destination\nsits in the caller's frame; any other cell on the heap"]
 
     S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8
 

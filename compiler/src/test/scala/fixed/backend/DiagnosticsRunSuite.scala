@@ -116,6 +116,38 @@ class DiagnosticsRunSuite extends munit.FunSuite, EmitHarness:
       )
     )
 
+  test("a cell on a frame is printed whole where the runtime prints it, through its witness"):
+    val src =
+      """data V:
+        |    V0
+        |    V1(a: u64, b: u64)
+        |
+        |data P of A:
+        |    P(x: A, y: A)
+        |
+        |fn mk(i: u64) -> V with Overflow = if i % 2 == 0: V.V0 else: V.V1(i, i + 1)
+        |
+        |fn first(v: V) -> u64 =
+        |    match v:
+        |        V.V0 => 1
+        |        V.V1(a, _) => a
+        |
+        |fn walk(x: A, y: C, n: u64) -> u64 with Diverge + Overflow =
+        |    trace("{x}")
+        |    if n == 0: 0 else: walk(x, P.P(y, y), n - 1) + 1
+        |
+        |fn main() -> () with Diverge + Overflow =
+        |    let (v, w) = (mk(3), V.V1(8, 9))
+        |    let n = walk(v, 0, 2) + first(v) + walk(w, 0, 2) + first(w)
+        |    if n == 15: () else: unreachable
+        |""".stripMargin
+    assert(ir("diag_frame", src, Mode.Default).contains("@fx_frame_alloc(ptr @fx_frame_a"), "`w` is not on the frame")
+    exercisedModes.foreach { mode =>
+      val (code, _, err) = run("diag_frame", src, "", mode)
+      assertEquals(code, 0, s"$mode: $err")
+      assertEquals(diagnostics(err), List.fill(3)("V1(3, 4)") ++ List.fill(3)("V1(8, 9)"), s"$mode")
+    }
+
   test("unreachable keeps bare and custom messages, and interpolates them, exiting 101 in every mode"):
     val name = "diag_panic"
     val bare =

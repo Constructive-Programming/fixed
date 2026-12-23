@@ -7,7 +7,7 @@ import fixed.util.Span
 /** `fixed compile --explain-memory [--format json]` (`spec/memory_management.md` §19): per function,
   * its `fip` contract, each parameter's demand and escape, each allocation's class with its escapes
   * and reasons and where the generated code places it ([[Frames]]; on the heap with `frames` off),
-  * the calls whose result the callee's `#frame` clone builds in this function's frame, fork facts,
+  * the calls whose result the callee builds in this function's frame, fork facts,
   * the copies made of it ([[copies]]) and the folds of a fresh producer's structure left unfused,
   * with why ([[Fusion]]);
   * then each `handle`'s kind. Positions are `line:column`,
@@ -57,12 +57,11 @@ object MemoryReport:
     val prepared = Lending(a, frames, Backend.rc)
     val placed = prepared.placed
     def where(f: String, x: String) =
-      val clone = f + Frames.suffix
-      val bare = (g: String) => if placed.bare.getOrElse(g, Set.empty)(x) then ", no count word" else ""
-      if placed.bumped.getOrElse(f, Set.empty)(x) then s"Frame($f)${bare(f)}"
-      else if placed.bumped.getOrElse(clone, Set.empty)(x) then
-        s"Heap; in the caller's frame through `$clone`${bare(clone)}"
-      else "Heap"
+      placed.area(f, x) match
+        case Some(Frames.Area.Own) =>
+          s"Frame($f)${if placed.bare.getOrElse(f, Set.empty)(x) then ", no count word" else ""}"
+        case Some(Frames.Area.Dest) => "Dest(result): the area the caller gives, or the heap"
+        case None                   => "Heap"
     val renamed = placed.fns.map(f => f.name -> f).toMap
     val at = (sp: Span) =>
       if sp == Span.NoSpan then Value.Str("-")
@@ -108,7 +107,7 @@ object MemoryReport:
         )
       }
       val frameCalls = renamed.get(f.name).toList.flatMap(g => Core.lets(g.body)).collect {
-        case (x, Rhs.Call(g, _, false)) if g.endsWith(Frames.suffix) =>
+        case (x, Rhs.Call(g, _, false)) if placed.area(f.name, x.name).contains(Frames.Area.Own) =>
           Value.Obj(List("call" -> Value.Str(g), "into" -> Value.Str(x.name)))
       }
       val unfused = (if f.name == f.instance then a.unfused.getOrElse(f.name, Nil) else Nil).map { (x, why) =>

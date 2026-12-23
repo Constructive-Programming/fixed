@@ -58,12 +58,11 @@ keeps them.
   (Rule MM3.4); and, the other way, a `clone` is always a heap cell even where only read
   (Rule MM5.5.a).
 
-**Decided or specified, not built, and so in no model of the compiler as built.** The
-hidden destination parameter (Rule MM7.1; a clone of the callee builds in the caller's
-frame instead); frame cells that hold heap references, borrowed or on a drop list
+**Decided or specified, not built, and so in no model of the compiler as built.** Frame
+cells that hold heap references, borrowed or on a drop list
 (Rule MM4.2; `Heap/` proves drop lists for tickets); counted regions (Rule MM5.4).
-Two things are modelled ahead of the compiler, in `Runtime/`: frame cells with holes
-(Rule MM7.1), and results built in a scope of a caller. For the second, `Machine.lean`
+Frame cells with holes (Rule MM7.1) are modelled ahead of the compiler, in `Runtime/`.
+Results built in a caller's scope are modelled too, and direct calls build them: `Machine.lean`
 gives an activation its destinations and `Stacks.lean` proves where the cells may lie: with
 one destination a function, two stacks that swap roles, stated for `k` destinations and
 `k + 1` stacks. The C runtime has the two stacks, and the replay covers them. Fibers and lanes, a handler that resumes, and an abort that leaves

@@ -29,8 +29,10 @@ library, that proves properties of small models of Fixed.
   reset owes no release; the compiler does not build such frame cells yet. A
   function may also build its result in its caller's frame: with two stacks,
   one for the result and one for its own cells, a return frees its own cells
-  and nothing else, at any depth of calls. The runtime has the two stacks; the
-  compiler does not use the second yet. A builder that fails part-way frees what it built. During cleanup
+  and nothing else, at any depth of calls. The compiler passes that place to
+  functions it calls directly, for a cell that is in the result on every path;
+  one with a field filled later, or rebuilt in place, is on the heap for now. A
+  builder that fails part-way frees what it built. During cleanup
   every release is attempted once and no failure is lost.
 
 The last model is also tested against the runtime itself: about 181 000 of

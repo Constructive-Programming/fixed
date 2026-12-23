@@ -2,13 +2,10 @@
 // know its layout, or counts it. A callee that joins its parameter with a cell of its own owns and
 // drops whichever it holds; one that joins a part of its parameter with a cell of its own counts the
 // part it reads; a list cell holds the static `E`, which has a full header, so neither it nor the
-// box stored in it is bare; a `#frame` clone, `make#frame`, one of whose callers hands its result
-// to such a callee, so it builds full cells for every caller; a parameter of a function that has a
-// `#frame` clone (`grow`, which drops it), and one of a `handle` subject (`peek`, which drops it):
-// calls of those are not renamed to `#bare` clones; a cell that a variable may hold, or the static
-// `None` instead, which only the full layout reads right; a `#frame` clone's result that holds the
-// static `Z` (`single`); and one that the clone also hands to a callee before returning it (`mk`,
-// whose call of `sum` the clone does not rename). Every test build is checked: a count
+// box stored in it is bare; the results of `make`, which it builds in its caller's frame or on the heap;
+// a parameter of a `handle` subject (`peek`, which drops it), whose calls do not go to a `#bare` clone; a cell that a variable may hold, or the static
+// `None` instead, which only the full layout reads right; a result that holds the static `Z`
+// (`single`); and one handed to a callee before it is returned (`mk`). Every test build is checked: a count
 // operation on a cell allocated without its count word stops the program, and a cell read with the
 // wrong layout prints a wrong number.
 use std.io.Console

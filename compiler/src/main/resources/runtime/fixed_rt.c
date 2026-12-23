@@ -521,8 +521,9 @@ __attribute__((noreturn, cold)) void fx_panic_end(void) {
 
    Two areas, `fx_frame_a` and `fx_frame_b`. The `Frame` cells of a function activation are bumped on
    one of them, above the mark it takes on entry, and are freed together when it resets that area to
-   the mark on exit. Where its result goes to one area, its own cells go to the other
-   (`fx_frame_own`), so the reset never meets the result. An area is a list of chunks, the first 4 KiB
+   the mark, on exit or as soon as it no longer uses them. Where its result goes to one area, its own
+   cells go to the other (`fx_frame_own`), so the reset never meets the result. An area is a list of
+   chunks, the first 4 KiB
    and each new one twice the last; a mark is the top pointer, whose chunk a reset finds by walking
    back. Chunks above the top are kept for reuse. ponytail: chunks are not aligned to their size (Rule MM6.1) because
    nothing masks a pointer to find its chunk yet; align them when a region descriptor is needed.
@@ -626,6 +627,11 @@ void *fx_frame_alloc(fx_area *a, uint32_t tag, uint32_t refs, int64_t payload) {
     h->words = 0; /* not a block: frame cells are never freed */
     h->refs = refs;
     return h;
+}
+
+/* A cell of a result: in the area `dest`, or on the heap where it is null. */
+void *fx_dest_alloc(fx_area *dest, uint32_t tag, uint32_t refs, int64_t payload) {
+    return dest ? fx_frame_alloc(dest, tag, refs, payload) : fx_alloc(tag, refs, payload);
 }
 
 /* A frame cell without a count word: its descriptor (`tag`, size 0, `refs`), then the payload. */

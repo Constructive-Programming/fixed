@@ -21,8 +21,8 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   * node if large functions make this show up.
   *
   * @param borrowed the indices of each function's borrowed parameters
-  * @param frame the variables that hold frame cells ([[Frames]]), parameters of a `#bare` clone
-  *   included: never counted (Rule PR3.2)
+  * @param frame the variables that surely hold cells of the function's own frame or static ones ([[Frames]]), parameters
+  *   of a `#bare` clone included: never counted (Rule PR3.2)
   */
 object Rc:
 

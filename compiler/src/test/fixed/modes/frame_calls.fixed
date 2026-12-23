@@ -1,0 +1,217 @@
+// Results of calls built in the caller's frame area (Frames, `Dest`), and what must not be: recursion with temporaries,
+// a cell that a step leaves behind, one of two results, a result that may be the argument or holds it, tail calls
+// between functions with temporaries, through closures too, aborts with part of the result built, and the same functions
+// called through closures. A wrong area prints a wrong number, stops on a poisoned cell in a checked build, or leaks.
+use std.io.Console
+
+data Box3:
+    Box3(a: u64, b: u64, c: u64)
+
+data Holder:
+    Holder(first: Box3, second: Box3)
+
+data L:
+    E
+    C(h: Box3, t: L)
+
+data K:
+    K(f: u64 -> u64, n: u64)
+
+data T:
+    Leaf(v: u64)
+    Node(l: T, r: T)
+
+fn sum(b: Box3) -> u64 with Overflow = b.a + b.b + b.c
+
+fn make(i: u64) -> Box3 with Overflow = Box3.Box3(i, i + 1, i + 2)
+
+fn total(xs: L) -> u64 with Overflow =
+    match xs:
+        L.C(h, t) => sum(h) + total(t)
+        L.E => 0
+
+// Built by recursion, each step with a temporary of its own: the list goes in one area, passed on, the temporaries in
+// the other.
+fn build(n: u64) -> L with Diverge + Overflow =
+    if n == 0:
+        L.E
+    else:
+        let t = make(n)
+        L.C(make(sum(t)), build(n - 1))
+
+fn viaBuild(n: u64) -> u64 with Diverge + Overflow =
+    let xs = build(n)
+    let before = total(xs)
+    let ys = build(n + 1)
+    before + total(ys) + total(xs)
+
+// A step whose cell is not in the result on the way back to the start.
+fn search(n: u64, k: u64) -> Box3 with Diverge + Overflow =
+    let b = make(n)
+    if n * n > k: b else: search(n + 1, k)
+
+// One of two results: the other must not stay behind.
+fn best(t: T) -> Box3 with Diverge + Overflow =
+    match t:
+        T.Leaf(v) => make(v)
+        T.Node(l, r) =>
+            let x = best(l)
+            let y = best(r)
+            if x.a > y.a: x else: y
+
+fn full(d: u64, v: u64) -> T with Diverge + Overflow =
+    if d == 0: T.Leaf(v) else: T.Node(full(d - 1, 2 * v), full(d - 1, 2 * v + 1))
+
+// Returns its argument or a cell of its own.
+fn orOwn(b: Box3, flag: bool) -> Box3 with Overflow = if flag: b else: make(b.a)
+
+fn viaOrOwn(i: u64, flag: bool) -> u64 with Overflow =
+    let b = make(i)
+    let r = orOwn(b, flag)
+    let h = Holder.Holder(r, make(i))
+    sum(h.first) * 10 + sum(h.second) + sum(r)
+
+// A result cell that holds its argument, which may be on the heap.
+fn wrap(b: Box3) -> Holder with Overflow = Holder.Holder(b, make(b.b))
+
+fn viaWrap(i: u64) -> u64 with Overflow =
+    let h = wrap(make(i))
+    sum(h.first) * 100 + sum(h.second)
+
+// The same cell in a temporary and in the result.
+fn both(i: u64) -> Box3 with Overflow =
+    let b = make(i)
+    let h = Holder.Holder(b, make(i + 1))
+    if sum(h.first) + sum(h.second) > 0: b else: b
+
+// Tail calls between two functions, each with a temporary.
+fn ping(n: u64, acc: u64) -> u64 with Diverge + Overflow =
+    let b = make(n)
+    if n == 0: acc else: pong(n - 1, (acc + sum(b)) % 1000003)
+
+fn pong(n: u64, acc: u64) -> u64 with Diverge + Overflow =
+    let b = make(acc)
+    if n == 0: acc else: ping(n - 1, (n + sum(b)) % 1000003)
+
+// The temporary is the argument of such a tail call.
+fn hither(n: u64, b: Box3) -> u64 with Diverge + Overflow = if n == 0: sum(b) else: thither(n - 1, make(b.a % 1000))
+
+fn thither(n: u64, b: Box3) -> u64 with Diverge + Overflow = if n == 0: b.b else: hither(n - 1, make(b.c % 1000))
+
+// Aborts after some of its result is built.
+fn upTo(n: u64, k: u64) -> L with Fail of u64 + Diverge + Overflow =
+    if n == 0:
+        L.E
+    else if n == k:
+        Fail.fail(k)
+    else:
+        let t = make(n)
+        let b = make(sum(t))
+        let rest = upTo(n - 1, k)
+        L.C(b, rest)
+
+fn count(n: u64, k: u64) -> u64 with Fail of u64 + Diverge + Overflow =
+    let xs = upTo(n, k)
+    total(xs)
+
+fn guarded(n: u64, k: u64) -> u64 with Diverge + Overflow =
+    let b = make(n)
+    let r = handle count(n, k):
+        Fail.fail(e) => e * 1000
+        return(v) => v
+    let s = handle upTo(n, k):
+        Fail.fail(e) => e
+        return(v) => total(v)
+    r + s + sum(b)
+
+fn apply(f: u64 -> Box3, i: u64) -> u64 with Overflow = sum(f(i))
+
+fn rounds(n: u64, acc: u64, base: T) -> u64 with Diverge + Overflow =
+    if n == 0:
+        acc
+    else:
+        let x = viaBuild(n % 7) + sum(search(0, n % 1000)) + sum(best(base)) + viaOrOwn(n, n % 2 == 0) + viaWrap(n)
+        let y = sum(both(n)) + guarded(6, n % 10) + apply((i) -> make(i), n) + apply((i) -> both(i), n)
+        rounds(n - 1, (acc + x + y) % 1000003, base)
+
+// A closure with a temporary tail calls the next one.
+fn chain(n: u64, k: u64 -> u64) -> u64 with Diverge + Overflow =
+    if n == 0:
+        k(0)
+    else:
+        chain(n - 1, (x) ->
+            let t = total(build(x % 3))
+            k((x + t + n) % 1000003))
+
+// A list at each step of a recursion that is no tail call: on a frame, all would be there at the last step.
+fn added(n: u64) -> u64 with Diverge + Overflow =
+    if n == 0:
+        0
+    else:
+        let t = total(build(n % 3))
+        t.wrappingAdd(added(n - 1))
+
+// The same step by step: each list is on the frame until the next step.
+fn turns(n: u64, acc: u64) -> u64 with Diverge + Overflow =
+    if n == 0: acc else: turns(n - 1, acc.wrappingAdd(total(build(n % 3))))
+
+// The temporary is the argument of a tail call that leads back through a closure, read from a cell so that the call is
+// not known.
+fn restart(n: u64) -> u64 with Diverge + Overflow = jump(K.K((m) -> restart(m), n))
+
+fn jump(k: K) -> u64 with Diverge + Overflow = land(make(k.n), k)
+
+fn land(b: Box3, k: K) -> u64 with Diverge + Overflow =
+    match k:
+        K.K(f, n) => if n == 0: sum(b) else: f(n - 1)
+
+// Its parameters fill the registers of a call.
+fn six(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> Box3 with Overflow =
+    if a > b: make(c + d) else: make(e + f)
+
+// Five registers and a float.
+fn five(a: u64, b: u64, c: u64, d: u64, e: u64, x: f64) -> Box3 with Overflow =
+    if x > 0.5: make(a + b + c) else: make(d + e)
+
+fn viaFive(n: u64) -> u64 with Overflow = sum(five(n, 2, 3, 4, 5, 0.25)) + sum(six(n, 2, 3, 4, 5, 6))
+
+// Its temporary is read after the first cell of its result is built: both on one area, a reset would free that cell.
+fn later(n: u64) -> Holder with Overflow =
+    let t = make(n)
+    let first = make(n + 10)
+    Holder.Holder(first, make(sum(t)))
+
+fn viaLater(n: u64) -> u64 with Overflow =
+    let h = later(n)
+    sum(h.first) * 1000 + sum(h.second)
+
+fn pick(n: u64) -> Box3 = if n % 2 == 0: Box3.Box3(n, 1, 2) else: Box3.Box3(2, 1, n)
+
+// Each level may keep one result, of a size that the text of `pick` bounds, until the last returns.
+fn levels(n: u64) -> u64 with Diverge + Overflow =
+    if n == 0: 0 else: sum(pick(n)) + levels(n - 1)
+
+fn viaBest(n: u64) -> u64 with Diverge + Overflow = sum(best(full(n, 1)))
+
+fn viaHither(n: u64) -> u64 with Diverge + Overflow = hither(n, make(1))
+
+fn viaRounds(n: u64) -> u64 with Diverge + Overflow = rounds(n, 0, full(4, 1))
+
+// It keeps nothing on its own frame, whose reset would free what a function below forgot.
+fn main() -> () with Console + Diverge + Overflow =
+    Console.printLine(viaBuild(5).show())
+    Console.printLine(sum(search(0, 1000000)).show())
+    Console.printLine(viaBest(10).show())
+    Console.printLine((viaOrOwn(3, true) * 1000 + viaOrOwn(3, false)).show())
+    Console.printLine(viaWrap(3).show())
+    Console.printLine(sum(both(4)).show())
+    Console.printLine(ping(3000000, 1).show())
+    Console.printLine(viaHither(3000000).show())
+    Console.printLine((guarded(5, 3) + guarded(5, 9)).show())
+    Console.printLine(viaRounds(2000).show())
+    Console.printLine(chain(1000000, (x) -> x).show())
+    Console.printLine(added(3000000).show())
+    Console.printLine(turns(3000, 0).show())
+    Console.printLine(restart(3000000).show())
+    Console.printLine(viaFive(1).show())
+    Console.printLine((viaLater(1) + levels(3)).show())

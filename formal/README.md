@@ -129,7 +129,7 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   calls. The design has `k = 1` (`two_stacks`, `loop_one`): a function whose result is on
   one of two stacks uses the other, and one whose result is on the heap uses the first
   (`own_of_one`, `own_of_none`). The C runtime chooses so in `fx_frame_own`, which the
-  replay below tests; the compiler does not use it yet.
+  replay below tests.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.
@@ -235,11 +235,10 @@ no space in it: `CountedCore.scala` writes `_` for each.
 
 The function's own frame ends when it returns, and at a call of itself in tail position:
 `L x c f …` or `L x d 2 f …` and then `R x` at the end of the body, or of a branch whose
-result is the function's. A call of another function there, and a `t`, leave it open.
-
-Today the compiler has no hidden parameter. A `#frame` clone, whose cells go in its
-caller's frame at every call, is written as an `fd` function that builds in place 2 and is
-called with `d 1`.
+result is the function's. A call of another function there, and a `t`, leave it open. The
+compiler may reset the frame earlier, as soon as nothing that follows uses it (Rule MM5.1).
+The format does not show where, so the checker does not see a reset that is too early: only
+a checked build does (`FX_CHECK_FRAME`).
 
 ### Frames and destinations
 
