@@ -297,8 +297,8 @@ final private[typer] class RangeGoal(
   /** Whether each call relied on is one of the built-in array. */
   def onArrays: Boolean = relied.forall(s.typeOf(_).exists(isArray(s, _)))
 
-  /** The size or side `m` ([[measuresOf]]) of `t`: of a binding or a field read on one, one variable wherever it is
-    * written, since a value never changes, of type `vt`; where `arrays`, that of what binds it, of
+  /** The size, the side ([[measuresOf]]) or the field `m` of `t`: of a binding or a field read on one, one variable
+    * wherever it is written, since a value never changes, of type `vt`; where `arrays`, that of what binds it, of
     * `tabulate(n, f)` and `tabulate(w, h, f)` the argument, of `a.set(i, v)` that of `a`, and of a call the one its
     * callee's table states.
     */
@@ -333,24 +333,25 @@ final private[typer] class RangeGoal(
         Term.Var(v)
       }
 
-  /** The size and the sides of each argument of `args` equal those of its parameter that are among the callee's
-    * variables `vs`, which `r` renames; the renamed ones, each with its argument's.
+  /** What the callee's variables `vs`, which `r` renames, read of a parameter, its fields (those only an invariant
+    * names too), its size and its sides, equals the same of its argument in `args`: each by its name after the
+    * parameter's, renamed, with the argument's.
     */
   private def sized(
       vs: List[(String, VarType)],
       args: List[(SymbolId, Tree, Map[String, SymbolId])],
       r: String => String
-  ): List[(String, Term)] =
-    val declared = vs.map(_._1).toSet
-    val sizes =
+  ): List[(String, String, Term)] =
+    val read =
       for
         (q, a, scope) <- args
-        m <- sizeOf :: sides
-        v = s"${spelled(s, q)}.$m" if declared(v)
-        z <- size(a, m, scope, VarType.U64)
-      yield r(v) -> z
-    hyps ++= sizes.map((v, z) => Formula.Cmp(CmpOp.Eq, Term.Var(v), z))
-    sizes
+        parameter = s"${spelled(s, q)}."
+        (v, vt) <- vs if v.startsWith(parameter)
+        m = v.stripPrefix(parameter)
+        z <- size(a, m, scope, vt)
+      yield (m, r(v), z)
+    hyps ++= read.map((_, v, z) => Formula.Cmp(CmpOp.Eq, Term.Var(v), z))
+    read
 
   /** What the prover finds of `0 <= i` and `i + last < n` for each position `i` with `n` the size or side of `a` it goes
     * with; it is not asked where nothing known bounds one of these from below.
@@ -396,8 +397,8 @@ final private[typer] class RangeGoal(
   }
 
   /** Entry `e` for a read of the table of `call`'s callee, its variables renamed apart, its integer parameters equal
-    * to their arguments and the sizes of its array parameters to theirs; the prover is not asked where nothing here
-    * bounds the size it reads.
+    * to their arguments and what it reads of the others to the same of theirs ([[sized]]); the prover is not asked
+    * where nothing here bounds the size it reads.
     */
   def readAt(call: EffectTables.Call, e: Obligation): ReadGoal =
     val vs = e.vars.collect { case (n, vt: VarType) => n -> vt }
@@ -407,9 +408,9 @@ final private[typer] class RangeGoal(
     positions()
     val goal = Obligation.renamed(e.goal, r)
     val read = Obligation.names(goal)
-    val open = sized(vs, call.args, r).exists { (v, z) =>
+    val open = sized(vs, call.args, r).exists { (m, v, z) =>
       val others = hyps.filterNot(_ == Formula.Cmp(CmpOp.Eq, Term.Var(v), z)).toList
-      read(v) && !spoken(Term.Var(v), others) && !spoken(z, others)
+      (sizeOf :: sides).contains(m) && read(v) && !spoken(Term.Var(v), others) && !spoken(z, others)
     }
     ReadGoal(if open then unasked(goal) else left(goal, reading), relied.toList)
 

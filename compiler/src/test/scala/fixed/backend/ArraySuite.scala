@@ -157,19 +157,31 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       .takeWhile(_ != "}").toList
     assertEquals(code.count(_.contains("call i1 @fx_aborting()")), 1, code.mkString("\n"))
 
+  /** The versions of `callee` that `caller`, or the version of it so named, calls in `modes/<name>.fixed`, each by the entries it leaves out. */
+  private def called(name: String, callee: String): String => List[String] =
+    val src = java.nio.file.Files.readString(
+      java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", s"$name.fixed")
+    )
+    val calls = s""" call [^"]*"fx_u_$callee(![0-9,]+)?"""".r
+    val callers = ir(name, src, Mode.Default).split("\n(?=define )").toList.map(f =>
+      (f.linesIterator.next(), calls.findAllMatchIn(f).map(m => Option(m.group(1)).getOrElse("")).toList)
+    )
+    caller =>
+      callers.collect { case (h, cs) if h.contains(s"fx_u_$caller(") || h.contains(s"fx_u_$caller\"") => cs }.flatten
+
   /** Of `grid_proved`'s calls of `cell`, only those whose caller proves both coordinates run the version with no test. */
   test("Rule S4.16.f: a grid's read proved in range runs the version without a test"):
-    val src = java.nio.file.Files.readString(
-      java.nio.file.Path.of("compiler", "src", "test", "fixed", "modes", "grid_proved.fixed")
-    )
-    val calls = """ call [^"]*"fx_u_cell(![0-9]+)?"""".r
-    val callers = ir("grid_proved", src, Mode.Default).split("\n(?=define )").toList.map(f =>
-      (f.linesIterator.next(), calls.findAllMatchIn(f).map(m => Option(m.group(1)).isDefined).toList)
-    )
-    val proving = (name: String) =>
-      callers.collect { case (h, cs) if h.contains(s"fx_u_$name(") || h.contains(s"fx_u_$name\"") => cs }.flatten
-    assertEquals(proving("inside"), List(true))
-    List("swapped", "edge", "shadowed").foreach(f => assertEquals(proving(f), List(false), f))
+    val versions = called("grid_proved", "cell")
+    assertEquals(versions("inside"), List("!0"))
+    List("swapped", "edge", "shadowed").foreach(f => assertEquals(versions(f), List(""), f))
+
+  test("Rule E3.6.e.5: a call proves a read of a field by the argument's fields that only an invariant names"):
+    val versions = called("field_callers", "voxel")
+    assertEquals(versions("inside"), List("!0,1,2,3,4"))
+    assertEquals(versions("through"), List("!0,1,2,3,4", "!0,1,2,3,4"))
+    assertEquals(versions("wide"), List("!0,1,3,4"), "the position fits, the read is entry 2")
+    List("swapped!0,2", "other!1", "shadowed!1").foreach(f => assertEquals(versions(f), List(""), f))
+    assertEquals(called("field_callers", "less")("back"), List(""), "a signed field may be the least value")
 
   test("a data type over an array of an element the array does not hold is B005, found through generic code"):
     val grid = "fn names() -> is Grid of String with Overflow = Grid.tabulate(2, 2, (x, _y) -> x.show())\n\n" +

@@ -1,0 +1,79 @@
+// Rule E3.6.e.5: a call proves the callee's read of a field of a parameter from what it knows of the argument's fields,
+// those that only the invariants name (rows, cells) among them. voxel has no check where inside, through and slices call
+// it; every other call lacks a fact, keeps the test and aborts: a column at the width, the sides swapped, another
+// volume's sides, a side of the volume that a name shadows. A signed field is not taken for a size (less).
+use std.io.Console
+
+data Volume:
+    Volume(width: u64, height: u64, depth: u64, rows: u64, cells: Array of f64)
+
+    prop planes: forall (v: Self) ->
+        if v.height == 0: v.rows == 0
+        else: v.rows / v.height == v.depth && v.rows % v.height == 0
+    prop full: forall (v: Self) ->
+        if v.width == 0: v.cells.size() == 0
+        else: v.cells.size() / v.width == v.rows && v.cells.size() % v.width == 0
+
+data Held:
+    Held(volume: Volume, scale: f64)
+
+data Offset:
+    Offset(width: i64, on: bool)
+
+fn ramp(width: u64, height: u64, depth: u64) -> Volume with Overflow =
+    let rows = height * depth
+    if width == 0 || height == 0:
+        Volume.Volume(0, height, depth, rows, Updating.tabulate(0, (_i) -> 0.0))
+    else:
+        Volume.Volume(width, height, depth, rows, Updating.tabulate(width * rows, (i) -> i.toF64()))
+
+fn voxel(v: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+    let row = z * v.height + y
+    v.cells.at(row * v.width + x)
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn inside(p: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+    if x < p.width && y < p.height && z < p.depth: voxel(p, x, y, z) else: 0.0
+
+// The argument is a field, and a name bound to it.
+fn through(h: Held, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+    let v = h.volume
+    if x < h.volume.width && y < h.volume.height && z < h.volume.depth: voxel(h.volume, x, y, z) + voxel(v, x, y, z)
+    else: 0.0
+
+fn slices(p: Volume, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+    if y < p.height && z < p.depth: upto(p.width).fold(0.0, (acc, x) -> acc + voxel(p, x, y, z)) else: 0.0
+
+fn wide(p: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+    if x <= p.width && y < p.height && z < p.depth: voxel(p, x, y, z) else: 0.0
+
+fn swapped(p: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+    if x < p.height && y < p.width && z < p.depth: voxel(p, x, y, z) else: 0.0
+
+fn other(p: Volume, q: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+    if x < q.width && y < q.height && z < q.depth: voxel(p, x, y, z) else: 0.0
+
+fn shadowed(p: Volume, q: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+    if x < p.width && y < p.height && z < p.depth:
+        let p = q
+        voxel(p, x, y, z)
+    else:
+        0.0
+
+fn less(o: Offset, k: i64) -> i64 with Overflow = if 0 < k && k < 5: o.width - k else: 0
+
+fn back(o: Offset) -> i64 with Overflow = less(o, 1)
+
+fn caught(read: () -> f64 with Arithmetic + OutOfBounds) -> String with Arithmetic =
+    boundsOrNone(read).fold((v) -> v.show(), () -> "caught")
+
+fn main() -> () with Console + Arithmetic + OutOfBounds =
+    let (cube, flat) = (ramp(2, 2, 2), ramp(3, 1, 1))
+    Console.printLine((inside(cube, 1, 0, 1) + through(Held.Held(cube, 1.0), 1, 1, 1)).show())
+    Console.printLine((inside(flat, 2, 0, 0) + slices(cube, 1, 1)).show())
+    Console.printLine(caught(() -> wide(cube, 2, 1, 1)))
+    Console.printLine(caught(() -> swapped(flat, 0, 2, 0)))
+    Console.printLine(caught(() -> other(flat, cube, 1, 1, 1)))
+    Console.printLine(caught(() -> shadowed(cube, flat, 1, 1, 1)))
+    Console.printLine(arithmeticOrNone(() -> back(Offset.Offset(i64.min, true))).fold((n) -> n.show(), () -> "caught"))
