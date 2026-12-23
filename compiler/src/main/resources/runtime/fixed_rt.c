@@ -1395,17 +1395,21 @@ static bool fx_array_out(fx_array *a, int64_t i, int64_t effect, fx_string *at) 
     return true;
 }
 
-/* `a` held alone, for a write: itself where its count is 1, else a copy, the caller's share of `a` released. */
-fx_array *fx_array_own(fx_array *a, int64_t width) {
-    if (a->h.rc == 1) {
-        STAT(n_test_pass++);
-        return a;
-    }
+/* A copy of `a`, the caller's share of `a` released. Apart from `fx_array_own`, which is then small enough to be
+   inlined at each write: the call took 14% of the cycles of `bench/imaging/components`. */
+static __attribute__((noinline, cold)) fx_array *array_copy(fx_array *a, int64_t width) {
     STAT(n_test_fail++);
     fx_array *c = fx_array_new(a->len, width);
     memcpy(c->bytes, a->bytes, (size_t)(a->len * width));
     fx_drop(&a->h);
     return c;
+}
+
+/* `a` held alone, for a write: itself where its count is 1, else a copy, the caller's share of `a` released. */
+fx_array *fx_array_own(fx_array *a, int64_t width) {
+    if (__builtin_expect(a->h.rc != 1, 0)) return array_copy(a, width);
+    STAT(n_test_pass++);
+    return a;
 }
 
 /* The value that starts `at` bytes into the array's storage, little-endian (`LittleEndian`,

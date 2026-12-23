@@ -184,6 +184,10 @@ a loaded machine (2026-12-23,
 | `phantom_fbp` | 0.98 | 1.03 | 0.91 |
 | `walnut_fdk` | 1.00 | 1.12 | 0.96 |
 
+Since then the test that an array is held alone runs without a call at
+each write. That takes `components` from 1.5 to 1.3 times the cycles of C,
+and 3% off `filter_chain` and `filter_grid`.
+
 The two cone-beam programs read a volume, a type each program declares
 over one flat array. In `phantom_cone` most reads keep a bounds test and
 four overflow checks, since nothing in the program says that a position
