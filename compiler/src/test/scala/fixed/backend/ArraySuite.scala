@@ -163,6 +163,14 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       assert(err.contains("fixed: panic: index out of bounds at read_in_place.fixed:4:26"), s"$mode: $err")
     }
 
+  test("Rule S4.16.b: a tested read of `Bytes` is that of any array, by its type or by a bound"):
+    val src = header + "fn pick(b: Bytes, i: u64) -> u8 with OutOfBounds = b.at(i)\n\n" +
+      "fn any(b: C is DenseIndexed of (u8, u64), i: u64) -> u8 with OutOfBounds = b.at(i)\n\n" +
+      "fn main() -> () with Console + OutOfBounds =\n    let b = Console.readAll()\n" +
+      "    Console.printLine(pick(b, b.size() / 2).show())\n    Console.printLine(any(b, b.size() / 2).show())\n" +
+      "    Console.printLine(boundsOrNone(() -> pick(b, 9)).fold((n) -> n, () -> 0).show())\n"
+    check("bytes_tested", src, "99\n99\n0\n", "abcd"): Unit
+
   test("a branch in which nothing can abort is followed by no abort test"):
     val src = header + "fn inside(x: u64, y: u64) -> u64 with OutOfBounds =\n" +
       "    if x < 3 && y < 4: x else: OutOfBounds.outOfBounds()\n\n" +

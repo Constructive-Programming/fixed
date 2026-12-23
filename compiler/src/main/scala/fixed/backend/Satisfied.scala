@@ -735,13 +735,14 @@ private[backend] trait Satisfied extends Generated:
         case _                                       => None
       (params.zip(b.capArgs.map(_.substituted(sigma))).toMap, Map(self -> at) ++ part)
 
-  /** Call `m` of the prelude's default body of `member` on a value of data type `t`, the body lowered in the place of
+  /** Call `m` of the prelude's default body of `member` on an array of type `t`, the body lowered in the place of
     * the call: `self` and its parameters stand for `as`, and what it checks reports the call's position. The rest of
     * the caller, `k`, is the program's code again.
     */
   protected def bodyInPlace(m: Trees.MethodCall, t: Type, member: SymbolId, as: List[Atom.Var], sc: Scope)(k: K): Expr =
     val (outer, at) = (inPrelude.value, calledAt.value)
-    val (b, (data, args)) = (bodyOf(satisfier(t).get, member).get, dataOf(t).get)
+    val (data, args) = (symbols.prelude("Array"), arrayElement(t).toList)
+    val b = bodyOf(Type.TypeRef(data, Nil), member).get
     val sigma = symbols.typeParamsOf(data).zip(args).toMap
     val (caps, bounds) = defaultScope(b, sigma, t)
     val env = ("self" :: b.fn.params.map(_.name)).zip(as).toMap
