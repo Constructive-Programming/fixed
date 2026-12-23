@@ -11,11 +11,11 @@ In a throwaway build, results built in the caller's frame, holes and fresh copie
 ## The contract between the parts
 
 1. **No change to Core.** `Frames` says where each allocation and each call's result goes: on the function's own area, in its destination, or (when it says nothing) on the heap. It also says which functions take the hidden parameter.
-2. **The parameter** is the last one, a pointer to the area to build in, null for the heap. A caller passes null, its own area (`fx_frame_own` of its destination; `@fx_frame_a` when it has no parameter) or its own destination.
+2. **The parameter** is the last one, a pointer to the area to build in, null for the heap. A caller passes null, its own area (`fx_frame_own` of its destination; `@fx_frame_a` when it has no parameter) or its own destination. A call of a function to itself in tail position never gives the function's own area, which ends before the next step begins.
 3. **A destination cell may be a heap cell**, so the callee counts it as today. On a frame, the immortal marker makes `dup` and `drop` do nothing. `Rc` skips a variable only if it surely holds a cell of the function's own area.
-4. **What a destination cell may hold:** static cells, cells of the same destination, and results of calls given the same destination. A counted heap value in a frame cell would leak, since a reset drops nothing.
-5. **What a caller may treat as a frame value:** the result of a call given an area, only if *every* value the callee can return is a static cell or a cell of that destination. A result that may be an argument, or a heap cell, is counted.
-6. **Calls through closures, tables and `handle`** pass no destination: those build on the heap.
+4. **What a destination cell may hold:** static cells, cells of the same destination, and results of calls given the same destination for which rule 5 holds. A counted heap value in a frame cell would leak, since a reset drops nothing. A heap cell never holds a destination cell.
+5. **What a caller may treat as a frame value:** the result of a call given an area, only if *every* value the callee can return is a static cell or a cell of that destination. A returned argument counts as such a cell where every call passes a cell of the destination it gives: the loop that builds a list returns its first cell. Any other result is counted.
+6. **Calls through closures, tables and `handle`** pass no destination: those build on the heap. Closures, tables and runtime functions that take over their arguments are given no cell that may be on a frame, and `fx_reuse_excl` none that may be a destination cell.
 7. The option `--no-frames` still puts every cell on the heap.
 
 ## Part 1: direct calls
@@ -60,10 +60,4 @@ Built: the checker's rules for frame cells with holes and for destinations, the 
 - Of 76 ways to weaken the checker, a rule or an assumption each, 6,000 random programs notice 46. The other 30 each fail an example of `Counting/Examples.lean`. For each rule about where a value may lie there is a refused program there that a run stops too. Three rules are about the format only (a destination given to or used by a function without one) and have no such run.
 - The checker is tested against the interpreter, not proved. Reviewers' programs found eight faults in it that the random programs of the time had missed. Since then three of each nine suspect programs are right examples with faults put in, which found two more.
 
-What the checker showed about the contract:
-
-- *Rule 4.* "Results of calls given the same destination" holds only where rule 5 holds of the callee. Otherwise such a result may be a heap cell, which a destination cell would leak.
-- *Rule 5.* "A result that may be an argument is counted" is stricter than needed. The loop that builds a list returns the first cell, which is its argument. Where every call passes a cell of the destination it gives, that result is a cell of the destination too; without this no list built by a loop is a frame value.
-- *A call of a function to itself in tail position* must not be given the function's own area: its frame ends before the next step begins. It may be given null or the function's destination.
-- *Reuse without a test* (`fx_reuse_excl`) must not take a cell that may lie in a destination.
-- *Code called through a closure or a table, and a runtime function that takes over its arguments,* must not be given a cell that may lie on a frame.
+What the checker showed about the contract is in rules 2 and 4 to 6 above.
