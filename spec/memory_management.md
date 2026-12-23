@@ -665,6 +665,13 @@ If the check fails, the token is dropped and the constructor allocates fresh in 
 
 Reuse can keep memory alive longer than Perceus would without it (Lorenzen and Leijen 2022). The compiler uses their **drop-guided** placement: a reuse token is created only where the original `drop` would have been, and the extra retention per call is bounded by a constant. The naive "any earlier drop of a matching shape" placement is not conformant.
 
+**Rule MM11.5.a (A reused cell ends after what holds it).** A cell read out of another value (`let f = v.a`) may be reused although `v` is used after the last use of `f`, once `v` has ended too:
+
+- the end of a cell that a later constructor reuses waits until no value it was read out of is live, and where both end at one point, the holder ends first. Before that the holder's reference is still there, and a reuse without a test (§11.1) would give away memory in use;
+- a constructor does not reuse a cell that one of its own fields holds: that value lives on in the result;
+- a cell read twice (two `match`es of one value) has two names and is reused under at most one of them;
+- where a call reads the cell but its callee owns the parameter (Rule PR8.2), the caller keeps one reference more across the call, and the token comes from that reference's end. The same holds across a branch that reads the cell, where the only later use is an argument its callee ignores, which is not passed (demand `0`).
+
 ### 11.6 Cross-case reuse
 
 A match case may reuse the matched value's memory iff its body constructs a value of a matching fingerprint, subject to §11.4. Otherwise the matched value is dropped at case entry. In both cases the fields the case reads are moved out of it (Rule PR6.1.a).

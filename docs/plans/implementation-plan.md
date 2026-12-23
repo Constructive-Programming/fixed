@@ -1203,6 +1203,16 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   cell that does not end before it. The last two stay, tested on Core built by hand: a `Hole` as a
   read, and `fx_reuse_excl` only where every `Reuse` is unconditional. CI job `counted` runs the
   check on each push.
+- **Reuse of a cell still in use (2026-12-23)**, `spec/memory_management.md` Rule MM11.5.a:
+  generated programs, larger than those of the corpora, showed two faults. The compiler stopped with
+  "reuses the cell of …, which does not end before it" where a call had read the cell and its callee
+  owned the parameter, or a branch had read it and only a call that ignores it came after. And
+  `fx_reuse_excl` took cells with a second reference, so a program could print wrong results: `Rc`
+  ended a cell at its last use, while the value it was read out of lived on, and `Demands.reuse` let
+  a constructor reuse a cell held by one of its own fields, or one cell under two names.
+  `ReuseEndSuite` has a small program for each. The checker in Lean did not report them: it takes
+  the claim that a cell is exclusively owned from the compiler (`formal/README.md`), and only a
+  build with `FX_CHECK_EXCL` tests it.
 - **The checker, tested (2026-12-22)**, `formal/CountingRuns.lean`: random programs run on the
   heap model (`Counting/Run.lean`), and the checker may accept none that a run stops; CI job `lean`
   runs it. It found five faults in the checker, all about holes: a hole left open in one branch, or

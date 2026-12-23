@@ -214,10 +214,12 @@ final class Demands(
     !ctx.kept.exists(_.overlaps(p))
 
   /** A constructor reuses the cell of a variable of matching size that died on this path (drop
-    * guided, Rule MM11.5): the variable is then demanded exclusive. Its children may stay live. A
-    * variable moved into another value or call earlier on the path did not die here: its cell
-    * belongs to the new owner. Nor did one that died inside an earlier branch, which dropped it.
-    * The variant of a candidate is known inside a `Switch` case, or always for single-variant types.
+    * guided, Rule MM11.5): the variable is then demanded exclusive. Its children may stay live, or
+    * become fields; what it was read out of may do neither, as that still holds the cell (Rule
+    * MM11.5.a). A cell read twice has two names, and is reused under one of them. A variable moved
+    * into another value or call earlier on the path did not die here: its cell belongs to the new
+    * owner. Nor did one that died inside an earlier branch, which dropped it. The variant of a
+    * candidate is known inside a `Switch` case, or always for single-variant types.
     */
   private def reuse(x: Atom.Var, rhs: Rhs, live: Set[String], ctx: Ctx): Option[String] =
     rhs match
@@ -225,11 +227,11 @@ final class Demands(
         * an immediate variable a candidate (`cellSize` has none for its type).
         */
       case Rhs.Con(_, fields) if fields.nonEmpty && x.ctype.boxed =>
-        val inFields = fields.flatMap(Core.countedVar).map(_.name).toSet
+        val inFields = fields.flatMap(Core.countedVar).map(v => ctx.path(v.name))
         val products = ctx.keys.collect { case (v, k) if cellSize(k, 1).isEmpty && cellSize(k, 0).isDefined => v -> 0 }
         (products ++ ctx.tags).toList.sortBy(_._1).collectFirst {
           case (v, tag)
-              if !ctx.paired(v) && !inFields(v) &&
+              if !ctx.paired.exists(ctx.path(_) == ctx.path(v)) && !inFields.exists(_.covers(ctx.path(v))) &&
                 ctx.keys.get(v).flatMap(cellSize(_, tag)).contains(fields.size) &&
                 !live.exists(l => ctx.path(l).covers(ctx.path(v))) &&
                 !ctx.kept.exists(_.covers(ctx.path(v))) &&
