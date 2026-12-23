@@ -3169,7 +3169,7 @@ Rule MM7.1 said that a cell with a hole is never a frame cell, because its hole 
 - The reason given holds for any field, not for holes: a field given at construction is checked for its class (Rule MM4.1), and a fill can be checked the same way.
 - The rule now: a cell with a hole may be a frame cell where what fills it is static or in the same frame or an outer one. Anything else falls under Rule MM4.2, as for any field.
 - First in the Lean model (`formal/Fixed/Memory/Runtime/`): a reset owes no drop, with holes filled or open. The C runtime and the device runtime already fill such a hole rightly; the replay covers it.
-- Not built. The compiler places every cell with a hole on the heap, and the checker of counted code reports a frame cell with one.
+- Not built in the compiler, which places every cell with a hole on the heap. The checker of counted code accepts a frame cell with one under this rule, but for a borrowed heap reference filled in, and the analysis (`Memory.scala`) gives a value filled in the lifetime of the cell with the hole (`docs/plans/result-areas.md`, "Results").
 
 Measured on the 19 programs of `bench/runtime` with a throwaway build, default mode, strings not counted: the hidden destination parameter (F1) removes none of the 11.06 million heap cells while the ban stands, and 21 % without it (`bintrees`, `scratch_tree`, `generic_sum`). Whether to build it is open: the trees took about the same time.
 

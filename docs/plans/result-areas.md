@@ -50,3 +50,20 @@ The parts start together. Merges go 1, 2, 3; the later parts rebase after each m
 ## Results
 
 Each part writes its measurements here.
+
+### Part 2, the checker and the analysis (2026-12-23)
+
+Built: the checker's rules for frame cells with holes and for destinations, the format that states them (`formal/README.md`, "Counted code"), and the lifetime of a value filled into a hole (`spec/memory_management.md` Rule MM5.3). Not built: `Frames` following holes. No cell is placed elsewhere: the counted code of the 189 programs of `modes`, `examples` and `bench`, each in four builds, is the same before and after the change of the analysis. The 19 programs of `bench/runtime` are byte for byte the same.
+
+- The export writes a `#frame` clone as a function with a destination, called with the caller's own frame. The checker reports nothing on 3,532 builds with 75,636 functions: the corpora and every program the backend suites compile.
+- Random programs, seeds 1 to 5: 75,000 with right counts, of which the checker rejects none, and 675,000 suspect ones, of which it accepts none that a run stops. Of the 323,990 accepted ones that ran to an end, 204,272 give a call an area, 24,060 their caller's destination, and 124,128 have a frame cell with a hole.
+- Of 76 ways to weaken the checker, a rule or an assumption each, 6,000 random programs notice 46. The other 30 each fail an example of `Counting/Examples.lean`. For each rule about where a value may lie there is a refused program there that a run stops too. Three rules are about the format only (a destination given to or used by a function without one) and have no such run.
+- The checker is tested against the interpreter, not proved. Reviewers' programs found eight faults in it that the random programs of the time had missed. Since then three of each nine suspect programs are right examples with faults put in, which found two more.
+
+What the checker showed about the contract:
+
+- *Rule 4.* "Results of calls given the same destination" holds only where rule 5 holds of the callee. Otherwise such a result may be a heap cell, which a destination cell would leak.
+- *Rule 5.* "A result that may be an argument is counted" is stricter than needed. The loop that builds a list returns the first cell, which is its argument. Where every call passes a cell of the destination it gives, that result is a cell of the destination too; without this no list built by a loop is a frame value.
+- *A call of a function to itself in tail position* must not be given the function's own area: its frame ends before the next step begins. It may be given null or the function's destination.
+- *Reuse without a test* (`fx_reuse_excl`) must not take a cell that may lie in a destination.
+- *Code called through a closure or a table, and a runtime function that takes over its arguments,* must not be given a cell that may lie on a frame.

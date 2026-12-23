@@ -17,21 +17,27 @@ inductive Atom where
   | none
   deriving DecidableEq, Repr, Inhabited
 
+/-- Where a cell is made: on the heap, on the frame of the function that makes it, or in its destination. -/
+inductive Place where
+  | heap | own | dest
+  deriving DecidableEq, Repr, Inhabited
+
 mutual
 inductive Rhs where
   | move (a : Atom)
   /-- A scalar operation; `aborts`: it may record an abort. -/
   | prim (aborts : Bool)
-  | call (f : String) (as : List Atom)
+  /-- `to`: the area it is given for its result, null for `heap`. -/
+  | call (f : String) (to : Place) (as : List Atom)
   /-- A call whose abort the code after it handles (`Rhs.Catch`). -/
   | catch (f : String) (as : List Atom)
   /-- A call of the runtime: whether it may record an abort, and whether it borrows its arguments. -/
   | runtime (f : String) (aborts borrows : Bool) (mask : Nat) (as : List Atom)
   | cond (c : Atom) (t e : Expr)
-  /-- A new cell; `frame`: on the data stack. -/
-  | con (frame : Bool) (as : List Atom)
+  /-- A new cell; without fields it is static, whatever its place. -/
+  | con (place : Place) (as : List Atom)
   /-- `codes`: its entries, the exclusive one after the shared one. -/
-  | closure (codes : List String) (frame : Bool) (as : List Atom)
+  | closure (codes : List String) (place : Place) (as : List Atom)
   | field (o : Atom) (slot : Nat)
   | switch (s : Atom) (cases : List Expr)
   /-- A call through a closure, its first argument, or through a table. -/
@@ -58,6 +64,8 @@ structure Param where
 
 structure Fn where
   name : String
+  /-- It takes a destination, the area to build its result in or null for the heap. -/
+  dest : Bool := false
   params : List Param
   body : Expr
   names : Array String

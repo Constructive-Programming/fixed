@@ -43,10 +43,28 @@ structure Machine where
   bits : List Bool := []
   used : List Bool := []
   steps : Nat := 0
+  /-- What the run did that `CountingRuns.lean` counts. -/
+  did : List String := []
 
 abbrev R := EStateM Stop Machine
 
+/-- A running function: its name, the scope of its own cells and that of its destination, `none` where it
+    was given null or takes none. `tail`: the code run gives the function's result. -/
+structure Activation where
+  self : String := ""
+  own : Nat := 0
+  dest : Option Nat := none
+  tail : Bool := true
+
+/-- The scope of what is made in `place`, `none` for the heap. -/
+def Activation.scope (a : Activation) : Place → Option Nat
+  | .heap => none
+  | .own => some a.own
+  | .dest => a.dest
+
 def bad (what : String) : R α := throw (.bad what)
+
+def note (what : String) : R Unit := modify fun s => if s.did.contains what then s else { s with did := what :: s.did }
 
 def choose : R Bool := do
   let s ← get
@@ -97,11 +115,20 @@ def dropValue (v : Value) : R Unit := do
     giveUp v "drops"
     if let .ref p _ := v then setHeap (← heap "drop" (Fixed.Memory.Runtime.drop · p))
 
+/-- The end of a scope: its cells are gone, and nothing they hold is given up. -/
+def reset (a : Activation) : R Unit := do setHeap (Fixed.Memory.Runtime.reset (← get).heap a.own)
+
 def alloc (count : Fixed.Memory.Runtime.Count) (ss : List Slot) : R Value := do
   let h := (← get).heap
   setHeap (Fixed.Memory.Runtime.alloc h count ss)
   own h.next
   return .ref h.next 0
+
+/-- The count word of a new cell. -/
+def Activation.count (a : Activation) (place : Place) (as : List Atom) : Fixed.Memory.Runtime.Count :=
+  if as.isEmpty then .static else match a.scope place with
+    | some s => .frame s
+    | none => .counted 1
 
 abbrev Env := List (Var × Value)
 
@@ -112,12 +139,12 @@ def look (env : Env) : Atom → R Value
   | .bool b => return .flag b
   | .none => return .word
 
-/-- The slots of a new cell, its fields given up to it. -/
-def fields (env : Env) (as : List Atom) : R (List Slot) :=
-  as.mapM fun a => do
-    let v ← look env a
-    giveUp v "stores"
-    return match v with | .ref p _ => .ref p | .marker => .hole | _ => .word
+/-- The slot of a new cell, its value given up to it. -/
+def stored (v : Value) : R Slot := do
+  giveUp v "stores"
+  return match v with | .ref p _ => .ref p | .marker => .hole | _ => .word
+
+def fields (env : Env) (as : List Atom) : R (List Slot) := as.mapM fun a => do stored (← look env a)
 
 def idle (what : String) : R Unit := do
   if (← get).pending then bad s!"{what} while an abort is pending"
@@ -139,6 +166,7 @@ def takeApart (v : Value) (mask : Nat) (take exclusive : Bool) : R Value := do
   let .ref p n := v | throw (.outside "no cell taken apart")
   let c ← cell p n "takes apart"
   let m ← moving mask c.slots
+  if exclusive then if let .frame _ := c.count then bad "takes a frame cell without a test"
   if exclusive && c.count ≠ .counted 1 then throw (.outside "a cell taken without a test is held twice")
   let (h, tok) ← heap "reuse" (Fixed.Memory.Runtime.reuse · p m)
   setHeap (if take then h else if tok.isSome then h.put p none else h)
@@ -156,8 +184,13 @@ partial def reaches (h : Heap) (test : Addr → Slot × Nat → Bool) (from' : L
     let ss := ((h.cells p).map (·.slots)).getD []
     ss.zipIdx.any (test p) || reaches h test (Fixed.Memory.Runtime.targets ss ++ ps) (p :: seen)
 
+/-- A callee may read all it is given, but for the holes it is to fill. -/
+def passes (vs : List Value) : R Unit := do
+  let own := fun p (s : Slot × Nat) => s.1 == .hole && !vs.any fun | .hole q _ i => q == p && i == s.2 | _ => false
+  if reaches (← get).heap own (vs.filterMap fun | .ref p _ => some p | _ => none) then bad "passes a cell with a hole"
+
 mutual
-partial def expr (fns : List Fn) (env : Env) : Expr → R Value
+partial def expr (fns : List Fn) (act : Activation) (env : Env) : Expr → R Value
   | .ret a => look env a
   | .dup x body => do
     match ← look env (.var x .counted) with
@@ -167,50 +200,55 @@ partial def expr (fns : List Fn) (env : Env) : Expr → R Value
       own p
     | .token _ => bad "duplicates a reuse token"
     | _ => pure ()
-    expr fns env body
+    expr fns act env body
   | .drop x body => do
     dropValue (← look env (.var x .counted))
-    expr fns env body
+    expr fns act env body
   | .bind x c r body => do
     modify fun s => { s with steps := s.steps + 1 }
     if (← get).steps > 400 then throw (.outside "a long run")
-    let v ← rhs fns env c r
-    expr fns ((x, v) :: env) body
+    let last := match body with | .ret (.var y _) => y = x | _ => false
+    let v ← rhs fns { act with tail := act.tail && last } env c r
+    expr fns act ((x, v) :: env) body
 
-partial def call (fns : List Fn) (f : String) (vs : List Value) : R Value := do
+/-- A call in `act` of `f`, given `to`. One of itself in tail position is a jump: its scope ends first. -/
+partial def call (fns : List Fn) (act : Activation) (f : String) (to : Place) (vs : List Value) : R Value := do
   idle "calls"
-  -- The callee may read all it is given, but for the holes it is to fill.
-  let own := fun p (s : Slot × Nat) => s.1 == .hole && !vs.any fun | .hole q _ i => q == p && i == s.2 | _ => false
-  if reaches (← get).heap own (vs.filterMap fun | .ref p _ => some p | _ => none) then bad "passes a cell with a hole"
+  if act.tail && f = act.self then
+    reset act
+    if to = .own then bad "gives away the frame that ends"
   let some fn := fns.find? (·.name = f) | throw (.outside "an unknown function")
-  let v ← expr fns ((fn.params.map (·.var)).zip vs) fn.body
+  if fn.dest then
+    note s!"a call given {if (act.scope to).isSome then "an area" else "null"}"
+    if to = .dest then note "a call given its caller's destination"
+  passes vs
+  let callee := { self := f, own := act.own + 1, dest := act.scope to }
+  let v ← expr fns callee ((fn.params.map (·.var)).zip vs) fn.body
+  reset callee
   let s ← get
   if let .ref p _ := v then
     if !s.pending && reaches s.heap (fun _ s => s.1 == .hole) [p] then bad "returns a cell with a hole"
   return v
 
-partial def rhs (fns : List Fn) (env : Env) (cls : Cls) : Rhs → R Value
+partial def rhs (fns : List Fn) (act : Activation) (env : Env) (cls : Cls) : Rhs → R Value
   | .move a => look env a
   | .prim aborts => do
     if aborts then if ← choose then modify ({ · with pending := true })
     return .word
-  | .call f as | .catch f as => do call fns f (← as.mapM (look env))
+  | .call f to as => do call fns act f to (← as.mapM (look env))
+  | .catch f as => do call fns { act with tail := false } f .heap (← as.mapM (look env))
   | .indirect as => do
     let vs ← as.mapM (look env)
     let .ref p n :: _ := vs | throw (.outside "a call of no closure")
     let _ ← cell p n "calls"
     let some f := (← get).codes.lookup p | throw (.outside "a call of no closure")
-    call fns f vs
-  | .con frame as => do
+    call fns { act with tail := false } f .heap vs
+  | .con place as => do
     idle "makes a cell"
-    let ss ← fields env as
-    let h := (← get).heap
-    if frame && (Fixed.Memory.Runtime.targets ss).any (fun p => (h.cells p).any isCounted) then
-      bad "stores a counted reference in a frame cell"
-    alloc (if frame || as.isEmpty then .static else .counted 1) ss
-  | .closure codes _ as => do
+    alloc (act.count place as) (← fields env as)
+  | .closure codes place as => do
     idle "makes a closure"
-    let v ← alloc (if as.isEmpty then .static else .counted 1) (.word :: .word :: (← fields env as))
+    let v ← alloc (act.count place as) (.word :: .word :: (← fields env as))
     if let .ref p _ := v then modify fun s => { s with codes := (p, codes.headD "") :: s.codes }
     return v
   | .reuse tok as => do
@@ -237,12 +275,13 @@ partial def rhs (fns : List Fn) (env : Env) (cls : Cls) : Rhs → R Value
     match ← look env v with
     | .ref p n =>
       let some e := cases[min (← cell p n "matches").slots.length (cases.length - 1)]? | throw (.outside "no such case")
-      expr fns env e
-    | .word => match cases with | e :: _ => expr fns env e | [] => throw .panic
+      expr fns act env e
+    | .word => match cases with | e :: _ => expr fns act env e | [] => throw .panic
     | _ => throw (.outside "a match of no cell")
   | .hole c i => do
     let .ref p n ← look env c | throw (.outside "a hole of no cell")
     let c ← cell p n "takes a hole of"
+    if let .frame _ := c.count then note "a frame cell with a hole"
     match c.slots[i]? with
     | some .hole => return .hole p n i
     -- A hole of a type the code does not know is built as a constant.
@@ -252,6 +291,7 @@ partial def rhs (fns : List Fn) (env : Env) (cls : Cls) : Rhs → R Value
     let .hole p n i ← look env h | throw (.outside "a fill of no hole")
     let c ← cell p n "fills"
     unless c.slots[i]? = some .hole do bad "fills a hole twice"
+    if let .frame s := c.count then if s < act.own then note "a hole of an outer frame filled"
     match ← look env a with
     | .ref q m =>
       if q = p || reaches (← get).heap (fun _ s => s.1 == .ref p) [q] then bad "ties a cycle"
@@ -263,8 +303,8 @@ partial def rhs (fns : List Fn) (env : Env) (cls : Cls) : Rhs → R Value
   | .panic => throw .panic
   | .cond c t e => do
     match ← look env c with
-    | .flag b => expr fns env (if b then t else e)
-    | _ => if ← choose then expr fns env t else expr fns env e
+    | .flag b => expr fns act env (if b then t else e)
+    | _ => if ← choose then expr fns act env t else expr fns act env e
   | .runtime f aborts borrows mask as => do
     let vs ← as.mapM (look env)
     match f with
@@ -283,26 +323,31 @@ partial def rhs (fns : List Fn) (env : Env) (cls : Cls) : Rhs → R Value
     | "fx_reuse" | "fx_reuse_moved" => takeApart (vs.headD .word) mask true false
     | "fx_reuse_excl" | "fx_reuse_excl_moved" => takeApart (vs.headD .word) mask true true
     | _ =>
-      -- Any other: a counted result is a new cell without references.
+      -- Any other: a counted result is a new cell, of what the call takes over.
       if cls = .counted then idle "makes a value"
-      for v in vs do
-        if borrows then if let .ref p n := v then let _ ← cell p n "lends"
-        unless borrows do dropValue v
-      if aborts then if ← choose then modify ({ · with pending := true }); return .word
-      if cls = .counted then alloc (.counted 1) [.word] else return .word
+      passes vs
+      if borrows then for v in vs do if let .ref p n := v then let _ ← cell p n "lends"
+      let taken := if borrows then [] else vs
+      if aborts then if ← choose then
+        taken.forM dropValue
+        modify ({ · with pending := true })
+        return .word
+      if cls = .counted then alloc (.counted 1) (.word :: (← taken.mapM stored)) else
+        taken.forM dropValue
+        return .word
 end
 
-/-- `main` run with the bits given: what stopped it, and the bits it used. -/
-def main (p : Program) (bits : List Bool) : Option Stop × List Bool :=
+/-- `main` run with the bits given: what stopped it, and its last state. -/
+def main (p : Program) (bits : List Bool) : Option Stop × Machine :=
   let run : R Unit := do
-    dropValue (← call p.fns "main" [])
+    dropValue (← call p.fns {} "main" .heap [])
     let s ← get
     unless s.roots.isEmpty do bad s!"ends owning {s.roots.length} references"
     if (List.range s.heap.next).any fun p => (s.heap.cells p).any isCounted then bad "ends with a cell left"
     unless s.kept.isEmpty do bad "ends with an abort suspended"
   match run.run { bits } with
-  | .ok _ s => (none, s.used.reverse)
-  | .error e s => (some e, s.used.reverse)
+  | .ok _ s => (none, s)
+  | .error e s => (some e, s)
 
 /-- The bits of the next path after the one that used `bits`. -/
 def next (bits : List Bool) : Option (List Bool) :=
@@ -316,15 +361,18 @@ structure Seen where
   bad : Option (String × List Bool) := none
   ended : Nat := 0
   outside : List String := []
+  /-- What the paths that ended well did. -/
+  did : List String := []
 
 /-- The first `n` paths, up to one that breaks a rule. -/
 def paths (p : Program) (n : Nat) (bits : List Bool := []) (seen : Seen := {}) : Seen :=
   match n with
   | 0 => seen
   | n + 1 =>
-    let (stop, used) := main p bits
+    let (stop, last) := main p bits
+    let used := last.used.reverse
     let seen := match stop with
-      | none => { seen with ended := seen.ended + 1 }
+      | none => { seen with ended := seen.ended + 1, did := last.did.filter (!seen.did.contains ·) ++ seen.did }
       | some .panic => seen
       | some (.outside what) => { seen with outside := what :: seen.outside }
       | some (.bad what) => { seen with bad := some (what, used) }

@@ -71,8 +71,8 @@ several activations at once are not in that proof.
 
 **Checked, not proved.** Which `dup`, `drop` and reuse the compiler emits
 (`backend/Rc.scala`): `Runtime/` states what a legal sequence is, and `Counting/` checks
-the counted code of the test programs against those rules, holes and exclusive versions
-included. Neither the checker nor `Rc.scala` is proved; random programs run on the model
+the counted code of the test programs against those rules, holes, frame cells,
+destinations and exclusive versions included. Neither the checker nor `Rc.scala` is proved; random programs run on the model
 of `Runtime/` test the checker
 ([README](README.md#counted-code)).
 

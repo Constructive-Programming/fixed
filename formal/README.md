@@ -181,13 +181,13 @@ It reports where
   other code, or filled into itself;
 - a cell is made or a function called while an abort may be pending, or a reference is
   returned then;
-- a frame cell is given a counted reference, or has a hole: Rule MM7.1 allows some of
-  these, but the compiler places none, so one would be a fault.
+- a cell of a frame, or of a destination, is used against the rules of "Frames and
+  destinations", below.
 
-What it assumes of a function (which parameters are always static or frame cells,
-whether it may leave an abort pending) it first takes for granted and withdraws where a
-body or a call disagrees, until nothing changes. `Counting/Examples.lean` has small
-functions it accepts and the same with a fault.
+What it assumes of a function (where its arguments and its result may be, whether its
+destination is always an area, whether it may leave an abort pending) it first takes for
+granted and withdraws where a body or a call disagrees, until nothing changes.
+`Counting/Examples.lean` has small functions it accepts and the same with a fault.
 
 ```sh
 sbt "compiler/Test/runMain fixed.backend.CountedCore /var/tmp/counted.txt compiler/src/test/fixed/modes examples bench"
@@ -198,20 +198,110 @@ With `FIXED_SOURCES=<directory>` set, the backend suites keep every program they
 there; named as one more path, those programs are checked too. CI does both, after the
 tests.
 
+### The text
+
+A list of words, with spaces or ends of lines between them. A construct is a letter and its
+parts, a list its length and its items. A line that starts with `#` is left out. A name has
+no space in it: `CountedCore.scala` writes `_` for each.
+
+- *Program:* `program <name> <list of functions called through a pointer> <list of functions>`.
+- *Function:* `fn <name> <list of parameters> <expression>`, or `fd` in place of `fn` for one
+  with a **destination** (Rule MM7.1). The destination is hidden: it is not among the
+  parameters. A parameter is a variable and 1 if it is borrowed, else 0.
+- *Variable:* its class and its name in one word, the same word each time: `b` a reference,
+  `s` a slot, `h` the address of a hole, `o` none of these. An *atom* is a variable, `+` or
+  `-` for a known condition, `"` for a string literal, or `_` for what else holds no reference.
+  The address of a hole is a parameter or an argument only after the cell with the hole.
+- *Place:* **0** the heap, **1** the function's own frame, **2** its destination, which only an
+  `fd` has. A cell without fields is static, whatever its place.
+- *Expression:* `R a` a result, of the function or of a branch; `D x e` a `dup`, then `e`; `X x e` a `drop`; `L x r e` binds
+  `x` to `r`, one of these:
+
+| Word | Parts | Meaning |
+|---|---|---|
+| `c` | function, atoms | a call; one of an `fd` function gives it null, so it builds on the heap |
+| `d` | place, function, atoms | a call of an `fd` function that gives it an area: 1, the caller's own frame, or 2, the caller's destination, null where the caller's own is |
+| `t` | function, atoms | a call under a handler (`Rhs.Catch`); it gives null |
+| `v` | atoms | a call through a closure, the first atom, or a table, which is not written; it gives null |
+| `r` | function, may abort, borrows, mask, atoms | a call of the runtime; bit *i* of the mask: field *i* of the first atom, read before, is moved out. `Check.lean` knows `fx_hole`, `fx_open_get`, `fx_drop_moved`, `fx_reuse…`, `fx_abort…` and `fx_panic…` by name |
+| `k` | place, atoms | a cell and its fields; an immediate is no cell, but a `p` |
+| `l` | list of functions, place, atoms | a closure, its code and that for its last use if there is one, and what it captures |
+| `u` | token, atoms | a cell in the memory of a reuse token, on the heap |
+| `g` | atom, slot | a field read |
+| `h`, `f` | atom, slot; hole, atom | the address of a hole; a fill |
+| `m`, `p` | atom; may abort, atoms | another name; a scalar operation |
+| `i`, `s` | atom, two expressions, the one for true first; atom, list of expressions | a branch |
+| `P` | | a panic |
+
+The function's own frame ends when it returns, and at a call of itself in tail position:
+`L x c f …` or `L x d 2 f …` and then `R x` at the end of the body, or of a branch whose
+result is the function's. A call of another function there, and a `t`, leave it open.
+
+Today the compiler has no hidden parameter. A `#frame` clone, whose cells go in its
+caller's frame at every call, is written as an `fd` function that builds in place 2 and is
+called with `d 1`.
+
+### Frames and destinations
+
+A destination is an area or null, and the function does not know which. So a cell made there
+is counted like one of the heap (on a frame, `dup` and `drop` do nothing), but it must also
+be right on a frame. Where every call in the program gives an area, the cell is known to be
+on a frame, and needs no `drop`. The checker accepts
+
+- *what a cell holds* (Rules MM4.1, MM7.1), as a field or filled into a hole. Every cell may
+  hold a static one. Besides that, a heap cell holds heap cells only. A cell of the
+  function's own frame holds what no count changes: a cell of that frame or an outer one,
+  or a cell of its destination where that is an area at every call. A destination cell holds
+  cells of the same destination only: a counted value would leak where it is on a frame.
+  Rule MM4.2 also lets a frame cell hold a borrowed heap reference; this is refused;
+- *a hole that is a parameter* takes what the cell with the hole may hold at every call: a
+  static cell; a cell of the destination, where each caller gives as destination the place
+  of the cell with the hole (`d 1` and a cell of its own frame, `d 2` and one of its
+  destination, null and one of the heap); and a heap cell, where all have it on the heap;
+- *a frame cell with a hole* under the same rule, and it is held to what a counted cell with a
+  hole is: until the fill it is not read, passed on without its hole, or filled into itself.
+  Once it is put into another cell it belongs to that one, as no count shows it. One that a
+  call was to fill is not used after it, unless the call only borrowed it;
+- *a result:* a function returns no cell of its own frame, and passes none to itself in tail
+  position. The result of a call given the caller's own frame is a frame value, uncounted,
+  only if every value the function returns is uncounted at every call or a cell of its
+  destination. An argument handed back counts as a cell of the destination where every call
+  passes such a cell. Given the caller's destination, the result is uncounted only where that
+  is always an area; given null, only where no value returned is counted. Any other result
+  is counted;
+- *calls:* a function given null sees its destination as the heap: an argument on a frame does
+  not go into it. A function does not give its own frame to itself in tail position, as that
+  frame ends. Code called through a pointer, and a runtime function that takes over its
+  arguments, are given no cell that may be on a frame;
+- *reuse:* no frame or destination cell is taken without a test (`fx_reuse_excl`). With the
+  test, a frame cell is left alone and the new one is made on the heap;
+- *an abort:* after a call that may have aborted before it filled a hole, the cell is not read
+  or handed on before a test says that no abort is pending. A handler tests at once whether
+  it caught one.
+
+### How the checker is tested
+
 The checker itself is tested against the heap model. `Counting/Run.lean` runs counted code
-on `Memory/Runtime/Model.lean`, the model whose rules are proved and whose runs are
-repeated against the C runtime. A run stops where a freed cell is touched, a reference is
-given up that nobody owns, a hole is read, or a call is made while an abort is pending;
-at the end no counted cell may be left. `CountingRuns.lean` makes random programs with
-right counts, which the checker must accept, and from each six that may be wrong: three
-with one to three faults put in, three that disregard one rule. It runs each on up to 60
-paths and fails if the checker accepts one that a run stops, which it first makes small.
+on `Memory/Runtime/Model.lean`, the model whose rules are proved and whose runs are repeated
+against the C runtime. A run stops where a freed cell is touched, a reference is given up
+that nobody owns, a hole is read, or a call is made while an abort is pending; at the end no
+counted cell may be left. A run has the frame of each call: its cells are gone when it
+returns or jumps to its start, and what they hold is not given up, so a frame cell used
+after that and a counted reference stored in one both show. A destination is the frame a
+caller gave, or the heap. `CountingRuns.lean` makes random programs with right counts, which
+the checker must accept, and for each nine that may be wrong: three with one to three faults
+put in, three that disregard one rule, and three of the right programs of
+`Counting/Examples.lean` with faults put in. It runs each on up to 60 paths and fails if the
+checker accepts one that a run stops, which it first makes small. It counts how many
+accepted programs ran well and did each of these: gave a call an area, its caller's
+destination, or null; took the address of a hole of a frame cell; filled one of an outer
+frame. It fails if no program does one of these.
 
 ```sh
 cd formal && lake build counting-runs && .lake/build/bin/counting-runs [programs] [seed]
 ```
 
-CI runs it with 6,000 programs, which takes about 40 seconds.
+CI runs it with 6,000 programs, which takes about 50 seconds.
 
 **This is a check of the programs exported, by a checker that is tested, not proved.** No
 theorem says that code it accepts makes only `legal` calls. What shows that it finds
@@ -220,9 +310,9 @@ faults is that test, and faults put into `Rc.scala` on purpose
 a `switch` by its cell's number of fields, as the export has no tags, and gives no verdict
 on a run that is too long or goes wrong in a way the checker does not look for. The checker
 does not look for: that a cell reused without a test (`fx_reuse_excl`) is held
-once, which `FX_CHECK_EXCL` tests at run time; when frames are reset (`FX_CHECK_FRAME`);
-reading a field of the null an aborted call returned; the witness a slot's `dup` goes
-through; the order of drops; code generation after it.
+once, which `FX_CHECK_EXCL` tests at run time; which of the two scratch stacks a cell is
+on (`FX_CHECK_FRAME`), as a run has a frame for each call; reading a field of the null an
+aborted call returned; the witness a slot's `dup` goes through; the order of drops; code generation after it.
 
 ## Compiler export: deferred
 

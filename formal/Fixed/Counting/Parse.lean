@@ -27,6 +27,13 @@ def number : P Nat := do
 
 def flag : P Bool := return (← number) == 1
 
+def place : P Place := do
+  match ← number with
+  | 0 => return .heap
+  | 1 => return .own
+  | 2 => return .dest
+  | n => throw s!"not a place: {n}"
+
 def ident (w : String) : P Var := do
   let s ← get
   match s.ids[w]? with
@@ -75,12 +82,13 @@ partial def rhs : P Rhs := do
   match ← word with
   | "m" => return .move (← atom)
   | "p" => let a ← flag; let _ ← many atom; return .prim a
-  | "c" => return .call (← word) (← many atom)
+  | "c" => return .call (← word) .heap (← many atom)
+  | "d" => let to ← place; return .call (← word) to (← many atom)
   | "t" => return .catch (← word) (← many atom)
   | "r" => return .runtime (← word) (← flag) (← flag) (← number) (← many atom)
   | "i" => return .cond (← atom) (← expr) (← expr)
-  | "k" => return .con (← flag) (← many atom)
-  | "l" => return .closure (← many word) (← flag) (← many atom)
+  | "k" => return .con (← place) (← many atom)
+  | "l" => return .closure (← many word) (← place) (← many atom)
   | "g" => return .field (← atom) (← number)
   | "s" => return .switch (← atom) (← many expr)
   | "v" => return .indirect (← many atom)
@@ -92,14 +100,15 @@ partial def rhs : P Rhs := do
 end
 
 def fn : P Fn := do
-  unless (← word) == "fn" do throw "expected a function"
+  let kind ← word
+  unless kind == "fn" || kind == "fd" do throw "expected a function"
   modify fun s => { s with ids := {}, names := #[] }
   let name ← word
   let params ← many do
     let (x, c) ← variable'
     return { var := x, cls := c, borrowed := ← flag }
   let body ← expr
-  return { name, params, body, names := (← get).names }
+  return { name, dest := kind == "fd", params, body, names := (← get).names }
 
 partial def programs (done : Array Program := #[]) : P (Array Program) := do
   let s ← get

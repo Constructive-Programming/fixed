@@ -43,7 +43,8 @@ These are proofs about the models, not about the compiler. Nothing proves
 that the compiler emits only programs that keep the ownership rules. That is
 checked instead: a checker written in Lean, itself not proved, reads the
 counted code of every program the backend's tests compile and follows each
-reference from where it is made to where it is given up. The checker in turn
+reference from where it is made to where it is given up. It also checks which
+values may lie in a function's own frame or in its caller's. The checker in turn
 is tested: random small programs, most of them with a fault, run on the model
 of the runtime's heap, and no program that breaks a rule there may pass the
 checker. The machine that runs the small core still

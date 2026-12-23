@@ -1,13 +1,15 @@
 import Fixed.Counting.Parse
 import Fixed.Counting.Check
+import Fixed.Counting.Run
 
 /- Small functions the checker accepts, and what it says of the same with a fault. `b` names a
    reference, `o` a scalar; `CountedCore.scala` describes the text. -/
 namespace Fixed.Counting.Examples
 
-/-- The problems of a program of `n` functions, `none` where it cannot be read. -/
-def problems (n : Nat) (fns : String) : Option (List String) :=
-  (Parse.read s!"program p 0 {n} {fns}").toOption.map fun ps => ps.toList.flatMap program
+/-- A program of `n` functions, `none` where it cannot be read. -/
+def parsed (n : Nat) (fns : String) : Option Program := (Parse.read s!"program p 0 {n} {fns}").toOption.bind (·[0]?)
+
+def problems (n : Nat) (fns : String) : Option (List String) := (parsed n fns).map program
 
 -- `P(x, x)`: one `dup`.
 #guard problems 1 "fn f 1 bx 0 D bx L by k 0 2 bx bx R by" = some []
@@ -59,7 +61,6 @@ def holed := "L bm r fx_hole 0 0 0 0 L bx k 0 1 bm L hx h bx 0 "
 #guard problems 1 s!"fn f 0 {holed} D bx L ou f hx bx R bx" = some ["f: bx is duplicated with an unfilled hole"]
 #guard problems 1 "fn f 2 bv 0 oc 0 L bx k 0 1 _ L by i oc D bx R bx R _ L hx h bx 0 L ou f hx by R bx" =
   some ["f: slot 0 of bx is no hole"]
-#guard problems 1 "fn f 1 bv 0 L bx k 1 1 _ L hx h bx 0 L ou f hx bv R bx" = some ["f: slot 0 of bx is no hole"]
 
 /-- `g` may abort before it fills the hole. -/
 def filler := "fn g 2 bx 1 hx 0 L oa p 1 0 L ot r fx_aborting 0 0 0 0 L bz i ot R _ L ou f hx _ R _ R bz "
@@ -74,5 +75,225 @@ def filler := "fn g 2 bx 1 hx 0 L oa p 1 0 L ot r fx_aborting 0 0 0 0 L bz i ot 
 #guard problems 2 (s!"{filler} fn f 0 {holed} L bz t g 2 bx hx " ++
     "L ot r fx_abort_catch 0 0 0 0 L br i ot R bx X bx R _ R br") =
   some ["f: bx is a branch's result with an unfilled hole"]
+
+-- A cell with an open hole that a branch puts into one of its own, and that into one made before.
+#guard problems 1 (s!"fn f 1 bv 0 {holed} L bn r fx_hole 0 0 0 0 L by k 0 1 bn L hy h by 0 " ++
+    "L oi i _ L bw k 0 1 by L o1 f hx bw R _ L bw k 0 1 by L o2 f hx bw R _ L bz g bx 0 L oz f hy bv R bx") =
+  some ["f: bx is read with an unfilled hole"]
+
+/-! ## Frames and destinations
+
+Whole programs, each with what the checker says of it and what stops a run of it: a fault here is seen by both. -/
+
+/-- The problems of a program, and the first fault of its runs on the heap model. -/
+def both (n : Nat) (fns : String) : Option (List String × Option String) :=
+  (parsed n fns).map fun p => (program p, (Run.paths p 60).bad.map (·.1))
+
+/-- A cell `bx` in `place` with a hole, whose address is `hx`. -/
+def holedIn (place : Nat) := s!"L bm r fx_hole 0 0 0 0 L bx k {place} 1 bm L hx h bx 0 "
+
+/-- A value `bv` of one field. -/
+def value (place : Nat) := s!"L bc k 0 0 L bv k {place} 1 bc "
+
+/-- A test for an abort, up to its branches: `br` is its result. -/
+def test := "L ot r fx_aborting 0 0 0 0 L br i ot"
+/-- The same for a handler, with `oi`. -/
+def caught := "L ot r fx_abort_catch 0 0 0 0 L oi i ot"
+
+/-- As `test`: where one was caught, another may be pending. -/
+def again := "L os r fx_aborting 0 0 0 0 L oy i os"
+
+/-- A frame cell `by` with a hole at `hy`. -/
+def outer := "L bn r fx_hole 0 0 0 0 L by k 1 1 bn L hy h by 0"
+
+/-- A call that may abort and make nothing. -/
+def mayFail := s!"fn mk 0 L oa p 1 0 {test} R _ {value 0} R bv R br"
+
+-- A frame cell with a hole, filled with a counted one, which nothing gives up; or given one as a field.
+#guard both 1 s!"fn main 0 {holedIn 1} {value 0} L ou f hx bv R _" =
+  some (["main: bv, a counted reference, is stored in a cell that may be on a frame"], some "ends with a cell left")
+#guard both 1 s!"fn main 0 {value 0} L bx k 1 1 bv R _" =
+  some (["main: bv, a counted reference, is stored in a cell that may be on a frame"], some "ends with a cell left")
+-- No count shows who holds a frame cell with an open hole, so it moves as a counted one does.
+def chain := s!"L bm r fx_hole 0 0 0 0 L by k 1 1 bm L hy h by 0 {holedIn 1} L ou f hx by "
+#guard both 1 s!"fn main 0 {chain} L bz g bx 0 L bd g bz 0 R _" =
+  some (["main: bx is read with an unfilled hole"], some "reads a hole")
+#guard both 1 s!"fn main 0 {chain} L ow f hy bx R _" = some (["main: bx is filled into itself"], some "ties a cycle")
+#guard both 1 "fn main 0 L bx k 1 1 _ L by k 1 1 bx L hx h bx 0 L ou f hx by R _" =
+  some (["main: slot 0 of bx is no hole"], some "ties a cycle")
+-- A call that takes the cell may give it up unfilled where some caller has it on the heap.
+def ends := "fn ends 2 bx 0 hx 0 X bx R _ "
+#guard both 2 (s!"{ends} fn main 0 {holedIn 0} L oz c ends 2 bx hx " ++
+    s!"L bn r fx_hole 0 0 0 0 L by k 1 1 bn L hy h by 0 L ow c ends 2 by hy L bz g by 0 R _") =
+  some (["main: by is read after its last reference is gone"], some "reads a hole")
+-- A hole goes with the cell that has it, which a callee may give up instead of filling it.
+#guard both 2 s!"{ends} fn main 0 {value 0} {holedIn 0} L oz c ends 2 bv hx L bz g bx 0 X bx R _" =
+  some (["main: hole hx passed without the value that holds it"], some "reads a hole")
+-- A hole left open in one of two cells, another one on each side.
+#guard both 1 (s!"fn main 0 {holedIn 0} L bn r fx_hole 0 0 0 0 L by k 0 1 bn L hy h by 0 " ++
+    "L bo r fx_hole 0 0 0 0 L bz k 0 1 bo L hz h bz 0 L bc k 0 0 " ++
+    "L oi i _ L o1 f hx bz L o2 f hy bc R _ L o3 f hy bz L o4 f hx bc R _ L bf g bx 0 L bb g bf 0 L og f hz bc X bx X by R _") =
+  some (["main: branches of oi leave a hole in different cells"], some "reads a hole")
+
+-- Moved in a branch, or left open there by a function that was to fill it.
+def moves := s!"L bm r fx_hole 0 0 0 0 L by k 1 1 bm L hy h by 0 {holedIn 1} L oi i _ L o1 f hx by R _ L o2 f hx by R _ "
+#guard both 1 s!"fn main 0 {moves} L bz g bx 0 L bd g bz 0 R _" =
+  some (["main: bx is read with an unfilled hole"], some "reads a hole")
+def fills (rest : String) := s!"fn f 2 bx 1 hx 0 L or i _ {rest} R _ L bc k 0 0 L ou f hx bc R _ R _ fn main 0 {holedIn 1} L ou c f 2 bx hx L by g bx 0 R _"
+#guard both 2 (fills "") = some (["f: branches of or leave a hole unfilled"], some "reads a hole")
+
+-- The end of a scope: what is returned, stored elsewhere or passed to the next step of a loop is not of it.
+#guard both 2 s!"fn f 0 {value 1} R bv fn main 0 L bx c f 0 L by g bx 0 R _" =
+  some (["f: returns bv, a cell of the frame that ends"], some "reads a freed cell")
+#guard both 2 s!"fn f 0 {value 1} L bx k 0 1 bv R bx fn main 0 L bx c f 0 X bx R _" =
+  some (["f: bv, which may be on a frame, is stored in a cell that may outlive it"], some "the runtime stops: drop")
+#guard both 2 s!"fd f 0 {value 1} L bx k 2 1 bv R bx fn main 0 L bx d 1 f 0 L by g bx 0 L bz g by 0 R _" =
+  some (["f: bv, which may be on a frame, is stored in a cell that may outlive it"], some "reads a freed cell")
+def loop (rest : String) := s!"fn f 1 bx 1 {value 1} L by g bx 0 L or i _ R _ L ox c f 1 {rest} fn main 0 {value 0} L ou c f 1 bv X bv R _"
+#guard both 2 (loop "bv R ox R or") =
+  some (["f: an argument for bx is a cell of the frame that ends"], some "reads a freed cell")
+-- What a function may do with an argument that is a frame cell at some call.
+#guard both 2 s!"fn f 1 bx 0 L by k 0 1 bx R by fn main 0 {value 1} L bx c f 1 bv R _" =
+  some (["f: bx, which may be on a frame, is stored in a cell that may outlive it", "main: ends still owning [bx]"], some "ends owning 1 references")
+
+/-- `make` builds a cell in its destination. -/
+def make := s!"fd make 0 {value 2} R bv "
+
+-- A destination is the caller's to give, and there only where it has one.
+#guard problems 1 s!"fn f 0 {value 2} R bv" = some ["f: a cell is made in the destination of a function without one"]
+#guard problems 2 s!"{make} fn f 0 L bx d 2 make 0 R bx" = some ["f: make is given its caller's destination, but the caller has none"]
+#guard problems 2 "fn f 0 R _ fn main 0 L ox d 1 f 0 R _" = some ["main: f is given a destination, but takes none"]
+
+-- A destination cell given up is counted where it is on the heap; on a frame that does nothing.
+#guard both 2 s!"{make} fn main 0 L bx c make 0 R _" =
+  some (["main: ends still owning [bx]"], some "ends owning 1 references")
+def twice (end' : String) (place : String) := s!"fd f 0 {value 2} {end'} R _ fn main 0 L ox {place} f 0 R _"
+#guard both 2 (twice "" "c") = some (["f: ends still owning [bv]"], some "ends owning 1 references")
+-- What it may hold: a static cell, one of the same destination, no other.
+#guard both 2 s!"fd f 0 {value 0} L bx k 2 1 bv R bx fn main 0 L bx d 1 f 0 R _" =
+  some (["f: bv, a counted reference, is stored in a cell that may be on a frame"], some "ends with a cell left")
+#guard both 3 s!"{make} fd f 0 L bv d 1 make 0 L bx k 2 1 bv R bx fn main 0 L bx d 1 f 0 L by g bx 0 L bz g by 0 R _" =
+  some (["f: bv, which may be on a frame, is stored in a cell that may outlive it"], some "reads a freed cell")
+#guard both 3 s!"{make} fd f 0 L bv c make 0 L bx k 2 1 bv R bx fn main 0 L bx d 1 f 0 R _" =
+  some (["f: bv, a counted reference, is stored in a cell that may be on a frame"], some "ends with a cell left")
+-- A result that may be a heap cell is counted, and stays out of the caller's frame cells and destination cells.
+def either := s!"{make} fd f 0 L bx i _ L ba d 2 make 0 R ba {value 0} R bv R bx "
+#guard both 3 s!"{either} fn main 0 L bx d 1 f 0 R _" =
+  some (["main: ends still owning [bx]"], some "ends owning 1 references")
+#guard both 4 s!"{either} fd g 0 L ba d 2 f 0 L bx k 2 1 ba R bx fn main 0 L bx d 1 g 0 R _" =
+  some (["g: ba, a counted reference, is stored in a cell that may be on a frame"], some "ends with a cell left")
+-- So is one that may be an argument; one that is always of the same destination is not.
+#guard both 3 s!"{make} fd f 1 bx 0 R bx fn main 0 {value 0} L by d 1 f 1 bv R _" =
+  some (["main: ends still owning [by]"], some "ends owning 1 references")
+def id' := "fd f 1 bx 0 R bx "
+#guard both 3 s!"{id'} fd g 0 {value 1} L by d 2 f 1 bv R by fn main 0 L bx d 1 g 0 L by g bx 0 R _" =
+  some (["g: returns by, a cell of the frame that ends"], some "reads a freed cell")
+#guard both 5 (s!"{either} {id'} fd g 0 L ba d 1 f 0 L by d 2 h 1 ba R by fn main 0 L bx d 1 g 0 L by g bx 0 X bx R _".replace "fd f 1" "fd h 1") =
+  some (["g: returns by, a cell of the frame that ends"], some "reads a freed cell")
+#guard both 3 s!"{make} fd g 0 L by d 2 make 0 R _ fn main 0 L ox d 1 g 0 L oy c g 0 R _" =
+  some (["g: ends still owning [by]"], some "ends owning 1 references")
+-- To a function that is given null its own destination is the heap.
+#guard both 3 (s!"fd f 1 bx 0 L by k 2 1 bx R by fd g 0 {value 1} L by c f 1 bv R by fn main 0 L bx d 1 g 0 X bx R _") =
+  some (["f: bx, which may be on a frame, is stored in a cell that may outlive it"], some "the runtime stops: drop")
+-- A heap cell may outlive the destination.
+#guard both 4 s!"{make} fd f 0 L bv d 2 make 0 L bx k 0 1 bv R bx fn g 0 L bx d 1 f 0 R bx fn main 0 L bx c g 0 X bx R _" =
+  some (["f: bv, which may be on a frame, is stored in a cell that may outlive it"],
+    some "the runtime stops: drop")
+#guard both 4 (s!"{make} fd g 1 bx 0 L by k 2 1 bx R by fd f 0 L bv d 1 make 0 L by d 2 g 1 bv R by " ++
+    "fn main 0 L bx d 1 f 0 L by g bx 0 L bz g by 0 R _") =
+  some (["g: bx, which may be on a frame, is stored in a cell that may outlive it"], some "reads a freed cell")
+-- Nor may a hole of one take a destination cell, though the area given is the caller's own.
+#guard both 3 (s!"fd f 2 bx 1 hx 0 {value 2} L ou f hx bv R _ fn g 0 {holedIn 0} L ou d 1 f 2 bx hx R bx " ++
+    "fn main 0 L bx c g 0 X bx R _") =
+  some (["f: bv, which may be on a frame, is stored in a cell that may outlive it"], some "the runtime stops: drop")
+-- Code the checker does not see, called through a pointer or in the runtime, may store what it is given on the heap.
+#guard both 2 s!"fn f 2 bc 0 bx 0 X bc L by k 0 1 bx R by fn main 0 {value 1} L bc l 1 f 0 0 L by v 2 bc bv R by" =
+  some (["main: bv, which may be on a frame, is passed to unknown code"], some "the runtime stops: drop")
+#guard both 1 s!"fn main 0 {value 1} L by r fx_push 0 0 0 1 bv R by" =
+  some (["main: bv, which may be on a frame, is passed to fx_push"], some "the runtime stops: drop")
+-- Nor is a frame cell taken for reuse without a test; with one, it is left alone.
+def reused (take place : String) := s!"fd f 0 {value 2} L bk r {take} 0 0 0 1 bv L bn k 0 0 L bx u bk 1 bn R bx " ++
+  s!"fn main 0 L bx {place} f 0 X bx R _"
+#guard both 2 (reused "fx_reuse_excl" "d 1") =
+  some (["f: bv, which may be on a frame, is reused without a test"], some "takes a frame cell without a test")
+
+-- A borrowed frame cell whose hole its callee leaves open, though in a cell of its own, or fills with a holed one; one read, or handed on, with the
+-- hole that an aborted call left.
+#guard both 2 s!"fn g 2 bx 1 hx 0 L bw k 1 1 bx R _ fn main 0 {holedIn 1} L oz c g 2 bx hx L by g bx 0 R _" =
+  some (["g: ends with holes unfilled in [hx]"], some "reads a hole")
+#guard both 2 (s!"fd g 2 bx 1 hx 0 {outer.replace "k 1" "k 2"} L ou f hx by R _ fn main 0 {holedIn 1} " ++
+    "L oz d 1 g 2 bx hx L by g bx 0 L bz g by 0 R _") = some (["g: ends with holes unfilled in [hy]"], some "reads a hole")
+#guard both 2 s!"{filler} fn main 0 {holedIn 0} L bz c g 2 bx hx L by g bx 0 X bx R _" =
+  some (["main: bx is read with an unfilled hole"], some "reads a hole")
+#guard both 2 s!"{filler} fn main 0 {holedIn 1} L bz t g 2 bx hx L bd i _ R bx R bx {caught} L by g bd 0 R _ R _ R _" =
+  some (["main: bx is a branch's result with an unfilled hole"], some "reads a hole")
+#guard both 2 (s!"fn g 2 bx 1 hx 0 L oa p 1 0 {test} R _ L ou f hx _ R _ R bx fn main 0 {holedIn 1} " ++
+    s!"L bz t g 2 bx hx {caught} L by g bz 0 R _ R _ R _") =
+  some (["g: bx is returned with an unfilled hole"], some "reads a hole")
+#guard both 1 (s!"fn main 0 {holedIn 1} {outer} L oa p 1 0 {test} L o1 f hx by R _ L o1 f hx _ L o2 f hy _ R _ " ++
+    s!"{caught} L bz g bx 0 L bd g bz 0 R _ R _ R _") =
+  some (["main: bx is read with an unfilled hole"], some "reads a hole")
+#guard both 2 s!"{filler} fn main 0 {holedIn 0} L bz c g 2 bx hx L oy r fx_size 0 1 0 1 bx X bx R _" =
+  some (["main: bx is passed to fx_size with an unfilled hole"], some "passes a cell with a hole")
+#guard both 2 s!"{filler} fn main 0 {holedIn 0} L bz c g 2 bx hx L oy r fx_open_get 0 1 0 1 bx X bx R _" =
+  some (["main: bx is read with an unfilled hole"], some "passes a cell with a hole")
+#guard both 2 (s!"{filler} fn main 0 {outer} {holedIn 1} L bz c g 2 bx hx L o1 f hy bx " ++
+    "L bd g by 0 L be g bd 0 R _") = some (["main: by is read with an unfilled hole"], some "reads a hole")
+#guard both 2 (s!"fn g 2 bx 1 hx 0 L oa p 1 0 {test} R _ L op P R _ R bx fn main 0 {holedIn 1} L bz t g 2 bx hx " ++
+    s!"{caught} L by g bz 0 R _ R _ R _") =
+  some (["g: bx is returned with an unfilled hole"], some "reads a hole")
+-- A value that only one of the branches keeps alive; a field read before it was made a hole.
+#guard both 1 (s!"fn main 0 {value 0} {holedIn 0} L oi i _ X bv L o2 f hx _ R _ L o1 f hx bv R _ L bq g bv 0 X bx R _") =
+  some (["main: bv is read after its last reference is gone"], some "reads a freed cell")
+#guard both 1 s!"fn main 0 {value 0} L bx k 0 1 _ L by g bx 0 D by L hx h bx 0 L ou f hx bv L bz g bx 0 X bz X bx R _" =
+  some (["main: bz is dropped, but it is not owned"], some "drops a reference nobody owns")
+#guard both 1 (s!"fn main 0 {value 0} {holedIn 0} L oa p 1 0 {test} X bv R _ L o1 f hx bv R _ " ++
+    s!"{caught} L bq g bv 0 R _ R _ X bx R _") =
+  some (["main: bv is read after its last reference is gone"], some "reads a freed cell")
+-- The frame that ends is no destination for the next step.
+#guard both 2 "fd f 0 L or i _ R _ L ox d 1 f 0 R ox R or fn main 0 L ox c f 0 R _" =
+  some (["f: f is given the frame that ends"], some "gives away the frame that ends")
+
+/-- A list built from its first cell on: `step` fills the hole before with a new cell in its destination. It is a frame
+    value of a caller that gives its own area, and a counted one of a caller that gives null. -/
+def list := "fd step 2 bx 0 hx 0 L br i _ L bc k 0 0 L ou f hx bc R bx " ++
+  "L bn r fx_hole 0 0 0 0 L by k 2 1 bn L hy h by 0 L ou f hx by L bz d 2 step 2 bx hy R bz R br"
+
+/-- Right programs: accepted, and no run of one faults. `CountingRuns.lean` puts faults into them. -/
+def right : List (Nat × String) := [
+  (1, s!"fn main 0 {holedIn 1} L bc k 0 0 L ou f hx bc L by g bx 0 R _"),
+  (1, s!"fn main 0 {holedIn 1} {value 1} L ou f hx bv L by g bx 0 R _"),
+  (1, s!"fn main 0 {chain} L bc k 0 0 L ow f hy bc L bz g bx 0 L bd g by 0 R _"),
+  (2, s!"{ends} fn main 0 {holedIn 0} L oz c ends 2 bx hx R _"),
+  (1, s!"fn main 0 {moves} L bc k 0 0 L ow f hy bc L bz k 1 2 bx by L bd k 1 2 by by R _"),
+  (2, fills "L bd k 0 0 L ow f hx bd"),
+  (2, loop "bx R ox R or"),
+  (2, loop "bv L oq p 0 0 R ox R or"),
+  (2, s!"fn g 1 bx 0 L by k 0 1 bx R by fn main 0 {value 0} L bx c g 1 bv X bx R _"),
+  (2, s!"{make} fn main 0 L bx c make 0 X bx R _"),
+  (2, s!"{make} fn main 0 L bx d 1 make 0 R _"),
+  (2, s!"{make} fn main 0 L bx d 1 make 0 L by k 1 1 bx L bz c make 0 X bz R _"),
+  (2, twice "X bv" "c"),
+  (2, twice "" "d 1"),
+  (2, s!"fd f 0 {value 2} L bx k 2 1 bv R bx fn main 0 L bx d 1 f 0 L by c f 0 X by R _"),
+  (3, s!"{make} fd f 0 L bv d 2 make 0 L bx k 2 1 bv R bx fn main 0 L bx d 1 f 0 L by c f 0 X by R _"),
+  (3, s!"{either} fn main 0 L bx d 1 f 0 X bx R _"),
+  (4, s!"{either} fd g 0 L ba d 2 f 0 R ba fn main 0 L bx d 1 g 0 X bx R _"),
+  (3, s!"{make} fd f 1 bx 0 R bx fn main 0 L bv d 1 make 0 L by d 1 f 1 bv L bz c make 0 L bw c f 1 bz X bw R _"),
+  (2, s!"fn f 2 bc 0 bx 0 X bc L by k 0 1 bx R by fn main 0 {value 0} L bc l 1 f 0 0 L by v 2 bc bv R by"),
+  (1, s!"fn main 0 {value 0} L by r fx_push 0 0 0 1 bv R by"),
+  (2, reused "fx_reuse" "d 1"),
+  (2, s!"{list} fn main 0 {holedIn 1} L by d 1 step 2 bx hx L bz g by 0 " ++
+    "L bq r fx_hole 0 0 0 0 L bp k 0 1 bq L hp h bp 0 L bo c step 2 bp hp X bo R _"),
+  (2, s!"{filler} fn main 0 {holedIn 0} L bz c g 2 bx hx {test} X bx R _ L by g bx 0 X bx R _ R _"),
+  (2, s!"{filler} fn main 0 {holedIn 1} L bz t g 2 bx hx {caught} R _ {again} R _ L by g bx 0 R _ R _ R _"),
+  (1, s!"fn main 0 {holedIn 1} {outer} L oa p 1 0 {test} R _ L o1 f hx by L o2 f hy _ R _ {caught} R _ " ++
+    s!"{again} R _ L bz g bx 0 L bd g bz 0 R _ R _ R _"),
+  (1, s!"fn main 0 {value 0} {holedIn 0} L oi i _ L o1 f hx bv R _ L o2 f hx bv R _ L bq g bv 0 X bx R _"),
+  (1, s!"fn main 0 {value 0} L bx k 0 1 _ L hx h bx 0 L ou f hx bv L bz g bx 0 X bx R _"),
+  (2, s!"fd f 0 L or i _ R _ L ox d 2 f 0 R ox R or fn main 0 L ox c f 0 L oy d 1 f 0 R _"),
+  (3, s!"{mayFail} fd f 0 L bx c mk 0 {test} R bx X bx {value 2} R bv R br " ++
+    s!"fn main 0 L bx d 1 f 0 {test} R _ L by c f 0 {again} R _ X by R _ R _ R _")]
+#guard right.all fun (n, p) => both n p = some ([], none)
 
 end Fixed.Counting.Examples

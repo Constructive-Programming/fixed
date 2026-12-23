@@ -10,7 +10,8 @@ import fixed.{CompilationUnit, Compiler}
   * programs under the given paths, in the build modes that place counts differently, to the file named first.
   *
   * The format is a list of words, each construct a letter and its parts, a list its length first. A variable is its class
-  * (`b` a reference, `s` a slot, `h` a hole's address, `o` none of these) and its name.
+  * (`b` a reference, `s` a slot, `h` a hole's address, `o` none of these) and its name. A place is 0, the heap, 1, the
+  * function's own frame, or 2, its destination; a `#frame` clone builds in one, its caller's frame at every call.
   */
 object CountedCore:
   import Atom.Var
@@ -82,30 +83,34 @@ object CountedCore:
     def fn(f: Fn): String =
       val lent = built.lent(f.name)
       val ps = f.params.zipWithIndex.map((p, i) => s"${v(p)} ${bit(lent(i))}")
-      s"fn ${word(f.name)} ${list(ps)}\n${expr(f.body, built.placed.bumped.getOrElse(f.name, Set.empty))}"
+      val (kind, place) = if cloned(f.name) then ("fd", "2") else ("fn", "1")
+      val bumped = built.placed.bumped.getOrElse(f.name, Set.empty)
+      s"$kind ${word(f.name)} ${list(ps)}\n${expr(f.body, x => if bumped(x) then place else "0")}"
 
-    private def expr(e: Expr, bumped: Set[String]): String =
+    private def cloned(f: String): Boolean = f.endsWith(Frames.suffix)
+
+    private def expr(e: Expr, place: String => String): String =
       e match
         case Expr.Ret(a)         => s"R ${atom(a)}"
-        case Expr.Dup(x, b)      => s"D ${v(x)} ${expr(b, bumped)}"
-        case Expr.Drop(x, b)     => s"X ${v(x)} ${expr(b, bumped)}"
-        case Expr.Let(x, rhs, b) => s"L ${v(x)} ${right(x, rhs, bumped)}\n${expr(b, bumped)}"
+        case Expr.Dup(x, b)      => s"D ${v(x)} ${expr(b, place)}"
+        case Expr.Drop(x, b)     => s"X ${v(x)} ${expr(b, place)}"
+        case Expr.Let(x, rhs, b) => s"L ${v(x)} ${right(x, rhs, place)}\n${expr(b, place)}"
 
-    private def right(x: Var, rhs: Rhs, bumped: Set[String]): String =
+    private def right(x: Var, rhs: Rhs, place: String => String): String =
       rhs match
         case Rhs.Move(a)            => s"m ${atom(a)}"
         case Rhs.Prim(op, as)       => s"p ${bit(arithmetic && Aborts.checks(op))} ${atoms(as)}"
-        case Rhs.Call(f, as, false) => s"c ${word(f)} ${atoms(as)}"
+        case Rhs.Call(f, as, false) => s"${if cloned(f) then "d 1" else "c"} ${word(f)} ${atoms(as)}"
         case Rhs.Catch(f, as)       => s"t ${word(f)} ${atoms(as)}"
         case Rhs.Call(f, as, true)  =>
           s"r ${word(f)} ${bit(Aborts.records(f))} ${bit(RuntimeCalls.borrows(f))} ${mask(as)} ${atoms(as)}"
-        case Rhs.If(c, t, e)                     => s"i ${atom(c)}\n${expr(t, bumped)}\n${expr(e, bumped)}"
+        case Rhs.If(c, t, e)                     => s"i ${atom(c)}\n${expr(t, place)}\n${expr(e, place)}"
         case Rhs.Con(_, as) if x.ctype.immediate => s"p 0 ${atoms(as)}"
-        case Rhs.Con(_, as)                      => s"k ${bit(bumped(x.name))} ${atoms(as)}"
+        case Rhs.Con(_, as)                      => s"k ${place(x.name)} ${atoms(as)}"
         case Rhs.Field(o, slot)                  => s"g ${atom(o)} $slot"
-        case Rhs.Switch(s, cases)                => s"s ${atom(s)} ${list(cases.map((_, c) => "\n" + expr(c, bumped)))}"
+        case Rhs.Switch(s, cases)                => s"s ${atom(s)} ${list(cases.map((_, c) => "\n" + expr(c, place)))}"
         case Rhs.Closure(c, as, only)            =>
-          s"l ${list(List(c, only).filter(_.nonEmpty).map(word))} ${bit(bumped(x.name))} ${atoms(as)}"
+          s"l ${list(List(c, only).filter(_.nonEmpty).map(word))} ${place(x.name)} ${atoms(as)}"
         case Rhs.CallClosure(c, as, _)  => s"v ${atoms(c :: as)}"
         case Rhs.CallTable(_, _, as, _) => s"v ${atoms(as)}"
         case Rhs.Reuse(c, _, as, _)     => s"u ${atom(c)} ${atoms(as)}"

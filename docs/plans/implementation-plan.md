@@ -1214,6 +1214,14 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   accepted none that a run stops. Of 34 ways to weaken the checker, a rule or an assumption each,
   the test notices 32, two of them only in 25,000 programs. The other two are about code between a
   call and the test for its abort; each has an example that fails without its rule.
+- **Frames with holes, and destinations, in that checker (2026-12-22)**: it accepts a frame cell
+  with a hole and follows a hidden destination, before the compiler builds either;
+  `formal/README.md`, "Frames and destinations", has the rules, `docs/plans/result-areas.md`,
+  "Results", the counts. This work found faults that were in the checker before it, each but the
+  last now with an example: branches that leave the same hole open in different cells; a cell with a
+  hole put into one made in a branch; a value borrowed from what only one branch keeps alive; a cell
+  read after a call that may have aborted before it filled the hole, without a test; a field read
+  before it was made a hole; and a result given before the assumptions had settled.
 - **Next candidate, not decided.** Prove that checker: code it accepts makes only calls the model
   calls legal (`formal/README.md`, next obligation 4).
 
