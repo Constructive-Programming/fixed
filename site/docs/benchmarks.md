@@ -11,7 +11,7 @@ Three suites, all reproducible from the repository:
    in C. The report of each run gives, per program, wall time, peak
    RSS, instructions, cycles, and the runtime's allocation, reuse,
    `dup` and `drop` counters. This page summarises the latest one.
-2. **[Imaging kernels](#imaging-kernels)**: five programs over numeric
+2. **[Imaging kernels](#imaging-kernels)**: six programs over numeric
    arrays under `bench/imaging`, measured the same way.
 3. **[Front-end suite](#front-end-suite)**: JMH over the compiler's
    own scanner, parser, namer and typer, one op = one pass over the
@@ -141,7 +141,7 @@ were and how they were corrected.
 
 ## Imaging kernels
 
-Five programs over the packed array of numbers, each with a C version
+Six programs over the packed array of numbers, each with a C version
 (`bench/imaging/c`), built and measured as the runtime programs are:
 
 - `phantom_fbp`: the Shepp-Logan phantom at 256 × 256, its Radon
@@ -156,6 +156,11 @@ Five programs over the packed array of numbers, each with a C version
   [LoDoPaB-CT](https://doi.org/10.5281/zenodo.3384092) (CC-BY-4.0),
   1000 angles × 513 detectors, back to its 362 × 362 image, and the
   signal-to-noise ratio against the ground truth.
+- `components`: the connected components of a 2048 × 2048 mask, by a
+  union-find over one array that the loop reads and writes. It is not in
+  the table below yet: about 1.6 times the cycles of C (2026-12-23),
+  since its reads are tested and each write tests that the array is held
+  alone.
 
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on

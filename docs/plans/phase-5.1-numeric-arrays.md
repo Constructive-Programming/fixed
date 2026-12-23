@@ -291,6 +291,7 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 | `filter_chain` | size `n` (1024) | synthetic gradient image; Gaussian 5×5, Sobel magnitude, histogram equalisation | checksum equal to the C twin's within 1e-9 relative |
 | `filter_grid` | size `n` (1024) | `filter_chain` written over the prelude's `Grid` (added after S10): what `Grid` costs over a flat array | checksum as `filter_chain`'s; its C twin is `filter_chain.c` |
 | `beer_lambert` | `n` `u16` counts, raw on stdin (4,194,304, written by the seeded `c/beer_lambert.gen.c`) | `-log(I / I0)` per pixel, through `readAll` and `u16Le` | sum equal to the C twin's within 1e-9 relative |
+| `components` | size `n` (2048) | a synthetic mask; 4-connected components by union-find in one array of parents; their areas (added after S12) | the sum of the squared areas equal to the C twin's |
 | `lodopab_fbp` | one measured sinogram and its ground truth, raw `f32` on stdin (below) | the reconstruction half of `phantom_fbp` at 1000 angles × 513 detectors, to 362 × 362 | PSNR equal to the C twin's within 1e-9 relative |
 
 **Real data** (built, 2026-12-22). `lodopab_fbp` reconstructs one measured slice of LoDoPaB-CT (Zenodo DOI 10.5281/zenodo.3384092, CC-BY-4.0): 1000 angles × 513 detectors to 362 × 362 pixels, by the filter and interpolation of `phantom_fbp`, and prints the PSNR against the slice's ground truth.
@@ -302,6 +303,20 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 - **Without the data**, `ImagingSuite` runs the program on the exact sinogram of a disc in the same shape: above 25 dB, equal to C, no array copied.
 
 The walnut cone-beam data, 2DeteCT and TomoBank wait for 3D work.
+
+**What `components` costs** (2026-12-23, `n` = 2048, on a loaded machine; the least of 8 runs, million user cycles, the changes made by hand in the emitted code). C takes 99 to 103.
+
+| Variant | Cycles (M) | Instructions (M) |
+|---|---:|---:|
+| As built | 165 | 609 |
+| No range test and no abort test in the three loops that hold the array | 143 | 505 |
+| No test that the array is held alone before a write | 145 | 444 |
+| Neither | 117 | 354 |
+| Neither, and `joined` inlined | 112 | 354 |
+
+The two causes: the prover knows nothing of an array that is a fold's accumulator, though `set` keeps its size; and every `set` asks whether the array is held alone, though a loop that owns it once owns it throughout. Neither is built.
+
+What the program could not say: `root` needs `Diverge`, since a recursion on an integer that a guard proves smaller is `T027` (`spec/type_system.md` OQ-T4); a mask is an array of `u8`, since `Array of bool` is `B005`; and an array of zeros that starts a fold needs a function with a result type, since its literal is `i64` before the fold's step is read (`T010`).
 
 ## 7. Decisions for the owner
 

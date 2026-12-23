@@ -45,6 +45,9 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
     val text = ir("filter_grid", Files.readString(Path.of("bench/imaging/filter_grid.fixed")), Mode.Default)
     assertEquals("@\"fx_u_(near[^\"]*)".r.findAllMatchIn(text).map(_.group(1)).toSet, Set("near!0,1"))
 
+  test("components: union-find writes and reads one array in the same loop"):
+    results("components", "64\n".getBytes)
+
   test("phantom_fbp: the reconstruction is near the phantom"):
     val errors = results("phantom_fbp", "64\n".getBytes, shared = 1)
     assert(errors.forall(_ < 0.1), errors)
