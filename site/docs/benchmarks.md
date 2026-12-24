@@ -157,9 +157,9 @@ Eight programs over the packed array of numbers, each with a C version
   1000 angles × 513 detectors, back to its 362 × 362 image, and the
   signal-to-noise ratio against the ground truth.
 - `components`: the connected components of a 2048 × 2048 mask, by a
-  union-find over one array that the loop reads and writes. Its reads are
-  tested, and each write tests that the array is held alone: hence the
-  most cycles over C in the table below.
+  union-find over one array that the loop reads and writes. Each write
+  tests that the array is held alone: hence the most cycles over C in the
+  table below.
 - `phantom_cone`: a three-dimensional Shepp-Logan phantom of 64³, its
   cone-beam projections from 64 places on a circle, and their
   reconstruction by the method of Feldkamp, Davis and Kress (FDK).
@@ -170,23 +170,23 @@ Eight programs over the packed array of numbers, each with a C version
 
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on
-a loaded machine (2026-12-23,
-[`docs/baselines/imaging-2026-12-23.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-23.md)):
+a loaded machine (2026-12-24,
+[`docs/baselines/imaging-2026-12-24.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-24.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `beer_lambert` | 1.00 | 0.99 | 1.01 |
-| `components` | 1.56 | 1.96 | 1.03 |
-| `filter_chain` | 0.98 | 1.07 | 1.00 |
-| `filter_grid` | 1.02 | 1.10 | 0.99 |
-| `lodopab_fbp` | 1.02 | 1.12 | 0.90 |
-| `phantom_cone` | 1.03 | 1.85 | 1.02 |
-| `phantom_fbp` | 0.98 | 1.03 | 0.91 |
-| `walnut_fdk` | 1.00 | 1.12 | 0.96 |
+| `beer_lambert` | 1.01 | 0.99 | 1.00 |
+| `components` | 1.15 | 1.29 | 1.00 |
+| `filter_chain` | 0.95 | 1.02 | 1.01 |
+| `filter_grid` | 0.98 | 1.05 | 1.00 |
+| `lodopab_fbp` | 1.03 | 1.12 | 0.95 |
+| `phantom_cone` | 0.93 | 1.13 | 0.97 |
+| `phantom_fbp` | 0.98 | 1.03 | 0.92 |
+| `walnut_fdk` | 1.02 | 1.12 | 0.96 |
 
-Since then the test that an array is held alone runs without a call at
-each write. That takes `components` from 1.5 to 1.3 times the cycles of C,
-and 3% off `filter_chain` and `filter_grid`.
+The test that an array is held alone runs without a call at each write.
+That took `components` from 1.5 to 1.3 times the cycles of C, and 3% off
+`filter_chain` and `filter_grid`.
 
 The two cone-beam programs read a volume, a type each program declares
 over one flat array. Both say in the types of their functions which
@@ -195,7 +195,7 @@ positions are in range
 and their projections and reconstructions run without a check. Before it
 did, `walnut_fdk` took 1.46 times the cycles of C and 2.32 times the
 instructions. `phantom_cone` lost 26% of its instructions and 5% of its
-cycles by it, since the table above was measured.
+cycles by it.
 
 The compiler removes the bounds test of an array read where it proves
 the index in range, also from what a caller knows. Before it did
