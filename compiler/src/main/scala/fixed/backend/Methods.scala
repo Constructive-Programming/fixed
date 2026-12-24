@@ -447,7 +447,11 @@ private[backend] trait Methods:
       case (true, "readAll", Nil) =>
         bind(Rhs.Call("fx_read_all", Nil, runtime = true), s, sc)(k)
       case (false, "fromUtf8", List(arg)) if owner.exists(symbols.prelude.get("String").contains) =>
-        expr(arg, sc)(a => bind(Rhs.Call("fx_str_from_utf8", List(decodeId, a), runtime = true), s, sc)(k))
+        expr(arg, sc)(a =>
+          inBuffer(a, typeOf(arg, sc), s.span)(b =>
+            bind(Rhs.Call("fx_str_from_utf8", List(decodeId, b), runtime = true), s, sc)(k)
+          )
+        )
       case (false, "empty", Nil)
           if isBytesType(result) && sequencingMember("empty") =>
         bind(Rhs.Call("fx_bytes_empty", Nil, runtime = true), s, sc)(k)

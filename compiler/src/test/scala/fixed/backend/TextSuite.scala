@@ -258,6 +258,29 @@ class TextSuite extends munit.FunSuite with EmitHarness:
     val counts = check("bytes_sequencing", src, "AB\n!\nAB\nAB\nAB\n0\n")
     assert(counts(Mode.Default)("allocs") > 0)
 
+  test("Rule S3.7.a: String.fromUtf8 reads a program's own bytes by their own members, also behind a bound"):
+    val src = header +
+      "data Mine:\n    More(first: u8, rest: Mine)\n    Done\n" +
+      "Mine satisfies Sequencing of u8:\n    More as cons\n    Done as empty\n" +
+      "    fn length = match self:\n        Mine.Done => 0\n        Mine.More(_, t) => 1 + t.length()\n" +
+      "    fn head = match self:\n        Mine.Done => Optional.none\n        Mine.More(h, _) => Optional.some(h)\n" +
+      "    fn tail = match self:\n        Mine.Done => Mine.Done\n        Mine.More(_, t) => t\n" +
+      "Mine satisfies RandomAccess of (u8, u64):\n" +
+      "    fn get(key: u64) = match self:\n        Mine.Done => Optional.none\n" +
+      "        Mine.More(h, t) => if key == 0: Optional.some(h) else: t.get(key - 1)\n" +
+      "    fn size -> u64 = arithmeticOrNone(() -> self.length()).fold((n) -> n, () -> 0)\n" +
+      "Mine satisfies Eq\nMine satisfies Ord\n" +
+      "Mine satisfies LittleEndian:\n    fn u16Le(at: u64) -> u16 with OutOfBounds = 0\n" +
+      "    fn f32Le(at: u64) -> f32 with OutOfBounds = 0.0\n" +
+      "fn text(b: B is Bytes) -> String with Decode = String.fromUtf8(b)\n" +
+      "fn main() -> () with Console + Decode =\n" +
+      "    let own = Mine.More(195, Mine.More(169, Mine.Done))\n" +
+      "    Console.printLine(String.fromUtf8(own))\n" +
+      "    Console.printLine(text(own))\n" +
+      "    Console.printLine(String.fromUtf8(Mine.Done).concat(\"|\"))\n" +
+      "    Console.printLine(decodeOrNone(() -> text(Mine.More(255, Mine.Done))).fold((s) -> s, () -> \"none\"))\n"
+    check("bytes_own_type", src, "é\né\n|\nnone\n")
+
   test("Rule S3.7.a: Bytes head/tail/empty/length, bytewise Eq/Ord and generic tables keep unsigned order and memory"):
     val src = header +
       "data MySeq:\n    More(head: u8, tail: MySeq)\n    Empty\n" +

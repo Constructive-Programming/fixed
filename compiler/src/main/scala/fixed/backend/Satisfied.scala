@@ -531,22 +531,18 @@ private[backend] trait Satisfied extends Generated:
         report(s"`${symbols.render(ot)}` is not a data type")
         onNone
 
-  /** `Bytes.cons(h, tail)` where the tail's typer type is `tailType`: a `Bytes` tail goes to the
-    * runtime directly; any other `Sequencing of u8` is first converted to a flat buffer through its
-    * own table, so a list or custom sequence is never read as one.
-    */
+  /** `Bytes.cons(h, tail)` where the tail's typer type is `tailType`. */
   private[backend] def bytesCons(h: Atom, tail: Atom, tailType: Type, span: Span)(k: Atom => Expr): Expr =
-    val call = (b: Atom) =>
+    inBuffer(tail, tailType, span) { b =>
       val r = typed(fresh("bytes", CType.Boxed), bytesType, span)
       Expr.Let(r, Rhs.Call("fx_bytes_cons", List(h, b), runtime = true), k(r))
-    if isBytesType(tailType) then call(tail)
-    else
-      sequencingAccess(bytesType, span) match
-        case Some(target) =>
-          sequenceConvert(tailType, tail, bytesType, target, span)(b => call(b))
-        case None =>
-          report(s"no `Sequencing` table for `${symbols.render(bytesType)}`")
-          k(tail)
+    }
+
+  /** `v`, of typer type `t`, as the flat buffer the runtime reads: a buffer is itself, and any other
+    * `Sequencing of u8` is converted through its own table, so a list or custom sequence is never read as one.
+    */
+  private[backend] def inBuffer(v: Atom, t: Type, span: Span)(k: Atom => Expr): Expr =
+    if isBytesType(t) then k(v) else sequenceConvertTo(t, v, bytesType, span)(k)
 
   /** [[sequenceConvert]] to the `Sequencing` table of a known concrete `targetType`. */
   private[backend] def sequenceConvertTo(
