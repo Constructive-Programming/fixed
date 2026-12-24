@@ -189,13 +189,13 @@ each write. That takes `components` from 1.5 to 1.3 times the cycles of C,
 and 3% off `filter_chain` and `filter_grid`.
 
 The two cone-beam programs read a volume, a type each program declares
-over one flat array. In `phantom_cone` most reads keep a bounds test and
-four overflow checks, since nothing in the program says that a position
-is in range.
-`walnut_fdk` says it in the types of its functions
+over one flat array. Both say in the types of their functions which
+positions are in range
 ([Facts in a signature](cookbook/properties.md#facts-in-a-signature)),
-and its reconstruction runs without a check. Before it did, it took 1.46
-times the cycles of C and 2.32 times the instructions.
+and their projections and reconstructions run without a check. Before it
+did, `walnut_fdk` took 1.46 times the cycles of C and 2.32 times the
+instructions. `phantom_cone` lost 26% of its instructions and 5% of its
+cycles by it, since the table above was measured.
 
 The compiler removes the bounds test of an array read where it proves
 the index in range, also from what a caller knows. Before it did

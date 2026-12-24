@@ -10,21 +10,73 @@
 // Size: side n; input: n (64)
 use std.io.Console
 
-type Line = RandomAccess of (f64, u64) + Updating of (f64, u64)
+// Row `z` of `d` rows of `h` cells, and cell `y` of it, lie within the `d * h` cells.
+prop rowFits: forall (y: N is Integral, h: N, z: N, d: N) -> y < h && z < d && 0 <= h implies z * h + y < d * h
+
+// The quotient and the remainder of `a * w` by `w`, and of a number below `n * w`.
+prop exact: forall (a: N is Integral, q: N, r: N, w: N) ->
+    a * w == q * w + r && 0 <= r && r < w implies q == a && r == 0
+prop within: forall (q: N is Integral, w: N, r: N, n: N) -> q * w + r < n * w && 0 <= r && 0 <= w implies q < n
+
+fn below(n: N is Ord) -> cap of N =
+    prop under: Self < n
 
 // Values by column, row and plane, plane after plane in one packed array: the phantom and the reconstruction by x, y
 // and z, and the projections by detector column, detector row and place of the source.
 data Volume:
-    Volume(width: u64, height: u64, depth: u64, cells: Line)
+    Volume(width: u64, height: u64, depth: u64, cells: Array of f64)
 
-fn volume(width: u64, height: u64, depth: u64, f: (u64, u64, u64) -> f64) -> Volume with Overflow =
+    prop full: forall (v: Self) ->
+        if v.width == 0 || v.height == 0: v.cells.size() == 0
+        else:
+            v.cells.size() % v.width == 0 && v.cells.size() / v.width % v.height == 0 &&
+                v.cells.size() / v.width / v.height == v.depth
+
+fn sized(w: u64, h: u64, d: u64) -> cap of Volume =
+    prop sides: Self.width == w && Self.height == h && Self.depth == d
+
+// Every volume here has three equal sides.
+fn cube() -> cap of Volume =
+    prop sides: Self.height == Self.width && Self.depth == Self.width
+
+fn like(v: Volume) -> cap of Volume =
+    prop sides: Self.width == v.width && Self.height == v.height && Self.depth == v.depth
+
+fn column(v: Volume) -> cap of u64 =
+    prop inside: Self < v.width
+
+fn row(v: Volume) -> cap of u64 =
+    prop inside: Self < v.height
+
+fn plane(v: Volume) -> cap of u64 =
+    prop inside: Self < v.depth
+
+// A column, or a row, with another after it.
+fn beforeColumn(v: Volume) -> cap of u64 =
+    prop inside: Self < v.width && 1 < v.width - Self
+
+fn beforeRow(v: Volume) -> cap of u64 =
+    prop inside: Self < v.height && 1 < v.height - Self
+
+// The cosine and the sine of the angle at each place of the source.
+data Orbit:
+    Orbit(cos: Array of f64, sin: Array of f64)
+
+// A place for each plane of `v`.
+fn around(v: Volume) -> cap of Orbit =
+    prop long: Self.cos.size() == v.depth && Self.sin.size() == v.depth
+
+fn volume(
+    width: u64, height: u64, depth: u64,
+    f: (u64 is below(width), u64 is below(height), u64 is below(depth)) -> f64
+) -> Volume is sized(width, height, depth) with Overflow =
     if width == 0 || height == 0: Volume.Volume(width, height, depth, Updating.tabulate(0, (_i) -> 0.0))
     else:
         Volume.Volume(width, height, depth, Updating.tabulate(width * height * depth, (i) ->
             f(i % width, i / width % height, i / width / height)
         ))
 
-fn voxel(v: Volume, x: u64, y: u64, z: u64) -> f64 with Overflow + OutOfBounds =
+fn voxel(v: Volume, x: u64 is column(v), y: u64 is row(v), z: u64 is plane(v)) -> f64 with OutOfBounds =
     v.cells.at((z * v.height + y) * v.width + x)
 
 // The size: the first line of standard input (0 if it is not a number).
@@ -72,7 +124,7 @@ fn valueAt(e: Ellipsoid, px: f64, py: f64, pz: f64) -> f64 =
 // The centre of cell `i` of `n` across [-1, 1].
 fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
 
-fn phantom(n: u64) -> Volume with Overflow =
+fn phantom(n: u64) -> Volume is sized(n, n, n) with Overflow =
     let es = sheppLogan()
     volume(n, n, n, (x, y, z) ->
         let (px, py) = (centre(x, n), centre(y, n))
@@ -87,15 +139,16 @@ fn radius() -> f64 = 4.0
 // The source stands at angle 2πk / n.
 fn angle(k: u64, n: u64) -> f64 = 2.0 * f64.pi * k.toF64() / n.toF64()
 
-fn cosines(n: u64) -> Line = Updating.tabulate(n, (k) -> angle(k, n).cos())
-
-fn sines(n: u64) -> Line = Updating.tabulate(n, (k) -> angle(k, n).sin())
+fn orbit(v: Volume) -> Orbit is around(v) =
+    let n = v.depth
+    Orbit.Orbit(Updating.tabulate(n, (k) -> angle(k, n).cos()), Updating.tabulate(n, (k) -> angle(k, n).sin()))
 
 // Between `a` and `b`, at `f` of the way.
 fn between(a: f64, b: f64, f: f64) -> f64 = a * (1.0 - f) + b * f
 
 // The four neighbours of column `x + fx` and row `y + fy` in plane `z`, weighted.
-fn bilinear(v: Volume, x: u64, y: u64, z: u64, fx: f64, fy: f64) -> f64 with Overflow + OutOfBounds =
+fn bilinear(v: Volume, x: u64 is beforeColumn(v), y: u64 is beforeRow(v), z: u64 is plane(v), fx: f64, fy: f64)
+    -> f64 with OutOfBounds =
     between(
         between(voxel(v, x, y, z), voxel(v, x + 1, y, z), fx),
         between(voxel(v, x, y + 1, z), voxel(v, x + 1, y + 1, z), fx),
@@ -116,12 +169,13 @@ fn trilinear(img: Volume, u: f64, v: f64, w: f64) -> f64 with Overflow + OutOfBo
 
 // Plane k, row j, column i: the integral along the ray from the source at angle k to that cell of the detector. The
 // ray is cut at n equal depths, `depth` being the distance towards the source.
-fn projected(img: Volume, cs: Line, sn: Line) -> Volume with Overflow + OutOfBounds =
+fn projected(img: Volume is cube(), o: Orbit is around(img))
+    -> Volume is like(img) with Overflow + OutOfBounds =
     let n = img.width
     let half = n.toF64() / 2.0
     volume(n, n, n, (i, j, k) ->
         let (a, b) = (centre(i, n), centre(j, n))
-        let (c, s) = (cs.at(k), sn.at(k))
+        let (c, s) = (o.cos.at(k), o.sin.at(k))
         let sum = upto(n).fold(0.0, (acc, m) ->
             let depth = centre(m, n)
             let shrink = 1.0 - depth / radius()
@@ -135,7 +189,7 @@ fn projected(img: Volume, cs: Line, sn: Line) -> Volume with Overflow + OutOfBou
     )
 
 // Each projection times the cosine of the angle between its ray and the central one.
-fn weighted(p: Volume) -> Volume with Overflow + OutOfBounds =
+fn weighted(p: Volume is cube()) -> Volume is like(p) with Overflow + OutOfBounds =
     let n = p.width
     volume(n, n, n, (i, j, k) ->
         let (a, b) = (centre(i, n), centre(j, n))
@@ -143,7 +197,7 @@ fn weighted(p: Volume) -> Volume with Overflow + OutOfBounds =
     )
 
 // The Ram-Lak filter in space, for detectors `step` apart, at distance k: 1/4 at 0, 0 at the even ones.
-fn ramLak(n: u64) -> Line =
+fn ramLak(n: u64) -> Array of f64 =
     let step = 2.0 / n.toF64()
     Updating.tabulate(n, (k) ->
         if k == 0: 0.25 / step
@@ -151,14 +205,15 @@ fn ramLak(n: u64) -> Line =
         else: -1.0 / (k.toF64() * k.toF64() * f64.pi * f64.pi * step)
     )
 
-fn filtered(p: Volume) -> Volume with Overflow + OutOfBounds =
+fn filtered(p: Volume is cube()) -> Volume is like(p) with Overflow + OutOfBounds =
     let n = p.width
     let h = ramLak(n)
     volume(n, n, n, (i, j, k) ->
         upto(n).fold(0.0, (acc, m) -> acc + voxel(p, m, j, k) * h.at(if m < i: i - m else: m - i))
     )
 
-fn backProjected(q: Volume, cs: Line, sn: Line) -> Volume with Overflow + OutOfBounds =
+fn backProjected(q: Volume is cube(), o: Orbit is around(q))
+    -> Volume is like(q) with Overflow + OutOfBounds =
     let n = q.width
     let half = n.toF64() / 2.0
     let last = (n - 1).toF64()
@@ -166,7 +221,7 @@ fn backProjected(q: Volume, cs: Line, sn: Line) -> Volume with Overflow + OutOfB
         let (px, py) = (centre(x, n), centre(y, n))
         let pz = centre(z, n)
         let sum = upto(n).fold(0.0, (acc, k) ->
-            let (c, s) = (cs.at(k), sn.at(k))
+            let (c, s) = (o.cos.at(k), o.sin.at(k))
             let grow = radius() / (radius() - px * c - py * s)
             let u = ((py * c - px * s) * grow + 1.0) * half - 0.5
             let v = (pz * grow + 1.0) * half - 0.5
@@ -193,7 +248,7 @@ fn grey(v: f64) -> u8 with Overflow =
     else: (v * 255.0).truncateToU8()
 
 // The slice in the middle of the volume, as an image.
-fn writePgm(img: Volume) -> () with Console + Overflow + OutOfBounds =
+fn writePgm(img: Volume is cube()) -> () with Console + Overflow + OutOfBounds =
     Console.printLine("P5")
     Console.printLine(img.width.show().concat(" ").concat(img.height.show()))
     Console.printLine("255")
@@ -204,7 +259,7 @@ fn writePgm(img: Volume) -> () with Console + Overflow + OutOfBounds =
 fn main() -> () with Console + Decode + Overflow + OutOfBounds =
     let n = readSize()
     let img = phantom(n)
-    let (cs, sn) = (cosines(n), sines(n))
-    let back = backProjected(filtered(weighted(projected(img, cs, sn))), cs, sn)
+    let o = orbit(img)
+    let back = backProjected(filtered(weighted(projected(img, o))), o)
     if Console.readLine() == "pgm": writePgm(back)
     else: Console.printLine(rmse(back.cells, img.cells).show())
