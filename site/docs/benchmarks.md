@@ -180,16 +180,16 @@ a loaded machine (2026-12-24,
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `beer_lambert` | 1.01 | 0.99 | 0.99 |
-| `components` | 1.14 | 1.29 | 1.00 |
-| `filter_chain` | 0.95 | 1.02 | 0.97 |
-| `filter_grid` | 0.97 | 1.05 | 0.98 |
-| `lodopab_fbp` | 1.02 | 1.12 | 0.98 |
-| `median_filter` | 1.04 | 1.22 | 1.00 |
-| `phantom_cone` | 0.92 | 1.13 | 1.04 |
-| `phantom_fbp` | 0.98 | 1.03 | 1.03 |
-| `sirt` | 0.96 | 1.01 | 1.11 |
-| `walnut_fdk` | 1.05 | 1.12 | 0.96 |
+| `beer_lambert` | 1.01 | 0.99 | 1.00 |
+| `components` | 1.07 | 1.29 | 1.02 |
+| `filter_chain` | 0.94 | 1.02 | 0.99 |
+| `filter_grid` | 0.97 | 1.05 | 1.01 |
+| `lodopab_fbp` | 1.02 | 1.12 | 1.00 |
+| `median_filter` | 1.04 | 1.22 | 1.08 |
+| `phantom_cone` | 1.02 | 1.21 | 1.03 |
+| `phantom_fbp` | 0.98 | 1.03 | 1.00 |
+| `sirt` | 0.95 | 1.01 | 1.00 |
+| `walnut_fdk` | 1.03 | 1.12 | 0.97 |
 
 The test that an array is held alone runs without a call at each write.
 That took `components` from 1.5 to 1.3 times the cycles of C, and 3% off
@@ -202,7 +202,8 @@ positions are in range
 and their projections and reconstructions run without a check. Before it
 did, `walnut_fdk` took 1.46 times the cycles of C and 2.32 times the
 instructions. `phantom_cone` lost 26% of its instructions and 5% of its
-cycles by it.
+cycles by it. Tables for what its loops computed again at each step, in
+both versions, took a third more off its cycles.
 
 The compiler removes the bounds test of an array read where it proves
 the index in range, also from what a caller knows. Before it did

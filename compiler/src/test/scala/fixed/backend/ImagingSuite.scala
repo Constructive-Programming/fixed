@@ -62,9 +62,9 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
     val errors = results("phantom_fbp", "64\n".getBytes, shared = 1)
     assert(errors.forall(_ < 0.1), errors)
 
-  /** The one failed reuse test is of a `Volume` cell; the program calls no `set`, the one member that copies an array. */
+  /** The two failed reuse tests are of `Volume` cells; the program calls no `set`, the one member that copies an array. */
   test("phantom_cone: the reconstruction of the volume is near the phantom"):
-    val errors = results("phantom_cone", "24\n".getBytes, shared = 1)
+    val errors = results("phantom_cone", "24\n".getBytes, shared = 2)
     assert(errors.forall(_ < 0.12), errors)
 
   /** Air outside the head is black, the skull bright. */

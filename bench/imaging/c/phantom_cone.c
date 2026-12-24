@@ -59,11 +59,13 @@ static void run(void) {
     for (uint64_t k = 0; k < n; k++) cs[k] = cos(2.0 * pi * (double)k / (double)n);
     for (uint64_t k = 0; k < n; k++) sn[k] = sin(2.0 * pi * (double)k / (double)n);
 
+    double *depths = image(n);
+    for (uint64_t m = 0; m < n; m++) depths[m] = centre(m, n);
     double *p = image(size);
     for (uint64_t i = 0; i < size; i++) {
         double a = centre(i % n, n), b = centre(i / n % n, n), c = cs[i / n / n], s = sn[i / n / n], acc = 0;
         for (uint64_t m = 0; m < n; m++) {
-            double depth = centre(m, n), shrink = 1.0 - depth / radius, t = a * shrink;
+            double depth = depths[m], shrink = 1.0 - depth / radius, t = a * shrink;
             acc += trilinear(img, n, (depth * c - t * s + 1.0) * half - 0.5, (depth * s + t * c + 1.0) * half - 0.5,
                              (b * shrink + 1.0) * half - 0.5);
         }
@@ -89,15 +91,21 @@ static void run(void) {
     free(pw);
     free(h);
 
+    double *grows = image(size), *columns = image(size);
+    for (uint64_t i = 0; i < size; i++) {
+        double px = centre(i / n % n, n), py = centre(i / n / n, n), c = cs[i % n], s = sn[i % n];
+        grows[i] = radius / (radius - px * c - py * s);
+        columns[i] = ((py * c - px * s) * grows[i] + 1.0) * half - 0.5;
+    }
     double *back = image(size);
     for (uint64_t i = 0; i < size; i++) {
-        double px = centre(i % n, n), py = centre(i / n % n, n), pz = centre(i / n / n, n), acc = 0;
+        const double *grow = grows + i % (n * n) * n, *column = columns + i % (n * n) * n;
+        double pz = centre(i / n / n, n), acc = 0;
         for (uint64_t k = 0; k < n; k++) {
-            double c = cs[k], s = sn[k], grow = radius / (radius - px * c - py * s);
-            double u = ((py * c - px * s) * grow + 1.0) * half - 0.5, v = (pz * grow + 1.0) * half - 0.5;
+            double u = column[k], v = (pz * grow[k] + 1.0) * half - 0.5;
             if (inside(u, last) && inside(v, last)) {
                 uint64_t x = (uint64_t)u, y = (uint64_t)v;
-                acc += grow * grow * bilinear(q, n, x, y, k, u - (double)x, v - (double)y);
+                acc += grow[k] * grow[k] * bilinear(q, n, x, y, k, u - (double)x, v - (double)y);
             }
         }
         back[i] = acc * (pi / (double)n);
@@ -113,5 +121,6 @@ static void run(void) {
         for (uint64_t i = 0; i < size; i++) sum += (back[i] - img[i]) * (back[i] - img[i]);
         printf("%.17g\n", sqrt(sum / (double)size));
     }
+    free(depths); free(grows); free(columns);
     free(img); free(cs); free(sn); free(q); free(back);
 }

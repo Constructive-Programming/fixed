@@ -330,6 +330,16 @@ The checks are the whole difference. They are those of `voxel`: `(z * height + y
 
 `phantom_cone` says the same since 2026-12-24, with the same three props and invariant: 1459 / 4609 against 1538 / 6228 before (least of 9 interleaved runs), which is the code without checks of the table above. Its loops keep no check; `rmse` keeps one bounds test for each voxel. The cosines and sines of the places are two fields of one type, `Orbit is around(v)`. As two parameters `cs: L is Line + places(q), sn: L` they compiled too, but `backProjected` kept the bounds tests of both reads.
 
+**What the loops of `phantom_cone` compute twice** (2026-12-24, `n` = 64, least of 5 interleaved runs, million user cycles). With the checks gone the profile has 64% of the cycles in the projection and 31% in the back-projection, all of it arithmetic. Two values were computed at each step though they do not change with it, in Fixed and in C: the depth of a sample along the ray, a division, and in the back-projection the growth of a ray and its detector column, a division and seven products, which do not depend on the height of the voxel. Each is now read from a table, in both versions, with the same result to the last bit:
+
+| Variant | C | Fixed |
+|---|---:|---:|
+| before | 1593 | 1482 |
+| the depths in a table | 1254 | 1205 |
+| and the growth and the column, for each place and column of voxels | 979 | 983 |
+
+The two tables of the back-projection hold `n`³ values each, 4 MB in all, so the peak memory goes from 8 to 12 MB. An interpolation written `a + (b - a) * f`, with one product and not two, gained nothing. Of the samples along the rays 82% lie inside the volume, so a clipped range of them has little to gain.
+
 **Median and SIRT** (built, 2026-12-24). Both kernels use code the others do not: a small array for each pixel that is written in place, and images that live from one round to the next. Neither needed a change of the compiler. Least user cycles and instructions, in millions, of 11 runs:
 
 | Program | C | Fixed | ×C |

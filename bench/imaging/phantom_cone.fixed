@@ -173,11 +173,13 @@ fn projected(img: Volume is cube(), o: Orbit is around(img))
     -> Volume is like(img) with Overflow + OutOfBounds =
     let n = img.width
     let half = n.toF64() / 2.0
+    // Every ray has its samples at the same depths.
+    let depths = Updating.tabulate(n, (m) -> centre(m, n)) is Array of f64
     volume(n, n, n, (i, j, k) ->
         let (a, b) = (centre(i, n), centre(j, n))
         let (c, s) = (o.cos.at(k), o.sin.at(k))
         let sum = upto(n).fold(0.0, (acc, m) ->
-            let depth = centre(m, n)
+            let depth = depths.at(m)
             let shrink = 1.0 - depth / radius()
             let t = a * shrink
             let u = (depth * c - t * s + 1.0) * half - 0.5
@@ -212,18 +214,24 @@ fn filtered(p: Volume is cube()) -> Volume is like(p) with Overflow + OutOfBound
         upto(n).fold(0.0, (acc, m) -> acc + voxel(p, m, j, k) * h.at(if m < i: i - m else: m - i))
     )
 
+// The rays from each place through a column of voxels differ only in height, so how much each grows from the voxel to
+// the detector, and the detector column it meets, are computed once for the column.
 fn backProjected(q: Volume is cube(), o: Orbit is around(q))
     -> Volume is like(q) with Overflow + OutOfBounds =
     let n = q.width
     let half = n.toF64() / 2.0
     let last = (n - 1).toF64()
+    let grows = volume(n, n, n, (k, x, y) ->
+        radius() / (radius() - centre(x, n) * o.cos.at(k) - centre(y, n) * o.sin.at(k))
+    )
+    let columns = volume(n, n, n, (k, x, y) ->
+        ((centre(y, n) * o.cos.at(k) - centre(x, n) * o.sin.at(k)) * voxel(grows, k, x, y) + 1.0) * half - 0.5
+    )
     volume(n, n, n, (x, y, z) ->
-        let (px, py) = (centre(x, n), centre(y, n))
         let pz = centre(z, n)
         let sum = upto(n).fold(0.0, (acc, k) ->
-            let (c, s) = (o.cos.at(k), o.sin.at(k))
-            let grow = radius() / (radius() - px * c - py * s)
-            let u = ((py * c - px * s) * grow + 1.0) * half - 0.5
+            let grow = voxel(grows, k, x, y)
+            let u = voxel(columns, k, x, y)
             let v = (pz * grow + 1.0) * half - 0.5
             if (0.0).ieeeLe(u) && u.ieeeLt(last) && (0.0).ieeeLe(v) && v.ieeeLt(last):
                 let (i, j) = (u.truncateToU64(), v.truncateToU64())
