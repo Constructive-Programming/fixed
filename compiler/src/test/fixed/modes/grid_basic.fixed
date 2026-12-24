@@ -32,7 +32,7 @@ fn main() -> () with Console + Overflow + OutOfBounds =
     Console.printLine(join([g.width.show(), g.height.show(), g.at(3, 2).show(), g.at(0, 1).show()], " "))
     let marked = g.set(1, 2, 99)
     Console.printLine(join([g.at(1, 2).show(), marked.at(1, 2).show(), marked.at(2, 2).show(), marked.pixels.at(9).show()], " "))
-    Console.printLine(join([seen(() -> g.at(4, 0)), seen(() -> g.at(0, 3)), seen(() -> g.set(4, 0, 1).at(0, 0)), seen(() -> g.at(3, 0))], " "))
+    Console.printLine(join([seen(() -> g.at(4, 0)), seen(() -> g.at(0, 3)), seen(() -> g.at(4, 2)), seen(() -> g.at(3, 0))], " "))
     Console.printLine(join([corner(g).show(), corner(signs()).show(), corner(signs().set(1, 1, -128)).show(), corner(halves()).show()], " "))
     Console.printLine(join([table(0, 5).pixels.size().show(), table(5, 0).height.show()], " "))
     let shorts = swapped(track(3, short))

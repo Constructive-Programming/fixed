@@ -732,8 +732,6 @@ object Totality:
 
     /** In a default body of capability `C`, the default body of the static member `C.method` or `Self.method`
       * (Rule 7.4.j): a call by the capability's own name or `Self`, which goes through a table of `C`.
-      * ponytail: taken as a call on `Self` whatever its expected type; narrow it to calls the typer
-      * resolves through `Self` if a default body ever needs `C.m` at another type.
       */
     private def ownStatic(c: Code, qualifier: String, method: String): List[Node] =
       c.self.filter(cap =>
@@ -785,13 +783,13 @@ object Totality:
           case other => go(other)
 
       /** `T.m(…)` that the typer resolved to a capability's static member where no body is found by name: a call
-        * through a bound on the type `T` stands for, or on any type where the typer does not say.
+        * through a bound on the type `T` stands for, or on any type where the typer does not say; one that builds a data type runs on that type ([[TotalityConcrete.builtBy]]).
         */
       def staticThroughBound(sc: Trees.StaticCall, all: List[Tree]): Unit =
         s.types.resolution(sc).collect { case Resolution.CapMember(_, m) => m }.foreach { m =>
           bounded +=
             (() =>
-              s.staticSelf(sc).map(_.substituted(c.at)).fold(every(m))(runs(
+              inference.builtBy(sc).orElse(s.staticSelf(sc)).map(_.substituted(c.at)).fold(every(m))(runs(
                 _,
                 m,
                 mutable.Set.empty

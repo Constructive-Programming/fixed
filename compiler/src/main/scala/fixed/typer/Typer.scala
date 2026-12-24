@@ -389,7 +389,9 @@ object Typer:
     def attempt(c: Members.Candidate) =
       val (sj, member) = c()
       sj.types.recordMethod(t, member)
-      applyArgs(sj, member, t.args, t.span)(using Ranges.elementArg(sj, resolved, c.origin, t))
+      applyArgs(sj, member, t.args, t.span)(using
+        Folds.passing(sj, c.origin, t)(using Ranges.elementArg(sj, resolved, c.origin, t))
+      )
     val (winner, (s2, result)) = choose(s1, candidates, t.span, Members.mergesOn(s1, resolved))(attempt)
     val s3 = winner.origin match
       case Resolution.CapMember(cap, m) if Members.autoDerivedCap(s2, s2.symbols(m).name).contains(cap) =>
@@ -397,7 +399,7 @@ object Typer:
       case Resolution.CapMember(_, m) => Ranges.met(Ranges.read(Ranges.member(s2, m, resolved, t), m, t), m, t)
       case _                          => s2
     val recorded = s3.types.resolved(t, winner.origin).instantiated(t, winner.at)
-    (Ranges.mapped(s3.copy(types = recorded), resolved, winner.origin, t), result)
+    (Folds.folded(Ranges.mapped(s3.copy(types = recorded), resolved, winner.origin, t), t), result)
 
   /** `x.m(…)` needs capability `cap` of `x`'s type `resolved`. */
   private def memberBound(resolved: Type, t: Trees.MethodCall, cap: SymbolId)(using ctx: Context): BoundCheck =

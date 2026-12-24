@@ -38,14 +38,14 @@ fn mask(n: u64) -> Mask with Arithmetic =
         if (x * x / 64 + y * y / 32 + x * y / 48) % 16 < 9: 1 else: 0
     )
 
-// Nothing states the size of the labels the steps pass on, so each step tests its pixel.
+// Each step passes on labels of one size, so it links its pixel without a test.
 fn labelled(m: Mask, n: u64) -> Labels with Overflow + OutOfBounds + Diverge =
     let own = Updating.tabulate(n * n, (i) -> i)
     let linked = upto(n * n).fold(own, (parent, i) ->
         if m.at(i) == 0: parent
         else:
-            let left = if i % n > 0 && m.at(i - 1) > 0 && i < parent.size(): joined(parent, i - 1, i) else: parent
-            if i >= n && m.at(i - n) > 0 && i < left.size(): joined(left, i - n, i) else: left
+            let left = if i % n > 0 && m.at(i - 1) > 0: joined(parent, i - 1, i) else: parent
+            if i >= n && m.at(i - n) > 0: joined(left, i - n, i) else: left
     )
     upto(n * n).fold(linked, (parent, i) -> parent.set(i, parent.at(parent.at(i))))
 

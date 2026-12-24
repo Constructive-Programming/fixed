@@ -112,6 +112,20 @@ fn bumped(a: is Updating of (u64, u64), i: u64) -> is Updating of (u64, u64) wit
 Without either it is `E107`
 ([refinement types](properties.md#facts-in-a-signature)).
 
+A type around an array needs no test in its own `set`: the compiler reads
+the size from the body of `size`, and the index is proved by the caller:
+
+```fixed
+data Boxed:
+    Boxed(cells: Array of u64)
+
+Boxed satisfies Updating of (u64, u64):
+    fn size = self.cells.size()
+    fn get(i: u64) = self.cells.get(i)
+    Self.fn tabulate(n: u64, f: u64 -> u64) = Boxed.Boxed(Updating.tabulate(n, f))
+    fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v))
+```
+
 `at` aborts with `OutOfBounds` when the position is outside the array.
 Where the compiler proves that it is inside, the packed array reads
 with no test ([`stdlib.md` Rule S4.16.e](../stdlib.md)):
@@ -140,7 +154,8 @@ fn mirrored(img: Image) -> Image with Overflow + OutOfBounds =
 `at(x, y)` tests the column against the width and the row against the
 height, and makes neither test where the compiler proves both, as in
 `mirrored`. On a flat array, a column past the edge reads the next row
-instead. `img.pixels` is the same values as a flat `RandomAccess`, row
+instead. `set(x, y, v)` tests nothing: as for an array, each call shows that
+both coordinates are inside. `img.pixels` is the same values as a flat `RandomAccess`, row
 after row, without a copy. The prelude's `Raster`, the type a `Grid`
 bound selects, is an ordinary data type over the packed array: a
 program can write its own the same way, generic over the element. Its

@@ -10,6 +10,8 @@ Liar satisfies Updating of (u64, u64):
     fn get(_i: u64) = Optional.some(self.only)
     Self.fn tabulate(_size: u64, f: u64 -> u64) = Liar.Liar(f(3))
     fn set(_i: u64, _value: u64) = self
+    assume prop built
+    assume prop ended
 
 fn wide(n: u64) -> is Grid of u64 with Overflow = Grid.tabulate(n, n, (x, y) -> x + 10 * y)
 

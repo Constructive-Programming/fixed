@@ -110,7 +110,7 @@ object Props extends Phase:
         val invariant = data && fixed.typer.Invariants.ofValue(p, h.name)
         val before = if h.name.isEmpty then laws.takeWhile(_._1.span.start < p.span.start) else laws
         val ob = h.runtime.fold(obligation(unit, h, p, homes).map(_.matching(before.map(_._2))))(Left(_))
-        Pending(qualified(h.name, p), p, ob, h.law && h.requireDischarge, invariant)
+        Pending(qualified(h.name, p), p, ob, h.law && h.requireDischarge, invariant, h.shown(p.name))
       }
     }
 
@@ -130,6 +130,8 @@ object Props extends Phase:
       s"the prover does not show that `${v.name}` holds$why",
       Some(
         (if cap == "Integral" then "the operators of a data type are outside the prover's fragment: "
+         else if Set("Updating", "Grid")(cap) then
+           "write the bodies over an `Updating` or `Grid` field, or with the sizes the prover reads, or "
          else
            "bring the body of `eq`, `lt`, `le` or `compare` into the prover's fragment (integer fields, `if`, " +
              "`match`, `Order`'s variants), or "
@@ -170,15 +172,17 @@ object Props extends Phase:
       decl: Trees.PropDecl,
       ob: Either[String, Lowered],
       law: Boolean,
-      invariant: Boolean
+      invariant: Boolean,
+      shown: Boolean
   ):
-    /** The result of the prop's first attempt: a data invariant that is not written with `assume` and that the prover
+    /** The result of the prop's first attempt: a law of a size that the typer showed of the satisfaction's bodies is
+      * `proved` (`fixed.typer.OwnSizes`); a data invariant that is not written with `assume` and that the prover
       * neither proves nor refutes alone is `proved` at its sites, every one of which the typer proved, or the package
       * would not compile (Rule P3.2; `fixed.typer.Invariants`).
       */
     def atSites(r: Result): Result = r match
-      case Result.Open(_, n) if invariant && !decl.assumed => Result.Proved(n)
-      case other                                           => other
+      case Result.Open(_, n) if shown || invariant && !decl.assumed => Result.Proved(n)
+      case other                                                    => other
 
   /** A prop's obligation without premises and its candidate premises (Rule P7.2). */
   final private case class Lowered(plain: Obligation, premises: List[Premises.Premise]):
@@ -222,7 +226,7 @@ object Props extends Phase:
     */
   private def lockKeys(props: List[Pending]): Map[String, String] =
     val all = props.map(pp => s"${pp.name} ${pp.decl.assumed} ${pp.ob.fold(identity, _.key)}").mkString("\n")
-    props.collect { case Pending(n, _, Right(_), _, _) => n -> PropsLock.hash(s"$n\n$all") }.toMap
+    props.collect { case Pending(n, _, Right(_), _, _, _) => n -> PropsLock.hash(s"$n\n$all") }.toMap
 
   /** The lock's lines where every prop in the fragment has one under its key and none is `failed`, else none: a result
     * read from the lock is final, so a prop proved again beside it, a failed one included, would see its premises

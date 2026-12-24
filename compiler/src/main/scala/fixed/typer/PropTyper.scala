@@ -170,7 +170,12 @@ object PropTyper:
   def capProps(s: TyperState, d: Trees.CapDecl): TyperState =
     capNamed(s, d.name) { cap =>
       val (params, self) = capSelf(s, cap)
-      props(s, Props.declaredIn(d.body), Ambient(self, valueParams(s, cap), List(cap), d.span), inScope(s, cap, params))
+      props(
+        s,
+        Props.declaredIn(d.body),
+        Ambient(self, valueParams(s, cap), List(cap), d.span),
+        inScope(s, cap, params).copy(self = Some(self))
+      )
     }
 
   /** A capability's type parameters and `Self` at them: the type a satisfaction must uphold. */

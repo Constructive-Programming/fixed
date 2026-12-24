@@ -83,7 +83,8 @@ object TyperPhase extends Phase:
         typed.diags.exists(d => d.isError && !Set(DiagCode.E080, DiagCode.E103, DiagCode.E107, DiagCode.E111)(d.code))
       val solved = Ranges.floats(typed)
       val settled = typed.consulted.forall(c => start.summaries.contains(c.callee) || c.held(learnt))
-      if (clean && more.isEmpty && solved == floats && settled) || untyped
+      val held = typed.steady.keySet == known.steady.keySet && learnt.ownSizes == known.ownSizes
+      if (clean && more.isEmpty && solved == floats && settled && held) || untyped
       then finished(typed, removed, goals)
       else
         until(
@@ -144,7 +145,14 @@ object TyperPhase extends Phase:
       case _                               => Nil
     val eq = declaredEq(start.symbols, items, preludeSatisfactions)
     val stated =
-      PropTyper.topLevel(start.copy(declaredEq = eq, invariants = Invariants.of(start.symbols, items)), items)
+      PropTyper.topLevel(
+        start.copy(
+          declaredEq = eq,
+          invariants = Invariants.of(start.symbols, items),
+          ownAt = OwnSizes.reading(start.symbols, items)
+        ),
+        items
+      )
     val laws = unit.toList.flatMap(u => fixed.prover.Props.laws(u.copy(typing = Some(stated), prover = asked(stated))))
     val bodies = items.collect { case f: Trees.FnDecl => f }.foldLeft(stated.copy(laws = laws))(typeFnBody)
     val withPrelude = inPrelude(bodies) { s =>
@@ -158,7 +166,7 @@ object TyperPhase extends Phase:
       Hiding.check(
         PropLiterals.check(
           Merges.finish(cleanupRows(
-            PropTyper.misplaced(Declarations.check(s1, others), items),
+            PropTyper.misplaced(OwnSizes.found(Declarations.check(s1, others), items), items),
             source
           ).finish),
           items

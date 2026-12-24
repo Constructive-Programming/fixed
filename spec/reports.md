@@ -1,8 +1,10 @@
 # Fixed Reports: Coverage, Cardinality and the Tool Interface
 
-**Status:** Draft v0.2.29
+**Status:** Draft v0.2.30
 **Specifies:** two analyses the compiler runs and reports — coverage of code by verification, and cardinality of types — the report of what the link step chose, the files a build reads besides its sources, the interface external tools use, and the exit codes of every command.
-**Last revised:** 2026-12-22
+**Last revised:** 2026-12-24
+
+**Changes from v0.2.29.** Rule RP5.5: `E112` also stands for a law of `Updating` or `Grid` that is not shown (`spec/stdlib.md` Rule S4.16.i).
 
 **Changes from v0.2.28.** Rule RP5.5: `W070`, a value a block drops (`spec/quantities.md` Rule Q5.10.a), joins the warning codes.
 
@@ -370,7 +372,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 | `8` | effect error | package compile: typer (effect inference) | `E080`, `E084` (an alias that mixes capabilities and effects, `spec/effects.md` Rule E4.5, not built), `E086` (a handler clause that names an alias of several effects, `spec/effects.md` Rule E4.5.c.1, not built), `E093` (a handler that misses an operation), `E096` (a handler clause or a call that fits several instances of one effect and names no alias, `spec/effects.md` Rules E6.1.a, E6.1.b); `T009`, `T016`, `T019` |
 | `9` | pattern error | package compile: typer | `E090` (a refutable pattern in a `let`, a handler clause, a `return` clause or a do-bind, `spec/pattern_matching.md` Rules M4.3, M10.1), `E091` (a `match` that is not exhaustive), `E095` (or-pattern alternatives that bind different names, `spec/pattern_matching.md` Rule M5.5.a), `E097` (variant patterns of two data types at one place of a value typed by bounds, Rule M6.1), `E098` (a float literal pattern on a plain float, `spec/pattern_matching.md` §3), `E099` (a struct pattern that names a field twice, Rule M3.6.c). `E094` is retired (2026-12-08): a guard that is not `bool` is `T002`, class `6` (Rule M5.6.a); the number is never reused |
 | `10` | malformed prop | package compile: typer and static prover | `E100`, `E103` (an integer operation or a call of a prop body not shown free of `Overflow` or `DivideByZero`, `spec/properties.md` Rule P4.2). `E105`, an override that does not imply its parent, is retired (2026-11-30, `spec/properties.md` Rule P10.3); the number is never reused. `E104` is retired (2026-11-27): props never conflict (`spec/properties.md` Rule P10.2); the number is never reused |
-| `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established); `E108` (a type passed to a merging bound without a proved or assumed equivalence, `spec/type_system.md` Rule 6.2.g); `E109` (a declared `Substitutive` not met, `spec/stdlib.md` Rule S4.7.b, or declared on a primitive type, Rule S4.9.f); `E111` (a data invariant refuted or not shown where a value is built, `spec/properties.md` Rule P3.2.a); `E112` (a law of a declared order neither proved nor refuted nor assumed, `spec/stdlib.md` Rule S4.8.a) |
+| `11` | prop failed | package compile: static prover; `fixed falsify` | `E102`; `E107` (an integer refinement not proved where it is established); `E108` (a type passed to a merging bound without a proved or assumed equivalence, `spec/type_system.md` Rule 6.2.g); `E109` (a declared `Substitutive` not met, `spec/stdlib.md` Rule S4.7.b, or declared on a primitive type, Rule S4.9.f); `E111` (a data invariant refuted or not shown where a value is built, `spec/properties.md` Rule P3.2.a); `E112` (a law of a declared order or of a size neither proved nor refuted nor assumed, `spec/stdlib.md` Rules S4.8.a and S4.16.i) |
 | `12` | quantity error | package compile: quantity inference | `E070`, `E072`, `E083` |
 | `14` | `fip` contract or confinement violated | package compile and the clones of a release link: demand and memory inference | `E071`, `E110`, `E085` |
 | `15` | cost bound not met | package compile: cost checker | `E120` (not reported yet: cost props are deferred to a future release, `spec/cost.md` §1) |

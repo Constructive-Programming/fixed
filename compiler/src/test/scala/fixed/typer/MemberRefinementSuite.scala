@@ -60,30 +60,114 @@ class MemberRefinementSuite extends munit.FunSuite:
       "prop p: forall (a: Array of u64, i: u64) -> a.set(i, 1).size() == a.size()" -> List(E107 -> "i")
     )
 
-  test("what is known of another value's size, or of its reads, holds only of the built-in array"):
-    val body = "    let z = zeros(4)\n    if a.size() == z.size(): a.set(3, 1) else: a"
+  test("what is known of another value's size holds of every type, of its reads only of the built-in array"):
+    accepted("fn f(a: Own) -> Own =\n    let z = zeros(4)\n    if a.size() == z.size(): a.set(3, 1) else: a")
     refused(
-      s"fn f(a: Own) -> Own =\n$body" -> List(E107 -> "3"),
       "fn f(a: Own, x: C is DenseIndexed of (u64, u64), i: u64) -> Own with OutOfBounds =\n    let v = x.at(i)\n" +
         "    if x.size() == a.size(): a.set(i, v) else: a" -> List(E107 -> "i")
     )
 
-  test("a type that satisfies `Updating` takes no premise from the index of its `set`, and proves its own"):
-    def own(set: String) =
-      s"""data Boxed:
-         |    Boxed(cells: Array of u64)
-         |
-         |Boxed satisfies Updating of (u64, u64):
-         |    fn size = self.cells.size()
-         |    fn get(i: u64) = self.cells.get(i)
-         |    Self.fn tabulate(_n: u64, _f: u64 -> u64) = unreachable("not built here")
-         |    fn set(i: u64, v: u64) = $set
-         |""".stripMargin
-    accepted(own("if i < self.cells.size(): Boxed.Boxed(self.cells.set(i, v)) else: self"))
+  /** `Boxed`, an array in a field, with these bodies in its satisfaction of `Updating`. */
+  private def boxed(
+      set: String = "Boxed.Boxed(self.cells.set(i, v))",
+      size: String = "self.cells.size()",
+      tabulate: String = "Boxed.Boxed(Updating.tabulate(n, f))",
+      get: String = "self.cells.get(i)",
+      more: String = ""
+  ) =
+    s"""data Boxed:
+       |    Boxed(cells: Array of u64)
+       |
+       |Boxed satisfies Updating of (u64, u64):
+       |    fn size = $size
+       |    fn get(i: u64) = $get
+       |    Self.fn tabulate(n: u64, f: u64 -> u64) = $tabulate
+       |    fn set(i: u64, v: u64) = $set
+       |$more
+       |""".stripMargin
+
+  test("the `set` of a type around an array takes its own index as proved, through the `size` it writes"):
+    accepted(
+      boxed(),
+      boxed("if i < self.size(): Boxed.Boxed(self.cells.set(i, v)) else: self"),
+      boxed() + "fn f(b: Boxed, i: u64) -> Boxed = if i < b.size(): b.set(i, 1).set(i, 2) else: b",
+      boxed() + "fn f(b: Boxed, i: u64) -> Array of u64 = if i < b.size(): b.cells.set(i, 1) else: b.cells",
+      boxed() + "fn f() -> Boxed =\n    let b = Boxed.Boxed(zeros(4))\n    b.set(3, 1)"
+    )
     refused(
-      own("Boxed.Boxed(self.cells.set(i, v))") -> List(E107 -> "i"),
-      own("if i < self.size(): Boxed.Boxed(self.cells.set(i, v)) else: self") -> List(E107 -> "i"),
-      own("self") + "fn f(b: Boxed) -> Boxed = b.set(0, 1)" -> List(E107 -> "0")
+      boxed("Boxed.Boxed(self.cells.set(i + 1, v))") -> List(E107 -> "i + 1"),
+      boxed(more = "    fn at(i: u64) = 0") -> List(E107 -> "i"),
+      "cap Loose extends Updating of (u64, u64):\n    fn at(index: u64) -> u64 with OutOfBounds = 5\n\n" +
+        boxed(more = "    assume prop built\n    assume prop kept\n    assume prop ended")
+          .replace("satisfies Updating of (u64, u64)", "satisfies Loose") -> List(E107 -> "i"),
+      boxed() + "fn f(b: Boxed) -> Boxed = b.set(0, 1)" -> List(E107 -> "0")
+    )
+
+  test("a type satisfies `Updating` or `Grid` only where its bodies keep the laws of their sizes, or it assumes them"):
+    def broken(code: String) = compileCode(s"$prelude$code\nfn main() -> () = ()\n").diagnostics
+      .filter(_.code == E112).flatMap(d => List("built", "kept", "ended").filter(l => d.message.contains(s".$l`")))
+    assertEquals(broken(boxed()), Nil)
+    assertEquals(broken(boxed(tabulate = "Boxed.Boxed(Updating.tabulate(3, f))")), List("built"))
+    assertEquals(broken(boxed(set = "Boxed.Boxed(zeros(3))")), List("kept"))
+    assertEquals(broken(boxed(get = "Optional.some(3)")), List("ended"))
+    assertEquals(broken(boxed(get = "Optional.some(3)", more = "    assume prop ended")), Nil)
+    assertEquals(broken(framed("Framed.Framed(self.inner, self.tall, v)")), Nil)
+    assertEquals(broken(framed("Framed.Framed(self.inner, v, 0)")), List("kept"))
+
+  /** `Framed`, a grid in a field, with a field named as a side that is not the side, and this body of `set`. */
+  private def framed(set: String) =
+    s"""data Framed:
+       |    Framed(inner: Raster of u64, tall: u64, width: u64)
+       |
+       |Framed satisfies Grid of u64:
+       |    Self.fn tabulate(w: u64, h: u64, f: (u64, u64) -> u64) = Framed.Framed(Grid.tabulate(w, h, f), h, 0)
+       |    fn width = self.inner.width
+       |    fn height = self.tall
+       |    fn at(x: u64, y: u64) = self.inner.at(x, y)
+       |    fn pixels = self.inner.pixels
+       |    fn set(x: u64, y: u64, v: u64) = $set
+       |
+       |""".stripMargin
+
+  test("a side of a program's grid is what its body gives, not a field of that name"):
+    val own = framed("self")
+    accepted(s"${own}fn f(r: Raster of u64) -> Framed =\n" +
+      "    if 8 < r.width: Framed.Framed(r, 9, 1).set(8, 8, 1) else: Framed.Framed(r, 9, 9)")
+    refused(
+      s"${own}fn f(r: Raster of u64) -> Framed = Framed.Framed(r, 9, 9).set(8, 8, 1)" -> List(E107 -> "8"),
+      s"${own}fn f(q: Framed) -> Framed = if 3 < q.width && 3 < q.tall: q.set(3, 3, 1) else: q" -> List(E107 -> "3")
+    )
+
+  private val upto = "fn upto(n: u64) -> List of u64 =\n" +
+    "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n"
+
+  test("Rule E3.6.e.9: what a `fold` passes on keeps the size it starts with, where every step keeps it"):
+    accepted(
+      s"${upto}fn f(a: Own) -> Own = upto(a.size()).fold(a, (b, i) -> b.set(i, 1))",
+      s"${upto}fn f(a: Own) -> Own = upto(a.size()).fold(a, (b, i) -> if i < 3: b.set(i, 1) else: b)",
+      s"${upto}fn f(a: Own) -> Own = if 0 < a.size(): upto(9).foldRight(a, (i, b) -> b.set(0, i)) else: a",
+      s"${upto}fn f() -> Own = upto(9).fold(zeros(4), (b, i) -> b.set(3, i)).set(2, 1)",
+      s"${upto}fn f(a: Own) -> Own =\n" +
+        "    upto(a.size()).fold(a, (b, i) -> upto(b.size()).fold(b, (c, j) -> if j > i: c.set(j, 1) else: c))",
+      s"${upto}fn f(g: Raster of u64) -> Raster of u64 = upto(g.width).fold(g, (h, x) ->\n" +
+        "    if 0 < h.height: h.set(x, 0, 1) else: h)"
+    )
+    refused(
+      s"${upto}fn f(a: Own) -> Own = upto(a.size()).fold(a, (b, i) -> if i < 3: zeros(3) else: b.set(i, 1))" ->
+        List(E107 -> "i"),
+      s"${upto}fn f(a: Own) -> Own = upto(9).fold(a, (b, i) -> b.set(i, 1))" ->
+        List(E107 -> "i"),
+      s"${upto}fn f(a: Own, z: Own) -> Own = upto(a.size()).fold(z, (b, i) -> b.set(i, 1))" -> List(E107 -> "i")
+    )
+
+  test("Rule E3.6.e: `Grid.set` needs both coordinates proved, by a test or what built the grid"):
+    accepted(
+      "fn f(g: is Grid of u64, x: u64, y: u64) -> is Grid of u64 = if x < g.width && y < g.height: g.set(x, y, 1) else: g",
+      "fn f(g: Raster of u64, x: u64, y: u64) -> Raster of u64 with OutOfBounds = g.set(x, y, g.at(x, y))"
+    )
+    refused(
+      "fn f(g: Raster of u64, x: u64, y: u64) -> Raster of u64 = if x < g.height && y < g.width: g.set(x, y, 1) else: g" ->
+        List(E107 -> "x", E107 -> "y")
     )
 
   test("a program's capability may refine its methods' parameters, by constants and by earlier parameters"):

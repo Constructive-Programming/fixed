@@ -6,7 +6,7 @@ package fixed.core
   * A nested function starts outside that clause. `filling` is the `tabulate` call whose arguments are typed; `filled`
   * holds each position parameter of each enclosing `tabulate` lambda, the count it is below, the call and the scope
   * around it. `passing` holds the lambdas passed for a parameter with a refined function type, by the call that is
-  * typed; `met` what each parameter of an enclosing such lambda met.
+  * typed; `met` what each parameter of an enclosing such lambda met. `folding`, `steady`: a [[Steady]] value's step, passed.
   */
 final case class Context(
     local: Map[String, SymbolId],
@@ -24,7 +24,9 @@ final case class Context(
     filling: Option[fixed.ast.Trees.StaticCall] = None,
     filled: List[(SymbolId, fixed.ast.Tree, fixed.ast.Trees.StaticCall, Map[String, SymbolId])] = Nil,
     passing: List[(fixed.ast.Tree, List[Met])] = Nil,
-    met: Map[SymbolId, Met] = Map.empty
+    met: Map[SymbolId, Met] = Map.empty,
+    folding: Option[(fixed.ast.Trees.LambdaExpr, String, Steady)] = None,
+    steady: Map[SymbolId, Steady] = Map.empty
 ):
   def bind(name: String, id: SymbolId): Context = copy(local = local.updated(name, id))
 
@@ -39,6 +41,9 @@ final case class Context(
 
 /** The refinements a value met, and the arguments of the call whose parameters they name, each with its scope. */
 final case class Met(refinements: List[Type.RefinementType], args: List[Argument])
+
+/** The value `init` in `scope` that a `fold` whose steps keep its size starts from, by the calls `relied` on. */
+final case class Steady(init: fixed.ast.Tree, scope: Map[String, SymbolId], relied: List[fixed.ast.Tree])
 
 /** A parameter with its argument and the scope of that. */
 type Argument = (SymbolId, fixed.ast.Tree, Map[String, SymbolId])

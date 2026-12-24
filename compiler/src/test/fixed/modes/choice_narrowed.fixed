@@ -11,6 +11,7 @@ Cell satisfies Updating of (A, u64):
     fn get(key: u64) = if key == 0: Optional.some(self.value) else: Optional.none
     Self.fn tabulate(size: u64, f: u64 -> A) = Cell.Cell(f(0))
     fn set(_index: u64, value: A) = Cell.Cell(value)
+    assume prop built
 
 fn first(b: Octets) -> u8 with OutOfBounds = b.at(1)
 

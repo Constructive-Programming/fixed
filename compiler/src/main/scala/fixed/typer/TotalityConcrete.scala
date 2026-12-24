@@ -190,6 +190,15 @@ final private[typer] class TotalityConcrete(
       }.flatten
     )
 
+  /** The data type that a call `sc` of a member which returns `Self` builds: the type it runs on. */
+  def builtBy(sc: Trees.StaticCall): Option[Type] =
+    s.types.resolution(sc).collect { case Resolution.CapMember(_, m) => symbols(m).info }.collect {
+      case Type.ArrowType(_, _: Type.SelfType, _) => s.typeOf(sc)
+    }.flatten.filter {
+      case Type.TypeRef(d, _) => symbols(d).kind == SymKind.Data
+      case _                  => false
+    }
+
   private def methodTypes(m: Trees.MethodCall, ctx: Ctx): Option[Set[Type]] =
     s.types.resolution(m).collect { case Resolution.CapMember(_, id) =>
       methodResults(s.members.identity(id), m.receiver :: m.args.getOrElse(Nil), ctx)

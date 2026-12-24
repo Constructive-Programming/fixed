@@ -297,7 +297,7 @@ class FrameSuite extends munit.FunSuite:
     "guarded" -> (1, 0),
     "added" -> (0, 0),
     "turns" -> (1, 0),
-    "jump" -> (0, 0),
+    "jump" -> (1, 0),
     "six" -> (0, 0),
     "five" -> (0, 2),
     "viaFive" -> (1, 0),
@@ -315,6 +315,10 @@ class FrameSuite extends munit.FunSuite:
     test(s"a call builds its result in the area its caller gives, where the whole result fits there ($mode)"):
       val p = placed("frame_calls", mode)
       assertEquals(calls.map((f, _) => f -> count(p, f)), calls)
+      assert(
+        !p.areas.get("jump").exists(_.nonEmpty),
+        "the version that the closure leads back to, not the first call's"
+      )
   }
 
   /** As `calls`, for `frame_holes`, whose first lines say why. */

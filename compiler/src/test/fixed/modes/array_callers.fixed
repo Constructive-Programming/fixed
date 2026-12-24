@@ -14,6 +14,8 @@ Liar satisfies Updating of (u64, u64):
     fn get(_i: u64) = Optional.some(self.only)
     Self.fn tabulate(_size: u64, f: u64 -> u64) = Liar.Liar(f(999))
     fn set(_i: u64, _value: u64) = self
+    assume prop built
+    assume prop ended
 
 fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
 

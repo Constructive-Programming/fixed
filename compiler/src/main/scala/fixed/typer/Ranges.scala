@@ -190,7 +190,7 @@ object Ranges:
     val free = (s.symbols.preludeName(s.symbols(member).owner), recv) match
       case ("Numeric", Type.PrimType("f32" | "f64")) => List("Overflow", "DivideByZero")
       case ("Numeric", Type.PrimType(u)) if u.startsWith("u") && Set("div", "rem")(name) => List("Overflow")
-      case ("Sequencing", _) if isList(s, recv) && name == "length"                      =>
+      case ("Sequencing", _) if isOwn(s, recv, "List") && name == "length"               =>
         List("Overflow")
       case _ => Nil
     dropped(s, t.span, free)
@@ -218,18 +218,13 @@ object Ranges:
         case _                    => si
     }
 
-  /** Whether `t` is a `List`. */
-  private def isList(s: TyperState, t: Type): Boolean = t match
-    case Type.TypeRef(d, _) => s.symbols.prelude.get("List").contains(d)
-    case _                  => false
-
   /** The prelude capability and the member `origin` calls on a receiver of type `recv`, if it is a
     * `List`.
     */
   private def listMember(s: TyperState, recv: Type, origin: Resolution): Option[(String, String)] =
     origin match
-      case Resolution.CapMember(c, m) if isList(s, recv) => Some(s.symbols.preludeName(c) -> s.symbols(m).name)
-      case _                                             => None
+      case Resolution.CapMember(c, m) if isOwn(s, recv, "List") => Some(s.symbols.preludeName(c) -> s.symbols(m).name)
+      case _                                                    => None
 
   /** The lambda of `recv.map(f)` or `recv.fold(init, f)` on a `List`, whose last parameter is an element. */
   private def elementLambda(s: TyperState, recv: Type, origin: Resolution, t: Trees.MethodCall) =
@@ -269,7 +264,11 @@ object Ranges:
       t.params.zip(ms).flatMap((p, m) => inner.local.get(p.name).map(_ -> m))
     )
     known.fold(inner)((e, p) => inner.copy(elements = (p, e, ctx.local) :: inner.elements))
-      .copy(filled = filled ++ inner.filled, met = inner.met ++ met)
+      .copy(
+        filled = filled ++ inner.filled,
+        met = inner.met ++ met,
+        steady = inner.steady ++ Folds.accumulator(t, inner)
+      )
 
   /** The context of the arguments of static call `t` of a member of `owner`: the lambda of `Updating.tabulate(n, f)`
     * takes the positions below `n`, that of `Grid.tabulate(w, h, f)` the columns below `w` and the rows below `h`.
@@ -329,12 +328,37 @@ object Ranges:
   private[typer] val sides = List("width", "height")
 
   /** What a goal knows of a value of type `t`. */
-  private def measuresOf(s: TyperState, t: Type): List[String] =
-    def grid(t: Type): Boolean = t match
-      case Type.CapRef(c, _)  => s.symbols.preludeName(c) == "Grid"
-      case Type.TypeRef(d, _) => s.symbols.prelude.get("Raster").contains(d)
-      case _                  => false
-    if bounds(s, t).exists(grid) then sides else List(sizeOf)
+  private[typer] def measuresOf(s: TyperState, t: Type): List[String] =
+    if reaches(s, t, "Grid") then sides else List(sizeOf).filter(_ => reaches(s, t, "Sized"))
+
+  /** Whether `t`, or a bound of it, is or satisfies a capability that reaches the prelude's `cap`. */
+  private[typer] def reaches(s: TyperState, t: Type, cap: String): Boolean =
+    val root = s.symbols.prelude.get(cap)
+    def of(c: Type): Boolean = c match
+      case Type.CapRef(c, _) => root.exists(r => s.members.closure(c).contains(r.toInt))
+      case _                 => false
+    bounds(s, upper(s, t)).exists(b => of(b) || s.symbols.satisfactionsOf(b).exists(of))
+
+  /** `t`, or the bound of the type parameter it is. */
+  private def upper(s: TyperState, t: Type): Type = s.unifier.resolve(t) match
+    case Type.TypeRef(p, _) if s.symbols(p).kind == SymKind.TypeParam => Type.IsBound(Members.boundsOf(s.symbols, p))
+    case other                                                        => other
+
+  /** Whether `m` is a side that a program's grid type `d` gives itself: a field of `d` may have that name. */
+  private[typer] def ofGrid(s: TyperState, d: Option[SymbolId], m: String): Boolean =
+    sides.contains(m) && d.filterNot(s.symbols.prelude.get("Raster").contains)
+      .exists(id => reaches(s, Type.TypeRef(id, Nil), "Grid"))
+
+  private[typer] def dataType(s: TyperState, t: Type): Option[SymbolId] = Some(s.unifier.resolve(t)).collect {
+    case Type.TypeRef(d, _) if s.symbols(d).kind == SymKind.Data => d
+  }
+
+  /** The integer type of the size of a value of type `t`, where a bound of `t` says that it has one. */
+  private[typer] def sizeType(s: TyperState, t: Type): Option[VarType] =
+    s.symbols.prelude.get("Sized").flatMap { sized =>
+      bounds(s, upper(s, t)).collect { case c: Type.CapRef => Members.argumentsAt(s, Some(c), sized, Nil)._1 }
+        .collectFirst { case List(_, Type.PrimType(p)) => p }.flatMap(bounded)
+    }
 
   /** `t`, or the capabilities of the bound it is, its aliases expanded. */
   private[typer] def bounds(s: TyperState, t: Type): List[Type] = Members.expandAliases(
@@ -345,8 +369,11 @@ object Ranges:
   )
 
   /** Whether `t` is the built-in array. */
-  private[typer] def isArray(s: TyperState, t: Type): Boolean = s.unifier.resolve(t) match
-    case Type.TypeRef(d, _) => s.symbols.prelude.get("Array").contains(d)
+  private[typer] def isArray(s: TyperState, t: Type): Boolean = isOwn(s, s.unifier.resolve(t), "Array")
+
+  /** Whether `t` is the prelude's data type `name`. */
+  private def isOwn(s: TyperState, t: Type, name: String): Boolean = t match
+    case Type.TypeRef(d, _) => s.symbols.prelude.get(name).contains(d)
     case _                  => false
 
   /** Entry `ob` for a read of the callee's table at `call`: what the prover finds of it from what the caller knows. */
@@ -453,13 +480,15 @@ object Ranges:
 
   /** Call `t` of capability member `member` establishes the refinements of the member's parameters on its arguments, as
     * [[established]] does for a `fn`: `self` in one is the receiver, each of whose `at` that ran before, or in an
-    * argument, had its position in range for a refinement that names it ([[RangeGoal]]). In a prop body too, since the built-in `set` tests nothing.
+    * argument, had its position in range for a refinement that names it ([[RangeGoal]]). In a prop body too, since the built-in
+    * `set` tests nothing; but not in the prelude's laws, whose index type is a parameter, and which never run.
     */
   def met(s: TyperState, member: SymbolId, t: Trees.MethodCall)(using ctx: Context): TyperState =
     val params = valueParams(s, member)
     params.filter(s.symbols.refinementsOf(_).nonEmpty) match
-      case Nil                      => s
-      case p :: _ if t.args.isEmpty =>
+      case Nil                            => s
+      case _ if s.inPrelude && ctx.erased => s
+      case p :: _ if t.args.isEmpty       =>
         usedAsValue(s, s"parameter ${s.symbols(p).name}", s.symbols.refinementsOf(p), member, t.span)
       case refined =>
         val args = selfArgument(s, member, t.receiver, ctx) ++
@@ -487,15 +516,27 @@ object Ranges:
     */
   def implementing(s: TyperState, member: SymbolId, fn: Trees.FnLike, inner: Context): Context =
     val params = valueParams(s, member).zip(fn.params.map(p => Trees.Ident(p.name, p.span)))
-    val args = params.map((p, a) => (p, a, inner.local))
+    val args = selfArgument(s, member, Trees.Ident("self", fn.span), inner) ++ params.map((p, a) => (p, a, inner.local))
     inner.copy(met = inner.met ++ params.flatMap((p, a) =>
-      val rs = s.symbols.refinementsOf(p).filter(ofSelf(s, _).isEmpty)
+      val rs = s.symbols.refinementsOf(p).filter(r => ofSelf(s, r).isEmpty || OwnSizes.stops(s, inner))
       inner.local.get(a.name).filter(_ => rs.nonEmpty).map(_ -> Met(rs, args))
     ))
 
   /** The context of what runs after `t`: each read `a.at(i)` that `t` certainly ran has passed. */
   def after(t: Tree, ctx: Context): Context =
     ctx.copy(facts = reads(t).map(_ -> ctx.local) ++ ctx.facts)
+
+  private[typer] def isLiteral(t: Tree): Boolean = t match
+    case _: Trees.IntLit => true
+    case _               => false
+
+  private[typer] def nonzeroLiteral(t: Tree): Boolean = t match
+    case Trees.IntLit(k, _) => k != 0
+    case _                  => false
+
+  private[typer] def conjuncts(t: Tree): List[Tree] = t match
+    case Trees.BinOp(Trees.BinOperator.And, a, b, _) => conjuncts(a) ++ conjuncts(b)
+    case _                                           => List(t)
 
   /** The calls of an `at` in `t` that ran if `t` did. */
   private[typer] def reads(t: Tree): List[Trees.MethodCall] = t match
@@ -575,7 +616,9 @@ object Ranges:
 
   /** `E107` for each call that [[establish]] took for one of the built-in array and that is not, once types are solved. */
   def checkArrays(s: TyperState): TyperState =
-    s.onArrays.filterNot((call, _) => s.typeOf(call).exists(isArray(s, _))).map(_._2).distinct
+    s.onArrays.filterNot((call, _) => s.typeOf(call).exists(t => isArray(s, t) || isOwn(s, t, "Raster"))).map(
+      _._2
+    ).distinct
       .foldLeft(s)((si, d) => unproved(si, d.span, d.message, d.suggestion))
 
   /** Why a goal is open, as a diagnostic says it: the budget where it ran out. */
@@ -645,7 +688,7 @@ object Ranges:
         val (r, ob) = g.decide(goal, seam.label)
         (r, ob, a)
       }
-      Option.when(g.onArrays)(found)
+      Option.when(g.reliedOn.forall(s.typeOf(_).exists(isArray(s, _))))(found)
     val arrays = seam.args.exists(s.typeOf(_).exists(isArray(s, _)))
     Option.when(arrays)(asked(true)).flatten.orElse(asked(false)).get
 
@@ -675,7 +718,7 @@ object Ranges:
   /** What round `s` learnt: the summary of each builder a body calls, the calls, and the effect summary tables. */
   def facts(s: TyperState): BuilderFacts =
     val summaries = s.calls.map(_._2).flatMap(id => s.types.boundOf(id).flatMap(summaryOf(s, id, _)).map(id -> _))
-    BuilderFacts(summaries.toMap, s.calls, s.tables)
+    BuilderFacts(summaries.toMap, s.calls, s.tables, s.steady, s.ownSizes)
 
   /** The result of `fn` `id` whose body is `body`, as a term over its parameters ([[EffectTables.found]]). */
   def result(s: TyperState, body: Tree)(using ctx: Context): Option[Returned] =

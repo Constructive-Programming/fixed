@@ -47,7 +47,7 @@ fn shadowed(g: Raster of u64, h: Raster of u64, x: u64, y: u64) -> u64 with OutO
     else: 1000
 
 fn kept(g: Raster of u64) -> u64 with Overflow + OutOfBounds =
-    let h = g.set(0, 0, 77)
+    let h = if 0 < g.width && 0 < g.height: g.set(0, 0, 77) else: g
     if 1 < g.width && 1 < g.height: cell(h, 1, 1) + cell(h, 0, 0) else: 1000
 
 // Its lambda is called with positions no law bounds.

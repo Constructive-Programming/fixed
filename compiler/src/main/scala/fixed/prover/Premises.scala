@@ -29,7 +29,8 @@ private[prover] object Premises:
       declares: Option[SymbolId],
       typed: Option[Type] = None,
       runtime: Option[String] = None,
-      requireDischarge: Boolean = true
+      requireDischarge: Boolean = true,
+      shown: Set[String] = Set.empty
   ):
     /** What `Self` is in its props' typed trees. */
     def typedSelf: Option[Type] = typed.orElse(self)
@@ -69,9 +70,10 @@ private[prover] object Premises:
     }
 
   /** The capabilities that are a tag with laws, each with whether a satisfaction must discharge them: density may stay
-    * open, the laws of `Integral` may not (`spec/stdlib.md` Rule S4.9.k).
+    * open, the laws of `Integral` (`spec/stdlib.md` Rule S4.9.k), and those of a size, which the typer shows of bodies
+    * (Rule S4.16.c, `fixed.typer.OwnSizes`), may not.
     */
-  private val tags = Map("DenseIndexed" -> false, "Integral" -> true)
+  private val tags = Map("DenseIndexed" -> false, "Integral" -> true, "Updating" -> true, "Grid" -> true)
 
   /** The laws of the [[tags]] are ordinary obligations per satisfaction, including through extends.
     * Keep them out of the order laws, which are offered as proved on abstract bounds.
@@ -108,7 +110,8 @@ private[prover] object Premises:
         Nil,
         None,
         Some(capSelf(unit, cap)),
-        requireDischarge = required
+        requireDischarge = required,
+        shown = props.map(_.name).filter(n => s.shown(d.span -> s"$tag.$n")).toSet
       )
 
   /** Whether `d` satisfies a capability that reaches `Eq` or `StrictPartialOrd` (`Ord`, a program's capability that

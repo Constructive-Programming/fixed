@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.32
+**Status:** Draft v0.3.33
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
 **Last revised:** 2026-12-24
+
+**Changes from v0.3.32.** Rules S4.16.c, S4.16.e and S4.16.f (owner's request of 2026-12-24): `Updating` has the laws `built`, `kept` and `ended`, and `Grid` the law `kept`, which each satisfaction proves or assumes (new Rule S4.16.i). The coordinates of `Grid.set` are refined by the new generators `columnOf` and `rowOf`, and it no longer performs `OutOfBounds`. The body of a satisfaction takes the refinements of `set` as premises.
 
 **Changes from v0.3.31.** Rule S4.16.c (owner's decision of 2026-12-24): the index of `Updating.set` is refined, `index: I is within(self)`, for an `Integral` index type. `set` no longer performs `OutOfBounds`: a call proves that its index is a position, or is `E107`. The prelude has the generator `within`. Rule S4.16.h speaks of reads only.
 
@@ -1026,6 +1028,9 @@ fn within(c: C is Sized of (A, I)) -> cap of (I is Integral) =
 cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
     Self.fn tabulate(size: I, f: I -> A) -> Self
     fn set(index: I is within(self), value: A) -> Self
+    prop built: forall (n: I, f: I -> A) -> 0 <= n implies Self.tabulate(n, f).size() == n
+    prop kept: forall (c: Self, i: I, v: A) -> 0 <= i && i < c.size() implies c.set(i, v).size() == c.size()
+    prop ended: forall (c: Self, i: I) -> i < 0 || c.size() <= i implies c.get(i).fold((_) -> false, () -> true)
 ```
 
 `tabulate(n, f)` has size `n` and holds `f(i)` at each position `i`. The built-in array is allocated before `f` is called; where it does not fit in memory, and always for 2^63 elements or more, the program stops with `out of memory`. `set(i, v)` holds `v` at `i` and is otherwise its receiver. Its costs are those of §4.12. State of the implementation: the prelude's built-in `Array of A` satisfies `Updating of (A, u64)` and `RandomAccess of (A, u64)`, its members provided by the compiler, for an integer or float `A` (another element is `B005`, also where a type parameter or the field of a data type gives it). Code generic over `A` may hold, read and build such an array: its elements are at the width of `A`'s witness (`spec/compilation_model.md` Rule CM3.6). A bound of those capabilities selects it (`fn ramp(n: u64) -> is RandomAccess of (f32, u64) + Updating of (f32, u64) = Updating.tabulate(n, (i) -> i.toF32())`). Its elements are packed at their width; `set` writes in place when the array is held alone and copies it once otherwise.
@@ -1042,7 +1047,18 @@ fn made() -> Own = zeros(4).set(3, 1)                                          /
 fn root(a: Own, i: u64 is within(a)) -> u64 is within(a) with OutOfBounds + Diverge = ...   // a refinement
 ```
 
-A program that wants the abort writes it: `if i < a.size(): a.set(i, v) else: OutOfBounds.outOfBounds()`. The built-in array stores with no test. A type that satisfies `Updating` defines `set` for a position only, and what it does elsewhere is not observable; its body has no premise from the refinement (the same rule), so it tests or proves an index that it passes on.
+A program that wants the abort writes it: `if i < a.size(): a.set(i, v) else: OutOfBounds.outOfBounds()`. The built-in array stores with no test. A type that satisfies `Updating` defines `set` for a position only, and what it does elsewhere is not observable. Its body has the refinement as a premise (the same rule), so a type around an array passes the index on without a test:
+
+```fixed
+data Boxed:
+    Boxed(cells: Array of u64)
+
+Boxed satisfies Updating of (u64, u64):
+    fn size = self.cells.size()
+    fn get(i: u64) = self.cells.get(i)
+    Self.fn tabulate(n: u64, f: u64 -> u64) = Boxed.Boxed(Updating.tabulate(n, f))
+    fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v))       // i < self.size() is i < self.cells.size()
+```
 
 **Rule S4.16.d (Little-endian reads).** (`docs/plans/phase-5.1-numeric-arrays.md` §4.4.)
 
@@ -1063,7 +1079,7 @@ cap LittleEndian:
 
 For `a.u16Le(i)` and `a.f32Le(i)` (Rule S4.16.d) the goal is that the last byte is in range: `0 <= i && i + 1 < a.size()` and `0 <= i && i + 3 < a.size()`. The storage of an array has at least one byte for each element, so the goal is enough for every element type, and exact for `Bytes`.
 
-Where the goal is proved, the read on the built-in array compiles to a load with no test. The second and third premises are true of the built-in array and unproved of a program's own type, which may break the laws of `Updating`. So the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
+Where the goal is proved, the read on the built-in array compiles to a load with no test. The second and third premises are true of the built-in array; the size that `tabulate` and `set` give is also a law of every type (Rule S4.16.i), but the positions that `tabulate` passes are not. A read without a test rests on none of a program's laws: the proof records the `tabulate` and `set` calls it relies on, and the read keeps its test in a version where one of them builds another type. A read through a capability table always keeps its test. The goals are decided and recorded as range goals are (Rule E3.6.e).
 
 The read's row keeps `OutOfBounds`: on a type that is not known, only an established `validIndex` could remove it. The goal reads one body; what only the caller knows serves Rule S4.16.g. A position in rows is proved where the body knows the size: with `let img = Updating.tabulate(n * n, f)`, `if x < n && y < n: img.at(y * n + x) else: 0.0` has no test.
 
@@ -1077,16 +1093,24 @@ fn counts(raw: Bytes) -> f64 with OutOfBounds =
 **Rule S4.16.f (Values by column and row).** (`docs/plans/phase-5.1-numeric-arrays.md` §4.5.)
 
 ```fixed
+fn columnOf(g: G is Grid of A) -> cap of u64 =
+    prop inside: Self < g.width()
+
+fn rowOf(g: G is Grid of A) -> cap of u64 =
+    prop inside: Self < g.height()
+
 cap Grid of A:
     Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) -> Self with Overflow
     fn width -> u64
     fn height -> u64
     fn at(x: u64, y: u64) -> A with OutOfBounds
-    fn set(x: u64, y: u64, value: A) -> Self with OutOfBounds
+    fn set(x: u64 is columnOf(self), y: u64 is rowOf(self), value: A) -> Self
     fn pixels -> is RandomAccess of (A, u64)
+    prop kept: forall (g: Self, x: u64, y: u64, v: A) -> x < g.width() && y < g.height() implies
+        g.set(x, y, v).width() == g.width() && g.set(x, y, v).height() == g.height()
 ```
 
-`x` is the column, below `width`, and `y` the row, below `height`. `tabulate(w, h, f)` holds `f(x, y)` at each position; it performs `Overflow` where `w * h` is not a `u64`. `at` and `set` test each coordinate against its own side and abort with `OutOfBounds`, so a column past the edge is never read from the next row, as `a.at(y * w + x)` on a flat array would. `set(x, y, v)` holds `v` there and is otherwise its receiver. `pixels()` is the same values by position, row after row: its size is `width * height` and `(x, y)` is at `y * width + x`. It copies nothing.
+`x` is the column, below `width`, and `y` the row, below `height`. `tabulate(w, h, f)` holds `f(x, y)` at each position; it performs `Overflow` where `w * h` is not a `u64`. `at` tests each coordinate against its own side and aborts with `OutOfBounds`, so a column past the edge is never read from the next row, as `a.at(y * w + x)` on a flat array would. `set(x, y, v)` holds `v` there and is otherwise its receiver. Its coordinates are refined as the index of `Updating.set` is (Rule S4.16.c): each call proves `x < g.width` and `y < g.height`, by a test, by a `g.at(x, y)` that ran, or by what built `g`, or is `E107` at the coordinate. `pixels()` is the same values by position, row after row: its size is `width * height` and `(x, y)` is at `y * width + x`. It copies nothing.
 
 A grid is not a `DenseIndexed`: that capability has one index, and a grid read by one is `pixels()`. Its costs are those of `RandomAccess` and `Updating` (§4.12).
 
@@ -1111,7 +1135,7 @@ The array under a `Raster` is read with no test: its index follows from the two 
 - Where a `let` binds `g` to `tabulate(w, h, f)`, its `width` is `w` and its `height` is `h`; to `b.set(x, y, v)`, they are `b`'s.
 - In the lambda `f` of `tabulate(w, h, f)`, `x` is below `w` and `y` below `h`, and both are below 2^63, since the `w * h` cells are allocated before the first call of `f`.
 
-A read of a program's own grid runs that type's `at`, whatever is proved. `set` keeps its tests.
+A read of a program's own grid runs that type's `at`, whatever is proved.
 
 ```fixed
 type Image = Grid of f32
@@ -1130,6 +1154,18 @@ fn corner(n: u64) -> f64 with Overflow + OutOfBounds =
 ```
 
 **Rule S4.16.h (An index already read).** (The same plan, slice S7.) On the built-in array, `a.at(i)` has no bounds test where, in the same function and on every path to it, an earlier `a.at(i)` read the same value `a` at the same value `i`. That read had its own test or was proved in range; one that fails does not continue, and the size of an array value does not change. So `let c = h.at(b)` and then `h.at(b) + c` test `b` once. The array that a `set` returns is another value, whose first read tests again. The row keeps `OutOfBounds`.
+
+**Rule S4.16.i (The laws of a size).** (Owner's request of 2026-12-24.) A program's data type that satisfies `Updating` or `Grid`, or a capability that extends one, discharges `built`, `kept` and `ended`, or `Grid`'s `kept`, as Rule S4.8.a says of the laws of an order: `proved`, `E102` where refuted, `E112` until the satisfaction writes `assume prop <law>` for it. The compiler shows a law from the bodies, once they are typed, by the goals of Rule S4.16.e:
+
+- `built`: the value that `tabulate` returns has the size of its first argument.
+- `kept`: the value that `set` returns has the size of `self`, or both its sides, in each branch.
+- `ended`: each value that `get` returns is `Optional.none`, a `get` of a type that has the law at a position that is one only where this one is, or stands where the position is known to be one.
+
+The size of a value is what the body of `size`, `width` or `height` gives, as a term over the fields of `self`: `b.size()` is `b.cells.size()` for the type above. A field with the name of a side is that field, and not the side. A law that these do not show goes to the static prover as any prop does.
+
+The laws hold of every satisfaction, so a goal of `E107` takes the size of what `tabulate` and `set` give on any type. It takes the positions that `tabulate` passes, and the sides of what `Grid.tabulate` builds, from the built-in types alone: no law states those. A law that is assumed and false makes such a goal wrong, as any assumed claim does (`spec/properties.md` Rule P7.8.a).
+
+A type that writes its own `at` may let a read past its end return, and so may one that satisfies a program's capability with a member named `at`, `get`, `size`, `set`, `tabulate`, `width` or `height`, whose default may be what runs: nothing is taken from the bodies of such a type, and its laws are assumed. The body of its `set` therefore has no premise from the refinement, since a call may have proved it by such a read. The same holds of a type with `DenseIndexed` and no `Updating`, and of every type that satisfies `Grid`, whose `at` has no default: each tests or proves a position that it passes on. *(Author's choice.)*
 
 ### 4.17 Resources: `AffineResource`, `Resource of E` and `effect Cleanup of T`
 

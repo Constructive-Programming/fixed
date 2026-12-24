@@ -565,10 +565,27 @@ fn within(c: C is Sized of (A, I)) -> cap of (I is Integral) =
 cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
     Self.fn tabulate(size: I, f: I -> A) -> Self
     fn set(index: I is within(self), value: A) -> Self
+    prop built: forall (n: I, f: I -> A) -> 0 <= n implies Self.tabulate(n, f).size() == n
+    prop kept: forall (c: Self, i: I, v: A) -> 0 <= i && i < c.size() implies c.set(i, v).size() == c.size()
+    prop ended: forall (c: Self, i: I) -> i < 0 || c.size() <= i implies c.get(i).fold((_) -> false, () -> true)
 ```
 
 Each call of `set` proves its index. A function that receives an index
 can ask the same of its own callers, `i: u64 is within(a)`, and promise
 it of its result, as `root` in `bench/imaging/components.fixed` does.
+
+The three laws say what a size is, so a proof can use them. After
+`let b = a.set(i, v)`, an index of `a` is one of `b`, and what a `fold`
+passes from step to step keeps its size where each step keeps it:
+
+```fixed
+fn ones(a: is Updating of (u64, u64)) -> is Updating of (u64, u64) =
+    upto(a.size()).fold(a, (b, i) -> b.set(i, 1))
+```
+
+A type of your own that satisfies `Updating` keeps the laws too. The
+compiler shows them from the bodies where it can, and is `E112` where it
+cannot, until the satisfaction writes `assume prop kept`
+([`stdlib.md` Rule S4.16.i](../stdlib.md)).
 
 > Source: [`examples/11_properties.fixed`](https://github.com/Constructive-Programming/fixed/blob/main/examples/11_properties.fixed)

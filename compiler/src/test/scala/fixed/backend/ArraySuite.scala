@@ -123,7 +123,7 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
     def tested(name: String) =
       val src = java.nio.file.Files.readString(java.nio.file.Path.of("bench", "imaging", s"$name.fixed"))
       ir(name, src, Mode.Default).linesIterator.count(_.contains(boundsAbort))
-    assertEquals(List("filter_chain", "filter_grid", "phantom_fbp").map(tested), List(4, 4, 1))
+    assertEquals(List("filter_chain", "filter_grid", "phantom_fbp").map(tested), List(2, 2, 1))
 
   test("Rule S4.16.f: a grid's set writes in place held alone, and copies a shared one's cells once"):
     val src = header + "fn grid() -> is Grid of f32 with Overflow = Grid.tabulate(9, 9, (x, _y) -> x.toF32())\n\n" +

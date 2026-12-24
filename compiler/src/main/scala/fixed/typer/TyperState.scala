@@ -51,7 +51,9 @@ final case class ClauseInfo(
   * variable when typed; `openOps`: each one of this round whose type was a variable when typed, with that type
   * ([[Ranges.floats]]). `laws`: the props at the top level that a range goal may rest on. `unproved`: how many of the errors are `E107`
   * ([[typeErrors]]); `onArrays`: each call that a proof of `E107` took for one of the built-in array, with the error
-  * where it is not ([[Ranges.checkArrays]]).
+  * where it is not ([[Ranges.checkArrays]]). `steady`: each `fold` of this round whose steps keep a size ([[Folds]]).
+  * `ownSizes`: the size or the sides each data type gives itself; `ownAt`: the data types that write an `at`; `shown`: the
+  * laws of a size that a satisfaction's bodies show ([[OwnSizes]]).
   */
 final case class TyperState(
     types: TypeTable,
@@ -97,7 +99,11 @@ final case class TyperState(
     operations: List[OperationCall] = Nil,
     ambientCaptures: List[AmbientCapture] = Nil,
     propSelf: Option[Type] = None,
-    laws: List[fixed.prover.Law] = Nil
+    laws: List[fixed.prover.Law] = Nil,
+    steady: Map[Span, List[Tree]] = Map.empty,
+    ownAt: Set[SymbolId] = Set.empty,
+    ownSizes: OwnSizes.Table = Map.empty,
+    shown: Set[(Span, String)] = Set.empty
 ):
   def record(tree: Tree, t: Type): TyperState = copy(types = types.updated(tree, t))
 

@@ -367,7 +367,15 @@ Against the runtime's functions, the least of 7 interleaved runs, million user c
 
 **`set` without a test** (built, 2026-12-24; owner's decision). `set` is there only with a refined index: `fn set(index: I is within(self), value: A) -> Self`, with no `OutOfBounds`, no `Optional` and no second member that tests. The seven functions `fx_array_set_*` are gone from the runtime and the device runtime. A trial that wrote `set` in the prelude over a member `put -> is Optional of Self` ran the same instructions as before and was dropped for this. What it took in the typer (`spec/effects.md` Rule E3.6.e): refinements on the parameters of a capability's method, `self` as their argument, the size of a value of a bound in a refinement, and a read that ran as a premise.
 
-`filter_chain` and `filter_grid` needed no change. In `components`, `root` and `joined` take and return positions of the labels (`u64 is within(parent)`), so the walk to the root reads with no test; the two steps of the scan test their pixel, since nothing states the size of a fold's accumulator. Its instructions go from 450.1 to 430.1 million; those of the other two are the same.
+`filter_chain` and `filter_grid` needed no change. In `components`, `root` and `joined` take and return positions of the labels (`u64 is within(parent)`), so the walk to the root reads with no test; the two steps of the scan tested their pixel then, since nothing stated the size of a fold's accumulator. Its instructions go from 450.1 to 430.1 million; those of the other two are the same.
+
+**The size of what is built, written and passed on** (built, 2026-12-24; owner's request, before the merge of the refined `set`). Three limits of the refined `set` are gone:
+
+- **A fold's accumulator** keeps its size where each step keeps it (`spec/effects.md` Rule E3.6.e.9; `typer/Folds.scala`). The two tests of the scan of `components` are gone; they skipped a write without a word where they were false. Its instructions go from 430.0 to 406.1 million, with the same cycles on a loaded machine; those of `filter_chain` go from 333.7 to 331.6 and of `filter_grid` from 341.0 to 340.0.
+- **A type around an array** passes the index of its `set` on without a test (`spec/stdlib.md` Rules S4.16.c, S4.16.i; `typer/OwnSizes.scala`). `Updating` states what a size is, in three laws; a satisfaction proves them from its bodies, or assumes them.
+- **`Grid.set`** has refined coordinates and no `OutOfBounds`, as `Updating.set` has.
+
+What is left: an array in a tuple that a fold passes on, and the `set` of a program's own `Grid` type, whose `at` is always its own, need their tests.
 
 **Small functions in the place of their calls** (built, 2026-12-23; `LoopHints.inlined`), which is C above for any code. A function of at most 24 `let`s with two or three calls, that never reaches itself and that nothing names as a value, is marked `alwaysinline`. LLVM's own limit left `joined` a call in the loop of `components`. The code of a library package and device code carry no mark. Before and after, the least of 9 interleaved runs on a loaded machine, million user cycles:
 

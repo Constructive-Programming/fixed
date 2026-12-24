@@ -125,28 +125,40 @@ cap DenseIndexed of (A, I is DenseIndex) extends Indexed of (I, A) + Sized of (A
 // (spec/stdlib.md Rule S4.16.a).
 cap RandomAccess of (A, I is DenseIndex) extends DenseIndexed of (A, I)
 
-// Rule S4.16.c: building and replacing by position. `set` tests nothing: its caller proves that the index is one.
+// Rule S4.16.c: building and replacing by position. `set` tests nothing: its caller proves that the index is one, from
+// the laws of a size among others, so each satisfaction proves these or assumes them.
 fn within(c: C is Sized of (A, I)) -> cap of (I is Integral) =
     prop inside: 0 <= Self && Self < c.size()
 
 cap Updating of (A, I is Integral) extends DenseIndexed of (A, I):
     Self.fn tabulate(size: I, f: I -> A) -> Self
     fn set(index: I is within(self), value: A) -> Self
+    prop built: forall (n: I, f: I -> A) -> 0 <= n implies Self.tabulate(n, f).size() == n
+    prop kept: forall (c: Self, i: I, v: A) -> 0 <= i && i < c.size() implies c.set(i, v).size() == c.size()
+    prop ended: forall (c: Self, i: I) -> i < 0 || c.size() <= i implies c.get(i).fold((_) -> false, () -> true)
 
 // The bytes of a packed buffer, little-endian, from a byte offset (docs/plans/phase-5.1-numeric-arrays.md §4.4).
 cap LittleEndian:
     fn u16Le(at: u64) -> u16 with OutOfBounds
     fn f32Le(at: u64) -> f32 with OutOfBounds
 
-// Rule S4.16.f: values by column and row, each tested against its own side; `pixels` is the same storage by position,
-// row after row.
+// Rule S4.16.f: values by column and row, a read tested against each side; `pixels` is the same storage by position, row
+// after row.
+fn columnOf(g: G is Grid of A) -> cap of u64 =
+    prop inside: Self < g.width()
+
+fn rowOf(g: G is Grid of A) -> cap of u64 =
+    prop inside: Self < g.height()
+
 cap Grid of A:
     Self.fn tabulate(width: u64, height: u64, f: (u64, u64) -> A) -> Self with Overflow
     fn width -> u64
     fn height -> u64
     fn at(x: u64, y: u64) -> A with OutOfBounds
-    fn set(x: u64, y: u64, value: A) -> Self with OutOfBounds
+    fn set(x: u64 is columnOf(self), y: u64 is rowOf(self), value: A) -> Self
     fn pixels -> is RandomAccess of (A, u64)
+    prop kept: forall (g: Self, x: u64, y: u64, v: A) -> x < g.width() && y < g.height() implies
+        g.set(x, y, v).width() == g.width() && g.set(x, y, v).height() == g.height()
 
 cap Optional extends Functor + Folding:
     Self.fn some(value: Part) -> Self
@@ -486,9 +498,7 @@ Raster satisfies Grid of A:
         if x < self.width && y < self.height: self.cells.at(y.wrappingMul(self.width).wrappingAdd(x))
         else: OutOfBounds.outOfBounds()
     fn set(x: u64, y: u64, value: A) = match self:
-        Raster.Raster(w, h, cells) =>
-            if x < w && y < h: Raster.Raster(w, h, cells.set(y.wrappingMul(w).wrappingAdd(x), value))
-            else: OutOfBounds.outOfBounds()
+        Raster.Raster(w, h, cells) => Raster.Raster(w, h, cells.set(y.wrappingMul(w).wrappingAdd(x), value))
     fn pixels = self.cells
 Decoded satisfies Result of (DecodeError, A):
     Ok as ok

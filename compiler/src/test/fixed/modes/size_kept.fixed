@@ -1,0 +1,42 @@
+// The laws of a size (spec/stdlib.md Rule S4.16.i) and what a fold passes on (spec/effects.md Rule E3.6.e.9): writes with
+// no test in a fold, in a type around an array and in a grid, each at a position that only the sizes prove.
+use std.io.Console
+
+type Own = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+data Boxed:
+    Boxed(cells: Array of u64)
+
+Boxed satisfies Updating of (u64, u64):
+    fn size = self.cells.size()
+    fn get(i: u64) = self.cells.get(i)
+    Self.fn tabulate(n: u64, f: u64 -> u64) = Boxed.Boxed(Updating.tabulate(n, f))
+    fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v))
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn joined(xs: List of String) -> String = xs.fold("", (acc, x) -> acc.concat(x).concat(" "))
+
+// Each step writes at its own position, or passes on what it got.
+fn evens(a: Own) -> Own with Overflow =
+    upto(a.size()).fold(a, (b, i) -> if i % 2 == 0: b.set(i, 100 + i) else: b)
+
+fn last(a: Own) -> Own with Overflow = if 0 < a.size(): evens(a).set(a.size() - 1, 7) else: a
+
+fn diagonal(g: Raster of u64) -> Raster of u64 =
+    upto(g.width).fold(g, (h, i) -> if i < h.height: h.set(i, i, 1) else: h)
+
+fn boxes(n: u64) -> Boxed = Updating.tabulate(n, (i) -> i)
+
+fn bumped(b: Boxed) -> Boxed with OutOfBounds + Overflow =
+    upto(b.size()).fold(b, (c, i) -> c.set(i, c.at(i) + 1))
+
+fn squares() -> Raster of u64 with Overflow = Grid.tabulate(3, 2, (_x, _y) -> 0)
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    let a = last(Updating.tabulate(5, (i) -> i))
+    Console.printLine(joined(upto(5).map((i) -> a.at(i).show())))
+    let b = bumped(boxes(3)).set(0, 9)
+    Console.printLine(joined(upto(3).map((i) -> b.at(i).show())))
+    let g = diagonal(squares())
+    Console.printLine(joined(upto(6).map((i) -> g.pixels.at(i).show())))

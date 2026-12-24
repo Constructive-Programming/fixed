@@ -212,8 +212,9 @@ replaced.
 
 A write is never tested: `set` takes a position that the compiler was
 shown. In `components` the functions that walk the labels take and return
-positions in their types, so the walk reads with no test either, which
-removes 4% of the kernel's instructions.
+positions in their types, so the walk reads with no test either, and the
+labels keep their size from step to step of the scan, so no step tests
+its pixel. The two remove 10% of the kernel's instructions.
 
 A small function that is called from two or three places is compiled in
 the place of each call. That removes 18% of the instructions of

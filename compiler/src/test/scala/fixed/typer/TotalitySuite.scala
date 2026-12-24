@@ -776,6 +776,16 @@ class TotalitySuite extends munit.FunSuite:
       ).replace("(other: M)", "(other: Self)").replace("-> M = self", "-> Self = self")
     accepted(lift + generic + "fn main() -> () with Overflow =\n    let _m = 7 is M of u8\n    ()\n")
 
+  test("Rule 7.4.h: a static member called by its capability's name runs the body of the data type the call builds"):
+    def boxed(tabulate: String) =
+      "data Boxed:\n    Boxed(cells: Array of u64)\n\nBoxed satisfies Updating of (u64, u64):\n" +
+        "    fn size = self.cells.size()\n    fn get(i: u64) = self.cells.get(i)\n" +
+        "    fn set(i: u64, v: u64) = Boxed.Boxed(self.cells.set(i, v))\n" +
+        s"    Self.fn tabulate(n: u64, f: u64 -> u64) = $tabulate\n"
+    accepted(boxed("Boxed.Boxed(Updating.tabulate(n, f))"))
+    val own = compileCode(boxed("Updating.tabulate(n, f)") + "\nfn main() -> () = ()\n").diagnostics
+    assert(own.exists(d => d.code == DiagCode.T027 && d.message.contains("`Boxed.tabulate` calls itself")), own)
+
   test("Rule 7.4.i: an unproved derived unfold requires Diverge, while counter and structural shapes do not"):
     val forever = "fn forever() -> List of u64 = List.unfold(0, (i) -> List.Cons(i, i))\n"
     val err = compileCode(forever).diagnostics.filter(_.isError)
