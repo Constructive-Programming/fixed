@@ -1,0 +1,136 @@
+// SIRT, the simultaneous iterative reconstruction of the Shepp-Logan phantom: the phantom and the Radon transform of
+// `phantom_fbp`, then ten rounds from an empty image. A round projects the image, takes the difference from the
+// measured projections over the length of each line, back-projects it, and adds it over the weight of each pixel.
+// The filtered back-projection reads each array once; here an image goes through both projections in every round.
+// The result is the root mean square error against the phantom, in `f64` throughout.
+// Size: side n; input: n (128)
+use std.io.Console
+
+type Image = Grid of f64
+type Line = RandomAccess of (f64, u64) + Updating of (f64, u64)
+
+// The size: the first line of standard input (0 if it is not a number).
+fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(i, i + 1)
+    )
+
+// An ellipse of the phantom: its value, half axes, centre, and the cosine and sine of its angle.
+data Ellipse:
+    Ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, c: f64, s: f64)
+
+fn ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, degrees: f64) -> Ellipse =
+    let t = degrees * f64.pi / 180.0
+    Ellipse.Ellipse(v, a, b, x, y, t.cos(), t.sin())
+
+fn sheppLogan() -> List of Ellipse =
+    [
+        ellipse(1.0, 0.69, 0.92, 0.0, 0.0, 0.0),
+        ellipse(-0.8, 0.6624, 0.874, 0.0, -0.0184, 0.0),
+        ellipse(-0.2, 0.11, 0.31, 0.22, 0.0, -18.0),
+        ellipse(-0.2, 0.16, 0.41, -0.22, 0.0, 18.0),
+        ellipse(0.1, 0.21, 0.25, 0.0, 0.35, 0.0),
+        ellipse(0.1, 0.046, 0.046, 0.0, 0.1, 0.0),
+        ellipse(0.1, 0.046, 0.046, 0.0, -0.1, 0.0),
+        ellipse(0.1, 0.046, 0.023, -0.08, -0.605, 0.0),
+        ellipse(0.1, 0.023, 0.023, 0.0, -0.606, 0.0),
+        ellipse(0.1, 0.023, 0.046, 0.06, -0.605, 0.0)
+    ]
+
+// The value ellipse `e` adds at (px, py).
+fn valueAt(e: Ellipse, px: f64, py: f64) -> f64 =
+    let dx = px - e.x
+    let dy = py - e.y
+    let u = (dx * e.c + dy * e.s) / e.a
+    let w = (dy * e.c - dx * e.s) / e.b
+    if (u * u + w * w).ieeeLe(1.0): e.v else: 0.0
+
+// The centre of cell `i` of `n` across [-1, 1].
+fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
+
+fn phantom(n: u64) -> Image with Overflow =
+    let es = sheppLogan()
+    Grid.tabulate(n, n, (x, y) ->
+        let (px, py) = (centre(x, n), centre(y, n))
+        es.fold(0.0, (acc, e) -> acc + valueAt(e, px, py))
+    )
+
+fn cosines(n: u64) -> Line = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).cos())
+
+fn sines(n: u64) -> Line = Updating.tabulate(n, (k) -> (k.toF64() * f64.pi / n.toF64()).sin())
+
+// The image at column `u`, row `w` (in pixels), between its four neighbours; 0 past the edge.
+fn bilinear(img: Image, u: f64, w: f64) -> f64 with Overflow + OutOfBounds =
+    let last = (img.width - 1).toF64()
+    if (0.0).ieeeLe(u) && u.ieeeLt(last) && (0.0).ieeeLe(w) && w.ieeeLt(last):
+        let (x, y) = (u.truncateToU64(), w.truncateToU64())
+        let (fx, fy) = (u - x.toF64(), w - y.toF64())
+        (img.at(x, y) * (1.0 - fx) + img.at(x + 1, y) * fx) * (1.0 - fy) + (img.at(x, y + 1) * (1.0 - fx) + img.at(x + 1, y + 1) * fx) * fy
+    else:
+        0.0
+
+// Row k, column d: the integral along the line at distance `centre(d, n)` from the centre, at angle k.
+fn radon(img: Image, cs: Line, sn: Line) -> Image with Overflow + OutOfBounds =
+    let n = img.width
+    let half = n.toF64() / 2.0
+    let step = 2.0 / n.toF64()
+    Grid.tabulate(n, n, (d, k) ->
+        let t = centre(d, n)
+        let (c, s) = (cs.at(k), sn.at(k))
+        upto(n).fold(0.0, (acc, j) ->
+            let r = centre(j, n)
+            let u = (t * c - r * s + 1.0) * half - 0.5
+            let w = (t * s + r * c + 1.0) * half - 0.5
+            acc + bilinear(img, u, w)
+        ) * step
+    )
+
+// The detectors that see each pixel, their values summed over the angles, between the two nearest.
+fn backProjected(q: Image, cs: Line, sn: Line) -> Image with Overflow + OutOfBounds =
+    let n = q.width
+    let half = n.toF64() / 2.0
+    let last = (n - 1).toF64()
+    Grid.tabulate(n, n, (x, y) ->
+        let (px, py) = (centre(x, n), centre(y, n))
+        upto(q.height).fold(0.0, (acc, k) ->
+            let u = (px * cs.at(k) + py * sn.at(k) + 1.0) * half - 0.5
+            if (0.0).ieeeLe(u) && u.ieeeLt(last):
+                let d = u.truncateToU64()
+                let f = u - d.toF64()
+                acc + q.at(d, k) * (1.0 - f) + q.at(d + 1, k) * f
+            else:
+                acc
+        )
+    )
+
+fn rmse(a: RandomAccess of (f64, u64), b: RandomAccess of (f64, u64)) -> f64 with OutOfBounds =
+    let sum = upto(a.size()).fold(0.0, (acc, i) ->
+        let d = a.at(i) - b.at(i)
+        acc + d * d
+    )
+    (sum / a.size().toF64()).sqrt()
+
+// `a / b`, and 0 where no line or no pixel gave `b` a weight.
+fn over(a: f64, b: f64) -> f64 = if (0.0).ieeeLt(b): a / b else: 0.0
+
+fn constant(n: u64, v: f64) -> Image with Overflow = Grid.tabulate(n, n, (_x, _y) -> v)
+
+fn main() -> () with Console + Decode + Overflow + OutOfBounds =
+    let n = readSize()
+    let img = phantom(n)
+    let (cs, sn) = (cosines(n), sines(n))
+    let measured = radon(img, cs, sn)
+    let lengths = radon(constant(n, 1.0), cs, sn)
+    let weights = backProjected(constant(n, 1.0), cs, sn)
+    let found = upto(10).fold(constant(n, 0.0), (f, _) ->
+        let p = radon(f, cs, sn)
+        let rest = Grid.tabulate(n, n, (d, k) -> over(measured.at(d, k) - p.at(d, k), lengths.at(d, k)))
+        let back = backProjected(rest, cs, sn)
+        Grid.tabulate(n, n, (x, y) -> f.at(x, y) + over(back.at(x, y), weights.at(x, y)))
+    )
+    Console.printLine(rmse(found.pixels, img.pixels).show())

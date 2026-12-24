@@ -48,6 +48,16 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
   test("components: union-find writes and reads one array in the same loop"):
     results("components", "64\n".getBytes)
 
+  /** Without the filter the mean difference from the clean image is above 3000. */
+  test("median_filter: an array of its own for each pixel, sorted in place, takes the impulses out"):
+    val sums = results("median_filter", "48\n".getBytes)
+    assert(sums.forall(_ < 48 * 48 * 500), sums)
+
+  /** The failed reuse tests are of `Raster` cells, two in a round; the program calls no `set`. */
+  test("sirt: ten rounds through both projections come near the phantom"):
+    val errors = results("sirt", "32\n".getBytes, shared = 21)
+    assert(errors.forall(_ < 0.16), errors)
+
   test("phantom_fbp: the reconstruction is near the phantom"):
     val errors = results("phantom_fbp", "64\n".getBytes, shared = 1)
     assert(errors.forall(_ < 0.1), errors)

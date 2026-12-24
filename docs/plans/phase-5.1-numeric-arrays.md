@@ -290,6 +290,8 @@ Both sides are built as the runtime baselines are (`clang -O2`). Both go through
 | `phantom_fbp` | size `n` (256) on stdin | Shepp–Logan phantom built in Fixed; Radon transform by line sampling; Ram-Lak ramp filter as a spatial convolution (no FFT, both sides); back-projection with linear interpolation | the RMSE against the phantom equal to the C twin's within 1e-9 relative, 0.0447 at `n` = 256; below 0.1 at `n` = 64 (`ImagingSuite`) |
 | `filter_chain` | size `n` (1024) | synthetic gradient image; Gaussian 5×5, Sobel magnitude, histogram equalisation | checksum equal to the C twin's within 1e-9 relative |
 | `filter_grid` | size `n` (1024) | `filter_chain` written over the prelude's `Grid` (added after S10): what `Grid` costs over a flat array | checksum as `filter_chain`'s; its C twin is `filter_chain.c` |
+| `median_filter` | size `n` (512) on stdin | a smooth image with impulse noise in a tenth of its pixels; the median of each 5×5 neighbourhood, by a partial exchange sort in an array of its own (added 2026-12-24) | the sum of the differences from the clean image equal to the C twin's |
+| `sirt` | size `n` (128) on stdin | the phantom and Radon transform of `phantom_fbp`; ten rounds of SIRT, each with a forward projection and a back-projection (added 2026-12-24) | the RMSE against the phantom equal to the C twin's within 1e-9 relative, 0.1407 at `n` = 128 |
 | `beer_lambert` | `n` `u16` counts, raw on stdin (4,194,304, written by the seeded `c/beer_lambert.gen.c`) | `-log(I / I0)` per pixel, through `readAll` and `u16Le` | sum equal to the C twin's within 1e-9 relative |
 | `components` | size `n` (2048) | a synthetic mask; 4-connected components by union-find in one array of parents; their areas (added after S12) | the sum of the squared areas equal to the C twin's |
 | `lodopab_fbp` | one measured sinogram and its ground truth, raw `f32` on stdin (below) | the reconstruction half of `phantom_fbp` at 1000 angles × 513 detectors, to 362 × 362 | PSNR equal to the C twin's within 1e-9 relative |
@@ -327,6 +329,18 @@ The checks are the whole difference. They are those of `voxel`: `(z * height + y
 **The facts in the types** (2026-12-23, `docs/decisions/P9-algebraic-props.md`, stage 3). `walnut_fdk` now says in its signatures what each function expects of a volume and of a position, and has three props at the top level and the invariant of its three sides. No check is left in the loops of the reconstruction: 5861 / 24734 against 6072 / 22103 of C, 0.97 / 1.12 (least of 10 interleaved runs; 8506 / 51201 before, in the same runs). `psnr` keeps a bounds test for each voxel.
 
 `phantom_cone` says the same since 2026-12-24, with the same three props and invariant: 1459 / 4609 against 1538 / 6228 before (least of 9 interleaved runs), which is the code without checks of the table above. Its loops keep no check; `rmse` keeps one bounds test for each voxel. The cosines and sines of the places are two fields of one type, `Orbit is around(v)`. As two parameters `cs: L is Line + places(q), sn: L` they compiled too, but `backProjected` kept the bounds tests of both reads.
+
+**Median and SIRT** (built, 2026-12-24). Both kernels use code the others do not: a small array for each pixel that is written in place, and images that live from one round to the next. Neither needed a change of the compiler. Least user cycles and instructions, in millions, of 11 runs:
+
+| Program | C | Fixed | ×C |
+|---|---:|---:|---:|
+| `median_filter` | 325 / 593 | 339 / 721 | 1.04 / 1.22 |
+| `sirt` | 1193 / 3363 | 1141 / 3403 | 0.96 / 1.01 |
+
+`median_filter` allocates its 25 values on the heap for each pixel, where C has them on the stack. What the programs could not say, or only in one way:
+
+- **Integers of two widths.** No member takes a `u64` to a `u16` or back, so an image of `u16` cannot be computed from its coordinates or summed in a `u64`. The kernel holds `f32`. The one way today is through a float (`x.toF64().truncateToU8()`).
+- **A size across a call.** `median` builds its window itself: as a parameter of a bounded type the window had no known size, and `set` was refused (`E107`).
 
 2DeteCT and TomoBank are not used yet.
 

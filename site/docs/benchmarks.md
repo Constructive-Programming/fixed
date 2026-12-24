@@ -11,7 +11,7 @@ Three suites, all reproducible from the repository:
    in C. The report of each run gives, per program, wall time, peak
    RSS, instructions, cycles, and the runtime's allocation, reuse,
    `dup` and `drop` counters. This page summarises the latest one.
-2. **[Imaging kernels](#imaging-kernels)**: eight programs over numeric
+2. **[Imaging kernels](#imaging-kernels)**: ten programs over numeric
    arrays under `bench/imaging`, measured the same way.
 3. **[Front-end suite](#front-end-suite)**: JMH over the compiler's
    own scanner, parser, namer and typer, one op = one pass over the
@@ -141,7 +141,7 @@ were and how they were corrected.
 
 ## Imaging kernels
 
-Eight programs over the packed array of numbers, each with a C version
+Ten programs over the packed array of numbers, each with a C version
 (`bench/imaging/c`), built and measured as the runtime programs are:
 
 - `phantom_fbp`: the Shepp-Logan phantom at 256 × 256, its Radon
@@ -150,6 +150,11 @@ Eight programs over the packed array of numbers, each with a C version
   equalisation on a 1024 × 1024 image of `f32`.
 - `filter_grid`: `filter_chain` written over the prelude's `Grid`, with
   `img.at(x, y)` where `filter_chain` indexes a flat array.
+- `median_filter`: a 5×5 median against impulse noise on a 512 × 512
+  image of `f32`. Each pixel sorts an array of its own, in place.
+- `sirt`: ten rounds of an iterative reconstruction (SIRT) of the
+  128 × 128 phantom. Each round projects the image and back-projects the
+  difference from the measured projections.
 - `beer_lambert`: 4,194,304 raw `u16` detector counts from standard
   input to line integrals.
 - `lodopab_fbp`: one measured CT slice of
@@ -175,14 +180,16 @@ a loaded machine (2026-12-24,
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `beer_lambert` | 1.01 | 0.99 | 1.00 |
-| `components` | 1.15 | 1.29 | 1.00 |
-| `filter_chain` | 0.95 | 1.02 | 1.01 |
-| `filter_grid` | 0.98 | 1.05 | 1.00 |
-| `lodopab_fbp` | 1.03 | 1.12 | 0.95 |
-| `phantom_cone` | 0.93 | 1.13 | 0.97 |
-| `phantom_fbp` | 0.98 | 1.03 | 0.92 |
-| `walnut_fdk` | 1.02 | 1.12 | 0.96 |
+| `beer_lambert` | 1.01 | 0.99 | 0.99 |
+| `components` | 1.14 | 1.29 | 1.00 |
+| `filter_chain` | 0.95 | 1.02 | 0.97 |
+| `filter_grid` | 0.97 | 1.05 | 0.98 |
+| `lodopab_fbp` | 1.02 | 1.12 | 0.98 |
+| `median_filter` | 1.04 | 1.22 | 1.00 |
+| `phantom_cone` | 0.92 | 1.13 | 1.04 |
+| `phantom_fbp` | 0.98 | 1.03 | 1.03 |
+| `sirt` | 0.96 | 1.01 | 1.11 |
+| `walnut_fdk` | 1.05 | 1.12 | 0.96 |
 
 The test that an array is held alone runs without a call at each write.
 That took `components` from 1.5 to 1.3 times the cycles of C, and 3% off

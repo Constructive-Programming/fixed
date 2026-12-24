@@ -1,0 +1,56 @@
+// A 5×5 median filter against impulse noise, on an n × n image of `f32`: a smooth image, about a tenth of its pixels
+// set to 0 or 65535; then each pixel becomes the median of its neighbourhood, whose positions
+// past an edge are held at the edge. The 25 values are sorted in place up to the middle one, so each pixel builds an
+// array of its own and swaps in it, which no other kernel does.
+// The result is the sum of the differences from the image without noise.
+// Size: side n; input: n (512)
+use std.io.Console
+
+type Image = Grid of f32
+type Window = RandomAccess of (f32, u64) + Updating of (f32, u64)
+
+// The size: the first line of standard input (0 if it is not a number).
+fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+// The numbers from `a` up to `b`, without `b`.
+fn range(a: u64, b: u64) -> List of u64 =
+    List.unfold(a, (i) ->
+        if i >= b:
+            List.Nil
+        else:
+            List.Cons(i, i + 1)
+    )
+
+// The coordinate `x + d - 2`, held inside 0 .. n - 1.
+fn near(x: u64, d: u64, n: u64) -> u64 with Overflow =
+    if x + d < 2: 0
+    else if x + d - 2 >= n: n - 1
+    else: x + d - 2
+
+fn clean(x: u64, y: u64) -> f32 with Overflow = ((x * 97 + y * 61 + x * y / 8) % 8192 + 20000).toF32()
+
+fn noisy(n: u64) -> Image with Overflow =
+    Grid.tabulate(n, n, (x, y) ->
+        let r = (x * 7919 + y * 104729 + x * y * 31) % 211
+        if r < 10: 0.0 else if r < 20: 65535.0 else: clean(x, y)
+    )
+
+// The smaller of the values at `i` and `j` in place `i`, the greater in place `j`.
+fn ordered(w: Window, i: u64 is within(w), j: u64 is within(w)) -> Window with OutOfBounds =
+    let (a, b) = (w.at(i), w.at(j))
+    if b.ieeeLt(a): w.set(i, b).set(j, a) else: w
+
+fn median(img: Image, x: u64, y: u64) -> f32 with Overflow + OutOfBounds =
+    let window = Updating.tabulate(25, (i) -> img.at(near(x, i % 5, img.width), near(y, i / 5, img.height)))
+    range(0, 13).fold(window, (w, i) -> range(i + 1, 25).fold(w, (v, j) -> ordered(v, i, j))).at(12)
+
+fn filtered(img: Image) -> Image with Overflow + OutOfBounds =
+    Grid.tabulate(img.width, img.height, (x, y) -> median(img, x, y))
+
+fn main() -> () with Console + Decode + Overflow + OutOfBounds =
+    let n = readSize()
+    let img = filtered(noisy(n))
+    let sum = range(0, n).fold(0.0, (acc, y) ->
+        range(0, n).fold(acc, (s, x) -> s + (img.at(x, y) - clean(x, y)).abs().toF64())
+    )
+    Console.printLine(sum.show())
