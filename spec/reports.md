@@ -363,7 +363,7 @@ Every command uses this one table: the checker `fixed <file>...`, `fixed compile
 |---|---|---|---|
 | `0` | no failure | — | none; warnings (`W…`, and `T005` where the typer reports a gap) and notes never set an exit code, and every command prints them, a build that succeeds included. |
 | `1` | internal compiler error | any command | none: the compiler itself faulted (an uncaught exception, a failed assertion); it is also what the JVM returns for an uncaught exception |
-| `2` | usage error | the command line, before any phase runs | none: an unknown command or flag, a missing or extra argument, flags that exclude each other, a `ship` flag `--target=`, `--sysroot=` or `--clang=` with an empty value, an input file that cannot be read |
+| `2` | usage error | the command line, before any phase runs | none: an unknown command or flag, a missing or extra argument, flags that exclude each other, a `ship` flag `--target=`, `--cpu=`, `--sysroot=` or `--clang=` with an empty value, an input file that cannot be read |
 | `3` | scan error | package compile: scanner | `E001`–`E009` |
 | `4` | parse error | package compile: parser | `P001`–`P099` |
 | `5` | name error | package compile: namer and typer | `T001`, `T003`, `T004`; `E063`, `E067` (a name that several members answer to, and the arguments do not choose between them, `spec/type_system.md` Rule 6.2.b) |

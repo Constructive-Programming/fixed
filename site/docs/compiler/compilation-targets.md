@@ -5,6 +5,39 @@ LLVM supports. `fixed ship` picks the target: the host by default, or any triple
 `--target`. WebAssembly through WASI and an AMD GPU through HIP are built and run by the test
 suites.
 
+## The processor
+
+A native build runs on every processor of its architecture. `--cpu=<name>` lets it use the
+instructions of a newer one, the runtime included:
+
+```sh
+fixed ship scan.fixed -o scan --cpu=x86-64-v3   # AVX2, x86 processors since about 2013
+fixed ship scan.fixed -o scan --cpu=native      # the processor of this machine
+```
+
+- The names are those of `clang`: `-march` on x86, `-mcpu` elsewhere (`clang --print-supported-cpus`).
+  An unknown name is `error[B004]`.
+- The program stops with an illegal instruction on a processor that lacks what `--cpu` names.
+- A product and a sum are never fused into one rounding, so a program prints the same digits with
+  every `--cpu`.
+- With `--target`, the name is one of the target's processors. A GPU target takes `--gpu-arch`, and
+  `--cpu` is `error[B004]` there.
+
+What it gains depends on the program, so measure it. The
+[imaging kernels](../benchmarks.md#imaging-kernels), in million user cycles on a Ryzen AI MAX+ 395
+(least of 5 interleaved runs, 2026-12-24):
+
+| Program | default | `x86-64-v3` | `native` |
+|---|---:|---:|---:|
+| `components` | 116 | 113 | 116 |
+| `filter_chain` | 57 | 69 | 54 |
+| `lodopab_fbp` | 2281 | 2200 | 1726 |
+| `median_filter` | 339 | 352 | 361 |
+| `phantom_cone` | 976 | 895 | 715 |
+| `phantom_fbp` | 833 | 784 | 553 |
+| `sirt` | 1141 | 1074 | 770 |
+| `walnut_fdk` | 5917 | 5721 | 5108 |
+
 ## What the IR assumes
 
 - A value travels in one 64-bit slot, on 32-bit targets too (`spec/compilation_model.md` Rule

@@ -31,7 +31,7 @@ object CliParser:
   )
 
   private val equalsShipFlags: Set[String] =
-    Set("--target", "--sysroot", "--clang", "--gpu-arch", "--hipcc")
+    Set("--target", "--sysroot", "--clang", "--gpu-arch", "--hipcc", "--cpu")
 
   private val selectionFlags = Set("--lock", "--profile", "--objective", "--cost-fn")
 
@@ -98,6 +98,7 @@ object CliParser:
       else if ship.compiler.isDefined then Some("--clang")
       else if ship.gpuArch.isDefined then Some("--gpu-arch")
       else if ship.hipcc.isDefined then Some("--hipcc")
+      else if ship.cpu.isDefined then Some("--cpu")
       else None
 
     def hasCompileOnly: Option[String] =
@@ -153,6 +154,7 @@ object CliParser:
           |  --target=<triple>       Cross-compile target (e.g., wasm32-wasip1, amdgcn)
           |  --sysroot=<dir>         Override WASI sysroot directory
           |  --clang=<path>          Override clang executable path
+          |  --cpu=<name>            Processor the program may assume (e.g., x86-64-v3, native)
           |  --gpu-arch=<gfx...>     AMD GPU target ISA for --target=amdgcn
           |  --hipcc=<path>          Override hipcc host compiler for --target=amdgcn
           |  --explain-selection     Emit representation selection report
@@ -203,7 +205,7 @@ object CliParser:
           |
           |Ship-only options:
           |  --stats, --target=<triple>, --sysroot=<dir>, --clang=<path>,
-          |  --gpu-arch=<gfx...>, --hipcc=<path>
+          |  --cpu=<name>, --gpu-arch=<gfx...>, --hipcc=<path>
           |
           |Use '--' to pass filenames starting with '-' or matching a command name
           |(or write an explicit path such as './link').""".stripMargin
@@ -381,6 +383,9 @@ object CliParser:
       case s if s.startsWith("--hipcc=") =>
         parseNonEmpty("--hipcc", s.stripPrefix("--hipcc="))
           .map(v => flags.edit(_.ship.hipcc := Some(v)))
+      case s if s.startsWith("--cpu=") =>
+        parseNonEmpty("--cpu", s.stripPrefix("--cpu="))
+          .map(v => flags.edit(_.ship.cpu := Some(v)))
       case s if knownEqualsFlags.contains(s) =>
         Left(CliError(s"flag '$s' requires '=VALUE'"))
       case s if s.contains('=') && knownBoolFlags.contains(s.takeWhile(_ != '=')) =>

@@ -344,7 +344,8 @@ object Backend:
     * `target` cross-compiles: the triple goes to both `clang` runs, and a WebAssembly target uses
     * the wasi-sdk clang and sysroot unless `compiler` and `sysroot` say otherwise. The IR carries
     * no triple, so the same text serves every target. `amdgcn` builds a GPU code object and a host
-    * launcher instead ([[Gpu.ship]]), without counters or checks.
+    * launcher instead ([[Gpu.ship]]), without counters or checks. `cpu` names the processor the program may assume
+    * ([[cpuFlags]]).
     *
     * One process compiles the runtime once for each compiler and flags ([[runtimes]]): the tests build hundreds of
     * programs.
@@ -358,9 +359,12 @@ object Backend:
       sysroot: Option[Path] = None,
       compiler: Option[String] = None,
       gpuArch: Option[String] = None,
-      hipcc: Option[String] = None
+      hipcc: Option[String] = None,
+      cpu: Option[String] = None
   ): Either[Diagnostic, Path] =
-    if target.exists(_.startsWith("amdgcn")) then
+    if target.exists(_.startsWith("amdgcn")) && cpu.isDefined then
+      Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, "a GPU target takes --gpu-arch, not --cpu"))
+    else if target.exists(_.startsWith("amdgcn")) then
       Gpu.ship(ir, out, Gpu.Tools(gpuArch, compiler, hipcc), checks || stats)
     else
       sysrootFor(target, sysroot).left
@@ -373,7 +377,8 @@ object Backend:
           val bc = dir.resolve(s"${out.getFileName}.rt.bc")
           val log = new StringBuilder
           val cc = compilerFor(target, compiler)
-          val platform = target.toList.map(t => s"--target=$t") ++ root.toList.map(r => s"--sysroot=$r")
+          val platform = target.toList.map(t => s"--target=$t") ++ root.toList.map(r => s"--sysroot=$r") ++
+            cpuFlags(target, cpu)
           val runtime = Seq(cc, "-O2", "-std=c11", "-c", "-emit-llvm") ++ platform ++
             (if checks then Seq("-DFX_CHECK_EXCL", "-DFX_CHECK_FRAME", "-DFX_CHECK_FREE") else Nil) ++
             (if stats then Seq("-DFX_STATS") else Nil)
@@ -398,6 +403,13 @@ object Backend:
             val why = if code == -1 then s"`$cc` not found on PATH" else s"`$cc` failed:\n$log"
             Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, why))
         }
+
+  /** The `clang` flags that let a build use every instruction of `cpu`: `-march` names an x86 processor, `-mcpu` any
+    * other. A product and a sum are never fused into one rounding, so a program prints the same on every processor.
+    */
+  private[fixed] def cpuFlags(target: Option[String], cpu: Option[String]): List[String] =
+    val x86 = List("amd64", "x86", "i386", "i686").exists(target.getOrElse(sys.props("os.arch")).startsWith)
+    cpu.toList.flatMap(c => List(s"${if x86 then "-march" else "-mcpu"}=$c", "-ffp-contract=off"))
 
   /** IR that names the runtime's `main`, which nothing in the program does, so that `ship` links it. On WebAssembly
     * the C library calls a `main` without parameters by the alias `__main_void`.

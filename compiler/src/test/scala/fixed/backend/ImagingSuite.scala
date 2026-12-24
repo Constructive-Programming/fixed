@@ -67,6 +67,18 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
     val errors = results("phantom_cone", "24\n".getBytes, shared = 2)
     assert(errors.forall(_ < 0.12), errors)
 
+  test("ship --cpu=native: the reconstruction is the same to the last bit"):
+    val source = Files.readString(Path.of("bench/imaging/phantom_fbp.fixed"))
+    val printed = List(None, Some("native")).map { cpu =>
+      val exe = dir.resolve(s"fbp-cpu-${cpu.getOrElse("default")}")
+      val built = Backend.ship(ir("phantom_fbp", source, Mode.Default), exe, cpu = cpu)
+      val file = built.fold(d => fail(d.message), identity).toAbsolutePath
+      val (code, out, err) = Native.exec(Seq(file.toString), "64\n".getBytes, file, Map.empty)
+      assertEquals(code, 0, String(err, "UTF-8"))
+      String(out, "UTF-8")
+    }
+    assertEquals(printed(1), printed(0))
+
   /** Air outside the head is black, the skull bright. */
   test("phantom_fbp, filter_chain and phantom_cone write their image as PGM"):
     val images = List("phantom_fbp", "filter_chain", "phantom_cone").map { name =>

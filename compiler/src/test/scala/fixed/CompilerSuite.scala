@@ -170,6 +170,22 @@ class CompilerSuite extends munit.FunSuite:
     assertEquals(Backend.sysrootFor(None, None), Right(None))
     assertEquals(Backend.sysrootFor(Some("x86_64-linux-gnu"), None), Right(None))
 
+  test(
+    "--cpu names the processor by the flag its architecture has, never fuses a product and a sum, and is not a GPU's"
+  ):
+    val v3 = Some("x86-64-v3")
+    assertEquals(Backend.cpuFlags(Some("x86_64-linux-gnu"), v3), List("-march=x86-64-v3", "-ffp-contract=off"))
+    assertEquals(
+      Backend.cpuFlags(Some("aarch64-linux-gnu"), Some("cortex-a76")),
+      List("-mcpu=cortex-a76", "-ffp-contract=off")
+    )
+    assertEquals(Backend.cpuFlags(None, None), Nil)
+    val gpu = Backend.ship("", java.nio.file.Path.of("unused"), target = Some("amdgcn"), cpu = v3)
+    assertEquals(gpu.left.map(_.code), Left(DiagCode.B004))
+    val (code, out, err) = runMain("ship", "--cpu=", "f.fixed", "-o", "out")
+    assertEquals((code, out), (2, ""))
+    assert(err.startsWith("usage:"), err)
+
   test("4.1.M8: --budget <n> is taken from any position; a malformed one stays for the usage error"):
     val plain = List("ship", "f.fixed", "-o", "out")
     List(0, 1, 2, 4).foreach { i =>

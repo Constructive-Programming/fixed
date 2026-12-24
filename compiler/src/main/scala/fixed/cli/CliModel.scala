@@ -15,7 +15,8 @@ final case class ShipConfig(
     compiler: Option[String] = None,
     sysroot: Option[Path] = None,
     hipcc: Option[String] = None,
-    gpuArch: Option[String] = None
+    gpuArch: Option[String] = None,
+    cpu: Option[String] = None
 )
 
 /** Common options shared across checking, compilation and shipping. */

@@ -339,6 +339,7 @@ Source builds can apply the chosen representation during lowering. Compiled pack
 sbt "run -- examples/01_basics.fixed"                          # check; prints diagnostics, exit code by error class
 sbt "run -- compile examples/01_basics.fixed -o 01.ll"         # LLVM IR
 sbt "run -- ship examples/01_basics.fixed -o 01"               # native executable, via clang
+sbt "run -- ship examples/01_basics.fixed -o 01 --cpu=native"  # with the instructions of this machine's processor
 sbt "run -- ship examples/01_basics.fixed -o 01.wasm --target=wasm32-wasip1" # WASI module
 sbt "run -- ship examples/01_basics.fixed -o 01.gpu --target=amdgcn --gpu-arch=gfx1151" # AMD GPU executable
 sbt "run -- compile examples/01_basics.fixed --explain-memory" # memory and clone report

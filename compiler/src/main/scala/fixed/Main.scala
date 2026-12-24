@@ -206,7 +206,8 @@ object Main:
         ship.compiler.map("--clang=" + _),
         ship.sysroot.map(p => s"--sysroot=$p"),
         ship.hipcc.map("--hipcc=" + _),
-        ship.gpuArch.map("--gpu-arch=" + _)
+        ship.gpuArch.map("--gpu-arch=" + _),
+        ship.cpu.map("--cpu=" + _)
       ).flatten
       handlers.sourceLink.get(args, opts, ship.stats)
     else if explainSel && handlers.selectionReport.isEmpty then
@@ -225,7 +226,8 @@ object Main:
                 sysroot = ship.sysroot,
                 compiler = ship.compiler,
                 gpuArch = ship.gpuArch,
-                hipcc = ship.hipcc
+                hipcc = ship.hipcc,
+                cpu = ship.cpu
               )
               .fold(d => { CliOutput.singleDiagnostic(file, d); exitCode(List(d)) }, _ => 0)
             if shipCode == 0 && explainSel then

@@ -343,7 +343,8 @@ object LinkCli:
     val dir = Backend.outputDir(out)
     val cc = Backend.compilerFor(cfg.target, cfg.tools.get("--clang="))
     val platform = cfg.target.toList.map(t => s"--target=$t") ++
-      cfg.tools.get("--sysroot=").toList.map(r => s"--sysroot=$r")
+      cfg.tools.get("--sysroot=").toList.map(r => s"--sysroot=$r") ++
+      Backend.cpuFlags(cfg.target, cfg.tools.get("--cpu="))
     val rtSrc = Backend.writeRuntime(dir, "fixed_rt.c")
     val rtBc = dir.resolve(s"${out.getFileName}.rt.bc")
     val rtCmd = Seq(cc, "-O2", "-std=c11", "-c", "-emit-llvm") ++ platform ++
@@ -375,7 +376,8 @@ object LinkCli:
           sysroot = cfg.tools.get("--sysroot=").map(Path.of(_)),
           compiler = cfg.tools.get("--clang="),
           gpuArch = cfg.tools.get("--gpu-arch="),
-          hipcc = cfg.tools.get("--hipcc=")
+          hipcc = cfg.tools.get("--hipcc="),
+          cpu = cfg.tools.get("--cpu=")
         )
         .fold(d => { Console.err.println(s"error[${d.code}]: ${d.message}"); d.code.errorClass }, _ => 0)
 
@@ -389,7 +391,7 @@ object LinkCli:
       else Right((Some(Path.of(args(idx + 1))), args.patch(idx, Nil, 2)))
 
   private def extractToolFlags(args: List[String]): (Map[String, String], List[String]) =
-    val prefixes = List("--sysroot=", "--clang=", "--gpu-arch=", "--hipcc=")
+    val prefixes = List("--sysroot=", "--clang=", "--gpu-arch=", "--hipcc=", "--cpu=")
     val (matched, others) = args.partition(a => prefixes.exists(a.startsWith))
     val kv = matched.flatMap(a => prefixes.find(a.startsWith).map(p => p -> a.stripPrefix(p))).toMap
     (kv, others)

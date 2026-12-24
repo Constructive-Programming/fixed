@@ -210,6 +210,8 @@ device address spaces, and `llvm-link` casts the references (`spec/compilation_m
   `WASI_SDK_PATH` gives; `wasm32-wasip1` is the WASI target. `--target=amdgcn` builds a GPU
   executable: `--gpu-arch=<gfx...>` names the ISA (`rocminfo` supplies the first one when absent),
   `--clang` overrides the device compiler (`clang++ -x hip`) and `--hipcc` the host one.
+  `--cpu=<name>` (2026-12-24) passes `-march` (x86) or `-mcpu` to both `clang` runs, with
+  `-ffp-contract=off`; the default stays the oldest processor of the architecture.
 - **Toolchain:** `clang` on `PATH`. A wasm target needs wasi-sdk, whose clang carries the wasm32
   builtins and whose sysroot is `share/wasi-sysroot`. The development machine has LLVM 23 and
   wasi-sdk 35. Opaque pointers only.

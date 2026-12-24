@@ -86,6 +86,7 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
 ./hello.gpu
 ```
 
+`--cpu=<name>` lets a build use the instructions of a newer processor (`x86-64-v3`, `native`).
 `--sysroot=<dir>` and `--clang=<path>` override the paths `WASI_SDK_PATH` gives; `--gpu-arch`
 names the GPU's ISA (`rocminfo` supplies the first one when absent) and `--hipcc` the host
 compiler. See [Compilation targets](compiler/compilation-targets.md) for the layout rules the IR
