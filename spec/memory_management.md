@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.48
+**Status:** Draft v0.5.49
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-25
+
+**Changes from v0.5.48.** §17: lanes are built for the `tabulate` of the built-in array on the CPU. Rule MM17.1: the array is not counted while lanes fill it. Rule MM17.2 lists what each thread has of its own. Rule MM16.4: the GPU target still runs one lane.
 
 **Changes from v0.5.47.** §17 (owner's decision of 2026-12-25, `docs/plans/parallel-lanes.md`; no lane is built): Rule MM17.1 says that a lane changes only the counts of cells it made; Rule MM17.2 rests on that, no longer on ownership transfer, which let two lanes own one cell. A place where a lane would change another count does not fork; Rule MM17.3, which would lift that, is not part of the first version.
 
@@ -922,13 +924,13 @@ The reason: an array of `u8` or of a two-byte enumeration should take one or two
 - Reference counts are non-atomic: one lane runs, so §17.2's rule holds trivially.
 - `Console.printLine` and `Console.writeByte` append to a device buffer of 64 MiB that the host writes to standard output after the kernel; `Console.readLine` reads a buffer the host filled from standard input. Writes keep the program's order. A program that prints more stops with status 102.
 - **A stop on the device** (an arithmetic panic, an abort that reaches the end of `main`, an internal error, out of memory, a stack overflow) writes its message and status to a buffer the host passed, and ends the wave. The host then writes the output printed so far, then `fixed: <message>` on the standard error, and exits with the status: `fixed: panic: arithmetic overflow at <file>:<line>:<column>` and status 101, as the host runtime does.
-- Parallel lanes (§17) are not emitted on any target yet; the GPU target runs the sequential program.
+- Parallel lanes (§17) are emitted for the CPU only; the GPU target runs the sequential program.
 
 *Note (not a rule):* the device tests of this runtime (`GpuSuite`, enabled by `FIXED_GPU_TESTS=1`) last passed on 2026-12-23 on a `gfx1151`; they are listed in `docs/plans/phase-4.0-backend-slice.md` §4.8. A kernel that does not end cannot be stopped from the host and may hold the GPU until it is reset, so a program is run on the device only after its host build has ended on the same input.
 
 ## 17. Structured parallelism
 
-Fork sites and the quantity rule for lanes are `spec/quantities.md` Rule Q5.13. This section fixes the memory side only.
+Fork sites and the quantity rule for lanes are `spec/quantities.md` Rule Q5.13. This section fixes the memory side only. Built so far: the `tabulate` of the built-in array, on the CPU.
 
 ### 17.1 Lanes (Rule MM17.1)
 
@@ -936,14 +938,14 @@ Fork sites and the quantity rule for lanes are `spec/quantities.md` Rule Q5.13. 
 
 - **Inputs** are borrowed for the duration of the fork, also those the parent owns alone: a node held once may hold one child twice (`spec/quantities.md` Rule Q5.13.b, item 4). Values are immutable, so lanes perform no RC operation on them; the parent drops them after the join. A static or `Frame` value has no count, so a lane may point to one.
 - **Where a lane would need such an operation** (it returns a lent `Heap` value, or stores one in what it builds, or takes one apart to reuse it), the site does not fork, and the memory report names the value.
-- **Outputs** are built into disjoint destinations supplied by the parent, in the parent's regions. The elements of a `tabulate` go into slots of the parent's array, each written by one lane. A lane's result is transferred to the parent at join, never shared during the fork.
+- **Outputs** are built into disjoint destinations supplied by the parent, in the parent's regions. The elements of a `tabulate` go into slots of the parent's array, each written by one lane. While lanes fill it, the array has the count of a static value, so that writing an element neither tests nor changes the count; the parent restores the count at the join. A lane's result is transferred to the parent at join, never shared during the fork.
 - **Lane temporaries** are `Frame` values of the lane, or cells it drops itself, and are freed when the lane ends. A lane that stops early (an abort, `spec/quantities.md` Rule Q5.13.c) drops what it owns, as the way out of any abort does.
 
 Lanes never observe each other's allocations. Fixed has no mutation, so it is disentangled in the MPL sense by construction.
 
 ### 17.2 Non-atomic reference counts (Rule MM17.2)
 
-Under §17.1, each count has one writer: during the fork the lane that made the cell, and before and after it the parent. Reference counts are therefore **non-atomic** in all code produced by structured parallelism. The allocator needs the same care: each lane has its own free lists (Rule PR7.3's work list too), and a block freed after the join goes to the lists of the thread that frees it. This resolves OQ-PR2 for every program Fixed can currently express. The header bit that v0.1 reserved for an atomic mode is not needed. Proved for the model of the runtime heap (`formal/Fixed/Memory/Runtime/Lanes.lean`): lanes whose calls interleave in any order keep every count exact, and a lane's call does the same whatever the other lanes' cells hold.
+Under §17.1, each count has one writer: during the fork the lane that made the cell, and before and after it the parent. Reference counts are therefore **non-atomic** in all code produced by structured parallelism. The allocator needs the same care: each lane has its own free lists (Rule PR7.3's work list too), and a block freed after the join goes to the lists of the thread that frees it. As built, every thread has its own free lists and heap chunk, work list, both scratch stacks, and state of an abort under way. A lane that stops on a panic leaves without freeing what it holds: the parent meets the same panic, which ends the program. This resolves OQ-PR2 for every program Fixed can currently express. The header bit that v0.1 reserved for an atomic mode is not needed. Proved for the model of the runtime heap (`formal/Fixed/Memory/Runtime/Lanes.lean`): lanes whose calls interleave in any order keep every count exact, and a lane's call does the same whatever the other lanes' cells hold.
 
 ### 17.3 Deferred dups (Rule MM17.3)
 

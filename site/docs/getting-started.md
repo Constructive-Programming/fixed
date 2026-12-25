@@ -88,6 +88,11 @@ sbt "run -- ship hello.fixed -o hello"
 runtime counters in, and run the executable with `FIXED_RT_STATS=1` to print
 them.
 
+A program that fills a large array (`tabulate`) computes its elements on several
+threads. The result is that of the sequential loop: if elements fail, the lowest
+one is the failure. `FIXED_RT_LANES=4` runs the executable on 4 threads, and
+`--no-parallel` on `ship` builds one that uses a single thread.
+
 ## Look at the memory story
 
 ```sh

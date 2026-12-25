@@ -26,7 +26,8 @@ object CliParser:
     "--no-frames",
     "--no-fusion",
     "--no-scalar",
-    "--no-step-copies"
+    "--no-step-copies",
+    "--no-parallel"
   )
 
   private val equalsShipFlags: Set[String] =
@@ -52,6 +53,7 @@ object CliParser:
       noFusion: Boolean = false,
       noScalar: Boolean = false,
       noStepCopies: Boolean = false,
+      noParallel: Boolean = false,
       maxStepInlineSize: Option[Int] = None,
       budget: Option[Int] = None,
       proverSteps: Option[Long] = None,
@@ -74,6 +76,7 @@ object CliParser:
         frames = !noFrames,
         fusion = !noFusion,
         scalar = !noScalar,
+        parallel = !noParallel,
         steps = steps,
         internal = !ship.stats
       )
@@ -139,6 +142,7 @@ object CliParser:
           |  --no-scalar             Disable scalar replacement
           |  --max-step-inline-size=<n>  Bound optional closure step copies
           |  --no-step-copies        Disable optional closure step copies
+          |  --no-parallel           Run every loop on one thread
           |  -h, --help              Show this help message""".stripMargin
       case Some("ship") =>
         """usage: fixed ship <file.fixed> -o <out> [ship options] [options]
@@ -159,7 +163,8 @@ object CliParser:
           |  --require-proved        Treat open or assumed props as error E106
           |  --no-prop-cache         Prove again; take no result from props.lock
           |  --no-specialise, --budget <n>, --no-ownership-clones, --no-frames,
-          |  --no-fusion, --no-scalar, --max-step-inline-size=<n>, --no-step-copies
+          |  --no-fusion, --no-scalar, --max-step-inline-size=<n>, --no-step-copies,
+          |  --no-parallel
           |  -h, --help              Show this help message""".stripMargin
       case Some("link") =>
         """usage: fixed link <app-dir or file.fixed> [dependency-dir...] [-o <out>] [--explain-selection] [options]
@@ -193,7 +198,7 @@ object CliParser:
           |  --no-specialise         Build only mandatory versions
           |  --budget <n>            Clone budget (also --budget=<n>)
           |  --no-ownership-clones, --no-frames, --no-fusion, --no-scalar,
-          |  --max-step-inline-size=<n>, --no-step-copies
+          |  --max-step-inline-size=<n>, --no-step-copies, --no-parallel
           |  -h, --help              Show this help message
           |
           |Ship-only options:
@@ -350,6 +355,7 @@ object CliParser:
       case "--no-fusion"                                => Right(flags.copy(noFusion = true))
       case "--no-scalar"                                => Right(flags.copy(noScalar = true))
       case "--no-step-copies"                           => Right(flags.copy(noStepCopies = true))
+      case "--no-parallel"                              => Right(flags.copy(noParallel = true))
       case "--explain-memory"                           => Right(flags.copy(explainMemory = true))
       case "--explain-effects"                          => Right(flags.copy(explainEffects = true))
       case "--explain-cardinality"                      => Right(flags.copy(explainCardinality = true))

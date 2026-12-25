@@ -56,6 +56,7 @@ object MemoryReport:
   private def model(unit: CompilationUnit, a: Analysed, frames: Boolean): Value =
     val prepared = Lending(a, frames, Backend.rc)
     val placed = prepared.placed
+    val lanes = Lanes.calls(prepared)
     def where(f: String, x: String) =
       placed.area(f, x) match
         case Some(Frames.Area.Own) =>
@@ -103,6 +104,16 @@ object MemoryReport:
             "at" -> at(k.span),
             "fork" -> Value.Bool(k.admissible),
             "reason" -> Value.Str(k.reason)
+          )
+        )
+      } ++ lanes.getOrElse(f.name, Nil).map { s =>
+        Value.Obj(
+          List(
+            "loop" -> Value.Str(s.loop),
+            "at" -> at(a.spans(s.x)),
+            "fork" -> Value.Bool(s.refused.isEmpty),
+            "reason" ->
+              Value.Str(s.refused.getOrElse("fills an array; its steps only read what they share, and only abort"))
           )
         )
       }

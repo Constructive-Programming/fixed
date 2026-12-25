@@ -12,7 +12,9 @@ package fixed.backend
   * only through its table, so it is as indirect as a closure's code. A `fip fn` never borrows: a caller that
   * keeps the value duplicates it before the call (Rule MM18.3, one body). A loop (a function calling
   * itself in tail position) borrows a parameter only where it passes a borrowed value back to it
-  * ([[inLoop]]): a traversal of a list its caller keeps then counts nothing per step. A copy for a source its callers
+  * ([[inLoop]]): a traversal of a list its caller keeps then counts nothing per step; and the loop that
+  * fills an array borrows every parameter it reads and hands on whole ([[Lanes.standing]]): owned, it would be freed at
+  * the loop's end, no earlier than the caller frees it. A copy for a source its callers
   * keep borrows it whatever its demand ([[Kept]], Rule PR8.2.a).
   */
 object Consume:
@@ -23,6 +25,7 @@ object Consume:
     val needs = (f: Fn) => if indirect(f.name) then Nil else a.demands.params.getOrElse(f.instance, Nil)
     val erased = this.erased(a.fns, a.demands)
     val reading = (f: Fn) => f.params.indices.filter(i => needs(f).lift(i).exists(readOnly)).toSet
+    val standing = a.fns.map(f => f.name -> Lanes.standing(f)).toMap
     val reads = a.fns.map(f => f.name -> (if fip(a, f.name) && !lending(f.name) then Set.empty else reading(f))).toMap
 
     /** Borrowed (original) indices, grown to a fixpoint from none. A [[Kept]] copy borrows its source, which does not
@@ -37,7 +40,9 @@ object Consume:
         f.name -> (
           if DiagnosticRuntime.isPrinter(f.name) then reads(f.name)
           else if lending(f.name) then reads(f.name)
-          else Kept.borrows(f.name) ++ inLoop(f, reads(f.name).filter(i => kept((Kept.origin(f.name), i))))
+          else
+            Kept.borrows(f.name) ++
+              inLoop(f, reads(f.name).filter(i => kept((Kept.origin(f.name), i)) || standing(f.name)(i)))
         )
       ).toMap
       if next == lent then lent else grow(next)

@@ -191,6 +191,23 @@ a loaded machine (2026-12-24,
 | `sirt` | 0.95 | 1.01 | 1.00 |
 | `walnut_fdk` | 1.03 | 1.12 | 0.97 |
 
+These numbers are for one thread, as the C versions have. On several
+threads the kernels fill their arrays in parallel, with the same result
+([`docs/baselines/lanes-2026-12-25.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/lanes-2026-12-25.md)):
+
+| Program | 1 thread (ms) | 4 | 16 |
+|---|---:|---:|---:|
+| `median_filter` | 120 | 38 | 15 |
+| `phantom_cone` | 352 | 102 | 34 |
+| `phantom_fbp` | 302 | 83 | 28 |
+| `sirt` | 424 | 117 | 40 |
+| `filter_grid` | 33 | 13 | 10 |
+| `beer_lambert` | 41 | 21 | 16 |
+| `components` | 74 | 47 | 48 |
+
+The programs that gain least spend their time in what stays sequential:
+reading the input, or a loop that writes one array over and over.
+
 The test that an array is held alone runs without a call at each write.
 That took `components` from 1.5 to 1.3 times the cycles of C, and 3% off
 `filter_chain` and `filter_grid`.
@@ -292,7 +309,8 @@ another directory: `REPORT_DIR=docs/baselines` keeps the report as a
 milestone baseline. `MODES` lists the build modes (default
 `default no-specialise`; a mode is `default`,
 `no-specialise` or `no-ownership-clones`), `B` sets the clone budget
-(`--budget`), and `NAME` and `NOTE` name and describe the report.
+(`--budget`), and `NAME` and `NOTE` name and describe the report. `LANES`
+is the number of threads a Fixed program may use (default 1).
 Instructions and cycles come from `perf stat` when it works; without a
 counter those columns are left out. It needs `sbt`, `clang` and `bc` on
 `PATH`. A program built with `--stats` and run with `FIXED_RT_STATS=1`

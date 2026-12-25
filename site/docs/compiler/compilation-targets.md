@@ -103,8 +103,8 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
 - The decimals of `BigDecimal` are one file both runtimes include, `runtime/fixed_rt_decimal.h`;
   a build writes it beside `fixed_rt.c` or `fixed_rt_gpu.cpp`, so the output directory still
   rebuilds the runtime by hand.
-- Parallel lanes (`spec/quantities.md` Rule Q5.13) are not emitted yet on any target; the GPU
-  target runs the sequential program. The CPU comes first (`docs/plans/parallel-lanes.md`).
+- Parallel lanes (`spec/quantities.md` Rule Q5.13) are built for the CPU only; the GPU target
+  runs the sequential program, and so does WebAssembly (`docs/plans/parallel-lanes.md`).
 - A build needs ROCm (`clang++ -x hip`, `llvm-link`, `opt`, `llc`, `ld.lld`, `hipcc`) and a GPU.
 
 ## Tested targets

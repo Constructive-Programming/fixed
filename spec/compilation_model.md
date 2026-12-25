@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.20
+**Status:** Draft v0.3.21
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-24
+**Last revised:** 2026-12-25
+
+**Changes from v0.3.20.** "The runtime's data and the target": the frame area the IR names is thread-local, for parallel lanes (`spec/quantities.md` Rule Q5.13).
 
 **Changes from v0.3.19.** Rule CM3.6, as built: the runtime function `fx_array_set_slot` is gone, since `set` is a store with no test (`spec/stdlib.md` Rule S4.16.c).
 
@@ -117,7 +119,7 @@ How a value is stored inside a flat container or inside an immediate is its rest
 
 The width is 64 bits on 32-bit targets too. `i64`, `u64` and `f64` are then immediates everywhere and a data cell has the same layout on every target. The price on a 32-bit target is four unused bytes in every field that holds a reference. *(Changed by the owner's decision on the closure layout, round of 2026-11-25.)* A pointer in a slot (a reference, a witness, a table, a closure's code pointer) is its address zero-extended to 64 bits: code and the runtime store it as a full 64-bit value, so a slot's upper half is zero on a 32-bit target, and read it back by keeping its low bytes. Emitted code reads it by a load of pointer width at the slot's address, which takes those low bytes on a little-endian target; every target the compiler supports is little-endian, and a big-endian target would need a 64-bit load followed by a truncation (accepted by the owner, 2026-11-26: the explicit form cost one more instruction for each step of a loop on the 64-bit targets). A closure's two code pointers are slots 0 and 1 of its payload (`spec/memory_management.md` Rule PR5.6), at the same offsets on every target. A capability table entry is a pair of `ptr`, and a witness's `dup`, `drop` and `copy` are `ptr`: these records are not slots and take the target's pointer width, and emitted code reaches them by field index, never by byte offset, so the same IR builds for a 32-bit target.
 
-**The runtime's data and the target.** The IR names the runtime's globals it reads (the first scratch stack's area `fx_frame_a`, the witnesses `fx_w_imm1` to `fx_w_imm8` and `fx_w_ref`) in the generic address space. On `amdgcn` the device runtime defines them in device address spaces, and `llvm-link` casts the IR's references, so the same IR text serves that target too. That target (`fixed ship --target=amdgcn`) runs one work item with a device arena, buffers `Console` output for the host, and builds every program the host builds; it refuses only `--stats` and checked builds, with `B004` (`spec/memory_management.md` Rule MM16.4).
+**The runtime's data and the target.** The IR names the runtime's globals it reads (the first scratch stack's area `fx_frame_a`, the witnesses `fx_w_imm1` to `fx_w_imm8` and `fx_w_ref`) in the generic address space. The stack's area is thread-local, one for each lane; a build for `amdgcn`, which runs one lane, names it as an ordinary global. On `amdgcn` the device runtime defines them in device address spaces, and `llvm-link` casts the IR's references, so the same IR text serves that target too. That target (`fixed ship --target=amdgcn`) runs one work item with a device arena, buffers `Console` output for the host, and builds every program the host builds; it refuses only `--stats` and checked builds, with `B004` (`spec/memory_management.md` Rule MM16.4).
 
 ### 3.4 Cloning never changes a layout (Rule CM3.4)
 

@@ -18,7 +18,7 @@ class FrameSuite extends munit.FunSuite:
     * then `after`.
     */
   private def program(n: Int, after: String) =
-    s"""|@fx_frame_a = external global { ptr, ptr, ptr }
+    s"""|@fx_frame_a = external thread_local(localexec) global { ptr, ptr, ptr }
         |declare ptr @fx_frame_alloc(ptr, i32, i32, i64)
         |declare void @fx_frame_reset(ptr, ptr)
         |declare void @fx_drop(ptr)
@@ -84,7 +84,7 @@ class FrameSuite extends munit.FunSuite:
 
   test("a loop that resets to its mark at every step, around a nested scope, walks each cell once"):
     val ir =
-      """|@fx_frame_a = external global { ptr, ptr, ptr }
+      """|@fx_frame_a = external thread_local(localexec) global { ptr, ptr, ptr }
          |declare ptr @fx_frame_alloc(ptr, i32, i32, i64)
          |declare void @fx_frame_reset(ptr, ptr)
          |
@@ -143,7 +143,7 @@ class FrameSuite extends munit.FunSuite:
     * `between`, then the reset.
     */
   private def bare(between: String) =
-    s"""|@fx_frame_a = external global { ptr, ptr, ptr }
+    s"""|@fx_frame_a = external thread_local(localexec) global { ptr, ptr, ptr }
         |declare ptr @fx_frame_alloc(ptr, i32, i32, i64)
         |declare ptr @fx_frame_alloc_bare(ptr, i32, i32, i64)
         |declare void @fx_frame_reset(ptr, ptr)

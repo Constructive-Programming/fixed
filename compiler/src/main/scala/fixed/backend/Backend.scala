@@ -40,7 +40,8 @@ final case class Analysed(
     diagnosticWitnesses: Map[String, (String, CType)] = Map.empty,
     diagnosticNames: Map[String, String] = Map.empty,
     diagnosticActive: Boolean = false,
-    failureKeys: Map[BigInt, String] = Map.empty
+    failureKeys: Map[BigInt, String] = Map.empty,
+    diverging: Set[String] = Set.empty
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -59,7 +60,8 @@ final case class Analysed(
   * axis nor a copy of [[Kept]], so that the two can be compared; `--no-frames` keeps every cell on the heap ([[Frames]]);
   * `--no-fusion` builds the structure between an `unfold` and its `fold` ([[Fusion]]), against the
   * rule, to measure what fusion removes; with `scalar` off (`--no-scalar`, for measurement, and tests of the passes it would bypass)
-  * every cell that is only read is still built ([[ScalarReplace]]). With `internal` off (the
+  * every cell that is only read is still built ([[ScalarReplace]]); `--no-parallel` builds a program that never forks
+  * ([[Lanes]]), with the same results. With `internal` off (the
   * `--stats` build) every function keeps external linkage ([[EmitLLVM.linkage]]), so that `perf`
   * and `objdump` see each one.
   */
@@ -71,6 +73,7 @@ final case class Mode(
     fusion: Boolean = true,
     internal: Boolean = true,
     scalar: Boolean = true,
+    parallel: Boolean = true,
     selections: Map[List[SymbolId], SymbolId] = Map.empty
 )
 
@@ -132,7 +135,7 @@ object Backend:
             * a `fip fn`: the code of each then tests counts, as any other function's.
             */
           val safe = if !mode.scalar && a.unowned.nonEmpty then of(mode, Nil, owning = false) else Right(a)
-          safe.flatMap(emitted(_, mode.frames, j)).map(warnings -> _).left.map(_ ++ warnings)
+          safe.flatMap(emitted(_, mode.frames, j, mode.parallel)).map(warnings -> _).left.map(_ ++ warnings)
         }
       }
     }
@@ -158,16 +161,18 @@ object Backend:
       frames: Boolean = true,
       internal: Boolean = true,
       judged: Option[Analysed] = None,
-      exports: Map[String, String] = Map.empty
+      exports: Map[String, String] = Map.empty,
+      parallel: Boolean = true
   ): Either[List[Diagnostic], String] =
     val (floored, entries) = Exports.floor(a, exports)
-    emitted(floored, frames, judged, entries).map(_(internal))
+    emitted(floored, frames, judged, parallel, entries).map(_(internal))
 
   /** [[emit]] for either value of its `internal`. */
   private def emitted(
       a: Analysed,
       frames: Boolean,
       judged: Option[Analysed],
+      parallel: Boolean,
       exports: Map[String, String] = Map.empty
   ): Either[List[Diagnostic], Boolean => String] =
     Deep.run {
@@ -177,6 +182,7 @@ object Backend:
           val built = Lending(a, frames, rc, exports.keySet)
           val (placed, counted) = (built.placed, built.counted)
           val unmarked = Aborts.total(placed.fns, a.arithmetic.isDefined)
+          val lanes = if parallel then Lanes(built) else Map.empty
 
           /** The code the check reads: the code built, or the default mode's analysis's (`judged`) with frames placed
             * whatever the build says: the contract is the source's. A `fip fn` owns its parameters in both ([[Consume]]).
@@ -198,7 +204,8 @@ object Backend:
                   a.diagnosticNames,
                   a.diagnosticActive,
                   exports,
-                  a.failureKeys
+                  a.failureKeys,
+                  lanes
                 ).program(counted))
               )
             case problems => Left(problems)
@@ -302,7 +309,8 @@ object Backend:
         lower.diagnosticWitnesses,
         lower.diagnosticNames,
         lower.diagnosticActive,
-        lower.failureKeys.toMap
+        lower.failureKeys.toMap,
+        lower.diverging.toSet
       )
     }
   }

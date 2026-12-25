@@ -160,6 +160,6 @@ object PackageCompiler:
             ).map(f =>
               f.name -> s"$pkg::${f.name}"
             ).toMap
-            Backend.emit(a, mode.frames, mode.internal, exports = exports) match
+            Backend.emit(a, mode.frames, mode.internal, exports = exports, parallel = mode.parallel) match
               case Right(ir) => Right((Some(a), Some(ir), Nil))
               case Left(ds)  => Left(PackageError.CompilationFailed(ds, Main.exitCode(ds)))

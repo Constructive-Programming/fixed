@@ -20,7 +20,7 @@
  * cell with a reference beyond them. A negative count marks a static cell (string constants) or a
  * frame cell, which is never counted or freed.
  */
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE /* sched_getaffinity */
 #include <errno.h>
 #include <inttypes.h>
 #include <math.h>
@@ -31,6 +31,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef __wasm__
+#include <pthread.h>
+#include <sched.h>
+#include <setjmp.h>
+#include <stdatomic.h>
+#include <unistd.h>
+#endif
 
 /* Peak memory for the counters: the resident set on a POSIX host, and on WebAssembly the size of
    the linear memory, the only memory figure a WASI runtime exposes (it is a high-water mark too:
@@ -43,6 +50,20 @@ static int64_t peak_kb(void) {
     struct rusage ru;
     getrusage(RUSAGE_SELF, &ru);
     return (int64_t)ru.ru_maxrss;
+}
+#endif
+
+/* State of one thread. A parallel lane (the end of this file) has its own free lists, data stacks, pending failure
+   and counters, so none of the code below is atomic: a lane changes only the counts of cells it made
+   (spec/memory_management.md Rules MM17.1, MM17.2). WebAssembly has one thread. */
+#ifdef __wasm__
+#define LANE
+static inline void lane_leave(void) {}
+#else
+#define LANE _Thread_local
+static LANE jmp_buf *lane_exit; /* in a lane: where a failure that ends the program goes instead */
+static inline void lane_leave(void) {
+    if (lane_exit) longjmp(*lane_exit, 1);
 }
 #endif
 
@@ -65,16 +86,19 @@ typedef struct fx_string {
    run with FIXED_RT_STATS set reports time and memory and says the counters are missing. */
 #ifdef FX_STATS
 #define STAT(e) (e)
-static uint64_t n_alloc, n_free, n_dup, n_drop, n_wop; /* n_wop: dup and drop calls through a value witness (emitted code makes none for an immediate) */
-/* Reuse sites: taken without a test (exclusive), and `rc == 1` tests passed (reused) or failed (dropped). */
-static uint64_t n_reuse_excl, n_test_pass, n_test_fail;
-static uint64_t n_frame_alloc, n_frame_free, n_frame_bytes; /* frame cell bytes, check words excluded */
+static LANE struct {
+    uint64_t alloc, free, dup, drop, wop; /* wop: dup and drop calls through a value witness (emitted code makes none for an immediate) */
+    /* Reuse sites: taken without a test (exclusive), and `rc == 1` tests passed (reused) or failed (dropped). */
+    uint64_t reuse_excl, test_pass, test_fail;
+    uint64_t frame_alloc, frame_free, frame_bytes; /* frame cell bytes, check words excluded */
+} count;
 #else
 #define STAT(e) ((void)0)
 #endif
 static struct timespec t_start;
 
 static __attribute__((noreturn, cold)) void fx_die(const char *msg, int code) {
+    lane_leave();
     fflush(stdout);
     fprintf(stderr, "fixed: %s\n", msg);
     exit(code);
@@ -119,8 +143,7 @@ static bool on_frame_stack(const void *p);
 
    FX_MALLOC: every cell from `malloc` and back to `free`, so that AddressSanitizer sees each one.
 
-   ponytail: one set of lists for the one thread. Parallel lanes (spec/memory_management.md §17)
-   need a set per lane, and a rule for a cell that one lane frees and another allocated. */
+   Each thread has its own lists and chunk: a lane frees only cells it made. */
 
 #ifdef FX_MALLOC
 #define LIST_WORDS 0
@@ -131,9 +154,9 @@ static bool on_frame_stack(const void *p);
 #define CHUNK_BYTES ((size_t)256 << 10)
 #define FREED (-((int64_t)1 << 60))
 
-static fx_header *free_list[LIST_WORDS + 1];
-static char *heap_top, *heap_limit;
-static void *heap_chunks; /* each chunk's first word holds the chunk before it: reachable for leak checkers */
+static LANE fx_header *free_list[LIST_WORDS + 1];
+static LANE char *heap_top, *heap_limit;
+static LANE void *heap_chunks; /* each chunk's first word holds the chunk before it: reachable for leak checkers */
 
 /* Stop on a count operation that reaches a frame cell whose scope was reset, or one without a
    count word, or a freed heap cell (checked builds). Any other frame cell holds a negative count,
@@ -189,7 +212,7 @@ static inline void check_filled(const fx_header *h) {
     (void)h;
 }
 
-static bool aborting; /* below, with the rest of a pending failure */
+static LANE bool aborting; /* below, with the rest of a pending failure */
 
 /* Stop where a cell is made while a failure is pending (checked builds). A call that may abort is
    tested right after it, and a cleanup sets the failure aside first, so no code that builds runs
@@ -257,7 +280,7 @@ void *fx_alloc(uint32_t tag, uint32_t refs, int64_t payload) {
     h->rc = 1;
     h->tag = (uint16_t)tag;
     h->refs = refs;
-    STAT(n_alloc++);
+    STAT(count.alloc++);
     return h;
 }
 
@@ -296,7 +319,7 @@ static inline void dup_moved(fx_header *h, uint32_t moved) {
    and no free (a static or frame cell's negative count is left alone, as `release` leaves it). */
 static inline void release_shared(fx_header *h) {
     if (h->rc > 1) {
-        STAT(n_drop++);
+        STAT(count.drop++);
         h->rc--;
     }
 }
@@ -316,7 +339,7 @@ static fx_header *reclaim_but(fx_header *h, uint32_t moved) {
 static __attribute__((noinline)) void free_moved(fx_header *h, uint32_t moved) {
     drop_children_but(h, moved);
     block_free(h);
-    STAT(n_free++);
+    STAT(count.free++);
 }
 
 /* The end of a cell taken apart: freed with its other children where it is uniquely held (a free,
@@ -359,7 +382,7 @@ void *fx_reuse_excl(fx_header *h) {
 #ifdef FX_CHECK_EXCL
     if (h->rc != 1) fx_die("internal error: reused a cell that is not exclusively owned", 103);
 #endif
-    STAT(n_reuse_excl++);
+    STAT(count.reuse_excl++);
     return reclaim_but(h, 0);
 }
 
@@ -370,7 +393,7 @@ void *fx_reuse_excl_moved(fx_header *h, uint32_t moved) {
 #ifdef FX_CHECK_EXCL
     if (h->rc != 1) fx_die("internal error: reused a cell that is not exclusively owned", 103);
 #endif
-    STAT(n_reuse_excl++);
+    STAT(count.reuse_excl++);
     return reclaim_but(h, moved);
 }
 
@@ -380,10 +403,10 @@ void *fx_reuse_moved(fx_header *h, uint32_t moved) {
     check_filled(h);
     check_live(h);
     if (h->rc == 1) {
-        STAT(n_test_pass++);
+        STAT(count.test_pass++);
         return reclaim_but(h, moved);
     }
-    STAT(n_test_fail++);
+    STAT(count.test_fail++);
     dup_moved(h, moved);
     release_shared(h);
     return NULL;
@@ -394,10 +417,10 @@ void *fx_reuse(fx_header *h) {
     check_filled(h);
     check_live(h);
     if (h->rc == 1) {
-        STAT(n_test_pass++);
+        STAT(count.test_pass++);
         return reclaim_but(h, 0);
     }
-    STAT(n_test_fail++);
+    STAT(count.test_fail++);
     fx_drop(h);
     return NULL;
 }
@@ -418,7 +441,7 @@ void fx_dup(fx_header *h) {
     check_filled(h);
     check_live(h);
     if (h->rc > 0) {
-        STAT(n_dup++); /* a static or frame cell's count does not change: no count operation */
+        STAT(count.dup++); /* a static or frame cell's count does not change: no count operation */
         h->rc++;
     }
 }
@@ -439,14 +462,14 @@ void *fx_clone(void *p) {
 static inline bool release(fx_header *h) {
     check_live(h);
     if (h->rc < 0) return false; /* static or frame: no count operation */
-    STAT(n_drop++);
+    STAT(count.drop++);
     return --h->rc == 0;
 }
 
 /* Cells whose count reached zero, waiting for free_cell, linked through their dead count words.
    Empty whenever free_cell returns, and free_cell never re-enters, so it can be static (saves a
    register across `block_free`). */
-static fx_header *pending;
+static LANE fx_header *pending;
 
 /* Release the children of the dead cell `h` but the one in its highest marked slot, which it
    returns (NULL if it has none): each other child whose count reaches zero waits on `pending`. */
@@ -472,7 +495,7 @@ static __attribute__((noinline)) void free_cell(fx_header *h) {
     for (;;) {
         fx_header *last = release_children_but_last(h);
         block_free(h);
-        STAT(n_free++);
+        STAT(count.free++);
         if (last && release(last)) {
             h = last;
             continue;
@@ -496,6 +519,7 @@ void fx_drop(fx_header *h) {
    aborts like `fx_abort`; an abort that reaches the end of `main` ends the program the same way. */
 
 __attribute__((noreturn, cold)) void fx_panic_arith(int32_t kind, fx_string *at) {
+    lane_leave();
     fflush(stdout);
     static const char *const what[] = {"arithmetic overflow", "integer division by zero", "index out of bounds"};
     fprintf(stderr, "fixed: panic: %s at %s\n", what[kind], at->bytes);
@@ -503,6 +527,7 @@ __attribute__((noreturn, cold)) void fx_panic_arith(int32_t kind, fx_string *at)
 }
 
 __attribute__((noreturn, cold)) void fx_panic_decode(uint64_t offset) {
+    lane_leave();
     fflush(stdout);
     fprintf(stderr, "fixed: panic: invalid UTF-8 at byte offset %" PRIu64 "\n", offset);
     exit(101);
@@ -511,6 +536,7 @@ __attribute__((noreturn, cold)) void fx_panic_decode(uint64_t offset) {
 /** A language panic (`unreachable`, an impossible constructor mapping): `message` is the text after
  *  `fixed: panic: `, a static string. */
 __attribute__((noreturn, cold)) void fx_panic_message(fx_string *message) {
+    lane_leave();
     fflush(stdout);
     fprintf(stderr, "fixed: panic: %.*s\n", (int)message->len, message->bytes);
     exit(101);
@@ -519,6 +545,7 @@ __attribute__((noreturn, cold)) void fx_panic_message(fx_string *message) {
 /* A formatted panic message (an interpolated `unreachable`): the sink prints the prefix and the
    pieces, then `fx_panic_end` finishes the line and exits with the same status as any panic. */
 void fx_panic_begin(void) {
+    lane_leave();
     fflush(stdout);
     fputs("fixed: panic: ", stderr);
 }
@@ -568,8 +595,8 @@ typedef struct fx_area {
     fx_chunk *chunk;
 } fx_area;
 
-fx_area fx_frame_a;
-fx_area fx_frame_b;
+LANE fx_area fx_frame_a;
+LANE fx_area fx_frame_b;
 
 /* The area for the own cells of an activation whose result goes to `dest`, null for the heap. */
 fx_area *fx_frame_own(fx_area *dest) { return dest == &fx_frame_a ? &fx_frame_b : &fx_frame_a; }
@@ -627,8 +654,8 @@ static char *frame_bump(fx_area *a, size_t n, int64_t check) {
     (void)check;
 #endif
     a->top += taken;
-    STAT(n_frame_alloc++);
-    STAT(n_frame_bytes += n);
+    STAT(count.frame_alloc++);
+    STAT(count.frame_bytes += n);
     return p;
 }
 
@@ -678,7 +705,7 @@ static void frame_poison(char *from, char *end) {
         int64_t base = dead ? FRAME_DEAD : *check <= FRAME_BARE ? FRAME_BARE : 0;
         int64_t size = base - *check;
         if (!dead) {
-            STAT(n_frame_free++);
+            STAT(count.frame_free++);
             memset(check + 1, 0xA5, (size_t)size - CHECK_WORD);
             *check = FRAME_DEAD - size;
         }
@@ -732,15 +759,15 @@ typedef struct fx_witness {
    called, the counter would show it. */
 static void imm_keep(int64_t v) {
     (void)v;
-    STAT(n_wop++);
+    STAT(count.wop++);
 }
 static int64_t imm_copy(int64_t v) { return v; }
 void fx_ref_dup(int64_t v) {
-    STAT(n_wop++);
+    STAT(count.wop++);
     fx_dup((fx_header *)(intptr_t)v);
 }
 void fx_ref_drop(int64_t v) {
-    STAT(n_wop++);
+    STAT(count.wop++);
     fx_drop((fx_header *)(intptr_t)v);
 }
 
@@ -896,15 +923,15 @@ struct fx_failure {
     fx_failures suppressed; /* later failures attached to this one, in occurrence order (flat) */
 };
 
-static int64_t abort_effect;
-static void *abort_payload;
-static const fx_witness *abort_w;
-static int32_t abort_kind;
-static fx_string *abort_at;
-static bool abort_is_decode;
-static bool abort_owned;
-static uint64_t abort_offset;
-static fx_failures abort_suppressed;
+static LANE int64_t abort_effect;
+static LANE void *abort_payload;
+static LANE const fx_witness *abort_w;
+static LANE int32_t abort_kind;
+static LANE fx_string *abort_at;
+static LANE bool abort_is_decode;
+static LANE bool abort_owned;
+static LANE uint64_t abort_offset;
+static LANE fx_failures abort_suppressed;
 
 static void payload_release(void *p, const fx_witness *w) {
     if (w && w->kind) w->drop((int64_t)(intptr_t)p);
@@ -995,8 +1022,8 @@ void fx_abort_decode(int64_t effect, uint64_t offset) {
    first failure wins: a failure the cleanup let escape is attached to the pending one, after the failures already
    attached to it, followed by those attached to it in turn; with none pending it stays. `fx_abort_rejoin` does
    nothing; the code generator tests for an abort after it, as after a call. */
-static fx_failure *abort_kept;
-static int64_t abort_kept_len, abort_kept_cap;
+static LANE fx_failure *abort_kept;
+static LANE int64_t abort_kept_len, abort_kept_cap;
 
 void fx_abort_suspend(void) {
     if (abort_kept_len == abort_kept_cap) {
@@ -1026,8 +1053,8 @@ void fx_abort_rejoin(void) {}
 /* The failures handler clauses caught and are running, innermost last. A `handle` reads the depth on entry
    (`fx_abort_caught_depth`); its catch, and its clause once done with the caught failure (`fx_abort_caught_end`),
    release every caught failure above that depth: those of clauses inside its subject an abort left. */
-static fx_failure *caught;
-static int64_t caught_len, caught_cap;
+static LANE fx_failure *caught;
+static LANE int64_t caught_len, caught_cap;
 
 int64_t fx_abort_caught_depth(void) { return caught_len; }
 
@@ -1391,7 +1418,7 @@ int64_t fx_array_len(fx_array *a) { return a->len; }
 /* A copy of `a`, the caller's share of `a` released. Apart from `fx_array_own`, which is then small enough to be
    inlined at each write: the call took 14% of the cycles of `bench/imaging/components`. */
 static __attribute__((noinline, cold)) fx_array *array_copy(fx_array *a, int64_t width) {
-    STAT(n_test_fail++);
+    STAT(count.test_fail++);
     fx_array *c = fx_array_new(a->len, width);
     memcpy(c->bytes, a->bytes, (size_t)(a->len * width));
     fx_drop(&a->h);
@@ -1401,7 +1428,7 @@ static __attribute__((noinline, cold)) fx_array *array_copy(fx_array *a, int64_t
 /* `a` held alone, for a write: itself where its count is 1, else a copy, the caller's share of `a` released. */
 fx_array *fx_array_own(fx_array *a, int64_t width) {
     if (__builtin_expect(a->h.rc != 1, 0)) return array_copy(a, width);
-    STAT(n_test_pass++);
+    STAT(count.test_pass++);
     return a;
 }
 
@@ -1856,6 +1883,227 @@ void fx_diag_closure(fx_header *h) {
     diag_write(">", 1);
 }
 
+/* ---- parallel lanes (spec/quantities.md Rule Q5.13, spec/memory_management.md §17) ----
+
+   `fx_lanes` runs the loop that fills the new array `a` at the positions from `from` up to `to`. `run(env, lo, hi)` runs a
+   part of it: it returns `a`, or null with a failure pending after it dropped `a`. The compiler calls it only for a loop
+   whose steps change no count of a value made outside, end, and have no effect but a failure (`Lanes`), so any order of
+   the positions over any threads gives what the loop gives, but for which failure comes first.
+
+   The caller runs parts itself, each about SLICE_NS long, until what is left would take FORK_NS or more. Then it wakes
+   other threads, and all of them, the caller included, take the next positions from one counter until none are left:
+   one at first, then as many as take about CHUNK_NS, by what the thread's last part took. A call site remembers what it cost, so that one whose arrays are small mostly runs its loop as it is.
+
+   A failure in a lane, or what would end the program there, ends that thread's part, and no part after it is started; the
+   parts before it are complete, as the counter only grows. The caller then runs the loop from the start of the lowest
+   part that failed, which fails there as the sequential loop does. So no failure crosses threads. While lanes run, `a`
+   has a static cell's count, so that a lane that drops it on its way out counts nothing. Cells such a lane still held
+   when the program would have ended are not freed.
+
+   FX_CHECK_FREE (test builds): every array of two elements or more is filled by lanes, one position at a time. */
+
+typedef void *(*fx_run)(const void *env, int64_t from, int64_t to);
+typedef struct {
+    double cost;         /* nanoseconds a position took, last time */
+    uint32_t skip, wait; /* calls left to run unmeasured, and how many the next small one allows */
+} fx_site;
+
+#ifndef __wasm__
+#ifdef FX_CHECK_FREE
+#define FORK_NS 0.0
+#define SLICE_NS 0
+#define CHUNK_NS 0
+#else
+#define FORK_NS 100e3
+#define SLICE_NS 5000
+#define CHUNK_NS 20000
+#endif
+#define MAX_LANES 256
+
+typedef struct {
+    fx_run run;
+    const void *env;
+    int64_t to, most; /* the bound, and the most positions a part has */
+    _Atomic int64_t next, failed; /* the first position not taken; the start of the lowest part that failed, or `to` */
+} fx_job;
+
+/* The other threads. `job`, `seats` (how many more may join it) and `busy` (how many have) are under `lock`. */
+static pthread_mutex_t lanes_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t lanes_work = PTHREAD_COND_INITIALIZER, lanes_done = PTHREAD_COND_INITIALIZER;
+static fx_job *lanes_job;
+static int lanes_seats, lanes_busy, lanes_started;
+#ifdef FX_STATS
+static uint64_t lanes_count[sizeof count / 8]; /* what the lanes of this job counted */
+static void count_move(uint64_t *to, uint64_t *from) {
+    for (size_t i = 0; i < sizeof count / 8; i++) to[i] += from[i], from[i] = 0;
+}
+#endif
+
+/* Run the positions from `lo` up to `hi` in a lane. Whether they ended without a failure; one is discarded. */
+static bool lane_part(fx_job *j, int64_t lo, int64_t hi) {
+    jmp_buf out;
+    char *a = fx_frame_a.top, *b = fx_frame_b.top;
+    int64_t depth = caught_len, kept = abort_kept_len;
+    bool left = true; /* by `lane_leave` */
+    if (setjmp(out) == 0) {
+        lane_exit = &out;
+        j->run(j->env, lo, hi);
+        left = false;
+    }
+    lane_exit = NULL;
+    if (!left && !aborting) return true;
+    fx_failure f = failure_take();
+    payload_release(f.payload, f.w);
+    failures_release(&f.suppressed);
+    fx_abort_caught_end(depth);
+    abort_kept_len = kept;
+    pending = NULL;
+    fx_frame_reset(&fx_frame_a, a);
+    fx_frame_reset(&fx_frame_b, b);
+    return false;
+}
+
+static int64_t now_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
+/* Take parts of `j` until none are left, or one fails here or failed below the next. */
+static void lane_run(fx_job *j) {
+    int64_t size = 1, last = now_ns();
+    for (;;) {
+        int64_t lo = atomic_fetch_add(&j->next, size);
+        if (lo >= atomic_load(&j->failed)) return;
+        int64_t hi = j->to - lo > size ? lo + size : j->to;
+        if (lane_part(j, lo, hi)) {
+            int64_t now = now_ns(), took = now - last;
+            last = now;
+            if (took < CHUNK_NS / 2 && 2 * size <= j->most) size *= 2;
+            if (took > 2 * CHUNK_NS && size > 1) size /= 2;
+            continue;
+        }
+        int64_t low = atomic_load(&j->failed);
+        while (lo < low && !atomic_compare_exchange_weak(&j->failed, &low, lo)) {}
+        return;
+    }
+}
+
+static void *lane_thread(void *unused) {
+    frame_next(&fx_frame_a, 0);
+    frame_next(&fx_frame_b, 0);
+    pthread_mutex_lock(&lanes_lock);
+    for (;;) {
+        while (!lanes_seats) pthread_cond_wait(&lanes_work, &lanes_lock);
+        lanes_seats--;
+        lanes_busy++;
+        fx_job *j = lanes_job;
+        pthread_mutex_unlock(&lanes_lock);
+        lane_run(j);
+        pthread_mutex_lock(&lanes_lock);
+        STAT(count_move(lanes_count, (uint64_t *)&count));
+        if (!--lanes_busy) pthread_cond_signal(&lanes_done);
+    }
+    return unused;
+}
+
+/* How many threads may run lanes, the caller among them: FIXED_RT_LANES, else the processors this process may use. */
+static int lanes_limit(void) {
+    static int limit;
+    if (limit) return limit;
+    const char *asked = getenv("FIXED_RT_LANES");
+    int n = asked ? atoi(asked) : 0;
+#ifdef __linux__
+    cpu_set_t set;
+    if (n < 1 && sched_getaffinity(0, sizeof set, &set) == 0) n = CPU_COUNT(&set);
+#endif
+    if (n < 1) n = (int)sysconf(_SC_NPROCESSORS_ONLN);
+    return limit = n < 1 ? 1 : n > MAX_LANES ? MAX_LANES : n;
+}
+
+/* Start threads until there are `n` besides the caller, or the system gives no more. Each has as much stack as the
+   caller, 1 GiB of address space where that has no limit. */
+static void lanes_start(int n) {
+    if (lanes_started >= n) return;
+    struct rlimit stack;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    if (getrlimit(RLIMIT_STACK, &stack) == 0)
+        pthread_attr_setstacksize(&attr, stack.rlim_cur == RLIM_INFINITY ? (size_t)1 << 30 : (size_t)stack.rlim_cur);
+    pthread_t t;
+    while (lanes_started < n && pthread_create(&t, &attr, lane_thread, NULL) == 0) lanes_started++;
+    pthread_attr_destroy(&attr);
+}
+
+/* Fill the positions from `from` up to `to`, `cost` nanoseconds each, with other threads: the first position not done
+   as it should be, or `to`. */
+static __attribute__((noinline)) int64_t lanes_fork(fx_run run, const void *env, int64_t from, int64_t to, double cost) {
+    fx_job j = {.run = run, .env = env, .to = to, .most = (to - from) / (8 * lanes_limit()), .next = from, .failed = to};
+    double worth = FORK_NS > 0 ? cost * (double)(to - from) / (FORK_NS / 4) : MAX_LANES;
+    int others = lanes_limit() - 1;
+    if (worth < others) others = (int)worth;
+    if (to - from <= others) others = (int)(to - from) - 1;
+    lanes_start(others);
+    pthread_mutex_lock(&lanes_lock);
+    lanes_job = &j;
+    lanes_seats = others < lanes_started ? others : lanes_started;
+    for (int i = 0; i < lanes_seats; i++) pthread_cond_signal(&lanes_work);
+    pthread_mutex_unlock(&lanes_lock);
+    lane_run(&j);
+    pthread_mutex_lock(&lanes_lock);
+    lanes_seats = 0; /* who has not come yet is not waited for */
+    while (lanes_busy) pthread_cond_wait(&lanes_done, &lanes_lock);
+    STAT(count_move((uint64_t *)&count, lanes_count));
+    pthread_mutex_unlock(&lanes_lock);
+    return atomic_load(&j.failed);
+}
+
+/* The loop in measured parts, then in lanes if it is worth it. */
+static __attribute__((noinline)) void *lanes_measured(fx_header *a, int64_t from, int64_t to, fx_run run, const void *env,
+                                                      fx_site *site) {
+    int64_t at = from, step = 1, start = now_ns(), last = start;
+    while (at < to) {
+        int64_t hi = to - at > step ? at + step : to;
+        if (SLICE_NS > 0 && !run(env, at, hi)) return NULL;
+        int64_t now = now_ns(), took = now - last;
+        double cost = (double)took / (double)(hi - at);
+        if (SLICE_NS > 0) at = hi;
+        last = now;
+        if (took < SLICE_NS) {
+            step *= 2;
+        } else if (to - at > 1 && cost * (double)(to - at) >= FORK_NS) {
+            int64_t count_word = a->rc;
+            a->rc = -1;
+            int64_t done = lanes_fork(run, env, at, to, cost);
+            a->rc = count_word;
+            *site = (fx_site){cost, 0, 0};
+            return run(env, done, to);
+        } else if (took > 2 * SLICE_NS && step > 1) {
+            step /= 2;
+        }
+    }
+    site->cost = (double)(last - start) / (double)(to - from);
+    site->skip = site->wait;
+    site->wait = 2 * site->wait + 1 < 1024 ? 2 * site->wait + 1 : 1023;
+    return a;
+}
+
+void *fx_lanes(fx_header *a, int64_t from, int64_t to, fx_run run, const void *env, fx_site *site) {
+    if (lane_exit || to - from < 2 || lanes_limit() < 2) return run(env, from, to);
+    if (site->skip && site->cost * (double)(to - from) < FORK_NS) {
+        site->skip--;
+        return run(env, from, to);
+    }
+    return lanes_measured(a, from, to, run, env, site);
+}
+#else
+void *fx_lanes(fx_header *a, int64_t from, int64_t to, fx_run run, const void *env, fx_site *site) {
+    (void)a, (void)site;
+    return run(env, from, to);
+}
+#endif
+
 /* ---- entry point and counters ---- */
 
 extern int8_t fx_u_main(void);
@@ -1875,7 +2123,7 @@ int main(void) {
     fflush(stdout);
 #if defined(FX_STATS) && !defined(FX_CHECK_FRAME)
     /* Unchecked, a reset does not count cells: every one was released if both areas are back at their bottom. */
-    if (fx_frame_a.top == bottom_a && fx_frame_b.top == bottom_b) n_frame_free = n_frame_alloc;
+    if (fx_frame_a.top == bottom_a && fx_frame_b.top == bottom_b) count.frame_free = count.frame_alloc;
 #endif
     if (getenv("FIXED_RT_STATS")) {
         struct timespec t_end;
@@ -1888,8 +2136,8 @@ int main(void) {
                 ",\"reuse_excl\":%" PRIu64 ",\"reuse_test_pass\":%" PRIu64 ",\"reuse_test_fail\":%" PRIu64
                 ",\"wops\":%" PRIu64 ",\"frame_allocs\":%" PRIu64 ",\"frame_frees\":%" PRIu64
                 ",\"frame_bytes\":%" PRIu64 ",\"peak_rss_kb\":%" PRId64 ",\"wall_ns\":%" PRId64 "}\n",
-                n_alloc, n_free, n_dup, n_drop, n_reuse_excl, n_test_pass, n_test_fail, n_wop, n_frame_alloc,
-                n_frame_free, n_frame_bytes, peak, wall_ns);
+                count.alloc, count.free, count.dup, count.drop, count.reuse_excl, count.test_pass, count.test_fail, count.wop, count.frame_alloc,
+                count.frame_free, count.frame_bytes, peak, wall_ns);
 #else
         fprintf(stderr,
                 "fixed: this binary was built without counters (`fixed ship --stats` builds them in); time and memory only\n"

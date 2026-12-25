@@ -21,7 +21,7 @@ static int64_t next_cell, run, call_no;
 static fx_header *statics[MAX]; /* no runtime call frees one: the replay does */
 static int64_t statics_len;
 /* Per scope, the program's own (0) first: the frame area of its cells, and its mark there. */
-static fx_area *area[MAX] = {&fx_frame_a};
+static fx_area *area[MAX];
 static char *mark[MAX];
 static int64_t scope;
 
@@ -70,9 +70,9 @@ static void compare(void) {
         check(h->refs == refs, "another reference map", p);
     }
 #ifndef REPLAY_GPU
-    check((int64_t)(n_alloc - n_free) == counted, "another number of live cells", -1);
+    check((int64_t)(count.alloc - count.free) == counted, "another number of live cells", -1);
 #ifdef FX_CHECK_FRAME
-    check((int64_t)(n_frame_alloc - n_frame_free) == immortal - statics_len, "another number of live frame cells", -1);
+    check((int64_t)(count.frame_alloc - count.frame_free) == immortal - statics_len, "another number of live frame cells", -1);
 #else
     (void)immortal;
 #endif
@@ -156,6 +156,7 @@ extern "C"
 int8_t fx_u_main(void) {
     int64_t op, calls = 0;
     char *bottom = fx_frame_a.top;
+    area[0] = &fx_frame_a;
     for (; scanf("%" SCNd64, &op) == 1; calls++, call_no++) {
         if (op == 13) {
             fx_frame_reset(&fx_frame_a, bottom);

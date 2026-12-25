@@ -122,6 +122,13 @@ final class Lower(
   val fips: mutable.Map[String, Trees.Fip] = mutable.HashMap.empty
   val nestedFips: mutable.Map[String, (Trees.Fip, String, Span)] = mutable.HashMap.empty
 
+  /** The function instances whose row has `Diverge`, and the derived `unfold`s not proved to end: what no lane runs
+    * ([[Lanes]]).
+    */
+  val diverging: mutable.Set[String] = mutable.HashSet.empty
+  private[backend] def diverges(row: fixed.core.EffectRow): Boolean =
+    row.effects.exists(e => symbols.prelude.get("Diverge").contains(e.sym))
+
   /** The name in the source of each nested function's code, `fip` or not, for messages. */
   val nestedNames: mutable.Map[String, String] = mutable.HashMap.empty
 
@@ -332,6 +339,7 @@ final class Lower(
     decl.fip.foreach(fips(name) = _)
     diagNames(name) = s"${symbols(id).name} @ ${diagLocation(decl.span)}"
     val fx = inferredRow(effectRow(symbols(id).info), id)
+    if diverges(fx) then diverging += name
     val evidence = evidenceSlots(fx, outer).map(slot => slot.key -> evidenceVar(slot))
     val outerEv = outer.copy(evidence = (outer.evidence -- evidence.map(_._1)) ++ evidence)
     val sig =

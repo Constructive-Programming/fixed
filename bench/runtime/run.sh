@@ -24,12 +24,15 @@
 # from the expected one by 1e-9 of it (the C maths library is not the same everywhere), and a program
 # without a <program>.input reads what bench/imaging/c/<program>.gen.c writes. One with neither reads measured data,
 # $DATA/<program>.input (default /var/tmp/fixed-imaging, never committed); without that file it is left out.
-# Usage: [SUITE=...] [DATA=...] [MODES=...] [B=...] [NAME=...] [NOTE=...] [REPORT_DIR=...] [WASM=0|1] bench/runtime/run.sh [RUNS]
+# LANES is the number of threads a Fixed program may use (`FIXED_RT_LANES`), default 1: the C versions
+# are sequential, and so were the programs of the earlier reports.
+# Usage: [LANES=...] [SUITE=...] [DATA=...] [MODES=...] [B=...] [NAME=...] [NOTE=...] [REPORT_DIR=...] [WASM=0|1] bench/runtime/run.sh [RUNS]
 # (RUNS: default 5).
 # Needs sbt, clang and bc on PATH; the wasm lane also wasi-sdk (WASI_SDK_PATH) and node.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+export FIXED_RT_LANES=${LANES:-1}
 runs=${1:-5}
 [[ $runs =~ ^[1-9][0-9]*$ ]] || { echo "RUNS must be a positive integer" >&2; exit 2; }
 suite=${SUITE:-runtime}

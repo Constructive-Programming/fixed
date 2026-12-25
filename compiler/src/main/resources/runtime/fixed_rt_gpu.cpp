@@ -410,6 +410,11 @@ extern "C" void *fx_dest_alloc(fx_area *dest, u32 tag, u32 refs, i64 payload) {
     return dest ? fx_frame_alloc(dest, tag, refs, payload) : fx_alloc(tag, refs, payload);
 }
 
+/* The loop that fills an array, on the one work item there is (fixed_rt.c runs it in parallel lanes). */
+extern "C" void *fx_lanes(void *, i64 from, i64 to, void *(*run)(const void *, i64, i64), const void *env, void *) {
+    return run(env, from, to);
+}
+
 extern "C" void *fx_frame_alloc_bare(fx_area *a, u32 tag, u32 refs, i64 payload) {
     u16 *d = (u16 *)frame_bump(a, 8 + (usize)payload);
     d[0] = (u16)tag;

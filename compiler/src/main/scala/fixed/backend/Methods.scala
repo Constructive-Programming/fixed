@@ -468,8 +468,10 @@ private[backend] trait Methods:
               val (f, ws) = member(data, dataOf(typeOf(s, sc)).fold(Nil)(_._2), Some(seed))((dargs, sd) =>
                 if bounded then derivedUnfoldN(data, dargs, sd, s.span) else derivedUnfold(data, dargs, sd, s.span)
               )
+              val unproved = !bounded && unit.resolutionOf(s).contains(Resolution.UnprovedUnfold)
+              if unproved then diverging += f
               bind(Rhs.Call(f, ws ++ as, runtime = false), s, sc) { v =>
-                if !bounded && unit.resolutionOf(s).contains(Resolution.UnprovedUnfold) then
+                if unproved then
                   v match
                     case vr: Atom.Var => unprovedUnfolds += vr.name
                     case _            => ()

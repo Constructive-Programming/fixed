@@ -39,7 +39,8 @@ final class EmitLLVM(
     diagNames: Map[String, String] = Map.empty,
     diagActive: Boolean = false,
     exports: Map[String, String] = Map.empty,
-    failureKeys: Map[BigInt, String] = Map.empty
+    failureKeys: Map[BigInt, String] = Map.empty,
+    lanes: Map[String, Lanes.Loop] = Map.empty
 ):
   private val out = new StringBuilder
   private val ids = Iterator.from(1)
@@ -649,7 +650,13 @@ final class EmitLLVM(
     val ret = signatures.get(f).fold(x.ctype)(_.ret)
     require(ret.slot || EmitLLVM.llType(ret) == EmitLLVM.llType(x.ctype), s"$f returns $ret into $x")
     val to: Var = if header(x) == 8 then Var(s"${x.name}.w", x.ctype) else x
-    if ret.slot then
+    val loop = lanes.get(f).filter(_ => f != emitting.value)
+    if loop.isDefined then
+      val site = Lanes.call(x.name, EmitLLVM.user(f), loop.get, argList, n)
+      statics(s"lanes.$n") = site.globals
+      declared("fx_lanes") = Lanes.declarations
+      site.lines.foreach(line)
+    else if ret.slot then
       line(s"  %${x.name}.s = call i64 ${EmitLLVM.user(f)}(${argList.mkString(", ")})")
       narrow(to, s"%${x.name}.s")
     else line(s"  %${to.name} = call ${EmitLLVM.llType(x.ctype)} ${EmitLLVM.user(f)}(${argList.mkString(", ")})")
@@ -850,8 +857,7 @@ final class EmitLLVM(
     * `bool` argument (`zeroext`); without it the callee may read the register's other bits, which
     * an `i1` narrowed from an immediate's bits ([[unpack]]) leaves holding its other fields.
     */
-  private def parameter(t: CType): String =
-    if t == CType.Bool then "i1 zeroext" else EmitLLVM.llType(t)
+  private def parameter(t: CType): String = if t == CType.Bool then "i1 zeroext" else EmitLLVM.llType(t)
 
   /** The parameter types of each runtime function: at each position, the first type that is not a
     * unit among its calls' arguments there. Read once `program` has filled `signatures`.
@@ -867,13 +873,8 @@ final class EmitLLVM(
 
   /** The `name @ file:line` of a function or closure code, following copies and clones to their origin. */
   private def displayOf(fn: String): Option[String] =
-    diagNames.get(fn).orElse {
-      diagNames.collectFirst {
-        case (k, v)
-            if fn.startsWith(k) &&
-              fn.drop(k.length).headOption.exists(c => c == '[' || c == '#' || c == '@') => v
-      }
-    }
+    diagNames.get(fn)
+      .orElse(diagNames.collectFirst { case (k, v) if "[#@".exists(c => fn.startsWith(s"$k$c")) => v })
 
   private def operand(a: Atom): String =
     a match
@@ -889,9 +890,7 @@ final class EmitLLVM(
         diagWitnesses.get(name) match
           case Some((printer, param)) =>
             val wrap = s"fx_diag_wrap_$name"
-            val arg = EmitLLVM.llType(param) match
-              case "ptr" => "%p"
-              case _     => "%slot"
+            val arg = if EmitLLVM.llType(param) == "ptr" then "%p" else "%slot"
             statics(s"w.$name") =
               s"@fx_w_$name = private unnamed_addr constant ${EmitLLVM.witnessRecord} " +
                 s"{ i64 1, ptr @fx_ref_dup, ptr @fx_ref_drop, ptr @fx_ref_copy, i64 8, ptr @$wrap }\n" +
@@ -968,7 +967,7 @@ object EmitLLVM:
     "declare ptr @fx_frame_alloc_bare(ptr, i32, i32, i64)",
     "declare void @fx_frame_reset(ptr, ptr)",
     s"declare i64 @${Accessors.immPut}(i64, i64, i64, i64)",
-    "@fx_frame_a = external global { ptr, ptr, ptr }"
+    s"@fx_frame_a = external ${Lanes.threadLocal}global { ptr, ptr, ptr }"
   )
 
   /** The accessors of Rule CM3.7 that take and return slots: each argument but a witness is widened

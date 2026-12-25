@@ -76,7 +76,8 @@ object Main:
           "--no-frames",
           "--no-fusion",
           "--no-scalar",
-          "--no-step-copies"
+          "--no-step-copies",
+          "--no-parallel"
         )(a)
       )
     val sizeFlag = "--max-step-inline-size="
@@ -94,6 +95,7 @@ object Main:
         frames = !flags.contains("--no-frames"),
         fusion = !flags.contains("--no-fusion"),
         scalar = !flags.contains("--no-scalar"),
+        parallel = !flags.contains("--no-parallel"),
         steps = steps
       ),
       rest

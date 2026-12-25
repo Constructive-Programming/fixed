@@ -88,25 +88,6 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
   private val byName = fns.map(f => f.name -> f).toMap
   private val escapeOf = mutable.HashMap.empty[String, Map[String, Set[Escape]]]
 
-  /** The runtime functions with no effect and no shared state; any other, a new one included, is impure. */
-  private val pureRuntime =
-    Set(
-      "fx_show_bool",
-      "fx_show_char",
-      "fx_show_f64",
-      "fx_show_i64",
-      "fx_show_u64",
-      "fx_str_cmp",
-      "fx_str_concat",
-      "fx_str_eq",
-      "fx_bytes_empty",
-      "fx_bytes_cons",
-      "fx_bytes_tail",
-      "fx_bytes_len",
-      "fx_bytes_is_empty",
-      "fx_bytes_head"
-    ) ++ Accessors.runtime
-
   def run(): MemoryTable =
     fixpoint()
     MemoryTable(
@@ -395,7 +376,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     val callees = lets.collect { case (_, Rhs.Call(g, _, false)) => g; case (_, Rhs.Catch(g, _)) => g }
     seen(f.name) ||
     (lets.forall {
-      case (_, Rhs.Call(g, _, true))                                              => pureRuntime(g)
+      case (_, Rhs.Call(g, _, true))                                              => RuntimeCalls.pure(g)
       case (_, _: Rhs.CallClosure | _: Rhs.CallTable)                             => false
       case (_, Rhs.Prim(_: PrimOp.Checked | PrimOp.Saturating(PrimOp.Div, _), _)) => false
       case _                                                                      => true

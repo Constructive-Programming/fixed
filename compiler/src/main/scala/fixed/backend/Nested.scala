@@ -58,7 +58,10 @@ private[backend] trait Nested:
     name.foreach(nestedNames(code) = _)
     diag.foreach(diagNames(code) = _)
     if pure then pureCode += code
-    self.foreach(s => selfCode(s.name) = code)
+    self.foreach { s =>
+      selfCode(s.name) = code
+      if diverging(s.name) then diverging += code
+    }
     val lowered = owner.withValue(code)(body)
     val captures = this.captures(lowered, self.toList ++ params)
     val witnessed = captures.exists(c => c.ctype == CType.Witness || c.ctype == CType.Table)
@@ -114,6 +117,7 @@ private[backend] trait Nested:
           if f.fip.isDefined || checking then spans(v.name) = q.span
         }
         selfRows(env.name) = fx
+        if diverges(fx) then diverging += env.name
         closure(
           hidden ++ evidence.map(_._2) ++ params,
           f.body.fold(Expr.Ret(Atom.UnitC))(tail(_, inner)),

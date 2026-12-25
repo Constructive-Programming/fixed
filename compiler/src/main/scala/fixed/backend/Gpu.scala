@@ -9,7 +9,8 @@ import fixed.util.{DiagCode, Diagnostic, Severity, Span}
 /** The build for the AMD GPU (`fixed ship --target=amdgcn`, `spec/memory_management.md` Rule
   * MM16.4): the program's IR and the device runtime (`runtime/fixed_rt_gpu.cpp`) through
   * `clang++ -x hip`, `llvm-link`, `opt`, `llc` and `ld.lld` into a code object, and a host launcher that
-  * embeds it and runs one work item, built with `hipcc`. The IR is the text every target gets.
+  * embeds it and runs one work item, built with `hipcc`. The IR is the text every target gets, but
+  * for the marks of thread storage: the device has none, and one work item is one thread.
   */
 object Gpu:
 
@@ -95,7 +96,9 @@ object Gpu:
           Seq(tools.compiler.getOrElse("clang++"), "-x", "hip", s"--offload-arch=$arch", "--cuda-device-only") ++
             Seq("-fgpu-rdc", "-S", "-emit-llvm", "-nogpuinc", "-nogpulib", "-O2", "-o", rtll.toString, rt.toString)
         ),
-      () => { val _ = Files.writeString(prog, targetLines(rtll) + checked(ir)); true },
+      () => {
+        val _ = Files.writeString(prog, targetLines(rtll) + checked(ir.replace(Lanes.threadLocal, ""))); true
+      },
       () => run(Seq("llvm-link", rtll.toString, prog.toString, "-o", bc.toString)),
       () =>
         run(

@@ -154,7 +154,7 @@ private[backend] trait Arrays:
         val u64 = CType.Int(64, signed = false)
         val witness = access.width.left.toOption.toList
         val array = if witness.isEmpty then symbols.render(t) else "Array of _"
-        val name = s"$array.tabulate"
+        val name = s"$array${Arrays.tabulate}"
         val loop = s"$array${Arrays.loop}"
         instance(loop) {
           val (a, i, n, f) = (fresh("a", CType.Boxed), fresh("i", u64), fresh("n", u64), fresh("f", CType.Boxed))
@@ -203,6 +203,9 @@ private[backend] object Arrays:
 
   /** Whether `f` reads or writes an array's element in a slot, at a width taken from its witness. */
   def inSlot(f: String): Boolean = f.startsWith("fx_array_") && f.endsWith(s"_$slot")
+
+  /** The end of the name of `tabulate` at an array, which calls that loop. */
+  val tabulate: String = ".tabulate"
 
   /** The end of the name of the loop that fills a new array ([[Arrays.arrayTabulate]]). */
   val loop: String = ".tabulateLoop"

@@ -1,0 +1,73 @@
+// An array's `tabulate` in parallel lanes (`spec/quantities.md` Rule Q5.13; the checked build runs every one so): the
+// lowest failing position is the failure, whatever its payload (a number, a string the lane made, an arithmetic
+// failure), what the lanes had built is freed, and a handler outside, inside or in both places sees what the loop
+// would give it. The lanes read a list, a string and another array that the caller keeps using.
+use std.io.Console
+
+type Row = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn total(a: Row) -> u64 with Overflow + OutOfBounds = upto(a.size()).fold(0, (s, i) -> s + a.at(i))
+
+// Every position from `bad` on fails, each with its own position.
+fn from(n: u64, bad: u64) -> Row with Fail of u64 = Updating.tabulate(n, (i) -> if i >= bad: Fail.fail(i) else: i)
+
+fn lowest(n: u64, bad: u64) -> u64 with Overflow + OutOfBounds =
+    handle total(from(n, bad)):
+        Fail.fail(i) => 1000 + i
+        return(v) => v
+
+// The payload is a string made in the lane; so are the strings of the positions before it.
+fn named(n: u64, bad: u64) -> Row with Fail of String =
+    Updating.tabulate(n, (i) ->
+        let s = "at ".concat(i.show())
+        if i >= bad: Fail.fail(s.concat("!")) else: if s == "at 7": 100 else: i
+    )
+
+fn message(n: u64, bad: u64) -> String with Overflow + OutOfBounds =
+    handle total(named(n, bad)).show():
+        Fail.fail(s) => s
+        return(v) => v
+
+// Overflow from position 3 on, division by zero at 5.
+fn arithmetic(n: u64, k: u64) -> String with OutOfBounds =
+    handle total(Updating.tabulate(n, (i) -> (k - i) / (5 - i))).show():
+        Overflow.overflow() => "overflow"
+        DivideByZero.divideByZero() => "divide"
+        return(v) => v
+
+// Each position handles its own failure, so none leaves a lane.
+fn inside(n: u64) -> u64 with Overflow + OutOfBounds =
+    total(Updating.tabulate(n, (i) ->
+        handle check(i):
+            Fail.fail(s) => if s == "three 6": 1000 else: 1
+            return(v) => v
+    ))
+
+fn check(i: u64) -> u64 with Fail of String = if i % 3 == 0: Fail.fail("three ".concat(i.show())) else: i
+
+// The lanes share a list and a row; each position builds lists and a row of its own.
+fn shared(n: u64) -> u64 with Overflow + OutOfBounds =
+    let xs = upto(n)
+    let row = Updating.tabulate(n, (i) -> i * i)
+    let sums = Updating.tabulate(n, (i) ->
+        let own = Updating.tabulate(i, (j) -> row.at(j) + i)
+        xs.fold(total(own), (s, x) -> s + x * i)
+    )
+    total(sums) + total(row) + xs.fold(0, (s, x) -> s + x)
+
+fn main() -> () with Console + Overflow + OutOfBounds =
+    Console.printLine(lowest(200, 200).show())
+    Console.printLine(lowest(200, 150).show())
+    Console.printLine(lowest(200, 0).show())
+    Console.printLine(lowest(200, 199).show())
+    Console.printLine(lowest(0, 0).show())
+    Console.printLine(message(100, 100))
+    Console.printLine(message(100, 37))
+    Console.printLine(message(100, 0))
+    Console.printLine(arithmetic(3, 100))
+    Console.printLine(arithmetic(50, 100))
+    Console.printLine(arithmetic(50, 3))
+    Console.printLine(inside(100).show())
+    Console.printLine(shared(40).show())

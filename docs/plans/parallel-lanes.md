@@ -1,6 +1,6 @@
 # Parallel lanes
 
-**Design · owner's decisions of 2026-12-25 · the Lean model is done, nothing is built in the compiler**
+**Owner's decisions of 2026-12-25 · built: the Lean model, and `tabulate` on the CPU (steps 1 to 4)**
 
 The rules are `spec/quantities.md` Rule Q5.13, `spec/memory_management.md` §17, `spec/stdlib.md` §4.18
 and `spec/effects.md` Rule E4.7. This plan has the reasons, the order of work and what is left to explore.
@@ -33,6 +33,24 @@ best of 9, equal checksums. These are not Fixed programs.
    none. No `fork` / `join` handles, and no copy of cats' `Parallel`, which relates a monad to an
    applicative because effects are values there.
 6. `race` is no part of it. A result that depends on timing has the effect `Concurrent`.
+7. **Fork sites are found by shape**, in the code after fusion and specialisation: counted loops, and
+   functions that call themselves twice or more on independent parts. That adds the `map` of a tree and the
+   program's own two-way recursions to the derived folds and builders.
+
+## Floats and associative operations
+
+A float sum is not associative, so a fold with `+` over `f32` or `f64` stays sequential. No *set of float
+values* can be marked as the associative part of `+`: whether a sum rounds depends on the operands met on
+the way, and a set closed under `+` would be only the integers up to 2^53 and their scaled copies, with a
+bound on the number of terms. A *type* can say it, since a type chooses its operation:
+
+- `min` and `max` are associative on ordered floats. `Ordered of F` (`spec/stdlib.md`) has no NaN, so a
+  `Monoid` over it can have its props proved.
+- A sum that accumulates exactly and rounds once at the end is associative whatever the grouping. That needs
+  a type of its own (`ExactSum of F`) with a wide accumulator. It gives another, more accurate, result
+  than the sequential float sum, so the program has to ask for it.
+
+Both wait for `cap Monoid` (step 5).
 
 ## Taken from Bend 2 (`paper/BendRT.pdf`), and not
 
@@ -45,12 +63,17 @@ best of 9, equal checksums. These are not Fixed programs.
 
 1. **Done.** Lean model: `Fixed/Parallel.lean` (the result), `Fixed/Memory/Runtime/Local.lean` and
    `Lanes.lean` (the heap), `Fixed/Concurrent.lean`.
-2. The check, in `backend/Memory.scala`: which `tabulate`s may fork, and for the others the effect or the
-   lent value that forbids it, in the memory report. Then count the sites in the benchmarks.
-3. Runtime: free lists, `pending`, both frame stacks and the abort state per thread; a pool; chunks from an
-   atomic counter; the first chunk timed, to keep small work sequential; a `tabulate` inside a lane stays
-   sequential. WebAssembly and the GPU stay sequential.
-4. `tabulate` on the CPU, `--no-parallel`, and measurements of every benchmark: none may get slower.
+2. **Done.** The check, `backend/Lanes.scala`: which loops that fill an array may fork, and for the others
+   the effect or the lent value that forbids it, in the memory report. It runs on the reference-counted code,
+   where the callback is compiled into its loop and every count operation is visible. Every `tabulate` of the
+   ten programs in `bench/imaging` may fork.
+3. **Done.** Runtime (`fx_lanes` in `fixed_rt.c`): free lists, heap chunk, `pending`, both frame stacks and the
+   abort state per thread; a pool of threads that start at the first fork; parts from one atomic counter, each
+   lane sizing its next part by the time its last one took. The parent runs the loop itself until it has
+   measured that the rest is worth a fork. A `tabulate` inside a lane stays sequential, and so do WebAssembly
+   and the GPU.
+4. **Done.** `tabulate` on the CPU, `--no-parallel`, `FIXED_RT_LANES`, and measurements
+   (`docs/baselines/lanes-2026-12-25.md`).
 5. `both`, `cap Monoid`, `cap Parallel`; tree `fold` and `unfold`; then integer sums (OQ-Q6).
 6. GPU, `tabulate` first: one work item an element.
 

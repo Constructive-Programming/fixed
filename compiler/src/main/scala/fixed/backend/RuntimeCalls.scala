@@ -17,6 +17,25 @@ object RuntimeCalls:
     /** The value it builds, as a message names it. */
     def built: String = if by.isEmpty then s"a $what" else s"a $what with $by"
 
+  /** The runtime functions with no effect and no shared state; any other, a new one included, is impure. */
+  val pure: Set[String] =
+    Set(
+      "fx_show_bool",
+      "fx_show_char",
+      "fx_show_f64",
+      "fx_show_i64",
+      "fx_show_u64",
+      "fx_str_cmp",
+      "fx_str_concat",
+      "fx_str_eq",
+      "fx_bytes_empty",
+      "fx_bytes_cons",
+      "fx_bytes_tail",
+      "fx_bytes_len",
+      "fx_bytes_is_empty",
+      "fx_bytes_head"
+    ) ++ Accessors.runtime
+
   private def builds(what: String, by: String = "") = Call(fresh = true, consumes = false, what, by)
   private def takes(by: String) = Call(fresh = false, consumes = true, "", by)
   private def both(by: String) = Call(fresh = true, consumes = true, "string", by)
@@ -77,6 +96,7 @@ object RuntimeCalls:
       List(
         "fx_hole",
         "fx_fill",
+        "fx_lanes",
         "fx_drop_moved",
         "fx_reuse",
         "fx_reuse_excl",
