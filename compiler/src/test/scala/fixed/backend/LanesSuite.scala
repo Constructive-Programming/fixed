@@ -93,6 +93,21 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
         .filter(_.contains("call i64 @fx_fork("))
     assert(sides.nonEmpty && sides.forall(s => s.contains("label %alone") && s.contains("i32 %flags")), sides.toList)
 
+  test("Rule MM17.1: a tree built in its reader's frame is built in lanes, each side told its area"):
+    val src = tree + "fn sum(t: T) -> u64 = t.fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))\n\n" +
+      "fn main() -> () with Console =\n    let t = make(9)\n" +
+      "    Console.printLine(sum(t).wrappingAdd(sum(t)).show())\n"
+    val built = Lending(
+      Backend.analyse(Native.compiled("<unit>", src)).fold(ds => fail(s"lowering failed: $ds"), identity),
+      frames = true,
+      Backend.rc
+    )
+    val (framed, others) = Forks.calls(built).values.flatten.toList.partition(s => built.placed.takes(s.loop))
+    assertEquals((framed ++ others).map(_.refused).distinct, List(None))
+    assertEquals(framed.map(_.loop).distinct.size, 1)
+    val text = ir("lanes_frame", src, Mode.Default)
+    assertEquals(text.linesIterator.count(l => l.contains("call i64 @fx_fork(") && l.endsWith("ptr %dest)")), 1)
+
   /** `slow(i)`, slow enough that the plain build shares out the steps that call it too. */
   private val slow = types + "fn upto(n: u64) -> List of u64 =\n" +
     "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +

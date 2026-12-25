@@ -250,16 +250,18 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * that returns a node also allocates its layer, one per node built; the known step's captures
     * are explicit, so no closure is built. Those layers are frame cells: the step's copy bumps
     * them in the loop's frame ([[Steps]]). So are the nodes, in the frame of the function that folds the tree
-    * ([[Frames]]).
+    * ([[Frames]]). Without lanes: a side that fails in another thread is run again, and its cells count twice.
     */
   test("a tree's unfold that no fold consumes builds no layer cells"):
     val src = java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "lone_unfold.fixed"))
     val expected =
       java.nio.file.Files.readString(Path.of("compiler", "src", "test", "fixed", "modes", "lone_unfold.expected"))
-    val counts = check("lone_unfold", src, expected, in = modes :+ unfused)
+    val in = (modes :+ unfused).map(_.copy(parallel = false))
+    val counts = check("lone_unfold", src, expected, in = in)
     val nodes = 1023L + 3 + 100 + 20 + 18
-    modes.foreach(m => assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (28L, nodes), m))
-    assertEquals((counts(unfused)("allocs"), counts(unfused)("frame_allocs")), (28L, 2 * nodes))
+    in.foreach { m =>
+      assertEquals((counts(m)("allocs"), counts(m)("frame_allocs")), (28L, if m.fusion then nodes else 2 * nodes), m)
+    }
 
   test("a record accumulator of an inlined consumer is rebuilt in place (Rule 7.4.b.1)"):
     val src = header + "data B:\n    B(a: u64, b: u64)\n\nfn upto(n: u64) -> List of u64 =\n" +

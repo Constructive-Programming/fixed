@@ -1,0 +1,88 @@
+// Trees built in parallel lanes in the frame of who reads them (`spec/quantities.md` Rule Q5.13, `spec/memory_management.md`
+// Rules MM7.1 and MM17.1): a side that another thread runs builds in an area of its own, and the parent links it into the
+// caller's at the join. Built again and again in one frame, built where a side fails, built from another tree, and with
+// frame cells of the sides' own beside the result.
+use std.io.Console
+
+data Tree:
+    Leaf
+    Node(left: Tree, v: u64, right: Tree)
+
+data Three:
+    End(v: u64)
+    Fork(a: Three, b: Three, c: Three)
+
+fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn full(d: u64) -> Tree = Tree.unfold(d, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k, k - 1))
+
+fn sum(t: Tree) -> u64 = t.fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))
+
+fn count(t: Tree) -> u64 = t.fold(() -> 0, (l, _, r) -> l.wrappingAdd(r).wrappingAdd(1))
+
+// The same frame takes a new tree in each step.
+fn again(n: u64, d: u64) -> u64 =
+    times(n).fold(0, (s, i) ->
+        let t = full(d.wrappingAdd(i % 3))
+        s.wrappingAdd(sum(t)).wrappingAdd(count(t)))
+
+fn three(d: u64) -> Three =
+    Three.unfold(d, (k) -> if k == 0: Three.End(1) else: Three.Fork(k - 1, k - 1, k - 1))
+
+fn ends(t: Three) -> u64 = t.fold((v) -> v, (a, b, c) -> a.wrappingAdd(b).wrappingAdd(c))
+
+fn most(t: Three) -> u64 = t.fold((v) -> v, (a, b, _) -> if a > b: a else: b)
+
+// A tree of its own for each node, read there: the side's own frame beside the one of the result.
+fn nested(d: u64) -> Tree =
+    Tree.unfold(d, (k) ->
+        let small = full(k % 4)
+        if k == 0: Tree.Leaf else: Tree.Node(k - 1, sum(small).wrappingAdd(count(small)), k - 1))
+
+// `100 - v` fails in the nodes where `v` is above 100: the left side fails while the right one has built its part.
+fn less(d: u64, top: u64) -> Tree with Overflow =
+    Tree.unfold(d, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, top - k, k - 1))
+
+fn both(d: u64, top: u64) -> u64 with Overflow =
+    let t = less(d, top)
+    sum(t).wrappingAdd(count(t))
+
+fn tried(d: u64, top: u64) -> u64 =
+    handle both(d, top):
+        Overflow.overflow() => 7
+
+fn halves(n: u64, m: u64) -> Tree with Overflow + Diverge =
+    Tree.unfold(1, (i) -> if i >= n: Tree.Leaf else: Tree.Node(2 * i, m - i, 2 * i + 1))
+
+fn halved(n: u64, m: u64) -> u64 with Overflow + Diverge =
+    let t = halves(n, m)
+    sum(t).wrappingAdd(count(t))
+
+// Position `m + 1` fails, wherever it is in the tree.
+fn broken(n: u64, m: u64) -> u64 with Diverge =
+    handle halved(n, m):
+        Overflow.overflow() => 1
+
+data Of of A:
+    None
+    Pair(left: Of of A, v: A, right: Of of A)
+
+fn numbers(d: u64) -> Of of u64 = Of.unfold(d, (k) -> if k == 0: Of.None else: Of.Pair(k - 1, k, k - 1))
+
+fn added(t: Of of u64) -> u64 = t.fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))
+
+// A tree built from one that the caller keeps.
+fn doubled(d: u64) -> u64 =
+    let t = numbers(d)
+    let u = t.map((v) -> v.wrappingMul(2))
+    added(u).wrappingAdd(added(u)).wrappingAdd(added(t))
+
+fn main() -> () with Console + Diverge =
+    Console.printLine(again(30, 8).show())
+    let t = three(6)
+    Console.printLine(ends(t).show().concat(" ").concat(most(t).show()))
+    let n = nested(9)
+    Console.printLine(sum(n).show().concat(" ").concat(count(n).show()))
+    Console.printLine(tried(10, 100).show().concat(" ").concat(tried(10, 5).show()))
+    Console.printLine(times(60).fold(0, (s, i) -> s.wrappingAdd(broken(200, 140 + i))).show())
+    Console.printLine(doubled(9).show())

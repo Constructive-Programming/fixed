@@ -71,7 +71,9 @@ several activations at once are not in that proof.
 
 **Lanes that only borrow** (Rules MM17.1 and MM17.2, `Runtime/Lanes.lean`; built in `backend/Lanes.scala`
 and `backend/Forks.scala`). In that model a lane's return frees the frame cells of that lane; that they lie
-on two stacks of its own is not joined to `Stacks.lean`. How the runtime hands work to threads (`fx_lanes`,
+on two stacks of its own is joined to `Stacks.lean` by `Runtime/Splice.lean` for what it leaves, the cells of its
+result in an area of its own: linked into the parent's area, they are freed by the parent's reset, a mark from
+before the fork stays good, and no chunk is lost or freed twice. How the runtime hands work to threads (`fx_lanes`,
 `fx_fork`) is not modelled; ThreadSanitizer checks it on test programs. Counts that a lane logs for the
 parent (Rule MM17.3) are neither modelled nor built.
 

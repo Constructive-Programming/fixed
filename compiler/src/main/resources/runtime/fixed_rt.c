@@ -618,17 +618,22 @@ static fx_chunk *chunk_new(fx_chunk *prev, size_t n) {
     return c;
 }
 
+/* Free `c` and the chunks after it. */
+static void chunks_free(fx_chunk *c) {
+    while (c) {
+        fx_chunk *up = c->next;
+        free(c);
+        c = up;
+    }
+}
+
 /* Continue in the next chunk, one that holds at least `n` bytes: the one kept after the current
    chunk if it is large enough, else a new one in place of those kept. Out of line: the slow path of
    frame_bump. */
 static __attribute__((noinline, cold)) void frame_next(fx_area *a, size_t n) {
     fx_chunk *c = a->chunk ? a->chunk->next : NULL;
     if (!c || (size_t)(c->limit - c->data) < n) {
-        while (c) {
-            fx_chunk *up = c->next;
-            free(c);
-            c = up;
-        }
+        chunks_free(c);
         c = chunk_new(a->chunk, n);
     }
     if (a->chunk) a->chunk->used = a->top;
@@ -734,6 +739,36 @@ void fx_frame_reset(fx_area *a, char *mark) {
     a->top = mark;
     a->limit = a->chunk->limit;
 #endif
+}
+
+/* The area of a side that another thread runs (`fx_fork`): its result goes there, since two threads cannot both move the
+   top of the area it is for. `area_link` then puts all chunks of `x` above those of `a`: no cell moves, and a mark of
+   `a` still finds its chunk (formal/Fixed/Memory/Runtime/Splice.lean). Chunks kept above the top of `a` are freed: they
+   would add up where a program forks in a loop. `area_free` gives an area up. */
+static fx_chunk *area_first(const fx_area *a) {
+    fx_chunk *c = a->chunk;
+    while (c && c->prev) c = c->prev;
+    return c;
+}
+
+static void area_link(fx_area *a, const fx_area *x) {
+    if (!x->chunk) return;
+    if (a->chunk) {
+        fx_chunk *first = area_first(x);
+        chunks_free(a->chunk->next);
+        a->chunk->used = a->top;
+        a->chunk->next = first;
+        first->prev = a->chunk;
+    }
+    *a = *x;
+}
+
+static void area_free(const fx_area *a) {
+    fx_chunk *first = area_first(a);
+#ifdef FX_CHECK_FRAME
+    for (fx_chunk *c = first; c; c = c->next) frame_poison(c->data, chunk_end(a, c));
+#endif
+    chunks_free(first);
 }
 
 /* ---- value witnesses (spec/compilation_model.md Rule CM4.1, spec/memory_management.md Rule MM7.3) ----
@@ -1932,7 +1967,7 @@ typedef struct fx_job {
 } fx_job;
 
 /* ---- independent calls (`fx_fork`, below) ---- */
-typedef void (*fx_sides)(const void *env, int64_t i, int64_t *out);
+typedef void (*fx_sides)(const void *env, int64_t i, int64_t *out, fx_area *dest);
 enum { FREE, READY, TAKEN, DONE, FAILED }; /* of a task; from READY on, up to its owner's FREE, the owner waits for it */
 typedef struct fx_split {
     const struct fx_split *outer;
@@ -1945,6 +1980,8 @@ typedef struct {
     int64_t i, *out;
     const fx_split *in;
     int depth;
+    bool framed;  /* the result goes to an area: */
+    fx_area area; /* where the thread that took the task built it */
 } fx_task;
 #define SLOTS 128
 typedef struct {
@@ -2153,14 +2190,16 @@ void *fx_lanes(fx_header *a, int64_t from, int64_t to, fx_run run, const void *e
 
    `fx_fork` runs the `n` sides of a call site that would run them one after another: `run(env, i, out)` runs side `i` and
    puts its result in `out[i]`. It returns 0 if it ran none, and the caller then runs them itself, or else how many it ran:
-   `n`, or up to and with the first that failed, whose failure is pending. The results are in `fx_forked`. The compiler
-   calls it only where each side is what `fx_lanes` asks of a loop's steps, and none uses the result of another (`Forks`).
+   `n`, or up to and with the first that failed, whose failure is pending. The results are in `fx_forked`; cells of theirs
+   for the area `dest` are in it, wherever they were built. The compiler calls it only where each side is what `fx_lanes` asks of a loop's steps, and none uses the result of another (`Forks`).
 
    The caller puts the sides but the first where other threads find them, runs the first, and then each other one that no
    thread has taken. While it waits for one that is taken, it takes work itself. The oldest task of a thread is the largest,
    so that is what others take. Forks near the root suffice: `fx_fork` runs nothing below a depth of a few more than the
    threads need, and the sequential code runs from there. So a fork costs a large call nothing that shows. Other threads
    wake when the call at the root has run for WAKE_NS. A site whose calls end before FORK_NS mostly runs its sequential code.
+   So does one whose calls are longer, but below DOUBT_NS, and gain nothing: waking the others may cost more than they save.
+   To know, the site runs PAIRS calls with other threads and as many without, and compares the best times.
 
    A failure of a side in another thread is discarded, and the caller runs that side again when it gets there, all sides before
    it done: the failure is then the one the sequential code has.
@@ -2175,15 +2214,24 @@ LANE fx_results fx_forked;
 #define WAKE_NS (root.patient ? 0 : INT64_MAX)
 #define DEEPER 0
 #else
-#define WAKE_NS 10000
+#define WAKE_NS (root.alone ? INT64_MAX : 10000)
 #define DEEPER 4
 #endif
+#define DOUBT_NS 1000000
+#define PAIRS 4
+
+typedef struct {
+    int64_t skip, wait;          /* the next calls to run sequentially; how many the next time */
+    int64_t tried, with, without; /* of the comparison: calls so far, and the nanoseconds of the best */
+    int64_t trust;               /* the next calls to fork without a comparison */
+} fx_calls;
 
 static struct {
     fx_job job;
     int64_t start; /* of the call at the root */
     int limit;     /* the depth where forks end */
     bool awake;    /* other threads look for tasks */
+    bool alone;    /* no other thread is to wake */
 #ifdef FX_CHECK_FREE
     bool patient;  /* wake other threads at once, and wait a little for them: the first calls of each site */
 #endif
@@ -2204,9 +2252,13 @@ static inline bool task_take(fx_task *t, int to) {
     return atomic_compare_exchange_strong(&t->state, &ready, to);
 }
 
+typedef struct {
+    const fx_task *t;
+    fx_area *area;
+} fx_taken;
 static void task_run(const void *x) {
-    const fx_task *t = x;
-    t->run(t->env, t->i, t->out);
+    const fx_taken *k = x;
+    k->t->run(k->t->env, k->t->i, k->t->out, k->t->framed ? k->area : NULL);
 }
 
 /* Take a task of any thread, and run it. Whether there was one. */
@@ -2220,7 +2272,10 @@ static bool fork_help(void) {
             const fx_split *in = forks.in;
             int depth = forks.depth, base = forks.base;
             forks.in = t->in, forks.depth = t->depth, forks.base = forks.mine->top;
-            bool ok = lane_try(task_run, t);
+            fx_area area = {NULL, NULL, NULL}; /* on this stack: other threads read the task while the top moves */
+            bool ok = lane_try(task_run, &(fx_taken){t, &area});
+            if (ok) t->area = area;
+            else area_free(&area);
             forks.in = in, forks.depth = depth, forks.base = base;
             atomic_store_explicit(&t->state, ok ? DONE : FAILED, memory_order_release);
             return true;
@@ -2239,7 +2294,8 @@ static void fork_work(fx_job *unused) {
     forks.on = false;
 }
 
-/* Take back the tasks of this thread from `base` on, or wait until they have ended; drop their results if `counted`. */
+/* Take back the tasks of this thread from `base` on, or wait until they have ended; free their results, which are counted
+   references if `counted`. */
 static void forks_settle(int base, bool counted) {
     int top = forks.mine->top;
     for (int k = base; k < top; k++) {
@@ -2248,6 +2304,7 @@ static void forks_settle(int base, bool counted) {
         int state;
         for (int tries = 0; (state = atomic_load(&t->state)) < DONE;) lane_pause(&tries);
         if (state == DONE && counted) fx_drop((fx_header *)(intptr_t)t->out[t->i]);
+        if (state == DONE) area_free(&t->area);
         atomic_store(&t->state, FREE);
     }
     atomic_store(&forks.mine->top, base);
@@ -2257,7 +2314,7 @@ static void forks_leave(void) {
     if (forks.on) forks_settle(forks.base, false);
 }
 
-static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flags) {
+static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flags, fx_area *dest) {
     fx_deque *d = forks.mine;
     int base = d->top;
     if (forks.depth >= root.limit || base + n > SLOTS) return 0;
@@ -2274,7 +2331,7 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
     forks.depth++;
     for (i = 1; i < n; i++) {
         fx_task *t = &d->task[base + i - 1];
-        t->run = run, t->env = env, t->i = i, t->out = out, t->in = &here, t->depth = forks.depth;
+        t->run = run, t->env = env, t->i = i, t->out = out, t->in = &here, t->depth = forks.depth, t->framed = dest;
         atomic_store_explicit(&t->state, READY, memory_order_release);
     }
     atomic_store_explicit(&d->top, base + (int)n - 1, memory_order_release);
@@ -2285,7 +2342,7 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
 #ifdef FX_CHECK_FREE
     for (int64_t t = now_ns(); root.patient && atomic_load(&d->task[base].state) == READY && now_ns() - t < 20000;) sched_yield();
 #endif
-    run(env, 0, out);
+    run(env, 0, out, dest);
     for (i = 1; i < n && !aborting; i++) {
         fx_task *t = &d->task[base + i - 1];
         if (!task_take(t, FREE)) {
@@ -2294,9 +2351,12 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
                 if (fork_help()) tries = 0;
                 else lane_pause(&tries);
             atomic_store_explicit(&t->state, FREE, memory_order_relaxed);
-            if (state == DONE) continue;
+            if (state == DONE) {
+                if (dest) area_link(dest, &t->area);
+                continue;
+            }
         }
-        run(env, i, out);
+        run(env, i, out, dest);
     }
     if (aborting) {
         atomic_store(&here.stopped, true);
@@ -2311,7 +2371,27 @@ static int64_t fork_sides(fx_sides run, const void *env, int64_t n, int32_t flag
     return i;
 }
 
-static __attribute__((noinline)) int64_t fork_root(fx_sides run, const void *env, int64_t n, int32_t flags, fx_site *site) {
+#ifndef FX_CHECK_FREE
+/* What a site learns from a call that took `took` nanoseconds. */
+static void calls_learn(fx_calls *site, int64_t took) {
+    if (site->tried || (took >= (int64_t)FORK_NS && took < DOUBT_NS && !site->trust)) {
+        int64_t *best = root.alone ? &site->without : &site->with;
+        if (!*best || took < *best) *best = took;
+        if (++site->tried < 2 * PAIRS) return;
+        bool won = site->with < site->without - site->without / 8;
+        *site = (fx_calls){.skip = won ? 0 : 255, .trust = won ? 255 : 0};
+    } else if (took < (int64_t)FORK_NS) {
+        site->skip = site->wait;
+        site->wait = site->wait < 127 ? 2 * site->wait + 1 : 255;
+    } else {
+        site->wait = 0;
+        if (site->trust) site->trust--;
+    }
+}
+#endif
+
+static __attribute__((noinline)) int64_t
+fork_root(fx_sides run, const void *env, int64_t n, int32_t flags, fx_calls *site, fx_area *dest) {
     if (!root.limit) {
         root.limit = DEEPER;
         for (int lanes = lanes_limit(); lanes > 1; lanes = (lanes + 1) / 2) root.limit++;
@@ -2320,41 +2400,43 @@ static __attribute__((noinline)) int64_t fork_root(fx_sides run, const void *env
     }
     root.closed = false;
     root.awake = false;
+    root.alone = __builtin_parityll((uint64_t)site->tried); /* 01101001: calls of two sizes in turn mislead nobody */
     root.start = now_ns();
 #ifdef FX_CHECK_FREE
     root.patient = site->wait < 50 && ++site->wait;
 #endif
     forks.on = true;
-    int64_t done = fork_sides(run, env, n, flags);
+    int64_t done = fork_sides(run, env, n, flags, dest);
     forks.on = false;
     if (root.awake) {
         atomic_store(&root.closed, true);
         job_close();
     }
 #ifndef FX_CHECK_FREE
-    if (now_ns() - root.start < (int64_t)FORK_NS) {
-        site->skip = site->wait;
-        site->wait = site->wait < 127 ? 2 * site->wait + 1 : 255;
-    } else site->wait = 0;
+    calls_learn(site, now_ns() - root.start);
 #endif
     return done;
 }
 
-/* `flags`: 1 if the results are counted references, 2 if the caller tests for a failure after each side. */
-int64_t fx_fork(fx_sides run, const void *env, int64_t n, int32_t flags, fx_site *site) {
-    if (forks.on) return fork_sides(run, env, n, flags);
+/* `flags`: 1 if the results are counted references, 2 if the caller tests for a failure after each side. `dest`: the area
+   the results go to, null for the heap. */
+int64_t fx_fork(fx_sides run, const void *env, int64_t n, int32_t flags, fx_calls *site, fx_area *dest) {
+    if (forks.on) return fork_sides(run, env, n, flags, dest);
     if (lane_exit || lanes_limit() < 2) return 0;
     if (site->skip) {
         site->skip--;
         return 0;
     }
-    return fork_root(run, env, n, flags, site);
+    return fork_root(run, env, n, flags, site, dest);
 }
 #else
 typedef int64_t fx_results[8];
 fx_results fx_forked;
-int64_t fx_fork(void (*run)(const void *, int64_t, int64_t *), const void *env, int64_t n, int32_t flags, fx_site *site) {
-    (void)run, (void)env, (void)n, (void)flags, (void)site;
+int64_t fx_fork(
+    void (*run)(const void *, int64_t, int64_t *, fx_area *), const void *env, int64_t n, int32_t flags, void *site,
+    fx_area *dest
+) {
+    (void)run, (void)env, (void)n, (void)flags, (void)site, (void)dest;
     return 0;
 }
 

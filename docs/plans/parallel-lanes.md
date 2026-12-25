@@ -81,9 +81,9 @@ Both wait for `cap Monoid` (step 6).
    `kind`, read before the fork, tells whether a lane would change a count. Left: calls through a capability table,
    which need the row the capability declares.
 6. `both`, on the same runtime call; `cap Monoid`, `cap Parallel`; then integer sums (OQ-Q6).
-7. Builders into frames: the `unfold` and the `map` of a tree. Their result goes into the caller's area, one
-   stack, which two lanes cannot both push on. Idea: each lane builds in an area of its own, whose chunks the
-   parent splices into its area at the join.
+7. **Done.** Builders into frames: the `unfold` and the `map` of a tree. Their result goes into the caller's area, one
+   stack, which two lanes cannot both push on. A side that another thread runs builds in an area of its own, whose
+   chunks the parent links into its area at the join (`area_link`; `formal/Fixed/Memory/Runtime/Splice.lean`).
 8. GPU, `tabulate` first: one work item an element.
 
 ## What independent calls showed
@@ -96,7 +96,17 @@ Both wait for `cap Monoid` (step 6).
 - **Forks end at a depth.** A node cannot know the size of what hangs below it. A tree that is one long path
   with small side trees uses up the depth on that path. The sequential version would need a way back into the
   forking one, for example a test of whether any thread waits for work.
-- **Building is what is left.** `bintrees` and `tree_twice` spend most of their time in the `unfold` (step 7).
+- **Building was what was left.** `bintrees` and `tree_twice` spent most of their time in the `unfold`; with step 7 they
+  take 0.5 and 0.7 times as long on 8 threads as with only folds in lanes. On one thread `scratch_tree` takes 5 % longer.
+
+## What builders showed
+
+- **Waking threads can cost more than it saves.** A tree of 2^14 nodes takes about 100 µs to build. In a loop of such
+  builds the threads were woken at each step, and 16 of them made the program take twice as long; so did the folds
+  before. The runtime now times a site's calls below 1 ms with and without other threads, and keeps what is faster.
+- **A pool of chunks did not pay.** A join frees the chunks its area had kept. Handing them to the next lane instead saves
+  their page faults, but peak memory of a loop of builds went from 43 MB to 438 MB and most times got worse.
+- **Limit.** Calls of 1 to 2 ms that build and drop a tree in a loop gain up to 4 threads and nothing on 16.
 
 ## To explore
 

@@ -10,7 +10,7 @@ import Fixed.Memory.Runtime.Machine
    stacks are enough at any depth of calls (`stacks_enough`). The design has `k = 1`: two stacks that
    swap roles (`own_of_none`, `own_of_one`).
 
-   The compiler and the runtime do not do this yet. -/
+   The compiler and the runtime do this with `k = 1` (`backend/Frames.scala`, `fx_frame_own`). -/
 namespace Fixed.Memory.Runtime
 
 /-- The cells on a stack, the top first, each with its scope. -/

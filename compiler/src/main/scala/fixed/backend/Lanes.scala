@@ -171,7 +171,7 @@ private[backend] object Lanes:
       val witnesses = (f.params ++ bound(f.body)).filter(_.ctype == CType.Witness).map(w => w.name -> w).toMap
       val taken = (shared -- p.lent(f.name)).toList.sorted.map(f.params(_))
       val refused =
-        if p.placed.takes(f.name) then Some("its result goes to the caller's frame")
+        if own.isDefined && p.placed.takes(f.name) then Some("its result goes to the caller's frame")
         else taken.flatMap(counts(_, witnesses)).headOption.orElse(within(f, shared, witnesses))
       Verdict(refused, open.toMap)
 

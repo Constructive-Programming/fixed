@@ -10,6 +10,7 @@ import Fixed.Memory.Resource.ErasureExamples
 import Fixed.Memory.Resource.ProgressExamples
 import Fixed.Memory.Runtime.Examples
 import Fixed.Memory.Runtime.Lanes
+import Fixed.Memory.Runtime.Splice
 import Fixed.Parallel
 import Fixed.Concurrent
 
@@ -318,6 +319,34 @@ import Fixed.Concurrent
 /-- info: 'Fixed.Memory.Runtime.Fork.stop_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Fork.stop_ok
+
+/-- info: 'Fixed.Memory.Runtime.Fork.sides' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.sides
+
+/-- info: 'Fixed.Memory.Runtime.join_on' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.join_on
+
+/-- info: 'Fixed.Memory.Runtime.join_reset' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.join_reset
+
+/-- info: 'Fixed.Memory.Runtime.join_run' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.join_run
+
+/-- info: 'Fixed.Memory.Runtime.link_reset' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.link_reset
+
+/-- info: 'Fixed.Memory.Runtime.link_chunks' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.link_chunks
+
+/-- info: 'Fixed.Memory.Runtime.reset_chunks' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.reset_chunks
 
 /-- info: 'Fixed.Parallel.same_result' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

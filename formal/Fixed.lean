@@ -16,6 +16,7 @@ import Fixed.Memory.Resource.ProgressExamples
 import Fixed.Indexed.Examples
 import Fixed.Memory.Runtime.Examples
 import Fixed.Memory.Runtime.Lanes
+import Fixed.Memory.Runtime.Splice
 import Fixed.Counting.Examples
 import Fixed.Integration.CompilerExport
 import Fixed.Audit

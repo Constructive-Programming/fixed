@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.18
+**Status:** Draft v0.6.19
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-25
+
+**Changes from v0.6.18.** Rule Q5.13.d: a function that builds its result in its caller's area forks as well, so site 2 is built. The runtime compares the times of short calls with and without other threads.
 
 **Changes from v0.6.17.** Rule Q5.13.d: calls in baseline code fork too. What only a witness tells, whether a lane would change a count and whether a result is a reference, is read from the witness before the fork (Rule Q5.13.b, item 6).
 
@@ -338,7 +340,7 @@ If a satisfying type provides an explicit `satisfies`-block override (an `Instan
 
 ### 5.13 Parallel composition (Rule Q5.13)
 
-Fixed has no syntax for parallelism: the compiler finds the places, and a program that wants a promise asks for it with ordinary calls (Rule Q5.13.e). The compiler may evaluate independent sub-computations of a `fold`, an `unfold` or a `tabulate` in parallel **lanes**. Built so far, on the CPU: sites 1 and 4, site 2 where the value is built on the heap, and a program's own recursions of the same shape (`docs/plans/parallel-lanes.md`); the WebAssembly and GPU targets run every site sequentially. Write `e1 ∥ … ∥ en` for such a composition in the lowered IR. The memory side (lane stacks, borrowed inputs, disjoint destinations, non-atomic counts) is `spec/memory_management.md` §17.
+Fixed has no syntax for parallelism: the compiler finds the places, and a program that wants a promise asks for it with ordinary calls (Rule Q5.13.e). The compiler may evaluate independent sub-computations of a `fold`, an `unfold` or a `tabulate` in parallel **lanes**. Built so far, on the CPU: sites 1, 2 and 4, and a program's own recursions of the same shape (`docs/plans/parallel-lanes.md`); the WebAssembly and GPU targets run every site sequentially. Write `e1 ∥ … ∥ en` for such a composition in the lowered IR. The memory side (lane stacks, borrowed inputs, disjoint destinations, non-atomic counts) is `spec/memory_management.md` §17.
 
 **Rule Q5.13.a (fork sites).** A parallel composition may be introduced only at one of these sites:
 
@@ -383,10 +385,9 @@ Proved for the model (`formal/Fixed/Parallel.lean`, `same_result`): any order of
 
 *What is built, counted loops (site 4).* The compiler decides whether a loop is admissible; the runtime decides, at each run, whether to fork. The parent starts the loop itself and measures it. It wakes other threads only if the rest is worth more than about 100 µs of work, and lanes take runs of positions of about 20 µs each from one counter, so that elements of unequal cost do not leave threads idle. A `tabulate` inside a lane runs in that lane, and one whose bound is a constant of at most 1 is no site. The number of threads is that of the processors the process may use; the environment variable `FIXED_RT_LANES=n` sets it, and 1 means sequential. The test build runs every admissible loop in lanes, one position at a time, whatever it costs.
 
-*What is built, independent calls (sites 1 and 2, and a program's own functions).* A function `f` whose sides are admissible has a second version, which its callers call. It offers its sides to the runtime, and each side is a call of the second version again. The runtime puts the sides but the first where idle threads find them, and runs the first; then it runs each other side that no thread has taken. A thread that waits for a side takes work itself. Near the root forks go a few levels deeper than one side per thread needs; below that the second version calls `f`, the sequential code. Other threads wake once the call at the root has run for 10 µs. A site whose calls end sooner than 100 µs mostly runs `f` at once. A `tabulate` inside a side runs in that side, and calls inside a lane of a `tabulate` stay sequential. Limits of this version:
+*What is built, independent calls (sites 1 and 2, and a program's own functions).* A function `f` whose sides are admissible has a second version, which its callers call. It offers its sides to the runtime, and each side is a call of the second version again. The runtime puts the sides but the first where idle threads find them, and runs the first; then it runs each other side that no thread has taken. A thread that waits for a side takes work itself. Near the root forks go a few levels deeper than one side per thread needs; below that the second version calls `f`, the sequential code. Other threads wake once the call at the root has run for 10 µs. A site whose calls end sooner than 100 µs mostly runs `f` at once. So does one whose calls take less than 1 ms and gain nothing from other threads: the runtime times four calls with them and four without, and tries again after 255. A side that another thread runs builds in an area of its own, which the parent links into the area of the result (`spec/memory_management.md` Rule MM17.1). A `tabulate` inside a side runs in that side, and calls inside a lane of a `tabulate` stay sequential. Limits of this version:
 
-- a function that builds its result in its caller's area (`spec/memory_management.md` Rule MM7.1) does not fork, which is most `unfold`s and `map`s of a tree (site 2);
-- nor does one that takes its argument apart to reuse it, or that a `fip fn` runs, which consumes its argument (Rule Q5.13.b, item 4);
+- a function that takes its argument apart to reuse it, or that a `fip fn` runs, which consumes its argument, does not fork (Rule Q5.13.b, item 4);
 - nor one that calls a function of a capability table, in baseline code: the compiler does not use the row the capability declares for it yet;
 - the test of item 6 of Rule Q5.13.b is built for the witnesses the function gets or computes on entry; a value whose witness only a function it calls computes counts as a reference. A `tabulate` whose lanes would need the test stays sequential;
 - a tree far out of balance forks near its root only, so what hangs below one long path stays sequential.

@@ -42,10 +42,12 @@ library, that proves properties of small models of Fixed.
   every release is attempted once and no failure is lost.
 
 - **Parallel lanes.** The compiler computes the elements of a large array, and
-  the subtrees of a fold, in parallel. The model came before the code. A lane
+  the subtrees of a tree, in parallel. The model came before the code. A lane
   only borrows what existed before it started, and changes reference counts
   only of cells it made. Then no lane touches what another one writes, whatever
-  the timing, and the counts need no atomic operations. The result is that of
+  the timing, and the counts need no atomic operations. A lane that builds part of
+  a tree for its caller does so in memory of its own, which is linked to the
+  caller's when the lanes end; the caller then frees all of it at once. The result is that of
   the sequential program, and if several parts fail, the failure that comes
   first in that order is the one reported. A `race`, whose result does depend
   on timing, is not built; it will have an effect of its own, `Concurrent`.
