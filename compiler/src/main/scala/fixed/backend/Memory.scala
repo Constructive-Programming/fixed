@@ -40,8 +40,8 @@ final case class Allocation(name: String, cls: LifetimeClass, escapes: Set[Escap
 enum ParamEscape:
   case None, IntoResult, Unbounded
 
-/** Whether a `fold` / `unfold` call may fork (Rule Q5.13.a, d), and why not if it may not. */
-final case class ForkFact(call: String, loop: String, tree: Boolean, admissible: Boolean, reason: String, span: Span)
+/** A call of a `fold` or an `unfold`: whether it is one of a `tree`, and why it does not fork if it is not (Rule Q5.13). */
+final case class ForkFact(call: String, loop: String, tree: Boolean, reason: String, span: Span)
 
 /** @param framed per function, the counted variables that are `Frame` of it: neither returned, nor filled
   *   into a caller's hole, nor long-lived (Rule MM5.2), allocations and call results alike.
@@ -323,40 +323,20 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     val roots = longLived.toList.flatMap(x => rootOf(x, Set.empty).map(x -> _)).toMap
     roots.filter((_, r) => roots.values.count(_ == r) >= 2)
 
-  /** Fork facts for each derived `fold` / `unfold` and left fold `f` calls (Rule Q5.13). A loop's
-    * calls of itself are its lanes, not fork sites of their own.
+  /** Each derived `fold` / `unfold` and left fold that `f` calls, and why the shape alone keeps it sequential, if it
+    * does (Rule Q5.13); for a tree, [[Forks]] decides. A loop's calls of itself are its lanes, not sites of their own.
     */
   private def forks(f: Fn): List[ForkFact] =
-    val closures = closureMap(f)
-    Core.lets(f.body).collect {
-      case (x, Rhs.Call(g, as, false))
+    Regions.calls(f.body).collect {
+      case (x, g, _)
           if g != f.name &&
             (g.contains(".fold[") || g.contains(".unfold[") || g.contains(".unfoldN[") || g.contains(".foldLeft[")) =>
-        val steps = as.drop(1).flatMap(Core.countedVar)
-        val isTree = !g.contains(".foldLeft[") && byName.get(g).exists(tree)
-        val (ok, why) =
-          if g.contains(".foldLeft[") then
-            (false, "a sequence fold: needs a proved associative operation (Rule Q5.13.a.3, M9)")
-          else if !isTree then (false, "one recursive position: not a tree")
-          else
-            impureStep(byName(g), steps, closures) match
-              case Some(v) => (false, s"`$v` may perform an effect or is not known")
-              case None    => (true, "tree with pure steps")
-        ForkFact(x.name, g, isTree, ok, why, spans(x.name))
+        val left = g.contains(".foldLeft[")
+        val why =
+          if left then "a sequence fold: needs a proved associative operation (Rule Q5.13.a.3, M9)"
+          else "one recursive position: not a tree"
+        ForkFact(x, g, !left && byName.get(g).exists(tree), why, spans(x))
     }
-
-  /** A step of `loop` that may not be pure: a closure argument whose code is not pure, or, for a
-    * loop [[Steps]] compiled for its steps (one that calls no closure), a function other than
-    * itself that it calls, a step's explicit helper or the callee a named step was inlined to,
-    * that is not.
-    */
-  private def impureStep(loop: Fn, steps: List[Atom.Var], closures: Map[String, String]): Option[String] =
-    val lets = Core.lets(loop.body)
-    if lets.exists { case (_, _: Rhs.CallClosure) => true; case _ => false } then
-      steps.find(v => !closures.get(v.name).flatMap(byName.get).exists(pure(_, Set.empty))).map(_.name)
-    else
-      lets.collect { case (_, Rhs.Call(h, _, false)) if h != loop.name => h; case (_, Rhs.Catch(h, _)) => h }
-        .find(h => !byName.get(h).exists(pure(_, Set.empty)))
 
   /** Some branch of `loop` calls it twice or more. */
   private def tree(loop: Fn): Boolean =
@@ -367,17 +347,3 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
 
   private def selfCalls(e: Expr, loop: Fn): Int =
     Core.lets(e).count { case (_, Rhs.Call(g, _, false)) => g == loop.name; case _ => false }
-
-  /** A function that performs no effect (a checked integer operation performs `Overflow` or
-    * `DivideByZero`), calls no closure it cannot see, and calls only pure functions.
-    */
-  private def pure(f: Fn, seen: Set[String]): Boolean =
-    val lets = Core.lets(f.body)
-    val callees = lets.collect { case (_, Rhs.Call(g, _, false)) => g; case (_, Rhs.Catch(g, _)) => g }
-    seen(f.name) ||
-    (lets.forall {
-      case (_, Rhs.Call(g, _, true))                                              => RuntimeCalls.pure(g)
-      case (_, _: Rhs.CallClosure | _: Rhs.CallTable)                             => false
-      case (_, Rhs.Prim(_: PrimOp.Checked | PrimOp.Saturating(PrimOp.Div, _), _)) => false
-      case _                                                                      => true
-    } && callees.forall(g => byName.get(g).exists(pure(_, seen + f.name))))

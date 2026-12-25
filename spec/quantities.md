@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.16
+**Status:** Draft v0.6.17
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-25
+
+**Changes from v0.6.16.** Rule Q5.13: independent calls are built on the CPU: site 1, site 2 in part, and the program's own functions that call themselves two times or more. Q5.13.a says when such calls are independent; Q5.13.d says what the compiler and the runtime do.
 
 **Changes from v0.6.15.** Rule Q5.13: site 4, the `tabulate` of the built-in array, is built on the CPU, with `--no-parallel`; the sites are found by the shape of the code (Q5.13.a, owner's decision of 2026-12-25), which adds the map of a tree and the program's own functions of that shape to sites 1 and 2; Q5.13.d says what the compiler does in this version.
 
@@ -334,7 +336,7 @@ If a satisfying type provides an explicit `satisfies`-block override (an `Instan
 
 ### 5.13 Parallel composition (Rule Q5.13)
 
-Fixed has no syntax for parallelism: the compiler finds the places, and a program that wants a promise asks for it with ordinary calls (Rule Q5.13.e). The compiler may evaluate independent sub-computations of a `fold`, an `unfold` or a `tabulate` in parallel **lanes**. Built so far: site 4 on the CPU (`docs/plans/parallel-lanes.md`); the WebAssembly and GPU targets run every site sequentially. Write `e1 ∥ … ∥ en` for such a composition in the lowered IR. The memory side (lane stacks, borrowed inputs, disjoint destinations, non-atomic counts) is `spec/memory_management.md` §17.
+Fixed has no syntax for parallelism: the compiler finds the places, and a program that wants a promise asks for it with ordinary calls (Rule Q5.13.e). The compiler may evaluate independent sub-computations of a `fold`, an `unfold` or a `tabulate` in parallel **lanes**. Built so far, on the CPU: sites 1 and 4, site 2 where the value is built on the heap, and a program's own recursions of the same shape (`docs/plans/parallel-lanes.md`); the WebAssembly and GPU targets run every site sequentially. Write `e1 ∥ … ∥ en` for such a composition in the lowered IR. The memory side (lane stacks, borrowed inputs, disjoint destinations, non-atomic counts) is `spec/memory_management.md` §17.
 
 **Rule Q5.13.a (fork sites).** A parallel composition may be introduced only at one of these sites:
 
@@ -347,6 +349,8 @@ Fixed has no syntax for parallelism: the compiler finds the places, and a progra
 
 - **A counted loop** whose steps depend on each other in nothing but the result they build: the loop that fills a new array (site 4), and a loop that combines its steps with an associative `op` (site 3).
 - **Independent calls**: a function that calls itself two or more times where no call uses the result of another. A derived `fold` and `unfold` of a tree are such functions (sites 1 and 2); so are the `map` of a tree and a two-way recursion the program writes itself.
+
+The calls of a function `f` by itself are its **sides** where, once the first has returned, the others surely run, none takes a value that depends on the result of another, and nothing between two of them can fail that depends on a result. A step between them that depends on no result and can fail, such as the checked `n - 1` of an argument, belongs to the side after it, so the first failure in sequential order stays the first. Calls in different branches of an `if` or a `match` are no sides of each other. At most eight calls are sides of one fork.
 
 Sites 1, 2 and 4 need no props. Each lane computes exactly the sub-result that sequential evaluation computes, and the node function combines the sub-results in the same order. A floating-point sum inside one element of a `tabulate` is computed in one lane, so its result does not change. Site 3 changes the association order, so its result differs from the sequential one unless `op` is associative. That is why it needs props of the facts lane, `proved` or `assumed`: an open prop does not qualify (Rule P7.7.c). The props come from the static prover, which runs before this pass (§4). Floating-point addition is the standard case that is rejected: it is not associative, so the prop is never `proved`, and the fold stays sequential unless the programmer writes the assumption (`assume prop`, `spec/properties.md` Rule P7.7) and so accepts a result that may differ from the sequential one.
 
@@ -374,7 +378,16 @@ Proved for the model (`formal/Fixed/Parallel.lean`, `same_result`): any order of
 
 **Rule Q5.13.d (the fork decision).** Whether an admissible site actually forks is a cost decision of the compiler and runtime (granularity), observable only as timing. Forking is on by default; `--no-parallel` builds a program that never forks, with the same results. It is in the measurement lane (`spec/properties.md` Rules P7.8, P7.9): it may use costs measured in a profile (`spec/compilation_model.md` Rule CM8.6), because every choice is correct. The memory report (`spec/memory_management.md` §19) states for every `fold`, `unfold` and `tabulate` whether it is a fork site and, when it is not, the reason: the effect that makes a row non-empty, or the prop that is neither `proved` nor `assumed` and its status, or that the satisfaction of `op` is not known at the site (Rule Q5.13.a, `spec/properties.md` Rule P7.8.c), or the lent value whose count a lane would change (`spec/memory_management.md` Rule MM17.1).
 
-*What is built (site 4).* The compiler decides whether a loop is admissible; the runtime decides, at each run, whether to fork. The parent starts the loop itself and measures it. It wakes other threads only if the rest is worth more than about 100 µs of work, and lanes take runs of positions of about 20 µs each from one counter, so that elements of unequal cost do not leave threads idle. A `tabulate` inside a lane runs in that lane, and one whose bound is a constant of at most 1 is no site. The number of threads is that of the processors the process may use; the environment variable `FIXED_RT_LANES=n` sets it, and 1 means sequential. The test build runs every admissible loop in lanes, one position at a time, whatever it costs.
+*What is built, counted loops (site 4).* The compiler decides whether a loop is admissible; the runtime decides, at each run, whether to fork. The parent starts the loop itself and measures it. It wakes other threads only if the rest is worth more than about 100 µs of work, and lanes take runs of positions of about 20 µs each from one counter, so that elements of unequal cost do not leave threads idle. A `tabulate` inside a lane runs in that lane, and one whose bound is a constant of at most 1 is no site. The number of threads is that of the processors the process may use; the environment variable `FIXED_RT_LANES=n` sets it, and 1 means sequential. The test build runs every admissible loop in lanes, one position at a time, whatever it costs.
+
+*What is built, independent calls (sites 1 and 2, and a program's own functions).* A function `f` whose sides are admissible has a second version, which its callers call. It offers its sides to the runtime, and each side is a call of the second version again. The runtime puts the sides but the first where idle threads find them, and runs the first; then it runs each other side that no thread has taken. A thread that waits for a side takes work itself. Near the root forks go a few levels deeper than one side per thread needs; below that the second version calls `f`, the sequential code. Other threads wake once the call at the root has run for 10 µs. A site whose calls end sooner than 100 µs mostly runs `f` at once. A `tabulate` inside a side runs in that side, and calls inside a lane of a `tabulate` stay sequential. Limits of this version:
+
+- a function that builds its result in its caller's area (`spec/memory_management.md` Rule MM7.1) does not fork, which is most `unfold`s and `map`s of a tree (site 2);
+- nor does one that takes its argument apart to reuse it, or that a `fip fn` runs, which consumes its argument (Rule Q5.13.b, item 4);
+- nor one with a parameter or a result of parameter type, in baseline code;
+- a tree far out of balance forks near its root only, so what hangs below one long path stays sequential.
+
+The test build offers the first calls of each site to other threads at once, and waits a little for one to take them.
 
 **Rule Q5.13.e (asking for lanes).** `Parallel` and `both` (`spec/stdlib.md` §4.18) are fork sites the program names. Like `fip`, they are a contract over what the compiler does by itself: where a call of `parMap`, `parFold` or `both` cannot fork under the rules above, it is an error that gives the reason, where a `map` or a `tabulate` would silently stay sequential. The runtime may still run small work on one thread, and `--no-parallel` applies. The result is that of the sequential call.
 

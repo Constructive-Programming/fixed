@@ -56,7 +56,7 @@ object MemoryReport:
   private def model(unit: CompilationUnit, a: Analysed, frames: Boolean): Value =
     val prepared = Lending(a, frames, Backend.rc)
     val placed = prepared.placed
-    val lanes = Lanes.calls(prepared)
+    val (forked, lanes) = (Forks.calls(prepared), Lanes.calls(prepared))
     def where(f: String, x: String) =
       placed.area(f, x) match
         case Some(Frames.Area.Own) =>
@@ -69,6 +69,15 @@ object MemoryReport:
       else
         val (l, c) = sp.file.getOrElse(unit.source).lineColumn(sp.start)
         Value.Str(sp.file.fold("")(_.path + ":") + s"$l:$c")
+    val fork = (loop: String, sp: Span, refused: Option[String], why: String) =>
+      Value.Obj(
+        List(
+          "loop" -> Value.Str(loop),
+          "at" -> at(sp),
+          "fork" -> Value.Bool(refused.isEmpty),
+          "reason" -> Value.Str(refused.getOrElse(why))
+        )
+      )
     val fns = a.fns.map { f =>
       val demands = a.demands.params.getOrElse(f.instance, Nil)
       val escapes = a.memory.escapes.getOrElse(f.name, Nil)
@@ -97,26 +106,14 @@ object MemoryReport:
           )
         )
       }
-      val forks = a.memory.forks.getOrElse(f.name, Nil).map { k =>
-        Value.Obj(
-          List(
-            "loop" -> Value.Str(k.loop),
-            "at" -> at(k.span),
-            "fork" -> Value.Bool(k.admissible),
-            "reason" -> Value.Str(k.reason)
+      val forks = a.memory.forks.getOrElse(f.name, Nil).collect {
+        case k if !k.tree => fork(k.loop, k.span, Some(k.reason), "")
+      } ++
+        List(forked -> "its calls of itself", lanes -> "fills an array; its steps").flatMap((sites, what) =>
+          sites.getOrElse(f.name, Nil).map(s =>
+            fork(s.loop, a.spans(s.x), s.refused, s"$what only read what they share, and only abort")
           )
         )
-      } ++ lanes.getOrElse(f.name, Nil).map { s =>
-        Value.Obj(
-          List(
-            "loop" -> Value.Str(s.loop),
-            "at" -> at(a.spans(s.x)),
-            "fork" -> Value.Bool(s.refused.isEmpty),
-            "reason" ->
-              Value.Str(s.refused.getOrElse("fills an array; its steps only read what they share, and only abort"))
-          )
-        )
-      }
       val frameCalls = renamed.get(f.name).toList.flatMap(g => Core.lets(g.body)).collect {
         case (x, Rhs.Call(g, _, false)) if placed.area(f.name, x.name).contains(Frames.Area.Own) =>
           Value.Obj(List("call" -> Value.Str(g), "into" -> Value.Str(x.name)))

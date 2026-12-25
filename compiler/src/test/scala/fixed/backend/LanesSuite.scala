@@ -2,7 +2,8 @@ package fixed.backend
 
 /** Which loops may run in parallel lanes, and that a program cannot tell that they do (`spec/quantities.md` Rule Q5.13,
   * `docs/plans/parallel-lanes.md`). The checked build runs each such loop in lanes, whatever it costs, one position at a
-  * time; the plain one those worth it. `modes/lanes_aborts` is about aborts a handler sees.
+  * time; the plain one those worth it. `modes/lanes_aborts` is about aborts a handler sees, and `modes/forks` about the
+  * calls a function makes of itself.
   */
 class LanesSuite extends munit.FunSuite, EmitHarness:
 
@@ -39,6 +40,38 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       refused("i", n = "1") -> "one element at most"
     ).foreach((why, reason) => assert(why.exists(_.contains(reason)), s"$reason: $why"))
 
+  private val tree = header + "data T:\n    E\n    N(l: T, v: u64, r: T)\n\n" +
+    "fn make(d: u64) -> T = T.unfold(d, (k) -> if k == 0: T.E else: T.N(k - 1, k, k - 1))\n\n"
+
+  /** Why the function `f` of the tree `t` and the number `n`, whose case for a node is `node`, runs its calls of itself
+    * one after another: `None` if lanes may run them, nothing if it has no calls to run so.
+    */
+  private def walk(node: String, effects: String = "", ret: String = "u64", leaf: String = "n"): List[Option[String]] =
+    val row = if effects.isEmpty then "" else s" with $effects"
+    val src = tree + s"fn f(t: T, n: u64) -> $ret$row =\n    match t:\n        T.E => $leaf\n" +
+      s"        T.N(l, v, r) =>\n${node.linesIterator.map("            " + _).mkString("\n")}\n\n" +
+      s"fn main() -> () with Console${if effects.isEmpty then "" else s" + $effects"} =\n" +
+      s"    let t = make(4)\n    let x = f(t, 1)\n    Console.printLine(${
+          if ret == "T" then "\"t\"" else "x.show()"
+        })\n"
+    val a = Backend.analyse(Native.compiled("<unit>", src)).fold(ds => fail(s"lowering failed: $ds"), identity)
+    val sites = Forks.calls(Lending(a, frames = true, Backend.rc)).values.flatten.toList
+    sites.filter(_.loop.takeWhile(c => c != '#' && c != '!') == "f").map(_.refused).distinct
+
+  test("Rule Q5.13.a: calls of itself that need no result of each other are sides; others are not"):
+    assertEquals(walk("f(l, n).wrappingAdd(f(r, v))"), List(None))
+    assertEquals(walk("let a = f(l, n)\nlet b = f(r, n * 2)\na + b", "Overflow"), List(None))
+    assertEquals(walk("f(r, f(l, n))"), Nil)
+    assertEquals(walk("let a = f(l, n)\nlet b = a + 1\nb.wrappingAdd(f(r, n))", "Overflow"), Nil, "a + 1 fails first")
+    assertEquals(walk("if n == 0: f(l, n) else: f(r, n)"), Nil)
+
+  test("Rule Q5.13.a: a function with sides that writes or takes its argument apart stays sequential, with the reason"):
+    List(
+      walk("Console.printLine(\"x\")\nf(l, n).wrappingAdd(f(r, n))", "Console") ->
+        "`printLine`, which is not for lanes",
+      walk("T.N(f(l, n), v, f(r, n))", ret = "T", leaf = "T.E") -> "changes the count of a value of type `T`"
+    ).foreach((why, reason) => assert(why.exists(_.exists(_.contains(reason))), s"$reason: $why"))
+
   /** `slow(i)`, slow enough that the plain build shares out the steps that call it too. */
   private val slow = types + "fn upto(n: u64) -> List of u64 =\n" +
     "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
@@ -52,6 +85,18 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     runs("lanes_panic", src, "", modes.flatMap(m => List(m -> false, m -> true))).foreach { (code, out, err) =>
       assertEquals((code, out), (101, ""), err)
       assert(err.contains("division by zero at lanes_panic.fixed"), err)
+    }
+
+  test("a panic in a side is the program's: that of the first side in order, status 101"):
+    val src = slow + "data T:\n    E\n    N(l: T, v: u64, r: T)\n\n" +
+      "fn make(n: u64) -> T with Overflow = T.unfold(0, (i) -> if i >= n: T.E else: T.N(2 * i + 1, i, 2 * i + 2))\n\n" +
+      "fn f(t: T) -> u64 with Overflow + DivideByZero =\n    match t:\n        T.E => 1\n        T.N(l, v, r) =>\n" +
+      "            let a = f(l)\n            let b = f(r)\n            let s = slow(v).wrappingAdd(a).wrappingAdd(b)\n" +
+      "            if v == 40: 5 / (v - 40) else: if v > 40: 40 - v else: s\n\n" +
+      "fn main() -> () with Console + Overflow + DivideByZero =\n    Console.printLine(f(make(80)).show())\n"
+    runs("forks_panic", src, "", modes.flatMap(m => List(m -> false, m -> true))).foreach { (code, out, err) =>
+      assertEquals((code, out), (101, ""), err)
+      assert(err.contains("overflow at forks_panic.fixed"), err)
     }
 
   test("--no-parallel builds the same program without lanes"):

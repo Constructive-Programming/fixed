@@ -97,6 +97,7 @@ object RuntimeCalls:
         "fx_hole",
         "fx_fill",
         "fx_lanes",
+        "fx_fork",
         "fx_drop_moved",
         "fx_reuse",
         "fx_reuse_excl",

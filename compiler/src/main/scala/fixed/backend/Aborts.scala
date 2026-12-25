@@ -109,7 +109,8 @@ object Aborts:
     val rest = go(body, rt, ids, known)
     if pending && !passesThrough(rhs, x, body) then check(rt, rest, ids.next()) else rest
 
-  private def check(rt: CType, rest: Expr, n: Int): Expr =
+  /** `rest`, which returns an `rt`, behind the `n`th test of its function: skipped if the program is aborting. */
+  private[backend] def check(rt: CType, rest: Expr, n: Int): Expr =
     val flag: Atom.Var = Atom.Var(s"aborting.$n", CType.Bool)
     val out: Atom.Var = Atom.Var(s"exit.$n", rt)
     Let(

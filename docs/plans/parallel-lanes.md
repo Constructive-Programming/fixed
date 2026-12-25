@@ -1,6 +1,6 @@
 # Parallel lanes
 
-**Owner's decisions of 2026-12-25 · built: the Lean model, and `tabulate` on the CPU (steps 1 to 4)**
+**Owner's decisions of 2026-12-25 · built: the Lean model, `tabulate` and independent calls on the CPU (steps 1 to 5)**
 
 The rules are `spec/quantities.md` Rule Q5.13, `spec/memory_management.md` §17, `spec/stdlib.md` §4.18
 and `spec/effects.md` Rule E4.7. This plan has the reasons, the order of work and what is left to explore.
@@ -50,7 +50,7 @@ bound on the number of terms. A *type* can say it, since a type chooses its oper
   a type of its own (`ExactSum of F`) with a wide accumulator. It gives another, more accurate, result
   than the sequential float sum, so the program has to ask for it.
 
-Both wait for `cap Monoid` (step 5).
+Both wait for `cap Monoid` (step 6).
 
 ## Taken from Bend 2 (`paper/BendRT.pdf`), and not
 
@@ -74,8 +74,27 @@ Both wait for `cap Monoid` (step 5).
    and the GPU.
 4. **Done.** `tabulate` on the CPU, `--no-parallel`, `FIXED_RT_LANES`, and measurements
    (`docs/baselines/lanes-2026-12-25.md`).
-5. `both`, `cap Monoid`, `cap Parallel`; tree `fold` and `unfold`; then integer sums (OQ-Q6).
-6. GPU, `tabulate` first: one work item an element.
+5. **Done.** Independent calls (`backend/Forks.scala`, `fx_fork` in `fixed_rt.c`): a tree's `fold`, and any
+   function with two to eight calls of itself that do not need each other's results. Each has a second version that
+   offers those calls to other threads; the version before is the sequential code in the leaves. What a thread
+   takes is the oldest offer of another, so the largest.
+6. `both`, on the same runtime call; `cap Monoid`, `cap Parallel`; then integer sums (OQ-Q6).
+7. Builders into frames: the `unfold` and the `map` of a tree. Their result goes into the caller's area, one
+   stack, which two lanes cannot both push on. Idea: each lane builds in an area of its own, whose chunks the
+   parent splices into its area at the join.
+8. GPU, `tabulate` first: one work item an element.
+
+## What independent calls showed
+
+- **Folds had to borrow.** A fold on the last use of its tree owned it and freed each node on the way, so the lanes
+  would have changed shared counts, and most folds are such. Now a function with sides borrows what it only
+  reads. The note that this costs 18 % on `bintrees` was older than frames: the tree is in the caller's frame,
+  and freeing it is a reset. `bintrees` takes 8 % less time on one thread, `scratch_tree` 14 % less. A fold
+  of a tree on the heap runs 1.3 % more instructions in the same time.
+- **Forks end at a depth.** A node cannot know the size of what hangs below it. A tree that is one long path
+  with small side trees uses up the depth on that path. The sequential version would need a way back into the
+  forking one, for example a test of whether any thread waits for work.
+- **Building is what is left.** `bintrees` and `tree_twice` spend most of their time in the `unfold` (step 7).
 
 ## To explore
 

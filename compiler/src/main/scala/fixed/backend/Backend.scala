@@ -180,9 +180,9 @@ object Backend:
       FipCheck(j) match
         case Nil =>
           val built = Lending(a, frames, rc, exports.keySet)
-          val (placed, counted) = (built.placed, built.counted)
-          val unmarked = Aborts.total(placed.fns, a.arithmetic.isDefined)
+          val total = Aborts.total(built.placed.fns, a.arithmetic.isDefined)
           val lanes = if parallel then Lanes(built) else Map.empty
+          val forks = if parallel then Forks(built, total) else Forks.Built(built.placed, built.counted, total)
 
           /** The code the check reads: the code built, or the default mode's analysis's (`judged`) with frames placed
             * whatever the build says: the contract is the source's. A `fip fn` owns its parameters in both ([[Consume]]).
@@ -196,17 +196,18 @@ object Backend:
             case Nil =>
               Right(internal =>
                 Deep.run(EmitLLVM(
-                  placed,
+                  forks.placed,
                   internal,
                   a.arithmetic,
-                  unmarked,
+                  forks.total,
                   a.diagnosticWitnesses,
                   a.diagnosticNames,
                   a.diagnosticActive,
-                  exports,
+                  exports.map((f, symbol) => forks.second.getOrElse(f, f) -> symbol),
                   a.failureKeys,
-                  lanes
-                ).program(counted))
+                  lanes,
+                  forks.offers
+                ).program(forks.counted))
               )
             case problems => Left(problems)
         case problems => Left(problems)

@@ -40,7 +40,8 @@ final class EmitLLVM(
     diagActive: Boolean = false,
     exports: Map[String, String] = Map.empty,
     failureKeys: Map[BigInt, String] = Map.empty,
-    lanes: Map[String, Lanes.Loop] = Map.empty
+    lanes: Map[String, Lanes.Loop] = Map.empty,
+    offers: Map[String, String] = Map.empty
 ):
   private val out = new StringBuilder
   private val ids = Iterator.from(1)
@@ -50,7 +51,7 @@ final class EmitLLVM(
   private val unset = mutable.Set.empty[String]
   private val strings = mutable.LinkedHashMap.empty[String, String]
   private val declared = mutable.LinkedHashMap.empty[String, String]
-  private val statics = mutable.LinkedHashMap.empty[String, String]
+  private val statics = mutable.LinkedHashMap.from(offers)
   private val entries = mutable.Set.empty[String]
   private val signatures = mutable.Map.empty[String, Fn]
 
@@ -576,7 +577,7 @@ final class EmitLLVM(
       val argList = args.zip(params).map((a, t) => argument(a, t, abi)).mkString(", ")
       val ret = if !imported && x.ctype == CType.Unit then "void" else EmitLLVM.llType(x.ctype)
       val sym = if f.exists(c => c == ':' || c == '.' || c == '$') then s"\"$f\"" else f
-      if !EmitLLVM.always.exists(_.contains(s" @$sym(")) then
+      if !offers.contains(f) && !EmitLLVM.always.exists(_.contains(s" @$sym(")) then
         declared(f) = s"declare $ret @$sym(${params.map(abi).mkString(", ")})"
       if ret == "void" then
         line(s"  call void @$sym($argList)")
@@ -978,9 +979,9 @@ object EmitLLVM:
     Map(Accessors.immPut -> List(true, true, true, true), Accessors.openGet -> List(true, false, true, true, true))
 
   /** A user function's LLVM name, quoted: instance names carry type arguments. */
-  private def user(name: String): String = s"@\"fx_u_$name\""
+  private[backend] def user(name: String): String = s"@\"fx_u_$name\""
 
-  private def llType(t: CType): String =
+  private[backend] def llType(t: CType): String =
     t match
       case CType.Int(bits, _)                                                      => s"i$bits"
       case CType.Float(32)                                                         => "float"

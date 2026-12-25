@@ -4,9 +4,8 @@ package fixed.backend
   * demand-`0` parameters are erased from function and calls, and `read` parameters are borrowed
   * (`Rc` neither transfers nor drops them, Rule PR8.2) when some caller keeps the argument live
   * after the call, or borrows it itself. Where every call is the argument's last use, borrowing
-  * saves nothing and moves the freeing into a second pass after the callee (measured: +18% on
-  * `bintrees`), so the parameter stays owned and the callee frees as it reads. Both apply only to
-  * functions called directly: a closure's code is called through `CallClosure`, whose convention
+  * saves nothing and moves the freeing into a second pass, so the parameter stays owned and the
+  * callee frees as it reads. Both apply only to functions called directly: a closure's code is called through `CallClosure`, whose convention
   * is fixed, and `main` is called by the runtime. Arguments are atoms, already evaluated by
   * earlier `Let`s, so erasing one never removes an effect (Rule Q6.1.3). A table entry is called
   * only through its table, so it is as indirect as a closure's code. A `fip fn` never borrows: a caller that
@@ -14,7 +13,8 @@ package fixed.backend
   * itself in tail position) borrows a parameter only where it passes a borrowed value back to it
   * ([[inLoop]]): a traversal of a list its caller keeps then counts nothing per step; and the loop that
   * fills an array borrows every parameter it reads and hands on whole ([[Lanes.standing]]): owned, it would be freed at
-  * the loop's end, no earlier than the caller frees it. A copy for a source its callers
+  * the loop's end, no earlier than the caller frees it. So does a function whose calls of itself may run in lanes, which
+  * must change no count they share ([[Forks.standing]]). A copy for a source its callers
   * keep borrows it whatever its demand ([[Kept]], Rule PR8.2.a).
   */
 object Consume:
@@ -25,7 +25,7 @@ object Consume:
     val needs = (f: Fn) => if indirect(f.name) then Nil else a.demands.params.getOrElse(f.instance, Nil)
     val erased = this.erased(a.fns, a.demands)
     val reading = (f: Fn) => f.params.indices.filter(i => needs(f).lift(i).exists(readOnly)).toSet
-    val standing = a.fns.map(f => f.name -> Lanes.standing(f)).toMap
+    val standing = a.fns.map(f => f.name -> (Lanes.standing(f) ++ Forks.standing(f))).toMap
     val reads = a.fns.map(f => f.name -> (if fip(a, f.name) && !lending(f.name) then Set.empty else reading(f))).toMap
 
     /** Borrowed (original) indices, grown to a fixpoint from none. A [[Kept]] copy borrows its source, which does not

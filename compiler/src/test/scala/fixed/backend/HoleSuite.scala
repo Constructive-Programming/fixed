@@ -60,7 +60,7 @@ class HoleSuite extends munit.FunSuite, EmitHarness:
       assert(unknown.nonEmpty && unknown.values.forall(marked), s"$m: ${fns.keys}")
       val unfolds = fns.filter((n, _) => n.contains("unfoldLoop") && code(n).nonEmpty)
       assert(unfolds.nonEmpty && !unfolds.values.exists(marked), s"$m: upto's step cannot abort")
-      val fused = fns.filter((n, _) => n.startsWith("@\"fx_u_fused."))
+      val fused = fns.filter((n, _) => n.startsWith("@\"fx_u_fused.") && !n.contains("#side"))
       assert(fused.nonEmpty && fused.values.forall(marked), s"$m: heap's step overflows under a handler")
     }
 

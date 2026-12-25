@@ -1,0 +1,141 @@
+// Calls a function makes of itself in parallel lanes (`spec/quantities.md` Rule Q5.13; the checked build offers the first
+// calls of each site to other threads whatever they cost): a tree's fold and a program's own recursions give what the
+// sequential code gives. The first side to fail in sequential order is the failure, whatever its payload, what the other
+// sides had built is freed, and a handler outside, inside or in both places sees what the recursion would give it.
+use std.io.Console
+
+type Row = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+data Tree:
+    Leaf
+    Node(left: Tree, v: u64, right: Tree)
+
+data Three:
+    End(v: u64)
+    Fork(a: Three, b: Three, c: Three)
+
+fn build(n: u64) -> Tree with Overflow =
+    Tree.unfold(0, (i) -> if i >= n: Tree.Leaf else: Tree.Node(2 * i + 1, i, 2 * i + 2))
+
+fn sum(t: Tree) -> u64 with Overflow = t.fold(() -> 0, (l, v, r) -> l + v + r)
+
+fn height(t: Tree) -> u64 with Overflow = t.fold(() -> 0, (l, _, r) -> (if l > r: l else: r) + 1)
+
+// A step between the two calls, and an argument beside the tree.
+fn weigh(t: Tree, d: u64) -> u64 with Overflow =
+    match t:
+        Tree.Leaf => d
+        Tree.Node(l, v, r) =>
+            let a = weigh(l, d + 1)
+            let b = weigh(r, d + 2)
+            a + b * 3 + v
+
+// Three sides, of a tree built the same way.
+fn three(d: u64) -> Three =
+    Three.unfold(d, (k) -> if k == 0: Three.End(1) else: Three.Fork(k - 1, k - 1, k - 1))
+
+fn ends(t: Three, k: u64) -> u64 with Overflow =
+    match t:
+        Three.End(v) => v * k
+        Three.Fork(a, b, c) => ends(a, k) + ends(b, k + 1) + ends(c, k + 2)
+
+// A result on the heap: each side makes strings of its own.
+fn names(t: Tree, bad: u64) -> String with Fail of String =
+    match t:
+        Tree.Leaf => ""
+        Tree.Node(l, v, r) =>
+            let a = names(l, bad)
+            let b = names(r, bad)
+            if v >= bad: Fail.fail("at ".concat(v.show())) else: a.concat(v.show()).concat(b)
+
+fn named(t: Tree, bad: u64) -> String =
+    handle names(t, bad):
+        Fail.fail(s) => s
+        return(s) => s
+
+// Three results on the heap: the second one is freed where the third side fails.
+fn spell(t: Three, k: u64) -> String with Fail of String =
+    match t:
+        Three.End(v) => if k % 50 == 49: Fail.fail("no ".concat(k.show())) else: k.wrappingAdd(v).show()
+        Three.Fork(a, b, c) =>
+            let x = spell(a, k.wrappingMul(3))
+            let y = spell(b, k.wrappingMul(3).wrappingAdd(1))
+            let z = spell(c, k.wrappingMul(3).wrappingAdd(2))
+            x.concat(y).concat(z)
+
+fn spelled(t: Three, k: u64) -> String =
+    handle spell(t, k):
+        Fail.fail(s) => s
+        return(s) => s
+
+// The node fails before, or after, what is below it.
+fn check(t: Tree, bad: u64) -> u64 with Fail of u64 =
+    match t:
+        Tree.Leaf => 0
+        Tree.Node(l, v, r) =>
+            if v == bad: Fail.fail(v) else:
+                let a = check(l, bad)
+                let b = check(r, bad)
+                a.wrappingAdd(b).wrappingAdd(if v > bad.wrappingAdd(40): Fail.fail(v.wrappingAdd(1000)) else: v)
+
+fn checked(t: Tree, bad: u64) -> u64 =
+    handle check(t, bad):
+        Fail.fail(i) => 100000.wrappingAdd(i)
+        return(v) => v
+
+// The step before the second call fails: `d - 3` under a handler.
+fn down(t: Tree, d: u64) -> u64 with Overflow =
+    match t:
+        Tree.Leaf => d
+        Tree.Node(l, _, r) =>
+            let a = down(l, d)
+            a.wrappingAdd(down(r, d - 3))
+
+fn downed(t: Tree, d: u64) -> String =
+    handle down(t, d).show():
+        Overflow.overflow() => "overflow"
+        return(s) => s
+
+// Each node handles the failures of a tree of its own, so none leaves its side.
+fn inside(t: Tree, small: Tree) -> u64 =
+    match t:
+        Tree.Leaf => 1
+        Tree.Node(l, v, r) =>
+            let a = inside(l, small)
+            let b = inside(r, small)
+            a.wrappingAdd(b).wrappingAdd(checked(small, v % 9))
+
+// A fold of a fold, with an array filled in each node.
+fn row(v: u64) -> Row with Overflow = Updating.tabulate(v % 7, (i) -> i + v)
+
+fn rows(t: Tree, small: Tree) -> u64 with Overflow =
+    match t:
+        Tree.Leaf => sum(small)
+        Tree.Node(l, v, r) =>
+            let a = rows(l, small)
+            let b = rows(r, small)
+            a + b + row(v).size()
+
+fn main() -> () with Console + Overflow =
+    let t = build(500)
+    let small = build(20)
+    Console.printLine(sum(t).show())
+    Console.printLine(height(t).show())
+    Console.printLine(weigh(t, 0).show())
+    Console.printLine(ends(three(5), 1).show())
+    Console.printLine(named(small, 1000))
+    Console.printLine(named(t, 499))
+    Console.printLine(named(t, 100))
+    Console.printLine(named(t, 0))
+    Console.printLine(spelled(three(3), 0))
+    Console.printLine(spelled(three(5), 0))
+    Console.printLine(spelled(three(4), 1))
+    Console.printLine(checked(t, 1000).show())
+    Console.printLine(checked(t, 0).show())
+    Console.printLine(checked(t, 499).show())
+    Console.printLine(checked(t, 2).show())
+    Console.printLine(checked(t, 300).show())
+    Console.printLine(downed(t, 100))
+    Console.printLine(downed(t, 20))
+    Console.printLine(inside(t, small).show())
+    Console.printLine(rows(t, small).show())

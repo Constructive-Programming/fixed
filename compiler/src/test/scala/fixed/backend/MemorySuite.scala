@@ -77,7 +77,7 @@ class MemorySuite extends munit.FunSuite:
     assert(carried("churn").nonEmpty && carried("churn").forall(_.cls == LifetimeClass.Heap), carried("churn"))
     assert(carried("churn").head.reasons.exists(_.contains("garbage-free")), carried("churn"))
 
-  test("a tree fold with pure steps is a fork site; a sequence fold and an effectful step are not"):
+  test("a fold or an unfold of a tree is a tree, whose sides `Forks` judges; a sequence fold is not"):
     val code = "use std.io.Console\n\ndata Tree:\n    Leaf\n    Node(left: Tree, right: Tree)\n\n" +
       "fn make(d: u64) -> Tree =\n    Tree.unfold(d, (k) ->\n        if k == 0:\n            Tree.Leaf\n" +
       "        else:\n            Tree.Node(k - 1, k - 1)\n    )\n\n" +
@@ -86,25 +86,8 @@ class MemorySuite extends munit.FunSuite:
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n"
     val a = analysed(code, "count(make(3)) + checked(make(2)) + sum([1, 2])", fusion = false)
     val fact = (fn: String) => a.memory.forks.find(_._1.startsWith(fn)).flatMap(_._2.headOption).getOrElse(fail(fn))
-    assert(fact("count").admissible, fact("count"))
-    assert(!fact("checked").admissible && fact("checked").reason.contains("may perform an effect"), fact("checked"))
-    assert(fact("make").admissible, fact("make"))
-    assert(!fact("sum").admissible && fact("sum").reason.contains("associative"), fact("sum"))
-
-  test("a step is pure only if every runtime function it calls is listed and it checks no operation"):
-    val code = "use std.io.Console\n\ndata Tree:\n    Leaf\n    Node(left: Tree, right: Tree)\n\n" +
-      "data Outcome of (E, A):\n    Success(value: A)\n" +
-      "    Failure(error: E)\n\nOutcome satisfies Result:\n    Success as ok\n    Failure as err\n\n" +
-      "fn parse(s: String) -> is Result of (ParseError, u64) = u64.parse(s)\n\n" +
-      "fn one() -> u64 = match parse(\"1\"):\n    Outcome.Success(v) => v\n    Outcome.Failure(_) => 0\n\n" +
-      "fn count(t: Tree) -> u64 = t.fold(() -> one(), (l, r) -> if l > r: l else: r)\n\n" +
-      "fn total(t: Tree) -> u64 with Overflow = t.fold(() -> 1, (l, r) -> l + r)\n\n" +
-      "fn shown(t: Tree) -> u64 = t.fold(() -> 1, (l, r) -> if l.show().concat(\"x\") == r.show(): 1 else: 2)\n\n"
-    val a = analysed(code, "count(Tree.Node(Tree.Leaf, Tree.Leaf)) + shown(Tree.Leaf) + total(Tree.Leaf)")
-    val fact = (fn: String) => a.memory.forks.find(_._1.startsWith(fn)).flatMap(_._2.headOption).getOrElse(fail(fn))
-    assert(!fact("count").admissible && fact("count").reason.contains("may perform an effect"), fact("count"))
-    assert(fact("shown").admissible, fact("shown"))
-    assert(!fact("total").admissible && fact("total").reason.contains("may perform an effect"), fact("total"))
+    List("count", "checked", "make").foreach(fn => assert(fact(fn).tree, fact(fn)))
+    assert(!fact("sum").tree && fact("sum").reason.contains("associative"), fact("sum"))
 
   test("handler kinds from clause shapes (Rule MM14.1)"):
     val ask = "use std.io.Console\n\neffect Ask:\n    fn ask -> u64\n\neffect Stop:\n    fn stop -> !\n\n"

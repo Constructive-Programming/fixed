@@ -69,9 +69,11 @@ one destination a function, two stacks that swap roles, stated for `k` destinati
 `k + 1` stacks. The C runtime has the two stacks, and the replay covers them. Fibers, a handler that resumes, and an abort that leaves
 several activations at once are not in that proof.
 
-**Modelled, not built.** Lanes that only borrow (Rules MM17.1 and MM17.2, `Runtime/Lanes.lean`). In that
-model a lane's return frees the frame cells of that lane; that they lie on two stacks of its own is not
-joined to `Stacks.lean`. Counts that a lane logs for the parent (Rule MM17.3) are not modelled.
+**Lanes that only borrow** (Rules MM17.1 and MM17.2, `Runtime/Lanes.lean`; built in `backend/Lanes.scala`
+and `backend/Forks.scala`). In that model a lane's return frees the frame cells of that lane; that they lie
+on two stacks of its own is not joined to `Stacks.lean`. How the runtime hands work to threads (`fx_lanes`,
+`fx_fork`) is not modelled; ThreadSanitizer checks it on test programs. Counts that a lane logs for the
+parent (Rule MM17.3) are neither modelled nor built.
 
 **Checked, not proved.** Which `dup`, `drop` and reuse the compiler emits
 (`backend/Rc.scala`): `Runtime/` states what a legal sequence is, and `Counting/` checks

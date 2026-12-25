@@ -495,7 +495,8 @@ class FipSuite extends munit.FunSuite:
     )
 
   test("every function the runtime exports is classified for the fip check (RuntimeCalls)"):
-    val data = Set("fx_frame_a", "fx_frame_b", "fx_w_imm1", "fx_w_imm2", "fx_w_imm4", "fx_w_imm8", "fx_w_ref")
+    val data =
+      Set("fx_frame_a", "fx_frame_b", "fx_forked", "fx_w_imm1", "fx_w_imm2", "fx_w_imm4", "fx_w_imm8", "fx_w_ref")
     val exported = Gpu.exports(Backend.runtimeText("fixed_rt.c")) -- data
     assertEquals(exported -- RuntimeCalls.table.keySet, Set.empty[String])
     assertEquals(RuntimeCalls.table.keySet -- exported, Set(Accessors.openGet), "only the accessor is emitted inline")

@@ -83,7 +83,8 @@ private[backend] object Lanes:
       )
     val why = p.counted.flatMap(f =>
       loop(f).map(l =>
-        f.name -> (if single(f.name, l.bound, 1) then Some("fills one element at most") else check.loop(f, l))
+        f.name ->
+          (if single(f.name, l.bound, 1) then Some("fills one element at most") else check.why(f, Some(l.array)))
       )
     ).toMap
     all.collect { case Called(f, x, g, _) if why.contains(g) => Site(f.name, x, g, why(g)) }
@@ -133,20 +134,21 @@ private[backend] object Lanes:
       "fx_abort_caught_end"
     ) ++ RuntimeCalls.pure ++ Arrays.suffixes.flatMap(s => List(s"fx_array_get_$s", s"fx_array_put_$s"))
 
-  final private class Check(p: Lending.Prepared):
+  /** What `p` lets a lane do. */
+  final class Check(p: Lending.Prepared):
     private val byName = p.counted.map(f => f.name -> f).toMap
     private val seen = scala.collection.mutable.Set.empty[(String, Set[Int])]
 
-    /** Why `f`, the loop `l`, stays sequential. */
-    def loop(f: Fn, l: Loop): Option[String] =
+    /** Why no lane may run `f` on what its caller has; `own`: the parameter with the array that lanes fill. */
+    def why(f: Fn, own: Option[Int]): Option[String] =
       seen.clear()
-      val shared = f.params.indices.filter(i => i != l.array && f.params(i).ctype.counted).toSet
+      val shared = f.params.indices.filter(i => !own.contains(i) && f.params(i).ctype.counted).toSet
       val taken = shared -- p.lent(f.name)
       if p.placed.takes(f.name) then Some("its result goes to the caller's frame")
       else taken.headOption.map(i => counts(f.params(i))).orElse(within(f, shared))
 
     private def counts(x: Atom.Var): String =
-      s"changes the count of `${p.a.named(x.name).getOrElse(x.name)}`, which the lanes would share"
+      s"changes the count of ${FipCheck.value(p.a, x)}, which the lanes would share"
 
     /** Why `f`, whose parameters at `shared` are made outside the lane, may not run in one. */
     private def within(f: Fn, shared: Set[Int]): Option[String] =

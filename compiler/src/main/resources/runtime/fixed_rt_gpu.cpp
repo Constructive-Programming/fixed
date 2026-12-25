@@ -415,6 +415,11 @@ extern "C" void *fx_lanes(void *, i64 from, i64 to, void *(*run)(const void *, i
     return run(env, from, to);
 }
 
+/* Independent calls: the program runs them itself, one after another. */
+typedef i64 fx_results[8];
+extern "C" DEVICE fx_results fx_forked;
+extern "C" i64 fx_fork(void (*)(const void *, i64, i64 *), const void *, i64, i32, void *) { return 0; }
+
 extern "C" void *fx_frame_alloc_bare(fx_area *a, u32 tag, u32 refs, i64 payload) {
     u16 *d = (u16 *)frame_bump(a, 8 + (usize)payload);
     d[0] = (u16)tag;

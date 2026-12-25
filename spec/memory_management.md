@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.49
+**Status:** Draft v0.5.50
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-25
+
+**Changes from v0.5.49.** §17: lanes are built for independent calls too, such as a tree's `fold`. Rule PR8.2: a function whose calls of itself may run in lanes borrows every parameter it only reads, also where every call is the last use of its argument. Rule MM17.1 says who frees the results of sides after a failure. No program changes its result.
 
 **Changes from v0.5.48.** §17: lanes are built for the `tabulate` of the built-in array on the CPU. Rule MM17.1: the array is not counted while lanes fill it. Rule MM17.2 lists what each thread has of its own. Rule MM16.4: the GPU target still runs one lane.
 
@@ -772,7 +774,7 @@ Lean's heuristic also applies: a parameter that is the subject of a reuse token 
 
 ### 13.2 Borrow ABI (Rule PR8.2)
 
-A `read` parameter of a function called directly (not `main`, a closure's code, a table entry or a `fip fn`, whose one body owns its parameters and whose callers may not duplicate for it, Rule MM18.3) is borrowed where some caller keeps its argument live after the call, or where the argument is lent at the call: a part of a borrowed parameter, or, inside a branch, a variable live after the branch or a field the branch reads from one (Rule PR5.4.a: a guard's call on a field of the scrutinee its case reads again); in a loop, only where each jump passes a borrowed value back.
+A `read` parameter of a function called directly (not `main`, a closure's code, a table entry or a `fip fn`, whose one body owns its parameters and whose callers may not duplicate for it, Rule MM18.3) is borrowed where some caller keeps its argument live after the call, or where the argument is lent at the call: a part of a borrowed parameter, or, inside a branch, a variable live after the branch or a field the branch reads from one (Rule PR5.4.a: a guard's call on a field of the scrutinee its case reads again); in a loop, only where each jump passes a borrowed value back. Two kinds of functions borrow every parameter they only read, whatever their callers do: the loop that fills an array, and a function whose calls of itself are sides of a fork (`spec/quantities.md` Rule Q5.13.a), since a side that owned a part of the value would change counts that another side may share (Rule MM17.1). The caller then frees the value after the call: for a value in its frame that is a reset, and for one on the heap a second walk. The copy of such a function that a `fip fn` runs (Rule MM18.1.b) owns its parameters.
 
 - At the call site: no `dup`.
 - In the callee: no `drop` at exit.
@@ -930,7 +932,7 @@ The reason: an array of `u8` or of a two-byte enumeration should take one or two
 
 ## 17. Structured parallelism
 
-Fork sites and the quantity rule for lanes are `spec/quantities.md` Rule Q5.13. This section fixes the memory side only. Built so far: the `tabulate` of the built-in array, on the CPU.
+Fork sites and the quantity rule for lanes are `spec/quantities.md` Rule Q5.13. This section fixes the memory side only. Built so far, on the CPU: the `tabulate` of the built-in array, and the calls a function makes of itself that do not need each other's results.
 
 ### 17.1 Lanes (Rule MM17.1)
 
@@ -938,7 +940,7 @@ Fork sites and the quantity rule for lanes are `spec/quantities.md` Rule Q5.13. 
 
 - **Inputs** are borrowed for the duration of the fork, also those the parent owns alone: a node held once may hold one child twice (`spec/quantities.md` Rule Q5.13.b, item 4). Values are immutable, so lanes perform no RC operation on them; the parent drops them after the join. A static or `Frame` value has no count, so a lane may point to one.
 - **Where a lane would need such an operation** (it returns a lent `Heap` value, or stores one in what it builds, or takes one apart to reuse it), the site does not fork, and the memory report names the value.
-- **Outputs** are built into disjoint destinations supplied by the parent, in the parent's regions. The elements of a `tabulate` go into slots of the parent's array, each written by one lane. While lanes fill it, the array has the count of a static value, so that writing an element neither tests nor changes the count; the parent restores the count at the join. A lane's result is transferred to the parent at join, never shared during the fork.
+- **Outputs** are built into disjoint destinations supplied by the parent, in the parent's regions. The elements of a `tabulate` go into slots of the parent's array, each written by one lane. While lanes fill it, the array has the count of a static value, so that writing an element neither tests nor changes the count; the parent restores the count at the join. A lane's result is transferred to the parent at join, never shared during the fork. A side of a call returns its result to the parent through a slot. Where a side fails, the parent frees the results of the sides that had ended, those after it included, so that it holds what the sequential code would hold.
 - **Lane temporaries** are `Frame` values of the lane, or cells it drops itself, and are freed when the lane ends. A lane that stops early (an abort, `spec/quantities.md` Rule Q5.13.c) drops what it owns, as the way out of any abort does.
 
 Lanes never observe each other's allocations. Fixed has no mutation, so it is disentangled in the MPL sense by construction.
