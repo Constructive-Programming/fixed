@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.17
+**Status:** Draft v0.6.18
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-25
+
+**Changes from v0.6.17.** Rule Q5.13.d: calls in baseline code fork too. What only a witness tells, whether a lane would change a count and whether a result is a reference, is read from the witness before the fork (Rule Q5.13.b, item 6).
 
 **Changes from v0.6.16.** Rule Q5.13: independent calls are built on the CPU: site 1, site 2 in part, and the program's own functions that call themselves two times or more. Q5.13.a says when such calls are independent; Q5.13.d says what the compiler and the runtime do.
 
@@ -365,6 +367,7 @@ An effect row is a typing fact (`spec/effects.md` §5), not a prop, so "pure" ne
 3. A binding used by two or more lanes is quantity ω. It gets the escape fact `lane-shared(fork)` (`spec/memory_management.md` Rule MM20.1), and the lanes borrow it for the duration of the fork.
 4. The folded value itself is borrowed by the lanes (`read`), also when the parent owns it exclusively; the parent drops it after the join. Exclusive ownership of a node (Rule Q4.1.b) says nothing of its children: in `Node(t, t)` the node is held once and `t` twice, so lanes that each consumed a field would both own `t` and race on its count. In-place reuse (§7.2) inside a lane is therefore for cells the lane made.
 5. Each lane's result is fresh, hence exclusively owned, at the join. It is consumed once, by the node function (sites 1 and 2), by `op` (site 3) or by its slot of the new array (site 4).
+6. In baseline code a type parameter is no reason to stay sequential: its value witness is static data (`spec/compilation_model.md` Rule CM4.1), which every lane may read. An immediate has no count, so where a lane would `dup`, `drop` or store a shared value of a parameter's type, the site forks if the witness is an immediate's, tested before the fork, and runs in order if it is `ref`.
 
 The function arguments of a `fold` are closures that run once per node, so the bindings they capture are already scaled by ω under Rule Q5.7. Forking adds nothing to that.
 
@@ -384,7 +387,8 @@ Proved for the model (`formal/Fixed/Parallel.lean`, `same_result`): any order of
 
 - a function that builds its result in its caller's area (`spec/memory_management.md` Rule MM7.1) does not fork, which is most `unfold`s and `map`s of a tree (site 2);
 - nor does one that takes its argument apart to reuse it, or that a `fip fn` runs, which consumes its argument (Rule Q5.13.b, item 4);
-- nor one with a parameter or a result of parameter type, in baseline code;
+- nor one that calls a function of a capability table, in baseline code: the compiler does not use the row the capability declares for it yet;
+- the test of item 6 of Rule Q5.13.b is built for the witnesses the function gets or computes on entry; a value whose witness only a function it calls computes counts as a reference. A `tabulate` whose lanes would need the test stays sequential;
 - a tree far out of balance forks near its root only, so what hangs below one long path stays sequential.
 
 The test build offers the first calls of each site to other threads at once, and waits a little for one to take them.

@@ -77,7 +77,9 @@ Both wait for `cap Monoid` (step 6).
 5. **Done.** Independent calls (`backend/Forks.scala`, `fx_fork` in `fixed_rt.c`): a tree's `fold`, and any
    function with two to eight calls of itself that do not need each other's results. Each has a second version that
    offers those calls to other threads; the version before is the sequential code in the leaves. What a thread
-   takes is the oldest offer of another, so the largest.
+   takes is the oldest offer of another, so the largest. Generic code forks as well: a witness is static data, and its
+   `kind`, read before the fork, tells whether a lane would change a count. Left: calls through a capability table,
+   which need the row the capability declares.
 6. `both`, on the same runtime call; `cap Monoid`, `cap Parallel`; then integer sums (OQ-Q6).
 7. Builders into frames: the `unfold` and the `map` of a tree. Their result goes into the caller's area, one
    stack, which two lanes cannot both push on. Idea: each lane builds in an area of its own, whose chunks the

@@ -1,0 +1,44 @@
+// Calls in parallel lanes in generic code, whose types only a witness gives (`spec/quantities.md` Rule Q5.13): the
+// element's witness tells whether a lane may count it, the result's whether what a failed fork leaves is freed. Right
+// sides are small, so that other threads have their results where the left side fails.
+use std.io.Console
+
+data T of A:
+    Tip
+    Bin(left: T of A, value: A, right: T of A)
+
+fn grow(d: u64, x: A) -> T of A with Diverge =
+    T.unfold(d, (k) -> if k == 0: T.Tip else: T.Bin(k - 1, x, if k > 4: 4 else: k - 1))
+
+fn weight(t: T of A, one: u8) -> u8 with Overflow = t.fold(() -> one, (l, _, r) -> l + r)
+
+fn safe(t: T of A, one: u8) -> u8 =
+    handle weight(t, one):
+        Overflow.overflow() => 7
+
+// The result is of the parameter's type too.
+fn last(t: T of A, or: A) -> A = t.fold(() -> or, (_, v, _) -> v)
+
+fn total(t: T of (A is Numeric)) -> A with Overflow = t.fold(() -> A.fromI64(0), (l, v, r) -> l.add(v).add(r))
+
+// Its own recursion, that hands on a value of the type.
+fn count(t: T of A, x: A) -> u64 =
+    match t:
+        T.Tip => 1
+        T.Bin(l, v, r) =>
+            let a = count(l, v)
+            let b = count(r, x)
+            a.wrappingAdd(b)
+
+fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn main() -> () with Console + Overflow + Diverge =
+    let few = grow(5, 3)
+    let many = grow(24, 3)
+    let words = grow(24, "w".concat("!"))
+    Console.printLine(times(60).fold(0, (s, _) -> if safe(many, 1) == 7: s + 1 else: s).show())
+    Console.printLine(times(60).fold(0, (s, _) -> if safe(words, 1) == 7: s + 1 else: s).show())
+    Console.printLine(safe(few, 1).show())
+    Console.printLine(last(many, 1).show().concat(last(words, "none")))
+    Console.printLine(total(many).show())
+    Console.printLine(count(many, 1).show().concat(" ").concat(count(words, "x").show()))

@@ -95,6 +95,8 @@ A program uses several threads where there is enough work, without being asked:
 - for a function of your own that calls itself more than once, where no call needs
   the result of another.
 
+This holds in generic code too, also where it is not specialised for the type.
+
 The result is that of the sequential program: if several parts fail, the failure
 that comes first in that order is the one you see. `FIXED_RT_LANES=4` runs the
 executable on 4 threads, and `--no-parallel` on `ship` builds one that uses a

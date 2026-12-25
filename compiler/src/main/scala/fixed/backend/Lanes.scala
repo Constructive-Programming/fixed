@@ -55,8 +55,16 @@ private[backend] object Lanes:
   def standing(f: Fn): Set[Int] =
     loop(f).fold(Set.empty)(l => f.params.indices.toSet -- Set(l.array, l.index, l.bound))
 
-  /** A call of a loop that fills an array: in `caller`, bound to `x`, of `loop`; and why it stays sequential, if so. */
-  final case class Site(caller: String, x: String, loop: String, refused: Option[String])
+  /** A call of a loop that fills an array: in `caller`, bound to `x`, of `loop`; and why it stays sequential, if so, or
+    * where a witness given at run time is a reference's (`open`).
+    */
+  final case class Site(
+      caller: String,
+      x: String,
+      loop: String,
+      refused: Option[String],
+      open: Option[String] = None
+  )
 
   /** A call in `caller` of another function, `f`. */
   final private case class Called(caller: Fn, x: String, f: String, args: List[Atom])
@@ -84,7 +92,10 @@ private[backend] object Lanes:
     val why = p.counted.flatMap(f =>
       loop(f).map(l =>
         f.name ->
-          (if single(f.name, l.bound, 1) then Some("fills one element at most") else check.why(f, Some(l.array)))
+          (if single(f.name, l.bound, 1) then Some("fills one element at most")
+           else
+             val v = check.why(f, Some(l.array))
+             v.refused.orElse(v.open.values.headOption))
       )
     ).toMap
     all.collect { case Called(f, x, g, _) if why.contains(g) => Site(f.name, x, g, why(g)) }
@@ -134,65 +145,100 @@ private[backend] object Lanes:
       "fx_abort_caught_end"
     ) ++ RuntimeCalls.pure ++ Arrays.suffixes.flatMap(s => List(s"fx_array_get_$s", s"fx_array_put_$s"))
 
+  /** What lanes may do with a function: `refused`, why they may not run it; `open`, the counts they would change of
+    * values whose type only a witness gives, by that witness: lanes may run it where each is an immediate's.
+    */
+  final case class Verdict(refused: Option[String], open: Map[Atom.Var, String])
+
   /** What `p` lets a lane do. */
   final class Check(p: Lending.Prepared):
     private val byName = p.counted.map(f => f.name -> f).toMap
-    private val seen = scala.collection.mutable.Set.empty[(String, Set[Int])]
+    private val seen = scala.collection.mutable.Set.empty[(String, Set[Int], List[Option[Atom]])]
+    private val open = scala.collection.mutable.LinkedHashMap.empty[Atom.Var, String]
+
+    /** The variables of a function that hold values made outside the lane, and what its witnesses are in the function the
+      * lanes start in, if that is known.
+      */
+    final private case class Scope(shared: Set[String], witnesses: Map[String, Atom]):
+      def outside(a: Atom): Option[Atom.Var] = Core.countedVar(a).filter(v => shared(v.name))
+      def held(as: Atom*): Option[String] = as.flatMap(outside).flatMap(counts(_, witnesses)).headOption
 
     /** Why no lane may run `f` on what its caller has; `own`: the parameter with the array that lanes fill. */
-    def why(f: Fn, own: Option[Int]): Option[String] =
+    def why(f: Fn, own: Option[Int]): Verdict =
       seen.clear()
+      open.clear()
       val shared = f.params.indices.filter(i => !own.contains(i) && f.params(i).ctype.counted).toSet
-      val taken = shared -- p.lent(f.name)
-      if p.placed.takes(f.name) then Some("its result goes to the caller's frame")
-      else taken.headOption.map(i => counts(f.params(i))).orElse(within(f, shared))
+      val witnesses = (f.params ++ bound(f.body)).filter(_.ctype == CType.Witness).map(w => w.name -> w).toMap
+      val taken = (shared -- p.lent(f.name)).toList.sorted.map(f.params(_))
+      val refused =
+        if p.placed.takes(f.name) then Some("its result goes to the caller's frame")
+        else taken.flatMap(counts(_, witnesses)).headOption.orElse(within(f, shared, witnesses))
+      Verdict(refused, open.toMap)
 
-    private def counts(x: Atom.Var): String =
-      s"changes the count of ${FipCheck.value(p.a, x)}, which the lanes would share"
+    /** What `e` binds before its first branch. */
+    private def bound(e: Expr): List[Atom.Var] =
+      e match
+        case Expr.Let(x, r, b) if Core.branches(r).isEmpty => x :: bound(b)
+        case _                                             => Nil
+
+    /** Why no lane may change the count of `x`: none if its witness is an immediate's, which has no count. */
+    private def counts(x: Atom.Var, witnesses: Map[String, Atom]): Option[String] =
+      val why = s"changes the count of ${FipCheck.value(p.a, x)}, which the lanes would share"
+      Core.witnessOf(x).flatMap(w => witnesses.get(w.name)) match
+        case Some(Atom.StaticWitness(n)) if n.startsWith("imm") => None
+        case Some(w: Atom.Var)                                  =>
+          open.getOrElseUpdate(w, why)
+          None
+        case _ => Some(why)
 
     /** Why `f`, whose parameters at `shared` are made outside the lane, may not run in one. */
-    private def within(f: Fn, shared: Set[Int]): Option[String] =
-      if !seen.add((f.name, shared)) then None
+    private def within(f: Fn, shared: Set[Int], witnesses: Map[String, Atom]): Option[String] =
+      if !seen.add((f.name, shared, f.params.map(x => witnesses.get(x.name)))) then None
       else if p.a.diverging(f.instance.takeWhile(c => c != '#' && c != '@')) then
         Some(s"`${p.a.shown(f.instance)}` may diverge")
-      else walk(f.body, shared.map(f.params(_).name))
+      else walk(f.body, Scope(shared.map(f.params(_).name), witnesses))
 
-    /** Why `e`, where the variables `shared` hold values made outside the lane, may not run in one. */
-    private def walk(e: Expr, shared: Set[String]): Option[String] =
-      val outside = (a: Atom) => Core.countedVar(a).filter(v => shared(v.name))
-      val held = (a: Atom) => outside(a).map(counts)
-      val count = (x: Atom, b: Expr) => held(x).orElse(walk(b, shared))
+    /** Why `e` may not run in a lane. */
+    private def walk(e: Expr, in: Scope): Option[String] =
+      val count = (x: Atom, b: Expr) => in.held(x).orElse(walk(b, in))
       e match
-        case Expr.Ret(a)         => held(a)
+        case Expr.Ret(a)         => in.held(a)
         case Expr.Dup(x, b)      => count(x, b)
         case Expr.Drop(x, b)     => count(x, b)
         case Expr.Let(x, rhs, b) =>
           val part = rhs match
-            case Rhs.Move(a)          => outside(a).isDefined
-            case Accessors.Read(o, _) => outside(o).isDefined
+            case Rhs.Move(a)          => in.outside(a).isDefined
+            case Accessors.Read(o, _) => in.outside(o).isDefined
             case _                    => false
-          right(rhs, outside)
-            .orElse(Core.branches(rhs).flatMap(walk(_, shared)).headOption)
-            .orElse(walk(b, if part && x.ctype.counted then shared + x.name else shared))
+          right(rhs, in)
+            .orElse(Core.branches(rhs).flatMap(walk(_, in)).headOption)
+            .orElse(walk(b, if part && x.ctype.counted then in.copy(shared = in.shared + x.name) else in))
 
-    /** Why `rhs` itself, not its branches, may not run in a lane; `outside` gives an operand made outside. */
-    private def right(rhs: Rhs, outside: Atom => Option[Atom.Var]): Option[String] =
+    /** Why `rhs` itself, not its branches, may not run in a lane. */
+    private def right(rhs: Rhs, in: Scope): Option[String] =
       val built = Core.atoms(rhs).collectFirst { case _: Atom.DynTable => "builds a capability table" }
       built.orElse(rhs match
         case _: Rhs.Move | Accessors.Read(_, _) | _: Rhs.Prim | _: Rhs.If | _: Rhs.Switch | _: Rhs.Panic => None
-        case Rhs.Call(g, as, false)             => call(g, as, outside)
-        case Rhs.Catch(g, as)                   => call(g, as, outside)
+        case Rhs.Call(g, as, false)             => call(g, as, in)
+        case Rhs.Catch(g, as)                   => call(g, as, in)
         case Rhs.Call(g, _, true) if !inLane(g) =>
           val by = RuntimeCalls.table.get(g).map(_.by).filter(_.nonEmpty)
           Some(s"calls ${by.getOrElse(s"the runtime's `$g`")}, which is not for lanes")
         case Rhs.Call(g, _, true) if RuntimeCalls.borrows(g) => None
         case _: Rhs.CallClosure | _: Rhs.CallTable           => Some("calls a function that is not known here")
-        case other => Core.atoms(other).flatMap(outside).headOption.map(counts))
+        case other                                           => in.held(Core.atoms(other)*))
 
-    private def call(g: String, as: List[Atom], outside: Atom => Option[Atom.Var]): Option[String] =
-      val shared = as.indices.filter(i => outside(as(i)).isDefined).toSet
-      (shared -- p.lent(g)).headOption.flatMap(i => outside(as(i))).map(counts)
-        .orElse(byName.get(g).fold(Some(s"calls `$g`, which is not known here"))(within(_, shared)))
+    private def call(g: String, as: List[Atom], in: Scope): Option[String] =
+      val shared = as.indices.filter(i => in.outside(as(i)).isDefined).toSet
+      in.held((shared -- p.lent(g)).toList.sorted.map(as(_))*).orElse(
+        byName.get(g).fold(Some(s"calls `$g`, which is not known here")) { f =>
+          val known = f.params.zip(as).collect {
+            case (w, Atom.Var(v, CType.Witness)) if in.witnesses.contains(v) => w.name -> in.witnesses(v)
+            case (w, a: Atom.StaticWitness)                                  => w.name -> a
+          }
+          within(f, shared, known.toMap)
+        }
+      )
 
   /** What makes a global one per thread: each lane has its own area for frames. */
   def threadLocal: String = "thread_local(localexec) "

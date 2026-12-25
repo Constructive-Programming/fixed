@@ -72,6 +72,27 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       walk("T.N(f(l, n), v, f(r, n))", ret = "T", leaf = "T.E") -> "changes the count of a value of type `T`"
     ).foreach((why, reason) => assert(why.exists(_.exists(_.contains(reason))), s"$reason: $why"))
 
+  test("Rule Q5.13.a: generic code forks as other code does, but where a lane would count a value of an unknown type"):
+    val src = header + "data T of A:\n    E\n    N(l: T of A, v: A, r: T of A)\n\n" +
+      "fn size(t: T of A) -> u64 =\n    match t:\n        T.E => 1\n" +
+      "        T.N(l, _, r) => size(l).wrappingAdd(size(r))\n\n" +
+      "fn last(t: T of A, or: A) -> A =\n    match t:\n        T.E => or\n" +
+      "        T.N(l, v, r) =>\n            let a = last(l, v)\n            last(r, a)\n\n" +
+      "fn find(t: T of A, or: A) -> A = t.fold(() -> or, (_, v, _) -> v)\n\n" +
+      "fn main() -> () with Console =\n    let t = T.N(T.E, 1, T.E)\n    let s = T.N(T.E, \"a\", T.E)\n" +
+      "    Console.printLine(size(t).wrappingAdd(size(s)).show().concat(find(t, 2).show()).concat(find(s, \"b\")))\n"
+    val a = Backend.analyse(Native.compiled("<unit>", src), budget = 0)
+      .fold(ds => fail(s"lowering failed: $ds"), identity)
+    val sites = Forks.calls(Lending(a, frames = true, Backend.rc)).values.flatten.toList.distinctBy(_.loop)
+    assertEquals(sites.map(_.refused).distinct, List(None))
+    assertEquals(sites.filter(_.loop == "size").map(_.open), List(None))
+    val counted = sites.filter(_.loop != "size").flatMap(_.open)
+    assert(counted.nonEmpty && counted.forall(_.contains("a value of type `A`")), counted)
+    val sides =
+      ir("lanes_generic", src, Mode.NoSpecialise).split("\ndefine ").filter(_.contains("@\"fx::sides:T of A.fold"))
+        .filter(_.contains("call i64 @fx_fork("))
+    assert(sides.nonEmpty && sides.forall(s => s.contains("label %alone") && s.contains("i32 %flags")), sides.toList)
+
   /** `slow(i)`, slow enough that the plain build shares out the steps that call it too. */
   private val slow = types + "fn upto(n: u64) -> List of u64 =\n" +
     "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +

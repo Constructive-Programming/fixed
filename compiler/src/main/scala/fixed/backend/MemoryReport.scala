@@ -111,7 +111,9 @@ object MemoryReport:
       } ++
         List(forked -> "its calls of itself", lanes -> "fills an array; its steps").flatMap((sites, what) =>
           sites.getOrElse(f.name, Nil).map(s =>
-            fork(s.loop, a.spans(s.x), s.refused, s"$what only read what they share, and only abort")
+            val unless =
+              s.open.fold("")(why => s"; in order where a type given at run time is a reference, since it then $why")
+            fork(s.loop, a.spans(s.x), s.refused, s"$what only read what they share, and only abort$unless")
           )
         )
       val frameCalls = renamed.get(f.name).toList.flatMap(g => Core.lets(g.body)).collect {

@@ -36,23 +36,27 @@ private[backend] object Forks:
 
   /** A call in a function, bound to `x`, of `loop`, a function with sides; and why it stays sequential, if so. */
   def calls(p: Lending.Prepared): Map[String, List[Lanes.Site]] =
-    val why = refusals(p)
+    val why = verdicts(p)
     (for
       f <- p.counted
       case (x, Rhs.Call(g, _, false)) <- Core.lets(f.body) if g != f.name
       refused <- why.get(g)
-    yield Lanes.Site(f.name, x.name, g, refused)).groupBy(_.caller)
+    yield Lanes.Site(f.name, x.name, g, refused.refused, refused.open.values.headOption)).groupBy(_.caller)
 
-  /** The functions with sides, and why each stays sequential, if so. */
-  private def refusals(p: Lending.Prepared): Map[String, Option[String]] =
+  /** The functions with sides, and what lanes may do with each. */
+  private def verdicts(p: Lending.Prepared): Map[String, Lanes.Verdict] =
     val check = Lanes.Check(p)
-    p.counted.filter(forks).map(f => f.name -> open(f).orElse(check.why(f, None))).toMap
+    p.counted.filter(forks).map(f =>
+      f.name ->
+        (if hole(f) then Lanes.Verdict(Some("its result goes into a cell of its caller"), Map.empty)
+         else check.why(f, None))
+    ).toMap
 
   /** The parameters that `f` borrows if it only reads them, whatever its callers do ([[Consume]]): all, if it has sides.
     * The copy a `fip fn` runs owns them as before: a value given up inside a `fip fn` is freed by who reads it.
     */
   def standing(f: Fn): Set[Int] =
-    if Regions.origin(f.name) == f.name && open(f).isEmpty && forks(f) then f.params.indices.toSet else Set.empty
+    if Regions.origin(f.name) == f.name && !hole(f) && forks(f) then f.params.indices.toSet else Set.empty
 
   private def forks(f: Fn): Boolean =
     def in(e: Expr): Boolean =
@@ -64,11 +68,8 @@ private[backend] object Forks:
         case Expr.Ret(_)                           => false
     in(f.body)
 
-  /** Why the types of `f` alone keep its sides one after another. */
-  private def open(f: Fn): Option[String] =
-    val types = f.ret :: f.params.map(_.ctype)
-    if types.exists(_.slot) then Some("compiled for types that are not known here")
-    else Option.when(types.contains(CType.Hole))("its result goes into a cell of its caller")
+  /** Whether `f` puts its result into a cell its caller gives it. */
+  private def hole(f: Fn): Boolean = (f.ret :: f.params.map(_.ctype)).contains(CType.Hole)
 
   /** The calls `f` makes of itself in `rest`, what follows such a call bound to `first`, that surely run once it has
     * returned and need neither its result nor each other's. Nothing between them can fail but their own steps, which each
@@ -108,11 +109,14 @@ private[backend] object Forks:
 
   /** `p` with a second version of each function whose sides lanes may run. `total`: the functions that cannot abort. */
   def apply(p: Lending.Prepared, total: Set[String]): Built =
-    val second = refusals(p).collect { case (f, None) => f -> s"$f#lanes" }
+    val may = verdicts(p).filter(_._2.refused.isEmpty)
+    val second = may.map((f, _) => f -> s"$f#lanes")
     if second.isEmpty then Built(p.placed, p.counted, total)
     else
       val to = (g: String) => second.getOrElse(g, g)
-      val split = p.counted.filter(f => second.contains(f.name)).map(f => f -> Split(f, to, p, total(f.name)))
+      val split = p.counted.filter(f => second.contains(f.name)).map(f =>
+        f -> Split(f, to, p, total(f.name), may(f.name).open.keySet)
+      )
       val others =
         p.counted.map(f => if second.contains(f.name) then f else f.copy(body = Regions.retarget(f.body, to)))
       def copied[A](m: Map[String, A]) = m ++ second.flatMap((f, n) => m.get(f).map(n -> _))
@@ -136,9 +140,9 @@ private[backend] object Forks:
       )
 
   /** The second version of `f`, its functions first, and the IR of the calls they make of the runtime; `to` gives the
-    * second version of any function, `f` included.
+    * second version of any function, `f` included; lanes may run the calls where each witness of `open` is an immediate's.
     */
-  final private class Split(f: Fn, to: String => String, p: Lending.Prepared, total: Boolean):
+  final private class Split(f: Fn, to: String => String, p: Lending.Prepared, total: Boolean, open: Set[Var]):
     private val ret = EmitLLVM.llType(f.ret)
     private val made = mutable.ListBuffer.empty[Fn]
     val offers = mutable.LinkedHashMap.empty[String, String]
@@ -164,7 +168,7 @@ private[backend] object Forks:
       val at = s"${f.name}:${offers.size}"
       val got: Var = Var(s"fx.got.${offers.size}", CType.Int(64, true))
       val bodies = all.map(run)
-      val vars = bodies.flatMap(_.freeVars).distinct.sortBy(_.name)
+      val vars = (bodies.flatMap(_.freeVars) ++ open).distinct.sortBy(_.name)
       val runs = bodies.zipWithIndex.map((b, i) => Fn(s"${f.name}#side${offers.size}.$i", vars, f.ret, b))
       made ++= runs
       offers(s"fx::sides:$at") = offer(at, vars, runs)
@@ -189,7 +193,8 @@ private[backend] object Forks:
       }
 
     /** The IR of the call that offers the sides `runs` to the runtime, which gets what they use in a record on this stack
-      * and runs side `i` through a function that stores its result: how many ran.
+      * and runs side `i` through a function that stores its result: how many ran. What only a witness tells is read from
+      * it here: whether the results are references, and whether a lane would change the count of one it shares.
       */
     private def offer(at: String, vars: List[Var], runs: List[Fn]): String =
       val types = vars.map(v => EmitLLVM.llType(v.ctype))
@@ -201,15 +206,26 @@ private[backend] object Forks:
       val cases = runs.zipWithIndex.map { (r, i) =>
         s"side$i:\n  %r$i = call $ret ${EmitLLVM.user(r.name)}($params)\n  store $ret %r$i, ptr %to\n  ret void\n"
       }
-      val flags = (if f.ret.counted then 1 else 0) + (if total then 0 else 2)
+      def kind(w: Var) = s"%k${vars.indexOf(w)}"
+      val result = Core.witnessOf(Var("", f.ret))
+      val tested = open.toList.sortBy(_.name)
+      val kinds = (tested ++ result).distinct.map(w => s"  ${kind(w)} = load i64, ptr %a${vars.indexOf(w)}\n").mkString
+      val tests = tested.zipWithIndex.map { (w, i) =>
+        s"  %ref$i = icmp ne i64 ${kind(w)}, 0\n  br i1 %ref$i, label %alone, label %may$i\nmay$i:\n"
+      }.mkString
+      val abort = if total then 0 else 2
+      val (flag, flags) = result.fold(("", s"${abort + (if f.ret.boxed then 1 else 0)}"))(w =>
+        (s"  %counted = trunc i64 ${kind(w)} to i32\n  %flags = or i32 %counted, $abort\n", "%flags")
+      )
       s"@\"fx::site:$at\" = internal global [2 x i64] zeroinitializer\n" +
         s"define internal void @\"fx::run:$at\"(ptr %env, i64 %i, ptr %out) {\n" +
         fields((t, i) => s"  %a$i = load $t, ptr %p$i") + "  %to = getelementptr inbounds i64, ptr %out, i64 %i\n" +
         s"  switch i64 %i, label %side0 [ ${runs.indices.tail.map(i => s"i64 $i, label %side$i").mkString(" ")} ]\n" +
         s"${cases.mkString}}\ndefine internal i64 @\"fx::sides:$at\"($params) alwaysinline {\n  %env = alloca $env\n" +
+        kinds + tests + flag +
         fields((t, i) => s"  store $t %a$i, ptr %p$i") +
         s"  %got = call i64 @fx_fork(ptr @\"fx::run:$at\", ptr %env, i64 ${runs.size}, i32 $flags, ptr @\"fx::site:$at\")\n" +
-        "  ret i64 %got\n}\n"
+        s"  ret i64 %got\n${if tested.isEmpty then "" else "alone:\n  ret i64 0\n"}}\n"
 
     /** The IR of `side`, the result of side `i`: the runtime's if it ran it, else that of the call, made now. */
     private def read(side: String, i: Int): String =

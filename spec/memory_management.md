@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.50
+**Status:** Draft v0.5.51
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
 **Last revised:** 2026-12-25
+
+**Changes from v0.5.50.** Rule MM17.1: in baseline code a value of a parameter's type has a count only if its witness is `ref`, so a site whose lanes would count one forks where the witness is an immediate's.
 
 **Changes from v0.5.49.** §17: lanes are built for independent calls too, such as a tree's `fold`. Rule PR8.2: a function whose calls of itself may run in lanes borrows every parameter it only reads, also where every call is the last use of its argument. Rule MM17.1 says who frees the results of sides after a failure. No program changes its result.
 
@@ -939,7 +941,7 @@ Fork sites and the quantity rule for lanes are `spec/quantities.md` Rule Q5.13. 
 **A lane changes only the counts of cells it made** (owner's decision of 2026-12-25). Everything that exists at the fork is lent to it. Each lane of a fork-join composition runs on its own scratch and growable stacks (§6.2), with small first chunks.
 
 - **Inputs** are borrowed for the duration of the fork, also those the parent owns alone: a node held once may hold one child twice (`spec/quantities.md` Rule Q5.13.b, item 4). Values are immutable, so lanes perform no RC operation on them; the parent drops them after the join. A static or `Frame` value has no count, so a lane may point to one.
-- **Where a lane would need such an operation** (it returns a lent `Heap` value, or stores one in what it builds, or takes one apart to reuse it), the site does not fork, and the memory report names the value.
+- **Where a lane would need such an operation** (it returns a lent `Heap` value, or stores one in what it builds, or takes one apart to reuse it), the site does not fork, and the memory report names the value. In baseline code the value's witness decides at run time: a value of a parameter's type has no count where the witness is an immediate's (Rule CM4.1), and the site forks (`spec/quantities.md` Rule Q5.13.b, item 6). The witness of the results says whether the parent has any to free after a failure.
 - **Outputs** are built into disjoint destinations supplied by the parent, in the parent's regions. The elements of a `tabulate` go into slots of the parent's array, each written by one lane. While lanes fill it, the array has the count of a static value, so that writing an element neither tests nor changes the count; the parent restores the count at the join. A lane's result is transferred to the parent at join, never shared during the fork. A side of a call returns its result to the parent through a slot. Where a side fails, the parent frees the results of the sides that had ended, those after it included, so that it holds what the sequential code would hold.
 - **Lane temporaries** are `Frame` values of the lane, or cells it drops itself, and are freed when the lane ends. A lane that stops early (an abort, `spec/quantities.md` Rule Q5.13.c) drops what it owns, as the way out of any abort does.
 
