@@ -204,7 +204,8 @@ the benchmarks and reported; there is no fixed budget until a first measurement 
   Left folds wait for M9's proved associativity. Effects in Core are the runtime's I/O and abort
   calls; any closure call inside a step counts as impure.
 - **On the benchmarks:** every allocation is `Dest(result)` or `Frame`; nothing is `Heap`.
-  `bintrees`' `fold` and `unfold` are fork sites.
+  `bintrees`' `fold` and `unfold` were fork sites then. Since arithmetic has the effect `Overflow`, no
+  benchmark has one (`docs/plans/parallel-lanes.md`).
 
 ### 4.4 Notes from 3.4.M5
 

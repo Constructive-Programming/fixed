@@ -56,6 +56,12 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
   its induced order has the least-upper-bound property, and addition and
   multiplication are monotone. These are algebraic results, not a proof of the
   quantity pass or memory management.
+- `Parallel.lean`: a forked `tabulate` (`spec/quantities.md` Rule Q5.13.c). `same_result`: whatever
+  order the lanes take the elements in, and whatever they skip after an abort, the join has the
+  elements of the sequential loop, or the abort of the lowest index.
+- `Concurrent.lean`: `both` and `race` (`spec/effects.md` Rule E4.7). `quiet_unique`: a program without
+  `race` has one result. `race_differs`: with it there may be two. `leftFirst_ends`: a handler that runs
+  the left side only gives a result the program may have.
 - `Examples.lean`: accepted and rejected terms, a beta step, substitution under
   nested binders, empty elimination, reusable functions, and branch versus
   sequential quantities.
@@ -163,6 +169,16 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   one of two stacks uses the other, and one whose result is on the heap uses the first
   (`own_of_one`, `own_of_none`). The C runtime chooses so in `fx_frame_own`, which the
   replay below tests.
+- `Local.lean`: what a call touches. `step_within`: from references into a part of the heap, a call
+  changes only cells of that part and gives the same result whatever the other cells hold, also where
+  they are missing. So it does not read them either.
+- `Lanes.lean`: lanes over one heap whose calls interleave (`spec/memory_management.md` §17). A lane
+  starts with no counted reference and fills its own slots of the parent's array. `Fork.start_ok`,
+  `Fork.exec_ok`: every count stays exact in any interleaving. `Fork.Ok.alone`: a lane's call does not
+  depend on what the others write, so the counts need not be atomic. `Fork.join_good`: the parent goes
+  on as after a legal program, and what it lent is unchanged. `Fork.stop_ok`: a lane can drop what it
+  owns at any point, as one that aborts does. An example shows why lanes borrow: with `Node(t, t)`, lanes
+  that each consumed a field would both own `t`. The compiler has no lanes yet.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.
@@ -195,7 +211,9 @@ A change to a heap function of either runtime needs the same change in
 
 Not covered: that the code generator emits only legal programs (for what `Rc.scala`
 places, see the next section); strings, closures, tables and witnesses; bare frame
-cells; parallel lanes; the release of payloads.
+cells; the release of payloads. For lanes: the allocator of each lane, loads from what a lane
+borrows (only that those cells do not change), scalar elements, the pool that runs them. `Parallel.lean`
+takes an element for a function of its index; that the heap calls of a lane compute one is not stated.
 
 ## Counted code
 

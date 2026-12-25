@@ -104,7 +104,7 @@ fixed ship hello.fixed -o hello.gpu --target=amdgcn --gpu-arch=gfx1151
   a build writes it beside `fixed_rt.c` or `fixed_rt_gpu.cpp`, so the output directory still
   rebuilds the runtime by hand.
 - Parallel lanes (`spec/quantities.md` Rule Q5.13) are not emitted yet on any target; the GPU
-  target runs the sequential program.
+  target runs the sequential program. The CPU comes first (`docs/plans/parallel-lanes.md`).
 - A build needs ROCm (`clang++ -x hip`, `llvm-link`, `opt`, `llc`, `ld.lld`, `hipcc`) and a GPU.
 
 ## Tested targets

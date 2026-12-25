@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.47
+**Status:** Draft v0.5.48
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-12-23
+**Last revised:** 2026-12-25
+
+**Changes from v0.5.47.** §17 (owner's decision of 2026-12-25, `docs/plans/parallel-lanes.md`; no lane is built): Rule MM17.1 says that a lane changes only the counts of cells it made; Rule MM17.2 rests on that, no longer on ownership transfer, which let two lanes own one cell. A place where a lane would change another count does not fork; Rule MM17.3, which would lift that, is not part of the first version.
 
 **Changes from v0.5.46.** Rule MM3.4: a `match` on a value that every branch of an `if` or a `match` before it builds moves into those branches, so the value is not built. No program changes its result.
 
@@ -930,21 +932,22 @@ Fork sites and the quantity rule for lanes are `spec/quantities.md` Rule Q5.13. 
 
 ### 17.1 Lanes (Rule MM17.1)
 
-Each lane of a fork-join composition runs on its own scratch and growable stacks (§6.2), with small first chunks.
+**A lane changes only the counts of cells it made** (owner's decision of 2026-12-25). Everything that exists at the fork is lent to it. Each lane of a fork-join composition runs on its own scratch and growable stacks (§6.2), with small first chunks.
 
-- **Inputs** shared by several lanes are borrowed for the duration of the fork. Values are immutable, so lanes perform no RC operation on them.
-- **Outputs** are built into disjoint destinations supplied by the parent, in the parent's regions. A lane's result is transferred to the parent at join, never shared during the fork.
-- **Lane temporaries** are `Frame` values of the lane and are freed when the lane ends.
+- **Inputs** are borrowed for the duration of the fork, also those the parent owns alone: a node held once may hold one child twice (`spec/quantities.md` Rule Q5.13.b, item 4). Values are immutable, so lanes perform no RC operation on them; the parent drops them after the join. A static or `Frame` value has no count, so a lane may point to one.
+- **Where a lane would need such an operation** (it returns a lent `Heap` value, or stores one in what it builds, or takes one apart to reuse it), the site does not fork, and the memory report names the value.
+- **Outputs** are built into disjoint destinations supplied by the parent, in the parent's regions. The elements of a `tabulate` go into slots of the parent's array, each written by one lane. A lane's result is transferred to the parent at join, never shared during the fork.
+- **Lane temporaries** are `Frame` values of the lane, or cells it drops itself, and are freed when the lane ends. A lane that stops early (an abort, `spec/quantities.md` Rule Q5.13.c) drops what it owns, as the way out of any abort does.
 
 Lanes never observe each other's allocations. Fixed has no mutation, so it is disentangled in the MPL sense by construction.
 
 ### 17.2 Non-atomic reference counts (Rule MM17.2)
 
-Under §17.1, no two threads ever `dup` or `drop` the same object at the same time: shared inputs are only borrowed, and outputs move by ownership transfer. Reference counts are therefore **non-atomic** in all code produced by structured parallelism. This resolves OQ-PR2 for every program Fixed can currently express. The header bit that v0.1 reserved for an atomic mode is not needed.
+Under §17.1, each count has one writer: during the fork the lane that made the cell, and before and after it the parent. Reference counts are therefore **non-atomic** in all code produced by structured parallelism. The allocator needs the same care: each lane has its own free lists (Rule PR7.3's work list too), and a block freed after the join goes to the lists of the thread that frees it. This resolves OQ-PR2 for every program Fixed can currently express. The header bit that v0.1 reserved for an atomic mode is not needed. Proved for the model of the runtime heap (`formal/Fixed/Memory/Runtime/Lanes.lean`): lanes whose calls interleave in any order keep every count exact, and a lane's call does the same whatever the other lanes' cells hold.
 
 ### 17.3 Deferred dups (Rule MM17.3)
 
-A lane output may need to point into a shared `Heap` input whose owner does not provably outlive the output. Incrementing the input's count from several lanes would race. Instead, each lane counts such increments locally, and the parent adds them to the objects' counts at join. This rule is a hypothesis to validate (§21).
+A lane output may need to point into a shared `Heap` input whose owner does not provably outlive the output. Incrementing the input's count from several lanes would race. Instead, each lane counts such increments locally, and the parent adds them to the objects' counts at join. This rule is a hypothesis to validate (§21), and no part of the first version, which does not fork there. Its hard part is the drop: a lane that drops a cell of its own, which points to a lent one, must log that decrement too, so the runtime's drop has to tell a lent cell from its own (`docs/plans/parallel-lanes.md`, "To explore").
 
 ### 17.4 Unstructured concurrency
 

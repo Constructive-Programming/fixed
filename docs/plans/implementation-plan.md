@@ -934,7 +934,7 @@ The slice is deliberately naive, and does not conform to the spec's guarantees:
 | Representation | One fixed default per capability classification (the rule table in `phase-3-typer.md` §5.8). No scoring, no packed layouts | M11 |
 | Folds | Fused sites (Rule 7.4.b.1): no intermediate structure, lambdas inlined (Rule 7.4.b.2). Elsewhere a closure call per step; a fold of a parameter fused where the consumer is inlined at a call with a fresh `unfold` (2026-11-23, later), generic consumers and transformers in their clones, in every mode (2026-11-25); not fused: a right fold of a list, a fold of a parameter passed a kept structure, effectful steps | Phase 4 fold specializer (`backend/Fusion.scala`) |
 | Effects | Runtime effects as direct calls, abortive operations by checked abort. No capturing handlers | Phase 4 evidence passer |
-| Parallelism | None | Phase 4 |
+| Parallelism | None | `docs/plans/parallel-lanes.md` |
 
 ### Deliverables
 
@@ -1181,6 +1181,11 @@ no external library; the toolchain is pinned in `formal/lean-toolchain`.
   to a heap function of either runtime changes the model too. It also has frame cells with holes
   (`spec/memory_management.md` Rule MM7.1, "Frames"), which both runtimes fill rightly;
   `Frames.scala` places them since 2026-12-23, and `Counting/Check.lean` accepts them.
+- **Lanes (2026-12-25)**, before anything of them is built (`docs/plans/parallel-lanes.md`):
+  `Fixed/Parallel.lean` (any order of the elements ends as the sequential loop, the lowest abort
+  included), `Memory/Runtime/Local.lean` and `Lanes.lean` (lanes that only borrow keep every count
+  exact in any interleaving, and none touches what another writes) and `Fixed/Concurrent.lean` (a
+  program without `race` has one result).
 - **Not true of the compiler as built, or not modelled**: the resource-aware run of the core still
   uses the older heap (counts on every cell, children complete before parents, a cell for every
   closure); immediates, values never built and witnesses are in no model. Each gap with its rule:

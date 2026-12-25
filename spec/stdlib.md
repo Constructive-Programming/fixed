@@ -1,8 +1,10 @@
 # Fixed Standard Library — Core Types and Capabilities
 
-**Status:** Draft v0.3.33
+**Status:** Draft v0.3.34
 **Specifies:** the core data types and capabilities Fixed's stdlib provides; the cap-vs-data classification each one takes; the auto-derived satisfactions; the arithmetic effects and their handlers.
-**Last revised:** 2026-12-24
+**Last revised:** 2026-12-25
+
+**Changes from v0.3.33.** §4.18 (new; owner's decision of 2026-12-25; not built): `cap Parallel`, `cap Monoid` and `both`.
 
 **Changes from v0.3.32.** Rules S4.16.c, S4.16.e and S4.16.f (owner's request of 2026-12-24): `Updating` has the laws `built`, `kept` and `ended`, and `Grid` the law `kept`, which each satisfaction proves or assumes (new Rule S4.16.i). The coordinates of `Grid.set` are refined by the new generators `columnOf` and `rowOf`, and it no longer performs `OutOfBounds`. The body of a satisfaction takes the refinements of `set` as premises.
 
@@ -1181,6 +1183,34 @@ effect Cleanup of T
 - Both capabilities are singular (`spec/type_system.md` Rule 8.4.e). `AffineResource` alone permits disposal without cleanup. `Resource of E` requires a `release` whose row is the effect row `E`; a type satisfying it also satisfies `AffineResource` through `extends`. A program capability that extends either one passes it on: a type satisfying `cap Closeable extends Resource of Console` owns, releases and cleans up exactly as with `Resource of Console`, under the coherence of Rule 8.4.e. Ownership never weakens through the affine bound: cleaning up a value passed at `T is AffineResource` performs `Cleanup of T`, which for a mandatory resource is its `E`.
 - `E` is an effect row given as an `of` argument: one effect (`Resource of Console`), several in parentheses (`Resource of (File of FileHandle + Fail of IOError)`, `spec/effects.md` §8.4), or `()`.
 - `Cleanup of T` is a row entry, not an operation. It stands for the effects of cleaning up a value of type `T` and is written (`fn discard(consume x: T) -> () with Cleanup of T`) or inferred after typing. Where `T` is known it is the structural cleanup row of `T` (`spec/effects.md` §8.4). A written one is never an unused effect (`W081`).
+
+### 4.18 `cap Parallel`, `cap Monoid` and `both`
+
+*Specified, not built* (owner's decision of 2026-12-25; `docs/plans/parallel-lanes.md`). A program that wants its work done in lanes, and wants to be told where that is not possible, asks with these calls (`spec/quantities.md` Rule Q5.13.e).
+
+```text
+cap Monoid extends Eq:
+    Self.fn zero -> Self
+    fn combine(other: Self) -> Self
+    prop associates: forall (a: Self, b: Self, c: Self) -> a.combine(b).combine(c) == a.combine(b.combine(c))
+    prop zeroLeft: forall (a: Self) -> Self.zero.combine(a) == a
+    prop zeroRight: forall (a: Self) -> a.combine(Self.zero) == a
+
+cap Parallel extends Functor + Folding:
+    fn parMap(f: Part -> B with E) -> Self of B with E
+    fn parFold(f: Part -> (M is Monoid) with E) -> M with E
+
+fn both(left: () -> A with E, right: () -> B with E) -> (A, B) with E
+```
+
+**Rule S4.18 (Same result).** `parMap(f)` equals `map(f)`, `parFold(f)` equals the `fold` that combines `f` of each part in order from `zero`, and `both(l, r)` equals `(l(), r())`, aborts included. `E` is a lane row (`spec/quantities.md` Rule Q5.13.a.1); any other row is an error at the call.
+
+- `both` is a function and not a member: its two sides are unrelated computations. `let (a, b) = both(() -> f(x), () -> g(y))` is the parallel `let` of other languages.
+- `parFold` needs the props of `Monoid` `proved` or `assumed`. Floating-point `+` is not associative, so such a satisfaction has to `assume` them, and its result may then differ from the sequential one.
+- There are no task handles. A `fork` whose `join` comes later could be joined twice, or never, and its value would cross threads outside a fork.
+- `race` is not one of these: its result depends on timing, so it performs `Concurrent` (`spec/effects.md` Rule E4.7).
+
+Planned after these: `parFind(pred)`, which equals `find(pred)`: the lowest position wins, not the first in time.
 
 ## 5. Prelude satisfactions
 

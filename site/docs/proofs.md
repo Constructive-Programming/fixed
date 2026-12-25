@@ -41,7 +41,16 @@ library, that proves properties of small models of Fixed.
   builder that fails part-way frees what it built. During cleanup
   every release is attempted once and no failure is lost.
 
-The last model is also tested against the runtime itself: about 181 000 of
+- **Parallel lanes.** Not built yet; the model came first. The compiler will
+  compute the elements of an array in parallel. A lane only borrows what
+  existed before it started, and changes reference counts only of cells it
+  made. Then no lane touches what another one writes, whatever the timing,
+  and the counts need no atomic operations. The result is that of the
+  sequential loop, and if elements fail, the failure of the lowest index is
+  the one reported. A `race`, whose result does depend on timing, will have an
+  effect of its own, `Concurrent`.
+
+The model of the runtime heap is also tested against the runtime itself: about 181 000 of
 its programs run on the C code, and on the GPU runtime compiled for the host, and every cell is compared after
 every call.
 

@@ -1,8 +1,10 @@
 # Fixed Effects
 
-**Status:** Draft v0.3.39
+**Status:** Draft v0.3.40
 **Specifies:** algebraic effect declarations, the arithmetic effects, effect-row inference, handler semantics, and evidence-passing compilation for Fixed v0.4.4 source.
-**Last revised:** 2026-12-24
+**Last revised:** 2026-12-25
+
+**Changes from v0.3.39.** Rule E4.7 (new; owner's decision of 2026-12-25; not built): `Concurrent` is the effect of a program whose result depends on timing, such as a `race`. §7, "Lanes": a lane may perform abortive effects (`spec/quantities.md` Rule Q5.13.a.1).
 
 **Changes from v0.3.38.** Rule E3.6.e.9 (new; owner's request of 2026-12-24): the size of what a `fold` passes from step to step. Rule E3.6.e: a refinement that names `self` is a premise in the body of a satisfaction, but for a type with an `at` of its own, and a proof takes the size of what `tabulate` and `set` give on every type.
 
@@ -527,6 +529,16 @@ The corresponding question for `effect` declarations (whether `effect MyConsole 
 
 `inspect(x)` and `trace("…")` write to the diagnostic channel (`spec/diagnostics.md`). They are not effects: they do not appear in any row, a pure function may call them, and no `handle` can intercept them. The text they produce never becomes a value the program holds, so a program's result cannot depend on them; that is what lets them stay out of rows without breaking parametricity or the independence of results from selection. A release build strips them unless a flag keeps them.
 
+### 4.7 Results that depend on timing (Rule E4.7)
+
+*Specified in outline, not built. The operations come with async I/O, which they need.* A program whose result may depend on which of two computations ends first performs the effect `Concurrent`. `race(l, r)`, which ends as the side that ends first does, performs it. Evaluation in lanes does not: its result is that of sequential evaluation (`spec/quantities.md` Rule Q5.13.c), so `both` and `parMap` have the rows of their arguments and no more.
+
+1. A program without `Concurrent` in its row has one result. With it, it has a set of possible results, and no prop may state what it equals.
+2. `Concurrent` never enters a lane (`spec/quantities.md` Rule Q5.13.a.1).
+3. It can be handled. A handler that runs the left side only is sound: its result is one that the program may have. That gives a run on one thread and a test that repeats.
+
+These are theorems of the model `formal/Fixed/Concurrent.lean` (`quiet_unique`, `race_differs`, `leftFirst_ends`). Open: what ends the side that lost, and when its resources are released (`docs/plans/parallel-lanes.md`).
+
 ## 5. Effect inference
 
 ### 5.1 Inference algorithm (Rule E5.1)
@@ -840,7 +852,7 @@ The reason for capture over passing: a pure higher-order function in a library d
 
 **Relation to Rule E7.7.** An operation called from a closure body passes its arguments under `own`, as from any other performer. Captured evidence is not a witness: it is chosen at run time, by the handler installed where the closure was given its type, and a witness never is.
 
-**Lanes.** A closure carries one bit that is set when it holds captured evidence. Inside a function that receives the closure through an unannotated type, the row of that type is empty (Rule E5.5.a), so the bit is the only sign that calling it performs an effect. A fork site tests the bit before it forks and stays sequential when it is set (`spec/quantities.md` Rule Q5.13.a). Captured evidence never crosses into a parallel lane.
+**Lanes.** A closure carries one bit that is set when it holds captured evidence. Inside a function that receives the closure through an unannotated type, the row of that type is empty (Rule E5.5.a), so the bit is the only sign that calling it performs an effect. A fork site tests the bit before it forks and stays sequential when it is set (`spec/quantities.md` Rule Q5.13.a). Captured evidence never crosses into a parallel lane. An abort that a lane's own row declares does not cross either: the join raises it (`spec/quantities.md` Rule Q5.13.c).
 
 **Alternative considered.** Koka binds effects dynamically: every higher-order function and every closure call is row-polymorphic and passes the current evidence vector as a hidden argument, so a closure performs its effects with the handlers in force where it runs. Closures stay fully first-class: one can be stored and invoked later under any handler. The price is a hidden argument on every higher-order function and closure call and a row variable in every such signature, with `mask` to keep a callee from intercepting what its type does not mention. Fixed keeps higher-order functions written without rows (Rule E5.5.a) and pays with Rule E5.5.b instead: a closure that relies on ambient effects is confined to its handler, and one that must outlive it says so with a row in its type (P6 D14).
 
@@ -969,7 +981,7 @@ fn sequence(list: is List of (M is Monad of A)) -> M of (is List of A) =
 | `spec/type_system.md` | Effect declarations as type-level constructs (§9 forwards here); `!` typing (§5.6) |
 | `spec/stdlib.md` | §4.9: the rows of `Numeric`'s requirements and the members without effects; §4.13: `Overflow`, `DivideByZero`, `Arithmetic`, the handlers and `widen` (Rule E3.6) |
 | `spec/compilation_model.md` | Evidence as a hidden parameter (Rule CM4.3), including evidence captured by closures (Rule E7.8); a known handler as a clone key component (Rule CM5.1); the convention of Rule E7.7 |
-| `spec/quantities.md` | Rule Q5.11 (`resume` quantity 1); OQ-Q1 ↔ OQ-E1; Rule Q9.2 fixes the order in which argument effects are performed (left to right); fork sites need empty rows (Rule Q5.13.a) |
+| `spec/quantities.md` | Rule Q5.11 (`resume` quantity 1); OQ-Q1 ↔ OQ-E1; Rule Q9.2 fixes the order in which argument effects are performed (left to right); fork sites need lane rows (Rule Q5.13.a.1), which `Concurrent` (Rule E4.7) is never in |
 | `spec/memory_management.md` | §14: handler kinds, abort resets, fiber stacks for capturing handlers, continuation memory; Rule MM4.1 and §20.1 for the confinement check of Rule E5.5.b |
 | `spec/diagnostics.md` | `inspect` and `trace`, which are not effects (Rule E4.6) |
 | `spec/properties.md` | Effects in `prop` bodies are forbidden, except the arithmetic effects (Rule E3.6.g); removing an arithmetic effect is a facts-lane decision (Rules E3.6.e, P7.8.a). Prop bodies are quantity 0 and excluded from the compiled artifact (`spec/quantities.md` Rule Q5.5) |

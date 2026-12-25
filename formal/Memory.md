@@ -66,8 +66,12 @@ cells that hold heap references, borrowed or on a drop list
 a caller's scope: `Machine.lean`
 gives an activation its destinations and `Stacks.lean` proves where the cells may lie: with
 one destination a function, two stacks that swap roles, stated for `k` destinations and
-`k + 1` stacks. The C runtime has the two stacks, and the replay covers them. Fibers and lanes, a handler that resumes, and an abort that leaves
+`k + 1` stacks. The C runtime has the two stacks, and the replay covers them. Fibers, a handler that resumes, and an abort that leaves
 several activations at once are not in that proof.
+
+**Modelled, not built.** Lanes that only borrow (Rules MM17.1 and MM17.2, `Runtime/Lanes.lean`). In that
+model a lane's return frees the frame cells of that lane; that they lie on two stacks of its own is not
+joined to `Stacks.lean`. Counts that a lane logs for the parent (Rule MM17.3) are not modelled.
 
 **Checked, not proved.** Which `dup`, `drop` and reuse the compiler emits
 (`backend/Rc.scala`): `Runtime/` states what a legal sequence is, and `Counting/` checks
@@ -338,7 +342,7 @@ there is no alias-sensitive mutation or exclusive reuse. Fresh identities
 abstract away physical address reuse,
 finite-address overflow, byte layout, alignment, allocation failure, and allocator
 correctness. Normal frame exit is modeled; tail calls, panic unwinding, handlers,
-continuations and parallel lanes are not.
+continuations and parallel lanes (`Runtime/Lanes.lean`) are not.
 
 The ticket machine's ownership count is still derived from its ledger; the RC
 refinement targets the owned-field graph, not a proved translation of that

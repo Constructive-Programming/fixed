@@ -9,6 +9,9 @@ import Fixed.Memory.Resource.LoweringExamples
 import Fixed.Memory.Resource.ErasureExamples
 import Fixed.Memory.Resource.ProgressExamples
 import Fixed.Memory.Runtime.Examples
+import Fixed.Memory.Runtime.Lanes
+import Fixed.Parallel
+import Fixed.Concurrent
 
 /-- info: 'Fixed.soundness' depends on axioms: [propext] -/
 #guard_msgs in
@@ -287,3 +290,47 @@ import Fixed.Memory.Runtime.Examples
 /-- info: 'Fixed.Memory.Runtime.Failure.cleanup_primary' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Failure.cleanup_primary
+
+/-- info: 'Fixed.Memory.Runtime.step_within' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.step_within
+
+/-- info: 'Fixed.Memory.Runtime.Fork.start_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.start_ok
+
+/-- info: 'Fixed.Memory.Runtime.Fork.Ok.step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.Ok.step
+
+/-- info: 'Fixed.Memory.Runtime.Fork.exec_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.exec_ok
+
+/-- info: 'Fixed.Memory.Runtime.Fork.Ok.alone' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.Ok.alone
+
+/-- info: 'Fixed.Memory.Runtime.Fork.join_good' depends on axioms: [propext, Classical.choice] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.join_good
+
+/-- info: 'Fixed.Memory.Runtime.Fork.stop_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.stop_ok
+
+/-- info: 'Fixed.Parallel.same_result' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Parallel.same_result
+
+/-- info: 'Fixed.Concurrent.quiet_unique' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Concurrent.quiet_unique
+
+/-- info: 'Fixed.Concurrent.race_differs' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Concurrent.race_differs
+
+/-- info: 'Fixed.Concurrent.leftFirst_ends' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Concurrent.leftFirst_ends

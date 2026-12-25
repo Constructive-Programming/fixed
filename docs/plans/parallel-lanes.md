@@ -1,0 +1,76 @@
+# Parallel lanes
+
+**Design · owner's decisions of 2026-12-25 · the Lean model is done, nothing is built in the compiler**
+
+The rules are `spec/quantities.md` Rule Q5.13, `spec/memory_management.md` §17, `spec/stdlib.md` §4.18
+and `spec/effects.md` Rule E4.7. This plan has the reasons, the order of work and what is left to explore.
+
+## Starting point (2026-12-25, `f5a477ea`)
+
+`--explain-memory` finds **no fork site in the 29 programs** of `bench/runtime` and `bench/imaging`:
+`+` has the effect `Overflow` and the rule asked for empty rows, and `tabulate`, where the imaging
+kernels spend their time, was no site.
+
+What lanes could give, from the C twins of the benchmarks with OpenMP: 16 cores under other load,
+best of 9, equal checksums. These are not Fixed programs.
+
+| Program | Sequential | Best | Equal split, 16 threads |
+|---|---|---|---|
+| `median_filter` (`tabulate`) | 112.7 ms | 14.8 ms, 16 threads | 40.0 ms |
+| `sirt` (`tabulate`) | 442.6 ms | 63.7 ms, 8 threads | 142.2 ms |
+| `bintrees` (tree) | 42.9 ms | 27.9 ms, 4 threads | not measured |
+
+## Decisions
+
+1. `tabulate` of the built-in array is a fork site, and the first one built.
+2. A lane may abort; the lowest abort in sequential order is the result. The join runs that element
+   again on the parent, so no abort state crosses threads.
+3. Forking is on by default; `--no-parallel` turns it off.
+4. **Lanes only borrow.** A lane changes only the counts of cells it made, so counts stay non-atomic.
+   The rule before let each lane consume a child of an exclusively owned node. The Lean model showed
+   the fault: in `Node(t, t)` both lanes own `t`.
+5. `cap Parallel` (`parMap`, `parFold`) and `both` ask for lanes and fail to compile where there can be
+   none. No `fork` / `join` handles, and no copy of cats' `Parallel`, which relates a monad to an
+   applicative because effects are values there.
+6. `race` is no part of it. A result that depends on timing has the effect `Concurrent`.
+
+## Taken from Bend 2 (`paper/BendRT.pdf`), and not
+
+- Taken: two versions of a fork, parallel near the root and today's sequential code in the leaves; split
+  only until every core has work; children write into holes of the parent's cell; free lists per lane.
+- Not taken: forks that must split work into equal parts (chunks on demand were 2.7 times as fast for
+  `median_filter` above), and marks in the source as the only way to get lanes.
+
+## Order of work
+
+1. **Done.** Lean model: `Fixed/Parallel.lean` (the result), `Fixed/Memory/Runtime/Local.lean` and
+   `Lanes.lean` (the heap), `Fixed/Concurrent.lean`.
+2. The check, in `backend/Memory.scala`: which `tabulate`s may fork, and for the others the effect or the
+   lent value that forbids it, in the memory report. Then count the sites in the benchmarks.
+3. Runtime: free lists, `pending`, both frame stacks and the abort state per thread; a pool; chunks from an
+   atomic counter; the first chunk timed, to keep small work sequential; a `tabulate` inside a lane stays
+   sequential. WebAssembly and the GPU stay sequential.
+4. `tabulate` on the CPU, `--no-parallel`, and measurements of every benchmark: none may get slower.
+5. `both`, `cap Monoid`, `cap Parallel`; tree `fold` and `unfold`; then integer sums (OQ-Q6).
+6. GPU, `tabulate` first: one work item an element.
+
+## To explore
+
+Points the owner asked to keep in view (2026-12-25). None blocks the order above.
+
+- **Results that keep a lent value.** `parMap((x) -> (x, label))` with a heap string `label` needs one more
+  reference to it per element, which decision 4 refuses. Rule MM17.3 is the candidate: each lane logs its
+  changes to lent counts, and the parent applies them at the join. The parent holds the value all the
+  while, so the log may be late. The hard part is `fx_drop`: a lane that drops its own cell reaches the
+  lent one through it, so the runtime needs a test for "not mine" (an address range, a bit in the header,
+  or the class known at compile time). First measure how many sites step 2 refuses for this reason.
+- **Reuse in place inside lanes.** Decision 4 loses it for the input of a parallel tree fold: the new tree
+  is built before the old one is dropped. It needs a fact that a whole tree has no sharing, not only its
+  root: from types (an affine capability), from how the tree was built (the result of an `unfold` whose
+  seeds hold no counted value), or a count test on the way down that forks only below cells held once.
+- **Atomic counts** only for values that are shared by lanes, marked before the fork as Lean 4 does, if
+  the log turns out worse. The marking walks the value.
+- **`Concurrent`**: its operations with async I/O; how the side that lost a `race` is stopped, at which
+  points it looks, and when its resources are released (`docs/plans/resource-ownership.md`). In the model
+  a lane can drop what it owns at any point (`Fork.stop_ok`); payloads with obligations are not modelled.
+- **`parFind`**, the ordered form of a race: the lowest match wins. `same_result` should carry over.

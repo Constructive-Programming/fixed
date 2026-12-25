@@ -419,29 +419,45 @@ theorem fill_ok (val : Valid h (v :: rs)) (hp : h.cells p = some ⟨k, ss⟩) (h
       have : 0 < (targets ss).count q := by have := List.count_pos_iff.mpr hq; omega
       exact val.points p _ hp q (List.count_pos_iff.mp this)
 
-theorem reset_get (hp : (reset h s).cells p = some c) : h.cells p = some c ∧ inScope s (h.cells p) = false := by
-  simp only [reset] at hp
+/-- `reset` of the cells in `own` only: a lane moves its own stacks back, and no other lane's. -/
+def resetIn (own : Addr → Bool) (h : Heap) (s : Nat) : Heap :=
+  { h with cells := fun q => if own q && inScope s (h.cells q) then none else h.cells q }
+
+theorem reset_eq : reset h s = resetIn (fun _ => true) h s := by simp [reset, resetIn]
+
+variable {own : Addr → Bool}
+
+theorem resetIn_get (hp : (resetIn own h s).cells p = some c) :
+    h.cells p = some c ∧ (own p && inScope s (h.cells p)) = false := by
+  simp only [resetIn] at hp
   split at hp
   · cases hp
   · next hn => exact ⟨hp, by simpa using hn⟩
 
-theorem reset_shrinks : Shrinks h (reset h s) := ⟨rfl, fun _ c hp => ⟨c, (reset_get hp).1, rfl, rfl⟩⟩
+theorem resetIn_shrinks : Shrinks h (resetIn own h s) :=
+  ⟨rfl, fun _ c hp => ⟨c, (resetIn_get hp).1, rfl, rfl⟩⟩
+
+theorem reset_get (hp : (reset h s).cells p = some c) : h.cells p = some c ∧ inScope s (h.cells p) = false := by
+  rw [reset_eq] at hp; simpa using resetIn_get hp
+
+theorem reset_shrinks : Shrinks h (reset h s) := reset_eq ▸ resetIn_shrinks
 
 /-- `fx_frame_reset` owes nothing: a frame cell holds no counted reference (Rule MM4.2), so every
-    count stays exact once no owned reference points into the scope. -/
-theorem reset_ok (val : Valid h rs) (s : Nat) (gone : ∀ p ∈ rs, inScope s (h.cells p) = false) :
-    Valid (reset h s) rs := by
-  have stays : ∀ p c, h.cells p = some c → inScope s (h.cells p) = false →
-      (reset h s).cells p = some c := by
-    intro p c hp hn; simp only [reset, hn]; exact hp
-  refine ⟨⟨fun p c hp => val.fresh p c (reset_get hp).1, fun p n ss hp => ?_, fun p hp => ?_,
-    fun p c hp q hq => ?_⟩, fun p ss hp => val.positive p ss (reset_get hp).1⟩
-  · have hp := (reset_get hp).1
+    count stays exact once no owned reference points into the scope, nor a cell that stays. -/
+theorem resetIn_ok (val : Valid h rs) (s : Nat) (gone : ∀ p ∈ rs, (own p && inScope s (h.cells p)) = false)
+    (closed : ∀ p c, h.cells p = some c → ∀ q ∈ targets c.slots, own q = true →
+      inScope s (h.cells q) = true → own p = true) : Valid (resetIn own h s) rs := by
+  have stays : ∀ p c, h.cells p = some c → (own p && inScope s (h.cells p)) = false →
+      (resetIn own h s).cells p = some c := by
+    intro p c hp hn; simp only [resetIn, hn]; exact hp
+  refine ⟨⟨fun p c hp => val.fresh p c (resetIn_get hp).1, fun p n ss hp => ?_, fun p hp => ?_,
+    fun p c hp q hq => ?_⟩, fun p ss hp => val.positive p ss (resetIn_get hp).1⟩
+  · have hp := (resetIn_get hp).1
     rw [val.counts p n ss hp]
-    suffices edges (reset h s) p = edges h p by simp [references, this]
+    suffices edges (resetIn own h s) p = edges h p by simp [references, this]
     refine sumTo_congr fun r _ => ?_
-    by_cases hin : inScope s (h.cells r) = true
-    · simp only [reset, hin, ite_true]
+    by_cases hin : (own r && inScope s (h.cells r)) = true
+    · simp only [resetIn, hin, ite_true]
       cases hr : h.cells r with
       | none => simp [hr, inScope] at hin
       | some c =>
@@ -453,16 +469,29 @@ theorem reset_ok (val : Valid h rs) (s : Nat) (gone : ∀ p ∈ rs, inScope s (h
         obtain ⟨k, ss'⟩ := c
         rw [hr] at hin
         cases k <;> simp [inScope, Count.kind, Kind.mayPoint] at hin hk
-    · simp [reset, hin]
+    · simp only [resetIn, hin, Bool.false_eq_true, ite_false]
   · obtain ⟨c, hc⟩ := val.live p hp
     exact ⟨c, stays p c hc (gone p hp)⟩
-  · obtain ⟨hp, hn⟩ := reset_get hp
+  · obtain ⟨hp, hn⟩ := resetIn_get hp
     obtain ⟨d, hd, hk⟩ := val.points p c hp q hq
     refine ⟨d, stays q d hd ?_, hk⟩
+    have cl := closed p c hp q hq
     obtain ⟨k, _⟩ := c; obtain ⟨k', _⟩ := d
-    rw [hp] at hn; rw [hd]
-    cases k <;> cases k' <;> simp only [inScope, Count.kind, Kind.mayPoint] at * <;>
-      first | contradiction | (simp only [decide_eq_false_iff_not] at *; omega)
+    rw [hp] at hn; rw [hd] at cl ⊢
+    cases ho : own q with
+    | false => rfl
+    | true =>
+      cases k <;> cases k' <;> simp only [inScope, Count.kind, Kind.mayPoint] at * <;>
+        first | contradiction | rfl | skip
+      simp only [Bool.true_and, decide_eq_false_iff_not, Bool.and_eq_false_iff, decide_eq_true_eq] at *
+      intro hs
+      rcases hn with hn | hn
+      · simp [cl ho hs] at hn
+      · omega
+
+theorem reset_ok (val : Valid h rs) (s : Nat) (gone : ∀ p ∈ rs, inScope s (h.cells p) = false) :
+    Valid (reset h s) rs :=
+  reset_eq ▸ resetIn_ok val s (by simpa using gone) fun _ _ _ _ _ _ _ => rfl
 
 /-- A count of 1 is what exclusive ownership means at run time (Q4.1.b, PR6.3): the reference in
     hand is the only one. -/
