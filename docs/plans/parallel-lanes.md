@@ -122,6 +122,14 @@ Points the owner asked to keep in view (2026-12-25). None blocks the order above
   is built before the old one is dropped. It needs a fact that a whole tree has no sharing, not only its
   root: from types (an affine capability), from how the tree was built (the result of an `unfold` whose
   seeds hold no counted value), or a count test on the way down that forks only below cells held once.
+- **Steps per node as a first guess** (2026-12-26). The runtime times a site's short calls with and without other
+  threads. Inferred costs (`spec/cost.md` Rule CT6.1, deferred to a future release) cannot replace that: the size is erased
+  (Rule CT5.1), so nobody knows how large a tree an `unfold` will build; a step is no unit of time, and `O(n)` hides
+  the constant that decides here; and neither shows what memory and waking threads cost. Once steps are inferred, the
+  steps *of one node* can spare trials: fork at once where they are many, never where the whole call is constant, estimate a
+  loop from its count, and offer the larger of two sides first. A profile with measured cycles, which Rule Q5.13.d allows,
+  would serve better still. Neither is worth building for forks alone: a trial is eight calls a site, and a site tries again
+  after 255 calls.
 - **Atomic counts** only for values that are shared by lanes, marked before the fork as Lean 4 does, if
   the log turns out worse. The marking walks the value.
 - **`Concurrent`**: its operations with async I/O; how the side that lost a `race` is stopped, at which
