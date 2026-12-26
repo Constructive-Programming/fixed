@@ -52,11 +52,28 @@ library, that proves properties of small models of Fixed.
   first in that order is the one reported. A `race`, whose result does depend
   on timing, is not built; it will have an effect of its own, `Concurrent`.
 
+- **How features meet.** A check may go where its condition is known, and after a
+  call one may rely on what holds where the call returns. A lane may rely only
+  on what held before it started, or on what it tests itself. Every part has to
+  end for lanes to give the sequential result, so `Diverge` may not enter one.
+  A fold may be cut into runs if its operation is associative; a checked sum of
+  unsigned numbers keeps its overflow then, and one of signed numbers does not.
+  The rule for recursions with counters accepts only recursions that end. An
+  interface of a package has to name the witnesses and the releases that its
+  importers need.
+
 The model of the runtime heap is also tested against the runtime itself: about 181 000 of
 its programs run on the C code, and on the GPU runtime compiled for the host, and every cell is compared after
 every call.
 
 ## What is not proved
+
+**The compiler breaks two of these rules today.** A lane may run an operation
+without its check where the proof needs the call before it to have returned, and then
+read outside an array or divide by zero, if that call is about to fail. And data that
+holds a function of itself can bring a computation without end into a lane. Both are listed in the
+[feature matrix](https://github.com/Constructive-Programming/fixed/blob/main/docs/feature-matrix.md)
+(gaps 24 and 1). `--no-parallel` builds a program that has neither.
 
 These are proofs about the models, not about the compiler. Nothing proves
 that the compiler emits only programs that keep the ownership rules. That is
