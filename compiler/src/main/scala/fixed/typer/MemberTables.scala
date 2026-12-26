@@ -26,7 +26,10 @@ final class MemberTables private (symbols: SymbolTable):
     tableOf(cap).collect { case (k, byName) if kind.forall(_ == k) => byName.keySet }.flatten.toSet
 
   private def tableOf(cap: SymbolId): Map[SymKind, Map[String, List[MemberEntry]]] =
-    val cache = if symbols(cap).owner == SymbolId.Prelude then MemberTables.stdlib else built
+
+    /** A dependency's capability has the prelude for its owner too, and its number is another program's symbol. */
+    val shared = symbols(cap).owner == SymbolId.Prelude && !symbols.packageOf.contains(cap.toInt)
+    val cache = if shared then MemberTables.stdlib else built
     cache.getOrElseUpdate(cap.toInt, MemberTables.table(symbols, cap))
 
   private val closures = scala.collection.mutable.HashMap.empty[Int, BitSet]
