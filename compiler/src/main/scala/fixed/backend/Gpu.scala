@@ -97,7 +97,7 @@ object Gpu:
             Seq("-fgpu-rdc", "-S", "-emit-llvm", "-nogpuinc", "-nogpulib", "-O2", "-o", rtll.toString, rt.toString)
         ),
       () => {
-        val _ = Files.writeString(prog, targetLines(rtll) + checked(ir.replace(Lanes.threadLocal, ""))); true
+        val _ = Files.writeString(prog, targetLines(rtll) + checked(onStack(ir.replace(Lanes.threadLocal, "")))); true
       },
       () => run(Seq("llvm-link", rtll.toString, prog.toString, "-o", bc.toString)),
       () =>
@@ -124,6 +124,13 @@ object Gpu:
     ir.replaceAll(
       "(?m)^(define .*?)(?: alwaysinline)? \\{$",
       s"$$1 \"instrument-function-entry-inlined\"=\"$stackCheck\" {"
+    )
+
+  /** `ir` with each `alloca` in the device's address space for the stack, 5, and its address read as a plain pointer. */
+  private def onStack(ir: String): String =
+    ir.replaceAll(
+      "(?m)^  (%\\w+) = alloca (.*)$",
+      "  $1.stack = alloca $2, addrspace(5)\n  $1 = addrspacecast ptr addrspace(5) $1.stack to ptr"
     )
 
   /** The device module's `target` lines, which the program's IR, carrying none, takes. */
