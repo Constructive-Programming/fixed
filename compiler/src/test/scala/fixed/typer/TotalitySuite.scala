@@ -62,20 +62,16 @@ class TotalitySuite extends munit.FunSuite:
     accepted("data T:\n    Leaf\n    N(l: T, v: u64)\n\nT satisfies Show:\n    fn show() = match self:\n" +
       "        T.N(l, v) => l.show().concat(v.show())\n        T.Leaf => \"\"\n")
 
-  test("a cycle with more assignments of positions than the check tries is T005, a limit, not T027"):
-    def cycle(extra: Int) =
-      val ps = (1 to extra).map(i => s"p$i: u64").mkString(", ", ", ", "")
-      val as = (1 to extra).map(i => s"p$i").mkString(", ", ", ", "")
+  test("a cycle of functions with many parameters is read along each line, with no limit of their number"):
+    def cycle(last: String) =
+      val ps = (1 to 40).map(i => s"p$i: u64").mkString(", ")
+      val as = (1 to 40).map(i => s"p$i").mkString(", ")
       List("fa" -> "fb", "fb" -> "fc", "fc" -> "fd", "fd" -> "fa").map((me, other) =>
-        s"fn $me(xs: L$ps) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + $other(t$as)\n        L.E => 0\n"
+        s"fn $me($ps, xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + $other($as, $last)\n" +
+          "        L.E => 0\n"
       ).mkString(list, "\n", "")
-    accepted(cycle(15))
-    val big = cycle(16)
-    val ds = compileCode(big).diagnostics
-    assertEquals(
-      ds.map(d => (d.code, d.code.errorClass, d.span.start, d.message.split(": the check").head)),
-      List((DiagCode.T005, 99, big.indexOf("fn fa("), "`fa`, `fb`, `fc` and `fd` call each other"))
-    )
+    accepted(cycle("t"))
+    assertEquals(rejected(cycle("xs")).map(_.message), List("`fa`, `fb`, `fc` and `fd` call each other"))
 
   test("a count up a u64 is T027 with a test and `with Diverge` first; the Diverge, u64 and Nat twins pass"):
     val src = "fn sum(n: u64, acc: u64) -> u64 with Overflow = if n == 9: acc else: sum(n + 1, acc + n)\n"
@@ -369,13 +365,14 @@ class TotalitySuite extends munit.FunSuite:
     accepted(list + inner)
     assertEquals(rejected(list + inner.replace("go(t)", "go(xs)")).map(_.code), List(DiagCode.T027))
 
-  test("sub-values in different positions in two calls are not structural"):
+  test("Rule 7.4.h: sub-values in different positions descend where no call sets one back"):
     val src = list +
       "fn zip(a: L, b: L) -> u64 with Overflow =\n    match a:\n        L.C(h, t) =>\n            match b:\n" +
       "                L.C(k, u) => zip(t, b) + zip(a, u)\n                L.E => h\n        L.E => 0\n"
-    val List(d) = rejected(src): @unchecked
-    assertEquals(d.span.start, at(src, "zip(t, b)"))
-    accepted(src.replace("zip(t, b) + zip(a, u)", "zip(t, u) + zip(t, u)"))
+    accepted(src)
+    accepted(src.replace("zip(t, b)", "zip(t, L.C(k, b))"))
+    val List(d) = rejected(src.replace("zip(t, b) + zip(a, u)", "zip(t, L.C(k, b)) + zip(L.C(h, a), u)")): @unchecked
+    assertEquals(d.message, "`zip` calls itself")
 
   test("a cycle with no smaller call on some way round is T027, naming the functions"):
     val src = list +

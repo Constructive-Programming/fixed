@@ -74,6 +74,20 @@ class CountingSuite extends munit.FunSuite:
       ("fn f(y: u64, h: u64, w: u64) -> u64 with Overflow = if y >= h: 0 else: g(0, y, h, w)\n" +
         "fn g(x: u64, y: u64, h: u64, w: u64) -> u64 with Overflow =\n" +
         "    if x >= w: f(y + 1, h, w) else: g(x + 1, y, h, w)\n"),
+    "two lists, merged" ->
+      ("fn f(xs: List of u64, ys: List of u64) -> List of u64 =\n    match xs:\n        List.Nil => ys\n" +
+        "        List.Cons(x, t) => match ys:\n            List.Nil => xs\n            List.Cons(y, u) =>\n" +
+        "                if x < y: List.Cons(x, f(t, ys)) else: List.Cons(y, f(xs, u))\n"),
+    "a counter for each element of a list" ->
+      ("fn f(xs: List of u64, i: u64, n: u64) -> u64 with Overflow =\n    match xs:\n        List.Nil => 0\n" +
+        "        List.Cons(x, t) => if i < n: x + f(xs, i + 1, n) else: f(t, 0, n)\n"),
+    "a list for each step of a counter" ->
+      ("fn f(xs: List of u64, i: u64, n: u64) -> u64 with Overflow =\n    if i >= n: 0\n    else:\n" +
+        "        match xs:\n            List.Nil => f([1, 2], i + 1, n)\n            List.Cons(_, t) => f(t, i, n)\n"),
+    "two functions that divide" ->
+      "fn f(n: u64) -> u64 = g(n / 2)\nfn g(n: u64) -> u64 = if n == 0: 0 else: f(n / 3)\n",
+    "a step below 0" ->
+      "fn f(n: i64) -> i64 with Overflow = if n > 0: f(n - 2) else: n\n",
     "a shadowed name in an argument" ->
       "fn f(i: u64, n: u64) -> u64 with Overflow =\n    if i >= n: i\n    else:\n        let i = i + 1\n        f(i, n)\n"
   )
@@ -106,6 +120,9 @@ class CountingSuite extends munit.FunSuite:
     "the case of a `match` where the condition is false" ->
       ("fn f(i: u64, n: u64) -> u64 with Overflow =\n    match i < n:\n        true => i\n" +
         "        false => f(i + 1, n)\n"),
+    "a list and a counter that set each other back" ->
+      ("fn f(xs: List of u64, i: u64) -> u64 with Overflow =\n    match xs:\n        List.Nil => 0\n" +
+        "        List.Cons(_, t) => if i < 9: f([1, 2], i + 1) else: f(t, 0)\n"),
     "passed as a value" ->
       "fn f(i: u64) -> u64 with Overflow = if i > 9: 0 else: [i + 1].map(f).fold(0, (a, b) -> a + b)\n"
   )

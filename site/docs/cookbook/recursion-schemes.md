@@ -3,11 +3,10 @@
 Functions in Fixed are **total** unless they declare `Diverge`.
 Recursion goes through the data type's derived `fold`, `unfold` and
 `para` ([`type_system.md` §7.4](../type_system.md)), or it is
-structural: along one parameter position of each function, every call
-around the cycle passes a strict sub-value bound by a `match` on that
-parameter, or an integer proved to be smaller
-([below](#recursion-on-an-integer)), or the parameter whole, and every
-way round has at least one call that passes something smaller. So `fn left = via(self)` in a satisfaction,
+structural: each call around the cycle passes a strict sub-value bound
+by a `match` on a parameter, or the parameter whole, and every way round
+has at least one call that passes something smaller. A smaller integer
+counts too ([below](#recursion-on-an-integer)). So `fn left = via(self)` in a satisfaction,
 with `via` matching its tree and calling `l.left()` on a branch, is
 structural.
 Other recursion between functions needs `with Diverge`; without it,
@@ -221,11 +220,23 @@ fn size(tree: Tree of A) -> u64 with Overflow =
         Tree.Empty => 0
 ```
 
+Each call may take a part of another parameter, as long as none is set
+back:
+
+```fixed
+fn merge(xs: List of u64, ys: List of u64) -> List of u64 =
+    match xs:
+        List.Nil => ys
+        List.Cons(x, t) => match ys:
+            List.Nil => xs
+            List.Cons(y, u) => if x < y: List.Cons(x, merge(t, ys)) else: List.Cons(y, merge(xs, u))
+```
+
 ## Recursion on an integer
 
 A function may also call itself with a smaller integer. The compiler
-must be able to prove that the argument is at least 0 and below the
-parameter:
+must be able to prove that the parameter is at least 0 and the argument
+below it:
 
 ```fixed
 fn gcd(a: u64, b: u64) -> u64 =
@@ -277,7 +288,8 @@ fn odd(i: u64) -> u64 with Overflow = even(i + 1)
 
 In `scan` the distance from `y` to `height` falls at one call and stays
 at the other, where the distance from `x` to `width` falls. A counter
-may be set back only where one before it moves on.
+may be set back only where one before it moves on. A list and a counter
+go together in the same way.
 
 A call of a function to itself in tail position, as in `countup`, is a jump and takes no stack.
 
