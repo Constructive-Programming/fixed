@@ -204,17 +204,18 @@ private[packages] object PackageAnalysis:
         ExportedTypeAlias(a.name, rhs, ArtifactJson.sha256(s"type:$pkg::${a.name}=$rhs"))
     }
 
-    val satisfies = unit.items.collect {
-      case s: Trees.SatisfiesDecl if s.isPublic =>
-        val (capName, capArgs) = s.capRef match
-          case Trees.CapRef(n, argOpt, _) => (n, argOpt.toList.map(renderTree))
-          case other                      => (renderTree(other), Nil)
+    val satisfies = ExportedBodies.of(unit).map {
+      case ExportedBodies(s, capName, capArgs, visible, members, _) =>
+        val constructors =
+          if visible then s.mappings.collect { case Trees.ConstructorMapping(v, c, _) => s"$v as $c" } else Nil
+        val items = constructors ++ members.map(_._2)
         val identity = s"$pkg::${s.typeName}::$capName"
         val tableSym = s"$pkg::table$$${s.typeName}$$$capName"
         val propStatuses = verdicts.collect {
           case (k, v) if k.startsWith(s"${s.typeName}.") || k.startsWith(s"$capName.") => k -> v.status.word
         }
-        val raw = s"satisfies:$identity:${capArgs.mkString(",")}:$tableSym:${propStatuses.toList.sorted.mkString(",")}"
+        val raw =
+          s"satisfies:$identity:${capArgs.mkString(",")}:$tableSym:${propStatuses.toList.sorted.mkString(",")}:$visible:${items.mkString(",")}"
         ExportedSatisfies(
           identity,
           None,
@@ -223,7 +224,9 @@ private[packages] object PackageAnalysis:
           capArgs,
           tableSym,
           propStatuses,
-          ArtifactJson.sha256(raw)
+          ArtifactJson.sha256(raw),
+          visible,
+          items
         )
     }
 
@@ -766,7 +769,7 @@ private[packages] object PackageAnalysis:
     else if e.args.size == 1 then s"$name of ${symbols.render(e.args.head)}"
     else s"$name of (${e.args.map(symbols.render).mkString(", ")})"
 
-  private def renderTree(t: Tree): String =
+  private[packages] def renderTree(t: Tree): String =
     t match
       case Trees.PrimitiveType(n, _)   => n
       case Trees.TypeRef(n, argOpt, _) => argOpt.fold(n)(a => s"$n of ${renderTree(a)}")

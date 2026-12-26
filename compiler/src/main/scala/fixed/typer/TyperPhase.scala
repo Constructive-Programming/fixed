@@ -145,7 +145,8 @@ object TyperPhase extends Phase:
     val items = tree match
       case Trees.CompilationUnit(items, _) => items
       case _                               => Nil
-    val eq = declaredEq(start.symbols, items, preludeSatisfactions)
+    val eq = declaredEq(start.symbols, items, preludeSatisfactions) ++
+      importedEq(unit.fold(Map.empty)(_.externalModules), start)
     val stated =
       PropTyper.topLevel(
         start.copy(
@@ -197,6 +198,12 @@ object TyperPhase extends Phase:
     val inPrelude = symbols.copy(scope = symbols.prelude)
     val own = items.collect { case d: Trees.SatisfiesDecl if withBody(symbols)(d) => Merges.named(symbols, d.typeName) }
     (own ++ prelude.filter(withBody(inPrelude)).map(d => Merges.named(inPrelude, d.typeName))).toSet
+
+  /** The types whose package exports a body of `Eq.eq`. */
+  private def importedEq(modules: Map[String, List[Tree]], s: TyperState): Set[Type] =
+    val eq = s.symbols.preludeMember("Eq", "eq").map(_.id)
+    Imports.satisfactions(s.symbols, modules)
+      .filter(_.members(s.members).exists((m, _) => eq.contains(s.members.identity(m.id)))).map(_.self).toSet
 
   /** The prelude's capabilities with props: the laws of `Eq` and the order (`spec/stdlib.md` §4.7, §4.8), typed in every
     * unit, since the prover offers them as premises (`spec/properties.md` Rule P7.2).

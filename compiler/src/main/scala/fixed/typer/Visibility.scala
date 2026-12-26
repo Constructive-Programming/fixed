@@ -48,6 +48,16 @@ object Visibility:
         val params = table.dataNamed(sat.typeName).toList.flatMap(table.typeParamsOf).map(Type.TypeRef(_, Nil))
         val (resolved, capOpt) = Declarations.clauseOf(table, sat, params)
         leaked(resolved, capOpt.toList, s"${sat.typeName} satisfies", sat.span)
+
+      /** Who owns a value of a `pub data` cleans it, so the effects of its cleanup are public, whether its satisfaction is or not. */
+      case sat: Trees.SatisfiesDecl =>
+        val row =
+          for
+            data <- table.dataNamed(sat.typeName).filter(table.isPublic)
+            cap <- Resources.resourceCap(table)
+            args <- Resources.satisfied(table, data, cap)
+          yield args
+        leaked(table, row.getOrElse(Nil), s"${sat.typeName} satisfies", sat.span)
       case _ => Nil
 
   private def leaked(table: SymbolTable, types: List[Type], ownerName: String, span: Span): List[Diagnostic] =

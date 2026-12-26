@@ -669,15 +669,18 @@ object PackageCodec:
       "capArgs" -> strArr(s.capArgs),
       "tableSymbol" -> Value.Str(s.tableSymbol),
       "propStatuses" -> encodeMap(s.propStatuses)(Value.Str(_)),
-      "contentHash" -> Value.Str(s.contentHash)
+      "contentHash" -> Value.Str(s.contentHash),
+      "visible" -> Value.Bool(s.visible),
+      "items" -> strArr(s.items)
     )
 
   private def decodeSatisfiesExport(v: Value): Option[ExportedSatisfies] =
     for
       fs <- asObj(v); id <- str(fs, "identity"); name <- optStrField(fs, "name"); tn <- str(fs, "typeName")
       cn <- str(fs, "capName"); ca <- strListField(fs, "capArgs"); ts <- str(fs, "tableSymbol")
-      ps <- strMap(fs, "propStatuses"); ch <- str(fs, "contentHash")
-    yield ExportedSatisfies(id, name, tn, cn, ca, ts, ps, ch)
+      ps <- strMap(fs, "propStatuses"); ch <- str(fs, "contentHash"); visible <- bool(fs, "visible")
+      items <- strListField(fs, "items")
+    yield ExportedSatisfies(id, name, tn, cn, ca, ts, ps, ch, visible, items)
 
   private def encodeChoicePoint(cp: ChoicePointSummary): Value =
     obj(

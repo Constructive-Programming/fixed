@@ -2,7 +2,7 @@ package fixed.backend
 
 import fixed.ast.Trees
 import fixed.core.{SymKind, SymbolId, Type, render}
-import fixed.typer.{Members, Merges, Stdlib, TyperPhase}
+import fixed.typer.{Imports, Members, Merges, Stdlib, TyperPhase}
 import fixed.util.{DiagCode, Span}
 
 /** The method bodies of `satisfies` declarations (`spec/type_system.md` §8.3), lowered as functions
@@ -65,7 +65,8 @@ private[backend] trait Satisfied extends Generated:
       capArgs: List[Type],
       fn: Trees.FnLike,
       prelude: Boolean,
-      default: Boolean = false
+      default: Boolean = false,
+      from: Option[String] = None
   )
 
   /** The bodies by satisfying type (a data type at no arguments, or a scalar type) and the
@@ -90,7 +91,17 @@ private[backend] trait Satisfied extends Generated:
       entry <- typing.members.definedBy(cap, kindOf(fn), fn.name).take(1)
     yield (self, unit.identity(entry.member.id)) ->
       Body(entry.member.id, cap, capArgs.getOrElse(Nil), fn, fromPrelude)).groupMapReduce(_._1)(_._2)(preferred)
-    (defaultBodies.toList ++ written.toList).groupMapReduce(_._1)(_._2)(preferred)
+    (defaultBodies.toList ++ importedBodies ++ written.toList).groupMapReduce(_._1)(_._2)(preferred)
+
+  /** The bodies that dependency packages export: such a [[Body]] has no code here, and is called in package `from`. */
+  private def importedBodies: List[((Type, SymbolId), Body)] =
+    for
+      typing <- unit.typing.toList
+      s <- imported
+      (m, fn) <- s.members(typing.members)
+    yield (s.self, unit.identity(m.id)) -> Body(m.id, s.cap, s.args, fn, prelude = false, from = Some(s.pkg))
+
+  private lazy val imported = Imports.satisfactions(symbols, unit.externalModules)
 
   /** The default bodies of the capabilities (Rule 6.1), by member, and whether the capability is the prelude's
     * (`Numeric`'s `checked…`, `spec/stdlib.md` §4.9).
@@ -108,13 +119,17 @@ private[backend] trait Satisfied extends Generated:
     * capability has there; a written body of the same member, in any block of the type, replaces it.
     */
   private def defaultBodies: Map[(Type, SymbolId), Body] =
+    val own =
+      for
+        typing <- unit.typing.toList
+        case d: Trees.SatisfiesDecl <- TyperPhase.preludeSatisfactions.filter(Satisfied.packed) ++ unitItems
+        self = Merges.named(symbols, d.typeName)
+        cap <- Merges.capOf(typing, d).toList
+      yield (self, cap, symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as, _) => as })
     (for
-      typing <- unit.typing.toList
-      case d: Trees.SatisfiesDecl <- TyperPhase.preludeSatisfactions.filter(Satisfied.packed) ++ unitItems
-      self = Merges.named(symbols, d.typeName)
+      (self, cap, stated) <- own ++ imported.map(s => (s.self, s.cap, Some(s.args)))
       if dataOf(self).isDefined || builtInType(self)
-      cap <- Merges.capOf(typing, d).toList
-      args = symbols.satisfactionsOf(self).collectFirst { case Type.CapRef(`cap`, as, _) => as }.getOrElse(Nil)
+      args = stated.getOrElse(Nil)
       outer = symbols.typeParamsOf(cap).zip(args).toMap
       (c, w) <- Tables.reachedWith(symbols, cap)
       m <- symbols.membersOf(c)
@@ -132,7 +147,8 @@ private[backend] trait Satisfied extends Generated:
     * default, then the one [[satisfactionBodies]] says.
     */
   private def preferred(a: Body, b: Body): Body =
-    def rank(x: Body) = (x.prelude, x.default, x.cap != symbols(unit.identity(x.member)).owner, x.cap.toInt)
+    def rank(x: Body) =
+      (x.prelude, x.default, x.from.isDefined, x.cap != symbols(unit.identity(x.member)).owner, x.cap.toInt)
     List(a, b).minBy(rank)
 
   /** `B005` at the last satisfaction the program declares for a type whose satisfactions reach one
@@ -772,11 +788,14 @@ private[backend] trait Satisfied extends Generated:
         case _                  => (None, Nil)
       val at = data.fold(head)(Type.TypeRef(_, args))
       val static = if m.kind == SymKind.StaticMethod then "Self." else ""
-      val exported = data.map(d => Cleanups.releasePrefix + symbols(d).name).filter(roots.contains)
+      val released = data.map(d => Cleanups.releasePrefix + symbols(d).name).filter(roots.contains)
+      val exported = Imports.exportName(symbols, symbols.render(head), symbols(unit.identity(member)))
+      val atOwn = args == ownIds.map(Type.TypeRef(_, Nil)) && rs.forall((p, t) => t == Type.TypeRef(p, Nil))
       val name =
-        if exported.isDefined && args == ownIds.map(Type.TypeRef(_, Nil)) &&
+        if released.isDefined && args == ownIds.map(Type.TypeRef(_, Nil)) &&
           symbols.preludeMember("Resource", "release").exists(_.id == unit.identity(member))
-        then exported.get
+        then released.get
+        else if atOwn && !proved && roots.contains(exported) then exported
         else
           s"${symbols.render(at)} satisfies ${symbols(b.cap).name}: $static${b.fn.name}" +
             rs.map((_, t) => s"[${shown(t)}]").mkString + (if proved then "!0" else "")
@@ -790,7 +809,9 @@ private[backend] trait Satisfied extends Generated:
         val sub = Members.Subst(mapping, Set(m.owner), Some(self), part)
         val (declared, ret) = TypeOps.signature(Members.instantiate(typing, m.info, sub)._2)
         val receiver = Option.when(m.kind == SymKind.Method)(Param("self", fn.span, self))
-        val params = receiver.toList ++ fn.params.zip(declared).map((p, t) => Param(p.name, p.span, t))
+        val named = if b.from.isDefined then declared.map(Param("arg", fn.span, _))
+        else fn.params.zip(declared).map((p, t) => Param(p.name, p.span, t))
+        val params = receiver.toList ++ named
         val sigma = ownIds.zip(args).toMap ++ rs
         val (caps, bounds) = defaultScope(b, sigma, at)
         val scope = Scope(Map.empty, sigma ++ caps, bounds)
@@ -798,11 +819,40 @@ private[backend] trait Satisfied extends Generated:
         /** A `release` body takes the evidence of its satisfaction's row (resource ownership, item 52). */
         val evidence = evidenceSlots(releaseRowOf(b.member, at), scope).map(slot => slot.key -> evidenceVar(slot))
         val sig = Signature(bodyHidden(args ++ rs.map(_._2)) ++ evidence.map(_._2), params, ret)
-        inPrelude.withValue(b.prelude)(
+        def callee(pkg: String): Rhs.Call =
+          if atOwn then Rhs.Call(s"$pkg::$exported", sig.hidden, runtime = true)
+          else
+            val (ps, ts) = (own ++ rs.map((p, _) => Type.TypeRef(p, Nil)), args ++ rs.map(_._2))
+            Rhs.Call(
+              satisfactionBody(head, member, own, ps.drop(own.size)).get,
+              hiddenAt(bodyHidden(ps), ps, ts),
+              false
+            )
+        b.from.fold(inPrelude.withValue(b.prelude)(
           provedAt(fn, proved)(code(name, sig, fn, scope.copy(evidence = evidence.toMap)))
-        )
+        ))(pkg => forward(name, sig, scope, callee(pkg)))
       }
     }
+
+  /** Function `name`, which calls `callee` on its hidden arguments and its own parameters. */
+  private def forward(name: String, sig: Signature, scope: Scope, callee: Rhs.Call): Fn =
+    val vars = sig.params.map { p =>
+      val t = concrete(p.tpe, scope.sigma, scope.bounds)
+      typed(fresh(p.name, ctype(t, p.span)), t, p.span)
+    }
+    val result = fresh("r", ctype(concrete(sig.ret, scope.sigma, scope.bounds), Span.NoSpan))
+    val call = callee.copy(args = callee.args ++ vars)
+    Fn(name, sig.hidden ++ vars, result.ctype, Expr.Let(result, call, Expr.Ret(result)))
+
+  /** Lower the body that the package exports as `root` ([[Imports.exportName]]). */
+  private[backend] def memberRoot(root: String): Unit =
+    satisfactionBodies.keys.find((self, m) =>
+      root == Imports.exportName(symbols, symbols.render(self), symbols(m))
+    ) match
+      case Some((self, m)) =>
+        val own = satisfier(self).flatMap(dataOf).fold(Nil)((d, _) => ownParams(d))
+        val _ = satisfactionBody(self, m, own, symbols.typeParamsOf(m).map(Type.TypeRef(_, Nil)))
+      case None => report(s"missing exported member `$root`")
 
 private[backend] object Satisfied:
 

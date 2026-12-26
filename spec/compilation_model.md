@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.26
+**Status:** Draft v0.3.27
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-27
+
+**Changes from v0.3.26.** Rule CM7.1, as built: the object code of a package exports the body of each member that a public satisfaction gives, under a name of its own, and an importer calls it; before, an importer used the derived `==` or `show` in place of a written one. The interface also lists, for every `pub data`, its satisfaction of `Resource` or `AffineResource`, private or not (§6.2).
 
 **Changes from v0.3.25.** Rules CM5.5 and CM5.7: every build mode makes the copies `F#kept[…]` that lanes need (`spec/memory_management.md` Rule PR8.2.a), since without them a `par` could be an error in one mode and not in another.
 
@@ -525,6 +527,8 @@ Declarations are **private** by default. `pub` makes a `fn`, a constant (`pub le
 
 There is no opaque-type feature. `pub data` exposes its variants and fields. A package hides a representation by making the capability public and keeping the `data` private: values of the type then cross the package edge only as values of a choice point (Rule CM8.1).
 
+**Resources.** Whoever owns a value has to clean it, so a private satisfaction of `Resource` or `AffineResource` (also one through another capability) by a `pub data` still governs every owner, in every package: the value is released where its owner ends, exactly once, and copying it is `error[E072]`. Private then means that no other package calls `release` by name (`error[T001]`). The effects of the release are performed by the importer, so they must be public (`error[E063]`, `spec/type_system.md` Rule 8.6.a).
+
 Consequences for compilation:
 
 - A public function has a floor entry (Rule CM6.3). A private function has none.
@@ -610,7 +614,7 @@ A compiled package carries two kinds of information for its importers and for th
 
 ### 7.1 Interface tier (Rule CM7.1)
 
-A public satisfaction of `Resource`, including one inherited through another capability, supplies a callable release entry point in the defining package. Preserve it even if no local call uses it and the package ships no bodies. A client passes the required type witnesses, capability tables and handler evidence before the owned receiver. Explicit release and compiler-generated cleanup use the same contract. A consumer cannot replace an unavailable release with structural cleanup of the receiver's fields.
+A satisfaction of `Resource` by a public type, private or not and including one inherited through another capability, supplies a callable release entry point in the defining package. Preserve it even if no local call uses it and the package ships no bodies. A client passes the required type witnesses, capability tables and handler evidence before the owned receiver. Explicit release and compiler-generated cleanup use the same contract. A consumer cannot replace an unavailable release with structural cleanup of the receiver's fields.
 
 Always present. For every public declaration:
 
@@ -621,7 +625,7 @@ Always present. For every public declaration:
 - its declared cost contracts and their verification status (`spec/cost.md`);
 - for capabilities: the member order of the capability table (Rule CM4.2), the convention of each requirement (Rule CM4.6), and every `prop` body (Rule CM7.2);
 - for `data` types: variants, fields, the selected representation's witness symbol, whether the type is statically an immediate, statically a cell or decided from its argument witnesses (Rule CM3.5), its accessor symbols (Rule CM3.7), and the symbolic cardinality (`spec/reports.md` §4);
-- for satisfactions: the identity (name, or package and pair) and the pair they cover (Rules CM6.5, CM6.6), the table symbol, and the status of each inherited `prop` (`spec/properties.md` Rule P7.7.a);
+- for satisfactions: the identity (name, or package and pair) and the pair they cover (Rules CM6.5, CM6.6), the table symbol, the status of each inherited `prop` (`spec/properties.md` Rule P7.7.a), the constructor mappings, and the members the satisfaction gives a body. The object code exports each such body under a symbol named from the type, the capability and the member; an importer calls that symbol, passes the witnesses of the type's parameters, and never puts a derived body in its place. A private satisfaction is listed only where the type is public and the capability is, or reaches, `Resource` or `AffineResource`; it is listed as one of that capability alone, and marked as not visible (§6.2);
 - a **content hash** per declaration, covering everything the declaration's meaning depends on, transitively. Verification caches key on it (`spec/properties.md` Rule P7.4).
 
 And for the package as a whole:

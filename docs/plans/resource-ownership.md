@@ -177,7 +177,7 @@ Remaining work includes automatic cleanup of leftover fields, owning and run-onc
 
 ## State of the implementation (packages)
 
-The interface exports ownership modes, `consume`, affine-only restrictions, result ownership, cleanup requirements and `singular`. The loader reconstructs the defining package's effect imports so a `Resource of Console` satisfaction still refers to `std.io.Console`. Hidden witnesses, capability tables and effect evidence precede the source parameters in Core. The exporter omits these hidden positions from source-level demand and escape facts. The package content hash covers these facts. Rebuild older provisional interfaces before importing them. `OwnershipInterfaceSuite` checks downstream calls, contract validation and single- and multi-effect cleanup rows.
+The interface exports ownership modes, `consume`, affine-only restrictions, result ownership, cleanup requirements and `singular`. The loader reconstructs the defining package's effect imports so a `Resource of Console` satisfaction still refers to `std.io.Console`. Hidden witnesses, capability tables and effect evidence precede the source parameters in Core. The exporter omits these hidden positions from source-level demand and escape facts. The package content hash covers these facts. Rebuild older provisional interfaces before importing them. A `pub data` type's satisfaction of `Resource` or `AffineResource` is exported whether it is `pub` or not: an importer releases such a value and may not copy it, and only a `pub` one lets it call `release` by name. `OwnershipInterfaceSuite` checks downstream calls, contract validation and single- and multi-effect cleanup rows.
 
 ## State of the implementation (backend)
 

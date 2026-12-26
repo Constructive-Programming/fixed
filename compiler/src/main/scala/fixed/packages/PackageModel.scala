@@ -184,7 +184,9 @@ final case class ExportedSatisfies(
     capArgs: List[String],
     tableSymbol: String,
     propStatuses: Map[String, String],
-    contentHash: String
+    contentHash: String,
+    visible: Boolean = true,
+    items: List[String] = Nil
 )
 
 final case class PackageExports(

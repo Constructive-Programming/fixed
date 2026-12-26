@@ -1,8 +1,10 @@
 # Fixed Type System
 
-**Status:** Draft v0.5.32
+**Status:** Draft v0.5.33
 **Specifies:** typing of Fixed source as defined by `spec/syntax_grammar.ebnf` v0.4.27.
 **Last revised:** 2026-12-27
+
+**Changes from v0.5.32.** Rule 8.6.a: a private satisfaction of `Resource` or `AffineResource` by a public data type governs the owners of its values in every package, and the effects of its release are public.
 
 **Changes from v0.5.31.** New Rule 5.13 (owner's decision of 2026-12-26): constants, a `let` with its type at the top level. Rule 6.3.3: which of them an argument of a refinement may be. Rule 8.6: `pub let`.
 
@@ -1782,7 +1784,7 @@ pub fn newStack() -> is Stack = Stack.empty     // the caller sees only Stack
 
 **Rule 8.6.a (Private names in public signatures).** A public declaration must not name a private one in its signature, in the fields of its variants, or in its bounds (`error[E063]`). A public function that returns a value of a private data type declares the result as `-> is C`. Reason: an importer could not name the type, and an importer is compiled from the interface alone.
 
-A private satisfaction is visible only in its package: it counts as a candidate for the package's own choice points (§6.5.2) and in the resolution of Rule 8.4 at the package's own sites, and nowhere else. A type that records it (Rule 8.4.a) may not appear in a `pub` signature, as a private data type may not (`E063`). A `pub` satisfaction of a private data type is allowed. It makes the type a candidate at choice points of the whole link unit, and code outside the package then uses it only through the capability.
+A private satisfaction is visible only in its package: it counts as a candidate for the package's own choice points (§6.5.2) and in the resolution of Rule 8.4 at the package's own sites, and nowhere else. A type that records it (Rule 8.4.a) may not appear in a `pub` signature, as a private data type may not (`E063`). There is one exception, for ownership: a private satisfaction of `Resource` or `AffineResource` by a `pub data` type governs every owner of its values, in every package (`spec/compilation_model.md` §6.2). Only a call of `release` by name stays in the package, and a private effect in the row of that `Resource` is `E063`. A `pub` satisfaction of a private data type is allowed. It makes the type a candidate at choice points of the whole link unit, and code outside the package then uses it only through the capability.
 
 A private function needs no floor entry. A private data type needs no accessors (`spec/compilation_model.md` Rule CM3.7).
 

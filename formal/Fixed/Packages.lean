@@ -25,7 +25,7 @@ theorem at_instance {W Arg : Type} {laws : W → Prop} {goal : W → Arg → Pro
 /-- The end of a scope of an importer: it releases what it owns and *sees* to be a resource. -/
 def released {T : Type} (sees : T → Bool) (owned : List T) : List T := owned.filter sees
 
-/-- **An importer releases all resources exactly if it sees them all** (gap 3): one satisfaction of `Resource`
+/-- **An importer releases all resources exactly if it sees them all**: one satisfaction of `Resource`
     that the interface leaves out, on a type that it may own, is a release that is lost. -/
 theorem all_released {T : Type} (resource sees : T → Bool) (honest : ∀ t, sees t = true → resource t = true) :
     (∀ owned, released sees owned = owned.filter resource) ↔ ∀ t, resource t = true → sees t = true := by

@@ -329,7 +329,264 @@ fn main() -> () with Console =
 @out
 x
 4
-=> wrong (gap 3) | yes
+=> yes | yes
+
+## row resource, private satisfaction, `release` by name
+@lib
+use std.io.Console
+pub data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine(self.n.show())
+
+pub fn f(n: u64) -> H = H.H(n)
+@app
+use std.io.Console
+use lib.{f, H}
+fn main() -> () with Console =
+    let h = f(4)
+    h.release()
+@out
+4
+=> T001 | yes
+
+## row resource, private satisfaction, copied
+@lib
+use std.io.Console
+pub data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine(self.n.show())
+
+pub fn f(n: u64) -> H = H.H(n)
+pub fn n(h: H) -> u64 = h.n
+@app
+use std.io.Console
+use lib.{f, n, H}
+fn two(h: H) -> (H, H) = (h, h)
+fn main() -> () with Console =
+    let p = two(f(4))
+    Console.printLine("x")
+@out
+x
+=> E072 | E072
+
+## row resource, private satisfaction, a private effect
+@lib
+effect Log:
+    fn log(n: u64) -> ()
+
+pub data H:
+    H(n: u64)
+
+H satisfies Resource of Log:
+    fn release = Log.log(self.n)
+
+pub fn f(n: u64) -> H = H.H(n)
+@app
+use std.io.Console
+use lib.{f, H}
+fn main() -> () with Console =
+    let _h = f(4)
+    Console.printLine("x")
+@out
+x
+=> E063 | E080
+
+## row `AffineResource`, private satisfaction, copied
+@lib
+use std.io.Console
+pub data H:
+    H(n: u64)
+
+pub fn f(n: u64) -> H = H.H(n)
+H satisfies AffineResource
+@app
+use lib.{f, H}
+fn two(h: H) -> (H, H) = (h, h)
+fn main() -> () = ()
+@out
+
+=> E072 | E072
+
+## row resource, generic, private satisfaction
+@lib
+use std.io.Console
+cap Closer of T extends Resource of (Console + Cleanup of T)
+
+pub data H of A:
+    H(v: A, n: u64)
+
+H satisfies Closer of A:
+    fn release =
+        Console.printLine(self.n.show())
+        let H.H(v, _n) = self
+        ()
+@app
+use std.io.Console
+use lib.H
+data P:
+    P(a: H of String, b: H of u8)
+fn drop(consume x: T) -> () = ()
+fn main() -> () with Console =
+    let _h = P.P(H.H("a", 1), H.H(2, 2))
+    drop(H.H("b", 3))
+    let _l = [H.H(4, 4), H.H(5, 5)]
+    Console.printLine("x")
+@out
+3
+x
+5
+4
+2
+1
+=> yes | yes
+
+## row written `show`, pub satisfaction
+@lib
+pub data H:
+    H(n: u64)
+
+pub H satisfies Show:
+    fn show = "secret"
+
+pub fn f(n: u64) -> H = H.H(n)
+pub fn text(h: H) -> String = h.show()
+@app
+use std.io.Console
+use lib.{f, text, H}
+fn main() -> () with Console =
+    Console.printLine(text(f(4)))
+    Console.printLine(f(4).show())
+@out
+secret
+secret
+=> yes | yes
+
+## row written `==`, pub satisfaction
+@lib
+pub data H:
+    H(n: u64, k: u64)
+
+pub H satisfies Eq:
+    fn eq(other: Self) -> bool = self.n == other.n
+
+pub fn f(n: u64, k: u64) -> H = H.H(n, k)
+pub fn same(a: H, b: H) -> bool = a == b
+@app
+use std.io.Console
+use lib.{f, same, H}
+fn main() -> () with Console =
+    Console.printLine(same(f(4, 1), f(4, 2)).show())
+    Console.printLine((f(4, 1) == f(4, 2)).show())
+@out
+true
+true
+=> yes | yes
+
+## row member of the library's capability
+@lib
+pub data H:
+    H(n: u64, k: u64)
+
+pub fn f(n: u64, k: u64) -> H = H.H(n, k)
+pub cap Named:
+    fn name -> String
+    fn twice -> String = self.name().concat(self.name())
+
+pub H satisfies Named:
+    fn name = self.n.show()
+@app
+use std.io.Console
+use lib.{f, H, Named}
+fn main() -> () with Console =
+    Console.printLine(f(4, 1).name())
+    Console.printLine(f(4, 1).twice())
+@out
+4
+44
+=> yes | yes
+
+## row member of the library's capability, a constructor
+@lib
+pub data O of A:
+    N
+    S(v: A)
+pub cap Opt of A:
+    Self.fn some(v: A) -> Self
+    Self.fn none -> Self
+    fn or(d: A) -> A
+pub O satisfies Opt of A:
+    S as some
+    N as none
+    fn or(d: A) -> A = match self:
+        O.S(v) => v
+        O.N => d
+@app
+use std.io.Console
+use lib.{Opt, O}
+fn mine(n: u8) -> O of u8 = Opt.some(n)
+fn text(s: String) -> O of String = Opt.some(s)
+fn main() -> () with Console =
+    Console.printLine(mine(200).or(1).show())
+    Console.printLine(text("a").or("b"))
+    Console.printLine(O.N.or("b"))
+@out
+200
+a
+b
+=> yes | yes
+
+## row member of the library's capability, static
+@lib
+pub data H:
+    H(n: u64, k: u64)
+
+pub fn f(n: u64, k: u64) -> H = H.H(n, k)
+pub cap Made:
+    Self.fn make(n: u64) -> Self
+pub H satisfies Made:
+    Self.fn make(n: u64) -> Self = H.H(n, 0)
+@app
+use std.io.Console
+use lib.{H, Made}
+fn one() -> H = Made.make(3)
+fn main() -> () with Console = Console.printLine(one().n.show())
+@out
+3
+=> yes | yes
+
+## row member of the library's capability, generic data
+@lib
+pub data B of A:
+    B(v: A, n: u64)
+pub B satisfies Eq:
+    assume prop reflexive
+    assume prop symmetric
+    assume prop transitive
+    fn eq(other: Self) -> bool = self.n == other.n
+pub cap Tagged of X:
+    fn first -> X
+    fn swap(x: X) -> Self
+pub B satisfies Tagged of A:
+    fn first = self.v
+    fn swap(x: A) -> Self = B.B(x, self.n)
+@app
+use std.io.Console
+use lib.{B, Tagged}
+fn main() -> () with Console =
+    Console.printLine((B.B(1, 4) == B.B(2, 4)).show())
+    Console.printLine((B.B("a", 4) == B.B("b", 4)).show())
+    Console.printLine(B.B("a", 4).first())
+    Console.printLine(B.B(7, 4).swap(9).first().show())
+@out
+true
+true
+a
+9
+=> yes | yes
 
 ## row fip
 @lib

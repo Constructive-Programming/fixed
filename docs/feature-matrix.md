@@ -213,8 +213,9 @@ A library with one `pub` declaration, an application that uses it, and the link 
 | **generic function that needs its witness**: `show`, a list, an array, a member, a callback | **gap**: `clang` refuses the IR (`B004`) |
 | **the same with a `par`** | **gap**: links, then crashes (`SIGSEGV`) |
 | effect row `E` with a `Fail of String` through it | yes |
-| resource whose satisfaction is `pub` | yes, released once |
-| **resource whose satisfaction is not `pub`**, on a `pub data` | **gap**: the importer never releases it, and nothing says so |
+| resource, its satisfaction `pub` or private; generic too | yes, released once; a copy is `E072` |
+| the same, `release` called by name | yes with `pub`; `T001` if private |
+| written `==`, `show`; members of the library's own capability, static ones and constructors too | yes, the library's code with `pub`; a **private** `==` or `show` gives way to the derived one in the importer |
 | `Overflow` that the caller could remove | `E080` |
 | refined parameter, refined result, `pub prop` | `E107`, `B005`, `P002` |
 | `pub data` | yes |
@@ -288,7 +289,7 @@ than the "few thousand" calls of a plain recursion.
 | Refinements (Liquid Haskell) | is the form | yes | yes | `E107` |
 | Classes with laws (Haskell) | **gap** 7 | `Monoid` not built | is the form | · |
 | Quantities (QTT: Idris 2) | erases props | a fork changes none | yes | yes |
-| Ownership and affine values | `Cleanup` in the row | lent yes, made no | yes, by evidence | yes with `pub`; **gap** 3 |
+| Ownership and affine values | `Cleanup` in the row | lent yes, made no | yes, by evidence | yes |
 | Termination by structure and measure (Agda, Lean) | proves the measures | lets a lane in; **gap** 1 | `T027` | · |
 | Random testing (QuickCheck), as the falsifier | a false `assume` is `E102` | · | · | · |
 
@@ -363,7 +364,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 |---|---|---|---|
 | 1 | Data that holds a function of itself lets an endless computation into a lane; the result depends on the number of threads | wrong result | 5 |
 | 2 | A generic `pub fn` that needs its witness: invalid IR, or a crash with `par` | wrong code | 7 |
-| 3 | A `Resource` satisfaction that is not `pub`, on a `pub data`: importers never run the release | silent leak | 7 |
 
 **B. Facts the prover loses.** The fact is in the program, and a check or an effect stays.
 
@@ -417,7 +417,6 @@ Suggestions:
 - **1.** `typer/Positivity.scala` finds such data already and is not used by the typer. A function that calls a function field of such
   data would perform `Diverge`; the lanes then refuse it by the rule they have. This reopens OQ-T5, so it is the owner's decision.
 - **2.** Export the shared version with its witnesses, and let an importer pass them. Until then an error is better than bad code.
-- **3.** An error where the type is `pub` and its `Resource` satisfaction is not, as `E063` is for private types.
 - **6 and 7** make the prover and generics one feature, in place of two that hide from each other. They need no new syntax.
 
 ## What the Lean proofs say of each interaction
@@ -440,7 +439,7 @@ Suggestions:
 | measures × arrays, `List of R` | `Measure.fill_ends`, `kids_end` | gaps 13 and 10: both recursions end, so to accept them is sound |
 | generics × packages | `Packages.export_needs_witness` | gap 2: no code without the witness is right for two types with one representation |
 | generics × prover | `Packages.at_instance` | gap 6: what is proved for every witness may be used at each type |
-| resources × packages | `Packages.all_released` | gap 3: an importer releases everything exactly if it sees every satisfaction |
+| resources × packages | `Packages.all_released` | an importer releases everything exactly if it sees every satisfaction, so the interface lists the private ones too |
 | counts × lanes | `Runtime.Fork.exec_ok`, `stop_ok` | plain counts are enough where lanes only borrow |
 | effects × reuse, `race` × `par` | `Runtime.abort_drop_ok`, `Concurrent.quiet_unique` | an abort part-way frees what was built; `Concurrent` may not enter a lane |
 

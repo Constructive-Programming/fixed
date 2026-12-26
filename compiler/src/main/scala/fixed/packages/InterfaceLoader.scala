@@ -135,7 +135,7 @@ private[packages] object InterfaceLoader:
         val ps = m.params.map(renderParam).mkString(", ")
         val ret = if m.returnType == "()" then "" else s" -> ${m.returnType}"
         val fx = if m.effects.isEmpty then "" else s" with ${m.effects.mkString(" + ")}"
-        emit(s"  fn ${m.name}($ps)$ret$fx")
+        emit(s"  ${if m.kind == "static" then "Self." else ""}fn ${m.name}($ps)$ret$fx")
       }
       emitProps(emit, c.props)
     }
@@ -172,7 +172,8 @@ private[packages] object InterfaceLoader:
 
     iface.exports.satisfies.foreach { s =>
       val args = renderOf(s.capArgs)
-      emit(s"pub ${s.typeName} satisfies ${s.capName}$args")
+      emit(s"pub ${s.typeName} satisfies ${s.capName}$args${if s.items.isEmpty then "" else ":"}")
+      s.items.foreach(i => emit(s"  $i"))
     }
 
     sb.result()

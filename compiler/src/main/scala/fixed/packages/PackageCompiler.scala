@@ -4,10 +4,9 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 
 import fixed.ast.{Tree, Trees}
-import fixed.backend.{Analysed, Backend, Cleanups, Constants, Mode}
+import fixed.backend.{Analysed, Backend, Constants, Mode}
 import fixed.parsing.Parser
 import fixed.prover.{PropsLock, Prover}
-import fixed.typer.Resources
 import fixed.util.{ArtifactJson, DiagCode, Diagnostic, Severity, SourceFile, Span}
 import fixed.{CompilationUnit, Compiler, Main}
 
@@ -64,7 +63,7 @@ object PackageCompiler:
           ran.report(
             PackageOwnership.checkSingularSatisfactions(ran, deps) ++
               (if ran.hasErrors then Nil else PackageOwnership.checkPortableSuppressions(ran, manifest.name)) ++
-              PackageOwnership.checkRefinedParameters(ran)
+              PackageOwnership.checkRefinedParameters(ran) ++ PackageOwnership.checkPrivateReleases(ran, deps)
           )
       recorded = PropsLock.record(checked)
       _ <-
@@ -122,15 +121,8 @@ object PackageCompiler:
     val pubFns = unit.items.collect { case f: Trees.FnDecl if f.isPublic && f.body.isDefined => f.name }
     val hasMain =
       unit.items.exists { case f: Trees.FnDecl if f.name == "main" && f.body.isDefined => true; case _ => false }
-    val symbols = unit.symbols
-    val releases =
-      for
-        case s: Trees.SatisfiesDecl <- unit.items if s.isPublic
-        case Trees.CapRef(cap, _, _) <- List(s.capRef)
-        id <- symbols.scopeFor(false).get(cap).toList
-        if Resources.resourceCap(symbols).exists(Resources.reaches(symbols, id, _))
-      yield Cleanups.releasePrefix + s.typeName
-    val roots = (pubFns ++ releases ++ Option.when(hasMain)("main")).distinct
+    val bodies = ExportedBodies.of(unit).flatMap(_.roots)
+    val roots = (pubFns ++ bodies ++ Option.when(hasMain)("main")).distinct
     if roots.isEmpty then Right((None, None, Nil))
     else
       Backend.analyse(
@@ -156,7 +148,7 @@ object PackageCompiler:
           else if !emitLlvm then Right((Some(a), None, Constants.warnings(unit, a)))
           else
             val exports = a.fns.filter(f =>
-              releases.contains(f.name) || pubFns.contains(f.name) || pubFns.contains(f.instance)
+              bodies.contains(f.name) || pubFns.contains(f.name) || pubFns.contains(f.instance)
             ).map(f =>
               f.name -> s"$pkg::${f.name}"
             ).toMap

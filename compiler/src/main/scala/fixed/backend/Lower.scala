@@ -245,6 +245,7 @@ final class Lower(
     */
   private def root(r: String): Unit =
     if r.startsWith(Cleanups.releasePrefix) then releaseRoot(r)
+    else if r.startsWith(fixed.typer.Imports.memberPrefix) then memberRoot(r)
     else
       val before = fns.keySet.toSet
       attempt {

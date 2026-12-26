@@ -280,6 +280,31 @@ private[packages] object PackageOwnership:
       case _ => None
     })
 
+  /** `T001` for each call of `release` on a type whose package keeps its satisfaction private: such a value is released
+    * where it ends, and by no name (`spec/compilation_model.md` Rule CM7.1).
+    */
+  def checkPrivateReleases(unit: CompilationUnit, deps: List[InterfaceTier]): List[Diagnostic] =
+    val hidden = deps.flatMap(d => d.exports.satisfies.filterNot(_.visible).map(s => (d.name, s.typeName))).toSet
+    val release = unit.symbols.preludeMember("Resource", "release").map(_.id)
+    def calls(t: fixed.ast.Tree): List[Trees.MethodCall] =
+      List(t).collect { case m: Trees.MethodCall => m } ++ Trees.children(t).flatMap(calls)
+    if hidden.isEmpty then Nil
+    else
+      for
+        m <- unit.items.flatMap(calls)
+        case fixed.typer.Resolution.CapMember(_, member) <- unit.resolutionOf(m)
+        if release.contains(unit.identity(member))
+        case fixed.core.Type.TypeRef(data, _) <- unit.typeOf(m.receiver)
+        name = unit.symbols(data).name
+        pkg <- unit.symbols.ownerPackage(data) if hidden((pkg, name))
+      yield Diagnostic(
+        Severity.Error,
+        DiagCode.T001,
+        m.span,
+        s"not found: member release of $name",
+        Some(s"its `Resource` satisfaction is private in `$pkg`; the value is released where its owner ends")
+      )
+
   def capName(s: Trees.SatisfiesDecl): Option[String] = s.capRef match
     case Trees.CapRef(n, _, _) => Some(n)
     case r: Trees.NamedRef     => Some(r.name)
