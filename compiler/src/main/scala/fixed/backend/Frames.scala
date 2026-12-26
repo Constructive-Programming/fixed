@@ -317,7 +317,9 @@ object Frames:
           case Rhs.Field(o, _)                                         => all(List(o), read)
           case Rhs.Call(Accessors.openGet, o :: _, true)               => all(List(o), read)
           case Rhs.Call(f, as, true) if DiagnosticRuntime.isRuntime(f) => all(as, Use.Shown)
-          case Rhs.Call(f, as, true) if RuntimeCalls.borrows(f)        => all(as, Use.Read)
+          case Rhs.Call(f, as, true)                                   =>
+            val (lent, owned) = RuntimeCalls.args(f, as)
+            all(lent, Use.Read) ++ all(owned, Use.Out)
           case Rhs.Switch(s, cases)     => all(List(s), Use.Read) ++ cases.flatMap(c => branch(c._2))
           case Rhs.If(_, t, f)          => branch(t) ++ branch(f)
           case Rhs.Con(_, fs)           => all(fs, Use.In(x.name))

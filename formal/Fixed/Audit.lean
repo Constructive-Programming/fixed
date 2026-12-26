@@ -348,6 +348,18 @@ import Fixed.Concurrent
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.reset_chunks
 
+/-- info: 'Fixed.Memory.Runtime.Fork.runtime_no' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.runtime_no
+
+/-- info: 'Fixed.Memory.Runtime.Fork.runtime_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.Fork.runtime_ok
+
+/-- info: 'Fixed.Memory.Runtime.runtime_lend' depends on axioms: [propext, Classical.choice] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.runtime_lend
+
 /-- info: 'Fixed.Parallel.same_result' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Fixed.Parallel.same_result

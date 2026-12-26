@@ -33,8 +33,8 @@ def shuffle (as : List α) : G (List α) := do
 abbrev Code := Expr → Expr
 
 def counted (x : Var) : Atom := .var x .counted
-def runtime (f : String) (as : List Atom) (borrows aborts : Bool := false) (mask : Nat := 0) : Rhs :=
-  .runtime f aborts borrows mask as
+def runtime (f : String) (as : List Atom) (lent : Nat := 0) (aborts : Bool := false) (mask : Nat := 0) : Rhs :=
+  .runtime f aborts lent mask as
 
 /-- Where a value may be, if it is not static. -/
 inductive Home where
@@ -372,10 +372,17 @@ partial def body (fuel : Nat) (c : Ctx) : G (Expr × Bool) := do
         let some x ← pick c.lendable | body fuel c
         let y ← fresh
         let (e, p) ← body fuel c
-        return (.bind y .other (runtime "fx_size" [counted x] (borrows := true)) e, p)
+        return (.bind y .other (runtime "fx_size" [counted x] (lent := 1)) e, p)
       | 1 => do
-        let (as, k, c) ← operands c 2
-        let (e, p) ← result fuel c (runtime "fx_concat" as (aborts := c.aborts)) c.aborts
+        -- Each operand is taken over or lent. One that is lent has to be there without those taken over.
+        let lends ← below 4
+        let (as, k, c) ← operands c (([0, 1].filter (!lends.testBit ·)).length)
+        let mut (all, left, lent) := (#[], as, 0)
+        for i in [0, 1] do
+          if !lends.testBit i then all := all.push (left.headD .none); left := left.tail
+          else if let some x ← pick c.lendable then all := all.push (counted x); lent := lent + 2 ^ i
+          else all := all.push .none
+        let (e, p) ← result fuel c (runtime "fx_concat" all.toList (lent := lent) (aborts := c.aborts)) c.aborts
         return (k e, p)
       | _ => do
         let some x ← pick (c.spare.filter c.plain) | body fuel c
@@ -587,6 +594,7 @@ def fault (scope : List (Var × Cls)) (e : Expr) : G Expr := do
     match f with
     | "fx_aborting" => return .bind x c (.runtime "fx_abort_catch" a o m as) b
     | "fx_abort_catch" => return .bind x c (.runtime "fx_aborting" a o m as) b
+    | "fx_concat" => return .bind x c (.runtime f a (← below 4) m as) b
     | _ => return .bind x c (.runtime f a o (← below 4) as) b
   | 5, .bind x c (.cond a t e) b => return .bind x c (.cond a e t) b
   | 5, .bind x c (.switch a cs) b => return .bind x c (.switch a (← shuffle cs)) b
@@ -654,7 +662,7 @@ partial def showExpr (pad : String) : Expr → String
       | .switch _ cs => s!"switch {as}{deep cs}"
       | .move _ => s!"move {as}\n" | .prim a => s!"prim {a}\n"
       | .call f to _ => s!"{showPlace to}{f} {as}\n" | .catch f _ => s!"catch {f} {as}\n"
-      | .runtime f a b m _ => s!"{f} {as}{if m ≠ 0 then s!" mask {m}" else ""}{if a then " aborts" else ""}{if b then " borrows" else ""}\n"
+      | .runtime f a b m _ => s!"{f} {as}{if m ≠ 0 then s!" mask {m}" else ""}{if a then " aborts" else ""}{if b ≠ 0 then s!" lent {b}" else ""}\n"
       | .con f _ => s!"{showPlace f}cell {as}\n"
       | .closure cs _ _ => s!"closure {cs} {as}\n" | .indirect _ => s!"indirect {as}\n"
       | .field _ i => s!"{as}.{i}\n" | .hole _ i => s!"hole {as}.{i}\n"

@@ -206,11 +206,26 @@ def id' := "fd f 1 bx 0 R bx "
 #guard both 3 (s!"fd f 2 bx 1 hx 0 {value 2} L ou f hx bv R _ fn g 0 {holedIn 0} L ou d 1 f 2 bx hx R bx " ++
     "fn main 0 L bx c g 0 X bx R _") =
   some (["f: bv, which may be on a frame, is stored in a cell that may outlive it"], some "the runtime stops: drop")
+-- The code of a closure owns what it is given, whether or not the program lists it as called through a pointer.
+#guard both 2 "fn f 2 bc 0 bv 1 X bc R _ fn main 0 L bv k 0 1 _ L bc l 1 f 0 0 L oy v 2 bc bv R _" =
+  some (["f: code called through a pointer borrows a parameter"], some "ends owning 1 references")
 -- Code the checker does not see, called through a pointer or in the runtime, may store what it is given on the heap.
 #guard both 2 s!"fn f 2 bc 0 bx 0 X bc L by k 0 1 bx R by fn main 0 {value 1} L bc l 1 f 0 0 L by v 2 bc bv R by" =
   some (["main: bv, which may be on a frame, is passed to unknown code"], some "the runtime stops: drop")
 #guard both 1 s!"fn main 0 {value 1} L by r fx_push 0 0 0 1 bv R by" =
   some (["main: bv, which may be on a frame, is passed to fx_push"], some "the runtime stops: drop")
+-- A runtime function borrows some of its arguments and takes over others: what it is lent needs an owner of its own.
+def joined (lent : Nat) (first second rest : String) :=
+  s!"fn f 2 bx 0 by 0 L bz r fx_concat 0 {lent} 0 2 {first} {second} {rest} R bz fn main 0 L bv k 0 1 _ L bw k 0 1 _ L bs c f 2 bv bw R bs"
+#guard both 2 (joined 0 "bx" "by" "") = some ([], none)
+#guard both 2 (joined 3 "bx" "by" "X bx X by") = some ([], none)
+#guard both 2 (joined 1 "bx" "by" "X bx") = some ([], none)
+#guard both 2 (joined 3 "bx" "bx" "X bx X by") = some ([], none)
+#guard both 2 (joined 3 "bx" "by" "X bx") = some (["f: ends still owning [by]"], some "ends owning 1 references")
+#guard both 2 (joined 1 "bx" "by" "X bx X by") = some (["f: by is dropped, but it is not owned"], some "drops a reference nobody owns")
+-- The runtime may free what it took over before it reads on.
+#guard both 2 "fn f 1 bx 0 L oz r fx_eq 0 1 0 2 bx bx R _ fn main 0 L bv k 0 1 _ L oy c f 1 bv R _" =
+  some (["f: bx is lent to fx_eq after its last reference is gone"], some "lends a freed cell")
 -- Nor is a frame cell taken for reuse without a test; with one, it is left alone.
 def reused (take place : String) := s!"fd f 0 {value 2} L bk r {take} 0 0 0 1 bv L bn k 0 0 L bx u bk 1 bn R bx " ++
   s!"fn main 0 L bx {place} f 0 X bx R _"

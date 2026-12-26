@@ -214,7 +214,6 @@ fx_string *fx_dec_show(void) {
 /* Parse `s` into the register (Decimal.parse); fx_parse_ok tells whether it is a number. */
 void fx_dec_parse(fx_string *s) {
     parse_status = bd_read(s->bytes, s->len, &bd);
-    fx_drop(&s->h);
 }
 
 static bool in_int32(int64_t v) { return v >= INT32_MIN && v <= INT32_MAX; }
@@ -260,8 +259,6 @@ static int magnitude_order(const bigdec *x, const bigdec *y) {
 int32_t fx_dec_compare(fx_string *a, fx_string *b) {
     bd_read(a->bytes, a->len, &bd);
     bd_read(b->bytes, b->len, &bd_other);
-    fx_drop(&a->h);
-    fx_drop(&b->h);
     int sx = sign_of(&bd), sy = sign_of(&bd_other);
     if (sx != sy) return order_of(sx, sy);
     return sx * (sx == 0 ? 0 : magnitude_order(&bd, &bd_other));
@@ -270,6 +267,5 @@ int32_t fx_dec_compare(fx_string *a, fx_string *b) {
 /* Whether a canonical text is an integer. */
 bool fx_dec_is_integer(fx_string *t) {
     bd_read(t->bytes, t->len, &bd);
-    fx_drop(&t->h);
     return bd.n == 0 || bd.exp >= 0;
 }

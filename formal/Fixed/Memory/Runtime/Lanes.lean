@@ -648,6 +648,51 @@ theorem Fork.stop_ok : ∀ (n : Nat) {f : Fork} {l : Lane}, f.Ok → f.lanes[i]?
     rw [hr] at r2
     simp [hp, Fork.exec, Fork.step, hi, hl, hs, r2]
 
+/-! ## Functions of the runtime -/
+
+/-- What a function of the runtime, such as the comparison of two strings, does to counts: it makes its
+    result, if that is a new cell, and gives up what it `takes`. What it is lent it only loads from, which is
+    no call. -/
+def runtimeOps (fresh : Bool) (takes : List Addr) : List Op :=
+  (if fresh then [.alloc [.word]] else []) ++ takes.map .drop
+
+/-- **The caller can drop instead.** A function that takes its arguments over does to the heap what one that is lent
+    them does, followed by the caller's drops. -/
+theorem runtime_lend (st : State) (fresh : Bool) (takes : List Addr) :
+    Runtime.exec st (runtimeOps fresh takes) =
+      (Runtime.exec st (runtimeOps fresh [])).bind (Runtime.exec · (takes.map .drop)) := by
+  cases fresh
+  · simp [runtimeOps, Runtime.exec]
+  · simp only [runtimeOps, ite_true, List.map_nil, List.append_nil, List.singleton_append, Runtime.exec]
+    split
+    · simp
+    · rfl
+
+/-- **A lane may call what is only lent its arguments**, whatever they are and whatever the other lanes do. -/
+theorem Fork.runtime_ok (k : f.Ok) (hi : f.lanes[i]? = some l) (fresh : Bool) :
+    ∃ f', f.exec ((runtimeOps fresh []).map fun o => (i, .op o)) = some f' ∧ f'.Ok := by
+  cases fresh
+  · exact ⟨f, by simp [runtimeOps, Fork.exec], k⟩
+  · have hl : laneLegal f.depth f.heap l (.op (.alloc [.word])) = true := by
+      simp [laneLegal, legal, fields, Lane.state, targets, Slot.target]
+    obtain ⟨h1, l1, hs, _, k1⟩ := k.step hi hl
+    exact ⟨_, by simp [runtimeOps, Fork.exec, Fork.step, hi, hl, hs], k1⟩
+
+/-- **It may not call what takes one over** that the lane does not own, such as one that was there before the fork. -/
+theorem Fork.runtime_no (hi : f.lanes[i]? = some l) (hp : p ∉ l.roots) (hn : p ≠ f.heap.next) (fresh : Bool)
+    (ps : List Addr) : f.exec ((runtimeOps fresh (p :: ps)).map fun o => (i, .op o)) = none := by
+  have no : ∀ {g : Fork} {a : Lane}, g.lanes[i]? = some a → p ∉ a.roots → ∀ os,
+      g.exec ((i, .op (.drop p)) :: os) = none := fun hg ha os => by
+    simp [Fork.exec, Fork.step, hg, laneLegal, legal, Lane.state, ha]
+  cases fresh
+  · exact no hi hp _
+  · have lt : i < f.lanes.length := (List.getElem?_eq_some_iff.mp hi).1
+    have hl : laneLegal f.depth f.heap l (.op (.alloc [.word])) = true := by
+      simp [laneLegal, legal, fields, Lane.state, targets, Slot.target]
+    simp only [runtimeOps, ite_true, List.map_cons, List.singleton_append, Fork.exec, Fork.step, hi]
+    simp only [laneStep, Runtime.step, Lane.state, Option.bind_eq_bind, Option.bind_some, Option.map_some]
+    exact no (List.getElem?_set_self lt) (show p ∉ f.heap.next :: l.roots by simp [hp, hn]) _
+
 /-! ## Examples -/
 
 namespace Examples
@@ -675,6 +720,14 @@ example : lanesOutcome two [(0, .op (.alloc [])), (1, .put 1 2)] = none := by de
 
 /-- Why a lane borrows. `Node(t, t)`: the node, cell 1, is held once, and `t`, cell 0, twice. -/
 def shared : List Op := [.alloc [.word], .dup 0, .alloc [.ref 0, .ref 0]]
+
+/- Two lanes compare a string they share, cell 1 of the parent: right if they are lent it, not if they take it over. -/
+def strings : Fork :=
+  let h := alloc (alloc .empty (.counted 1) [.hole, .hole]) (.counted 1) [.word]
+  ⟨h, [0, 1], 0, 0, h, [⟨[], [], [[]], [0]⟩, ⟨[], [], [[]], [1]⟩]⟩
+example : (strings.exec (([0, 1] : List Nat).flatMap fun i => (runtimeOps true []).map fun o => (i, .op o))).isSome := by
+  decide
+example : (strings.exec ((runtimeOps false [1]).map fun o => (0, .op o))).isNone := by decide
 
 /- One lane for each field, each consuming its field: both would own `t`. -/
 example : (exec .empty (shared ++ [.dropMoved 1 3])).map State.roots = some [0, 0] := by decide

@@ -409,7 +409,7 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
       return some (settle (lend s cell v))
     | _ => throw "a fill of no hole"
   | .panic => return none
-  | .runtime f aborts borrows mask as => do
+  | .runtime f aborts lent mask as => do
     if isPanic f || f == "fx_unreachable" then return none
     match f, as with
     | "fx_hole", _ => return some { s with own := x :: s.own, markers := x :: s.markers }
@@ -441,13 +441,11 @@ partial def rhs (s : State) (x : Var) (c : Cls) (last : Bool) : Rhs → M (Optio
       else
         if c = .counted then enter s s!"{f} makes a value"
         for a in as do filled names s.aborted a s!"is passed to {f}"
-        let s ←
-          if borrows then do
-            for a in as do if let .var y .counted := a then need names s y s!"is lent to {f}"
-            pure s
-          else do
-            for a in as do lasts names s a s!"is passed to {f}"
-            takeAll names s as s!"is passed to {f}"
+        let (lends, takes) := lentOf lent as
+        for a in takes do lasts names s a s!"is passed to {f}"
+        -- What is lent has to live though the rest is gone: the runtime may free that before it reads on.
+        let s ← takeAll names s takes s!"is passed to {f}"
+        for a in lends do if let .var y .counted := a then need names s y s!"is lent to {f}"
         let s := give s x c
         return some (if aborts then pend s x else s)
   | .cond c' t e => do
@@ -603,13 +601,15 @@ end
 /-- The problems of `p`, each with its function. -/
 def program (p : Program) : List String := Id.run do
   let codes := p.fns.flatMap fun f => codesE f.body
+  -- The program's list has the entries of tables too, which the code does not name.
+  let entries := p.indirect ++ codes.map (·.1)
   let captured := (codes.filter (!·.2)).map (·.1)
   let closed := ((codes.filter (·.2)).map (·.1)).filter (!captured.contains ·)
   let aborts := p.fns.any fun f => recordsE f.body
   let called := Std.HashSet.ofList (p.fns.flatMap fun f => callsE f.body)
   let mut sigs : Std.HashMap String Sig := {}
   for f in p.fns do
-    let entry := p.indirect.contains f.name
+    let entry := entries.contains f.name
     let facts := f.params.zipIdx.map fun (_, i) =>
       { static with free := if entry then i = 0 && closed.contains f.name else called.contains f.name }
     sigs := sigs.insert f.name { params := f.params, facts, ret := { static with free := !entry }, dest := f.dest, area := f.dest && !entry && called.contains f.name }
@@ -618,7 +618,7 @@ def program (p : Program) : List String := Id.run do
     errors := []
     let mut again := false
     for f in p.fns do
-      let (r, ds) := (function ⟨sigs, aborts, f⟩ f.names (p.indirect.contains f.name)).run #[]
+      let (r, ds) := (function ⟨sigs, aborts, f⟩ f.names (entries.contains f.name)).run #[]
       if let .error e := r then errors := s!"{f.name}: {e}" :: errors
       for d in ds do
         again := true

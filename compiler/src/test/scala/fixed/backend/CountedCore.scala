@@ -105,7 +105,7 @@ object CountedCore:
           s"${if to == "0" then "c" else s"d $to"} ${word(f)} ${atoms(as)}"
         case Rhs.Catch(f, as)      => s"t ${word(f)} ${atoms(as)}"
         case Rhs.Call(f, as, true) =>
-          s"r ${word(f)} ${bit(Aborts.records(f))} ${bit(RuntimeCalls.borrows(f))} ${mask(as)} ${atoms(as)}"
+          s"r ${word(f)} ${bit(Aborts.records(f))} ${lent(f, as)} ${mask(as)} ${atoms(as)}"
         case Rhs.If(c, t, e)                     => s"i ${atom(c)}\n${expr(t, place)}\n${expr(e, place)}"
         case Rhs.Con(_, as) if x.ctype.immediate => s"p 0 ${atoms(as)}"
         case Rhs.Con(_, as)                      => s"k ${place(x.name)} ${atoms(as)}"
@@ -119,6 +119,9 @@ object CountedCore:
         case Rhs.Hole(c, slot)          => s"h ${atom(c)} $slot"
         case Rhs.Fill(h, a)             => s"f ${atom(h)} ${atom(a)}"
         case _: Rhs.Panic               => "P"
+
+    /** The mask of the arguments that runtime function `f` only borrows. */
+    private def lent(f: String, as: List[Atom]): Int = as.indices.filter(RuntimeCalls.lent(f)).map(1 << _).sum
 
     /** The mask of moved fields a call that ends a cell taken apart names, else 0. */
     private def mask(as: List[Atom]): BigInt =

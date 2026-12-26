@@ -187,16 +187,15 @@ final class Demands(
   private def owned(rhs: Rhs): List[String] =
     def vars(as: List[Atom]) = as.flatMap(Core.countedVar).map(_.name)
     rhs match
-      case Rhs.Con(_, fs)                                  => vars(fs)
-      case Rhs.Fill(_, v)                                  => vars(List(v))
-      case Rhs.Closure(_, cs, _)                           => vars(cs)
-      case Rhs.CallClosure(c, as, _)                       => vars(c :: as)
-      case Rhs.CallTable(_, _, as, _)                      => vars(as)
-      case Rhs.Call(Accessors.openGet, _, true)            => Nil
-      case Rhs.Call(f, _, true) if RuntimeCalls.borrows(f) => Nil
-      case Rhs.Call(f, as, _)                              => keptBy(f, as)
-      case Rhs.Catch(f, as)                                => keptBy(f, as)
-      case _                                               => Nil
+      case Rhs.Con(_, fs)             => vars(fs)
+      case Rhs.Fill(_, v)             => vars(List(v))
+      case Rhs.Closure(_, cs, _)      => vars(cs)
+      case Rhs.CallClosure(c, as, _)  => vars(c :: as)
+      case Rhs.CallTable(_, _, as, _) => vars(as)
+      case Rhs.Call(f, as, true)      => vars(RuntimeCalls.args(f, as)._2)
+      case Rhs.Call(f, as, _)         => keptBy(f, as)
+      case Rhs.Catch(f, as)           => keptBy(f, as)
+      case _                          => Nil
 
   /** The counted arguments of a call of `f` whose parameters keep them, or a part of them ([[keeps]]). */
   private def keptBy(f: String, as: List[Atom]): List[String] =
@@ -262,20 +261,21 @@ final class Demands(
           case _            => xNeed.shared
         val part = Need(Demand.Read, n.parts.updated((key, slot), n.root join n.part((key, slot))))
         join(uses(Core.atoms(rhs), Need.read), Map(o.name -> part))
-      case Rhs.Call(f, as, false)                           => call(f, as, ctx)
-      case Rhs.Catch(f, as)                                 => call(f, as, ctx)
-      case Rhs.Call(f, as, true) if RuntimeCalls.borrows(f) => uses(as, Need.read)
-      case Rhs.Call(_, as, true)                            => uses(as, Need.own)
-      case Rhs.Con(_, fs)                                   => uses(fs, Need.own)
-      case Rhs.Reuse(c, _, fs, _)                           => uses(c :: fs, Need.own)
-      case Rhs.Closure(_, cs, _)                            => uses(cs, Need.own)
-      case Rhs.CallClosure(c, as, _)                        => uses(c :: as, Need.own)
-      case Rhs.CallTable(t, _, as, _)                       => join(uses(List(t), Need.read), uses(as, Need.own))
-      case Rhs.Field(_, _)                                  => Map.empty
-      case Rhs.Hole(c, _)                                   => uses(List(c), Need.read)
-      case Rhs.Fill(h, v)                                   => join(uses(List(h), Need.read), uses(List(v), Need.own))
-      case Rhs.If(c, t, f)      => join(uses(List(c), Need.read), join(walk(t, ctx, fn), walk(f, ctx, fn)))
-      case Rhs.Switch(s, cases) =>
+      case Rhs.Call(f, as, true) =>
+        RuntimeCalls.args(f, as) match
+          case (lent, owned) => join(uses(lent, Need.read), uses(owned, Need.own))
+      case Rhs.Call(f, as, false)     => call(f, as, ctx)
+      case Rhs.Catch(f, as)           => call(f, as, ctx)
+      case Rhs.Con(_, fs)             => uses(fs, Need.own)
+      case Rhs.Reuse(c, _, fs, _)     => uses(c :: fs, Need.own)
+      case Rhs.Closure(_, cs, _)      => uses(cs, Need.own)
+      case Rhs.CallClosure(c, as, _)  => uses(c :: as, Need.own)
+      case Rhs.CallTable(t, _, as, _) => join(uses(List(t), Need.read), uses(as, Need.own))
+      case Rhs.Field(_, _)            => Map.empty
+      case Rhs.Hole(c, _)             => uses(List(c), Need.read)
+      case Rhs.Fill(h, v)             => join(uses(List(h), Need.read), uses(List(v), Need.own))
+      case Rhs.If(c, t, f)            => join(uses(List(c), Need.read), join(walk(t, ctx, fn), walk(f, ctx, fn)))
+      case Rhs.Switch(s, cases)       =>
         val tagged = (tag: Int) => Core.countedVar(s).fold(ctx)(v => ctx.copy(tags = ctx.tags.updated(v.name, tag)))
         cases.foldLeft(uses(List(s), Need.read))((acc, c) => join(acc, walk(c._2, tagged(c._1), fn)))
       case _: Rhs.Panic => Map.empty

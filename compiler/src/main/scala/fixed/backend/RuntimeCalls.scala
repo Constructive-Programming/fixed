@@ -1,19 +1,17 @@
 package fixed.backend
 
-/** What each function of the C runtime (`runtime/fixed_rt.c`, `fixed_rt_decimal.h`) does that the `fip` contract
-  * counts (Rule MM18.1; the coordinator's queue, item 68): whether it builds a fresh heap value (`fresh`: a string, a
-  * table), and whether it releases the counted values it is given (`consumes`: the string operations drop their
-  * operands). A function this table does not list is taken to do both, as
-  * far as its call can: fresh where it returns a counted value, consuming where it is given one, so that a runtime
-  * function added later is refused under `fip` until it is classified (`FipSuite` walks the runtime's exports).
+/** The signature of each function of the C runtime (`runtime/fixed_rt.c`, `fixed_rt_decimal.h`): which of its arguments
+  * it takes over (`owns`), and whether it builds a fresh heap value (`fresh`: a string, a table). It borrows every other
+  * argument (`spec/memory_management.md` Rule PR8.2.b), as a compiled function borrows what it only reads: it neither
+  * keeps nor releases it, and the caller releases it after its last use. One it owns has a reason: the result may be that
+  * argument, or a part of it, or its memory is reused. A function this table does not list owns all it is given and
+  * builds what it returns, so that a runtime function added later is refused under `fip` until it has a signature
+  * (`FipSuite` walks the runtime's exports).
   */
 object RuntimeCalls:
 
-  /** Runtime functions that borrow their counted arguments: they neither keep nor release them. */
-  def borrows(f: String): Boolean = DiagnosticRuntime.isRuntime(f) || Arrays.borrows(f)
-
-  /** `what` the call builds, if `fresh`, and `by`, the operation as a program writes it. */
-  final case class Call(fresh: Boolean, consumes: Boolean, what: String, by: String):
+  /** `what` the call builds, if `fresh`; the arguments it `owns`; and `by`, the operation as a program writes it. */
+  final case class Call(fresh: Boolean, owns: Set[Int], what: String, by: String):
     /** The value it builds, as a message names it. */
     def built: String = if by.isEmpty then s"a $what" else s"a $what with $by"
 
@@ -36,10 +34,9 @@ object RuntimeCalls:
       "fx_bytes_head"
     ) ++ Accessors.runtime
 
-  private def builds(what: String, by: String = "") = Call(fresh = true, consumes = false, what, by)
-  private def takes(by: String) = Call(fresh = false, consumes = true, "", by)
-  private def both(by: String) = Call(fresh = true, consumes = true, "string", by)
-  private val neither = Call(fresh = false, consumes = false, "", "")
+  private def builds(what: String, by: String = "", owns: Set[Int] = Set.empty) = Call(fresh = true, owns, what, by)
+  private def reads(by: String = "") = Call(fresh = false, Set.empty, "", by)
+  private def takes(argument: Int, by: String = "") = Call(fresh = false, Set(argument), "", by)
 
   /** The runtime's functions, by what their calls do. A cell's own allocation, reuse and count operations, and the
     * frame's, are the code generator's and [[Rc]]'s, which the two halves of the check read where they are made.
@@ -51,53 +48,49 @@ object RuntimeCalls:
         "fx_read_line" -> builds("string", "`readLine`"),
         "fx_read_bytes" -> builds("byte buffer", "`readBytes`"),
         "fx_read_all" -> builds("byte buffer", "`readAll`"),
-        "fx_str_from_utf8" -> Call(fresh = false, consumes = true, "", "`fromUtf8`"),
+        "fx_str_from_utf8" -> takes(1, "`fromUtf8`"),
         "fx_bytes_empty" -> builds("byte buffer", "`Bytes.empty`"),
-        "fx_bytes_cons" -> Call(fresh = true, consumes = true, "byte buffer", "`Bytes.cons`"),
-        "fx_bytes_tail" -> Call(fresh = true, consumes = true, "byte buffer", "`Bytes.tail`"),
-        "fx_bytes_len" -> takes("`Bytes.length`"),
-        "fx_bytes_is_empty" -> takes("`Bytes.head`"),
-        "fx_bytes_head" -> takes("`Bytes.head`"),
+        "fx_bytes_cons" -> builds("byte buffer", "`Bytes.cons`"),
+        "fx_bytes_tail" -> builds("byte buffer", "`Bytes.tail`"),
+        "fx_bytes_len" -> reads("`Bytes.length`"),
+        "fx_bytes_is_empty" -> reads("`Bytes.head`"),
+        "fx_bytes_head" -> reads("`Bytes.head`"),
         "fx_table" -> builds("capability table"),
         "fx_alloc" -> builds("cell"),
         "fx_alloc_at" -> builds("cell"),
         "fx_dest_alloc" -> builds("cell"),
-        "fx_str_concat" -> both("`concat`"),
-        "fx_str_trim" -> both("`trim`"),
-        "fx_str_trim_ascii" -> both("`trimAscii`"),
-        "fx_str_eq" -> takes("`==` on strings"),
-        "fx_str_cmp" -> takes("the order of strings"),
-        "fx_print_line" -> takes("`printLine`"),
-        "fx_write_byte" -> neither,
-        "fx_parse_int" -> takes("`parse`"),
-        "fx_parse_f64" -> takes("`parse`"),
-        "fx_parse_f32" -> takes("`parse`"),
-        "fx_dec_parse" -> takes("`parse`"),
-        "fx_dec_compare" -> takes("the order of decimals"),
-        "fx_dec_is_integer" -> takes("a decimal's test for an integer"),
+        "fx_str_concat" -> builds("string", "`concat`"),
+        "fx_str_trim" -> builds("string", "`trim`", Set(0)),
+        "fx_str_trim_ascii" -> builds("string", "`trimAscii`", Set(0)),
+        "fx_str_eq" -> reads("`==` on strings"),
+        "fx_str_cmp" -> reads("the order of strings"),
+        "fx_print_line" -> reads("`printLine`"),
+        "fx_write_byte" -> reads(),
+        "fx_parse_int" -> reads("`parse`"),
+        "fx_parse_f64" -> reads("`parse`"),
+        "fx_parse_f32" -> reads("`parse`"),
+        "fx_dec_parse" -> reads("`parse`"),
+        "fx_dec_compare" -> reads("the order of decimals"),
+        "fx_dec_is_integer" -> reads("a decimal's test for an integer"),
         "fx_suppressed_entry" -> builds("suppressed failure", "`Fail.suppressed()`"),
-        "fx_suppressed_effect" -> takes("`effect` of a suppressed failure"),
-        "fx_suppressed_is" -> takes("`payload` of a suppressed failure"),
-        "fx_suppressed_payload" -> takes("`payload` of a suppressed failure"),
+        "fx_suppressed_effect" -> reads("`effect` of a suppressed failure"),
+        "fx_suppressed_is" -> reads("`payload` of a suppressed failure"),
+        "fx_suppressed_payload" -> reads("`payload` of a suppressed failure"),
         "fx_array_new" -> builds("array", "`tabulate`"),
-        "fx_array_own" -> Call(fresh = true, consumes = true, "array", "`set`"),
-        "fx_array_len" -> neither,
-        "fx_array_u16le" -> neither,
-        "fx_array_f32le" -> neither,
-        "fx_array_get_u16le" -> neither,
-        "fx_array_get_f32le" -> neither
+        "fx_array_own" -> builds("array", "`set`", Set(0)),
+        "fx_array_len" -> reads(),
+        "fx_array_u16le" -> reads(),
+        "fx_array_f32le" -> reads(),
+        "fx_array_get_u16le" -> reads(),
+        "fx_array_get_f32le" -> reads()
       ) ++
       Arrays.suffixes.flatMap(s =>
         List(
-          s"fx_array_get_$s" -> neither,
-          s"fx_array_put_$s" -> neither
+          s"fx_array_get_$s" -> reads(),
+          s"fx_array_put_$s" -> reads()
         )
       ) ++
       List(
-        "fx_hole",
-        "fx_fill",
-        "fx_lanes",
-        "fx_fork",
         "fx_drop_moved",
         "fx_reuse",
         "fx_reuse_excl",
@@ -105,12 +98,18 @@ object RuntimeCalls:
         "fx_reuse_excl_moved",
         "fx_reuse_open",
         "fx_reuse_excl_open",
-        "fx_dup",
         "fx_drop",
         "fx_clone",
+        "fx_panic_message"
+      ).map(_ -> takes(0)) ++
+      List("fx_fill", "fx_abort", "fx_abort_owned", Accessors.immPut).map(_ -> takes(1)) ++
+      List(
+        "fx_hole",
+        "fx_lanes",
+        "fx_fork",
+        "fx_dup",
         "fx_panic_arith",
         "fx_panic_decode",
-        "fx_panic_message",
         "fx_unreachable",
         "fx_frame_alloc",
         "fx_frame_alloc_bare",
@@ -119,10 +118,7 @@ object RuntimeCalls:
         "fx_w_size",
         "fx_max",
         "fx_w_fit",
-        "fx_imm_put",
         Accessors.openGet,
-        "fx_abort",
-        "fx_abort_owned",
         "fx_aborting",
         "fx_abort_arith",
         "fx_abort_decode",
@@ -170,11 +166,22 @@ object RuntimeCalls:
         "fx_dec_negative",
         "fx_dec_count",
         "fx_dec_digit"
-      ).map(_ -> neither)
+      ).map(_ -> reads())
 
   /** What a call of runtime function `f` with `args`, whose result is `result`, does. */
   def apply(f: String, args: List[Atom], result: CType): Call =
-    table.getOrElse(f, Call(result.counted, args.exists(Core.countedVar(_).isDefined), "value", s"`$f`"))
+    table.getOrElse(f, Call(result.counted, args.indices.toSet, "value", s"`$f`"))
+
+  /** Whether runtime function `f` only borrows its argument `i`. */
+  def lent(f: String)(i: Int): Boolean = table.get(f).exists(!_.owns(i))
+
+  /** The arguments `as` of a call of runtime function `f`: those it borrows, and those it takes over. */
+  def args(f: String, as: List[Atom]): (List[Atom], List[Atom]) = split(as, lent(f))
+
+  /** The arguments `as` of a call: those it borrows, as `lent` says, and those it takes over. */
+  def split(as: List[Atom], lent: Int => Boolean): (List[Atom], List[Atom]) =
+    val (borrowed, owned) = as.zipWithIndex.partition((_, i) => lent(i))
+    (borrowed.map(_._1), owned.map(_._1))
 
 /** Per function, the variables that always hold a string literal, a static value (Rule PR3.2.a), whose release by
   * the runtime ([[RuntimeCalls]]) counts nothing: one bound to a literal, to such a variable, to a branch whose every

@@ -31,8 +31,9 @@ inductive Rhs where
   | call (f : String) (to : Place) (as : List Atom)
   /-- A call whose abort the code after it handles (`Rhs.Catch`). -/
   | catch (f : String) (as : List Atom)
-  /-- A call of the runtime: whether it may record an abort, and whether it borrows its arguments. -/
-  | runtime (f : String) (aborts borrows : Bool) (mask : Nat) (as : List Atom)
+  /-- A call of the runtime: whether it may record an abort; the arguments it only borrows, argument `i` as
+      bit `i` of `lent`; and the fields it moves out of its first argument. -/
+  | runtime (f : String) (aborts : Bool) (lent mask : Nat) (as : List Atom)
   | cond (c : Atom) (t e : Expr)
   /-- A new cell; without fields it is static, whatever its place. -/
   | con (place : Place) (as : List Atom)
@@ -55,6 +56,11 @@ end
 
 instance : Inhabited Expr := ⟨.ret .none⟩
 instance : Inhabited Rhs := ⟨.panic⟩
+
+/-- The arguments of a runtime call that it borrows, and those it takes over. -/
+def lentOf (lent : Nat) (as : List α) : List α × List α :=
+  let (yes, no) := as.zipIdx.partition fun (_, i) => lent.testBit i
+  (yes.map (·.1), no.map (·.1))
 
 structure Param where
   var : Var

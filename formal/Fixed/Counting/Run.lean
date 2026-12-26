@@ -305,7 +305,7 @@ partial def rhs (fns : List Fn) (act : Activation) (env : Env) (cls : Cls) : Rhs
     match ← look env c with
     | .flag b => expr fns act env (if b then t else e)
     | _ => if ← choose then expr fns act env t else expr fns act env e
-  | .runtime f aborts borrows mask as => do
+  | .runtime f aborts lent mask as => do
     let vs ← as.mapM (look env)
     match f with
     | "fx_hole" => return .marker
@@ -326,15 +326,21 @@ partial def rhs (fns : List Fn) (act : Activation) (env : Env) (cls : Cls) : Rhs
       -- Any other: a counted result is a new cell, of what the call takes over.
       if cls = .counted then idle "makes a value"
       passes vs
-      if borrows then for v in vs do if let .ref p n := v then let _ ← cell p n "lends"
-      let taken := if borrows then [] else vs
+      let (lends, taken) := lentOf lent vs
+      let read := fun () => lends.forM fun v => do if let .ref p n := v then let _ ← cell p n "lends"
+      read ()
       if aborts then if ← choose then
         taken.forM dropValue
+        read ()
         modify ({ · with pending := true })
         return .word
-      if cls = .counted then alloc (.counted 1) (.word :: (← taken.mapM stored)) else
-        taken.forM dropValue
-        return .word
+      if cls = .counted then
+        let v ← alloc (.counted 1) (.word :: (← taken.mapM stored))
+        read ()
+        return v
+      taken.forM dropValue
+      read ()
+      return .word
 end
 
 /-- `main` run with the bits given: what stopped it, and its last state. -/

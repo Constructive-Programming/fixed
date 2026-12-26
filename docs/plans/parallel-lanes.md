@@ -114,11 +114,17 @@ What building it showed:
   function that owns it, the lane would take it apart, and be refused for that.
 - **Lanes that do not lead back need other threads at once.** A recursion wakes them at a later fork, once the call at the
   root has run for 10 µs. A `par` in a loop has no later fork before its first lane ends, so it gained nothing at first.
-- **What the borrow rule refuses.** Of 18 pairs of lanes as a program might have them, 9 are refused. Four keep a shared
-  value in their result: a record with a shared name, an insertion into a shared tree, a longer list on a shared tail, a filter
-  that keeps shared strings. Five only read strings: `concat`, `==` and `<` consume their operands, so a lane cannot
-  even compare a shared string with a literal. Numbers, trees and lists of numbers all pass, as do strings a lane makes.
-  Operations that borrow their operands would allow those five, and need no change to the model of lanes.
+- **What the borrow rule refuses.** Of 18 pairs of lanes as a program might have them, 9 were refused at first. Five only
+  read strings: the functions of the runtime took their arguments over, so a lane could not even compare a shared string
+  with a literal. Four keep a shared value in their result: a record with a shared name, an insertion into a shared tree,
+  a longer list on a shared tail, a filter that keeps shared strings. Those four are still refused (Rule MM17.3).
+- **The five had one cause, not five.** Who frees an argument has to follow from what the callee does with it, for every
+  callee. The runtime was an exception: a table said for each of its functions "borrows all" or "drops all". Now each has a
+  signature, one answer per argument (`spec/memory_management.md` Rule PR8.2.b), and reference counting, demands, frames
+  and lanes ask the same question of a runtime call as of any other. One of the five needed the same for the function that
+  `map` calls with each element. Closures and capability tables are what is left (below). On one thread `strings` of
+  `bench/runtime` does 2.0 million count operations where it did 8.0, runs 4 % fewer instructions, and takes the same time;
+  no other program of `bench/runtime` changes its counts.
 
 ## What independent calls showed
 
@@ -141,6 +147,21 @@ What building it showed:
 - **A pool of chunks did not pay.** A join frees the chunks its area had kept. Handing them to the next lane instead saves
   their page faults, but peak memory of a loop of builds went from 43 MB to 438 MB and most times got worse.
 - **Limit.** Calls of 1 to 2 ms that build and drop a tree in a loop gain up to 4 threads and nothing on 16.
+
+## Next: closures and table entries with a signature
+
+The second half of "who frees an argument follows from what the callee does with it". A call through a closure or a
+capability table shows no callee, so today it takes every argument over. The caller cannot know the function, but it knows
+the type of the closure, or the member of the capability. Either could say which arguments are borrowed.
+
+- **What it would give.** Lanes that call an unknown function on a shared value: today that is refused twice, for the count
+  and because the function is not known. Generic code that compares elements through `Eq` or `Ord` counts each element up and
+  down for nothing.
+- **What it may cost.** Borrowing everywhere loses reuse in place: `xs.map(f)` with an `f` that rebuilds its argument needs
+  to own it. A member such as `eq` never gains from owning; `combine` of a `Monoid` does.
+- **To measure first**: how many count operations of `bench/runtime` and `bench/imaging` come from arguments of such calls,
+  and how many cells are reused in functions called through them. A likely split is that the member of a capability decides
+  (from the demands of all its implementations in the program, or from its declaration), and a closure keeps owning.
 
 ## To explore
 

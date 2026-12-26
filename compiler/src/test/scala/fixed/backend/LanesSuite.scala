@@ -133,15 +133,19 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
       _ => Nil
     )
 
+  /** A function whose result keeps the string it is given, and one that reads such a result. */
+  private val keeping = "fn keep(a: String) -> List of String = List.Cons(a, List.Nil)\n\n" +
+    "fn size(a: List of String, b: u64) -> u64 = a.fold(b, (n, _) -> n.wrappingAdd(1))\n\n"
+
   test("Rule Q5.13.e.1: a lane that keeps or gives away what is made outside it is E113, once, with the reason"):
     assertEquals(asked("(par total(xs).wrappingAdd(total(upto(3)))).show()"), Nil)
     assertEquals(asked("(par total(tail(xs)).wrappingAdd(total(xs))).show()").map(_._3), List("total(tail(xs))"))
     List(
       "total(par pick(tail(xs), total(xs))).show()" -> "tail(xs)",
-      "par s.concat(\"a\").concat(name(1))" -> "s.concat(\"a\")",
+      "(par size(keep(s), total(xs))).show()" -> "keep(s)",
       "(par (total(xs) == total(List.Cons(1, xs)))).show()" -> "total(List.Cons(1, xs))"
     ).foreach { (body, lane) =>
-      val found = asked(body, "fn pick(a: List of u64, b: u64) -> List of u64 = a\n\n")
+      val found = asked(body, "fn pick(a: List of u64, b: u64) -> List of u64 = a\n\n" + keeping)
       assertEquals(found.map(d => (d._1, d._3)), List((DiagCode.E113, lane)), found)
       assert(found.head._2.contains("changes the count of"), found)
     }
@@ -149,7 +153,8 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
   test("Rule Q5.13.e.1: a generic function's lanes are judged as it is called, and not at all if it is not"):
     val two = "fn two(a: A, f: A -> u64) -> u64 = par f(a).wrappingAdd(f(a))\n\n"
     assertEquals(asked("two(xs, (x) -> total(x)).show()", two), Nil)
-    assertEquals(asked("two(s, (x) -> if x == \"a\": 1 else: 2).show()", two).map(_._1).distinct, List(DiagCode.E113))
+    assertEquals(asked("two(s, (x) -> if x == \"a\": 1 else: 2).show()", two), Nil)
+    assertEquals(asked("two(s, (x) -> size(keep(x), 1)).show()", keeping + two).map(_._1).distinct, List(DiagCode.E113))
     assertEquals(asked("s", "fn two(a: String) -> (String, String) = par (a.concat(\"b\"), a.concat(\"c\"))\n\n"), Nil)
 
   test("Rule Q5.13.e.1: only a `par` whose lanes do not lead back to it wakes other threads at once"):

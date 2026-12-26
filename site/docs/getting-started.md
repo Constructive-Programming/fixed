@@ -113,7 +113,7 @@ let report = par Report.Report(count(xs), sum(ys), build(n))
 It takes two to eight arguments, not counting names, literals and lambdas. The result is that
 of the call without `par`. Where the arguments cannot be computed in parallel, the program does
 not compile, and the error says why: an argument may read what exists already, but not print, and not keep
-such a value in its result. For now it cannot compare or join a string that it did not make, either.
+such a value in its result.
 Calls shorter than about 100 µs mostly run on one thread.
 
 ## Look at the memory story

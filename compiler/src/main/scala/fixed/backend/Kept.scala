@@ -4,7 +4,8 @@ package fixed.backend
   * walks a value and builds its result in the value's cells where it holds them alone (`map`) gets a copy
   * `F#kept[<parameters>]` that borrows it, for the calls whose caller holds the argument beyond the call. Such a walk
   * could reuse nothing: the copy counts and tests none of the cells it walks, and builds new ones. A call on the
-  * argument's last use calls `F`, which reuses.
+  * argument's last use calls `F`, which reuses. A function that only reads what a copy gives it, such as the one `map`
+  * calls with each element, has a copy for those calls, which counts nothing either.
   *
   * Borrowing is sound for any parameter, as [[Rc]] duplicates what a function takes out of one; [[walks]] says for which
   * it pays. No function a `fip fn` reaches calls a copy, and none that calls a `fip fn` has one: what it moves out of a
@@ -45,12 +46,16 @@ object Kept:
     val plain = fns.map(f => f.name -> uses(f, erased)).toMap
     val judged = Core.reach(byName.keySet.filter(fip), byName)
     val eligible = fns.filterNot(f => judged(f.name) || Regions.direct(f.body).exists(fip))
-    val pays = walks(eligible.map(f => plain(f.name))).groupBy(_._1).values.flatMap(_.toList.sorted.take(most)).toSet
+    val read = eligible.flatMap(f => Consume.read(demands, f).map(f.name -> _)).toSet
+    val walked = walks(eligible.map(f => plain(f.name)))
 
-    /** A parameter its function only reads has a copy only for the calls of a copy. For the others [[Consume]] borrows
-      * it, for every caller: one on a last use then frees the value in a second walk.
+    /** The parameters that a copy's calls borrow: those that pay, then those their function only reads. */
+    val pays = (walked ++ read).groupBy(_._1).values.flatMap(_.toList.sortBy(p => (!walked(p), p._2)).take(most)).toSet
+
+    /** The calls of the functions themselves leave a parameter that is only read to [[Consume]]: borrowed for every
+      * caller, a last use would free the value in a second walk.
       */
-    val rebuilt = pays -- eligible.flatMap(f => Consume.read(demands, f).map(f.name -> _))
+    val rebuilt = pays -- read
 
     /** The code of `v`, its calls that keep an argument going to copies, and the copies it calls. A copy's call of its
       * function in tail position stays in the copy: it is a jump (Rule PR7.3.a).

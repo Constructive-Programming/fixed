@@ -443,7 +443,7 @@ private[backend] trait Satisfied extends Generated:
               report(s"`compare` on ${symbols.render(t)}")
               order("Equal")(k)
 
-  /** `k` given the order of strings `a` and `b` (`fx_str_cmp`, which consumes both): negative, zero
+  /** `k` given the order of strings `a` and `b` (`fx_str_cmp`): negative, zero
     * or positive as `a` is before, equal to or after `b`, bytewise, a prefix before the longer string.
     */
   protected def stringOrder(a: Atom, b: Atom)(k: Atom.Var => Expr): Expr =

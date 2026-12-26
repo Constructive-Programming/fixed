@@ -237,7 +237,7 @@ object FipCheck:
       e match
         case Expr.Dup(v, b) if v.ctype == CType.Boxed =>
           error(v, s"duplicates ${name(v)}: it is used more than once") :: ops(b, tags, read)
-        case Expr.Drop(v, b) if v.ctype == CType.Boxed && !Rc.token(v) =>
+        case Expr.Drop(v, b) if v.ctype == CType.Boxed && !Rc.token(v) && !literal(v) =>
           val unused = read.get(v).flatMap((x, slot) => field(x, tags, slot).map(error(x, _)))
           val closure = receives(a, g, v)
           val what =
@@ -251,12 +251,12 @@ object FipCheck:
           val known = a.fields(x.name, tags.get(x.name)).left.map(why => fault(s"$why for the cell `${x.name}`"))
           val dropped = known.merge.filter((slot, _) => (moved & 1 << slot) == 0)
           dropped.flatMap((slot, _) => field(x, tags, slot)).map(error(x, _)) ++ ops(b, tags, read)
-        case Expr.Let(x, Rhs.Call(f, as, true), b) if !ends(f) && RuntimeCalls(f, as, x.ctype).consumes =>
-          val by = RuntimeCalls(f, as, x.ctype).by
-          as.flatMap(Core.countedVar).filterNot(literal).map(v =>
-            error(v, s"gives ${handed(v)} to $by, which drops it")
-          ) ++
-            ops(b, tags, read)
+        case Expr.Let(x, Rhs.Call(f, as, true), b) if !ends(f) && RuntimeCalls(f, as, x.ctype).by.nonEmpty =>
+          val call = RuntimeCalls(f, as, x.ctype)
+          val counted = as.zipWithIndex.flatMap((a, i) => Core.countedVar(a).filterNot(literal).map(_ -> call.owns(i)))
+          val (after, rest) = dropped(b, counted.collect { case (v, false) => v }.toSet)
+          counted.collect { case (v, true) => error(v, s"gives ${handed(v)} to ${call.by}, which drops it") } ++
+            after.map(v => error(v, s"drops ${handed(v)} after ${call.by}, its last use")) ++ ops(rest, tags, read)
         case Expr.Let(flag, Rhs.Call(Aborts.test, Nil, true), Expr.Let(_, Rhs.If(c, _, rest), b)) if c == flag =>
           ops(rest, tags, read) ++ ops(b, tags, read)
         case Expr.Let(_, Rhs.Switch(s: Atom.Var, cases), b) =>
@@ -266,6 +266,14 @@ object FipCheck:
           ops(b, tags, if Core.operands(b).contains(f) then read else read.updated(f, (x, slot)))
         case Expr.Let(_, rhs, b) => Core.branches(rhs).filterNot(Aborts.stops).flatMap(ops(_, tags, read)) ++
             ops(b, tags, read)
+
+    /** The drops of `vs` that `e` starts with, and `e` without them. */
+    private def dropped(e: Expr, vs: Set[Atom.Var]): (List[Atom.Var], Expr) =
+      e match
+        case Expr.Drop(v, b) =>
+          val (found, rest) = dropped(b, vs)
+          if vs(v) then (v :: found, rest) else (found, Expr.Drop(v, rest))
+        case _ => (Nil, e)
 
     /** Where `g`'s body is, else `fip`'s, for a value the compiler made. */
     private def body: Option[Span] = (a.fns.find(_.name == code).map(f => Steps.origin(f.instance)).toList :+ fip).map(

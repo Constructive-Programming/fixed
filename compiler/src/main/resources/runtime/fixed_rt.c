@@ -6,8 +6,8 @@
  * frame allocations) are inlined where the program calls them; the slow paths stay out of line
  * (free_cell, block_new, frame_next, fx_die).
  * Provides allocation, reference counting, strings, the console, scalar formatting and the
- * counters behind the baseline. Calling convention: every function consumes the boxed values
- * passed to it.
+ * counters behind the baseline. Calling convention: a function borrows the boxed values passed to
+ * it, but for those `RuntimeCalls.scala` says it owns ("strings" below).
  *
  * Heap object layout (spec/memory_management.md Rule PR3.1): a 16-byte header, then the payload,
  * one 64-bit slot per field in declaration order. The header is the count, a 16-bit tag, the
@@ -1168,27 +1168,20 @@ void *fx_suppressed_entry(int64_t i) {
     return h;
 }
 
-/* The entry's effect id; consumes the entry. */
-int64_t fx_suppressed_effect(fx_header *e) {
-    int64_t id = ((int64_t *)(e + 1))[1];
-    fx_drop(e);
-    return id;
-}
+/* The entry's effect id. */
+int64_t fx_suppressed_effect(fx_header *e) { return ((int64_t *)(e + 1))[1]; }
 
 /* Whether the entry is a failure of the instance `effect` (a tagged id, `e.payload()`): as a tagged catch decides
    (`effect_matches`), so an entry whose instance is not known ends the program (status 104) rather than answer
-   `Nothing` for a failure that may be of that instance. Consumes the entry. */
+   `Nothing` for a failure that may be of that instance. */
 bool fx_suppressed_is(fx_header *e, int64_t effect) {
-    bool is = effect_matches(((int64_t *)(e + 1))[1], effect);
-    fx_drop(e);
-    return is;
+    return effect_matches(((int64_t *)(e + 1))[1], effect);
 }
 
-/* The entry's payload, shared (a reference is counted once more before the entry is released); consumes the entry. */
+/* The entry's payload, shared: a reference is counted once more. */
 void *fx_suppressed_payload(fx_header *e) {
     int64_t p = ((int64_t *)(e + 1))[0];
     if (e->refs & 1u) fx_dup((fx_header *)(intptr_t)p);
-    fx_drop(e);
     return (void *)(intptr_t)p;
 }
 
@@ -1244,7 +1237,11 @@ void fx_obligation_orphan(void) {
     fx_die("a suppressed failure's payload needs a release that its receiving clause cannot run", 105);
 }
 
-/* ---- strings ---- */
+/* ---- strings ----
+
+   A function of the runtime borrows what it is given: it neither keeps nor frees it, and the caller frees it after its
+   last use. One that takes an argument over has a reason: the result may be that argument (`fx_str_trim`,
+   `fx_str_from_utf8`), or its memory is reused (`fx_array_own`). `RuntimeCalls.scala` lists which. */
 
 static fx_string *str_new(int64_t len) {
     fx_string *s = fx_alloc(0, 0, sizeof(int64_t) + (size_t)len + 1);
@@ -1263,16 +1260,11 @@ fx_string *fx_str_concat(fx_string *a, fx_string *b) {
     fx_string *s = str_new(a->len + b->len);
     memcpy(s->bytes, a->bytes, (size_t)a->len);
     memcpy(s->bytes + a->len, b->bytes, (size_t)b->len);
-    fx_drop(&a->h);
-    fx_drop(&b->h);
     return s;
 }
 
 bool fx_str_eq(fx_string *a, fx_string *b) {
-    bool eq = a->len == b->len && memcmp(a->bytes, b->bytes, (size_t)a->len) == 0;
-    fx_drop(&a->h);
-    fx_drop(&b->h);
-    return eq;
+    return a->len == b->len && memcmp(a->bytes, b->bytes, (size_t)a->len) == 0;
 }
 
 /* The order of two strings: negative, zero or positive as `a` is before, equal to or after `b`,
@@ -1280,10 +1272,7 @@ bool fx_str_eq(fx_string *a, fx_string *b) {
 int32_t fx_str_cmp(fx_string *a, fx_string *b) {
     int64_t n = a->len < b->len ? a->len : b->len;
     int c = n > 0 ? memcmp(a->bytes, b->bytes, (size_t)n) : 0;
-    int32_t order = c != 0 ? (c < 0 ? -1 : 1) : (a->len < b->len ? -1 : a->len > b->len ? 1 : 0);
-    fx_drop(&a->h);
-    fx_drop(&b->h);
-    return order;
+    return c != 0 ? (c < 0 ? -1 : 1) : (a->len < b->len ? -1 : a->len > b->len ? 1 : 0);
 }
 
 /* ---- console (Rule E5.4 runtime effects) ---- */
@@ -1291,7 +1280,6 @@ int32_t fx_str_cmp(fx_string *a, fx_string *b) {
 void fx_print_line(fx_string *s) {
     fwrite(s->bytes, 1, (size_t)s->len, stdout);
     fputc('\n', stdout);
-    fx_drop(&s->h);
 }
 
 /* `Console.writeByte`. */
@@ -1392,32 +1380,14 @@ fx_string *fx_read_line(int64_t decode_effect) {
 
 /* ---- Bytes sequencing (Rule S3.7.a: flat buffer backing `Bytes satisfies Sequencing of u8`) ---- */
 
-uint64_t fx_bytes_len(fx_string *b) {
-    uint64_t n = (uint64_t)b->len;
-    fx_drop(&b->h);
-    return n;
-}
+uint64_t fx_bytes_len(fx_string *b) { return (uint64_t)b->len; }
 
-bool fx_bytes_is_empty(fx_string *b) {
-    bool e = b->len == 0;
-    fx_drop(&b->h);
-    return e;
-}
+bool fx_bytes_is_empty(fx_string *b) { return b->len == 0; }
 
-uint8_t fx_bytes_head(fx_string *b) {
-    uint8_t c = b->len > 0 ? (uint8_t)b->bytes[0] : 0;
-    fx_drop(&b->h);
-    return c;
-}
+uint8_t fx_bytes_head(fx_string *b) { return b->len > 0 ? (uint8_t)b->bytes[0] : 0; }
 
 fx_string *fx_bytes_tail(fx_string *b) {
-    if (b->len <= 1) {
-        fx_drop(&b->h);
-        return str_new(0);
-    }
-    fx_string *t = str_of(b->bytes + 1, b->len - 1);
-    fx_drop(&b->h);
-    return t;
+    return b->len > 1 ? str_of(b->bytes + 1, b->len - 1) : str_new(0);
 }
 
 fx_string *fx_bytes_empty(void) { return str_new(0); }
@@ -1426,7 +1396,6 @@ fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
     fx_string *s = str_new(t->len + 1);
     s->bytes[0] = (char)h;
     if (t->len > 0) memcpy(s->bytes + 1, t->bytes, (size_t)t->len);
-    fx_drop(&t->h);
     return s;
 }
 
@@ -1435,7 +1404,7 @@ fx_string *fx_bytes_cons(uint8_t h, fx_string *t) {
    A cell with no counted child: `len` elements, packed at their width (1, 2, 4 or 8 bytes, from the
    element type, or from its witness where the code does not know it) and little-endian from offset 24, followed by a zero byte. It is laid out as `fx_string` is, so an
    `Array of u8` is a byte string: `Bytes` (spec/stdlib.md Rule S3.7.a), `fx_bytes_*`, `fx_str_eq`, `fx_str_cmp` and
-   `fx_str_from_utf8` take it as it is. Reads borrow the array (`RuntimeCalls.borrows`); a write takes it
+   `fx_str_from_utf8` take it as it is. Reads borrow the array; a write takes it
    from `fx_array_own`, which gives it back where its count is 1 and else copies it once, then puts the element. The
    count test is counted as a reuse's is. Neither a get nor a put tests its index: the code that calls it does. */
 
@@ -1596,7 +1565,6 @@ int64_t fx_parse_int(fx_string *s, int32_t bits, int32_t sign) {
     uint64_t limit = sign ? (top >> 1) + neg : top;
     uint64_t v = 0;
     parse_status = decimal(s->bytes + neg, s->len - neg, limit, &v);
-    fx_drop(&s->h);
     if (parse_status != PARSE_OK) return 0;
     return neg ? (int64_t)(0 - v) : (int64_t)v;
 }
@@ -1629,7 +1597,6 @@ double fx_parse_f64(fx_string *s) {
     bool valid = float_text(s);
     double v = valid ? strtod(s->bytes, NULL) : 0;
     parse_status = !valid ? PARSE_INVALID : isinf(v) ? PARSE_OUT_OF_RANGE : PARSE_OK;
-    fx_drop(&s->h);
     return parse_status == PARSE_OK ? v : 0;
 }
 
@@ -1637,7 +1604,6 @@ float fx_parse_f32(fx_string *s) {
     bool valid = float_text(s);
     float v = valid ? strtof(s->bytes, NULL) : 0;
     parse_status = !valid ? PARSE_INVALID : isinf(v) ? PARSE_OUT_OF_RANGE : PARSE_OK;
-    fx_drop(&s->h);
     return parse_status == PARSE_OK ? v : 0;
 }
 

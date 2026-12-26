@@ -474,8 +474,8 @@ class FipSuite extends munit.FunSuite:
       built(Native.listData + show, "if g(3): \"y\" else: \"n\"")._1.map(_._2),
       List(
         "fip contract of `g` violated: heap allocation (Rule MM18.1(1)): `g` builds a string with `show`",
-        "fip contract of `g` violated: reference-count operation (Rule MM18.1(2)): `g` gives a string with `show` " +
-          "to `==` on strings, which drops it"
+        "fip contract of `g` violated: reference-count operation (Rule MM18.1(2)): `g` drops a string with `show` " +
+          "after `==` on strings, its last use"
       )
     )
     val pass = "fip fn idS(s: String) -> String = s\n\n"

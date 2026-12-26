@@ -737,22 +737,15 @@ extern "C" void *fx_suppressed_entry(i64 i) {
     return h;
 }
 
-extern "C" i64 fx_suppressed_effect(fx_header *e) {
-    i64 id = ((i64 *)(e + 1))[1];
-    fx_drop(e);
-    return id;
-}
+extern "C" i64 fx_suppressed_effect(fx_header *e) { return ((i64 *)(e + 1))[1]; }
 
 extern "C" bool fx_suppressed_is(fx_header *e, i64 effect) {
-    bool is = effect_matches(((i64 *)(e + 1))[1], effect);
-    fx_drop(e);
-    return is;
+    return effect_matches(((i64 *)(e + 1))[1], effect);
 }
 
 extern "C" void *fx_suppressed_payload(fx_header *e) {
     i64 p = ((i64 *)(e + 1))[0];
     if (e->refs & 1u) fx_dup((fx_header *)(usize)p);
-    fx_drop(e);
     return (void *)(usize)p;
 }
 
@@ -814,26 +807,18 @@ extern "C" fx_string *fx_str_concat(fx_string *a, fx_string *b) {
     fx_string *s = str_new(a->len + b->len);
     fx_copy(s->bytes, a->bytes, a->len);
     fx_copy(s->bytes + a->len, b->bytes, b->len);
-    fx_drop(&a->h);
-    fx_drop(&b->h);
     return s;
 }
 
 extern "C" bool fx_str_eq(fx_string *a, fx_string *b) {
-    bool eq = a->len == b->len && bytes_eq(a->bytes, b->bytes, a->len);
-    fx_drop(&a->h);
-    fx_drop(&b->h);
-    return eq;
+    return a->len == b->len && bytes_eq(a->bytes, b->bytes, a->len);
 }
 
 extern "C" i32 fx_str_cmp(fx_string *a, fx_string *b) {
     i64 n = a->len < b->len ? a->len : b->len;
     int c = 0;
     for (i64 i = 0; i < n && !c; i++) c = (u8)a->bytes[i] - (u8)b->bytes[i];
-    i32 order = c != 0 ? (c < 0 ? -1 : 1) : (a->len < b->len ? -1 : a->len > b->len ? 1 : 0);
-    fx_drop(&a->h);
-    fx_drop(&b->h);
-    return order;
+    return c != 0 ? (c < 0 ? -1 : 1) : (a->len < b->len ? -1 : a->len > b->len ? 1 : 0);
 }
 
 /* ---- console ---- */
@@ -843,7 +828,6 @@ extern "C" void fx_print_line(fx_string *s) {
     fx_copy(fx_out + fx_out_len, s->bytes, s->len);
     fx_out_len += s->len;
     fx_out[fx_out_len++] = '\n';
-    fx_drop(&s->h);
 }
 
 extern "C" void fx_write_byte(u8 b) {
@@ -920,32 +904,14 @@ extern "C" fx_string *fx_read_line(i64 decode_effect) {
     return fx_str_from_utf8(decode_effect, fx_read_bytes());
 }
 
-extern "C" u64 fx_bytes_len(fx_string *b) {
-    u64 n = (u64)b->len;
-    fx_drop(&b->h);
-    return n;
-}
+extern "C" u64 fx_bytes_len(fx_string *b) { return (u64)b->len; }
 
-extern "C" bool fx_bytes_is_empty(fx_string *b) {
-    bool e = b->len == 0;
-    fx_drop(&b->h);
-    return e;
-}
+extern "C" bool fx_bytes_is_empty(fx_string *b) { return b->len == 0; }
 
-extern "C" u8 fx_bytes_head(fx_string *b) {
-    u8 c = b->len > 0 ? (u8)b->bytes[0] : 0;
-    fx_drop(&b->h);
-    return c;
-}
+extern "C" u8 fx_bytes_head(fx_string *b) { return b->len > 0 ? (u8)b->bytes[0] : 0; }
 
 extern "C" fx_string *fx_bytes_tail(fx_string *b) {
-    if (b->len <= 1) {
-        fx_drop(&b->h);
-        return str_new(0);
-    }
-    fx_string *t = str_of(b->bytes + 1, b->len - 1);
-    fx_drop(&b->h);
-    return t;
+    return b->len > 1 ? str_of(b->bytes + 1, b->len - 1) : str_new(0);
 }
 
 extern "C" fx_string *fx_bytes_empty(void) { return str_new(0); }
@@ -1032,7 +998,6 @@ extern "C" fx_string *fx_bytes_cons(u8 h, fx_string *t) {
     fx_string *s = str_new(t->len + 1);
     s->bytes[0] = (char)h;
     if (t->len > 0) fx_copy(s->bytes + 1, t->bytes, t->len);
-    fx_drop(&t->h);
     return s;
 }
 
@@ -1083,7 +1048,6 @@ extern "C" i64 fx_parse_int(fx_string *s, i32 bits, i32 sign) {
     u64 limit = sign ? (top >> 1) + neg : top;
     u64 v = 0;
     parse_status = decimal_value(text{s->bytes + neg, s->bytes + s->len}, limit, &v);
-    fx_drop(&s->h);
     if (parse_status != PARSE_OK) return 0;
     return neg ? (i64)(0 - v) : (i64)v;
 }
@@ -1412,7 +1376,6 @@ static u64 parse_float(fx_string *s, float_format f) {
         bits = float_bits(&a, f, &over) | ((u64)(s->bytes[0] == '-') << (f.mant + f.exp));
     }
     parse_status = !valid ? PARSE_INVALID : over ? PARSE_OUT_OF_RANGE : PARSE_OK;
-    fx_drop(&s->h);
     return parse_status == PARSE_OK ? bits : 0;
 }
 

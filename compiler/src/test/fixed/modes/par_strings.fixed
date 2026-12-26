@@ -1,0 +1,35 @@
+// Lanes that read strings made outside them (`spec/memory_management.md` Rule PR8.2.b): `concat`, `==`, `<`, `length` and
+// a list's `map` borrow what they are given, so no lane changes a count that another lane shares.
+use std.io.Console
+
+data Person(name: String, age: u64)
+
+fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn name(n: u64) -> String = "n".concat(n.show())
+
+fn add(a: u64, b: u64) -> u64 = a.wrappingAdd(b)
+
+fn total(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingAdd(x))
+
+fn glued(xs: List of String) -> String = xs.fold("", (a, b) -> a.concat(b))
+
+fn count(xs: List of String, s: String) -> u64 = xs.fold(0, (n, x) -> if x == s: n.wrappingAdd(1) else: n)
+
+fn before(xs: List of String, s: String) -> u64 = xs.fold(0, (n, x) -> if x < s: n.wrappingAdd(1) else: n)
+
+fn score(x: String) -> u64 = if x == "n1": 1 else: 2
+
+fn same(a: Person, b: Person) -> u64 = if a.name == b.name && a.age == b.age: 1 else: 0
+
+fn main() -> () with Console =
+    let xs = times(300).map((i) -> name(i % 3))
+    let s = name(1)
+    let p = Person.Person(name(1), 7)
+    Console.printLine((par (glued(xs) == glued(xs))).show())
+    Console.printLine((par add(count(xs, s), before(xs, s))).show())
+    Console.printLine(par s.concat("a").concat(s.concat("b")))
+    Console.printLine((par add(total(xs.map((x) -> if x == "n1": 1 else: 2)), total(xs.map((x) -> score(x))))).show())
+    Console.printLine((par add(same(p, p), same(p, Person.Person(s, 8)))).show())
+    Console.printLine(glued(xs.fold(List.Nil, (acc, x) -> if count(acc, x) == 0: List.Cons(x, acc) else: acc)))
+    Console.printLine(s.concat(p.name))

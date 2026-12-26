@@ -227,9 +227,9 @@ private[backend] object Lanes:
         case Rhs.Call(g, _, true) if !inLane(g) =>
           val by = RuntimeCalls.table.get(g).map(_.by).filter(_.nonEmpty)
           Some(s"calls ${by.getOrElse(s"the runtime's `$g`")}, which is not for lanes")
-        case Rhs.Call(g, _, true) if RuntimeCalls.borrows(g) => None
-        case _: Rhs.CallClosure | _: Rhs.CallTable           => Some("calls a function that is not known here")
-        case other                                           => in.held(Core.atoms(other)*))
+        case Rhs.Call(g, as, true)                 => in.held(RuntimeCalls.args(g, as)._2*)
+        case _: Rhs.CallClosure | _: Rhs.CallTable => Some("calls a function that is not known here")
+        case other                                 => in.held(Core.atoms(other)*))
 
     private def call(g: String, as: List[Atom], in: Scope): Option[String] =
       val shared = as.indices.filter(i => in.outside(as(i)).isDefined).toSet

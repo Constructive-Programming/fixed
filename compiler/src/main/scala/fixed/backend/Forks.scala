@@ -93,7 +93,7 @@ private[backend] object Forks:
           p.a.spans(Steps.origin(Regions.origin(s.loop))),
           s"a lane of `par` cannot run in parallel: $why",
           Some(
-            "a lane may read what is made outside it, but not keep it, or give it away as `concat` and `==` do with a string"
+            "a lane may read what is made outside it, but not keep it"
           )
         )
       )

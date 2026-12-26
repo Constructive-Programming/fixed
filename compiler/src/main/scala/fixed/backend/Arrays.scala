@@ -8,7 +8,7 @@ import fixed.util.Span
 
 /** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `Array of A` for an integer, float or
   * `bool` `A`, an `fx_array` cell of the runtime whose elements are packed at their width. Reads borrow the cell
-  * ([[RuntimeCalls.borrows]]); `set` consumes it and writes in place when its count is 1, with no test, since the typer
+  * ([[RuntimeCalls]]); `set` consumes it and writes in place when its count is 1, with no test, since the typer
   * proved its index (Rule S4.16.c); an `at` not proved in range is the prelude's body, lowered at the call ([[Satisfied.bodyInPlace]]); `tabulate` is a generated loop. `u16Le` and `f32Le`
   * (Rule S4.16.d) read the storage at a byte offset. The cell is the string cell, so an `Array of u8` is `Bytes`.
   */
@@ -189,11 +189,6 @@ private[backend] object Arrays:
     * `Sequencing`, `Eq`, `Ord` and `Clone` on an `Array of u8` are a byte string's (`Satisfied.isBytesType`).
     */
   val positional: Set[String] = Set("Indexed", "Sized", "DenseIndexed", "RandomAccess", "Updating", "LittleEndian")
-
-  /** The array's runtime functions that borrow the array: they neither keep nor release it. */
-  def borrows(f: String): Boolean =
-    f == "fx_array_len" || f.startsWith("fx_array_get_") || f.startsWith("fx_array_put_") ||
-      f == "fx_array_u16le" || f == "fx_array_f32le"
 
   /** The array's runtime functions that may record an `OutOfBounds` abort. */
   def aborts(f: String): Boolean =

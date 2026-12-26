@@ -324,40 +324,36 @@ object Rc:
     private def counted(as: List[Atom]) = as.flatMap(tracked)
 
     /** The counted arguments of a call of `f`, split into consumed and borrowed. */
-    private def args(f: String, as: List[Atom]): (List[Var], List[Var]) =
-      val (lentArgs, owned) = as.zipWithIndex.partition((_, i) => borrowed(f)(i))
-      (counted(owned.map(_._1)), counted(lentArgs.map(_._1)))
+    private def args(f: String, as: List[Atom], runtime: Boolean): (List[Var], List[Var]) =
+      val (kept, owned) = RuntimeCalls.split(as, if runtime then RuntimeCalls.lent(f) else borrowed(f))
+      (counted(owned), counted(kept))
 
     /** Counted variables `rhs` consumes, with multiplicity. A branch consumes what its branches use. */
     private def consumed(rhs: Rhs): List[Var] =
       rhs match
-        case Rhs.Move(a)                           => counted(List(a))
-        case Rhs.Prim(_, as)                       => counted(as)
-        case Rhs.Call(f, as, false)                => args(f, as)._1
-        case Rhs.Call(Accessors.openGet, as, true) => counted(as.drop(1))
-        case Rhs.Call(f, as, true)                 => if RuntimeCalls.borrows(f) then Nil else counted(as)
-        case Rhs.Con(_, fs)                        => counted(fs)
-        case Rhs.Closure(_, cs, _)                 => counted(cs)
-        case Rhs.CallClosure(c, as, _)             => counted(c :: as)
-        case Rhs.CallTable(_, _, as, _)            => counted(as)
-        case Rhs.Catch(f, as)                      => args(f, as)._1
-        case Rhs.Reuse(_, _, fs, _)                => counted(fs)
-        case Rhs.Field(_, _) | Rhs.Hole(_, _)      => Nil
-        case Rhs.Fill(_, v)                        => counted(List(v))
-        case Rhs.If(c, t, f)                       => (counted(List(c)).toSet ++ free(t) ++ free(f)).toList
-        case Rhs.Switch(s, cases) => (counted(List(s)).toSet ++ cases.flatMap((_, c) => free(c))).toList
-        case _: Rhs.Panic         => Nil
+        case Rhs.Move(a)                      => counted(List(a))
+        case Rhs.Prim(_, as)                  => counted(as)
+        case Rhs.Call(f, as, runtime)         => args(f, as, runtime)._1
+        case Rhs.Con(_, fs)                   => counted(fs)
+        case Rhs.Closure(_, cs, _)            => counted(cs)
+        case Rhs.CallClosure(c, as, _)        => counted(c :: as)
+        case Rhs.CallTable(_, _, as, _)       => counted(as)
+        case Rhs.Catch(f, as)                 => args(f, as, runtime = false)._1
+        case Rhs.Reuse(_, _, fs, _)           => counted(fs)
+        case Rhs.Field(_, _) | Rhs.Hole(_, _) => Nil
+        case Rhs.Fill(_, v)                   => counted(List(v))
+        case Rhs.If(c, t, f)                  => (counted(List(c)).toSet ++ free(t) ++ free(f)).toList
+        case Rhs.Switch(s, cases)             => (counted(List(s)).toSet ++ cases.flatMap((_, c) => free(c))).toList
+        case _: Rhs.Panic                     => Nil
 
     /** Counted variables `rhs` only borrows. */
     private def reads(rhs: Rhs): Set[Var] =
       rhs match
-        case Rhs.Field(o, _)                                  => tracked(o).toSet
-        case Rhs.Call(Accessors.openGet, o :: _, true)        => tracked(o).toSet
-        case Rhs.Call(f, as, true) if RuntimeCalls.borrows(f) => counted(as).toSet
-        case Rhs.Hole(c, _)                                   => tracked(c).toSet
-        case Rhs.Call(f, as, false)                           => args(f, as)._2.toSet
-        case Rhs.Catch(f, as)                                 => args(f, as)._2.toSet
-        case _                                                => Set.empty
+        case Rhs.Field(o, _)          => tracked(o).toSet
+        case Rhs.Hole(c, _)           => tracked(c).toSet
+        case Rhs.Call(f, as, runtime) => args(f, as, runtime)._2.toSet
+        case Rhs.Catch(f, as)         => args(f, as, runtime = false)._2.toSet
+        case _                        => Set.empty
 
     private def free(e: Expr): Set[Var] =
       e match

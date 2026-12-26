@@ -179,7 +179,9 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   depend on what the others write, so the counts need not be atomic. `Fork.join_good`: the parent goes
   on as after a legal program, and what it lent is unchanged. `Fork.stop_ok`: a lane can drop what it
   owns at any point, as one that aborts does. An example shows why lanes borrow: with `Node(t, t)`, lanes
-  that each consumed a field would both own `t`.
+  that each consumed a field would both own `t`. `runtime_lend`: a function of the runtime that takes an argument over
+  does what one that borrows it does, followed by the caller's drop, so the compiler may choose. `Fork.runtime_ok`,
+  `Fork.runtime_no`: a lane may call the second kind on anything, and the first only on what it owns.
 - `abort_drop_ok` (`Holes.lean`): a builder that aborts part-way frees what it built,
   its unfilled holes skipped. `unmarked_drop_ok`: where the marker is left out, every
   drop but the builder's own is still safe, because nothing else reaches the cell.
@@ -275,7 +277,7 @@ no space in it: `CountedCore.scala` writes `_` for each.
 | `d` | place, function, atoms | a call of an `fd` function that gives it an area: 1, the caller's own frame, or 2, the caller's destination, null where the caller's own is |
 | `t` | function, atoms | a call under a handler (`Rhs.Catch`); it gives null |
 | `v` | atoms | a call through a closure, the first atom, or a table, which is not written; it gives null |
-| `r` | function, may abort, borrows, mask, atoms | a call of the runtime; bit *i* of the mask: field *i* of the first atom, read before, is moved out. `Check.lean` knows `fx_hole`, `fx_open_get`, `fx_drop_moved`, `fx_reuse…`, `fx_abort…` and `fx_panic…` by name |
+| `r` | function, may abort, lent, mask, atoms | a call of the runtime; bit *i* of `lent`: it only borrows argument *i*, and takes the others over; bit *i* of the mask: field *i* of the first atom, read before, is moved out. `Check.lean` knows `fx_hole`, `fx_open_get`, `fx_drop_moved`, `fx_reuse…`, `fx_abort…` and `fx_panic…` by name |
 | `k` | place, atoms | a cell and its fields; an immediate is no cell, but a `p` |
 | `l` | list of functions, place, atoms | a closure, its code and that for its last use if there is one, and what it captures |
 | `u` | token, atoms | a cell in the memory of a reuse token, on the heap |
