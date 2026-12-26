@@ -1,0 +1,51 @@
+// Rule PR5.6.a: a closure is a cell of its captures, and a call of one a branch on which closure it is.
+use std.io.Console
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+// A machine whose next state is a closure in a cell, made each round: each call of one is a jump.
+data Next:
+    Stop
+    Step(f: u64 -> u64 with Diverge + Overflow)
+
+fn go(n: u64, acc: u64) -> u64 with Diverge + Overflow =
+    if n == 0:
+        run(Next.Stop, n, acc)
+    else if n % 3 == 0:
+        run(Next.Step((m) -> go(m, (acc + n) % 1000003)), n - 1, acc)
+    else:
+        run(Next.Step((m) -> go(m, (acc * 3 + 1) % 1000003)), n - 1, acc + 1)
+
+fn run(s: Next, n: u64, acc: u64) -> u64 with Diverge + Overflow = match s:
+    Next.Stop => acc
+    Next.Step(f) => if n % 1000 == 999: f(n - 1) else: f(n)
+
+// A closure that holds a closure, called more than once, and one that gives back what it holds.
+fn twice(f: u64 -> u64 with Overflow) -> (u64 -> u64 with Overflow) = (x) -> f(f(x))
+fn nested(n: u64) -> (u64 -> u64 with Overflow) with Diverge + Overflow =
+    if n == 0: (x) -> x + 1 else: twice(nested(n - 1))
+fn keeps(xs: List of u64) -> (() -> List of u64) = () -> xs
+
+// Generic code that calls a closure it finds in a cell: the argument and the result are slots there, and known in the
+// closures.
+data Held of (A, B):
+    Held(f: A -> B, a: A)
+fn call(h: Held of (A, B)) -> B = match h:
+    Held.Held(f, a) => f(a)
+fn pick(b: bool, x: A, y: A) -> (() -> A) = if b: () -> x else: () -> y
+
+// Nested functions: one called by its name only, one also given away; neither changes what `keeps` returns.
+fn inner(n: u64) -> u64 with Diverge + Overflow =
+    fn up(x: u64) -> u64 with Diverge + Overflow = if x >= n: x else: up(x + 1)
+    fn down(x: u64) -> u64 with Overflow = if x == 0: n else: down(x - 1)
+    up(0) * 100 + upto(3).map(down).fold(0, (a, b) -> a + b)
+
+fn main() -> () with Console + Diverge + Overflow =
+    Console.printLine(go(400000, 1).show())
+    Console.printLine(nested(5)(10).show())
+    let k = keeps(upto(4))
+    Console.printLine((k().length() * 10 + k().fold(0, (a, x) -> a + x)).show())
+    Console.printLine(call(Held.Held((n: u64) -> n.show().concat("!"), 7)))
+    Console.printLine(call(Held.Held((s: String) -> if s == "four": 5 else: 0, "four")).show())
+    Console.printLine(pick(k().length() > 3, "yes", "no")().concat(pick(false, 1, 2)().show()))
+    Console.printLine(inner(4).show())

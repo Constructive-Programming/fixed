@@ -218,11 +218,21 @@ ADR 0010).
    checker, the interpreter and the random programs of `CountingRuns.lean`. No other rule was needed. `Examples.lean` has a
    call of a closure it borrows, with no count operation where the code is known, and of one it owns, with nothing left to do
    after the call.
-2. Core: the condition, and one dispatch function for each function type, made after lowering and before demands, so that
-   every later pass sees ordinary code. A type with one closure needs no test.
-3. The fallback only where a closure may come from elsewhere (below).
-4. Lanes: the dispatch function is judged as any function is.
+2. **Done.** The compiler (`backend/Dispatch.scala`, `spec/memory_management.md` Rule PR5.6.a), simpler than planned: a
+   closure is a constructor of its captures and its call a call of a function that switches on the tag, so Core needed no
+   condition, no code is called through a pointer in a program, and there is no fallback. The condition of the Lean model is
+   not used by the compiler; step 5 may need it, as a table has no tag. The checker accepts the counted code of the whole
+   corpus as it is.
+3. The application link writes the dispatch functions (Rule CM8.8.a). Until then a package, and an application linked from
+   packages, keep the code pointers.
+4. **Done.** Lanes: the dispatch function is judged as any function is (`modes/closure_lanes`).
 5. The same for a capability table, which is static data: a test of which table it is.
+6. Closures by where they can flow, not by their kinds alone (below, *Lanes*).
+
+**Found while building.** A dispatch function is shared by all calls of one kind. One caller that keeps its closure made it
+borrow the closure for all, and a machine whose states are closures then had something to free after each jump: a stack
+overflow after some 100,000 steps. The rule that a loop borrows only what each jump passes on borrowed covered a function that
+calls itself; it now covers functions that call each other (Rule PR8.2). The same could happen without closures.
 
 **The limits, and what clears each.**
 
@@ -235,7 +245,9 @@ ADR 0010).
 - *Lanes.* Without a fallback, a call of a closure is a call of known functions. Tried by hand with `par` over a list of
   functions: with closures `E113` (it changes a count), with `data` accepted, also where a capture is a string that is only
   read. A closure that keeps a shared capture is refused, as such a function is today (Rule MM17.3). One such closure would
-  refuse every site that calls its type, wherever it is in the program. So a site should take the closures that can reach it
+  refuse every site that calls its type, wherever it is in the program. This is so now: `modes/closure_data` and
+  `modes/closure_lanes` were one program at first, and its `par` was refused for a closure of another part that may
+  diverge. So a site should take the closures that can reach it
   where that is known, and otherwise test before the fork which code the closure holds, as generic code tests a witness's
   `kind`; that needs the closure at the fork, so not one still inside a list.
 - *Size.* None found up to 128 closures of one type. The arms are in one function for each type, so the code grows with the

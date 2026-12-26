@@ -245,9 +245,11 @@ class FrameSuite extends munit.FunSuite:
   List(Mode.Default, Mode.NoSpecialise).foreach { mode =>
     test(s"values that leave their scope are not placed on its frame ($mode)"):
       val escapes = placed("frame_escapes", mode)
-      List("viaResult", "viaField", "viaClosure", "viaAbort", "collect", "pick").foreach(f =>
-        assert(!places(escapes, f), f)
-      )
+      List("viaResult", "viaField", "viaAbort", "collect", "pick").foreach(f => assert(!places(escapes, f), f))
+
+      /** A closure is a cell of its captures: `viaClosure` builds it, and what it holds, in its caller's area. */
+      val held = escapes.areas(version(escapes, "viaClosure"))
+      assert(held.nonEmpty && held.values.forall(_ == Frames.Area.Dest), held)
 
       /** Its result is a cell in `main`'s area or the payload of an abort, on the heap: counted. */
       val caught = Core.lets(escapes.fns.find(_.name == "main").get.body).collect {
@@ -263,8 +265,10 @@ class FrameSuite extends munit.FunSuite:
       /** Its result only: the box that `inner` builds where `m` has none. */
       assertEquals(more.areas(version(more, "viaSatisfies")).values.toList, List(Frames.Area.Dest))
       val adv = placed("frame_adv", mode)
-      assert(adv.clones.isEmpty, adv.areas)
-      List("viaCall", "useClos", "usePair").foreach(f => assert(!places(adv, f), f))
+      assert(!places(adv, "viaCall"), adv.areas)
+
+      /** A closure kept in a cell that is only read: both on the frame. */
+      assert(adv.scoped(version(adv, "usePair")), adv.areas)
 
     test(s"temporaries that stay in their scope are placed on its frame ($mode)"):
       assert(places(placed("frame_escapes", mode), "main"))

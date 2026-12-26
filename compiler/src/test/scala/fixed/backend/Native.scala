@@ -27,6 +27,9 @@ object Native:
       u
     }
 
+  /** `u` as a package: its closures hold code pointers, a program's are data (Rule PR5.6.a, [[Dispatch]]). */
+  def packaged(u: CompilationUnit): CompilationUnit = u.copy(packageName = Some("p"))
+
   /** The header of a test program on lists: `Console` and the list type `L`. */
   val listData = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n"
 

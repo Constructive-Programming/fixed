@@ -18,10 +18,11 @@ class MemorySuite extends munit.FunSuite:
       code: String,
       body: String,
       effects: String = "Console + Overflow",
-      fusion: Boolean = true
+      fusion: Boolean = true,
+      as: CompilationUnit => CompilationUnit = identity
   ): Analysed =
     val u = unit(code + s"fn main() -> () with $effects =\n    Console.printLine(($body).show())\n")
-    Backend.analyse(u, fusion = fusion, scalar = false).fold(ds => fail(s"lowering failed: $ds"), identity)
+    Backend.analyse(as(u), fusion = fusion, scalar = false).fold(ds => fail(s"lowering failed: $ds"), identity)
 
   /** The classes of `fn`'s allocations, in order. */
   private def classes(a: Analysed, fn: String): List[String] =
@@ -47,7 +48,13 @@ class MemorySuite extends munit.FunSuite:
 
   test("a value passed to a closure the compiler cannot see is Heap, with the reason"):
     val code = header + "fn apply(f: P -> u64, x: u64) -> u64 = f(P.P(x, x))\n\n"
-    val a = analysed(code, s"apply(${chosen("(p) -> p.a", "(p) -> p.b")}, 1)", "Console")
+    val call = s"apply(${chosen("(p) -> p.a", "(p) -> p.b")}, 1)"
+    assertEquals(
+      classes(analysed(code, call, "Console"), "apply"),
+      List("Frame(apply)"),
+      "a program sees both closures"
+    )
+    val a = analysed(code, call, "Console", as = Native.packaged)
     val alloc = a.memory.allocations("apply").head
     assertEquals(alloc.cls, LifetimeClass.Heap)
     assert(alloc.reasons.exists(_.contains("closure")), alloc.reasons)
@@ -55,7 +62,7 @@ class MemorySuite extends munit.FunSuite:
 
   test("a list literal kept beyond the call is one cohesive group: Region of its root"):
     val code = "use std.io.Console\n\nfn keep(f: (List of u64) -> u64) -> u64 = f([1, 2, 3])\n\n"
-    val a = analysed(code, s"keep(${chosen("(xs) -> xs.length()", "(xs) -> 0")})", "Console")
+    val a = analysed(code, s"keep(${chosen("(xs) -> xs.length()", "(xs) -> 0")})", "Console", as = Native.packaged)
     val cls = a.memory.allocations("keep").map(_.cls)
     assert(cls.nonEmpty && cls.forall { case _: LifetimeClass.Region => true; case _ => false }, cls)
     assertEquals(cls.distinct.size, 1)
@@ -209,9 +216,10 @@ class MemorySuite extends munit.FunSuite:
     val a = analysed(code, "sum(caught(0)) + sum(caught(2))")
 
     /** `apply` only calls `f`, but `f`'s code aborts with the captured box: the payload travels past
-      * `viaClosAbort` to the handler in `caught`, so the box is Heap, not Frame(viaClosAbort). The
-      * closure cell itself only reaches `apply`, which drops it. */
-    assertEquals(classesOf(a, "viaClosAbort"), List("Heap", "Frame(viaClosAbort)"))
+      * `viaClosAbort` to the handler in `caught`, so the box is not Frame(viaClosAbort), nor is the closure, a cell
+      * that gives the box away.
+      */
+    assertEquals(classesOf(a, "viaClosAbort").distinct.map(_.takeWhile(_ != '(')), List("Region"))
 
   test("an allocation in the prelude's code is shown at its position in the prelude's file"):
     val u =

@@ -47,11 +47,13 @@ What it gains depends on the program, so measure it. The
   `ptrtoint` to `i64`, both runtimes as a 64-bit integer, so a slot's upper half is zero on a 32-bit
   target. Emitted code reads a pointer back by a pointer-width load of the slot's low bytes, right
   on the little-endian targets supported here; a big-endian 32-bit target would need an explicit
-  64-bit load. A static closure pads each code pointer to its slot with
+  64-bit load. A static closure of a package pads each code pointer to its slot with
   zeros (`%fx.code`, a `ptr` followed by an empty `i64` array).
-- A closure's two code pointers are its payload slots 0 and 1 (the exclusive entry, then the
-  shared one), and captures start at slot 2, on every target (`spec/memory_management.md` Rules
-  PR3.1 and PR5.6). A capability table is an array of `ptr` pairs. A value witness is the record
+- In a program a closure has no code pointer: it is a cell of its captures, whose tag says which
+  closure it is, and a call branches on the tag (`spec/memory_management.md` Rule PR5.6.a). In the
+  object code of a package a closure's two code pointers are its payload slots 0 and 1 (the
+  exclusive entry, then the shared one), and captures start at slot 2, on every target (Rules
+  PR3.1 and PR5.6 there). A capability table is an array of `ptr` pairs. A value witness is the record
   `{i64, ptr, ptr, ptr, i64}` (`kind`, `dup`, `drop`, `copy`, `width`), which the runtime's C
   struct matches on every target.
 - Emitted code reaches a table entry or a witness field by its index, never by a byte offset, so
@@ -67,8 +69,8 @@ What it gains depends on the program, so measure it. The
   target intrinsics, vector types or address spaces in the program's IR.
 
 The slot design costs four unused bytes in every reference field on a 32-bit target, accepted in
-`docs/decisions/P2-baseline-and-clones.md`, and in each of a closure's two code pointers; a call
-of an unknown closure loads its code pointer straight from the closure.
+`docs/decisions/P2-baseline-and-clones.md`, and in each code pointer of a package's
+closure; a call of an unknown closure loads its code pointer straight from the closure.
 
 ## Native
 

@@ -20,9 +20,14 @@ class FipSuite extends munit.FunSuite:
   private def unit(src: String): CompilationUnit = Native.compiled("<unit>", src)
 
   /** The `fip` violations of `code` whose `main` prints `body`, as their rule items. */
-  private def violations(code: String, body: String, effects: String = "Console + Overflow"): List[String] =
+  private def violations(
+      code: String,
+      body: String,
+      effects: String = "Console + Overflow",
+      as: CompilationUnit => CompilationUnit = identity
+  ): List[String] =
     val u = unit(code + s"fn main() -> () with $effects =\n    Console.printLine(($body).show())\n")
-    Backend.compile(u) match
+    Backend.compile(as(u)) match
       case Right(_) => Nil
       case Left(ds) =>
         assert(ds.forall(_.code == DiagCode.E110), ds)
@@ -40,9 +45,13 @@ class FipSuite extends munit.FunSuite:
     assertEquals(violations(list + "fip " + bump, "first(bump(L.C(1, L.E)))"), Nil)
     assertEquals(violations(list + "fip(strict) " + bump, "first(bump(L.C(1, L.E)))"), Nil)
 
-  test("an allocation kept by an unknown closure breaks fip (heap, RC)"):
+  test(
+    "a call of a closure breaks fip, whichever closures the program has; in a package its argument is on the heap too"
+  ):
     val code = list + "fip fn bad(f: (P) -> u64, x: u64) -> u64 = f(P.P(x, x))\n\n"
-    assertEquals(violations(code, "bad((p) -> p.a, 1)", "Console").toSet, Set("Rule MM18.1(1)", "Rule MM18.1(2)"))
+    assertEquals(violations(code, "bad((p) -> p.a, 1)", "Console"), List("Rule MM18.1(2)"))
+    val packaged = violations(code, "bad((p) -> p.a, 1)", "Console", Native.packaged)
+    assertEquals(packaged.toSet, Set("Rule MM18.1(1)", "Rule MM18.1(2)"))
 
   test("a cell filled into a hole of a caller's cell is a heap allocation"):
     val src = "use std.io.Console\n\nfip fn upto(n: u64) -> List of u64 =\n" +
@@ -638,8 +647,10 @@ class FipSuite extends munit.FunSuite:
     val two = outer("fip fn two(u: u64) -> Q = Q.Q(ys, ys)", "match two(1):\n        Q.Q(_, _) => 1")
     assertEquals(
       built(Native.listData + q + two, main)._1.map(_._2),
-      List("fip contract of `two` violated: reference-count operation (Rule MM18.1(2)): `two` duplicates `ys`, " +
-        "a value of type `L`, captured from its enclosing function: it is used more than once")
+      List(
+        "drops its closure, which holds what it captures",
+        "duplicates `ys`, a value of type `L`, captured from its enclosing function: it is used more than once"
+      ).map(what => s"fip contract of `two` violated: reference-count operation (Rule MM18.1(2)): `two` $what")
     )
     val inc = (by: String) =>
       outer(s"fip fn inc(x: u64) -> u64 with Overflow = x + $by", "[1, 2].map(inc).fold(0, (a, b) -> a + b)")
@@ -709,8 +720,8 @@ class FipSuite extends munit.FunSuite:
 
   /** The cells of a nested function that is not `fip` have a recorded type too: before, the check stopped the build
     * with its internal error ("no type recorded for the cell `ys` that `lambda.N` ends") for any `fip fn` with a
-    * recursive helper nested in it. Since S3 the helper is typed in the code built as in the code judged: it rebuilds
-    * in the cell it takes apart after a count test, which a `fip fn` may not reach, under every flag.
+    * recursive helper nested in it. In a package the helper's closure is an entry for unknown callers, so it rebuilds in
+    * the cell it takes apart after a count test, which a `fip fn` may not reach.
     */
   test("a fip fn with a nested recursive helper that is not fip is checked, not a compiler fault"):
     val nrec = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
@@ -718,9 +729,14 @@ class FipSuite extends munit.FunSuite:
       "            L.E => L.E\n            L.C(h, t) => L.C(h + 1, go(t))\n    go(xs)\n\n" +
       "fn first(xs: L) -> u64 =\n    match xs:\n        L.E => 0\n        L.C(h, _) => h\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(first(g(L.C(1, L.E))).show())\n"
-    val built = Backend.compile(unit(nrec)).left.toOption.toList.flatten
+    val refused = (u: CompilationUnit) => Backend.compile(u).left.toOption.toList.flatten.map(_.message)
     assertEquals(
-      built.map(_.message),
+      refused(unit(nrec)),
+      Nil,
+      "nothing calls `go` through its closure, so each call gives it its list alone"
+    )
+    assertEquals(
+      refused(Native.packaged(unit(nrec))),
       List("fip contract of `g` violated: reference-count operation (Rule MM18.1(2)): `go` calls `go`, which reuses " +
         "only after a count test"),
       "typed in the code built, `go` rebuilds in the cell it takes apart, after a count test: one verdict, named `go`"

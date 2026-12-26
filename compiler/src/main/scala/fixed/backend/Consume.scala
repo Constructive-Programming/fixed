@@ -10,8 +10,9 @@ package fixed.backend
   * earlier `Let`s, so erasing one never removes an effect (Rule Q6.1.3). A table entry is called
   * only through its table, so it is as indirect as a closure's code. A `fip fn` never borrows: a caller that
   * keeps the value duplicates it before the call (Rule MM18.3, one body). A loop (a function calling
-  * itself in tail position) borrows a parameter only where it passes a borrowed value back to it
-  * ([[inLoop]]): a traversal of a list its caller keeps then counts nothing per step; and the loop that
+  * itself in tail position, or several calling each other in tail position) borrows a parameter only where it passes a
+  * borrowed value back to it ([[Jumps]]): a traversal of a list its caller keeps then counts nothing per step, and no
+  * jump of the loop becomes a call with something to free after it; and the loop that
   * fills an array borrows every parameter it reads and hands on whole ([[Lanes.standing]]): owned, it would be freed at
   * the loop's end, no earlier than the caller frees it. So does a function whose calls of itself may run in lanes, which
   * must change no count they share ([[Forks.standing]]). A lane of a `par` borrows all it is given, whatever its demand,
@@ -19,12 +20,16 @@ package fixed.backend
   */
 object Consume:
 
+  /** For each function, its borrowed parameters. */
+  private type Borrowed = Map[String, Set[Int]]
+
   /** The rewritten functions and each function's borrowed parameter indices (after erasure). */
   def apply(a: Analysed): (List[Fn], Map[String, Set[Int]]) =
     val indirect = Core.indirectEntries(a.fns) + "main"
     val needs = (f: Fn) => if indirect(f.name) then Nil else a.demands.params.getOrElse(f.instance, Nil)
     val erased = this.erased(a.fns, a.demands)
     val reading = (f: Fn) => f.params.indices.filter(i => needs(f).lift(i).exists(readOnly)).toSet
+    val jumps = Jumps(a.fns)
     val standing = a.fns.map(f => f.name -> (Lanes.standing(f) ++ Forks.standing(f))).toMap
     val reads = a.fns.map(f => f.name -> (if fip(a, f.name) && !lending(f.name) then Set.empty else reading(f))).toMap
 
@@ -36,21 +41,21 @@ object Consume:
       * count as kept where it passes it on, and what its function borrows, decided from the calls of both.
       */
     @annotation.tailrec
-    def grow(lent: Map[String, Set[Int]]): Map[String, Set[Int]] =
+    def grow(lent: Borrowed): Borrowed =
       val kept = a.fns.flatMap { f =>
         val vars = lentVars(f, lent(f.name) -- Kept.borrows(f.name))
         liveAfter(f.body, vars) ++
           liveAfter(f.body, Rc.held(f.body, vars)).filter((_, g, i) => whole.get(g).exists(_(i)))
       }.map((_, g, i) => (Kept.origin(g), i)).toSet
-      val next = a.fns.map(f =>
+      val next = jumps(a.fns.map(f =>
         f.name -> (
           if DiagnosticRuntime.isPrinter(f.name) then reads(f.name)
           else if lending(f.name) then reads(f.name)
           else
             Kept.borrows(f.name) ++ (if Forks.lane(f.name) then f.params.indices.toSet else Set.empty) ++
-              inLoop(f, reads(f.name).filter(i => kept((Kept.origin(f.name), i)) || standing(f.name)(i)))
+              reads(f.name).filter(i => kept((Kept.origin(f.name), i)) || standing(f.name)(i))
         )
-      ).toMap
+      ).toMap)
       if next == lent then lent else grow(next)
     val lent = grow(a.fns.map(_.name -> Set.empty[Int]).toMap)
     val borrowed = a.fns.map { f =>
@@ -92,6 +97,33 @@ object Consume:
   private[backend] def lentVars(f: Fn, lent: Set[Int]): Set[Atom.Var] =
     Rc.lentFields(f.body, lent.map(f.params(_)))
 
+  /** The calls in tail position of functions that lead back to their caller by such calls: jumps, one round of a loop. */
+  final private class Jumps(fns: List[Fn]) extends (Borrowed => Borrowed):
+    private val tails = fns.map(f => f.name -> atEnd(f.body)).toMap
+    private val back = fns.map(f => f.name -> tails(f.name).map(_._2).toSet).toMap
+    private val round = fns.flatMap(f => tails(f.name).collect { case (_, g, as) if leads(g, f.name) => (f, g, as) })
+
+    private def leads(from: String, to: String): Boolean =
+      @annotation.tailrec
+      def go(queue: List[String], seen: Set[String]): Boolean =
+        queue match
+          case Nil                  => false
+          case `to` :: _            => true
+          case f :: rest if seen(f) => go(rest, seen)
+          case f :: rest            => go(back.getOrElse(f, Set.empty).toList ++ rest, seen + f)
+      go(List(from), Set.empty)
+
+    /** `lent` without the parameters that a round gives a value its caller owns: that would be dropped after the call,
+      * which would then not be a jump.
+      */
+    @annotation.tailrec
+    def apply(lent: Borrowed): Borrowed =
+      val owned = round.flatMap { (f, g, as) =>
+        val vars = lentVars(f, lent(f.name))
+        lent.getOrElse(g, Set.empty).filterNot(i => Core.countedVar(as(i)).forall(vars)).map(g -> _)
+      }.toSet
+      if owned.isEmpty then lent else apply(lent.map((g, at) => g -> at.filterNot(i => owned((g, i)))))
+
   /** The parameters among `lent` whose argument at each self call in tail position (a jump) is
     * borrowed too: an owned one would be dropped after the call, which would then not be a jump.
     */
@@ -103,12 +135,16 @@ object Consume:
 
   /** Each call `f` makes of itself in tail position: its variable and its arguments. */
   private[backend] def tailCalls(e: Expr, self: String): List[(String, List[Atom])] =
+    atEnd(e).collect { case (x, `self`, as) => (x, as) }
+
+  /** Each call in tail position of `e`: its variable, its callee and its arguments. */
+  private def atEnd(e: Expr): List[(String, String, List[Atom])] =
     e match
-      case Expr.Let(x, Rhs.Call(g, as, false), Expr.Ret(y)) if g == self && y == x => List((x.name, as))
-      case Expr.Let(x, rhs, body)                                                  =>
-        (if body == Expr.Ret(x) then Core.branches(rhs).flatMap(tailCalls(_, self)) else Nil) ++ tailCalls(body, self)
-      case Expr.Dup(_, b)  => tailCalls(b, self)
-      case Expr.Drop(_, b) => tailCalls(b, self)
+      case Expr.Let(x, Rhs.Call(g, as, false), Expr.Ret(y)) if y == x => List((x.name, g, as))
+      case Expr.Let(x, rhs, body)                                     =>
+        (if body == Expr.Ret(x) then Core.branches(rhs).flatMap(atEnd) else Nil) ++ atEnd(body)
+      case Expr.Dup(_, b)  => atEnd(b)
+      case Expr.Drop(_, b) => atEnd(b)
       case Expr.Ret(_)     => Nil
 
   /** Read, with no exclusive part: a part of a borrowed value is borrowed too ([[Rc.lentFields]]). */

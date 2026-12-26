@@ -29,6 +29,11 @@ trait EmitHarness:
   protected def lowered(name: String, source: String, mode: Mode = Mode.Default) =
     Backend.compile(Native.compiled(s"$name.fixed", source), mode)
 
+  /** LLVM IR for `source` as a package is compiled ([[Native.packaged]]). */
+  protected def packaged(name: String, source: String, mode: Mode = Mode.Default): String =
+    Backend.compile(Native.packaged(Native.compiled(s"$name.fixed", source)), mode)
+      .fold(ds => fail(s"lowering failed: $ds"), identity)
+
   /** LLVM IR for `source` in build mode `mode`. */
   protected def ir(name: String, source: String, mode: Mode): String =
     lowered(name, source, mode).fold(ds => fail(s"lowering failed: $ds"), identity)

@@ -83,7 +83,8 @@ final class MemoryTable(
   * handlers lower (B002), nor lane-shared ones (Rule MM20.1) until forks are built, and fork
   * facts treat any closure call inside a step as impure.
   */
-final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
+/** @param closures the code of the closure a variable is bound to where it is built. */
+final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span, closures: Map[String, String]):
   private val signatures = mutable.HashMap.empty[String, List[ParamEscape]]
   private val byName = fns.map(f => f.name -> f).toMap
   private val escapeOf = mutable.HashMap.empty[String, Map[String, Set[Escape]]]
@@ -201,20 +202,11 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
         case (v: Atom.Var, i) if v.ctype.counted =>
           if !carried(f, i) then Map(v.name -> by(param(f, i), f))
           else
-            val step = as.drop(i + 1).flatMap(Core.countedVar).flatMap(s => closureMap(fn).get(s.name)).headOption
+            val step = as.drop(i + 1).flatMap(Core.countedVar).flatMap(s => closures.get(s.name)).headOption
             val returned = if f.contains(".foldLeft[") then ex else Set.empty
             val viaStep = step.fold(by(param(f, i), f))(code => by(param(code, 1), code))
             Map(v.name -> (viaStep ++ returned + Escape.Carried(f)))
       }.foldLeft(Map.empty[String, Set[Escape]])(merge)
-
-  private val closureMaps = mutable.HashMap.empty[String, Map[String, String]]
-
-  /** The closures function `f` builds: variable to code function. */
-  private def closureMap(f: Fn): Map[String, String] =
-    closureMaps.getOrElseUpdate(
-      f.name,
-      Core.lets(f.body).collect { case (x, Rhs.Closure(code, _, _)) => x.name -> code }.toMap
-    )
 
   /** The seed of a derived `unfold` and the accumulator of a left fold are carried by the loop. */
   private def carried(f: String, i: Int): Boolean =
@@ -285,7 +277,7 @@ final class Memory(fns: List[Fn], demands: DemandTable, spans: String => Span):
     calls.find((g, as) => g == loop && as.exists(Core.countedVar(_).exists(_.name == x))).exists { (_, as) =>
       val i = as.indexWhere(Core.countedVar(_).exists(_.name == x))
       val viaSteps = byName.get(loop).flatMap(_.params.lift(i)).toList.flatMap(p => stepUses(byName(loop), p.name))
-      as.flatMap(Core.countedVar).flatMap(v => closureMap(f).get(v.name)).map(_ -> 1).exists(keeps) ||
+      as.flatMap(Core.countedVar).flatMap(v => closures.get(v.name)).map(_ -> 1).exists(keeps) ||
       viaSteps.nonEmpty && viaSteps.forall(keeps)
     }
 

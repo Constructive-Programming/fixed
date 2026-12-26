@@ -8,13 +8,14 @@ import fixed.util.Diagnostic
   * use is an argument of a call of a `fip fn`, the program is refused at the call: the caller still holds the value
   * after it (it uses it again, borrows it, or read it out of a cell that stays). A call that cannot give a `fip fn`
   * exclusively a value it reuses in place ([[Versions.unowned]]) is refused too: a `fip fn` has no shared entry that
-  * copies. Only code `main` or a `fip fn` reaches is read: a version nothing calls refuses nothing.
+  * copies. Only code `main` or a `fip fn` reaches is read: a version nothing calls refuses nothing. The function that
+  * calls a closure ([[Dispatch]]) refuses nothing either: [[FipValues]] refuses a `fip fn` that reuses, used as one.
   */
 object FipCalls:
 
   /** The refusals in the reference-counted code of `p`. */
   def apply(p: Lending.Prepared): List[Diagnostic] =
-    callers(p.a, p).flatMap(c => c.calls(c.f.body, Set.empty)._1 ++ FipValues(c.a, c.f, c.caller)).distinct
+    (callers(p.a, p).flatMap(c => c.calls(c.f.body, Set.empty)._1) ++ FipValues(p.a)).distinct
 
   /** The calls of a `fip fn` the refusals of a duplication are at, as (caller, the call's variable, callee): where
     * a borrowing copy of the callee ([[Lending]]) would take the value with no `dup`.
@@ -33,7 +34,9 @@ object FipCalls:
   private def callers(a: Analysed, p: Lending.Prepared) =
     val callees = Map.from(p.counted.map(f => (f.name, f)))
     val run = Core.reach(a.fips.keySet.toSet + "main", callees)
-    p.counted.filter(f => run(f.name)).map(f => Caller(a, f, callees, p.lent, p.version(f.name)))
+    p.counted.filter(f => run(f.name) && !Dispatch.calls(f.name)).map(f =>
+      Caller(a, f, callees, p.lent, p.version(f.name))
+    )
 
   final private case class Caller(a: Analysed, f: Fn, byName: Map[String, Fn], lent: String => Set[Int], of: String):
 

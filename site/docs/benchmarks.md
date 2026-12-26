@@ -139,6 +139,14 @@ found two regressions, one from the moved fields and one from a
 handler in unused prelude code; the baseline's notes say what they
 were and how they were corrected.
 
+Since that run, a closure of a program is a cell of its captures, and
+its call a branch on the cell's tag with a direct call behind it
+(`memory_management.md` Rule PR5.6.a), where it was a call through a
+code pointer. In default mode `closures` runs 69.8 M instructions
+instead of 151.6 M (C runs 68.2 M) and changes 35 counts instead of
+6,400,035; its time falls by about a fifth. The other programs keep
+their instructions (`bintrees` −1%).
+
 ## Imaging kernels
 
 Ten programs over the packed array of numbers, each with a C version

@@ -41,7 +41,8 @@ final case class Analysed(
     diagnosticNames: Map[String, String] = Map.empty,
     diagnosticActive: Boolean = false,
     failureKeys: Map[BigInt, String] = Map.empty,
-    diverging: Set[String] = Set.empty
+    diverging: Set[String] = Set.empty,
+    closures: Dispatch.Closures = Dispatch.Closures()
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -260,7 +261,14 @@ object Backend:
       owning: Boolean = true
   ): Either[List[Diagnostic], Analysed] = Deep.run {
     Specialise(unit, budget, fusion, scalar, roots, checking, selections).map { s =>
-      val (lower, fns) = (s.lower, Steps(s.fns, s.lower.fips.contains, steps, Some(s.lower)).map(Retests(_)))
+      val lower = s.lower
+      val copied = Steps(s.fns, lower.fips.contains, steps, Some(lower)).map(Retests(_))
+      val versionRoots =
+        (roots.filterNot(lower.unlowered.contains) ++ lower.diagnosticRoots ++ lower.nestedFips.keys).distinct
+      val closures = Dispatch.closures(copied, versionRoots)
+      val fns =
+        if unit.packageName.nonEmpty then copied
+        else Dispatch(copied, closures, lower.diagnosticNames.get)
 
       /** A part's type by name, without effect rows: one cell passes for `V of (u64 -> u64)` and for the same with a
         * wider row, and its parts have one name.
@@ -269,8 +277,6 @@ object Backend:
       val (demands, table, byKey) = Demands.analyse(lower, fns, render)
       val typeClones = lower.typeClones.toMap
       val known = (k: String) => byKey.get(k).exists(lower.known)
-      val lowered = roots.filterNot(lower.unlowered.contains)
-      val versionRoots = (lowered ++ lower.diagnosticRoots).distinct
       val owns = (f: String) => owning && lower.fips.contains(f)
       val versions =
         Versions(demands, table, fns, owns, budget, typeClones, s.spent, known, ownership, versionRoots)
@@ -287,7 +293,7 @@ object Backend:
       val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
       val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
       val all = if ownership && budget > 0 then Kept(versioned, fip, table) else versioned
-      val memory = Memory(all, table, spans).run()
+      val memory = Memory(all, table, spans, closures.built).run()
       val id = (name: String) => unit.symbols.prelude(name).toInt.toLong
       val arithmetic = Option.when(lower.arithHandled.nonEmpty && handles(all))((id("Overflow"), id("DivideByZero")))
       Analysed(
@@ -313,7 +319,8 @@ object Backend:
         lower.diagnosticNames,
         lower.diagnosticActive,
         lower.failureKeys.toMap,
-        lower.diverging.toSet
+        lower.diverging.toSet,
+        closures
       )
     }
   }
@@ -331,7 +338,9 @@ object Backend:
     val table = demands.run()
     val versions = Versions(demands, table, fns, fips.contains, Versions.budget)
     val all = versions.run()
-    Analysed(all, versions.candidates, table, Memory(all, table, _ => Span.NoSpan).run(), fips, _ => Span.NoSpan)
+    val closures = Dispatch.closures(all, fips.keys)
+    val memory = Memory(all, table, _ => Span.NoSpan, closures.built).run()
+    Analysed(all, versions.candidates, table, memory, fips, _ => Span.NoSpan, closures = closures)
   }
 
   /** Write `ir` next to `out`, then link it with the runtime into the executable `out`. The runtime

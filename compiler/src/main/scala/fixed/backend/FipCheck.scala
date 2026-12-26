@@ -73,7 +73,8 @@ object FipCheck:
 
   private def violations(a: Analysed, fn: String, level: Trees.Fip): List[Diagnostic] =
     val byName = a.fns.map(f => f.name -> f).toMap
-    val reached = Core.reach(Set(fn), byName).filterNot(DiagnosticRuntime.isPrinter)
+    val reached = Core.reach(Set(fn), byName.view.filterKeys(!Dispatch.calls(_)).toMap)
+      .filterNot(g => DiagnosticRuntime.isPrinter(g) || Dispatch.calls(g))
     val named = (v: String) => a.described(v).getOrElse(s"`$v`")
     val fnName = (f: String) => s"`${a.shown(f)}`"
     def error(item: String, at: Span, why: String) = broken(a, fn, at, s"$item: $why")
@@ -96,18 +97,23 @@ object FipCheck:
           s"${named(x.name)} in ${fnName(f)} is ${x.cls.show}; ${x.reasons.mkString("; ")}"
         )
     }
+    val unseen = (rhs: Rhs) =>
+      rhs match
+        case Rhs.Call(g, _, false) => Dispatch.calls(g)
+        case _: Rhs.CallClosure    => true
+        case _                     => false
     val rc = calls.collect {
+      case (f, (x, rhs)) if unseen(rhs) =>
+        error(
+          "reference-count operation (Rule MM18.1(2))",
+          a.spans(x),
+          s"${fnName(f)} calls a closure the compiler cannot see"
+        )
       case (f, (x, Rhs.Call(g, _, false))) if byName.get(g).flatMap(_.version).exists(_.conditional) =>
         error(
           "reference-count operation (Rule MM18.1(2))",
           a.spans(x),
           s"${fnName(f)} calls ${fnName(g)}, which reuses only after a count test"
-        )
-      case (f, (x, _: Rhs.CallClosure)) =>
-        error(
-          "reference-count operation (Rule MM18.1(2))",
-          a.spans(x),
-          s"${fnName(f)} calls a closure the compiler cannot see"
         )
       case (f, (x, _: Rhs.CallTable)) =>
         error(
@@ -250,7 +256,10 @@ object FipCheck:
           val moved = rest.collectFirst { case Atom.IntC(m, _) => m.toInt }.getOrElse(0)
           val known = a.fields(x.name, tags.get(x.name)).left.map(why => fault(s"$why for the cell `${x.name}`"))
           val dropped = known.merge.filter((slot, _) => (moved & 1 << slot) == 0)
-          dropped.flatMap((slot, _) => field(x, tags, slot)).map(error(x, _)) ++ ops(b, tags, read)
+          val what =
+            if receives(a, g, x) then dropped.take(1).map(_ => "drops its closure, which holds what it captures")
+            else dropped.flatMap((slot, _) => field(x, tags, slot))
+          what.map(error(x, _)) ++ ops(b, tags, read)
         case Expr.Let(x, Rhs.Call(f, as, true), b) if !ends(f) && RuntimeCalls(f, as, x.ctype).by.nonEmpty =>
           val call = RuntimeCalls(f, as, x.ctype)
           val counted = as.zipWithIndex.flatMap((a, i) => Core.countedVar(a).filterNot(literal).map(_ -> call.owns(i)))

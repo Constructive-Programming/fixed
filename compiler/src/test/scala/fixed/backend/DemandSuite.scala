@@ -63,9 +63,9 @@ class DemandSuite extends munit.FunSuite:
     val src = code +
       "fn sum(xs: List of u64) -> u64 with Overflow = xs.fold(0, (a, x) -> a + x)\n\n" +
       "fn main() -> () with Console + Overflow =\n    Console.printLine(sum(upto(3).map((x) -> x + 1)).show())\n"
-    val unit = Native.compiled("<unit>", src)
+    val unit = Native.packaged(Native.compiled("<unit>", src))
 
-    /** Unfused: [[Fusion]] would inline `sum` and build no list. */
+    /** Unfused: [[Fusion]] would inline `sum` and build no list. In a package: a program's `map` knows its callbacks. */
     val t = Backend.analyse(unit, fusion = false).fold(ds => fail(s"lowering failed: $ds"), _.demands)
     val map = t.params.get("List of u64.map[u64]").map(_.head).getOrElse(fail(s"${t.params.keys}"))
     assertEquals(map.root, Demand.Excl)

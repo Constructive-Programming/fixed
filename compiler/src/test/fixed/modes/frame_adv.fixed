@@ -111,7 +111,7 @@ fn pickJoin(b: bool, p: T) -> T with Overflow =
         T.Z => 0
     if n + len(y) > 100: c else: c
 
-// Closures with captures that are never called: they stay on the heap and are freed.
+// Closures with captures that are never called: one is not built, one is a cell of the frame.
 fn ignore(f: u64 -> u64, n: u64) -> u64 = n
 
 fn second(p: F) -> u64 =

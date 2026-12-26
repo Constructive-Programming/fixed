@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.21
+**Status:** Draft v0.3.22
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
-**Last revised:** 2026-12-25
+**Last revised:** 2026-12-26
+
+**Changes from v0.3.21.** Rule CM8.8 and new Rule CM8.8.a (the owner's decision of 2026-12-26): closures take tags as variants do, one for each closure body, and the application link writes the functions that call them, so an executable has no call of unknown code but through a capability table. Rule CM7.1: the interface lists a package's closures. Rule CM4.2: only a package's object code has closures with two code pointers.
 
 **Changes from v0.3.20.** "The runtime's data and the target": the frame area the IR names is thread-local, for parallel lanes (`spec/quantities.md` Rule Q5.13).
 
@@ -252,7 +254,7 @@ An `impossible` mapping (`spec/type_system.md` Rule 8.2) gives an entry that pan
 
 A link unit may hold several satisfactions of one pair (Rule CM6.6). Each has its own table; the table's symbol names the satisfaction (Rule CM6.5).
 
-**Two code pointers per entry.** Every entry holds a shared and an exclusive code pointer, `ptr`-wide, by the rule that already governs closures (`spec/memory_management.md` Rule PR5.6); a closure holds its two in payload slots, a table entry is the pair `{ ptr, ptr }`, and a call through either loads its code pointer without first loading a pointer to it. The exclusive pointer is the same as the shared one unless an exclusive version of that member was built (§5). What each pointer assumes is Rule CM4.6.
+**Two code pointers per entry.** Every entry holds a shared and an exclusive code pointer, `ptr`-wide, by the rule for a closure whose callers do not know it (`spec/memory_management.md` Rule PR5.6; in a program every closure is known, Rule PR5.6.a); such a closure holds its two in payload slots, a table entry is the pair `{ ptr, ptr }`, and a call through either loads its code pointer without first loading a pointer to it. The exclusive pointer is the same as the shared one unless an exclusive version of that member was built (§5). What each pointer assumes is Rule CM4.6.
 
 **Refinement capabilities** (`Marker` class, `spec/type_system.md` §6.4) have no members and no table.
 
@@ -522,7 +524,7 @@ A package may export further versions of a public function, each a clone in the 
 
 - A package cannot see its importers' call sites. It builds, within the budget of Rule CM5.3 and in the score order of Rule CM5.4 with `weight = 1`, the versions it can name without them: entries with weaker demands, the classes `Frame` and `Heap` for owned parameters, and ownership masks where Rule CM5.1 allows them (for an owned parameter whose class has no count).
 - Clones for a known type come from importers that hold the body (§7.3), from call sites inside the package, and from the application link (Rule CM8.7).
-- A capability table entry and a closure offer two pointers only (Rule CM4.2). The exported versions beyond those two are reachable by direct calls.
+- A capability table entry, and a closure that holds code pointers, offer two pointers only (Rule CM4.2). The exported versions beyond those two are reachable by direct calls.
 - **An exported version never disappears.** If a later compilation of the package would no longer build it, its symbol remains as an alias of, or an adapter into, the floor entry. The adapter re-establishes the floor's convention from the version's precondition: it duplicates what the version's caller kept, and evacuates what the version's caller placed on the assumption that it would not escape.
 
 ### 6.5 Symbol names (Rule CM6.5)
@@ -596,6 +598,7 @@ Always present. For every public declaration:
 And for the package as a whole:
 
 - its **choice points** that the package's compilation did not decide (Rule CM8.1): the identity of each, its bound set, and the symbols its object code leaves undefined for it (Rule CM8.2);
+- its **closures**, for the calls written at the link (Rule CM8.8.a): for each closure body used as a value, the symbols of its tag and its code, the kinds of its parameters, result and captures, and the signature facts of its code; and each combination of kinds that its object code calls a closure with. *Not built;*
 - its **usage summaries** (Rule CM8.3): a usage vector per choice point, and per parameter of a public function a usage vector with the edges to other packages' functions;
 - optionally, a **reference cost table**: measured costs of its satisfactions' members per size class and target (Rule CM8.6).
 
@@ -628,7 +631,7 @@ The two core builds, the falsifier build, and what each decides:
 | Build | Steps |
 |---|---|
 | Package compile | typer; static prover (SMT + compile-time finite enumeration); quantity inference; lowering to polymorphic Core; demand and memory inference; cost checker; selection of the choice points that do not escape (Rule CM8.1); baseline code, clones (§5), interface tier, body tier, summaries |
-| Application link | selection of the remaining choice points (Rule CM8.4); binding (Rule CM8.2); accessors (Rule CM3.7); the type table (Rule CM8.8); clones, in a release build (Rule CM8.7) |
+| Application link | selection of the remaining choice points (Rule CM8.4); binding (Rule CM8.2); accessors (Rule CM3.7); the type table (Rule CM8.8); the calls of closures (Rule CM8.8.a); clones, in a release build (Rule CM8.7) |
 | Falsifier build | `fixed falsify`: property-based testing of open and `assumed` props with derived and composed generators, `suchThat` hints and shrinking (`spec/properties.md` §8); it gives no status |
 
 The application link resolves no satisfaction site: each was resolved when its package was compiled (Rule CM6.6).
@@ -743,10 +746,20 @@ The tag in a cell's descriptor (`spec/memory_management.md` Rule PR3.1) is uniqu
 A field kind is a reference, an immediate of a width, or a slot of parameter type whose kind the cell's reference map gives.
 
 - A `match` on a cell subtracts the type's base, a link-time constant, from the tag to obtain the variant's index.
+- The closures of a link unit have one range of tags, so a call of a closure subtracts one base in the same way and branches with a jump table.
 - The witness operation `copy` takes the size and field kinds of a cell from its row (Rule CM4.1).
 - The diagnostic sinks print a cell reached through generic code from its row (`spec/diagnostics.md` Rule DG3.6), so generic baseline code can name what it prints without a `Show` bound. An immediate carries no table index; how it prints is `spec/diagnostics.md` Rule DG3.4.
 
 A release build strips `inspect` and `trace` unless a flag keeps them; the table is still built for `match` and `copy`. The layout of the table is provisional (OQ-CM13).
+
+**Rule CM8.8.a (Calls of closures).** The set of closures is known when an application is linked, not when a package is compiled. So the link writes the calls:
+
+- A package's object code builds a closure as a cell of its captures under the closure's tag, a symbol the link defines, and calls one through the dispatch function (`spec/memory_management.md` Rule PR5.6.a) for the kinds of the call, a symbol the link defines too. The symbol follows from the kinds alone, so all packages of an application share one function.
+- The link gives each closure body of the application its tag, and writes each dispatch function from the closures the interfaces list (Rule CM7.1): a branch for each closure of the application whose kinds agree. An executable therefore has no closure that a call does not know, and needs no other way to call one.
+- A package's own code cannot see which closures there will be. Its calls hand over the closure and every argument (demand `own`), and assume nothing about the escape of either, as for a floor entry (Rule CM6.4). The dispatch function drops what a branch only reads. A release build may clone callers for what the link knows (Rule CM8.7).
+- Adding, removing or changing a closure body is no ABI change: the interface lists it, and the next link writes the calls again.
+
+*As built:* a program compiled from its source is its own link unit. The compiler gives its closures the tags 0, 1, … of a type of their own, and writes the dispatch functions before it infers demands, so the calls are not limited to `own`. The link of packages does not do this yet; there a closure holds code pointers (Rule PR5.6).
 
 ## 9. Open questions
 

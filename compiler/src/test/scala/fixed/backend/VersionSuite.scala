@@ -1,5 +1,6 @@
 package fixed.backend
 
+import fixed.CompilationUnit
 import fixed.backend.Native.list
 
 /** Shared versions, exclusive clones under the clone budget, and closure entries
@@ -10,8 +11,13 @@ class VersionSuite extends munit.FunSuite:
 
   /** The analysed Core of `code` whose `main` prints `body`, with clone budget `budget`. */
   private def analyse(code: String, body: String, budget: Int = Versions.budget, ownership: Boolean = true): Analysed =
+    analyse(program(code, body), budget, ownership)
+
+  private def program(code: String, body: String): CompilationUnit =
     val src = code + s"fn main() -> () with Console + Overflow =\n    Console.printLine(($body).show())\n"
-    val unit = Native.compiled("<unit>", src)
+    Native.compiled("<unit>", src)
+
+  private def analyse(unit: CompilationUnit, budget: Int, ownership: Boolean): Analysed =
     Backend.analyse(unit, budget, ownership, scalar = false).fold(ds => fail(s"lowering failed: $ds"), identity)
 
   private def core(code: String, body: String): List[Fn] = analyse(code, body).fns
@@ -170,7 +176,8 @@ class VersionSuite extends munit.FunSuite:
       (Nil, Map("a" -> "larger than B", "c" -> "larger than B", "b" -> "larger than B", "z" -> "removed = 0"))
     )
 
-  test("every closure's primary entry is its shared code; an exclusive entry is a built clone"):
+  test("a package's closure has its shared code as primary entry; an exclusive entry is a built clone"):
+    def core(code: String, body: String) = analyse(Native.packaged(program(code, body)), Versions.budget, true).fns
     val code =
       "use std.io.Console\n\ndata Callback:\n    Wrap(f: u64 -> u64)\n\nfn apply(c: Callback, x: u64) -> u64 =\n    let f = c.f\n    f(x)\n\n"
     val fns = core(code, "apply(Callback.Wrap((x) -> x + 1), 2)")

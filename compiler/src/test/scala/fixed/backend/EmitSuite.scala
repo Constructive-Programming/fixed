@@ -115,12 +115,12 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * `drop` fewer per line of input than with `--no-specialise`.
     */
   private val traffic = Map(
-    "generic_sum" -> ((0L, 9L), (16000001L, 16020810L)),
+    "generic_sum" -> ((0L, 9L), (8000001L, 8020810L)),
     "rbset" -> ((0L, 2697985L), (0L, 2697985L)),
     "bintrees" -> ((0L, 5L), (0L, 5L)),
     "shared_map" -> ((0L, 3L), (2000001L, 2000004L)),
     "pairs" -> ((0L, 3L), (2000000L, 2005003L)),
-    "closures" -> ((3200000L, 3200035L), (3200016L, 3200051L)),
+    "closures" -> ((0L, 35L), (3200016L, 3200051L)),
     "inversions" -> ((4999L, 10001L), (4999L, 10001L))
   )
 
@@ -840,7 +840,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * slot with zeros in a static closure (`() -> ()`), and loaded straight from the slot by a call.
     */
   test("a closure's code pointers are its slots 0 and 1, each a full 64-bit slot (Rules CM3.3, PR5.6)"):
-    val ir = lowered("closure_slots", closures).fold(ds => fail(s"$ds"), identity)
+    val ir = packaged("closure_slots", closures)
     val code = "%fx\\.code \\{ ptr @\"fx_u_lambda[^\"]*\", \\[0 x i64\\] zeroinitializer \\}"
     assert(s"<\\{ i64 -1, i16 -1, i16 0, i32 0, $code, $code \\}>".r.findFirstIn(ir).isDefined, ir)
     val stores =
@@ -860,7 +860,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * direct copy of a closure's code (`@direct`, [[Steps]]) is an ordinary function.
     */
   test("a closure's code takes and returns 64-bit slots; the caller widens, the callee narrows (Rule CM3.3(3))"):
-    val ir = lowered("closure_slots", closures).fold(ds => fail(s"$ds"), identity)
+    val ir = packaged("closure_slots", closures)
     val types = (args: String) => args.split(", ").map(_.takeWhile(_ != ' ')).toSet
     val calls =
       "call (\\S+) %code\\.\\d+\\(([^)]*)\\)".r.findAllMatchIn(ir).map(m => (m.group(1), m.group(2), m.matched))
