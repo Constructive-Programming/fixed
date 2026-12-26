@@ -79,7 +79,7 @@ trait MatrixTests:
     */
   protected def sameRows(before: () => Unit)(same: (String, String, Mode) => Unit): Unit =
     for
-      name <- List("lanes", "forks", "contracts", "memory")
+      name <- List("lanes", "forks", "authored-lanes", "contracts", "memory", "authored-memory")
       m = Matrix.read(name)
       row <- m.rows
     do

@@ -1,0 +1,159 @@
+# What the compiler writes from a declaration, at the border of two packages. The verdicts and columns are those of
+# `packages.matrix`.
+
+## program
+
+## column two packages
+@as two
+## column one program
+@as one
+
+## row derived `fold`
+@lib
+pub data Tr:
+    Lf
+    Nd(l: Tr, v: u64, r: Tr)
+@app
+use std.io.Console
+use lib.Tr
+fn sum(t: Tr) -> u64 = t.fold(() -> 0, (l, v, r) -> v.wrappingAdd(l).wrappingAdd(r))
+fn main() -> () with Console = Console.printLine(sum(Tr.Nd(Tr.Lf, 7, Tr.Lf)).show())
+@out
+7
+=> yes | yes
+
+## row derived `fold`, called in the library
+@lib
+pub data Tr:
+    Lf
+    Nd(l: Tr, v: u64, r: Tr)
+pub fn sum(t: Tr) -> u64 = t.fold(() -> 0, (l, v, r) -> v.wrappingAdd(l).wrappingAdd(r))
+@app
+use std.io.Console
+use lib.{Tr, sum}
+fn main() -> () with Console = Console.printLine(sum(Tr.Nd(Tr.Lf, 7, Tr.Lf)).show())
+@out
+7
+=> yes | yes
+
+## row derived `==`
+@lib
+pub data Key:
+    Key(i: u64, s: String)
+@app
+use std.io.Console
+use lib.Key
+fn main() -> () with Console = Console.printLine((Key.Key(3, "a") == Key.Key(3, "a")).show())
+@out
+true
+=> yes | yes
+
+## row derived `show`
+@lib
+pub data Key:
+    Key(i: u64)
+pub Key satisfies Show
+@app
+use std.io.Console
+use lib.Key
+fn main() -> () with Console = Console.printLine(Key.Key(3).show())
+@out
+Key(3)
+=> yes | yes
+
+## row derived `map`, generic data
+@lib
+pub data L of A:
+    E
+    C(h: A, t: L of A)
+@app
+use std.io.Console
+use lib.L
+fn main() -> () with Console = Console.printLine(L.C(3, L.E).map((h: u64) -> h.wrappingAdd(1)).fold(() -> 0, (h, r) -> h.wrappingAdd(r)).show())
+@out
+4
+=> yes | yes
+
+## row inherited: a default body
+@lib
+pub cap Shape:
+    fn area -> u64
+    fn twice -> u64 = self.area.wrappingMul(2)
+@app
+use std.io.Console
+use lib.Shape
+data Sq:
+    Sq(s: u64)
+Sq satisfies Shape:
+    fn area = self.s
+fn main() -> () with Console = Console.printLine(Sq.Sq(4).twice.show())
+@out
+8
+=> T010 (gap 31) | yes
+
+## row generated: a refinement of a parameter
+@lib
+pub fn from(lo: u64) -> cap of u64 =
+    prop low: lo <= Self
+pub fn part(x: u64 is from(2)) -> u64 = 100 / x
+@app
+use std.io.Console
+use lib.{from, part}
+fn main() -> () with Console = Console.printLine(part(5).show())
+@out
+20
+=> E107 (gap 11) | yes
+
+## row generated: used by the application
+@lib
+pub fn from(lo: u64) -> cap of u64 =
+    prop low: lo <= Self
+@app
+use std.io.Console
+use lib.from
+fn part(x: u64 is from(2)) -> u64 = 100 / x
+fn main() -> () with Console = Console.printLine(part(5).show())
+@out
+20
+=> B005 (gap 11) | yes
+
+## row generated: a result, used by the application
+@lib
+pub fn from(lo: u64) -> cap of u64 =
+    prop low: lo <= Self
+pub fn make(n: u64) -> u64 is from(2) = if n >= 2: n else: 2
+@app
+use std.io.Console
+use lib.{from, make}
+fn main() -> () with Console = Console.printLine((100 / make(5)).show())
+@out
+20
+=> B005 (gap 11) | yes
+
+## row computed: an `of` value
+@lib
+pub data Low of (lo: u64 = 1, hi: u64 = 9):
+    Low(i: u64)
+@app
+use std.io.Console
+use lib.Low
+fn get(w: Low of (4, 9)) -> u64 = w.lo
+fn main() -> () with Console = Console.printLine(get(Low.Low(5) is Low of (4, 9)).show())
+@out
+4
+=> T001 T006 (gap 26) | T001 (gap 26)
+
+## row trust: a false `assume`, used by the application
+@lib
+pub data Held:
+    Held(i: u64)
+    assume prop ok: forall (h: Self) -> h.i > 0
+pub fn held(i: u64) -> Held = Held.Held(i)
+@app
+use std.io.Console
+use lib.{Held, held}
+fn part(h: Held) -> u64 = 100 / h.i
+fn main() -> () with Console = Console.printLine(part(held(5)).show())
+@out
+20
+=> bad package (gap 11) | yes

@@ -8,7 +8,7 @@ import fixed.matrix.{CheckMatrixSuite, MatrixTests}
   */
 class LanesMatrixSuite extends munit.FunSuite, EmitHarness, MatrixTests:
 
-  List("lanes", "forks").foreach(rows(_) { (keys, src) =>
+  List("lanes", "forks", "authored-lanes").foreach(rows(_) { (keys, src) =>
     val unit = compileCode(src)
     if unit.hasErrors then CheckMatrixSuite.codes(unit.diagnostics)
     else
@@ -27,9 +27,10 @@ class LanesMatrixSuite extends munit.FunSuite, EmitHarness, MatrixTests:
             case other        => s"differs $other"
   })
 
-  /** What the report says of `run` in `all`, the sites of one cell: of its clone, if it has one. */
+  /** What the report says of `run` in `all`, the sites of one cell: of its clone, if it has one; and of members so named. */
   private def verdict(all: List[Lanes.Site]): String =
-    val of = (name: String) => all.filter(s => List(s.caller, s.loop).exists(_.startsWith(name)))
+    val of = (name: String) =>
+      all.filter(s => List(s.caller, s.loop).exists(n => n.startsWith(name) || n.contains(s": $name")))
     val sites = if of("run[").nonEmpty then of("run[") else of("run")
     if sites.isEmpty then "silent"
     else if sites.exists(_.refused.isDefined) then "in order"

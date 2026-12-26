@@ -15,12 +15,12 @@ class PackagesMatrixSuite extends munit.FunSuite, MatrixTests:
 
   private val root = Path.of("target", "packages-matrix")
 
-  rows("packages") { (keys, _) =>
+  List("packages", "authored-packages").foreach(rows(_) { (keys, _) =>
     val at = root.resolve(s"p${keys("lib").hashCode.abs}")
     if keys("as") == "one" then
       CheckMatrixSuite.ran(joined(keys("lib"), keys("app")), keys.get("out"), at.resolve("one"))
     else linked(at, keys("lib"), keys("app"), keys("out"))
-  }
+  })
 
   /** `lib` and `app` as one source: nothing is `pub`, and nothing of `lib` is imported. */
   private def joined(lib: String, app: String): String =

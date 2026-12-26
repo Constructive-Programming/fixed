@@ -1,0 +1,131 @@
+# What work on a tree of 511 nodes, or a list of 1000, asks of the memory, written by hand and derived. The numbers are those of
+# `memory.matrix`.
+
+## program
+use std.io.Console
+
+data Tr:
+    Lf
+    Nd(l: Tr, v: u64, r: Tr)
+
+fn grow(n: u64) -> Tr = Tr.unfold(n, (k: u64) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k, k - 1))
+
+fn total(t: Tr) -> u64 = t.fold(() -> 0, (l, v, r) -> v.wrappingAdd(l).wrappingAdd(r))
+
+$code
+
+fn main() -> () with Console =
+    let t = grow(9)
+    let r = $expr
+    Console.printLine($shown)
+
+## column default
+@mode default
+## column shared
+@mode shared
+
+## row fold, written
+@code
+fn work(t: Tr) -> u64 =
+    match t:
+        Tr.Lf => 1
+        Tr.Nd(l, v, r) => v.wrappingAdd(work(l)).wrappingAdd(work(r))
+@expr work(t)
+@shown r.show()
+=> 1/511/0/0/0 | 1/511/0/0/0
+
+## row fold, derived
+@code
+@expr t.fold(() -> 1, (l, v, r) -> v.wrappingAdd(l).wrappingAdd(r))
+@shown r.show()
+=> 1/0/0/0/0 | 1/0/0/0/0
+
+## row fold, inherited
+@code
+cap Sums:
+    fn half -> u64
+    fn work -> u64 = self.half.wrappingMul(2)
+
+Tr satisfies Sums:
+    fn half = self.fold(() -> 1, (l, v, r) -> v.wrappingAdd(l).wrappingAdd(r))
+@expr t.work
+@shown r.show()
+=> 1/511/0/0/0 | 1/511/0/0/0
+
+## row unfold, written
+@code
+fn work(k: u64) -> Tr = if k == 0: Tr.Lf else: Tr.Nd(work(k - 1), k, work(k - 1))
+@expr work(total(t) % 8)
+@shown total(r).show()
+=> 1/31/0/0/0 | 1/31/0/0/0
+
+## row unfold, derived
+@code
+@expr Tr.unfold(total(t) % 8, (k: u64) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k, k - 1))
+@shown total(r).show()
+=> 1/0/0/0/0 | 1/0/0/0/0
+
+## row equality, written
+@code
+fn work(a: Tr, b: Tr) -> bool =
+    match a:
+        Tr.Lf =>
+            match b:
+                Tr.Lf => true
+                _     => false
+        Tr.Nd(l, v, r) =>
+            match b:
+                Tr.Lf => false
+                Tr.Nd(m, w, s) =>
+                    let x = work(l, m)
+                    let y = work(r, s)
+                    v == w && x && y
+@expr work(t, t)
+@shown r.show()
+=> 1/511/0/0/0 | 1/511/0/0/0
+
+## row equality, derived
+@code
+@expr t == t
+@shown r.show()
+=> 1/511/0/0/0 | 1/511/0/0/0
+
+## row text, written
+@code
+fn work(t: Tr) -> String =
+    match t:
+        Tr.Lf => "Lf"
+        Tr.Nd(l, v, r) => work(l).concat(v.show()).concat(work(r))
+@expr work(t)
+@shown r
+=> 1533/511/0/0/0 | 1533/511/0/0/0
+
+## row text, derived
+@code
+Tr satisfies Show
+@expr t.show()
+@shown r
+=> 3577/511/0/0/0 | 3577/511/0/0/0
+
+## row map, written
+@code
+data L of A:
+    E
+    C(h: A, t: L of A)
+
+fn work(xs: L of u64) -> L of u64 =
+    match xs:
+        L.E => L.E
+        L.C(h, r) => L.C(h.wrappingMul(3), work(r))
+@expr work(L.unfold(total(t) % 7, (i) -> if i >= 1000: L.E else: L.C(i, i + 1)))
+@shown r.fold(() -> 0, (h, a) -> h.wrappingAdd(a)).show()
+=> 996/995/995/995/0 | 1991/0/0/1990/0
+
+## row map, derived
+@code
+data L of A:
+    E
+    C(h: A, t: L of A)
+@expr L.unfold(total(t) % 7, (i) -> if i >= 1000: L.E else: L.C(i, i + 1)).map((h) -> h.wrappingMul(3))
+@shown r.fold(() -> 0, (h, a) -> h.wrappingAdd(a)).show()
+=> 996/995/0/1990/0 (gap 32) | 1991/0/0/1990/0

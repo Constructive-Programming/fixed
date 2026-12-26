@@ -1,0 +1,154 @@
+# An operation that is safe by a fact, by who wrote the code that states the fact or that holds the operation. `test`: a read
+# that keeps its test. In the row of `fold`, `yes` for the read is wrong: its test stays, and no report says so.
+
+## program
+fn from(lo: u64) -> cap of u64 =
+    prop low: lo <= Self
+
+fn fits(a: Array of u64) -> cap of u64 =
+    prop safe: $self
+
+$code
+
+## column n / i
+@op n / i
+@when 0 < i
+@self Self > 0 && 0 <= a.size()
+@field w.i > 0
+## column i - 1
+@op i - 1
+@when i > 0
+@self Self > 0 && 0 <= a.size()
+@field w.i > 0
+## column a.at(i)
+@op a.at(i)
+@when i < a.size()
+@self Self < a.size()
+@field w.i < w.a.size()
+
+## row a condition, written
+@code
+fn run(i: u64, n: u64, a: Array of u64) -> u64 with OutOfBounds = if $when: $op else: 0
+=> yes | yes | yes
+
+## row generated: a refinement
+@code
+fn run(a: Array of u64, i: u64 is fits(a), n: u64) -> u64 with OutOfBounds = $op
+=> yes | yes | yes
+
+## row generated: two at once
+@code
+fn run(a: Array of u64, i: u64 is fits(a) + from(3), n: u64) -> u64 with OutOfBounds = $op
+=> yes | yes | yes
+
+## row generated: by another generator
+@code
+fn again(a: Array of u64) -> cap of u64 = fits(a)
+
+fn run(a: Array of u64, i: u64 is again(a), n: u64) -> u64 with OutOfBounds = $op
+=> E080 (gap 25) | E080 (gap 25) | test (gap 25)
+
+## row generated: an argument that is computed
+@code
+fn past(lo: u64, a: Array of u64) -> cap of u64 =
+    prop safe: lo < 2 implies ($self)
+
+fn run(a: Array of u64, i: u64 is past(3 - 2, a), n: u64) -> u64 with OutOfBounds = $op
+=> E080 T005 (gap 27) | E080 T005 (gap 27) | T005 (gap 27)
+
+## row computed: an invariant with an `of` value
+@code
+data Low of (lo: u64 = 1, hi: u64 = 9):
+    Low(i: u64, a: Array of u64)
+
+    prop ok: forall (w: Self) -> lo <= w.i && $field
+
+fn run(w: Low of (1, 9), n: u64) -> u64 with OutOfBounds =
+    let i = w.i
+    let a = w.a
+    $op
+=> E080 (gap 26) | E080 (gap 26) | test (gap 26)
+
+## row computed: the same, made
+@code
+data Low of (lo: u64 = 1, hi: u64 = 9):
+    Low(i: u64, a: Array of u64)
+
+    prop ok: forall (w: Self) -> lo <= w.i
+
+fn run(i: u64, a: Array of u64) -> Low of (1, 9) with Fail of u64 = if i > 0: Low.Low(i, a) else: Fail.fail(i)
+=> E111 (gap 26) | E111 (gap 26) | E111 (gap 26)
+
+## row inherited: a default body with its own condition
+@code
+cap Step:
+    fn step(i: u64, n: u64, a: Array of u64) -> u64 with OutOfBounds = if $when: $op else: 0
+=> yes | yes | yes
+
+## row inherited: that body, called
+@code
+cap Step:
+    fn step(i: u64, n: u64, a: Array of u64) -> u64 with DivideByZero + Overflow + OutOfBounds = $op
+
+data One:
+    One
+
+One satisfies Step
+
+fn run(i: u64, n: u64, a: Array of u64) -> u64 with OutOfBounds = if $when: One.One.step(i, n, a) else: 0
+=> E080 (gap 28) | E080 (gap 28) | E080 (gap 28)
+
+## row inherited: a refined parameter of a requirement
+@code
+cap Step:
+    fn step(a: Array of u64, i: u64 is fits(a), n: u64) -> u64 with OutOfBounds
+
+data One:
+    One
+
+One satisfies Step:
+    fn step(a: Array of u64, i: u64, n: u64) -> u64 with OutOfBounds = $op
+=> yes | yes | yes
+
+## row derived: a field read
+@code
+data Held:
+    Held(i: u64, a: Array of u64)
+
+    prop ok: forall (w: Self) -> $field
+
+fn run(w: Held, n: u64) -> u64 with OutOfBounds =
+    let i = w.i
+    let a = w.a
+    $op
+=> yes | yes | yes
+
+## row derived: the callback of `fold`
+@code
+data Held:
+    Held(i: u64, a: Array of u64)
+
+    prop ok: forall (w: Self) -> $field
+
+fn run(w: Held, n: u64) -> u64 with OutOfBounds = w.fold((i, a) -> $op)
+=> E080 (gap 29) | E080 (gap 29) | yes (gap 29)
+
+## row derived: `==` of data
+@code
+data Key:
+    Key(i: u64)
+
+fn run(i: u64, k: Key, n: u64, a: Array of u64) -> u64 with OutOfBounds =
+    let j = k.i
+    if $when && k == Key.Key(i):
+        let i = j
+        $op
+    else: 0
+=> E080 (gap 30) | E080 (gap 30) | test (gap 30)
+
+## row the compiler's: a clone for a known callback
+@code
+fn once(i: u64, f: u64 -> u64 with E) -> u64 with E = f(i)
+
+fn run(i: u64, n: u64, a: Array of u64) -> u64 with OutOfBounds = if $when: once(i, (_k: u64) -> $op) else: 0
+=> yes | yes | yes

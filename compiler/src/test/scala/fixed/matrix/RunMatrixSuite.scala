@@ -14,7 +14,7 @@ class RunMatrixSuite extends munit.FunSuite, EmitHarness, MatrixTests:
     MatrixTests.ended(Native.run(exe))
   }
 
-  rows("memory") { (keys, src) =>
+  List("memory", "authored-memory").foreach(rows(_) { (keys, src) =>
     val unit = compileCode(src)
     if unit.hasErrors then CheckMatrixSuite.codes(unit.diagnostics)
     else
@@ -23,4 +23,4 @@ class RunMatrixSuite extends munit.FunSuite, EmitHarness, MatrixTests:
       val counts = Native.counters(err)
       if code != 0 then "wrong"
       else List("allocs", "frame_allocs", "reuse_excl", "reuse_test_pass", "dups").map(counts).mkString("/")
-  }
+  })

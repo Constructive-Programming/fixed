@@ -11,7 +11,9 @@ import fixed.{CompilationUnit, compileCode}
 class CheckMatrixSuite extends munit.FunSuite, MatrixTests:
   import CheckMatrixSuite.*
 
-  List("fact-positions", "fact-sources", "prover-generics", "termination").foreach(rows(_)((_, src) => checked(src)))
+  List("authored-facts", "fact-positions", "fact-sources", "prover-generics", "termination").foreach(rows(_)((_, src) =>
+    checked(src)
+  ))
 
   test("the gaps the cells name are those the document lists"):
     val listed = """(?m)^\| (\d+) \|""".r.findAllMatchIn(Files.readString(Path.of("docs", "feature-matrix.md")))
