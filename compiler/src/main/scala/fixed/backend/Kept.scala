@@ -8,7 +8,7 @@ package fixed.backend
   * calls with each element, has a copy for those calls, which counts nothing either.
   *
   * Lanes may change no count of a value they share (Rule MM17.1), so what shares one calls a copy wherever that spares
-  * the count ([[spared]]), not only where it saves work: a lane of a `par`, a loop that fills an array, a function whose
+  * the count ([[lendableIn]]), not only where it saves work: a lane of a `par`, a loop that fills an array, a function whose
   * calls of itself are sides of a fork, and every copy, which one of these may have called.
   *
   * Borrowing is sound for any parameter, as [[Rc]] duplicates what a function takes out of one; [[walks]] says for which
@@ -43,20 +43,20 @@ object Kept:
       case Copy(g, _) => g
       case _          => f
 
-  /** `fns` with the copies, and the calls that go to them. Without `paying` only the copies that lanes need, so that
-    * every build mode takes the same programs.
+  /** `fns` with the copies, and the calls that go to them. `lanesOnly`: only the copies that lanes need, without
+    * which a build mode would refuse a `par` that another takes.
     */
-  def apply(fns: List[Fn], fip: String => Boolean, demands: DemandTable, paying: Boolean): List[Fn] =
+  def apply(fns: List[Fn], fip: String => Boolean, demands: DemandTable, lanesOnly: Boolean): List[Fn] =
     val byName = fns.map(f => f.name -> f).toMap
     val erased = Consume.erased(fns, demands)
     val plain = fns.map(f => f.name -> uses(f, erased)).toMap
     val judged = Core.reach(byName.keySet.filter(fip), byName)
     val eligible = fns.filterNot(f => judged(f.name) || Regions.direct(f.body).exists(fip))
     val read = eligible.flatMap(f => Consume.read(demands, f).map(f.name -> _)).toSet
-    val walked = if paying then walks(eligible.map(f => plain(f.name))) else Set.empty
+    val walked = if lanesOnly then Set.empty else walks(eligible.map(f => plain(f.name)))
 
     /** The parameters that a copy's calls borrow: those that pay, then those their function only reads. */
-    val pays = (if paying then walked ++ read else Set.empty).groupBy(_._1).values.flatMap(_.toList.sortBy(p =>
+    val pays = (if lanesOnly then Set.empty else walked ++ read).groupBy(_._1).values.flatMap(_.toList.sortBy(p =>
       (!walked(p), p._2)
     ).take(most)).toSet
 
@@ -64,13 +64,13 @@ object Kept:
       * caller, a last use would free the value in a second walk.
       */
     val rebuilt = pays -- read
-    val spare = spared(eligible.map(f => plain(f.name)))
+    val lendable = lendableIn(eligible.map(f => plain(f.name)))
 
     /** The parameters that every call of a function lends it, which its lanes would share: those it only passes on. */
     val always = eligible.map { f =>
       val again = Regions.calls(f.body).filter(_._2 == f.name).map(_._3)
       val forks = Forks.standing(f).filter(i => again.forall(_(i) == f.params(i)))
-      f.name -> (Lanes.standing(f) ++ forks).filter(i => (spare -- read)((f.name, i)))
+      f.name -> (Lanes.standing(f) ++ forks).filter(i => (lendable -- read)((f.name, i)))
     }.toMap.withDefaultValue(Set.empty)
 
     /** The code of `v`, its calls that keep an argument going to copies, and the copies it calls. A copy's call of its
@@ -83,7 +83,7 @@ object Kept:
       val loops = Consume.tailCalls(f.body, f.name).map((x, _) => x -> (f.name, Consume.inLoop(own, v._2)))
       val shares = Forks.lane(f.name) || Lanes.loop(f).isDefined
       val worth = if v._2.isEmpty then rebuilt else pays
-      val lends = if v._2.nonEmpty then spare else if shares then spare -- read else Set.empty
+      val lends = if v._2.nonEmpty then lendable else if shares then lendable -- read else Set.empty
       val kept = held(own, source).groupMap((x, g, _) => (x, g))((_, g, i) => (g, i))
       val to = Regions.calls(f.body).map { (x, g, _) =>
         val (at, rest) = kept.getOrElse((x, g), Nil).partition(worth)
@@ -131,7 +131,7 @@ object Kept:
     * them only to such parameters and to functions of the runtime that borrow them (Rule PR8.2.b). One that is stored,
     * returned, or given to code that is not known would be duplicated there.
     */
-  private def spared(fns: List[Fn]): Set[Param] =
+  private def lendableIn(fns: List[Fn]): Set[Param] =
     val passed = fns.flatMap { f =>
       val lets = Core.lets(f.body)
       val ends = (f.body :: lets.flatMap((_, rhs) => Core.branches(rhs))).flatMap(FipHeap.tails)

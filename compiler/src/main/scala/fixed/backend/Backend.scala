@@ -299,7 +299,7 @@ object Backend:
       val candidates = Core.merge(typeAxis, versions.candidates)(_ ++ _).view.mapValues(_.sortBy(_.key)).toMap
       val spans = (v: String) => lower.spans.getOrElse(v, Span.NoSpan)
       val fip = (f: String) => lower.fips.contains(f) || lower.nestedFips.contains(Steps.origin(f))
-      val all = Kept(versioned, fip, table, paying = ownership && budget > 0)
+      val all = Kept(versioned, fip, table, lanesOnly = !ownership || budget <= 0)
       val memory = Memory(all, table, spans, closures.built).run()
       val id = (name: String) => unit.symbols.prelude(name).toInt.toLong
       val arithmetic = Option.when(lower.arithHandled.nonEmpty && handles(all))((id("Overflow"), id("DivideByZero")))

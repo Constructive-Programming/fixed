@@ -315,7 +315,7 @@ Points the owner asked to keep in view (2026-12-25). None blocks the order above
   as its own, to build the result in its cell. A lane that calls it with a `p` from outside counted `p`, so
   `par f(work(moved(p, 1.0)), work(moved(p, 2.0)))` was `E113`, and a `tabulate` whose steps do the same ran in order,
   with no word but in the report. Now what lanes share is lent to a copy of `moved` that borrows it and builds a new
-  cell (`spec/memory_management.md` Rule PR8.2.a, `Kept.spared`): from a lane of a `par`, from the steps of an array and
+  cell (`spec/memory_management.md` Rule PR8.2.a, `Kept.lendableIn`): from a lane of a `par`, from the steps of an array and
   from a function whose calls of itself fork. The copies are those the compiler already made for a value that its caller
   keeps; new is only for whom. Still refused: a callee that keeps the value or a counted part of it (Rule MM17.3), and a
   function that takes apart the tree it recurses on while it forks.
