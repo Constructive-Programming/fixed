@@ -242,29 +242,54 @@ law of `Integral` says that a remainder is below its divisor. With an
 `i64`, test `n <= 0` and not `n == 0`, since the parameter may start
 below 0.
 
-## When you need a loop
+## Counting up
 
-A loop that passes nothing smaller is rejected:
+A function that calls itself may also count up to a bound:
 
 ```fixed
 fn countup(i: u64, n: u64) -> u64 with Overflow =
     if i >= n: i else: countup(i + 1, n)
+
+fn search(low: u64, high: u64, target: u64) -> u64 with Overflow =
+    if low >= high: low
+    else:
+        let middle = low + (high - low) / 2
+        if middle < target: search(middle + 1, high, target) else: search(low, middle, target)
+```
+
+The compiler takes a comparison that the function tests, here `i >= n`
+or `low >= high`, and proves that the distance between its two sides is
+at least 0 and falls at every call. The sides are made of parameters,
+names bound outside the function, constants, sizes, `+`, `-` and `*`. It
+must be the same distance at every call: a function with two counters,
+one for rows and one for columns, needs one function for each.
+
+A call in tail position, as here, is a jump and takes no stack.
+
+## When you need a loop
+
+A loop whose distance may be negative is rejected:
+
+```fixed
+fn meet(i: u64, n: u64) -> u64 with Overflow =
+    if i == n: i else: meet(i + 1, n)
 ```
 
 The compiler reports:
 
 ```text
-error[T027]: `countup` calls itself
-  hint: `countup` does not recurse on a part of a parameter, and the prover does not show that an integer it passes is at least 0 and below the parameter in that position: test it with an `if` whose condition the prover reads, or declare `with Diverge` in its row (and its callers') if it may not return. Other ways out: `fold`, `para`, a `match` on the parameter, `unfold`
+error[T027]: `meet` calls itself
+  hint: `meet` does not recurse on a part of a parameter, and the prover does not show that an integer it passes is at least 0 and below the parameter in that position, nor that the distance between `i` and `n` is at least 0 and falls at every call: test it with an `if` whose condition the prover reads, or declare `with Diverge` in its row (and its callers') if it may not return. Other ways out: `fold`, `para`, a `match` on the parameter, `unfold`
 ```
 
-Either count down instead, or bound the loop by folding a `Nat`
-unfolded from an iteration count, as `fibIter` in `examples/01_basics.fixed` does, or declare
-`with Diverge` on the function and on its callers:
+If `i` starts above `n`, it never meets `n`. Test `i >= n` instead,
+or bound the loop by folding a `Nat` unfolded from an iteration count, as
+`fibIter` in `examples/01_basics.fixed` does, or declare `with Diverge`
+on the function and on its callers:
 
 ```fixed
-fn countup(i: u64, n: u64) -> u64 with Diverge + Overflow =
-    if i >= n: i else: countup(i + 1, n)
+fn meet(i: u64, n: u64) -> u64 with Diverge + Overflow =
+    if i == n: i else: meet(i + 1, n)
 ```
 
 `Diverge` has no handler, so it reaches `main`'s row. Codata, for

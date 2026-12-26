@@ -50,7 +50,7 @@ fn shadowed(_a: Image, i: u64) -> u64 with OutOfBounds =
     if i < 3: last(a, i) else: 0
 
 // In range at the first call only.
-fn down(a: Image, i: u64) -> u64 with Overflow + OutOfBounds + Diverge = if i > 9: a.at(i) else: a.at(i) + down(a, i + 1)
+fn down(a: Image, i: u64) -> u64 with Overflow + OutOfBounds = if i > 9: a.at(i) else: a.at(i) + down(a, i + 1)
 
 fn even(a: Image, i: u64) -> u64 with Overflow + OutOfBounds + Diverge = if i > 9: 0 else: a.at(i) + odd(a, i + 1)
 fn odd(a: Image, i: u64) -> u64 with Overflow + OutOfBounds + Diverge = a.at(i) + even(a, i + 1)

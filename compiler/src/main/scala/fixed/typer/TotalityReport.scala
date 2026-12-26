@@ -52,8 +52,7 @@ final private[typer] class TotalityReport(
     * ponytail: tries every assignment of positions; a search that prunes would lift the limit.
     */
   private def structural(cycle: List[Code]): Option[Boolean] =
-    val inCycle = cycle.map(_.node).toSet
-    val calls = cycle.flatMap(c => edges(c.node).filter(e => e.call && inCycle(e.to)).map(c -> _))
+    val calls = inside(cycle)
     def ok(proving: Boolean)(pos: Map[Node, Int]): Boolean =
       def equal(from: Code, e: Edge) = e.same.get(pos(e.to)).contains(pos(from.node))
       val (whole, others) = calls.partition(equal)
@@ -67,6 +66,15 @@ final private[typer] class TotalityReport(
       )
       positions.exists(ok(proving = false)) || positions.exists(ok(proving = true))
     }
+
+  /** Whether `cycle` is one function that calls itself, at any type arguments, and a distance falls at every call. */
+  private def nears(cycle: List[Code]): Boolean =
+    cycle.forall(_.fn eq cycle.head.fn) && descent.nears(inside(cycle))
+
+  /** The calls of `cycle`'s functions to each other, each with its caller. */
+  private def inside(cycle: List[Code]): List[(Code, Edge)] =
+    val inCycle = cycle.map(_.node).toSet
+    cycle.flatMap(c => edges(c.node).filter(e => e.call && inCycle(e.to)).map(c -> _))
 
   /** Whether the arcs close no cycle: removing every node no arc enters, again and again, removes them all. */
   private def acyclic(arcs: List[(Node, Node)]): Boolean =
@@ -95,7 +103,7 @@ final private[typer] class TotalityReport(
         lazy val decreases = structural(cycle)
         if cycle.forall(o => copied(o).isDefined && defaultOf(o).forall(d => reaches.get(d).exists(_(d)))) then None
         else if throughSelf then Some(selfCycle(cycle, inCycle))
-        else if cycle.forall(diverges) || decreases.contains(true) then None
+        else if cycle.forall(diverges) || decreases.contains(true) || nears(cycle) then None
         else if decreases.isEmpty then
           val msg =
             s"${naming(cycle, "")}: the check of structural recursion tries at most $assignments assignments" +
@@ -225,8 +233,11 @@ object TotalityReport:
                   "in the row of a function that does the recursion (a capability member's row is the capability's)"
               val counts =
                 if calls.exists(_.args.exists(descent.integer)) then
+                  val distance = calls.iterator.flatMap(descent.tried(c, _)).nextOption().fold("")((a, b) =>
+                    s", nor that the distance between `$a` and `$b` is at least 0 and falls at every call"
+                  )
                   ", and the prover does not show that an integer it passes is at least 0 and below the parameter in " +
-                    "that position: test it with an `if` whose condition the prover reads, or"
+                    s"that position$distance: test it with an `if` whose condition the prover reads, or"
                 else ":"
               (
                 diverge,

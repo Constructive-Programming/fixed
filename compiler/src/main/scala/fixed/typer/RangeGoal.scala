@@ -424,7 +424,7 @@ final private[typer] class RangeGoal(
     )
 
   /** What `m` reads of its receiver, `Sized.size` or a side of a `Grid`, by name. */
-  private def measured(m: Trees.MethodCall): Option[String] =
+  def measured(m: Trees.MethodCall): Option[String] =
     if member(m, "Sized", "size") then Some(sizeOf) else sides.find(member(m, "Grid", _))
 
   private def member(m: Trees.MethodCall, cap: String, name: String): Boolean =
@@ -557,8 +557,8 @@ final private[typer] class RangeGoal(
 
   /** The term of `t` at this goal's site, and its size there. */
   def here(t: Tree): Option[Term] = term(t, ctx.local)
-
-  def sizeHere(t: Tree): Option[Term] = size(t, sizeOf, ctx.local, VarType.U64)
+  def sizeHere(t: Tree): Option[Term] = sizeIn(t, sizeOf, ctx.local)
+  def sizeIn(t: Tree, m: String, scope: Map[String, SymbolId]): Option[Term] = size(t, m, scope, VarType.U64)
 
   /** Whether what is known at this goal's site shows `goal`, by members of the built-in types and laws alone. */
   def shows(goal: Formula): Boolean =

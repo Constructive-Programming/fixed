@@ -56,6 +56,6 @@ object Refinements:
     */
   private def show(f: Formula): String = Obligation.show(f, binding)
 
-  private def binding(n: String): String =
+  def binding(n: String): String =
     val base = n.replaceAll("[#~][0-9]+", "")
     if base.isEmpty || base.startsWith(".") then s"_$base" else base

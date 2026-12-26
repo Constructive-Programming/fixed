@@ -107,7 +107,7 @@ compiler/src/main/scala/fixed/
     Totality.scala                  — the call graph of Rules 7.4.h and 7.4.j: its nodes and edges
     TotalityConcrete.scala          — concrete receiver inference behind bounds and generic bodies
     TotalityTypes.scala             — shared type-shape helpers for the totality check
-    Descent.scala                   — whether the prover shows that a recursive call passes a smaller integer
+    Descent.scala                   — whether the prover shows that a recursive call passes a smaller integer, or a smaller distance
     TotalityReport.scala            — its cycles, the descent measure and T027 / T028 with their hints (split out, 2026-12-08)
     Unifier.scala                   — persistent substitution over TypeVars (M3)
     Members.scala                   — member lookup, instantiation, derived fold / unfold (M4)

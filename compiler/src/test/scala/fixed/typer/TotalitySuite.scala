@@ -24,7 +24,7 @@ class TotalitySuite extends munit.FunSuite:
   /** The hint for `fn` where a call passes an integer. */
   private def notBelow(fn: String): String =
     s"`$fn` does not recurse on a part of a parameter, and the prover does not show that an integer it passes is at " +
-      "least 0 and below the parameter in that position: test it with an `if`"
+      "least 0 and below the parameter in that position"
 
   /** The first way out the hint names. */
   private def first(d: Diagnostic): String = d.suggestion.getOrElse("").split(". Other ways out").head
@@ -408,7 +408,6 @@ class TotalitySuite extends munit.FunSuite:
     List(
       "fn f(n: i64) -> i64 with Overflow = if n == 0: 0 else: f(n - 1)\n",
       "fn f(n: u64) -> u64 = if n == 0: 0 else: f(n)\n",
-      "fn f(i: u64, n: u64) -> u64 with Overflow = if i >= n: i else: f(i + 1, n)\n",
       "fn f(a: u64, b: u64) -> u64 = if a == 0: b else: f(b, a - 1)\n",
       "fn f(n: u64) -> u64 =\n    let k = n\n    let n = 10\n    if n == 0: k else: f(n - 1)\n",
       "fn f(n: u64) -> u64 = f(n.wrappingSub(1))\n",
@@ -446,7 +445,7 @@ class TotalitySuite extends munit.FunSuite:
     accepted(src.replace("List.Cons(_, _) => 1 + len(xs.tail())", "List.Cons(_, t) => 1 + len(t)"))
 
   test("a function that builds data from a seed: `unfold` first"):
-    val src = list + "fn upto(i: u64, n: u64) -> L = if i >= n: L.E else: L.C(i, upto(i + 1, n))\n"
+    val src = list + "fn upto(i: u64, n: u64) -> L with Overflow = if i == n: L.E else: L.C(i, upto(i + 1, n))\n"
     val List(d) = rejected(src): @unchecked
     assertEquals(d.span.start, at(src, "upto(i + 1"))
     assert(first(d).contains("with `unfold`"), d)
