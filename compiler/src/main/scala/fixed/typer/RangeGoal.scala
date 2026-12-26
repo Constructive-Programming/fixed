@@ -13,6 +13,7 @@ import fixed.typer.Ranges.{
   dataType,
   isArray,
   isLiteral,
+  leaves,
   nonzeroLiteral,
   ofGrid,
   sides,
@@ -279,12 +280,15 @@ final private[typer] class RangeGoal(
         }
       case a: Trees.Apply if sure                                                    => called(a, scope)
       case _: Trees.IfExpr | _: Trees.MatchExpr | _: Trees.Block if sure && branches => branched(t, scope)
-      case m @ Trees.MethodCall(a, op @ ("wrappingAdd" | "wrappingMul"), Some(List(b)), _)
-          if sure && arrays && member(m, "Numeric", op) =>
+      case m @ Trees.MethodCall(a, op @ ("wrappingAdd" | "wrappingSub" | "wrappingMul"), Some(List(b)), _)
+          if sure && branches && member(m, "Numeric", op) =>
         intType(m).map { vt =>
           val v = fresh(vt)
           term(a, scope).zip(term(b, scope)).foreach { (x, y) =>
-            val exact = if op == "wrappingAdd" then Term.Add(x, y) else Term.Mul(x, y)
+            val exact = op match
+              case "wrappingAdd" => Term.Add(x, y)
+              case "wrappingSub" => Term.Sub(x, y)
+              case _             => Term.Mul(x, y)
             hyps += Formula.Implies(inRange(exact, vt), Formula.Cmp(CmpOp.Eq, v, exact))
           }
           v
@@ -357,7 +361,7 @@ final private[typer] class RangeGoal(
   private def branches(t: Tree, vt: VarType)(
       read: (Tree, Map[String, SymbolId]) => Option[Term]
   )(before: String => Any): Option[Term] =
-    s.contextOf(t).map(_.facts.size).flatMap(leaves(t, _)) match
+    s.contextOf(t).map(_.facts.size).flatMap(leaves(s, t, _)) match
       case Some(List((end, facts, local))) =>
         facts.foreach(known)
         read(end, local)
@@ -379,18 +383,6 @@ final private[typer] class RangeGoal(
             hyps += cases.reduce(Formula.Or(_, _))
             Some(v)
       case _ => None
-
-  /** Each branch of `t` that returns: its last expression, the conditions known there beside the `outer` ones known at
-    * `t`, and its scope; none where the typer recorded no context.
-    */
-  private def leaves(
-      t: Tree,
-      outer: Int
-  ): Option[List[(Tree, List[(Tree, Map[String, SymbolId])], Map[String, SymbolId])]] =
-    val ends = tails(t).filterNot(s.typeOf(_).contains(Type.NeverType)).map(e => s.contextOf(e).map(e -> _))
-    Option.when(ends.forall(_.isDefined))(ends.flatten.map((e, at) =>
-      (e, at.facts.dropRight(outer), at.local)
-    ))
 
   /** The premises `read` adds, as one formula in place of them: true only where the code read ran. What was stated
     * once for a goal is stated again outside.
@@ -729,6 +721,10 @@ final private[typer] class RangeGoal(
         formula(a, scope, sure, positive).zip(right).map((x, y) =>
           if op == And then Formula.And(x, y) else Formula.Or(x, y)
         )
+
+      /** `c == true` is `c`, as a `match` on a condition states it. */
+      case Trees.BinOp(Eq, a, Trees.BoolLit(b, _), _) =>
+        formula(a, scope, sure, positive == b).map(f => if b then f else Formula.Not(f))
       case Trees.BinOp(op, a, b, _) if cmp.contains(op) && intType(a).orElse(intType(b)).isDefined =>
         term(a, scope, sure).zip(term(b, scope, sure)).map((x, y) => Formula.Cmp(cmp(op), x, y))
       case Trees.Ident(n, _) =>

@@ -71,10 +71,10 @@ class PropsSuite extends munit.FunSuite:
     assertEquals(compile(List(fits), steps = 0).diagnostics.map(_.code), List(DiagCode.E103), "its range goal too")
 
   /** The code of `props` in a `cap`, beside `fn g(d: E) -> u8`, whose result the range goals know by its type only (a
-    * wrapping member's value has no term, `spec/effects.md` Rule E3.6.e.4).
+    * saturating member's value has no term, `spec/effects.md` Rule E3.6.e.4).
     */
   private def withG(props: String*): String =
-    "data E:\n    A\n    B\nfn g(d: E) -> u8 = match d:\n    E.A => 1\n    E.B => (1).wrappingAdd(1)\ncap C:\n" +
+    "data E:\n    A\n    B\nfn g(d: E) -> u8 = match d:\n    E.A => 1\n    E.B => (1).saturatingAdd(1)\ncap C:\n" +
       props.map("    " + _ + "\n").mkString + "fn main() -> () = ()\n"
 
   /** Each diagnostic of `code` as the text it spans from the first occurrence of one of `at` that starts there (`?`

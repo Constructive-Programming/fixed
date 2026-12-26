@@ -1,5 +1,8 @@
 package fixed.typer
 
+import fixed.compileCode
+import fixed.util.DiagCode
+
 import TotalitySuite.{accepted, rejected}
 
 /** Rule 7.4.h, point 1: a function that calls itself descends where the distance between the two sides of one comparison
@@ -36,6 +39,15 @@ class CountingSuite extends munit.FunSuite:
     "a member of `self`" ->
       ("data D:\n    D(n: u64)\n\ncap C:\n    fn c(i: u64) -> u64 with Overflow\n\nD satisfies C:\n" +
         "    fn c(i: u64) = if i < 9: self.c(i + 1) else: i\n"),
+    "a `match` on the condition" ->
+      ("fn f(i: u64, n: u64) -> u64 with Overflow =\n    match i < n:\n        true => f(i + 1, n)\n" +
+        "        false => i\n"),
+    "a `match` on its opposite" ->
+      "fn f(i: u64, n: u64) -> u64 with Overflow =\n    match i >= n:\n        true => i\n        _ => f(i + 1, n)\n",
+    "a `wrappingAdd` that does not wrap" ->
+      "fn f(i: u64, n: u64) -> u64 = if i < n: f(i.wrappingAdd(1), n) else: i\n",
+    "a `wrappingSub` that does not wrap" ->
+      "fn f(n: u64) -> u64 = if n > 0: f(n.wrappingSub(1)) else: n\n",
     "a shadowed name in an argument" ->
       "fn f(i: u64, n: u64) -> u64 with Overflow =\n    if i >= n: i\n    else:\n        let i = i + 1\n        f(i, n)\n"
   )
@@ -61,6 +73,13 @@ class CountingSuite extends munit.FunSuite:
         "    else: f(x + 1, y)\n"),
     "two counters that set each other back" ->
       "fn f(x: u64, y: u64) -> u64 with Overflow = if x < 9 && y < 9: f(x + 1, 0) + f(0, y + 1) else: 0\n",
+    "a `wrappingAdd` that may wrap" ->
+      "fn f(i: u64, n: u64) -> u64 = if i <= n: f(i.wrappingAdd(1), n) else: i\n",
+    "a `wrappingSub` that may wrap" ->
+      "fn f(n: u64) -> u64 = if n > 0: f(n.wrappingSub(2)) else: n\n",
+    "the case of a `match` where the condition is false" ->
+      ("fn f(i: u64, n: u64) -> u64 with Overflow =\n    match i < n:\n        true => i\n" +
+        "        false => f(i + 1, n)\n"),
     "passed as a value" ->
       "fn f(i: u64) -> u64 with Overflow = if i > 9: 0 else: [i + 1].map(f).fold(0, (a, b) -> a + b)\n"
   )
@@ -70,6 +89,12 @@ class CountingSuite extends munit.FunSuite:
 
   test("Rule 7.4.h: a distance that may be negative, stay or grow is T027"):
     open.foreach((why, src) => assertEquals(rejected(src).map(_.message), List("`f` calls itself"), why))
+
+  test("Rule E3.6.d, item 2: a `match` on a condition states it, as an `if` does"):
+    val src = "fn next(i: u64) -> u64 =\n    match i < 9:\n        true => i + 1\n        false => i\n"
+    accepted(src)
+    val other = src.replace("true", "yes").replace("false", "true").replace("yes", "false")
+    assertEquals(compileCode(other).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
 
   test("Rule 7.4.h: a cycle through two functions has no distance"):
     val bound = "fn f(n: u64) -> u64 with Overflow =\n" +

@@ -249,8 +249,9 @@ object TotalityReport:
     /** Whether call `e` passes a member of a parameter or of a value matched from one (`t.rest`, `xs.tail()`). */
     private def computed(e: Edge): Boolean =
       e.args.exists {
-        case Trees.MethodCall(Trees.Ident(p, _), _, _, _) => params(p) || fields.contains(p)
-        case _                                            => false
+        case m @ Trees.MethodCall(Trees.Ident(p, _), _, _, _) => (params(p) || fields.contains(p)) &&
+          !descent.integer(m)
+        case _ => false
       }
 
     /** Whether call `e` is inside a callback of a parameter's derived `fold` or `para`. */

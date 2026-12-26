@@ -416,6 +416,19 @@ object Ranges:
     case Trees.MatchExpr(_, cases, _)            => cases.flatMap(c => tails(c.body))
     case other                                   => List(other)
 
+  /** Each branch of `t` that returns: its last expression, the conditions known there beside the `outer` ones known at
+    * `t`, and its scope; none where the typer recorded no context.
+    */
+  private[typer] def leaves(
+      s: TyperState,
+      t: Tree,
+      outer: Int
+  ): Option[List[(Tree, List[(Tree, Map[String, SymbolId])], Map[String, SymbolId])]] =
+    val ends = tails(t).filterNot(s.typeOf(_).contains(Type.NeverType)).map(e => s.contextOf(e).map(e -> _))
+    Option.when(ends.forall(_.isDefined))(ends.flatten.map((e, at) =>
+      (e, at.facts.dropRight(outer), at.local)
+    ))
+
   /** `List.Cons(h, _)`, as a layer an `unfold` step returns, gives the element `h`;
     * `List.unfold(seed, step)` has the elements of the one layer its step's results build.
     */
