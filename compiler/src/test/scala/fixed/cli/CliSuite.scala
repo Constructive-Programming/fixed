@@ -10,6 +10,9 @@ import fixed.{CompilationUnit, Main}
 
 class CliSuite extends munit.FunSuite:
 
+  /** One test starts four JVMs in turn, each with its own limit of 60 s: munit's 30 s is too short on a busy machine. */
+  override val munitTimeout = scala.concurrent.duration.Duration(240, "s")
+
   private val testDir: Path = Files.createDirectories(Path.of("target", "cli-tests"))
 
   private def writeFixture(name: String, code: String): Path =
