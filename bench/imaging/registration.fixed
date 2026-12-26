@@ -1,0 +1,188 @@
+// Rigid registration by mutual information (Viola and Wells; Maes et al.): the shift and the angle that lay one image over
+// another of the same head whose tissues have other values, as MRI has beside CT. The still image is the Shepp-Logan
+// phantom; the moving one is turned and shifted, its bone dark and its soft tissue bright. The cost of a pose is the
+// mutual information of the pixels that it lays over each other, from a histogram of 32 × 32 pairs of levels, negated.
+// The search asks for the costs of six poses about the best so far and halves its step where none is better: first at
+// half the size, then at the full one. The cost is a closure that the search is given, and the six run in one `par`,
+// each with a histogram of its own that it writes in place; no other kernel has lanes that are not of a `tabulate`.
+// The result is the target registration error: how far, in pixels, the found pose puts a corner from its true place, at
+// most. In `f64` throughout.
+// Size: side n; input: n (256)
+use std.io.Console
+
+type Image = Grid of f64
+type Counts = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+// The size: the first line of standard input (0 if it is not a number).
+fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
+
+fn upto(n: u64) -> List of u64 =
+    List.unfold(0, (i) ->
+        if i >= n:
+            List.Nil
+        else:
+            List.Cons(i, i + 1)
+    )
+
+// An ellipse of the phantom: its value, half axes, centre, and the cosine and sine of its angle.
+data Ellipse:
+    Ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, c: f64, s: f64)
+
+fn ellipse(v: f64, a: f64, b: f64, x: f64, y: f64, degrees: f64) -> Ellipse =
+    let t = degrees * f64.pi / 180.0
+    Ellipse.Ellipse(v, a, b, x, y, t.cos(), t.sin())
+
+fn sheppLogan() -> List of Ellipse =
+    [
+        ellipse(1.0, 0.69, 0.92, 0.0, 0.0, 0.0),
+        ellipse(-0.8, 0.6624, 0.874, 0.0, -0.0184, 0.0),
+        ellipse(-0.2, 0.11, 0.31, 0.22, 0.0, -18.0),
+        ellipse(-0.2, 0.16, 0.41, -0.22, 0.0, 18.0),
+        ellipse(0.1, 0.21, 0.25, 0.0, 0.35, 0.0),
+        ellipse(0.1, 0.046, 0.046, 0.0, 0.1, 0.0),
+        ellipse(0.1, 0.046, 0.046, 0.0, -0.1, 0.0),
+        ellipse(0.1, 0.046, 0.023, -0.08, -0.605, 0.0),
+        ellipse(0.1, 0.023, 0.023, 0.0, -0.606, 0.0),
+        ellipse(0.1, 0.023, 0.046, 0.06, -0.605, 0.0)
+    ]
+
+// The value ellipse `e` adds at (px, py).
+fn valueAt(e: Ellipse, px: f64, py: f64) -> f64 =
+    let dx = px - e.x
+    let dy = py - e.y
+    let u = (dx * e.c + dy * e.s) / e.a
+    let w = (dy * e.c - dx * e.s) / e.b
+    if (u * u + w * w).ieeeLe(1.0): e.v else: 0.0
+
+// The centre of cell `i` of `n` across [-1, 1].
+fn centre(i: u64, n: u64) -> f64 = (i.toF64() + 0.5) * 2.0 / n.toF64() - 1.0
+
+// The phantom at a point.
+fn head(es: List of Ellipse, px: f64, py: f64) -> f64 = es.fold(0.0, (acc, e) -> acc + valueAt(e, px, py))
+
+// The same tissue in the other image: air and bone are dark, what lies between is bright.
+fn other(v: f64) -> f64 = 4.0 * v * (1.0 - v)
+
+// A pose: a shift in [-1, 1], after a turn by an angle in radians.
+data Pose:
+    Pose(x: f64, y: f64, angle: f64)
+
+fn still(n: u64) -> Image with Overflow =
+    let es = sheppLogan()
+    Grid.tabulate(n, n, (x, y) -> head(es, centre(x, n), centre(y, n)))
+
+// The image that pose `t` lays over the still one.
+fn moving(n: u64, t: Pose) -> Image with Overflow =
+    let es = sheppLogan()
+    let (c, s) = (t.angle.cos(), t.angle.sin())
+    Grid.tabulate(n, n, (x, y) ->
+        let (px, py) = (centre(x, n), centre(y, n))
+        other(head(es, px * c - py * s + t.x, px * s + py * c + t.y))
+    )
+
+// Half the size: each pixel the mean of four.
+fn halved(img: Image) -> Image with Overflow + OutOfBounds =
+    Grid.tabulate(img.width / 2, img.height / 2, (x, y) ->
+        (img.at(2 * x, 2 * y) + img.at(2 * x + 1, 2 * y) + img.at(2 * x, 2 * y + 1) + img.at(2 * x + 1, 2 * y + 1)) / 4.0
+    )
+
+// The image at column `u`, row `w` (in pixels), between its four neighbours; 0 past the edge.
+fn bilinear(img: Image, u: f64, w: f64) -> f64 with Overflow + OutOfBounds =
+    let last = (img.width - 1).toF64()
+    if (0.0).ieeeLe(u) && u.ieeeLt(last) && (0.0).ieeeLe(w) && w.ieeeLt(last):
+        let (x, y) = (u.truncateToU64(), w.truncateToU64())
+        let (fx, fy) = (u - x.toF64(), w - y.toF64())
+        (img.at(x, y) * (1.0 - fx) + img.at(x + 1, y) * fx) * (1.0 - fy) + (img.at(x, y + 1) * (1.0 - fx) + img.at(x + 1, y + 1) * fx) * fy
+    else:
+        0.0
+
+// The level of a value in [0, 1], of 32.
+fn level(v: f64) -> u64 with Overflow =
+    let l = (v * 31.0 + 0.5).truncateToU64()
+    if l < 32: l else: 31
+
+fn zeros(n: u64) -> Counts = Updating.tabulate(n, (_i) -> 0)
+
+// How many pixels of the still image at each level lie under each level of the moving one, laid over it by pose `t`.
+fn pairs(a: Image, b: Image, t: Pose) -> Counts with Overflow + OutOfBounds =
+    let (w, h) = (a.width, a.height)
+    let (c, s) = (t.angle.cos(), t.angle.sin())
+    let half = w.toF64() / 2.0
+    upto(h).fold(zeros(1024), (rows, y) ->
+        let py = centre(y, h) - t.y
+        upto(w).fold(rows, (counts, x) ->
+            let px = centre(x, w) - t.x
+            let v = bilinear(b, (px * c + py * s + 1.0) * half - 0.5, (py * c - px * s + 1.0) * half - 0.5)
+            let i = level(a.at(x, y)) * 32 + level(v)
+            let k = counts.at(i)
+            counts.set(i, k + 1)
+        )
+    )
+
+fn sums(f: u64 -> u64 with Arithmetic + OutOfBounds) -> Counts with Arithmetic + OutOfBounds = Updating.tabulate(32, f)
+
+// The mutual information of the two levels of a pair, in nats.
+fn information(counts: Counts) -> f64 with Arithmetic + OutOfBounds =
+    let rows = sums((r) -> upto(32).fold(0, (s, c) -> s + counts.at(r * 32 + c)))
+    let columns = sums((c) -> upto(32).fold(0, (s, r) -> s + counts.at(r * 32 + c)))
+    let all = upto(32).fold(0, (s, r) -> s + rows.at(r)).toF64()
+    upto(1024).fold(0.0, (acc, i) ->
+        let k = counts.at(i)
+        if k == 0: acc
+        else:
+            let p = k.toF64()
+            acc + p / all * (p * all / (rows.at(i / 32).toF64() * columns.at(i % 32).toF64())).log()
+    )
+
+data Found:
+    Found(cost: f64, pose: Pose)
+
+fn better(a: Found, b: Found) -> Found = if b.cost.ieeeLt(a.cost): b else: a
+
+// The least of six; of equal ones the first.
+fn least(a: Found, b: Found, c: Found, d: Found, e: Found, f: Found) -> Found =
+    better(better(better(better(better(a, b), c), d), e), f)
+
+fn tried(cost: Pose -> f64 with Arithmetic + OutOfBounds, p: Pose) -> Found with Arithmetic + OutOfBounds = Found.Found(cost(p), p)
+
+// `rounds` rounds of the search from `best`, with steps of `step`.
+fn search(cost: Pose -> f64 with Arithmetic + OutOfBounds, best: Found, step: f64, rounds: u64) -> Found with Arithmetic + OutOfBounds =
+    if rounds == 0: best
+    else:
+        let (x, y) = (best.pose.x, best.pose.y)
+        let angle = best.pose.angle
+        let near = par least(
+            tried(cost, Pose.Pose(x + step, y, angle)),
+            tried(cost, Pose.Pose(x - step, y, angle)),
+            tried(cost, Pose.Pose(x, y + step, angle)),
+            tried(cost, Pose.Pose(x, y - step, angle)),
+            tried(cost, Pose.Pose(x, y, angle + step)),
+            tried(cost, Pose.Pose(x, y, angle - step))
+        )
+        if near.cost.ieeeLt(best.cost): search(cost, near, step, rounds - 1)
+        else: search(cost, best, step / 2.0, rounds - 1)
+
+// The pose that lays `b` over `a`, from `start`.
+fn registered(a: Image, b: Image, start: Pose, step: f64, rounds: u64) -> Pose with Arithmetic + OutOfBounds =
+    let cost = (t: Pose) -> 0.0 - information(pairs(a, b, t))
+    search(cost, tried(cost, start), step, rounds).pose
+
+// How far apart two poses put the corner (px, py).
+fn apart(t: Pose, u: Pose, px: f64, py: f64) -> f64 =
+    let dx = px * (t.angle.cos() - u.angle.cos()) - py * (t.angle.sin() - u.angle.sin()) + t.x - u.x
+    let dy = px * (t.angle.sin() - u.angle.sin()) + py * (t.angle.cos() - u.angle.cos()) + t.y - u.y
+    (dx * dx + dy * dy).sqrt()
+
+fn greater(a: f64, b: f64) -> f64 = if a.ieeeLt(b): b else: a
+
+fn main() -> () with Console + Decode + Arithmetic + OutOfBounds =
+    let n = readSize()
+    let truth = Pose.Pose(0.07, -0.05, 0.14)
+    let (a, b) = (still(n), moving(n, truth))
+    let coarse = registered(halved(a), halved(b), Pose.Pose(0.0, 0.0, 0.0), 0.0625, 20)
+    let found = registered(a, b, coarse, 0.0078125, 20)
+    let most = greater(
+        greater(apart(found, truth, 1.0, 1.0), apart(found, truth, -1.0, 1.0)),
+        greater(apart(found, truth, 1.0, -1.0), apart(found, truth, -1.0, -1.0))
+    )
+    Console.printLine((most * n.toF64() / 2.0).show())

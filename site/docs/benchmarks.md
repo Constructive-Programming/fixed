@@ -11,7 +11,7 @@ Three suites, all reproducible from the repository:
    in C. The report of each run gives, per program, wall time, peak
    RSS, instructions, cycles, and the runtime's allocation, reuse,
    `dup` and `drop` counters. This page summarises the latest one.
-2. **[Imaging kernels](#imaging-kernels)**: ten programs over numeric
+2. **[Imaging kernels](#imaging-kernels)**: eleven programs over numeric
    arrays under `bench/imaging`, measured the same way.
 3. **[Front-end suite](#front-end-suite)**: JMH over the compiler's
    own scanner, parser, namer and typer, one op = one pass over the
@@ -149,7 +149,7 @@ their instructions (`bintrees` −1%).
 
 ## Imaging kernels
 
-Ten programs over the packed array of numbers, each with a C version
+Eleven programs over the packed array of numbers, each with a C version
 (`bench/imaging/c`), built and measured as the runtime programs are:
 
 - `phantom_fbp`: the Shepp-Logan phantom at 256 × 256, its Radon
@@ -163,6 +163,11 @@ Ten programs over the packed array of numbers, each with a C version
 - `sirt`: ten rounds of an iterative reconstruction (SIRT) of the
   128 × 128 phantom. Each round projects the image and back-projects the
   difference from the measured projections.
+- `registration`: the shift and the angle that lay a 256 × 256 image over
+  another of the same head whose tissues have other values, as MRI has
+  beside CT. A search is given the cost, mutual information, as a closure
+  and asks for six of them at a time in one `par`. The result is how far
+  a corner is from its true place, 0.38 pixels.
 - `beer_lambert`: 4,194,304 raw `u16` detector counts from standard
   input to line integrals.
 - `lodopab_fbp`: one measured CT slice of

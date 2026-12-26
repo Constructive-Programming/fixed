@@ -58,6 +58,13 @@ class ImagingSuite extends munit.FunSuite, EmitHarness:
     val errors = results("sirt", "32\n".getBytes, shared = 21)
     assert(errors.forall(_ < 0.16), errors)
 
+  /** Without the search a corner is about 9 pixels off. The failed reuse tests are of `Raster` cells; a histogram that
+    * was copied would add one for a pixel.
+    */
+  test("registration: six costs in a `par`, given as a closure, find the pose of the other image"):
+    val pixels = results("registration", "64\n".getBytes, shared = 3)
+    assert(pixels.forall(_ < 1), pixels)
+
   test("phantom_fbp: the reconstruction is near the phantom"):
     val errors = results("phantom_fbp", "64\n".getBytes, shared = 1)
     assert(errors.forall(_ < 0.1), errors)
