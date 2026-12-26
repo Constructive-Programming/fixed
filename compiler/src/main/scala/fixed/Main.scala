@@ -216,7 +216,7 @@ object Main:
       val formatCheck = if explainSel then None else requireBuildFormat(opts.format, handlers)
       formatCheck.getOrElse {
         withCompiled(file, opts) { unit =>
-          backend(unit, opts, handlers, emitSuccessPayload = !explainSel) { ir =>
+          backend(unit, opts.copy(mode = opts.mode.on(ship.target)), handlers, emitSuccessPayload = !explainSel) { ir =>
             val shipCode = Backend
               .ship(
                 ir,

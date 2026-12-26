@@ -967,7 +967,7 @@ The reason: an array of `u8` or of a two-byte enumeration should take one or two
 - **A stop on the device** (an arithmetic panic, an abort that reaches the end of `main`, an internal error, out of memory, a stack overflow) writes its message and status to a buffer the host passed, and ends the wave. The host then writes the output printed so far, then `fixed: <message>` on the standard error, and exits with the status: `fixed: panic: arithmetic overflow at <file>:<line>:<column>` and status 101, as the host runtime does.
 - Parallel lanes (§17) are emitted for the CPU only; the GPU target runs the sequential program.
 
-*Note (not a rule):* the device tests of this runtime (`GpuSuite`, enabled by `FIXED_GPU_TESTS=1`) last passed on 2026-12-23 on a `gfx1151`; they are listed in `docs/plans/phase-4.0-backend-slice.md` §4.8. A kernel that does not end cannot be stopped from the host and may hold the GPU until it is reset, so a program is run on the device only after its host build has ended on the same input.
+*Note (not a rule):* the device tests of this runtime (`GpuSuite`, enabled by `FIXED_GPU_TESTS=1`) last passed on 2026-12-26 on a `gfx1151`; they are listed in `docs/plans/phase-4.0-backend-slice.md` §4.8. A kernel that does not end cannot be stopped from the host and may hold the GPU until it is reset, so a program is run on the device only after its host build has ended on the same input.
 
 ## 17. Structured parallelism
 

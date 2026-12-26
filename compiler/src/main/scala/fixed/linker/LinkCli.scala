@@ -275,7 +275,7 @@ object LinkCli:
       Console.err.println(reporter.formatAll)
 
   private def shipUnit(unit: CompilationUnit, mode: Mode, out: Path, cfg: ShipCfg): Int =
-    Backend.build(unit, mode) match
+    Backend.build(unit, mode.on(cfg.target)) match
       case Left(ds) =>
         emitDiags(unit.source, ds)
         ds.filter(_.isError).map(_.code.errorClass).minOption.getOrElse(1)

@@ -76,7 +76,11 @@ final case class Mode(
     scalar: Boolean = true,
     parallel: Boolean = true,
     selections: Map[List[SymbolId], SymbolId] = Map.empty
-)
+):
+
+  /** This mode for a build for `target`: a GPU runs one lane (`spec/memory_management.md` Rule MM16.4). */
+  def on(target: Option[String]): Mode =
+    if target.exists(_.startsWith("amdgcn")) then copy(parallel = false) else this
 
 object Mode:
   val Default: Mode = Mode(Versions.budget)
