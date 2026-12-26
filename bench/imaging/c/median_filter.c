@@ -6,7 +6,7 @@ static uint64_t near(uint64_t x, uint64_t d, uint64_t n) {
     return x + d < 2 ? 0 : x + d - 2 >= n ? n - 1 : x + d - 2;
 }
 
-static float clean(uint64_t x, uint64_t y) { return (float)((x * 97 + y * 61 + x * y / 8) % 8192 + 20000); }
+static float clean(uint64_t x, uint64_t y) { return (float)(int64_t)((x * 97 + y * 61 + x * y / 8) % 8192 + 20000); }
 
 static void run(void) {
     uint64_t n = read_size(), size = n * n;

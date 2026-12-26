@@ -17,7 +17,7 @@ static double value_at(const ellipsoid *e, double px, double py, double pz) {
     return u * u + v * v + w * w <= 1.0 ? e->v : 0.0;
 }
 
-static double centre(uint64_t i, uint64_t n) { return ((double)i + 0.5) * 2.0 / (double)n - 1.0; }
+static double centre(uint64_t i, uint64_t n) { return (real(i) + 0.5) * 2.0 / real(n) - 1.0; }
 
 static double between(double a, double b, double f) { return a * (1.0 - f) + b * f; }
 
@@ -30,18 +30,18 @@ static double bilinear(const double *v, uint64_t n, uint64_t x, uint64_t y, uint
 static bool inside(double u, double last) { return 0.0 <= u && u < last; }
 
 static double trilinear(const double *img, uint64_t n, double u, double v, double w) {
-    double last = (double)(n - 1);
+    double last = real(n - 1);
     if (!(inside(u, last) && inside(v, last) && inside(w, last))) return 0.0;
-    uint64_t x = (uint64_t)u, y = (uint64_t)v, z = (uint64_t)w;
-    double fx = u - (double)x, fy = v - (double)y;
-    return between(bilinear(img, n, x, y, z, fx, fy), bilinear(img, n, x, y, z + 1, fx, fy), w - (double)z);
+    uint64_t x = whole(u), y = whole(v), z = whole(w);
+    double fx = u - real(x), fy = v - real(y);
+    return between(bilinear(img, n, x, y, z, fx, fy), bilinear(img, n, x, y, z + 1, fx, fy), w - real(z));
 }
 
 static double *image(uint64_t size) { return malloc(size * sizeof(double)); }
 
 static void run(void) {
     uint64_t n = read_size(), size = n * n * n;
-    double step = 2.0 / (double)n, half = (double)n / 2.0, last = (double)(n - 1);
+    double step = 2.0 / real(n), half = real(n) / 2.0, last = real(n - 1);
     const ellipsoid es[] = {
         make(1.0, 0.69, 0.92, 0.81, 0.0, 0.0, 0.0, 0.0),        make(-0.8, 0.6624, 0.874, 0.78, 0.0, -0.0184, 0.0, 0.0),
         make(-0.2, 0.11, 0.31, 0.22, 0.22, 0.0, 0.0, -18.0),    make(-0.2, 0.16, 0.41, 0.28, -0.22, 0.0, 0.0, 18.0),
@@ -56,8 +56,8 @@ static void run(void) {
         img[i] = acc;
     }
     double *cs = image(n), *sn = image(n);
-    for (uint64_t k = 0; k < n; k++) cs[k] = cos(2.0 * pi * (double)k / (double)n);
-    for (uint64_t k = 0; k < n; k++) sn[k] = sin(2.0 * pi * (double)k / (double)n);
+    for (uint64_t k = 0; k < n; k++) cs[k] = cos(2.0 * pi * real(k) / real(n));
+    for (uint64_t k = 0; k < n; k++) sn[k] = sin(2.0 * pi * real(k) / real(n));
 
     double *depths = image(n);
     for (uint64_t m = 0; m < n; m++) depths[m] = centre(m, n);
@@ -80,7 +80,7 @@ static void run(void) {
 
     double *h = image(n);
     for (uint64_t k = 0; k < n; k++)
-        h[k] = k == 0 ? 0.25 / step : k % 2 == 0 ? 0.0 : -1.0 / ((double)k * (double)k * pi * pi * step);
+        h[k] = k == 0 ? 0.25 / step : k % 2 == 0 ? 0.0 : -1.0 / (real(k) * real(k) * pi * pi * step);
     double *q = image(size);
     for (uint64_t i = 0; i < size; i++) {
         uint64_t d = i % n, row = i - d;
@@ -104,11 +104,11 @@ static void run(void) {
         for (uint64_t k = 0; k < n; k++) {
             double u = column[k], v = (pz * grow[k] + 1.0) * half - 0.5;
             if (inside(u, last) && inside(v, last)) {
-                uint64_t x = (uint64_t)u, y = (uint64_t)v;
-                acc += grow[k] * grow[k] * bilinear(q, n, x, y, k, u - (double)x, v - (double)y);
+                uint64_t x = whole(u), y = whole(v);
+                acc += grow[k] * grow[k] * bilinear(q, n, x, y, k, u - real(x), v - real(y));
             }
         }
-        back[i] = acc * (pi / (double)n);
+        back[i] = acc * (pi / real(n));
     }
 
     char line[8];
@@ -119,7 +119,7 @@ static void run(void) {
     } else {
         double sum = 0;
         for (uint64_t i = 0; i < size; i++) sum += (back[i] - img[i]) * (back[i] - img[i]);
-        printf("%.17g\n", sqrt(sum / (double)size));
+        printf("%.17g\n", sqrt(sum / real(size)));
     }
     free(depths); free(grows); free(columns);
     free(img); free(cs); free(sn); free(q); free(back);

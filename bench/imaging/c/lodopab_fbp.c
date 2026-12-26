@@ -6,7 +6,7 @@ enum { angles = 1000, detectors = 513, side = 362 };
 
 static const double pi = 3.14159265358979323846, half_side = 0.13;
 
-static double centre(uint64_t i, uint64_t n, double half) { return ((double)i + 0.5) * 2.0 * half / (double)n - half; }
+static double centre(uint64_t i, uint64_t n, double half) { return (real(i) + 0.5) * 2.0 * half / real(n) - half; }
 
 static double *image(uint64_t size) { return malloc(size * sizeof(double)); }
 
@@ -21,12 +21,12 @@ static double *read_image(uint64_t size) {
 }
 
 static void run(void) {
-    double half = half_side * sqrt(2.0), step = 2.0 * half / (double)detectors, last = (double)(detectors - 1);
+    double half = half_side * sqrt(2.0), step = 2.0 * half / real(detectors), last = real(detectors - 1);
     double *sino = read_image(angles * detectors), *truth = read_image(side * side);
 
     double *h = image(detectors);
     for (uint64_t k = 0; k < detectors; k++)
-        h[k] = k == 0 ? 0.25 / step : k % 2 == 0 ? 0.0 : -1.0 / ((double)k * (double)k * pi * pi * step);
+        h[k] = k == 0 ? 0.25 / step : k % 2 == 0 ? 0.0 : -1.0 / (real(k) * real(k) * pi * pi * step);
     double *q = image(angles * detectors);
     for (uint64_t i = 0; i < angles * detectors; i++) {
         uint64_t d = i % detectors, row = i - d;
@@ -38,19 +38,19 @@ static void run(void) {
     free(h);
 
     double *cs = image(angles), *sn = image(angles), *back = image(side * side);
-    for (uint64_t k = 0; k < angles; k++) cs[k] = cos(((double)k + 0.5) * pi / (double)angles);
-    for (uint64_t k = 0; k < angles; k++) sn[k] = sin(((double)k + 0.5) * pi / (double)angles);
+    for (uint64_t k = 0; k < angles; k++) cs[k] = cos((real(k) + 0.5) * pi / real(angles));
+    for (uint64_t k = 0; k < angles; k++) sn[k] = sin((real(k) + 0.5) * pi / real(angles));
     for (uint64_t i = 0; i < side * side; i++) {
         double px = centre(i / side, side, half_side), py = centre(i % side, side, half_side), acc = 0;
         for (uint64_t k = 0; k < angles; k++) {
             double u = (px * cs[k] + py * sn[k] + half) / step - 0.5;
             if (0.0 <= u && u < last) {
-                uint64_t d = (uint64_t)u, j = k * detectors + d;
-                double f = u - (double)d;
+                uint64_t d = whole(u), j = k * detectors + d;
+                double f = u - real(d);
                 acc = acc + q[j] * (1.0 - f) + q[j + 1] * f;
             }
         }
-        back[i] = acc * (pi / (double)angles);
+        back[i] = acc * (pi / real(angles));
     }
 
     double most = truth[0], least = truth[0], sum = 0;
@@ -59,6 +59,6 @@ static void run(void) {
         if (truth[i] < least) least = truth[i];
         sum += (back[i] - truth[i]) * (back[i] - truth[i]);
     }
-    printf("%.17g\n", 10.0 * log((most - least) * (most - least) * (double)(side * side) / sum) / log(10.0));
+    printf("%.17g\n", 10.0 * log((most - least) * (most - least) * real(side * side) / sum) / log(10.0));
     free(truth); free(cs); free(sn); free(q); free(back);
 }

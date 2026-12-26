@@ -17,20 +17,20 @@ static double value_at(const ellipse *e, double px, double py) {
     return u * u + w * w <= 1.0 ? e->v : 0.0;
 }
 
-static double centre(uint64_t i, uint64_t n) { return ((double)i + 0.5) * 2.0 / (double)n - 1.0; }
+static double centre(uint64_t i, uint64_t n) { return (real(i) + 0.5) * 2.0 / real(n) - 1.0; }
 
 static double bilinear(const double *img, uint64_t n, double u, double w) {
-    double last = (double)(n - 1);
+    double last = real(n - 1);
     if (!(0.0 <= u && u < last && 0.0 <= w && w < last)) return 0.0;
-    uint64_t x = (uint64_t)u, y = (uint64_t)w, i = y * n + x;
-    double fx = u - (double)x, fy = w - (double)y;
+    uint64_t x = whole(u), y = whole(w), i = y * n + x;
+    double fx = u - real(x), fy = w - real(y);
     return (img[i] * (1.0 - fx) + img[i + 1] * fx) * (1.0 - fy) + (img[i + n] * (1.0 - fx) + img[i + n + 1] * fx) * fy;
 }
 
 static double *image(uint64_t size) { return malloc(size * sizeof(double)); }
 
 static void radon(double *out, const double *img, const double *cs, const double *sn, uint64_t n) {
-    double step = 2.0 / (double)n, half = (double)n / 2.0;
+    double step = 2.0 / real(n), half = real(n) / 2.0;
     for (uint64_t i = 0; i < n * n; i++) {
         double t = centre(i % n, n), c = cs[i / n], s = sn[i / n], acc = 0;
         for (uint64_t j = 0; j < n; j++) {
@@ -42,14 +42,14 @@ static void radon(double *out, const double *img, const double *cs, const double
 }
 
 static void back_project(double *out, const double *q, const double *cs, const double *sn, uint64_t n) {
-    double half = (double)n / 2.0, last = (double)(n - 1);
+    double half = real(n) / 2.0, last = real(n - 1);
     for (uint64_t i = 0; i < n * n; i++) {
         double px = centre(i % n, n), py = centre(i / n, n), acc = 0;
         for (uint64_t k = 0; k < n; k++) {
             double u = (px * cs[k] + py * sn[k] + 1.0) * half - 0.5;
             if (0.0 <= u && u < last) {
-                uint64_t d = (uint64_t)u, j = k * n + d;
-                double f = u - (double)d;
+                uint64_t d = whole(u), j = k * n + d;
+                double f = u - real(d);
                 acc = acc + q[j] * (1.0 - f) + q[j + 1] * f;
             }
         }
@@ -75,8 +75,8 @@ static void run(void) {
         img[i] = acc;
     }
     double *cs = image(n), *sn = image(n);
-    for (uint64_t k = 0; k < n; k++) cs[k] = cos((double)k * pi / (double)n);
-    for (uint64_t k = 0; k < n; k++) sn[k] = sin((double)k * pi / (double)n);
+    for (uint64_t k = 0; k < n; k++) cs[k] = cos(real(k) * pi / real(n));
+    for (uint64_t k = 0; k < n; k++) sn[k] = sin(real(k) * pi / real(n));
 
     double *measured = image(size), *lengths = image(size), *weights = image(size);
     double *f = image(size), *rest = image(size), *back = image(size);
@@ -94,6 +94,6 @@ static void run(void) {
 
     double sum = 0;
     for (uint64_t i = 0; i < size; i++) sum += (f[i] - img[i]) * (f[i] - img[i]);
-    printf("%.17g\n", sqrt(sum / (double)size));
+    printf("%.17g\n", sqrt(sum / real(size)));
     free(img); free(cs); free(sn); free(measured); free(lengths); free(weights); free(f); free(rest); free(back);
 }

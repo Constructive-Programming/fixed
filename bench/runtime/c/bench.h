@@ -23,6 +23,11 @@ static uint64_t read_size(void) {
     return *end == '\0' ? v : 0;
 }
 
+/* A count as a `double`, and a number that is not negative as a count, both below 2^63. x86-64 has an instruction for
+ * the signed conversion only: that of a `uint64_t` takes about five. */
+#define real(n) ((double)(int64_t)(n))
+#define whole(x) ((uint64_t)(int64_t)(x))
+
 static void run(void);
 
 int main(void) {

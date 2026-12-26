@@ -30,7 +30,7 @@ static place place_at(const double *geometry, uint64_t k) {
     return p;
 }
 
-static double middle_of(uint64_t n) { return ((double)n - 1.0) / 2.0; }
+static double middle_of(uint64_t n) { return (real(n) - 1.0) / 2.0; }
 
 /* Coordinate c of the ray from the source of place k to the cell a columns and b rows from the detector's middle. */
 static double ray(const double *geometry, uint64_t c, uint64_t k, double a, double b) {
@@ -82,7 +82,7 @@ static void run(void) {
     for (uint64_t k = 0; k < places; k++) far[k] = place_at(geometry, k).far;
     for (uint64_t i = 0; i < cells; i++) {
         uint64_t k = i / width / height;
-        double a = (double)(i % width) - middle_of(width), b = (double)(i / width % height) - middle_of(height);
+        double a = real(i % width) - middle_of(width), b = real(i / width % height) - middle_of(height);
         double x = ray(geometry, 0, k, a, b), y = ray(geometry, 1, k, a, b), z = ray(geometry, 2, k, a, b);
         pw[i] = p[i] * (far[k] / sqrt(x * x + y * y + z * z));
     }
@@ -91,7 +91,7 @@ static void run(void) {
 
     double *h = image(width);
     for (uint64_t k = 0; k < width; k++)
-        h[k] = k == 0 ? 0.25 / step : k % 2 == 0 ? 0.0 : -1.0 / ((double)k * (double)k * pi * pi * step);
+        h[k] = k == 0 ? 0.25 / step : k % 2 == 0 ? 0.0 : -1.0 / (real(k) * real(k) * pi * pi * step);
     double *q = image(cells);
     for (uint64_t i = 0; i < cells; i++) {
         uint64_t d = i % width, row = i - d;
@@ -113,17 +113,17 @@ static void run(void) {
 
     double *back = image(size);
     for (uint64_t i = 0; i < size; i++) {
-        double px = ((double)(i % side) - middle_of(side)) * cell, py = ((double)(i / side % side) - middle_of(side)) * cell;
-        double pz = ((double)(i / side / side) - middle_of(side)) * cell, acc = 0;
+        double px = (real(i % side) - middle_of(side)) * cell, py = (real(i / side % side) - middle_of(side)) * cell;
+        double pz = (real(i / side / side) - middle_of(side)) * cell, acc = 0;
         for (uint64_t k = 0; k < places; k++) {
             double grow = 1.0 / applied(m, 2, k, px, py, pz);
             double u = applied(m, 0, k, px, py, pz) * grow, v = applied(m, 1, k, px, py, pz) * grow;
-            if (0.0 <= u && u < (double)(width - 1) && 0.0 <= v && v < (double)(height - 1)) {
-                uint64_t x = (uint64_t)u, y = (uint64_t)v;
-                acc += grow * grow * bilinear(q, x, y, k, u - (double)x, v - (double)y);
+            if (0.0 <= u && u < real(width - 1) && 0.0 <= v && v < real(height - 1)) {
+                uint64_t x = whole(u), y = whole(v);
+                acc += grow * grow * bilinear(q, x, y, k, u - real(x), v - real(y));
             }
         }
-        back[i] = acc * (pi / (double)places);
+        back[i] = acc * (pi / real(places));
     }
 
     double most = truth[0], least = truth[0], sum = 0;
@@ -132,6 +132,6 @@ static void run(void) {
         if (truth[i] < least) least = truth[i];
         sum += (back[i] - truth[i]) * (back[i] - truth[i]);
     }
-    printf("%.17g\n", 10.0 * log((most - least) * (most - least) * (double)size / sum) / log(10.0));
+    printf("%.17g\n", 10.0 * log((most - least) * (most - least) * real(size) / sum) / log(10.0));
     free(truth); free(q); free(m); free(back);
 }

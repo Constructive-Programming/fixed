@@ -11,7 +11,7 @@ static void run(void) {
     float *img = malloc(size * sizeof *img);
     for (uint64_t i = 0; i < size; i++) {
         uint64_t x = i % n, y = i / n;
-        img[i] = (float)((x * 3 + y * 5 + x * y / 64) % 256);
+        img[i] = (float)(int64_t)((x * 3 + y * 5 + x * y / 64) % 256);
     }
     const float one[5] = {1, 4, 6, 4, 1};
     float w[25];
@@ -44,14 +44,14 @@ static void run(void) {
         if (most < mag[i]) most = mag[i];
     float scale = 255.0f / most;
     uint64_t h[256] = {0};
-    for (uint64_t i = 0; i < size; i++) h[(uint64_t)(mag[i] * scale)]++;
+    for (uint64_t i = 0; i < size; i++) h[whole(mag[i] * scale)]++;
     for (int i = 0; i < 255; i++) h[i + 1] += h[i];
     float *eq = malloc(size * sizeof *eq);
-    for (uint64_t i = 0; i < size; i++) eq[i] = (float)h[(uint64_t)(mag[i] * scale)] * 255.0f / (float)size;
+    for (uint64_t i = 0; i < size; i++) eq[i] = (float)(int64_t)h[whole(mag[i] * scale)] * 255.0f / (float)(int64_t)size;
     free(mag);
 
     double acc = 0;
-    for (uint64_t i = 0; i < size; i++) acc += (double)eq[i] * (double)(i % 7 + 1);
+    for (uint64_t i = 0; i < size; i++) acc += (double)eq[i] * real(i % 7 + 1);
     printf("%.17g\n", acc);
     free(eq);
 }

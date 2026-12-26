@@ -17,13 +17,13 @@ static double value_at(const ellipse *e, double px, double py) {
     return u * u + w * w <= 1.0 ? e->v : 0.0;
 }
 
-static double centre(uint64_t i, uint64_t n) { return ((double)i + 0.5) * 2.0 / (double)n - 1.0; }
+static double centre(uint64_t i, uint64_t n) { return (real(i) + 0.5) * 2.0 / real(n) - 1.0; }
 
 static double bilinear(const double *img, uint64_t n, double u, double w) {
-    double last = (double)(n - 1);
+    double last = real(n - 1);
     if (!(0.0 <= u && u < last && 0.0 <= w && w < last)) return 0.0;
-    uint64_t x = (uint64_t)u, y = (uint64_t)w, i = y * n + x;
-    double fx = u - (double)x, fy = w - (double)y;
+    uint64_t x = whole(u), y = whole(w), i = y * n + x;
+    double fx = u - real(x), fy = w - real(y);
     return (img[i] * (1.0 - fx) + img[i + 1] * fx) * (1.0 - fy) + (img[i + n] * (1.0 - fx) + img[i + n + 1] * fx) * fy;
 }
 
@@ -31,7 +31,7 @@ static double *image(uint64_t size) { return malloc(size * sizeof(double)); }
 
 static void run(void) {
     uint64_t n = read_size(), size = n * n;
-    double step = 2.0 / (double)n, half = (double)n / 2.0, last = (double)(n - 1);
+    double step = 2.0 / real(n), half = real(n) / 2.0, last = real(n - 1);
     const ellipse es[] = {
         make(1.0, 0.69, 0.92, 0.0, 0.0, 0.0),        make(-0.8, 0.6624, 0.874, 0.0, -0.0184, 0.0),
         make(-0.2, 0.11, 0.31, 0.22, 0.0, -18.0),    make(-0.2, 0.16, 0.41, -0.22, 0.0, 18.0),
@@ -46,8 +46,8 @@ static void run(void) {
         img[i] = acc;
     }
     double *cs = image(n), *sn = image(n);
-    for (uint64_t k = 0; k < n; k++) cs[k] = cos((double)k * pi / (double)n);
-    for (uint64_t k = 0; k < n; k++) sn[k] = sin((double)k * pi / (double)n);
+    for (uint64_t k = 0; k < n; k++) cs[k] = cos(real(k) * pi / real(n));
+    for (uint64_t k = 0; k < n; k++) sn[k] = sin(real(k) * pi / real(n));
 
     double *sino = image(size);
     for (uint64_t i = 0; i < size; i++) {
@@ -61,7 +61,7 @@ static void run(void) {
 
     double *h = image(n);
     for (uint64_t k = 0; k < n; k++)
-        h[k] = k == 0 ? 0.25 / step : k % 2 == 0 ? 0.0 : -1.0 / ((double)k * (double)k * pi * pi * step);
+        h[k] = k == 0 ? 0.25 / step : k % 2 == 0 ? 0.0 : -1.0 / (real(k) * real(k) * pi * pi * step);
     double *q = image(size);
     for (uint64_t i = 0; i < size; i++) {
         uint64_t d = i % n, row = i - d;
@@ -78,16 +78,16 @@ static void run(void) {
         for (uint64_t k = 0; k < n; k++) {
             double u = (px * cs[k] + py * sn[k] + 1.0) * half - 0.5;
             if (0.0 <= u && u < last) {
-                uint64_t d = (uint64_t)u, j = k * n + d;
-                double f = u - (double)d;
+                uint64_t d = whole(u), j = k * n + d;
+                double f = u - real(d);
                 acc = acc + q[j] * (1.0 - f) + q[j + 1] * f;
             }
         }
-        back[i] = acc * (pi / (double)n);
+        back[i] = acc * (pi / real(n));
     }
 
     double sum = 0;
     for (uint64_t i = 0; i < size; i++) sum += (back[i] - img[i]) * (back[i] - img[i]);
-    printf("%.17g\n", sqrt(sum / (double)size));
+    printf("%.17g\n", sqrt(sum / real(size)));
     free(img); free(cs); free(sn); free(q); free(back);
 }
