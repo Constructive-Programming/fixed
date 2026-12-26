@@ -33,11 +33,17 @@ private[backend] object Dispatch:
     val codes = built.map(_._2).toSet
     Closures(built.toMap, Uses(Core.reach(roots.toSet + "main", byName).toList.sorted.flatMap(byName.get), codes).all)
 
-  /** `fns` with no closure left. A call may be one of the closures used as values; `shown` is what a diagnostic prints for
-    * the closure of a code.
+  /** `fns` with no closure left. A call may be one of the closures that can reach it ([[Reaching]]), or, in code that
+    * `main` does not run, of those used as values; `shown` is what a diagnostic prints for the closure of a code.
     */
   def apply(fns: List[Fn], closures: Closures, shown: String => Option[String]): List[Fn] =
     Rewriter(fns, closures, shown).run()
+
+  /** Whether a call with such arguments and result may be one of `code`: where both are known, the types are equal. */
+  def takes(code: Fn, args: List[CType], ret: CType): Boolean =
+    val same = (a: CType, b: CType) => a.slot || b.slot || a == b
+    code.params.size == args.size + 1 && code.params.drop(1).map(_.ctype).zip(args).forall(same(_, _)) &&
+    same(code.ret, ret)
 
   /** A type as a call of unknown code passes it: a slot's witness is the caller's. */
   private def kind(t: CType): Option[CType] = Option.unless(t.slot)(t)
@@ -91,32 +97,34 @@ private[backend] object Dispatch:
     private val tags = fns.flatMap(f => Core.lets(f.body)).collect { case (_, Rhs.Closure(code, _, _)) => code }
       .distinct.zipWithIndex
     private val tagOf = tags.toMap
-    private val called = tags.filter((code, _) => closures.used.exists(_.code == code))
+    private val used = closures.used.map(_.code).toSet
+    private val reaching = Reaching(fns)
 
-    /** The function for calls with arguments and a result of these kinds; none is made for a call that no closure can
-      * reach, which is in code that never runs.
+    /** The function for calls with arguments and a result of these kinds that these closures can reach; none is made for
+      * a call that no closure can reach, which is in code that never runs.
       */
-    private val made = LinkedHashMap.empty[(List[Option[CType]], Option[CType]), Fn]
+    private val made = LinkedHashMap.empty[(List[Option[CType]], Option[CType], List[Int]), Fn]
 
     def run(): List[Fn] =
-      val rewritten = fns.map(f => f.copy(body = body(f.body)))
+      val rewritten = fns.map(f => f.copy(body = body(f.name, f.body)))
       rewritten ++ made.values
 
-    private def body(e: Expr): Expr =
+    /** `e`, of function `f`. */
+    private def body(f: String, e: Expr): Expr =
       e match
-        case Let(x, Rhs.Call("fx_diag_closure", List(c), true), b) => Let(x, printed(c), body(b))
+        case Let(x, Rhs.Call("fx_diag_closure", List(c), true), b) => Let(x, printed(c), body(f, b))
         case Let(x, rhs, b)                                        =>
           val now = rhs match
             case Rhs.Closure(code, captures, _) => Rhs.Con(tagOf(code), captures)
             case Rhs.CallClosure(c, as, _)      =>
               val witnesses = (as.collect { case v: Var => v } :+ x).flatMap(Core.witnessOf)
-              caller(as.map(_.tpe), x.ctype).fold(Rhs.Switch(c, Nil))(f =>
-                Rhs.Call(f.name, c :: as ++ witnesses, runtime = false)
+              caller(as.map(_.tpe), x.ctype, reaching.codes(f, x.name).getOrElse(used)).fold(Rhs.Switch(c, Nil))(to =>
+                Rhs.Call(to.name, c :: as ++ witnesses, runtime = false)
               )
-            case other => other.mapBranches(body)
-          Let(x, now, body(b))
-        case Dup(x, b)  => Dup(x, body(b))
-        case Drop(x, b) => Drop(x, body(b))
+            case other => other.mapBranches(body(f, _))
+          Let(x, now, body(f, b))
+        case Dup(x, b)  => Dup(x, body(f, b))
+        case Drop(x, b) => Drop(x, body(f, b))
         case Ret(_)     => e
 
     /** A branch for each closure: its text. */
@@ -130,10 +138,10 @@ private[backend] object Dispatch:
         }
       )
 
-    private def caller(args: List[CType], ret: CType): Option[Fn] =
-      val possible = called.filter((code, _) => takes(byName(code), args, ret))
+    private def caller(args: List[CType], ret: CType, codes: Set[String]): Option[Fn] =
+      val possible = tags.filter((code, _) => codes(code) && takes(byName(code), args, ret))
       Option.when(possible.nonEmpty)(made.getOrElseUpdate(
-        (args.map(kind), kind(ret)), {
+        (args.map(kind), kind(ret), possible.map(_._2)), {
           val name = s"fn.${made.size}"
           val own = (t: CType, at: String) => if t.slot then CType.Slot(s"$name.w$at") else t
           val self: Var = Atom.Var(s"$name.f", CType.Boxed)
@@ -149,12 +157,6 @@ private[backend] object Dispatch:
           Fn(name, self :: params ++ witnesses, result.ctype, chosen)
         }
       ))
-
-    /** Whether a call with such arguments and result may be one of `code`: where both are known, the types are equal. */
-    private def takes(code: Fn, args: List[CType], ret: CType): Boolean =
-      val same = (a: CType, b: CType) => a.slot || b.slot || a == b
-      code.params.size == args.size + 1 && code.params.drop(1).map(_.ctype).zip(args).forall(same(_, _)) &&
-      same(code.ret, ret)
 
     /** The call of `code`, converted where a slot meets a known type (Rule CM3.3). */
     private def choice(code: Fn, self: Var, args: List[Var], ret: CType, at: String): Expr =

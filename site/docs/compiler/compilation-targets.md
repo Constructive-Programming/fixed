@@ -49,7 +49,8 @@ What it gains depends on the program, so measure it. The
   on the little-endian targets supported here; a big-endian 32-bit target would need an explicit
   64-bit load.
 - A closure has no code pointer: it is a cell of its captures, whose tag says which closure it is,
-  and a call branches on the tag (`spec/memory_management.md` Rule PR5.6.a). In a package the tag
+  and a call branches on the tag, between the closures that can reach it
+  (`spec/memory_management.md` Rule PR5.6.a). In a package the tag
   is a symbol, `fx.tag.<closure>`, and a call goes to `fx.fn.<kinds>`; `fixed link` gives the tags
   numbers and writes these functions (`spec/compilation_model.md` Rule CM8.8.a). A capability table is an array of `ptr` pairs. A value witness is the record
   `{i64, ptr, ptr, ptr, i64}` (`kind`, `dup`, `drop`, `copy`, `width`), which the runtime's C

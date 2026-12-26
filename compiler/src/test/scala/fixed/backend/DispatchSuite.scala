@@ -49,3 +49,15 @@ class DispatchSuite extends munit.FunSuite:
     assertEquals(branches(a).map(_.size), List(1))
     val called = a.fns.filter(f => Dispatch.calls(f.name)).map(f => Core.lets(f.body).map(_._2))
     assert(called.exists { case List(Rhs.Call(_, _, false)) => true; case _ => false }, called)
+
+  test("a call branches between the closures that can reach it, not all of its kinds"):
+    val sent = "fn sum(fs: List of (u64 -> u64), x: u64) -> u64 with Overflow = fs.fold(0, (n, f) -> n + f(x))\n" +
+      "data Box:\n    Box(f: u64 -> u64)\nfn open(b: Box, x: u64) -> u64 = match b:\n    Box.Box(f) => f(x)\n" +
+      "fn some(n: u64) -> Box = if n == 0: Box.Box((v) -> v % 11) else: Box.Box((v) -> v % 13)\n" +
+      "fn left(n: u64) -> (u64 -> u64) with Fail of (u64 -> u64) =\n" +
+      "    if n < 2: Fail.fail(if n == 0: (v) -> v % 17 else: (v) -> v % 18) else: (v) -> v % 19\n" +
+      "fn caught(n: u64) -> (u64 -> u64) =\n    handle left(n):\n        Fail.fail(f) => f\n        return(f) => f\n"
+    val a = analysed(run + sent, s"$two + sum([(v) -> v % 5], 9) + open(some(2), 3) + caught(1)(40)")
+    val found = branches(a)
+    assertEquals(found.map(_.size).sorted, List(1, 2, 2, 3))
+    assertEquals(found.flatten.distinct.size, 8, found)

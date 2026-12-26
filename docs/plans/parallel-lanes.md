@@ -229,7 +229,9 @@ ADR 0010).
    either the check at the link, or clones there (Rule CM8.7).
 4. **Done.** Lanes: the dispatch function is judged as any function is (`modes/closure_lanes`).
 5. The same for a capability table, which is static data: a test of which table it is.
-6. Closures by where they can flow, not by their kinds alone (below, *Lanes*).
+6. **Done, for a program compiled from its source.** A call branches between the closures that can reach it, not between all
+   of its kinds (`backend/Reaching.scala`, Rule PR5.6.a), and `E113` names the closure it refuses. The link of packages still
+   goes by the kinds.
 
 **Found while building.** A dispatch function is shared by all calls of one kind. One caller that keeps its closure made it
 borrow the closure for all, and a machine whose states are closures then had something to free after each jump: a stack
@@ -248,6 +250,13 @@ one by one, as the link did. The link now compiles the packages and the runtime 
 Of the 189 test programs in `modes`, 172 give the right output when compiled as a package and linked. One is the `par` over a
 closure above. The other 16 stop at `E060`, a choice point of a package with no candidate, as they did before.
 
+**How the closures that reach a call are found.** Each cell is followed from where it is built, through variables, fields,
+parameters and results, until nothing new arrives anywhere. A cell is known by the place that builds it, so a list of
+functions made in one place does not mix with one made in another. If the analysis lost a closure, the call would run another
+one, with no error. So it was tried with a compiler that ends the program where a closure of the right kinds arrives that the
+analysis left out: none did in the 190 test programs of `modes`, and one did after the analysis was broken on purpose.
+`modes/closure_flow` sends closures of equal kinds through a list, a cell, a handler, a capability and other closures.
+
 **The limits, and what clears each.**
 
 - *Closures of another package.* The set of closures of a function type is known when an application is linked, not when a
@@ -257,11 +266,11 @@ closure above. The other 16 stop at `E060`, a choice point of a package with no 
 - *Lanes.* Without a fallback, a call of a closure is a call of known functions. Tried by hand with `par` over a list of
   functions: with closures `E113` (it changes a count), with `data` accepted, also where a capture is a string that is only
   read. A closure that keeps a shared capture is refused, as such a function is today (Rule MM17.3). One such closure would
-  refuse every site that calls its type, wherever it is in the program. This is so now: `modes/closure_data` and
-  `modes/closure_lanes` were one program at first, and its `par` was refused for a closure of another part that may
-  diverge. So a site should take the closures that can reach it
-  where that is known, and otherwise test before the fork which code the closure holds, as generic code tests a witness's
-  `kind`; that needs the closure at the fork, so not one still inside a list.
+  refuse every site that calls its type, wherever it is in the program. It did at first: `modes/closure_data` and
+  `modes/closure_lanes` could not be one program. Now a site takes the closures that can reach it (step 6). What is left:
+  all calls of one function count as one, so a function that a lane and other code call with different closures is judged
+  for all of them. The way out would be a copy of the function for the lane, or a test before the fork of which code the
+  closure holds, as generic code tests a witness's `kind`; that needs the closure at the fork, so not one still inside a list.
 - *Size.* None found up to 128 closures of one type. The arms are in one function for each type, so the code grows with the
   closures and not with closures times calls. A list of 128 functions applied to 50,000 values:
 

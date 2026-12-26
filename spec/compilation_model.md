@@ -1,8 +1,10 @@
 # Fixed Compilation Model
 
-**Status:** Draft v0.3.23
+**Status:** Draft v0.3.24
 **Specifies:** how Fixed v0.4.4 source becomes code: the baseline version of every function, the travel form and the rest form of a value, immediates, accessors, witnesses, specialisation (clones, budget, score, mandatory cases), build modes, packages and the package ABI, visibility, satisfactions in a link unit, the interface and body tiers, and the application link (choice points, summaries, selection, the lock file, the profile file, clones at link, the type table).
 **Last revised:** 2026-12-26
+
+**Changes from v0.3.23.** Rule CM8.8.a, as built: in a program compiled from its source a dispatch function has the closures that can reach its calls (`spec/memory_management.md` Rule PR5.6.a); the link of packages goes by the kinds alone.
 
 **Changes from v0.3.22.** Rule CM8.8.a, as built: the link gives the closures of packages their tags and writes their calls. A package's object code lists its closures, not its interface (Rule CM7.1), so changing one is no change of the interface's hash. The link compiles all packages and the runtime as one module (§8). Rules CM3.3 and CM4.2: no closure holds a code pointer.
 
@@ -761,7 +763,7 @@ A release build strips `inspect` and `trace` unless a flag keeps them; the table
 - A package's own code cannot see which closures there will be. Its calls hand over the closure and every argument (demand `own`), and assume nothing about the escape of either, as for a floor entry (Rule CM6.4). A closure's code owns what it is given and drops what it only reads. A release build may clone callers for what the link knows (Rule CM8.7).
 - Adding, removing or changing a closure body is no ABI change: the interface does not name it, and the next link writes the calls again.
 
-*As built:* a program compiled from its source is its own link unit. The compiler gives its closures the tags 0, 1, … of a type of their own, and writes the dispatch functions before it infers demands (`backend/Dispatch.scala`), so the calls are not limited to `own`. The link of packages (`backend/ClosureLink.scala`) gives the closures of all packages one range of tags, not yet distinct from the tags of data. It writes a dispatch function into each package that calls it, and the linker keeps one. It then compiles the packages and the runtime as one module, so that the optimiser may inline a dispatch function, a closure's code and a function of another package. It refuses a package whose closures hold code pointers, as compilers before this rule made them
+*As built:* a program compiled from its source is its own link unit. The compiler gives its closures the tags 0, 1, … of a type of their own, and writes the dispatch functions, each with the closures that can reach its calls, before it infers demands (`backend/Dispatch.scala`), so the calls are not limited to `own`. The link of packages (`backend/ClosureLink.scala`) gives the closures of all packages one range of tags, not yet distinct from the tags of data. It writes a dispatch function into each package that calls it, with every closure whose kinds agree, and the linker keeps one. It then compiles the packages and the runtime as one module, so that the optimiser may inline a dispatch function, a closure's code and a function of another package. It refuses a package whose closures hold code pointers, as compilers before this rule made them
 
 ## 9. Open questions
 

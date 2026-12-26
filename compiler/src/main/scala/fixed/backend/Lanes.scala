@@ -153,6 +153,8 @@ private[backend] object Lanes:
   /** What `p` lets a lane do. */
   final class Check(p: Lending.Prepared):
     private val byName = p.counted.map(f => f.name -> f).toMap
+    private val dispatched = p.counted.filter(f => Dispatch.calls(f.name)).flatMap(f => Core.callees(f.body))
+      .map(Steps.origin).toSet
     private val seen = scala.collection.mutable.Set.empty[(String, Set[Int], List[Option[Atom]])]
     private val open = scala.collection.mutable.LinkedHashMap.empty[Atom.Var, String]
 
@@ -198,8 +200,16 @@ private[backend] object Lanes:
     private def within(f: Fn, shared: Set[Int], witnesses: Map[String, Atom]): Option[String] =
       if !seen.add((f.name, shared, f.params.map(x => witnesses.get(x.name)))) then None
       else if p.a.diverging(f.instance.takeWhile(c => c != '#' && c != '@')) then
-        Some(s"`${p.a.shown(f.instance)}` may diverge")
-      else walk(f.body, Scope(shared.map(f.params(_).name), witnesses))
+        Some(closure(f).fold(s"`${p.a.shown(f.instance)}` may diverge")(c => s"closure `$c` may diverge"))
+      else
+        walk(f.body, Scope(shared.map(f.params(_).name), witnesses)).map(why =>
+          closure(f).filterNot(_ => why.contains("closure `")).fold(why)(c => s"$why, in closure `$c`")
+        )
+
+    /** What `f` prints as, if it is the code of a closure that a call which does not know it may call. */
+    private def closure(f: Fn): Option[String] =
+      val code = Steps.origin(f.instance)
+      Option.when(dispatched(code))(code).flatMap(p.a.diagnosticNames.get)
 
     /** Why `e` may not run in a lane. */
     private def walk(e: Expr, in: Scope): Option[String] =

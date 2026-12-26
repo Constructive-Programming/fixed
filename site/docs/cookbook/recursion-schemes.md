@@ -165,7 +165,7 @@ measurement):
   a value, so recursive wrapping terminates; a closure that escapes or
   is loaded from data remains a value. It is a cell of its
   captures, and its call a `match` on which closure it is, with a direct
-  call in each branch ([`memory_management.md`](../memory_management.md)
+  call in a branch for each closure that can reach it ([`memory_management.md`](../memory_management.md)
   Rule PR5.6.a). The calls in a package are written when the
   application is linked.
 

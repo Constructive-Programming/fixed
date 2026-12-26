@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.24
+**Status:** Draft v0.6.25
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-26
+
+**Changes from v0.6.24.** Rule Q5.13.e.1(4): a lane that calls a closure is judged by the closures that can reach the call, not by all of its kinds, and `E113` names the one it refuses.
 
 **Changes from v0.6.23.** Rules Q4.1.e and Q5.7: no closure holds a code pointer; a package chooses between two entries of a closure, and the link writes the call (`spec/compilation_model.md` Rule CM8.8.a).
 
@@ -417,7 +419,7 @@ let s = par ((a: String, b: String, c: String) -> a.concat(b).concat(c))(f(x), g
 1. **What it applies to**: the last call of the application after it, whose receiver counts as an argument (`par a(x).join(b(y))` has two); a constructor or a lambda that is called; a tuple, a list or a struct literal, with its elements; or, in parentheses, an operator, with its operands. Not `&&` or `||`, whose right side may not run. Anything else is an error (`P020`). `par` binds tighter than an operator: `par f(x) + g(y)` is `(par f(x)) + g(y)`.
 2. **Lanes.** Each argument is a lane, but for a name (that of a constructor without fields included), a literal and a lambda, which cost nothing to compute: the parent takes those. Inside a lane evaluation is sequential, unless it has a `par` of its own or a fork site.
 3. **Two to eight lanes.** Fewer or more is an error (`P020`). A row of values of one type is for `parMap`.
-4. **Each lane has a lane row** (Rule Q5.13.a.1) and borrows what it shares (Rule Q5.13.b). A lane may read a counted value made outside it, and give it to any function that only reads it, one of the runtime such as `==` or `concat` included. A lane that performs another effect, or that keeps or gives away such a value, is an error (`E113`), which gives the effect or the value. A lane of a generic function is judged for the types it is called with; a function that `main` does not reach is not judged for the second part. A lane may call a closure where the program knows every closure: it is judged as a call of each closure of the program that the call may be (`spec/memory_management.md` Rule PR5.6.a), wherever that one is made.
+4. **Each lane has a lane row** (Rule Q5.13.a.1) and borrows what it shares (Rule Q5.13.b). A lane may read a counted value made outside it, and give it to any function that only reads it, one of the runtime such as `==` or `concat` included. A lane that performs another effect, or that keeps or gives away such a value, is an error (`E113`), which gives the effect or the value. A lane of a generic function is judged for the types it is called with; a function that `main` does not reach is not judged for the second part. A lane may call a closure where the program knows every closure: it is judged as a call of each closure that can reach the call (`spec/memory_management.md` Rule PR5.6.a), wherever that one is made, and the error names the closure.
 5. **Aborts.** The first argument in order that aborts gives the outcome (Rule Q5.13.c), and `f` is not called.
 
 *What is built.* Each lane is a function of its own, and the lanes are the sides of a fork at the place of the `par`, as in Rule Q5.13.d. If a lane may call the function with the `par` again, that function has a second version, as one that calls itself has. If none does, other threads wake at once and not after 10 µs: no later moment to look comes before the first lane ends. The 100 µs below which a site mostly runs on one thread hold here too, and so does the comparison of short calls. On WebAssembly and the GPU the lanes run one after another. `--explain-memory` lists each lane, with the reason if it is refused. A limit of this version: a lane may not put a counted value made outside it into its result. `par (List.Cons(1, xs), List.Cons(2, xs))` is refused (`spec/memory_management.md` Rule MM17.3 is the candidate that would allow it).

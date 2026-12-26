@@ -157,6 +157,23 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     assertEquals(asked("two(s, (x) -> size(keep(x), 1)).show()", keeping + two).map(_._1).distinct, List(DiagCode.E113))
     assertEquals(asked("s", "fn two(a: String) -> (String, String) = par (a.concat(\"b\"), a.concat(\"c\"))\n\n"), Nil)
 
+  test(
+    "Rule PR5.6.a: a lane that calls a closure is judged by those that can reach it, and E113 names the one refused"
+  ):
+    val through = "fn through(fs: List of (u64 -> List of String), n: u64) -> u64 =\n" +
+      "    fs.fold(n, (v, f) -> size(f(v), v))\n\n" +
+      "fn both(fs: List of (u64 -> List of String)) -> u64 = par through(fs, 3).wrappingAdd(through(fs, 4))\n\n"
+    val keeps = "(v) -> if v == 3: List.Cons(s, List.Nil) else: List.Nil"
+    val reads = "both([(v) -> if s == \"a\": List.Nil else: List.Cons(\"b\", List.Nil), (_) -> List.Nil])"
+    val other = s"[$keeps, (_) -> List.Nil].fold(0, (n, f) -> size(f(n), n))"
+    assertEquals(asked(s"$reads.wrappingAdd($other).show()", keeping + through), Nil)
+    val found = asked(s"both([$keeps, (_) -> List.Nil]).show()", keeping + through)
+    assertEquals(found.map(_._1).distinct, List(DiagCode.E113))
+    assert(
+      found.forall(d => d._2.contains("changes the count of `s`") && d._2.contains("in closure `lambda @ ")),
+      found
+    )
+
   test("Rule Q5.13.e.1: only a `par` whose lanes do not lead back to it wakes other threads at once"):
     val src = asking + "fn walk(n: u64, d: List of u64) -> u64 =\n    match d:\n        List.Nil => n\n" +
       "        List.Cons(x, t) => par walk(n, t).wrappingAdd(walk(x, t))\n\nfn main() -> () with Console =\n" +

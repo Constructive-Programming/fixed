@@ -1,0 +1,58 @@
+// Rule PR5.6.a: a call of a closure branches between those that can reach it. Each line sends its own closures to a call
+// another way, and all have the same kinds, so that a closure the compiler loses on the way calls another one.
+use std.io.Console
+
+data Slot of A:
+    Full(value: A)
+    Empty
+
+cap Source:
+    fn op(k: u64) -> (u64 -> u64)
+
+data Small(by: u64)
+data Large(by: u64)
+
+Small satisfies Source:
+    fn op(k: u64) = if k == 0: (x) -> if x == self.by: 0 else: x % 61 else: (x) -> if x == self.by: 0 else: x % 62
+
+Large satisfies Source:
+    fn op(k: u64) = if k == 0: (x) -> if x == self.by: 0 else: x / 5 else: (x) -> if x == self.by: 0 else: x / 6
+
+fn drawn(s: S is Source, k: u64, x: u64) -> u64 = s.op(k)(x)
+
+fn all(fs: List of (u64 -> u64), x: u64) -> u64 with Overflow = fs.fold(0, (n, f) -> n * 100 + f(x))
+fn kept(a: A, b: bool) -> Slot of A = if b: Slot.Full(a) else: Slot.Empty
+fn taken(s: Slot of A, other: A) -> A = match s:
+    Slot.Full(a) => a
+    Slot.Empty => other
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+// From a list that one function fills in a loop and another maps.
+fn mapped(n: u64) -> List of (u64 -> u64) = upto(n).map((i) -> if i % 2 == 0: (x) -> x % (i + 11) else: (x) -> x % (i + 21))
+
+// Given to a handler, and returned past it.
+fn thrown(n: u64) -> (u64 -> u64) with Fail of (u64 -> u64) =
+    if n == 0: Fail.fail((x) -> x % 31) else if n == 1: Fail.fail((x) -> x % 32) else: (x) -> x % 33
+fn caught(n: u64) -> (u64 -> u64) =
+    handle thrown(n):
+        Fail.fail(f) => f
+        return(f) => f
+
+// Two functions that hand one closure to each other.
+fn ping(f: u64 -> u64, g: u64 -> u64, n: u64) -> u64 with Diverge = if n == 0: f(g(100)) else: pong(g, f, n - 1)
+fn pong(f: u64 -> u64, g: u64 -> u64, n: u64) -> u64 with Diverge = if n == 0: g(100) else: ping(f, g, n - 1)
+
+// A closure in a closure in a closure.
+fn after(f: u64 -> u64, g: u64 -> u64) -> (u64 -> u64) = (x) -> g(f(x))
+
+fn main() -> () with Console + Diverge + Overflow =
+    Console.printLine(all(mapped(4), 100).show())
+    Console.printLine(all([(x) -> x / 7, (x) -> x / 9], 100).show())
+    Console.printLine((caught(0)(100) * 10000 + caught(1)(100) * 100 + caught(2)(100)).show())
+    Console.printLine((ping((x) -> x % 41, (x) -> x % 42, 3) * 100 + ping((x) -> x % 43, (x) -> x % 44, 4)).show())
+    Console.printLine(all([after((x) -> x / 2, (x) -> x % 13), after((x) -> x / 3, after((x) -> x % 17, (x) -> x / 2))], 100).show())
+    Console.printLine((taken(kept((x) -> x % 51, true), (x) -> x % 52)(100) * 100 + taken(kept((x) -> x % 53, false), (x) -> x % 54)(100)).show())
+    Console.printLine((drawn(Small.Small(61), 0, 100) * 100 + drawn(Large.Large(5), 1, 100)).show())
+    let (f, g) = if upto(3).length() == 3: ((x) -> x % 71, (x) -> x % 72) else: ((x) -> x % 73, (x) -> x % 74)
+    Console.printLine((f(100) * 100 + g(100)).show())
