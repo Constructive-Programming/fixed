@@ -38,7 +38,7 @@ final class Lower(
     private[backend] val checking: Boolean = false,
     selections: Map[List[SymbolId], SymbolId] = Map.empty
 ) extends Cases, RowByRow, Nested, Immediates, Accessors, Methods, Decimals, Handlers, Fusion, Arith, Operators,
-      ScalarReplace, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions:
+      ScalarReplace, Relied, Diagnostics, LowerEvidence, Cleanups, CleanupPlacement, Callees, Arrays, ReadVersions:
   private[backend] type Env = Map[String, Var]
   private[backend] type Sigma = Map[SymbolId, Type]
 

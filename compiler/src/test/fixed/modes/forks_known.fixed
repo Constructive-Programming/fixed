@@ -1,0 +1,78 @@
+use std.io.Console
+
+fn slow(n: u64, s: u64) -> u64 = if n == 0: s else: slow(n - 1, (s % 1000003).wrappingMul(7).wrappingAdd(n))
+
+fn below(a: Array of u64) -> cap of u64 =
+    prop b: Self < a.size()
+
+fn knows(i: u64, a: Array of u64) -> cap of u64 =
+    prop k: 0 <= Self && i < a.size()
+
+data Known:
+    Known(i: u64, x: u64, a: Array of u64)
+
+    prop ok: forall (w: Self) -> 0 <= w.x && w.i < w.a.size()
+
+data Two:
+    Two(i: u64, x: u64)
+
+fn made(i: u64, a: Array of u64, x: u64 is knows(i, a)) -> Known = Known.Known(i, x, a)
+
+fn picked(_p: Two, i: u64, a: Array of u64, _x: u64 is knows(i, a)) -> u64 is below(a) = i
+
+fn field(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0:
+        let s = slow(3000000, a.at(j))
+        if i < a.size(): s else: Fail.fail(s)
+    else:
+        let w = slow(200000, k)
+        let x = field(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        let y = field(k - 1, i, p.a, p.i)
+        x.wrappingAdd(y).wrappingAdd(w)
+
+fn matched(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0:
+        let s = slow(3000000, a.at(j))
+        if i < a.size(): s else: Fail.fail(s)
+    else:
+        let w = slow(200000, k)
+        let x = matched(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        match p:
+            Known.Known(h, _, b) => x.wrappingAdd(matched(k - 1, i, b, h)).wrappingAdd(w)
+
+fn built(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0:
+        let s = slow(3000000, a.at(j))
+        if i < a.size(): s else: Fail.fail(s)
+    else:
+        let w = slow(200000, k)
+        let x = built(k - 1, i, a, j)
+        let p = made(i, a, x)
+        let y = built(k - 1, i, p.a, p.i)
+        x.wrappingAdd(y).wrappingAdd(w)
+
+fn inline(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0:
+        let s = slow(3000000, a.at(j))
+        if i < a.size(): s else: Fail.fail(s)
+    else:
+        let w = slow(200000, k)
+        let x = inline(k - 1, i, a, j)
+        let y = inline(k - 1, i, a, picked(Two.Two(i, k), i, a, x))
+        x.wrappingAdd(y).wrappingAdd(w)
+
+fn shown(r: () -> u64 with Fail of u64 + OutOfBounds) -> String =
+    handle r():
+        Fail.fail(_) => "failed"
+        OutOfBounds.outOfBounds() => "outside"
+        return(v) => v.show()
+
+fn main() -> () with Console =
+    let a = Updating.tabulate(4, (i) -> i)
+    let i = u64.parse("900000000000").fold((n) -> n, (_) -> 1)
+    Console.printLine(shown(() -> field(4, i, a, 2)))
+    Console.printLine(shown(() -> matched(4, i, a, 2)))
+    Console.printLine(shown(() -> built(4, i, a, 2)))
+    Console.printLine(shown(() -> inline(4, i, a, 2)))

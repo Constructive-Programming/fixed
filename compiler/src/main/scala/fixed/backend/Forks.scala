@@ -142,8 +142,8 @@ private[backend] object Forks:
     Regions.calls(f.body).exists((x, g, _) => g == f.name && placed.bare.getOrElse(g, Set.empty)(x))
 
   /** The sides of the fork at the call `c`, bound to `first`: it and those calls in `rest`, what follows it, that belong
-    * with it, surely run once it has returned, and need neither its result nor each other's; none if there is no such
-    * call. A call belongs with one of the same function, and a lane with those of its `par`. Nothing between them can fail but
+    * with it, surely run once it has returned, and need neither its result nor each other's, nor rely on what they state
+    * ([[Relied.mark]]); none if there is no such call. A call belongs with one of the same function, and a lane with those of its `par`. Nothing between them can fail but
     * their own steps, which each side runs first: so what fails first is the same in lanes.
     */
   private def sides(first: Var, c: Rhs.Call, rest: Expr, byName: Map[String, Fn]): List[Side] =
@@ -168,7 +168,8 @@ private[backend] object Forks:
         case Expr.Drop(_, b) => follow(b, late, steps)
         case Let(flag, Rhs.Call(Aborts.test, _, true), Let(_, Rhs.If(c, _, on), _)) if c == flag =>
           follow(on, late, steps)
-        case Let(x, r, b) =>
+        case Let(x, _, _) if Relied.mark(x) => Nil
+        case Let(x, r, b)                   =>
           val early = names(Core.atoms(r)).intersect(late).isEmpty
           r match
             case c: Rhs.Call if !c.runtime && belongs(c.fn) && early && fits(c, x) =>

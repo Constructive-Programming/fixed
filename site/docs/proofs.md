@@ -68,12 +68,11 @@ every call.
 
 ## What is not proved
 
-**The compiler breaks two of these rules today.** A lane may run an operation
-without its check where the proof needs the call before it to have returned, and then
-read outside an array or divide by zero, if that call is about to fail. And data that
-holds a function of itself can bring a computation without end into a lane. Both are listed in the
-[feature matrix](https://github.com/Constructive-Programming/fixed/blob/main/docs/feature-matrix.md)
-(gaps 24 and 1). `--no-parallel` builds a program that has neither.
+**The compiler breaks one of these rules today.** Data that holds a function
+of itself can bring a computation without end into a lane, and then the end of the
+program depends on the number of threads. It is gap 1 of the
+[feature matrix](https://github.com/Constructive-Programming/fixed/blob/main/docs/feature-matrix.md).
+`--no-parallel` builds a program without lanes.
 
 These are proofs about the models, not about the compiler. Nothing proves
 that the compiler emits only programs that keep the ownership rules. That is

@@ -82,6 +82,22 @@ theorem in_order_right (i n : Nat) : inOrder (test i n) (read i n) ≠ .wrong :=
 theorem lanes_wrong {i n : Nat} (h : n ≤ i) : inLanes (test i n) (read i n) = .wrong := by
   simp [test, read, checked, unchecked, Nat.not_lt.mpr h, inLanes]
 
+/-- The premise shows in what the second call *reads*, not in its value: `i` taken from a box with the result of the first
+    call is `i`. So a compiler that puts the one for the other has to note, before it does, what was read
+    (`Relied.scala`). -/
+theorem same_value (i : Nat) : (fun result : Nat => (i, result).1) = fun _ => i := rfl
+
+/-- **After the call it relies on.** `y` and `z` rely on what `x` gives where it returns. They may share lanes with each
+    other once it has, not with `x`. -/
+theorem lanes_after {γ : Type} {x : Out ε α} {y : α → Out ε β} {z : α → Out ε γ} {post : α → Prop} (hx : x ≠ .wrong)
+    (hp : ∀ v, x = .ok v → post v) (hy : ∀ v, post v → y v ≠ .wrong) (hz : ∀ v, post v → z v ≠ .wrong) :
+    (x.bind fun v => inLanes (y v) (z v)) = (x.bind fun v => inOrder (y v) (z v)) ∧
+      (x.bind fun v => inLanes (y v) (z v)) ≠ .wrong := by
+  cases x with
+  | ok v => exact lanes_same (hp v rfl) (hy v) (hz v)
+  | abort e => simp [Out.bind]
+  | wrong => exact absurd rfl hx
+
 /-- **A lane may repeat a check.** What the first steps between the calls test is known in a lane that runs them
     itself, as each side of `Forks.scala` runs those before it. -/
 theorem repeated_ok {p : Prop} [Decidable p] {x : Out ε α} {y : Out ε β} (e : ε) (hx : x ≠ .wrong)

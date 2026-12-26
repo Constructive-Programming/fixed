@@ -14,7 +14,8 @@ import fixed.backend.Atom.Var
   * it builds and the caller only reads the result. Which calls are inlined is a matter of cost
   * only: what makes the pass sound is the last check, on the code after inlining, that a cell's
   * every use is a field read or a `match`. Every later pass sees ordinary code; a cell that is
-  * kept is placed as before ([[Memory]], [[Frames]]).
+  * kept is placed as before ([[Memory]], [[Frames]]). A call that thereby stops reading what a proof
+  * of its arguments relies on is marked ([[Relied]]).
   */
 private[backend] trait ScalarReplace:
   this: Lower =>
@@ -23,7 +24,9 @@ private[backend] trait ScalarReplace:
   private[backend] def scalarReplace(): Unit =
     val readers = fns.values.filter(reader).map(g => g.name -> g).toMap
     fns.values.toList.filterNot(f => fips.contains(f.name)).foreach { f =>
-      fns(f.name) = f.copy(body = Core.fix(f.body)(b => replaced(met(inlined(b, readers - f.name)))))
+      val others = readers - f.name
+      fns(f.name) =
+        f.copy(body = marked(Core.fix(noted(f.body, others))(b => replaced(met(inlined(b, others))))))
     }
 
   /** A function whose calls may be inlined: it calls no user function, builds no closure, takes no

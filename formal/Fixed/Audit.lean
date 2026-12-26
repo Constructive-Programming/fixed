@@ -13,6 +13,7 @@ import Fixed.Memory.Runtime.Lanes
 import Fixed.Memory.Runtime.Splice
 import Fixed.Parallel
 import Fixed.Concurrent
+import Fixed.Derived
 import Fixed.Facts
 import Fixed.Divergence
 import Fixed.Reduce
@@ -480,3 +481,19 @@ import Fixed.Packages
 /-- info: 'Fixed.Packages.all_released' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms Fixed.Packages.all_released
+
+/-- info: 'Fixed.Facts.same_value' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Facts.same_value
+
+/-- info: 'Fixed.Facts.lanes_after' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Facts.lanes_after
+
+/-- info: 'Fixed.Derived.fold_knows' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Derived.fold_knows
+
+/-- info: 'Fixed.Derived.map_keeps' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Derived.map_keeps

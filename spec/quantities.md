@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.25
+**Status:** Draft v0.6.26
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
 **Last revised:** 2026-12-26
+
+**Changes from v0.6.25.** Rule Q5.13.a: a call of a fork depends on each earlier result that its source reads, also where its value does not show it, as built; so a lane does not run without a check that only an earlier side justifies.
 
 **Changes from v0.6.24.** Rule Q5.13.e.1(4): a lane that calls a closure is judged by the closures that can reach the call, not by all of its kinds, and `E113` names the one it refuses.
 
@@ -368,7 +370,7 @@ The compiler finds the places for parallelism; a program that wants a promise as
 
 The calls of a function `f` by itself are its **sides** where, once the first has returned, the others surely run, none takes a value that depends on the result of another, and nothing between two of them can fail that depends on a result. A step between them that depends on no result and can fail, such as the checked `n - 1` of an argument, belongs to the side after it, so the first failure in sequential order stays the first. Calls in different branches of an `if` or a `match` are no sides of each other. At most eight calls are sides of one fork.
 
-A side also depends on a result where the *proof* of one of its operations does: where a check in it, or in a step before it, is removed by a fact that holds because an earlier side returned (a refinement of its result, or an invariant proved with it). Rule Q5.13.c follows for sides that rely only on what holds before the fork, or test it themselves (`formal/Fixed/Facts.lean`, `lanes_same`, `lanes_wrong`). *Not built:* the compiler looks at values only, so such a side may run its operation without a check while the condition is false (`docs/feature-matrix.md`, gap 24).
+A side also depends on a result where the *proof* of one of its operations does: where a check in it, or in a step before it, is removed by a fact that holds because an earlier side returned (a refinement of its result, or an invariant proved with it). Rule Q5.13.c follows for sides that rely only on what holds before the fork, or test it themselves (`formal/Fixed/Facts.lean`, `lanes_same`, `lanes_wrong`). The value of an argument does not show this: `p.i` of a `P.P(i, x)` that is not built (`spec/memory_management.md` Rule MM3.4) is `i`, whatever proved the invariant of `P`. So a call depends on each earlier result that its *source* reads: in an argument, in a value built with it whose type has an invariant or a refined field, or in a call that takes it. A field of plain data or of a tuple is read alone. Such a call is the first side of a fork of its own, with the calls after it.
 
 Sites 1, 2 and 4 need no props. Each lane computes exactly the sub-result that sequential evaluation computes, and the node function combines the sub-results in the same order. A floating-point sum inside one element of a `tabulate` is computed in one lane, so its result does not change. Site 3 changes the association order, so its result differs from the sequential one unless `op` is associative. That is why it needs props of the facts lane, `proved` or `assumed`: an open prop does not qualify (Rule P7.7.c). The props come from the static prover, which runs before this pass (§4). Floating-point addition is the standard case that is rejected: it is not associative, so the prop is never `proved`, and the fold stays sequential unless the programmer writes the assumption (`assume prop`, `spec/properties.md` Rule P7.7) and so accepts a result that may differ from the sequential one.
 

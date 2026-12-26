@@ -6,7 +6,7 @@ the memory model, effects, packages and targets, and the ideas taken from other 
 There are far more than three axes, so this is a set of cuts. Each cut fixes most axes and shows three of them: rows,
 columns, and slices or the marks in a cell.
 
-**How a cell was filled.** About 380 small programs, one or more a cell, made from templates. A program was type checked, and
+**How a cell was filled.** About 630 small programs, one or more a cell, made from templates. A program was type checked, and
 where the cell is about running it was built by default and with `--no-specialise`, and each build was run with one lane and with
 eight. Results and exit codes had to agree; the one program where they do not is gap 1. Verdicts about lanes and tests come from
 `--explain-memory` and `--explain-effects`, counts from `--stats`. A cell is one shape of program, so "yes" means that this
@@ -75,8 +75,8 @@ Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))   // never forks
 
 - **What is done with two results** does not matter: built into a value, bound first, added or multiplied, the calls fork. Two
   calls on the parts of a tree that the function takes apart do not (gap 17), and neither does a loop or a `fold` that sums (gap 18).
-- **What the prover used does matter, and the fork does not ask** (gap 24). `y` needs no value of `x`, so the two calls fork. But its
-  index is in range only because `x` returned, and `x` may still be running, or about to fail:
+- **What the prover used does matter, and the fork asks for it.** `y` needs no value of `x` here, but its index is in range only because
+  `x` returned, so the two calls run in order:
 
 ```
 let x = run(k - 1, i, a, j)      // -> u64 is knows(i, a): where it returns, i < a.size()
@@ -84,9 +84,9 @@ let p = Known.Known(i, x, a)     // its invariant is i < a.size(), proved by x
 let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1, i, a, i)
 ```
 
-  With an `i` out of range one lane gives the `Fail` of `x`. Two or more read at `a[i]` with no test and crash, in every run tried once
-  the calls are long enough to wake another thread; with `100 / p.i` in place of the read it is `SIGFPE`. The cell uses an `i` in
-  range, so that its two builds agree.
+  They ran in lanes until 2026-12-26, and with an `i` out of range `y` read at `a[i]` with no test before `x` failed: `SIGSEGV`. The pass that
+  leaves out the box now marks a call that loses such a read (`backend/Relied.scala`, `modes/forks_known`). The same held for a `match` on
+  the box and for a small function put in place of its call. A pair, or data without an invariant, still costs no lanes.
 
 ## Cut 2: obligation × position of the code × source of the fact
 
@@ -364,7 +364,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 1 | Data that holds a function of itself lets an endless computation into a lane; the result depends on the number of threads | wrong result | 5 |
 | 2 | A generic `pub fn` that needs its witness: invalid IR, or a crash with `par` | wrong code | 7 |
 | 3 | A `Resource` satisfaction that is not `pub`, on a `pub data`: importers never run the release | silent leak | 7 |
-| 24 | A lane runs an operation whose check was removed because the call before it returned, before that call has returned: `SIGSEGV`, `SIGFPE`, or a read of other memory | unsafe memory | 1, 2 |
 
 **B. Facts the prover loses.** The fact is in the program, and a check or an effect stays.
 
@@ -419,8 +418,6 @@ Suggestions:
 - **1.** `typer/Positivity.scala` finds such data already and is not used by the typer. A function that calls a function field of such
   data would perform `Diverge`; the lanes then refuse it by the rule they have. This reopens OQ-T5, so it is the owner's decision.
 - **2.** Export the shared version with its witnesses, and let an importer pass them. Until then an error is better than bad code.
-- **24.** The typer keeps, for each goal it proves, the values whose facts the proof used; a call is a side of a fork only if none of them
-  is the result of an earlier side. `x` above is then used by `y`, and the calls run in order.
 - **3.** An error where the type is `pub` and its `Resource` satisfaction is not, as `E063` is for private types.
 - **6 and 7** make the prover and generics one feature, in place of two that hide from each other. They need no new syntax.
 
@@ -433,8 +430,10 @@ Suggestions:
 | order of lanes × aborts | `Parallel.same_result`, `par_same` | the first abort in order counts, if every element ends |
 | `Diverge` × lanes | `Divergence.lanes_same`, `lanes_hang` | that condition is needed: without it a fork hides an abort for ever |
 | data that holds a function of itself × totality | `Divergence.no_self_data` | gap 1: where such data exists, not every function returns, whatever the rows say |
-| removed checks × lanes | `Facts.lanes_same`, `lanes_wrong` | gap 24: a lane may use what holds before the fork, or what it tests itself (`repeated_ok`), and no more |
-| early abort × facts | `Facts.after_ok` | gap 9 can be closed in order. **Close gap 24 first**: each new fact of this kind is one more that a lane may not use |
+| removed checks × lanes | `Facts.lanes_same`, `lanes_wrong`, `lanes_after` | a lane may use what holds before the fork, or what it tests itself (`repeated_ok`), and no more |
+| early abort × facts | `Facts.after_ok` | gap 9 can be closed in order. An `if` between two calls ends the fork today (gap 5), so a lane does not rely on one; whoever closes gap 5 has to keep that |
+| derived `fold` × prover | `Derived.fold_knows` | gap 29: the function given to it may rely on the invariant |
+| derived `map` × invariants | `Derived.map_keeps` | right that a type with an invariant has none: it holds exactly for the functions that keep it |
 | `assume` × removed checks | `Facts.false_premise` | a false assumption that is used makes the program unsafe |
 | associative `op` × lanes | `Reduce.runs_same` | gap 18: any cut into runs gives the fold, given associativity and an identity |
 | the same, where `op` may overflow | `Reduce.unsigned_same`, `signed_differs` | right for a checked unsigned sum; **wrong for a signed one**: a sum that returns in order may overflow in runs |

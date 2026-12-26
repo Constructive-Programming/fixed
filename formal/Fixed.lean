@@ -4,6 +4,7 @@ import Fixed.Indexed
 import Fixed.Quantity
 import Fixed.Parallel
 import Fixed.Concurrent
+import Fixed.Derived
 import Fixed.Facts
 import Fixed.Divergence
 import Fixed.Reduce

@@ -5,7 +5,8 @@ import fixed.util.DiagCode
 /** Which loops may run in parallel lanes, and that a program cannot tell that they do (`spec/quantities.md` Rule Q5.13,
   * `docs/plans/parallel-lanes.md`). The checked build runs each such loop in lanes, whatever it costs, one position at a
   * time; the plain one those worth it. `modes/lanes_aborts` is about aborts a handler sees, and `modes/forks` about the
-  * calls a function makes of itself, `modes/par` about the lanes a program asks for.
+  * calls a function makes of itself, `modes/forks_known` about those that rely on what the first of them states of its
+  * result, `modes/par` about the lanes a program asks for.
   */
 class LanesSuite extends munit.FunSuite, EmitHarness:
 

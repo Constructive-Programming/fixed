@@ -66,7 +66,10 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Facts.lean`: checks that the prover removes (`spec/effects.md` Rule E3.6.d), in order and in lanes. `remove_ok`: under a true
   premise the check changes nothing. `after_ok`: what follows a call may rely on what holds where the call returns. `lanes_same`: a
   lane may rely on what holds before the fork. `lanes_wrong`: on what its neighbour gives, it may not, even if it uses no value of it.
-  The compiler breaks this rule today (gap 24 of `docs/feature-matrix.md`).
+  `lanes_after`: once that neighbour has returned, the ones that rely on it may share lanes. `same_value`: a value does not show what it
+  relies on, so the compiler notes it before it rewrites (`backend/Relied.scala`).
+- `Derived.lean`: the members a declaration gives, on data with an invariant (`docs/feature-matrix.md`, cut 10). `fold_knows`: the function
+  given to a derived `fold` may rely on the invariant. `map_keeps`: a `map` keeps it exactly if its function does.
 - `Divergence.lean`: elements that may not end. `lanes_same` needs each to end, which `Parallel.lean` takes for granted;
   `lanes_hang` shows why. `no_self_data`: with data that holds a function of itself (OQ-T5) not every function returns a value.
 - `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, not built). `runs_same` for an associative `op` with its identity;
