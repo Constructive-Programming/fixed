@@ -311,4 +311,14 @@ def right : List (Nat × String) := [
     s!"fn main 0 L bx d 1 f 0 {test} R _ L by c f 0 {again} R _ X by R _ R _ R _")]
 #guard right.all fun (n, p) => both n p = some ([], none)
 
+-- A part of a value is lent with no count of its own while the value is owned; not after that, and nobody gives it up.
+def part (rest : String) :=
+  s!"fn g 1 by 1 L oz g by 0 R _ fn f 1 bx 0 L bt g bx 0 {rest} R _ " ++
+    "fn main 0 L bv k 0 1 _ L bw k 0 1 bv L oy c f 1 bw R _"
+#guard both 3 (part "L oz c g 1 bt X bx") = some ([], none)
+#guard both 3 (part "X bx L oz c g 1 bt") =
+  some (["f: bt is lent to g after its last reference is gone"], some "reads a freed cell")
+#guard both 3 (part "L oz c g 1 bt X bt X bx") =
+  some (["f: bt is dropped, but it is not owned"], some "drops a reference nobody owns")
+
 end Fixed.Counting.Examples

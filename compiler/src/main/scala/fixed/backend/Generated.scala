@@ -105,9 +105,10 @@ private[backend] trait Generated:
       val (rev, acc, cbs) = (reversed(), fresh("acc", rt), foldCallbacks(data))
 
       /** Applies the callback of `cell`'s variant, then continues with the next reversed cell (`fold`)
-        * or with the frame `below` (`para`).
+        * or with the frame below (`para`), read only then: until its callback returns, the frame holds the cell, and so
+        * the rest that the callback is given (`spec/memory_management.md` Rule PR5.4.b).
         */
-      def step(cell: Var, below: Option[Var]) = perVariant(data, args, cell, span) { (tag, loaded) =>
+      def step(cell: Var) = perVariant(data, args, cell, span) { (tag, loaded) =>
         val i = recursiveField(data, tag)
         if i < 0 then Expr.Ret(acc)
         else
@@ -115,19 +116,17 @@ private[backend] trait Generated:
           val as = loaded.zipWithIndex.flatMap((f, j) =>
             if j != i then List(f._2) else if para then List(f._2, acc) else List(acc)
           )
-          val call = Rhs.Call(up, ws ++ (below.getOrElse(loaded(i)._2) :: next :: cbs), runtime = false)
-          Expr.Let(next, Rhs.CallClosure(cbs(tag), as), result(call, rt))
+          val below = if para then fresh("below", CType.Boxed) else loaded(i)._2
+          val again = result(Rhs.Call(up, ws ++ (below :: next :: cbs), runtime = false), rt)
+          val rest = if para then Expr.Let(below, Rhs.Field(rev, belowSlot), again) else again
+          Expr.Let(next, Rhs.CallClosure(cbs(tag), as), rest)
       }
       val body =
         if para then
-          val (cell, below) = (typed(fresh("cell", CType.Boxed), t, span), fresh("below", CType.Boxed))
-          val pop = Expr.Let(
-            cell,
-            Rhs.Field(rev, cellSlot),
-            Expr.Let(below, Rhs.Field(rev, belowSlot), switch(cell, step(cell, Some(below)), rt))
-          )
+          val cell = typed(fresh("cell", CType.Boxed), t, span)
+          val pop = Expr.Let(cell, Rhs.Field(rev, cellSlot), switch(cell, step(cell), rt))
           switch(rev, List(bottom -> Expr.Ret(acc), frameTag -> pop), rt)
-        else switch(rev, step(rev, None), rt)
+        else switch(rev, step(rev), rt)
       Fn(up, ws ++ (rev :: acc :: cbs), rt, body)
     }
     instance(down) {

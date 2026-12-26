@@ -539,6 +539,8 @@ class FipSuite extends munit.FunSuite:
       "        L.C(h, t) if h > 10 => L.C(h + 1, big(t))\n        L.C(h, t) if isEmpty(t) => L.C(h, t)\n" +
       "        L.C(h, L.C(k, t)) if k < h => L.C(k, L.C(h, t))\n        L.C(h, t) => L.C(h, big(t))\n        L.E => L.E\n\n"
     assertEquals(counted(list + empty + guarded, "first(big(L.C(1, L.E)))"), Nil)
+    val unused = "fip fn push(xs: L) -> L =\n    match xs:\n        L.C(h, t) => L.C(h, xs)\n        L.E => L.E\n\n"
+    assertEquals(counted(list + unused, "first(push(L.C(1, L.E)))"), Nil, "a field that is named and not used")
     val eats = "fn id(xs: L) -> L = xs\n\nfip fn eats(xs: L) -> L =\n    match xs:\n" +
       "        L.C(h, t) if isEmpty(id(t)) => L.C(h, t)\n        L.C(h, t) => L.C(h, t)\n        L.E => L.E\n\n"
     assert(counted(
@@ -577,7 +579,8 @@ class FipSuite extends munit.FunSuite:
       case Left(ds)        => (ds.map(d => (d.code, d.message)), "")
       case Right((ws, ir)) => (ws.map(d => (d.code, d.message)), ir)
 
-  private val twin = "fip fn twin(xs: L) -> L =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h, xs)\n\n"
+  private val twin = "fn pick(a: L, b: L) -> L =\n    match b:\n        L.E => a\n        _ => b\n\n" +
+    "fip fn twin(xs: L) -> L =\n    match xs:\n        L.E => L.E\n        L.C(h, t) => L.C(h, pick(xs, t))\n\n"
   private val forget = "fip fn forget(xs: L) -> u64 = 7\n\n"
 
   /** The owner's decision of 2026-12-16 ("point 1: A"): every `fip fn` is checked, reached or not. */

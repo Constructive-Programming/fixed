@@ -179,8 +179,10 @@ the type of the closure, or the member of the capability. Either could say which
   first: a call in tail position whose closure ends there must keep taking it over, else it is no jump (Rule MM5.1), so one
   body of code needs both forms or the caller hands the closure to someone who frees it; and code that moves its captures out
   of a closure held once loses that.
-- **Seen on the way**: the 25 million count operations of `inversions` are not of this kind. The derived `fold` owns the list
-  it walks, as each call is the last use of its argument, while `para` still holds every cell of it: two operations a cell.
+- **Seen on the way, and built**: the 25 million count operations of `inversions` were not of this kind. The derived `fold`
+  owned the list it walks, as each call is the last use of its argument, while `para` still held every cell of it: two
+  operations a cell. Now a part of a value that outlasts it is borrowed (`spec/memory_management.md` Rule PR5.4.b), and `para`
+  ends a frame of its stack after the callback, not before: 15,000 count operations are left.
 
 ## To explore
 

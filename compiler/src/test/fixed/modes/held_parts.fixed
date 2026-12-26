@@ -1,0 +1,87 @@
+// A part read out of a value that is used again afterwards needs no count of its own (Rule PR5.4.b): the value holds it.
+// Each function here reads a part and hands it on. `suffixes` and `later` hold the part while it is read; `skip`,
+// `either` and `tails` keep the part longer than the value, in all or in some cases, so there it is counted; in `checked`
+// the call that reads the part may abort; in `grandchild` a part of a held part outlives the value. A count too many or too few stops the checked builds; the default build is pinned.
+use std.io.Console
+
+data Words:
+    Done
+    Word(text: String, rest: Words)
+
+data Tree:
+    Leaf
+    Node(left: Tree, name: String, right: Tree)
+
+fn words(n: u64) -> Words = Words.unfold(n, (i) -> if i == 0: Words.Done else: Words.Word("w".concat(i.show()), i - 1))
+
+fn tree(n: u64) -> Tree =
+    Tree.unfold(n, (i) -> if i == 0: Tree.Leaf else: Tree.Node(i / 2, "t".concat(i.show()), i / 3))
+
+fn size(ws: Words) -> u64 with Overflow = ws.fold(() -> 0, (_, n) -> n + 1)
+
+fn matches(ws: Words, w: String) -> u64 with Overflow = ws.fold(() -> 0, (x, n) -> if x == w: n + 1 else: n)
+
+fn nodes(t: Tree) -> u64 with Overflow = t.fold(() -> 0, (l, _, r) -> l + r + 1)
+
+fn suffixes(ws: Words) -> u64 with Overflow =
+    ws.para(() -> 0, (w, rest, n) -> n + size(rest) + matches(rest, w))
+
+fn tails(ws: Words) -> Words =
+    ws.para(() -> Words.Done, (w, rest, out) -> if w == "w3": rest else: Words.Word(w, out))
+
+fn rest(ws: Words) -> Words =
+    match ws:
+        Words.Done => Words.Done
+        Words.Word(_, r) => r
+
+fn later(ws: Words) -> u64 with Overflow =
+    let r = rest(ws)
+    size(r) * 100 + matches(r, "w2") * 10 + size(ws)
+
+fn skip(ws: Words) -> Words with Overflow =
+    match ws:
+        Words.Done => Words.Done
+        Words.Word(w, r) => if size(r) > 2: r else: Words.Word(w.concat("!"), r)
+
+fn either(t: Tree, n: u64) -> Tree with Overflow =
+    match t:
+        Tree.Leaf => Tree.Leaf
+        Tree.Node(l, s, r) =>
+            if nodes(l) > n: l
+            else if nodes(r) > n: Tree.Node(r, s, r)
+            else: t
+
+data Kept:
+    Kept(part: Tree, name: Words)
+
+fn grandchild(t: Tree, ws: Words) -> u64 with Overflow =
+    match t:
+        Tree.Leaf => 0
+        Tree.Node(l, _, _) =>
+            let kept = match l:
+                Tree.Leaf => Kept.Kept(Tree.Leaf, ws)
+                Tree.Node(deep, _, _) => if nodes(t) > 3: Kept.Kept(deep, ws) else: Kept.Kept(Tree.Leaf, ws)
+            match kept:
+                Kept.Kept(part, name) => nodes(part) * 100 + size(name) * 10 + matches(ws, "w2")
+
+fn checked(ws: Words, least: u64) -> u64 with Overflow =
+    ws.para(() -> 0, (_, r, n) -> n + (size(r) - least) + 1)
+
+fn show(ws: Words) -> String = ws.fold(() -> ".", (w, s) -> w.concat(" ").concat(s))
+
+fn main() -> () with Console + Overflow =
+    let ws = words(6)
+    Console.printLine(suffixes(ws).show())
+    Console.printLine(show(tails(ws)))
+    Console.printLine(later(ws).show())
+    Console.printLine(show(skip(ws)))
+    Console.printLine(show(skip(words(2))))
+    Console.printLine(nodes(either(tree(20), 3)).show())
+    Console.printLine(nodes(either(tree(20), 9)).show())
+    Console.printLine(nodes(either(tree(20), 99)).show())
+    Console.printLine(grandchild(tree(20), words(4)).show())
+    Console.printLine(checked(words(3), 0).show())
+    Console.printLine(suffixes(words(300)).show())
+    Console.printLine(handle checked(ws, 2).show():
+        Overflow.overflow => "too short"
+    )

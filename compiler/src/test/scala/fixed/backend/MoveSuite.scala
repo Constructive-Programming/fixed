@@ -21,24 +21,33 @@ class MoveSuite extends munit.FunSuite, EmitHarness:
       assert(!"@fx_(?:dup|drop)\\(ptr @".r.findFirstIn(code).isDefined, s"$m: a count operation on a static object")
     }
 
-  /** A call on a field of a value live after it does not make the callee borrow (Rule PR8.2): `cat` keeps moving each
-    * head into the concatenation and freeing each cell as it goes, with no `dup`.
+  /** A call on a field of a value live after it does not make a callee borrow that keeps parts of it (Rule PR8.2):
+    * `cat` goes on moving each head into its result and freeing each cell as it goes, with no `dup`. A callee that only
+    * reads it, `len`, borrows it, and the caller counts nothing for the field (Rule PR5.4.b).
     */
   test("a callee that consumes stays owned where only the owner of its argument lives on"):
-    val src = "use std.io.Console\n\ndata S:\n    SE\n    SC(h: String, t: S)\n\n" +
-      "fn cat(xs: S) -> String =\n    match xs:\n        S.SC(h, t) => h.concat(cat(t))\n        S.SE => \"\"\n\n" +
-      "fn tailThenAll(xs: S) -> String =\n    match xs:\n        S.SC(_, t) => cat(t).concat(cat(xs))\n        S.SE => \"\"\n\n" +
-      "fn main() -> () with Console =\n    Console.printLine(tailThenAll(S.SC(\"a\".concat(\"b\"), S.SE)))\n"
+    val src = "use std.io.Console\n\ndata S:\n    SE\n    SC(h: String, t: S)\n\ndata Z:\n    ZE\n" +
+      "    ZC(h: String, n: u64, t: Z)\n\nfn cat(xs: S, n: u64) -> Z =\n    match xs:\n" +
+      "        S.SC(h, t) => Z.ZC(h, n, cat(t, n))\n        S.SE => Z.ZE\n\n" +
+      "fn len(xs: S) -> u64 with Overflow =\n    match xs:\n        S.SC(_, t) => 1 + len(t)\n        S.SE => 0\n\n" +
+      "fn size(z: Z) -> u64 with Overflow =\n    match z:\n        Z.ZC(_, n, t) => n + size(t)\n        Z.ZE => 0\n\n" +
+      "fn tailThenAll(xs: S) -> u64 with Overflow =\n    match xs:\n" +
+      "        S.SC(_, t) => len(t) + size(cat(t, 2)) + size(cat(xs, 3))\n        S.SE => 0\n\n" +
+      "fn main() -> () with Console + Overflow =\n    Console.printLine(tailThenAll(S.SC(\"a\".concat(\"b\"), S.SE)).show())\n"
+    val _ = check("cat", src, "3\n")
     modes.foreach { m =>
-      val cat = Native.definitions(ir("cat", src, m)).collectFirst { case (n, d) if n == "@\"fx_u_cat\"" => d._2 }.get
+      val fns = Native.definitions(ir("cat", src, m))
+      val List(cat, len) =
+        List("cat", "len").map(f => fns.collectFirst { case (n, d) if n == s"@\"fx_u_$f\"" => d._2 }.get): @unchecked
+      assert(!len.contains("@fx_d"), s"$m: $len")
       assert(!cat.contains("@fx_dup("), s"$m: $cat")
       assert(cat.contains("@fx_drop_moved("), s"$m: $cat")
     }
 
-  /** A field used while its cell lives on is not moved (`Rc.endsFirst`): `both` reads the tail and then uses the whole
-    * list, so the tail keeps its `dup` and no end names it.
+  /** A field used while its cell lives on is not moved, but borrowed from it (Rule PR5.4.b): `both` reads the tail and
+    * then uses the whole list, so no end names the tail, and it has no `dup`.
     */
-  test("a field used before its cell ends keeps its dup"):
+  test("a field used before its cell ends is borrowed from it"):
     val src = "use std.io.Console\n\ndata L:\n    E\n    C(h: u64, t: L)\n\n" +
       "fn sum(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(h, t) => h + sum(t)\n        L.E => 0\n\n" +
       "fn both(xs: L) -> u64 with Overflow =\n    match xs:\n        L.C(_, t) => sum(t) + sum(xs)\n" +
@@ -48,6 +57,6 @@ class MoveSuite extends munit.FunSuite, EmitHarness:
     modes.foreach { m =>
       val both =
         Native.definitions(ir("both", src, m)).collectFirst { case (n, d) if n == "@\"fx_u_both\"" => d._2 }.get
-      assert(both.contains("@fx_dup("), s"$m: $both")
+      assert(!both.contains("@fx_dup("), s"$m: $both")
       assert(!"_moved\\(ptr %[^,]+, i32 [1-9]".r.findFirstIn(both).isDefined, s"$m: $both")
     }

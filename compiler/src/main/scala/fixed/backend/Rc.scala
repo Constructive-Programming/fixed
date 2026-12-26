@@ -38,8 +38,9 @@ object Rc:
       : Fn =
     val lent = fn.params.zipWithIndex.collect { case (p, i) if p.ctype.counted && borrowed(fn.name)(i) => p }.toSet
     val owned = fn.params.filter(p => p.ctype.counted && !frame(p.name) && !captureless(fn, p)).toSet -- lent
+    val parts = held(fn.body, lentFields(fn.body, lent))
     val uncounted = frame ++ statics(fn.body)
-    val walked = Walk(borrowed, lentFields(fn.body, lent), uncounted, places(fn.body)).go(fn.body, owned)
+    val walked = Walk(borrowed, parts, uncounted, places(fn.body)).go(fn.body, owned)
     val counted = if built then caught(walked) else walked
     val taken = tokens(counted, Iterator.from(1))
     reused(taken).filterNot(token).foreach(c =>
@@ -119,6 +120,45 @@ object Rc:
       case (acc, (x, rhs)) if readOf(rhs).exists(acc) && x.ctype.counted && !cells(x) => acc + x
       case (acc, _)                                                                   => acc
     }
+
+  /** `lent` and the counted fields that the value they are read out of outlives (Rule PR5.4.b), with those read from
+    * them: on every path an owned value they are part of is used after their last use. It keeps them alive until then.
+    */
+  def held(e: Expr, lent: Set[Var]): Set[Var] =
+    val cells = reused(e)
+    val uses = Core.mapLets(e) {
+      case (_, Rhs.Reuse(_, tag, fs, _)) => Rhs.Con(tag, fs)
+      case (_, rhs)                      => rhs
+    }
+
+    /** The fields found, each with the owned value it is part of. */
+    def parts(e: Expr, found: Map[Var, Var]): Map[Var, Var] =
+      e match
+        case Let(x, rhs, body) =>
+          val here = rhs match
+            case Accessors.Read(o: Var, _) if x.ctype.counted && !cells(x) && !lent(x) =>
+              val root = found.getOrElse(o, o)
+              if outlived(body, x, root) then found.updated(x, root) else found
+            case _ => Core.branches(rhs).foldLeft(found)((acc, b) => parts(b, acc))
+          parts(body, here)
+        case Dup(_, b)  => parts(b, found)
+        case Drop(_, b) => parts(b, found)
+        case Ret(_)     => found
+    lent ++ parts(uses, Map.empty).keySet
+
+  /** Whether `root` is used after the last use of `x` on every path of `e` that uses `x`. */
+  private def outlived(e: Expr, x: Var, root: Var): Boolean =
+    e match
+      case Let(y, rhs, body) =>
+        val after = body.freeVars
+        val inside = Core.branches(rhs)
+        if after(x) then outlived(body, x, root)
+        else
+          after(root) || !Let(y, rhs, Ret(Atom.UnitC)).freeVars(x) ||
+          inside.exists(_.freeVars(root)) && inside.forall(outlived(_, x, root))
+      case Dup(_, b)  => outlived(b, x, root)
+      case Drop(_, b) => outlived(b, x, root)
+      case Ret(a)     => a != x
 
   /** For each variable of `e` read out of another, or another name of it: where its value lives, a root variable and the
     * slots below it.
@@ -259,11 +299,12 @@ object Rc:
           val (dead, waiting) = ready(owned -- live -- handed, owned & (live ++ handed), e)
           val inside = waiting & reused(Let(x, rhs, Ret(x)))
 
-          /** A variable live after a branch is lent to it, with the fields it reads there: a guard borrows. */
+          /** A variable live after a branch is lent to it, with the fields it reads there: a guard borrows. Not so each
+            * field of a [[held]] one, whose value may end in the branch. */
           val again = renewed(handed, live, body)
           val kept = (handed & live) ++ again
           val inner =
-            if kept.isEmpty then this else Walk(borrowed, lentFields(Let(x, rhs, Ret(x)), lent ++ kept), frame, places)
+            if kept.isEmpty then this else Walk(borrowed, lent ++ lentFields(Let(x, rhs, Ret(x)), kept), frame, places)
           val rest = after(again, (owned & live) ++ (waiting -- inside) ++ tracked(x), body)
           drops(dead, Let(x, rhs.mapBranches(inner.go(_, handed -- kept ++ inside)), rest))
         case Let(x, rhs, body) =>

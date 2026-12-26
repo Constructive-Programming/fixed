@@ -28,14 +28,20 @@ object Consume:
     val standing = a.fns.map(f => f.name -> (Lanes.standing(f) ++ Forks.standing(f))).toMap
     val reads = a.fns.map(f => f.name -> (if fip(a, f.name) && !lending(f.name) then Set.empty else reading(f))).toMap
 
+    /** The parameters no part of which is kept: a part that its value outlasts ([[Rc.held]]) makes only these borrowed. */
+    val whole =
+      a.fns.map(f => f.name -> reads(f.name).filter(needs(f)(_).parts.valuesIterator.forall(_ != Demand.Own))).toMap
+
     /** Borrowed (original) indices, grown to a fixpoint from none. A [[Kept]] copy borrows its source, which does not
       * count as kept where it passes it on, and what its function borrows, decided from the calls of both.
       */
     @annotation.tailrec
     def grow(lent: Map[String, Set[Int]]): Map[String, Set[Int]] =
       val kept = a.fns.flatMap { f =>
-        liveAfter(f.body, lentVars(f, lent(f.name) -- Kept.borrows(f.name))).map((_, g, i) => (Kept.origin(g), i))
-      }.toSet
+        val vars = lentVars(f, lent(f.name) -- Kept.borrows(f.name))
+        liveAfter(f.body, vars) ++
+          liveAfter(f.body, Rc.held(f.body, vars)).filter((_, g, i) => whole.get(g).exists(_(i)))
+      }.map((_, g, i) => (Kept.origin(g), i)).toSet
       val next = a.fns.map(f =>
         f.name -> (
           if DiagnosticRuntime.isPrinter(f.name) then reads(f.name)
@@ -134,7 +140,7 @@ object Consume:
             val inner = Expr.Let(x, other, Expr.Ret(x))
             val used =
               Expr.Let(x, other, Expr.Ret(Atom.UnitC)).freeVars.filter(v => v.ctype.counted && live(v.name))
-            Core.branches(other).flatMap(liveAfter(_, lent ++ Rc.lentFields(inner, lent ++ used), holder, live))
+            Core.branches(other).flatMap(liveAfter(_, lent ++ Rc.lentFields(inner, used.toSet), holder, live))
         here ++ liveAfter(body, lent, holder, after)
       case Expr.Dup(_, b)  => liveAfter(b, lent, holder, after)
       case Expr.Drop(_, b) => liveAfter(b, lent, holder, after)

@@ -150,6 +150,8 @@ is taken apart with some fields moved out (Rule PR6.1.a) or rebuilt in its own b
   only in a cell it is building, with a value that cell may point to) never makes the runtime touch a freed cell. Every
   count equals the number of owning references, and no cycle arises.
 - `exec_no_leak`: once such a program owns nothing, no counted cell is left.
+- `held_live`, `part_lend`: a part of a value lives as long as the program owns the value, and a `dup` and a `drop` of
+  the part between leave the heap as it was. So the compiler may leave both out (Rule PR5.4.b).
 - `exclusive_iff` (`Cells.lean`): a count of 1 is exclusive ownership (Q4.1.b, PR6.3).
 - `reset_ok`: resetting a frame owes no drop, given what a frame cell may hold as
   built (Rule MM4.2). With `fill_ok` this covers frame cells with holes (Rule MM7.1):

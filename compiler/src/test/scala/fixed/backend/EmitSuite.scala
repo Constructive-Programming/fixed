@@ -103,7 +103,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     * step counts the list's cells and the closure; the known `Parsed.fold` callbacks in `readSize`
     * need no witness call in either mode. `closures`: per value and function, a `dup` of
     * the function called, which its code drops. `inversions`: the rest `para` hands its step is
-    * owned, so the fold over it counts each cell, 5,000 × 4,999 / 2 of the `dup`s. `bintrees`: the
+    * part of a cell that its stack holds until the step returns ([[Rc.held]]), so the fold over it borrows it and counts
+    * nothing; the stack itself takes a `dup` and two `drop`s per cell. `bintrees`: the
     * first fold borrows the tree; the second, its last use, owns it and ends each node with both
     * children moved out (Rule PR6.1.a), so nothing is counted. Since that rule and Rule PR3.2.a,
     * no `dup` or `drop` of a static or frame cell, or of a field moved out of a cell taken apart, is
@@ -120,7 +121,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     "shared_map" -> ((0L, 3L), (2000001L, 2000004L)),
     "pairs" -> ((0L, 3L), (2000000L, 2005003L)),
     "closures" -> ((3200000L, 3200035L), (3200016L, 3200051L)),
-    "inversions" -> ((12497500L, 12497502L), (12497500L, 12497502L))
+    "inversions" -> ((4999L, 10001L), (4999L, 10001L))
   )
 
   /** Allocations of each benchmark in every mode, heap and frame cells ([[placed]]) together, a

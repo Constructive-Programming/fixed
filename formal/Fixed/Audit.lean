@@ -356,6 +356,14 @@ import Fixed.Concurrent
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.Fork.runtime_ok
 
+/-- info: 'Fixed.Memory.Runtime.held_live' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.held_live
+
+/-- info: 'Fixed.Memory.Runtime.part_lend' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Memory.Runtime.part_lend
+
 /-- info: 'Fixed.Memory.Runtime.runtime_lend' depends on axioms: [propext, Classical.choice] -/
 #guard_msgs in
 #print axioms Fixed.Memory.Runtime.runtime_lend

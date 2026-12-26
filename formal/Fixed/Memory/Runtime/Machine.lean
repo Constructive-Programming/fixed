@@ -405,4 +405,32 @@ theorem exec_no_leak {ops : List Op} (r : exec .empty ops = some st) (done : st.
   have g := exec_good ops r empty_good
   exact no_leak g.valid g.acyclic (by simp [done]) p n ss
 
+/-! ## Parts of what is owned -/
+
+/-- **A part lives as long as what holds it**: whatever the program's references reach is no freed cell. -/
+theorem held_live (v : Valid h rs) (hq : Held h rs q) : ∃ c, h.cells q = some c := by
+  induction hq with
+  | root hp => exact v.live _ hp
+  | field _ hc ht _ =>
+    obtain ⟨d, hd, _⟩ := v.points _ _ hc _ ht
+    exact ⟨d, hd⟩
+
+/-- **A part needs no count of its own** while the program holds what it is part of: its `dup` and `drop` do not stop,
+    and leave the heap as it was. So code may leave both out (Rule PR5.4.b). -/
+theorem part_lend (v : Valid h rs) (hq : Held h rs q) : (dup h q).bind (drop · q) = some h := by
+  obtain ⟨⟨k, ss⟩, hc⟩ := held_live v hq
+  match k, hc with
+  | .counted 0, hc => exact absurd hc (v.positive q ss)
+  | .counted (n + 1), hc =>
+    have back : (h.put q (some ⟨.counted (n + 2), ss⟩)).put q (some ⟨.counted (n + 1), ss⟩) = h := by
+      cases h
+      simp only [Heap.put, Heap.mk.injEq, true_and]
+      funext p
+      by_cases e : p = q
+      · subst e; simpa using hc.symm
+      · simp [e]
+    simp [dup, hc, drop, release, put_same, back]
+  | .static, hc => simp [dup, hc, drop, release]
+  | .frame s, hc => simp [dup, hc, drop, release]
+
 end Fixed.Memory.Runtime
