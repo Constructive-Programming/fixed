@@ -14,8 +14,8 @@ shape works, not that all do.
 
 **The cells are tests.** The programs of cuts 1 to 7 and their verdicts are in `compiler/src/test/fixed/matrix`, one file a cut
 (its README has the format), and a cell that changes, for better or worse, fails its test. A verdict that is a gap has the gap's
-number, and a test keeps those numbers equal to the list below. Of cut 8, three rows of cut 1 run in WebAssembly as well
-(`WasmSuite`); the GPU and the depth of the stack are not in these tests.
+number, and a test keeps those numbers equal to the list below. `WasmSuite` and `GpuSuite` run the programs of cuts 1, 4 and 6
+that build once more and compare them with the host's run; the GPU tests run only where `FIXED_GPU_TESTS=1` asks for them, so not in CI.
 
 | Mark | Meaning |
 |---|---|
@@ -216,15 +216,48 @@ signature: `fx_u_f(i64, i64)` uses `%t.A.Show`, which nothing passes.
 
 ## Cut 8: target × form × depth of the stack
 
+**First face: the programs of the other cuts.** Each cell of cuts 1, 4 and 6 that builds, on a second target. The result is the
+exit code, the standard output and the standard error.
+
 | | Native, 1 lane | Native, 8 lanes | WebAssembly | GPU |
 |---|---|---|---|---|
-| all forms of cut 1 that build | yes | yes | yes, seq | · |
-| handlers, resources, linear effects | yes | yes | yes | · |
-| 100,000 calls deep | yes | yes, also in a lane | stack overflow of the host | error 102, by its tests |
+| forms of cut 1 | yes | yes | yes, seq | yes, seq |
+| memory operations of cut 4, both builds | yes | yes | yes | yes, but one: stack overflow, 102 |
+| contracts of cut 6: handlers, resources, linear effects | yes | yes | yes | yes |
 | `--stats`, checked build | yes | yes | yes | `B004` |
 
-56 programs gave the same output natively and in WebAssembly, and four did not: all four recurse 100,000 deep. The message is the host's
-`RangeError`, not one of Fixed. The GPU was not measured here; what is said of it is from `GpuSuite`.
+The first run of these programs on the GPU found that no program with a `tabulate` for lanes was built for it since lanes exist
+(`B004`, `fx_lane`): the build made lanes, which Rule MM16.4 keeps to the CPU. A build for the GPU has none now, as with
+`--no-parallel`. A link of packages for the GPU was not measured.
+
+The one that stops there rebuilds a list of 1,000 elements with a callback that handles a failure: 64 KiB for 1,000 calls is 65
+bytes a call, and a frame with a handler is larger. It is the limit of Rule MM16.4, and lower
+than the "few thousand" calls of a plain recursion.
+
+**Second face: depth.** One cell is one recursion of 1,000, 50,000 or 10,000,000 calls, elements or closures
+(`stack.matrix`). The host has a stack of 8 MiB, Node its default of about 1 MiB, the GPU 64 KiB.
+
+| Shape | Native, 50,000 | Native, 10,000,000 | WebAssembly, 50,000 | GPU, 50,000 |
+|---|---|---|---|---|
+| own call, last | yes | yes | yes | yes |
+| own call, not last | yes | **gap** 23, `SIGSEGV` | **gap** 23, `RangeError` | stack overflow, 102 |
+| two functions, last | yes | yes | yes | yes |
+| derived fold of a list | yes | yes | yes | yes |
+| map of a list | yes | yes | yes | yes |
+| recursion over a list | yes | yes | yes | yes |
+| recursion that rebuilds a list | yes | **gap** 23, `SIGSEGV` | **gap** 23, `RangeError` | stack overflow, 102 |
+| release of a list of strings | yes | yes | yes | yes |
+| derived fold of a deep tree | yes | yes | yes | yes |
+| own call, not last, in lanes | yes | **gap** 23, `SIGSEGV` | **gap** 23, `RangeError` | stack overflow, 102 |
+| abort from the deepest call | yes | **gap** 23, `SIGSEGV` | **gap** 23, `RangeError` | stack overflow, 102 |
+| closures that call closures | yes | yes | yes | yes |
+| equality of lists | yes | yes | yes | yes |
+| own call, not last, generic | yes | **gap** 23, `SIGSEGV` | **gap** 23, `RangeError` | stack overflow, 102 |
+
+- **What the library builds has no limit**: maps, folds, equality, releases and chains of closures run as loops.
+- **What a program writes has one**, and it is a different one on each target. Only the GPU says what happened: `fixed: stack
+  overflow`, status 102. The host's build dies by `SIGSEGV` with no message, and in WebAssembly the message is the engine's
+  `RangeError` (gap 23). No report warns that a recursion takes stack.
 
 ## Cut 9: borrowed idea × the axes
 
@@ -310,6 +343,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 4 | `fn walk(xs: List of A, f: A -> A with E)` that calls itself, given a pure callback: `B005`, "values of type ?7" | refused | 3 |
 | 8 | An array holds numbers and `bool` only: no strings, records, arrays or resources | refused | 1, 6 |
 | 11 | Interfaces of packages carry no refinements, invariants, `pub prop` or arithmetic entries | refused | 7 |
+| 23 | A recursion too deep for the stack ends with `SIGSEGV` and no message, or with the engine's `RangeError`; the GPU's build says so | crash | 8 |
 | 22 | A member called on a result the compiler chooses, `-> is Folding of u64`: `B005` | refused | 7 |
 
 Suggestions:
@@ -329,7 +363,7 @@ Suggestions:
    and 18 are missing there too.
 5. **The whole program.** Closures as data and `E113` judge a call by closures made elsewhere, so a new line can refuse an old
    `par`. Within a package this is decided before the link.
-6. **Depth of the stack.** It differs by target, and no type or report shows it.
+6. **Depth of the stack** (cut 8). It differs by target, and no type or report shows it.
 7. **Trust.** An `assume` counts as proved for removing checks. `--require-proved` refuses it for a whole build. Of three false
    assumptions tried here, none removed a check: one was refused by its counterexample, and two matched no goal.
 

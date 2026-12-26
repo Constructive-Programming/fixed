@@ -5,6 +5,7 @@ changes, for better or worse, fails its test (`compiler/src/test/scala/fixed/mat
 
 - `## program` is the text of every cell's program. `$key` in it stands for a key of the cell's row or column.
 - `## column <name>` and `## row <name>` give keys: `@key value` on one line, or `@key` and the value on the lines below.
+- A column with `@target wasm` or `@target gpu` is measured by `WasmSuite` or `GpuSuite`, where its tools are, and by no other suite.
 - `=>` ends a row with one verdict a column, in the order of the columns.
 
 A verdict is `yes`, the codes of the errors, or a word that the suite of the file explains. `(gap 9)` after it says that the

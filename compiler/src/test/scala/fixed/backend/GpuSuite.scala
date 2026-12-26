@@ -4,6 +4,7 @@ import java.nio.file.{Files, Path}
 
 import scala.sys.process.{Process, ProcessLogger}
 
+import fixed.matrix.MatrixTests
 import fixed.util.SourceFile
 import fixed.{CompilationUnit, Compiler}
 
@@ -19,7 +20,7 @@ import fixed.{CompilationUnit, Compiler}
   * set, a missing tool fails the test instead. A run is limited in time ([[limitSeconds]]), so a GPU
   * held by other work fails the tests instead of hanging the suite. The other tests need no GPU.
   */
-class GpuSuite extends munit.FunSuite:
+class GpuSuite extends munit.FunSuite, MatrixTests:
 
   private val target = Some("amdgcn")
   private val dir = Path.of("target", "gpu-tests")
@@ -71,6 +72,12 @@ class GpuSuite extends munit.FunSuite:
     * prints its time on the standard error of the suite.
     */
   private def run(exe: Path, stdin: String, limit: Int = limitSeconds): (Int, String, String) =
+    if exe.toString.endsWith(".gpu") then device.synchronized(timed(exe, stdin, limit)) else timed(exe, stdin, limit)
+
+  /** Held by the run that is on the device: the cells of a matrix build side by side. */
+  private val device = Object()
+
+  private def timed(exe: Path, stdin: String, limit: Int): (Int, String, String) =
     val device = exe.toString.endsWith(".gpu")
     val start = System.nanoTime()
     val (code, out, err) =
@@ -92,9 +99,8 @@ class GpuSuite extends munit.FunSuite:
     */
   private def sameAsNative(src: SourceFile, mode: Mode, stdin: String = ""): (Int, String, String) =
     val name = Path.of(src.path).getFileName.toString.stripSuffix(".fixed") + (if mode.budget == 0 then "-ns" else "")
-    val code = ir(src, mode)
-    val native = run(ship(code, dir.resolve(name), gpu = false), stdin)
-    assertEquals(run(ship(code, dir.resolve(s"$name.gpu"), gpu = true), stdin), native, name)
+    val native = run(ship(ir(src, mode), dir.resolve(name), gpu = false), stdin)
+    assertEquals(run(ship(ir(src, mode.on(target)), dir.resolve(s"$name.gpu"), gpu = true), stdin), native, name)
     native
 
   /** `modes/<name>` in `mode`: the same on the host and the device, and the host's output its `.expected`. */
@@ -127,6 +133,13 @@ class GpuSuite extends munit.FunSuite:
     Gpu.ship(ir, dir.resolve("nope.gpu"), tools) match
       case Left(d)  => assertEquals(d.message, "the amdgcn device runtime does not define `fx_nope`")
       case Right(_) => fail("expected a refusal")
+
+  test("a build for amdgcn has no lanes, and one for the host has"):
+    val src =
+      "fn run(n: u64) -> Array of u64 = Updating.tabulate(n, (i) -> i / 3)\n\nfn main() -> u64 = run(9).size()\n"
+    val builds = List(None, target).map(t => ir(SourceFile.fromString("t.fixed", src), Mode.Default.on(t)))
+    assertEquals(builds.map(_.contains("@fx_lane.")), List(true, false))
+    assertEquals(Gpu.unsupported(builds(1)), None)
 
   test("an f64 sin, cos, exp or log is refused for amdgcn with B004, before any tool; f32 ones and floor are not"):
     val tools = Gpu.Tools(Some("gfx1151"), Some("/nonexistent/clang++"), Some("/nonexistent/hipcc"))
@@ -263,3 +276,24 @@ class GpuSuite extends munit.FunSuite:
     val deep = ir(SourceFile.fromString("gpu_too_deep.fixed", src.content.replace("upto(2000)", "upto(50000)")))
     assertEquals(run(ship(deep, dir.resolve("gpu_too_deep"), gpu = false), "")._1, 0, "the host build first ends")
     assertEquals(run(ship(deep, dir.resolve("gpu_too_deep.gpu"), gpu = true), ""), (102, "", "fixed: stack overflow\n"))
+
+  /** The frames of 1000 calls that each hold a handler do not fit the 64 KiB the device has: it stops and says so. */
+  private val tooDeep = "memory-handles-a-failure-.*-rebuild-a-list"
+
+  sameRows(needDevice) { (name, src, mode) =>
+    val file = SourceFile.fromString(s"$name.fixed", src)
+    if name.matches(tooDeep) then
+      val gpu = ship(ir(file, mode.on(target)), dir.resolve(s"$name.gpu"), gpu = true)
+      assertEquals(run(gpu, ""), (102, "", "fixed: stack overflow\n"), name)
+    else sameAsNative(file, mode): Unit
+  }
+
+  rows("stack", Some("gpu")) { (_, src) =>
+    needDevice()
+    val code = ir(SourceFile.fromString("stack.fixed", src), Mode.Default.on(target))
+    val name = s"stack${src.hashCode.abs}"
+    val native = run(ship(code, dir.resolve(name), gpu = false), "")
+    val gpu = run(ship(code, dir.resolve(s"$name.gpu"), gpu = true), "")
+    if gpu._1 == 0 then assertEquals(gpu, native, src)
+    MatrixTests.ended(gpu)
+  }

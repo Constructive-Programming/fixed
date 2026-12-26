@@ -4,7 +4,7 @@ import java.nio.file.{Files, Path}
 
 import scala.sys.process.{Process, ProcessLogger}
 
-import fixed.matrix.Matrix
+import fixed.matrix.MatrixTests
 import fixed.util.SourceFile
 import fixed.{CompilationUnit, Compiler}
 
@@ -14,7 +14,7 @@ import fixed.{CompilationUnit, Compiler}
   * error what is missing, unlike the native suites, because wasi-sdk is not part of the host
   * toolchain. With `FIXED_REQUIRE_WASM` set (CI), a missing tool fails the test instead.
   */
-class WasmSuite extends munit.FunSuite:
+class WasmSuite extends munit.FunSuite, MatrixTests:
 
   private val target = Some("wasm32-wasip1")
   private val sysroot = Backend.sysrootFor(target, None).toOption.flatten
@@ -122,17 +122,17 @@ class WasmSuite extends munit.FunSuite:
     modes("hole_aborts", Mode.Default)
     modes("hole_aborts", Mode.NoSpecialise)
 
-  test("work in lanes, by the form that runs it, on wasm32 as natively"):
+  sameRows(needTools)((name, src, mode) => sameAsNative(SourceFile.fromString(s"$name.fixed", src), mode): Unit)
+
+  rows("stack", Some("wasm")) { (_, src) =>
     needTools()
-    val m = Matrix.read("lanes")
-    for
-      row <- m.rows if Set("an immediate", "fails and handles it", "calls a member of a bound")(row.part.name)
-      column <- m.columns
-    do
-      val keys = m.keys(row, column)
-      val name = s"${row.part.name}-${column.name}".replaceAll("[^a-z]+", "-")
-      val mode = if keys("mode") == "shared" then Mode.NoSpecialise else Mode.Default
-      val _ = sameAsNative(SourceFile.fromString(s"$name.fixed", m.filled(m.program, keys)), mode)
+    val code = ir(SourceFile.fromString("stack.fixed", src), Mode.Default)
+    val name = s"stack${src.hashCode.abs}"
+    val native = exec(Seq(ship(code, dir.resolve(name), None).toString), "")
+    val wasm = run(ship(code, dir.resolve(s"$name.wasm"), target), "")
+    if wasm._1 == 0 then assertEquals(wasm, native, src)
+    MatrixTests.ended(wasm)
+  }
 
   /** A non-tail recursion at half the depth `node`'s default stack allows (about 9,500 cells, less or more
     * with its version; `site/docs/compiler/compilation-targets.md`): the limit is the runner's, not the module's.

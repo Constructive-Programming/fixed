@@ -1,0 +1,164 @@
+# How deep a recursion may go, by its shape and the target. `yes`: it ends, and prints what the host's build prints. `stack overflow`:
+# it stops with that message and status 102. `crash`: a signal ends it, with no message. `host error`: the exception of the engine.
+
+## program
+use std.io.Console
+
+$code
+
+## column native 1,000
+@target native
+@depth 1000
+## column native 50,000
+@target native
+@depth 50000
+## column native 10,000,000
+@target native
+@depth 10000000
+## column wasm 1,000
+@target wasm
+@depth 1000
+## column wasm 50,000
+@target wasm
+@depth 50000
+## column gpu 1,000
+@target gpu
+@depth 1000
+## column gpu 50,000
+@target gpu
+@depth 50000
+
+## row own call, last
+@code
+fn run(n: u64, s: u64) -> u64 = if n == 0: s else: run(n - 1, s.wrappingAdd(n))
+
+fn main() -> () with Console = Console.printLine(run($depth, 0).show())
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row own call, not last
+@code
+fn deep(n: u64) -> u64 = if n == 0: 0 else: deep(n - 1).wrappingAdd(n).wrappingMul(3)
+
+fn main() -> () with Console = Console.printLine(deep($depth).show())
+=> yes | yes | crash (gap 23) | yes | host error (gap 23) | yes | stack overflow
+
+## row two functions, last
+@code
+fn even(n: u64) -> bool = if n == 0: true else: odd(n - 1)
+
+fn odd(n: u64) -> bool = if n == 0: false else: even(n - 1)
+
+fn main() -> () with Console = Console.printLine(even($depth).show())
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row derived fold of a list
+@code
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+
+fn main() -> () with Console = Console.printLine(upto($depth).fold(0, (s, x) -> s.wrappingAdd(x)).show())
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row map of a list
+@code
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn bump(xs: List of u64) -> List of u64 = xs.map((x) -> x.wrappingAdd(1))
+
+fn main() -> () with Console = Console.printLine(bump(upto($depth)).fold(0, (s, x) -> s.wrappingAdd(x)).show())
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row recursion over a list
+@code
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn sum(xs: List of u64) -> u64 =
+    match xs:
+        List.Nil => 0
+        List.Cons(h, t) => h.wrappingAdd(sum(t))
+
+fn main() -> () with Console = Console.printLine(sum(upto($depth)).show())
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row recursion that rebuilds a list
+@code
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn inc(xs: List of u64) -> List of u64 =
+    match xs:
+        List.Nil => List.Nil
+        List.Cons(h, t) => List.Cons(h.wrappingAdd(1), inc(t))
+
+fn main() -> () with Console = Console.printLine(inc(upto($depth)).fold(0, (s, x) -> s.wrappingAdd(x)).show())
+=> yes | yes | crash (gap 23) | yes | host error (gap 23) | yes | stack overflow
+
+## row release of a list of strings
+@code
+fn first(xs: List of String) -> u64 =
+    match xs:
+        List.Nil => 0
+        List.Cons(h, _) => if h == "0": 1 else: 2
+
+fn strs(n: u64) -> List of String = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i.show(), i + 1))
+
+fn main() -> () with Console = Console.printLine(first(strs($depth)).show())
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row derived fold of a deep tree
+@code
+data Tr:
+    Lf
+    Nd(l: Tr, v: u64)
+
+fn grow(n: u64) -> Tr = Tr.unfold(n, (k) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k))
+
+fn main() -> () with Console = Console.printLine(grow($depth).fold(() -> 0, (l, v) -> l.wrappingAdd(v)).show())
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row own call, not last, in lanes
+@code
+data Two:
+    Two(a: u64, b: u64)
+
+fn deep(n: u64) -> u64 = if n == 0: 0 else: deep(n - 1).wrappingAdd(n).wrappingMul(3)
+
+fn both(n: u64) -> Two = par Two.Two(deep(n), deep(n.wrappingAdd(1)))
+
+fn many(k: u64, n: u64, s: u64) -> u64 = if k == 0: s else: many(k - 1, n, s.wrappingAdd(both(n).b))
+
+fn main() -> () with Console = Console.printLine(many(20, $depth, 0).show())
+=> yes | yes | crash (gap 23) | yes | host error (gap 23) | yes | stack overflow
+
+## row abort from the deepest call
+@code
+fn deep(n: u64) -> u64 with Fail of u64 = if n == 0: Fail.fail(7) else: deep(n - 1).wrappingAdd(n)
+
+fn got(n: u64) -> u64 =
+    handle deep(n):
+        Fail.fail(e) => e
+        return(v) => v
+
+fn main() -> () with Console = Console.printLine(got($depth).show())
+=> yes | yes | crash (gap 23) | yes | host error (gap 23) | yes | stack overflow
+
+## row closures that call closures
+@code
+fn chain(n: u64, f: u64 -> u64) -> u64 = if n == 0: f(1) else: chain(n - 1, (x) -> f(x).wrappingAdd(1))
+
+fn main() -> () with Console = Console.printLine(chain($depth, (x) -> x).show())
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row equality of lists
+@code
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+
+fn main() -> () with Console = Console.printLine((upto($depth) == upto($depth)).show())
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row own call, not last, generic
+@code
+fn deep(n: u64, x: A is Show) -> String = if n == 0: x.show() else: deep(n - 1, x).concat("")
+
+fn main() -> () with Console = Console.printLine(deep($depth, 3).show())
+=> yes | yes | crash (gap 23) | yes | host error (gap 23) | yes | stack overflow
