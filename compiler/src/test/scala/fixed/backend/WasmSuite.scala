@@ -50,6 +50,9 @@ class WasmSuite extends munit.FunSuite, MatrixTests:
       |process.exit(wasi.start(instance));
       |""".stripMargin
 
+  /** The script's file, written once: runs overlap, and `node` ends without a word on a file that is being written. */
+  private lazy val js: Path = Files.writeString(dir.resolve("run.mjs"), script)
+
   /** LLVM IR of `src` in `mode`. */
   private def ir(src: SourceFile, mode: Mode): String =
     val unit = Compiler.compile(CompilationUnit(src))
@@ -74,8 +77,6 @@ class WasmSuite extends munit.FunSuite, MatrixTests:
   private def run(wasm: Path, stdin: String): (Int, String, String) =
     runner match
       case Some("node") =>
-        val js = dir.resolve("run.mjs")
-        val _ = Files.writeString(js, script)
         exec(Seq("node", js.toString, wasm.toString), stdin)
       case _ => exec(Seq("wasmtime", "run", wasm.toString), stdin)
 
