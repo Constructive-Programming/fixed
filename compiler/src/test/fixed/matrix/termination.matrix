@@ -1,0 +1,105 @@
+# How a recursion goes, alone and in a lane. The lane column is the verdict on the `par`.
+
+## program
+use std.io.Console
+
+data Two of (A, B):
+    Two(a: A, b: B)
+
+$code
+
+fn main() -> () with Console$more = Console.printLine($use)
+
+## column alone
+@use $call.show()
+## column in a lane
+@use (par Two.Two($call, $call)).a.show()
+
+## row on a part
+@code
+fn sum(xs: List of u64) -> u64 =
+    match xs:
+        List.Nil => 0
+        List.Cons(h, t) => h.wrappingAdd(sum(t))
+@call sum([1, 2])
+@more
+=> yes | yes
+
+## row by a measure
+@code
+fn up(i: u64, n: u64) -> u64 = if i < n: up(i + 1, n) else: i
+@call up(0, 5)
+@more
+=> yes | yes
+
+## row with Diverge
+@code
+fn spin(i: u64) -> u64 with Diverge = if i < 9: i else: spin(i / 2)
+@call spin(5)
+@more  + Diverge
+=> yes | E113
+
+## row with a function argument
+@code
+fn times(n: u64, f: u64 -> u64) -> u64 = if n == 0: f(0) else: times(n - 1, f)
+@call times(3, (x) -> x)
+@more
+=> yes | yes
+
+## row through a list of closures
+@code
+fn all(fs: List of (u64 -> u64), n: u64) -> u64 = fs.fold(n, (v, f) -> f(v))
+
+fn go(n: u64) -> u64 = all([(x) -> if x == 0: 0 else: go(x)], n)
+@call go(3)
+@more
+=> T027 | T027
+
+## row through a member
+@code
+cap S:
+    fn s(n: u64) -> u64
+
+data Ob:
+    Ob(k: u64)
+
+Ob satisfies S:
+    fn s(n: u64) = f(Ob.Ob(1), n)
+
+fn f(x: T is S, n: u64) -> u64 = x.s(n)
+@call f(Ob.Ob(1), 3)
+@more
+=> T027 | T027
+
+## row through the children of a node
+@code
+data R:
+    R(v: u64, kids: List of R)
+
+fn sum(t: R) -> u64 =
+    match t:
+        R.R(v, ks) => ks.fold(v, (s, k) -> s.wrappingAdd(sum(k)))
+@call sum(R.R(1, [R.R(2, [])]))
+@more
+=> T027 (gap 10) | T027 (gap 10)
+
+## row filling an array
+@code
+fn fill(a: Array of u64, i: u64) -> Array of u64 = if i < a.size(): fill(a.set(i, i), i + 1) else: a
+@call fill(Updating.tabulate(4, (_i) -> 0), 0).size()
+@more
+=> T027 (gap 13) | T027 (gap 13)
+
+## row through data that holds a function of itself
+@code
+data F:
+    F(f: F -> u64)
+
+fn app(x: F) -> u64 =
+    match x:
+        F.F(f) => f(x)
+
+fn ends(n: u64) -> u64 = if n == 0: 1 else: app(F.F((y) -> app(y)))
+@call ends(0)
+@more
+=> yes (gap 1) | yes (gap 1)

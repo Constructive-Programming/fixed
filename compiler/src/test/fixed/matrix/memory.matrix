@@ -1,0 +1,309 @@
+# What a run of 1000 steps, or of a tree of 511 nodes, asks of the memory, by what the callback does:
+# heap cells / frame cells / cells reused with no test / after a test / `dup`s. Rows with `@mode shared`: `--no-specialise`.
+
+## program
+use std.io.Console
+
+data L of A:
+    E
+    C(h: A, t: L of A)
+
+data Tr of A:
+    Lf
+    Nd(l: Tr of A, v: A, r: Tr of A)
+
+fn times(n: u64) -> L of u64 = L.unfold(0, (i) -> if i >= n: L.E else: L.C(i, i + 1))
+
+fn grow(n: u64) -> Tr of u64 = Tr.unfold(n, (k) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k, k - 1))
+
+fn caught(x: u64) -> u64 =
+    handle (if x > 99999999: Fail.fail(x) else: x):
+        Fail.fail(e) => e
+        return(v) => v
+
+fn say(x: u64) -> u64 with Console =
+    if x > 99999999: Console.printLine("big") else: ()
+    x
+
+fn spin(i: u64) -> u64 with Diverge = if i < 99999999: i else: spin(i / 2)
+
+fn pick(k: u64) -> u64 -> u64 = if k > 2: (x) -> x.wrappingAdd(k) else: (x) -> x.wrappingMul(k)
+
+$form
+
+fn all(n: u64, g: u64 -> u64) -> u64$rows = $run
+
+fn main() -> () with Console$main =
+    Console.printLine($shown)
+
+## column rebuild a list
+@form
+fn bump(xs: L of $a, f: $a -> $a$row) -> L of $a$row =
+    match xs:
+        L.E => L.E
+        L.C(h, t) => L.C(f(h), bump(t, f))
+@run bump(times(n), $callback).fold(() -> 0, (h, a) -> h.wrappingAdd(a))
+## column rebuild a tree
+@form
+fn bump(t: Tr of $a, f: $a -> $a$row) -> Tr of $a$row =
+    match t:
+        Tr.Lf => Tr.Lf
+        Tr.Nd(l, h, r) =>
+            let a = bump(l, f)
+            let b = bump(r, f)
+            Tr.Nd(a, f(h), b)
+@run bump(grow(9), $callback).fold(() -> 0, (l, h, r) -> h.wrappingAdd(l).wrappingAdd(r))
+## column fold a list
+@form
+fn bump(xs: L of $a, f: $a -> $a$row, z: $a, k: ($a, $a) -> $a) -> $a$row = xs.fold(() -> z, (h, a) -> k(f(h), a))
+@run bump(times(n), $callback, 0, (a, b) -> a.wrappingAdd(b))
+## column set an array
+@form
+fn bump(a: Array of $a, xs: L of u64, f: $a -> $a$row) -> Array of $a with OutOfBounds$plus =
+    match xs:
+        L.E => a
+        L.C(i, t) => if i < a.size(): bump(a.set(i, f(a.at(i))), t, f) else: bump(a, t, f)
+@run bump(Updating.tabulate(n, (i) -> i), times(n), $callback).size()
+
+## row pure, known type
+@a u64
+@callback (x: u64) -> x.wrappingAdd(1)
+@row 
+@plus 
+@rows  with OutOfBounds
+@main  + OutOfBounds
+@shown all(1000, pick(3)).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row Overflow, known type
+@a u64
+@callback (x: u64) -> x + 1
+@row  with Overflow
+@plus  + Overflow
+@rows  with OutOfBounds + Overflow
+@main  + OutOfBounds + Overflow
+@shown all(1000, pick(3)).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row Fail, known type
+@a u64
+@callback (x: u64) -> if x > 99999999: Fail.fail(x) else: x
+@row  with Fail of u64
+@plus  + Fail of u64
+@rows  with OutOfBounds + Fail of u64
+@main  + OutOfBounds
+@shown
+(handle all(1000, pick(3)):
+        Fail.fail(e) => e
+        return(v) => v
+    ).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row handles a failure, known type
+@a u64
+@callback (x: u64) -> caught(x)
+@row 
+@plus 
+@rows  with OutOfBounds
+@main  + OutOfBounds
+@shown all(1000, pick(3)).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row Console, known type
+@a u64
+@callback (x: u64) -> say(x)
+@row  with Console
+@plus  + Console
+@rows  with OutOfBounds + Console
+@main  + OutOfBounds
+@shown all(1000, pick(3)).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row Diverge, known type
+@a u64
+@callback (x: u64) -> spin(x)
+@row  with Diverge
+@plus  + Diverge
+@rows  with OutOfBounds + Diverge
+@main  + OutOfBounds + Diverge
+@shown all(1000, pick(3)).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row closure chosen at run time, known type
+@a u64
+@callback g
+@row 
+@plus 
+@rows  with OutOfBounds
+@main  + OutOfBounds
+@shown all(1000, pick(3)).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row pure, generic
+@a A
+@callback (x: u64) -> x.wrappingAdd(1)
+@row 
+@plus 
+@rows  with OutOfBounds
+@main  + OutOfBounds
+@shown all(1000, pick(3)).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row Overflow, generic
+@a A
+@callback (x: u64) -> x + 1
+@row  with Overflow
+@plus  + Overflow
+@rows  with OutOfBounds + Overflow
+@main  + OutOfBounds + Overflow
+@shown all(1000, pick(3)).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row Fail, generic
+@a A
+@callback (x: u64) -> if x > 99999999: Fail.fail(x) else: x
+@row  with Fail of u64
+@plus  + Fail of u64
+@rows  with OutOfBounds + Fail of u64
+@main  + OutOfBounds
+@shown
+(handle all(1000, pick(3)):
+        Fail.fail(e) => e
+        return(v) => v
+    ).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row handles a failure, generic
+@a A
+@callback (x: u64) -> caught(x)
+@row 
+@plus 
+@rows  with OutOfBounds
+@main  + OutOfBounds
+@shown all(1000, pick(3)).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row Console, generic
+@a A
+@callback (x: u64) -> say(x)
+@row  with Console
+@plus  + Console
+@rows  with OutOfBounds + Console
+@main  + OutOfBounds
+@shown all(1000, pick(3)).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row Diverge, generic
+@a A
+@callback (x: u64) -> spin(x)
+@row  with Diverge
+@plus  + Diverge
+@rows  with OutOfBounds + Diverge
+@main  + OutOfBounds + Diverge
+@shown all(1000, pick(3)).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row closure chosen at run time, generic
+@a A
+@callback g
+@row 
+@plus 
+@rows  with OutOfBounds
+@main  + OutOfBounds
+@shown all(1000, pick(3)).show()
+@mode known
+=> 1001/1001/1000/1000/0 | 512/1/511/0/0 | 1001/1001/0/1000/0 | 2/2001/0/1000/0
+
+## row pure, generic, shared version
+@a A
+@callback (x: u64) -> x.wrappingAdd(1)
+@row 
+@plus 
+@rows  with OutOfBounds
+@main  + OutOfBounds
+@shown all(1000, pick(3)).show()
+@mode shared
+=> 2001/1/0/2000/0 | 512/1/0/511/0 | 2001/1/0/1000/0 | 2002/1/0/1000/0
+
+## row Overflow, generic, shared version
+@a A
+@callback (x: u64) -> x + 1
+@row  with Overflow
+@plus  + Overflow
+@rows  with OutOfBounds + Overflow
+@main  + OutOfBounds + Overflow
+@shown all(1000, pick(3)).show()
+@mode shared
+=> 2001/1/0/2000/0 | 512/1/0/511/0 | 2001/1/0/1000/0 | 2002/1/0/1000/0
+
+## row Fail, generic, shared version
+@a A
+@callback (x: u64) -> if x > 99999999: Fail.fail(x) else: x
+@row  with Fail of u64
+@plus  + Fail of u64
+@rows  with OutOfBounds + Fail of u64
+@main  + OutOfBounds
+@shown
+(handle all(1000, pick(3)):
+        Fail.fail(e) => e
+        return(v) => v
+    ).show()
+@mode shared
+=> 2001/1/0/2000/0 | 512/1/0/511/0 | 2001/1/0/1000/0 | 2002/1/0/1000/0
+
+## row handles a failure, generic, shared version
+@a A
+@callback (x: u64) -> caught(x)
+@row 
+@plus 
+@rows  with OutOfBounds
+@main  + OutOfBounds
+@shown all(1000, pick(3)).show()
+@mode shared
+=> 2001/1/0/2000/0 | 512/1/0/511/0 | 2001/1/0/1000/0 | 2002/1/0/1000/0
+
+## row Console, generic, shared version
+@a A
+@callback (x: u64) -> say(x)
+@row  with Console
+@plus  + Console
+@rows  with OutOfBounds + Console
+@main  + OutOfBounds
+@shown all(1000, pick(3)).show()
+@mode shared
+=> 2001/1/0/2000/0 | 512/1/0/511/0 | 2001/1/0/1000/0 | 2002/1/0/1000/0
+
+## row Diverge, generic, shared version
+@a A
+@callback (x: u64) -> spin(x)
+@row  with Diverge
+@plus  + Diverge
+@rows  with OutOfBounds + Diverge
+@main  + OutOfBounds + Diverge
+@shown all(1000, pick(3)).show()
+@mode shared
+=> 2001/1/0/2000/0 | 512/1/0/511/0 | 2001/1/0/1000/0 | 2002/1/0/1000/0
+
+## row closure chosen at run time, generic, shared version
+@a A
+@callback g
+@row 
+@plus 
+@rows  with OutOfBounds
+@main  + OutOfBounds
+@shown all(1000, pick(3)).show()
+@mode shared
+=> 2001/1/0/2000/0 | 512/1/0/511/0 | 2001/1/0/1000/0 | 2002/1/0/1000/0

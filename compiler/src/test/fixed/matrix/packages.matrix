@@ -1,0 +1,354 @@
+# A library, an application that uses it and the link of both; and the same as one program. `bad code`: the link fails or the
+# executable crashes. `wrong`: it prints something other than `@out`.
+
+## program
+
+## column two packages
+@as two
+## column one program
+@as one
+
+## row function on known types
+@lib
+pub fn f(x: u64) -> u64 = x.wrappingAdd(1)
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f(2).show())
+@out
+3
+=> yes | yes
+
+## row generic, needs no witness
+@lib
+pub fn f(x: A) -> A = x
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f("a".concat("b")))
+@out
+ab
+=> yes | yes
+
+## row generic, a member of a bound
+@lib
+pub fn f(x: A is Show, y: A) -> String = x.show().concat(y.show())
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f(2, 3))
+@out
+23
+=> bad code (gap 2) | yes
+
+## row generic, builds a list
+@lib
+pub fn f(xs: List of A, x: A) -> List of A = List.Cons(x, xs)
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f(["a".concat("b")], "c").fold("", (s, x) -> s.concat(x)))
+@out
+cab
+=> bad code (gap 2) | yes
+
+## row generic, a callback
+@lib
+pub fn f(xs: List of A, g: A -> u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingAdd(g(x)))
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f([1, 2], (x: u64) -> x).show())
+@out
+3
+=> bad code (gap 2) | yes
+
+## row generic, fills an array
+@lib
+pub fn f(n: u64, x: A) -> Array of A = Updating.tabulate(n, (_i) -> x)
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f(5, 2.5).size().show())
+@out
+5
+=> bad code (gap 2) | yes
+
+## row generic, a capability of the library
+@lib
+pub cap Score:
+    fn score -> u64
+pub fn f(x: A is Score, y: A) -> u64 = x.score().wrappingAdd(y.score())
+@app
+use std.io.Console
+use lib.{f, Score}
+data P:
+    P(n: u64)
+
+P satisfies Score:
+    fn score = self.n
+
+fn main() -> () with Console = Console.printLine(f(P.P(1), P.P(2)).show())
+@out
+3
+=> bad code (gap 2) | yes
+
+## row closure passed in
+@lib
+pub fn f(g: u64 -> u64, x: u64) -> u64 = g(g(x))
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine(f((x) -> if s == "abc": x.wrappingAdd(1) else: x, 3).show())
+@out
+5
+=> yes | yes
+
+## row closure returned
+@lib
+pub fn f(k: u64) -> (u64 -> u64) = (x) -> x.wrappingAdd(k)
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console =
+    let g = f(4)
+    Console.printLine(g(3).show())
+@out
+7
+=> yes | yes
+
+## row row variable, an abort through it
+@lib
+pub fn f(g: () -> A with E) -> A with E = g()
+@app
+use std.io.Console
+use lib.f
+fn t(n: u64) -> u64 with Fail of String = if n > 2: Fail.fail("a".concat("b")) else: n
+fn go(n: u64) -> String =
+    handle f(() -> t(n)).show():
+        Fail.fail(e) => e
+        return(v) => v
+fn main() -> () with Console = Console.printLine(go(3))
+@out
+ab
+=> yes | yes
+
+## row par
+@lib
+pub fn add(a: u64, b: u64) -> u64 = a.wrappingAdd(b)
+fn t(n: u64) -> u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1)).fold(0, (s, x) -> s.wrappingAdd(x))
+pub fn f(n: u64) -> u64 = par add(t(n), t(n.wrappingAdd(1)))
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f(10).show())
+@out
+100
+=> yes | yes
+
+## row par, generic
+@lib
+pub data Two of A:
+    Two(a: A, b: A)
+
+fn id(x: A) -> A = x
+pub fn f(x: A, y: A) -> Two of A = par Two.Two(id(x), id(y))
+@app
+use std.io.Console
+use lib.{f, Two}
+fn main() -> () with Console = Console.printLine(f(1, 3).b.show())
+@out
+3
+=> bad code (gap 2) | yes
+
+## row par, generic, a value on the heap
+@lib
+pub data Two of A:
+    Two(a: A, b: A)
+
+fn id(x: A) -> A = x
+pub fn f(x: A, y: A) -> Two of A = par Two.Two(id(x), id(y))
+@app
+use std.io.Console
+use lib.{f, Two}
+fn main() -> () with Console = Console.printLine(f("a".concat("b"), "c").b)
+@out
+c
+=> bad code (gap 2) | E113 (gap 17)
+
+## row par, calls a closure
+@lib
+pub fn add(a: u64, b: u64) -> u64 = a.wrappingAdd(b)
+pub fn f(g: u64 -> u64, n: u64) -> u64 = par add(g(n), g(n.wrappingAdd(1)))
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f((x) -> x.wrappingMul(2), 3).show())
+@out
+14
+=> E113 (gap 16) | yes
+
+## row par, calls a member
+@lib
+pub cap Score:
+    fn score -> u64
+pub fn add(a: u64, b: u64) -> u64 = a.wrappingAdd(b)
+pub fn f(x: A is Score, y: A) -> u64 = par add(x.score(), y.score())
+@app
+use std.io.Console
+use lib.{f, Score}
+data P:
+    P(n: u64)
+
+P satisfies Score:
+    fn score = self.n
+
+fn main() -> () with Console = Console.printLine(f(P.P(1), P.P(2)).show())
+@out
+3
+=> E113 (gap 16) | yes
+
+## row Overflow the caller could remove
+@lib
+pub fn f(x: u64) -> u64 with Overflow = x + 1
+@app
+use std.io.Console
+use lib.f
+fn g(x: u64) -> u64 = if x < 9: f(x) else: 0
+fn main() -> () with Console = Console.printLine(g(3).show())
+@out
+4
+=> E080 (gap 11) | yes
+
+## row refined parameter
+@lib
+fn small() -> cap of u64 =
+    prop p: Self < 9
+
+pub fn f(x: u64 is small()) -> u64 = x + 1
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f(3).show())
+@out
+4
+=> E107 (gap 11) | yes
+
+## row refined result
+@lib
+pub fn small() -> cap of u64 =
+    prop p: Self < 9
+
+pub fn f(x: u64) -> u64 is small() = x % 9
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine((f(3) + 1).show())
+@out
+4
+=> B005 (gap 11) | yes
+
+## row prop that is pub
+@lib
+pub prop big: forall (a: N is Integral, b: N) -> a < b implies a + 1 <= b
+pub fn f(x: u64) -> u64 = x
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f(3).show())
+@out
+3
+=> P002 (gap 11) | yes
+
+## row data with an invariant
+@lib
+pub data Span:
+    Span(lo: u64, hi: u64)
+
+    prop ok: forall (s: Self) -> s.lo < s.hi
+
+pub fn f(s: Span) -> u64 = s.lo + 1
+@app
+use std.io.Console
+use lib.{f, Span}
+fn main() -> () with Console = Console.printLine(f(Span.Span(1, 4)).show())
+@out
+2
+=> bad package (gap 11) | yes
+
+## row result the compiler chooses
+@lib
+pub fn f(n: u64) -> is Folding of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f(5).fold(0, (s, x) -> s.wrappingAdd(x)).show())
+@out
+10
+=> B005 (gap 22) | B005 (gap 22)
+
+## row resource, pub satisfaction
+@lib
+use std.io.Console
+pub data H:
+    H(n: u64)
+
+pub H satisfies Resource of Console:
+    fn release = Console.printLine(self.n.show())
+
+pub fn f(n: u64) -> H = H.H(n)
+@app
+use std.io.Console
+use lib.{f, H}
+fn main() -> () with Console =
+    let _h = f(4)
+    Console.printLine("x")
+@out
+x
+4
+=> yes | yes
+
+## row resource, private satisfaction
+@lib
+use std.io.Console
+pub data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine(self.n.show())
+
+pub fn f(n: u64) -> H = H.H(n)
+@app
+use std.io.Console
+use lib.{f, H}
+fn main() -> () with Console =
+    let _h = f(4)
+    Console.printLine("x")
+@out
+x
+4
+=> wrong (gap 3) | yes
+
+## row fip
+@lib
+pub fip fn f(xs: List of u64) -> List of u64 = xs.map((x) -> x.wrappingAdd(1))
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console = Console.printLine(f([1, 2]).fold(0, (s, x) -> s.wrappingAdd(x)).show())
+@out
+5
+=> yes | yes
+
+## row Diverge
+@lib
+pub fn f(n: u64) -> u64 with Diverge = if n == 1: 0 else: f(if n % 2 == 0: n / 2 else: n / 3)
+@app
+use std.io.Console
+use lib.f
+fn main() -> () with Console + Diverge = Console.printLine(f(8).show())
+@out
+0
+=> yes | yes

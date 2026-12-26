@@ -12,6 +12,11 @@ eight. Results and exit codes had to agree; the one program where they do not is
 `--explain-memory` and `--explain-effects`, counts from `--stats`. A cell is one shape of program, so "yes" means that this
 shape works, not that all do.
 
+**The cells are tests.** The programs of cuts 1 to 7 and their verdicts are in `compiler/src/test/fixed/matrix`, one file a cut
+(its README has the format), and a cell that changes, for better or worse, fails its test. A verdict that is a gap has the gap's
+number, and a test keeps those numbers equal to the list below. Of cut 8, three rows of cut 1 run in WebAssembly as well
+(`WasmSuite`); the GPU and the depth of the stack are not in these tests.
+
 | Mark | Meaning |
 |---|---|
 | yes | works, or the check or the count is gone |
@@ -46,7 +51,7 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 |---|---|---|---|---|
 | computes an immediate | yes / seq | yes / test | yes | yes / test |
 | reads a shared string | yes / seq | yes | yes / seq | yes / seq |
-| keeps a shared string | `B005` | seq | · | `E113` |
+| keeps a shared string | `B005` | seq | yes, if only read there | `E113` |
 | makes a string and returns it | `B005` | yes | yes | yes |
 | calls a closure it was given | yes | yes | yes | yes |
 | calls a member of a capability | yes / seq | yes | yes / seq | yes / seq |
@@ -67,6 +72,9 @@ A cell gives *known type or clone* / *shared version of generic code*, where the
 Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))   // never forks
 ```
 
+- **What is done with two results** does not matter: built into a value, bound first, added or multiplied, the calls fork. Two
+  calls on the parts of a tree that the function takes apart do not (gap 17), and neither does a loop or a `fold` that sums (gap 18).
+
 ## Cut 2: obligation × position of the code × source of the fact
 
 **First face: the fact is a condition, `if i < n: …`.** The columns are what it has to prove.
@@ -85,7 +93,8 @@ Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))   // never forks
 | in generic code, `i: N is Integral` | **gap** | **gap** | **gap** | **gap** | **gap** | **gap** | **gap** |
 
 **Second face: the operation is in the same place.** The rows are where the fact comes from. All 49 cells are "yes", but one:
-the read by a prop, where the fact is a refinement of a result that names three things, is `E107`. The sources are a condition,
+the read by a prop, where the fact is a refined result, is `E107`, as its refinement holds a remainder, `a.size() % 8 == 0`, and
+a remainder in a refinement is not matched with the same one in a condition (gap 21; a quotient is). The sources are a condition,
 the `else` of its opposite, a refined parameter, a refined result, an invariant read through a field, one read through a
 pattern, and the refined parameter of a lambda.
 
@@ -106,6 +115,7 @@ pattern, and the refined parameter of a lambda.
 | a count up to a bound ends | yes | **gap** (`T027`) | · |
 | law of the program's own capability, `area() < 100` | **gap** | **gap** | · |
 | callback that captures a fact, row `E` | yes | yes | yes |
+| callback over a literal, `once(5, (k) -> if k == 0: 0 else: k - 1)` | · | · | **gap** 20; yes with `k: u64` |
 
 - A generic function's own body may be right to keep `Overflow`: `N` has no largest value there. The third column is
   another matter, since at `u32` everything is known. The table of entries (`spec/effects.md` Rule E3.6.e.4) is not read at the
@@ -246,26 +256,61 @@ no lifetime is ever written. That is the largest difference in use: when a borro
 | Koka's reuse and Bend's forks | They compete for one tree: reuse needs to own it, lanes only borrow. Today own calls that rebuild their argument stay in order. |
 | Koka's rows and Bend's forks | They fit: the row says what may enter a lane. |
 | Liquid Haskell and Swift | They conflict: a table hides the type that the fact needs. Clones give it back to the backend, and the prover runs before them. |
-| Haskell's laws and Bend's forks | The largest gain not taken: `associates` of `+` is proved for `Integral`, and no sum forks (site 3 of Rule Q5.13.a). |
+| Haskell's laws and Bend's forks | The largest gain not taken: `associates` of `+` is proved for `Integral`, and no loop or `fold` that sums runs in lanes (site 3 of Rule Q5.13.a; gap 18). |
 | Lean's shared counts and Bend's forks | Not taken: atomic counts for marked values would allow "keeps a shared string". |
 | ParLang's closures and separate packages | One closure with `Diverge` anywhere in a program refuses each `par` that calls a closure of the same type. |
 | Agda's totality and Koka's closures | OQ-T5; harmless alone, a hang with lanes. |
 
-## Gaps, in the order I would take them
+## Gaps, by category
+
+The numbers are names, not an order. "Refused" is a program that should build; "silent" is a loss that nothing reports.
+
+**A. Wrong results.** The compiler accepts the program, and it does the wrong thing.
 
 | # | Gap | Kind | Cut |
 |---|---|---|---|
 | 1 | Data that holds a function of itself lets an endless computation into a lane; the result depends on the number of threads | wrong result | 5 |
 | 2 | A generic `pub fn` that needs its witness: invalid IR, or a crash with `par` | wrong code | 7 |
 | 3 | A `Resource` satisfaction that is not `pub`, on a `pub data`: importers never run the release | silent leak | 7 |
-| 4 | `fn walk(xs: List of A, f: A -> A with E)` that calls itself, given a pure callback: `B005`, "values of type ?7" | valid program refused | · |
-| 5 | A step between two own calls: no lanes, and no word in the report | silent loss | 1 |
-| 6 | The prover's entries of a generic function are not read at the type of the call | lost proofs | 3 |
+
+**B. Facts the prover loses.** The fact is in the program, and a check or an effect stays.
+
+| # | Gap | Kind | Cut |
+|---|---|---|---|
+| 6 | A generic function: conditions in its body prove nothing, and its entries are not read at the type of the call | lost proofs | 2, 3 |
 | 7 | Laws of a program's own capability remove no check | lost proofs | 3 |
-| 8 | An array holds numbers and `bool` only: no strings, records or arrays | missing | 1, 6 |
 | 9 | Facts do not reach a nested function, a lambda bound by `let`, or the code after an early abort | lost proofs | 2 |
-| 10 | A recursion by hand over the `List of R` children of a node is `T027`; with `Diverge` it gets no lanes | missing | 5 |
-| 11 | Interfaces of packages carry no refinements, invariants or arithmetic entries | missing | 7 |
+| 12 | Elements of an array that the function fills carry no facts; those of a `List` do | lost proofs | 3 |
+| 20 | A lambda whose parameter gets its type from a literal, `once(5, (k) -> …)`, is judged before that type is known | lost proofs | 3 |
+| 21 | A remainder in a refinement, `n % 8 == 0`, is not matched with the same condition | lost proofs | 2 |
+
+**C. Recursions whose end is not seen.** They need `Diverge`, and with it they get no lanes.
+
+| # | Gap | Kind | Cut |
+|---|---|---|---|
+| 10 | A recursion by hand over the `List of R` children of a node is `T027` | refused | 5 |
+| 13 | Filling an array, `f(a.set(i, v), i + 1)` up to `a.size()`, is `T027`: the size of the result of `set` is not known there | refused | 5 |
+
+**D. Lanes that are lost.** The result is right, and the work runs in order or the `par` is refused.
+
+| # | Gap | Kind | Cut |
+|---|---|---|---|
+| 5 | A step (`if`, `match`, a call, a closure) between two own calls: no lanes, and no word in the report | silent | 1 |
+| 14 | `fip` excludes `par` | refused | 6 |
+| 15 | A closure with `Diverge` anywhere in the program refuses a `par` that calls a closure of the same type | refused | 6 |
+| 16 | In a package, a lane may not call a closure or a member | refused | 7 |
+| 17 | A lane may not keep a shared value, nor take one apart: a string it returns, a tree it rebuilds | in order, or refused | 1 |
+| 18 | A loop or a `fold` that sums has no lanes, though `+` is proved associative | silent | 1 |
+| 19 | The shared version of generic code: `tabulate` does not test the witness, and no form looks through a table | in order | 1 |
+
+**E. Parts that are not built.** The compiler has no code for a valid program, or an interface does not carry it.
+
+| # | Gap | Kind | Cut |
+|---|---|---|---|
+| 4 | `fn walk(xs: List of A, f: A -> A with E)` that calls itself, given a pure callback: `B005`, "values of type ?7" | refused | 3 |
+| 8 | An array holds numbers and `bool` only: no strings, records, arrays or resources | refused | 1, 6 |
+| 11 | Interfaces of packages carry no refinements, invariants, `pub prop` or arithmetic entries | refused | 7 |
+| 22 | A member called on a result the compiler chooses, `-> is Folding of u64`: `B005` | refused | 7 |
 
 Suggestions:
 
@@ -280,8 +325,8 @@ Suggestions:
 1. **Position of the code** (cut 2). It decides more than the kind of fact.
 2. **Order of evaluation** (cut 1). The same three expressions fork or do not by which comes second.
 3. **Number of threads.** It should be observable by time only, so each program should be tested with one and with many.
-4. **Silence.** `par`, `fip` and refinements fail aloud. Forks, reuse and removed tests fail quietly: only the reports tell, and gap 5
-   is missing there too.
+4. **Silence.** `par`, `fip` and refinements fail aloud. Forks, reuse and removed tests fail quietly: only the reports tell, and gaps 5
+   and 18 are missing there too.
 5. **The whole program.** Closures as data and `E113` judge a call by closures made elsewhere, so a new line can refuse an old
    `par`. Within a package this is decided before the link.
 6. **Depth of the stack.** It differs by target, and no type or report shows it.

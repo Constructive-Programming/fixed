@@ -1,0 +1,337 @@
+# Contracts, resources, effects and packed arrays with each other. `wrong`: the program prints something other than `@out`.
+
+## program
+use std.io.Console
+
+$code
+
+## column result
+
+## row fip that could fork
+@code
+data Tr:
+    Lf
+    Nd(l: Tr, v: u64, r: Tr)
+
+fip fn inc(t: Tr) -> Tr =
+    match t:
+        Tr.Lf => Tr.Lf
+        Tr.Nd(l, v, r) =>
+            let a = inc(l)
+            let b = inc(r)
+            Tr.Nd(a, v.wrappingAdd(1), b)
+
+fn main() -> () with Console = Console.printLine(inc(Tr.unfold(5, (k: u64) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k, k - 1))).fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r)).show())
+@out 88
+=> yes
+
+## row fip with par
+@code
+data Tr:
+    Lf
+    Nd(l: Tr, v: u64, r: Tr)
+
+fip fn inc(t: Tr) -> Tr =
+    match t:
+        Tr.Lf => Tr.Lf
+        Tr.Nd(l, v, r) => par Tr.Nd(inc(l), v, inc(r))
+
+fn main() -> () with Console = Console.printLine(inc(Tr.unfold(5, (k: u64) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k, k - 1))).fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r)).show())
+@out 57
+=> E110 E113 (gap 14)
+
+## row fip, generic
+@code
+data L of A:
+    E
+    C(h: A, t: L of A)
+
+fip fn rev(xs: L of A, a: L of A) -> L of A =
+    match xs:
+        L.E => a
+        L.C(h, t) => rev(t, L.C(h, a))
+
+fn main() -> () with Console = Console.printLine(rev(L.C(1, L.C(2, L.E)), L.E).fold(() -> 0, (h, a) -> h.wrappingAdd(a.wrappingMul(10))).show())
+@out 12
+=> E110
+
+## row fip that may abort
+@code
+data L:
+    E
+    C(h: u64, t: L)
+
+fip fn inc(xs: L) -> L with Fail of u64 =
+    match xs:
+        L.E => L.E
+        L.C(h, t) => if h > 9: Fail.fail(h) else: L.C(h.wrappingAdd(1), inc(t))
+
+fn go(xs: L) -> u64 =
+    handle inc(xs).fold(() -> 0, (h, a) -> h.wrappingAdd(a)):
+        Fail.fail(e) => e
+        return(v) => v
+
+fn main() -> () with Console = Console.printLine(go(L.C(1, L.C(12, L.E))).show())
+@out 12
+=> yes
+
+## row resource lent to lanes
+@code
+data Two of (A, B):
+    Two(a: A, b: B)
+
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("r".concat(self.n.show()))
+
+fn one(h: H) -> u64 = h.n
+
+fn go(n: u64) -> u64 with Console =
+    let h = H.H(n)
+    let t = par Two.Two(one(h), one(h))
+    t.a.wrappingAdd(t.b)
+
+fn main() -> () with Console = Console.printLine(go(3).show())
+@out
+r3
+6
+=> yes
+
+## row resource made in a lane
+@code
+data Two of (A, B):
+    Two(a: A, b: B)
+
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("r".concat(self.n.show()))
+
+fn one(n: u64) -> u64 with Console =
+    let h = H.H(n)
+    h.n
+
+fn go(n: u64) -> u64 with Console = (par Two.Two(one(n), one(n))).a
+
+fn main() -> () with Console = Console.printLine(go(3).show())
+=> E113
+
+## row resource and abort
+@code
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("r".concat(self.n.show()))
+
+fn one(n: u64) -> u64 with Console + Fail of u64 =
+    let h = H.H(n)
+    if n > 2: Fail.fail(n) else: h.n
+
+fn go(n: u64) -> u64 with Console =
+    handle one(n):
+        Fail.fail(e) => e.wrappingMul(2)
+        return(v) => v
+
+fn main() -> () with Console = Console.printLine(go(3).show())
+@out
+r3
+6
+=> yes
+
+## row resource in generic data
+@code
+data Two of (A, B):
+    Two(a: A, b: B)
+
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("r".concat(self.n.show()))
+
+fn swap(consume t: Two of (A, B)) -> Two of (B, A) =
+    match t:
+        Two.Two(a, b) => Two.Two(b, a)
+
+fn go() -> u64 with Console =
+    let t = swap(Two.Two(H.H(1), H.H(2)))
+    t.a.n
+
+fn main() -> () with Console = Console.printLine(go().show())
+@out
+r1
+r2
+2
+=> yes
+
+## row resource in a closure
+@code
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("r".concat(self.n.show()))
+
+fn go(n: u64) -> u64 with Console =
+    let h = H.H(n)
+    let f = (x: u64) -> x.wrappingAdd(h.n)
+    f(1)
+
+fn main() -> () with Console = Console.printLine(go(4).show())
+@out
+r4
+5
+=> yes
+
+## row resource in an array
+@code
+data H:
+    H(n: u64)
+
+H satisfies Resource of Console:
+    fn release = Console.printLine("r".concat(self.n.show()))
+
+fn go() -> u64 with Console = Updating.tabulate(3, (i) -> H.H(i)).size()
+
+fn main() -> () with Console = Console.printLine(go().show())
+=> B005 (gap 8)
+
+## row array of strings
+@code
+fn go(n: u64) -> Array of String = Updating.tabulate(n, (i) -> i.show())
+
+fn main() -> () with Console = Console.printLine(go(3).size().show())
+@out 3
+=> B005 (gap 8)
+
+## row array of records
+@code
+data Rgb:
+    Rgb(r: u8, g: u8, b: u8)
+
+fn go(n: u64) -> Array of Rgb = Updating.tabulate(n, (_i) -> Rgb.Rgb(1, 2, 3))
+
+fn main() -> () with Console = Console.printLine(go(3).size().show())
+@out 3
+=> B005 (gap 8)
+
+## row array of arrays
+@code
+fn go(n: u64) -> Array of (Array of u64) = Updating.tabulate(n, (i) -> Updating.tabulate(i, (j) -> j))
+
+fn main() -> () with Console = Console.printLine(go(3).size().show())
+@out 3
+=> B005 (gap 8)
+
+## row effect that resumes, handled outside a lane
+@code
+data Two of (A, B):
+    Two(a: A, b: B)
+
+effect Ask:
+    fn ask() -> u64
+
+fn f(n: u64) -> u64 with Ask = Ask.ask().wrappingAdd(n)
+
+fn both() -> Two of (u64, u64) with Ask = par Two.Two(f(1), f(2))
+
+fn go() -> u64 =
+    handle both().a:
+        Ask.ask() => resume(41)
+        return(v) => v
+
+fn main() -> () with Console = Console.printLine(go().show())
+=> E113
+
+## row effect that resumes, handled in a lane
+@code
+data Two of (A, B):
+    Two(a: A, b: B)
+
+effect Ask:
+    fn ask() -> u64
+
+fn f(n: u64) -> u64 =
+    handle Ask.ask().wrappingAdd(n):
+        Ask.ask() => resume(41)
+        return(v) => v
+
+fn go(n: u64) -> u64 =
+    let t = par Two.Two(f(n), f(n.wrappingAdd(1)))
+    t.a.wrappingAdd(t.b)
+
+fn main() -> () with Console = Console.printLine(go(1).show())
+@out 85
+=> yes
+
+## row linear effect
+@code
+linear effect Ask:
+    fn ask() -> u64
+
+fn f(n: u64) -> u64 with Ask = Ask.ask().wrappingAdd(n)
+
+fn go() -> u64 =
+    handle f(1):
+        Ask.ask() => resume(41)
+        return(v) => v
+
+fn main() -> () with Console = Console.printLine(go().show())
+@out 42
+=> yes
+
+## row clause that works on after resume
+@code
+effect Ask:
+    fn ask() -> u64
+
+fn go(n: u64) -> u64 =
+    handle Ask.ask().wrappingAdd(n):
+        Ask.ask() => resume(41).wrappingMul(2)
+        return(v) => v
+
+fn main() -> () with Console = Console.printLine(go(1).show())
+@out 84
+=> B002
+
+## row polymorphic recursion in lanes
+@code
+data Nest of A:
+    Z(a: A)
+    S(l: Nest of (List of A), r: Nest of (List of A))
+
+fn mk(d: u64, x: A) -> Nest of A = if d == 0: Nest.Z(x) else: Nest.S(mk(d - 1, [x]), mk(d - 1, [x, x]))
+
+fn count(n: Nest of A) -> u64 =
+    match n:
+        Nest.Z(_) => 1
+        Nest.S(l, r) => count(l).wrappingAdd(count(r))
+
+fn main() -> () with Console = Console.printLine(count(mk(6, 3)).show())
+@out 64
+=> yes
+
+## row par beside a closure with Diverge
+@code
+data Two of (A, B):
+    Two(a: A, b: B)
+
+fn spin(i: u64) -> u64 with Diverge = if i < 99: i else: spin(i / 2)
+
+fn slow(k: u64) -> (u64 -> u64 with Diverge) = (x) -> spin(x.wrappingAdd(k))
+
+fn quick(k: u64) -> (u64 -> u64) = (x) -> x.wrappingAdd(k)
+
+fn both(k: u64) -> u64 =
+    let g = quick(k)
+    (par Two.Two(g(1), g(2))).a
+
+fn main() -> () with Console + Diverge =
+    let h = slow(3)
+    Console.printLine(h(5).wrappingAdd(both(4)).show())
+@out 13
+=> E113 (gap 15)

@@ -1,0 +1,104 @@
+# An operation in one place, by where the fact comes from. `test`: a read that keeps its test.
+
+## program
+type Arr = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+prop rowFits: forall (y: N is Integral, h: N, z: N, d: N) -> y < h && z < d && 0 <= h implies z * h + y < d * h
+
+data Span:
+    Span(lo: u64, hi: u64)
+
+    prop ordered: forall (s: Self) -> s.lo <= s.hi
+
+fn good(n: u64, a: Arr) -> cap of u64 =
+    prop fits: $self
+
+data Box:
+    Box(i: u64, n: u64, a: Array of u64)
+
+    prop ok: forall (b: Self) -> $box
+
+$code
+
+## column i + 1
+@op i + 1
+@when i < n
+@self Self < n
+@box b.i < b.n
+## column i - 1
+@op i - 1
+@when i > 0
+@self Self > 0
+@box b.i > 0
+## column n / i
+@op n / i
+@when i > 0
+@self Self > 0
+@box b.i > 0
+## column a.at(i)
+@op a.at(i)
+@when i < a.size()
+@self Self < a.size()
+@box b.i < b.a.size()
+## column a.set(i, v)
+@op a.set(i, 5).size()
+@when i < a.size()
+@self Self < a.size()
+@box b.i < b.a.size()
+## column invariant
+@op Span.Span(i, n).lo
+@when i <= n
+@self Self <= n
+@box b.i <= b.n
+## column at by a prop
+@op a.at(n * 8 + i)
+@when (i < 8 && n < a.size() / 8 && a.size() % 8 == 0)
+@self Self < 8 && n < a.size() / 8 && a.size() % 8 == 0
+@box b.i < 8 && b.n < b.a.size() / 8 && b.a.size() % 8 == 0
+
+## row condition
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds = if $when: $op else: 0
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row else of the opposite
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds = if !($when): 0 else: $op
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row refined parameter
+@code
+fn run(n: u64, a: Arr, i: u64 is good(n, a)) -> u64 with OutOfBounds = $op
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row refined result
+@code
+fn pick(n: u64, a: Arr, i: u64) -> u64 is good(n, a) with Fail of u64 = if $when: i else: Fail.fail(i)
+
+fn run(i: u64, n: u64, a: Arr) -> u64 with Fail of u64 + OutOfBounds =
+    let i = pick(n, a, i)
+    $op
+=> yes | yes | yes | yes | yes | yes | E080 E107 (gap 21)
+
+## row invariant, through its fields
+@code
+fn run(b: Box) -> u64 with OutOfBounds =
+    let i = b.i
+    let n = b.n
+    let a = b.a
+    $op
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row invariant, through a pattern
+@code
+fn run(b: Box) -> u64 with OutOfBounds =
+    match b:
+        Box.Box(i, n, a) => $op
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row refined parameter of a lambda
+@code
+fn each(n: u64, a: Arr, f: (u64 is good(n, a)) -> u64 with OutOfBounds) -> u64 with OutOfBounds = n
+
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds = each(n, a, (i) -> $op)
+=> yes | yes | yes | yes | yes | yes | yes

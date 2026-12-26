@@ -1,0 +1,293 @@
+# Work of one step, by the form that would run it in lanes. `lanes`: the site forks. `tested`: it forks where the witness it gets at
+# run time is an immediate's. `in order`: the report has the site and why it does not fork. `silent`: there is no site to report.
+# Rows with `@mode shared` are built with `--no-specialise`, so generic code is one version with witnesses.
+
+## program
+use std.io.Console
+
+data Tree of A:
+    Leaf
+    Node(l: Tree of A, v: A, r: Tree of A)
+
+data Two of A:
+    Two(a: A, b: A)
+
+cap Score:
+    fn score -> u64
+
+data Pt:
+    Pt(x: u64, s: String)
+
+Pt satisfies Score:
+    fn score = self.x
+
+fn caught(i: u64, k: u64) -> u64 =
+    handle (if i > k: Fail.fail(i) else: i):
+        Fail.fail(e) => e.wrappingMul(2)
+        return(v) => v
+
+fn spin(i: u64, k: u64) -> u64 with Diverge = if i == k || i % 5 == 0: i else: spin(i / 2, k)
+
+fn say(i: u64) -> u64 with Console =
+    Console.printLine(i.show())
+    i
+
+// The left spine: one call of itself, so no site.
+fn spine(t: Tree of A) -> u64 =
+    match t:
+        Tree.Leaf => 0
+        Tree.Node(l, _, _) => spine(l).wrappingAdd(1)
+
+$form
+
+$main
+
+## column tabulate
+@form
+fn run(i: u64, $params) -> Array of $type$with = Updating.tabulate(i, (i) -> $step)
+@shown run(40, $args).size().show()
+## column calls, step after
+@form
+fn run(i: u64, $params) -> Tree of $type$with =
+    if i == 0: Tree.Leaf
+    else:
+        let l = run(i.wrappingSub(1), $names)
+        let r = run(i.wrappingSub(1), $names)
+        Tree.Node(l, $step, r)
+@shown spine(run(6, $args)).show()
+## column calls, step between
+@form
+fn run(i: u64, $params) -> Tree of $type$with =
+    if i == 0: Tree.Leaf
+    else: Tree.Node(run(i.wrappingSub(1), $names), $step, run(i.wrappingSub(1), $names))
+@shown spine(run(6, $args)).show()
+## column derived fold
+@form
+fn seen(x: $type) -> u64 = 1
+
+fn run(i: u64, $params) -> u64$with =
+    Tree.unfold(i, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k, k - 1))
+        .fold(() -> 1, (l, i, r) -> l.wrappingAdd(seen($step)).wrappingAdd(r))
+@shown run(6, $args).show()
+## column par
+@form
+fn step(i: u64, $params) -> $type$with = $step
+
+fn run(i: u64, $params) -> Two of $type$with = par Two.Two(step(i, $names), step(i.wrappingAdd(1), $names))
+
+fn done(t: Two of A) -> String = "done"
+@shown done(run(6, $args))
+
+## row an immediate
+@params k: u64
+@args 7
+@names k
+@step i.wrappingMul(k)
+@type u64
+@with 
+@main
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode known
+=> lanes | lanes | lanes | lanes | lanes
+
+## row an immediate, of a type variable
+@params k: Z
+@args 7
+@names k
+@step k
+@type Z
+@with 
+@main
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode shared
+=> in order (gap 19) | tested | tested | lanes | tested
+
+## row reads a shared string
+@params k: String
+@args s
+@names k
+@step (if k == "abc": i else: 0)
+@type u64
+@with 
+@main
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode known
+=> lanes | lanes | silent (gap 5) | lanes | lanes
+
+## row compares shared values of a type variable
+@params k: Z is Eq, j: Z
+@args s, s
+@names k, j
+@step (if k == j: i else: 0)
+@type u64
+@with 
+@main
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode shared
+=> in order (gap 19) | in order (gap 19) | silent (gap 5) | in order (gap 19) | in order (gap 19)
+
+## row keeps a shared string
+@params k: String
+@args s
+@names k
+@step k
+@type String
+@with 
+@main
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode known
+=> B005 (gap 8) | in order (gap 17) | in order (gap 17) | lanes | E113 (gap 17)
+
+## row makes a string
+@params k: u64
+@args 7
+@names k
+@step i.wrappingAdd(k).show()
+@type String
+@with 
+@main
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode known
+=> B005 (gap 8) | lanes | silent (gap 5) | lanes | lanes
+
+## row calls a closure
+@params k: u64 -> u64
+@args (x) -> x.wrappingMul(3)
+@names k
+@step k(i)
+@type u64
+@with 
+@main
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode known
+=> lanes | lanes | silent (gap 5) | lanes | lanes
+
+## row calls a closure, in generic code
+@params k: u64 -> Z
+@args (x) -> x.wrappingMul(3)
+@names k
+@step k(i)
+@type Z
+@with 
+@main
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode shared
+=> lanes | lanes | silent (gap 5) | lanes | lanes
+
+## row calls a member of a bound, in a clone
+@params k: P is Score
+@args Pt.Pt(3, s)
+@names k
+@step k.score().wrappingAdd(i)
+@type u64
+@with 
+@main
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode known
+=> lanes | lanes | silent (gap 5) | lanes | lanes
+
+## row calls a member of a bound
+@params k: P is Score
+@args Pt.Pt(3, s)
+@names k
+@step k.score().wrappingAdd(i)
+@type u64
+@with 
+@main
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode shared
+=> in order (gap 19) | in order (gap 19) | silent (gap 5) | in order (gap 19) | in order (gap 19)
+
+## row may fail
+@params k: u64
+@args 1000
+@names k
+@step (if i > k: Fail.fail(i) else: i)
+@type u64
+@with  with Fail of u64
+@main
+fn text(s: String) -> String with Fail of u64 = $shown
+
+fn main() -> () with Console =
+    Console.printLine(handle text("abc"):
+        Fail.fail(e) => e.show()
+        return(v) => v
+    )
+@mode known
+=> lanes | lanes | silent (gap 5) | lanes | lanes
+
+## row fails and handles it
+@params k: u64
+@args 3
+@names k
+@step caught(i, k)
+@type u64
+@with 
+@main
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode known
+=> lanes | lanes | silent (gap 5) | lanes | lanes
+
+## row may overflow
+@params k: u64
+@args 7
+@names k
+@step i * k
+@type u64
+@with  with Overflow
+@main
+fn main() -> () with Console + Overflow =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode known
+=> lanes | lanes | lanes | lanes | lanes
+
+## row performs Diverge
+@params k: u64
+@args 7
+@names k
+@step spin(i, k)
+@type u64
+@with  with Diverge
+@main
+fn main() -> () with Console + Diverge =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode known
+=> in order | in order | silent (gap 5) | in order | E113
+
+## row performs Console
+@params k: u64
+@args 7
+@names k
+@step say(i)
+@type u64
+@with  with Console
+@main
+fn main() -> () with Console =
+    let s = "ab".concat("c")
+    Console.printLine($shown)
+@mode known
+=> in order | in order | silent (gap 5) | in order | E113

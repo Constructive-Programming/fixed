@@ -4,6 +4,7 @@ import java.nio.file.{Files, Path}
 
 import scala.sys.process.{Process, ProcessLogger}
 
+import fixed.matrix.Matrix
 import fixed.util.SourceFile
 import fixed.{CompilationUnit, Compiler}
 
@@ -120,6 +121,18 @@ class WasmSuite extends munit.FunSuite:
     needTools()
     modes("hole_aborts", Mode.Default)
     modes("hole_aborts", Mode.NoSpecialise)
+
+  test("work in lanes, by the form that runs it, on wasm32 as natively"):
+    needTools()
+    val m = Matrix.read("lanes")
+    for
+      row <- m.rows if Set("an immediate", "fails and handles it", "calls a member of a bound")(row.part.name)
+      column <- m.columns
+    do
+      val keys = m.keys(row, column)
+      val name = s"${row.part.name}-${column.name}".replaceAll("[^a-z]+", "-")
+      val mode = if keys("mode") == "shared" then Mode.NoSpecialise else Mode.Default
+      val _ = sameAsNative(SourceFile.fromString(s"$name.fixed", m.filled(m.program, keys)), mode)
 
   /** A non-tail recursion at half the depth `node`'s default stack allows (about 9,500 cells, less or more
     * with its version; `site/docs/compiler/compilation-targets.md`): the limit is the runner's, not the module's.

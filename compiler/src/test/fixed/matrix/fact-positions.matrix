@@ -1,0 +1,138 @@
+# A fact from a condition, by where the operation is that needs it. `test`: a read that keeps its test.
+
+## program
+type Arr = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+prop rowFits: forall (y: N is Integral, h: N, z: N, d: N) -> y < h && z < d && 0 <= h implies z * h + y < d * h
+
+data Two:
+    Two(a: u64, b: u64)
+
+data Span:
+    Span(lo: u64, hi: u64)
+
+    prop ordered: forall (s: Self) -> s.lo <= s.hi
+
+cap Step:
+    fn step(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds
+
+data D:
+    D(k: u64)
+
+fn once(f: u64 -> u64 with OutOfBounds, x: u64) -> u64 with OutOfBounds = f(x)
+
+$code
+
+## column i + 1
+@op i + 1
+@when i < n
+## column i - 1
+@op i - 1
+@when i > 0
+## column n / i
+@op n / i
+@when i > 0
+## column a.at(i)
+@op a.at(i)
+@when i < a.size()
+## column a.set(i, v)
+@op a.set(i, 5).size()
+@when i < a.size()
+## column invariant
+@op Span.Span(i, n).lo
+@when i <= n
+## column at by a prop
+@op a.at(n * 8 + i)
+@when (i < 8 && n < a.size() / 8 && a.size() % 8 == 0)
+
+## row same place
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds = if $when: $op else: 0
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row after a let
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds =
+    if $when:
+        let i = i
+        $op
+    else: 0
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row match on the condition
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds =
+    match $when:
+        true => $op
+        _ => 0
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row step of a fold
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds =
+    if $when: [1, 2].fold(0, (s, _x) -> s.wrappingAdd($op)) else: 0
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row step of a tabulate
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds =
+    if $when: Updating.tabulate(3, (_k) -> $op).size() else: 0
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row lane of a par
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds =
+    if $when: (par Two.Two($op, $op)).a else: 0
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row lambda passed on
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds =
+    if $when: once((x) -> x.wrappingAdd($op), 1) else: 0
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row subject of a handle
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds =
+    if $when:
+        handle (if n == 7: Fail.fail(i) else: $op):
+            Fail.fail(e) => e
+            return(v) => v
+    else: 0
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row body of a member
+@code
+D satisfies Step:
+    fn step(i: u64, n: u64, a: Arr) = if $when: $op else: 0
+
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds = D.D(1).step(i, n, a)
+=> yes | yes | yes | yes | yes | yes | yes
+
+## row function that is called
+@code
+fn callee(i: u64, n: u64, a: Arr) -> u64 with Overflow + DivideByZero + OutOfBounds = $op
+
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds = if $when: callee(i, n, a) else: 0
+=> yes | yes | yes | test | E107 | E111 | test
+
+## row nested function
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds =
+    fn go(k: u64) -> u64 with OutOfBounds = k.wrappingAdd($op)
+    if $when: go(1) else: 0
+=> E080 (gap 9) | E080 (gap 9) | E080 (gap 9) | yes | E107 (gap 9) | E111 (gap 9) | E080 (gap 9)
+
+## row lambda bound by let
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with OutOfBounds =
+    let f = (i: u64) -> $op
+    if $when: f(i) else: 0
+=> E080 (gap 9) | E080 (gap 9) | E080 (gap 9) | test (gap 9) | E107 (gap 9) | E111 (gap 9) | E080 (gap 9)
+
+## row after an early abort
+@code
+fn run(i: u64, n: u64, a: Arr) -> u64 with Fail of u64 + OutOfBounds =
+    let _ = if $when: 0 else: Fail.fail(1)
+    $op
+=> E080 (gap 9) | E080 (gap 9) | E080 (gap 9) | test (gap 9) | E107 (gap 9) | E111 (gap 9) | E080 (gap 9)
