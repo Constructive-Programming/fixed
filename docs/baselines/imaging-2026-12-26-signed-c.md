@@ -2,7 +2,7 @@
 
 The imaging kernels of `bench/imaging` (docs/plans/phase-5.1-numeric-arrays.md) in default mode, with one thread, and the same algorithms in C. The Fixed programs are those of `imaging-2026-12-26.md`. The C versions changed: they convert between counts and `double` by `int64_t`, which x86-64 does in one instruction, where a `uint64_t` takes about five.
 
-- Commit: `6e5e1b1d`
+- Commit: `8734d6a4`
 - Machine: Linux 7.2.15-gentoo-x86_64 x86_64, AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
 - Toolchain: clang version 23.1.6, `clang -O2` for the Fixed programs and for the C ones (`bench/imaging/c`)
 - Input: each program reads its sizes (`<program>.input`, one number a line) or its generated data from standard input, shown in the Input column.
@@ -45,5 +45,5 @@ The imaging kernels of `bench/imaging` (docs/plans/phase-5.1-numeric-arrays.md) 
 
 - **Noise.** Load average between 2 and 4 on 32 hardware threads.
 - **C against `imaging-2026-12-26.md`.** `sirt` and `phantom_fbp` take 35 to 36% fewer cycles, `lodopab_fbp` 26%, `phantom_cone` 22% and `walnut_fdk` 19%; `filter_chain` and `filter_grid` 2%. Results are the same.
-- **Fixed against C.** Those five kernels are now at 1.31 to 1.53 times the cycles of C. The Fixed programs did not change: their conversions are those of `uint64_t`. A trial by hand on their code, with a test of the sign before each conversion, brought them to within 7% of the new C versions; it is not built.
+- **Fixed against C.** Those five kernels are now at 1.31 to 1.53 times the cycles of C. The Fixed programs did not change: their conversions are those of `uint64_t`. A trial by hand on their code, with a test of the sign before each conversion, brought them to within 7% of the new C versions; it was built afterwards (`imaging-2026-12-26-signed-u64.md`).
 - **Targets** (plan §6: wall at most 2× C, peak RSS at most 1.25× C): met by all ten programs.

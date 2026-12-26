@@ -176,20 +176,20 @@ Ten programs over the packed array of numbers, each with a C version
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on
 a loaded machine (2026-12-26,
-[`docs/baselines/imaging-2026-12-26-signed-c.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-26-signed-c.md)):
+[`docs/baselines/imaging-2026-12-26-signed-u64.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-26-signed-u64.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `beer_lambert` | 1.00 | 0.99 | 1.00 |
-| `components` | 1.14 | 1.21 | 1.00 |
-| `filter_chain` | 0.94 | 1.03 | 0.99 |
-| `filter_grid` | 0.95 | 1.05 | 1.02 |
-| `lodopab_fbp` | 1.38 | 1.40 | 0.99 |
-| `median_filter` | 1.00 | 1.22 | 1.07 |
-| `phantom_cone` | 1.31 | 1.55 | 1.01 |
-| `phantom_fbp` | 1.53 | 1.45 | 0.94 |
-| `sirt` | 1.53 | 1.55 | 0.92 |
-| `walnut_fdk` | 1.31 | 1.28 | 0.96 |
+| `beer_lambert` | 1.01 | 0.99 | 0.99 |
+| `components` | 1.15 | 1.21 | 1.00 |
+| `filter_chain` | 0.94 | 0.99 | 0.97 |
+| `filter_grid` | 0.96 | 1.03 | 1.01 |
+| `lodopab_fbp` | 1.05 | 1.13 | 0.93 |
+| `median_filter` | 1.02 | 1.22 | 1.00 |
+| `phantom_cone` | 1.03 | 1.30 | 1.01 |
+| `phantom_fbp` | 1.02 | 1.09 | 1.00 |
+| `sirt` | 1.00 | 1.03 | 1.00 |
+| `walnut_fdk` | 1.03 | 1.14 | 0.96 |
 
 The five reconstructions convert between `u64` and `f64` at each step.
 The C versions do so by `int64_t`, one instruction on x86-64, where a
