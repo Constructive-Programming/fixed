@@ -416,6 +416,12 @@ object Ranges:
     case Trees.MatchExpr(_, cases, _)            => cases.flatMap(c => tails(c.body))
     case other                                   => List(other)
 
+  /** What `m` reads of its receiver, `Sized.size` or a side of a `Grid`, by name. */
+  private[typer] def measured(s: TyperState, m: Trees.MethodCall): Option[String] = s.memberOf(m) match
+    case Some(("Sized", "size"))                      => Some(sizeOf)
+    case Some(("Grid", side)) if sides.contains(side) => Some(side)
+    case _                                            => None
+
   /** Each branch of `t` that returns: its last expression, the conditions known there beside the `outer` ones known at
     * `t`, and its scope; none where the typer recorded no context.
     */

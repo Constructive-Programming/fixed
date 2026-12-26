@@ -5,8 +5,8 @@ import fixed.util.DiagCode
 
 import TotalitySuite.{accepted, rejected}
 
-/** Rule 7.4.h, point 1: a function that calls itself descends where the distance between the two sides of one comparison
-  * is at least 0 at each call and falls in it.
+/** Rule 7.4.h, point 1: a cycle descends where measures made of its parameters, as the distance between the two sides of
+  * a comparison, leave no cycle of calls at which none falls from 0 or above.
   */
 class CountingSuite extends munit.FunSuite:
   private val counting = List(
@@ -48,6 +48,32 @@ class CountingSuite extends munit.FunSuite:
       "fn f(i: u64, n: u64) -> u64 = if i < n: f(i.wrappingAdd(1), n) else: i\n",
     "a `wrappingSub` that does not wrap" ->
       "fn f(n: u64) -> u64 = if n > 0: f(n.wrappingSub(1)) else: n\n",
+    "a `let` of a size" ->
+      ("fn f(a: RandomAccess of (u64, u64), i: u64) -> u64 with Overflow =\n    let n = a.size()\n" +
+        "    if i < n: f(a, i + 1) else: i\n"),
+    "a `let` that hides a parameter" ->
+      ("fn f(i: u64, n: u64) -> u64 with Overflow =\n    let m = n\n    let n = 9\n" +
+        "    if i < n: f(i + 1, m + 1) else: i\n"),
+    "two counters" ->
+      ("fn f(x: u64, y: u64) -> u64 with Overflow =\n    if y >= 9: 0\n    else if x >= 9: f(0, y + 1)\n" +
+        "    else: f(x + 1, y)\n"),
+    "three counters" ->
+      ("fn f(x: u64, y: u64, z: u64, n: u64) -> u64 with Overflow =\n    if z >= n: 0\n" +
+        "    else if y >= n: f(0, 0, z + 1, n)\n    else if x >= n: f(0, y + 1, z, n)\n    else: f(x + 1, y, z, n)\n"),
+    "two counters that fall, one set to what a call returns" ->
+      ("fn f(m: u64, n: u64) -> u64 with Overflow =\n    if m == 0: n + 1\n    else if n == 0: f(m - 1, 1)\n" +
+        "    else: f(m - 1, f(m, n - 1))\n"),
+    "two functions, one with a test" ->
+      ("fn f(i: u64) -> u64 with Overflow = if i > 9: 0 else: g(i + 1)\n" +
+        "fn g(i: u64) -> u64 with Overflow = f(i + 1)\n"),
+    "three functions, the counter in other positions" ->
+      ("fn f(i: u64, n: u64) -> u64 with Overflow = if i >= n: 0 else: g(n, i)\n" +
+        "fn g(n: u64, i: u64) -> u64 with Overflow = h(i, n + 1)\n" +
+        "fn h(i: u64, n: u64) -> u64 with Overflow = f(i + 1, n - 1)\n"),
+    "two functions, a counter for each" ->
+      ("fn f(y: u64, h: u64, w: u64) -> u64 with Overflow = if y >= h: 0 else: g(0, y, h, w)\n" +
+        "fn g(x: u64, y: u64, h: u64, w: u64) -> u64 with Overflow =\n" +
+        "    if x >= w: f(y + 1, h, w) else: g(x + 1, y, h, w)\n"),
     "a shadowed name in an argument" ->
       "fn f(i: u64, n: u64) -> u64 with Overflow =\n    if i >= n: i\n    else:\n        let i = i + 1\n        f(i, n)\n"
   )
@@ -64,12 +90,12 @@ class CountingSuite extends munit.FunSuite:
     "away from the bound: the type's largest value is none" ->
       "fn f(n: u64) -> u64 with Overflow = if n > 3: f(n + 1) else: n\n",
     "a `let` that hides the bound" ->
-      ("fn f(i: u64, n: u64) -> u64 with Overflow =\n    let m = n\n    let n = 9\n" +
-        "    if i < n: f(i + 1, m + 1) else: i\n"),
+      ("fn f(i: u64, n: u64) -> u64 with Overflow =\n    let m = n\n    let n = i + 9\n" +
+        "    if i < n: f(i + 1, m) else: i\n"),
     "a bound made anew in each call" ->
       "fn f(i: u64, k: u64) -> u64 with Overflow =\n    let n = k + i\n    if i < n: f(i + 1, k) else: i\n",
-    "two counters, each call by its own distance" ->
-      ("fn f(x: u64, y: u64) -> u64 with Overflow =\n    if y >= 9: 0\n    else if x >= 9: f(0, y + 1)\n" +
+    "a counter set back while no other moves on" ->
+      ("fn f(x: u64, y: u64) -> u64 with Overflow =\n    if y >= 9: 0\n    else if x >= 9: f(0, y)\n" +
         "    else: f(x + 1, y)\n"),
     "two counters that set each other back" ->
       "fn f(x: u64, y: u64) -> u64 with Overflow = if x < 9 && y < 9: f(x + 1, 0) + f(0, y + 1) else: 0\n",
@@ -96,15 +122,31 @@ class CountingSuite extends munit.FunSuite:
     val other = src.replace("true", "yes").replace("false", "true").replace("yes", "false")
     assertEquals(compileCode(other).diagnostics.filter(_.isError).map(_.code), List(DiagCode.E080))
 
-  test("Rule 7.4.h: a cycle through two functions has no distance"):
-    val bound = "fn f(n: u64) -> u64 with Overflow =\n" +
-      "    fn go(k: u64) -> u64 with Overflow = if k < n: f(n + 1) else: k\n    go(0)\n"
-    val turns = "fn f(i: u64) -> u64 with Overflow = if i > 9: 0 else: go(i + 1)\n" +
-      "fn go(i: u64) -> u64 with Overflow = f(i + 1)\n"
-    List(bound, turns).foreach(src =>
-      assertEquals(rejected(src).map(_.message), List("`f` and `go` call each other"), src)
+  test("Rule 7.4.h: a cycle of functions where each measure rises at a call is T027"):
+    List(
+      "a bound that the cycle binds again" ->
+        ("fn f(n: u64) -> u64 with Overflow =\n" +
+          "    fn go(k: u64) -> u64 with Overflow = if k < n: f(n + 1) else: k\n    go(0)\n"),
+      "that, and a function that ends alone" ->
+        ("fn f(n: u64) -> u64 with Overflow =\n" +
+          "    fn go(k: u64) -> u64 with Overflow = if k < n: f(k + 1) else: go(k - 1)\n    go(n)\n"),
+      "one goes back what the other goes on" ->
+        ("fn f(n: u64) -> u64 with Overflow = if n == 0: 0 else: go(n - 1)\n" +
+          "fn go(n: u64) -> u64 with Overflow = f(n + 1)\n"),
+      "nothing says 0 or above" ->
+        "fn f(i: i64) -> i64 with Overflow = go(i + 1)\nfn go(i: i64) -> i64 with Overflow = f(i + 1)\n",
+      "each sets the other's counter back" ->
+        ("fn f(i: u64, j: u64) -> u64 with Overflow = if i < 9: go(i + 1, 0) else: 0\n" +
+          "fn go(i: u64, j: u64) -> u64 with Overflow = if j < 9: f(0, j + 1) else: 0\n")
+    ).foreach((why, src) =>
+      assertEquals(rejected(src).map(_.message), List("`f` and `go` call each other"), why)
     )
 
   test("the hint of T027 names the distance"):
     val hint = rejected(open.head._2).flatMap(_.suggestion).mkString
-    assert(hint.contains("nor that the distance between `i` and `n` is at least 0 and falls at every call"), hint)
+    assert(
+      hint.contains(
+        "nor that the distance between `i` and `n` is at least 0 and falls at every call: test it with `<` or `>=`"
+      ),
+      hint
+    )

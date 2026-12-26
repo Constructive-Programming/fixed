@@ -416,8 +416,7 @@ final private[typer] class RangeGoal(
     )
 
   /** What `m` reads of its receiver, `Sized.size` or a side of a `Grid`, by name. */
-  def measured(m: Trees.MethodCall): Option[String] =
-    if member(m, "Sized", "size") then Some(sizeOf) else sides.find(member(m, "Grid", _))
+  private def measured(m: Trees.MethodCall): Option[String] = Ranges.measured(s, m)
 
   private def member(m: Trees.MethodCall, cap: String, name: String): Boolean =
     s.memberOf(m).contains(cap -> name)

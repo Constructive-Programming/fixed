@@ -20,6 +20,7 @@ final private[typer] class TotalityReport(
 ):
   private val symbols = s.symbols
   private val descent = Descent(s)
+  private val ranking = Ranking(s)
 
   private def reach(from: Node): Set[Node] =
     val seen = mutable.Set.empty[Node]
@@ -67,10 +68,6 @@ final private[typer] class TotalityReport(
       positions.exists(ok(proving = false)) || positions.exists(ok(proving = true))
     }
 
-  /** Whether `cycle` is one function that calls itself, at any type arguments, and a distance falls at every call. */
-  private def nears(cycle: List[Code]): Boolean =
-    cycle.forall(_.fn eq cycle.head.fn) && descent.nears(inside(cycle))
-
   /** The calls of `cycle`'s functions to each other, each with its caller. */
   private def inside(cycle: List[Code]): List[(Code, Edge)] =
     val inCycle = cycle.map(_.node).toSet
@@ -103,7 +100,7 @@ final private[typer] class TotalityReport(
         lazy val decreases = structural(cycle)
         if cycle.forall(o => copied(o).isDefined && defaultOf(o).forall(d => reaches.get(d).exists(_(d)))) then None
         else if throughSelf then Some(selfCycle(cycle, inCycle))
-        else if cycle.forall(diverges) || decreases.contains(true) || nears(cycle) then None
+        else if cycle.forall(diverges) || decreases.contains(true) || ranking.ends(inside(cycle)) then None
         else if decreases.isEmpty then
           val msg =
             s"${naming(cycle, "")}: the check of structural recursion tries at most $assignments assignments" +
@@ -118,7 +115,13 @@ final private[typer] class TotalityReport(
         else
           val calls = edges(c.node).filter(e => inCycle(e.to))
           val at = calls.find(_.call).getOrElse(calls.head).span
-          Some(Diagnostic(Severity.Error, DiagCode.T027, at, naming(cycle, ""), Some(Shape(s, c, calls, descent).hint)))
+          Some(Diagnostic(
+            Severity.Error,
+            DiagCode.T027,
+            at,
+            naming(cycle, ""),
+            Some(Shape(s, c, calls, descent, ranking.tried(inside(cycle))).hint)
+          ))
     }.distinct
 
   /** The default body `c` is a copy of: a cycle of copies alone is the defaults' own, reported by them, unless a
@@ -155,7 +158,13 @@ object TotalityReport:
     * value computed from a parameter or recurses inside a callback of the parameter's derived
     * `fold`; `unfold` when the function builds data; `with Diverge` otherwise.
     */
-  final private class Shape(s: TyperState, c: Code, calls: Vector[Edge], descent: Descent):
+  final private class Shape(
+      s: TyperState,
+      c: Code,
+      calls: Vector[Edge],
+      descent: Descent,
+      tried: Option[Ranking.Tried]
+  ):
     private val symbols = s.symbols
     private val body = c.fn.body.toList.flatMap(Trees.subtrees)
     private val params = c.params.toSet
@@ -233,11 +242,15 @@ object TotalityReport:
                   "in the row of a function that does the recursion (a capability member's row is the capability's)"
               val counts =
                 if calls.exists(_.args.exists(descent.integer)) then
-                  val distance = calls.iterator.flatMap(descent.tried(c, _)).nextOption().fold("")((a, b) =>
-                    s", nor that the distance between `$a` and `$b` is at least 0 and falls at every call"
+                  val distance = tried.fold("")(d =>
+                    s", nor that the distance between `${d.a}` and `${d.b}` is at least 0 and falls at every call"
                   )
+                  val test =
+                    if tried.exists(_.equality) then
+                      "test it with `<` or `>=`, since `==` does not show which of the two is the larger,"
+                    else "test it with an `if` whose condition the prover reads,"
                   ", and the prover does not show that an integer it passes is at least 0 and below the parameter in " +
-                    s"that position$distance: test it with an `if` whose condition the prover reads, or"
+                    s"that position$distance: $test or"
                 else ":"
               (
                 diverge,

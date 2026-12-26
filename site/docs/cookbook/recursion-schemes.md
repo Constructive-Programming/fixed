@@ -244,7 +244,7 @@ below 0.
 
 ## Counting up
 
-A function that calls itself may also count up to a bound:
+A function may also count up to a bound:
 
 ```fixed
 fn countup(i: u64, n: u64) -> u64 with Overflow =
@@ -259,12 +259,27 @@ fn search(low: u64, high: u64, target: u64) -> u64 with Overflow =
 
 The compiler takes a comparison that the function tests, here `i >= n`
 or `low >= high`, and proves that the distance between its two sides is
-at least 0 and falls at every call. The sides are made of parameters,
-names bound outside the function, constants, sizes, `+`, `-` and `*`. It
-must be the same distance at every call: a function with two counters,
-one for rows and one for columns, needs one function for each.
+at least 0 and falls. The sides are made of parameters, `let`s, names
+bound outside the function, constants, sizes, `+`, `-` and `*`.
 
-A call in tail position, as here, is a jump and takes no stack.
+A function may have several counters, and several functions may count
+together:
+
+```fixed
+fn scan(x: u64, y: u64, width: u64, height: u64) -> u64 with Overflow =
+    if y >= height: 0
+    else if x >= width: scan(0, y + 1, width, height)
+    else: 1 + scan(x + 1, y, width, height)
+
+fn even(i: u64) -> u64 with Overflow = if i > 9: 0 else: odd(i + 1)
+fn odd(i: u64) -> u64 with Overflow = even(i + 1)
+```
+
+In `scan` the distance from `y` to `height` falls at one call and stays
+at the other, where the distance from `x` to `width` falls. A counter
+may be set back only where one before it moves on.
+
+A call of a function to itself in tail position, as in `countup`, is a jump and takes no stack.
 
 ## When you need a loop
 
@@ -279,7 +294,7 @@ The compiler reports:
 
 ```text
 error[T027]: `meet` calls itself
-  hint: `meet` does not recurse on a part of a parameter, and the prover does not show that an integer it passes is at least 0 and below the parameter in that position, nor that the distance between `i` and `n` is at least 0 and falls at every call: test it with an `if` whose condition the prover reads, or declare `with Diverge` in its row (and its callers') if it may not return. Other ways out: `fold`, `para`, a `match` on the parameter, `unfold`
+  hint: `meet` does not recurse on a part of a parameter, and the prover does not show that an integer it passes is at least 0 and below the parameter in that position, nor that the distance between `i` and `n` is at least 0 and falls at every call: test it with `<` or `>=`, since `==` does not show which of the two is the larger, or declare `with Diverge` in its row (and its callers') if it may not return. Other ways out: `fold`, `para`, a `match` on the parameter, `unfold`
 ```
 
 If `i` starts above `n`, it never meets `n`. Test `i >= n` instead,
