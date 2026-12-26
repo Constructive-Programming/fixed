@@ -188,21 +188,22 @@ Eleven programs over the packed array of numbers, each with a C version
 
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on
-a loaded machine (2026-12-26,
-[`docs/baselines/imaging-2026-12-26-signed-u64.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-26-signed-u64.md)):
+a loaded machine (AMD Ryzen Threadripper PRO 3955WX, 2026-12-26,
+[`docs/baselines/imaging-2026-12-26-registration.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-26-registration.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `beer_lambert` | 1.01 | 0.99 | 0.99 |
-| `components` | 1.15 | 1.21 | 1.00 |
-| `filter_chain` | 0.94 | 0.99 | 0.97 |
-| `filter_grid` | 0.96 | 1.03 | 1.01 |
-| `lodopab_fbp` | 1.05 | 1.13 | 0.93 |
-| `median_filter` | 1.02 | 1.22 | 1.00 |
-| `phantom_cone` | 1.03 | 1.30 | 1.01 |
-| `phantom_fbp` | 1.02 | 1.09 | 1.00 |
-| `sirt` | 1.00 | 1.03 | 1.00 |
-| `walnut_fdk` | 1.03 | 1.14 | 0.96 |
+| `beer_lambert` | 0.99 | 0.99 | 0.99 |
+| `components` | 1.18 | 1.21 | 1.02 |
+| `filter_chain` | 0.99 | 0.99 | 0.97 |
+| `filter_grid` | 1.00 | 1.03 | 0.98 |
+| `lodopab_fbp` | 1.11 | 1.13 | 0.96 |
+| `median_filter` | 1.09 | 1.22 | 0.96 |
+| `phantom_cone` | 1.12 | 1.30 | 0.94 |
+| `phantom_fbp` | 0.96 | 1.09 | 0.97 |
+| `registration` | 1.08 | 1.25 | 0.97 |
+| `sirt` | 0.98 | 1.03 | 0.93 |
+| `walnut_fdk` | 1.14 | 1.14 | 0.96 |
 
 The five reconstructions convert between `u64` and `f64` at each step.
 The C versions do so by `int64_t`, one instruction on x86-64, where a
@@ -212,25 +213,26 @@ instruction too; elsewhere it tests the sign first.
 
 These numbers are for one thread, as the C versions have. On several
 threads the kernels fill their arrays in parallel, with the same result
-([`docs/baselines/imaging-2026-12-26.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-26.md);
-other numbers of threads are in
+(the same run; other numbers of threads are in
 [`docs/baselines/lanes-2026-12-25.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/lanes-2026-12-25.md)):
 
 | Program | 1 thread (ms) | 16 threads (ms) |
 |---|---:|---:|
-| `beer_lambert` | 17.7 | 7.2 |
-| `components` | 25.0 | 19.7 |
-| `filter_chain` | 11.3 | 4.3 |
-| `filter_grid` | 11.5 | 4.4 |
-| `lodopab_fbp` | 451.4 | 42.2 |
-| `median_filter` | 66.3 | 7.2 |
-| `phantom_cone` | 198.7 | 18.6 |
-| `phantom_fbp` | 165.4 | 13.9 |
-| `sirt` | 232.3 | 22.7 |
-| `walnut_fdk` | 1227.8 | 116.2 |
+| `beer_lambert` | 40.8 | 14.1 |
+| `components` | 73.4 | 46.2 |
+| `filter_chain` | 30.5 | 8.6 |
+| `filter_grid` | 31.0 | 8.5 |
+| `lodopab_fbp` | 745.6 | 59.3 |
+| `median_filter` | 123.0 | 13.3 |
+| `phantom_cone` | 311.0 | 27.8 |
+| `phantom_fbp` | 214.7 | 17.8 |
+| `registration` | 136.9 | 41.6 |
+| `sirt` | 294.1 | 28.5 |
+| `walnut_fdk` | 2419.7 | 210.5 |
 
 The programs that gain least spend their time in what stays sequential:
 reading the input, or a loop that writes one array over and over.
+`registration` asks for six costs at a time, so six threads are all it uses.
 
 The test that an array is held alone runs without a call at each write.
 That took `components` from 1.5 to 1.3 times the cycles of C, and 3% off
