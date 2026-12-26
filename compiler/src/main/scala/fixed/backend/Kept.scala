@@ -57,7 +57,7 @@ object Kept:
       */
     def version(v: Version): (Fn, Set[Version]) =
       val (f, own) = (byName(v._1), plain(v._1))
-      val source = Consume.lentVars(own, v._2)
+      val source = Consume.lentVars(own, if Forks.lane(f.name) then f.params.indices.toSet else v._2)
       val loops = Consume.tailCalls(f.body, f.name).map((x, _) => x -> v)
       val worth = if v._2.isEmpty then rebuilt else pays
       val to = held(own, source).filter((_, g, i) => worth((g, i)))

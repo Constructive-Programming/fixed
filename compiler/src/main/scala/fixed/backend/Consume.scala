@@ -14,8 +14,8 @@ package fixed.backend
   * ([[inLoop]]): a traversal of a list its caller keeps then counts nothing per step; and the loop that
   * fills an array borrows every parameter it reads and hands on whole ([[Lanes.standing]]): owned, it would be freed at
   * the loop's end, no earlier than the caller frees it. So does a function whose calls of itself may run in lanes, which
-  * must change no count they share ([[Forks.standing]]). A copy for a source its callers
-  * keep borrows it whatever its demand ([[Kept]], Rule PR8.2.a).
+  * must change no count they share ([[Forks.standing]]). A lane of a `par` borrows all it is given, whatever its demand,
+  * and so does a copy for a source its callers keep ([[Kept]], Rule PR8.2.a).
   */
 object Consume:
 
@@ -41,7 +41,7 @@ object Consume:
           if DiagnosticRuntime.isPrinter(f.name) then reads(f.name)
           else if lending(f.name) then reads(f.name)
           else
-            Kept.borrows(f.name) ++
+            Kept.borrows(f.name) ++ (if Forks.lane(f.name) then f.params.indices.toSet else Set.empty) ++
               inLoop(f, reads(f.name).filter(i => kept((Kept.origin(f.name), i)) || standing(f.name)(i)))
         )
       ).toMap

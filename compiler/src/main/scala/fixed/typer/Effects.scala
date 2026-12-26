@@ -116,6 +116,33 @@ object Effects:
       case other                   => vars(other)
     }
 
+  /** A lane of a `par`: `typed` as without the `par`, its row noted to be checked at the end ([[lanes]]). */
+  def lane(s: TyperState)(typed: TyperState => (TyperState, Type)): (TyperState, Type) =
+    val (s1, t, row) = isolated(s)(typed)
+    (if row.isEmpty then s1 else s1.copy(row = row ++ s1.row, lanes = row :: s1.lanes), t)
+
+  /** Rule Q5.13.a.1: the row of each lane of a `par` has only effects whose operations all abort (`E113`). */
+  def lanes(s: TyperState): TyperState =
+    /** Also of an effect that is not known, which is reported where it is named. */
+    def aborts(e: EffectBound) =
+      val operations = s.symbols.membersOf(e.sym).filter(_.kind == SymKind.Operation).toList
+      !Set(SymKind.Effect, SymKind.TypeParam)(s.symbols(e.sym).kind) ||
+      operations.nonEmpty && operations.forall(op => Members.abortive(s.symbols, e.sym, op.name))
+    s.lanes.reverse.flatten.foldLeft(s) { case (all, (e, span)) =>
+      known(s, e).filterNot(aborts).foldLeft(all)((si, e1) =>
+        si.error(
+          DiagCode.E113,
+          span,
+          s"a lane of `par` performs ${show(si, e1)}, and only effects that abort may enter a lane",
+          Some("compute it before the `par`, or handle the effect inside the lane")
+        )
+      )
+    }
+
+  /** The effects that `e` stands for, but for a variable of a row that nothing has closed. */
+  private def known(s: TyperState, e: EffectBound): List[EffectBound] =
+    expand(s, List(e)).flatMap(cleanup(s, _)).filter(e1 => openTail(s, List(e1)).isEmpty)
+
   /** The unsolved unification variable ending `row`, if it is open. */
   private def openTail(s: TyperState, row: List[EffectBound]): Option[Type.TypeVar] =
     row.collectFirst { case e if isRowVar(s, e) => s.unifier.resolve(e.args.head) }.collect { case v: Type.TypeVar =>
@@ -142,9 +169,7 @@ object Effects:
   def discharge(s: TyperState, c: RowCheck): TyperState =
     val declared = expand(s, c.declared.effects)
     val performed =
-      c.performed.flatMap((e, span) =>
-        expand(s, List(e)).flatMap(cleanup(s, _)).filter(e1 => openTail(s, List(e1)).isEmpty).map(_ -> span)
-      )
+      c.performed.flatMap((e, span) => known(s, e).map(_ -> span))
     val checked = performed.reverse.foldLeft(s) { case (si, (e, span)) =>
       ambiguous(si, declared, e, span).getOrElse {
         declared.iterator.flatMap(d => if d.sym == e.sym then unifyArgs(si, d, e) else None).nextOption().getOrElse {

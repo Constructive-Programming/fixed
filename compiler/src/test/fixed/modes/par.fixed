@@ -1,0 +1,38 @@
+// `par` before a call (`spec/quantities.md` Rule Q5.13.e.1): a constructor, a tuple, a call, a lambda, a method call with
+// its receiver, a list, and a function that calls itself. The checked build runs each of them in lanes, whatever it costs.
+use std.io.Console
+
+data Row(left: String, right: u64, more: List of u64)
+
+fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn total(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingAdd(x))
+
+fn name(n: u64) -> String = "n".concat(n.show())
+
+fn three(a: u64, b: u64, c: u64) -> u64 = a.wrappingMul(100).wrappingAdd(b.wrappingMul(10)).wrappingAdd(c)
+
+data Tree:
+    Leaf
+    Node(left: Tree, v: u64, right: Tree)
+
+fn full(d: u64) -> Tree = Tree.unfold(d, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k, k - 1))
+
+fn add(t: Tree) -> u64 =
+    match t:
+        Tree.Leaf => 1
+        Tree.Node(l, v, r) => par three(add(l), add(r), v)
+
+fn main() -> () with Console =
+    let xs = times(1000)
+    let row = par Row.Row(name(7), total(xs), xs.map((x) -> x.wrappingMul(2)))
+    Console.printLine(row.left)
+    Console.printLine(row.right.show())
+    Console.printLine(total(row.more).show())
+    let (l, r) = par (total(xs), name(3))
+    Console.printLine(r.concat(l.show()))
+    Console.printLine((par three(total(times(3)), total(times(4)), 5)).show())
+    Console.printLine((par ((a: String, b: String) -> a.concat(b))(name(1), name(2))))
+    Console.printLine((par name(1).concat(name(2))))
+    Console.printLine(total(par [total(xs), total(times(5)), 3, total(times(6))]).show())
+    Console.printLine(add(full(18)).show())

@@ -1,8 +1,10 @@
 # Fixed Memory Management
 
-**Status:** Draft v0.5.53
+**Status:** Draft v0.5.54
 **Specifies:** how the compiler places, frees and reference-counts runtime values for Fixed v0.4.4 source: lifetime classes, immediates, data-stack regions, counted regions, the Perceus heap, destinations, value witnesses, reuse (FBIP), borrowing, effect-handler memory, structured parallelism, the `fip` contract and the memory report.
-**Last revised:** 2026-12-25
+**Last revised:** 2026-12-26
+
+**Changes from v0.5.53.** Rule MM17.1: `par` is built, and with it sides that build for different areas. A lane of a `par` borrows each of its parameters.
 
 **Changes from v0.5.52.** Rule MM17.1: the sides of a fork may build for different areas (a `par`, `spec/quantities.md` Rule Q5.13.e.1; not built).
 
@@ -938,14 +940,14 @@ The reason: an array of `u8` or of a two-byte enumeration should take one or two
 
 ## 17. Structured parallelism
 
-Fork sites and the quantity rule for lanes are `spec/quantities.md` Rule Q5.13. This section fixes the memory side only. Built so far, on the CPU: the `tabulate` of the built-in array, and the calls a function makes of itself that do not need each other's results.
+Fork sites and the quantity rule for lanes are `spec/quantities.md` Rule Q5.13. This section fixes the memory side only. Built so far, on the CPU: the `tabulate` of the built-in array, the calls a function makes of itself that do not need each other's results, and the lanes of a `par`.
 
 ### 17.1 Lanes (Rule MM17.1)
 
 **A lane changes only the counts of cells it made** (owner's decision of 2026-12-25). Everything that exists at the fork is lent to it. Each lane of a fork-join composition runs on its own scratch and growable stacks (§6.2), with small first chunks.
 
-- **Inputs** are borrowed for the duration of the fork, also those the parent owns alone: a node held once may hold one child twice (`spec/quantities.md` Rule Q5.13.b, item 4). Values are immutable, so lanes perform no RC operation on them; the parent drops them after the join. A static or `Frame` value has no count, so a lane may point to one.
-- **Where a lane would need such an operation** (it returns a lent `Heap` value, or stores one in what it builds, or takes one apart to reuse it), the site does not fork, and the memory report names the value. In baseline code the value's witness decides at run time: a value of a parameter's type has no count where the witness is an immediate's (Rule CM4.1), and the site forks (`spec/quantities.md` Rule Q5.13.b, item 6). The witness of the results says whether the parent has any to free after a failure.
+- **Inputs** are borrowed for the duration of the fork, also those the parent owns alone: a node held once may hold one child twice (`spec/quantities.md` Rule Q5.13.b, item 4). Values are immutable, so lanes perform no RC operation on them; the parent drops them after the join, also where a `par` is their last use. A static or `Frame` value has no count, so a lane may point to one.
+- **Where a lane would need such an operation** (it returns a lent `Heap` value, or stores one in what it builds, or takes one apart to reuse it), the site does not fork, and the memory report names the value; for a lane of a `par` it is an error, `E113` (`spec/quantities.md` Rule Q5.13.e.1). In baseline code the value's witness decides at run time: a value of a parameter's type has no count where the witness is an immediate's (Rule CM4.1), and the site forks (`spec/quantities.md` Rule Q5.13.b, item 6). The witness of the results says whether the parent has any to free after a failure.
 - **Outputs** are built into disjoint destinations supplied by the parent, in the parent's regions. The elements of a `tabulate` go into slots of the parent's array, each written by one lane. While lanes fill it, the array has the count of a static value, so that writing an element neither tests nor changes the count; the parent restores the count at the join. A lane's result is transferred to the parent at join, never shared during the fork. A side of a call returns its result to the parent through a slot. Cells of a result that goes to an area (Rule MM7.1) cannot be bumped there by two lanes, which would both move its top: a side that another thread runs gets a new, empty area as its destination, and a side that the parent runs the area itself. At the join the parent puts the chunks of the new area above those of its own. No cell moves, a mark taken before the fork still finds its chunk, and the reset that ends the result's scope frees the lanes' cells with the others. Chunks that the parent's area kept above its top are freed then: kept as well, they would add up where a program forks in a loop. The sides need not all build for one area: an argument of a `par` that is in the caller's result goes to another than one the parent only reads, and each new area is linked into its own. Proved for the model: `join_reset`, `link_reset` and `link_chunks` in `formal/Fixed/Memory/Runtime/Splice.lean`. Where a side fails, the parent frees the results of the sides that had ended, those after it included, so that it holds what the sequential code would hold.
 - **Lane temporaries** are `Frame` values of the lane, or cells it drops itself, and are freed when the lane ends. A lane that stops early (an abort, `spec/quantities.md` Rule Q5.13.c) drops what it owns, as the way out of any abort does.
 

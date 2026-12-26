@@ -163,12 +163,15 @@ private[backend] object Lanes:
       def outside(a: Atom): Option[Atom.Var] = Core.countedVar(a).filter(v => shared(v.name))
       def held(as: Atom*): Option[String] = as.flatMap(outside).flatMap(counts(_, witnesses)).headOption
 
-    /** Why no lane may run `f` on what its caller has; `own`: the parameter with the array that lanes fill. */
-    def why(f: Fn, own: Option[Int]): Verdict =
+    /** Why no lane may run `f` on what its caller has; `own`: the parameter with the array that lanes fill; `passed`: the
+      * arguments, if the lanes start in the caller and not in `f` itself.
+      */
+    def why(f: Fn, own: Option[Int], passed: Option[List[Atom]] = None): Verdict =
       seen.clear()
       open.clear()
       val shared = f.params.indices.filter(i => !own.contains(i) && f.params(i).ctype.counted).toSet
-      val witnesses = (f.params ++ bound(f.body)).filter(_.ctype == CType.Witness).map(w => w.name -> w).toMap
+      val from = passed.fold((f.params ++ bound(f.body)).map(w => w -> w))(f.params.zip(_))
+      val witnesses = from.collect { case (w, a) if w.ctype == CType.Witness => w.name -> a }.toMap
       val taken = (shared -- p.lent(f.name)).toList.sorted.map(f.params(_))
       val refused =
         if own.isDefined && p.placed.takes(f.name) then Some("its result goes to the caller's frame")

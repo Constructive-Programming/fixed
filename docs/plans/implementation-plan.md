@@ -934,7 +934,7 @@ The slice is deliberately naive, and does not conform to the spec's guarantees:
 | Representation | One fixed default per capability classification (the rule table in `phase-3-typer.md` §5.8). No scoring, no packed layouts | M11 |
 | Folds | Fused sites (Rule 7.4.b.1): no intermediate structure, lambdas inlined (Rule 7.4.b.2). Elsewhere a closure call per step; a fold of a parameter fused where the consumer is inlined at a call with a fresh `unfold` (2026-11-23, later), generic consumers and transformers in their clones, in every mode (2026-11-25); not fused: a right fold of a list, a fold of a parameter passed a kept structure, effectful steps | Phase 4 fold specializer (`backend/Fusion.scala`) |
 | Effects | Runtime effects as direct calls, abortive operations by checked abort. No capturing handlers | Phase 4 evidence passer |
-| Parallelism | On the CPU: `tabulate` of the built-in array in lanes (`backend/Lanes.scala`, `fx_lanes` in `fixed_rt.c`), and the independent calls a function makes of itself, a tree's `fold` included (`backend/Forks.scala`, `fx_fork`) | `docs/plans/parallel-lanes.md` |
+| Parallelism | On the CPU: `tabulate` of the built-in array in lanes (`backend/Lanes.scala`, `fx_lanes` in `fixed_rt.c`), and the independent calls a function makes of itself, a tree's `fold` included, and the arguments of a call after `par` (`backend/Forks.scala`, `fx_fork`) | `docs/plans/parallel-lanes.md` |
 
 ### Deliverables
 

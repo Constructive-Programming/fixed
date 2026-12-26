@@ -125,10 +125,18 @@ private[parsing] object ExprParsers:
       (s2, Trees.UnaryOp(op, operand, span(tok.span, operand.span)))
     case _ => parseAppExpr(s)
 
+  /** AppExpr ::= "par"? AtomExpr AppSuffix* UsingClause? */
+  private[parsing] def parseAppExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
+    accept(s0, TokenKind.KwPar) match
+      case (s1, Some(par)) =>
+        val (s2, call) = parseCallExpr(s1)
+        (s2, Lanes(par.span, call))
+      case (_, None) => parseCallExpr(s0)
+
   /** An application or a member call; each call's span ends at its last token, the one before the cursor
     * (`peek(-1)`).
     */
-  private[parsing] def parseAppExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
+  private def parseCallExpr(s0: ParserState)(using Reporter): Parsed[Tree] =
     val (s1, recv) = parseAtomExpr(s0)
     @tailrec
     def loop(st: ParserState, receiver: Tree): Parsed[Tree] =
@@ -237,20 +245,12 @@ private[parsing] object ExprParsers:
     case TokenKind.KwSelfLower =>
       val (s1, tok) = consume(s)
       (s1, Trees.Ident("self", tok.span))
-    case TokenKind.KwIf     => parseIfExpr(s)
-    case TokenKind.KwLet    => parseLetExpr(s)
-    case TokenKind.KwMatch  => parseMatchExpr(s)
-    case TokenKind.KwHandle => parseHandleExpr(s)
-    case TokenKind.KwDo     => parseDoExpr(s)
-    case TokenKind.KwForall => parseForallExpr(s)
-    case TokenKind.KwPar    =>
-      summon[Reporter].error(
-        DiagCode.P099,
-        s.current.span,
-        "`par` (arguments computed in parallel, spec/quantities.md Rule Q5.13.e) is not yet implemented",
-        Some("leave the `par` out: the result is the same")
-      )
-      parseAtomExpr(s.advance)
+    case TokenKind.KwIf       => parseIfExpr(s)
+    case TokenKind.KwLet      => parseLetExpr(s)
+    case TokenKind.KwMatch    => parseMatchExpr(s)
+    case TokenKind.KwHandle   => parseHandleExpr(s)
+    case TokenKind.KwDo       => parseDoExpr(s)
+    case TokenKind.KwForall   => parseForallExpr(s)
     case TokenKind.LBracket   => parseListExpr(s)
     case TokenKind.LParen     => parseParenOrLambdaOrTuple(s)
     case TokenKind.LowerIdent =>

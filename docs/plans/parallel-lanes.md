@@ -1,6 +1,6 @@
 # Parallel lanes
 
-**Owner's decisions of 2026-12-25 · built: the Lean model, `tabulate` and independent calls on the CPU (steps 1 to 5)**
+**Owner's decisions of 2026-12-25 · built: the Lean model, `tabulate`, independent calls and `par` on the CPU**
 
 The rules are `spec/quantities.md` Rule Q5.13, `spec/memory_management.md` §17, `spec/stdlib.md` §4.18
 and `spec/effects.md` Rule E4.7. This plan has the reasons, the order of work and what is left to explore.
@@ -80,8 +80,8 @@ Both wait for `cap Monoid` (step 6).
    takes is the oldest offer of another, so the largest. Generic code forks as well: a witness is static data, and its
    `kind`, read before the fork, tells whether a lane would change a count. Left: calls through a capability table,
    which need the row the capability declares.
-6. `par f(a(x), b(y), …)`, on the same runtime call (below); then `cap Monoid`, `cap Parallel`; then integer sums
-   (OQ-Q6).
+6. **Done:** `par f(a(x), b(y), …)`, on the same runtime call (below). Then `cap Monoid`, `cap Parallel`; then integer
+   sums (OQ-Q6).
 7. **Done.** Builders into frames: the `unfold` and the `map` of a tree. Their result goes into the caller's area, one
    stack, which two lanes cannot both push on. A side that another thread runs builds in an area of its own, whose
    chunks the parent links into its area at the join (`area_link`; `formal/Fixed/Memory/Runtime/Splice.lean`).
@@ -100,11 +100,25 @@ a larger change of the grammar. `par` is reserved: `par (a, b)` would call a fun
 Order of work:
 
 1. **Done.** Lean model: arguments of different types (`par_same`), any number of sides (`Concurrent.lean`), and sides that
-   build for different areas (`Splice.lean`). The word is reserved, and answers `P099`.
-2. Parser and typer: what `par` may stand before, two to eight lanes, lane rows.
-3. The lane check for sides that call different functions, and its reasons as errors. Lanes borrow, so a side that
-   stores a heap value it was given, or takes it apart, is refused (see "Results that keep a lent value").
-4. Runtime: one flag "is a counted reference" and one destination for each side; both are one for all sides now.
+   build for different areas (`Splice.lean`).
+2. **Done.** Parser (`parsing/Lanes.scala`, `P020`) and typer (`Effects.lanes`, `E113`). A lane is a mark on the argument
+   (`Trees.Lane`), in the place of an ascription, so every pass that does not care reads through it.
+3. **Done.** Lowering makes each lane a function of its own, `par.<offset>.<n>`; `Forks.scala` finds the lanes of a `par` as it
+   finds the calls a function makes of itself, and `Lanes.Check` judges them. Its reasons are errors (`E113`), once the
+   clones exist: a lane of generic code is judged for the types it is called with.
+4. **Done.** Runtime: `fx_fork` gets a flag "is a counted reference" and a destination for each side.
+
+What building it showed:
+
+- **A lane borrows its parameters whatever its caller could give away.** `par` is often the last use of a value. As a
+  function that owns it, the lane would take it apart, and be refused for that.
+- **Lanes that do not lead back need other threads at once.** A recursion wakes them at a later fork, once the call at the
+  root has run for 10 µs. A `par` in a loop has no later fork before its first lane ends, so it gained nothing at first.
+- **What the borrow rule refuses.** Of 18 pairs of lanes as a program might have them, 9 are refused. Four keep a shared
+  value in their result: a record with a shared name, an insertion into a shared tree, a longer list on a shared tail, a filter
+  that keeps shared strings. Five only read strings: `concat`, `==` and `<` consume their operands, so a lane cannot
+  even compare a shared string with a literal. Numbers, trees and lists of numbers all pass, as do strings a lane makes.
+  Operations that borrow their operands would allow those five, and need no change to the model of lanes.
 
 ## What independent calls showed
 

@@ -89,6 +89,15 @@ private[backend] trait Nested:
       (v.ctype != CType.Witness, v.name)
     )
 
+  /** `e`, a lane of a `par`, as a call of its own function, as a `handle` subject has one: [[Forks]] knows it by its name. */
+  private[backend] def lane(e: fixed.ast.Tree, l: Trees.Lane, sc: Scope)(k: K): Expr =
+    val code = Forks.laneName(l.of.start, ids.next())
+    val body = owner.withValue(code)(tail(e, sc))
+    val shared = captures(body, Nil)
+    fns(code) = Fn(code, shared, ctype(typeOf(e, sc), e.span), body)
+    spans(code) = e.span
+    bind(Rhs.Call(code, shared, runtime = false), e, sc)(k)
+
   /** A nested `fn` is a closure bound to its name, also in its own body. A generic one takes the hidden parameters of
     * its own type parameters before its declared ones, which each call passes ([[nestedCall]]); it is only called.
     * A `fip fn` one is checked as its code; a generic one is not, having no instance of its own (`W114`).

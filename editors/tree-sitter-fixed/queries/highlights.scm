@@ -23,6 +23,7 @@
 ; Keywords
 ["if" "else" "match"] @keyword.conditional
 ["handle" "resume" "return" "unreachable" "impossible"] @keyword.exception
+"par" @keyword.coroutine
 ["do" "let" "forall" "suchThat" "implies" "assume" "strict"] @keyword
 ["is" "of" "with" "as" "extends"] @keyword.operator
 "fn" @keyword.function

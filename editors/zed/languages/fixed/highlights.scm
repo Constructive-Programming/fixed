@@ -19,6 +19,7 @@
 ; Keywords
 ["if" "else" "match"] @keyword
 ["handle" "resume" "return" "unreachable" "impossible"] @keyword
+"par" @keyword
 ["do" "let" "forall" "suchThat" "implies" "assume" "strict"] @keyword
 ["is" "of" "with" "as" "extends"] @keyword
 "fn" @keyword

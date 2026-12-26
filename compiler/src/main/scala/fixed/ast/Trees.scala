@@ -36,7 +36,7 @@ object Trees:
   def subtrees(t: Tree): List[Tree] = t :: children(t).flatMap(subtrees)
 
   /** `t` without the ascriptions around it: `e is T` generates no code, so a reader of an expression's shape reads `e`
-    * (`spec/type_system.md` Rule 5.11).
+    * (`spec/type_system.md` Rule 5.11). A lane of a `par` ([[Lane]]) is read so too.
     */
   def bare(t: Tree): Tree =
     t match
@@ -378,6 +378,11 @@ object Trees:
 
   /** `e is T` (Rule 5.11): `e` checked against the type `T`; no code of its own. */
   final case class Ascribed(expr: Tree, tpe: Tree, span: Span) extends Tree
+
+  /** In the place of an ascription's type: the expression is a lane of the `par` at `of` (`spec/quantities.md` Rule
+    * Q5.13.e.1). Like a type there it says something of the expression and is no part of its shape ([[bare]]).
+    */
+  final case class Lane(of: Span, span: Span) extends Tree
 
   final case class Pipe(lhs: Tree, rhs: Tree, span: Span) extends Tree
 

@@ -1,0 +1,35 @@
+// Aborts in the lanes of a `par` (`spec/quantities.md` Rule Q5.13.b): the first in argument order is the one the handler
+// sees, beside lanes that cannot fail, whose results are freed, and with a `par` inside a lane.
+use std.io.Console
+
+fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+fn total(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingAdd(x))
+
+// Fails at `at`, else a list.
+fn upTo(n: u64, at: u64) -> List of u64 with Fail of String =
+    let s = total(times(n))
+    if n == at: Fail.fail("at ".concat(n.show())) else: times(s % 7)
+
+fn four(a: u64, at: u64) -> u64 with Fail of String =
+    let (p, q) = par (total(par [total(times(a)), total(times(a.wrappingAdd(1)))]), upTo(a, at))
+    p.wrappingAdd(total(q))
+
+fn five(a: List of u64, b: String, c: List of u64, d: String, e: u64) -> u64 =
+    total(a).wrappingAdd(total(c)).wrappingAdd(e).wrappingAdd(if b == d: 1 else: 2)
+
+// Lanes that cannot fail before and after those that can.
+fn mixed(n: u64, at: u64) -> u64 with Fail of String =
+    par five(times(n), n.show().concat("a"), upTo(n, at), n.show().concat("b"), total(upTo(n.wrappingAdd(1), at)))
+
+fn tried(n: u64, at: u64) -> String =
+    handle mixed(n, at).wrappingAdd(four(n, at)):
+        Fail.fail(e) => e
+        return(v) => v.show()
+
+fn main() -> () with Console =
+    Console.printLine(tried(500, 0))
+    Console.printLine(tried(500, 500))
+    Console.printLine(tried(500, 501))
+    Console.printLine(tried(3, 501))
+    let all = times(300).map((i) -> tried(i, 7 * (i % 50))).fold(0, (s: u64, x) -> s.wrappingMul(31).wrappingAdd(if x == "at 14": 1 else: 2))
+    Console.printLine(all.show())

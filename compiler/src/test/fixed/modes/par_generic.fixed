@@ -1,0 +1,33 @@
+// The lanes of a `par` in generic code (`spec/quantities.md` Rule Q5.13.e.1): the results have types that only a witness
+// gives, and so has each destination.
+use std.io.Console
+
+data Tree of A:
+    Leaf
+    Node(left: Tree of A, v: A, right: Tree of A)
+
+data Two of (A, B):
+    Two(a: A, b: B)
+
+fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn full(d: u64) -> Tree of u64 = Tree.unfold(d, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k, k - 1))
+
+// Lanes of two types, known only where it is called.
+fn two(xs: List of A, f: A -> u64, n: u64) -> Two of (List of A, u64) =
+    par Two.Two(xs.map((x) -> x), xs.fold(n, (s, x) -> s.wrappingAdd(f(x))))
+
+// A program's own recursion, which its lanes lead back to.
+fn mapped(t: Tree of A, f: A -> B) -> Tree of B =
+    match t:
+        Tree.Leaf => Tree.Leaf
+        Tree.Node(l, v, r) => par Tree.Node(mapped(l, f), f(v), mapped(r, f))
+
+fn sum(t: Tree of u64) -> u64 = t.fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))
+
+fn main() -> () with Console =
+    match two(times(100), (x) -> x.wrappingMul(3), 1):
+        Two.Two(a, b) => Console.printLine(a.fold(b, (s, x) -> s.wrappingAdd(x)).show())
+    Console.printLine(sum(mapped(full(12), (v) -> v.wrappingMul(v))).show())
+    let names = mapped(full(3), (v) -> v.show())
+    Console.printLine(names.fold(() -> "-", (l, v, r) -> l.concat(v).concat(r)))

@@ -118,9 +118,12 @@ final class Demands(
     )
     if signatures.toMap != before then fixpoint()
 
-  /** The path facts at the start of `f`'s body. */
+  /** The path facts at the start of `f`'s body. What a lane of a `par` is given stays with its caller, so nothing of it is
+    * the lane's own (`spec/quantities.md` Rule Q5.13.b, item 4).
+    */
   private[backend] def entry(f: Fn): Ctx =
-    Ctx(Map.empty, f.params.flatMap(p => typeKey(p.name).map(p.name -> _)).toMap, Nil, Map.empty, Set.empty, Set.empty)
+    val kept = if Forks.lane(f.name) then f.params.map(p => Path(p.name, Nil)) else Nil
+    Ctx(Map.empty, f.params.flatMap(p => typeKey(p.name).map(p.name -> _)).toMap, kept, Map.empty, Set.empty, Set.empty)
 
   private def sig(f: String, i: Int): Need =
     signatures.get(f).flatMap(_.lift(i)).getOrElse(if byName.contains(f) then Need.zero else Need.own)

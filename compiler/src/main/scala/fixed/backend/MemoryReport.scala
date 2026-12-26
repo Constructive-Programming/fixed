@@ -83,7 +83,7 @@ object MemoryReport:
       val escapes = a.memory.escapes.getOrElse(f.name, Nil)
       val params = f.params.zipWithIndex.map { (p, i) =>
         val n = demands.lift(i).map(n =>
-          if Kept.borrows(f.name)(i) then n.shared.copy(root = Demand.Read) else n
+          if Kept.borrows(f.name)(i) || Forks.lane(f.name) then n.shared.copy(root = Demand.Read) else n
         ).getOrElse(Need.zero)
         Value.Obj(
           List(
@@ -109,7 +109,11 @@ object MemoryReport:
       val forks = a.memory.forks.getOrElse(f.name, Nil).collect {
         case k if !k.tree => fork(k.loop, k.span, Some(k.reason), "")
       } ++
-        List(forked -> "its calls of itself", lanes -> "fills an array; its steps").flatMap((sites, what) =>
+        List(
+          forked -> "its calls of itself",
+          Forks.lanes(prepared) -> "the lanes of the `par`",
+          lanes -> "fills an array; its steps"
+        ).flatMap((sites, what) =>
           sites.getOrElse(f.name, Nil).map(s =>
             val unless =
               s.open.fold("")(why => s"; in order where a type given at run time is a reference, since it then $why")

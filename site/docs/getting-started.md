@@ -102,6 +102,20 @@ that comes first in that order is the one you see. `FIXED_RT_LANES=4` runs the
 executable on 4 threads, and `--no-parallel` on `ship` builds one that uses a
 single thread.
 
+To ask for threads yourself, write `par` before a call. It computes the arguments in
+parallel and then makes the call:
+
+```fixed
+let (total, deepest) = par (sum(tree), depth(tree))
+let report = par Report.Report(count(xs), sum(ys), build(n))
+```
+
+It takes two to eight arguments, not counting names, literals and lambdas. The result is that
+of the call without `par`. Where the arguments cannot be computed in parallel, the program does
+not compile, and the error says why: an argument may read what exists already, but not print, and not keep
+such a value in its result. For now it cannot compare or join a string that it did not make, either.
+Calls shorter than about 100 µs mostly run on one thread.
+
 ## Look at the memory story
 
 ```sh

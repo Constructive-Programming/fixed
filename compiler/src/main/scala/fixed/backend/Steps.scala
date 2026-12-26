@@ -247,7 +247,7 @@ object Steps:
         base.get(g).exists(f => k >= 0 && k < f.params.size && handlerEvidence(f.params(k)))
       def hasEvidence(g: String): Boolean = base.get(g).exists(_.params.exists(handlerEvidence))
       val direct = closureOnlyAll.filter((g, k) =>
-        mandatory(g) || g.startsWith("handle.") || evidenceParam(g, k) || hasEvidence(g)
+        mandatory(g) || g.startsWith("handle.") || Forks.lane(g) || evidenceParam(g, k) || hasEvidence(g)
       )
       Core.fix(direct)((s: Set[(String, Int)]) =>
         s ++ closureOnlyAll.filter { (h, k) =>

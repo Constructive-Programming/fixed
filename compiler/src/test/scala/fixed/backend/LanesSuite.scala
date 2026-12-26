@@ -1,9 +1,11 @@
 package fixed.backend
 
+import fixed.util.DiagCode
+
 /** Which loops may run in parallel lanes, and that a program cannot tell that they do (`spec/quantities.md` Rule Q5.13,
   * `docs/plans/parallel-lanes.md`). The checked build runs each such loop in lanes, whatever it costs, one position at a
   * time; the plain one those worth it. `modes/lanes_aborts` is about aborts a handler sees, and `modes/forks` about the
-  * calls a function makes of itself.
+  * calls a function makes of itself, `modes/par` about the lanes a program asks for.
   */
 class LanesSuite extends munit.FunSuite, EmitHarness:
 
@@ -91,7 +93,7 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     val sides =
       ir("lanes_generic", src, Mode.NoSpecialise).split("\ndefine ").filter(_.contains("@\"fx::sides:T of A.fold"))
         .filter(_.contains("call i64 @fx_fork("))
-    assert(sides.nonEmpty && sides.forall(s => s.contains("label %alone") && s.contains("i32 %flags")), sides.toList)
+    assert(sides.nonEmpty && sides.forall(s => s.contains("label %alone") && s.contains("i32 %f")), sides.toList)
 
   test("Rule MM17.1: a tree built in its reader's frame is built in lanes, each side told its area"):
     val src = tree + "fn sum(t: T) -> u64 = t.fold(() -> 0, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))\n\n" +
@@ -106,12 +108,66 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     assertEquals((framed ++ others).map(_.refused).distinct, List(None))
     assertEquals(framed.map(_.loop).distinct.size, 1)
     val text = ir("lanes_frame", src, Mode.Default)
-    assertEquals(text.linesIterator.count(l => l.contains("call i64 @fx_fork(") && l.endsWith("ptr %dest)")), 1)
+    assertEquals(text.linesIterator.count(l => l.contains("call i64 @fx_fork(") && l.endsWith("ptr %dests)")), 1)
 
   /** `slow(i)`, slow enough that the plain build shares out the steps that call it too. */
   private val slow = types + "fn upto(n: u64) -> List of u64 =\n" +
     "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
     "fn slow(i: u64) -> u64 = upto(20000).fold(i, (s, x) -> s.wrappingMul(31).wrappingAdd(x))\n\n"
+
+  private val asking = header + "fn upto(n: u64) -> List of u64 =\n" +
+    "    List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))\n\n" +
+    "fn total(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingAdd(x))\n\n" +
+    "fn name(n: u64) -> String = \"n\".concat(n.show())\n\n" +
+    "fn tail(xs: List of u64) -> List of u64 =\n    match xs:\n        List.Nil => List.Nil\n" +
+    "        List.Cons(_, t) => t\n\n"
+
+  /** The code, message and source text of each diagnostic of a program that prints `body`, a lane-asking expression. */
+  private def asked(body: String, before: String = ""): List[(DiagCode, String, String)] =
+    val src = asking + before + "fn main() -> () with Console =\n    let xs = upto(9)\n    let s = name(3)\n" +
+      s"    Console.printLine($body)\n"
+    lowered("par_refused", src).fold(
+      _.map(d =>
+        (d.code, d.message.stripPrefix("a lane of `par` cannot run in parallel: "), src.slice(d.span.start, d.span.end))
+      ),
+      _ => Nil
+    )
+
+  test("Rule Q5.13.e.1: a lane that keeps or gives away what is made outside it is E113, once, with the reason"):
+    assertEquals(asked("(par total(xs).wrappingAdd(total(upto(3)))).show()"), Nil)
+    assertEquals(asked("(par total(tail(xs)).wrappingAdd(total(xs))).show()").map(_._3), List("total(tail(xs))"))
+    List(
+      "total(par pick(tail(xs), total(xs))).show()" -> "tail(xs)",
+      "par s.concat(\"a\").concat(name(1))" -> "s.concat(\"a\")",
+      "(par (total(xs) == total(List.Cons(1, xs)))).show()" -> "total(List.Cons(1, xs))"
+    ).foreach { (body, lane) =>
+      val found = asked(body, "fn pick(a: List of u64, b: u64) -> List of u64 = a\n\n")
+      assertEquals(found.map(d => (d._1, d._3)), List((DiagCode.E113, lane)), found)
+      assert(found.head._2.contains("changes the count of"), found)
+    }
+
+  test("Rule Q5.13.e.1: a generic function's lanes are judged as it is called, and not at all if it is not"):
+    val two = "fn two(a: A, f: A -> u64) -> u64 = par f(a).wrappingAdd(f(a))\n\n"
+    assertEquals(asked("two(xs, (x) -> total(x)).show()", two), Nil)
+    assertEquals(asked("two(s, (x) -> if x == \"a\": 1 else: 2).show()", two).map(_._1).distinct, List(DiagCode.E113))
+    assertEquals(asked("s", "fn two(a: String) -> (String, String) = par (a.concat(\"b\"), a.concat(\"c\"))\n\n"), Nil)
+
+  test("Rule Q5.13.e.1: only a `par` whose lanes do not lead back to it wakes other threads at once"):
+    val src = asking + "fn walk(n: u64, d: List of u64) -> u64 =\n    match d:\n        List.Nil => n\n" +
+      "        List.Cons(x, t) => par walk(n, t).wrappingAdd(walk(x, t))\n\nfn main() -> () with Console =\n" +
+      "    Console.printLine(upto(9).fold(1, (s, i) -> par total(upto(i)).wrappingAdd(total(upto(s % 9)))).show())\n" +
+      "    Console.printLine(walk(1, upto(5)).show())\n"
+    val flags = ir("par_flat", src, Mode.Default).linesIterator.filter(_.contains("call i64 @fx_fork(")).toList
+      .map(_.replaceFirst(".* i64 2, i32 ([0-9]+),.*", "$1").toInt)
+    assertEquals(flags.sorted, List(0, 512))
+    assert(!ir("par_flat", src, Mode.Default.copy(parallel = false)).contains("call i64 @fx_fork("))
+
+  test("Rule Q5.13.d: `--explain-memory` lists the lanes of a `par`"):
+    val src = asking +
+      "fn main() -> () with Console = Console.printLine((par total(upto(3)).wrappingAdd(total(upto(4)))).show())\n"
+    val unit = Native.compiled("<unit>", src)
+    val report = MemoryReport.json(unit, Backend.analyse(unit).fold(ds => fail(s"lowering failed: $ds"), identity))
+    assertEquals("the lanes of the `par` only read".r.findAllIn(report).size, 2, report)
 
   test("a panic in a lane is the program's: the lowest position's message, status 101"):
     val src = slow + "fn row(n: u64) -> Row with Overflow + DivideByZero =\n" +
@@ -133,6 +189,16 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     runs("forks_panic", src, "", modes.flatMap(m => List(m -> false, m -> true))).foreach { (code, out, err) =>
       assertEquals((code, out), (101, ""), err)
       assert(err.contains("overflow at forks_panic.fixed"), err)
+    }
+
+  test("a panic in a lane of a `par` is the program's: that of the first lane in order, status 101"):
+    val src = slow + "fn low(n: u64) -> u64 with Overflow = slow(n) - slow(n) - n\n\n" +
+      "fn none(n: u64) -> u64 with DivideByZero = n / (n - n)\n\n" +
+      "fn main() -> () with Console + Overflow + DivideByZero =\n" +
+      "    let (a, b) = par (low(5), none(5))\n    Console.printLine(a.wrappingAdd(b).show())\n"
+    runs("par_panic", src, "", modes.flatMap(m => List(m -> false, m -> true))).foreach { (code, out, err) =>
+      assertEquals((code, out), (101, ""), err)
+      assert(err.contains("overflow at par_panic.fixed"), err)
     }
 
   test("--no-parallel builds the same program without lanes"):

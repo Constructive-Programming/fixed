@@ -47,6 +47,20 @@ class EffectsSuite extends munit.FunSuite, TyperTestSupport:
       List((DiagCode.E080, other.indexOf("() -> Other"), "effect Other is not declared by the expected function type"))
     )
 
+  test("Rule Q5.13.a.1: only effects whose operations abort enter a lane of a `par`"):
+    val decls = ask + "effect Stop:\n    fn stop(n: u64) -> !\n\nfn two(a: u64, b: u64) -> u64 = a\n\n" +
+      "fn asks() -> u64 with Ask = Ask.ask(\"q\")\n\nfn stops() -> u64 with Stop = Stop.stop(1)\n\n" +
+      "fn spins() -> u64 with Diverge = spins()\n\n"
+    val g = (row: String, lane: String) => codes(decls + s"fn g() -> u64$row = par two($lane, two(1, 2))\n")
+    assertEquals(g(" with Stop", "stops()"), Nil)
+    assertEquals(g(" with Ask", "asks()"), List(DiagCode.E113))
+    assertEquals(g(" with Diverge", "spins()"), List(DiagCode.E113))
+    assertEquals(g("", "asks()").toSet, Set(DiagCode.E080, DiagCode.E113))
+    val inside = "fn told() -> u64 =\n    handle asks():\n        Ask.ask(p) => resume(1)\n\n"
+    assertEquals(codes(decls + inside + "fn g() -> u64 = par two(told(), two(1, 2))\n"), Nil)
+    val outside = decls + "fn g() -> u64 =\n    handle par two(asks(), two(1, 2)):\n        Ask.ask(p) => resume(1)\n"
+    assertEquals(codes(outside), List(DiagCode.E113), "the handler is outside the lane")
+
   test("handle removes the effects its clauses name, and passes the rest"):
     val decls = ask + "effect Other:\n    fn other -> u64\n"
     val handled =

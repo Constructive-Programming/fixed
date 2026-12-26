@@ -123,9 +123,10 @@ object Backend:
         )
       of(mode, Nil).flatMap { a =>
         val roots = declared.collect { case FipCheck.Declared(f, _, false, None) if !a.fips.contains(f) => f }
-        val other = mode.copy(frames = true, internal = true, selections = Map.empty) != Mode.Default
+        val other = mode.copy(frames = true, internal = true, parallel = true, selections = Map.empty) != Mode.Default
+        val asks = a.fips.nonEmpty || a.fns.exists(f => Forks.lane(f.name))
         val judged =
-          if roots.nonEmpty || (a.fips.nonEmpty && other) then
+          if roots.nonEmpty || (asks && other) then
             judge(of(Mode.Default.copy(selections = mode.selections), _), roots).map(Some(_))
           else Right(None)
         judged.flatMap { j =>
@@ -188,10 +189,11 @@ object Backend:
             * whatever the build says: the contract is the source's. A `fip fn` owns its parameters in both ([[Consume]]).
             */
           lazy val read = if judged.isEmpty && frames then built else Lending(j, frames = true, rc, exports.keySet)
-          (if j.fips.isEmpty then Nil
+          val refused = if j.fns.exists(f => Forks.lane(f.name)) then Forks.refusals(read) else Nil
+          (if j.fips.isEmpty then refused
            else
              FipHeap(read.a, read.placed) ++ FipCheck.counts(read.a, read.counted) ++
-               FipCalls(read)
+               FipCalls(read) ++ refused
           ) match
             case Nil =>
               Right(internal =>

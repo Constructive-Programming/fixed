@@ -4582,6 +4582,10 @@
     "named": false
   },
   {
+    "type": "par",
+    "named": false
+  },
+  {
     "type": "prop",
     "named": false
   },

@@ -67,6 +67,7 @@ final case class TyperState(
     row: List[(EffectBound, Span)],
     rowChecks: List[RowCheck],
     boundChecks: List[BoundCheck],
+    lanes: List[List[(EffectBound, Span)]] = Nil,
     rigidBounds: IntMap[List[Type]] = IntMap.empty,
     inPrelude: Boolean = false,
     constants: IntMap[BigInt] = IntMap.empty,
@@ -195,7 +196,7 @@ final case class TyperState(
     val wellFormed = symbols.written.reverse.foldLeft(Ranges.settle(this)) { case (si, (t, span)) =>
       Declarations.block(Satisfaction.checkWritten(si, t, span), t)
     }
-    val rows = wellFormed.rowChecks.reverse.foldLeft(wellFormed)(Effects.discharge)
+    val rows = wellFormed.rowChecks.reverse.foldLeft(Effects.lanes(wellFormed))(Effects.discharge)
     val adopted = obligations.reverse.foldLeft(rows) { case (si, (value, bound, _)) =>
       Satisfaction.adopt(si, value, bound)
     }

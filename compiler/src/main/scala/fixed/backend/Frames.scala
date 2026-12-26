@@ -75,8 +75,16 @@ final case class Frames(
     */
   def scope(f: Fn): Option[Frames.Scope] =
     Option.when(scoped(f.name)) {
-      val own = Frames.owned(areas(f.name))
-      Frames.Scope(Frames.Facts(f).group(own), Frames.pile(f, own, large(f.name), limited = false).resets)
+      val results = Frames.owned(areas(f.name))
+
+      /** The results of a fork's sides are all built where it is made ([[Forks]]), not where each is read. */
+      val forks = Core.lets(f.body).collect {
+        case (x, Rhs.Call(side, (fork: Atom.Var) :: _, true)) if Forks.reads(side) && results(x.name) =>
+          x.name -> fork.name
+      }.toMap
+      val own = results ++ forks.values
+      val built = large.getOrElse(f.name, Set.empty).map(x => forks.getOrElse(x, x))
+      Frames.Scope(Frames.Facts(f).group(own), Frames.pile(f, own, built, limited = false).resets)
     }
 
   private lazy val large: Map[String, Set[String]] = Frames.large(fns, areas)
@@ -642,7 +650,9 @@ object Frames:
         ))
       }
     )
-    Core.fix(own.map((f, xs) => f -> xs.filter(x => facts(f).callee(x).forall(g => flat(g) && frame(f)(x))))) {
+    Core.fix(own.map((f, xs) =>
+      f -> xs.filter(x => facts(f).callee(x).forall(g => flat(g) && !Forks.lane(g) && frame(f)(x)))
+    )) {
       _.map { (f, rs) =>
         val (fs, held) = (facts(f), facts(f).group(rs))
         f -> rs.filter { r =>

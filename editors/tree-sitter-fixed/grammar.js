@@ -270,6 +270,8 @@ const expressions = {
     prec.right(
       PREC.application,
       seq(
+        // Its arguments in parallel lanes (v0.4.26).
+        optional('par'),
         $._atom,
         repeat(choice($.call_suffix, $.field_access)),
         optional($.using_clause)

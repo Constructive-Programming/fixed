@@ -12,8 +12,8 @@
    `par` before a call asks for its arguments in parallel lanes
    (owner's decision of 2026-12-26; spec/quantities.md Rule Q5.13.e).
    It is a reserved word, since `par (a, b)` would otherwise call a
-   function `par`. The compiler reserves it and answers `P099`: what it
-   asks for is not built.
+   function `par`. `P020`: there is no call after it, or fewer than two
+   arguments to compute, or more than eight.
 
    Refinements in v0.4.25
    ----------------------

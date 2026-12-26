@@ -53,6 +53,7 @@ object Typer:
         val s1 = u.message.fold(s)(lit => Interpolation.check(s, lit))
         (s1, Type.NeverType)
       case Trees.Pipe(lhs, rhs, span)                     => typedPipe(s, lhs, rhs, span)
+      case Trees.Ascribed(e, _: Trees.Lane, _)            => Effects.lane(s)(typedExpr(_, e, pt))
       case t: Trees.Ascribed                              => Ascriptions.typed(s, t)
       case t: Trees.LambdaExpr                            => typedLambda(s, t, pt)
       case t: Trees.MethodCall                            => typedMethodCall(s, t, pt = pt)

@@ -1,0 +1,48 @@
+// A `par` in a loop that calls itself, in a function that also forks at its own recursion, and one whose lanes lead back
+// to it through another function (`spec/quantities.md` Rule Q5.13.e.1): each has forks of another kind. The two results of
+// a lane's pair are in areas of its caller where only that reads them (Rule MM17.1).
+use std.io.Console
+
+data Tree:
+    Leaf
+    Node(left: Tree, v: u64, right: Tree)
+
+fn times(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn total(xs: List of u64) -> u64 = xs.fold(0, (s, x) -> s.wrappingAdd(x))
+
+fn full(d: u64) -> Tree = Tree.unfold(d, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k, k - 1))
+
+fn mix(a: u64, b: u64) -> u64 = a.wrappingMul(31).wrappingAdd(b)
+
+fn read(xs: List of u64, t: Tree, n: u64) -> u64 =
+    total(xs).wrappingAdd(t.fold(() -> n, (l, v, r) -> l.wrappingMul(v).wrappingAdd(r)))
+
+// Its lanes build in this function's frame, once a step.
+fn steps(n: u64) -> u64 = times(n).fold(1, (s, i) -> par read(times(i.wrappingAdd(s % 5)), full(i % 6), total(times(9))))
+
+// Two kinds of forks in one function.
+fn both(t: Tree) -> u64 =
+    match t:
+        Tree.Leaf => 1
+        Tree.Node(l, v, r) =>
+            let a = both(l)
+            let b = both(r)
+            par mix(mix(a, total(times(v))), mix(b, total(times(v.wrappingAdd(1)))))
+
+// Lanes that lead back through another function.
+fn even(t: Tree) -> u64 =
+    match t:
+        Tree.Leaf => 2
+        Tree.Node(l, v, r) => mix(par mix(odd(l), odd(r)), v)
+
+fn odd(t: Tree) -> u64 =
+    match t:
+        Tree.Leaf => 3
+        Tree.Node(l, v, r) => mix(even(l), v.wrappingAdd(even(r)))
+
+fn main() -> () with Console =
+    Console.printLine(steps(40).show())
+    Console.printLine(both(full(9)).show())
+    Console.printLine(even(full(9)).show())
+    Console.printLine(times(50).fold(7, (s, i) -> par mix(mix(s, total(times(i))), total(times(s % 40)))).show())

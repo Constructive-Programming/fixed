@@ -324,3 +324,46 @@ fn drop(consume h: H, consume: u64) -> u64 = singular
     (block_tail
       (postfix_expression
         (identifier)))))
+
+====================
+par before a call
+====================
+
+fn f(a: u64) -> u64 = par g(h(a), h(1)) + par (h(a), 2)
+
+---
+
+(source_file
+  (fn_decl
+    (identifier)
+    (fn_params
+      (fn_param
+        (identifier)
+        (primitive_type
+          (identifier))))
+    (primitive_type
+      (identifier))
+    (block_tail
+      (binary_expression
+        (postfix_expression
+          (identifier)
+          (call_suffix
+            (postfix_expression
+              (identifier)
+              (call_suffix
+                (postfix_expression
+                  (identifier))))
+            (postfix_expression
+              (identifier)
+              (call_suffix
+                (postfix_expression
+                  (number))))))
+        (postfix_expression
+          (tuple_expression
+            (postfix_expression
+              (identifier)
+              (call_suffix
+                (postfix_expression
+                  (identifier))))
+            (postfix_expression
+              (number))))))))

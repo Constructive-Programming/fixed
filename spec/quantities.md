@@ -1,8 +1,10 @@
 # Fixed Quantities (QTT)
 
-**Status:** Draft v0.6.20
+**Status:** Draft v0.6.21
 **Specifies:** quantity and demand inference for Fixed v0.4.4 source.
-**Last revised:** 2026-12-25
+**Last revised:** 2026-12-26
+
+**Changes from v0.6.20.** Rule Q5.13.e.1: `par` is built. The rule names its errors, `P020` and `E113`, and says when its lanes run on other threads and what this version refuses.
 
 **Changes from v0.6.19.** Rule Q5.13.e (owner's decision of 2026-12-26): `par` before a call computes its arguments in lanes. It replaces the function `both`, which had two sides only. Not built.
 
@@ -342,7 +344,7 @@ If a satisfying type provides an explicit `satisfies`-block override (an `Instan
 
 ### 5.13 Parallel composition (Rule Q5.13)
 
-The compiler finds the places for parallelism; a program that wants a promise asks for it, with `par` before a call or with the members of `Parallel` (Rule Q5.13.e). The compiler may evaluate independent sub-computations of a `fold`, an `unfold` or a `tabulate` in parallel **lanes**. Built so far, on the CPU: sites 1, 2 and 4, and a program's own recursions of the same shape (`docs/plans/parallel-lanes.md`); the WebAssembly and GPU targets run every site sequentially. Write `e1 ∥ … ∥ en` for such a composition in the lowered IR. The memory side (lane stacks, borrowed inputs, disjoint destinations, non-atomic counts) is `spec/memory_management.md` §17.
+The compiler finds the places for parallelism; a program that wants a promise asks for it, with `par` before a call or with the members of `Parallel` (Rule Q5.13.e). The compiler may evaluate independent sub-computations of a `fold`, an `unfold` or a `tabulate` in parallel **lanes**. Built so far, on the CPU: sites 1, 2 and 4, a program's own recursions of the same shape, and `par` (`docs/plans/parallel-lanes.md`); the WebAssembly and GPU targets run every site sequentially. Write `e1 ∥ … ∥ en` for such a composition in the lowered IR. The memory side (lane stacks, borrowed inputs, disjoint destinations, non-atomic counts) is `spec/memory_management.md` §17.
 
 **Rule Q5.13.a (fork sites).** A parallel composition may be introduced only at one of these sites:
 
@@ -398,19 +400,24 @@ The test build offers the first calls of each site to other threads at once, and
 
 **Rule Q5.13.e (asking for lanes).** `par` and the members of `Parallel` (`spec/stdlib.md` §4.18) are fork sites the program names. Like `fip`, they are a contract over what the compiler does by itself: where a `par` or a call of `parMap` or `parFold` cannot fork under the rules above, it is an error that gives the reason, where a `map` or a `tabulate` would silently stay sequential. The runtime may still run small work on one thread, and `--no-parallel` applies. The result is that of the sequential call.
 
-**Rule Q5.13.e.1 (`par`).** *Not built; the word is reserved (`P099`).* `par f(e1, …, en)` computes the arguments in lanes and then calls `f`. Type, row, quantities and result are those of `f(e1, …, en)`.
+**Rule Q5.13.e.1 (`par`).** `par f(e1, …, en)` computes the arguments in lanes and then calls `f`. Type, row, quantities and result are those of `f(e1, …, en)`.
 
 ```text
 let row = par Row.Row(parse(header), decode(body), checksum(body))
 let (l, r) = par (left(x), right(y))
-let s = par ((a, b, c) -> a.concat(b).concat(c))(f(x), g(y), h(z))
+let s = par ((a: String, b: String, c: String) -> a.concat(b).concat(c))(f(x), g(y), h(z))
 ```
 
-1. **What it applies to**: the last call of the application after it, whose receiver counts as an argument (`par a(x).join(b(y))` has two); a constructor or a lambda that is called; a tuple, a list or a struct literal, with its elements; or, in parentheses, an operator, with its operands. Not `&&` or `||`, whose right side may not run.
-2. **Lanes.** Each argument is a lane, but for a name, a literal and a lambda, which cost nothing to compute: the parent takes those. Inside a lane evaluation is sequential, unless it has a `par` of its own or a fork site.
-3. **Two to eight lanes.** Fewer or more is an error. A row of values of one type is for `parMap`.
-4. **Each lane has a lane row** (Rule Q5.13.a.1) and borrows what it shares (Rule Q5.13.b).
+1. **What it applies to**: the last call of the application after it, whose receiver counts as an argument (`par a(x).join(b(y))` has two); a constructor or a lambda that is called; a tuple, a list or a struct literal, with its elements; or, in parentheses, an operator, with its operands. Not `&&` or `||`, whose right side may not run. Anything else is an error (`P020`). `par` binds tighter than an operator: `par f(x) + g(y)` is `(par f(x)) + g(y)`.
+2. **Lanes.** Each argument is a lane, but for a name (that of a constructor without fields included), a literal and a lambda, which cost nothing to compute: the parent takes those. Inside a lane evaluation is sequential, unless it has a `par` of its own or a fork site.
+3. **Two to eight lanes.** Fewer or more is an error (`P020`). A row of values of one type is for `parMap`.
+4. **Each lane has a lane row** (Rule Q5.13.a.1) and borrows what it shares (Rule Q5.13.b). A lane that performs another effect, or that keeps or gives away a counted value made outside it, is an error (`E113`), which gives the effect or the value. A lane of a generic function is judged for the types it is called with; a function that `main` does not reach is not judged for the second part.
 5. **Aborts.** The first argument in order that aborts gives the outcome (Rule Q5.13.c), and `f` is not called.
+
+*What is built.* Each lane is a function of its own, and the lanes are the sides of a fork at the place of the `par`, as in Rule Q5.13.d. If a lane may call the function with the `par` again, that function has a second version, as one that calls itself has. If none does, other threads wake at once and not after 10 µs: no later moment to look comes before the first lane ends. The 100 µs below which a site mostly runs on one thread hold here too, and so does the comparison of short calls. On WebAssembly and the GPU the lanes run one after another. `--explain-memory` lists each lane, with the reason if it is refused. Limits of this version:
+
+- the runtime's operations on strings and bytes (`concat`, `==`, `<`) consume their operands, so a lane may use them on strings it made, but not on one made outside it;
+- a lane may not put a counted value made outside it into its result: `par (List.Cons(1, xs), List.Cons(2, xs))` is refused (`spec/memory_management.md` Rule MM17.3 is the candidate that would allow it).
 
 Proved for the model: `par_same` in `formal/Fixed/Parallel.lean`, for arguments of any types, and `quiet_unique` in `formal/Fixed/Concurrent.lean`. The arguments may be for different places, one for the result of the caller and one for its own frame: `join_on` and `join_reset` in `formal/Fixed/Memory/Runtime/Splice.lean`.
 

@@ -42,7 +42,7 @@ library, that proves properties of small models of Fixed.
   every release is attempted once and no failure is lost.
 
 - **Parallel lanes.** The compiler computes the elements of a large array, and
-  the subtrees of a tree, in parallel. The model came before the code. A lane
+  the subtrees of a tree, in parallel, and the arguments of a call after `par`. The model came before the code. A lane
   only borrows what existed before it started, and changes reference counts
   only of cells it made. Then no lane touches what another one writes, whatever
   the timing, and the counts need no atomic operations. A lane that builds part of
