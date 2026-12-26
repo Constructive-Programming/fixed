@@ -6,8 +6,8 @@ import fixed.ast.Trees
 import fixed.core.{Type, render}
 import fixed.util.Span
 
-/** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `Array of A` for an integer or float
-  * `A`, an `fx_array` cell of the runtime whose elements are packed at their width. Reads borrow the cell
+/** The built-in packed array (`docs/plans/phase-5.1-numeric-arrays.md` §4.2): `Array of A` for an integer, float or
+  * `bool` `A`, an `fx_array` cell of the runtime whose elements are packed at their width. Reads borrow the cell
   * ([[RuntimeCalls.borrows]]); `set` consumes it and writes in place when its count is 1, with no test, since the typer
   * proved its index (Rule S4.16.c); an `at` not proved in range is the prelude's body, lowered at the call ([[Satisfied.bodyInPlace]]); `tabulate` is a generated loop. `u16Le` and `f32Le`
   * (Rule S4.16.d) read the storage at a byte offset. The cell is the string cell, so an `Array of u8` is `Bytes`.
@@ -24,7 +24,7 @@ private[backend] trait Arrays:
     case _                                                                      => None
 
   /** The runtime's name for the element type of array type `t` and what gives the element's width in bytes, or `B005`
-    * for an element the array does not hold (`bool`, `char`, a counted value). Where the element is a type parameter,
+    * for an element the array does not hold (`char`, a counted value). Where the element is a type parameter,
     * a baseline version reads and writes it in a slot, at the width its witness gives (`spec/compilation_model.md`
     * Rule CM3.6).
     */
@@ -33,6 +33,7 @@ private[backend] trait Arrays:
       val access = ctype(e, span) match
         case CType.Int(b, _) if Set(8, 16, 32, 64)(b) => Some(Access(b.toString, Right(b / 8)))
         case CType.Float(b)                           => Some(Access(s"f$b", Right(b / 8)))
+        case CType.Bool                               => Some(Access("bool", Right(1)))
         case CType.Slot(w) if isTypeParam(e)          => Some(Access(Arrays.slot, Left(Atom.Var(w, CType.Witness))))
         case _                                        => None
       access match
@@ -211,4 +212,4 @@ private[backend] object Arrays:
   val loop: String = ".tabulateLoop"
 
   /** Element suffixes of the runtime's access functions. */
-  val suffixes: List[String] = List("8", "16", "32", "64", "f32", "f64", slot)
+  val suffixes: List[String] = List("8", "16", "32", "64", "f32", "f64", "bool", slot)

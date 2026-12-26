@@ -288,6 +288,12 @@ class ArraySuite extends munit.FunSuite, EmitHarness:
       )
     }
 
+  test("Rule S4.16.c: an array of bool has one byte for each element"):
+    val src = header + "fn mask(n: u64) -> is RandomAccess of (bool, u64) + LittleEndian + Updating of (bool, u64) = " +
+      "Updating.tabulate(n, (i) -> i > 1)\n\nfn main() -> () with Console + OutOfBounds =\n" +
+      "    let m = mask(3)\n    Console.printLine(m.at(2).show())\n    Console.printLine(m.u16Le(1).show())\n"
+    val _ = check("array_bool_bytes", src, "true\n256\n")
+
   test("an array of an element it does not hold is B005"):
     val src = header + "fn names(n: u64) -> is RandomAccess of (String, u64) + Updating of (String, u64) = " +
       "Updating.tabulate(n, (i) -> i.show())\n\nfn main() -> () with Console =\n" +

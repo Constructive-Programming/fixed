@@ -1001,6 +1001,9 @@ extern "C" float fx_array_f32le(fx_array *a, i64 at, i64 width, i64 effect, fx_s
 extern "C" u8 fx_array_get_8(fx_array *a, i64 i) { return ((u8 *)a->bytes)[i]; }
 extern "C" void fx_array_put_8(fx_array *a, i64 i, u8 v) { ((u8 *)a->bytes)[i] = v; }
 
+extern "C" bool fx_array_get_bool(fx_array *a, i64 i) { return ((u8 *)a->bytes)[i] != 0; }
+extern "C" void fx_array_put_bool(fx_array *a, i64 i, bool v) { ((u8 *)a->bytes)[i] = v; }
+
 extern "C" u16 fx_array_get_16(fx_array *a, i64 i) { return ((u16 *)a->bytes)[i]; }
 extern "C" void fx_array_put_16(fx_array *a, i64 i, u16 v) { ((u16 *)a->bytes)[i] = v; }
 

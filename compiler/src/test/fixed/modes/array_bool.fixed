@@ -1,0 +1,38 @@
+// An array of `bool` (spec/stdlib.md Rule S4.16.c), one byte for each element: tabulate, size, at, get and set, code
+// generic over the element, a grid, and a loop that reads and writes the same mask.
+use std.io.Console
+
+type Mask = RandomAccess of (bool, u64) + Updating of (bool, u64)
+
+fn every(n: u64, k: u64) -> Mask with DivideByZero = Updating.tabulate(n, (i) -> i % k == 0)
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn count(m: Mask) -> u64 with Overflow + OutOfBounds = upto(m.size()).fold(0, (s, i) -> if m.at(i): s + 1 else: s)
+
+fn flipped(m: Mask) -> Mask with OutOfBounds = upto(m.size()).fold(m, (a, i) -> a.set(i, !a.at(i)))
+
+fn filled(n: u64, x: A) -> is RandomAccess of (A, u64) + Updating of (A, u64) = Updating.tabulate(n, (_i) -> x)
+
+fn last(n: u64, x: A) -> A with OutOfBounds = filled(n, x).at(n.wrappingSub(1))
+
+fn grid() -> is Grid of bool with Overflow = Grid.tabulate(3, 2, (x, y) -> x == y)
+
+fn say(b: bool) -> () with Console = Console.printLine(b.show())
+
+fn main() -> () with Console + Overflow + DivideByZero + OutOfBounds =
+    let m = every(10, 3)
+    Console.printLine(m.size().show())
+    say(m.at(3))
+    say(m.at(4))
+    Console.printLine(m.get(9).fold((v) -> v.show(), () -> "none"))
+    Console.printLine(m.get(10).fold((v) -> v.show(), () -> "none"))
+    Console.printLine(boundsOrNone(() -> m.at(10)).fold((v) -> v.show(), () -> "caught"))
+    Console.printLine(count(m).show())
+    Console.printLine(count(flipped(m)).show())
+    Console.printLine(count(m).show())
+    say(last(3, true))
+    say(last(3, false))
+    Console.printLine(last(3, 7).show())
+    say(grid().at(1, 1))
+    say(grid().at(2, 1))

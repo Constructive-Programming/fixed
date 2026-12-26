@@ -7,7 +7,7 @@
 use std.io.Console
 
 type Labels = RandomAccess of (u64, u64) + Updating of (u64, u64)
-type Mask = RandomAccess of (u8, u64) + Updating of (u8, u64)
+type Mask = RandomAccess of (bool, u64) + Updating of (bool, u64)
 
 // The size: the first line of standard input (0 if it is not a number).
 fn readSize() -> u64 with Console + Decode = u64.parse(Console.readLine()).fold((n) -> n, (_) -> 0)
@@ -35,17 +35,17 @@ fn joined(parent: Labels, a: u64 is within(parent), b: u64 is within(parent)) ->
 fn mask(n: u64) -> Mask with Arithmetic =
     Updating.tabulate(n * n, (i) ->
         let (x, y) = (i % n, i / n)
-        if (x * x / 64 + y * y / 32 + x * y / 48) % 16 < 9: 1 else: 0
+        (x * x / 64 + y * y / 32 + x * y / 48) % 16 < 9
     )
 
 // Each step passes on labels of one size, so it links its pixel without a test.
 fn labelled(m: Mask, n: u64) -> Labels with Overflow + OutOfBounds =
     let own = Updating.tabulate(n * n, (i) -> i)
     let linked = upto(n * n).fold(own, (parent, i) ->
-        if m.at(i) == 0: parent
+        if !m.at(i): parent
         else:
-            let left = if i % n > 0 && m.at(i - 1) > 0: joined(parent, i - 1, i) else: parent
-            if i >= n && m.at(i - n) > 0: joined(left, i - n, i) else: left
+            let left = if i % n > 0 && m.at(i - 1): joined(parent, i - 1, i) else: parent
+            if i >= n && m.at(i - n): joined(left, i - n, i) else: left
     )
     upto(n * n).fold(linked, (parent, i) -> parent.set(i, parent.at(parent.at(i))))
 
@@ -53,7 +53,7 @@ fn zeros(n: u64) -> Labels = Updating.tabulate(n, (_i) -> 0)
 
 fn areas(m: Mask, labels: Labels) -> Labels with Overflow + OutOfBounds =
     upto(m.size()).fold(zeros(m.size()), (a, i) ->
-        if m.at(i) > 0:
+        if m.at(i):
             let l = labels.at(i)
             let c = a.at(l)
             a.set(l, c + 1)

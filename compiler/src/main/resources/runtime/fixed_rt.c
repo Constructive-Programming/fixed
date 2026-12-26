@@ -1545,6 +1545,9 @@ double fx_array_get_f64(fx_array *a, int64_t i) {
 }
 void fx_array_put_f64(fx_array *a, int64_t i, double v) { memcpy((double *)(void *)a->bytes + i, &v, sizeof v); }
 
+bool fx_array_get_bool(fx_array *a, int64_t i) { return fx_array_get_8(a, i) != 0; }
+void fx_array_put_bool(fx_array *a, int64_t i, bool v) { fx_array_put_8(a, i, v); }
+
 /* An element whose type the code does not know, in its slot, at the width its witness gives (`fx_w_size`): zero-extended,
    as a slot of unknown type is (spec/compilation_model.md Rule CM3.3). */
 
