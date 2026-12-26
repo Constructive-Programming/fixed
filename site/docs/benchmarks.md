@@ -176,38 +176,43 @@ Ten programs over the packed array of numbers, each with a C version
 Each gives the result of its C version, and none copies an array:
 `filter_chain` writes its histogram in place. Over C in default mode, on
 a loaded machine (2026-12-26,
-[`docs/baselines/imaging-2026-12-26.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-26.md)):
+[`docs/baselines/imaging-2026-12-26-signed-c.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-26-signed-c.md)):
 
 | Program | Cycles, ×C | Instructions, ×C | Peak RSS, ×C |
 |---|---:|---:|---:|
-| `beer_lambert` | 1.01 | 0.99 | 0.99 |
-| `components` | 1.15 | 1.21 | 1.00 |
-| `filter_chain` | 0.92 | 0.98 | 1.03 |
-| `filter_grid` | 0.93 | 1.00 | 1.01 |
-| `lodopab_fbp` | 1.02 | 1.12 | 0.97 |
-| `median_filter` | 1.01 | 1.22 | 1.01 |
-| `phantom_cone` | 1.03 | 1.20 | 0.97 |
-| `phantom_fbp` | 0.99 | 1.04 | 0.93 |
-| `sirt` | 0.99 | 1.12 | 1.02 |
-| `walnut_fdk` | 1.05 | 1.12 | 0.96 |
+| `beer_lambert` | 1.00 | 0.99 | 1.00 |
+| `components` | 1.14 | 1.21 | 1.00 |
+| `filter_chain` | 0.94 | 1.03 | 0.99 |
+| `filter_grid` | 0.95 | 1.05 | 1.02 |
+| `lodopab_fbp` | 1.38 | 1.40 | 0.99 |
+| `median_filter` | 1.00 | 1.22 | 1.07 |
+| `phantom_cone` | 1.31 | 1.55 | 1.01 |
+| `phantom_fbp` | 1.53 | 1.45 | 0.94 |
+| `sirt` | 1.53 | 1.55 | 0.92 |
+| `walnut_fdk` | 1.31 | 1.28 | 0.96 |
+
+The five reconstructions convert between `u64` and `f64` at each step.
+The C versions do so by `int64_t`, one instruction on x86-64, where a
+`u64` takes about five: that is most of their distance.
 
 These numbers are for one thread, as the C versions have. On several
 threads the kernels fill their arrays in parallel, with the same result
-(the same baseline; other numbers of threads are in
+([`docs/baselines/imaging-2026-12-26.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/imaging-2026-12-26.md);
+other numbers of threads are in
 [`docs/baselines/lanes-2026-12-25.md`](https://github.com/Constructive-Programming/fixed/blob/main/docs/baselines/lanes-2026-12-25.md)):
 
-| Program | C (ms) | 1 thread (ms) | 16 threads (ms) |
-|---|---:|---:|---:|
-| `beer_lambert` | 17.8 | 17.7 | 7.2 |
-| `components` | 22.2 | 25.0 | 19.7 |
-| `filter_chain` | 13.2 | 11.3 | 4.3 |
-| `filter_grid` | 12.7 | 11.5 | 4.4 |
-| `lodopab_fbp` | 444.4 | 451.4 | 42.2 |
-| `median_filter` | 65.4 | 66.3 | 7.2 |
-| `phantom_cone` | 192.3 | 198.7 | 18.6 |
-| `phantom_fbp` | 169.1 | 165.4 | 13.9 |
-| `sirt` | 235.6 | 232.3 | 22.7 |
-| `walnut_fdk` | 1154.7 | 1227.8 | 116.2 |
+| Program | 1 thread (ms) | 16 threads (ms) |
+|---|---:|---:|
+| `beer_lambert` | 17.7 | 7.2 |
+| `components` | 25.0 | 19.7 |
+| `filter_chain` | 11.3 | 4.3 |
+| `filter_grid` | 11.5 | 4.4 |
+| `lodopab_fbp` | 451.4 | 42.2 |
+| `median_filter` | 66.3 | 7.2 |
+| `phantom_cone` | 198.7 | 18.6 |
+| `phantom_fbp` | 165.4 | 13.9 |
+| `sirt` | 232.3 | 22.7 |
+| `walnut_fdk` | 1227.8 | 116.2 |
 
 The programs that gain least spend their time in what stays sequential:
 reading the input, or a loop that writes one array over and over.
