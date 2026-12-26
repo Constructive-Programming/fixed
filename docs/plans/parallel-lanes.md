@@ -159,9 +159,28 @@ the type of the closure, or the member of the capability. Either could say which
   down for nothing.
 - **What it may cost.** Borrowing everywhere loses reuse in place: `xs.map(f)` with an `f` that rebuilds its argument needs
   to own it. A member such as `eq` never gains from owning; `combine` of a `Monoid` does.
-- **To measure first**: how many count operations of `bench/runtime` and `bench/imaging` come from arguments of such calls,
-  and how many cells are reused in functions called through them. A likely split is that the member of a capability decides
-  (from the demands of all its implementations in the program, or from its declaration), and a closure keeps owning.
+- **Measured** (2026-12-26, `6b7a8497`; probes in the generated code; the 19 programs of `bench/runtime`, the 8 of
+  `bench/imaging` that ran, and the 4 of `examples` that built with `ship`). `lodopab_fbp` and `walnut_fdk` stopped before
+  the end, as their input was not given.
+
+  | Part of the call | Count operations | Where |
+  |---|---|---|
+  | Arguments of a table's member | 0 | no program calls through a table; without specialisation `generic_sum` does so 8.0 million times and still counts no argument |
+  | Arguments of a closure | 0 | no program passes a counted argument to one and keeps it |
+  | The closure itself | 6.4 million of 6.4 million | `closures`; without specialisation also 16 million of 32 million of `generic_sum` |
+
+  A prototype whose calls borrow the closure takes `closures` from 6,400,035 count operations to 35, with 42 % fewer
+  instructions and 12 % less time (10.9 to 9.5 ms, best of 20). It was run on that program only. A zero
+  above means that these programs do not do it: none of them keeps strings or records and compares them through a table.
+- **Lanes.** Of the fork sites in the reports of `bench`, `examples` and the modes corpus, 22 are refused for a count and 3
+  for an unknown function. At least 7 of the 22 count a closure (type `A -> B` or `A -> u64`), all in generic code; borrowing
+  it removes that reason, and the call of an unknown function then remains.
+- **So**: a call borrows its closure, and arguments stay owned, for a closure and for a table alike. To settle in the model
+  first: a call in tail position whose closure ends there must keep taking it over, else it is no jump (Rule MM5.1), so one
+  body of code needs both forms or the caller hands the closure to someone who frees it; and code that moves its captures out
+  of a closure held once loses that.
+- **Seen on the way**: the 25 million count operations of `inversions` are not of this kind. The derived `fold` owns the list
+  it walks, as each call is the last use of its argument, while `para` still holds every cell of it: two operations a cell.
 
 ## To explore
 
