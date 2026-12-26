@@ -334,4 +334,27 @@ fn main() -> () with Console + Diverge =
     let h = slow(3)
     Console.printLine(h(5).wrappingAdd(both(4)).show())
 @out 13
-=> E113 (gap 15)
+=> yes
+
+## row par and a closure with Diverge through one function
+@code
+data Two of (A, B):
+    Two(a: A, b: B)
+
+fn spin(i: u64) -> u64 with Diverge = if i < 99: i else: spin(i / 2)
+
+fn slow(k: u64) -> (u64 -> u64 with Diverge) = (x) -> spin(x.wrappingAdd(k))
+
+fn quick(k: u64) -> (u64 -> u64) = (x) -> x.wrappingAdd(k)
+
+fn pass(f: u64 -> u64 with E) -> (u64 -> u64 with E) = f
+
+fn both(k: u64) -> u64 =
+    let g = pass(quick(k))
+    (par Two.Two(g(1), g(2))).a
+
+fn main() -> () with Console + Diverge =
+    let h = pass(slow(3))
+    Console.printLine(h(5).wrappingAdd(both(4)).show())
+@out 13
+=> E113

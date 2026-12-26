@@ -304,7 +304,7 @@ no lifetime is ever written. That is the largest difference in use: when a borro
 | Liquid Haskell and Swift | They conflict: a table hides the type that the fact needs. Clones give it back to the backend, and the prover runs before them. |
 | Haskell's laws and Bend's forks | The largest gain not taken: `associates` of `+` is proved for `Integral`, and no loop or `fold` that sums runs in lanes (site 3 of Rule Q5.13.a; gap 18). |
 | Lean's shared counts and Bend's forks | Not taken: atomic counts for marked values would allow "keeps a shared string". |
-| ParLang's closures and separate packages | One closure with `Diverge` anywhere in a program refuses each `par` that calls a closure of the same type. |
+| ParLang's closures and Bend's forks | They fit in a program compiled from its source: a `par` is judged by the closures that can reach its calls, and by no other. In a package a lane may not call a closure at all (gap 16). |
 | Agda's totality and Koka's closures | OQ-T5; harmless alone, a hang with lanes. |
 
 ## Cut 10: who wrote the code × obligation × source of the fact
@@ -394,7 +394,6 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 |---|---|---|---|
 | 5 | A step (`if`, `match`, a call, a closure) between two own calls: no lanes, and no word in the report | silent | 1 |
 | 14 | `fip` excludes `par` | refused | 6 |
-| 15 | A closure with `Diverge` anywhere in the program refuses a `par` that calls a closure of the same type | refused | 6 |
 | 16 | In a package, a lane may not call a closure or a member | refused | 7 |
 | 17 | A lane may not keep a shared value, nor take one apart: a string it returns, a tree it rebuilds | in order, or refused | 1 |
 | 18 | A loop or a `fold` that sums has no lanes, though `+` is proved associative | silent | 1 |
@@ -457,8 +456,9 @@ never ends, which the runtime does not: it waits.
 3. **Number of threads.** It should be observable by time only, so each program should be tested with one and with many.
 4. **Silence.** `par`, `fip` and refinements fail aloud. Forks, reuse and removed tests fail quietly: only the reports tell, and gaps 5
    and 18 are missing there too.
-5. **The whole program.** Closures as data and `E113` judge a call by closures made elsewhere, so a new line can refuse an old
-   `par`. Within a package this is decided before the link.
+5. **The whole program.** `E113` judges a call of a closure by the closures that can reach it, wherever they are made. One that
+   cannot reach it changes nothing. All calls of one function count as one, so a new call of it with another closure can still
+   refuse an old `par`. Within a package this is decided before the link.
 6. **Depth of the stack** (cut 8). It differs by target, and no type or report shows it.
 7. **Trust.** An `assume` counts as proved for removing checks. `--require-proved` refuses it for a whole build. Of three false
    assumptions tried here, none removed a check: one was refused by its counterexample, and two matched no goal.
