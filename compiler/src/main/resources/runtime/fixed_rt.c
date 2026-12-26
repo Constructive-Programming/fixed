@@ -1881,30 +1881,16 @@ void fx_diag_witness(int64_t v, const fx_witness *w) {
     else w->diag(v);
 }
 
-typedef struct fx_diag_fn_entry {
-    void *code;
-    const fx_string *name;
-} fx_diag_fn_entry;
-/* Weak fallbacks: a program with no diagnostics does not emit a function table (Rule DG3.6),
-   and a program that does overrides both symbols with its own strong definitions. */
-__attribute__((weak)) const fx_diag_fn_entry fx_diag_fn_table[1] = {{ (void *)0, (const fx_string *)0 }};
+/* What a closure of a package is printed as, by its tag. The link of the packages overrides both (`ClosureLink`); a program
+   prints its closures by itself (`Dispatch`). */
+__attribute__((weak)) const fx_string *const fx_diag_fn_table[1] = {0};
 __attribute__((weak)) const int64_t fx_diag_fn_count = 0;
 void fx_diag_closure(fx_header *h) {
     if (!h) {
         diag_write("<fn>", 4);
         return;
     }
-    const uint16_t *d = (const uint16_t *)h;
-    int off = (d[0] == 0xffffu && d[1] == 0u) ? 8 : 16;
-    void *c0 = *(void **)((char *)h + off);
-    void *c1 = *(void **)((char *)h + off + 8);
-    const fx_string *shown = NULL;
-    for (int64_t i = 0; i < fx_diag_fn_count; i++) {
-        if (fx_diag_fn_table[i].code == c0 || fx_diag_fn_table[i].code == c1) {
-            shown = fx_diag_fn_table[i].name;
-            break;
-        }
-    }
+    const fx_string *shown = h->tag < fx_diag_fn_count ? fx_diag_fn_table[h->tag] : NULL;
     diag_write("<fn ", 4);
     if (shown) diag_write(shown->bytes, (size_t)shown->len);
     else diag_write("?", 1);

@@ -269,7 +269,7 @@ object Steps:
       fn.params.headOption.flatMap { env =>
         def go(e: Expr, i: Int, acc: List[Var]): (List[Var], Expr) =
           e match
-            case Expr.Let(x, Rhs.Field(o: Var, slot), b) if o == env && slot == Layout.closureCode + i =>
+            case Expr.Let(x, Rhs.Field(o: Var, slot), b) if o == env && slot == i =>
               go(b, i + 1, acc :+ x)
             case other => (acc, other)
         val (caps, rest) = go(fn.body, 0, Nil)

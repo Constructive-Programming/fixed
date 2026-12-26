@@ -9,7 +9,8 @@ import fixed.backend.Expr.{Drop, Dup, Let, Ret}
   * a cell of its captures, whose tag says which code it has, and a call of one a call of a function that branches on the
   * tag: `fn.<k>`, one for each number and kind of arguments. So the passes after this one know no closure: who frees it,
   * what is borrowed and reused, and which call is a jump follow from the rules for data and for functions. A package
-  * does not know the closures its callers make: its own stay as they are.
+  * does not know the closures its callers make: the link writes its
+  * calls ([[ClosureLink]]).
   */
 private[backend] object Dispatch:
 
@@ -32,8 +33,8 @@ private[backend] object Dispatch:
     val codes = built.map(_._2).toSet
     Closures(built.toMap, Uses(Core.reach(roots.toSet + "main", byName).toList.sorted.flatMap(byName.get), codes).all)
 
-  /** `fns` with no closure left, but for a call that never runs. A call may be one of the closures used as values; `shown` is what a diagnostic prints
-    * for the closure of a code.
+  /** `fns` with no closure left. A call may be one of the closures used as values; `shown` is what a diagnostic prints for
+    * the closure of a code.
     */
   def apply(fns: List[Fn], closures: Closures, shown: String => Option[String]): List[Fn] =
     Rewriter(fns, closures, shown).run()
@@ -72,7 +73,7 @@ private[backend] object Dispatch:
               case Rhs.Closure(c, as, _) =>
                 holds += x -> c
                 as.zipWithIndex.flatMap((a, i) =>
-                  used(a).filter(u => captured.getOrElseUpdate((c, i + Layout.closureCode), u.code) != u.code)
+                  used(a).filter(u => captured.getOrElseUpdate((c, i), u.code) != u.code)
                 )
               case Rhs.Field(o: Var, slot) =>
                 if env(o) then captured.get((holds(o), slot)).foreach(holds += x -> _)
@@ -98,25 +99,24 @@ private[backend] object Dispatch:
     private val made = LinkedHashMap.empty[(List[Option[CType]], Option[CType]), Fn]
 
     def run(): List[Fn] =
-      val rewritten = fns.map(f => f.copy(body = body(f.body, environment(f))))
+      val rewritten = fns.map(f => f.copy(body = body(f.body)))
       rewritten ++ made.values
 
-    private def environment(f: Fn): Option[Var] = own(f, tagOf.contains).map(_._1)
-
-    private def body(e: Expr, env: Option[Var]): Expr =
+    private def body(e: Expr): Expr =
       e match
-        case Let(x, Rhs.Call("fx_diag_closure", List(c), true), b) => Let(x, printed(c), body(b, env))
+        case Let(x, Rhs.Call("fx_diag_closure", List(c), true), b) => Let(x, printed(c), body(b))
         case Let(x, rhs, b)                                        =>
           val now = rhs match
-            case Rhs.Field(o, slot) if env.contains(o) => Rhs.Field(o, slot - Layout.closureCode)
-            case Rhs.Closure(code, captures, _)        => Rhs.Con(tagOf(code), captures)
-            case Rhs.CallClosure(c, as, _)             =>
+            case Rhs.Closure(code, captures, _) => Rhs.Con(tagOf(code), captures)
+            case Rhs.CallClosure(c, as, _)      =>
               val witnesses = (as.collect { case v: Var => v } :+ x).flatMap(Core.witnessOf)
-              caller(as.map(_.tpe), x.ctype).fold(rhs)(f => Rhs.Call(f.name, c :: as ++ witnesses, runtime = false))
-            case other => other.mapBranches(body(_, env))
-          Let(x, now, body(b, env))
-        case Dup(x, b)  => Dup(x, body(b, env))
-        case Drop(x, b) => Drop(x, body(b, env))
+              caller(as.map(_.tpe), x.ctype).fold(Rhs.Switch(c, Nil))(f =>
+                Rhs.Call(f.name, c :: as ++ witnesses, runtime = false)
+              )
+            case other => other.mapBranches(body)
+          Let(x, now, body(b))
+        case Dup(x, b)  => Dup(x, body(b))
+        case Drop(x, b) => Drop(x, body(b))
         case Ret(_)     => e
 
     /** A branch for each closure: its text. */

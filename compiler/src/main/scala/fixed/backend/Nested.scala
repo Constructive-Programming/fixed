@@ -70,7 +70,7 @@ private[backend] trait Nested:
       if checking then (code :: Option.when(calledByName(code))(Steps.direct(code)).toList).foreach(fips(_) = level)
     }
     val env = self.getOrElse(fresh("env", CType.Boxed))
-    val slots = Layout.slots(captures.map(_.ctype), first = Layout.closureCode)
+    val slots = Layout.slots(captures.map(_.ctype))
     val loaded = captures.zip(slots).foldRight(lowered)((cs, acc) => Expr.Let(cs._1, Rhs.Field(env, cs._2), acc))
     fns(code) = Fn(code, env :: params, ret, loaded)
     if calledByName(code) then fns(Steps.direct(code)) = Fn(Steps.direct(code), env :: params, ret, loaded)

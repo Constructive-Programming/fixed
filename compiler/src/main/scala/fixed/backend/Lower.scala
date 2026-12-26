@@ -270,15 +270,14 @@ final class Lower(
     Core.lets(f.body).map(_._2).foreach { r =>
       val refs = r match
         case Rhs.Con(_, fs)        => Layout.refSlotsOf(fs.map(_.tpe))
-        case Rhs.Closure(_, cs, _) => Layout.refSlotsOf(cs.map(_.tpe), first = Layout.closureCode)
+        case Rhs.Closure(_, cs, _) => Layout.refSlotsOf(cs.map(_.tpe))
         case _                     => Nil
       refs.find(_ >= Layout.refMapBits).foreach { s =>
         problems += problem(
           DiagCode.B005,
           spans.getOrElse(f.name, Span.NoSpan),
           s"`${f.name}` builds a cell with a reference in payload slot $s; a cell can hold references " +
-            s"only in its first ${Layout.refMapBits} slots (a closure: in its first " +
-            s"${Layout.refMapBits - Layout.closureCode} captures)"
+            s"only in its first ${Layout.refMapBits} slots"
         )
       }
     }

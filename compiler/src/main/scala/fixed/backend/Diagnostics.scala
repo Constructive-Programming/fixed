@@ -75,8 +75,6 @@ private[backend] trait Diagnostics:
     * call or through a witness's diagnostic field, not necessarily by a `Rhs.Call`. */
   private[backend] def diagnosticRoots: List[String] = (printerNames.values ++ pathPrinters.values).toList.distinct
 
-  private[backend] def diagnosticActive: Boolean = diagnosticsUsed
-
   private[backend] def diagnosticWitnesses: Map[String, (String, CType)] = typeWitnessPrinters.toMap
 
   /** A type-specific value witness for a concrete printable cell type, used only in units that

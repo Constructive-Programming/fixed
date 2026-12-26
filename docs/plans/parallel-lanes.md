@@ -223,8 +223,10 @@ ADR 0010).
    condition, no code is called through a pointer in a program, and there is no fallback. The condition of the Lean model is
    not used by the compiler; step 5 may need it, as a table has no tag. The checker accepts the counted code of the whole
    corpus as it is.
-3. The application link writes the dispatch functions (Rule CM8.8.a). Until then a package, and an application linked from
-   packages, keep the code pointers.
+3. **Done.** The application link gives the closures of packages their tags and writes the dispatch functions
+   (`backend/ClosureLink.scala`, Rule CM8.8.a). No closure holds a code pointer. A package's demands and lanes are decided
+   before the link, so its calls hand everything over, and a lane in a package may still not call a closure. That needs
+   either the check at the link, or clones there (Rule CM8.7).
 4. **Done.** Lanes: the dispatch function is judged as any function is (`modes/closure_lanes`).
 5. The same for a capability table, which is static data: a test of which table it is.
 6. Closures by where they can flow, not by their kinds alone (below, *Lanes*).
@@ -234,14 +236,24 @@ borrow the closure for all, and a machine whose states are closures then had som
 overflow after some 100,000 steps. The rule that a loop borrows only what each jump passes on borrowed covered a function that
 calls itself; it now covers functions that call each other (Rule PR8.2). The same could happen without closures.
 
+**Found while building the link step.** A branch on the tag costs more than a load of a code pointer where nothing can be
+inlined. Two packages that call each other's closures 60,000,000 times ran 16 % more instructions with the packages compiled
+one by one, as the link did. The link now compiles the packages and the runtime as one module, as a program is:
+
+| Two packages | Code pointers | Tags, modules apart | Tags, one module |
+|---|---|---|---|
+| Instructions | 2,900 M | 3,360 M | 2,400 M |
+| Best time of 5 | 202 ms | 219 ms | 146 ms |
+
+Of the 189 test programs in `modes`, 172 give the right output when compiled as a package and linked. One is the `par` over a
+closure above. The other 16 stop at `E060`, a choice point of a package with no candidate, as they did before.
+
 **The limits, and what clears each.**
 
 - *Closures of another package.* The set of closures of a function type is known when an application is linked, not when a
   package is compiled. The link step already is to assign tags that are unique in the program and to write the type table
-  (Rule CM8.8, `docs/plans/implementation-plan.md` item 8, not started). Closures can take their tags there, and the dispatch
-  functions can be written there, so an executable has no unknown closure. A package's interface then lists its closures: the
-  type, the code, and what is captured. Until that exists, a program built from its sources is complete, and only code that
-  another package can call keeps the fallback.
+  (Rule CM8.8, `docs/plans/implementation-plan.md` item 8). Closures take their tags there, and the dispatch functions are
+  written there, so an executable has no unknown closure (step 3).
 - *Lanes.* Without a fallback, a call of a closure is a call of known functions. Tried by hand with `par` over a list of
   functions: with closures `E113` (it changes a count), with `data` accepted, also where a capture is a string that is only
   read. A closure that keeps a shared capture is refused, as such a function is today (Rule MM17.3). One such closure would

@@ -63,7 +63,8 @@ class WitnessSuite extends munit.FunSuite:
   /** Emit, ship and run `fns`; standard output and the counters. */
   private def run(name: String, fns: List[Fn]): (String, Map[String, Long], String) =
     val ir = Backend.emit(Backend.analyseCore(fns)).fold(ds => fail(s"$ds"), identity)
-    val exe = Backend.ship(ir, dir.resolve(name), checks = true, stats = true).fold(d => fail(d.message), identity)
+    val linked = ClosureLink(List(ir)).fold(fail(_), _.head)
+    val exe = Backend.ship(linked, dir.resolve(name), checks = true, stats = true).fold(d => fail(d.message), identity)
     val (code, out, err) = Native.run(exe)
     assertEquals(code, 0, err)
     (out, Native.counters(err), ir)
@@ -152,7 +153,7 @@ class WitnessSuite extends munit.FunSuite:
       "code",
       List(c),
       CType.Slot(cw.name),
-      block(cw -> Rhs.Field(c, 2), slot("y", cw) -> Rhs.Field(c, 3))(slot("y", cw))
+      block(cw -> Rhs.Field(c, 0), slot("y", cw) -> Rhs.Field(c, 1))(slot("y", cw))
     )
     val k = v("k", CType.Boxed)
     val (out, counts, _) = run(

@@ -5,7 +5,7 @@ import java.nio.file.{Files, Path}
 
 import scala.annotation.tailrec
 
-import fixed.backend.{Backend, InstanceIds, Mode}
+import fixed.backend.{Backend, ClosureLink, InstanceIds, Mode}
 import fixed.cli.CommonOptions
 import fixed.linker.LinkModel.PackageArtifact
 import fixed.prover.PropsLock
@@ -284,9 +284,8 @@ object LinkCli:
         writeOrShipIr(ir, out, cfg)
 
   /** Link compiled package `.ll` artifacts (`pkg::fn` public exports, `fx_u_main`, `internal` private symbols).
-    * Avoids raw IR concatenation: uses `llvm-link -S` for multi-module `.ll` outputs (rejecting with `B004` if
-    * `llvm-link` is unavailable), and compiles `fixed_rt.c` bitcode + separate `.ll` + binding modules via `clang`
-    * for native executables.
+    * [[ClosureLink]] first writes the calls of closures. An executable is then built as a program's is
+    * ([[Backend.ship]]); a `.ll` output of more than one module needs `llvm-link` (`B004` without it).
     */
   private def linkPackageArtifacts(
       packages: List[PackageArtifact],
@@ -296,20 +295,19 @@ object LinkCli:
   ): Int =
     val llPaths = packages.flatMap(_.llvmIrPath)
     val hasBindings = selection.decisions.exists(_.choicePoint.undefinedSymbols.nonEmpty)
+    lazy val irs = llPaths.map(Files.readString(_, UTF_8))
 
     /** Effect instance ids are hashes of package-qualified names; two names on one id would catch the wrong instance. */
-    lazy val collisions = InstanceIds.collisions(llPaths.map(Files.readString(_, UTF_8)))
+    lazy val collisions = InstanceIds.collisions(irs)
     if llPaths.isEmpty then linkError("no compiled LLVM IR (package.ll) found among linked packages")
     else if collisions.nonEmpty then linkError(collisions.mkString("; "))
-    else if out.toString.endsWith(".ll") then
-      if llPaths.size == 1 && !hasBindings then writeOrShipIr(Files.readString(llPaths.head, UTF_8), out, cfg)
-      else linkLlvmModulesToIr(llPaths, selection.decisions, hasBindings, out)
-    else linkSeparateModules(llPaths, selection.decisions, hasBindings, out, cfg)
-
-  private def writeBindingModule(dir: Path, stem: String, decisions: List[Selector.ChoiceDecision]): Path =
-    val bindingPath = dir.resolve(s"$stem.bindings.ll")
-    val _ = Files.writeString(bindingPath, PackageReader.emitBindingIr(decisions, standaloneModule = true), UTF_8)
-    bindingPath
+    else
+      val bindings = Option.when(hasBindings)(PackageReader.emitBindingIr(selection.decisions, standaloneModule = true))
+      ClosureLink(irs).map(_ ++ bindings) match
+        case Left(why)                                            => linkError(why)
+        case Right(ir :: others) if !out.toString.endsWith(".ll") => writeOrShipIr(ir, out, cfg, others)
+        case Right(List(ir))                                      => writeOrShipIr(ir, out, cfg)
+        case Right(modules)                                       => linkLlvmModulesToIr(modules, out)
 
   private def runToolchain(toolName: String, missingMsg: String)(exec: (Seq[String] => Int) => Int): Int =
     val log = new StringBuilder
@@ -322,42 +320,14 @@ object LinkCli:
       Console.err.println(s"error[B004]: $why")
       DiagCode.B004.errorClass
 
-  private def linkLlvmModulesToIr(
-      llPaths: List[Path],
-      decisions: List[Selector.ChoiceDecision],
-      hasBindings: Boolean,
-      out: Path
-  ): Int =
+  private def linkLlvmModulesToIr(modules: List[String], out: Path): Int =
     val dir = Backend.outputDir(out)
-    val inputs = llPaths ++ Option.when(hasBindings)(writeBindingModule(dir, out.getFileName.toString, decisions))
+    val inputs =
+      modules.zipWithIndex.map((ir, i) => Files.writeString(dir.resolve(s"${out.getFileName}.$i.ll"), ir, UTF_8))
     val cmd = Seq("llvm-link", "-S", "-o", out.toString) ++ inputs.map(_.toString)
     runToolchain("llvm-link", "multi-module `.ll` output requires `llvm-link` on PATH")(run => run(cmd))
 
-  private def linkSeparateModules(
-      llPaths: List[Path],
-      decisions: List[Selector.ChoiceDecision],
-      hasBindings: Boolean,
-      out: Path,
-      cfg: ShipCfg
-  ): Int =
-    val dir = Backend.outputDir(out)
-    val cc = Backend.compilerFor(cfg.target, cfg.tools.get("--clang="))
-    val platform = cfg.target.toList.map(t => s"--target=$t") ++
-      cfg.tools.get("--sysroot=").toList.map(r => s"--sysroot=$r") ++
-      Backend.cpuFlags(cfg.target, cfg.tools.get("--cpu="))
-    val rtSrc = Backend.writeRuntime(dir, "fixed_rt.c")
-    val rtBc = dir.resolve(s"${out.getFileName}.rt.bc")
-    val rtCmd = Seq(cc, "-O2", "-std=c11", "-c", "-emit-llvm") ++ platform ++
-      (if cfg.stats then Seq("-DFX_STATS") else Nil) ++ Seq("-o", rtBc.toString, rtSrc.toString)
-    val extraBinding = Option.when(hasBindings)(writeBindingModule(dir, out.getFileName.toString, decisions))
-    val linkCmd = Seq(cc, "-O2", "-Wno-override-module") ++ platform ++
-      Seq("-o", out.toString) ++ (llPaths ++ extraBinding).map(_.toString) ++ Seq(rtBc.toString, "-lm")
-    runToolchain(cc, s"`$cc` not found on PATH") { run =>
-      val rtRc = run(rtCmd)
-      if rtRc != 0 then rtRc else run(linkCmd)
-    }
-
-  private def writeOrShipIr(ir: String, out: Path, cfg: ShipCfg): Int =
+  private def writeOrShipIr(ir: String, out: Path, cfg: ShipCfg, others: List[String] = Nil): Int =
     if out.toString.endsWith(".ll") then
       try
         val _ = Files.writeString(out, ir, UTF_8)
@@ -377,7 +347,8 @@ object LinkCli:
           compiler = cfg.tools.get("--clang="),
           gpuArch = cfg.tools.get("--gpu-arch="),
           hipcc = cfg.tools.get("--hipcc="),
-          cpu = cfg.tools.get("--cpu=")
+          cpu = cfg.tools.get("--cpu="),
+          others = others
         )
         .fold(d => { Console.err.println(s"error[${d.code}]: ${d.message}"); d.code.errorClass }, _ => 0)
 

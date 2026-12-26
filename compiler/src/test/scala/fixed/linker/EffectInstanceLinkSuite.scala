@@ -7,12 +7,13 @@ import java.nio.file.{Files, Path}
 import scala.sys.process.{Process, ProcessLogger}
 
 import fixed.Main
-import fixed.backend.{InstanceIds, Native}
+import fixed.backend.{ClosureLink, InstanceIds, Native}
 import fixed.cli.CommonOptions
 
 /** Effect instance identity across packages compiled apart (`spec/effects.md` Rule E4.2, `spec/compilation_model.md`
   * Rule CM4.3): a package and its importer give one instance one failure id, whatever each meets first, and two
-  * types of one name in two packages get two ids. Two tests call an exported function (Rules CM6.3 and Q4.1.b).
+  * types of one name in two packages get two ids. The other tests call exported functions (Rules CM6.3,
+  * CM8.8.a and Q4.1.b).
   */
 class EffectInstanceLinkSuite extends munit.FunSuite:
 
@@ -41,6 +42,18 @@ class EffectInstanceLinkSuite extends munit.FunSuite:
     val (status, errors) = quiet(Main.run(Array("compile", src.toString, "-o", out.toString)))
     assertEquals(status, 0, errors)
     out
+
+  /** What the executable of `app` and `lib` writes to its error stream; it prints `expected` and frees every cell. */
+  private def prints(dir: Path, app: Path, lib: Path, expected: String): String =
+    val exe = dir.resolve("app.bin")
+    val link = List("link", app.toString, lib.toString, "-o", exe.toString, "--lock", dir.resolve("l").toString)
+    val (code, errors) = quiet(LinkCli.run(link, CommonOptions(), stats = true))
+    assertEquals(code, 0, errors)
+    val (status, out, err) = Native.run(exe)
+    assertEquals((status, out), (0, expected), err)
+    val counts = Native.counters(err)
+    assertEquals(counts("allocs"), counts("frees"), s"leak: $err")
+    err
 
   /** The failure ids a compiled package's IR records, by canonical instance name. */
   private def failureIds(pkg: Path): Map[String, String] =
@@ -204,14 +217,7 @@ class EffectInstanceLinkSuite extends munit.FunSuite:
           |""".stripMargin,
         Map("lib" -> lib)
       )
-      val exe = dir.resolve("app.bin")
-      val link = List("link", app.toString, lib.toString, "-o", exe.toString, "--lock", dir.resolve("l").toString)
-      val (code, errors) = quiet(LinkCli.run(link, CommonOptions(), stats = true))
-      assertEquals(code, 0, errors)
-      val (status, out, err) = Native.run(exe)
-      assertEquals((status, out), (0, "18006\n18006\n"), err)
-      val counts = Native.counters(err)
-      assertEquals(counts("allocs"), counts("frees"), s"leak: $err")
+      val _ = prints(dir, app, lib, "18006\n18006\n")
     }
 
   test("the linker refuses two instance names on one failure id"):
@@ -252,12 +258,51 @@ class EffectInstanceLinkSuite extends munit.FunSuite:
           |""".stripMargin,
         Map("lib" -> lib)
       )
-      val exe = dir.resolve("app.bin")
-      val link = List("link", app.toString, lib.toString, "-o", exe.toString, "--lock", dir.resolve("l").toString)
-      val (code, errors) = quiet(LinkCli.run(link, CommonOptions(), stats = true))
-      assertEquals(code, 0, errors)
-      val (status, out, err) = Native.run(exe)
-      assertEquals((status, out), (0, "5062\n"), err)
-      val counts = Native.counters(err)
-      assertEquals(counts("allocs"), counts("frees"), s"leak: $err")
+      val _ = prints(dir, app, lib, "5062\n")
     }
+
+  test("Rule CM8.8.a: a package calls the closures of another one, which the link gives tags"):
+    withTempDir("fixed-closures") { dir =>
+      val lib = compile(
+        dir,
+        "lib",
+        """pub data B:
+          |    B(a: u64, b: u64, c: u64)
+          |pub data S:
+          |    S(run: u64 -> u64)
+          |pub fn adder(n: u64) -> (u64 -> u64) with Overflow = inspect((x) -> x + n)
+          |pub fn twice(f: u64 -> u64, x: u64) -> u64 = f(f(x))
+          |pub fn half(f: f64 -> f64, x: f64) -> f64 = f(x)
+          |pub fn joined(f: String -> String, s: String) -> String = f(f(s))
+          |pub fn turned(f: B -> B, k: u64) -> B with Overflow = f(f(B.B(k, k + 1, k + 2)))
+          |pub fn applied(s: S, x: u64) -> u64 =
+          |    match s:
+          |        S.S(f) => f(x)
+          |pub fn many(f: u64 -> u64, n: u64, x: u64) -> u64 with Diverge + Overflow =
+          |    if n == 0: x else: many(f, n - 1, f(x))
+          |""".stripMargin
+      )
+      val app = compile(
+        dir,
+        "app",
+        """use std.io.Console
+          |use lib.{B, S, adder, applied, half, joined, many, turned, twice}
+          |fn compose(f: u64 -> u64, g: u64 -> u64) -> (u64 -> u64) = (x) -> g(f(x))
+          |fn main() -> () with Console + Overflow + Diverge =
+          |    let name = "n".concat("!")
+          |    Console.printLine(twice(inspect((x) -> x * 7), 2).show())
+          |    Console.printLine(compose(adder(5), (x) -> x * 7)(1).show())
+          |    Console.printLine(half((x) -> x / 2.0, 5.0).show())
+          |    Console.printLine(joined((s) -> s.concat(name), "a"))
+          |    Console.printLine(turned((v) -> B.B(v.b, v.c, v.a), 4).a.show())
+          |    Console.printLine(applied(S.S((x) -> x % 10), 123).show())
+          |    Console.printLine(many(compose(adder(3), (x) -> x % 1000), 300000, 1).show())
+          |""".stripMargin,
+        Map("lib" -> lib)
+      )
+      val err = prints(dir, app, lib, "98\n42\n2.5\nan!n!\n6\n3\n1\n")
+      assertEquals("<fn lambda @ [^>]*:(\\d+)>".r.findAllMatchIn(err).map(_.group(1)).toList, List("6", "5", "5"), err)
+    }
+
+  test("the linker refuses a package whose closures hold code pointers"):
+    assert(ClosureLink(List("", "%fx.code = type { ptr, [0 x i64] }\n")).isLeft)

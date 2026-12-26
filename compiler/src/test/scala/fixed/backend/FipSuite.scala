@@ -652,6 +652,16 @@ class FipSuite extends munit.FunSuite:
         "duplicates `ys`, a value of type `L`, captured from its enclosing function: it is used more than once"
       ).map(what => s"fip contract of `two` violated: reference-count operation (Rule MM18.1(2)): `two` $what")
     )
+    val once = outer("fip fn once(u: u64) -> L = ys", "match once(1):\n        L.C(h, _) => h\n        L.E => 0")
+    val whole = unit(s"${Native.listData}${once}fn main() -> () with Console + Overflow = Console.printLine($main)\n")
+    List(whole, Native.packaged(whole)).foreach(u =>
+      assertEquals(
+        Backend.compile(u).left.toOption.toList.flatten.map(_.message),
+        List("fip contract of `once` violated: reference-count operation (Rule MM18.1(2)): `once` drops its closure, " +
+          "which holds what it captures"),
+        "`outer` may call it again"
+      )
+    )
     val inc = (by: String) =>
       outer(s"fip fn inc(x: u64) -> u64 with Overflow = x + $by", "[1, 2].map(inc).fold(0, (a, b) -> a + b)")
     assertEquals(built(Native.listData + inc("1"), main)._1, Nil, "passed to `map`, it captures nothing")

@@ -229,9 +229,8 @@ private[backend] object Panics:
 
     private def fieldValue(v: Val, slot: Int): Val =
       v match
-        case FnVal(_, captures) if slot >= Layout.closureCode =>
-          captures.lift(slot - Layout.closureCode).getOrElse(UnknownVal)
-        case _ => UnknownVal
+        case FnVal(_, captures) => captures.lift(slot).getOrElse(UnknownVal)
+        case _                  => UnknownVal
 
     private def constant(a: Atom): Option[Val] =
       a match

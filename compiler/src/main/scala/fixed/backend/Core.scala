@@ -361,15 +361,9 @@ object Core:
 /** Payload layout of a heap object (`spec/memory_management.md` Rule PR3.1, `spec/compilation_model.md`
   * Rules CM3.3 and CM3.4): every field takes one 64-bit slot, in declaration order, whatever the
   * type instance. The header's reference map has bit i set when slot i holds a counted reference.
-  * A closure's slots 0 and 1 hold its code pointers; its captures follow.
+  * A closure's slots hold its captures; its tag says which code it has (Rule PR5.6.a).
   */
 object Layout:
-
-  /** The tag that marks a closure. */
-  val closureTag: Int = -1
-
-  /** Payload slots a closure spends on code pointers: the exclusive entry, then the shared one. */
-  val closureCode: Int = 2
 
   /** The index of captured argument `i` of a table built at run time with `entries` entries
     * ([[Atom.DynTable]]): after the entries, which take two pointers each, in a `ptr` array.
@@ -379,12 +373,12 @@ object Layout:
   /** The width of the header's reference map: only slots below it can hold a reference. */
   val refMapBits: Int = 32
 
-  /** The slot of each field: declaration order, after `first` reserved slots. */
-  def slots(fields: List[CType], first: Int = 0): List[Int] = fields.indices.map(first + _).toList
+  /** The slot of each field: declaration order. */
+  def slots(fields: List[CType]): List[Int] = fields.indices.toList
 
-  /** The slots among `slots(fields, first)` that may hold counted references. */
-  def refSlotsOf(fields: List[CType], first: Int = 0): List[Int] =
-    slots(fields, first).zip(fields).collect { case (s, t) if t.counted => s }
+  /** The slots among `slots(fields)` that may hold counted references. */
+  def refSlotsOf(fields: List[CType]): List[Int] =
+    slots(fields).zip(fields).collect { case (s, t) if t.counted => s }
 
   /** The rest width in bytes of a value of Core type `t` inside an immediate (`spec/compilation_model.md`
     * Rule CM3.6): a scalar's size (`bool` and `()` one byte), an immediate's width; none for a reference.
@@ -415,8 +409,8 @@ object Layout:
       case _                    => slots(fields)
 
   /** The reference map's static bits (a slot's comes from its witness); overflow is `Lower`'s `B005`. */
-  def refs(fields: List[CType], first: Int = 0): Int =
-    slots(fields, first).zip(fields).foldLeft(0) {
+  def refs(fields: List[CType]): Int =
+    slots(fields).zip(fields).foldLeft(0) {
       case (m, (s, t)) if t.counted =>
         require(s < refMapBits, s"a reference in payload slot $s is beyond the reference map")
         if t.boxed then m | 1 << s else m

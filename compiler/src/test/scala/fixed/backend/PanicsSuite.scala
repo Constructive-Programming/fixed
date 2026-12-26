@@ -122,7 +122,7 @@ class PanicsSuite extends munit.FunSuite:
       i64,
       Expr.Let(
         captured,
-        Rhs.Field(env, Layout.closureCode),
+        Rhs.Field(env, 0),
         Expr.Let(result, Rhs.CallClosure(captured, Nil, false), Expr.Ret(result))
       )
     )
@@ -178,7 +178,7 @@ class PanicsSuite extends munit.FunSuite:
       i64,
       Expr.Let(
         captured,
-        Rhs.Field(env, Layout.closureCode),
+        Rhs.Field(env, 0),
         Expr.Let(r, Rhs.CallClosure(captured, List(zero), false), Expr.Ret(r))
       )
     )

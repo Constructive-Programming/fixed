@@ -3,8 +3,8 @@ package fixed.backend
 /** Mandatory specialisation of known callbacks on derived folds, unfolds and unfoldNs (Rules
   * 7.4.b.2 and CM5.5), with emitted LLVM checked by following the functions actually called from
   * `main`, native output and runtime memory checks in every build mode. The LLVM is that of a package
-  * ([[Native.packaged]]), where a call of an unknown closure goes through a code pointer; the programs run are built as
-  * programs are.
+  * ([[Native.packaged]]), where a call of an unknown closure goes to a function that the link writes; the programs run
+  * are built as programs are.
   */
 class SpecialisationSuite extends munit.FunSuite, EmitHarness:
 
@@ -18,7 +18,11 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
     Mode.Default.copy(fusion = false, steps = None)
   )
 
-  private val allocation = """(?:\bfx_alloc|\bfx_frame_alloc|\bfx_frame_alloc_bare|\bfx_alloc_at)\([^)]*i32 -1""".r
+  private val allocation =
+    """(?:\bfx_alloc|\bfx_frame_alloc|\bfx_frame_alloc_bare|\bfx_alloc_at)\([^\n]*@"fx\.tag\.""".r
+
+  /** What a call of an unknown closure names. */
+  private val unknown = "@\"fx.fn."
 
   /** The definitions of `ir` reachable from `fx_u_main` by direct calls and function references. */
   private def calledFromMain(ir: String): Map[String, String] =
@@ -40,7 +44,7 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
   /** No closure allocation and no indirect callback call in any function `main` calls. */
   private def assertNoCallbackClosure(ir: String, what: String): Map[String, String] =
     val reachable = calledFromMain(ir)
-    val indirect = reachable.collect { case (name, body) if body.contains("%code.") => name }.toList.sorted
+    val indirect = reachable.collect { case (name, body) if body.contains(unknown) => name }.toList.sorted
     assertEquals(indirect, Nil, s"$what: indirect callback in $indirect")
     val allocated =
       reachable.collect { case (name, body) if allocation.findFirstIn(body).isDefined => name }.toList.sorted
@@ -49,7 +53,7 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
 
   private val tree = "data Tree:\n    Leaf\n    Node(left: Tree, right: Tree)\n\n"
 
-  test("issue 12: the derived Tree fold with two capturing lambdas allocates no closure and calls no code pointer"):
+  test("issue 12: the derived Tree fold with two capturing lambdas allocates no closure and calls no unknown one"):
     val repro = header + tree +
       "fn size(t: Tree, n: u64) -> u64 with Overflow =\n" +
       "    t.fold(() -> n, (l, r) -> l + r + n)\n\n" +
@@ -164,7 +168,7 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
       val reachable = calledFromMain(packaged("escaping_wrapper", src, m))
       val allocated = reachable.collect { case (name, body) if allocation.findFirstIn(body).isDefined => name }.toList
       assert(allocated.nonEmpty, s"$m: the escaping wrapper closure was removed")
-      assert(reachable.values.exists(_.contains("%code.")), s"$m: the escaping wrapper's dynamic call was removed")
+      assert(reachable.values.exists(_.contains(unknown)), s"$m: the escaping wrapper's dynamic call was removed")
     }
 
   test("recursive wrapping of a known closure terminates with a bounded number of copies"):
@@ -188,7 +192,7 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
         s"$m: $loops loop copies for depth $depth (bound ${Steps.maxCaptureDepth})"
       )
       assert(
-        reachable.values.exists(_.contains("%code.")),
+        reachable.values.exists(_.contains(unknown)),
         s"$m: the recursive wrapper should fall back to a dynamic call at the bound"
       )
     }
@@ -206,7 +210,7 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
     mandatoryModes.foreach { m =>
       val reachable = calledFromMain(packaged("mixed_callbacks", src, m))
       assert(reachable.keys.exists(_.contains("@explicit")), s"$m: the known callback was not inlined")
-      assert(reachable.values.exists(_.contains("%code.")), s"$m: the unknown callback stopped dispatching dynamically")
+      assert(reachable.values.exists(_.contains(unknown)), s"$m: the unknown callback stopped dispatching dynamically")
       val allocated = reachable.collect { case (name, body) if allocation.findFirstIn(body).isDefined => name }.toList
       assertEquals(allocated, Nil, s"$m: a callback closure allocated in $allocated")
     }
@@ -236,7 +240,7 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
     mandatoryModes.foreach { m =>
       val reachable = calledFromMain(packaged("concrete_clone_callback", src, m))
       assert(reachable.keys.exists(_.contains("sumWith")), s"$m: ${reachable.keys}")
-      val indirect = reachable.collect { case (name, body) if body.contains("%code.") => name }.toList.sorted
+      val indirect = reachable.collect { case (name, body) if body.contains(unknown) => name }.toList.sorted
       assertEquals(indirect, Nil, s"$m: indirect callback in $indirect")
     }
 
@@ -287,7 +291,7 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
       val reachable = calledFromMain(packaged("escaping_callbacks", src, m))
       val allocated = reachable.collect { case (name, body) if allocation.findFirstIn(body).isDefined => name }.toList
       assert(allocated.nonEmpty, s"$m: the escaping closure was removed")
-      assert(reachable.values.exists(_.contains("%code.")), s"$m: the dynamic callback call was removed")
+      assert(reachable.values.exists(_.contains(unknown)), s"$m: the dynamic callback call was removed")
     }
 
   test("optional copies of other higher-order calls stay under --no-step-copies and the size cap"):
@@ -300,10 +304,10 @@ class SpecialisationSuite extends munit.FunSuite, EmitHarness:
     val _ = check("optional_copies", src, "5\n", in = optional ++ off)
     optional.foreach { m =>
       val reachable = calledFromMain(packaged("optional_copies", src, m))
-      val indirect = reachable.collect { case (name, body) if body.contains("%code.") => name }.toList.sorted
+      val indirect = reachable.collect { case (name, body) if body.contains(unknown) => name }.toList.sorted
       assertEquals(indirect, Nil, s"$m: $indirect")
     }
     off.foreach { m =>
       val reachable = calledFromMain(packaged("optional_copies", src, m))
-      assert(reachable.values.exists(_.contains("%code.")), s"$m: the optional map copy was not turned off")
+      assert(reachable.values.exists(_.contains(unknown)), s"$m: the optional map copy was not turned off")
     }

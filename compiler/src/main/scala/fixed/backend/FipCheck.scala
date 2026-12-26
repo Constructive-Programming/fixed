@@ -256,8 +256,10 @@ object FipCheck:
           val moved = rest.collectFirst { case Atom.IntC(m, _) => m.toInt }.getOrElse(0)
           val known = a.fields(x.name, tags.get(x.name)).left.map(why => fault(s"$why for the cell `${x.name}`"))
           val dropped = known.merge.filter((slot, _) => (moved & 1 << slot) == 0)
+
+          /** Also where it takes each capture out: who calls it by name may hold its closure more than once. */
           val what =
-            if receives(a, g, x) then dropped.take(1).map(_ => "drops its closure, which holds what it captures")
+            if receives(a, g, x) then known.merge.take(1).map(_ => "drops its closure, which holds what it captures")
             else dropped.flatMap((slot, _) => field(x, tags, slot))
           what.map(error(x, _)) ++ ops(b, tags, read)
         case Expr.Let(x, Rhs.Call(f, as, true), b) if !ends(f) && RuntimeCalls(f, as, x.ctype).by.nonEmpty =>

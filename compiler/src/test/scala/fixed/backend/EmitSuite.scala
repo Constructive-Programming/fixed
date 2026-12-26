@@ -228,7 +228,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   }
 
   /** [[Steps]]: a loop or other closure-only callee given a known closure is copied for its code
-    * and calls the code's explicit-capture helper directly, with no call through a code pointer;
+    * and calls the code's explicit-capture helper directly, with no call of an unknown closure;
     * one that also keeps the closure is not copied.
     */
   test("a loop's known step is a direct call; a loop that keeps its closure is not copied"):
@@ -240,7 +240,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       assertEquals(copies.size, 5 + 1 + 2 + 5 + 1, s"$m: ${fns.keys}")
       copies.foreach { (n, d) =>
         val onward = "@\"fx_u_[^\"]*@".r.findFirstIn(d._2).isDefined
-        assert(!d._2.contains("%code.") && onward, s"$m: $n calls neither its step's explicit helper nor a copy")
+        assert(!d._2.contains("@\"fx_u_fn.") && onward, s"$m: $n calls neither its step's explicit helper nor a copy")
       }
       List("kept").foreach(f => assert(!fns.keys.exists(_.startsWith(s"@\"fx_u_$f@")), s"$m: $f copied"))
     }
@@ -835,25 +835,15 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
   test("closures take and return narrow scalars in slots, across functions and through an abort (4.1.M3)"):
     check("closure_slots", closures, "-110 200 -1.5 true q 2.5\n3.25\nbig\n")
 
-  /** A closure's exclusive and shared code pointers are payload slots 0 and 1, at bytes 16 and 24 of
-    * a cell with a header: stored zero-extended to 64 bits where the closure is built, padded to the
-    * slot with zeros in a static closure (`() -> ()`), and loaded straight from the slot by a call.
+  /** A closure of one capture has a payload of 8 bytes; its tag is a symbol the link gives a number, also in a static
+    * closure (`() -> ()`), and a call of a closure goes to a function the link writes.
     */
-  test("a closure's code pointers are its slots 0 and 1, each a full 64-bit slot (Rules CM3.3, PR5.6)"):
+  test("a package's closure is a cell of its captures under a tag of the link (Rules PR5.6.a, CM8.8.a)"):
     val ir = packaged("closure_slots", closures)
-    val code = "%fx\\.code \\{ ptr @\"fx_u_lambda[^\"]*\", \\[0 x i64\\] zeroinitializer \\}"
-    assert(s"<\\{ i64 -1, i16 -1, i16 0, i32 0, $code, $code \\}>".r.findFirstIn(ir).isDefined, ir)
-    val stores =
-      ("%(wd\\.cd\\.\\d+) = ptrtoint ptr @\"fx_u_lambda[^\"]*\" to i64\n" +
-        "  %(st\\.\\d+) = getelementptr inbounds i8, ptr %\\S+, i64 (\\d+)\n  store i64 %(\\S+), ptr %(\\S+)\n").r
-        .findAllMatchIn(ir)
-        .map(m => (m.group(3), m.group(1) == m.group(4) && m.group(2) == m.group(5)))
-        .toList
-    assertEquals(stores.map(_._1).toSet, Set("16", "24"), ir)
-    assert(stores.forall(_._2), ir)
-    val loads =
-      "%code\\.\\d+\\.p = getelementptr inbounds i8, ptr %\\S+, i64 (\\d+)".r.findAllMatchIn(ir).map(_.group(1)).toSet
-    assert(loads.contains("24") && loads.subsetOf(Set("8", "16", "24")), s"$loads\n$ir")
+    val tag = "ptrtoint \\(ptr @\"fx\\.tag\\.p::lambda[^\"]*\" to i(16|32)\\)"
+    assert(s"<\\{ i64 -1, i16 $tag, i16 0, i32 0 \\}>".r.findFirstIn(ir).isDefined, ir)
+    assert(s"alloc\\w*\\([^\\n]*i32 $tag, i32 \\d+, i64 8\\)".r.findFirstIn(ir).isDefined, ir)
+    assert("call i64 @\"fx\\.fn\\.(own|code)\\.".r.findFirstIn(ir).isDefined, ir)
 
   /** Widening and narrowing cancel out in a round trip, so the convention itself is checked here.
     * A closure call names the instructions that widen its argument `i` as `%wd.<call>.<i>`. The
@@ -863,7 +853,9 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     val ir = packaged("closure_slots", closures)
     val types = (args: String) => args.split(", ").map(_.takeWhile(_ != ' ')).toSet
     val calls =
-      "call (\\S+) %code\\.\\d+\\(([^)]*)\\)".r.findAllMatchIn(ir).map(m => (m.group(1), m.group(2), m.matched))
+      "call (\\S+) @\"fx\\.fn\\.[^\"]*\"\\(([^)]*)\\)".r.findAllMatchIn(ir).map(m =>
+        (m.group(1), m.group(2), m.matched)
+      )
     val defs = Native.definitions(ir).collect {
       case (n, (ret, f)) if n.startsWith("@\"fx_u_lambda") && !n.contains("@direct") && !n.contains("@explicit") =>
         (ret, f.drop(1).takeWhile(_ != ')'), n)
@@ -872,7 +864,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     (calls.toList ++ defs).foreach((ret, args, what) =>
       assert((types(args) + ret).subsetOf(Set("i64", "ptr")), s"not a slot convention: $what")
     )
-    val (caller, callee) = ("%(\\S+)\\.s = call i64 %code\\.\\d+\\([^)]*\\)\n", "i64 %(\\S+)\\.s\\) \\{\nentry:\n")
+    val (caller, callee) =
+      ("%(\\S+)\\.s = call i64 @\"fx\\.fn\\.[^\"]*\"\\([^)]*\\)\n", "i64 %(\\S+)\\.s\\) \\{\nentry:\n")
     List(
       "%wd\\.\\d+\\.\\d+ = sext i8 " -> "no i8 argument is sign-extended",
       "%wd\\.\\d+\\.\\d+ = zext i8 " -> "no u8 argument is zero-extended",
@@ -899,7 +892,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
       s"fn ends(w: W) -> String =\n    match w:\n        W.W(${pats.mkString(", ")}) => a.concat(z).concat(n.show())\n\n" +
       s"fn main() -> () with Console =\n    Console.printLine(ends(W.W(${args.mkString(", ")})))\n"
 
-  /** A closure capturing `refs` Strings, after its two code slots. */
+  /** A closure capturing `refs` Strings. */
   private def captures(refs: Int) =
     val lets = (0 until refs).map(i => s"    let s$i = \"a\".concat(\"$i\")\n").mkString
     header + "fn call(f: () -> String) -> String = f()\n\n" + "fn main() -> () with Console =\n" + lets +
@@ -911,8 +904,8 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     check("wide", wide(bits), s"a0a${bits - 1}7\n")
     check(
       "captures",
-      captures(bits - Layout.closureCode),
-      (0 until bits - Layout.closureCode).map(i => s"a$i").mkString + "\n"
+      captures(bits),
+      (0 until bits).map(i => s"a$i").mkString + "\n"
     )
 
   /** A program's own `cap Show` on `u64` runs its own body, directly and through a table. */
@@ -954,7 +947,7 @@ class EmitSuite extends munit.FunSuite, EmitHarness:
     assert(ir.contains("fcmp oeq double"), ir)
 
   test("a reference beyond the reference map is B005, not a leak (4.1.M2)"):
-    List(wide(bits + 1) -> "wide_over", captures(bits - Layout.closureCode + 1) -> "captures_over").foreach {
+    List(wide(bits + 1) -> "wide_over", captures(bits + 1) -> "captures_over").foreach {
       (src, name) =>
         val ds = lowered(name, src).fold(identity, _ => fail(s"$name lowered"))
         assert(ds.exists(d => d.code == DiagCode.B005 && d.message.contains(s"payload slot $bits")), ds)

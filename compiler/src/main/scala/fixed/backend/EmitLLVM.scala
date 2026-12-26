@@ -25,8 +25,8 @@ import fixed.backend.EmitLLVM.Label
   * (`spec/memory_management.md` §7.1), so a function of `unmarked`, proved unable to abort
   * ([[Aborts.total]]), writes none: no `fx_hole()`, no store of it, and a fill is a plain store.
   *
-  * A closure's payload slots 0 and 1 hold its exclusive and its shared code pointer, and its
-  * captures follow from slot 2; a capability table is an array of `%fx.codes` pairs. A slot is 64
+  * A closure is a cell of its captures under a tag that the link gives ([[ClosureLink]]); a
+  * capability table is an array of `%fx.codes` pairs. A slot is 64
   * bits on every target, so the IR names every slot by its byte offset `8 * i` past the header and
   * the same text builds for a 32-bit target as well.
   */
@@ -37,11 +37,11 @@ final class EmitLLVM(
     unmarked: Set[String] = Set.empty,
     diagWitnesses: Map[String, (String, CType)] = Map.empty,
     diagNames: Map[String, String] = Map.empty,
-    diagActive: Boolean = false,
     exports: Map[String, String] = Map.empty,
     failureKeys: Map[BigInt, String] = Map.empty,
     lanes: Map[String, Lanes.Loop] = Map.empty,
-    offers: Map[String, String] = Map.empty
+    offers: Map[String, String] = Map.empty,
+    pkg: String = ""
 ):
   private val out = new StringBuilder
   private val ids = Iterator.from(1)
@@ -53,6 +53,9 @@ final class EmitLLVM(
   private val declared = mutable.LinkedHashMap.empty[String, String]
   private val statics = mutable.LinkedHashMap.from(offers)
   private val entries = mutable.Set.empty[String]
+
+  /** The code of each closure built, and its exclusive entry. */
+  private val closures = mutable.LinkedHashMap.empty[String, String]
   private val signatures = mutable.Map.empty[String, Fn]
 
   /** The function being emitted. */
@@ -75,16 +78,11 @@ final class EmitLLVM(
     signatures ++= fns.map(f => f.name -> f)
     val bodies =
       fns.map(f => emitting.withValue(f.name)(scope.withValue(placed.scope(f))(function(f)))).mkString("\n")
-    val diagEntries = if diagActive then fns.flatMap(f => displayOf(f.name).map(d => (f.name, d))) else Nil
-    if diagEntries.nonEmpty then
-      val entries = diagEntries.map { (fn, d) =>
-        val sn = strings.getOrElseUpdate(d, s"str.${strings.size + 1}")
-        s"%fx.diagfn { ptr ${EmitLLVM.user(fn)}, ptr @$sn }"
-      }.mkString(", ")
-      statics("fx_diag_fn_table") =
-        s"@fx_diag_fn_table = global [${diagEntries.size} x %fx.diagfn] [ $entries ]\n" +
-          s"@fx_diag_fn_count = global i64 ${diagEntries.size}\n"
-    val globals = strings.map((s, name) => stringGlobal(name, s)).mkString + statics.values.mkString
+    val built = closures.map((code, exclusive) =>
+      ClosureLink.tagSymbol(closureId(code)) +
+        ClosureLink.line(closureId(code), signatures(code), exclusive, displayOf(code).getOrElse("?"))
+    ).mkString
+    val globals = strings.map((s, name) => EmitLLVM.stringGlobal(name, s)).mkString + statics.values.mkString + built
     val decls = (EmitLLVM.always ++ declared.values).mkString("\n")
     s"${InstanceIds.lines(failureKeys)}${EmitLLVM.types}$globals\n$decls\n\n$bodies${LoopHints.nodes(short.values)}"
 
@@ -257,7 +255,7 @@ final class EmitLLVM(
       case Rhs.Reuse(token, tag, fields, _) =>
         val types = fields.map(_.tpe)
         val size = 8 * fields.size
-        val map = refs(types, 0)
+        val map = refs(types)
         line(s"  %${x.name} = call ptr @fx_alloc_at(ptr ${operand(token)}, i32 ${tag16(tag)}, i32 $map, i64 $size)")
         store(x, fields.zip(Layout.slots(types)))
         Some(label)
@@ -283,38 +281,31 @@ final class EmitLLVM(
         Some(label)
       case c @ Rhs.Closure(code, Nil, _) =>
         val name = s"closure.$code"
-        val slots = codes(c).map(p => s"%fx.code { ptr $p, [0 x i64] zeroinitializer }")
-        statics(name) = s"@\"$name\" = private unnamed_addr constant <{ i64, i16, i16, i32, %fx.code, %fx.code }> " +
-          s"<{ i64 -1, i16 ${tag16(Layout.closureTag)}, i16 0, i32 0, ${slots.mkString(", ")} }>, align 8\n"
+        statics(name) = s"@\"$name\" = private unnamed_addr constant <{ i64, i16, i16, i32 }> " +
+          s"<{ i64 -1, i16 ${closureTag(c, 16)}, i16 0, i32 0 }>, align 8\n"
         aliases(x.name) = s"@\"$name\""
         Some(label)
       case c @ Rhs.Closure(_, captures, _) =>
         allocate(x, c)
-        codes(c).zipWithIndex.foreach((p, slot) => put(x, slot, slotted(p, CType.Boxed, s"cd.${ids.next()}")))
-        store(x, captures.zip(Layout.slots(captures.map(_.tpe), first = Layout.closureCode)))
+        store(x, captures.zip(Layout.slots(captures.map(_.tpe))))
         Some(label)
-      case c: Rhs.CallClosure => indirect(x, c); Some(label)
-      case c: Rhs.CallTable   => indirect(x, c); Some(label)
 
-  /** `x = call`: call the code pointer `call` selects in its closure or table (its exclusive or shared
-    * entry), with that closure or table and its arguments as `i64` slots, and narrow the slot it returns
-    * into `x` (Rule CM3.3(3)). A closure holds its code pointers in payload slots 0 and 1; a table
-    * is an array of `%fx.codes` pairs.
-    */
-  private def indirect(x: Var, call: Rhs.CallClosure | Rhs.CallTable): Unit =
-    val n = ids.next()
-    val code: Var = Var(s"code.$n", CType.Boxed)
-    val (self, args) = call match
+      /** The link writes the function called (Rule CM8.8.a). */
       case Rhs.CallClosure(c, args, exclusive) =>
-        val at = header(c) + (if exclusive then 0 else 8)
-        line(s"  %code.$n.p = getelementptr inbounds i8, ptr ${operand(c)}, i64 $at")
-        (c, args)
+        require(header(c) == 16, "a closure in a cell with no count: its tag is not where the link reads it")
+        val f = ClosureLink.call(ClosureLink.kinds(args.map(_.tpe), x.ctype), exclusive)
+        declared(f) = s"declare i64 $f(${("ptr" :: args.map(_ => "i64")).mkString(", ")})"
+        callIndirect(x, f, c, args)
+        Some(label)
+
+      /** A table is an array of `%fx.codes` pairs: an entry's exclusive code pointer, then its shared one. */
       case Rhs.CallTable(t, entry, args, exclusive) =>
+        val code: Var = Var(s"code.${ids.next()}", CType.Boxed)
         val which = if exclusive then 0 else 1
-        line(s"  %code.$n.p = getelementptr inbounds %fx.codes, ptr ${operand(t)}, i32 $entry, i32 $which")
-        (t, args)
-    load(code)
-    callIndirect(x, operand(code), self, args)
+        line(s"  %${code.name}.p = getelementptr inbounds %fx.codes, ptr ${operand(t)}, i32 $entry, i32 $which")
+        load(code)
+        callIndirect(x, operand(code), t, args)
+        Some(label)
 
   /** Call `code` with `self` (a closure or a table) and `args` as `i64` slots, and narrow the slot
     * it returns into `x` (Rule CM3.3(3)).
@@ -326,9 +317,12 @@ final class EmitLLVM(
     line(s"  %${x.name}.s = call i64 $code($argList)")
     narrow(x, s"%${x.name}.s")
 
-  /** A closure's code pointers, in the order of its slots: the exclusive entry, then the shared one. */
-  private def codes(c: Rhs.Closure): List[String] =
-    List(EmitLLVM.user(orCode(c.exclusive, c.code)), EmitLLVM.user(c.code))
+  private def closureId(code: String): String = s"$pkg::$code"
+
+  /** The tag of closure `c`, which the link gives a number (Rule CM8.8.a). */
+  private def closureTag(c: Rhs.Closure, bits: Int): String =
+    closures(c.code) = orCode(c.exclusive, c.code)
+    ClosureLink.tag(closureId(c.code), bits)
 
   /** `x = a`: an alias, or a conversion where exactly one of them is a slot (Rule CM3.3), or
     * where a value travels as an abort payload's pointer-sized field and back (`Lower.operation`).
@@ -355,12 +349,12 @@ final class EmitLLVM(
       case CType.Boxed | CType.Witness | CType.Table | CType.Position => true
       case _                                                          => false
 
-  /** The reference map of a cell whose slots from `first` hold `types`, as an `i32` operand: the
+  /** The reference map of a cell whose slots hold `types`, as an `i32` operand: the
     * static bits of its references, or'ed at run time with the `kind` (at offset 0) of each slot
     * field's witness, shifted to that field's bit (Rules CM3.4, PR3.1).
     */
-  private def refs(types: List[CType], first: Int): String =
-    types.zip(Layout.slots(types, first)).foldLeft(Layout.refs(types, first).toString) {
+  private def refs(types: List[CType]): String =
+    types.zip(Layout.slots(types)).foldLeft(Layout.refs(types).toString) {
       case (map, (CType.Slot(w), slot)) =>
         val n = ids.next()
         line(s"  %kind.$n.w = load i64, ptr ${operand(Var(w, CType.Witness))}")
@@ -482,20 +476,19 @@ final class EmitLLVM(
   /** Allocate the cell of `x = c`, a data value or a closure with captures. */
   private def allocate(x: Var, c: Rhs.Con | Rhs.Closure): Unit =
     val (tag, map, slots) = c match
-      case Rhs.Con(tag, fields)        => (tag, refs(fields.map(_.tpe), 0), fields.size)
-      case Rhs.Closure(_, captures, _) =>
-        (Layout.closureTag, refs(captures.map(_.tpe), Layout.closureCode), captures.size + Layout.closureCode)
+      case Rhs.Con(tag, fields)            => (tag16(tag).toString, refs(fields.map(_.tpe)), fields.size)
+      case c @ Rhs.Closure(_, captures, _) => (closureTag(c, 32), refs(captures.map(_.tpe)), captures.size)
     val on = placed.area(emitting.value, x.name) match
       case None                   => "fx_alloc("
       case Some(Frames.Area.Dest) => "fx_dest_alloc(ptr %fx.dest, "
       case Some(Frames.Area.Own)  => s"fx_frame_alloc${if header(x) == 8 then "_bare" else ""}(ptr $own, "
-    line(s"  %${x.name} = call ptr @${on}i32 ${tag16(tag)}, i32 $map, i64 ${8 * slots})")
+    line(s"  %${x.name} = call ptr @${on}i32 $tag, i32 $map, i64 ${8 * slots})")
 
   /** A cell's tag, which its header holds in 16 bits, beside the size of its block (`fixed_rt.c`):
-    * a variant index, or the closure tag -1.
+    * a variant index.
     */
   private def tag16(tag: Int): Int =
-    require(tag >= -1 && tag < 0x10000, s"the tag $tag does not fit a cell's 16 bits")
+    require(tag >= 0 && tag < 0x10000, s"the tag $tag does not fit a cell's 16 bits")
     tag
 
   private def store(x: Var, fields: List[(Atom, Int)]): Unit =
@@ -914,14 +907,6 @@ final class EmitLLVM(
         line(s"  %dt.$n = call ptr (ptr, i64, i64, ...) @fx_table($args)")
         s"%dt.$n"
 
-  /** A string constant: a static heap object (`rc = -1`, never counted or freed). Layout as `fx_string`. */
-  private def stringGlobal(name: String, s: String): String =
-    val bytes = s.getBytes("UTF-8")
-    val body =
-      bytes.map(b => if b >= 0x20 && b < 0x7f && b != '"' && b != '\\' then b.toChar.toString else f"\\$b%02X").mkString
-    s"@$name = private unnamed_addr constant <{ i64, i16, i16, i32, i64, [${bytes.length + 1} x i8] }> " +
-      s"<{ i64 -1, i16 0, i16 0, i32 0, i64 ${bytes.length}, [${bytes.length + 1} x i8] c\"$body\\00\" }>, align 8\n"
-
   private def line(s: String): Unit =
     val _ = out.append(s).append('\n')
 
@@ -932,15 +917,11 @@ object EmitLLVM:
 
   /** The module's named struct types. A table is an array of code pairs, whose fields are `ptr`, so
     * the target lays them out, and a witness's code pointers are read by field index for the same
-    * reason. `%fx.code` is a code pointer in a 64-bit slot of a static closure: the empty `i64`
-    * array aligns and pads it to 8 bytes on every target, the padding zero, as a slot's upper half
-    * is on a 32-bit target (Rule CM3.3).
+    * reason.
     */
   private val types =
     "%fx.codes = type { ptr, ptr }\n" +
-      "%fx.code = type { ptr, [0 x i64] }\n" +
-      "%fx.witness = type { i64, ptr, ptr, ptr, i64, ptr }\n" +
-      "%fx.diagfn = type { ptr, ptr }\n"
+      "%fx.witness = type { i64, ptr, ptr, ptr, i64, ptr }\n"
 
   /** The runtime's value witness record `fx_witness`: `kind`, then the `dup`, `drop` and `copy`
     * code pointers, which are pointer-width, and `width`.
@@ -975,6 +956,14 @@ object EmitLLVM:
     Map(Accessors.immPut -> List(true, true, true, true), Accessors.openGet -> List(true, false, true, true, true))
 
   /** A user function's LLVM name, quoted: instance names carry type arguments. */
+  /** A string constant: a static heap object (`rc = -1`, never counted or freed). Layout as `fx_string`. */
+  private[backend] def stringGlobal(name: String, s: String): String =
+    val bytes = s.getBytes("UTF-8")
+    val body =
+      bytes.map(b => if b >= 0x20 && b < 0x7f && b != '"' && b != '\\' then b.toChar.toString else f"\\$b%02X").mkString
+    s"@$name = private unnamed_addr constant <{ i64, i16, i16, i32, i64, [${bytes.length + 1} x i8] }> " +
+      s"<{ i64 -1, i16 0, i16 0, i32 0, i64 ${bytes.length}, [${bytes.length + 1} x i8] c\"$body\\00\" }>, align 8\n"
+
   private[backend] def user(name: String): String = s"@\"fx_u_$name\""
 
   private[backend] def llType(t: CType): String =

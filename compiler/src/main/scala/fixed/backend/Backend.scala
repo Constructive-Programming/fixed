@@ -39,10 +39,10 @@ final case class Analysed(
     nestedNames: Map[String, String] = Map.empty,
     diagnosticWitnesses: Map[String, (String, CType)] = Map.empty,
     diagnosticNames: Map[String, String] = Map.empty,
-    diagnosticActive: Boolean = false,
-    failureKeys: Map[BigInt, String] = Map.empty,
     diverging: Set[String] = Set.empty,
-    closures: Dispatch.Closures = Dispatch.Closures()
+    failureKeys: Map[BigInt, String] = Map.empty,
+    closures: Dispatch.Closures = Dispatch.Closures(),
+    pkg: String = ""
 ):
   /** Function `f` as a diagnostic names it: a nested function by its name in the source. */
   def shown(fn: String): String =
@@ -205,11 +205,11 @@ object Backend:
                   forks.total,
                   a.diagnosticWitnesses,
                   a.diagnosticNames,
-                  a.diagnosticActive,
                   exports.map((f, symbol) => forks.second.getOrElse(f, f) -> symbol),
                   a.failureKeys,
                   lanes,
-                  forks.offers
+                  forks.offers,
+                  a.pkg
                 ).program(forks.counted))
               )
             case problems => Left(problems)
@@ -317,10 +317,10 @@ object Backend:
         lower.nestedNames.toMap,
         lower.diagnosticWitnesses,
         lower.diagnosticNames,
-        lower.diagnosticActive,
-        lower.failureKeys.toMap,
         lower.diverging.toSet,
-        closures
+        lower.failureKeys.toMap,
+        closures,
+        unit.packageName.getOrElse("")
       )
     }
   }
@@ -356,7 +356,7 @@ object Backend:
     * the wasi-sdk clang and sysroot unless `compiler` and `sysroot` say otherwise. The IR carries
     * no triple, so the same text serves every target. `amdgcn` builds a GPU code object and a host
     * launcher instead ([[Gpu.ship]]), without counters or checks. `cpu` names the processor the program may assume
-    * ([[cpuFlags]]).
+    * ([[cpuFlags]]). `others` are further modules of the program, those of other packages, linked into the same one.
     *
     * One process compiles the runtime once for each compiler and flags ([[runtimes]]): the tests build hundreds of
     * programs.
@@ -371,10 +371,13 @@ object Backend:
       compiler: Option[String] = None,
       gpuArch: Option[String] = None,
       hipcc: Option[String] = None,
-      cpu: Option[String] = None
+      cpu: Option[String] = None,
+      others: List[String] = Nil
   ): Either[Diagnostic, Path] =
     if target.exists(_.startsWith("amdgcn")) && cpu.isDefined then
       Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, "a GPU target takes --gpu-arch, not --cpu"))
+    else if target.exists(_.startsWith("amdgcn")) && others.nonEmpty then
+      Left(Diagnostic(Severity.Error, DiagCode.B004, Span.NoSpan, "a GPU target takes one package"))
     else if target.exists(_.startsWith("amdgcn")) then
       Gpu.ship(ir, out, Gpu.Tools(gpuArch, compiler, hipcc), checks || stats)
     else
@@ -393,8 +396,16 @@ object Backend:
           val runtime = Seq(cc, "-O2", "-std=c11", "-c", "-emit-llvm") ++ platform ++
             (if checks then Seq("-DFX_CHECK_EXCL", "-DFX_CHECK_FRAME", "-DFX_CHECK_FREE") else Nil) ++
             (if stats then Seq("-DFX_STATS") else Nil)
+          val modules = others.zipWithIndex.map((module, i) =>
+            val at = dir.resolve(s"${out.getFileName}.$i.ll")
+            Files.writeString(at, module) -> dir.resolve(s"${out.getFileName}.$i.bc").toString
+          )
+          val read = modules.map((module, bitcode) =>
+            Seq(cc, "-c", "-emit-llvm", "-Wno-override-module") ++ platform ++ Seq("-o", bitcode, module.toString)
+          )
           val program = Seq(cc, "-O2", "-Wno-override-module") ++ platform ++
             Seq("-o", out.toString, ll.toString) ++
+            modules.flatMap((_, bitcode) => Seq("-Xclang", "-mlink-bitcode-file", "-Xclang", bitcode)) ++
             Seq("-Xclang", "-mlink-builtin-bitcode", "-Xclang", bc.toString, "-lm")
           val run = runner(log)
           val code =
@@ -407,7 +418,7 @@ object Backend:
                   val status = run(runtime ++ Seq("-o", bc.toString, rt.toString))
                   if status == 0 then runtimes(runtime) = Files.readAllBytes(bc)
                   status
-              if compiled != 0 then compiled else run(program)
+              (read :+ program).foldLeft(compiled)((status, command) => if status == 0 then run(command) else status)
             catch case _: java.io.IOException => -1
           if code == 0 then Right(out)
           else
