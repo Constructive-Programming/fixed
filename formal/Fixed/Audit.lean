@@ -13,6 +13,11 @@ import Fixed.Memory.Runtime.Lanes
 import Fixed.Memory.Runtime.Splice
 import Fixed.Parallel
 import Fixed.Concurrent
+import Fixed.Facts
+import Fixed.Divergence
+import Fixed.Reduce
+import Fixed.Measure
+import Fixed.Packages
 
 /-- info: 'Fixed.soundness' depends on axioms: [propext] -/
 #guard_msgs in
@@ -387,3 +392,91 @@ import Fixed.Concurrent
 /-- info: 'Fixed.Concurrent.leftFirst_ends' does not depend on any axioms -/
 #guard_msgs in
 #print axioms Fixed.Concurrent.leftFirst_ends
+
+/-- info: 'Fixed.Facts.remove_ok' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Facts.remove_ok
+
+/-- info: 'Fixed.Facts.false_premise' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Facts.false_premise
+
+/-- info: 'Fixed.Facts.after_ok' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Facts.after_ok
+
+/-- info: 'Fixed.Facts.lanes_same' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Facts.lanes_same
+
+/-- info: 'Fixed.Facts.in_order_right' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Facts.in_order_right
+
+/-- info: 'Fixed.Facts.lanes_wrong' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Facts.lanes_wrong
+
+/-- info: 'Fixed.Facts.repeated_ok' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Facts.repeated_ok
+
+/-- info: 'Fixed.Divergence.lanes_partial' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Divergence.lanes_partial
+
+/-- info: 'Fixed.Divergence.lanes_same' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Divergence.lanes_same
+
+/-- info: 'Fixed.Divergence.lanes_hang' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Divergence.lanes_hang
+
+/-- info: 'Fixed.Divergence.fixed_point' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Divergence.fixed_point
+
+/-- info: 'Fixed.Divergence.no_self_data' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Divergence.no_self_data
+
+/-- info: 'Fixed.Reduce.runs_same' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Reduce.runs_same
+
+/-- info: 'Fixed.Reduce.unsigned_same' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Reduce.unsigned_same
+
+/-- info: 'Fixed.Reduce.signed_differs' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Reduce.signed_differs
+
+/-- info: 'Fixed.Measure.remove' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Measure.remove
+
+/-- info: 'Fixed.Measure.resets' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Measure.resets
+
+/-- info: 'Fixed.Measure.fill_ends' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Measure.fill_ends
+
+/-- info: 'Fixed.Measure.kids_end' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Fixed.Measure.kids_end
+
+/-- info: 'Fixed.Packages.export_needs_witness' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Packages.export_needs_witness
+
+/-- info: 'Fixed.Packages.at_instance' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Fixed.Packages.at_instance
+
+/-- info: 'Fixed.Packages.all_released' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Fixed.Packages.all_released

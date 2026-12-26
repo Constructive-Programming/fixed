@@ -4,6 +4,11 @@ import Fixed.Indexed
 import Fixed.Quantity
 import Fixed.Parallel
 import Fixed.Concurrent
+import Fixed.Facts
+import Fixed.Divergence
+import Fixed.Reduce
+import Fixed.Measure
+import Fixed.Packages
 import Fixed.Examples
 import Fixed.Memory.Examples
 import Fixed.Memory.Heap.Examples

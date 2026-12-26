@@ -63,6 +63,17 @@ guarded in the audit. There are no `sorry`, `admit`, custom axioms, or external 
 - `Concurrent.lean`: `par` and `race` (`spec/effects.md` Rule E4.7). `quiet_unique`: a program without
   `race` has one result. `race_differs`: with it there may be two. `leftFirst_ends`: a handler that runs
   the left side only gives a result the program may have.
+- `Facts.lean`: checks that the prover removes (`spec/effects.md` Rule E3.6.d), in order and in lanes. `remove_ok`: under a true
+  premise the check changes nothing. `after_ok`: what follows a call may rely on what holds where the call returns. `lanes_same`: a
+  lane may rely on what holds before the fork. `lanes_wrong`: on what its neighbour gives, it may not, even if it uses no value of it.
+  The compiler breaks this rule today (gap 24 of `docs/feature-matrix.md`).
+- `Divergence.lean`: elements that may not end. `lanes_same` needs each to end, which `Parallel.lean` takes for granted;
+  `lanes_hang` shows why. `no_self_data`: with data that holds a function of itself (OQ-T5) not every function returns a value.
+- `Reduce.lean`: a fold cut into runs (site 3 of Rule Q5.13.a, not built). `runs_same` for an associative `op` with its identity;
+  `unsigned_same` for a checked sum of unsigned numbers; `signed_differs`: for signed numbers the overflow moves.
+- `Measure.lean`: the measures of `spec/type_system.md` Rule 7.4.h. `remove`: a measure that rises at no call takes away the calls at which it
+  falls, and if the others end, all do. `fill_ends`, `kids_end`: two recursions the compiler refuses that do end.
+- `Packages.lean`: `export_needs_witness`, `at_instance` and `all_released`: what an interface must carry about witnesses and releases.
 - `Examples.lean`: accepted and rejected terms, a beta step, substitution under
   nested binders, empty elimination, reusable functions, and branch versus
   sequential quantities.

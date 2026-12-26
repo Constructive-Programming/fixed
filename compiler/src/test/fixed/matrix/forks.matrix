@@ -81,6 +81,37 @@ fn run(t: Tr) -> Tr =
 @call run(Tr.unfold(5, (k: u64) -> if k == 0: Tr.Lf else: Tr.Nd(k - 1, k, k - 1))).fold(() -> 1, (l, v, r) -> l.wrappingAdd(v).wrappingAdd(r))
 => in order (gap 17)
 
+## row a read allowed by the first
+@code
+fn below(a: Array of u64) -> cap of u64 =
+    prop b: Self < a.size()
+
+fn knows(i: u64, a: Array of u64) -> cap of u64 =
+    prop k: 0 <= Self && i < a.size()
+
+data Known:
+    Known(i: u64, x: u64, a: Array of u64)
+
+    prop ok: forall (w: Self) -> 0 <= w.x && w.i < w.a.size()
+
+fn run(k: u64, i: u64, a: Array of u64, j: u64 is below(a)) -> u64 is knows(i, a) with Fail of u64 + OutOfBounds =
+    if k == 0:
+        let v = a.at(j)
+        if i < a.size(): v else: Fail.fail(v)
+    else:
+        let x = run(k - 1, i, a, j)
+        let p = Known.Known(i, x, a)
+        let y = run(k - 1, i, p.a, p.i)
+        x.wrappingAdd(y)
+
+fn kept(i: u64) -> u64 =
+    handle run(6, i, Updating.tabulate(4, (i) -> i), 2):
+        Fail.fail(e) => e
+        OutOfBounds.outOfBounds() => 0
+        return(v) => v
+@call kept(3)
+=> lanes (gap 24)
+
 ## row a loop that sums
 @code fn run(i: u64, s: u64) -> u64 = if i == 0: s else: run(i - 1, s.wrappingAdd(i))
 @call run(6, 0)

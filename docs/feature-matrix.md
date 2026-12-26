@@ -74,6 +74,18 @@ Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))   // never forks
 
 - **What is done with two results** does not matter: built into a value, bound first, added or multiplied, the calls fork. Two
   calls on the parts of a tree that the function takes apart do not (gap 17), and neither does a loop or a `fold` that sums (gap 18).
+- **What the prover used does matter, and the fork does not ask** (gap 24). `y` needs no value of `x`, so the two calls fork. But its
+  index is in range only because `x` returned, and `x` may still be running, or about to fail:
+
+```
+let x = run(k - 1, i, a, j)      // -> u64 is knows(i, a): where it returns, i < a.size()
+let p = Known.Known(i, x, a)     // its invariant is i < a.size(), proved by x
+let y = run(k - 1, i, p.a, p.i)  // the box is never built, so this is run(k - 1, i, a, i)
+```
+
+  With an `i` out of range one lane gives the `Fail` of `x`. Two or more read at `a[i]` with no test and crash, in every run tried once
+  the calls are long enough to wake another thread; with `100 / p.i` in place of the read it is `SIGFPE`. The cell uses an `i` in
+  range, so that its two builds agree.
 
 ## Cut 2: obligation × position of the code × source of the fact
 
@@ -305,6 +317,7 @@ The numbers are names, not an order. "Refused" is a program that should build; "
 | 1 | Data that holds a function of itself lets an endless computation into a lane; the result depends on the number of threads | wrong result | 5 |
 | 2 | A generic `pub fn` that needs its witness: invalid IR, or a crash with `par` | wrong code | 7 |
 | 3 | A `Resource` satisfaction that is not `pub`, on a `pub data`: importers never run the release | silent leak | 7 |
+| 24 | A lane runs an operation whose check was removed because the call before it returned, before that call has returned: `SIGSEGV`, `SIGFPE`, or a read of other memory | unsafe memory | 1, 2 |
 
 **B. Facts the prover loses.** The fact is in the program, and a check or an effect stays.
 
@@ -351,8 +364,37 @@ Suggestions:
 - **1.** `typer/Positivity.scala` finds such data already and is not used by the typer. A function that calls a function field of such
   data would perform `Diverge`; the lanes then refuse it by the rule they have. This reopens OQ-T5, so it is the owner's decision.
 - **2.** Export the shared version with its witnesses, and let an importer pass them. Until then an error is better than bad code.
+- **24.** The typer keeps, for each goal it proves, the values whose facts the proof used; a call is a side of a fork only if none of them
+  is the result of an earlier side. `x` above is then used by `y`, and the calls run in order.
 - **3.** An error where the type is `pub` and its `Resource` satisfaction is not, as `E063` is for private types.
 - **6 and 7** make the prover and generics one feature, in place of two that hide from each other. They need no new syntax.
+
+## What the Lean proofs say of each interaction
+
+`formal/` proves things of small models, not of the compiler ([README](../formal/README.md)). For the interactions of this page:
+
+| Interaction | In Lean | What it says |
+|---|---|---|
+| order of lanes × aborts | `Parallel.same_result`, `par_same` | the first abort in order counts, if every element ends |
+| `Diverge` × lanes | `Divergence.lanes_same`, `lanes_hang` | that condition is needed: without it a fork hides an abort for ever |
+| data that holds a function of itself × totality | `Divergence.no_self_data` | gap 1: where such data exists, not every function returns, whatever the rows say |
+| removed checks × lanes | `Facts.lanes_same`, `lanes_wrong` | gap 24: a lane may use what holds before the fork, or what it tests itself (`repeated_ok`), and no more |
+| early abort × facts | `Facts.after_ok` | gap 9 can be closed in order. **Close gap 24 first**: each new fact of this kind is one more that a lane may not use |
+| `assume` × removed checks | `Facts.false_premise` | a false assumption that is used makes the program unsafe |
+| associative `op` × lanes | `Reduce.runs_same` | gap 18: any cut into runs gives the fold, given associativity and an identity |
+| the same, where `op` may overflow | `Reduce.unsigned_same`, `signed_differs` | right for a checked unsigned sum; **wrong for a signed one**: a sum that returns in order may overflow in runs |
+| measures × recursion | `Measure.remove`, `resets` | the rule for counters is sound, and `T027` is right where two counters reset each other |
+| measures × arrays, `List of R` | `Measure.fill_ends`, `kids_end` | gaps 13 and 10: both recursions end, so to accept them is sound |
+| generics × packages | `Packages.export_needs_witness` | gap 2: no code without the witness is right for two types with one representation |
+| generics × prover | `Packages.at_instance` | gap 6: what is proved for every witness may be used at each type |
+| resources × packages | `Packages.all_released` | gap 3: an importer releases everything exactly if it sees every satisfaction |
+| counts × lanes | `Runtime.Fork.exec_ok`, `stop_ok` | plain counts are enough where lanes only borrow |
+| effects × reuse, `race` × `par` | `Runtime.abort_drop_ok`, `Concurrent.quiet_unique` | an abort part-way frees what was built; `Concurrent` may not enter a lane |
+
+Not in any model: `fip` together with lanes and lanes that keep or take apart a shared value (gaps 14 and 17), which need a proof that a lane may
+*own* a part of the parent's value; resources in lanes; handlers that resume; loads from what a lane borrows; floats; the depth of the stack;
+WebAssembly and the GPU; wrap-around in the prover's integers. `Concurrent.lean` lets a `par` end by its first abort also where a later side
+never ends, which the runtime does not: it waits.
 
 ## Axes that were easy to miss
 
