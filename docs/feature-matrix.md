@@ -1,0 +1,298 @@
+# Feature matrix
+
+**Measured 2026-12-26 at `cb8914d8`.** How the features of Fixed act on each other: the prover, parallel lanes, generics,
+the memory model, effects, packages and targets, and the ideas taken from other languages.
+
+There are far more than three axes, so this is a set of cuts. Each cut fixes most axes and shows three of them: rows,
+columns, and slices or the marks in a cell.
+
+**How a cell was filled.** About 380 small programs, one or more a cell, made from templates. A program was type checked, and
+where the cell is about running it was built by default and with `--no-specialise`, and each build was run with one lane and with
+eight. Results and exit codes had to agree; the one program where they do not is gap 1. Verdicts about lanes and tests come from
+`--explain-memory` and `--explain-effects`, counts from `--stats`. A cell is one shape of program, so "yes" means that this
+shape works, not that all do.
+
+| Mark | Meaning |
+|---|---|
+| yes | works, or the check or the count is gone |
+| test | works through a test at run time |
+| seq | correct, but runs in order |
+| `E…`, `B…`, `T…` | refused, with this code |
+| **gap** | should work by the rules, and does not |
+| · | the cell has no meaning, or was not measured |
+
+## The axes
+
+| Axis | Levels |
+|---|---|
+| Obligation | overflow, division, a read in range, a refined argument, an invariant, the end of a recursion |
+| Source of a fact | a condition, a refinement, an invariant, a result, a prop, a law |
+| Position of the code | same place, a lambda, a lane, a helper, a member, a generic function, another package |
+| Form of parallelism | `tabulate`, a function's own calls, a derived `fold`, `par` |
+| Work in a lane | reads, keeps or makes heap values; closures; members; effects |
+| Generics | known type, clone, shared version with witnesses, table of members |
+| Memory | immediate, frame, heap, reuse in place, borrowed, packed array |
+| Effect | none, arithmetic, abortive, handled inside, resuming, `Console`, `Diverge`, cleanup |
+| Contract | `par`, `fip`, a refinement, `linear`, `consume` |
+| Build | default, `--no-specialise`, a package, WebAssembly, GPU |
+| Trust | proved, assumed, open |
+| Lanes at run time | one, many |
+
+## Cut 1: form of parallelism × work in a lane × generics
+
+A cell gives *known type or clone* / *shared version of generic code*, where they differ.
+
+| Work of one step | `tabulate` | own calls, step after them | derived `fold` | `par` |
+|---|---|---|---|---|
+| computes an immediate | yes / seq | yes / test | yes | yes / test |
+| reads a shared string | yes / seq | yes | yes / seq | yes / seq |
+| keeps a shared string | `B005` | seq | · | `E113` |
+| makes a string and returns it | `B005` | yes | yes | yes |
+| calls a closure it was given | yes | yes | yes | yes |
+| calls a member of a capability | yes / seq | yes | yes / seq | yes / seq |
+| may abort, arithmetic or `Fail` | yes | yes | yes | yes |
+| aborts and handles it inside | yes | yes | yes | yes |
+| `Diverge` | seq | seq | seq | `E113` |
+| `Console` | seq | seq | seq | `E113` |
+
+- The abortive rows are the strongest part: every form keeps the first failure in order, and it is the same with one lane and eight.
+- "Keeps a shared string" is the one refusal that comes from the memory model alone (Rule MM17.3).
+- `tabulate` has no strings to return, as an array holds numbers and `bool` only (`B005`).
+- The shared version loses lanes for two reasons: a `tabulate` does not test the witness, and no form looks through a table.
+- **Position of the step.** The second column holds where the step comes after both calls. With an `if`, a `match`, a call
+  or a closure *between* them the function is no fork site, and the report does not say so. This is the order in which one
+  writes a node (gap 5):
+
+```
+Tree.Node(run(i - 1), if i > k: 1 else: 2, run(i - 1))   // never forks
+```
+
+## Cut 2: obligation × position of the code × source of the fact
+
+**First face: the fact is a condition, `if i < n: …`.** The columns are what it has to prove.
+
+| Position of the operation | `i + 1` | `i - 1` | `n / i` | `a.at(i)` | `a.set(i, v)` | invariant | read by a prop |
+|---|---|---|---|---|---|---|---|
+| same place, after a `let`, `match` on the condition | yes | yes | yes | yes | yes | yes | yes |
+| in the step of a `fold`, in a `tabulate` | yes | yes | yes | yes | yes | yes | yes |
+| in a lane of a `par` | yes | yes | yes | yes | yes | yes | yes |
+| in a lambda that is passed on | yes | yes | yes | yes | yes | yes | yes |
+| in a `handle`, in a member's body | yes | yes | yes | yes | yes | yes | yes |
+| in a function at the top level that is called | yes | yes | yes | test | `E107` | `E111` | test |
+| in a nested function | **gap** | **gap** | **gap** | yes | **gap** | **gap** | **gap** |
+| in a lambda bound by `let`, on its parameter | **gap** | **gap** | **gap** | test | **gap** | **gap** | **gap** |
+| after `let _ = if i < n: 0 else: Fail.fail(1)` | **gap** | **gap** | **gap** | test | **gap** | **gap** | **gap** |
+| in generic code, `i: N is Integral` | **gap** | **gap** | **gap** | **gap** | **gap** | **gap** | **gap** |
+
+**Second face: the operation is in the same place.** The rows are where the fact comes from. All 49 cells are "yes", but one:
+the read by a prop, where the fact is a refinement of a result that names three things, is `E107`. The sources are a condition,
+the `else` of its opposite, a refined parameter, a refined result, an invariant read through a field, one read through a
+pattern, and the refined parameter of a lambda.
+
+- So *where a fact comes from* hardly matters, and *where the code is* does. Three positions lose everything, and generic code
+  loses the most.
+- "test" for a function that is called: its own body keeps the test, and the version that a proved call runs has none
+  (`spec/stdlib.md` Rule S4.16.g).
+
+## Cut 3: prover × generics × distance
+
+| Fact and use | Known type | Generic, itself | Generic, called at `u32` |
+|---|---|---|---|
+| condition and operation in one body | yes | **gap** | **gap** |
+| condition at the call, operation in the callee | yes | · | **gap** |
+| division by a constant argument | yes | · | **gap** |
+| refined argument | yes | yes | yes |
+| refined result, then `+ 1` | yes | · | **gap** |
+| a count up to a bound ends | yes | **gap** (`T027`) | · |
+| law of the program's own capability, `area() < 100` | **gap** | **gap** | · |
+| callback that captures a fact, row `E` | yes | yes | yes |
+
+- A generic function's own body may be right to keep `Overflow`: `N` has no largest value there. The third column is
+  another matter, since at `u32` everything is known. The table of entries (`spec/effects.md` Rule E3.6.e.4) is not read at the
+  type of the call.
+- A `prop` of a capability is used to prove other props, and by no goal of the code, also where it is `assume`d. A prop at the top
+  level is used.
+- Elements of a `List` that the function builds carry facts; elements of an array that it fills do not.
+
+## Cut 4: memory operation × effect of the callback × build
+
+1000 elements; a tree of 511 nodes. The callback is pure, may overflow, may `Fail`, handles a failure inside, performs `Console`, has
+`Diverge`, or is a closure chosen at run time; the function is generic or not.
+
+| Operation | Default build | `--no-specialise` |
+|---|---|---|
+| rebuild a list | 1000 of 1000 cells reused, no test | reused after a test; 1000 more heap cells |
+| rebuild a tree | 511 of 511, no test | 511 of 511 after a test |
+| fold a list made by a call | its spine is in the frame | 1000 more heap cells |
+| `a.set` in a recursion | in place, no copy; the list it walks is in the frame | in place; 2000 more heap cells |
+| `dup`s | 0 | 0 |
+
+**The effect of the callback changes no number in any row, and neither does being generic.** Effects and memory are
+independent, as designed. What the memory model depends on is the build: without clones, frames are lost. (One of the 56
+programs, the pure generic `a.set`, did not type check as written.)
+
+## Cut 5: termination × parallelism × data
+
+| How the recursion goes | Accepted | In a lane |
+|---|---|---|
+| on parts, or by a measure | yes | yes |
+| `with Diverge` | yes | seq, or `E113` |
+| through a list of closures, or a member | `T027` | · |
+| through the children of a node, `List of R`, in a `fold` | `T027` | · |
+| filling an array, `f(a.set(i, v), i + 1)` | `T027` | · |
+| through data that holds a function of itself | yes, with no `Diverge` | **gap**: may hang |
+
+The last row is OQ-T5, accepted by the owner until it becomes a problem. With lanes it is one. The left side fails, and a handler
+turns that into a value; the right side never ends. In order, the right side is never started:
+
+```
+data F:
+    F(f: F -> u64)
+
+fn app(x: F) -> u64 =
+    match x:
+        F.F(f) => f(x)
+
+fn ends(n: u64) -> u64 = if n == 0: 1 else: app(F.F((y) -> app(y)))
+
+handle (par Two.Two(fails(n), ends(n))).a:   // `fails` performs `Fail`
+    Fail.fail(e) => e
+    return(v) => v
+```
+
+It hung in 3 of 40 runs with eight lanes, and in 5 of 20 where the call is in a loop; never with one lane, and never without `par`.
+Rule Q5.13.c promises the result of the sequential program, and rests on Rule Q5.13.a.1, that nothing without end enters a lane.
+
+## Cut 6: contract × contract × memory
+
+| | `par` / lanes | generic | abort | in an array | in a closure |
+|---|---|---|---|---|---|
+| `fip` | `E110` + `E113` | `E110` for any `A` that may be counted | yes | · | · |
+| resource, lent | yes | yes | yes, released once | `B005` | yes, released once |
+| resource, made there | `E113` | · | yes | `B005` | · |
+| effect that resumes, handled outside | `E113` | · | · | · | · |
+| effect that resumes, handled inside | yes | · | · | · | · |
+| clause that works on after `resume` | `B002` | · | · | · | · |
+| polymorphic recursion | yes | yes | · | · | · |
+
+`fip` and `par` exclude each other on one function: `fip` has to own its argument to reuse it, and a lane may only borrow. A `fip`
+function that could fork runs in order.
+
+## Cut 7: package border × feature × generics
+
+A library with one `pub` declaration, an application that uses it, and the link of both.
+
+| Feature that crosses | Result |
+|---|---|
+| function on known types; `par` in it; `fip`; `Diverge` | yes |
+| closure passed in, closure returned | yes |
+| generic function that needs no witness, `fn f(x: A) -> A = x` | yes |
+| **generic function that needs its witness**: `show`, a list, an array, a member, a callback | **gap**: `clang` refuses the IR (`B004`) |
+| **the same with a `par`** | **gap**: links, then crashes (`SIGSEGV`) |
+| effect row `E` with a `Fail of String` through it | yes |
+| resource whose satisfaction is `pub` | yes, released once |
+| **resource whose satisfaction is not `pub`**, on a `pub data` | **gap**: the importer never releases it, and nothing says so |
+| `Overflow` that the caller could remove | `E080` |
+| refined parameter, refined result, `pub prop` | `E107`, `B005`, `P002` |
+| `pub data` | yes |
+| `pub data` with an invariant | **gap**: "invalid package artifact" |
+| closure in a lane, member in a lane | `E113` |
+| result chosen by the compiler, `-> is Folding of u64` | `B005`, in one program too |
+
+Each program was also built as one file, where all but the last work, and the `par` over a generic heap value is `E113` as it
+should be. The border is the axis with most holes. The test
+corpus did not show them, as it compiles a whole program as one package. The witness is missing from the exported
+signature: `fx_u_f(i64, i64)` uses `%t.A.Show`, which nothing passes.
+
+## Cut 8: target × form × depth of the stack
+
+| | Native, 1 lane | Native, 8 lanes | WebAssembly | GPU |
+|---|---|---|---|---|
+| all forms of cut 1 that build | yes | yes | yes, seq | · |
+| handlers, resources, linear effects | yes | yes | yes | · |
+| 100,000 calls deep | yes | yes, also in a lane | stack overflow of the host | error 102, by its tests |
+| `--stats`, checked build | yes | yes | yes | `B004` |
+
+56 programs gave the same output natively and in WebAssembly, and four did not: all four recurse 100,000 deep. The message is the host's
+`RangeError`, not one of Fixed. The GPU was not measured here; what is said of it is from `GpuSuite`.
+
+## Cut 9: borrowed idea × the axes
+
+| Idea, and where it is from | Prover | Lanes | Generics | Packages |
+|---|---|---|---|---|
+| Counts and reuse in place (Perceus, FBIP: Koka) | · | lost for what a lane gets | yes, by clones | yes |
+| `fip` (Koka) | · | excludes `par` | only where no count is needed | yes |
+| Effect rows, evidence (Koka) | removes arithmetic effects | aborts only | **gap** 4 | yes |
+| Forks near the root, blocks in the leaves (Bend) | needs no props | yes | test for own calls and `par` | yes |
+| `pcall` (Multilisp), as `par` | facts reach every lane | is the form | seq behind a table | crash with a witness |
+| Closures as data (Reynolds, ParLang) | not a cycle for `T027` | made closures possible | yes | at the link |
+| Numbered refusals (ParLang) | · | planned | · | · |
+| No shared writes (disentanglement: MPL) | · | plain counts, no atomics | yes | yes |
+| Witness tables (Swift) | hides facts | seq behind a table | is the form | **gap** 2 |
+| Refinements (Liquid Haskell) | is the form | yes | yes | `E107` |
+| Classes with laws (Haskell) | **gap** 7 | `Monoid` not built | is the form | · |
+| Quantities (QTT: Idris 2) | erases props | a fork changes none | yes | yes |
+| Ownership and affine values | `Cleanup` in the row | lent yes, made no | yes, by evidence | yes with `pub`; **gap** 3 |
+| Termination by structure and measure (Agda, Lean) | proves the measures | lets a lane in; **gap** 1 | `T027` | · |
+| Random testing (QuickCheck), as the falsifier | a false `assume` is `E102` | · | · | · |
+
+Rust is named in the documents for coherence only. The nearest things here are `consume`, resources and inferred borrowing;
+no lifetime is ever written. That is the largest difference in use: when a borrow fails, the program has no place to state one.
+
+**Where two ideas meet.**
+
+| Pair | What happens |
+|---|---|
+| Koka's reuse and Bend's forks | They compete for one tree: reuse needs to own it, lanes only borrow. Today own calls that rebuild their argument stay in order. |
+| Koka's rows and Bend's forks | They fit: the row says what may enter a lane. |
+| Liquid Haskell and Swift | They conflict: a table hides the type that the fact needs. Clones give it back to the backend, and the prover runs before them. |
+| Haskell's laws and Bend's forks | The largest gain not taken: `associates` of `+` is proved for `Integral`, and no sum forks (site 3 of Rule Q5.13.a). |
+| Lean's shared counts and Bend's forks | Not taken: atomic counts for marked values would allow "keeps a shared string". |
+| ParLang's closures and separate packages | One closure with `Diverge` anywhere in a program refuses each `par` that calls a closure of the same type. |
+| Agda's totality and Koka's closures | OQ-T5; harmless alone, a hang with lanes. |
+
+## Gaps, in the order I would take them
+
+| # | Gap | Kind | Cut |
+|---|---|---|---|
+| 1 | Data that holds a function of itself lets an endless computation into a lane; the result depends on the number of threads | wrong result | 5 |
+| 2 | A generic `pub fn` that needs its witness: invalid IR, or a crash with `par` | wrong code | 7 |
+| 3 | A `Resource` satisfaction that is not `pub`, on a `pub data`: importers never run the release | silent leak | 7 |
+| 4 | `fn walk(xs: List of A, f: A -> A with E)` that calls itself, given a pure callback: `B005`, "values of type ?7" | valid program refused | · |
+| 5 | A step between two own calls: no lanes, and no word in the report | silent loss | 1 |
+| 6 | The prover's entries of a generic function are not read at the type of the call | lost proofs | 3 |
+| 7 | Laws of a program's own capability remove no check | lost proofs | 3 |
+| 8 | An array holds numbers and `bool` only: no strings, records or arrays | missing | 1, 6 |
+| 9 | Facts do not reach a nested function, a lambda bound by `let`, or the code after an early abort | lost proofs | 2 |
+| 10 | A recursion by hand over the `List of R` children of a node is `T027`; with `Diverge` it gets no lanes | missing | 5 |
+| 11 | Interfaces of packages carry no refinements, invariants or arithmetic entries | missing | 7 |
+
+Suggestions:
+
+- **1.** `typer/Positivity.scala` finds such data already and is not used by the typer. A function that calls a function field of such
+  data would perform `Diverge`; the lanes then refuse it by the rule they have. This reopens OQ-T5, so it is the owner's decision.
+- **2.** Export the shared version with its witnesses, and let an importer pass them. Until then an error is better than bad code.
+- **3.** An error where the type is `pub` and its `Resource` satisfaction is not, as `E063` is for private types.
+- **6 and 7** make the prover and generics one feature, in place of two that hide from each other. They need no new syntax.
+
+## Axes that were easy to miss
+
+1. **Position of the code** (cut 2). It decides more than the kind of fact.
+2. **Order of evaluation** (cut 1). The same three expressions fork or do not by which comes second.
+3. **Number of threads.** It should be observable by time only, so each program should be tested with one and with many.
+4. **Silence.** `par`, `fip` and refinements fail aloud. Forks, reuse and removed tests fail quietly: only the reports tell, and gap 5
+   is missing there too.
+5. **The whole program.** Closures as data and `E113` judge a call by closures made elsewhere, so a new line can refuse an old
+   `par`. Within a package this is decided before the link.
+6. **Depth of the stack.** It differs by target, and no type or report shows it.
+7. **Trust.** An `assume` counts as proved for removing checks. `--require-proved` refuses it for a whole build. Of three false
+   assumptions tried here, none removed a check: one was refused by its counterexample, and two matched no goal.
+
+## Not measured
+
+- Floats across build and target: the order of a sum, contraction, NaN.
+- Time and code size: how clones, prover steps and closures of one type grow together.
+- Peak memory with lanes.
+- The falsifier with generics and effects.
+- `linear` across packages, and P10, indexed types, which will meet all of cut 3.
+- Triples in general: these cuts cover most pairs of the first six axes, and few triples outside them.
