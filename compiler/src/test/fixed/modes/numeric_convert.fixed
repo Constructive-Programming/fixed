@@ -2,7 +2,8 @@
 // `toF32` give the nearest value of the float type, exact for an integer its significand holds;
 // `truncateToI64`, `truncateToU64` and `truncateToU8` round toward zero and overflow on NaN and out of range, so a
 // handler sees each failure. Directly, and through bounds of `ToFloat` and `Float`.
-// `Console.writeByte` writes what `truncateToU8` gives.
+// `Console.writeByte` writes what `truncateToU8` gives. `there` takes integers from about each edge of the significands and
+// of 2^63, from where the sign bit of a `u64` is set, to each float type and back.
 use std.io.Console
 
 fn wide(n: N is ToFloat) -> f64 = n.toF64()
@@ -16,6 +17,12 @@ fn fitsU(x: f64) -> bool = arithmeticOrNone(() -> x.truncateToU64()).isDefined()
 fn byte(x: F is Float) -> u8 with Overflow = x.truncateToU8()
 
 fn fitsByte(x: f64) -> bool = arithmeticOrNone(() -> x.truncateToU8()).isDefined()
+
+fn whole(x: F is Float) -> String =
+    arithmeticOrNone(() -> x.truncateToU64()).fold((n) -> n.show(), () -> "none")
+
+fn there(text: String) -> () with Console =
+    u64.parse(text).fold((n) -> Console.printLine(whole(n.toF64()).concat(" ").concat(whole(n.toF32()))), (_) -> ())
 
 fn main() -> () with Console + Overflow =
     Console.printLine((255 is u8).toF64().show())
@@ -55,4 +62,27 @@ fn main() -> () with Console + Overflow =
     Console.printLine(fitsByte(256.0).show())
     Console.printLine(fitsByte(-1.0).show())
     Console.printLine(fitsByte(nan).show())
+    [
+        "0",
+        "1",
+        "16777217",
+        "16777219",
+        "9007199254740991",
+        "9007199254740993",
+        "9007199254740995",
+        "9223372036854775295",
+        "9223372036854775296",
+        "9223372036854775807",
+        "9223372036854775808",
+        "9223372036854775809",
+        "9223372036854776832",
+        "9223372036854776833",
+        "9223372586610589696",
+        "9223372586610589697",
+        "18446743523953737727",
+        "18446743523953737728",
+        "18446744073709550591",
+        "18446744073709550592",
+        "18446744073709551615"
+    ].fold((), (_, text) -> there(text))
     [79.0, 75.0, 10.0].fold((), (_, x) -> Console.writeByte(byte(x)))

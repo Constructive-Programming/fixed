@@ -44,7 +44,7 @@ fn apart(h: Counts, g: Counts, i: u64) -> Counts with OutOfBounds =
 
 fn most(i: u64) -> u64 with Overflow = i * 2 + 1
 
-fn past(i: u64) -> u64 with Overflow = i * 2 + 2
+fn past(i: u64) -> u64 with Overflow = i * 2 + 4
 
 fn filled(n: u64) -> Counts with Overflow = Updating.tabulate(n, (i) -> most(i) + past(i))
 

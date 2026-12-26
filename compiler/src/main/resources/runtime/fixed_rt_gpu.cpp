@@ -470,6 +470,10 @@ extern "C" DEVICE const fx_witness fx_w_ref = {1, fx_ref_dup, fx_ref_drop, fx_re
 extern "C" i64 fx_w_size(const fx_witness *w) { return w->kind ? 9 : w->width; }
 
 extern "C" i64 fx_max(i64 a, i64 b) { return a > b ? a : b; }
+extern "C" double fx_u64_to_f64(u64 n) { return (double)n; }
+extern "C" float fx_u64_to_f32(u64 n) { return (float)n; }
+extern "C" u64 fx_f64_to_u64(double x) { return (u64)x; }
+extern "C" u64 fx_f32_to_u64(float x) { return (u64)x; }
 
 extern "C" const fx_witness *fx_w_fit(i64 size) {
     return size <= 1 ? &fx_w_imm1 : size <= 2 ? &fx_w_imm2 : size <= 4 ? &fx_w_imm4 : size <= 8 ? &fx_w_imm8 : &fx_w_ref;

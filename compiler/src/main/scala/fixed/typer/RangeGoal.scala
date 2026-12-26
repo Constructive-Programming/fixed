@@ -325,7 +325,7 @@ final private[typer] class RangeGoal(
   /** The float `u` truncated to a `vt`, one variable wherever it is written. It is at least each integer `u` is known to
     * be at least; where `u` is not negative, it is below each that `u` is below, since it is not above `u`.
     */
-  private def truncated(u: Tree, scope: Map[String, SymbolId], vt: VarType): Term =
+  def truncated(u: Tree, scope: Map[String, SymbolId], vt: VarType): Term =
     path(u, scope).filter(_ => FloatBound.isFloat(s, u)).fold(fresh(vt)) { p =>
       val name = s"$p.truncated(${vt.spelling})"
       vars(name) = vt
@@ -555,10 +555,9 @@ final private[typer] class RangeGoal(
       }
     }.map(_ => relied.toList)
 
-  /** The term of `t` at this goal's site. */
+  /** The term of `t` at this goal's site, and its size there. */
   def here(t: Tree): Option[Term] = term(t, ctx.local)
 
-  /** Its size there. */
   def sizeHere(t: Tree): Option[Term] = size(t, sizeOf, ctx.local, VarType.U64)
 
   /** Whether what is known at this goal's site shows `goal`, by members of the built-in types and laws alone. */
@@ -601,13 +600,13 @@ final private[typer] class RangeGoal(
       ReadGoal(if known then left(goal, reading) else unasked(goal), relied.toList)
     }
 
-  /** What the prover finds of `goal`, that an operation fits its type, which was not proved as `plain`: it is asked again
+  /** What the prover finds of `goal`, that an operation fits its type, which may be left as `plain`: it is asked again
     * only where a premise is new.
     */
-  def fits(goal: Formula, plain: Obligation): ReadGoal =
+  def fits(goal: Formula, plain: Option[Obligation]): ReadGoal =
     assumeFacts()
     positions()
-    ReadGoal(if entry(goal).contains(plain) then Some(plain) else left(goal, reading), relied.toList)
+    ReadGoal(plain.filter(entry(goal).contains).orElse(left(goal, reading)), relied.toList)
 
   /** Whether the size `n` is a constant or one of `premises` speaks of it. */
   private def spoken(n: Term, premises: List[Formula]): Boolean =
@@ -617,8 +616,8 @@ final private[typer] class RangeGoal(
   /** The obligation left of a read's `goal` that nothing here can prove. */
   private def unasked(goal: Formula): Option[Obligation] = entry(goal).orElse(Some(Obligation(Nil, Nil, goal)))
 
-  /** The positions that the `tabulate`s around this site pass are below their counts, and below 2^63: the array is
-    * allocated before the first one, and the runtime refuses a longer one.
+  /** The positions that the `tabulate`s around this site pass are below their counts, and those below 2^63: the array
+    * is allocated before the first one, the runtime refuses a longer one, and no side of a grid with a cell exceeds it.
     */
   def positions(): Unit = ctx.filled.foreach { (p, count, call, around) =>
     for
@@ -627,7 +626,7 @@ final private[typer] class RangeGoal(
     do
       relied += call
       lawless += call
-      hyps ++= List(Formula.Cmp(CmpOp.Lt, v, c), Formula.Cmp(CmpOp.Le, v, Term.Const(VarType.I64.hi)))
+      hyps ++= List(Formula.Cmp(CmpOp.Lt, v, c), Formula.Cmp(CmpOp.Le, c, Term.Const(VarType.I64.hi)))
   }
 
   /** Entry `e` for a read of the table of `call`'s callee, its variables renamed apart, its integer parameters equal
@@ -887,9 +886,10 @@ final private[typer] class RangeGoal(
     case _                => false
 
   /** `None` where `goal`, which removes `effect`, is proved; else the obligation left, an entry of a table. */
-  def left(goal: Formula, effect: String): Option[Obligation] = decide(goal, effect) match
-    case (Result.Proved(_), _) => None
-    case (_, ob)               => Some(ob)
+  def left(goal: Formula, effect: String): Option[Obligation] =
+    SignBit.unbounded(goal, entry(goal)).orElse(decide(goal, effect) match
+      case (Result.Proved(_), _) => None
+      case (_, ob)               => Some(ob))
 
   /** The obligation of `goal` over the premises that share a variable with it, transitively; none if `goal` has no
     * variable.

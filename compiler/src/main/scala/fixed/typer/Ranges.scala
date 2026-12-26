@@ -324,9 +324,11 @@ object Ranges:
         case ("LittleEndian", "f32Le")  => s.types.recordRead(t, in(List(sizeOf), last = 3))
         case ("Grid", "at")             => s.types.recordRead(t, in(sides))
         case ("Float", "truncateToI64") => s.types.recordRead(t, truncation(s, t, VarType.I64))
-        case ("Float", "truncateToU64") => s.types.recordRead(t, truncation(s, t, VarType.U64))
-        case ("Float", "truncateToU8")  => s.types.recordRead(t, truncation(s, t, VarType.U8))
-        case _                          => ()
+        case ("Float", "truncateToU64") =>
+          s.types.recordRead(t, truncation(s, t, VarType.U64).map(_ => SignBit.ofTruncation(s, t)))
+        case ("ToFloat", "toF64" | "toF32") => s.types.recordRead(t, SignBit.ofConversion(s, t))
+        case ("Float", "truncateToU8")      => s.types.recordRead(t, truncation(s, t, VarType.U8))
+        case _                              => ()
     s
 
   /** For `t`, the truncation of a float to a `vt`: whether the conditions known there show that it fits (Rule
@@ -880,7 +882,7 @@ object Ranges:
     t match
       case Trees.BinOp(Add | Sub | Mul, _, _, _) | _: Trees.MethodCall if !s.inPrelude =>
         val g = RangeGoal(s, ctx, None, t.span, arrays = true, branches = true)
-        goals(g, t, vt)._1.map(g.fits(_, plain))
+        goals(g, t, vt)._1.map(g.fits(_, Some(plain)))
       case _ => None
 
   /** The range goals of `t` at type `vt` in `g`: the one of `Overflow` and the one of `DivideByZero`. */

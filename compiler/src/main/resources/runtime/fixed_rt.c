@@ -839,6 +839,27 @@ int64_t fx_w_size(const fx_witness *w) { return w->kind ? 9 : w->width; }
 
 int64_t fx_max(int64_t a, int64_t b) { return a > b ? a : b; }
 
+/* `u64` to a float, to the nearest, and a float in range to `u64`, truncated (spec/stdlib.md Rule S4.9.j). x86-64
+   without AVX-512 converts only signed integers in one instruction, and about five replace it for `u64`: a value below
+   2^63, which nearly every one is, takes the signed one after a test. A larger one is halved, its lowest bit kept so
+   that it rounds as the whole does, and doubled. */
+#if defined(__x86_64__) && !defined(__AVX512F__)
+#define FROM_U64(T, n)                                                                  \
+    if (__builtin_expect((int64_t)(n) >= 0, 1)) return (T)(int64_t)(n);                 \
+    T half = (T)(int64_t)((n) >> 1 | ((n) & 1));                                        \
+    return half + half
+#define TO_U64(x)                                                                       \
+    if (__builtin_expect((x) < 0x1p63f, 1)) return (uint64_t)(int64_t)(x);              \
+    return (uint64_t)(int64_t)((x) - 0x1p63f) ^ (uint64_t)1 << 63
+#else
+#define FROM_U64(T, n) return (T)(n)
+#define TO_U64(x) return (uint64_t)(x)
+#endif
+double fx_u64_to_f64(uint64_t n) { FROM_U64(double, n); }
+float fx_u64_to_f32(uint64_t n) { FROM_U64(float, n); }
+uint64_t fx_f64_to_u64(double x) { TO_U64(x); }
+uint64_t fx_f32_to_u64(float x) { TO_U64(x); }
+
 /* The witness of an instance of `size` bytes (tag included, Rule CM3.5): the immediate of the
    least width that holds it, or `ref` above 8 bytes. A type with no field has size 0 and width 1. */
 const fx_witness *fx_w_fit(int64_t size) {

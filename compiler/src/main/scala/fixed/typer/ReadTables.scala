@@ -40,11 +40,12 @@ object ReadTables:
     def kept(t: Tree) = t match
       case _: Trees.BinOp => !s.calls(fn -> fn)
       case _              => true
-    sites(body).flatMap { t =>
+    val (signs, others) = sites(body).flatMap { t =>
       val goals = s.types.readOf(t).filter(_ => kept(t)).map(own -> _).toList ++
         s.types.callReads(t).zipWithIndex.map(_.swap)
       goals.flatMap((of, g) => g.left.filter(ofParam).map(ReadEntry(t.span, of, _)(t)))
-    }.take(limit)
+    }.partition(e => SignBit.asks(e.ob.goal))
+    (others ++ signs).take(limit)
 
   /** `t` and the trees below it, without its nested `fn`s, whose calls the caller does not see. */
   private def sites(t: Tree): List[Tree] = t match

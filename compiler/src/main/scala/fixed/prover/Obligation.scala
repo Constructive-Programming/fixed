@@ -266,6 +266,11 @@ object Obligation:
   /** The value of `t` when it has no variable and every operation is defined. */
   def constant(t: Term): Option[BigInt] = evalTerm(t, Map.empty)
 
+  /** Whether a constant written in `x` is one that `p` holds of. */
+  def constant(x: Term | Formula, p: BigInt => Boolean): Boolean = x match
+    case Term.Const(v) => p(v)
+    case other         => Plated.children(other).exists(constant(_, p))
+
   /** The arithmetic `t` performs on its two operands. */
   private[prover] def operation(t: Term): (BigInt, BigInt) => Option[BigInt] = t match
     case Term.Add(_, _) => (a, b) => Some(a + b)

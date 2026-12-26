@@ -45,6 +45,15 @@ class ChecksSuite extends munit.FunSuite, EmitHarness:
       assertEquals("@fx_abort_arith\\(i64 \\d+, i32 2,".r.findAllIn(fns(f)).size, tests, f)
     )
 
+  test("Rule E3.6.e.10: a `u64` proved below 2^63 converts as a signed integer, any other by the runtime's test"):
+    val fns = code("sign_bit.fixed")
+    def ways(f: String) = List("sitofp i64|fptosi", "@fx_u64_to|@fx_f64_to").map(_.r.findAllIn(fns(f)).size)
+    val signed = List("centre!0,1" -> 2, "cycle" -> 1, "low" -> 1, "below!0" -> 2)
+    signed.foreach((f, n) => assertEquals(ways(f), List(n, 0), f))
+    assertEquals(ways("centre!1"), List(1, 1), "only the count is below 2^63 at that call")
+    List("any" -> 1, "past" -> 1, "free" -> 2).foreach((f, n) => assertEquals(ways(f), List(0, n), f))
+    assertEquals(fns.keys.count(f => f.contains("lambda") && ways(f) == List(0, 1)), 1, "a program's own `tabulate`")
+
   test("Rule S4.16.h: an index read once is tested once, in the same array only"):
     val calls = List("br i1 %in[.]", "call [^@]*@fx_array_get", "call [^@]*@fx_array_own")
     def counts(f: String) = calls.map(count(f, _))

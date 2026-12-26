@@ -38,6 +38,13 @@ private[backend] trait ReadVersions:
   protected def inRange(m: Tree, sc: Scope): Boolean =
     unit.typing.flatMap(_.types.readOf(m)).exists(holds(_, m, ReadTables.own, sc))
 
+  /** Whether the conditions known at `m`, a truncation, show that it fits (Rule E3.6.e.7). */
+  protected def bounded(m: Tree): Boolean = unit.typing.exists(_.types.readOf(m).isDefined)
+
+  /** `op`, the conversion `m`: the signed one where its `u64` is proved below 2^63 (Rule E3.6.e.10). */
+  protected def belowSign(op: PrimOp, m: Trees.MethodCall, sc: Scope): PrimOp =
+    if inRange(m, sc) && (op == PrimOp.ToFloat || m.method == "truncateToU64") then PrimOp.Exact(op) else op
+
   /** `body` lowered for `Raster.at`, written `fn`: with both coordinates `proved` (Rule S4.16.f), its `if` is [[taken]]. */
   protected def provedAt[A](fn: Trees.FnLike, proved: Boolean)(body: => A): A =
     val test = fn.body.toList.flatMap(Trees.subtrees).collectFirst { case i: Trees.IfExpr if proved => i }

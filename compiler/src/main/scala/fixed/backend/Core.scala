@@ -104,14 +104,14 @@ extension (rhs: Rhs)
       case Rhs.Fill(h, v)                 => Rhs.Fill(f(h), f(v))
       case p: Rhs.Panic                   => p
 
-/** Scalar operations. `Widen` converts to the result's wider type of the same kind; `Convert`
-  * converts an integer to the result's type, which has its value (`Numeric.fromI64`, `ToInteger`). On integers, the operations wrap and
+/** Scalar operations. `Widen` converts to the result's wider type of the same kind; `Convert` converts an integer to
+  * the result's type, which has its value (`Numeric.fromI64`, `ToInteger`). On integers, the operations wrap and
   * `Div`, `Rem` take a valid divisor. `Exact` is `Add`, `Sub` or `Mul` whose result a proof shows to fit its type, so
-  * that LLVM may rely on it: on any other operation its behaviour is undefined. `Checked` keeps the checks
-  * of `spec/effects.md` Rule E3.6.b (`overflow`, `zero`), aborting at position `at`, or, empty, at
-  * its last argument's (a table entry's position, [[Tables.at]]). `Saturating` gives the nearest
-  * bound instead of overflowing; on `Div` it checks the divisor. `Sqrt` to `Floor` are on floats
-  * (`spec/stdlib.md` Rules S4.9.h, S4.9.i); `ToFloat` and `Truncate` convert (Rule S4.9.j).
+  * that LLVM may rely on it, or `ToFloat` or `Truncate` of a `u64` below 2^63 (Rule E3.6.e.10): on any other operation
+  * its behaviour is undefined. `Checked` keeps the checks of `spec/effects.md` Rule E3.6.b (`overflow`, `zero`),
+  * aborting at position `at`, or, empty, at its last argument's (a table entry's position, [[Tables.at]]).
+  * `Saturating` gives the nearest bound instead of overflowing; on `Div` it checks the divisor. `Sqrt` to `Floor` are
+  * on floats (`spec/stdlib.md` Rules S4.9.h, S4.9.i); `ToFloat` and `Truncate` convert (Rule S4.9.j).
   */
 enum PrimOp:
   case Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, Neg, Not, Widen, Convert, Sqrt, Abs

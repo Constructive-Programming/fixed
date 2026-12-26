@@ -663,10 +663,6 @@ final class EmitLLVM(
     else line(s"  %${to.name} = call ${EmitLLVM.llType(x.ctype)} ${EmitLLVM.user(f)}(${argList.mkString(", ")})")
     if to != x then line(s"  %${x.name} = getelementptr inbounds i8, ptr %${to.name}, i64 8")
 
-  /** `a` of the float type `from`, truncated to the integer type `to`, which it fits. */
-  private def truncated(from: String, a: String, to: CType): String =
-    s"fpto${if to == CType.Int(64, true) then "si" else "ui"} $from $a to ${EmitLLVM.llType(to)}"
-
   private def prim(x: Var, op: PrimOp, args: List[Atom], label: Label): Label =
     val t = args.head.tpe
     val ty = EmitLLVM.llType(t)
@@ -675,11 +671,13 @@ final class EmitLLVM(
       line(s"  %${x.name} = $instr")
       label
     (op, t) match
-      case (c: (PrimOp.Checked | PrimOp.Saturating), _: CType.Int) => checkedOp(x, c, args, label)
-      case (c @ PrimOp.Checked(PrimOp.Truncate, _, true, _), _)    => checkedOp(x, c, args, label)
-      case (PrimOp.Saturating(inner, _), _)                        => prim(x, inner, args, label)
-      case (PrimOp.Checked(inner, _, _, _), _)                     => prim(x, inner, args, label)
-      case (PrimOp.Exact(inner), CType.Int(_, signed))             =>
+      case (c: (PrimOp.Checked | PrimOp.Saturating), _: CType.Int)            => checkedOp(x, c, args, label)
+      case (c @ PrimOp.Checked(PrimOp.Truncate, _, true, _), _)               => checkedOp(x, c, args, label)
+      case (PrimOp.Saturating(inner, _), _)                                   => prim(x, inner, args, label)
+      case (PrimOp.Checked(inner, _, _, _), _)                                => prim(x, inner, args, label)
+      case (PrimOp.Exact(conversion @ (PrimOp.ToFloat | PrimOp.Truncate)), _) =>
+        emit(s"${if conversion == PrimOp.ToFloat then "sitofp" else "fptosi"} $ty $ops to ${EmitLLVM.llType(x.ctype)}")
+      case (PrimOp.Exact(inner), CType.Int(_, signed)) =>
         emit(s"${Instructions.instruction(inner, t)} ${if signed then "nsw" else "nuw"} $ty $ops")
       case (PrimOp.Div | PrimOp.Rem, CType.Int(_, signed)) =>
         val name = if op == PrimOp.Div then "div" else "rem"
@@ -697,9 +695,10 @@ final class EmitLLVM(
         (t, x.ctype) match
           case (CType.Float(a), CType.Float(b)) if a == b => aliases(x.name) = ops; label
           case (CType.Float(a), CType.Float(b)) => emit(s"${if a < b then "fpext" else "fptrunc"} $ty $ops to $to")
+          case (Instructions.u64, to)           => emit(Instructions.unsigned(t, ops, to))
           case (CType.Int(_, signed), _)        => emit(s"${if signed then "si" else "ui"}tofp $ty $ops to $to")
           case _                                => emit(s"uitofp $ty $ops to $to")
-      case (PrimOp.Truncate, _)                                => emit(truncated(ty, ops, x.ctype))
+      case (PrimOp.Truncate, _)                                => emit(Instructions.truncated(t, ops, x.ctype))
       case (PrimOp.Neg, _)                                     => emit(s"sub $ty 0, $ops")
       case (PrimOp.Not, _)                                     => emit(s"xor i1 $ops, true")
       case (PrimOp.Widen, CType.Float(_))                      => emit(s"fpext $ty $ops to ${EmitLLVM.llType(x.ctype)}")
@@ -762,7 +761,7 @@ final class EmitLLVM(
         line(s"  %in.$n = and i1 %lo.$n, %hi.$n")
         line(s"  %ovf.$n = xor i1 %in.$n, true")
         guard(s"%ovf.$n", 0)
-        line(s"  %${x.name} = ${truncated(fty, a, x.ctype)}")
+        line(s"  %${x.name} = ${Instructions.truncated(args.head.tpe, a, x.ctype)}")
       case PrimOp.Add | PrimOp.Sub | PrimOp.Mul | PrimOp.Neg if saturate =>
         /** LLVM's saturating intrinsics; a negation is `0 - a`, a product a fixed-point one of scale 0. */
         val s = if signed then "s" else "u"
@@ -966,7 +965,7 @@ object EmitLLVM:
     "declare void @fx_frame_reset(ptr, ptr)",
     s"declare i64 @${Accessors.immPut}(i64, i64, i64, i64)",
     s"@fx_frame_a = external ${Lanes.threadLocal}global { ptr, ptr, ptr }"
-  )
+  ) ++ Instructions.declarations
 
   /** The accessors of Rule CM3.7 that take and return slots: each argument but a witness is widened
     * into its slot and the result narrowed out of one ([[Accessors.immPut]], and [[Accessors.openGet]], which

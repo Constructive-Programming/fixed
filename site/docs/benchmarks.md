@@ -193,7 +193,9 @@ a loaded machine (2026-12-26,
 
 The five reconstructions convert between `u64` and `f64` at each step.
 The C versions do so by `int64_t`, one instruction on x86-64, where a
-`u64` takes about five: that is most of their distance.
+`u64` takes about five. Where the prover shows that a `u64` is below
+2^63, as a position in a `tabulate` is, Fixed uses the signed
+instruction too; elsewhere it tests the sign first.
 
 These numbers are for one thread, as the C versions have. On several
 threads the kernels fill their arrays in parallel, with the same result
