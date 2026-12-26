@@ -31,6 +31,27 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
     assertEquals(refused("i * q.a", effects = "Overflow"), None)
     assertEquals(refused("head(xs)", head), None)
     assertEquals(refused("head(L.C(Q.Q(i, i), L.E))", head), None)
+    assertEquals(refused("moved(q, i).a", moved), None, "`moved` would reuse the cell of `q`, but for the lanes")
+    assertEquals(refused("moved(moved(q, i), 1).a", moved), None)
+
+  /** A function that takes a record apart to build one like it, and one that may return the record itself. */
+  private val moved = "fn moved(q: Q, d: u64) -> Q = Q.Q(q.a.wrappingAdd(d), q.b)\n\n" +
+    "fn kept(q: Q, d: u64) -> Q = if d == 0: q else: moved(q, d)\n\n"
+
+  test("Rule PR8.2.a: what lanes share is lent to a function that rebuilds it, in every build mode"):
+    val walk = types + moved + "fn read(q: Q, d: u64) -> u64 = q.a.wrappingMul(d).wrappingAdd(q.b)\n\n" +
+      "fn again(q: Q, ds: List of u64) -> u64 =\n    match ds:\n        List.Nil => q.a\n" +
+      "        List.Cons(d, t) => again(moved(q, d), t)\n\n"
+    def program(lane: String) = walk + s"fn two(q: Q) -> u64 = par $lane.wrappingAdd(read(moved(q, 2), 3))\n\n" +
+      "fn main() -> () with Console = Console.printLine(two(Q.Q(1, 2)).show())\n"
+    for budget <- List(0, Versions.budget) do
+      def lanes(lane: String) =
+        val a = Backend.analyse(Native.compiled("<unit>", program(lane)), budget = budget)
+          .fold(ds => fail(s"lowering failed: $ds"), identity)
+        Forks.refusals(Lending(a, frames = true, Backend.rc)).size
+      assertEquals(lanes("read(moved(q, 1), 3)"), 0)
+      assertEquals(lanes("again(q, [1, 2, 3])"), 0, "the first round reads `q`, the others own what they get")
+      assertEquals(lanes("read(kept(q, 1), 3)"), 1)
 
   test("Rule Q5.13.a: a step that may diverge, writes, or counts a shared value stays sequential, with the reason"):
     val spin = "fn spin(n: u64) -> u64 with Diverge = if n == 7000: spin(n) else: n\n\n"
@@ -74,6 +95,16 @@ class LanesSuite extends munit.FunSuite, EmitHarness:
         "`printLine`, which is not for lanes",
       walk("T.N(f(l, n), v, f(r, n))", ret = "T", leaf = "T.E") -> "changes the count of a value of type `T`"
     ).foreach((why, reason) => assert(why.exists(_.exists(_.contains(reason))), s"$reason: $why"))
+
+  test("Rule PR8.2.a: calls of itself share what they only hand on to a function that rebuilds it"):
+    val src = tree +
+      "data P:\n    P(x: u64, y: u64)\n\nfn moved(p: P, d: u64) -> P = P.P(p.x.wrappingAdd(d), p.y)\n\n" +
+      "fn f(t: T, p: P) -> u64 =\n    match t:\n        T.E => p.y\n" +
+      "        T.N(l, v, r) => f(l, p).wrappingAdd(f(r, p)).wrappingAdd(moved(p, v).x)\n\n" +
+      "fn main() -> () with Console = Console.printLine(f(make(4), P.P(1, 2)).show())\n"
+    val a = Backend.analyse(Native.compiled("<unit>", src)).fold(ds => fail(s"lowering failed: $ds"), identity)
+    val sites = Forks.calls(Lending(a, frames = true, Backend.rc)).values.flatten.filter(_.loop.startsWith("f#"))
+    assertEquals(sites.map(_.refused).toList.distinct, List(None))
 
   test("Rule Q5.13.a: generic code forks as other code does, but where a lane would count a value of an unknown type"):
     val src = header + "data T of A:\n    E\n    N(l: T of A, v: A, r: T of A)\n\n" +

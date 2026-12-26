@@ -6,6 +6,8 @@
 
 **Changes from v0.3.24.** New Rule CM5.9 (owner's decision of 2026-12-26): the compiler computes the value of a constant. Rule CM6.2: `pub let`. Rule CM7.1: how the interface has a constant.
 
+**Changes from v0.3.24.** Rules CM5.5 and CM5.7: every build mode makes the copies `F#kept[…]` that lanes need (`spec/memory_management.md` Rule PR8.2.a), since without them a `par` could be an error in one mode and not in another.
+
 **Changes from v0.3.23.** Rule CM8.8.a, as built: in a program compiled from its source a dispatch function has the closures that can reach its calls (`spec/memory_management.md` Rule PR5.6.a); the link of packages goes by the kinds alone.
 
 **Changes from v0.3.22.** Rule CM8.8.a, as built: the link gives the closures of packages their tags and writes their calls. A package's object code lists its closures, not its interface (Rule CM7.1), so changing one is no change of the interface's hash. The link compiles all packages and the runtime as one module (§8). Rules CM3.3 and CM4.2: no closure holds a code pointer.
@@ -455,7 +457,7 @@ These are built whenever their conditions hold. They are not charged to the budg
 
 The copies of the functions a `fip fn` reaches made for its region (`spec/memory_management.md` Rule MM18.1.b, `h#b[<borrowed parameters>]`) and the borrowing copy `F#lend` of a `fip fn` (`spec/memory_management.md` Rule MM18.3) are not clones of either axis: they differ from their function only in which parameters they borrow, are built in every mode and are charged nothing.
 
-The copies `F#kept[<parameters>]` for a value its callers keep (`spec/memory_management.md` Rule PR8.2.a) are not clones either, and are charged nothing. Rule CM5.7 says which modes build them.
+The copies `F#kept[<parameters>]` for a value its callers keep (`spec/memory_management.md` Rule PR8.2.a) are not clones either, and are charged nothing. Every mode builds those that lanes need, so that each mode accepts the same programs; Rule CM5.7 says which modes build the others.
 
 A small function of the program with few calls may be compiled in the place of each of them, in every build mode, charged nothing: as built, one of at most 24 bindings with two or three calls, that never reaches itself, is not the code of a function value or of a table, and is not visible outside the link unit. This changes no result and no order of effects.
 
@@ -474,8 +476,8 @@ Nothing copies the demanded part of a shared value implicitly: the shared entry 
 | Mode | Clones built at package compile | At application link |
 |---|---|---|
 | default (`fixed compile`, `fixed ship`) | mandatory (Rule CM5.5), then by score within the budget (Rules CM5.3, CM5.4), and the copies `F#kept[…]` (Rule CM5.5) | development build: symbols bound only (Rule CM8.2); release build: clones for the chosen types (Rule CM8.7) |
-| `--no-specialise`, `--budget 0` | mandatory only | symbols bound only |
-| `--no-ownership-clones` | as default, without ownership clones other than those a `fip fn` body requests, and without the copies `F#kept[…]` | as default |
+| `--no-specialise`, `--budget 0` | mandatory, and the copies `F#kept[…]` that lanes need | symbols bound only |
+| `--no-ownership-clones` | as default, without ownership clones other than those a `fip fn` body requests, and without the copies `F#kept[…]` but those that lanes need | as default |
 | with measured data (Rule CM8.6) | as default, with measured weights and the hot-function multiplier | as default, with measured weights |
 
 `--no-specialise` builds faster and gives the reference behaviour that Rule CM5.2 compares clones against. `--no-ownership-clones` exists for measurement: it separates what the type axis buys from what the ownership axis buys (Rule CM5.1); the clone report (Rule CM5.8) gives "no ownership clones" as the reason for each request it refused. Every mode produces a correct program.

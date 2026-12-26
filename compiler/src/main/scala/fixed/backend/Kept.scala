@@ -7,6 +7,10 @@ package fixed.backend
   * argument's last use calls `F`, which reuses. A function that only reads what a copy gives it, such as the one `map`
   * calls with each element, has a copy for those calls, which counts nothing either.
   *
+  * Lanes may change no count of a value they share (Rule MM17.1), so what shares one calls a copy wherever that spares
+  * the count ([[spared]]), not only where it saves work: a lane of a `par`, a loop that fills an array, a function whose
+  * calls of itself are sides of a fork, and every copy, which one of these may have called.
+  *
   * Borrowing is sound for any parameter, as [[Rc]] duplicates what a function takes out of one; [[walks]] says for which
   * it pays. No function a `fip fn` reaches calls a copy, and none that calls a `fip fn` has one: what it moves out of a
   * cell it owns would be a duplicate there, which a `fip fn` does not take (Rule MM18.3).
@@ -19,7 +23,7 @@ object Kept:
   /** A function and the parameters a version of it borrows: none for the function itself. */
   private type Version = (String, Set[Int])
 
-  /** How many parameters of a function its copies borrow, the first that pay: so it has at most three copies. */
+  /** How many parameters of a function its copies borrow because it pays, the first that do. */
   private val most = 2
 
   private val Copy = """(.*)#kept\[([\d,]+)\]""".r
@@ -39,36 +43,55 @@ object Kept:
       case Copy(g, _) => g
       case _          => f
 
-  /** `fns` with the copies, and the calls that go to them. */
-  def apply(fns: List[Fn], fip: String => Boolean, demands: DemandTable): List[Fn] =
+  /** `fns` with the copies, and the calls that go to them. Without `paying` only the copies that lanes need, so that
+    * every build mode takes the same programs.
+    */
+  def apply(fns: List[Fn], fip: String => Boolean, demands: DemandTable, paying: Boolean): List[Fn] =
     val byName = fns.map(f => f.name -> f).toMap
     val erased = Consume.erased(fns, demands)
     val plain = fns.map(f => f.name -> uses(f, erased)).toMap
     val judged = Core.reach(byName.keySet.filter(fip), byName)
     val eligible = fns.filterNot(f => judged(f.name) || Regions.direct(f.body).exists(fip))
     val read = eligible.flatMap(f => Consume.read(demands, f).map(f.name -> _)).toSet
-    val walked = walks(eligible.map(f => plain(f.name)))
+    val walked = if paying then walks(eligible.map(f => plain(f.name))) else Set.empty
 
     /** The parameters that a copy's calls borrow: those that pay, then those their function only reads. */
-    val pays = (walked ++ read).groupBy(_._1).values.flatMap(_.toList.sortBy(p => (!walked(p), p._2)).take(most)).toSet
+    val pays = (if paying then walked ++ read else Set.empty).groupBy(_._1).values.flatMap(_.toList.sortBy(p =>
+      (!walked(p), p._2)
+    ).take(most)).toSet
 
     /** The calls of the functions themselves leave a parameter that is only read to [[Consume]]: borrowed for every
       * caller, a last use would free the value in a second walk.
       */
     val rebuilt = pays -- read
+    val spare = spared(eligible.map(f => plain(f.name)))
+
+    /** The parameters that every call of a function lends it, which its lanes would share: those it only passes on. */
+    val always = eligible.map { f =>
+      val again = Regions.calls(f.body).filter(_._2 == f.name).map(_._3)
+      val forks = Forks.standing(f).filter(i => again.forall(_(i) == f.params(i)))
+      f.name -> (Lanes.standing(f) ++ forks).filter(i => (spare -- read)((f.name, i)))
+    }.toMap.withDefaultValue(Set.empty)
 
     /** The code of `v`, its calls that keep an argument going to copies, and the copies it calls. A copy's call of its
-      * function in tail position stays in the copy: it is a jump (Rule PR7.3.a).
+      * function in tail position stays in the copy: it is a jump (Rule PR7.3.a). Only where it gives a value of its own
+      * for one that the copy borrows, it leaves for the version that owns it.
       */
     def version(v: Version): (Fn, Set[Version]) =
       val (f, own) = (byName(v._1), plain(v._1))
       val source = Consume.lentVars(own, if Forks.lane(f.name) then f.params.indices.toSet else v._2)
-      val loops = Consume.tailCalls(f.body, f.name).map((x, _) => x -> v)
+      val loops = Consume.tailCalls(f.body, f.name).map((x, _) => x -> (f.name, Consume.inLoop(own, v._2)))
+      val shares = Forks.lane(f.name) || Lanes.loop(f).isDefined
       val worth = if v._2.isEmpty then rebuilt else pays
-      val to = held(own, source).filter((_, g, i) => worth((g, i)))
-        .groupMap((x, g, _) => (x, g))(_._3)
-        .map { case ((x, g), at) => x -> (g, Consume.inLoop(plain(g), at.toSet)) } ++ loops
-      val body = Regions.retargetAt(newCells(f.body, source), (x, g) => to.get(x).fold(g)(name))
+      val lends = if v._2.nonEmpty then spare else if shares then spare -- read else Set.empty
+      val kept = held(own, source).groupMap((x, g, _) => (x, g))((_, g, i) => (g, i))
+      val to = Regions.calls(f.body).map { (x, g, _) =>
+        val (at, rest) = kept.getOrElse((x, g), Nil).partition(worth)
+        val lent = (at ++ rest).filter(lends)
+        val walk = if at.isEmpty then Set.empty else Consume.inLoop(plain(g), at.map(_._2).toSet)
+        x -> (g, walk ++ lent.map(_._2) ++ always(g))
+      }.toMap ++ loops
+      val body = Regions.retargetAt(newCells(f.body, source), (x, _) => name(to(x)))
       (f.copy(name = name(v), body = body), to.values.toSet)
 
     def add(done: Map[Version, Fn], v: Version): Map[Version, Fn] =
@@ -100,14 +123,41 @@ object Kept:
       case (_, rhs)                                            => rhs
     }
 
+  /** Each counted parameter of `f`, with the variables that hold it or a part of it. */
+  private def sources(f: Fn): List[(Int, Set[Atom.Var])] =
+    f.params.indices.toList.filter(f.params(_).ctype.counted).map(i => i -> Consume.lentVars(f, Set(i)))
+
+  /** The parameters whose value a version that borrows them leaves as it is: it reads them and their parts, and passes
+    * them only to such parameters and to functions of the runtime that borrow them (Rule PR8.2.b). One that is stored,
+    * returned, or given to code that is not known would be duplicated there.
+    */
+  private def spared(fns: List[Fn]): Set[Param] =
+    val passed = fns.flatMap { f =>
+      val lets = Core.lets(f.body)
+      val ends = (f.body :: lets.flatMap((_, rhs) => Core.branches(rhs))).flatMap(FipHeap.tails)
+      sources(f).flatMap { (i, source) =>
+        val takes = (as: List[Atom]) => as.flatMap(Core.vars).exists(source)
+        val kept = takes(ends) || lets.exists((_, rhs) =>
+          rhs match
+            case _: Rhs.If | _: Rhs.Switch | _: Rhs.Catch | _: Rhs.Prim | Accessors.Read(_, _) => false
+            case Rhs.Call(g, as, runtime) => runtime && takes(RuntimeCalls.args(g, as)._2)
+            case other                    => takes(Core.atoms(other))
+        )
+        val to = Regions.calls(f.body).flatMap((_, g, as) =>
+          as.zipWithIndex.filter((a, _) => takes(List(a))).map((a, j) => (a, (g, j)))
+        )
+        Option.when(!kept && to.forall((a, _) => Core.countedVar(a).isDefined))((f.name, i) -> to.map(_._2))
+      }
+    }.toMap
+    Core.fix(passed.keySet)(s => s.filter(passed(_).forall(s)))
+
   /** The parameters that a copy saves counts on: those walked by a recursion, which passes itself a part of the value on
     * the part's last use, and those passed on whole or in part, on the last use, to one.
     */
   private def walks(fns: List[Fn]): Set[Param] =
     val steps = fns.flatMap { f =>
       val kept = held(f, Set.empty).toSet
-      f.params.indices.filter(f.params(_).ctype.counted).flatMap { i =>
-        val source = Consume.lentVars(f, Set(i))
+      sources(f).flatMap { (i, source) =>
         Regions.calls(f.body).flatMap((x, g, as) =>
           as.zipWithIndex.collect {
             case (v: Atom.Var, j) if source(v) && !kept((x, g, j)) => ((f.name, i), (g, j), v != f.params(i))

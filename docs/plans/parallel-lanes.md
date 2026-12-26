@@ -310,13 +310,15 @@ order of work, continues it for what only a kernel refuses. Independent of the c
 
 Points the owner asked to keep in view (2026-12-25). None blocks the order above.
 
-- **A callee that wants to own what it only reads** (found by `bench/imaging/registration`, 2026-12-26). In
+- **Done. A callee that wants to own what it only reads** (found by `bench/imaging/registration`, 2026-12-26). In
   `fn moved(p: Pose, d: f64) -> Pose = Pose.Pose(p.x + d, p.y, p.angle)` nothing of `p` is kept, but `moved` takes `p`
-  as its own, to build the result in its cell. A lane that calls it with a `p` from outside would count `p`, so
-  `par f(work(moved(p, 1.0)), work(moved(p, 2.0)))` is `E113` ("changes the count of `p`"), with a hint that does not
-  fit: the program does only read `p`. Written with `Pose.Pose(p.x + 1.0, p.y, p.angle)` in the lane it runs. A lane could call a copy
-  of `moved` that borrows `p` and builds a fresh cell; `Lending` makes such copies for a `fip fn` today. It helps where
-  the parts that the callee passes on are not counted themselves.
+  as its own, to build the result in its cell. A lane that calls it with a `p` from outside counted `p`, so
+  `par f(work(moved(p, 1.0)), work(moved(p, 2.0)))` was `E113`, and a `tabulate` whose steps do the same ran in order,
+  with no word but in the report. Now what lanes share is lent to a copy of `moved` that borrows it and builds a new
+  cell (`spec/memory_management.md` Rule PR8.2.a, `Kept.spared`): from a lane of a `par`, from the steps of an array and
+  from a function whose calls of itself fork. The copies are those the compiler already made for a value that its caller
+  keeps; new is only for whom. Still refused: a callee that keeps the value or a counted part of it (Rule MM17.3), and a
+  function that takes apart the tree it recurses on while it forks.
 - **Results that keep a lent value.** `parMap((x) -> (x, label))` with a heap string `label` needs one more
   reference to it per element, which decision 4 refuses. Rule MM17.3 is the candidate: each lane logs its
   changes to lent counts, and the parent applies them at the join. The parent holds the value all the

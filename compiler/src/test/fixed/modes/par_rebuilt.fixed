@@ -1,0 +1,49 @@
+// What lanes share, given to functions that take it apart to build one like it (`spec/memory_management.md` Rule
+// PR8.2.a): by a lane of a `par`, by each step of an array, by the calls a function makes of itself, and by a loop whose
+// first round reads the shared value and whose others own theirs. The caller goes on using it, so nothing may change it.
+use std.io.Console
+
+type Line = RandomAccess of (u64, u64) + Updating of (u64, u64)
+
+data Pose:
+    Pose(x: u64, y: u64, name: String)
+
+data Tree:
+    Leaf
+    Node(left: Tree, v: u64, right: Tree)
+
+fn upto(n: u64) -> List of u64 = List.unfold(0, (i) -> if i >= n: List.Nil else: List.Cons(i, i + 1))
+
+fn full(d: u64) -> Tree = Tree.unfold(d, (k) -> if k == 0: Tree.Leaf else: Tree.Node(k - 1, k, k - 1))
+
+fn mix(a: u64, b: u64) -> u64 = a.wrappingMul(31).wrappingAdd(b)
+
+fn moved(p: Pose, d: u64) -> Pose = Pose.Pose(p.x.wrappingAdd(d), p.y, "moved")
+
+fn read(p: Pose, n: u64) -> u64 = upto(n).fold(mix(p.x, if p.name == "moved": 1 else: 2), (s, i) -> mix(s, i.wrappingMul(p.y)))
+
+fn again(p: Pose, ds: List of u64) -> u64 =
+    match ds:
+        List.Nil => read(p, 3)
+        List.Cons(d, t) => again(moved(p, d), t)
+
+fn both(p: Pose) -> u64 = par mix(read(moved(p, 1), 50), again(p, upto(50)))
+
+fn line(p: Pose, n: u64) -> Line = Updating.tabulate(n, (i) -> read(moved(p, i), 5))
+
+fn weigh(t: Tree, p: Pose) -> u64 =
+    match t:
+        Tree.Leaf => read(p, 2)
+        Tree.Node(l, v, r) =>
+            let a = weigh(l, p)
+            let b = weigh(r, p)
+            mix(mix(a, b), read(moved(p, v), 2))
+
+fn total(a: Line) -> u64 with OutOfBounds = upto(a.size()).fold(0, (s, i) -> mix(s, a.at(i)))
+
+fn main() -> () with Console + OutOfBounds =
+    let p = Pose.Pose(3, 4, "n".concat(5.show()))
+    Console.printLine(both(p).show())
+    Console.printLine(total(line(p, 500)).show())
+    Console.printLine(weigh(full(9), p).show())
+    Console.printLine(p.x.show().concat(p.name))

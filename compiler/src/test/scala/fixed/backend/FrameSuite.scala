@@ -339,7 +339,7 @@ class FrameSuite extends munit.FunSuite:
     "cutAt" -> (2, 0),
     "cutNodes" -> (2, 0),
     "boxes" -> (0, 0),
-    "rebuilt" -> (0, 0),
+    "rebuilt" -> (1, 0),
     "shared" -> (1, 0),
     "leaves" -> (0, 0),
     "chosen" -> (1, 0),
